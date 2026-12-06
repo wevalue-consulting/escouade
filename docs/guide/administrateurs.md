@@ -1075,8 +1075,8 @@ son identifiant, et la personne, jamais ce que la demande contenait. Rien n'ayan
 décision se lit **Close (demande introuvable)**, en **Non abouti** : la ligne est dans la vue
 **Sans suite** et dans le groupe **Validations** du filtre, jamais dans **Autorisé**.
 
-La boucle de reprise a quatre voies, qui reprennent chacune une décision à la fois, la plus ancienne
-due d'abord. Une voie repasse 2 secondes après la fin de son passage. Une reprise attend la fin du
+La boucle de reprise a quatre voies, qui reprennent chacune une décision à la fois : la plus ancienne
+due parmi celles des personnes dont aucune reprise n'est en cours. Une voie repasse 2 secondes après la fin de son passage. Une reprise attend la fin du
 tour repris, appel au modèle compris : une reprise lente n'arrête que sa voie, et les décisions des
 autres personnes passent par les trois autres. Deux décisions d'une même personne ne sont jamais
 reprises en même temps : la seconde attend la fin de la première.
