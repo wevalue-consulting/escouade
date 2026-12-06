@@ -1600,6 +1600,32 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     laissait un. Le bash est cherché d'abord.
   - La garde de la sonde de bash contre un PID de 0 ou 1 est tenue par un test, sans qu'aucun
     signal ne parte.
+- **Valeurs chiffrées : chaque écriture est en version 2, liée à sa place** (#363, second temps de
+  #357).
+  - **Toute valeur chiffrée par `KEY_ENCRYPTION_KEY` s'écrit maintenant en `"version": 2`**
+    (`ENVELOPE_WRITE_VERSION` vaut 2). Une valeur de version 1 passe en version 2 à sa prochaine
+    écriture :
+    - une configuration SSO, au verrou de la connexion suivante ou à `/sso/update-provider` ;
+    - une valeur du coffre, à sa création ou à sa rotation, y compris le jeton que le fournisseur
+      fait tourner dans la même ligne ;
+    - un mot de passe, enregistré de nouveau ;
+    - la session d'organisation, à la connexion suivante du Recorder ;
+    - une valeur scellée, à chaque scellement.
+  - **À savoir : faire une sauvegarde de la base juste avant de déployer.** À partir de cette
+    version, revenir plus loin que v0.2.11 demande de restaurer cette sauvegarde : l'image d'avant
+    #357 ne lit pas la version 2. Revenir à v0.2.11 reste sûr, sans restaurer, car elle lit les deux
+    formats. Une installation qui n'est pas encore en v0.2.11 la déploie d'abord, ou accepte que la
+    sauvegarde soit son seul retour arrière.
+  - **Une valeur réécrite en version 2 ne se déchiffre plus ailleurs qu'à sa place.** La version 1
+    se lit toujours, sans migration, et se recopie encore tant que cette lecture existe : une valeur
+    jamais réécrite, une ligne révoquée du coffre, une ancienne sauvegarde. Le guide du RSSI le dit,
+    avec la suite : rechiffrer ce qui reste, puis retirer cette lecture.
+  - **Garde SAML, dite plutôt que resserrée** : un objet du coffre à l'ancien format, recopié dans
+    `saml_config`, passe la garde de forme. Le plugin le refuse (400) sans le citer, testé, et le
+    guide du RSSI le dit.
+  - **Les tests écrivent ce qu'écrit le serveur** : le réglage `writeEnvelopesAsVersionForTests` est
+    retiré. La version 1 qu'ils lisent (anciennes valeurs en base, sauvegardes) est écrite par
+    l'ancien code, recopié dans `tests/support/enveloppe-v1.ts`.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

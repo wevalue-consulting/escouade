@@ -1689,6 +1689,45 @@ describe("refresh token rotation", () => {
     expect(await connectedRows()).toBe(connectedBefore);
   });
 
+  test("Escouade (#363) : un jeton rangé en version 1, que le fournisseur fait tourner, est réécrit en version 2 dans la même ligne", async () => {
+    await connect();
+    const before = await connectionCredential();
+    // Ce que garde une installation passée par v0.2.11 : le même jeton, en version 1, sans place.
+    await database
+      .update(credentials)
+      .set({ encryptedValue: await legacyEnvelope(ROTATION_KEY, "rt-1") })
+      .where(eq(credentials.id, before ?? ""));
+    mint = async () => ({ accessToken: "at-1", refreshToken: "rt-2" });
+
+    await rotationStore.callTool({
+      ref: rotationRef,
+      args: {},
+      botId: rotationBotId,
+      actorId: rotationUserId,
+    });
+
+    // La version 1 a été lue : c'est elle que l'échange a présentée.
+    expect(exchanges.map((exchange) => exchange.received)).toEqual(["rt-1"]);
+    expect(await connectionCredential()).toBe(before);
+    const live = (await connectionVaultRows()).filter(
+      (row) => row.revokedAt === null,
+    );
+    expect(live.map((row) => row.id)).toEqual([before]);
+    const envelope = live[0]?.encryptedValue ?? "";
+    expect(JSON.parse(envelope).version).toBe(2);
+    expect(
+      await decryptSecret(
+        ROTATION_KEY,
+        envelope,
+        credentialPlace(before ?? ""),
+      ),
+    ).toBe("rt-2");
+    // Liée à sa ligne : recopiée ailleurs, elle ne se lirait plus.
+    await expect(
+      decryptSecret(ROTATION_KEY, envelope, credentialPlace(randomUUID())),
+    ).rejects.toThrow();
+  });
+
   test("a vendor that does not rotate leaves the connection alone", async () => {
     await connect();
     const before = await connectionCredential();

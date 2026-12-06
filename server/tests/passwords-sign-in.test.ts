@@ -27,10 +27,7 @@ import type {
   SignInFillInput,
   SignInFillResult,
 } from "../src/computer/schema";
-import {
-  decryptSecret,
-  writeEnvelopesAsVersionForTests,
-} from "../src/credentials";
+import { decryptSecret } from "../src/credentials";
 import {
   createPasswordRoutes,
   createSignInRoutes,
@@ -258,19 +255,6 @@ describe("a sign-in request answered with a typed login", () => {
 });
 
 describe("a saved login", () => {
-  /**
-   * Escouade (#357) : le chemin de la version 2, celle que la version suivante écrira
-   * (ENVELOPE_WRITE_VERSION) : la version d'écriture passe à 2 le temps de `run`.
-   */
-  async function asVersion2<T>(run: () => Promise<T>): Promise<T> {
-    const restore = writeEnvelopesAsVersionForTests(2);
-    try {
-      return await run();
-    } finally {
-      restore();
-    }
-  }
-
   async function withSaved(options: { manager?: boolean } = {}) {
     const context = setup(options);
     const first = await context.service.request({
@@ -344,7 +328,7 @@ describe("a saved login", () => {
   });
 
   test("Escouade (#357) : est chiffré pour sa ligne, la personne, le site et l'identifiant", async () => {
-    const { login } = await asVersion2(() => withSaved());
+    const { login } = await withSaved();
     expect(JSON.parse(login.encryptedPassword).version).toBe(2);
     expect(
       await decryptSecret(
@@ -361,9 +345,7 @@ describe("a saved login", () => {
   });
 
   test("Escouade (#357) : recopié dans la ligne d'un autre identifiant, il n'est pas tapé", async () => {
-    const { service, store, computer, login } = await asVersion2(() =>
-      withSaved(),
-    );
+    const { service, store, computer, login } = await withSaved();
     // Une écriture directe dans le coffre, sans la clé : l'enveloppe de ce mot de passe sous un
     // autre identifiant du même site.
     const forged = await store.saveLogin({
@@ -384,10 +366,47 @@ describe("a saved login", () => {
     expect(computer.fills).toEqual([]);
   });
 
-  test("Escouade (#357) : cette version l'écrit encore en version 1, que la version précédente lit", async () => {
+  test("Escouade (#363) : cette version l'écrit en version 2, que l'image d'avant #357 ne lit pas", async () => {
     const { login } = await withSaved();
-    expect(JSON.parse(login.encryptedPassword).version).toBe(1);
-    expect(await legacyOpen(KEY, login.encryptedPassword)).toBe(PASSWORD);
+    expect(JSON.parse(login.encryptedPassword).version).toBe(2);
+    // Revenir plus loin que v0.2.11 demande de restaurer une sauvegarde.
+    await expect(legacyOpen(KEY, login.encryptedPassword)).rejects.toThrow(
+      "Credential envelope is invalid",
+    );
+  });
+
+  test("Escouade (#363) : un mot de passe de version 1, enregistré de nouveau pour le même identifiant, passe en version 2 sur la même ligne", async () => {
+    const context = setup();
+    // Enregistré avant #363 (jusqu'à v0.2.11) : version 1, sans place.
+    const old = await context.store.saveLogin({
+      ownerUserId: "owner",
+      origin: "https://example.com",
+      username: USERNAME,
+      encryptedPassword: await legacyEnvelope(KEY, PASSWORD),
+    });
+    const request = await context.service.request({
+      ownerUserId: "owner",
+      botId: "bot",
+      site: "example.com",
+      actor,
+    });
+    const renewed = `${PASSWORD}-renouvele`;
+    await context.service.submit("owner", request.id, actor, {
+      username: USERNAME,
+      password: renewed,
+      save: true,
+    });
+    const logins = await context.store.logins("owner");
+    expect(logins.map((login) => login.id)).toEqual([old.id]);
+    const envelope = logins[0]?.encryptedPassword ?? "";
+    expect(JSON.parse(envelope).version).toBe(2);
+    expect(
+      await decryptSecret(KEY, envelope, {
+        table: "saved_logins",
+        field: "encrypted_password",
+        row: ["owner", "https://example.com", USERNAME],
+      }),
+    ).toBe(renewed);
   });
 
   test("Escouade (#357) : un mot de passe enregistré avant #357 se tape toujours", async () => {

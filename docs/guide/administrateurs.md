@@ -63,15 +63,18 @@ sauvegarde de la base juste avant de déployer : c'est le seul retour arrière. 
 précédente sans restaurer la sauvegarde ne marche pas, car l'ancienne image cherche la table sous
 son ancien nom.
 
-**Mise à jour des valeurs chiffrées, en deux temps (#357).** Les valeurs chiffrées par
+**Mise à jour des valeurs chiffrées, en deux temps (#357, #363).** Les valeurs chiffrées par
 `KEY_ENCRYPTION_KEY` (coffre, configuration des fournisseurs SSO, mots de passe enregistrés,
-session d'organisation d'un Recorder) ont désormais deux formats. Le nouveau, la version 2, lie
-chaque valeur à sa ligne et à son champ ; l'image d'avant ne le lit pas. Cette version lit les deux
-formats et écrit encore l'ancien : revenir à l'image précédente est sûr, sans restaurer de
-sauvegarde. La version suivante écrira la version 2. À partir d'elle, on ne revient pas plus loin
-que cette version-ci sans restaurer une sauvegarde : faites-en une juste avant de la déployer, et
-déployez cette version-ci d'abord. Le détail, et ce qui reste ouvert entre-temps : guide du RSSI,
-[Les valeurs chiffrées et leur place](rssi.md#les-valeurs-chiffrées-et-leur-place).
+session d'organisation d'un Recorder) ont deux formats. Le nouveau, la version 2, lie chaque valeur
+à sa ligne et à son champ ; l'image d'avant #357 ne le lit pas. Premier temps, v0.2.11 : elle lit
+les deux formats et écrit encore l'ancien. Second temps, depuis #363 : chaque écriture est en
+version 2, et une valeur passe en version 2 à sa prochaine écriture. Faites une sauvegarde de la
+base juste avant de déployer cette version. Revenir à v0.2.11 reste sûr, sans restaurer de
+sauvegarde, puisqu'elle lit la version 2. Revenir plus loin demande de restaurer la sauvegarde, en
+perdant ce qui a été écrit depuis. Une installation qui n'est pas encore en v0.2.11 la déploie
+d'abord, ou accepte que la sauvegarde soit son seul retour arrière. Le détail, et ce qui reste
+ouvert tant que l'ancien format se lit : guide du RSSI, [Les valeurs chiffrées et leur
+place](rssi.md#les-valeurs-chiffrées-et-leur-place).
 
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
 pgvector.

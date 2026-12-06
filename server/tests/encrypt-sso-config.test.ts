@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   encryptSsoConfig,
   ssoConfigPlace,
@@ -7,7 +7,6 @@ import {
   credentialPlace,
   decryptSecret,
   encryptSecret,
-  writeEnvelopesAsVersionForTests,
 } from "../src/credentials";
 import { legacyEnvelope, legacyOpen } from "./support/enveloppe-v1";
 
@@ -469,15 +468,7 @@ describe("the identity provider config in the database", () => {
  * le journal citait le texte. Chaque enveloppe est maintenant liée à sa place.
  */
 describe("Escouade (#357) : une configuration liée à son fournisseur et à sa colonne", () => {
-  /*
-   * Le chemin de la version 2, celle que la version suivante écrira (ENVELOPE_WRITE_VERSION) : la
-   * version d'écriture passe à 2 le temps de ce bloc, et revient ensuite.
-   */
-  let restore = () => {};
-  beforeAll(() => {
-    restore = writeEnvelopesAsVersionForTests(2);
-  });
-  afterAll(() => restore());
+  // Escouade (#363) : la version 2 s'écrit sans réglage (ENVELOPE_WRITE_VERSION), comme en service.
 
   /** Ce que le serveur écrit au journal pendant `run`, par toutes les voies de la console. */
   async function logged<T>(run: () => Promise<T>) {
@@ -675,38 +666,101 @@ describe("Escouade (#357) : une configuration liée à son fournisseur et à sa 
   });
 });
 
-describe("Escouade (#357) : cette version écrit encore la version 1 (déploiement en deux temps)", () => {
-  test("une configuration écrite par cette version est de version 1, et la version précédente la lit", async () => {
+/**
+ * Escouade (#363) : le second temps de #357. La configuration s'écrit en version 2, liée à son
+ * fournisseur, et une configuration de version 1 passe en version 2 à la prochaine écriture de la
+ * ligne. Sans réglage : ce que voient ces tests est ce qu'écrit le serveur.
+ */
+describe("Escouade (#363) : cette version écrit la version 2", () => {
+  test("une configuration écrite par cette version est de version 2, liée à son fournisseur ; l'image d'avant #357 ne la lit pas", async () => {
     const fake = fakeAdapter();
     await wrap(fake.adapter).create({
       model: "ssoProvider",
       data: { providerId: "acme", oidcConfig: OIDC_CONFIG },
     });
     const written = fake.stored[0]?.oidcConfig as string;
-    expect(JSON.parse(written).version).toBe(1);
-    expect(await legacyOpen(KEY, written)).toBe(OIDC_CONFIG);
+    expect(JSON.parse(written).version).toBe(2);
+    expect(await decryptSecret(KEY, written, ACME_OIDC)).toBe(OIDC_CONFIG);
+    // Revenir plus loin que v0.2.11 demande de restaurer une sauvegarde.
+    await expect(legacyOpen(KEY, written)).rejects.toThrow(
+      "Credential envelope is invalid",
+    );
   });
 
-  test("une configuration de version 1 se lit, et le verrou de la connexion suivante la laisse telle quelle : rien ne passe en version 2", async () => {
+  test("le verrou de la connexion suivante réécrit une configuration de version 1 en version 2, une fois", async () => {
     const legacy = await legacyEnvelope(KEY, OIDC_CONFIG);
     const held = rowAdapter({
       id: "row-1",
       providerId: "acme",
       oidcConfig: legacy,
     });
-
     // Le verrou que pose chaque connexion SSO, sans la configuration.
-    const locked = (await held.wrapped().update({
+    const lock = async () =>
+      (await held.wrapped().update({
+        model: "ssoProvider",
+        where: [{ field: "providerId", value: "acme" }],
+        update: { providerId: "acme" },
+      })) as { oidcConfig: string };
+
+    expect((await lock()).oidcConfig).toBe(OIDC_CONFIG);
+    const rewritten = held.row.oidcConfig as string;
+    expect(rewritten).not.toBe(legacy);
+    expect(JSON.parse(rewritten).version).toBe(2);
+    expect(await decryptSecret(KEY, rewritten, ACME_OIDC)).toBe(OIDC_CONFIG);
+    expect(held.writes.map((write) => write.update)).toEqual([
+      { providerId: "acme" },
+      { oidcConfig: rewritten },
+    ]);
+
+    // Déjà en version 2 : la connexion suivante ne la réécrit pas.
+    expect((await lock()).oidcConfig).toBe(OIDC_CONFIG);
+    expect(held.row.oidcConfig).toBe(rewritten);
+    expect(held.writes).toHaveLength(3);
+  });
+
+  test("une mise à jour qui nomme la configuration d'une ligne de version 1 l'écrit en version 2", async () => {
+    const held = rowAdapter({
+      id: "row-1",
+      providerId: "acme",
+      oidcConfig: await legacyEnvelope(KEY, OIDC_CONFIG),
+    });
+    const rotated = JSON.stringify({
+      ...JSON.parse(OIDC_CONFIG),
+      clientSecret: "the-rotated-secret-363",
+    });
+    // `/sso/update-provider` : le plugin écrit la configuration entière, fusionnée, en clair.
+    await held.wrapped().update({
+      model: "ssoProvider",
+      where: [{ field: "providerId", value: "acme" }],
+      update: { oidcConfig: rotated },
+    });
+    const written = held.row.oidcConfig as string;
+    expect(written).not.toContain("the-rotated-secret-363");
+    expect(JSON.parse(written).version).toBe(2);
+    expect(await decryptSecret(KEY, written, ACME_OIDC)).toBe(rotated);
+  });
+
+  test("SAML aussi : une configuration de version 1 est réécrite en version 2, liée à sa colonne", async () => {
+    const samlConfig = JSON.stringify({
+      entryPoint: "https://acme.test/sso",
+      cert: "certificat-de-test-363",
+      idpMetadata: { entityID: "https://acme.test/entite" },
+    });
+    const held = rowAdapter({
+      id: "row-1",
+      providerId: "acme",
+      samlConfig: await legacyEnvelope(KEY, samlConfig),
+    });
+    await held.wrapped().update({
       model: "ssoProvider",
       where: [{ field: "providerId", value: "acme" }],
       update: { providerId: "acme" },
-    })) as { oidcConfig: string };
-
-    expect(locked.oidcConfig).toBe(OIDC_CONFIG);
-    // La même enveloppe, octet pour octet : la version précédente la lit toujours.
-    expect(held.row.oidcConfig).toBe(legacy);
-    expect(held.writes.map((write) => write.update)).toEqual([
-      { providerId: "acme" },
-    ]);
+    });
+    const written = held.row.samlConfig as string;
+    expect(JSON.parse(written).version).toBe(2);
+    expect(
+      await decryptSecret(KEY, written, ssoConfigPlace("samlConfig", "acme")),
+    ).toBe(samlConfig);
+    await expect(decryptSecret(KEY, written, ACME_OIDC)).rejects.toThrow();
   });
 });

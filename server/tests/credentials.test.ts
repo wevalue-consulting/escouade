@@ -1,14 +1,8 @@
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { createApp } from "../src/app";
+import { seal, unseal } from "../src/auth/signed-value";
 import { loadConfig } from "../src/config";
 import {
   createCredential,
@@ -21,12 +15,11 @@ import {
   resolveModelApiKey,
   revokeCredential,
   rotateCredential,
-  writeEnvelopesAsVersionForTests,
 } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { credentials } from "../src/db/schema";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
-import { legacyEnvelope, legacyOpen } from "./support/enveloppe-v1";
+import { legacyEnvelope, legacyOpen, legacySeal } from "./support/enveloppe-v1";
 import { testEnvironment } from "./support/environment";
 
 const key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -45,8 +38,9 @@ describe("credential encryption", () => {
     const place = credentialPlace("credential-1");
     const envelope = await encryptSecret(key, "openai-secret-value", place);
 
+    // Escouade (#363) : la version 2, liée à sa place, depuis le second temps de #357.
     expect(JSON.parse(envelope)).toEqual({
-      version: 1,
+      version: 2,
       iv: expect.any(String),
       ciphertext: expect.any(String),
     });
@@ -908,15 +902,7 @@ describe("admin credential API", () => {
 describe("Escouade (#357) : chaque enveloppe liée à sa place", () => {
   const plain = "secret-de-test-357";
   const here = credentialPlace("ligne-a");
-  /*
-   * Le chemin de la version 2, celle que la version suivante écrira (ENVELOPE_WRITE_VERSION) : la
-   * version d'écriture passe à 2 le temps de ce bloc, et revient ensuite.
-   */
-  let restore = () => {};
-  beforeAll(() => {
-    restore = writeEnvelopesAsVersionForTests(2);
-  });
-  afterAll(() => restore());
+  // Escouade (#363) : la version 2 s'écrit sans réglage (ENVELOPE_WRITE_VERSION), comme en service.
 
   test("une enveloppe liée se lit à sa place", async () => {
     const envelope = await encryptSecret(key, plain, here);
@@ -1145,54 +1131,49 @@ describe("Escouade (#357) : chaque enveloppe liée à sa place", () => {
   });
 });
 
-describe("Escouade (#357) : cette version écrit encore la version 1 (déploiement en deux temps)", () => {
-  const plain = "secret-de-test-357-v1";
-  const here = credentialPlace("ligne-v1");
+/**
+ * Escouade (#363) : le second temps de #357. Toute écriture est en version 2, liée à sa place, et
+ * une valeur de version 1 passe en version 2 à sa prochaine écriture. Sans réglage : ce que ces
+ * tests voient est ce qu'écrit le serveur. La version 1 qu'ils lisent est écrite par l'ancien code,
+ * recopié dans tests/support (`legacyEnvelope`, `legacySeal`).
+ */
+describe("Escouade (#363) : cette version écrit la version 2", () => {
+  const plain = "secret-de-test-363";
+  const here = credentialPlace("ligne-363");
   const service = () => ({
     encryptionKey: key,
     store: createCredentialStore(database),
     auditStore: { insert: async () => {} },
   });
 
-  test("une enveloppe écrite par cette version est de version 1, et la version précédente la lit", async () => {
-    expect(ENVELOPE_WRITE_VERSION).toBe(1);
+  test("ce qu'écrit encryptSecret est de version 2, lié à sa place ; l'image d'avant #357 ne le lit pas", async () => {
+    expect(ENVELOPE_WRITE_VERSION).toBe(2);
     const envelope = await encryptSecret(key, plain, here);
-    expect(JSON.parse(envelope).version).toBe(1);
-    // La lecture de `main` avant #357, recopiée dans tests/support : revenir en arrière est sûr.
-    await expect(legacyOpen(key, envelope)).resolves.toBe(plain);
+    expect(JSON.parse(envelope).version).toBe(2);
+    // v0.2.11 lit la version 2 à sa place, avec ce même `decryptSecret` : y revenir est sûr.
     await expect(decryptSecret(key, envelope, here)).resolves.toBe(plain);
-  });
-
-  test("une enveloppe de version 2 se lit à sa place, et pas ailleurs, même quand cette version écrit la 1", async () => {
-    const restore = writeEnvelopesAsVersionForTests(2);
-    let bound: string;
-    try {
-      bound = await encryptSecret(key, plain, here);
-    } finally {
-      restore();
-    }
-    expect(JSON.parse(bound).version).toBe(2);
-    await expect(decryptSecret(key, bound, here)).resolves.toBe(plain);
     await expect(
-      decryptSecret(key, bound, credentialPlace("ligne-autre")),
+      decryptSecret(key, envelope, credentialPlace("ligne-autre")),
     ).rejects.toThrow();
-    // La version précédente ne la lit pas : c'est pourquoi celle-ci n'en écrit pas encore.
-    await expect(legacyOpen(key, bound)).rejects.toThrow(
+    // La lecture de `main` avant #357 (tests/support) ne la lit pas : revenir plus loin que v0.2.11
+    // demande de restaurer une sauvegarde.
+    await expect(legacyOpen(key, envelope)).rejects.toThrow(
       "Credential envelope is invalid",
     );
   });
 
-  test("dans le coffre, une clé posée et la rotation d'une ligne d'avant #357 restent en version 1, lisibles par la version précédente", async () => {
+  test("dans le coffre, une clé posée et la rotation d'une ligne de version 1 sont en version 2, liées à leur ligne", async () => {
     const store = createCredentialStore(database);
     const created = await createCredential(service(), {
       kind: "model",
       provider: "openai",
-      keyId: `v1-${randomUUID()}`,
+      keyId: `v2-${randomUUID()}`,
       metadata: {},
-      plaintext: "cle-posee-v1-357",
+      plaintext: "cle-posee-363",
     });
     credentialIds.push(created.id);
 
+    // Une ligne écrite avant #363 (jusqu'à v0.2.11) : version 1, sans place.
     const id = randomUUID();
     const keyId = `ancienne-v1-${id}`;
     credentialIds.push(id);
@@ -1201,35 +1182,62 @@ describe("Escouade (#357) : cette version écrit encore la version 1 (déploieme
       kind: "model",
       provider: "openai",
       keyId,
-      encryptedValue: await legacyEnvelope(key, "cle-ancienne-357"),
+      encryptedValue: await legacyEnvelope(key, "cle-ancienne-363"),
       metadata: {},
     });
+    await expect(decryptCredentialForUse(key, store, id)).resolves.toBe(
+      "cle-ancienne-363",
+    );
     const rotated = await rotateCredential(service(), {
       kind: "model",
       provider: "openai",
       keyId,
       metadata: {},
-      plaintext: "cle-tournee-v1-357",
+      plaintext: "cle-tournee-363",
       previousCredentialId: id,
     });
     credentialIds.push(rotated.id);
 
     for (const [rowId, value] of [
-      [created.id, "cle-posee-v1-357"],
-      [rotated.id, "cle-tournee-v1-357"],
+      [created.id, "cle-posee-363"],
+      [rotated.id, "cle-tournee-363"],
     ] as const) {
       const [row] = await database
         .select({ encryptedValue: credentials.encryptedValue })
         .from(credentials)
         .where(eq(credentials.id, rowId));
-      expect(JSON.parse(row?.encryptedValue ?? "{}").version).toBe(1);
-      await expect(legacyOpen(key, row?.encryptedValue ?? "")).resolves.toBe(
-        value,
-      );
+      const envelope = row?.encryptedValue ?? "";
+      expect({ rowId, version: JSON.parse(envelope).version }).toEqual({
+        rowId,
+        version: 2,
+      });
       await expect(decryptCredentialForUse(key, store, rowId)).resolves.toBe(
         value,
       );
+      await expect(
+        decryptSecret(key, envelope, credentialPlace(randomUUID())),
+      ).rejects.toThrow();
+      await expect(legacyOpen(key, envelope)).rejects.toThrow(
+        "Credential envelope is invalid",
+      );
     }
+  });
+
+  test("une valeur scellée est de version 2, liée à son usage ; celle que v0.2.11 a scellée en version 1 s'ouvre encore", async () => {
+    const label = "identity-github-connect";
+    const sealed = await seal(plain, key, label);
+    expect(
+      JSON.parse(Buffer.from(sealed, "base64url").toString("utf8")).version,
+    ).toBe(2);
+    expect(await unseal(sealed, key, label)).toBe(plain);
+    expect(await unseal(sealed, key, "mcp-oauth-connect")).toBeNull();
+
+    // Scellée avant le déploiement, en route dans une adresse pendant qu'il se fait.
+    const before = await legacySeal(plain, key, label);
+    expect(
+      JSON.parse(Buffer.from(before, "base64url").toString("utf8")).version,
+    ).toBe(1);
+    expect(await unseal(before, key, label)).toBe(plain);
   });
 });
 
