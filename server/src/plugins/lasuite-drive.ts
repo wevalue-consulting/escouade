@@ -1061,6 +1061,14 @@ export async function callTool(
       };
     }
     await stored.body?.cancel().catch(() => {});
+    if (stored.status >= 300 && stored.status < 400) {
+      return {
+        ...failure(
+          `Drive's object storage answered with a redirect (${stored.status}), which was not followed. ${unfinished}`,
+        ),
+        identifiers,
+      };
+    }
     if (!stored.ok) {
       return {
         ...failure(

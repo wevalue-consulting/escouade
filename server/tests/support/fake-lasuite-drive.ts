@@ -94,6 +94,8 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
   /** Quand une adresse est posée, l'`url` d'un fichier y mène, au lieu de la route de Fichiers. */
   let contentOrigin: string | null = null;
   let redirectEverythingTo: string | null = null;
+  /** Quand une adresse est posée, le stockage répond à un envoi par une redirection qui y mène. */
+  let storageRedirectTo: string | null = null;
 
   const issueAccessToken = (owner: string) => {
     minted += 1;
@@ -450,6 +452,11 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
           body: bytes,
         });
         if (!store) return new Response("nobody here", { status: 200 });
+        if (storageRedirectTo)
+          return new Response(null, {
+            status: 307,
+            headers: { location: `${storageRedirectTo}${url.pathname}` },
+          });
         if (request.method !== "PUT" || !url.pathname.startsWith(`${BUCKET}/`))
           return new Response("<Error><Code>MethodNotAllowed</Code></Error>", {
             status: 405,
@@ -546,6 +553,9 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
     },
     redirectEverythingTo(origin: string | null) {
       redirectEverythingTo = origin;
+    },
+    storageRedirectsTo(origin: string | null) {
+      storageRedirectTo = origin;
     },
     stop() {
       driveServer.stop(true);

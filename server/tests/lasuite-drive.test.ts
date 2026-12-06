@@ -131,6 +131,7 @@ beforeEach(() => {
   fake.policyOn(null);
   fake.contentOn(null);
   fake.redirectEverythingTo(null);
+  fake.storageRedirectsTo(null);
 });
 
 afterAll(() => {
@@ -505,6 +506,25 @@ describe("déposer un fichier", () => {
     expect(fake.elsewhereRequests).toEqual([]);
     expect(fake.storageRequests.length).toBe(storageBefore);
     // Ni envoi, ni annonce de fin.
+    expect(
+      fake.requests
+        .slice(requestsBefore)
+        .some((sent) => sent.path.endsWith("/upload-ended/")),
+    ).toBe(false);
+  });
+
+  test("une redirection du stockage objet n'est pas suivie : le contenu ne part pas ailleurs", async () => {
+    fake.storageRedirectsTo(fake.elsewhereOrigin);
+    const requestsBefore = fake.requests.length;
+    const result = await callTool(
+      alice(),
+      "upload_file",
+      { filename: "redirige.md", content: ALICE_SECRET },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("redirect");
+    expect(fake.elsewhereRequests).toEqual([]);
     expect(
       fake.requests
         .slice(requestsBefore)
