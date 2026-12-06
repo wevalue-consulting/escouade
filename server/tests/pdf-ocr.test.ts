@@ -105,6 +105,30 @@ function ocrFor(
 
 const scanned = () => pdfFixtures.scanned();
 
+/**
+ * Un PDF dont aucune page ne se charge : son arbre de pages renvoie à des objets absents. Ni texte ni
+ * image : il est endommagé, pas scanné, et ne doit pas partir à l'OCR (`pdf-text-child.ts`, le cas
+ * `pagesFailed === pagesRead`). Écrit en clair, comme ceux de `fixtures/pdf.ts`.
+ */
+function unreadablePages(): Uint8Array {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [7 0 R 8 0 R] /Count 2 >>",
+  ];
+  let out = "%PDF-1.7\n";
+  const offsets: number[] = [];
+  for (const [index, body] of objects.entries()) {
+    offsets.push(Buffer.byteLength(out, "latin1"));
+    out += `${index + 1} 0 obj\n${body}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(out, "latin1");
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets)
+    out += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new Uint8Array(Buffer.from(out, "latin1"));
+}
+
 describe("le réglage de l'OCR : coupé par défaut, entier ou refusé", () => {
   const complete = {
     OCR_PROVIDER: "mistral",
@@ -644,6 +668,28 @@ describe("l'OCR n'est appelé que pour un PDF scanné, et seulement s'il est pos
     expect(await readAttachedPdf(scanned(), noCount)).toEqual({
       ok: false,
       reason: "scanned",
+    });
+    // Un autre refus qui porterait un nombre de pages ne part pas davantage : seul « scanné » part.
+    for (const reason of ["encrypted", "protected", "malformed"] as const) {
+      const counted = async (): Promise<PdfExtraction> => ({
+        ok: false,
+        reason,
+        pages: 3,
+      });
+      expect(await readAttachedPdf(scanned(), counted)).toMatchObject({
+        reason,
+      });
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  test("JAMAIS POUR UN PDF DONT AUCUNE PAGE NE SE LIT : endommagé, pas scanné", async () => {
+    const { calls, ocr } = spyOcr();
+    uninstall = installPdfOcr(ocr);
+
+    expect(await readAttachedPdf(unreadablePages())).toEqual({
+      ok: false,
+      reason: "malformed",
     });
     expect(calls).toHaveLength(0);
   });
