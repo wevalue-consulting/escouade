@@ -1169,14 +1169,18 @@ export async function recordHeadlessUsage(input: {
  *
  * Escouade (#308) : the refused row names the turn's run when the admission was handed one, as the
  * row of an admitted turn does, and the audit entry names the turn's chain when it was handed one.
- * The check before an approved action is carried out (`approvals/resume-sweep.ts`) hands neither.
+ * The check before an approved action is carried out (`approvals/resume-sweep.ts`) hands no run, and,
+ * since #352, the chain kept with the request when it has one.
  */
 export async function headlessTurnRefusal(input: {
   ownerUserId: string;
   agentId: string;
   threadId?: string;
   runId?: string;
-  /** Escouade (#83) : la chaîne du tour, que l'admission a ouverte ou gardée avant ce contrôle. */
+  /**
+   * Escouade (#83) : la chaîne du tour, que l'admission a ouverte ou gardée avant ce contrôle, ou
+   * (#352) celle que la demande de validation a gardée, pour le contrôle qui précède l'action validée.
+   */
   chaine?: string;
 }): Promise<string | null> {
   const controls = installed;

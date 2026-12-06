@@ -1283,6 +1283,33 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     est sur chaque dossier qui ne s'ouvre pas, à tabulation ou trop long compris.
   - **À savoir** : une messagerie qui range ses brouillons plus bas que le premier niveau sans les
     déclarer `\Drafts` n'en a plus pour le collègue IA ; qu'elle déclare SPECIAL-USE.
+- **Porte des modèles : suites de la PR 347** (#352, suites de #308).
+  - **Un tour sur plusieurs modèles est jugé sur chacun.** Un collègue IA distant qui donne un modèle
+    listé puis un autre qui ne l'est pas (une seconde entrée de `usage`, un second `RAW`) est compté
+    hors liste sous celui-là, et inscrit au registre. Avant, seul le premier comptait.
+  - **Un refus du runtime n'écrit rien, avec ou sans corps.** Un run refusé avant de lancer le
+    collègue IA (statut 400 ou plus, un agent inconnu par exemple) laissait, pour un distant, une
+    ligne au modèle inconnu et un `model.refused`, et pour un intégré une ligne autorisée.
+  - **Un `\r` seul finit une ligne du flux**, comme SSE le prévoit : le modèle qu'elle donne n'est
+    plus perdu.
+  - **Les harnais livrés déclarent leur modèle** : `agent-bot` et `agent-langgraph` le mettent dans
+    l'usage de leur fin de tour, finie ou en erreur, sous le nom envoyé au fournisseur et sans lui.
+    Leurs tours, comptés jusqu'ici au modèle inconnu, le sont désormais sous ce nom
+    (`AGENT_BOT_MODEL` pour `agent-bot` avec le Compose livré, `BOT_MODEL` pour `agent-langgraph`).
+    **Liste activée, écrivez ce nom tel quel (`gpt-5.5`) pour les autoriser** : sinon ils restent
+    comptés hors liste.
+  - **Registre** : la note du `model.refused` d'un flux distant coupé dit qu'il a été coupé (elle
+    disait « after it streamed »), celle d'une réponse sans corps, qu'elle n'a pas eu de flux. Le
+    refus d'un collègue IA intégré juste avant une action validée porte la chaîne de la demande.
+  - **Écran Fournisseurs** : le libellé de la section « Utilisation » dit que chaque tentative
+    compte, y compris les tours admis qui n'ont pas atteint le modèle. Le champ « Autre modèle » de
+    la liste des modèles autorisés suit la validation après interaction : le navigateur contrôle le
+    nom (`pattern`), et l'erreur ne s'affiche, liée au champ et annoncée, qu'une fois le champ
+    quitté ou un ajout tenté. Il refuse un nom de plus de 200 caractères, que le serveur refusait
+    ensuite avec tout l'enregistrement de la liste.
+  - Deux tests qui comparaient l'horloge de Postgres à celle du serveur se lisent maintenant sur
+    l'heure écrite par la base : ils passaient ou échouaient selon un écart de quelques
+    millisecondes (colima).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

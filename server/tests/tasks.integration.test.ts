@@ -1130,25 +1130,34 @@ describe("where a task stands", () => {
     const task = await start(owner, item.id);
     await tasks.idle();
 
-    expect((await taskStore.resolve(owner.id, task.id)).status).toBe(
-      "resolved",
-    );
+    const resolved = await taskStore.resolve(owner.id, task.id);
+    expect(resolved.status).toBe("resolved");
+    /*
+     * Escouade (#352) : « done » is stamped on the database's clock, a line on the server's. Each line
+     * below is dated from the stamp itself, so it is said after it however far the database's clock
+     * runs ahead (colima: tens of milliseconds). Read back to the millisecond, the stamp is never
+     * later than the stored one, which keeps its microseconds: one millisecond after is after.
+     */
+    const doneAt = Date.parse(resolved.resolvedAt ?? "");
+    expect(Number.isNaN(doneAt)).toBe(false);
     // The Bot carrying on work the person accepted before: its lines name their run.
-    await Bun.sleep(5);
     await channelStore.recordActivity(
       owner,
       task.channelId,
-      { text: "I also saved the draft.", agentId: botId, at: new Date() },
+      {
+        text: "I also saved the draft.",
+        agentId: botId,
+        at: new Date(doneAt + 1),
+      },
       { id: `approval:${randomUUID()}` },
     );
     expect((await taskStore.get(owner.id, task.id)).status).toBe("resolved");
 
     // The person speaking in it, from the browser, which names no run.
-    await Bun.sleep(5);
     await channelStore.recordActivity(owner, task.channelId, {
       text: "Also copy Ana on it.",
       agentId: null,
-      at: new Date(),
+      at: new Date(doneAt + 2),
     });
     // Reopened, and never their own words read back to them as where the task stands.
     expect(await taskStore.get(owner.id, task.id)).toMatchObject({

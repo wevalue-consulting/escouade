@@ -422,6 +422,8 @@ function replica(
     catalogue?: Pick<typeof plugins, "listServers">;
     /** False for an edition without memory, where the server gives the engine no memory store. */
     memory?: false;
+    /** Escouade (#352) : the engine's clock, when a test reads it against the database's. */
+    now?: () => Date;
   } = {},
 ) {
   const requests: RunAgentInput[] = [];
@@ -483,6 +485,7 @@ function replica(
     catalogue: options.catalogue ?? plugins,
     deniedToolNames: async () => options.denied ?? [],
     mintThreadId: () => `check-in-thread-${randomUUID()}`,
+    ...(options.now ? { now: options.now } : {}),
   });
   return { engine, requests, turns };
 }
@@ -1996,8 +1999,11 @@ describe("Run now", () => {
 
   test("after a skip it is tried again, saying plainly why it can't, and the Bot's check-ins show the last one and why", async () => {
     let readable: CheckInApp[] = [];
+    // Escouade (#352) : the server's own clock until it is read against the database's, below.
+    let clock: Date | undefined;
     const { engine, requests } = replica({
       readableApps: async () => readable,
+      now: () => clock ?? new Date(),
     });
     expect(await lastRunOf(engine)).toBeNull();
 
@@ -2041,7 +2047,17 @@ describe("Run now", () => {
       why: null,
     });
 
-    // Within ten minutes of a check-in that ran, it is refused, and says when to try again.
+    /*
+     * Within ten minutes of a check-in that ran, it is refused, and says when to try again.
+     *
+     * Escouade (#352) : the check-in's start is stamped by the database, and the ten minutes are
+     * counted on the engine's clock. Read a moment after it on the server's own clock, a database
+     * running a few milliseconds ahead (colima) made it "11 minutes". The engine's clock now stands
+     * half a minute after that very stamp: nine and a half minutes are left, said as 10.
+     */
+    const ran = await store.lastCheckIn(inbox.id);
+    expect(ran?.outcome).toBe("quiet");
+    clock = new Date((ran?.startedAt.getTime() ?? Number.NaN) + 30_000);
     const refused = await press(engine);
     expect(refused.status).toBe(400);
     expect(await refused.json()).toEqual({

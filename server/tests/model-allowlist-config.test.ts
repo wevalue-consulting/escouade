@@ -134,8 +134,26 @@ describe("le guide des administrateurs et le collègue IA distant", () => {
     expect(liste).toContain(
       "La comparaison est exacte, et aucun fournisseur n'est deviné. Si la réponse dit `gpt-4o`, écrivez `gpt-4o` dans la liste : `openai/gpt-4o` ne l'autorise pas",
     );
+    // #352 : chaque entrée de l'usage, et chaque modèle du flux, pas seulement le premier.
+    expect(liste).not.toContain(
+      "le premier modèle de réponse que ce flux donne",
+    );
     expect(liste).toContain(
-      "le champ `model` d'une entrée de `usage` (événement `RUN_FINISHED` ou `RUN_ERROR`)",
+      "le champ `model` de chaque entrée de `usage` (événement `RUN_FINISHED` ou `RUN_ERROR`)",
+    );
+    expect(liste).toContain(
+      "est compté hors liste dès que l'un d'eux n'y est pas, sous le premier de ceux-là",
+    );
+    // #352 : les harnais livrés déclarent leur modèle, et le guide dit sous quel nom.
+    expect(liste).toContain(
+      "Les deux harnais livrés avec Escouade, `agent-bot` et `agent-langgraph`, déclarent leur modèle dans l'usage de leur fin de tour",
+    );
+    // Revue de la PR 360 : la variable que l'exploitant règle avec le Compose livré, et une ligne entière.
+    expect(liste).toContain(
+      "Avec le `docker-compose.yml` livré, celui d'`agent-bot` se règle par `AGENT_BOT_MODEL` (`gpt-5.5` par défaut), et celui d'`agent-langgraph` par `BOT_MODEL`",
+    );
+    expect(liste).toContain(
+      "Pour les autoriser, écrivez ce nom tel quel dans la liste, par exemple `MODEL_ALLOWLIST=openai/gpt-4.1,gpt-5.5`.",
     );
     expect(liste).toContain(
       "Le champ `provider` de l'usage n'est pas recollé au nom du modèle.",
@@ -145,8 +163,12 @@ describe("le guide des administrateurs et le collègue IA distant", () => {
     expect(liste).toContain(
       "ou si la réponse, admise par le serveur, n'a pas de corps, le tour est compté hors liste",
     );
+    // #352 : un refus du runtime n'écrit rien, même avec un corps, même pour un intégré.
     expect(liste).toContain(
-      "Une réponse que le serveur refuse (statut 400 ou plus) n'a rien fait tourner : elle n'écrit rien.",
+      "Une réponse que le serveur refuse (statut 400 ou plus), avec ou sans un corps qui dit pourquoi, n'a rien fait tourner : elle n'écrit rien, pour un collègue IA distant comme pour un collègue IA intégré.",
+    );
+    expect(liste).toContain(
+      "La note de son entrée au registre dit que le flux a été coupé.",
     );
     // #308 : un flux coupé ou abandonné est relevé ; chaque tour sans navigateur laisse sa ligne.
     expect(liste).not.toContain("ne laissent pas encore de ligne");
@@ -189,12 +211,15 @@ describe("le guide des administrateurs et le collègue IA distant", () => {
     expect(chaine).not.toContain(
       "et le `model.refused` du point de suivi d'un collègue IA distant.",
     );
-    // Revue de la PR 347 : le refus d'un intégré avant une action validée reste hors chaîne.
-    expect(chaine).toContain(
-      "et le `model.refused` d'un collègue IA intégré dont le modèle a quitté la liste entre une validation et l'action validée",
-    );
     expect(chaine).toContain(
       "Le `model.refused` d'un collègue IA intégré refusé à l'admission d'un tour sans navigateur, lui, porte la chaîne de ce tour.",
+    );
+    // #352 : le refus d'un intégré avant une action validée porte désormais la chaîne de la demande.
+    expect(chaine).not.toContain(
+      "et le `model.refused` d'un collègue IA intégré dont le modèle a quitté la liste entre une validation et l'action validée : le contrôle qui précède l'action ne nomme pas la chaîne de la demande.",
+    );
+    expect(chaine).toContain(
+      "Celui d'un collègue IA intégré dont le modèle a quitté la liste entre une validation et l'action validée porte la chaîne de la demande",
     );
   });
 });
