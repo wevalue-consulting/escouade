@@ -1672,6 +1672,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     pièce, passait la comparaison de l'une à l'autre.
   - **Aucun autre espion n'est lu après son retrait** dans la suite (`server/`, `app/`, `agent-*`,
     `extension/`, `tests/`) : le cas de #317, corrigé par la PR 386, était le seul.
+- **Tests : l'échec du test des touches de l'écran en direct dit pourquoi aucune touche n'est
+  arrivée** (#393). Le cas « a person's keys on a Bot's live screen » de
+  `agent-computer/tests/bot-browser-computer.test.ts` a échoué une fois en 398 passages du job
+  « navigateur réel ». La page n'avait reçu aucune touche (titre `none`), et le message ne disait
+  que ce titre. Le test vérifie maintenant la demande et la prise du volant. Il échoue sur le titre
+  et les refus de l'ordinateur ensemble : le prochain échec dira si l'ordinateur a refusé les
+  touches, et pourquoi, ou si elles se sont perdues après lui. Le code de l'ordinateur ne change
+  pas, et la cause de l'échec vu reste à établir.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
