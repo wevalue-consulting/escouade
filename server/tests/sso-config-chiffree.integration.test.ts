@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { inflateRawSync } from "node:zlib";
 import { eq, like } from "drizzle-orm";
 import { createAuth } from "../src/auth";
 import { ssoConfigPlace } from "../src/auth/encrypt-sso-config";
@@ -262,6 +268,57 @@ async function opened(
   ) as Record<string, unknown>;
 }
 
+/**
+ * Escouade (#357, point 6) : un faux fournisseur SAML qui signe ses assertions.
+ *
+ * Sa clé et son certificat sont tirés à l'exécution par `openssl`, comme dans
+ * `responsibility-triggers.test.ts` : aucune clé privée n'est rangée dans le dépôt. samlify est celui
+ * que charge le plugin SSO (`@better-auth/sso`) ; il n'est pas une dépendance du serveur, et seul ce
+ * test s'en sert, pour écrire la réponse que l'ACS lit.
+ */
+type SamlifyEntity = object;
+type Samlify = {
+  IdentityProvider(options: Record<string, unknown>): SamlifyEntity & {
+    createLoginResponse(
+      sp: SamlifyEntity,
+      requestInfo: { extract: { request: { id: string } } },
+      binding: "post",
+      user: { email: string },
+    ): Promise<{ id: string; context: string }>;
+  };
+  ServiceProvider(options: Record<string, unknown>): SamlifyEntity;
+};
+const samlify = createRequire(import.meta.resolve("@better-auth/sso"))(
+  "samlify",
+) as Samlify;
+const SAML_POST = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST";
+const SAML_REDIRECT = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect";
+const samlKeys = mkdtempSync(join(tmpdir(), "escouade-saml-357-"));
+function samlKeyPair(name: string) {
+  spawnSync("openssl", [
+    "req",
+    "-x509",
+    "-newkey",
+    "rsa:2048",
+    "-nodes",
+    "-days",
+    "1",
+    "-keyout",
+    join(samlKeys, `${name}.key.pem`),
+    "-out",
+    join(samlKeys, `${name}.cert.pem`),
+    "-subj",
+    `/CN=${name}`,
+  ]);
+  return {
+    key: readFileSync(join(samlKeys, `${name}.key.pem`), "utf8"),
+    cert: readFileSync(join(samlKeys, `${name}.cert.pem`), "utf8"),
+  };
+}
+/** Le fournisseur enregistré ici, et un autre dont la clé n'y est pas connue. */
+const SAML_IDP = samlKeyPair("faux-fournisseur-saml");
+const SAML_STRANGER = samlKeyPair("autre-fournisseur-saml");
+
 /** La configuration OIDC que `/sso/register` écrit pour ce faux, découverte faite. */
 function oidcConfigFor(fake: FakeProConnect, clientId: string, secret: string) {
   return {
@@ -317,6 +374,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   globalThis.fetch = realFetch;
+  rmSync(samlKeys, { recursive: true, force: true });
   await database
     .delete(ssoProviders)
     .where(like(ssoProviders.providerId, `%-${tag}`));
@@ -482,6 +540,124 @@ for (const mode of MODES) {
       });
       expect(removed.status).toBe(200);
       expect(await rawRow(samlId)).toBeUndefined();
+    });
+
+    test("Escouade (#357, point 6) : SAML de bout en bout, l'assertion signée du fournisseur, vérifiée par l'ACS avec la configuration liée à sa place, ouvre la session ; signée d'une autre clé, elle est refusée", async () => {
+      const samlId = `saml-bout-${mode.key}-${tag}`;
+      const samlDomain = `saml-bout-${mode.key}-${tag}.test`;
+      const spEntity = `${BASE}/saml/${samlId}`;
+      const acs = `${BASE}/api/auth/sso/saml2/sp/acs/${samlId}`;
+      const idpEntity = `https://${samlDomain}/entite`;
+      const entryPoint = `https://${samlDomain}/sso`;
+      const registered = await asAdmin(via(), "/sso/register", {
+        providerId: samlId,
+        issuer: spEntity,
+        domain: samlDomain,
+        samlConfig: {
+          entryPoint,
+          cert: SAML_IDP.cert,
+          idpMetadata: { entityID: idpEntity },
+          wantAssertionsSigned: true,
+        },
+      });
+      expect(registered.status).toBe(200);
+      const row = await rawRow(samlId);
+      expect(sealed(row?.samlConfig)).toBe(true);
+      expect((await opened(row?.samlConfig, samlId, "samlConfig")).cert).toBe(
+        SAML_IDP.cert,
+      );
+
+      /** La personne part d'ici, et revient à l'ACS avec la réponse signée par `signer`. */
+      const signIn = async (
+        who: FakeAgent,
+        signer: { key: string; cert: string },
+      ) => {
+        const jar = new Jar();
+        const started = await via().handler(
+          new Request(`${BASE}/api/auth/sign-in/sso`, {
+            method: "POST",
+            headers: { "content-type": "application/json", origin: APP },
+            body: JSON.stringify({
+              providerId: samlId,
+              callbackURL: `${APP}/`,
+            }),
+          }),
+        );
+        expect(started.status).toBe(200);
+        jar.take(started);
+        const { url } = (await started.json()) as { url: string };
+        const redirect = new URL(url);
+        expect(`${redirect.origin}${redirect.pathname}`).toBe(entryPoint);
+        // L'id de l'AuthnRequest, que la réponse reprend (InResponseTo) : la connexion part d'ici.
+        const authnRequest = inflateRawSync(
+          Buffer.from(redirect.searchParams.get("SAMLRequest") ?? "", "base64"),
+        ).toString("utf8");
+        const requestId = authnRequest.match(/\sID="([^"]+)"/)?.[1] ?? "";
+        expect(requestId).not.toBe("");
+
+        const idp = samlify.IdentityProvider({
+          entityID: idpEntity,
+          privateKey: signer.key,
+          signingCert: signer.cert,
+          singleSignOnService: [
+            { Binding: SAML_REDIRECT, Location: entryPoint },
+          ],
+        });
+        const sp = samlify.ServiceProvider({
+          entityID: spEntity,
+          assertionConsumerService: [{ Binding: SAML_POST, Location: acs }],
+          wantAssertionsSigned: true,
+        });
+        const { context: SAMLResponse } = await idp.createLoginResponse(
+          sp,
+          { extract: { request: { id: requestId } } },
+          "post",
+          { email: who.email },
+        );
+        const back = await via().handler(
+          new Request(acs, {
+            method: "POST",
+            headers: {
+              "content-type": "application/x-www-form-urlencoded",
+              cookie: jar.header(),
+            },
+            body: new URLSearchParams({
+              SAMLResponse,
+              RelayState: redirect.searchParams.get("RelayState") ?? "",
+            }),
+          }),
+        );
+        jar.take(back);
+        const session = await via().handler(
+          new Request(`${BASE}/api/auth/get-session`, {
+            headers: { cookie: jar.header() },
+          }),
+        );
+        const body = (await session.json()) as {
+          user?: { email?: string };
+        } | null;
+        return {
+          status: back.status,
+          location: back.headers.get("location"),
+          email: body?.user?.email ?? null,
+        };
+      };
+
+      const salome = person("salome", samlDomain);
+      expect(await signIn(salome, SAML_IDP)).toEqual({
+        status: 302,
+        location: `${APP}/`,
+        email: salome.email,
+      });
+      // Après le passage de l'ACS, la ligne est toujours une enveloppe liée à sa place.
+      expect(sealed((await rawRow(samlId))?.samlConfig)).toBe(true);
+
+      // Signée par une clé que la configuration ne connaît pas : aucune session.
+      const intrus = person("intrus", samlDomain);
+      const refused = await signIn(intrus, SAML_STRANGER);
+      expect(refused.email).toBeNull();
+      expect(refused.status).not.toBe(200);
+      expect(refused.location ?? "").not.toBe(`${APP}/`);
     });
 
     test("/sso/delete-provider retire la ligne, et le fournisseur réenregistré ne rattache pas une personne à son compte existant, même s'il atteste son adresse", async () => {
