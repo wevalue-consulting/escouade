@@ -86,11 +86,13 @@ async function renderTeamPage() {
 
 test("l'écran des ordinateurs garde Arrêter et Réinitialiser, et ne propose plus de mise à jour", async () => {
   const view = await renderTeamPage();
-  const row = view.getByTitle("person:ada").closest(
-    "[data-slot=item]",
-  ) as HTMLElement;
+  const row = view
+    .getByTitle("person:ada")
+    .closest("[data-slot=item]") as HTMLElement;
 
-  expect(within(row).getByRole("button", { name: "Stop browser" })).toBeTruthy();
+  expect(
+    within(row).getByRole("button", { name: "Stop browser" }),
+  ).toBeTruthy();
   expect(within(row).getByRole("button", { name: "Reset" })).toBeTruthy();
   expect(within(row).queryByRole("button", { name: "Update computer" })).toBe(
     null,
