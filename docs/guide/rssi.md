@@ -769,6 +769,53 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   ligne.
 - Export JSON ou CSV depuis **Admin → Audit**, avec les filtres de la liste.
 
+## Les jetons de connexion et la déconnexion
+
+- **Les jetons du fournisseur d'identité sont chiffrés en base** (#324). Après une connexion par un
+  fournisseur OIDC (ProConnect, Microsoft Entra, Google, Okta), Better Auth garde dans le compte de
+  la personne (table `accounts`) son jeton d'accès, son jeton de rafraîchissement et l'id_token de sa
+  dernière connexion. L'id_token sert à la déconnexion ProConnect (`id_token_hint`). Les trois sont
+  chiffrés par la même fonction de Better Auth : XChaCha20-Poly1305, clé tirée de
+  `BETTER_AUTH_SECRET`.
+  - Un id_token gardé en clair par une version d'avant se lit encore ; la connexion suivante de la
+    personne le remplace par un chiffré.
+  - Changer `BETTER_AUTH_SECRET` rend ces jetons illisibles. La déconnexion ProConnect part alors
+    sans `id_token_hint`, jusqu'à la connexion suivante de la personne. Le journal du serveur le dit
+    (`id-token-decrypt-failed`), sans le jeton.
+- **Better Auth ne rend plus ces jetons au navigateur**, sauf l'id_token ProConnect dans l'adresse
+  de déconnexion (`id_token_hint`). Deux routes de Better Auth les rendaient à la
+  personne connectée : `/api/auth/get-access-token` (jeton d'accès et id_token) et
+  `/api/auth/refresh-token` (les mêmes, et le jeton de rafraîchissement en clair). Elles répondent
+  404. Ni l'application web, ni l'application de bureau, ni les agents ne les appelaient ; le serveur
+  lit ces jetons lui-même.
+- **Se déconnecter fait oublier au navigateur ce qu'Escouade y a laissé.** La réponse porte
+  `Clear-Site-Data: "cache", "storage"`, pour l'adresse d'Escouade seulement : le cache HTTP, le
+  stockage local (`localStorage`, `sessionStorage`, IndexedDB) et les service workers. Le thème, la
+  langue, l'état de la barre latérale et un appel vocal pas encore enregistré partent avec. Le
+  navigateur ne l'applique qu'en https. Une déconnexion refusée (Recorders injoignables) n'efface
+  rien.
+  - Pas `"cookies"` : cette directive efface les cookies de tout le domaine enregistré (par exemple
+    `ministere.gouv.fr`), et fermerait les sessions des autres services de ce domaine. Le cookie de
+    session d'Escouade, lui, est déjà effacé par la réponse.
+- **Seul ProConnect envoie le navigateur chez lui à la déconnexion.** Okta a une adresse de
+  déconnexion, que la configuration écarte (`disableProviderLogout`) ; Google et Microsoft n'en ont pas
+  dans Better Auth 1.7.1. Un test configure les quatre et vérifie que seul ProConnect rend une adresse :
+  une montée de version de Better Auth qui en donnerait une à un autre le fait échouer.
+- **Limites de la déconnexion ProConnect.**
+  - Une personne dont le compte est aussi lié à ProConnect (la même adresse) part chez ProConnect
+    à la déconnexion, que sa session ait été ouverte par ProConnect, Microsoft Entra, Google, Okta ou
+    un fournisseur SSO enregistré : Better Auth 1.7.1 ne retient pas le fournisseur d'une session.
+    L'adresse et l'id_token sont alors ceux de ProConnect, jamais pris dans la requête. À lever par
+    #324 (le fournisseur enregistré sur la session, par une migration).
+  - Better Auth garde un seul id_token par compte : celui de la dernière connexion. Une personne
+    connectée par ProConnect dans deux navigateurs qui se déconnecte du premier envoie l'id_token du
+    second (même `sub`, même client). **Non mesuré** : il faut un compte de test ProConnect en
+    intégration. À mesurer avec lui : ProConnect ferme-t-il la session du premier navigateur,
+    refuse-t-il la déconnexion, ou demande-t-il une confirmation ?
+  - Si la page n'a pas rejoint ProConnect au bout de dix secondes (départ bloqué par le navigateur, une
+    extension ou une politique), l'application va à sa page de connexion : la session d'Escouade est
+    fermée, celle de ProConnect reste ouverte.
+
 ## Ce qu'il faut vérifier soi-même
 
 - Les règles d'action du déploiement (**Administration → Règles d'action**) : partir de `dry-run`, lire le registre,

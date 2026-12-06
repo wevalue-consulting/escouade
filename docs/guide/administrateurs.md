@@ -726,13 +726,21 @@ d'Escouade est fermée d'abord ; le navigateur part ensuite vers ProConnect, ave
 connexion (`id_token_hint`), l'adresse de retour du point 2 et un `state` tiré au hasard à chaque
 déconnexion, et ProConnect le ramène sur la page de connexion d'Escouade. Cette adresse de retour
 vient de la configuration seule : celle qu'enverrait le navigateur est ignorée. L'id_token est gardé
-pour cela dans la base, dans le compte ProConnect de l'agent (table `accounts`, mis à jour à chaque
-connexion) ; il n'est écrit ni dans les journaux ni au registre. Le `state` n'est pas vérifié au
-retour : la session d'Escouade est déjà fermée, et la page de connexion n'agit pas. Avec Okta, se
-déconnecter ne ferme que la session d'Escouade, comme avant. Une limite : une personne dont le
-compte est lié à la fois à Okta et à ProConnect (la même adresse, connue des deux) part chez
-ProConnect à la déconnexion, même quand sa session a été ouverte par Okta. Better Auth ne retient
-pas par quel fournisseur une session a été ouverte.
+pour cela dans la base, chiffré, dans le compte ProConnect de l'agent (table `accounts`, mis à jour à
+chaque connexion) ; il n'est écrit ni dans les journaux ni au registre, et ne passe par le
+navigateur que dans l'adresse de déconnexion (voir le
+[guide du RSSI](rssi.md#les-jetons-de-connexion-et-la-déconnexion)). Le `state`
+n'est pas vérifié au retour : la session d'Escouade est déjà fermée, et la page de connexion n'agit
+pas. Avec Microsoft Entra, Google, Okta ou un fournisseur SSO enregistré, se déconnecter ne ferme que
+la session d'Escouade, comme avant. Si la page n'a pas rejoint ProConnect au bout de dix secondes
+(départ bloqué par le navigateur), l'application va à sa page de connexion : la session d'Escouade
+est fermée, celle de ProConnect reste ouverte. Toute déconnexion fait aussi oublier au navigateur le
+cache et le stockage local d'Escouade (`Clear-Site-Data`).
+
+Une limite, à lever par #324 : une personne dont le compte est lié à la fois à ProConnect et à un
+autre fournisseur (Microsoft Entra, Google, Okta, ou un fournisseur SSO enregistré : la même adresse,
+connue des deux) part chez ProConnect à la déconnexion, quel que soit le fournisseur qui a ouvert sa
+session. Better Auth ne retient pas par quel fournisseur une session a été ouverte.
 
 **Registre.** Chaque connexion par ProConnect est inscrite (`session.signed_in`) avec le SIRET de la
 structure de l'agent (`siret`) et son fournisseur d'identité (`idp_id`), tels que ProConnect les

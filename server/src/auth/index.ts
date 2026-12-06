@@ -35,6 +35,11 @@ import {
 } from "../db/schema";
 import { domainRefusalMessage, emailDomainAllowed } from "./email-domain";
 import { encryptSsoConfig } from "./encrypt-sso-config";
+import {
+  decryptIdTokensOnRead,
+  sealIdToken,
+  type TokenContext,
+} from "./id-token";
 import { SIGN_OUT_UNFINISHED } from "./organization";
 import { applyConfiguredAdmin, isConfiguredAdmin, seedRole } from "./roles";
 import { recordProvisioned, scimOptions } from "./scim";
@@ -45,6 +50,21 @@ const NATIVE_APP_ORIGIN = "openbotmobile://";
 
 export const SSO_REQUIRED_MESSAGE =
   "This deployment requires signing in through your company's identity provider. Enter your work email to continue.";
+
+/**
+ * Escouade (#324) : ce que le navigateur oublie à la déconnexion, par l'en-tête `Clear-Site-Data`.
+ *
+ * - `"cache"` : les réponses gardées en cache pour cette origine.
+ * - `"storage"` : le stockage local de cette origine (`localStorage`, `sessionStorage`, IndexedDB,
+ *   service workers). Le thème, la langue, l'état de la barre latérale et un appel vocal pas encore
+ *   enregistré partent avec.
+ * - Pas `"cookies"` : il efface les cookies de tout le domaine enregistré (par exemple
+ *   `ministere.gouv.fr`), donc la session de chaque service voisin, sur ses autres sous-domaines.
+ *   Better Auth efface déjà le sien.
+ *
+ * Le navigateur ne l'applique que sur une connexion sûre (https, ou `localhost`).
+ */
+export const SIGN_OUT_CLEAR_SITE_DATA = '"cache", "storage"';
 
 /**
  * SSO-required mode, decided on every sign-in, account link and account creation.
@@ -318,7 +338,27 @@ export function createAuth(
     }
   };
 
-  return betterAuth({
+  /*
+   * Escouade (#324) : le contexte de Better Auth, pour chiffrer et lire l'id_token des comptes
+   * (`id-token.ts`). Posé dès que l'instance existe ; les hooks et l'adaptateur ne le lisent qu'après.
+   */
+  let authContext: Promise<TokenContext> | undefined;
+  const tokenContext = () => {
+    if (!authContext) throw new Error("Better Auth is not created yet.");
+    return authContext;
+  };
+
+  const auth = betterAuth({
+    /*
+     * Escouade (#324) : routes de Better Auth fermées, qui répondent 404.
+     *
+     * `/get-access-token` et `/refresh-token` rendent à la personne connectée les jetons de son compte
+     * chez le fournisseur : jeton d'accès, id_token, et pour la seconde le jeton de rafraîchissement
+     * en clair. Ni l'application, ni l'application de bureau, ni les agents ne les appellent : le
+     * serveur lit ces jetons lui-même, par l'adaptateur (`auth/entra.ts`). Fermées pour le navigateur
+     * seulement : `auth.api.*`, côté serveur, les garde.
+     */
+    disabledPaths: ["/get-access-token", "/refresh-token"],
     /*
      * A sign-out ends the Recorders before Better Auth ends the session, here rather than in the session's delete hook
      * below: the sign-out route goes on when deleting the session throws (it logs, clears the cookie and answers
@@ -358,6 +398,15 @@ export function createAuth(
             },
           },
         };
+      }),
+      /*
+       * Escouade (#324) : une déconnexion faite demande au navigateur d'oublier ce que cette adresse
+       * lui a laissé (`Clear-Site-Data`, voir `SIGN_OUT_CLEAR_SITE_DATA`). Seulement après une
+       * déconnexion qui a eu lieu : celle que le hook d'avant refuse ne vient jamais ici.
+       */
+      after: createAuthMiddleware(async (context) => {
+        if (context.path !== "/sign-out") return;
+        context.setHeader("Clear-Site-Data", SIGN_OUT_CLEAR_SITE_DATA);
       }),
     },
     user: {
@@ -431,29 +480,35 @@ export function createAuth(
      * The SSO plugin writes `oidc_config` and `saml_config` as plaintext JSON, and the client secret
      * for a customer's directory is inside them. Every other secret this deployment keeps goes
      * through `KEY_ENCRYPTION_KEY`; these two were the exception. See encrypt-sso-config.ts.
+     *
+     * Escouade (#324) : et l'id_token des comptes rendu en clair à la lecture (id-token.ts), chiffré
+     * à l'écriture par les hooks `account` plus bas.
      */
-    database: encryptSsoConfig(
-      drizzleAdapter(database, {
-        provider: "pg",
-        usePlural: true,
-        schema: {
-          users,
-          sessions,
-          accounts,
-          verifications,
-          ssoProviders,
-          scimConnectionBindings,
-          scimIdentityTombstones,
-          scimSubjects,
-          scimUsers,
-          scimProjectionGrants,
-          scimGroups,
-          scimGroupMembers,
-        },
-        // The SCIM plugin needs interactive transactions; nothing else here asked for them.
-        transaction: Boolean(scimPluginOptions),
-      }),
-      config.keyEncryptionKey,
+    database: decryptIdTokensOnRead(
+      encryptSsoConfig(
+        drizzleAdapter(database, {
+          provider: "pg",
+          usePlural: true,
+          schema: {
+            users,
+            sessions,
+            accounts,
+            verifications,
+            ssoProviders,
+            scimConnectionBindings,
+            scimIdentityTombstones,
+            scimSubjects,
+            scimUsers,
+            scimProjectionGrants,
+            scimGroups,
+            scimGroupMembers,
+          },
+          // The SCIM plugin needs interactive transactions; nothing else here asked for them.
+          transaction: Boolean(scimPluginOptions),
+        }),
+        config.keyEncryptionKey,
+      ),
+      tokenContext,
     ),
     account: {
       /*
@@ -465,6 +520,9 @@ export function createAuth(
        * inside somebody else's storage layer is how rows become permanently unreadable. It also
        * tolerates the plaintext already in the column, so switching it on does not invalidate the
        * accounts of everybody who has already signed in.
+       *
+       * Escouade (#324) : l'id_token, que cette option laisse en clair, est chiffré de la même façon
+       * par les hooks `account` plus bas (id-token.ts).
        */
       encryptOAuthTokens: true,
     },
@@ -485,6 +543,25 @@ export function createAuth(
         : {}),
     },
     databaseHooks: {
+      /*
+       * Escouade (#324) : l'id_token chiffré avant d'atteindre la base, à chaque écriture d'un compte
+       * (id-token.ts). Ici plutôt que dans l'adaptateur : la première connexion d'une personne crée
+       * son compte dans une transaction, qui passe à côté de l'adaptateur enveloppé, pas de ces hooks.
+       */
+      account: {
+        create: {
+          before: async (account) => {
+            const data = await sealIdToken(account, tokenContext);
+            return data ? { data } : undefined;
+          },
+        },
+        update: {
+          before: async (account) => {
+            const data = await sealIdToken(account, tokenContext);
+            return data ? { data } : undefined;
+          },
+        },
+      },
       user: {
         create: {
           /*
@@ -682,6 +759,8 @@ export function createAuth(
       },
     },
   });
+  authContext = auth.$context as unknown as Promise<TokenContext>;
+  return auth;
 }
 
 /**

@@ -68,10 +68,22 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-/** Le bouton des menus : la mutation commune, puis la page de connexion, comme les habillages. */
-function draw(leave: (url: string) => void) {
+/**
+ * Le bouton des menus : la mutation commune, puis la page de connexion, comme les habillages.
+ * `departureMs` : le délai donné au départ chez le fournisseur ; `thenSign` : aller ensuite à la page
+ * de connexion (sinon le bouton reste affiché, pour voir s'il revient).
+ */
+function draw(
+  leave: (url: string) => void,
+  {
+    departureMs,
+    thenSign = true,
+  }: { departureMs?: number; thenSign?: boolean } = {},
+) {
   function SignOutButton() {
-    const signOut = useMutation(signOutMutationOptions(queryClient, leave));
+    const signOut = useMutation(
+      signOutMutationOptions(queryClient, leave, departureMs),
+    );
     const navigate = useNavigate();
     return (
       <button
@@ -79,7 +91,7 @@ function draw(leave: (url: string) => void) {
         disabled={signOut.isPending}
         onClick={async () => {
           await signOut.mutateAsync();
-          await navigate({ to: "/sign" });
+          if (thenSign) await navigate({ to: "/sign" });
         }}
       >
         Se déconnecter
@@ -128,6 +140,34 @@ test("arrivé par ProConnect : le navigateur part vers sa déconnexion, et l'app
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(router.state.location.pathname).toBe("/");
   expect(button.hasAttribute("disabled")).toBe(true);
+});
+
+test("si la page ne part pas, le bouton revient au bout du délai (#324)", async () => {
+  answer = () =>
+    Response.json({ success: true, url: PROCONNECT_LOGOUT, redirect: false });
+  const left: string[] = [];
+  // Un départ bloqué : `leave` est appelé, la page reste.
+  const { view } = draw((url) => left.push(url), {
+    departureMs: 80,
+    thenSign: false,
+  });
+  const button = await view.findByRole("button", { name: "Se déconnecter" });
+  await userEvent.click(button);
+  await waitFor(() => expect(left).toEqual([PROCONNECT_LOGOUT]));
+  // Le départ a sa chance d'abord.
+  expect(button.hasAttribute("disabled")).toBe(true);
+  await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+  expect(left).toEqual([PROCONNECT_LOGOUT]);
+});
+
+test("si la page ne part pas, la déconnexion se termine comme sans fournisseur : l'application va à la page de connexion (#324)", async () => {
+  answer = () =>
+    Response.json({ success: true, url: PROCONNECT_LOGOUT, redirect: false });
+  const { view, router } = draw(() => {}, { departureMs: 80 });
+  await userEvent.click(
+    await view.findByRole("button", { name: "Se déconnecter" }),
+  );
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sign"));
 });
 
 test("sans adresse du fournisseur, l'application va elle-même à la page de connexion", async () => {
