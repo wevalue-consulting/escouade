@@ -394,14 +394,20 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   - **Docs et Fichiers en détail** (#367 point 3, #372). Le détail d'une erreur de Docs ou de
     Fichiers suit la règle de celle de Graph : une ligne, coupée à 300 caractères, puis échappée
     (`laSuiteErrorDetail`, `server/src/plugins/lasuite-docs.ts`). Aucun champ d'adresse n'en est
-    recopié, quel que soit le statut : ni un champ dont le nom désigne une adresse (`refresh_url`,
-    `redirect_uri`, `next`…), ni un champ dont le nom ou la valeur en porte une (deux barres suivies
-    d'un hôte, avec ou sans schéma, ou un nom en `www.`). Ni son nom ni sa valeur n'arrivent au
-    modèle ou au registre (`failure` de `mcp.call_failed`). C'est le cas du 401 de session de
-    django-lasuite et du 403 de mozilla-django-oidc, qui portent une adresse de reconnexion
-    silencieuse chez le fournisseur d'identité, avec son `state`. Un détail fait d'une adresse
-    disparaît : le message garde le statut et la phrase d'Escouade. Une adresse de courriel n'est
-    pas un champ d'adresse au sens de cette règle.
+    recopié, quel que soit le statut.
+    - Un champ dont le nom désigne une adresse : `refresh_url`, `redirect_uri`, `next`… Le nom est
+      découpé en mots, y compris aux majuscules et à la fin d'un sigle (`URLRefresh`).
+    - Un champ dont le nom ou la valeur en porte une : deux barres suivies d'un hôte, avec ou sans
+      schéma ; un schéma `http:` ou `https:`, même sans barres ; un nom en `www.` qui ne suit ni une
+      lettre ni un chiffre (`_www.` compris, dont GFM fait un lien).
+    - Les deux se lisent sans aucun caractère ignorable par défaut d'Unicode, liants compris : un
+      invisible glissé dans `refresh_url` ou entre deux barres n'y cache rien.
+
+    Ni son nom ni sa valeur n'arrivent au modèle ou au registre (`failure` de `mcp.call_failed`).
+    C'est le cas du 401 de session de django-lasuite et du 403 de mozilla-django-oidc, qui portent
+    une adresse de reconnexion silencieuse chez le fournisseur d'identité, avec son `state`. Un
+    détail fait d'une adresse disparaît : le message garde le statut et la phrase d'Escouade. Une
+    adresse de courriel n'est pas un champ d'adresse au sens de cette règle.
   - **Ce qui reste.** Le corps d'un courriel, le texte d'un document ou d'un fichier ne sont pas
     échappés : ils restent du texte cité, dans l'enveloppe des contenus non fiables, avec leur
     Markdown. Les noms de dossiers de la messagerie ne le sont pas non plus : le modèle les rend en

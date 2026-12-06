@@ -1472,7 +1472,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     (`refresh_url`, avec son `state`). Elle n'arrivait au modèle que parce que le message d'un 401
     ne lit pas le détail : le même corps avec un 403, un 400 ou un 500 la recopiait, au modèle et au
     registre. Un champ dont le nom désigne une adresse, ou dont le nom ou la valeur en porte une,
-    n'est plus jamais recopié, dans Docs comme dans Fichiers.
+    n'est plus jamais recopié, dans Docs comme dans Fichiers. Un sigle en tête du nom
+    (`URLRefresh`), un caractère invisible, un `_` devant `www.` ou un `https:` sans barres n'y
+    changent rien.
   - **La règle de l'erreur de Graph** : le détail tient sur une ligne, en 300 caractères, sans
     couper un caractère en deux, et son Markdown est échappé. Une seule fonction pour les deux
     connecteurs (`laSuiteErrorDetail`), qui lit les deux formats d'erreur de Django.
