@@ -30,9 +30,16 @@ export function repeatAfterEach(
     run: () => void,
     ms: number,
   ) => { unref?: () => void } = setTimeout,
+  /**
+   * Escouade (#397) : au bout de combien de temps passer la première fois. Par défaut `everyMs`,
+   * comme chaque passage suivant. Une boucle horaire qui attend son heure avant de passer ne passe
+   * jamais sur un serveur redémarré plus d'une fois par heure : elle demande ici un premier
+   * passage plus tôt, sur une minuterie, sans retarder le démarrage.
+   */
+  firstAfterMs: number = everyMs,
 ): Repeating {
   let stopped = false;
-  const next = () => {
+  const next = (ms: number) => {
     if (stopped) return;
     const timer = schedule(() => {
       if (stopped) return;
@@ -49,13 +56,15 @@ export function repeatAfterEach(
        * means: `sweep` already logs its own. A caller that wants this to be loud should say so in
        * `work` rather than throwing past it.
        */
-      void work().then(next, next);
-    }, everyMs);
+      void work().then(again, again);
+    }, ms);
     // Unref'd where the timer supports it, so this never holds the process open on its own. A pod
     // draining should drain.
     timer.unref?.();
   };
-  next();
+  // Sans argument : `then` passerait l'erreur d'un passage en échec comme délai du suivant.
+  const again = () => next(everyMs);
+  next(firstAfterMs);
   return {
     stop: () => {
       stopped = true;

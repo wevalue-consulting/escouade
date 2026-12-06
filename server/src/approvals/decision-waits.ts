@@ -16,6 +16,11 @@
  *
  * Read by the attention counts and the Bot's Activity, and by a task's state when the conversation
  * is a task's (`activity/activity.ts`, `tasks/state.ts`). Never claimed: no worker runs this kind.
+ *
+ * Escouade (#397) : jamais purgé, même fini. La carte finie porte la chaîne de la demande, que
+ * `lireChaineDeReprise` lit chaque fois qu'un run se termine sur sa réponse, sans limite de temps ;
+ * et une carte purgée reviendrait au run suivant de la conversation, réécrite par `answered` sans
+ * sa chaîne. Le détail est dans `purge.ts`.
  */
 import type {
   AbstractAgent,

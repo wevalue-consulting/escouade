@@ -180,6 +180,11 @@ export type WorkQueue = {
     olderThanMs: number;
     finishedOlderThanMs?: number;
     maxAttempts?: number;
+    /**
+     * Escouade (#397) : seulement les éléments que cette condition retient, écrite sur la ligne de
+     * `work_items` en cours de lecture, comme celle de `claim`. Les autres restent, même échus.
+     */
+    only?: SQL;
   }) => Promise<number>;
 };
 
@@ -414,6 +419,7 @@ export function createWorkQueue(database: Database): WorkQueue {
       olderThanMs,
       finishedOlderThanMs = olderThanMs,
       maxAttempts = DEFAULT_MAX_ATTEMPTS,
+      only,
     }) {
       const cutoff = fromNow(-olderThanMs);
       const finishedCutoff = fromNow(-finishedOlderThanMs);
@@ -443,6 +449,7 @@ export function createWorkQueue(database: Database): WorkQueue {
                 lt(workItems.updatedAt, cutoff),
               ),
             ),
+            only ? sql`(${only})` : undefined,
           ),
         )
         .returning({ key: workItems.key });

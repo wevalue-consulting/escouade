@@ -76,6 +76,7 @@ import { lireChaineDeReprise } from "./approvals/chaine-reprise";
 import { createDecisionWaits } from "./approvals/decision-waits";
 import { createApprovedActionExecutor } from "./approvals/execute";
 import { createPersonResponseTick } from "./approvals/person-response-sweep";
+import { repeatApprovalPurges } from "./approvals/purge";
 import {
   type PersonQuestion,
   questionConversationBot,
@@ -83,7 +84,6 @@ import {
 import { waitForReplyInTranscript } from "./approvals/reply-in-transcript";
 import {
   createApprovalResumeTick,
-  purgeSettledResumes,
   repeatApprovalResumes,
 } from "./approvals/resume-sweep";
 import { loadRuleVocabulary } from "./approvals/rule-vocabulary";
@@ -2499,26 +2499,12 @@ const approvalSweep = repeatApprovalResumes(
   }),
 );
 /*
- * Escouade (#385) : les reprises finies, ou arrêtées à leurs cinq essais, quittent la file après
- * sept jours (`purgeSettledResumes`). Une boucle à part, comme celle des réveils : une purge en
- * échec ne retarde aucune reprise. Chaque réplica purge ; c'est une suppression par âge, deux font
- * comme une.
+ * Escouade (#385, #397) : les reprises réglées, puis les questions et les réponses finies, quittent
+ * la file après sept jours (`approvals/purge.ts`). Une boucle à part, comme celle des réveils : une
+ * purge en échec ne retarde aucune reprise. Son premier passage vient une minute après le
+ * démarrage, sur une minuterie qui ne le retarde pas, puis toutes les heures.
  */
-const approvalResumeReaper = repeatAfterEach(async () => {
-  try {
-    const purged = await purgeSettledResumes(approvalQueue);
-    if (purged > 0)
-      console.info(JSON.stringify({ type: "approval-resumes-purged", purged }));
-  } catch (error) {
-    console.warn(
-      JSON.stringify({
-        type: "approval-resume-purge-error",
-        error: error instanceof Error ? error.message : String(error),
-        timestamp: new Date().toISOString(),
-      }),
-    );
-  }
-}, 60 * 60_000);
+const approvalResumeReaper = repeatApprovalPurges(approvalQueue);
 const deliveryProviders = configuredDeliveryProviders(
   config.publicUrl ?? config.auth?.baseUrl ?? `http://localhost:${config.port}`,
 );
