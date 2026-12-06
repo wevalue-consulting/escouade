@@ -415,6 +415,9 @@ export const PICKED_SKILL_PROP = "openbotSkill";
  * retire, mais l'instantané d'une reprise écrit avant peut encore la porter. Elle est retirée ici,
  * avant que l'hôte enrichisse l'entrée : quand `prepareRunInput` échoue, rien d'autre ne la retire,
  * et elle arrivait jusqu'au Bot.
+ *
+ * C'est la même clé que `ANALYTICS_CONTEXT_KEY` de `server/src/telemetry/product.ts`. Le toolkit ne
+ * dépend pas du serveur, d'où les deux constantes. #201 retire `product.ts` : celle-ci restera seule.
  */
 export const ANALYTICS_CONTEXT_PROP = "__copilotkitAnalyticsContext";
 

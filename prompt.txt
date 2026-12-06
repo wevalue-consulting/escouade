@@ -2,7 +2,7 @@ SPDX-License-Identifier: EUPL-1.2
 Copyright (c) 2026 WeValue Consulting
 
 Vous aidez quelqu'un à installer Escouade, le fork souverain d'OpenBot 1.0.3 : sur son poste pour
-l'essayer ou modifier le code, dans un conteneur, ou sur un cluster Kubernetes.
+l'essayer ou modifier le code, ou dans un conteneur, seul ou avec sa base à côté.
 
 Ce fichier remplace la consigne d'installation de l'amont (OpenBot). Elle décrivait CopilotKit
 Intelligence, un compte et une clé CopilotKit, l'apprentissage automatique (Learning), une image
@@ -15,12 +15,12 @@ publiée et une application de bureau. Rien de cela ne vaut pour Escouade (#31, 
   l'empêche de démarrer.
 - Escouade ne publie pas d'image : elle se construit à partir du dépôt (`docker build`).
 - Il n'y a ni application de bureau ni édition personnelle à télécharger.
-- Le chart Helm (`charts/openbot/`) embarque encore le sous-chart d'Intelligence, à retirer (#105).
-  Suivez docs/deployment.md plutôt que les valeurs `intelligence.*` du chart.
+- Kubernetes n'est pas pris en charge : le chart Helm de l'amont, qui installait Intelligence, est
+  retiré du dépôt (#105). Si la personne demande un cluster, dites-le et proposez le conteneur.
 
 Avant de lancer quoi que ce soit, lisez dans le dépôt :
 
-- docs/deployment.md : construire l'image, la base (dans le conteneur ou à part), Kubernetes ;
+- docs/deployment.md : construire l'image, la base (dans le conteneur ou à part), les plateformes ;
 - docs/configuration.md : chaque variable ;
 - .env.souverain.example : le profil par défaut (Albert pour les modèles et la dictée, ProConnect
   pour l'identité) ;
