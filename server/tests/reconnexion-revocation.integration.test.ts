@@ -667,6 +667,29 @@ describe("Escouade (#357) : en version 2, l'ancien jeton se lit à sa ligne", ()
  * « Sans suite ». Ici, le « serveur arrêté » est un retour qui range la connexion et ne règle pas
  * l'ancien jeton.
  */
+/** Escouade (#394) : le plus long qu'attend chaque étape du test du verrou, sous son délai (20 s). */
+const ATTENTE_MS = 4_000;
+const FINI = "fini";
+
+/**
+ * Escouade (#394) : `FINI` si la promesse aboutit avant {@link ATTENTE_MS}, sinon `sinon`, qui dit
+ * ce qui attend encore. Une promesse rejetée remonte telle quelle.
+ */
+async function dansLeDelai(
+  promesse: Promise<unknown>,
+  sinon: string,
+): Promise<string> {
+  let minuterie: ReturnType<typeof setTimeout> | undefined;
+  const delai = new Promise<string>((resolve) => {
+    minuterie = setTimeout(() => resolve(sinon), ATTENTE_MS);
+  });
+  try {
+    return await Promise.race([promesse.then(() => FINI), delai]);
+  } finally {
+    clearTimeout(minuterie);
+  }
+}
+
 describe("#364 : une révocation interrompue est dite sans issue connue", () => {
   const reader = createAuditReader(database);
 
@@ -787,6 +810,12 @@ describe("#364 : une révocation interrompue est dite sans issue connue", () => 
    * chaque réplique lit donc « sans issue » avant que la première n'écrive, et toutes écrivent ; avec
    * lui, une seule lit pendant que les autres attendent le verrou, et la suivante voit ce qu'elle a
    * écrit. On ne relâche la table qu'une fois chaque réplique bloquée, sur l'un ou sur l'autre.
+   *
+   * Escouade (#394) : chaque attente est bornée bien en deçà du délai du test, et dit ce qu'elle
+   * attendait quand elle échoue. Un verrou cassé (jamais rendu, ou demandé hors de la transaction)
+   * faisait attendre le test jusqu'au délai de bun, qui ne disait que « timed out ». Les connexions
+   * sont fermées avant d'attendre les balayages : une réplique encore bloquée ne retient plus la
+   * fin du test.
    */
   test("plusieurs serveurs balaient en même temps : une seule ligne par connexion", async () => {
     const interrompues: string[] = [];
@@ -843,7 +872,9 @@ describe("#364 : une révocation interrompue est dite sans issue connue", () => 
         await released;
       });
       pending.push(holding);
-      await held;
+      expect(
+        await dansLeDelai(held, "la table du registre n'a pas pu être tenue"),
+      ).toBe(FINI);
 
       const sweeps = replicas.map((replica) =>
         replica.settleUnfinishedRevocations({ olderThanMs: 0 }),
@@ -859,14 +890,19 @@ describe("#364 : une révocation interrompue est dite sans issue connue", () => 
         );
         return Number(row?.waiting);
       };
-      const deadline = Date.now() + 10_000;
+      const deadline = Date.now() + ATTENTE_MS;
       while ((await blocked()) < REPLIQUES && Date.now() < deadline)
         await new Promise((resolve) => setTimeout(resolve, 20));
+      // Le nombre de répliques bloquées sur un verrou, et non « timed out ».
       expect(await blocked()).toBe(REPLIQUES);
 
       release();
-      await holding;
-      await Promise.all(sweeps);
+      expect(
+        await dansLeDelai(
+          Promise.all([holding, ...sweeps]),
+          "un balayage attend encore, la table relâchée",
+        ),
+      ).toBe(FINI);
 
       for (const id of interrompues)
         expect(await rowsOf(id, "mcp.replaced_grant_unsettled")).toHaveLength(
@@ -874,8 +910,15 @@ describe("#364 : une révocation interrompue est dite sans issue connue", () => 
         );
     } finally {
       release();
+      /*
+       * Fermées d'abord, et sans attendre plus d'une seconde leurs requêtes : `close()` seul attend
+       * qu'elles finissent, et celle d'une réplique bloquée sur un verrou jamais rendu ne finit pas.
+       * Les balayages encore en cours échouent alors, et ne sont attendus qu'ensuite.
+       */
+      await Promise.allSettled(
+        [...pools, holder].map((pool) => pool.$client.close({ timeout: 1 })),
+      );
       await Promise.allSettled(pending);
-      await Promise.all([...pools, holder].map((pool) => pool.$client.close()));
     }
-  });
+  }, 20_000);
 });

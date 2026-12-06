@@ -16,7 +16,11 @@
  * reads to the person as the Bot ignoring them.
  */
 import { createHash } from "node:crypto";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import {
+  type AuditEventInput,
+  type AuditStore,
+  recordAuditEvent,
+} from "../audit";
 import type { WorkQueue } from "../work/queue";
 import type { RunAssertion } from "./callback-token";
 import { chaineCourante } from "./chaine";
@@ -165,6 +169,43 @@ export function selfRefusal(name: string): string {
   return `Nothing was sent: you are ${name}, so a request for ${name} is a request to you. Do the work yourself and answer the person.`;
 }
 
+/**
+ * The row a refused hop leaves on the trail, whoever refused it.
+ *
+ * Escouade (#394) : écrite par le bureau pour chacun de ses refus, et par l'outil de relais pour un
+ * relais refusé à la validation (`handoff-tool.ts`) : à la carte (`person_declined`, écrite avec la
+ * décision de la personne) ou à la porte (`approval`). Une seule fonction, pour que les deux soient
+ * la même ligne, dans la vue « Refusés ».
+ */
+export function handoffRefusedRow(
+  from: RunAssertion,
+  target: string,
+  reason: string,
+): AuditEventInput {
+  return {
+    eventType: "agent.handoff_refused",
+    targetType: "agent",
+    targetId: from.botId,
+    ...(from.actorId ? { actorUserId: from.actorId } : {}),
+    ...(from.initiator ? { initiator: from.initiator } : {}),
+    payload: {
+      // The same key `agent.handoff_offered` sets below, and for the same reason: the Audit
+      // screen renders `payload.bot` and nothing else in its Bot column, so a row without it
+      // shows a dash. The accepted row was given this and its refusal was not, which left the
+      // refusal — the one the trail says matters more, because a hop that happened is visible in
+      // the transcript and a refused one is invisible everywhere else — naming no Bot at all.
+      bot: from.botId,
+      from: from.botId,
+      // As the model named it, capped: untrusted input, kept because "who did it reach for" is the
+      // useful half of the question.
+      target: target.slice(0, 120),
+      run: from.runId,
+      depth: from.depth ?? 0,
+      reason,
+    },
+  };
+}
+
 export function createHandoffDesk(options: {
   queue: WorkQueue;
   profiles: AgentProfileStore;
@@ -243,28 +284,7 @@ export function createHandoffDesk(options: {
     reason: string,
     refusal: string,
   ): Promise<HandoffOutcome> {
-    await recordAuditEvent(auditStore, {
-      eventType: "agent.handoff_refused",
-      targetType: "agent",
-      targetId: from.botId,
-      ...(from.actorId ? { actorUserId: from.actorId } : {}),
-      ...(from.initiator ? { initiator: from.initiator } : {}),
-      payload: {
-        // The same key `agent.handoff_offered` sets below, and for the same reason: the Audit
-        // screen renders `payload.bot` and nothing else in its Bot column, so a row without it
-        // shows a dash. The accepted row was given this and its refusal was not, which left the
-        // refusal — the one the trail says matters more, because a hop that happened is visible in
-        // the transcript and a refused one is invisible everywhere else — naming no Bot at all.
-        bot: from.botId,
-        from: from.botId,
-        // As the model named it, capped: untrusted input, kept because "who did it reach for" is the
-        // useful half of the question.
-        target: target.slice(0, 120),
-        run: from.runId,
-        depth: from.depth ?? 0,
-        reason,
-      },
-    });
+    await recordAuditEvent(auditStore, handoffRefusedRow(from, target, reason));
     return { ok: false, refusal };
   }
 
