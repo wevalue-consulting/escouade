@@ -512,6 +512,13 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Limite : un « Régénérer » parti d'une conversation que le serveur n'avait pas relue en base ne
     coupe rien, et garde l'ancienne réponse, suivie de la nouvelle. L'app ne propose pas
     « Régénérer » ; un autre client AG-UI le peut.
+- **Ménage après la nouvelle apparence** (#67, suite de #38). Les paquets de police Archivo et
+  Source Sans 3 et l'ancien logo `openbot-logo.png`, plus utilisés, sont retirés. L'inspecteur de
+  CopilotKit, désactivé mais livré dans le bundle avec une adresse Google Fonts, est remplacé par un
+  module qui refuse de se charger ; le build de l'app échoue désormais si une adresse
+  `fonts.googleapis.com` ou `fonts.gstatic.com` entre dans un fichier texte livré, qu'il vienne du
+  bundle ou de `app/public/`, que Vite copie tel quel. La notice de l'extension garde les polices du
+  système.
 - **Conversations : le raisonnement des modèles servis par Mistral s'affiche** (#109, suite de #52).
   Avec Mistral en direct, `mistral-large-4-0` et `zai-glm-5-4` raisonnaient en blocs `thinking`
   que la normalisation retirait : la personne ne voyait que « Réflexion… », parfois plus d'une
@@ -575,6 +582,16 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     et le schéma du déploiement, qui ne montre plus qu'un conteneur.
   - Le chart reste dans l'historique du dépôt et dans OpenBot v1.0.3 : il sera repris si une
     administration demande Kubernetes.
+- **Shell du Bot : prévenu quand son shell est remplacé** (#149, suite de #135). Le shell vivant
+  d'un collègue IA peut se terminer sous une commande dans trois cas :
+  - une commande inachevée que bash ne lâche pas ;
+  - une commande qui ne s'arrête pas après son délai ;
+  - un plantage.
+
+  Seules les personnes qui regardaient le terminal le voyaient. Le résultat de la commande le dit
+  maintenant aussi au collègue IA : la commande suivante part d'un shell neuf, dans le dossier de
+  départ, sans les variables, les fonctions, les alias ni l'environnement activé d'avant. Un `exit`
+  demandé par la commande n'est pas signalé.
 - **Docs : le jeton d'une personne est révoqué chez le fournisseur d'identité** (#75, RFC 7009).
   Nouvelle variable facultative `LASUITE_OIDC_REVOCATION_URL`, sur l'hôte de
   `LASUITE_OIDC_TOKEN_URL` (un autre hôte ferme la configuration). Posée, Escouade y révoque le
@@ -584,6 +601,23 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   registre (`mcp.account_disconnected`) dit `vendorRevocationRequested: false` et
   `revocationFailure`, jamais le jeton. Sans la variable, rien ne change. Une personne ne peut pas
   encore déconnecter Docs elle-même.
+- **Docs et cartes Slack/Teams : suites de la revue de la PR 64** (#104).
+  - Une action fermée que la carte Slack ou Teams ne montrerait pas en entier n'y arrive plus en
+    carte : un message en français renvoie la personne à Escouade. Le contrat `confirm_write`
+    d'OpenTag n'offre pas de carte sans bouton d'autorisation, et un clic sur ce bouton repeignait
+    la carte en « Approved » avant qu'Escouade ne le refuse. Cela vaut pour toute action fermée, y
+    compris un type que l'administrateur a réglé sur « Demander à chaque fois » : un courriel de
+    plus de 300 caractères se décide dans Escouade. Le message d'une carte plus ancienne ne promet
+    plus que la carte d'Escouade montre tout.
+  - Une invitation Microsoft 365 avec des invités doit tenir en entier sur la carte d'Escouade :
+    20 invités au plus (l'aperçu coupait la liste, 50 étaient admis), 2 000 caractères de texte,
+    rien de masqué. Sinon elle est refusée avant la carte (`refusal: not_shown_whole`). Une liste
+    vide d'invités compte comme pas d'invités.
+  - Docs et Grist : une réponse coupée par le réseau ou par le délai se dit comme telle, et plus
+    comme « autre chose que du JSON » ; Docs abandonne le corps d'une redirection.
+  - Tests et mutants pour la borne de 60 caractères du libellé et pour ce qui n'est pas un objet.
+  - Guide : la portée de la règle de Slack et Teams, et une limite connue : le rendu d'OpenTag
+    n'est pas dans ce dépôt, et la règle n'a été essayée ni dans Slack ni dans Teams.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

@@ -379,9 +379,12 @@ async function grist(
   const parsed = await jsonWithin(response, MAX_GRIST_RESPONSE_CHARS);
   if (!parsed.ok) {
     return fail(
-      parsed.tooLong
-        ? `Grist a répondu par plus de ${MAX_GRIST_RESPONSE_CHARS} caractères, que ce déploiement ne lit pas. ${call.nothing}`
-        : `Grist a répondu par autre chose que du JSON. ${call.nothing}`,
+      {
+        too_long: `Grist a répondu par plus de ${MAX_GRIST_RESPONSE_CHARS} caractères, que ce déploiement ne lit pas. ${call.nothing}`,
+        timeout: `Grist n'a pas fini sa réponse en 30 secondes. ${call.nothing}`,
+        cut: `La connexion à Grist a été perdue pendant la lecture de sa réponse. ${call.nothing}`,
+        not_json: `Grist a répondu par autre chose que du JSON. ${call.nothing}`,
+      }[parsed.reason],
     );
   }
   return { status: response.status, body: parsed.value };

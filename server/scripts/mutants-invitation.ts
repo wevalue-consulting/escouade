@@ -163,9 +163,9 @@ const MUTANTS: Mutant[] = [
   {
     name: "Microsoft 365 n'est plus réservé au compte de la personne",
     file: CATALOGUE,
-    from: `alwaysAsk: Object.freeze(["create_event"]),
+    from: `shownWholeWhen: Object.freeze({ create_event: "attendees" }),
     askerAccountOnly: true,`,
-    to: 'alwaysAsk: Object.freeze(["create_event"]),',
+    to: 'shownWholeWhen: Object.freeze({ create_event: "attendees" }),',
     suite: INTEGRATION,
   },
   {
@@ -296,6 +296,19 @@ const MUTANTS: Mutant[] = [
 `,
     to: "",
     suite: STATE_SUITE,
+  },
+  // #104 : une invitation que la carte d'Escouade couperait est refusée avant elle.
+  {
+    name: "une invitation de plus de vingt invités arrive sur une carte qui la coupe",
+    file: CATALOGUE,
+    from: '    shownWholeWhen: Object.freeze({ create_event: "attendees" }),',
+    to: "",
+  },
+  {
+    name: "une liste vide d'invités fait refuser un long événement privé",
+    file: RULE,
+    from: "    (Array.isArray(value) && value.length === 0)",
+    to: "    false",
   },
 ];
 
