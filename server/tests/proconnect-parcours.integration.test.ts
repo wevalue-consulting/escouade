@@ -2,9 +2,10 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { decryptOAuthToken, setTokenUtil } from "better-auth/oauth2";
 import { and, eq, inArray, like } from "drizzle-orm";
 import { createAuditStore } from "../src/audit";
-import { createAuth } from "../src/auth";
+import { createAuth, SIGN_OUT_CLEAR_SITE_DATA } from "../src/auth";
 import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import { accounts, auditEvents, sessions, users } from "../src/db/schema";
@@ -102,10 +103,11 @@ class Jar {
 async function signIn(
   who: FakeAgent,
   provider: "proconnect" | "okta" = "proconnect",
+  via: ReturnType<typeof createAuth> = auth,
 ) {
   const fake = provider === "okta" ? okta : proconnect;
   const jar = new Jar();
-  const started = await auth.handler(
+  const started = await via.handler(
     new Request(`${BASE}/api/auth/sign-in/social`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: APP },
@@ -123,7 +125,7 @@ async function signIn(
   const nonce = authorization.searchParams.get("nonce") ?? "";
   const code = fake.authorize(who, nonce);
 
-  const back = await auth.handler(
+  const back = await via.handler(
     new Request(
       `${BASE}/api/auth/callback/${provider}?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`,
       { headers: { cookie: jar.header() } },
@@ -142,11 +144,17 @@ async function signIn(
     authorization,
     userId: row.id,
     idToken: fake.idTokens.at(-1) ?? "",
+    /** Les en-têtes du départ (`/sign-in/social`) et du retour (`/callback/<fournisseur>`). */
+    headers: { started: started.headers, back: back.headers },
   };
 }
 
-async function signOut(jar: Jar, sent: Record<string, unknown> = {}) {
-  const response = await auth.handler(
+function signOutResponse(
+  jar: Jar,
+  sent: Record<string, unknown> = {},
+  via: ReturnType<typeof createAuth> = auth,
+) {
+  return via.handler(
     new Request(`${BASE}/api/auth/sign-out`, {
       method: "POST",
       headers: {
@@ -157,6 +165,10 @@ async function signOut(jar: Jar, sent: Record<string, unknown> = {}) {
       body: JSON.stringify({ disableRedirect: true, ...sent }),
     }),
   );
+}
+
+async function signOut(jar: Jar, sent: Record<string, unknown> = {}) {
+  const response = await signOutResponse(jar, sent);
   expect(response.status).toBe(200);
   return (await response.json()) as {
     success: boolean;
@@ -164,6 +176,21 @@ async function signOut(jar: Jar, sent: Record<string, unknown> = {}) {
     redirect?: boolean;
   };
 }
+
+/** La colonne `id_token` du compte ProConnect, telle que la base la garde. */
+async function storedIdToken(userId: string) {
+  const [account] = await database
+    .select({ idToken: accounts.idToken })
+    .from(accounts)
+    .where(
+      and(eq(accounts.userId, userId), eq(accounts.providerId, "proconnect")),
+    );
+  return account?.idToken ?? null;
+}
+
+/** Le contexte de Better Auth, tel que ses fonctions de jetons le prennent. */
+const tokenContext = async () =>
+  (await auth.$context) as unknown as Parameters<typeof decryptOAuthToken>[1];
 
 const signedInRows = (userId: string) =>
   database
@@ -278,18 +305,100 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
     }
   });
 
-  test("l'id_token de la connexion est gardé pour la déconnexion", async () => {
+  test("l'id_token de la connexion est gardé chiffré, à la première connexion comme aux suivantes (#324)", async () => {
+    const hugo = agent("hugo", "11000000000006", "fi-hugo");
+    // La première crée le compte (dans une transaction de Better Auth), la seconde le met à jour.
+    const first = await signIn(hugo);
+    const firstStored = await storedIdToken(first.userId);
+    await signOut(first.jar);
+    const second = await signIn(hugo);
+    const secondStored = await storedIdToken(second.userId);
+
+    for (const [stored, idToken] of [
+      [firstStored, first.idToken],
+      [secondStored, second.idToken],
+    ] as const) {
+      expect(idToken).toBeTruthy();
+      expect(stored).toBeTruthy();
+      // Aucune des trois parties du JWT n'est lisible dans la colonne.
+      for (const part of idToken.split("."))
+        expect(stored ?? "").not.toContain(part);
+      // Chiffré comme les jetons d'accès et de rafraîchissement : la même fonction le relit.
+      expect(await decryptOAuthToken(stored ?? "", await tokenContext())).toBe(
+        idToken,
+      );
+    }
+    expect(secondStored).not.toBe(firstStored);
+  });
+
+  test("avec SCIM, où Better Auth crée le compte dans une vraie transaction, l'id_token est aussi chiffré (#324)", async () => {
+    process.env.SCIM_BEARER_TOKEN = `scim-${tag}`;
+    let withScim: ReturnType<typeof createAuth>;
+    try {
+      withScim = createAuth(config, database, undefined, auditStore);
+      await withScim.$context;
+    } finally {
+      delete process.env.SCIM_BEARER_TOKEN;
+    }
     const { userId, idToken } = await signIn(
-      agent("hugo", "11000000000006", "fi-hugo"),
+      agent("rose", "11000000000016", "fi-rose"),
+      "proconnect",
+      withScim,
     );
-    const [account] = await database
-      .select({ idToken: accounts.idToken })
-      .from(accounts)
+    const stored = await storedIdToken(userId);
+    expect(stored).not.toContain(".");
+    expect(await decryptOAuthToken(stored ?? "", await tokenContext())).toBe(
+      idToken,
+    );
+  });
+
+  test("un id_token resté en clair, écrit avant le chiffrement, sert encore à la déconnexion (#324)", async () => {
+    const { jar, userId, idToken } = await signIn(
+      agent("olga", "11000000000014", "fi-olga"),
+    );
+    // La ligne telle qu'une version d'avant l'a laissée : écrite en clair, sans Better Auth.
+    await database
+      .update(accounts)
+      .set({ idToken })
       .where(
         and(eq(accounts.userId, userId), eq(accounts.providerId, "proconnect")),
       );
-    expect(idToken).toBeTruthy();
-    expect(account?.idToken).toBe(idToken);
+    expect(await storedIdToken(userId)).toBe(idToken);
+    const logout = new URL((await signOut(jar)).url ?? "");
+    expect(logout.searchParams.get("id_token_hint")).toBe(idToken);
+  });
+
+  test("un id_token que BETTER_AUTH_SECRET ne sait plus lire est laissé de côté : la déconnexion part sans id_token_hint (#324)", async () => {
+    const { jar, userId, idToken } = await signIn(
+      agent("paul", "11000000000015", "fi-paul"),
+    );
+    // Chiffré par un autre secret, comme après un changement de BETTER_AUTH_SECRET.
+    const otherSecret = (await setTokenUtil(idToken, {
+      options: { account: { encryptOAuthTokens: true } },
+      secretConfig: `un-autre-secret-de-test-${tag}`,
+    } as unknown as Parameters<typeof setTokenUtil>[1])) as string;
+    await database
+      .update(accounts)
+      .set({ idToken: otherSecret })
+      .where(
+        and(eq(accounts.userId, userId), eq(accounts.providerId, "proconnect")),
+      );
+    const logout = new URL((await signOut(jar)).url ?? "");
+    expect(`${logout.origin}${logout.pathname}`).toBe(
+      proconnect.endSessionEndpoint,
+    );
+    expect(logout.searchParams.get("id_token_hint")).toBeNull();
+    expect(logout.searchParams.get("post_logout_redirect_uri")).toBe(
+      `${APP}/sign`,
+    );
+    expect(
+      printed.filter((line) => line.includes("id-token-decrypt-failed")),
+    ).not.toEqual([]);
+    expect(
+      printed.filter(
+        (line) => line.includes(otherSecret) || line.includes(idToken),
+      ),
+    ).toEqual([]);
   });
 
   test("la déconnexion ferme la session ici et renvoie vers ProConnect avec id_token_hint, post_logout_redirect_uri et un state neuf", async () => {
@@ -415,5 +524,182 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
       .from(sessions)
       .where(eq(sessions.userId, userId));
     expect(left).toEqual([]);
+  });
+
+  test("/get-access-token et /refresh-token sont fermés au navigateur : la personne connectée n'y reprend pas ses jetons (#324)", async () => {
+    const { jar, userId, idToken } = await signIn(
+      agent("nadia", "11000000000017", "fi-nadia"),
+    );
+    const [account] = await database
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(
+        and(eq(accounts.userId, userId), eq(accounts.providerId, "proconnect")),
+      );
+    const ask = (path: string) =>
+      auth.handler(
+        new Request(`${BASE}/api/auth${path}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: APP,
+            cookie: jar.header(),
+          },
+          body: JSON.stringify({ accountId: account?.id }),
+        }),
+      );
+    for (const route of ["get-access-token", "refresh-token"]) {
+      const response = await ask(`/${route}`);
+      expect(response.status).toBe(404);
+      expect(await response.text()).not.toContain(idToken);
+      // Les autres écritures de la même adresse ne passent pas non plus.
+      const encoded = route.replace("-", "%2D");
+      for (const variant of [
+        `/${route}/`,
+        `//${route}`,
+        `/${route}//`,
+        `/${encoded}`,
+        `/${route.toUpperCase()}`,
+        `/./${route}`,
+      ]) {
+        const answer = await ask(variant);
+        const body = await answer.text();
+        expect({ variant, status: answer.status }).toEqual({
+          variant,
+          status: 404,
+        });
+        expect(body).not.toContain(idToken);
+      }
+    }
+    // Le serveur, lui, les garde (`auth.api.*`), et y lit l'id_token en clair.
+    const tokens = await auth.api.getAccessToken({
+      body: { accountId: account?.id ?? "", userId },
+    });
+    expect(tokens.idToken).toBe(idToken);
+  });
+
+  test("la déconnexion demande au navigateur d'oublier le cache et le stockage de l'application, pas les cookies du domaine (#324)", async () => {
+    expect(SIGN_OUT_CLEAR_SITE_DATA).toBe('"cache", "storage"');
+    for (const provider of ["proconnect", "okta"] as const) {
+      const { jar, headers } = await signIn(
+        agent(`sacha-${provider}`, "11000000000018", "fi-sacha"),
+        provider,
+      );
+      /*
+       * Sur la seule déconnexion. Ailleurs, l'en-tête viderait le navigateur à chaque réponse :
+       * `/get-session` répond à chaque chargement de l'application.
+       */
+      expect(headers.started.get("clear-site-data")).toBeNull();
+      expect(headers.back.get("clear-site-data")).toBeNull();
+      const session = await auth.handler(
+        new Request(`${BASE}/api/auth/get-session`, {
+          headers: { origin: APP, cookie: jar.header() },
+        }),
+      );
+      expect(session.status).toBe(200);
+      expect(
+        ((await session.json()) as { user?: { email?: string } } | null)?.user
+          ?.email,
+      ).toBe(`sacha-${provider}-${tag}@interieur.test`);
+      expect(session.headers.get("clear-site-data")).toBeNull();
+
+      const response = await signOutResponse(jar);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("clear-site-data")).toBe(
+        '"cache", "storage"',
+      );
+    }
+    // Une déconnexion sans session (cookie déjà parti) est acceptée, et le porte aussi.
+    const alreadyOut = await signOutResponse(new Jar());
+    expect(alreadyOut.status).toBe(200);
+    expect(alreadyOut.headers.get("clear-site-data")).toBe(
+      '"cache", "storage"',
+    );
+  });
+
+  test("une déconnexion refusée (les Recorders n'ont pas pu être arrêtés) ne fait rien oublier au navigateur (#324)", async () => {
+    const refusing = createAuth(config, database, undefined, auditStore, {
+      signOutRecorders: async () => {
+        throw new Error("Recorders injoignables");
+      },
+    });
+    await refusing.$context;
+    const { jar, userId } = await signIn(
+      agent("tom", "11000000000019", "fi-tom"),
+      "proconnect",
+      refusing,
+    );
+    const response = await signOutResponse(jar, {}, refusing);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("clear-site-data")).toBeNull();
+    // La personne reste connectée : sa session est toujours là.
+    const left = await database
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.userId, userId));
+    expect(left.length).toBe(1);
+  });
+});
+
+describe("les fournisseurs qui partent chez eux à la déconnexion (#324)", () => {
+  /*
+   * Better Auth 1.7.1 envoie le navigateur vers la déconnexion du fournisseur dès que celui-ci a une
+   * `createEndSessionURL` qui rend une adresse : aujourd'hui, ProConnect seul. Une montée de version
+   * qui en donnerait une à Google ou à Microsoft, ou un Okta sans `disableProviderLogout`, enverrait
+   * les personnes chez eux à la déconnexion. Ce test fixe la liste.
+   */
+  test("Google, Microsoft (Entra), Okta et ProConnect configurés : seul ProConnect rend une adresse de déconnexion", async () => {
+    const everyProvider = createAuth(
+      loadConfig(
+        testEnvironment({
+          GOOGLE_OAUTH_CLIENT_ID: `google-${CLIENT_ID}`,
+          GOOGLE_OAUTH_CLIENT_SECRET: `google-${CLIENT_SECRET}`,
+          MICROSOFT_OAUTH_CLIENT_ID: `microsoft-${CLIENT_ID}`,
+          MICROSOFT_OAUTH_CLIENT_SECRET: `microsoft-${CLIENT_SECRET}`,
+          MICROSOFT_OAUTH_TENANT_ID: "00000000-0000-4000-8000-000000000324",
+          PROCONNECT_CLIENT_ID: CLIENT_ID,
+          PROCONNECT_CLIENT_SECRET: CLIENT_SECRET,
+          PROCONNECT_DOMAIN: DOMAIN,
+          OKTA_OAUTH_CLIENT_ID: `okta-${CLIENT_ID}`,
+          OKTA_OAUTH_CLIENT_SECRET: `okta-${CLIENT_SECRET}`,
+          OKTA_OAUTH_ISSUER: `https://${OKTA_DOMAIN}/api/v2`,
+          BETTER_AUTH_URL: BASE,
+          TRUSTED_ORIGINS: APP,
+          INITIAL_ADMIN_EMAILS: `admin-${tag}@interieur.test`,
+        }),
+      ),
+      database,
+      undefined,
+      auditStore,
+    );
+    type Provider = {
+      id: string;
+      createEndSessionURL?: (data: {
+        idToken?: string;
+        postLogoutRedirectURI?: string;
+        state?: string;
+      }) => Promise<URL | null> | URL | null;
+    };
+    const providers = (
+      (await everyProvider.$context) as unknown as {
+        socialProviders: Provider[];
+      }
+    ).socialProviders;
+    expect(providers.map((provider) => provider.id).sort()).toEqual([
+      "google",
+      "microsoft",
+      "okta",
+      "proconnect",
+    ]);
+    const leaving: string[] = [];
+    for (const provider of providers) {
+      const url = await provider.createEndSessionURL?.({
+        idToken: "jeton",
+        postLogoutRedirectURI: `${APP}/sign`,
+        state: "etat",
+      });
+      if (url) leaving.push(provider.id);
+    }
+    expect(leaving).toEqual(["proconnect"]);
   });
 });

@@ -1092,6 +1092,28 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     mesure de la mémoire (`container-memory.ts`), les noms en `svc.cluster.local` que le filtre
     réseau refuse, les conteneurs k3d de l'Intelligence locale. La spec 08 ne présente plus le
     chart Helm comme présent.
+- **Connexion : l'id_token chiffré, les jetons gardés côté serveur, la déconnexion qui efface le
+  navigateur** (#324, suites de #4).
+  - **L'id_token est chiffré en base**, comme les jetons d'accès et de rafraîchissement (fonction de
+    Better Auth, clé `BETTER_AUTH_SECRET`). Un id_token gardé en clair se lit encore, et la connexion
+    suivante le chiffre. Changer `BETTER_AUTH_SECRET` le rend illisible : la déconnexion ProConnect
+    part alors sans `id_token_hint`.
+  - **`/api/auth/get-access-token` et `/api/auth/refresh-token` répondent 404.** Elles rendaient à la
+    personne connectée les jetons de son compte, le jeton de rafraîchissement compris ; rien
+    d'Escouade ne les appelait.
+  - **La déconnexion envoie `Clear-Site-Data: "cache", "storage"`**, et elle seule : ce que
+    l'application garde dans le navigateur est oublié (thème, langue, barre latérale, fil de la
+    conversation directe avec un Bot, appel vocal pas encore enregistré…). Pas `"cookies"`, qui
+    viderait les cookies de tout le domaine enregistré. Dans Chrome, `"cache"` peut allonger la
+    déconnexion de quelques secondes.
+  - **Le bouton de déconnexion revient** si la page n'a pas rejoint ProConnect au bout de dix
+    secondes : l'application va à sa page de connexion.
+  - Un test fixe la liste des fournisseurs qui partent chez eux à la déconnexion : ProConnect seul,
+    avec Google, Microsoft et Okta configurés.
+  - La limite des comptes liés est plus large que ce que disait l'entrée de #4 : toute personne qui a
+    aussi un compte ProConnect lié part chez ProConnect, que sa session ait été ouverte par
+    Microsoft Entra, Google, Okta ou SSO. Elle reste, en attendant le fournisseur enregistré sur la
+    session (migration).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

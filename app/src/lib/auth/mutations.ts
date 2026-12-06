@@ -8,6 +8,12 @@ import { authKeys } from "./queries";
 export type LeaveForProviderLogout = (url: string) => void;
 
 /**
+ * Escouade (#324) : combien de temps la déconnexion attend que la page parte chez le fournisseur
+ * d'identité, en millisecondes, avant de se terminer sans lui.
+ */
+export const PROVIDER_LOGOUT_DEPARTURE_MS = 10_000;
+
+/**
  * Escouade (#4) : l'adresse de déconnexion du fournisseur d'identité, quand le serveur en rend une.
  *
  * Une personne connectée par ProConnect doit aussi fermer sa session ProConnect : Better Auth répond
@@ -28,7 +34,7 @@ export function providerLogoutUrl(answer: unknown): string | undefined {
   }
 }
 
-async function signOut(leave: LeaveForProviderLogout) {
+async function signOut(leave: LeaveForProviderLogout, departureMs: number) {
   const response = await client("/api/auth/sign-out", {
     method: "POST",
     // L'adresse de déconnexion du fournisseur vient dans la réponse, sans en-tête `Location`.
@@ -49,8 +55,14 @@ async function signOut(leave: LeaveForProviderLogout) {
    * La page s'en va vers ProConnect, qui ramène sur la page de connexion. La déconnexion reste en
    * cours jusque-là, pour qu'aucun appelant ne navigue dans l'application entre-temps : une
    * navigation de l'application pourrait couper le départ.
+   *
+   * Escouade (#324) : jusque-là, mais pas au-delà de `departureMs`. Si la page est encore là (le
+   * navigateur, une extension ou une politique a bloqué le départ), la déconnexion se termine comme
+   * sans fournisseur : la session d'ici est déjà fermée, l'appelant va à la page de connexion, et le
+   * bouton n'attend plus un départ qui ne viendra pas. La session chez le fournisseur reste alors
+   * ouverte.
    */
-  await new Promise<never>(() => {});
+  await new Promise<void>((resolve) => setTimeout(resolve, departureMs));
 }
 
 /**
@@ -61,15 +73,17 @@ async function signOut(leave: LeaveForProviderLogout) {
  * from the last person's skin.
  *
  * Escouade (#4) : quand le fournisseur d'identité ferme aussi sa session, le navigateur y part par
- * `location.replace` : la page de l'application, connectée, ne reste pas dans l'historique, et le
- * bouton Précédent n'y ramène pas.
+ * `location.replace`. Il ne remplace dans l'historique que l'entrée de la page quittée (#324) : les
+ * pages de l'application visitées avant elle y restent, et Précédent peut y ramener. Leur session
+ * n'existe plus : le serveur refuse ce qu'elles demandent.
  */
 export function signOutMutationOptions(
   queryClient: QueryClient,
   leave: LeaveForProviderLogout = (url) => window.location.replace(url),
+  departureMs = PROVIDER_LOGOUT_DEPARTURE_MS,
 ) {
   return mutationOptions({
-    mutationFn: () => signOut(leave),
+    mutationFn: () => signOut(leave, departureMs),
     onSuccess: () => {
       clearSkin();
       queryClient.removeQueries({ queryKey: authKeys.all });
