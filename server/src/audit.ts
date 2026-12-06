@@ -248,6 +248,12 @@ export const auditEventTypes = [
   /** A vendor authorization answer could not be reconciled with its pending attempt. */
   "mcp.authorization_unreconciled",
   /*
+   * Escouade (#74) : un consentement refusé au retour, parce que le compte rendu par le fournisseur
+   * n'est pas celui de la personne d'Escouade (`reason: another_account`) ou que le fournisseur ne
+   * l'a pas dit (`account_unknown`). Rien n'est rangé. Ni l'adresse de l'autre compte ni un jeton.
+   */
+  "mcp.account_refused",
+  /*
    * One person's connector access retired, by them or on their behalf.
    *
    * The counterpart to the row above, and the one an auditor reaches for when asked "what happened to

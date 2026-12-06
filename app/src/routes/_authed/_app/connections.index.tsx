@@ -485,6 +485,18 @@ function RouteComponent() {
           )}
         </p>
       ) : null}
+      {/*
+       * Escouade (#74) : le fournisseur a rendu le compte d'une autre personne (`account-check.ts`
+       * côté serveur). Un code fixe, traduit ici ; jamais une phrase venue de l'adresse.
+       */}
+      {arrival.outcome === "other-account" ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {t(
+            "Ce compte n’est pas le vôtre : une autre personne est sans doute restée connectée dans ce navigateur. Rien n’a été enregistré. Déconnectez son compte (ProConnect, par exemple), puis connectez de nouveau l’application avec le vôtre.",
+            "That account isn't yours: someone else is probably still signed in in this browser. Nothing was saved. Sign their account out (ProConnect, for instance), then connect the app again with yours.",
+          )}
+        </p>
+      ) : null}
       {notice ? (
         notice.tone === "error" ? (
           <p className="mt-4 text-destructive text-sm" role="alert">

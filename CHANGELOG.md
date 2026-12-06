@@ -658,6 +658,17 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     l'autorise.
   - Reste ouvert : un collègue IA distant s'exécute encore avant que son modèle soit vérifié. Ce
     point attend deux PR en cours, qui modifient les mêmes fichiers (voir #54).
+- **Docs : le compte rendu au consentement doit être celui de la personne** (#74, en partie). Au
+  retour d'un consentement Docs, avant de ranger le jeton, Escouade demande à Docs à qui est le
+  compte (`users/me/`), avec le jeton d'accès que l'échange du code vient de rendre, et compare son
+  adresse à celle de la personne dans Escouade (casse ignorée). Un autre compte, ou un Docs qui ne
+  dit pas lequel, fait refuser la connexion : rien n'est rangé, le registre l'inscrit (nouvel
+  événement `mcp.account_refused`, `reason: another_account` ou `account_unknown`, sans l'adresse
+  de l'autre compte) et la page du registre le range parmi les refus, et la page des connexions dit
+  à la personne de déconnecter le compte resté ouvert dans ce navigateur. `EXTERNAL_API` de Docs
+  doit garder `users.get_me` (ouvert par défaut). Microsoft 365, Google Drive et Notion ne sont pas
+  vérifiés. Pour Microsoft 365, Graph ne dit le compte sans refuser à tort un alias ou un nom
+  principal que par `GET /me`, qui demande la permission `User.Read` : son ajout n'est pas décidé.
 - **PDF joints : un PDF scanné peut être lu par OCR** (#108, suite de #40). Coupé par défaut : sans
   les quatre variables `OCR_*`, un PDF qui ne contient que des images est refusé comme avant.
   - Posées, un PDF de 300 pages au plus, dont la lecture sur place a lu chaque page, sans erreur,

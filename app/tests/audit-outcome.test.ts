@@ -35,6 +35,16 @@ describe("what the trail says a row was", () => {
     expect(outcomeOf("agent.dial_refused")).toBe("refused");
   });
 
+  test("un consentement au compte d'une autre personne est un refus, et la vue des refus le montre (#74)", () => {
+    // Le registre le promet au RSSI : rien n'a été rangé, la connexion a été refusée. « Autorisé »
+    // dirait le contraire.
+    expect(outcomeOf("mcp.account_refused")).toBe("refused");
+    expect(outcomeOf({ eventType: "mcp.account_refused" })).toBe("refused");
+    expect(eventTypeFilter(REFUSED_EVENT_TYPES)).toContain(
+      "mcp.account_refused",
+    );
+  });
+
   test("keeps the refusals that were already named", () => {
     for (const eventType of [
       "computer.action_refused",

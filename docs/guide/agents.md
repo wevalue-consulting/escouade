@@ -383,7 +383,9 @@ sur ce même moteur, ou sur Qwant s'il n'y en a pas.
 **Disponible en test**, si votre administration l'a branché. La première fois qu'un collègue IA en a
 besoin, une carte vous propose de connecter votre compte Docs : vous passez par l'écran de connexion
 habituel de votre administration. Vous devez vous être déjà connecté une fois à Docs lui-même. Le
-collègue IA ne voit ensuite que les documents que vous pouvez ouvrir.
+collègue IA ne voit ensuite que les documents que vous pouvez ouvrir. Escouade vérifie que le compte
+connecté est bien le vôtre : si une autre personne était restée connectée dans ce navigateur, la
+connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs avec le vôtre.
 
 - **Lire** : il cherche par leur titre les documents que vous avez créés ou reçus directement, liste
   les plus récents, lit un document et ses sous-pages, sans vous déranger. Une sous-page se trouve en

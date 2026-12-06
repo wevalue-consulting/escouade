@@ -136,6 +136,20 @@ export type VendorTransport = {
     args: Record<string, unknown>,
   ): Promise<McpCallResult>;
   /**
+   * Escouade (#74) : les adresses du compte auquel ce jeton appartient, selon le fournisseur, ou null
+   * quand il ne le dit pas. Demandé au retour d'un consentement, avec le jeton d'accès que l'échange
+   * du code vient de rendre, avant que le jeton de rafraîchissement ne soit rangé : un compte qui
+   * n'est pas celui de la personne d'Escouade est refusé (`./account-check`).
+   *
+   * Par le chemin d'appel du transport lui-même (hôte épinglé, aucune redirection suivie, délai) :
+   * aucun nouvel hôte n'est appelé. Absent pour un transport qui ne sait pas le dire ; l'entrée n'est
+   * alors pas vérifiée, et `oauth-callback-account.test.ts` tient la liste de ces entrées.
+   */
+  accountOf?(connection: {
+    url: string;
+    token: string;
+  }): Promise<readonly string[] | null>;
+  /**
    * Escouade : la raison de refuser cet appel AVANT de le soumettre à la personne, ou null quand il
    * peut l'être. Demandée par le magasin juste avant la carte de validation, après la règle et
    * l'inspection des arguments ; absente pour un transport qui n'a rien à vérifier là.

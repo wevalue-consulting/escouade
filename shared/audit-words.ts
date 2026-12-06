@@ -83,6 +83,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "mcp.connection_verified": "Check a connection",
   "mcp.account_connected": "Connect an account",
   "mcp.authorization_unreconciled": "Finish connecting an account",
+  "mcp.account_refused": "Connect an account",
   "mcp.account_disconnected": "Disconnect an account",
   "mcp.authorization_cancelled": "Cancel connecting an account",
   "mcp.cancelled_grant_left_live": "Cancel connecting an account",
