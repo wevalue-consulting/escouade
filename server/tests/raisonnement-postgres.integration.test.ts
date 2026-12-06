@@ -2,8 +2,13 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { RunAgentInput } from "@ag-ui/client";
+import {
+  type BaseEvent,
+  type RunAgentInput,
+  verifyEvents,
+} from "@ag-ui/client";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
+import { from, lastValueFrom, toArray } from "rxjs";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { createAgentFetch } from "../src/agents/endpoint";
 import { loadConfig } from "../src/config";
@@ -149,6 +154,64 @@ async function say(
 
 type Stored = { id: string; role: string; content?: unknown };
 
+/**
+ * La reprise du flux, que l'app lance en ouvrant une conversation (`join-thread.ts`) : les événements
+ * enregistrés, compactés, rejoués. Passés par `verifyEvents`, la vérification que le client AG-UI du
+ * navigateur applique : un contenu de raisonnement hors de son message ouvert y fait échouer la reprise.
+ */
+async function connect(
+  handler: { fetch: (request: Request) => Promise<Response> | Response },
+  threadId: string,
+) {
+  const response = await handler.fetch(
+    new Request("http://127.0.0.1/api/copilotkit/agent/penseur/connect", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "text/event-stream",
+      },
+      body: JSON.stringify({
+        threadId,
+        runId: `run-${randomUUID()}`,
+        state: {},
+        messages: [],
+        tools: [],
+        context: [],
+        forwardedProps: {},
+      } satisfies RunAgentInput),
+    }),
+  );
+  expect(response.status).toBe(200);
+  const events = (await response.text())
+    .split("\n")
+    .filter((line) => line.startsWith("data: {"))
+    .map((line) => JSON.parse(line.slice("data: ".length)) as BaseEvent);
+  const verified = await lastValueFrom(
+    from(events).pipe(verifyEvents(false), toArray()),
+  );
+  return verified as (BaseEvent & {
+    messageId?: string;
+    delta?: string;
+    messages?: Stored[];
+  })[];
+}
+
+/** Le raisonnement que la reprise rend : par ses morceaux, ou dans un instantané des messages. */
+function replayedReasoning(events: Awaited<ReturnType<typeof connect>>) {
+  const pieces = events
+    .filter((event) => event.type === "REASONING_MESSAGE_CONTENT")
+    .map((event) => event.delta ?? "")
+    .join("");
+  const snapshot = events
+    .flatMap((event) =>
+      event.type === "MESSAGES_SNAPSHOT" ? (event.messages ?? []) : [],
+    )
+    .filter((message) => message.role === "reasoning")
+    .map((message) => String(message.content))
+    .join("");
+  return pieces || snapshot;
+}
+
 describe("le raisonnement dans une conversation enregistrée (#109)", () => {
   test("rangé en message `reasoning` avant la réponse, gardé après un redémarrage et au tour suivant", async () => {
     const person = { id: `u-${randomUUID()}`, name: "Camille" };
@@ -163,6 +226,11 @@ describe("le raisonnement dans une conversation enregistrée (#109)", () => {
     expect(response.status).toBe(200);
     expect(body).toContain("REASONING_MESSAGE_CONTENT");
     await first.runner.flush();
+
+    // Rouverte pendant que le serveur l'a en mémoire : la reprise passe la vérification du client.
+    expect(
+      replayedReasoning(await connect(first.runtime.handler, threadId)),
+    ).toBe(REASONING);
 
     // Redémarrage : le store du processus est vidé, la base reste.
     first.runner.dispose();
@@ -180,6 +248,11 @@ describe("le raisonnement dans une conversation enregistrée (#109)", () => {
     ]);
     expect(history[1]?.content).toBe(REASONING);
     expect(history[2]?.content).toBe("Reçu : Quel devis ?");
+
+    // Rouverte après le redémarrage, relue en base : la reprise passe aussi.
+    expect(
+      replayedReasoning(await connect(second.runtime.handler, threadId)),
+    ).toBe(REASONING);
 
     // Le tour suivant renvoie l'historique relu, raisonnement compris : rien ne se perd.
     const again = await say(
