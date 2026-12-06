@@ -249,8 +249,9 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   UTF-16 isolées deviennent U+FFFD avant ce retrait : retirer un caractère de format posé entre deux
   d'entre elles les recollerait sinon en une étiquette (vérifié par `server/tests/pdf-text.test.ts`,
   sur un PDF construit pour cela). Le nom d'un fichier, joint ou lu dans OneDrive ou SharePoint, en
-  est nettoyé de même ; pour le nom d'une pièce jointe, les demi-paires ne passent pas encore par
-  U+FFFD avant le retrait.
+  est nettoyé de même ; pour le nom d'une pièce jointe à une conversation, les demi-paires ne passent
+  pas encore par U+FFFD avant le retrait. Le nom d'une pièce jointe de courriel, lui, y passe (#295,
+  plus bas).
 - **Stockage.** Le PDF est gardé tel quel dans la base, comme les images, et resservi en
   téléchargement (`Content-Disposition: attachment`), jamais affiché dans la page. Son texte n'est
   pas écrit en base : il est gardé en mémoire (32 millions de caractères et 1 024 PDF au plus, de
@@ -356,6 +357,13 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   200 caractères. Rien ne part vers un service externe, l'OCR compris (voir plus haut). Un refus de
   lecture n'est jamais relancé. Le registre garde le dossier, l'uid, le Message-ID, le nom et le
   numéro de la pièce, jamais son contenu.
+
+  **Ce que ce chemin change pour pdf.js.** Jusque-là, un PDF lu venait de la personne elle-même (un
+  fichier joint à sa conversation) ou de son OneDrive. Désormais, **n'importe quel expéditeur peut
+  faire lire un PDF par pdf.js, sans geste de la personne** : `read_attachment` est une lecture,
+  sans carte, et le modèle peut l'appeler de lui-même, au besoin sur la demande du courriel. « La
+  frontière réelle », plus haut, vaut donc pour ce chemin : le processus qui lit n'est pas isolé par
+  le noyau.
 
 Licences : unpdf (MIT), pdf.js (Apache-2.0), et deux décodeurs embarqués par pdf.js, JBIG2 (BSD-3,
 issu de PDFium) et OpenJPEG (BSD-2), toutes compatibles avec l'EUPL ; leurs textes sont livrés dans

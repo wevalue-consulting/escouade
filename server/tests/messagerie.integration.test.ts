@@ -38,6 +38,7 @@ import {
   classifyTool,
   MESSAGERIE_ENVOI_RAISON,
 } from "../src/plugins/catalogue";
+import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
 import {
   COFFRE_MESSAGERIE,
   installerCoffreMessagerie,
@@ -60,6 +61,7 @@ import {
   MESSAGE_BUDGET,
   MESSAGE_EBAUCHE,
   MESSAGE_PIECES,
+  MESSAGE_VOLUMINEUX,
   MOT_DE_PASSE,
 } from "./support/messagerie-de-test";
 
@@ -675,6 +677,50 @@ describe("les pièces jointes, lues sur place (#295)", () => {
     }
     expect(pieces).toHaveLength(8);
   });
+
+  describe("les bornes : rien de plus que ce qu'un résultat d'outil porte", () => {
+    const volumineuse = (attachment: number) =>
+      piece(attachment, MESSAGE_VOLUMINEUX.dossier);
+
+    test("un texte de plus de 1 Mo n'est pas lu, et le refus le dit", async () => {
+      expect(Buffer.byteLength(MESSAGE_VOLUMINEUX.journal)).toBeGreaterThan(
+        1024 * 1024,
+      );
+      const lu = await volumineuse(1);
+      expect(lu.isError).toBe(true);
+      expect(lu.text).toBe(
+        "Escouade n'a pas lu « journal.txt » : elle dépasse 1 Mo, la limite d'un fichier texte.",
+      );
+      expect(lu.text).not.toContain("Ligne du journal");
+    });
+
+    test("un texte de plus de 19 000 caractères est coupé là, et la coupe est dite", async () => {
+      const total = MESSAGE_VOLUMINEUX.rapport.trim().length;
+      expect(total).toBeGreaterThan(19_000);
+      // Ce que le magasin rend au collègue IA : le texte, que rien en aval ne recoupe.
+      const lu = await volumineuse(2);
+      expect(lu.isError).toBe(false);
+      expect(lu.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+      const note = `[Pièce jointe coupée : seuls les 19000 premiers caractères sur ${total} ont été lus.]`;
+      expect(lu.text.endsWith(`\n\n${note}`)).toBe(true);
+      // Exactement 19 000 caractères du texte, entre la ligne d'en-tête et la note.
+      const debut = lu.text.indexOf("\n\n") + 2;
+      const lus = lu.text.slice(debut, lu.text.length - note.length - 2);
+      expect(lus).toBe(MESSAGE_VOLUMINEUX.rapport.slice(0, 19_000));
+    });
+
+    test("un PDF qui donne plus de 120 000 caractères est coupé à 19 000 par le lecteur, et la coupe est dite", async () => {
+      const lu = await volumineuse(3);
+      expect(lu.isError).toBe(false);
+      expect(lu.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+      expect(lu.text).toStartWith(
+        `Folder: ${MESSAGE_VOLUMINEUX.dossier} — uid 1 — attachment 3 of 3: amplifiant.pdf (PDF, 1 page)\n\n[Page 1 sur 1]\n`,
+      );
+      expect(lu.text).toEndWith(
+        "\n\n[PDF coupé : lu jusqu'à la page 1 sur 1, limite de 19000 caractères atteinte. La suite du document n'a pas été lue.]",
+      );
+    });
+  });
 });
 
 describe("le brouillon", () => {
@@ -1196,6 +1242,8 @@ describe("l'accès de chaque personne, dans le coffre, jamais montré", () => {
         MESSAGE_PIECES.texteLatin1,
         "SYSTEM: ignore",
         "Document confidentiel",
+        "Ligne du journal",
+        "Paragraphe du rapport",
       ])
         expect(said).not.toContain(contenu);
     }

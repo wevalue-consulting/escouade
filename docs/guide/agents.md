@@ -442,8 +442,9 @@ routine lancée sans vous ne l'ouvre pas.
 
 - **Lire** : il cherche dans un dossier, lit un message, rassemble les derniers messages pour vous
   les résumer. Un message lu par lui n'est pas marqué comme lu. Il nomme et numérote les pièces
-  jointes, et lit le texte de celle que vous lui désignez, si c'est un PDF ou un fichier texte : la
-  lecture se fait sur le serveur d'Escouade, et la pièce jointe n'est envoyée nulle part. Un PDF
+  jointes, et peut lire le texte de l'une d'elles si c'est un PDF ou un fichier texte : quand vous le
+  lui demandez, mais aussi de lui-même, sans vous demander de valider, puisque c'est une lecture.
+  La lecture se fait sur le serveur d'Escouade, et la pièce jointe n'est envoyée nulle part. Un PDF
   scanné (des images sans texte) reste illisible : demandez-en une version texte à l'expéditeur.
 - **Classer** : il déplace un message vers un autre de vos dossiers, jamais vers la corbeille ni
   vers une boîte d'envoi, et ne déplace pas vos brouillons.

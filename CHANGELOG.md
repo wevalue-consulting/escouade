@@ -726,10 +726,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   ajoutée gagne l'outil au redémarrage ; un administrateur l'accorde aux collègues IA comme les
   autres outils.
   - **PDF et texte seulement.** Un PDF (reconnu à sa signature) passe par le lecteur des PDF joints
-    et ses limites (8 Mo, 300 pages, 20 s, 512 Mo, un processus à part sans réseau), dans la voie de
-    la personne ; un texte, s'il pèse 1 Mo au plus et se décode dans le jeu de caractères qu'il
-    annonce. 19 000 caractères rendus au plus, coupure dite. Les autres pièces ne sont pas lues, et
-    le modèle l'apprend.
+    et ses limites (8 Mo, 300 pages, 20 s, 512 Mo), dans la voie de la personne : un processus à
+    part, sans secret dans son environnement, ses voies réseau fermées, mais sans isolement par le
+    noyau (« La frontière réelle », guide du RSSI). Un texte, s'il pèse 1 Mo au plus et se décode
+    dans le jeu de caractères qu'il annonce. 19 000 caractères rendus au plus, coupure dite. Les
+    autres pièces ne sont pas lues, et le modèle l'apprend.
+  - **N'importe quel expéditeur peut désormais faire lire un PDF par pdf.js**, sans geste de la
+    personne : le collègue IA lit une pièce jointe de lui-même, sans carte, puisque c'est une
+    lecture.
   - **Rien ne part vers un service externe, l'OCR compris, même ouvert par `OCR_*`** : un PDF scanné
     joint à un courriel reste illisible, et le collègue IA le dit. Décision de cette PR : une pièce
     jointe arrive de n'importe quel expéditeur, et l'envoyer à l'OCR se décidera à part.

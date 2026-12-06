@@ -1180,10 +1180,13 @@ qui reviendrait à supprimer, ni vers une boîte d'envoi, et ne déplace aucun b
 marque pas le message comme lu.
 
 **Les pièces jointes reçues, lues sur place.** Le collègue IA lit le texte d'une pièce jointe PDF ou
-texte quand on le lui demande, une à la fois. Un PDF passe par le lecteur des PDF joints, dans le
-conteneur, sous ses limites (8 Mo, 300 pages, 20 secondes, 512 Mo de mémoire, un processus à part
-sans réseau ni secret) ; un fichier texte se lit s'il pèse 1 Mo au plus et se décode dans le jeu de
-caractères qu'il annonce. Le texte rendu tient dans 19 000 caractères, coupure dite. Les images, les
+texte, une à la fois. Lire est une lecture, sans carte de validation : il peut le faire de lui-même,
+pas seulement quand l'agent le demande, et un courriel peut l'y inviter. Un PDF passe par le lecteur
+des PDF joints, dans le conteneur, sous ses limites (8 Mo, 300 pages, 20 secondes, 512 Mo de
+mémoire), dans un processus à part, sans secret dans son environnement et dont les voies réseau de
+pdf.js sont fermées. Ce n'est pas un isolement par le noyau : voir « La frontière réelle » dans le
+[guide du RSSI](rssi.md#les-pdf-joints). Un fichier texte se lit s'il pèse 1 Mo au plus et se décode
+dans le jeu de caractères qu'il annonce. Le texte rendu tient dans 19 000 caractères, coupure dite. Les images, les
 documents Office et les archives ne sont pas lus. **Rien ne part vers un service externe, l'OCR
 compris** : un PDF scanné reste illisible, même si l'OCR des PDF joints est ouvert
 (`OCR_*`), et le collègue IA le dit. Le texte lu arrive au modèle dans l'enveloppe des contenus

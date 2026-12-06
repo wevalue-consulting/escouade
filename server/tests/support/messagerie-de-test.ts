@@ -153,6 +153,55 @@ async function messagePieces(): Promise<string> {
   return brut.toString("utf8");
 }
 
+/**
+ * Un message aux pièces jointes trop grandes pour être rendues entières (#295, revue de la PR 297),
+ * seul dans le dossier `Volumineux`, pour que les bornes aient chacune leur test :
+ *  1. un texte de plus de 1 Mo, la limite d'un fichier texte : refusé ;
+ *  2. un texte de plus de 19 000 caractères, sous 1 Mo : coupé, et la coupe dite ;
+ *  3. `pdfFixtures.amplifying()` : quelques kilo-octets qui donnent plus de 120 000 caractères, coupé
+ *     par le lecteur des PDF à 19 000, et la coupe dite.
+ */
+export const MESSAGE_VOLUMINEUX = {
+  dossier: "Volumineux",
+  sujet: "Journaux et rapport complet",
+  messageId: "<volumineux@ministere.test>",
+  journal: "Ligne du journal d'exploitation.\n".repeat(33_000),
+  rapport: "Paragraphe du rapport annuel. ".repeat(1_000),
+  pieces: ["journal.txt", "rapport.txt", "amplifiant.pdf"],
+} as const;
+
+async function messageVolumineux(): Promise<string> {
+  const [journal, rapport, amplifiant] = MESSAGE_VOLUMINEUX.pieces;
+  const brut = await new MailComposer({
+    from: `Bob Martin <bob@${DOMAINE}>`,
+    to: IDENTIFIANT,
+    subject: MESSAGE_VOLUMINEUX.sujet,
+    messageId: MESSAGE_VOLUMINEUX.messageId,
+    date: new Date("2026-12-03T09:00:00+01:00"),
+    text: "Les journaux et le rapport, en pièces jointes.",
+    attachments: [
+      {
+        filename: journal,
+        content: Buffer.from(MESSAGE_VOLUMINEUX.journal, "utf8"),
+        contentType: "text/plain; charset=utf-8",
+      },
+      {
+        filename: rapport,
+        content: Buffer.from(MESSAGE_VOLUMINEUX.rapport, "utf8"),
+        contentType: "text/plain; charset=utf-8",
+      },
+      {
+        filename: amplifiant,
+        content: Buffer.from(pdfFixtures.amplifying()),
+        contentType: "application/pdf",
+      },
+    ],
+  })
+    .compile()
+    .build();
+  return brut.toString("utf8");
+}
+
 export async function demarrerMessagerieDeTest(): Promise<{
   imapPort: number;
   smtpPort: number;
@@ -212,6 +261,9 @@ export async function demarrerMessagerieDeTest(): Promise<{
           Corbeille: { "special-use": "\\Trash" },
           [MESSAGE_PIECES.dossier]: {
             messages: [{ raw: await messagePieces(), flags: [] }],
+          },
+          [MESSAGE_VOLUMINEUX.dossier]: {
+            messages: [{ raw: await messageVolumineux(), flags: [] }],
           },
           Projets: {
             messages: [
