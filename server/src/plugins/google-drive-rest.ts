@@ -165,6 +165,12 @@ async function request(
   connection: Connection,
   path: string,
   query: Record<string, string>,
+  /*
+   * Escouade (#74) : `manual` pour la lecture du compte au retour d'un consentement, qui ne suit
+   * aucune redirection (une réponse 3xx n'est pas `ok`, donc un refus). Les autres lectures gardent
+   * le comportement qu'elles avaient.
+   */
+  redirect: RequestRedirect = "follow",
 ): Promise<{ ok: true; response: Response } | { ok: false; message: string }> {
   if (!connection.token) {
     return { ok: false, message: "No credential was available for this call." };
@@ -179,6 +185,7 @@ async function request(
   try {
     response = await fetch(url, {
       headers: { authorization: `Bearer ${connection.token}` },
+      redirect,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
@@ -215,6 +222,37 @@ async function request(
   }
 
   return { ok: true, response };
+}
+
+/**
+ * Escouade (#74) : l'adresse du compte Google auquel ce jeton appartient (`about.get`, champ
+ * `user.emailAddress`), ou null quand Drive ne la dit pas. Lue au retour d'un consentement, avant de
+ * ranger le jeton (`./account-check`).
+ *
+ * Le scope déjà accordé suffit : `about.get` accepte `drive.readonly`
+ * (https://developers.google.com/workspace/drive/api/reference/rest/v3/about/get, lu le 2026-12-06).
+ * Ni `openid`, ni `email`, ni `userinfo` : les demander obligerait chaque personne à consentir de
+ * nouveau. Même hôte que les outils (`www.googleapis.com`), aucune redirection suivie.
+ *
+ * Google ne rend que l'adresse principale du compte, jamais ses alias : une personne dont l'adresse
+ * dans Escouade est un alias de son compte Google, ou qui connecte un compte Google à une autre
+ * adresse, est refusée. Le guide du RSSI le dit.
+ */
+export async function accountOf(
+  connection: Connection,
+): Promise<readonly string[] | null> {
+  const answer = await request(
+    connection,
+    "/about",
+    { fields: "user(emailAddress)" },
+    "manual",
+  );
+  if (!answer.ok) return null;
+  const body = (await answer.response.json().catch(() => null)) as {
+    user?: { emailAddress?: unknown };
+  } | null;
+  const email = body?.user?.emailAddress;
+  return typeof email === "string" && email.trim() !== "" ? [email] : null;
 }
 
 /**

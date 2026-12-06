@@ -268,6 +268,14 @@ export type CatalogueEntry = {
    */
   askerAccountOnly?: true;
   /**
+   * Escouade (#74) : pour une entrée servie par le transport MCP générique, l'outil de son serveur qui
+   * dit à qui est le jeton (`notion-get-self` pour Notion). Le retour d'un consentement l'appelle avec
+   * le jeton d'accès, avant de ranger quoi que ce soit, et compare l'adresse rendue à celle de la
+   * personne (`account-check.ts`). Absent : l'entrée MCP n'est pas vérifiée. Ignoré pour un autre
+   * transport, qui dit le compte lui-même (`VendorTransport.accountOf`).
+   */
+  accountTool?: string;
+  /**
    * Escouade (#5) : l'application ne sert que pendant la session de la personne, quand elle parle au
    * collègue IA (directement, ou par un chef d'équipe qui le consulte pour elle). Une routine, une
    * responsabilité, la mémoire ou un passage de relais lancé sans elle est refusé avant tout appel
@@ -810,6 +818,13 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     ]),
     // Escouade : l'espace Notion de la personne qui demande, jamais celui d'un autre.
     askerAccountOnly: true,
+    /*
+     * Escouade (#74) : au retour du consentement, le compte Notion rendu est comparé à la personne.
+     * L'outil rend `{ workspace, user }` en JSON, et `user.email` pour un compte de personne
+     * (https://developers.notion.com/guides/mcp/tools-search-reference, lu le 2026-12-06). La réponse
+     * de l'échange du code ne donne que le domaine de l'adresse (`email_domain`) : elle ne suffit pas.
+     */
+    accountTool: "notion-get-self",
     docsUrl: "https://developers.notion.com/guides/mcp/build-mcp-client",
   },
   /*

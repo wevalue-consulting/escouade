@@ -21,6 +21,12 @@ import { transientFailure } from "./transient";
 /** How long a server gets before we give up on it, for a listing and for a call. */
 const LIST_TIMEOUT_MS = 15_000;
 const CALL_TIMEOUT_MS = 60_000;
+/**
+ * Escouade (#74) : l'appel de l'outil qui lit le compte au retour d'un consentement. La personne
+ * attend sur la redirection : un serveur muet la retient moins longtemps qu'un appel d'outil
+ * ordinaire. La poignée de main (`initialize`) garde le délai du client MCP, comme partout ici.
+ */
+const ACCOUNT_TIMEOUT_MS = 15_000;
 
 /**
  * The most result text a call may return.
@@ -550,4 +556,57 @@ export async function callTool(
     );
     return { text, isError: result.isError === true, truncated };
   });
+}
+
+/**
+ * Escouade (#74) : les adresses du compte auquel ce jeton appartient, selon l'outil que l'entrée du
+ * catalogue nomme (`CatalogueEntry.accountTool`), ou null quand le serveur ne le dit pas. Appelé au
+ * retour d'un consentement, avec le jeton d'accès que l'échange du code vient de rendre, avant que
+ * rien ne soit rangé (`./account-check`).
+ *
+ * La forme lue est celle de `notion-get-self`, le seul outil nommé aujourd'hui : un bloc de texte qui
+ * porte un objet JSON `{ workspace, user }`, où `user.email` n'est donné que pour un compte de
+ * personne (`user.type: "person"`). Un robot, une adresse absente, un résultat en erreur, un texte qui
+ * n'est pas du JSON ou une autre forme rendent null : le doute ferme, la connexion est refusée.
+ *
+ * Le texte brut du premier bloc de texte, et non {@link resultText} : celle-ci coupe un résultat trop
+ * long et remplace un résultat vide par une phrase pour le modèle. Rien de ce que le serveur rend ici
+ * ne va à un modèle ni au registre.
+ *
+ * Par la même porte que les appels d'outils ({@link withClient}) : l'adresse du catalogue, aucun
+ * nouvel hôte, un client ouvert puis fermé, et un délai plus court pour l'appel de l'outil
+ * ({@link ACCOUNT_TIMEOUT_MS}). Comme pour tout appel MCP, une redirection de ce serveur est suivie
+ * par le client ; Docs et Google Drive, eux, n'en suivent aucune pour cette lecture.
+ */
+export async function accountOfTool(
+  connection: { url: string; token: string },
+  toolName: string,
+): Promise<readonly string[] | null> {
+  const result = await withClient(connection, (client) =>
+    client.callTool({ name: toolName, arguments: {} }, undefined, {
+      timeout: ACCOUNT_TIMEOUT_MS,
+    }),
+  );
+  if (result.isError === true) return null;
+  const parts: unknown[] = Array.isArray(result.content) ? result.content : [];
+  const first = parts.find(
+    (part): part is { type: "text"; text: string } =>
+      typeof part === "object" &&
+      part !== null &&
+      (part as { type?: unknown }).type === "text" &&
+      typeof (part as { text?: unknown }).text === "string",
+  );
+  if (!first) return null;
+  let answer: unknown;
+  try {
+    answer = JSON.parse(first.text);
+  } catch {
+    return null;
+  }
+  const user = (answer as { user?: { type?: unknown; email?: unknown } } | null)
+    ?.user;
+  if (user?.type !== "person") return null;
+  return typeof user.email === "string" && user.email.trim() !== ""
+    ? [user.email]
+    : null;
 }

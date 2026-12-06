@@ -149,9 +149,8 @@ export function mountOAuthCallbackRoute({
       /*
        * Escouade (#74) : le compte rendu doit être celui de la personne qui a commencé. Demandé au
        * fournisseur avec le jeton d'accès, AVANT de ranger quoi que ce soit : refusé, rien n'est
-       * écrit dans le coffre, et le registre le dit. Seul Docs est vérifié : une entrée dont le
-       * transport ne dit pas le compte (Google Drive, Microsoft 365, Notion) ne l'est pas
-       * (`account-check.ts` dit pourquoi pour chacune).
+       * écrit dans le coffre, et le registre le dit. Docs, Google Drive et Notion sont vérifiés ;
+       * Microsoft 365 ne l'est pas, par décision (`account-check.ts` dit pourquoi).
        */
       if (accountChecked(entry)) {
         const refusal = await accountRefusal({

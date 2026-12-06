@@ -374,11 +374,12 @@ Escouade suit cette redirection sans envoyer de jeton, l'adresse étant présign
 seulement vers un hôte en `.sharepoint.com` : une redirection vers tout autre hôte est refusée et le
 fichier n'est pas lu.
 
-Au retour du consentement, Escouade ne vérifie pas encore que le compte Microsoft rendu est celui de
-la personne, comme il le fait pour Docs (#74). Graph ne dit le compte sans refuser à tort un alias,
-un nom principal (UPN) qui n'est pas l'adresse de la boîte, ou un compte sans boîte Exchange, que par
-`GET /me`, qui demande la permission `User.Read`. Le connecteur ne la demande pas, et son ajout n'est
-pas décidé.
+Au retour du consentement, Escouade ne vérifie pas que le compte Microsoft rendu est celui de la
+personne, comme il le fait pour Docs, Google Drive et Notion (#74). Graph ne dit le compte sans
+refuser à tort un alias, un nom principal (UPN) qui n'est pas l'adresse de la boîte, ou un compte
+sans boîte Exchange, que par `GET /me`, qui demande la permission `User.Read`. Le connecteur ne la
+demande pas : l'ajouter obligerait chaque annuaire à consentir de nouveau, et le pilotage l'a écarté
+(2026-12-06).
 
 ### Notion
 
@@ -387,6 +388,12 @@ Rien à poser chez Notion ni dans Entra. Escouade passe par le serveur MCP offic
 URI de redirection. Chaque personne connecte son propre espace et choisit, sur l'écran de Notion, les
 pages qu'elle ouvre. Notion n'a pas de permission en lecture seule : les écritures sont repérées par
 Escouade et passent par les règles de validation.
+
+Au retour du consentement, Escouade appelle l'outil `notion-get-self` du serveur MCP de Notion avec
+le jeton d'accès que l'échange du code vient de rendre, et compare l'adresse du compte rendu
+(`user.email`) à celle de la personne dans Escouade (#74). Un autre compte, un robot, un compte sans
+adresse ou un serveur qui ne répond pas font refuser la connexion (`mcp.account_refused`). Rien à
+poser pour cela.
 
 ## Docs (La Suite numérique) : le compte de chaque personne
 

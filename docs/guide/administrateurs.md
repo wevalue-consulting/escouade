@@ -1116,19 +1116,23 @@ le collègue IA peut la raccourcir. Sans invités, rien ne part chez personne : 
 texte long, comme ailleurs. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
 (message, événement, fichier, destinataires), jamais leur contenu.
 
-**Le compte rendu au retour du consentement (Docs).** Avant de ranger le jeton, Escouade demande à
-Docs à qui est le compte (`users/me/`, que `EXTERNAL_API` ouvre par défaut : `get_me`), et le compare
-à l'adresse de la personne dans Escouade, sans tenir compte de la casse. Un autre compte, ou un Docs
-qui ne répond pas, fait refuser la connexion : rien n'est rangé, le registre l'inscrit
+**Le compte rendu au retour du consentement (Docs, Google Drive, Notion).** Avant de ranger le
+jeton, Escouade demande au fournisseur à qui est le compte, et le compare à l'adresse de la personne
+dans Escouade, sans tenir compte de la casse : Docs par `users/me/` (que `EXTERNAL_API` ouvre par
+défaut : `get_me`), Google Drive par `about.get` (le scope `drive.readonly` suffit), Notion par
+l'outil `notion-get-self` de son serveur MCP. Rien à poser de plus. Un autre compte, ou un
+fournisseur qui ne répond pas, fait refuser la connexion : rien n'est rangé, le registre l'inscrit
 (`mcp.account_refused`, parmi les refus), et la personne lit qu'une autre session est sans doute
 restée ouverte dans ce navigateur. Limites :
 
 - Pour Docs, la personne doit s'être connectée une fois à Docs lui-même : Docs ne crée pas de compte
   depuis l'API externe. Sinon Docs refuse son jeton, et la connexion est refusée.
-- Microsoft 365 n'est pas vérifié tant que la permission `User.Read` n'est pas décidée : sans elle,
-  Graph ne donne que l'adresse principale de la boîte, ce qui refuserait à tort un alias, un nom
-  principal (UPN) qui n'est pas cette adresse, ou un compte sans boîte Exchange.
-- Google Drive n'est pas vérifié ; Notion pas encore (ce n'est pas câblé).
+- Google Drive et Notion ne donnent que l'adresse du compte, sans ses alias. Une personne qui connecte
+  un compte Google ou Notion ouvert à une autre adresse que celle d'Escouade (un compte personnel,
+  ou un alias) est refusée. Pour Notion, un compte sans adresse aussi.
+- Microsoft 365 n'est pas vérifié, par décision : seul `GET /me` dirait le compte sans refuser à tort
+  un alias ou un nom principal (UPN), et il demande la permission `User.Read`, qu'il faudrait
+  consentir de nouveau sur chaque annuaire.
 - Le jeton refusé n'est pas révoqué chez le fournisseur : il y expire à sa date.
 
 ## Brancher la messagerie (IMAP et SMTP)

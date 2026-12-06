@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { MCPContent } from "@copilotkit/aimock/mcp";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AppVariables } from "../src/auth/guards";
@@ -8,22 +9,25 @@ import {
   accountChecked,
   otherAccountUrlFor,
 } from "../src/plugins/account-check";
-import { CATALOGUE } from "../src/plugins/catalogue";
+import { CATALOGUE, catalogueEntry } from "../src/plugins/catalogue";
 import {
   bindingCookieName,
   connectedAccountsUrlFor,
   sealConnectState,
 } from "../src/plugins/oauth";
 import { createPluginRoutes } from "../src/plugins/routes";
+import { notionPerson, notionSelfServer } from "./support/notion-self";
 
 /**
  * #74 : au retour d'un consentement, le compte que le fournisseur a rendu doit être celui de la
  * personne d'Escouade qui a commencé le parcours. Sinon rien n'est rangé, le registre le dit, et la
  * personne est renvoyée vers une phrase qui dit quoi faire.
  *
- * Par la vraie route de retour, pour chaque connecteur vérifié (Docs seulement). Le magasin est
- * simulé ; le fournisseur aussi, par `fetch` : son point de jetons, et la lecture du compte que fait
- * le transport (`users/me/` pour Docs).
+ * Par la vraie route de retour, pour chaque connecteur vérifié : Docs, Google Drive et Notion. Le
+ * magasin est simulé ; le fournisseur aussi, par `fetch` : son point de jetons, et la lecture du
+ * compte (`users/me/` pour Docs, `about` pour Drive). Pour Notion, l'appel de `notion-get-self` passe
+ * par le vrai client MCP, jusqu'à un serveur MCP de test (`MCPMock`) vers lequel le faux `fetch`
+ * renvoie les requêtes faites à `mcp.notion.com/mcp`.
  */
 
 const KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -31,6 +35,11 @@ const APP = "https://app.example";
 const FAILED = `${APP}/connections?connected=failed`;
 const OTHER_ACCOUNT = `${APP}/connections?connected=other-account`;
 const ACCESS_TOKEN = "at-de-ce-consentement";
+
+const DOCS_ACCOUNT = "https://docs.example.test/external_api/v1.0/users/me/";
+const DRIVE_ACCOUNT =
+  "https://www.googleapis.com/drive/v3/about?fields=user%28emailAddress%29";
+const NOTION_MCP = "https://mcp.notion.com/mcp";
 
 const ENVIRONMENT: Record<string, string> = {
   LASUITE_DOCS_URL: "https://docs.example.test",
@@ -40,22 +49,28 @@ const ENVIRONMENT: Record<string, string> = {
 };
 const environmentBefore: Record<string, string | undefined> = {};
 
-beforeAll(() => {
+/** Le serveur MCP de Notion, pour le test : `notion-get-self` rend ce que le test en cours a posé. */
+const notion = notionSelfServer();
+
+beforeAll(async () => {
   for (const [key, value] of Object.entries(ENVIRONMENT)) {
     environmentBefore[key] = process.env[key];
     process.env[key] = value;
   }
+  await notion.start();
 });
 
-afterAll(() => {
+afterAll(async () => {
   for (const [key, value] of Object.entries(environmentBefore)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
+  await notion.stop();
 });
 
 type Recorded = { serverId: string; userId: string; refreshToken: string };
 type Refused = { serverId: string; userId: string; reason: string };
+type Asked = { url: string; authorization: string; redirect?: string };
 
 function signedIn(): MiddlewareHandler<{ Variables: AppVariables }> {
   return async (context, next) => {
@@ -109,19 +124,31 @@ type Vendor = {
   accessToken?: string | null;
   /** L'adresse que le fournisseur donne pour ce jeton ; null : il ne répond pas (500). */
   account: string | null;
+  /** Ce que `about` de Drive rend à la place de la réponse ordinaire. */
+  driveAbout?: () => Response;
+  /** Ce que `notion-get-self` rend à la place d'un compte de personne. */
+  notionSelf?: () => MCPContent[] | string;
 };
 
 /** Le fournisseur : son point de jetons et sa lecture du compte. Rend ce qui a été demandé. */
 async function withVendor<T>(
   vendor: Vendor,
   run: () => Promise<T>,
-): Promise<{ result: T; asked: { url: string; authorization: string }[] }> {
-  const asked: { url: string; authorization: string }[] = [];
+): Promise<{ result: T; asked: Asked[] }> {
+  const asked: Asked[] = [];
   const realFetch = globalThis.fetch;
+  const account = vendor.account;
+  notion.answer(
+    vendor.notionSelf ?? (() => notionPerson(account ?? "personne@nulle.part")),
+  );
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     const headers = new Headers(init?.headers);
-    asked.push({ url, authorization: headers.get("authorization") ?? "" });
+    asked.push({
+      url,
+      authorization: headers.get("authorization") ?? "",
+      ...(init?.redirect ? { redirect: init.redirect } : {}),
+    });
     const json = (status: number, body: unknown) =>
       new Response(JSON.stringify(body), {
         status,
@@ -136,12 +163,20 @@ async function withVendor<T>(
           : { access_token: vendor.accessToken ?? ACCESS_TOKEN }),
       });
     }
-    if (vendor.account === null) return json(500, { error: "unavailable" });
-    if (
-      url.startsWith("https://docs.example.test/external_api/v1.0/users/me/")
-    ) {
-      return json(200, { id: "u-1", email: vendor.account, full_name: "X" });
+    if (account === null) return json(500, { error: "unavailable" });
+    if (url.startsWith(DOCS_ACCOUNT)) {
+      return json(200, { id: "u-1", email: account, full_name: "X" });
     }
+    if (url.startsWith("https://www.googleapis.com/drive/v3/about")) {
+      return (
+        vendor.driveAbout?.() ??
+        json(200, {
+          user: { displayName: "X", emailAddress: account, me: true },
+        })
+      );
+    }
+    // Le vrai client MCP parle au serveur de test, comme il parlerait à celui de Notion.
+    if (url === NOTION_MCP) return realFetch(notion.url, init);
     return json(404, {});
   }) as unknown as typeof fetch;
   try {
@@ -151,41 +186,43 @@ async function withVendor<T>(
   }
 }
 
+/** Bruno revient d'un consentement chez ce fournisseur : ce que le retour a rangé, refusé, demandé. */
 async function comeBack(
-  hono: Hono,
   serverId: string,
   vendor: Vendor,
+  person: { personEmail?: string | null } = {},
 ): Promise<{
   location: string | null;
-  asked: { url: string; authorization: string }[];
+  asked: Asked[];
+  recorded: Recorded[];
+  refused: Refused[];
 }> {
+  const recorded: Recorded[] = [];
+  const refused: Refused[] = [];
   const state = await sealConnectState(
     { userId: "bruno", serverId, verifier: "v".repeat(43), binding: "b-1" },
     KEY,
   );
+  const route = app({ recorded, refused, ...person });
   const { result, asked } = await withVendor(vendor, async () =>
-    hono.request(
+    route.request(
       `https://escouade.example/api/plugins/oauth/callback?code=c-1&state=${encodeURIComponent(state)}`,
       { headers: { cookie: `${bindingCookieName(serverId)}=b-1` } },
     ),
   );
-  return { location: result.headers.get("location"), asked };
+  return { location: result.headers.get("location"), asked, recorded, refused };
 }
 
 const CONNECTORS = [
-  {
-    serverId: "lasuite-docs",
-    accountRead: "https://docs.example.test/external_api/v1.0/users/me/",
-  },
+  { serverId: "lasuite-docs", accountRead: DOCS_ACCOUNT },
+  { serverId: "google-drive", accountRead: DRIVE_ACCOUNT },
+  { serverId: "notion", accountRead: NOTION_MCP },
 ] as const;
 
 for (const { serverId, accountRead } of CONNECTORS) {
   describe(`${serverId} : le compte rendu est comparé à la personne d'Escouade`, () => {
     test("son propre compte est rangé, après une lecture du compte avec le jeton d'accès", async () => {
-      const recorded: Recorded[] = [];
-      const refused: Refused[] = [];
-      const { location, asked } = await comeBack(
-        app({ recorded, refused }),
+      const { location, asked, recorded, refused } = await comeBack(
         serverId,
         // Casse et espaces ne comptent pas.
         { account: "bruno@ministere.example" },
@@ -199,24 +236,20 @@ for (const { serverId, accountRead } of CONNECTORS) {
         }),
       ]);
       expect(refused).toEqual([]);
+      // La lecture du compte est faite, et seulement avec le jeton d'accès de ce consentement.
       const read = asked.filter((request) => request.url === accountRead);
-      expect(read).toEqual([
-        { url: accountRead, authorization: `Bearer ${ACCESS_TOKEN}` },
-      ]);
+      expect(read.length).toBeGreaterThan(0);
+      for (const request of read) {
+        expect(request.authorization).toBe(`Bearer ${ACCESS_TOKEN}`);
+      }
       // Le jeton d'accès sert à cette lecture et n'est rangé nulle part.
       expect(JSON.stringify(recorded)).not.toContain(ACCESS_TOKEN);
     });
 
     test("le compte d'une autre personne est refusé : rien n'est rangé, le registre le dit", async () => {
-      const recorded: Recorded[] = [];
-      const refused: Refused[] = [];
-      const { location } = await comeBack(
-        app({ recorded, refused }),
-        serverId,
-        {
-          account: "alice@ministere.example",
-        },
-      );
+      const { location, recorded, refused } = await comeBack(serverId, {
+        account: "alice@ministere.example",
+      });
       expect(location).toBe(OTHER_ACCOUNT);
       expect(recorded).toEqual([]);
       expect(refused).toEqual([
@@ -228,16 +261,10 @@ for (const { serverId, accountRead } of CONNECTORS) {
       expect(JSON.stringify(refused)).not.toContain(ACCESS_TOKEN);
     });
 
-    test("un fournisseur qui ne dit pas le compte fait refuser la connexion", async () => {
-      const recorded: Recorded[] = [];
-      const refused: Refused[] = [];
-      const { location } = await comeBack(
-        app({ recorded, refused }),
-        serverId,
-        {
-          account: null,
-        },
-      );
+    test("un fournisseur qui ne répond pas fait refuser la connexion", async () => {
+      const { location, recorded, refused } = await comeBack(serverId, {
+        account: null,
+      });
       expect(location).toBe(FAILED);
       expect(recorded).toEqual([]);
       expect(refused).toEqual([
@@ -246,13 +273,10 @@ for (const { serverId, accountRead } of CONNECTORS) {
     });
 
     test("sans jeton d'accès, rien n'est lu ni rangé", async () => {
-      const recorded: Recorded[] = [];
-      const refused: Refused[] = [];
-      const { location, asked } = await comeBack(
-        app({ recorded, refused }),
-        serverId,
-        { accessToken: null, account: "bruno@ministere.example" },
-      );
+      const { location, asked, recorded, refused } = await comeBack(serverId, {
+        accessToken: null,
+        account: "bruno@ministere.example",
+      });
       expect(location).toBe(FAILED);
       expect(recorded).toEqual([]);
       expect(refused).toEqual([
@@ -262,12 +286,10 @@ for (const { serverId, accountRead } of CONNECTORS) {
     });
 
     test("une personne d'Escouade sans adresse n'est pas rangée sans comparer", async () => {
-      const recorded: Recorded[] = [];
-      const refused: Refused[] = [];
-      const { location } = await comeBack(
-        app({ recorded, refused, personEmail: null }),
+      const { location, recorded, refused } = await comeBack(
         serverId,
         { account: "bruno@ministere.example" },
+        { personEmail: null },
       );
       expect(location).toBe(FAILED);
       expect(recorded).toEqual([]);
@@ -278,25 +300,147 @@ for (const { serverId, accountRead } of CONNECTORS) {
   });
 }
 
-describe("les connecteurs par personne", () => {
-  test("seuls Google Drive, Microsoft 365 et Notion ne sont pas vérifiés, et le guide RSSI dit pourquoi", () => {
-    const unchecked = CATALOGUE.filter(
-      (entry) => entry.auth.kind === "user-oauth" && !accountChecked(entry),
-    ).map((entry) => entry.key);
-    expect(unchecked.sort()).toEqual([
-      "google-drive",
-      "microsoft-365",
-      "notion",
+/** Un retour refusé faute de compte connu : rien n'est rangé, le registre dit pourquoi. */
+function expectUnknown(
+  serverId: string,
+  outcome: {
+    location: string | null;
+    recorded: Recorded[];
+    refused: Refused[];
+  },
+) {
+  expect(outcome.location).toBe(FAILED);
+  expect(outcome.recorded).toEqual([]);
+  expect(outcome.refused).toEqual([
+    { serverId, userId: "bruno", reason: "account_unknown" },
+  ]);
+}
+
+describe("Google Drive : la lecture du compte", () => {
+  test("se fait avec le scope déjà accordé, sans en demander un autre", () => {
+    // Un scope de plus (`openid`, `email`, `userinfo.email`) obligerait chaque personne à consentir
+    // de nouveau : `about.get` se contente de `drive.readonly`.
+    const entry = catalogueEntry("google-drive");
+    expect(entry?.auth.kind === "user-oauth" && entry.auth.scopes).toEqual([
+      "https://www.googleapis.com/auth/drive.readonly",
     ]);
   });
 
+  test("ne suit aucune redirection", async () => {
+    const { asked } = await comeBack("google-drive", {
+      account: "bruno@ministere.example",
+    });
+    expect(asked.filter((request) => request.url === DRIVE_ACCOUNT)).toEqual([
+      {
+        url: DRIVE_ACCOUNT,
+        authorization: `Bearer ${ACCESS_TOKEN}`,
+        redirect: "manual",
+      },
+    ]);
+  });
+
+  test("une redirection fait refuser la connexion, sans la suivre", async () => {
+    const outcome = await comeBack("google-drive", {
+      account: "bruno@ministere.example",
+      driveAbout: () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://ailleurs.example/about" },
+        }),
+    });
+    expectUnknown("google-drive", outcome);
+    expect(
+      outcome.asked.some((request) => request.url.includes("ailleurs")),
+    ).toBe(false);
+  });
+
+  test("un compte dont Drive ne donne pas l'adresse fait refuser la connexion", async () => {
+    expectUnknown(
+      "google-drive",
+      await comeBack("google-drive", {
+        account: "bruno@ministere.example",
+        driveAbout: () =>
+          Response.json({ user: { displayName: "Bruno", me: true } }),
+      }),
+    );
+  });
+});
+
+describe("Notion : la lecture du compte par notion-get-self", () => {
+  test("appelle notion-get-self, sans argument", async () => {
+    notion.calls.length = 0;
+    await comeBack("notion", {
+      account: "bruno@ministere.example",
+    });
+    expect(notion.calls).toEqual([{}]);
+  });
+
+  test("un robot n'est pas une personne : la connexion est refusée", async () => {
+    expectUnknown(
+      "notion",
+      await comeBack("notion", {
+        account: "bruno@ministere.example",
+        // Une adresse posée par erreur sur un robot ne compte pas.
+        notionSelf: () =>
+          JSON.stringify({
+            workspace: { id: "w-1", name: "Espace" },
+            user: { type: "bot", id: "b-1", email: "bruno@ministere.example" },
+          }),
+      }),
+    );
+  });
+
+  test("un compte de personne sans adresse fait refuser la connexion", async () => {
+    expectUnknown(
+      "notion",
+      await comeBack("notion", {
+        account: "bruno@ministere.example",
+        notionSelf: () =>
+          JSON.stringify({
+            workspace: { id: "w-1", name: "Espace" },
+            user: { type: "person", id: "u-1", name: "Bruno" },
+          }),
+      }),
+    );
+  });
+
+  test("un outil en erreur fait refuser la connexion, même si son texte a la forme d'un compte", async () => {
+    expectUnknown(
+      "notion",
+      await comeBack("notion", {
+        account: "bruno@ministere.example",
+        // Le texte de l'erreur est celui d'un compte de Bruno : seul `isError` dit de ne pas le croire.
+        notionSelf: () => {
+          throw new Error(notionPerson("bruno@ministere.example"));
+        },
+      }),
+    );
+  });
+
+  test("une réponse qui n'est pas du JSON fait refuser la connexion", async () => {
+    expectUnknown(
+      "notion",
+      await comeBack("notion", {
+        account: "bruno@ministere.example",
+        notionSelf: () => "Compte : bruno@ministere.example",
+      }),
+    );
+  });
+});
+
+describe("les connecteurs par personne", () => {
+  test("seul Microsoft 365 n'est pas vérifié, et le guide RSSI dit pourquoi", () => {
+    const unchecked = CATALOGUE.filter(
+      (entry) => entry.auth.kind === "user-oauth" && !accountChecked(entry),
+    ).map((entry) => entry.key);
+    expect(unchecked.sort()).toEqual(["microsoft-365"]);
+  });
+
   test("Microsoft 365 n'est pas vérifié : le consentement est rangé sans lire le compte", async () => {
-    // Tant que `User.Read` n'est pas décidé (#74), Graph ne dit pas le compte sans refuser à tort un
-    // alias, un nom principal qui n'est pas l'adresse de la boîte, ou un compte sans boîte Exchange.
-    const recorded: Recorded[] = [];
-    const refused: Refused[] = [];
-    const { location, asked } = await comeBack(
-      app({ recorded, refused }),
+    // Décision du pilotage (#74) : pas de `User.Read`, qui obligerait chaque annuaire à consentir de
+    // nouveau. Sans elle, Graph ne dit pas le compte sans refuser à tort un alias, un nom principal qui
+    // n'est pas l'adresse de la boîte, ou un compte sans boîte Exchange.
+    const { location, asked, recorded, refused } = await comeBack(
       "microsoft-365",
       { account: "alice@ministere.example" },
     );

@@ -162,7 +162,12 @@ async function vendor(
       return json({ error: "invalid_client" }, 401);
     }
     if (params.get("grant_type") === "authorization_code") {
-      return json({ refresh_token: REFRESH_TOKEN, scope: "" });
+      // Escouade (#74) : le jeton d'accès sert au retour à lire le compte (`notion-get-self`).
+      return json({
+        refresh_token: REFRESH_TOKEN,
+        access_token: ACCESS_TOKEN,
+        scope: "",
+      });
     }
     if (
       params.get("grant_type") === "refresh_token" &&
@@ -180,6 +185,45 @@ async function vendor(
   if (body.includes('"tools/list"')) listedWith.push(authorization);
   if (authorization !== `Bearer ${ACCESS_TOKEN}`) {
     return json({ error: "invalid_token" }, 401);
+  }
+  /*
+   * Escouade (#74) : au retour, Escouade demande à Notion à qui est le compte. Répondu ici, et non par
+   * le serveur de test, pour que l'outil ne compte pas parmi ceux que la suite attend : le compte de la
+   * personne qui a consenti.
+   */
+  let message: {
+    id?: unknown;
+    method?: unknown;
+    params?: { name?: unknown };
+  } = {};
+  try {
+    message = JSON.parse(body || "{}");
+  } catch {
+    // Pas un message JSON-RPC : le serveur de test répond.
+  }
+  if (
+    message.method === "tools/call" &&
+    message.params?.name === "notion-get-self"
+  ) {
+    return json({
+      jsonrpc: "2.0",
+      id: message.id,
+      result: {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              workspace: { id: "w-1", name: "Espace" },
+              user: {
+                type: "person",
+                id: "u-1",
+                email: `${personId}@openbot.test`,
+              },
+            }),
+          },
+        ],
+      },
+    });
   }
   return realFetch(mockUrl, init);
 }

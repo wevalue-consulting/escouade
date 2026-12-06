@@ -776,6 +776,27 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   encodé en UTF-16 ne recolle pas une étiquette. Le début d'un message gardé par `summarize_mail`
   est coupé sans laisser de demi-paire. Un sujet vidé par le nettoyage se dit « (no subject) ».
   Vérifié contre le serveur IMAP de test.
+- **Google Drive et Notion : le compte rendu au consentement doit être celui de la personne** (#74,
+  suite de la PR 284 pour Docs). Au retour du consentement, avant de ranger le jeton, Escouade
+  demande au fournisseur, avec le jeton d'accès que l'échange du code vient de rendre, à qui est le
+  compte, et compare son adresse à celle de la personne dans Escouade (casse ignorée), comme pour
+  Docs.
+  - **Google Drive** : `about.get` (`user.emailAddress`), avec le scope déjà accordé
+    (`drive.readonly`), sans suivre de redirection. Aucun scope n'est ajouté, donc aucun nouveau
+    consentement.
+  - **Notion** : l'outil `notion-get-self` de son serveur MCP, que le catalogue nomme
+    (`accountTool`). Seul un compte de personne avec une adresse compte : un robot, un compte sans
+    adresse, un résultat en erreur ou un texte illisible font refuser.
+  - Même règle que Docs : un autre compte (`another_account`), ou un fournisseur qui ne dit pas
+    lequel (`account_unknown`), fait refuser la connexion. Rien n'est rangé et le registre l'inscrit
+    (`mcp.account_refused`).
+  - **Ce qui change pour les personnes** : Google et Notion ne donnent que l'adresse du compte, sans
+    ses alias. Un compte Google ou Notion ouvert à une autre adresse que celle d'Escouade (un compte
+    personnel, un alias) ne se connecte plus.
+  - **Microsoft 365 reste hors de cette vérification, par décision** : seul `GET /me` dirait le
+    compte sans faux refus, et il demande `User.Read`, qu'il faudrait consentir de nouveau sur chaque
+    annuaire. C'est désormais le seul connecteur par personne qui n'est pas vérifié, et un test le
+    tient.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
