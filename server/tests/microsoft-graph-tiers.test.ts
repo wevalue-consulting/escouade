@@ -430,7 +430,8 @@ describe("create_draft : les adresses du registre (#346, point 3)", () => {
       end: "2026-12-14T10:00:00Z",
     });
     expect(cree.isError).toBe(false);
-    const lien = cree.text.match(/^Event created: <([^>]+)> \(id: /)?.[1];
+    const lien =
+      cree.text.match(/^Event created: <([^>]+)> \(id: /)?.[1] ?? "(absent)";
     expect(lien).toStartWith("https://outlook.example.test/calendar/");
     expect(liensDe(cree.text)).toEqual([{ url: lien, texte: lien }]);
   });
