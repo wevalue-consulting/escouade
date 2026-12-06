@@ -362,6 +362,25 @@ async function docs(
   return { ok: true, body: parsed.value };
 }
 
+/**
+ * Escouade (#74) : l'adresse du compte Docs auquel ce jeton appartient (`GET users/me/`), ou null
+ * quand Docs ne la dit pas. Lue au retour d'un consentement, avant de ranger le jeton.
+ *
+ * Docs connaît une personne quand elle s'y est déjà connectée : son adresse vient alors du
+ * fournisseur d'identité. Docs ne crée pas de compte depuis l'API externe : sinon il refuse le jeton,
+ * et la connexion est refusée faute de compte connu, ce que ferait de toute façon chaque appel. L'action `get_me` doit rester ouverte dans
+ * `EXTERNAL_API` (elle l'est par défaut).
+ */
+export async function accountOf(
+  connection: Connection,
+  environment: Environment = process.env,
+): Promise<readonly string[] | null> {
+  const answer = await docs(connection, environment, "GET", "/users/me/");
+  if (!answer.ok) return null;
+  const email = (answer.body as { email?: unknown } | null)?.email;
+  return typeof email === "string" && email.trim() !== "" ? [email] : null;
+}
+
 type ListedDocument = {
   id?: unknown;
   title?: unknown;

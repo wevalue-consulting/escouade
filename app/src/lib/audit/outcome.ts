@@ -51,6 +51,11 @@ export const REFUSED_EVENT_TYPES = [
   "bot.external_endpoint_refused",
   /** A run that would have sent more tools than its model accepts, never sent to it. */
   "agent.tool_limit_refused",
+  /**
+   * Escouade (#74) : un consentement refusé parce que le compte rendu par le fournisseur n'est pas
+   * celui de la personne, ou qu'il ne dit pas lequel. Rien n'a été rangé dans le coffre.
+   */
+  "mcp.account_refused",
 ] as const;
 
 /**

@@ -1,5 +1,10 @@
 import { deleteCookie, getCookie } from "hono/cookie";
 import { reasonWithoutStatement } from "../../db/query-failure";
+import {
+  accountChecked,
+  accountRefusal,
+  otherAccountUrlFor,
+} from "../account-check";
 import { catalogueEntry, oauthEndpointsFor } from "../catalogue";
 import {
   bindingCookieName,
@@ -140,6 +145,33 @@ export function mountOAuthCallbackRoute({
         verifier: state.verifier,
       });
       if (!grant) return context.redirect(failed);
+
+      /*
+       * Escouade (#74) : le compte rendu doit être celui de la personne qui a commencé. Demandé au
+       * fournisseur avec le jeton d'accès, AVANT de ranger quoi que ce soit : refusé, rien n'est
+       * écrit dans le coffre, et le registre le dit. Seul Docs est vérifié : une entrée dont le
+       * transport ne dit pas le compte (Google Drive, Microsoft 365, Notion) ne l'est pas
+       * (`account-check.ts` dit pourquoi pour chacune).
+       */
+      if (accountChecked(entry)) {
+        const refusal = await accountRefusal({
+          entry,
+          accessToken: grant.accessToken,
+          personEmail: await store.connectingPersonEmail(state.userId),
+        });
+        if (refusal) {
+          await store.recordAccountRefused({
+            serverId: state.serverId,
+            userId: state.userId,
+            reason: refusal,
+          });
+          return context.redirect(
+            refusal === "another_account"
+              ? otherAccountUrlFor(connect.appUrl)
+              : failed,
+          );
+        }
+      }
 
       /*
        * The last thing that can fail, answered the same way as everything before it.

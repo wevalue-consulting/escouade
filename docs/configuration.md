@@ -347,6 +347,12 @@ Escouade suit cette redirection sans envoyer de jeton, l'adresse étant présign
 seulement vers un hôte en `.sharepoint.com` : une redirection vers tout autre hôte est refusée et le
 fichier n'est pas lu.
 
+Au retour du consentement, Escouade ne vérifie pas encore que le compte Microsoft rendu est celui de
+la personne, comme il le fait pour Docs (#74). Graph ne dit le compte sans refuser à tort un alias,
+un nom principal (UPN) qui n'est pas l'adresse de la boîte, ou un compte sans boîte Exchange, que par
+`GET /me`, qui demande la permission `User.Read`. Le connecteur ne la demande pas, et son ajout n'est
+pas décidé.
+
 ### Notion
 
 Rien à poser chez Notion ni dans Entra. Escouade passe par le serveur MCP officiel hébergé par Notion
@@ -430,7 +436,7 @@ L'exploitant de l'instance Docs (v6.1.1 testée) pose dans l'environnement du ba
 | `OIDC_RS_CLIENT_ID`, `OIDC_RS_CLIENT_SECRET` | Le client avec lequel Docs interroge l'introspection (celui de Docs suffit). |
 | `OIDC_RS_AUDIENCE_CLAIM` | `client_id` avec Keycloak : le client à qui le jeton a été délivré. |
 | `OIDC_RS_ALLOWED_AUDIENCES` | L'identifiant du client d'Escouade. Un jeton délivré à un autre client est refusé. |
-| `EXTERNAL_API` | Les actions ouvertes à l'API externe. Celles par défaut, plus `formatted_content` pour la lecture. Un dictionnaire **Python**, pas du JSON (`True`, pas `true`) : `{"documents": {"enabled": True, "actions": ["list", "retrieve", "create", "children", "formatted_content"]}, "document_access": {"enabled": False, "actions": []}, "document_invitation": {"enabled": False, "actions": []}, "users": {"enabled": True, "actions": ["get_me"]}}` |
+| `EXTERNAL_API` | Les actions ouvertes à l'API externe. Celles par défaut, plus `formatted_content` pour la lecture. Un dictionnaire **Python**, pas du JSON (`True`, pas `true`) : `{"documents": {"enabled": True, "actions": ["list", "retrieve", "create", "children", "formatted_content"]}, "document_access": {"enabled": False, "actions": []}, "document_invitation": {"enabled": False, "actions": []}, "users": {"enabled": True, "actions": ["get_me"]}}`. Gardez `users` et `get_me` : Escouade lit `users/me/` au retour du consentement pour vérifier que le compte rendu est celui de la personne ; sans elle, chaque connexion est refusée. |
 | `CONVERSION_UPLOAD_ENABLED` | `true`, pour créer un document avec son contenu (Docs convertit le Markdown). Sans elle, seule la création d'un document vide passe. |
 
 Laisser `document_access` et `document_invitation` fermés : Escouade n'en a pas besoin, et ils
@@ -439,7 +445,9 @@ ouvriraient le partage à tout client admis.
 Deux comportements de Docs à connaître :
 
 - **Une personne doit s'être connectée une fois à Docs** avant que son collègue IA puisse l'utiliser :
-  Docs ne crée pas de compte depuis l'API externe. Sinon, Docs répond 401 et le collègue IA le dit.
+  Docs ne crée pas de compte depuis l'API externe. Sinon, Docs répond 401, et la connexion de Docs
+  est refusée dès le retour du consentement : Escouade n'a pas pu lire le compte (`users/me/`) pour
+  le comparer à la personne (`mcp.account_refused`, `account_unknown`).
 - **Le titre d'un document créé avec son contenu finit par `.md`** : Docs nomme un document importé
   d'après le fichier envoyé, extension comprise, et n'accepte que `.md` ou `.docx`. La personne peut
   renommer le document dans Docs.
