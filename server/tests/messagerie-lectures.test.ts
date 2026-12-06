@@ -821,7 +821,10 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
     expect(liste - temoinListe).toBeLessThan(taille * 3);
     // read_attachment : la pièce lue, plus la même marge.
     expect(gardee - temoinPiece).toBeLessThan(taille * 4);
-  });
+    // Cinq analyses d'un message de 10 Mo, chacune après un ramasse-miettes forcé : environ 5 s sur
+    // un runner de la CI (5,01 s au passage 47708780508 de `main`), au-delà du délai de 5 s de bun.
+    // Le test mesure la mémoire, pas le temps : il a son propre délai.
+  }, 30_000);
 });
 
 describe("la file elle-même, sans messagerie (#317)", () => {
