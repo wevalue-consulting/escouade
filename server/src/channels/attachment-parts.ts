@@ -8,6 +8,7 @@ import {
 import { ATTACHED_FILE } from "../approvals/outside-content";
 import {
   cleanText,
+  entreGuillemets,
   PDF_LIMITS,
   type PdfExtraction,
   type PdfRefusal,
@@ -195,7 +196,8 @@ function namedForFailure(part: Record<string, unknown>, id: string): string {
 function unavailableNote(part: Record<string, unknown>, id: string): unknown {
   return {
     type: "text",
-    text: `[attachment "${displayName(part, id)}" is no longer available]`,
+    // Cité comme l'en-tête d'un fichier joint : un `"` du nom ne ferme pas la citation (#335).
+    text: `[attachment ${entreGuillemets(displayName(part, id))} is no longer available]`,
   };
 }
 
@@ -543,7 +545,8 @@ async function resolvePart(
     return {
       type: "text",
       // L'en-tête par lequel la règle de la lecture web reconnaît un fichier joint (`outside-content.ts`).
-      text: `${ATTACHED_FILE}"${attachmentName(attachment.name)}":\n\n${text}`,
+      // Le nom y est cité, ses `"` et `\` échappés : un guillemet du nom ne ferme pas la citation (#335).
+      text: `${ATTACHED_FILE}${entreGuillemets(attachmentName(attachment.name))}:\n\n${text}`,
     };
   }
 

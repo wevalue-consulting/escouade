@@ -1256,12 +1256,15 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     (PDF, fichier texte, et le nom qu'une note donne à une pièce), les résultats de SearXNG et les
     noms de Fichiers passent par `cleanText`, comme les PDF, la messagerie et Microsoft 365. Les
     trois règles à part retiraient les caractères de format sans rendre d'abord le texte bien formé
-    (deux demi-paires autour de l'un d'eux s'y recollaient en étiquette invisible) et retiraient les
-    liants : une famille d'emoji ou un mot persan à ZWNJ arrivaient coupés, ils arrivent entiers. Le
-    nom d'un fichier texte joint, qui n'était pas nettoyé du tout, l'est. `surUneLigne` est rangée à
-    côté de `cleanText` ; les noms de Fichiers la suivent (NEL, U+2028 et U+2029 deviennent une
-    espace, un caractère de contrôle U+FFFD). La requête envoyée à SearXNG garde sa règle, qui
-    retire tout caractère de format : elle sort, elle n'est pas lue par le modèle.
+    (deux demi-paires autour de l'un d'eux s'y recollaient en étiquette invisible), et retiraient
+    aussi ceux que `cleanText` garde : les liants (une famille d'emoji ou un mot persan à ZWNJ
+    arrivaient coupés, ils arrivent entiers) et le trait d'union conditionnel (U+00AD), qui reste
+    désormais dans ces trois endroits comme dans un PDF. Le nom d'un fichier texte joint, qui
+    n'était pas nettoyé du tout, l'est ; cité dans l'en-tête `Attached file "…"` ou dans la note
+    d'une pièce disparue, ses `"` et `\` sont échappés, comme le nom d'un expéditeur. `surUneLigne`
+    est rangée à côté de `cleanText` ; les noms de Fichiers la suivent (NEL, U+2028 et U+2029
+    deviennent une espace, un caractère de contrôle U+FFFD). La requête envoyée à SearXNG garde sa
+    règle, qui retire tout caractère de format : elle sort, elle n'est pas lue par le modèle.
   - **DEL et les contrôles C1** deviennent U+FFFD, comme les autres caractères de contrôle ; NEL
     reste une fin de ligne. Dans le nom d'une pièce jointe de courriel, ils donnent donc U+FFFD au
     lieu d'une espace, comme dans un sujet.
@@ -1271,7 +1274,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     VS14 partent. Un emoji ordinaire arrive intact. Un drapeau de subdivision (Écosse, pays de
     Galles) reste un drapeau noir : ses étiquettes partent, comme avant. Reste, et c'est accepté :
     un sélecteur idéographique par idéogramme, soit un octet environ par idéogramme.
-  - **Messagerie** : `search_mail` écrit le nom de l'expéditeur entre guillemets, comme `read_mail` ;
+  - **Messagerie** : `search_mail` écrit le nom de l'expéditeur entre guillemets, ses `"` et `\`
+    échappés, comme `read_mail` ;
     `list_folders` ne montre que le rôle que le serveur déclare (plus celui qu'imapflow devine par
     le nom) ; le repli de `create_draft` par le nom ne prend qu'un dossier `Drafts` ou `Brouillons`
     du premier niveau (racine de l'espace personnel, `INBOX.Drafts` sous Courier-IMAP), et son

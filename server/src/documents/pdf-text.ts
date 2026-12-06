@@ -323,6 +323,18 @@ export function surUneLigne(texte: string): string {
   return cleanText(texte).replace(FINS_DE_LIGNE, " ");
 }
 
+/**
+ * Un texte qu'un tiers choisit, cité entre guillemets, ses `"` et `\` échappés comme dans une
+ * chaîne d'en-tête de courriel : `"Nom"`. Un nom peut imiter une adresse
+ * (`"ceo@entreprise.fr" <pirate@ailleurs>`) ou la fin d'une citation : échappé, son guillemet ne
+ * ferme pas la citation, et rien de ce qu'il écrit ne se lit hors d'elle (#335). Sert au nom d'un
+ * expéditeur ou d'un destinataire (messagerie) et au nom d'un fichier joint à une conversation. Le
+ * texte est déjà passé par `surUneLigne` ou la même règle.
+ */
+export function entreGuillemets(texte: string): string {
+  return `"${texte.replace(/["\\]/g, "\\$&")}"`;
+}
+
 const CHILD_REFUSALS: ReadonlySet<string> = new Set([
   "encrypted",
   "protected",

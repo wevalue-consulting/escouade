@@ -422,7 +422,9 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   l'enveloppe. Le nom du fichier, hors de l'enveloppe lui aussi, est ramené à une ligne sans caractère
   de contrôle ni caractère invisible : il vient du navigateur de la personne qui a joint le PDF. Le
   nom d'un fichier texte joint suit la même règle, et celui qu'une note donne à une pièce aussi
-  (#335 ; avant, le nom d'un fichier texte arrivait tel quel).
+  (#335 ; avant, le nom d'un fichier texte arrivait tel quel). Cité entre guillemets (l'en-tête
+  `Attached file "…"` d'un fichier texte, la note d'une pièce disparue), ses `"` et `\` sont
+  échappés : un guillemet du nom ne ferme pas la citation.
 - **Caractères invisibles** (#111). Le texte d'un PDF perd ses caractères de format invisibles
   (`\p{Cf}`) : étiquettes (U+E0000 à U+E007F), qui écrivent une consigne qu'aucun écran ne montre,
   marques, forçages et isolats de direction, qui font lire autre chose que ce qu'une personne voit,
@@ -480,7 +482,8 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   ses lignes.
   - **Le nom de l'expéditeur, dans `search_mail`**, est écrit entre guillemets, comme dans
     `read_mail` (#335) : un nom qui imite une adresse (`"chef@ministere.fr" <pirate@ailleurs>`) se
-    lit comme un nom, et non comme l'expéditeur.
+    lit comme un nom, et non comme l'expéditeur. Ses `"` et `\` sont échappés : un nom qui porte
+    un guillemet ne ferme pas la citation pour écrire une fausse adresse à la suite.
   - **Le Message-ID**, que l'expéditeur choisit librement, est nettoyé de même, puis borné à
     998 octets, la limite d'une ligne d'en-tête. Mal formé, il n'est pas refusé : il reste un
     identifiant utile. Mais il ne porte plus de consigne invisible, ni de long texte. Le modèle lit

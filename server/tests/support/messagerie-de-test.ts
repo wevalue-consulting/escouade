@@ -483,12 +483,17 @@ export const BROUILLONS_PIEGES = {
  *
  * `dossiers` ajoute des dossiers au premier niveau, par leur nom en clair, avec leurs messages bruts :
  * une messagerie à part, pour ne changer ni la liste ni les messages de celle des autres tests (#335).
+ *
+ * `courier` range les dossiers comme Courier-IMAP, sous INBOX : le serveur annonce l'espace personnel
+ * « INBOX. » (NAMESPACE, RFC 2342), séparateur « . », et le dossier des brouillons est `INBOX.Drafts`.
+ * Le premier niveau de `create_draft` se compte depuis cet espace (#335).
  */
 export async function demarrerMessagerieDeTest(
   options: {
     brouillons?: string;
     brouillonsMarques?: boolean;
     dossiers?: Record<string, { messages?: string[] }>;
+    courier?: boolean;
   } = {},
 ): Promise<{
   imapPort: number;
@@ -507,6 +512,9 @@ export async function demarrerMessagerieDeTest(
   ouvrir: () => Promise<ImapFlow>;
   arreter: () => Promise<void>;
 }> {
+  const espace = options.courier
+    ? { prefixe: "INBOX.", separateur: "." }
+    : { prefixe: "", separateur: "/" };
   const imap = hoodiecrow({
     plugins: [
       "ID",
@@ -538,8 +546,8 @@ export async function demarrerMessagerieDeTest(
           },
         ],
       },
-      "": {
-        separator: "/",
+      [espace.prefixe]: {
+        separator: espace.separateur,
         folders: {
           [enUtf7Imap(options.brouillons ?? "Drafts")]:
             options.brouillonsMarques === false

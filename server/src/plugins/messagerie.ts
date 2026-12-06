@@ -21,6 +21,7 @@ import { hasPdfSignature } from "../channels/attachment-mime";
 import { cutAtCodeUnits } from "../channels/text";
 import {
   cleanText,
+  entreGuillemets,
   extractPdfText,
   pdfCutNote,
   pdfFileRefusal,
@@ -924,7 +925,7 @@ function adressesEnTexte(liste: readonly EmailAddress[]): string {
   return liste
     .map((entree) => {
       const nom = surUneLigne(entree.name ?? "").trim();
-      const cite = nom ? nomCite(nom) : "";
+      const cite = nom ? entreGuillemets(nom) : "";
       if (entree.group)
         return `${cite ? `${cite}: ` : ""}${adressesEnTexte(entree.group)};`;
       const adresse = surUneLigne(entree.address ?? "").trim();
@@ -933,15 +934,6 @@ function adressesEnTexte(liste: readonly EmailAddress[]): string {
     })
     .filter((texte) => texte !== "")
     .join(", ");
-}
-
-/**
- * Un nom d'expéditeur ou de destinataire entre guillemets, comme mailparser l'écrit : `"Nom"`, ses
- * guillemets et barres obliques inverses échappés. Un nom peut imiter une adresse
- * (`"ceo@entreprise.fr" <pirate@ailleurs>`) : entre guillemets, il se lit comme un nom (#335).
- */
-function nomCite(nom: string): string {
-  return `"${nom.replace(/["\\]/g, "\\$&")}"`;
 }
 
 function adressesLues(
@@ -968,7 +960,7 @@ function ligneEnveloppe(message: {
   // adresse se lisait comme l'expéditeur.
   const qui = adresse
     ? nom
-      ? `${nomCite(nom)} <${adresse}>`
+      ? `${entreGuillemets(nom)} <${adresse}>`
       : adresse
     : "(unknown sender)";
   const date = message.envelope?.date ? new Date(message.envelope.date) : null;
