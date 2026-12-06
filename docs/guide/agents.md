@@ -7,6 +7,10 @@ vous connectez avec votre identité professionnelle habituelle, sans nouveau com
 passe. La page de connexion porte le logo d'Escouade au-dessus de **Se connecter à** et du nom du
 produit.
 
+Se déconnecter d'Escouade vous déconnecte aussi de ProConnect : le navigateur passe par ProConnect,
+qui vous ramène sur la page de connexion d'Escouade. Sur un poste partagé, la personne suivante ne
+reprend donc pas votre session ProConnect.
+
 À la première connexion, l'écran **Bienvenue dans Escouade** vous accueille. Il dit ce qu'est un
 collègue IA : il travaille pour vous, lit, cherche et rédige dans les applications auxquelles il a
 accès, et vous rend compte. Son interrupteur **Vigilance renforcée** fait demander votre accord avant

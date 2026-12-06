@@ -629,9 +629,14 @@ Variables : [configuration](../configuration.md#ocr-des-pdf-scannés--mistral).
 </picture>
 
 1. Déclarez Escouade comme Fournisseur de Services sur
-   [partenaires.proconnect.gouv.fr](https://partenaires.proconnect.gouv.fr). La production demande une
-   demande DataPass, portée par votre administration.
-2. Déclarez l'adresse de retour : `<BETTER_AUTH_URL>/api/auth/callback/proconnect`.
+   [partenaires.proconnect.gouv.fr](https://partenaires.proconnect.gouv.fr) : l'intégration d'abord,
+   puis la production, qui passe par DataPass (plus bas).
+2. Déclarez les deux adresses de retour. ProConnect les compare au caractère près, barre finale
+   comprise :
+   - après la connexion : `<BETTER_AUTH_URL>/api/auth/callback/proconnect` ;
+   - après la déconnexion : `<adresse de l'application>/sign`. L'adresse de l'application est
+     `OPENBOT_APP_URL`, à défaut la première de `TRUSTED_ORIGINS`, à défaut `OPENBOT_PUBLIC_URL`, à
+     défaut `BETTER_AUTH_URL`, sans barre finale. Exemple : `https://escouade.ministere.fr/sign`.
 3. Dans `.env` :
 
 ```bash
@@ -652,8 +657,46 @@ Internet), `auth.agentconnect.rie.gouv.fr` (production, RIE).
 Options : `PROCONNECT_SCOPES` (par défaut `openid,email,given_name,usual_name,uid,siret,idp_id`) et
 `PROCONNECT_ACR_VALUES` pour exiger un niveau d'authentification.
 
-**À venir** : déconnexion côté ProConnect, bouton officiel, SIRET et fournisseur d'identité inscrits
-au registre.
+**Déconnexion.** Se déconnecter d'Escouade ferme aussi la session ProConnect de l'agent. La session
+d'Escouade est fermée d'abord ; le navigateur part ensuite vers ProConnect, avec l'id_token de la
+connexion (`id_token_hint`), l'adresse de retour du point 2 et un `state` tiré au hasard à chaque
+déconnexion, et ProConnect le ramène sur la page de connexion d'Escouade. Cette adresse de retour
+vient de la configuration seule : celle qu'enverrait le navigateur est ignorée. L'id_token est gardé
+pour cela dans la base, dans le compte ProConnect de l'agent (table `accounts`, mis à jour à chaque
+connexion) ; il n'est écrit ni dans les journaux ni au registre. Le `state` n'est pas vérifié au
+retour : la session d'Escouade est déjà fermée, et la page de connexion n'agit pas. Avec Okta, se
+déconnecter ne ferme que la session d'Escouade, comme avant. Une limite : une personne dont le
+compte est lié à la fois à Okta et à ProConnect (la même adresse, connue des deux) part chez
+ProConnect à la déconnexion, même quand sa session a été ouverte par Okta. Better Auth ne retient
+pas par quel fournisseur une session a été ouverte.
+
+**Registre.** Chaque connexion par ProConnect est inscrite (`session.signed_in`) avec le SIRET de la
+structure de l'agent (`siret`) et son fournisseur d'identité (`idp_id`), tels que ProConnect les
+rend. Les scopes `siret` et `idp_id` sont demandés par défaut ; sans eux dans `PROCONNECT_SCOPES`,
+la ligne ne porte que l'adresse.
+
+**Production : la déclaration DataPass.** L'intégration se crée seule dans l'espace partenaires. La
+production demande deux démarches, faites au nom de l'administration qui déploie Escouade (un
+prestataire peut les déposer pour elle) :
+
+1. L'habilitation, sur [DataPass](https://datapass.api.gouv.fr/agent-connect-fs) : la déclaration du
+   Fournisseur de Services, validée par la DINUM en cinq jours ouvrés en moyenne. Préparez :
+   - le responsable de traitement, qui appartient à l'organisme demandeur, et le délégué à la
+     protection des données ;
+   - le responsable technique, qui reçoit les accès par courriel et un code sur son téléphone
+     mobile, et le RSSI ;
+   - la plateforme (Internet ou RIE) et les données recueillies : les scopes de `PROCONNECT_SCOPES`,
+     et leur usage dans Escouade : l'adresse identifie l'agent, son nom s'affiche, `siret` et
+     `idp_id` vont au registre ; `uid` est demandé mais pas gardé.
+2. Le client de production, par le formulaire de ProConnect (Démarches Simplifiées) : les deux
+   adresses de retour du point 2, sur l'adresse de production. ProConnect envoie l'identifiant et le
+   secret de production ; posez-les dans `.env` avec `PROCONNECT_DOMAIN=auth.agentconnect.gouv.fr`
+   (`auth.agentconnect.rie.gouv.fr` sur le RIE).
+
+Un client d'intégration ne sert pas en production, ni l'inverse : chaque environnement a les siens.
+
+**À venir** : le bouton officiel ProConnect, et l'essai de bout en bout en intégration avec un
+compte de test ProConnect.
 
 ## Décider ce qui demande une validation
 

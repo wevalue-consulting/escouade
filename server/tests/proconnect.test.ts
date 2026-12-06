@@ -3,11 +3,16 @@
 import { describe, expect, test } from "bun:test";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import {
+  logoutState,
+  noteProConnectSignIn,
   proconnectDiscoveryUrl,
   proconnectDisplayName,
   proconnectOAuthConfig,
+  proconnectSignInAudit,
   readProConnectUserInfo,
 } from "../src/auth/proconnect";
+import { loadConfig } from "../src/config";
+import { testEnvironment } from "./support/environment";
 
 const domain = "fca.integ01.dev-agentconnect.fr";
 const issuer = `https://${domain}/api/v2`;
@@ -103,12 +108,16 @@ describe("ProConnect", () => {
       domain,
       scopes: ["openid", "email", "given_name", "usual_name"],
       acrValues: "eidas1",
+      postLogoutRedirectUri: "https://escouade.test/sign",
     });
     expect(config.providerId).toBe("proconnect");
     expect(config.pkce).toBe(true);
     expect(config.requireIdTokenVerification).toBe(true);
     expect(config.authorizationUrlParams).toEqual({ acr_values: "eidas1" });
     expect(config.discoveryUrl).toBe(proconnectDiscoveryUrl(domain));
+    // #4 : la déconnexion ramène sur la page de connexion de l'application.
+    expect(config.postLogoutRedirectURI).toBe("https://escouade.test/sign");
+    expect(config.disableProviderLogout).toBeUndefined();
   });
 
   test("getUserInfo maps a verified agent to an OpenBot user", async () => {
@@ -135,6 +144,7 @@ describe("ProConnect", () => {
         clientSecret: "secret",
         domain,
         scopes: ["openid", "email"],
+        postLogoutRedirectUri: "https://escouade.test/sign",
       },
       fakeFetch,
     );
@@ -143,8 +153,74 @@ describe("ProConnect", () => {
       tokenType: "Bearer",
     } as never);
     expect(user?.id).toBe("agent-2");
+    // Better Auth 1.7 tient le compte par le `sub` du profil (#4).
+    expect(user?.sub).toBe("agent-2");
+    expect(user?.siret).toBe("11000000000000");
     expect(user?.email).toBe("camille.martin@finances.gouv.fr");
     expect(user?.name).toBe("Camille Martin");
     expect(user?.emailVerified).toBe(true);
+  });
+
+  test("the post-logout address is the app's sign-in page, as the guide has it declared (#4)", () => {
+    const proconnect = (overrides: Record<string, string | undefined>) =>
+      loadConfig(
+        testEnvironment({
+          PROCONNECT_CLIENT_ID: "client-1",
+          PROCONNECT_CLIENT_SECRET: "secret",
+          PROCONNECT_DOMAIN: domain,
+          BETTER_AUTH_URL: "https://api.escouade.test/",
+          ...overrides,
+        }),
+      ).auth?.proconnect?.postLogoutRedirectUri;
+    // Sans autre adresse, l'application est servie avec l'API.
+    expect(proconnect({})).toBe("https://api.escouade.test/sign");
+    // Sinon, l'adresse de l'application, comme pour le reste du déploiement.
+    expect(proconnect({ TRUSTED_ORIGINS: "https://escouade.test" })).toBe(
+      "https://escouade.test/sign",
+    );
+    expect(
+      proconnect({
+        TRUSTED_ORIGINS: "https://escouade.test",
+        OPENBOT_APP_URL: "https://app.escouade.test/",
+      }),
+    ).toBe("https://app.escouade.test/sign");
+  });
+
+  test("the sign-in audit carries siret and idp_id from ProConnect, for this request only (#4)", () => {
+    const request = { context: {} };
+    const other = { context: {} };
+    noteProConnectSignIn(
+      {
+        method: "oauth",
+        oauth: {
+          providerId: "proconnect",
+          profile: { siret: "11000000000000", idp_id: "fi-1", email: "a@b.c" },
+        },
+      },
+      request,
+    );
+    expect(proconnectSignInAudit(request)).toEqual({
+      siret: "11000000000000",
+      idp_id: "fi-1",
+    });
+    expect(proconnectSignInAudit(other)).toEqual({});
+    expect(proconnectSignInAudit(null)).toEqual({});
+
+    // Une autre connexion que ProConnect n'apporte rien.
+    const google = { context: {} };
+    noteProConnectSignIn(
+      {
+        method: "oauth",
+        oauth: { providerId: "google", profile: { siret: "x", idp_id: "y" } },
+      },
+      google,
+    );
+    expect(proconnectSignInAudit(google)).toEqual({});
+  });
+
+  test("each sign-out gets a fresh, unguessable state (#4)", () => {
+    const states = new Set(Array.from({ length: 50 }, () => logoutState()));
+    expect(states.size).toBe(50);
+    for (const state of states) expect(state).toMatch(/^[A-Za-z0-9_-]{32}$/);
   });
 });

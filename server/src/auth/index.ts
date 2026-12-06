@@ -7,7 +7,12 @@ import { sso } from "@better-auth/sso";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { genericOAuth, okta } from "better-auth/plugins";
-import { proconnectOAuthConfig } from "./proconnect";
+import {
+  logoutState,
+  noteProConnectSignIn,
+  proconnectOAuthConfig,
+  proconnectSignInAudit,
+} from "./proconnect";
 import { eq, sql } from "drizzle-orm";
 import { createEnterpriseStore } from "../admin/settings-store";
 import type { AuditEventInput, AuditStore } from "../audit";
@@ -256,6 +261,12 @@ export function createAuth(
                       clientId: authConfig.okta.clientId,
                       clientSecret: authConfig.okta.clientSecret,
                       issuer: authConfig.okta.issuer,
+                      /*
+                       * Escouade (#4) : la déconnexion ne mène qu'à ProConnect. Okta ne change pas :
+                       * sa session reste ouverte, comme avant, quand l'application suit l'adresse
+                       * de déconnexion d'un fournisseur.
+                       */
+                      disableProviderLogout: true,
                     }),
                   ]
                 : []),
@@ -316,15 +327,37 @@ export function createAuth(
      */
     hooks: {
       before: createAuthMiddleware(async (context) => {
-        if (context.path !== "/sign-out" || !options.signOutRecorders) return;
-        const token = await context.getSignedCookie(
-          context.context.authCookies.sessionToken.name,
-          context.context.secret,
-        );
-        if (!token) return;
-        const found = await context.context.internalAdapter.findSession(token);
-        if (found)
-          await endRecordersOrRefuse(found.session.userId, "/sign-out");
+        if (context.path !== "/sign-out") return;
+        if (options.signOutRecorders) {
+          const token = await context.getSignedCookie(
+            context.context.authCookies.sessionToken.name,
+            context.context.secret,
+          );
+          const found = token
+            ? await context.context.internalAdapter.findSession(token)
+            : null;
+          if (found)
+            await endRecordersOrRefuse(found.session.userId, "/sign-out");
+        }
+        /*
+         * Escouade (#4) : ce que l'adresse de `end_session_endpoint` emporte, fixé ici et jamais
+         * repris du navigateur.
+         * - `state`, que ProConnect exige, tiré à chaque déconnexion.
+         * - `callbackURL` vidé : Better Auth 1.7.1 en ferait la `post_logout_redirect_uri` à la
+         *   place de celle de la configuration (`<adresse de l'application>/sign`, que ProConnect
+         *   compare au caractère près). Vide, il est ignoré. Le retirer, ou le mettre à `undefined`
+         *   ou `null`, ne suffirait pas : Better Auth fusionne ce corps avec celui du navigateur
+         *   (`defu`), qui garde alors la valeur envoyée.
+         */
+        return {
+          context: {
+            body: {
+              ...(context.body ?? {}),
+              state: logoutState(),
+              callbackURL: "",
+            },
+          },
+        };
       }),
     },
     user: {
@@ -345,7 +378,9 @@ export function createAuth(
           input: false,
         },
       },
-      validateUserInfo: async ({ user, source }) => {
+      validateUserInfo: async ({ user, source }, endpoint) => {
+        // Escouade (#4) : le siret et l'idp_id de ProConnect, pour la ligne `session.signed_in`.
+        noteProConnectSignIn(source, endpoint);
         const verdict = await decideSignInMethod({
           method: source.method,
           email: typeof user.email === "string" ? user.email : undefined,
@@ -566,7 +601,7 @@ export function createAuth(
             }
             return { data: session };
           },
-          after: async (session) => {
+          after: async (session, context) => {
             await stampSignIn(database, session.userId, session.createdAt);
 
             /*
@@ -614,7 +649,14 @@ export function createAuth(
               targetType: "person",
               targetId: session.userId,
               actorUserId: session.userId,
-              payload: { email: user?.email },
+              /*
+               * Escouade (#4) : par ProConnect, la structure (`siret`) et le fournisseur d'identité
+               * (`idp_id`) par lesquels l'agent est arrivé, tels que ProConnect les a rendus.
+               */
+              payload: {
+                email: user?.email,
+                ...proconnectSignInAudit(context),
+              },
             });
           },
         },

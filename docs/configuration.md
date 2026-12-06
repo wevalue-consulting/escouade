@@ -239,9 +239,12 @@ Ce qui part, et ce que la documentation de Mistral ne dit pas : [guide du RSSI](
 | Production, Internet | `auth.agentconnect.gouv.fr` |
 | Production, RIE | `auth.agentconnect.rie.gouv.fr` |
 
-Adresse de retour à déclarer : `<BETTER_AUTH_URL>/api/auth/callback/proconnect`. Le parcours (PKCE,
-nonce, vérification de l'`id_token` et du UserInfo signé) est décrit dans le
-[guide de l'administrateur](guide/administrateurs.md).
+Adresses de retour à déclarer, au caractère près : `<BETTER_AUTH_URL>/api/auth/callback/proconnect`
+après la connexion, `<adresse de l'application>/sign` après la déconnexion (l'adresse de
+l'application : `OPENBOT_APP_URL`, à défaut la première de `TRUSTED_ORIGINS`, à défaut
+`OPENBOT_PUBLIC_URL`, à défaut `BETTER_AUTH_URL`). Le parcours (PKCE, nonce, vérification de
+l'`id_token` et du UserInfo signé, déconnexion, registre) et la déclaration DataPass de la production
+sont décrits dans le [guide de l'administrateur](guide/administrateurs.md).
 
 ### Variables communes
 
