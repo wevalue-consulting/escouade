@@ -653,6 +653,41 @@ describe("la file : maxConcurrent à la fois, maxWaiting en attente, le délai c
     expect(held.service.received).toHaveLength(2);
   });
 
+  test("les PDF qui attendent derrière la tête de leur voie ont un plafond pour l'instance, et la tête d'une voie n'y compte pas (#389)", async () => {
+    // Un appel à la fois, seize places dans la file commune, huit par voie, et trois PDF au plus
+    // qui attendent derrière la tête de leur voie, toutes voies confondues.
+    const held = heldService();
+    const ocr = ocrFor(held.service.baseUrl, {
+      limits: {
+        maxConcurrent: 1,
+        maxWaiting: 16,
+        maxPerReader: 8,
+        maxWaitingInLanes: 3,
+      },
+    });
+    // Alice : une tête et deux derrière. Bob : une tête et un derrière ; le plafond est atteint.
+    const alice = [1, 2, 3].map(() => ocr(scanned(), 1, "alice"));
+    const bob = [1, 2].map(() => ocr(scanned(), 1, "bob"));
+    // Le troisième de Bob attendrait derrière les siens : « réessayez », tout de suite, bien que sa
+    // voie et la file commune aient de la place. Rien n'est parti pour lui.
+    expect(await ocr(scanned(), 1, "bob")).toEqual({
+      ok: false,
+      reason: "busy",
+    });
+    // Le premier PDF de Carole est la tête de sa voie : le plafond ne le refuse pas.
+    const carole = ocr(scanned(), 1, "carole");
+    held.release();
+    for (const read of [...alice, ...bob, carole])
+      expect((await read).ok).toBe(true);
+    expect(held.service.received).toHaveLength(6);
+    // Leurs PDF lus, les places derrière les têtes sont rendues : David en envoie quatre, une tête
+    // et trois derrière, le plafond entier.
+    const david = [1, 2, 3, 4].map(() => ocr(scanned(), 1, "david"));
+    for (const read of david) expect((await read).ok).toBe(true);
+    expect(held.service.received).toHaveLength(10);
+    expect(OCR_LIMITS.maxWaitingInLanes).toBe(16);
+  });
+
   test("au-delà de maxWaiting en attente : « busy » tout de suite, rien ne part", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {

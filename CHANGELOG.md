@@ -1653,6 +1653,25 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     nombre de répliques bloquées, un balayage qui attend encore), et non plus sur « timed out » ni
     sur la connexion fermée en fin de test. Ses connexions sont fermées avant d'attendre les
     balayages, dont les échecs sont pris en charge avant ces fermetures.
+- **OCR et messagerie : un plafond pour les PDF scannés en attente, `BODY[n]` écarté, les espions
+  passés en revue** (#389, suites de la PR 386).
+  - **16 PDF scannés au plus attendent l'OCR derrière le premier de leur voie**, pour tout le
+    serveur (`OCR_LIMITS.maxWaitingInLanes`), la règle des PDF lus sur place depuis #350. Au-delà,
+    « réessayez ». Le premier PDF d'une personne n'y compte pas. L'OCR reste coupé par défaut ;
+    posé, il pouvait en tenir 70 en attente (560 Mo), 16 au plus désormais (128 Mo). Le délai de
+    60 secondes bornait le temps de l'attente, pas le nombre de PDF tenus.
+  - **`read_attachment` reçoit toujours le message entier.** Ne demander que la pièce lue
+    (`BODY[n]`) épargnerait 27 à 56 Mo par lecture (mesuré), mais `BODYSTRUCTURE` ne numérote pas
+    les pièces comme mailparser : deux formes de message sur sept divergent (un message joint en
+    pièce jointe, un texte nommé sans disposition). Les raisons sont écrites au-dessus d'`analyser`.
+  - **Le guide du RSSI dit tout ce qui est relancé** : les états 408, 425, 429 et 5xx, le délai
+    d'un serveur MCP, une connexion coupée ou refusée, et une réponse en erreur qui dit l'un d'eux.
+    Il ne citait que « délai dépassé, 429, 5xx ».
+  - **Les tests de mémoire de `read_attachment` ont une borne absolue**, contre une analyse témoin
+    écrite dans le test : un code qui garderait toutes les pièces, en liste comme en lecture d'une
+    pièce, passait la comparaison de l'une à l'autre.
+  - **Aucun autre espion n'est lu après son retrait** dans la suite (`server/`, `app/`, `agent-*`,
+    `extension/`, `tests/`) : le cas de #317, corrigé par la PR 386, était le seul.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
