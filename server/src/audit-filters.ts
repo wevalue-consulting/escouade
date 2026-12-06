@@ -226,11 +226,29 @@ export function chaineCondition(value: string | undefined) {
  * Escouade (#354) : une variante (`auditEventVariant`, `shared/audit-filters.ts`) en SQL : son type,
  * et son champ présent dans le payload sous forme de chaîne. Jamais NULL : `coalesce` en fait un
  * faux, pour qu'une exclusion (`not`) garde les lignes sans ce champ.
+ *
+ * Escouade (#364) : et, pour une variante qui en demande (`values`), chaque champ présent, une chaîne,
+ * et l'une des valeurs nommées, comme `rowIsAuditVariant` le lit dans le navigateur. Les noms des
+ * champs viennent de la liste fermée des variantes, jamais d'une requête ; les valeurs passent en
+ * paramètres.
  */
 function variantCondition(variant: AuditEventVariant): SQL {
+  const champ = (field: string) => sql.raw(`'${field.replace(/'/g, "''")}'`);
+  const enChaine = (field: string) =>
+    sql`jsonb_typeof(${auditEvents.payload} -> ${champ(field)}) = 'string'`;
   return and(
     eq(auditEvents.eventType, variant.eventType),
-    sql`coalesce(jsonb_typeof(${auditEvents.payload} -> ${sql.raw(`'${variant.stringField}'`)}) = 'string', false)`,
+    variant.stringField === undefined
+      ? undefined
+      : sql`coalesce(${enChaine(variant.stringField)}, false)`,
+    ...Object.entries(variant.values ?? {}).map(([field, allowed]) =>
+      allowed.length === 0
+        ? NOTHING
+        : sql`coalesce(${enChaine(field)} and ${auditEvents.payload} ->> ${champ(field)} in (${sql.join(
+            allowed.map((value) => sql`${value}`),
+            sql`, `,
+          )}), false)`,
+    ),
   ) as SQL;
 }
 

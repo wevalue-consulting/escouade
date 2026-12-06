@@ -408,9 +408,11 @@ la nouvelle connexion n'est pas vérifié contre le vrai Notion (`mcp.replaced_g
 description du serveur d'autorisation de Notion (`/.well-known/oauth-authorization-server`) publie
 cette adresse comme `revocation_endpoint`. La révocation est un `POST` du jeton, de son indice et de
 l'identifiant du client, sans `grant_type` ni secret, sans suivre de redirection ; seul un 200 compte.
-Un échec ne bloque pas le retrait et va au registre (`mcp.account_disconnected`,
-`revocationFailure`). Les révocations d'un retrait partent l'une après l'autre, 10 secondes au plus
-chacune.
+Au retrait, un 200 ne compte que si le jeton a sûrement été délivré au client d'aujourd'hui (un seul
+client Notion vivant au coffre depuis son rangement) ; sinon le registre dit le doute
+(`revocationFailure: client_unverified`, #364). Un échec ne bloque pas le retrait et va au registre
+(`mcp.account_disconnected`, `revocationFailure`). Les révocations d'un retrait partent l'une après
+l'autre, 10 secondes au plus chacune.
 
 ### Google Drive
 

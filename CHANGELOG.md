@@ -1359,7 +1359,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     moins, `BANC_BORNE_MS` pour la changer) ; un mutant qui fait boucler une suite compte comme tué,
     et la suite est arrêtée avec son groupe de processus. Un banc vérifie tous les textes de ses
     mutants avant la première suite, et s'arrête si l'un ne s'applique pas. Les textes périmés de
-    `mutants-lasuite`, `mutants-grist` et `mutants-identite` sont remis sur le code.
+    `mutants-grist` et `mutants-identite` sont remis sur le code ; ceux de `mutants-lasuite` l'avaient
+    été par #355.
 - **Le texte court d'un tiers n'écrit pas de Markdown, et son adresse n'arrive que valide** (#346,
   #358, suites des PR 332 et 356).
   - **Markdown échappé hors des liens** : un nom, un sujet sans lien, un aperçu, un lieu, le nom ou
@@ -1481,6 +1482,32 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **Guide des collègues IA** : la phrase sur la recherche de Fichiers nomme ses deux sujets.
   - Tests : le repli de la recherche de Fichiers est vérifié sur un nom que porte aussi un élément
     d'une autre personne, qu'il ne montre pas.
+- **Registre et révocations : les suites de la PR 362** (#364).
+  - **Notion : un 200 ne dit révoqué que le jeton du client d'aujourd'hui.** Le point de révocation
+    de Notion répond 200 même pour le jeton d'un autre client, sans le révoquer (d'après
+    `workers-oauth-provider`, pas vérifié contre le vrai Notion). Au retrait d'une personne ou du
+    connecteur, si Escouade a changé de client chez Notion depuis que la personne s'est connectée,
+    le registre ne dit plus la révocation acceptée : `revocationFailure: client_unverified`, « Non
+    abouti », vue « Sans suite ». Lu dans le coffre, sans rien déchiffrer. La reconnexion ne révoque
+    toujours pas chez Notion : ce point attend un compte de test.
+  - **Une révocation interrompue est dite « Sans issue connue ».** Un serveur arrêté entre une
+    reconnexion et l'issue de la révocation de l'ancien jeton ne laissait que la ligne de la
+    connexion. Toutes les cinq minutes, le serveur inscrit `mcp.replaced_grant_unsettled` pour une
+    révocation demandée depuis plus de cinq minutes et restée sans issue (vue « Sans suite »). La
+    connexion et son issue partagent un identifiant (`settlement`).
+  - **Les anciennes actions sur un dossier** (`configuration.changed`, `host_access`) sont dans les
+    vues « Actions sur ordinateur », « Refusés » et « Sans suite », selon leur issue : dites
+    « Refusé » ou « Non abouti » sur leur ligne, elles n'étaient dans aucune vue.
+  - **Le filtre « Type » du registre propose « Laissé en place (voulu) »**
+    (`mcp.replaced_grant_kept`).
+  - **Les refus d'approbation restent hors de la vue « Refusés »**, par décision : l'action
+    refusée y a sa propre ligne. La raison, et l'exception du passage de relais, sont dans le guide
+    du RSSI.
+  - **Bancs de mutants** : les huit bancs écrits avant la PR 362 passent par le banc commun (une
+    suite qui boucle compte comme tuée, rien d'orphelin). Chaque banc a un contrôle à sec
+    (`BANC_A_SEC=1`) qui vérifie que tous ses textes s'appliquent, sans lancer de suite ; la CI le
+    fait pour chaque banc (`bancs-mutants-a-sec.test.ts`). Une PR qui change une ligne qu'un mutant
+    cherche met le banc à jour (`CLAUDE.md`).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

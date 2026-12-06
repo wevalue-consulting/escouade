@@ -69,6 +69,23 @@ export function textesQuiNeSAppliquentPas(
   return problemes;
 }
 
+/**
+ * Escouade (#364) : le contrôle à sec, demandé par `BANC_A_SEC=1`. Le banc vérifie les textes de
+ * tous ses mutants, dit combien s'appliquent, et s'arrête sans lancer la moindre suite : c'est ce que
+ * `server/tests/bancs-mutants-a-sec.test.ts` fait de chaque banc, à chaque passage de la CI. Une PR
+ * qui change une ligne qu'un mutant cherche le voit donc tout de suite, et met le banc à jour.
+ */
+export function bancASec(
+  environment: Record<string, string | undefined> = process.env,
+): boolean {
+  return environment.BANC_A_SEC?.trim() === "1";
+}
+
+/** La ligne que le contrôle à sec écrit quand tous les textes s'appliquent, et que son test attend. */
+export function ligneASec(mutants: number): string {
+  return `contrôle à sec : ${mutants} mutant${mutants > 1 ? "s" : ""}, chaque texte s'applique une fois ; aucune suite lancée.`;
+}
+
 /** La borne la plus courte d'un lancement : dix minutes, comme l'ancienne borne du banc commun. */
 export const BORNE_MINIMALE_MS = 10 * 60 * 1000;
 

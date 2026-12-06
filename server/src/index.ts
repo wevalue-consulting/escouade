@@ -231,6 +231,7 @@ import { createOnboardingStore } from "./people/onboarding";
 import { createProfileStore } from "./people/profile";
 import { createPeopleStore } from "./people/store";
 import { BROKERED_PROFILE } from "./plugins/access";
+import { UNFINISHED_REVOCATION_AFTER_MS } from "./plugins/account-check";
 import { createAccountModeSwitch } from "./plugins/account-mode";
 import { appAccessTools } from "./plugins/app-access-tool";
 import { useArcadeClient } from "./plugins/arcade";
@@ -1679,6 +1680,27 @@ const recorderExpirySweep = repeatAfterEach(async () => {
     );
   }
 }, 60_000);
+/*
+ * Escouade (#364) : une révocation demandée à une reconnexion qui n'a laissé aucune issue au registre
+ * (un serveur arrêté entre le rangement et la révocation) est dite sans issue connue, au plus dix
+ * minutes après. Chaque réplique balaie ; un verrou en fait passer une à la fois, et chaque ligne de
+ * connexion n'est dite sans issue qu'une fois (`settleUnfinishedRevocations`).
+ */
+const unfinishedRevocationSweep = repeatAfterEach(async () => {
+  try {
+    await pluginStore.settleUnfinishedRevocations({
+      olderThanMs: UNFINISHED_REVOCATION_AFTER_MS,
+    });
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        type: "unfinished-revocation-sweep-error",
+        error: error instanceof Error ? error.name : "UnknownError",
+        timestamp: new Date().toISOString(),
+      }),
+    );
+  }
+}, UNFINISHED_REVOCATION_AFTER_MS);
 const memoryIngestion = createMemoryIngestion({
   store: personalMemoryStore,
   plugins: pluginStore,
@@ -3273,6 +3295,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     personResponseSweep.stop();
     groupSweep.stop();
     recorderExpirySweep.stop();
+    unfinishedRevocationSweep.stop();
     for (const sweep of deliverySweeps) sweep.stop();
     void Promise.allSettled([
       // Les conversations terminées sont écrites en base avant de partir (THREAD_STORE=postgres).

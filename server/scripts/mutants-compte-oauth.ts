@@ -177,8 +177,9 @@ const MUTANTS: Mutant[] = [
     name: "la page du registre dit « Autorisé » pour un consentement refusé",
     group: "app",
     file: OUTCOME,
-    from: '  "mcp.account_refused",\n] as const;',
-    to: "] as const;",
+    // #364 : la liste a reçu, après ce type, la variante des anciennes actions de dossier refusées.
+    from: '  "mcp.account_refused",\n',
+    to: "",
     suites: [OUTCOME_SUITE],
   },
   // #313 : les suites de la PR 309.
@@ -357,8 +358,9 @@ const MUTANTS: Mutant[] = [
     name: "#341 : une révocation refusée arrête le retrait du connecteur",
     group: "retrait",
     file: SERVERS,
-    from: "          client: clientForRevocation,\n        });\n",
-    to: '          client: clientForRevocation,\n        });\n        if (revocation?.revocationFailure) throw new Error("révocation refusée");\n',
+    // #364 : la réponse du fournisseur passe par `withdrawalRevocationAsSaid`.
+    from: "            client: clientForRevocation,\n          }),\n        });\n",
+    to: '            client: clientForRevocation,\n          }),\n        });\n        if (revocation?.revocationFailure) throw new Error("révocation refusée");\n',
     suites: [REMOVAL_SUITE],
   },
   // #341, point 4 : l'affichage du registre.
@@ -367,8 +369,9 @@ const MUTANTS: Mutant[] = [
     group: "app",
     file: OUTCOME,
     // #354 : la règle est devenue une variante, lue par `rowIsAuditVariant`.
-    from: "      rowIsAuditVariant(name, { eventType, payload }),",
-    to: "      false && rowIsAuditVariant(name, { eventType, payload }),",
+    // #364 : les variantes « Refusé » ont leur propre liste ; celle-ci est la liste « Non abouti ».
+    from: "    DID_NOT_HAPPEN_VARIANTS.some((name) =>\n      rowIsAuditVariant(name, { eventType, payload }),",
+    to: "    DID_NOT_HAPPEN_VARIANTS.some((name) =>\n      false && rowIsAuditVariant(name, { eventType, payload }),",
     suites: [OUTCOME_SUITE],
   },
   {
@@ -474,16 +477,18 @@ const MUTANTS: Mutant[] = [
     name: "#354 : le nouveau jeton est révoqué à la place de l'ancien",
     group: "reconnexion",
     file: STORE,
-    from: "replacedGrant: { revoke: true, refreshToken: previousRefreshToken },",
-    to: "replacedGrant: { revoke: true, refreshToken: input.refreshToken },",
+    // #364 : le rangement porte aussi son identifiant (`settlement`).
+    from: "            refreshToken: previousRefreshToken,\n            settlement,",
+    to: "            refreshToken: input.refreshToken,\n            settlement,",
     suites: [RECONNECT_SUITE],
   },
   {
     name: "#354 : l'ancien jeton n'est pas relu dans le coffre",
     group: "reconnexion",
     file: CONTEXT,
-    from: "previousEnvelope: previous?.encryptedValue ?? null,",
-    to: "previousEnvelope: null,",
+    // #357 (PR 361) : l'enveloppe voyage avec la ligne d'où elle a été lue, sa place.
+    from: "            ? { id: live.id, envelope: previous.encryptedValue }\n            : null,",
+    to: "            ? null\n            : null,",
     suites: [RECONNECT_SUITE],
   },
   {

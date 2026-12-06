@@ -191,7 +191,9 @@ function actionOf(event: AuditEvent): string | undefined {
 /**
  * A folder action recorded before folder actions were a computer's (`server/src/host-access/tools.ts`):
  * a `configuration.changed` row naming the operation and how it went. Read in the same words, since
- * the trail cannot be rewritten; it keeps its own event type, so the views by type leave it out.
+ * the trail cannot be rewritten. It keeps its own event type; Escouade (#364) : les vues le
+ * demandent par des variantes (`configuration.changed:host_access` et ses deux issues,
+ * `shared/audit-filters.ts`), « Actions sur ordinateur », « Refusés » et « Sans suite ».
  */
 export function legacyFolderAction(
   event: Pick<AuditEvent, "eventType" | "payload">,
@@ -1281,6 +1283,11 @@ const DECISIONS: Record<string, string> = {
     "Laissé en place (voulu)",
     "Left in place on purpose",
   ),
+  /*
+   * Escouade (#364) : une révocation demandée à une reconnexion, sans issue au registre (un serveur
+   * arrêté entre les deux). « Non abouti » dit ce qui n'a pas eu lieu ; ici, on ne sait pas.
+   */
+  "mcp.replaced_grant_unsettled": t("Sans issue connue", "Outcome unknown"),
   "what_if.asked": t(
     "Question posée, rien n'a changé",
     "Asked, nothing changed",

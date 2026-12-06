@@ -50,6 +50,7 @@ import {
 } from "../shared-accounts";
 import { transportFor } from "../transport";
 import type { StoreContext } from "./context";
+import { withdrawalRevocationAsSaid } from "./grant-client";
 import {
   BROKERED_ID_PREFIXES,
   BROKERED_SCREEN_NAMES,
@@ -1132,10 +1133,15 @@ export function serverMethods(context: StoreContext) {
 
       for (const grant of held) {
         // Escouade (#75, #341) : chez le fournisseur d'abord, tant que le coffre le lit encore.
-        const revocation = await revokeAtVendor({
+        // Escouade (#364) : un 200 de Notion ne dit révoqué que le jeton du client d'aujourd'hui.
+        const revocation = await withdrawalRevocationAsSaid(database, {
           serverId,
           credentialId: grant.id,
-          client: clientForRevocation,
+          revocation: await revokeAtVendor({
+            serverId,
+            credentialId: grant.id,
+            client: clientForRevocation,
+          }),
         });
         await credentials.revoke(grant.id);
         await recordAuditEvent(auditStore, {

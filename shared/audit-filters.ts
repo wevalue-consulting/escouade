@@ -74,13 +74,28 @@ export const RULE_REFUSAL_EVENT_TYPES = [
  * fois : le navigateur le lit par {@link rowIsAuditVariant}, le serveur en tire sa condition SQL
  * (`server/src/audit.ts`), et `audit-sans-suite.integration.test.ts` tient les deux ensemble. Une liste
  * fermée : un nom qui n'y est pas reste un type, qui ne désigne aucune ligne.
+ *
+ * Escouade (#364) : une variante peut aussi demander des valeurs. Les actions sur un dossier de
+ * l'ordinateur de la personne inscrites avant d'être celles d'un ordinateur sont des lignes
+ * `configuration.changed`, dont le payload dit l'opération et son issue (`change:
+ * host_access_tool_call`, `outcome`). Dites « Refusé » ou « Non abouti » sur leur ligne, elles
+ * n'étaient dans aucune vue, filtrées par type : le registre ne se réécrit pas, ces trois variantes
+ * les y mettent.
  */
 export type AuditEventVariant = {
   /** Le type des lignes. */
   eventType: string;
   /** Le champ du payload qui la distingue : présent, et une chaîne. */
-  stringField: string;
+  stringField?: string;
+  /**
+   * Escouade (#364) : des champs du payload et, pour chacun, les valeurs qui font la variante. Le
+   * champ est présent, c'est une chaîne, et elle est l'une de ces valeurs.
+   */
+  values?: Readonly<Record<string, readonly string[]>>;
 };
+
+/** Escouade (#364) : le payload d'une action sur un dossier inscrite avant #42 (`legacyFolderAction`). */
+const ANCIENNE_ACTION_DE_DOSSIER = { change: ["host_access_tool_call"] };
 
 /** Les variantes, par nom. Une `Map`, comme partout où la clé vient d'ailleurs. */
 export const AUDIT_EVENT_VARIANTS: ReadonlyMap<string, AuditEventVariant> =
@@ -90,6 +105,31 @@ export const AUDIT_EVENT_VARIANTS: ReadonlyMap<string, AuditEventVariant> =
       {
         eventType: "mcp.account_disconnected",
         stringField: "revocationFailure",
+      },
+    ],
+    // Escouade (#364) : les anciennes actions sur un dossier, toutes, puis refusées, puis sans suite.
+    [
+      "configuration.changed:host_access",
+      {
+        eventType: "configuration.changed",
+        values: ANCIENNE_ACTION_DE_DOSSIER,
+      },
+    ],
+    [
+      "configuration.changed:host_access_refused",
+      {
+        eventType: "configuration.changed",
+        values: { ...ANCIENNE_ACTION_DE_DOSSIER, outcome: ["refused"] },
+      },
+    ],
+    [
+      "configuration.changed:host_access_did_not_happen",
+      {
+        eventType: "configuration.changed",
+        values: {
+          ...ANCIENNE_ACTION_DE_DOSSIER,
+          outcome: ["failed", "stopped"],
+        },
       },
     ],
   ]);
@@ -105,11 +145,17 @@ export function rowIsAuditVariant(
   row: { eventType: string; payload?: Record<string, unknown> },
 ): boolean {
   const variant = auditEventVariant(name);
-  return (
-    variant !== undefined &&
-    row.eventType === variant.eventType &&
-    typeof row.payload?.[variant.stringField] === "string"
-  );
+  if (variant === undefined || row.eventType !== variant.eventType)
+    return false;
+  if (
+    variant.stringField !== undefined &&
+    typeof row.payload?.[variant.stringField] !== "string"
+  )
+    return false;
+  return Object.entries(variant.values ?? {}).every(([field, allowed]) => {
+    const value = row.payload?.[field];
+    return typeof value === "string" && allowed.includes(value);
+  });
 }
 
 export type AuditFilters = {

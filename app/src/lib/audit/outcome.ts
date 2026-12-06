@@ -61,6 +61,13 @@ export const REFUSED_EVENT_TYPES = [
    * celui de la personne, ou qu'il ne dit pas lequel. Rien n'a été rangé dans le coffre.
    */
   "mcp.account_refused",
+  /**
+   * Escouade (#364) : une action sur un dossier de l'ordinateur de la personne, refusée, inscrite
+   * avant d'être celle d'un ordinateur (`configuration.changed`, `legacyFolderAction`). Une variante
+   * (`AUDIT_EVENT_VARIANTS`) : dite « Refusé » sur sa ligne, elle manquait à la vue, qui filtre par
+   * type.
+   */
+  "configuration.changed:host_access_refused",
 ] as const;
 
 /**
@@ -125,6 +132,12 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
    */
   "mcp.replaced_grant_left_live",
   /*
+   * Escouade (#364) : à une reconnexion, une révocation de l'ancien jeton demandée qui n'a laissé
+   * aucune issue au registre (un serveur arrêté entre le rangement et la révocation). L'ancien jeton a
+   * pu rester valable : à traiter comme un échec, dite « Sans issue connue » sur sa ligne.
+   */
+  "mcp.replaced_grant_unsettled",
+  /*
    * Escouade (#341, #354) : une déconnexion dont la révocation chez le fournisseur a échoué
    * (`revocationFailure`, #75). Escouade ne détient plus le jeton, mais il reste valable chez le
    * fournisseur. Une variante, pas un type (`AUDIT_EVENT_VARIANTS`, `shared/audit-filters.ts`) : le
@@ -133,6 +146,12 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
    * par type seulement, et la ligne, dite « Non abouti », manquait à la vue.
    */
   "mcp.account_disconnected:revocation_failed",
+  /*
+   * Escouade (#364) : une action sur un dossier de l'ordinateur de la personne, échouée ou arrêtée,
+   * inscrite avant d'être celle d'un ordinateur (`configuration.changed`). Une variante, comme la
+   * précédente : dite « Non abouti » sur sa ligne, elle manquait à la vue.
+   */
+  "configuration.changed:host_access_did_not_happen",
 ] as const;
 
 /**
@@ -141,12 +160,20 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
  * The Computer actions view used to ask for `computer.action_allowed` alone, so a refused, failed or
  * stopped action was missing from the one view named for them, and the actions that remained all
  * read as allowed.
+ *
+ * Escouade (#364) : et les actions sur un dossier de l'ordinateur de la personne inscrites avant
+ * d'être celles d'un ordinateur, toutes (`configuration.changed:host_access`). Leurs deux variantes
+ * « Refusé » et « Non abouti » y sont aussi : le résultat choisi sur cette vue croise les listes nom
+ * par nom (`withFilters`), et « Actions sur ordinateur » avec « Refusé » doit garder les anciennes.
  */
 export const COMPUTER_ACTION_EVENT_TYPES = [
   "computer.action_allowed",
   "computer.action_refused",
   "computer.action_failed",
   "computer.action_stopped",
+  "configuration.changed:host_access",
+  "configuration.changed:host_access_refused",
+  "configuration.changed:host_access_did_not_happen",
 ] as const;
 
 /**
@@ -163,7 +190,10 @@ export type AuditOutcome = "refused" | "did-not-happen" | "allowed";
 
 const REFUSED = new Set<string>(REFUSED_EVENT_TYPES);
 const DID_NOT_HAPPEN = new Set<string>(DID_NOT_HAPPEN_EVENT_TYPES);
-/** Escouade (#354) : les variantes de la liste, que le payload de la ligne distingue. */
+/** Escouade (#354, #364) : les variantes des deux listes, que le payload de la ligne distingue. */
+const REFUSED_VARIANTS = REFUSED_EVENT_TYPES.filter(
+  (name) => auditEventVariant(name) !== undefined,
+);
 const DID_NOT_HAPPEN_VARIANTS = DID_NOT_HAPPEN_EVENT_TYPES.filter(
   (name) => auditEventVariant(name) !== undefined,
 );
@@ -178,6 +208,12 @@ type Row = { eventType: string; payload?: Record<string, unknown> };
  * allowing, asking or refusing. Read by type alone, a denial was drawn as "Allowed". They stay out of
  * the Blocked view, whose list is by type; the action a denial stopped is there as its own row.
  *
+ * Escouade (#364, tranché) : elles restent hors de « Refusés », alors qu'une variante saurait les y
+ * mettre. L'action qu'un refus arrête écrit sa propre ligne de refus (`computer.action_refused`,
+ * `mcp.call_rejected`, avec `refusal`), dans la vue : y mettre aussi la décision montrerait chaque
+ * refus deux fois. Exception connue, hors de #364 : un passage de relais refusé à l'approbation
+ * n'écrit pas `agent.handoff_refused` (`handoff-tool.ts`) ; détail dans le guide du RSSI.
+ *
  * Escouade (#341, #354) : `mcp.account_disconnected` aussi. Le même type dit une déconnexion dont la
  * révocation chez le fournisseur a abouti, n'a pas été demandée, ou a échoué. Seul l'échec
  * (`revocationFailure`, #75) est « Non abouti » : Escouade ne détient plus le jeton, mais il reste
@@ -191,15 +227,17 @@ export function outcomeOf(row: string | Row): AuditOutcome {
     typeof row === "string" ? { eventType: row, payload: undefined } : row;
   if (REFUSED.has(eventType)) return "refused";
   if (DID_NOT_HAPPEN.has(eventType)) return "did-not-happen";
-  // A folder action recorded before it was a computer's says how it went in its payload.
+  /*
+   * A folder action recorded before it was a computer's says how it went in its payload. Escouade
+   * (#364) : lue par les variantes des listes (`configuration.changed:host_access_refused`, `…_did_not_happen`),
+   * le critère même du serveur : la ligne dite « Refusé » ou « Non abouti » est dans la vue.
+   */
   if (
-    eventType === "configuration.changed" &&
-    payload?.change === "host_access_tool_call"
-  ) {
-    if (payload.outcome === "refused") return "refused";
-    if (payload.outcome === "failed" || payload.outcome === "stopped")
-      return "did-not-happen";
-  }
+    REFUSED_VARIANTS.some((name) =>
+      rowIsAuditVariant(name, { eventType, payload }),
+    )
+  )
+    return "refused";
   if (
     DID_NOT_HAPPEN_VARIANTS.some((name) =>
       rowIsAuditVariant(name, { eventType, payload }),
@@ -230,3 +268,12 @@ export function eventTypeFilter(
  * celle-ci, et non une copie.
  */
 export const DID_NOT_HAPPEN_VIEW = eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES);
+
+/**
+ * Escouade (#364) : les requêtes des vues « Refusés » et « Actions sur ordinateur », exportées pour la
+ * même raison : `audit-anciennes-actions-dossier.integration.test.ts` les envoie telles quelles.
+ */
+export const REFUSED_VIEW = eventTypeFilter(REFUSED_EVENT_TYPES);
+export const COMPUTER_ACTIONS_VIEW = eventTypeFilter(
+  COMPUTER_ACTION_EVENT_TYPES,
+);

@@ -264,6 +264,35 @@ test("Admin's Audit page has one control for each filter, in the toolbar beside 
   expect(row.querySelector("[data-audit-count]")).not.toBeNull();
 });
 
+/*
+ * Escouade (#364) : l'ancien jeton d'une reconnexion laissé valable par construction
+ * (`mcp.replaced_grant_kept`) n'est dans aucune vue, par arbitrage du pilote (#354). Le filtre « Type »
+ * le propose, sous le mot de sa colonne de décision, et le demande au serveur.
+ */
+test("Add filter > Type offers the old grants left in place on purpose, and asks the server for them", async () => {
+  const { view, listed } = renderAsk([]);
+  await view.findByText("2 events");
+  const user = userEvent.setup({ document });
+  await user.click(view.getByRole("button", { name: "Add filter" }));
+  await user.click(await view.findByRole("menuitem", { name: "Type" }));
+  // Un clic direct : le sous-menu ouvert au survol ne prend pas le clic de `user-event` sous happy-dom.
+  fireEvent.click(
+    await view.findByRole("menuitem", { name: "Left in place on purpose" }),
+  );
+
+  await waitFor(() =>
+    expect(listed.at(-1)?.searchParams.get("eventType")).toBe(
+      "mcp.replaced_grant_kept",
+    ),
+  );
+  const chips = [...view.container.querySelectorAll("[data-audit-chip]")].map(
+    (chip) => chip.textContent,
+  );
+  expect(chips).toContainEqual(
+    expect.stringContaining("Type: Left in place on purpose"),
+  );
+});
+
 test("Outcome and several Bots are asked of the server, as the views and the Bot filter ask them", () => {
   const blocked = new URLSearchParams(
     withFilters("", { outcome: ["refused"] }),

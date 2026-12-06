@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { createAuditStore, recordAuditEvent } from "../../audit";
 import type { Database } from "../../db/client";
 import {
+  auditEvents,
   brokeredAccounts,
   brokeredConnections,
   credentials as credentialRows,
@@ -44,6 +45,7 @@ import {
 } from "../deployment-clients";
 import { type AccountRef, filedUnderPerson } from "../shared-accounts";
 import type { StoreContext } from "./context";
+import { withdrawalRevocationAsSaid } from "./grant-client";
 import {
   attemptNamed,
   type BrokeredProbe,
@@ -212,6 +214,12 @@ export function connectionMethods(context: StoreContext) {
             ),
           })
         : null;
+      /*
+       * Escouade (#364) : le règlement d'une révocation demandée, sur les deux lignes qui la disent.
+       * Une ligne de connexion qui le porte sans ligne d'issue est une révocation sans issue connue
+       * ({@link settleUnfinishedRevocations}).
+       */
+      const settlement = fate?.revoke ? crypto.randomUUID() : undefined;
 
       await recordAuditEvent(auditStore, {
         eventType: "mcp.account_connected",
@@ -227,12 +235,17 @@ export function connectionMethods(context: StoreContext) {
           ...(fate
             ? { previousGrant: fate.revoke ? "revocation_requested" : fate.why }
             : {}),
+          ...(settlement ? { settlement } : {}),
         },
       });
 
-      if (fate?.revoke && previousRefreshToken !== null)
+      if (fate?.revoke && previousRefreshToken !== null && settlement)
         return {
-          replacedGrant: { revoke: true, refreshToken: previousRefreshToken },
+          replacedGrant: {
+            revoke: true,
+            refreshToken: previousRefreshToken,
+            settlement,
+          },
         };
       if (fate && replacedGrantLeftLive(fate)) return { replacedGrant: fate };
       return { replacedGrant: null };
@@ -252,8 +265,12 @@ export function connectionMethods(context: StoreContext) {
      * `mcp.replaced_grant_left_live` (« Non abouti », vue « Sans suite ») quand la révocation tentée a
      * échoué (`status_400`, `timeout`, `unreachable`…) ou que l'ancien jeton ne s'est pas déchiffré
      * (`unreadable`) ; `mcp.replaced_grant_kept` quand elle n'a pas été demandée par construction
-     * (`shared_session`, `session_unknown`, `reach_unknown` : {@link replacedGrantKeptOnPurpose},
-     * arbitrage du pilote). Ni le jeton, ni le secret du client, ni la réponse du fournisseur.
+     * (`shared_session`, `session_unknown`, `reach_unverified` pour Notion, `reach_unknown` :
+     * {@link replacedGrantKeptOnPurpose}, arbitrage du pilote). Ni le jeton, ni le secret du client, ni
+     * la réponse du fournisseur.
+     *
+     * Escouade (#364) : la ligne d'issue d'une révocation demandée porte le `settlement` de la ligne de
+     * la connexion ; sans elle, {@link settleUnfinishedRevocations} la dit sans issue connue.
      */
     async settleReplacedGrant(input: {
       serverId: string;
@@ -263,6 +280,9 @@ export function connectionMethods(context: StoreContext) {
     }): Promise<void> {
       const { replacedGrant } = input;
       const entry = catalogueEntry(input.serverId);
+      const settlement = replacedGrant.revoke
+        ? { settlement: replacedGrant.settlement }
+        : {};
       let why: string;
       if (replacedGrant.revoke) {
         const outcome: RefusedGrantRevocation = entry
@@ -277,7 +297,11 @@ export function connectionMethods(context: StoreContext) {
             eventType: "mcp.replaced_grant_revoked",
             targetType: "mcp_server",
             targetId: input.serverId,
-            payload: { actor: input.userId, server: input.serverId },
+            payload: {
+              actor: input.userId,
+              server: input.serverId,
+              ...settlement,
+            },
           });
           return;
         }
@@ -291,7 +315,103 @@ export function connectionMethods(context: StoreContext) {
           : "mcp.replaced_grant_left_live",
         targetType: "mcp_server",
         targetId: input.serverId,
-        payload: { actor: input.userId, server: input.serverId, why },
+        payload: {
+          actor: input.userId,
+          server: input.serverId,
+          why,
+          ...settlement,
+        },
+      });
+    },
+
+    /**
+     * Escouade (#364) : les révocations demandées à une reconnexion qui n'ont laissé aucune issue au
+     * registre, dites « sans issue connue ».
+     *
+     * Une reconnexion qui révoque l'ancien jeton écrit d'abord la ligne de la connexion
+     * (`previousGrant: revocation_requested`), puis, sans que la personne l'attende, la ligne d'issue
+     * ({@link settleReplacedGrant}). Un serveur arrêté entre les deux, ou une issue que le registre n'a
+     * pas pu écrire, ne laissait que la première : rien ne disait si l'ancien jeton avait été révoqué.
+     * La révocation n'est pas reprise : il faudrait rouvrir un jeton que le coffre a retiré, et le
+     * renvoyer au fournisseur des heures plus tard. Le registre dit ce qui est sûr :
+     * `mcp.replaced_grant_unsettled`, « Sans issue connue », dans la vue « Sans suite », avec `why:
+     * interrupted` et le moment de la connexion. L'ancien jeton a pu être révoqué ou non ; il peut
+     * rester valable chez le fournisseur jusqu'à son expiration.
+     *
+     * Une ligne de connexion compte comme sans issue quand elle a plus de `olderThanMs` (cinq minutes
+     * en service, `UNFINISHED_REVOCATION_AFTER_MS` : bien au-delà des 10 s d'une révocation) et
+     * qu'aucune ligne d'issue ne porte son `settlement`. Les lignes écrites avant #364 n'en portent pas :
+     * l'issue est alors cherchée pour la même personne et le même connecteur dans les dix minutes qui
+     * suivent. Seulement les trente derniers jours : le balayage tourne toutes les cinq minutes
+     * (`index.ts`), une ligne plus ancienne a déjà été vue.
+     *
+     * Chaque réplique balaie ; un verrou consultatif de transaction en fait passer une à la fois, et
+     * la ligne écrite compte comme une issue : une ligne de connexion n'est dite sans issue qu'une
+     * fois. Rend le nombre de lignes écrites.
+     */
+    async settleUnfinishedRevocations(input: {
+      olderThanMs: number;
+    }): Promise<number> {
+      const olderThan = Math.max(0, input.olderThanMs) / 1000;
+      return await database.transaction(async (transaction) => {
+        await transaction.execute(
+          sql`select pg_advisory_xact_lock(hashtext('mcp-replaced-grant-unsettled'))`,
+        );
+        const unfinished = await transaction.execute<{
+          id: string;
+          target_id: string | null;
+          actor: string | null;
+          settlement: string | null;
+          created_at: string | Date;
+        }>(sql`
+          select c.id, c.target_id, c.payload ->> 'actor' as actor,
+                 c.payload ->> 'settlement' as settlement, c.created_at
+          from ${auditEvents} c
+          where c.event_type = 'mcp.account_connected'
+            and c.payload ->> 'previousGrant' = 'revocation_requested'
+            and c.created_at < now() - make_interval(secs => ${olderThan})
+            and c.created_at > now() - interval '30 days'
+            and not exists (
+              select 1 from ${auditEvents} o
+              where o.event_type in (
+                'mcp.replaced_grant_revoked',
+                'mcp.replaced_grant_left_live',
+                'mcp.replaced_grant_kept',
+                'mcp.replaced_grant_unsettled'
+              )
+              and o.target_id is not distinct from c.target_id
+              and (
+                o.payload ->> 'settlement' = c.payload ->> 'settlement'
+                or o.payload ->> 'connection' = c.id::text
+                or (
+                  c.payload ->> 'settlement' is null
+                  and o.payload ->> 'settlement' is null
+                  and o.payload ->> 'actor' = c.payload ->> 'actor'
+                  and o.created_at >= c.created_at
+                  and o.created_at < c.created_at + interval '10 minutes'
+                )
+              )
+            )
+          order by c.created_at
+        `);
+        const trail = createAuditStore(transaction as unknown as Database);
+        for (const row of unfinished) {
+          await recordAuditEvent(trail, {
+            eventType: "mcp.replaced_grant_unsettled",
+            targetType: "mcp_server",
+            ...(row.target_id ? { targetId: row.target_id } : {}),
+            payload: {
+              ...(row.actor ? { actor: row.actor } : {}),
+              ...(row.target_id ? { server: row.target_id } : {}),
+              why: "interrupted",
+              // La ligne de la connexion, et le moment où la révocation a été demandée.
+              connection: row.id,
+              connectedAt: new Date(row.created_at).toISOString(),
+              ...(row.settlement ? { settlement: row.settlement } : {}),
+            },
+          });
+        }
+        return unfinished.length;
       });
     },
 
@@ -3673,9 +3793,14 @@ export function connectionMethods(context: StoreContext) {
         // legitimately do, and the second time should be quiet rather than an error.
         if (credential.revokedAt) continue;
         // Escouade (#75, #341) : chez le fournisseur d'abord, tant que le coffre le lit encore.
-        const revocation = await revokeAtVendor({
+        // Escouade (#364) : un 200 de Notion ne dit révoqué que le jeton du client d'aujourd'hui.
+        const revocation = await withdrawalRevocationAsSaid(database, {
           serverId: credential.provider,
           credentialId: credential.id,
+          revocation: await revokeAtVendor({
+            serverId: credential.provider,
+            credentialId: credential.id,
+          }),
         });
         await credentials.revoke(credential.id);
         retired += 1;

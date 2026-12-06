@@ -185,7 +185,19 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     Google avait donné au projet d'Escouade tombe, ce qui est l'effet voulu d'un retrait.
   - **Notion** : à son point de jetons (`mcp.notion.com/token`), avec l'identifiant du client
     d'Escouade, sans secret. Notion étant en service sur des installations, retirer le connecteur
-    envoie désormais une révocation par personne connectée.
+    envoie désormais une révocation par personne connectée. **Un 200 de Notion ne prouve pas la
+    révocation (#364).** Dans `workers-oauth-provider` de Cloudflare, à qui le point de jetons de
+    Notion ressemble (voir la reconnexion plus bas), ce point répond 200 même pour le jeton d'un
+    autre client, sans le révoquer ; Escouade fait comme si Notion en faisait autant. Or Escouade
+    change parfois de client chez Notion (un client refusé, un administrateur qui en pose un autre) :
+    le jeton d'une personne connectée avant le changement appartient à l'ancien. Le registre ne dit
+    donc la révocation acceptée que si le jeton est sûrement celui du client d'aujourd'hui. C'est
+    lu dans le coffre, sans rien déchiffrer : un seul identifiant de client Notion y a été vivant
+    depuis que le jeton a été rangé (avec dix minutes de marge pour l'échange du code). Sinon, ou si
+    le coffre ne se lit pas, `revocationFailure: client_unverified`, « Non abouti », dans la vue
+    « Sans suite » : la demande est partie, mais le jeton peut rester valable chez Notion. Le jeton
+    d'un consentement refusé, lui, vient d'être délivré par le client d'aujourd'hui : son 200 vaut.
+    Pas vérifié contre le vrai Notion, faute de compte de test.
   - **Microsoft 365** : rien ne part, Microsoft Entra ne publie pas de point de révocation. Le jeton
     reste valable chez Microsoft jusqu'à ce que la personne retire son consentement (« Mes
     applications »).
@@ -231,7 +243,10 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   - `mcp.replaced_grant_kept`, « Laissé en place (voulu) » : la révocation n'a pas été demandée,
     par construction, parce qu'elle aurait pu couper une connexion que la personne n'a pas retirée
     (`why` : `shared_session`, `session_unknown`, `reach_unverified` pour Notion, `reach_unknown`).
-    L'ancien jeton peut rester valable de son côté jusqu'à son expiration.
+    L'ancien jeton peut rester valable de son côté jusqu'à son expiration ;
+  - `mcp.replaced_grant_unsettled`, « Sans issue connue », dans la vue « Sans suite » : la
+    révocation demandée n'a laissé aucune issue (#364, voir « Une révocation interrompue » plus
+    bas).
 
   **Pourquoi ces dernières ne sont pas dans « Sans suite » (arbitrage du pilote, #354).** La vue ne
   montre que ce qu'un administrateur peut traiter. ProConnect, le fournisseur d'identité par défaut,
@@ -240,10 +255,26 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   plus lire la vue. Elles restent au registre : dans la vue « Tout » de la page du registre, où leur
   décision se lit « Laissé en place (voulu) », ou par l'API,
   `GET /api/admin/audit-events?eventType=mcp.replaced_grant_kept` (`&format=csv` pour un export).
-  Le filtre « Type » de la page ne propose pas encore ce type. Dans les autres cas (`same_grant`,
-  `same_session`, `same_token`, `no_revocation_url`), l'ancien jeton tombera avec la nouvelle
-  connexion, ou il n'y a rien à demander : seule la ligne de la connexion le dit. Un serveur arrêté
-  entre le rangement et la révocation n'en laisse que la ligne de la connexion.
+  Le filtre « Type » de la page les propose aussi, sous « Laissé en place (voulu) » (#364). Dans les
+  autres cas (`same_grant`, `same_session`, `same_token`, `no_revocation_url`), l'ancien jeton
+  tombera avec la nouvelle connexion, ou il n'y a rien à demander : seule la ligne de la connexion
+  le dit.
+
+  **Une révocation interrompue (#364).** Si le serveur s'arrête entre le rangement du nouveau jeton
+  et l'issue de la révocation de l'ancien, ou si le registre n'a pas pu écrire cette issue, seule
+  la ligne de la connexion restait (`previousGrant: revocation_requested`), et rien ne disait si
+  l'ancien jeton avait été révoqué. La révocation n'est pas reprise : l'ancien jeton n'est plus dans
+  le coffre, où le nouveau l'a remplacé, et Escouade ne le garde pas ailleurs pour le renvoyer des
+  heures plus tard. Le serveur dit ce qui est sûr : toutes les cinq minutes, il inscrit
+  `mcp.replaced_grant_unsettled` (`why: interrupted`, l'heure de la connexion), « Sans issue
+  connue », dans la vue « Sans suite », pour chaque connexion de moins de trente jours dont la
+  révocation a été demandée il y a plus de cinq minutes (bien au-delà des 10 secondes d'une
+  révocation) et qui n'a pas d'issue au registre. L'ancien jeton a pu être révoqué ou non ; il peut
+  rester valable chez le fournisseur jusqu'à son expiration. La ligne de la connexion et celle de
+  son issue portent le même identifiant de rangement (`settlement`), qui les relie ; une connexion
+  inscrite avant #364 se relie à une issue de la même personne et du même connecteur dans les dix
+  minutes qui suivent. Plusieurs serveurs sur la même base n'écrivent qu'une ligne par connexion :
+  un verrou de Postgres les fait passer l'un après l'autre.
 
   Les lignes du retrait d'une personne ou d'un connecteur (#341) suivaient déjà cette règle et ne
   changent pas : `mcp.account_disconnected` ne porte `revocationFailure`, et n'est dans « Sans
@@ -1096,6 +1127,23 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   l'administrateur et l'identifiant du fournisseur. Une mise à jour porte les noms des champs
   qu'elle envoie (`domain`, `oidcConfig.clientSecret`…), jamais leur valeur (#357). Un champ renvoyé
   à l'identique y figure aussi : la ligne dit ce que l'administrateur a soumis, pas ce qui a changé.
+- **Les refus d'approbation ne sont pas dans la vue « Refusés » (#364, tranché : c'est voulu).** Un
+  refus d'approbation s'inscrit deux fois : la décision (`approval.person_decided` avec
+  `decision: deny`, ou `approval.evaluated` quand une règle refuse), dite « Refusé » sur sa ligne,
+  puis le refus de l'action qu'elle arrête, écrit par le code qui allait agir
+  (`computer.action_refused`, ou `mcp.call_rejected` avec `refusal: person_declined` ou
+  `approval`). Seul ce second refus est dans la vue : il dit ce qui n'a pas été fait, avec l'outil
+  et sa cible, et la vue montrerait sinon chaque refus deux fois. La décision se lit dans la vue
+  « Tout », ou par l'API (`GET /api/admin/audit-events?eventType=approval.person_decided`).
+  Exception connue, hors du périmètre de #364 : un passage de relais à un autre collègue IA refusé
+  à l'approbation n'écrit pas `agent.handoff_refused` (`server/src/agents/handoff-tool.ts`), et
+  n'est donc dit que par la décision, hors de la vue.
+- **Les anciennes actions sur un dossier de l'ordinateur de la personne (#364).** Avant d'être
+  celles d'un ordinateur, elles s'inscrivaient `configuration.changed` (`change:
+  host_access_tool_call`), avec leur issue dans `outcome`. Elles sont dans la vue « Actions sur
+  ordinateur » ; celles que leur ligne dit « Refusé » aussi dans « Refusés », et celles qu'elle dit
+  « Non abouti » (`failed`, `stopped`) dans « Sans suite ». Le serveur les choisit par le même
+  critère que la page (`AUDIT_EVENT_VARIANTS`, `shared/audit-filters.ts`).
 - Chaque connexion par ProConnect est inscrite (`session.signed_in`) avec l'adresse de l'agent, le
   SIRET de sa structure (`siret`) et son fournisseur d'identité (`idp_id`), tels que ProConnect les
   rend ; jamais l'id_token. Se déconnecter ferme aussi la session ProConnect (guide de
