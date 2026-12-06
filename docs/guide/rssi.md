@@ -29,6 +29,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Titres de conversation, choix du destinataire | Un appel au **modèle configuré** par conversation pour son titre, et un pour choisir le collègue IA d'un message non adressé (`ROUTER_MODEL`, ou le modèle des collègues IA derrière `OPENAI_BASE_URL`). Même endpoint, même clé que les conversations. |
 | Apprentissage d'Escouade (compétences proposées à chacun) | **Fermé par défaut, pour chaque personne.** Une personne qui l'active envoie le texte de ses conversations privées terminées au **modèle configuré**, même endpoint et même clé que les conversations, et à aucune autre adresse. `APPRENTISSAGE=coupe` le ferme pour toute l'instance. Vérifié dans le serveur complet par `server/tests/egress-apprentissage.integration.test.ts`. Voir [L'apprentissage automatique](#lapprentissage-automatique). |
 | Dictée par le serveur | Vers l'endpoint écrit dans `TRANSCRIPTION_BASE_URL` (Albert dans le profil souverain), seulement avec les quatre variables `TRANSCRIPTION_*`. Posées, elles l'emportent sur la dictée du navigateur. |
+| OCR des PDF scannés | **Fermé par défaut.** Aucune des quatre variables `OCR_*` : aucun appel, et un PDF scanné est refusé. Posées, un PDF joint dont la lecture sur place n'a trouvé **aucune** page de texte part **entier** vers `OCR_BASE_URL` suivie de `/ocr` (`https://api.eu.mistral.ai/v1/ocr` dans l'exemple), avec la clé dédiée `OCR_API_KEY`. Jamais pour un PDF qui a du texte. Détail, et ce que Mistral ne documente pas : [Les PDF joints](#les-pdf-joints). |
 | Dictée du navigateur (Web Speech API) | **Fermée par défaut.** Sans `TRANSCRIPTION_*`, le composeur peut dicter avec la reconnaissance vocale du navigateur ; sans précaution, Chrome envoie alors la voix au service de reconnaissance de son éditeur. `server/src/sovereign-defaults.ts` écrit `OPENBOT_BROWSER_DICTATION=false` quand la variable est absente ou vide : le serveur l'annonce au navigateur (`browserDictation` sur `/api/capabilities`), et le composeur n'affiche aucun micro, ni dans un navigateur ni dans la fenêtre OpenBot Desktop. Un serveur qui ne l'annonce pas, ou qu'on n'a pas pu lire, vaut coupé. Seules `true` et `false` sont admises ; toute autre valeur refuse le démarrage. Ouverte par `OPENBOT_BROWSER_DICTATION=true`, la reconnaissance ne se fait que sur l'appareil : chaque reconnaissance pose `processLocally`, et le micro n'apparaît que dans un navigateur qui sait garder la parole sur l'appareil pour la langue de la personne. Escouade le demande au navigateur, pas à son nom ; aujourd'hui, cela revient à Chrome de bureau 139 ou plus sous Windows, macOS et Linux, et à Firefox de bureau 160 ou plus, d'après les notes de version de Firefox (ni Safari, ni Edge, dont le modèle local est encore en préversion derrière un drapeau). Une langue absente de l'appareil fait échouer la dictée au lieu de l'envoyer ailleurs. Ce qui sort alors : au premier clic, le navigateur télécharge auprès de son éditeur le modèle de la langue (pour Chrome, environ 60 Mo par langue, d'après l'éditeur de la spécification sur le fil « Intent to Ship » de Chrome). La garantie « sur l'appareil » est celle que la spécification impose au navigateur ; le déploiement ne peut pas l'observer. Vérifié par `app/tests/dictee-navigateur.test.tsx`, `server/tests/sovereign-defaults.test.ts` et les mutants de `server/scripts/mutants-dictee-navigateur.ts`. **Hors de ce réglage** : la narration des enregistrements (écran Navigateur, extension Recorder) utilise la même reconnaissance du navigateur, toujours sur l'appareil seulement (`processLocally`). Au clic qui l'allume, elle fait aussi télécharger le modèle de la langue auprès de l'éditeur du navigateur. `OPENBOT_BROWSER_DICTATION` ne la coupe pas. |
 | Identité | Vers **ProConnect** (DINUM) dans le profil souverain (`PROCONNECT_*`). Les autres fournisseurs ne sortent que si leurs variables sont posées : Microsoft Entra (`MICROSOFT_OAUTH_*`) vers `login.microsoftonline.com`, et `graph.microsoft.com` pour la photo de profil à chaque connexion (bibliothèque better-auth) ; Google (`GOOGLE_OAUTH_*`) ; Okta (`OKTA_OAUTH_*`) ; GitHub (`GITHUB_APP_*`, liaison d'un compte). |
 | Voix en direct | **Fermée par défaut** : aucune variable `VOICE_*`, aucun appel. `VOICE_PROVIDER=openai-realtime` exige l'adresse écrite dans `VOICE_BASE_URL` (le serveur refuse de démarrer sans elle ; `OPENAI_BASE_URL` ne sert pas de repli). `VOICE_PROVIDER=xai-realtime` nomme xAI (`api.x.ai`) : le serveur y demande un secret éphémère avec la clé `VOICE_API_KEY`, puis le navigateur s'y connecte lui-même avec ce secret. |
@@ -146,7 +147,8 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 
 Un PDF joint à un message vient de l'extérieur : il est traité comme du code non fiable.
 
-- **Rien n'est demandé au réseau.** Le texte est lu dans le conteneur du serveur, par pdf.js
+- **Rien n'est demandé au réseau**, sauf par l'OCR s'il est posé (plus bas). Le texte est lu dans
+  le conteneur du serveur, par pdf.js
   (Mozilla, Apache-2.0) livré dans la bibliothèque unpdf (MIT). Aucune adresse n'est donnée à pdf.js
   (ni polices, ni tables de caractères, ni modules WebAssembly à télécharger), et le processus de
   lecture remplace par une erreur, avant de lire le moindre octet du PDF, les voies que pdf.js
@@ -208,6 +210,48 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   pas écrit en base : il est gardé en mémoire (32 millions de caractères et 1 024 PDF au plus, de
   quoi tenir tous les PDF d'un tour) et relu au besoin. Le cache ne sert qu'après le contrôle
   d'accès du tour.
+- **OCR des PDF scannés (#108) : coupé par défaut.** Sans les quatre variables `OCR_*`, un PDF qui
+  ne contient que des images est refusé, avec la même phrase qu'avant, et rien ne part. Posées :
+  - **Quand.** Seulement pour un PDF que la lecture sur place a dit sans aucune page de texte. Un PDF
+    qui a du texte, même sur une page, ne part jamais ; un PDF chiffré, protégé, endommagé, trop
+    gros ou trop long à lire non plus : il garde son refus. La lecture sur place passe toujours
+    d'abord, et c'est elle qui décide.
+  - **Ce qui part.** Le PDF **entier** (8 Mo au plus, environ 10,7 Mo une fois en base64), dans le
+    corps d'un `POST` vers `OCR_BASE_URL` suivie de `/ocr`, avec la clé `OCR_API_KEY`, dédiée :
+    `OPENAI_API_KEY` n'est jamais reprise. Rien n'est téléversé avant : l'API Files de Mistral
+    n'existe pas sur ses adresses régionales. La liste des pages demandées (les 30 premières) limite
+    ce que le fournisseur traite et facture, pas ce qui part. Le nom du fichier, la conversation et
+    la personne ne partent pas.
+  - **Où.** À la seule adresse écrite. HTTPS obligatoire (HTTP seulement vers la boucle locale), et
+    aucune redirection suivie (`redirect: "error"`, comme la dictée) : un document ne part jamais
+    vers une adresse que l'exploitant n'a pas écrite.
+  - **Quand il repart.** Le texte rendu n'est pas écrit en base : il est gardé en mémoire, comme
+    celui des autres PDF. Le document repart donc chez le fournisseur quand un tour relit le PDF et
+    que son texte n'est plus en mémoire : après un redémarrage du serveur, quand le cache l'a
+    écarté (au-delà de 1 024 PDF ou 32 millions de caractères), et sur chaque réplica du serveur qui
+    ne l'a pas encore lu.
+  - **Limites.** 30 pages traitées, 120 000 caractères rendus avec la note de coupe des autres PDF,
+    60 secondes depuis la mise en file, réponse lue jusqu'à 8 Mo, deux appels à la fois et huit en
+    attente. Au-delà : « réessayez ».
+  - **Ce qui revient.** Le texte est nettoyé comme celui des autres PDF (caractères de contrôle
+    remplacés) et remis au modèle dans l'enveloppe des contenus non fiables : c'est le texte d'un
+    document qu'on n'a pas écrit, lu par un service tiers. Les images ne sont pas demandées.
+  - **Journal.** Un échec ne journalise que l'état HTTP ou sa cause (`request`, `timeout`, `size`,
+    `shape`…), jamais le corps de la réponse, qui pourrait citer le document.
+  - **Chez Mistral (documentation lue le 2026-12-06).** `/v1/ocr` figure parmi les points d'accès
+    couverts par la « rétention zéro » (*Zero Data Retention*). Elle est accordée **sur demande**, en
+    paiement à l'usage, et Mistral peut la refuser. La page ne dit pas si elle vaut sur l'adresse
+    régionale européenne. **Non documenté dans les pages lues** : la durée de conservation sans
+    rétention zéro (la politique de confidentialité n'a pas pu être lue ; un moteur de recherche en
+    cite 30 jours glissants pour surveiller les abus, ce qui reste à vérifier dans le contrat), le
+    prix par page, la taille maximale d'un document, et que `/v1/ocr` soit bien servi sur
+    `api.eu.mistral.ai`. Rien de cela n'a été vérifié contre le vrai service : à confirmer avant
+    d'activer.
+  - **Sous-traitant.** Une instance qui parle déjà à Mistral en direct (`OPENAI_BASE_URL`) n'en
+    ajoute pas, mais lui confie une donnée de plus : le document entier, images comprises, et non
+    plus seulement le texte de la conversation.
+  - **Microsoft 365.** L'outil `read_file` du connecteur n'utilise pas l'OCR : un PDF scanné de
+    OneDrive ou SharePoint reste un constat pour le modèle.
 - **Restrictions de l'auteur.** Un PDF dont l'auteur a interdit la copie du texte est refusé, même
   s'il s'ouvre sans mot de passe. C'est un choix : il peut être revu.
 - **PDF de OneDrive et SharePoint.** L'outil `read_file` du connecteur Microsoft 365 lit les PDF par
@@ -222,7 +266,9 @@ Licences : unpdf (MIT), pdf.js (Apache-2.0), et deux décodeurs embarqués par p
 issu de PDFium) et OpenJPEG (BSD-2), toutes compatibles avec l'EUPL ; leurs textes sont livrés dans
 `node_modules/unpdf/dist/licenses`. Les tests et leurs PDF piégés, construits en clair par
 `server/tests/fixtures/pdf.ts` : `server/tests/pdf-text.test.ts`, `pdf-attachments.test.ts`,
-`pdf-attachments-routes.test.ts` et `microsoft-graph-pdf.test.ts`.
+`pdf-attachments-routes.test.ts` et `microsoft-graph-pdf.test.ts`. L'OCR, contre un faux service
+d'OCR sur la boucle locale (vrai `fetch`, vraie redirection, vrai délai) : `pdf-ocr.test.ts` et
+`pdf-ocr-routes.test.ts`.
 
 ## Grist
 

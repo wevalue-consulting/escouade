@@ -35,15 +35,20 @@ import {
   readApprovedRunAssertion,
   readRunAssertion,
 } from "./agents/callback-token";
+import {
+  installerChainesDesRuns,
+  installerLecteurDeReprise,
+} from "./agents/chaine";
+import { createChainesDesRuns } from "./agents/chaine-des-runs";
 import { canUseComputer } from "./agents/computer-access";
+import { createConsultationScope } from "./agents/consultation";
 import { wireCoordination } from "./agents/coordination-wiring";
 import { createAgentFetch } from "./agents/endpoint";
+import { createEquipes, lignesDAgents } from "./agents/equipe";
 import { createHandoffDesk } from "./agents/handoff";
 import { createHandoffRunner } from "./agents/handoff-runner";
 import { startHandoffDelivery } from "./agents/handoff-wiring";
 import { runsIsolated } from "./agents/isolation";
-import { createConsultationScope } from "./agents/consultation";
-import { createEquipes, lignesDAgents } from "./agents/equipe";
 import {
   configureBotLifecycle,
   createBotLifecycleStore,
@@ -59,11 +64,6 @@ import {
 } from "./agents/runtime-agents";
 import { createSubagents } from "./agents/subagent";
 import { toolLimitRecorder } from "./agents/tool-limit";
-import {
-  installerChainesDesRuns,
-  installerLecteurDeReprise,
-} from "./agents/chaine";
-import { createChainesDesRuns } from "./agents/chaine-des-runs";
 import { serverTurnAdmission } from "./agents/turn-admission";
 import {
   createWakeUpRunner,
@@ -73,6 +73,7 @@ import {
 import { createApp } from "./app";
 import { cablerApprentissage, demarrerBalayage } from "./apprentissage/cablage";
 import { menuDesCompetencesApprises } from "./apprentissage/livraison";
+import { lireChaineDeReprise } from "./approvals/chaine-reprise";
 import { createDecisionWaits } from "./approvals/decision-waits";
 import { createApprovedActionExecutor } from "./approvals/execute";
 import { createPersonResponseTick } from "./approvals/person-response-sweep";
@@ -81,7 +82,6 @@ import {
   questionConversationBot,
 } from "./approvals/questions";
 import { waitForReplyInTranscript } from "./approvals/reply-in-transcript";
-import { lireChaineDeReprise } from "./approvals/chaine-reprise";
 import { createApprovalResumeTick } from "./approvals/resume-sweep";
 import { loadRuleVocabulary } from "./approvals/rule-vocabulary";
 import { createApprovalStore } from "./approvals/store";
@@ -132,6 +132,7 @@ import {
   groupSourceForRun,
 } from "./channels/group";
 import { createModelChoices } from "./channels/model-choice";
+import { installPdfOcr } from "./channels/pdf-attachments";
 import { type ChannelStore, createChannelStore } from "./channels/routes";
 import { createStallGuard } from "./channels/stall-guard";
 import {
@@ -205,6 +206,7 @@ import { createDeliveryScopes } from "./delivery/scope";
 import { createDeliveryStore } from "./delivery/store";
 import type { DeliveryScope } from "./delivery/types";
 import { DeliveryRefusedError } from "./delivery/types";
+import { createPdfOcr } from "./documents/pdf-ocr";
 import { editionHasMemory, setEdition } from "./edition";
 import {
   createHostAccessBroker,
@@ -767,6 +769,9 @@ normalizeModelBaseUrls();
 // Escouade : avant le premier appel du modèle, les réponses de `/chat/completions` sous
 // OPENAI_BASE_URL ramenées à la forme d'OpenAI (blocs « thinking » de Mistral, issue #52).
 installChatCompletionsNormalizer();
+// Escouade (#108) : l'OCR des PDF scannés, seulement si les variables `OCR_*` sont posées. Sans elles,
+// un PDF scanné est refusé comme avant (#40) et rien ne part.
+if (config.ocr) installPdfOcr(createPdfOcr(config.ocr));
 const runtimeModel = runtimeModelForEnvironment(tenantPackage.model);
 /*
  * Escouade (#29) : ce qui, dans MODEL_ALLOWLIST, ferait refuser sans le dire : une entrée d'un autre

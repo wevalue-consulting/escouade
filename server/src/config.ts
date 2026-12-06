@@ -26,6 +26,7 @@ import {
   type TranscriptionConfig,
   transcriptionConfig,
 } from "./dictation/config";
+import { type OcrConfig, ocrConfig } from "./documents/ocr-config";
 import { type Edition, parseEdition } from "./edition";
 import type { BrokerProvider } from "./plugins/access";
 import { searxngAddressProblem } from "./plugins/searxng-address";
@@ -240,6 +241,11 @@ export type DeploymentConfig = {
   memoryDefaults: { sources: boolean; research: boolean };
   /** Audio configuration is independent of agent model providers. */
   transcription?: TranscriptionConfig;
+  /**
+   * Escouade (#108) : l'OCR des PDF scannés, coupé sans les quatre variables `OCR_*`
+   * (`documents/ocr-config.ts`). Posé, le PDF scanné entier part chez le fournisseur.
+   */
+  ocr?: OcrConfig;
   voice?: VoiceConfig;
   /** The port the API listens on. Named `PORT` or `SERVER_PORT`; see `serverPort`. */
   port: number;
@@ -1753,6 +1759,7 @@ export function loadConfig(
   const loaded = {
     port: serverPort(environment),
     transcription: transcriptionConfig(environment),
+    ocr: ocrConfig(environment),
     voice: voiceConfig(environment),
     databaseUrl: required(environment, "DATABASE_URL"),
     keyEncryptionKey: deploymentKey,

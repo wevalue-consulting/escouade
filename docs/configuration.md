@@ -193,6 +193,27 @@ Hors du serveur d'Escouade (un `loadConfig` appelé seul, comme dans l'amont et 
 variable absente vaut `true`. Le serveur ne la voit jamais absente : `sovereign-defaults.ts` est
 chargé avant lui.
 
+## OCR des PDF scannés : Mistral
+
+**Coupé par défaut.** Sans ces variables, un PDF joint qui ne contient que des images est refusé
+(#40) et rien ne part. Posées, ce PDF part **entier** chez le fournisseur, qui en rend le texte
+(#108). Un PDF qui a du texte, même sur une seule page, est toujours lu sur place.
+
+| Variable | Signification |
+|---|---|
+| `OCR_PROVIDER` | `mistral`, seule valeur admise. |
+| `OCR_BASE_URL` | `https://api.eu.mistral.ai/v1` ; l'adaptateur ajoute `/ocr`. HTTPS obligatoire (HTTP seulement vers la boucle locale), sans identifiants, paramètres ni fragment. |
+| `OCR_MODEL` | `mistral-ocr-4-1` (alias `mistral-ocr-latest`). |
+| `OCR_API_KEY` | Une clé dédiée. `OPENAI_API_KEY` n'est jamais reprise : envoyer des documents entiers se décide, et se révoque, à part. |
+
+Les quatre ensemble : une partie seulement, ou une valeur invalide, empêche le démarrage en nommant
+la variable. Limites : 8 Mo par PDF, 30 pages traitées (les premières), 120 000 caractères rendus,
+60 secondes depuis la mise en file, deux appels à la fois et huit en attente. Aucune redirection
+n'est suivie. Pendant l'envoi d'une pièce jointe, le serveur garde la requête ouverte 90 secondes au
+lieu de 10, pour laisser à l'OCR le temps de répondre.
+
+Ce qui part, et ce que la documentation de Mistral ne dit pas : [guide du RSSI](guide/rssi.md#les-pdf-joints).
+
 ## Authentification
 
 ### ProConnect

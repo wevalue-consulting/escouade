@@ -55,7 +55,9 @@ type ChildResult =
       pagesRead: number;
       truncated: false | "pages" | "characters";
     }
-  | { ok: false; reason: "encrypted" | "protected" | "malformed" | "scanned" };
+  | { ok: false; reason: "encrypted" | "protected" | "malformed" }
+  /** Escouade (#108) : le nombre de pages, pour que l'OCR, s'il est posé, n'en demande pas plus. */
+  | { ok: false; reason: "scanned"; pages: number };
 
 async function volunteerForTheOomKiller(): Promise<void> {
   if (process.platform !== "linux") return;
@@ -179,10 +181,9 @@ async function extract(
   if (pagesWithText === 0) {
     // Aucune page lisible n'a donné de texte : ce sont des images (un scan). Si en revanche aucune
     // page n'a pu être lue du tout, le PDF est cassé, et le dire scanné enverrait chercher un OCR.
-    return {
-      ok: false,
-      reason: pagesFailed === pagesRead ? "malformed" : "scanned",
-    };
+    return pagesFailed === pagesRead
+      ? { ok: false, reason: "malformed" }
+      : { ok: false, reason: "scanned", pages };
   }
 
   return { ok: true, text, pages, pagesRead, truncated };

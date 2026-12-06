@@ -462,6 +462,35 @@ voix, elle, ne quitte pas l'appareil. Seules `true` et `false` sont admises : to
 refuse le démarrage. Le réglage vaut aussi pour la fenêtre OpenBot Desktop. Ce qui sort, et ce que
 le déploiement ne peut pas vérifier : [guide du RSSI](rssi.md).
 
+## Lire les PDF scannés (OCR)
+
+**Disponible, coupé par défaut.** Un PDF qui ne contient que des images (un document scanné) est
+refusé, avec une phrase qui le dit. Pour qu'il soit lu, posez dans `.env` les quatre variables de
+l'OCR de Mistral, ensemble :
+
+```bash
+OCR_PROVIDER=mistral
+OCR_BASE_URL=https://api.eu.mistral.ai/v1
+OCR_MODEL=mistral-ocr-4-1
+OCR_API_KEY=<une clé dédiée>
+```
+
+**Le document entier part alors chez Mistral**, à l'adresse écrite (`https://api.eu.mistral.ai/v1/ocr`
+ici), pour chaque PDF joint sans aucune page de texte. Un PDF qui a du texte, même sur une seule
+page, est toujours lu sur le serveur et ne part pas. Décidez-le avec votre RSSI : ce qui part, quand
+il repart, et ce que la documentation de Mistral ne dit pas sont dans le [guide du RSSI](rssi.md#les-pdf-joints).
+
+- Une clé à part, que vous pouvez révoquer seule : `OPENAI_API_KEY` n'est jamais reprise.
+- Les quatre ensemble, ou aucune : une partie seulement empêche le démarrage, en nommant ce qui
+  manque. L'adresse doit être en HTTPS.
+- L'envoi d'un PDF dure alors un peu plus : la tuile du fichier dit « Envoi et lecture… ». L'OCR
+  traite les 30 premières pages et rend 120 000 caractères au plus, en une minute au plus.
+- Le texte lu n'est pas écrit en base. Après un redémarrage du serveur, le premier tour qui relit un
+  PDF scanné le renvoie à l'OCR.
+- Le connecteur Microsoft 365 ne passe pas par l'OCR.
+
+Variables : [configuration](../configuration.md#ocr-des-pdf-scannés--mistral).
+
 ## Brancher ProConnect
 
 **Disponible.** Le parcours de connexion :

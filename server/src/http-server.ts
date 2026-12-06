@@ -9,6 +9,7 @@ import { websocket as channelSocket } from "./channels/socket";
 import type { ComputerGateway } from "./computer/gateway";
 import { computerSocketPath } from "./computer/stream-path";
 import type { DeploymentConfig } from "./config";
+import { PDF_OCR_UPLOAD_SECONDS } from "./documents/pdf-ocr";
 import {
   crossSiteRefusal,
   crossSiteRequest,
@@ -181,6 +182,24 @@ function frameLetGo(stream: StreamData) {
  * tombait à 10,7 s, et le navigateur perdait la réponse. Le délai est levé pour les seules
  * requêtes qui demandent un flux d'événements ; les autres gardent celui de Bun.
  */
+/** L'envoi d'une pièce jointe dans une conversation (`channels/attachments.ts`). */
+const CHANNEL_ATTACHMENT_UPLOAD = /^\/api\/channels\/[^/]+\/attachments$/;
+
+/**
+ * Escouade (#108) : combien de secondes garder ouverte une requête, pour l'OCR des PDF scannés, ou
+ * rien. Seul l'envoi d'une pièce jointe, et seulement si l'OCR est posé : sans lui, la lecture d'un
+ * PDF garde le délai de Bun, comme avant.
+ */
+export function pdfOcrRequestSeconds(
+  method: string,
+  pathname: string,
+  ocr: boolean,
+): number | undefined {
+  return ocr && method === "POST" && CHANNEL_ATTACHMENT_UPLOAD.test(pathname)
+    ? PDF_OCR_UPLOAD_SECONDS
+    : undefined;
+}
+
 export function keepEventStreamOpen(
   request: Request,
   server: { timeout(request: Request, seconds: number): void },
@@ -274,6 +293,13 @@ export function startHttpServer(deps: {
       if (url.pathname === "/api/audio/transcriptions") {
         server.timeout(request, DICTATION_HTTP_IDLE_SECONDS);
       }
+      // Escouade (#108) : un PDF scanné joint passe par l'OCR pendant l'envoi, au-delà des 10 s de Bun.
+      const ocrSeconds = pdfOcrRequestSeconds(
+        request.method,
+        url.pathname,
+        Boolean(config.ocr),
+      );
+      if (ocrSeconds !== undefined) server.timeout(request, ocrSeconds);
       if (url.pathname === "/api/voice/calls") server.timeout(request, 30);
       if (url.pathname === "/api/voice/sessions") server.timeout(request, 30);
       // The person's browser's routes wait on its computer for longer than Bun's 10 s: a cold open, a slow page. Kept

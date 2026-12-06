@@ -521,6 +521,25 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   caractères de contrôle et d'espacement deviennent toujours une espace. La documentation
   (`docs/web-research.md`) et le commentaire du code ne présentent plus `?` comme une syntaxe de
   SearXNG : il ne le lit plus depuis 2022, et le retrait de `?` reste, sans coût.
+- **PDF joints : un PDF scanné peut être lu par OCR** (#108, suite de #40). Coupé par défaut : sans
+  les quatre variables `OCR_*`, un PDF qui ne contient que des images est refusé comme avant.
+  - Posées, un PDF dont la lecture sur place n'a trouvé aucune page de texte part entier vers
+    `<OCR_BASE_URL>/ocr` (Mistral, `mistral-ocr-4-1`), en `data:` base64, avec une clé dédiée.
+    Jamais un PDF qui a du texte, même sur une page, ni un PDF chiffré, protégé ou endommagé
+    (`server/src/channels/pdf-attachments.ts`, `readAttachedPdf`).
+  - Garde-fous (`server/src/documents/pdf-ocr.ts`) : 8 Mo, 30 pages traitées, 120 000 caractères,
+    60 s depuis la mise en file, réponse lue jusqu'à 8 Mo, deux appels à la fois et huit en
+    attente, aucune redirection suivie, HTTPS obligatoire. Le texte rendu est nettoyé et remis au
+    modèle comme contenu non fiable ; le journal ne garde jamais le corps d'une réponse.
+  - Le serveur garde ouverte 90 s, au lieu des 10 s de Bun, la requête qui joint un fichier quand
+    l'OCR est posé. `/api/capabilities` annonce `pdfOcr`, et la tuile d'un PDF en cours d'envoi dit
+    alors « Envoi et lecture… ».
+  - Deux nouveaux refus : l'OCR n'a pas abouti (502), ou n'a trouvé aucun texte (422).
+  - Limite : le texte lu n'est gardé qu'en mémoire. Après un redémarrage, ou sur un autre réplica,
+    le premier tour qui relit le PDF le renvoie à l'OCR.
+  - Non vérifié contre le vrai service, faute de clé : la forme de la réponse, la base de `index`,
+    la disponibilité de `/v1/ocr` sur l'adresse européenne, la taille maximale, le prix et la
+    rétention de Mistral (voir le guide du RSSI).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
