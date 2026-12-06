@@ -12,7 +12,6 @@ import type { UserPreferencesStore } from "./user-preferences";
 const preferencesPatch = z
   .strictObject({
     messageListEmphasis: z.enum(["agent", "thread"]).optional(),
-    selfHostBannerDismissed: z.boolean().optional(),
     // Escouade (#84) : la bulle de la première carte, vue. Seulement vrai : on ne la remet pas.
     approvalCardExplained: z.literal(true).optional(),
     narration: z.enum(["on", "off"]).optional(),
@@ -49,7 +48,7 @@ export function userPreferencesRoutes(
     if (!parsed.success) {
       return context.json(
         {
-          error: `Choose agent or thread for message list emphasis, true or false for the self-host banner, on or off for narration or check-ins, or one of these skins: ${SKIN_IDS.join(", ")}.`,
+          error: `Choose agent or thread for message list emphasis, on or off for narration or check-ins, or one of these skins: ${SKIN_IDS.join(", ")}.`,
         },
         400,
       );

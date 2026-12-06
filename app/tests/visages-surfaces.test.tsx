@@ -204,7 +204,6 @@ describe("barre latérale", () => {
     const client = newClient();
     client.setQueryData(deploymentKeys.capabilities(), {
       generativeUi: true,
-      selfHostBanner: false,
       localEvaluation: false,
       edition: "team",
     });
@@ -217,7 +216,6 @@ describe("barre latérale", () => {
     });
     client.setQueryData(userPreferencesQueryOptions("maya").queryKey, {
       messageListEmphasis: "thread",
-      selfHostBannerDismissed: true,
       approvalCardExplained: true,
       narration: null,
       skin: "openbot",
@@ -531,7 +529,6 @@ test("la présentation d'une conversation vide porte le béret du chef d'équipe
   const client = newClient();
   client.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: false,
     edition: "personal",
   });

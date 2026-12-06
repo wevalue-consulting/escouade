@@ -117,7 +117,6 @@ const NAMED_IN_SOURCE: Record<string, [lines: number, reason: string]> = {
   // L'application mobile, retirée par #21.
   "components/settings/devices.tsx": [2, "l'application mobile"],
   // L'offre d'hébergement de l'amont, et sa marque.
-  "components/layout/self-host-banner.tsx": [3, "l'offre de l'amont"],
   "components/edition/brand-name.tsx": [1, "la marque de l'amont"],
   // Pour qui lit la console, pas pour la personne.
   "lib/copilot/stopped-turn.ts": [1, "un message de console"],

@@ -146,14 +146,16 @@ Décidé par Félix le 03/12 (#9), en trois lots :
   le seul mode, `THREAD_STORE=intelligence` refuse de démarrer, et les variables `INTELLIGENCE_*`,
   `CPK_INTELLIGENCE_*`, `COPILOTKIT_LICENSE_TOKEN` et `OPENBOT_LEARNING_*` ne sont plus lues : le
   test de A démarre aussi le serveur avec elles, pointées vers CopilotKit. Partis : le client
-  Intelligence, la vérification de licence, la bannière côté serveur (l'app ne l'affiche plus), la
+  Intelligence, la vérification de licence, la bannière côté serveur (l'app ne l'affiche plus ; #106
+  retire ensuite son composant, son champ de `/api/capabilities` et sa préférence), la
   ligne Intelligence de la checklist, la passerelle WebSocket du navigateur, Learning (serveur, app,
   scripts), la recopie des mémoires vers Intelligence. L'app masque les entrées qui menaient à un
   enregistrement, qui n'a plus de destination. Restent pour #32 : le schéma `learning_*`, les
   colonnes `intelligence_*` de `personal_memories`, et la table `intelligence_channel_mappings`, qui
   sert encore de lien entre un canal et sa conversation et devra être renommée plutôt que supprimée.
-  Restent aussi les noms hérités de l'interface du client (`IntelligenceLike`,
-  `routineIntelligence`), et le code de l'application de bureau (voir l'élagage ci-dessus).
+  Les noms hérités de l'interface du client (`IntelligenceLike`, `routineIntelligence`) sont
+  renommés par #106 (`ThreadPlatform`, `threadPlatform`). Reste le code de l'application de bureau
+  (voir l'élagage ci-dessus).
 - **C (#32)** : le Recorder sans Learning, et les migrations qui retirent les tables d'Intelligence.
   - `0092_channel_threads` renomme `intelligence_channel_mappings` en `channel_threads`, avec ses
     clés et son index, sans toucher à ses lignes.

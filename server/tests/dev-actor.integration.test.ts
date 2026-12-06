@@ -93,7 +93,7 @@ describe("development actor persistence", () => {
         await transaction
           .update(users)
           .set({
-            preferences: { selfHostBannerDismissed: true },
+            preferences: { approvalCardExplained: true },
             onboardingCompletedAt: new Date("2026-01-01"),
           })
           .where(eq(users.id, DEV_ACTOR.id));
@@ -110,7 +110,7 @@ describe("development actor persistence", () => {
         expect(user).toMatchObject({
           id: DEV_ACTOR.id,
           email: DEV_ACTOR.email,
-          preferences: { selfHostBannerDismissed: true, profileNameSet: true },
+          preferences: { approvalCardExplained: true, profileNameSet: true },
           onboardingCompletedAt: new Date("2026-01-01"),
         });
         // Even deliberately choosing the old placeholder counts as completing the prompt.

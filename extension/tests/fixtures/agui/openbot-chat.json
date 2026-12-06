@@ -804,7 +804,7 @@
       "params": { "requestId": "81494.49" },
       "tEnd": 285.297,
       "result": {
-        "body": "{\"preferences\":{\"messageListEmphasis\":\"thread\",\"selfHostBannerDismissed\":false}}",
+        "body": "{\"preferences\":{\"messageListEmphasis\":\"thread\"}}",
         "base64Encoded": false
       }
     },
@@ -839,7 +839,7 @@
       "params": { "requestId": "81494.52" },
       "tEnd": 285.337,
       "result": {
-        "body": "{\"mode\":\"intelligence\",\"durableHistory\":true,\"generativeUi\":true,\"selfHostBanner\":false,\"transcription\":false,\"voice\":false,\"authProviders\":[],\"ssoConfigured\":false,\"ssoRequired\":false}",
+        "body": "{\"mode\":\"intelligence\",\"durableHistory\":true,\"generativeUi\":true,\"transcription\":false,\"voice\":false,\"authProviders\":[],\"ssoConfigured\":false,\"ssoRequired\":false}",
         "base64Encoded": false
       }
     },

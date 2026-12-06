@@ -192,7 +192,6 @@ function draw(edition?: "team" | "personal") {
   if (edition)
     queryClient.setQueryData(deploymentKeys.capabilities(), {
       generativeUi: true,
-      selfHostBanner: false,
       localEvaluation: false,
       edition,
     });

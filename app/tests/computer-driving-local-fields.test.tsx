@@ -78,7 +78,6 @@ beforeAll(() => {
       return Response.json({
         preferences: {
           messageListEmphasis: "thread",
-          selfHostBannerDismissed: false,
           approvalCardExplained: false,
           narration: "off",
         },

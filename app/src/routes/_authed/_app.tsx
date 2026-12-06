@@ -1,7 +1,6 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { ColleagueAnnouncer } from "@/components/agents/colleague-announcer";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
-import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { SidebarInset } from "@/components/ui/sidebar";
@@ -38,7 +37,6 @@ function RouteComponent() {
       <AppSidebar />
       <SidebarInset className="min-h-0 overflow-hidden">
         <UpdateBanner />
-        <SelfHostBanner />
         <Outlet />
       </SidebarInset>
       {/* Escouade (#86) : la seule région qui annonce « attend votre validation ». */}

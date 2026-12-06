@@ -99,7 +99,6 @@ function api(role: "admin" | "user") {
     "/api/settings/preferences": {
       preferences: {
         messageListEmphasis: "thread",
-        selfHostBannerDismissed: true,
         approvalCardExplained: false,
       },
     },

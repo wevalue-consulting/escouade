@@ -117,7 +117,6 @@ async function renderAs(edition: "team" | "personal", rows = ROWS) {
   });
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: edition === "personal",
     edition,
   });

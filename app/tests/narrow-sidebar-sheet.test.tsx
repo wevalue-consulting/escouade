@@ -105,7 +105,6 @@ function renderNarrowApp(start = "/channel/models") {
   // The personal edition, as on the Windows install.
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: true,
     edition: "personal",
   });
@@ -118,7 +117,6 @@ function renderNarrowApp(start = "/channel/models") {
   });
   queryClient.setQueryData(userPreferencesQueryOptions("dana").queryKey, {
     messageListEmphasis: "thread",
-    selfHostBannerDismissed: true,
     approvalCardExplained: false,
     narration: null,
     skin: "openbot",

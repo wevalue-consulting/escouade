@@ -4,61 +4,68 @@ import {
   isThreadBusy,
   keepLease,
   LockLapsedError,
+  ThreadBusyError,
+  ThreadLockLostError,
 } from "../src/lease";
 
-function platformError(status: number): Error {
-  const error = new Error(`Intelligence platform error ${status}`);
-  error.name = "PlatformRequestError";
-  (error as Error & { status?: number }).status = status;
-  return error;
+/** Another error carrying a status, as an HTTP client or an outage raises it. */
+function statusError(status: number): Error {
+  return Object.assign(new Error(`status ${status}`), { status });
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/*
+ * Escouade (#106) : la plateforme locale refuse le verrou par `ThreadBusyError` (à la prise) et
+ * `ThreadLockLostError` (au renouvellement). L'erreur `PlatformRequestError` du client d'Intelligence
+ * n'est plus levée par rien, et n'est plus reconnue.
+ */
 describe("isLockConflict", () => {
-  test("only the platform's 409 is a lock that belongs to somebody else", () => {
-    expect(isLockConflict(platformError(409))).toBe(true);
-    for (const status of [401, 404, 500, 503])
-      expect(isLockConflict(platformError(status))).toBe(false);
+  test("a lost lock, or one another run holds, belongs to somebody else", () => {
+    expect(isLockConflict(new ThreadLockLostError("t"))).toBe(true);
+    expect(isLockConflict(new ThreadBusyError("t"))).toBe(true);
+  });
+
+  test("nothing else is: another status, a network failure, the old Intelligence error", () => {
+    for (const status of [401, 404, 409, 500, 503])
+      expect(isLockConflict(statusError(status))).toBe(false);
     expect(isLockConflict(new TypeError("fetch failed"))).toBe(false);
-    // The status alone is not enough: an unrelated error carrying 409 is not the platform's answer.
-    expect(isLockConflict(Object.assign(new Error("x"), { status: 409 }))).toBe(
-      false,
-    );
+    // Same name, same status, another class: the name alone is not enough.
+    expect(
+      isLockConflict(
+        Object.assign(new Error("x"), {
+          name: "ThreadLockLostError",
+          status: 409,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isLockConflict(
+        Object.assign(
+          new Error(
+            "Intelligence platform error 409: THREAD_LOCK_RENEWAL_FAILED",
+          ),
+          { name: "PlatformRequestError", status: 409 },
+        ),
+      ),
+    ).toBe(false);
     expect(isLockConflict(undefined)).toBe(false);
   });
 });
 
 describe("isThreadBusy", () => {
-  /** What the runtime's client raises for Intelligence's answer, body and all. */
-  const refused = (code: string, retryable: boolean) =>
-    Object.assign(
-      platformError(409),
-      {
-        message: `Intelligence platform error 409: ${JSON.stringify({
-          error: {
-            code,
-            message: "Thread is already locked by another runner.",
-            category: "conflict",
-            retryable,
-          },
-          requestId: "9f62408a-71cc-49fb-9f43-0160cc8394db",
-        })}`,
-      },
-      { retryable },
-    );
-
-  test("a lock refused because another run holds it, marked retryable, is busy", () => {
-    expect(isThreadBusy(refused("THREAD_LOCK_FAILED", true))).toBe(true);
+  test("a lock refused because another run holds it is busy", () => {
+    expect(isThreadBusy(new ThreadBusyError("t"))).toBe(true);
   });
 
-  test("anything else is not: not retryable, a lost renewal, another status", () => {
-    expect(isThreadBusy(refused("THREAD_LOCK_FAILED", false))).toBe(false);
-    expect(isThreadBusy(refused("THREAD_LOCK_RENEWAL_FAILED", true))).toBe(
-      false,
-    );
-    expect(isThreadBusy(platformError(409))).toBe(false);
+  test("anything else is not: a lost renewal, another status, another class of the same name", () => {
+    expect(isThreadBusy(new ThreadLockLostError("t"))).toBe(false);
+    expect(isThreadBusy(statusError(409))).toBe(false);
     expect(isThreadBusy(new TypeError("fetch failed"))).toBe(false);
+    // `agents/handoff-delivery.ts` has its own ThreadBusyError, which says something else.
+    expect(
+      isThreadBusy(Object.assign(new Error("x"), { name: "ThreadBusyError" })),
+    ).toBe(false);
   });
 });
 
@@ -89,7 +96,7 @@ describe("keepLease", () => {
     keepLease({
       renew: async () => {
         renewals += 1;
-        throw platformError(409);
+        throw new ThreadLockLostError("t");
       },
       everyMs: 2,
       lifetimeMs: 60_000,
@@ -106,7 +113,7 @@ describe("keepLease", () => {
     const lease = keepLease({
       renew: async () => {
         renewals += 1;
-        throw renewals % 2 ? new TypeError("fetch failed") : platformError(503);
+        throw renewals % 2 ? new TypeError("fetch failed") : statusError(503);
       },
       everyMs: 2,
       lifetimeMs: 60_000,
@@ -130,7 +137,7 @@ describe("keepLease", () => {
       renew: async () => {
         renewals += 1;
         clock += 10;
-        throw platformError(503);
+        throw statusError(503);
       },
       everyMs: 1,
       lifetimeMs: 35,
@@ -153,7 +160,7 @@ describe("keepLease", () => {
       renew: async () => {
         renewals += 1;
         clock += 10;
-        throw platformError(503);
+        throw statusError(503);
       },
       everyMs: 10,
       lifetimeMs: 35,
