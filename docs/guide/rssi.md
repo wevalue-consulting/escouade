@@ -710,11 +710,13 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   huit, pas dans les seize places de la file (#317). Pour tout le serveur, 32 PDF au plus attendent
   derrière le premier de leur voie, toutes personnes confondues (#350) ; au-delà, la personne est
   invitée à réessayer. Le premier PDF d'une personne n'y compte pas, et n'est donc jamais refusé par
-  ce plafond. Chacun de ces PDF est tenu en mémoire, 8 Mo au plus : 256 Mo au pire, au lieu de
-  1 Go sans ce plafond (les dix-huit premiers PDF de la file, deux en lecture et seize en attente,
-  suivis chacun de sept PDF de leur voie). Il vaut pour les PDF joints à une conversation, pour
-  ceux que ses tours relisent, et pour ceux que lisent les connecteurs (Microsoft 365, Fichiers, la
-  messagerie). Un tour relit ses PDF un par un, et huit au plus quand leur
+  ce plafond. Chaque PDF qui attend est tenu en mémoire, 8 Mo au plus. Le pire cas compte aussi le
+  premier PDF de chaque voie (#404) : dix-huit au plus, deux en lecture et seize en attente, et
+  derrière eux trente-deux PDF avec ce plafond, cent vingt-six sans lui (sept par voie). Soit
+  18 + 32 = 50 PDF, **400 Mo au pire**, au lieu de 18 + 126 = 144 PDF, 1 152 Mo, sans ce plafond.
+  Ce plafond vaut pour les PDF joints à une conversation, pour ceux que ses tours relisent, et pour
+  ceux que lisent les connecteurs (Microsoft 365, Fichiers, la messagerie). Un tour relit ses PDF
+  un par un, et huit au plus quand leur
   texte n'est plus en mémoire (après un redémarrage) : les suivants deviennent une note pour ce tour,
   et seront relus au tour d'après.
   Mesure sur un poste de développement : une bombe de décompression de 1 Go est tuée en 0,3 seconde.

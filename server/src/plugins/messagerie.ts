@@ -1229,7 +1229,7 @@ type Analyse = {
  *   une demande de la source ; 0,2 s par lecture pour un aller-retour de 10 ms avec le serveur,
  *   0,75 s pour 50 ms ;
  * - en flux par morceaux de 64 Ko, la taille d'imapflow : 46, 48 et 49 Mo, et 57, 51 et 48 Mo, soit
- *   13 à 24 Mo de moins ; mais 147 à 151 demandes, 2,1 s pour 10 ms et 8,7 s pour 50 ms ;
+ *   13 à 23 Mo de moins ; mais 147 à 151 demandes, 2,1 s pour 10 ms et 8,7 s pour 50 ms ;
  * - par morceaux de 256 Ko : 52, 53 et 48 Mo, et 61, 57 et 52 Mo ; 38 demandes, 0,65 et 2,7 s ;
  * - par morceaux de 1 Mo, LE CHOIX ({@link MORCEAU_IMAP}) : 54, 55 et 56 Mo, et 62, 58 et 56 Mo,
  *   soit 6 à 15 Mo de moins par lecture, 24 à 60 Mo pour les quatre places de la file ; 10
