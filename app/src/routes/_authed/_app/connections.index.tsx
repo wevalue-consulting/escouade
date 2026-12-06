@@ -276,6 +276,62 @@ export function authorizationNoticeFor(
   return keyedLookup(PERSONAL_AUTHORIZATION_NOTICES, authorized) ?? team;
 }
 
+/**
+ * Escouade (#74, #313) : le fournisseur a rendu un compte qui n'est pas à l'adresse de la personne
+ * (`account-check.ts` côté serveur). Le code nomme le fournisseur chez qui vit ce compte, parce que
+ * c'est là qu'il faut agir : Google, Notion, ou le fournisseur d'identité de l'administration pour
+ * Docs et Fichiers. `other-account` seul ne nomme personne. La phrase donne les deux causes : une
+ * autre personne restée connectée chez ce fournisseur dans ce navigateur, ou son propre compte ouvert
+ * à une autre adresse (un alias, un compte personnel), que la comparaison refuse aussi.
+ *
+ * Comme {@link AUTHORIZATION_NOTICES} : une liste fermée de codes, lue par `keyedLookup` ; un code
+ * inconnu ne dessine rien, et jamais un mot de l'adresse n'est affiché. Chaque phrase est écrite au
+ * moment où la page la dessine, dans la langue de l'interface à ce moment ({@link
+ * otherAccountNoticeFor}).
+ */
+const OTHER_ACCOUNT_NOTICES: ReadonlyMap<string, () => string> = new Map([
+  [
+    "other-account-google",
+    () =>
+      t(
+        `Ce compte Google n’est pas à votre adresse dans ${PRODUCT} : rien n’a été enregistré. Soit une autre personne est restée connectée à Google dans ce navigateur : déconnectez son compte chez Google, puis connectez de nouveau l’application. Soit c’est votre compte Google, mais à une autre adresse (un compte personnel, ou un compte dont votre adresse n’est qu’un alias) : connectez le compte Google qui porte votre adresse dans ${PRODUCT}, ou demandez à l’administrateur.`,
+        `That Google account isn't at your ${PRODUCT} address, so nothing was saved. Either someone else is still signed in to Google in this browser: sign their account out at Google, then connect the app again. Or it's your own Google account under another address (a personal account, or one your address is only an alias of): connect the Google account at your ${PRODUCT} address, or ask an admin.`,
+      ),
+  ],
+  [
+    "other-account-notion",
+    () =>
+      t(
+        `Ce compte Notion n’est pas à votre adresse dans ${PRODUCT} : rien n’a été enregistré. Soit une autre personne est restée connectée à Notion dans ce navigateur : déconnectez son compte chez Notion, puis connectez de nouveau l’application. Soit c’est votre compte Notion, mais à une autre adresse (un compte personnel, par exemple) : connectez le compte Notion qui porte votre adresse dans ${PRODUCT}, ou demandez à l’administrateur.`,
+        `That Notion account isn't at your ${PRODUCT} address, so nothing was saved. Either someone else is still signed in to Notion in this browser: sign their account out at Notion, then connect the app again. Or it's your own Notion account under another address (a personal account, for instance): connect the Notion account at your ${PRODUCT} address, or ask an admin.`,
+      ),
+  ],
+  [
+    "other-account-identity-provider",
+    () =>
+      t(
+        `Le compte rendu par votre fournisseur d’identité n’est pas à votre adresse dans ${PRODUCT} : rien n’a été enregistré. Soit une autre personne est restée connectée à ce fournisseur (ProConnect, par exemple) dans ce navigateur : déconnectez son compte, puis connectez de nouveau l’application. Soit c’est votre compte, mais à une autre adresse : demandez à l’administrateur.`,
+        `The account your identity provider returned isn't at your ${PRODUCT} address, so nothing was saved. Either someone else is still signed in to that provider (ProConnect, for instance) in this browser: sign their account out, then connect the app again. Or it's your own account under another address: ask an admin.`,
+      ),
+  ],
+  [
+    "other-account",
+    () =>
+      t(
+        `Ce compte n’est pas à votre adresse dans ${PRODUCT} : rien n’a été enregistré. Soit une autre personne est restée connectée chez le fournisseur de l’application dans ce navigateur : déconnectez son compte, puis connectez de nouveau l’application. Soit c’est votre compte, mais à une autre adresse (un alias, un compte personnel) : connectez celui qui porte votre adresse dans ${PRODUCT}, ou demandez à l’administrateur.`,
+        `That account isn't at your ${PRODUCT} address, so nothing was saved. Either someone else is still signed in at the app's provider in this browser: sign their account out, then connect the app again. Or it's your own account under another address (an alias, a personal account): connect the one at your ${PRODUCT} address, or ask an admin.`,
+      ),
+  ],
+]);
+
+/** La phrase pour un code de compte refusé que le retour a envoyé, ou null pour un code inconnu. */
+export function otherAccountNoticeFor(
+  outcome: string | undefined,
+): string | null {
+  if (!outcome) return null;
+  return keyedLookup(OTHER_ACCOUNT_NOTICES, outcome)?.() ?? null;
+}
+
 /** The same marks the admin connector list uses: these are the same vendors seen from your side. */
 const MARKS: ReadonlyMap<
   string,
@@ -411,6 +467,7 @@ function RouteComponent() {
     arrival.authorized,
     paths.edition,
   );
+  const otherAccountNotice = otherAccountNoticeFor(arrival.outcome);
   /*
    * Apps that need a key or an OAuth client typed first stay out of the personal grid until asked
    * for, or searched for by name. See `personalConnectionRows`.
@@ -486,15 +543,13 @@ function RouteComponent() {
         </p>
       ) : null}
       {/*
-       * Escouade (#74) : le fournisseur a rendu le compte d'une autre personne (`account-check.ts`
-       * côté serveur). Un code fixe, traduit ici ; jamais une phrase venue de l'adresse.
+       * Escouade (#74, #313) : le fournisseur a rendu un compte qui n'est pas à l'adresse de la
+       * personne (`account-check.ts` côté serveur). Un code fixe, traduit ici par
+       * {@link OTHER_ACCOUNT_NOTICES} ; jamais une phrase venue de l'adresse.
        */}
-      {arrival.outcome === "other-account" ? (
+      {otherAccountNotice ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {t(
-            "Ce compte n’est pas le vôtre : une autre personne est sans doute restée connectée dans ce navigateur. Rien n’a été enregistré. Déconnectez son compte (ProConnect, par exemple), puis connectez de nouveau l’application avec le vôtre.",
-            "That account isn't yours: someone else is probably still signed in in this browser. Nothing was saved. Sign their account out (ProConnect, for instance), then connect the app again with yours.",
-          )}
+          {otherAccountNotice}
         </p>
       ) : null}
       {notice ? (

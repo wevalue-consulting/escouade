@@ -1366,24 +1366,98 @@ le collègue IA peut la raccourcir. Sans invités, rien ne part chez personne : 
 texte long, comme ailleurs. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
 (message, événement, fichier, destinataires), jamais leur contenu.
 
-**Le compte rendu au retour du consentement (Docs, Google Drive, Notion).** Avant de ranger le
-jeton, Escouade demande au fournisseur à qui est le compte, et le compare à l'adresse de la personne
-dans Escouade, sans tenir compte de la casse : Docs par `users/me/` (que `EXTERNAL_API` ouvre par
-défaut : `get_me`), Google Drive par `about.get` (le scope `drive.readonly` suffit), Notion par
-l'outil `notion-get-self` de son serveur MCP. Rien à poser de plus. Un autre compte, ou un
-fournisseur qui ne répond pas, fait refuser la connexion : rien n'est rangé, le registre l'inscrit
-(`mcp.account_refused`, parmi les refus), et la personne lit qu'une autre session est sans doute
-restée ouverte dans ce navigateur. Limites :
+**Le compte rendu au retour du consentement (Docs, Fichiers, Google Drive, Notion).** Avant de
+ranger le jeton, Escouade demande au fournisseur à qui est le compte, et le compare à l'adresse de la
+personne dans Escouade, sans tenir compte de la casse : Docs et Fichiers par `users/me/` (que
+`EXTERNAL_API` ouvre par défaut : `get_me`), Google Drive par `about.get` (le scope `drive.readonly`
+suffit), Notion par l'outil `notion-get-self` de son serveur MCP. Rien à poser de plus. Un autre
+compte, ou un fournisseur qui ne répond pas, fait refuser la connexion : rien n'est rangé, et le
+registre l'inscrit (`mcp.account_refused`, parmi les refus). Pour un autre compte, la personne lit
+chez qui il est (Google, Notion, ou son fournisseur d'identité pour Docs et Fichiers) et les deux
+causes possibles : une autre personne restée connectée chez ce fournisseur dans ce navigateur, ou
+son propre compte ouvert à une autre adresse (un alias, un compte personnel).
 
-- Pour Docs, la personne doit s'être connectée une fois à Docs lui-même : Docs ne crée pas de compte
-  depuis l'API externe. Sinon Docs refuse son jeton, et la connexion est refusée.
+**Le jeton refusé est révoqué chez le fournisseur**, après la réponse : la personne n'attend pas la
+révocation, et son issue ne change pas le refus. Google Drive à `oauth2.googleapis.com/revoke`,
+Notion au point de révocation que publie son serveur d'autorisation, Docs et Fichiers à
+`LASUITE_OIDC_REVOCATION_URL` si elle est posée. Le registre dit ce qu'il en est advenu :
+`mcp.refused_grant_revoked`, ou `mcp.refused_grant_left_live` avec la raison (`status_400`,
+`timeout`, `no_revocation_url`…), que la page du registre dit « Non abouti » et montre dans sa vue
+« Sans suite ». Le détail est dans le
+[guide du RSSI](rssi.md#ce-quun-collègue-ia-peut-faire).
+
+Limites :
+
+- Pour Docs et Fichiers, la personne doit s'être connectée une fois à l'application elle-même : elle
+  ne crée pas de compte depuis l'API externe. Sinon elle refuse son jeton, et la connexion est
+  refusée.
 - Google Drive et Notion ne donnent que l'adresse du compte, sans ses alias. Une personne qui connecte
   un compte Google ou Notion ouvert à une autre adresse que celle d'Escouade (un compte personnel,
   ou un alias) est refusée. Pour Notion, un compte sans adresse aussi.
+- La lecture du compte Notion tient en 15 secondes au plus, poignée de main MCP comprise : un serveur
+  de Notion muet fait refuser la connexion au bout de ce délai.
 - Microsoft 365 n'est pas vérifié, par décision : seul `GET /me` dirait le compte sans refuser à tort
   un alias ou un nom principal (UPN), et il demande la permission `User.Read`, qu'il faudrait
   consentir de nouveau sur chaque annuaire.
-- Le jeton refusé n'est pas révoqué chez le fournisseur : il y expire à sa date.
+- Sans `LASUITE_OIDC_REVOCATION_URL`, le jeton refusé de Docs ou de Fichiers n'est pas révoqué : il
+  expire à sa date chez le fournisseur d'identité.
+- Chez Google, révoquer retire tout l'accès que ce compte Google avait donné au projet Google
+  d'Escouade, pas seulement ce jeton : c'est ce que documente Google (« Token revocation »). Si le
+  compte refusé est celui d'une autre personne d'Escouade qui a connecté Google Drive (la session
+  d'Alice restée ouverte sur le poste de Bruno), la connexion d'Alice cesse donc de marcher : elle
+  connecte de nouveau Google Drive.
+
+## Brancher Google Drive
+
+**Disponible en test.** Un collègue IA cherche et lit les fichiers du Google Drive de la personne qui
+lui parle, avec son compte Google et ses droits. Escouade appelle l'API REST de Drive
+(`www.googleapis.com/drive/v3`), pas le serveur MCP de Google, réservé aux projets inscrits à son
+programme de préversion. Ouvert sur décision d'un administrateur, avec le compte de chaque personne.
+
+**Ce qu'il faut.** Un projet Google Cloud de l'administration, où vous posez trois choses :
+
+1. L'API Google Drive activée (`drive.googleapis.com`), et elle seule.
+2. L'écran de consentement OAuth, avec un seul scope : `https://www.googleapis.com/auth/drive.readonly`.
+   Tant que l'application est en mode « Test », seuls les comptes listés comme testeurs peuvent
+   consentir.
+3. Un client OAuth de type « Application Web », avec l'URI de redirection
+   `<OPENBOT_PUBLIC_URL>/api/plugins/oauth/callback`, au caractère près.
+
+Puis, dans **Administration → Plugins → Google Drive** : activer Google Drive, coller l'identifiant
+et le secret du client, et accorder les outils voulus aux collègues IA (**Donner des outils…**). La
+page affiche l'URI de redirection exacte à déclarer.
+
+**Le scope.** `drive.readonly`, seul : Google refuse toute écriture avant Escouade. Pas de `openid`,
+d'`email` ni de `userinfo.email` : un scope de plus obligerait chaque personne à consentir de nouveau.
+Escouade demande un accès hors ligne (`access_type=offline`, `prompt=consent`) pour recevoir un jeton
+de rafraîchissement, chiffré dans le coffre du déploiement et jamais montré au modèle.
+
+**Ce que le collègue IA lit** : chercher des fichiers par leur nom et leur texte (`search_files`),
+lister les plus récents (`list_recent_files`), lire la fiche d'un fichier (`get_file_metadata` :
+nom, type, taille, propriétaire, date, lien) et lire son texte (`read_file_content`). Un Google
+Docs, Sheets ou Slides est exporté en texte (en CSV pour Sheets) ; un fichier texte est lu tel quel.
+Un PDF, une image ou un document bureautique n'est pas lu : le collègue IA donne son nom, son type et
+son lien. Les drives partagés sont compris. Le registre inscrit chaque appel avec les identifiants
+des fichiers, jamais leur contenu.
+**Ce qu'il ne fait pas** : créer, copier, modifier, partager ou supprimer un fichier.
+
+**Le compte vérifié.** Au retour du consentement, Escouade lit l'adresse du compte Google
+(`about.get`, champ `user.emailAddress`, avec le scope `drive.readonly` déjà accordé, sans suivre de
+redirection) et la compare à celle de la personne dans Escouade. Un autre compte est refusé, rien
+n'est rangé, et le jeton refusé est révoqué chez Google (voir plus haut).
+
+**Limites connues.**
+
+- Google ne donne que l'adresse principale du compte, jamais ses alias. Une personne dont l'adresse
+  dans Escouade est un alias de son compte Google, ou qui connecte un compte Google à une autre
+  adresse (un compte personnel), est refusée.
+- Une personne ne peut pas encore déconnecter Google Drive elle-même depuis Escouade, et retirer le
+  connecteur efface les jetons du coffre sans les révoquer chez Google : la personne retire l'accès
+  dans son compte Google (« Applications tierces ayant accès à votre compte »). Seul le jeton d'un
+  consentement refusé est révoqué par Escouade.
+- Un fichier de plus de 20 000 caractères est coupé, et le collègue IA le dit.
+- Pas essayé contre le vrai Google dans ce dépôt : la vérification du compte et la révocation le sont
+  contre un Google simulé.
 
 ## Brancher la messagerie (IMAP et SMTP)
 

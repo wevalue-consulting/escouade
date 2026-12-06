@@ -95,6 +95,12 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
    * had been.
    */
   "component.function_failed",
+  /*
+   * Escouade (#313) : le jeton d'un consentement refusé que la révocation n'a pas retiré chez le
+   * fournisseur (échec, ou pas de point de révocation). Le refus a tenu, mais la révocation n'a pas
+   * eu lieu : « Autorisé » dirait que le jeton n'est plus valable.
+   */
+  "mcp.refused_grant_left_live",
 ] as const;
 
 /**

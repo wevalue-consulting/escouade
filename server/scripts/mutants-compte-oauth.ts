@@ -5,6 +5,8 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 /**
  * #74 : au retour d'un consentement, le compte rendu par le fournisseur doit être celui de la personne
  * d'Escouade. Chaque mutant enfreint une règle de cette vérification ; une suite au moins doit rougir.
+ * #313 y ajoute ses suites : la révocation du jeton refusé, la phrase qui nomme le fournisseur, le délai
+ * de la lecture Notion et la section Google Drive du guide.
  *
  * `TEST_DATABASE_URL=… bun server/scripts/mutants-compte-oauth.ts` depuis la racine (des numéros en
  * arguments pour n'en jouer que certains).
@@ -14,6 +16,7 @@ const ROUTE_SUITE = "server/tests/oauth-callback-account.test.ts";
 const STORE_SUITE = "server/tests/oauth-account-refused.integration.test.ts";
 const APP_SUITE = "app/tests/connected-accounts-oneshot-params.test.tsx";
 const OUTCOME_SUITE = "app/tests/audit-outcome.test.ts";
+const CATALOGUE_SUITE = "server/tests/plugin-catalogue.test.ts";
 
 const NEEDS_DATABASE = new Set([STORE_SUITE]);
 
@@ -27,6 +30,7 @@ const CATALOGUE = "server/src/plugins/catalogue.ts";
 const STORE = "server/src/plugins/plugin-store/connections.ts";
 const SCREEN = "app/src/routes/_authed/_app/connections.index.tsx";
 const OUTCOME = "app/src/lib/audit/outcome.ts";
+const GUIDE = "docs/guide/administrateurs.md";
 
 const MUTANTS: Mutant[] = [
   {
@@ -153,8 +157,8 @@ const MUTANTS: Mutant[] = [
     name: "la page ne dit pas quoi faire quand le compte n'est pas le sien",
     group: "app",
     file: SCREEN,
-    from: '      {arrival.outcome === "other-account" ? (',
-    to: '      {arrival.outcome === "autre-compte" ? (',
+    from: "  return keyedLookup(OTHER_ACCOUNT_NOTICES, outcome)?.() ?? null;",
+    to: "  return null;",
     suites: [APP_SUITE],
   },
   {
@@ -164,6 +168,95 @@ const MUTANTS: Mutant[] = [
     from: '  "mcp.account_refused",\n] as const;',
     to: "] as const;",
     suites: [OUTCOME_SUITE],
+  },
+  // #313 : les suites de la PR 309.
+  {
+    name: "#313 : le retour nomme le même fournisseur pour tous les connecteurs",
+    group: "retour",
+    file: CHECK,
+    from: '  ["google-drive", "other-account-google"],',
+    to: '  ["google-drive", "other-account-identity-provider"],',
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#313 : la page cite ProConnect pour Google",
+    group: "app",
+    file: SCREEN,
+    from: "Soit une autre personne est restée connectée à Google dans ce navigateur",
+    to: "Soit une autre personne est restée connectée à ProConnect dans ce navigateur",
+    suites: [APP_SUITE],
+  },
+  {
+    name: "#313 : le jeton refusé n'est pas révoqué",
+    group: "révocation",
+    file: CALLBACK,
+    from: "            revokeAfterResponse(store, {",
+    to: "            void ({",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#313 : la redirection attend la révocation",
+    group: "révocation",
+    file: CALLBACK,
+    from: "            revokeAfterResponse(store, {",
+    to: "            await store.revokeRefusedGrant({",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#313 : un registre qui n'inscrit pas le refus laisse le jeton valable",
+    group: "révocation",
+    file: CALLBACK,
+    from: "          } finally {\n            revokeAfterResponse(store, {",
+    to: "          } finally {\n          }\n          {\n            revokeAfterResponse(store, {",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#313 : la révocation de Docs ignore LASUITE_OIDC_REVOCATION_URL",
+    group: "révocation",
+    file: CHECK,
+    from: "    return laSuiteFor(environment)?.revocationUrl ?? null;",
+    to: "    return null;",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#313 : le secret du client part chez Google",
+    group: "révocation",
+    file: CATALOGUE,
+    from: "      revokeTokenOnly: true,\n",
+    to: "",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#313 : un jeton resté valable est inscrit comme révoqué",
+    group: "révocation",
+    file: STORE,
+    from: '          : "mcp.refused_grant_left_live",',
+    to: '          : "mcp.refused_grant_revoked",',
+    suites: [STORE_SUITE],
+  },
+  {
+    name: "#313 : la page du registre dit « Autorisé » pour un jeton resté valable",
+    group: "app",
+    file: OUTCOME,
+    from: '  "mcp.refused_grant_left_live",\n] as const;',
+    to: "] as const;",
+    suites: [OUTCOME_SUITE],
+  },
+  {
+    name: "#313 : le délai de la lecture Notion ne borne que l'appel de l'outil",
+    group: "fournisseurs",
+    file: MCP,
+    from: '  deadline?.addEventListener("abort", giveUp, { once: true });\n',
+    to: "",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#313 : le guide des administrateurs n'a pas de section Google Drive",
+    group: "guide",
+    file: GUIDE,
+    from: "\n## Brancher Google Drive\n",
+    to: "\n## Google Drive\n",
+    suites: [CATALOGUE_SUITE],
   },
 ];
 

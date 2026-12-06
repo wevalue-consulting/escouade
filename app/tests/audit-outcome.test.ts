@@ -45,6 +45,16 @@ describe("what the trail says a row was", () => {
     );
   });
 
+  test("un jeton refusé laissé valable chez le fournisseur n'a pas été révoqué, et la vue le montre (#313)", () => {
+    // La révocation a échoué ou n'était pas possible : « Autorisé » dirait que le jeton n'est plus
+    // valable. Révoqué, il l'est.
+    expect(outcomeOf("mcp.refused_grant_left_live")).toBe("did-not-happen");
+    expect(eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES)).toContain(
+      "mcp.refused_grant_left_live",
+    );
+    expect(outcomeOf("mcp.refused_grant_revoked")).toBe("allowed");
+  });
+
   test("keeps the refusals that were already named", () => {
     for (const eventType of [
       "computer.action_refused",

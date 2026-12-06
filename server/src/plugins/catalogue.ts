@@ -125,6 +125,12 @@ export type CatalogueAuth =
        */
       revokeUrl?: string;
       /**
+       * Escouade (#313) : la révocation n'envoie que le jeton (`token`), sans indice ni client. Google
+       * ne documente que ce paramètre pour `oauth2.googleapis.com/revoke` : le secret du client n'y
+       * part pas. Absent, la révocation suit la RFC 7009 (jeton, indice, client), comme pour Docs.
+       */
+      revokeTokenOnly?: true;
+      /**
        * Les adresses portent le segment `{directory}`, remplacé à l'usage par l'annuaire que
        * l'exploitant a nommé (voir {@link oauthEndpointsFor}). Microsoft Entra : une inscription
        * « locataire unique » refuse `/common` (AADSTS50194), il faut l'adresse de l'annuaire.
@@ -776,6 +782,7 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
       authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
       tokenUrl: "https://oauth2.googleapis.com/token",
       revokeUrl: "https://oauth2.googleapis.com/revoke",
+      revokeTokenOnly: true,
       // Read-only, because nothing in this slice writes to anybody's Drive.
       scopes: Object.freeze(["https://www.googleapis.com/auth/drive.readonly"]),
       /*
@@ -810,6 +817,11 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     ]),
     docsUrl:
       "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    // Escouade (#313) : la section du guide des administrateurs, que `plugin-catalogue.test.ts` lit.
+    guide: Object.freeze({
+      page: "administrateurs" as const,
+      section: "Brancher Google Drive",
+    }),
   },
   {
     key: "notion",

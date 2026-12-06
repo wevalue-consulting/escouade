@@ -1165,20 +1165,24 @@ export type RevocationFailure =
  *
  * Ne lève jamais : une révocation qui échoue ne bloque pas ce qui l'a demandée (le retrait d'un
  * connecteur, le départ d'une personne), elle est inscrite au registre par l'appelant.
+ *
+ * Escouade (#313) : `tokenOnly` envoie le jeton seul, sans indice ni client, pour un fournisseur qui
+ * ne documente que lui (Google : `oauth2.googleapis.com/revoke`, voir `CatalogueAuth.revokeTokenOnly`).
  */
 export async function revokeTokenOverHttp(input: {
   revocationUrl: string;
   client: OAuthClient;
   token: string;
   tokenTypeHint: "refresh_token" | "access_token";
+  tokenOnly?: boolean;
 }): Promise<{ ok: true } | { ok: false; failure: RevocationFailure }> {
-  const params = new URLSearchParams({
-    token: input.token,
-    token_type_hint: input.tokenTypeHint,
-    client_id: input.client.clientId,
-  });
-  if (input.client.clientSecret) {
-    params.set("client_secret", input.client.clientSecret);
+  const params = new URLSearchParams({ token: input.token });
+  if (!input.tokenOnly) {
+    params.set("token_type_hint", input.tokenTypeHint);
+    params.set("client_id", input.client.clientId);
+    if (input.client.clientSecret) {
+      params.set("client_secret", input.client.clientSecret);
+    }
   }
   let response: Response;
   try {

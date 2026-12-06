@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { type CatalogueEntry, resolveServerUrl } from "./catalogue";
+import {
+  type CatalogueEntry,
+  laSuiteDriveFor,
+  laSuiteFor,
+  resolveServerUrl,
+} from "./catalogue";
 import { accountOfTool } from "./mcp";
 import { connectedAccountsUrlFor } from "./oauth";
+import {
+  type OAuthClient,
+  type RevocationFailure,
+  revokeTokenOverHttp,
+} from "./plugin-store/model";
 import { transportFor } from "./transport";
 
 /**
@@ -103,14 +113,118 @@ export async function accountRefusal(input: {
 }
 
 /**
- * Où le retour renvoie la personne quand le compte rendu n'est pas le sien : la page des connexions,
- * comme pour tout échec, avec son propre code (`?connected=other-account`), que l'app traduit en une
- * phrase qui dit quoi faire. Un code, jamais une phrase : rien de ce que l'adresse porte n'est
- * affiché tel quel.
+ * Escouade (#313) : le code du refus pour chaque connecteur vérifié. Il nomme le fournisseur chez qui
+ * vit le compte rendu, parce que c'est là que la personne doit agir : Google, Notion, ou le
+ * fournisseur d'identité de l'administration pour Docs et Fichiers (ProConnect, Keycloak). L'app a la
+ * même liste fermée et en tire sa phrase (`connections.index.tsx`) ; `other-account` seul reste pour
+ * une entrée vérifiée que cette liste ne nommerait pas encore, et `oauth-callback-account.test.ts`
+ * refuse qu'il y en ait une.
+ *
+ * Une `Map`, comme partout où la clé vient d'ailleurs : un objet répondrait `toString`.
  */
-export function otherAccountUrlFor(appUrl: string | undefined): string {
+const OTHER_ACCOUNT_CODES: ReadonlyMap<string, string> = new Map([
+  ["lasuite-docs", "other-account-identity-provider"],
+  ["lasuite-drive", "other-account-identity-provider"],
+  ["google-drive", "other-account-google"],
+  ["notion", "other-account-notion"],
+]);
+
+/** Le code de refus de ce connecteur (voir {@link OTHER_ACCOUNT_CODES}). */
+export function otherAccountCodeFor(serverId: string): string {
+  return OTHER_ACCOUNT_CODES.get(serverId) ?? "other-account";
+}
+
+/**
+ * Où le retour renvoie la personne quand le compte rendu n'est pas le sien : la page des connexions,
+ * comme pour tout échec, avec son propre code (`?connected=other-account-google`, par exemple), que
+ * l'app traduit en une phrase qui dit chez qui agir et quoi faire. Un code d'une liste fermée, jamais
+ * une phrase ni un nom venu de l'adresse : rien de ce que l'adresse porte n'est affiché tel quel.
+ */
+export function otherAccountUrlFor(
+  appUrl: string | undefined,
+  serverId: string,
+): string {
   return connectedAccountsUrlFor(appUrl, { failed: true }).replace(
     /connected=failed$/,
-    "connected=other-account",
+    `connected=${otherAccountCodeFor(serverId)}`,
   );
+}
+
+/**
+ * Escouade (#313) : ce qu'il advient, chez le fournisseur, du jeton d'un consentement refusé.
+ *
+ * `revoked` : le fournisseur a répondu 200 à la révocation (RFC 7009, 2.2 : il le rend aussi pour un
+ * jeton qu'il ne connaît plus). Sinon `why`, un mot pour le registre : l'échec de la révocation
+ * (`status_400`, `timeout`, `redirect`, `unreachable`), ou `no_revocation_url` quand ce fournisseur
+ * n'a pas de point de révocation connu d'Escouade (Docs et Fichiers sans
+ * `LASUITE_OIDC_REVOCATION_URL`). Jamais le jeton, le secret ni la réponse du fournisseur.
+ */
+export type RefusedGrantRevocation =
+  | { revoked: true }
+  | { revoked: false; why: RevocationFailure | "no_revocation_url" };
+
+/**
+ * Le point de révocation du fournisseur qui a délivré le jeton de cette entrée, ou null.
+ *
+ * - Docs et Fichiers : `LASUITE_OIDC_REVOCATION_URL`, sur l'hôte du point de jetons (vérifié par
+ *   `lasuite.ts`), lue avec la configuration de chacun, comme pour la révocation de #75.
+ * - Google Drive et Notion : l'adresse épinglée dans le catalogue (`revokeUrl`). Pour Google,
+ *   `oauth2.googleapis.com/revoke`, l'hôte de son point de jetons. Pour Notion, le
+ *   `revocation_endpoint` publié dans la description de son serveur d'autorisation (RFC 8414), qui
+ *   est l'adresse de son point de jetons.
+ */
+export function refusedGrantRevocationUrl(
+  entry: CatalogueEntry,
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  if (entry.auth.kind !== "user-oauth") return null;
+  if (entry.auth.issuer === "lasuite") {
+    return laSuiteFor(environment)?.revocationUrl ?? null;
+  }
+  if (entry.auth.issuer === "lasuite-drive") {
+    return laSuiteDriveFor(environment)?.revocationUrl ?? null;
+  }
+  return entry.auth.revokeUrl ?? null;
+}
+
+/**
+ * Escouade (#313) : révoquer chez le fournisseur le jeton d'un consentement refusé au retour.
+ *
+ * LE TROU QUE CELA FERME. Un compte refusé n'était rangé nulle part, mais le fournisseur gardait
+ * l'accès accordé valable jusqu'à son expiration (Notion : jusqu'à 180 jours pour un jeton de
+ * rafraîchissement), inscrit dans le compte qui avait consenti. Révoqué ici, il ne l'est plus.
+ *
+ * Le jeton de rafraîchissement, avec `token_type_hint=refresh_token` : la RFC 7009 (2.1) demande au
+ * fournisseur de retirer aussi les jetons d'accès du même accord. Google, lui, retire l'accès accordé
+ * à l'application par ce compte, et pas ce seul jeton : le guide du RSSI dit ce que cela coûte. Par
+ * {@link revokeTokenOverHttp}, la porte de la révocation de #75 : le `fetch` du serveur, l'adresse
+ * de la configuration ou du catalogue seule, aucune redirection suivie, 10 s au plus, seul un 200
+ * compte. Pour Google, le jeton seul (`revokeTokenOnly`).
+ *
+ * Ne lève jamais. Appelé après la réponse au navigateur (`oauth-callback.ts`) : la personne n'attend
+ * pas la révocation, et son issue ne change pas le refus.
+ */
+export async function revokeRefusedGrantAtVendor(input: {
+  entry: CatalogueEntry;
+  client: OAuthClient;
+  refreshToken: string;
+  environment?: Record<string, string | undefined>;
+}): Promise<RefusedGrantRevocation> {
+  const revocationUrl = refusedGrantRevocationUrl(
+    input.entry,
+    input.environment,
+  );
+  if (!revocationUrl) return { revoked: false, why: "no_revocation_url" };
+  const revoked = await revokeTokenOverHttp({
+    revocationUrl,
+    client: input.client,
+    token: input.refreshToken,
+    tokenTypeHint: "refresh_token",
+    tokenOnly:
+      input.entry.auth.kind === "user-oauth" &&
+      input.entry.auth.revokeTokenOnly === true,
+  });
+  return revoked.ok
+    ? { revoked: true }
+    : { revoked: false, why: revoked.failure };
 }

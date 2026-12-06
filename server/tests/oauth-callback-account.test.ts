@@ -7,9 +7,13 @@ import { Hono } from "hono";
 import type { AppVariables } from "../src/auth/guards";
 import {
   accountChecked,
+  otherAccountCodeFor,
   otherAccountUrlFor,
+  refusedGrantRevocationUrl,
+  revokeRefusedGrantAtVendor,
 } from "../src/plugins/account-check";
 import { CATALOGUE, catalogueEntry } from "../src/plugins/catalogue";
+import { accountOfTool } from "../src/plugins/mcp";
 import {
   bindingCookieName,
   connectedAccountsUrlFor,
@@ -33,7 +37,6 @@ import { notionPerson, notionSelfServer } from "./support/notion-self";
 const KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const APP = "https://app.example";
 const FAILED = `${APP}/connections?connected=failed`;
-const OTHER_ACCOUNT = `${APP}/connections?connected=other-account`;
 const ACCESS_TOKEN = "at-de-ce-consentement";
 
 const DOCS_ACCOUNT = "https://docs.example.test/external_api/v1.0/users/me/";
@@ -75,6 +78,24 @@ afterAll(async () => {
 type Recorded = { serverId: string; userId: string; refreshToken: string };
 type Refused = { serverId: string; userId: string; reason: string };
 type Asked = { url: string; authorization: string; redirect?: string };
+/** #313 : ce que le retour a demandé de révoquer, après sa réponse. */
+type Revocation = {
+  serverId: string;
+  userId: string;
+  refreshToken: string;
+  client: { clientId: string; clientSecret: string };
+};
+const CLIENT = { clientId: "escouade", clientSecret: "s" };
+
+/** #313 : le code de refus de chaque connecteur vérifié, qui nomme où vit le compte. */
+const OTHER_ACCOUNT_CODES: Record<string, string> = {
+  "lasuite-docs": "other-account-identity-provider",
+  "lasuite-drive": "other-account-identity-provider",
+  "google-drive": "other-account-google",
+  notion: "other-account-notion",
+};
+const otherAccountFor = (serverId: string) =>
+  `${APP}/connections?connected=${OTHER_ACCOUNT_CODES[serverId]}`;
 
 function signedIn(): MiddlewareHandler<{ Variables: AppVariables }> {
   return async (context, next) => {
@@ -87,16 +108,27 @@ function signedIn(): MiddlewareHandler<{ Variables: AppVariables }> {
   };
 }
 
-function app(input: {
-  recorded: Recorded[];
-  refused: Refused[];
+/** #313 : comment le magasin simulé répond à la révocation, et à l'inscription du refus. */
+type StoreBehaviour = {
   /** L'adresse de la personne d'Escouade dans `users`. */
   personEmail?: string | null;
-}) {
+  /** Ce que rend la révocation. Par défaut, une révocation qui aboutit tout de suite. */
+  revoke?: () => Promise<unknown>;
+  /** Le registre refuse d'inscrire le refus. */
+  refusalNotRecorded?: boolean;
+};
+
+function app(
+  input: {
+    recorded: Recorded[];
+    refused: Refused[];
+    revoked: Revocation[];
+  } & StoreBehaviour,
+) {
   const store = {
     brokerProvider: "composio" as const,
     serverAddress: async () => undefined,
-    oauthClientFor: async () => ({ clientId: "escouade", clientSecret: "s" }),
+    oauthClientFor: async () => CLIENT,
     recordConnection: async (connection: Recorded) => {
       input.recorded.push(connection);
     },
@@ -106,7 +138,12 @@ function app(input: {
         ? "Bruno@Ministere.example "
         : input.personEmail,
     recordAccountRefused: async (refusal: Refused) => {
+      if (input.refusalNotRecorded) throw new Error("registre indisponible");
       input.refused.push(refusal);
+    },
+    revokeRefusedGrant: (revocation: Revocation) => {
+      input.revoked.push(revocation);
+      return input.revoke?.() ?? Promise.resolve({ revoked: true });
     },
   };
   const routes = createPluginRoutes(
@@ -190,32 +227,48 @@ async function withVendor<T>(
   }
 }
 
-/** Bruno revient d'un consentement chez ce fournisseur : ce que le retour a rangé, refusé, demandé. */
+/**
+ * Bruno revient d'un consentement chez ce fournisseur : ce que le retour a rangé, refusé, demandé, et
+ * ce qu'il a demandé de révoquer (#313). La révocation part après la réponse : une microtâche plus
+ * loin, ce que `settled` laisse passer avant de rendre la liste.
+ */
 async function comeBack(
   serverId: string,
   vendor: Vendor,
-  person: { personEmail?: string | null } = {},
+  behaviour: StoreBehaviour = {},
 ): Promise<{
   location: string | null;
   asked: Asked[];
   recorded: Recorded[];
   refused: Refused[];
+  revoked: Revocation[];
 }> {
   const recorded: Recorded[] = [];
   const refused: Refused[] = [];
+  const revoked: Revocation[] = [];
   const state = await sealConnectState(
     { userId: "bruno", serverId, verifier: "v".repeat(43), binding: "b-1" },
     KEY,
   );
-  const route = app({ recorded, refused, ...person });
+  const route = app({ recorded, refused, revoked, ...behaviour });
   const { result, asked } = await withVendor(vendor, async () =>
     route.request(
       `https://escouade.example/api/plugins/oauth/callback?code=c-1&state=${encodeURIComponent(state)}`,
       { headers: { cookie: `${bindingCookieName(serverId)}=b-1` } },
     ),
   );
-  return { location: result.headers.get("location"), asked, recorded, refused };
+  await settled();
+  return {
+    location: result.headers.get("location"),
+    asked,
+    recorded,
+    refused,
+    revoked,
+  };
 }
+
+/** Laisse passer les microtâches en attente : la révocation lancée après la réponse démarre. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const CONNECTORS = [
   { serverId: "lasuite-docs", accountRead: DOCS_ACCOUNT },
@@ -228,7 +281,7 @@ const CONNECTORS = [
 for (const { serverId, accountRead } of CONNECTORS) {
   describe(`${serverId} : le compte rendu est comparé à la personne d'Escouade`, () => {
     test("son propre compte est rangé, après une lecture du compte avec le jeton d'accès", async () => {
-      const { location, asked, recorded, refused } = await comeBack(
+      const { location, asked, recorded, refused, revoked } = await comeBack(
         serverId,
         // Casse et espaces ne comptent pas.
         { account: "bruno@ministere.example" },
@@ -242,6 +295,8 @@ for (const { serverId, accountRead } of CONNECTORS) {
         }),
       ]);
       expect(refused).toEqual([]);
+      // #313 : un consentement rangé n'est pas révoqué.
+      expect(revoked).toEqual([]);
       // La lecture du compte est faite, et seulement avec le jeton d'accès de ce consentement.
       const read = asked.filter((request) => request.url === accountRead);
       expect(read.length).toBeGreaterThan(0);
@@ -256,7 +311,8 @@ for (const { serverId, accountRead } of CONNECTORS) {
       const { location, recorded, refused } = await comeBack(serverId, {
         account: "alice@ministere.example",
       });
-      expect(location).toBe(OTHER_ACCOUNT);
+      // #313 : le code nomme le fournisseur chez qui vit le compte.
+      expect(location).toBe(otherAccountFor(serverId));
       expect(recorded).toEqual([]);
       expect(refused).toEqual([
         { serverId, userId: "bruno", reason: "another_account" },
@@ -267,14 +323,35 @@ for (const { serverId, accountRead } of CONNECTORS) {
       expect(JSON.stringify(refused)).not.toContain(ACCESS_TOKEN);
     });
 
-    test("un fournisseur qui ne répond pas fait refuser la connexion", async () => {
-      const { location, recorded, refused } = await comeBack(serverId, {
-        account: null,
+    test("#313 : le jeton refusé est révoqué, celui de rafraîchissement, avec le client du connecteur", async () => {
+      const { revoked } = await comeBack(serverId, {
+        account: "alice@ministere.example",
       });
+      expect(revoked).toEqual([
+        {
+          serverId,
+          userId: "bruno",
+          refreshToken: "rt-du-compte-rendu",
+          client: CLIENT,
+        },
+      ]);
+      // Le jeton d'accès a servi à la lecture du compte ; il ne va nulle part ailleurs.
+      expect(JSON.stringify(revoked)).not.toContain(ACCESS_TOKEN);
+    });
+
+    test("un fournisseur qui ne répond pas fait refuser la connexion", async () => {
+      const { location, recorded, refused, revoked } = await comeBack(
+        serverId,
+        { account: null },
+      );
       expect(location).toBe(FAILED);
       expect(recorded).toEqual([]);
       expect(refused).toEqual([
         { serverId, userId: "bruno", reason: "account_unknown" },
+      ]);
+      // #313 : refusé faute de compte connu, le jeton ne sert pas davantage : révoqué aussi.
+      expect(revoked.map((revocation) => revocation.refreshToken)).toEqual([
+        "rt-du-compte-rendu",
       ]);
     });
 
@@ -462,12 +539,291 @@ describe("les connecteurs par personne", () => {
   });
 
   test("la page du refus est la page des échecs, avec son propre code", () => {
-    expect(otherAccountUrlFor(APP)).toBe(OTHER_ACCOUNT);
-    expect(otherAccountUrlFor(APP)).toBe(
+    expect(otherAccountUrlFor(APP, "google-drive")).toBe(
       connectedAccountsUrlFor(APP, { failed: true }).replace(
         "connected=failed",
-        "connected=other-account",
+        "connected=other-account-google",
       ),
     );
+  });
+
+  test("#313 : chaque connecteur vérifié a son code, qui nomme où vit le compte", () => {
+    // Un connecteur vérifié sans code tomberait sur la phrase qui ne nomme personne : l'app ne
+    // dirait pas chez qui se déconnecter.
+    const checked = CATALOGUE.filter(
+      (entry) => entry.auth.kind === "user-oauth" && accountChecked(entry),
+    ).map((entry) => entry.key);
+    expect(checked.sort()).toEqual(Object.keys(OTHER_ACCOUNT_CODES).sort());
+    for (const serverId of checked) {
+      expect(otherAccountCodeFor(serverId)).toBe(OTHER_ACCOUNT_CODES[serverId]);
+      expect(otherAccountUrlFor(APP, serverId)).toBe(otherAccountFor(serverId));
+    }
+    // Un connecteur que la liste ne connaît pas garde le code qui ne nomme personne.
+    expect(otherAccountCodeFor("toString")).toBe("other-account");
+    expect(otherAccountCodeFor("inconnu")).toBe("other-account");
+  });
+});
+
+/**
+ * #313 : la révocation part APRÈS la réponse. La personne n'attend ni un fournisseur lent ni un
+ * fournisseur muet, et l'issue de la révocation ne change pas le refus.
+ */
+describe("#313 : la révocation du jeton refusé ne retient pas la personne", () => {
+  test("une révocation qui ne répond jamais ne retient pas la redirection", async () => {
+    let watch: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await Promise.race([
+      comeBack(
+        "google-drive",
+        { account: "alice@ministere.example" },
+        // Ne se termine jamais : attendue, elle retiendrait la réponse sans fin.
+        { revoke: () => new Promise(() => {}) },
+      ),
+      new Promise<"encore en attente">((resolve) => {
+        watch = setTimeout(() => resolve("encore en attente"), 1_500);
+      }),
+    ]);
+    clearTimeout(watch);
+    if (outcome === "encore en attente") {
+      throw new Error("La redirection a attendu la révocation.");
+    }
+    expect(outcome.location).toBe(otherAccountFor("google-drive"));
+    expect(outcome.refused).toHaveLength(1);
+    // La révocation a bien été lancée ; elle n'est simplement pas attendue.
+    expect(outcome.revoked).toHaveLength(1);
+  });
+
+  test("une révocation qui échoue ne change pas le refus", async () => {
+    const { location, recorded, refused } = await comeBack(
+      "notion",
+      { account: "alice@ministere.example" },
+      { revoke: () => Promise.reject(new Error("registre indisponible")) },
+    );
+    expect(location).toBe(otherAccountFor("notion"));
+    expect(recorded).toEqual([]);
+    expect(refused).toEqual([
+      { serverId: "notion", userId: "bruno", reason: "another_account" },
+    ]);
+  });
+
+  test("un registre qui n'inscrit pas le refus n'empêche pas la révocation", async () => {
+    const { location, recorded, revoked } = await comeBack(
+      "lasuite-docs",
+      { account: "alice@ministere.example" },
+      { refusalNotRecorded: true },
+    );
+    // L'échec de l'inscription reste un échec pour la personne, et rien n'est rangé...
+    expect(location).toBe(FAILED);
+    expect(recorded).toEqual([]);
+    // ... mais le jeton refusé ne reste pas valable pour autant.
+    expect(revoked.map((revocation) => revocation.serverId)).toEqual([
+      "lasuite-docs",
+    ]);
+  });
+});
+
+/**
+ * #313 : la révocation elle-même, chez chaque fournisseur vérifié (`revokeRefusedGrantAtVendor`).
+ * Le fournisseur est simulé par `fetch`, qui note chaque demande ; rien ne part du poste.
+ */
+describe("#313 : la révocation chez chaque fournisseur", () => {
+  type Sent = { url: string; form: URLSearchParams; redirect?: string };
+
+  async function revokeAt(
+    serverId: string,
+    answer: () => Response,
+    options: {
+      environment?: Record<string, string | undefined>;
+      client?: { clientId: string; clientSecret: string };
+    } = {},
+  ): Promise<{ outcome: unknown; sent: Sent[] }> {
+    const sent: Sent[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+      sent.push({
+        url: String(input),
+        form: new URLSearchParams(String(init?.body ?? "")),
+        ...(init?.redirect ? { redirect: init.redirect } : {}),
+      });
+      return answer();
+    }) as unknown as typeof fetch;
+    try {
+      const entry = catalogueEntry(serverId);
+      if (!entry) throw new Error(`${serverId} n'est pas au catalogue`);
+      const outcome = await revokeRefusedGrantAtVendor({
+        entry,
+        client: options.client ?? CLIENT,
+        refreshToken: "rt-refusé",
+        environment: options.environment ?? ENVIRONMENT_WITH_REVOCATION,
+      });
+      return { outcome, sent };
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }
+
+  const ok = () => new Response(null, { status: 200 });
+  const REVOCATION_URL = "https://idp.example.test/realms/x/revoke";
+  const ENVIRONMENT_WITH_REVOCATION = {
+    ...ENVIRONMENT,
+    LASUITE_OIDC_REVOCATION_URL: REVOCATION_URL,
+  };
+
+  for (const serverId of ["lasuite-docs", "lasuite-drive"]) {
+    test(`${serverId} : au point de révocation du fournisseur d'identité, selon la RFC 7009`, async () => {
+      const { outcome, sent } = await revokeAt(serverId, ok);
+      expect(outcome).toEqual({ revoked: true });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.url).toBe(REVOCATION_URL);
+      expect(sent[0]?.redirect).toBe("manual");
+      expect(Object.fromEntries(sent[0]?.form ?? [])).toEqual({
+        token: "rt-refusé",
+        token_type_hint: "refresh_token",
+        client_id: "escouade",
+        client_secret: "s",
+      });
+    });
+
+    test(`${serverId} : sans LASUITE_OIDC_REVOCATION_URL, rien ne part, et le registre le saura`, async () => {
+      const { outcome, sent } = await revokeAt(serverId, ok, {
+        environment: ENVIRONMENT,
+      });
+      expect(outcome).toEqual({ revoked: false, why: "no_revocation_url" });
+      expect(sent).toEqual([]);
+    });
+  }
+
+  test("google-drive : à oauth2.googleapis.com/revoke, le jeton seul, sans le secret du client", async () => {
+    const { outcome, sent } = await revokeAt("google-drive", ok);
+    expect(outcome).toEqual({ revoked: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url).toBe("https://oauth2.googleapis.com/revoke");
+    expect(sent[0]?.redirect).toBe("manual");
+    // Ce que Google documente, et rien d'autre : ni le client, ni son secret.
+    expect(Object.fromEntries(sent[0]?.form ?? [])).toEqual({
+      token: "rt-refusé",
+    });
+  });
+
+  test("notion : au revocation_endpoint publié par son serveur d'autorisation, sans grant_type", async () => {
+    // Le client de Notion est enregistré par Escouade lui-même (RFC 7591), sans secret.
+    const { outcome, sent } = await revokeAt("notion", ok, {
+      client: { clientId: "client-dynamique", clientSecret: "" },
+    });
+    expect(outcome).toEqual({ revoked: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url).toBe("https://mcp.notion.com/token");
+    // Le même point que l'échange du code : c'est l'absence de `grant_type` qui en fait une révocation.
+    expect(Object.fromEntries(sent[0]?.form ?? [])).toEqual({
+      token: "rt-refusé",
+      token_type_hint: "refresh_token",
+      client_id: "client-dynamique",
+    });
+  });
+
+  test("un refus du fournisseur, ou une redirection, laisse le jeton valable et le dit en un mot", async () => {
+    const refusedAnswer = await revokeAt(
+      "google-drive",
+      () => new Response('{"error":"invalid_token"}', { status: 400 }),
+    );
+    expect(refusedAnswer.outcome).toEqual({
+      revoked: false,
+      why: "status_400",
+    });
+    const redirected = await revokeAt(
+      "notion",
+      () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://ailleurs.example/revoke" },
+        }),
+    );
+    expect(redirected.outcome).toEqual({ revoked: false, why: "redirect" });
+    // La redirection n'est pas suivie : rien ne part vers « ailleurs ».
+    expect(redirected.sent.map((request) => request.url)).toEqual([
+      "https://mcp.notion.com/token",
+    ]);
+  });
+
+  test("chaque connecteur vérifié a un point de révocation, sauf configuration absente", () => {
+    for (const entry of CATALOGUE) {
+      if (entry.auth.kind !== "user-oauth" || !accountChecked(entry)) continue;
+      expect(
+        refusedGrantRevocationUrl(entry, ENVIRONMENT_WITH_REVOCATION),
+      ).not.toBeNull();
+    }
+  });
+});
+
+/**
+ * #313 : toute la lecture du compte Notion tient dans son délai, poignée de main comprise. Avant,
+ * le délai ne bornait que l'appel de l'outil, et un serveur muet à la poignée de main retenait la
+ * personne 60 s de plus, ou sans fin s'il se taisait après `initialize`.
+ */
+describe("#313 : le délai de la lecture du compte Notion borne tout l'échange", () => {
+  /** `fetch` qui ne répond jamais, sauf à ce que `answers` laisse passer ; il cède à l'abandon. */
+  async function withSilentNotion<T>(
+    answers: (body: string) => boolean,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = ((_input: unknown, init?: RequestInit) => {
+      const body = typeof init?.body === "string" ? init.body : "";
+      if (answers(body)) return realFetch(notion.url, init);
+      return new Promise((_resolve, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted) reject(signal.reason);
+        signal?.addEventListener("abort", () => reject(signal.reason));
+      });
+    }) as unknown as typeof fetch;
+    try {
+      return await run();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }
+
+  /**
+   * La lecture, avec un délai court, contre une montre du test : rend « abandonnée » si la lecture a
+   * levé avant la montre, « encore en attente » sinon. La montre garde le test borné même quand le
+   * délai n'est pas tenu : il échoue alors, au lieu d'attendre le délai du client MCP.
+   */
+  async function readWithin(deadlineMs: number): Promise<string> {
+    let watch: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        accountOfTool(
+          { url: NOTION_MCP, token: ACCESS_TOKEN },
+          "notion-get-self",
+          deadlineMs,
+        ).then(
+          () => "a répondu",
+          () => "abandonnée",
+        ),
+        new Promise<string>((resolve) => {
+          watch = setTimeout(() => resolve("encore en attente"), 1_500);
+        }),
+      ]);
+    } finally {
+      clearTimeout(watch);
+    }
+  }
+
+  test("un serveur muet dès initialize est lâché au délai", async () => {
+    expect(
+      await withSilentNotion(
+        () => false,
+        () => readWithin(200),
+      ),
+    ).toBe("abandonnée");
+  });
+
+  test("un serveur qui répond à initialize puis se tait est lâché au délai", async () => {
+    notion.answer(() => notionPerson("bruno@ministere.example"));
+    expect(
+      await withSilentNotion(
+        (body) => body.includes('"method":"initialize"'),
+        () => readWithin(300),
+      ),
+    ).toBe("abandonnée");
   });
 });

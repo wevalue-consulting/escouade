@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { sectionOf } from "../../tests/support/guide-section";
 import {
   CATALOGUE,
@@ -302,6 +304,40 @@ describe("Google Drive", () => {
     expect(classifyTool(drive, "copy_file", true)).toBe("write");
     expect(classifyTool(drive, "search_files", true)).toBe("read");
     expect(classifyTool(drive, "read_file_content", true)).toBe("read");
+  });
+
+  /*
+   * Escouade (#313) : le guide des administrateurs avait une section pour Docs, Fichiers et Notion,
+   * pas pour Google Drive. L'entrée la nomme ; la section doit exister, et dire le scope, chaque
+   * outil que l'entrée offre et la lecture du compte, tels que le code les fait.
+   */
+  test("names its section of the admin guide, which says its scope, its tools and its account check", () => {
+    expect(drive?.guide).toEqual({
+      page: "administrateurs",
+      section: "Brancher Google Drive",
+    });
+    expect(drive?.guide && sectionOf(drive.guide)).toBe(
+      "Brancher Google Drive",
+    );
+    const guide = readFileSync(
+      join(import.meta.dir, "..", "..", "docs", "guide", "administrateurs.md"),
+      "utf8",
+    );
+    const start = guide.indexOf("\n## Brancher Google Drive\n");
+    const end = guide.indexOf("\n## ", start + 1);
+    const section = guide.slice(start, end < 0 ? undefined : end);
+    expect(start).toBeGreaterThanOrEqual(0);
+    for (const scope of drive?.auth.kind === "user-oauth"
+      ? drive.auth.scopes
+      : []) {
+      expect(section).toContain(scope);
+    }
+    expect(drive?.readTools?.length).toBeGreaterThan(0);
+    for (const tool of drive?.readTools ?? []) {
+      expect(section).toContain(`\`${tool}\``);
+    }
+    expect(section).toContain("`about.get`");
+    expect(section).toContain("`user.emailAddress`");
   });
 });
 
