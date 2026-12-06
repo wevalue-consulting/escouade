@@ -1066,6 +1066,11 @@ Les pages d'apprentissage ne sont pas concernées.
 **Disponible.** **Administration → Registre** liste ce qui a été permis, refusé ou a échoué, avec pour chaque
 refus la règle en cause. Le registre s'exporte en JSON ou en CSV, avec les mêmes filtres que la liste.
 
+**Disponible.** Un passage de relais refusé dit son motif dans la colonne **Décision**, sous
+**Refusé** : un plafond atteint, un collègue IA non accordé, un refus de la personne à la carte de
+validation, ou du propriétaire au partage de sa conversation privée (#399). La liste des motifs est
+dans le guide du RSSI, « Le registre d'audit ».
+
 **Disponible.** Une décision sur une validation est reprise par le serveur : l'action validée, puis
 la conversation qui l'attendait. Si la demande n'existe plus à ce moment (la personne a été
 supprimée entre sa décision et la reprise), rien ne peut être fait ni repris : la reprise est close

@@ -1718,6 +1718,21 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     une PR qui la casse est rouge. Elle lance aussi le banc Docker du superviseur, que la suite
     sautait : ses dix-neuf cas, dont le remplacement des ordinateurs faits sans init, tournent à
     chaque passage. Les tests du superviseur sont vérifiés par `tsc`.
+- **Registre : un relais refusé au partage privé est un refus de relais, et chaque refus de relais
+  dit son motif** (#399, suites de la PR 396).
+  - **Refusé au partage privé, un relais vers le collègue IA d'une autre personne écrit
+    `agent.handoff_refused`.** Refusé par le propriétaire à la carte qui lui demande de laisser
+    partir sa conversation privée, il ne laissait que la décision, hors de la vue « Refusés ». Il
+    écrit maintenant la ligne des autres refus de relais, avec `reason: private_share_denied`, en
+    même temps que la décision, une seule fois. Refusé avant la carte, qui ne montrerait pas le
+    texte en entier (#217), il l'écrit avec `reason: private_share_not_shown_whole`. La ligne nomme
+    le collègue IA demandé, jamais la tâche. Rien n'est écrit pendant que le partage attend, ni
+    quand la même demande est rejouée après la réponse, ni hors de toute conversation où demander.
+  - **La colonne « Décision » dit le motif d'un refus de relais**, en phrase, sous « Refusé » : les
+    deux motifs du partage privé, ceux de la validation (`person_declined`, `approval`) et ceux du
+    bureau des relais et des conversations de groupe (plafonds, collègue IA non accordé,
+    introuvable, en pause…). Elle disait « Refusé » seul. Le guide du RSSI donne la liste des
+    motifs.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

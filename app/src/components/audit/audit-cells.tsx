@@ -20,6 +20,7 @@ import {
   useState,
 } from "react";
 import { type AuditOutcome, outcomeOf } from "@/lib/audit/outcome";
+import { motifDuRefusDeRelais } from "@/lib/audit/relais";
 import { silenceOf } from "@/lib/audit/silence";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
 import { intlLocale, t } from "@/lib/i18n";
@@ -861,6 +862,12 @@ export function decisionDetails(
     typeof payload.reason === "string"
   )
     lines.push(payload.reason);
+  // Escouade (#399) : pourquoi un relais a été refusé, en phrase (`lib/audit/relais.ts`).
+  const motifDuRelais =
+    event.eventType === "agent.handoff_refused"
+      ? motifDuRefusDeRelais(payload.reason)
+      : undefined;
+  if (motifDuRelais) lines.push(motifDuRelais);
   // Why the gate asked, allowed or refused, and why a request stopped waiting.
   const gate = (payload.outcome ?? {}) as { reason?: unknown };
   if (

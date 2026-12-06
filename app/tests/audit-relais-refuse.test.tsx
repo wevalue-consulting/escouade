@@ -131,7 +131,8 @@ test("« Refusés » montre le relais refusé à la carte, dit refusé, au nom d
     {
       what: "Hand work to another Bot",
       bot: "AssistantStarted by a person",
-      decision: "Blocked",
+      // Escouade (#399) : et son motif, sous « Refusé ».
+      decision: "BlockedA person denied it when asked.",
       outcome: "refused",
     },
   ]);
@@ -148,7 +149,7 @@ test("dans « Tout », le refus du relais est à côté de la décision de la pe
   ).toEqual([
     {
       what: "Hand work to another Bot",
-      decision: "Blocked",
+      decision: "BlockedA person denied it when asked.",
       outcome: "refused",
     },
     {

@@ -24,7 +24,12 @@ import {
   ApprovalRefusedError,
   currentApprovalContext,
 } from "../approvals/types";
-import { type AuditStore, PERSON_INITIATOR, recordAuditEvent } from "../audit";
+import {
+  type AuditEventInput,
+  type AuditStore,
+  PERSON_INITIATOR,
+  recordAuditEvent,
+} from "../audit";
 import type { Database } from "../db/client";
 import { workItems } from "../db/schema";
 import { REFUSAL_MARKER } from "../plugins/tools";
@@ -135,7 +140,8 @@ export function handoffTool(options: {
   approvalGate?: ApprovalGate;
   /**
    * Escouade (#394) : où s'inscrit un relais que la porte des validations refuse. Celui que la
-   * personne refuse à la carte l'est avec sa décision, par le magasin des validations.
+   * personne refuse à la carte l'est avec sa décision, par le magasin des validations. Escouade
+   * (#399) : et un relais que le partage privé refuse avant sa carte.
    */
   auditStore?: AuditStore;
   privateShare?: PrivateShareGate;
@@ -258,6 +264,14 @@ export function handoffTool(options: {
             parsed.data.expecting,
           ],
           refused: "That handoff was not sent",
+          /*
+           * Escouade (#399) : refusé au partage privé, le relais est un refus de relais comme ceux du
+           * bureau et de la porte (#394), dans la vue « Refusés ». La ligne nomme le collègue IA
+           * demandé, jamais la tâche : rien de la conversation privée n'entre au registre.
+           */
+          refusedRow: (reason) =>
+            handoffRefusedRow(from, parsed.data.bot, reason),
+          ...(auditStore ? { auditStore } : {}),
         });
         if (held) return held;
       }
@@ -310,6 +324,16 @@ export type PrivateShareGate = {
 };
 
 /**
+ * Escouade (#399) : pourquoi le partage privé a refusé un relais, tel que sa ligne
+ * `agent.handoff_refused` le dit. `private_share_denied` : le propriétaire l'a refusé à la carte.
+ * `private_share_not_shown_whole` : refusé avant la carte, qui ne montrerait pas le texte en entier
+ * (#217). Les mêmes mots que `mcp.call_rejected` pour un envoi par application (`plugin-store/calls.ts`).
+ */
+export type PrivateShareRefusal =
+  | "private_share_denied"
+  | "private_share_not_shown_whole";
+
+/**
  * Asks the private-share check and turns a hold into what the tool answers. Undefined means go
  * ahead. A turn nobody is watching waits durably and resumes on the decision; a person's own turn is
  * answered, so the model tells them what it is waiting for.
@@ -322,6 +346,12 @@ async function sharePermission(
     origin: PrivateShareInput["origin"];
     content: (string | undefined)[];
     refused: string;
+    /**
+     * Escouade (#399) : la ligne d'un refus de ce partage, par motif. Absente, rien n'est inscrit
+     * (une question `ask_person` retenue par ce contrôle n'en a pas encore).
+     */
+    refusedRow?: (reason: PrivateShareRefusal) => AuditEventInput;
+    auditStore?: AuditStore;
   },
 ): Promise<string | undefined> {
   const continuation = currentApprovalContext();
@@ -332,10 +362,35 @@ async function sharePermission(
     content: input.content.filter(Boolean).join("\n\n"),
     origin: input.origin,
     ...(continuation ? { continuation } : {}),
+    /*
+     * Escouade (#399) : refusé par le propriétaire à la carte, le partage est inscrit avec sa
+     * décision, une fois, par le magasin des validations. La reprise d'un refus ne relance pas cet
+     * outil, et la même demande rejouée ensuite est refusée sans rien de nouveau à inscrire.
+     */
+    ...(input.refusedRow
+      ? { declined: input.refusedRow("private_share_denied") }
+      : {}),
   });
   if (verdict.status === "allowed") return undefined;
-  if (verdict.status === "denied")
+  if (verdict.status === "denied") {
+    /*
+     * Escouade (#399) : refusé avant toute carte, parce qu'elle ne montrerait pas le texte en
+     * entier (#217) : aucune décision de la personne ne l'inscrira, l'outil l'inscrit ici. Les
+     * autres refus n'inscrivent rien de nouveau : la même demande déjà refusée à sa carte, inscrite
+     * avec la décision, et l'envoi hors de toute conversation où demander, comme à la porte des
+     * validations (#394, `ApprovalNeedsConversationError`).
+     */
+    if (
+      input.refusedRow &&
+      input.auditStore &&
+      verdict.refusal === "not_shown_whole"
+    )
+      await recordAuditEvent(
+        input.auditStore,
+        input.refusedRow("private_share_not_shown_whole"),
+      );
     return `${input.refused}: ${verdict.message}`;
+  }
   const initiator = continuation?.initiator;
   if (initiator && initiator.kind !== "person") throw verdict.suspension;
   return `${input.refused} yet: ${verdict.message} Tell the person you are waiting for their permission on your page in ${productName()}.`;
