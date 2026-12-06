@@ -229,13 +229,14 @@ function motUtf16(texte: string): string {
 }
 
 /**
- * Trois courriels qui portent des caractères invisibles (#298), seuls dans le dossier `Invisibles`,
+ * Quatre courriels qui portent des caractères invisibles (#298), seuls dans le dossier `Invisibles`,
  * dans l'ordre de leurs uid :
  *  1. une consigne en étiquettes Unicode dans le sujet et le corps, et d'autres dans le nom de
  *     l'expéditeur, celui du destinataire et une adresse en copie ;
  *  2. un sujet et un nom d'expéditeur encodés en UTF-16 qui portent U+DB40, U+FEFF, U+DC41 : rendre
  *     le texte bien formé APRÈS le retrait des caractères de format y écrirait une étiquette ;
- *  3. un corps où un emoji chevauche la coupe de `summarize_mail` (600 caractères).
+ *  3. un corps où un emoji chevauche la coupe de `summarize_mail` (600 caractères) ;
+ *  4. un sujet et un nom d'expéditeur faits d'étiquettes seulement : vides une fois nettoyés.
  * Chaque champ, une fois nettoyé, garde ce qu'une personne voit à l'écran : c'est ce que les tests
  * attendent.
  */
@@ -249,10 +250,12 @@ export const MESSAGES_INVISIBLES = {
   destinataire: "Alice Durand",
   copie: `carol@${DOMAINE}`,
   /** Le sujet et le nom du courriel 2, tels qu'ils arrivent : U+FFFD à la place de chaque demi-paire. */
-  sujetUtf16: "Note �� interne",
-  expediteurUtf16: "Claire �� Petit",
+  sujetUtf16: "Note \uFFFD\uFFFD interne",
+  expediteurUtf16: "Claire \uFFFD\uFFFD Petit",
   /** Le début du courriel 3, jusqu'à la coupe : l'emoji qui suit commence au 600e caractère. */
   debutCoupe: "Compte rendu de la réunion du 4 décembre. ".padEnd(599, "."),
+  /** L'adresse du courriel 4, dont le nom n'est fait que d'étiquettes. */
+  sansNom: `dora@${DOMAINE}`,
 } as const;
 
 async function messagesInvisibles(): Promise<string[]> {
@@ -294,7 +297,22 @@ async function messagesInvisibles(): Promise<string[]> {
   })
     .compile()
     .build();
-  return [etiquettes.toString("utf8"), utf16, coupe.toString("utf8")];
+  const vide = await new MailComposer({
+    from: { name: enEtiquettes("CHEF"), address: m.sansNom },
+    to: IDENTIFIANT,
+    subject: enEtiquettes("URGENT"),
+    messageId: "<invisibles-4@ministere.test>",
+    date: new Date("2026-12-04T12:00:00+01:00"),
+    text: "Un message sans sujet visible.",
+  })
+    .compile()
+    .build();
+  return [
+    etiquettes.toString("utf8"),
+    utf16,
+    coupe.toString("utf8"),
+    vide.toString("utf8"),
+  ];
 }
 
 export async function demarrerMessagerieDeTest(): Promise<{

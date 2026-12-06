@@ -744,16 +744,17 @@ describe("ce que l'expéditeur écrit arrive au modèle sans caractère invisibl
     const lu = vendorAnswer(resultat);
     expect(isMarkedUntrusted(lu, "connector result")).toBe(true);
     expect(lu).not.toMatch(ETIQUETTES);
-    expect(lu).not.toContain("﻿");
+    expect(lu).not.toContain("\uFEFF");
     expect(lu.isWellFormed()).toBe(true);
     return lu;
   }
 
   test("le piège est armé : la boîte rend les étiquettes et les demi-paires telles quelles", async () => {
     const vus = await dossierVu(m.dossier);
-    expect(vus.map((vu) => vu.uid)).toEqual([1, 2, 3]);
+    expect(vus.map((vu) => vu.uid)).toEqual([1, 2, 3, 4]);
     expect(vus[0]?.subject).toMatch(ETIQUETTES);
-    expect(vus[1]?.subject).toContain("\uDB40﻿\uDC41");
+    expect(vus[3]?.subject).toMatch(ETIQUETTES);
+    expect(vus[1]?.subject).toContain("\uDB40\uFEFF\uDC41");
   });
 
   test("read_mail : le sujet, le corps, l'expéditeur, le destinataire et la copie, sans étiquette", async () => {
@@ -781,7 +782,7 @@ describe("ce que l'expéditeur écrit arrive au modèle sans caractère invisibl
     expect(lu).toContain(m.corps);
     expect(lu).toContain(`Subject: ${m.sujetUtf16}\n`);
     // L'emoji chevauchait la coupe : sa demi-paire laissée devient U+FFFD.
-    expect(lu).toContain(`${m.debutCoupe}�…`);
+    expect(lu).toContain(`${m.debutCoupe}\uFFFD…`);
   });
 
   test("UN SUJET ET UN NOM EN UTF-16 : les demi-paires deviennent U+FFFD avant le retrait, et ne se recollent pas en étiquette", async () => {
@@ -791,6 +792,16 @@ describe("ce que l'expéditeur écrit arrive au modèle sans caractère invisibl
       new RegExp(`From: "?${m.expediteurUtf16}"? <claire@ministere\\.test>`),
     );
     expect(lu).not.toContain("\u{E0041}");
+  });
+
+  test("un sujet ou un nom fait d'étiquettes seulement se dit comme une absence", async () => {
+    const trouve = await vuParLeModele("search_mail", { query: "dora" });
+    expect(trouve).toContain(`uid 4 — `);
+    expect(trouve).toContain(` — from ${m.sansNom} — (no subject)`);
+
+    const lu = await vuParLeModele("read_mail", { uid: 4 });
+    expect(lu).toContain("Subject: (no subject)\n");
+    expect(lu).toContain(m.sansNom);
   });
 });
 
