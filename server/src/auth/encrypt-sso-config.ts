@@ -30,9 +30,10 @@
  * chaque transaction est maintenant enveloppé comme les autres.
  *
  * Une ligne ainsi écrite peut déjà être en base. Elle se lit comme la mise à jour qu'elle portait
- * (l'ancienne configuration, déchiffrée, sous ce que la mise à jour a écrit), et toute écriture
- * suivante de la ligne la rechiffre, comme une configuration restée en clair : le verrou que pose
- * chaque connexion suffit. Sans migration.
+ * (l'ancienne configuration, déchiffrée, sous ce que la mise à jour a écrit, secret client
+ * compris), et toute écriture suivante de la ligne la rechiffre, comme une configuration restée en
+ * clair : le verrou que pose chaque connexion suffit. Sans migration. Une enveloppe écrasée qui n'a
+ * pas cette forme est illisible (voir `openValue`).
  */
 import { decryptSecret, encryptSecret } from "../credentials";
 
@@ -111,49 +112,106 @@ function classify(value: string): Stored {
 }
 
 /**
- * Escouade (#345) : la configuration en clair, sous quelque forme que la colonne la garde ; `null`
- * quand cette clé ne sait pas la lire.
+ * Escouade (#345) : pourquoi une valeur est laissée de côté. Un code, jamais le message d'une
+ * erreur : celui de `JSON.parse` cite le texte déchiffré.
+ */
+type Unreadable =
+  | "decrypt-failed"
+  | "not-a-config"
+  | "overwritten-without-own-secret"
+  | "overwritten-saml";
+
+const UNREADABLE_NOTES: Record<Unreadable, string> = {
+  "decrypt-failed":
+    "The stored identity provider config cannot be read with this KEY_ENCRYPTION_KEY.",
+  "not-a-config":
+    "The stored envelope does not hold an identity provider config.",
+  "overwritten-without-own-secret":
+    "Plaintext fields were written over the stored envelope without a client secret of their own, which the old update path never did. They are not trusted to send the decrypted secret anywhere.",
+  "overwritten-saml":
+    "Plaintext fields were written over a stored SAML envelope, which the old update path never did.",
+};
+
+/**
+ * A row this deployment cannot read.
  *
- * Une enveloppe écrasée se lit comme la mise à jour qu'elle portait : l'ancienne configuration,
- * déchiffrée, sous les champs que la mise à jour a écrits. C'est ce que `/sso/update-provider`
- * aurait écrit s'il avait lu la configuration en clair, à deux champs près, gardés tels que l'ancien
- * chemin les a écrits : `pkce` (vrai s'il n'était pas dans la mise à jour) et `issuer` (celui de la
- * ligne, qui peut différer au caractère près de celui de la découverte, une barre finale par
- * exemple). Aucune règle ne serait juste dans tous les cas : ce qui a été écrit en dernier gagne.
+ * The usual cause is a changed `KEY_ENCRYPTION_KEY`, and the honest answer is to leave the field out
+ * rather than hand the plugin ciphertext it will try to parse as JSON. Sign-in through that provider
+ * then fails with the plugin's own "not configured" error, which is true, and this line says why.
+ *
+ * Escouade (#345) : la ligne ne porte que le code, le champ, le fournisseur et le nom de l'erreur.
+ */
+function unreadable(
+  field: string,
+  providerId: unknown,
+  reason: Unreadable,
+  error?: unknown,
+): null {
+  console.error(
+    JSON.stringify({
+      type: "sso-config-decrypt-failed",
+      field,
+      ...(typeof providerId === "string" ? { providerId } : {}),
+      reason,
+      ...(error instanceof Error ? { errorName: error.name } : {}),
+      note: `${UNREADABLE_NOTES[reason]} Sign-in through that provider will fail until it is removed and registered again.`,
+    }),
+  );
+  return null;
+}
+
+/**
+ * Escouade (#345) : la configuration en clair, sous quelque forme que la colonne la garde ; `null`
+ * quand elle ne peut pas être lue sans risque.
+ *
+ * Une enveloppe écrasée ne se lit que si elle a la forme que l'ancien `/sso/update-provider`
+ * écrivait : une configuration OIDC dont la partie en clair porte son propre secret client. Ce
+ * chemin ne pouvait rien écrire sans lui (le plugin exige `clientSecret` hors `private_key_jwt`,
+ * qu'Escouade ne configure pas), et il ne pouvait rien écrire en SAML (il levait sur l'enveloppe
+ * avant d'écrire). Elle se lit alors comme la mise à jour voulue : l'ancienne configuration,
+ * déchiffrée, sous les champs écrits en clair, son secret compris. Le secret déchiffré est donc
+ * toujours remplacé : une enveloppe posée par une écriture directe en base, avec des adresses en
+ * clair à côté, ne peut pas l'envoyer ailleurs (l'enveloppe n'est liée ni à la ligne ni au champ).
+ * Toute autre enveloppe écrasée est illisible.
+ *
+ * Deux champs restent tels que l'ancien chemin les a écrits : `pkce` (vrai s'il n'était pas dans la
+ * mise à jour) et `issuer` (celui de la ligne, qui peut différer au caractère près de celui de la
+ * découverte, une barre finale par exemple).
  */
 async function openValue(
   key: string,
   field: string,
   value: string,
+  providerId: unknown,
 ): Promise<string | null> {
   const stored = classify(value);
   if (stored.kind === "plain") return value;
-  try {
-    const clear = await decryptSecret(key, stored.envelope);
-    if (stored.kind === "sealed") return clear;
-    return JSON.stringify({
-      ...(JSON.parse(clear) as Rowish),
-      ...stored.written,
-    });
-  } catch (error) {
-    /*
-     * A row this deployment cannot read.
-     *
-     * The usual cause is a changed `KEY_ENCRYPTION_KEY`, and the honest answer is to leave the
-     * field out rather than hand the plugin ciphertext it will try to parse as JSON. Sign-in
-     * through that provider then fails with the plugin's own "not configured" error, which is
-     * true, and this line says why.
-     */
-    console.error(
-      JSON.stringify({
-        type: "sso-config-decrypt-failed",
-        field,
-        note: "The stored identity provider config cannot be read with this KEY_ENCRYPTION_KEY. Sign-in through that provider will fail until it is re-registered.",
-        error: String(error),
-      }),
-    );
-    return null;
+  if (stored.kind === "overwritten") {
+    if (field !== "oidcConfig") {
+      return unreadable(field, providerId, "overwritten-saml");
+    }
+    const ownSecret = stored.written.clientSecret;
+    if (typeof ownSecret !== "string" || !ownSecret) {
+      return unreadable(field, providerId, "overwritten-without-own-secret");
+    }
   }
+  let clear: string;
+  try {
+    clear = await decryptSecret(key, stored.envelope);
+  } catch (error) {
+    return unreadable(field, providerId, "decrypt-failed", error);
+  }
+  if (stored.kind === "sealed") return clear;
+  let config: unknown;
+  try {
+    config = JSON.parse(clear);
+  } catch (error) {
+    return unreadable(field, providerId, "not-a-config", error);
+  }
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    return unreadable(field, providerId, "not-a-config");
+  }
+  return JSON.stringify({ ...(config as Rowish), ...stored.written });
 }
 
 async function encryptFields(
@@ -181,7 +239,7 @@ async function decryptFields<T>(key: string, row: T): Promise<T> {
   for (const field of ENCRYPTED_FIELDS) {
     const value = next[field];
     if (typeof value === "string" && value) {
-      next[field] = await openValue(key, field, value);
+      next[field] = await openValue(key, field, value, next.providerId);
     }
   }
   return next as T;
@@ -211,7 +269,7 @@ async function sealLeftovers(
     const value = current[field];
     if (typeof value !== "string" || !value) continue;
     if (classify(value).kind === "sealed") continue;
-    const clear = await openValue(key, field, value);
+    const clear = await openValue(key, field, value, current.providerId);
     if (clear === null) continue;
     leftovers[field] = await encryptSecret(key, clear);
   }

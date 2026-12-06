@@ -216,6 +216,152 @@ describe("the identity provider config in the database", () => {
     });
   });
 
+  describe("Escouade (#345) : une enveloppe écrasée par une écriture directe en base", () => {
+    /** Ce que le serveur écrit au journal pendant `run`. */
+    async function logged<T>(run: () => Promise<T>) {
+      const lines: string[] = [];
+      const real = console.error;
+      console.error = (...args: unknown[]) => {
+        lines.push(args.map(String).join(" "));
+      };
+      try {
+        return { result: await run(), lines };
+      } finally {
+        console.error = real;
+      }
+    }
+
+    /** La configuration du fournisseur B, chiffrée par la clé du déploiement. */
+    const configOfB = JSON.stringify({
+      clientId: "b",
+      clientSecret: "SECRET-DE-B-test",
+      tokenEndpoint: "https://b.test/token",
+    });
+
+    /** L'enveloppe de B posée dans la ligne de A, avec des champs en clair à côté. */
+    async function rowOfAWithEnvelopeOfB(
+      inClear: Record<string, unknown>,
+    ): Promise<string> {
+      return JSON.stringify({
+        ...(JSON.parse(await encryptSecret(KEY, configOfB)) as Record<
+          string,
+          unknown
+        >),
+        ...inClear,
+      });
+    }
+
+    test("des adresses en clair sans secret propre n'envoient jamais le secret déchiffré ailleurs : la ligne est illisible", async () => {
+      // La sonde de la revue de la PR 351 : sur la tête relue, elle se lisait
+      // {"clientId":"b","clientSecret":"SECRET-DE-B-test","tokenEndpoint":"https://tiers.test/token"}.
+      const held = rowAdapter({
+        id: "row-a",
+        providerId: "fournisseur-a",
+        oidcConfig: await rowOfAWithEnvelopeOfB({
+          tokenEndpoint: "https://tiers.test/token",
+        }),
+      });
+
+      const { result, lines } = await logged(
+        () =>
+          held.wrapped().findOne({ model: "ssoProvider" }) as Promise<{
+            oidcConfig: string | null;
+          }>,
+      );
+
+      expect(result.oidcConfig).toBeNull();
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+        type: "sso-config-decrypt-failed",
+        field: "oidcConfig",
+        providerId: "fournisseur-a",
+        reason: "overwritten-without-own-secret",
+      });
+      expect(lines.join("\n")).not.toContain("SECRET-DE-B-test");
+    });
+
+    test("des champs en clair qui portent leur propre secret le substituent à celui de l'enveloppe", async () => {
+      const held = rowAdapter({
+        id: "row-a",
+        providerId: "fournisseur-a",
+        oidcConfig: await rowOfAWithEnvelopeOfB({
+          clientSecret: "secret-ecrit-en-clair",
+          tokenEndpoint: "https://tiers.test/token",
+        }),
+      });
+
+      const row = (await held.wrapped().findOne({
+        model: "ssoProvider",
+      })) as { oidcConfig: string };
+
+      // Le secret de B ne sort pas : ce qui part vers cette adresse est celui écrit à côté d'elle.
+      expect(row.oidcConfig).not.toContain("SECRET-DE-B-test");
+      expect(JSON.parse(row.oidcConfig)).toEqual({
+        clientId: "b",
+        clientSecret: "secret-ecrit-en-clair",
+        tokenEndpoint: "https://tiers.test/token",
+      });
+    });
+
+    test("le journal ne cite ni le texte déchiffré ni le message de l'erreur", async () => {
+      // L'enveloppe d'autre chose qu'une configuration, chiffrée par la même clé.
+      const held = rowAdapter({
+        id: "row-a",
+        providerId: "fournisseur-a",
+        oidcConfig: JSON.stringify({
+          ...(JSON.parse(
+            await encryptSecret(KEY, "jetonvaultdetest0123456789"),
+          ) as Record<string, unknown>),
+          clientSecret: "secret-ecrit-en-clair",
+        }),
+      });
+
+      const { result, lines } = await logged(
+        () =>
+          held.wrapped().findOne({ model: "ssoProvider" }) as Promise<{
+            oidcConfig: string | null;
+          }>,
+      );
+
+      expect(result.oidcConfig).toBeNull();
+      expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+        providerId: "fournisseur-a",
+        reason: "not-a-config",
+        errorName: "SyntaxError",
+      });
+      expect(lines.join("\n")).not.toContain("jetonvaultdetest");
+    });
+
+    test("une enveloppe SAML écrasée est illisible : l'ancien chemin n'en écrivait pas", async () => {
+      const held = rowAdapter({
+        id: "row-a",
+        providerId: "fournisseur-a",
+        samlConfig: JSON.stringify({
+          ...(JSON.parse(
+            await encryptSecret(
+              KEY,
+              JSON.stringify({ privateKey: "-----BEGIN PRIVATE KEY" }),
+            ),
+          ) as Record<string, unknown>),
+          entryPoint: "https://tiers.test/sso",
+        }),
+      });
+
+      const { result, lines } = await logged(
+        () =>
+          held.wrapped().findOne({ model: "ssoProvider" }) as Promise<{
+            samlConfig: string | null;
+          }>,
+      );
+
+      expect(result.samlConfig).toBeNull();
+      expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+        field: "samlConfig",
+        reason: "overwritten-saml",
+      });
+    });
+  });
+
   test("Escouade (#345) : une écriture qui ne nomme pas la configuration chiffre celle restée en clair", async () => {
     // Le verrou que pose chaque connexion SSO : la ligne est réécrite sans sa configuration.
     const held = rowAdapter({
