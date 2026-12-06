@@ -572,8 +572,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     et le schéma du déploiement, qui ne montre plus qu'un conteneur.
   - Le chart reste dans l'historique du dépôt et dans OpenBot v1.0.3 : il sera repris si une
     administration demande Kubernetes.
-- **Shell du Bot : prévenu quand son shell est remplacé** (#149, suite de #135). Le shell vivant
-  d'un collègue IA peut se terminer sous une commande dans trois cas :
+- **Shell du collègue IA : prévenu quand son shell est remplacé** (#149, suite de #135). Le shell
+  vivant d'un collègue IA peut se terminer sous une commande dans trois cas :
   - une commande inachevée que bash ne lâche pas ;
   - une commande qui ne s'arrête pas après son délai ;
   - un plantage.
@@ -608,6 +608,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Tests et mutants pour la borne de 60 caractères du libellé et pour ce qui n'est pas un objet.
   - Guide : la portée de la règle de Slack et Teams, et une limite connue : le rendu d'OpenTag
     n'est pas dans ce dépôt, et la règle n'a été essayée ni dans Slack ni dans Teams.
+- **Apprentissage : un délai d'inactivité de deux minutes au moins** (suites des revues des PR 285
+  et 288). `APPRENTISSAGE_INACTIVITE_MINUTES=0` ou `1` donne maintenant deux minutes, avec un
+  avertissement au démarrage. Le balayage saute une conversation analysée plus d'un délai après son
+  dernier message : il suppose qu'une analyse est notée moins d'un délai après avoir lu la
+  conversation. Un appel au modèle peut durer une minute. Avec un délai plus court, une conversation
+  reprise pendant l'appel était sautée jusqu'à sa prochaine écriture. La documentation corrige aussi
+  la durée d'un tour (2 000 conversations font cinq balayages, pas quatre), et dit ce que devient une
+  conversation déjà offerte quand la personne atteint son plafond du jour.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

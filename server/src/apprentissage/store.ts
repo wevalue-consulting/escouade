@@ -267,6 +267,13 @@ export function creerMagasin(
    * Elle saute, par un index, une conversation analysée plus de `inactivite` après son dernier
    * message : la prise l'a lue dans cet état, et `eligibles` l'écarterait de toute façon, au même
    * nombre de messages. Une conversation reprise depuis repasse.
+   *
+   * Cela suppose qu'une analyse est notée moins d'un délai d'inactivité après avoir lu la
+   * conversation : l'appel au modèle est coupé au bout de `DELAI_APPEL_MODELE_MS`, et le délai ne
+   * descend pas sous `INACTIVITE_MIN_MINUTES` (`config.ts`). Seule exception : l'échec noté à la
+   * dernière tentative quand une erreur a précédé la lecture. Il prend le nombre de messages de la
+   * clé de l'offre (`analyse.ts`), et peut être noté plus d'un délai après une reprise : la
+   * conversation attend alors sa prochaine écriture pour repasser.
    */
   async function fenetre(taille: number): Promise<Curseur[]> {
     const inactiviteS = config.inactiviteMs / 1_000;

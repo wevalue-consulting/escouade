@@ -55,6 +55,7 @@ const STORE = "src/apprentissage/store.ts";
 const ANALYSE = "src/apprentissage/analyse.ts";
 const ROUTES = "src/apprentissage/routes.ts";
 const MODELE = "src/apprentissage/modele.ts";
+const CONFIG = "src/apprentissage/config.ts";
 const SKILLS = "src/plugins/plugin-store/skills.ts";
 const GRANT_ROUTES = "src/plugins/route-groups/grants.ts";
 const GRANT_STORE = "src/plugins/plugin-store/grants.ts";
@@ -1090,6 +1091,26 @@ const MUTANTS: Mutant[] = [
         file: STORE,
         from: `AND deja.created_at > f.updated_at + make_interval(secs => \${inactiviteS}))`,
         to: "AND false)",
+      },
+    ],
+  },
+  {
+    name: "6. Balayage : le pré-filtre au signe inversé saute une conversation reprise moins d'un délai après son analyse",
+    edits: [
+      {
+        file: STORE,
+        from: `AND deja.created_at > f.updated_at + make_interval(secs => \${inactiviteS}))`,
+        to: `AND deja.created_at > f.updated_at - make_interval(secs => \${inactiviteS}))`,
+      },
+    ],
+  },
+  {
+    name: "6. Balayage : le délai d'inactivité descend sous la durée d'un appel au modèle",
+    edits: [
+      {
+        file: CONFIG,
+        from: "  if (inactiviteMinutes < INACTIVITE_MIN_MINUTES) {",
+        to: "  if (false) {",
       },
     ],
   },

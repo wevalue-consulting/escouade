@@ -94,11 +94,13 @@ export type CommandOutcome = {
   /** The shell was still waiting for the rest of the command, so it was abandoned. */
   incomplete: boolean;
   /**
-   * Escouade (#149) : le shell qui a reçu la commande s'est terminé avant elle, sans que la commande
-   * le demande. Remplacé (une commande inachevée qu'il ne lâchait pas, une commande qui ne s'arrêtait
-   * pas, un redémarrage) ou planté (tué par un signal). La commande suivante part d'un shell neuf :
-   * le dossier courant, les variables, les fonctions et les alias d'avant sont perdus. Un `exit`
-   * n'en est pas un : le Bot sait ce qu'il a demandé.
+   * Escouade (#149) : le shell qui a reçu la commande s'est terminé sous elle, tué par un signal.
+   * Remplacé par `stopShell`, qui envoie SIGKILL (une commande inachevée qu'il ne lâchait pas, une
+   * commande qui ne s'arrêtait pas, un redémarrage), ou planté, y compris par un `kill -9 $$` de la
+   * commande elle-même. La commande suivante part d'un shell neuf : le dossier courant, les
+   * variables, les fonctions et les alias d'avant sont perdus. Une fin avec un code n'en est pas
+   * une : un `exit`, mais aussi un `set -e` suivi d'un échec, ou un `source` d'un fichier qui fait
+   * `exit`.
    */
   ended: boolean;
 };

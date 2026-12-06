@@ -5,8 +5,8 @@
  * bash peut laisser à moitié fait, le réveil qui le lui fait finir, la limite au-delà de laquelle
  * le shell est arrêté plutôt que de tenir le Bot jusqu'à l'échéance de la commande, et le nonce de la
  * marque de l'invite `> `, qui sépare la vraie invite d'une marque qu'une commande imprime. Depuis
- * #149, le Bot prévenu quand son shell se termine sous une commande (remplacé ou planté, pas après
- * un `exit`) : le dossier, les variables et les fonctions d'avant sont perdus.
+ * #149, le Bot est prévenu quand son shell se termine sous une commande (remplacé ou planté, pas
+ * après un `exit`) : le dossier, les variables et les fonctions d'avant sont perdus.
  *
  *   cd server && bun scripts/mutants-shell-vivant.ts
  *

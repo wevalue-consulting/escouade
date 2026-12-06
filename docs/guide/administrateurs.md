@@ -1162,7 +1162,7 @@ Variables, toutes facultatives :
 | Variable | Défaut | Effet |
 |---|---|---|
 | `APPRENTISSAGE` | `actif` | `coupe` arrête toute analyse, retire la section des pages des personnes, et leurs compétences apprises ne servent plus (elles restent en base). |
-| `APPRENTISSAGE_INACTIVITE_MINUTES` | 240 | Une conversation est terminée après ce délai sans message. |
+| `APPRENTISSAGE_INACTIVITE_MINUTES` | 240 | Une conversation est terminée après ce délai sans message. Deux minutes au moins : plus court, un appel au modèle peut durer plus que le délai, et le serveur prend 2 en le signalant. |
 | `APPRENTISSAGE_ANALYSES_PAR_PERSONNE` | 5 | Analyses par personne et par jour, heure de Paris. `0` arrête tout. |
 | `APPRENTISSAGE_ANALYSES_PAR_INSTANCE` | 50 | Analyses par jour pour toute l'instance. |
 | `APPRENTISSAGE_PROPOSITIONS_EN_ATTENTE` | 10 | Au-delà, plus d'analyse pour la personne tant qu'elle n'a pas décidé. |
@@ -1190,9 +1190,14 @@ dix personnes et des conversations de 30 messages : de 8 à 14 ms par balayage, 
 10 000 conversations (212 ms à 10 000 avant cette borne). La contrepartie est un délai : une
 conversation prête attend que le balayage l'atteigne. Les conversations jamais analysées (trop
 courtes, ou dans un canal à plusieurs) restent dans le parcours, et un tour complet prend un
-balayage par tranche de 500 d'entre elles. Par exemple, 2 000 conversations trop courtes font un
-tour de quatre balayages, soit vingt minutes. Une personne qui a atteint son plafond du jour est
-revue au tour suivant.
+balayage par tranche entière de 500 d'entre elles, plus un qui lit le reste et repart du début. Par
+exemple, 2 000 conversations trop courtes font un tour de cinq balayages, soit vingt-cinq minutes.
+
+Une conversation d'une personne qui a atteint son plafond du jour est revue au tour suivant si elle
+n'avait pas encore été offerte à l'analyse. Déjà offerte, elle est close sans appel au modèle quand
+vient son tour d'analyse. Elle n'est alors réofferte qu'un jour plus tard, quand la file oublie ses
+éléments finis, à moins que la personne n'y ait écrit entre-temps. C'est un report, sans appel de
+plus.
 
 **Limites connues.**
 - Une conversation trop courte pour une analyse compte dans les plafonds du jour, sans appel au

@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { anthropicMessagesUrl, chatCompletionsUrl } from "../routing/model";
 import { markUntrusted } from "../untrusted-content";
-import { SORTIE_MAX_JETONS } from "./config";
+import { DELAI_APPEL_MODELE_MS, SORTIE_MAX_JETONS } from "./config";
 import { FORME_COMMANDE } from "./texte";
 
 /**
@@ -24,6 +24,10 @@ export type ModeleOptions = {
   resolveApiKey: () => Promise<string | null>;
   environment?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
+  /**
+   * Par défaut `DELAI_APPEL_MODELE_MS`. Plus court si l'on veut, jamais plus long : le plancher du
+   * délai d'inactivité en dépend (`config.ts`).
+   */
   timeoutMs?: number;
 };
 
@@ -169,7 +173,7 @@ export function creerModele(options: ModeleOptions) {
                 max_completion_tokens: SORTIE_MAX_JETONS,
               },
         ),
-        signal: AbortSignal.timeout(options.timeoutMs ?? 60_000),
+        signal: AbortSignal.timeout(options.timeoutMs ?? DELAI_APPEL_MODELE_MS),
       },
     );
     if (!response.ok) {
