@@ -1164,6 +1164,9 @@ l'accès.
   y est ou non.
 - Un envoi resté sans réponse au bout de 30 secondes est peut-être parti : le collègue IA le dit, et
   vérifie avant de réessayer.
+- Avec un collègue IA d'équipe publié par quelqu'un d'autre, la messagerie est toujours celle de
+  l'agent qui lui parle, jamais celle de son auteur, mais la question « utiliser votre propre
+  compte » des collègues IA d'équipe n'est pas posée avant une lecture. Chaque envoi reste soumis.
 - Microsoft Graph (Exchange Online) viendra ensuite ; pour Exchange Online aujourd'hui, voir
   Microsoft 365 ci-dessus (sans envoi).
 

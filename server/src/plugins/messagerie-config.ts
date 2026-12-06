@@ -208,3 +208,14 @@ export function configurationMessagerie(
 export function messagerieFermeePourLeModele(cause: string): string {
   return `La messagerie n'est pas configurée sur ce déploiement : ${cause} Aucun message n'a été lu ni envoyé.`;
 }
+
+/**
+ * Ce que lit l'administrateur qui veut ajouter la messagerie alors qu'elle est fermée : les
+ * variables à poser, puis la cause. Comme pour Grist, rien ne lui demande un jeton.
+ */
+export function messagerieFermeePourLAdministrateur(
+  cause: string,
+  produit: string,
+): string {
+  return `La messagerie n'est pas configurée : posez ${MESSAGERIE_VARIABLES.join(", ")} dans la configuration du serveur, puis redémarrez ${produit}. ${cause}`;
+}

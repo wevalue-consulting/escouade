@@ -50,6 +50,7 @@ import { type LaSuiteConfiguration, laSuiteConfiguration } from "./lasuite";
 import {
   type ConfigurationMessagerie,
   configurationMessagerie,
+  messagerieFermeePourLAdministrateur,
   messagerieFermeePourLeModele,
 } from "./messagerie-config";
 // Escouade : l'adresse de SearXNG. Le module n'importe que `target.ts`, donc aucun cycle.
@@ -1166,7 +1167,7 @@ export function closedEntryRefusal(
   /**
    * Qui lit la phrase : le modèle, à qui un appel refusé la rend après `Refused.`, ou
    * l'administrateur, dans Administration > Applications (relecture des outils, ajout de
-   * l'application). Seul Grist leur dit deux choses différentes (spec 05).
+   * l'application). Grist (spec 05) et la messagerie (#5) leur disent deux choses différentes.
    */
   reader: "model" | "admin" = "model",
 ): string | null {
@@ -1188,7 +1189,10 @@ export function closedEntryRefusal(
   // phrase nomme la variable en cause.
   if (entry?.transport === "messagerie") {
     const cause = messagerieSetupCause(environment);
-    return cause ? messagerieFermeePourLeModele(cause) : null;
+    if (!cause) return null;
+    return reader === "admin"
+      ? messagerieFermeePourLAdministrateur(cause, productName())
+      : messagerieFermeePourLeModele(cause);
   }
   if (!entry || catalogueOffered(entry, environment)) return null;
   if (entry.vendor.toLowerCase() === SEARXNG_VENDOR)
@@ -1199,13 +1203,16 @@ export function closedEntryRefusal(
 /**
  * Escouade : ce que lit l'administrateur d'une application dont la clé est dans la configuration du
  * serveur (`deployment-config`, Grist) quand cette configuration manque : les variables à poser,
- * pas une page où ajouter un jeton. Null pour toute autre entrée, ou quand la configuration est là.
+ * pas une page où ajouter un jeton. La messagerie (#5) aussi : ses adresses et ses domaines sont dans
+ * la configuration, les accès de chaque personne dans le coffre. Null pour toute autre entrée, ou
+ * quand la configuration est là.
  */
 export function configurationRefusal(
   entry: CatalogueEntry | null | undefined,
   environment: Record<string, string | undefined> = process.env,
 ): string | null {
-  return entry?.auth.kind === "deployment-config"
+  return entry?.auth.kind === "deployment-config" ||
+    entry?.transport === "messagerie"
     ? closedEntryRefusal(entry, environment, "admin")
     : null;
 }

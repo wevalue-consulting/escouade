@@ -27,6 +27,7 @@ import {
 } from "../src/db/schema";
 import {
   catalogueEntry,
+  classifyTool,
   MESSAGERIE_ENVOI_RAISON,
 } from "../src/plugins/catalogue";
 import {
@@ -35,7 +36,11 @@ import {
   poserAccesMessagerie,
   retirerAccesMessagerie,
 } from "../src/plugins/messagerie-coffre";
-import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
+import {
+  CatalogueEntryUnknownError,
+  createPluginStore,
+  PluginRefusedError,
+} from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import {
   DOMAINE,
@@ -79,6 +84,7 @@ const TOOLS = [
   "move_mail",
   "send_mail",
 ] as const;
+const ADMINISTRATEUR = "admin@example.test";
 const BOB = `bob@${DOMAINE}`;
 const CORPS_ENVOI = "Merci Bob, je valide la ventilation proposée. Alice";
 const SUJET_ENVOI = "Re: Budget 2027 du bureau";
@@ -250,24 +256,10 @@ beforeAll(async () => {
     throw new Error(
       "cette base a déjà une application messagerie : la suite ne la modifie pas",
     );
-  await database.insert(mcpServers).values({
-    id: serverId,
-    title: "Messagerie",
-    vendor: "Messagerie de l'organisation",
-    url: "builtin://messagerie",
-    provenance: "first-party",
-  });
-  const entry = catalogueEntry(serverId);
-  if (!entry) throw new Error("la messagerie n'est pas dans le catalogue");
+  // Ajoutée comme l'administrateur l'ajoute (Administration > Applications) : le catalogue écrit la
+  // ligne, puis le registre liste les outils du transport. Rien n'est inséré à la main.
+  await store.addServer({ key: serverId, by: ADMINISTRATEUR });
   for (const name of TOOLS) {
-    await database.insert(mcpTools).values({
-      serverId,
-      name,
-      vendorName: name,
-      description: name,
-      inputSchema: {},
-      effect: entry.writeTools.includes(name) ? "write" : "read",
-    });
     await database
       .insert(pluginGrants)
       .values({ kind: "mcp", ref: `${serverId}/${name}`, agentId: botId })
@@ -306,6 +298,85 @@ afterAll(async () => {
   // Le pool fermé en dernier, après les requêtes de nettoyage (`database-pool-closing.test.ts`).
   await database.$client.close();
   await messagerie.arreter();
+});
+
+describe("l'ajout par l'administrateur", () => {
+  test("le catalogue écrit la ligne et le registre liste les sept outils, avec leur effet", async () => {
+    const [ligne] = await database
+      .select({
+        url: mcpServers.url,
+        provenance: mcpServers.provenance,
+        vendor: mcpServers.vendor,
+        credentialId: mcpServers.credentialId,
+      })
+      .from(mcpServers)
+      .where(eq(mcpServers.id, serverId));
+    expect(ligne).toEqual({
+      url: "builtin://messagerie",
+      provenance: "first-party",
+      vendor: "Messagerie de l'organisation",
+      // Aucun secret du déploiement : les accès sont ceux de chaque personne, dans le coffre.
+      credentialId: null,
+    });
+
+    const entree = catalogueEntry(serverId);
+    if (!entree) throw new Error("la messagerie n'est pas dans le catalogue");
+    const outils = await database
+      .select({
+        name: mcpTools.name,
+        vendorName: mcpTools.vendorName,
+        effect: mcpTools.effect,
+      })
+      .from(mcpTools)
+      .where(eq(mcpTools.serverId, serverId))
+      .orderBy(asc(mcpTools.name));
+    // Aucune étiquette de fournisseur (`effect` nul) : l'effet est celui de l'entrée relue.
+    expect(outils).toEqual(
+      [...TOOLS]
+        .sort()
+        .map((name) => ({ name, vendorName: name, effect: null })),
+    );
+    const ecritures = outils
+      .filter(
+        (outil) =>
+          classifyTool(entree, outil.name, true, outil.effect) === "write",
+      )
+      .map((outil) => outil.name);
+    expect(ecritures).toEqual(["create_draft", "move_mail", "send_mail"]);
+  });
+
+  test("sans ses variables, l'ajout est refusé et la phrase nomme ce qu'il faut poser", async () => {
+    const avant = Object.fromEntries(
+      Object.keys(CONFIGURATION).map((cle) => [cle, process.env[cle]]),
+    );
+    for (const cle of Object.keys(CONFIGURATION)) delete process.env[cle];
+    try {
+      const refus = await store
+        .addServer({ key: serverId, by: ADMINISTRATEUR })
+        .catch((error: unknown) => error);
+      expect(refus).toBeInstanceOf(CatalogueEntryUnknownError);
+      const phrase = (refus as Error).message;
+      for (const variable of [
+        "MESSAGERIE_IMAP_URL",
+        "MESSAGERIE_SMTP_URL",
+        "MESSAGERIE_DOMAINES",
+      ])
+        expect(phrase).toContain(variable);
+      expect(phrase).toContain("n'est pas configurée");
+    } finally {
+      for (const [cle, valeur] of Object.entries(avant)) {
+        if (valeur === undefined) delete process.env[cle];
+        else process.env[cle] = valeur;
+      }
+    }
+
+    // La ligne posée plus haut n'a pas bougé : un refus n'écrit rien.
+    const [ligne] = await database
+      .select({ url: mcpServers.url })
+      .from(mcpServers)
+      .where(eq(mcpServers.id, serverId));
+    expect(ligne?.url).toBe("builtin://messagerie");
+  });
 });
 
 describe("lire, sans demander", () => {
