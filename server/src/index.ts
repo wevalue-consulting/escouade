@@ -783,9 +783,10 @@ const runtimeModel = runtimeModelForEnvironment(tenantPackage.model);
  * Escouade (#29) : ce qui, dans MODEL_ALLOWLIST, ferait refuser sans le dire : une entrée d'un autre
  * fournisseur ne laisse jamais passer aucun modèle, et un modèle par défaut absent fait refuser
  * chaque collègue IA intégré qui l'utilise. Dit au démarrage plutôt que découvert à l'usage.
+ * Escouade (#308) : une entrée sans fournisseur est dite à part, pour qu'une faute de frappe s'y lise.
  */
 if (!config.singleUser && config.modelAllowlist) {
-  const { foreign, defaultMissing } = modelAllowlistProblems(
+  const { foreign, withoutProvider, defaultMissing } = modelAllowlistProblems(
     config.modelAllowlist,
     runtimeModel,
   );
@@ -796,6 +797,15 @@ if (!config.singleUser && config.modelAllowlist) {
         provider: runtimeModel.provider,
         entries: foreign,
         message: `MODEL_ALLOWLIST names models of another provider than ${runtimeModel.provider}: they will never be offered.`,
+      }),
+    );
+  if (withoutProvider.length > 0)
+    console.warn(
+      JSON.stringify({
+        type: "model-allowlist-without-provider",
+        entries: withoutProvider,
+        message:
+          "MODEL_ALLOWLIST names models without a provider: they are never offered, and only allow a remote Bot whose answer gives exactly that name.",
       }),
     );
   if (defaultMissing)

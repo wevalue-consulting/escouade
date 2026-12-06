@@ -911,6 +911,30 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Le guide de l'administrateur dit la déclaration DataPass de la production, et les deux adresses
     de retour. Restent : le bouton officiel (aucun paquet de l'équipe ProConnect sous une licence
     claire), et l'essai en intégration avec un compte de test ProConnect.
+- **Porte des modèles : le modèle d'un collègue IA distant lu là où il est, et comparé au nom
+  exact** (#308, suites de la PR 305).
+  - **Seul le modèle de la réponse est lu.** La porte relevait le premier `"model"` du flux, même
+    l'état du collègue IA ou l'entrée d'un outil : un tel champ pouvait faire compter autorisé un
+    distant dont le modèle ne l'est pas. Elle ne lit plus que deux endroits : l'usage déclaré en fin
+    de tour (champ `model` d'une entrée de `usage`, sur `RUN_FINISHED` ou `RUN_ERROR`, comme le
+    prévoit AG-UI), et l'événement du fournisseur relayé par le flux (`RAW`) : son champ `model`,
+    celui de `response` (Responses d'OpenAI) ou de `message` (Messages d'Anthropic). Un distant qui
+    ne donne son modèle à aucun de ces endroits reste au modèle inconnu.
+  - **Un modèle sans fournisseur s'autorise par son nom exact.** `MODEL_ALLOWLIST` et la boîte de
+    dialogue « Modèles autorisés » acceptent `gpt-4o`, tel que la réponse d'un distant le donne. Il
+    n'autorise que ce nom : `openai/gpt-4o` et `gpt-4o` restent deux modèles, et aucun fournisseur
+    n'est deviné. Une telle entrée est signalée au démarrage (`model-allowlist-without-provider`).
+    Une entrée qui commence ou finit par `/`, ou qui contient un espace, refuse le démarrage, et le
+    dialogue ne l'ajoute pas. Nouveau : `openai/mistralai/` ou `openai//`, qui démarraient jusqu'ici
+    sans autoriser aucun modèle, refusent aussi le démarrage.
+  - **Lignes d'utilisation et registre.** Une réponse sans corps d'un distant, admise par le
+    runtime, compte comme un flux qui ne nomme aucun modèle. Le point de suivi d'un distant compté
+    hors liste est inscrit au registre (`model.refused`), hors de sa chaîne. Les autres tours sans
+    navigateur ne laissent toujours pas de ligne d'utilisation : #308 reste ouverte pour eux.
+  - La porte écrit le registre avant la ligne d'utilisation. En équipe, un test lance le serveur
+    complet et vérifie que `MODEL_ALLOWLIST` arrive jusqu'à la liste active. Une phrase française
+    de l'écran Fournisseurs est reformulée, et la documentation de `headlessTurnRefusal` dit ce que
+    fait le code.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

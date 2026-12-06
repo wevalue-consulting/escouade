@@ -26,13 +26,20 @@ export function modelSettingsFixedBy(config: {
  * Ce qu'il faut dire à l'exploitant au démarrage : les entrées d'un autre fournisseur, qui ne
  * laisseront jamais passer aucun modèle, et un modèle par défaut absent de la liste, qui fera
  * refuser chaque collègue IA intégré qui l'utilise.
+ *
+ * Escouade (#308) : une entrée sans fournisseur n'est pas d'un autre fournisseur. Elle est dite à
+ * part : jamais proposée, elle n'autorise qu'un collègue IA distant dont la réponse donne ce nom
+ * exact. Une faute de frappe (`albert-large` pour `openai/albert-large`) s'y lit.
  */
 export function modelAllowlistProblems(
   entries: readonly string[],
   model: { provider: string; defaultModel: string },
-): { foreign: string[]; defaultMissing: boolean } {
+): { foreign: string[]; withoutProvider: string[]; defaultMissing: boolean } {
   return {
-    foreign: entries.filter((entry) => !entry.startsWith(`${model.provider}/`)),
+    foreign: entries.filter(
+      (entry) => entry.includes("/") && !entry.startsWith(`${model.provider}/`),
+    ),
+    withoutProvider: entries.filter((entry) => !entry.includes("/")),
     defaultMissing: !entries.includes(
       `${model.provider}/${model.defaultModel}`,
     ),

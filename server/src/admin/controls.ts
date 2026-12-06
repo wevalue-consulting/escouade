@@ -1086,6 +1086,11 @@ export async function builtInModelFor(
  * reading usage never saw what background check-ins cost. Called only once the turn was admitted, so
  * a turn the allowlist refused keeps the one refused row `headlessTurnRefusal` wrote for it. A failed
  * write is logged and never fails the turn, as the gate's is.
+ *
+ * Escouade (#308) : a remote Bot's turn counted off the list (the list is on, and its model unknown)
+ * is also written to the audit log (`model.refused`), as the gate writes a browser run's: the entry
+ * first, then the row. It carries no chain: the check-in's chain is not handed to this call. Only the
+ * proactive engine calls this, for check-ins; other headless turns leave no usage row yet.
  */
 export async function recordHeadlessUsage(input: {
   ownerUserId: string;
@@ -1111,6 +1116,20 @@ export async function recordHeadlessUsage(input: {
         : undefined;
     // A model nobody named is allowed only while there is no list, as the gate records it.
     const listed = controls.snapshot()?.settings.modelAllowlist?.enabled;
+    const allowed = model !== undefined || !listed;
+    if (!allowed)
+      await recordAuditEvent(controls.deps.auditStore, {
+        eventType: "model.refused",
+        targetType: "agent",
+        targetId: input.agentId,
+        actorUserId: input.ownerUserId,
+        payload: {
+          model: `remote:${input.agentId}`,
+          source: "unknown",
+          headless: true,
+          note: "A remote Bot chooses its own model; nothing reads it on a turn with no browser, so this check-in was counted off the allowlist after it ran.",
+        },
+      }).catch(() => undefined);
     await controls.store.recordModelUsage({
       userId: input.ownerUserId,
       agentId: input.agentId,
@@ -1118,7 +1137,7 @@ export async function recordHeadlessUsage(input: {
       runId: input.runId,
       model: model ?? `remote:${input.agentId}`,
       source: model ? "configured" : "unknown",
-      allowed: model !== undefined || !listed,
+      allowed,
     });
   } catch (error) {
     console.error(
@@ -1137,8 +1156,11 @@ export async function recordHeadlessUsage(input: {
  * Run now, responsibilities, follow-ups, group turns, delivery conversations and Slack, Teams and
  * SMS messages never cross it: they run through the shared headless turn runner, which asks here.
  * The allowlist is decided the way the gate decides it before a run: a built-in Bot runs on the
- * conversation's picked model or the deployment's default; a remote Bot chooses its own and is
- * checked only by what it streams. Fails closed when the controls cannot be read.
+ * conversation's picked model or the deployment's default, and one off the list is refused here. A
+ * remote Bot chooses its own model, which nothing knows before its turn: it is never refused for it.
+ * On a turn with no browser nobody reads its stream either, so its model is never known: only a
+ * check-in leaves a usage row for it, at an unknown model (`recordHeadlessUsage`). Fails closed when
+ * the controls cannot be read.
  */
 export async function headlessTurnRefusal(input: {
   ownerUserId: string;

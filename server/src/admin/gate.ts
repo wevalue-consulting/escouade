@@ -304,8 +304,103 @@ function repriseDemandee(requete: Record<string, unknown>): string | undefined {
   return pourUneCarte ? appel : undefined;
 }
 
-/** The serving model a run's stream names, if it names one: `"model":"..."` in any event. */
-const MODEL_IN_STREAM = /"model"\s*:\s*"([^"]{1,200})"/;
+/**
+ * Escouade (#308) : le modèle qui a servi la réponse, dans un événement du flux d'un collègue IA
+ * distant, ou rien. Il est rendu tel quel, sans fournisseur ajouté ni retiré.
+ *
+ * Deux places seulement :
+ * - l'usage que le collègue IA déclare à la fin de son tour, en AG-UI : le champ `model` d'une entrée
+ *   de `usage` sur `RUN_FINISHED` ou `RUN_ERROR`. Le champ `provider` voisin n'y est pas recollé ;
+ * - l'événement de son fournisseur, que le flux relaie tel quel dans un `RAW` : son champ `model`
+ *   (Chat Completions, la forme d'Albert et des passerelles compatibles OpenAI), celui de `response`
+ *   pour un `response.*` (Responses d'OpenAI), ou celui de `message` pour un `message_start`
+ *   (Messages d'Anthropic).
+ *
+ * Un `"model"` ailleurs (l'argument d'un outil, l'état du collègue IA, un événement `CUSTOM`, l'entrée
+ * d'un outil dans un `RAW`) ne dit pas qui a répondu : il n'est pas lu.
+ */
+export function modeleDeLaReponse(evenement: unknown): string | undefined {
+  const objet = (valeur: unknown): Record<string, unknown> | undefined =>
+    valeur && typeof valeur === "object" && !Array.isArray(valeur)
+      ? (valeur as Record<string, unknown>)
+      : undefined;
+  const nom = (valeur: unknown): string | undefined =>
+    typeof valeur === "string" && valeur.length > 0 && valeur.length <= 200
+      ? valeur
+      : undefined;
+  const ag = objet(evenement);
+  if (ag?.type === "RUN_FINISHED" || ag?.type === "RUN_ERROR") {
+    const usage = Array.isArray(ag.usage) ? ag.usage : [];
+    for (const entree of usage) {
+      const modele = nom(objet(entree)?.model);
+      if (modele) return modele;
+    }
+    return undefined;
+  }
+  if (ag?.type !== "RAW") return undefined;
+  const fournisseur = objet(ag.event);
+  if (!fournisseur) return undefined;
+  const type = fournisseur.type;
+  return (
+    nom(fournisseur.model) ??
+    (typeof type === "string" && type.startsWith("response.")
+      ? nom(objet(fournisseur.response)?.model)
+      : undefined) ??
+    (type === "message_start"
+      ? nom(objet(fournisseur.message)?.model)
+      : undefined)
+  );
+}
+
+/** Au-delà, une ligne du flux n'est pas lue : un événement qui donne un modèle tient en bien moins. */
+const LIGNE_MAX = 256 * 1024;
+
+/** Les seuls événements qui peuvent donner un modèle : les autres lignes ne sont pas analysées. */
+const PEUT_DONNER_UN_MODELE = /"(?:RAW|RUN_FINISHED|RUN_ERROR)"/;
+
+/**
+ * Escouade (#308) : lit un flux SSE morceau par morceau, ligne `data:` par ligne `data:`, et rend le
+ * premier modèle de réponse qu'il donne ({@link modeleDeLaReponse}). Une ligne coupée entre deux
+ * morceaux est recollée ; une ligne trop longue est sautée sans être gardée en mémoire.
+ */
+export function lecteurDuModele(): (morceau: string) => string | undefined {
+  let ligne = "";
+  let sautee = false;
+  return (morceau) => {
+    let debut = 0;
+    for (;;) {
+      const fin = morceau.indexOf("\n", debut);
+      const bout = morceau.slice(debut, fin < 0 ? undefined : fin);
+      if (!sautee) {
+        ligne += bout;
+        if (ligne.length > LIGNE_MAX) {
+          ligne = "";
+          sautee = true;
+        }
+      }
+      if (fin < 0) return undefined;
+      debut = fin + 1;
+      const complete = ligne.endsWith("\r") ? ligne.slice(0, -1) : ligne;
+      const etaitSautee = sautee;
+      ligne = "";
+      sautee = false;
+      if (
+        etaitSautee ||
+        !complete.startsWith("data:") ||
+        !PEUT_DONNER_UN_MODELE.test(complete)
+      )
+        continue;
+      let evenement: unknown;
+      try {
+        evenement = JSON.parse(complete.slice(5));
+      } catch {
+        continue;
+      }
+      const modele = modeleDeLaReponse(evenement);
+      if (modele) return modele;
+    }
+  };
+}
 
 export function createEnterpriseGate(
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
@@ -426,8 +521,10 @@ export function createEnterpriseGate(
  * The model allowlist, and one usage row per run with the model that served it.
  *
  * A built-in Bot runs on the deployment's configured model, so it is known before the run and a model
- * off the list refuses the run outright. A remote Bot chooses its own model; the stream is read as it
- * passes and the first model it names is recorded (`observed`), or `unknown` when it names none.
+ * off the list refuses the run outright. A remote Bot chooses its own model and is not refused: its
+ * stream is read as it passes, and the first model of an answer it gives (`modeleDeLaReponse`) is
+ * recorded (`observed`) once it ends, or `unknown` when it gives none. That name is compared with the
+ * list exactly as it is written there (#308): `gpt-4o` is not `openai/gpt-4o`.
  */
 async function governRun(
   context: Ctx,
@@ -517,42 +614,58 @@ async function governRun(
 
   await next();
 
-  const response = context.res;
-  if (!response.body || configured) {
-    if (configured) await record(configured, "configured", true);
+  if (configured) {
+    await record(configured, "configured", true);
     return undefined;
   }
 
-  // A remote Bot: read the model its stream names, without holding the stream back.
+  /*
+   * A remote Bot's run, once its model is known or known to be unknown. Escouade (#308) : the audit
+   * entry first, then the usage row, so that whoever sees the row knows the entry is already written.
+   */
+  const relever = async (found: string | undefined) => {
+    const model = found ?? `remote:${agentId}`;
+    const source = found ? "observed" : "unknown";
+    const allowed = found ? isAllowed(found) : !allowlist?.enabled;
+    if (!allowed)
+      await recordAuditEvent(controls.deps.auditStore, {
+        eventType: "model.refused",
+        targetType: "agent",
+        targetId: agentId,
+        actorUserId: actor.id,
+        payload: {
+          model,
+          source,
+          note: "A remote Bot chooses its own model; this run was recorded against the allowlist after it streamed.",
+          ...dansLaChaineDuRun,
+        },
+      }).catch(() => undefined);
+    await record(model, source, allowed);
+  };
+
+  const response = context.res;
+  /*
+   * Escouade (#308) : a run the runtime admitted but answered without a body names no model, as a
+   * stream that names none. One it refused (400 and above) ran nothing, and leaves nothing.
+   */
+  if (!response.body) {
+    if (response.status < 400) await relever(undefined);
+    return undefined;
+  }
+
+  // A remote Bot: read the model its answer names, without holding the stream back.
   const decoder = new TextDecoder();
-  let seen = "";
+  const lire = lecteurDuModele();
   let found: string | undefined;
   const tap = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
-      if (!found) {
-        seen = (seen + decoder.decode(chunk, { stream: true })).slice(-8_192);
-        found = MODEL_IN_STREAM.exec(seen)?.[1];
-      }
+      if (!found) found = lire(decoder.decode(chunk, { stream: true }));
       controller.enqueue(chunk);
     },
     flush() {
-      const model = found ?? `remote:${agentId}`;
-      const allowed = found ? isAllowed(found) : !allowlist?.enabled;
-      void record(model, found ? "observed" : "unknown", allowed);
-      if (!allowed) {
-        void recordAuditEvent(controls.deps.auditStore, {
-          eventType: "model.refused",
-          targetType: "agent",
-          targetId: agentId,
-          actorUserId: actor.id,
-          payload: {
-            model,
-            source: found ? "observed" : "unknown",
-            note: "A remote Bot chooses its own model; this run was recorded against the allowlist after it streamed.",
-            ...dansLaChaineDuRun,
-          },
-        }).catch(() => undefined);
-      }
+      // The last line, if the stream did not end it.
+      if (!found) found = lire(`${decoder.decode()}\n`);
+      void relever(found);
     },
   });
   context.res = new Response(response.body.pipeThrough(tap), response);

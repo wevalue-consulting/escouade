@@ -364,8 +364,12 @@ MODEL_ALLOWLIST=openai/albert-large,openai/albert-small
 
 Chaque entrée s'écrit comme dans l'écran : `<fournisseur>/<modèle>`, séparées par des virgules. Le
 fournisseur est celui des collègues IA (`BOT_PROVIDER`) ; derrière une passerelle, le modèle garde son
-propre préfixe (`openai/mistralai/mistral-large`). Une entrée sans `/` empêche le serveur de démarrer,
-et une entrée d'un autre fournisseur est signalée au démarrage (`model-allowlist-foreign-provider`).
+propre préfixe (`openai/mistralai/mistral-large`). Une entrée d'un autre fournisseur est signalée au
+démarrage (`model-allowlist-foreign-provider`). Une entrée sans `/` est le nom d'un modèle tel que la
+réponse d'un collègue IA distant le donne (voir plus bas) : elle n'est jamais proposée, et elle est
+signalée à part au démarrage (`model-allowlist-without-provider`), pour qu'une faute de frappe s'y
+lise. Une entrée qui commence ou finit par `/`, ou qui contient un espace, empêche le serveur de
+démarrer.
 
 Posée, la variable fait foi : « Modèles autorisés uniquement » est activé, la liste ne se modifie plus
 dans l'écran, qui le dit. Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
@@ -376,13 +380,29 @@ qui voit tous les modèles de son fournisseur.
 **Un collègue IA distant n'est pas arrêté par la liste**, qu'elle vienne de cette variable ou de
 l'écran. Il choisit son propre modèle, qu'Escouade ne connaît pas avant de le lancer : il s'exécute,
 et sa réponse arrive en entier. Son modèle n'est relevé qu'ensuite, et seulement pour un tour lancé
-depuis le navigateur : à la fin du flux, le premier modèle que ce flux nomme est comparé tel quel aux
-entrées de la liste. Hors liste, ou si le flux n'en nomme aucun, le tour est compté hors liste dans
-Administration, Fournisseurs, section « Utilisation », et inscrit au registre (`model.refused`), la
-réponse déjà rendue. Un tour qui ne part pas du navigateur (tâche programmée, point de suivi,
-conversation de groupe, messagerie, par exemple) n'est pas comparé à la liste : seul un point de suivi
-laisse une ligne dans la section « Utilisation », au modèle inconnu, comptée hors liste, sans entrée au
-registre.
+depuis le navigateur : à la fin du flux, le premier modèle de réponse que ce flux donne est comparé
+tel quel aux entrées de la liste. Ce modèle n'est lu qu'à deux endroits du flux :
+
+- l'usage que le collègue IA déclare à la fin de son tour, comme le prévoit le protocole AG-UI : le
+  champ `model` d'une entrée de `usage` (événement `RUN_FINISHED` ou `RUN_ERROR`) ;
+- l'événement de son fournisseur, quand le flux le relaie tel quel (événement `RAW`) : son champ
+  `model`, celui de `response` (Responses d'OpenAI) ou celui de `message` (Messages d'Anthropic).
+
+Un autre `"model"` du flux, comme l'argument d'un outil ou l'état du collègue IA, n'est pas lu. Un
+collègue IA distant qui ne donne son modèle à aucun de ces deux endroits reste au modèle inconnu.
+
+La comparaison est exacte, et aucun fournisseur n'est deviné. Si la réponse dit `gpt-4o`, écrivez
+`gpt-4o` dans la liste : `openai/gpt-4o` ne l'autorise pas, et `gpt-4o` n'autorise pas une réponse
+qui dit `openai/gpt-4o`. Le champ `provider` de l'usage n'est pas recollé au nom du modèle.
+
+Hors liste, si le flux n'en nomme aucun, ou si la réponse, admise par le serveur, n'a pas de corps,
+le tour est compté hors liste dans Administration, Fournisseurs, section « Utilisation », et inscrit
+au registre (`model.refused`), la réponse déjà rendue. Une réponse que le serveur refuse (statut 400
+ou plus) n'a rien fait tourner : elle n'écrit rien. Un tour qui ne part pas du navigateur (tâche programmée,
+point de suivi, conversation de groupe, messagerie, par exemple) n'est pas comparé à la liste : seul
+un point de suivi laisse une ligne dans la section « Utilisation », au modèle inconnu. Liste activée,
+cette ligne est comptée hors liste, et le point de suivi est inscrit au registre (`model.refused`),
+hors de sa chaîne. Les autres tours sans navigateur ne laissent pas encore de ligne.
 
 ### Suivre la consommation de jetons et poser un budget
 
@@ -988,8 +1008,8 @@ personne ouvre une chaîne neuve. Ces lignes sont retirées au bout d'un jour, p
 horaire.
 
 Restent hors chaîne : les gestes de la personne qui a pris la main sur l'ordinateur (lire l'état de
-la main, l'annuler, saisir un secret elle-même), et le refus qu'un collègue IA signale de lui-même
-(`report_refusal`).
+la main, l'annuler, saisir un secret elle-même), le refus qu'un collègue IA signale de lui-même
+(`report_refusal`), et le `model.refused` du point de suivi d'un collègue IA distant.
 
 Reste aussi hors chaîne un cas de **Reprendre la tâche**, le bouton qui reprend une tâche en pause
 pendant que la personne a la main. Quand elle rend la main, l'app prend un instantané de la page
