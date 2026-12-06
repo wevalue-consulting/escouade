@@ -10,7 +10,10 @@
  *  - `read_file` ne lit aucun PDF sans la personne pour qui il lit ;
  *  - le nom d'un fichier OneDrive ou SharePoint arrive au modèle sans caractère de format. Depuis
  *    #328, il passe par `surUneLigne`, donc par `cleanText` : l'ordre (demi-paires d'abord) est
- *    celui de `cleanText`, et son mutant fait aussi tourner la suite de `read_file`.
+ *    celui de `cleanText`, et son mutant fait aussi tourner la suite de `read_file` ;
+ *  - depuis #359, les ignorables par défaut partent avec les caractères de format, sauf le trait
+ *    d'union conditionnel, les liants et les sélecteurs de variante (que leur règle de #335 trie),
+ *    et le texte d'un fichier texte joint à une conversation passe par `cleanText`, avant la coupe.
  *
  *   cd server && bun scripts/mutants-lecture-pdf.ts        # tous
  *   cd server && bun scripts/mutants-lecture-pdf.ts 2 5    # les numéros donnés
@@ -28,17 +31,23 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 const PDF_TEXT = "server/src/documents/pdf-text.ts";
 const TRANSIENT = "server/src/plugins/transient.ts";
 const GRAPH = "server/src/plugins/microsoft-graph.ts";
+const PARTS = "server/src/channels/attachment-parts.ts";
 
 const PDF_TEXT_SUITE = "server/tests/pdf-text.test.ts";
 const GRAPH_PDF_SUITE = "server/tests/microsoft-graph-pdf.test.ts";
 const RELANCES_SUITE = "server/tests/relances-lecture.test.ts";
+const PARTS_SUITE = "server/tests/attachment-parts.test.ts";
+
+/** La règle des caractères invisibles de `cleanText` (#111, #335, #359), telle que le code l'écrit. */
+const INVISIBLES =
+  "  /(?![\\u00AD\\u200C\\u200D\\uFE00-\\uFE0F\\u{E0100}-\\u{E01EF}])[\\p{Cf}\\p{Default_Ignorable_Code_Point}]/gu;";
 
 const MUTANTS: Mutant[] = [
   {
     name: "les caractères de format restent dans le texte d'un PDF",
     group: "format",
     file: PDF_TEXT,
-    from: '    .replace(INVISIBLE_FORMAT, "")\n',
+    from: '    .replace(INVISIBLES, "")\n',
     to: "",
     suites: [PDF_TEXT_SUITE],
   },
@@ -46,25 +55,73 @@ const MUTANTS: Mutant[] = [
     name: "les caractères de format partent avant que les demi-paires deviennent U+FFFD : deux demi-paires se recollent en étiquette",
     group: "format",
     file: PDF_TEXT,
-    from: '    .toWellFormed()\n    .replace(INVISIBLE_FORMAT, "")\n',
-    to: '    .replace(INVISIBLE_FORMAT, "")\n    .toWellFormed()\n',
+    from: '    .toWellFormed()\n    .replace(INVISIBLES, "")\n',
+    to: '    .replace(INVISIBLES, "")\n    .toWellFormed()\n',
     suites: [PDF_TEXT_SUITE, GRAPH_PDF_SUITE],
   },
   {
     name: "le trait d'union conditionnel et les liants partent avec les autres",
     group: "format",
     file: PDF_TEXT,
-    from: "const INVISIBLE_FORMAT = /(?![\\u00AD\\u200C\\u200D])\\p{Cf}/gu;",
-    to: "const INVISIBLE_FORMAT = /\\p{Cf}/gu;",
+    from: INVISIBLES,
+    to: "  /(?![\\uFE00-\\uFE0F\\u{E0100}-\\u{E01EF}])[\\p{Cf}\\p{Default_Ignorable_Code_Point}]/gu;",
     suites: [PDF_TEXT_SUITE],
   },
   {
     name: "seules les étiquettes partent, les commandes de direction restent",
     group: "format",
     file: PDF_TEXT,
-    from: "const INVISIBLE_FORMAT = /(?![\\u00AD\\u200C\\u200D])\\p{Cf}/gu;",
-    to: "const INVISIBLE_FORMAT = /[\\u{E0000}-\\u{E007F}]/gu;",
+    from: INVISIBLES,
+    to: "  /[\\u{E0000}-\\u{E007F}]/gu;",
     suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "les ignorables par défaut restent : CGJ, remplissages hangul, sélecteurs mongols, points non attribués (la règle de #335)",
+    group: "ignorables",
+    file: PDF_TEXT,
+    from: INVISIBLES,
+    to: "  /(?![\\u00AD\\u200C\\u200D\\uFE00-\\uFE0F\\u{E0100}-\\u{E01EF}])\\p{Cf}/gu;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "seuls les ignorables par défaut partent : les caractères de format qu'Unicode ne dit pas ignorables restent",
+    group: "ignorables",
+    file: PDF_TEXT,
+    from: INVISIBLES,
+    to: "  /(?![\\u00AD\\u200C\\u200D\\uFE00-\\uFE0F\\u{E0100}-\\u{E01EF}])\\p{Default_Ignorable_Code_Point}/gu;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "les sélecteurs de variante partent avec les ignorables, VS16 d'un emoji compris",
+    group: "ignorables",
+    file: PDF_TEXT,
+    from: INVISIBLES,
+    to: "  /(?![\\u00AD\\u200C\\u200D])[\\p{Cf}\\p{Default_Ignorable_Code_Point}]/gu;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "tous les sélecteurs de variante sont mis à part, les sélecteurs mongols restent",
+    group: "ignorables",
+    file: PDF_TEXT,
+    from: INVISIBLES,
+    to: "  /(?![\\u00AD\\u200C\\u200D]|\\p{Variation_Selector})[\\p{Cf}\\p{Default_Ignorable_Code_Point}]/gu;",
+    suites: [PDF_TEXT_SUITE],
+  },
+  {
+    name: "le texte d'un fichier texte joint arrive au modèle sans nettoyage",
+    group: "fichier-texte",
+    file: PARTS,
+    from: '  const full = cleanText(bytes.toString("utf8"));',
+    to: '  const full = bytes.toString("utf8");',
+    suites: [PARTS_SUITE],
+  },
+  {
+    name: "le texte d'un fichier texte joint est nettoyé après la coupe : ce qui part compte dans le plafond",
+    group: "fichier-texte",
+    file: PARTS,
+    from: '  const full = cleanText(bytes.toString("utf8"));\n  if (full.length <= MAX_EXTRACTED_CHARACTERS) return full;\n  const sliced = full.slice(0, MAX_EXTRACTED_CHARACTERS);',
+    to: '  const brut = bytes.toString("utf8");\n  if (brut.length <= MAX_EXTRACTED_CHARACTERS) return cleanText(brut);\n  const sliced = cleanText(brut.slice(0, MAX_EXTRACTED_CHARACTERS));',
+    suites: [PARTS_SUITE],
   },
   {
     name: "une réponse définitive est relancée quand son texte dit « timeout »",

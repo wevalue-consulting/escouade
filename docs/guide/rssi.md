@@ -298,8 +298,8 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   contenus non fiables, leur texte passe par le nettoyage du texte des PDF (voir
   [Les PDF joints](#les-pdf-joints)), comme pour la messagerie IMAP : les demi-paires UTF-16
   isolées deviennent U+FFFD, puis les caractères de format invisibles partent (étiquettes U+E0000 à
-  U+E007F, forçages et isolats de direction comme U+202E, espaces de largeur nulle). Ce qui est
-  nettoyé :
+  U+E007F, forçages et isolats de direction comme U+202E, espaces de largeur nulle), avec les
+  autres ignorables par défaut depuis #359. Ce qui est nettoyé :
   - **les courriels** (`list_recent_mail`, `search_mail`, `read_mail`) : le sujet, l'aperçu, le
     corps, les noms et les adresses de l'expéditeur et des destinataires, le nom et le type des
     pièces jointes. Le corps arrive en texte : Graph convertit le HTML, et c'est ce texte qui est
@@ -590,7 +590,12 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   nom d'un fichier texte joint suit la même règle, et celui qu'une note donne à une pièce aussi
   (#335 ; avant, le nom d'un fichier texte arrivait tel quel). Cité entre guillemets (l'en-tête
   `Attached file "…"` d'un fichier texte, la note d'une pièce disparue), ses `"` et `\` sont
-  échappés : un guillemet du nom ne ferme pas la citation.
+  échappés : un guillemet du nom ne ferme pas la citation. **Le texte d'un fichier texte joint**
+  passe par la même règle que celui d'un PDF (`cleanText`, #359) : avant, il arrivait au modèle tel
+  quel, avec ses étiquettes, ses suites de sélecteurs de variante, ses forçages de direction et ses
+  caractères de contrôle. Le nettoyage vient avant la coupe à 120 000 caractères : ce qui part ne
+  compte pas dans ce plafond, et la note de coupe dit ce que le modèle lit (vérifié par
+  `server/tests/attachment-parts.test.ts`).
 - **Caractères invisibles** (#111). Le texte d'un PDF perd ses caractères de format invisibles
   (`\p{Cf}`) : étiquettes (U+E0000 à U+E007F), qui écrivent une consigne qu'aucun écran ne montre,
   marques, forçages et isolats de direction, qui font lire autre chose que ce qu'une personne voit,
@@ -599,8 +604,9 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   conditionnel et les liants (ZWJ, ZWNJ), dont certaines écritures ont besoin. Les demi-paires
   UTF-16 isolées deviennent U+FFFD avant ce retrait : retirer un caractère de format posé entre deux
   d'entre elles les recollerait sinon en une étiquette (vérifié par `server/tests/pdf-text.test.ts`,
-  sur un PDF construit pour cela). **Une seule règle** (#335) : le nom d'un fichier joint à une
-  conversation, les résultats de SearXNG, les noms et le texte d'un fichier de Fichiers, de OneDrive
+  sur un PDF construit pour cela). **Une seule règle** (#335) : le nom et, depuis #359, le texte
+  d'un fichier joint à une conversation, les résultats de SearXNG, les noms et le texte d'un fichier
+  de Fichiers, de OneDrive
   ou de SharePoint, et ce que lit la messagerie sont nettoyés par la même fonction (`cleanText`),
   dans le même ordre. Avant #335, trois règles vivaient à part (le nom d'une pièce jointe à une
   conversation, SearXNG, les noms de Fichiers) : elles retiraient les caractères de format sans
@@ -614,6 +620,21 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   deviennent U+FFFD, sans étiquette recollée (vérifié contre le serveur IMAP de test par
   `server/tests/messagerie.integration.test.ts`). Le début d'un message que garde `summarize_mail`
   est coupé sans laisser de demi-paire.
+- **Ignorables par défaut** (#359). Unicode nomme « ignorables par défaut »
+  (`\p{Default_Ignorable_Code_Point}`) les points qu'un écran n'affiche pas. La plupart sont des
+  caractères de format, déjà retirés. Les autres partent aussi depuis #359 : le graphème de liaison
+  (CGJ, U+034F), les remplissages hangul (U+115F, U+1160, U+3164, U+FFA0), les voyelles inhérentes
+  khmères (U+17B4, U+17B5), les sélecteurs mongols (U+180B à U+180D, U+180F), et les points non
+  attribués des plages réservées à l'invisible (U+2065, U+FFF0 à U+FFF8, U+E0000, U+E0002 à
+  U+E001F, U+E0080 à U+E0FFF hors sélecteurs idéographiques). Répétés sans borne, ils écrivaient un
+  message caché, comme les étiquettes. **Rien d'autre ne change** : le trait d'union conditionnel,
+  ZWJ et ZWNJ restent, et la règle des sélecteurs de variante (au plus un, juste après son
+  caractère, plus bas) est celle de #335. Un test compare la règle à celle d'avant sur tout Unicode,
+  chaque point dans six contextes : seuls ces 3 780 points changent (Unicode 17.0, celui de Bun
+  1.4.3 ; `server/tests/pdf-text.test.ts`). Ce qui se perd : la variante de glyphe qu'un sélecteur
+  mongol choisit (la lettre reste), et le remplissage d'une syllabe en jamos anciens. Les caractères
+  de format qu'Unicode ne dit pas ignorables (U+0600 à U+0605, U+FFF9 à U+FFFB…) partent comme
+  avant.
 - **Sélecteurs de variante** (#335). Ils sont invisibles eux aussi (U+FE00 à U+FE0F, U+E0100 à
   U+E01EF), et une suite de sélecteurs posée après un caractère peut porter un message entier, un
   octet par sélecteur (« emoji smuggling ») : une consigne qu'aucun écran ne montre. Le nettoyage

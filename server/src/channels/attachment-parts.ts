@@ -121,9 +121,16 @@ export function attachmentIdsIn(content: unknown): string[] {
  * constant. The two differ by one, exactly when this guard fires, and a note
  * that named the constant either way would be describing a cut that did not
  * happen — which is the class of failure this whole function exists to avoid.
+ *
+ * Escouade (#359) : le texte passe par `cleanText`, la règle de tout ce que le modèle lit, comme
+ * le texte d'un PDF. Avant #359, seul le nom du fichier était nettoyé : son contenu arrivait au
+ * modèle avec ses étiquettes (une consigne que personne ne voit), ses suites de sélecteurs de
+ * variante, ses forçages de direction et ses caractères de contrôle. Le nettoyage vient AVANT la
+ * coupe : ce qui part ne compte pas dans le plafond, et la note dit le nombre de caractères que le
+ * modèle lit vraiment. Un préfixe d'un texte nettoyé est nettoyé, la coupe n'y remet rien.
  */
 function extractDocumentText(bytes: Buffer): string {
-  const full = bytes.toString("utf8");
+  const full = cleanText(bytes.toString("utf8"));
   if (full.length <= MAX_EXTRACTED_CHARACTERS) return full;
   const sliced = full.slice(0, MAX_EXTRACTED_CHARACTERS);
   const last = sliced.charCodeAt(sliced.length - 1);

@@ -1434,6 +1434,23 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   (`approval.resume`) dans la file après avoir supprimé leurs demandes, et la boucle de reprise de
   `tasks.integration` les prenait avant les siennes. Ils les retirent maintenant, et vérifient à la
   fin qu'aucune ne reste, comme Docs et Fichiers depuis #327. Aucun code produit n'est touché.
+- **Caractères invisibles : le texte d'un fichier texte joint, et les ignorables par défaut** (#359,
+  suites de la PR 356).
+  - **Le texte d'un fichier texte joint à une conversation passe par `cleanText`**, comme celui d'un
+    PDF. Il arrivait au modèle tel quel : étiquettes, suites de sélecteurs de variante, forçages de
+    direction et caractères de contrôle compris (ceux-ci deviennent U+FFFD, sauf la tabulation et
+    les fins de ligne). Le nettoyage vient avant la coupe à 120 000 caractères.
+  - **Les ignorables par défaut d'Unicode partent aussi** : le graphème de liaison (U+034F), les
+    remplissages hangul (U+115F, U+1160, U+3164, U+FFA0), les voyelles inhérentes khmères (U+17B4,
+    U+17B5), les sélecteurs mongols (U+180B à U+180D, U+180F) et les points non attribués des plages
+    réservées à l'invisible. Répétés, ils écrivaient un message caché sans borne. Cela vaut partout
+    où passe `cleanText` : PDF, fichiers joints, messagerie, Microsoft 365, Fichiers, Docs,
+    SearXNG.
+  - **Rien d'autre ne change** : le trait d'union conditionnel, ZWJ, ZWNJ et la règle des sélecteurs
+    de variante restent ceux de #335. Un test compare la règle à celle d'avant sur tout Unicode.
+  - **À savoir** : un dossier de la messagerie dont le nom porte l'un de ces points ne s'ouvre plus
+    par le collègue IA. `list_folders` le montre nettoyé, avec la mention des dossiers qui ne
+    s'ouvrent pas, comme un dossier au nom à étiquette.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
