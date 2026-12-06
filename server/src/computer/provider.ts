@@ -112,8 +112,6 @@ export interface ComputerProvider {
   reset(target: ComputerTarget): Promise<{ cleared: boolean }>;
   /** List the computers that this provider owns, or the seats on the shared computer. */
   list(): Promise<ComputerLocation[]>;
-  /** Prepare provider resources before the first computer request. */
-  warm?(): Promise<void>;
   /**
    * Which run of this seat's computer is current, if the provider can tell.
    *

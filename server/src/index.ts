@@ -633,9 +633,6 @@ const computerProvider = config.computer
  * Bot shares one computer, for that reason first (browser/host.ts). */
 const recordRefused = botRecordRefusalHere(computerProvider, config.edition);
 
-if (computerProvider?.warm) {
-  void computerProvider.warm();
-}
 // What Bots may do on their computers. Configuration supplies the deployment's default; an
 // administrator can change it while running, and a restart returns to the configured one.
 const policyStore = createPolicyStore(
