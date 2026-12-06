@@ -15,7 +15,8 @@
 import { sql } from "drizzle-orm";
 import { GROUP_TURN_KIND } from "../channels/group";
 import { type Repeating, repeatAfterEach } from "../work/loop";
-import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
+import type { WorkQueue } from "../work/queue";
+import { PERSON_RESPONSE_ATTEMPTS } from "./questions";
 import { purgeSettledResumes, RESUME_RETENTION_MS } from "./resume-sweep";
 
 /**
@@ -71,10 +72,12 @@ const NO_ANSWER_LEFT = sql`not exists (
  *   travaille. Personne ne lit une réponse finie ;
  * - sa clé ne peut pas revenir : `respond` ne l'écrit que dans la transaction qui verrouille la
  *   question, et seulement si elle n'est pas finie. Rien ne rouvre une question finie ;
- * - une réponse ARRÊTÉE (son unique essai a échoué : `claim` avec `maxAttempts: 1`) n'est pas finie,
- *   et `tasks/state.ts` la lit encore : elle est sous `DEFAULT_MAX_ATTEMPTS`, et la tâche est dite
- *   au travail. Elle reste. C'est pourquoi la purge garde ici le plafond par défaut : à 1, elle
- *   retirerait une ligne encore lue.
+ * - une réponse ARRÊTÉE (son unique essai a échoué, {@link PERSON_RESPONSE_ATTEMPTS}) n'est pas
+ *   finie, mais plus rien ne la lit depuis #410 : la boucle ne la reprend plus, et `tasks/state.ts`
+ *   compte le même nombre d'essais, donc ne dit plus sa tâche au travail. La personne a appris, dans
+ *   la conversation, que sa réponse n'a pas été reprise. Elle part donc comme une réponse finie,
+ *   sept jours après son dernier essai. Avant #410, l'état des tâches comptait jusqu'au plafond par
+ *   défaut (5) : la ligne arrêtée y était encore lue, et la purge la gardait pour toujours.
  *
  * `person.question` (la question, dans la boîte de la personne) :
  * - les listes, les comptes, la vue Activité et l'état des tâches ne lisent que les questions non
@@ -124,8 +127,8 @@ export async function purgeAnsweredQuestions(
   const responses = await queue.purge({
     kind: "person.response",
     olderThanMs: PERSON_QUESTION_RETENTION_MS,
-    // Le seuil que lit `tasks/state.ts`, pas celui de la boucle (1) : voir plus haut.
-    maxAttempts: DEFAULT_MAX_ATTEMPTS,
+    // Escouade (#410) : le nombre d'essais de la boucle, que `tasks/state.ts` lit aussi.
+    maxAttempts: PERSON_RESPONSE_ATTEMPTS,
   });
   const questions = await queue.purge({
     kind: "person.question",

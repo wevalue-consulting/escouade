@@ -1,18 +1,52 @@
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { isThreadBusy } from "@openbot/toolkit/lease";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import { z } from "zod";
 import type { RunAssertion } from "../agents/callback-token";
 import type { AgentActor } from "../agents/profile-types";
 import type { ChannelStore } from "../channels/routes";
 import type { DeliveryScope } from "../delivery/types";
+import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { ResponsibilityStore } from "../responsibilities/types";
-import type { WorkQueue } from "../work/queue";
+import { plainFailure } from "../tasks/state";
+import type { WorkItem, WorkQueue } from "../work/queue";
 import { resumePersonQuestion } from "./question-resume";
 import {
   type PersonQuestion,
+  PERSON_RESPONSE_ATTEMPTS,
   personQuestionSchema,
   questionConversationBot,
 } from "./questions";
 import { ApprovalRefusedError } from "./types";
+
+const responsePayloadSchema = z.object({
+  ownerUserId: z.string().min(1),
+  // The saved question, initiator included, so the answer resumes the turn that asked.
+  question: personQuestionSchema,
+  response: z.string().min(1).max(6000),
+});
+type ResponsePayload = z.infer<typeof responsePayloadSchema>;
+
+/**
+ * Escouade (#410) : ce que le collègue IA dit dans la conversation quand il n'a pas pu reprendre la
+ * réponse de la personne. Une seule phrase, pour que la liste des tâches la montre en entier comme
+ * prochaine étape (`replyTail` garde la dernière phrase). La raison est dite en mots simples
+ * (`plainFailure`), jamais l'erreur elle-même, qui reste sur la ligne de la file pour l'exploitant.
+ */
+export const notPickedUpLine = (reason: string) =>
+  `I couldn't pick up your answer (${reason}), so please send it again.`;
+
+/** Escouade (#410) : la raison d'une conversation restée occupée, dans les mots de `plainFailure`. */
+const STAYED_BUSY = "the conversation was busy with another reply";
+
+const logged = (type: string) => (error: unknown) =>
+  console.error(
+    JSON.stringify({
+      type,
+      error: error instanceof Error ? error.message : String(error),
+      timestamp: new Date().toISOString(),
+    }),
+  );
 
 /**
  * One pass of the person-response loop: claim a person's answer to a Bot's question, check the
@@ -21,6 +55,18 @@ import { ApprovalRefusedError } from "./types";
  *
  * Moved out of index.ts verbatim. `notify` is taken as a function because index.ts assigns
  * delivery after this loop is created: the loop reads it when it runs, never when it is built.
+ *
+ * Escouade (#410) : une réponse est reprise une fois ({@link PERSON_RESPONSE_ATTEMPTS}), et ce qui
+ * arrête son tour n'est pas toujours un échec :
+ * - le tour s'arrête sur une autre validation ou une autre question : la réponse est reprise, la
+ *   conversation dit ce qu'elle attend, et la demande ouverte reprendra la suite ;
+ * - la conversation est occupée par un autre tour : rien n'a tourné, la réponse attend sans
+ *   compter d'essai ;
+ * - le tour a tourné, puis son annonce échoue : la réponse est reprise quand même ;
+ * - le tour échoue : la réponse s'arrête, et la personne l'apprend dans la conversation, et là où
+ *   elle a pu répondre (Slack, téléphone).
+ * Avant, chacun de ces cas laissait la réponse en file à son unique essai, jamais finie : sa tâche
+ * se lisait « au travail » pour toujours, et personne n'était prévenu.
  */
 export function createPersonResponseTick(deps: {
   approvalQueue: WorkQueue;
@@ -40,6 +86,11 @@ export function createPersonResponseTick(deps: {
     scope: DeliveryScope,
     input: { id: string; text: string; kind: "reply" },
   ) => Promise<void>;
+  /**
+   * Escouade (#410) : combien de temps une réponse attend une conversation occupée, comme le run
+   * d'un objectif. `BUSY_RETRY` sauf en test.
+   */
+  busyRetry?: BusyRetry;
 }): () => Promise<void> {
   const {
     approvalQueue,
@@ -52,6 +103,139 @@ export function createPersonResponseTick(deps: {
     channelStore,
     actorFor,
   } = deps;
+  const busyRetry = deps.busyRetry ?? BUSY_RETRY;
+  const ours = (item: WorkItem) => ({
+    kind: item.kind,
+    key: item.key,
+    owner: personResponseOwner,
+  });
+
+  /**
+   * A line in the conversation the question came from, in the Bot's name, and, for what the person
+   * needs to hear wherever they are, the same line in Slack, SMS or the phone.
+   */
+  const say = async (
+    payload: ResponsePayload,
+    line: { id: string; text: string },
+    elsewhere: boolean,
+  ) => {
+    const agentId = questionConversationBot(payload.question);
+    const source = await sourceForCoordinationRun({
+      ...payload.question,
+      botId: agentId,
+      depth: 0,
+    });
+    if (!source) return;
+    await channelStore.recordActivity(
+      await actorFor(payload.ownerUserId),
+      source.channelId,
+      { text: line.text, agentId, at: new Date() },
+      { id: line.id },
+    );
+    if (elsewhere)
+      await deps.notify(
+        {
+          ownerUserId: payload.ownerUserId,
+          channelId: source.channelId,
+          agentId,
+          threadId: payload.question.threadId,
+        },
+        { ...line, kind: "reply" },
+      );
+  };
+
+  /** The answer, resumed as the same kind of turn that asked. */
+  const carryOn = async (item: WorkItem) => {
+    const payload = responsePayloadSchema.parse(item.payload);
+    if (payload.ownerUserId !== payload.question.actorId)
+      throw new ApprovalRefusedError(
+        "The saved question owner does not match.",
+      );
+    await authoriseQuestion(payload.question);
+    const outcome = await resumePersonQuestion({
+      ownerUserId: payload.ownerUserId,
+      question: payload.question,
+      response: payload.response,
+      messageId: `person-response:${item.key}`,
+      runTurn: approvalContinuationRunner,
+      responsibilities: responsibilityStore,
+      responsibilityTurn: responsibilityAnswerTurn,
+    });
+    return { payload, replyText: outcome.replyText };
+  };
+
+  /** Escouade (#410) : la réponse n'a pas été reprise jusqu'au bout. Rethrows a real failure. */
+  const notCarriedOn = async (item: WorkItem, error: unknown) => {
+    const parsed = responsePayloadSchema.safeParse(item.payload);
+    const payload = parsed.success ? parsed.data : undefined;
+    const reason = error instanceof Error ? error.message : String(error);
+    /*
+     * S'ARRÊTER POUR LA PERSONNE N'EST PAS ÉCHOUER. Le tour repris est allé jusqu'à une autre action
+     * à valider, ou une autre question : la demande ouverte attend la personne, et c'est elle qui
+     * reprendra la suite. La réponse est donc reprise : finie, et la conversation dit ce qu'elle
+     * attend, comme à la reprise d'une validation (`resume-sweep.ts`) et au tour d'une tâche
+     * (`tasks/turn.ts`). Prise pour un échec, elle restait en file, et sa tâche « au travail » même
+     * une fois la demande tranchée.
+     */
+    if (error instanceof HeadlessToolSuspension && payload) {
+      await say(
+        payload,
+        { id: `person-response:${item.key}:waiting`, text: error.message },
+        false,
+      ).catch(logged("person-response-waiting-error"));
+      if (!(await approvalQueue.finish(ours(item))))
+        throw new Error(
+          "The question response lease was lost before completion.",
+        );
+      return;
+    }
+    /*
+     * UNE CONVERSATION OCCUPÉE N'EST PAS UN ÉCHEC. Un autre tour tenait la conversation : le verrou
+     * est pris avant que rien ne tourne, donc rien n'a tourné. La réponse est rendue sans essai
+     * compté, après une attente qui double, comme le run d'un objectif (`responsibilities/engine.ts`)
+     * et un relais (`agents/handoff-runner.ts`). Au bout de ses attentes, c'est un échec, dit à la
+     * personne comme les autres.
+     */
+    const busy = isThreadBusy(error);
+    if (busy) {
+      const waited = Number(item.payload.busyRetries ?? 0);
+      const tries = Number.isFinite(waited) ? waited : 0;
+      if (tries < busyRetry.tries) {
+        if (
+          !(await approvalQueue.release({
+            ...ours(item),
+            delayMs: Math.min(busyRetry.firstMs * 2 ** tries, busyRetry.maxMs),
+            reason,
+            uncounted: true,
+            payload: { busyRetries: tries + 1 },
+          }))
+        )
+          throw new Error(
+            "The question response lease was lost before it could wait.",
+          );
+        return;
+      }
+    }
+    /*
+     * L'ÉCHEC, DIT À LA PERSONNE. Rendue avec sa raison (`last_error`, pour l'exploitant), la réponse
+     * reste à son unique essai : aucune prise ne la reprend, l'état des tâches ne la lit plus, et la
+     * purge la retire sept jours plus tard (`PERSON_RESPONSE_ATTEMPTS`). Rendue d'abord, pour que ce
+     * qui est dit ensuite ne puisse pas la laisser prise. Puis le collègue IA le dit, dans la
+     * conversation et là où la personne a pu répondre : sans quoi elle attendait sa réponse sans fin.
+     */
+    await approvalQueue.release({ ...ours(item), delayMs: 0, reason });
+    if (payload)
+      await say(
+        payload,
+        {
+          id: `person-response:${item.key}:failed`,
+          text: notPickedUpLine(busy ? STAYED_BUSY : plainFailure(reason)),
+        },
+        true,
+      ).catch(logged("person-response-notice-error"));
+    throw error;
+  };
+
   return async () => {
     try {
       const [item] = await approvalQueue.claim({
@@ -59,90 +243,33 @@ export function createPersonResponseTick(deps: {
         owner: personResponseOwner,
         leaseMs: 10 * 60_000,
         limit: 1,
-        maxAttempts: 1,
+        maxAttempts: PERSON_RESPONSE_ATTEMPTS,
       });
       if (!item) return;
+      let carried: Awaited<ReturnType<typeof carryOn>>;
       try {
-        const payload = z
-          .object({
-            ownerUserId: z.string().min(1),
-            // The saved question, initiator included, so the answer resumes the turn that asked.
-            question: personQuestionSchema,
-            response: z.string().min(1).max(6000),
-          })
-          .parse(item.payload);
-        if (payload.ownerUserId !== payload.question.actorId)
-          throw new ApprovalRefusedError(
-            "The saved question owner does not match.",
-          );
-        await authoriseQuestion(payload.question);
-        const outcome = await resumePersonQuestion({
-          ownerUserId: payload.ownerUserId,
-          question: payload.question,
-          response: payload.response,
-          messageId: `person-response:${item.key}`,
-          runTurn: approvalContinuationRunner,
-          responsibilities: responsibilityStore,
-          responsibilityTurn: responsibilityAnswerTurn,
-        });
-        const source = await sourceForCoordinationRun({
-          ...payload.question,
-          botId: questionConversationBot(payload.question),
-          depth: 0,
-        });
-        if (source && outcome.replyText)
-          await channelStore.recordActivity(
-            await actorFor(payload.ownerUserId),
-            source.channelId,
-            {
-              text: outcome.replyText,
-              agentId: questionConversationBot(payload.question),
-              at: new Date(),
-            },
-            { id: `person-response:${item.key}` },
-          );
-        if (source && outcome.replyText)
-          await deps.notify(
-            {
-              ownerUserId: payload.ownerUserId,
-              channelId: source.channelId,
-              agentId: questionConversationBot(payload.question),
-              threadId: payload.question.threadId,
-            },
-            {
-              id: `person-response:${item.key}`,
-              text: outcome.replyText,
-              kind: "reply",
-            },
-          );
-        if (
-          !(await approvalQueue.finish({
-            kind: item.kind,
-            key: item.key,
-            owner: personResponseOwner,
-          }))
-        )
-          throw new Error(
-            "The question response lease was lost before completion.",
-          );
+        carried = await carryOn(item);
       } catch (error) {
-        await approvalQueue.release({
-          kind: item.kind,
-          key: item.key,
-          owner: personResponseOwner,
-          delayMs: 0,
-          reason: error instanceof Error ? error.message : String(error),
-        });
-        throw error;
+        await notCarriedOn(item, error);
+        return;
       }
+      /*
+       * Escouade (#410) : le tour a tourné, la réponse est reprise. Ce qui suit ne fait que
+       * l'annoncer : une annonce en échec est notée au journal, et la réponse est finie quand même.
+       * Rendue, elle restait en file à son unique essai, et sa tâche « au travail ».
+       */
+      if (carried.replyText)
+        await say(
+          carried.payload,
+          { id: `person-response:${item.key}`, text: carried.replyText },
+          true,
+        ).catch(logged("person-response-announce-error"));
+      if (!(await approvalQueue.finish(ours(item))))
+        throw new Error(
+          "The question response lease was lost before completion.",
+        );
     } catch (error) {
-      console.error(
-        JSON.stringify({
-          type: "person-response-error",
-          error: error instanceof Error ? error.message : String(error),
-          timestamp: new Date().toISOString(),
-        }),
-      );
+      logged("person-response-error")(error);
     }
   };
 }

@@ -1095,12 +1095,29 @@ retentée 10 secondes plus tard, derrière les décisions déjà dues, et cinq f
 Une reprise finie, ou arrêtée après ses cinq essais, quitte la file sept jours plus tard (journal
 `approval-resumes-purged`). Ce qu'elle a fait, décidé ou clos reste au registre.
 
+**Disponible.** La réponse d'une personne à une question de son collègue IA est reprise par le
+serveur, une fois : le tour repris peut avoir agi avant d'échouer, et le refaire referait ce qu'il a
+fait (#410).
+
+- Le tour repris s'arrête sur une autre action à valider, ou une autre question : ce n'est pas un
+  échec. La conversation dit ce qu'elle attend, et la nouvelle demande reprendra la suite.
+- La conversation est occupée par un autre tour : rien n'a tourné. La réponse attend, sans
+  compter d'essai : 5 secondes, puis une attente qui double jusqu'à une minute, environ neuf
+  minutes en tout, comme le run d'un objectif.
+- Le tour échoue, ou la conversation reste occupée au-delà : le collègue IA le dit dans la
+  conversation, et là où la personne a pu répondre (Slack, téléphone), avec la raison en mots
+  simples : **I couldn't pick up your answer (…), so please send it again.** L'erreur elle-même
+  reste sur la ligne de la file (`last_error`), et au journal (`person-response-error`). La tâche
+  de cette conversation n'est plus dite **Au travail**.
+
 La même purge retire les questions qu'un collègue IA a posées à une personne, et leurs réponses,
 sept jours après qu'elles sont finies : répondues, écartées, ou closes avec leur tâche (journal
-`person-questions-purged`). La réponse reste dans la conversation. Ce qui se lit encore reste :
+`person-questions-purged`). Une réponse dont la reprise a échoué part sept jours après cet échec,
+comme une réponse finie. La réponse reste dans la conversation. Ce qui se lit encore reste :
 
 - une question qui attend la personne ;
-- une réponse dont la reprise a échoué, et sa question ;
+- une question dont la réponse est encore en file : en attente de sa reprise, ou finie ou en échec
+  depuis moins de sept jours ;
 - une question dont la réponse est encore dans sa conversation, directe ou de groupe : tant que la
   conversation garde le message de la réponse, la question reste. Sinon, reposée à l'identique par
   le même tour, elle se rouvrirait, et la conversation prendrait la nouvelle réponse pour

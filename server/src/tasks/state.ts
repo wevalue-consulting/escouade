@@ -1,6 +1,7 @@
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { DECISION_KIND } from "../approvals/decision-waits";
+import { PERSON_RESPONSE_ATTEMPTS } from "../approvals/questions";
 import type { Database } from "../db/client";
 import {
   approvalRequests,
@@ -486,7 +487,9 @@ export async function readTaskStates(
               isNull(workItems.finishedAt),
               sql`${payload("ownerUserId")} = ${owner}`,
               inThreads(answeredThread),
-              sql`(${workItems.attempts} < ${DEFAULT_MAX_ATTEMPTS} or ${workItems.leaseUntil} > now())`,
+              // Escouade (#410) : le nombre d'essais de la boucle des réponses, pas le plafond par
+              // défaut : une réponse arrêtée à son unique essai ne sera plus jamais reprise.
+              sql`(${workItems.attempts} < ${PERSON_RESPONSE_ATTEMPTS} or ${workItems.leaseUntil} > now())`,
             ),
           ),
       ]).then(([resuming, answering]) => [...resuming, ...answering]),

@@ -8,7 +8,12 @@ import {
   type RunAgentInput,
 } from "@ag-ui/client";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import { createTurnRunner, type RunnerLike } from "@openbot/toolkit/run-turn";
+import { ThreadBusyError } from "@openbot/toolkit/lease";
+import {
+  createTurnRunner,
+  type RunnerLike,
+  type TurnRunner,
+} from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { Observable } from "rxjs";
@@ -22,6 +27,8 @@ import {
   createDecisionWaits,
   DECISION_KIND,
 } from "../src/approvals/decision-waits";
+import { createPersonResponseTick } from "../src/approvals/person-response-sweep";
+import { createApprovalQuestions } from "../src/approvals/questions";
 import { waitForReplyInTranscript } from "../src/approvals/reply-in-transcript";
 import { createApprovalResumeTick } from "../src/approvals/resume-sweep";
 import { createApprovalRoutes } from "../src/approvals/routes";
@@ -42,6 +49,7 @@ import {
   channelAgents,
   channelMemberships,
   channels,
+  channelThreads,
   proactiveSettings,
   proactiveSuggestions,
   users,
@@ -1664,5 +1672,261 @@ describe("what needs the person", () => {
           ),
         );
     }
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Escouade (#410) : la réponse d'une personne à une question de son collègue IA, reprise par la
+ * boucle des réponses (`approvals/person-response-sweep.ts`), comme index.ts la construit. Une
+ * réponse dont la reprise échouait restait en file à son unique essai, jamais finie : la tâche se
+ * lisait « au travail » pour toujours (`tasks/state.ts` comptait jusqu'à cinq essais), et personne
+ * ne disait à la personne que sa réponse n'avait pas été reprise.
+ * ---------------------------------------------------------------------------------------------- */
+
+const questions = createApprovalQuestions(database, async () => undefined);
+/** Ce que la boucle des réponses a fait savoir hors de l'écran (Slack, téléphone). */
+const toldElsewhere: { id: string; text: string; kind: string }[] = [];
+
+/** La boucle des réponses, comme index.ts la construit, avec ce qu'un test y change. */
+const answerTick = (
+  extra: Partial<Parameters<typeof createPersonResponseTick>[0]> = {},
+) =>
+  createPersonResponseTick({
+    approvalQueue: queue,
+    personResponseOwner: `${prefix}-person-response`,
+    authoriseQuestion: async () => undefined,
+    approvalContinuationRunner: runTurn,
+    // Lu seulement pour la question d'un objectif, ce que ces questions ne sont jamais.
+    responsibilityStore: {} as ResponsibilityStore,
+    responsibilityAnswerTurn: () => runTurn,
+    // La conversation de la question, par son fil et sa personne.
+    sourceForCoordinationRun: async (run) => {
+      const [row] = await database
+        .select({ channelId: channelThreads.channelId })
+        .from(channelThreads)
+        .where(
+          and(
+            eq(channelThreads.userId, run.actorId),
+            eq(channelThreads.threadId, run.threadId ?? ""),
+          ),
+        )
+        .limit(1);
+      return row ?? null;
+    },
+    channelStore,
+    actorFor,
+    notify: async (_scope, input) => {
+      toldElsewhere.push(input);
+    },
+    ...extra,
+  });
+
+/** Une tâche dont le collègue IA a posé une question, et la réponse que la personne vient d'y donner. */
+async function answeredQuestion() {
+  const { owner, botId, item } = await seed();
+  script = (input) => reply(input, "Which date should I give Sam?");
+  const task = await start(owner, item.id);
+  await tasks.idle();
+  const { threadId } = await taskStore.get(owner.id, task.id);
+  if (!threadId) throw new Error("The task has no thread.");
+  const key = `${prefix}-question-${randomUUID()}`;
+  await queue.offer({
+    kind: "person.question",
+    key,
+    payload: {
+      actorId: owner.id,
+      botId,
+      threadId,
+      runId: randomUUID(),
+      channelId: task.channelId,
+      question: "Which date should I give Sam?",
+      mode: "completed_question",
+    },
+  });
+  expect((await taskStore.get(owner.id, task.id)).status).toBe("needs_input");
+  await questions.respond(owner.id, key, "Friday");
+  // Sa réponse attend d'être reprise : la tâche travaille.
+  expect((await taskStore.get(owner.id, task.id)).status).toBe("working");
+  return { owner, botId, task, key, threadId };
+}
+
+/** La réponse en file, telle que la boucle l'a laissée. */
+async function answerRow(key: string) {
+  const [row] = await database
+    .select()
+    .from(workItems)
+    .where(and(eq(workItems.kind, "person.response"), eq(workItems.key, key)));
+  if (!row) throw new Error("The answer is not on the queue.");
+  return row;
+}
+
+/** La ligne que le collègue IA écrit dans la conversation quand il n'a pas pu reprendre la réponse. */
+const notPickedUp = (reason: string) =>
+  `I couldn't pick up your answer (${reason}), so please send it again.`;
+
+describe("#410 : la réponse à une question du collègue IA", () => {
+  test("une reprise qui échoue est dite à la personne, et sa tâche n'est plus « au travail »", async () => {
+    const { owner, botId, task, key } = await answeredQuestion();
+    script = providerDown;
+    const from = toldElsewhere.length;
+
+    await answerTick()();
+
+    const line = notPickedUp("a service didn't answer");
+    const after = await taskStore.get(owner.id, task.id);
+    expect(after.status).not.toBe("working");
+    expect(after.next).toBe(line);
+    // Dans la conversation, de la part du collègue IA, et là où la personne a pu répondre.
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: line,
+      lastMessageAgentId: botId,
+      lastMessageSourceId: `person-response:${key}:failed`,
+    });
+    expect(toldElsewhere.slice(from)).toEqual([
+      { id: `person-response:${key}:failed`, text: line, kind: "reply" },
+    ]);
+    // Arrêtée à son unique essai, avec sa raison pour l'exploitant, et jamais reprise de nouveau.
+    const left = await answerRow(key);
+    expect(left).toMatchObject({
+      attempts: 1,
+      finishedAt: null,
+      claimedBy: null,
+    });
+    expect(left.lastError).not.toBeNull();
+    const runs = asked.length;
+    await answerTick()();
+    expect(asked.length).toBe(runs);
+  });
+
+  test("une réponse laissée arrêtée par la boucle d'avant ne garde plus sa tâche « au travail »", async () => {
+    const { owner, task, key } = await answeredQuestion();
+    // Ce que la boucle laissait d'une reprise en échec : un essai, rendu, jamais fini.
+    const before = `${prefix}-before-410`;
+    const [item] = await queue.claim({
+      kind: "person.response",
+      owner: before,
+      leaseMs: 60_000,
+      maxAttempts: 1,
+      only: sql`"work_items"."key" = ${key}`,
+    });
+    if (!item) throw new Error("The answer was not queued.");
+    await queue.release({
+      kind: item.kind,
+      key,
+      owner: before,
+      delayMs: 0,
+      reason: "The model provider is unavailable (503).",
+    });
+
+    expect((await taskStore.get(owner.id, task.id)).status).not.toBe("working");
+  });
+
+  test("un tour repris qui s'arrête sur une autre validation n'est pas un échec : la conversation dit ce qu'elle attend, et la réponse est finie", async () => {
+    const { owner, task, key } = await answeredQuestion();
+    await approvalStore.setEnabled(owner.id, true);
+    script = (input) =>
+      input.messages.at(-1)?.role === "tool"
+        ? reply(input, "I told Sam it's Friday.")
+        : callTool(input, "send_message", {
+            to: "sam@example.test",
+            body: "Friday works for the spec.",
+          });
+    const from = toldElsewhere.length;
+    const before = sent.length;
+
+    await answerTick()();
+
+    // Rien d'envoyé : l'envoi attend la personne, dans la conversation de la tâche.
+    expect(sent.length).toBe(before);
+    const [request] = await database
+      .select()
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.ownerUserId, owner.id),
+          eq(approvalRequests.status, "pending"),
+        ),
+      );
+    if (!request) throw new Error("No approval was asked for.");
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: "This action is waiting for your approval.",
+      lastMessageSourceId: `person-response:${key}:waiting`,
+    });
+    // Aucun échec dit à la personne, et la réponse est finie : la validation reprend la suite.
+    expect(toldElsewhere.slice(from)).toEqual([]);
+    expect((await answerRow(key)).finishedAt).not.toBeNull();
+    expect((await taskStore.get(owner.id, task.id)).status).toBe("needs_input");
+
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    await resumeApproval();
+
+    expect(sent.length).toBe(before + 1);
+    expect((await taskStore.get(owner.id, task.id)).status).not.toBe("working");
+  });
+
+  test("une conversation occupée n'est pas un échec : la réponse attend sans compter d'essai, puis la personne l'apprend si la conversation reste occupée", async () => {
+    const { owner, task, key } = await answeredQuestion();
+    const busy: TurnRunner = async ({ threadId }) => {
+      throw new ThreadBusyError(threadId);
+    };
+    const tick = answerTick({
+      approvalContinuationRunner: busy,
+      busyRetry: { firstMs: 60_000, maxMs: 60_000, tries: 1 },
+    });
+    const from = toldElsewhere.length;
+
+    await tick();
+
+    // Rendue sans essai compté, pour une minute plus tard : la tâche travaille encore.
+    const waiting = await answerRow(key);
+    expect(waiting).toMatchObject({
+      attempts: 0,
+      finishedAt: null,
+      claimedBy: null,
+    });
+    expect(waiting.payload).toMatchObject({ busyRetries: 1 });
+    expect(waiting.runAt.getTime()).toBeGreaterThan(Date.now() + 30_000);
+    expect(toldElsewhere.slice(from)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).toBe("working");
+
+    // Toujours occupée au bout de ses attentes : la personne l'apprend.
+    await database
+      .update(workItems)
+      .set({ runAt: sql`now()` })
+      .where(
+        and(eq(workItems.kind, "person.response"), eq(workItems.key, key)),
+      );
+    await tick();
+
+    const line = notPickedUp("the conversation was busy with another reply");
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: line,
+      lastMessageSourceId: `person-response:${key}:failed`,
+    });
+    expect(toldElsewhere.slice(from)).toEqual([
+      { id: `person-response:${key}:failed`, text: line, kind: "reply" },
+    ]);
+    expect((await taskStore.get(owner.id, task.id)).status).not.toBe("working");
+  });
+
+  test("une réponse reprise reste reprise, même si son annonce échoue ensuite", async () => {
+    const { owner, task, key } = await answeredQuestion();
+    script = (input) => reply(input, "Thanks, I'll tell Sam it's Friday.");
+    const runs = asked.length;
+
+    await answerTick({
+      notify: async () => {
+        throw new Error("The phone gateway is down.");
+      },
+    })();
+
+    // Le tour a tourné une fois : la réponse est finie, sans échec dit à la personne.
+    expect(asked.length).toBe(runs + 1);
+    expect((await answerRow(key)).finishedAt).not.toBeNull();
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: "Thanks, I'll tell Sam it's Friday.",
+      lastMessageSourceId: `person-response:${key}`,
+    });
+    expect((await taskStore.get(owner.id, task.id)).status).not.toBe("working");
   });
 });
