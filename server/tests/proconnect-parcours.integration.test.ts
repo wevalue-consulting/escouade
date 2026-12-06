@@ -534,9 +534,9 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
       .where(
         and(eq(accounts.userId, userId), eq(accounts.providerId, "proconnect")),
       );
-    for (const route of ["get-access-token", "refresh-token"]) {
-      const response = await auth.handler(
-        new Request(`${BASE}/api/auth/${route}`, {
+    const ask = (path: string) =>
+      auth.handler(
+        new Request(`${BASE}/api/auth${path}`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -546,8 +546,28 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
           body: JSON.stringify({ accountId: account?.id }),
         }),
       );
+    for (const route of ["get-access-token", "refresh-token"]) {
+      const response = await ask(`/${route}`);
       expect(response.status).toBe(404);
       expect(await response.text()).not.toContain(idToken);
+      // Les autres écritures de la même adresse ne passent pas non plus.
+      const encoded = route.replace("-", "%2D");
+      for (const variant of [
+        `/${route}/`,
+        `//${route}`,
+        `/${route}//`,
+        `/${encoded}`,
+        `/${route.toUpperCase()}`,
+        `/./${route}`,
+      ]) {
+        const answer = await ask(variant);
+        const body = await answer.text();
+        expect({ variant, status: answer.status }).toEqual({
+          variant,
+          status: 404,
+        });
+        expect(body).not.toContain(idToken);
+      }
     }
     // Le serveur, lui, les garde (`auth.api.*`), et y lit l'id_token en clair.
     const tokens = await auth.api.getAccessToken({

@@ -793,7 +793,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   stockage local (`localStorage`, `sessionStorage`, IndexedDB) et les service workers. Le thème, la
   langue, l'état de la barre latérale et un appel vocal pas encore enregistré partent avec. Le
   navigateur ne l'applique qu'en https. Une déconnexion refusée (Recorders injoignables) n'efface
-  rien.
+  rien. Le mode organisation (`OPENBOT_ORGANIZATION_AUTH_URL`) a sa propre déconnexion, qui ne
+  l'envoie pas.
   - Pas `"cookies"` : cette directive efface les cookies de tout le domaine enregistré (par exemple
     `ministere.gouv.fr`), et fermerait les sessions des autres services de ce domaine. Le cookie de
     session d'Escouade, lui, est déjà effacé par la réponse.

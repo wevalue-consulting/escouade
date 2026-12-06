@@ -735,7 +735,8 @@ pas. Avec Microsoft Entra, Google, Okta ou un fournisseur SSO enregistré, se d�
 la session d'Escouade, comme avant. Si la page n'a pas rejoint ProConnect au bout de dix secondes
 (départ bloqué par le navigateur), l'application va à sa page de connexion : la session d'Escouade
 est fermée, celle de ProConnect reste ouverte. Toute déconnexion fait aussi oublier au navigateur le
-cache et le stockage local d'Escouade (`Clear-Site-Data`).
+cache et le stockage local d'Escouade (`Clear-Site-Data`), sauf en mode organisation
+(`OPENBOT_ORGANIZATION_AUTH_URL`), qui a sa propre déconnexion.
 
 Une limite, à lever par #324 : une personne dont le compte est lié à la fois à ProConnect et à un
 autre fournisseur (Microsoft Entra, Google, Okta, ou un fournisseur SSO enregistré : la même adresse,
