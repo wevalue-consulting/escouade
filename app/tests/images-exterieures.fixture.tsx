@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import {
-  CopilotChatConfigurationProvider,
   CopilotChatMessageView,
   CopilotKitProvider,
 } from "@copilotkit/react-core/v2";
@@ -119,30 +118,34 @@ function Surfaces() {
         {/*
          * La page `/bot` : le chat du SDK, avec ce que `bot.tsx` lui passe. Un raisonnement, replié une
          * fois le tour fini, puis une réponse qui porte aussi un diagramme Mermaid.
+         *
+         * Sans fil de conversation : aucun `CopilotChatConfigurationProvider`, car il en tire un au
+         * hasard quand on ne lui en donne pas. Sans fil, la réponse ne mesure pas qu'elle a été vue
+         * (`useResultVisibility`), et n'envoie donc aucun événement de télémétrie, où qu'elle tombe
+         * dans la fenêtre. Le test compte ainsi toutes les requêtes, celles vers l'application
+         * comprises, sans dépendre de la mise en page.
          */}
         <CopilotKitProvider
           runtimeUrl={`${location.origin}/api/copilotkit`}
           enableInspector={false}
         >
-          <CopilotChatConfigurationProvider threadId="fil-387">
-            <CopilotChatMessageView
-              messages={[
-                { id: "personne", role: "user", content: "Le résumé ?" },
-                {
-                  id: "raisonnement",
-                  role: "reasoning",
-                  content: images("bot-raisonnement"),
-                },
-                {
-                  id: "reponse",
-                  role: "assistant",
-                  content: `${images("bot")}\n\n${MERMAID}`,
-                },
-              ]}
-              isRunning={false}
-              {...BOT_MESSAGE_VIEW}
-            />
-          </CopilotChatConfigurationProvider>
+          <CopilotChatMessageView
+            messages={[
+              { id: "personne", role: "user", content: "Le résumé ?" },
+              {
+                id: "raisonnement",
+                role: "reasoning",
+                content: images("bot-raisonnement"),
+              },
+              {
+                id: "reponse",
+                role: "assistant",
+                content: `${images("bot")}\n\n${MERMAID}`,
+              },
+            ]}
+            isRunning={false}
+            {...BOT_MESSAGE_VIEW}
+          />
         </CopilotKitProvider>
       </section>
     </>

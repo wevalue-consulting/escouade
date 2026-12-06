@@ -151,6 +151,15 @@ describe.skipIf(!asked)(
         expect(await page.locator("#bot svg[id^='mermaid']").count()).toBe(0);
         // La ligne seule, ouverte comme le ferait la personne.
         await page.locator("#ligne summary").first().click();
+        // La réponse de `/bot` amenée dans la fenêtre, quelle que soit la mise en page du poste : sans
+        // fil de conversation, elle n'envoie rien quand elle est vue (voir la fixture).
+        await page.locator("#bot pre").scrollIntoViewIfNeeded();
+        await page.evaluate(
+          () =>
+            new Promise((fini) =>
+              requestAnimationFrame(() => requestAnimationFrame(fini)),
+            ),
+        );
         await page.waitForLoadState("networkidle");
         expect(requetes).toEqual([]);
         expect(await page.locator("img, source, [srcset]").count()).toBe(0);
