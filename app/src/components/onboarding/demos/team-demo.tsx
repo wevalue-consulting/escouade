@@ -132,11 +132,11 @@ export function TeamDemo() {
                 </div>
                 <span
                   className={cn(
-                    "text-xs flex shrink-0 items-center gap-1 text-blue-600 dark:text-blue-400 transition-opacity duration-300",
+                    "text-xs flex shrink-0 items-center gap-1 text-link transition-opacity duration-300",
                     working ? "opacity-100" : "opacity-0",
                   )}
                 >
-                  <span className="size-1.5 rounded-full bg-blue-500" />
+                  <span className="size-1.5 rounded-full bg-link" />
                   {t("Au travail", "Working")}
                 </span>
               </div>

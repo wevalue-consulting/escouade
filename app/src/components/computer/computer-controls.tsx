@@ -103,7 +103,7 @@ export function ComputerChatControls({
       {needsYou ? (
         <span
           aria-label={t("Vous êtes attendu", "Needs you")}
-          className="absolute top-1 right-1 size-2 rounded-full bg-amber-500 ring-2 ring-background"
+          className="absolute top-1 right-1 size-2 rounded-full bg-decision ring-2 ring-background"
           role="img"
         />
       ) : null}

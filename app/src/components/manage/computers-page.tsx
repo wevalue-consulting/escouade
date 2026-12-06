@@ -271,7 +271,7 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
       ) : null}
 
       {personal ? null : isolation === "shared" ? (
-        <p className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+        <p className="mt-4 rounded-md border border-warning/40 bg-warning-surface px-3 py-2 text-sm">
           <span className="font-medium">
             {t(
               "Les collègues IA de toutes les personnes tournent sur un seul ordinateur.",
@@ -704,7 +704,7 @@ function HostFoldersSection({
       ) : null}
 
       {desktop && !connected && !loading ? (
-        <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+        <p className="mb-3 rounded-md border border-warning/40 bg-warning-surface px-3 py-2 text-sm">
           {t(
             "L'application de bureau est hors ligne. Ouvrez-la pour valider des dossiers ou lancer des commandes.",
             "The desktop app is offline. Open it to approve folders or run commands.",
@@ -841,7 +841,7 @@ function FolderGrantList({
       ))}
       {botPending.map((request) => (
         <div
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm"
+          className="rounded-md border border-warning/40 bg-warning-surface px-3 py-2 text-sm"
           key={request.operationId}
         >
           {pendingSentence(request, personal)}

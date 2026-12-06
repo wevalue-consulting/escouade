@@ -55,11 +55,16 @@ aussi. Voir [Lire le web après un contenu tiers](approvals.md#lire-le-web-aprè
   (`json`) et la page (`1`). Aucune donnée sur la personne ni sur le collègue IA (identifiant,
   conversation, compte, jeton) ne part, ni aucun argument que le modèle ajouterait.
 - La syntaxe que SearXNG lit dans la requête est désarmée : en tête d'un mot, `!moteur` (même un
-  moteur désactivé), `!!bang` (renvoi vers un site tiers), `?`, `:langue` et `<délai` perdent leur
+  moteur désactivé), `!!bang` (renvoi vers un site tiers), `:langue` et `<délai` perdent leur
   préfixe. SearXNG coupe les mots à tout espacement que Python reconnaît, dont des caractères de
-  contrôle (U+001C à U+001F, U+0085) : ceux-ci, et tout caractère de contrôle, de format ou
-  d'espacement, deviennent d'abord une espace ordinaire. Une page lue par le collègue IA ne peut pas
-  lui faire choisir les moteurs.
+  contrôle (U+001C à U+001F, U+0085) : ceux-ci, et tout caractère de contrôle ou d'espacement,
+  deviennent d'abord une espace ordinaire. Les caractères de format, invisibles (trait d'union
+  conditionnel, espace de largeur nulle, marque de direction), sont retirés sans laisser d'espace :
+  Python n'y coupe pas, et un mot reste entier. Une page lue par le collègue IA ne peut pas lui faire
+  choisir les moteurs.
+- `?` en tête d'un mot perd aussi son préfixe, bien que SearXNG ne le lise pas : searx, dont il
+  descend, le lisait comme `!`, et SearXNG l'a retiré en 2022. Le retrait désarme encore une instance
+  plus ancienne.
 - SearXNG transmet la requête aux moteurs qu'il interroge, depuis le déploiement. Les moteurs voient
   la requête et l'adresse IP du déploiement, jamais la personne.
 - Au plus 60 recherches de l'outil par minute et par processus serveur, pour ne pas faire bannir

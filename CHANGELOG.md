@@ -518,6 +518,15 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   module vide ; le build de l'app échoue désormais si une adresse `fonts.googleapis.com` ou
   `fonts.gstatic.com` entre dans un fichier livré. La notice de l'extension garde les polices du
   système.
+- **Recherche web : un trait d'union conditionnel ne coupe plus un mot de la requête** (#77, suite
+  de #41). Avant d'envoyer une requête à SearXNG, l'outil `web_search` remplaçait chaque caractère
+  invisible de format (trait d'union conditionnel, espace de largeur nulle, marque de direction) par
+  une espace : `gouver`, un trait d'union conditionnel, puis `nement`, partait en deux mots. Ces
+  caractères sont désormais retirés sans laisser d'espace, avant que la syntaxe de SearXNG soit
+  désarmée : SearXNG ne coupe pas sur eux, et ils ne cachent toujours aucun `!moteur`. Les
+  caractères de contrôle et d'espacement deviennent toujours une espace. La documentation
+  (`docs/web-research.md`) et le commentaire du code ne présentent plus `?` comme une syntaxe de
+  SearXNG : il ne le lit plus depuis 2022, et le retrait de `?` reste, sans coût.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
