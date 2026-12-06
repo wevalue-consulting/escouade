@@ -1382,7 +1382,8 @@ révocation, et son issue ne change pas le refus. Google Drive à `oauth2.google
 Notion au point de révocation que publie son serveur d'autorisation, Docs et Fichiers à
 `LASUITE_OIDC_REVOCATION_URL` si elle est posée. Le registre dit ce qu'il en est advenu :
 `mcp.refused_grant_revoked`, ou `mcp.refused_grant_left_live` avec la raison (`status_400`,
-`timeout`, `no_revocation_url`…), rangé parmi « Non abouti ». Le détail est dans le
+`timeout`, `no_revocation_url`…), que la page du registre dit « Non abouti » et montre dans sa vue
+« Sans suite ». Le détail est dans le
 [guide du RSSI](rssi.md#ce-quun-collègue-ia-peut-faire).
 
 Limites :
@@ -1400,10 +1401,11 @@ Limites :
   consentir de nouveau sur chaque annuaire.
 - Sans `LASUITE_OIDC_REVOCATION_URL`, le jeton refusé de Docs ou de Fichiers n'est pas révoqué : il
   expire à sa date chez le fournisseur d'identité.
-- Chez Google, révoquer retire l'accès que ce compte Google avait donné à Escouade, pas seulement ce
-  jeton. Si le compte refusé est celui d'une autre personne d'Escouade qui a connecté Google Drive
-  (la session d'Alice restée ouverte sur le poste de Bruno), la connexion d'Alice peut cesser de
-  marcher : elle connecte de nouveau Google Drive.
+- Chez Google, révoquer retire tout l'accès que ce compte Google avait donné au projet Google
+  d'Escouade, pas seulement ce jeton : c'est ce que documente Google (« Token revocation »). Si le
+  compte refusé est celui d'une autre personne d'Escouade qui a connecté Google Drive (la session
+  d'Alice restée ouverte sur le poste de Bruno), la connexion d'Alice cesse donc de marcher : elle
+  connecte de nouveau Google Drive.
 
 ## Brancher Google Drive
 

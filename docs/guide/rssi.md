@@ -111,12 +111,13 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     (`LASUITE_OIDC_REVOCATION_URL`, RFC 7009, avec le client d'Escouade), comme à la déconnexion
     (#75). Sans cette variable, rien ne part : le jeton expire à sa date chez le fournisseur.
   - **Google Drive** : à `https://oauth2.googleapis.com/revoke`, l'hôte de son point de jetons, avec
-    le jeton seul, comme Google le documente : le secret du client n'y part pas. Google décrit la
-    révocation comme le retrait de l'accès donné à l'application : elle retire tout ce que ce compte
-    Google avait accordé à Escouade, pas seulement ce jeton. Si le compte refusé est celui d'une
-    autre personne d'Escouade qui a connecté Google Drive (la session d'Alice restée ouverte sur le
-    poste de Bruno), la connexion d'Alice peut cesser de marcher : elle la refait. C'est le sens
-    sûr : un accès retiré, jamais un accès donné.
+    le jeton seul, comme Google le documente : le secret du client n'y part pas. D'après la
+    documentation OAuth de Google (« Token revocation »), la révocation retire tous les scopes que
+    ce compte avait accordés au projet Google d'Escouade, et invalide les jetons déjà délivrés à ses
+    clients : pas seulement ce jeton. Si le compte refusé est celui d'une autre personne d'Escouade
+    qui a connecté Google Drive (la session d'Alice restée ouverte sur le poste de Bruno), la
+    connexion d'Alice cesse donc de marcher : elle la refait. C'est le sens sûr : un accès retiré,
+    jamais un accès donné.
   - **Notion** : au `revocation_endpoint` que publie la description de son serveur d'autorisation
     (`mcp.notion.com/.well-known/oauth-authorization-server`, RFC 8414), qui est l'adresse de son
     point de jetons (`https://mcp.notion.com/token`), avec le jeton, son indice et l'identifiant du
@@ -128,7 +129,8 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   Le registre dit ce qu'il en est advenu, sous le nom de la personne et du connecteur :
   `mcp.refused_grant_revoked` quand le fournisseur a répondu 200, ou `mcp.refused_grant_left_live`
   avec `why` (`status_400`, `timeout`, `redirect`, `unreachable`, `no_revocation_url`), que la page du
-  registre range parmi « Non abouti ». Jamais le jeton, le secret ni la réponse du fournisseur.
+  registre dit « Non abouti » et montre dans sa vue « Sans suite ». Jamais le jeton, le secret ni la
+  réponse du fournisseur.
 
   **Limites** :
   - **Microsoft 365 n'est pas vérifié, par décision** (2026-12-06). Graph ne dit le compte sans

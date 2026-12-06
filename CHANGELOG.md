@@ -1015,9 +1015,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     `LASUITE_OIDC_REVOCATION_URL` si elle est posée, Google Drive à `oauth2.googleapis.com/revoke`
     (nouvelle adresse de sortie, le jeton seul), Notion à son point de jetons, qu'il publie comme
     point de révocation. Le registre inscrit `mcp.refused_grant_revoked`, ou
-    `mcp.refused_grant_left_live` avec la raison (« Non abouti »). Chez Google, la révocation retire
-    tout l'accès que ce compte avait donné à Escouade : si c'était le compte d'une autre personne
-    d'Escouade, sa propre connexion Google Drive peut cesser de marcher, et elle la refait.
+    `mcp.refused_grant_left_live` avec la raison (« Non abouti », vue « Sans suite »). Chez Google,
+    la révocation retire tout l'accès que ce compte avait donné au projet Google d'Escouade, comme
+    Google le documente : si c'était le compte d'une autre personne d'Escouade, sa propre connexion
+    Google Drive cesse de marcher, et elle la refait.
   - **La phrase de la page Connexions nomme le fournisseur** (Google, Notion, ou le fournisseur
     d'identité pour Docs et Fichiers) et donne les deux causes : une autre personne restée connectée
     dans ce navigateur, ou son propre compte ouvert à une autre adresse (alias, compte personnel).
