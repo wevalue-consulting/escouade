@@ -179,6 +179,23 @@ describe("deployment configuration", () => {
     );
   });
 
+  // #321 : la comparaison tenait compte de la casse, et `Sandbox` démarrait sans rien dire.
+  test("COMPUTER_PROVIDER=Sandbox est refusée aussi, quelle que soit la casse, et nommée telle qu'écrite", () => {
+    for (const [value, named] of [
+      ["Sandbox", "COMPUTER_PROVIDER=Sandbox"],
+      ["SANDBOX", "COMPUTER_PROVIDER=SANDBOX"],
+      [" sandBox ", "COMPUTER_PROVIDER=sandBox"],
+    ]) {
+      expect(() =>
+        loadConfig({
+          ...baseEnvironment,
+          AGENT_COMPUTER_URL: "http://localhost:4100",
+          COMPUTER_PROVIDER: value,
+        }),
+      ).toThrow(`${sansSandbox} Retirez ${named}, puis`);
+    }
+  });
+
   test("COMPUTER_SANDBOX_NAMESPACE refuse de démarrer, seul ou à côté d'un autre ordinateur", () => {
     for (const computer of [
       {},

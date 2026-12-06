@@ -1555,10 +1555,10 @@ production, un ordinateur par personne passe par le superviseur (`COMPUTER_SUPER
 
 **Plus d'ordinateurs en `Sandbox` Kubernetes.** Ce mode d'OpenBot est retiré, comme le reste de
 Kubernetes. Si l'environnement du serveur porte encore `COMPUTER_SANDBOX_NAMESPACE`,
-`COMPUTER_SANDBOX_IDLE_AFTER`, `COMPUTER_SANDBOX_TEMPLATE_FILE` ou `COMPUTER_PROVIDER=sandbox`,
-Escouade refuse de démarrer et nomme la variable : retirez-la, et donnez un ordinateur aux collègues
-IA par le superviseur ou par l'ordinateur partagé. `COMPUTER_SANDBOX=on`, le bac à sable de Chromium,
-n'est pas concernée.
+`COMPUTER_SANDBOX_IDLE_AFTER`, `COMPUTER_SANDBOX_TEMPLATE_FILE` ou `COMPUTER_PROVIDER=sandbox` (quelle
+que soit la casse : `Sandbox` aussi), Escouade refuse de démarrer et nomme la variable : retirez-la,
+et donnez un ordinateur aux collègues IA par le superviseur ou par l'ordinateur partagé.
+`COMPUTER_SANDBOX=on`, le bac à sable de Chromium, n'est pas concernée.
 
 **Image tout-en-un.** Son ordinateur sert tous les collègues IA de toutes les personnes. Dès qu'un
 fournisseur d'identité est configuré, chaque collègue IA d'une personne range ses fichiers dans son

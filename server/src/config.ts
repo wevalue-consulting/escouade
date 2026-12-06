@@ -1469,12 +1469,14 @@ const SANDBOX_COMPUTER_VARIABLES = [
  * d'un `AGENT_COMPUTER_URL` resté dans l'environnement, sans que personne le sache : la phrase dit
  * ce qui est retiré et quoi poser à la place. `COMPUTER_PROVIDER` n'a jamais été lu par le serveur ;
  * sa valeur `sandbox` est refusée quand même, parce que c'est le nom que l'ancien message d'erreur
- * du mode donnait.
+ * du mode donnait. Quelle que soit la casse (#321) : `Sandbox` passait sans rien dire. La phrase
+ * reprend la valeur telle qu'elle est écrite, pour que l'administrateur retrouve sa ligne.
  */
 function refuseSandboxComputers(environment: Environment): void {
+  const provider = optional(environment, "COMPUTER_PROVIDER");
   const named = [
-    ...(optional(environment, "COMPUTER_PROVIDER") === "sandbox"
-      ? ["COMPUTER_PROVIDER=sandbox"]
+    ...(provider?.toLowerCase() === "sandbox"
+      ? [`COMPUTER_PROVIDER=${provider}`]
       : []),
     ...SANDBOX_COMPUTER_VARIABLES.filter((name) => optional(environment, name)),
   ];
