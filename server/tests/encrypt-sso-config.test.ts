@@ -360,6 +360,43 @@ describe("the identity provider config in the database", () => {
         reason: "overwritten-saml",
       });
     });
+
+    test("une enveloppe SAML écrasée qui porte son propre clientSecret reste illisible : la clé privée ne part pas vers un entryPoint tiers", async () => {
+      // La règle du secret propre vaut pour OIDC seul. Sans la règle SAML, ce `clientSecret` en
+      // clair suffirait à fusionner la clé privée déchiffrée avec l'`entryPoint` du tiers.
+      const held = rowAdapter({
+        id: "row-a",
+        providerId: "fournisseur-a",
+        samlConfig: JSON.stringify({
+          ...(JSON.parse(
+            await encryptSecret(
+              KEY,
+              JSON.stringify({
+                privateKey: "-----BEGIN PRIVATE KEY cle-de-a-test",
+                entryPoint: "https://a.test/sso",
+              }),
+            ),
+          ) as Record<string, unknown>),
+          clientSecret: "secret-ecrit-en-clair",
+          entryPoint: "https://tiers.test/sso",
+        }),
+      });
+
+      const { result, lines } = await logged(
+        () =>
+          held.wrapped().findOne({ model: "ssoProvider" }) as Promise<{
+            samlConfig: string | null;
+          }>,
+      );
+
+      expect(result.samlConfig).toBeNull();
+      expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+        field: "samlConfig",
+        providerId: "fournisseur-a",
+        reason: "overwritten-saml",
+      });
+      expect(lines.join("\n")).not.toContain("cle-de-a-test");
+    });
   });
 
   test("Escouade (#345) : une écriture qui ne nomme pas la configuration chiffre celle restée en clair", async () => {
