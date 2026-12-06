@@ -151,8 +151,21 @@ function streamErrorRefusal(text: string): Refusal | undefined {
   if (!error || typeof error !== "object") return undefined;
   const { message, type, code, status } = error as Record<string, unknown>;
   const said = typeof message === "string" ? message : JSON.stringify(error);
-  const number = Number(status ?? code);
-  const known = number >= 400 && number <= 599 ? number : undefined;
+  /*
+   * Escouade (#344) : le premier des deux qui est un statut HTTP, en nombre ou en chiffres (Mistral
+   * écrit `code: "503"`). Google met un mot dans `status` (`"RESOURCE_EXHAUSTED"`) et le statut dans
+   * `code` : lu d'abord, ce mot faisait perdre le 429.
+   */
+  const httpStatus = (value: unknown) => {
+    const number =
+      typeof value === "number" || typeof value === "string"
+        ? Number(value)
+        : Number.NaN;
+    return Number.isInteger(number) && number >= 400 && number <= 599
+      ? number
+      : undefined;
+  };
+  const known = httpStatus(status) ?? httpStatus(code);
   return {
     kind: kindOf(`${said} ${String(type ?? "")} ${String(code ?? "")}`, known),
     ...(known ? { status: known } : {}),
@@ -280,6 +293,23 @@ function logRefusal(
 }
 
 /**
+ * Escouade (#344) : un RUN_ERROR sans `threadId` ni `runId`, que le protocole ne décrit pas sur cet
+ * événement. Le runtime les y met. `enforceEvents` (le `runAgent` du client AG-UI, côté runner) les
+ * retirait de toute façon, mais en écrivant deux avertissements au journal à chaque tour en erreur :
+ * `[ag-ui][enforce] Removed unrecognised material at '/threadId' on RUN_ERROR…`. Le SSE n'en change
+ * pas : ces deux champs n'y arrivaient déjà plus.
+ */
+function withoutRunIds(event: BaseEvent): BaseEvent {
+  if (!("threadId" in event) && !("runId" in event)) return event;
+  const {
+    threadId: _thread,
+    runId: _run,
+    ...rest
+  } = event as BaseEvent & { threadId?: unknown; runId?: unknown };
+  return rest as BaseEvent;
+}
+
+/**
  * A run's stream, with a provider's refusal said in words: in the RUN_ERROR a surface draws, and in
  * the error the run ends with.
  *
@@ -289,6 +319,8 @@ function logRefusal(
  * `untilError` is for a built-in Bot, whose model call sends its RUN_ERROR with the provider's bare
  * message and then throws the error that carries the status. The event waits for that error, so it
  * can be told from the error, which says more than the text.
+ *
+ * Every RUN_ERROR leaves without `threadId` and `runId` (#344), told as a refusal or not.
  */
 export function sayingProviderRefusals(
   stream: Observable<BaseEvent>,
@@ -350,11 +382,13 @@ export function sayingProviderRefusals(
       next: (event) => {
         if (event.type === "RUN_ERROR" && untilError) {
           flush();
-          held = event;
+          held = withoutRunIds(event);
           return;
         }
         flush();
-        subscriber.next(event.type === "RUN_ERROR" ? fromText(event) : event);
+        subscriber.next(
+          event.type === "RUN_ERROR" ? fromText(withoutRunIds(event)) : event,
+        );
       },
       error: (error: unknown) => {
         const said = fromError(error);

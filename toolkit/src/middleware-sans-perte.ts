@@ -34,8 +34,12 @@ import {
  *
  * DÉPENDANCE. `runNextWithState` appelle `this.runNext` pendant son propre appel, et c'est là que
  * l'erreur est retenue. Une montée d'`@ag-ui/client` qui changerait cet ordre ramènerait la perte, sans
- * rien casser d'autre : `server/tests/raisonnement-en-flux.test.ts` et
- * `toolkit/tests/middleware-sans-perte.test.ts` la verraient.
+ * rien casser d'autre : `server/tests/raisonnement-en-flux.test.ts`,
+ * `toolkit/tests/middleware-sans-perte.test.ts` et `toolkit/tests/headless-tools-sans-perte.test.ts`
+ * la verraient.
+ *
+ * QUI L'EMPLOIE. La validation native d'un collègue IA intégré (`native-approval.ts`, #322) et les
+ * outils qu'Escouade répond sans navigateur (`headless-tools.ts`, #344).
  */
 export abstract class MiddlewareSansPerte extends Middleware {
   /** L'appel de `runNextWithState` en cours, le temps que la bibliothèque appelle `runNext`. */

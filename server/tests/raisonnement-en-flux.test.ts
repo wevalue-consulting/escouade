@@ -6,6 +6,7 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -929,6 +930,158 @@ describe("un collègue IA intégré, par le runtime : le raisonnement en SSE ava
       expect.objectContaining({ message: EN_DIFFICULTE }),
     ]);
     expect(events.at(-1)).toBe(failures[0] as SseEvent);
+  });
+
+  /**
+   * #344, point 3 : un tour en erreur n'écrit plus rien au journal en passant par la vérification
+   * d'AG-UI, et son SSE ne change pas.
+   *
+   * Le RUN_ERROR du runtime porte `threadId` et `runId`, que le protocole ne décrit pas. Depuis que
+   * #322 le garde, `enforceEvents` (le `runAgent` du client AG-UI, côté runner) les retirait à chaque
+   * tour en erreur, avec deux avertissements `[ag-ui][enforce] Removed unrecognised material …`.
+   * `sayingProviderRefusals` ne les y met plus.
+   *
+   * Le SSE attendu est celui relevé avant la correction, événement par événement et champ par champ,
+   * les identifiants du tour remplacés partout où ils paraissent et les horodatages retirés. Sans la
+   * correction, la comparaison du SSE passe et seul le journal échoue.
+   */
+  async function releve(scenario: () => void, modelId: string) {
+    scenario();
+    const avertissements: string[] = [];
+    const supprime = process.env.SUPPRESS_TRANSFORMATION_WARNINGS;
+    delete process.env.SUPPRESS_TRANSFORMATION_WARNINGS;
+    const warn = spyOn(console, "warn").mockImplementation((...line) => {
+      avertissements.push(line.map(String).join(" "));
+    });
+    // Le refus écrit au journal ce que le fournisseur a dit (`model-provider-refused`) : sans objet ici.
+    const error = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // Lu pendant l'espion : le tour se déroule pendant la lecture, et ce qu'il écrit au journal avec.
+      const events = await wholeTurn(modelId);
+      let texte = JSON.stringify(
+        events.map((event) => {
+          const { timestamp: _, ...reste } = event as SseEvent & {
+            timestamp?: unknown;
+          };
+          return reste;
+        }),
+      );
+      const ids = events.flatMap((event) =>
+        (["threadId", "runId", "messageId"] as const).flatMap((champ) => {
+          const valeur = (event as Record<string, unknown>)[champ];
+          return typeof valeur === "string" ? [valeur] : [];
+        }),
+      );
+      for (const [rang, id] of [...new Set(ids)].entries())
+        texte = texte.replaceAll(id, `id-${rang + 1}`);
+      return {
+        sse: JSON.parse(texte) as unknown[],
+        enforce: avertissements.filter((ligne) =>
+          ligne.includes("[ag-ui][enforce]"),
+        ),
+      };
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+      if (supprime !== undefined)
+        process.env.SUPPRESS_TRANSFORMATION_WARNINGS = supprime;
+    }
+  }
+
+  /** Le RUN_STARTED du tour, tel que le runtime le rend, identifiants remplacés. */
+  const DEMARRE = {
+    type: "RUN_STARTED",
+    threadId: "id-1",
+    runId: "id-2",
+    protocolVersion: "1.0",
+    input: {
+      threadId: "id-1",
+      runId: "id-2",
+      state: {},
+      messages: [{ id: "q-id-1", role: "user", content: "Quel devis ?" }],
+      tools: [
+        {
+          name: "computer_navigate",
+          description: "Ouvrir une adresse dans le navigateur.",
+          parameters: {
+            type: "object",
+            properties: { url: { type: "string" } },
+            required: ["url"],
+          },
+        },
+      ],
+      context: [],
+      forwardedProps: { openbotAskedRun: true },
+    },
+  };
+
+  test("#344 une erreur dans le flux après du texte : le SSE est celui d'avant, et le journal reste muet", async () => {
+    const SMALL = "mistral-small-2603";
+    const { sse, enforce } = await releve(
+      () =>
+        gated(
+          [
+            morceau(SMALL, { role: "assistant", content: "" }),
+            morceau(SMALL, { content: "Premier morceau, " }),
+            morceau(SMALL, { content: "dernier morceau." }),
+            SURCHARGE,
+          ],
+          99,
+        ),
+      SMALL,
+    );
+    expect(sse).toEqual([
+      DEMARRE,
+      { type: "TEXT_MESSAGE_START", messageId: "id-3", role: "assistant" },
+      {
+        type: "TEXT_MESSAGE_CONTENT",
+        messageId: "id-3",
+        delta: "Premier morceau, ",
+      },
+      {
+        type: "TEXT_MESSAGE_CONTENT",
+        messageId: "id-3",
+        delta: "dernier morceau.",
+      },
+      { type: "TEXT_MESSAGE_END", messageId: "id-3" },
+      { type: "RUN_ERROR", message: EN_DIFFICULTE },
+    ]);
+    expect(enforce).toEqual([]);
+  });
+
+  test("#344 un refus du fournisseur avant tout texte : le SSE est celui d'avant, et le journal reste muet", async () => {
+    const { sse, enforce } = await releve(() => {
+      gated([], 99).refusal = {
+        status: 400,
+        body: {
+          error: {
+            message: "Invalid 'tools': array too long.",
+            type: "invalid_request_error",
+            param: "tools",
+            code: "array_above_max_length",
+          },
+        },
+      };
+    }, LARGE);
+    expect(sse).toEqual([
+      DEMARRE,
+      {
+        type: "RUN_ERROR",
+        message:
+          "Your model provider turned down the request because this Bot has more tools than the model accepts. Remove some of this Bot's apps, then try again.",
+        // L'usage compté par le toolkit : un appel refusé n'a rien consommé (`run-usage.ts`).
+        usage: [
+          {
+            provider: "openai.chat",
+            model: LARGE,
+            inputTokens: 0,
+            outputTokens: 0,
+            totalTokens: 0,
+          },
+        ],
+      },
+    ]);
+    expect(enforce).toEqual([]);
   });
 
   /**

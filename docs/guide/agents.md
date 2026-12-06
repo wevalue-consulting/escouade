@@ -547,9 +547,15 @@ par exemple « Le fournisseur du modèle rencontre des difficultés en ce moment
 minutes, puis réessayez. » Il en va de même pour une clé refusée, un compte sans crédit, trop de
 demandes, un modèle indisponible, trop d'outils, une conversation trop longue ou une demande trop
 volumineuse. Quand le compte n'a plus de crédit, ce que le fournisseur a répondu est cité dans sa
-langue. Pour un collègue IA intégré, celui que le serveur fait tourner lui-même, ce qu'il avait déjà
-écrit ou raisonné avant l'erreur reste affiché. Dans **Tâches programmées**, le même refus, donné
-comme raison d'une exécution en échec, reste en anglais.
+langue. Dans **Tâches programmées**, le même refus, donné comme raison d'une exécution en échec, est
+aussi en français (#344). Seule exception : la raison d'une exécution est coupée à 400 caractères,
+et le refus faute de crédit d'un fournisseur qui a répondu longuement (plus de 200 caractères
+environ) y reste alors en anglais.
+
+Ce qu'un collègue IA avait déjà écrit ou raisonné avant l'erreur reste affiché, qu'il soit intégré,
+celui que le serveur fait tourner lui-même (#322), ou externe, et que le tour parte de la
+conversation ou d'une tâche programmée (#344). Seule exception : un déploiement qui ouvre
+l'interface générative (`OPENBOT_GENERATIVE_UI=true`) peut encore perdre ce dernier morceau.
 
 Quand le collègue IA appelle un outil avec des arguments mal formés, par exemple une option placée
 au mauvais niveau, l'appel est refusé avant toute exécution : rien n'est fait. L'étape se lit « …,

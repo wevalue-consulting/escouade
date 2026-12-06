@@ -1,8 +1,12 @@
 import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
-import type { RunAgentInput } from "@ag-ui/client";
+import type { BaseEvent, RunAgentInput } from "@ag-ui/client";
+import { Observable } from "rxjs";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { createAgentFetch } from "../src/agents/endpoint";
-import { readRefusalText } from "../src/agents/provider-refusal";
+import {
+  readRefusalText,
+  sayingProviderRefusals,
+} from "../src/agents/provider-refusal";
 import { loadConfig } from "../src/config";
 import {
   mountCopilotRuntime,
@@ -602,4 +606,106 @@ test("an error the provider sent mid-stream, as the runtime writes it, is a refu
     written("texte seul"),
   ])
     expect(readRefusalText(text)).toBeUndefined();
+});
+
+/*
+ * Escouade (#344, point 5) : le statut d'une erreur envoyée dans le flux se lit dans le premier de
+ * `status` et `code` qui en est un. Google écrit `{code: 429, status: "RESOURCE_EXHAUSTED", …}` :
+ * lu d'abord, ce `status` en mots perdait le 429, et le refus n'avait plus de sorte.
+ */
+test("an error sent mid-stream keeps its HTTP code when its status is a word, as Google writes it", () => {
+  const written = (error: unknown) =>
+    `AI SDK stream error: ${JSON.stringify({ type: "error", error })}`;
+  expect(
+    readRefusalText(
+      written({
+        code: 429,
+        message: "Resource has been exhausted (e.g. check quota).",
+        status: "RESOURCE_EXHAUSTED",
+      }),
+    ),
+  ).toEqual({
+    kind: "rate_limit",
+    status: 429,
+    said: "Resource has been exhausted (e.g. check quota).",
+  });
+  // Un `status` qui est un statut passe toujours devant le `code`.
+  expect(
+    readRefusalText(written({ status: 503, code: 429, message: "Busy." })),
+  ).toEqual({ kind: "provider_down", status: 503, said: "Busy." });
+});
+
+/*
+ * Escouade (#344, point 3) : aucun RUN_ERROR ne sort de `sayingProviderRefusals` avec `threadId` ou
+ * `runId`, que le protocole ne décrit pas sur cet événement, quel que soit le chemin : retenu jusqu'à
+ * l'erreur puis dit par elle, retenu puis rendu tel quel, ou passé aussitôt. Le RUN_STARTED garde
+ * les siens. Le tour entier, et le journal qui reste muet, sont dans `raisonnement-en-flux.test.ts`.
+ */
+test("no RUN_ERROR leaves with the run's ids, told as a refusal or not", async () => {
+  const ids = { threadId: "fil", runId: "tour" };
+  const started = { type: "RUN_STARTED", ...ids } as BaseEvent;
+  const runError = (message: string) =>
+    ({ type: "RUN_ERROR", message, ...ids }) as BaseEvent;
+  const failed = (message: string) =>
+    ({ type: "RUN_ERROR", message }) as BaseEvent;
+  const through = (
+    events: BaseEvent[],
+    failure: unknown,
+    untilError: boolean,
+  ) =>
+    new Promise<BaseEvent[]>((resolve) => {
+      const seen: BaseEvent[] = [];
+      sayingProviderRefusals(
+        new Observable<BaseEvent>((subscriber) => {
+          for (const event of events) subscriber.next(event);
+          if (failure) subscriber.error(failure);
+          else subscriber.complete();
+        }),
+        { id: "bot" },
+        undefined,
+        { untilError },
+      ).subscribe({
+        next: (event) => seen.push(event),
+        error: () => resolve(seen),
+        complete: () => resolve(seen),
+      });
+    });
+  const DOWN =
+    "Your model provider is having problems right now. Wait a few minutes, then try again.";
+  const OWN = "Le collègue IA a échoué.";
+  // Le refus écrit au journal ce que le fournisseur a dit : sans objet ici.
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    // Retenu, puis dit par l'erreur du modèle, qui porte le statut.
+    const refused = Object.assign(new Error("Service Unavailable"), {
+      statusCode: 503,
+      responseBody: '{"error":{"message":"Service surchargé."}}',
+    });
+    expect(
+      await through([started, runError("Service surchargé.")], refused, true),
+    ).toEqual([started, failed(DOWN)]);
+    // Retenu, puis rendu tel quel : l'erreur qui suit n'est pas un refus.
+    expect(
+      await through([started, runError(OWN)], new Error(OWN), true),
+    ).toEqual([started, failed(OWN)]);
+    // Retenu, puis rendu à la fin du flux.
+    expect(await through([started, runError(OWN)], undefined, true)).toEqual([
+      started,
+      failed(OWN),
+    ]);
+    // Passé aussitôt, dit en mots ou laissé dans les siens.
+    expect(
+      await through(
+        [started, runError("Error code: 503 - Service surchargé.")],
+        undefined,
+        false,
+      ),
+    ).toEqual([started, failed(DOWN)]);
+    expect(await through([started, runError(OWN)], undefined, false)).toEqual([
+      started,
+      failed(OWN),
+    ]);
+  } finally {
+    log.mockRestore();
+  }
 });

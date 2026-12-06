@@ -1147,6 +1147,22 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     test tient la garde : l'invite retenue derrière une marque de fin ne revient pas à la commande
     suivante quand le shell meurt avant sa sortie. Le mutant qui retire le vidage et celui qui
     contourne la garde sont au banc `mutants-shell-vivant.ts`.
+- **Flux des collègues IA : la même garde pour les agents externes et les tâches programmées, et le
+  refus du fournisseur en français dans Tâches programmées** (#344, suites de la PR 334).
+  - Les outils qu'Escouade répond à la place du navigateur (`HeadlessToolsMiddleware`) reposent
+    sur `MiddlewareSansPerte`. Un agent externe dont la connexion tombe juste après son dernier
+    morceau, ou un tour sans navigateur (tâche programmée, relais, messagerie) qui rend son dernier
+    morceau et son erreur d'un bloc, ne perd plus ce morceau. Le RUN_ERROR du tour sort une fois :
+    l'erreur qui le suit n'en ajoute pas un second.
+  - Dans **Tâches programmées**, la raison d'une exécution en échec se lit dans la langue de
+    l'interface quand c'est le refus du fournisseur.
+  - Un tour en erreur n'écrit plus deux avertissements `[ag-ui][enforce] Removed unrecognised
+    material …` au journal du serveur : le RUN_ERROR ne porte plus `threadId` ni `runId`. Le SSE ne
+    change pas.
+  - Une erreur envoyée dans le flux avec un `status` en mots (`"RESOURCE_EXHAUSTED"` chez Google)
+    garde son code HTTP, lu dans `code`.
+  - Un test permanent compare un tour sans erreur (texte, raisonnement, appel d'outil) à travers le
+    `Middleware` d'origine et `MiddlewareSansPerte`.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
