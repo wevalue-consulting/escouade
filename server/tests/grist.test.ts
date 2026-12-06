@@ -1273,6 +1273,46 @@ describe("les délais et les tailles", () => {
     }
   });
 
+  /*
+   * Escouade (#104) : une réponse que le réseau coupe, ou qui n'en finit pas, se dit comme telle, et
+   * pas comme « autre chose que du JSON ». Grist est remplacé ici, le temps d'un appel, par une
+   * réponse construite à la main, dont le corps échoue après un premier morceau.
+   */
+  test("une lecture coupée ou trop lente se dit comme telle (#104)", async () => {
+    const answered = async (error: Error) => {
+      const real = globalThis.fetch;
+      globalThis.fetch = (async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"workspaces": ['));
+            },
+            pull(controller) {
+              controller.error(error);
+            },
+          }),
+          { status: 200 },
+        )) as unknown as typeof fetch;
+      try {
+        return await run("list_documents");
+      } finally {
+        globalThis.fetch = real;
+      }
+    };
+    const cut = await answered(new Error("socket hang up"));
+    expect(cut.isError).toBe(true);
+    expect(cut.text).toBe(
+      "La connexion à Grist a été perdue pendant la lecture de sa réponse. Rien n'a été lu.",
+    );
+    const late = await answered(
+      new DOMException("The operation timed out.", "TimeoutError"),
+    );
+    expect(late.isError).toBe(true);
+    expect(late.text).toBe(
+      "Grist n'a pas fini sa réponse en 30 secondes. Rien n'a été lu.",
+    );
+  });
+
   test("une réponse est lue jusqu'à 2 000 000 de caractères, pas au-delà", async () => {
     try {
       fake.answerEverythingWith({

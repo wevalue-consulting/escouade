@@ -913,6 +913,37 @@ const waitingOn = (options: Parameters<typeof fixture>[0]) =>
   });
 const interruptOf = (result: Awaited<ReturnType<typeof run>>) =>
   result.events.find((e) => e.type === "CUSTOM" && e.name === "on_interrupt");
+test("Escouade : les autres validations se disent dans la langue du message qui renvoie à Escouade (#104)", async () => {
+  const result = await asked(
+    fixture({
+      policy: CLOSED,
+      action: {
+        toolRef: "lasuite-docs/create_document",
+        scope: "lasuite-docs",
+        args: {
+          title: "Relevé de décisions",
+          content: "Lancer le pilote en janvier. ".repeat(12),
+          parentId: "5b0f7a52-3c1e-4d7a-9f60-2a7e1c9d4b18",
+        },
+      },
+      converse: {
+        kind: "waiting",
+        binding: bound,
+        inboxId: "in1",
+        replyText: "",
+        extras: {
+          approvals: [APPROVAL, "une-autre-validation"],
+          questions: [],
+        },
+      },
+    }),
+  );
+  expect(interruptOf(result)).toBeUndefined();
+  expect(said(result.events)).toContain(
+    "1 autre(s) demande(s) de validation attendent sur la page du collègue IA",
+  );
+  expect(said(result.events)).not.toContain("more approval request");
+});
 test("Escouade : une action fermée que la carte Slack couperait n'y arrive pas en carte (#104)", async () => {
   const action = (content: string) => ({
     toolRef: "lasuite-docs/create_document",

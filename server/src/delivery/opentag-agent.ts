@@ -356,9 +356,14 @@ async function answer(
   if (questions.length) parts.push("Reply here to answer.");
   if (approvalId) {
     const card = await approvalCard(deps, result.binding, approvalId);
-    if (result.extras.approvals.length > 1)
+    const others = result.extras.approvals.length - 1;
+    // Escouade (#104) : dans la langue du message qu'elle accompagne ; le reste de cette couche est
+    // encore en anglais (#196).
+    if (others > 0)
       parts.push(
-        `${result.extras.approvals.length - 1} more approval request(s) are waiting on the Bot's page in ${productName()}.`,
+        card && "text" in card
+          ? `${others} autre(s) demande(s) de validation attendent sur la page du collègue IA, dans ${productName()}.`
+          : `${others} more approval request(s) are waiting on the Bot's page in ${productName()}.`,
       );
     if (card && "interrupt" in card)
       return { text: parts.join("\n\n"), interrupt: card.interrupt };
@@ -575,7 +580,7 @@ async function approvalCard(
   const bot = await deps.store.botIdentity(record.action.botId);
   if (notDecidedInChat(record.action))
     return {
-      text: `${bot?.name ?? "Votre collègue IA"} attend votre validation pour une action que cette messagerie ne peut pas montrer en entier. Lisez ce qui serait envoyé et décidez dans ${productName()}, sur la page du collègue IA.`,
+      text: `${bot?.name ?? "Votre collègue IA"} attend votre validation pour une action que cette messagerie ne peut pas montrer en entier : décidez dans ${productName()}, sur la page du collègue IA, dont la carte en montre davantage.`,
     };
   const interrupt = confirmWriteInterrupt({
     approvalId,

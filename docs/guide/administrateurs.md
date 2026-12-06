@@ -538,8 +538,8 @@ partage.
 Un type réglé sur **Demander à chaque fois** ouvre une carte fermée : **Autoriser une fois** et
 **Refuser** seulement. Depuis Slack ou Teams, une carte fermée n'arrive que si elle montre toute
 l'action, soit dix lignes de 300 caractères au plus. Un courriel plus long, d'un envoi ainsi réglé,
-n'arrive donc pas en carte dans la messagerie : un message renvoie l'agent à Escouade, où il le lit
-et décide. C'est voulu, et la règle vaut pour toute carte fermée, pas seulement pour Docs ou pour
+n'arrive donc pas en carte dans la messagerie : un message renvoie l'agent à Escouade, où il
+décide ; sa carte en montre davantage, mais coupe aussi un texte au-delà de 2 000 caractères. C'est voulu, et la règle vaut pour toute carte fermée, pas seulement pour Docs ou pour
 une invitation : sinon l'agent autoriserait depuis sa messagerie un courriel coupé, qu'il n'a pas lu.
 
 ### Vigilance renforcée par défaut
@@ -586,7 +586,7 @@ catégorie que vous avez fermée.
 
 Désactiver **Permettre aux membres de définir des règles personnelles** ferme aussi les cartes des
 agents : leurs autorisations durables ne comptent plus, donc ces cartes n'offrent que **Autoriser une
-fois** et **Refuser**. Depuis une messagerie, une carte fermée ne s'autorise que si elle montre toute
+fois** et **Refuser**. Depuis une messagerie, une carte fermée n'arrive que si elle montre toute
 l'action : une action plus longue se décide alors dans Escouade. Une exception : la carte d'une
 tâche, quand l'action aurait passé sans elle, s'autorise aussi depuis une messagerie. La carte qui
 demande avant de partager avec d'autres une information des conversations privées d'un agent est

@@ -289,8 +289,8 @@ secret, ne sont donc plus possibles par cette voie ; une règle **Agir sans dema
 les laisse encore passer, puisqu'elle ne vous montre rien.
 
 Depuis Slack ou Teams, un partage n'arrive en carte que si elle y montre tout le texte : elle
-s'arrête à 300 caractères. Au-delà, un message vous renvoie à Escouade, dont la carte le montre en
-entier : vous y décidez.
+s'arrête à 300 caractères. Au-delà, un message vous renvoie à Escouade, dont la carte en montre
+davantage (2 000 caractères) : vous y décidez.
 
 Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte
 vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**.

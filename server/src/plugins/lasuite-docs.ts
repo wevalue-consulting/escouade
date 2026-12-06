@@ -211,15 +211,8 @@ export type UnreadBody = "too_long" | "cut" | "timeout" | "not_json";
 export async function jsonWithin(
   response: Response,
   max: number,
-): Promise<
-  | { ok: true; value: unknown }
-  | { ok: false; reason: UnreadBody; tooLong: boolean }
-> {
-  const unread = (reason: UnreadBody) => ({
-    ok: false as const,
-    reason,
-    tooLong: reason === "too_long",
-  });
+): Promise<{ ok: true; value: unknown } | { ok: false; reason: UnreadBody }> {
+  const unread = (reason: UnreadBody) => ({ ok: false as const, reason });
   if (!response.body) return unread("not_json");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
