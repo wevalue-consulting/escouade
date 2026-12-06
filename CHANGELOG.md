@@ -1310,6 +1310,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Deux tests qui comparaient l'horloge de Postgres à celle du serveur se lisent maintenant sur
     l'heure écrite par la base : ils passaient ou échouaient selon un écart de quelques
     millisecondes (colima).
+- **Écran Fournisseurs : « Autre modèle » invalide pour le navigateur quand le nom est trop long en
+  unités UTF-16** (#365, suite de la revue de la PR 360). Un nom d'au plus 200 caractères, mais de
+  plus de 200 unités UTF-16 (un emoji en compte deux), passe le `pattern` du champ, qui compte en
+  caractères. Le message d'erreur s'affichait et `aria-invalid` passait à `true`, mais l'état
+  natif du champ disait « valide » : ni `:invalid` ni `:user-invalid`, et le navigateur laissait
+  passer l'ajout jusqu'au contrôle de l'écran. Le champ pose maintenant sa validité personnalisée
+  (`setCustomValidity`) d'après le recompte du serveur, et la lève dès que le nom tient. Le
+  navigateur refuse donc l'ajout lui-même, comme pour un nom hors `pattern`.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

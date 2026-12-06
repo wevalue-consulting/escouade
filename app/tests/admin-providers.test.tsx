@@ -491,6 +491,64 @@ test("Another model takes a name of 200 characters, and refuses one longer as th
   );
 });
 
+/*
+ * Escouade (#365), suite de la revue de la PR 360 : 101 emoji font 101 caractères, que le `pattern`
+ * admet, mais 202 unités UTF-16, que le serveur refuse. Le champ se rend invalide pour le navigateur
+ * par sa validité personnalisée, pour être `:invalid` (et `:user-invalid` une fois quitté) comme pour
+ * tout nom refusé, et la lève dès que le nom tient. happy-dom n'évalue ni `:invalid` ni
+ * `:user-invalid`, et compile `pattern` sans ancres ni drapeau (il le refuse donc à tort) : le test
+ * lit la validité personnalisée, que le navigateur ajoute au `pattern`.
+ */
+test("Another model is invalid to the browser for a name too long only in UTF-16 units, until it fits", async () => {
+  const view = await draw(ProvidersPage);
+  fireEvent.click(await view.findByRole("button", { name: /Allowed models/ }));
+  const dialog = await view.findByRole("dialog");
+  await waitFor(() => expect(dialog.textContent).toContain("GPT-6 Sol"));
+  const user = userEvent.setup({ document });
+  const other = view.getByRole("textbox", {
+    name: "Another model",
+  }) as HTMLInputElement;
+  const add = view.getByRole("button", { name: "Add" });
+  const tooLong = "🦊".repeat(101);
+  expect([[...tooLong].length, tooLong.length]).toEqual([101, 202]);
+  // A browser's `pattern` takes it: there, only the custom validity makes the field invalid.
+  expect(new RegExp(`^(?:${MODEL_NAME_PATTERN})$`, "v").test(tooLong)).toBe(
+    true,
+  );
+  const tooLongMessage =
+    "Error: this name is too long. A model name has 200 characters at most.";
+
+  await user.type(other, tooLong);
+  expect(other.value).toBe(tooLong);
+  expect(other.validity.customError).toBe(true);
+  expect(other.validationMessage).toBe(tooLongMessage);
+  // Left, then an add tried: still invalid, shown, marked and refused.
+  await user.tab();
+  await waitFor(() => expect(dialog.textContent).toContain(tooLongMessage));
+  expect(other.validity.customError).toBe(true);
+  expect(other.getAttribute("aria-invalid")).toBe("true");
+  fireEvent.click(add);
+  expect(other.validity.customError).toBe(true);
+  expect(view.queryByRole("checkbox", { name: `Allow ${tooLong}` })).toBe(null);
+
+  // The last emoji taken away: 200 units, which the server takes. The custom validity goes at once.
+  await user.click(other);
+  other.setSelectionRange(200, 202);
+  await user.keyboard("{Backspace}");
+  expect(other.value).toBe("🦊".repeat(100));
+  expect(other.validity.customError).toBe(false);
+  expect(other.validationMessage).toBe("");
+  expect(other.validity.valid).toBe(true);
+  await waitFor(() => expect(dialog.textContent).not.toContain(tooLongMessage));
+  expect(other.getAttribute("aria-invalid")).toBe("false");
+  fireEvent.click(add);
+  await waitFor(() =>
+    expect(
+      view.getByRole("checkbox", { name: `Allow ${"🦊".repeat(100)}` }),
+    ).toBeTruthy(),
+  );
+});
+
 test("unticking the default says it stays offered, and what Only allowed models would do", async () => {
   const view = await draw(ProvidersPage);
   fireEvent.click(await view.findByRole("button", { name: /Allowed models/ }));
