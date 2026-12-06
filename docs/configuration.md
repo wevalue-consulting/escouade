@@ -102,7 +102,7 @@ Albert est compatible avec l'API d'OpenAI. Escouade l'utilise par `OPENAI_BASE_U
 | Variable | Valeur pour Albert | Signification |
 |---|---|---|
 | `OPENAI_BASE_URL` | `https://albert.api.etalab.gouv.fr/v1` | Endpoint compatible OpenAI. S'applique à tout le déploiement : collègues IA intégrés, `agent-bot` et `agent-langgraph`. |
-| `OPENAI_API_KEY` | jeton Albert | Clé du modèle. |
+| `OPENAI_API_KEY` | jeton Albert | Clé du modèle. Avec `OPENAI_BASE_URL`, elle ouvre aussi la recherche dans les collections Albert du compte, une fois l'application ajoutée et les collections accordées par un administrateur ([guide](guide/administrateurs.md#brancher-les-collections-albert)). |
 | `COPILOTKIT_OPENAI_API` | `chat` | API appelée : Chat Completions. |
 | `BOT_PROVIDER` | `openai` | Fournisseur des collègues IA à framework. |
 | `BOT_MODEL` | identifiant Albert | Modèle des collègues IA ; il doit accepter les appels d'outils. |

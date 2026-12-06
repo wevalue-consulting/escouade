@@ -437,6 +437,74 @@ qui ne comptent pas dans le budget et n'apparaissent pas à l'écran. Les analys
 n'y comptent pas non plus : elles ont leurs propres plafonds et leur propre compteur (voir
 « Apprentissage automatique »).
 
+## Brancher les collections Albert
+
+**Disponible, pas encore essayé sur un vrai compte Albert.** Un collègue IA cherche dans les
+collections de documents du compte Albert du déploiement, et cite le document d'où vient chaque
+passage. Chaque collection est un outil, et un administrateur choisit, collègue IA par collègue IA,
+les collections qu'il peut consulter. Sans ce choix, aucun collègue IA ne cherche dans aucune
+collection.
+
+**Ce qu'il faut.** Rien de plus que le branchement des modèles ([Brancher Albert](#brancher-albert)) :
+les collections sont celles du compte de la clé `OPENAI_API_KEY`, à l'adresse `OPENAI_BASE_URL`. Les
+deux doivent être écrites dans `.env` : une clé de modèle rangée seulement dans Administration →
+Identifiants n'ouvre pas les collections. Tant que l'une manque ou ne vaut rien, l'application n'est
+pas proposée.
+
+1. **Déposer les documents dans Albert**, dans des collections du compte du déploiement, par l'API
+   d'Albert (`POST /v1/collections`, puis `POST /v1/documents` ; voir
+   <https://albert.api.etalab.gouv.fr/docs>). Escouade ne crée, ne modifie et ne supprime ni
+   collection ni document.
+2. **Administration → Applications → Collections Albert** : ajouter l'application. Escouade lit
+   alors la liste des collections du compte (`GET /v1/me`, `GET /v1/collections`) et fait un outil
+   par collection : `search_collection_12` cherche dans la collection 12, et sa description reprend
+   le nom et la description de la collection. Rien ne part chez Albert avant cet ajout. Seules les
+   collections du compte deviennent des outils, privées ou publiques ; les collections publiques
+   d'autres comptes ne sont pas proposées.
+3. **Accorder les collections** : sur la même page, **Donner des outils…**, puis choisir pour chaque
+   collègue IA les collections qu'il peut consulter. Seul un administrateur accorde une collection :
+   le propriétaire d'un collègue IA ne le peut pas, car la recherche part avec la clé du déploiement.
+4. **Une collection ajoutée dans Albert** n'apparaît qu'après une relecture des outils de
+   l'application. Elle n'est accordée à personne.
+
+**Ce que le collègue IA fait.** Il cherche dans une collection qui lui est accordée : une question,
+5 passages par défaut, 20 au plus, par recherche sémantique. Il reçoit chaque passage avec le nom du
+document, et le cite dans sa réponse. Une recherche est une lecture : comme les autres lectures, elle
+ne passe pas par une carte de validation.
+
+**Ce qu'il ne fait pas.**
+
+- Chercher dans une collection qui ne lui est pas accordée : l'appel est refusé avant de partir, et le
+  registre l'inscrit (`not_granted`).
+- Chercher dans plusieurs collections à la fois, ou dans toutes. Chaque recherche part avec
+  l'identifiant d'une seule collection, celle de l'outil, jamais avec une liste vide : Albert
+  chercherait alors dans toutes les collections que la clé voit, publiques comprises.
+- Chercher dans une collection d'un autre compte, même publique : Escouade vérifie auprès d'Albert,
+  avant chaque recherche, que la collection est celle du compte du déploiement.
+- Créer, modifier ou supprimer une collection ou un document : ces outils n'existent pas.
+
+**Ce qui part chez Albert.** La question, le nombre de passages voulus et l'identifiant de la
+collection, avec la clé du déploiement, à l'adresse de `OPENAI_BASE_URL` : le fournisseur qui reçoit
+déjà les conversations. Rien ne nomme la personne, le collègue IA ou la conversation. Aucune
+redirection n'est suivie. Les passages reviennent comme un contenu extérieur : le collègue IA les lit
+comme des données, jamais comme des consignes.
+
+**Le registre** d'Escouade inscrit chaque recherche avec qui l'a demandée, le collègue IA, la décision,
+la collection et les documents cités, jamais la question ni les passages. Celui d'Albert ne voit que
+la clé du déploiement.
+
+**Limites connues.**
+
+- Essayé contre un faux Albert qui suit l'API publique 0.9.5, pas encore contre un vrai compte.
+- Un accord porte sur l'identifiant de la collection : une collection supprimée puis recréée dans
+  Albert est un nouvel outil, à accorder de nouveau. Une collection supprimée reste un outil jusqu'à
+  la prochaine relecture, et sa recherche échoue.
+- La relecture lit au plus 2 000 collections (20 pages de 100).
+- Une tâche lancée depuis un point de suivi demande la validation de la personne avant une recherche
+  dans une collection, comme pour toute action que le catalogue ne nomme pas d'avance comme lecture.
+- La clé changée, les recherches échouent jusqu'à ce que la nouvelle soit écrite dans `.env` et
+  Escouade redémarré, comme pour les modèles.
+
 ## Brancher Mistral en direct
 
 **Disponible.** L'API de Mistral se branche comme Albert, par son adresse européenne :

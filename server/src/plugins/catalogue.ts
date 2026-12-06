@@ -37,6 +37,14 @@ import {
 import { isNeverAllowedHostname } from "../computer/target";
 // `edition.ts` imports only types, so asking it which edition is running adds no cycle.
 import { currentEdition } from "../edition";
+// Escouade (#11) : l'adresse et la clé d'Albert, celles des modèles. `albert-config.ts` n'importe pas
+// le catalogue.
+import {
+  type AlbertConfiguration,
+  albertClosedForAdmin,
+  albertClosedForModel,
+  albertConfiguration,
+} from "./albert-config";
 // Escouade : la configuration Grist du déploiement. `grist-config.ts` n'importe pas le catalogue.
 import {
   type GristConfiguration,
@@ -463,6 +471,35 @@ export function messagerieSetupCause(
   environment: Record<string, string | undefined> = process.env,
 ): string | null {
   const read = configurationMessagerie(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+  );
+  return read.ok ? null : read.cause;
+}
+
+/**
+ * Escouade (#11) : l'adresse et la clé d'Albert pour ses collections, celles des modèles
+ * (`OPENAI_BASE_URL`, `OPENAI_API_KEY`), ou null quand elles manquent ou ne valent rien. Le seul
+ * chemin du catalogue vers elles ; `MCP_ALLOWED_HOSTS` y décide du http.
+ */
+export function albertFor(
+  environment: Record<string, string | undefined> = process.env,
+): AlbertConfiguration | null {
+  const read = albertConfiguration(
+    environment,
+    parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
+  );
+  return read.ok ? read.configuration : null;
+}
+
+/**
+ * Escouade (#11) : ce qui manque à la configuration d'Albert pour ses collections, en une phrase qui
+ * nomme la variable, ou null quand elles peuvent servir.
+ */
+export function albertSetupCause(
+  environment: Record<string, string | undefined> = process.env,
+): string | null {
+  const read = albertConfiguration(
     environment,
     parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
   );
@@ -1051,6 +1088,40 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
       section: "Brancher la messagerie (IMAP et SMTP)",
     }),
   },
+  /*
+   * Escouade (#11) : la recherche documentaire dans les collections Albert du compte du déploiement.
+   * Servie dans le processus (`albert-collections.ts`), comme Grist et la messagerie.
+   *
+   * L'adresse et la clé sont celles des modèles (`OPENAI_BASE_URL`, `OPENAI_API_KEY`,
+   * `albert-config.ts`), relues à chaque appel : l'entrée n'est offerte que quand elles sont posées et
+   * valides (`catalogueOffered`). L'hôte est un nom fixe, comme celui de la messagerie : aucune
+   * adresse ne se saisit, et celle de la ligne n'est jamais composée.
+   *
+   * UNE COLLECTION, UN OUTIL (`search_collection_<id>`), lu chez Albert quand un administrateur ajoute
+   * l'application ou relit ses outils : l'accord d'un outil à un collègue IA est l'accord de la
+   * collection. Sans accord, rien ne part. La clé est celle du déploiement (`deployment-config`) :
+   * seul un administrateur accorde (`ownerGrantsOf`). Des lectures seulement : chaque outil est listé
+   * `effect: "read"`, et la liste ne peut pas nommer ses lectures d'avance (`readTools`), puisque les
+   * noms sont ceux des collections ; `writeTools` est vide.
+   */
+  {
+    key: "albert",
+    title: "Collections Albert",
+    vendor: "Albert (DINUM)",
+    summary:
+      "Recherche dans les collections de documents du compte Albert de ce déploiement : une collection par outil, accordée par un administrateur à chaque collègue IA. Lecture seule.",
+    host: "builtin://albert",
+    path: "/",
+    transport: "albert-collections",
+    // La clé des modèles, lue dans la configuration à chaque appel : ni base, ni coffre.
+    auth: Object.freeze({ kind: "deployment-config" }),
+    writeTools: Object.freeze([]),
+    docsUrl: "https://albert.api.etalab.gouv.fr/docs",
+    guide: Object.freeze({
+      page: "administrateurs" as const,
+      section: "Brancher les collections Albert",
+    }),
+  },
   {
     key: "routines",
     title: "Routines",
@@ -1156,6 +1227,10 @@ export function catalogueOffered(
   // Escouade (#5) : la messagerie, fermée tant que sa configuration manque ou ne vaut rien.
   if (entry.transport === "messagerie")
     return messagerieFor(environment) !== null;
+  // Escouade (#11) : les collections Albert, fermées tant que l'adresse ou la clé d'Albert manque ou
+  // ne vaut rien.
+  if (entry.transport === "albert-collections")
+    return albertFor(environment) !== null;
   const vendor = entry.vendor.toLowerCase();
   if (vendor === SEARXNG_VENDOR) return searxngEndpoint(environment) !== null;
   if (!WEB_RESEARCH_VENDORS.includes(vendor)) return true;
@@ -1210,6 +1285,15 @@ export function closedEntryRefusal(
     return reader === "admin"
       ? messagerieFermeePourLAdministrateur(cause, productName())
       : messagerieFermeePourLeModele(cause);
+  }
+  // Escouade (#11) : les collections Albert sont fermées tant que l'adresse ou la clé d'Albert
+  // manque ou ne vaut rien. La phrase nomme la variable en cause.
+  if (entry?.transport === "albert-collections") {
+    const cause = albertSetupCause(environment);
+    if (!cause) return null;
+    return reader === "admin"
+      ? albertClosedForAdmin(cause)
+      : albertClosedForModel(cause);
   }
   if (!entry || catalogueOffered(entry, environment)) return null;
   if (entry.vendor.toLowerCase() === SEARXNG_VENDOR)

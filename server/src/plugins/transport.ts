@@ -1,3 +1,4 @@
+import * as albertCollections from "./albert-collections";
 import * as arcade from "./arcade";
 import * as builtinRoutines from "./builtin-routines";
 import * as composio from "./composio";
@@ -217,7 +218,9 @@ export type TransportKind =
   // Escouade : le SearXNG de ce déploiement, à l'adresse de SEARXNG_URL (voir ./searxng.ts).
   | "searxng"
   // Escouade (#5) : la messagerie de l'organisation, par IMAP et SMTP (voir ./messagerie.ts).
-  | "messagerie";
+  | "messagerie"
+  // Escouade (#11) : les collections Albert du compte du déploiement (voir ./albert-collections.ts).
+  | "albert-collections";
 
 /**
  * The kinds a CATALOGUE ENTRY may name, which is every one except the broker's.
@@ -252,6 +255,7 @@ const TRANSPORTS: Record<TransportKind, VendorTransport> = {
   arcade,
   searxng,
   messagerie,
+  "albert-collections": albertCollections,
 };
 
 /**
