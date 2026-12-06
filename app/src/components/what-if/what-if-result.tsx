@@ -80,7 +80,7 @@ const PAGE_WORDS: Record<NonNullable<WhatIfLayer["page"]>, string> = {
 const VERDICTS: Record<WhatIfVerdict, { label: string; tone: string }> = {
   allows: {
     label: t("Autorise", "Allows"),
-    tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+    tone: "bg-success-surface text-success",
   },
   refuses: {
     label: t("Refuse", "Refuses"),
@@ -88,15 +88,15 @@ const VERDICTS: Record<WhatIfVerdict, { label: string; tone: string }> = {
   },
   asks: {
     label: t("Demande d'abord", "Asks first"),
-    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    tone: "bg-warning-surface text-warning",
   },
   hands_off: {
     label: t("Passe la main", "Hands off"),
-    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    tone: "bg-warning-surface text-warning",
   },
   trial: {
     label: t("Refuserait", "Would refuse"),
-    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    tone: "bg-warning-surface text-warning",
   },
 };
 
@@ -104,8 +104,8 @@ const VERDICTS: Record<WhatIfVerdict, { label: string; tone: string }> = {
 const DECIDES_ROW: Record<WhatIfVerdict, string> = {
   allows: "",
   refuses: "bg-destructive/5",
-  asks: "bg-amber-500/5",
-  hands_off: "bg-amber-500/5",
+  asks: "bg-warning-surface/50",
+  hands_off: "bg-warning-surface/50",
   trial: "",
 };
 
@@ -120,7 +120,7 @@ export const OUTCOMES: Record<
   allowed: {
     label: t("Autorisé", "Allowed"),
     icon: IconCircleCheck,
-    tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+    tone: "bg-success-surface text-success",
   },
   refused: {
     label: t("Refusé", "Refused"),
@@ -130,12 +130,12 @@ export const OUTCOMES: Record<
   asks: {
     label: t("Demande d'abord", "Asks first"),
     icon: IconMessageQuestion,
-    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    tone: "bg-warning-surface text-warning",
   },
   hands_off: {
     label: t("L'agent le fait", "Person does it"),
     icon: IconHandStop,
-    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    tone: "bg-warning-surface text-warning",
   },
 };
 

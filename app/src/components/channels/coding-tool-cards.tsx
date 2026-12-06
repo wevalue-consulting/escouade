@@ -154,7 +154,7 @@ function OutcomeStatus({
     );
   if (outcome.state === "failed")
     return (
-      <span className="shrink-0 text-xs text-amber-600 dark:text-amber-500">
+      <span className="shrink-0 text-xs text-warning">
         {outcome.exitCode === undefined
           ? t("Sans succès", "Didn't work")
           : t(
@@ -266,15 +266,15 @@ function diffRows(before: string, after: string): DiffRow[] {
 }
 
 const ROW_TONES = {
-  add: "bg-emerald-500/10 dark:bg-emerald-500/15",
-  del: "bg-red-500/10 dark:bg-red-500/15",
+  add: "bg-success-surface",
+  del: "bg-destructive/10 dark:bg-destructive/20",
   same: "text-muted-foreground",
   gap: "text-muted-foreground",
 } as const;
 
 const MARK_TONES = {
-  add: "text-emerald-700 dark:text-emerald-400",
-  del: "text-red-700 dark:text-red-400",
+  add: "text-success",
+  del: "text-destructive",
 } as const;
 
 const DIFF_ROWS = 12;
@@ -442,7 +442,7 @@ export function TodoCard({ todos }: { todos: readonly Todo[] }) {
                 className={cn(
                   "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[5px] border text-[10px]",
                   status === "completed"
-                    ? "border-transparent bg-emerald-500 text-white"
+                    ? "border-success bg-success-surface text-success"
                     : status === "in_progress"
                       ? "border-foreground/60"
                       : "border-border",

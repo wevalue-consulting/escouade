@@ -17,7 +17,8 @@
  * INTERROMPU, IL REND LE FICHIER ET S'ARRÊTE. Les suites tournent dans un processus à part, attendu
  * sans bloquer : sur SIGINT (Ctrl-C), SIGTERM (délai dépassé d'une session ou d'une CI) ou SIGHUP
  * (terminal fermé), le banc tue ce processus et son groupe, rend le fichier muté, et sort en erreur
- * (128 + le numéro du signal). Il n'annonce pas de verdict pour le mutant en cours. Un SIGKILL,
+ * (128 + le numéro du signal). Il n'annonce pas de verdict pour le mutant en cours. Le test
+ * `server/tests/banc-mutants-signaux.test.ts` le tient sur chacun des trois signaux (#265). Un SIGKILL,
  * aucun écouteur ne le rattrape : le passage suivant verra le texte à muter absent et s'arrêtera.
  * Une suite d'intégration arrêtée en route garde ses lignes de test dans la base : bun ne lance ses
  * `afterAll` sur aucun de ces trois signaux (essayé avec bun 1.4.3). Le passage suivant se fait

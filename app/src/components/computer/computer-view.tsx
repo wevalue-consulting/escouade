@@ -816,7 +816,7 @@ export function ComputerView({
             {showScreen && !settled ? (
               <span
                 aria-hidden="true"
-                className="size-1.5 shrink-0 rounded-full bg-indigo-500 motion-safe:animate-pulse"
+                className="size-1.5 shrink-0 rounded-full bg-link motion-safe:animate-pulse"
               />
             ) : null}
           </figcaption>
@@ -912,7 +912,7 @@ export function ComputerView({
 
         {/* The request reason appears above the always-available ownership controls. */}
         {!driving && !settled && control?.requested ? (
-          <div className="flex items-start justify-between gap-3 border-t bg-amber-500/10 px-3 py-2 text-sm">
+          <div className="flex items-start justify-between gap-3 border-t bg-warning-surface px-3 py-2 text-sm">
             <span>
               <strong className="font-medium">
                 {t("Le collègue IA a besoin de vous.", "The Bot needs you.")}
@@ -1036,7 +1036,7 @@ export function ComputerView({
           quietly waiting on them.
         */}
         {!settled && driving && !control?.transitioning ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-amber-500/10 px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-warning-surface px-3 py-2">
             <span className="text-sm">
               <strong className="font-medium">
                 {t("Vous avez la main.", "You have control.")}

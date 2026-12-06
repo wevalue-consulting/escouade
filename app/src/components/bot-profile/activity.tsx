@@ -94,7 +94,7 @@ function ActivityRow({
 }: {
   agentId: string;
   item: ActivityItem;
-  /** Under way now: a pulsing dot on its icon, amber when it is waiting on the person. */
+  /** Under way now: a pulsing dot on its icon, the orange of a decision when it is waiting on the person. */
   live?: boolean;
 }) {
   const stop = useMutation(stopHandoffMutationOptions(queryClient));
@@ -132,7 +132,7 @@ function ActivityRow({
             aria-hidden="true"
             className={cn(
               "absolute -top-0.5 -right-0.5 size-2 animate-pulse rounded-full ring-2 ring-card",
-              item.needsYou ? "bg-amber-500" : "bg-emerald-500",
+              item.needsYou ? "bg-decision" : "bg-success",
             )}
           />
         ) : null}

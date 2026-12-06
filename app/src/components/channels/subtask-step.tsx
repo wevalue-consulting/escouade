@@ -345,7 +345,7 @@ function StatutDeConsultation({
       );
     case "en-echec":
       return (
-        <span className="shrink-0 text-amber-600 dark:text-amber-500">
+        <span className="shrink-0 text-warning">
           {t("En échec", "Didn't finish")}
         </span>
       );
@@ -524,7 +524,7 @@ function SubtaskStatus({
     );
   if (step.failed)
     return (
-      <span className="shrink-0 text-amber-600 dark:text-amber-500">
+      <span className="shrink-0 text-warning">
         {t("Inachevé", "Didn't finish")}
       </span>
     );

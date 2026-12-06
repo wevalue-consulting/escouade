@@ -105,7 +105,7 @@ function Sources({ basis, sources, asOf: when }: Provenance) {
   return (
     <p className="mt-3 text-xs text-muted-foreground">
       {unchecked ? (
-        <span className="text-amber-700 dark:text-amber-400">
+        <span className="text-warning">
           {t(
             "Tiré des connaissances du collègue IA. Non vérifié auprès d'une source.",
             "From the Bot's own knowledge. Not checked against a source.",
