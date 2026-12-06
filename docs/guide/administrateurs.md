@@ -1158,10 +1158,19 @@ automatique**, affiche les totaux du jour et du mois, sans détail par personne.
 a activé l'apprentissage, ces totaux sont les siens.
 
 Chaque réplica du serveur fait un balayage toutes les cinq minutes. Sans conversation à analyser, un
-balayage ne fait aucun appel au modèle et ne lit pas la clé : six requêtes à la base environ. La
-recherche des conversations prêtes parcourt celles des personnes qui ont activé l'apprentissage,
-depuis leur activation : son temps grandit avec cet historique. Avec un
+balayage ne fait aucun appel au modèle et ne lit pas la clé : six requêtes à la base environ. Avec un
 forfait (Claude ou ChatGPT) comme modèle de l'instance, rien n'est analysé.
+
+Un balayage lit au plus 500 conversations des personnes qui ont activé l'apprentissage, de la plus
+ancienne à la plus récente, et le suivant reprend où il s'est arrêté ; au bout, il repart du début.
+Il saute les conversations analysées depuis leur dernier message. Mesuré sur un Postgres local, avec
+dix personnes et des conversations de 30 messages : de 8 à 14 ms par balayage, de 100 à
+10 000 conversations (212 ms à 10 000 avant cette borne). La contrepartie est un délai : une
+conversation prête attend que le balayage l'atteigne. Les conversations jamais analysées (trop
+courtes, ou dans un canal à plusieurs) restent dans le parcours, et un tour complet prend un
+balayage par tranche de 500 d'entre elles. Par exemple, 2 000 conversations trop courtes font un
+tour de quatre balayages, soit vingt minutes. Une personne qui a atteint son plafond du jour est
+revue au tour suivant.
 
 **Limites connues.**
 - Une conversation trop courte pour une analyse compte dans les plafonds du jour, sans appel au

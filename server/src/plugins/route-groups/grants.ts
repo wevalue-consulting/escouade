@@ -639,9 +639,23 @@ export function mountGrantRoutes({
      * `skills`, qui dit ce que le collègue IA tient et que lisent aussi sa page, ses réglages et un
      * admin : elles ne sont qu'à elle, et lui servent avec ce collègue dans ses propres runs. Lues
      * pour l'identité de la session, jamais pour le propriétaire du collègue.
+     *
+     * Une lecture qui casse ne prive pas la personne de ce que le collègue tient (#143) : la liste
+     * part sans les compétences apprises, et le journal n'en garde que le nom de l'erreur, jamais son
+     * message, qui peut porter des lignes de la base.
      */
-    const apprises =
-      (await competencesApprises?.(context.var.actor.id, agentId)) ?? [];
+    let apprises: { slug: string; title: string; summary: string }[] = [];
+    try {
+      apprises =
+        (await competencesApprises?.(context.var.actor.id, agentId)) ?? [];
+    } catch (error) {
+      console.warn(
+        JSON.stringify({
+          type: "apprentissage-menu-illisible",
+          erreur: error instanceof Error ? error.name : typeof error,
+        }),
+      );
+    }
     return context.json(apprises.length > 0 ? { ...held, apprises } : held);
   });
 

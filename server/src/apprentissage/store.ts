@@ -160,6 +160,16 @@ const DEBUT_MOIS = sql`(date_trunc('month', now() AT TIME ZONE 'Europe/Paris') A
  */
 const CT = channelThreads;
 
+/**
+ * Escouade (#143) : combien de conversations une passe du balayage lit au plus. La passe reprend
+ * où la précédente s'est arrêtée (le curseur du magasin), et repart du début une fois au bout.
+ * Mesuré par `server/scripts/mesure-balayage-apprentissage.ts`.
+ */
+export const FENETRE_BALAYAGE = 500;
+
+/** Où la passe suivante reprend : la dernière conversation lue, dans l'ordre du balayage. */
+type Curseur = { quand: string; id: string };
+
 /** Les messages de rôle `user` d'une conversation, comptés en SQL. */
 const NB_MESSAGES_PERSONNE = sql`(SELECT count(*)::int FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.messages) = 'array' THEN t.messages ELSE '[]'::jsonb END) AS m WHERE m->>'role' = 'user')`;
 
@@ -178,14 +188,27 @@ export function creerMagasin(
     threadId?: string;
     userId?: string;
     avecMessages?: boolean;
+    /** Les conversations de la fenêtre du balayage, et elles seules. */
+    parmi?: readonly string[];
   }): Promise<ConversationChargee[]> {
     const inactiviteS = config.inactiviteMs / 1_000;
+    // La fenêtre, lue une fois et d'abord (MATERIALIZED). Laissée en simple filtre, le planificateur
+    // partait de tous les liens de canaux et passait la liste à l'index des conversations à chaque
+    // ligne : 9 s par passe à 10 000 conversations, quand la fenêtre ne rendait rien (#143).
+    const fenetreLue = filtre.parmi
+      ? sql`fenetre AS MATERIALIZED (
+          SELECT * FROM local_threads WHERE id IN (${sql.join(
+            filtre.parmi.map((id) => sql`${id}`),
+            sql`, `,
+          )})
+        ),`
+      : sql``;
     const rows = (await database.execute(sql`
-      WITH candidates AS (
+      WITH ${fenetreLue} candidates AS (
         SELECT t.id AS thread_id, t.owner_id AS user_id, t.updated_at,
           ${NB_MESSAGES_PERSONNE} AS nb
           ${filtre.avecMessages ? sql`, t.messages` : sql``}
-        FROM local_threads t
+        FROM ${filtre.parmi ? sql`fenetre t` : sql`local_threads t`}
         JOIN users u ON u.id = t.owner_id
         JOIN apprentissage_reglages r
           ON r.user_id = t.owner_id AND r.actif AND r.actif_depuis IS NOT NULL
@@ -217,7 +240,7 @@ export function creerMagasin(
           SELECT count(*) FROM apprentissage_analyses a
           WHERE a.user_id = k.user_id AND a.created_at >= ${DEBUT_JOUR}
         ) < ${config.analysesParPersonne}
-      ORDER BY k.updated_at ASC
+      ORDER BY k.updated_at ASC, k.thread_id ASC
       LIMIT ${filtre.limit}
     `)) as Record<string, unknown>[];
     return rows.map((row) => ({
@@ -226,6 +249,78 @@ export function creerMagasin(
       messagesPersonne: Number(row.nb),
       messages: Array.isArray(row.messages) ? (row.messages as unknown[]) : [],
     }));
+  }
+
+  /** Où la passe suivante du balayage reprend ; null, au début. Propre à ce réplica. */
+  let curseur: Curseur | null = null;
+
+  /**
+   * La fenêtre d'une passe du balayage (#143) : au plus `taille` conversations, après le curseur,
+   * dans l'ordre de leur dernier message. Sans elle, chaque passe dépliait les messages de toutes
+   * les conversations des personnes actives depuis leur activation, et sa durée grandissait avec
+   * leur historique.
+   *
+   * ELLE NE FAIT QUE RÉDUIRE ce que `eligibles` lit ; c'est `eligibles` qui décide. Ses conditions
+   * sont donc plus larges que les siennes (ni canal, ni membres, ni plafonds) : une fenêtre plus
+   * stricte écarterait des conversations sans que personne le voie.
+   *
+   * Elle saute, par un index, une conversation analysée plus de `inactivite` après son dernier
+   * message : la prise l'a lue dans cet état, et `eligibles` l'écarterait de toute façon, au même
+   * nombre de messages. Une conversation reprise depuis repasse.
+   */
+  async function fenetre(taille: number): Promise<Curseur[]> {
+    const inactiviteS = config.inactiviteMs / 1_000;
+    const apres = curseur;
+    const rows = (await database.execute(sql`
+      SELECT f.id, f.updated_at::text AS quand
+      FROM local_threads f
+      JOIN apprentissage_reglages rf
+        ON rf.user_id = f.owner_id AND rf.actif AND rf.actif_depuis IS NOT NULL
+      WHERE f.updated_at < now() - make_interval(secs => ${inactiviteS})
+        AND f.updated_at > rf.actif_depuis
+        AND NOT EXISTS (SELECT 1 FROM apprentissage_analyses deja WHERE deja.thread_id = f.id AND deja.created_at > f.updated_at + make_interval(secs => ${inactiviteS}))
+        ${apres ? sql`AND (f.updated_at, f.id) > (${apres.quand}::timestamptz, ${apres.id})` : sql``}
+      ORDER BY f.updated_at ASC, f.id ASC
+      LIMIT ${taille}
+    `)) as Record<string, unknown>[];
+    return rows.map((row) => ({
+      id: String(row.id),
+      quand: String(row.quand),
+    }));
+  }
+
+  /**
+   * Une passe du balayage : la fenêtre, puis la règle d'éligibilité sur elle seule. Le curseur
+   * avance jusqu'à la dernière conversation lue, ou jusqu'à la dernière rendue si la limite a coupé
+   * la liste, et repart du début une fois au bout.
+   */
+  async function balayer(
+    limit: number,
+    taille: number,
+  ): Promise<{ pretes: ConversationPrete[]; lues: string[] }> {
+    const lues = await fenetre(taille);
+    if (lues.length === 0) {
+      curseur = null;
+      return { pretes: [], lues: [] };
+    }
+    const rows = await eligibles({
+      limit,
+      parmi: lues.map((conversation) => conversation.id),
+    });
+    const derniere = rows.at(-1);
+    if (derniere && rows.length >= limit)
+      curseur =
+        lues.find((conversation) => conversation.id === derniere.threadId) ??
+        null;
+    else curseur = lues.length < taille ? null : (lues.at(-1) ?? null);
+    return {
+      pretes: rows.map(({ threadId, userId, messagesPersonne }) => ({
+        threadId,
+        userId,
+        messagesPersonne,
+      })),
+      lues: lues.map((conversation) => conversation.id),
+    };
   }
 
   async function analysesDuJourInstance(): Promise<number> {
@@ -318,14 +413,16 @@ export function creerMagasin(
     analysesDuJourInstance,
 
     /** Les conversations prêtes, pour le balayage. */
-    async conversationsPretes(limit: number): Promise<ConversationPrete[]> {
-      const rows = await eligibles({ limit });
-      return rows.map(({ threadId, userId, messagesPersonne }) => ({
-        threadId,
-        userId,
-        messagesPersonne,
-      }));
+    async conversationsPretes(
+      limit: number,
+      taille = FENETRE_BALAYAGE,
+    ): Promise<ConversationPrete[]> {
+      return (await balayer(limit, taille)).pretes;
     },
+
+    /** La même passe, avec les conversations qu'elle a lues : pour les tests et la mesure. */
+    balayer: (limit: number, taille = FENETRE_BALAYAGE) =>
+      balayer(limit, taille),
 
     /**
      * Au moment de la prise : la conversation de cette personne, si elle est encore prête. Tout est
