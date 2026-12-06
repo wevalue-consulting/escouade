@@ -1401,6 +1401,28 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Cinq tests, avec des remplaçants qui disent une version fixe, tiennent l'ordre du `PATH`, le
     seuil de 4.4, le délai, l'environnement de la sonde et le message d'erreur, sur un Mac comme
     sous Linux.
+- **Valeurs chiffrées : chaque enveloppe est liée à sa ligne et à son champ** (#357, suites de la
+  PR 351).
+  - **Une valeur chiffrée par `KEY_ENCRYPTION_KEY` ne se lit plus qu'à sa place.** La table, le champ
+    et la ligne entrent dans le calcul d'AES-GCM (données associées) : une enveloppe recopiée en
+    base dans une autre ligne, un autre champ ou une autre table ne se déchiffre plus. Cela vaut pour
+    le coffre (l'id de la ligne, tiré avant l'écriture), la configuration des fournisseurs SSO (le
+    fournisseur et la colonne), les mots de passe enregistrés (la personne, le site et
+    l'identifiant), la session d'organisation d'un Recorder (la personne) et les valeurs scellées
+    (leur usage).
+  - **Les valeurs déjà en base se lisent toujours, sans migration.** Une enveloppe d'avant
+    (`"version": 1`) se lit sans place, et sa valeur est réécrite liée à sa place à sa prochaine
+    écriture. Pour une configuration SSO, c'est la connexion suivante par ce fournisseur. Tant que
+    cette lecture existe, une enveloppe d'avant se recopie encore ailleurs. Le guide du RSSI dit
+    ce que cela laisse ouvert, comment compter ce qui reste, et quand retirer cette lecture : après
+    un passage qui rechiffre tout, dans une PR à part.
+  - **Rien de déchiffré n'arrive au journal du plugin SSO.** Ce qui se déchiffre ne lui est rendu
+    que s'il a la forme d'une configuration. Avant, le jeton d'un connecteur posé dans
+    `oidc_config` était déchiffré à une simple demande de connexion, et le journal citait son texte.
+  - **`/sso/update-provider` est inscrit au registre** (`identity_provider.updated`), avec
+    l'administrateur, le fournisseur et les noms des champs changés, jamais leur valeur.
+  - **L'id_token d'un compte lu dans une transaction de Better Auth est rendu en clair**, comme hors
+    transaction : l'adaptateur que la transaction passe à son rappel est enveloppé lui aussi.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
