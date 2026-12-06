@@ -565,6 +565,16 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     et le schéma du déploiement, qui ne montre plus qu'un conteneur.
   - Le chart reste dans l'historique du dépôt et dans OpenBot v1.0.3 : il sera repris si une
     administration demande Kubernetes.
+- **Shell du Bot : prévenu quand son shell est remplacé** (#149, suite de #135). Le shell vivant
+  d'un collègue IA peut se terminer sous une commande dans trois cas :
+  - une commande inachevée que bash ne lâche pas ;
+  - une commande qui ne s'arrête pas après son délai ;
+  - un plantage.
+
+  Seules les personnes qui regardaient le terminal le voyaient. Le résultat de la commande le dit
+  maintenant aussi au collègue IA : la commande suivante part d'un shell neuf, dans le dossier de
+  départ, sans les variables, les fonctions, les alias ni l'environnement activé d'avant. Un `exit`
+  demandé par la commande n'est pas signalé.
 - **Docs : le jeton d'une personne est révoqué chez le fournisseur d'identité** (#75, RFC 7009).
   Nouvelle variable facultative `LASUITE_OIDC_REVOCATION_URL`, sur l'hôte de
   `LASUITE_OIDC_TOKEN_URL` (un autre hôte ferme la configuration). Posée, Escouade y révoque le

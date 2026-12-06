@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { findBash } from "../src/live-shell";
 import { createShell, type ShellResult } from "../src/shell";
 import { CONTINUED_PREFIX, STARTED } from "../src/shell-marks";
@@ -118,6 +118,9 @@ function watch(made: ReturnType<typeof createShell>) {
   });
   return { seen, handle };
 }
+
+/** What the Bot is told when the shell its command was typed into ended under it (#149). */
+const REPLACED = "Le shell s'est terminé pendant cette commande";
 
 async function until(check: () => boolean, ms = 10_000) {
   const end = Date.now() + ms;
@@ -238,6 +241,8 @@ describe("the Bot's commands in its live shell", () => {
     });
     expect(slow.timedOut).toBe(true);
     expect(Date.now() - started).toBeLessThan(10_000);
+    // Stopped by its Ctrl-C: the shell is the same, so nothing is lost and nothing is said.
+    expect(slow.stdout).not.toContain(REPLACED);
 
     const after = await live.run({ command: "echo $$" });
     expect(after.timedOut).toBe(false);
@@ -304,6 +309,7 @@ describe("the Bot's commands in its live shell", () => {
     expect(result.exitCode).toBe(2);
     expect(result.stdout).toContain("incomplete");
     expect(result.timedOut).toBe(false);
+    expect(result.stdout).not.toContain(REPLACED);
     // Past the two-second limit: a nudge left running once the command was dropped would have ended
     // the shell by then.
     await Bun.sleep(2_500);
@@ -324,9 +330,49 @@ describe("the Bot's commands in its live shell", () => {
     expect(Bun.stripANSI(seen.text)).toContain(
       "The shell kept waiting for the rest of a command, so it ended.",
     );
+    // And the Bot, that the next shell starts from nothing (#149).
+    expect(result.stdout).toContain(REPLACED);
     const after = await live.run({ command: "echo $$" });
     expect(after.exitCode).toBe(0);
     expect(after.stdout.trim()).not.toBe(before.stdout.trim());
+  }, 20_000);
+
+  test("a command that will not stop ends its shell, and the Bot is told what it lost", async () => {
+    const live = shell();
+    const { seen } = watch(live);
+    await live.run({ command: "mkdir -p sous && cd sous && export REGLAGE=1" });
+    // A loop of the shell's own, deaf to Ctrl-C: no process group to stop but the shell itself.
+    const stubborn = await live.run({
+      command: "trap '' INT; while :; do :; done",
+      timeoutMs: 1_000,
+    });
+    expect(stubborn.timedOut).toBe(true);
+    expect(Bun.stripANSI(seen.text)).toContain(
+      "The command didn't stop, so the shell ended.",
+    );
+    expect(stubborn.stdout).toContain(REPLACED);
+    // What the sentence says: back where it started, without its settings.
+    const after = await live.run({
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash expands this, not JavaScript.
+      command: 'basename "$PWD"; echo "${REGLAGE:-perdu}"',
+    });
+    expect(after.stdout.trim().split(/\s+/)).toEqual([
+      basename(await realpath(root)),
+      "perdu",
+    ]);
+    expect(after.stdout).not.toContain(REPLACED);
+  }, 30_000);
+
+  test("a shell that crashes under a command tells the Bot ; an exit it asked for does not", async () => {
+    const live = shell();
+    const crashed = await live.run({ command: "kill -9 $$" });
+    expect(crashed.stdout).toContain(REPLACED);
+    const exited = await live.run({ command: "exit 3" });
+    expect(exited.exitCode).toBe(3);
+    expect(exited.stdout).not.toContain(REPLACED);
+    expect((await live.run({ command: "echo fine" })).stdout.trim()).toBe(
+      "fine",
+    );
   }, 20_000);
 
   test("two commands asked for together run one after the other", async () => {
