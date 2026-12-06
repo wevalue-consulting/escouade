@@ -394,6 +394,45 @@ describe("group conversations in PostgreSQL", () => {
       ).filter((row) => row.key.startsWith(prefix) && row.key.includes(">")),
     ).toEqual([]);
   });
+  test("Escouade (#409) : un collègue IA nommé au-delà du plafond par tour est refusé sous le même code que le bureau des relais, `fanout_cap`", async () => {
+    const owner = await person();
+    const ada = await bot(owner, "Ada");
+    const grace = await bot(owner, "Grace");
+    const hopper = await bot(owner, "Hopper");
+    const lovelace = await bot(owner, "Lovelace");
+    const channel = await channelStore.create(owner, [
+      ada,
+      grace,
+      hopper,
+      lovelace,
+    ]);
+    createdChannels.push(channel.id);
+    // Le harnais permet deux collègues IA par tour (`maxPerRun: 2`) : le troisième nommé est refusé.
+    const { conversations, audit } = service({
+      replies: {
+        [ada]: () => "@Grace @Hopper @Lovelace à vous",
+        [grace]: () => "ok",
+        [hopper]: () => "ok",
+        [lovelace]: () => "ok",
+      },
+    });
+    await conversations.send(owner.id, channel.id, {
+      id: `${prefix}-plafond`,
+      text: "go",
+      agentId: ada,
+    });
+    await drain(conversations);
+    const refus = audit.filter(
+      (event) => event.eventType === "agent.handoff_refused",
+    );
+    expect(refus.map((event) => event.payload)).toEqual([
+      expect.objectContaining({
+        target: lovelace,
+        reason: "fanout_cap",
+        group: channel.id,
+      }),
+    ]);
+  });
   test("a fault after a reply is saved still posts its consent cards and hands it on", async () => {
     const owner = await person();
     const ada = await bot(owner, "Ada");

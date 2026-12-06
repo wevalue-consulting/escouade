@@ -1788,6 +1788,17 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     lui-même, tel que la personne l'a autorisé. Rien ne part avant les deux accords, et aucun ne
     vaut pour un autre : la reprise du partage ne fait partir que le relais de ce même appel, à
     l'empreinte de son accord.
+  - **Une question retenue par le partage privé est un refus au registre.** Une question qu'un
+    collègue IA pose à un groupe, retenue parce que le propriétaire ne l'a pas laissée partir, ou
+    avant la carte qui ne l'aurait pas montrée en entier, écrit `agent.escalation_refused`, dans la
+    vue « Refusés », avec son motif. Elle n'écrivait rien. La ligne ne garde pas la question.
+  - **La colonne « Décision » dit le motif d'un envoi par application retenu par le partage
+    privé** (`private_share_denied`, `private_share_not_shown_whole`, `private_share_pending`), et
+    celui d'une question retenue. Elle disait « Refusé » seul.
+  - **Le plafond de collègues IA par tour ne s'écrit plus que `fanout_cap`**, au bureau des relais
+    comme dans une conversation de groupe, qui écrivait `fan_out_cap`. Les lignes déjà écrites
+    gardent l'ancien nom, que la colonne lit encore : un filtre sur ce motif, dans l'export ou
+    l'API, demande les deux.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

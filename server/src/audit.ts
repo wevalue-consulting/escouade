@@ -748,6 +748,15 @@ export const auditEventTypes = [
   "agent.escalated",
   "agent.escalation_failed",
   /*
+   * Escouade (#409) : une question que d'autres personnes que le propriétaire auraient lue (une
+   * conversation de groupe, un canal partagé), retenue par le partage privé : refusée par le
+   * propriétaire à sa carte (`reason: private_share_denied`, écrite avec sa décision), ou avant elle,
+   * qu'elle n'aurait pas montrée en entier (`private_share_not_shown_whole`). Un refus, comme
+   * `agent.handoff_refused` pour un relais : la ligne ne garde ni la question ni son pourquoi, qui
+   * viennent de la conversation privée.
+   */
+  "agent.escalation_refused",
+  /*
    * A worker's bearer secret did not check out at `/internal/routines/run`, and every routine this
    * deployment has stopped firing until somebody notices.
    *

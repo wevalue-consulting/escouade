@@ -44,6 +44,11 @@ export const REFUSED_EVENT_TYPES = [
    * is invisible everywhere else.
    */
   "agent.handoff_refused",
+  /**
+   * Escouade (#409) : une question qu'auraient lue d'autres personnes que le propriétaire, retenue par
+   * le partage privé. Le pendant de `agent.handoff_refused` pour une question.
+   */
+  "agent.escalation_refused",
   /** An endpoint a stored agent tried to reach and the deployment would not dial. */
   "agent.dial_refused",
   /** A rotation aimed at a key the credential does not belong to, or at a revoked one. */

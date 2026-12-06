@@ -20,6 +20,7 @@ import {
   useState,
 } from "react";
 import { type AuditOutcome, outcomeOf } from "@/lib/audit/outcome";
+import { motifDuPartagePrive } from "@/lib/audit/partage-prive";
 import { motifDuRefusDeRelais } from "@/lib/audit/relais";
 import { silenceOf } from "@/lib/audit/silence";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
@@ -724,7 +725,8 @@ function refusalLine(payload: Record<string, unknown>): string | undefined {
     );
   if (payload.refusal === "approval" && typeof payload.reason === "string")
     return outcomeForPerson(payload.reason);
-  return undefined;
+  // Escouade (#409) : un envoi retenu par le partage privé (`lib/audit/partage-prive.ts`).
+  return motifDuPartagePrive(payload.refusal);
 }
 
 /**
@@ -868,6 +870,19 @@ export function decisionDetails(
       ? motifDuRefusDeRelais(payload.reason)
       : undefined;
   if (motifDuRelais) lines.push(motifDuRelais);
+  /*
+   * Escouade (#409) : une question retenue par le partage privé, son motif en phrase ; un code que
+   * la colonne ne connaît pas, tel quel, comme pour un relais.
+   */
+  if (
+    event.eventType === "agent.escalation_refused" &&
+    typeof payload.reason === "string" &&
+    payload.reason
+  )
+    lines.push(
+      motifDuPartagePrive(payload.reason) ??
+        t(`Motif : ${payload.reason}`, `Reason: ${payload.reason}`),
+    );
   // Why the gate asked, allowed or refused, and why a request stopped waiting.
   const gate = (payload.outcome ?? {}) as { reason?: unknown };
   if (

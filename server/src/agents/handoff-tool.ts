@@ -43,6 +43,7 @@ import type { RunAssertion } from "./callback-token";
 import {
   ESCALATE_TOOL,
   type EscalationRoute,
+  escalationRefusedRow,
   escalationTool,
   PUT_TO,
 } from "./escalation";
@@ -363,8 +364,9 @@ async function sharePermission(
     content: (string | undefined)[];
     refused: string;
     /**
-     * Escouade (#399) : la ligne d'un refus de ce partage, par motif. Absente, rien n'est inscrit
-     * (une question `ask_person` retenue par ce contrôle n'en a pas encore).
+     * Escouade (#399) : la ligne d'un refus de ce partage, par motif. Escouade (#409) : celle d'un
+     * relais (`handoffRefusedRow`) ou d'une question (`escalationRefusedRow`). Absente, rien n'est
+     * inscrit.
      */
     refusedRow?: (reason: PrivateShareRefusal) => AuditEventInput;
     auditStore?: AuditStore;
@@ -556,6 +558,13 @@ export function createCoordinationTools(options: {
               typeof input.why === "string" ? input.why : undefined,
             ],
             refused: "That was not put to anybody",
+            /*
+             * Escouade (#409) : retenue par le partage privé, la question est un refus, comme un
+             * relais (#399) : `agent.escalation_refused`, dans la vue « Refusés ». La ligne ne garde
+             * ni la question ni son pourquoi.
+             */
+            refusedRow: (reason) => escalationRefusedRow(from, reason),
+            auditStore: options.auditStore,
           });
           if (held) return held;
         }

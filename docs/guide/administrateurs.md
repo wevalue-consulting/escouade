@@ -1093,8 +1093,9 @@ refus la règle en cause. Le registre s'exporte en JSON ou en CSV, avec les mêm
 
 **Disponible.** Un passage de relais refusé dit son motif dans la colonne **Décision**, sous
 **Refusé** : un plafond atteint, un collègue IA non accordé, un refus de la personne à la carte de
-validation, ou du propriétaire au partage de sa conversation privée (#399). La liste des motifs est
-dans le guide du RSSI, « Le registre d'audit ».
+validation, ou du propriétaire au partage de sa conversation privée (#399). Une question posée par un
+collègue IA à un groupe, ou un envoi par une application, que le partage privé a retenu dit aussi le
+sien (#409). La liste des motifs est dans le guide du RSSI, « Le registre d'audit ».
 
 **Disponible.** Une décision sur une validation est reprise par le serveur : l'action validée, puis
 la conversation qui l'attendait. Si la demande n'existe plus à ce moment (la personne a été

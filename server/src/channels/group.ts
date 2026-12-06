@@ -697,11 +697,17 @@ export function createGroupConversations(deps: {
         : PERSON_INITIATOR;
     const peers = mentionedPeers(reply, bots, speaker.id);
     for (const [index, peer] of peers.entries()) {
+      /*
+       * Les codes du bureau des relais (`handoff.ts`), pour qu'un même plafond se lise d'un seul nom.
+       * Escouade (#409) : le plafond par tour s'écrivait ici `fan_out_cap`, et `fanout_cap` au
+       * bureau. Les lignes écrites avant gardent l'ancien nom, que la colonne « Décision » lit encore
+       * (`app/src/lib/audit/relais.ts`).
+       */
       const reason =
         depth >= deps.caps.maxDepth
           ? "depth_cap"
           : index >= deps.caps.maxPerRun
-            ? "fan_out_cap"
+            ? "fanout_cap"
             : !(await deps.mayAddress(speaker.id, peer.id).catch(() => false))
               ? "not_granted"
               : null;
