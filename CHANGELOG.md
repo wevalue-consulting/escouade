@@ -1204,6 +1204,18 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     Docs ou Fichiers fait tomber les autres connexions faites avec le même client depuis la même
     session SSO, et ferme la session en ligne si le client d'Escouade en était le dernier. Écrit
     dans le guide du RSSI.
+- **Docs et Fichiers : suites de la PR 318** (#327, suites de #76).
+  - **Docs : plus de double point dans un refus.** Quand le détail de Docs finit par un point, la
+    phrase rendue au collègue IA n'en ajoute plus un second (« action.. Either »), comme Fichiers.
+  - **Les tests de Docs retirent leurs reprises** (`approval.resume`), et ceux de Docs et de
+    Fichiers vérifient à la fin que la file n'en garde aucune.
+  - **`tests/compose.test.ts` ne lit plus le `.env` de la copie de travail** : deux tests
+    échouaient en local avec un `.env` copié de `.env.souverain.example`.
+  - **La pile de test `docker/lasuite/` démarre Fichiers v1.2.0.** L'API externe, `media_auth` et
+    la route du proxy y tiennent, essayées avec le transport d'Escouade et de vrais jetons.
+  - **Guide des administrateurs** : ce que l'exploitant de Fichiers fait des éléments inachevés
+    (`clean_pending_items`) ; la recherche de Fichiers refusée à l'API externe quand un indexeur
+    (Find) est branché ; et la décision de ne pas lire les documents bureautiques pour l'instant.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

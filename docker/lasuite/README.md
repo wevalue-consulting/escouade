@@ -5,7 +5,7 @@ Copyright (c) 2026 WeValue Consulting
 
 # Pile de test La Suite : Docs, Fichiers et Keycloak
 
-Une instance Docs v6.1.1 et une instance Fichiers (Drive) v1.1.1 de La Suite numérique, derrière un
+Une instance Docs v6.1.1 et une instance Fichiers (Drive) v1.2.0 de La Suite numérique, derrière un
 même fournisseur d'identité Keycloak, sur votre machine, pour essayer les connecteurs Docs et
 Fichiers d'Escouade de bout en bout : un collègue IA cherche, lit et crée un document, ou lit et
 dépose un fichier, avec le compte de la personne, et chaque écriture passe par la carte de
@@ -39,7 +39,8 @@ docker/lasuite/demarrer.sh
 
 Le script génère les deux clés de signature de Docs (`docker/lasuite/keys/`, ignoré par git), crée
 les seaux MinIO et les schémas, démarre tout et attend que Docs et Fichiers répondent. Relancé, il garde les clés et
-les données. Pour tout effacer (documents, comptes, clés) :
+les données. Une pile démarrée avec Fichiers v1.1.1 passe en v1.2.0 en relançant le script : v1.2.0
+n'ajoute aucune migration. Pour tout effacer (documents, comptes, clés) :
 
 ```bash
 docker/lasuite/demarrer.sh --effacer
@@ -119,7 +120,7 @@ http sur localhost au lieu de https :
 ## Comment Fichiers est réglé ici
 
 `compose.yaml` part de la configuration de production de Fichiers (`docker/files/production` de
-Drive v1.1.1, MIT, © DINUM), servie en http sur localhost :
+Drive v1.1.1, inchangée en v1.2.0, MIT, © DINUM), servie en http sur localhost :
 
 - `drive/escouade_test_settings.py` : la configuration de production de Fichiers, moins les exigences
   https. À ne jamais utiliser ailleurs.

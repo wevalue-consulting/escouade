@@ -1311,11 +1311,11 @@ Escouade et règle son proxy pour qu'elle serve le contenu des fichiers.
 1. **Chez le fournisseur d'identité** : le client OIDC confidentiel d'Escouade, avec l'URI de
    redirection `<OPENBOT_PUBLIC_URL>/api/plugins/oauth/callback`. Celui de Docs convient. Avec
    Keycloak, les personnes doivent avoir le rôle `offline_access`.
-2. **Chez Fichiers** (v1.1.1 testée) : `OIDC_RESOURCE_SERVER_ENABLED=True`, l'introspection du
-   fournisseur, `OIDC_RS_ALLOWED_AUDIENCES=<identifiant du client d'Escouade>`, les actions `search`
-   et `media_auth` ajoutées à `EXTERNAL_API` (un dictionnaire Python : `True`, pas `true`), et, dans
-   le proxy nginx de Fichiers, une route qui fait vérifier par l'API externe une demande de fichier
-   portant un jeton. Le détail, avec la route à copier, est dans
+2. **Chez Fichiers** (v1.1.1 et v1.2.0 essayées) : `OIDC_RESOURCE_SERVER_ENABLED=True`,
+   l'introspection du fournisseur, `OIDC_RS_ALLOWED_AUDIENCES=<identifiant du client d'Escouade>`,
+   les actions `search` et `media_auth` ajoutées à `EXTERNAL_API` (un dictionnaire Python : `True`,
+   pas `true`), et, dans le proxy nginx de Fichiers, une route qui fait vérifier par l'API externe
+   une demande de fichier portant un jeton. Le détail, avec la route à copier, est dans
    [la configuration](../configuration.md#côté-fichiers).
 3. **Dans `.env`** d'Escouade, puis redémarrer :
 
@@ -1358,7 +1358,14 @@ l'arborescence quand Fichiers ouvre l'action `search`, au premier niveau sinon, 
 lister le premier niveau, lister un dossier, lire un fichier texte (texte, Markdown, CSV, JSON) ou un
 PDF, et déposer un fichier texte (`.md`, `.txt` ou `.csv`, 1 Mo au plus) au premier niveau ou dans un
 dossier. Un PDF est lu par le lecteur isolé d'Escouade, avec les mêmes limites qu'un PDF joint. Les
-autres fichiers (bureautique, images) sont décrits, pas lus.
+autres fichiers (bureautique, images) sont décrits, pas lus : le collègue IA en donne le nom, le type,
+la taille et le lien.
+
+**Les documents bureautiques ne sont pas lus, par décision** (6 décembre 2026, #327). Lire le texte
+d'un `.docx`, d'un `.odt` ou d'un `.xlsx` demanderait un lecteur de plus : un nouvel analyseur de
+fichiers venus de tiers, à isoler comme celui des PDF (voie de la personne, processus à part,
+limites de taille et de temps). Rien ne le demande encore. La question se rouvrira sur un besoin
+écrit ; d'ici là, la personne ouvre le document par son lien, ou l'enregistre en PDF.
 **Ce qu'il ne fait pas** : modifier, renommer, déplacer, partager ou supprimer un fichier ; ces outils
 n'existent pas. Chaque dépôt est soumis à la personne à chaque fois, quelles que soient ses règles ou
 celles de l'équipe. Au premier niveau, Fichiers crée le fichier en accès restreint : seule la personne
@@ -1377,8 +1384,26 @@ jamais leur contenu.
   chaque fichier, qu'il ne peut pas le lire et donne son lien.
 - Fichiers analyse un fichier déposé (antivirus) avant de le servir : tant que l'analyse dure, le
   collègue IA dit que le fichier n'est pas encore lisible.
-- Un envoi au stockage objet qui échoue laisse chez Fichiers un élément inachevé, que Fichiers ne
-  liste pas.
+- Un envoi au stockage objet qui échoue laisse chez Fichiers un élément inachevé (`upload_state`
+  `pending`), que Fichiers ne liste pas ; le collègue IA dit que rien n'a été déposé. Escouade ne peut
+  pas le retirer : l'API externe de Fichiers n'ouvre pas la suppression, et le connecteur ne la
+  demande pas. **Pour l'exploitant de Fichiers** : la commande `clean_pending_items` de Fichiers
+  retire les éléments inachevés de plus de 48 heures (`--hours` pour changer ce seuil), et
+  `purge_deleted_items` efface ensuite ce qu'ils auraient laissé au stockage. Le chart Helm de
+  Fichiers les lance chaque nuit ; une installation sans lui les programme elle-même, par cron ou
+  par `CLEAN_PENDING_ITEMS_SCHEDULE` et `PURGE_DELETED_ITEMS_SCHEDULE` (celery beat). Lu dans le
+  code de Fichiers v1.1.1 et v1.2.0.
+- **Avec un indexeur, la recherche par l'API externe échoue.** Quand l'exploitant de Fichiers branche
+  la recherche plein texte (`SEARCH_INDEXER_*`, le service Find de La Suite) et laisse
+  `FEATURES_INDEXED_SEARCH` à sa valeur par défaut (vrai), la recherche de Fichiers passe par
+  l'indexeur, avec le jeton OIDC que Fichiers garde dans la session du navigateur. Un appel par
+  l'API externe n'a pas de session : Fichiers v1.2.0 répond 401 (« the authentication session has
+  expired ») avant d'interroger l'indexeur. Le collègue IA dit alors que Fichiers n'accepte pas la
+  connexion de la personne, alors que la reconnecter n'y change rien ; les listes, la lecture et le
+  dépôt marchent. Essayé le 6 décembre 2026 sur la pile de test, Fichiers v1.2.0 avec un faux Find
+  (la recherche du navigateur, elle, l'interroge) ; Find lui-même n'a pas été essayé. Sans
+  indexeur, la recherche cherche dans les noms et marche. `FEATURES_INDEXED_SEARCH=False` ferait de
+  même, mais couperait aussi la recherche plein texte du navigateur (lu dans le code, pas essayé).
 - Le nom et les accès du dossier sont lus juste avant la carte. Un dossier renommé ou partagé
   autrement pendant que la carte attend fait refuser le dépôt au moment de la reprise ; le collègue
   IA peut le proposer de nouveau.
