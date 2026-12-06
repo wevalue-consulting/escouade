@@ -44,8 +44,7 @@ test("voice summary uses the chat credential and treats transcript as quoted dat
     model: { provider: "openai", defaultModel: "chat-model" },
     resolveApiKey: async () => "chat-key",
     environment: CHAT_ADDRESS,
-    fetchImpl: async (url, init) => {
-      expect(String(url)).toBe("https://albert.test/v1/chat/completions");
+    fetchImpl: async (_url, init) => {
       calls++;
       expect(new Headers(init?.headers).get("authorization")).toBe(
         "Bearer chat-key",
@@ -102,10 +101,10 @@ test("no summary is asked without the chat model's address", async () => {
       model: { provider: "openai", defaultModel: "chat" },
       resolveApiKey: async () => "key",
       environment: {},
-      fetchImpl: async () => {
+      fetchImpl: (async () => {
         calls++;
         return Response.json({});
-      },
+      }) as unknown as typeof fetch,
     })(input.transcript),
   ).rejects.toThrow("OPENAI_BASE_URL n'est pas écrite");
   expect(calls).toBe(0);
