@@ -986,8 +986,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     d'Administration > Ordinateurs, qui ne s'affichait plus, l'action `update` de
     `POST /api/computers/fleet`, la route `POST /api/computers/:botId/computers/update`, qui
     répondait 503, et ce qui les servait dans le serveur. Seul le Sandbox savait mettre un ordinateur
-    sur une image plus récente. L'écran garde Arrêter et Réinitialiser. Les lignes « Mettre à jour
-    l'ordinateur » déjà au registre se lisent toujours.
+    sur une image plus récente. L'écran garde Arrêter et Réinitialiser. Les lignes « L'ordinateur a
+    été mis à jour » déjà au registre se lisent toujours.
   - Partent aussi les deux moitiés du culler qui mettait en veille les ordinateurs inutilisés
     (`offerIdleComputers`, `suspendClaimedComputers`), sans appelant depuis #303. L'arrêt des
     ordinateurs inactifs d'Administration ne change pas.
@@ -1074,6 +1074,24 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Un champ vidé par le nettoyage se dit comme une absence. Ni les limites, ni les permissions, ni
     les outils ne changent. Vérifié contre le faux Graph, avec un courriel, une invitation et des
     fichiers piégés.
+- **Ordinateurs : les restes de Kubernetes retirés de l'écran, des messages et des commentaires**
+  (#333, suites de la PR 329).
+  - **Administration > Ordinateurs > Réseau**, sans politique d'organisation, dit « Aucune
+    politique. Les ordinateurs des collègues IA peuvent joindre l'internet public », en français et
+    en anglais. Elle parlait de « tout ce que le cluster autorise ». Sans politique, le serveur
+    applique « tout autoriser », que #112 réduit à l'internet public pour un collègue IA.
+  - **Un ordinateur qui ne peut pas écrire dans son dossier de travail ou ses profils** refuse
+    toujours de démarrer, et son message dit maintenant quoi faire avec Docker Compose : retirer la
+    ligne `user:` donnée au service `agent-computer`, ou donner à l'uid nommé le dossier de l'hôte
+    monté à la place d'un volume. Il conseillait `computers.podSecurityContext`, une valeur du chart
+    Helm retiré (#105).
+  - `ComputerProvider.warm` part : aucun fournisseur ne l'implémentait depuis l'import d'OpenBot, et
+    son seul appel, au démarrage du serveur, ne faisait rien.
+  - Les commentaires qui plaçaient l'ordinateur dans un pod ou un cluster sont réécrits pour Docker
+    et Compose. Kubernetes n'y reste nommé que là où il l'est vraiment, avec une note datée : la
+    mesure de la mémoire (`container-memory.ts`), les noms en `svc.cluster.local` que le filtre
+    réseau refuse, les conteneurs k3d de l'Intelligence locale. La spec 08 ne présente plus le
+    chart Helm comme présent.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
