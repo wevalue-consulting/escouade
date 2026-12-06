@@ -383,8 +383,9 @@ jamais complétée ni devinée.
 | `LASUITE_OIDC_AUTHORIZATION_URL` | Le point d'autorisation du fournisseur d'identité, où la personne consent. |
 | `LASUITE_OIDC_TOKEN_URL` | Son point de jetons, où Escouade échange le code puis renouvelle le jeton. |
 | `LASUITE_OIDC_SCOPES` | Facultatif. Les scopes demandés, séparés par des espaces ; `openid` est obligatoire. Par défaut `openid offline_access`. Avec ProConnect, qui ne connaît pas `offline_access` : `openid`. |
+| `LASUITE_OIDC_REVOCATION_URL` | Facultatif. Le point de révocation du même fournisseur (RFC 7009), sur l'hôte de `LASUITE_OIDC_TOKEN_URL`. Posée, Escouade y révoque le jeton de rafraîchissement d'une personne quand il cesse de le détenir : personne retirée d'Escouade, ou connecteur Docs retiré. Keycloak : `…/protocol/openid-connect/revoke`. ProConnect : `https://auth.agentconnect.gouv.fr/api/v2/token/revocation` (publiée dans sa configuration OpenID le 06/12/2026). |
 
-Les trois adresses sont en https, sans identifiant, paramètre ni fragment. Une adresse en http n'est
+Les adresses sont en https, sans identifiant, paramètre ni fragment. Une adresse en http n'est
 admise que si son hôte est nommé dans `MCP_ALLOWED_HOSTS` (une pile de test, un réseau interne).
 L'adresse des identifiants du cloud est toujours refusée.
 
@@ -445,13 +446,22 @@ Deux comportements de Docs à connaître :
 
 ### Flux sortants
 
-Du serveur Escouade : le point de jetons (`LASUITE_OIDC_TOKEN_URL`) et l'API de Docs
-(`LASUITE_DOCS_URL` + `/external_api/v1.0`). Aucune redirection n'est suivie : une réponse 3xx de Docs
+Du serveur Escouade : le point de jetons (`LASUITE_OIDC_TOKEN_URL`), le point de révocation s'il est
+posé (`LASUITE_OIDC_REVOCATION_URL`) et l'API de Docs (`LASUITE_DOCS_URL` + `/external_api/v1.0`). Aucune redirection n'est suivie : une réponse 3xx de Docs
 est une erreur, et le jeton ne part jamais vers une autre adresse. L'adresse enregistrée en base pour
 le connecteur est ignorée : chaque appel part vers celle de la configuration. Le navigateur de la
 personne va chez le fournisseur d'identité pour consentir (`LASUITE_OIDC_AUTHORIZATION_URL`).
-Déconnecter Docs efface le jeton dans Escouade sans le révoquer chez le fournisseur d'identité, où il
-expire à sa date.
+Escouade cesse de détenir le jeton Docs d'une personne dans deux cas : un administrateur retire la
+personne d'Escouade, ou retire le connecteur Docs (le jeton de chaque personne part alors). Une
+personne ne peut pas encore déconnecter Docs elle-même depuis Escouade. Dans ces deux cas, avec
+`LASUITE_OIDC_REVOCATION_URL`, Escouade révoque d'abord le jeton de rafraîchissement chez le
+fournisseur d'identité (RFC 7009 : un `POST` avec le jeton, `token_type_hint=refresh_token` et le
+client d'Escouade, sans suivre de redirection ; seul un 200 vaut révocation), puis l'efface du coffre.
+Avec `offline_access`, cela met fin à la session hors ligne chez Keycloak. Un échec de révocation ne
+bloque pas le retrait : il est inscrit au registre (`mcp.account_disconnected`,
+`vendorRevocationRequested: false`, `revocationFailure` : `status_503`, `timeout`, `redirect`…), et
+le jeton reste valable chez le fournisseur jusqu'à son expiration. Sans la variable, rien ne part
+chez le fournisseur : le jeton est effacé dans Escouade et expire à sa date.
 
 Aucun serveur ne peut être ajouté par adresse sur l'hôte de `LASUITE_DOCS_URL`, même nommé dans
 `MCP_ALLOWED_HOSTS` : ce serait un jeton commun, donc une intégration partagée. Ce refus est vérifié à

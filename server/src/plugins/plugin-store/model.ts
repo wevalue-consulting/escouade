@@ -1145,6 +1145,71 @@ export async function exchangeRefreshTokenOverHttp(input: {
 export const TOKEN_TIMEOUT_MS = 10_000;
 
 /**
+ * Escouade (#75) : pourquoi une révocation n'a pas abouti, en un mot court pour le registre. Jamais
+ * le jeton, jamais le secret, jamais le corps de la réponse.
+ */
+export type RevocationFailure =
+  | `status_${number}`
+  | "redirect"
+  | "timeout"
+  | "unreachable";
+
+/**
+ * Escouade (#75) : révoquer un jeton chez le fournisseur d'identité qui l'a délivré (RFC 7009).
+ *
+ * Le client s'authentifie comme à l'échange du jeton ({@link exchangeRefreshTokenOverHttp}) :
+ * `client_id`, et `client_secret` quand il y en a un, dans le corps du `POST`. Seul un 200 est une
+ * révocation (RFC 7009, 2.2) : le fournisseur le rend aussi pour un jeton qu'il ne connaît plus, et
+ * c'est bien le résultat cherché. Une redirection n'est pas suivie : le jeton et le secret ne partent
+ * que vers l'adresse de la configuration. Le corps de la réponse n'est pas lu.
+ *
+ * Ne lève jamais : une révocation qui échoue ne bloque pas ce qui l'a demandée (le retrait d'un
+ * connecteur, le départ d'une personne), elle est inscrite au registre par l'appelant.
+ */
+export async function revokeTokenOverHttp(input: {
+  revocationUrl: string;
+  client: OAuthClient;
+  token: string;
+  tokenTypeHint: "refresh_token" | "access_token";
+}): Promise<{ ok: true } | { ok: false; failure: RevocationFailure }> {
+  const params = new URLSearchParams({
+    token: input.token,
+    token_type_hint: input.tokenTypeHint,
+    client_id: input.client.clientId,
+  });
+  if (input.client.clientSecret) {
+    params.set("client_secret", input.client.clientSecret);
+  }
+  let response: Response;
+  try {
+    response = await fetch(input.revocationUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: params,
+      redirect: "manual",
+      signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      failure:
+        error instanceof Error && error.name === "TimeoutError"
+          ? "timeout"
+          : "unreachable",
+    };
+  }
+  await response.body?.cancel().catch(() => {});
+  if (response.status === 200) return { ok: true };
+  return {
+    ok: false,
+    failure:
+      response.status >= 300 && response.status < 400
+        ? "redirect"
+        : `status_${response.status}`,
+  };
+}
+
+/**
  * The deployment's OAuth client for one vendor, as it is held in the vault.
  *
  * Both halves live in the encrypted value rather than the id sitting in `metadata` and the secret

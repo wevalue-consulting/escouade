@@ -75,6 +75,7 @@ export function connectionMethods(context: StoreContext) {
     vendorRevocationClaim,
     siblingsEndedBy,
     clearEndedSiblings,
+    revokeAtIdentityProvider,
   } = context;
   return {
     /**
@@ -3437,6 +3438,11 @@ export function connectionMethods(context: StoreContext) {
         // Already revoked is not a failure. Retiring twice is something an administrator can
         // legitimately do, and the second time should be quiet rather than an error.
         if (credential.revokedAt) continue;
+        // Escouade (#75) : chez le fournisseur d'identité d'abord, tant que le coffre le lit encore.
+        const revocation = await revokeAtIdentityProvider({
+          serverId: credential.provider,
+          credentialId: credential.id,
+        });
         await credentials.revoke(credential.id);
         retired += 1;
         await recordAuditEvent(auditStore, {
@@ -3454,7 +3460,7 @@ export function connectionMethods(context: StoreContext) {
              * which one this was.
              */
             reason: "person_removed",
-            vendorRevocationRequested: false,
+            ...(revocation ?? { vendorRevocationRequested: false }),
           },
         });
       }
