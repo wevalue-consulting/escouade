@@ -511,8 +511,20 @@ describe("plusieurs reprises à la fois", () => {
     await dueDepuis(lente, jour(0));
     await dueDepuis(sienne, jour(1));
     const lacher = retenir(lente);
+    // Les passes en vol : `stop` laisse finir celle qui tourne, et le test l'attend avant de rendre
+    // la main, pour qu'aucune ne prenne une décision du test suivant.
+    const unPassage = passage();
+    let enVol = 0;
+    const compte = async () => {
+      enVol += 1;
+      try {
+        await unPassage();
+      } finally {
+        enVol -= 1;
+      }
+    };
     // Les voies du serveur, au rythme près : 20 ms entre deux passes au lieu de 2 s.
-    const boucle = repeatApprovalResumes(passage(), { everyMs: 20 });
+    const boucle = repeatApprovalResumes(compte, { everyMs: 20 });
     try {
       // Le tour d'Alice, le plus ancien, est pris le premier, et ne finit pas.
       await jusqua("le tour d'Alice est pris", () => prisesDe(lente) === 1);
@@ -531,6 +543,7 @@ describe("plusieurs reprises à la fois", () => {
     } finally {
       lacher();
       boucle.stop();
+      await jusqua("plus aucune passe en vol", () => enVol === 0);
     }
   });
 
