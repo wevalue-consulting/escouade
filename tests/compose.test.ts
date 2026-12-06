@@ -493,6 +493,32 @@ test("takes Bun from the same immutable release in both computer images", () => 
   expect(sources[0]).toBe(sources[1]);
 });
 
+/*
+ * Escouade (#406) : l'image du banc Docker du superviseur part elle aussi de Bun par son empreinte,
+ * et de la version de `packageManager`. Une étiquette seule peut être reposée sur d'autres octets ;
+ * et quand Bun monte, ce test échoue tant que l'étiquette et l'empreinte de la fixture n'ont pas
+ * suivi : c'est ce qui les fait mettre à jour (voir le commentaire de la fixture).
+ */
+test("takes the supervisor bench's Bun from the same release, by digest (#406)", () => {
+  const { packageManager } = JSON.parse(
+    readFileSync(join(import.meta.dir, "..", "package.json"), "utf8"),
+  );
+  const bunVersion = packageManager.replace("bun@", "");
+  const fixture = readFileSync(
+    join(import.meta.dir, "..", "supervisor/tests/fixtures/Dockerfile"),
+    "utf8",
+  );
+  const sources = [...fixture.matchAll(/^FROM\s+(\S+)/gm)].map(
+    (match) => match[1],
+  );
+  expect(sources).toHaveLength(1);
+  expect(sources[0]).toMatch(
+    new RegExp(
+      `^oven/bun:${bunVersion.replaceAll(".", "\\.")}-slim@sha256:[a-f0-9]{64}$`,
+    ),
+  );
+});
+
 /**
  * Per-Bot egress reaches the processes that read it.
  *

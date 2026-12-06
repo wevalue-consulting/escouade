@@ -8,8 +8,8 @@ name: CI
 # - `contrôles` : format, lint, types, migrations et build ;
 # - la suite de tests en quatre parts, une par runner, que réunit le job `tests` ;
 # - le navigateur réel et l'image ;
-# - l'image de l'ordinateur des Bots, construite sans être publiée, et le banc Docker du superviseur
-#   (#392).
+# - l'image de l'ordinateur des Bots, construite et démarrée sans être publiée, et le banc Docker du
+#   superviseur (#392, #406).
 #
 # `main` est protégé par un ruleset qui exige deux checks de ce workflow : `contrôles (format, lint,
 # types, migrations, chart, build)` et `tests`. Toute PR les produit, même celle qui ne touche que
@@ -530,8 +530,14 @@ jobs:
   # une PR qui la cassait passait la CI (#392). Construite ici, jamais publiée : un `docker build`
   # simple, chargé dans le Docker du runner, sans `push`, sans identifiant, sans cache importé ni
   # exporté (ni registre, ni cache de GitHub, que les couches de `image` remplissent déjà presque).
-  # Un job à part, en parallèle des autres : à la suite de `image`, sa construction allongerait le
-  # plus long des jobs, et chaque passage avec lui.
+  # Puis démarrée, une fois, dans un conteneur jetable (#406) : une image qui se construit peut encore
+  # ne pas démarrer (un fichier que le Dockerfile ne copie pas, un point d'entrée cassé), et seul le
+  # lancement le montre.
+  #
+  # Un job à part, en parallèle des autres, et non une étape de `image` : la durée ne tranche pas (à
+  # la suite de `image`, la construction restait sous le navigateur réel, mesuré dans la PR 402).
+  # Ce qui tranche, c'est que son échec se lit à son nom, et qu'il ne dépend pas de l'image
+  # tout-en-un, qui démarre l'ordinateur autrement.
   computer-image:
     name: image de l'ordinateur (construite, non publiée)
     runs-on: ubuntu-latest
@@ -543,14 +549,72 @@ jobs:
       # Le contexte est la racine du dépôt : l'image y prend `shared/`, `extension/` et `app/src`.
       - name: Construire agent-computer/Dockerfile
         run: docker build --file agent-computer/Dockerfile --tag escouade-ordinateur:ci .
+      # Créé comme le superviseur crée un ordinateur (supervisor/src/host-config.ts et
+      # environment.ts) : toutes les capacités retirées sauf celles des paquets, aucun nouveau
+      # privilège, un init, la mémoire partagée de Chromium, la limite de processus, et un jeton
+      # factice, sans lequel l'ordinateur refuse de démarrer. Sans réseau : la santé se lit dans le
+      # conteneur, et rien n'en sort. Sans volume : rien ne lui survit. Prêt, c'est le signal et le
+      # délai du superviseur (`waitUntilAnswering`, 60 s) : la santé que Docker tire du
+      # HEALTHCHECK de l'image. Puis `docker stop`, comme le superviseur l'arrête : sur SIGTERM, il
+      # ferme ses navigateurs et finit en 0.
+      - name: L'ordinateur démarre, répond sur sa santé, puis s'arrête
+        run: |
+          set -euo pipefail
+          docker run --detach --name escouade-ordinateur-ci --network none --init \
+            --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
+            --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges:true \
+            --shm-size 1g --pids-limit 512 \
+            -e COMPUTER_TOKEN=ci-not-a-real-token -e COMPUTER_SEPARATE_WORKSPACES=on \
+            -e COMPUTER_BOT_ID=ci \
+            escouade-ordinateur:ci >/dev/null
+          debut=$SECONDS
+          while :; do
+            etat="$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}sans-sante{{end}}' escouade-ordinateur-ci)"
+            case "$etat" in
+              "running healthy") break ;;
+              "running starting") ;;
+              "running sans-sante")
+                echo "::error::L'image ne déclare plus de HEALTHCHECK : rien ne dit quand l'ordinateur est prêt."
+                exit 1
+                ;;
+              *)
+                echo "::error::L'ordinateur n'a pas démarré (état : $etat)."
+                docker logs escouade-ordinateur-ci
+                exit 1
+                ;;
+            esac
+            if [ $((SECONDS - debut)) -ge 60 ]; then
+              echo "::error::L'ordinateur ne répond pas sur sa santé au bout de 60 s."
+              docker logs escouade-ordinateur-ci
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "L'ordinateur répond sur sa santé au bout de $((SECONDS - debut)) s."
+          docker stop --timeout 10 escouade-ordinateur-ci >/dev/null
+          code="$(docker inspect --format '{{.State.ExitCode}}' escouade-ordinateur-ci)"
+          if [ "$code" != 0 ]; then
+            echo "::error::L'ordinateur s'est arrêté en $code, et non en 0 : il n'a pas fini de lui-même sur SIGTERM."
+            docker logs escouade-ordinateur-ci
+            exit 1
+          fi
+          echo "L'ordinateur s'arrête de lui-même sur SIGTERM, en 0."
+      # Même en échec : le conteneur est retiré, et avec lui ce qu'il a écrit.
+      - name: Retirer le conteneur de l'ordinateur
+        if: always()
+        run: docker rm --force --volumes escouade-ordinateur-ci >/dev/null 2>&1 || true
 
   # Le banc Docker du superviseur (supervisor/tests/fixtures/docker-lifecycle.ts) : dix-neuf cas sur
   # un vrai Docker, dont le remplacement des ordinateurs (image, jeton, droits des paquets, réseau,
-  # init). La suite le saute, faute de `dockerode` ; ici, `SUPERVISOR_DOCKER_BENCH=required` le fait
-  # échouer au lieu de le sauter si Docker ou `dockerode` manque (#392). Depuis `supervisor/`, sans
-  # les préchargements de la racine : l'installation du superviseur suffit. Ses conteneurs, volumes,
-  # réseaux et images portent un espace de noms à lui, qu'il retire ; la dernière étape vérifie qu'il
-  # n'en reste rien, même quand un cas a échoué.
+  # init). Ici, `SUPERVISOR_DOCKER_BENCH=required` le fait échouer au lieu de le sauter si Docker ou
+  # `dockerode` manque (#392). La suite ne le lance pas (`scripts/test-ci.ts`, #406) : il n'y serait
+  # qu'un test sauté de plus. Depuis `supervisor/`, sans les préchargements de la racine :
+  # l'installation du superviseur suffit.
+  #
+  # Ses conteneurs, volumes, réseaux et images portent un espace de noms à lui, qu'il retire. La
+  # dernière étape vérifie qu'il ne reste ni conteneur, ni volume, ni réseau, même quand un cas a
+  # échoué. Elle ne relève pas les images : le banc retire lui-même ses deux images, après avoir
+  # vérifié leur label, et n'écrit `cleanup: complete`, que son test exige, qu'une fois cela fait.
   supervisor-docker:
     name: superviseur (banc Docker)
     runs-on: ubuntu-latest
@@ -565,6 +629,7 @@ jobs:
       - run: bun install --frozen-lockfile
         working-directory: supervisor
       - name: Ce que Docker tient avant le banc
+        id: avant
         run: |
           set -euo pipefail
           docker ps -aq --no-trunc | sort > "$RUNNER_TEMP/docker-avant-conteneurs"
@@ -575,8 +640,12 @@ jobs:
         working-directory: supervisor
         env:
           SUPERVISOR_DOCKER_BENCH: required
+      # Même quand un cas a échoué, c'est là que des restes sont le plus à craindre : pas
+      # `success()`. Mais seulement si le relevé d'avant a été fait : sans lui (une installation en
+      # échec avant), il n'y a rien à comparer, et le job, déjà rouge, aurait une seconde erreur qui
+      # ne dit rien du banc (#406).
       - name: Le banc ne laisse ni conteneur, ni volume, ni réseau
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.avant.outcome == 'success' }}
         run: |
           set -euo pipefail
           restes=0
