@@ -1105,6 +1105,16 @@ const MUTANTS: Mutant[] = [
     ],
   },
   {
+    name: "6. Balayage : le pré-filtre sans sa borne saute une conversation reprise pendant l'appel au modèle",
+    edits: [
+      {
+        file: STORE,
+        from: `AND deja.created_at > f.updated_at + make_interval(secs => \${inactiviteS}))`,
+        to: "AND deja.created_at > f.updated_at)",
+      },
+    ],
+  },
+  {
     name: "6. Balayage : le délai d'inactivité descend sous la durée d'un appel au modèle",
     edits: [
       {
@@ -1243,14 +1253,26 @@ if (!process.env.TEST_DATABASE_URL?.trim()) {
   process.exit(1);
 }
 
+/**
+ * Toutes les suites, SAUF le test des ancres (`apprentissage-cablage.test.ts`, `--ancres`). Un
+ * mutant efface sa propre ancre : ce test échouerait pour chacun, et le banc compterait tout mutant
+ * « tué », même un mutant qu'aucun test de comportement ne voit (revue de la PR 291). Il tourne à
+ * chaque passage de la CI ; ici, il ne mesure rien.
+ */
+const SANS_LE_TEST_DES_ANCRES = "^(?!.*--ancres)";
+
 function suitesPassent(): boolean {
   for (const { dossier, fichiers } of SUITES) {
-    const run = spawnSync(process.execPath, ["test", ...fichiers], {
-      cwd: dossier,
-      encoding: "utf8",
-      env: process.env,
-      timeout: DELAI_SUITE_MS,
-    });
+    const run = spawnSync(
+      process.execPath,
+      ["test", "-t", SANS_LE_TEST_DES_ANCRES, ...fichiers],
+      {
+        cwd: dossier,
+        encoding: "utf8",
+        env: process.env,
+        timeout: DELAI_SUITE_MS,
+      },
+    );
     // Une suite tuée par le délai n'a pas de statut : elle n'a pas passé.
     if (run.status !== 0) return false;
   }
