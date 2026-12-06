@@ -1461,15 +1461,21 @@ describe("le client de l'AI SDK, enveloppé, sur Mistral en direct (#109)", () =
     expect(textOf(parts)).toBe(ANSWER);
     // Le mutant « bloc thinking qui fuit dans la réponse » : aucun mot du raisonnement dans le texte.
     expect(textOf(parts)).not.toContain("testing");
+    /*
+     * Le raisonnement en tête, avant même `stream-start` : entendu au niveau du `fetch`, il est rendu
+     * avant que le client ait rendu son flux, qu'il retient jusqu'au premier texte (#109, essai réel du
+     * 2026-12-06 ; `raisonnement-en-flux.test.ts`). Il se ferme au `text-start` du `content` vide qui
+     * ouvre le flux de Mistral, quand le client rend la main.
+     */
     expect(
       shapeOf(parts.filter((part) => part.type !== "text-delta" || part.delta)),
     ).toEqual([
-      "stream-start",
-      "response-metadata",
-      "text-start",
       "reasoning-start",
       "reasoning-delta",
+      "stream-start",
+      "response-metadata",
       "reasoning-end",
+      "text-start",
       "text-delta",
       "text-end",
       "finish",

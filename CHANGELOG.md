@@ -857,6 +857,20 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     (`server/tests/support/fake-albert.ts`). Non vérifié contre un vrai compte Albert, faute
     d'accès : la recherche sémantique, la réponse sur une collection inaccessible et le nom des
     documents sont ceux de l'API publique 0.9.5 et du code d'OpenGateRAG 0.2.3.
+- **Conversations : le raisonnement s'affiche pendant qu'il arrive, pas avec la réponse** (#109,
+  suite de l'essai réel du 2026-12-06). Avec Mistral en direct, l'écran ne montrait que
+  « Réflexion… » pendant toute l'attente, et le raisonnement n'apparaissait qu'avec la réponse,
+  déjà replié. Le fournisseur l'envoie pourtant en flux, et l'app l'affiche au fil des événements :
+  le client de l'AI SDK (`@ai-sdk/openai` 3.0.99) lisait le flux en avance jusqu'au premier mot de
+  la réponse ou au premier appel d'outil avant de rendre quoi que ce soit.
+  - La normalisation fait entendre chaque chunk du flux, tel qu'elle le rend, à l'appel du modèle
+    qui écoute (`listeningToChunks`). Le flux ne change pas d'un octet.
+  - L'enveloppe `withChatReasoning` rend le raisonnement dès le premier morceau entendu, puis reprend
+    le flux du client sans répéter ce qu'elle a déjà rendu. La réponse et les appels d'outil ne
+    changent pas.
+  - Une erreur que le fournisseur envoie dans le flux avant tout raisonnement suit le même chemin
+    qu'avant. Arrivée après un raisonnement déjà affiché, elle termine le tour en erreur, sans
+    nouvel essai.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
