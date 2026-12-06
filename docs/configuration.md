@@ -611,7 +611,8 @@ quand il le nomme dans l'hôte, l'adresse n'a pas de chemin.
 
 ### Côté Fichiers
 
-L'exploitant de l'instance Fichiers (v1.1.1 testée) pose dans l'environnement du backend :
+L'exploitant de l'instance Fichiers (v1.1.1 et v1.2.0 essayées) pose dans l'environnement du
+backend :
 
 | Variable de Fichiers | Valeur |
 |---|---|
@@ -652,13 +653,20 @@ essayée, est dans [`docker/lasuite/drive/drive.conf`](../docker/lasuite/drive/d
 route ou sans `media_auth`, la recherche et les listes marchent, et le collègue IA dit qu'il ne peut
 pas lire le contenu.
 
-Deux comportements de Fichiers à connaître :
+Quatre comportements de Fichiers à connaître :
 
 - **Une personne doit s'être connectée une fois à Fichiers** avant que son collègue IA puisse
   l'utiliser : Fichiers ne crée pas de compte depuis l'API externe. Sinon, la connexion de Fichiers
   est refusée dès le retour du consentement (`mcp.account_refused`, `account_unknown`).
 - **Un fichier déposé est analysé avant d'être servi** (antivirus de Fichiers) : tant que l'analyse
   dure, il est listé mais pas lisible.
+- **Un dépôt interrompu laisse un élément inachevé** (`pending`), que Fichiers ne liste pas et que
+  l'API externe ne permet pas de retirer : la commande `clean_pending_items` de Fichiers s'en charge,
+  si l'exploitant la programme (voir le
+  [guide des administrateurs](guide/administrateurs.md#brancher-fichiers-la-suite-numérique)).
+- **Avec un indexeur** (`SEARCH_INDEXER_*`) et `FEATURES_INDEXED_SEARCH` vrai, sa valeur par défaut,
+  la recherche de Fichiers refuse l'API externe (401) : elle demande le jeton OIDC de la session du
+  navigateur. Les listes, la lecture et le dépôt ne changent pas. Détail dans le même guide.
 
 ### Flux sortants
 
@@ -682,7 +690,7 @@ Aucun serveur ne peut être ajouté par adresse sur l'hôte de `LASUITE_DRIVE_UR
 
 ### Pile de test
 
-[`docker/lasuite/`](../docker/lasuite/README.md) démarre aussi Fichiers v1.1.1 (sur
+[`docker/lasuite/`](../docker/lasuite/README.md) démarre aussi Fichiers v1.2.0 (sur
 `localhost:8072`, stockage sur `localhost:9002`), derrière le même Keycloak que Docs, avec la route
 du proxy ci-dessus.
 

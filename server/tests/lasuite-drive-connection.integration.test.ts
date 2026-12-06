@@ -31,6 +31,7 @@ import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model"
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
+import { demandesTranchees, reprisesEnFile } from "./support/reprises-en-file";
 
 /**
  * Escouade (#76) : Fichiers (Drive) de bout en bout dans le magasin de connecteurs, contre une vraie
@@ -93,6 +94,8 @@ const CONFIGURATION = fake.environment();
 
 const approvals = createApprovalStore(database);
 const service = createApprovalService(approvals);
+/** Les demandes que ce fichier a fait valider : chacune a mis une reprise en file (#327). */
+const validees: string[] = [];
 
 const store = createPluginStore({
   brokerProvider: "composio",
@@ -189,6 +192,7 @@ async function approveOnce(actorId: string, toolCallId: string) {
   expect((await service.decide(actorId, request.id, "allow_once")).status).toBe(
     "approved",
   );
+  validees.push(request.id);
   await service.resume(actorId, request.id, {
     validate: (action) =>
       service.validateReentry(action, () =>
@@ -339,8 +343,11 @@ afterAll(async () => {
   /*
    * Chaque « Autoriser une fois » met en file une reprise (`approval.resume`), que ce fichier fait
    * lui-même par `service.resume` : la file garderait des éléments qui ne mènent plus à rien, et
-   * qu'une autre suite prendrait avant les siens.
+   * qu'une autre suite prendrait avant les siens. Ce qui reste est relu par les demandes du fichier
+   * (#327), avant que la suppression des personnes ne les emporte.
    */
+  const tranchees = await demandesTranchees(database, people);
+  const enFile = await reprisesEnFile(database, tranchees);
   await database
     .delete(workItems)
     .where(
@@ -349,10 +356,16 @@ afterAll(async () => {
         inArray(sql<string>`${workItems.payload} ->> 'ownerUserId'`, people),
       ),
     );
+  const laissees = await reprisesEnFile(database, tranchees);
   await database.delete(agents).where(eq(agents.id, botId));
   await database.delete(users).where(inArray(users.id, people));
   await database.$client.close();
   fake.stop();
+  // La base voit les décisions que le fichier a prises, chacune a mis sa reprise en file (la
+  // dernière vérification porte donc sur quelque chose), et aucune n'y reste.
+  expect(tranchees).toEqual([...validees].sort());
+  expect(enFile).toEqual(tranchees);
+  expect(laissees).toEqual([]);
   expect(fake.forbiddenRequests).toEqual([]);
   expect(fake.elsewhereRequests).toEqual([]);
   for (const sent of fake.storageRequests) {

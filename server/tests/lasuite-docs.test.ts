@@ -176,6 +176,11 @@ describe("lire, avec le jeton de la personne", () => {
     );
     expect(result.isError).toBe(true);
     expect(result.text).toContain("403");
+    // Le détail de Docs finit par un point : la phrase n'en ajoute pas un second (#327).
+    expect(result.text).toContain(
+      "You do not have permission to perform this action. Either",
+    );
+    expect(result.text).not.toContain("..");
     expect(result.text).not.toContain(ALICE_SECRET);
   });
 

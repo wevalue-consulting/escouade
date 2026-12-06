@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: EUPL-1.2
 # Copyright (c) 2026 WeValue Consulting
 #
-# Démarre la pile de test La Suite (Docs v6.1.1, Fichiers v1.1.1 et Keycloak) : clés, schémas,
+# Démarre la pile de test La Suite (Docs v6.1.1, Fichiers v1.2.0 et Keycloak) : clés, schémas,
 # services.
 # Idempotent : relancé, il garde les clés et les données. Voir README.md.
 #

@@ -168,7 +168,9 @@ function text(value: unknown): string | null {
 }
 
 /** Ce que Docs dit d'une requête refusée, pour le modèle, sans recopier une page entière. */
-function refusalFor(status: number, detail: string): string {
+function refusalFor(status: number, said: string): string {
+  // Le détail de Docs finit souvent par un point : la phrase n'en met pas un second (#327).
+  const detail = said.replace(/[.\s]+$/, "");
   if (status === 401) {
     return "Docs did not accept this person's sign-in. If they have never opened Docs, they must sign in to Docs once; otherwise they reconnect Docs on Connections.";
   }
