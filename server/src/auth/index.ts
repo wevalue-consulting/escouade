@@ -54,10 +54,12 @@ export const SSO_REQUIRED_MESSAGE =
 /**
  * Escouade (#324) : ce que le navigateur oublie à la déconnexion, par l'en-tête `Clear-Site-Data`.
  *
- * - `"cache"` : les réponses gardées en cache pour cette origine.
+ * - `"cache"` : les réponses gardées en cache pour cette origine. Chrome peut retenir la réponse
+ *   quelques secondes pour cela (bug Chromium 40233601) : c'est le prix, accepté, d'un cache vidé
+ *   sur un poste partagé. Firefox ne l'applique qu'à partir de 138.
  * - `"storage"` : le stockage local de cette origine (`localStorage`, `sessionStorage`, IndexedDB,
- *   service workers). Le thème, la langue, l'état de la barre latérale et un appel vocal pas encore
- *   enregistré partent avec.
+ *   service workers). Ce que l'application y garde part avec : thème, langue, barre latérale, fil de
+ *   la conversation directe avec un Bot, Bot choisi, appel vocal pas encore enregistré, etc.
  * - Pas `"cookies"` : il efface les cookies de tout le domaine enregistré (par exemple
  *   `ministere.gouv.fr`), donc la session de chaque service voisin, sur ses autres sous-domaines.
  *   Better Auth efface déjà le sien.
@@ -400,9 +402,11 @@ export function createAuth(
         };
       }),
       /*
-       * Escouade (#324) : une déconnexion faite demande au navigateur d'oublier ce que cette adresse
-       * lui a laissé (`Clear-Site-Data`, voir `SIGN_OUT_CLEAR_SITE_DATA`). Seulement après une
-       * déconnexion qui a eu lieu : celle que le hook d'avant refuse ne vient jamais ici.
+       * Escouade (#324) : une déconnexion acceptée demande au navigateur d'oublier ce que cette
+       * adresse lui a laissé (`Clear-Site-Data`, voir `SIGN_OUT_CLEAR_SITE_DATA`), qu'elle ait eu une
+       * session à fermer ou non. Celle que le hook d'avant refuse ne vient jamais ici : la personne
+       * reste connectée. Sur la seule route `/sign-out` : ailleurs, `/get-session` compris, que
+       * l'application appelle à chaque chargement, l'en-tête viderait le navigateur à chaque page.
        */
       after: createAuthMiddleware(async (context) => {
         if (context.path !== "/sign-out") return;

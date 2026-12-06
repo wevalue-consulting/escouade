@@ -1101,9 +1101,11 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **`/api/auth/get-access-token` et `/api/auth/refresh-token` répondent 404.** Elles rendaient à la
     personne connectée les jetons de son compte, le jeton de rafraîchissement compris ; rien
     d'Escouade ne les appelait.
-  - **La déconnexion envoie `Clear-Site-Data: "cache", "storage"`** : le thème, la langue, l'état de
-    la barre latérale et un appel vocal pas encore enregistré sont oubliés. Pas `"cookies"`, qui
-    viderait les cookies de tout le domaine enregistré.
+  - **La déconnexion envoie `Clear-Site-Data: "cache", "storage"`**, et elle seule : ce que
+    l'application garde dans le navigateur est oublié (thème, langue, barre latérale, fil de la
+    conversation directe avec un Bot, appel vocal pas encore enregistré…). Pas `"cookies"`, qui
+    viderait les cookies de tout le domaine enregistré. Dans Chrome, `"cache"` peut allonger la
+    déconnexion de quelques secondes.
   - **Le bouton de déconnexion revient** si la page n'a pas rejoint ProConnect au bout de dix
     secondes : l'application va à sa page de connexion.
   - Un test fixe la liste des fournisseurs qui partent chez eux à la déconnexion : ProConnect seul,

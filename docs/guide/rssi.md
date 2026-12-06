@@ -788,13 +788,32 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   `/api/auth/refresh-token` (les mêmes, et le jeton de rafraîchissement en clair). Elles répondent
   404. Ni l'application web, ni l'application de bureau, ni les agents ne les appelaient ; le serveur
   lit ces jetons lui-même.
-- **Se déconnecter fait oublier au navigateur ce qu'Escouade y a laissé.** La réponse porte
-  `Clear-Site-Data: "cache", "storage"`, pour l'adresse d'Escouade seulement : le cache HTTP, le
-  stockage local (`localStorage`, `sessionStorage`, IndexedDB) et les service workers. Le thème, la
-  langue, l'état de la barre latérale et un appel vocal pas encore enregistré partent avec. Le
-  navigateur ne l'applique qu'en https. Une déconnexion refusée (Recorders injoignables) n'efface
-  rien. Le mode organisation (`OPENBOT_ORGANIZATION_AUTH_URL`) a sa propre déconnexion, qui ne
-  l'envoie pas.
+- **Se déconnecter fait oublier au navigateur ce qu'Escouade y a laissé.** La réponse de la
+  déconnexion porte `Clear-Site-Data: "cache", "storage"`, pour l'adresse d'Escouade seulement :
+  le cache HTTP, le stockage local (`localStorage`, `sessionStorage`, IndexedDB) et les service
+  workers. Aucune autre réponse ne le porte.
+  - Tout ce que l'application garde dans le navigateur part avec. Notamment (la liste n'est pas
+    exhaustive) :
+    - la trace de remise à zéro de chaque ordinateur de collègue IA
+      (`openbot:computer-activity-wiped:`). Après la reconnexion, le volet de l'ordinateur réaffiche
+      les commandes de la machine supprimée, que cette trace servait à masquer ;
+    - le fil de la conversation directe avec un Bot : elle reprend sur un fil neuf après la
+      reconnexion ;
+    - un appel vocal pas encore enregistré ;
+    - ce que garde l'onglet : une vérification par SMS en attente, une prise de contrôle en cours ;
+    - des préférences d'affichage, qui reviennent à leur valeur par défaut (thème, langue, barre
+      latérale, habillage, Bot choisi) ;
+    - des marques d'interface, dont ce qu'elles marquaient se présente de nouveau (invite des
+      notifications, points réguliers refusés, introduction « apprendre à un Bot »).
+  - Le navigateur ne l'applique que dans un contexte sûr : en https, ou sur `localhost`.
+  - Toute déconnexion acceptée le porte, même sans session à fermer. Une déconnexion refusée
+    (Recorders injoignables) n'efface rien : la personne reste connectée.
+  - Le mode organisation (`OPENBOT_ORGANIZATION_AUTH_URL`) a sa propre déconnexion, qui ne l'envoie
+    pas.
+  - `"cache"` est gardé, bien que Chrome puisse retenir la réponse quelques secondes pour l'appliquer
+    (bug Chromium 40233601) : quelques secondes de plus à la déconnexion valent l'effacement du cache
+    sur un poste partagé. Firefox ne l'applique qu'à partir de la version 138 ; avant, seul
+    `"storage"` s'y applique.
   - Pas `"cookies"` : cette directive efface les cookies de tout le domaine enregistré (par exemple
     `ministere.gouv.fr`), et fermerait les sessions des autres services de ce domaine. Le cookie de
     session d'Escouade, lui, est déjà effacé par la réponse.

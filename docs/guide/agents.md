@@ -9,8 +9,9 @@ produit.
 
 Se déconnecter d'Escouade vous déconnecte aussi de ProConnect : le navigateur passe par ProConnect,
 qui vous ramène sur la page de connexion d'Escouade. Sur un poste partagé, la personne suivante ne
-reprend donc pas votre session ProConnect. Le navigateur oublie aussi ce qu'Escouade y gardait : le
-thème, la langue, et un appel vocal pas encore enregistré. Si la page n'a pas rejoint ProConnect au
+reprend donc pas votre session ProConnect. Le navigateur oublie aussi ce qu'Escouade y gardait, par
+exemple le thème, la langue, la conversation directe avec un Bot (elle reprend sur un fil neuf) et
+un appel vocal pas encore enregistré. Si la page n'a pas rejoint ProConnect au
 bout de dix secondes, Escouade vous ramène sur sa page de connexion : votre session Escouade est
 fermée, mais celle de ProConnect peut rester ouverte. Sur un poste partagé, fermez alors le
 navigateur.

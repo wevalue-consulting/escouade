@@ -144,6 +144,8 @@ async function signIn(
     authorization,
     userId: row.id,
     idToken: fake.idTokens.at(-1) ?? "",
+    /** Les en-têtes du départ (`/sign-in/social`) et du retour (`/callback/<fournisseur>`). */
+    headers: { started: started.headers, back: back.headers },
   };
 }
 
@@ -579,16 +581,40 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
   test("la déconnexion demande au navigateur d'oublier le cache et le stockage de l'application, pas les cookies du domaine (#324)", async () => {
     expect(SIGN_OUT_CLEAR_SITE_DATA).toBe('"cache", "storage"');
     for (const provider of ["proconnect", "okta"] as const) {
-      const { jar } = await signIn(
+      const { jar, headers } = await signIn(
         agent(`sacha-${provider}`, "11000000000018", "fi-sacha"),
         provider,
       );
+      /*
+       * Sur la seule déconnexion. Ailleurs, l'en-tête viderait le navigateur à chaque réponse :
+       * `/get-session` répond à chaque chargement de l'application.
+       */
+      expect(headers.started.get("clear-site-data")).toBeNull();
+      expect(headers.back.get("clear-site-data")).toBeNull();
+      const session = await auth.handler(
+        new Request(`${BASE}/api/auth/get-session`, {
+          headers: { origin: APP, cookie: jar.header() },
+        }),
+      );
+      expect(session.status).toBe(200);
+      expect(
+        ((await session.json()) as { user?: { email?: string } } | null)?.user
+          ?.email,
+      ).toBe(`sacha-${provider}-${tag}@interieur.test`);
+      expect(session.headers.get("clear-site-data")).toBeNull();
+
       const response = await signOutResponse(jar);
       expect(response.status).toBe(200);
       expect(response.headers.get("clear-site-data")).toBe(
         '"cache", "storage"',
       );
     }
+    // Une déconnexion sans session (cookie déjà parti) est acceptée, et le porte aussi.
+    const alreadyOut = await signOutResponse(new Jar());
+    expect(alreadyOut.status).toBe(200);
+    expect(alreadyOut.headers.get("clear-site-data")).toBe(
+      '"cache", "storage"',
+    );
   });
 
   test("une déconnexion refusée (les Recorders n'ont pas pu être arrêtés) ne fait rien oublier au navigateur (#324)", async () => {
