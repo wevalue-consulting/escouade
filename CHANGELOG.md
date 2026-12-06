@@ -747,11 +747,12 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   programme. Bash demande deux fois de placer ce programme dans un groupe de processus, depuis le
   shell et depuis le programme ; quand les deux demandes se croisent, macOS en refuse une, et bash
   signale le refus quand c'est celle du programme. Le programme tourne quand même, dans son
-  groupe. Trois tests de `agent-computer/tests/live-shell.test.ts` comparent toute la sortie d'une
-  telle commande et échouaient de temps en temps sur un poste de développement : ils retirent
-  maintenant cette ligne entière, et elle seule, avant de comparer. Un texte collé devant, sur la
-  même ligne, reste visible, et un test du filtre le vérifie. Linux, donc l'image et la CI, n'est
-  pas touché, et le code de l'ordinateur ne change pas.
+  groupe. Quatre tests de `agent-computer/tests/live-shell.test.ts` échouaient de temps en temps
+  sur un poste de développement : trois comparent toute la sortie d'une telle commande, le
+  quatrième y vérifie l'absence de chiffres qu'un numéro de processus de la ligne peut contenir.
+  Ils retirent maintenant cette ligne entière, et elle seule, avant de vérifier. Un texte collé
+  devant, sur la même ligne, reste visible, et un test du filtre le vérifie. Linux, donc l'image et
+  la CI, n'est pas touché, et le code de l'ordinateur ne change pas.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

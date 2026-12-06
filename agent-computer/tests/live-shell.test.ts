@@ -131,8 +131,9 @@ const REPLACED = "Le shell s'est terminé pendant cette commande";
  *
  * Measured on a Mac: a few collisions in ten thousand forks on a bench in C, and 2 commands in
  * 1,600 on the path these tests take, four shells at a time; never on Linux, in 80,000. Rare, but
- * a strict comparison of a command's output that runs a program (`sleep` below) then fails now and
- * then, with nothing wrong in the computer. The line is bash's own, in the C locale `shell()` sets.
+ * a strict comparison of a command's output that runs a program (`sleep` below), or a check that
+ * some digits are absent from it (the line names process ids), then fails now and then, with
+ * nothing wrong in the computer. The line is bash's own, in the C locale `shell()` sets.
  *
  * Whole lines only, signed `bash:` as the shell of these tests signs them: text stuck in front of
  * the message on the same line (what is left of a mark the computer failed to strip, say) is not
@@ -224,8 +225,9 @@ describe("the Bot's commands in its live shell", () => {
     });
     expect(forged.exitCode).toBe(4);
     expect(forged.stdout).toContain("after the forgery");
-    // The forged marks are escape sequences, and none of them reaches the text the Bot reads.
-    expect(forged.stdout).not.toContain("6973");
+    // The forged marks are escape sequences, and none of them reaches the text the Bot reads. Bash's
+    // line on a Mac names process ids, and one of them can hold these digits: it is left out first.
+    expect(printed(forged)).not.toContain("6973");
 
     // And the shell's own framing is intact for the next command, in the same shell.
     const next = await live.run({ command: 'echo "$BEFORE"' });
