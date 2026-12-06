@@ -296,6 +296,13 @@ application qu'Escouade ne reconnaît pas comme un envoi, le collègue IA vous d
 avez désactivé les validations. La carte montre ce qui serait partagé, à qui, et n'offre que
 **Autoriser une fois** et **Refuser**.
 
+Si vos validations sont activées, un passage de relais au collègue IA de quelqu'un d'autre vous est
+demandé deux fois, sur deux cartes : d'abord le relais lui-même, puis le partage de votre conversation
+privée, qui apparaît sous le même relais une fois le premier autorisé. Rien ne part avant que vous
+ayez autorisé les deux ; le relais part alors de lui-même, sans que le collègue IA ait à le refaire.
+Refuser l'une ou l'autre l'arrête. Chaque carte ne vaut que pour ce qu'elle montre : autoriser le
+relais n'autorise pas le partage, et autoriser le partage ne fait partir que ce relais-là.
+
 Un envoi par une application connectée qu'Escouade reconnaît comme un envoi (un message posté par
 l'application Slack, un courriel) ne passe pas par cette carte : il suit la carte **Envoyer à
 d'autres personnes**, qui demande à chaque fois par défaut. Si votre administrateur a rouvert les

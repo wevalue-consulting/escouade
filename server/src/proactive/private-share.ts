@@ -153,7 +153,24 @@ export type PrivateShareInput = {
    * tout `declined`.
    */
   declined?: AuditEventInput;
+  /**
+   * Escouade (#409) : l'accord déjà donné à ce même appel, quand ce partage est contrôlé à son
+   * exécution. Seul l'outil de relais le passe (`handoff-tool.ts`) : validations activées, la
+   * personne a autorisé le relais à sa carte, et sa reprise arrive ici. La clé de l'appel
+   * (`runId`, `toolCallId`) est prise par cet accord : la demande du partage prend la sienne
+   * ({@link PRIVATE_SHARE_CALL_SUFFIX}), avec sa propre empreinte, et nomme cet accord pour que sa
+   * reprise fasse partir le relais (`actionRetenue` des validations).
+   */
+  actionRetenue?: { approvalId: string; actionDigest: string };
 };
+
+/**
+ * Escouade (#409) : la clé d'une demande de partage privé faite à l'exécution d'un accord sur le même
+ * appel : l'identifiant de l'appel, suivi de ceci. Sans elle, `store.open` retrouvait la demande de
+ * l'accord, d'une autre empreinte, et levait « The approved action has changed. » : le relais ne
+ * partait jamais. La même clé à chaque passage, pour qu'un même appel retrouve sa demande.
+ */
+export const PRIVATE_SHARE_CALL_SUFFIX = "#partage-prive";
 
 export type PrivateShareVerdict =
   | { status: "allowed"; reason: string }
@@ -359,6 +376,13 @@ export function createPrivateShareCheck(deps: {
     const action = {
       ...approvalAction(candidate),
       policy: PRIVATE_SHARE_POLICY,
+      // Escouade (#409) : sa propre clé, et l'accord qu'il retient, à l'exécution d'un relais validé.
+      ...(input.actionRetenue
+        ? {
+            toolCallId: `${continuation.toolCallId}${PRIVATE_SHARE_CALL_SUFFIX}`,
+            actionRetenue: input.actionRetenue,
+          }
+        : {}),
     };
 
     // The retry after an "allow once": same content, same audience, same conversation, recently.

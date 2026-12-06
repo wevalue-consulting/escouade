@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { RunAssertion } from "../agents/callback-token";
 import type { AuditInitiator } from "../audit";
 import { PluginRefusedError } from "../plugins/store";
-import { isApprovalRecheck } from "./service";
+import { approvalBeingCarriedOut, isApprovalRecheck } from "./service";
 import {
   type ApprovalAction,
   type ApprovalCandidate,
@@ -92,6 +92,38 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
       throw new ApprovalRefusedError(
         "That conversation is no longer available to this Bot and person.",
       );
+    /** A hand-off or question, run as the coordination tools run it live, with its signed run. */
+    const coordination = async () => {
+      const forwarded = snapshot.forwardedProps;
+      const signed =
+        forwarded && typeof forwarded === "object" && "openbotRun" in forwarded
+          ? (deps.readRun?.(forwarded.openbotRun) ?? null)
+          : null;
+      const run: RunAssertion =
+        signed &&
+        signed.actorId === action.actorId &&
+        signed.botId === action.botId
+          ? signed
+          : {
+              actorId: action.actorId,
+              botId: action.botId,
+              runId: action.runId,
+              threadId: action.threadId,
+              depth: 0,
+              initiator,
+            };
+      const answered = await deps.coordinationCall({
+        name: snapshot.toolName,
+        args: z.record(z.string(), z.unknown()).parse(snapshot.args),
+        run,
+      });
+      if (!answered)
+        throw new ApprovalRefusedError(
+          "That coordination tool is no longer available.",
+        );
+      if (answered.isError) throw new ApprovalRefusedError(answered.text);
+      return answered.text;
+    };
     // A private-information share the person allowed: the approval is the whole action, and the Bot
     // is told to send again, which the share check then passes. Gated so re-entry validation sees it.
     if (action.toolRef === deps.privateShareToolRef) {
@@ -105,6 +137,14 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
         target: action.target,
         continuation: snapshot,
       });
+      /*
+       * Escouade (#409) : le partage d'un relais validé, demandé à l'exécution de l'accord du relais.
+       * La reprise a vérifié cet accord (`accordRetenu` dans ./service.ts) : ce même relais part
+       * maintenant, tel que la personne l'a autorisé. La porte des validations ne le laisse passer
+       * qu'à l'empreinte de cet accord, recalculée sur l'appel repris ; sinon elle le redemande, et
+       * rien ne part. Sans accord vérifié, le collègue IA renvoie, comme pour tout partage.
+       */
+      if (approvalBeingCarriedOut()?.retenue) return coordination();
       return "The person allowed this share. Send it again now, unchanged.";
     }
     const computer = await deps.computerTools(
@@ -141,37 +181,7 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
     const args = z.record(z.string(), z.unknown()).parse(snapshot.args);
     // A hand-off is not a connector call: sent to the connector path, it was refused as not
     // granted, so "Allow once" on a hand-off could never be carried out.
-    if (action.toolRef.startsWith("bot/")) {
-      const forwarded = snapshot.forwardedProps;
-      const signed =
-        forwarded && typeof forwarded === "object" && "openbotRun" in forwarded
-          ? (deps.readRun?.(forwarded.openbotRun) ?? null)
-          : null;
-      const run: RunAssertion =
-        signed &&
-        signed.actorId === action.actorId &&
-        signed.botId === action.botId
-          ? signed
-          : {
-              actorId: action.actorId,
-              botId: action.botId,
-              runId: action.runId,
-              threadId: action.threadId,
-              depth: 0,
-              initiator,
-            };
-      const answered = await deps.coordinationCall({
-        name: snapshot.toolName,
-        args,
-        run,
-      });
-      if (!answered)
-        throw new ApprovalRefusedError(
-          "That coordination tool is no longer available.",
-        );
-      if (answered.isError) throw new ApprovalRefusedError(answered.text);
-      return answered.text;
-    }
+    if (action.toolRef.startsWith("bot/")) return coordination();
     // A refused call (the grant was removed, a teammate's consent is missing) is an answer for the
     // Bot. Left as the connector's own error, the approval sweep retried it until it gave up.
     let result: { text: string; isError: boolean };

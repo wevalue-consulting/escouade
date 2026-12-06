@@ -1778,6 +1778,17 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     sur son délai de 5 s quand le plafond manque.
   - **L'en-tête de `transient.ts` dit tout ce qui est relancé**, comme le guide du RSSI depuis #389.
 
+- **Validations : un relais vers le collègue IA d'une autre personne part une fois ses deux accords
+  donnés** (#409, suites de la PR 407).
+  - **Validations activées, ce relais ne partait jamais.** Après « Autoriser une fois » sur la carte
+    du relais, la reprise refaisait le contrôle du partage privé sous l'identifiant de l'appel, déjà
+    pris par la demande du relais, et s'arrêtait sur « The approved action has changed. ». La carte
+    du partage n'était jamais ouverte. Le partage a maintenant sa propre demande, sous le même
+    relais, au propriétaire de la conversation privée. Une fois qu'il l'autorise, le relais part de
+    lui-même, tel que la personne l'a autorisé. Rien ne part avant les deux accords, et aucun ne
+    vaut pour un autre : la reprise du partage ne fait partir que le relais de ce même appel, à
+    l'empreinte de son accord.
+
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
 

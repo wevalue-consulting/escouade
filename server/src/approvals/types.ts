@@ -187,6 +187,16 @@ export type ApprovalAction = ApprovalCandidate & {
    * ce que la personne valide.
    */
   chaine?: string;
+  /**
+   * Escouade (#409) : l'action validée que cette demande a retenue. Un passage de relais au collègue
+   * IA d'une autre personne demande deux accords, chacun sur sa carte : celui de la personne qui
+   * l'envoie (la porte des validations), puis celui du propriétaire de la conversation privée (le
+   * partage privé). Le second n'est demandé qu'à l'exécution du premier, qui s'arrête là sans rien
+   * envoyer. Sa demande nomme donc le premier accord, par son identifiant et son empreinte, pour que
+   * sa reprise fasse partir ce même relais, et lui seul (`resume` dans ./service.ts). Hors de
+   * l'empreinte : ce n'est pas ce que la personne valide sur cette carte.
+   */
+  actionRetenue?: { approvalId: string; actionDigest: string };
 };
 export type ApprovalRecord = {
   id: string;

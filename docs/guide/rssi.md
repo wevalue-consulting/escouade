@@ -1307,6 +1307,13 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   n'écrivent rien : le partage qui attend la réponse du propriétaire, la même demande rejouée après
   sa réponse (sa ligne est déjà écrite), et un relais hors de toute conversation où le lui demander,
   comme à la porte des validations.
+  Validations activées, ce relais demande deux accords, sur deux cartes (#409) : celui de la
+  personne qui l'envoie, puis celui du propriétaire de la conversation privée. Le registre garde
+  deux décisions (`approval.person_decided`), une par demande, et le relais ne part qu'à la reprise
+  de la seconde (`agent.handoff_offered`). Aucun accord ne vaut pour un autre : celui du relais
+  n'autorise pas le partage, et celui du partage ne fait partir que le relais de ce même appel, à
+  l'empreinte que la personne a autorisée. Refusé à la carte du partage, il écrit
+  `private_share_denied`, comme ci-dessus.
 - **Le motif d'un refus de relais (#399).** La colonne « Décision » le dit en phrase sous
   « Refusé », dans la langue de l'interface. La ligne `agent.handoff_refused` le garde en code dans
   `reason`, que l'export et l'API rendent tel quel. Les motifs :

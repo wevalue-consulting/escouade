@@ -17,6 +17,7 @@ import { productName } from "@openbot/shared/product-name";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { approvalBeingCarriedOut } from "../approvals/service";
 import {
   ApprovalAlreadyAnsweredError,
   type ApprovalGate,
@@ -254,10 +255,25 @@ export function handoffTool(options: {
        */
       const audience = await privateShare?.audienceFor(from, parsed.data.bot);
       if (privateShare && audience) {
+        /*
+         * Escouade (#409) : validations activées, ce relais est l'exécution de l'accord que la
+         * personne vient de donner à sa carte. Le partage privé demande alors son propre accord, au
+         * propriétaire, par sa propre demande, qui retient celui du relais : sa reprise fera partir
+         * ce même relais, sans que l'accord du relais vaille accord du partage.
+         */
+        const accord = approvalBeingCarriedOut();
         const held = await sharePermission(privateShare, {
           from,
           audience,
           origin: { kind: "private_conversation" },
+          ...(accord
+            ? {
+                actionRetenue: {
+                  approvalId: accord.approvalId,
+                  actionDigest: accord.digest,
+                },
+              }
+            : {}),
           content: [
             parsed.data.task,
             parsed.data.constraints,
@@ -352,6 +368,8 @@ async function sharePermission(
      */
     refusedRow?: (reason: PrivateShareRefusal) => AuditEventInput;
     auditStore?: AuditStore;
+    /** Escouade (#409) : l'accord du relais en cours d'exécution, que ce partage retient. */
+    actionRetenue?: PrivateShareInput["actionRetenue"];
   },
 ): Promise<string | undefined> {
   const continuation = currentApprovalContext();
@@ -362,6 +380,7 @@ async function sharePermission(
     content: input.content.filter(Boolean).join("\n\n"),
     origin: input.origin,
     ...(continuation ? { continuation } : {}),
+    ...(input.actionRetenue ? { actionRetenue: input.actionRetenue } : {}),
     /*
      * Escouade (#399) : refusé par le propriétaire à la carte, le partage est inscrit avec sa
      * décision, une fois, par le magasin des validations. La reprise d'un refus ne relance pas cet
