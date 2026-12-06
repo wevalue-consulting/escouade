@@ -1204,6 +1204,35 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     Docs ou Fichiers fait tomber les autres connexions faites avec le même client depuis la même
     session SSO, et ferme la session en ligne si le client d'Escouade en était le dernier. Écrit
     dans le guide du RSSI.
+- **Nettoyage du texte : une seule règle, DEL et C1, les sélecteurs de variante ; messagerie : les
+  suites de la PR 325** (#335).
+  - **Une seule règle des caractères invisibles** : le nom d'un fichier joint à une conversation
+    (PDF, fichier texte, et le nom qu'une note donne à une pièce), les résultats de SearXNG et les
+    noms de Fichiers passent par `cleanText`, comme les PDF, la messagerie et Microsoft 365. Les
+    trois règles à part retiraient les caractères de format sans rendre d'abord le texte bien formé
+    (deux demi-paires autour de l'un d'eux s'y recollaient en étiquette invisible) et retiraient les
+    liants : une famille d'emoji ou un mot persan à ZWNJ arrivaient coupés, ils arrivent entiers. Le
+    nom d'un fichier texte joint, qui n'était pas nettoyé du tout, l'est. `surUneLigne` est rangée à
+    côté de `cleanText` ; les noms de Fichiers la suivent (NEL, U+2028 et U+2029 deviennent une
+    espace, un caractère de contrôle U+FFFD). La requête envoyée à SearXNG garde sa règle, qui
+    retire tout caractère de format : elle sort, elle n'est pas lue par le modèle.
+  - **DEL et les contrôles C1** deviennent U+FFFD, comme les autres caractères de contrôle ; NEL
+    reste une fin de ligne. Dans le nom d'une pièce jointe de courriel, ils donnent donc U+FFFD au
+    lieu d'une espace, comme dans un sujet.
+  - **Sélecteurs de variante** : une suite de sélecteurs après un caractère peut cacher un message
+    entier (« emoji smuggling »). Il n'en reste qu'un, juste après son caractère : VS15 ou VS16
+    après un caractère qui a une forme emoji, un sélecteur idéographique après un idéogramme. VS1 à
+    VS14 partent. Un emoji ordinaire arrive intact. Un drapeau de subdivision (Écosse, pays de
+    Galles) reste un drapeau noir : ses étiquettes partent, comme avant. Reste, et c'est accepté :
+    un sélecteur idéographique par idéogramme, soit un octet environ par idéogramme.
+  - **Messagerie** : `search_mail` écrit le nom de l'expéditeur entre guillemets, comme `read_mail` ;
+    `list_folders` ne montre que le rôle que le serveur déclare (plus celui qu'imapflow devine par
+    le nom) ; le repli de `create_draft` par le nom ne prend qu'un dossier `Drafts` ou `Brouillons`
+    du premier niveau (racine de l'espace personnel, `INBOX.Drafts` sous Courier-IMAP), et son
+    refus le dit ; un nom de dossier est borné à 200 caractères, et la mention « ne s'ouvre pas »
+    est sur chaque dossier qui ne s'ouvre pas, à tabulation ou trop long compris.
+  - **À savoir** : une messagerie qui range ses brouillons plus bas que le premier niveau sans les
+    déclarer `\Drafts` n'en a plus pour le collègue IA ; qu'elle déclare SPECIAL-USE.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
