@@ -584,7 +584,31 @@ résumé vocal, le routage et les autres appels directs ne le lisent jamais. Ce 
   2026-12-06) ;
 - une erreur que le fournisseur envoie dans le flux avant tout raisonnement suit le même chemin
   qu'avant : la bibliothèque la réessaie quand elle s'y prête (un 429, un 5xx). Arrivée après un
-  raisonnement déjà affiché, elle termine le tour en erreur, sans nouvel essai.
+  raisonnement déjà affiché, elle termine le tour en erreur, sans nouvel essai ;
+- ce qui précède l'erreur reste à l'écran, même quand le fournisseur envoie ses derniers morceaux et
+  son erreur d'un seul bloc (#322) : tout le raisonnement et tout le texte reçus, puis la phrase
+  qui dit l'erreur. Avant, ces derniers morceaux se perdaient en chemin.
+
+**Le raisonnement n'est pas renvoyé au modèle** (décision de la PR 276, gardée par #322). La page
+« reasoning » de Mistral recommande de renvoyer le bloc `thinking` dans l'historique d'une
+conversation à plusieurs tours. Escouade ne le fait pas, ni d'un tour à l'autre, ni après un appel
+d'outil. Mesuré le 2026-12-06 contre un faux fournisseur, sans appel à Mistral, sur `zai-glm-5-4`,
+qui raisonne avant chaque appel d'outil :
+
+- la requête qui suit l'appel d'outil porte la question, l'appel (`content: null`, `tool_calls`
+  inchangé) et son résultat, bien formés ;
+- elle ne porte rien du raisonnement : ni son texte, ni bloc `thinking`, ni `reasoning_content`. La
+  bibliothèque qui appelle le modèle (`@ai-sdk/openai` 3.0.99) laisse de côté le raisonnement quand
+  elle écrit une requête de Chat Completions, même entre deux étapes d'un même tour (relu dans son
+  code) ;
+- le seul morceau de Mistral enregistré en production, le deuxième d'un flux, ne porte pas la
+  signature que la documentation associe au bloc `thinking`. On ne sait pas encore où Mistral la
+  place : à la fermeture du bloc, peut-être.
+
+Rien de mesuré ne montre de défaut : la décision est gardée. La mesure ne dit pas l'effet sur la
+qualité des réponses de GLM 5.4, qui ne revoit pas le raisonnement de l'étape précédente : il ne se
+mesure qu'avec le vrai modèle. Si un essai réel montre que GLM 5.4 répète ses
+étapes ou les contredit après un appel d'outil, la question se rouvre.
 
 Seules les réponses de `/chat/completions` à l'adresse de `OPENAI_BASE_URL` sont touchées, dans le
 processus du serveur. Une réponse au format d'OpenAI (OpenAI, OpenRouter, Albert) passe telle quelle.

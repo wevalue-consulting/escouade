@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { describe, expect, test } from "bun:test";
+import {
+  providerRefusalForPerson,
+  providerRefusalWords,
+  type RefusalAudience,
+  type RefusalKind,
+  UNNAMED_PROVIDER,
+} from "./provider-refusal";
+
+/**
+ * Escouade (#322) : le refus du fournisseur du modèle, que le serveur écrit en anglais dans le
+ * RUN_ERROR, se lit en français dans l'interface en français. Avant, la personne lisait « Your model
+ * provider is having problems right now. Wait a few minutes, then try again. »
+ */
+
+const KINDS: RefusalKind[] = [
+  "key",
+  "billing",
+  "rate_limit",
+  "model",
+  "too_many_tools",
+  "too_long",
+  "too_large",
+  "provider_down",
+  "other",
+];
+
+/** Chaque phrase que le serveur peut écrire : chaque sorte, chaque variante, nommé ou non. */
+const AUDIENCES: RefusalAudience[] = [
+  UNNAMED_PROVIDER,
+  "OpenAI",
+  "Claude",
+].flatMap((provider) => [
+  { provider, signIn: false, personal: false },
+  { provider, signIn: true, personal: false },
+  { provider, signIn: false, personal: true },
+]);
+const SAID = 'You have no credits remaining. See "billing".';
+const every = KINDS.flatMap((kind) =>
+  AUDIENCES.map((audience) => ({ kind, audience })),
+);
+
+/** Ce que le glossaire écarte, et l'anglais qui ne doit pas rester. */
+const NOT_FRENCH = [
+  /\bBot\b/,
+  /\badmin\b/,
+  /approbation/,
+  /Réglages/,
+  /OpenBot/,
+  /plugin/i,
+  /connecteur/,
+  /e-mail/,
+  /utilisateur/,
+  /’/, // l'apostrophe courbe
+  /—/, // le tiret cadratin
+  /\S[:;?!]/, // pas d'espace avant la ponctuation haute
+  /turned down|try again|provider|didn't|request/i,
+];
+
+describe("le refus du fournisseur du modèle, dans la langue de l'interface (#322)", () => {
+  test("l'anglais reste mot pour mot celui que lisaient le serveur et ses tests", () => {
+    expect(
+      providerRefusalWords(
+        "provider_down",
+        { provider: UNNAMED_PROVIDER, signIn: false, personal: false },
+        "",
+      ),
+    ).toBe(
+      "Your model provider is having problems right now. Wait a few minutes, then try again.",
+    );
+    expect(
+      providerRefusalWords(
+        "billing",
+        { provider: UNNAMED_PROVIDER, signIn: false, personal: false },
+        "Plus de crédit.",
+      ),
+    ).toBe(
+      'Your model provider didn\'t answer: the account is out of credit or has reached its spending limit. Add credit or raise the limit with your model provider, then try again. Your model provider said: "Plus de crédit."',
+    );
+    expect(
+      providerRefusalWords(
+        "key",
+        { provider: "Claude", signIn: true, personal: false },
+        "",
+      ),
+    ).toBe(
+      "Claude didn't accept your sign-in. Sign in to Claude again, then resend your message.",
+    );
+  });
+
+  test("chaque phrase du serveur se lit en français, et l'interface en anglais la garde telle quelle", () => {
+    for (const { kind, audience } of every) {
+      const sent = providerRefusalWords(kind, audience, SAID);
+      const french = providerRefusalForPerson(sent, "fr");
+      expect(french).toBe(providerRefusalWords(kind, audience, SAID, "fr"));
+      expect(providerRefusalForPerson(sent, "en")).toBe(sent);
+      // Le fournisseur nommé garde son nom ; ce que le fournisseur a dit reste dans sa langue.
+      if (audience.provider !== UNNAMED_PROVIDER)
+        expect(french).toContain(audience.provider);
+    }
+  });
+
+  test("le français suit le glossaire et la typographie de l'interface", () => {
+    for (const { kind, audience } of every) {
+      const french = providerRefusalWords(kind, audience, "", "fr");
+      for (const pattern of NOT_FRENCH)
+        if (pattern.test(french))
+          throw new Error(`${pattern} dans : ${french}`);
+    }
+    expect(
+      providerRefusalWords(
+        "provider_down",
+        { provider: UNNAMED_PROVIDER, signIn: false, personal: false },
+        "",
+        "fr",
+      ),
+    ).toBe(
+      "Le fournisseur du modèle rencontre des difficultés en ce moment. Attendez quelques minutes, puis réessayez.",
+    );
+    expect(
+      providerRefusalWords(
+        "billing",
+        { provider: "OpenAI", signIn: false, personal: false },
+        "You have no credits remaining.",
+        "fr",
+      ),
+    ).toBe(
+      "OpenAI n'a pas répondu : le compte n'a plus de crédit ou a atteint sa limite de dépenses. Ajoutez du crédit ou relevez la limite chez OpenAI, puis réessayez. OpenAI a répondu : « You have no credits remaining. »",
+    );
+    expect(
+      providerRefusalWords(
+        "key",
+        { provider: UNNAMED_PROVIDER, signIn: true, personal: false },
+        "",
+        "fr",
+      ),
+    ).toBe(
+      "Le fournisseur du modèle n'a pas accepté votre connexion. Reconnectez-vous au fournisseur du modèle, puis renvoyez votre message.",
+    );
+  });
+
+  test("tout autre texte passe : un collègue IA qui échoue dans ses mots, une phrase retouchée", () => {
+    const down = providerRefusalWords(
+      "provider_down",
+      { provider: "OpenAI", signIn: false, personal: false },
+      "",
+    );
+    for (const text of [
+      "The model requested a tool that was not offered for this run.",
+      "AI SDK stream error",
+      `${down} Then call support.`,
+      down.replace("a few minutes", "an hour"),
+      // Le milieu de phrase ne suit pas le fournisseur de tête : ce n'est pas une phrase du serveur.
+      'OpenAI didn\'t answer: the account is out of credit or has reached its spending limit. Add credit or raise the limit with Anthropic, then try again. OpenAI said: "x"',
+      "",
+    ])
+      expect(providerRefusalForPerson(text, "fr")).toBeUndefined();
+  });
+});

@@ -313,7 +313,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * caractères coupés entre deux paquets réseau.
  *
  * `listener` entend chaque chunk JSON, normalisé, quand sa ligne est complète : avant que la ligne
- * reparte vers le client. Une erreur de l'écouteur ne touche pas le flux.
+ * reparte vers le client, mais après qu'elle a été écrite. Ni une erreur de l'écouteur, ni ce qu'il
+ * fait du chunk ne touchent le flux.
  */
 export function normalizeChatCompletionsStream(
   body: ReadableStream<Uint8Array>,
@@ -339,6 +340,9 @@ export function normalizeChatCompletionsStream(
       return line;
     }
     const changed = normalize(chunk);
+    // La ligne est écrite avant que l'écouteur ne reçoive le chunk : ce qu'il en fait, même s'il le
+    // modifie, ne change pas un octet de ce qui part vers le client (#322).
+    const out = changed ? `data: ${JSON.stringify(chunk)}` : line;
     if (listener) {
       try {
         listener(chunk);
@@ -346,7 +350,7 @@ export function normalizeChatCompletionsStream(
         // Écouter est un plus : le flux passe, quoi qu'il arrive à l'écouteur.
       }
     }
-    return changed ? `data: ${JSON.stringify(chunk)}` : line;
+    return out;
   };
 
   /** Les lignes entières de `pending`, réécrites ; le reste attend la suite. */

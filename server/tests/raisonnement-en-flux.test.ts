@@ -114,6 +114,8 @@ type Scenario = {
 };
 
 let scenario: Scenario | undefined;
+/** Le corps de chaque requête reçue par le faux fournisseur, dans l'ordre : ce qu'Escouade renvoie au modèle. */
+const requests: string[] = [];
 
 function gated(blocks: string[], gate: number): Scenario {
   let open = () => {};
@@ -144,7 +146,7 @@ const provider = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
-    await request.text();
+    requests.push(await request.text());
     const current = scenario;
     if (!current) return new Response("aucun scénario", { status: 500 });
     if (current.refusal)
@@ -190,6 +192,7 @@ const originalFetch = withoutChatCompletionsNormalizer(foundFetch);
 let uninstall: (() => void) | undefined;
 
 beforeEach(() => {
+  requests.length = 0;
   globalThis.fetch = originalFetch;
   for (const name of VARIABLES) delete process.env[name];
   process.env.OPENAI_BASE_URL = `http://127.0.0.1:${provider.port}/v1`;
@@ -402,11 +405,14 @@ describe("le client de l'AI SDK, enveloppé : le raisonnement avant la réponse 
       ),
       () => false,
     );
-    const strip = (list: Part[]) =>
-      list.filter(
-        (part) => part.type !== "response-metadata" && part.type !== "finish",
-      );
-    expect(strip(wrapped)).toEqual(strip(bare));
+    // Partie par partie, `response-metadata` et `finish` compris : l'usage et la fin du tour aussi
+    // sont ceux du client (#322).
+    expect(wrapped).toEqual(bare);
+    expect(wrapped.at(-1)).toMatchObject({
+      type: "finish",
+      finishReason: { unified: "stop" },
+      usage: { inputTokens: { total: 40 }, outputTokens: { total: 5 } },
+    });
   });
 
   test("le tour arrêté pendant le raisonnement : le flux finit sur l'erreur d'arrêt, et l'appel au fournisseur est coupé", async () => {
@@ -579,6 +585,38 @@ describe("ce qui est entendu en avance (#109)", () => {
       throw new Error("écouteur en panne");
     }, call);
     expect(again).toBe(text);
+  });
+
+  test("#322 un écouteur qui modifie le chunk reçu ne change pas un octet du flux", async () => {
+    // Le flux de Large : ses chunks de raisonnement sont réécrits, donc sérialisés par la normalisation.
+    const body = blocksOf("large-raisonnement-texte.sse").join("");
+    const fetchImpl = (async () =>
+      new Response(body, {
+        headers: { "content-type": "text/event-stream" },
+      })) as unknown as typeof fetch;
+    const normalized = withChatCompletionsNormalized(fetchImpl, {
+      OPENAI_BASE_URL: "https://mistral.test/v1",
+    });
+    const call = () =>
+      normalized("https://mistral.test/v1/chat/completions", {
+        method: "POST",
+        body: '{"stream":true}',
+      }).then((response) => response.text());
+    const untouched = await call();
+    let heard = 0;
+    const meddled = await listeningToChunks((chunk) => {
+      heard += 1;
+      const delta = (
+        chunk as { choices?: { delta?: Record<string, unknown> }[] }
+      ).choices?.[0]?.delta;
+      if (delta) {
+        delta.reasoning_content = "réécrit par l'écouteur";
+        delta.content = "réécrit par l'écouteur";
+      }
+    }, call);
+    expect(heard).toBe(8);
+    expect(meddled).toBe(untouched);
+    expect(meddled).not.toContain("réécrit par l'écouteur");
   });
 });
 
@@ -819,5 +857,147 @@ describe("un collègue IA intégré, par le runtime : le raisonnement en SSE ava
         .map((event) => event.delta)
         .join(""),
     ).toBe(ANSWER);
+  });
+
+  /** Un morceau de Chat Completions de Mistral, sans fin de tour. */
+  const morceau = (model: string, delta: Record<string, unknown>) =>
+    `data: ${JSON.stringify({
+      id: "322",
+      object: "chat.completion.chunk",
+      created: 1796383800,
+      model,
+      choices: [{ index: 0, delta, finish_reason: null }],
+    })}\n\n`;
+  const pense = (text: string) => ({
+    content: [{ type: "thinking", thinking: [{ type: "text", text }] }],
+  });
+  /** L'erreur que le fournisseur envoie dans le flux, d'un bloc avec les derniers morceaux. */
+  const SURCHARGE =
+    'data: {"error":{"message":"Service surchargé.","type":"server_error","param":null,"code":"503"}}\n\n';
+  /** Le faux fournisseur se tient là où serait une passerelle : la phrase ne peut pas le nommer. */
+  const EN_DIFFICULTE =
+    "Your model provider is having problems right now. Wait a few minutes, then try again.";
+
+  /** Un tour lancé comme l'app le lance, lu jusqu'au bout, passé par la vérification du client AG-UI. */
+  async function wholeTurn(modelId: string) {
+    const { next } = await turn(modelId);
+    return verified(await readUntil(next, () => false));
+  }
+
+  test("#322 Large : deux morceaux de raisonnement puis l'erreur, sans attente : les deux s'affichent, puis la phrase claire, une fois", async () => {
+    // Pas de verrou : les morceaux et l'erreur se suivent sans attente, comme dans un même paquet.
+    gated(
+      [
+        morceau(LARGE, { role: "assistant", content: "" }),
+        morceau(LARGE, pense("Premier morceau, ")),
+        morceau(LARGE, pense("dernier morceau.")),
+        SURCHARGE,
+      ],
+      99,
+    );
+    const events = await wholeTurn(LARGE);
+    expect(reasoningIn(events)).toBe("Premier morceau, dernier morceau.");
+    const failures = events.filter((event) => event.type === "RUN_ERROR");
+    expect(failures).toEqual([
+      expect.objectContaining({ message: EN_DIFFICULTE }),
+    ]);
+    expect(events.at(-1)).toBe(failures[0] as SseEvent);
+  });
+
+  test("#322 Small : deux morceaux de texte puis l'erreur, sans attente : le texte reste, puis la phrase claire, une fois", async () => {
+    const SMALL = "mistral-small-2603";
+    gated(
+      [
+        morceau(SMALL, { role: "assistant", content: "" }),
+        morceau(SMALL, { content: "Premier morceau, " }),
+        morceau(SMALL, { content: "dernier morceau." }),
+        SURCHARGE,
+      ],
+      99,
+    );
+    const events = await wholeTurn(SMALL);
+    expect(
+      events
+        .filter((event) => event.type === "TEXT_MESSAGE_CONTENT")
+        .map((event) => event.delta)
+        .join(""),
+    ).toBe("Premier morceau, dernier morceau.");
+    // Après du texte, le client de l'AI SDK rend l'erreur du fournisseur telle quelle, en objet, et le
+    // runtime l'écrit « AI SDK stream error: {…} » : la personne lit la phrase claire, pas ce JSON.
+    const failures = events.filter((event) => event.type === "RUN_ERROR");
+    expect(failures).toEqual([
+      expect.objectContaining({ message: EN_DIFFICULTE }),
+    ]);
+    expect(events.at(-1)).toBe(failures[0] as SseEvent);
+  });
+
+  /**
+   * #322, point 5 : ce qu'Escouade renvoie au modèle après un appel d'outil de GLM 5.4, qui raisonne
+   * avant chaque appel. La décision de la PR 276 (le raisonnement n'est pas renvoyé) est mesurée ici,
+   * contre le faux fournisseur : la requête suivante porte l'appel et son résultat, bien formés, et
+   * rien du raisonnement, ni son texte, ni bloc `thinking`, ni `reasoning_content`.
+   */
+  test("#322 GLM 5.4, la suite d'un appel d'outil : le modèle reçoit son appel et le résultat, sans le raisonnement", async () => {
+    gated(blocksOf("glm-raisonnement-outil.sse"), 99);
+    const { runtime, threadId, next } = await turn(GLM);
+    const first = await verified(await readUntil(next, () => false));
+    expect(reasoningIn(first)).toBe(GLM_REASONING);
+    // L'app renvoie la conversation telle qu'elle la tient : la question, le raisonnement, l'appel,
+    // puis son résultat, que le navigateur a obtenu.
+    const toolCall = {
+      id: "call_7f3a1c9e",
+      type: "function" as const,
+      function: {
+        name: "computer_navigate",
+        arguments: '{"url":"https://devis.exemple.fr/tableau"}',
+      },
+    };
+    gated(blocksOf("small-texte.sse"), 99);
+    const followUp = eventsOf(
+      await call(runtime, "run", threadId, [
+        { id: `q-${threadId}`, role: "user", content: "Quel devis ?" },
+        { id: `r-${threadId}`, role: "reasoning", content: GLM_REASONING },
+        {
+          id: `a-${threadId}`,
+          role: "assistant",
+          content: "",
+          toolCalls: [toolCall],
+        },
+        {
+          id: `t-${threadId}`,
+          role: "tool",
+          toolCallId: toolCall.id,
+          content: "Le tableau des devis est ouvert.",
+        },
+      ]),
+    );
+    const second = await verified(await readUntil(followUp, () => false));
+    expect(second.at(-1)).toMatchObject({ type: "RUN_FINISHED" });
+    expect(requests).toHaveLength(2);
+    const sent = JSON.parse(requests[1] ?? "{}") as {
+      messages: Record<string, unknown>[];
+    };
+    expect(sent.messages.map((message) => message.role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+      "tool",
+    ]);
+    expect(sent.messages[2]).toEqual({
+      role: "assistant",
+      content: null,
+      tool_calls: [toolCall],
+    });
+    expect(sent.messages[3]).toMatchObject({
+      role: "tool",
+      tool_call_id: toolCall.id,
+      content: "Le tableau des devis est ouvert.",
+    });
+    for (const absent of [
+      "La personne veut l'offre la moins chère",
+      '"type":"thinking"',
+      "reasoning_content",
+    ])
+      expect(requests[1]).not.toContain(absent);
   });
 });

@@ -18,28 +18,22 @@
  * else runs is told the same way as ours.
  */
 import type { BaseEvent } from "@ag-ui/client";
-import { Observable } from "rxjs";
 import {
-  BILLING,
-  billingMessage,
-  billingRefusal,
-  bodyMessage,
-  chain,
-} from "../model-billing";
+  providerRefusalWords,
+  type RefusalKind,
+  UNNAMED_PROVIDER,
+} from "@openbot/shared/provider-refusal";
+import { Observable } from "rxjs";
 import { currentEdition } from "../edition";
+import { BILLING, billingRefusal, bodyMessage, chain } from "../model-billing";
 import { isModelUnavailableMessage } from "../model-rejection";
 
-/** What went wrong, as far as a person needs to know. */
-export type RefusalKind =
-  | "key"
-  | "billing"
-  | "rate_limit"
-  | "model"
-  | "too_many_tools"
-  | "too_long"
-  | "too_large"
-  | "provider_down"
-  | "other";
+/**
+ * What went wrong, as far as a person needs to know. The sentences are written in `shared`, in both
+ * of the interface's languages (#322): the server sends the English one, the interface says it in
+ * the person's language.
+ */
+export type { RefusalKind };
 
 export type Refusal = {
   kind: RefusalKind;
@@ -133,17 +127,54 @@ function kindOf(text: string, status: number | undefined): RefusalKind {
 }
 
 /**
+ * Escouade (#322) : l'erreur que le fournisseur envoie dans le flux après le premier texte. Le client
+ * de l'AI SDK (`@ai-sdk/openai`, Chat Completions) la rend telle qu'elle est arrivée, un objet et non
+ * une `Error`, et le runtime CopilotKit en fait le RUN_ERROR `AI SDK stream error: <la partie en
+ * JSON>`, puis lève une erreur qui ne dit plus rien (« AI SDK stream error »). Ce RUN_ERROR était
+ * perdu avant #322 ; gardé, il montrait ce JSON à la personne.
+ */
+const STREAM_ERROR = /^AI SDK stream error: (\{[\s\S]*\})$/;
+
+function streamErrorRefusal(text: string): Refusal | undefined {
+  const json = text.trim().match(STREAM_ERROR)?.[1];
+  if (json === undefined) return undefined;
+  let part: unknown;
+  try {
+    part = JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+  const error =
+    part && typeof part === "object"
+      ? (part as { error?: unknown }).error
+      : undefined;
+  if (!error || typeof error !== "object") return undefined;
+  const { message, type, code, status } = error as Record<string, unknown>;
+  const said = typeof message === "string" ? message : JSON.stringify(error);
+  const number = Number(status ?? code);
+  const known = number >= 400 && number <= 599 ? number : undefined;
+  return {
+    kind: kindOf(`${said} ${String(type ?? "")} ${String(code ?? "")}`, known),
+    ...(known ? { status: known } : {}),
+    said,
+  };
+}
+
+/**
  * The refusal in a harness's RUN_ERROR, or undefined when the text is not a provider's refusal.
  *
  * A refusal is known by a status in the SDK's spelling, by a code a harness of ours sets, or by one
  * of the providers' own sentences. The words then say which kind. Nothing else is taken for one: a
- * Bot that fails in its own words keeps them.
+ * Bot that fails in its own words keeps them. A built-in Bot's RUN_ERROR for an error the provider
+ * sent mid-stream is one too (`streamErrorRefusal`).
  */
 export function readRefusalText(
   text: string,
   code?: string,
 ): Refusal | undefined {
   if (code === MODEL_BILLING) return undefined;
+  const midStream = streamErrorRefusal(text);
+  if (midStream) return midStream;
   const status = statusIn(text);
   if (code === MODEL_AUTH_REQUIRED)
     return { kind: "key", ...(status ? { status } : {}), said: text };
@@ -205,38 +236,21 @@ export function providerFromText(text: string): string | undefined {
   return undefined;
 }
 
-/** The sentence a person reads: what happened, with whom, and the one thing to do. */
+/**
+ * The sentence a person reads: what happened, with whom, and the one thing to do. In English, as
+ * every surface receives it; the interface says it in the person's language
+ * (`shared/provider-refusal.ts`).
+ */
 export function refusalSentence(
   refusal: Refusal,
   { provider, signIn }: RefusingProvider,
 ): string {
-  const who =
-    provider === "Your model provider" ? "your model provider" : provider;
-  switch (refusal.kind) {
-    case "key":
-      return signIn
-        ? `${provider} didn't accept your sign-in. Sign in to ${who} again, then resend your message.`
-        : `${provider} didn't accept the API key. Check that it's set, correct and still active, then try again.`;
-    case "billing":
-      return billingMessage(provider, refusal.said);
-    case "rate_limit":
-      return `${provider} is limiting how many requests this account can send. Wait a minute, then try again.`;
-    case "model":
-      return `${provider} doesn't offer the model this Bot uses, or this account can't use it. Choose another model, then try again.`;
-    case "too_many_tools":
-      return `${provider} turned down the request because this Bot has more tools than the model accepts. Remove some of this Bot's apps, then try again.`;
-    case "too_long":
-      return `${provider} turned down the request because this conversation is too long for the model. Start a new conversation, then try again.`;
-    case "too_large":
-      return `${provider} turned down the request because it was too large. Remove some attachments or start a new conversation, then try again.`;
-    case "provider_down":
-      return `${provider} is having problems right now. Wait a few minutes, then try again.`;
-    case "other":
-      // The personal edition has no admin to ask: the one person there can choose the model.
-      return currentEdition() === "personal"
-        ? `${provider} turned down the request. Try again, or choose another model if it keeps happening.`
-        : `${provider} turned down the request. Try again, or ask an admin if it keeps happening.`;
-  }
+  return providerRefusalWords(
+    refusal.kind,
+    // The personal edition has no admin to ask: the one person there can choose the model.
+    { provider, signIn, personal: currentEdition() === "personal" },
+    refusal.said,
+  );
 }
 
 export class ModelRefusedError extends Error {
@@ -284,7 +298,7 @@ export function sayingProviderRefusals(
 ): Observable<BaseEvent> {
   const providerFor = (raw: string): RefusingProvider =>
     who ?? {
-      provider: providerFromText(raw) ?? "Your model provider",
+      provider: providerFromText(raw) ?? UNNAMED_PROVIDER,
       signIn: false,
     };
   const fromText = (event: BaseEvent): BaseEvent => {

@@ -3,6 +3,7 @@
 
 import { outcomeForPerson as outcomeIn } from "@openbot/shared/approval-outcomes";
 import { invalidToolCallForPerson as invalidIn } from "@openbot/shared/invalid-tool-call";
+import { providerRefusalForPerson as refusalIn } from "@openbot/shared/provider-refusal";
 import type { MemorySource } from "@/lib/memory";
 import { locale } from "./index";
 
@@ -144,6 +145,16 @@ export function invalidToolCallForPerson(
   toolName?: string,
 ): { sentence: string; detail: string } | undefined {
   return invalidIn(text, locale(), toolName);
+}
+
+/**
+ * Escouade (#322) : le refus du fournisseur du modèle qui termine un tour (clé refusée, plus de
+ * crédit, trop de demandes, fournisseur en difficulté…), dans la langue de l'interface. Le serveur
+ * l'écrit en anglais dans le RUN_ERROR ; undefined pour tout autre texte. Voir
+ * `shared/provider-refusal.ts`.
+ */
+export function providerRefusalForPerson(text: string): string | undefined {
+  return refusalIn(text, locale());
 }
 
 /** Les états qu'écrit `server/src/activity/activity.ts`. */

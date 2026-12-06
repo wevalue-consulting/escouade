@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import type { RunAgentInput } from "@ag-ui/client";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
 import { createAgentFetch } from "../src/agents/endpoint";
+import { readRefusalText } from "../src/agents/provider-refusal";
 import { loadConfig } from "../src/config";
 import {
   mountCopilotRuntime,
@@ -566,3 +567,39 @@ test("a refusal with no particular reason says what the person can do, in each e
     setEdition(before);
   }
 }, 30_000);
+
+/*
+ * Escouade (#322) : une erreur que le fournisseur envoie dans le flux après du texte. Le client de
+ * l'AI SDK la rend en objet, et le runtime en fait « AI SDK stream error: <la partie en JSON> ». Le
+ * tour entier, par le runtime, est dans `raisonnement-en-flux.test.ts`.
+ */
+test("an error the provider sent mid-stream, as the runtime writes it, is a refusal of its kind", () => {
+  const written = (error: unknown) =>
+    `AI SDK stream error: ${JSON.stringify({ type: "error", error })}`;
+  expect(
+    readRefusalText(
+      written({
+        message: "Service surchargé.",
+        type: "server_error",
+        param: null,
+        code: "503",
+      }),
+    ),
+  ).toEqual({ kind: "provider_down", status: 503, said: "Service surchargé." });
+  expect(
+    readRefusalText(
+      written({
+        message: "Requests rate limit exceeded",
+        type: "rate_limited",
+        code: "1300",
+      }),
+    ),
+  ).toEqual({ kind: "rate_limit", said: "Requests rate limit exceeded" });
+  // Ce que le runtime lève ensuite ne dit plus rien ; un JSON illisible ou sans objet d'erreur non plus.
+  for (const text of [
+    "AI SDK stream error",
+    "AI SDK stream error: {pas du JSON",
+    written("texte seul"),
+  ])
+    expect(readRefusalText(text)).toBeUndefined();
+});

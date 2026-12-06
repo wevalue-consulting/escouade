@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setLocale } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
 import { stoppedReason } from "../src/lib/copilot/stopped-turn";
 
@@ -107,5 +108,40 @@ describe("the reason a turn ended", () => {
     expect(stoppedReason(new Error("HTTP 502: Bad Gateway"))).toBe(
       "HTTP 502: Bad Gateway",
     );
+  });
+});
+
+/*
+ * Escouade (#322) : le refus du fournisseur du modèle qui termine un tour. Le serveur l'écrit en
+ * anglais dans le RUN_ERROR (`server/src/agents/provider-refusal.ts`) ; l'interface en français le
+ * dit en français, l'interface en anglais tel quel. Une phrase inconnue passe toujours telle quelle.
+ */
+describe("le refus du fournisseur, dans la langue de l'interface (#322)", () => {
+  const DOWN =
+    "Your model provider is having problems right now. Wait a few minutes, then try again.";
+  const BILLING =
+    'OpenAI didn\'t answer: the account is out of credit or has reached its spending limit. Add credit or raise the limit with OpenAI, then try again. OpenAI said: "You have no credits remaining."';
+
+  afterEach(() => setLocale("en"));
+
+  test("en français, le RUN_ERROR du serveur se lit en français, qu'il arrive en texte ou en erreur", () => {
+    setLocale("fr");
+    const down =
+      "Le fournisseur du modèle rencontre des difficultés en ce moment. Attendez quelques minutes, puis réessayez.";
+    expect(stoppedReason(DOWN)).toBe(down);
+    expect(stoppedReason(new Error(DOWN))).toBe(down);
+    expect(stoppedReason(BILLING)).toBe(
+      "OpenAI n'a pas répondu : le compte n'a plus de crédit ou a atteint sa limite de dépenses. Ajoutez du crédit ou relevez la limite chez OpenAI, puis réessayez. OpenAI a répondu : « You have no credits remaining. »",
+    );
+    // Le texte d'un collègue IA qui échoue dans ses propres mots n'est pas traduit.
+    expect(stoppedReason("The endpoint refused the connection")).toBe(
+      "The endpoint refused the connection",
+    );
+  });
+
+  test("en anglais, la phrase du serveur reste mot pour mot", () => {
+    setLocale("en");
+    expect(stoppedReason(DOWN)).toBe(DOWN);
+    expect(stoppedReason(BILLING)).toBe(BILLING);
   });
 });

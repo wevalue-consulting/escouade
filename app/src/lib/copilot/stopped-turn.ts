@@ -1,6 +1,7 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
 import { useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
+import { providerRefusalForPerson } from "@/lib/i18n/server-words";
 import { PRODUCT } from "@/lib/product-name";
 
 /**
@@ -33,6 +34,9 @@ export function stoppedReason(reported: unknown): string {
         : "";
   const refused = serverRefusal(reported, said);
   if (refused) return refused;
+  // Escouade (#322) : le refus du fournisseur du modèle, écrit en anglais par le serveur.
+  const provider = providerRefusalForPerson(said);
+  if (provider) return provider;
   const unreachable = backEndUnreachable(said);
   if (unreachable) return unreachable;
   return (
