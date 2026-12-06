@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/client";
 import { z } from "zod";
+import { DEFAULT_ACTION_KIND_POLICY } from "@openbot/shared/standing-rule";
 import type { AuditInitiator } from "../audit";
 import { alwaysAsks } from "./always-ask";
 import { outsideContentAsks } from "./outside-content";
@@ -198,7 +199,10 @@ export const KIND_PHRASES: Record<ActionKind, string> = {
   security_settings: "Changing security, sharing or access settings",
 };
 
-/** Why a kind asks, on its card, while it is open: the person can allow it from there. */
+/**
+ * Why a kind asks, on its card, once the admin opened it (« Les membres choisissent ») : the person
+ * can allow it from there. Closed, as it is by default, the card reads `closedReason` instead.
+ */
 const askReason = (kind: ActionKind) => `${KIND_PHRASES[kind]} asks you first.`;
 
 /**
@@ -218,8 +222,8 @@ const TYPED_CREDENTIAL =
  * reading a checkout page is not paying. Deliberately broad; a false ask costs the person one click,
  * a missed one costs them their account or their money.
  *
- * Each asks, open by default as every kind is (see {@link decideAction}), except a credential typed
- * on a website ({@link TYPED_CREDENTIAL}).
+ * Each asks every time by default, as every kind does (Escouade, #177, see {@link closedKind}),
+ * except a credential typed on a website ({@link TYPED_CREDENTIAL}).
  */
 const SAFETY_REQUIREMENTS: readonly {
   id: ActionKind;
@@ -277,12 +281,14 @@ const SAFETY_REQUIREMENTS: readonly {
 
 /**
  * Consequential actions: deleting, sending to other people, sharing and publishing. Each one asks in
- * every edition, whatever the person's "Ask before making changes" says. OPEN BY DEFAULT: the person
- * can allow it once, for the conversation, or always, and an admin can close each kind so it asks
- * every time or is left to the person (see {@link decideAction} and `offersStandingRule`).
+ * every edition, whatever the person's "Ask before making changes" says.
  *
- * This reverses #998, which made these ask every time with Allow once and Deny only. OpenBot opens
- * things by default, and closing them is the organisation's call.
+ * Escouade (#177) : FERMÉES PAR DÉFAUT. Sans réglage de l'administrateur, chacune demande à chaque
+ * fois, et la carte n'offre que « Autoriser une fois » et « Refuser » (`closedKind`,
+ * `offersStandingRule`). L'administrateur rouvre une catégorie (« Les membres choisissent ») : la
+ * personne peut alors l'autoriser une fois, pour la conversation, ou toujours ; ou il la laisse à la
+ * personne. L'amont avait ouvert ces catégories (il revenait sur son #998) pour éviter la fatigue des
+ * validations dans Slack ; la spec 08 les referme, comme le demande le guide du RSSI.
  *
  * Matched only on what the action is called (see {@link actionName}), never on what it carries.
  * A tool name holds the verb anywhere ("GOOGLEDRIVE_DELETE_FILE"). A button holds it first
@@ -900,27 +906,43 @@ export async function reviewAction(input: {
   }
 }
 
-/** Why a kind the admin closed asks every time, or is left to the person. */
-const closedReason = (kind: ActionKind, to: "ask" | "hand_off") =>
-  to === "ask"
-    ? `${KIND_PHRASES[kind]} asks you every time. Your admin set this.`
-    : `${KIND_PHRASES[kind]} is yours to do. Your admin set this.`;
+/**
+ * Why a kind asks every time, or is left to the person: because the admin set it so, or, for
+ * asking, because nobody opened it (Escouade, #177).
+ */
+const closedReason = (
+  kind: ActionKind,
+  to: "ask" | "hand_off",
+  byAdmin: boolean,
+) =>
+  to === "hand_off"
+    ? `${KIND_PHRASES[kind]} is yours to do. Your admin set this.`
+    : byAdmin
+      ? `${KIND_PHRASES[kind]} asks you every time. Your admin set this.`
+      : `${KIND_PHRASES[kind]} asks you every time.`;
 
 /**
  * A kind of action, as the admin set it (`actionKinds` in the team settings): handed to the person,
- * asked every time, or undefined while it is open and the rules below decide it.
+ * asked every time, or undefined while the admin opened it and the rules below decide it.
+ *
+ * Escouade (#177) : sans réglage de l'administrateur, une catégorie vaut « Demander à chaque fois »
+ * (`DEFAULT_ACTION_KIND_POLICY`) : la carte est fermée, et le serveur refuse « Pour cette
+ * conversation » et « Toujours ici » (`offersStandingRule`). Le défaut est lu ici, jamais écrit :
+ * l'administrateur rouvre une catégorie à l'écran par « Les membres choisissent » (`open`). Spec 08,
+ * §3. Une règle « L'agent le fait lui-même » passe avant ce « Demander » (`decideLayers`).
  */
 export function closedKind(
   kind: ActionKind,
   actionKinds: Partial<Record<ActionKind, ActionKindPolicy>> | undefined,
 ): ApprovalPolicyOutcome | undefined {
-  const set = actionKinds?.[kind] ?? "open";
+  const chosen = actionKinds?.[kind];
+  const set = chosen ?? DEFAULT_ACTION_KIND_POLICY;
   if (set === "hand_off")
     return {
       behaviour: "hand_off",
       source: "safety",
       kind,
-      reason: closedReason(kind, "hand_off"),
+      reason: closedReason(kind, "hand_off", true),
     };
   if (set === "ask")
     return {
@@ -928,7 +950,7 @@ export function closedKind(
       source: "safety",
       kind,
       closed: true,
-      reason: closedReason(kind, "ask"),
+      reason: closedReason(kind, "ask", chosen !== undefined),
     };
   return undefined;
 }
@@ -1010,14 +1032,15 @@ export function personalRuleBeating(
  * The whole decision, layer by layer.
  *
  * 1. A kind of action OpenBot recognises (`safetyRequirement`): a credential typed on a website is
- *    handed to the person, and a kind the admin closed asks every time or is handed to the person
- *    (`closedKind`). Nothing below changes either.
+ *    handed to the person, and a kind asks every time (by default, or as the admin set it) or is
+ *    handed to the person (`closedKind`). Nothing below changes either, except that a rule that
+ *    hands the action to the person beats "ask every time" (Escouade, #177).
  * 2. The strictest rule: the admin's, the person's, and the person's "Allow for this conversation"
  *    answers in this conversation (`conversationGrant`). For a kind, only an allow saved from that
  *    kind's card reaches it (`reachesKind`); a team rule that asks or hands off always does.
  * 3. The reviewer, where it applies.
- * 4. A kind still open with nothing allowing it asks, with every answer offered. Otherwise the
- *    person's own "ask before making changes" default.
+ * 4. A kind the admin opened, with nothing allowing it, asks with every answer offered. Otherwise
+ *    the person's own "ask before making changes" default.
  *
  * Escouade (#132) : une carte que demande une règle d'équipe est fermée (`closed`), quelle que soit
  * la couche qui demande (la règle elle-même, la relecture automatique ou la catégorie qu'elle
@@ -1088,10 +1111,6 @@ async function decideLayers(input: {
       ? { ...outcome, reason: `${outcome.reason} ${outside.reason}` }
       : outcome;
   };
-  if (safety) {
-    const closed = closedKind(safety.id, input.actionKinds);
-    if (closed) return naming(closed);
-  }
   /*
    * A personal rule and a conversation answer are both the person's own standing answers, so a
    * workspace that switched personal rules off switches both off.
@@ -1108,20 +1127,40 @@ async function decideLayers(input: {
   const kind = safety?.id;
   const matched = ruleFor(kind);
   const kindOf = kind ? { kind } : {};
+  const handedOff =
+    matched?.rule.behaviour === "hand_off"
+      ? ({
+          behaviour: "hand_off",
+          source: matched.layer === "team_rule" ? "team_rule" : "personal_rule",
+          ruleId: matched.rule.id,
+          reason: "A rule hands this kind of action to the person.",
+          ...kindOf,
+        } satisfies ApprovalPolicyOutcome)
+      : undefined;
+  if (safety) {
+    const closed = closedKind(safety.id, input.actionKinds);
+    /*
+     * Escouade (#177) : une règle « L'agent le fait lui-même », d'équipe ou personnelle, qui vise
+     * l'action passe avant le « Demander à chaque fois » de sa catégorie, qu'il vienne du défaut ou
+     * de l'administrateur : elle est plus stricte (`RANK`), et elle atteint toute catégorie
+     * (`reachesKind`). Une règle qui autorise n'y change rien : elle reste sans effet sous
+     * « Demander ». Décision : question 1 de la spec 08, (b) ; le cas d'un « Demander » choisi par
+     * l'administrateur est tranché dans le même sens par #177 (guide de l'administrateur).
+     */
+    if (closed?.behaviour === "ask" && handedOff) return handedOff;
+    // Une action qui demande à chaque fois garde sa propre phrase sous ce « Demander » : elle dit
+    // mieux pourquoi (l'invitation part dès la création). Voir `always-ask.ts`.
+    if (closed?.behaviour === "ask")
+      return naming(alwaysAsks(candidate) ?? closed);
+    if (closed) return naming(closed);
+  }
   const rule = matched
     ? {
         ruleId: matched.rule.id,
         source: matched.layer,
       }
     : undefined;
-  if (matched?.rule.behaviour === "hand_off")
-    return {
-      behaviour: "hand_off",
-      source: matched.layer === "team_rule" ? "team_rule" : "personal_rule",
-      ruleId: matched.rule.id,
-      reason: "A rule hands this kind of action to the person.",
-      ...kindOf,
-    };
+  if (handedOff) return handedOff;
   /*
    * Une action qui demande à chaque fois (l'invitation Microsoft 365) : après ce qui est plus strict,
    * avant tout ce qui pourrait l'autoriser. Voir `always-ask.ts`.
@@ -1167,8 +1206,9 @@ async function decideLayers(input: {
   /*
    * The reviewer's own safety classification, on top of the keyword match above. It can only make
    * the action ask (or what the admin set for the kind): a reviewer that says "none" or cannot be
-   * reached leaves the keyword result standing. Open, it asks unless an allow saved from that kind's
-   * card covers it.
+   * reached leaves the keyword result standing. By default it asks every time (`closedKind`); opened
+   * by the admin, it asks unless an allow saved from that kind's card covers it. A rule that hands
+   * the action to the person has already decided above.
    */
   const category = review?.safety;
   if (
@@ -1256,7 +1296,7 @@ async function decideLayers(input: {
       ...(review ? { review } : {}),
       ...kindOf,
     };
-  // A kind, open, that nothing allows: it asks, and the card offers every answer.
+  // A kind the admin opened, that nothing allows: it asks, and the card offers every answer.
   if (safety)
     return {
       behaviour: "ask",

@@ -310,11 +310,11 @@ test("with personal rules switched off by the team, they are shown as not applyi
   expect(view.queryByText(/, or always/)).toBeNull();
 });
 
-test("with personal rules on, what always asks offers the three answers", async () => {
+test("with personal rules on, what always asks says it asks every time unless the admin opened it (#177)", async () => {
   const view = draw(<ApprovalSettings />);
   expect(
     await view.findByText(
-      /You can allow each one once, for a conversation, or always\./,
+      /By default, they ask every time\. If your admin allows it, you can also allow one for a conversation, or always\./,
     ),
   ).toBeTruthy();
   expect(view.queryByText(/once, or deny it/)).toBeNull();
@@ -542,7 +542,7 @@ test.each(["team", "personal"] as const)(
     await view.findByText("Rules for every Bot");
     const said = view.container.textContent ?? "";
     for (const sentence of [
-      "Bots ask for your approval before deleting, sending, sharing, posting, or paying in your apps or on websites. You can allow each one once, for a conversation, or always.",
+      "Bots ask for your approval before deleting, sending, sharing, posting, or paying in your apps or on websites. By default, they ask every time. If your admin allows it, you can also allow one for a conversation, or always.",
       "They also ask before every edit or command in a folder on your own computer.",
       "Bots leave changing a password on a website for you to do yourself.",
       "Bots can create, edit, and delete files in their own workspace without asking, unless your settings or rules say so.",

@@ -190,13 +190,15 @@ test("an administrator adds a team rule for every Bot", async () => {
   );
 });
 
-test("with personal rules on, Members choose is said to offer once, for a conversation, or always", async () => {
+test("with personal rules on, each kind is said to ask every time by default, and Members choose to add a conversation or always", async () => {
+  // Escouade (#177) : « Demander à chaque fois » est le défaut, et l'écran le dit.
   const view = draw();
   expect(
     await view.findByText(
-      /With Members choose, a member can allow one once, for a conversation, or always\./,
+      /By default, each asks every time: the card leaves only Allow once and Deny\. With Members choose, a member can also allow one for a conversation, or always\./,
     ),
   ).toBeTruthy();
+  expect(view.getAllByText("Ask every time (default)").length).toBeGreaterThan(0);
 });
 
 test("with personal rules off, Members choose is said to leave only Allow once and Deny", async () => {

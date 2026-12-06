@@ -161,8 +161,8 @@ function ReviewerGuidancePage() {
                   <IconShieldLock className="mt-0.5 size-4 shrink-0" />
                   <span>
                     {t(
-                      "La sécurité intégrée passe toujours en premier. Supprimer, envoyer, partager, publier, payer et modifier les paramètres d'un compte demandent d'abord une validation. Les membres peuvent autoriser chaque action une fois, pour une conversation ou toujours, sauf si vous imposez de demander à chaque fois ou désactivez les règles personnelles. Changer un mot de passe sur un site est toujours laissé à l'agent. Les consignes n'y changent rien.",
-                      "Built-in safety always comes first. Deleting, sending, sharing, posting, paying and changing account settings ask first. Members can allow each once, for a conversation, or always, unless you set it to ask every time or turn off personal rules. Changing a password on a website is always left to the person. Guidance can't change that.",
+                      "La sécurité intégrée passe toujours en premier. Supprimer, envoyer, partager, publier, payer et modifier les paramètres d'un compte demandent d'abord une validation. Par défaut, chaque action demande à chaque fois, et les membres ne peuvent l'autoriser qu'une fois, sauf si vous laissez les membres choisir et gardez les règles personnelles activées. Changer un mot de passe sur un site est toujours laissé à l'agent. Les consignes n'y changent rien.",
+                      "Built-in safety always comes first. Deleting, sending, sharing, posting, paying and changing account settings ask first. By default, each asks every time and members can only allow it once, unless you let members choose and keep personal rules on. Changing a password on a website is always left to the person. Guidance can't change that.",
                     )}
                   </span>
                 </p>

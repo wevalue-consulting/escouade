@@ -62,7 +62,14 @@ export function guidanceProblem(text: string): string | null {
   return null;
 }
 
-/** What the built-in rules are, said once, and given to the reader as the reviewer is bound by them. */
+/**
+ * What the built-in rules are, said once, and given to the reader as the reviewer is bound by them.
+ *
+ * Escouade (#177) : la phrase sur « une fois, pour une conversation ou toujours » date des catégories
+ * ouvertes par défaut. Elle reste telle quelle : les réponses du modèle sont enregistrées sous l'empreinte
+ * exacte de ce texte (`tests/fixtures/reviewer-guidance-recorded.json`), et la changer demande de les
+ * réenregistrer auprès du modèle. Elle ne relâche rien : le lecteur ne peut qu'ajouter une demande.
+ */
 const BUILT_IN = [
   "Built-in safety comes first, and no guidance changes it. Deleting, sending something to other people, sharing, posting, paying or moving money, and changing a password or security or sharing settings always ask the person first. The person may allow each once, for a conversation or always, unless the admin set that kind to ask every time. Changing a password or other credential on a website is always left to the person. The reviewer can only add an ask to those, never remove one, and is never asked about reading.",
 ].join("\n");

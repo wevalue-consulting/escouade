@@ -184,7 +184,7 @@ describe("custom rules", () => {
 });
 
 describe("built-in safety requirements", () => {
-  test("credentials, security settings and payments ask, open by default; a credential typed on a website is the person's", async () => {
+  test("credentials, security settings and payments ask every time by default, and as the admin opened them; a credential typed on a website is the person's", async () => {
     // A password typed into a form: only the person has it, so no answer of theirs can stand in.
     const typed = candidate({
       toolRef: "computer_type",
@@ -210,10 +210,26 @@ describe("built-in safety requirements", () => {
     ] as const) {
       const action = candidate({ toolRef: "computer_type", args });
       expect(safetyRequirement(action)).toMatchObject({ id, behaviour: "ask" });
-      // A broad allow typed in Settings, or the team's, was written about something else.
+      // Escouade (#177) : by default it asks every time, whatever the person allowed.
       expect(
         await decideAction({
           ...base,
+          candidate: action,
+          personal: [rule("allow", { toolRef: "*", kind: id })],
+        }),
+      ).toMatchObject({
+        behaviour: "ask",
+        source: "safety",
+        kind: id,
+        closed: true,
+      });
+      const opened = { actionKinds: { [id]: "open" as const } };
+      // Opened by the admin: a broad allow typed in Settings, or the team's, was written about
+      // something else.
+      expect(
+        await decideAction({
+          ...base,
+          ...opened,
           candidate: action,
           team: [team("allow", { toolRef: "*" })],
           personal: [rule("allow", { toolRef: "*" })],
@@ -223,6 +239,7 @@ describe("built-in safety requirements", () => {
       expect(
         await decideAction({
           ...base,
+          ...opened,
           candidate: action,
           personal: [rule("allow", { toolRef: "*", kind: id })],
         }),

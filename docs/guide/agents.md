@@ -263,25 +263,31 @@ mot de passe ou des paramètres de sécurité, écrire dans un outil comme Grist
 | **Toujours ici** | Il refait la même action partout, sans redemander. La règle est enregistrée pour ce collègue IA : vous pouvez la retirer sur sa page, dans **Règles de validation**. |
 | **Refuser** | Il ne le fait pas, et sait que vous avez dit non. |
 
-Votre administrateur peut retirer certains choix : pour les envois, par exemple, il peut imposer
-« Autoriser une fois » à chaque fois. Une règle de l'équipe qui demande avant une action fait de
-même : elle l'emporte sur vos propres autorisations, donc la carte n'offre que **Autoriser une
-fois** et **Refuser**. C'est aussi le cas d'une règle de l'équipe qui ne laisse agir le collègue IA
-que si vous le lui avez demandé, quand Escouade ne trouve pas cette action dans votre demande. Pour
-une action sensible (envoyer à d'autres personnes, supprimer, partager, publier, payer, modifier un
-mot de passe ou un autre identifiant, changer des paramètres de sécurité et d'accès), cette règle ne
-retire aucun choix. Vos propres règles comptent de même, tant qu'elles existent. Une règle qui
-demande avant une action ne laisse que ces deux choix, action sensible comprise. Une règle qui
-n'agit que si vous l'avez demandé les laisse seuls quand votre demande ne parle pas de l'action,
-sauf pour une action sensible. Pour autoriser durablement, changez ou retirez la règle. Une règle
-qui vaut pour tous vos collègues IA est dans **Paramètres → Validations** ; une règle qui ne vise
-qu'un collègue IA, comme celle d'un **Toujours ici**, est sur la page de ce collègue IA, dans
-**Règles de validation**. La carte suivante retrouvera ses quatre choix. Si votre administration a
-désactivé les règles personnelles, vos cartes n'offrent que ces deux choix ; c'est aussi toujours le
-cas de celle qui demande avant de partager avec d'autres une information de vos conversations
-privées (voir plus bas). Depuis Slack ou Teams, une carte limitée à ces deux choix, par une règle ou
-par ce réglage, n'arrive que si elle montre toute l'action ; sinon, un message vous renvoie à
-Escouade, où vous décidez.
+**Une action sensible demande à chaque fois.** Par défaut, sa carte n'offre que **Autoriser une
+fois** et **Refuser** : ni **Pour cette conversation**, ni **Toujours ici**. Votre administrateur
+peut rouvrir une catégorie (les envois, par exemple) : sa carte retrouve alors ses quatre choix. Un
+« Toujours ici » ou un « Pour cette conversation » que vous aviez donné pour une catégorie avant
+qu'elle ne demande à chaque fois ne s'applique plus ; il reprend effet si l'administrateur la
+rouvre. Une règle « L'agent le fait lui-même », la vôtre ou celle de l'équipe, garde son effet : le
+collègue IA vous laisse faire l'action vous-même.
+
+Ailleurs, et dans une catégorie rouverte, d'autres règles retirent les deux choix durables. Une
+règle de l'équipe qui demande avant une action l'emporte sur vos propres autorisations, donc la carte
+n'offre que **Autoriser une fois** et **Refuser**. C'est aussi le cas d'une règle de l'équipe qui ne
+laisse agir le collègue IA que si vous le lui avez demandé, quand Escouade ne trouve pas cette action
+dans votre demande ; dans une catégorie sensible rouverte, cette règle ne retire aucun choix. Vos
+propres règles comptent de même, tant qu'elles existent. Une règle qui demande avant une action ne
+laisse que ces deux choix, action sensible comprise. Une règle qui n'agit que si vous l'avez demandé
+les laisse seuls quand votre demande ne parle pas de l'action, sauf pour une action sensible. Pour
+autoriser durablement, changez ou retirez la règle. Une règle qui vaut pour tous vos collègues IA est
+dans **Paramètres → Validations** ; une règle qui ne vise qu'un collègue IA, comme celle d'un
+**Toujours ici**, est sur la page de ce collègue IA, dans **Règles de validation**. La carte suivante
+retrouvera ses quatre choix, si sa catégorie n'est pas fermée. Si votre administration a désactivé
+les règles personnelles, vos cartes n'offrent que ces deux choix ; c'est aussi toujours le cas de
+celle qui demande avant de partager avec d'autres une information de vos conversations privées (voir
+plus bas). Depuis Slack ou Teams, une carte limitée à ces deux choix, par une règle ou par ce
+réglage, n'arrive que si elle montre toute l'action ; sinon, un message vous renvoie à Escouade, où
+vous décidez.
 Chaque action reste inscrite au registre, quelle que soit votre réponse.
 
 Avant de partager avec d'autres personnes une information tirée de votre conversation privée ou de sa
@@ -292,9 +298,9 @@ avez désactivé les validations. La carte montre ce qui serait partagé, à qui
 
 Un envoi par une application connectée qu'Escouade reconnaît comme un envoi (un message posté par
 l'application Slack, un courriel) ne passe pas par cette carte : il suit la carte **Envoyer à
-d'autres personnes**, qui offre ses quatre choix, sauf si votre administrateur l'a réglée sur
-**Demander à chaque fois** ou a désactivé les règles personnelles. Un **Toujours ici** sur cette carte vaut pour tous les envois de cet
-outil, extraits de mémoire compris.
+d'autres personnes**, qui demande à chaque fois par défaut. Si votre administrateur a rouvert les
+envois et n'a pas désactivé les règles personnelles, elle offre ses quatre choix, et un **Toujours
+ici** sur cette carte vaut pour tous les envois de cet outil, extraits de mémoire compris.
 
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
 ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer

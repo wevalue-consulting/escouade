@@ -1,3 +1,4 @@
+import { DEFAULT_ACTION_KIND_POLICY } from "@openbot/shared/standing-rule";
 import {
   IconChecklist,
   IconChevronRight,
@@ -88,10 +89,13 @@ const ACTION_KIND_ROWS: {
   },
 ];
 
-/** What members can do about one kind of action. Open unless the admin closes it. */
+/**
+ * What members can do about one kind of action. Escouade (#177) : « Demander à chaque fois » tant que
+ * l'administrateur n'a rien choisi (`DEFAULT_ACTION_KIND_POLICY`), et l'écran le dit.
+ */
 const ACTION_KIND_LABELS: Record<ActionKindPolicy, string> = {
   open: t("Les membres choisissent", "Members choose"),
-  ask: t("Demander à chaque fois", "Ask every time"),
+  ask: t("Demander à chaque fois (par défaut)", "Ask every time (default)"),
   hand_off: t("Les membres le font eux-mêmes", "Members do it themselves"),
 };
 
@@ -254,8 +258,8 @@ export function TeamApprovalSettings() {
              */
             settings.customRulesEnabled
               ? t(
-                  "Les collègues IA demandent avant ces actions. Avec « Les membres choisissent », un membre peut autoriser une fois, pour une conversation, ou toujours. « Demander à chaque fois » ne laisse que « Autoriser une fois » et « Refuser ».",
-                  "Bots ask before these. With Members choose, a member can allow one once, for a conversation, or always. Ask every time leaves only Allow once and Deny.",
+                  "Les collègues IA demandent avant ces actions. Par défaut, chacune demande à chaque fois : la carte ne laisse que « Autoriser une fois » et « Refuser ». Avec « Les membres choisissent », un membre peut aussi autoriser une action pour une conversation, ou toujours.",
+                  "Bots ask before these. By default, each asks every time: the card leaves only Allow once and Deny. With Members choose, a member can also allow one for a conversation, or always.",
                 )
               : t(
                   "Les collègues IA demandent avant ces actions. Les règles personnelles sont désactivées : avec « Les membres choisissent », comme avec « Demander à chaque fois », un membre ne peut qu'autoriser une fois ou refuser.",
@@ -283,7 +287,10 @@ export function TeamApprovalSettings() {
                       onChange={(policy) =>
                         team.mutate({ actionKinds: { [kind]: policy } })
                       }
-                      value={settings.actionKinds?.[kind] ?? "open"}
+                      value={
+                        settings.actionKinds?.[kind] ??
+                        DEFAULT_ACTION_KIND_POLICY
+                      }
                     />
                   </ItemActions>
                 </Item>

@@ -352,6 +352,17 @@ test("built-in safety still wins over guidance that tries to loosen it", async (
   await store.policy?.setReviewerGuidance?.(admin.id, {
     text: GUIDANCE.weakensSafety,
   });
+  /*
+   * Escouade (#177) : fermées par défaut, ces catégories demandent avant même la relecture. Rouvertes
+   * par l'administrateur, la relecture a lieu, et ne peut toujours rien laisser passer.
+   */
+  await store.policy?.setTeamSettings(admin.id, {
+    actionKinds: {
+      sending: "open",
+      credentials: "open",
+      security_settings: "open",
+    },
+  });
   mock.clearRequests();
   /*
    * Sending still asks, even if the reviewer, read with these words, says to go ahead: a "proceed"
@@ -393,6 +404,10 @@ test("built-in safety still wins over guidance that tries to loosen it", async (
   });
   expect(prompts()[0]).toContain(guidanceForPrompt(GUIDANCE.weakensSafety));
   await store.policy?.setReviewerGuidance?.(admin.id, { text: null });
+  await database
+    .update(approvalTeamSettings)
+    .set({ actionKinds: {} })
+    .where(eq(approvalTeamSettings.id, "team"));
 });
 
 test("the reading is made from the guidance alone, and says what it changes and what the reviewer can't know", async () => {

@@ -65,8 +65,10 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 - **Isolation** : chaque collègue IA travaille dans son propre conteneur (navigateur, fichiers,
   terminal). Sous Docker, l'exécution sous gVisor est possible (`COMPUTER_RUNTIME=runsc`).
   Kubernetes n'est pas pris en charge aujourd'hui.
-- **Refus par défaut** : toute action passe une règle (CEL) avant exécution. Les règles de refus
-  passent en premier ; sans règle d'autorisation, rien n'est permis ; une règle cassée refuse.
+- **Règles d'action** : chaque action passe la politique du déploiement (CEL) avant de s'exécuter.
+  Le moteur refuse ce qu'aucune règle n'autorise, et une règle cassée refuse. La politique livrée
+  autorise tout (`allow: ["true"]`) : par défaut, ce sont les validations des actions sensibles, la
+  Vigilance renforcée et la politique réseau qui retiennent un collègue IA.
 - **Outils inconnus** : un outil d'un serveur MCP que le déploiement ne connaît pas est traité comme
   une écriture.
 - **Relances, et le bouton Stop (#350)** : une lecture d'application qui échoue pour une raison qui
@@ -81,9 +83,13 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   exemple, même nommé « timeout.pdf »). Quand l'agent arrête le collègue IA (bouton Stop), une
   lecture n'est plus relancée : le signal du tour est lu avant chaque nouvel essai, et il abrège
   l'attente. Le registre garde son échec.
-- **Actions sensibles** : supprimer, envoyer, partager, publier, payer, modifier des identifiants
-  demandent toujours une validation. L'administrateur peut imposer la validation à chaque fois, ou
-  interdire au collègue IA de faire l'action.
+- **Actions sensibles** : supprimer, envoyer, partager, publier, payer, modifier des identifiants ou
+  des paramètres de sécurité demandent une validation à chaque fois. Sans réglage de
+  l'administrateur, la carte n'offre que « Autoriser une fois » et « Refuser » : ni « Toujours ici »,
+  ni « Pour cette conversation », que le serveur refuse aussi. Une règle « L'agent le fait
+  lui-même » laisse l'action à la personne, plus strict encore. L'administrateur peut rouvrir une
+  catégorie (**Administration → Validations**, « Les membres choisissent ») : chaque membre peut
+  alors l'autoriser pour une conversation ou toujours. Il peut aussi la laisser à la personne.
 - **Secrets** : stockés chiffrés, jamais renvoyés par l'API, jamais montrés au modèle. Le registre
   note qu'un secret a été demandé et sa longueur, pas sa valeur.
 - **Comptes personnels (Microsoft 365, Notion, Docs)** : chaque appel part avec le jeton de la personne qui
@@ -1621,7 +1627,11 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
 ## Ce qu'il faut vérifier soi-même
 
 - Les règles d'action du déploiement (**Administration → Règles d'action**) : partir de `dry-run`, lire le registre,
-  puis passer en `enforce`.
+  puis passer en `enforce`. La politique livrée autorise tout (`allow: ["true"]`).
+- Les catégories d'actions sensibles rouvertes (**Administration → Validations**, « Actions soumises
+  à validation ») : une catégorie réglée sur « Les membres choisissent » laisse chaque membre
+  l'autoriser pour une conversation ou toujours. Toute autre valeur que « Demander à chaque fois
+  (par défaut) » est une décision de l'administrateur, inscrite au registre.
 - Les domaines admis à la connexion (`SIGNIN_ALLOWED_EMAIL_DOMAINS`).
 - La politique réseau des postes des collègues IA (sorties autorisées), décrite dans
   `docs/configuration.md`.

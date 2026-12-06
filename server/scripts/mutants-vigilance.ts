@@ -7,7 +7,8 @@
  * d'une règle personnelle qui bat les réponses durables, ou de règles personnelles désactivées (#169),
  * gardée dans la carte d'une tâche, que la messagerie ne laisse autoriser qu'en entier (#171), et la
  * carte fermée d'un partage d'information privée (#174), refusé avant la carte quand elle ne le
- * montrerait pas en entier (#217).
+ * montrerait pas en entier (#217). Enfin, les catégories d'actions sensibles fermées par défaut, et la
+ * règle « L'agent le fait lui-même » qui passe avant ce « Demander » (#177, mutants 57 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -39,9 +40,13 @@ const SLACK_SUITE = "server/tests/delivery-routes.test.ts";
 const SHARE_SUITE = "server/tests/partage-prive-ferme.integration.test.ts";
 const SHARE_UNIT_SUITE = "server/tests/proactive.test.ts";
 const TASK_APPS_SUITE = "server/tests/tasks-connected-apps.integration.test.ts";
+const CLOSED_KINDS_SUITE = "server/tests/defauts-fermes.test.ts";
+const KINDS_SUITE =
+  "server/tests/approvals-open-by-default.integration.test.ts";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([
+  KINDS_SUITE,
   DEFAULT_SUITE,
   REFUSAL_SUITE,
   TASK_SUITE,
@@ -59,7 +64,7 @@ const INDEX = "server/src/index.ts";
 const SHARE = "server/src/proactive/private-share.ts";
 
 type MutantDeVigilance = Mutant & {
-  group: "variable" | "lecture" | "carte" | "refus";
+  group: "variable" | "lecture" | "carte" | "refus" | "défaut";
 };
 
 const MUTANTS: MutantDeVigilance[] = [
@@ -523,6 +528,63 @@ const MUTANTS: MutantDeVigilance[] = [
     from: '                    ? "private_share_not_shown_whole"\n',
     to: '                    ? "private_share_denied"\n',
     suites: [TASK_APPS_SUITE],
+  },
+  // Les catégories d'actions sensibles fermées par défaut (#177, spec 08 §3).
+  {
+    name: "sans réglage, une catégorie redevient « Les membres choisissent »",
+    group: "défaut",
+    file: STANDING,
+    from: 'export const DEFAULT_ACTION_KIND_POLICY = "ask" as const;',
+    to: 'export const DEFAULT_ACTION_KIND_POLICY = "open" as const;',
+    suites: [CLOSED_KINDS_SUITE, KINDS_SUITE],
+  },
+  {
+    name: "closedKind ne lit plus le défaut : la catégorie sans réglage s'ouvre",
+    group: "défaut",
+    file: POLICY,
+    from: "  const set = chosen ?? DEFAULT_ACTION_KIND_POLICY;\n",
+    to: '  const set = chosen ?? "open";\n',
+    suites: [CLOSED_KINDS_SUITE, KINDS_SUITE, WHAT_IF_SUITE],
+  },
+  {
+    name: "une règle « L'agent le fait lui-même » devient « Demander » sur une catégorie",
+    group: "défaut",
+    file: POLICY,
+    from: '    if (closed?.behaviour === "ask" && handedOff) return handedOff;\n',
+    to: "",
+    suites: [CLOSED_KINDS_SUITE, KINDS_SUITE, WHAT_IF_SUITE],
+  },
+  {
+    name: "la règle « L'agent le fait lui-même » ne passe plus sous un « Demander » choisi par l'administrateur",
+    group: "défaut",
+    file: POLICY,
+    from: '    if (closed?.behaviour === "ask" && handedOff) return handedOff;\n',
+    to: '    if (closed?.behaviour === "ask" && handedOff && input.actionKinds?.[safety.id] === undefined)\n      return handedOff;\n',
+    suites: [CLOSED_KINDS_SUITE, KINDS_SUITE],
+  },
+  {
+    name: "sous le défaut, un « Toujours ici » donné avant laisse encore passer l'action",
+    group: "défaut",
+    file: POLICY,
+    from: '    if (closed?.behaviour === "ask" && handedOff) return handedOff;\n',
+    to: '    if (closed?.behaviour === "ask" && handedOff) return handedOff;\n    if (closed?.behaviour === "ask" && matched?.rule.behaviour === "allow" && input.actionKinds?.[safety.id] === undefined)\n      return { behaviour: "allow", source: matched.layer, ruleId: matched.rule.id, reason: "Allowed.", ...kindOf };\n',
+    suites: [CLOSED_KINDS_SUITE, KINDS_SUITE],
+  },
+  {
+    name: "la carte d'une catégorie fermée par défaut dit que l'administrateur l'a réglée",
+    group: "défaut",
+    file: POLICY,
+    from: '      reason: closedReason(kind, "ask", chosen !== undefined),\n',
+    to: '      reason: closedReason(kind, "ask", true),\n',
+    suites: [CLOSED_KINDS_SUITE, KINDS_SUITE],
+  },
+  {
+    name: "« Ce qui se passerait » dit que l'équipe a réglé une catégorie restée au défaut",
+    group: "défaut",
+    file: "server/src/what-if-check.ts",
+    from: "        actionKinds?.[id] === undefined\n",
+    to: "        false\n",
+    suites: [WHAT_IF_SUITE],
   },
 ];
 

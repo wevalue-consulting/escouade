@@ -30,8 +30,9 @@ export const APPROVAL_DECISIONS = [
 ] as const satisfies readonly ApprovalDecision[];
 /**
  * The kinds of action OpenBot recognises by name and asks about whatever the person's own switch
- * says (`safetyRequirement` in ./policy). Open by default: the person can allow one once, for the
- * conversation, or always. An admin can close each kind (`ApprovalTeamSettings.actionKinds`).
+ * says (`safetyRequirement` in ./policy). Escouade (#177) : each asks every time by default, with
+ * Allow once and Deny only (`DEFAULT_ACTION_KIND_POLICY`). An admin can open each kind, or leave it to
+ * the person (`ApprovalTeamSettings.actionKinds`).
  */
 export type ActionKind =
   | "deleting"
@@ -51,9 +52,10 @@ export const ACTION_KINDS = [
   "security_settings",
 ] as const satisfies readonly ActionKind[];
 /**
- * What the admin lets members do about one kind of action. `open` (the default) asks, and the person
- * can allow it once, for the conversation, or always. `ask` asks every time, with Allow once and Deny
- * only. `hand_off` leaves it to the person to do themselves.
+ * What the admin lets members do about one kind of action. `open` asks, and the person can allow it
+ * once, for the conversation, or always. `ask` (the default since Escouade #177, read and never
+ * written: `DEFAULT_ACTION_KIND_POLICY`) asks every time, with Allow once and Deny only. `hand_off`
+ * leaves it to the person to do themselves.
  */
 export type ActionKindPolicy = "open" | "ask" | "hand_off";
 export const ACTION_KIND_POLICIES = [
