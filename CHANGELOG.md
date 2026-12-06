@@ -948,6 +948,16 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     le listage part dès l'ajout de l'application, avant tout accord ; l'entrée est offerte pour tout
     point d'accès compatible avec l'API d'OpenAI ; le plafond de 2 000 collections compte les
     collections publiques des autres comptes, et la troncature n'est pas signalée.
+- **Shell vivant : suites de #302** (#316). Aucun comportement ne change.
+  - Un test place derrière la marque de fin et l'invite, dans la même lecture, une marque de départ
+    puis du texte. Il tient le choix de la phase `ended` : la marque de fin qui remettrait la
+    commande à `echo` laisserait cette marque de départ rouvrir sa sortie. Ce mutant est au banc
+    `mutants-shell-vivant.ts`.
+  - Le commentaire du scanner des marques (`shell-marks.ts`) dit ce que fait le code : il retient à
+    partir du premier échappement des derniers caractères d'une lecture, pas du dernier. Un test le
+    tient.
+  - Les 50 passages de suite sous charge ont tourné dans l'image de l'ordinateur des collègues IA
+    (`agent-computer/Dockerfile`, Ubuntu 24.04, bash 5.2.21) : le journal est dans la PR.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

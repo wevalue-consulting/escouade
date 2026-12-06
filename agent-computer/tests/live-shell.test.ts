@@ -123,8 +123,12 @@ const ONE_READ_PROMPT = "stand-in $ ";
  * Il écrit la marque par la fonction du shell lui-même, `__openbot_prompt`, donc avec le vrai nonce,
  * et avec le code de la commande : 7, toujours. Une commande qui contient `second` répond `second`,
  * les autres `first`.
+ *
+ * Escouade (#316) : `after`, au format de `printf`, est écrit derrière l'invite, dans le même
+ * `printf`. Par exemple une marque de départ et du texte : ce que bash écrit quand une ligne tapée
+ * d'avance au terminal part dès l'invite.
  */
-function oneReadStandIn() {
+function oneReadStandIn(after = "") {
   const path = join(root, "one-read-shell");
   writeFileSync(
     path,
@@ -139,7 +143,7 @@ function oneReadStandIn() {
       "  case $line in *second*) answer=second ;; *) answer=first ;; esac",
       "  (exit 7)",
       "  mark=$(__openbot_prompt)",
-      `  printf '%s\\n%s%s' "$answer" "$mark" '${ONE_READ_PROMPT}'`,
+      `  printf '%s\\n%s%s${after}' "$answer" "$mark" '${ONE_READ_PROMPT}'`,
       "done",
       "",
     ].join("\n"),
@@ -168,6 +172,20 @@ function watch(made: ReturnType<typeof createShell>) {
     },
   });
   return { seen, handle };
+}
+
+/** Escouade (#302) : ce qu'un spectateur reçoit, une lecture du pty à la fois. */
+function readsOf(made: ReturnType<typeof createShell>): string[] {
+  const decoder = new TextDecoder();
+  const reads: string[] = [];
+  const handle = made.terminal.attach({
+    binary: (bytes) => {
+      reads.push(decoder.decode(bytes, { stream: true }));
+      handle?.ack(bytes.byteLength);
+    },
+    text: () => undefined,
+  });
+  return reads;
 }
 
 /** What the Bot is told when the shell its command was typed into ended under it (#149). */
@@ -288,16 +306,7 @@ describe("the Bot's commands in its live shell", () => {
 
   test("the prompt that comes in the same read as a command's end mark is not part of its output (#302)", async () => {
     const live = oneReadStandIn();
-    // Ce que le spectateur reçoit, une lecture du pty à la fois.
-    const decoder = new TextDecoder();
-    const reads: string[] = [];
-    const handle = live.terminal.attach({
-      binary: (bytes) => {
-        reads.push(decoder.decode(bytes, { stream: true }));
-        handle?.ack(bytes.byteLength);
-      },
-      text: () => undefined,
-    });
+    const reads = readsOf(live);
 
     const first = await live.run({ command: "echo first" });
     const second = await live.run({ command: "echo second" });
@@ -312,6 +321,29 @@ describe("the Bot's commands in its live shell", () => {
     expect(first.exitCode).toBe(7);
     expect(second.stdout).toBe("second\n");
     expect(second.exitCode).toBe(7);
+  }, 20_000);
+
+  test("a start mark read behind a command's end mark and prompt, in the same read, does not reopen its output (#316)", async () => {
+    /*
+     * Escouade (#316) : derrière la marque de fin et l'invite, une marque de départ puis du texte,
+     * dans la même lecture. Une ligne tapée d'avance au terminal part dès l'invite, et ce texte est
+     * la sortie de cette ligne, pas de la commande du Bot. Une marque de départ ne fait passer à la
+     * sortie que depuis l'écho : la commande finie ne doit plus y être. Si la marque de fin la
+     * remettait à l'écho, cette marque de départ rouvrirait sa sortie, avant qu'`execute` ne la lise.
+     */
+    const live = oneReadStandIn(`${printable(STARTED)}typed ahead\\n`);
+    const reads = readsOf(live);
+
+    const first = await live.run({ command: "echo first" });
+
+    // Le cas voulu : la marque de fin, l'invite, la marque de départ et le texte, dans une lecture.
+    const endPromptStart = new RegExp(
+      `\\x1b\\]${MARK_OSC};D;[0-9a-f]{32};7\\x07stand-in \\$ \\x1b\\]${MARK_OSC};C\\x07typed ahead`,
+    );
+    expect(reads.filter((read) => endPromptStart.test(read))).toHaveLength(1);
+    // La sortie s'arrête à la marque de fin, et le code est le sien.
+    expect(first.stdout).toBe("first\n");
+    expect(first.exitCode).toBe(7);
   }, 20_000);
 
   test("a long-running command streams to a viewer while it runs, and comes back whole", async () => {
