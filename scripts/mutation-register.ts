@@ -530,6 +530,47 @@ export const REGISTER: MutationEntry[] = [
     tests: ["server/tests/pdf-attachments-routes.test.ts"],
     why: "#40, déni de service : l'envoi nomme la voie de la personne ; sans elle, une personne seule remplit la file commune.",
   },
+  // OCR des PDF scannés (#108). Le processus enfant (`pdf-text-child.ts`) n'est pas importé par un
+  // test : ses mutants, dont « le nombre de pages donné sans avoir lu chaque page », sont consignés
+  // dans la PR 283.
+  {
+    id: "pdf-ocr-follows-redirect",
+    kind: "call-made",
+    path: "server/src/documents/pdf-ocr.ts",
+    find: 'redirect: "error",',
+    replace: 'redirect: "follow",',
+    tests: ["server/tests/pdf-ocr.test.ts"],
+    why: "#108, sortie réseau : le document entier suivrait une redirection vers une adresse que l'exploitant n'a pas écrite.",
+  },
+  {
+    id: "pdf-ocr-pages-beyond-limit-trusted",
+    kind: "call-made",
+    path: "server/src/documents/pdf-text.ts",
+    find: "pages <= limits.maxPages",
+    replace: "true",
+    tests: ["server/tests/pdf-ocr.test.ts"],
+    why: "#108 : un nombre de pages au-delà de maxPages ouvrirait l'OCR pour un PDF dont la fin, peut-être du texte, n'a pas été lue.",
+  },
+  {
+    id: "pdf-ocr-keeps-sending-after-refusal",
+    kind: "call-made",
+    path: "server/src/documents/pdf-ocr.ts",
+    find: "if (DEFINITIVE_REFUSALS.has(response.status)) {",
+    replace: "if (false) {",
+    tests: ["server/tests/pdf-ocr.test.ts"],
+    why: "#108 : après un 401 ou un 403, chaque tour qui relit un PDF scanné renverrait le document entier avec une clé révoquée.",
+  },
+  {
+    id: "pdf-ocr-queued-call-sent-after-refusal",
+    kind: "call-made",
+    path: "server/src/documents/pdf-ocr.ts",
+    anchor:
+      "// Arrêté pendant que l'appel attendait dans la file : il ne part pas.",
+    find: "if (stoppedBy !== undefined) return stopped();",
+    replace: "if (false) return stopped();",
+    tests: ["server/tests/pdf-ocr.test.ts"],
+    why: "#108 : un appel déjà en file derrière un 401 enverrait encore son document.",
+  },
   {
     id: "pdf-turn-budget-without-reader",
     kind: "query-scope",
