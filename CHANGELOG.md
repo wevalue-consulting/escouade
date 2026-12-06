@@ -978,6 +978,21 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **Un expéditeur sans nom visible** s'affiche par son adresse seule dans `read_mail` et
     `summarize_mail`, et non plus `"" <adresse>`.
   - Vérifié contre le serveur IMAP de test, avec un courriel piégé pour chaque point.
+- **Ordinateurs : les restes du Sandbox retirés** (#321, suite de #303).
+  - **`COMPUTER_PROVIDER=Sandbox` refuse aussi le démarrage**, quelle que soit la casse : seule la
+    valeur en minuscules était refusée, les autres passaient sans rien dire. La phrase reprend la
+    valeur telle qu'elle est écrite.
+  - **La mise à jour d'un ordinateur part** : le bouton « Mettre à jour l'ordinateur »
+    d'Administration > Ordinateurs, qui ne s'affichait plus, l'action `update` de
+    `POST /api/computers/fleet`, la route `POST /api/computers/:botId/computers/update`, qui
+    répondait 503, et ce qui les servait dans le serveur. Seul le Sandbox savait mettre un ordinateur
+    sur une image plus récente. L'écran garde Arrêter et Réinitialiser. Les lignes « Mettre à jour
+    l'ordinateur » déjà au registre se lisent toujours.
+  - Partent aussi les deux moitiés du culler qui mettait en veille les ordinateurs inutilisés
+    (`offerIdleComputers`, `suspendClaimedComputers`), sans appelant depuis #303. L'arrêt des
+    ordinateurs inactifs d'Administration ne change pas.
+  - Les commentaires qui décrivaient encore le Sandbox comme présent sont réécrits, et la spec 08
+    ne cite plus que `COMPUTER_SUPERVISOR_URL` pour donner un ordinateur à chaque personne.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
