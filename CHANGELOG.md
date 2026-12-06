@@ -1451,6 +1451,20 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **À savoir** : un dossier de la messagerie dont le nom porte l'un de ces points ne s'ouvre plus
     par le collègue IA. `list_folders` le montre nettoyé, avec la mention des dossiers qui ne
     s'ouvrent pas, comme un dossier au nom à étiquette.
+- **Shell vivant : la sonde de bash dit un retard comme un retard, et ne laisse rien derrière
+  elle** (#374, suites de la revue de la PR 369).
+  - **Un bash qui dépasse le délai est dit en retard**, avec le délai : `… did not answer within
+    3 s`, et non plus `did not give its version`. L'erreur ne conseille plus alors « Put one on
+    PATH » : ce bash peut n'être que lent, sur une machine chargée, et le shell suivant refait la
+    recherche.
+  - **Le délai dépassé se lit avant le code de sortie.** Un candidat qui dit sa version et finit,
+    mais dont un processus garde la sortie ouverte, tient l'ordinateur tout le délai : Bun 1.4.3
+    rend alors un code de sortie 0. Il était pris, il est maintenant passé. Un vrai bash n'est pas
+    concerné.
+  - **La sonde a son propre groupe de processus**, tué après elle, au délai comme à sa fin. Le
+    SIGKILL du délai n'atteignait que le candidat : ce qu'il avait lancé lui survivait.
+  - **`/bin/bash` essayé en premier est tenu par un test**, sur un Mac comme sous Linux, ainsi que
+    le passage de `tryFirst` avant le `PATH`. C'est ce qui garde à l'image le bash qu'elle avait.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
