@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { listenPort } from "@openbot/shared/listen-port";
@@ -224,11 +224,20 @@ export const webInspectorAlias = {
 /*
  * Escouade (#67) : les polices sont servies par le déploiement, jamais par Google Fonts. Ce garde
  * fait échouer le build si l'adresse d'un de ces services se retrouve dans un fichier livré, par
- * exemple parce qu'une dépendance en ajoute une ou que l'alias ci-dessus a disparu. Il lit le code
- * des morceaux et le texte des fichiers annexes (CSS, HTML, SVG) ; les polices et images binaires
- * ne portent pas d'adresse.
+ * exemple parce qu'une dépendance en ajoute une ou que l'alias ci-dessus a disparu. Il lit deux
+ * fois :
+ *  - le bundle, avant son écriture (`generateBundle`) : le code des morceaux et le texte des
+ *    fichiers annexes ;
+ *  - tout le dossier de sortie, une fois écrit (`writeBundle`) : Vite y copie `app/public/` tel
+ *    quel, sans le faire passer par le bundle, et ce dossier livre déjà des fichiers texte
+ *    (manifeste, icône SVG, licence de la police).
+ * Il lit le texte (CSS, HTML, SVG, JavaScript, JSON, manifeste) ; les polices et images binaires ne
+ * portent pas d'adresse.
  */
 export const FONT_CDN_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com"];
+
+/** Les fichiers livrés que le garde lit comme du texte. */
+const TEXT_FILE = /\.(css|html|svg|js|mjs|json|txt|webmanifest)$/i;
 
 export function fontCdnHits(
   bundle: Record<
@@ -244,9 +253,7 @@ export function fontCdnHits(
       text = output.code;
     } else if (typeof output.source === "string") {
       text = output.source;
-    } else if (
-      /\.(css|html|svg|js|mjs|json|txt|webmanifest)$/i.test(fileName)
-    ) {
+    } else if (TEXT_FILE.test(fileName)) {
       text = new TextDecoder().decode(output.source);
     } else {
       continue;
@@ -260,19 +267,45 @@ export function fontCdnHits(
   return hits;
 }
 
+/** Les mêmes adresses, dans tout un dossier de sortie déjà écrit, `public/` compris. */
+export function fontCdnHitsInDirectory(directory: string): string[] {
+  const hits: string[] = [];
+  const entries = readdirSync(directory, {
+    recursive: true,
+    withFileTypes: true,
+  });
+  for (const entry of entries) {
+    if (!entry.isFile() || !TEXT_FILE.test(entry.name)) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    const text = readFileSync(file, "utf8");
+    for (const host of FONT_CDN_HOSTS) {
+      if (text.includes(host)) {
+        hits.push(
+          `${path.relative(directory, file).split(path.sep).join("/")} (${host})`,
+        );
+      }
+    }
+  }
+  return hits.sort();
+}
+
 export function refuseFontCdn(): Plugin {
+  const refuse = (hits: string[]) =>
+    `Un fichier livré charge des polices depuis un service extérieur : ${hits.join(", ")}. ` +
+    "Escouade sert ses polices elle-même (#67).";
   return {
     name: "escouade-refuse-font-cdn",
     apply: "build",
     enforce: "post",
     generateBundle(_options, bundle) {
       const hits = fontCdnHits(bundle);
-      if (hits.length > 0) {
-        this.error(
-          `Le bundle charge des polices depuis un service extérieur : ${hits.join(", ")}. ` +
-            "Escouade sert ses polices elle-même (#67).",
-        );
-      }
+      if (hits.length > 0) this.error(refuse(hits));
+    },
+    // Ce que Vite a copié de `public/` sans le faire passer par le bundle.
+    writeBundle(options) {
+      if (!options.dir) return;
+      const hits = fontCdnHitsInDirectory(options.dir);
+      if (hits.length > 0) this.error(refuse(hits));
     },
   };
 }
