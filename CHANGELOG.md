@@ -532,6 +532,21 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **Tests et mutants.** Ils couvrent maintenant le branchement des compétences apprises dans les
     runs et dans le menu, et le journal d'une étape du balayage qui échoue. Les ancres des mutants
     se vérifient à chaque passage de la CI.
+- **Déploiement : le chart Helm retiré** (#105, spec 12 §3, question 1 tranchée le 5 décembre 2026).
+  Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un conteneur, seul ou
+  avec sa base à côté, avec un seul serveur.
+  - Partent `charts/openbot/` (le chart d'OpenBot, qui installait CopilotKit Intelligence et ne
+    s'installait pas sans sa licence), ses tests (`tests/chart-*.test.ts`), ses scripts
+    (`check-rendered-chart.ts`, `chart-reuse-values.ts`, `check-new-values-keys.ts`) et la mise à
+    jour sur Kubernetes (`scripts/promote-kubernetes.ts`, ses trois tests, et le mode `kubernetes`
+    de `scripts/update.ts` ; le mode `local` ne change pas, et `tests/update-cli.test.ts` le lance
+    désormais comme `scripts/start.sh`).
+  - La CI n'installe plus Helm et ne télécharge plus le sous-chart d'Intelligence depuis le
+    registre de CopilotKit. Le check `contrôles` garde son nom, qu'exige le ruleset de `main`.
+  - La documentation le dit : déploiement, télémétrie, guide de l'administrateur, plan de retrait,
+    et le schéma du déploiement, qui ne montre plus qu'un conteneur.
+  - Le chart reste dans l'historique du dépôt et dans OpenBot v1.0.3 : il sera repris si une
+    administration demande Kubernetes.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
