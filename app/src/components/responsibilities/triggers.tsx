@@ -414,7 +414,7 @@ function TriggerRow({
               />
             </div>
           ) : (
-            <p className="text-amber-600 text-xs dark:text-amber-500">
+            <p className="text-warning text-xs">
               {t(
                 `La réception d'e-mails n'est pas encore configurée sur ${PRODUCT} : cette adresse ne peut pas recevoir de courrier. L'administrateur doit l'activer.`,
                 `Email isn't set up on ${PRODUCT} yet, so this address can't receive mail. An admin has to turn it on.`,
@@ -472,11 +472,7 @@ function TriggerRow({
             }}
           >
             <span
-              className={
-                trigger.hasSecret
-                  ? "text-xs"
-                  : "text-amber-600 text-xs dark:text-amber-500"
-              }
+              className={trigger.hasSecret ? "text-xs" : "text-warning text-xs"}
             >
               {trigger.hasSecret
                 ? t("Secret de signature enregistré", "Signing secret saved")

@@ -54,7 +54,7 @@ test("une ligne lancée par une consultation a la couleur de ce qui tourne sans 
         nameFor={(id) => id}
       />,
     );
-    const marque = view.container.querySelector(".text-amber-600") !== null;
+    const marque = view.container.querySelector(".text-warning") !== null;
     view.unmount();
     return marque;
   };

@@ -297,12 +297,12 @@ const NOT_TEAM_LEAD: TeamLead = {
 function LeadAppsWarning() {
   return (
     <p
-      className="mt-3 flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm"
+      className="mt-3 flex gap-2 rounded-md border border-warning/40 bg-warning-surface px-3 py-2 text-sm"
       data-slot="lead-apps-warning"
     >
       <IconAlertTriangle
         aria-hidden
-        className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-500"
+        className="mt-0.5 size-4 shrink-0 text-warning"
       />
       <span>
         {t(

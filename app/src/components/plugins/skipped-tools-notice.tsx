@@ -26,10 +26,7 @@ export function SkippedToolsNotice({
         appToolName(serverId, name.replace(/[^A-Za-z0-9_-]+/g, "_")).label,
     );
     return (
-      <p
-        className="mt-4 text-amber-600 text-sm dark:text-amber-500"
-        role="status"
-      >
+      <p className="mt-4 text-warning text-sm" role="status">
         {names.length === 1
           ? t(
               "Vos collègues IA ne peuvent pas utiliser une action de cette application, à cause de son nom : ",
@@ -44,10 +41,7 @@ export function SkippedToolsNotice({
     );
   }
   return (
-    <p
-      className="mt-4 text-amber-600 text-sm dark:text-amber-500"
-      role="status"
-    >
+    <p className="mt-4 text-warning text-sm" role="status">
       {names.length === 1
         ? t(
             "Une action de cette application a été écartée, car un nom d'outil ne peut contenir que des lettres, des chiffres, des tirets bas et des traits d'union : ",

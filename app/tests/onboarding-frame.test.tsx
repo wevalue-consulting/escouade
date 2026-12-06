@@ -350,7 +350,7 @@ test("a done primary reads green with a check", () => {
   expect(footerButtons(view)).toHaveLength(1);
   expect(done?.textContent).toBe("Notifications on");
   expect(done?.hasAttribute("data-done")).toBe(true);
-  expect(done?.className).toContain("bg-emerald-500/10");
+  expect(done?.className).toContain("bg-success-surface");
 });
 
 test("a waiting primary shows a spinner, says it is busy, and can't be pressed again", () => {

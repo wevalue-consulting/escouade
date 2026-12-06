@@ -97,15 +97,15 @@ function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
   if (lastRun.status === "skipped") {
     return {
       text: t(`Sautée ${when}`, `Skipped ${when}`),
-      className: "text-amber-600 dark:text-amber-500",
-      dot: "bg-amber-500",
+      className: "text-warning",
+      dot: "bg-warning",
     };
   }
   if (lastRun.status === "succeeded") {
     return {
       text: t(`Exécutée ${when}`, `Ran ${when}`),
       className: "text-muted-foreground",
-      dot: "bg-emerald-500",
+      dot: "bg-success",
     };
   }
   // An outcome this DTO doesn't recognise degrades to a neutral label rather than an invented
@@ -152,7 +152,7 @@ const RUN_STATUS: Record<
   },
   succeeded: {
     text: t("Réussie", "Succeeded"),
-    dot: "bg-emerald-500",
+    dot: "bg-success",
     className: "",
   },
   failed: {
@@ -162,12 +162,12 @@ const RUN_STATUS: Record<
   },
   skipped: {
     text: t("Sautée", "Skipped"),
-    dot: "bg-amber-500",
-    className: "text-amber-600 dark:text-amber-500",
+    dot: "bg-warning",
+    className: "text-warning",
   },
   waiting: {
     text: t("Vous attend", "Waiting for you"),
-    dot: "bg-sky-500",
+    dot: "bg-decision",
     className: "",
   },
 };
@@ -293,7 +293,7 @@ export function RoutinesList({
       {/* A fact about the deployment rather than a row to act on, so said as a sentence. */}
       {noWorker ? (
         <p className="mt-4 text-muted-foreground text-sm" role="alert">
-          <span className="font-medium text-amber-600 dark:text-amber-500">
+          <span className="font-medium text-warning">
             {t(
               "Les tâches programmées ne s'exécutent pas.",
               "Routines aren't running.",
@@ -469,8 +469,8 @@ export function RoutinesList({
                          * A stamp in the past is a firing the sweep has not picked up, and "Next 5
                          * hours ago" is nonsense. Said as what it is: due, and visibly waiting.
                          */
-                        <Chip className="text-amber-600 dark:text-amber-500">
-                          <span className="size-1.5 animate-pulse rounded-full bg-amber-500" />
+                        <Chip className="text-warning">
+                          <span className="size-1.5 animate-pulse rounded-full bg-warning" />
                           {t("À exécuter", "Due")}
                         </Chip>
                       ) : (

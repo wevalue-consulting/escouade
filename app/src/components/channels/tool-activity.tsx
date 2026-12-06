@@ -915,7 +915,7 @@ export function StepStatus({
     );
   if (step.failed)
     return (
-      <span className="shrink-0 text-amber-600 dark:text-amber-500">
+      <span className="shrink-0 text-warning">
         {t("Sans succès", "Didn't work")}
       </span>
     );
