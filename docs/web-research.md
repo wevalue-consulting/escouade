@@ -68,9 +68,8 @@ aussi. Voir [Lire le web après un contenu tiers](approvals.md#lire-le-web-aprè
 - SearXNG transmet la requête aux moteurs qu'il interroge, depuis le déploiement. Les moteurs voient
   la requête et l'adresse IP du déploiement, jamais la personne.
 - Au plus 60 recherches de l'outil par minute et par processus serveur, pour ne pas faire bannir
-  l'adresse du déploiement par les moteurs. Avec plusieurs réplicas (chart Helm, deux par défaut), la
-  limite d'ensemble est ce chiffre fois le nombre de réplicas : posez alors une limite commune devant
-  SearXNG (proxy).
+  l'adresse du déploiement par les moteurs. Avec plusieurs réplicas, la limite d'ensemble est ce
+  chiffre fois le nombre de réplicas : posez alors une limite commune devant SearXNG (proxy).
 - Si le serveur sort par un proxy (`HTTP_PROXY`), nommez SearXNG dans `NO_PROXY` : sinon la requête
   passe par ce proxy, en clair si `SEARXNG_URL` est en http.
 
@@ -96,13 +95,6 @@ depuis la même adresse, qu'il ne saurait pas départager. Il reste coupé : la 
 celle du serveur, ci-dessus, et les recherches de la barre sont celles d'une personne qui navigue,
 hors de ce budget. Un exemple d'instance se trouve dans la configuration de déploiement de
 l'exploitant, hors de ce dépôt.
-
-**Avec le chart Helm.** Quand `networkPolicy.enabled` est vrai, le serveur et les postes ne sortent
-que vers l'internet public sur les ports 80 et 443 : ajoutez l'adresse et le port de SearXNG à
-`networkPolicy.extraEgress` (serveur) et à `networkPolicy.computerExtraEgress` (postes, pour la barre
-d'adresse). Sans cela, la recherche échoue proprement et la barre tombe sur une page d'erreur.
-`computerExtraEgress` ouvre SearXNG à tous les postes, ceux des collègues IA compris : le filtre de
-leur poste le leur refuse, mais pas une connexion directe de leur terminal (plus bas).
 
 **La barre d'adresse de l'écran Navigateur.** Des mots tapés qui ne sont pas une adresse y deviennent
 une recherche. Quand `SEARXNG_URL` est posée, cette recherche s'ouvre sur la page de résultats du
@@ -187,7 +179,7 @@ pas par lui. Si l'ordinateur des collègues IA est sur le réseau de SearXNG, so
 voies le ferment :
 
 - isoler l'ordinateur des collègues IA du réseau de SearXNG : un poste hors du réseau de SearXNG
-  (superviseur Docker sur un autre réseau, chart Helm sans `computerExtraEgress` vers SearXNG). Le
+  (superviseur Docker sur un autre réseau). Le
   terminal peut alors rester ;
 - ou retirer le terminal aux collègues IA : règle d'action `deny: intent == "run_command"`, dans
   `AGENT_COMPUTER_POLICY` ou par l'écran des règles. L'outil `computer_run_command` ne leur est alors
