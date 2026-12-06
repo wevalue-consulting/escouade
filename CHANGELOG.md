@@ -1216,6 +1216,37 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **Guide des administrateurs** : ce que l'exploitant de Fichiers fait des éléments inachevés
     (`clean_pending_items`) ; la recherche de Fichiers refusée à l'API externe quand un indexeur
     (Find) est branché ; et la décision de ne pas lire les documents bureautiques pour l'instant.
+- **Connexion : le secret client d'un fournisseur SSO reste chiffré, la connexion par lui marche, et
+  `/api/auth/account-info` répond 404** (#345, suites de la PR 336).
+  - **Les transactions de Better Auth passaient à côté du chiffrement de `sso_providers`.** Le plugin
+    SSO lit et écrit la table dans une transaction pour `/sso/update-provider`, `/sso/delete-provider`
+    et le retour d'une connexion, et il y recevait l'enveloppe chiffrée au lieu de la configuration.
+    La connexion par un fournisseur OIDC enregistré échouait (`SSO_PROVIDER_CHANGED`), et
+    `/sso/update-provider` écrivait la nouvelle configuration en clair, secret client compris,
+    par-dessus l'enveloppe, avant de répondre 500 (400 pour SAML). L'adaptateur de chaque transaction
+    est maintenant enveloppé lui aussi, avec et sans SCIM.
+  - **Une configuration déjà en base en clair se lit, et se rechiffre seule.** Une configuration en
+    clair se lit telle quelle. Une ligne écrasée par l'ancien `/sso/update-provider` se lit comme la
+    mise à jour voulue (l'ancienne configuration sous les champs écrits), parce que sa partie en clair
+    porte son propre secret client, qui remplace celui de l'enveloppe. Toute autre enveloppe écrasée
+    est illisible : aucun champ en clair ne peut envoyer un secret déchiffré ailleurs. La première
+    écriture suivante de la ligne chiffre ce qui se lit : la prochaine connexion par ce fournisseur
+    suffit. Pas de migration.
+  - La ligne `sso-config-decrypt-failed` ne porte qu'un code, le champ, l'identifiant du fournisseur
+    et le nom de l'erreur, jamais son message, qui pouvait citer le texte déchiffré.
+  - Le guide du RSSI dit où vit ce secret, comment vérifier qu'aucune ligne n'est restée en clair,
+    comment chiffrer celle d'un fournisseur par lequel personne ne se connecte, et quoi faire après
+    un changement de `KEY_ENCRYPTION_KEY` : retirer le fournisseur par l'écran d'administration, qui
+    garde les comptes liés, puis l'enregistrer de nouveau sous le même identifiant.
+  - **`/api/auth/account-info` répond 404**, comme `/get-access-token` et `/refresh-token`. Elle
+    rafraîchissait le jeton d'accès et appelait le UserInfo du fournisseur à la demande de la
+    personne connectée ; rien d'Escouade ne l'appelait.
+  - Des tests tiennent aussi deux garanties de #324 : un id_token déjà chiffré n'est jamais chiffré
+    une seconde fois, et une personne venue par un fournisseur SSO enregistré n'est pas envoyée chez
+    lui à la déconnexion.
+  - Guides : « collègue IA » plutôt que « Bot » dans ce que le navigateur oublie, l'introduction de
+    l'enregistrement d'une tâche nommée comme l'écran, l'habillage et le collègue IA choisi retirés
+    de la liste.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

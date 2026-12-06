@@ -1,0 +1,668 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { eq, like } from "drizzle-orm";
+import { createAuth } from "../src/auth";
+import { createIdentityProviderStore } from "../src/auth/identity-provider-store";
+import { loadConfig } from "../src/config";
+import { decryptSecret, encryptSecret } from "../src/credentials";
+import { createDatabase } from "../src/db/client";
+import { ssoProviders, users } from "../src/db/schema";
+import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { testEnvironment } from "./support/environment";
+import {
+  type FakeAgent,
+  type FakeProConnect,
+  startFakeProConnect,
+} from "./support/fake-proconnect";
+
+/**
+ * Escouade (#345) : la configuration d'un fournisseur SSO enregistré (`sso_providers.oidc_config`,
+ * `saml_config`), secret client compris, reste chiffrée par `KEY_ENCRYPTION_KEY` quel que soit le
+ * chemin qui l'écrit, et se relit en clair quel que soit le chemin qui la lit.
+ *
+ * Le chiffrement est posé sur l'adaptateur de Better Auth (`encrypt-sso-config.ts`). Or plusieurs
+ * routes du plugin SSO lisent et écrivent la table dans une transaction (`runWithTransaction`), qui
+ * passe à son rappel un adaptateur interne : `/sso/update-provider`, `/sso/delete-provider` et le
+ * retour d'une connexion (`/sso/callback/<fournisseur>`, qui verrouille la ligne avant de lier le
+ * compte). Ces routes sont jouées ici par `auth.handler`, comme le navigateur, avec et sans SCIM :
+ * sans SCIM, la transaction de Better Auth rend l'adaptateur interne tel quel ; avec SCIM, elle en
+ * construit un neuf sur la transaction Postgres. Après chaque écriture, la ligne est lue en brut.
+ *
+ * Le fournisseur d'entreprise est le faux OIDC de `fake-proconnect` (UserInfo en JSON). Son point de
+ * jetons vérifie le secret client : une connexion qui aboutit prouve que le serveur a lu le bon.
+ */
+
+const database = createDatabase(testDatabaseUrl(), TEST_POOL);
+const tag = randomUUID().slice(0, 8);
+const BASE = "http://127.0.0.1:7492";
+const APP = "http://127.0.0.1:7493";
+/** Le ProConnect qui connecte l'administrateur : les routes SSO demandent une session. */
+const PROCONNECT_DOMAIN = `proconnect-sso-${tag}.test`;
+const PROCONNECT_CLIENT_ID = `client-${tag}`;
+const PROCONNECT_CLIENT_SECRET = `secret-${tag}`;
+
+const MODES = [
+  { name: "sans SCIM", key: "simple", scim: false },
+  { name: "avec SCIM (vraie transaction Postgres)", key: "scim", scim: true },
+] as const;
+type Mode = (typeof MODES)[number];
+
+/** Les fournisseurs d'entreprise de chaque mode : un enregistré par la route, deux posés en base. */
+const SCENARIOS = ["enregistre", "en-clair", "abime", "cle-changee"] as const;
+type Scenario = (typeof SCENARIOS)[number];
+const idpDomain = (mode: Mode, scenario: Scenario) =>
+  `idp-${scenario}-${mode.key}-${tag}.test`;
+
+const config = loadConfig(
+  testEnvironment({
+    GOOGLE_OAUTH_CLIENT_ID: undefined,
+    GOOGLE_OAUTH_CLIENT_SECRET: undefined,
+    PROCONNECT_CLIENT_ID,
+    PROCONNECT_CLIENT_SECRET,
+    PROCONNECT_DOMAIN,
+    BETTER_AUTH_URL: BASE,
+    // Le plugin SSO n'accepte les adresses d'un fournisseur (découverte, jetons) que d'une origine admise.
+    TRUSTED_ORIGINS: [
+      APP,
+      ...MODES.flatMap((mode) =>
+        SCENARIOS.map((scenario) => `https://${idpDomain(mode, scenario)}`),
+      ),
+    ].join(","),
+    INITIAL_ADMIN_EMAILS: `admin-${tag}@interieur.test`,
+  }),
+);
+const KEY = config.keyEncryptionKey;
+
+const realFetch = globalThis.fetch;
+const fakes: FakeProConnect[] = [];
+let proconnect: FakeProConnect;
+/** Une instance par mode ; la session de l'administrateur vaut pour les deux (même base, même secret). */
+const auths = new Map<Mode["key"], ReturnType<typeof createAuth>>();
+
+/** Un pot de cookies, comme le tient un navigateur. */
+class Jar {
+  private cookies = new Map<string, string>();
+  take(response: Response) {
+    for (const line of response.headers.getSetCookie()) {
+      const [pair] = line.split(";");
+      const at = pair?.indexOf("=") ?? -1;
+      if (!pair || at < 0) continue;
+      const value = pair.slice(at + 1);
+      if (value === "" || /max-age=0/i.test(line))
+        this.cookies.delete(pair.slice(0, at));
+      else this.cookies.set(pair.slice(0, at), value);
+    }
+  }
+  header() {
+    return [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+  }
+}
+
+const admin: FakeAgent = {
+  sub: `sub-admin-${tag}`,
+  email: `admin-${tag}@interieur.test`,
+  given_name: "Admin",
+  usual_name: "Martin",
+  siret: "11000000000001",
+  idp_id: "fi-interieur",
+};
+let adminJar = new Jar();
+
+const person = (name: string, domain: string): FakeAgent => ({
+  sub: `sub-${name}-${tag}`,
+  email: `${name}-${tag}@${domain}`,
+  given_name: name,
+  usual_name: "Durand",
+  siret: "11000000000002",
+  idp_id: "fi-entreprise",
+});
+
+/** La personne revient d'un fournisseur OIDC : le test joue le navigateur et la mire. */
+async function browse(
+  via: ReturnType<typeof createAuth>,
+  start: { path: string; body: Record<string, unknown> },
+  fake: FakeProConnect,
+  who: FakeAgent,
+  callback: string,
+) {
+  const jar = new Jar();
+  const started = await via.handler(
+    new Request(`${BASE}/api/auth${start.path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: APP },
+      body: JSON.stringify({ ...start.body, callbackURL: `${APP}/` }),
+    }),
+  );
+  expect(started.status).toBe(200);
+  jar.take(started);
+  const { url } = (await started.json()) as { url: string };
+  const authorization = new URL(url);
+  expect(`${authorization.origin}${authorization.pathname}`).toBe(
+    `${fake.issuer}/authorize`,
+  );
+  const state = authorization.searchParams.get("state") ?? "";
+  const code = fake.authorize(
+    who,
+    authorization.searchParams.get("nonce") ?? "",
+  );
+  const back = await via.handler(
+    new Request(
+      `${BASE}/api/auth${callback}?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`,
+      { headers: { cookie: jar.header() } },
+    ),
+  );
+  jar.take(back);
+  return { back, jar };
+}
+
+/** Connexion par un fournisseur SSO enregistré, jusqu'à la session ouverte ici. */
+async function signInSso(
+  via: ReturnType<typeof createAuth>,
+  providerId: string,
+  fake: FakeProConnect,
+  who: FakeAgent,
+) {
+  const { back, jar } = await browse(
+    via,
+    { path: "/sign-in/sso", body: { providerId } },
+    fake,
+    who,
+    `/sso/callback/${providerId}`,
+  );
+  // Un refus du plugin revient aussi en 302, vers une adresse d'erreur : la cible compte.
+  expect({
+    status: back.status,
+    location: back.headers.get("location"),
+  }).toEqual({ status: 302, location: `${APP}/` });
+  const session = await via.handler(
+    new Request(`${BASE}/api/auth/get-session`, {
+      headers: { cookie: jar.header() },
+    }),
+  );
+  expect(session.status).toBe(200);
+  const body = (await session.json()) as { user?: { email?: string } } | null;
+  expect(body?.user?.email).toBe(who.email);
+  return jar;
+}
+
+/** Une route du plugin SSO, appelée par l'administrateur connecté. */
+function asAdmin(
+  via: ReturnType<typeof createAuth>,
+  path: string,
+  body: Record<string, unknown>,
+) {
+  return via.handler(
+    new Request(`${BASE}/api/auth${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: APP,
+        cookie: adminJar.header(),
+      },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+/** La ligne telle que la base la garde, sans passer par Better Auth. */
+async function rawRow(providerId: string) {
+  const [row] = await database
+    .select({
+      domain: ssoProviders.domain,
+      oidcConfig: ssoProviders.oidcConfig,
+      samlConfig: ssoProviders.samlConfig,
+    })
+    .from(ssoProviders)
+    .where(eq(ssoProviders.providerId, providerId));
+  return row;
+}
+
+/** Une enveloppe de `encryptSecret`, et rien d'autre : ni configuration en clair à côté, ni texte. */
+function sealed(value: string | null | undefined): boolean {
+  if (!value) return false;
+  try {
+    const parsed = JSON.parse(value) as Record<string, unknown>;
+    return (
+      Object.keys(parsed).sort().join(",") === "ciphertext,iv,version" &&
+      parsed.version === 1
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function opened(value: string | null | undefined) {
+  return JSON.parse(await decryptSecret(KEY, value ?? "")) as Record<
+    string,
+    unknown
+  >;
+}
+
+/** La configuration OIDC que `/sso/register` écrit pour ce faux, découverte faite. */
+function oidcConfigFor(fake: FakeProConnect, clientId: string, secret: string) {
+  return {
+    issuer: fake.issuer,
+    clientId,
+    clientSecret: secret,
+    authorizationEndpoint: `${fake.issuer}/authorize`,
+    tokenEndpoint: `${fake.issuer}/token`,
+    tokenEndpointAuthentication: "client_secret_post",
+    jwksEndpoint: `${fake.issuer}/jwks`,
+    discoveryEndpoint: `${fake.issuer}/.well-known/openid-configuration`,
+    userInfoEndpoint: `${fake.issuer}/userinfo`,
+    overrideUserInfo: false,
+  };
+}
+
+beforeAll(async () => {
+  proconnect = await startFakeProConnect({
+    domain: PROCONNECT_DOMAIN,
+    clientId: PROCONNECT_CLIENT_ID,
+    clientSecret: PROCONNECT_CLIENT_SECRET,
+  });
+  // Tous les faux à leur adresse, répondus ici ; rien d'autre ne sort.
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request =
+      input instanceof Request ? input : new Request(String(input), init);
+    for (const fake of [proconnect, ...fakes]) {
+      const answer = await fake.fetch(request);
+      if (answer) return answer;
+    }
+    throw new Error(`sortie inattendue vers ${new URL(request.url).host}`);
+  }) as typeof fetch;
+  for (const mode of MODES) {
+    if (mode.scim) process.env.SCIM_BEARER_TOKEN = `scim-${tag}`;
+    try {
+      const auth = createAuth(config, database);
+      await auth.$context;
+      auths.set(mode.key, auth);
+    } finally {
+      delete process.env.SCIM_BEARER_TOKEN;
+    }
+  }
+  const signedIn = await browse(
+    auths.get("simple") as ReturnType<typeof createAuth>,
+    { path: "/sign-in/social", body: { provider: "proconnect" } },
+    proconnect,
+    admin,
+    "/callback/proconnect",
+  );
+  expect(signedIn.back.status).toBe(302);
+  adminJar = signedIn.jar;
+});
+
+afterAll(async () => {
+  globalThis.fetch = realFetch;
+  await database
+    .delete(ssoProviders)
+    .where(like(ssoProviders.providerId, `%-${tag}`));
+  await database.delete(users).where(like(users.email, `%-${tag}@%`));
+  await database.$client.end({ timeout: 5 });
+});
+
+for (const mode of MODES) {
+  describe(`configuration d'un fournisseur SSO, ${mode.name} (#345)`, () => {
+    const via = () => auths.get(mode.key) as ReturnType<typeof createAuth>;
+    const providerId = `entreprise-${mode.key}-${tag}`;
+    const domain = idpDomain(mode, "enregistre");
+    const clientId = `client-${mode.key}-${tag}`;
+    const firstSecret = `premier-secret-${mode.key}-${tag}`;
+    const secondSecret = `second-secret-${mode.key}-${tag}`;
+    /** Le faux relit `clientSecret` à chaque appel : changer ce champ, c'est changer le secret chez lui. */
+    const idpInput = {
+      domain,
+      clientId,
+      clientSecret: firstSecret,
+      userinfo: "json" as const,
+    };
+    let idp: FakeProConnect;
+
+    beforeAll(async () => {
+      idp = await startFakeProConnect(idpInput);
+      fakes.push(idp);
+    });
+
+    test("/sso/register : la configuration OIDC est chiffrée en base, secret client compris", async () => {
+      const response = await asAdmin(via(), "/sso/register", {
+        providerId,
+        issuer: idp.issuer,
+        domain,
+        oidcConfig: {
+          clientId,
+          clientSecret: firstSecret,
+          discoveryEndpoint: `${idp.issuer}/.well-known/openid-configuration`,
+        },
+      });
+      // La réponse rend la configuration à l'administrateur qui vient de la saisir : c'est la colonne
+      // qui doit être chiffrée (voir `encrypt-sso-config.ts`).
+      expect(response.status).toBe(200);
+      const row = await rawRow(providerId);
+      expect(row?.oidcConfig).not.toContain(firstSecret);
+      expect(sealed(row?.oidcConfig)).toBe(true);
+      expect((await opened(row?.oidcConfig)).clientSecret).toBe(firstSecret);
+    });
+
+    test("la connexion par ce fournisseur aboutit : le retour lit la configuration dans sa transaction", async () => {
+      await signInSso(via(), providerId, idp, person("lea", domain));
+    });
+
+    test("/sso/update-provider : le nouveau secret client est chiffré, et c'est lui qui sert ensuite", async () => {
+      const response = await asAdmin(via(), "/sso/update-provider", {
+        providerId,
+        oidcConfig: { clientSecret: secondSecret },
+      });
+      // La ligne brute d'abord, telle que la base la garde après la mise à jour : c'est elle que
+      // l'ancien chemin écrivait en clair, même quand la réponse était une erreur.
+      const row = await rawRow(providerId);
+      expect(row?.oidcConfig).not.toContain(secondSecret);
+      expect(row?.oidcConfig).not.toContain(firstSecret);
+      expect(sealed(row?.oidcConfig)).toBe(true);
+      expect(response.status).toBe(200);
+      const config = await opened(row?.oidcConfig);
+      expect(config.clientSecret).toBe(secondSecret);
+      // Le reste de la configuration est gardé : la mise à jour ne change que ce qu'elle nomme.
+      expect(config.clientId).toBe(clientId);
+      expect(config.tokenEndpoint).toBe(`${idp.issuer}/token`);
+
+      // Le fournisseur ne connaît plus que le nouveau secret : la connexion suivante s'en sert.
+      idpInput.clientSecret = secondSecret;
+      await signInSso(via(), providerId, idp, person("noe", domain));
+    });
+
+    test("/sso/update-provider du seul domaine laisse la configuration chiffrée telle quelle", async () => {
+      const before = await rawRow(providerId);
+      const moved = `ailleurs-${mode.key}-${tag}.test`;
+      const response = await asAdmin(via(), "/sso/update-provider", {
+        providerId,
+        domain: moved,
+      });
+      expect(response.status).toBe(200);
+      const row = await rawRow(providerId);
+      expect(row?.domain).toBe(moved);
+      expect(row?.oidcConfig).toBe(before?.oidcConfig ?? "");
+    });
+
+    test("la déconnexion d'une personne venue par un fournisseur SSO ne l'envoie pas chez lui (#345, point 4)", async () => {
+      /*
+       * Le faux publie un `end_session_endpoint`, et ProConnect, configuré sur la même instance, a
+       * une déconnexion : ni l'un ni l'autre ne doit être suivi. Better Auth 1.7.1 ne cherche une
+       * adresse de déconnexion que parmi `socialProviders`, où les fournisseurs SSO ne sont pas.
+       */
+      const jar = await signInSso(
+        via(),
+        providerId,
+        idp,
+        person("ines", domain),
+      );
+      const response = await via().handler(
+        new Request(`${BASE}/api/auth/sign-out`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: APP,
+            cookie: jar.header(),
+          },
+          body: JSON.stringify({ disableRedirect: true }),
+        }),
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        success: boolean;
+        url?: string;
+      };
+      expect(body).toEqual({ success: true });
+      const context = (await via().$context) as unknown as {
+        socialProviders: { id: string }[];
+      };
+      expect(context.socialProviders.map((p) => p.id)).not.toContain(
+        providerId,
+      );
+    });
+
+    test("SAML : /sso/register puis /sso/update-provider gardent la configuration chiffrée, clé privée comprise", async () => {
+      const samlId = `saml-${mode.key}-${tag}`;
+      const privateKey = `-----BEGIN PRIVATE KEY-----cle-${mode.key}-${tag}-----END PRIVATE KEY-----`;
+      const registered = await asAdmin(via(), "/sso/register", {
+        providerId: samlId,
+        issuer: `${BASE}/saml/${samlId}`,
+        domain: `saml-${mode.key}-${tag}.test`,
+        samlConfig: {
+          entryPoint: `https://saml-${tag}.test/sso`,
+          cert: `certificat-${mode.key}-${tag}`,
+          idpMetadata: { entityID: `https://saml-${tag}.test/entite` },
+          privateKey,
+        },
+      });
+      expect(registered.status).toBe(200);
+      let row = await rawRow(samlId);
+      expect(sealed(row?.samlConfig)).toBe(true);
+      expect(row?.samlConfig).not.toContain(privateKey);
+
+      const updated = await asAdmin(via(), "/sso/update-provider", {
+        providerId: samlId,
+        samlConfig: { entryPoint: `https://saml-${tag}.test/sso-2` },
+      });
+      expect(updated.status).toBe(200);
+      row = await rawRow(samlId);
+      expect(row?.samlConfig).not.toContain(privateKey);
+      expect(sealed(row?.samlConfig)).toBe(true);
+      const config = await opened(row?.samlConfig);
+      expect(config.entryPoint).toBe(`https://saml-${tag}.test/sso-2`);
+      expect(config.privateKey).toBe(privateKey);
+      expect(config.cert).toBe(`certificat-${mode.key}-${tag}`);
+
+      const removed = await asAdmin(via(), "/sso/delete-provider", {
+        providerId: samlId,
+      });
+      expect(removed.status).toBe(200);
+      expect(await rawRow(samlId)).toBeUndefined();
+    });
+
+    test("/sso/delete-provider retire la ligne", async () => {
+      const response = await asAdmin(via(), "/sso/delete-provider", {
+        providerId,
+      });
+      expect(response.status).toBe(200);
+      expect(await rawRow(providerId)).toBeUndefined();
+    });
+
+    test("une configuration restée en clair se lit, sert à la connexion, et la connexion suivante la chiffre", async () => {
+      const id = `en-clair-${mode.key}-${tag}`;
+      const plainDomain = idpDomain(mode, "en-clair");
+      const secret = `secret-en-clair-${mode.key}-${tag}`;
+      const fake = await startFakeProConnect({
+        domain: plainDomain,
+        clientId: `client-${id}`,
+        clientSecret: secret,
+        userinfo: "json",
+      });
+      fakes.push(fake);
+      // Écrite avant le chiffrement, ou par un chemin qui le contournait : la ligne en clair.
+      const plain = JSON.stringify(oidcConfigFor(fake, `client-${id}`, secret));
+      await database.insert(ssoProviders).values({
+        id: randomUUID(),
+        providerId: id,
+        issuer: fake.issuer,
+        domain: plainDomain,
+        oidcConfig: plain,
+      });
+      const ali = person("ali", plainDomain);
+
+      // Une personne nouvelle, puis la même qui revient sur la ligne remise en clair : sur une
+      // installation en service, ce sont surtout des comptes déjà liés qui se connectent.
+      for (const turn of ["première connexion", "retour"]) {
+        if (turn === "retour") {
+          await database
+            .update(ssoProviders)
+            .set({ oidcConfig: plain })
+            .where(eq(ssoProviders.providerId, id));
+        }
+        await signInSso(via(), id, fake, ali);
+        const row = await rawRow(id);
+        expect({ turn, clear: row?.oidcConfig?.includes(secret) }).toEqual({
+          turn,
+          clear: false,
+        });
+        expect(sealed(row?.oidcConfig)).toBe(true);
+        expect((await opened(row?.oidcConfig)).clientSecret).toBe(secret);
+      }
+    });
+
+    test("après un changement de KEY_ENCRYPTION_KEY : retiré par l'écran d'administration puis réenregistré sous le même identifiant, le fournisseur retrouve les comptes de ses personnes", async () => {
+      // La marche que donne le guide du RSSI.
+      const id = `cle-changee-${mode.key}-${tag}`;
+      const keyDomain = idpDomain(mode, "cle-changee");
+      const secret = `secret-cle-changee-${mode.key}-${tag}`;
+      const fake = await startFakeProConnect({
+        domain: keyDomain,
+        clientId: `client-${id}`,
+        clientSecret: secret,
+        userinfo: "json",
+      });
+      fakes.push(fake);
+      const register = () =>
+        asAdmin(via(), "/sso/register", {
+          providerId: id,
+          issuer: fake.issuer,
+          domain: keyDomain,
+          oidcConfig: {
+            clientId: `client-${id}`,
+            clientSecret: secret,
+            discoveryEndpoint: `${fake.issuer}/.well-known/openid-configuration`,
+          },
+        });
+      expect((await register()).status).toBe(200);
+      const zoe = person("zoe", keyDomain);
+      await signInSso(via(), id, fake, zoe);
+      const [before] = await database
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, zoe.email));
+
+      // La clé a changé : la configuration, chiffrée par l'ancienne, ne se lit plus.
+      await database
+        .update(ssoProviders)
+        .set({
+          oidcConfig: await encryptSecret(
+            "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+            JSON.stringify(oidcConfigFor(fake, `client-${id}`, secret)),
+          ),
+        })
+        .where(eq(ssoProviders.providerId, id));
+      // Réenregistrer tel quel est refusé : l'identifiant est pris.
+      expect((await register()).status).toBe(422);
+
+      // Retiré par l'écran d'administration (la ligne seule), puis enregistré de nouveau.
+      expect(await createIdentityProviderStore(database).remove(id)).toBe(true);
+      expect((await register()).status).toBe(200);
+      await signInSso(via(), id, fake, zoe);
+      const people = await database
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, zoe.email));
+      expect(people).toEqual([{ id: before?.id ?? "" }]);
+    });
+
+    test("une configuration restée en clair d'un fournisseur par lequel personne ne se connecte : /sso/update-provider de son domaine inchangé la chiffre", async () => {
+      // Le remède que donne le guide du RSSI, par l'administrateur qui a enregistré le fournisseur
+      // (Better Auth refuse cette route à tout autre).
+      const id = `sans-connexion-${mode.key}-${tag}`;
+      const quietDomain = `sans-connexion-${mode.key}-${tag}.test`;
+      const secret = `secret-sans-connexion-${mode.key}-${tag}`;
+      const [registrant] = await database
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, admin.email));
+      await database.insert(ssoProviders).values({
+        id: randomUUID(),
+        providerId: id,
+        issuer: `https://${quietDomain}/api/v2`,
+        domain: quietDomain,
+        userId: registrant?.id ?? null,
+        oidcConfig: JSON.stringify({
+          issuer: `https://${quietDomain}/api/v2`,
+          clientId: `client-${id}`,
+          clientSecret: secret,
+          tokenEndpoint: `https://${quietDomain}/api/v2/token`,
+        }),
+      });
+
+      const response = await asAdmin(via(), "/sso/update-provider", {
+        providerId: id,
+        domain: quietDomain,
+      });
+
+      expect(response.status).toBe(200);
+      const row = await rawRow(id);
+      expect(row?.oidcConfig).not.toContain(secret);
+      expect(sealed(row?.oidcConfig)).toBe(true);
+      expect((await opened(row?.oidcConfig)).clientSecret).toBe(secret);
+    });
+
+    test("une configuration abîmée par l'ancien /sso/update-provider se lit comme la mise à jour voulue, et la connexion suivante la chiffre", async () => {
+      const id = `abime-${mode.key}-${tag}`;
+      const damagedDomain = idpDomain(mode, "abime");
+      const oldSecret = `ancien-secret-${mode.key}-${tag}`;
+      const newSecret = `nouveau-secret-${mode.key}-${tag}`;
+      const fake = await startFakeProConnect({
+        domain: damagedDomain,
+        clientId: `client-${id}`,
+        clientSecret: newSecret,
+        userinfo: "json",
+      });
+      fakes.push(fake);
+      /*
+       * Ce que l'ancien chemin écrivait (#345), relevé sur la ligne brute avant la correction :
+       * `/sso/update-provider` lisait l'enveloppe chiffrée dans sa transaction, la prenait pour la
+       * configuration, y fusionnait la mise à jour (`mergeOIDCConfig` de `@better-auth/sso` 1.7.1)
+       * et écrivait le tout sans le chiffrer, dans cet ordre de clés. Le nouveau secret est en
+       * clair, à côté de l'ancienne configuration chiffrée.
+       */
+      const envelope = JSON.parse(
+        await encryptSecret(
+          KEY,
+          JSON.stringify(oidcConfigFor(fake, `client-${id}`, oldSecret)),
+        ),
+      ) as Record<string, unknown>;
+      const damaged = JSON.stringify({
+        ...envelope,
+        clientSecret: newSecret,
+        pkce: true,
+        issuer: fake.issuer,
+      });
+      await database.insert(ssoProviders).values({
+        id: randomUUID(),
+        providerId: id,
+        issuer: fake.issuer,
+        domain: damagedDomain,
+        oidcConfig: damaged,
+      });
+
+      const sami = person("sami", damagedDomain);
+
+      // Le fournisseur n'accepte que le nouveau secret : la connexion prouve qu'il a été lu. Une
+      // personne nouvelle, puis la même qui revient sur la ligne remise dans sa forme abîmée.
+      for (const turn of ["première connexion", "retour"]) {
+        if (turn === "retour") {
+          await database
+            .update(ssoProviders)
+            .set({ oidcConfig: damaged })
+            .where(eq(ssoProviders.providerId, id));
+        }
+        await signInSso(via(), id, fake, sami);
+        const row = await rawRow(id);
+        expect({ turn, clear: row?.oidcConfig?.includes(newSecret) }).toEqual({
+          turn,
+          clear: false,
+        });
+        expect(sealed(row?.oidcConfig)).toBe(true);
+        const config = await opened(row?.oidcConfig);
+        expect(config.clientSecret).toBe(newSecret);
+        expect(config.clientId).toBe(`client-${id}`);
+        expect(config.tokenEndpoint).toBe(`${fake.issuer}/token`);
+      }
+    });
+  });
+}
