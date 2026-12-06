@@ -1,7 +1,7 @@
 import type { BaseEvent, Message } from "@ag-ui/client";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
 import type { ThreadLock } from "@openbot/toolkit/ports";
-import type { IntelligenceLike, RunnerLike } from "@openbot/toolkit/run-turn";
+import type { ThreadPlatform, RunnerLike } from "@openbot/toolkit/run-turn";
 
 /**
  * Ce que le serveur demandait à CopilotKit Intelligence pour ses propres tours (relais entre Bots,
@@ -14,8 +14,9 @@ import type { IntelligenceLike, RunnerLike } from "@openbot/toolkit/run-turn";
  *   l'acquisition comme Intelligence le faisait (409) ; l'appelant réessaie plus tard. Le runner
  *   durable consulte le même registre avant chaque run (`PostgresAgentRunner.run`), si bien qu'un
  *   run du navigateur ne passe pas devant un tour du serveur qui a déjà le verrou.
- * - `createLocalThreadPlatform` : la face « client Intelligence » qu'attendent les tours lancés par le
- *   serveur (`IntelligenceLike` de `@openbot/toolkit/run-turn`), lue dans le runner.
+ * - `createLocalThreadPlatform` : la plateforme qu'attendent les tours lancés par le serveur
+ *   (`ThreadPlatform` de `@openbot/toolkit/run-turn`, l'ancienne face « client Intelligence »), lue
+ *   dans le runner.
  * - `serverRunnerView` : le runner tel que ces tours l'appellent. Ils ne connaissent pas le
  *   propriétaire du thread au moment du run ; la vue le reprend du verrou, pour que la conversation
  *   reste celle de la personne et non celle du serveur.
@@ -285,9 +286,9 @@ export function createLocalThreadPlatform(source: LocalThreadSource) {
       source.locks.release(params);
     },
   };
-  // Tout ce qu'un tour du serveur attend du client Intelligence, rien de plus.
-  const asIntelligence: IntelligenceLike = platform;
-  void asIntelligence;
+  // Tout ce qu'un tour du serveur attend de sa plateforme, rien de plus.
+  const asPlatform: ThreadPlatform = platform;
+  void asPlatform;
   return platform;
 }
 

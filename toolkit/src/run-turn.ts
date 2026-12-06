@@ -24,7 +24,7 @@
  * the `ɵ` prefix is the package saying it may change them without a major. Their request and response
  * interfaces — `AcquireThreadLockRequest`, `RenewThreadLockRequest`, `CleanupThreadLockRequest` — are
  * declared in `dist/v2/runtime/intelligence-platform/client.d.mts:339-367` and are NOT exported from
- * `@copilotkit/runtime/v2`, so the shapes in `IntelligenceLike` below are RESTATED BY HAND. Nothing
+ * `@copilotkit/runtime/v2`, so the shapes in `ThreadPlatform` below are RESTATED BY HAND. Nothing
  * fails loudly when the package changes them: a renamed field would typecheck against our own
  * restatement and be silently dropped on the wire. That is what the test file is for.
  *
@@ -146,14 +146,16 @@ type ThreadHistoryMessage = {
 };
 
 /**
- * The platform client, named by the methods this file calls and nothing else.
+ * La plateforme des conversations d'un tour sans navigateur, nommée par les méthodes que ce fichier
+ * appelle et rien d'autre.
  *
- * Narrow and structural on purpose. It is what lets the tests drive every exit path without a
- * gateway, and it is the honest documentation of how much of `CopilotKitIntelligence` a headless turn
- * depends on. The real client satisfies it; see the seam note above about the `ɵ` shapes being
- * restatements rather than imports.
+ * Escouade (#106) : `IntelligenceLike` avant le retrait d'Intelligence (#31). La seule plateforme
+ * est maintenant la face locale du runner durable (`createLocalThreadPlatform`,
+ * `server/src/runtime/local-thread-platform.ts`) ; les méthodes `ɵ` gardent les noms et les formes
+ * du client d'Intelligence qu'elle remplace. Étroite et structurelle exprès : les tests pilotent
+ * chaque sortie avec une doublure.
  */
-export type IntelligenceLike = {
+export type ThreadPlatform = {
   getOrCreateThread(params: {
     threadId: string;
     userId: string;
@@ -468,7 +470,7 @@ type Lease = {
 };
 
 async function takeLease(input: {
-  intelligence: IntelligenceLike;
+  intelligence: ThreadPlatform;
   threadId: string;
   runId: string;
   userId: string;
@@ -678,7 +680,7 @@ async function conclude(
 }
 
 export function createTurnRunner(options: {
-  intelligence: IntelligenceLike;
+  intelligence: ThreadPlatform;
   runner: RunnerLike;
   /** Checked before anything else; see `serverTurnAdmission` in agents/turn-admission.ts. */
   admission: TurnAdmission;

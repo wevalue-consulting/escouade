@@ -102,7 +102,7 @@ const intelligence = {
 const engine = createServerResponsibilityEngine({
   database,
   responsibilityStore: store,
-  routineIntelligence: intelligence as never,
+  threadPlatform: intelligence as never,
   routineAgentRunner: {
     run: (request: { agent: AbstractAgent; input: RunAgentInput }) => ({
       subscribe(observer: { complete(): void }) {

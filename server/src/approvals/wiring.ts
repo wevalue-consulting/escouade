@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { productName } from "@openbot/shared/product-name";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
-import type { IntelligenceLike } from "@openbot/toolkit/run-turn";
+import type { ThreadPlatform } from "@openbot/toolkit/run-turn";
 import { type RunAssertion, readRunAssertion } from "../agents/callback-token";
 import type { AgentProfileStore } from "../agents/profile-store";
 import type { AgentActor } from "../agents/profile-types";
@@ -16,7 +16,7 @@ import { createApprovalService } from "./service";
 import { ApprovalRefusedError, type ApprovalStore } from "./types";
 
 type ThreadHistory = Awaited<
-  ReturnType<Pick<IntelligenceLike, "getThreadMessages">["getThreadMessages"]>
+  ReturnType<Pick<ThreadPlatform, "getThreadMessages">["getThreadMessages"]>
 >;
 
 /**
@@ -79,7 +79,7 @@ export function createServerApprovalService(deps: {
   actorFor: (ownerUserId: string) => Promise<AgentActor>;
   database: Database;
   authoriseQuestion: (question: PersonQuestion) => Promise<void>;
-  routineIntelligence: Pick<IntelligenceLike, "getThreadMessages">;
+  threadPlatform: Pick<ThreadPlatform, "getThreadMessages">;
   approvalComputerTools: (
     ownerUserId: string,
     agentId: string,
@@ -99,7 +99,7 @@ export function createServerApprovalService(deps: {
     actorFor,
     database,
     authoriseQuestion,
-    routineIntelligence,
+    threadPlatform,
     approvalComputerTools,
   } = deps;
   return createApprovalService(
@@ -170,7 +170,7 @@ export function createServerApprovalService(deps: {
         );
       const saved = await savedToolCall(
         () =>
-          routineIntelligence.getThreadMessages({
+          threadPlatform.getThreadMessages({
             threadId: snapshot.threadId,
             userId: ownerUserId,
           }),
