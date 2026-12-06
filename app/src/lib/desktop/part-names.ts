@@ -28,6 +28,11 @@ const BOTS: [RegExp, string][] = [
  * The back end is the local Intelligence: a k3d cluster with one node and no load balancer
  * (`--servers 1 --agents 0 --no-lb`). The node holds every one of its services. Beside it k3d keeps
  * its tools container, which loads the back end's software into the node when it's set up or updated.
+ *
+ * Escouade (#333, 6 décembre 2026) : « cluster » désigne bien ici un cluster Kubernetes, celui que
+ * k3d montait pour l'Intelligence locale. Le mode Intelligence est retiré du code depuis le
+ * 4 décembre 2026 (PR 70) : ces deux lignes ne nomment plus que les conteneurs d'une machine qui l'a
+ * gardé. #199 retire ce fichier avec le reste du code du bureau.
  */
 const BACK_END: [RegExp, string][] = [
   [/^k3d-.+-server-\d+$/, "Conversations and learning"],
