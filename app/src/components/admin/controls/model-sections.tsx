@@ -10,7 +10,7 @@ import {
   IconShieldLock,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import { PageEmpty, PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
@@ -385,8 +385,14 @@ export function ModelAllowlistSection() {
  * remote Bot's model with no provider, exactly as its answer gives it (`gpt-4o`). The server compares
  * it as written: it is never offered, and no provider is guessed for it. Like `MODEL_ALLOWLIST`
  * (`server/src/config.ts`), it neither starts nor ends with `/`, and holds no space.
+ *
+ * Escouade (#352) : written once, for the `pattern` of the "Another model" field and for the check on
+ * adding. A browser compiles `pattern` as `^(?:…)$` with the `v` flag, which wants `/` escaped inside
+ * a class: the check is compiled the same way. Spaces around the name are let through, and trimmed
+ * when it is added, as before.
  */
-const MODEL_NAME = /^[^\s/]+(?:\/\S*[^\s/])?$/;
+export const MODEL_NAME_PATTERN = String.raw`\s*[^\s\/]+(?:\/\S*[^\s\/])?\s*`;
+const MODEL_NAME = new RegExp(`^(?:${MODEL_NAME_PATTERN})$`, "v");
 
 /**
  * Pick the allowed models from what the provider or gateway lists, newest first, with the
@@ -446,7 +452,44 @@ export function AllowedModelsDialog({
         : current.filter((entry) => entry !== name),
     );
   const otherName = other.trim();
-  const otherValid = MODEL_NAME.test(otherName);
+  const otherValid = MODEL_NAME.test(other);
+  /*
+   * Escouade (#352) : Modern Web Guidance, `validate-input-after-interaction`. The browser checks the
+   * name (`pattern`); the error shows only once the person is done with it (the field left after a
+   * change, or an add tried) and goes as soon as the name is right, which is when `:user-invalid`
+   * matches. `aria-invalid`, the link to the message and its announcement follow that same state, as
+   * the guide's script keeps them: it is kept here because `:user-invalid` cannot be read from React.
+   */
+  const otherHintId = useId();
+  const otherErrorId = useId();
+  const [otherDone, setOtherDone] = useState(false);
+  const otherInvalid = otherDone && other !== "" && !otherValid;
+  const otherError = t(
+    "Erreur : ce nom ne désigne aucun modèle. Écrivez fournisseur/modèle (openai/gpt-4o), ou le nom exact que donne un collègue IA distant (gpt-4o), sans espace ni / au début ou à la fin.",
+    "Error: this doesn't name a model. Write provider/model (openai/gpt-4o), or the exact name a remote Bot gives (gpt-4o), with no space and no / at the start or end.",
+  );
+  // One polite announcement, a moment after the field is left, so it doesn't talk over the next one.
+  const [otherAnnounced, setOtherAnnounced] = useState("");
+  const announceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  useEffect(() => () => clearTimeout(announceTimer.current), []);
+  useEffect(() => {
+    if (otherInvalid) return;
+    clearTimeout(announceTimer.current);
+    setOtherAnnounced("");
+  }, [otherInvalid]);
+  const otherLeft = (value: string) => {
+    if (value === "") return;
+    setOtherDone(true);
+    clearTimeout(announceTimer.current);
+    if (MODEL_NAME.test(value) || otherAnnounced) return;
+    announceTimer.current = setTimeout(
+      () =>
+        setOtherAnnounced(t("Autre modèle : ", "Another model: ") + otherError),
+      500,
+    );
+  };
 
   return (
     <Dialog
@@ -534,32 +577,58 @@ export function AllowedModelsDialog({
             </div>
           )}
           <form
-            className="flex items-center gap-2"
+            className="flex flex-col gap-1"
             onSubmit={(event) => {
               event.preventDefault();
-              if (!otherValid) return;
+              // The browser refuses a name off `pattern` before this; checked again all the same.
+              if (!otherValid) {
+                setOtherDone(true);
+                return;
+              }
               toggle(otherName, true);
               setOther("");
+              setOtherDone(false);
             }}
           >
-            <Input
-              aria-label={t("Autre modèle", "Another model")}
-              className="font-mono text-xs"
-              onChange={(event) => setOther(event.target.value)}
-              placeholder={t(
-                "fournisseur/modèle, ou le nom exact donné par un collègue IA distant",
-                "provider/model, or the exact name a remote Bot gives",
+            {/* Above the field, so an autofill list or a keyboard never covers it. */}
+            <p className="text-muted-foreground text-xs" id={otherHintId}>
+              {t(
+                "Un modèle que la liste n'a pas : fournisseur/modèle, ou le nom exact donné par un collègue IA distant.",
+                "A model the list doesn't have: provider/model, or the exact name a remote Bot gives.",
               )}
-              value={other}
-            />
-            <Button
-              disabled={!otherValid}
-              size="sm"
-              type="submit"
-              variant="outline"
-            >
-              {t("Ajouter", "Add")}
-            </Button>
+            </p>
+            <div className="flex items-center gap-2">
+              <Input
+                aria-describedby={
+                  otherInvalid ? `${otherHintId} ${otherErrorId}` : otherHintId
+                }
+                aria-invalid={otherInvalid}
+                aria-label={t("Autre modèle", "Another model")}
+                className="font-mono text-xs user-invalid:border-destructive user-invalid:ring-3 user-invalid:ring-destructive/20"
+                onBlur={(event) => otherLeft(event.currentTarget.value)}
+                onChange={(event) => setOther(event.target.value)}
+                // An add tried with a name off `pattern`: the browser's own check, which counts as done.
+                onInvalid={() => setOtherDone(true)}
+                pattern={MODEL_NAME_PATTERN}
+                value={other}
+              />
+              <Button
+                disabled={otherName === ""}
+                size="sm"
+                type="submit"
+                variant="outline"
+              >
+                {t("Ajouter", "Add")}
+              </Button>
+            </div>
+            {otherInvalid ? (
+              <p className="text-destructive text-xs" id={otherErrorId}>
+                {otherError}
+              </p>
+            ) : null}
+            <p aria-live="polite" className="sr-only">
+              {otherAnnounced}
+            </p>
           </form>
           {defaultName && !selected.includes(defaultName) ? (
             <p className="text-muted-foreground text-xs">
@@ -593,6 +662,9 @@ export function AllowedModelsDialog({
 /**
  * Admin, Providers: which models Bots ran on in the last 30 days. Only a team has an allowlist, so
  * only a team is told that refused runs are counted.
+ *
+ * Escouade (#352) : un tour sans navigateur est compté dès que le serveur l'admet (#308), et chaque
+ * tentative relancée par une file compte. Le libellé le dit, comme le guide des administrateurs.
  */
 export function ModelUsageSection({ team }: { team: boolean }) {
   const usage = useQuery(modelUsageQueryOptions(30));
@@ -601,12 +673,12 @@ export function ModelUsageSection({ team }: { team: boolean }) {
       description={
         team
           ? t(
-              "Exécutions sur chaque modèle ces 30 derniers jours, y compris celles refusées par la liste d'autorisation.",
-              "Runs on each model in the last 30 days, including runs the allowlist refused.",
+              "Exécutions sur chaque modèle ces 30 derniers jours. Chaque tentative compte, y compris celles admises qui n'ont pas atteint le modèle et celles refusées par la liste d'autorisation.",
+              "Runs on each model in the last 30 days. Every attempt counts, including runs admitted that never reached the model and runs the allowlist refused.",
             )
           : t(
-              "Exécutions sur chaque modèle ces 30 derniers jours.",
-              "Runs on each model in the last 30 days.",
+              "Exécutions sur chaque modèle ces 30 derniers jours. Chaque tentative compte, y compris celles admises qui n'ont pas atteint le modèle.",
+              "Runs on each model in the last 30 days. Every attempt counts, including runs admitted that never reached the model.",
             )
       }
       title={t("Utilisation", "Usage")}
@@ -625,8 +697,8 @@ export function ModelUsageSection({ team }: { team: boolean }) {
             title={t("Aucune exécution récente", "No recent runs")}
           >
             {t(
-              "Les exécutions apparaîtront ici dès qu'un collègue IA répondra.",
-              "Runs will appear here once a Bot answers.",
+              "Les exécutions apparaîtront ici dès qu'un collègue IA sera lancé.",
+              "Runs will appear here once a Bot is started.",
             )}
           </PageEmpty>
         ) : (

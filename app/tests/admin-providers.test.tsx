@@ -32,9 +32,12 @@ import { vendoredMarkFor } from "./vendored-marks";
 mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
 
 // After the stub: a static import is hoisted and would load the real marks module first.
-const { allowedSummary } = await import(
+const { allowedSummary, MODEL_NAME_PATTERN } = await import(
   "@/components/admin/controls/model-sections"
 );
+
+/** Escouade (#352) : how the "Another model" field's error begins. */
+const NOT_A_MODEL = "Error: this doesn't name a model.";
 const { Route: EnterpriseRoute } = await import(
   "@/routes/_authed/admin/enterprise"
 );
@@ -174,11 +177,17 @@ test("a team's admin allows the models people pick, with no separate switch", as
     view.queryByRole("switch", { name: "Let people choose a model" }),
   ).toBeNull();
   expect(view.getByRole("button", { name: /Allowed models/ })).toBeTruthy();
+  // Escouade (#352) : the count takes in every attempt, and turns admitted that never ran.
   expect(
     await view.findByText(
-      "Runs on each model in the last 30 days, including runs the allowlist refused.",
+      "Runs on each model in the last 30 days. Every attempt counts, including runs admitted that never reached the model and runs the allowlist refused.",
     ),
   ).toBeTruthy();
+  expect(
+    view.queryByText(
+      "Runs on each model in the last 30 days, including runs the allowlist refused.",
+    ),
+  ).toBeNull();
 });
 
 test("a team with nothing allowed is told people see no picker until it allows one", async () => {
@@ -209,7 +218,9 @@ test("one person on their own machine is offered every model, and nothing can na
   ).toBeNull();
   // Usage doesn't mention an allowlist one person doesn't have.
   expect(
-    await view.findByText("Runs on each model in the last 30 days."),
+    await view.findByText(
+      "Runs on each model in the last 30 days. Every attempt counts, including runs admitted that never reached the model.",
+    ),
   ).toBeTruthy();
   expect(view.queryByText(/allowlist refused/)).toBeNull();
 });
@@ -275,9 +286,20 @@ test("the allowlist is picked from the provider's models, and takes one it doesn
   const other = view.getByRole("textbox", { name: "Another model" });
   const add = view.getByRole("button", { name: "Add" });
   await user.type(other, "/claude-opus-5-5");
-  expect((add as HTMLButtonElement).disabled).toBe(true);
+  // Escouade (#352) : no error while it is being typed...
+  expect(dialog.textContent).not.toContain(NOT_A_MODEL);
+  expect(other.getAttribute("aria-invalid")).toBe("false");
+  // ...and an add tried adds nothing, and says why.
+  fireEvent.click(add);
+  await waitFor(() => expect(dialog.textContent).toContain(NOT_A_MODEL));
+  expect(view.queryByRole("checkbox", { name: "Allow /claude-opus-5-5" })).toBe(
+    null,
+  );
+  expect(other.getAttribute("aria-invalid")).toBe("true");
+  // The error goes as soon as the name is right.
   await user.type(other, "{Home}anthropic");
-  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect(dialog.textContent).not.toContain(NOT_A_MODEL));
+  expect(other.getAttribute("aria-invalid")).toBe("false");
   fireEvent.click(add);
   await waitFor(() =>
     expect(dialog.textContent).toContain("anthropic/claude-opus-5-5"),
@@ -314,19 +336,26 @@ test("the allowlist takes a remote Bot's model by the exact name its answer give
   const other = view.getByRole("textbox", {
     name: "Another model",
   }) as HTMLInputElement;
-  expect(other.placeholder).toBe(
-    "provider/model, or the exact name a remote Bot gives",
+  // Escouade (#352) : what to write is said above the field, and read with it.
+  const hint = view.getByText(
+    "A model the list doesn't have: provider/model, or the exact name a remote Bot gives.",
   );
+  expect(other.getAttribute("aria-describedby")).toBe(hint.id);
   const add = view.getByRole("button", { name: "Add" });
-  await user.type(other, "gpt distant");
-  expect((add as HTMLButtonElement).disabled).toBe(true);
-  // Comme MODEL_ALLOWLIST au démarrage : un nom qui finit par `/` ne nomme aucun modèle.
-  await user.clear(other);
-  await user.type(other, "openai/mistralai/");
-  expect((add as HTMLButtonElement).disabled).toBe(true);
+  for (const wrong of [
+    "gpt distant",
+    // Comme MODEL_ALLOWLIST au démarrage : un nom qui finit par `/` ne nomme aucun modèle.
+    "openai/mistralai/",
+  ]) {
+    await user.clear(other);
+    await user.type(other, wrong);
+    fireEvent.click(add);
+    await waitFor(() => expect(dialog.textContent).toContain(NOT_A_MODEL));
+    expect(view.queryByRole("checkbox", { name: `Allow ${wrong}` })).toBe(null);
+  }
   await user.clear(other);
   await user.type(other, "gpt-distant-nu");
-  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect(dialog.textContent).not.toContain(NOT_A_MODEL));
   fireEvent.click(add);
   await waitFor(() => expect(dialog.textContent).toContain("gpt-distant-nu"));
   fireEvent.click(view.getByRole("button", { name: "Save" }));
@@ -341,6 +370,74 @@ test("the allowlist takes a remote Bot's model by the exact name its answer give
       },
     }),
   );
+});
+
+/*
+ * Escouade (#352), restes de la PR 320 : le champ « Autre modèle » suit le guide
+ * `validate-input-after-interaction` de Modern Web Guidance. Le navigateur contrôle le nom
+ * (`pattern`), et l'erreur ne se montre qu'une fois le champ quitté, liée au champ et annoncée.
+ */
+test("Another model says a name is wrong only once the field is left, and is read with its error", async () => {
+  const view = await draw(ProvidersPage);
+  fireEvent.click(await view.findByRole("button", { name: /Allowed models/ }));
+  const dialog = await view.findByRole("dialog");
+  await waitFor(() => expect(dialog.textContent).toContain("GPT-6 Sol"));
+  const user = userEvent.setup({ document });
+  const other = view.getByRole("textbox", { name: "Another model" });
+  const hintId = other.getAttribute("aria-describedby");
+
+  await user.type(other, "openai/mistralai/");
+  expect(dialog.textContent).not.toContain(NOT_A_MODEL);
+  expect(other.getAttribute("aria-invalid")).toBe("false");
+  expect((other as HTMLInputElement).validity.patternMismatch).toBe(true);
+
+  // Left: the error shows, is linked after the hint, and is announced a moment later, once.
+  await user.tab();
+  const error = await view.findByText(new RegExp(NOT_A_MODEL));
+  expect(error.textContent).toBe(
+    "Error: this doesn't name a model. Write provider/model (openai/gpt-4o), or the exact name a remote Bot gives (gpt-4o), with no space and no / at the start or end.",
+  );
+  expect(other.getAttribute("aria-invalid")).toBe("true");
+  expect(other.getAttribute("aria-describedby")).toBe(`${hintId} ${error.id}`);
+  const live = dialog.querySelector('[aria-live="polite"]');
+  expect(live?.textContent).toBe("");
+  await waitFor(() =>
+    expect(live?.textContent).toBe(`Another model: ${error.textContent}`),
+  );
+
+  // Right again: the error, its link and its announcement go.
+  await user.click(other);
+  await user.type(other, "{Backspace}-large");
+  await waitFor(() => expect(dialog.textContent).not.toContain(NOT_A_MODEL));
+  expect(other.getAttribute("aria-invalid")).toBe("false");
+  expect(other.getAttribute("aria-describedby")).toBe(hintId);
+  expect(live?.textContent).toBe("");
+});
+
+/*
+ * Escouade (#352) : le `pattern` du champ, tel que le navigateur le compile (`^(?:…)$`, drapeau `v`),
+ * admet et refuse ce que le serveur admet et refuse pour `MODEL_ALLOWLIST`.
+ */
+test("Another model's pattern compiles as a browser compiles it, and draws the server's line", () => {
+  const browser = new RegExp(`^(?:${MODEL_NAME_PATTERN})$`, "v");
+  for (const name of [
+    "openai/gpt-4o",
+    "anthropic/claude-opus-5-5",
+    "openai/mistralai/mistral-large",
+    "gpt-distant-nu",
+    " openai/gpt-4o ",
+  ])
+    expect([name, browser.test(name)]).toEqual([name, true]);
+  for (const name of [
+    "/claude-opus-5-5",
+    "openai/",
+    "openai//",
+    "openai/mistralai/",
+    "gpt distant",
+    "openai/gpt 4o",
+    "",
+  ])
+    expect([name, browser.test(name)]).toEqual([name, false]);
 });
 
 test("unticking the default says it stays offered, and what Only allowed models would do", async () => {
@@ -496,6 +593,12 @@ test("en français, l'écran dit qu'un collègue IA distant s'exécute avant que
       ),
     ).toBeTruthy();
     expect(view.queryByText(/vérifié aussi/)).toBeNull();
+    // #352 : le compte de la section « Utilisation », dit en français.
+    expect(
+      view.getByText(
+        "Exécutions sur chaque modèle ces 30 derniers jours. Chaque tentative compte, y compris celles admises qui n'ont pas atteint le modèle et celles refusées par la liste d'autorisation.",
+      ),
+    ).toBeTruthy();
     // #308 : « non listé ou inconnu » se rattachait au tour, pas au modèle.
     expect(view.queryByText(/non listé ou inconnu/)).toBeNull();
     view.unmount();

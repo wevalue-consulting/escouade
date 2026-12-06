@@ -144,6 +144,13 @@ describe("le guide des administrateurs et le collègue IA distant", () => {
     expect(liste).toContain(
       "est compté hors liste dès que l'un d'eux n'y est pas, sous le premier de ceux-là",
     );
+    // #352 : les harnais livrés déclarent leur modèle, et le guide dit sous quel nom.
+    expect(liste).toContain(
+      "Les deux harnais livrés avec Escouade, `agent-bot` et `agent-langgraph`, déclarent leur modèle dans l'usage de leur fin de tour",
+    );
+    expect(liste).toContain(
+      "Pour les autoriser, écrivez ce nom tel quel dans la liste, par exemple `gpt-5.5`.",
+    );
     expect(liste).toContain(
       "Le champ `provider` de l'usage n'est pas recollé au nom du modèle.",
     );

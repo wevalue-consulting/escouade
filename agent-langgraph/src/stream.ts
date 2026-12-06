@@ -38,6 +38,17 @@ export interface RunStreamEvent {
 }
 
 /**
+ * Escouade (#352) : the model this Bot answers on, declared at the end of a run where AG-UI puts it
+ * (`usage` on RUN_FINISHED and RUN_ERROR, a `TokenUsage` entry), so the deployment's model allowlist
+ * can read it. The name is the one sent to the provider, with the provider beside it and never joined
+ * to it. No token counts.
+ */
+export interface DeclaredModel {
+  provider: string;
+  model: string;
+}
+
+/**
  * Translate one run's framework events into AG-UI events, each sent through `send`.
  *
  * The caller opens the run with RUN_STARTED and closes the stream; this fills the middle and ends it
@@ -49,7 +60,10 @@ export async function streamRun(
   makeEvents: () => Promise<AsyncIterable<RunStreamEvent>>,
   input: Pick<RunAgentInput, "runId" | "threadId">,
   send: (event: BaseEvent) => void,
+  declared?: DeclaredModel,
 ): Promise<void> {
+  // Escouade (#352) : on both ends of the run, finished or failed.
+  const usage = declared ? { usage: [declared] } : {};
   /*
    * One message id per stretch of prose.
    *
@@ -227,6 +241,7 @@ export async function streamRun(
       type: "RUN_FINISHED",
       threadId: input.threadId,
       runId: input.runId,
+      ...usage,
     } as BaseEvent);
   } catch (error) {
     // A text message left open would strand the surface mid-message, so it is closed before the
@@ -238,6 +253,7 @@ export async function streamRun(
       type: "RUN_ERROR",
       message:
         error instanceof Error ? error.message : "The Bot could not answer.",
+      ...usage,
     } as BaseEvent);
   }
 }

@@ -415,6 +415,8 @@ async function runAgent(input: RunAgentInput): Promise<Response> {
           ),
         input,
         send,
+        // Escouade (#352) : the model the allowlist reads at the end of the run.
+        { provider: PROVIDER, model: MODEL },
       );
 
       controller.close();

@@ -114,6 +114,14 @@ const openai = new OpenAI({
   baseURL: BASE_URL,
 });
 
+/**
+ * Escouade (#352) : the model this Bot answers on, declared at the end of every run where AG-UI puts
+ * it (`usage` on RUN_FINISHED and RUN_ERROR, a `TokenUsage` entry), so the deployment's model
+ * allowlist can read it. The name is the one sent to the provider, with the provider beside it and
+ * never joined to it. No token counts: this loop does not ask the endpoint for them.
+ */
+const DECLARED_USAGE = [{ provider: "openai", model: MODEL }];
+
 /** Every tool comes from the caller. This service publishes none of its own, on purpose. */
 function toProviderTools(input: RunAgentInput) {
   if (!input.tools?.length) return undefined;
@@ -215,6 +223,7 @@ async function runAgent(input: RunAgentInput): Promise<Response> {
           type: "RUN_FINISHED",
           threadId: input.threadId,
           runId: input.runId,
+          usage: DECLARED_USAGE,
         } as BaseEvent);
       } catch (error) {
         // Reported as a run error rather than a dropped connection, so the transcript can say what
@@ -225,6 +234,7 @@ async function runAgent(input: RunAgentInput): Promise<Response> {
             error instanceof Error
               ? error.message
               : "The Bot could not answer.",
+          usage: DECLARED_USAGE,
         } as BaseEvent);
       } finally {
         controller.close();

@@ -296,3 +296,39 @@ describe("a failure mid-stream", () => {
     expect(sent[0]).toMatchObject({ message: "could not build graph" });
   });
 });
+
+/*
+ * Escouade (#352) : the deployment's model allowlist reads a remote Bot's model from the usage it
+ * declares at the end of its run, as AG-UI has it. This Bot declared none, so with the list on every
+ * run of it was counted off the list.
+ */
+describe("the model this Bot answers on", () => {
+  const declared = { provider: "openai", model: "gpt-5.5" };
+  const lastOf = async (
+    makeEvents: () => Promise<AsyncIterable<RunStreamEvent>>,
+  ) => {
+    const sent: Array<Record<string, unknown>> = [];
+    await streamRun(
+      makeEvents,
+      RUN,
+      (event) => sent.push(event as unknown as Record<string, unknown>),
+      declared,
+    );
+    return sent.at(-1);
+  };
+
+  test("is declared in the usage of a finished run, and of a failed one", async () => {
+    expect(
+      await lastOf(async () =>
+        (async function* () {
+          yield modelStream("Bonjour.");
+        })(),
+      ),
+    ).toMatchObject({ type: "RUN_FINISHED", usage: [declared] });
+    expect(
+      await lastOf(async () => {
+        throw new Error("provider hung up");
+      }),
+    ).toMatchObject({ type: "RUN_ERROR", usage: [declared] });
+  });
+});
