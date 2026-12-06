@@ -261,9 +261,13 @@ par son application Grist ([#88](https://github.com/wevalue-consulting/escouade/
   configuration essayée avec succès. Ses coûts : un gVisor de 2022, allégé, devant les formules ; l'isolement de
   Docker seul devant Node. Deux autres configurations sont comparées dans
   [`docs/grist.md`](../grist.md#pourquoi-runc-et-pas-runsc) :
-  - un `runsc` à jour dans le conteneur : un gVisor à jour devant les formules, mais une image à
-    suivre et des privilèges en plus. Elle n'est pas essayée, et elle est remise à plus tard
-    ([#129](https://github.com/wevalue-consulting/escouade/issues/129)) ;
+  - un `runsc` à jour dans le conteneur : **écarté le 6/12/2026, sans essai**
+    ([#129](https://github.com/wevalue-consulting/escouade/issues/129),
+    [comparaison](../grist.md#un-runsc-à-jour-dans-le-conteneur)). Il mettrait un gVisor à jour devant
+    les formules, mais les profils seccomp et AppArmor du conteneur devraient le laisser créer des
+    espaces de noms et monter des systèmes de fichiers. Ces droits iraient aussi à Node, qui lance
+    `runsc` : l'isolement de Node face à l'hôte baisserait. À revoir si gVisor reçoit un mode sans
+    privilège, ou si Grist a sa propre machine ;
   - runsc avec le bac à sable pyodide.
 
   Pour isoler Grist davantage, lui dédier une machine ou une VM.
