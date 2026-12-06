@@ -184,8 +184,9 @@ export function findBash(): string {
  * garde le même bash. Sur un Mac, c'est le 3.2, et le PATH décide.
  *
  * Sans cache, et sans lire l'environnement : un test lui donne son propre PATH, sans le bash de la
- * machine. Un candidat qui ne démarre pas, ou ne dit pas sa version, est passé. Faute d'un bash
- * assez récent, l'erreur nomme chaque bash trouvé et sa version.
+ * machine. Un candidat qui ne démarre pas, ne répond pas dans le délai de la sonde, ou ne dit pas
+ * sa version, est passé. Faute d'un bash assez récent, l'erreur nomme chaque bash trouvé et sa
+ * version.
  */
 export function findBashOn(
   path: string,
@@ -223,18 +224,39 @@ export function findBashOn(
   );
 }
 
-/** Escouade (#301) : la version d'un bash, ou rien s'il ne démarre pas ou ne la dit pas. */
+/**
+ * Escouade (#301) : ce que la sonde attend un bash, qui répond en quelques millisecondes. La sonde
+ * bloque le processus de l'ordinateur : un candidat qui ne répond pas ne doit pas le figer.
+ */
+const BASH_PROBE_TIMEOUT_MS = 3_000;
+
+/**
+ * Escouade (#301) : la version d'un bash, ou rien s'il ne démarre pas, ne répond pas à temps ou ne
+ * la dit pas.
+ *
+ * Au-delà du délai, le candidat est tué par SIGKILL, qu'on ne peut ni ignorer ni intercepter, et
+ * Bun rend `exitCode` à null (`exitedDueToTimeout`) : il est passé. La sonde tourne sans
+ * `BASH_ENV`, car `bash -c` exécuterait d'abord le fichier qu'il nomme, et ce que ce fichier écrit
+ * se mêlerait à la version.
+ */
 function bashVersion(
   candidate: string,
 ): { major: number; minor: number } | undefined {
   let answer: string;
   try {
-    const probe = Bun.spawnSync([
-      candidate,
-      "-c",
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: bash expands this, not JavaScript.
-      'echo "${BASH_VERSINFO[0]} ${BASH_VERSINFO[1]}"',
-    ]);
+    const probe = Bun.spawnSync(
+      [
+        candidate,
+        "-c",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: bash expands this, not JavaScript.
+        'echo "${BASH_VERSINFO[0]} ${BASH_VERSINFO[1]}"',
+      ],
+      {
+        env: { ...process.env, BASH_ENV: undefined },
+        timeout: BASH_PROBE_TIMEOUT_MS,
+        killSignal: "SIGKILL",
+      },
+    );
     if (probe.exitCode !== 0) return undefined;
     answer = probe.stdout.toString();
   } catch {

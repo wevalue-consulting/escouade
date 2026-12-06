@@ -714,6 +714,42 @@ describe("the bash the computer takes (#301)", () => {
     ).toBe(join(recent, "bash"));
   });
 
+  test("a bash that does not answer, even to SIGTERM, is passed over once the probe's time is up", () => {
+    // Il ignore SIGTERM, et `exec` lui garde cette consigne : seul SIGKILL l'arrête avant 20 s.
+    const asleep = bashIn("asleep", "#!/bin/sh\ntrap '' TERM\nexec sleep 20\n");
+    const recent = bashIn("recent", saying("5 2"));
+    const started = Date.now();
+    expect(findBashOn([asleep, recent].join(delimiter), [])).toBe(
+      join(recent, "bash"),
+    );
+    expect(Date.now() - started).toBeLessThan(10_000);
+  }, 30_000);
+
+  test("the probe runs without BASH_ENV, whose startup file would mix its output with the version", () => {
+    // Comme bash, ce remplaçant exécute le fichier que nomme BASH_ENV avant sa commande.
+    const reading = bashIn(
+      "reads-bash-env",
+      '#!/bin/sh\n[ -z "$BASH_ENV" ] || . "$BASH_ENV"\necho "5 2"\n',
+    );
+    const startup = join(root, "startup");
+    writeFileSync(startup, "echo 'a word from the startup file'\n");
+    // Un processus à part, lancé avec BASH_ENV : Bun donne à ses enfants l'environnement du
+    // démarrage, pas un `process.env` changé en cours de route.
+    const run = Bun.spawnSync(
+      [
+        process.execPath,
+        "-e",
+        `import { findBashOn } from ${JSON.stringify(join(import.meta.dir, "..", "src", "live-shell.ts"))};
+console.log(findBashOn(${JSON.stringify(reading)}, []));`,
+      ],
+      { env: { ...process.env, BASH_ENV: startup } },
+    );
+    // Sans bash retenu, l'erreur sort sur stderr : elle se lit alors dans l'échec.
+    expect(run.stdout.toString().trim() || run.stderr.toString()).toBe(
+      join(reading, "bash"),
+    );
+  }, 20_000);
+
   test("with none new enough, the error names each bash found and what it said", () => {
     const old = bashIn("old", saying("3 2"));
     const almost = bashIn("almost", saying("4 3"));
