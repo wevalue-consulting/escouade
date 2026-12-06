@@ -122,6 +122,26 @@ function watch(made: ReturnType<typeof createShell>) {
 /** What the Bot is told when the shell its command was typed into ended under it (#149). */
 const REPLACED = "Le shell s'est terminé pendant cette commande";
 
+/**
+ * A line a Mac can add to a command's output on its own (#296). With job control on, bash puts each
+ * program it starts in a process group of its own, and asks for it twice, once from the shell and
+ * once from the new process, as POSIX advises. On macOS the two requests can collide, and one of
+ * them is then refused (EPERM). The program still ends up in its group and runs as asked, but when
+ * the refused request was the new process's, bash says so on the terminal, so in the output.
+ *
+ * Measured on a Mac: a few collisions in ten thousand forks on a bench in C, and 2 commands in
+ * 1,600 on the path these tests take, four shells at a time; never on Linux, in 80,000. Rare, but
+ * a strict comparison of a command's output that runs a program (`sleep` below) then fails now and
+ * then, with nothing wrong in the computer. The line is bash's own, in the C locale `shell()` sets.
+ */
+const SETPGID_REFUSED =
+  /^[^\s:]+: child setpgid \(\d+ to \d+\): Operation not permitted(?:\n|$)/gm;
+
+/** What the command printed, without that line. Only that line: the rest is compared as it came. */
+function printed(result: ShellResult): string {
+  return result.stdout.replace(SETPGID_REFUSED, "");
+}
+
 async function until(check: () => boolean, ms = 10_000) {
   const end = Date.now() + ms;
   while (!check()) {
@@ -223,7 +243,7 @@ describe("the Bot's commands in its live shell", () => {
     const result: ShellResult = await running;
     expect(result.exitCode).toBe(0);
     expect(result.timedOut).toBe(false);
-    expect(result.stdout.trim().split("\n")).toEqual([
+    expect(printed(result).trim().split("\n")).toEqual([
       "tick-1",
       "tick-2",
       "tick-3",
@@ -294,7 +314,7 @@ describe("the Bot's commands in its live shell", () => {
       ].join("; "),
     });
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.trim()).toBe("after");
+    expect(printed(result).trim()).toBe("after");
     // A Ctrl-C that came late would have reached this one as it was typed.
     expect((await live.run({ command: "echo fine" })).stdout.trim()).toBe(
       "fine",
@@ -383,7 +403,7 @@ describe("the Bot's commands in its live shell", () => {
       live.run({ command: "sleep 0.3; echo first" }),
       live.run({ command: "echo second" }),
     ]);
-    expect(a.stdout.trim()).toBe("first");
+    expect(printed(a).trim()).toBe("first");
     expect(b.stdout.trim()).toBe("second");
   }, 20_000);
 });
