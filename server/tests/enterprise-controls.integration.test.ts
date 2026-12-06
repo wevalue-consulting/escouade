@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { AbstractAgent } from "@ag-ui/client";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, like } from "drizzle-orm";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { EMPTY } from "rxjs";
 import {
   type EnterpriseControls,
+  enterpriseControls,
   guardDeliveryStore,
   guardHostAccess,
   installEnterpriseControls,
@@ -20,6 +21,10 @@ import { addAuditTap, createAuditStore, recordAuditEvent } from "../src/audit";
 import { createAuth } from "../src/auth";
 import type { AppVariables } from "../src/auth/guards";
 import { publicInternetRanges } from "../src/browser/egress";
+import {
+  createModelChoiceRoutes,
+  createModelChoices,
+} from "../src/channels/model-choice";
 import { computerKeyText } from "../src/computer/computer-key";
 import type { ComputerProvider } from "../src/computer/provider";
 import type { DeploymentConfig } from "../src/config";
@@ -30,6 +35,9 @@ import {
   agents,
   auditEvents,
   capabilitySettings,
+  channelMemberships,
+  channels,
+  channelThreads,
   enterpriseSettings,
   modelUsage,
   networkPolicies,
@@ -45,6 +53,10 @@ import {
   HostAccessRefusedError,
 } from "../src/host-access/broker";
 import { hostAccessTools } from "../src/host-access/tools";
+import {
+  createModelCatalogue,
+  createModelRoutes,
+} from "../src/model-catalogue";
 import { createTeamBots } from "../src/team-bots/team-bots";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
@@ -88,6 +100,11 @@ const provider: ComputerProvider = {
 
 let controls: EnterpriseControls;
 const pickedModels = new Map<string, string>();
+
+/** OpenAI's listing and models.dev as captured on 2026-11-05, as `model-choice.integration.test.ts` reads them. */
+const FIXTURES = `${import.meta.dir}/fixtures/model-listings/`;
+const openaiListing = await Bun.file(`${FIXTURES}openai-models.json`).json();
+const modelsDev = await Bun.file(`${FIXTURES}models-dev-api.json`).json();
 
 async function clean() {
   await database.delete(capabilitySettings);
@@ -511,6 +528,98 @@ describe("a model allowlist fixed by configuration", () => {
     } finally {
       fixSettings({});
       await controls.refresh();
+    }
+  });
+
+  /*
+   * Escouade (#54) : le choix du modèle d'une conversation, par les routes que le navigateur appelle
+   * (`GET /api/models`, `PUT /api/channels/:id/model`), avec un catalogue branché sur les contrôles
+   * comme `index.ts` le branche. La liste enregistrée par l'écran autorise un autre modèle : c'est la
+   * liste fixée qui décide.
+   */
+  test("a model off the fixed list is neither offered nor saved as a conversation's pick", async () => {
+    const channelId = `ent-channel-${suite}`;
+    await database
+      .insert(channels)
+      .values({ id: channelId, name: "Test", description: "test" });
+    await database
+      .insert(channelMemberships)
+      .values({ channelId, userId: member.id });
+    await database.insert(channelThreads).values({
+      userId: member.id,
+      channelId,
+      threadId: `ent-thread-pick-${suite}`,
+    });
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["openai/gpt-6-luna"] },
+    });
+    fixSettings({
+      modelAllowlist: { enabled: true, models: ["openai/gpt-6-sol"] },
+    });
+    try {
+      await controls.refresh();
+      const model = { provider: "openai" as const, defaultModel: "gpt-5.5" };
+      const catalogue = createModelCatalogue({
+        model,
+        apiKey: async () => "synthetic-key",
+        environment: { OPENAI_BASE_URL: "https://api.openai.com/v1" },
+        fetch: (async (url: string | URL | Request) =>
+          Response.json(
+            String(url) === "https://models.dev/api.json"
+              ? modelsDev
+              : openaiListing,
+          )) as typeof fetch,
+        allowlist: () =>
+          enterpriseControls()?.snapshot()?.settings.modelAllowlist,
+      });
+      const signedIn: MiddlewareHandler<{ Variables: AppVariables }> = async (
+        context,
+        next,
+      ) => {
+        context.set("actor", {
+          ...member,
+          role: "user",
+        } as AppVariables["actor"]);
+        await next();
+      };
+      const offered = (await (
+        await createModelRoutes(catalogue, signedIn).request("/")
+      ).json()) as { models: { id: string }[] };
+      const ids = offered.models.map((entry) => entry.id);
+      expect(ids).toContain("gpt-6-sol");
+      expect(ids).not.toContain("gpt-6-luna");
+
+      const picks = createModelChoiceRoutes(
+        createModelChoices({ database, model, catalogue }),
+        signedIn,
+      );
+      const pick = (picked: string) =>
+        picks.request(`/${channelId}/model`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ model: picked, effort: null }),
+        });
+      const saved = () =>
+        database
+          .select({ selection: channelThreads.modelSelection })
+          .from(channelThreads)
+          .where(eq(channelThreads.channelId, channelId));
+
+      // Allowed by the list the screen saved, but not by the fixed one: refused, nothing written.
+      expect((await pick("gpt-6-luna")).status).toBe(400);
+      expect((await saved()).map((row) => row.selection)).toEqual([null]);
+
+      expect((await pick("gpt-6-sol")).status).toBe(200);
+      expect((await saved())[0]?.selection).toMatchObject({
+        model: "gpt-6-sol",
+      });
+    } finally {
+      fixSettings({});
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: false, models: [] },
+      });
+      await controls.refresh();
+      await database.delete(channels).where(eq(channels.id, channelId));
     }
   });
 });

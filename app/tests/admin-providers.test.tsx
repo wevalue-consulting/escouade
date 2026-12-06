@@ -383,14 +383,35 @@ test("a list fixed by the configuration is read here and changed nowhere here", 
   ).toBeTruthy();
   // The list still reads, but neither the switch nor the row opens anything.
   expect(view.getByText("openai/gpt-5.6-terra")).toBeTruthy();
-  const row = view.getByRole("button", { name: /Allowed models/ });
-  expect((row as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(row);
+  expect(view.queryByRole("button", { name: /Allowed models/ })).toBeNull();
+  fireEvent.click(view.getByText("openai/gpt-5.6-terra"));
   expect(view.queryByRole("dialog")).toBeNull();
   const only = view.getByRole("switch", { name: "Only allowed models" });
   expect(only.getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(only);
   expect(writes).toEqual([]);
+});
+
+/*
+ * Escouade (#54) : sur une liste fixée, la boîte de dialogue ne s'ouvre pas. Le résumé de la ligne
+ * (trois noms, puis « et N de plus ») laissait donc le reste illisible : la liste se lit en entier.
+ */
+test("a fixed list of more than three models is read in full", async () => {
+  fixedSettings = ["modelAllowlist"];
+  const models = [
+    "openai/gpt-5.6-terra",
+    "openai/gpt-6-sol",
+    "openai/gpt-4o",
+    "openai/mistralai/mistral-large",
+    "openai/albert-large",
+  ];
+  settings = { ...settings, modelAllowlist: { enabled: true, models } };
+  const view = await draw(ProvidersPage);
+  const list = await view.findByRole("list", { name: "Allowed models" });
+  expect(
+    [...list.querySelectorAll("li")].map((item) => item.textContent),
+  ).toEqual(models);
+  expect(view.queryByText(/and 2 more/)).toBeNull();
 });
 
 test("without a fixed list, the screen says nothing of the configuration", async () => {
