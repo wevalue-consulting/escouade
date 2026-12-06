@@ -8,8 +8,9 @@ import { join, relative } from "node:path";
  * Escouade (#84, spec 03 §6) : l'entrée « Escouade pour les organisations » (« OpenBot for
  * Business ») et ses liens vers l'édition commerciale de l'amont sont retirés : le dialogue de
  * l'édition personnelle, le lien de la page d'accueil, celui de la création d'un collègue IA et de
- * son profil. Le menu est vérifié dans `app-navigation.test.tsx`. Reste le bandeau d'hébergement
- * (`self-host-banner.tsx`), que le serveur d'Escouade n'allume jamais (`selfHostBanner: false`).
+ * son profil. Le menu est vérifié dans `app-navigation.test.tsx`. Le bandeau d'hébergement
+ * (`self-host-banner.tsx`), dernier à nommer la page commerciale, et `openbot-for-business.ts` sont
+ * retirés à leur tour (#106).
  */
 
 const SRC = join(import.meta.dir, "..", "src");
@@ -30,11 +31,13 @@ test("the commercial dialog and the home page's link are gone", () => {
     "components/edition/team-features-dialog.tsx",
     "components/edition/business-link.tsx",
     "components/edition/business-orb.tsx",
+    "components/layout/self-host-banner.tsx",
+    "lib/openbot-for-business.ts",
   ])
     expect(existsSync(join(SRC, removed))).toBe(false);
 });
 
-test("only the self-host banner still names the commercial page", () => {
+test("nothing names the commercial page any more", () => {
   const linking = files(SRC)
     .filter((path) => {
       const source = readFileSync(path, "utf8");
@@ -44,10 +47,7 @@ test("only the self-host banner still names the commercial page", () => {
     })
     .map((path) => relative(SRC, path).replaceAll("\\", "/"))
     .sort();
-  expect(linking).toEqual([
-    "components/layout/self-host-banner.tsx",
-    "lib/openbot-for-business.ts",
-  ]);
+  expect(linking).toEqual([]);
 });
 
 test("no screen shows « Escouade pour les organisations »", () => {

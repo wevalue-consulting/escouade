@@ -53,7 +53,6 @@ test("preferences default to thread and persist separately for each authenticate
   expect(await (await alice.request(path)).json()).toEqual({
     preferences: {
       messageListEmphasis: "thread",
-      selfHostBannerDismissed: false,
       approvalCardExplained: false,
       narration: null,
       skin: "openbot",
@@ -68,7 +67,6 @@ test("preferences default to thread and persist separately for each authenticate
   expect(await (await appFor("alice").request(path)).json()).toEqual({
     preferences: {
       messageListEmphasis: "agent",
-      selfHostBannerDismissed: false,
       approvalCardExplained: false,
       narration: null,
       skin: "openbot",
@@ -78,7 +76,6 @@ test("preferences default to thread and persist separately for each authenticate
   expect(await (await appFor("bob").request(path)).json()).toEqual({
     preferences: {
       messageListEmphasis: "thread",
-      selfHostBannerDismissed: false,
       approvalCardExplained: false,
       narration: null,
       skin: "openbot",
@@ -91,6 +88,9 @@ test.each([
   {},
   null,
   { selfHostBannerDismissed: "yes" },
+  // Escouade (#106) : la bannière d'hébergement est retirée, sa préférence avec.
+  { selfHostBannerDismissed: true },
+  { selfHostBannerDismissed: false },
   { messageListEmphasis: "invalid" },
   { narration: "always" },
   { narration: null },
@@ -129,19 +129,19 @@ test("refuses malformed JSON, unauthenticated callers, and unavailable storage",
   expect(state.size).toBe(0);
 });
 
-test("saves the self-host banner dismissal without touching message list emphasis", async () => {
+// Escouade (#106) : la préférence de la bannière retirée est refusée, et rien d'autre ne bouge.
+test("refuses the retired self-host banner preference without touching message list emphasis", async () => {
   const { appFor } = fixture();
   const alice = appFor("alice");
   await alice.request(path, patch({ messageListEmphasis: "agent" }));
-  const saved = await alice.request(
+  const refused = await alice.request(
     path,
     patch({ selfHostBannerDismissed: true }),
   );
-  expect(saved.status).toBe(200);
+  expect(refused.status).toBe(400);
   expect(await (await appFor("alice").request(path)).json()).toEqual({
     preferences: {
       messageListEmphasis: "agent",
-      selfHostBannerDismissed: true,
       approvalCardExplained: false,
       narration: null,
       skin: "openbot",
@@ -151,7 +151,6 @@ test("saves the self-host banner dismissal without touching message list emphasi
   expect(await (await appFor("bob").request(path)).json()).toEqual({
     preferences: {
       messageListEmphasis: "thread",
-      selfHostBannerDismissed: false,
       approvalCardExplained: false,
       narration: null,
       skin: "openbot",
@@ -176,7 +175,6 @@ test("keeps the first approval card's explanation as seen, for that person only,
   expect(await (await appFor("alice").request(path)).json()).toEqual({
     preferences: {
       messageListEmphasis: "thread",
-      selfHostBannerDismissed: false,
       approvalCardExplained: true,
       narration: null,
       skin: "openduet",
@@ -211,7 +209,6 @@ test("keeps the person's narration choice without touching the others, and start
   expect(await (await appFor("alice").request(path)).json()).toEqual({
     preferences: {
       messageListEmphasis: "agent",
-      selfHostBannerDismissed: false,
       approvalCardExplained: false,
       narration: "on",
       skin: "openbot",
@@ -236,7 +233,6 @@ test("saves the skin on the account without touching the other preferences", asy
   expect(await saved.json()).toEqual({
     preferences: {
       messageListEmphasis: "agent",
-      selfHostBannerDismissed: false,
       approvalCardExplained: false,
       narration: null,
       skin: "opendots",
@@ -247,7 +243,6 @@ test("saves the skin on the account without touching the other preferences", asy
   expect(await (await appFor("alice").request(path)).json()).toEqual({
     preferences: {
       messageListEmphasis: "agent",
-      selfHostBannerDismissed: false,
       approvalCardExplained: false,
       narration: null,
       skin: "opendots",
@@ -288,7 +283,6 @@ test("check-ins start on, and a person's off is kept without touching the others
   expect(await (await appFor("alice").request(path)).json()).toEqual({
     preferences: {
       messageListEmphasis: "thread",
-      selfHostBannerDismissed: false,
       approvalCardExplained: false,
       narration: null,
       skin: "openduet",

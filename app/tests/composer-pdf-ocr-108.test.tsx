@@ -176,7 +176,6 @@ describe("le composeur lit pdfOcr et le donne à la tuile", () => {
   async function dropPdfWith(pdfOcr: boolean) {
     queryClient.setQueryData(deploymentKeys.capabilities(), {
       generativeUi: false,
-      selfHostBanner: false,
       localEvaluation: false,
       edition: "team",
       pdfOcr,

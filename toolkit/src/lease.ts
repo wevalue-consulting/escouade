@@ -2,48 +2,60 @@
  * Keeping a thread's lock while a run works, shared by every turn that takes one.
  */
 
+/*
+ * Escouade (#106) : les deux refus du verrou de conversation, tels que les lève la plateforme locale
+ * (`ThreadLocks`, `server/src/runtime/local-thread-platform.ts`). Ils remplacent l'erreur
+ * `PlatformRequestError` du client d'Intelligence (409 `THREAD_LOCK_FAILED` à la prise, 409
+ * `THREAD_LOCK_RENEWAL_FAILED` au renouvellement), que plus rien ne lève depuis #31. Tant que ce
+ * fichier ne reconnaissait que celle-là, une conversation occupée faisait échouer un objectif au
+ * lieu de le remettre en file, et un verrou perdu n'arrêtait le tour qu'à son expiration.
+ *
+ * Déclarées ici, pour être reconnues par leur classe et non par leur nom : `agents/handoff-delivery.ts`
+ * a sa propre `ThreadBusyError`, qui ne dit pas la même chose.
+ */
+
+/** Un autre run tient la conversation : rien n'a tourné, l'appelant peut réessayer plus tard. */
+export class ThreadBusyError extends Error {
+  readonly status = 409;
+  constructor(threadId: string) {
+    super(`La conversation ${threadId} est déjà en cours.`);
+    this.name = "ThreadBusyError";
+  }
+}
+
+/** Le verrou n'est plus détenu par ce run : expiré, ou repris par un autre. */
+export class ThreadLockLostError extends Error {
+  readonly status = 409;
+  constructor(threadId: string) {
+    super(`Le verrou de la conversation ${threadId} a été perdu.`);
+    this.name = "ThreadLockLostError";
+  }
+}
+
 /**
  * Whether a failed renewal means the lock now belongs to somebody else.
  *
- * The platform answers a renewal for a lock this run no longer owns — expired, or taken by another
- * run — with 409 `THREAD_LOCK_RENEWAL_FAILED`, which it marks as not retryable. That is the fast way
- * to find out. It is not the only one: `keepLease` also stops once renewals have failed for longer
- * than the lock lives, whatever the failures were, so a runtime upgrade that renames this error
- * delays the stop to the lifetime rather than removing it.
- *
- * Matched on the shape, as `isMissingThread` is, because `PlatformRequestError` is not exported by
- * `@copilotkit/runtime`.
+ * The platform refuses a renewal for a lock this run no longer owns — expired, or taken by another
+ * run — with {@link ThreadLockLostError}. That is the fast way to find out. It is not the only one:
+ * `keepLease` also stops once renewals have failed for longer than the lock lives, whatever the
+ * failures were.
  */
 export function isLockConflict(error: unknown): boolean {
   return (
-    error instanceof Error &&
-    error.name === "PlatformRequestError" &&
-    (error as { status?: unknown }).status === 409
+    error instanceof ThreadLockLostError || error instanceof ThreadBusyError
   );
 }
 
 /**
- * Whether a run could not take a conversation's lock because another run holds it, and the platform
- * says to try again.
+ * Whether a run could not take a conversation's lock because another run holds it, so nothing ran
+ * and trying again later is safe.
  *
- * Intelligence refuses the acquire with 409 `THREAD_LOCK_FAILED`, `retryable: true`, while a run is
- * going in that conversation: a goal started from a conversation, by a Bot that is still writing
- * its answer there, is refused this way. Nothing has run yet when it is, so waiting and trying again
- * is safe. The flag is respected: a refusal the platform marks as not retryable is not one.
- *
- * Read from the error's fields, and from the response body in its message, which is where the
- * runtime's request errors carry the code (`Intelligence platform error 409: {"error":{...}}`).
+ * The platform refuses the acquire with {@link ThreadBusyError} while a run is going in that
+ * conversation: a goal started from a conversation, by a Bot that is still writing its answer
+ * there, is refused this way.
  */
 export function isThreadBusy(error: unknown): boolean {
-  if (!isLockConflict(error)) return false;
-  const { retryable, code, message } = error as Error & {
-    retryable?: unknown;
-    code?: unknown;
-  };
-  if (retryable !== true) return false;
-  return (
-    code === "THREAD_LOCK_FAILED" || message.includes('"THREAD_LOCK_FAILED"')
-  );
+  return error instanceof ThreadBusyError;
 }
 
 /**

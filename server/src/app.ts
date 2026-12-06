@@ -612,9 +612,6 @@ export function createApp(
        * both halves, so off means off.
        */
       generativeUi: config.generativeUi,
-      // La bannière qui proposait d'aider à auto-héberger OpenBot n'est jamais montrée : elle dépendait
-      // du plan CopilotKit Intelligence du déploiement, retiré d'Escouade. Gardé pour l'app, à false.
-      selfHostBanner: false,
       /*
        * Whether this is somebody trying OpenBot on their own machine, not an organization's
        * deployment. The app reads it to offer signing out and to show the setup checklist

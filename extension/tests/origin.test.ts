@@ -1,9 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  isAllowedGatewayUrl,
-  isRecordablePage,
-  normaliseOpenBotOrigin,
-} from "../src/shared/origin";
+import { isRecordablePage, normaliseOpenBotOrigin } from "../src/shared/origin";
 
 test("accepts an HTTPS origin, with or without the trailing slash", () => {
   expect(normaliseOpenBotOrigin("https://openbot.example.test")).toEqual({
@@ -42,25 +38,6 @@ test("refuses userinfo, a path, a query, garbage and other schemes", () => {
   expect(normaliseOpenBotOrigin("https://x.test/#frag").ok).toBe(false);
   expect(normaliseOpenBotOrigin("not a url").ok).toBe(false);
   expect(normaliseOpenBotOrigin("ftp://x.test").ok).toBe(false);
-});
-
-test("gateway URLs need WSS except on the loopback address", () => {
-  expect(isAllowedGatewayUrl("wss://gw.example.test/client", null)).toBe(true);
-  expect(isAllowedGatewayUrl("ws://127.0.0.1:7453/client", null)).toBe(true);
-  expect(isAllowedGatewayUrl("ws://gw.example.test/client", null)).toBe(false);
-  expect(isAllowedGatewayUrl("https://gw.example.test/client", null)).toBe(
-    false,
-  );
-  expect(isAllowedGatewayUrl("nonsense", null)).toBe(false);
-});
-
-test("an allow list pins the gateway's origin", () => {
-  const allowed = ["wss://gw.example.test"];
-  expect(isAllowedGatewayUrl("wss://evil.test/client", allowed)).toBe(false);
-  expect(isAllowedGatewayUrl("wss://gw.example.test/client", allowed)).toBe(
-    true,
-  );
-  expect(isAllowedGatewayUrl("wss://gw.example.test/client", [])).toBe(false);
 });
 
 test("only http and https pages are recordable", () => {

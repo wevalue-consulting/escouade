@@ -57,7 +57,7 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
  * ends each response a moment after its last event, as a real provider does (see `NativeRunScope` in
  * toolkit/src/native-approval.ts for why that matters).
  *
- * The platform the turn runner drives is the narrow port it declares (`IntelligenceLike`,
+ * The platform the turn runner drives is the narrow port it declares (`ThreadPlatform`,
  * `RunnerLike`), answered in memory the way the repo's other headless-turn tests answer it, and the
  * deployment is wired the way `server/src/index.ts` wires it.
  */

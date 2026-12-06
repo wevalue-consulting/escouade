@@ -25,11 +25,6 @@ export type DeploymentCapabilities = {
    */
   generativeUi: boolean;
   /**
-   * Whether to show the banner offering help self-hosting OpenBot. Escouade answers false, always:
-   * the banner was CopilotKit's, and it went with Intelligence.
-   */
-  selfHostBanner: boolean;
-  /**
    * Whether this is somebody trying OpenBot on their own machine rather than an organization's
    * deployment: single-user mode on the server, which only a local, unreachable install can be in.
    */
@@ -89,7 +84,6 @@ export function deploymentCapabilitiesQueryOptions() {
         })
       ).json()) as {
         generativeUi?: boolean;
-        selfHostBanner?: boolean;
         localEvaluation?: boolean;
         edition?: string;
         transcription?: boolean;
@@ -100,7 +94,6 @@ export function deploymentCapabilitiesQueryOptions() {
 
       return {
         generativeUi: body.generativeUi === true,
-        selfHostBanner: body.selfHostBanner === true,
         localEvaluation: body.localEvaluation === true,
         edition: body.edition === "personal" ? "personal" : "team",
         transcription: body.transcription === true,

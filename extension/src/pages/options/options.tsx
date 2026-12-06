@@ -119,9 +119,9 @@ export function Options({ deps }: { deps?: Partial<OptionsDeps> }) {
   const { connection, policy } = state;
   const kept = state.state.kept;
   // A Disconnect discards everything this browser still holds: the recording in progress, the stopped recordings
-  // still sending to Intelligence, and the kept ones.
+  // still being stored (the document has not reported them kept yet), and the kept ones.
   const recording = state.state.phase !== "idle";
-  const sending = Math.max(0, state.state.draining - (kept?.recordings ?? 0));
+  const storing = Math.max(0, state.state.draining - (kept?.recordings ?? 0));
   return (
     <Page title="OpenBot Recorder" width="prose">
       <PageSection title="Connection">
@@ -285,16 +285,15 @@ export function Options({ deps }: { deps?: Partial<OptionsDeps> }) {
             <p>The Recorder records nothing until you connect it again.</p>
             {recording ? (
               <p className="mt-2">
-                The recording in progress stops, and what it has not sent to
-                OpenBot's backend yet is discarded.
+                The recording in progress stops, and what it recorded is
+                discarded.
               </p>
             ) : null}
-            {sending > 0 ? (
+            {storing > 0 ? (
               <p className="mt-2">
-                {plural(sending, "recording", "recordings")} still sending to
-                OpenBot's backend {sending === 1 ? "stops" : "stop"}, and what{" "}
-                {sending === 1 ? "it has" : "they have"} not sent yet is
-                discarded.
+                {plural(storing, "stopped recording", "stopped recordings")}{" "}
+                still being stored in this browser{" "}
+                {storing === 1 ? "is" : "are"} discarded.
               </p>
             ) : null}
             {kept ? (

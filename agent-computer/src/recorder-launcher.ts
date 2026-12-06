@@ -43,10 +43,10 @@ export class RecorderUnavailableError extends Error {
 
 /**
  * How long ending a recording waits for the last of it to reach Intelligence before the Recorder is let go all the
- * same (`untilSent`): a rejoin and a push, each given the gateway's own timeout (`PHOENIX_TIMEOUT_MS`, 10 s, in
- * `extension/src/offscreen/phoenix-session.ts`; `bot-browser.test.ts` keeps the two in step). Well inside the 45 s
- * the server gives a call to the computer, so Stop, a hand-back and a clear still answer, and the server revokes the
- * person's connection only after.
+ * same (`untilSent`): a rejoin and a push, each given the gateway's own timeout (10 s) when the Recorder still sent its
+ * recordings. Escouade (#139): the Recorder sends nothing, and says a stopped recording is kept as soon as its outcome
+ * is stored, so this is only an upper bound. Well inside the 45 s the server gives a call to the computer, so Stop, a
+ * hand-back and a clear still answer, and the server revokes the person's connection only after.
  */
 export const SENDING_WAIT_MS = 2 * 10_000;
 /** How often the Recorder is asked whether the last of a recording has gone (`untilSent`). */

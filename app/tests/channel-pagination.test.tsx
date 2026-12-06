@@ -169,7 +169,6 @@ function renderSidebar() {
   clients.push(queryClient);
   queryClient.setQueryData(userPreferencesQueryOptions("user").queryKey, {
     messageListEmphasis: "thread",
-    selfHostBannerDismissed: false,
     approvalCardExplained: false,
     narration: null,
     skin: "openbot",
@@ -185,7 +184,6 @@ function renderSidebar() {
   // Read once per page load in the app; the navigation entries depend on the edition.
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: false,
     edition: "team",
   });
@@ -249,7 +247,6 @@ test("message emphasis updates mounted rows from the account preferences cache",
   act(() =>
     clients[0]?.setQueryData(userPreferencesQueryOptions("user").queryKey, {
       messageListEmphasis: "agent",
-      selfHostBannerDismissed: false,
       approvalCardExplained: false,
       narration: null,
       skin: "openbot",

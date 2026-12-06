@@ -86,7 +86,6 @@ function renderSidebar(
   clients.push(queryClient);
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: edition === "personal",
     edition,
   });
@@ -110,7 +109,6 @@ function renderSidebar(
   }
   queryClient.setQueryData(userPreferencesQueryOptions("maya").queryKey, {
     messageListEmphasis: "thread",
-    selfHostBannerDismissed: true,
     approvalCardExplained: false,
     narration: null,
     skin: "openbot",

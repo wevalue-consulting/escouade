@@ -120,7 +120,6 @@ function queryClientWithEdition(
   const queryClient = queryClientWithAgents(agents);
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: edition === "personal",
     edition,
   } satisfies DeploymentCapabilities);

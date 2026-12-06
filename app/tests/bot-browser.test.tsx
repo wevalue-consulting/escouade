@@ -174,7 +174,6 @@ async function server(path: string, init?: RequestInit): Promise<Response> {
     return Response.json({
       preferences: {
         messageListEmphasis: "thread",
-        selfHostBannerDismissed: false,
         approvalCardExplained: false,
         narration: narrationChoice,
       },

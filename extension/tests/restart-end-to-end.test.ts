@@ -1,7 +1,8 @@
 // Kept recordings, end to end: the real service worker and the real offscreen document run side by side, each with the
-// chrome its context has (the document gets only chrome.runtime's messaging, getURL and id, as in Chrome), over a fake
-// OpenBot and a fake Intelligence. What a document kept in its IndexedDB outbox reaches Intelligence once a browser
-// restart's recovery, or the person connecting again, hands it to a document.
+// chrome its context has (the document gets only chrome.runtime's messaging, getURL and id, as in Chrome), with a fake
+// OpenBot. What a document kept in its IndexedDB outbox stays kept, and only grows by the outcome that ends it, once a
+// browser restart's recovery, or the person connecting again, hands it to a document. A recording has no destination
+// (#32, #139): nothing of it is sent anywhere.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type {
   CapturedEvent,
@@ -14,7 +15,6 @@ import {
 } from "../src/background/recording";
 import { recoverInterruptedRecording } from "../src/background/recovery";
 import { installRouter } from "../src/background/router";
-import type { GrantVerdict } from "../src/offscreen/grant";
 import { createOffscreenController } from "../src/offscreen/index";
 import { openOutbox } from "../src/offscreen/outbox";
 import {
@@ -22,15 +22,12 @@ import {
   PORT_CONTENT,
   PORT_OFFSCREEN,
 } from "../src/protocol/messages";
+import { KEPT_WITHOUT_DESTINATION } from "../src/shared/destination";
 import { isRecordablePage } from "../src/shared/origin";
 import type { ConnectionRecord, DrainRecord } from "../src/shared/storage";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
-import {
-  gatewayDestination,
-  type PassAsk,
-  refusals,
-} from "./support/capture-destination";
-import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
+import { type FakeOpenBot, startFakeOpenBot } from "./support/fake-openbot";
+import { keptEvents } from "./support/kept-events";
 
 const EXTENSION_ID = "test";
 const ada = { id: "p1", name: "Ada", email: "ada@example.test" };
@@ -50,21 +47,12 @@ async function until(check: () => boolean | Promise<boolean>, label: string) {
   }
 }
 
-// ---- The fake OpenBot and Intelligence --------------------------------------------------------
-//
-// One server: OpenBot's recorder routes beside the gateway. The capture pass is the test's own destination
-// (support/capture-destination.ts): OpenBot's pass route went with Learning (#32).
+// ---- The fake OpenBot, and what the recording keeps ----------------------------------------------
 
-let gateway: FakeGateway;
-let passes: PassAsk[] = [];
-/** The verdict a pass is refused with while set; a grant when null. */
-let passAnswer: (() => GrantVerdict) | null = null;
+let openbot: FakeOpenBot;
 /** Every request to OpenBot's recorder routes, but the reports of what the Recorder is doing (activity.ts), which hold
  * nothing recorded. */
 let recorderRequests: string[] = [];
-
-/** Only an operator can fix it: the events are parked in the outbox. */
-const parked = refusals.parked;
 
 function route(request: Request): Response | null {
   const path = new URL(request.url).pathname;
@@ -76,12 +64,12 @@ function route(request: Request): Response | null {
   return null;
 }
 
-const names = (trajectoryId: string) =>
-  gateway.events(trajectoryId).map((entry) => entry.name);
-const values = (trajectoryId: string) =>
-  gateway
-    .events(trajectoryId)
-    .map((entry) => (entry.raw as { value: Record<string, JsonValue> }).value);
+const names = async (trajectoryId: string) =>
+  (await keptEvents(databaseName, trajectoryId)).map((event) => event.name);
+const values = async (trajectoryId: string) =>
+  (await keptEvents(databaseName, trajectoryId)).map(
+    (event) => event.value as Record<string, JsonValue>,
+  );
 
 // ---- The two contexts -------------------------------------------------------------------------
 
@@ -108,10 +96,6 @@ function runDocument(): void {
     createOffscreenController({
       openOutbox: () => openOutbox(databaseName),
       connectPort: () => chrome.runtime.connect({ name: PORT_OFFSCREEN }),
-      destination: gatewayDestination(() => gateway, {
-        asks: passes,
-        refuse: () => passAnswer?.(),
-      }),
       now: () => startedAt,
       timers: {
         set(fn) {
@@ -148,11 +132,7 @@ function doubles(): Partial<RecordingDeps> {
       active: () => false,
     }),
     acceptPageNetworkEvent: () => null,
-    readPolicy: async () => ({
-      openbotUrl: null,
-      openbotUrlInvalid: false,
-      allowedIntelligenceUrls: null,
-    }),
+    readPolicy: async () => ({ openbotUrl: null, openbotUrlInvalid: false }),
     hasHostPermission: async () => true,
     recordingHasDestination: () => true,
     now: () => now,
@@ -168,7 +148,7 @@ function startWorker() {
 
 function connect(token: string) {
   fake.storage.local.set("connection", {
-    openbotUrl: gateway.httpUrl,
+    openbotUrl: openbot.httpUrl,
     token,
     connectionId: `c-${token}`,
     user: ada,
@@ -216,11 +196,9 @@ beforeEach(async () => {
   globals.indexedDB = new IDBFactory();
   globals.IDBKeyRange = FakeIDBKeyRange;
   databaseName = `restart-end-to-end-${Date.now()}-${databaseCounter++}`;
-  passes = [];
-  passAnswer = null;
   recorderRequests = [];
   documents = [];
-  gateway = await startFakeGateway({ extraRoutes: route });
+  openbot = startFakeOpenBot(route);
   fake = installChromeFake({
     extensionId: EXTENSION_ID,
     manifestVersion: "0.3.0",
@@ -234,7 +212,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await settle();
-  await gateway.stop();
+  await openbot.stop();
   fake.uninstall();
   for (const key of ["indexedDB", "IDBKeyRange"] as const) {
     if (saved[key] === undefined) Reflect.deleteProperty(globals, key);
@@ -242,16 +220,14 @@ afterEach(async () => {
   }
 });
 
-test("a browser restart mid-recording: a new document sends what the old one kept, with an interrupted outcome, and the drain is forgotten", async () => {
-  // Intelligence cannot be reached while the person records: everything waits in the document's outbox.
-  passAnswer = parked;
+test("a browser restart mid-recording: a new document keeps what the old one kept, with an interrupted outcome, and sends nothing", async () => {
+  // The person records: everything waits in the document's outbox.
   const trajectoryId = await recordTwoClicks();
   await until(
     async () =>
       (await (await openOutbox(databaseName)).count(trajectoryId)) === 5,
     "the outbox holds the recording's five events: its start, its first page and two clicks",
   );
-  expect(names(trajectoryId)).toEqual([]);
 
   // The browser closes and starts again: the service worker, storage.session and the document go; storage.local and the
   // outbox stay.
@@ -259,16 +235,19 @@ test("a browser restart mid-recording: a new document sends what the old one kep
   fake.restartServiceWorker();
   fake.storage.session.clear();
   fake.offscreen.open = false;
-  passAnswer = null;
   startWorker();
   await recoverInterruptedRecording();
 
   await until(
-    () => drains().length === 0,
-    "the kept recording sent and forgotten",
+    () => drains()[0]?.kept?.reason === KEPT_WITHOUT_DESTINATION,
+    "the recording kept by the new document",
   );
   expect(documents).toHaveLength(2);
-  expect(names(trajectoryId)).toEqual([
+  await until(
+    async () => (await names(trajectoryId)).length === 6,
+    "its interrupted outcome kept",
+  );
+  expect(await names(trajectoryId)).toEqual([
     "recording.started",
     "outcome",
     "navigation",
@@ -276,22 +255,27 @@ test("a browser restart mid-recording: a new document sends what the old one kep
     "click",
     "outcome",
   ]);
-  expect(values(trajectoryId).at(-1)).toMatchObject({
+  expect((await values(trajectoryId)).at(-1)).toMatchObject({
     phase: "failed",
     reason: "interrupted",
   });
-  expect(passes.at(-1)).toEqual({ trajectoryId, token: "obr_one" });
-  expect(await (await openOutbox(databaseName)).count(trajectoryId)).toBe(0);
+  expect(drains()).toMatchObject([
+    { trajectoryIds: [trajectoryId], kept: { parked: true } },
+  ]);
+  // Kept, it needs no document: the service worker closes it.
   await until(() => !fake.offscreen.open, "the document closed");
   expect(recorderRequests).toEqual([]);
 });
 
-test("a recording kept when its connection was revoked is sent once the person connects again", async () => {
+test("a recording kept when its connection was revoked waits for its person, then stays kept here once they connect again", async () => {
   const trajectoryId = await recordTwoClicks();
-  await until(() => names(trajectoryId).length === 5, "the clicks streamed");
+  await until(
+    async () => (await names(trajectoryId)).length === 5,
+    "the clicks kept",
+  );
 
-  // OpenBot answers that the connection was revoked (as the connection check sees it): the recording stops, and what
-  // the document had not sent yet, its failed outcome included, is kept for the person.
+  // OpenBot answers that the connection was revoked (as the connection check sees it): the recording stops, its failed
+  // outcome kept, and the recording waits for its person.
   const connection = fake.storage.local.get("connection") as ConnectionRecord;
   await handlers.connectionLost({
     kind: "signed-out",
@@ -303,15 +287,17 @@ test("a recording kept when its connection was revoked is sent once the person c
     "the recording kept for its person",
   );
   expect(fake.storage.local.get("connection")).toBeUndefined();
-  expect(names(trajectoryId)).toHaveLength(5);
+  expect(await names(trajectoryId)).toHaveLength(6);
 
   connect("obr_two");
   await handlers.connected();
   await until(
-    () => drains().length === 0,
-    "the kept recording sent and forgotten",
+    () => drains()[0]?.kept?.reason === KEPT_WITHOUT_DESTINATION,
+    "the recording kept for the person connected again",
   );
-  expect(names(trajectoryId)).toEqual([
+  expect(drains()[0]?.kept).not.toHaveProperty("waitingForReconnect");
+  // Recovered as it was: its outcome already said how it ended, so nothing is added.
+  expect(await names(trajectoryId)).toEqual([
     "recording.started",
     "outcome",
     "navigation",
@@ -319,9 +305,9 @@ test("a recording kept when its connection was revoked is sent once the person c
     "click",
     "outcome",
   ]);
-  expect(values(trajectoryId).at(-1)).toMatchObject({
+  expect((await values(trajectoryId)).at(-1)).toMatchObject({
     phase: "failed",
     reason: "signed-out",
   });
-  expect(passes.at(-1)).toEqual({ trajectoryId, token: "obr_two" });
+  expect(recorderRequests).toEqual([]);
 });

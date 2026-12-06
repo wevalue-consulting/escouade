@@ -47,8 +47,6 @@ describe("runtime capabilities", () => {
       // Opened above (Escouade: off by default). The browser reads this to decide whether to offer
       // the tool that generates an interface, so it has to be here and not only in the runtime.
       generativeUi: true,
-      // Escouade : jamais, la bannière était celle de CopilotKit.
-      selfHostBanner: false,
       // Off: this deployment has an identity provider, so it is not somebody's local trial.
       localEvaluation: false,
       // Which product this is. The app trims its screens for the personal edition.
@@ -82,7 +80,6 @@ describe("runtime capabilities", () => {
       "mode",
       "durableHistory",
       "generativeUi",
-      "selfHostBanner",
       "localEvaluation",
       "edition",
       "transcription",
@@ -148,9 +145,10 @@ describe("runtime capabilities", () => {
     expect((await response.json()).browserDictation).toBe(false);
   });
 
-  // Escouade n'affiche jamais la bannière de CopilotKit, même si l'ancienne variable la demande,
-  // dans la configuration comme dans l'environnement du processus, où l'amont la lisait.
-  test("reports the self-host banner as off, whatever the old variable says", async () => {
+  // Escouade (#106) : la bannière d'hébergement de CopilotKit est retirée, et son champ avec. L'ancienne
+  // variable, dans la configuration comme dans l'environnement du processus où l'amont la lisait,
+  // ne le fait pas revenir.
+  test("has no self-host banner, whatever the old variable says", async () => {
     const before = process.env.OPENBOT_SELF_HOST_BANNER;
     process.env.OPENBOT_SELF_HOST_BANNER = "true";
     try {
@@ -163,7 +161,7 @@ describe("runtime capabilities", () => {
       );
 
       expect(response.status).toBe(200);
-      expect((await response.json()).selfHostBanner).toBe(false);
+      expect(await response.json()).not.toHaveProperty("selfHostBanner");
     } finally {
       if (before === undefined) delete process.env.OPENBOT_SELF_HOST_BANNER;
       else process.env.OPENBOT_SELF_HOST_BANNER = before;
@@ -191,7 +189,7 @@ describe("runtime capabilities", () => {
       await personal.request("http://openbot.local/api/capabilities")
     ).json();
     expect(body.edition).toBe("personal");
-    expect(body.selfHostBanner).toBe(false);
+    expect(body).not.toHaveProperty("selfHostBanner");
   });
 });
 

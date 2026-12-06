@@ -27,7 +27,6 @@ function draw(edition: "team" | "personal", at: string) {
   });
   client.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: edition === "personal",
     edition,
   });

@@ -73,7 +73,6 @@ function draw(
   if (edition) {
     client.setQueryData(deploymentKeys.capabilities(), {
       generativeUi: true,
-      selfHostBanner: false,
       localEvaluation: edition === "personal",
       edition,
     });

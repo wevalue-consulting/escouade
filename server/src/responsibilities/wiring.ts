@@ -3,7 +3,7 @@ import { buildResponsibilityTurn } from "@openbot/shared/responsibility-turn";
 import type { ComponentCatalog } from "@openbot/toolkit/ports";
 import {
   createTurnRunner,
-  type IntelligenceLike,
+  type ThreadPlatform,
   type RunnerLike,
 } from "@openbot/toolkit/run-turn";
 import { z } from "zod";
@@ -42,7 +42,7 @@ export function createServerResponsibilityEngine(deps: {
   productTelemetry?: import("../telemetry/product").ProductTelemetry;
   database: Database;
   responsibilityStore: ResponsibilityStore;
-  routineIntelligence: IntelligenceLike;
+  threadPlatform: ThreadPlatform;
   routineAgentRunner: RunnerLike;
   componentCatalog: ComponentCatalog;
   buildAgentFor: Parameters<typeof createTurnRunner>[0]["buildAgentFor"];
@@ -62,7 +62,7 @@ export function createServerResponsibilityEngine(deps: {
   const {
     database,
     responsibilityStore,
-    routineIntelligence,
+    threadPlatform,
     routineAgentRunner,
     componentCatalog,
     buildAgentFor,
@@ -100,7 +100,7 @@ export function createServerResponsibilityEngine(deps: {
               }
             : {}),
           admission: serverTurnAdmission,
-          intelligence: routineIntelligence,
+          intelligence: threadPlatform,
           runner: routineAgentRunner,
           components: componentCatalog,
           buildAgentFor: (input) => buildAgentFor({ ...input, initiator }),

@@ -168,7 +168,6 @@ function draw(
   });
   client.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: edition === "personal",
     edition,
   });
@@ -452,7 +451,6 @@ function drawAtConnections(drawn: PluginServer[], pluginKey: string) {
   });
   client.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: true,
     edition: "personal",
   });

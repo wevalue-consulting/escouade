@@ -217,7 +217,7 @@ const runner: RunnerLike = {
 const engine = createServerResponsibilityEngine({
   database,
   responsibilityStore: goalStore,
-  routineIntelligence: {
+  threadPlatform: {
     getOrCreateThread: async () => ({}),
     getThreadMessages: async () => ({ messages: [] }),
     ɵacquireThreadLock: async (input: { runId: string; threadId: string }) => ({

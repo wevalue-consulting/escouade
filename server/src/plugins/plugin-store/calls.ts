@@ -39,7 +39,7 @@ import { inspectToolArguments } from "../content-governance";
 import { shareTargetOf } from "../share-target";
 import { type AccountMode, filedUnderPerson } from "../shared-accounts";
 import { withReadRetries } from "../transient";
-import { transportFor } from "../transport";
+import { transportFor, type VendorTransport } from "../transport";
 import { withVendorDeadline } from "../vendor-deadline";
 import { accountBook, type PinnedAccount } from "./accounts";
 import { appCallPolicyContext } from "./call-policy";
@@ -53,6 +53,12 @@ import {
   UNATTRIBUTED_ACTOR,
   withoutEmptyOptionals,
 } from "./model";
+
+/**
+ * Escouade (#73) : l'âge au-delà duquel le jeton ouvert pour la lecture d'avant la carte n'est plus
+ * repris pour l'appel lui-même. Un jeton d'accès de Keycloak vit cinq minutes par défaut.
+ */
+const EARLY_TOKEN_MAX_AGE_MS = 60_000;
 
 /** Deciding whether a Bot may call a tool, and calling it. */
 export function callMethods(context: StoreContext) {
@@ -362,7 +368,9 @@ export function callMethods(context: StoreContext) {
           : args;
 
       const { [VERSION_ARG]: _dropped, ...modelArgs } = callArgs;
-      const vendorArgs = advertised[0]?.version
+      // Escouade (#73) : `let`, parce que la lecture avant la carte (`readBeforeApproval`, plus bas)
+      // rend les arguments que la carte, la règle et le transport voient ensuite.
+      let vendorArgs: Record<string, unknown> = advertised[0]?.version
         ? { ...modelArgs, [VERSION_ARG]: advertised[0].version }
         : modelArgs;
 
@@ -604,12 +612,16 @@ export function callMethods(context: StoreContext) {
       }
 
       /*
-       * Escouade : un outil toujours soumis dont la création est aussitôt visible à d'autres (un
-       * document Docs sous un parent) doit tenir en entier sur la carte. Sinon, refusé ici, avant la
-       * carte : la personne ne valide jamais un texte coupé ou masqué. Voir `always-ask.ts`.
+       * Escouade : un outil toujours soumis dont l'effet est aussitôt visible à d'autres (un document
+       * Docs sous un parent, et tout outil que le catalogue nomme dans `shownWholeWhen`) doit tenir en
+       * entier sur la carte. Sinon, refusé ici, avant la
+       * carte : la personne ne valide jamais un texte coupé ou masqué. Voir `always-ask.ts`. Jugé
+       * deux fois : sur les arguments du modèle, avant toute lecture, puis sur
+       * ceux que la lecture d'avant la carte rend (#73), qui portent ce qui a été lu.
        */
-      const notShown = notShownWholeRefusal(entry, toolName, vendorArgs);
-      if (notShown) {
+      const refuseNotShown = async (shown: Record<string, unknown>) => {
+        const notShown = notShownWholeRefusal(entry, toolName, shown);
+        if (!notShown) return;
         await recordAuditEvent(auditStore, {
           eventType: "mcp.call_rejected",
           targetType: "mcp_tool",
@@ -622,6 +634,106 @@ export function callMethods(context: StoreContext) {
           },
         });
         throw new PluginRefusedError(notShown, null);
+      };
+      await refuseNotShown(vendorArgs);
+
+      /** The `mcp.call_failed` row of a call that raised, written by both places that can raise. */
+      const recordCallFailed = (error: unknown) =>
+        recordAuditEvent(auditStore, {
+          eventType: "mcp.call_failed",
+          targetType: "mcp_tool",
+          targetId: input.ref,
+          ...(input.initiator ? { initiator: input.initiator } : {}),
+          payload: {
+            ...decided,
+            /*
+             * Asked through {@link withoutStatement}, because not every throw in this block is a
+             * vendor's sentence.
+             *
+             * The vendor's own words are what this field is for and are kept. But every query on
+             * the way here throws a `DrizzleQueryError` whose message is our statement and its
+             * bound values — credential ids, user ids, server ids — and `audit_events` is read by
+             * an operator and exported. A dump in the row that records a failed call is the same
+             * disclosure the tool-list replace was fixed for, in the trail rather than on a page.
+             */
+            failure: (error instanceof Error
+              ? withoutStatement(error)
+              : String(error)
+            ).slice(0, 400),
+          },
+        });
+
+      /*
+       * Escouade (#73) : ce que la carte doit montrer et que seul le fournisseur sait, lu avec le
+       * compte de la personne avant la carte (Docs : le titre du document parent, et qui le voit).
+       * Les arguments rendus sont ceux que la carte, la règle ci-dessous et le transport voient : la
+       * règle juge donc aussi ce qui a été lu. Un refus vient avant la carte, consigné au registre.
+       *
+       * La connexion n'est ouverte qu'à la demande du transport, et seulement pour un compte de la
+       * personne : un compte partagé n'est ouvert qu'après la vérification de qui peut l'utiliser,
+       * plus bas. Son jeton resservira à l'appel lui-même s'il est encore frais (`earlyToken`).
+       */
+      let earlyToken:
+        | { token?: string; vendorUserId?: string; at: number }
+        | undefined;
+      /*
+       * Ce qui lève ici (la personne n'a pas connecté son compte, le fournisseur d'identité refuse ou
+       * ne renouvelle pas son jeton, un compte courtier) est inscrit au registre comme l'échec de
+       * l'appel lui-même (`recordCallFailed`, le `catch` de l'appel plus bas), puis relancé tel quel :
+       * l'ouverture du jeton se faisait dans ce `try`-là avant #73, et un échec ne doit pas devenir
+       * invisible pour avoir été avancé avant la carte. Vaut aussi pour la reprise d'une création
+       * validée, qui repasse ici.
+       */
+      let shownRead:
+        | Awaited<
+            ReturnType<NonNullable<VendorTransport["readBeforeApproval"]>>
+          >
+        | undefined;
+      try {
+        shownRead = await transportFor(access.transport).readBeforeApproval?.(
+          toolName,
+          vendorArgs,
+          async () => {
+            if (access.credential === "brokered")
+              throw new PluginRefusedError(
+                `${row.title} can't be read before the approval card with a brokered account, so nothing was done.`,
+                null,
+              );
+            const opened = await connectionTokenFor(
+              row,
+              entry,
+              input.credentialActorId ?? input.actorId,
+              access,
+              null,
+            );
+            earlyToken = { ...opened, at: Date.now() };
+            return {
+              url: effectiveUrl(row, entry),
+              ...(opened.token ? { token: opened.token } : {}),
+            };
+          },
+        );
+      } catch (error) {
+        await recordCallFailed(error);
+        throw error;
+      }
+      if (shownRead && "refusal" in shownRead) {
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.call_rejected",
+          targetType: "mcp_tool",
+          targetId: input.ref,
+          ...(input.initiator ? { initiator: input.initiator } : {}),
+          payload: {
+            ...decided,
+            decision: { ...decided.decision, carriedOut: false },
+            refusal: "before_approval_read",
+          },
+        });
+        throw new PluginRefusedError(shownRead.refusal, null);
+      }
+      if (shownRead) {
+        vendorArgs = shownRead.args;
+        await refuseNotShown(vendorArgs);
       }
 
       /*
@@ -833,13 +945,23 @@ export function callMethods(context: StoreContext) {
       /** The vendor identity the call went out as, for the broker to be asked about below. */
       let reachedVendorAs: string | undefined;
       try {
-        const { token, vendorUserId } = await connectionTokenFor(
-          row,
-          entry,
-          input.credentialActorId ?? input.actorId,
-          access,
-          gatedMode,
-        );
+        /*
+         * Escouade (#73) : le jeton ouvert pour la lecture d'avant la carte ressert s'il a moins
+         * d'une minute. Le renouveler encore consommerait un jeton de rafraîchissement de plus pour
+         * un même appel. La minute est une garde : aujourd'hui la validation ne s'attend pas dans cet
+         * appel (elle le suspend, et la reprise rouvre le jeton), donc il a toujours quelques
+         * millisecondes ; si un jour elle s'y attendait, un jeton plus vieux serait rouvert.
+         */
+        const { token, vendorUserId } =
+          earlyToken && Date.now() - earlyToken.at < EARLY_TOKEN_MAX_AGE_MS
+            ? earlyToken
+            : await connectionTokenFor(
+                row,
+                entry,
+                input.credentialActorId ?? input.actorId,
+                access,
+                gatedMode,
+              );
         /*
          * THE PICKED ACCOUNT MUST BE FILED UNDER THE PERSON THIS CALL OPENS. It was read from that
          * person's own rows, so this holds by construction; it is checked again against the id the
@@ -951,29 +1073,7 @@ export function callMethods(context: StoreContext) {
          * Capped like the `isError` branch above, and for the same reason: parts of this sentence
          * came from the vendor, and a failure is not a promise about length.
          */
-        await recordAuditEvent(auditStore, {
-          eventType: "mcp.call_failed",
-          targetType: "mcp_tool",
-          targetId: input.ref,
-          ...(input.initiator ? { initiator: input.initiator } : {}),
-          payload: {
-            ...decided,
-            /*
-             * Asked through {@link withoutStatement}, because not every throw in this block is a
-             * vendor's sentence.
-             *
-             * The vendor's own words are what this field is for and are kept. But every query on
-             * the way here throws a `DrizzleQueryError` whose message is our statement and its
-             * bound values — credential ids, user ids, server ids — and `audit_events` is read by
-             * an operator and exported. A dump in the row that records a failed call is the same
-             * disclosure the tool-list replace was fixed for, in the trail rather than on a page.
-             */
-            failure: (error instanceof Error
-              ? withoutStatement(error)
-              : String(error)
-            ).slice(0, 400),
-          },
-        });
+        await recordCallFailed(error);
         throw error;
       }
       /*

@@ -33,6 +33,11 @@ export type FakeDocument = {
   parentId?: string;
   createdAt?: string;
   updatedAt?: string;
+  /**
+   * Qui l'ouvre par son lien, comme le rend Docs dans `computed_link_reach` : `restricted` par
+   * défaut. Un enfant hérite de celui de son parent quand le sien n'est pas donné.
+   */
+  linkReach?: "restricted" | "authenticated" | "public";
 };
 
 export type DocsRequest = {
@@ -270,6 +275,54 @@ export function startFakeLaSuite(input: {
           fileName,
         });
         return json(201, { ...summary(document), id, title });
+      }
+
+      /*
+       * GET /documents/{id}/ (l'action `retrieve`, ouverte par défaut dans `EXTERNAL_API`) : les
+       * champs du `DocumentSerializer` de Docs v6.1.1 que le connecteur lit. `nb_accesses_ancestors`
+       * compte, comme Docs, les accès du document et de ses ancêtres ; ici, ses lecteurs et ceux de
+       * ses ancêtres, un par personne.
+       */
+      if (
+        request.method === "GET" &&
+        segments.length === 2 &&
+        segments[0] === "documents" &&
+        UUID.test(segments[1] ?? "")
+      ) {
+        const document = documents.get(segments[1] ?? "");
+        if (!document) {
+          return json(404, { detail: "No Document matches the given query." });
+        }
+        if (!canRead(document)) {
+          return json(403, {
+            detail: "You do not have permission to perform this action.",
+          });
+        }
+        const lineage: FakeDocument[] = [];
+        for (
+          let current: FakeDocument | undefined = document;
+          current;
+          current = current.parentId
+            ? documents.get(current.parentId)
+            : undefined
+        )
+          lineage.push(current);
+        const reach =
+          lineage.find((ancestor) => ancestor.linkReach)?.linkReach ??
+          "restricted";
+        return json(200, {
+          ...summary(document),
+          link_reach: document.linkReach ?? "restricted",
+          computed_link_reach: reach,
+          nb_accesses_direct: document.readers.length,
+          nb_accesses_ancestors: new Set(
+            lineage.flatMap((ancestor) => ancestor.readers),
+          ).size,
+          abilities: {
+            retrieve: true,
+            children_create: canEdit(document),
+          },
+        });
       }
 
       // GET /documents/{id}/formatted-content/ et GET /documents/{id}/children/

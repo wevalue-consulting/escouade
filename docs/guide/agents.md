@@ -393,9 +393,12 @@ collègue IA ne voit ensuite que les documents que vous pouvez ouvrir.
   seuls **Autoriser une fois** et **Refuser** sont proposés. Au premier niveau, vous seul ouvrez le
   document jusqu'à ce que vous le partagiez : relisez-le dans Docs, car la carte coupe un texte long.
   Sous un document existant, le nouveau est aussitôt visible de ceux qui y ont accès : la carte
-  d'Escouade le montre alors en entier, sinon il n'est pas proposé. Dans Slack ou Teams, une création
-  que la carte ne montrerait pas en entier n'y arrive pas : un message vous renvoie à Escouade, où
-  vous décidez. Créé avec un contenu, son titre finit par `.md` : vous pouvez le renommer dans Docs.
+  d'Escouade le montre alors en entier, sinon il n'est pas proposé. Elle nomme aussi ce document
+  parent par son titre (« Parent title ») et dit qui le voit (« Parent access ») : vérifiez-les avant
+  d'autoriser. Un parent que vous ne pouvez pas ouvrir, ou sous lequel vous ne pouvez pas créer, n'est
+  pas proposé. Dans Slack ou Teams, une création que la carte ne montrerait pas en entier n'y arrive
+  pas : un message vous renvoie à Escouade, où vous décidez. Créé avec un contenu, son titre finit par
+  `.md` : vous pouvez le renommer dans Docs.
 - **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document.
 
 Exemple : « Lis la note de cadrage du projet Pivot et rédige le compte rendu de la réunion d'hier dans

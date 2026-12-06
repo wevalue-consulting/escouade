@@ -305,7 +305,6 @@ async function recordInWorker(firstPage: string) {
     readPolicy: async () => ({
       openbotUrl: null,
       openbotUrlInvalid: false,
-      allowedIntelligenceUrls: null,
     }),
     hasHostPermission: async () => true,
     recordingHasDestination: () => true,

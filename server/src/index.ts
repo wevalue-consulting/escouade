@@ -4,7 +4,7 @@ import { setProductName } from "@openbot/shared/product-name";
 import { workOwner } from "@openbot/shared/work-owner";
 import {
   createTurnRunner,
-  type IntelligenceLike,
+  type ThreadPlatform,
   type RunnerLike,
 } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -882,8 +882,7 @@ const readWhatIfQuestions = createModelCompleter({
  * réseau. Les tours du serveur prennent le même verrou local que les relais, et tournent dans le
  * runner du runtime au nom de la personne. Une seule pour le processus, comme le runner lui-même.
  */
-const routineIntelligence: IntelligenceLike =
-  createLocalThreadPlatform(durableRunner);
+const threadPlatform: ThreadPlatform = createLocalThreadPlatform(durableRunner);
 const approvalComputerTools = async (
   ownerUserId: string,
   agentId: string,
@@ -913,7 +912,7 @@ const approvalService = createServerApprovalService({
   actorFor,
   database,
   authoriseQuestion,
-  routineIntelligence,
+  threadPlatform,
   approvalComputerTools,
   review: (prompt, signal) => reviewActions(prompt, signal),
   // Assigned further down, once delivery is wired.
@@ -2050,7 +2049,7 @@ const routineRunner = createRoutineRunner({
     prepareRunInput: prepareProductRunInput,
     onKnownStop: productTelemetry.stopKnown,
     admission: serverTurnAdmission,
-    intelligence: routineIntelligence,
+    intelligence: threadPlatform,
     runner: routineAgentRunner,
     components: componentCatalog,
     buildAgentFor,
@@ -2084,7 +2083,7 @@ const subagents = createSubagents({
     prepareRunInput: prepareProductRunInput,
     onKnownStop: productTelemetry.stopKnown,
     admission: serverTurnAdmission,
-    intelligence: routineIntelligence,
+    intelligence: threadPlatform,
     runner: routineAgentRunner,
     toolsForTurn: ({ ownerUserId, agentId, initiator }) =>
       approvalComputerTools(ownerUserId, agentId, initiator),
@@ -2230,7 +2229,7 @@ const responsibilityEngine = createServerResponsibilityEngine({
   productTelemetry,
   database,
   responsibilityStore,
-  routineIntelligence,
+  threadPlatform,
   routineAgentRunner,
   componentCatalog,
   buildAgentFor,
@@ -2271,7 +2270,7 @@ const responsibilityAnswerTurn = ({
     prepareRunInput: prepareProductRunInput,
     onKnownStop: productTelemetry.stopKnown,
     admission: serverTurnAdmission,
-    intelligence: routineIntelligence,
+    intelligence: threadPlatform,
     runner: routineAgentRunner,
     components: componentCatalog,
     buildAgentFor: (input) => buildAgentFor({ ...input, initiator }),
@@ -2346,7 +2345,7 @@ const approvalContinuationRunner = createTurnRunner({
   prepareRunInput: prepareProductRunInput,
   onKnownStop: productTelemetry.stopKnown,
   admission: serverTurnAdmission,
-  intelligence: routineIntelligence,
+  intelligence: threadPlatform,
   runner: routineAgentRunner,
   components: componentCatalog,
   buildAgentFor,
@@ -2377,7 +2376,7 @@ const groupConversations = createGroupConversations({
     prepareRunInput: prepareProductRunInput,
     onKnownStop: productTelemetry.stopKnown,
     admission: serverTurnAdmission,
-    intelligence: routineIntelligence,
+    intelligence: threadPlatform,
     runner: routineAgentRunner,
     components: componentCatalog,
     buildAgentFor,
@@ -2443,7 +2442,7 @@ const approvalSweep = repeatAfterEach(
     transcriptHolds: waitForReplyInTranscript({
       read: async ({ ownerUserId, threadId }) =>
         (
-          await routineIntelligence.getThreadMessages({
+          await threadPlatform.getThreadMessages({
             threadId,
             userId: ownerUserId,
           })
@@ -2581,7 +2580,7 @@ const proactiveEngine = createProactiveEngine({
     prepareRunInput: prepareProductRunInput,
     onKnownStop: productTelemetry.stopKnown,
     admission: serverTurnAdmission,
-    intelligence: routineIntelligence,
+    intelligence: threadPlatform,
     runner: routineAgentRunner,
     buildAgentFor,
     // Only the run's own tools and refusals: no computer, no components.
@@ -2634,7 +2633,7 @@ const wakeUpRunner = createWakeUpRunner({
     prepareRunInput: prepareProductRunInput,
     onKnownStop: productTelemetry.stopKnown,
     admission: serverTurnAdmission,
-    intelligence: routineIntelligence,
+    intelligence: threadPlatform,
     runner: routineAgentRunner,
     components: componentCatalog,
     buildAgentFor,
@@ -2811,7 +2810,7 @@ const channelSummaries = {
   database,
   queue: createWorkQueue(database),
   // The runtime's own store, read without network.
-  transcript: routineIntelligence,
+  transcript: threadPlatform,
   title: createChannelTitler({
     provider: runtimeModel.provider,
     model: runtimeModel.defaultModel,
@@ -3150,7 +3149,7 @@ const app = createApp(
         listConversations: async (owner, cursor) =>
           channelStore.list(await actorFor(owner), { cursor, limit: 100 }),
         history: (scope) =>
-          routineIntelligence.getThreadMessages({
+          threadPlatform.getThreadMessages({
             threadId: scope.threadId,
             userId: scope.ownerUserId,
           }),
