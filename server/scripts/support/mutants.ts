@@ -18,7 +18,11 @@
  * suite ({@link verifierLesTextes}), et chaque suite a une borne ({@link lancerSuite}) : au-delà, elle
  * est arrêtée avec son groupe et le mutant compte comme tué, affiché « tué (délai) ». Les bancs qui
  * lancent leurs suites eux-mêmes passent par les mêmes fonctions (`mutants-lasuite.ts` et les autres) :
- * `server/tests/bancs-mutants-structure.test.ts` le vérifie.
+ * `server/tests/bancs-mutants-structure.test.ts` le vérifie. Depuis #364, tous les bancs le font.
+ *
+ * Escouade (#364) : `BANC_A_SEC=1` arrête le banc juste après le contrôle des textes, sans suite
+ * (`bancASec`, dans `banc.ts`) ; une suite lancée avant ce contrôle fait alors échouer le banc.
+ * `server/tests/bancs-mutants-a-sec.test.ts` lance ainsi chaque banc à chaque passage de la CI.
  *
  * INTERROMPU, IL REND LE FICHIER ET S'ARRÊTE. Les suites tournent dans un processus à part, attendu
  * sans bloquer : sur SIGINT (Ctrl-C), SIGTERM (délai dépassé d'une session ou d'une CI) ou SIGHUP
@@ -37,7 +41,9 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  bancASec,
   borneDuLancement,
+  ligneASec,
   type TexteAMuter,
   textesQuiNeSAppliquentPas,
 } from "./banc";
@@ -115,6 +121,17 @@ export function lancerSuite(
   args: string[],
   { cwd = ROOT }: { cwd?: string } = {},
 ): Promise<Lancement> {
+  /*
+   * Escouade (#364) : au contrôle à sec, {@link verifierLesTextes} arrête le banc avant toute suite.
+   * Une suite lancée quand même vient d'un banc qui en lance une avant de vérifier ses textes : il
+   * échoue, plutôt que de faire tourner ses suites dans le test qui le contrôle.
+   */
+  if (bancASec()) {
+    console.error(
+      `contrôle à sec : bun ${args.join(" ")} allait être lancé avant le contrôle des textes.`,
+    );
+    process.exit(1);
+  }
   const cle = `${cwd}\0${args.join("\0")}`;
   const borne = borneDuLancement(dureesSansMutant.get(cle));
   const debut = Date.now();
@@ -198,11 +215,30 @@ export async function avecLeFichierMute<T>(
   mute: string,
   travail: () => Promise<T>,
 ): Promise<T> {
-  const rendre = () => writeFileSync(chemin, original);
-  // Posé avant d'écrire : un signal reçu dès l'écriture rend le fichier.
+  return avecLesFichiersMutes([{ chemin, original, mute }], travail);
+}
+
+/**
+ * Escouade (#364) : {@link avecLeFichierMute} pour un mutant qui change plusieurs fichiers
+ * (`mutants-apprentissage.ts`, `mutants-consultation.ts`) : une entrée par fichier, avec son texte
+ * muté final. Tous sont rendus, même si `travail` lève, et un signal reçu entre-temps les rend tous.
+ */
+export async function avecLesFichiersMutes<T>(
+  fichiers: readonly {
+    chemin: string;
+    original: string | Buffer;
+    mute: string;
+  }[],
+  travail: () => Promise<T>,
+): Promise<T> {
+  const rendre = () => {
+    for (const { chemin, original } of fichiers)
+      writeFileSync(chemin, original);
+  };
+  // Posé avant d'écrire : un signal reçu dès la première écriture rend tout.
   enCours.rendre = rendre;
   try {
-    writeFileSync(chemin, mute);
+    for (const { chemin, mute } of fichiers) writeFileSync(chemin, mute);
     return await travail();
   } finally {
     rendre();
@@ -217,7 +253,14 @@ export async function avecLeFichierMute<T>(
  */
 export function verifierLesTextes(mutants: readonly TexteAMuter[]): void {
   const problemes = textesQuiNeSAppliquentPas(mutants);
-  if (problemes.length === 0) return;
+  if (problemes.length === 0) {
+    // Escouade (#364) : au contrôle à sec (`BANC_A_SEC=1`), le banc s'arrête ici, sans suite.
+    if (bancASec()) {
+      console.log(ligneASec(mutants.length));
+      process.exit(0);
+    }
+    return;
+  }
   for (const probleme of problemes) console.error(probleme);
   console.error(
     `\n${problemes.length} mutant${problemes.length > 1 ? "s ne s'appliquent" : " ne s'applique"} pas : banc arrêté avant toute suite.`,

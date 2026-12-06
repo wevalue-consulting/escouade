@@ -833,6 +833,25 @@ describe("la chaîne de requête longue", () => {
     );
   });
 
+  /*
+   * Escouade (#364) : la borne de `https:` par mot (`MAX_SCHEMES_PER_WORD`, seize) ne coûtait que du
+   * temps à retirer, et le banc `mutants-lecture-web.ts` la voyait survivre : un mot fait de `https:`
+   * répétés vers un hôte pas encore ouvert est soumis de toute façon. Vers un hôte vu, la borne seule
+   * dit de demander.
+   */
+  test("au-delà de seize https: dans un mot, la suite du mot n'est pas lue : une carte, même vers un hôte vu", async () => {
+    const mot = (adresses: number) =>
+      "https://recherche.exemple.fr/".repeat(adresses);
+    expect(
+      (await decide(mcpRead("acme", "note", { text: mot(16) }), seen))
+        .behaviour,
+    ).toBe("allow");
+    expect(
+      (await decide(mcpRead("acme", "note", { text: mot(17) }), seen))
+        .behaviour,
+    ).toBe("ask");
+  });
+
   test("des identifiants dans l'adresse demandent, même courts, même vers un hôte vu", async () => {
     expectAsked(
       await decide(navigation("https://u:p@recherche.exemple.fr/"), seen),

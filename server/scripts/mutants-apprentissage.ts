@@ -16,15 +16,20 @@
  * erreur si une ancre n'apparaît pas exactement une fois, si les suites échouent sans mutant, ou si
  * un mutant survit. Il exige `TEST_DATABASE_URL` : presque tout se mesure sur la suite d'intégration.
  * Les suites tournent avec le bun qui lance le script (`process.execPath`), un seul processus à la
- * fois, dix minutes au plus chacune : une suite qui ne finit pas compte comme un échec, donc le
- * mutant comme tué, et la passe de référence comme ratée.
+ * fois, avec la borne du banc commun (#364 : dix minutes, ou dix fois la durée de la suite sans
+ * mutant) : une suite qui ne finit pas est arrêtée avec son groupe de processus et compte comme un
+ * échec, donc le mutant comme tué, et la passe de référence comme ratée.
  *
  * Le test de sortie réseau (`egress-apprentissage.integration.test.ts`) n'en fait pas partie : il
  * démarre le serveur complet, trop long pour être rejoué à chaque mutant.
  */
-import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  avecLesFichiersMutes,
+  lancerSuite,
+  verifierLesTextes,
+} from "./support/mutants";
 
 const SERVER = join(import.meta.dir, "..");
 /** Chaque suite, lancée de son dossier : `server/` et `app/` ont chacun leur `bunfig.toml`. */
@@ -45,8 +50,6 @@ const SUITES: { dossier: string; fichiers: string[] }[] = [
     fichiers: ["tests/apprentissage-menu.test.tsx"],
   },
 ];
-/** Le plus long qu'une suite peut prendre, comme la version Python d'origine. */
-const DELAI_SUITE_MS = 600_000;
 
 type Modification = { file: string; from: string; to: string };
 type Mutant = { name: string; edits: Modification[] };
@@ -1235,7 +1238,23 @@ function muter(mutant: Mutant): Map<string, string> | string {
   return contenus;
 }
 
-// Toutes les ancres d'abord : un mutant mal ancré arrête tout avant le premier test.
+/*
+ * Toutes les ancres d'abord : un mutant mal ancré arrête tout avant le premier test. Escouade (#364) :
+ * par le contrôle commun, un texte par fichier muté, dans l'ordre du mutant (`BANC_A_SEC=1` s'arrête
+ * là). Puis la règle propre à ce banc, que `muter` applique : chaque ancre une fois dans le texte que
+ * les précédentes ont laissé.
+ */
+verifierLesTextes(
+  MUTANTS.flatMap((mutant) =>
+    [...new Set(mutant.edits.map((edit) => edit.file))].map((file) => ({
+      nom: `${mutant.name} (${file})`,
+      chemin: join(SERVER, file),
+      edits: mutant.edits
+        .filter((edit) => edit.file === file)
+        .map((edit) => [edit.from, edit.to] as const),
+    })),
+  ),
+);
 const ancres = MUTANTS.map(muter).filter(
   (resultat): resultat is string => typeof resultat === "string",
 );
@@ -1261,25 +1280,24 @@ if (!process.env.TEST_DATABASE_URL?.trim()) {
  */
 const SANS_LE_TEST_DES_ANCRES = "^(?!.*--ancres)";
 
-function suitesPassent(): boolean {
+/**
+ * Escouade (#364) : par le lanceur commun (`support/mutants.ts`), avec sa borne. Une suite qui la
+ * dépasse est arrêtée avec son groupe de processus, et n'a pas passé : le mutant compte comme tué.
+ * L'ancien `spawnSync` avec `timeout` comptait déjà ainsi, mais laissait les petits-enfants de la
+ * suite tourner.
+ */
+async function suitesPassent(): Promise<boolean> {
   for (const { dossier, fichiers } of SUITES) {
-    const run = spawnSync(
-      process.execPath,
+    const run = await lancerSuite(
       ["test", "-t", SANS_LE_TEST_DES_ANCRES, ...fichiers],
-      {
-        cwd: dossier,
-        encoding: "utf8",
-        env: process.env,
-        timeout: DELAI_SUITE_MS,
-      },
+      { cwd: dossier },
     );
-    // Une suite tuée par le délai n'a pas de statut : elle n'a pas passé.
-    if (run.status !== 0) return false;
+    if (!run.ok) return false;
   }
   return true;
 }
 
-if (!suitesPassent()) {
+if (!(await suitesPassent())) {
   console.error("Les suites échouent sans mutant : rien à mesurer.");
   process.exit(1);
 }
@@ -1287,25 +1305,15 @@ if (!suitesPassent()) {
 let survivants = 0;
 for (const mutant of MUTANTS) {
   const mute = muter(mutant) as Map<string, string>;
-  const originaux = new Map([...mute.keys()].map((file) => [file, lire(file)]));
-  const restaurer = () => {
-    for (const [file, contenu] of originaux)
-      writeFileSync(join(SERVER, file), contenu);
-  };
-  const interrompre = () => {
-    restaurer();
-    process.exit(130);
-  };
-  process.once("SIGINT", interrompre);
-  let tue = false;
-  try {
-    for (const [file, contenu] of mute)
-      writeFileSync(join(SERVER, file), contenu);
-    tue = !suitesPassent();
-  } finally {
-    restaurer();
-    process.removeListener("SIGINT", interrompre);
-  }
+  // Tous les fichiers du mutant, rendus ensemble, même sur un signal.
+  const tue = !(await avecLesFichiersMutes(
+    [...mute].map(([file, contenu]) => ({
+      chemin: join(SERVER, file),
+      original: lire(file),
+      mute: contenu,
+    })),
+    () => suitesPassent(),
+  ));
   if (!tue) survivants += 1;
   console.log(`${tue ? "tué    " : "SURVIT "} ${mutant.name}`);
 }

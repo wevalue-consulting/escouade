@@ -20,11 +20,7 @@
  *
  * Sur le modèle de `mutants-menage-v1.ts`.
  */
-import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-
-const ROOT = join(import.meta.dir, "..", "..");
+import { jouerLesMutants } from "./support/mutants";
 
 // Les suites.
 const CHECKLIST = "server/tests/setup-checklist.test.ts";
@@ -334,90 +330,11 @@ const MUTANTS: Mutant[] = [
   },
 ];
 
-const RUN_TIMEOUT_MS = 10 * 60 * 1000;
-
-/** Lance les suites ; `failedTests` compte les tests en échec, `ok` dit si la commande a réussi. */
-function runSuites(suites: string[]): { ok: boolean; failedTests: number } {
-  const run = spawnSync(process.execPath, ["test", ...suites], {
-    cwd: ROOT,
-    encoding: "utf8",
-    timeout: RUN_TIMEOUT_MS,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
-  const failed = output.match(/^\s*(\d+) fail$/m);
-  return {
-    ok: run.status === 0,
-    failedTests: failed ? Number(failed[1]) : 0,
-  };
-}
-
-const only = process.argv
-  .slice(2)
-  .map(Number)
-  .filter((n) => Number.isInteger(n) && n > 0);
-const chosen = MUTANTS.map((mutant, index) => ({
-  ...mutant,
-  n: index + 1,
-})).filter((mutant) => only.length === 0 || only.includes(mutant.n));
-
-// Chaque texte à muter, une fois exactement, avant de lancer quoi que ce soit.
-for (const mutant of chosen) {
-  const text = readFileSync(join(ROOT, mutant.file), "utf8");
-  const count = text.split(mutant.from).length - 1;
-  if (count !== 1) {
-    console.error(
-      `${mutant.n}. ${mutant.name} : le texte à muter apparaît ${count} fois dans ${mutant.file}.`,
-    );
-    process.exit(1);
-  }
-}
-
-// Les suites passent sans mutant : un mutant « tué » par une suite déjà rouge ne prouve rien.
-for (const suite of new Set(chosen.flatMap((mutant) => mutant.suites))) {
-  const run = runSuites([suite]);
-  if (!run.ok) {
-    console.error(`${suite} échoue sans mutant : rien à mesurer.`);
-    process.exit(1);
-  }
-}
-
-const results: { n: number; name: string; group: string; killed: boolean }[] =
-  [];
-for (const mutant of chosen) {
-  const path = join(ROOT, mutant.file);
-  const original = readFileSync(path);
-  const restore = () => writeFileSync(path, original);
-  process.once("SIGINT", restore);
-  try {
-    writeFileSync(
-      path,
-      original.toString("utf8").replace(mutant.from, () => mutant.to),
-    );
-    const run = runSuites(mutant.suites);
-    const killed = run.failedTests > 0;
-    results.push({
-      n: mutant.n,
-      name: mutant.name,
-      group: mutant.group,
-      killed,
-    });
-    // Au fil de l'eau : une série interrompue garde ce qu'elle a déjà mesuré.
-    console.log(
-      `${killed ? "tué    " : "SURVIT "} ${String(mutant.n).padStart(2)}. [${mutant.group}] ${mutant.name}`,
-    );
-  } finally {
-    restore();
-    process.removeListener("SIGINT", restore);
-  }
-  if (!readFileSync(path).equals(original)) {
-    console.error(`${mutant.file} n'a pas été rendu tel quel.`);
-    process.exit(1);
-  }
-}
-
-const survivors = results.filter((result) => !result.killed);
-console.log(
-  `\n${results.length - survivors.length}/${results.length} mutants tués.`,
-);
-process.exit(survivors.length === 0 ? 0 : 1);
+/**
+ * Escouade (#364) : le passage entier par le banc commun (`support/mutants.ts`). Les textes de tous
+ * les mutants, mesurés ou non, sont vérifiés avant la première suite ; chaque suite a une borne, et
+ * une suite qui la dépasse est arrêtée avec son groupe de processus, le mutant comptant comme tué
+ * (« délai ») ; le fichier muté est rendu même sur un signal. `BANC_A_SEC=1` ne fait que le contrôle
+ * des textes (`server/tests/bancs-mutants-a-sec.test.ts`).
+ */
+await jouerLesMutants(MUTANTS, { needsDatabase: new Set() });
