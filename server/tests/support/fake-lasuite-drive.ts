@@ -49,6 +49,20 @@ export type FakeItem = {
   updatedAt?: string;
   uploadState?: "pending" | "analyzing" | "ready" | "suspicious";
   linkReach?: "restricted" | "authenticated" | "public";
+  /**
+   * Un fichier dont la route sert plus que ce que ses métadonnées annoncent : `size` vaut
+   * `declaredSize`, et la route envoie `streamedBytes` octets (un en-tête PDF, puis du remplissage),
+   * morceau par morceau, en comptant ce que le client a tiré (`streams`).
+   */
+  declaredSize?: number;
+  streamedBytes?: number;
+};
+
+/** Ce que le client a tiré d'un contenu servi en flux, et s'il a coupé avant la fin. */
+export type StreamRecord = {
+  pulled: number;
+  total: number;
+  cancelled: boolean;
 };
 
 export type DriveRequest = {
@@ -96,6 +110,9 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
   let redirectEverythingTo: string | null = null;
   /** Quand une adresse est posée, le stockage répond à un envoi par une redirection qui y mène. */
   let storageRedirectTo: string | null = null;
+  /** Quand une adresse est posée, la route d'un fichier répond par une redirection qui y mène. */
+  let mediaRedirectTo: string | null = null;
+  const streams = new Map<string, StreamRecord>();
 
   const issueAccessToken = (owner: string) => {
     minted += 1;
@@ -184,7 +201,7 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
       ).length,
       upload_state: item.type === "file" ? (item.uploadState ?? "ready") : null,
       mimetype: item.type === "file" ? (item.mimetype ?? "text/plain") : null,
-      size: item.type === "file" ? (bytes ?? null) : null,
+      size: item.type === "file" ? (item.declaredSize ?? bytes ?? null) : null,
       url:
         item.type === "file"
           ? `${contentOrigin ?? driveOrigin}/media/${encodeURI(fileKey(item))}`
@@ -231,6 +248,37 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
         const item = items.get(id);
         if (!item || !owner || !contentByToken || !canRead(item, owner))
           return error(403, "permission_denied", "Forbidden");
+        if (mediaRedirectTo)
+          return new Response(null, {
+            status: 302,
+            headers: { location: `${mediaRedirectTo}${url.pathname}` },
+          });
+        if (item.streamedBytes !== undefined) {
+          const record: StreamRecord = {
+            pulled: 0,
+            total: item.streamedBytes,
+            cancelled: false,
+          };
+          streams.set(id, record);
+          const chunk = new Uint8Array(64 * 1024).fill(0x20);
+          chunk.set(new TextEncoder().encode("%PDF-1.4\n"));
+          return new Response(
+            new ReadableStream({
+              pull(controller) {
+                const left = record.total - record.pulled;
+                if (left <= 0) return controller.close();
+                const part =
+                  left < chunk.byteLength ? chunk.slice(0, left) : chunk;
+                record.pulled += part.byteLength;
+                controller.enqueue(part);
+              },
+              cancel() {
+                record.cancelled = true;
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/pdf" } },
+          );
+        }
         const content = item.content ?? "";
         return new Response(content, {
           status: 200,
@@ -557,6 +605,10 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
     storageRedirectsTo(origin: string | null) {
       storageRedirectTo = origin;
     },
+    mediaRedirectsTo(origin: string | null) {
+      mediaRedirectTo = origin;
+    },
+    streams,
     stop() {
       driveServer.stop(true);
       storage.stop(true);

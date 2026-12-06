@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { MAX_PDF_BYTES } from "@openbot/shared/attachments";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
   callTool,
@@ -33,6 +34,7 @@ const ALICE_SHEET = "aaaaaaaa-5555-4555-8555-aaaaaaaaaaaa";
 const ALICE_PENDING = "aaaaaaaa-6666-4666-8666-aaaaaaaaaaaa";
 const SHARED_READ_ONLY = "cccccccc-1111-4111-8111-cccccccccccc";
 const BRUNO_NOTE = "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb";
+const ALICE_BIG_PDF = "aaaaaaaa-7777-4777-8777-aaaaaaaaaaaa";
 const ALICE_SECRET = "Budget : 120 000 euros, à ne pas diffuser.";
 
 const fake = startFakeLaSuiteDrive({
@@ -132,6 +134,7 @@ beforeEach(() => {
   fake.contentOn(null);
   fake.redirectEverythingTo(null);
   fake.storageRedirectsTo(null);
+  fake.mediaRedirectsTo(null);
 });
 
 afterAll(() => {
@@ -294,6 +297,36 @@ describe("lire, avec le jeton de la personne", () => {
     expect(result.text).toContain("Rapport annuel");
   });
 
+  test("un PDF plus lourd que ce qu'il annonce : le téléchargement s'arrête à la limite", async () => {
+    // Les métadonnées disent 1 000 octets ; la route en sert six fois la limite des PDF.
+    fake.items.set(ALICE_BIG_PDF, {
+      id: ALICE_BIG_PDF,
+      title: "annexe.pdf",
+      type: "file",
+      mimetype: "application/pdf",
+      declaredSize: 1_000,
+      streamedBytes: MAX_PDF_BYTES * 6,
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      const result = await callTool(
+        alice(),
+        "read_file",
+        { fileId: ALICE_BIG_PDF },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain("dépasse la limite");
+      const stream = fake.streams.get(ALICE_BIG_PDF);
+      // Le client s'arrête peu après la limite (plus ce que la connexion tenait déjà) : il ne tire
+      // pas les 48 Mo.
+      expect(stream?.pulled ?? 0).toBeLessThan(MAX_PDF_BYTES * 3);
+    } finally {
+      fake.items.delete(ALICE_BIG_PDF);
+    }
+  });
+
   test("un PDF sans personne n'est pas téléchargé", async () => {
     const before = fake.requests.length;
     const { actorId: _none, ...anonymous } = alice();
@@ -403,6 +436,19 @@ describe("lire, avec le jeton de la personne", () => {
   test("une redirection de Fichiers n'est jamais suivie", async () => {
     fake.redirectEverythingTo(fake.elsewhereOrigin);
     const result = await callTool(alice(), "list_files", {}, ENVIRONMENT);
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("redirect");
+    expect(fake.elsewhereRequests).toEqual([]);
+  });
+
+  test("une redirection de la route d'un fichier n'est pas suivie, et le jeton n'y part pas", async () => {
+    fake.mediaRedirectsTo(fake.elsewhereOrigin);
+    const result = await callTool(
+      alice(),
+      "read_file",
+      { fileId: ALICE_NOTE },
+      ENVIRONMENT,
+    );
     expect(result.isError).toBe(true);
     expect(result.text).toContain("redirect");
     expect(fake.elsewhereRequests).toEqual([]);
