@@ -431,7 +431,10 @@ avec Claire. »
 ## Notion
 
 **Disponible en test.** Comme pour Microsoft 365, vous connectez votre propre espace Notion et
-choisissez, sur l'écran de Notion, les pages que le collègue IA peut ouvrir.
+choisissez, sur l'écran de Notion, les pages que le collègue IA peut ouvrir. Escouade vérifie que le
+compte Notion connecté est bien le vôtre, à la même adresse que dans Escouade : si une autre personne
+était restée connectée à Notion dans ce navigateur, la connexion est refusée ; déconnectez son
+compte, puis connectez de nouveau Notion avec le vôtre.
 
 ## Messagerie IMAP
 

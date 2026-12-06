@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AppVariables } from "../src/auth/guards";
@@ -9,6 +9,7 @@ import {
   sealConnectState,
 } from "../src/plugins/oauth";
 import { createPluginRoutes } from "../src/plugins/routes";
+import { notionPerson, notionSelfServer } from "./support/notion-self";
 
 /**
  * `GET /oauth/callback`: the request the vendor sends somebody back on.
@@ -26,6 +27,18 @@ import { createPluginRoutes } from "../src/plugins/routes";
 const KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
 const CALLBACK = "http://t/api/plugins/oauth/callback";
+
+/** L'adresse de la personne d'Escouade, et celle du compte Notion qu'elle a connecté (#74). */
+const PERSON_EMAIL = "person@openbot.test";
+
+/** Le serveur MCP de Notion, tel que le retour le voit : `notion-get-self` (#74). */
+const notion = notionSelfServer();
+beforeAll(async () => {
+  await notion.start();
+});
+afterAll(async () => {
+  await notion.stop();
+});
 
 const FAILED = "https://app.example/connections?connected=failed";
 
@@ -81,6 +94,12 @@ function app(input: {
     // What the app offers is asked for once the connection is written. Nothing is listed here: the
     // integration suite `plugin-connect-lists-tools` covers that against a real store.
     discoverToolsOnConnect: async () => null,
+    // Escouade (#74) : l'adresse que le retour compare au compte rendu par Notion. Le vendeur
+    // complaisant ci-dessous rend ce même compte ; `oauth-callback-account` tient le refus.
+    connectingPersonEmail: async () => PERSON_EMAIL,
+    recordAccountRefused: async () => {
+      throw new Error("Le vendeur complaisant rend le compte de la personne.");
+    },
   };
   const routes = createPluginRoutes(
     store as never,
@@ -96,16 +115,30 @@ function app(input: {
   return new Hono().route("/api/plugins", routes);
 }
 
-/** A vendor that would happily hand over a refresh token, so only our own checks can refuse. */
+/**
+ * A vendor that would happily hand over a refresh token, so only our own checks can refuse.
+ *
+ * Escouade (#74) : et qui dit, par `notion-get-self`, que le compte est bien celui de la personne,
+ * comme le vrai Notion le dirait quand c'est elle qui a consenti. `asked` ne note que les requêtes au
+ * point de jetons.
+ */
 async function withWillingVendor<T>(
   run: (asked: { params: URLSearchParams }[]) => Promise<T>,
 ): Promise<T> {
   const asked: { params: URLSearchParams }[] = [];
   const realFetch = globalThis.fetch;
-  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+  notion.answer(() => notionPerson(PERSON_EMAIL));
+  globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+    if (String(url) === "https://mcp.notion.com/mcp") {
+      return realFetch(notion.url, init);
+    }
     asked.push({ params: new URLSearchParams(String(init?.body)) });
     return new Response(
-      JSON.stringify({ refresh_token: "rt-1", scope: "read" }),
+      JSON.stringify({
+        refresh_token: "rt-1",
+        scope: "read",
+        access_token: "at-1",
+      }),
       { status: 200, headers: { "content-type": "application/json" } },
     );
   }) as unknown as typeof fetch;

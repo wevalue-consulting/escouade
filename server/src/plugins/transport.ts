@@ -143,8 +143,10 @@ export type VendorTransport = {
    * n'est pas celui de la personne d'Escouade est refusé (`./account-check`).
    *
    * Par le chemin d'appel du transport lui-même (hôte épinglé, aucune redirection suivie, délai) :
-   * aucun nouvel hôte n'est appelé. Absent pour un transport qui ne sait pas le dire ; l'entrée n'est
-   * alors pas vérifiée, et `oauth-callback-account.test.ts` tient la liste de ces entrées.
+   * aucun nouvel hôte n'est appelé. Docs et Google Drive l'ont. Absent pour un transport qui ne sait
+   * pas le dire ; l'entrée n'est alors pas vérifiée, sauf une entrée MCP qui nomme son outil
+   * (`CatalogueEntry.accountTool`, Notion), et `oauth-callback-account.test.ts` tient la liste des
+   * entrées non vérifiées.
    */
   accountOf?(connection: {
     url: string;

@@ -21,6 +21,9 @@ const CHECK = "server/src/plugins/account-check.ts";
 const CALLBACK = "server/src/plugins/route-groups/oauth-callback.ts";
 const OAUTH = "server/src/plugins/oauth.ts";
 const DOCS = "server/src/plugins/lasuite-docs.ts";
+const DRIVE = "server/src/plugins/google-drive-rest.ts";
+const MCP = "server/src/plugins/mcp.ts";
+const CATALOGUE = "server/src/plugins/catalogue.ts";
 const STORE = "server/src/plugins/plugin-store/connections.ts";
 const SCREEN = "app/src/routes/_authed/_app/connections.index.tsx";
 const OUTCOME = "app/src/lib/audit/outcome.ts";
@@ -83,11 +86,59 @@ const MUTANTS: Mutant[] = [
     suites: [ROUTE_SUITE],
   },
   {
+    name: "un fournisseur qui lève laisse ranger le jeton",
+    group: "comparaison",
+    file: CHECK,
+    from: '  } catch {\n    return "account_unknown";\n  }',
+    to: "  } catch {\n    return null;\n  }",
+    suites: [ROUTE_SUITE],
+  },
+  {
     name: "Docs n'est plus vérifié",
     group: "fournisseurs",
     file: DOCS,
     from: "export async function accountOf(",
     to: "async function accountOfUnused(",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "Google Drive n'est plus vérifié",
+    group: "fournisseurs",
+    file: DRIVE,
+    from: "export async function accountOf(",
+    to: "async function accountOfUnused(",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "la lecture du compte Google suit les redirections",
+    group: "fournisseurs",
+    file: DRIVE,
+    from: '{ fields: "user(emailAddress)" },\n    "manual",',
+    to: '{ fields: "user(emailAddress)" },\n    "follow",',
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "Notion n'est plus vérifié",
+    group: "fournisseurs",
+    file: CATALOGUE,
+    from: '    accountTool: "notion-get-self",',
+    to: "    accountTool: undefined,",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "un robot Notion est pris pour la personne",
+    group: "fournisseurs",
+    file: MCP,
+    from: '  if (user?.type !== "person") return null;',
+    to: "",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "un résultat Notion en erreur est cru",
+    group: "fournisseurs",
+    file: MCP,
+    from: "  if (result.isError === true) return null;",
+    to: "",
     suites: [ROUTE_SUITE],
   },
   {
