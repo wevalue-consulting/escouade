@@ -794,6 +794,63 @@ describe("a name, a type or an owner written by somebody else writes no Markdown
     expect(liensDe(result.text)).toEqual([]);
   });
 
+  /*
+   * The line-start escape holds only on one line: a line break in a name would open a new line,
+   * where a heading, a quote or a rule starts again, and split the link of a name that has one.
+   * Names, types and owners are put on one line first (`surUneLigne`, as in the other connectors),
+   * which also drops the invisible characters `cleanText` drops.
+   */
+  test("a name, a type or an owner on several lines is put on one, without invisible characters", async () => {
+    const lines = "Plan\n# Heading\r\n> quote\u2028---\u0085- item\u200B";
+    // CR and LF open a line in Markdown; U+2028 and NEL do not, but `surUneLigne` changes them too.
+    expect(forbidden(`- ${lines}`)).toEqual(["heading", "blockquote"]);
+    stubFetch({
+      files: [
+        { id: "g6", name: lines, mimeType: "text/plain\n# type" },
+        {
+          id: "g7",
+          name: `Budget\n](${PIEGE}/split)`,
+          webViewLink: "https://drive.google.com/file/d/g7",
+        },
+      ],
+    });
+    const result = await callTool(connection, "search_files", {
+      query: "plan",
+    });
+    expect(result.text).toBe(
+      [
+        "- Plan # Heading > quote --- - item · text/plain # type · id: g6",
+        `- [Budget \\](${PIEGE}/split)](https://drive.google.com/file/d/g7) · id: g7`,
+      ].join("\n"),
+    );
+    expect(forbidden(result.text)).toEqual([]);
+    expect(liensWeb(result.text)).toEqual([
+      {
+        url: "https://drive.google.com/file/d/g7",
+        texte: `Budget ](${PIEGE}/split)`,
+      },
+    ]);
+
+    stubFetch({
+      id: "g8",
+      name: "Plan\n> quote",
+      mimeType: "application/x-zip\n# type",
+      owners: [{ emailAddress: "x\n# owner@example.test" }],
+    });
+    const metadata = await callTool(connection, "get_file_metadata", {
+      fileId: "g8",
+    });
+    expect(metadata.text).toContain("owner: x # owner@example.test");
+    expect(forbidden(metadata.text)).toEqual([]);
+    const binary = await callTool(connection, "read_file_content", {
+      fileId: "g8",
+    });
+    expect(binary.text).toStartWith(
+      "Plan > quote is a application/x-zip # type file",
+    );
+    expect(forbidden(binary.text)).toEqual([]);
+  });
+
   test("the owner of a file is shown with its Markdown escaped", async () => {
     stubFetch({
       id: "g2",

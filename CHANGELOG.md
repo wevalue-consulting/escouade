@@ -1378,6 +1378,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     l'adresse demandée. L'adresse SharePoint d'un fichier n'est un lien qu'en `https`, encodée.
   - **Docs** : les titres passent par la règle des champs d'une ligne, dans les liens et sur la carte
     du parent, et le texte lu par `cleanText`.
+  - **Google Drive** : les noms, types et propriétaires passent aussi par cette règle avant d'être
+    échappés. Une fin de ligne dans un nom y ouvrait une ligne où un titre recommençait.
   - **À savoir** : une adresse seule s'écrit désormais `<adresse>`, et une adresse que l'ancien
     nettoyage rendait lisible (NEL changé en espace) est dite illisible. Le modèle lit `\[`, `\&` ou
     `\<` dans ces champs ; l'écran montre le texte du tiers.

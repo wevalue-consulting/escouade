@@ -1,4 +1,5 @@
 import { cutAtCodeUnits } from "../channels/text";
+import { surUneLigne } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { markdownLine, markdownLinkText, markdownText } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
@@ -300,8 +301,18 @@ const SHORTCUT_MIME = "application/vnd.google-apps.shortcut";
  * The id is included because every other tool here takes one, and a model that has just been shown a
  * file it cannot then read is a dead end it will try to talk its way out of.
  */
+/**
+ * A field somebody else wrote (a name, a type, an owner), on one line and without the invisible
+ * characters `cleanText` drops (Escouade, #346): the rule of the other connectors' one-line fields
+ * (`surUneLigne`). Without it, a line break in a name opened a new line, where the line-start escape
+ * no longer held and a heading or a quote started again, and split the link of a name that has one.
+ */
+function oneLine(value: string | undefined): string {
+  return surUneLigne(value ?? "").trim();
+}
+
 function fileLine(file: DriveFile): string {
-  const name = file.name ?? "(untitled)";
+  const name = oneLine(file.name) || "(untitled)";
   /*
    * A markdown link, not a bare URL beside a name.
    *
@@ -320,7 +331,8 @@ function fileLine(file: DriveFile): string {
       ? `[${markdownLinkText(name)}](${file.webViewLink})`
       : markdownLine(name),
   ];
-  if (file.mimeType) parts.push(markdownText(file.mimeType));
+  const type = oneLine(file.mimeType);
+  if (type) parts.push(markdownText(type));
   if (file.modifiedTime) parts.push(`modified ${file.modifiedTime}`);
   // Kept even though the link carries it: every other tool here takes an id, and a model that has
   // to parse one out of a URL will sometimes get it wrong.
@@ -471,7 +483,7 @@ export async function callTool(
     if (!result.ok) return failure(result.message);
 
     const file = (await result.response.json()) as DriveFile;
-    const owner = file.owners?.[0]?.emailAddress;
+    const owner = oneLine(file.owners?.[0]?.emailAddress);
     return asResult(
       [
         fileLine(file),
@@ -516,7 +528,7 @@ export async function callTool(
       if (!targetId) {
         // The name opens the line: escaped as a line (Escouade, #346).
         return failure(
-          `${markdownLine(file.name ?? fileId)} is a shortcut that does not name a file.`,
+          `${markdownLine(oneLine(file.name) || fileId)} is a shortcut that does not name a file.`,
         );
       }
       const target = await request(
@@ -546,7 +558,7 @@ export async function callTool(
      */
     if (!exportAs && !isTextual(file.mimeType)) {
       return failure(
-        `${markdownLine(file.name ?? fileId)} is a ${markdownText(file.mimeType ?? "binary")} file, which this connector cannot read as text. Its metadata and link are available, and somebody can open it themselves.`,
+        `${markdownLine(oneLine(file.name) || fileId)} is a ${markdownText(oneLine(file.mimeType) || "binary")} file, which this connector cannot read as text. Its metadata and link are available, and somebody can open it themselves.`,
       );
     }
 
@@ -565,7 +577,10 @@ export async function callTool(
     const { text, cut } = await readOpening(content.response);
     // Named, because a model handed only the body cannot cite what it read. The body stays the
     // file's own text; the name, which opens the result, is escaped (Escouade, #346).
-    return asResult(`${markdownLine(file.name ?? fileId)}\n\n${text}`, cut);
+    return asResult(
+      `${markdownLine(oneLine(file.name) || fileId)}\n\n${text}`,
+      cut,
+    );
   }
 
   return failure(

@@ -455,8 +455,9 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   les liants (ZWJ, ZWNJ) y restent. Hors du texte d'un lien, un nom ou un type a son Markdown
   échappé (#346) : dans le refus d'un dossier, qui ouvre sa ligne par le nom, dans l'en-tête et le
   refus d'un fichier, dans la liste. Google Drive fait de même pour le nom d'un fichier sans lien,
-  son type, son propriétaire, les refus et l'en-tête d'une lecture ; il ne nettoie pas encore les
-  noms (`cleanText`), ce qui reste à faire. Le
+  son type, son propriétaire, les refus et l'en-tête d'une lecture. Il met aussi d'abord ces champs
+  sur une ligne, sans caractère invisible (`surUneLigne`) : sans cela, une fin de ligne dans un nom
+  ouvrait une nouvelle ligne, où un titre ou une citation recommençait, et coupait le lien du nom. Le
   jeton Fichiers est révoqué chez le fournisseur d'identité dans les mêmes cas que celui de Docs.
 - **Lecture web après un contenu tiers** : une fois qu'une conversation a lu un courriel, une page ou
   un fichier reçu, toute action qui porte une adresse vers un site pas encore réellement lu dans
