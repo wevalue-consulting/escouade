@@ -1,16 +1,24 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { MAX_FILE_BYTES } from "@openbot/shared/attachments";
 import { productName } from "@openbot/shared/product-name";
 import { ImapFlow } from "imapflow";
-import { type AddressObject, simpleParser } from "mailparser";
+import { type AddressObject, type Attachment, simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
 import addressparser from "nodemailer/lib/addressparser";
 import MailComposer from "nodemailer/lib/mail-composer";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { normalizeDomain } from "../auth/email-domain";
+import { hasPdfSignature } from "../channels/attachment-mime";
+import {
+  cleanText,
+  extractPdfText,
+  pdfCutNote,
+  pdfFileRefusal,
+} from "../documents/pdf-text";
 import { messagerieFor, messagerieSetupCause } from "./catalogue";
-import { asResult } from "./google-drive-rest";
-import type { McpCallResult, McpTool } from "./mcp";
+import { asResult, isTextual } from "./google-drive-rest";
+import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import {
   type AccesMessagerie,
   accesMessagerieDe,
@@ -42,18 +50,21 @@ import { PluginRefusedError } from "./plugin-store/model";
  *   moment d'envoyer, avec la configuration de cet instant. Aucun outil ne transfère ;
  * - les pièces jointes ne partent jamais : `send_mail` et `create_draft` n'en prennent aucune, un
  *   argument inconnu est refusé, et nodemailer ne lit ni fichier ni adresse (`disableFileAccess`,
- *   `disableUrlAccess`). Une pièce jointe reçue est nommée par `read_mail`, jamais ouverte ni
- *   envoyée ailleurs.
+ *   `disableUrlAccess`). Une pièce jointe reçue est nommée et numérotée par `read_mail` ;
+ *   `read_attachment` en lit le texte SUR PLACE (#295), PDF et texte seulement, voir
+ *   {@link lirePiece}. Rien n'en part vers un service externe, l'OCR compris, même quand
+ *   l'exploitant l'a ouvert pour les PDF joints à une conversation.
  *
  * CE QUE CE MODULE NE FAIT PAS, ET C'EST VOULU : aucun transfert, aucune suppression, aucune copie
  * cachée, aucun expéditeur ni en-tête choisi par le modèle (l'expéditeur est l'adresse du coffre),
  * aucun appel à un modèle pour résumer (`summarize_mail` rend un condensé que le collègue IA résume
  * lui-même), aucune autre adresse que celles de la configuration.
  *
- * L'AUDIT ne garde que les identifiants (`identifiers`) : le dossier, l'uid et le Message-ID, les
- * destinataires d'un envoi ou d'un brouillon. Jamais un sujet, un corps, un texte de recherche ni un
- * accès. Les phrases d'échec, que le registre garde aussi, sont écrites ici et ne recopient rien du
- * serveur.
+ * L'AUDIT ne garde que les identifiants (`identifiers`) : le dossier, l'uid et le Message-ID, le nom
+ * et le numéro d'une pièce jointe lue, les destinataires d'un envoi ou d'un brouillon. Jamais un
+ * sujet, un corps, le contenu d'une pièce jointe, un texte de recherche ni un accès. Les phrases
+ * d'échec, que le registre garde aussi, sont écrites ici et ne recopient rien du serveur ni d'une
+ * pièce jointe, sauf son nom.
  *
  * Les descriptions et les résultats sont écrits pour le modèle, en anglais comme ceux des autres
  * connecteurs ; les refus, en français, après le marqueur `Refused.` que pose le magasin.
@@ -84,6 +95,18 @@ const MAX_REQUETE = 200;
 const MAX_DOSSIER = 200;
 /** Combien d'identifiants une ligne d'audit garde par liste. */
 const MAX_IDENTIFIANTS = 50;
+/** Le plus grand numéro de pièce jointe admis en argument : une borne, pas une promesse. */
+const MAX_RANG_PIECE = 1_000;
+/** Le nom d'une pièce jointe, tel qu'il est montré et écrit au registre : une ligne, bornée. */
+const MAX_NOM_PIECE = 200;
+/**
+ * Le texte d'une pièce jointe lue (#295) : ce qui tient dans un résultat d'outil
+ * ({@link MAX_RESULT_CHARS}), avec la place de la ligne d'en-tête et de la note de coupe. La même
+ * borne que le `read_file` de Microsoft 365.
+ */
+const CARACTERES_PIECE = MAX_RESULT_CHARS - 1_000;
+/** Une pièce jointe texte : au-delà, elle n'est pas lue. La limite d'un fichier texte joint. */
+const MAX_OCTETS_PIECE_TEXTE = MAX_FILE_BYTES;
 
 const LIMITE_HELP = `How many messages, newest first (1 to ${MAX_RECHERCHE}, default ${RECHERCHE_DEFAUT}).`;
 
@@ -118,7 +141,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_mail",
     description:
-      "Read one message of the person's mailbox by its folder and uid: sender, recipients, date, subject, Message-ID, its text, and the names of its attachments (an attachment is never opened). Reads only: the message is not marked as read.",
+      "Read one message of the person's mailbox by its folder and uid: sender, recipients, date, subject, Message-ID, its text, and its attachments, numbered, by name, type and size. read_attachment reads the text of one of them. Reads only: the message is not marked as read.",
     inputSchema: {
       type: "object",
       properties: {
@@ -132,6 +155,30 @@ const TOOLS: readonly McpTool[] = Object.freeze([
         },
       },
       required: ["uid"],
+    },
+  },
+  {
+    name: "read_attachment",
+    description:
+      "Read the text of one attachment of a message, by the message's folder and uid and the attachment's number as read_mail lists it. Only PDF and text attachments are read, on this deployment's own server: an attachment is never sent anywhere, so a scanned PDF (images only) stays unread. Reads only: the message is not marked as read.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        folder: {
+          type: "string",
+          description: "The message's folder. Default INBOX.",
+        },
+        uid: {
+          type: "integer",
+          description: "The message's uid, from search_mail or summarize_mail.",
+        },
+        attachment: {
+          type: "integer",
+          description:
+            "The attachment's number, as read_mail lists it: 1 for the first.",
+        },
+      },
+      required: ["uid", "attachment"],
     },
   },
   {
@@ -312,6 +359,25 @@ function uidDe(args: Record<string, unknown>): number {
     nombre > 4_294_967_295
   )
     return refuser("uid doit être l'uid d'un message, un entier positif.");
+  return nombre;
+}
+
+/** Le numéro d'une pièce jointe, tel que `read_mail` le donne : 1 pour la première. */
+function rangDe(args: Record<string, unknown>): number {
+  const valeur = args.attachment;
+  const nombre =
+    typeof valeur === "string" && /^\d{1,4}$/.test(valeur)
+      ? Number(valeur)
+      : valeur;
+  if (
+    typeof nombre !== "number" ||
+    !Number.isInteger(nombre) ||
+    nombre < 1 ||
+    nombre > MAX_RANG_PIECE
+  )
+    return refuser(
+      `attachment doit être le numéro d'une pièce jointe, tel que read_mail le donne : un entier de 1 à ${MAX_RANG_PIECE}.`,
+    );
   return nombre;
 }
 
@@ -771,11 +837,65 @@ async function searchMail(
   };
 }
 
+/** Une pièce jointe d'un message lu, telle que mailparser la rend, son nom et son type nettoyés. */
+type Piece = {
+  nom: string;
+  type: string;
+  /** Le jeu de caractères que la pièce annonce (`charset`), s'il y en a un. */
+  charset: string | null;
+  contenu: Buffer;
+};
+
 type Lu = {
   entetes: string[];
   texte: string;
   messageId: string | null;
+  /** Dans l'ordre du message : le numéro que `read_mail` donne est le rang ici, plus un. */
+  pieces: Piece[];
 };
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: ce sont eux qu'on retire d'un nom.
+const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/g;
+/** Les caractères de format invisibles, sauf ceux dont une écriture a besoin (`cleanText`, #111). */
+const FORMAT_INVISIBLE = /(?![\u00AD\u200C\u200D])\p{Cf}/gu;
+
+/**
+ * Le nom d'une pièce jointe, tel qu'il peut être montré au modèle et écrit au registre. C'est
+ * l'expéditeur qui l'a choisi : une ligne, sans caractère de contrôle ni de format invisible
+ * (étiquettes, forçages de direction, #111), bornée. L'ordre est celui de `cleanText` : les
+ * demi-paires deviennent U+FFFD avant le retrait des caractères de format, qui ne peut donc pas les
+ * recoller en une étiquette.
+ */
+export function nomDePiece(nom: string | undefined): string {
+  const propre = (nom ?? "")
+    .replace(CONTROLES, " ")
+    .replace(/\s+/g, " ")
+    .slice(0, MAX_NOM_PIECE)
+    .toWellFormed()
+    .replace(FORMAT_INVISIBLE, "")
+    .trim();
+  return propre || "(no name)";
+}
+
+/** Le type annoncé d'une pièce jointe, réduit à ce qu'un type MIME peut porter. */
+function typeDePiece(type: string): string {
+  const propre = type
+    .toLowerCase()
+    .replace(/[^a-z0-9.+/-]/g, "")
+    .slice(0, 100);
+  return propre || "application/octet-stream";
+}
+
+function charsetDe(piece: Attachment): string | null {
+  const entete = piece.headers.get("content-type");
+  if (!entete || typeof entete !== "object" || !("params" in entete))
+    return null;
+  const charset = (entete.params as Record<string, unknown> | undefined)
+    ?.charset;
+  return typeof charset === "string" && charset.trim() !== ""
+    ? charset.trim().slice(0, 40)
+    : null;
+}
 
 async function lireSource(source: Buffer): Promise<Lu> {
   const parsed = await simpleParser(source, {
@@ -784,8 +904,16 @@ async function lireSource(source: Buffer): Promise<Lu> {
     skipTextToHtml: true,
   });
   const pieces = parsed.attachments.map(
-    (piece) =>
-      `${piece.filename || "(no name)"} (${piece.contentType}, ${piece.size} bytes)`,
+    (piece): Piece => ({
+      nom: nomDePiece(piece.filename),
+      type: typeDePiece(piece.contentType),
+      charset: charsetDe(piece),
+      contenu: piece.content,
+    }),
+  );
+  const liste = pieces.map(
+    (piece, rang) =>
+      `${rang + 1}. ${piece.nom} (${piece.type}, ${piece.contenu.length} bytes)`,
   );
   const entetes = [
     `From: ${adressesLues(parsed.from)}`,
@@ -794,14 +922,17 @@ async function lireSource(source: Buffer): Promise<Lu> {
     `Date: ${parsed.date ? parsed.date.toISOString() : "(no date)"}`,
     `Subject: ${parsed.subject ?? "(no subject)"}`,
     ...(parsed.messageId ? [`Message-ID: ${parsed.messageId}`] : []),
-    ...(pieces.length > 0
-      ? [`Attachments (named only, never opened): ${pieces.join("; ")}`]
+    ...(liste.length > 0
+      ? [
+          `Attachments (read_attachment reads the text of a PDF or text one, by its number): ${liste.join("; ")}`,
+        ]
       : []),
   ];
   return {
     entetes,
     texte: (parsed.text ?? "").trim(),
     messageId: parsed.messageId ?? null,
+    pieces,
   };
 }
 
@@ -860,6 +991,171 @@ async function readMail(
     ...asResult(
       `Folder: ${dossier} — uid ${uid}\n${message.entetes.join("\n")}\n\n${message.texte || "(no text)"}`,
     ),
+    identifiers,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Les pièces jointes (#295) : lues sur place, jamais envoyées nulle part.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Un refus de lire une pièce jointe. Une erreur pour le modèle, que les relances ne rejouent jamais
+ * (`definitive`, #111) : la même pièce donnerait le même refus, et son nom, choisi par l'expéditeur,
+ * pourrait dire « timeout » et la faire relire trois fois. La phrase ne porte que le nom de la
+ * pièce, jamais son contenu : le registre garde le début d'une erreur.
+ */
+const refusPiece = (text: string): McpCallResult => ({
+  text,
+  isError: true,
+  truncated: false,
+  definitive: true,
+});
+
+const pasLu = (nom: string) => `${productName()} n'a pas lu « ${nom} »`;
+
+/**
+ * La décision de #295 : UNE PIÈCE JOINTE DE COURRIEL NE PART JAMAIS À L'OCR, même quand l'exploitant
+ * l'a ouvert (#108) pour les PDF joints à une conversation. Une personne qui joint un PDF à sa
+ * conversation choisit de l'envoyer ; une pièce jointe arrive de n'importe quel expéditeur, et c'est
+ * le modèle qui décide de la lire, au besoin sur la demande du courriel lui-même. L'envoyer à l'OCR
+ * confierait à un service tiers le document d'un tiers, à la demande d'un tiers. L'ouvrir se décide à
+ * part, avec sa propre variable.
+ */
+function scanneJamaisOcr(nom: string): string {
+  return `${pasLu(nom)} : ce PDF ne contient que des images, sans texte (c'est souvent un document scanné). Une pièce jointe de courriel n'est lue que sur place, jamais envoyée à un service de lecture du texte dans les images (OCR) : elle reste illisible ici. La personne peut en demander une version texte à l'expéditeur.`;
+}
+
+/** Les octets d'une pièce jointe texte, décodés dans le jeu qu'elle annonce, ou null. Strict. */
+function decoderTexte(contenu: Buffer, charset: string | null): string | null {
+  try {
+    return new TextDecoder(charset ?? "utf-8", { fatal: true }).decode(contenu);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Le texte d'une pièce jointe, lu dans le conteneur : dans le processus du serveur, et pour un PDF
+ * dans le processus à part de la lecture des PDF. Jamais par un service externe.
+ *
+ * - LE TYPE SE LIT DANS LES OCTETS : une pièce qui commence par `%PDF-` est lue comme un PDF, quoi
+ *   qu'elle annonce ; une pièce annoncée PDF sans cette signature n'est pas un PDF.
+ * - UN PDF passe par `extractPdfText` (#40), et par lui seul : ses limites (8 Mo, 300 pages,
+ *   20 secondes, 512 Mo) et la voie de la personne (`reader`), dans un processus à part, sans secret
+ *   dans son environnement, dont les voies réseau de pdf.js sont fermées. CE N'EST PAS UN ISOLEMENT
+ *   PAR LE NOYAU : un code détourné y atteindrait encore le réseau et l'environnement du serveur
+ *   (voir l'en-tête de `pdf-text-child.ts`, et « La frontière réelle » du guide du RSSI). Et ce
+ *   chemin rend pdf.js atteignable par n'importe quel expéditeur. JAMAIS par `readAttachedPdf`, qui
+ *   l'enverrait à l'OCR s'il est posé : voir {@link scanneJamaisOcr}.
+ * - UN TEXTE est lu si son type est dans la liste blanche des connecteurs (`isTextual`), s'il pèse
+ *   1 Mo au plus, et s'il se décode sans erreur dans le jeu qu'il annonce (UTF-8 sinon).
+ * - Tout le reste (images, documents Office, archives) n'est pas lu, et le modèle l'apprend.
+ *
+ * Le texte rendu est nettoyé comme celui d'un PDF (`cleanText` : caractères de contrôle et de format
+ * invisibles, #111) et borné à {@link CARACTERES_PIECE}, la coupe dite. Il arrive au modèle dans
+ * l'enveloppe des contenus extérieurs de tout résultat de connecteur (`vendorAnswer`), comme le corps
+ * du courriel.
+ */
+async function lirePiece(
+  piece: Piece,
+  personne: string,
+): Promise<McpCallResult> {
+  const { nom, type, contenu } = piece;
+  if (hasPdfSignature(contenu)) {
+    const lu = await extractPdfText(contenu, {
+      maxCharacters: CARACTERES_PIECE,
+      reader: personne,
+    });
+    if (!lu.ok)
+      return refusPiece(
+        lu.reason === "scanned"
+          ? scanneJamaisOcr(nom)
+          : pdfFileRefusal(lu.reason, nom),
+      );
+    const { text, pages, truncated } = lu.value;
+    const note = pdfCutNote(lu.value, { maxCharacters: CARACTERES_PIECE });
+    return {
+      text: `${nom} (PDF, ${pages} page${pages > 1 ? "s" : ""})\n\n${text}${note ? `\n\n${note}` : ""}`,
+      isError: false,
+      truncated: truncated !== false,
+    };
+  }
+  if (type === "application/pdf" || /\.pdf$/i.test(nom))
+    return refusPiece(pdfFileRefusal("not-pdf", nom));
+  if (!isTextual(type))
+    return refusPiece(
+      `${pasLu(nom)} : seules les pièces jointes PDF et texte sont lues, et celle-ci est de type ${type}.`,
+    );
+  if (contenu.length > MAX_OCTETS_PIECE_TEXTE)
+    return refusPiece(
+      `${pasLu(nom)} : elle dépasse ${MAX_OCTETS_PIECE_TEXTE / 1024 / 1024} Mo, la limite d'un fichier texte.`,
+    );
+  const decode = decoderTexte(contenu, piece.charset);
+  if (decode === null)
+    return refusPiece(
+      `${pasLu(nom)} : son contenu ne se lit pas comme du texte ${piece.charset ? `dans le jeu de caractères qu'elle annonce (${nomDePiece(piece.charset)})` : "en UTF-8"}.`,
+    );
+  const texte = cleanText(decode).trim();
+  const coupe = texte.length > CARACTERES_PIECE;
+  const lu = coupe ? texte.slice(0, CARACTERES_PIECE).toWellFormed() : texte;
+  return {
+    text: `${nom} (${type}, ${contenu.length} bytes)\n\n${lu || "(no text)"}${coupe ? `\n\n[Pièce jointe coupée : seuls les ${CARACTERES_PIECE} premiers caractères sur ${texte.length} ont été lus.]` : ""}`,
+    isError: false,
+    truncated: coupe,
+  };
+}
+
+async function readAttachment(
+  configuration: ConfigurationMessagerie,
+  acces: AccesMessagerie,
+  args: Record<string, unknown>,
+  personne: string,
+): Promise<McpCallResult> {
+  const dossier = dossierDe(args);
+  const uid = uidDe(args);
+  const rang = rangDe(args);
+  const lu = await avecBoite(configuration.imap, acces, async (client) => {
+    await ouvrir(client, dossier, true);
+    return sourceDe(client, uid);
+  });
+  const identifiers: Record<string, string> = {
+    folder: dossier,
+    uid: String(uid),
+  };
+  if (!lu.trouve)
+    return {
+      ...refusPiece(`There is no message with uid ${uid} in ${dossier}.`),
+      identifiers,
+    };
+  if (!lu.source)
+    return {
+      ...refusPiece(
+        `The message with uid ${uid} in ${dossier} is larger than ${MAX_OCTETS_MESSAGE / 1024 / 1024} MB, so neither it nor its attachments were read.`,
+      ),
+      identifiers,
+    };
+  const message = await lireSource(lu.source);
+  if (message.messageId) identifiers.messageId = message.messageId;
+  const piece = message.pieces[rang - 1];
+  if (!piece)
+    return {
+      ...refusPiece(
+        `The message with uid ${uid} in ${dossier} has ${message.pieces.length === 0 ? "no attachment" : `${message.pieces.length} attachment${message.pieces.length > 1 ? "s" : ""}`}, so there is no attachment ${rang}. read_mail lists them.`,
+      ),
+      identifiers,
+    };
+  // Le nom et le numéro de la pièce, jamais son contenu : le registre les garde.
+  identifiers.attachment = piece.nom;
+  identifiers.attachmentNumber = String(rang);
+  const resultat = await lirePiece(piece, personne);
+  return {
+    ...resultat,
+    ...(resultat.isError
+      ? {}
+      : {
+          text: `Folder: ${dossier} — uid ${uid} — attachment ${rang} of ${message.pieces.length}: ${resultat.text}`,
+        }),
     identifiers,
   };
 }
@@ -1189,6 +1485,14 @@ export async function callTool(
         return await searchMail(configuration, acces, args);
       if (toolName === "read_mail")
         return await readMail(configuration, acces, args);
+      // La lecture d'un PDF passe par la voie de cette personne, et d'elle seule (`PDF_LIMITS`).
+      if (toolName === "read_attachment")
+        return await readAttachment(
+          configuration,
+          acces,
+          args,
+          personne as string,
+        );
       if (toolName === "summarize_mail")
         return await summarizeMail(configuration, acces, args);
       if (toolName === "create_draft")

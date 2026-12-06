@@ -1170,14 +1170,27 @@ Le détail des variables et des limites est dans
 [la configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne).
 
 **Ce que le collègue IA fait** : lister les dossiers, chercher dans un dossier (25 messages au plus),
-lire un message (texte, en-têtes, noms des pièces jointes), rassembler les derniers messages d'un
-dossier pour les résumer, préparer un brouillon dans le dossier des brouillons, déplacer un message
-d'un dossier à un autre, et envoyer.
+lire un message (texte, en-têtes, pièces jointes numérotées avec leur nom, leur type et leur
+taille), lire le texte d'une pièce jointe PDF ou texte (`read_attachment`), rassembler les derniers
+messages d'un dossier pour les résumer, préparer un brouillon dans le dossier des brouillons,
+déplacer un message d'un dossier à un autre, et envoyer.
 **Ce qu'il ne fait pas** : transférer, supprimer, envoyer en copie cachée ou avec une pièce jointe, ni
 choisir l'expéditeur ; ces outils et ces champs n'existent pas. Il ne déplace rien vers la corbeille,
-qui reviendrait à supprimer, ni vers une boîte d'envoi, et ne déplace aucun brouillon. Une pièce
-jointe reçue est nommée, jamais ouverte ni envoyée ailleurs. Une lecture ne marque pas le message
-comme lu.
+qui reviendrait à supprimer, ni vers une boîte d'envoi, et ne déplace aucun brouillon. Une lecture ne
+marque pas le message comme lu.
+
+**Les pièces jointes reçues, lues sur place.** Le collègue IA lit le texte d'une pièce jointe PDF ou
+texte, une à la fois. Lire est une lecture, sans carte de validation : il peut le faire de lui-même,
+pas seulement quand l'agent le demande, et un courriel peut l'y inviter. Un PDF passe par le lecteur
+des PDF joints, dans le conteneur, sous ses limites (8 Mo, 300 pages, 20 secondes, 512 Mo de
+mémoire), dans un processus à part, sans secret dans son environnement et dont les voies réseau de
+pdf.js sont fermées. Ce n'est pas un isolement par le noyau : voir « La frontière réelle » dans le
+[guide du RSSI](rssi.md#les-pdf-joints). Un fichier texte se lit s'il pèse 1 Mo au plus et se décode
+dans le jeu de caractères qu'il annonce. Le texte rendu tient dans 19 000 caractères, coupure dite. Les images, les
+documents Office et les archives ne sont pas lus. **Rien ne part vers un service externe, l'OCR
+compris** : un PDF scanné reste illisible, même si l'OCR des PDF joints est ouvert
+(`OCR_*`), et le collègue IA le dit. Le texte lu arrive au modèle dans l'enveloppe des contenus
+extérieurs, comme le corps du message.
 
 **Les règles par défaut.**
 
@@ -1199,8 +1212,8 @@ propriétaire d'un collègue IA d'équipe, et seulement pendant sa session : une
 responsabilité lancée sans l'agent ne l'ouvre pas.
 
 **Le registre** inscrit chaque lecture et chaque écriture avec le dossier, l'identifiant du message
-(uid, Message-ID) et, pour un envoi ou un brouillon, les destinataires ; jamais un sujet, un texte ou
-l'accès.
+(uid, Message-ID), le nom et le numéro d'une pièce jointe lue et, pour un envoi ou un brouillon, les
+destinataires ; jamais un sujet, un texte, le contenu d'une pièce jointe ou l'accès.
 
 **Limites connues.**
 
