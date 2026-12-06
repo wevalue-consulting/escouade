@@ -64,22 +64,24 @@ function ouvrirLesPortes() {
 }
 
 const fetchOneReel = ImapFlow.prototype.fetchOne;
-const espion = spyOn(ImapFlow.prototype, "fetchOne").mockImplementation(
-  async function (this: ImapFlow, ...args: Parameters<ImapFlow["fetchOne"]>) {
-    const demande = args[1] as { source?: unknown } | undefined;
-    if (!demande?.source) return fetchOneReel.apply(this, args);
-    enCours += 1;
-    auPlus = Math.max(auPlus, enCours);
-    try {
-      await porte;
-      return await fetchOneReel.apply(this, args);
-    } finally {
-      enCours -= 1;
-    }
-  } as ImapFlow["fetchOne"],
-);
+let espion: { mockRestore: () => void } | undefined;
 
 beforeAll(async () => {
+  // Posé ici, et retiré dans `afterAll` : les autres fichiers de la même suite lisent le vrai.
+  espion = spyOn(ImapFlow.prototype, "fetchOne").mockImplementation(
+    async function (this: ImapFlow, ...args: Parameters<ImapFlow["fetchOne"]>) {
+      const demande = args[1] as { source?: unknown } | undefined;
+      if (!demande?.source) return fetchOneReel.apply(this, args);
+      enCours += 1;
+      auPlus = Math.max(auPlus, enCours);
+      try {
+        await porte;
+        return await fetchOneReel.apply(this, args);
+      } finally {
+        enCours -= 1;
+      }
+    } as ImapFlow["fetchOne"],
+  );
   const chiffre = async (motDePasse: string) =>
     encryptSecret(
       CLE,
@@ -116,7 +118,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   ouvrirLesPortes();
-  espion.mockRestore();
+  espion?.mockRestore();
   installerCoffreMessagerie(null);
   await messagerie.arreter();
 });
