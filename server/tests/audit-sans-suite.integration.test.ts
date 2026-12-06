@@ -22,6 +22,7 @@ import {
   REFUSED_EVENT_TYPES,
 } from "../../app/src/lib/audit/outcome";
 import {
+  type AuditEventType,
   auditQueryFromUrl,
   createAuditReader,
   createAuditStore,
@@ -43,7 +44,7 @@ const connecteur = () => `sans-suite-${randomUUID().slice(0, 8)}`;
 
 async function inscrire(
   server: string,
-  eventType: string,
+  eventType: AuditEventType,
   payload: Record<string, unknown>,
 ): Promise<string> {
   await recordAuditEvent(auditStore, {
@@ -112,7 +113,10 @@ describe("la vue « Sans suite » montre une déconnexion dont la révocation a 
 
   test("la vue et la page disent la même chose de chaque ligne", async () => {
     const server = connecteur();
-    const lignes = [
+    const lignes: {
+      eventType: AuditEventType;
+      payload: Record<string, unknown>;
+    }[] = [
       {
         eventType: "mcp.account_disconnected",
         payload: { revocationFailure: "timeout" },
