@@ -1428,6 +1428,12 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     l'administrateur, le fournisseur et les noms des champs envoyés, jamais leur valeur.
   - **L'id_token d'un compte lu dans une transaction de Better Auth est rendu en clair**, comme hors
     transaction : l'adaptateur que la transaction passe à son rappel est enveloppé lui aussi.
+- **Tests : plus de reprises orphelines dans la file** (#371). En local, `tasks.integration.test.ts`
+  échouait de 0 à 4 fois par passage. Quatre fichiers de tests (`chaine-ordinateur`,
+  `grist-connection`, `messagerie` et `microsoft-365-connection`) laissaient leurs reprises
+  (`approval.resume`) dans la file après avoir supprimé leurs demandes, et la boucle de reprise de
+  `tasks.integration` les prenait avant les siennes. Ils les retirent maintenant, et vérifient à la
+  fin qu'aucune ne reste, comme Docs et Fichiers depuis #327. Aucun code produit n'est touché.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

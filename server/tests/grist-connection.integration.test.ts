@@ -27,12 +27,18 @@ import {
   mcpTools,
   pluginGrants,
   users,
+  workItems,
 } from "../src/db/schema";
 import { catalogueEntry, GRIST_WRITE_REASON } from "../src/plugins/catalogue";
 import { GRIST_SECRET_REFUSAL } from "../src/plugins/grist";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { SERVICE_KEY, startFakeGrist } from "./support/fake-grist";
+import {
+  demandesRetirees,
+  demandesTranchees,
+  reprisesEnFile,
+} from "./support/reprises-en-file";
 
 /**
  * Grist de bout en bout dans le magasin de connecteurs, contre une vraie base et un faux Grist qui
@@ -291,11 +297,37 @@ afterAll(async () => {
   await database
     .delete(credentials)
     .where(inArray(credentials.id, [vaultCredentialId]));
+  /*
+   * Escouade (#371) : chaque « Autoriser une fois » met en file une reprise (`approval.resume`), que
+   * ce fichier fait lui-même par `service.resume`. Laissée, elle restait dans la file sans sa demande,
+   * et la boucle de reprise d'une autre suite la prenait avant les siennes
+   * (`tasks.integration.test.ts`). Relue par les demandes du fichier, avant que la suppression de la
+   * personne ne les emporte (#327).
+   */
+  const tranchees = await demandesTranchees(database, [aliceId]);
+  // Un retrait met aussi une reprise en file, sans décision (#355) : le fichier n'en fait aucun.
+  const retirees = await demandesRetirees(database, [aliceId]);
+  const enFile = await reprisesEnFile(database, tranchees);
+  await database
+    .delete(workItems)
+    .where(
+      and(
+        eq(workItems.kind, "approval.resume"),
+        eq(sql<string>`${workItems.payload} ->> 'ownerUserId'`, aliceId),
+      ),
+    );
+  const laissees = await reprisesEnFile(database, tranchees);
   await database.delete(agents).where(eq(agents.id, botId));
   await database.delete(users).where(eq(users.id, aliceId));
   // Le pool fermé en dernier, après les requêtes de nettoyage (`database-pool-closing.test.ts`).
   await database.$client.close();
   fake.stop();
+  // Les décisions du fichier ont mis leur reprise en file (la vérification porte donc sur quelque
+  // chose), et aucune n'y reste.
+  expect(tranchees).not.toEqual([]);
+  expect(retirees).toEqual([]);
+  expect(enFile).toEqual(tranchees);
+  expect(laissees).toEqual([]);
   // Aucun chemin que l'application n'écrit pas : ni suppression, ni schéma.
   expect(fake.forbiddenRequests).toEqual([]);
   // Chaque requête est partie avec la clé de la configuration, jamais celle du coffre.
