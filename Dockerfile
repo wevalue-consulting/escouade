@@ -44,11 +44,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && ln -s bun /usr/local/bin/bunx \
   && bunx --bun "playwright@${PLAYWRIGHT_VERSION}" install --with-deps --no-shell chromium \
   && rm -rf /root/.cache /root/.bun /usr/local/install/cache /tmp/* /var/lib/apt/lists/* \
-  # PINNED, BECAUSE THE CHART NAMES THESE NUMBERS. `computers.podSecurityContext` runs a computer
-  # pod as 1001, and without `--uid` that is only where these happen to land today: `ubuntu:24.04`
-  # ships its own `ubuntu` user at 1000, so the next two are 1001 and 1002. Let the base add one
-  # more user ahead of these and every number shifts, the chart keeps asking for 1001, and a Bot's
-  # computer starts as a uid that owns none of its files. Pinning makes it a contract.
+  # PINNED, BECAUSE A COMPUTER RUN ON ITS OWN STARTS AS 1001. The image job in CI starts one that
+  # way, as the Kubernetes chart did until it left the repository (#105), and without `--uid` that
+  # is only where these happen to land today: `ubuntu:24.04` ships its own `ubuntu` user at 1000, so
+  # the next two are 1001 and 1002. Let the base add one more user ahead of these and every number
+  # shifts, and a Bot's computer started as 1001 runs as a uid that owns none of its files. Pinning
+  # makes it a contract.
   && useradd --uid 1001 --create-home --shell /bin/bash pwuser \
   && useradd --uid 1002 --create-home --shell /usr/sbin/nologin apiuser
 
@@ -147,11 +148,10 @@ RUN set -eu; \
     rm /tmp/s6-overlay-*.tar.xz
 
 # WHAT THE X SERVER EXPECTS TO FIND, made by root. A Bot's computer starts Xvfb as `pwuser` (s6 drops
-# to it; a chart computer pod is 1001 from the start, `computers.podSecurityContext`). Xvfb wants
+# to it; a computer run on its own is 1001 from the start, as the image job in CI runs it). Xvfb wants
 # /tmp/.X11-unix owned by root and sticky, will not make it as anyone else, and said
 # `_XSERVTransmkdir: ERROR: euid != 0` at every start though the display worked. Made here with the
-# mode it would have made, it is simply there. /tmp is the image's own in every pod the chart runs:
-# no volume is mounted over it.
+# mode it would have made, it is simply there, as long as no volume is mounted over /tmp.
 #
 # The keysym names Ubuntu 24.04's keyboard data uses and its libX11 does not know yet, which xkbcomp
 # warned about once each at every start. See the file.
