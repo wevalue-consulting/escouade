@@ -74,12 +74,13 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   tard ; une écriture ne l'est jamais. Passent pour telles (`server/src/plugins/transient.ts`,
   #389) : les états HTTP 408, 425, 429 et 5xx ; le délai d'un serveur MCP qui n'a pas répondu ;
   une connexion coupée, refusée ou qui ne s'ouvre pas (`ECONNRESET`, `ECONNREFUSED`, `ETIMEDOUT`,
-  `EAI_AGAIN`, `EPIPE`…, ou un `fetch` qui n'atteint pas l'application) ; et une réponse en erreur
-  de l'application qui dit un délai, une limite de requêtes ou une indisponibilité, en mots ou par
-  l'un de ces états. Jamais une erreur de la base du déploiement, ni une réponse que le connecteur
-  marque définitive (un PDF protégé, par exemple, même nommé « timeout.pdf »). Quand l'agent arrête le
-  collègue IA (bouton Stop), une lecture n'est plus relancée : le signal du tour est lu avant chaque
-  nouvel essai, et il abrège l'attente. Le registre garde son échec.
+  `EAI_AGAIN`, `EPIPE`…, ou un `fetch` qui n'atteint pas l'application) ; une réponse en erreur de
+  l'application qui dit un délai, une limite de requêtes ou une indisponibilité, en mots ou par l'un
+  de ces états ; et une erreur que le connecteur marque lui-même passagère. Jamais une erreur de la
+  base du déploiement, ni une réponse que le connecteur marque définitive (un PDF protégé, par
+  exemple, même nommé « timeout.pdf »). Quand l'agent arrête le collègue IA (bouton Stop), une
+  lecture n'est plus relancée : le signal du tour est lu avant chaque nouvel essai, et il abrège
+  l'attente. Le registre garde son échec.
 - **Actions sensibles** : supprimer, envoyer, partager, publier, payer, modifier des identifiants
   demandent toujours une validation. L'administrateur peut imposer la validation à chaque fois, ou
   interdire au collègue IA de faire l'action.

@@ -756,6 +756,9 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
     try {
       const mesures: number[] = [];
       for (const numero of numeros) {
+        // Remis à chaque mesure (#389) : une analyse qui n'atteindrait pas `release` ne reprend pas
+        // la valeur de la précédente, elle rend NaN, et toute borne échoue.
+        aLaFin = Number.NaN;
         Bun.gc(true);
         const avant = process.memoryUsage().external;
         if (numero === TEMOIN) await analyseTemoin(source);

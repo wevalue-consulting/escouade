@@ -1206,10 +1206,11 @@ type Analyse = {
  *   en pièce jointe (`message/rfc822`, disposition `attachment`) est une seule pièce pour
  *   mailparser, plusieurs feuilles pour `BODYSTRUCTURE` (son texte, ses propres pièces). Un texte
  *   qui porte un nom sans disposition n'est pas une pièce pour mailparser, et en serait une pour qui
- *   lit les noms. Il faudrait refaire les choix de mailparser sur ce que déclare le serveur, dont
- *   l'analyse MIME n'est pas celle de mailparser (Dovecot en production), et sur une forme que
- *   l'expéditeur choisit. Un écart ferait lire à `read_attachment` une autre pièce que celle que
- *   `read_mail` a annoncée sous ce numéro, en la nommant : ce que l'analyse unique de #317 exclut.
+ *   lit les noms. Il faudrait refaire les choix de mailparser sur ce que déclare le serveur IMAP de
+ *   l'organisation, quel qu'il soit, dont l'analyse MIME n'est pas celle de mailparser, et sur une
+ *   forme que l'expéditeur choisit. Un écart ferait lire à `read_attachment` une autre pièce que
+ *   celle que `read_mail` a annoncée sous ce numéro, en la nommant : ce que l'analyse unique de
+ *   #317 exclut.
  * - LA BORNE DE L'INSTANCE N'EN BOUGE PAS. Les quatre places de la file des lectures
  *   (`messagerie-lectures.ts`) servent aussi `read_mail` et `summarize_mail`, qui analysent le
  *   message entier pour en rendre le texte : quatre lectures de messages de 10 Mo coûtent toujours,

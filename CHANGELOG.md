@@ -1658,8 +1658,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **16 PDF scannés au plus attendent l'OCR derrière le premier de leur voie**, pour tout le
     serveur (`OCR_LIMITS.maxWaitingInLanes`), la règle des PDF lus sur place depuis #350. Au-delà,
     « réessayez ». Le premier PDF d'une personne n'y compte pas. L'OCR reste coupé par défaut ;
-    posé, il tenait jusqu'à 70 PDF en attente, 560 Mo, au lieu de 128 Mo. Le délai de 60 secondes
-    bornait le temps de l'attente, pas le nombre de PDF tenus.
+    posé, il pouvait en tenir 70 en attente (560 Mo), 16 au plus désormais (128 Mo). Le délai de
+    60 secondes bornait le temps de l'attente, pas le nombre de PDF tenus.
   - **`read_attachment` reçoit toujours le message entier.** Ne demander que la pièce lue
     (`BODY[n]`) épargnerait 27 à 56 Mo par lecture (mesuré), mais `BODYSTRUCTURE` ne numérote pas
     les pièces comme mailparser : deux formes de message sur sept divergent (un message joint en
