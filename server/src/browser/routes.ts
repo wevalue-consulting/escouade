@@ -1271,7 +1271,7 @@ export function createBrowserRoutes(deps: BrowserRouteDeps) {
     const minted = await deps.recorder.connections.mintCode(
       actor.id,
       "openbot-browser",
-      await deps.recorder.sealOrganizationSession(asker.cookie),
+      await deps.recorder.sealOrganizationSession(asker.cookie, actor.id),
     );
     if (!minted) {
       // The same refusal, and the same row, as the connect-code route's (recorder/routes.ts).

@@ -17,9 +17,9 @@ import {
   SUBAGENT_TOOL,
   type SubagentResult,
 } from "@openbot/shared/subagent";
+import { RUNTIME_STATE_TOOLS } from "@openbot/toolkit/copilotkit/agents";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
-import { RUNTIME_STATE_TOOLS } from "@openbot/toolkit/copilotkit/agents";
 import type { RunnerLike } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray } from "drizzle-orm";
 import { Observable } from "rxjs";
@@ -50,7 +50,7 @@ import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import { type RegisteredAgent, registeredAgentFromRow } from "../src/copilot";
-import { createCredentialStore, encryptSecret } from "../src/credentials";
+import { createCredentialStore, sealCredential } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import {
   agentProfiles,
@@ -444,7 +444,7 @@ async function secret(
 ) {
   const [stored] = await database
     .insert(credentials)
-    .values({ ...row, encryptedValue: await encryptSecret(KEY, value) })
+    .values({ ...row, ...(await sealCredential(KEY, value)) })
     .returning({ id: credentials.id });
   if (!stored) throw new Error("credential was not stored");
   created.credentials.push(stored.id);

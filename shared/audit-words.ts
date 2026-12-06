@@ -186,6 +186,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "session.break_glass": "Use emergency sign-in",
   "auth.sessions_revoked": "Sign a person out everywhere",
   "identity_provider.registered": "Add an identity provider",
+  "identity_provider.updated": "Change an identity provider",
   "identity_provider.removed": "Remove an identity provider",
   "identity.linked": "Link an account",
   "identity.unlinked": "Unlink an account",

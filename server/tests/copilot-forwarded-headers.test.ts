@@ -8,7 +8,7 @@ import {
 import { createAgentFetch } from "../src/agents/endpoint";
 import { loadConfig } from "../src/config";
 import { mountCopilotRuntime, registeredAgentFromRow } from "../src/copilot";
-import { encryptSecret } from "../src/credentials";
+import { credentialPlace, encryptSecret } from "../src/credentials";
 import { testEnvironment } from "./support/environment";
 import { runnerSansBase, sseEvents } from "./support/runner-local";
 
@@ -85,7 +85,11 @@ async function remoteBot(id: string, header: string, key: string) {
   });
   if (agent?.type !== "remote_ag_ui")
     throw new Error(`${id} did not parse as a remote Bot`);
-  const encryptedValue = await encryptSecret(ENCRYPTION_KEY, key);
+  const encryptedValue = await encryptSecret(
+    ENCRYPTION_KEY,
+    key,
+    credentialPlace(configuration.auth.credentialId),
+  );
   const headers = await agentAuthHeaders({
     reader: { readSecret: async () => ({ encryptedValue, revokedAt: null }) },
     encryptionKey: ENCRYPTION_KEY,

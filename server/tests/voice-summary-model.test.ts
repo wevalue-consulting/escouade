@@ -6,6 +6,7 @@ import type { RunAgentInput } from "@ag-ui/client";
 import { Hono } from "hono";
 import { runtimeModelForEnvironment } from "../src/copilot";
 import {
+  credentialPlace,
   encryptSecret,
   type ModelCredentialSecretReader,
   resolveModelApiKey,
@@ -90,11 +91,17 @@ test.each(["openai", "anthropic"] as const)(
       const summarize = summarizer(environment, {
         readModelSecret: async (input) => {
           expect(input).toEqual({ provider, keyId: "primary-model" });
-          return encryptedValue ? { encryptedValue } : null;
+          return encryptedValue
+            ? { id: "stored-model-credential", encryptedValue }
+            : null;
         },
       });
       expect(await summarize(transcript)).toBe(answer);
-      encryptedValue = await encryptSecret(encryptionKey, "rotated-stored-key");
+      encryptedValue = await encryptSecret(
+        encryptionKey,
+        "rotated-stored-key",
+        credentialPlace("stored-model-credential"),
+      );
       expect(await summarize(transcript)).toBe(answer);
       expect(seen).toHaveLength(2);
       for (const [index, request] of seen.entries()) {

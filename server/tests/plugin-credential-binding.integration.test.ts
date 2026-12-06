@@ -9,7 +9,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { eq, inArray, like } from "drizzle-orm";
 import { createAuditStore } from "../src/audit";
-import { encryptSecret } from "../src/credentials";
+import { credentialPlace, encryptSecret } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { credentials, mcpServers, mcpTools } from "../src/db/schema";
 import {
@@ -101,7 +101,8 @@ beforeAll(async () => {
     return new Response("{}", { status: 500 });
   }) as typeof fetch;
 
-  const encrypted = async (value: string) => encryptSecret(KEY, value);
+  const encrypted = async (id: string, value: string) =>
+    encryptSecret(KEY, value, credentialPlace(id));
   await database.insert(credentials).values([
     {
       id: ownCredentialId,
@@ -109,7 +110,7 @@ beforeAll(async () => {
       // How `storeMcpToken` records whose token this is: the server it was minted for.
       provider: serverId,
       keyId: `mcp-${serverId}`,
-      encryptedValue: await encrypted(OWN_TOKEN),
+      encryptedValue: await encrypted(ownCredentialId, OWN_TOKEN),
       metadata: {},
     },
     {
@@ -117,7 +118,7 @@ beforeAll(async () => {
       kind: "mcp",
       provider: otherServerId,
       keyId: `mcp-${otherServerId}`,
-      encryptedValue: await encrypted(OTHER_TOKEN),
+      encryptedValue: await encrypted(otherCredentialId, OTHER_TOKEN),
       metadata: {},
     },
   ]);
@@ -255,7 +256,11 @@ describe("a token does not outlive the server it was given to", () => {
       kind: "mcp",
       provider: holderId,
       keyId: `mcp-${holderId}`,
-      encryptedValue: await encryptSecret(KEY, HOLDER_TOKEN),
+      encryptedValue: await encryptSecret(
+        KEY,
+        HOLDER_TOKEN,
+        credentialPlace(holderCredentialId),
+      ),
       metadata: {},
     });
   });

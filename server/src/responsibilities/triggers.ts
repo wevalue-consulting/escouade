@@ -17,8 +17,9 @@ import { z } from "zod";
 import {
   type CredentialSecretReader,
   type CredentialStore,
+  credentialPlace,
   decryptSecret,
-  encryptSecret,
+  sealCredential,
 } from "../credentials";
 import type { Database } from "../db/client";
 import {
@@ -421,7 +422,11 @@ export function createTriggerStore(
     if (!credentialId) return null;
     const credential = await vault.reader.readSecret(credentialId);
     if (!credential || credential.revokedAt) return null;
-    return decryptSecret(vault.encryptionKey, credential.encryptedValue);
+    return decryptSecret(
+      vault.encryptionKey,
+      credential.encryptedValue,
+      credentialPlace(credentialId),
+    );
   }
   async function resolved(
     row: Row & { ownerUserId: string; status: ResponsibilityStatus },
@@ -481,14 +486,12 @@ export function createTriggerStore(
         const credential = secret
           ? await vault.store.create(
               {
+                // Escouade (#357) : chiffrée pour la ligne qu'elle va occuper, son id tiré d'avance.
+                ...(await sealCredential(vault.encryptionKey, secret)),
                 kind: "connector",
                 provider: `${config.kind}-trigger`,
                 keyId: id,
                 metadata: { ownerUserId, responsibilityId },
-                encryptedValue: await encryptSecret(
-                  vault.encryptionKey,
-                  secret,
-                ),
               },
               transaction,
             )
@@ -576,9 +579,11 @@ export function createTriggerStore(
       const secret = generated
         ? generateWebhookSecret()
         : checkSecret(pasted ?? "");
-      const encryptedValue = await encryptSecret(vault.encryptionKey, secret);
+      // Escouade (#357) : chiffrée pour la ligne du coffre qu'elle va occuper, son id tiré d'avance.
+      const sealed = await sealCredential(vault.encryptionKey, secret);
       return database.transaction(async (transaction) => {
         const value = {
+          ...sealed,
           kind: "connector" as const,
           provider: `${existing.kind}-trigger`,
           keyId: id,
@@ -586,7 +591,6 @@ export function createTriggerStore(
             ownerUserId,
             responsibilityId: existing.responsibilityId,
           },
-          encryptedValue,
         };
         const credential = existing.credentialId
           ? await vault.store.rotate(

@@ -27,16 +27,19 @@ import type {
   SignInFillInput,
   SignInFillResult,
 } from "../src/computer/schema";
+import { decryptSecret } from "../src/credentials";
 import {
   createPasswordRoutes,
   createSignInRoutes,
 } from "../src/passwords/routes";
 import {
   createSignInService,
+  savedLoginPlace,
   signInToolResult,
 } from "../src/passwords/service";
 import { createMemoryPasswordStore } from "../src/passwords/store";
 import { originOf, type SignInRequestRecord } from "../src/passwords/types";
+import { legacyEnvelope } from "./support/enveloppe-v1";
 
 /**
  * The private sign-in request and the Passwords vault, as properties:
@@ -323,6 +326,63 @@ describe("a saved login", () => {
     ).rejects.toThrow(/not for this site/);
     await expect(service.get("stranger", "missing")).rejects.toThrow(/no such/);
     expect((await service.logins("stranger")).logins).toEqual([]);
+  });
+
+  test("Escouade (#357) : est chiffré pour sa ligne, la personne, le site et l'identifiant", async () => {
+    const { login } = await withSaved();
+    expect(JSON.parse(login.encryptedPassword).version).toBe(2);
+    expect(
+      await decryptSecret(
+        KEY,
+        login.encryptedPassword,
+        savedLoginPlace("owner", "https://example.com", USERNAME),
+      ),
+    ).toBe(PASSWORD);
+  });
+
+  test("Escouade (#357) : recopié dans la ligne d'un autre identifiant, il n'est pas tapé", async () => {
+    const { service, store, computer, login } = await withSaved();
+    // Une écriture directe dans le coffre, sans la clé : l'enveloppe de ce mot de passe sous un
+    // autre identifiant du même site.
+    const forged = await store.saveLogin({
+      ownerUserId: "owner",
+      origin: "https://example.com",
+      username: "quelquun.dautre@example.test",
+      encryptedPassword: login.encryptedPassword,
+    });
+    const next = await service.request({
+      ownerUserId: "owner",
+      botId: "bot",
+      site: "example.com",
+      actor,
+    });
+    await expect(
+      service.useSaved("owner", next.id, actor, { loginId: forged.id }),
+    ).rejects.toThrow();
+    expect(computer.fills).toEqual([]);
+  });
+
+  test("Escouade (#357) : un mot de passe enregistré avant #357 se tape toujours", async () => {
+    const context = setup();
+    const old = await context.store.saveLogin({
+      ownerUserId: "owner",
+      origin: "https://example.com",
+      username: USERNAME,
+      encryptedPassword: await legacyEnvelope(KEY, PASSWORD),
+    });
+    const request = await context.service.request({
+      ownerUserId: "owner",
+      botId: "bot",
+      site: "example.com",
+      actor,
+    });
+    const done = await context.service.useSaved("owner", request.id, actor, {
+      loginId: old.id,
+    });
+    expect(done.status).toBe("signed_in");
+    expect(context.computer.fills).toEqual([
+      { origin: "https://example.com", username: USERNAME, password: PASSWORD },
+    ]);
   });
 
   test("is neither offered nor saved while the password manager is off", async () => {

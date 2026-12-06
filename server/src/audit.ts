@@ -636,6 +636,11 @@ export const auditEventTypes = [
    * trail next to the roles it hands out.
    */
   "identity_provider.registered",
+  /*
+   * Escouade (#357) : une mise à jour par `/sso/update-provider` (son secret client, son domaine,
+   * ses adresses), sans la valeur de ce qui change : les noms des champs seulement.
+   */
+  "identity_provider.updated",
   "identity_provider.removed",
   /*
    * What a Bot is and what it may reach.

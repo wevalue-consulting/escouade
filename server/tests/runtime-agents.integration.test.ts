@@ -7,7 +7,11 @@ import { createRuntimeAgentLoader } from "../src/agents/runtime-agents";
 import { createChannelStore } from "../src/channels/routes";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { standingRoleMessage } from "../src/copilot";
-import { type CredentialSecretReader, encryptSecret } from "../src/credentials";
+import {
+  type CredentialSecretReader,
+  credentialPlace,
+  encryptSecret,
+} from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import {
   agentProfiles,
@@ -181,6 +185,7 @@ describe("runtime agent loading", () => {
               encryptedValue: await encryptSecret(
                 encryptionKey,
                 "Bearer mastra-secret",
+                credentialPlace(id),
               ),
               revokedAt: null,
             }

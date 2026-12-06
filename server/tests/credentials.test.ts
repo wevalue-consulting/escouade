@@ -6,6 +6,7 @@ import { loadConfig } from "../src/config";
 import {
   createCredential,
   createCredentialStore,
+  credentialPlace,
   decryptCredentialForUse,
   decryptSecret,
   encryptSecret,
@@ -16,6 +17,7 @@ import {
 import { createDatabase } from "../src/db/client";
 import { credentials } from "../src/db/schema";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { legacyEnvelope } from "./support/enveloppe-v1";
 import { testEnvironment } from "./support/environment";
 
 const key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -31,14 +33,15 @@ afterEach(async () => {
 
 describe("credential encryption", () => {
   test("stores a versioned AES-GCM envelope and restores it only server-side", async () => {
-    const envelope = await encryptSecret(key, "openai-secret-value");
+    const place = credentialPlace("credential-1");
+    const envelope = await encryptSecret(key, "openai-secret-value", place);
 
     expect(JSON.parse(envelope)).toEqual({
-      version: 1,
+      version: 2,
       iv: expect.any(String),
       ciphertext: expect.any(String),
     });
-    await expect(decryptSecret(key, envelope)).resolves.toBe(
+    await expect(decryptSecret(key, envelope, place)).resolves.toBe(
       "openai-secret-value",
     );
   });
@@ -217,7 +220,11 @@ describe("credential encryption", () => {
   });
 
   test("decrypts only an active credential for server-side use", async () => {
-    const encryptedValue = await encryptSecret(key, "connector-secret");
+    const encryptedValue = await encryptSecret(
+      key,
+      "connector-secret",
+      credentialPlace("credential-1"),
+    );
 
     await expect(
       decryptCredentialForUse(
@@ -238,13 +245,20 @@ describe("credential encryption", () => {
 
 describe("model credential resolution", () => {
   test("prefers a stored model credential over the environment", async () => {
-    const encryptedValue = await encryptSecret(key, "stored-openai-key");
+    const encryptedValue = await encryptSecret(
+      key,
+      "stored-openai-key",
+      credentialPlace("model-credential"),
+    );
 
     await expect(
       resolveModelApiKey({
         encryptionKey: key,
         reader: {
-          readModelSecret: async () => ({ encryptedValue }),
+          readModelSecret: async () => ({
+            id: "model-credential",
+            encryptedValue,
+          }),
         },
         provider: "openai",
         keyId: "openai-api-key",
@@ -282,7 +296,10 @@ describe("model credential resolution", () => {
       resolveModelApiKey({
         encryptionKey: key,
         reader: {
-          readModelSecret: async () => ({ encryptedValue: "corrupt" }),
+          readModelSecret: async () => ({
+            id: "model-credential",
+            encryptedValue: "corrupt",
+          }),
         },
         provider: "openai",
         keyId: "openai-api-key",
@@ -357,7 +374,7 @@ describe("model credential store lookup", () => {
         provider: "openai",
         keyId: "openai-api-key",
       }),
-    ).resolves.toEqual({ encryptedValue: "active-value" });
+    ).resolves.toEqual({ id: activeId, encryptedValue: "active-value" });
   });
 });
 
@@ -613,7 +630,7 @@ describe("credential secret update", () => {
       kind: "mcp_user_token",
       provider: "notion",
       keyId: `user-${id}`,
-      encryptedValue: await encryptSecret(key, plaintext),
+      encryptedValue: await encryptSecret(key, plaintext, credentialPlace(id)),
       metadata: {},
       revokedAt: revoked ? new Date("2026-03-01T00:00:00.000Z") : null,
     });
@@ -624,14 +641,17 @@ describe("credential secret update", () => {
     const store = createCredentialStore(database);
     const id = await liveCredential("rt-1");
 
-    await store.updateSecret(id, await encryptSecret(key, "rt-2"));
+    await store.updateSecret(
+      id,
+      await encryptSecret(key, "rt-2", credentialPlace(id)),
+    );
 
     // The same row, addressed by the same id everything else already holds, now carrying the new
     // token — and still live, because nothing about the grant changed.
     const stored = await store.readSecret(id);
     expect(stored?.revokedAt).toBeNull();
     await expect(
-      decryptSecret(key, stored?.encryptedValue ?? ""),
+      decryptSecret(key, stored?.encryptedValue ?? "", credentialPlace(id)),
     ).resolves.toBe("rt-2");
   });
 
@@ -640,12 +660,15 @@ describe("credential secret update", () => {
     const id = await liveCredential("rt-1", true);
 
     await expect(
-      store.updateSecret(id, await encryptSecret(key, "rt-2")),
+      store.updateSecret(
+        id,
+        await encryptSecret(key, "rt-2", credentialPlace(id)),
+      ),
     ).rejects.toThrow("Credential was not found or is revoked");
     // Untouched: a withdrawn grant must not become usable again by being written through.
     const stored = await store.readSecret(id);
     await expect(
-      decryptSecret(key, stored?.encryptedValue ?? ""),
+      decryptSecret(key, stored?.encryptedValue ?? "", credentialPlace(id)),
     ).resolves.toBe("rt-1");
   });
 
@@ -653,7 +676,7 @@ describe("credential secret update", () => {
     await expect(
       createCredentialStore(database).updateSecret(
         randomUUID(),
-        await encryptSecret(key, "rt-2"),
+        await encryptSecret(key, "rt-2", credentialPlace(randomUUID())),
       ),
     ).rejects.toThrow("Credential was not found or is revoked");
   });
@@ -674,7 +697,7 @@ describe("credential secret update", () => {
       database.transaction(async (transaction) => {
         await store.updateSecret(
           id,
-          await encryptSecret(key, "rt-2"),
+          await encryptSecret(key, "rt-2", credentialPlace(id)),
           transaction,
         );
         throw new Error("the caller changed its mind");
@@ -683,7 +706,7 @@ describe("credential secret update", () => {
 
     const stored = await store.readSecret(id);
     await expect(
-      decryptSecret(key, stored?.encryptedValue ?? ""),
+      decryptSecret(key, stored?.encryptedValue ?? "", credentialPlace(id)),
     ).resolves.toBe("rt-1");
   });
 });
@@ -863,6 +886,244 @@ describe("admin credential API", () => {
     expect(revoke.status).toBe(200);
     expect(calls).toEqual(["rotate:credential-old", "revoke:credential-new"]);
     expect(await rotate.text()).not.toContain("rotated-secret");
+  });
+});
+
+/**
+ * Escouade (#357) : une valeur chiffrée par `KEY_ENCRYPTION_KEY` ne se lit qu'à sa place.
+ *
+ * Avant, une enveloppe ne disait ni sa ligne ni son champ : quelqu'un qui peut écrire en base, sans
+ * connaître la clé, pouvait recopier celle d'un secret dans une autre ligne et la faire déchiffrer
+ * là. La place entre maintenant dans les données associées d'AES-GCM.
+ */
+describe("Escouade (#357) : chaque enveloppe liée à sa place", () => {
+  const plain = "secret-de-test-357";
+  const here = credentialPlace("ligne-a");
+
+  test("une enveloppe liée se lit à sa place", async () => {
+    const envelope = await encryptSecret(key, plain, here);
+    expect(JSON.parse(envelope).version).toBe(2);
+    await expect(decryptSecret(key, envelope, here)).resolves.toBe(plain);
+  });
+
+  test("une enveloppe d'avant #357, sans place, se lit toujours", async () => {
+    // L'ancien format, écrit par l'ancien code (recopié dans tests/support) : ce que garde une
+    // installation en service.
+    const envelope = await legacyEnvelope(key, plain);
+    expect(JSON.parse(envelope).version).toBe(1);
+    await expect(decryptSecret(key, envelope, here)).resolves.toBe(plain);
+  });
+
+  test("déplacée vers une autre ligne de la même table, elle est refusée", async () => {
+    const envelope = await encryptSecret(key, plain, here);
+    await expect(
+      decryptSecret(key, envelope, credentialPlace("ligne-b")),
+    ).rejects.toThrow();
+  });
+
+  test("déplacée vers un autre champ ou une autre table, elle est refusée", async () => {
+    const envelope = await encryptSecret(key, plain, here);
+    for (const elsewhere of [
+      { table: "credentials", field: "metadata", row: ["ligne-a"] },
+      { table: "sso_providers", field: "oidc_config", row: ["ligne-a"] },
+      { table: "sso_providers", field: "saml_config", row: ["ligne-a"] },
+    ]) {
+      await expect(decryptSecret(key, envelope, elsewhere)).rejects.toThrow();
+    }
+  });
+
+  test("sa version réécrite en 1 ne la fait pas lire sans place", async () => {
+    const downgraded = JSON.stringify({
+      ...JSON.parse(await encryptSecret(key, plain, here)),
+      version: 1,
+    });
+    await expect(decryptSecret(key, downgraded, here)).rejects.toThrow();
+  });
+
+  test("deux places dont les morceaux se recollent pareil restent deux places", async () => {
+    // Les clés du coffre contiennent des deux-points (`<personne>:<compte>:<id>`).
+    const envelope = await encryptSecret(key, plain, {
+      table: "t",
+      field: "f",
+      row: ["a:b", "c"],
+    });
+    await expect(
+      decryptSecret(key, envelope, {
+        table: "t",
+        field: "f",
+        row: ["a", "b:c"],
+      }),
+    ).rejects.toThrow();
+  });
+
+  describe("dans le coffre (`credentials`)", () => {
+    const service = (audited: unknown[] = []) => ({
+      encryptionKey: key,
+      store: createCredentialStore(database),
+      auditStore: {
+        insert: async (event: unknown) => {
+          audited.push(event);
+        },
+      },
+    });
+
+    test("une clé posée par l'administrateur est chiffrée pour l'id de sa ligne", async () => {
+      const keyId = `lie-${randomUUID()}`;
+      const created = await createCredential(service(), {
+        kind: "model",
+        provider: "openai",
+        keyId,
+        metadata: {},
+        plaintext: plain,
+      });
+      credentialIds.push(created.id);
+      const [row] = await database
+        .select({ encryptedValue: credentials.encryptedValue })
+        .from(credentials)
+        .where(eq(credentials.id, created.id));
+      expect(JSON.parse(row?.encryptedValue ?? "{}").version).toBe(2);
+      await expect(
+        decryptSecret(
+          key,
+          row?.encryptedValue ?? "",
+          credentialPlace(created.id),
+        ),
+      ).resolves.toBe(plain);
+      await expect(
+        resolveModelApiKey({
+          encryptionKey: key,
+          reader: createCredentialStore(database),
+          provider: "openai",
+          keyId,
+          environment: {},
+        }),
+      ).resolves.toBe(plain);
+    });
+
+    test("l'enveloppe de la ligne révoquée, recopiée dans la ligne vivante de la même clé, est refusée", async () => {
+      // La même clé (kind, provider, keyId) pour les deux lignes : seule la ligne les distingue.
+      const keyId = `rejeu-${randomUUID()}`;
+      const first = await createCredential(service(), {
+        kind: "model",
+        provider: "openai",
+        keyId,
+        metadata: {},
+        plaintext: "ancienne-cle-357",
+      });
+      const second = await rotateCredential(service(), {
+        kind: "model",
+        provider: "openai",
+        keyId,
+        metadata: {},
+        plaintext: "nouvelle-cle-357",
+        previousCredentialId: first.id,
+      });
+      credentialIds.push(first.id, second.id);
+      const [old] = await database
+        .select({ encryptedValue: credentials.encryptedValue })
+        .from(credentials)
+        .where(eq(credentials.id, first.id));
+
+      // Une écriture directe en base, sans la clé : l'ancienne enveloppe dans la ligne vivante.
+      await database
+        .update(credentials)
+        .set({ encryptedValue: old?.encryptedValue ?? "" })
+        .where(eq(credentials.id, second.id));
+
+      const store = createCredentialStore(database);
+      await expect(
+        decryptCredentialForUse(key, store, second.id),
+      ).rejects.toThrow();
+      await expect(
+        resolveModelApiKey({
+          encryptionKey: key,
+          reader: store,
+          provider: "openai",
+          keyId,
+          environment: {},
+        }),
+      ).rejects.toThrow();
+    });
+
+    test("l'enveloppe d'une autre ligne du coffre, recopiée ici, est refusée", async () => {
+      const store = createCredentialStore(database);
+      const a = await createCredential(service(), {
+        kind: "connector",
+        provider: "test-357",
+        keyId: `a-${randomUUID()}`,
+        metadata: {},
+        plaintext: "jeton-de-a-357",
+      });
+      const b = await createCredential(service(), {
+        kind: "connector",
+        provider: "test-357",
+        keyId: `b-${randomUUID()}`,
+        metadata: {},
+        plaintext: "jeton-de-b-357",
+      });
+      credentialIds.push(a.id, b.id);
+      const [ofA] = await database
+        .select({ encryptedValue: credentials.encryptedValue })
+        .from(credentials)
+        .where(eq(credentials.id, a.id));
+      await database
+        .update(credentials)
+        .set({ encryptedValue: ofA?.encryptedValue ?? "" })
+        .where(eq(credentials.id, b.id));
+
+      await expect(decryptCredentialForUse(key, store, b.id)).rejects.toThrow();
+      await expect(decryptCredentialForUse(key, store, a.id)).resolves.toBe(
+        "jeton-de-a-357",
+      );
+    });
+
+    test("une ligne d'avant #357 se lit, et sa rotation l'écrit liée à sa nouvelle ligne", async () => {
+      const id = randomUUID();
+      const keyId = `ancienne-${id}`;
+      credentialIds.push(id);
+      await database.insert(credentials).values({
+        id,
+        kind: "model",
+        provider: "openai",
+        keyId,
+        encryptedValue: await legacyEnvelope(key, "cle-v1-357"),
+        metadata: {},
+      });
+      const store = createCredentialStore(database);
+      await expect(decryptCredentialForUse(key, store, id)).resolves.toBe(
+        "cle-v1-357",
+      );
+
+      const rotated = await rotateCredential(service(), {
+        kind: "model",
+        provider: "openai",
+        keyId,
+        metadata: {},
+        plaintext: "cle-v2-357",
+        previousCredentialId: id,
+      });
+      credentialIds.push(rotated.id);
+      const [row] = await database
+        .select({ encryptedValue: credentials.encryptedValue })
+        .from(credentials)
+        .where(eq(credentials.id, rotated.id));
+      expect(JSON.parse(row?.encryptedValue ?? "{}").version).toBe(2);
+      await expect(
+        decryptCredentialForUse(key, store, rotated.id),
+      ).resolves.toBe("cle-v2-357");
+    });
+
+    test("la base refuse une enveloppe liée sans l'id pour lequel elle a été chiffrée", async () => {
+      await expect(
+        createCredentialStore(database).create({
+          kind: "connector",
+          provider: "test-357",
+          keyId: `sans-id-${randomUUID()}`,
+          metadata: {},
+          encryptedValue: await encryptSecret(key, plain, here),
+        }),
+      ).rejects.toThrow("needs the id it was bound to");
+    });
   });
 });
 

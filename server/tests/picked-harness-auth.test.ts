@@ -8,7 +8,7 @@ import { createRuntimeAgentLoader } from "../src/agents/runtime-agents";
 import { createApp } from "../src/app";
 import { loadConfig } from "../src/config";
 import { buildAgents } from "../src/copilot";
-import { encryptSecret } from "../src/credentials";
+import { credentialPlace, encryptSecret } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { loadTenantPackage } from "../src/tenant-package";
 import { testEnvironment } from "./support/environment";
@@ -237,6 +237,7 @@ async function runPicked(options: {
                 encryptedValue: await encryptSecret(
                   encryptionKey,
                   "Bearer synthetic-customer-key",
+                  credentialPlace(id),
                 ),
                 revokedAt: null,
               };

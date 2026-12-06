@@ -4,12 +4,18 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { eq, like } from "drizzle-orm";
 import { createAuth } from "../src/auth";
+import { ssoConfigPlace } from "../src/auth/encrypt-sso-config";
 import { createIdentityProviderStore } from "../src/auth/identity-provider-store";
 import { loadConfig } from "../src/config";
-import { decryptSecret, encryptSecret } from "../src/credentials";
+import {
+  credentialPlace,
+  decryptSecret,
+  encryptSecret,
+} from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { ssoProviders, users } from "../src/db/schema";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { legacyEnvelope } from "./support/enveloppe-v1";
 import { testEnvironment } from "./support/environment";
 import {
   type FakeAgent,
@@ -50,7 +56,16 @@ const MODES = [
 type Mode = (typeof MODES)[number];
 
 /** Les fournisseurs d'entreprise de chaque mode : un enregistré par la route, deux posés en base. */
-const SCENARIOS = ["enregistre", "en-clair", "abime", "cle-changee"] as const;
+const SCENARIOS = [
+  "enregistre",
+  "en-clair",
+  "abime",
+  "cle-changee",
+  // Escouade (#357) : une configuration chiffrée avant que l'enveloppe soit liée à sa place, et une
+  // ligne où l'on a recopié l'enveloppe d'ailleurs.
+  "v1",
+  "deplacee",
+] as const;
 type Scenario = (typeof SCENARIOS)[number];
 const idpDomain = (mode: Mode, scenario: Scenario) =>
   `idp-${scenario}-${mode.key}-${tag}.test`;
@@ -219,25 +234,32 @@ async function rawRow(providerId: string) {
   return row;
 }
 
-/** Une enveloppe de `encryptSecret`, et rien d'autre : ni configuration en clair à côté, ni texte. */
+/**
+ * Une enveloppe de `encryptSecret`, et rien d'autre : ni configuration en clair à côté, ni texte.
+ * Escouade (#357) : liée à sa place, donc de version 2.
+ */
 function sealed(value: string | null | undefined): boolean {
   if (!value) return false;
   try {
     const parsed = JSON.parse(value) as Record<string, unknown>;
     return (
       Object.keys(parsed).sort().join(",") === "ciphertext,iv,version" &&
-      parsed.version === 1
+      parsed.version === 2
     );
   } catch {
     return false;
   }
 }
 
-async function opened(value: string | null | undefined) {
-  return JSON.parse(await decryptSecret(KEY, value ?? "")) as Record<
-    string,
-    unknown
-  >;
+/** Escouade (#357) : la configuration lue à sa place, la colonne du fournisseur nommé. */
+async function opened(
+  value: string | null | undefined,
+  providerId: string,
+  field: "oidcConfig" | "samlConfig" = "oidcConfig",
+) {
+  return JSON.parse(
+    await decryptSecret(KEY, value ?? "", ssoConfigPlace(field, providerId)),
+  ) as Record<string, unknown>;
 }
 
 /** La configuration OIDC que `/sso/register` écrit pour ce faux, découverte faite. */
@@ -341,7 +363,9 @@ for (const mode of MODES) {
       const row = await rawRow(providerId);
       expect(row?.oidcConfig).not.toContain(firstSecret);
       expect(sealed(row?.oidcConfig)).toBe(true);
-      expect((await opened(row?.oidcConfig)).clientSecret).toBe(firstSecret);
+      expect((await opened(row?.oidcConfig, providerId)).clientSecret).toBe(
+        firstSecret,
+      );
     });
 
     test("la connexion par ce fournisseur aboutit : le retour lit la configuration dans sa transaction", async () => {
@@ -360,7 +384,7 @@ for (const mode of MODES) {
       expect(row?.oidcConfig).not.toContain(firstSecret);
       expect(sealed(row?.oidcConfig)).toBe(true);
       expect(response.status).toBe(200);
-      const config = await opened(row?.oidcConfig);
+      const config = await opened(row?.oidcConfig, providerId);
       expect(config.clientSecret).toBe(secondSecret);
       // Le reste de la configuration est gardé : la mise à jour ne change que ce qu'elle nomme.
       expect(config.clientId).toBe(clientId);
@@ -448,7 +472,7 @@ for (const mode of MODES) {
       row = await rawRow(samlId);
       expect(row?.samlConfig).not.toContain(privateKey);
       expect(sealed(row?.samlConfig)).toBe(true);
-      const config = await opened(row?.samlConfig);
+      const config = await opened(row?.samlConfig, samlId, "samlConfig");
       expect(config.entryPoint).toBe(`https://saml-${tag}.test/sso-2`);
       expect(config.privateKey).toBe(privateKey);
       expect(config.cert).toBe(`certificat-${mode.key}-${tag}`);
@@ -553,7 +577,7 @@ for (const mode of MODES) {
           clear: false,
         });
         expect(sealed(row?.oidcConfig)).toBe(true);
-        expect((await opened(row?.oidcConfig)).clientSecret).toBe(secret);
+        expect((await opened(row?.oidcConfig, id)).clientSecret).toBe(secret);
       }
     });
 
@@ -595,6 +619,7 @@ for (const mode of MODES) {
           oidcConfig: await encryptSecret(
             "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
             JSON.stringify(oidcConfigFor(fake, `client-${id}`, secret)),
+            ssoConfigPlace("oidcConfig", id),
           ),
         })
         .where(eq(ssoProviders.providerId, id));
@@ -645,7 +670,7 @@ for (const mode of MODES) {
       const row = await rawRow(id);
       expect(row?.oidcConfig).not.toContain(secret);
       expect(sealed(row?.oidcConfig)).toBe(true);
-      expect((await opened(row?.oidcConfig)).clientSecret).toBe(secret);
+      expect((await opened(row?.oidcConfig, id)).clientSecret).toBe(secret);
     });
 
     test("une configuration abîmée par l'ancien /sso/update-provider se lit comme la mise à jour voulue, et la connexion suivante la chiffre", async () => {
@@ -667,8 +692,9 @@ for (const mode of MODES) {
        * et écrivait le tout sans le chiffrer, dans cet ordre de clés. Le nouveau secret est en
        * clair, à côté de l'ancienne configuration chiffrée.
        */
+      // L'ancien chemin date d'avant #357 : l'enveloppe qu'il écrasait était de version 1.
       const envelope = JSON.parse(
-        await encryptSecret(
+        await legacyEnvelope(
           KEY,
           JSON.stringify(oidcConfigFor(fake, `client-${id}`, oldSecret)),
         ),
@@ -705,10 +731,167 @@ for (const mode of MODES) {
           clear: false,
         });
         expect(sealed(row?.oidcConfig)).toBe(true);
-        const config = await opened(row?.oidcConfig);
+        const config = await opened(row?.oidcConfig, id);
         expect(config.clientSecret).toBe(newSecret);
         expect(config.clientId).toBe(`client-${id}`);
         expect(config.tokenEndpoint).toBe(`${fake.issuer}/token`);
+      }
+    });
+
+    test("Escouade (#357) : une configuration chiffrée avant #357 se lit, sert à la connexion, et la connexion suivante la rechiffre pour sa place", async () => {
+      const id = `v1-${mode.key}-${tag}`;
+      const v1Domain = idpDomain(mode, "v1");
+      const secret = `secret-v1-${mode.key}-${tag}`;
+      const fake = await startFakeProConnect({
+        domain: v1Domain,
+        clientId: `client-${id}`,
+        clientSecret: secret,
+        userinfo: "json",
+      });
+      fakes.push(fake);
+      // Ce que garde une installation en service : l'enveloppe d'avant #357, sans place.
+      const v1 = await legacyEnvelope(
+        KEY,
+        JSON.stringify(oidcConfigFor(fake, `client-${id}`, secret)),
+      );
+      await database.insert(ssoProviders).values({
+        id: randomUUID(),
+        providerId: id,
+        issuer: fake.issuer,
+        domain: v1Domain,
+        oidcConfig: v1,
+      });
+
+      await signInSso(via(), id, fake, person("yan", v1Domain));
+
+      const row = await rawRow(id);
+      expect(sealed(row?.oidcConfig)).toBe(true);
+      expect((await opened(row?.oidcConfig, id)).clientSecret).toBe(secret);
+      // Liée à ce fournisseur : sous un autre identifiant, elle ne se lit plus.
+      await expect(
+        decryptSecret(
+          KEY,
+          row?.oidcConfig ?? "",
+          ssoConfigPlace("oidcConfig", `autre-${id}`),
+        ),
+      ).rejects.toThrow();
+    });
+
+    test("Escouade (#357) : une enveloppe recopiée d'une autre ligne, ou d'un autre secret, n'est pas déchiffrée, et rien de déchiffré n'arrive au journal", async () => {
+      const victim = `deplacee-${mode.key}-${tag}`;
+      const victimDomain = idpDomain(mode, "deplacee");
+      const fake = await startFakeProConnect({
+        domain: victimDomain,
+        clientId: `client-${victim}`,
+        clientSecret: `secret-${victim}`,
+        userinfo: "json",
+      });
+      fakes.push(fake);
+      await database.insert(ssoProviders).values({
+        id: randomUUID(),
+        providerId: victim,
+        issuer: fake.issuer,
+        domain: victimDomain,
+        oidcConfig: JSON.stringify(
+          oidcConfigFor(fake, `client-${victim}`, `secret-${victim}`),
+        ),
+      });
+      const otherSecret = `SECRET-AUTRE-LIGNE-${mode.key}-${tag}`;
+      const vaultToken = `jetonducoffre${mode.key}${tag}`;
+      const transplants = {
+        // La configuration d'un autre fournisseur, chiffrée pour sa ligne à lui.
+        "autre-ligne": await encryptSecret(
+          KEY,
+          JSON.stringify(
+            oidcConfigFor(fake, `client-autre-${tag}`, otherSecret),
+          ),
+          ssoConfigPlace("oidcConfig", `autre-${victim}`),
+        ),
+        // La même, chiffrée pour l'autre colonne de cette ligne.
+        "autre-colonne": await encryptSecret(
+          KEY,
+          JSON.stringify(
+            oidcConfigFor(fake, `client-autre-${tag}`, otherSecret),
+          ),
+          ssoConfigPlace("samlConfig", victim),
+        ),
+        // Un jeton du coffre, chiffré pour sa ligne de `credentials`.
+        "jeton-du-coffre": await encryptSecret(
+          KEY,
+          vaultToken,
+          credentialPlace(randomUUID()),
+        ),
+        // Un jeton du coffre d'avant #357, sans place : il se déchiffre encore, mais n'est pas une
+        // configuration, et ne doit pas arriver au plugin, qui citerait son texte.
+        "jeton-du-coffre-v1": await legacyEnvelope(KEY, vaultToken),
+      };
+
+      for (const [name, transplant] of Object.entries(transplants)) {
+        await database
+          .update(ssoProviders)
+          .set({ oidcConfig: transplant })
+          .where(eq(ssoProviders.providerId, victim));
+
+        const lines: string[] = [];
+        const methods = ["error", "warn", "info", "log", "debug"] as const;
+        const real = methods.map((method) => console[method]);
+        for (const method of methods) {
+          console[method] = (...args: unknown[]) => {
+            lines.push(
+              args
+                .map((arg) =>
+                  arg instanceof Error
+                    ? `${arg.name}: ${arg.message} ${arg.stack ?? ""}`
+                    : typeof arg === "string"
+                      ? arg
+                      : JSON.stringify(arg),
+                )
+                .join(" "),
+            );
+          };
+        }
+        let response: Response;
+        let body: string;
+        try {
+          // Une simple demande de connexion par ce fournisseur, sans session.
+          response = await via().handler(
+            new Request(`${BASE}/api/auth/sign-in/sso`, {
+              method: "POST",
+              headers: { "content-type": "application/json", origin: APP },
+              body: JSON.stringify({
+                providerId: victim,
+                callbackURL: `${APP}/`,
+              }),
+            }),
+          );
+          body = await response.text();
+        } finally {
+          methods.forEach((method, index) => {
+            console[method] = real[index] as (typeof console)[typeof method];
+          });
+        }
+
+        const journal = lines.join("\n");
+        expect({ name, refused: response.status !== 200 }).toEqual({
+          name,
+          refused: true,
+        });
+        expect({ name, leaked: journal.includes(otherSecret) }).toEqual({
+          name,
+          leaked: false,
+        });
+        expect({ name, leaked: journal.includes(vaultToken) }).toEqual({
+          name,
+          leaked: false,
+        });
+        expect({ name, leaked: body.includes(vaultToken) }).toEqual({
+          name,
+          leaked: false,
+        });
+        expect({
+          name,
+          said: journal.includes('"type":"sso-config-decrypt-failed"'),
+        }).toEqual({ name, said: true });
       }
     });
   });

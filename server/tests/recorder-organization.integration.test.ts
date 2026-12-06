@@ -19,12 +19,17 @@ import type { AuditEventInput } from "../src/audit";
 import { createOrganizationAuth } from "../src/auth/organization";
 import { organizationUserStore } from "../src/auth/organization-store";
 import { loadConfig } from "../src/config";
+import { credentialPlace, encryptSecret } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { users } from "../src/db/schema/core";
 import { recorderConnections } from "../src/db/schema/recorder";
 import { clearDesktopConnectionFailure } from "../src/desktop-connection-failure";
-import { createRecorderExtension } from "../src/recorder/wiring";
+import {
+  createRecorderExtension,
+  organizationSessionPlace,
+} from "../src/recorder/wiring";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { legacyEnvelope } from "./support/enveloppe-v1";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const prefix = `recorder-organization-${randomUUID()}`;
@@ -43,7 +48,10 @@ const SESSION_COOKIE = "better-auth.session_token=fixture-session";
 type Answer = () => Response | Promise<Response>;
 const signedIn: Answer = () => Response.json({ user: person });
 let answer: Answer = signedIn;
+/** Escouade (#357) : chaque cookie que l'organisation a reçu, dans l'ordre. */
+const authorityCookies: (string | null)[] = [];
 const authorityFetch = (request: Request) => {
+  authorityCookies.push(request.headers.get("cookie"));
   expect(new URL(request.url).pathname).toBe("/api/me");
   if (request.headers.get("cookie") !== SESSION_COOKIE)
     return new Response(null, { status: 401 });
@@ -368,4 +376,59 @@ test("a connection lasts until the organization session cookie it carries a copy
   const expired = await me();
   expect(expired.status).toBe(401);
   expect(await expired.json()).toMatchObject({ code: RECORDER_SIGNED_OUT });
+});
+
+test("Escouade (#357) : la session scellée ne s'ouvre que pour sa personne, et un autre secret posé à sa place ne part pas chez l'organisation", async () => {
+  const cookie = await organizationCookie();
+  const { token, connection } = await connect(cookie, "f".repeat(32));
+  const me = () => call("/api/recorder/me", { headers: bearer(token) });
+  expect((await me()).status).toBe(200);
+  const value = cookie.slice("openbot.organization-session=".length);
+  const forgeries = {
+    // La même session, scellée pour une autre personne.
+    "autre-personne": await encryptSecret(
+      config.keyEncryptionKey,
+      value,
+      organizationSessionPlace(`${prefix}-autre`),
+    ),
+    // Un jeton du coffre, chiffré pour sa ligne de `credentials`.
+    "jeton-du-coffre": await encryptSecret(
+      config.keyEncryptionKey,
+      "jeton-du-coffre-357",
+      credentialPlace(randomUUID()),
+    ),
+  };
+  for (const [name, forged] of Object.entries(forgeries)) {
+    // Une écriture directe en base, sans la clé.
+    await database
+      .update(recorderConnections)
+      .set({ organizationSession: forged })
+      .where(eq(recorderConnections.id, connection.id));
+    pastTheCache();
+    authorityCookies.length = 0;
+    const refused = await me();
+    expect({ name, status: refused.status === 200 }).toEqual({
+      name,
+      status: false,
+    });
+    expect({ name, sent: authorityCookies }).toEqual({ name, sent: [] });
+  }
+});
+
+test("Escouade (#357) : une session scellée avant #357 s'ouvre toujours", async () => {
+  const cookie = await organizationCookie();
+  const { token, connection } = await connect(cookie, "1".repeat(32));
+  await database
+    .update(recorderConnections)
+    .set({
+      organizationSession: await legacyEnvelope(
+        config.keyEncryptionKey,
+        cookie.slice("openbot.organization-session=".length),
+      ),
+    })
+    .where(eq(recorderConnections.id, connection.id));
+  pastTheCache();
+  expect(
+    (await call("/api/recorder/me", { headers: bearer(token) })).status,
+  ).toBe(200);
 });

@@ -83,32 +83,54 @@ type ReadMethods = Record<
   (data: Rowish) => Promise<unknown>
 >;
 
+/** Escouade (#357) : la transaction de l'adaptateur, telle que `runWithTransaction` l'appelle. */
+type Transaction = (
+  callback: (transactionAdapter: AdapterLike) => Promise<unknown>,
+) => Promise<unknown>;
+
 const ACCOUNT_MODEL = "account";
 
 /**
  * L'adaptateur de Better Auth, l'id_token des comptes rendu en clair à la lecture.
  *
  * Seules les lectures de la table des comptes changent ; tout le reste de l'adaptateur passe tel
- * quel, `transaction` compris (comme `encryptSsoConfig`).
+ * quel (comme `encryptSsoConfig`).
+ *
+ * Escouade (#357) : sauf `transaction`, qui passe à son rappel un adaptateur enveloppé de la même
+ * façon. `runWithTransaction` range cet adaptateur comme adaptateur courant, et ce qui lit les
+ * comptes par lui (`getCurrentAdapter`) lisait l'id_token chiffré. Placé autour de
+ * `encryptSsoConfig`, il reçoit l'adaptateur que celui-ci a déjà enveloppé : la transaction a les
+ * deux.
  */
 export function decryptIdTokensOnRead<Options, Adapter extends AdapterLike>(
   createAdapter: (options: Options) => Adapter,
   context: () => Promise<TokenContext>,
 ): (options: Options) => Adapter {
-  return (options) => {
-    const adapter = createAdapter(options);
-    const inner = adapter as unknown as ReadMethods;
-    const wrapped: ReadMethods = {
-      findOne: async (data) => {
-        const row = await inner.findOne(data);
-        return data.model === ACCOUNT_MODEL ? openIdToken(row, context) : row;
-      },
-      findMany: async (data) => {
-        const rows = await inner.findMany(data);
-        if (data.model !== ACCOUNT_MODEL || !Array.isArray(rows)) return rows;
-        return Promise.all(rows.map((row) => openIdToken(row, context)));
-      },
-    };
-    return { ...adapter, ...wrapped } as unknown as Adapter;
+  return (options) => wrapReads(createAdapter(options), context);
+}
+
+function wrapReads<T extends AdapterLike>(
+  adapter: T,
+  context: () => Promise<TokenContext>,
+): T {
+  const inner = adapter as unknown as ReadMethods;
+  const wrapped: ReadMethods & { transaction?: Transaction } = {
+    findOne: async (data) => {
+      const row = await inner.findOne(data);
+      return data.model === ACCOUNT_MODEL ? openIdToken(row, context) : row;
+    },
+    findMany: async (data) => {
+      const rows = await inner.findMany(data);
+      if (data.model !== ACCOUNT_MODEL || !Array.isArray(rows)) return rows;
+      return Promise.all(rows.map((row) => openIdToken(row, context)));
+    },
   };
+  const transaction = (adapter as { transaction?: Transaction }).transaction;
+  if (typeof transaction === "function") {
+    wrapped.transaction = (callback) =>
+      transaction.call(adapter, (transactionAdapter) =>
+        callback(wrapReads(transactionAdapter, context)),
+      );
+  }
+  return { ...adapter, ...wrapped } as unknown as T;
 }

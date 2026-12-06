@@ -6,7 +6,11 @@ import {
   resolveRuntimeAgents,
   runtimeModelForEnvironment,
 } from "../src/copilot";
-import { encryptSecret, resolveModelApiKey } from "../src/credentials";
+import {
+  credentialPlace,
+  encryptSecret,
+  resolveModelApiKey,
+} from "../src/credentials";
 import {
   anthropicMessagesUrl,
   createModelCompleter,
@@ -142,9 +146,12 @@ describe("deployment API-key provider selection", () => {
   });
 
   test("credentials stay provider-scoped and a rotated stored key is read on the next call", async () => {
+    // Escouade (#357) : chiffrée pour la ligne du coffre que la lecture rend.
+    const here = credentialPlace("stored-model-credential");
     let encryptedValue = await encryptSecret(
       encryptionKey,
       "stored-anthropic-one",
+      here,
     );
     const asked: unknown[] = [];
     const resolve = () =>
@@ -155,7 +162,7 @@ describe("deployment API-key provider selection", () => {
         reader: {
           readModelSecret: async (input) => {
             asked.push(input);
-            return { encryptedValue };
+            return { id: "stored-model-credential", encryptedValue };
           },
         },
         environment: {
@@ -164,7 +171,11 @@ describe("deployment API-key provider selection", () => {
         },
       });
     expect(await resolve()).toBe("stored-anthropic-one");
-    encryptedValue = await encryptSecret(encryptionKey, "stored-anthropic-two");
+    encryptedValue = await encryptSecret(
+      encryptionKey,
+      "stored-anthropic-two",
+      here,
+    );
     expect(await resolve()).toBe("stored-anthropic-two");
     expect(asked).toEqual(
       Array(2).fill({ provider: "anthropic", keyId: "primary-model" }),
@@ -194,7 +205,10 @@ describe("deployment API-key provider selection", () => {
       resolveModelApiKey({
         ...noStored,
         reader: {
-          readModelSecret: async () => ({ encryptedValue: "corrupt" }),
+          readModelSecret: async () => ({
+            id: "stored-model-credential",
+            encryptedValue: "corrupt",
+          }),
         },
         environment: { ANTHROPIC_API_KEY: "must-not-fallback" },
       }),
@@ -248,9 +262,11 @@ test.each([
         BOT_PROVIDER: "anthropic",
         BOT_MODEL: "claude-sonnet-4-5",
       });
+      const here = credentialPlace("stored-model-credential");
       let encryptedValue = await encryptSecret(
         encryptionKey,
         "stored-anthropic-one",
+        here,
       );
       const resolve = () =>
         resolveModelApiKey({
@@ -258,10 +274,15 @@ test.each([
           provider: model.provider,
           keyId: "primary-model",
           environment: {},
-          reader: { readModelSecret: async () => ({ encryptedValue }) },
+          reader: {
+            readModelSecret: async () => ({
+              id: "stored-model-credential",
+              encryptedValue,
+            }),
+          },
         });
       for (const key of ["stored-anthropic-one", "stored-anthropic-two"]) {
-        encryptedValue = await encryptSecret(encryptionKey, key);
+        encryptedValue = await encryptSecret(encryptionKey, key, here);
         const agents = await resolveRuntimeAgents(
           async () => [
             {

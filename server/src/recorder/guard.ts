@@ -47,7 +47,8 @@ export type RecorderMode =
       kind: "organization";
       /** The wiring's `organizationAuth.verifySessionQuietly`. */
       session(cookieHeader: string): Promise<AuthenticatedActor | null>;
-      unseal(value: string): Promise<string>;
+      /** Escouade (#357) : la session scellée de cette personne, refusée si elle a été scellée pour une autre. */
+      unseal(value: string, userId: string): Promise<string>;
     };
 export type RecorderRefusalSink = (refusal: {
   reason: RecorderRefusal;
@@ -128,7 +129,10 @@ export function createRecorderResolver(deps: {
     connection: { userId: string; organizationSession: string | null },
   ): Promise<OrganizationVerdict> {
     if (!connection.organizationSession) return { refused: "organization" };
-    const value = await mode.unseal(connection.organizationSession);
+    const value = await mode.unseal(
+      connection.organizationSession,
+      connection.userId,
+    );
     const session = await mode.session(
       `${ORGANIZATION_SESSION_COOKIE}=${value}`,
     );

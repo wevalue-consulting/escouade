@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { encryptSsoConfig } from "../src/auth/encrypt-sso-config";
-import { decryptSecret, encryptSecret } from "../src/credentials";
+import {
+  encryptSsoConfig,
+  ssoConfigPlace,
+} from "../src/auth/encrypt-sso-config";
+import {
+  credentialPlace,
+  decryptSecret,
+  encryptSecret,
+} from "../src/credentials";
+import { legacyEnvelope } from "./support/enveloppe-v1";
 
 /**
  * A customer's identity provider client secret, in the column.
@@ -17,6 +25,9 @@ const OIDC_CONFIG = JSON.stringify({
   clientSecret: "the-customers-directory-secret",
   discoveryEndpoint: "https://acme.okta.com/.well-known/openid-configuration",
 });
+
+/** Escouade (#357) : la place de la configuration OIDC du fournisseur `acme`. */
+const ACME_OIDC = ssoConfigPlace("oidcConfig", "acme");
 
 /** An adapter that records what it was asked to store, standing in for the database. */
 function fakeAdapter() {
@@ -85,14 +96,14 @@ describe("the identity provider config in the database", () => {
     const written = fake.stored[0]?.oidcConfig as string;
     expect(written).not.toContain("the-customers-directory-secret");
     // And it is our envelope, so the same key that reads every other secret here reads this one.
-    expect(await decryptSecret(KEY, written)).toBe(OIDC_CONFIG);
+    expect(await decryptSecret(KEY, written, ACME_OIDC)).toBe(OIDC_CONFIG);
   });
 
   test("comes back in the clear, so the plugin sees what it wrote", async () => {
     const fake = fakeAdapter();
     fake.holds({
       providerId: "acme",
-      oidcConfig: await encryptSecret(KEY, OIDC_CONFIG),
+      oidcConfig: await encryptSecret(KEY, OIDC_CONFIG, ACME_OIDC),
     });
 
     const row = (await wrap(fake.adapter).findOne({
@@ -139,7 +150,7 @@ describe("the identity provider config in the database", () => {
 
   test("an already-encrypted value is not encrypted twice", async () => {
     const fake = fakeAdapter();
-    const envelope = await encryptSecret(KEY, OIDC_CONFIG);
+    const envelope = await encryptSecret(KEY, OIDC_CONFIG, ACME_OIDC);
     await wrap(fake.adapter).create({
       model: "ssoProvider",
       data: { providerId: "acme", oidcConfig: envelope },
@@ -147,9 +158,9 @@ describe("the identity provider config in the database", () => {
 
     // Double-wrapping would decrypt to an envelope rather than to the config, and the plugin would
     // fail to parse it as JSON on the next sign-in.
-    expect(await decryptSecret(KEY, fake.stored[0]?.oidcConfig as string)).toBe(
-      OIDC_CONFIG,
-    );
+    expect(
+      await decryptSecret(KEY, fake.stored[0]?.oidcConfig as string, ACME_OIDC),
+    ).toBe(OIDC_CONFIG);
   });
 
   test("Escouade (#345) : l'adaptateur qu'une transaction passe à son rappel chiffre et déchiffre lui aussi", async () => {
@@ -157,7 +168,7 @@ describe("the identity provider config in the database", () => {
     const held = rowAdapter({
       id: "row-1",
       providerId: "acme",
-      oidcConfig: await encryptSecret(KEY, OIDC_CONFIG),
+      oidcConfig: await encryptSecret(KEY, OIDC_CONFIG, ACME_OIDC),
     });
     const withTransaction = {
       ...held.adapter,
@@ -184,14 +195,15 @@ describe("the identity provider config in the database", () => {
     // Lue en clair dans la transaction, écrite chiffrée par elle.
     expect(read.oidcConfig).toBe(OIDC_CONFIG);
     expect(held.row.oidcConfig).not.toContain("the-rotated-secret");
-    expect(await decryptSecret(KEY, held.row.oidcConfig as string)).toBe(
-      rotated,
-    );
+    expect(
+      await decryptSecret(KEY, held.row.oidcConfig as string, ACME_OIDC),
+    ).toBe(rotated);
   });
 
   test("Escouade (#345) : une enveloppe sur laquelle l'ancien /sso/update-provider a écrit en clair se lit comme la mise à jour voulue", async () => {
+    // L'ancien chemin date d'avant #357 : l'enveloppe qu'il écrasait était de version 1.
     const envelope = JSON.parse(
-      await encryptSecret(KEY, OIDC_CONFIG),
+      await legacyEnvelope(KEY, OIDC_CONFIG),
     ) as Record<string, unknown>;
     // La ligne que l'ancien chemin écrivait : l'enveloppe, puis la mise à jour en clair.
     const held = rowAdapter({
@@ -242,8 +254,9 @@ describe("the identity provider config in the database", () => {
     async function rowOfAWithEnvelopeOfB(
       inClear: Record<string, unknown>,
     ): Promise<string> {
+      // De version 1 : la seule que l'ancien chemin ait pu écraser, et qui se lit sans place.
       return JSON.stringify({
-        ...(JSON.parse(await encryptSecret(KEY, configOfB)) as Record<
+        ...(JSON.parse(await legacyEnvelope(KEY, configOfB)) as Record<
           string,
           unknown
         >),
@@ -310,7 +323,7 @@ describe("the identity provider config in the database", () => {
         providerId: "fournisseur-a",
         oidcConfig: JSON.stringify({
           ...(JSON.parse(
-            await encryptSecret(KEY, "jetonvaultdetest0123456789"),
+            await legacyEnvelope(KEY, "jetonvaultdetest0123456789"),
           ) as Record<string, unknown>),
           clientSecret: "secret-ecrit-en-clair",
         }),
@@ -338,7 +351,7 @@ describe("the identity provider config in the database", () => {
         providerId: "fournisseur-a",
         samlConfig: JSON.stringify({
           ...(JSON.parse(
-            await encryptSecret(
+            await legacyEnvelope(
               KEY,
               JSON.stringify({ privateKey: "-----BEGIN PRIVATE KEY" }),
             ),
@@ -369,7 +382,7 @@ describe("the identity provider config in the database", () => {
         providerId: "fournisseur-a",
         samlConfig: JSON.stringify({
           ...(JSON.parse(
-            await encryptSecret(
+            await legacyEnvelope(
               KEY,
               JSON.stringify({
                 privateKey: "-----BEGIN PRIVATE KEY cle-de-a-test",
@@ -418,9 +431,9 @@ describe("the identity provider config in the database", () => {
     expect(held.writes).toHaveLength(2);
     expect(held.writes[1]?.where).toEqual([{ field: "id", value: "row-1" }]);
     expect(held.row.oidcConfig).not.toContain("the-customers-directory-secret");
-    expect(await decryptSecret(KEY, held.row.oidcConfig as string)).toBe(
-      OIDC_CONFIG,
-    );
+    expect(
+      await decryptSecret(KEY, held.row.oidcConfig as string, ACME_OIDC),
+    ).toBe(OIDC_CONFIG);
     // Rendue en clair à l'appelant, comme toute lecture.
     expect(locked.oidcConfig).toBe(OIDC_CONFIG);
 
@@ -434,7 +447,7 @@ describe("the identity provider config in the database", () => {
     const otherKey = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=";
     fake.holds({
       providerId: "acme",
-      oidcConfig: await encryptSecret(otherKey, OIDC_CONFIG),
+      oidcConfig: await encryptSecret(otherKey, OIDC_CONFIG, ACME_OIDC),
     });
 
     const row = (await wrap(fake.adapter).findOne({
@@ -444,5 +457,209 @@ describe("the identity provider config in the database", () => {
     // KEY_ENCRYPTION_KEY changed. Handing the plugin ciphertext would have it try to parse an
     // envelope as an OIDC config; null makes it say the provider is not configured, which is true.
     expect(row.oidcConfig).toBeNull();
+  });
+});
+
+/**
+ * Escouade (#357) : la configuration d'un fournisseur ne se lit que dans sa ligne et sa colonne.
+ *
+ * Mesuré par la revue de la PR 351 sur `main` : une enveloppe scellée d'un autre secret du même
+ * `KEY_ENCRYPTION_KEY`, posée en base dans `oidc_config`, était déchiffrée et rendue au plugin, dont
+ * le journal citait le texte. Chaque enveloppe est maintenant liée à sa place.
+ */
+describe("Escouade (#357) : une configuration liée à son fournisseur et à sa colonne", () => {
+  /** Ce que le serveur écrit au journal pendant `run`, par toutes les voies de la console. */
+  async function logged<T>(run: () => Promise<T>) {
+    const lines: string[] = [];
+    const methods = ["error", "warn", "info", "log", "debug"] as const;
+    const real = methods.map((method) => console[method]);
+    for (const method of methods) {
+      console[method] = (...args: unknown[]) => {
+        lines.push(args.map(String).join(" "));
+      };
+    }
+    try {
+      return { result: await run(), lines };
+    } finally {
+      methods.forEach((method, index) => {
+        console[method] = real[index] as (typeof console)[typeof method];
+      });
+    }
+  }
+
+  const CONFIG_OF_B = JSON.stringify({
+    clientId: "b",
+    clientSecret: "SECRET-DE-B-357",
+    tokenEndpoint: "https://b.test/token",
+  });
+
+  async function readA(row: Record<string, unknown>) {
+    const held = rowAdapter({
+      id: "row-a",
+      providerId: "fournisseur-a",
+      ...row,
+    });
+    return logged(
+      () =>
+        held.wrapped().findOne({ model: "ssoProvider" }) as Promise<{
+          oidcConfig: string | null;
+          samlConfig: string | null;
+        }>,
+    );
+  }
+
+  test("la configuration de B, recopiée dans la ligne de A, est illisible, et le journal ne la cite pas", async () => {
+    const { result, lines } = await readA({
+      oidcConfig: await encryptSecret(
+        KEY,
+        CONFIG_OF_B,
+        ssoConfigPlace("oidcConfig", "fournisseur-b"),
+      ),
+    });
+
+    expect(result.oidcConfig).toBeNull();
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+      type: "sso-config-decrypt-failed",
+      field: "oidcConfig",
+      providerId: "fournisseur-a",
+      reason: "decrypt-failed",
+      errorName: "OperationError",
+    });
+    expect(lines.join("\n")).not.toContain("SECRET-DE-B-357");
+  });
+
+  test("la configuration OIDC de A, recopiée dans sa colonne SAML, est illisible", async () => {
+    const { result } = await readA({
+      samlConfig: await encryptSecret(
+        KEY,
+        CONFIG_OF_B,
+        ssoConfigPlace("oidcConfig", "fournisseur-a"),
+      ),
+    });
+    expect(result.samlConfig).toBeNull();
+  });
+
+  test("un jeton du coffre, recopié dans oidc_config, n'est pas déchiffré, et le journal ne le cite pas", async () => {
+    const { result, lines } = await readA({
+      oidcConfig: await encryptSecret(
+        KEY,
+        "jetonducoffre357",
+        credentialPlace("une-ligne-du-coffre"),
+      ),
+    });
+    expect(result.oidcConfig).toBeNull();
+    expect(lines.join("\n")).not.toContain("jetonducoffre357");
+  });
+
+  test("une configuration chiffrée avant #357 se lit, et l'écriture suivante la rechiffre pour sa place", async () => {
+    const held = rowAdapter({
+      id: "row-1",
+      providerId: "acme",
+      oidcConfig: await legacyEnvelope(KEY, OIDC_CONFIG),
+    });
+
+    const read = (await held.wrapped().findOne({
+      model: "ssoProvider",
+    })) as { oidcConfig: string };
+    expect(read.oidcConfig).toBe(OIDC_CONFIG);
+
+    // Le verrou que pose chaque connexion SSO, sans la configuration.
+    const locked = (await held.wrapped().update({
+      model: "ssoProvider",
+      where: [{ field: "providerId", value: "acme" }],
+      update: { providerId: "acme" },
+    })) as { oidcConfig: string };
+
+    expect(locked.oidcConfig).toBe(OIDC_CONFIG);
+    expect(JSON.parse(held.row.oidcConfig as string).version).toBe(2);
+    expect(
+      await decryptSecret(KEY, held.row.oidcConfig as string, ACME_OIDC),
+    ).toBe(OIDC_CONFIG);
+    // Liée à `acme` : recopiée dans une autre ligne, elle ne se lirait plus.
+    await expect(
+      decryptSecret(
+        KEY,
+        held.row.oidcConfig as string,
+        ssoConfigPlace("oidcConfig", "autre"),
+      ),
+    ).rejects.toThrow();
+  });
+
+  test("une enveloppe d'avant #357 qui n'est pas une configuration n'arrive pas au plugin, et le journal ne la cite pas", async () => {
+    // Ce qui reste ouvert tant que l'ancien format se lit : une enveloppe de version 1, d'un jeton du
+    // coffre, recopiée ici, se déchiffre encore. Elle n'est pas rendue au plugin, qui citerait son
+    // texte en échouant à le lire comme du JSON.
+    for (const token of [
+      "jetonvaultdetest0123456789",
+      JSON.stringify({ accessToken: "jeton-forge-357", tokenType: "bearer" }),
+    ]) {
+      const { result, lines } = await readA({
+        oidcConfig: await legacyEnvelope(KEY, token),
+      });
+      expect(result.oidcConfig).toBeNull();
+      expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+        providerId: "fournisseur-a",
+        reason: "not-a-config",
+      });
+      expect(lines.join("\n")).not.toContain("jetonvaultdetest");
+      expect(lines.join("\n")).not.toContain("jeton-forge-357");
+    }
+  });
+
+  test("des champs en clair à côté d'une enveloppe liée : la ligne est illisible", async () => {
+    const { result } = await readA({
+      oidcConfig: JSON.stringify({
+        ...(JSON.parse(
+          await encryptSecret(
+            KEY,
+            CONFIG_OF_B,
+            ssoConfigPlace("oidcConfig", "fournisseur-a"),
+          ),
+        ) as Record<string, unknown>),
+        clientSecret: "secret-ecrit-en-clair",
+      }),
+    });
+    expect(result.oidcConfig).toBeNull();
+  });
+
+  test("une mise à jour qui ne nomme le fournisseur que par l'id de sa ligne chiffre pour ce fournisseur", async () => {
+    const held = rowAdapter({
+      id: "row-1",
+      providerId: "acme",
+      oidcConfig: null,
+    });
+    await held.wrapped().update({
+      model: "ssoProvider",
+      where: [{ field: "id", value: "row-1" }],
+      update: { oidcConfig: OIDC_CONFIG },
+    });
+    expect(
+      await decryptSecret(KEY, held.row.oidcConfig as string, ACME_OIDC),
+    ).toBe(OIDC_CONFIG);
+  });
+
+  test("une écriture qui ne dit pas son fournisseur, ou de plusieurs lignes, est refusée plutôt que posée sans place", async () => {
+    const fake = fakeAdapter();
+    await expect(
+      wrap(fake.adapter).create({
+        model: "ssoProvider",
+        data: { oidcConfig: OIDC_CONFIG },
+      }),
+    ).rejects.toThrow("named provider");
+    const many = encryptSsoConfig(
+      () => ({ ...fake.adapter, updateMany: async () => 2 }),
+      KEY,
+    )({}) as unknown as {
+      updateMany: (data: Record<string, unknown>) => Promise<unknown>;
+    };
+    await expect(
+      many.updateMany({
+        model: "ssoProvider",
+        where: [],
+        update: { oidcConfig: OIDC_CONFIG },
+      }),
+    ).rejects.toThrow("never by updateMany");
+    expect(fake.stored).toEqual([]);
   });
 });
