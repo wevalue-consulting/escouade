@@ -217,8 +217,9 @@ type Row = { eventType: string; payload?: Record<string, unknown> };
  * Escouade (#364, tranché) : elles restent hors de « Refusés », alors qu'une variante saurait les y
  * mettre. L'action qu'un refus arrête écrit sa propre ligne de refus (`computer.action_refused`,
  * `mcp.call_rejected`, avec `refusal`), dans la vue : y mettre aussi la décision montrerait chaque
- * refus deux fois. Exception connue, hors de #364 : un passage de relais refusé à l'approbation
- * n'écrit pas `agent.handoff_refused` (`handoff-tool.ts`) ; détail dans le guide du RSSI.
+ * refus deux fois. Un passage de relais aussi, depuis #394 : `agent.handoff_refused`, avec `reason:
+ * person_declined` (refusé à la carte) ou `approval` (refusé à la porte : déjà refusé dans la
+ * conversation, ou le même relais attend déjà la personne), écrit par `handoff-tool.ts`.
  *
  * Escouade (#341, #354) : `mcp.account_disconnected` aussi. Le même type dit une déconnexion dont la
  * révocation chez le fournisseur a abouti, n'a pas été demandée, ou a échoué. Seul l'échec

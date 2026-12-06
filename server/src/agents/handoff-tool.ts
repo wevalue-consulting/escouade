@@ -18,7 +18,9 @@ import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
+  ApprovalAlreadyAnsweredError,
   type ApprovalGate,
+  ApprovalNeedsConversationError,
   ApprovalRefusedError,
   currentApprovalContext,
 } from "../approvals/types";
@@ -38,7 +40,12 @@ import {
   escalationTool,
   PUT_TO,
 } from "./escalation";
-import { HANDOFF_KIND, type HandoffCaps, type HandoffDesk } from "./handoff";
+import {
+  HANDOFF_KIND,
+  type HandoffCaps,
+  type HandoffDesk,
+  handoffRefusedRow,
+} from "./handoff";
 import type { HandoffWork } from "./handoff-runner";
 
 /** What the model is offered. One name, so a transcript can find every hop by searching for it. */
@@ -126,6 +133,11 @@ export function handoffTool(options: {
    * and "ask before" apply to handing work to another Bot, as Grok Bot reviews subagent launches.
    */
   approvalGate?: ApprovalGate;
+  /**
+   * Escouade (#394) : où s'inscrit un relais que la porte des validations refuse. Celui que la
+   * personne refuse à la carte l'est avec sa décision, par le magasin des validations.
+   */
+  auditStore?: AuditStore;
   privateShare?: PrivateShareGate;
 }): GrantedTool | null {
   const {
@@ -136,6 +148,7 @@ export function handoffTool(options: {
     maxPerRun,
     reachable,
     approvalGate,
+    auditStore,
     privateShare,
   } = options;
   /*
@@ -187,6 +200,17 @@ export function handoffTool(options: {
             args: parsed.data,
             target: { bot: parsed.data.bot },
             continuation: currentApprovalContext(),
+            /*
+             * Escouade (#394) : refusé par la personne à la carte, le relais est un refus de relais
+             * comme ceux du bureau, dans la vue « Refusés ». La reprise d'un refus ne relance pas cet
+             * outil : la ligne est écrite avec la décision, une fois, comme pour un ordinateur ou une
+             * application (`declined`).
+             */
+            declined: handoffRefusedRow(
+              from,
+              parsed.data.bot,
+              "person_declined",
+            ),
           });
           // A decided hand-off or a replayed result: the work was dealt with, so it is not sent again.
           if (approval && "replay" in approval)
@@ -194,8 +218,25 @@ export function handoffTool(options: {
               ? approval.replay
               : JSON.stringify(approval.replay);
         } catch (error) {
-          if (error instanceof ApprovalRefusedError)
+          if (error instanceof ApprovalRefusedError) {
+            /*
+             * Escouade (#394) : refusé à la porte, un relais que la personne a déjà refusé dans cette
+             * conversation, ou qui l'attend déjà, est inscrit aussi. Deux réponses n'inscrivent rien
+             * de nouveau, comme ailleurs (`plugin-store/calls.ts`, `computer/gateway.ts`) : la même
+             * demande déjà répondue, inscrite à sa réponse, et l'appel qui doit revenir par une
+             * conversation.
+             */
+            if (
+              auditStore &&
+              !(error instanceof ApprovalNeedsConversationError) &&
+              !(error instanceof ApprovalAlreadyAnsweredError)
+            )
+              await recordAuditEvent(
+                auditStore,
+                handoffRefusedRow(from, parsed.data.bot, "approval"),
+              );
             return `That handoff was not sent: ${error.message}`;
+          }
           // A pending approval suspends the run through the normal AG-UI interrupt.
           throw error;
         }
@@ -473,6 +514,7 @@ export function createCoordinationTools(options: {
             ...(options.approvalGate
               ? { approvalGate: options.approvalGate }
               : {}),
+            auditStore: options.auditStore,
             ...(options.privateShare
               ? { privateShare: options.privateShare }
               : {}),
@@ -517,6 +559,7 @@ export function createCoordinationTools(options: {
               ...(options.approvalGate
                 ? { approvalGate: options.approvalGate }
                 : {}),
+              auditStore: options.auditStore,
               ...(options.privateShare
                 ? { privateShare: options.privateShare }
                 : {}),

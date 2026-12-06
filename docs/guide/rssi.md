@@ -1205,9 +1205,15 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   `approval`). Seul ce second refus est dans la vue : il dit ce qui n'a pas été fait, avec l'outil
   et sa cible, et la vue montrerait sinon chaque refus deux fois. La décision se lit dans la vue
   « Tout », ou par l'API (`GET /api/admin/audit-events?eventType=approval.person_decided`).
-  Exception connue, hors du périmètre de #364 : un passage de relais à un autre collègue IA refusé
-  à l'approbation n'écrit pas `agent.handoff_refused` (`server/src/agents/handoff-tool.ts`), et
-  n'est donc dit que par la décision, hors de la vue.
+  Un passage de relais à un autre collègue IA suit la même règle (#394) : refusé à la carte, il
+  écrit `agent.handoff_refused` avec `reason: person_declined`, en même temps que la décision.
+  Refusé à la porte sans que la personne soit sollicitée, il écrit `agent.handoff_refused` avec
+  `reason: approval`, dans deux cas que la ligne ne distingue pas : le même relais, déjà refusé
+  par la personne dans cette conversation, est refait avant qu'elle ait reparlé ; ou il est refait
+  alors que le premier attend encore sa réponse, et la personne n'a alors rien refusé. La décision
+  à côté les distingue : `approval.evaluated` avec `source: person_declined` dans le premier cas,
+  aucune dans le second. C'est la ligne des autres refus de relais (plafond, collègue IA non
+  accordé), dans la vue.
 - **Les anciennes actions sur un dossier de l'ordinateur de la personne (#364).** Avant d'être
   celles d'un ordinateur, elles s'inscrivaient `configuration.changed` (`change:
   host_access_tool_call`), avec leur issue dans `outcome`. Elles sont dans la vue « Actions sur
