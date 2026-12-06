@@ -931,6 +931,8 @@ et l'accord de l'exploitant de l'instance Docs, qui ouvre son API externe à Esc
 LASUITE_DOCS_URL=https://docs.ministere.fr
 LASUITE_OIDC_AUTHORIZATION_URL=https://<fournisseur>/.../auth
 LASUITE_OIDC_TOKEN_URL=https://<fournisseur>/.../token
+# Facultatif : révoquer le jeton d'une personne chez le fournisseur quand Escouade cesse de le détenir
+LASUITE_OIDC_REVOCATION_URL=https://<fournisseur>/.../revoke
 # Avec ProConnect, qui ne connaît pas offline_access :
 # LASUITE_OIDC_SCOPES=openid
 ```
@@ -979,8 +981,13 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
 - Une carte reçue dans Slack ou Teams (OpenTag) montre dix lignes de 300 caractères au plus. Une
   action toujours soumise qu'elle ne montre pas en entier s'y refuse, mais ne s'y autorise pas : la
   personne décide dans Escouade.
-- Déconnecter Docs efface le jeton dans Escouade ; il n'est pas révoqué chez le fournisseur
-  d'identité, où il expire à sa date.
+- Une personne ne peut pas encore déconnecter Docs elle-même. Son jeton est effacé quand un
+  administrateur la retire d'Escouade ou retire le connecteur Docs ; avec
+  `LASUITE_OIDC_REVOCATION_URL`, il est aussi révoqué chez le fournisseur d'identité, sinon il y
+  expire à sa date. Un échec de révocation est inscrit au registre. Les révocations partent l'une
+  après l'autre, 10 secondes au plus chacune : si le fournisseur ne répond pas, retirer Docs pour N
+  personnes peut prendre jusqu'à N × 10 secondes. Une reconnexion par-dessus une connexion encore
+  valide remplace le jeton sans révoquer l'ancien.
 - ProConnect n'a pas été essayé de bout en bout (seul Keycloak l'a été). Sa connexion à Docs dure
   quelques heures, puis la personne reconnecte Docs ; une tâche programmée ne lit pas Docs en son
   absence.

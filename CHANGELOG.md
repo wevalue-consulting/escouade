@@ -554,6 +554,15 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     et le schéma du déploiement, qui ne montre plus qu'un conteneur.
   - Le chart reste dans l'historique du dépôt et dans OpenBot v1.0.3 : il sera repris si une
     administration demande Kubernetes.
+- **Docs : le jeton d'une personne est révoqué chez le fournisseur d'identité** (#75, RFC 7009).
+  Nouvelle variable facultative `LASUITE_OIDC_REVOCATION_URL`, sur l'hôte de
+  `LASUITE_OIDC_TOKEN_URL` (un autre hôte ferme la configuration). Posée, Escouade y révoque le
+  jeton de rafraîchissement d'une personne avant de l'effacer du coffre, dans les deux cas où il
+  cesse de le détenir : la personne est retirée d'Escouade, ou le connecteur Docs est retiré. Seul un
+  200 vaut révocation, et aucune redirection n'est suivie. Un échec ne bloque pas le retrait : le
+  registre (`mcp.account_disconnected`) dit `vendorRevocationRequested: false` et
+  `revocationFailure`, jamais le jeton. Sans la variable, rien ne change. Une personne ne peut pas
+  encore déconnecter Docs elle-même.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
