@@ -460,12 +460,59 @@ for (const mode of MODES) {
       expect(await rawRow(samlId)).toBeUndefined();
     });
 
-    test("/sso/delete-provider retire la ligne", async () => {
+    test("/sso/delete-provider retire la ligne, et le fournisseur réenregistré ne rattache pas une personne à son compte existant, même s'il atteste son adresse", async () => {
+      const lea = person("lea", domain);
+      const [before] = await database
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, lea.email));
+      expect(before?.id).toBeString();
+
       const response = await asAdmin(via(), "/sso/delete-provider", {
         providerId,
       });
       expect(response.status).toBe(200);
       expect(await rawRow(providerId)).toBeUndefined();
+
+      // Ce que dit le guide du RSSI : cette voie supprime aussi le compte lié à ce fournisseur, et le
+      // plugin SSO ne croit pas l'`email_verified` du fournisseur (le faux répond `true`). Léa,
+      // qui a déjà un compte ici, est refusée à sa connexion suivante.
+      const again = await asAdmin(via(), "/sso/register", {
+        providerId,
+        issuer: idp.issuer,
+        domain,
+        oidcConfig: {
+          clientId,
+          clientSecret: idpInput.clientSecret,
+          discoveryEndpoint: `${idp.issuer}/.well-known/openid-configuration`,
+        },
+      });
+      expect(again.status).toBe(200);
+      const { back, jar } = await browse(
+        via(),
+        { path: "/sign-in/sso", body: { providerId } },
+        idp,
+        lea,
+        `/sso/callback/${providerId}`,
+      );
+      expect(back.status).toBe(302);
+      expect(
+        new URL(back.headers.get("location") ?? "", BASE).searchParams.get(
+          "error",
+        ),
+      ).toBe("account not linked");
+      const session = await via().handler(
+        new Request(`${BASE}/api/auth/get-session`, {
+          headers: { cookie: jar.header() },
+        }),
+      );
+      expect(await session.json()).toBeNull();
+      // Le compte reste, intact : la personne ne le retrouve simplement pas par ce fournisseur.
+      const people = await database
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, lea.email));
+      expect(people).toEqual([{ id: before?.id ?? "" }]);
     });
 
     test("une configuration restée en clair se lit, sert à la connexion, et la connexion suivante la chiffre", async () => {

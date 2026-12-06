@@ -1237,7 +1237,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Le guide du RSSI dit où vit ce secret, comment vérifier qu'aucune ligne n'est restée en clair,
     comment chiffrer celle d'un fournisseur par lequel personne ne se connecte, et quoi faire après
     un changement de `KEY_ENCRYPTION_KEY` : retirer le fournisseur par l'écran d'administration, qui
-    garde les comptes liés, puis l'enregistrer de nouveau sous le même identifiant.
+    garde les comptes liés, puis l'enregistrer de nouveau sous le même identifiant. Pas par
+    `/sso/delete-provider` : les personnes qui ont déjà un compte y sont ensuite refusées
+    (« account not linked »), car le plugin SSO ne croit pas l'`email_verified` d'un
+    fournisseur, et c'est voulu.
   - **`/api/auth/account-info` répond 404**, comme `/get-access-token` et `/refresh-token`. Elle
     rafraîchissait le jeton d'accès et appelait le UserInfo du fournisseur à la demande de la
     personne connectée ; rien d'Escouade ne l'appelait.

@@ -910,10 +910,14 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
       fournisseur, enregistré de nouveau sous le même identifiant, les retrouve à leur connexion
       suivante. C'est la voie à préférer ;
     - **par `/api/auth/sso/delete-provider`**, que Better Auth réserve à l'administrateur qui a
-      enregistré le fournisseur. Elle supprime en plus les comptes liés à ce fournisseur. À sa
-      connexion suivante, Better Auth ne rattache une personne à son compte existant que si le
-      fournisseur atteste son adresse (`email_verified`) ; sinon, il refuse la connexion (« account
-      not linked »).
+      enregistré le fournisseur. Elle supprime en plus le lien entre ce fournisseur et le compte de
+      chaque personne (la table `account`) ; le compte lui-même reste. Une fois le fournisseur
+      enregistré de nouveau, toute personne qui avait déjà un compte est refusée à sa connexion
+      suivante (« account not linked ») et ne retrouve pas son compte par ce fournisseur, même si
+      celui-ci atteste son adresse (`email_verified`). C'est voulu : le plugin SSO d'Escouade ne
+      croit pas cette attestation (`trustEmailVerified` n'est pas posé), sinon n'importe quel
+      fournisseur enregistré qui l'affirmerait prendrait le compte existant de la même adresse. Ne
+      prenez donc cette voie que pour un fournisseur dont personne n'a encore de compte.
 - **Better Auth ne rend plus ces jetons au navigateur**, sauf l'id_token ProConnect dans l'adresse
   de déconnexion (`id_token_hint`). Deux routes de Better Auth les rendaient à la
   personne connectée : `/api/auth/get-access-token` (jeton d'accès et id_token) et
