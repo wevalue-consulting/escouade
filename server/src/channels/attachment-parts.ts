@@ -7,6 +7,8 @@ import {
 } from "@openbot/shared/attachments";
 import { ATTACHED_FILE } from "../approvals/outside-content";
 import {
+  cleanText,
+  entreGuillemets,
   PDF_LIMITS,
   type PdfExtraction,
   type PdfRefusal,
@@ -149,9 +151,26 @@ export type MissingAttachment = "fail" | "note";
  */
 function displayName(part: Record<string, unknown>, id: string): string {
   const metadata = isRecord(part.metadata) ? part.metadata : undefined;
-  return typeof metadata?.filename === "string" && metadata.filename.length > 0
-    ? metadata.filename
-    : id;
+  const name =
+    typeof metadata?.filename === "string"
+      ? attachmentName(metadata.filename)
+      : "";
+  return name.length > 0 ? name : id;
+}
+
+/**
+ * Le nom d'un fichier joint, tel que le modèle le lit (#40, #335) : dans l'en-tête d'un PDF ou d'un
+ * fichier texte, et dans les notes qui nomment une pièce. Il vient du navigateur de la personne qui
+ * a joint le fichier, peut-être un autre membre. Une ligne, pour qu'il ne puisse pas écrire hors de
+ * l'en-tête : chaque caractère de contrôle devient une espace, puis `oneLine` resserre les espaces
+ * et borne le nom. Et sans caractère invisible, qui ferait lire au modèle un nom autre que celui que
+ * la personne voit : `cleanText`, la règle de tout ce que le modèle lit, dans son ordre (les
+ * demi-paires isolées deviennent U+FFFD AVANT le retrait des caractères de format, qui les
+ * recollerait sinon en étiquette). Avant #335, une règle à part retirait les caractères de format
+ * sans cet ordre, et le nom d'un fichier texte n'était pas nettoyé du tout.
+ */
+function attachmentName(name: string): string {
+  return oneLine(cleanText(name.replace(/\p{Cc}+/gu, " ")), 255);
 }
 
 /**
@@ -177,7 +196,8 @@ function namedForFailure(part: Record<string, unknown>, id: string): string {
 function unavailableNote(part: Record<string, unknown>, id: string): unknown {
   return {
     type: "text",
-    text: `[attachment "${displayName(part, id)}" is no longer available]`,
+    // Cité comme l'en-tête d'un fichier joint : un `"` du nom ne ferme pas la citation (#335).
+    text: `[attachment ${entreGuillemets(displayName(part, id))} is no longer available]`,
   };
 }
 
@@ -525,7 +545,8 @@ async function resolvePart(
     return {
       type: "text",
       // L'en-tête par lequel la règle de la lecture web reconnaît un fichier joint (`outside-content.ts`).
-      text: `${ATTACHED_FILE}"${attachment.name}":\n\n${text}`,
+      // Le nom y est cité, ses `"` et `\` échappés : un guillemet du nom ne ferme pas la citation (#335).
+      text: `${ATTACHED_FILE}${entreGuillemets(attachmentName(attachment.name))}:\n\n${text}`,
     };
   }
 
@@ -612,11 +633,7 @@ async function pdfPart(
   attachment: StoredAttachment,
   budget: InlineBudget | undefined,
 ): Promise<unknown> {
-  // Le nom vient du navigateur de la personne qui a joint le fichier, peut-être un autre membre :
-  // une ligne, sans caractère de contrôle, pour qu'il ne puisse pas écrire hors de l'en-tête ; et
-  // sans caractère de format (`\p{Cf}` : espaces de largeur nulle, marques et isolats de direction),
-  // invisibles, qui feraient lire au modèle un nom autre que celui que la personne voit.
-  const name = oneLine(attachment.name.replace(/\p{Cf}+/gu, ""), 255);
+  const name = attachmentName(attachment.name);
   const known = cachedPdfText(id);
   let read: PdfExtraction;
   if (known) {

@@ -356,6 +356,41 @@ describe("lire, avec le jeton de la personne", () => {
     }
   });
 
+  test("un nom suit la règle des champs d'une ligne (`surUneLigne`, #335), pas une règle à part", async () => {
+    // L'ancienne règle des noms ne changeait que CR et LF, laissait passer un caractère de contrôle,
+    // et retirait les liants : une famille d'emoji était coupée en trois.
+    fake.items.set(ALICE_ODD_TEXT, {
+      id: ALICE_ODD_TEXT,
+      title:
+        "Compte\u2028rendu\u0085final\u0007 👨\u200D👩\u200D👧 x\u200By.txt",
+      type: "file",
+      mimetype: "text/plain",
+      content: "Rien de plus.",
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    const montre = "Compte rendu final\uFFFD 👨\u200D👩\u200D👧 xy.txt";
+    try {
+      const lu = await callTool(
+        alice(),
+        "read_file",
+        { fileId: ALICE_ODD_TEXT },
+        ENVIRONMENT,
+      );
+      expect(lu.isError).toBe(false);
+      expect(lu.text).toContain(`[${montre}](`);
+      const listed = await callTool(alice(), "list_files", {}, ENVIRONMENT);
+      expect(listed.text).toContain(`[${montre}](`);
+      for (const texte of [lu.text, listed.text]) {
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: les repérer est le but.
+        expect(texte).not.toMatch(/[\u2028\u0085\u0007\u{E0000}-\u{E007F}]/u);
+        expect(texte.isWellFormed()).toBe(true);
+      }
+    } finally {
+      fake.items.delete(ALICE_ODD_TEXT);
+    }
+  });
+
   test("un PDF plus lourd que ce qu'il annonce : le téléchargement s'arrête à la limite", async () => {
     // Les métadonnées disent 1 000 octets ; la route en sert six fois la limite des PDF.
     fake.items.set(ALICE_BIG_PDF, {
