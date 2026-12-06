@@ -1,0 +1,180 @@
+/* SPDX-License-Identifier: EUPL-1.2 AND etalab-2.0 */
+/* Copyright (c) 2026 WeValue Consulting */
+
+/*
+ * Thème DSFR (#3), posé par le serveur avec OPENBOT_THEME=dsfr (`data-theme="dsfr"` sur <html>,
+ * server/src/app-theme.ts). Sans la variable, aucune règle de ce fichier ne s'applique.
+ *
+ * USAGE RESTREINT AUX SERVICES DE L'ÉTAT. Les modalités d'utilisation du DSFR (doc/legal/cgu.md,
+ * v1.0.1) le réservent aux services de l'État et à leurs prestataires (§4), et aux opérateurs de
+ * l'État agréés par leur ministère de tutelle (§10). Dans tous les cas, l'instance est un site
+ * exploité sous un nom de domaine en .gouv.fr (§14), avec l'agrément du SIG (§46 à §48). Jamais sur
+ * une démo ni sur un site de WeValue. Voir docs/guide/administrateurs.md, « Thème DSFR ».
+ *
+ * CE QUI EST REPRIS. Les couleurs du Système de Design de l'État, version 1.15.4 publiée le
+ * 12 octobre 2026 (https://github.com/GouvernementFR/dsfr, src/module/color/variable/_options.scss,
+ * _sets.scss et _decisions.scss), sous Licence Ouverte 2.0 (Etalab), source : Service d'Information
+ * du Gouvernement (SIG). Chaque valeur porte le nom de son jeton de décision du DSFR
+ * (`--background-default-grey`…), clair puis sombre. Elles sont écrites ici, sur les jetons de shadcn
+ * qu'emploient tous les composants (#65) : aucun fichier du paquet @gouvfr/dsfr n'est chargé, et rien
+ * n'est demandé à un CDN.
+ *
+ * CE QUI NE L'EST PAS. Ni la police Marianne, ni le bloc-marque de l'État : la licence du DSFR les
+ * exclut (Marianne) ou les réserve à l'État (la Marque de l'État, §4 et §20 des modalités). La police
+ * de repli est celle du DSFR, Arial. Un service de l'État qui a Marianne la dépose dans
+ * `fonts/marianne/` à côté de l'application compilée ; le serveur lie alors public/fonts/marianne.css,
+ * qui la déclare. Sans ce dossier, aucun fichier de Marianne n'est demandé.
+ *
+ * AUCUNE COULEUR DU DSFR N'EST RETOUCHÉE. Les Fondamentaux du DSFR ne peuvent pas être modifiés
+ * (§14) : chaque jeton prend la valeur exacte de son rôle, en clair comme en sombre. Les composants
+ * d'Escouade, eux, ne sont pas ceux du DSFR, et quelques paires y restent sous l'AA (le bouton
+ * destructif sur sa teinte, l'indication dans un champ en sombre). app/tests/design-tokens.test.ts
+ * les liste une à une, avec leur ratio ; les corriger revient aux composants, le travail qui reste
+ * à #3.
+ *
+ * Les sélecteurs sont `:root[data-theme="dsfr"]` et `:root[data-theme="dsfr"].dark` : le premier
+ * l'emporte sur le `.dark` de theme.css, donc le second redonne chaque jeton du sombre.
+ * design-tokens.test.ts vérifie que les deux déclarent tous les jetons de theme.css.
+ */
+:root[data-theme="dsfr"] {
+  --background: #ffffff; /* background-default-grey */
+  --foreground: #3a3a3a; /* text-default-grey */
+  --card: #ffffff; /* background-default-grey, le fond des cartes du DSFR */
+  --card-foreground: #3a3a3a;
+  --popover: #ffffff; /* background-overlap-grey */
+  --popover-foreground: #3a3a3a;
+  --primary: #000091; /* background-action-high-blue-france */
+  --primary-foreground: #f5f5fe; /* text-inverted-blue-france */
+  --primary-hover: #1212ff; /* background-action-high-blue-france-hover */
+  --secondary: #f6f6f6; /* background-alt-grey */
+  --secondary-foreground: #161616; /* text-label-grey */
+  --muted: #f6f6f6; /* background-alt-grey */
+  --muted-foreground: #666666; /* text-mention-grey */
+  --accent: #ececfe; /* background-contrast-blue-france */
+  --accent-foreground: #161616; /* text-title-grey */
+  --destructive: #ce0500; /* text-default-error */
+  --decision: #d64d00; /* warning-main-525, l'orange d'avertissement de la palette */
+  --decision-surface: #ffe9e6; /* background-contrast-warning */
+  --success: #18753c; /* text-default-success */
+  --success-surface: #b8fec9; /* background-contrast-success */
+  --warning: #b34000; /* text-default-warning */
+  --warning-surface: #ffe9e6; /* background-contrast-warning */
+  --link: #000091; /* text-action-high-blue-france */
+  --border: #dddddd; /* border-default-grey */
+  --input: #3a3a3a; /* border-plain-grey, le filet des champs du DSFR */
+  --ring: #0a76f6; /* focus */
+  --chart-1: #000091; /* blue-france-sun-113 */
+  --chart-2: #297254; /* green-emeraude-sun-425 */
+  --chart-3: #755348; /* orange-terre-battue-sun-370 */
+  --chart-4: #2f4077; /* blue-ecume-sun-247 */
+  --chart-5: #666666; /* grey-425 */
+  /* Les coins du DSFR : boutons droits, cartes et champs à peine arrondis. */
+  --radius: 0.25rem;
+  --button-radius: 0;
+  --empty-pattern-color: #000091;
+  --empty-pattern-opacity: 0;
+  --sidebar: #f6f6f6; /* background-alt-grey */
+  --sidebar-foreground: #3a3a3a; /* text-default-grey */
+  --sidebar-primary: #000091;
+  --sidebar-primary-foreground: #f5f5fe;
+  --sidebar-accent: #ffffff; /* background-default-grey */
+  --sidebar-accent-foreground: #161616; /* text-title-grey */
+  --sidebar-border: #dddddd;
+  --sidebar-ring: #0a76f6;
+  /* L'en-tête du DSFR est blanc, avec le titre du service en gris des titres. */
+  --band: #ffffff; /* background-default-grey */
+  --band-foreground: #161616; /* text-title-grey */
+}
+
+:root[data-theme="dsfr"].dark {
+  --background: #161616; /* background-default-grey */
+  --foreground: #cecece; /* text-default-grey */
+  --card: #161616;
+  --card-foreground: #cecece;
+  --popover: #242424; /* background-overlap-grey */
+  --popover-foreground: #cecece;
+  --primary: #8585f6; /* background-action-high-blue-france */
+  --primary-foreground: #000091; /* text-inverted-blue-france */
+  --primary-hover: #b1b1f9; /* background-action-high-blue-france-hover */
+  --secondary: #1e1e1e; /* background-alt-grey */
+  --secondary-foreground: #ffffff; /* text-label-grey */
+  --muted: #1e1e1e;
+  --muted-foreground: #929292; /* text-mention-grey */
+  --accent: #21213f; /* background-contrast-blue-france */
+  --accent-foreground: #ffffff;
+  --destructive: #ff5655; /* text-default-error */
+  --decision: #d64d00; /* warning-main-525 */
+  --decision-surface: #361e19; /* background-contrast-warning */
+  --success: #27a658; /* text-default-success */
+  --success-surface: #19271d; /* background-contrast-success */
+  --warning: #fc5d00; /* text-default-warning */
+  --warning-surface: #361e19; /* background-contrast-warning */
+  --link: #8585f6; /* text-action-high-blue-france */
+  --border: #353535; /* border-default-grey */
+  --input: #cecece; /* border-plain-grey */
+  --ring: #0a76f6; /* focus */
+  --chart-1: #8585f6; /* blue-france-625 */
+  --chart-2: #34cb6a; /* green-emeraude-moon-753 */
+  --chart-3: #ff732c; /* orange-terre-battue-moon-672 */
+  --chart-4: #869ece; /* blue-ecume-moon-675 */
+  --chart-5: #929292; /* grey-625 */
+  --empty-pattern-color: #8585f6;
+  --empty-pattern-opacity: 0;
+  --sidebar: #1e1e1e; /* background-alt-grey */
+  --sidebar-foreground: #cecece; /* text-default-grey */
+  --sidebar-primary: #8585f6;
+  --sidebar-primary-foreground: #000091;
+  --sidebar-accent: #161616; /* background-default-grey */
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #353535;
+  --sidebar-ring: #0a76f6;
+  --band: #161616; /* background-default-grey */
+  --band-foreground: #ffffff; /* text-title-grey */
+}
+
+/*
+ * La police du DSFR : Marianne, puis Arial, sa police de repli. Marianne n'est pas livrée (voir plus
+ * haut) : elle s'affiche si le déploiement la sert (public/fonts/marianne.css) ou si le poste l'a
+ * installée, et Arial sinon. `--font-sans` et `--font-heading` sont écrits en dur dans les
+ * utilitaires (`@theme inline`), et theme.css nomme DM Sans hors de toute couche : la police est donc
+ * reposée ici, sur chaque règle qui la nomme.
+ */
+html[data-theme="dsfr"] {
+  --dsfr-font: Marianne, arial, sans-serif;
+  --font-sans: var(--dsfr-font);
+  --font-heading: var(--dsfr-font);
+  --default-font-family: var(--dsfr-font);
+}
+
+/* Hors couche, comme le `body` et le bandeau de theme.css qu'elles remplacent. */
+html[data-theme="dsfr"],
+html[data-theme="dsfr"] body,
+html[data-theme="dsfr"] .font-sans,
+html[data-theme="dsfr"] .font-heading {
+  font-family: var(--dsfr-font);
+}
+html[data-theme="dsfr"] .escouade-band-name {
+  font-family: var(--dsfr-font);
+  font-weight: 700;
+  letter-spacing: normal;
+}
+
+/*
+ * Les titres, dans la couche de base comme ceux de theme.css : un utilitaire posé sur un titre
+ * (`font-medium`, `font-mono`…) l'emporte toujours. Ceux du DSFR sont en gras (Marianne n'a pas de
+ * graisse 800), sans approche resserrée.
+ */
+@layer base {
+  html[data-theme="dsfr"] :is(h1, h2, h3, [data-slot$="-title"]) {
+    font-family: var(--dsfr-font);
+    letter-spacing: normal;
+  }
+  html[data-theme="dsfr"] h1 {
+    font-weight: 700;
+  }
+}
+
+/* L'en-tête blanc du DSFR se sépare de la page par un filet, en clair comme en sombre. */
+html[data-theme="dsfr"] .escouade-band {
+  box-shadow: inset 0 -1px 0 var(--border);
+}

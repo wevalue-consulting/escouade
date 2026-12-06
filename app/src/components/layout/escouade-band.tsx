@@ -12,7 +12,9 @@ import { t } from "@/lib/i18n";
  * produit à gauche, la personne connectée à droite. Fixé en haut de la fenêtre ; `theme.css` décale la barre latérale
  * et la page de sa hauteur (`--band-height`).
  *
- * Avec le thème DSFR (tâche 3), c'est l'en-tête `fr-header` qui prendra sa place.
+ * Avec le thème DSFR (#3), il prend les couleurs de l'en-tête du DSFR : fond blanc, filet, titre en
+ * gris des titres (`themes/dsfr.css`). Le bloc-marque de l'État n'y est pas dessiné : il n'est pas
+ * livré avec Escouade.
  */
 export function EscouadeBand() {
   const { data: user } = useQuery(currentUserQueryOptions());

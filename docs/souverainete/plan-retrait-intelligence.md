@@ -85,8 +85,10 @@ Limites connues :
   (`glossaire-interface.md`). Les tests hérités tournent en anglais ; les titres de conversation
   sont demandés en français au modèle.
 - **Thème des maquettes** (part de la tâche 3) : couleurs, angles droits, Archivo et Source Sans 3
-  servies par le déploiement, bandeau bleu, barre latérale grise. Le thème DSFR proprement dit
-  (`OPENBOT_THEME=dsfr`, composants et Marianne) reste à faire.
+  servies par le déploiement, bandeau bleu, barre latérale grise. Le thème DSFR (#3) :
+  `OPENBOT_THEME=dsfr` pose les couleurs et les jetons du DSFR 1.15.4 sur ceux de l'application,
+  sans CDN ; ni Marianne ni le bloc-marque ne sont livrés, et les composants restent ceux de
+  l'application.
 - **Collègues IA** : tête animée selon l'état (repos, travail, réflexion, attente de validation,
   terminé), 24 têtes au choix à la création (`avatarSeed` = `tete-01` … `tete-24`).
 - **Paquet de déploiement par défaut** `examples/service-public` : produit « Escouade », collègues IA

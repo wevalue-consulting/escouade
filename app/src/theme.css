@@ -21,8 +21,9 @@
   /*
    * Thème Escouade : celui du site escouade-site (https://escouade.wevalue.consulting), jeton pour
    * jeton. Encre bleu nuit sur blanc, accent violet, vert et orange pour les états, coins arrondis,
-   * DM Sans. Aucune couleur de la Marque État : le DSFR reste un thème à part (OPENBOT_THEME=dsfr).
-   * Seulement les jetons de shadcn, pour qu'un thème DSFR puisse les remplacer.
+   * DM Sans. Aucune couleur de la Marque État : le DSFR reste un thème à part (OPENBOT_THEME=dsfr,
+   * themes/dsfr.css), qui redonne chacun de ces jetons. Un jeton ajouté ici l'est aussi là-bas
+   * (app/tests/theme-dsfr.test.ts).
    *
    * Correspondance avec le site : --bg → --background, --ink → les *-foreground, --card → --card et
    * --popover, --surface → --secondary, --muted et --sidebar, --soft → --muted-foreground,

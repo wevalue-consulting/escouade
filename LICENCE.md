@@ -46,6 +46,14 @@ services Fichiers de `compose.yaml` et `drive/drive.conf` en sont tirés. Ces fi
 Drive sont inchangés en v1.2.0, la version que la pile démarre. Leur mention figure dans
 [LICENSES/MIT-LaSuite-Drive.txt](LICENSES/MIT-LaSuite-Drive.txt).
 
+Le thème DSFR (`app/src/themes/dsfr.css`) reprend les couleurs du
+[Système de Design de l'État](https://github.com/GouvernementFR/dsfr) v1.15.4, publiées par le
+Service d'Information du Gouvernement sous Licence Ouverte 2.0 (Etalab), qui demande d'en citer la
+source et la date de mise à jour (12 octobre 2026, publication de la v1.15.4) : la mention figure
+dans [NOTICE](NOTICE). Son usage reste encadré par les modalités d'utilisation du DSFR, qui le
+réservent aux services de l'État, sur un nom de domaine en `.gouv.fr`. La police Marianne et le
+bloc-marque de l'État n'en font pas partie et ne sont pas distribués avec Escouade.
+
 Les fichiers écrits pour Escouade portent l'en-tête `SPDX-License-Identifier: EUPL-1.2`. Les
 paquets du dépôt sont déclarés `EUPL-1.2 AND MIT`.
 

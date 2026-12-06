@@ -1,0 +1,70 @@
+/* SPDX-License-Identifier: EUPL-1.2 */
+/* Copyright (c) 2026 WeValue Consulting */
+
+/*
+ * Escouade (#3) : la police Marianne du thème DSFR, quand le déploiement la sert.
+ *
+ * Escouade ne livre pas Marianne : la licence du DSFR l'en exclut, et elle est réservée aux services
+ * de l'État. Un service de l'État qui l'a obtenue dépose ses fichiers dans `fonts/marianne/` à côté de
+ * l'application compilée (docs/guide/administrateurs.md, « Thème DSFR »). Le serveur ne lie alors
+ * cette feuille que si les huit fichiers y sont (server/src/app-theme.ts) : sans eux, elle n'est pas
+ * lue, et aucun de ces fichiers n'est demandé. Les noms sont ceux de `dist/fonts/` du paquet
+ * @gouvfr/dsfr (`MARIANNE_FILES`, shared/app-theme.ts). Tout est servi par le déploiement, jamais
+ * par un CDN.
+ */
+@font-face {
+  font-family: "Marianne";
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url("/fonts/marianne/Marianne-Light.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Marianne";
+  font-style: italic;
+  font-weight: 300;
+  font-display: swap;
+  src: url("/fonts/marianne/Marianne-Light_Italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Marianne";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/marianne/Marianne-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Marianne";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/marianne/Marianne-Regular_Italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Marianne";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/marianne/Marianne-Medium.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Marianne";
+  font-style: italic;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/marianne/Marianne-Medium_Italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Marianne";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/marianne/Marianne-Bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Marianne";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/marianne/Marianne-Bold_Italic.woff2") format("woff2");
+}

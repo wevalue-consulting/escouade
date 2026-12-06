@@ -41,7 +41,9 @@ Points d'attention à ce stade :
 - **Les conversations sont conservées dans la base de l'administration** (`THREAD_STORE=postgres`,
   seul mode) : le serveur démarre sans aucun service CopilotKit, et le mode CopilotKit Intelligence
   est retiré du code.
-- **ProConnect** et le **thème DSFR** (réservé aux clients de l'État) sont en cours ; **Grist** est
+- Le **thème DSFR**, réservé aux services de l'État, est disponible pour les couleurs et les jetons
+  (`OPENBOT_THEME=dsfr`, [guide de l'administrateur](administrateurs.md#thème-dsfr-services-de-létat)) ;
+  ni la police Marianne ni le bloc-marque ne sont livrés. **ProConnect** est en cours ; **Grist** est
   branché en test, et s'installe en images figées ([`docs/grist.md`](../grist.md)) ; **Microsoft 365** (sans envoi de courriel), **Notion** et **Docs** sont branchés
   en test, avec le compte de chaque personne ; la messagerie **IMAP et SMTP** est branchée en test,
   avec l'accès de chaque personne dans le coffre et chaque envoi soumis à sa validation ; **Fichiers**

@@ -92,10 +92,51 @@ const SHADCN_TOKEN =
   /^--((background|foreground|border|input|ring|radius)|(card|popover|primary|secondary|muted|accent|destructive)(-foreground)?|chart-[1-5]|sidebar(-(foreground|primary|primary-foreground|accent|accent-foreground|border|ring))?)$/;
 
 const theme = read("../src/theme.css");
+/*
+ * Escouade (#3) : le thème DSFR (OPENBOT_THEME=dsfr) remplace ces jetons dans les mêmes composants,
+ * et passe donc par les mêmes paires. Ses valeurs, et ce qu'il déclare : theme-dsfr.test.ts.
+ */
+const dsfr = read("../src/themes/dsfr.css");
 const THEMES = [
   ["light", declared(theme, ":root")],
   ["dark", declared(theme, ".dark")],
+  ["dsfr light", declared(dsfr, ':root[data-theme="dsfr"]')],
+  ["dsfr dark", declared(dsfr, ':root[data-theme="dsfr"].dark')],
 ] as const;
+const isDark = (name: string) => name.endsWith("dark");
+
+/*
+ * Escouade (#3) : les paires que les couleurs exactes du DSFR ne portent pas à l'AA dans les
+ * composants d'Escouade. Les modalités du DSFR (§4 et §14) interdisent d'en modifier les couleurs,
+ * et aucun autre jeton de décision du DSFR pour le même rôle n'y suffit : ces paires sont donc
+ * listées ici, une à une avec leur ratio, et non corrigées. Les corriger revient aux composants (le
+ * survol du bouton destructif, le fond d'un champ en sombre), le travail qui reste à #3.
+ *
+ * Le test exige exactement cette liste : une paire qui remonte à l'AA, ou une paire de plus qui
+ * tombe, le fait échouer. Le thème par défaut n'en a aucune.
+ */
+const SHORTFALLS: Partial<Record<(typeof THEMES)[number][0], string[]>> = {
+  "dsfr light": [
+    // Le bouton destructif survolé : l'erreur du DSFR (#ce0500) sur sa teinte à 20 %.
+    "--destructive sur --destructive/20 (carte) 3.98 < 4.5",
+  ],
+  "dsfr dark": [
+    /*
+     * L'erreur du DSFR (#ff5655) sur sa teinte : le bouton destructif au repos (20 %) et survolé
+     * (25 %), la pastille « refusé » de la galerie et les lignes retirées d'un diff (20 %).
+     */
+    "--destructive sur --destructive/20 (carte) 4.44 < 4.5",
+    "--destructive sur --destructive/25 (carte) 4.07 < 4.5",
+    "--destructive sur --destructive/20 (--card) 4.44 < 4.5",
+    "--destructive sur --destructive/20 (--background) 4.44 < 4.5",
+    /*
+     * Un champ en sombre est rempli du filet des champs du DSFR (#cecece) à 30 % : l'indication
+     * (#929292) y tombe, et le texte sur le survol à 50 % d'un bouton contour ou d'une liste.
+     */
+    "--muted-foreground sur --input/30 (carte) 2.71 < 4.5",
+    "--foreground sur --input/50 (carte) 3.06 < 4.5",
+  ],
+};
 
 describe("default look tokens", () => {
   test("every color dark mode sets, light mode sets too", () => {
@@ -237,7 +278,7 @@ describe("default look tokens", () => {
       TEXT,
     );
     // Le bouton destructif : son texte sur sa teinte, posée sur la carte, au repos puis au survol.
-    const tints = name === "dark" ? [0.2, 0.25] : [0.1, 0.2];
+    const tints = isDark(name) ? [0.2, 0.25] : [0.1, 0.2];
     const destructive = hex(tokens, "--destructive");
     for (const tint of tints) {
       check(
@@ -277,7 +318,7 @@ describe("default look tokens", () => {
      * survol d'un bouton contour ou d'une liste) et l'interrupteur éteint de `dark:bg-input/80`.
      * Le texte et l'indication y restent lisibles, et l'interrupteur se détache de la carte.
      */
-    if (name === "dark") {
+    if (isDark(name)) {
       const input = hex(tokens, "--input");
       const card = hex(tokens, "--card");
       for (const [fg, tint] of [
@@ -299,7 +340,7 @@ describe("default look tokens", () => {
         NON_TEXT,
       );
     }
-    expect(failures).toEqual([]);
+    expect(failures).toEqual(SHORTFALLS[name] ?? []);
   });
 
   /*

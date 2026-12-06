@@ -3,7 +3,6 @@ import type { WhatIfVocabulary } from "@openbot/shared/what-if";
 import type { Hono as HonoApp, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { serveStatic } from "hono/bun";
 import type { AccueilService } from "./accueil/propositions";
 import { accueilRoutes } from "./accueil/routes";
 import { createCapabilityChangeRoutes } from "./admin/capability-translate";
@@ -30,6 +29,7 @@ import {
 import type { BotAccessCheck } from "./agents/profile-policy";
 import type { AgentProfileStore } from "./agents/profile-store";
 import { createAgentRoutes } from "./agents/routes";
+import { mountBuiltApp } from "./app-theme";
 import type { ApprentissageConfig } from "./apprentissage/config";
 import {
   type CompetenceDuMenu,
@@ -2329,29 +2329,12 @@ export function createApp(
    *
    * Absent in development: Vite serves the app and proxies `/api` here, so `APP_DIST_DIR` is unset
    * and none of this mounts.
+   *
+   * Escouade (#3) : avec `OPENBOT_THEME=dsfr`, la page part avec le thème DSFR posé sur `<html>` ;
+   * sans la variable, elle part du disque telle quelle (app-theme.ts).
    */
   if (config.appDistDir) {
-    const root = config.appDistDir;
-    app.use("/*", serveStatic({ root }));
-    /*
-     * A single-page app owns its routing, so a path with no file behind it is not missing: it is a
-     * route the browser resolves once index.html has loaded. Without this, every deep link and every
-     * refresh away from `/` is a 404, which is the classic way this deployment shape breaks.
-     *
-     * Written out rather than a second `serveStatic`, whose `path` option is resolved relative to the
-     * working directory and silently matches nothing when handed the absolute root used above.
-     *
-     * `/api` is excluded so an unmatched API route still answers as one. Returning the app's HTML to
-     * a fetch that expected JSON is the failure that gets read as "the API returned HTML".
-     */
-    app.get("*", async (context) => {
-      if (context.req.path.startsWith("/api")) return context.notFound();
-      const index = Bun.file(`${root}/index.html`);
-      if (!(await index.exists())) return context.notFound();
-      return new Response(index, {
-        headers: { "content-type": "text/html; charset=utf-8" },
-      });
-    });
+    mountBuiltApp(app, { root: config.appDistDir, theme: config.theme });
   }
 
   return app;
