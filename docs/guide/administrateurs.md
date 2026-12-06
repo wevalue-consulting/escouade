@@ -1390,6 +1390,16 @@ le collègue IA peut la raccourcir. Sans invités, rien ne part chez personne : 
 texte long, comme ailleurs. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
 (message, événement, fichier, destinataires), jamais leur contenu.
 
+Ce qu'un tiers a écrit arrive au modèle dans l'enveloppe des contenus extérieurs, sans les
+caractères invisibles qui peuvent y cacher une consigne, comme le texte d'un PDF et un courriel de la
+messagerie IMAP (#328). Cela vaut pour un courriel (sujet, aperçu, texte, noms et adresses, noms des
+pièces jointes), une invitation (titre, lieu, organisateur, participants) et un fichier (son nom,
+celui d'un dossier, son texte). Le texte d'un courriel est nettoyé après sa conversion du HTML par
+Microsoft. Chaque champ d'une ligne y tient sur une ligne : une fin de ligne devient une espace.
+Le lien vers Outlook ou SharePoint qu'Escouade écrit sur un sujet ou un nom de fichier mène toujours
+à son message, à son événement ou à son fichier : un sujet piégé ne peut plus l'envoyer ailleurs.
+Il en va de même pour les liens de Docs, de Fichiers et de Google Drive.
+
 **Le compte rendu au retour du consentement (Docs, Fichiers, Google Drive, Notion).** Avant de
 ranger le jeton, Escouade demande au fournisseur à qui est le compte, et le compare à l'adresse de la
 personne dans Escouade, sans tenir compte de la casse : Docs et Fichiers par `users/me/` (que

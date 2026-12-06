@@ -226,7 +226,8 @@ const INVISIBLE_FORMAT = /(?![\u00AD\u200C\u200D])\p{Cf}/gu;
  * suite d'une lettre, ce qu'une table ToUnicode peut écrire. Ils ne se voient pas à l'écran, et le
  * modèle les lit : des étiquettes (U+E0000 à U+E007F) écrivent une consigne invisible en toutes
  * lettres, des forçages et des isolats de direction font lire autre chose que ce qu'une personne
- * voit. Le nom d'une pièce jointe et les résultats de SearXNG en sont nettoyés de même. Restent le
+ * voit. Le nom d'une pièce jointe et les résultats de SearXNG en sont nettoyés de même, et ce que
+ * lisent les connecteurs de messagerie (IMAP #298, Microsoft 365 #328) passe par ici. Restent le
  * trait d'union conditionnel et les liants (ZWJ, ZWNJ), dont certaines écritures ont besoin.
  *
  * L'ORDRE COMPTE : les demi-paires deviennent U+FFFD AVANT le retrait. Retirer un caractère de

@@ -18,7 +18,21 @@ export type FakeMessage = {
   subject: string;
   from: string;
   to: string[];
+  /** Escouade (#328) : des adresses en copie. */
+  cc?: string[];
+  /**
+   * Escouade (#328) : le nom affiché de chaque adresse (expéditeur, destinataires, copie). Sans
+   * nom, Graph rend l'adresse comme nom, et le faux Graph aussi.
+   */
+  names?: Record<string, string>;
   body: string;
+  /**
+   * Escouade (#328) : `html` pour un corps écrit en HTML. Le faux Graph le rend en texte quand la
+   * requête le demande (`Prefer: outlook.body-content-type="text"`), comme Graph, et tel quel sinon.
+   */
+  bodyType?: "html";
+  /** Escouade (#328) : l'aperçu que Graph donne. Par défaut, le début du texte du corps. */
+  preview?: string;
   receivedDateTime: string;
   folderId: string;
   attachments?: { name: string; contentType: string; size: number }[];
@@ -31,7 +45,37 @@ export type FakeEvent = {
   end: string;
   showAs?: string;
   attendees?: string[];
+  /** Escouade (#328) : le nom affiché de chaque adresse (organisateur, participants). */
+  names?: Record<string, string>;
+  location?: string;
+  organizer?: string;
+  /** Le texte de l'invitation, rendu seulement quand `$select` le demande, comme Graph. */
+  body?: string;
 };
+
+/**
+ * Le texte qu'un HTML donne, à la façon de Graph (`Prefer: outlook.body-content-type="text"`) : les
+ * balises partent, un paragraphe ou un saut de ligne en fait une, et les entités sont décodées.
+ * C'est cette conversion qui fait d'une entité (`&#xE0049;`) un caractère : nettoyer le HTML brut ne
+ * suffirait pas (#328).
+ */
+export function fakeHtmlToText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>|<\/p>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) =>
+      String.fromCodePoint(Number.parseInt(hex, 16)),
+    )
+    .replace(/&#(\d+);/g, (_, decimal: string) =>
+      String.fromCodePoint(Number.parseInt(decimal, 10)),
+    )
+    .replace(/&nbsp;/g, "\u00A0")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .trim();
+}
 
 export type FakeFile = {
   driveId: string;
@@ -173,34 +217,57 @@ export function startFakeMicrosoft(input: {
     },
   });
 
-  const recipient = (address: string) => ({
-    emailAddress: { address, name: address },
+  const recipient = (address: string, names?: Record<string, string>) => ({
+    emailAddress: { address, name: names?.[address] ?? address },
   });
-  const asMessage = (message: FakeMessage, full: boolean) => ({
+  /** Le texte du corps, tel que Graph le tire d'un HTML. */
+  const bodyText = (message: FakeMessage) =>
+    message.bodyType === "html" ? fakeHtmlToText(message.body) : message.body;
+  /** Le corps, en texte si la requête le demande, en HTML sinon, comme Graph. */
+  const asBody = (message: FakeMessage, prefer: string | null) =>
+    message.bodyType === "html" && prefer !== 'outlook.body-content-type="text"'
+      ? { contentType: "html", content: message.body }
+      : { contentType: "text", content: bodyText(message) };
+  const asMessage = (
+    message: FakeMessage,
+    full: boolean,
+    prefer: string | null = null,
+  ) => ({
     id: message.id,
     subject: message.subject,
-    from: recipient(message.from),
+    from: recipient(message.from, message.names),
     receivedDateTime: message.receivedDateTime,
     hasAttachments: (message.attachments ?? []).length > 0,
-    bodyPreview: message.body.slice(0, 40),
+    bodyPreview: message.preview ?? bodyText(message).slice(0, 40),
     webLink: `https://outlook.example.test/mail/${message.id}`,
     parentFolderId: message.folderId,
     ...(full
       ? {
-          toRecipients: message.to.map(recipient),
-          ccRecipients: [],
-          body: { contentType: "text", content: message.body },
+          toRecipients: message.to.map((to) => recipient(to, message.names)),
+          ccRecipients: (message.cc ?? []).map((cc) =>
+            recipient(cc, message.names),
+          ),
+          body: asBody(message, prefer),
         }
       : {}),
   });
-  const asEvent = (event: FakeEvent) => ({
+  const asEvent = (event: FakeEvent, select: string[] | null) => ({
     id: event.id,
     subject: event.subject,
     start: { dateTime: event.start, timeZone: "UTC" },
     end: { dateTime: event.end, timeZone: "UTC" },
     showAs: event.showAs ?? "busy",
     isCancelled: false,
-    attendees: (event.attendees ?? []).map(recipient),
+    attendees: (event.attendees ?? []).map((address) =>
+      recipient(address, event.names),
+    ),
+    ...(event.location ? { location: { displayName: event.location } } : {}),
+    ...(event.organizer
+      ? { organizer: recipient(event.organizer, event.names) }
+      : {}),
+    ...(event.body !== undefined && (select === null || select.includes("body"))
+      ? { body: { contentType: "text", content: event.body } }
+      : {}),
     webLink: `https://outlook.example.test/calendar/${event.id}`,
   });
   const at = (value: string) =>
@@ -268,7 +335,9 @@ export function startFakeMicrosoft(input: {
         const message = mailbox.messages.find(
           (m) => m.id === decodeURIComponent(match?.[1] ?? ""),
         );
-        return message ? json(200, asMessage(message, true)) : notFound();
+        return message
+          ? json(200, asMessage(message, true, request.headers.get("prefer")))
+          : notFound();
       }
       match = path.match(/^\/me\/messages\/([^/]+)\/attachments$/);
       if (request.method === "GET" && match) {
@@ -306,10 +375,11 @@ export function startFakeMicrosoft(input: {
       if (request.method === "GET" && path === "/me/calendarView") {
         const from = at(url.searchParams.get("startDateTime") ?? "");
         const to = at(url.searchParams.get("endDateTime") ?? "");
+        const select = url.searchParams.get("$select")?.split(",") ?? null;
         return json(200, {
           value: mailbox.events
             .filter((event) => at(event.start) < to && at(event.end) > from)
-            .map(asEvent),
+            .map((event) => asEvent(event, select)),
         });
       }
       if (request.method === "POST" && path === "/me/calendar/getSchedule") {

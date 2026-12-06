@@ -1047,6 +1047,33 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Le bloc `thinking` n'est toujours pas renvoyé au modèle (décision de la PR 276, gardée) : la
     requête qui suit un appel d'outil de GLM 5.4 a été mesurée contre un faux fournisseur, voir le
     guide des administrateurs.
+- **Microsoft 365 : les courriels, invitations et fichiers arrivent au modèle sans caractère
+  invisible** (#328, suite de #298 et #310 pour la messagerie IMAP). Le connecteur est en service :
+  ce qu'un tiers y écrit passe désormais par le nettoyage du texte des PDF (`cleanText`, #111),
+  avant l'enveloppe des contenus extérieurs. Les étiquettes Unicode (U+E0000 à U+E007F), les
+  forçages de direction (U+202E) et les autres caractères de format invisibles partent ; les
+  demi-paires isolées deviennent U+FFFD avant.
+  - **Courriels** (`list_recent_mail`, `search_mail`, `read_mail`) : le sujet, l'aperçu, le corps
+    (le texte que Graph tire du HTML, nettoyé après cette conversion), les noms et les adresses, le
+    nom et le type des pièces jointes. L'aperçu coupé ne laisse plus de demi-paire.
+  - **Agenda** (`list_events`) : le titre, le lieu, l'organisateur et les participants.
+  - **Fichiers** (`search_files`, `read_file`) : les noms de fichiers et de dossiers, et le texte
+    d'un fichier texte. Le nom d'un fichier repose sur `cleanText` au lieu de sa règle à part : il
+    garde le trait d'union conditionnel et les liants, comme un texte.
+  - **Une ligne par champ** : dans le sujet, l'aperçu, les noms, les adresses, le titre, le lieu et
+    les noms de fichiers, chaque fin de ligne devient une espace (CR, LF, CRLF, NEL, U+2028,
+    U+2029). C'est `surUneLigne`, la règle de la messagerie IMAP (#310), reprise sans être
+    recopiée.
+  - **Les liens ne se détournent plus** (revue de la PR 332). Un sujet, un titre ou un nom de
+    fichier est le texte d'un lien Markdown vers Outlook ou SharePoint. Une barre oblique inverse,
+    un accent grave ou un `<` permettaient au tiers de faire mener ce lien à une adresse écrite plus
+    loin dans la ligne, par exemple dans le nom de l'expéditeur. Ils sont échappés, avec les
+    crochets, par une fonction partagée (`markdownLinkText`). Docs, Fichiers et Google Drive
+    écrivent leurs liens par la même fonction : un crochet y est échappé au lieu de devenir une
+    espace. Vérifié par l'analyseur Markdown de l'interface.
+  - Un champ vidé par le nettoyage se dit comme une absence. Ni les limites, ni les permissions, ni
+    les outils ne changent. Vérifié contre le faux Graph, avec un courriel, une invitation et des
+    fichiers piégés.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

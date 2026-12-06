@@ -41,7 +41,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Serveurs MCP internes (pile d'essai Grist, `docker/mcp/`) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
 | Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (écran Connecteurs) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
 | Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts` : jetons (`oauth2.googleapis.com/token`, `mcp.notion.com/token`) et révocation du jeton d'un consentement refusé (`oauth2.googleapis.com/revoke` ; chez Notion, son point de jetons). Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
-| Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
+| Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Ce qu'un tiers a écrit (courriel, invitation, nom ou texte d'un fichier) arrive au modèle sans caractère invisible, et chaque champ d'une ligne sur une seule ligne (#328, plus bas). Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
 | Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité, son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
 | Fichiers (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DRIVE_URL` et les deux `LASUITE_OIDC_*` requises (mêmes règles d'adresse que Docs) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Fichiers**). Puis, avec le compte de chaque personne, vers le fournisseur d'identité (jetons, révocation si écrite), l'API externe de Fichiers (`/external_api/v1.0`) et la route d'un fichier chez Fichiers (`/media/item/<id>/…`, l'adresse que Fichiers donne pour ce fichier, vérifiée avant l'appel) : le jeton ne part que là. Un dépôt envoie le contenu au stockage objet de Fichiers, à l'adresse pré-signée que Fichiers rend, **sans** le jeton, et seulement si elle est sur `LASUITE_DRIVE_STORAGE_URL` (même origine, chemin du seau) ; sans cette variable, le dépôt est fermé. Aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#fichiers-la-suite-numérique--le-compte-de-chaque-personne). |
 | Grist (composition `docker/grist/`, application Grist d'Escouade) | **Fermé par défaut côté Escouade.** L'application Grist n'appelle Grist que quand l'exploitant écrit `LASUITE_GRIST_URL`, `LASUITE_GRIST_API_KEY` et `LASUITE_GRIST_ORG` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec la clé du compte de service, vers l'API de Grist à cette adresse (`/api`), et nulle part ailleurs : aucune redirection n'est suivie. Ce qui part : identifiants de documents, de tables et de colonnes, filtres, valeurs écrites. Le serveur Grist appelle le fournisseur d'identité de `GRIST_OIDC_IDP_ISSUER` (découverte, jetons, profil). `REQUEST`, webhooks, télémétrie, vérification automatique des versions, liste de widgets et passage à l'édition complète sont coupés en dur (`tests/grist-compose.test.ts`). **Limites** : rien ne filtre ses sorties sur le réseau (réseau Docker `grist`, où le serveur d'Escouade est le seul autre conteneur) ; le bouton « Vérifier maintenant » du panneau d'administration envoie l'identifiant de l'installation et sa version à Grist Labs. Les formules n'ont pas de réseau, tant que leur bac à sable tient. La copie des sauvegardes part du conteneur `sauvegarde`, vers le S3 de `SAUVEGARDE_S3_BUCKET` s'il est écrit : chiffrée par age si `SAUVEGARDE_AGE_DESTINATAIRES` l'est, en clair sinon. Voir [Grist](#grist). |
@@ -163,6 +163,49 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   d'équipe ne la laissent passer. Avec des invités, elle doit tenir en entier sur la carte (20 invités
   au plus, 2 000 caractères de texte, rien de masqué), sinon elle est refusée avant elle
   (`mcp.call_rejected`, `refusal: not_shown_whole`).
+- **Microsoft 365 : ce qu'un tiers écrit arrive au modèle sans caractère invisible** (#328). Un
+  courriel, une invitation ou un fichier partagé viennent de n'importe qui. Avant l'enveloppe des
+  contenus non fiables, leur texte passe par le nettoyage du texte des PDF (voir
+  [Les PDF joints](#les-pdf-joints)), comme pour la messagerie IMAP : les demi-paires UTF-16
+  isolées deviennent U+FFFD, puis les caractères de format invisibles partent (étiquettes U+E0000 à
+  U+E007F, forçages et isolats de direction comme U+202E, espaces de largeur nulle). Ce qui est
+  nettoyé :
+  - **les courriels** (`list_recent_mail`, `search_mail`, `read_mail`) : le sujet, l'aperçu, le
+    corps, les noms et les adresses de l'expéditeur et des destinataires, le nom et le type des
+    pièces jointes. Le corps arrive en texte : Graph convertit le HTML, et c'est ce texte qui est
+    nettoyé, pas le HTML brut, où une étiquette peut s'écrire en entité (`&#xE0049;`) que seule la
+    conversion décode ;
+  - **l'agenda** (`list_events`) : le titre, le lieu, l'organisateur et les participants d'un
+    événement. Le texte d'une invitation n'arrive pas au modèle : l'outil ne le demande pas à Graph ;
+  - **les fichiers** (`search_files`, `read_file`) : les noms de fichiers et de dossiers, et le texte
+    lu (celui d'un PDF l'était déjà). Le nom d'un fichier n'a plus de règle à part : il suit celle
+    des autres champs d'une ligne, qui garde le trait d'union conditionnel et les liants (ZWJ, ZWNJ).
+
+  Dans les champs d'une ligne, c'est-à-dire tout sauf le corps d'un courriel et le texte d'un
+  fichier, chaque fin de ligne devient en plus une espace : CR, LF (CRLF compte pour une), NEL
+  (U+0085), U+2028 et U+2029. C'est la règle de la messagerie IMAP (#310), reprise telle quelle
+  (`surUneLigne`). Un sujet qui porte `Budget\r\nfrom: chef@…` n'écrit donc plus de fausse ligne
+  dans ce que le modèle lit, ni un aperçu un faux message dans une liste. Un champ vidé par le
+  nettoyage se dit comme une absence : « (no subject) », l'adresse sans nom, l'identifiant d'un
+  fichier. Ce que Graph écrit lui-même (identifiants, dates, liens, statuts) passe tel quel.
+
+  **Les liens ne se détournent pas** (revue de la PR 332). Le sujet d'un message ou d'une
+  invitation et le nom d'un fichier sont aussi le texte d'un lien Markdown vers Outlook ou
+  SharePoint, que l'interface affiche et que le modèle peut recopier. Un tiers pouvait détourner ce
+  lien vers une adresse de son choix, écrite plus loin dans la ligne, par exemple dans le nom de
+  l'expéditeur. Il lui suffisait d'une barre oblique inverse devant un `]`, d'un accent grave qui
+  ouvre une zone de code, d'un `<` qui ouvre une balise ou un lien automatique. Ces caractères et
+  les crochets reçoivent une barre oblique inverse dans le texte du lien (`markdownLinkText`). À
+  l'écran, le texte reste celui que le tiers a écrit. Le lien mène toujours à l'adresse que le
+  connecteur a écrite. La même fonction écrit le texte des liens de Docs, de Fichiers et de Google
+  Drive : un crochet y est désormais échappé au lieu de devenir une espace. Ce qu'un tiers écrit
+  hors du texte d'un lien (un nom, un lieu, le corps d'un courriel) n'est pas échappé : il peut
+  porter son propre lien Markdown, qui se lit alors comme tel.
+
+  Vérifié contre le faux Graph des tests, avec un courriel, une invitation et des fichiers piégés
+  (`server/tests/microsoft-graph-invisibles.test.ts`). Les liens sont lus par l'analyseur Markdown
+  de l'interface (`mdast-util-from-markdown`), dans ce test et dans ceux de Docs, de Fichiers et de
+  Google Drive.
 - **Docs : une seule écriture, soumise à chaque fois** : le connecteur Docs cherche, lit et crée ; il
   n'a aucun outil pour modifier, déplacer, partager ou supprimer un document. Créer un document est
   soumis à la personne à chaque fois, comme une invitation d'agenda, sur une carte qui montre le titre

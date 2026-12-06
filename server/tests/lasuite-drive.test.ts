@@ -14,6 +14,7 @@ import {
 } from "../src/plugins/lasuite-drive";
 import { buildPdf } from "./fixtures/pdf";
 import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
+import { liensWeb, PIEGES_DE_LIEN } from "./support/liens-markdown";
 
 /**
  * Escouade (#76) : le serveur d'outils Fichiers (Drive), contre un faux Fichiers et un faux stockage
@@ -34,6 +35,9 @@ const ALICE_SHEET = "aaaaaaaa-5555-4555-8555-aaaaaaaaaaaa";
 const ALICE_PENDING = "aaaaaaaa-6666-4666-8666-aaaaaaaaaaaa";
 const SHARED_READ_ONLY = "cccccccc-1111-4111-8111-cccccccccccc";
 const BRUNO_NOTE = "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb";
+/** Revue de la PR 332 : deux fichiers de Dora aux noms qui tentent de détourner leur lien. */
+const DORA_AUTOMATIQUE = "dddddddd-1111-4111-8111-dddddddddddd";
+const DORA_BARRE = "dddddddd-2222-4222-8222-dddddddddddd";
 const ALICE_BIG_PDF = "aaaaaaaa-7777-4777-8777-aaaaaaaaaaaa";
 const ALICE_ODD_TEXT = "aaaaaaaa-8888-4888-8888-aaaaaaaaaaaa";
 const ALICE_ODD_FOLDER = "aaaaaaaa-9999-4999-8999-aaaaaaaaaaaa";
@@ -118,6 +122,24 @@ const fake = startFakeLaSuiteDrive({
       content: "Planning des congés.",
       readers: ["bruno"],
       editors: ["bruno"],
+    },
+    {
+      id: DORA_AUTOMATIQUE,
+      title: PIEGES_DE_LIEN.automatique.texte,
+      type: "file",
+      content: "Un lien piégé.",
+      mimetype: "text/plain",
+      readers: ["dora"],
+      editors: ["dora"],
+    },
+    {
+      id: DORA_BARRE,
+      title: PIEGES_DE_LIEN.barre.texte,
+      type: "file",
+      content: "Un lien piégé.",
+      mimetype: "text/plain",
+      readers: ["dora"],
+      editors: ["dora"],
     },
   ],
 });
@@ -829,5 +851,30 @@ describe("avant la carte de validation", () => {
     expect(
       await refusalBeforeApproval("read_file", {}, ENVIRONMENT),
     ).toBeNull();
+  });
+});
+
+describe("un nom ne détourne pas le lien du fichier (revue de la PR 332)", () => {
+  test("chaque lien de la liste mène au fichier et montre son nom", async () => {
+    const dora = {
+      url: fake.driveApiUrl,
+      token: fake.issueAccessToken("dora"),
+      actorId: "dora",
+    };
+    const lien = (id: string) =>
+      `${fake.driveOrigin}/explorer/items/files/${id}/`;
+    const parAdresse = (a: { url: string }, b: { url: string }) =>
+      a.url.localeCompare(b.url);
+    const result = await callTool(dora, "list_files", {}, ENVIRONMENT);
+    expect(result.isError).toBe(false);
+    expect(liensWeb(result.text).sort(parAdresse)).toEqual(
+      [
+        {
+          url: lien(DORA_AUTOMATIQUE),
+          texte: PIEGES_DE_LIEN.automatique.texte,
+        },
+        { url: lien(DORA_BARRE), texte: PIEGES_DE_LIEN.barre.texte },
+      ].sort(parAdresse),
+    );
   });
 });

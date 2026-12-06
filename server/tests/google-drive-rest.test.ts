@@ -8,6 +8,7 @@ import {
   callTool as mcpCallTool,
 } from "../src/plugins/mcp";
 import { transportFor } from "../src/plugins/transport";
+import { liensWeb, PIEGES_DE_LIEN } from "./support/liens-markdown";
 
 /**
  * The Drive REST adapter, asserted without Google.
@@ -713,5 +714,40 @@ describe("a file in a shared drive is reached like one in My Drive", () => {
         "true",
       );
     }
+  });
+});
+
+describe("a link the adapter writes cannot be redirected (Escouade, review of PR 332)", () => {
+  test("a file name that closes the link early or nests one still links to the file, and shows its name", async () => {
+    stubFetch({
+      files: [
+        {
+          id: "lien1",
+          name: PIEGES_DE_LIEN.barre.texte,
+          mimeType: "text/plain",
+          webViewLink: "https://drive.google.com/file/d/lien1",
+        },
+        {
+          id: "lien2",
+          name: PIEGES_DE_LIEN.automatique.texte,
+          mimeType: "text/plain",
+          webViewLink: "https://drive.google.com/file/d/lien2",
+        },
+      ],
+    });
+    const result = await callTool(connection, "search_files", {
+      query: "lien",
+    });
+    expect(result.isError).toBe(false);
+    expect(liensWeb(result.text)).toEqual([
+      {
+        url: "https://drive.google.com/file/d/lien1",
+        texte: PIEGES_DE_LIEN.barre.texte,
+      },
+      {
+        url: "https://drive.google.com/file/d/lien2",
+        texte: PIEGES_DE_LIEN.automatique.texte,
+      },
+    ]);
   });
 });

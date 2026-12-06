@@ -8,7 +8,9 @@
  *  - un refus de lecture n'est jamais relancé comme une panne passagère, quoi que dise le nom du
  *    fichier qu'il porte ;
  *  - `read_file` ne lit aucun PDF sans la personne pour qui il lit ;
- *  - le nom d'un fichier OneDrive ou SharePoint arrive au modèle sans caractère de format.
+ *  - le nom d'un fichier OneDrive ou SharePoint arrive au modèle sans caractère de format. Depuis
+ *    #328, il passe par `surUneLigne`, donc par `cleanText` : l'ordre (demi-paires d'abord) est
+ *    celui de `cleanText`, et son mutant fait aussi tourner la suite de `read_file`.
  *
  *   cd server && bun scripts/mutants-lecture-pdf.ts        # tous
  *   cd server && bun scripts/mutants-lecture-pdf.ts 2 5    # les numéros donnés
@@ -46,7 +48,7 @@ const MUTANTS: Mutant[] = [
     file: PDF_TEXT,
     from: '      .toWellFormed()\n      .replace(INVISIBLE_FORMAT, "")\n',
     to: '      .replace(INVISIBLE_FORMAT, "")\n      .toWellFormed()\n',
-    suites: [PDF_TEXT_SUITE],
+    suites: [PDF_TEXT_SUITE, GRAPH_PDF_SUITE],
   },
   {
     name: "le trait d'union conditionnel et les liants partent avec les autres",
@@ -121,19 +123,11 @@ const MUTANTS: Mutant[] = [
     suites: [GRAPH_PDF_SUITE],
   },
   {
-    name: "le nom d'un fichier garde ses caractères de format",
+    name: "le nom d'un fichier ne passe plus par la règle d'une ligne, et garde ses caractères de format",
     group: "format",
     file: GRAPH,
-    from: '      .toWellFormed()\n      .replace(/\\p{Cf}+/gu, "");',
-    to: "      .toWellFormed();",
-    suites: [GRAPH_PDF_SUITE],
-  },
-  {
-    name: "le nom d'un fichier perd ses caractères de format avant que ses demi-paires deviennent U+FFFD",
-    group: "format",
-    file: GRAPH,
-    from: '      .toWellFormed()\n      .replace(/\\p{Cf}+/gu, "");',
-    to: '      .replace(/\\p{Cf}+/gu, "")\n      .toWellFormed();',
+    from: "const name = cleanField(file?.name) || String(args.itemId);",
+    to: "const name = file?.name || String(args.itemId);",
     suites: [GRAPH_PDF_SUITE],
   },
 ];
