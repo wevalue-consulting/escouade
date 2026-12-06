@@ -22,8 +22,9 @@ import { transientFailure } from "./transient";
 const LIST_TIMEOUT_MS = 15_000;
 const CALL_TIMEOUT_MS = 60_000;
 /**
- * Escouade (#74) : la lecture du compte au retour d'un consentement. La personne attend sur la
- * redirection : un serveur muet la retient moins longtemps qu'un appel d'outil.
+ * Escouade (#74) : l'appel de l'outil qui lit le compte au retour d'un consentement. La personne
+ * attend sur la redirection : un serveur muet la retient moins longtemps qu'un appel d'outil
+ * ordinaire. La poignée de main (`initialize`) garde le délai du client MCP, comme partout ici.
  */
 const ACCOUNT_TIMEOUT_MS = 15_000;
 
@@ -573,7 +574,9 @@ export async function callTool(
  * ne va à un modèle ni au registre.
  *
  * Par la même porte que les appels d'outils ({@link withClient}) : l'adresse du catalogue, aucun
- * nouvel hôte, un client ouvert puis fermé, et un délai plus court ({@link ACCOUNT_TIMEOUT_MS}).
+ * nouvel hôte, un client ouvert puis fermé, et un délai plus court pour l'appel de l'outil
+ * ({@link ACCOUNT_TIMEOUT_MS}). Comme pour tout appel MCP, une redirection de ce serveur est suivie
+ * par le client ; Docs et Google Drive, eux, n'en suivent aucune pour cette lecture.
  */
 export async function accountOfTool(
   connection: { url: string; token: string },
