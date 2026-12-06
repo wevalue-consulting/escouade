@@ -425,8 +425,21 @@ Les modèles de Mistral qui raisonnent (`mistral-large-4-0` raisonne toujours) n
 à fait comme OpenAI : leur réponse arrive en blocs, le raisonnement d'abord, puis le texte. Le serveur
 d'Escouade ramène ces réponses à la forme d'OpenAI dès leur arrivée, pour les collègues IA intégrés
 comme pour les titres des conversations, le résumé vocal, le routage, la relecture des actions et le
-choix des outils. Le raisonnement n'est pas affiché : la personne lit la réponse, et les appels
-d'outil se font comme avec n'importe quel modèle.
+choix des outils. Les appels d'outil se font comme avec n'importe quel modèle.
+
+**Le raisonnement s'affiche** dans les conversations des collègues IA intégrés (#109) : pendant qu'il
+arrive, puis replié en une ligne « Raisonnement » que la personne peut rouvrir. En flux, le serveur
+met le texte des blocs `thinking` dans le champ `reasoning_content` de chaque morceau, le champ
+qu'utilisent DeepSeek et vLLM, et le rend au collègue IA comme son raisonnement. Les titres, le
+résumé vocal, le routage et les autres appels directs ne le lisent jamais. Ce qui en découle :
+
+- `mistral-large-4-0` et `zai-glm-5-4` envoient leur raisonnement sans réglage. `mistral-medium-3-5`,
+  `mistral-small-2603` et `deepseek-v4-1-flash-1017` n'en envoient que si la requête porte un
+  `reasoning_effort` (relevé du 2026-12-04) ;
+- un autre hôte compatible OpenAI qui envoie lui-même `reasoning_content` (vLLM, DeepSeek) voit aussi
+  son raisonnement affiché. Le champ `reasoning` d'OpenRouter n'est pas lu ;
+- le raisonnement est enregistré avec la conversation, dans la base, comme la réponse. Il n'est pas
+  renvoyé au modèle aux tours suivants.
 
 Seules les réponses de `/chat/completions` à l'adresse de `OPENAI_BASE_URL` sont touchées, dans le
 processus du serveur. Une réponse au format d'OpenAI (OpenAI, OpenRouter, Albert) passe telle quelle.

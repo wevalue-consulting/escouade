@@ -512,6 +512,24 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Limite : un « Régénérer » parti d'une conversation que le serveur n'avait pas relue en base ne
     coupe rien, et garde l'ancienne réponse, suivie de la nouvelle. L'app ne propose pas
     « Régénérer » ; un autre client AG-UI le peut.
+- **Conversations : le raisonnement des modèles servis par Mistral s'affiche** (#109, suite de #52).
+  Avec Mistral en direct, `mistral-large-4-0` et `zai-glm-5-4` raisonnaient en blocs `thinking`
+  que la normalisation retirait : la personne ne voyait que « Réflexion… », parfois plus d'une
+  minute. Désormais :
+  - En flux, la normalisation (`server/src/chat-completions-content.ts`) met le texte des blocs
+    `thinking` dans `reasoning_content`, jamais dans `content`. Hors flux, rien ne change.
+  - Une enveloppe du modèle des collègues IA intégrés sur Chat Completions
+    (`server/src/agents/chat-reasoning.ts`) relit ce champ dans chaque chunk et le rend au runtime
+    en parties `reasoning-*`, que le runtime traduit en événements AG-UI de raisonnement. Les appels
+    d'outil et la réponse ne changent pas.
+  - Le fil l'affiche pendant qu'il arrive, à la place de « Réflexion… », et le replie en une ligne
+    « Raisonnement » dès que la réponse ou un appel d'outil arrive. Il reste replié dans
+    l'historique. Un modèle qui raisonne avant chaque action en a un par étape, ce qui sépare ses
+    groupes d'étapes.
+  - Le raisonnement est enregistré avec la conversation. Il n'est pas renvoyé au modèle aux tours
+    suivants.
+  - Un hôte qui envoie lui-même `reasoning_content` (vLLM, DeepSeek) voit aussi son raisonnement
+    affiché. Les agents externes ne sont pas couverts.
 - **Recherche web : un trait d'union conditionnel ne coupe plus un mot de la requête** (#77, suite
   de #41). Avant d'envoyer une requête à SearXNG, l'outil `web_search` remplaçait chaque caractère
   invisible de format (trait d'union conditionnel, espace de largeur nulle, marque de direction) par

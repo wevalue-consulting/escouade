@@ -81,6 +81,13 @@ Rien n'est téléchargé d'ailleurs : c'est la même application, servie par vot
 Soyez précis sur le résultat attendu : le document à produire, le ton, la date limite, la personne
 concernée. Le collègue IA vous montre ce qu'il fait au fur et à mesure.
 
+**Son raisonnement**, quand le modèle l'envoie, s'affiche pendant qu'il arrive, sous « Réflexion… ».
+Il se replie en une ligne « Raisonnement » dès que la réponse ou une action commence, et reste replié
+quand vous rouvrez la conversation : cliquez dessus pour le relire. Un modèle qui raisonne avant
+chaque action en a un par étape. Le raisonnement est gardé avec la conversation, mais il n'est pas
+renvoyé au modèle aux tours suivants. Tous les modèles ne l'envoient pas : avec Mistral en direct,
+`mistral-large-4-0` et `zai-glm-5-4` l'envoient (voir le guide des administrateurs).
+
 Sa tête vous dit où il en est, dans la conversation comme dans la liste des conversations. Un
 marqueur, en bas à droite de sa tête, le dit par sa forme :
 

@@ -1,0 +1,20 @@
+data: {"id":"5e0d2b7c9a4f4c1e8d3b6a2f0e9c7d15","object":"chat.completion.chunk","created":1796383700,"model":"zai-glm-5-4","choices":[{"index":0,"delta":{"role":"assistant","content":"","index":0},"finish_reason":null}]}
+
+data: {"id":"5e0d2b7c9a4f4c1e8d3b6a2f0e9c7d15","object":"chat.completion.chunk","created":1796383700,"model":"zai-glm-5-4","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"La personne veut l'offre la moins chère."}],"closed":false}],"index":0},"finish_reason":null}]}
+
+data: {"id":"5e0d2b7c9a4f4c1e8d3b6a2f0e9c7d15","object":"chat.completion.chunk","created":1796383700,"model":"zai-glm-5-4","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":" Je compare les trois devis,"}],"closed":false}],"index":0},"finish_reason":null}]}
+
+data: {"id":"5e0d2b7c9a4f4c1e8d3b6a2f0e9c7d15","object":"chat.completion.chunk","created":1796383700,"model":"zai-glm-5-4","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":" donc j'ouvre d'abord le tableau."}],"closed":true}],"index":0},"finish_reason":null}]}
+
+data: {"id":"5e0d2b7c9a4f4c1e8d3b6a2f0e9c7d15","object":"chat.completion.chunk","created":1796383700,"model":"zai-glm-5-4","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_7f3a1c9e","type":"function","function":{"name":"computer_navigate","arguments":""}}],"index":0},"finish_reason":null}]}
+
+data: {"id":"5e0d2b7c9a4f4c1e8d3b6a2f0e9c7d15","object":"chat.completion.chunk","created":1796383700,"model":"zai-glm-5-4","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"url\":"}}],"index":0},"finish_reason":null}]}
+
+data: {"id":"5e0d2b7c9a4f4c1e8d3b6a2f0e9c7d15","object":"chat.completion.chunk","created":1796383700,"model":"zai-glm-5-4","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"https://devis.exemple.fr/"}}],"index":0},"finish_reason":null}]}
+
+data: {"id":"5e0d2b7c9a4f4c1e8d3b6a2f0e9c7d15","object":"chat.completion.chunk","created":1796383700,"model":"zai-glm-5-4","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"tableau\"}"}}],"index":0},"finish_reason":null}]}
+
+data: {"id":"5e0d2b7c9a4f4c1e8d3b6a2f0e9c7d15","object":"chat.completion.chunk","created":1796383700,"model":"zai-glm-5-4","choices":[{"index":0,"delta":{"content":"","index":0},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":2210,"total_tokens":2398,"completion_tokens":188,"completion_tokens_details":{"reasoning_tokens":142}}}
+
+data: [DONE]
+
