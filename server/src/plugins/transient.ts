@@ -114,11 +114,17 @@ export function transientFailure(error: unknown): boolean {
  * Whether an app's own error answer says "not now": an MCP server that answers a rate limit or an
  * upstream outage as an `isError` result rather than as an HTTP status. Read only on an error answer,
  * so a document that happens to mention a 503 is never taken for one.
+ *
+ * Escouade (#111) : une réponse marquée `definitive` n'est jamais une panne passagère, quoi que dise
+ * son texte. Un refus de lecture de PDF nomme le fichier, et un fichier nommé « timeout.pdf » était
+ * téléchargé et lu trois fois.
  */
 export function transientAnswer(answer: {
   text: string;
   isError: boolean;
+  definitive?: boolean;
 }): boolean {
+  if (answer.definitive === true) return false;
   return (
     answer.isError &&
     (PASSING_WORDS.test(answer.text) ||
@@ -150,7 +156,7 @@ function saysItWasTried(error: unknown, tries: number): unknown {
  * is, since the app's own words are the best account of it.
  */
 export async function withReadRetries<
-  T extends { text: string; isError: boolean },
+  T extends { text: string; isError: boolean; definitive?: boolean },
 >(
   read: () => Promise<T>,
   sleep: (milliseconds: number) => Promise<unknown> = (milliseconds) =>
