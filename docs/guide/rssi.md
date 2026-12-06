@@ -82,7 +82,12 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   base du déploiement, ni une réponse que le connecteur marque définitive (un PDF protégé, par
   exemple, même nommé « timeout.pdf »). Quand l'agent arrête le collègue IA (bouton Stop), une
   lecture n'est plus relancée : le signal du tour est lu avant chaque nouvel essai, et il abrège
-  l'attente. Le registre garde son échec.
+  l'attente. Le registre garde son échec. Depuis #379, le même signal coupe aussi l'appel en cours
+  chez Microsoft 365, Docs, Fichiers, Google Drive, les collections Albert, Grist et SearXNG : un
+  appel pas encore parti ne part pas, une lecture en cours est fermée, une écriture partie va à son
+  terme (la couper ne l'annulerait pas chez le fournisseur, et l'on ne saurait plus si elle a eu
+  lieu). Détail et limites : « Ce que coupe le bouton Stop » dans le
+  [guide des administrateurs](administrateurs.md#ce-que-coupe-le-bouton-stop).
 - **Actions sensibles** : supprimer, envoyer, partager, publier, payer, modifier des identifiants ou
   des paramètres de sécurité demandent une validation à chaque fois. Sans réglage de
   l'administrateur, la carte n'offre que « Autoriser une fois » et « Refuser » : ni « Toujours ici »,

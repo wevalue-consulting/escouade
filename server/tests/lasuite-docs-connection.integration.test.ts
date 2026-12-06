@@ -783,6 +783,36 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
     expect(await rejected("before_approval_read")).toBe(before.refused + 3);
   });
 
+  test("arrêté avec le tour (#379) : le magasin passe l'arrêt à la lecture du parent, qui ne part pas, et rien n'est soumis", async () => {
+    const before = {
+      docs: fake.requests.length,
+      created: fake.created.length,
+      refused: await rejected("before_approval_read"),
+    };
+    const continuation = inConversation("create_document", {
+      ...SUMMARY,
+      parentId: SHARED_PARENT,
+    });
+    const { error } = await settled(
+      withApprovalContext(continuation, () =>
+        store.callTool({
+          ref: `${serverId}/create_document`,
+          args: continuation.args as Record<string, unknown>,
+          botId,
+          actorId: aliceId,
+          signal: AbortSignal.abort(),
+        }),
+      ),
+    );
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect(String(error)).toContain("L'appel a été arrêté avant d'aboutir");
+    // Aucune carte, aucune lecture du parent chez Docs, rien de créé.
+    expect(await requestFor(continuation)).toBeUndefined();
+    expect(fake.requests.slice(before.docs)).toEqual([]);
+    expect(fake.created.length).toBe(before.created);
+    expect(await rejected("before_approval_read")).toBe(before.refused + 1);
+  });
+
   test("une ligne de parent écrite par le modèle n'arrive jamais sur la carte", async () => {
     const under = inConversation("create_document", {
       ...SUMMARY,

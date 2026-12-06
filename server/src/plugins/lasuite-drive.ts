@@ -14,6 +14,7 @@ import {
   surUneLigne,
 } from "../documents/pdf-text";
 import { laSuiteDriveFor } from "./catalogue";
+import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
 import { storageUrlAdmitted } from "./lasuite";
 import {
@@ -188,8 +189,17 @@ const TOOLS: readonly McpTool[] = Object.freeze([
 /**
  * `actorId` : la personne pour qui l'appel est fait, que le transport passe à chaque connecteur
  * (`plugin-store/calls.ts`). Seule la lecture des PDF s'en sert, pour sa voie dans le lecteur.
+ *
+ * `signal` : Escouade (#379), l'arrêt du tour. Il coupe chaque lecture, celle d'avant la carte et le
+ * téléchargement d'un fichier compris, jamais un dépôt une fois parti (`write`, voir `drive`) : voir
+ * `arret-des-appels.ts`.
  */
-type Connection = { url: string; token?: string; actorId?: string };
+type Connection = {
+  url: string;
+  token?: string;
+  actorId?: string;
+  signal?: AbortSignal;
+};
 type Environment = Record<string, string | undefined>;
 
 /** La liste est ce fichier : nul besoin d'un jeton pour la connaître. */
@@ -303,13 +313,16 @@ type DriveAnswer =
  * L'adresse de la connexion doit être celle de la configuration : une autre est refusée avant le
  * réseau. Les redirections ne sont pas suivies, et une réponse 3xx est une erreur : le jeton ne part
  * jamais ailleurs que chez Fichiers.
+ *
+ * Escouade (#379) : une lecture s'arrête avec le tour (`connection.signal`), corps compris. `write`,
+ * une étape d'un dépôt : elle ne reçoit que son délai, et va à son terme une fois partie.
  */
 async function drive(
   connection: Connection,
   environment: Environment,
   method: "GET" | "POST",
   path: string,
-  options: { query?: Record<string, string>; body?: object } = {},
+  options: { query?: Record<string, string>; body?: object; write?: true } = {},
 ): Promise<DriveAnswer> {
   const configuration = laSuiteDriveFor(environment);
   if (!configuration) {
@@ -351,7 +364,9 @@ async function drive(
       headers,
       ...(body !== undefined ? { body } : {}),
       redirect: "manual",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: options.write
+        ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        : delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
     });
   } catch (error) {
     return {
@@ -661,12 +676,12 @@ export async function readBeforeApproval(
       refusal:
         "folderId must be the folderId of an existing folder, from a search or a list. Nothing was asked or uploaded.",
     };
-  const read = await drive(
-    await connection(),
-    environment,
-    "GET",
-    `/items/${folderId}/`,
-  );
+  // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
+  // lecture du dossier ; arrêté, l'appel n'est soumis à personne, et rien n'est déposé.
+  const ouverte = await connection();
+  const read = await drive(ouverte, environment, "GET", `/items/${folderId}/`);
+  if (!read.ok && ouverte.signal?.aborted)
+    return { refusal: phraseAppelArrete("Fichiers") };
   if (!read.ok)
     return {
       refusal: `The folder could not be read with the person's account, so nothing was asked or uploaded: ${read.message} Check the folderId with a search or a list, or put the file at the top level.`,
@@ -747,11 +762,30 @@ export function contentUrlAdmitted(
 const CONTENT_CLOSED =
   "Drive did not serve this file's content to this deployment. Reading file contents through Drive's external API needs two settings on the Drive instance, which its administrator makes: the media_auth action in EXTERNAL_API, and a route in Drive's proxy that checks requests carrying a token with the external API. Until then, give the person the file's link.";
 
+/**
+ * Un appel d'outil. Escouade (#379) : arrêté avec le tour, il ne part pas, et une lecture en cours
+ * est coupée (`arret-des-appels.ts`). Un dépôt dont la première étape est partie va au bout des
+ * trois : arrêté entre deux, il laisserait chez Fichiers un élément inachevé.
+ */
 export async function callTool(
   connection: Connection,
   toolName: string,
   args: Record<string, unknown>,
   environment: Environment = process.env,
+): Promise<McpCallResult> {
+  return await avecArret(
+    connection.signal,
+    "Fichiers",
+    toolName !== "upload_file",
+    () => appeler(connection, toolName, args, environment),
+  );
+}
+
+async function appeler(
+  connection: Connection,
+  toolName: string,
+  args: Record<string, unknown>,
+  environment: Environment,
 ): Promise<McpCallResult> {
   if (toolName === "search_files") {
     const query = text(args.query)?.trim().slice(0, 200);
@@ -912,7 +946,8 @@ export async function callTool(
       response = await fetch(target, {
         headers: { authorization: `Bearer ${connection.token ?? ""}` },
         redirect: "manual",
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        // Escouade (#379) : le téléchargement s'arrête avec le tour, comme les lectures de l'API.
+        signal: delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
       });
     } catch (error) {
       // Escouade (#381, point 7, revue de la PR 403) : sur une ligne, borné, échappé, sans adresse
@@ -1031,13 +1066,18 @@ export async function callTool(
     }
     const bytes = new TextEncoder().encode(content);
 
-    // 1. Fichiers réserve l'élément et rend l'adresse pré-signée où envoyer le contenu.
+    /*
+     * 1. Fichiers réserve l'élément et rend l'adresse pré-signée où envoyer le contenu.
+     *
+     * Escouade (#379) : aucune des trois étapes ne prend l'arrêt du tour (`write`). Un appel arrêté
+     * avant la première ne part pas (`callTool`) ; une fois elle partie, les deux autres suivent.
+     */
     const created = await drive(
       connection,
       environment,
       "POST",
       folderId ? `/items/${folderId}/children/` : "/items/",
-      { body: { type: "file", filename, size: bytes.byteLength } },
+      { body: { type: "file", filename, size: bytes.byteLength }, write: true },
     );
     if (!created.ok) return failure(`${created.message} Nothing was uploaded.`);
     const item = created.body as { id?: unknown; policy?: unknown };
@@ -1122,7 +1162,7 @@ export async function callTool(
       environment,
       "POST",
       `/items/${id}/upload-ended/`,
-      { body: {} },
+      { body: {}, write: true },
     );
     if (!ended.ok) {
       return {

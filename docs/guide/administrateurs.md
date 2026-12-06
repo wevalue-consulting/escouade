@@ -1912,6 +1912,54 @@ joint plus une Escouade à une adresse privée. Détail, prix de ce refus, ce qu
 attendus de l'instance (dont le journal d'accès coupé) :
 [Recherche sur le web public](../web-research.md).
 
+## Ce que coupe le bouton Stop
+
+Quand l'agent arrête un collègue IA (bouton **Stop**), ou que son tour s'arrête autrement (collègue
+IA mis en pause, délai du tour dépassé), l'appel d'application en cours s'arrête avec lui (#379).
+Avant, il allait au bout de son délai, 15 ou 30 secondes par requête, et un appel en fait parfois
+plusieurs. Pour Microsoft 365, Docs, Fichiers, Google Drive, les collections Albert, Grist et
+SearXNG :
+
+- **Un appel qui n'est pas encore parti ne part pas** : rien n'est lu ni écrit chez le fournisseur.
+- **Une lecture en cours est coupée** : la connexion au fournisseur est fermée tout de suite, qu'il
+  n'ait encore rien répondu ou qu'il soit au milieu de sa réponse (un téléchargement, par exemple).
+- **Une écriture partie va à son terme**, 30 secondes au plus par requête : couper la connexion ne
+  l'annulerait pas chez le fournisseur, et l'on ne saurait plus si elle a eu lieu. Ce qui la
+  précède est coupé, et rien n'est alors écrit : les lectures de Grist avant une écriture, la
+  lecture du document parent (Docs) ou du dossier (Fichiers) avant la carte de validation, qui
+  n'est alors pas présentée. Un dépôt dans Fichiers, une fois sa première étape partie, va au bout
+  des trois. Un Stop ne laisse donc jamais une écriture à moitié faite.
+
+Le registre garde ce qui s'est passé : un appel arrêté y est inscrit en échec, avec « L'appel a été
+arrêté avant d'aboutir […] : rien n'y a été écrit » ; une écriture partie, avec son vrai résultat,
+réussi ou non (une écriture de Grist restée sans réponse dit qu'elle a peut-être eu lieu). Personne
+ne lit ces réponses dans la conversation, puisque le tour est arrêté : c'est au registre que l'on
+vérifie ce qu'a fait un collègue IA arrêté pendant une écriture.
+
+| Application | L'appel le plus long | Ce que coupe le Stop |
+|---|---|---|
+| Microsoft 365 | `read_file` : le fichier, son contenu, le téléchargement chez SharePoint (30 s chacun), puis la lecture d'un PDF | Chaque requête, téléchargement compris. Pas un brouillon ni une invitation partis (`create_draft`, `create_event`). |
+| Docs | `create_document` sous un parent : la lecture du parent avant la carte, puis la création (30 s chacune) | Les lectures, celle du parent comprise. Pas une création partie. |
+| Fichiers | `upload_file` : la lecture du dossier avant la carte, puis trois étapes (réserver, envoyer au stockage objet, terminer), 30 s chacune ; `read_file` : l'élément, le téléchargement, puis la lecture d'un PDF | Les lectures, celle du dossier et le téléchargement compris. Pas un dépôt parti. |
+| Google Drive | `read_file_content` : le fichier, sa cible s'il est un raccourci, son contenu (30 s chacun) | Tout : le connecteur ne fait que lire. |
+| Collections Albert | une recherche : le compte et la collection, la recherche, puis un document par passage (30 s par étape) | Tout : le connecteur ne fait que lire. |
+| Grist | `add_records`, `update_records` : l'organisation, le document, les tables, puis l'écriture (30 s chacun) | Les lectures, celles d'avant l'écriture comprises. Pas une écriture partie. |
+| SearXNG | une recherche (15 s) | La recherche. Arrêtée avant de partir, elle ne compte pas parmi les 60 de la minute. |
+
+**Ce que le Stop ne coupe pas encore.**
+
+- La lecture d'un PDF déjà téléchargé (Microsoft 365, Fichiers) : son attente dans la file des PDF,
+  puis 20 secondes au plus de lecture. Comme pour la messagerie, un PDF en lecture va à son terme.
+- Les lectures de Grist avant la carte (l'organisation, le document, les tables, 30 s chacune) :
+  elles vont à leur terme. Celles du moment d'écrire, elles, sont coupées.
+- Le renouvellement du jeton de la personne auprès de son fournisseur d'identité, avant l'appel.
+- Les applications branchées par un serveur MCP, Composio ou Arcade, et les routines.
+
+La messagerie suit la même règle depuis #317 (voir
+[Brancher la messagerie](#brancher-la-messagerie-imap-et-smtp)) : une demande qui attend sa place
+sort de la file, une lecture en cours est fermée, une écriture partie (un envoi, un brouillon, un
+classement) va à son terme.
+
 ## Ordinateur des collègues IA
 
 **Disponible.** `docker compose up -d agent-computer` démarre l'ordinateur partagé (navigateur,

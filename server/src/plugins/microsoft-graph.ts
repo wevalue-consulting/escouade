@@ -17,6 +17,7 @@ import {
   surUneLigne,
 } from "../documents/pdf-text";
 import { appsPage } from "../edition";
+import { avecArret, delaiOuArret } from "./arret-des-appels";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
 import {
   brouillonSansEchappement,
@@ -255,8 +256,16 @@ const TOOLS: readonly McpTool[] = Object.freeze([
 /**
  * `actorId` : la personne pour qui l'appel est fait, que le transport passe à chaque connecteur
  * (`plugin-store/calls.ts`). Seule la lecture des PDF s'en sert, pour nommer sa voie (`pdfReader`).
+ *
+ * `signal` : l'arrêt du tour (#379). Il coupe chaque requête de lecture, jamais celle qui écrit
+ * (`write`, voir `graph`) : voir `arret-des-appels.ts`.
  */
-type Connection = { url: string; token?: string; actorId?: string };
+type Connection = {
+  url: string;
+  token?: string;
+  actorId?: string;
+  signal?: AbortSignal;
+};
 
 /** La liste est ce fichier : nul besoin d'un jeton pour la connaître. */
 export const listNeedsCredential = false;
@@ -433,6 +442,10 @@ function text(value: unknown): string | null {
  *
  * Les redirections ne sont pas suivies : une réponse 3xx est rendue telle quelle à l'appelant, pour
  * que le jeton ne parte jamais vers une autre adresse que Graph.
+ *
+ * Escouade (#379) : une lecture s'arrête avec le tour (`connection.signal`), corps compris. `write`,
+ * la requête qui écrit (un brouillon, une invitation) : elle ne reçoit que son délai, et va à son
+ * terme une fois partie. Un `POST` qui lit (une recherche, des disponibilités) n'en est pas une.
  */
 async function graph(
   connection: Connection,
@@ -442,6 +455,7 @@ async function graph(
     query?: Record<string, string>;
     body?: unknown;
     prefer?: string;
+    write?: true;
   } = {},
 ): Promise<{ ok: true; response: Response } | { ok: false; message: string }> {
   if (!connection.token) {
@@ -467,7 +481,9 @@ async function graph(
         ? { body: JSON.stringify(options.body) }
         : {}),
       redirect: "manual",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: options.write
+        ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        : delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
     });
   } catch (error) {
     return {
@@ -872,7 +888,30 @@ export async function readBeforeApproval(
   return ecrits ? { args: ecrits } : null;
 }
 
+/** Les outils qui écrivent : une fois partie, leur requête va à son terme (#379). */
+const ECRITURES: ReadonlySet<string> = new Set([
+  "create_draft",
+  "create_event",
+]);
+
+/**
+ * Un appel d'outil. Escouade (#379) : arrêté avec le tour, il ne part pas, et une lecture en cours
+ * est coupée (`arret-des-appels.ts`).
+ */
 export async function callTool(
+  connection: Connection,
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<McpCallResult> {
+  return await avecArret(
+    connection.signal,
+    "Microsoft 365",
+    !ECRITURES.has(toolName),
+    () => appeler(connection, toolName, args),
+  );
+}
+
+async function appeler(
   connection: Connection,
   toolName: string,
   args: Record<string, unknown>,
@@ -989,6 +1028,7 @@ export async function callTool(
         `/me/messages/${id}/createReply`,
         {
           body: { comment: body },
+          write: true,
         },
       );
       if (!result.ok) return failure(result.message);
@@ -1031,6 +1071,7 @@ export async function callTool(
         toRecipients: to.list.map(recipient),
         ccRecipients: cc.list.map(recipient),
       },
+      write: true,
     });
     if (!result.ok) return failure(result.message);
     const draft = await json<Message>(result.response);
@@ -1194,6 +1235,7 @@ export async function callTool(
           ? { isOnlineMeeting: true, onlineMeetingProvider: "teamsForBusiness" }
           : {}),
       },
+      write: true,
     });
     if (!result.ok) return failure(result.message);
     const event = await json<Event>(result.response);
@@ -1382,7 +1424,8 @@ export async function callTool(
       try {
         response = await fetch(target, {
           redirect: "manual",
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          // Escouade (#379) : le téléchargement s'arrête avec le tour, comme les lectures à Graph.
+          signal: delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
         });
       } catch (error) {
         // Escouade (#381, point 7, revue de la PR 403) : le message du runtime, sur une ligne,
@@ -1405,10 +1448,26 @@ export async function callTool(
         identifiers,
       };
     }
-    // Le texte du fichier, nettoyé comme celui d'un PDF (`extractPdfText` le fait pour un PDF).
-    const { text: body, cut } = await readOpening(response);
+    /*
+     * Le texte du fichier, nettoyé comme celui d'un PDF (`extractPdfText` le fait pour un PDF).
+     *
+     * Escouade (#379) : un téléchargement qui s'arrête en route (l'arrêt du tour, le délai, la
+     * connexion perdue) est un constat, avec le fichier demandé pour le registre, comme pour un PDF
+     * (`pdfResult`) et comme dans Fichiers. Il levait l'erreur brute du runtime, sans identifiant.
+     */
+    let lu: { text: string; cut: boolean };
+    try {
+      lu = await readOpening(response);
+    } catch {
+      return {
+        ...refusal(
+          `Escouade n'a pas lu « ${inline} » : son téléchargement depuis Microsoft 365 n'a pas abouti.`,
+        ),
+        identifiers,
+      };
+    }
     return {
-      ...asResult(`${atLineStart}\n\n${cleanText(body)}`, cut),
+      ...asResult(`${atLineStart}\n\n${cleanText(lu.text)}`, lu.cut),
       identifiers,
     };
   }

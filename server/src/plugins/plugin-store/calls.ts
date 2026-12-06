@@ -139,7 +139,10 @@ export function callMethods(context: StoreContext) {
       threadId?: string;
       /**
        * Escouade (#317) : le signal d'abandon du tour qui fait l'appel, passé tel quel au transport,
-       * qui seul le lit (la messagerie). Il ne change ni la règle, ni la validation, ni le registre.
+       * qui seul le lit : la messagerie (#317), et depuis #379 Microsoft 365, Docs, Fichiers, Google
+       * Drive, les collections Albert, Grist et SearXNG (`arret-des-appels.ts`), lecture d'avant la
+       * carte comprise (`readBeforeApproval`). Il ne change ni la règle, ni la validation, ni le
+       * registre.
        */
       signal?: AbortSignal;
     }): Promise<{ text: string; isError: boolean }> {
@@ -737,6 +740,8 @@ export function callMethods(context: StoreContext) {
             return {
               url: effectiveUrl(row, entry),
               ...(opened.token ? { token: opened.token } : {}),
+              // Escouade (#379) : l'arrêt du tour coupe aussi la lecture d'avant la carte.
+              ...(input.signal ? { signal: input.signal } : {}),
             };
           },
         );

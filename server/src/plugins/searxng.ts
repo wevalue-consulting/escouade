@@ -40,6 +40,7 @@
 import { cutAtCodeUnits } from "../channels/text";
 import { checkNavigationTarget } from "../computer/target";
 import { cleanText } from "../documents/pdf-text";
+import { avecArret, delaiOuArret } from "./arret-des-appels";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import { searxngEndpoint } from "./searxng-address";
 
@@ -320,17 +321,32 @@ type Connection = {
   botId?: string;
   threadId?: string;
   accountId?: string;
+  /** Escouade (#379) : l'arrêt du tour (`arret-des-appels.ts`). */
+  signal?: AbortSignal;
 };
 
 /**
  * Une recherche.
  *
- * `connection` n'est pas lu : ni son adresse (seule `SEARXNG_URL` est appelée), ni la personne, le
- * collègue IA, la conversation ou le compte qu'elle porte (rien de tout cela ne part). Le droit
- * d'appeler a été décidé avant ce module, comme pour tout connecteur.
+ * De `connection`, seul l'arrêt du tour est lu (`signal`, #379) : ni son adresse (seule `SEARXNG_URL`
+ * est appelée), ni la personne, le collègue IA, la conversation ou le compte qu'elle porte (rien de
+ * tout cela ne part). Le droit d'appeler a été décidé avant ce module, comme pour tout connecteur.
+ *
+ * Arrêtée avec le tour avant de partir, la recherche ne part pas, et ne compte pas parmi celles de la
+ * minute ; une recherche en cours est coupée, corps compris (`arret-des-appels.ts`).
  */
 export async function callTool(
-  _connection: Connection,
+  connection: Connection,
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<McpCallResult> {
+  return await avecArret(connection.signal, "SearXNG", true, () =>
+    chercher(connection, toolName, args),
+  );
+}
+
+async function chercher(
+  connection: Connection,
   toolName: string,
   args: Record<string, unknown>,
 ): Promise<McpCallResult> {
@@ -389,7 +405,7 @@ export async function callTool(
       },
       body: form.toString(),
       redirect: "manual",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
     });
   } catch (error) {
     return failure(

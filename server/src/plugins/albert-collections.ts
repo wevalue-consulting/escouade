@@ -6,6 +6,7 @@ import {
   type AlbertConfiguration,
   albertClosedForModel,
 } from "./albert-config";
+import { avecArret, delaiOuArret } from "./arret-des-appels";
 import { albertFor, albertSetupCause } from "./catalogue";
 import { jsonWithin } from "./lasuite-docs";
 import {
@@ -106,6 +107,11 @@ type Connection = {
   botId?: string;
   threadId?: string;
   accountId?: string;
+  /**
+   * Escouade (#379) : l'arrêt du tour. Il coupe chaque requête d'une recherche, corps compris : tout
+   * ici est une lecture (`arret-des-appels.ts`).
+   */
+  signal?: AbortSignal;
 };
 type Environment = Record<string, string | undefined>;
 
@@ -181,6 +187,8 @@ type Answer =
  * Une requête à Albert : l'adresse de la configuration, plus un chemin écrit ici. La clé ne part
  * que là, et une redirection n'est jamais suivie : elle est refusée, pour que la clé ne parte pas
  * ailleurs.
+ *
+ * `arret` : l'arrêt du tour (#379), qui coupe la requête avec son délai, corps compris.
  */
 async function ask(
   configuration: AlbertConfiguration,
@@ -188,6 +196,7 @@ async function ask(
   path: string,
   timeoutMs: number,
   body?: unknown,
+  arret?: AbortSignal,
 ): Promise<Answer> {
   let response: Response;
   try {
@@ -200,7 +209,7 @@ async function ask(
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: "manual",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: delaiOuArret(timeoutMs, arret),
     });
   } catch (error) {
     return {
@@ -263,11 +272,19 @@ const record = (value: unknown): Record<string, unknown> =>
 async function accountOfKey(
   configuration: AlbertConfiguration,
   timeoutMs: number,
+  arret?: AbortSignal,
 ): Promise<
   | { ok: true; id: number }
   | { ok: false; status: number | null; message: string }
 > {
-  const answer = await ask(configuration, "GET", "/me", timeoutMs);
+  const answer = await ask(
+    configuration,
+    "GET",
+    "/me",
+    timeoutMs,
+    undefined,
+    arret,
+  );
   if (!answer.ok) return answer;
   // Seul `id` est lu : l'adresse électronique et les droits que rend `/me` ne sont gardés nulle part.
   const id = accountId(record(answer.value).id);
@@ -396,6 +413,9 @@ export type CitedPassage = {
  * Le droit d'appeler cet outil a été décidé avant ce module, par le magasin (l'accord de
  * l'administrateur). Ce module vérifie en plus, auprès d'Albert, que la collection est bien celle
  * du compte du déploiement, avant de chercher.
+ *
+ * Escouade (#379) : arrêtée avec le tour, la recherche ne part pas, et une recherche en cours est
+ * coupée, à chacune de ses étapes (`arret-des-appels.ts`). Un refus reste un refus.
  */
 export async function callTool(
   connection: Connection,
@@ -404,6 +424,23 @@ export async function callTool(
   environment: Environment = process.env,
   timeoutMs: number = ALBERT_TIMEOUT_MS,
 ): Promise<McpCallResult> {
+  return await avecArret(
+    connection.signal,
+    "Albert",
+    true,
+    () => chercher(connection, toolName, args, environment, timeoutMs),
+    (error) => error instanceof PluginRefusedError,
+  );
+}
+
+async function chercher(
+  connection: Connection,
+  toolName: string,
+  args: Record<string, unknown>,
+  environment: Environment,
+  timeoutMs: number,
+): Promise<McpCallResult> {
+  const arret = connection.signal;
   const collectionId = collectionIdOf(toolName);
   if (collectionId === null)
     return failure(`Albert has no tool called ${toolName}.`, true);
@@ -438,8 +475,15 @@ export async function callTool(
 
   // La collection est-elle celle du compte ? Les deux lectures partent ensemble.
   const [me, collectionAnswer] = await Promise.all([
-    accountOfKey(configuration, timeoutMs),
-    ask(configuration, "GET", `/collections/${collectionId}`, timeoutMs),
+    accountOfKey(configuration, timeoutMs, arret),
+    ask(
+      configuration,
+      "GET",
+      `/collections/${collectionId}`,
+      timeoutMs,
+      undefined,
+      arret,
+    ),
   ]);
   if (!me.ok) return albertFailure(me);
   if (!collectionAnswer.ok)
@@ -460,12 +504,19 @@ export async function callTool(
   const collectionName = oneLine(collection.name, MAX_NAME_CHARS);
 
   // Exactement une collection : une liste vide chercherait partout où la clé voit.
-  const searched = await ask(configuration, "POST", "/search", timeoutMs, {
-    collection_ids: [collectionId],
-    query,
-    limit,
-    method: "semantic",
-  });
+  const searched = await ask(
+    configuration,
+    "POST",
+    "/search",
+    timeoutMs,
+    {
+      collection_ids: [collectionId],
+      query,
+      limit,
+      method: "semantic",
+    },
+    arret,
+  );
   if (!searched.ok) return albertFailure(searched);
   const data = record(searched.value).data;
   if (!Array.isArray(data))
@@ -515,6 +566,8 @@ export async function callTool(
         "GET",
         `/documents/${documentId}`,
         timeoutMs,
+        undefined,
+        arret,
       );
       if (!answer.ok) {
         unread.push(answer);

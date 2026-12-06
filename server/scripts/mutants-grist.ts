@@ -618,7 +618,8 @@ const MUTANTS: Mutant[] = [
   {
     name: "les colonnes ne sont pas vérifiées de nouveau au moment d'écrire",
     file: GRIST,
-    from: "const plan = await checkedWrite(configuration, toolName, args, timeoutMs);",
+    // Escouade (#379) : l'appel porte aussi l'arrêt du tour, d'où les lignes.
+    from: "const plan = await checkedWrite(\n    configuration,\n    toolName,\n    args,\n    timeoutMs,\n    arret,\n  );",
     to: "const plan = writePlan(toolName, args);",
     suite: TRANSPORT_SUITE,
   },
