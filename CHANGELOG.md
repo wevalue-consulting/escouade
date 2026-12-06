@@ -1733,6 +1733,18 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     bureau des relais et des conversations de groupe (plafonds, collègue IA non accordé,
     introuvable, en pause…). Elle disait « Refusé » seul. Le guide du RSSI donne la liste des
     motifs.
+- **File des personnes : les questions et les réponses finies purgées, la purge dès le démarrage**
+  (#397).
+  - **Les questions posées à une personne, et ses réponses, quittent la file sept jours après être
+    finies.** Rien ne les purgeait. Restent ce qui se lit encore : une question qui attend, une
+    réponse dont la reprise a échoué (et sa question, pour que sa clé ne se rouvre pas sur une
+    réponse perdue).
+  - **Les cartes de décision ne sont pas purgées**, même finies : une relance qui se termine sur la
+    réponse d'une carte en reprend la chaîne, sans limite de temps.
+  - **La purge passe une minute après le démarrage**, puis toutes les heures. Elle ne passait
+    qu'au bout d'une heure : un serveur redémarré plus souvent ne purgeait jamais.
+  - **Le banc qui a mesuré les voies de reprise (#385) est commité** :
+    `server/scripts/mesure-voies-reprises.ts`, lancé à la main, jamais par la CI.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

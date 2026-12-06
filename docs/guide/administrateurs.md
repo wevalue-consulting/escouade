@@ -1092,9 +1092,19 @@ closes, quel que soit leur nombre ; celles au-delà de 50 sont closes aux passag
 erreur passagère (base de données indisponible, délai dépassé) ne clôt rien : la reprise est
 retentée 10 secondes plus tard, derrière les décisions déjà dues, et cinq fois au plus.
 
-Une reprise finie, ou arrêtée après ses cinq essais, quitte la file sept jours plus tard (une purge
-toutes les heures, journal `approval-resumes-purged`). Ce qu'elle a fait, décidé ou clos reste au
-registre.
+Une reprise finie, ou arrêtée après ses cinq essais, quitte la file sept jours plus tard (journal
+`approval-resumes-purged`). Ce qu'elle a fait, décidé ou clos reste au registre.
+
+La même purge retire les questions qu'un collègue IA a posées à une personne, et leurs réponses,
+sept jours après qu'elles sont finies : répondues, écartées, ou closes avec leur tâche (journal
+`person-questions-purged`). La réponse reste dans la conversation. Ce qui se lit encore reste :
+
+- une question qui attend la personne ;
+- une réponse dont la reprise a échoué, et sa question ;
+- les cartes de décision du navigateur (choix, formulaire, validation), finies ou non. La carte
+  garde la chaîne de la demande, qu'un nouvel essai de la réponse reprend, même longtemps après.
+
+La purge passe une minute après le démarrage du serveur, puis toutes les heures.
 
 ### Suivre une demande dans le registre
 

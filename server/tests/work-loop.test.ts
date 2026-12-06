@@ -102,6 +102,34 @@ describe("repeating something one at a time", () => {
     expect(started).toBe(2);
   });
 
+  /*
+   * Escouade (#397) : une boucle horaire qui attendait son heure avant de passer ne passait jamais
+   * sur un serveur redémarré plus d'une fois par heure.
+   */
+  test("the first run can be asked for sooner, and the rest keep their gap", async () => {
+    const clock = fakeClock();
+    let started = 0;
+
+    repeatAfterEach(
+      async () => {
+        started += 1;
+      },
+      1_000,
+      clock.schedule,
+      10,
+    );
+
+    expect(started).toBe(0);
+    await clock.advance(9);
+    expect(started).toBe(0);
+    await clock.advance(10);
+    expect(started).toBe(1);
+    await clock.advance(1_009);
+    expect(started).toBe(1);
+    await clock.advance(1_010);
+    expect(started).toBe(2);
+  });
+
   test("stopping means no further runs", async () => {
     const clock = fakeClock();
     let started = 0;
