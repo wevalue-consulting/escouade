@@ -305,6 +305,62 @@ export function Thinking() {
 }
 
 /**
+ * Escouade (#109) : le raisonnement que le modèle envoie avant d'agir ou de répondre.
+ *
+ * OUVERT PENDANT QU'IL ARRIVE, à la place de `Thinking` : c'est le dernier élément d'un tour en cours,
+ * et la personne lit ce que le modèle pèse au lieu d'attendre devant « Réflexion… ». REPLIÉ DÈS QUE
+ * LA SUITE ARRIVE (une réponse, un appel d'outil) ou que le tour s'arrête, et toujours replié dans
+ * l'historique : la réponse reste ce qu'on lit. La personne l'ouvre ou le ferme à son gré ; son choix
+ * tient jusqu'au prochain changement d'état.
+ *
+ * Un `<details>` natif, comme les lignes d'outil (`tool-line.tsx`), dont il reprend le chevron :
+ * repliable au clavier, et son texte reste trouvable par la recherche du navigateur. Le texte est
+ * montré tel quel, sans Markdown : il est écrit par le modèle pour lui-même, et relu à chaque morceau
+ * pendant qu'il arrive. Pas de région live : lire chaque morceau à voix haute couvrirait tout le reste.
+ */
+export function TranscriptReasoning({
+  live,
+  text,
+}: {
+  live: boolean;
+  text: string;
+}) {
+  const [open, setOpen] = useState(live);
+  /*
+   * Ouvert ou replié à chaque changement d'état, pendant le rendu plutôt que dans un effet : replié
+   * dans un effet, le raisonnement restait ouvert l'espace d'une image sous la réponse qui arrivait.
+   */
+  const [wasLive, setWasLive] = useState(live);
+  if (live !== wasLive) {
+    setWasLive(live);
+    setOpen(live);
+  }
+  return (
+    <details
+      className="tool-line my-1.5 min-w-0 text-muted-foreground text-sm"
+      data-testid="transcript-reasoning"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      open={open}
+    >
+      <summary className="flex cursor-pointer list-none items-baseline gap-1.5">
+        <span
+          aria-hidden
+          className="tool-line-chevron shrink-0 text-xs transition-transform"
+        >
+          ▸
+        </span>
+        <span className={cn(live && "tool-line-running")}>
+          {live ? t("Réflexion…", "Thinking…") : t("Raisonnement", "Reasoning")}
+        </span>
+      </summary>
+      <p className="mt-2 whitespace-pre-wrap break-words border-l pl-3 text-xs">
+        {text}
+      </p>
+    </details>
+  );
+}
+
+/**
  * The turn ended and no answer came.
  *
  * In the same slot as `Thinking`, and for the same reason it is there: the person is looking at the
@@ -2494,6 +2550,18 @@ export function ChatTranscript({
         {...openingProps(item.id)}
       >
         <TranscriptAttachments attachments={item.attachments} />
+      </MessageScrollerItem>
+    ) : item.kind === "reasoning" ? (
+      <MessageScrollerItem
+        key={item.id}
+        messageId={item.id}
+        {...openingProps(item.id)}
+      >
+        {/* Ouvert tant qu'il est la dernière chose d'un tour en cours. */}
+        <TranscriptReasoning
+          live={busy && index === items.length - 1}
+          text={item.text}
+        />
       </MessageScrollerItem>
     ) : (
       // Every member of the union is handled above. `assertNever` types `item` as

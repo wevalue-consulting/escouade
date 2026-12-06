@@ -125,6 +125,11 @@ WeValue.
   (`release-prepare.ts`, `release-ci-gate.ts`, `release-candidate-check.ts`, `release-version.ts`).
   Reste `scripts/release-manifest.ts`, qui écrit le manifeste de version que lit `scripts/update.ts` ;
   les tests du chemin de mise à jour s'en servent. Son sort se décide avec celui de `update.ts`.
+- **Chart Kubernetes** (#105, spec 12) : `charts/openbot/`, qui installait Intelligence par défaut
+  et ne s'installait pas sans sa licence, est retiré avec ses tests, ses scripts, ses étapes de CI et
+  la mise à jour sur Kubernetes (`scripts/promote-kubernetes.ts`, mode `kubernetes` de
+  `scripts/update.ts`). Il reste dans l'historique du dépôt, d'où il serait repris si une
+  administration demandait Kubernetes.
 - **Reste à retirer** : le code de l'interface et du serveur qui dialogue avec l'application de bureau
   (**Paramètres > Cet ordinateur**, `app/src/lib/desktop/`, `server/src/host-access/`,
   `desktop-connection-failure.ts`, forfait ChatGPT ou Claude par harnais dans `agents/plan-model.ts`),
@@ -179,7 +184,7 @@ Décidé par Félix le 03/12 (#9), en trois lots :
 | Mémoire personnelle | `memory/store.ts`, `memory/intelligence.ts` | Le store a déjà une table locale (`personal_memories`) : la rendre seule source, rappel par pgvector et embeddings Albert |
 | Automatic Learning | `learning/*` | Désactivé dans un premier temps ; réécriture éventuelle plus tard |
 | Contrôle de licence et d'entitlement | `intelligence-entitlement-check.ts`, `intelligence-startup.ts`, `setup/checklist.ts`, `self-host-banner.ts` | Supprimés |
-| Desktop (Intelligence locale via la CLI CopilotKit) | `desktop/` | Retiré du dépôt en décembre 2026 : la cible est un serveur Kubernetes en hébergement qualifié |
+| Desktop (Intelligence locale via la CLI CopilotKit) | `desktop/` | Retiré du dépôt en décembre 2026 : la cible est un serveur en hébergement qualifié. Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un conteneur, seul ou avec sa base à côté, avec un seul serveur. |
 
 ## Lots suivants
 

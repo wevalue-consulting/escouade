@@ -9,11 +9,11 @@ import type { EgressPolicy, EgressRule } from "../computer/policy-network";
  *
  * - On their own desktop (a host-side computer of people's browsers), everything: it is their machine and their network.
  * - On a computer in the cloud, the open internet and nothing inside the deployment, which a laptop could never reach
- *   either: the database, another pod, a node or a cloud metadata endpoint. The same line the chart's NetworkPolicy
- *   draws for computers (charts/openbot/templates/networkpolicy.yaml), and the one OWASP's SSRF guidance draws for a
- *   service that must reach any public address: allow what is public, refuse private and reserved space. Written as
- *   the public ranges, because a policy here can only allow; the computer's filter checks every address a name
- *   resolves to and connects to the address it checked, so a name that points inside is refused too.
+ *   either: the database, another pod, a node or a cloud metadata endpoint. The same line the Kubernetes chart's
+ *   NetworkPolicy drew for computers until the chart left the repository (#105), and the one OWASP's SSRF guidance
+ *   draws for a service that must reach any public address: allow what is public, refuse private and reserved space.
+ *   Written as the public ranges, because a policy here can only allow; the computer's filter checks every address a
+ *   name resolves to and connects to the address it checked, so a name that points inside is refused too.
  * - Plus OpenBot itself, wherever it resolves: the Recorder reaches OpenBot, which can sit on a private address inside
  *   the cluster. Its origins only, host and port: OpenBot often shares an address with other services (a database,
  *   every other port on 127.0.0.1), and a person's browser is let in to OpenBot, not to its neighbours.

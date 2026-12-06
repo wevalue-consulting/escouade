@@ -526,6 +526,24 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     `threadPlatform`. `prompt.txt`, la consigne d'installation de l'amont, est remplacé par une
     consigne courte qui renvoie à la documentation d'Escouade. Le commentaire du job `image` de la
     CI dit ce que l'image fait des variables Intelligence.
+- **Conversations : le raisonnement des modèles servis par Mistral s'affiche** (#109, suite de #52).
+  Avec Mistral en direct, `mistral-large-4-0` et `zai-glm-5-4` raisonnaient en blocs `thinking`
+  que la normalisation retirait : la personne ne voyait que « Réflexion… », parfois plus d'une
+  minute. Désormais :
+  - En flux, la normalisation (`server/src/chat-completions-content.ts`) met le texte des blocs
+    `thinking` dans `reasoning_content`, jamais dans `content`. Hors flux, rien ne change.
+  - Une enveloppe du modèle des collègues IA intégrés sur Chat Completions
+    (`server/src/agents/chat-reasoning.ts`) relit ce champ dans chaque chunk et le rend au runtime
+    en parties `reasoning-*`, que le runtime traduit en événements AG-UI de raisonnement. Les appels
+    d'outil et la réponse ne changent pas.
+  - Le fil l'affiche pendant qu'il arrive, à la place de « Réflexion… », et le replie en une ligne
+    « Raisonnement » dès que la réponse ou un appel d'outil arrive. Il reste replié dans
+    l'historique. Un modèle qui raisonne avant chaque action en a un par étape, ce qui sépare ses
+    groupes d'étapes.
+  - Le raisonnement est enregistré avec la conversation. Il n'est pas renvoyé au modèle aux tours
+    suivants.
+  - Un hôte qui envoie lui-même `reasoning_content` (vLLM, DeepSeek) voit aussi son raisonnement
+    affiché. Les agents externes ne sont pas couverts.
 - **Recherche web : un trait d'union conditionnel ne coupe plus un mot de la requête** (#77, suite
   de #41). Avant d'envoyer une requête à SearXNG, l'outil `web_search` remplaçait chaque caractère
   invisible de format (trait d'union conditionnel, espace de largeur nulle, marque de direction) par
@@ -535,6 +553,21 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   caractères de contrôle et d'espacement deviennent toujours une espace. La documentation
   (`docs/web-research.md`) et le commentaire du code ne présentent plus `?` comme une syntaxe de
   SearXNG : il ne le lit plus depuis 2022, et le retrait de `?` reste, sans coût.
+- **Déploiement : le chart Helm retiré** (#105, spec 12 §3, question 1 tranchée le 5 décembre 2026).
+  Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un conteneur, seul ou
+  avec sa base à côté, avec un seul serveur.
+  - Partent `charts/openbot/` (le chart d'OpenBot, qui installait CopilotKit Intelligence et ne
+    s'installait pas sans sa licence), ses tests (`tests/chart-*.test.ts`), ses scripts
+    (`check-rendered-chart.ts`, `chart-reuse-values.ts`, `check-new-values-keys.ts`) et la mise à
+    jour sur Kubernetes (`scripts/promote-kubernetes.ts`, ses trois tests, et le mode `kubernetes`
+    de `scripts/update.ts` ; le mode `local` ne change pas, et `tests/update-cli.test.ts` le lance
+    désormais comme `scripts/start.sh`).
+  - La CI n'installe plus Helm et ne télécharge plus le sous-chart d'Intelligence depuis le
+    registre de CopilotKit. Le check `contrôles` garde son nom, qu'exige le ruleset de `main`.
+  - La documentation le dit : déploiement, télémétrie, guide de l'administrateur, plan de retrait,
+    et le schéma du déploiement, qui ne montre plus qu'un conteneur.
+  - Le chart reste dans l'historique du dépôt et dans OpenBot v1.0.3 : il sera repris si une
+    administration demande Kubernetes.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

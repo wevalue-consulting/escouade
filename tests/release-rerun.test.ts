@@ -18,9 +18,12 @@ import { join } from "node:path";
 import * as releaseManifest from "../scripts/release-manifest";
 import { parseReleaseManifest } from "../shared/release-manifest";
 
-// A release that failed partway is completed by rerunning it. The rerun packages the chart again
-// with real `helm package`, which stamps the time it ran, so its bytes always differ from what the
-// first attempt published even though nothing changed.
+// A release that failed partway is completed by rerunning it. The rerun packages the chart again,
+// and the archive stamps the time of each file, so its bytes always differ from what the first
+// attempt published even though nothing changed.
+//
+// Packaged with `tar` rather than `helm package`: the archive is all the release reads, and the
+// Kubernetes chart left the repository (#105), so nothing installs Helm for this suite any more.
 
 const cli = join(import.meta.dir, "../scripts/release-manifest.ts");
 const fixtures = join(import.meta.dir, "../shared/fixtures/releases");
@@ -115,17 +118,24 @@ function release() {
   );
   return { repo, upstream, commit: git(repo, "rev-parse", "HEAD") };
 }
-/** `helm package`, into the release assets, after the chart's files were touched at a new time. */
+/**
+ * The chart directory `openbot` under `parent`, as `openbot-0.1.4.tgz` in `destination`: one
+ * top-level `openbot/` directory, as `helm package` wrote it. `COPYFILE_DISABLE` keeps macOS's tar
+ * from adding `._` entries for extended attributes.
+ */
+function tgz(parent: string, destination: string) {
+  execFileSync(
+    "tar",
+    ["-czf", join(destination, "openbot-0.1.4.tgz"), "-C", parent, "openbot"],
+    { env: { ...process.env, COPYFILE_DISABLE: "1" } },
+  );
+}
+/** The chart, into the release assets, after its files were touched at a new time. */
 function packageChart(repo: string, stamp: number) {
   for (const file of ["Chart.yaml", "values.yaml", "templates/configmap.yaml"])
     utimesSync(join(repo, "charts/openbot", file), stamp, stamp);
   mkdirSync(join(repo, "release-assets"), { recursive: true });
-  execFileSync("helm", [
-    "package",
-    join(repo, "charts/openbot"),
-    "--destination",
-    join(repo, "release-assets"),
-  ]);
+  tgz(join(repo, "charts"), join(repo, "release-assets"));
   return join(repo, "release-assets/openbot-0.1.4.tgz");
 }
 /** One attempt of the "Archive exact source and write release manifest" step. */
@@ -246,12 +256,7 @@ describe("rerunning a half-published release", () => {
           recursive: true,
         });
         writeFileSync(join(changed, "openbot/values.yaml"), "replicas: 2\n");
-        execFileSync("helm", [
-          "package",
-          join(changed, "openbot"),
-          "--destination",
-          published,
-        ]);
+        tgz(changed, published);
       },
       "openbot-0.1.4.tgz has different content",
     ],
