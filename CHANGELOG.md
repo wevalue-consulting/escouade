@@ -1318,6 +1318,17 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   passer l'ajout jusqu'au contrôle de l'écran. Le champ pose maintenant sa validité personnalisée
   (`setCustomValidity`) d'après le recompte du serveur, et la lève dès que le nom tient. Le
   navigateur refuse donc l'ajout lui-même, comme pour un nom hors `pattern`.
+- **Fichiers de La Suite : suites de la PR 353** (#355).
+  - **La recherche avec un indexeur dit sa vraie cause.** Quand Fichiers cherche par un indexeur
+    (Find), il refuse sa recherche à l'API externe (401 de session, jeton accepté). Le collègue IA
+    disait à la personne de reconnecter Fichiers, ce qui n'y changeait rien. Il cherche maintenant
+    dans les noms du premier niveau, comme quand l'action `search` n'est pas ouverte, et dit que
+    la recherche de cette instance passe par un index que son API externe ne peut pas utiliser. Un
+    jeton que Fichiers refuse fait toujours dire de reconnecter.
+  - **Le lien de documentation de Fichiers** suit la version de la pile de test, v1.2.0.
+  - Tests : le contrôle des reprises en file voit aussi les demandes retirées, et vérifie que les
+    tests de Docs et de Fichiers n'en ont aucune. Le banc `mutants-lasuite.ts` repart : quatre de
+    ses textes ne s'appliquaient plus à `catalogue.ts`.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

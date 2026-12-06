@@ -33,7 +33,11 @@ import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model"
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { startFakeLaSuite } from "./support/fake-lasuite";
-import { demandesTranchees, reprisesEnFile } from "./support/reprises-en-file";
+import {
+  demandesRetirees,
+  demandesTranchees,
+  reprisesEnFile,
+} from "./support/reprises-en-file";
 
 /**
  * Docs (La Suite) de bout en bout dans le magasin de connecteurs, contre une vraie base, un faux
@@ -361,6 +365,12 @@ afterAll(async () => {
    * est relu par les demandes du fichier, avant que la suppression des personnes ne les emporte.
    */
   const tranchees = await demandesTranchees(database, people);
+  /*
+   * Une demande retirée met aussi sa reprise en file, sans décision (#355). « Demander avant les
+   * modifications » coupé plus bas n'en retire aucune : il ne vise pas les créations, toujours
+   * soumises.
+   */
+  const retirees = await demandesRetirees(database, people);
   const enFile = await reprisesEnFile(database, tranchees);
   await database
     .delete(workItems)
@@ -379,6 +389,7 @@ afterAll(async () => {
   // La base voit les décisions que le fichier a prises, chacune a mis sa reprise en file (la
   // dernière vérification porte donc sur quelque chose), et aucune n'y reste.
   expect(tranchees).toEqual([...validees].sort());
+  expect(retirees).toEqual([]);
   expect(enFile).toEqual(tranchees);
   expect(laissees).toEqual([]);
   // Aucun chemin que le connecteur n'écrit pas : ni partage, ni suppression, ni modification.

@@ -666,7 +666,9 @@ Quatre comportements de Fichiers à connaître :
   [guide des administrateurs](guide/administrateurs.md#brancher-fichiers-la-suite-numérique)).
 - **Avec un indexeur** (`SEARCH_INDEXER_*`) et `FEATURES_INDEXED_SEARCH` vrai, sa valeur par défaut,
   la recherche de Fichiers refuse l'API externe (401) : elle demande le jeton OIDC de la session du
-  navigateur. Les listes, la lecture et le dépôt ne changent pas. Détail dans le même guide.
+  navigateur. Le collègue IA cherche alors dans les noms du premier niveau et dit pourquoi ;
+  reconnecter Fichiers n'y change rien. Les listes, la lecture et le dépôt ne changent pas. Détail
+  dans le même guide.
 
 ### Flux sortants
 
