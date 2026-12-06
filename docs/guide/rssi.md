@@ -188,12 +188,13 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     envoie désormais une révocation par personne connectée. **Un 200 de Notion ne prouve pas la
     révocation (#364).** Dans `workers-oauth-provider` de Cloudflare, à qui le point de jetons de
     Notion ressemble (voir la reconnexion plus bas), ce point répond 200 même pour le jeton d'un
-    autre client, sans le révoquer ; Escouade fait comme si Notion en faisait autant. Or Escouade change parfois de client chez Notion (un client refusé, un administrateur
-    qui en pose un autre) : le jeton d'une personne connectée avant le changement appartient à
-    l'ancien. Le registre ne dit donc la révocation acceptée que si le jeton est sûrement celui du
-    client d'aujourd'hui. C'est lu dans le coffre, sans rien déchiffrer : un seul identifiant de
-    client Notion y a été vivant depuis que le jeton a été rangé (avec dix minutes de marge pour
-    l'échange du code). Sinon, `revocationFailure: client_unverified`, « Non abouti », dans la vue
+    autre client, sans le révoquer ; Escouade fait comme si Notion en faisait autant. Or Escouade
+    change parfois de client chez Notion (un client refusé, un administrateur qui en pose un autre) :
+    le jeton d'une personne connectée avant le changement appartient à l'ancien. Le registre ne dit
+    donc la révocation acceptée que si le jeton est sûrement celui du client d'aujourd'hui. C'est
+    lu dans le coffre, sans rien déchiffrer : un seul identifiant de client Notion y a été vivant
+    depuis que le jeton a été rangé (avec dix minutes de marge pour l'échange du code). Sinon, ou si
+    le coffre ne se lit pas, `revocationFailure: client_unverified`, « Non abouti », dans la vue
     « Sans suite » : la demande est partie, mais le jeton peut rester valable chez Notion. Le jeton
     d'un consentement refusé, lui, vient d'être délivré par le client d'aujourd'hui : son 200 vaut.
     Pas vérifié contre le vrai Notion, faute de compte de test.

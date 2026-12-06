@@ -752,4 +752,103 @@ describe("#364 : une révocation interrompue est dite sans issue connue", () => 
     await store.settleUnfinishedRevocations({ olderThanMs: 0 });
     expect(await rowsOf(tom, "mcp.replaced_grant_unsettled")).toHaveLength(1);
   });
+
+  /*
+   * Revue de la PR 382 : le verrou entre répliques n'était tenu par aucun test. Chaque réplique a sa
+   * propre connexion à la base. Pour que le test ne dépende pas du hasard, une autre connexion tient
+   * la table du registre en `SHARE` : les lectures passent, les écritures attendent. Sans le verrou,
+   * chaque réplique lit donc « sans issue » avant que la première n'écrive, et toutes écrivent ; avec
+   * lui, une seule lit pendant que les autres attendent le verrou, et la suivante voit ce qu'elle a
+   * écrit. On ne relâche la table qu'une fois chaque réplique bloquée, sur l'un ou sur l'autre.
+   */
+  test("plusieurs serveurs balaient en même temps : une seule ligne par connexion", async () => {
+    const interrompues: string[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const id = await person();
+      await connect("lasuite-docs", id, keycloakToken(`session-${id}-1`, "1"));
+      await store.recordConnection({
+        serverId: "lasuite-docs",
+        userId: id,
+        refreshToken: keycloakToken(`session-${id}-2`, "2"),
+        scope: "",
+      });
+      interrompues.push(id);
+    }
+
+    const REPLIQUES = 3;
+    const pools = Array.from({ length: REPLIQUES }, () =>
+      createDatabase(testDatabaseUrl(), { max: 1 }),
+    );
+    const holder = createDatabase(testDatabaseUrl(), { max: 1 });
+    let release = () => {};
+    const pending: Promise<unknown>[] = [];
+    try {
+      const replicas = pools.map((pool) =>
+        createPluginStore({
+          brokerProvider: "composio",
+          database: pool,
+          auditStore: createAuditStore(pool),
+          credentials: createCredentialStore(pool),
+          encryptionKey: ENCRYPTION_KEY,
+          policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+        }),
+      );
+      // Une connexion par réplique (`max: 1`) : son processus serveur est celui de son balayage.
+      const pids = await Promise.all(
+        pools.map(async (pool) => {
+          const [row] = await pool.execute<{ pid: number }>(
+            sql`select pg_backend_pid() as pid`,
+          );
+          return Number(row?.pid);
+        }),
+      );
+
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let tableHeld = () => {};
+      const held = new Promise<void>((resolve) => {
+        tableHeld = resolve;
+      });
+      const holding = holder.transaction(async (transaction) => {
+        await transaction.execute(sql`lock table ${auditEvents} in share mode`);
+        tableHeld();
+        await released;
+      });
+      pending.push(holding);
+      await held;
+
+      const sweeps = replicas.map((replica) =>
+        replica.settleUnfinishedRevocations({ olderThanMs: 0 }),
+      );
+      pending.push(...sweeps);
+      const blocked = async () => {
+        const [row] = await database.execute<{ waiting: number }>(
+          sql`select count(*)::int as waiting from pg_locks
+              where not granted and pid in (${sql.join(
+                pids.map((pid) => sql`${pid}`),
+                sql`, `,
+              )})`,
+        );
+        return Number(row?.waiting);
+      };
+      const deadline = Date.now() + 10_000;
+      while ((await blocked()) < REPLIQUES && Date.now() < deadline)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(await blocked()).toBe(REPLIQUES);
+
+      release();
+      await holding;
+      await Promise.all(sweeps);
+
+      for (const id of interrompues)
+        expect(await rowsOf(id, "mcp.replaced_grant_unsettled")).toHaveLength(
+          1,
+        );
+    } finally {
+      release();
+      await Promise.allSettled(pending);
+      await Promise.all([...pools, holder].map((pool) => pool.$client.close()));
+    }
+  });
 });
