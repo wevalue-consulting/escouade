@@ -238,8 +238,27 @@ function breakLineEndings(node: MarkdownNode) {
 export const replyRemarkPlugins: NonNullable<StreamdownProps["remarkPlugins"]> =
   [
     ...Object.values(defaultRemarkPlugins),
-    () => (tree: MarkdownNode) => breakLineEndings(tree),
+    named(
+      "escouadeReplyLineBreaks",
+      () => (tree: MarkdownNode) => breakLineEndings(tree),
+    ),
   ];
+
+/**
+ * Escouade (#367, point 1) : a remark plugin under a name of its own.
+ *
+ * WHY. Streamdown keeps one processor per list of plugins, keyed by each plugin's function `name`
+ * (`generateCacheKey`, Streamdown 2.6.0). An arrow function written inside an array has no name, so
+ * two lists that differ only by such a plugin share one processor: whichever renders first serves
+ * both. The name is set by hand, not left to a function declaration, because the production build
+ * may shorten declared names.
+ */
+function named<Plugin extends (...args: never[]) => unknown>(
+  name: string,
+  plugin: Plugin,
+): Plugin {
+  return Object.defineProperty(plugin, "name", { value: name });
+}
 
 /**
  * Whether a link was written with its own brackets: `[text](address)` or `<address>`. A link GFM
@@ -283,6 +302,9 @@ export const toolResultRemarkPlugins: NonNullable<
   StreamdownProps["remarkPlugins"]
 > = [
   ...Object.values(defaultRemarkPlugins),
-  () => (tree: MarkdownNode, file: { value?: unknown }) =>
-    unlinkBareAddresses(tree, String(file.value ?? "")),
+  named(
+    "escouadeToolResultBareAddresses",
+    () => (tree: MarkdownNode, file: { value?: unknown }) =>
+      unlinkBareAddresses(tree, String(file.value ?? "")),
+  ),
 ];

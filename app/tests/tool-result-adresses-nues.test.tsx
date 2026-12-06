@@ -16,6 +16,7 @@ import { StepOutput } from "../src/components/channels/tool-activity";
 import {
   markdownComponents,
   markdownPlugins,
+  replyRemarkPlugins,
   toolResultRemarkPlugins,
 } from "../src/lib/markdown";
 
@@ -120,6 +121,29 @@ describe("une adresse nue dans le résultat d'un outil reste du texte (#367, poi
       `${PIEGE}/b`,
       `${PIEGE}/c`,
     ]);
+  });
+
+  /**
+   * Streamdown garde un traitement par liste d'extensions, retrouvé par le nom de chaque fonction.
+   * Deux extensions sans nom donnaient le même : la réponse et le résultat d'un outil partageaient
+   * le premier traitement construit. Les deux s'affichent ici dans un même écran, la réponse d'abord.
+   */
+  test("une réponse affichée avant ne prête pas ses liens nus au résultat d'un outil, ni l'inverse", () => {
+    const reponse = (texte: string) => (
+      <Streamdown
+        components={markdownComponents}
+        plugins={markdownPlugins}
+        remarkPlugins={replyRemarkPlugins}
+      >
+        {texte}
+      </Streamdown>
+    );
+    const avant = render(reponse(`Voir ${PIEGE}/reponse-avant`));
+    const outil = render(<StepOutput output={connectorResult(RESULTAT)} />);
+    const apres = render(reponse(`Voir ${PIEGE}/reponse-apres`));
+    expect(liens(avant.container)).toEqual([`${PIEGE}/reponse-avant`]);
+    expect(liens(outil.container)).toEqual(LIENS_DU_CONNECTEUR);
+    expect(liens(apres.container)).toEqual([`${PIEGE}/reponse-apres`]);
   });
 });
 
