@@ -125,6 +125,10 @@ describe("default look tokens", () => {
       "--decision-surface": ["#ffece3", "#41210f"],
       "--destructive": ["#a33a08", "#ffb08e"],
       "--success": ["#05704f", "#5ff0bd"],
+      // #65 : le fond « autorisé » du site (--ok-bg), et l'encre et le fond « en attente » (--wait-*).
+      "--success-surface": ["#dcfbef", "#0e3a2e"],
+      "--warning": ["#a33a08", "#ffb08e"],
+      "--warning-surface": ["#ffece3", "#41210f"],
       "--border": ["#dfe4ea", "#28465f"],
       "--sidebar": ["#f4f6f8", "#0e2433"],
       "--band": ["#0e2c3f", "#0e2c3f"],
@@ -165,6 +169,27 @@ describe("default look tokens", () => {
       ["--destructive", "--background", TEXT],
       ["--destructive", "--card", TEXT],
       ["--destructive", "--decision-surface", TEXT],
+      /*
+       * Les états (#65), à la place des teintes de Tailwind : l'encre de chacun sur les surfaces où
+       * il s'écrit, et le texte des avis et des lignes posés sur leur fond. Un lien peut s'y trouver.
+       */
+      ["--success", "--muted", TEXT],
+      ["--success", "--success-surface", TEXT],
+      ["--foreground", "--success-surface", TEXT],
+      ["--muted-foreground", "--success-surface", TEXT],
+      ["--warning", "--background", TEXT],
+      ["--warning", "--card", TEXT],
+      ["--warning", "--muted", TEXT],
+      ["--warning", "--warning-surface", TEXT],
+      ["--foreground", "--warning-surface", TEXT],
+      ["--muted-foreground", "--warning-surface", TEXT],
+      ["--link", "--warning-surface", TEXT],
+      // La case d'une tâche qui attend une personne, sur le tableau.
+      ["--foreground", "--decision-surface", TEXT],
+      ["--muted-foreground", "--decision-surface", TEXT],
+      // « En cours » dans la liste des conversations, sur la ligne au repos et sur la ligne choisie.
+      ["--link", "--sidebar", TEXT],
+      ["--link", "--sidebar-accent", TEXT],
       ["--band-foreground", "--band", TEXT],
       ["--sidebar-foreground", "--sidebar", TEXT],
       ["--sidebar-accent-foreground", "--sidebar-accent", TEXT],
@@ -180,6 +205,14 @@ describe("default look tokens", () => {
       ["--input", "--card", NON_TEXT],
       ["--input", "--muted", NON_TEXT],
       ["--input", "--sidebar", NON_TEXT],
+      /*
+       * #65 : la pastille de qui attend une personne (`bg-decision`), posée sur une carte ou sur le
+       * fond, jamais sur le gris (2,87:1 en clair). Le bouton plein d'un avis « Vous avez la main » ;
+       * aucun champ ni bouton contour ne s'y pose (`--input` n'y ferait que 2,99:1 en clair).
+       */
+      ["--decision", "--background", NON_TEXT],
+      ["--decision", "--card", NON_TEXT],
+      ["--primary", "--warning-surface", NON_TEXT],
     ];
 
   test.each(THEMES)("%s: contraste AA des paires de jetons", (name, tokens) => {
@@ -213,6 +246,31 @@ describe("default look tokens", () => {
         composite(destructive, hex(tokens, "--card"), tint),
         TEXT,
       );
+    }
+    /*
+     * #65 : la même teinte au repos (`/10` en clair, `/20` en sombre) sert à la pastille « refusé »
+     * de la galerie et aux lignes retirées d'un diff, dont le code est écrit en couleur de texte. Une
+     * ligne « à surveiller » de l'audit ou du « Et si ? » prend `--warning-surface/50`. Sur la carte
+     * comme sur le fond.
+     */
+    const warningRow = hex(tokens, "--warning-surface");
+    for (const ground of ["--card", "--background"]) {
+      const under = hex(tokens, ground);
+      const tinted = composite(destructive, under, tints[0] ?? 0.1);
+      for (const fg of ["--destructive", "--foreground"])
+        check(
+          `${fg} sur --destructive/${(tints[0] ?? 0.1) * 100} (${ground})`,
+          hex(tokens, fg),
+          tinted,
+          TEXT,
+        );
+      for (const fg of ["--warning", "--foreground", "--muted-foreground"])
+        check(
+          `${fg} sur --warning-surface/50 (${ground})`,
+          hex(tokens, fg),
+          composite(warningRow, under, 0.5),
+          TEXT,
+        );
     }
     /*
      * En sombre, un champ est rempli de `--input` en transparence (`dark:bg-input/30`, `/50` au
@@ -290,6 +348,41 @@ describe("default look tokens", () => {
   });
 
   /*
+   * #65 : aucune source de l'app n'écrit une teinte de la palette de Tailwind (`text-amber-600`,
+   * `dark:bg-emerald-500/15`, `--color-red-500`…). Ces couleurs échappaient aux contrastes vérifiés
+   * ci-dessus (`text-amber-600` fait 3,20:1 sur blanc) et à tout thème qui remplace les jetons, le DSFR
+   * compris. Un état prend le jeton de son rôle : --success, --warning, --destructive, --decision, et
+   * leurs fonds. Les gris (slate, gray, zinc, neutral, stone) ne disent pas un état et ne sont pas
+   * lus ici. Tout le texte est lu, pas seulement les `className="…"` : beaucoup de classes vivent
+   * dans des tables (`tone: "…"`) ou dans `cn(…)`.
+   *
+   * Une exception, le temps que la PR 241 soit fusionnée : elle touche aussi ce fichier, qui ne
+   * change donc pas ici. Sa pastille « connecté » passera à `bg-success` ensuite.
+   */
+  test(
+    "aucune source de l'app n'écrit une teinte de la palette de Tailwind",
+    () => {
+      const hue =
+        "red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
+      const utility =
+        "text|bg|border(?:-[trblxyse])?|ring|ring-offset|outline|decoration|divide|fill|stroke|from|via|to|placeholder|caret|accent|shadow|inset-shadow";
+      const palette = new RegExp(
+        `(?<![\\w-])(?:(?:${utility})-(?:${hue})|--color-(?:${hue}))-(?:50|[1-9]00|950)(?![\\w])`,
+        "g",
+      );
+      const found: string[] = [];
+      for (const [file, text] of sources()) {
+        for (const match of text.matchAll(palette))
+          found.push(`${file} ${match[0]}`);
+      }
+      expect(found).toEqual([
+        "components/plugins/brokered-account-row.tsx bg-emerald-500",
+      ]);
+    },
+    SCAN_TIMEOUT,
+  );
+
+  /*
    * Barres de défilement (Modern Web Guidance, « browser-ui-theming ») : la largeur du navigateur,
    * jamais `thin`, et un curseur sur `--input`, dont le contraste est vérifié ci-dessus.
    */
@@ -364,11 +457,15 @@ describe("default look tokens", () => {
         !SHADCN_TOKEN.test(token) &&
         token !== "--success" &&
         !token.startsWith("--empty-pattern") &&
-        // Escouade : survol du bouton principal, rouge des décisions, liens, bandeau bleu.
+        // Escouade : survol du bouton principal, rouge des décisions, liens, bandeau bleu, et les
+        // états qui manquaient à shadcn (#65).
         ![
           "--primary-hover",
           "--decision",
           "--decision-surface",
+          "--success-surface",
+          "--warning",
+          "--warning-surface",
           "--link",
           "--band",
           "--band-foreground",

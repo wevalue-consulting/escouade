@@ -210,18 +210,18 @@ function pillFor(row: SetupRow) {
   if (row.status === "ready")
     return {
       label: t("Prêt", "Ready"),
-      tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+      tone: "bg-success-surface text-success",
     };
   if (row.status === "not_checked")
     return {
       label: t("Non vérifié", "Not checked"),
-      tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+      tone: "bg-warning-surface text-warning",
     };
   return {
     label: t("À configurer", "Needs setup"),
     tone: row.required
       ? "bg-destructive/10 text-destructive"
-      : "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+      : "bg-warning-surface text-warning",
   };
 }
 

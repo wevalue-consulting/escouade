@@ -361,12 +361,12 @@ export function StoppedIcon({
   return stopped.empty || stopped.kept || stopped.retrying ? (
     <IconAlertTriangle
       aria-hidden="true"
-      className={cn("text-amber-600 dark:text-amber-400", className)}
+      className={cn("text-warning", className)}
     />
   ) : (
     <IconCircleCheck
       aria-hidden="true"
-      className={cn("text-emerald-600 dark:text-emerald-400", className)}
+      className={cn("text-success", className)}
     />
   );
 }
@@ -598,10 +598,7 @@ export function RecordingBar({
         className={buttonVariants({ size: "sm" })}
         disabled={recording.starting}
       >
-        <IconPlayerRecordFilled
-          className="text-red-500"
-          data-icon="inline-start"
-        />
+        <IconPlayerRecordFilled data-icon="inline-start" />
         {recording.starting
           ? t("Démarrage…", "Starting…")
           : t("Enregistrer", "Record")}

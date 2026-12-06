@@ -175,7 +175,7 @@ test("Ready and Needs setup rows come from the server's answer", async () => {
   ).not.toBeNull();
 });
 
-test("a required gap is red, an optional one amber, and Ready green", async () => {
+test("a required gap is destructive, an optional one a warning, and Ready a success", async () => {
   serving(ADMIN);
   const view = draw();
   await view.findByRole("list", { name: "Setup" });
@@ -184,10 +184,10 @@ test("a required gap is red, an optional one amber, and Ready green", async () =
     "text-destructive",
   );
   expect(rowOf(view, "chat").getByText("Needs setup").className).toContain(
-    "text-amber-600",
+    "text-warning",
   );
   expect(rowOf(view, "apps").getByText("Ready").className).toContain(
-    "text-emerald-600",
+    "text-success",
   );
 });
 
@@ -274,7 +274,7 @@ test("a member's gaps are one neutral line: no amber or red pill, no Required, n
   }
   const list = view.getByRole("list", { name: "Setup" });
   expect(list.innerHTML).not.toContain("text-destructive");
-  expect(list.innerHTML).not.toContain("text-amber-600");
+  expect(list.innerHTML).not.toContain("text-warning");
   // What works still says so.
   expect(rowOf(view, "apps").getByText("Ready")).not.toBeNull();
   expect(view.getByRole("status").textContent).toBe(

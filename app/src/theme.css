@@ -27,8 +27,16 @@
    * Correspondance avec le site : --bg → --background, --ink → les *-foreground, --card → --card et
    * --popover, --surface → --secondary, --muted et --sidebar, --soft → --muted-foreground,
    * --accent-bg → --accent (fond des lignes survolées), --accent → --link et --ring, --btn →
-   * --primary, --line → --border, --ok-ink → --success, --wait-* → --destructive et --decision-surface,
-   * --orange → --decision, --night → --band. Contrastes vérifiés par app/tests/design-tokens.test.ts.
+   * --primary, --line → --border, --ok-ink → --success, --ok-bg → --success-surface, --wait-ink →
+   * --destructive et --warning, --wait-bg → --decision-surface et --warning-surface, --orange →
+   * --decision, --night → --band. Contrastes vérifiés par app/tests/design-tokens.test.ts.
+   *
+   * Les états (#65) : un composant n'écrit jamais une teinte de la palette de Tailwind (ambre,
+   * émeraude, rouge…), il prend le jeton de son rôle. Succès : --success, sur --success-surface. Avertissement (à
+   * surveiller, sauté, pas fait) : --warning, sur --warning-surface. Refus, échec : --destructive.
+   * Attente d'une personne (pastille) : --decision. Le site n'a que deux encres d'état : un
+   * avertissement y prend donc la même que le refus, et les mots disent la différence. Un thème qui
+   * les distingue (le DSFR) n'a qu'à donner à --warning et --warning-surface leurs propres valeurs.
    *
    * Un écart au site : le bord des champs (--input) est plus foncé que le filet du site (--line), à
    * 3:1 au moins sur chaque surface où un champ est posé (WCAG 2.2, 1.4.11, contraste non textuel).
@@ -54,6 +62,10 @@
   --decision: #fb5f24;
   --decision-surface: #ffece3;
   --success: #05704f;
+  --success-surface: #dcfbef;
+  /* L'encre et le fond « en attente » du site, comme --destructive et --decision-surface. */
+  --warning: #a33a08;
+  --warning-surface: #ffece3;
   --link: #5a45f5;
   --border: #dfe4ea;
   --input: #7d8ca0;
@@ -108,6 +120,9 @@
   --decision: #fb5f24;
   --decision-surface: #41210f;
   --success: #5ff0bd;
+  --success-surface: #0e3a2e;
+  --warning: #ffb08e;
+  --warning-surface: #41210f;
   --link: #aa9fff;
   --border: #28465f;
   --input: #6a8aa5;
@@ -207,6 +222,9 @@ body {
   --color-border: var(--border);
   --color-destructive: var(--destructive);
   --color-success: var(--success);
+  --color-success-surface: var(--success-surface);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);

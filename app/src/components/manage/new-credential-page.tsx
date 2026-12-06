@@ -271,7 +271,7 @@ export function NewCredentialPage() {
           >
             {([kind, provider, keyId]) =>
               liveCredentialFor(credentials.data, kind, provider, keyId) ? (
-                <p className="mt-5 text-amber-600 text-sm dark:text-amber-500">
+                <p className="mt-5 text-warning text-sm">
                   {t(
                     "Cette clé a déjà un identifiant actif. L'enregistrement le remplace et révoque l'ancien.",
                     "This key already has an active credential. Saving replaces it and revokes the old one.",
