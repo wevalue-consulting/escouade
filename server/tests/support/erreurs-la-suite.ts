@@ -82,6 +82,23 @@ export const CORPS_A_ADRESSE: readonly {
     reste: "Session expired",
   },
   {
+    nom: "chaque mot qui désigne une adresse, seul dans son nom, la valeur sans barres",
+    corps: {
+      detail: "Session expired.",
+      href: `${HOTE_DU_FOURNISSEUR}/href`,
+      location: `${HOTE_DU_FOURNISSEUR}/location`,
+      callback: `${HOTE_DU_FOURNISSEUR}/callback`,
+      link: `${HOTE_DU_FOURNISSEUR}/link`,
+      links: [`${HOTE_DU_FOURNISSEUR}/links`],
+      urls: [`${HOTE_DU_FOURNISSEUR}/urls`],
+      uris: [`${HOTE_DU_FOURNISSEUR}/uris`],
+      redirect_to: `${HOTE_DU_FOURNISSEUR}/redirect`,
+      return_uri: `${HOTE_DU_FOURNISSEUR}/uri`,
+      avatar_url: `${HOTE_DU_FOURNISSEUR}/url`,
+    },
+    reste: "Session expired",
+  },
+  {
     nom: "une adresse sous un autre nom : sans schéma, en www., à barres inverses, coupée par un invisible ou une fin de ligne",
     corps: {
       detail: "Session expired.",
