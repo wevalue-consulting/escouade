@@ -608,6 +608,17 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Tests et mutants pour la borne de 60 caractères du libellé et pour ce qui n'est pas un objet.
   - Guide : la portée de la règle de Slack et Teams, et une limite connue : le rendu d'OpenTag
     n'est pas dans ce dépôt, et la règle n'a été essayée ni dans Slack ni dans Teams.
+- **Docs : la carte de validation montre le titre du document parent** (#73). Sous un parent, ce
+  qui est créé est aussitôt visible de ceux qui y ont accès : le modèle pouvait lire un document
+  privé et le recréer sous un parent largement partagé, et la carte ne nommait ce parent que par
+  son identifiant. Escouade lit désormais le parent avec le jeton de la personne juste avant la
+  carte (`GET /documents/{id}/`), et la carte, dans Escouade comme dans Slack ou Teams, montre son
+  titre (« Parent title ») et qui le voit (« Parent access » : accès nommés, et qui l'ouvre par son
+  lien). Un parent illisible, inconnu, ou sous lequel la personne ne peut pas créer, est refusé
+  avant la carte (`refusal: before_approval_read`). Les arguments d'une création sont reconstruits
+  à partir des seules clés que l'outil lit : une ligne de parent écrite par le modèle n'arrive
+  jamais sur la carte. Le jeton ouvert pour cette lecture resservit à la création s'il a moins
+  d'une minute. Nouveau crochet de transport `readBeforeApproval`.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

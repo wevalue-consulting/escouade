@@ -54,6 +54,12 @@ import {
   withoutEmptyOptionals,
 } from "./model";
 
+/**
+ * Escouade (#73) : l'âge au-delà duquel le jeton ouvert pour la lecture d'avant la carte n'est plus
+ * repris pour l'appel lui-même. Un jeton d'accès de Keycloak vit cinq minutes par défaut.
+ */
+const EARLY_TOKEN_MAX_AGE_MS = 60_000;
+
 /** Deciding whether a Bot may call a tool, and calling it. */
 export function callMethods(context: StoreContext) {
   const {
@@ -362,7 +368,9 @@ export function callMethods(context: StoreContext) {
           : args;
 
       const { [VERSION_ARG]: _dropped, ...modelArgs } = callArgs;
-      const vendorArgs = advertised[0]?.version
+      // Escouade (#73) : `let`, parce que la lecture avant la carte (`readBeforeApproval`, plus bas)
+      // rend les arguments que la carte, la règle et le transport voient ensuite.
+      let vendorArgs: Record<string, unknown> = advertised[0]?.version
         ? { ...modelArgs, [VERSION_ARG]: advertised[0].version }
         : modelArgs;
 
@@ -606,10 +614,13 @@ export function callMethods(context: StoreContext) {
       /*
        * Escouade : un outil toujours soumis dont la création est aussitôt visible à d'autres (un
        * document Docs sous un parent) doit tenir en entier sur la carte. Sinon, refusé ici, avant la
-       * carte : la personne ne valide jamais un texte coupé ou masqué. Voir `always-ask.ts`.
+       * carte : la personne ne valide jamais un texte coupé ou masqué. Voir `always-ask.ts`. Jugé
+       * deux fois : sur les arguments du modèle, avant toute lecture, puis sur
+       * ceux que la lecture d'avant la carte rend (#73), qui portent ce qui a été lu.
        */
-      const notShown = notShownWholeRefusal(entry, toolName, vendorArgs);
-      if (notShown) {
+      const refuseNotShown = async (shown: Record<string, unknown>) => {
+        const notShown = notShownWholeRefusal(entry, toolName, shown);
+        if (!notShown) return;
         await recordAuditEvent(auditStore, {
           eventType: "mcp.call_rejected",
           targetType: "mcp_tool",
@@ -622,6 +633,60 @@ export function callMethods(context: StoreContext) {
           },
         });
         throw new PluginRefusedError(notShown, null);
+      };
+      await refuseNotShown(vendorArgs);
+
+      /*
+       * Escouade (#73) : ce que la carte doit montrer et que seul le fournisseur sait, lu avec le
+       * compte de la personne avant la carte (Docs : le titre du document parent, et qui le voit).
+       * Les arguments rendus sont ceux que la carte, la règle ci-dessous et le transport voient : la
+       * règle juge donc aussi ce qui a été lu. Un refus vient avant la carte, consigné au registre.
+       *
+       * La connexion n'est ouverte qu'à la demande du transport, et seulement pour un compte de la
+       * personne : un compte partagé n'est ouvert qu'après la vérification de qui peut l'utiliser,
+       * plus bas. Son jeton resservira à l'appel lui-même s'il est encore frais (`earlyToken`).
+       */
+      let earlyToken:
+        | { token?: string; vendorUserId?: string; at: number }
+        | undefined;
+      const shownRead = await transportFor(
+        access.transport,
+      ).readBeforeApproval?.(toolName, vendorArgs, async () => {
+        if (access.credential === "brokered")
+          throw new PluginRefusedError(
+            `${row.title} can't be read before the approval card with a brokered account, so nothing was done.`,
+            null,
+          );
+        const opened = await connectionTokenFor(
+          row,
+          entry,
+          input.credentialActorId ?? input.actorId,
+          access,
+          null,
+        );
+        earlyToken = { ...opened, at: Date.now() };
+        return {
+          url: effectiveUrl(row, entry),
+          ...(opened.token ? { token: opened.token } : {}),
+        };
+      });
+      if (shownRead && "refusal" in shownRead) {
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.call_rejected",
+          targetType: "mcp_tool",
+          targetId: input.ref,
+          ...(input.initiator ? { initiator: input.initiator } : {}),
+          payload: {
+            ...decided,
+            decision: { ...decided.decision, carriedOut: false },
+            refusal: "before_approval_read",
+          },
+        });
+        throw new PluginRefusedError(shownRead.refusal, null);
+      }
+      if (shownRead) {
+        vendorArgs = shownRead.args;
+        await refuseNotShown(vendorArgs);
       }
 
       /*
@@ -833,13 +898,21 @@ export function callMethods(context: StoreContext) {
       /** The vendor identity the call went out as, for the broker to be asked about below. */
       let reachedVendorAs: string | undefined;
       try {
-        const { token, vendorUserId } = await connectionTokenFor(
-          row,
-          entry,
-          input.credentialActorId ?? input.actorId,
-          access,
-          gatedMode,
-        );
+        /*
+         * Escouade (#73) : le jeton ouvert pour la lecture d'avant la carte resservit s'il a moins
+         * d'une minute. Le renouveler encore consommerait un jeton de rafraîchissement de plus pour
+         * un même appel ; plus vieux, une validation a pu attendre, et il serait peut-être expiré.
+         */
+        const { token, vendorUserId } =
+          earlyToken && Date.now() - earlyToken.at < EARLY_TOKEN_MAX_AGE_MS
+            ? earlyToken
+            : await connectionTokenFor(
+                row,
+                entry,
+                input.credentialActorId ?? input.actorId,
+                access,
+                gatedMode,
+              );
         /*
          * THE PICKED ACCOUNT MUST BE FILED UNDER THE PERSON THIS CALL OPENS. It was read from that
          * person's own rows, so this holds by construction; it is checked again against the id the

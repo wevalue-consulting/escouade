@@ -91,7 +91,11 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 - **Docs : une seule écriture, soumise à chaque fois** : le connecteur Docs cherche, lit et crée ; il
   n'a aucun outil pour modifier, déplacer, partager ou supprimer un document. Créer un document est
   soumis à la personne à chaque fois, comme une invitation d'agenda, sur une carte qui montre le titre
-  et le contenu. Sous un document parent, visible aussitôt de ceux qui y ont accès, l'appel doit tenir
+  et le contenu. Sous un document parent, la carte nomme aussi ce parent par son titre et dit qui le
+  voit (accès nommés, lien), lus avec le jeton de la personne juste avant elle : le modèle ne peut pas
+  recréer un document privé sous un parent largement partagé sans que la personne voie où il va. Un
+  parent illisible est refusé avant la carte (`refusal: before_approval_read`). Sous un document
+  parent, visible aussitôt de ceux qui y ont accès, l'appel doit tenir
   en entier sur la carte d'Escouade (rien de coupé au-delà de 2 000 caractères ou de 20 champs, rien de
   masqué), sinon il est refusé avant elle (`mcp.call_rejected`, `refusal: not_shown_whole`). Une
   action fermée (toujours soumise, ou d'un type réglé sur « Demander à chaque fois ») qu'une carte
