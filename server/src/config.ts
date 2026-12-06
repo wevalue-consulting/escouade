@@ -79,6 +79,13 @@ export type ProConnectAuthConfig = OAuthClient & {
   domain: string;
   scopes: string[];
   acrValues?: string;
+  /**
+   * Où ProConnect renvoie l'agent après la déconnexion (`post_logout_redirect_uri`) : la page de
+   * connexion de l'application, `<adresse de l'application>/sign`. ProConnect la compare au caractère
+   * près à celle déclarée pour le Fournisseur de Services : elle est donc fixée ici, par la
+   * configuration, et le guide la fait déclarer telle quelle (#4).
+   */
+  postLogoutRedirectUri: string;
 };
 
 /** An OAuth client, as every provider here needs one. */
@@ -1096,7 +1103,14 @@ function authConfig(
     ...(google ? { google } : {}),
     ...(microsoft ? { microsoft } : {}),
     ...(okta ? { okta } : {}),
-    ...(proconnect ? { proconnect } : {}),
+    ...(proconnect
+      ? {
+          proconnect: {
+            ...proconnect,
+            postLogoutRedirectUri: `${appUrlFrom(environment, baseUrl) ?? baseUrl}/sign`,
+          },
+        }
+      : {}),
   };
 }
 
@@ -1174,6 +1188,22 @@ function oktaAuth(
 }
 
 /**
+ * Où l'application est servie, sans barre finale : voir `DeploymentConfig.appUrl`. Une seule règle,
+ * lue aussi par ProConnect pour l'adresse de retour après la déconnexion.
+ */
+function appUrlFrom(
+  environment: Environment,
+  apiUrl: string | undefined,
+): string | undefined {
+  return (
+    optional(environment, "OPENBOT_APP_URL") ??
+    commaSeparated(environment, "TRUSTED_ORIGINS")[0] ??
+    optional(environment, "OPENBOT_PUBLIC_URL") ??
+    apiUrl
+  )?.replace(/\/+$/, "");
+}
+
+/**
  * ProConnect, le fédérateur d'identité des agents publics (DINUM).
  *
  * `PROCONNECT_DOMAIN` désigne l'environnement : fca.integ01.dev-agentconnect.fr (intégration,
@@ -1193,7 +1223,7 @@ const PROCONNECT_DEFAULT_SCOPES = [
 
 function proconnectAuth(
   environment: Environment,
-): ProConnectAuthConfig | undefined {
+): Omit<ProConnectAuthConfig, "postLogoutRedirectUri"> | undefined {
   const clientId = optional(environment, "PROCONNECT_CLIENT_ID");
   const clientSecret = optional(environment, "PROCONNECT_CLIENT_SECRET");
   const rawDomain = optional(environment, "PROCONNECT_DOMAIN");
@@ -1708,12 +1738,7 @@ export function loadConfig(
     publicUrl,
     keyEncryptionKey: deploymentKey,
   });
-  const appUrl = (
-    optional(environment, "OPENBOT_APP_URL") ??
-    commaSeparated(environment, "TRUSTED_ORIGINS")[0] ??
-    optional(environment, "OPENBOT_PUBLIC_URL") ??
-    auth?.baseUrl
-  )?.replace(/\/+$/, "");
+  const appUrl = appUrlFrom(environment, auth?.baseUrl);
 
   const edition = parseEdition(optional(environment, "OPENBOT_EDITION"));
 

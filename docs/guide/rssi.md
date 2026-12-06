@@ -642,6 +642,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   de l'autre compte.
 - Les prises de contrôle par un agent sont inscrites (`computer.control_taken`,
   `computer.control_released`).
+- Chaque connexion par ProConnect est inscrite (`session.signed_in`) avec l'adresse de l'agent, le
+  SIRET de sa structure (`siret`) et son fournisseur d'identité (`idp_id`), tels que ProConnect les
+  rend ; jamais l'id_token. Se déconnecter ferme aussi la session ProConnect (guide de
+  l'administrateur, « Brancher ProConnect »).
 - Le registre est en ajout seul dans la base : une contrainte empêche de modifier ou supprimer une
   ligne.
 - Export JSON ou CSV depuis **Admin → Audit**, avec les filtres de la liste.

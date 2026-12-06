@@ -892,6 +892,22 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     proxy nginx pour que le contenu d'un fichier se lise avec un jeton. Sans eux, la recherche se
     limite au premier niveau et le contenu ne se lit pas ; le collègue IA le dit.
   - La pile de test `docker/lasuite/` démarre aussi Fichiers v1.1.1, derrière le même Keycloak.
+- **ProConnect : déconnexion, audit, déclaration DataPass** (#4, points 1, 2 et 5).
+  - **La connexion ProConnect aboutit.** Better Auth 1.7 tient le compte d'un fournisseur OIDC par le
+    `sub` du profil, que le module ProConnect ne rendait pas : le retour de ProConnect finissait sur
+    `unable_to_get_user_info`. Trouvé par le nouveau test de bout en bout, contre un faux ProConnect.
+  - **Se déconnecter ferme aussi la session ProConnect.** La session d'Escouade est fermée, puis le
+    navigateur part vers `end_session_endpoint` avec `id_token_hint` (l'id_token de la connexion,
+    gardé par Better Auth dans le compte de l'agent), `post_logout_redirect_uri` et un `state` tiré
+    au hasard par le serveur à chaque déconnexion ; ProConnect ramène sur `/sign`. **Nouvelle
+    adresse à déclarer chez ProConnect** : `<adresse de l'application>/sign`, au caractère près.
+    L'application quitte la page par `location.replace`, et ne suit qu'une adresse `https:`. Okta
+    ne change pas : sa déconnexion ne ferme que la session d'Escouade.
+  - **Le registre** : la ligne `session.signed_in` d'une connexion ProConnect porte `siret` et
+    `idp_id`. L'id_token n'est écrit ni au registre ni dans les journaux (test à l'appui).
+  - Le guide de l'administrateur dit la déclaration DataPass de la production, et les deux adresses
+    de retour. Restent : le bouton officiel (aucun paquet de l'équipe ProConnect sous une licence
+    claire), et l'essai en intégration avec un compte de test ProConnect.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

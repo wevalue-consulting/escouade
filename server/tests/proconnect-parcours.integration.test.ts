@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray, like } from "drizzle-orm";
+import { createAuditStore } from "../src/audit";
+import { createAuth } from "../src/auth";
+import { loadConfig } from "../src/config";
+import { createDatabase } from "../src/db/client";
+import { accounts, auditEvents, sessions, users } from "../src/db/schema";
+import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { testEnvironment } from "./support/environment";
+import {
+  type FakeAgent,
+  type FakeProConnect,
+  startFakeProConnect,
+} from "./support/fake-proconnect";
+
+/**
+ * ProConnect de bout en bout, contre un faux ProConnect (#4) : la connexion par le chemin de
+ * l'application (`/sign-in/social`, puis le retour sur `/callback/proconnect`), l'audit de la
+ * connexion, et la déconnexion, qui renvoie le navigateur vers `end_session_endpoint`.
+ *
+ * Ce que l'essai réel en intégration reste seul à dire (point 4 de l'issue) : le format exact du
+ * UserInfo de ProConnect, et qu'il accepte l'adresse de retour déclarée.
+ */
+
+const database = createDatabase(testDatabaseUrl(), TEST_POOL);
+const tag = randomUUID().slice(0, 8);
+const DOMAIN = `proconnect-${tag}.test`;
+const CLIENT_ID = `client-${tag}`;
+const CLIENT_SECRET = `secret-${tag}`;
+const BASE = "http://127.0.0.1:7490";
+const APP = "http://127.0.0.1:7491";
+/** Un Okta configuré à côté, qui publie lui aussi une déconnexion : elle ne doit pas être suivie. */
+const OKTA_DOMAIN = `okta-${tag}.test`;
+
+const config = loadConfig(
+  testEnvironment({
+    GOOGLE_OAUTH_CLIENT_ID: undefined,
+    GOOGLE_OAUTH_CLIENT_SECRET: undefined,
+    PROCONNECT_CLIENT_ID: CLIENT_ID,
+    PROCONNECT_CLIENT_SECRET: CLIENT_SECRET,
+    PROCONNECT_DOMAIN: DOMAIN,
+    OKTA_OAUTH_CLIENT_ID: `okta-${CLIENT_ID}`,
+    OKTA_OAUTH_CLIENT_SECRET: `okta-${CLIENT_SECRET}`,
+    OKTA_OAUTH_ISSUER: `https://${OKTA_DOMAIN}/api/v2`,
+    BETTER_AUTH_URL: BASE,
+    TRUSTED_ORIGINS: APP,
+    INITIAL_ADMIN_EMAILS: `admin-${tag}@interieur.test`,
+  }),
+);
+const auditStore = createAuditStore(database);
+
+let proconnect: FakeProConnect;
+let okta: FakeProConnect;
+let auth: ReturnType<typeof createAuth>;
+const realFetch = globalThis.fetch;
+
+/** Tout ce que le serveur écrit sur la console pendant les parcours, pour y chercher l'id_token. */
+const printed: string[] = [];
+const consoleMethods = ["log", "info", "warn", "error", "debug"] as const;
+const realConsole = Object.fromEntries(
+  consoleMethods.map((name) => [name, console[name]]),
+) as Record<(typeof consoleMethods)[number], (...args: unknown[]) => void>;
+
+const agent = (name: string, siret: string, idp: string): FakeAgent => ({
+  sub: `sub-${name}-${tag}`,
+  email: `${name}-${tag}@interieur.test`,
+  given_name: name,
+  usual_name: "Martin",
+  siret,
+  idp_id: idp,
+});
+
+/** Un pot de cookies, comme le tient un navigateur. */
+class Jar {
+  private cookies = new Map<string, string>();
+  take(response: Response) {
+    for (const line of response.headers.getSetCookie()) {
+      const [pair] = line.split(";");
+      const at = pair?.indexOf("=") ?? -1;
+      if (!pair || at < 0) continue;
+      const value = pair.slice(at + 1);
+      if (value === "" || /max-age=0/i.test(line))
+        this.cookies.delete(pair.slice(0, at));
+      else this.cookies.set(pair.slice(0, at), value);
+    }
+  }
+  header() {
+    return [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+  }
+}
+
+/** Le navigateur clique sur ProConnect, l'agent passe la mire, ProConnect le renvoie ici. */
+async function signIn(who: FakeAgent) {
+  const jar = new Jar();
+  const started = await auth.handler(
+    new Request(`${BASE}/api/auth/sign-in/social`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: APP },
+      body: JSON.stringify({ provider: "proconnect", callbackURL: `${APP}/` }),
+    }),
+  );
+  expect(started.status).toBe(200);
+  jar.take(started);
+  const { url } = (await started.json()) as { url: string };
+  const authorization = new URL(url);
+  expect(`${authorization.origin}${authorization.pathname}`).toBe(
+    `${proconnect.issuer}/authorize`,
+  );
+  const state = authorization.searchParams.get("state") ?? "";
+  const nonce = authorization.searchParams.get("nonce") ?? "";
+  const code = proconnect.authorize(who, nonce);
+
+  const back = await auth.handler(
+    new Request(
+      `${BASE}/api/auth/callback/proconnect?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`,
+      { headers: { cookie: jar.header() } },
+    ),
+  );
+  expect(back.status).toBe(302);
+  expect(back.headers.get("location")).toBe(`${APP}/`);
+  jar.take(back);
+  const [row] = await database
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, who.email));
+  if (!row) throw new Error(`${who.email} est connecté`);
+  return {
+    jar,
+    authorization,
+    userId: row.id,
+    idToken: proconnect.idTokens.at(-1) ?? "",
+  };
+}
+
+async function signOut(jar: Jar) {
+  const response = await auth.handler(
+    new Request(`${BASE}/api/auth/sign-out`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: APP,
+        cookie: jar.header(),
+      },
+      body: JSON.stringify({ disableRedirect: true }),
+    }),
+  );
+  expect(response.status).toBe(200);
+  return (await response.json()) as {
+    success: boolean;
+    url?: string;
+    redirect?: boolean;
+  };
+}
+
+const signedInRows = (userId: string) =>
+  database
+    .select({ payload: auditEvents.payload })
+    .from(auditEvents)
+    .where(
+      and(
+        eq(auditEvents.eventType, "session.signed_in"),
+        eq(auditEvents.targetId, userId),
+      ),
+    )
+    .orderBy(auditEvents.createdAt);
+
+beforeAll(async () => {
+  proconnect = await startFakeProConnect({
+    domain: DOMAIN,
+    clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
+  });
+  okta = await startFakeProConnect({
+    domain: OKTA_DOMAIN,
+    clientId: `okta-${CLIENT_ID}`,
+    clientSecret: `okta-${CLIENT_SECRET}`,
+  });
+  // ProConnect et Okta à leur adresse réelle, répondus ici ; rien d'autre ne sort. Installé avant
+  // `createAuth` : Better Auth lit les découvertes dès qu'il s'initialise.
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request =
+      input instanceof Request ? input : new Request(String(input), init);
+    const answer =
+      (await proconnect.fetch(request)) ?? (await okta.fetch(request));
+    if (!answer)
+      throw new Error(`sortie inattendue vers ${new URL(request.url).host}`);
+    return answer;
+  }) as typeof fetch;
+  for (const name of consoleMethods)
+    console[name] = (...args: unknown[]) => {
+      printed.push(
+        args
+          .map((arg) => (typeof arg === "string" ? arg : Bun.inspect(arg)))
+          .join(" "),
+      );
+    };
+  auth = createAuth(config, database, undefined, auditStore);
+  await auth.$context;
+});
+
+afterAll(async () => {
+  globalThis.fetch = realFetch;
+  for (const name of consoleMethods) console[name] = realConsole[name];
+  await database
+    .delete(users)
+    .where(like(users.email, `%-${tag}@interieur.test`));
+  await database.$client.end({ timeout: 5 });
+});
+
+describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
+  test("la connexion part de l'application et revient sur l'adresse de retour déclarée", async () => {
+    const camille = agent("camille", "11000000000001", "fi-interieur");
+    const { authorization } = await signIn(camille);
+    // L'adresse que le guide fait déclarer à ProConnect, au caractère près.
+    expect(authorization.searchParams.get("redirect_uri")).toBe(
+      `${BASE}/api/auth/callback/proconnect`,
+    );
+    expect(authorization.searchParams.get("code_challenge_method")).toBe(
+      "S256",
+    );
+    expect(authorization.searchParams.get("nonce")).toBeTruthy();
+  });
+
+  test("l'audit de la connexion porte le siret et l'idp_id de l'agent, connexion par connexion", async () => {
+    const dominique = agent("dominique", "11000000000002", "fi-finances");
+    const { userId, jar } = await signIn(dominique);
+    expect((await signedInRows(userId)).map((row) => row.payload)).toEqual([
+      {
+        email: dominique.email,
+        siret: "11000000000002",
+        idp_id: "fi-finances",
+      },
+    ]);
+
+    // Revenu pour une autre structure, par un autre fournisseur d'identité : la ligne dit lesquels.
+    await signOut(jar);
+    await signIn({ ...dominique, siret: "11000000000099", idp_id: "fi-autre" });
+    expect((await signedInRows(userId)).map((row) => row.payload)).toEqual([
+      {
+        email: dominique.email,
+        siret: "11000000000002",
+        idp_id: "fi-finances",
+      },
+      {
+        email: dominique.email,
+        siret: "11000000000099",
+        idp_id: "fi-autre",
+      },
+    ]);
+  });
+
+  test("deux connexions en même temps gardent chacune leur siret", async () => {
+    const people = [
+      agent("eva", "11000000000003", "fi-eva"),
+      agent("farid", "11000000000004", "fi-farid"),
+      agent("gaelle", "11000000000005", "fi-gaelle"),
+    ];
+    const signedIn = await Promise.all(people.map((who) => signIn(who)));
+    for (const [index, who] of people.entries()) {
+      const rows = await signedInRows(signedIn[index]?.userId ?? "");
+      expect(rows.map((row) => row.payload)).toEqual([
+        { email: who.email, siret: who.siret, idp_id: who.idp_id },
+      ]);
+    }
+  });
+
+  test("l'id_token de la connexion est gardé pour la déconnexion", async () => {
+    const { userId, idToken } = await signIn(
+      agent("hugo", "11000000000006", "fi-hugo"),
+    );
+    const [account] = await database
+      .select({ idToken: accounts.idToken })
+      .from(accounts)
+      .where(
+        and(eq(accounts.userId, userId), eq(accounts.providerId, "proconnect")),
+      );
+    expect(idToken).toBeTruthy();
+    expect(account?.idToken).toBe(idToken);
+  });
+
+  test("la déconnexion ferme la session ici et renvoie vers ProConnect avec id_token_hint, post_logout_redirect_uri et un state neuf", async () => {
+    const ines = agent("ines", "11000000000007", "fi-ines");
+    const first = await signIn(ines);
+    const answer = await signOut(first.jar);
+    expect(answer.success).toBe(true);
+    expect(answer.redirect).toBe(false);
+    const logout = new URL(answer.url ?? "");
+    expect(`${logout.origin}${logout.pathname}`).toBe(
+      proconnect.endSessionEndpoint,
+    );
+    expect(logout.searchParams.get("id_token_hint")).toBe(first.idToken);
+    // L'adresse de l'application, page de connexion : celle que le guide fait déclarer.
+    expect(logout.searchParams.get("post_logout_redirect_uri")).toBe(
+      `${APP}/sign`,
+    );
+    const state = logout.searchParams.get("state") ?? "";
+    expect(state.length).toBeGreaterThanOrEqual(22);
+
+    // La session d'ici est fermée avant le départ vers ProConnect.
+    const left = await database
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.userId, first.userId));
+    expect(left).toEqual([]);
+
+    // Un state neuf à chaque déconnexion.
+    const second = await signIn(ines);
+    const again = new URL((await signOut(second.jar)).url ?? "");
+    expect(again.searchParams.get("state")).toBeTruthy();
+    expect(again.searchParams.get("state")).not.toBe(state);
+    expect(again.searchParams.get("id_token_hint")).toBe(second.idToken);
+  });
+
+  test("l'id_token n'est ni journalisé ni inscrit au registre", async () => {
+    const jules = agent("jules", "11000000000008", "fi-jules");
+    const { jar, userId, idToken } = await signIn(jules);
+    await signOut(jar);
+    expect(idToken).toBeTruthy();
+    expect(printed.filter((line) => line.includes(idToken))).toEqual([]);
+    const ids = (
+      await database
+        .select({ id: users.id })
+        .from(users)
+        .where(like(users.email, `%-${tag}@interieur.test`))
+    ).map((row) => row.id);
+    const rows = await database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(inArray(auditEvents.targetId, [userId, ...ids]));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const token of proconnect.idTokens)
+      expect(
+        rows.filter((row) => JSON.stringify(row.payload).includes(token)),
+      ).toEqual([]);
+  });
+
+  test("Okta ne change pas : sa déconnexion ne mène pas chez Okta, celle de ProConnect si", async () => {
+    type Provider = {
+      id: string;
+      createEndSessionURL?: (data: {
+        idToken?: string;
+        state?: string;
+      }) => Promise<URL | null>;
+    };
+    const providers = (
+      (await auth.$context) as unknown as { socialProviders: Provider[] }
+    ).socialProviders;
+    const endSession = (id: string) =>
+      providers
+        .find((provider) => provider.id === id)
+        ?.createEndSessionURL?.({ idToken: "jeton", state: "etat" });
+    // Okta publie une déconnexion (le faux la donne dans sa découverte) : elle n'est pas suivie.
+    expect(await endSession("okta")).toBeNull();
+    expect(String(await endSession("proconnect"))).toStartWith(
+      proconnect.endSessionEndpoint,
+    );
+  });
+});
