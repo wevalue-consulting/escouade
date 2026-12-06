@@ -62,6 +62,8 @@ de chaque paire.
 | Violet (texte, liens, focus) | `--accent` | `#5a45f5` | `#aa9fff` |
 | Bouton principal | `--btn` | `#6450fb`, survol `#4f3ae8` | `#6b58ff`, survol `#4f3ae8` |
 | Vert (autorisé, validé) | `--ok-ink` | `#05704f` | `#5ff0bd` |
+| Fond vert (pastille « prêt », ligne ajoutée, case cochée) | `--ok-bg` | `#dcfbef` | `#0e3a2e` |
+| Avertissement (à surveiller, sauté, pas fait) : texte, fond | `--wait-ink`, `--wait-bg` | `#a33a08`, fond `#ffece3` | `#ffb08e`, fond `#41210f` |
 | Orange (validation requise : filets et pastilles) | `--orange`, `--wait-bg` | `#fb5f24`, fond `#ffece3` | `#fb5f24`, fond `#41210f` |
 | Refusé, destructif (texte) | `--wait-ink` | `#a33a08` | `#ffb08e` |
 | Filet | `--line` | `#dfe4ea` | `#28465f` |
@@ -77,6 +79,17 @@ Deux écarts au site :
   latérale en clair, 4,08:1 sur une carte sombre (WCAG 2.2, critère 1.4.11).
 
 L'orange n'est jamais une couleur de texte (3,1:1 sur blanc).
+
+Les états prennent ces jetons, jamais une teinte de Tailwind (`text-amber-600` et ses pareils, qui
+échappaient aux contrastes vérifiés ; #65) : `--success` et `--success-surface` pour ce qui a réussi,
+`--warning` et `--warning-surface` pour ce qui est à surveiller, `--destructive` pour un refus ou un
+échec, `--decision` pour la pastille de ce qui attend une personne, `--link` pour ce qu'un collègue IA
+est en train de faire. `design-tokens.test.ts` refuse toute teinte de la palette dans l'app. Le site
+n'a que deux encres d'état : un avertissement prend la même que le refus, et le mot qui l'accompagne
+dit la différence. Aucun état ne se dit par la couleur seule (WCAG 2.2, 1.4.1) : un mot ou une
+icône le porte aussi. Pour le thème DSFR, chaque jeton a son pendant : `--success`, `--warning` et
+`--destructive` pour les couleurs « success », « warning » et « error », leurs fonds pour les
+« background-contrast » correspondants.
 
 Suivant les guides Modern Web Guidance de Chrome, les barres de défilement gardent la largeur du
 navigateur et un curseur à 3:1. En couleurs forcées (contraste élevé de Windows), la ligne choisie de

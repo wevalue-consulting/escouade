@@ -91,7 +91,10 @@ export async function untilSent(
 const WORKER_START_MS = 10_000;
 /** How long one launcher call may take. Starting a recording attaches the debugger to a tab. */
 const CALL_MS = 15_000;
-/** How long the question "is the launcher there" may take before the session is replaced. */
+/**
+ * How often, while the question "is the launcher there" waits for its answer, the browser is asked
+ * whether the worker it went to is still the one running. See `ready`.
+ */
 const READY_MS = 2_000;
 const POLL_MS = 100;
 
@@ -273,6 +276,27 @@ export function createRecorderLauncher(input: {
     return attaching;
   };
 
+  /**
+   * Rejects once `sessionId` no longer reaches the worker the browser runs, asked every `READY_MS`
+   * until `over()`: a worker that stopped answers nothing, and its session sends no detach. Never
+   * resolves.
+   */
+  const leaves = async (
+    sessionId: string,
+    targetId: string | undefined,
+    over: () => boolean,
+  ): Promise<never> => {
+    const never = new Promise<never>(() => undefined);
+    for (;;) {
+      await sleep(READY_MS);
+      if (over()) return never;
+      const running = await findWorker().catch(() => undefined);
+      if (over()) return never;
+      if (attached?.sessionId !== sessionId || running?.targetId !== targetId)
+        throw new RecorderUnavailableError(WORKER_STOPPED);
+    }
+  };
+
   /*
    * One message to the worker and its answer, within `timeoutMs` from start to finish: finding and
    * attaching to the worker, handing the message over, and the answer.
@@ -290,6 +314,8 @@ export function createRecorderLauncher(input: {
     method: string,
     params: Record<string, unknown>,
     timeoutMs: number,
+    /** Stop waiting once the worker the message went to is no longer the one running (`ready`). */
+    whileRunning = false,
   ): Promise<unknown> => {
     const id = ++nextId;
     let over = false;
@@ -305,6 +331,8 @@ export function createRecorderLauncher(input: {
       const target = await sessionId();
       // A call that has already been refused sends nothing: its answer would have nowhere to go.
       if (over) throw new RecorderUnavailableError(WORKER_STOPPED);
+      const reached =
+        attached?.sessionId === target ? attached.targetId : undefined;
       const answer = new Promise<unknown>((resolve, reject) => {
         pending.set(id, { resolve, reject });
       });
@@ -319,7 +347,8 @@ export function createRecorderLauncher(input: {
         if (attached?.sessionId === target) drop();
         throw new RecorderUnavailableError(WORKER_STOPPED);
       }
-      return answer;
+      if (!whileRunning) return answer;
+      return Promise.race([answer, leaves(target, reached, () => over)]);
     };
     try {
       return await Promise.race([exchange(), late]);
@@ -333,11 +362,13 @@ export function createRecorderLauncher(input: {
   const evaluate = async (
     expression: string,
     timeoutMs: number,
+    whileRunning = false,
   ): Promise<unknown> => {
     const result = (await send(
       "Runtime.evaluate",
       { expression, awaitPromise: true, returnByValue: true },
       timeoutMs,
+      whileRunning,
     )) as {
       result?: { value?: unknown };
       exceptionDetails?: {
@@ -355,15 +386,24 @@ export function createRecorderLauncher(input: {
   const launcher = `globalThis[${JSON.stringify(LAUNCHER_GLOBAL)}]`;
 
   /**
-   * Wait for the launcher, which a worker that has only just started may not have defined yet. A
-   * worker that does not answer at all in that time is attached to afresh on the next try.
+   * Wait for the launcher, which a worker that has only just started may not have defined yet.
+   *
+   * ONE QUESTION, ANSWERED LATE IF NEED BE. On a loaded computer a worker answers late; it does not
+   * fall silent. So the question is given all the time the worker has left, on the session it went
+   * to. It used to be dropped after 2 s for a new session, where it started again from nothing: a
+   * worker that took more than 2 s to answer was never heard, however long it was given (#268). The
+   * session is left only for a worker that is no longer the one running, which the browser is asked
+   * every `READY_MS` while the question waits (`leaves`). Measured on Playwright's Chromium 151 and
+   * Google Chrome 158: a worker stopped and started again keeps its target, and the session on it
+   * answers again, a question sent while it was stopped included.
    */
   const ready = async (): Promise<void> => {
     const deadline = Date.now() + WORKER_START_MS;
     for (;;) {
       const defined = await evaluate(
         `typeof ${launcher}?.state === "function"`,
-        READY_MS,
+        Math.max(deadline - Date.now(), 0),
+        true,
       ).catch((error: unknown) => {
         if (Date.now() > deadline) throw error;
         drop();

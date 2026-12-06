@@ -526,6 +526,15 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     `threadPlatform`. `prompt.txt`, la consigne d'installation de l'amont, est remplacé par une
     consigne courte qui renvoie à la documentation d'Escouade. Le commentaire du job `image` de la
     CI dit ce que l'image fait des variables Intelligence.
+- **Recherche web : un trait d'union conditionnel ne coupe plus un mot de la requête** (#77, suite
+  de #41). Avant d'envoyer une requête à SearXNG, l'outil `web_search` remplaçait chaque caractère
+  invisible de format (trait d'union conditionnel, espace de largeur nulle, marque de direction) par
+  une espace : `gouver`, un trait d'union conditionnel, puis `nement`, partait en deux mots. Ces
+  caractères sont désormais retirés sans laisser d'espace, avant que la syntaxe de SearXNG soit
+  désarmée : SearXNG ne coupe pas sur eux, et ils ne cachent toujours aucun `!moteur`. Les
+  caractères de contrôle et d'espacement deviennent toujours une espace. La documentation
+  (`docs/web-research.md`) et le commentaire du code ne présentent plus `?` comme une syntaxe de
+  SearXNG : il ne le lit plus depuis 2022, et le retrait de `?` reste, sans coût.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

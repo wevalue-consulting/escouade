@@ -154,18 +154,27 @@ function failure(message: string): McpCallResult {
 /**
  * La requête, sans la syntaxe que SearXNG lit en tête d'un mot de `q` : `!moteur` ou `!catégorie`
  * (choisit les moteurs, même un moteur que l'exploitant a désactivé), `!!bang` (renvoie vers un site
- * tiers), `?`, `:langue` (remplace `language`) et `<délai`. Le mot reste, son préfixe part :
+ * tiers), `:langue` (remplace `language`) et `<délai`. Le mot reste, son préfixe part :
  * `!go marché` devient `go marché`. Les moteurs restent ceux de l'exploitant, jamais ceux qu'une page
  * lue par le collègue IA lui aurait soufflés.
  *
+ * `?` en tête d'un mot part aussi, mais ce n'est pas une syntaxe de SearXNG : aucun parseur de
+ * `searx/query.py` ne le lit (relu au 2026-11-20). searx, dont SearXNG descend, le lisait comme `!` ;
+ * SearXNG l'a retiré en janvier 2022. Le retirer ne coûte rien et désarme encore une instance plus
+ * ancienne.
+ *
  * SearXNG coupe `q` en mots avec le `\s` de Python, qui prend aussi pour un espace U+001C à U+001F et
  * U+0085, que le `\s` de JavaScript ignore : `marchés\u001c!go` y est deux mots, dont `!go`. Tout
- * caractère de contrôle, de format ou d'espacement devient donc d'abord une espace ordinaire, et les
- * préfixes sont cherchés après.
+ * caractère de contrôle ou d'espacement devient donc d'abord une espace ordinaire, et les préfixes
+ * sont cherchés après. Les caractères de format (`\p{Cf}` : trait d'union conditionnel, espace de
+ * largeur nulle, marques de direction) partent sans laisser d'espace : Python ne coupe sur aucun
+ * d'eux, et une espace couperait un mot en deux (`gouver\u00adnement`). Ils partent avant que les
+ * préfixes soient cherchés : `\u00ad!go` devient `!go`, puis `go`.
  */
 export function plainQuery(query: string): string {
   return query
-    .replace(/[\p{Cc}\p{Cf}\p{Z}]+/gu, " ")
+    .replace(/\p{Cf}+/gu, "")
+    .replace(/[\p{Cc}\p{Z}]+/gu, " ")
     .replace(/(^|\s)[!?:<]+/g, "$1")
     .replace(/\s+/g, " ")
     .trim();

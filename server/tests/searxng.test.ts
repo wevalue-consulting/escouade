@@ -406,8 +406,18 @@ describe("le transport", () => {
     // espaces, contrairement à celui de JavaScript : le préfixe qui suit l'un d'eux part aussi.
     expect(plainQuery("x\u001c!go y")).toBe("x go y");
     expect(plainQuery("x\u0085!!g y")).toBe("x g y");
-    expect(plainQuery("x\u001f:en <3 y")).toBe("x en 3 y");
+    expect(plainQuery("x\u001f:en\u2028<3 y")).toBe("x en 3 y");
     expect(plainQuery("  !!  ")).toBe("");
+    // Un caractère de format (`\p{Cf}`) part sans laisser d'espace : Python ne coupe pas sur lui, et
+    // un trait d'union conditionnel (U+00AD) ne coupe pas un mot en deux.
+    expect(plainQuery("gouver\u00adnement ouvert")).toBe("gouvernement ouvert");
+    expect(plainQuery("marchés\u200bpublics")).toBe("marchéspublics");
+    // Il part avant que les préfixes soient cherchés : collé devant un préfixe, ou dedans, il ne le
+    // cache pas.
+    expect(plainQuery("\u00ad!go marchés")).toBe("go marchés");
+    expect(plainQuery("x \u200b:fr y")).toBe("x fr y");
+    expect(plainQuery("!\u00ad!g y")).toBe("g y");
+    expect(plainQuery("\ufeff<3 y")).toBe("3 y");
     // Rien d'autre que la syntaxe : une requête ordinaire part telle quelle.
     expect(plainQuery("rapport Cour des comptes 2026")).toBe(
       "rapport Cour des comptes 2026",

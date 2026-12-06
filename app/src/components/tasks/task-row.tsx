@@ -42,12 +42,13 @@ const ICONS: Record<TaskStatus, typeof IconProgress> = {
 
 /**
  * The dot on a task's icon, as Activity draws one on work under way: green and pulsing while it
- * runs, amber while it waits on the person, red when it couldn't finish. A resolved task has none.
+ * runs, the orange of a decision while it waits on the person, the destructive ink when it couldn't
+ * finish. A resolved task has none. The status is also said in words, under the title.
  */
 const DOT: Partial<Record<TaskStatus, string>> = {
-  working: "animate-pulse bg-emerald-500",
-  needs_input: "bg-amber-500",
-  ready_for_review: "bg-amber-500",
+  working: "animate-pulse bg-success",
+  needs_input: "bg-decision",
+  ready_for_review: "bg-decision",
   failed: "bg-destructive",
 };
 
