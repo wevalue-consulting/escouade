@@ -7,7 +7,13 @@
 declare module "hoodiecrow-imap" {
   import type { AddressInfo } from "node:net";
 
-  type Message = { raw: string; flags?: string[]; internaldate?: string };
+  type Message = {
+    raw: string;
+    flags?: string[];
+    internaldate?: string;
+    /** Escouade (#404) : l'uid du message ; hoodiecrow le donne dans l'ordre sinon. */
+    uid?: number;
+  };
   type Folder = {
     messages?: Message[];
     "special-use"?: string;

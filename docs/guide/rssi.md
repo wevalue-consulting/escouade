@@ -1007,13 +1007,17 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   200 caractères. Rien ne part vers un service externe, l'OCR compris (voir plus haut). Un refus de
   lecture n'est jamais relancé. Le registre garde le dossier, l'uid, le Message-ID, le nom et le
   numéro de la pièce, jamais son contenu. Un expéditeur peut envoyer des messages de 10 Mo, que le
-  serveur lit en entier en mémoire : depuis #299, ces lectures sont bornées à quatre à la fois pour le
+  serveur lit en entier : depuis #299, ces lectures sont bornées à quatre à la fois pour le
   déploiement et une à la fois par personne, et une demande de trop est refusée plutôt qu'empilée.
   Depuis #317, une demande n'attend sa place qu'une minute, et sort de la file dès que l'agent arrête
   le collègue IA ; `read_mail` et `summarize_mail` ne gardent des pièces jointes que leur liste ; et
   les autres outils IMAP n'ouvrent que deux connexions à la fois par personne. Depuis #350,
   `read_attachment` ne garde que le contenu de la pièce qu'il lit, jamais celui des autres pièces du
-  message.
+  message. Depuis #404, le message arrive en flux, par morceaux de 1 Mo, et passe à l'analyse à
+  mesure, sans être gardé en un bloc à côté d'elle : mesuré, une lecture d'un message de 10 Mo tient
+  54 à 62 Mo au plus fort au lieu de 62 à 77, pour dix demandes au serveur au lieu d'une (un
+  message de moins de 1 Mo n'en fait toujours qu'une). Les pièces gardent les numéros de
+  `read_mail` : c'est la même analyse, sur les mêmes octets.
 
   **Ce que ce chemin change pour pdf.js.** Jusque-là, un PDF lu venait de la personne elle-même (un
   fichier joint à sa conversation) ou de son OneDrive. Désormais, **n'importe quel expéditeur peut

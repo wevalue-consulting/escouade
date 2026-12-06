@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { pipeline, type Readable } from "node:stream";
 import { MAX_FILE_BYTES } from "@openbot/shared/attachments";
 import { productName } from "@openbot/shared/product-name";
 import { ImapFlow } from "imapflow";
@@ -86,7 +87,9 @@ import { PluginRefusedError } from "./plugin-store/model";
  * lui-même), aucune autre adresse que celles de la configuration.
  *
  * LA MÉMOIRE (#299). `read_mail`, `read_attachment` et `summarize_mail` lisent chaque message en
- * entier, jusqu'à 10 Mo, en mémoire. Ils passent par la file des lectures (`messagerie-lectures.ts`) :
+ * entier, jusqu'à 10 Mo. Depuis #404, sa source arrive en flux, par morceaux de 1 Mo, et passe à
+ * l'analyse à mesure, sans être jamais rassemblée en un bloc (voir {@link messageDe}). Ils passent
+ * par la file des lectures (`messagerie-lectures.ts`) :
  * quatre lectures à la fois pour l'instance, une à la fois par personne, et au-delà d'une attente
  * bornée « réessayez ». Une demande qui attend n'a encore ouvert aucune connexion. `read_mail` et
  * `summarize_mail` ne gardent des pièces jointes que leur liste : leur contenu passe en flux, compté,
@@ -1195,7 +1198,7 @@ type Analyse = {
  * POURQUOI `read_attachment` NE DEMANDE PAS À IMAP LA SEULE PIÈCE LUE (`BODY[n]`, #389). Le gain de
  * mémoire est réel, mesuré : pic de mémoire résidente (`maxRSS`), médiane de cinq processus neufs,
  * la messagerie de test dans un autre processus, messages de 9,6 à 9,9 Mo.
- * - Aujourd'hui, la source entière puis cette analyse : 74 Mo pour lire une pièce de 7 Mo, 67 Mo
+ * - Avant #404, la source entière puis cette analyse : 74 Mo pour lire une pièce de 7 Mo, 67 Mo
  *   pour l'une de trois pièces de 2,4 Mo, 64 Mo pour l'une de huit pièces de 0,9 Mo. Recevoir la
  *   source en prend 18 ; c'est l'analyse qui pèse, 46 à 49 Mo.
  * - La seule partie, reçue par `download` d'imapflow (morceaux de 64 Ko décodés en flux) : 48, 21
@@ -1216,12 +1219,37 @@ type Analyse = {
  *   message entier pour en rendre le texte : quatre lectures de messages de 10 Mo coûtent toujours,
  *   au pire, quatre analyses entières.
  *
+ * LE MESSAGE REÇU EN FLUX (#404), lui, est fait : la source arrive par `download` d'imapflow, sans
+ * partie (`BODY.PEEK[]<début.taille>`, rien n'est marqué lu), et passe à l'analyse à mesure. Ce sont
+ * les mêmes octets que la source entière, et la même analyse : la liste et les numéros ne changent
+ * pas, sur les formes où `BODYSTRUCTURE` diverge comme sur les autres (`messagerie-lectures.test.ts`).
+ * Mesuré par `scripts/mesure-lecture-imap.ts`, la méthode ci-dessus, par le vrai `callTool`, pour
+ * les formes 1 × 7 Mo, 3 × 2,4 Mo et 8 × 0,9 Mo :
+ * - la source entière (avant) : `read_mail` 69, 64 et 62 Mo, `read_attachment` 77, 67 et 66 Mo ;
+ *   une demande de la source ; 0,2 s par lecture pour un aller-retour de 10 ms avec le serveur,
+ *   0,75 s pour 50 ms ;
+ * - en flux par morceaux de 64 Ko, la taille d'imapflow : 46, 48 et 49 Mo, et 57, 51 et 48 Mo, soit
+ *   13 à 24 Mo de moins ; mais 147 à 151 demandes, 2,1 s pour 10 ms et 8,7 s pour 50 ms ;
+ * - par morceaux de 256 Ko : 52, 53 et 48 Mo, et 61, 57 et 52 Mo ; 38 demandes, 0,65 et 2,7 s ;
+ * - par morceaux de 1 Mo, LE CHOIX ({@link MORCEAU_IMAP}) : 54, 55 et 56 Mo, et 62, 58 et 56 Mo,
+ *   soit 6 à 15 Mo de moins par lecture, 24 à 60 Mo pour les quatre places de la file ; 10
+ *   demandes, 0,3 et 1,2 s. D'un passage à l'autre, une médiane bouge de 2 à 3 Mo.
+ * Les 64 Ko d'imapflow sont écartés pour le temps : à 50 ms du serveur, les sept lectures qui
+ * peuvent attendre dans la voie d'une personne dépasseraient la minute d'attente de la file
+ * (7 × 8,7 s), et `summarize_mail` mettrait 87 s à lire dix messages de 10 Mo. Avec 1 Mo, un
+ * message de moins de 1 Mo, l'immense majorité, part en une demande, comme avant : il ne coûte aucun
+ * aller-retour de plus. Sans latence, le temps ne change pas (55 à 63 ms). La connexion reste
+ * ouverte le temps de l'analyse, quelques dizaines de millisecondes pour 10 Mo.
+ *
  * Ce que `simpleParser` faisait en plus, et qui ne sert pas ici : recopier en base64 dans le HTML les
  * images qu'il cite (`updateImageLinks`), alors que seul le texte est lu ; et l'empreinte MD5 de
  * chaque pièce (`checksumAlgo: false`), que personne ne lit. Comme lui, une erreur de l'analyse est
  * rendue une seule fois.
  */
-function analyser(source: Buffer, garder: number | null): Promise<Analyse> {
+function analyser(
+  source: Buffer | Readable,
+  garder: number | null,
+): Promise<Analyse> {
   return new Promise((resolve, reject) => {
     let reglee = false;
     const echoue = (erreur: unknown) => {
@@ -1292,7 +1320,17 @@ function analyser(source: Buffer, garder: number | null): Promise<Analyse> {
       reglee = true;
       resolve({ entetes, texte, pieces, gardee });
     });
-    analyseur.end(source);
+    if (Buffer.isBuffer(source)) {
+      analyseur.end(source);
+      return;
+    }
+    // Escouade (#404) : le message reçu en flux. Une erreur d'un côté arrête l'autre : la réception
+    // coupée (Stop, qui ferme la connexion, ou un message disparu en route) fait échouer l'analyse,
+    // et une analyse en échec arrête la réception. Jamais une analyse qui attend pour toujours une
+    // source arrêtée, et qui garderait sa place dans la file des lectures.
+    pipeline(source, analyseur, (erreur) => {
+      if (erreur) echoue(erreur);
+    });
   });
 }
 
@@ -1302,7 +1340,10 @@ function analyser(source: Buffer, garder: number | null): Promise<Analyse> {
  * `read_attachment` seulement, et elle seule (#350) ; `read_mail` et `summarize_mail` n'en gardent
  * aucune (#317).
  */
-export async function lireSource(source: Buffer, numero?: number): Promise<Lu> {
+export async function lireSource(
+  source: Buffer | Readable,
+  numero?: number,
+): Promise<Lu> {
   const analyse = await analyser(
     source,
     numero !== undefined && Number.isSafeInteger(numero) && numero >= 1
@@ -1347,24 +1388,42 @@ export async function lireSource(source: Buffer, numero?: number): Promise<Lu> {
   };
 }
 
-async function sourceDe(
+/**
+ * Escouade (#404) : la taille des morceaux dans lesquels la source d'un message est demandée au
+ * serveur IMAP (`download` d'imapflow, `BODY.PEEK[]<début.taille>`). Voir « LE MESSAGE REÇU EN
+ * FLUX » au-dessus d'{@link analyser}.
+ */
+export const MORCEAU_IMAP = 1024 * 1024;
+
+/**
+ * Le message `uid` du dossier ouvert, lu par {@link lireSource} : `trouve` à `false` s'il n'existe
+ * pas, `lu` à `null` s'il dépasse {@link MAX_OCTETS_MESSAGE} (il n'est alors pas lu du tout).
+ *
+ * Escouade (#404) : la source arrive EN FLUX, par morceaux de {@link MORCEAU_IMAP}, et passe à
+ * l'analyse à mesure, sans être jamais rassemblée en un bloc ; la connexion reste donc ouverte le
+ * temps de l'analyse. Les mêmes octets que la source entière (`fetchOne` avec `source`, avant), et
+ * la même analyse : la liste de `read_mail` et le numéro de `read_attachment` ne changent pas. Rien
+ * n'est marqué lu (`PEEK`). Les morceaux sont demandés par l'uid (`uid: true`), jamais par le rang.
+ */
+async function messageDe(
   client: ImapFlow,
   uid: number,
-): Promise<{ source: Buffer | null; trouve: boolean }> {
+  numero?: number,
+): Promise<{ trouve: boolean; lu: Lu | null }> {
   const meta = await client.fetchOne(
     String(uid),
     { uid: true, size: true },
     { uid: true },
   );
-  if (!meta) return { source: null, trouve: false };
-  if ((meta.size ?? 0) > MAX_OCTETS_MESSAGE)
-    return { source: null, trouve: true };
-  const plein = await client.fetchOne(
-    String(uid),
-    { uid: true, source: true },
-    { uid: true },
-  );
-  return { source: plein ? (plein.source ?? null) : null, trouve: true };
+  if (!meta) return { trouve: false, lu: null };
+  if ((meta.size ?? 0) > MAX_OCTETS_MESSAGE) return { trouve: true, lu: null };
+  const { content } = await client.download(String(uid), undefined, {
+    uid: true,
+    chunkSize: MORCEAU_IMAP,
+  });
+  // Parti entre les deux demandes : comme s'il n'avait jamais été là.
+  if (!content) return { trouve: false, lu: null };
+  return { trouve: true, lu: await lireSource(content, numero) };
 }
 
 async function readMail(
@@ -1380,7 +1439,7 @@ async function readMail(
     acces,
     async (client) => {
       await ouvrir(client, dossier, true);
-      return sourceDe(client, uid);
+      return messageDe(client, uid);
     },
     arret,
   );
@@ -1395,15 +1454,16 @@ async function readMail(
       truncated: false,
       identifiers,
     };
-  if (!lu.source)
+  if (!lu.lu)
     return {
       text: `The message with uid ${uid} in ${dossier} is larger than ${MAX_OCTETS_MESSAGE / 1024 / 1024} MB, so it was not read.`,
       isError: true,
       truncated: false,
       identifiers,
     };
+  // Un appel annulé pendant la lecture ne rend rien de ce qu'il a lu.
   arret?.throwIfAborted();
-  const message = await lireSource(lu.source);
+  const message = lu.lu;
   if (message.messageId) identifiers.messageId = message.messageId;
   return {
     ...asResult(
@@ -1543,7 +1603,8 @@ async function readAttachment(
     acces,
     async (client) => {
       await ouvrir(client, dossier, true);
-      return sourceDe(client, uid);
+      // Seule la pièce demandée garde son contenu ; les autres sont comptées en passant (#350).
+      return messageDe(client, uid, rang);
     },
     arret,
   );
@@ -1556,7 +1617,7 @@ async function readAttachment(
       ...refusPiece(`There is no message with uid ${uid} in ${dossier}.`),
       identifiers,
     };
-  if (!lu.source)
+  if (!lu.lu)
     return {
       ...refusPiece(
         `The message with uid ${uid} in ${dossier} is larger than ${MAX_OCTETS_MESSAGE / 1024 / 1024} MB, so neither it nor its attachments were read.`,
@@ -1564,8 +1625,7 @@ async function readAttachment(
       identifiers,
     };
   arret?.throwIfAborted();
-  // Seule la pièce demandée garde son contenu ; les autres sont comptées en passant (#350).
-  const message = await lireSource(lu.source, rang);
+  const message = lu.lu;
   if (message.messageId) identifiers.messageId = message.messageId;
   const piece = message.gardee;
   if (!piece)
@@ -1614,14 +1674,13 @@ async function summarizeMail(
       const choisis = [...trouves].sort((a, b) => b - a).slice(0, limite);
       const lus: string[] = [];
       for (const uid of choisis) {
-        const { source, trouve } = await sourceDe(client, uid);
+        arret?.throwIfAborted();
+        const { trouve, lu: message } = await messageDe(client, uid);
         if (!trouve) continue;
-        if (!source) {
+        if (!message) {
           lus.push(`### uid ${uid}\n(larger than the reading limit, not read)`);
           continue;
         }
-        arret?.throwIfAborted();
-        const message = await lireSource(source);
         // Le texte est déjà nettoyé, mais la coupe peut tomber au milieu d'une paire UTF-16 (un
         // emoji) : la demi-paire laissée devient U+FFFD, comme après la coupe d'une pièce jointe.
         const extrait =
