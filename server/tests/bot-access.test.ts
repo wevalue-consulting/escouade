@@ -55,10 +55,6 @@ describe("the computer surface", () => {
         reached.push(`reset:${seat.botId}`);
         return { cleared: true };
       },
-      updateComputer: async (seat: ComputerSeat) => {
-        reached.push(`update:${seat.botId}`);
-        return { updated: true, wasRunning: true };
-      },
       read: async (seat: ComputerSeat) => {
         reached.push(`read:${seat.botId}`);
         return { text: "a page" };
@@ -96,23 +92,19 @@ describe("the computer surface", () => {
     expect(reached).toEqual(["reset:sales"]);
   });
 
-  test("lets the owner update their own Bot's computer, and nobody else", async () => {
+  /*
+   * #321 : la mise à jour d'un ordinateur n'avait plus d'implémentation depuis le retrait du Sandbox
+   * (#303), et sa route répondait 503 à tous. Elle est retirée : même le propriétaire du Bot n'y
+   * trouve plus rien, et rien n'est atteint derrière.
+   */
+  test("the update route is gone, for the owner too", async () => {
     const owner = app("owner");
-    const allowed = await owner.hono.request(
+    const response = await owner.hono.request(
       "http://t/api/computers/sales/computers/update",
       { method: "POST" },
     );
-    expect(allowed.status).toBe(200);
-    expect(await allowed.json()).toEqual({ updated: true, wasRunning: true });
-    expect(owner.reached).toEqual(["update:sales"]);
-
-    const stranger = app("stranger");
-    const refused = await stranger.hono.request(
-      "http://t/api/computers/sales/computers/update",
-      { method: "POST" },
-    );
-    expect(refused.status).toBe(404);
-    expect(stranger.reached).toEqual([]);
+    expect(response.status).toBe(404);
+    expect(owner.reached).toEqual([]);
   });
 
   test("refuses somebody else's Bot, and does not act first", async () => {

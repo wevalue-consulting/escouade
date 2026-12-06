@@ -7,21 +7,19 @@ import { clearActivity } from "./activity";
 import { type ActionPolicy, computerKeys } from "./queries";
 
 /**
- * Stopping frees the container; resetting also deletes the browser profiles on it; updating moves
- * the computer onto the current image and keeps the profiles.
+ * Stopping frees the container; resetting also deletes the browser profiles on it. Updating, which
+ * moved a computer onto the current image, went with the only provider that could (#303, #321).
  */
-export type ComputerAction = "stop" | "reset" | "update";
+export type ComputerAction = "stop" | "reset";
 
 const PAST: Record<ComputerAction, string> = {
   stop: "stopped",
   reset: "reset",
-  update: "updated",
 };
 
 const PAST_FR: Record<ComputerAction, string> = {
   stop: "d'arrêter",
   reset: "de réinitialiser",
-  update: "de mettre à jour",
 };
 
 function invalidateComputers(queryClient: QueryClient) {
@@ -72,7 +70,7 @@ export async function botsOnReset(
 }
 
 /**
- * An administrator stopping, resetting or updating one computer from the list.
+ * An administrator stopping or resetting one computer from the list.
  *
  * Named by whose computer it is, not by a Bot: the computer on the list is somebody else's, and the
  * Bot routes act on the asker's own. `botId` names one seat on a shared computer.

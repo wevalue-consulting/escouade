@@ -546,7 +546,7 @@ export function createComputerRoutes(
   });
 
   /**
-   * An administrator acting on one computer from the list: stop, reset or update.
+   * An administrator acting on one computer from the list: stop or reset.
    *
    * Addressed by whose computer it is (`person:<id>` or `bot:<id>`), not by a Bot in the path,
    * because the computer on the list is somebody else's: the Bot routes below act on the asker's own
@@ -587,13 +587,9 @@ export function createComputerRoutes(
           return context.json(await gateway.stopTarget(target, actor));
         case "reset":
           return context.json(await gateway.resetTarget(target, actor));
-        case "update":
-          return context.json(await gateway.updateTarget(key, actor));
         default:
-          return context.json(
-            { error: "The action is stop, reset or update." },
-            400,
-          );
+          // Plus de « update » (#321) : la mise à jour d'un ordinateur n'avait plus d'implémentation.
+          return context.json({ error: "The action is stop or reset." }, 400);
       }
     } catch (error) {
       return actionFailure(context, error);
@@ -625,16 +621,6 @@ export function createComputerRoutes(
   routes.post("/:botId/computers/reset", (context) =>
     act(context, gateway.seatFor, (seat, actor) =>
       gateway.resetComputer(seat, actor),
-    ),
-  );
-
-  /**
-   * Move the computer onto the image this deployment now runs. Files and sign-ins stay; a running
-   * computer restarts, so this is a person's button and never something a wake does to a busy one.
-   */
-  routes.post("/:botId/computers/update", (context) =>
-    act(context, gateway.seatFor, (seat, actor) =>
-      gateway.updateComputer(seat, actor),
     ),
   );
 

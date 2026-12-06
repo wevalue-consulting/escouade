@@ -151,4 +151,15 @@ describe("acting on a computer from the list", () => {
     ).toBe(400);
     expect(acted).toEqual([]);
   });
+
+  // #321 : la mise à jour d'un ordinateur est retirée, faute de fournisseur qui la sache faire.
+  test("update is no longer an action: refused, and nothing is reached", async () => {
+    acted = [];
+    const response = await post({ action: "update", computer: "person:ada" });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: "The action is stop or reset.",
+    });
+    expect(acted).toEqual([]);
+  });
 });
