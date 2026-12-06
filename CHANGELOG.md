@@ -528,7 +528,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     s'installait pas sans sa licence), ses tests (`tests/chart-*.test.ts`), ses scripts
     (`check-rendered-chart.ts`, `chart-reuse-values.ts`, `check-new-values-keys.ts`) et la mise à
     jour sur Kubernetes (`scripts/promote-kubernetes.ts`, ses trois tests, et le mode `kubernetes`
-    de `scripts/update.ts` ; le mode `local` ne change pas).
+    de `scripts/update.ts` ; le mode `local` ne change pas, et `tests/update-cli.test.ts` le lance
+    désormais comme `scripts/start.sh`).
   - La CI n'installe plus Helm et ne télécharge plus le sous-chart d'Intelligence depuis le
     registre de CopilotKit. Le check `contrôles` garde son nom, qu'exige le ruleset de `main`.
   - La documentation le dit : déploiement, télémétrie, guide de l'administrateur, plan de retrait,
