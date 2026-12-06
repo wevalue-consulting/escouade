@@ -290,7 +290,8 @@ export function createShell(
       const text = outcome.busy
         ? ""
         : readableOutput(outcome.raw) +
-          (outcome.incomplete ? INCOMPLETE_COMMAND : "");
+          (outcome.incomplete ? INCOMPLETE_COMMAND : "") +
+          (outcome.ended ? SHELL_REPLACED : "");
       const out = clamp(text);
       return {
         command: input.command,
@@ -314,6 +315,14 @@ export function createShell(
 /** Said when the shell was left waiting for the rest of a command the Bot sent. */
 const INCOMPLETE_COMMAND =
   "\nbash: the command was incomplete (an unclosed quote, bracket or here-document), so it did not run.\n";
+
+/**
+ * Escouade (#149) : dit quand le shell qui a reçu la commande s'est terminé sous elle (`ended`,
+ * voir live-shell.ts). Sans cette phrase, le Bot voyait ses commandes suivantes tourner dans le
+ * dossier de départ, sans ses réglages, et ne savait pas pourquoi.
+ */
+const SHELL_REPLACED =
+  "\nLe shell s'est terminé pendant cette commande : la suivante partira d'un shell neuf, dans le dossier de départ. Le dossier courant, les variables exportées, les fonctions, les alias et un environnement activé (`source .venv/bin/activate`) d'avant sont perdus : refaites ceux dont la suite a besoin.\n";
 
 /** Said when a person left something running in the shell's foreground and handed it back. */
 const SHELL_BUSY =
