@@ -77,6 +77,32 @@ describe("reading the shell's marks", () => {
     expect(normalised(scanAll([bare]))).toEqual([{ type: "text", text: bare }]);
   });
 
+  test("a read is held back from the first escape of its last characters, and given out before the next mark (#316)", () => {
+    /*
+     * Escouade (#316) : ce que dit le commentaire de `feed`. L'invite courte lue avec la marque de
+     * fin attend entière, de son premier échappement, et non du dernier (`\e[0m`). Elle sort devant
+     * la marque suivante.
+     */
+    const short = createMarkScanner();
+    expect(short.feed(`total 0\r\n${ended(NONCE, 0)}${PROMPT}`)).toEqual([
+      { type: "text", text: "total 0\r\n" },
+      { type: "mark", mark: { kind: "ended", nonce: NONCE, status: 0 } },
+    ]);
+    expect(short.feed(`ls\r\n${STARTED}`)).toEqual([
+      { type: "text", text: `${PROMPT}ls\r\n` },
+      { type: "mark", mark: { kind: "started" } },
+    ]);
+
+    // Une invite plus longue que ces caractères : son début sort dans la même lecture.
+    const deep = `\x1b[?2004h\x1b[38;5;147m/${"d".repeat(80)}`;
+    const long = createMarkScanner();
+    expect(long.feed(`${ended(NONCE, 0)}${deep}\x1b[0m $ `)).toEqual([
+      { type: "mark", mark: { kind: "ended", nonce: NONCE, status: 0 } },
+      { type: "text", text: deep },
+    ]);
+    expect(long.flush()).toBe("\x1b[0m $ ");
+  });
+
   test("text that only looks like a mark is text", () => {
     // Printed by a command as plain characters, not as an escape sequence.
     const lookalike = "]6973;D;deadbeef;0 and \\033]6973;C\\007";

@@ -49,8 +49,8 @@ const LONGEST_MARK = ENDED_PREFIX.length + 64 + 1 + 3 + 1;
  * Turn the shell's output, as it arrives, into text and marks.
  *
  * Reads arrive in whatever pieces the PTY hands over, and a mark can be split across two of them.
- * The tail of each piece that could still be the start of a mark is held back until the next one,
- * so nothing is reported twice and no mark is missed.
+ * The end of each piece is held back, enough of it to hold any mark cut in two, and given out with
+ * what follows, so nothing is reported twice and no mark is missed. How much is held: see `feed`.
  */
 export function createMarkScanner() {
   let held = "";
@@ -81,10 +81,21 @@ export function createMarkScanner() {
         });
         at = match.index + match[0].length;
       }
-      // Hold back only what could still become a mark: from the last escape near the end.
+      /*
+       * Escouade (#316) : ce qui est retenu. Tout, à partir du *premier* échappement des
+       * LONGEST_MARK derniers caractères, et jamais avant la fin de la dernière marque lue. Une
+       * marque coupée entre deux lectures n'a qu'un échappement, son premier caractère, et tient
+       * dans ces caractères : elle est retenue entière. Le dernier échappement suffirait donc. À
+       * partir du premier, des séquences complètes attendent aussi : une couleur, ou le début d'une
+       * invite (`\e[?2004h`). Rien ne se perd : ce texte sort devant la marque suivante, ou quand
+       * assez de texte le suit pour qu'il quitte les LONGEST_MARK derniers caractères, ou par
+       * `flush`. Mais il sort plus tard. C'est ce qui cachait #302 sous Linux : une invite courte,
+       * lue avec la marque de fin, attendait entière, et seule une invite longue en laissait sortir
+       * le début dans la même lecture.
+       */
       const tailStart = Math.max(at, scan.length - LONGEST_MARK);
-      const lastEscape = scan.indexOf("\x1b", tailStart);
-      const keepFrom = lastEscape === -1 ? scan.length : lastEscape;
+      const firstEscape = scan.indexOf("\x1b", tailStart);
+      const keepFrom = firstEscape === -1 ? scan.length : firstEscape;
       if (keepFrom > at)
         events.push({ type: "text", text: scan.slice(at, keepFrom) });
       held = scan.slice(keepFrom);
