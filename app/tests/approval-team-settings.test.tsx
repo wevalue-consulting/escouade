@@ -198,7 +198,9 @@ test("with personal rules on, each kind is said to ask every time by default, an
       /By default, each asks every time: the card leaves only Allow once and Deny\. With Members choose, a member can also allow one for a conversation, or always\./,
     ),
   ).toBeTruthy();
-  expect(view.getAllByText("Ask every time (default)").length).toBeGreaterThan(0);
+  expect(view.getAllByText("Ask every time (default)").length).toBeGreaterThan(
+    0,
+  );
 });
 
 test("with personal rules off, Members choose is said to leave only Allow once and Deny", async () => {
