@@ -407,7 +407,13 @@ export function approvalFields(preview: unknown) {
  * Escouade : vrai quand la carte Slack/Teams montre ces arguments tels quels. L'aperçu des
  * validations n'en coupe ni n'en masque rien (`shownWhole`), et ses lignes tiennent sur la carte :
  * dix au plus, sans libellé ni valeur coupés ({@link approvalFields}). Une action fermée qui ne tient
- * pas ne s'autorise pas depuis cette carte : voir `decideFromCard`, dans `opentag-agent.ts`.
+ * pas n'arrive pas en carte et ne s'autorise pas depuis une carte plus ancienne : voir
+ * `notDecidedInChat`, dans `opentag-agent.ts`.
+ *
+ * Elle reproduit la coupe d'Escouade, pas celle d'OpenTag, dont le rendu n'est pas dans ce dépôt :
+ * rien ne vérifie ici que Slack ou Teams ne coupent ou ne réinterprètent pas davantage (le mrkdwn de
+ * Slack montre `<https://x|texte>` comme « texte »). Limite écrite dans le guide des
+ * administrateurs.
  */
 export function shownWholeInChat(args: unknown): boolean {
   if (!shownWhole(args)) return false;

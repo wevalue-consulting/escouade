@@ -872,6 +872,111 @@ test("Escouade : shownWholeInChat, dix lignes de 300 caractères au plus, rien d
   expect(shownWholeInChat(undefined)).toBe(true);
 });
 /*
+ * Escouade (#104) : les deux gardes de shownWholeInChat que rien ne tenait. Le libellé d'une ligne
+ * est coupé au-delà de 60 caractères ; un argument qui n'est pas un objet est montré en une ligne de
+ * JSON, coupée au-delà de 300 caractères (les guillemets d'une chaîne comptent).
+ */
+test("Escouade : shownWholeInChat, un libellé de 60 caractères au plus, et ce qui n'est pas un objet (#104)", () => {
+  // Une clé d'un seul mot en minuscules : le libellé a sa longueur.
+  expect(shownWholeInChat({ ["a".repeat(60)]: "x" })).toBe(true);
+  expect(shownWholeInChat({ ["a".repeat(61)]: "x" })).toBe(false);
+  // Une chaîne : 298 caractères et ses deux guillemets font 300.
+  expect(shownWholeInChat("x".repeat(298))).toBe(true);
+  expect(shownWholeInChat("x".repeat(299))).toBe(false);
+  // Une liste : montrée en une ligne de JSON, elle aussi.
+  expect(shownWholeInChat(["x".repeat(296)])).toBe(true);
+  expect(shownWholeInChat(["x".repeat(297)])).toBe(false);
+  expect(shownWholeInChat(42)).toBe(true);
+});
+/*
+ * Escouade (#104) : une action fermée que la carte Slack ne montrerait pas en entier n'y arrive pas
+ * en carte. Le contrat `confirm_write` d'OpenTag n'a pas de carte sans bouton d'autorisation, et un
+ * clic sur ce bouton repeint la carte en « Approved » avant qu'Escouade ne réponde. Un message dit à
+ * la place de décider dans Escouade. Une action fermée qui tient, ou une action ordinaire même
+ * longue, arrive en carte comme avant.
+ */
+const asked = (f: ReturnType<typeof fixture>) =>
+  run(f, {
+    context: [sender()],
+    messages: [{ id: "m9", role: "user", content: "<@UBOT> fais-le" }],
+  });
+const waitingOn = (options: Parameters<typeof fixture>[0]) =>
+  fixture({
+    ...options,
+    converse: {
+      kind: "waiting",
+      binding: bound,
+      inboxId: "in1",
+      replyText: "",
+      extras: { approvals: [APPROVAL], questions: [] },
+    },
+  });
+const interruptOf = (result: Awaited<ReturnType<typeof run>>) =>
+  result.events.find((e) => e.type === "CUSTOM" && e.name === "on_interrupt");
+test("Escouade : une action fermée que la carte Slack couperait n'y arrive pas en carte (#104)", async () => {
+  const action = (content: string) => ({
+    toolRef: "lasuite-docs/create_document",
+    scope: "lasuite-docs",
+    args: {
+      title: "Relevé de décisions",
+      content,
+      parentId: "5b0f7a52-3c1e-4d7a-9f60-2a7e1c9d4b18",
+    },
+  });
+  const long = await asked(
+    waitingOn({
+      policy: CLOSED,
+      action: action("Lancer le pilote en janvier. ".repeat(12)),
+    }),
+  );
+  expect(interruptOf(long)).toBeUndefined();
+  expect(said(long.events)).toContain(
+    "Research Bot attend votre validation pour une action que cette messagerie ne peut pas montrer en entier",
+  );
+  expect(said(long.events)).toContain("décidez dans Escouade");
+
+  // Un type d'action que l'administrateur a fermé (« Demander à chaque fois ») : même règle.
+  const mail = await asked(
+    waitingOn({
+      policy: {
+        behaviour: "ask",
+        source: "safety",
+        kind: "sending",
+        closed: true,
+        reason: "Sending asks you every time. Your admin set this.",
+      },
+      action: {
+        toolRef: "composio-gmail/GMAIL_SEND_EMAIL",
+        scope: "composio-gmail",
+        args: { to: "maire@example.test", body: "Bonjour. ".repeat(40) },
+      },
+    }),
+  );
+  expect(interruptOf(mail)).toBeUndefined();
+
+  // Une action fermée qui tient sur la carte y arrive, sans « Toujours ».
+  const short = await asked(
+    waitingOn({ policy: CLOSED, action: action("Lancer le pilote.") }),
+  );
+  expect(
+    interruptOf(short)?.value.__copilotkit_interrupt_value__.args,
+  ).toMatchObject({
+    allow_always: false,
+  });
+
+  // Une action ordinaire, même coupée sur la carte, y arrive comme avant.
+  const ordinary = await asked(
+    waitingOn({
+      action: {
+        toolRef: "computer_type",
+        scope: "example.com",
+        args: { text: "x".repeat(400) },
+      },
+    }),
+  );
+  expect(interruptOf(ordinary)).toBeDefined();
+});
+/*
  * Escouade (#174) : la carte d'un partage privé, telle que le contrôle du partage l'ouvre, arrive
  * fermée dans Slack : sans « Toujours », et autorisable de là seulement si elle y montre tout ce qui
  * serait partagé. Un texte plus long que la carte se décide dans Escouade ; le refuser reste possible

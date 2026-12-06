@@ -253,7 +253,8 @@ qu'un collègue IA, comme celle d'un **Toujours ici**, est sur la page de ce col
 désactivé les règles personnelles, vos cartes n'offrent que ces deux choix ; c'est aussi toujours le
 cas de celle qui demande avant de partager avec d'autres une information de vos conversations
 privées (voir plus bas). Depuis Slack ou Teams, une carte limitée à ces deux choix, par une règle ou
-par ce réglage, ne s'autorise que si elle montre toute l'action ; sinon, décidez dans Escouade.
+par ce réglage, n'arrive que si elle montre toute l'action ; sinon, un message vous renvoie à
+Escouade, où vous décidez.
 Chaque action reste inscrite au registre, quelle que soit votre réponse.
 
 Avant de partager avec d'autres personnes une information tirée de votre conversation privée ou de sa
@@ -287,9 +288,9 @@ registre, avec sa raison, mais jamais le texte. Certains partages longs, ou qui 
 secret, ne sont donc plus possibles par cette voie ; une règle **Agir sans demander** (voir plus haut)
 les laisse encore passer, puisqu'elle ne vous montre rien.
 
-Depuis Slack ou Teams, vous ne pouvez autoriser un partage que si la carte y montre tout le texte :
-elle s'arrête à 300 caractères. Au-delà, décidez dans Escouade, dont la carte le montre en entier. Le
-refuser reste possible depuis la messagerie.
+Depuis Slack ou Teams, un partage n'arrive en carte que si elle y montre tout le texte : elle
+s'arrête à 300 caractères. Au-delà, un message vous renvoie à Escouade, dont la carte le montre en
+entier : vous y décidez.
 
 Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte
 vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**.
@@ -382,9 +383,9 @@ collègue IA ne voit ensuite que les documents que vous pouvez ouvrir.
   seuls **Autoriser une fois** et **Refuser** sont proposés. Au premier niveau, vous seul ouvrez le
   document jusqu'à ce que vous le partagiez : relisez-le dans Docs, car la carte coupe un texte long.
   Sous un document existant, le nouveau est aussitôt visible de ceux qui y ont accès : la carte
-  d'Escouade le montre alors en entier, sinon il n'est pas proposé. Dans Slack ou Teams, la carte
-  coupe un texte long : vous pouvez y refuser, mais ce qu'elle ne montre pas en entier s'autorise
-  dans Escouade. Créé avec un contenu, son titre finit par `.md` : vous pouvez le renommer dans Docs.
+  d'Escouade le montre alors en entier, sinon il n'est pas proposé. Dans Slack ou Teams, une création
+  que la carte ne montrerait pas en entier n'y arrive pas : un message vous renvoie à Escouade, où
+  vous décidez. Créé avec un contenu, son titre finit par `.md` : vous pouvez le renommer dans Docs.
 - **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document.
 
 Exemple : « Lis la note de cadrage du projet Pivot et rédige le compte rendu de la réunion d'hier dans
@@ -401,7 +402,9 @@ fichiers, avec vos droits.
   Outlook. **Il n'envoie jamais un courriel** : c'est vous qui relisez et envoyez depuis Outlook.
 - **Agenda** : il lit votre agenda et propose des créneaux libres, pour vous et vos collègues. Pour
   créer une invitation, il s'arrête **à chaque fois** sur une carte : l'invitation part chez les
-  invités dès qu'elle est créée. Seuls **Autoriser une fois** et **Refuser** sont proposés.
+  invités dès qu'elle est créée. Seuls **Autoriser une fois** et **Refuser** sont proposés. La carte
+  la montre en entier : 20 invités au plus, un texte de 2 000 caractères au plus. Au-delà, il ne la
+  propose pas.
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
   Il lit les fichiers texte (texte, CSV, Markdown, JSON) et les PDF, avec les mêmes limites qu'un PDF
   joint (voir « Joindre un PDF ») ; d'un long PDF, il lit environ les 19 000 premiers caractères et

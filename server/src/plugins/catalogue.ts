@@ -236,9 +236,10 @@ export type CatalogueEntry = {
   alwaysAskReasons?: Readonly<Record<string, string>>;
   /**
    * Escouade : pour un outil de {@link CatalogueEntry.alwaysAsk}, l'argument qui rend aussitôt
-   * visible à d'autres ce qu'il crée (le parent d'un document Docs). Quand il est donné, l'appel doit
-   * tenir en entier sur la carte de validation, sinon il est refusé avant elle
-   * (`notShownWholeRefusal`, dans `approvals/always-ask.ts`).
+   * visible à d'autres ce qu'il crée (le parent d'un document Docs, les invités d'un événement).
+   * Quand il est donné (ni vide, ni liste vide), l'appel doit tenir en entier sur la carte de
+   * validation, sinon il est refusé avant elle (`notShownWholeRefusal`, dans
+   * `approvals/always-ask.ts`).
    */
   shownWholeWhen?: Readonly<Record<string, string>>;
   /**
@@ -814,6 +815,14 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
       "read_file",
     ]),
     alwaysAsk: Object.freeze(["create_event"]),
+    /*
+     * Escouade (#104) : Outlook envoie l'invitation, son texte compris, aux invités dès que
+     * l'événement existe. Avec des invités, l'appel doit donc tenir en entier sur la carte : vingt
+     * invités au plus (l'aperçu coupe une liste au-delà), un texte de 2 000 caractères au plus, rien
+     * de masqué. Sinon il est refusé avant la carte. `find_free_slots`, qui n'envoie rien, garde ses
+     * cinquante adresses.
+     */
+    shownWholeWhen: Object.freeze({ create_event: "attendees" }),
     askerAccountOnly: true,
     docsUrl: "https://learn.microsoft.com/en-us/graph/permissions-reference",
   },

@@ -264,6 +264,16 @@ langue de la personne qui les lit ; « Everyday life. Powered by <nom>. » reste
 Les messages Slack et Teams demandent à la personne d'écrire à « l'application » du produit.
 Donnez donc à l'application Slack d'OpenTag le même nom que `product_name`.
 
+**Limite connue de Slack et Teams.** La carte de validation qu'Escouade envoie à OpenTag montre dix
+lignes au plus, chacune avec un libellé de 60 caractères et une valeur de 300 caractères au plus.
+Escouade sait donc ce qu'elle coupe, et une action fermée qu'elle ne montrerait pas en entier n'y
+arrive pas (voir [Décider ce qui demande une validation](#décider-ce-qui-demande-une-validation)).
+Le rendu d'OpenTag, lui, n'est pas dans ce dépôt : rien ne vérifie que Slack ou Teams ne coupent pas
+davantage ni ne réinterprètent le texte. Le mrkdwn de Slack, par exemple, affiche
+`<https://x|texte>` comme « texte » seul, et la carte adaptative de Teams a sa propre mise en page.
+Cette règle n'a été essayée ni dans Slack ni dans Teams. Pour une action qui compte, la personne
+relit la carte d'Escouade.
+
 L'application s'installe aussi depuis le navigateur (manifeste et icône servis par le serveur,
 `app/public/`) : rien à distribuer sur les postes.
 
@@ -525,6 +535,13 @@ mots de passe et identifiants) peut être :
 Pour un déploiement dans l'administration, nous recommandons **Demander à chaque fois** pour l'envoi et le
 partage.
 
+Un type réglé sur **Demander à chaque fois** ouvre une carte fermée : **Autoriser une fois** et
+**Refuser** seulement. Depuis Slack ou Teams, une carte fermée n'arrive que si elle montre toute
+l'action, soit dix lignes de 300 caractères au plus. Un courriel plus long, d'un envoi ainsi réglé,
+n'arrive donc pas en carte dans la messagerie : un message renvoie l'agent à Escouade, où il le lit
+et décide. C'est voulu, et la règle vaut pour toute carte fermée, pas seulement pour Docs ou pour
+une invitation : sinon l'agent autoriserait depuis sa messagerie un courriel coupé, qu'il n'a pas lu.
+
 ### Vigilance renforcée par défaut
 
 **Disponible.** **Vigilance renforcée** fait demander une validation avant toute modification, et
@@ -554,7 +571,8 @@ une **carte fermée** : **Autoriser une fois** et **Refuser** seulement. « Pour
 « Toujours ici » n'y prendraient jamais effet, puisque la règle l'emporte sur toute autorisation de
 l'agent : la carte ne les montre pas, et le serveur les refuse. C'est aussi le cas quand la relecture
 automatique demande avant une action que la règle vise. Depuis une messagerie (Slack, Teams), une
-carte fermée ne s'autorise que si elle montre toute l'action ; sinon, l'agent décide dans Escouade.
+carte fermée n'arrive que si elle montre toute l'action ; sinon, un message renvoie l'agent à
+Escouade, où il décide.
 C'est vrai aussi dans la conversation d'une tâche lancée depuis un point de suivi, que l'agent peut
 lier à sa messagerie comme toute autre conversation.
 
@@ -979,8 +997,9 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
   d'après son fichier.
 - La carte montre l'identifiant du document parent, pas encore son titre.
 - Une carte reçue dans Slack ou Teams (OpenTag) montre dix lignes de 300 caractères au plus. Une
-  action toujours soumise qu'elle ne montre pas en entier s'y refuse, mais ne s'y autorise pas : la
-  personne décide dans Escouade.
+  création qu'elle ne montrerait pas en entier n'y arrive pas en carte : un message renvoie la
+  personne à Escouade, où elle décide. Ce que Slack et Teams font de la carte n'est pas vérifié (voir
+  la limite connue de Slack et Teams, plus haut).
 - Une personne ne peut pas encore déconnecter Docs elle-même. Son jeton est effacé quand un
   administrateur la retire d'Escouade ou retire le connecteur Docs ; avec
   `LASUITE_OIDC_REVOCATION_URL`, il est aussi révoqué chez le fournisseur d'identité, sinon il y
@@ -1024,8 +1043,11 @@ brouillons, lire l'agenda, proposer des créneaux, créer une invitation, cherch
 Il n'envoie aucun courriel : l'outil n'existe pas. Une invitation est soumise à la personne à chaque
 fois, quelles que soient ses règles ou celles de l'équipe ; seul « laisser l'action à la personne »
 est plus strict, par une règle ou par le réglage des envois, qui vaut aussi pour un événement sans
-invités. La carte d'une invitation montre ses arguments, mais coupe un texte au-delà de 2 000
-caractères et une liste au-delà de 20 invités. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
+invités. Avec des invités, l'invitation part chez eux dès sa création : elle doit tenir en entier
+sur la carte d'Escouade, soit 20 invités au plus, un texte de 2 000 caractères au plus et rien de
+masqué. Sinon elle est refusée avant la carte (`mcp.call_rejected`, `refusal: not_shown_whole`), et
+le collègue IA peut la raccourcir. Sans invités, rien ne part chez personne : la carte coupe alors un
+texte long, comme ailleurs. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
 (message, événement, fichier, destinataires), jamais leur contenu.
 
 ## Ouvrir la recherche sur le web

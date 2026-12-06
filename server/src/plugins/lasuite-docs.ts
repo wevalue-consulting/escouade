@@ -194,15 +194,33 @@ export const MAX_DOCS_RESPONSE_CHARS = 2_000_000;
 const MAX_DOCS_ERROR_CHARS = 20_000;
 
 /**
+ * Pourquoi un corps de réponse n'a pas été lu : trop long, coupé en route (connexion perdue, délai
+ * dépassé pendant la lecture), ou lu en entier mais pas du JSON.
+ */
+export type UnreadBody = "too_long" | "cut" | "timeout" | "not_json";
+
+/**
  * Le JSON d'une réponse, lu par morceaux. Au-delà de `max` caractères, la lecture s'arrête et le
  * reste n'est pas téléchargé. Décodé comme `response.json()` le décode : UTF-8, sans marque d'ordre.
  * Grist le lit de même (`grist.ts`).
+ *
+ * Une lecture interrompue (`cut`, `timeout`) se dit à part d'un corps qui n'est pas du JSON
+ * (`not_json`) : « Docs a répondu autre chose que du JSON » faisait chercher une faute chez Docs
+ * quand c'était le réseau.
  */
 export async function jsonWithin(
   response: Response,
   max: number,
-): Promise<{ ok: true; value: unknown } | { ok: false; tooLong: boolean }> {
-  if (!response.body) return { ok: false, tooLong: false };
+): Promise<
+  | { ok: true; value: unknown }
+  | { ok: false; reason: UnreadBody; tooLong: boolean }
+> {
+  const unread = (reason: UnreadBody) => ({
+    ok: false as const,
+    reason,
+    tooLong: reason === "too_long",
+  });
+  if (!response.body) return unread("not_json");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let text = "";
@@ -211,18 +229,23 @@ export async function jsonWithin(
       const { done, value } = await reader.read();
       if (done) break;
       text += decoder.decode(value, { stream: true });
-      if (text.length > max) return { ok: false, tooLong: true };
+      if (text.length > max) return unread("too_long");
     }
     text += decoder.decode();
-  } catch {
-    return { ok: false, tooLong: false };
+  } catch (error) {
+    return unread(
+      error instanceof Error &&
+        (error.name === "TimeoutError" || error.name === "AbortError")
+        ? "timeout"
+        : "cut",
+    );
   } finally {
     await reader.cancel().catch(() => {});
   }
   try {
     return { ok: true, value: JSON.parse(text) };
   } catch {
-    return { ok: false, tooLong: false };
+    return unread("not_json");
   }
 }
 
@@ -311,6 +334,8 @@ async function docs(
     };
   }
   if (response.status >= 300 && response.status < 400) {
+    // Le corps d'une redirection n'est pas lu : la connexion est rendue tout de suite.
+    await response.body?.cancel().catch(() => {});
     return {
       ok: false,
       message: `Docs answered with a redirect (${response.status}), which was not followed.`,
@@ -326,9 +351,13 @@ async function docs(
   if (!parsed.ok) {
     return {
       ok: false,
-      message: parsed.tooLong
-        ? `Docs answered with more than ${MAX_DOCS_RESPONSE_CHARS} characters, which this deployment does not read.`
-        : "Docs answered with something other than JSON.",
+      message: {
+        too_long: `Docs answered with more than ${MAX_DOCS_RESPONSE_CHARS} characters, which this deployment does not read.`,
+        timeout:
+          "Docs did not finish its answer in time. If this was a creation, list the recent documents before trying again: it may have been created.",
+        cut: "The connection to Docs was lost while reading its answer. If this was a creation, list the recent documents before trying again: it may have been created.",
+        not_json: "Docs answered with something other than JSON.",
+      }[parsed.reason],
     };
   }
   if (parsed.value === null) {

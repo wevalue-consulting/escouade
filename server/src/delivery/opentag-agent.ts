@@ -360,9 +360,11 @@ async function answer(
       parts.push(
         `${result.extras.approvals.length - 1} more approval request(s) are waiting on the Bot's page in ${productName()}.`,
       );
-    if (card) return { text: parts.join("\n\n"), interrupt: card };
+    if (card && "interrupt" in card)
+      return { text: parts.join("\n\n"), interrupt: card.interrupt };
     parts.push(
-      `Your Bot is waiting for an approval. Open the Bot's page in ${productName()} to review it.`,
+      card?.text ??
+        `Your Bot is waiting for an approval. Open the Bot's page in ${productName()} to review it.`,
     );
   } else if (result.kind === "waiting" && !parts.length) {
     parts.push(
@@ -519,11 +521,45 @@ async function link(
   };
 }
 
+/**
+ * Escouade (#104) : vrai quand cette action ne s'autorise pas depuis Slack ou Teams. C'est toute
+ * action fermée (`policy.closed`) que la carte de la messagerie ne montre pas en entier : dix lignes
+ * au plus, un libellé de 60 caractères et une valeur de 300 au plus ({@link shownWholeInChat}).
+ *
+ * Fermée veut dire : une action toujours soumise du catalogue (un document Docs, une invitation
+ * Microsoft 365, une écriture Grist, un partage privé), mais aussi tout type d'action que
+ * l'administrateur a réglé sur « Demander à chaque fois » (`closedKind`, `approvals/policy.ts`). Un
+ * courriel de plus de 300 caractères d'un envoi ainsi réglé ne s'autorise donc pas non plus depuis
+ * Slack ou Teams : la personne décide dans Escouade. C'est voulu. Restreindre cette garde à Docs ou
+ * à l'invitation rouvrirait le trou : un courriel coupé d'un type fermé redeviendrait autorisable
+ * sans avoir été lu.
+ *
+ * Une telle action n'arrive pas en carte ({@link approvalCard}) : le contrat `confirm_write`
+ * d'OpenTag n'a pas de carte sans bouton d'autorisation, et un clic sur ce bouton repeint la carte
+ * en « Approved » et consomme la décision avant qu'Escouade ne réponde. `decideFromCard` garde la
+ * même règle pour une carte envoyée avant ce changement.
+ */
+function notDecidedInChat(action: {
+  args: unknown;
+  policy?: ApprovalPolicyOutcome;
+}): boolean {
+  return action.policy?.closed === true && !shownWholeInChat(action.args);
+}
+
+/**
+ * The approval card for Slack or Teams, or, when the action is decided only in Escouade
+ * ({@link notDecidedInChat}), the text that says so in place of a card. Null when there is nothing
+ * to show.
+ */
 async function approvalCard(
   deps: OpenTagAgentDeps,
   binding: DeliveryBinding,
   approvalId: string,
-) {
+): Promise<
+  | { interrupt: ReturnType<typeof confirmWriteInterrupt> }
+  | { text: string }
+  | null
+> {
   if (!deps.approvals) return null;
   let record: Awaited<ReturnType<PairedApprovals["store"]["get"]>>;
   try {
@@ -537,7 +573,11 @@ async function approvalCard(
   )
     return null;
   const bot = await deps.store.botIdentity(record.action.botId);
-  return confirmWriteInterrupt({
+  if (notDecidedInChat(record.action))
+    return {
+      text: `${bot?.name ?? "Votre collègue IA"} attend votre validation pour une action que cette messagerie ne peut pas montrer en entier. Lisez ce qui serait envoyé et décidez dans ${productName()}, sur la page du collègue IA.`,
+    };
+  const interrupt = confirmWriteInterrupt({
     approvalId,
     // In the words the approval card in OpenBot uses, never the tool's id ("Your Bot: computer_click").
     action: `${bot?.name ?? "Your Bot"} wants to ${approvalPhrase(record.action)}`,
@@ -547,6 +587,7 @@ async function approvalCard(
     fields: approvalFields(approvalPreview(record.action.args)),
     allowAlways: offersStandingRule(record.action),
   });
+  return { interrupt };
 }
 
 async function decideFromCard(
@@ -593,18 +634,16 @@ async function decideFromCard(
       text: `That approval was already decided. Check its result in ${productName()}.`,
     };
   /*
-   * Escouade : une action fermée (un document Docs, une invitation) ne s'autorise ici que si cette
-   * carte l'a montrée en entier, alors qu'elle coupe au-delà de dix lignes et de 300 caractères.
-   * Sinon la personne autoriserait ce qu'elle n'a pas lu : elle décide dans Escouade, dont la carte
-   * montre tout. Refuser reste possible ici.
+   * Escouade : toute action fermée, y compris un type que l'administrateur a réglé sur « Demander à
+   * chaque fois », ne s'autorise ici que si cette carte l'a montrée en entier, alors qu'elle coupe
+   * au-delà de dix lignes et de 300 caractères ({@link notDecidedInChat}). Sinon la personne
+   * autoriserait ce qu'elle n'a pas lu : elle décide dans Escouade, dont la carte en montre davantage
+   * (2 000 caractères par texte). Une telle action n'arrive plus en carte ; cette garde vaut pour une
+   * carte envoyée avant. Refuser reste possible ici.
    */
-  if (
-    resume.confirmed &&
-    record.action.policy?.closed &&
-    !shownWholeInChat(record.action.args)
-  )
+  if (resume.confirmed && notDecidedInChat(record.action))
     return {
-      text: "Cette carte ne pouvait pas montrer tout ce qui serait envoyé, donc rien n'a été décidé. Lisez-le et décidez dans Escouade.",
+      text: `Cette carte ne peut pas montrer en entier ce qui serait envoyé, donc rien n'a été décidé : décidez dans ${productName()}.`,
     };
   // An older card may still offer "Always allow" on a check-in task's approval: that is once.
   const decision: ApprovalDecision = !resume.confirmed

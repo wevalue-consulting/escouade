@@ -85,16 +85,20 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 - **Pas d'envoi de courriel** : le connecteur Microsoft 365 n'a aucun outil d'envoi et ne demande pas
   `Mail.Send`. Une invitation d'agenda, qui part chez les invités dès sa création, est soumise à la
   personne à chaque fois : ni « Toujours autoriser », ni autorisation pour la conversation, ni règle
-  d'équipe ne la laissent passer.
+  d'équipe ne la laissent passer. Avec des invités, elle doit tenir en entier sur la carte (20 invités
+  au plus, 2 000 caractères de texte, rien de masqué), sinon elle est refusée avant elle
+  (`mcp.call_rejected`, `refusal: not_shown_whole`).
 - **Docs : une seule écriture, soumise à chaque fois** : le connecteur Docs cherche, lit et crée ; il
   n'a aucun outil pour modifier, déplacer, partager ou supprimer un document. Créer un document est
   soumis à la personne à chaque fois, comme une invitation d'agenda, sur une carte qui montre le titre
   et le contenu. Sous un document parent, visible aussitôt de ceux qui y ont accès, l'appel doit tenir
   en entier sur la carte d'Escouade (rien de coupé au-delà de 2 000 caractères ou de 20 champs, rien de
   masqué), sinon il est refusé avant elle (`mcp.call_rejected`, `refusal: not_shown_whole`). Une
-  carte Slack ou Teams (OpenTag), qui montre dix lignes de 300 caractères au plus, ne peut autoriser
-  une action toujours soumise qu'elle n'a pas montrée en entier : la personne décide alors dans
-  Escouade. Au premier niveau, Docs crée le document en accès restreint. Docs vérifie chaque jeton auprès du fournisseur d'identité (introspection) et n'admet que
+  action fermée (toujours soumise, ou d'un type réglé sur « Demander à chaque fois ») qu'une carte
+  Slack ou Teams (OpenTag), de dix lignes de 300 caractères au plus, ne montrerait pas en entier n'y
+  arrive pas en carte, et une carte plus ancienne ne l'autorise pas : la personne décide dans
+  Escouade. Le rendu d'OpenTag n'est pas vérifié par Escouade (limite écrite dans le guide des
+  administrateurs). Au premier niveau, Docs crée le document en accès restreint. Docs vérifie chaque jeton auprès du fournisseur d'identité (introspection) et n'admet que
   le client d'Escouade (`OIDC_RS_ALLOWED_AUDIENCES`) : l'exploitant de Docs garde la main sur l'accès.
   Quand Escouade cesse de détenir le jeton Docs d'une personne (personne retirée, connecteur retiré),
   il le révoque d'abord chez le fournisseur d'identité si l'exploitant a écrit

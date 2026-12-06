@@ -416,6 +416,69 @@ describe("le jeton ne part que vers le Docs de la configuration", () => {
     }
   });
 
+  /*
+   * Escouade (#104) : une réponse que le réseau coupe pendant sa lecture se dit comme telle, et pas
+   * comme « autre chose que du JSON » ; le corps d'une redirection est abandonné tout de suite.
+   * Docs est remplacé ici, le temps d'un appel, par une réponse construite à la main.
+   */
+  const answered = async (response: Response) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => response) as unknown as typeof fetch;
+    try {
+      return await callTool(alice(), "list_recent_documents", {}, ENVIRONMENT);
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+  const failingBody = (error: Error) =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"results": ['));
+      },
+      pull(controller) {
+        controller.error(error);
+      },
+    });
+
+  test("une lecture coupée se dit coupée, pas « autre chose que du JSON » (#104)", async () => {
+    const cut = await answered(
+      new Response(failingBody(new Error("socket hang up")), { status: 200 }),
+    );
+    expect(cut.isError).toBe(true);
+    expect(cut.text).toContain("The connection to Docs was lost");
+    expect(cut.text).not.toContain("other than JSON");
+
+    const late = await answered(
+      new Response(
+        failingBody(
+          new DOMException("The operation timed out.", "TimeoutError"),
+        ),
+        { status: 200 },
+      ),
+    );
+    expect(late.text).toContain("Docs did not finish its answer in time");
+
+    const html = await answered(new Response("<html>", { status: 200 }));
+    expect(html.text).toContain("Docs answered with something other than JSON");
+  });
+
+  test("le corps d'une redirection est abandonné sans être lu (#104)", async () => {
+    let cancelled = false;
+    const result = await answered(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull() {},
+          cancel() {
+            cancelled = true;
+          },
+        }),
+        { status: 302, headers: { location: "https://ailleurs.example/" } },
+      ),
+    );
+    expect(result.text).toContain("redirect");
+    expect(cancelled).toBe(true);
+  });
+
   test("une barre finale sur l'adresse de la connexion reste la même adresse", async () => {
     const result = await callTool(
       { url: `${fake.docsApiUrl}/`, token: fake.issueAccessToken("alice") },
