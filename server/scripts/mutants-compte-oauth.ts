@@ -486,8 +486,9 @@ const MUTANTS: Mutant[] = [
     name: "#354 : l'ancien jeton n'est pas relu dans le coffre",
     group: "reconnexion",
     file: CONTEXT,
-    from: "previousEnvelope: previous?.encryptedValue ?? null,",
-    to: "previousEnvelope: null,",
+    // #357 (PR 361) : l'enveloppe voyage avec la ligne d'où elle a été lue, sa place.
+    from: "            ? { id: live.id, envelope: previous.encryptedValue }\n            : null,",
+    to: "            ? null\n            : null,",
     suites: [RECONNECT_SUITE],
   },
   {
