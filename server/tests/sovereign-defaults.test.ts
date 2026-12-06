@@ -309,14 +309,3 @@ describe("le service computer du conteneur reçoit DO_NOT_TRACK", () => {
     expect(forced).toBeLessThan(exec.indexOf("/usr/local/bin/bun"));
   });
 });
-
-describe("le chart tire l'image de ce dépôt", () => {
-  test("image.repository nomme ghcr.io/wevalue-consulting, jamais CopilotKit", () => {
-    const values = readFileSync(
-      `${import.meta.dir}/../../charts/openbot/values.yaml`,
-      "utf8",
-    );
-    const image = values.match(/^image:\n(?:\s+#.*\n)*\s+repository:\s*(\S+)/m);
-    expect(image?.[1]).toBe("ghcr.io/wevalue-consulting/escouade");
-  });
-});

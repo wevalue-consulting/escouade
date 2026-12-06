@@ -55,12 +55,12 @@ aucune variable : chaque personne l'active pour elle-même, et il est désactiv�
 [guide du RSSI](guide/rssi.md#lapprentissage-automatique).
 
 Le service computer de l'image reçoit `DO_NOT_TRACK=1`, écrit en dur dans
-`docker/s6/s6-rc.d/computer/run`. L'image du chart Helm n'est plus celle de l'éditeur d'origine :
-par défaut `ghcr.io/wevalue-consulting/escouade`, qu'aucun workflow ne publie aujourd'hui.
-L'exploitant construit l'image depuis ce dépôt, la pousse dans son registre et écrit son adresse
-dans `image.repository`. Le sous-chart CopilotKit Intelligence, lui, vient encore de
-`oci://ghcr.io/copilotkit/charts` et reste actif par défaut jusqu'à son retrait (#105), même si le
-serveur ne l'appelle plus.
+`docker/s6/s6-rc.d/computer/run`. Aucun workflow ne publie l'image : l'exploitant la construit
+depuis ce dépôt et la pousse dans son registre.
+
+Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un conteneur, seul ou avec sa
+base à côté, avec un seul serveur. Le chart Kubernetes d'OpenBot, qui installait CopilotKit
+Intelligence et ses propres flux, est retiré du dépôt (#105).
 
 ## Ce qui reste local
 
@@ -75,5 +75,4 @@ la variable qui ouvre chacun, et celui qui échappe encore à la règle (convers
 sans `OPENAI_BASE_URL`). Un collègue IA à une adresse externe n'y échappe plus : seul un
 administrateur l'ouvre. Pour le contrôler en pratique, filtrer le trafic sortant du serveur et
 constater que seules les adresses d'Albert, de ProConnect et de ce que l'exploitant a ouvert sont
-sollicitées par le serveur. Le sous-chart d'Intelligence, tant que le chart Helm l'installe (#105),
-a ses propres flux.
+sollicitées par le serveur.

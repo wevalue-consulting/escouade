@@ -59,8 +59,8 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 </picture>
 
 - **Isolation** : chaque collègue IA travaille dans son propre conteneur (navigateur, fichiers,
-  terminal). Sur Kubernetes, chaque poste peut tourner dans un pod isolé ; sous Docker, l'exécution
-  sous gVisor est possible (`COMPUTER_RUNTIME=runsc`).
+  terminal). Sous Docker, l'exécution sous gVisor est possible (`COMPUTER_RUNTIME=runsc`).
+  Kubernetes n'est pas pris en charge aujourd'hui.
 - **Refus par défaut** : toute action passe une règle (CEL) avant exécution. Les règles de refus
   passent en premier ; sans règle d'autorisation, rien n'est permis ; une règle cassée refuse.
 - **Outils inconnus** : un outil d'un serveur MCP que le déploiement ne connaît pas est traité comme

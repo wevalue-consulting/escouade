@@ -124,6 +124,10 @@ Subventions, Veille, Documentation, Chef d'équipe) dont les consignes imposent 
 collègue IA y choisit sa tête (`avatar_seed: tete-01` à `tete-24`). Pour votre propre paquet, copiez
 ce dossier.
 
+**Pour la production.** Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un
+conteneur, seul ou avec sa base à côté, avec un seul serveur, en cloud qualifié SecNumCloud ou dans
+le datacenter du ministère : voir [Déploiement](../deployment.md).
+
 ### Livrer une équipe dans le paquet
 
 Un collègue IA du paquet peut être déclaré chef d'équipe, avec la liste des collègues qu'il peut
@@ -262,9 +266,6 @@ Donnez donc à l'application Slack d'OpenTag le même nom que `product_name`.
 
 L'application s'installe aussi depuis le navigateur (manifeste et icône servis par le serveur,
 `app/public/`) : rien à distribuer sur les postes.
-
-**À venir** : un chart Helm documenté pour Kubernetes, en cloud qualifié SecNumCloud ou dans le
-datacenter du ministère.
 
 ### Où le nom du produit apparaît encore
 
