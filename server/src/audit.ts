@@ -1,5 +1,4 @@
 import { currentApprovalContext } from "@openbot/toolkit/continuation";
-import { chaineCourante, estUneChaine } from "./agents/chaine";
 import type { AuditInitiator } from "@openbot/toolkit/initiator";
 import {
   and,
@@ -17,13 +16,14 @@ import {
   sql,
 } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
+import { chaineCourante, estUneChaine } from "./agents/chaine";
 import {
   actorCondition,
   appCondition,
+  chaineCondition,
   effectCondition,
   intentCondition,
   ruleCondition,
-  chaineCondition,
   toolCondition,
 } from "./audit-filters";
 import type { Database } from "./db/client";
@@ -263,6 +263,12 @@ export const auditEventTypes = [
    * the ask. Recorded rather than glossed, because a row that implied otherwise would be worse
    * than no row, and this field once did exactly that: it was called `vendorRevoked` and said true
    * while the grant at Google stood untouched.
+   *
+   * Escouade (#75) : une exception au « false » du coffre. Le jeton Docs d'une personne est révoqué
+   * chez le fournisseur d'identité (RFC 7009) quand l'exploitant a écrit
+   * `LASUITE_OIDC_REVOCATION_URL` : le champ est alors vrai sur un 200 du fournisseur. Un échec reste
+   * `false`, avec `revocationFailure` (un mot : `status_503`, `timeout`, `no_client`…), jamais le
+   * jeton ni la réponse.
    */
   "mcp.account_disconnected",
   /*

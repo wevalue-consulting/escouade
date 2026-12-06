@@ -37,6 +37,7 @@ const SUITES: { dossier: string; fichiers: string[] }[] = [
       "tests/apprentissage-cablage.integration.test.ts",
       "tests/apprentissage-cablage.test.ts",
       "tests/apprentissage-livraison.test.ts",
+      "tests/apprentissage-balayage.integration.test.ts",
     ],
   },
   {
@@ -64,6 +65,7 @@ const COPILOT = "src/copilot.ts";
 const APP = "src/app.ts";
 const MENU_APP = "../app/src/lib/plugins/skill-commands.ts";
 const ROUTAGE = "src/routing/service.ts";
+const INDEX = "src/index.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -1040,6 +1042,148 @@ const MUTANTS: Mutant[] = [
       },
     ],
   })),
+  // --- 6. Le balayage borné (#143) : la fenêtre, le curseur et le pré-filtre.
+  {
+    name: "6. Balayage : la fenêtre lit toute la base",
+    edits: [
+      {
+        file: STORE,
+        from: `      LIMIT \${taille}`,
+        to: "      LIMIT 1000000",
+      },
+    ],
+  },
+  {
+    name: "6. Balayage : le curseur n'avance jamais",
+    edits: [
+      {
+        file: STORE,
+        from: "    else curseur = lues.length < taille ? null : (lues.at(-1) ?? null);",
+        to: "    else curseur = null;",
+      },
+    ],
+  },
+  {
+    name: "6. Balayage : la limite de la passe fait sauter les suivantes",
+    edits: [
+      {
+        file: STORE,
+        from: "    if (derniere && rows.length >= limit)",
+        to: "    if (false)",
+      },
+    ],
+  },
+  {
+    name: "6. Balayage : toute conversation déjà analysée est sautée",
+    edits: [
+      {
+        file: STORE,
+        from: `AND deja.created_at > f.updated_at + make_interval(secs => \${inactiviteS}))`,
+        to: ")",
+      },
+    ],
+  },
+  {
+    name: "6. Balayage : aucune conversation analysée n'est sautée",
+    edits: [
+      {
+        file: STORE,
+        from: `AND deja.created_at > f.updated_at + make_interval(secs => \${inactiviteS}))`,
+        to: "AND false)",
+      },
+    ],
+  },
+  {
+    name: "6. Balayage : la règle lit toute la base, pas la fenêtre",
+    edits: [
+      {
+        file: STORE,
+        from: `FROM \${filtre.parmi ? sql\`fenetre t\` : sql\`local_threads t\`}`,
+        to: "FROM local_threads t",
+      },
+    ],
+  },
+  // --- 7. Les suites de #61 (#143) : le branchement de `index.ts`, la route du menu, le journal.
+  {
+    name: "7. Runs : index.ts lit le magasin, sans les interrupteurs",
+    edits: [
+      {
+        file: INDEX,
+        from: "  loadPersonalSkillsForActor: apprentissage.pourLesRuns,",
+        to: `  loadPersonalSkillsForActor: (actorId) => () =>
+    apprentissage.magasin.competencesApprisesDe(actorId),`,
+      },
+    ],
+  },
+  {
+    name: "7. Menu : index.ts lit le magasin, sans les interrupteurs",
+    edits: [
+      {
+        file: INDEX,
+        from: "      menu: apprentissage.menu,",
+        to: "      menu: menuDesCompetencesApprises(database, (id) => apprentissage.magasin.competencesApprisesDe(id)),",
+      },
+    ],
+  },
+  {
+    name: "7. Runs : le câblage lit le magasin, sans les interrupteurs",
+    edits: [
+      {
+        file: CABLAGE,
+        from: "  const pourLesRuns = (personneId: string) => () => livrables(personneId);",
+        to: "  const pourLesRuns = (personneId: string) => () =>\n    magasin.competencesApprisesDe(personneId);",
+      },
+    ],
+  },
+  {
+    name: "7. Menu : le câblage lit le magasin, sans les interrupteurs",
+    edits: [
+      {
+        file: CABLAGE,
+        from: "  const menu = menuDesCompetencesApprises(options.database, livrables);",
+        to: "  const menu = menuDesCompetencesApprises(options.database, (id) =>\n    magasin.competencesApprisesDe(id),\n  );",
+      },
+    ],
+  },
+  {
+    name: "7. Journal : une étape de la passe qui casse écrit le message de l'erreur",
+    edits: [
+      {
+        file: CABLAGE,
+        from: "            erreur: error instanceof Error ? error.name : typeof error,",
+        to: "            erreur: error instanceof Error ? error.message : typeof error,",
+      },
+    ],
+  },
+  {
+    name: "7. Menu : une lecture des compétences apprises qui casse fait répondre 500",
+    edits: [
+      {
+        file: GRANT_ROUTES,
+        from: `    } catch (error) {
+      console.warn(
+        JSON.stringify({
+          type: "apprentissage-menu-illisible",`,
+        to: `    } catch (error) {
+      throw error;
+      console.warn(
+        JSON.stringify({
+          type: "apprentissage-menu-illisible",`,
+      },
+    ],
+  },
+  {
+    name: "7. Menu : le journal de la route écrit le message de l'erreur",
+    edits: [
+      {
+        file: GRANT_ROUTES,
+        from: `          type: "apprentissage-menu-illisible",
+          erreur: error instanceof Error ? error.name : typeof error,`,
+        to: `          type: "apprentissage-menu-illisible",
+          erreur: error instanceof Error ? error.message : typeof error,`,
+      },
+    ],
+  },
 ];
 
 const lire = (file: string) => readFileSync(join(SERVER, file), "utf8");

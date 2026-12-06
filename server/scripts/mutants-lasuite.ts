@@ -27,6 +27,7 @@ const APP = join(SERVER, "..", "app");
 const CONFIG_SUITE = "tests/lasuite-config.test.ts";
 const TRANSPORT_SUITE = "tests/lasuite-docs.test.ts";
 const INTEGRATION = "tests/lasuite-docs-connection.integration.test.ts";
+const REVOCATION_SUITE = "tests/lasuite-docs-revocation.integration.test.ts";
 
 type Mutant = {
   name: string;
@@ -53,6 +54,9 @@ const CARD_SUITE = "tests/approval-closed-card-details.test.tsx";
 const CHAT = "src/delivery/opentag.ts";
 const CHAT_AGENT = "src/delivery/opentag-agent.ts";
 const CHAT_SUITE = "tests/delivery-routes.test.ts";
+const CONTEXT = "src/plugins/plugin-store/context.ts";
+const SERVERS = "src/plugins/plugin-store/servers.ts";
+const CONNECTIONS = "src/plugins/plugin-store/connections.ts";
 
 const MUTANTS: Mutant[] = [
   // La configuration : une adresse douteuse ferme, elle n'est jamais admise.
@@ -375,6 +379,57 @@ const MUTANTS: Mutant[] = [
     to: "        true,",
     suite: CHAT_SUITE,
   },
+  // #75 : le jeton d'une personne révoqué chez le fournisseur d'identité, quand Escouade cesse de le
+  // détenir.
+  {
+    name: "l'adresse de révocation peut viser un autre hôte que le point de jetons",
+    file: CONFIG,
+    from: "if (new URL(revocation).host !== new URL(token).host) {",
+    to: "if (false) {",
+    suite: CONFIG_SUITE,
+  },
+  {
+    name: "rien n'est révoqué chez le fournisseur, même avec LASUITE_OIDC_REVOCATION_URL",
+    file: CONTEXT,
+    from: "if (!revocationUrl) return null;",
+    to: "if (true) return null;",
+    suite: REVOCATION_SUITE,
+  },
+  {
+    name: "le registre dit révoqué quand le fournisseur a refusé",
+    file: CONTEXT,
+    from: "      : {\n          vendorRevocationRequested: false,\n          revocationFailure: revoked.failure,\n        };",
+    to: "      : { vendorRevocationRequested: true };",
+    suite: REVOCATION_SUITE,
+  },
+  {
+    name: "toute réponse sans erreur vaut révocation, redirection comprise",
+    file: MODEL,
+    from: "if (response.status === 200) return { ok: true };",
+    to: "if (response.status < 400) return { ok: true };",
+    suite: REVOCATION_SUITE,
+  },
+  {
+    name: "une personne retirée garde son jeton chez le fournisseur",
+    file: CONNECTIONS,
+    from: "serverId: credential.provider,\n          credentialId: credential.id,",
+    to: 'serverId: "",\n          credentialId: credential.id,',
+    suite: REVOCATION_SUITE,
+  },
+  {
+    name: "le connecteur retiré laisse les jetons des personnes chez le fournisseur",
+    file: SERVERS,
+    from: "          serverId,\n          credentialId: grant.id,",
+    to: '          serverId: "",\n          credentialId: grant.id,',
+    suite: REVOCATION_SUITE,
+  },
+  {
+    name: "le client est lu après que le retrait du connecteur l'a révoqué",
+    file: SERVERS,
+    from: "          client: clientForRevocation,\n",
+    to: "",
+    suite: REVOCATION_SUITE,
+  },
 ];
 
 function runSuite(suite: string, workspace?: "app"): boolean {
@@ -387,7 +442,9 @@ function runSuite(suite: string, workspace?: "app"): boolean {
 
 const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
 const measured = MUTANTS.filter(
-  (mutant) => database || mutant.suite !== INTEGRATION,
+  (mutant) =>
+    database ||
+    (mutant.suite !== INTEGRATION && mutant.suite !== REVOCATION_SUITE),
 );
 const suites = new Map(
   measured.map((mutant) => [
