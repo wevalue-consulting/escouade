@@ -60,6 +60,58 @@ export const RULE_REFUSAL_EVENT_TYPES = [
   "mcp.call_rejected",
 ] as const;
 
+/**
+ * Escouade (#354) : les lignes d'un type que leur payload range à part, demandées comme un type.
+ *
+ * POURQUOI. Les vues du registre (« Sans suite », le résultat « Non abouti ») demandent au serveur
+ * une liste de types : une ligne dont seul le payload dit qu'elle n'a pas abouti n'y entrait pas.
+ * Une déconnexion dont la révocation chez le fournisseur a échoué (`mcp.account_disconnected` avec
+ * `revocationFailure`, #75, #341) était dite « Non abouti » sur sa ligne et absente de la vue.
+ *
+ * COMMENT. Une variante a un nom de la forme `<type>:<variante>`, qui voyage dans `eventType` et
+ * `excludeEventType` comme un type, et que les listes des vues portent comme un type
+ * (`DID_NOT_HAPPEN_EVENT_TYPES`, `app/src/lib/audit/outcome.ts`). Ce qui la définit est écrit ici une
+ * fois : le navigateur le lit par {@link rowIsAuditVariant}, le serveur en tire sa condition SQL
+ * (`server/src/audit.ts`), et `audit-sans-suite.integration.test.ts` tient les deux ensemble. Une liste
+ * fermée : un nom qui n'y est pas reste un type, qui ne désigne aucune ligne.
+ */
+export type AuditEventVariant = {
+  /** Le type des lignes. */
+  eventType: string;
+  /** Le champ du payload qui la distingue : présent, et une chaîne. */
+  stringField: string;
+};
+
+/** Les variantes, par nom. Une `Map`, comme partout où la clé vient d'ailleurs. */
+export const AUDIT_EVENT_VARIANTS: ReadonlyMap<string, AuditEventVariant> =
+  new Map([
+    [
+      "mcp.account_disconnected:revocation_failed",
+      {
+        eventType: "mcp.account_disconnected",
+        stringField: "revocationFailure",
+      },
+    ],
+  ]);
+
+/** La variante de ce nom, ou undefined quand c'est un simple type. */
+export function auditEventVariant(name: string): AuditEventVariant | undefined {
+  return AUDIT_EVENT_VARIANTS.get(name);
+}
+
+/** Vrai quand la ligne est de la variante de ce nom : le même critère que la condition du serveur. */
+export function rowIsAuditVariant(
+  name: string,
+  row: { eventType: string; payload?: Record<string, unknown> },
+): boolean {
+  const variant = auditEventVariant(name);
+  return (
+    variant !== undefined &&
+    row.eventType === variant.eventType &&
+    typeof row.payload?.[variant.stringField] === "string"
+  );
+}
+
 export type AuditFilters = {
   /** Event types, any of them. */
   eventType?: string[];

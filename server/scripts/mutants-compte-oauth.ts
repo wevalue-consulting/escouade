@@ -8,7 +8,8 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
  * #313 y ajoute ses suites : la révocation du jeton refusé, la phrase qui nomme le fournisseur, le délai
  * de la lecture Notion et la section Google Drive du guide. #341 : ne révoquer que sur un autre compte,
  * le jeton racheté que le retour ne range pas, la révocation au retrait (Google Drive, Notion),
- * l'affichage du registre et les échecs de la révocation jusqu'au registre.
+ * l'affichage du registre et les échecs de la révocation jusqu'au registre. #354 : à une reconnexion,
+ * l'ancien jeton révoqué quand cela ne coupe pas la nouvelle connexion, sans retenir la personne.
  *
  * `TEST_DATABASE_URL=… bun server/scripts/mutants-compte-oauth.ts` depuis la racine (des numéros en
  * arguments pour n'en jouer que certains).
@@ -22,7 +23,10 @@ const CATALOGUE_SUITE = "server/tests/plugin-catalogue.test.ts";
 const REMOVAL_SUITE =
   "server/tests/revocation-retrait-google-notion.integration.test.ts";
 
-const NEEDS_DATABASE = new Set([STORE_SUITE, REMOVAL_SUITE]);
+const RECONNECT_SUITE =
+  "server/tests/reconnexion-revocation.integration.test.ts";
+
+const NEEDS_DATABASE = new Set([STORE_SUITE, REMOVAL_SUITE, RECONNECT_SUITE]);
 
 const CHECK = "server/src/plugins/account-check.ts";
 const CALLBACK = "server/src/plugins/route-groups/oauth-callback.ts";
@@ -37,6 +41,7 @@ const SERVERS = "server/src/plugins/plugin-store/servers.ts";
 const MODEL = "server/src/plugins/plugin-store/model.ts";
 const SCREEN = "app/src/routes/_authed/_app/connections.index.tsx";
 const OUTCOME = "app/src/lib/audit/outcome.ts";
+const CELLS = "app/src/components/audit/audit-cells.tsx";
 const GUIDE = "docs/guide/administrateurs.md";
 
 const MUTANTS: Mutant[] = [
@@ -361,8 +366,9 @@ const MUTANTS: Mutant[] = [
     name: "#341 : une déconnexion dont la révocation a échoué est dite « Autorisé »",
     group: "app",
     file: OUTCOME,
-    from: 'typeof payload?.revocationFailure === "string"',
-    to: "false",
+    // #354 : la règle est devenue une variante, lue par `rowIsAuditVariant`.
+    from: "      rowIsAuditVariant(name, { eventType, payload }),",
+    to: "      false && rowIsAuditVariant(name, { eventType, payload }),",
     suites: [OUTCOME_SUITE],
   },
   {
@@ -389,6 +395,169 @@ const MUTANTS: Mutant[] = [
     from: '          ? "timeout"\n          : "unreachable",',
     to: '          ? "unreachable"\n          : "timeout",',
     suites: [STORE_SUITE],
+  },
+  // #354, point 1 : à une reconnexion, l'ancien jeton.
+  {
+    name: "#354 : le même jeton rendu deux fois est révoqué, et la connexion avec",
+    group: "reconnexion",
+    file: CHECK,
+    from: '  if (input.previous === input.current)\n    return { revoke: false, why: "same_token" };\n',
+    to: "",
+    suites: [ROUTE_SUITE, RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : une reconnexion Google révoque l'ancien jeton, et le nouveau tombe avec",
+    group: "reconnexion",
+    file: CHECK,
+    from: '    case "account":\n      return { revoke: false, why: "same_grant" };',
+    to: '    case "account":\n      return { revoke: true };',
+    suites: [ROUTE_SUITE, RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : Docs révoque l'ancien jeton de la même session SSO, et le nouveau tombe avec",
+    group: "reconnexion",
+    file: CHECK,
+    from: 'if (before === now) return { revoke: false, why: "same_session" };',
+    to: "if (before === now) return { revoke: true };",
+    suites: [ROUTE_SUITE, RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : une session qui ne se lit pas est révoquée quand même",
+    group: "reconnexion",
+    file: CHECK,
+    from: '      if (before === null || now === null)\n        return { revoke: false, why: "session_unknown" };\n',
+    to: "      if (before === null || now === null) return { revoke: true };\n",
+    suites: [ROUTE_SUITE, RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : un connecteur dont la portée n'est pas connue est révoqué quand même",
+    group: "reconnexion",
+    file: CHECK,
+    from: '    default:\n      return { revoke: false, why: "reach_unknown" };',
+    to: "    default:\n      return { revoke: true };",
+    suites: [ROUTE_SUITE, RECONNECT_SUITE],
+  },
+  {
+    // Arbitrage du pilote : pas de révocation Notion à la reconnexion tant que ce n'est pas vérifié.
+    name: "#354 : une reconnexion Notion révoque de nouveau l'ancien jeton, sans que ce soit vérifié",
+    group: "reconnexion",
+    file: CHECK,
+    from: '    case "unverified":\n      return { revoke: false, why: "reach_unverified" };',
+    to: '    case "unverified":\n      return { revoke: true };',
+    suites: [ROUTE_SUITE, RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : reconnecter Docs coupe Fichiers, connecté depuis la session de l'ancien jeton",
+    group: "reconnexion",
+    file: CHECK,
+    from: '        if (session === before) return { revoke: false, why: "shared_session" };\n',
+    to: "",
+    suites: [ROUTE_SUITE, RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : un jeton de Fichiers qui ne se lit pas laisse révoquer l'ancien jeton Docs",
+    group: "reconnexion",
+    file: CHECK,
+    from: '        if (session === null) return { revoke: false, why: "session_unknown" };\n',
+    to: "        if (session === null) continue;\n",
+    suites: [ROUTE_SUITE, RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : la reconnexion ne lit pas les autres connexions de la personne",
+    group: "reconnexion",
+    file: STORE,
+    from: "              sessionSiblingsOf(input.serverId),\n",
+    to: "              [],\n",
+    suites: [RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : le nouveau jeton est révoqué à la place de l'ancien",
+    group: "reconnexion",
+    file: STORE,
+    from: "replacedGrant: { revoke: true, refreshToken: previousRefreshToken },",
+    to: "replacedGrant: { revoke: true, refreshToken: input.refreshToken },",
+    suites: [RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : l'ancien jeton n'est pas relu dans le coffre",
+    group: "reconnexion",
+    file: CONTEXT,
+    from: "previousEnvelope: previous?.encryptedValue ?? null,",
+    to: "previousEnvelope: null,",
+    suites: [RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : un ancien jeton laissé valable n'est pas inscrit au registre",
+    group: "reconnexion",
+    file: STORE,
+    from: "      if (fate && replacedGrantLeftLive(fate)) return { replacedGrant: fate };\n",
+    to: "",
+    suites: [RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : une révocation refusée de l'ancien jeton n'est pas inscrite",
+    group: "reconnexion",
+    file: STORE,
+    from: "        why = outcome.why;\n",
+    to: "        return;\n",
+    suites: [RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : le retour ne règle pas l'ancien jeton",
+    group: "reconnexion",
+    file: CALLBACK,
+    from: "      if (replacedGrant)\n        settleReplacedGrant(store, {",
+    to: "      if (replacedGrant && false)\n        settleReplacedGrant(store, {",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#354 : le retour attend la révocation de l'ancien jeton pour rediriger la personne",
+    group: "reconnexion",
+    file: CALLBACK,
+    from: "      if (replacedGrant)\n        settleReplacedGrant(store, {",
+    to: "      if (replacedGrant)\n        await store.settleReplacedGrant({",
+    suites: [ROUTE_SUITE],
+  },
+  {
+    name: "#354 : un ancien jeton resté valable est dit « Autorisé »",
+    group: "app",
+    file: OUTCOME,
+    from: '  "mcp.replaced_grant_left_live",\n',
+    to: "",
+    suites: [OUTCOME_SUITE],
+  },
+  // #354, arbitrage du pilote : « Sans suite » ne montre que ce qu'un administrateur peut traiter.
+  {
+    name: "#354 : un ancien jeton laissé en place par construction va dans « Sans suite »",
+    group: "sans suite",
+    file: STORE,
+    from: '        eventType: replacedGrantKeptOnPurpose(why)\n          ? "mcp.replaced_grant_kept"\n          : "mcp.replaced_grant_left_live",\n',
+    to: '        eventType: "mcp.replaced_grant_left_live",\n',
+    suites: [RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : une révocation refusée de l'ancien jeton sort de « Sans suite »",
+    group: "sans suite",
+    file: CHECK,
+    from: '    why === "shared_session" ||\n',
+    to: "    true ||\n",
+    suites: [ROUTE_SUITE, RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : la vue « Sans suite » montre un ancien jeton laissé en place par construction",
+    group: "app",
+    file: OUTCOME,
+    from: '  "mcp.replaced_grant_left_live",\n',
+    to: '  "mcp.replaced_grant_left_live",\n  "mcp.replaced_grant_kept",\n',
+    suites: [OUTCOME_SUITE, RECONNECT_SUITE],
+  },
+  {
+    name: "#354 : un ancien jeton laissé en place par construction est dit « Autorisé »",
+    group: "app",
+    file: CELLS,
+    from: '  "mcp.replaced_grant_kept": t(\n    "Laissé en place (voulu)",\n    "Left in place on purpose",\n  ),\n',
+    to: "",
+    suites: [OUTCOME_SUITE],
   },
 ];
 

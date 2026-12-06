@@ -11,7 +11,11 @@ import {
   otherAccountCodeFor,
   otherAccountUrlFor,
   refusedGrantIsRevoked,
+  replacedGrantFate,
+  replacedGrantKeptOnPurpose,
   revokeRefusedGrantAtVendor,
+  sessionSiblingsOf,
+  tokenSessionOf,
 } from "../src/plugins/account-check";
 import { CATALOGUE, catalogueEntry } from "../src/plugins/catalogue";
 import { accountOfTool } from "../src/plugins/mcp";
@@ -127,6 +131,17 @@ type StoreBehaviour = {
   connectionNotRecorded?: boolean;
   /** #341 : le registre refuse d'inscrire ce qui reste valable chez le fournisseur. */
   leftLiveNotRecorded?: boolean;
+  /** #354 : ce que le rangement rend de l'ancien jeton (une reconnexion), null par défaut. */
+  replacedGrant?: unknown;
+  /** #354 : ce que fait le règlement de l'ancien jeton. Par défaut, il aboutit tout de suite. */
+  settleReplaced?: () => Promise<unknown>;
+};
+/** #354 : ce que le retour a demandé de régler de l'ancien jeton, après sa réponse. */
+type Replaced = {
+  serverId: string;
+  userId: string;
+  replacedGrant: unknown;
+  client: { clientId: string; clientSecret: string };
 };
 
 function app(
@@ -136,6 +151,7 @@ function app(
     revoked: Revocation[];
     leftLive: LeftLive[];
     unrecorded: Unrecorded[];
+    replaced: Replaced[];
   } & StoreBehaviour,
 ) {
   const store = {
@@ -147,6 +163,11 @@ function app(
         throw new Error("duplicate key value violates unique constraint");
       }
       input.recorded.push(connection);
+      return { replacedGrant: input.replacedGrant ?? null };
+    },
+    settleReplacedGrant: (row: Replaced) => {
+      input.replaced.push(row);
+      return input.settleReplaced?.() ?? Promise.resolve();
     },
     discoverToolsOnConnect: async () => null,
     connectingPersonEmail: async () => {
@@ -271,12 +292,14 @@ async function comeBack(
   revoked: Revocation[];
   leftLive: LeftLive[];
   unrecorded: Unrecorded[];
+  replaced: Replaced[];
 }> {
   const recorded: Recorded[] = [];
   const refused: Refused[] = [];
   const revoked: Revocation[] = [];
   const leftLive: LeftLive[] = [];
   const unrecorded: Unrecorded[] = [];
+  const replaced: Replaced[] = [];
   const state = await sealConnectState(
     { userId: "bruno", serverId, verifier: "v".repeat(43), binding: "b-1" },
     KEY,
@@ -287,6 +310,7 @@ async function comeBack(
     revoked,
     leftLive,
     unrecorded,
+    replaced,
     ...behaviour,
   });
   // Le retour écrit au journal ce qui a échoué ; le test le tait.
@@ -308,6 +332,7 @@ async function comeBack(
       revoked,
       leftLive,
       unrecorded,
+      replaced,
     };
   } finally {
     console.error = realError;
@@ -966,5 +991,244 @@ describe("#313 : le délai de la lecture du compte Notion borne tout l'échange"
         () => readWithin(300),
       ),
     ).toBe("abandonnée");
+  });
+});
+
+/**
+ * #354 : une reconnexion remplace l'ancien jeton dans le coffre ; le retour lance ensuite le
+ * règlement de l'ancien (`store.settleReplacedGrant`), sans l'attendre, comme la révocation d'un
+ * jeton refusé. Ce que le règlement fait chez chaque fournisseur est tenu, sur une vraie base, par
+ * `reconnexion-revocation.integration.test.ts`.
+ */
+describe("#354 : l'ancien jeton d'une reconnexion, réglé sans retenir la personne", () => {
+  const connected = connectedAccountsUrlFor(APP, { serverId: "notion" });
+  const ancien = { revoke: true, refreshToken: "rt-ancien" };
+
+  test("le jeton remplacé est réglé après le rangement, avec le client du retour", async () => {
+    const { location, recorded, replaced } = await comeBack(
+      "notion",
+      { account: "bruno@ministere.example" },
+      { replacedGrant: ancien },
+    );
+    expect(location).toBe(connected);
+    expect(recorded).toHaveLength(1);
+    expect(replaced).toEqual([
+      {
+        serverId: "notion",
+        userId: "bruno",
+        replacedGrant: ancien,
+        client: CLIENT,
+      },
+    ]);
+  });
+
+  test("une première connexion n'a rien à régler", async () => {
+    const { location, replaced } = await comeBack("notion", {
+      account: "bruno@ministere.example",
+    });
+    expect(location).toBe(connected);
+    expect(replaced).toEqual([]);
+  });
+
+  test("un règlement qui ne répond jamais ne retient pas la redirection", async () => {
+    let watch: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await Promise.race([
+      comeBack(
+        "notion",
+        { account: "bruno@ministere.example" },
+        { replacedGrant: ancien, settleReplaced: () => new Promise(() => {}) },
+      ),
+      new Promise<"encore en attente">((resolve) => {
+        watch = setTimeout(() => resolve("encore en attente"), 1_500);
+      }),
+    ]);
+    clearTimeout(watch);
+    if (outcome === "encore en attente") {
+      throw new Error(
+        "La redirection a attendu le règlement de l'ancien jeton.",
+      );
+    }
+    expect(outcome.location).toBe(connected);
+    expect(outcome.replaced).toHaveLength(1);
+  });
+
+  test("un règlement qui échoue ne change pas la connexion, déjà rangée", async () => {
+    const { location, recorded, unrecorded } = await comeBack(
+      "notion",
+      { account: "bruno@ministere.example" },
+      {
+        replacedGrant: ancien,
+        settleReplaced: () =>
+          Promise.reject(new Error("registre indisponible")),
+      },
+    );
+    expect(location).toBe(connected);
+    expect(recorded).toHaveLength(1);
+    expect(unrecorded).toEqual([]);
+  });
+
+  test("un rangement qui échoue ne règle rien : l'ancien jeton reste celui de la connexion", async () => {
+    const { location, replaced } = await comeBack(
+      "notion",
+      { account: "bruno@ministere.example" },
+      { replacedGrant: ancien, connectionNotRecorded: true },
+    );
+    expect(location).toBe(FAILED);
+    expect(replaced).toEqual([]);
+  });
+});
+
+/** #354 : ce que la reconnexion décide de l'ancien jeton, sans réseau (`replacedGrantFate`). */
+describe("#354 : le sort du jeton qu'une reconnexion remplace", () => {
+  const jwt = (claims: Record<string, unknown>) =>
+    `${Buffer.from('{"alg":"HS512"}').toString("base64url")}.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
+
+  test("la session d'un jeton de Keycloak se lit dans son sid, et seulement là", () => {
+    expect(tokenSessionOf(jwt({ sid: "s-1", typ: "Offline" }))).toBe("s-1");
+    expect(tokenSessionOf(jwt({ typ: "Offline" }))).toBeNull();
+    expect(tokenSessionOf(jwt({ sid: "" }))).toBeNull();
+    expect(tokenSessionOf(jwt({ sid: 42 }))).toBeNull();
+    expect(tokenSessionOf("jeton-opaque")).toBeNull();
+    expect(tokenSessionOf("a.pas-du-json.c")).toBeNull();
+  });
+
+  test("chaque connecteur, et un connecteur dont la portée n'est pas connue", () => {
+    const fate = (serverId: string, previous: string | null, current: string) =>
+      replacedGrantFate({
+        entry: catalogueEntry(serverId),
+        previous,
+        current,
+        environment: {
+          ...ENVIRONMENT,
+          LASUITE_OIDC_REVOCATION_URL:
+            "https://idp.example.test/realms/x/revoke",
+        },
+      });
+    // Arbitrage du pilote : Notion n'est pas révoqué tant que la portée n'est pas vérifiée.
+    expect(fate("notion", "a", "b")).toEqual({
+      revoke: false,
+      why: "reach_unverified",
+    });
+    expect(fate("notion", "a", "a")).toEqual({
+      revoke: false,
+      why: "same_token",
+    });
+    expect(fate("notion", null, "b")).toEqual({
+      revoke: false,
+      why: "unreadable",
+    });
+    expect(fate("google-drive", "a", "b")).toEqual({
+      revoke: false,
+      why: "same_grant",
+    });
+    expect(fate("microsoft-365", "a", "b")).toEqual({
+      revoke: false,
+      why: "no_revocation_url",
+    });
+    expect(fate("lasuite-drive", jwt({ sid: "x" }), jwt({ sid: "y" }))).toEqual(
+      { revoke: true },
+    );
+    expect(
+      fate(
+        "lasuite-docs",
+        jwt({ sid: "x", jti: "1" }),
+        jwt({ sid: "x", jti: "2" }),
+      ),
+    ).toEqual({
+      revoke: false,
+      why: "same_session",
+    });
+    // Un connecteur que la liste ne nomme pas n'est pas révoqué : fermé par défaut.
+    const notion = catalogueEntry("notion");
+    if (!notion) throw new Error("Notion manque au catalogue");
+    expect(
+      replacedGrantFate({
+        entry: { ...notion, key: "un-autre-connecteur" },
+        previous: "a",
+        current: "b",
+      }),
+    ).toEqual({ revoke: false, why: "reach_unknown" });
+  });
+
+  /*
+   * Keycloak retire le client de la session hors ligne de l'ancien jeton : une connexion Fichiers
+   * faite depuis cette session, avec le même client, tomberait avec (vérifié sur Keycloak 26.1.3).
+   * Reconnecter Docs ne doit pas couper Fichiers.
+   */
+  test("Docs et Fichiers : l'autre connexion de la personne, faite depuis la session de l'ancien jeton, n'est pas coupée", () => {
+    expect(sessionSiblingsOf("lasuite-docs")).toEqual(["lasuite-drive"]);
+    expect(sessionSiblingsOf("lasuite-drive")).toEqual(["lasuite-docs"]);
+    expect(sessionSiblingsOf("notion")).toEqual([]);
+    expect(sessionSiblingsOf("google-drive")).toEqual([]);
+
+    const fate = (siblings: { serverId: string; token: string | null }[]) =>
+      replacedGrantFate({
+        entry: catalogueEntry("lasuite-docs"),
+        previous: jwt({ sid: "ancienne", jti: "1" }),
+        current: jwt({ sid: "nouvelle", jti: "2" }),
+        siblings,
+        environment: {
+          ...ENVIRONMENT,
+          LASUITE_OIDC_REVOCATION_URL:
+            "https://idp.example.test/realms/x/revoke",
+        },
+      });
+    const fichiers = (token: string | null) => [
+      { serverId: "lasuite-drive", token },
+    ];
+    // Fichiers vient de la session de l'ancien jeton : le révoquer couperait Fichiers.
+    expect(fate(fichiers(jwt({ sid: "ancienne", jti: "3" })))).toEqual({
+      revoke: false,
+      why: "shared_session",
+    });
+    // Fichiers vient d'une autre session : rien à craindre pour lui.
+    expect(fate(fichiers(jwt({ sid: "autre", jti: "3" })))).toEqual({
+      revoke: true,
+    });
+    // Fichiers vient de la nouvelle session : la révocation de l'ancienne ne le touche pas.
+    expect(fate(fichiers(jwt({ sid: "nouvelle", jti: "3" })))).toEqual({
+      revoke: true,
+    });
+    // Le jeton de Fichiers ne se lit pas, ou n'a pas de session : fermé par défaut.
+    expect(fate(fichiers(null))).toEqual({
+      revoke: false,
+      why: "session_unknown",
+    });
+    expect(fate(fichiers("jeton-opaque"))).toEqual({
+      revoke: false,
+      why: "session_unknown",
+    });
+    // Pas de Fichiers connecté : révoqué.
+    expect(fate([])).toEqual({ revoke: true });
+  });
+
+  /*
+   * Arbitrage du pilote : seul ce qu'un administrateur peut traiter va dans « Sans suite ». Une
+   * non-révocation voulue par construction n'y va pas ; un échec de la révocation tentée, ou un
+   * ancien jeton qui ne se déchiffre pas, si.
+   */
+  test("laissé en place par construction, ou à traiter", () => {
+    for (const why of [
+      "shared_session",
+      "session_unknown",
+      "reach_unverified",
+      "reach_unknown",
+    ])
+      expect({ why, voulu: replacedGrantKeptOnPurpose(why) }).toEqual({
+        why,
+        voulu: true,
+      });
+    for (const why of [
+      "unreadable",
+      "status_503",
+      "timeout",
+      "redirect",
+      "unreachable",
+      "no_revocation_url",
+    ])
+      expect({ why, voulu: replacedGrantKeptOnPurpose(why) }).toEqual({
+        why,
+        voulu: false,
+      });
   });
 });

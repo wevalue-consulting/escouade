@@ -18,7 +18,12 @@ import { BROKERED_PROFILE, toolkitOfFor } from "../access";
 import {
   type AccountRefusal,
   type RefusedGrantRevocation,
+  type ReplacedGrant,
+  replacedGrantFate,
+  replacedGrantKeptOnPurpose,
+  replacedGrantLeftLive,
   revokeRefusedGrantAtVendor,
+  sessionSiblingsOf,
 } from "../account-check";
 import {
   BrokerRefusalError,
@@ -62,6 +67,7 @@ export function connectionMethods(context: StoreContext) {
     personAccountOf,
     accountRow,
     swapUserCredential,
+    liveUserRefreshTokens,
     withOAuthClientLock,
     heldOAuthClient,
     writeOAuthClient,
@@ -185,8 +191,27 @@ export function connectionMethods(context: StoreContext) {
       userId: string;
       refreshToken: string;
       scope: string;
-    }): Promise<void> {
-      const { replaced } = await swapUserCredential(input);
+    }): Promise<{ replacedGrant: ReplacedGrant | null }> {
+      const { replaced, previousRefreshToken } =
+        await swapUserCredential(input);
+      /*
+       * Escouade (#354) : le jeton remplacé, maintenant que le nouveau est rangé. Décidé ici, sans
+       * réseau (`replacedGrantFate`), et inscrit sur la ligne de la connexion ; révoqué ensuite par
+       * {@link settleReplacedGrant}, que le retour lance sans l'attendre. Pour Docs et Fichiers, avec
+       * les jetons que la personne tient pour l'autre connecteur de même portée : la révocation ne
+       * doit pas couper une connexion qu'elle n'a pas refaite.
+       */
+      const fate = replaced
+        ? replacedGrantFate({
+            entry: catalogueEntry(input.serverId),
+            previous: previousRefreshToken,
+            current: input.refreshToken,
+            siblings: await liveUserRefreshTokens(
+              input.userId,
+              sessionSiblingsOf(input.serverId),
+            ),
+          })
+        : null;
 
       await recordAuditEvent(auditStore, {
         eventType: "mcp.account_connected",
@@ -198,7 +223,75 @@ export function connectionMethods(context: StoreContext) {
           // What the vendor granted, so a later refusal for want of a scope can be explained.
           scope: input.scope,
           reconnected: replaced,
+          // Escouade (#354) : ce qu'il advient de l'ancien jeton, en un mot, jamais le jeton.
+          ...(fate
+            ? { previousGrant: fate.revoke ? "revocation_requested" : fate.why }
+            : {}),
         },
+      });
+
+      if (fate?.revoke && previousRefreshToken !== null)
+        return {
+          replacedGrant: { revoke: true, refreshToken: previousRefreshToken },
+        };
+      if (fate && replacedGrantLeftLive(fate)) return { replacedGrant: fate };
+      return { replacedGrant: null };
+    },
+
+    /**
+     * Escouade (#354) : le jeton qu'une reconnexion vient de remplacer, une fois le nouveau rangé.
+     * Le retour le lance sans l'attendre, en parallèle de la redirection (`oauth-callback.ts`) : la
+     * personne ne l'attend pas, et son issue ne change pas la connexion, déjà rangée.
+     *
+     * Révoqué chez le fournisseur quand {@link replacedGrantFate} l'a décidé, avec la même porte que
+     * le refus d'un consentement (`revokeRefusedGrantAtVendor` : l'adresse du catalogue ou de la
+     * configuration, sans redirection, 10 s au plus, seul un 200 compte), et la même règle que le
+     * retrait d'une personne : un échec est inscrit au registre, rien n'est bloqué.
+     *
+     * `mcp.replaced_grant_revoked` quand le fournisseur a répondu 200. Sinon, avec `why` :
+     * `mcp.replaced_grant_left_live` (« Non abouti », vue « Sans suite ») quand la révocation tentée a
+     * échoué (`status_400`, `timeout`, `unreachable`…) ou que l'ancien jeton ne s'est pas déchiffré
+     * (`unreadable`) ; `mcp.replaced_grant_kept` quand elle n'a pas été demandée par construction
+     * (`shared_session`, `session_unknown`, `reach_unknown` : {@link replacedGrantKeptOnPurpose},
+     * arbitrage du pilote). Ni le jeton, ni le secret du client, ni la réponse du fournisseur.
+     */
+    async settleReplacedGrant(input: {
+      serverId: string;
+      userId: string;
+      replacedGrant: ReplacedGrant;
+      client: OAuthClient;
+    }): Promise<void> {
+      const { replacedGrant } = input;
+      const entry = catalogueEntry(input.serverId);
+      let why: string;
+      if (replacedGrant.revoke) {
+        const outcome: RefusedGrantRevocation = entry
+          ? await revokeRefusedGrantAtVendor({
+              entry,
+              client: input.client,
+              refreshToken: replacedGrant.refreshToken,
+            })
+          : { revoked: false, why: "no_revocation_url" };
+        if (outcome.revoked) {
+          await recordAuditEvent(auditStore, {
+            eventType: "mcp.replaced_grant_revoked",
+            targetType: "mcp_server",
+            targetId: input.serverId,
+            payload: { actor: input.userId, server: input.serverId },
+          });
+          return;
+        }
+        why = outcome.why;
+      } else {
+        why = replacedGrant.why;
+      }
+      await recordAuditEvent(auditStore, {
+        eventType: replacedGrantKeptOnPurpose(why)
+          ? "mcp.replaced_grant_kept"
+          : "mcp.replaced_grant_left_live",
+        targetType: "mcp_server",
+        targetId: input.serverId,
+        payload: { actor: input.userId, server: input.serverId, why },
       });
     },
 

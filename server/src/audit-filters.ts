@@ -17,11 +17,22 @@
  */
 import {
   APP_CALL_EVENT_TYPES,
+  type AuditEventVariant,
   type AuditIntent,
   appKey,
+  auditEventVariant,
   RULE_REFUSAL_EVENT_TYPES,
 } from "@openbot/shared/audit-filters";
-import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  not,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { estUneChaine } from "./agents/chaine";
 import { auditEvents } from "./db/schema";
 
@@ -209,4 +220,63 @@ export function chaineCondition(value: string | undefined) {
   if (value === undefined || value.trim() === "") return undefined;
   if (!estUneChaine(value.trim())) return NOTHING;
   return sql`${payloadText("chaine")} = ${value.trim()}`;
+}
+
+/**
+ * Escouade (#354) : une variante (`auditEventVariant`, `shared/audit-filters.ts`) en SQL : son type,
+ * et son champ présent dans le payload sous forme de chaîne. Jamais NULL : `coalesce` en fait un
+ * faux, pour qu'une exclusion (`not`) garde les lignes sans ce champ.
+ */
+function variantCondition(variant: AuditEventVariant): SQL {
+  return and(
+    eq(auditEvents.eventType, variant.eventType),
+    sql`coalesce(jsonb_typeof(${auditEvents.payload} -> ${sql.raw(`'${variant.stringField}'`)}) = 'string', false)`,
+  ) as SQL;
+}
+
+/** Les types et les variantes d'une liste demandée, séparés. */
+function typesAndVariants(values: readonly string[]) {
+  const types: string[] = [];
+  const variants: AuditEventVariant[] = [];
+  for (const value of values) {
+    const variant = auditEventVariant(value);
+    if (variant) variants.push(variant);
+    else types.push(value);
+  }
+  return { types, variants };
+}
+
+/**
+ * Escouade (#354) : `eventType`, les lignes de l'un de ces types ou de l'une de ces variantes. Une
+ * liste demandée qui ne nomme rien ne trouve rien (`matchesRequested` dans `audit.ts` dit pourquoi).
+ */
+export function eventTypeCondition(values: string[] | undefined) {
+  if (!values) return undefined;
+  const { types, variants } = typesAndVariants(values);
+  const conditions = [
+    ...(types.length === 0
+      ? []
+      : [
+          types.length === 1
+            ? eq(auditEvents.eventType, types[0] as string)
+            : inArray(auditEvents.eventType, types),
+        ]),
+    ...variants.map(variantCondition),
+  ];
+  if (conditions.length === 0) return NOTHING;
+  return conditions.length === 1 ? conditions[0] : or(...conditions);
+}
+
+/**
+ * Escouade (#354) : `excludeEventType`, sans les lignes de ces types ni de ces variantes. Le
+ * résultat « Autorisé » du registre s'écrit ainsi : tout sauf les refus et ce qui n'a pas abouti,
+ * variantes comprises. Ne rien nommer n'exclut rien.
+ */
+export function notEventTypeCondition(values: string[] | undefined) {
+  if (!values || values.length === 0) return undefined;
+  const { types, variants } = typesAndVariants(values);
+  return and(
+    types.length > 0 ? notInArray(auditEvents.eventType, types) : undefined,
+    ...variants.map((variant) => not(variantCondition(variant))),
+  );
 }

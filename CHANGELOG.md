@@ -1329,6 +1329,37 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Tests : le contrôle des reprises en file voit aussi les demandes retirées, et vérifie que les
     tests de Docs et de Fichiers n'en ont aucune. Le banc `mutants-lasuite.ts` repart : quatre de
     ses textes ne s'appliquaient plus à `catalogue.ts`.
+- **Comptes : l'ancien jeton d'une reconnexion révoqué, la vue « Sans suite » complète, des bancs de
+  mutants bornés** (#354, suites de #341).
+  - **Une reconnexion révoque l'ancien jeton chez le fournisseur**, une fois le nouveau rangé, sans
+    que la personne attende, avec la même règle que le retrait d'une personne : un échec est inscrit
+    au registre, rien n'est bloqué. Seulement quand la révocation ne coupe pas une connexion que la
+    personne n'a pas retirée : Docs et Fichiers, seulement depuis une autre session SSO que le
+    nouveau jeton, et jamais quand l'autre connecteur (Fichiers pour Docs, et l'inverse) vient de la
+    session de l'ancien (Keycloak le ferait tomber, vérifié sur Keycloak 26.1.3) ; Google Drive,
+    jamais (Google retirerait la nouvelle connexion avec) ; Notion, pas tant que ce n'est pas vérifié
+    contre le vrai Notion (arbitrage du pilote : si la révocation retirait aussi la nouvelle
+    connexion, chaque reconnexion la couperait) ; Microsoft 365, rien ne part.
+    La ligne de la connexion dit le sort de l'ancien jeton (`previousGrant`), puis
+    `mcp.replaced_grant_revoked` ; `mcp.replaced_grant_left_live` (« Non abouti ») quand la
+    révocation tentée a échoué ou que l'ancien jeton ne se déchiffre pas ; ou
+    `mcp.replaced_grant_kept` (« Laissé en place (voulu) ») quand elle n'a pas été demandée par
+    construction.
+  - **La vue « Sans suite » du registre ne montre que ce qu'un administrateur peut traiter**
+    (arbitrage du pilote) : une révocation tentée qui a échoué, ou une anomalie. Une déconnexion dont
+    la révocation a échoué y est maintenant : la vue filtrait par type seulement, et cette ligne,
+    dite « Non abouti », n'y était pas. Une variante (`mcp.account_disconnected:revocation_failed`)
+    voyage dans `eventType` et `excludeEventType` comme un type ; le serveur en tire sa condition
+    SQL, la page la lit par le même critère. L'ancien jeton d'une reconnexion laissé en place par
+    construction n'y est pas : ProConnect, dont les jetons ne disent pas leur session, en écrirait
+    une ligne à chaque reconnexion de Docs. Il reste au registre : vue « Tout », où il se lit
+    « Laissé en place (voulu) », ou `GET /api/admin/audit-events?eventType=mcp.replaced_grant_kept`.
+    Les lignes de retrait (#341) suivaient déjà cette règle et ne changent pas.
+  - **Bancs de mutants** : chaque suite a une borne (dix fois sa durée sans mutant, dix minutes au
+    moins, `BANC_BORNE_MS` pour la changer) ; un mutant qui fait boucler une suite compte comme tué,
+    et la suite est arrêtée avec son groupe de processus. Un banc vérifie tous les textes de ses
+    mutants avant la première suite, et s'arrête si l'un ne s'applique pas. Les textes périmés de
+    `mutants-lasuite`, `mutants-grist` et `mutants-identite` sont remis sur le code.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

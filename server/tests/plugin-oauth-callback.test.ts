@@ -66,7 +66,7 @@ function app(input: {
   /** Whether the person named by the state still has access. Present by default. */
   personHasAccess?: (userId: string) => Promise<boolean>;
   /** What the vault does with the grant. Records it by default; a test may refuse instead. */
-  recordConnection?: (connection: Recorded) => Promise<void>;
+  recordConnection?: (connection: Recorded) => Promise<unknown>;
   /**
    * What the client read does. Answers a dynamic client by default; a test may throw instead.
    *
@@ -90,6 +90,8 @@ function app(input: {
       input.recordConnection ??
       (async (connection: Recorded) => {
         input.recorded.push(connection);
+        // Escouade (#354) : une première connexion, sans ancien jeton à régler.
+        return { replacedGrant: null };
       }),
     // What the app offers is asked for once the connection is written. Nothing is listed here: the
     // integration suite `plugin-connect-lists-tools` covers that against a real store.

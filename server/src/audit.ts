@@ -22,7 +22,9 @@ import {
   appCondition,
   chaineCondition,
   effectCondition,
+  eventTypeCondition,
   intentCondition,
+  notEventTypeCondition,
   ruleCondition,
   toolCondition,
 } from "./audit-filters";
@@ -281,6 +283,38 @@ export const auditEventTypes = [
    * expiration. Payload `actor`, `server`. Jamais le jeton ni l'erreur.
    */
   "mcp.unrecorded_grant_left_live",
+  /*
+   * Escouade (#354) : à une reconnexion, l'ancien jeton de rafraîchissement, que le nouveau a
+   * remplacé dans le coffre, révoqué chez le fournisseur sans être attendu, en parallèle de la
+   * redirection : il a répondu 200 (RFC 7009). Seulement quand le révoquer ne coupe pas la nouvelle
+   * connexion (`replacedGrantFate`) : jamais chez Google, ni chez Notion tant que la portée de sa
+   * révocation n'est pas vérifiée, et chez Keycloak seulement quand les deux jetons viennent de deux
+   * sessions SSO distinctes. Payload `actor`, `server`. Jamais le jeton.
+   */
+  "mcp.replaced_grant_revoked",
+  /*
+   * Escouade (#354) : à une reconnexion, l'ancien jeton LAISSÉ VALABLE chez le fournisseur parce que
+   * quelque chose a manqué, ce qu'un administrateur peut traiter : la révocation tentée a échoué
+   * (`why` : `status_400`, `timeout`, `redirect`, `unreachable`), ou l'ancien jeton ne s'est pas
+   * déchiffré (`unreadable`, une anomalie). La nouvelle connexion, elle, tient. « Non abouti », dans
+   * la vue « Sans suite ». Jamais le jeton ni la réponse du fournisseur.
+   */
+  "mcp.replaced_grant_left_live",
+  /*
+   * Escouade (#354, arbitrage du pilote) : à une reconnexion, l'ancien jeton laissé en place PAR
+   * CONSTRUCTION : la révocation n'est pas demandée parce qu'elle pourrait couper une connexion que
+   * la personne n'a pas retirée. `why` : `shared_session` (Docs ou Fichiers, l'autre connexion de la
+   * personne vient de la session de l'ancien jeton), `session_unknown` (un jeton qui ne dit pas sa
+   * session, comme tous ceux de ProConnect), `reach_unverified` (Notion : que révoquer l'ancien jeton
+   * ne coupe pas la nouvelle connexion est déduit, pas vérifié), `reach_unknown` (un connecteur dont
+   * la portée d'une révocation n'est pas connue). Écrit au registre, mais ni « Non abouti » ni dans
+   * « Sans suite » :
+   * rien à traiter, et ProConnect en écrirait une à chaque reconnexion de Docs. Quand l'ancien jeton
+   * suit la nouvelle connexion (`same_grant`, `same_session`, `same_token`), ou qu'il n'y a pas de
+   * point de révocation (`no_revocation_url`), seule la ligne `mcp.account_connected` le dit
+   * (`previousGrant`). Payload `actor`, `server`, `why`.
+   */
+  "mcp.replaced_grant_kept",
   /*
    * One person's connector access retired, by them or on their behalf.
    *
@@ -1302,11 +1336,6 @@ function notSucceededCall(tools: string[] | undefined) {
     : undefined;
 }
 
-/** The condition a set to leave out puts on a column. Naming nothing leaves out nothing. */
-function notRequested(column: PgColumn, values: string[] | undefined) {
-  return values && values.length > 0 ? notInArray(column, values) : undefined;
-}
-
 /**
  * The rows of any of these Bots: what each did (`payload.bot`) and what was done to it. A folder
  * given to a Bot before its row said `bot` named it as `botId`, and a routine is its Bot's,
@@ -1338,14 +1367,9 @@ export function createAuditReader(database: Database): AuditReader {
   return {
     list: async (query) => {
       const conditions = [
-        matchesRequested(
-          auditEvents.eventType,
-          requestedValues(query.eventType),
-        ),
-        notRequested(
-          auditEvents.eventType,
-          requestedValues(query.excludeEventType),
-        ),
+        // Escouade (#354) : un type, ou une variante (`<type>:<variante>`) que son payload distingue.
+        eventTypeCondition(requestedValues(query.eventType)),
+        notEventTypeCondition(requestedValues(query.excludeEventType)),
         notSucceededCall(requestedValues(query.excludeCalls)),
         actorCondition(query.actorUserId),
         matchesRequested(

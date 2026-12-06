@@ -87,6 +87,10 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "mcp.refused_grant_revoked": "Revoke a refused account",
   "mcp.refused_grant_left_live": "Revoke a refused account",
   "mcp.unrecorded_grant_left_live": "Connect an account",
+  // Escouade (#354) : l'ancien jeton qu'une reconnexion a remplacé.
+  "mcp.replaced_grant_revoked": "Revoke a replaced account token",
+  "mcp.replaced_grant_left_live": "Revoke a replaced account token",
+  "mcp.replaced_grant_kept": "Revoke a replaced account token",
   "mcp.account_disconnected": "Disconnect an account",
   "mcp.authorization_cancelled": "Cancel connecting an account",
   "mcp.cancelled_grant_left_live": "Cancel connecting an account",
@@ -357,6 +361,9 @@ const TYPE_WORDS: Record<string, string> = {
   "mcp.call_succeeded": "App calls, done",
   "mcp.call_rejected": "App calls, blocked",
   "mcp.call_failed": "App calls, failed",
+  // Escouade (#354) : une variante (`shared/audit-filters.ts`), demandée comme un type.
+  "mcp.account_disconnected:revocation_failed":
+    "Disconnect an account, not revoked at the vendor",
 };
 
 /** One event type as a filter names it: a kind of row, then how it ended where that matters. */

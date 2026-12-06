@@ -33,7 +33,7 @@ import type { AuditAnswer, AuditFilterLabels } from "@/lib/audit/ask";
 import {
   CALLS_RECORDED_AS_CHANGES,
   COMPUTER_ACTION_EVENT_TYPES,
-  DID_NOT_HAPPEN_EVENT_TYPES,
+  DID_NOT_HAPPEN_VIEW,
   eventTypeFilter,
   OPENBOT_WORKING_EVENT_TYPES,
   oneRowPerAction,
@@ -78,7 +78,7 @@ const FILTERS = [
   {
     label: t("Sans suite", "Did not happen"),
     icon: IconAlertTriangle,
-    search: eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES),
+    search: DID_NOT_HAPPEN_VIEW,
   },
   {
     label: t("Sans témoin", "Nobody watching"),

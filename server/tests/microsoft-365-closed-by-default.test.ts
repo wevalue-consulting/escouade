@@ -144,7 +144,7 @@ describe("se connecter à Microsoft 365, par la vraie route", () => {
         clientId: "client-1",
         clientSecret: "",
       }),
-      recordConnection: async () => {},
+      recordConnection: async () => ({ replacedGrant: null }),
       discoverToolsOnConnect: async () => null,
     };
     return new Hono().route(

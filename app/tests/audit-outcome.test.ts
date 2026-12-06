@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { type AuditEvent, decisionText } from "@/components/audit/audit-cells";
+import { withFilters } from "@/components/audit/audit-filters";
 import {
   DID_NOT_HAPPEN_EVENT_TYPES,
+  DID_NOT_HAPPEN_VIEW,
   eventTypeFilter,
   outcomeOf,
   REFUSED_EVENT_TYPES,
@@ -98,6 +101,51 @@ describe("what the trail says a row was", () => {
     expect(eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES)).toContain(
       "mcp.unrecorded_grant_left_live",
     );
+  });
+
+  test("à une reconnexion, l'ancien jeton resté valable chez le fournisseur n'a pas abouti, et la vue le montre (#354)", () => {
+    expect(outcomeOf("mcp.replaced_grant_left_live")).toBe("did-not-happen");
+    expect(eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES)).toContain(
+      "mcp.replaced_grant_left_live",
+    );
+    // L'ancien jeton révoqué, lui, a abouti.
+    expect(outcomeOf("mcp.replaced_grant_revoked")).toBe("allowed");
+  });
+
+  /*
+   * Arbitrage du pilote (#354) : la vue « Sans suite » ne montre que ce qu'un administrateur peut
+   * traiter. Un ancien jeton laissé en place par construction (`session_unknown`, ce que ProConnect
+   * donnerait à chaque reconnexion de Docs) n'y est pas, et n'est pas dit « Non abouti » : un mot
+   * neutre, comme les autres lignes où rien n'a été décidé.
+   */
+  test("à une reconnexion, l'ancien jeton laissé en place par construction n'est ni « Non abouti » ni dans « Sans suite » (#354)", () => {
+    const row: AuditEvent = {
+      id: "audit-kept",
+      actorUserId: null,
+      initiatorKind: "person",
+      initiatorId: null,
+      eventType: "mcp.replaced_grant_kept",
+      targetType: "mcp_server",
+      targetId: "lasuite-docs",
+      createdAt: "2026-12-06T18:00:00.000Z",
+      payload: {
+        actor: "person-1",
+        server: "lasuite-docs",
+        why: "session_unknown",
+      },
+    };
+    expect(outcomeOf(row)).not.toBe("did-not-happen");
+    expect(
+      DID_NOT_HAPPEN_VIEW.replace("?eventType=", "").split(","),
+    ).not.toContain("mcp.replaced_grant_kept");
+    expect(decisionText(row)).toBe("Left in place on purpose");
+    // Une révocation tentée qui a échoué, elle, est à traiter.
+    expect(
+      outcomeOf({
+        eventType: "mcp.replaced_grant_left_live",
+        payload: { why: "status_503" },
+      }),
+    ).toBe("did-not-happen");
   });
 
   test("keeps the refusals that were already named", () => {
@@ -206,6 +254,37 @@ describe("the saved views ask the same question the rows do", () => {
 
     expect(filtered).toContain("mcp.call_failed");
     expect(filtered).toContain("component.function_failed");
+  });
+
+  /*
+   * Escouade (#354) : la vue filtrait par type seulement, et une déconnexion dont la révocation a
+   * échoué, dite « Non abouti » sur sa ligne, n'y était pas. Elle y est par une variante, que la vue,
+   * le résultat « Non abouti » et le résultat « Autorisé » portent tous trois ; ce que le serveur en
+   * fait est tenu par `server/tests/audit-sans-suite.integration.test.ts`.
+   */
+  test("une déconnexion dont la révocation a échoué est dans la vue « Sans suite » et le résultat « Non abouti », pas dans « Autorisé » (#354)", () => {
+    const variante = "mcp.account_disconnected:revocation_failed";
+    expect(DID_NOT_HAPPEN_VIEW).toBe(
+      eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES),
+    );
+    expect(DID_NOT_HAPPEN_VIEW.replace("?eventType=", "").split(",")).toContain(
+      variante,
+    );
+    const nonAbouti = new URLSearchParams(
+      withFilters("", { outcome: ["did-not-happen"] }),
+    );
+    expect(nonAbouti.get("eventType")?.split(",")).toContain(variante);
+    const autorise = new URLSearchParams(
+      withFilters("", { outcome: ["allowed"] }),
+    );
+    expect(autorise.get("excludeEventType")?.split(",")).toContain(variante);
+    // Et la page le dit de la ligne par le même critère.
+    expect(
+      outcomeOf({
+        eventType: "mcp.account_disconnected",
+        payload: { revocationFailure: "timeout" },
+      }),
+    ).toBe("did-not-happen");
   });
 
   test("no event type is in both families", () => {

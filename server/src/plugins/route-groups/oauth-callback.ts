@@ -5,6 +5,7 @@ import {
   accountChecked,
   accountRefusal,
   otherAccountUrlFor,
+  type ReplacedGrant,
   refusedGrantIsRevoked,
 } from "../account-check";
 import { catalogueEntry, oauthEndpointsFor } from "../catalogue";
@@ -78,6 +79,31 @@ function settleRefusedGrant(
             userId: input.userId,
             why: refusal,
           }),
+  );
+}
+
+/**
+ * Escouade (#354) : le jeton qu'une reconnexion vient de remplacer. `store.settleReplacedGrant` le
+ * révoque, ou inscrit pourquoi il reste valable, sans que la personne l'attende : sa connexion est
+ * déjà rangée, et rien de ce qui suit ne la change. Même règle que le retrait d'une personne : un
+ * échec est inscrit au registre, rien n'est bloqué.
+ */
+function settleReplacedGrant(
+  store: PluginStore,
+  input: {
+    serverId: string;
+    userId: string;
+    replacedGrant: ReplacedGrant;
+    client: OAuthClient;
+  },
+): void {
+  withoutWaiting(
+    {
+      type: "oauth-replaced-grant-not-settled",
+      serverId: input.serverId,
+      note: "A person reconnected and the new grant was stored, but revoking the grant it replaced, or recording what came of it, failed. The new connection stands; the old token may stay valid at the vendor until it expires.",
+    },
+    () => store.settleReplacedGrant(input),
   );
 }
 
@@ -294,13 +320,14 @@ export function mountOAuthCallbackRoute({
        * sentence deliberately says nothing about which failure it was. The refresh token is not
        * logged: it is the one thing here worth stealing, and the row it belonged to was never written.
        */
+      let replacedGrant: ReplacedGrant | null;
       try {
-        await store.recordConnection({
+        ({ replacedGrant } = await store.recordConnection({
           serverId: state.serverId,
           userId: state.userId,
           refreshToken: grant.refreshToken,
           scope: grant.scope,
-        });
+        }));
       } catch (error) {
         console.error(
           JSON.stringify({
@@ -348,6 +375,20 @@ export function mountOAuthCallbackRoute({
         );
         return context.redirect(failed);
       }
+
+      /*
+       * Escouade (#354) : une reconnexion remplace l'ancien jeton dans le coffre ; chez le
+       * fournisseur, il restait valable. Le nouveau est rangé : l'ancien est maintenant révoqué quand
+       * cela ne coupe pas la nouvelle connexion (`replacedGrantFate` dit quand), sans l'attendre, et
+       * le registre dit ce qu'il en est advenu.
+       */
+      if (replacedGrant)
+        settleReplacedGrant(store, {
+          serverId: state.serverId,
+          userId: state.userId,
+          replacedGrant,
+          client,
+        });
 
       /*
        * WHAT THE APP OFFERS, asked as the person who just connected it.
