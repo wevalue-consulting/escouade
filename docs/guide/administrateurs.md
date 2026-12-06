@@ -1110,6 +1110,11 @@ fait (#410).
   reste sur la ligne de la file (`last_error`), et au journal (`person-response-error`). La tâche
   de cette conversation n'est plus dite **Au travail**.
 
+Une question close (répondue ou écartée) que le même tour repose à l'identique n'est pas rouverte,
+et rien n'est annoncé de nouveau à la personne : le collègue IA lit que la question est close, et
+qu'il ne doit pas dire qu'elle attend sa réponse. Une question encore ouverte, reposée, attend
+toujours la personne, comme avant.
+
 La même purge retire les questions qu'un collègue IA a posées à une personne, et leurs réponses,
 sept jours après qu'elles sont finies : répondues, écartées, ou closes avec leur tâche (journal
 `person-questions-purged`). Une réponse dont la reprise a échoué part sept jours après cet échec,

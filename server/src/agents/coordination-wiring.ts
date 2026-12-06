@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { PERSON_QUESTION_WAITING } from "../approvals/question-resume";
 import type { ApprovalService } from "../approvals/service";
 import { currentApprovalContext } from "../approvals/types";
@@ -13,7 +13,7 @@ import { groupSourceForRun } from "../channels/group";
 import type { ChannelStore } from "../channels/routes";
 import type { DeploymentConfig } from "../config";
 import type { Database } from "../db/client";
-import { channelMemberships } from "../db/schema";
+import { channelMemberships, workItems } from "../db/schema";
 import type { DeliveryScope } from "../delivery/types";
 import type { PeopleStore } from "../people/store";
 import type { PluginStore } from "../plugins/store";
@@ -29,6 +29,15 @@ import {
 } from "./handoff-tool";
 import type { AgentProfileStore } from "./profile-store";
 import type { AgentActor } from "./profile-types";
+
+/**
+ * Escouade (#410) : ce que le modèle lit quand son run repose une question déjà close. Rien ne
+ * l'attend : il ne doit pas dire à la personne qu'elle attend sa réponse.
+ */
+export const QUESTION_CLOSED =
+  "That was not put to the person again: they already answered this question, or set it aside, " +
+  "earlier in this run, so nothing is waiting for their answer. Do not tell them it is. If their " +
+  "answer is not in front of you, go on with what does not depend on it.";
 
 /**
  * Bots coordinating with each other and with people: handing work on, asking a person a question,
@@ -199,6 +208,23 @@ export function wireCoordination(deps: {
       });
       if (queued === "refused")
         return { refusal: "The question could not be saved for its person." };
+      /*
+       * Escouade (#410) : la même question, reposée par le même run, retombe sur sa clé. Encore
+       * ouverte, elle attend bien la personne. Finie (répondue, écartée, ou close avec sa tâche),
+       * plus rien ne l'attend : le modèle s'entendait dire qu'elle attendait la personne, et la
+       * conversation l'annonçait de nouveau. Elle n'est pas rouverte : sa réponse pourrait se
+       * heurter à l'ancienne, gardée sous la même clé (voir `approvals/purge.ts`).
+       */
+      if (queued === "already") {
+        const [saved] = await database
+          .select({ finishedAt: workItems.finishedAt })
+          .from(workItems)
+          .where(
+            and(eq(workItems.kind, "person.question"), eq(workItems.key, key)),
+          )
+          .limit(1);
+        if (!saved || saved.finishedAt) return { refusal: QUESTION_CLOSED };
+      }
       await channelStore.recordActivity(
         await actorFor(question.actorId),
         source.channelId,
