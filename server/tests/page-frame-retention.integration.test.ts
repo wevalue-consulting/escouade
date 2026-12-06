@@ -12,10 +12,11 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
 /**
  * The screenshots have to be able to stop growing, in every deployment rather than in one.
  *
- * Their reaper had a single caller, `scripts/cull-idle-computers.ts`, which refuses to run unless the
- * provider is `sandbox` and is scheduled only by the chart's culler CronJob, which renders only in
+ * Their reaper had a single caller, `scripts/cull-idle-computers.ts`, which refused to run unless the
+ * provider was `sandbox` and was scheduled only by the chart's culler CronJob, which rendered only in
  * that mode. Compose, the all-in-one image and the chart's own default of `computers.mode: shared`
- * therefore wrote a row per navigation and removed none, ever.
+ * therefore wrote a row per navigation and removed none, ever. The reaper now runs in the server's
+ * own retention sweep; the script, the chart and the `sandbox` provider are gone (#105, #303).
  *
  * Against a real database because the interval arithmetic and the batching are both SQL.
  */

@@ -468,10 +468,10 @@ describe("which computer a person's browser may run on", () => {
   const OTHER = "person-fedcba9876543210fedcba9876543210";
 
   test("how each deployment starts its computers says whose they are", () => {
-    // Compose's and the chart's shared computer, and the all-in-one image's: nothing set.
+    // Compose's shared computer, and the all-in-one image's: nothing set.
     expect(computerOwner({})).toEqual({ kind: "shared" });
     expect(computerOwner({ COMPUTER_BOT_ID: "" })).toEqual({ kind: "shared" });
-    // A supervisor's container and a Sandbox's pod, for a Bot and for a person.
+    // A supervisor's container, for a Bot and for a person.
     expect(computerOwner({ COMPUTER_BOT_ID: "invoice-collector" })).toEqual({
       kind: "one",
       id: "invoice-collector",

@@ -401,6 +401,9 @@ export const auditEventTypes = [
   "computer.browser_cleared",
   // A computer moved onto the current image. Its files and sign-ins are kept, but a running one is
   // restarted, which interrupts whatever it was doing, so who asked is worth a row.
+  // Escouade (#321) : plus rien ne l'écrit, la mise à jour d'un ordinateur est retirée avec le
+  // Sandbox (#303). Le type reste pour les lignes déjà inscrites au registre, qui doivent encore se
+  // lire et se filtrer.
   "computer.updated",
   /**
    * The boundary this deployment booted with.

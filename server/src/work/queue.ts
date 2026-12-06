@@ -421,8 +421,9 @@ export function createWorkQueue(database: Database): WorkQueue {
                *
                * An item at its attempt cap is not finished, so it was reaped by nothing: `claim`
                * skipped it, `purge` did not match it, and `offer` cannot replace a row that is still
-               * there. Its key was wedged for good. The culler keys on the Bot id, so five failed
-               * suspends meant that Bot never scaled to zero again, silently and for ever.
+               * there. Its key was wedged for good. The idle-computer culler (retired, #321) keyed
+               * on the Bot id, so five failed suspends meant that Bot never scaled to zero again,
+               * silently and for ever.
                *
                * Reaped on the same window rather than kept, because the window is also how long it
                * waits before anything tries again: whatever was broken has had a day to be fixed,

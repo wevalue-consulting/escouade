@@ -86,9 +86,6 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
   const [busy, setBusy] = useState<string | null>(null);
   /** Reset deletes the browser profiles, so it requires confirmation. */
   const [confirming, setConfirming] = useState<ComputerProfile | null>(null);
-  /** Updating restarts a running computer mid-task, so it is confirmed too. */
-  const [confirmingUpdate, setConfirmingUpdate] =
-    useState<ComputerProfile | null>(null);
   const queryClient = useQueryClient();
   const nameFor = useBotNames();
   /*
@@ -115,7 +112,7 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
   const computers = fleet.data?.computers ?? null;
   const isolation = fleet.data?.isolation ?? null;
   /*
-   * A list that could not be read. A refused stop, reset or update is said beside the buttons
+   * A list that could not be read. A refused stop or reset is said beside the buttons
    * instead, because the top of this page is a long scroll away from them.
    */
   const problem = fleet.error
@@ -134,13 +131,9 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
           ? stopHostAccess.error.message
           : null;
 
-  const run = (
-    computer: ComputerProfile,
-    action: "stop" | "reset" | "update",
-  ) => {
+  const run = (computer: ComputerProfile, action: "stop" | "reset") => {
     setBusy(rowId(computer));
     setConfirming(null);
-    setConfirmingUpdate(null);
     setState.mutate(
       {
         action,
@@ -395,22 +388,9 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
                                     `Leaves through ${computer.egress}`,
                                   )
                           }`}
-                      {computer.updateAvailable
-                        ? t(" · Mise à jour disponible", " · Update available")
-                        : ""}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
-                    {computer.updateAvailable ? (
-                      <Button
-                        disabled={busy === rowId(computer)}
-                        onClick={() => setConfirmingUpdate(computer)}
-                        size="sm"
-                        variant="outline"
-                      >
-                        {t("Mettre à jour l'ordinateur", "Update computer")}
-                      </Button>
-                    ) : null}
                     <Button
                       disabled={busy === rowId(computer) || !computer.running}
                       onClick={() => void run(computer, "stop")}
@@ -529,52 +509,6 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
         open={clearing.asking}
       />
 
-      <Dialog
-        onOpenChange={(open) => {
-          if (!open) setConfirmingUpdate(null);
-        }}
-        open={confirmingUpdate !== null}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {t(
-                `Mettre à jour ${confirmingUpdate ? titleOf(confirmingUpdate) : ""} ?`,
-                `Update ${confirmingUpdate ? titleOf(confirmingUpdate) : ""}?`,
-              )}
-            </DialogTitle>
-            <DialogDescription>
-              {t(
-                `Il passe à l'image d'ordinateur qu'utilise désormais ${paths.deploymentName}. Ses fichiers et ses connexions sont conservés. S'il est en marche, il redémarre et interrompt ce qu'il fait.`,
-                `It moves to the computer image ${paths.deploymentName} now runs. Its files and sign-ins are kept. If it's running, it restarts and stops what it's doing.`,
-              )}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              onClick={() => setConfirmingUpdate(null)}
-              size="sm"
-              variant="ghost"
-            >
-              {t("Annuler", "Cancel")}
-            </Button>
-            <Button
-              disabled={
-                confirmingUpdate !== null && busy === rowId(confirmingUpdate)
-              }
-              onClick={() => {
-                if (confirmingUpdate) void run(confirmingUpdate, "update");
-              }}
-              size="sm"
-            >
-              {confirmingUpdate !== null && busy === rowId(confirmingUpdate)
-                ? t("Mise à jour…", "Updating…")
-                : t("Mettre à jour", "Update it")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       {personal ? (
         <p className="mt-4 text-muted-foreground text-sm">
           <strong>{t("Arrêter le navigateur", "Stop browser")}</strong>
@@ -613,13 +547,8 @@ export function ComputersPage({ children }: { children?: ReactNode } = {}) {
           )}{" "}
           <strong>{t("Réinitialiser", "Reset")}</strong>
           {t(
-            " supprime les profils et déconnecte de tout chaque collègue IA qui s'y trouve. ",
-            " deletes the profiles and signs every Bot on it out of everything. ",
-          )}
-          <strong>{t("Mettre à jour l'ordinateur", "Update computer")}</strong>
-          {t(
-            " apparaît quand un ordinateur utilise une image plus ancienne. L'ordinateur passe à la nouvelle et conserve ses fichiers et ses connexions. Les trois actions apparaissent dans",
-            " shows when a computer runs an older image. It moves the computer to the new one and keeps its files and sign-ins. All three show in",
+            " supprime les profils et déconnecte de tout chaque collègue IA qui s'y trouve. Les deux actions apparaissent dans",
+            " deletes the profiles and signs every Bot on it out of everything. Both show in",
           )}{" "}
           <Link className="underline" {...paths.audit()}>
             {paths.auditLabel}

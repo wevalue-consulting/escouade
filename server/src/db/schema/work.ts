@@ -18,8 +18,8 @@ const updatedAt = () =>
  * Durable work, claimed by whichever replica gets there first, leased so a dead one's work comes
  * back.
  *
- * ONE MECHANISM, THREE FEATURES. Suspending idle computers needs it, scheduled routines need it, and
- * a hop from one Bot to another needs it. Written once with all three in view rather than three
+ * ONE MECHANISM, THREE FEATURES. Suspending idle computers needed it (that culler is retired,
+ * #321), scheduled routines need it, and a hop from one Bot to another needs it. Written once with all three in view rather than three
  * times slightly differently, because the parts that are easy to get wrong are the same every time:
  * who owns an item, what happens when the owner dies, and whether a recovery can run something
  * twice.
@@ -35,12 +35,15 @@ const updatedAt = () =>
 export const workItems = pgTable(
   "work_items",
   {
-    /** What kind of work. `computer.suspend` today; routines and bot-to-bot hops later. */
+    /**
+     * What kind of work: a routine to fire, a hop from one Bot to another, and the rest. The first
+     * was `computer.suspend`, whose culler is retired (#321).
+     */
     kind: text("kind").notNull(),
     /**
      * What the work is about, unique within its kind.
      *
-     * The Bot id for a computer to suspend, and for a routine the routine and the minute it was due,
+     * For a routine, the routine and the minute it was due,
      * because IDEMPOTENCE LIVES HERE. A routine due at 07:00 must run once even if three replicas
      * wake together and a lease is reclaimed mid-flight; making the key carry the scheduled time is
      * what turns "fire it again" into "insert that already exists" rather than a second run. Without

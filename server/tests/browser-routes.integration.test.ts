@@ -535,7 +535,7 @@ function build(
 type OpenBot = ReturnType<typeof build>;
 
 /**
- * The stand-in computer as a provider that gives every computer named its own, as a supervisor or a Sandbox does: where
+ * The stand-in computer as a provider that gives every computer named its own, as a supervisor does: where
  * a person's browser may run. The same calls as the shared provider's, which is how the stand-in is reached.
  */
 function ownComputers(): ComputerProvider {

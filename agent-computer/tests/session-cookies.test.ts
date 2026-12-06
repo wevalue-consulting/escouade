@@ -124,7 +124,7 @@ describe.skipIf(!asked)("a session cookie across a restart", () => {
         expect(afterStop.match(/session_sid=/g)?.length).toBe(1);
         expect(afterStop).toContain("remember=yes");
 
-        // The SIGTERM path: a new process on the same profile, as a pod after a suspend is.
+        // The SIGTERM path: a new process on the same profile, as a computer after a stop is.
         await first.closeAll();
         const second = createProfiles(root, () => undefined);
         try {

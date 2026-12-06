@@ -9,7 +9,7 @@ import { t } from "@/lib/i18n";
  * names both.
  */
 export type ComputerProfile = {
-  /** Whose computer, as `person:<id>` or `bot:<id>`. What the stop, reset and update calls name. */
+  /** Whose computer, as `person:<id>` or `bot:<id>`. What the stop and reset calls name. */
   computer: string;
   kind: "person" | "bot";
   personId?: string;
@@ -21,8 +21,6 @@ export type ComputerProfile = {
   startedAt: string | null;
   /** Absent when the provider does not report egress at all, which is not the same as none. */
   egress?: string | null;
-  /** True when it runs an older image than a new computer would. Absent where that cannot be told. */
-  updateAvailable?: boolean;
 };
 
 /** One computer per person (and per isolated Bot), or one computer every person's Bots share. */

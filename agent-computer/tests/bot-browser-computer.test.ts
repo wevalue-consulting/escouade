@@ -223,7 +223,7 @@ beforeAll(async () => {
     },
   });
   origin = `http://127.0.0.1:${site.port}`;
-  // A Bot's own computer, as a supervisor starts each container and a Sandbox each pod: Record runs only on one.
+  // A Bot's own computer, as a supervisor starts each container: Record runs only on one.
   computer = await startComputer("with-recorder", {
     OPENBOT_RECORDER_DIR: FIXTURE,
     COMPUTER_BOT_ID: BOT,
@@ -354,7 +354,7 @@ describe.skipIf(!asked)(
     }, 60_000);
 
     test("records on a person's own computer, where only their own Bots run", async () => {
-      // How the supervisor and a Sandbox start a person's computer: named for the person, no Bot.
+      // How the supervisor starts a person's computer: named for the person, no Bot.
       const own = await startComputer("persons-computer", {
         OPENBOT_RECORDER_DIR: FIXTURE,
         COMPUTER_PERSON_ID: "user-1",

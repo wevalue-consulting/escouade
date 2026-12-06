@@ -84,11 +84,7 @@ import {
   type PolicyDecision,
   policyInitiator,
 } from "./policy";
-import type {
-  ComputerProvider,
-  ComputerTarget,
-  ComputerUpdate,
-} from "./provider";
+import type { ComputerProvider, ComputerTarget } from "./provider";
 import type {
   ActionResult,
   ClickInput,
@@ -218,7 +214,6 @@ export type FleetComputer = {
   running: boolean;
   startedAt: string | null;
   egress?: string | null;
-  updateAvailable?: boolean;
 };
 
 export interface ComputerGateway {
@@ -361,8 +356,6 @@ export interface ComputerGateway {
     target: ComputerTarget,
     actor: ActionActor,
   ): Promise<{ cleared: boolean }>;
-  /** Move a listed computer onto the current image. An administrator's action. */
-  updateTarget(key: ComputerKey, actor: ActionActor): Promise<ComputerUpdate>;
   stopComputer(
     seat: ComputerSeat,
     actor: ActionActor,
@@ -376,11 +369,6 @@ export interface ComputerGateway {
    * the computer: the row for it, then the snapshot and the screenshots kept of its pages, as `resetComputer` does.
    */
   browserCleared(seat: ComputerSeat, actor: ActionActor): Promise<void>;
-  /** Move a computer onto the current image, keeping its files and sign-ins. */
-  updateComputer(
-    seat: ComputerSeat,
-    actor: ActionActor,
-  ): Promise<ComputerUpdate>;
 }
 
 export function createComputerGateway(
@@ -1009,29 +997,6 @@ export function createComputerGateway(
     await pageFrames?.clear(filedUnder);
   }
 
-  async function update(
-    key: ComputerKey,
-    actor: ActionActor,
-    seat?: ComputerSeat,
-  ): Promise<ComputerUpdate> {
-    if (!provider.update) {
-      throw new ComputerUnavailableError(
-        `The ${provider.name} computer provider has no computer image of its own to update.`,
-      );
-    }
-    const result = await provider.update(key);
-    await writeControlEvent(auditStore, "computer.updated", {
-      seat: seat ?? { key },
-      actor,
-      reason: !result.updated
-        ? "the computer was already on the current image, or had none"
-        : result.wasRunning
-          ? `the computer is restarting on ${result.to}, keeping its files and sign-ins`
-          : `the computer will start on ${result.to} when it is next used`,
-    });
-    return result;
-  }
-
   return {
     provider,
     seats,
@@ -1192,9 +1157,6 @@ export function createComputerGateway(
             running: computer.status === "running",
             startedAt: computer.startedAt ?? null,
             egress: computer.egress,
-            ...(computer.updateAvailable !== undefined
-              ? { updateAvailable: computer.updateAvailable }
-              : {}),
           };
         }),
       };
@@ -1221,17 +1183,6 @@ export function createComputerGateway(
           : "the computer was already stopped",
       });
       return result;
-    },
-
-    /**
-     * Move a computer onto the image this deployment now runs.
-     *
-     * Only a provider that can say a computer is out of date offers it. The row is written for a
-     * computer that was already current too, so the trail shows the button was pressed. On a
-     * person's computer it moves every Bot there, because they share the one image.
-     */
-    async updateComputer(seat: ComputerSeat, actor: ActionActor) {
-      return update(seat.key, actor, seat);
     },
 
     /**
@@ -1319,10 +1270,6 @@ export function createComputerGateway(
         target.botId ?? (target.key.kind === "bot" ? target.key.botId : null);
       if (bot) await forget(bot);
       return result;
-    },
-
-    async updateTarget(key: ComputerKey, actor: ActionActor) {
-      return update(key, actor);
     },
 
     /**
@@ -1886,8 +1833,9 @@ function auditRow(entry: ActionRow): AuditEventInput {
       action: entry.toolName,
       bot: entry.seat.botId,
       /*
-       * Whose computer it ran on. What the idle culler groups on: every Bot on a person's computer
-       * keeps that one computer awake, so its last use is the last use of any of them.
+       * Whose computer it ran on. What the inactive stop groups on (work/culler.ts): every Bot on
+       * a person's computer keeps that one computer awake, so its last use is the last use of any
+       * of them.
        */
       computer: computerKeyText(entry.seat.key),
       actor: entry.actor.id,
@@ -1979,8 +1927,7 @@ async function writeControlEvent(
     | "computer.secret_supplied"
     | "computer.stopped"
     | "computer.reset"
-    | "computer.browser_cleared"
-    | "computer.updated",
+    | "computer.browser_cleared",
   entry: {
     /** The seat, or for an administrator's action on a whole computer, just its key. */
     seat: { botId?: string; key: ComputerKey };

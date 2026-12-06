@@ -7,10 +7,9 @@ import { z } from "zod";
  * records in it, and the app's Browser page. Design: Notion "OpenBot Browser: BUILD (2026-10-21)".
  *
  * One browser per person. It is a computer named for that person, so every way of reaching a computer that gives it a
- * computer of its own (a supervisor container, a Kubernetes Sandbox, or the host-side local Chrome computer on OpenBot
- * Desktop) carries it unchanged: the id goes in `x-openbot-bot-id` as a Bot's does. Never the one computer every Bot
- * shares: a Bot there runs a shell beside the browser's profile, and the profile holds what the person signed in to by
- * hand. The server refuses it there, and so does the computer (`PEOPLE_ONLY_ENV`, `COMPUTER_BOT_ID`).
+ * computer of its own (a supervisor container, or the host-side local Chrome computer on OpenBot Desktop) carries it
+ * unchanged: the id goes in `x-openbot-bot-id` as a Bot's does. Never the one computer every Bot shares: a Bot there
+ * runs a shell beside the browser's profile, and the profile holds what the person signed in to by hand. The server refuses it there, and so does the computer (`PEOPLE_ONLY_ENV`, `COMPUTER_BOT_ID`).
  */
 export const PERSON_BROWSER_PREFIX = "person-";
 
@@ -388,6 +387,6 @@ export const BROWSER_URL_ENV = "OPENBOT_BROWSER_URL";
 /**
  * On the computer: `on` when it runs people's own browsers and nothing else (a host-side local Chrome computer). Such a
  * computer refuses every Bot, and a computer without it runs a person's browser only when it was started for that one
- * browser (`COMPUTER_BOT_ID` names it: a supervisor's container, a Sandbox), or is the personal edition's one computer.
+ * browser (`COMPUTER_BOT_ID` names it: a supervisor's container), or is the personal edition's one computer.
  */
 export const PEOPLE_ONLY_ENV = "COMPUTER_PEOPLE_ONLY";

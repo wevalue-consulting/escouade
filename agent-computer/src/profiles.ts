@@ -13,8 +13,9 @@
  * Profile behavior in this image and Playwright version:
  *   - A cookie with an expiry survives close-and-reopen. So does localStorage.
  *   - A session cookie (no expiry) does not: Chromium drops those on restart, exactly as a desktop
- *     browser does. Here a restart is a pod being deleted by an idle suspend or an image update, so
- *     `session-cookies.ts` writes them to a file in the same profile and puts them back on launch.
+ *     browser does. Here a restart is the container being stopped or replaced (an administrator's
+ *     Stop, the stop of inactive computers, a redeploy), so `session-cookies.ts` writes them to a
+ *     file in the same profile and puts them back on launch.
  *   - Killing the browser process with SIGKILL leaves no stale singleton lock in the profile, and the
  *     profile reopens with its cookies intact. The widely-reported `SingletonLock` breakage does not
  *     reproduce here. The defensive sweep below stays anyway, because it is three lines and the
@@ -1462,7 +1463,7 @@ export function createProfiles(
           settleWithin(Promise.resolve(onClosed(botId)), ANNOUNCE_BUDGET_MS),
         ),
       );
-      // Written before the close, so a pod deleted by a suspend or an image update keeps its sign-ins.
+      // Written before the close, so a container stopped or replaced keeps its sign-ins.
       await Promise.all(entries.map(([, c]) => keepSessionCookies(c)));
       await Promise.all(entries.map(([, c]) => closeAndWait(c.context)));
     },

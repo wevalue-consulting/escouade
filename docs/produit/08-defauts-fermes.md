@@ -203,10 +203,9 @@ Non-objectifs :
    télémétrie produit vers CopilotKit comme une option, alors que le code la coupe sans option
    (`sovereign-defaults.ts:23`, `server/src/telemetry/product.ts:88-94`).
 9. **L'isolation des ordinateurs.** Trois façons de fournir les ordinateurs (`config.ts:1462-1526`) :
-   - le superviseur Docker (`COMPUTER_SUPERVISOR_URL`) ou Kubernetes (`COMPUTER_SANDBOX_NAMESPACE`) :
-     un ordinateur par personne, partagé par tous ses collègues IA, chacun avec son dossier et son
-     profil de navigateur, sans frontière entre eux (`server/src/computer/computer-key.ts:3-26`,
-     `supervisor/src/docker.ts:116`) ;
+   - le superviseur Docker (`COMPUTER_SUPERVISOR_URL`) : un ordinateur par personne, partagé par
+     tous ses collègues IA, chacun avec son dossier et son profil de navigateur, sans frontière entre
+     eux (`server/src/computer/computer-key.ts:3-26`, `supervisor/src/docker.ts:116`) ;
    - un collègue IA marqué « Isolé » reçoit son propre ordinateur, partagé par toutes les personnes
      qui l'utilisent, avec les comptes connectés dessus (`server/src/agents/isolation.ts:4-6`,
      `app/src/lib/agents/isolation.ts:31-34`) ;
@@ -471,9 +470,8 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
   proposé) : « Plusieurs personnes peuvent se connecter à ce déploiement, et leurs collègues IA
   partageraient un seul ordinateur (AGENT_COMPUTER_URL) : une commande lancée pour l'une lirait les
   fichiers et les sessions des autres. Donnez un ordinateur à chaque personne
-  (COMPUTER_SUPERVISOR_URL ou COMPUTER_SANDBOX_NAMESPACE), ou écrivez OPENBOT_SHARED_COMPUTER=true
-  pour accepter ce partage, puis redémarrez Escouade. » Le chart Helm, dont c'est le mode par défaut,
-  suit dans la spec 12.
+  (COMPUTER_SUPERVISOR_URL), ou écrivez OPENBOT_SHARED_COMPUTER=true pour accepter ce partage, puis
+  redémarrez Escouade. » Le chart Helm, dont c'est le mode par défaut, suit dans la spec 12.
 - **L'instance WeValue est exactement ce cas.** Elle réunit les trois conditions : l'image
   tout-en-un sans superviseur, un fournisseur d'identité configuré, et plusieurs personnes. Le refus
   l'empêcherait de démarrer à la mise à jour. Elle pose donc `OPENBOT_SHARED_COMPUTER=true` avant
@@ -707,9 +705,9 @@ Issue 5, l'installation :
 Issue 6, le guide du RSSI :
 
 - Les paragraphes Isolation et Registre du guide du RSSI, `docs/guide/agents.md` et le `README.md`
-  nomment `COMPUTER_SUPERVISOR_URL` ou `COMPUTER_SANDBOX_NAMESPACE`, « Isolé » et
-  `AGENT_COMPUTER_URL`, et contiennent la phrase « ne tient pas contre le compte de base de données
-  de l'application ». `AUDIT_RETENTION_DAYS` est dans « Ce qu'il faut vérifier soi-même ».
+  nomment `COMPUTER_SUPERVISOR_URL`, « Isolé » et `AGENT_COMPUTER_URL`, et contiennent la phrase
+  « ne tient pas contre le compte de base de données de l'application ». `AUDIT_RETENTION_DAYS` est
+  dans « Ce qu'il faut vérifier soi-même ».
 - À plusieurs personnes, l'ordinateur partagé refuse le démarrage sans
   `OPENBOT_SHARED_COMPUTER=true`, avec le texte prévu, test à l'appui ; l'instance WeValue a posé la
   variable avant la version qui apporte le refus.

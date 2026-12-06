@@ -26,11 +26,6 @@ export type ComputerLocation = {
   url?: string;
   startedAt?: string;
   egress?: string | null;
-  /**
-   * Whether this computer runs an older image than a new one would get. No provider tells it any
-   * more: the only one that could was removed (#303).
-   */
-  updateAvailable?: boolean;
 };
 
 /**
@@ -41,17 +36,6 @@ export type ComputerLocation = {
  * names the seat, and without one every seat the key owns is acted on.
  */
 export type ComputerTarget = { key: ComputerKey; botId?: string };
-
-/** What moving a computer onto the current image did. */
-export type ComputerUpdate = {
-  /** False when it was already current, or there is no computer. */
-  updated: boolean;
-  /** Whether it was running, and is therefore restarting on the new image. */
-  wasRunning: boolean;
-  /** The images it ran and the ones it runs now, for the trail. */
-  from?: string;
-  to?: string;
-};
 
 /** A description of how a provider separates one person's computer from another's. */
 export type IsolationDescription = {
@@ -128,14 +112,6 @@ export interface ComputerProvider {
   reset(target: ComputerTarget): Promise<{ cleared: boolean }>;
   /** List the computers that this provider owns, or the seats on the shared computer. */
   list(): Promise<ComputerLocation[]>;
-  /**
-   * Move this computer onto the current image, keeping its files and sign-ins.
-   *
-   * Only where a computer can be out of date with the deployment and the provider can replace it
-   * in place. No provider does any more: the only one that could was removed (#303), and the gateway
-   * answers that there is no image of its own to update.
-   */
-  update?(key: ComputerKey): Promise<ComputerUpdate>;
   /** Prepare provider resources before the first computer request. */
   warm?(): Promise<void>;
   /**

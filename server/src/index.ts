@@ -1401,10 +1401,11 @@ useGoalTools({
 /**
  * Where a Bot handing work to another gets decided.
  *
- * The queue is the one #216 shipped, shared with the idle-computer culler and with routines: durable
- * work claimed by whichever replica gets to it, leased so a dead replica's work comes back. A hop is
- * that, because the Bot being addressed will very likely run on a different pod from the Bot that
- * addressed it, and a hop held in memory is lost the moment either is rescheduled.
+ * The queue is the one #216 shipped, shared with routines (and once with the idle-computer culler,
+ * retired with the Sandbox, #321): durable work claimed by whichever replica gets to it, leased so
+ * a dead replica's work comes back. A hop is that, because the Bot being addressed will very likely
+ * run on a different pod from the Bot that addressed it, and a hop held in memory is lost the
+ * moment either is rescheduled.
  */
 const handoffDesk = createHandoffDesk({
   queue: createWorkQueue(database),

@@ -4,8 +4,8 @@
  * Not a headless turn: `run-turn.ts` takes the thread lock, which would refuse the person's own next
  * message with 409 for the lock's TTL. `getThreadMessages` takes no lock, so this reads and asks.
  *
- * Offer then claim, like `work/culler.ts`. The offer is derived from the table rather than from an
- * event, so a missed sweep costs two seconds where a missed event would cost the name entirely.
+ * Offer then claim, like `routines/sweep.ts`. The offer is derived from the table rather than from
+ * an event, so a missed sweep costs two seconds where a missed event would cost the name entirely.
  */
 
 import { readFiring } from "@openbot/shared/routine-firing";

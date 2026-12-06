@@ -123,7 +123,7 @@ export type AgentCapabilities = {
   /**
    * Whether this deployment can give a Bot a computer of its own at all.
    *
-   * Only where its computers are made one at a time (the supervisor, or a cluster's sandboxes).
+   * Only where its computers are made one at a time, by the supervisor.
    * Whether the signed-in person may is a different question, answered by the "Isolated Bots"
    * switch in `myCapabilitiesQueryOptions`.
    */
