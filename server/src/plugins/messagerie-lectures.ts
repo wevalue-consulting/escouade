@@ -40,9 +40,10 @@ export type LimitesLectures = {
 /**
  * LES LIMITES CHOISIES.
  *
- * - 4 lectures à la fois : au pire quatre messages de 10 Mo en mémoire, soit quelques centaines de
- *   Mo au plus d'après la mesure de #299, quel que soit le nombre de personnes. La lecture des PDF
- *   en prend deux à la fois ; un condensé ou un courriel sans PDF ne les attend pas.
+ * - 4 lectures à la fois : au pire quatre messages de 10 Mo en lecture. Mesuré dans #299, le pic
+ *   reste entre 130 et 330 Mo de RSS (médianes) quel que soit le nombre de personnes : 244 Mo pour
+ *   trente condensés simultanés, qui en prenaient 1,7 Go sans borne. Le ramasse-miettes laisse
+ *   traîner un temps les lectures finies : le pic dépasse les quatre messages en cours.
  * - 16 en attente : la même file que celle des PDF. Une personne n'y tient qu'une place, c'est donc
  *   seize personnes qui attendent derrière les quatre qui lisent.
  * - 8 par personne, en cours ou en attente : la même borne que la voie d'une personne dans la
