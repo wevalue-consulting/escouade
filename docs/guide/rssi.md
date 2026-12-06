@@ -373,7 +373,9 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   l'expéditeur, est ramené à une ligne sans caractère de contrôle ni de format invisible, et à
   200 caractères. Rien ne part vers un service externe, l'OCR compris (voir plus haut). Un refus de
   lecture n'est jamais relancé. Le registre garde le dossier, l'uid, le Message-ID, le nom et le
-  numéro de la pièce, jamais son contenu.
+  numéro de la pièce, jamais son contenu. Un expéditeur peut envoyer des messages de 10 Mo, que le
+  serveur lit en entier en mémoire : depuis #299, ces lectures sont bornées à quatre à la fois pour le
+  déploiement et une à la fois par personne, et une demande de trop est refusée plutôt qu'empilée.
 
   **Ce que ce chemin change pour pdf.js.** Jusque-là, un PDF lu venait de la personne elle-même (un
   fichier joint à sa conversation) ou de son OneDrive. Désormais, **n'importe quel expéditeur peut

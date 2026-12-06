@@ -1212,6 +1212,12 @@ compris** : un PDF scanné reste illisible, même si l'OCR des PDF joints est ou
 (`OCR_*`), et le collègue IA le dit. Le texte lu arrive au modèle dans l'enveloppe des contenus
 extérieurs, comme le corps du message.
 
+**La mémoire du serveur.** Lire un message, le résumer ou en lire une pièce jointe charge le message
+entier, jusqu'à 10 Mo, pièces jointes comprises. Le serveur en lit quatre à la fois, toutes personnes
+confondues, et une à la fois pour une même personne ; les autres demandes attendent leur tour sans
+connexion ouverte. Au-delà de seize demandes en attente, ou de huit pour une même personne, le
+collègue IA répond que la messagerie est occupée et qu'un nouvel essai peut aboutir.
+
 **Les règles par défaut.**
 
 - **Aucun envoi sans validation.** Chaque envoi est soumis à l'agent, à chaque fois, quelles que

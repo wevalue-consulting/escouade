@@ -612,6 +612,7 @@ session ; il n'est jamais écrit dans un résultat, un refus, un journal ou le r
 | Recherche | 25 messages au plus par appel, les plus récents d'abord. |
 | Condensé à résumer | 10 messages au plus, les 600 premiers caractères de chacun. |
 | Message lu | 10 Mo au plus ; les pièces jointes sont numérotées et nommées. |
+| Lectures simultanées | Un message lu en entier (`read_mail`, `read_attachment`, `summarize_mail`) occupe le serveur, le temps de sa lecture, de 30 à 60 Mo pour 10 Mo (mesure de #299). Le déploiement en lit 4 à la fois, 16 demandes en attente au plus ; une personne, une à la fois, 8 en cours ou en attente au plus. Au-delà, rien n'est lu et le collègue IA le dit : un nouvel essai peut aboutir. Une demande qui attend n'a encore ouvert aucune connexion. |
 | Pièce jointe lue (`read_attachment`) | PDF et texte seulement, lus sur place, jamais envoyés ailleurs (l'OCR compris, même ouvert par `OCR_*`). Un PDF : les limites des PDF joints (8 Mo, 300 pages, 20 secondes, 512 Mo). Un texte : 1 Mo, décodé dans le jeu de caractères qu'il annonce (UTF-8 sinon). 19 000 caractères rendus au plus, coupure dite. |
 | Envoi | 20 destinataires au plus (copies comprises), 2 000 caractères de texte : ce que la carte de validation montre en entier. Ni copie cachée, ni pièce jointe. |
 | Brouillon | 20 destinataires, tous dans `MESSAGERIE_DOMAINES`, 20 000 caractères. |

@@ -805,6 +805,24 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   sous Linux, une commande sur deux mesurée ainsi. La sortie s'arrête désormais à la marque, sans
   délai ajouté. Un test place la marque et l'invite dans la même lecture, et le banc
   `mutants-shell-vivant.ts` le tient.
+- **Messagerie : les lectures de gros courriels bornées, par personne et pour le déploiement**
+  (#299, suite de #295). `read_mail`, `read_attachment` et `summarize_mail` lisent chaque message en
+  entier, jusqu'à 10 Mo, en mémoire, et rien ne bornait le nombre de lectures simultanées. Mesuré
+  (commentaire de l'issue) : un message de 10 Mo coûte 30 à 60 Mo le temps de sa lecture ; trente
+  condensés simultanés faisaient monter le serveur de 1,7 Go, trente lectures de pièce jointe de
+  0,9 à 1,3 Go. Les relectures, elles, ne s'accumulent pas.
+  - Le déploiement lit **4 messages entiers à la fois, 16 demandes en attente au plus** ; une
+    personne, **une à la fois, 8 en cours ou en attente au plus**
+    (`server/src/plugins/messagerie-lectures.ts`, sur le modèle des files de lecture des PDF). La
+    place est prise avant d'ouvrir la connexion IMAP : une demande qui attend ne tient ni connexion
+    ni message.
+  - Au-delà, rien n'est lu, et le collègue IA reçoit une erreur qui dit qu'un nouvel essai peut
+    aboutir. Trente personnes qui lisent au même instant : dix sont refusées, sans rien charger.
+  - Après : 244 Mo au pic pour trente condensés, 266 Mo pour trente lectures de pièce jointe
+    (médianes de trois passages).
+  - Aucune limite existante ne change. Écartés : la lecture de la seule pièce par `BODYSTRUCTURE`
+    (la numérotation des pièces est celle de mailparser, que la structure IMAP ne donne pas
+    toujours), et un cache, qui garderait des messages en mémoire.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
