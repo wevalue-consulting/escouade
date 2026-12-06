@@ -1626,6 +1626,20 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **Les tests écrivent ce qu'écrit le serveur** : le réglage `writeEnvelopesAsVersionForTests` est
     retiré. La version 1 qu'ils lisent (anciennes valeurs en base, sauvegardes) est écrite par
     l'ancien code, recopié dans `tests/support/enveloppe-v1.ts`.
+- **Réveils et reprises : les suites de la PR 383** (#385).
+  - **Un réveil qui a tourné reste un réveil.** En écrivant son issue, le serveur faisait de son
+    contenu un tableau, sans la personne à sa racine. Le réveil disparaissait de la vue Activité, et
+    le plafond de 20 réveils par jour ne comptait plus ceux qui avaient tourné : une personne
+    pouvait en programmer sans limite. Les réveils qui ont tourné avant ce correctif restent mal
+    formés, sans migration : ils manquent au compte du jour 24 heures au plus, et quittent la file
+    sept jours après avoir tourné.
+  - **Les reprises finies, ou arrêtées après cinq essais, quittent la file après sept jours.** Rien
+    ne les purgeait. Ce qu'elles ont fait reste au registre.
+  - **Une reprise lente ne fait plus attendre les autres.** La boucle de reprise a quatre voies, une
+    décision à la fois chacune, la plus ancienne due d'abord, et jamais deux décisions d'une même
+    personne en même temps. Mesuré avec un tour simulé : derrière une reprise de 5 s, trois autres
+    personnes étaient reprises au bout de 9, 11 et 13 s, et le sont toutes au bout de 2 s ; douze
+    décisions prises ensemble l'étaient en 24 s, et le sont en 6 s.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

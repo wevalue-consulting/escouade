@@ -1075,12 +1075,21 @@ son identifiant, et la personne, jamais ce que la demande contenait. Rien n'ayan
 décision se lit **Close (demande introuvable)**, en **Non abouti** : la ligne est dans la vue
 **Sans suite** et dans le groupe **Validations** du filtre, jamais dans **Autorisé**.
 
-Un passage de la boucle de reprise, toutes les 2 secondes, clôt au plus 50 de ces reprises, puis
-reprend la plus ancienne décision dont la demande existe encore. Une décision n'attend donc jamais
-plus d'un passage derrière des reprises closes, quel que soit leur nombre ; celles au-delà de 50
-sont closes aux passages suivants. Une erreur passagère (base de données indisponible, délai
-dépassé) ne clôt rien : la reprise est retentée 10 secondes plus tard, derrière les décisions déjà
-dues, et cinq fois au plus.
+La boucle de reprise a quatre voies, qui reprennent chacune une décision à la fois : la plus ancienne
+due parmi celles des personnes dont aucune reprise n'est en cours. Une voie repasse 2 secondes après la fin de son passage. Une reprise attend la fin du
+tour repris, appel au modèle compris : une reprise lente n'arrête que sa voie, et les décisions des
+autres personnes passent par les trois autres. Deux décisions d'une même personne ne sont jamais
+reprises en même temps : la seconde attend la fin de la première.
+
+Un passage clôt au plus 50 de ces reprises sans demande, puis reprend la plus ancienne décision dont
+la demande existe encore. Une décision n'attend donc jamais plus d'un passage derrière des reprises
+closes, quel que soit leur nombre ; celles au-delà de 50 sont closes aux passages suivants. Une
+erreur passagère (base de données indisponible, délai dépassé) ne clôt rien : la reprise est
+retentée 10 secondes plus tard, derrière les décisions déjà dues, et cinq fois au plus.
+
+Une reprise finie, ou arrêtée après ses cinq essais, quitte la file sept jours plus tard (une purge
+toutes les heures, journal `approval-resumes-purged`). Ce qu'elle a fait, décidé ou clos reste au
+registre.
 
 ### Suivre une demande dans le registre
 
