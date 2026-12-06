@@ -967,8 +967,12 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **Le Message-ID** passe par le même nettoyage, dans la ligne `Message-ID:` comme au registre,
     et il est borné à 998 octets. Mal formé, il n'est pas refusé.
   - **Les noms de dossiers** sont nettoyés dans `list_folders` et dans le résultat de `create_draft`.
-    Un argument que le nettoyage changerait est refusé : un tel dossier ne s'ouvre plus par le
-    collègue IA.
+    Un argument que le nettoyage changerait est refusé : le collègue IA n'ouvre plus un tel dossier.
+    Une mention fixe le dit sur sa ligne, et le guide des agents le dit à la personne.
+  - **Le dossier des brouillons** est celui que le serveur déclare `\Drafts`. À défaut, c'est un
+    dossier nommé exactement `Drafts` ou `Brouillons`. Le rôle qu'imapflow devine par le nom et le
+    nom rapproché ne comptent plus : un `Brouillons` suivi d'un caractère invisible ou d'une espace
+    n'est jamais choisi.
   - **Le nom d'une pièce jointe** repose sur `cleanText`, plus une règle pour les noms de fichiers,
     au lieu de refaire la sienne. Un caractère nul y devient U+FFFD, comme dans un sujet.
   - **Un expéditeur sans nom visible** s'affiche par son adresse seule dans `read_mail` et

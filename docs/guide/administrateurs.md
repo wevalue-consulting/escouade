@@ -1446,7 +1446,9 @@ l'expéditeur et des destinataires, Message-ID, noms des pièces jointes) arrive
 l'enveloppe des contenus extérieurs, sans les caractères invisibles qui peuvent y cacher une
 consigne, comme le texte d'un PDF (#298). Chaque champ d'en-tête et chaque nom de dossier y tient
 sur une ligne, et le Message-ID est borné à 998 octets (#310). Un dossier dont le nom porte un
-caractère invisible ou une fin de ligne est montré nettoyé, et le collègue IA ne l'ouvre pas.
+caractère invisible ou une fin de ligne est montré nettoyé, avec une mention qui dit que le collègue
+IA ne l'ouvre pas : l'agent l'ouvre lui-même dans sa messagerie. Le dossier des brouillons est celui
+que le serveur déclare `\Drafts`, sinon un dossier nommé exactement `Drafts` ou `Brouillons`.
 
 **Les pièces jointes reçues, lues sur place.** Le collègue IA lit le texte d'une pièce jointe PDF ou
 texte, une à la fois. Lire est une lecture, sans carte de validation : il peut le faire de lui-même,

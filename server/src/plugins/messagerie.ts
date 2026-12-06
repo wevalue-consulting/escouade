@@ -733,7 +733,12 @@ export function destinationRefusee(dossier: Dossier): string | null {
   return null;
 }
 
-/** Le dossier des brouillons, par son rôle ou par son nom. */
+/**
+ * Un dossier qui pourrait être celui des brouillons, par son rôle, son attribut ou son nom rapproché
+ * (sans casse, sans accent, sans espace) : la règle LARGE, celle de `move_mail`, qui refuse d'en
+ * déplacer un message. Y refuser un dossier de plus est le côté sûr. Le dossier où `create_draft`
+ * ÉCRIT se choisit, lui, par la règle stricte de {@link dossierBrouillons}.
+ */
 function estDossierBrouillons(dossier: Dossier): boolean {
   if (dossier.role === "Drafts" || porteAttribut(dossier, "\\Drafts"))
     return true;
@@ -798,11 +803,27 @@ export function surUneLigne(texte: string): string {
 
 /**
  * Le nom d'un dossier, tel que le modèle le lit et que le registre l'écrit (#310). Il peut venir
- * d'un tiers : un dossier partagé, une règle posée par un autre. Un nom que le nettoyage change ne
- * s'ouvre plus par ce nom : {@link dossierDe} refuse l'argument qui le porterait.
+ * d'un tiers : un dossier partagé, une règle posée par un autre. Le collègue IA n'ouvre pas un dossier
+ * dont le nom change au nettoyage : {@link dossierDe} refuse l'argument qui porterait son vrai nom, et
+ * {@link NOM_NETTOYE} le dit là où son nom est montré.
  */
 function nomDeDossier(chemin: string): string {
   return surUneLigne(chemin);
+}
+
+/**
+ * Ce que `list_folders` et `create_draft` ajoutent au nom d'un dossier que le nettoyage change (revue
+ * de la PR 325). Le modèle sait avant d'essayer qu'il ne l'ouvrira pas (un argument qui porterait le
+ * vrai nom est refusé, le nom montré n'est pas le vrai), il peut le dire à la personne, et il distingue
+ * ce dossier d'un homonyme au nom propre (un « Archives » suivi d'étiquettes, venu d'un tiers, à côté
+ * du vrai). Une phrase fixe, qui ne recopie rien du nom brut.
+ */
+export const NOM_NETTOYE =
+  "name cleaned of invisible characters or line breaks: you cannot open this folder, the person opens it in their own mail client";
+
+/** La mention {@link NOM_NETTOYE}, entre crochets, pour un nom que le nettoyage change ; rien sinon. */
+function mentionDuNom(chemin: string): string {
+  return nomDeDossier(chemin) === chemin ? "" : ` [${NOM_NETTOYE}]`;
 }
 
 /** Le plus long Message-ID gardé, en octets : la limite d'une ligne d'en-tête (RFC 5322, 2.1.1). */
@@ -914,7 +935,7 @@ async function listFolders(
   const liste = await avecBoite(configuration.imap, acces, dossiers);
   const lignes = liste.map(
     (dossier) =>
-      `- ${nomDeDossier(dossier.path)}${dossier.role ? ` (${dossier.role})` : ""}`,
+      `- ${nomDeDossier(dossier.path)}${dossier.role ? ` (${dossier.role})` : ""}${mentionDuNom(dossier.path)}`,
   );
   return asResult(`Folders of the person's mailbox:\n${lignes.join("\n")}`);
 }
@@ -1335,11 +1356,26 @@ async function summarizeMail(
   };
 }
 
-/** Le dossier des brouillons : celui que le serveur marque `\Drafts`, sinon le nom usuel. */
+/** Les noms que le repli de {@link dossierBrouillons} admet, tels quels. */
+const NOMS_BROUILLONS: ReadonlySet<string> = new Set(["Drafts", "Brouillons"]);
+
+/**
+ * Le dossier où `create_draft` écrit (#310, revue de la PR 325) : celui que le SERVEUR déclare
+ * `\Drafts` (SPECIAL-USE ou XLIST) ; sinon, par repli, un dossier dont le dernier niveau s'appelle
+ * EXACTEMENT `Drafts` ou `Brouillons`, nom brut, rien de nettoyé ni de rapproché.
+ *
+ * Ni le rôle qu'imapflow devine par le nom quand le serveur n'en déclare aucun (il ôte la casse et
+ * les espaces de bord, dont U+FEFF et U+2028), ni {@link nomComparable} : un dossier tiers
+ * `Brouillons` suivi d'un caractère invisible serait pris pour celui des brouillons, et s'afficherait,
+ * nettoyé, exactement comme lui. Un dossier que le serveur déclare, lui, est pris même si son nom se
+ * nettoie : le résultat le montre nettoyé, avec {@link NOM_NETTOYE}.
+ */
 function dossierBrouillons(liste: readonly Dossier[]): string | null {
-  const marque = liste.find((dossier) => dossier.role === "Drafts");
+  const marque = liste.find((dossier) => porteAttribut(dossier, "\\Drafts"));
   if (marque) return marque.path;
-  const nomme = liste.find(estDossierBrouillons);
+  const nomme = liste.find((dossier) =>
+    NOMS_BROUILLONS.has(segmentsDe(dossier).at(-1) ?? ""),
+  );
   return nomme ? nomme.path : null;
 }
 
@@ -1381,7 +1417,7 @@ async function createDraft(
   const dossierPose = nomDeDossier(pose.dossier);
   return {
     ...asResult(
-      `Draft saved in ${dossierPose}${pose.uid ? ` (uid ${pose.uid})` : ""}, to ${redaction.destinataires.length} recipient(s). It is NOT sent: the person reviews and sends it from their own mail client.`,
+      `Draft saved in ${dossierPose}${mentionDuNom(pose.dossier)}${pose.uid ? ` (uid ${pose.uid})` : ""}, to ${redaction.destinataires.length} recipient(s). It is NOT sent: the person reviews and sends it from their own mail client.`,
     ),
     identifiers: {
       folder: dossierPose,

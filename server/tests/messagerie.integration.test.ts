@@ -39,6 +39,7 @@ import {
   MESSAGERIE_ENVOI_RAISON,
 } from "../src/plugins/catalogue";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
+import { NOM_NETTOYE } from "../src/plugins/messagerie";
 import {
   COFFRE_MESSAGERIE,
   installerCoffreMessagerie,
@@ -55,8 +56,10 @@ import { isMarkedUntrusted, UNTRUSTED_TAG } from "../src/untrusted-content";
 import { pdfFixtures } from "./fixtures/pdf";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import {
+  BROUILLONS_INVISIBLES,
   BROUILLONS_PIEGES,
   DOMAINE,
+  DOSSIER_HOMONYME,
   DOSSIER_PIEGE,
   demarrerMessagerieDeTest,
   IDENTIFIANT,
@@ -1041,7 +1044,22 @@ describe("une ligne par champ, un Message-ID borné, des noms de dossiers nettoy
       expect(ligne).toStartWith("- ");
       expect(ligne).not.toMatch(FIN_DE_LIGNE);
     }
-    expect(lignes).toContain(`- ${DOSSIER_PIEGE.affiche}`);
+    // La mention, sur la ligne de chaque dossier dont le nom change au nettoyage, et sur elles
+    // seules (revue de la PR 325) : le modèle sait qu'il ne les ouvrira pas, et peut le dire.
+    const mention = ` [${NOM_NETTOYE}]`;
+    expect(lignes).toContain(`- ${DOSSIER_PIEGE.affiche}${mention}`);
+    expect(lignes).toContain(`- ${DOSSIER_HOMONYME.affiche}${mention}`);
+    expect(lignes.filter((ligne) => ligne.includes(NOM_NETTOYE))).toHaveLength(
+      2,
+    );
+    // L'homonyme se distingue du vrai « Archives » : deux lignes, l'une marquée, l'autre non.
+    const archives = lignes.filter((ligne) =>
+      /^- Archives($| \(| \[)/.test(ligne),
+    );
+    expect(archives).toHaveLength(2);
+    expect(
+      archives.filter((ligne) => ligne.includes(NOM_NETTOYE)),
+    ).toHaveLength(1);
   });
 
   test("un nom de dossier que le nettoyage changerait est refusé en argument : il ne revient ni au modèle ni au registre", async () => {
@@ -1087,8 +1105,9 @@ describe("une ligne par champ, un Message-ID borné, des noms de dossiers nettoy
         }),
       );
       expect(resultat.isError).toBe(false);
+      // Avec la mention : le modèle n'ouvrira pas ce dossier (revue de la PR 325).
       expect(resultat.text).toStartWith(
-        `Draft saved in ${BROUILLONS_PIEGES.affiche} (`,
+        `Draft saved in ${BROUILLONS_PIEGES.affiche} [${NOM_NETTOYE}] (`,
       );
       expect(resultat.text).not.toMatch(ETIQUETTES);
       expect(resultat.text).not.toMatch(FIN_DE_LIGNE);
@@ -1108,6 +1127,64 @@ describe("une ligne par champ, un Message-ID borné, des noms de dossiers nettoy
     } finally {
       process.env.MESSAGERIE_IMAP_URL = imapAvant;
       await autre.arreter();
+    }
+  });
+
+  test("LE REPLI PAR LE NOM du dossier des brouillons : le nom brut, exactement ; « Brouillons » suivi d'un caractère invisible n'est jamais choisi", async () => {
+    // Un caractère invisible, puis une espace finale (revue de la PR 325), puis le nom exact.
+    for (const [nom, choisi] of [
+      [BROUILLONS_INVISIBLES, false],
+      ["Brouillons ", false],
+      ["Brouillons", true],
+    ] as const) {
+      const autre = await demarrerMessagerieDeTest({
+        brouillons: nom,
+        brouillonsMarques: false,
+      });
+      const imapAvant = process.env.MESSAGERIE_IMAP_URL;
+      process.env.MESSAGERIE_IMAP_URL =
+        autre.environnement().MESSAGERIE_IMAP_URL;
+      try {
+        // Le piège est armé : le serveur ne déclare aucun `\Drafts`, et imapflow prend ce dossier
+        // pour celui des brouillons par son nom, l'espace de bord ôtée.
+        const client = await autre.ouvrir();
+        try {
+          const vu = (await client.list()).find(
+            (dossier) => dossier.path === nom,
+          );
+          expect(vu?.flags.has("\\Drafts")).toBe(false);
+          expect(vu?.specialUse).toBe("\\Drafts");
+        } finally {
+          await client.logout().catch(() => client.close());
+        }
+
+        const resultat = await callIn(
+          inConversation("create_draft", {
+            to: [BOB],
+            subject: "Proposition",
+            body: "Bonjour Bob.",
+          }),
+        );
+        const ouvert = await autre.ouvrir();
+        let poses = -1;
+        try {
+          poses = (await ouvert.mailboxOpen(nom, { readOnly: true })).exists;
+        } finally {
+          await ouvert.logout().catch(() => ouvert.close());
+        }
+        if (choisi) {
+          expect(resultat.isError).toBe(false);
+          expect(resultat.text).toStartWith("Draft saved in Brouillons (");
+          expect(poses).toBe(1);
+        } else {
+          expect(resultat.isError).toBe(true);
+          expect(resultat.text).toContain("n'a pas de dossier des brouillons");
+          expect(poses).toBe(0);
+        }
+      } finally {
+        process.env.MESSAGERIE_IMAP_URL = imapAvant;
+        await autre.arreter();
+      }
     }
   });
 });

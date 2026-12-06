@@ -305,10 +305,20 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
     et le registre écrit le même.
   - **Les noms de dossiers** peuvent venir d'un tiers (un dossier partagé, une règle posée par un
     autre). Ils sont nettoyés de même dans `list_folders`, et pour le dossier des brouillons que
-    nomme `create_draft`, dans le résultat comme au registre. Un dossier dont le nom change au
-    nettoyage ne s'ouvre plus par le collègue IA : le nom montré n'est pas son vrai nom, et un
-    argument que le nettoyage changerait est refusé, pour qu'il ne revienne ni au modèle ni au
-    registre.
+    nomme `create_draft`, dans le résultat comme au registre. Le collègue IA n'ouvre plus un dossier
+    dont le nom change au nettoyage : le nom montré n'est pas son vrai nom, et un argument que le
+    nettoyage changerait est refusé, pour qu'il ne revienne ni au modèle ni au registre. Une mention
+    fixe, qui ne recopie rien du nom, le dit sur la ligne de ce dossier dans `list_folders` et dans
+    le résultat de `create_draft`. Le modèle le sait donc avant d'essayer, peut l'expliquer à la
+    personne, et distingue ce dossier d'un homonyme au nom propre (un « Archives » suivi
+    d'étiquettes, à côté du vrai). Le guide des agents le dit à la personne.
+  - **Le dossier où `create_draft` écrit** est celui que le serveur déclare `\Drafts`. Sinon, par
+    repli, c'est un dossier dont le dernier niveau s'appelle exactement `Drafts` ou `Brouillons`, nom
+    brut. Ni le rôle qu'imapflow devine par le nom, ni un nom rapproché ne comptent : tous deux ôtent
+    les espaces de bord, et un dossier tiers `Brouillons` suivi d'un caractère invisible ou d'une
+    espace aurait été pris pour celui des brouillons. Un brouillon ne peut donc pas être écrit dans
+    un tel dossier. Pour refuser de déplacer un message hors des brouillons, `move_mail` garde la
+    règle large : y refuser un dossier de plus est le côté sûr.
   - **Le nom d'une pièce jointe** suit la même règle, puis une de plus pour un nom de fichier : les
     autres caractères de contrôle et les suites d'espaces deviennent une espace, et le nom est borné
     à 200 caractères. Un même texte se lit donc de même dans un sujet et dans un nom de pièce.
