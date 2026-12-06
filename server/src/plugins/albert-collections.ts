@@ -254,7 +254,10 @@ const record = (value: unknown): Record<string, unknown> =>
 async function accountOfKey(
   configuration: AlbertConfiguration,
   timeoutMs: number,
-): Promise<{ ok: true; id: number } | { ok: false; message: string }> {
+): Promise<
+  | { ok: true; id: number }
+  | { ok: false; status: number | null; message: string }
+> {
   const answer = await ask(configuration, "GET", "/me", timeoutMs);
   if (!answer.ok) return answer;
   // Seul `id` est lu : l'adresse électronique et les droits que rend `/me` ne sont gardés nulle part.
@@ -262,6 +265,7 @@ async function accountOfKey(
   return id === null
     ? {
         ok: false,
+        status: null,
         message: "Albert did not say which account this key belongs to.",
       }
     : { ok: true, id };
@@ -428,7 +432,7 @@ export async function callTool(
     accountOfKey(configuration, timeoutMs),
     ask(configuration, "GET", `/collections/${collectionId}`, timeoutMs),
   ]);
-  if (!me.ok) return failure(me.message);
+  if (!me.ok) return albertFailure(me);
   if (!collectionAnswer.ok)
     return collectionAnswer.status === 404
       ? failure(

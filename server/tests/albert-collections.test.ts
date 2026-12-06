@@ -475,6 +475,20 @@ describe("la recherche dans la collection de l'outil", () => {
     }
   });
 
+  test("une clé qu'Albert refuse : une erreur définitive, que les relances ne rejouent pas, et rien n'est cherché", async () => {
+    const before = fake.searches().length;
+    const result = await search(
+      "search_collection_1",
+      { query: "télétravail" },
+      CONNECTION,
+      fake.environment("cle-inconnue"),
+    );
+    expect(result.isError).toBe(true);
+    expect(result.definitive).toBe(true);
+    expect(result.text).toContain("Albert refused this deployment's key (401)");
+    expect(fake.searches().length).toBe(before);
+  });
+
   test("la clé d'un autre compte ne voit pas les collections du déploiement", async () => {
     const result = await search(
       "search_collection_1",
