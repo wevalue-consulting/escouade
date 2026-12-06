@@ -11,12 +11,12 @@ import {
   extractPdfText,
   pdfCutNote,
   pdfFileRefusal,
+  surUneLigne,
 } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
 import { markdownLinkText } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
-import { surUneLigne } from "./messagerie";
 
 /**
  * Microsoft 365 par Microsoft Graph : le serveur d'outils du connecteur, hébergé dans le processus.
@@ -510,7 +510,7 @@ type Event = {
  *
  * Un champ d'une ligne (sujet, aperçu, noms et adresses, titre et lieu d'un événement, nom de
  * fichier, de dossier ou de pièce jointe) passe par `surUneLigne`, la règle de la messagerie IMAP
- * (#310), reprise sans être recopiée : `cleanText`, puis chaque fin de ligne devient une espace,
+ * (#310), à côté de `cleanText` (#335) : `cleanText`, puis chaque fin de ligne devient une espace,
  * pour qu'il n'écrive pas une fausse ligne (`from:`, `attendees:`, un faux message d'une liste)
  * dans ce que le modèle lit. Un corps de texte (un courriel, un fichier) garde ses lignes.
  *

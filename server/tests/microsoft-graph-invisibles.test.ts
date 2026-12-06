@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, describe, expect, test } from "bun:test";
-import { surUneLigne } from "../src/plugins/messagerie";
+import { surUneLigne } from "../src/documents/pdf-text";
 import { callTool } from "../src/plugins/microsoft-graph";
 import { vendorAnswer } from "../src/plugins/tools";
 import { isMarkedUntrusted } from "../src/untrusted-content";

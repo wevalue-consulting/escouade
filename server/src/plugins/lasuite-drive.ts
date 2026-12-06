@@ -11,6 +11,7 @@ import {
   extractPdfText,
   pdfCutNote,
   pdfFileRefusal,
+  surUneLigne,
 } from "../documents/pdf-text";
 import { laSuiteDriveFor } from "./catalogue";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
@@ -213,18 +214,14 @@ function text(value: unknown): string | null {
 }
 
 /**
- * Un nom venu de Fichiers, que le modèle lit : sans caractère de format invisible (`\p{Cf}`), comme le
- * nom d'un fichier Microsoft 365, et sans retour à la ligne.
+ * Un nom venu de Fichiers, que le modèle lit : la règle des champs d'une ligne (`surUneLigne`, donc
+ * `cleanText`), celle du nom d'un fichier Microsoft 365 et des champs de la messagerie (#335). Elle
+ * remplace une recopie de l'ancienne règle des noms de Microsoft 365 : NEL, U+2028 et U+2029
+ * deviennent une espace comme CR et LF, un caractère de contrôle devient U+FFFD, et le trait
+ * d'union conditionnel et les liants (ZWJ, ZWNJ) restent, comme dans le texte d'un fichier.
  */
 function cleanName(value: unknown, fallback: string): string {
-  const name =
-    typeof value === "string"
-      ? value
-          .toWellFormed()
-          .replace(/\p{Cf}+/gu, "")
-          .replace(/[\r\n]+/g, " ")
-          .trim()
-      : "";
+  const name = typeof value === "string" ? surUneLigne(value).trim() : "";
   return name || fallback;
 }
 

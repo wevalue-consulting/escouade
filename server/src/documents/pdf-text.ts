@@ -216,8 +216,38 @@ function isPdfText(value: unknown, limits: PdfLimits): value is PdfText {
   );
 }
 
+/**
+ * Les caractères de contrôle qui deviennent U+FFFD : C0 sauf la tabulation, LF et CR ; DEL et C1
+ * sauf NEL (U+0085), une fin de ligne (#335). Voir `cleanText`.
+ */
+const CONTROLES =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: les remplacer est le but.
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u0084\u0086-\u009f]/g;
+
 /** Les caractères de format (`\p{Cf}`), sauf ceux dont une écriture a besoin : voir `cleanText`. */
 const INVISIBLE_FORMAT = /(?![\u00AD\u200C\u200D])\p{Cf}/gu;
+
+/**
+ * Une suite de sélecteurs de variante (U+FE00 à U+FE0F, U+E0100 à U+E01EF), avec le caractère qui
+ * la précède quand il y en a un : voir {@link selecteurGarde}.
+ */
+const SELECTEURS =
+  // biome-ignore lint/suspicious/noMisleadingCharacterClass: la classe vise les sélecteurs eux-mêmes, un par un.
+  /([^\uFE00-\uFE0F\u{E0100}-\u{E01EF}]?)([\uFE00-\uFE0F\u{E0100}-\u{E01EF}]+)/gu;
+
+/**
+ * Le seul sélecteur de variante qu'une suite peut garder, juste après `base` (#335) : VS15 ou VS16
+ * (U+FE0E, U+FE0F) après un caractère qui a une forme emoji (`\p{Emoji}` : ❤, 1, ©…), ou un
+ * sélecteur idéographique (U+E0100 à U+E01EF) après un idéogramme (`\p{Ideographic}`). Aucun autre :
+ * ni VS1 à VS14 (U+FE00 à U+FE0D), ni un sélecteur en tête, après une espace ou après un autre
+ * sélecteur.
+ */
+function selecteurGarde(base: string, selecteur: string): boolean {
+  const point = selecteur.codePointAt(0) ?? 0;
+  if (point === 0xfe0e || point === 0xfe0f) return /\p{Emoji}/u.test(base);
+  if (point >= 0xe0100) return /\p{Ideographic}/u.test(base);
+  return false;
+}
 
 /**
  * Le texte tel qu'il peut aller au modèle et en base.
@@ -230,16 +260,32 @@ const INVISIBLE_FORMAT = /(?![\u00AD\u200C\u200D])\p{Cf}/gu;
  *    `threads.messages`, où le résultat de `read_file` est rangé, ne s'écrirait plus ;
  *  - JSON écrit chaque caractère de contrôle sur six (`\u001b`) : 120 000 caractères de contrôle en
  *    pèseraient 720 000 dans chaque requête au modèle.
- * Chacun devient U+FFFD, un pour un, sauf la tabulation et les fins de ligne.
+ * Chacun devient U+FFFD, un pour un, sauf la tabulation et les fins de ligne. DEL (U+007F) et les
+ * contrôles C1 (U+0080 à U+009F) aussi (#335) : JSON ne les échappe pas, mais ils ne se voient pas
+ * à l'écran, et U+009B ouvre une séquence de commande de terminal. NEL (U+0085) reste, comme LF et
+ * CR : c'est une fin de ligne, que {@link surUneLigne} change en espace et qu'un corps garde.
  *
  * Les caractères de format invisibles (`\p{Cf}`) partent, eux, sans rien laisser (#111). pdf.js 6
  * laisse déjà tomber un glyphe qui n'en dit pas d'autres, mais pas un glyphe qui en dit un à la
  * suite d'une lettre, ce qu'une table ToUnicode peut écrire. Ils ne se voient pas à l'écran, et le
  * modèle les lit : des étiquettes (U+E0000 à U+E007F) écrivent une consigne invisible en toutes
  * lettres, des forçages et des isolats de direction font lire autre chose que ce qu'une personne
- * voit. Le nom d'une pièce jointe et les résultats de SearXNG en sont nettoyés de même, et ce que
- * lisent les connecteurs de messagerie (IMAP #298, Microsoft 365 #328) passe par ici. Restent le
- * trait d'union conditionnel et les liants (ZWJ, ZWNJ), dont certaines écritures ont besoin.
+ * voit. Ce que lisent les connecteurs de messagerie (IMAP #298, Microsoft 365 #328) et Fichiers,
+ * le nom d'une pièce jointe à une conversation et les résultats de SearXNG passent par ici (#335).
+ * Restent le trait d'union conditionnel et les liants (ZWJ, ZWNJ), dont certaines écritures ont
+ * besoin. Un drapeau de subdivision (Écosse, pays de Galles) est fait d'étiquettes : il devient un
+ * drapeau noir (🏴), et c'est voulu.
+ *
+ * LES SÉLECTEURS DE VARIANTE (#335) sont invisibles eux aussi (catégorie Mn), et une suite de
+ * sélecteurs après un caractère peut porter un message entier, un octet par sélecteur (« emoji
+ * smuggling »). Une suite n'en garde qu'un, celui dont une écriture a besoin, juste après son
+ * caractère ({@link selecteurGarde}) : VS16 après ❤ (U+2764), VS15 après ☺ (U+263A), un
+ * sélecteur idéographique après un idéogramme. Les autres partent : la suite cachée, un sélecteur
+ * en tête ou isolé, VS1 à VS14 (une variante de glyphe mathématique ou de compatibilité CJK se
+ * perd, pas le caractère). Cette étape vient après le retrait des caractères de format : un
+ * sélecteur qu'un caractère de format retiré séparait de son caractère (❤, U+200B, VS16) retrouve
+ * sa place, et y reste seul. Un texte nettoyé l'est une fois pour toutes : un second passage ne le
+ * change pas, ce dont `dossierDe` de la messagerie a besoin pour reconnaître un nom propre.
  *
  * L'ORDRE COMPTE : les demi-paires deviennent U+FFFD AVANT le retrait. Retirer un caractère de
  * format posé entre deux demi-paires isolées (U+DB40, U+FEFF, U+DC41) les recollerait en une paire
@@ -250,13 +296,31 @@ const INVISIBLE_FORMAT = /(?![\u00AD\u200C\u200D])\p{Cf}/gu;
  * Le texte ne fait que raccourcir : le plafond de caractères vérifié juste avant tient toujours.
  */
 export function cleanText(text: string): string {
-  return (
-    text
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: les remplacer est le but.
-      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "�")
-      .toWellFormed()
-      .replace(INVISIBLE_FORMAT, "")
-  );
+  return text
+    .replace(CONTROLES, "�")
+    .toWellFormed()
+    .replace(INVISIBLE_FORMAT, "")
+    .replace(SELECTEURS, (_tout, base: string, suite: string) => {
+      const premier = String.fromCodePoint(suite.codePointAt(0) ?? 0);
+      return selecteurGarde(base, premier) ? base + premier : base;
+    });
+}
+
+/**
+ * Les fins de ligne : CRLF (une seule), CR, LF, NEL (U+0085), et les séparateurs de ligne et de
+ * paragraphe d'Unicode (U+2028, U+2029).
+ */
+const FINS_DE_LIGNE = /\r\n|[\r\n\u0085\u2028\u2029]/g;
+
+/**
+ * Un champ d'une ligne, tel que le modèle le lit et que le registre l'écrit : `cleanText`, puis
+ * chaque fin de ligne devient une espace (#310). C'est la règle des champs d'une ligne de la
+ * messagerie IMAP, de Microsoft 365 et des noms de Fichiers (#328, #335) : un sujet, un nom, une
+ * adresse, un nom de dossier ou de fichier. Sans `trim` : un nom de dossier doit rester tel que le
+ * serveur le donne.
+ */
+export function surUneLigne(texte: string): string {
+  return cleanText(texte).replace(FINS_DE_LIGNE, " ");
 }
 
 const CHILD_REFUSALS: ReadonlySet<string> = new Set([

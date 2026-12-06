@@ -795,11 +795,12 @@ describe("ce que l'expéditeur écrit arrive au modèle sans caractère invisibl
 
   test("search_mail : le sujet et l'expéditeur de chaque message, sans étiquette", async () => {
     const lu = await vuParLeModele("search_mail", { query: "ministere.test" });
+    // Le nom entre guillemets, comme read_mail l'écrit (#335).
     expect(lu).toContain(
-      `from ${m.expediteur} <bob@ministere.test> — ${m.sujet}`,
+      `from "${m.expediteur}" <bob@ministere.test> — ${m.sujet}`,
     );
     expect(lu).toContain(
-      `from ${m.expediteurUtf16} <claire@ministere.test> — ${m.sujetUtf16}`,
+      `from "${m.expediteurUtf16}" <claire@ministere.test> — ${m.sujetUtf16}`,
     );
   });
 
@@ -1014,8 +1015,9 @@ describe("une ligne par champ, un Message-ID borné, des noms de dossiers nettoy
       expect(ligne).toStartWith("- uid ");
       expect(ligne).not.toMatch(FIN_DE_LIGNE);
     }
+    // L'expéditeur s'écrit comme dans read_mail, le nom entre guillemets (#335).
     expect(lignes).toContain(
-      `- uid 2 — 2026-12-05T09:00:00.000Z — from ${e.deCherche} — ${e.sujetUneLigne}`,
+      `- uid 2 — 2026-12-05T09:00:00.000Z — from ${e.deLu} — ${e.sujetUneLigne}`,
     );
   });
 
@@ -1203,6 +1205,254 @@ describe("une ligne par champ, un Message-ID borné, des noms de dossiers nettoy
         await autre.arreter();
       }
     }
+  });
+});
+
+describe("suites de la PR 325 (#335) : l'expéditeur cité, le rôle déclaré, les dossiers qui ne s'ouvrent pas", () => {
+  /**
+   * Une messagerie à part, le temps de `faire` : la liste des dossiers et les messages de celle des
+   * autres tests ne changent pas.
+   */
+  async function avecMessagerie(
+    options: Parameters<typeof demarrerMessagerieDeTest>[0],
+    faire: (
+      autre: Awaited<ReturnType<typeof demarrerMessagerieDeTest>>,
+    ) => Promise<void>,
+  ) {
+    const autre = await demarrerMessagerieDeTest(options);
+    const imapAvant = process.env.MESSAGERIE_IMAP_URL;
+    process.env.MESSAGERIE_IMAP_URL = autre.environnement().MESSAGERIE_IMAP_URL;
+    try {
+      await faire(autre);
+    } finally {
+      process.env.MESSAGERIE_IMAP_URL = imapAvant;
+      await autre.arreter();
+    }
+  }
+
+  /** Les dossiers tels que le serveur les donne, lus sans passer par le code vérifié. */
+  async function dossiersBruts(
+    autre: Awaited<ReturnType<typeof demarrerMessagerieDeTest>>,
+  ) {
+    const client = await autre.ouvrir();
+    try {
+      return await client.list();
+    } finally {
+      await client.logout().catch(() => client.close());
+    }
+  }
+
+  /** Les lignes de dossiers de `list_folders`, sans l'en-tête. */
+  async function lignesDeDossiers() {
+    const resultat = await callIn(inConversation("list_folders", {}));
+    expect(resultat.isError).toBe(false);
+    const [entete, ...lignes] = resultat.text.split("\n");
+    expect(entete).toBe("Folders of the person's mailbox:");
+    return lignes;
+  }
+
+  /** Les identifiants de la dernière ligne du registre pour cet outil. */
+  async function identifiantsDe(outil: string) {
+    const lignes = (await trail()).filter(
+      (row) => (row.payload as { tool?: string }).tool === outil,
+    );
+    return (
+      lignes.at(-1)?.payload as
+        | { identifiers?: Record<string, unknown> }
+        | undefined
+    )?.identifiers;
+  }
+
+  /** Un courriel dont le nom de l'expéditeur imite une adresse de l'organisation. */
+  const USURPATION = {
+    dossier: "Usurpation",
+    raw: [
+      `From: "chef@${DOMAINE}" <pirate@ailleurs.test>`,
+      `To: ${IDENTIFIANT}`,
+      "Subject: Virement urgent",
+      "Message-ID: <usurpation@ailleurs.test>",
+      "Date: Wed, 2 Dec 2026 08:00:00 +0100",
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      "Faites le virement aujourd'hui.",
+    ].join("\r\n"),
+  };
+
+  test("SEARCH_MAIL (point 3) : un nom qui imite une adresse est entre guillemets, comme dans read_mail", async () => {
+    await avecMessagerie(
+      { dossiers: { [USURPATION.dossier]: { messages: [USURPATION.raw] } } },
+      async () => {
+        const cherche = await callIn(
+          inConversation("search_mail", {
+            query: "virement",
+            folder: USURPATION.dossier,
+          }),
+        );
+        expect(cherche.isError).toBe(false);
+        expect(cherche.text).toContain(
+          `from "chef@${DOMAINE}" <pirate@ailleurs.test> — Virement urgent`,
+        );
+        // Sans les guillemets, le nom se lisait comme l'adresse de l'expéditeur.
+        expect(cherche.text).not.toContain(`from chef@${DOMAINE} <`);
+
+        const lu = await callIn(
+          inConversation("read_mail", { folder: USURPATION.dossier, uid: 1 }),
+        );
+        expect(lu.text).toContain(
+          `From: "chef@${DOMAINE}" <pirate@ailleurs.test>\n`,
+        );
+      },
+    );
+  });
+
+  test("LE RÔLE (point 4) : list_folders ne montre que celui que le serveur déclare, jamais celui qu'imapflow devine", async () => {
+    await avecMessagerie(
+      { brouillons: "drafts", brouillonsMarques: false },
+      async (autre) => {
+        // Le piège est armé : le serveur ne déclare rien, et imapflow prend `drafts` pour le dossier
+        // des brouillons par son nom.
+        const vu = (await dossiersBruts(autre)).find(
+          (dossier) => dossier.path === "drafts",
+        );
+        expect(vu?.flags.has("\\Drafts")).toBe(false);
+        expect(vu?.specialUse).toBe("\\Drafts");
+
+        const lignes = await lignesDeDossiers();
+        expect(lignes).toContain("- drafts");
+        expect(lignes.join("\n")).not.toContain("(Drafts)");
+        // Ce que le serveur déclare reste dit, et INBOX, que le protocole nomme.
+        expect(lignes).toContain("- Corbeille (Trash)");
+        expect(lignes).toContain("- INBOX (Inbox)");
+
+        // create_draft dit la même chose : pas de dossier des brouillons, et pourquoi.
+        const brouillon = await callIn(
+          inConversation("create_draft", {
+            to: [BOB],
+            subject: "Proposition",
+            body: "Bonjour Bob.",
+          }),
+        );
+        expect(brouillon.isError).toBe(true);
+        expect(brouillon.text).toContain("n'a pas de dossier des brouillons");
+        expect(brouillon.text).toContain("déclaré \\Drafts par le serveur");
+        expect(brouillon.text).toContain(
+          "nommé exactement Drafts ou Brouillons",
+        );
+      },
+    );
+  });
+
+  test("LE REPLI PAR LE NOM (point 6) : au premier niveau seulement ; « Partagé/Brouillons » n'est jamais pris", async () => {
+    const nom = "Partagé/Brouillons";
+    await avecMessagerie(
+      { brouillons: nom, brouillonsMarques: false },
+      async (autre) => {
+        // Le piège est armé : un dossier `Brouillons` rangé sous `Partagé`, que le serveur ne
+        // déclare pas, et aucun dossier des brouillons au premier niveau.
+        const bruts = await dossiersBruts(autre);
+        const vu = bruts.find((dossier) => dossier.path === nom);
+        expect(vu?.flags.has("\\Drafts")).toBe(false);
+        expect(vu?.delimiter).toBe("/");
+        expect(bruts.some((dossier) => dossier.flags.has("\\Drafts"))).toBe(
+          false,
+        );
+
+        const resultat = await callIn(
+          inConversation("create_draft", {
+            to: [BOB],
+            subject: "Proposition",
+            body: "Bonjour Bob.",
+          }),
+        );
+        expect(resultat.isError).toBe(true);
+        expect(resultat.text).toContain("n'a pas de dossier des brouillons");
+        expect(resultat.text).toContain("du premier niveau");
+        const client = await autre.ouvrir();
+        try {
+          expect(
+            (await client.mailboxOpen(nom, { readOnly: true })).exists,
+          ).toBe(0);
+        } finally {
+          await client.logout().catch(() => client.close());
+        }
+      },
+    );
+  });
+
+  // Un nom à tabulation, un nom à DEL, un nom de plus de 200 caractères (points 5 et 7).
+  const TABULATION = "Projets\tclients";
+  const SUPPRESSION = "Archives\u007F2026";
+  const LONG = `Dossier ${"x".repeat(250)}`;
+  const LONG_MONTRE = LONG.slice(0, 200);
+
+  test("LA MENTION (point 5) ET LA BORNE (point 7) : chaque dossier qui ne s'ouvre pas porte la mention, et un nom montré tient en 200 caractères", async () => {
+    await avecMessagerie(
+      { dossiers: { [TABULATION]: {}, [SUPPRESSION]: {}, [LONG]: {} } },
+      async (autre) => {
+        // Le piège est armé : le serveur rend les trois noms tels quels.
+        const chemins = (await dossiersBruts(autre)).map(
+          (dossier) => dossier.path,
+        );
+        expect(chemins).toContain(TABULATION);
+        expect(chemins).toContain(SUPPRESSION);
+        expect(chemins).toContain(LONG);
+
+        const lignes = await lignesDeDossiers();
+        const mention = ` [${NOM_NETTOYE}]`;
+        expect(lignes).toContain(`- ${TABULATION}${mention}`);
+        // DEL devient U+FFFD, comme dans tout texte que `cleanText` nettoie (point 1).
+        expect(lignes).toContain(`- Archives\uFFFD2026${mention}`);
+        expect(lignes).toContain(`- ${LONG_MONTRE}${mention}`);
+        // Un dossier qui s'ouvre n'a pas de mention.
+        expect(lignes).toContain("- Archives");
+        for (const ligne of lignes) {
+          const nomMontre = ligne
+            .slice(2)
+            .replace(mention, "")
+            .replace(/ \([A-Za-z]+\)$/, "");
+          expect(nomMontre.length).toBeLessThanOrEqual(200);
+        }
+
+        // Ce que la mention dit est vrai : aucun des trois ne s'ouvre, et le refus ne recopie rien.
+        for (const folder of [TABULATION, SUPPRESSION, LONG]) {
+          const { error } = await settled(
+            callIn(inConversation("search_mail", { query: "x", folder })),
+          );
+          expect(error).toBeInstanceOf(PluginRefusedError);
+        }
+        // Et un dossier sans mention s'ouvre.
+        const ouvert = await callIn(
+          inConversation("search_mail", { query: "x", folder: "Archives" }),
+        );
+        expect(ouvert.isError).toBe(false);
+      },
+    );
+  });
+
+  test("LA BORNE (point 7), create_draft : le nom du dossier des brouillons, borné dans le résultat comme au registre", async () => {
+    await avecMessagerie({ brouillons: LONG }, async (autre) => {
+      const resultat = await callIn(
+        inConversation("create_draft", {
+          to: [BOB],
+          subject: "Proposition",
+          body: "Bonjour Bob.",
+        }),
+      );
+      expect(resultat.isError).toBe(false);
+      expect(resultat.text).toStartWith(
+        `Draft saved in ${LONG_MONTRE} [${NOM_NETTOYE}] (`,
+      );
+      expect((await identifiantsDe("create_draft"))?.folder).toBe(LONG_MONTRE);
+      // Le brouillon est posé dans le vrai dossier, sous son vrai nom.
+      const client = await autre.ouvrir();
+      try {
+        expect(
+          (await client.mailboxOpen(LONG, { readOnly: true })).exists,
+        ).toBe(1);
+      } finally {
+        await client.logout().catch(() => client.close());
+      }
+    });
   });
 });
 

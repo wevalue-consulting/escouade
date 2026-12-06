@@ -39,6 +39,7 @@
  */
 import { cutAtCodeUnits } from "../channels/text";
 import { checkNavigationTarget } from "../computer/target";
+import { cleanText } from "../documents/pdf-text";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import { searxngEndpoint } from "./searxng-address";
 
@@ -170,6 +171,10 @@ function failure(message: string): McpCallResult {
  * largeur nulle, marques de direction) partent sans laisser d'espace : Python ne coupe sur aucun
  * d'eux, et une espace couperait un mot en deux (`gouver\u00adnement`). Ils partent avant que les
  * préfixes soient cherchés : `\u00ad!go` devient `!go`, puis `go`.
+ *
+ * Ce n'est pas la règle de ce que le modèle lit (`cleanText`, #335) : la requête SORT vers SearXNG,
+ * et tout caractère de format y part, le trait d'union conditionnel et les liants compris, pour
+ * qu'aucun ne cache une syntaxe à la coupe de Python.
  */
 export function plainQuery(query: string): string {
   return query
@@ -181,15 +186,18 @@ export function plainQuery(query: string): string {
 }
 
 /**
- * Une ligne de texte lisible : sans caractères de contrôle, espaces resserrés, bornée. Les caractères
- * de format (`\p{Cf}` : espaces de largeur nulle, marques et isolats de direction, BOM) partent aussi :
- * invisibles, ils feraient lire un titre autrement qu'il n'est écrit.
+ * Une ligne de texte lisible : sans caractères de contrôle, espaces resserrés, bornée. Les
+ * caractères invisibles partent par `cleanText`, la règle de tout ce que le modèle lit (#111, #335),
+ * et dans son ordre : les demi-paires isolées deviennent U+FFFD, puis les caractères de format
+ * (espaces de largeur nulle, marques et isolats de direction, BOM, étiquettes) partent, sauf le trait
+ * d'union conditionnel et les liants (ZWJ, ZWNJ), puis les suites de sélecteurs de variante. Avant
+ * #335, une règle à part retirait les caractères de format sans rendre le texte bien formé : deux
+ * demi-paires autour d'un d'eux se recollaient en étiquette. Les caractères de contrôle deviennent
+ * d'abord une espace, comme avant : un titre ne porte pas de U+FFFD là où il avait un saut de ligne.
  */
 function plain(value: unknown, max: number): string | undefined {
   if (typeof value !== "string") return undefined;
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: ce sont eux qu'on retire.
-  const text = value.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ");
-  const visible = text.replace(/\p{Cf}+/gu, "");
+  const visible = cleanText(value.replace(/\p{Cc}+/gu, " "));
   const tight = visible.replace(/\s+/g, " ").trim();
   if (!tight) return undefined;
   return tight.length > max ? `${cutAtCodeUnits(tight, max)}…` : tight;

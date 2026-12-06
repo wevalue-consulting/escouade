@@ -76,9 +76,13 @@ aussi. Voir [Lire le web après un contenu tiers](approvals.md#lire-le-web-aprè
 **Contenu non fiable.** Les résultats sont des textes écrits par des tiers. Le serveur ne garde que les
 adresses http et https sans identifiant, et écarte la boucle locale, les adresses privées, les noms à
 un seul mot (même écrits avec un point au bout) et les métadonnées du nuage ; un nom interne à
-plusieurs mots (`*.svc.cluster.local`, `*.internal`) ne se reconnaît pas et passe. Il retire les
-caractères de contrôle et les caractères invisibles ou de direction, coupe titres et extraits, et le collègue IA les reçoit dans l'enveloppe de contenu non fiable de tout connecteur, celle qui
-empêche un texte trouvé sur le web de se faire passer pour une consigne.
+plusieurs mots (`*.svc.cluster.local`, `*.internal`) ne se reconnaît pas et passe. Il change chaque
+caractère de contrôle en espace, puis nettoie titres et extraits par la règle de tout ce que le
+modèle lit, celle du texte d'un PDF (#335) : caractères invisibles ou de direction retirés (le
+trait d'union conditionnel et les liants restent), suites de sélecteurs de variante réduites à
+celui dont un emoji a besoin. Il coupe titres et extraits, et le collègue IA les reçoit dans
+l'enveloppe de contenu non fiable de tout connecteur, celle qui empêche un texte trouvé sur le web
+de se faire passer pour une consigne.
 
 **Ce que l'instance SearXNG doit avoir.** `json` dans `search.formats` de son `settings.yml`, sans quoi
 elle refuse les recherches du serveur (403) ; les seuls moteurs voulus, gardés par

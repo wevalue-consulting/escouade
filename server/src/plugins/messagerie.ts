@@ -18,11 +18,13 @@ import MailComposer from "nodemailer/lib/mail-composer";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { normalizeDomain } from "../auth/email-domain";
 import { hasPdfSignature } from "../channels/attachment-mime";
+import { cutAtCodeUnits } from "../channels/text";
 import {
   cleanText,
   extractPdfText,
   pdfCutNote,
   pdfFileRefusal,
+  surUneLigne,
 } from "../documents/pdf-text";
 import { messagerieFor, messagerieSetupCause } from "./catalogue";
 import { asResult, isTextual } from "./google-drive-rest";
@@ -373,13 +375,9 @@ function dossierDe(args: Record<string, unknown>, nom = "folder"): string {
     return refuser(`${nom} est requis : un dossier donné par list_folders.`);
   }
   // Un nom que le nettoyage changerait n'est pas un nom que `list_folders` donne (#310) : refusé,
-  // il ne revient ni au modèle, dans un résultat ou une erreur, ni au registre.
-  if (
-    typeof valeur !== "string" ||
-    valeur.length > MAX_DOSSIER ||
-    CONTROLE.test(valeur) ||
-    nomDeDossier(valeur) !== valeur
-  )
+  // il ne revient ni au modèle, dans un résultat ou une erreur, ni au registre. La règle est celle
+  // de la mention que `list_folders` met sur un dossier qui ne s'ouvre pas (#335).
+  if (typeof valeur !== "string" || !dossierOuvrable(valeur))
     return refuser(
       `${nom} doit être le nom d'un dossier, tel que list_folders le donne.`,
     );
@@ -694,6 +692,32 @@ async function dossiers(client: ImapFlow): Promise<Dossier[]> {
   }));
 }
 
+/** Les rôles qu'un serveur déclare par un attribut (SPECIAL-USE, RFC 6154 ; XLIST). */
+const ROLES_DECLARES = [
+  "All",
+  "Archive",
+  "Drafts",
+  "Flagged",
+  "Junk",
+  "Sent",
+  "Trash",
+] as const;
+
+/**
+ * Le rôle que `list_folders` montre (#335) : celui que le serveur déclare par un attribut, la règle
+ * de {@link dossierBrouillons}, ou Inbox pour INBOX, que le protocole nomme ainsi (RFC 3501, 5.1).
+ * Jamais celui qu'imapflow devine par le nom quand le serveur ne déclare rien : un dossier `drafts`
+ * paraissait celui des brouillons, alors que `create_draft` n'y écrit pas. Le rôle deviné reste dans
+ * `role`, pour les refus de `move_mail` ({@link destinationRefusee}, {@link estDossierBrouillons}),
+ * où refuser un dossier de plus est le côté sûr.
+ */
+function roleDeclare(dossier: Dossier): string | null {
+  if (dossier.path.toUpperCase() === "INBOX") return "Inbox";
+  return (
+    ROLES_DECLARES.find((role) => porteAttribut(dossier, `\\${role}`)) ?? null
+  );
+}
+
 /** Un nom de dossier comparable : sans accent, sans casse, sans espace, apostrophe ni tiret. */
 function nomComparable(segment: string): string {
   return segment
@@ -814,48 +838,50 @@ function capped(liste: readonly string[]): string[] {
  * sujet, un nom, une adresse ou un Message-ID encodés (RFC 2047) peuvent porter `Budget\r\nFrom:
  * chef@…`, que les deux décodeurs rendent tels quels : une fausse ligne d'en-tête dans ce que le
  * modèle lit. Dans ces champs et dans les noms de dossiers, chaque fin de ligne devient une espace
- * ({@link surUneLigne}).
+ * (`surUneLigne`, à côté de `cleanText` depuis #335 : la même règle pour Microsoft 365, Fichiers,
+ * les pièces jointes aux conversations et SearXNG). Le nom d'une pièce jointe y ajoute sa règle
+ * ({@link nomDePiece}).
  */
-
-/**
- * Les fins de ligne : CRLF (une seule), CR, LF, NEL (U+0085), et les séparateurs de ligne et de
- * paragraphe d'Unicode (U+2028, U+2029).
- */
-const FINS_DE_LIGNE = /\r\n|[\r\n\u0085\u2028\u2029]/g;
-
-/**
- * Un champ d'une ligne, tel que le modèle le lit et que le registre l'écrit : `cleanText`, la règle
- * des PDF (#111), puis chaque fin de ligne devient une espace (#310). Le sujet, les noms et les
- * adresses, le Message-ID, les noms de dossiers ; le nom d'une pièce jointe y ajoute sa règle
- * ({@link nomDePiece}). Sans `trim` : un nom de dossier doit rester tel que le serveur le donne.
- */
-export function surUneLigne(texte: string): string {
-  return cleanText(texte).replace(FINS_DE_LIGNE, " ");
-}
 
 /**
  * Le nom d'un dossier, tel que le modèle le lit et que le registre l'écrit (#310). Il peut venir
- * d'un tiers : un dossier partagé, une règle posée par un autre. Le collègue IA n'ouvre pas un dossier
- * dont le nom change au nettoyage : {@link dossierDe} refuse l'argument qui porterait son vrai nom, et
- * {@link NOM_NETTOYE} le dit là où son nom est montré.
+ * d'un tiers : un dossier partagé, une règle posée par un autre. La règle des champs d'une ligne
+ * (`surUneLigne`), puis la borne de {@link MAX_DOSSIER}, coupée entre deux caractères (#335) : comme
+ * le Message-ID, un nom ne remplit plus le résultat. Le collègue IA n'ouvre pas un dossier dont le nom
+ * change ici : {@link dossierOuvrable}.
  */
 function nomDeDossier(chemin: string): string {
-  return surUneLigne(chemin);
+  return cutAtCodeUnits(surUneLigne(chemin), MAX_DOSSIER);
 }
 
 /**
- * Ce que `list_folders` et `create_draft` ajoutent au nom d'un dossier que le nettoyage change (revue
- * de la PR 325). Le modèle sait avant d'essayer qu'il ne l'ouvrira pas (un argument qui porterait le
- * vrai nom est refusé, le nom montré n'est pas le vrai), il peut le dire à la personne, et il distingue
- * ce dossier d'un homonyme au nom propre (un « Archives » suivi d'étiquettes, venu d'un tiers, à côté
- * du vrai). Une phrase fixe, qui ne recopie rien du nom brut.
+ * Un dossier que le collègue IA peut ouvrir (#310, #335) : son nom tient en {@link MAX_DOSSIER}
+ * caractères, ne porte aucun caractère de contrôle (la tabulation et DEL compris) et se montre tel
+ * quel. Une seule règle pour les deux bouts : {@link dossierDe} refuse l'argument qui ne la suit pas,
+ * et {@link mentionDuNom} le dit sur la ligne de chaque dossier qui ne la suit pas. Avant #335, un
+ * nom à tabulation ou trop long ne s'ouvrait pas, sans mention.
+ */
+function dossierOuvrable(chemin: string): boolean {
+  return (
+    chemin.length <= MAX_DOSSIER &&
+    !CONTROLE.test(chemin) &&
+    nomDeDossier(chemin) === chemin
+  );
+}
+
+/**
+ * Ce que `list_folders` et `create_draft` ajoutent au nom d'un dossier qui ne s'ouvre pas (revue
+ * de la PR 325, #335). Le modèle sait avant d'essayer qu'il ne l'ouvrira pas (un argument qui
+ * porterait le vrai nom est refusé, le nom montré peut ne pas être le vrai), il peut le dire à la
+ * personne, et il distingue ce dossier d'un homonyme au nom propre (un « Archives » suivi
+ * d'étiquettes, venu d'un tiers, à côté du vrai). Une phrase fixe, qui ne recopie rien du nom brut.
  */
 export const NOM_NETTOYE =
-  "name cleaned of invisible characters or line breaks: you cannot open this folder, the person opens it in their own mail client";
+  "you cannot open this folder: its name holds invisible or control characters or line breaks, or runs past 200 characters, and may be shown cleaned or cut; the person opens it in their own mail client";
 
-/** La mention {@link NOM_NETTOYE}, entre crochets, pour un nom que le nettoyage change ; rien sinon. */
+/** La mention {@link NOM_NETTOYE}, entre crochets, pour un dossier qui ne s'ouvre pas ; rien sinon. */
 function mentionDuNom(chemin: string): string {
-  return nomDeDossier(chemin) === chemin ? "" : ` [${NOM_NETTOYE}]`;
+  return dossierOuvrable(chemin) ? "" : ` [${NOM_NETTOYE}]`;
 }
 
 /** Le plus long Message-ID gardé, en octets : la limite d'une ligne d'en-tête (RFC 5322, 2.1.1). */
@@ -898,7 +924,7 @@ function adressesEnTexte(liste: readonly EmailAddress[]): string {
   return liste
     .map((entree) => {
       const nom = surUneLigne(entree.name ?? "").trim();
-      const cite = nom ? `"${nom.replace(/["\\]/g, "\\$&")}"` : "";
+      const cite = nom ? nomCite(nom) : "";
       if (entree.group)
         return `${cite ? `${cite}: ` : ""}${adressesEnTexte(entree.group)};`;
       const adresse = surUneLigne(entree.address ?? "").trim();
@@ -907,6 +933,15 @@ function adressesEnTexte(liste: readonly EmailAddress[]): string {
     })
     .filter((texte) => texte !== "")
     .join(", ");
+}
+
+/**
+ * Un nom d'expéditeur ou de destinataire entre guillemets, comme mailparser l'écrit : `"Nom"`, ses
+ * guillemets et barres obliques inverses échappés. Un nom peut imiter une adresse
+ * (`"ceo@entreprise.fr" <pirate@ailleurs>`) : entre guillemets, il se lit comme un nom (#335).
+ */
+function nomCite(nom: string): string {
+  return `"${nom.replace(/["\\]/g, "\\$&")}"`;
 }
 
 function adressesLues(
@@ -929,9 +964,11 @@ function ligneEnveloppe(message: {
   const de = message.envelope?.from?.[0];
   const nom = surUneLigne(de?.name ?? "").trim();
   const adresse = surUneLigne(de?.address ?? "").trim();
+  // Le nom entre guillemets, comme `read_mail` l'écrit (#335) : sans eux, un nom qui imite une
+  // adresse se lisait comme l'expéditeur.
   const qui = adresse
     ? nom
-      ? `${nom} <${adresse}>`
+      ? `${nomCite(nom)} <${adresse}>`
       : adresse
     : "(unknown sender)";
   const date = message.envelope?.date ? new Date(message.envelope.date) : null;
@@ -965,10 +1002,10 @@ async function listFolders(
   acces: AccesMessagerie,
 ): Promise<McpCallResult> {
   const liste = await avecBoite(configuration.imap, acces, dossiers);
-  const lignes = liste.map(
-    (dossier) =>
-      `- ${nomDeDossier(dossier.path)}${dossier.role ? ` (${dossier.role})` : ""}${mentionDuNom(dossier.path)}`,
-  );
+  const lignes = liste.map((dossier) => {
+    const role = roleDeclare(dossier);
+    return `- ${nomDeDossier(dossier.path)}${role ? ` (${role})` : ""}${mentionDuNom(dossier.path)}`;
+  });
   return asResult(`Folders of the person's mailbox:\n${lignes.join("\n")}`);
 }
 
@@ -1039,10 +1076,10 @@ type Lu<P extends PieceListee> = {
  * Le nom d'une pièce jointe, tel qu'il peut être montré au modèle et écrit au registre. C'est
  * l'expéditeur qui l'a choisi. La règle des champs d'une ligne ({@link surUneLigne}, donc
  * `cleanText` : les demi-paires deviennent U+FFFD avant le retrait des caractères de format, qui ne
- * peut pas les recoller en une étiquette), et une de plus, pour un nom de fichier (#310) : les
- * caractères de contrôle qu'elle laisse (tabulation, DEL, C1) et toute suite d'espaces deviennent
- * une espace, et le nom est borné. Une seule règle, celle de `cleanText`, pour que les deux ne
- * divergent pas.
+ * peut pas les recoller en une étiquette), et une de plus, pour un nom de fichier (#310) : le
+ * caractère de contrôle qu'elle laisse (la tabulation ; DEL et C1 deviennent U+FFFD depuis #335,
+ * comme dans un sujet) et toute suite d'espaces deviennent une espace, et le nom est borné. Une
+ * seule règle, celle de `cleanText`, pour que les deux ne divergent pas.
  */
 export function nomDePiece(nom: string | undefined): string {
   const propre = surUneLigne(nom ?? "")
@@ -1533,21 +1570,34 @@ const NOMS_BROUILLONS: ReadonlySet<string> = new Set(["Drafts", "Brouillons"]);
 
 /**
  * Le dossier où `create_draft` écrit (#310, revue de la PR 325) : celui que le SERVEUR déclare
- * `\Drafts` (SPECIAL-USE ou XLIST) ; sinon, par repli, un dossier dont le dernier niveau s'appelle
- * EXACTEMENT `Drafts` ou `Brouillons`, nom brut, rien de nettoyé ni de rapproché.
+ * `\Drafts` (SPECIAL-USE ou XLIST) ; sinon, par repli, un dossier du PREMIER NIVEAU de la boîte
+ * (#335) qui s'appelle EXACTEMENT `Drafts` ou `Brouillons`, nom brut, rien de nettoyé ni de
+ * rapproché.
  *
  * Ni le rôle qu'imapflow devine par le nom quand le serveur n'en déclare aucun (il ôte la casse et
  * les espaces de bord, dont U+FEFF et U+2028), ni {@link nomComparable} : un dossier tiers
  * `Brouillons` suivi d'un caractère invisible serait pris pour celui des brouillons, et s'afficherait,
  * nettoyé, exactement comme lui. Un dossier que le serveur déclare, lui, est pris même si son nom se
  * nettoie : le résultat le montre nettoyé, avec {@link NOM_NETTOYE}.
+ *
+ * Le premier niveau, c'est la racine de l'espace personnel que le serveur annonce (`prefixe`, de
+ * NAMESPACE, RFC 2342) : `Drafts` d'ordinaire, `INBOX.Drafts` sous Courier-IMAP, qui range les
+ * dossiers de la personne sous `INBOX.`. Jamais `Partagé/Brouillons` : un dossier rangé sous un
+ * autre, qu'un tiers a pu créer ou partager, n'est pas pris pour celui des brouillons.
  */
-function dossierBrouillons(liste: readonly Dossier[]): string | null {
+export function dossierBrouillons(
+  liste: readonly Dossier[],
+  prefixe = "",
+): string | null {
   const marque = liste.find((dossier) => porteAttribut(dossier, "\\Drafts"));
   if (marque) return marque.path;
-  const nomme = liste.find((dossier) =>
-    NOMS_BROUILLONS.has(segmentsDe(dossier).at(-1) ?? ""),
-  );
+  const nomme = liste.find((dossier) => {
+    const nom =
+      prefixe && dossier.path.startsWith(prefixe)
+        ? dossier.path.slice(prefixe.length)
+        : dossier.path;
+    return NOMS_BROUILLONS.has(nom);
+  });
   return nomme ? nomme.path : null;
 }
 
@@ -1577,10 +1627,13 @@ async function createDraft(
   const messageId = noeud.messageId();
   const brut = await noeud.build();
   const pose = await avecBoite(configuration.imap, acces, async (client) => {
-    const dossier = dossierBrouillons(await dossiers(client));
+    const dossier = dossierBrouillons(
+      await dossiers(client),
+      client.namespace?.prefix ?? "",
+    );
     if (!dossier)
       return echouer(
-        "Cette boîte n'a pas de dossier des brouillons (ni marqué Drafts, ni nommé Drafts ou Brouillons). Rien n'a été écrit.",
+        "Cette boîte n'a pas de dossier des brouillons : aucun dossier n'est déclaré \\Drafts par le serveur, et aucun dossier du premier niveau n'est nommé exactement Drafts ou Brouillons. Rien n'a été écrit.",
       );
     const ajoute = await client.append(dossier, brut, ["\\Draft", "\\Seen"]);
     return { dossier, uid: ajoute ? ajoute.uid : undefined };
