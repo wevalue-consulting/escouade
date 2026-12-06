@@ -3,10 +3,10 @@
  *
  * Chromium writes a cookie with an expiry into the profile and drops a cookie without one when it
  * exits, exactly as a desktop browser does. On a desktop that is a browser being closed. Here it is
- * a pod being deleted, which is what an idle computer being suspended, a node being drained and an
- * image being updated all are, so every site that signs a person in with a session cookie alone
- * asked the Bot to sign in again after each of them. A Bot's sign-ins are meant to persist between
- * tasks, and a suspended computer is meant to be hibernating rather than gone.
+ * the container being stopped or replaced, which is what an administrator's Stop, the stop of
+ * inactive computers and a redeploy all are, so every site that signs a person in with a session
+ * cookie alone asked the Bot to sign in again after each of them. A Bot's sign-ins are meant to
+ * persist between tasks, and a stopped computer is meant to be hibernating rather than gone.
  *
  * So the session cookies are written to a file in the Bot's own profile directory, and put back
  * before the first navigation of the next launch. Only session cookies: the ones with an expiry are

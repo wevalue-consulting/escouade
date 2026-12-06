@@ -18,8 +18,8 @@ const updatedAt = () =>
  * Durable work, claimed by whichever replica gets there first, leased so a dead one's work comes
  * back.
  *
- * ONE MECHANISM, THREE FEATURES. Suspending idle computers needs it, scheduled routines need it, and
- * a hop from one Bot to another needs it. Written once with all three in view rather than three
+ * ONE MECHANISM, THREE FEATURES. Suspending idle computers needed it (that culler is retired,
+ * #321), scheduled routines need it, and a hop from one Bot to another needs it. Written once with all three in view rather than three
  * times slightly differently, because the parts that are easy to get wrong are the same every time:
  * who owns an item, what happens when the owner dies, and whether a recovery can run something
  * twice.
