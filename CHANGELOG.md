@@ -850,6 +850,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     partout.
   - Chaque passage revient avec le nom de son document, à citer, lu par `GET /v1/documents/{id}`. Le
     registre garde la collection et les documents cités, jamais la question ni les passages.
+  - Les passages, les noms de documents et les noms et descriptions de collections passent par le
+    nettoyage du texte des PDF (`cleanText`, #111) : demi-paires isolées rendues bien formées, puis
+    caractères de format invisibles retirés, avant l'enveloppe des contenus extérieurs.
   - `server/src/plugins/albert-collections.ts`, `albert-config.ts`, faux Albert pour la CI
     (`server/tests/support/fake-albert.ts`). Non vérifié contre un vrai compte Albert, faute
     d'accès : la recherche sémantique, la réponse sur une collection inaccessible et le nom des

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { cutAtCodeUnits } from "../channels/text";
+import { cleanText } from "../documents/pdf-text";
 import {
   type AlbertConfiguration,
   albertClosedForModel,
@@ -120,26 +121,30 @@ export function collectionIdOf(toolName: string): number | null {
 }
 
 /**
- * Une ligne de texte lisible : sans caractères de contrôle ni caractères invisibles ou de
- * direction, espaces resserrés, bornée. Rien, si la valeur n'est pas un texte.
+ * Une ligne de texte lisible, bornée, ou rien si la valeur n'est pas un texte. Les caractères de
+ * contrôle deviennent des espaces, puis `cleanText` (#111) passe : les demi-paires UTF-16 isolées
+ * deviennent U+FFFD AVANT le retrait des caractères de format invisibles. Dans l'autre ordre, un
+ * caractère retiré entre deux demi-paires (U+DB40, U+200B, U+DC41) les recollerait en une
+ * étiquette (U+E0041), qui écrit une lettre que le modèle lit et qu'aucun écran ne montre.
  */
 function oneLine(value: unknown, max: number): string | undefined {
   if (typeof value !== "string") return undefined;
-  const tight = value
-    .replace(/\p{Cf}+/gu, "")
-    .replace(/[\p{Cc}\p{Z}]+/gu, " ")
+  const tight = cleanText(value.replace(/\p{Cc}+/gu, " "))
+    .replace(/[\p{Z}\s]+/gu, " ")
     .trim();
   if (!tight) return undefined;
   return tight.length > max ? `${cutAtCodeUnits(tight, max)}…` : tight;
 }
 
-/** Un passage : les retours à la ligne gardés, les autres caractères de contrôle et invisibles retirés. */
+/**
+ * Un passage, nettoyé comme le texte d'un PDF joint (`cleanText`, #111, dans le même ordre) : les
+ * retours à la ligne gardés, les autres caractères de contrôle remplacés, les demi-paires isolées
+ * rendues bien formées, puis les caractères de format invisibles retirés.
+ */
 function passage(value: string): string {
-  const clean = value
-    .replace(/\p{Cf}+/gu, "")
-    .replace(/\r\n?/g, "\n")
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: ce sont eux qu'on retire.
-    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]+/g, " ")
+  const clean = cleanText(
+    value.replace(/\r\n?/g, "\n").replace(/[\u007f-\u009f]+/g, " "),
+  )
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   return clean.length > MAX_PASSAGE_CHARS

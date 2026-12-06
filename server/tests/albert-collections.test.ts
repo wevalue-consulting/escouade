@@ -475,6 +475,53 @@ describe("la recherche dans la collection de l'outil", () => {
     }
   });
 
+  test("deux demi-paires séparées par un caractère invisible ne se recollent pas en étiquette", async () => {
+    // U+DB40, U+200B, U+DC41 : retirer U+200B d'abord recollerait U+E0041, une étiquette invisible
+    // qui écrit une lettre que le modèle lit et qu'aucun écran ne montre (règle de `cleanText`, #111).
+    const piege = "\uDB40​\uDC41";
+    const sly = startFakeAlbert({
+      collections: [
+        {
+          id: 9,
+          name: `Note${piege} de service`,
+          description: `Les notes${piege} de la direction`,
+          owner: DEPLOYMENT,
+          visibility: "private",
+        },
+      ],
+      documents: [
+        {
+          id: 91,
+          name: `Note${piege} congés.pdf`,
+          collectionId: 9,
+          chunks: [
+            { id: 1, content: `Le congé${piege} annuel dure cinq semaines.` },
+          ],
+        },
+      ],
+    });
+    try {
+      const [tool] = await listTools(undefined, sly.environment(), 5_000);
+      expect(tool?.description).not.toMatch(/\p{Cf}/u);
+      expect(tool?.description?.isWellFormed()).toBe(true);
+      const result = await search(
+        "search_collection_9",
+        { query: "congé annuel" },
+        CONNECTION,
+        sly.environment(),
+      );
+      expect(result.isError).toBe(false);
+      expect(result.text.isWellFormed()).toBe(true);
+      const body = JSON.parse(result.text);
+      expect(body.collection.name).not.toMatch(/\p{Cf}/u);
+      expect(body.results[0].document).not.toMatch(/\p{Cf}/u);
+      expect(body.results[0].passage).not.toMatch(/\p{Cf}/u);
+      expect(body.results[0].passage).toContain("annuel dure cinq semaines");
+    } finally {
+      sly.stop();
+    }
+  });
+
   test("une clé qu'Albert refuse : une erreur définitive, que les relances ne rejouent pas, et rien n'est cherché", async () => {
     const before = fake.searches().length;
     const result = await search(
