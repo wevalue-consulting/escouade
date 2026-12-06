@@ -1465,6 +1465,20 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     SIGKILL du délai n'atteignait que le candidat : ce qu'il avait lancé lui survivait.
   - **`/bin/bash` essayé en premier est tenu par un test**, sur un Mac comme sous Linux, ainsi que
     le passage de `tryFirst` avant le `PATH`. C'est ce qui garde à l'image le bash qu'elle avait.
+- **Docs et Fichiers : le détail d'une erreur sur une ligne, sans adresse** (#372, #367 point 3,
+  suites des PR 370 et 366).
+  - **Aucun champ d'adresse d'une réponse d'erreur, quel que soit le statut.** Le corps du 401 de
+    session de Fichiers porte une adresse de reconnexion silencieuse chez le fournisseur d'identité
+    (`refresh_url`, avec son `state`). Elle n'arrivait au modèle que parce que le message d'un 401
+    ne lit pas le détail : le même corps avec un 403, un 400 ou un 500 la recopiait, au modèle et au
+    registre. Un champ dont le nom désigne une adresse, ou dont le nom ou la valeur en porte une,
+    n'est plus jamais recopié, dans Docs comme dans Fichiers.
+  - **La règle de l'erreur de Graph** : le détail tient sur une ligne, en 300 caractères, sans
+    couper un caractère en deux, et son Markdown est échappé. Une seule fonction pour les deux
+    connecteurs (`laSuiteErrorDetail`), qui lit les deux formats d'erreur de Django.
+  - **Guide des collègues IA** : la phrase sur la recherche de Fichiers nomme ses deux sujets.
+  - Tests : le repli de la recherche de Fichiers est vérifié sur un nom que porte aussi un élément
+    d'une autre personne, qu'il ne montre pas.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

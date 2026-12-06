@@ -342,7 +342,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   - un sujet sans lien, un aperçu, un lieu ;
   - le nom ou le type d'un fichier ou d'une pièce jointe ;
   - un Message-ID ;
-  - le détail d'une erreur de Graph.
+  - le détail d'une erreur de Graph, de Docs ou de Fichiers.
 
   Ce Markdown peut écrire une image qui appelle une adresse, un lien, du HTML ou une entité. Une
   entité `&#x202E;` devient un vrai forçage de direction à l'écran, alors que le modèle lit l'entité.
@@ -391,6 +391,17 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     point 3). Le registre d'une réponse écrit ses destinataires valides ou illisibles. Dans
     `find_free_slots`, une personne inconnue est nommée par l'adresse demandée, jamais par l'écho
     que Graph en fait (point 5).
+  - **Docs et Fichiers en détail** (#367 point 3, #372). Le détail d'une erreur de Docs ou de
+    Fichiers suit la règle de celle de Graph : une ligne, coupée à 300 caractères, puis échappée
+    (`laSuiteErrorDetail`, `server/src/plugins/lasuite-docs.ts`). Aucun champ d'adresse n'en est
+    recopié, quel que soit le statut : ni un champ dont le nom désigne une adresse (`refresh_url`,
+    `redirect_uri`, `next`…), ni un champ dont le nom ou la valeur en porte une (deux barres suivies
+    d'un hôte, avec ou sans schéma, ou un nom en `www.`). Ni son nom ni sa valeur n'arrivent au
+    modèle ou au registre (`failure` de `mcp.call_failed`). C'est le cas du 401 de session de
+    django-lasuite et du 403 de mozilla-django-oidc, qui portent une adresse de reconnexion
+    silencieuse chez le fournisseur d'identité, avec son `state`. Un détail fait d'une adresse
+    disparaît : le message garde le statut et la phrase d'Escouade. Une adresse de courriel n'est
+    pas un champ d'adresse au sens de cette règle.
   - **Ce qui reste.** Le corps d'un courriel, le texte d'un document ou d'un fichier ne sont pas
     échappés : ils restent du texte cité, dans l'enveloppe des contenus non fiables, avec leur
     Markdown. Les noms de dossiers de la messagerie ne le sont pas non plus : le modèle les rend en
