@@ -195,7 +195,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   demandent) :
   - retire le client d'Escouade de la **session hors ligne** de ce jeton. Toutes les connexions
     faites avec le même client depuis la même session SSO partagent cette session, et tombent avec :
-    une connexion Docs et une connexion Fichiers faites depuis le même navigateur, avec le même
+    une connexion Docs et une connexion Fichiers faites depuis la même session SSO, avec le même
     client OAuth (ce que la pile de test et le guide des administrateurs proposent), cessent de
     marcher ensemble (le renouvellement de l'autre jeton répond `invalid_grant`) ;
   - détache aussi le client de la **session en ligne** correspondante, que Keycloak ferme si c'était

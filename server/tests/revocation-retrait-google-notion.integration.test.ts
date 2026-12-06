@@ -41,7 +41,8 @@ const carlaId = `retrait_carla_${suite}`;
 const danId = `retrait_dan_${suite}`;
 const emmaId = `retrait_emma_${suite}`;
 const fannyId = `retrait_fanny_${suite}`;
-const people = [aliceId, brunoId, carlaId, danId, emmaId, fannyId];
+const ginaId = `retrait_gina_${suite}`;
+const people = [aliceId, brunoId, carlaId, danId, emmaId, fannyId, ginaId];
 const SERVERS = ["google-drive", "notion", "microsoft-365"] as const;
 const GOOGLE_REVOKE = "https://oauth2.googleapis.com/revoke";
 const NOTION_REVOKE = "https://mcp.notion.com/token";
@@ -66,6 +67,8 @@ type Sent = { url: string; form: Record<string, string> };
 /** Ce que les fournisseurs ont reçu, et ce qu'ils répondent. */
 const sent: Sent[] = [];
 let answer = 200;
+/** Les jetons que le fournisseur refuse (503), quoi que dise `answer`. */
+const refused = new Set<string>();
 const realFetch = globalThis.fetch;
 
 /** Les jetons de rafraîchissement remis à chacun, tels que le coffre les détient. */
@@ -171,11 +174,13 @@ beforeAll(async () => {
       throw new Error(`Appel inattendu vers ${url}`);
     }
     expect(init?.redirect).toBe("manual");
-    sent.push({
-      url,
-      form: Object.fromEntries(new URLSearchParams(String(init?.body ?? ""))),
+    const form = Object.fromEntries(
+      new URLSearchParams(String(init?.body ?? "")),
+    );
+    sent.push({ url, form });
+    return new Response(null, {
+      status: refused.has(form.token ?? "") ? 503 : answer,
     });
-    return new Response(null, { status: answer });
   }) as unknown as typeof fetch;
 });
 
@@ -318,9 +323,34 @@ describe("une personne retirée d'Escouade", () => {
 });
 
 describe("le connecteur retiré par un administrateur", () => {
-  test("Notion : le jeton de chaque personne est révoqué, avec le client lu avant qu'il ne soit retiré", async () => {
+  /**
+   * Gina est connectée au connecteur retiré, et le fournisseur refuse la révocation de son jeton.
+   * Le retrait va au bout quand même : le connecteur n'est plus là, Escouade ne détient plus le
+   * jeton, et le registre dit que la révocation a échoué. Les révocations des autres personnes ont
+   * abouti : l'échec de l'une n'arrête pas les autres.
+   */
+  async function expectRefusalDidNotBlock(serverId: string) {
+    expect(sentFor(serverId, ginaId)).toHaveLength(1);
+    expect(
+      await database
+        .select({ id: mcpServers.id })
+        .from(mcpServers)
+        .where(eq(mcpServers.id, serverId)),
+    ).toEqual([]);
+    expect(await liveVaultRowsOf(ginaId)).toEqual([]);
+    const [row] = await disconnectionsOf(ginaId, serverId);
+    expect(row).toMatchObject({
+      reason: "mcp_server_removed",
+      vendorRevocationRequested: false,
+      revocationFailure: "status_503",
+    });
+  }
+
+  test("Notion : le jeton de chaque personne est révoqué, avec le client lu avant qu'il ne soit retiré, et un refus ne bloque pas le retrait", async () => {
     await connect("notion", danId);
     await connect("notion", emmaId);
+    await connect("notion", ginaId);
+    refused.add(issued.get(`notion/${ginaId}`) ?? "");
 
     await store.removeServer("notion", ADMIN);
 
@@ -334,11 +364,14 @@ describe("le connecteur retiré par un administrateur", () => {
         vendorRevocationRequested: true,
       });
     }
+    await expectRefusalDidNotBlock("notion");
   });
 
-  test("Google Drive : le jeton de chaque personne est révoqué chez Google", async () => {
+  test("Google Drive : le jeton de chaque personne est révoqué chez Google, et un refus ne bloque pas le retrait", async () => {
     await connect("google-drive", danId);
     await connect("google-drive", emmaId);
+    await connect("google-drive", ginaId);
+    refused.add(issued.get(`google-drive/${ginaId}`) ?? "");
 
     await store.removeServer("google-drive", ADMIN);
 
@@ -353,6 +386,7 @@ describe("le connecteur retiré par un administrateur", () => {
         vendorRevocationRequested: true,
       });
     }
+    await expectRefusalDidNotBlock("google-drive");
   });
 });
 

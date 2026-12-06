@@ -348,6 +348,14 @@ const MUTANTS: Mutant[] = [
     to: "          ? null\n          : null;",
     suites: [REMOVAL_SUITE],
   },
+  {
+    name: "#341 : une révocation refusée arrête le retrait du connecteur",
+    group: "retrait",
+    file: SERVERS,
+    from: "          client: clientForRevocation,\n        });\n",
+    to: '          client: clientForRevocation,\n        });\n        if (revocation?.revocationFailure) throw new Error("révocation refusée");\n',
+    suites: [REMOVAL_SUITE],
+  },
   // #341, point 4 : l'affichage du registre.
   {
     name: "#341 : une déconnexion dont la révocation a échoué est dite « Autorisé »",
