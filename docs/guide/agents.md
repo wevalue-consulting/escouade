@@ -487,11 +487,14 @@ routine lancée sans vous ne l'ouvre pas.
   scanné (des images sans texte) reste illisible : demandez-en une version texte à l'expéditeur.
 - **Classer** : il déplace un message vers un autre de vos dossiers, jamais vers la corbeille ni
   vers une boîte d'envoi, et ne déplace pas vos brouillons.
-- **Dossiers au nom piégé** : un dossier dont le nom porte un caractère invisible ou une fin de
-  ligne (souvent un dossier partagé, ou créé par la règle d'un autre) vous est montré nettoyé, et le
-  collègue IA ne l'ouvre pas. Ouvrez-le vous-même dans votre messagerie.
+- **Dossiers au nom piégé** : un dossier dont le nom porte un caractère invisible, une tabulation
+  ou une fin de ligne (souvent un dossier partagé, ou créé par la règle d'un autre), ou dont le nom
+  passe 200 caractères, vous est montré nettoyé ou coupé, avec une mention, et le collègue IA ne
+  l'ouvre pas. Ouvrez-le vous-même dans votre messagerie.
 - **Brouillons** : il prépare un brouillon dans votre dossier des brouillons, pour des adresses de
-  votre organisation ; vous l'envoyez vous-même depuis votre messagerie.
+  votre organisation ; vous l'envoyez vous-même depuis votre messagerie. Ce dossier est celui que
+  votre messagerie déclare comme tel, sinon un dossier `Drafts` ou `Brouillons` à la racine de votre
+  boîte, jamais un dossier rangé sous un autre. S'il n'y en a pas, le collègue IA vous le dit.
 - **Envoyer** : seulement à des adresses de votre organisation, et seulement après votre
   validation, à chaque fois. La carte montre les destinataires, le sujet et le texte en entier ;
   **Autoriser une fois** ou **Refuser**. Vers une adresse extérieure, vous écrivez vous-même depuis

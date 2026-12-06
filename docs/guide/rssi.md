@@ -22,7 +22,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. Le service computer de l'image et le processus qui lit les PDF reçoivent aussi `DO_NOT_TRACK=1`, écrit en dur dans `docker/s6/s6-rc.d/computer/run` et dans `server/src/documents/pdf-text.ts`. |
 | Interface générative chargeant du code depuis un CDN public | **Fermée par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_GENERATIVE_UI=false` quand la variable est absente ou vide. Ouverte seulement par `OPENBOT_GENERATIVE_UI=true` ; toute autre valeur (`off`, `FALSE`, une faute de frappe) la laisse fermée. Une fois ouverte, le navigateur de la personne charge alors ce que le HTML généré demande. |
 | Catalogue des capacités de modèles (models.dev) | **Fermé par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_MODEL_CAPABILITIES_URL=off` quand la variable est absente ou vide. Ouvert seulement si l'exploitant y nomme une adresse (miroir interne, ou models.dev). |
-| Recherche web par SearXNG | **Fermée par défaut.** Ouverte par `SEARXNG_URL`, l'adresse interne du SearXNG que le déploiement héberge. Le serveur n'appelle que cette adresse, suivie de `/search` : ni l'adresse enregistrée en base, ni une redirection. Ce qui part : la requête, et au choix une langue et une période, dans le corps d'un `POST` ; aucune donnée sur la personne ni sur le collègue IA. La syntaxe de SearXNG dans la requête (`!moteur`, `!!bang`, `:langue`) est désarmée : les moteurs restent ceux que l'exploitant garde dans son `settings.yml` (`keep_only`), et SearXNG leur transmet la requête. Au plus 60 recherches par minute et par processus serveur (à plusieurs réplicas, une limite commune devant SearXNG). Une adresse mal écrite, ou celle des métadonnées du cloud, refuse le démarrage. Les résultats arrivent au collègue IA comme contenu non fiable, sans caractère invisible, et leurs adresses sans boucle locale, adresse privée, nom à un seul mot ni métadonnées du cloud (un nom interne à plusieurs mots ne se reconnaît pas) ; il lit les pages retenues avec son navigateur. Voir [Recherche sur le web public](../web-research.md). |
+| Recherche web par SearXNG | **Fermée par défaut.** Ouverte par `SEARXNG_URL`, l'adresse interne du SearXNG que le déploiement héberge. Le serveur n'appelle que cette adresse, suivie de `/search` : ni l'adresse enregistrée en base, ni une redirection. Ce qui part : la requête, et au choix une langue et une période, dans le corps d'un `POST` ; aucune donnée sur la personne ni sur le collègue IA. La syntaxe de SearXNG dans la requête (`!moteur`, `!!bang`, `:langue`) est désarmée : les moteurs restent ceux que l'exploitant garde dans son `settings.yml` (`keep_only`), et SearXNG leur transmet la requête. Au plus 60 recherches par minute et par processus serveur (à plusieurs réplicas, une limite commune devant SearXNG). Une adresse mal écrite, ou celle des métadonnées du cloud, refuse le démarrage. Les résultats arrivent au collègue IA comme contenu non fiable, nettoyés par la règle de tout ce que le modèle lit (voir [Les PDF joints](#les-pdf-joints), « Caractères invisibles »), et leurs adresses sans boucle locale, adresse privée, nom à un seul mot ni métadonnées du cloud (un nom interne à plusieurs mots ne se reconnaît pas) ; il lit les pages retenues avec son navigateur. Voir [Recherche sur le web public](../web-research.md). |
 | Barre d'adresse de l'écran Navigateur | Des mots qui ne sont pas une adresse deviennent une recherche dans le navigateur de la personne : sur le SearXNG du déploiement quand `SEARXNG_URL` est posée, sinon sur **Qwant** (France), jamais sur Google. Ce navigateur, sur un poste du cloud, ne sort que vers l'internet public et les adresses d'Escouade ; le nom de SearXNG, et les noms en dessous, sur son port seulement, s'y ajoutent quand elle est posée. La requête est alors dans l'adresse de la page de résultats : le journal d'accès de SearXNG doit être coupé. La barre du navigateur d'un collègue IA cherche toujours sur Qwant : SearXNG n'est servi qu'à la barre de la personne. SearXNG est refusé à un collègue IA sous toute politique réseau, par deux contrôles : sa navigation (adresse tapée ou lien suivi) refuse le nom de `SEARXNG_URL`, les noms en dessous et les noms internes qui commencent par le même mot (`searxng.<espace>.svc.cluster.local`), sans DNS ; le filtre réseau de son ordinateur refuse les mêmes noms et toute connexion dont une adresse résolue est celle de SearXNG, résolue par le poste à chaque connexion (`searxng.<espace>`, `*.nip.io`, *DNS rebinding* compris), même sous une règle de plage qui la contient ou sous `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (#112). Ce filtre voit tout ce qui sort du navigateur (redirection, image, script, formulaire, bouton, saisie compris) et les commandes du terminal qui passent par son proxy. Sa navigation refuse aussi un nom du réseau interne écrit tel quel (un seul mot comme `searxng`, `.local`, `.svc`, `.internal`, `.lan`, `.home.arpa`, `.localdomain`) sauf si une règle de domaine de sa politique le couvre. Derrière un proxy amont, qui se connecte après sa propre résolution, la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, sous `EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` : une commande du terminal, sans identité, et un collègue IA sans variable propre sortent par `EGRESS_PROXY_DEFAULT`, comme le navigateur de la personne, dont la barre n'ouvre alors plus SearXNG par ce proxy ; le Recorder n'y joint plus une Escouade à une adresse privée. Laisser ces adresses ouvertes au proxy les laisse joignables par lui à un collègue IA (voir [Recherche sur le web public](../web-research.md)). Reste ouverte une connexion directe du terminal (`curl --noproxy '*'`, socket brute), que le filtre ne voit pas : elle demande d'isoler l'ordinateur des collègues IA du réseau de SearXNG ou de leur retirer le terminal (`deny: intent == "run_command"`). Dans l'image tout-en-un, où l'ordinateur tourne dans le conteneur du serveur, sur le réseau de SearXNG, la voie retenue est le retrait du terminal, à poser avant `SEARXNG_URL` ; la configuration de déploiement de l'exploitant, hors de ce dépôt, le pose déjà. Voir [Recherche sur le web public](../web-research.md). |
 | Recherche web par Parallel, Exa ou Firecrawl | **Fermée par défaut.** Ces entrées du catalogue ne sont offertes (écran, ajout, édition personnelle au premier démarrage) que si l'exploitant les nomme dans `OPENBOT_WEB_RESEARCH_VENDORS`. Un connecteur de ces fournisseurs déjà présent dans la base (ajouté avant cette règle, ou par une édition personnelle) reste affiché, mais ses appels et la relecture de ses outils sont refusés tant que son fournisseur n'est pas nommé. Voir [Recherche sur le web public](../web-research.md). |
 | Appels aux modèles | Vers **Albert** (DINUM) ou vers l'instance que vous désignez dans `OPENAI_BASE_URL`. Aucun autre fournisseur n'est configuré. La liste des modèles (`/models`, au démarrage puis toutes les six heures, avec la clé) et la vérification du modèle au démarrage vont au même endpoint, **et seulement s'il est écrit**. **Limite connue** : avec une clé OpenAI posée (variable ou écran) et sans `OPENAI_BASE_URL`, les conversations, les titres, le choix du destinataire et le résumé d'un appel vocal partent encore vers `api.openai.com`, l'adresse par défaut de la bibliothèque. Le profil souverain écrit toujours `OPENAI_BASE_URL` ; le refus au démarrage est « À venir ». |
@@ -45,7 +45,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité, son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
 | Fichiers (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DRIVE_URL` et les deux `LASUITE_OIDC_*` requises (mêmes règles d'adresse que Docs) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Fichiers**). Puis, avec le compte de chaque personne, vers le fournisseur d'identité (jetons, révocation si écrite), l'API externe de Fichiers (`/external_api/v1.0`) et la route d'un fichier chez Fichiers (`/media/item/<id>/…`, l'adresse que Fichiers donne pour ce fichier, vérifiée avant l'appel) : le jeton ne part que là. Un dépôt envoie le contenu au stockage objet de Fichiers, à l'adresse pré-signée que Fichiers rend, **sans** le jeton, et seulement si elle est sur `LASUITE_DRIVE_STORAGE_URL` (même origine, chemin du seau) ; sans cette variable, le dépôt est fermé. Aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#fichiers-la-suite-numérique--le-compte-de-chaque-personne). |
 | Grist (composition `docker/grist/`, application Grist d'Escouade) | **Fermé par défaut côté Escouade.** L'application Grist n'appelle Grist que quand l'exploitant écrit `LASUITE_GRIST_URL`, `LASUITE_GRIST_API_KEY` et `LASUITE_GRIST_ORG` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec la clé du compte de service, vers l'API de Grist à cette adresse (`/api`), et nulle part ailleurs : aucune redirection n'est suivie. Ce qui part : identifiants de documents, de tables et de colonnes, filtres, valeurs écrites. Le serveur Grist appelle le fournisseur d'identité de `GRIST_OIDC_IDP_ISSUER` (découverte, jetons, profil). `REQUEST`, webhooks, télémétrie, vérification automatique des versions, liste de widgets et passage à l'édition complète sont coupés en dur (`tests/grist-compose.test.ts`). **Limites** : rien ne filtre ses sorties sur le réseau (réseau Docker `grist`, où le serveur d'Escouade est le seul autre conteneur) ; le bouton « Vérifier maintenant » du panneau d'administration envoie l'identifiant de l'installation et sa version à Grist Labs. Les formules n'ont pas de réseau, tant que leur bac à sable tient. La copie des sauvegardes part du conteneur `sauvegarde`, vers le S3 de `SAUVEGARDE_S3_BUCKET` s'il est écrit : chiffrée par age si `SAUVEGARDE_AGE_DESTINATAIRES` l'est, en clair sinon. Voir [Grist](#grist). |
-| Messagerie de l'organisation (IMAP et SMTP) | **Fermée par défaut.** Ouverte seulement quand l'exploitant écrit `MESSAGERIE_IMAP_URL`, `MESSAGERIE_SMTP_URL` et `MESSAGERIE_DOMAINES` (chiffrement exigé : TLS, ou STARTTLS obligatoire ; le clair seulement pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec l'accès de la personne de la session, vers ces deux serveurs, et nulle part ailleurs. L'accès de chaque agent (identifiant et mot de passe) est dans le coffre du déploiement, chiffré par `KEY_ENCRYPTION_KEY`, posé par l'exploitant (`server/scripts/messagerie-acces.ts`, sur l'entrée standard), jamais montré au modèle ni écrit au registre. Chaque envoi est soumis à l'agent à chaque fois (carte fermée), et refusé avant la carte si un destinataire est hors de `MESSAGERIE_DOMAINES` ou si son adresse route ailleurs (`%`, `!`) ; un brouillon suit la même règle ; ni transfert, ni copie cachée, ni pièce jointe envoyée ; rien n'est déplacé vers la corbeille ni vers une boîte d'envoi, et aucun brouillon n'est déplacé. Une pièce jointe reçue, PDF ou texte, est lue dans le conteneur et ne part nulle part, OCR compris, même ouvert (voir [Les PDF joints](#les-pdf-joints)). Une routine ou une responsabilité lancée sans l'agent n'ouvre pas sa boîte. Le registre garde le dossier, l'uid, le Message-ID, le nom d'une pièce jointe lue et les destinataires, jamais un sujet, un texte ni le contenu d'une pièce jointe. Ce qu'un expéditeur ou un tiers a pu écrire arrive au modèle et au registre sans caractère invisible, et chaque champ d'en-tête sur une seule ligne. Cela vaut pour le sujet, les noms et les adresses, le Message-ID (borné à 998 octets), le nom d'une pièce jointe et les noms de dossiers ; voir [Les PDF joints](#les-pdf-joints) (#298, #310). Vérifié contre une messagerie de test par `server/tests/messagerie.integration.test.ts`. Voir la [configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne). |
+| Messagerie de l'organisation (IMAP et SMTP) | **Fermée par défaut.** Ouverte seulement quand l'exploitant écrit `MESSAGERIE_IMAP_URL`, `MESSAGERIE_SMTP_URL` et `MESSAGERIE_DOMAINES` (chiffrement exigé : TLS, ou STARTTLS obligatoire ; le clair seulement pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec l'accès de la personne de la session, vers ces deux serveurs, et nulle part ailleurs. L'accès de chaque agent (identifiant et mot de passe) est dans le coffre du déploiement, chiffré par `KEY_ENCRYPTION_KEY`, posé par l'exploitant (`server/scripts/messagerie-acces.ts`, sur l'entrée standard), jamais montré au modèle ni écrit au registre. Chaque envoi est soumis à l'agent à chaque fois (carte fermée), et refusé avant la carte si un destinataire est hors de `MESSAGERIE_DOMAINES` ou si son adresse route ailleurs (`%`, `!`) ; un brouillon suit la même règle ; ni transfert, ni copie cachée, ni pièce jointe envoyée ; rien n'est déplacé vers la corbeille ni vers une boîte d'envoi, et aucun brouillon n'est déplacé. Une pièce jointe reçue, PDF ou texte, est lue dans le conteneur et ne part nulle part, OCR compris, même ouvert (voir [Les PDF joints](#les-pdf-joints)). Une routine ou une responsabilité lancée sans l'agent n'ouvre pas sa boîte. Le registre garde le dossier, l'uid, le Message-ID, le nom d'une pièce jointe lue et les destinataires, jamais un sujet, un texte ni le contenu d'une pièce jointe. Ce qu'un expéditeur ou un tiers a pu écrire arrive au modèle et au registre sans caractère invisible, et chaque champ d'en-tête sur une seule ligne. Cela vaut pour le sujet, les noms et les adresses (le nom entre guillemets, dans `search_mail` comme dans `read_mail`), le Message-ID (borné à 998 octets), le nom d'une pièce jointe et les noms de dossiers (bornés à 200 caractères) ; voir [Les PDF joints](#les-pdf-joints) (#298, #310, #335). Vérifié contre une messagerie de test par `server/tests/messagerie.integration.test.ts`. Voir la [configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne). |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. Ouvert, un courtier échappe aux garanties des connecteurs Microsoft 365 et Notion de cette page : il pourrait proposer Outlook avec envoi, ou Notion par un compte partagé. |
 | Notifications mobiles (Expo, `exp.host`) | **Fermées par défaut.** Ouvertes seulement par `OPENBOT_EXPO_PUSH=true` avec `EXPO_PROJECT_ID` ; le titre et le début du message partent alors chez Expo. L'application mobile n'est pas livrée par Escouade. |
 | Réception de mails par Amazon SES | **Fermée par défaut.** Ouverte seulement par `OPENBOT_INBOUND_EMAIL_DOMAIN` et `OPENBOT_INBOUND_EMAIL_SNS_TOPIC_ARNS` ; service d'Amazon Web Services, à laisser vide. |
@@ -306,7 +306,10 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   l'API externe (`media_auth`), réglage de l'exploitant de Fichiers décrit dans la configuration ; le
   jeton n'y va jamais au stockage objet. Un PDF est lu par le lecteur isolé, comme un PDF joint ; un
   fichier texte, son type et les noms arrivent au modèle sans caractère nul, invisible ni forçage de
-  direction (`cleanText`, comme un PDF ou une pièce jointe de la messagerie). Le
+  direction (`cleanText`, comme un PDF ou une pièce jointe de la messagerie). Un nom suit la règle
+  des champs d'une ligne de la messagerie et de Microsoft 365 (`surUneLigne`, #335) : toute fin de
+  ligne y devient une espace (NEL, U+2028 et U+2029 compris), et le trait d'union conditionnel et
+  les liants (ZWJ, ZWNJ) y restent. Le
   jeton Fichiers est révoqué chez le fournisseur d'identité dans les mêmes cas que celui de Docs.
 - **Lecture web après un contenu tiers** : une fois qu'une conversation a lu un courriel, une page ou
   un fichier reçu, toute action qui porte une adresse vers un site pas encore réellement lu dans
@@ -376,7 +379,9 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   entrée et rend une ligne JSON. Le serveur vérifie cette réponse contre les limites avant de s'en
   servir, et remplace par U+FFFD ce qui n'est pas du texte (demi-paires UTF-16 isolées, caractères
   de contrôle hors tabulation et fins de ligne) : la base refuserait les uns, et JSON écrirait les
-  autres sur six caractères chacun. Un processus qui ne se lance pas donne « n'a pas pu être lu »,
+  autres sur six caractères chacun. DEL (U+007F) et les contrôles C1 (U+0080 à U+009F) y passent
+  aussi depuis #335 : invisibles à l'écran, U+009B ouvre même une commande de terminal. NEL (U+0085)
+  reste, comme une fin de ligne. Un processus qui ne se lance pas donne « n'a pas pu être lu »,
   jamais une erreur du tour. Sous Linux, le processus se désigne au noyau comme le premier à tuer en
   cas de manque de mémoire.
 - **Des limites tenues par le serveur, pas par le processus qui lit** : 8 Mo par fichier, 20 secondes,
@@ -415,7 +420,9 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   (`<untrusted_data>`, `server/src/untrusted-content.ts`) : une balise de fermeture glissée dans le
   PDF est neutralisée. Les notes ajoutées par Escouade (pages non lues, texte coupé) sont hors de
   l'enveloppe. Le nom du fichier, hors de l'enveloppe lui aussi, est ramené à une ligne sans caractère
-  de contrôle : il vient du navigateur de la personne qui a joint le PDF.
+  de contrôle ni caractère invisible : il vient du navigateur de la personne qui a joint le PDF. Le
+  nom d'un fichier texte joint suit la même règle, et celui qu'une note donne à une pièce aussi
+  (#335 ; avant, le nom d'un fichier texte arrivait tel quel).
 - **Caractères invisibles** (#111). Le texte d'un PDF perd ses caractères de format invisibles
   (`\p{Cf}`) : étiquettes (U+E0000 à U+E007F), qui écrivent une consigne qu'aucun écran ne montre,
   marques, forçages et isolats de direction, qui font lire autre chose que ce qu'une personne voit,
@@ -424,16 +431,38 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   conditionnel et les liants (ZWJ, ZWNJ), dont certaines écritures ont besoin. Les demi-paires
   UTF-16 isolées deviennent U+FFFD avant ce retrait : retirer un caractère de format posé entre deux
   d'entre elles les recollerait sinon en une étiquette (vérifié par `server/tests/pdf-text.test.ts`,
-  sur un PDF construit pour cela). Le nom d'un fichier, joint ou lu dans OneDrive ou SharePoint, en
-  est nettoyé de même ; pour le nom d'une pièce jointe à une conversation, les demi-paires ne passent
-  pas encore par U+FFFD avant le retrait. Le nom d'une pièce jointe de courriel, lui, y passe (#295,
-  plus bas). Un courriel lu par la messagerie IMAP (`search_mail`, `read_mail`, `summarize_mail`)
-  est nettoyé par la même fonction, dans le même ordre, avant l'enveloppe des contenus non fiables :
+  sur un PDF construit pour cela). **Une seule règle** (#335) : le nom d'un fichier joint à une
+  conversation, les résultats de SearXNG, les noms et le texte d'un fichier de Fichiers, de OneDrive
+  ou de SharePoint, et ce que lit la messagerie sont nettoyés par la même fonction (`cleanText`),
+  dans le même ordre. Avant #335, trois règles vivaient à part (le nom d'une pièce jointe à une
+  conversation, SearXNG, les noms de Fichiers) : elles retiraient les caractères de format sans
+  rendre d'abord le texte bien formé, si bien que deux demi-paires autour de l'un d'eux s'y
+  recollaient en étiquette, et elles retiraient aussi les liants (une famille d'emoji, trois
+  personnes liées par des ZWJ, arrivait coupée en trois). Un courriel lu par la messagerie IMAP
+  (`search_mail`, `read_mail`, `summarize_mail`) est nettoyé par la même fonction, dans le même
+  ordre, avant l'enveloppe des contenus non fiables :
   son sujet, son corps, les noms et les adresses de l'expéditeur et des destinataires (#298). Un
   sujet ou un nom encodé en UTF-16 peut porter les deux demi-paires autour d'un U+FEFF : elles
   deviennent U+FFFD, sans étiquette recollée (vérifié contre le serveur IMAP de test par
   `server/tests/messagerie.integration.test.ts`). Le début d'un message que garde `summarize_mail`
   est coupé sans laisser de demi-paire.
+- **Sélecteurs de variante** (#335). Ils sont invisibles eux aussi (U+FE00 à U+FE0F, U+E0100 à
+  U+E01EF), et une suite de sélecteurs posée après un caractère peut porter un message entier, un
+  octet par sélecteur (« emoji smuggling ») : une consigne qu'aucun écran ne montre. Le nettoyage
+  n'en garde qu'un, juste après son caractère, et seulement celui dont une écriture a besoin : VS15
+  ou VS16 (U+FE0E, U+FE0F) après un caractère qui a une forme emoji (❤, 1, ©), ou un sélecteur
+  idéographique après un idéogramme (une variante de kanji d'un nom propre). Tous les autres
+  partent : la suite cachée, un sélecteur en tête ou isolé, VS1 à VS14 (une variante de glyphe
+  mathématique ou de compatibilité CJK se perd alors, pas le caractère). Un emoji ordinaire
+  (VS16, ZWJ, touches, drapeaux de pays) arrive intact. Ce qui reste : un sélecteur au plus par
+  caractère emoji ou par idéogramme, soit quelques bits par caractère au lieu d'un message entier
+  (vérifié par `server/tests/pdf-text.test.ts`, avec une consigne cachée après un emoji et après une
+  lettre).
+- **Drapeaux de subdivision.** Le drapeau de l'Écosse ou du pays de Galles est un drapeau noir
+  (🏴) suivi d'étiquettes (U+E0020 à U+E007F), celles-là mêmes qui peuvent écrire une consigne
+  invisible. Les étiquettes partent toutes, celles d'un drapeau comprises : ce drapeau arrive au
+  modèle comme un drapeau noir. C'est voulu : distinguer un drapeau d'une consigne demanderait de
+  lire les étiquettes, et un drapeau perdu ne change pas le sens d'un texte.
 - **Une ligne par champ, dans un courriel** (#310). Le nettoyage garde les fins de ligne, dont le
   corps d'un courriel a besoin. Dans les champs d'une ligne, chaque fin de ligne devient en plus une
   espace : CR, LF (CRLF compte pour une), NEL (U+0085), U+2028 et U+2029. Ces champs sont :
@@ -445,33 +474,52 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   Sans cela, un sujet encodé qui porte `Budget\r\nFrom: chef@…` écrivait une fausse ligne d'en-tête
   dans ce que le modèle lit, et un nom de dossier une fausse ligne de `list_folders`. Le corps garde
   ses lignes.
+  - **Le nom de l'expéditeur, dans `search_mail`**, est écrit entre guillemets, comme dans
+    `read_mail` (#335) : un nom qui imite une adresse (`"chef@ministere.fr" <pirate@ailleurs>`) se
+    lit comme un nom, et non comme l'expéditeur.
   - **Le Message-ID**, que l'expéditeur choisit librement, est nettoyé de même, puis borné à
     998 octets, la limite d'une ligne d'en-tête. Mal formé, il n'est pas refusé : il reste un
     identifiant utile. Mais il ne porte plus de consigne invisible, ni de long texte. Le modèle lit
     et le registre écrit le même.
   - **Les noms de dossiers** peuvent venir d'un tiers (un dossier partagé, une règle posée par un
     autre). Ils sont nettoyés de même dans `list_folders`, et pour le dossier des brouillons que
-    nomme `create_draft`, dans le résultat comme au registre. Le collègue IA n'ouvre plus un dossier
-    dont le nom change au nettoyage : le nom montré n'est pas son vrai nom, et un argument que le
-    nettoyage changerait est refusé, pour qu'il ne revienne ni au modèle ni au registre. Une mention
-    fixe, qui ne recopie rien du nom, le dit sur la ligne de ce dossier dans `list_folders` et dans
-    le résultat de `create_draft`. Le modèle le sait donc avant d'essayer, peut l'expliquer à la
-    personne, et distingue ce dossier d'un homonyme au nom propre (un « Archives » suivi
-    d'étiquettes, à côté du vrai). Le guide des agents le dit à la personne.
+    nomme `create_draft`, dans le résultat comme au registre, puis bornés à 200 caractères, comme
+    le Message-ID l'est à 998 octets (#335). Le collègue IA n'ouvre pas un dossier dont le nom porte
+    un caractère invisible, de contrôle (la tabulation et DEL compris) ou une fin de ligne, ou passe
+    200 caractères : un argument qui porterait ce nom est refusé, pour qu'il ne revienne ni au
+    modèle ni au registre, et le nom montré peut ne pas être le vrai. Une mention fixe, qui ne
+    recopie rien du nom, le dit sur la ligne de chacun de ces dossiers dans `list_folders` et dans
+    le résultat de `create_draft`, et sur eux seuls : la mention et le refus suivent une seule règle
+    (#335 ; avant, un nom à tabulation ou trop long ne s'ouvrait pas, sans mention). Le modèle le
+    sait donc avant d'essayer, peut l'expliquer à la personne, et distingue ce dossier d'un homonyme
+    au nom propre (un « Archives » suivi d'étiquettes, à côté du vrai). Le guide des agents le dit
+    à la personne.
+  - **Le rôle d'un dossier** que montre `list_folders` (Drafts, Sent, Trash…) est celui que le
+    serveur déclare (SPECIAL-USE ou XLIST), et Inbox pour INBOX, que le protocole nomme ainsi
+    (#335). Plus celui qu'imapflow devine par le nom quand le serveur ne déclare rien : un dossier
+    `drafts` paraissait celui des brouillons, alors que `create_draft` n'y écrivait pas.
   - **Le dossier où `create_draft` écrit** est celui que le serveur déclare `\Drafts`. Sinon, par
-    repli, c'est un dossier dont le dernier niveau s'appelle exactement `Drafts` ou `Brouillons`, nom
-    brut. Ni le rôle qu'imapflow devine par le nom, ni un nom rapproché ne comptent : tous deux ôtent
-    les espaces de bord, et un dossier tiers `Brouillons` suivi d'un caractère invisible ou d'une
-    espace aurait été pris pour celui des brouillons. Un brouillon ne peut donc pas être écrit dans
-    un tel dossier. Pour refuser de déplacer un message hors des brouillons, `move_mail` garde la
+    repli, c'est un dossier du premier niveau de la boîte qui s'appelle exactement `Drafts` ou
+    `Brouillons`, nom brut. Le premier niveau est la racine de l'espace personnel que le serveur
+    annonce (NAMESPACE) : `Drafts` d'ordinaire, `INBOX.Drafts` sous Courier-IMAP. Un dossier rangé
+    sous un autre (`Partagé/Brouillons`), qu'un tiers a pu créer ou partager, n'est jamais pris
+    (#335). Ni le rôle qu'imapflow devine par le nom, ni un nom rapproché ne comptent : tous deux
+    ôtent les espaces de bord, et un dossier tiers `Brouillons` suivi d'un caractère invisible ou
+    d'une espace aurait été pris pour celui des brouillons. Un brouillon ne peut donc pas être écrit
+    dans un tel dossier. Sans dossier des brouillons, `create_draft` le dit : aucun dossier déclaré
+    `\Drafts` par le serveur, aucun dossier du premier niveau nommé exactement `Drafts` ou
+    `Brouillons`. Pour refuser de déplacer un message hors des brouillons, `move_mail` garde la
     règle large : y refuser un dossier de plus est le côté sûr.
-  - **Le nom d'une pièce jointe** suit la même règle, puis une de plus pour un nom de fichier : les
-    autres caractères de contrôle et les suites d'espaces deviennent une espace, et le nom est borné
-    à 200 caractères. Un même texte se lit donc de même dans un sujet et dans un nom de pièce.
+  - **Le nom d'une pièce jointe** suit la même règle, puis une de plus pour un nom de fichier : la
+    tabulation et les suites d'espaces deviennent une espace, et le nom est borné à 200 caractères.
+    Un même texte se lit donc de même dans un sujet et dans un nom de pièce : DEL et C1 y deviennent
+    U+FFFD comme ailleurs depuis #335, au lieu d'une espace.
 
   Vérifié contre le serveur IMAP de test, avec un courriel piégé pour chaque cas (dossier `EnTetes`
   de `server/tests/support/messagerie-de-test.ts`), un dossier au nom piégé et un dossier des
-  brouillons au nom piégé.
+  brouillons au nom piégé ; et, pour #335, sur des messageries de test à part : un expéditeur dont
+  le nom imite une adresse, un dossier `drafts` non déclaré, un `Partagé/Brouillons`, et des
+  dossiers à tabulation, à DEL et de plus de 200 caractères.
 - **Stockage.** Le PDF est gardé tel quel dans la base, comme les images, et resservi en
   téléchargement (`Content-Disposition: attachment`), jamais affiché dans la page. Son texte n'est
   pas écrit en base : il est gardé en mémoire (32 millions de caractères et 1 024 PDF au plus, de

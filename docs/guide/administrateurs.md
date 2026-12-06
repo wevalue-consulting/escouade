@@ -1617,10 +1617,16 @@ marque pas le message comme lu. Ce que l'expéditeur a écrit (sujet, texte, nom
 l'expéditeur et des destinataires, Message-ID, noms des pièces jointes) arrive au modèle dans
 l'enveloppe des contenus extérieurs, sans les caractères invisibles qui peuvent y cacher une
 consigne, comme le texte d'un PDF (#298). Chaque champ d'en-tête et chaque nom de dossier y tient
-sur une ligne, et le Message-ID est borné à 998 octets (#310). Un dossier dont le nom porte un
-caractère invisible ou une fin de ligne est montré nettoyé, avec une mention qui dit que le collègue
-IA ne l'ouvre pas : l'agent l'ouvre lui-même dans sa messagerie. Le dossier des brouillons est celui
-que le serveur déclare `\Drafts`, sinon un dossier nommé exactement `Drafts` ou `Brouillons`.
+sur une ligne, le Message-ID est borné à 998 octets (#310) et un nom de dossier à 200 caractères
+(#335). Un dossier dont le nom porte un caractère invisible, de contrôle (une tabulation) ou une fin
+de ligne, ou passe 200 caractères, est montré nettoyé ou coupé, avec une mention qui dit que le
+collègue IA ne l'ouvre pas : l'agent l'ouvre lui-même dans sa messagerie. Le rôle d'un dossier
+(Drafts, Sent, Trash…) n'est montré que si le serveur le déclare (SPECIAL-USE ou XLIST). Le dossier
+des brouillons est celui que le serveur déclare `\Drafts`, sinon un dossier du premier niveau nommé
+exactement `Drafts` ou `Brouillons` (à la racine de l'espace personnel : `INBOX.Drafts` sous
+Courier-IMAP), jamais un dossier rangé sous un autre (#335). Une messagerie qui range ses brouillons
+plus bas sans déclarer `\Drafts` n'a donc pas de brouillons pour le collègue IA : déclarez-le
+(SPECIAL-USE, RFC 6154).
 
 **Les pièces jointes reçues, lues sur place.** Le collègue IA lit le texte d'une pièce jointe PDF ou
 texte, une à la fois. Lire est une lecture, sans carte de validation : il peut le faire de lui-même,
