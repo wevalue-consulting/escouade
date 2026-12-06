@@ -765,14 +765,23 @@ describe.skipIf(!asked)("a person's keys on a Bot's live screen", () => {
       (await call("/navigate", { body: { url: `${origin}/keys` }, botId }))
         .status,
     ).toBe(200);
+    /*
+     * Escouade (#393) : la demande et la prise du volant sont vérifiées. Sans le volant, l'ordinateur
+     * refuse chaque touche, et le test ne le disait pas.
+     */
     const asked = await call<ComputerControlState>("/control/request", {
       body: { reason: "I want to take control of the browser." },
       botId,
     });
-    await call("/control/take", {
-      body: { requestId: asked.json.request?.id, by: "user-1" },
-      botId,
-    });
+    const requestId = answered("/control/request", asked).request?.id;
+    if (!requestId) throw new Error("The request was not raised.");
+    answered(
+      "/control/take",
+      await call("/control/take", {
+        body: { requestId, by: "user-1" },
+        botId,
+      }),
+    );
     const socket = new WebSocket(
       `${computer.base.replace("http:", "ws:")}/stream?bot=${botId}&token=${TOKEN}`,
     );
@@ -808,12 +817,17 @@ describe.skipIf(!asked)("a person's keys on a Bot's live screen", () => {
         if (title.split(" ").length >= expected.split(" ").length) break;
         await Bun.sleep(50);
       }
-      expect(title).toBe(expected);
-      expect(errors).toEqual([]);
+      /*
+       * Escouade (#393) : le titre et les refus ensemble. Le seul échec vu en CI ne disait que le
+       * titre, « none » : aucune touche n'avait atteint la page. Une touche refusée par l'ordinateur
+       * (écran encore en démarrage, volant pas pris, écran perdu) et une touche perdue après lui
+       * donnent ce même titre ; seuls les refus les distinguent, et ils n'étaient lus qu'après.
+       */
+      expect({ title, errors }).toEqual({ title: expected, errors: [] });
     } finally {
       socket.close();
       await call("/control/release", {
-        body: { requestId: asked.json.request?.id },
+        body: { requestId },
         botId,
       });
     }
