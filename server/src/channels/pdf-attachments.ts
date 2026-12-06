@@ -106,8 +106,10 @@ export function installPdfOcr(ocr: PdfOcr): () => void {
 
 /**
  * Le texte d'un PDF joint, lu sur place (#40), ou par OCR (#108) s'il est scanné et que l'OCR est
- * posé. SEUL LE CAS « SCANNÉ » VA À L'OCR : un PDF qui a du texte, même une page, est lu sur place
- * et ne sort jamais ; un PDF chiffré, protégé, endommagé ou trop gros est refusé sans appel. La
+ * posé. SEUL LE CAS « SCANNÉ » AVEC UN NOMBRE DE PAGES VA À L'OCR, et la lecture sur place ne le
+ * donne que si elle a lu chaque page, sans erreur (300 au plus). Un PDF qui a du texte, même une
+ * page, est lu sur place et ne sort jamais ; un PDF plus long, ou dont une page ne se lit pas, reste
+ * refusé comme scanné ; un PDF chiffré, protégé, endommagé ou trop gros est refusé sans appel. La
  * lecture sur place passe d'abord, dans tous les cas : c'est elle, isolée, qui dit ce qu'est le PDF.
  *
  * Le même chemin à l'envoi (`attachments.ts`) et à la relecture d'un tour ({@link pdfTextFor}).

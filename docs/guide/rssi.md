@@ -29,7 +29,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Titres de conversation, choix du destinataire | Un appel au **modèle configuré** par conversation pour son titre, et un pour choisir le collègue IA d'un message non adressé (`ROUTER_MODEL`, ou le modèle des collègues IA derrière `OPENAI_BASE_URL`). Même endpoint, même clé que les conversations. |
 | Apprentissage d'Escouade (compétences proposées à chacun) | **Fermé par défaut, pour chaque personne.** Une personne qui l'active envoie le texte de ses conversations privées terminées au **modèle configuré**, même endpoint et même clé que les conversations, et à aucune autre adresse. `APPRENTISSAGE=coupe` le ferme pour toute l'instance. Vérifié dans le serveur complet par `server/tests/egress-apprentissage.integration.test.ts`. Voir [L'apprentissage automatique](#lapprentissage-automatique). |
 | Dictée par le serveur | Vers l'endpoint écrit dans `TRANSCRIPTION_BASE_URL` (Albert dans le profil souverain), seulement avec les quatre variables `TRANSCRIPTION_*`. Posées, elles l'emportent sur la dictée du navigateur. |
-| OCR des PDF scannés | **Fermé par défaut.** Aucune des quatre variables `OCR_*` : aucun appel, et un PDF scanné est refusé. Posées, un PDF joint dont la lecture sur place n'a trouvé **aucune** page de texte part **entier** vers `OCR_BASE_URL` suivie de `/ocr` (`https://api.eu.mistral.ai/v1/ocr` dans l'exemple), avec la clé dédiée `OCR_API_KEY`. Jamais pour un PDF qui a du texte. Détail, et ce que Mistral ne documente pas : [Les PDF joints](#les-pdf-joints). |
+| OCR des PDF scannés | **Fermé par défaut.** Aucune des quatre variables `OCR_*` : aucun appel, et un PDF scanné est refusé. Posées, un PDF joint de 300 pages au plus, dont la lecture sur place a lu **chaque** page sans y trouver de texte, part **entier** vers `OCR_BASE_URL` suivie de `/ocr` (`https://api.eu.mistral.ai/v1/ocr` dans l'exemple), avec la clé dédiée `OCR_API_KEY`. Jamais pour un PDF qui a du texte, ni pour un PDF de plus de 300 pages. Un refus 401 ou 403 du service arrête l'OCR jusqu'au redémarrage ; seul le retrait des variables l'arrête avant tout envoi. Détail, et ce que Mistral ne documente pas : [Les PDF joints](#les-pdf-joints). |
 | Dictée du navigateur (Web Speech API) | **Fermée par défaut.** Sans `TRANSCRIPTION_*`, le composeur peut dicter avec la reconnaissance vocale du navigateur ; sans précaution, Chrome envoie alors la voix au service de reconnaissance de son éditeur. `server/src/sovereign-defaults.ts` écrit `OPENBOT_BROWSER_DICTATION=false` quand la variable est absente ou vide : le serveur l'annonce au navigateur (`browserDictation` sur `/api/capabilities`), et le composeur n'affiche aucun micro, ni dans un navigateur ni dans la fenêtre OpenBot Desktop. Un serveur qui ne l'annonce pas, ou qu'on n'a pas pu lire, vaut coupé. Seules `true` et `false` sont admises ; toute autre valeur refuse le démarrage. Ouverte par `OPENBOT_BROWSER_DICTATION=true`, la reconnaissance ne se fait que sur l'appareil : chaque reconnaissance pose `processLocally`, et le micro n'apparaît que dans un navigateur qui sait garder la parole sur l'appareil pour la langue de la personne. Escouade le demande au navigateur, pas à son nom ; aujourd'hui, cela revient à Chrome de bureau 139 ou plus sous Windows, macOS et Linux, et à Firefox de bureau 160 ou plus, d'après les notes de version de Firefox (ni Safari, ni Edge, dont le modèle local est encore en préversion derrière un drapeau). Une langue absente de l'appareil fait échouer la dictée au lieu de l'envoyer ailleurs. Ce qui sort alors : au premier clic, le navigateur télécharge auprès de son éditeur le modèle de la langue (pour Chrome, environ 60 Mo par langue, d'après l'éditeur de la spécification sur le fil « Intent to Ship » de Chrome). La garantie « sur l'appareil » est celle que la spécification impose au navigateur ; le déploiement ne peut pas l'observer. Vérifié par `app/tests/dictee-navigateur.test.tsx`, `server/tests/sovereign-defaults.test.ts` et les mutants de `server/scripts/mutants-dictee-navigateur.ts`. **Hors de ce réglage** : la narration des enregistrements (écran Navigateur, extension Recorder) utilise la même reconnaissance du navigateur, toujours sur l'appareil seulement (`processLocally`). Au clic qui l'allume, elle fait aussi télécharger le modèle de la langue auprès de l'éditeur du navigateur. `OPENBOT_BROWSER_DICTATION` ne la coupe pas. |
 | Identité | Vers **ProConnect** (DINUM) dans le profil souverain (`PROCONNECT_*`). Les autres fournisseurs ne sortent que si leurs variables sont posées : Microsoft Entra (`MICROSOFT_OAUTH_*`) vers `login.microsoftonline.com`, et `graph.microsoft.com` pour la photo de profil à chaque connexion (bibliothèque better-auth) ; Google (`GOOGLE_OAUTH_*`) ; Okta (`OKTA_OAUTH_*`) ; GitHub (`GITHUB_APP_*`, liaison d'un compte). |
 | Voix en direct | **Fermée par défaut** : aucune variable `VOICE_*`, aucun appel. `VOICE_PROVIDER=openai-realtime` exige l'adresse écrite dans `VOICE_BASE_URL` (le serveur refuse de démarrer sans elle ; `OPENAI_BASE_URL` ne sert pas de repli). `VOICE_PROVIDER=xai-realtime` nomme xAI (`api.x.ai`) : le serveur y demande un secret éphémère avec la clé `VOICE_API_KEY`, puis le navigateur s'y connecte lui-même avec ce secret. |
@@ -221,10 +221,13 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   d'accès du tour.
 - **OCR des PDF scannés (#108) : coupé par défaut.** Sans les quatre variables `OCR_*`, un PDF qui
   ne contient que des images est refusé, avec la même phrase qu'avant, et rien ne part. Posées :
-  - **Quand.** Seulement pour un PDF que la lecture sur place a dit sans aucune page de texte. Un PDF
-    qui a du texte, même sur une page, ne part jamais ; un PDF chiffré, protégé, endommagé, trop
-    gros ou trop long à lire non plus : il garde son refus. La lecture sur place passe toujours
-    d'abord, et c'est elle qui décide.
+  - **Quand.** Seulement pour un PDF dont la lecture sur place a lu chaque page, sans erreur, sans y
+    trouver de texte. Un PDF qui a du texte, même sur une page, ne part jamais. Un PDF de plus de
+    300 pages non plus : la lecture sur place n'en lit que les 300 premières, et ne peut pas dire que
+    la suite n'a pas de texte. Il en va de même d'un PDF dont une page ne se lit pas. Ces deux-là
+    sont refusés avec la phrase d'un PDF scanné sans OCR. Un PDF chiffré, protégé, endommagé, trop
+    gros ou trop long à lire garde son refus. La lecture sur place passe toujours d'abord, et c'est
+    elle qui décide.
   - **Ce qui part.** Le PDF **entier** (8 Mo au plus, environ 10,7 Mo une fois en base64), dans le
     corps d'un `POST` vers `OCR_BASE_URL` suivie de `/ocr`, avec la clé `OCR_API_KEY`, dédiée :
     `OPENAI_API_KEY` n'est jamais reprise. Rien n'est téléversé avant : l'API Files de Mistral
@@ -239,16 +242,34 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
     que son texte n'est plus en mémoire : après un redémarrage du serveur, quand le cache l'a
     écarté (au-delà de 1 024 PDF ou 32 millions de caractères), et sur chaque réplica du serveur qui
     ne l'a pas encore lu.
+
+    Il repart aussi après un échec, car seule une lecture réussie est gardée. Quand l'OCR échoue
+    (erreur du service, 429, délai, file pleine), chaque tour suivant qui relit le PDF le renvoie
+    entier, dans la limite de huit PDF relus par tour (`MAX_PDF_REREADS_PER_RUN`).
+
+    Un 401 ou un 403 du service (clé révoquée ou refusée) arrête l'OCR sur ce serveur jusqu'à son
+    redémarrage. Plus rien ne part, pas même un appel déjà en file, et un PDF scanné reçoit la phrase
+    de l'OCR coupé ; le journal le dit une fois (`pdf-ocr-stopped`, avec l'état). Mais ce refus
+    arrive après l'envoi. Une clé révoquée laisse donc partir encore un document par serveur, ou
+    deux s'ils partaient ensemble, puis un de plus à chaque redémarrage. `/api/capabilities`
+    continue d'annoncer `pdfOcr`. **Seul le retrait des variables `OCR_*`**, au redémarrage, arrête
+    le flux avant tout envoi.
   - **Limites.** 30 pages traitées, 120 000 caractères rendus avec la note de coupe des autres PDF,
     60 secondes depuis la mise en file, réponse lue jusqu'à 8 Mo, deux appels à la fois et huit en
     attente. Comme la lecture sur place, une voie par personne : ses PDF passent l'un après l'autre,
     huit au plus en cours ou en attente, et elle ne remplit pas seule la file. Au-delà :
     « réessayez ».
+
+    Limite connue : la requête d'envoi reste ouverte 90 secondes, mais ce délai ne compte pas
+    l'attente dans la file de la lecture sur place. Sous charge, un document peut donc partir chez
+    le fournisseur, et lui être facturé, alors que la personne a déjà reçu une erreur. Si elle
+    réessaie, il repart.
   - **Ce qui revient.** Le texte est nettoyé comme celui des autres PDF (caractères de contrôle
     remplacés) et remis au modèle dans l'enveloppe des contenus non fiables : c'est le texte d'un
     document qu'on n'a pas écrit, lu par un service tiers. Les images ne sont pas demandées.
   - **Journal.** Un échec ne journalise que l'état HTTP ou sa cause (`request`, `timeout`, `size`,
-    `shape`…), jamais le corps de la réponse, qui pourrait citer le document.
+    `shape`…), jamais le corps de la réponse, qui pourrait citer le document. L'arrêt après un 401
+    ou un 403 est journalisé à part, une fois (`pdf-ocr-stopped`).
   - **Chez Mistral (documentation lue le 2026-12-06).** `/v1/ocr` figure parmi les points d'accès
     couverts par la « rétention zéro » (*Zero Data Retention*). Elle est accordée **sur demande**, en
     paiement à l'usage, et Mistral peut la refuser. La page ne dit pas si elle vaut sur l'adresse

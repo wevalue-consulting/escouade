@@ -500,11 +500,20 @@ OCR_API_KEY=<une clé dédiée>
 ```
 
 **Le document entier part alors chez Mistral**, à l'adresse écrite (`https://api.eu.mistral.ai/v1/ocr`
-ici), pour chaque PDF joint sans aucune page de texte. Un PDF qui a du texte, même sur une seule
-page, est toujours lu sur le serveur et ne part pas. Décidez-le avec votre RSSI : ce qui part, quand
+ici), pour chaque PDF joint de 300 pages au plus dont aucune page n'a de texte. Un PDF qui a du texte,
+même sur une seule page, est toujours lu sur le serveur et ne part pas. Un PDF de plus de 300 pages
+ne part pas non plus : le serveur n'en lit que les 300 premières, et ne peut pas savoir si la suite a
+du texte. Décidez-le avec votre RSSI : ce qui part, quand
 il repart, et ce que la documentation de Mistral ne dit pas sont dans le [guide du RSSI](rssi.md#les-pdf-joints).
 
-- Une clé à part, que vous pouvez révoquer seule : `OPENAI_API_KEY` n'est jamais reprise.
+- Une clé à part : `OPENAI_API_KEY` n'est jamais reprise.
+- **Pour arrêter l'OCR, retirez les quatre variables et redémarrez.** C'est le seul moyen d'arrêter
+  le flux avant tout envoi. Révoquer la clé ne suffit pas tout à fait : le refus (401) revient
+  après l'envoi du document. Le serveur s'arrête alors de lui-même jusqu'à son redémarrage (journal :
+  `pdf-ocr-stopped`), mais il a déjà envoyé un document, ou deux s'ils partaient ensemble, et en
+  enverra un de plus à chaque redémarrage.
+- Un échec de l'OCR (erreur du service, délai, file pleine) n'est pas gardé : chaque tour suivant
+  qui relit ce PDF le renvoie à l'OCR, huit PDF au plus par tour.
 - Les quatre ensemble, ou aucune : une partie seulement empêche le démarrage, en nommant ce qui
   manque. L'adresse doit être en HTTPS.
 - L'envoi d'un PDF dure alors un peu plus : la tuile du fichier dit « Envoi et lecture… ». L'OCR

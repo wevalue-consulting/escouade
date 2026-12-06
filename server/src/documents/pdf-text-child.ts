@@ -56,8 +56,11 @@ type ChildResult =
       truncated: false | "pages" | "characters";
     }
   | { ok: false; reason: "encrypted" | "protected" | "malformed" }
-  /** Escouade (#108) : le nombre de pages, pour que l'OCR, s'il est posé, n'en demande pas plus. */
-  | { ok: false; reason: "scanned"; pages: number };
+  /**
+   * Escouade (#108) : le nombre de pages, pour que l'OCR, s'il est posé, n'en demande pas plus. Donné
+   * seulement si chaque page a été lue, sans erreur : c'est lui qui ouvre l'OCR.
+   */
+  | { ok: false; reason: "scanned"; pages?: number };
 
 async function volunteerForTheOomKiller(): Promise<void> {
   if (process.platform !== "linux") return;

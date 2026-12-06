@@ -610,10 +610,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     n'est pas dans ce dépôt, et la règle n'a été essayée ni dans Slack ni dans Teams.
 - **PDF joints : un PDF scanné peut être lu par OCR** (#108, suite de #40). Coupé par défaut : sans
   les quatre variables `OCR_*`, un PDF qui ne contient que des images est refusé comme avant.
-  - Posées, un PDF dont la lecture sur place n'a trouvé aucune page de texte part entier vers
-    `<OCR_BASE_URL>/ocr` (Mistral, `mistral-ocr-4-1`), en `data:` base64, avec une clé dédiée.
-    Jamais un PDF qui a du texte, même sur une page, ni un PDF chiffré, protégé ou endommagé
-    (`server/src/channels/pdf-attachments.ts`, `readAttachedPdf`).
+  - Posées, un PDF de 300 pages au plus, dont la lecture sur place a lu chaque page, sans erreur,
+    sans trouver de texte, part entier vers `<OCR_BASE_URL>/ocr` (Mistral, `mistral-ocr-4-1`), en
+    `data:` base64, avec une clé dédiée. Jamais un PDF qui a du texte, même sur une page, ni un PDF
+    de plus de 300 pages ou dont une page ne se lit pas, ni un PDF chiffré, protégé ou endommagé
+    (`server/src/channels/pdf-attachments.ts`, `readAttachedPdf`, et `pdf-text-child.ts`).
+  - Un refus 401 ou 403 du service arrête l'OCR jusqu'au redémarrage : plus rien ne part, pas même
+    un appel déjà en file, et un PDF scanné reçoit la phrase de l'OCR coupé (`pdf-ocr-stopped` au
+    journal). Seul le retrait des variables arrête le flux avant tout envoi.
   - Garde-fous (`server/src/documents/pdf-ocr.ts`) : 8 Mo, 30 pages traitées, 120 000 caractères,
     60 s depuis la mise en file, réponse lue jusqu'à 8 Mo, deux appels à la fois et huit en
     attente, une voie par personne comme pour la lecture sur place, aucune redirection suivie,
@@ -623,8 +627,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     l'OCR est posé. `/api/capabilities` annonce `pdfOcr`, et la tuile d'un PDF en cours d'envoi dit
     alors « Envoi et lecture… ».
   - Deux nouveaux refus : l'OCR n'a pas abouti (502), ou n'a trouvé aucun texte (422).
-  - Limite : le texte lu n'est gardé qu'en mémoire. Après un redémarrage, ou sur un autre réplica,
-    le premier tour qui relit le PDF le renvoie à l'OCR.
+  - Limites : le texte lu n'est gardé qu'en mémoire. Après un redémarrage, ou sur un autre réplica,
+    le premier tour qui relit le PDF le renvoie à l'OCR ; après un échec, chaque tour qui le relit
+    aussi. Les 90 s ne comptent pas l'attente dans la file de la lecture sur place : sous charge, un
+    document peut partir alors que la personne a déjà reçu une erreur.
   - Non vérifié contre le vrai service, faute de clé : la forme de la réponse, la base de `index`,
     la disponibilité de `/v1/ocr` sur l'adresse européenne, la taille maximale, le prix et la
     rétention de Mistral (voir le guide du RSSI).

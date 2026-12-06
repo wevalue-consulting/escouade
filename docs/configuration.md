@@ -197,7 +197,8 @@ chargé avant lui.
 
 **Coupé par défaut.** Sans ces variables, un PDF joint qui ne contient que des images est refusé
 (#40) et rien ne part. Posées, ce PDF part **entier** chez le fournisseur, qui en rend le texte
-(#108). Un PDF qui a du texte, même sur une seule page, est toujours lu sur place.
+(#108). Un PDF qui a du texte, même sur une seule page, est toujours lu sur place. Un PDF de plus
+de 300 pages ne part pas : la lecture sur place n'en lit que les 300 premières.
 
 | Variable | Signification |
 |---|---|
@@ -212,6 +213,10 @@ la variable. Limites : 8 Mo par PDF, 30 pages traitées (les premières), 120 00
 personne l'un après l'autre (huit au plus). Aucune redirection
 n'est suivie. Pendant l'envoi d'une pièce jointe, le serveur garde la requête ouverte 90 secondes au
 lieu de 10, pour laisser à l'OCR le temps de répondre.
+
+Un refus 401 ou 403 du service arrête l'OCR jusqu'au redémarrage du serveur (journal :
+`pdf-ocr-stopped`). Seul le retrait des variables arrête le flux avant tout envoi : avec une clé
+révoquée, le document part avant que le refus revienne.
 
 Ce qui part, et ce que la documentation de Mistral ne dit pas : [guide du RSSI](guide/rssi.md#les-pdf-joints).
 

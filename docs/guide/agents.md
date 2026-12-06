@@ -133,7 +133,9 @@ images (OCR) : le PDF entier est confié au service d'OCR choisi par votre admin
 rend le texte. La tuile du fichier dit « Envoi et lecture… » : l'envoi peut prendre jusqu'à une
 minute. Seules les 30 premières pages sont lues, et 120 000 caractères au plus. Si la lecture
 n'aboutit pas, ou ne trouve aucun texte, le PDF est refusé avec une phrase qui le dit. Un PDF qui a
-du texte, même sur une seule page, est toujours lu sur le serveur, sans OCR.
+du texte, même sur une seule page, est toujours lu sur le serveur, sans OCR. Un PDF de plus de
+300 pages n'est pas confié à l'OCR : s'il ne contient que des images sur ses 300 premières pages, il
+est refusé comme un PDF scanné.
 
 Un fichier est reconnu à son contenu, pas à son nom. Une image renommée en `.pdf` est lue comme une
 image ; tout autre fichier renommé en `.pdf`, un fichier texte compris, est refusé (« n'est pas un
