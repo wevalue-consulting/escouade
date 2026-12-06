@@ -76,7 +76,7 @@ et poser un budget ».
 | `TENANT_PACKAGE_DIR` | `../examples/service-public` | Dossier du paquet de configuration, relatif à `server/`. `examples/fintech` reste l'exemple d'origine d'OpenBot. |
 | `MCP_ALLOWED_HOSTS` | non défini | Serveurs MCP internes admis (`hôte` ou `hôte:port`, séparés par des virgules). Non défini : seuls les serveurs MCP publics en https sont admis. Pour ces hôtes, le http est accepté. Voir [`docker/mcp/`](../docker/mcp/README.md). |
 | `OPENBOT_WEB_RESEARCH_VENDORS` | non défini (fermé) | Fournisseurs de recherche sur le web public offerts dans les connecteurs : `parallel`, `exa`, `firecrawl`, séparés par des virgules. Non défini : aucun. Services hors de l'Union européenne ; voir [Recherche sur le web public](web-research.md). |
-| `SEARXNG_URL` | non défini (fermé) | Adresse interne du SearXNG du déploiement, par exemple `http://searxng:8080`. Ouvre l'entrée SearXNG des connecteurs (recherche sur le web public) et la sert à la barre d'adresse de l'écran Navigateur, dont la politique réseau admet alors le nom de SearXNG, et les noms en dessous, sur son port seulement (une adresse IP : elle seule, sur ce port). La navigation d'un collègue IA refuse toujours ce nom, les noms en dessous et les noms internes qui commencent par le même mot : donnez à SearXNG un nom et un port à lui seul. Refusée au démarrage : autre protocole que http(s), identifiant, `?` ou `#`, adresse de métadonnées du cloud. Voir [Recherche sur le web public](web-research.md). |
+| `SEARXNG_URL` | non défini (fermé) | Adresse interne du SearXNG du déploiement, par exemple `http://searxng:8080`. Ouvre l'entrée SearXNG des connecteurs (recherche sur le web public) et la sert à la barre d'adresse de l'écran Navigateur, dont la politique réseau admet alors le nom de SearXNG, et les noms en dessous, sur son port seulement (une adresse IP : elle seule, sur ce port). La navigation d'un collègue IA refuse toujours ce nom, les noms en dessous et les noms internes qui commencent par le même mot ; le filtre de son poste refuse aussi ces noms et l'adresse de SearXNG, sur tout port, quel que soit le nom qui s'y résout (#112) : donnez à SearXNG un nom, une adresse et un port à lui seul. Refusée au démarrage : autre protocole que http(s), identifiant, `?` ou `#`, adresse de métadonnées du cloud. Voir [Recherche sur le web public](web-research.md). |
 | `OPENBOT_EXPO_PUSH` | non défini (fermé) | Notifications vers l'application mobile, par le service d'Expo (`exp.host`, États-Unis). `EXPO_PROJECT_ID` ne suffit pas : seule la valeur `true` les ouvre. Sans elle, aucun appareil ne s'inscrit et rien n'est envoyé. |
 | `DEPLOYMENT_ID` | identifiant du paquet | Nomme le déploiement. |
 | `AUDIT_RETENTION_DAYS` | non défini | Durée de conservation du registre d'audit en jours (au moins `1`). Non défini : conservation illimitée. À fixer selon la politique d'archivage de l'administration. |
@@ -555,7 +555,7 @@ base reste la référence. Désactivé tant qu'aucun endpoint n'est défini.
 | `COMPUTER_TAB_IDLE_MS` | Durée avant fermeture d'un onglet d'arrière-plan. 10 minutes par défaut. |
 | `COMPUTER_BROWSER_MODE` | `headed` (par défaut sous Linux, sur un écran virtuel Xvfb) ou `headless`. |
 | `AGENT_COMPUTER_POLICY` | Règles d'action en JSON : `{"mode":"enforce","deny":[...],"allow":[...]}`. `mode` vaut `enforce` ou `dry-run`. Un JSON invalide empêche le démarrage. |
-| `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` | `true` autorise la navigation vers des adresses privées et vers les noms du réseau interne (un seul mot, `.local`, `.svc`, `.internal`, `.lan`, `.home.arpa`, `.localdomain`), jamais vers les métadonnées du cloud ni vers le nom de `SEARXNG_URL` et ses autres noms refusés (voir `SEARXNG_URL`). Développement local uniquement ; refusé en production. Sans elle, un tel nom ne passe que si une règle de domaine de la politique réseau du collègue IA le couvre. |
+| `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` | `true` autorise la navigation vers des adresses privées et vers les noms du réseau interne (un seul mot, `.local`, `.svc`, `.internal`, `.lan`, `.home.arpa`, `.localdomain`), jamais vers les métadonnées du cloud ni vers SearXNG (le nom de `SEARXNG_URL`, ses autres noms refusés, et son adresse au filtre du poste ; voir `SEARXNG_URL`). Avec elle, « tout autoriser » laisse aussi le filtre du poste d'un collègue IA joindre les adresses privées ; sans elle, il n'admet que l'internet public (#112). Développement local uniquement ; refusé en production. Sans elle, un tel nom ne passe que si une règle de domaine de la politique réseau du collègue IA le couvre. |
 | `AGENT_ENDPOINT_ALLOWED_HOSTS` | Adresses privées où un agent externe peut être déclaré, séparées par des virgules. Hôte, avec port facultatif ; correspondance exacte. Réservé aux administrateurs : seul un administrateur crée, repointe, duplique ou essaie un collègue IA sur l'un de ces hôtes, comme sur toute adresse que le déploiement ne fait pas tourner lui-même (voir le [guide du RSSI](guide/rssi.md)). |
 | `OPENBOT_ONE_COMPUTER_EACH` | `false` avec `start.sh` : un poste partagé au lieu d'un par personne. |
 
@@ -591,6 +591,25 @@ réglée dans **Admin → Computers → Network** : `allow_all`, `defaults_plus_
 `allowlist_only` ou `deny_all`. Tant qu'aucune politique n'est reçue, tout est refusé. Les adresses de
 métadonnées et de lien local sont refusées dans tous les modes.
 
+Escouade (#112) : pour un collègue IA, `allow_all` (et l'absence de politique) n'admet que l'internet
+public, les plages du navigateur de la personne dans le nuage. Le filtre résout chaque nom, refuse un
+nom dont une seule adresse est privée ou réservée, et se connecte à l'adresse qu'il a vérifiée.
+`AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS=true` (développement local) garde tout ouvert ; pendant un
+enregistrement, les adresses d'Escouade restent ouvertes sur leur port. Quand `SEARXNG_URL` est posée,
+le nom et l'adresse de SearXNG sont refusés aux collègues IA dans tous les modes, une règle de plage
+qui la contient comprise. Le navigateur d'une personne garde sa propre politique.
+
+Derrière un proxy amont, c'est lui qui se connecte, après sa propre résolution : sous `allow_all`, le
+poste doit savoir résoudre les noms (un nom qu'il ne résout pas est refusé), et la configuration du
+proxy amont doit refuser aux postes les adresses privées et celle de SearXNG, sous
+`EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` (ci-dessous) : une commande du
+terminal, qui n'a pas d'identité, et un collègue IA sans variable propre sortent par
+`EGRESS_PROXY_DEFAULT`. Le navigateur d'une personne y sort aussi : derrière un tel proxy, sa barre
+d'adresse n'ouvre plus SearXNG, et le Recorder ne joint plus une Escouade à une adresse privée. Un
+service interne qu'une liste d'autorisation ouvre à un collègue IA n'est plus joint non plus. Laisser
+ces adresses ouvertes au proxy, c'est les laisser joignables par lui à un collègue IA : voir
+[Recherche sur le web public](web-research.md).
+
 Pour sortir par le proxy de l'administration, utiliser `egress.env` à la racine du dépôt (ignoré par
 Git) :
 
@@ -605,7 +624,9 @@ définir `HTTP_PROXY` ni `HTTPS_PROXY` : le filtre du poste les utilise pour lui
 le proxy désigné ici.
 
 Un processus qui ouvre une socket brute en ignorant le proxy n'est pas arrêté par ce filtre : sur
-Kubernetes, activer une NetworkPolicy.
+Kubernetes, activer une NetworkPolicy. Les commandes du terminal vers la boucle locale du poste ne
+passent pas non plus par lui (`NO_PROXY`). Voir [Recherche sur le web public](web-research.md) pour le
+terminal et SearXNG.
 
 Le superviseur lit aussi `COMPUTER_IMAGE`, `COMPUTER_NAMESPACE` (`openbot` par défaut ; il préfixe les
 conteneurs et volumes), `COMPUTER_NETWORK`, `COMPUTER_MEMORY_BYTES` (limite mémoire par poste) et

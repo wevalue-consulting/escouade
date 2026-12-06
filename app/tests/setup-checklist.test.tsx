@@ -11,6 +11,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { SetupChecklist, summaryOf } from "@/components/setup/setup-checklist";
 import { appConfig } from "@/lib/generated/application-config";
+import { setLocale } from "@/lib/i18n";
 import type {
   SetupChecklist as Checklist,
   SetupRow,
@@ -89,7 +90,7 @@ const ADMIN: Checklist = {
       fix: {
         kind: "env",
         names: ["OPENAI_API_KEY"],
-        docsUrl: "https://github.com/CopilotKit/openbot#quick-start",
+        guide: { page: "administrateurs", section: "Brancher Albert" },
         page: { label: "Credentials", path: "/admin/credentials" },
       },
     }),
@@ -101,8 +102,7 @@ const ADMIN: Checklist = {
       fix: {
         kind: "env",
         names: ["AGENT_COMPUTER_URL", "COMPUTER_TOKEN"],
-        docsUrl:
-          "https://github.com/CopilotKit/openbot/blob/main/docs/configuration.md#computer-and-supervisor",
+        guide: { page: "configuration", section: "Postes et superviseur" },
       },
     }),
     ROW({ id: "apps", title: "More apps" }),
@@ -114,8 +114,7 @@ const ADMIN: Checklist = {
       fix: {
         kind: "env",
         names: ["OPENTAG_SHARED_SECRET", "OPENTAG_URL"],
-        docsUrl:
-          "https://github.com/CopilotKit/openbot/blob/main/docs/configuration.md",
+        guide: { page: "configuration" },
       },
     }),
   ],
@@ -192,18 +191,25 @@ test("a required gap is red, an optional one amber, and Ready green", async () =
   );
 });
 
-test("an admin is shown the variable to set, the page, and the guide", async () => {
+test("an admin is shown the variable to set, the page, and the section of the guide", async () => {
   serving(ADMIN);
   const view = draw();
   await view.findByRole("list", { name: "Setup" });
 
   const model = rowOf(view, "model");
   expect(model.getByText("OPENAI_API_KEY")).not.toBeNull();
-  const guide = model.getByRole("link", { name: "Setup guide" });
-  expect(guide.getAttribute("href")).toBe(
-    "https://github.com/CopilotKit/openbot#quick-start",
-  );
-  expect(guide.getAttribute("target")).toBe("_blank");
+  // Escouade (#185) : le guide est nommé, sans lien ; le seul lien de la ligne ouvre une page.
+  expect(
+    model.getByText(/See the admin guide, section “Brancher Albert”\./),
+  ).not.toBeNull();
+  expect(
+    model.getAllByRole("link").map((link) => link.getAttribute("href")),
+  ).toEqual(["/admin/credentials"]);
+  expect(
+    rowOf(view, "computer").getByText(
+      /See the Configuration page of the documentation, section “Postes et superviseur”\./,
+    ),
+  ).not.toBeNull();
 
   fireEvent.click(model.getByRole("link", { name: "Credentials" }));
   expect(view.opened).toEqual([
@@ -211,6 +217,24 @@ test("an admin is shown the variable to set, the page, and the guide", async () 
   ]);
 
   expect(rowOf(view, "chat").getByText("OPENTAG_SHARED_SECRET")).not.toBeNull();
+});
+
+test("en français, la ligne du modèle nomme le guide de l'administrateur et sa section « Brancher Albert » (#185)", async () => {
+  setLocale("fr");
+  try {
+    serving(ADMIN);
+    const view = draw();
+    await view.findByRole("list", { name: "Configuration" });
+    const model = rowOf(view, "model");
+    expect(
+      model.getByText(
+        /Voir le guide de l'administrateur, section « Brancher Albert »\./,
+      ),
+    ).not.toBeNull();
+    expect(view.container.innerHTML).not.toMatch(/github\.com/i);
+  } finally {
+    setLocale("en");
+  }
 });
 
 test("a fix's links show a full-strength focus ring", async () => {
@@ -233,7 +257,7 @@ test("a member sees their admin sets it up, and no variable names", async () => 
   expect(model.getByText("Your admin sets this up.")).not.toBeNull();
   expect(view.container.textContent).not.toContain("OPENAI_API_KEY");
   expect(view.container.textContent).not.toContain("OPENTAG");
-  expect(view.queryByRole("link", { name: "Setup guide" })).toBeNull();
+  expect(view.queryByText(/admin guide/)).toBeNull();
   expect(view.queryByRole("link")).toBeNull();
 });
 

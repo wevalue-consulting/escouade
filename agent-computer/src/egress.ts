@@ -196,7 +196,22 @@ export type EgressMode =
   | "allowlist_only"
   | "deny_all";
 
-export type EgressPolicy = { mode: EgressMode; rules: EgressRule[] };
+export type EgressPolicy = {
+  mode: EgressMode;
+  rules: EgressRule[];
+  /**
+   * Escouade (#112) : les services du déploiement lui-même qu'aucune connexion jugée par cette
+   * politique ne joint, quel que soit son mode, comme les métadonnées du nuage. Aujourd'hui l'hôte de
+   * `SEARXNG_URL`, que le serveur pousse à chaque collègue IA et jamais au navigateur d'une personne
+   * (`botEgressPolicy`, server/src/browser/egress.ts). Un nom ou une adresse, en forme canonique.
+   *
+   * Un nom est refusé par son écriture (`isServiceName` : lui, les noms en dessous, les noms internes
+   * qui commencent par le même mot) et par ses adresses, que le poste résout à chaque connexion : un
+   * autre nom qui se résout vers l'une d'elles est refusé aussi (`*.nip.io`, *DNS rebinding*,
+   * `searxng.<espace>`). Une adresse est refusée sous toutes ses écritures (IPv4 mappée, NAT64).
+   */
+  refusedServices?: string[];
+};
 
 export const EGRESS_MODES: readonly EgressMode[] = [
   "allow_all",
@@ -337,7 +352,11 @@ export function parseEgressRules(
 export function parseEgressPolicy(
   input: unknown,
 ): { ok: true; policy: EgressPolicy } | { ok: false; error: string } {
-  const candidate = input as { mode?: unknown; rules?: unknown } | null;
+  const candidate = input as {
+    mode?: unknown;
+    rules?: unknown;
+    refusedServices?: unknown;
+  } | null;
   if (
     !candidate ||
     typeof candidate !== "object" ||
@@ -350,10 +369,41 @@ export function parseEgressPolicy(
   }
   const rules = parseEgressRules(candidate.rules ?? []);
   if (!rules.ok) return rules;
+  const services = parseRefusedServices(candidate.refusedServices);
+  if (!services.ok) return services;
   return {
     ok: true,
-    policy: { mode: candidate.mode as EgressMode, rules: rules.rules },
+    policy: {
+      mode: candidate.mode as EgressMode,
+      rules: rules.rules,
+      ...(services.hosts.length > 0 ? { refusedServices: services.hosts } : {}),
+    },
   };
+}
+
+/**
+ * Escouade (#112) : les services refusés d'une politique poussée, en forme canonique, ou pourquoi ce
+ * n'en sont pas. Absents : aucun. Tout hôte qu'une adresse peut porter est reçu, souligné compris
+ * (`my_searxng`, un service Docker Compose) : refuser la poussée laisserait le collègue IA sans
+ * aucune politique, donc sans réseau.
+ */
+function parseRefusedServices(
+  raw: unknown,
+): { ok: true; hosts: string[] } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, hosts: [] };
+  if (!Array.isArray(raw))
+    return { ok: false, error: "refusedServices must be a list of hosts." };
+  const hosts: string[] = [];
+  for (const entry of raw) {
+    const host = typeof entry === "string" ? canonicalName(entry) : "";
+    if (!host || /[\s/?#@]/.test(host))
+      return {
+        ok: false,
+        error: `refusedServices: ${JSON.stringify(entry)} is not a host.`,
+      };
+    if (!hosts.includes(host)) hosts.push(host);
+  }
+  return { ok: true, hosts };
 }
 
 function domainMatches(pattern: string, host: string): boolean {
@@ -364,11 +414,100 @@ function domainMatches(pattern: string, host: string): boolean {
 function addressMatches(rule: EgressRule, address: string, port: number) {
   if (rule.type !== "cidr" || !portsMatch(rule.ports, port)) return false;
   const cidr = parseCidr(rule.value);
-  const version = isIP(address);
-  if (!cidr || version === 0) return false;
+  if (!cidr) return false;
   const list = new BlockList();
   list.addSubnet(cidr.address, cidr.prefix, cidr.family);
-  return list.check(address, version === 4 ? "ipv4" : "ipv6");
+  return inList(list, address);
+}
+
+/**
+ * True when the address, or the IPv4 address a NAT64 address carries (on a network with a NAT64
+ * gateway), is in the list. An IPv4-mapped address (`::ffff:a.b.c.d`, in any spelling) already
+ * matches the IPv4 entries of a `BlockList`.
+ *
+ * Escouade (#112) : l'adresse portée compte aussi pour une règle de plage. Un collègue IA sous « tout
+ * autoriser » reçoit les plages de l'internet public (`botEgressPolicy`) ; sur un réseau IPv6 seul
+ * avec DNS64, chaque site en IPv4 se résout en `64:ff9b::/96`, hors de ces plages, et aurait été
+ * refusé. Il est jugé par l'adresse IPv4 qu'il joint : publique, il passe ; privée, il est refusé.
+ */
+function inList(list: BlockList, addressInput: string): boolean {
+  const address = normalizeHost(addressInput);
+  return [address, nat64Ipv4(address)].some((candidate) => {
+    const version = candidate ? isIP(candidate) : 0;
+    return (
+      candidate !== null &&
+      version !== 0 &&
+      list.check(candidate, version === 4 ? "ipv4" : "ipv6")
+    );
+  });
+}
+
+/**
+ * Escouade : les suffixes réservés à un réseau privé. `.local` est le mDNS (et couvre
+ * `*.svc.cluster.local`, les services de Kubernetes), `.svc` leur forme courte
+ * (`searxng.escouade.svc`, résolue par les domaines de recherche du cluster), `.internal` et
+ * `.home.arpa` sont réservés à cet usage, `.lan` est celui des box et des réseaux d'entreprise,
+ * `.localdomain` celui des systèmes qui nomment la machine. La liste du classement des adresses de
+ * `config.ts` (« A name rather than an address »), plus `.svc` et `.localdomain`.
+ *
+ * Ici, et non dans `server/src/computer/target.ts`, depuis #112 : la navigation d'un collègue IA
+ * (le serveur) et le filtre de son poste reconnaissent le même nom interne, et le poste n'importe
+ * rien du serveur.
+ */
+const INTERNAL_NAME_SUFFIXES = [
+  ".local",
+  ".svc",
+  ".internal",
+  ".lan",
+  ".home.arpa",
+  ".localdomain",
+];
+
+/** A host name as DNS reads it: lower-cased, without the root dot (any number of them) or brackets. */
+function canonicalName(hostname: string): string {
+  return hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "");
+}
+
+/**
+ * Escouade : un nom qui ne désigne qu'un service du réseau interne (#63).
+ *
+ * Un nom à un seul mot (`searxng`, `server`, `agent-computer`) est un service Docker Compose ou un nom
+ * de réseau local : aucun résolveur public n'y répond, celui du déploiement si. Écrit avec un point
+ * au bout ou devant (`searxng.`, `.searxng`), c'est toujours un seul mot. Sans résolution DNS : seule
+ * l'écriture du nom compte. Un nom interne à plusieurs mots dont le dernier n'est pas réservé
+ * (`searxng.escouade`, un service et son espace de noms Kubernetes) n'est pas reconnu ici : seul le
+ * filtre du poste le retient, par l'adresse où il se résout (#112).
+ *
+ * Une adresse IP n'est pas un nom. Une IPv4 a quatre mots et aucun suffixe réservé, elle n'est donc
+ * jamais prise pour un nom interne ; une IPv6 est écartée d'abord.
+ */
+export function isInternalName(hostname: string): boolean {
+  const name = canonicalName(hostname);
+  if (name.includes(":")) return false;
+  if (name.split(".").filter(Boolean).length < 2) return true;
+  return INTERNAL_NAME_SUFFIXES.some((suffix) => name.endsWith(suffix));
+}
+
+/**
+ * Escouade : vrai quand le nom `name` désigne le service nommé `service` (#63, #112), les deux en
+ * forme canonique : ce nom, les noms en dessous, et tout nom interne (`isInternalName`) dont le
+ * premier mot est le sien. Avec `searxng` : `searxng.escouade.svc`,
+ * `searxng.escouade.svc.cluster.local` ou `searxng.internal`, les autres noms du même service dans
+ * Kubernetes ou sur un réseau local. Refuser à tort un autre service interne qui commence par ce mot
+ * est le côté sûr (décision du pilotage, 2026-12-04).
+ *
+ * Un nom public qui commence par ce mot (`searxng.org`) n'est pas visé, ni un nom à deux mots dont le
+ * second n'est pas un suffixe réservé (`searxng.escouade`) : rien dans l'écriture ne le distingue d'un
+ * site. Le filtre du poste les retient par l'adresse où ils se résolvent.
+ */
+export function isServiceName(name: string, service: string): boolean {
+  if (name === service || name.endsWith(`.${service}`)) return true;
+  const [label] = service.split(".").filter(Boolean);
+  return isInternalName(name) && name.split(".").filter(Boolean)[0] === label;
 }
 
 export type EgressDecision = { allowed: boolean; reason: string };
@@ -432,6 +571,42 @@ export function isAlwaysDenied(addressInput: string): boolean {
 }
 
 /**
+ * Escouade (#112) : vrai quand la connexion vise un service refusé de la politique
+ * (`refusedServices`) : par son nom (`isServiceName`), ou par une adresse, écrite ou résolue, qui est
+ * l'une des siennes. `serviceAddresses` sont les adresses de ses noms, résolues par le poste.
+ */
+function reachesRefusedService(
+  policy: EgressPolicy,
+  host: string,
+  resolved: readonly string[],
+  serviceAddresses: readonly string[],
+): boolean {
+  const services = policy.refusedServices ?? [];
+  if (services.length === 0) return false;
+  const name = canonicalName(host);
+  if (
+    isIP(name) === 0 &&
+    services.some(
+      (service) => isIP(service) === 0 && isServiceName(name, service),
+    )
+  )
+    return true;
+  const theirs = new BlockList();
+  for (const raw of [
+    ...services.filter((service) => isIP(service) !== 0),
+    ...serviceAddresses,
+  ]) {
+    const address = normalizeHost(raw);
+    const version = isIP(address);
+    if (version === 4) theirs.addAddress(address, "ipv4");
+    else if (version === 6) theirs.addAddress(address, "ipv6");
+  }
+  return [...(isIP(name) !== 0 ? [name] : []), ...resolved].some((address) =>
+    inList(theirs, address),
+  );
+}
+
+/**
  * Who a refusal is said to. A Bot's computer, which is what most connections here are; a person's own
  * browser (`person-` ids), whose refusal page the person reads in their browser; or `anyone`, when the
  * connection could be either, which is said without naming a Bot or a person.
@@ -447,6 +622,15 @@ const REFUSALS = {
       `This browser never opens ${host}: it is a cloud metadata or link-local address, not a website.`,
     anyone: (host: string) =>
       `${host} is a cloud metadata or link-local address, which OpenBot never opens.`,
+  },
+  // Escouade (#112) : un service du déploiement lui-même (`refusedServices`), le SearXNG aujourd'hui.
+  ownService: {
+    bot: (host: string) =>
+      `${host} is one of this deployment's own services, which no Bot may reach. Bots search with their search tool.`,
+    person: (host: string) =>
+      `This browser never opens ${host}: it is one of this deployment's own services.`,
+    anyone: (host: string) =>
+      `${host} is one of this deployment's own services, which no Bot may reach.`,
   },
   off: {
     bot: "Network access is turned off for this Bot's computer.",
@@ -491,6 +675,10 @@ function hostPort(host: string, port: number): string {
  * Either kind of rule allows only its `ports` when it names some.
  *
  * `audience` is who a refusal is worded for (see `EgressAudience`); it never changes the decision.
+ *
+ * Escouade (#112) : `serviceAddresses` sont les adresses des services refusés de la politique
+ * (`refusedServices`), que le filtre du poste résout ; le serveur, qui ne résout rien, n'en passe
+ * aucune, et seuls les noms de ces services et leurs adresses écrites y sont refusés.
  */
 export function egressDecision(
   policy: EgressPolicy,
@@ -498,6 +686,7 @@ export function egressDecision(
   port: number,
   resolved: readonly string[] = [],
   audience: EgressAudience = "bot",
+  serviceAddresses: readonly string[] = [],
 ): EgressDecision {
   const host = normalizeHost(hostInput);
   const denied = [host, ...resolved].find(isAlwaysDenied);
@@ -506,6 +695,9 @@ export function egressDecision(
       allowed: false,
       reason: REFUSALS.alwaysDenied[audience](host),
     };
+  }
+  if (reachesRefusedService(policy, host, resolved, serviceAddresses)) {
+    return { allowed: false, reason: REFUSALS.ownService[audience](host) };
   }
   if (policy.mode === "allow_all") {
     return {
@@ -657,23 +849,46 @@ async function decide(
    * address connected to and a name cannot reach a metadata endpoint by resolving to one. Through an
    * upstream proxy, that proxy resolves on its own network, which may be the only one with DNS, so a
    * name is resolved here only when a range rule needs it.
+   *
+   * Escouade (#112) : et, derrière un proxy amont, chaque fois qu'une politique refuse un service du
+   * déploiement (`refusedServices`), pour comparer le nom à ses adresses. Le poste peut alors ne pas
+   * savoir résoudre : le nom part au proxy amont, que seul le refus par le nom retient ici, et c'est à
+   * la configuration de ce proxy de refuser l'adresse du service aux postes.
    */
   const named = isIP(normalizeHost(host)) === 0;
-  if (
+  const needed =
     named &&
-    (direct || judging.some(([, policy]) => needsResolution(policy, host)))
-  ) {
-    try {
-      resolved = await resolver(normalizeHost(host));
-    } catch {
+    (direct || judging.some(([, policy]) => needsResolution(policy, host)));
+  const services = [
+    ...new Set(judging.flatMap(([, policy]) => policy.refusedServices ?? [])),
+  ];
+  const [target, serviceAddresses] = await Promise.all([
+    needed || (named && services.length > 0)
+      ? resolver(normalizeHost(host)).then(
+          (addresses) => addresses,
+          () => null,
+        )
+      : Promise.resolve([]),
+    addressesOf(services),
+  ]);
+  if (target === null) {
+    if (needed)
       return { allowed: false, reason: REFUSALS.unresolved[audience](host) };
-    }
+  } else {
+    resolved = target;
   }
   // Checked even with no policy to judge by, which EGRESS_POLICY_REQUIRED=0 allows.
   for (const policy of judging.length > 0
     ? judging.map(([, policy]) => policy)
     : [{ mode: "allow_all" as const, rules: [] }]) {
-    const decision = egressDecision(policy, host, port, resolved, audience);
+    const decision = egressDecision(
+      policy,
+      host,
+      port,
+      resolved,
+      audience,
+      serviceAddresses,
+    );
     if (!decision.allowed) return decision;
   }
   // Connect only to the addresses that were checked, so a second lookup cannot answer differently.
@@ -682,6 +897,19 @@ async function decide(
     reason: "Allowed.",
     ...(resolved.length > 0 ? { addresses: resolved } : {}),
   };
+}
+
+/**
+ * Escouade (#112) : les adresses des services refusés, résolues à chaque connexion, comme le nom
+ * visé : un service redémarré sous une autre adresse est suivi. Une adresse écrite n'a rien à
+ * résoudre. Un nom que le poste ne résout pas ne donne aucune adresse : il reste refusé par son nom.
+ */
+async function addressesOf(services: readonly string[]): Promise<string[]> {
+  const named = services.filter((service) => isIP(service) === 0);
+  const answers = await Promise.all(
+    named.map((service) => resolver(service).catch(() => [] as string[])),
+  );
+  return answers.flat();
 }
 
 /**

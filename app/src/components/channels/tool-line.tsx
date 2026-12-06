@@ -138,3 +138,39 @@ export function ToolLine({
     </details>
   );
 }
+
+/**
+ * Escouade (#251) : ce qu'ouvre une étape dont l'appel a été refusé par la validation des entrées,
+ * avant toute exécution. Une phrase pour la personne, dans sa langue, et le texte exact du runtime
+ * replié dessous : il est écrit pour le modèle, en anglais, et ne sert qu'à qui veut le lire.
+ *
+ * Un `<details>` natif, comme la ligne qui le contient. Son chevron tourne par un groupe nommé, et
+ * non par `.tool-line[open]`, qui le ferait tourner dès que la ligne autour est ouverte.
+ */
+export function InvalidCallBody({
+  sentence,
+  detail,
+}: {
+  sentence: string;
+  detail: string;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <p>{sentence}</p>
+      <details className="group/technique min-w-0">
+        <summary className="flex cursor-pointer list-none items-baseline gap-1.5 text-muted-foreground">
+          <span
+            aria-hidden
+            className="shrink-0 text-xs transition-transform group-open/technique:rotate-90 motion-reduce:transition-none"
+          >
+            ▸
+          </span>
+          {t("Détail technique", "Technical detail")}
+        </summary>
+        <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-muted-foreground">
+          {detail}
+        </pre>
+      </details>
+    </div>
+  );
+}

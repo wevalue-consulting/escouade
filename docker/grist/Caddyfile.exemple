@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+#
+# Exemple : Caddy en conteneur devant Grist (docs/grist.md, Proxy en conteneur), Caddy 2.8 ou plus
+# récent (log_skip, format filter sans bloc fields). Caddy joint Grist
+# sur le réseau grist_proxy (proxy.yaml), où ils sont seuls. GRIST_HOST : le nom de GRIST_URL, sans
+# https://. Les WebSockets de Grist passent sans réglage.
+#
+# Trois pièges, tenus par tests/grist-compose.test.ts :
+# - Pas de `handle` autour du refus de /boot. Dans l'ordre de Caddy, `respond` passe avant
+#   `reverse_proxy`, mais après `handle` : un `handle { reverse_proxy … }` rendrait la main à Grist
+#   avant le refus, et la clé de démarrage servirait depuis l'adresse publique.
+# - Le journal ne garde jamais la clé de démarrage : ni /boot (elle peut être dans le chemin), ni
+#   l'en-tête X-Boot-Key, ni le paramètre boot-key de /admin, ni le Referer, qui porte l'adresse de
+#   /admin?boot-key=… sur chaque requête de la page. Caddy masque déjà Authorization et les cookies.
+#   Le prix : les tentatives sur /boot, toutes refusées, ne laissent pas de trace.
+# - Ce fichier est monté seul dans le conteneur de Caddy : un fichier remplacé (git, copie) n'y est
+#   pas vu, même après `caddy reload`. Une étiquette portant son empreinte fait recréer Caddy
+#   (docs/grist.md, Proxy en conteneur).
+{$GRIST_HOST} {
+	encode zstd gzip
+
+	# /boot refusé, sans tenir compte de la casse, avec ou sans les préfixes que Grist retire avant
+	# de router (/o/<organisation>/, /v/<version>/, /dw/<…>/) ; l'en-tête X-Boot-Key retiré de chaque
+	# requête.
+	@boot path_regexp (?i)^/((o|v|dw)/[^/]+/)*boot(/|$)
+	respond @boot 404
+	reverse_proxy grist:8484 {
+		header_up -X-Boot-Key
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+
+	log_skip @boot
+	log {
+		output stdout
+		format filter {
+			request>headers>X-Boot-Key delete
+			request>headers>Referer delete
+			request>uri query {
+				delete boot-key
+			}
+			wrap console
+		}
+	}
+}

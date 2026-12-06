@@ -128,7 +128,11 @@ import {
   serverRunnerView,
   toThreadMessage,
 } from "./runtime/local-thread-platform";
-import type { PostgresAgentRunner } from "./runtime/postgres-agent-runner";
+import {
+  type PostgresAgentRunner,
+  runtimeThreadId,
+  unreadThreadResponse,
+} from "./runtime/postgres-agent-runner";
 import type { ProductTelemetry } from "./telemetry/product";
 import { productRuntimeHook } from "./telemetry/product-boundaries";
 import { inlineToolImages } from "./tool-images";
@@ -3251,17 +3255,35 @@ export function mountCopilotRuntime(
       cors: { origin: corsOrigin(config) },
       hooks: {
         onBeforeHandler: async (context) => {
+          const threadId = await runtimeThreadId(
+            context.request,
+            context.route,
+          );
           const prepared = options.productTelemetry
             ? await productRuntimeHook(
                 options.productTelemetry,
                 identifyActor,
               )(context)
             : undefined;
-          // Last, so nothing after it can drop the mark. See `isAskedRun`.
-          return (
+          // Last of the rewrites, so nothing after it can drop the mark. See `isAskedRun`.
+          const marked =
             (await markAskedRun(prepared ?? context.request, context.route)) ??
-            prepared
-          );
+            prepared;
+          /*
+           * #190 : une conversation que la mémoire a évincée est relue en base avant d'être servie.
+           * En dernier, au plus près du handler : chaque `await` d'avant laisse à la mémoire le temps
+           * de l'évincer de nouveau (#242). Une relecture qui échoue n'est pas servie comme une
+           * conversation vide : 503 (`unreadThreadResponse`). Levée, et non rendue : le runtime
+           * ignore une `Response` que ce crochet rend, et répond celle qu'il lève.
+           */
+          if (
+            threadId &&
+            (await localRunner.ensureLoaded(threadId)) === "failed"
+          ) {
+            const refused = unreadThreadResponse(context.route);
+            if (refused) throw refused;
+          }
+          return marked;
         },
       },
     }),
@@ -3277,10 +3299,12 @@ export function mountCopilotRuntime(
     /**
      * A thread's messages, as the durable runner holds them: the history a person's run would read.
      */
-    history: async (input: { threadId: string; actorId: string }) =>
-      localRunner
+    history: async (input: { threadId: string; actorId: string }) => {
+      await localRunner.ensureLoaded(input.threadId);
+      return localRunner
         .getThreadMessages(input.threadId, { ownerId: input.actorId })
-        .map(toThreadMessage),
+        .map(toThreadMessage);
+    },
   };
 }
 

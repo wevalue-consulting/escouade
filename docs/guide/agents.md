@@ -4,7 +4,8 @@
 
 **Disponible.** Ouvrez l'adresse d'Escouade donnée par votre DSI et cliquez sur **ProConnect**. Vous
 vous connectez avec votre identité professionnelle habituelle, sans nouveau compte ni nouveau mot de
-passe.
+passe. La page de connexion porte le logo d'Escouade au-dessus de **Se connecter à** et du nom du
+produit.
 
 À la première connexion, l'écran **Bienvenue dans Escouade** vous accueille. Il dit ce qu'est un
 collègue IA : il travaille pour vous, lit, cherche et rédige dans les applications auxquelles il a
@@ -14,10 +15,16 @@ Dès que vous le basculez, ici ou dans **Paramètres → Validations**, votre ch
 qui compte. Changer un autre réglage des validations le fige aussi : la valeur du moment devient
 votre choix, et un changement ultérieur de votre administration ne la touche plus.
 
+Les images de l'accueil montrent des têtes de collègues IA. Celle de l'Assistant général reçoit une
+demande, y travaille, puis a fini. L'équipe montre trois collègues IA partagés dans votre
+administration, chacun avec sa tête, le chef d'équipe en premier avec son béret ; des exemples
+complètent quand il y en a moins de trois.
+
 Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande ;
-**Continuer** l'enregistre. Le dernier écran, **Vos collègues IA**, présente les collègues de votre
-administration, avec leur rôle, le chef d'équipe en premier. Son bouton (**Écrire à Chef d'équipe**,
-par exemple) ouvre une conversation avec lui. Trois clics suffisent, deux quand votre nom est connu.
+**Continuer** l'enregistre, et la tête de l'Assistant général sourit. Le dernier écran, **Vos
+collègues IA**, présente les collègues de votre administration, avec leur rôle, le chef d'équipe en
+premier. Son bouton (**Écrire à Chef d'équipe**, par exemple) ouvre une conversation avec lui. Trois
+clics suffisent, deux quand votre nom est connu.
 
 Chaque écran a **Passer** : il va à l'écran suivant sans rien faire de ce qu'il propose. Passer
 Bienvenue ne règle pas la Vigilance renforcée ; passer le nom ne l'enregistre pas ; passer Vos
@@ -125,7 +132,9 @@ Word, PowerPoint et Excel : **à venir**. D'ici là, enregistrez le document en 
 ## Créer un collègue IA
 
 **Disponible.** **Collègues IA**, puis le bouton de création : choisissez sa tête parmi 24, donnez-lui
-un nom et décrivez ce qu'il fait.
+un nom et décrivez ce qu'il fait. Une fois créé, sa tête vient au centre, sourit et porte la coche
+verte « a fini », puis sa page s'ouvre. Dans une nouvelle conversation, l'entrée **Nouveau collègue
+IA**, en haut de la liste des destinataires, porte le logo d'Escouade et ouvre la même création.
 
 Le bouton **Connecter un agent externe**, qui relie le collègue IA à un agent hébergé ailleurs, n'est
 proposé qu'aux administrateurs : ses conversations partiraient hors d'Escouade. Un collègue IA externe
@@ -217,24 +226,27 @@ mot de passe ou des paramètres de sécurité, écrire dans un outil comme Grist
 |---|---|
 | **Autoriser une fois** | Il le fait cette fois. La prochaine fois, il redemande. |
 | **Pour cette conversation** | Il refait la même action, au même endroit, sans redemander, dans cette conversation seulement. |
-| **Toujours ici** | Il refait la même action partout, sans redemander. La règle est enregistrée dans vos paramètres, où vous pouvez la retirer. |
+| **Toujours ici** | Il refait la même action partout, sans redemander. La règle est enregistrée pour ce collègue IA : vous pouvez la retirer sur sa page, dans **Règles de validation**. |
 | **Refuser** | Il ne le fait pas, et sait que vous avez dit non. |
 
 Votre administrateur peut retirer certains choix : pour les envois, par exemple, il peut imposer
-« Autoriser une fois » à chaque fois. Une règle de l'équipe qui demande avant une action fait de même :
-elle l'emporte sur vos propres autorisations, donc la carte n'offre que **Autoriser une fois** et
-**Refuser**. C'est aussi le cas d'une règle de l'équipe qui ne laisse agir le collègue IA que si vous
-le lui avez demandé, quand Escouade ne trouve pas cette action dans votre demande. Pour une action
-sensible (envoyer à d'autres personnes, supprimer, partager, publier, payer, changer des paramètres de
-sécurité et d'accès), cette règle ne retire aucun choix. Vos propres règles comptent de même, tant
-qu'elles existent. Une règle qui demande avant une action ne laisse que ces deux choix, action
-sensible comprise. Une règle qui n'agit que si vous l'avez demandé les laisse seuls quand votre
-demande ne parle pas de l'action, sauf pour une action sensible. Pour autoriser durablement, changez
-ou retirez la règle dans **Paramètres → Validations** : la carte suivante retrouvera ses quatre
-choix. Si votre administration a désactivé les règles personnelles, vos cartes n'offrent que ces deux
-choix ; c'est aussi toujours le cas de celle qui demande avant de partager avec d'autres une
-information de vos conversations privées (voir plus bas). Depuis Slack ou Teams, une carte que l'une de ces règles limite à ces deux
-choix ne s'autorise que si elle montre toute l'action ; sinon, décidez dans Escouade.
+« Autoriser une fois » à chaque fois. Une règle de l'équipe qui demande avant une action fait de
+même : elle l'emporte sur vos propres autorisations, donc la carte n'offre que **Autoriser une
+fois** et **Refuser**. C'est aussi le cas d'une règle de l'équipe qui ne laisse agir le collègue IA
+que si vous le lui avez demandé, quand Escouade ne trouve pas cette action dans votre demande. Pour
+une action sensible (envoyer à d'autres personnes, supprimer, partager, publier, payer, modifier un
+mot de passe ou un autre identifiant, changer des paramètres de sécurité et d'accès), cette règle ne
+retire aucun choix. Vos propres règles comptent de même, tant qu'elles existent. Une règle qui
+demande avant une action ne laisse que ces deux choix, action sensible comprise. Une règle qui
+n'agit que si vous l'avez demandé les laisse seuls quand votre demande ne parle pas de l'action,
+sauf pour une action sensible. Pour autoriser durablement, changez ou retirez la règle. Une règle
+qui vaut pour tous vos collègues IA est dans **Paramètres → Validations** ; une règle qui ne vise
+qu'un collègue IA, comme celle d'un **Toujours ici**, est sur la page de ce collègue IA, dans
+**Règles de validation**. La carte suivante retrouvera ses quatre choix. Si votre administration a
+désactivé les règles personnelles, vos cartes n'offrent que ces deux choix ; c'est aussi toujours le
+cas de celle qui demande avant de partager avec d'autres une information de vos conversations
+privées (voir plus bas). Depuis Slack ou Teams, une carte limitée à ces deux choix, par une règle ou
+par ce réglage, ne s'autorise que si elle montre toute l'action ; sinon, décidez dans Escouade.
 Chaque action reste inscrite au registre, quelle que soit votre réponse.
 
 Avant de partager avec d'autres personnes une information tirée de votre conversation privée ou de sa
@@ -246,24 +258,31 @@ avez désactivé les validations. La carte montre ce qui serait partagé, à qui
 Un envoi par une application connectée qu'Escouade reconnaît comme un envoi (un message posté par
 l'application Slack, un courriel) ne passe pas par cette carte : il suit la carte **Envoyer à
 d'autres personnes**, qui offre ses quatre choix, sauf si votre administrateur l'a réglée sur
-**Demander à chaque fois**. Un **Toujours ici** sur cette carte vaut pour tous les envois de cet
+**Demander à chaque fois** ou a désactivé les règles personnelles. Un **Toujours ici** sur cette carte vaut pour tous les envois de cet
 outil, extraits de mémoire compris.
 
-Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour ce
-partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer sans
-demander, si aucune règle plus stricte ne vise ce partage. Une règle de votre équipe ou une autre de
-vos règles qui demande, qui vous laisse la main ou qui n'agit que si c'est déjà autorisé l'emporte,
-même écrite pour tous les partages (`*`). Pour être de nouveau consulté, retirez-la dans
-**Paramètres → Validations**, ou passez-la à **Demander avant d'agir**. Si votre administrateur a
-désactivé les règles personnelles, aucune n'est lue, et chaque partage vous est demandé.
+Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
+ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer
+sans demander, si aucune règle plus stricte ne vise ce partage. Une règle de votre équipe ou une
+autre de vos règles qui demande, qui vous laisse la main ou qui n'agit que si c'est déjà autorisé
+l'emporte, même écrite pour tous les partages (`*`). Pour être de nouveau consulté, retirez-la sur
+la page de ce collègue IA, dans **Règles de validation**, ou passez-la à **Demander avant d'agir**.
+Si votre administrateur a désactivé les règles personnelles, aucune n'est lue, et chaque partage
+vous est demandé.
 
-Ce que montre la carte : le texte jusqu'à 2 000 caractères, coupé au-delà. Une partie de ce qui
-ressemble à un mot de passe, une clé ou un jeton (`password=…`, `Bearer …`) est remplacée par
-« [private value] » ; le reste s'affiche tel quel. Ce qui est masqué ou coupé
-partira quand même, en clair et en entier, si vous autorisez : en cas de doute, refusez. Depuis Slack
-ou Teams, vous ne pouvez l'autoriser que si la carte y montre tout le texte, sans rien de coupé ni de
-masqué ; sinon, décidez dans Escouade, dont la carte montre le même aperçu, plus long. Le refuser reste
-possible depuis la messagerie.
+La carte du partage montre toujours le texte en entier, tel qu'il partirait. Un partage qu'elle ne
+pourrait pas montrer en entier est refusé d'avance, sans carte : un texte de plus de 2 000
+caractères, ou qui contient ce qui ressemble à un mot de passe, une clé ou un jeton (`password=…`,
+`Bearer …`), qu'elle masquerait. Il en va de même dans une tâche, dont la carte montrerait le même
+aperçu coupé ou masqué. Rien n'est partagé. Le collègue IA vous dit pourquoi : vous pouvez lui demander une
+version plus courte et sans secret, ou partager le texte vous-même. Le refus reste inscrit au
+registre, avec sa raison, mais jamais le texte. Certains partages longs, ou qui contiennent un
+secret, ne sont donc plus possibles par cette voie ; une règle **Agir sans demander** (voir plus haut)
+les laisse encore passer, puisqu'elle ne vous montre rien.
+
+Depuis Slack ou Teams, vous ne pouvez autoriser un partage que si la carte y montre tout le texte :
+elle s'arrête à 300 caractères. Au-delà, décidez dans Escouade, dont la carte le montre en entier. Le
+refuser reste possible depuis la messagerie.
 
 Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte
 vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**.
@@ -285,8 +304,21 @@ main**. Pendant que vous conduisez, il ne peut rien faire.
 ## Retrouver ses conversations
 
 **Disponible.** Vos conversations sont conservées dans la base de données de votre administration,
-et seulement là ; elles restent après un redémarrage du serveur. Chaque conversation n'est visible
-que par vous. Son titre, proposé par le modèle, est en français.
+et seulement là ; elles restent après un redémarrage du serveur. Une conversation ancienne, que vous
+n'avez pas rouverte depuis longtemps, s'ouvre entière, comme une récente. Chaque conversation n'est
+visible que par vous. Son titre, proposé par le modèle, est en français. Rien de ce qu'elle
+contient ne s'en efface quand vous écrivez : ni les interfaces que le collègue IA a dessinées, ni
+un message que l'écran ne sait pas afficher, ni les derniers tours qu'un autre onglet a ajoutés.
+Le résultat d'une étape non plus : seule une réponse provisoire, celle d'une étape encore en
+attente ou dite non faite, laisse sa place au vrai résultat quand il arrive.
+
+Si les messages précédents ne se chargent pas, la conversation le dit : « Impossible de charger les
+messages précédents. Ils restent enregistrés, mais le collègue IA répond sans eux. » Vous pouvez
+écrire quand même : rien n'est effacé, et la conversation entière revient quand vous la rouvrez.
+Mais le collègue IA ne voit pas ce qui manque à l'écran. Pour qu'il en tienne compte, rouvrez la
+conversation avant d'écrire. Si la base de données est en panne, votre message n'est pas envoyé :
+la conversation le dit sous le message, qui revient dans la zone de saisie. Renvoyez-le quand la
+base répond de nouveau.
 
 ### Supprimer une conversation
 
@@ -419,11 +451,61 @@ un collègue IA devient une consigne que vous rappelez avec `/`.
 conversation, les refus par une règle de votre administration, la fréquence des tâches programmées
 et l'activité d'un collègue IA. Les étapes d'un collègue IA sont en français dans la conversation et
 dans l'activité de son ordinateur (« A ouvert la page », « Bloqué : Enregistrer un fichier »), comme
-l'indicateur « Réflexion… » et la raison d'un refus dans le rapport d'activité. Restent en anglais
-pour l'instant : le nom des actions d'une application (celui que l'application leur donne),
-l'intitulé de certaines actions dans le registre d'audit, les notifications envoyées hors de
-l'interface (téléphone, SMS, Slack, Teams) et les messages d'erreur rares du serveur. **Paramètres**,
+l'indicateur « Réflexion… » et la raison d'un refus dans le rapport d'activité. La raison d'une
+demande d'aide sur l'ordinateur d'un collègue IA qui n'aboutit pas est en français, sur la carte de
+la demande comme dans le bandeau **Reprendre la tâche** quand la reprise échoue. **Paramètres**,
 section **Apparence**, ligne **Langue**, permet de passer en anglais.
+
+Quand le collègue IA appelle un outil avec des arguments mal formés, par exemple une option placée
+au mauvais niveau, l'appel est refusé avant toute exécution : rien n'est fait. L'étape se lit « …,
+sans succès », et s'ouvre sur « L'appel à l'outil était mal formé ; le collègue IA corrige et
+réessaie. » Le texte exact du refus, en anglais, reste replié sous **Détail technique**. Pour une
+action sur son ordinateur, la même phrase sert de raison, sans détail. Un collègue IA intégré, celui
+que le serveur fait tourner lui-même, reçoit ce texte avec le champ en cause, sa position, et
+l'indication qu'il peut appartenir à un autre niveau, pour corriger son appel dans la même
+exécution. Un outil qui s'est exécuté n'est jamais dit « non fait », même si son résultat ressemble
+à ce refus. Un agent externe reçoit ce que son propre moteur lui renvoie.
+
+Restent en anglais pour l'instant, dans l'interface en français :
+
+- les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits ; parmi ceux qui
+  restent, les refus de la dictée, et ceux d'une pièce jointe que l'application n'a pas pu refuser
+  avant l'envoi : un fichier dont le navigateur ne donne pas le type, la limite des fichiers en
+  attente dans toutes vos conversations, la limite par message atteinte entre deux envois, un échec
+  de l'envoi. Les refus que l'application fait avant l'envoi (SVG, format, taille, nombre de
+  fichiers) et le refus d'un PDF sont en français ;
+- sur une carte de validation, la demande quand elle porte sur une page, un fichier, un dossier ou
+  une commande (« Save a file todo.txt in share », « Click the link “Python” on en.wikipedia.org »),
+  et les mots qui relient l'action d'une application à son nom et, si vous y avez plusieurs
+  comptes, au compte (« … on Gmail », « … from … on Gmail ») ; la même demande dans
+  **Vous attendent**, sur la ligne de ce que vous avez autorisé dans la conversation (sauf quand
+  elle nomme un type d'action sur un site : « Envoyer à d'autres personnes sur … ») et dans
+  l'activité du collègue IA ; le titre d'une règle de validation (« Any action on Gmail »,
+  « Save a file »), dans **Paramètres → Validations**, sur la page d'un collègue IA et dans
+  **Administration → Validations** ;
+- sous une demande, sur sa carte comme dans **Vous attendent** : dans ce qui serait envoyé, « Yes »
+  et « No » et l'intitulé de chaque ligne (« Title », « Content », « Path »), et la raison (« … asks
+  you first. »), parfois suivie d'une raison en français, que l'activité du collègue IA reprend ;
+- dans **Mémoire**, l'erreur de la dernière lecture d'une source, telle que le serveur l'écrit ;
+- la ligne d'une tâche qui vous attend (« Waiting for your approval: … », « This needs you: … ») ;
+- l'intitulé des actions dans le registre d'audit (colonne **Action** et filtres par type) et dans le
+  rapport d'activité qu'un collègue IA affiche dans une conversation ;
+- les exemples de la **Galerie de composants**, dans **Paramètres** comme dans **Administration >
+  Composants d'interface** ;
+- les notifications envoyées hors de l'interface (téléphone, SMS, Slack, Teams) ;
+- dans l'administration : dans **Ce qui se passerait**, les titres, résumés, fondements et réserves
+  des contrôles, les choix de ce qui lance l'action et du type d'action, l'indication de ce qu'il
+  reste à choisir avant la vérification, et les messages d'échec que le serveur écrit ; ceux du
+  serveur dans **Composants d'interface** ; la relecture d'une question au registre ; les erreurs
+  des assistants d'administration.
+
+Le nom des actions d'une application reste celui que l'application leur donne, dans les deux
+langues.
+
+Dans l'interface en anglais, les messages que le serveur n'écrit qu'en français restent en
+français. Ce sont des messages écrits pour Escouade, par exemple le refus d'un PDF joint, ceux de
+l'apprentissage, du plafond de jetons ou d'une adresse externe, le motif d'une consultation refusée,
+les propositions de l'accueil, ou le refus de modifier un réglage fixé par la configuration.
 
 Un collègue IA se présente sous le nom du produit, Escouade, et non plus sous celui d'OpenBot, le
 logiciel libre dont Escouade est issu.

@@ -195,7 +195,9 @@ describe("PostgresAgentRunner", () => {
       transaction: async () => {
         throw new Error("base indisponible");
       },
-      select: () => ({ from: () => ({ orderBy: async () => [] }) }),
+      select: () => ({
+        from: () => ({ orderBy: () => ({ limit: async () => [] }) }),
+      }),
     } as never;
     const target = await PostgresAgentRunner.create({
       database: broken,

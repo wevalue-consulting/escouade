@@ -7,8 +7,13 @@
  * function the computer's network filter and the navigation check in front of it both decide with
  * (agent-computer/src/egress.ts, imported through computer/policy-network.ts). The host and port are
  * read from the page as that navigation check reads them (`destinationOf`), and the policy each Bot
- * would be under comes from `effectiveNetworkPolicy`, the function every push uses, with the
+ * would be under comes from `effectiveNetworkPolicy`, the function every push starts from, with the
  * candidate in place of the policy it would replace.
+ *
+ * Escouade (#112) : la poussée vers le poste d'un collègue IA traduit ensuite « tout autoriser » en
+ * internet public (`botEgressPolicy`). La relecture ne le fait pas : sous « tout autoriser », une page
+ * d'une adresse privée peut y paraître admise alors que le filtre la refuse. Elle surestime, elle
+ * n'ouvre rien.
  *
  * Page visits only. A connection a Bot's computer makes in any other way, from its shell or from a
  * page's own requests, is decided on the computer and never recorded, so it cannot be replayed. The

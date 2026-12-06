@@ -1,6 +1,6 @@
 import { IconArrowUp, IconMicrophone, IconPlus } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
-import { DemoOrb } from "@/components/onboarding/demo-orb";
+import { DemoFace } from "@/components/onboarding/demo-face";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { DemoStage } from "../demo-stage";
@@ -43,14 +43,16 @@ function useTyped(text: string, active: boolean): string {
 }
 
 /**
- * Welcome's picture: OpenBot's orb listening while a request is typed, then working on it.
+ * Welcome's picture: a Bot's face at rest while a request is typed, then working on it, then done.
+ * Escouade (#184, spec 10 §2) : la tête des démonstrations (`DEMO_FACE_SEED`), à la place de l'orbe
+ * d'OpenBot : au repos, réfléchit, a fini.
  *
  * A DRAWING OF THE COMPOSER, NOT THE COMPOSER. The real one reads its text once, when it mounts,
  * so it cannot be typed into from outside; and a live editor in a picture would be one more thing
  * to tab to. This is its outline: the same card, the same buttons, and the words arriving.
  *
  * Three beats: typing, handed off and working, done. With reduced motion it is the typed request
- * with the orb listening.
+ * with the face at rest.
  */
 export function WelcomeDemo() {
   return (
@@ -71,7 +73,8 @@ export function WelcomeDemo() {
   );
 }
 
-function WelcomeScene({
+/** One beat of Welcome's picture, drawn as `WelcomeDemo` plays it. Exported for its tests. */
+export function WelcomeScene({
   beat,
   playing,
   reduced,
@@ -83,14 +86,10 @@ function WelcomeScene({
   const typing = beat === 0;
   const typed = useTyped(WELCOME_REQUEST, typing && playing);
   const sent = !typing;
-  const state = typing ? "listening" : beat === 1 ? "thinking" : "done";
+  const state = typing ? "idle" : beat === 1 ? "thinking" : "done";
   return (
     <>
-      <DemoOrb
-        size={72}
-        state={reduced ? "listening" : state}
-        still={!playing}
-      />
+      <DemoFace size={72} state={state} />
       <div className="w-full max-w-md">
         <div className="flex min-h-[7.5rem] flex-col justify-between gap-3 rounded-2xl bg-card/80 p-3 shadow-[inset_0_0_0_1px_var(--border)]">
           <p

@@ -12,6 +12,7 @@ import { withApprovalContext } from "@openbot/toolkit/continuation";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
 import { Hono, type MiddlewareHandler } from "hono";
 import { EMPTY, Observable } from "rxjs";
+import { enterpriseControls } from "../src/admin/controls";
 import { createEnterpriseGate } from "../src/admin/gate";
 import {
   mintRunAssertion,
@@ -20,11 +21,14 @@ import {
 import {
   avecChaine,
   CHAINE_PROP,
+  type ChainesDesRuns,
   chaineCourante,
+  installerChainesDesRuns,
   installerLecteurDeReprise,
   type LecteurDeReprise,
   ouvrirChaine,
   REPRISE_PROP,
+  type RunDuNavigateur,
   sansChaine,
 } from "../src/agents/chaine";
 import { createHandoffDelivery } from "../src/agents/handoff-delivery";
@@ -52,7 +56,10 @@ const KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const UNE = "11111111-1111-4111-8111-111111111111";
 const AUTRE = "22222222-2222-4222-8222-222222222222";
 
-afterEach(() => installerLecteurDeReprise(undefined));
+afterEach(() => {
+  installerLecteurDeReprise(undefined);
+  installerChainesDesRuns(undefined);
+});
 
 function registre() {
   const rows: AuditEventInput[] = [];
@@ -341,7 +348,10 @@ describe("une validation garde la chaîne de sa demande", () => {
 });
 
 /** La porte du navigateur, sans contrôles d'entreprise installés, et ce que le runtime a reçu. */
-function porte(personneId = "personne-1") {
+function porte(
+  personneId = "personne-1",
+  reponse: () => Response = () => Response.json({ ran: true }),
+) {
   const recu: Record<string, unknown>[] = [];
   const app = new Hono<{ Variables: AppVariables }>();
   const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
@@ -360,7 +370,7 @@ function porte(personneId = "personne-1") {
     "/",
     new Hono().basePath("/api/copilotkit").all("*", async (context) => {
       recu.push(await context.req.raw.json());
-      return context.json({ ran: true });
+      return reponse();
     }),
   );
   const run = (corps: Record<string, unknown>, action = "run") =>
@@ -379,6 +389,33 @@ function porte(personneId = "personne-1") {
 
 const chaineRecue = (corps: Record<string, unknown> | undefined) =>
   (corps?.forwardedProps as Record<string, unknown> | undefined)?.[CHAINE_PROP];
+
+/**
+ * Les chaînes des runs, en mémoire, installées comme au démarrage : ce que la porte garde, et ce
+ * qu'elle demande pour une relance. `derniere` rend la dernière gardée pour la même personne, la
+ * même conversation et le même collègue IA, comme la version en base.
+ */
+function chainesEnMemoire() {
+  const gardes: (RunDuNavigateur & { chaine: string })[] = [];
+  const demandees: Omit<RunDuNavigateur, "runId">[] = [];
+  const chaines: ChainesDesRuns = {
+    garder: async (run) => {
+      gardes.push(run);
+    },
+    lire: async () => undefined,
+    derniere: async (run) => {
+      demandees.push(run);
+      return gardes.findLast(
+        (garde) =>
+          garde.personneId === run.personneId &&
+          garde.threadId === run.threadId &&
+          garde.agentId === run.agentId,
+      )?.chaine;
+    },
+  };
+  installerChainesDesRuns(chaines);
+  return { gardes, demandees };
+}
 
 describe("un tour lancé depuis le navigateur, sans contrôles installés", () => {
   test("ouvre une chaîne, et garde ce que le navigateur envoie d'autre", async () => {
@@ -455,6 +492,90 @@ describe("un tour lancé depuis le navigateur, sans contrôles installés", () =
       "suggest",
     );
     expect(recu[0]?.forwardedProps).toEqual({ garde: 1 });
+  });
+
+  /*
+   * Escouade (#208) : la reprise d'une relance et `garderLeRun`, dans la branche de la porte sans
+   * contrôles. La production installe toujours les contrôles ; les tests d'intégration couvrent
+   * l'autre branche (`chaine-ordinateur.integration.test.ts`).
+   */
+  test("garde la chaîne d'un run admis, et la relance qui suit un outil la reprend", async () => {
+    expect(enterpriseControls()).toBeUndefined();
+    const { gardes, demandees } = chainesEnMemoire();
+    const { recu, run } = porte();
+    const r1 = randomUUID();
+    await run({ runId: r1 });
+    const c1 = chaineRecue(recu[0]) as string;
+    expect(c1).toMatch(/^[0-9a-f-]{36}$/);
+    // Gardée pour la personne de la session, la conversation, le run et le collègue IA du chemin.
+    expect(gardes).toEqual([
+      {
+        personneId: "personne-1",
+        threadId: "thread-1",
+        runId: r1,
+        agentId: "collegue-1",
+        chaine: c1,
+      },
+    ]);
+
+    // Le navigateur relance avec la réponse d'un outil : le run continue la demande.
+    const r2 = randomUUID();
+    await run({
+      runId: r2,
+      messages: [
+        { id: "m", role: "user", content: "Lis la page." },
+        { id: "t", role: "tool", toolCallId: "lire-1", content: "{}" },
+      ],
+    });
+    expect(chaineRecue(recu[1])).toBe(c1);
+    expect(demandees).toEqual([
+      { personneId: "personne-1", threadId: "thread-1", agentId: "collegue-1" },
+    ]);
+    expect(gardes.map((garde) => [garde.runId, garde.chaine])).toEqual([
+      [r1, c1],
+      [r2, c1],
+    ]);
+
+    // Un message de la personne ouvre une chaîne neuve.
+    await run({});
+    expect(chaineRecue(recu[2])).toMatch(/^[0-9a-f-]{36}$/);
+    expect(chaineRecue(recu[2])).not.toBe(c1);
+  });
+
+  /*
+   * Après un rechargement, la page se reconnecte (`connectAgent`) sous un run neuf, que l'app
+   * nomme ensuite pour « Reprendre la tâche ». Aucune chaîne n'est gardée pour lui : l'instantané
+   * s'écrit hors chaîne (guide, « Suivre une demande dans le registre »).
+   */
+  test("une reconnexion ne garde pas de chaîne", async () => {
+    expect(enterpriseControls()).toBeUndefined();
+    const { gardes, demandees } = chainesEnMemoire();
+    const { recu, run } = porte();
+    const reponse = await run(
+      {
+        messages: [
+          { id: "m", role: "user", content: "Lis la page." },
+          { id: "t", role: "tool", toolCallId: "lire-1", content: "{}" },
+        ],
+      },
+      "connect",
+    );
+    expect(reponse.status).toBe(200);
+    expect(recu).toHaveLength(1);
+    expect(chaineRecue(recu[0])).toBeUndefined();
+    expect(gardes).toEqual([]);
+    expect(demandees).toEqual([]);
+  });
+
+  test("un run que le runtime refuse ne garde pas de chaîne", async () => {
+    expect(enterpriseControls()).toBeUndefined();
+    const { gardes } = chainesEnMemoire();
+    const { recu, run } = porte("personne-1", () =>
+      Response.json({ error: "There is no such Bot." }, { status: 404 }),
+    );
+    expect((await run({})).status).toBe(404);
+    expect(chaineRecue(recu[0])).toMatch(/^[0-9a-f-]{36}$/);
+    expect(gardes).toEqual([]);
   });
 
   test("hors d'un tour, la chaîne courante est absente", () => {

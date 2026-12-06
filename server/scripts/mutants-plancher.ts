@@ -3,7 +3,8 @@
 /**
  * Mutants du refus des noms du réseau interne dans la navigation d'un collègue IA (#63) : la
  * reconnaissance d'un nom interne (`isInternalName`) et du SearXNG du déploiement (`isServiceHost`,
- * `computer/target.ts`), la garde du client qui les applique avant d'appeler le poste
+ * `computer/target.ts`, sur la règle `isServiceName` ; ces deux règles sont écrites dans le filtre du
+ * poste, `agent-computer/src/egress.ts`, depuis #112), la garde du client qui les applique avant d'appeler le poste
  * (`computer/client.ts`), le gateway qui lui passe la politique réseau et le SearXNG
  * (`computer/gateway.ts`), et le branchement de `index.ts` (`computer/bot-navigation.ts`).
  *
@@ -34,6 +35,9 @@ type Mutant = {
 };
 
 const TARGET = "server/src/computer/target.ts";
+// Escouade (#112) : `isInternalName` et la règle du nom d'un service (`isServiceName`) sont écrites
+// dans le filtre du poste, que `target.ts` importe.
+const EGRESS = "agent-computer/src/egress.ts";
 const CLIENT = "server/src/computer/client.ts";
 const GATEWAY = "server/src/computer/gateway.ts";
 const WIRING = "server/src/computer/bot-navigation.ts";
@@ -49,7 +53,7 @@ const DOMAIN_VERDICT =
 const MUTANTS: Mutant[] = [
   {
     name: "nom : un nom à un seul mot (`searxng`) n'est plus interne",
-    file: TARGET,
+    file: EGRESS,
     edits: one(
       'if (name.split(".").filter(Boolean).length < 2) return true;',
       "",
@@ -57,7 +61,7 @@ const MUTANTS: Mutant[] = [
   },
   {
     name: "nom : un point devant (`.searxng`) compte pour un mot",
-    file: TARGET,
+    file: EGRESS,
     edits: one(
       'if (name.split(".").filter(Boolean).length < 2) return true;',
       'if (name.split(".").length < 2) return true;',
@@ -66,26 +70,26 @@ const MUTANTS: Mutant[] = [
   ...[".local", ".svc", ".internal", ".lan", ".home.arpa", ".localdomain"].map(
     (suffix): Mutant => ({
       name: `nom : \`${suffix}\` n'est plus interne`,
-      file: TARGET,
+      file: EGRESS,
       edits: withoutSuffix(suffix),
     }),
   ),
   {
     name: "nom : sans forme canonique, `erp.internal.` (point final) passe",
-    file: TARGET,
+    file: EGRESS,
     edits: one(
-      "const name = canonicalHostname(hostname.toLowerCase());\n  if (name.includes",
+      "const name = canonicalName(hostname);\n  if (name.includes",
       "const name = hostname;\n  if (name.includes",
     ),
   },
   {
     name: "nom : une adresse IPv6 est prise pour un nom interne",
-    file: TARGET,
+    file: EGRESS,
     edits: one('if (name.includes(":")) return false;', ""),
   },
   {
     name: "SearXNG : un nom en dessous (`www.searxng`) n'est plus le SearXNG",
-    file: TARGET,
+    file: EGRESS,
     edits: one(
       // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du source, tel qu'il est écrit.
       "if (name === service || name.endsWith(`.${service}`)) return true;",
@@ -96,8 +100,8 @@ const MUTANTS: Mutant[] = [
     name: "SearXNG : sans forme canonique, l'IPv6 mappée de son adresse passe",
     file: TARGET,
     edits: one(
-      "const name = canonicalHostname(hostname.toLowerCase());\n  if (name === service",
-      "const name = hostname;\n  if (name === service",
+      "const name = canonicalHostname(hostname.toLowerCase());\n  return isServiceName(name, service);",
+      "const name = hostname;\n  return isServiceName(name, service);",
     ),
   },
   {
@@ -110,7 +114,7 @@ const MUTANTS: Mutant[] = [
   },
   {
     name: "SearXNG : ses autres noms internes (même premier mot) ne sont plus refusés",
-    file: TARGET,
+    file: EGRESS,
     edits: one(
       'return isInternalName(name) && name.split(".").filter(Boolean)[0] === label;',
       "return false;",
@@ -118,7 +122,7 @@ const MUTANTS: Mutant[] = [
   },
   {
     name: "SearXNG : un nom public qui commence par le même mot est refusé",
-    file: TARGET,
+    file: EGRESS,
     edits: one(
       'return isInternalName(name) && name.split(".").filter(Boolean)[0] === label;',
       'return name.split(".").filter(Boolean)[0] === label;',

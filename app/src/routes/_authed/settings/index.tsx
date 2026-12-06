@@ -32,7 +32,6 @@ import { formatHotkey, HOTKEYS } from "@/lib/hotkeys/hotkeys";
 import { chooseLocale, LOCALES, type Locale, locale, t } from "@/lib/i18n";
 import { deProduit, PRODUCT } from "@/lib/product-name";
 import { THEME_PREFERENCES, type ThemePreference } from "@/lib/theme";
-import { SkinPicker } from "@/skins/skin-picker";
 
 export const Route = createFileRoute("/_authed/settings/")({
   component: RouteComponent,
@@ -70,13 +69,15 @@ function RouteComponent() {
       <AiModelSection />
       {/* Only in OpenBot Desktop, which sends usage data and keeps this choice. */}
       <UsageDataSection />
+      {/*
+       * Escouade (#182, spec 09, question 2) : pas d'habillage à choisir. Ceux d'OpenBot ne sont pas
+       * retenus ; ils sont masqués en v1 et retirés ensuite (#200). Voir `parseStoredSkin`.
+       */}
       <PageSection title={t("Apparence", "Appearance")}>
         <PageRows>
           <ThemeRow />
           <Separator />
           <LanguageRow />
-          <Separator />
-          <SkinPicker />
         </PageRows>
         <MessageListPreference />
       </PageSection>

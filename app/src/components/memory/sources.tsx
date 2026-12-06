@@ -43,6 +43,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { intlLocale, t } from "@/lib/i18n";
+import { memorySourceStatus } from "@/lib/i18n/server-words";
 import {
   addMemorySourceMutationOptions,
   availableMemorySourcesQueryOptions,
@@ -166,7 +167,7 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
                     {source.enabled
                       ? source.syncStatus === "succeeded"
                         ? t("À jour", "Up to date")
-                        : source.syncStatus
+                        : memorySourceStatus(source.syncStatus)
                       : t("Désactivée", "Turned off")}
                     {source.lastSyncAt
                       ? t(

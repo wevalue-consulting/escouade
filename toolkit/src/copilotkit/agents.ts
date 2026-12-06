@@ -23,6 +23,7 @@ import {
 } from "rxjs";
 import { sanitizeSeededHistory } from "../history-sanitize";
 import { firingChecklist } from "./firing-checklist";
+import { explainsInvalidCalls } from "./invalid-calls";
 import { answersOnLastStep, type RunSteps, startRun } from "./last-step";
 import {
   type CompteurJetons,
@@ -247,9 +248,12 @@ export class BuiltInAgentWithSaneHistory extends BuiltInAgent {
         compteLesJetons(
           // Outside the last step's wrapper, so a step it asks twice is still one message.
           oneMessagePerStep(
-            answersOnLastStep(configuration, steps, {
-              unattended: hooks.unattended === true,
-            }),
+            answersOnLastStep(
+              // Innermost, the last word before the provider: an invalid call says what to fix.
+              explainsInvalidCalls(configuration),
+              steps,
+              { unattended: hooks.unattended === true },
+            ),
           ),
           jetons,
         ),

@@ -182,6 +182,33 @@ export function toThreadMessage(message: Message): LocalThreadMessage {
   };
 }
 
+/**
+ * Ce qui recharge une conversation de la base dans le store du runtime quand la mémoire ne la
+ * tient plus (#190). Le runner durable l'installe à sa construction (`PostgresAgentRunner`) ; sans
+ * runner, rien n'est rechargé et le store seul répond.
+ *
+ * Une variable du processus, comme le store qu'elle remplit (`ɵGLOBAL_STORE`) : les routes HTTP qui
+ * lisent ce store sans runner (`getLocalThread`) relisent ainsi la base comme les tours du serveur.
+ */
+type ThreadLoader = (threadId: string) => Promise<unknown>;
+let threadLoader: ThreadLoader | undefined;
+
+/** Installe le rechargement ; rend de quoi le retirer, s'il est encore celui-là. */
+export function installThreadLoader(loader: ThreadLoader): () => void {
+  threadLoader = loader;
+  return () => {
+    if (threadLoader === loader) threadLoader = undefined;
+  };
+}
+
+/**
+ * Met la conversation en mémoire si la base la tient et que la mémoire l'a évincée. Ne lève pas :
+ * une lecture qui échoue est signalée par le runner, et le store répond avec ce qu'il a.
+ */
+export async function loadThread(threadId: string): Promise<void> {
+  await threadLoader?.(threadId);
+}
+
 /** Un thread que la personne ne détient pas, ou qui n'existe pas : 404, comme Intelligence. */
 export class ThreadNotFoundError extends Error {
   readonly status = 404;
@@ -192,13 +219,14 @@ export class ThreadNotFoundError extends Error {
 }
 
 /**
- * Le thread, s'il existe et appartient à cette personne. Lu dans le store du runtime, que le runner
- * durable remplit au démarrage ; sans runner, donc utilisable par les routes HTTP.
+ * Le thread, s'il existe et appartient à cette personne. Lu dans le store du runtime, rechargé de la
+ * base s'il en a été évincé (`loadThread`) ; sans runner, donc utilisable par les routes HTTP.
  */
 export async function getLocalThread(params: {
   threadId: string;
   userId: string;
 }) {
+  await loadThread(params.threadId);
   const store = ɵGLOBAL_STORE.peek(params.threadId);
   if (!store || store.ownerId !== params.userId) {
     throw new ThreadNotFoundError(params.threadId);
@@ -220,6 +248,7 @@ export function createLocalThreadPlatform(source: LocalThreadSource) {
       userId: string;
       agentId: string;
     }) {
+      await loadThread(params.threadId);
       const owner = ɵGLOBAL_STORE.ownerOf(params.threadId);
       if (owner !== undefined && owner !== params.userId) {
         throw new ThreadOwnedElsewhereError(params.threadId);
@@ -228,6 +257,7 @@ export function createLocalThreadPlatform(source: LocalThreadSource) {
     },
     getThread: getLocalThread,
     async getThreadMessages(params: { threadId: string; userId: string }) {
+      await loadThread(params.threadId);
       return {
         messages: source
           .getThreadMessages(params.threadId, { ownerId: params.userId })
@@ -241,6 +271,7 @@ export function createLocalThreadPlatform(source: LocalThreadSource) {
       agentId: string;
       ttlSeconds?: number;
     }) {
+      await loadThread(params.threadId);
       return source.locks.acquire(params);
     },
     async ɵrenewThreadLock(params: {
@@ -274,6 +305,8 @@ export function createLocalThreadLock(options: {
   const { locks, onRunBusy } = options;
   return {
     acquire: async (input) => {
+      // Le propriétaire d'une conversation évincée vient de la base, pas d'un souvenir de 24 heures.
+      await loadThread(input.threadId);
       try {
         const held = locks.acquire(input);
         try {

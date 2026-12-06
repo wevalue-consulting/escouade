@@ -179,3 +179,16 @@ test("un choix fait dans un autre onglet est suivi", async () => {
   await waitFor(() => expect(drawn()).toEqual({ dark: true, meta: "dark" }));
   expect(select.textContent).toContain("Dark");
 });
+
+/*
+ * Escouade (#182, spec 09, question 2) : les habillages d'OpenBot ne sont pas retenus. Apparence
+ * propose le thème et la langue, et aucun habillage, sans condition.
+ */
+test("Apparence ne propose aucun habillage", async () => {
+  const view = renderGeneral();
+  await view.findByRole("combobox", { name: "Theme" });
+  expect(view.queryByRole("combobox", { name: "Skin" })).toBeNull();
+  expect(view.queryByText("Skin")).toBeNull();
+  for (const name of ["OpenDots", "OpenDuet", "OpenFuse"])
+    expect(view.container.textContent).not.toContain(name);
+});

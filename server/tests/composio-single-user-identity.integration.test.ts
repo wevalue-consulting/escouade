@@ -1,5 +1,12 @@
 // server/tests/composio-single-user-identity.integration.test.ts
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
@@ -50,12 +57,12 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
  * on every replica.
  *
  * REAL DATABASES, REAL ROUTES, THE REAL SINGLE-USER GUARD, THE REAL STORE AND THE REAL COMPOSIO
- * ADAPTER. Each deployment is a database created here and migrated with this repository's own
- * migrations, because the property is about two databases and a schema inside one would share the
- * very rows that tell deployments apart. Only Composio is a double, at the vendor client: its
- * `link` refuses exactly as `@composio/core` 0.18.1 does (the double in
- * `composio-connect-adopts-held-account.test.ts`, which this one follows), its listings honour the
- * query they are given, and the action resolves from the rows Composio published
+ * ADAPTER. Each deployment is a database of its own, created here as a copy of one database
+ * migrated with this repository's own migrations, because the property is about two databases and a
+ * schema inside one would share the very rows that tell deployments apart. Only Composio is a
+ * double, at the vendor client: its `link` refuses exactly as `@composio/core` 0.18.1 does (the
+ * double in `composio-connect-adopts-held-account.test.ts`, which this one follows), its listings
+ * honour the query they are given, and the action resolves from the rows Composio published
  * (`fixtures/composio-file-actions.json`), as in `composio-file-parameters.test.ts`.
  */
 
@@ -67,29 +74,73 @@ const migrations = join(import.meta.dir, "..", "drizzle");
 
 const created: string[] = [];
 const opened: Database[] = [];
+let template: string | undefined;
 
 const BOT = "helper";
 const ACTION = "GMAIL_FETCH_EMAILS";
 const REF = `gmail/${ACTION}`;
 
-/** A database of its own, migrated as a deployment's would be, and dropped after the file. */
+/**
+ * Le modèle que copie chaque déploiement : une base créée et migrée une seule fois pour le fichier,
+ * avec les migrations du dépôt, puis fermée aux connexions.
+ *
+ * Migrer chaque base fraîche faisait l'essentiel du coût d'un cas (#258) : environ 0,4 s de
+ * migrations pour 25 ms de création sans charge, et 1,3 à 1,6 s de migrations quand le disque est
+ * lent. Les cas qui montent deux déploiements le payaient deux fois, et sur un runner aux fsync
+ * lents, ils dépassaient les 5 s de bun. Une copie du modèle ne coûte qu'une création : 55 ms sans
+ * charge. La migration n'est plus payée qu'une fois, ici : 0,45 s sans charge.
+ *
+ * Ses sessions valident sans attendre le disque (`synchronous_commit = off`) : un commit reste
+ * visible aussitôt, seul son fsync est différé, et ce modèle jetable n'a rien à protéger d'un arrêt
+ * brutal. Sous forte charge disque, la migration du modèle prend ainsi 0,6 à 1,9 s, contre 0,7 à
+ * 3,4 s en commit synchrone.
+ *
+ * Fermé aux connexions (`ALLOW_CONNECTIONS false`), parce que `CREATE DATABASE … TEMPLATE` refuse un
+ * modèle auquel quelqu'un est connecté, et attend jusqu'à 5 s qu'un autovacuum en sorte.
+ */
+beforeAll(async () => {
+  const name = `openbot_identity_${suite}_modele`;
+  const unhurried = {
+    max: 1,
+    onnotice: () => {},
+    connection: { synchronous_commit: "off" },
+  } as const;
+  const admin = postgres(administrative.href, unhurried);
+  try {
+    await admin.unsafe(`CREATE DATABASE "${name}"`);
+    created.push(name);
+    const url = new URL(server.href);
+    url.pathname = `/${name}`;
+    const client = postgres(url.href, unhurried);
+    try {
+      await applyMigrations(client, migrations);
+    } finally {
+      await client.end({ timeout: 5 });
+    }
+    await admin.unsafe(`ALTER DATABASE "${name}" ALLOW_CONNECTIONS false`);
+  } finally {
+    await admin.end({ timeout: 5 });
+  }
+  template = name;
+});
+
+/** A database of its own, a copy of the migrated template above, and dropped after the file. */
 async function freshDatabase(): Promise<string> {
+  if (!template) {
+    throw new Error(
+      "Le modèle migré manque : le beforeAll qui le crée a échoué.",
+    );
+  }
   const name = `openbot_identity_${suite}_${created.length}`;
   const admin = postgres(administrative.href, { max: 1, onnotice: () => {} });
   try {
-    await admin.unsafe(`CREATE DATABASE "${name}"`);
+    await admin.unsafe(`CREATE DATABASE "${name}" TEMPLATE "${template}"`);
   } finally {
     await admin.end({ timeout: 5 });
   }
   created.push(name);
   const url = new URL(server.href);
   url.pathname = `/${name}`;
-  const client = postgres(url.href, { max: 1, onnotice: () => {} });
-  try {
-    await applyMigrations(client, migrations);
-  } finally {
-    await client.end({ timeout: 5 });
-  }
   return url.href;
 }
 

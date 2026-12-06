@@ -140,8 +140,9 @@ export function RecentDeliveries() {
   const reach = useQuery(deliveryQueryOptions());
   /*
    * Escouade : sans aucun canal configuré (ni Slack, ni Teams, ni SMS, ni téléphone), rien ne peut
-   * partir ; « Où vont les nouvelles » le dit déjà. La section ne revient qu'avec un canal, ou pour
-   * montrer un envoi passé. Sans réponse (chargement, erreur), elle reste, pour montrer l'erreur.
+   * partir, et « Où vont les nouvelles » n'apparaît pas non plus (#182). La section ne revient
+   * qu'avec un canal, ou pour montrer un envoi passé. Sans réponse (chargement, erreur), elle
+   * reste, pour montrer l'erreur.
    */
   const anyChannel = Object.values(reach.data?.available ?? {}).some(Boolean);
   if (reach.data && !anyChannel && !reach.data.deliveries.length) return null;

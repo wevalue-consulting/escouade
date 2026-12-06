@@ -32,6 +32,7 @@ import {
 } from "@/components/channels/tool-activity";
 import { TeamBotConsents } from "@/components/settings/team-bot-consents";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { setLocale } from "@/lib/i18n";
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
@@ -300,6 +301,42 @@ test("with personal rules switched off by the team, they are shown as not applyi
     ),
   ).toBeTruthy();
   expect(view.queryByText("Add a rule")).toBeNull();
+  // Escouade (#213) : la carte n'offre alors que « Autoriser une fois » et « Refuser » (#169). Ce qui
+  // demande à chaque fois ne propose plus « pour une conversation » ni « toujours ».
+  expect(
+    view.getByText(/You can allow each one once, or deny it\./),
+  ).toBeTruthy();
+  expect(view.queryByText(/for a conversation/)).toBeNull();
+  expect(view.queryByText(/, or always/)).toBeNull();
+});
+
+test("with personal rules on, what always asks offers the three answers", async () => {
+  const view = draw(<ApprovalSettings />);
+  expect(
+    await view.findByText(
+      /You can allow each one once, for a conversation, or always\./,
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText(/once, or deny it/)).toBeNull();
+});
+
+test("en français, règles personnelles désactivées, ce qui demande à chaque fois n'offre que deux réponses", async () => {
+  inboxOverride = {
+    team: { ...inbox.team, customRulesEnabled: false },
+  };
+  setLocale("fr");
+  try {
+    const view = draw(<ApprovalSettings />);
+    expect(
+      await view.findByText(
+        /Vous pouvez autoriser chaque action une fois, ou la refuser\./,
+      ),
+    ).toBeTruthy();
+    expect(view.queryByText(/pour une conversation/)).toBeNull();
+    expect(view.queryByText(/, ou toujours/)).toBeNull();
+  } finally {
+    setLocale("en");
+  }
 });
 
 test("an administrator is told where team settings are", async () => {

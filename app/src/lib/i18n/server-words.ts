@@ -2,6 +2,8 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { outcomeForPerson as outcomeIn } from "@openbot/shared/approval-outcomes";
+import { invalidToolCallForPerson as invalidIn } from "@openbot/shared/invalid-tool-call";
+import type { MemorySource } from "@/lib/memory";
 import { locale } from "./index";
 
 /**
@@ -131,6 +133,19 @@ export function outcomeForPerson(text: string): string {
   return serverWords(outcomeIn(text, locale()));
 }
 
+/**
+ * Escouade (#251) : un appel d'outil que la validation des entrées a refusé avant toute exécution,
+ * dit à la personne dans la langue de l'interface, avec le texte exact du runtime à part pour un
+ * détail replié. Undefined pour tout autre résultat, et, quand l'outil de l'étape est connu, pour le
+ * refus d'un autre outil, qu'il aurait relayé. Voir `shared/invalid-tool-call.ts`.
+ */
+export function invalidToolCallForPerson(
+  text: string,
+  toolName?: string,
+): { sentence: string; detail: string } | undefined {
+  return invalidIn(text, locale(), toolName);
+}
+
 /** Les états qu'écrit `server/src/activity/activity.ts`. */
 const STATUS_FR: Readonly<Record<string, string>> = {
   scheduled: "prévu",
@@ -151,6 +166,27 @@ const STATUS_FR: Readonly<Record<string, string>> = {
 export function activityStatus(status: string): string {
   if (locale() !== "fr") return status;
   return STATUS_FR[status] ?? status;
+}
+
+/**
+ * Escouade (#188) : les états de lecture d'une source de Mémoire (`syncStatus`,
+ * `server/src/memory/types.ts`). Le type exige un texte pour chaque état.
+ */
+const MEMORY_SOURCE_STATUS_FR: Readonly<
+  Record<MemorySource["syncStatus"], string>
+> = {
+  idle: "Pas encore lue",
+  running: "Lecture en cours",
+  succeeded: "À jour",
+  error: "Échec de la dernière lecture",
+};
+
+/** L'état de lecture d'une source de Mémoire, dans la langue de l'interface. */
+export function memorySourceStatus(status: string): string {
+  if (locale() !== "fr") return status;
+  return Object.hasOwn(MEMORY_SOURCE_STATUS_FR, status)
+    ? MEMORY_SOURCE_STATUS_FR[status as MemorySource["syncStatus"]]
+    : status;
 }
 
 /** Le titre d'un élément de l'activité : les titres de repli du serveur, en français. */

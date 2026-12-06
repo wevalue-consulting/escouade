@@ -9,6 +9,7 @@ import {
   isModelUnavailableMessage,
   type ModelOption,
   modelLabel,
+  modelSourceFor,
   modelsUrl,
   modelVendor,
   REFRESH_MS,
@@ -1454,5 +1455,46 @@ describe("Escouade : aucun appel implicite à api.openai.com", () => {
     });
     await catalogue.read();
     expect(asked("https://api.openai.com/v1/models")).toBe(1);
+  });
+});
+
+/*
+ * Escouade (#182, spec 09) : les abonnements ChatGPT et Claude ne sont pas retenus. Administration >
+ * Modèle ne nomme « Abonnement ChatGPT » ou « Abonnement Claude » que si le serveur annonce cette
+ * source, ce qu'il ne fait que sur un plan. #181 retire le plan ; d'ici là, rien d'autre ne l'annonce.
+ */
+describe("Escouade : un abonnement n'est annoncé que sur un plan", () => {
+  test("sans plan, la source n'est jamais un abonnement, quel que soit le point d'accès", () => {
+    const environments: Record<string, string>[] = [
+      {},
+      { OPENAI_BASE_URL: "https://api.openai.com/v1" },
+      {
+        OPENAI_BASE_URL:
+          "https://generativelanguage.googleapis.com/v1beta/openai",
+      },
+      { OPENAI_BASE_URL: "https://api.x.ai/v1" },
+      { OPENAI_BASE_URL: "https://gateway.example.test/v1" },
+    ];
+    for (const provider of ["openai", "anthropic"] as const) {
+      for (const environment of environments) {
+        expect(["chatgpt", "claude"]).not.toContain(
+          modelSourceFor({ provider }, environment),
+        );
+      }
+    }
+  });
+
+  test("sur un plan, la source le nomme", () => {
+    const plan = (provider: "chatgpt" | "claude") => ({
+      provider,
+      endpoint: new URL("http://127.0.0.1:4111"),
+      token: "managed-token",
+    });
+    expect(
+      modelSourceFor({ provider: "openai", plan: plan("chatgpt") }, {}),
+    ).toBe("chatgpt");
+    expect(
+      modelSourceFor({ provider: "anthropic", plan: plan("claude") }, {}),
+    ).toBe("claude");
   });
 });

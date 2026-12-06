@@ -1,13 +1,16 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { ComputerDemo } from "@/components/onboarding/demos/computer-demo";
 import { IntroReel } from "@/components/onboarding/demos/intro-reel";
 import { TeamDemo } from "@/components/onboarding/demos/team-demo";
-import { WelcomeDemo } from "@/components/onboarding/demos/welcome-demo";
-import { agentKeys } from "@/lib/agents/queries";
+import {
+  WelcomeDemo,
+  WelcomeScene,
+} from "@/components/onboarding/demos/welcome-demo";
+import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -23,12 +26,12 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-/** The team picture reads the Bots, so it gets a client that already holds an empty list. */
-function withQueries(children: ReactNode) {
+/** The team picture reads the Bots, so it gets a client that already holds the list, empty by default. */
+function withQueries(children: ReactNode, agents: AgentProfile[] = []) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  client.setQueryData(agentKeys.list(false), []);
+  client.setQueryData(agentKeys.list(false), agents);
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
@@ -85,4 +88,139 @@ test("without a Bot computer, the intro reel plays two scenes", () => {
 
   expect(dots(view)).toHaveLength(2);
   expect(view.container.querySelector('[data-scene="computer"]')).toBeNull();
+});
+
+/*
+ * Escouade (#184, spec 10 §2) : les images de l'accueil dessinent des têtes de collègues IA, et plus
+ * l'orbe d'OpenBot. Décoratives : leur conteneur est caché aux lecteurs d'écran, l'image dit ce
+ * qu'elle montre.
+ */
+
+/** Les têtes qu'une image dessine. */
+const faces = (view: ReturnType<typeof render>) =>
+  Array.from(view.container.querySelectorAll<HTMLElement>("[data-demo-face]"));
+const stateOf = (face: HTMLElement) =>
+  face
+    .querySelector("[data-colleague-state]")
+    ?.getAttribute("data-colleague-state");
+
+/** Une tête décorative de collègue IA, et aucune orbe. */
+function expectDecorativeFaces(view: ReturnType<typeof render>) {
+  for (const face of faces(view)) {
+    expect(face.getAttribute("aria-hidden")).toBe("true");
+    expect(face.querySelector("svg.colleague-face")).not.toBeNull();
+  }
+  expect(view.container.querySelector(".agent-orb")).toBeNull();
+}
+
+test("Bienvenue dessine la tête des démonstrations : au repos, réfléchit, a fini", () => {
+  const view = render(withQueries(<WelcomeDemo />));
+  expect(faces(view)).toHaveLength(1);
+  expect(faces(view)[0]?.getAttribute("data-demo-face")).toBe("tete-06");
+  expectDecorativeFaces(view);
+  cleanup();
+
+  for (const [beat, state] of [
+    [0, "idle"],
+    [1, "thinking"],
+    [2, "done"],
+  ] as const) {
+    const scene = render(
+      <WelcomeScene beat={beat} playing={false} reduced={false} />,
+    );
+    const [face] = faces(scene);
+    expect(face?.getAttribute("data-demo-face")).toBe("tete-06");
+    expect(face && stateOf(face)).toBe(state);
+    cleanup();
+  }
+});
+
+test("l'ordinateur dessine la tête des démonstrations, au travail", () => {
+  const view = render(withQueries(<ComputerDemo />));
+  expect(faces(view)).toHaveLength(1);
+  const [face] = faces(view);
+  expect(face?.getAttribute("data-demo-face")).toBe("tete-06");
+  expect(face && stateOf(face)).toBe("working");
+  expectDecorativeFaces(view);
+});
+
+/** Un collègue IA partagé par quelqu'un d'autre, tel que la liste le donne. */
+function shared(
+  id: string,
+  name: string,
+  avatarSeed: string,
+  isTeamLead = false,
+): AgentProfile {
+  // Seuls ces champs comptent pour l'image ; le reste de la fiche n'est pas lu.
+  const agent: Partial<AgentProfile> = {
+    id,
+    name,
+    title: "",
+    avatarSeed,
+    visibility: "public",
+    mine: false,
+    isTeamLead,
+  };
+  return agent as AgentProfile;
+}
+
+const TEAM = [
+  shared("courrier", "Courrier", "tete-02"),
+  shared("veille", "Veille", "tete-03"),
+  shared("subventions", "Subventions", "tete-04"),
+  shared("chef-equipe", "Chef d'équipe", "tete-19", true),
+];
+
+test("l'équipe dessine la tête de chaque collègue IA, le chef d'équipe en tête avec la pastille du béret", () => {
+  const view = render(withQueries(<TeamDemo />, TEAM));
+  const cards = Array.from(
+    view.container.querySelectorAll<HTMLElement>("[data-team-card]"),
+  );
+  // Le chef d'équipe passe en tête : quatre collègues partagés, trois cartes.
+  expect(cards.map((card) => card.getAttribute("data-team-card"))).toEqual([
+    "chef-equipe",
+    "courrier",
+    "veille",
+  ]);
+  expect(
+    faces(view).map((face) => face.getAttribute("data-demo-face")),
+  ).toEqual(["tete-19", "tete-02", "tete-03"]);
+  expectDecorativeFaces(view);
+  const lead = (card: HTMLElement | undefined) =>
+    card?.querySelector('[data-mark="team-lead"]') ?? null;
+  expect(lead(cards[0])).not.toBeNull();
+  expect(lead(cards[1])).toBeNull();
+  expect(lead(cards[2])).toBeNull();
+});
+
+test("l'équipe met au travail un collègue à la fois, et tous au repos quand l'image ne joue pas", () => {
+  const view = render(withQueries(<TeamDemo />, TEAM));
+  const states = () => faces(view).map(stateOf);
+  // L'image joue : le collègue de ce temps est au travail, les autres au repos.
+  expect(states()).toEqual(["working", "idle", "idle"]);
+
+  const hidden = Object.getOwnPropertyDescriptor(Document.prototype, "hidden");
+  try {
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => true,
+    });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(states()).toEqual(["idle", "idle", "idle"]);
+  } finally {
+    Reflect.deleteProperty(document, "hidden");
+    if (hidden) Object.defineProperty(Document.prototype, "hidden", hidden);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  }
+});
+
+test("sans collègue partagé, l'équipe montre trois exemples, sans pastille du béret", () => {
+  const view = render(withQueries(<TeamDemo />));
+  expect(faces(view)).toHaveLength(3);
+  expectDecorativeFaces(view);
+  expect(view.container.querySelector('[data-mark="team-lead"]')).toBeNull();
 });

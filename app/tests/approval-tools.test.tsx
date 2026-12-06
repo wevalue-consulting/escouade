@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import * as ReactCoreV2 from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { CONVERSATION_HEADER, RUN_HEADER } from "@openbot/shared/chaine";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
 import { failedComputerCall } from "@/lib/computers/call";
@@ -508,4 +509,112 @@ test("needing a conversation is not read as stale refs", () => {
     notPerformed: true,
     reason: "This action needs your approval.",
   });
+});
+
+/*
+ * Escouade (#155, #208) : la porte des validations reçoit le run que le navigateur a envoyé, nommé
+ * par ses en-têtes encodés. Le serveur y relit la chaîne de la demande
+ * (`server/tests/chaine-ordinateur.integration.test.ts`, « la route /api/approvals/computer lit le
+ * run que l'app nomme »). Le corps garde le run que `RUN_STARTED` annonce, qu'un collègue distant
+ * peut choisir lui-même.
+ */
+test("the gate is told the run the browser sent, by its headers", async () => {
+  const sent: {
+    path: string;
+    headers: Headers;
+    body?: Record<string, unknown>;
+  }[] = [];
+  const originalFetch = global.fetch;
+  global.fetch = Object.assign(
+    async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      sent.push({
+        path: String(path),
+        headers: new Headers(init?.headers),
+        ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}),
+      });
+      if (String(path).startsWith("/api/approvals/threads/"))
+        return Response.json({ asksEveryStep: false });
+      return Response.json({ result: { ok: true } });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  try {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Tools />
+      </QueryClientProvider>,
+    );
+    const tool = registered.find((entry) => entry.name === "computer_click");
+    const toolCall = {
+      id: "click-call",
+      type: "function" as const,
+      function: {
+        name: "computer_click",
+        arguments: '{"ref":"e7","snapshotId":3}',
+      },
+    };
+    const subscribers: {
+      onRunInitialized?: (params: {
+        messages: unknown[];
+        input: unknown;
+      }) => void;
+      onRunStartedEvent?: (params: { input: unknown; event: unknown }) => void;
+    }[] = [];
+    const agent = {
+      threadId: "fil é/1",
+      state: {},
+      messages: [
+        { id: "u1", role: "user", content: "Submit the form" },
+        { id: "a1", role: "assistant", content: "", toolCalls: [toolCall] },
+      ],
+      subscribe: (subscriber: (typeof subscribers)[number]) => {
+        subscribers.push(subscriber);
+        return { unsubscribe: () => undefined };
+      },
+    };
+    const stop = observeApprovalAgent(agent as never);
+    const input = {
+      runId: "envoye é/1",
+      threadId: "fil é/1",
+      messages: agent.messages,
+      tools: [],
+      context: [],
+      state: {},
+      forwardedProps: {},
+    };
+    for (const subscriber of subscribers)
+      subscriber.onRunInitialized?.({ messages: agent.messages, input });
+    for (const subscriber of subscribers)
+      subscriber.onRunStartedEvent?.({
+        input,
+        event: {
+          type: "RUN_STARTED",
+          threadId: "fil é/1",
+          runId: "annonce-par-le-distant",
+        },
+      });
+    try {
+      expect(
+        await tool?.handler?.({ ref: "e7", snapshotId: 3 }, {
+          agent,
+          toolCall,
+        } as never),
+      ).toEqual({ ok: true });
+    } finally {
+      stop();
+    }
+    const gate = sent.find((request) =>
+      request.path.startsWith("/api/approvals/computer/"),
+    );
+    expect(gate?.body?.runId).toBe("annonce-par-le-distant");
+    expect(gate?.headers.get(RUN_HEADER)).toBe(
+      encodeURIComponent("envoye é/1"),
+    );
+    expect(gate?.headers.get(CONVERSATION_HEADER)).toBe(
+      encodeURIComponent("fil é/1"),
+    );
+    expect(gate?.headers.get("content-type")).toBe("application/json");
+  } finally {
+    global.fetch = originalFetch;
+  }
 });

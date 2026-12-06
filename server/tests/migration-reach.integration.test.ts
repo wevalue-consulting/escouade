@@ -9,7 +9,7 @@ import {
   type MigrationsJournal,
   MigrationsOutOfReachError,
 } from "../src/db/apply-migrations";
-import { testDatabaseUrl } from "./support/database";
+import { throwawayDatabases } from "./support/bases-jetables";
 
 /**
  * The renumber, run for real, because the whole defect is what a real migrator does to a real
@@ -25,36 +25,10 @@ import { testDatabaseUrl } from "./support/database";
  * fifty-odd real ones twice per case.
  */
 
-const server = new URL(testDatabaseUrl());
-const administrative = new URL(server.href);
-administrative.pathname = "/postgres";
+const databases = throwawayDatabases("openbot_reach");
 
-const created: string[] = [];
-
-async function throwawayDatabase(): Promise<string> {
-  const name = `openbot_reach_${Math.random().toString(36).slice(2, 10)}`;
-  const admin = postgres(administrative.href, { max: 1, onnotice: () => {} });
-  try {
-    await admin.unsafe(`CREATE DATABASE "${name}"`);
-  } finally {
-    await admin.end({ timeout: 5 });
-  }
-  created.push(name);
-  const url = new URL(server.href);
-  url.pathname = `/${name}`;
-  return url.href;
-}
-
-afterAll(async () => {
-  const admin = postgres(administrative.href, { max: 1, onnotice: () => {} });
-  try {
-    for (const name of created) {
-      await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
-    }
-  } finally {
-    await admin.end({ timeout: 5 });
-  }
-});
+// Le filet : chaque cas supprime sa base en sortant (`support/bases-jetables.ts`, #243).
+afterAll(() => databases.dropRemaining());
 
 type Entry = { tag: string; when: number; sql: string };
 
@@ -104,8 +78,8 @@ const exists = async (client: postgres.Sql, table: string) => {
 
 describe("a database that ran a branch before the branch was merged", () => {
   test("is refused, rather than migrated past the work it cannot reach", async () => {
-    const url = await throwawayDatabase();
-    const client = postgres(url, { max: 1, onnotice: () => {} });
+    await using database = await databases.create();
+    const client = postgres(database.url, { max: 1, onnotice: () => {} });
     try {
       await applyMigrations(client, await folderOf([first, asShipped]));
       expect(await exists(client, "branch")).toBe(true);
@@ -159,8 +133,8 @@ describe("a database that ran a branch before the branch was merged", () => {
      * with a duplicate — after having skipped the migration below the mark, so that the obvious
      * hand repair (drop the table, run again) is what turns a loud failure into a silent one.
      */
-    const url = await throwawayDatabase();
-    const client = postgres(url, { max: 1, onnotice: () => {} });
+    await using database = await databases.create();
+    const client = postgres(database.url, { max: 1, onnotice: () => {} });
     try {
       await applyMigrations(client, await folderOf([first, asShipped]));
 
@@ -196,8 +170,8 @@ describe("a journal kept somewhere other than the default", () => {
   };
 
   test("is the table the check reads, so a renumber is still refused", async () => {
-    const url = await throwawayDatabase();
-    const client = postgres(url, { max: 1, onnotice: () => {} });
+    await using database = await databases.create();
+    const client = postgres(database.url, { max: 1, onnotice: () => {} });
     try {
       await applyMigrations(
         client,
@@ -252,8 +226,8 @@ describe("a journal kept somewhere other than the default", () => {
 
 describe("an ordinary database", () => {
   test("migrates from empty and then forward, without being refused", async () => {
-    const url = await throwawayDatabase();
-    const client = postgres(url, { max: 1, onnotice: () => {} });
+    await using database = await databases.create();
+    const client = postgres(database.url, { max: 1, onnotice: () => {} });
     try {
       await applyMigrations(client, await folderOf([first]));
       await applyMigrations(
@@ -379,10 +353,10 @@ describe("a migrator racing another migrator with a different journal", () => {
   test("never reports success over a migration a rival's stamp put out of its reach", async () => {
     let pausesExercised = 0;
     for (let at = 1; ; at += 1) {
-      const url = await throwawayDatabase();
-      const setup = postgres(url, { max: 1, onnotice: () => {} });
-      const ours = postgres(url, { max: 1, onnotice: () => {} });
-      const rival = postgres(url, {
+      await using database = await databases.create();
+      const setup = postgres(database.url, { max: 1, onnotice: () => {} });
+      const ours = postgres(database.url, { max: 1, onnotice: () => {} });
+      const rival = postgres(database.url, {
         max: 1,
         onnotice: () => {},
         connection: { application_name: "migration-rival" },
@@ -472,8 +446,8 @@ describe("a database whose migrations table holds a NULL created_at", () => {
      * row is the mark, `Number(null)` is 0, and the unguarded migrator re-runs `0000_first` and dies
      * on `relation "first" already exists`. The guard must pick the same row and refuse first.
      */
-    const url = await throwawayDatabase();
-    const client = postgres(url, { max: 1, onnotice: () => {} });
+    await using database = await databases.create();
+    const client = postgres(database.url, { max: 1, onnotice: () => {} });
     try {
       const folder = await folderOf([first, asShipped]);
       await applyMigrations(client, folder);

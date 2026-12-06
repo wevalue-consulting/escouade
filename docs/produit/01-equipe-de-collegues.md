@@ -524,7 +524,7 @@ conversation.
 | Une consultation lente bloque le tour du chef d'équipe, ou le tour du chef s'arrête avant d'avoir pu le dire. | Chaque consultation a son délai de 4 minutes, et s'arrête au moins 60 s avant l'échéance d'un tour du chef qui en a une. |
 | Un redémarrage coupe une demande en cours. | Comme tout tour aujourd'hui : l'agent relance sa demande. Rien n'est écrit pendant une consultation. Accepté en v1. |
 | La charge d'un serveur : des tours de modèle en parallèle pour une seule demande. | Bornée par le plafond de cinq par tour. Mesurée sur l'instance WeValue (issue 3c). |
-| La chaîne se coupe à une reprise, un relais ou une relance, et le registre perd les validations. | L'admission ne crée l'identifiant que si le tour n'en porte pas. Il est gardé avec la demande de validation. Test sur chacun de ces cas. |
+| La chaîne se coupe à une reprise, un relais ou une relance, et le registre perd les validations. | L'admission ne crée l'identifiant que si le tour n'en porte pas. Il est gardé avec la demande de validation. Test sur chacun de ces cas. Les mutants de `server/scripts/mutants-chaine.ts` coupent chaque maillon, et un test le voit (#207). |
 
 ## Questions ouvertes
 

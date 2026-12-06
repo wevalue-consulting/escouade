@@ -12,7 +12,6 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { reservePort } from "../../tests/support/reserved-port";
 import type { Page } from "playwright";
 import type {
   BrowserState,
@@ -20,6 +19,7 @@ import type {
 } from "../../shared/openbot-browser";
 import { RECORDER_SIGNED_OUT } from "../../shared/recorder-api";
 import { RECORDER_EXTENSION_ID } from "../../shared/recorder-extension";
+import { reservePort } from "../../tests/support/reserved-port";
 import type { BrowserHost } from "../src/browser-host";
 import type { BrowserRuntime } from "../src/browser-runtime";
 import {
@@ -1365,6 +1365,125 @@ for (const variant of VARIANTS) {
     },
   );
 }
+
+/**
+ * The Recorder loaded again asks only the worker the load starts (#260).
+ *
+ * The worker that ran the earlier build stays listed among the browser's targets for a moment after
+ * the load answers, and never answers. The launcher asked it first, at every reload: 2 s lost of the
+ * 10 s the worker is given, and on a loaded CI runner the new worker did not answer in what was left,
+ * so the person's browser did not open (`step: "recorder-reload"`, 502). Bundled Chromium, as a
+ * hosted person's browser and a Bot's launch, with the reload `keepRecorderCurrent` makes; every
+ * message the launcher hands a worker from the load on is read off the browser session.
+ */
+describe.skipIf(!asked)(
+  "the Recorder loaded again in a browser that runs it",
+  () => {
+    let root = "";
+    afterAll(async () => {
+      if (root) await rm(root, { recursive: true, force: true });
+    });
+
+    test("is asked of the worker the load starts, never of the one that ran the earlier build", async () => {
+      root = await mkdtemp(join(tmpdir(), "openbot-recorder-reload-"));
+      const recorderDir = join(root, "recorder");
+      await cp(FIXTURE, recorderDir, { recursive: true });
+      const { chromium } = await import("playwright");
+      const { recorderLaunchOptions } = await import("../src/person-launch");
+      const { findRecorder } = await import("../src/recorder");
+      const { createRecorderLauncher } = await import(
+        "../src/recorder-launcher"
+      );
+      const { keepRecorderCurrent } = await import(
+        "../src/recorder-in-browser"
+      );
+      const found = await findRecorder(recorderDir);
+      if (!found.ok) throw new Error(found.error);
+      const { recorder } = found;
+      const worker = join(recorder.dir, recorder.worker);
+      const fixture = await readFile(worker, "utf8");
+      const url = `chrome-extension://${recorder.id}/${recorder.worker}`;
+
+      const context = await chromium.launchPersistentContext(
+        join(root, "profile"),
+        {
+          channel: "chromium",
+          ...recorderLaunchOptions(
+            { recorderDir, headless: true, sandbox: false, botArgs: [] },
+            { width: 1280, height: 800 },
+          ),
+        },
+      );
+      try {
+        const browser = context.browser();
+        if (!browser) throw new Error("The browser did not start.");
+        const real = await browser.newBrowserCDPSession();
+        /** Which worker each of the launcher's sessions is on, and which workers it asked from the load on. */
+        const workerOf = new Map<string, string>();
+        const askedSinceLoad: string[] = [];
+        let loading = false;
+        const session = new Proxy(real, {
+          get(target, property, receiver) {
+            if (property !== "send")
+              return Reflect.get(target, property, receiver);
+            return async (
+              method: string,
+              params?: { sessionId?: string; targetId?: string },
+            ) => {
+              if (method === "Extensions.loadUnpacked") loading = true;
+              if (method === "Target.sendMessageToTarget" && loading)
+                askedSinceLoad.push(
+                  workerOf.get(params?.sessionId ?? "") ?? "unknown",
+                );
+              const answer = await (
+                target.send as (m: string, p?: object) => Promise<unknown>
+              ).call(target, method, params);
+              if (method === "Target.attachToTarget" && params?.targetId)
+                workerOf.set(
+                  (answer as { sessionId: string }).sessionId,
+                  params.targetId,
+                );
+              return answer;
+            };
+          },
+        });
+        const launcher = createRecorderLauncher({
+          session,
+          context,
+          recorderId: recorder.id,
+        });
+        // The worker the browser launched with, running the build on disk then.
+        expect(await launcher.workerSource(url)).toBe(fixture);
+        const { targetInfos } = await real.send("Target.getTargets");
+        const earlier = targetInfos.find(
+          (target) => target.type === "service_worker" && target.url === url,
+        )?.targetId;
+        if (!earlier)
+          throw new Error("The Recorder's worker should be running.");
+
+        const rebuilt = fixture.replace(
+          'const BUILD = "fixture";',
+          'const BUILD = "rebuilt";',
+        );
+        await writeFile(worker, rebuilt);
+        await keepRecorderCurrent({
+          session,
+          launcher,
+          recorder,
+          recorderId: recorder.id,
+          botId: "bot-reload",
+        });
+
+        expect(await launcher.workerSource(url)).toBe(rebuilt);
+        expect(askedSinceLoad.length).toBeGreaterThan(0);
+        expect(askedSinceLoad).not.toContain(earlier);
+        expect(askedSinceLoad).not.toContain("unknown");
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  },
+);
 
 /**
  * Opens that arrive together, and opens that fail.

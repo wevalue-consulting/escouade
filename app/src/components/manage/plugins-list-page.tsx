@@ -323,19 +323,18 @@ export function PluginsListPage({
             )}
           </PageSection>
 
-          <PageSection
-            description={moreAppsSectionDescription(provider)}
-            title={t("Plus d'applications", "More apps")}
-          >
-            <PageRows>
-              {/*
-               * The row states the setting rather than hiding the feature. A deployment with no
-               * Composio key still says that Composio is a thing this build can do and names the
-               * variable that turns it on — a section that simply vanished would leave an
-               * administrator with nothing to search for, and nothing to tell them the handful of
-               * connectors above is not the whole story.
-               */}
-              {moreApps.linked ? (
+          {/*
+           * Escouade (#182, spec 09) : les applications d'un courtier (Composio, Arcade) ne sont pas
+           * retenues. La section n'apparaît que sur un déploiement qui a configuré le sien, et mène
+           * alors à son répertoire. Sans clé, rien ne la montre : ni ligne inerte, ni variable à
+           * poser. Les routes des répertoires ramènent ici (`directoryRouteDecision`).
+           */}
+          {plugins.data?.composioConfigured ? (
+            <PageSection
+              description={moreAppsSectionDescription(provider)}
+              title={t("Plus d'applications", "More apps")}
+            >
+              <PageRows>
                 <Item
                   data-testid="plugin-directory"
                   /* The ACTIVE provider's own directory, by the provider rather than a path
@@ -357,21 +356,9 @@ export function PluginsListPage({
                     <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
                   </ItemActions>
                 </Item>
-              ) : (
-                /* No chevron and no link: the row goes nowhere, because there is nowhere to go
-                   until the key is set. */
-                <Item data-testid="plugin-directory" size="sm">
-                  <RowMark>
-                    <IconApps className="size-4" />
-                  </RowMark>
-                  <ItemContent>
-                    <ItemTitle>{moreApps.title}</ItemTitle>
-                    <ItemDescription>{moreApps.description}</ItemDescription>
-                  </ItemContent>
-                </Item>
-              )}
-            </PageRows>
-          </PageSection>
+              </PageRows>
+            </PageSection>
+          ) : null}
         </>
       )}
       {children}

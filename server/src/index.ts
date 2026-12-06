@@ -375,10 +375,21 @@ setEdition(config.edition);
 const port = config.port;
 const database = createDatabase(config.databaseUrl);
 /*
- * Fork souverain : les conversations sont tenues par ce runner, relu depuis la base au démarrage.
- * C'est le seul mode : CopilotKit Intelligence est retiré d'Escouade.
+ * Fork souverain : les conversations sont tenues par ce runner, en base, et en mémoire dans les
+ * bornes ci-dessous. C'est le seul mode : CopilotKit Intelligence est retiré d'Escouade.
+ *
+ * Les bornes sont celles du runtime (`ɵINMEMORY_DEFAULTS` de `@copilotkit/runtime`), écrites ici
+ * pour qu'on les lise : 1 000 conversations en mémoire pour tout le processus (fils de sous-agents
+ * et de consultations compris), 100 runs par conversation, 512 Mo. Au-delà, la conversation la
+ * moins récemment utilisée quitte la mémoire, reste en base, et y est relue à sa prochaine lecture
+ * (#190, `docs/deployment.md`). Le démarrage ne remet en mémoire que les plus récentes.
  */
-const durableRunner = await PostgresAgentRunner.create({ database });
+const durableRunner = await PostgresAgentRunner.create({
+  database,
+  maxThreads: 1_000,
+  maxRunsPerThread: 100,
+  maxBytes: 512 * 1024 ** 2,
+});
 const productTelemetry = await createProductTelemetry({
   privacyKey: config.keyEncryptionKey,
   deploymentId: config.deploymentId,
@@ -2837,6 +2848,8 @@ await installEnterpriseControls({
   databaseUrl: config.databaseUrl,
   auditStore: bootAuditStore,
   personBrowserPolicy,
+  // Escouade (#112) : sans elle, « tout autoriser » est l'internet public pour un collègue IA.
+  allowPrivateHosts: config.computer?.allowPrivateHosts === true,
   // While a person records in a Bot's browser, the Recorder there reaches OpenBot; the Bot does not.
   duringRecording: botBrowserNetwork({
     connections: recorderExtension.connections,

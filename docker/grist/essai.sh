@@ -13,7 +13,11 @@
 #      changement de sa clé, bac à sable des formules, REQUEST coupée (essai/essai.py) ;
 #   4. sauvegarde, copie vers S3, modification, copie locale effacée, restauration depuis S3,
 #      vérification (dont /boot et l'en-tête X-Boot-Key, qui refusent l'ancienne clé de
-#      démarrage).
+#      démarrage) ;
+#   5. sauvegarde chiffrée par age (clés d'essai jetables) : `envoyer` refuse le clair, l'objet sur
+#      S3 est un fichier age et rien n'y est en clair, restaurer.sh refuse l'archive chiffrée sans
+#      la clé, puis restaure l'archive déchiffrée et déposée.
+# Prérequis en plus de Docker : age, age-keygen et gzip sur la machine (apt install age).
 # Projet Compose `essai-grist`, aucun port publié, mémoire bornée (Grist 1 Go, Keycloak 1 Go, S3
 # 512 Mo, clients 256 Mo). Tout est retiré à la fin, même en cas d'échec : docker compose down -v.
 # Sortie : « ESSAI RÉUSSI » et le code 0, ou « ÉCHEC » et les journaux utiles.
@@ -45,6 +49,8 @@ export SAUVEGARDE_S3_ACCESS_KEY_ID=essai
 export SAUVEGARDE_S3_SECRET_ACCESS_KEY=essai-s3-secret
 ptrace="${ESSAI_PTRACE:-0}"
 diagnostic=""
+# Les clés age de l'essai (la privée déchiffre l'archive), retirées à la fin.
+cles=""
 
 tout() {
   docker compose --profile essai --profile sauvegarde "$@"
@@ -74,6 +80,7 @@ fin() {
   etape "Nettoyage : docker compose down -v"
   tout down -v --remove-orphans > /dev/null 2>&1 || true
   [ -z "$diagnostic" ] || rm -f "$diagnostic"
+  [ -z "$cles" ] || rm -rf "$cles"
   if [ "$code" -eq 0 ] && [ -n "$diagnostic" ]; then
     echo "ESSAI RÉUSSI EN DIAGNOSTIC (SYS_PTRACE ajoutée) : pas la configuration de service"
   elif [ "$code" -eq 0 ]; then
@@ -88,6 +95,10 @@ etape "Prérequis"
 if [ -f .env ]; then
   echec "docker/grist/.env existe : l'essai le lirait. Le lancer depuis une copie sans .env."
 fi
+for outil in age age-keygen gzip; do
+  command -v "$outil" > /dev/null 2>&1 \
+    || echec "$outil manque sur cette machine (apt install age) : l'essai chiffre une sauvegarde"
+done
 case "$ptrace" in
   0 | 1) ;;
   *) echec "ESSAI_PTRACE vaut 0 (par défaut) ou 1, pas « $ptrace »" ;;
@@ -181,4 +192,44 @@ fi
 echo "OK : aucune clé de démarrage dans le journal du redémarrage"
 
 etape "Vérification après la restauration"
+docker compose run --rm -T essai verifier
+
+etape "Sauvegarde chiffrée par age : rien en clair vers S3"
+cles="$(mktemp -d)"
+age-keygen -o "$cles/cle.txt" 2> /dev/null
+SAUVEGARDE_AGE_DESTINATAIRES="$(age-keygen -y "$cles/cle.txt")"
+export SAUVEGARDE_AGE_DESTINATAIRES
+if docker compose run --rm --no-deps -T sauvegarde envoyer 2> /dev/null; then
+  echec "envoyer a copié des archives en clair alors que le chiffrement est demandé"
+fi
+echo "OK : envoyer refuse de copier en clair quand le chiffrement est demandé"
+sortie="$(sh sauvegarder.sh)"
+printf '%s\n' "$sortie"
+chiffree="$(printf '%s\n' "$sortie" | sed -n 's/^Archive locale : //p')"
+[ -n "$chiffree" ] || echec "sauvegarder.sh n'a pas nommé d'archive"
+sur_s3="$(docker compose run --rm -T sauvegarde lister)"
+grep -qx "$chiffree.age" <<< "$sur_s3" || echec "$chiffree.age absente de S3"
+if grep -qx "$chiffree" <<< "$sur_s3"; then
+  echec "$chiffree est sur S3 en clair"
+fi
+echo "OK : $chiffree est sur S3 chiffrée, et pas en clair"
+docker compose run --rm --no-deps -T sauvegarde rapporter "$chiffree.age" > "$cles/archive.age"
+[ "$(head -c 21 "$cles/archive.age")" = "age-encryption.org/v1" ] \
+  || echec "$chiffree.age ne commence pas par l'en-tête de age"
+if gzip -t < "$cles/archive.age" 2> /dev/null; then
+  echec "$chiffree.age se lit comme une archive gzip en clair"
+fi
+echo "OK : l'objet sur S3 est un fichier age, illisible sans la clé privée"
+
+etape "Archive chiffrée : refusée sans la clé, puis déchiffrée, déposée et restaurée"
+docker compose exec -T grist rm -f "/sauvegardes/$chiffree"
+if sh restaurer.sh "$chiffree" 2> "$cles/refus.txt"; then
+  echec "restaurer.sh a restauré une archive chiffrée sans sa clé"
+fi
+grep -q 'rapporter' "$cles/refus.txt" \
+  || echec "restaurer.sh n'a pas dit comment rapporter l'archive chiffrée"
+echo "OK : restaurer.sh refuse l'archive chiffrée, Grist en marche, et dit comment la rapporter"
+age -d -i "$cles/cle.txt" "$cles/archive.age" \
+  | docker compose run --rm --no-deps -T sauvegarde deposer "$chiffree"
+sh restaurer.sh "$chiffree"
 docker compose run --rm -T essai verifier

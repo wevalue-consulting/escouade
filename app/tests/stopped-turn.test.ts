@@ -87,6 +87,22 @@ describe("the reason a turn ended", () => {
     );
   });
 
+  // #242 : un run refusé parce que la base n'a pas pu relire la conversation (`UNREAD_THREAD` de
+  // `server/src/runtime/postgres-agent-runner.ts`) se lit dans la phrase du serveur.
+  test("passes on the sentence of a run refused because the conversation could not be read back", () => {
+    const sentence =
+      "La conversation n'a pas pu être relue en base : votre message n'a pas été envoyé. Réessayez dans un instant.";
+    const body = { error: sentence, code: "thread_unavailable" };
+    expect(
+      stoppedReason(
+        Object.assign(new Error(`HTTP 503: ${JSON.stringify(body)}`), {
+          status: 503,
+          payload: body,
+        }),
+      ),
+    ).toBe(sentence);
+  });
+
   test("keeps an HTTP failure that carries no sentence in its own words", () => {
     expect(stoppedReason(new Error("HTTP 502: Bad Gateway"))).toBe(
       "HTTP 502: Bad Gateway",

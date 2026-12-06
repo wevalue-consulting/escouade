@@ -4,7 +4,6 @@ import {
   WEB_HARNESSES,
 } from "@openbot/shared/harnesses";
 import {
-  IconCheck,
   IconInfoCircle,
   IconLock,
   IconPlugConnected,
@@ -20,7 +19,6 @@ import { useEffect, useRef, useState } from "react";
 import { ColleagueFace } from "@/components/agents/colleague-face";
 import { FacePicker, randomFaceSeed } from "@/components/agents/face-picker";
 import { HarnessMark } from "@/components/agents/harness-mark";
-import AgentOrb from "@/components/agents/orb/agent-orb";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { RoutinesAppHint } from "@/components/routines/routines-app-hint";
 import { Button } from "@/components/ui/button";
@@ -152,11 +150,12 @@ export type Runtime =
 /** Framework name used in default custom-agent instructions. */
 function frameworkName(runtime: Runtime): string {
   if (runtime.kind === "builtin") return "Assistant";
-  if (runtime.harness === "byo-url") return "AG-UI agent";
+  const agUi = t("un agent externe AG-UI", "AG-UI agent");
+  if (runtime.harness === "byo-url") return agUi;
   const harness = WEB_HARNESSES.find(
     (harness) => harness.id === runtime.harness,
   );
-  return harness ? harness.name : "AG-UI agent";
+  return harness ? harness.name : agUi;
 }
 
 /**
@@ -187,10 +186,19 @@ export function poweredBy(runtime: Runtime): string {
  * else runs takes its instructions from wherever it runs, and gets a plain line saying where.
  */
 function defaultInstructions(name: string, runtime: Runtime): string {
+  // Escouade (#188) : dans la langue de l'interface à la création. Pour un collègue IA intégré, c'est
+  // aussi sa consigne système (`server/src/agents/routes.ts`) : créé en français, il la lit en
+  // français, au vouvoiement comme le paquet `service-public`.
   if (runtime.kind === "builtin") {
-    return `You are ${name}. Help the people you work with on whatever they bring you, clearly and briefly.`;
+    return t(
+      `Vous êtes ${name}. Aidez les personnes avec qui vous travaillez, quel que soit le sujet, avec des réponses claires et brèves.`,
+      `You are ${name}. Help the people you work with on whatever they bring you, clearly and briefly.`,
+    );
   }
-  return `Connected from ${frameworkName(runtime)}.`;
+  return t(
+    `Connecté depuis ${frameworkName(runtime)}.`,
+    `Connected from ${frameworkName(runtime)}.`,
+  );
 }
 
 /**
@@ -406,7 +414,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
         <SheetTitle className="sr-only">
           {t("Nouveau collègue IA", "New Bot")}
         </SheetTitle>
-        <CreatedView name={name.trim()} />
+        <CreatedView face={face} name={name.trim()} />
       </MotionConfig>
     );
   }
@@ -446,9 +454,9 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
     >
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-6 pt-8 pb-6">
         <MotionConfig reducedMotion="user">
-          {/* Shares its layout id with the orb on the created view, so it travels there. */}
+          {/* Shares its layout id with the face on the created view, so it travels there. */}
           <div className="flex items-center gap-3">
-            <motion.div className="w-fit" layoutId={ORB_LAYOUT_ID}>
+            <motion.div className="w-fit" layoutId={FACE_LAYOUT_ID}>
               <ColleagueFace
                 name={name.trim() || t("Nouveau collègue IA", "New Bot")}
                 seed={face}
@@ -613,47 +621,37 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
 const CREATED_BEAT_MS = 1600;
 /** Shorter with reduced motion: nothing is moving, so the pause is only long enough to read. */
 const CREATED_BEAT_REDUCED_MS = 900;
-const ORB_LAYOUT_ID = "new-bot-orb";
+const FACE_LAYOUT_ID = "new-bot-face";
 
 /**
  * The beat between the Bot existing and the person arriving at it.
  *
  * Without it the sheet vanished mid-press and a different page appeared, which read as the form
- * being lost rather than finished. The orb that has sat in the corner of every step travels to the
- * middle, grows, settles into its finished state with a check beside it, and the Bot is named as
- * ready. Then the caller closes the sheet and takes the person there.
+ * being lost rather than finished. The face that has sat in the corner of every step travels to the
+ * middle, grows, settles into its finished state, and the Bot is named as ready. Then the caller
+ * closes the sheet and takes the person there.
+ *
+ * Escouade (#184, spec 10 §2) : c'est la tête du collègue créé, celle choisie dans la fiche, qui
+ * glisse jusqu'ici, à la place de l'orbe d'OpenBot. Elle sourit et porte le marqueur « a fini » de
+ * la spec 07, qui tient lieu de la coche qu'on ajoutait à l'orbe. Elle garde son nom accessible
+ * (« <nom>, a fini »).
  *
  * It is a status, announced once, with nothing to press: closing the sheet now leaves the Bot made
  * and on the roster, which is the same place the hand-over would have led.
  */
-function CreatedView({ name }: { name: string }) {
+function CreatedView({ face, name }: { face: string; name: string }) {
   return (
     <div
       aria-live="polite"
       className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 px-6 text-center"
       role="status"
     >
-      <div className="relative">
-        <motion.div
-          layoutId={ORB_LAYOUT_ID}
-          transition={{ type: "spring", bounce: 0.25, duration: 0.7 }}
-        >
-          <AgentOrb size="88px" state="done" />
-        </motion.div>
-        <motion.span
-          animate={{ opacity: 1, scale: 1 }}
-          className="absolute -right-0.5 -bottom-0.5 flex size-7 items-center justify-center rounded-full bg-emerald-500 text-white ring-3 ring-popover"
-          initial={{ opacity: 0, scale: 0 }}
-          transition={{
-            delay: 0.45,
-            type: "spring",
-            bounce: 0.5,
-            duration: 0.5,
-          }}
-        >
-          <IconCheck aria-hidden className="size-4" stroke={3} />
-        </motion.span>
-      </div>
+      <motion.div
+        layoutId={FACE_LAYOUT_ID}
+        transition={{ type: "spring", bounce: 0.25, duration: 0.7 }}
+      >
+        <ColleagueFace name={name} seed={face} size={88} state="done" />
+      </motion.div>
       <motion.div
         animate={{ opacity: 1, y: 0 }}
         initial={{ opacity: 0, y: 8 }}

@@ -201,3 +201,99 @@ describe("docker/grist : réseau, sauvegarde, essai", () => {
     expect(essai.services.grist.networks).toEqual(["default"]);
   });
 });
+
+describe("docker/grist : sauvegarde chiffrée par age (#153)", () => {
+  test("les destinataires age vont au seul service de copie, vides par défaut", () => {
+    expect(
+      composition.sauvegarde.environment?.SAUVEGARDE_AGE_DESTINATAIRES,
+    ).toBe(parDefaut("SAUVEGARDE_AGE_DESTINATAIRES", ""));
+    // Grist n'en a pas besoin : une formule sortie du bac à sable n'a rien à y lire.
+    expect(Object.keys(env)).not.toContain("SAUVEGARDE_AGE_DESTINATAIRES");
+  });
+
+  test(".env.example propose le chiffrement sans aucune clé écrite", () => {
+    const exemple = readFileSync(join(dossier, ".env.example"), "utf8");
+    expect(exemple).toContain("# SAUVEGARDE_AGE_DESTINATAIRES=");
+    expect(exemple).not.toMatch(/age1[0-9a-z]{20,}/);
+    expect(exemple).not.toContain("AGE-SECRET-KEY-");
+  });
+});
+
+describe("docker/grist : proxy en conteneur (#153)", () => {
+  const texte = readFileSync(join(dossier, "proxy.yaml"), "utf8");
+  const proxy = lire("proxy.yaml") as Composition & {
+    services: Record<string, Service & { labels?: Record<string, string> }>;
+  };
+
+  test("n'ajoute à Grist que le réseau du proxy et l'étiquette d'empreinte, et retire le port de l'hôte", () => {
+    expect(Object.keys(proxy.services)).toEqual(["grist"]);
+    expect(Object.keys(proxy.services.grist).sort()).toEqual([
+      "labels",
+      "networks",
+      "ports",
+    ]);
+    expect(proxy.services.grist.networks).toEqual(["grist", "proxy"]);
+    expect(texte).toContain("ports: !reset []");
+    expect(proxy.services.grist.labels).toEqual({
+      "escouade.grist-empreinte": parDefaut("GRIST_EMPREINTE", ""),
+    });
+    expect(proxy.networks).toEqual({ proxy: {} });
+  });
+});
+
+describe("docker/grist : Caddyfile.exemple (#153)", () => {
+  const caddy = readFileSync(join(dossier, "Caddyfile.exemple"), "utf8");
+  const site = caddy.slice(caddy.indexOf("{$GRIST_HOST} {"));
+  const directives = site
+    .split("\n")
+    .map((ligne) => ligne.trim())
+    .filter((ligne) => ligne && !ligne.startsWith("#"));
+
+  // `handle` passe avant `respond` dans l'ordre de Caddy : un `handle { reverse_proxy … }`
+  // laisserait passer /boot jusqu'à Grist.
+  test("refuse /boot sans `handle`, et retire l'en-tête X-Boot-Key", () => {
+    expect(site.length).toBeGreaterThan(0);
+    expect(
+      directives.some((d) => /^(handle|handle_path|route)\b/.test(d)),
+    ).toBe(false);
+    expect(directives).toContain("respond @boot 404");
+    expect(directives).toContain("header_up -X-Boot-Key");
+    expect(directives).toContain("reverse_proxy grist:8484 {");
+  });
+
+  test("le motif de /boot couvre la casse et les préfixes que Grist retire, sans plus", () => {
+    const motif = site.match(/@boot path_regexp (\S+)/)?.[1] ?? "";
+    expect(motif.startsWith("(?i)")).toBe(true);
+    const boot = new RegExp(motif.slice("(?i)".length), "i");
+    for (const chemin of [
+      "/boot",
+      "/boot/",
+      "/boot/login",
+      "/BOOT/login",
+      "/Boot",
+      "/o/escouade/boot/login",
+      "/v/abc123/boot",
+      "/dw/x/boot/login",
+      "/o/a/v/b/dw/c/boot",
+    ]) {
+      expect(boot.test(chemin), chemin).toBe(true);
+    }
+    for (const chemin of [
+      "/",
+      "/bootstrap",
+      "/o/escouade/",
+      "/api/boot",
+      "/o/escouade/doc/boot",
+      "/admin",
+    ]) {
+      expect(boot.test(chemin), chemin).toBe(false);
+    }
+  });
+
+  test("le journal ne garde ni /boot, ni l'en-tête, ni le paramètre boot-key, ni le Referer", () => {
+    expect(directives).toContain("log_skip @boot");
+    expect(directives).toContain("request>headers>X-Boot-Key delete");
+    expect(directives).toContain("request>headers>Referer delete");
+    expect(site).toMatch(/request>uri query \{\s*delete boot-key\s*\}/);
+  });
+});

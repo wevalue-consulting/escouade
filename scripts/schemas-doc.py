@@ -439,16 +439,16 @@ def decision() -> Diagram:
 def validation() -> Diagram:
     d = Diagram("validation", 980, 400, "Escouade : la carte de validation",
                 "Avant une action sensible, le collègue IA affiche une carte de validation. L'ordre de "
-                "décision est : catégories d'actions, règles, revue automatique, vigilance renforcée. "
+                "décision est : catégories d'actions, règles, relecture automatique, vigilance renforcée. "
                 "L'agent répond : autoriser une fois, pour cette conversation, toujours ici, ou refuser. "
                 "Chaque réponse est inscrite au registre.")
     d.caps(24, 34, "Ce qui déclenche une demande, dans l'ordre")
     items = [
         ("Catégories d'actions", "supprimer, envoyer, partager, publier, payer,",
          "modifier un compte : demandent toujours"),
-        ("Règles", "de l'agent, de l'organisation, de la conversation :",
+        ("Règles", "de l'agent, de l'équipe, de la conversation :",
          "la plus stricte l'emporte"),
-        ("Revue automatique", "si l'agent ou l'administrateur l'active", ""),
+        ("Relecture automatique", "si l'agent ou l'administrateur l'active", ""),
         ("Vigilance renforcée", "réglage personnel : demande avant", "toute modification"),
     ]
     for i, (t, a, b) in enumerate(items):
@@ -471,7 +471,7 @@ def validation() -> Diagram:
     d.text(x + 20, y + 96, "À : cabinet@ministere.gouv.fr", 13.5, "body", "ink")
     d.text(x + 20, y + 116, "Objet : projet de réponse, dossier 2026-118", 13.5, "body", "ink", maxw=w - 40)
     btns = [("Autoriser une fois", "solid", "onsolid"), ("Pour cette conversation", "card", "blue"),
-            ("Toujours autoriser ici", "card", "blue"), ("Refuser", "card", "red")]
+            ("Toujours ici", "card", "blue"), ("Refuser", "card", "red")]
     for i, (s, f, c) in enumerate(btns):
         bx = x + 20 + (i % 2) * 210
         by = y + 140 + (i // 2) * 52

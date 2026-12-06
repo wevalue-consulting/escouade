@@ -8,7 +8,10 @@ import {
 import type { DecisionToolName } from "@openbot/shared/decision-tools";
 import { useEffect } from "react";
 import { t } from "@/lib/i18n";
-import { outcomeForPerson } from "@/lib/i18n/server-words";
+import {
+  invalidToolCallForPerson,
+  outcomeForPerson,
+} from "@/lib/i18n/server-words";
 import type { ToolOutcome } from "./call";
 import { followView, latestView } from "./panel-view";
 
@@ -505,6 +508,10 @@ export function readOutcome(content: unknown): ToolOutcome | null {
   if (doneByPerson(text)) return { ok: true, doneByPerson: true, reason: text };
   if (declinedByPerson(text))
     return { ok: false, refused: true, declined: true, reason: text };
+  // Escouade (#251) : arguments the runtime's input validation refused before anything ran. Not
+  // done, and said in the person's words rather than the runtime's, which are for the model.
+  const invalid = invalidToolCallForPerson(text);
+  if (invalid) return { ok: false, reason: invalid.sentence };
   return text.startsWith("Error:")
     ? { ok: false, reason: text.slice("Error:".length).trim() }
     : { ok: false, refused: true, reason: text };

@@ -5,11 +5,16 @@ import {
   ThreadAlreadyRunningError,
   ɵGLOBAL_STORE,
 } from "@copilotkit/runtime/v2";
+import { notRun } from "@openbot/shared/approval-outcomes";
 import { signalRunnerStop } from "@openbot/toolkit/run-stop";
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
-import { ThreadLocks } from "./local-thread-platform";
+import {
+  installThreadLoader,
+  isServerRun,
+  ThreadLocks,
+} from "./local-thread-platform";
 
 /**
  * Le runner des conversations du fork souverain (lot 2) : celui du runtime CopilotKit en mode
@@ -22,16 +27,19 @@ import { ThreadLocks } from "./local-thread-platform";
  *
  * - ÉCRITURE : chaque run terminé que le store accepte (`appendRun`) est écrit dans
  *   `local_threads` / `local_thread_runs`, avec l'instantané des messages du thread ;
- * - LECTURE : au démarrage, `hydrate()` relit la base et reconstruit le store, si bien qu'un
- *   redémarrage ne perd aucune conversation.
+ * - LECTURE : au démarrage, `hydrate()` remet en mémoire les conversations les plus récentes, au
+ *   plus autant que les bornes du store en admettent ; toute autre conversation est relue en base à
+ *   la demande (`ensureLoaded`), avant que le runtime ou un tour du serveur ne la serve (#190).
  *
- * Le store du runtime est un singleton du processus (`ɵGLOBAL_STORE`). L'écriture s'y accroche une
- * seule fois, quel que soit le nombre de runners créés.
- *
- * Limite connue, assumée pour ce lot : tout l'historique est relu en mémoire au démarrage, borné
- * par les limites du store (`maxThreads`, `maxBytes`). Un thread évincé de la mémoire reste en
- * base mais n'est plus servi jusqu'au redémarrage suivant. Le chargement à la demande viendra avec
- * le branchement complet du runtime.
+ * Le store du runtime est un singleton du processus (`ɵGLOBAL_STORE`), borné (`maxThreads`,
+ * `maxRunsPerThread`, `maxBytes`) : au-delà, il retire de la mémoire la conversation la moins
+ * récemment utilisée. Elle reste en base, entière, et revient en mémoire à sa prochaine lecture :
+ * la route des messages, la reprise du flux, un nouveau run, `/api/threads` et les lectures des
+ * tours du serveur passent tous par `ensureLoaded` (le crochet `onBeforeHandler` du runtime dans
+ * `copilot.ts`, et `loadThread` de `local-thread-platform.ts`). Si la relecture échoue, la route
+ * des messages, la reprise du flux et le run répondent 503 plutôt que de servir une mémoire vide
+ * (#242). Chaque éviction est journalisée en français. L'écriture et le journal s'accrochent au
+ * store une seule fois, quel que soit le nombre de runners créés.
  */
 
 type Store = typeof ɵGLOBAL_STORE;
@@ -46,9 +54,96 @@ type AppendRun = (
 /** Ce que l'accroche transmet à chaque runner durable : un run accepté par le store. */
 type Persist = (thread: EventStore, run: HistoricRun) => void;
 
+type ThreadRow = typeof localThreads.$inferSelect;
+type RunRow = typeof localThreadRuns.$inferSelect;
+
 const HOOKED = Symbol.for("escouade.postgres-agent-runner.hooked");
 const persisters = new Set<Persist>();
 let originalAppendRun: AppendRun | undefined;
+
+/** La borne qui a fait retirer une conversation de la mémoire. */
+type Bound = "maxThreads" | "maxBytes";
+
+/** Ce que le store du runtime garde privé et que le journal des évictions lit. */
+type EvictingStore = {
+  evictThreadsIfNeeded?: (protect: string) => void;
+  evictByBytesIfNeeded?: (protect: string) => void;
+  removeThread?: (threadId: string, thread: EventStore) => void;
+};
+
+/** Une taille en octets, dite comme `docs/deployment.md` la dit. */
+function bytesLabel(bytes: number): string {
+  const mib = bytes / 1024 ** 2;
+  return Number.isInteger(mib) && mib >= 1 ? `${mib} Mo` : `${bytes} octets`;
+}
+
+/**
+ * La ligne de journal d'une éviction : la conversation, le nombre de conversations restées en
+ * mémoire, la borne atteinte. Le runtime n'en écrit qu'une, en anglais, à la première éviction, et
+ * renvoie à Intelligence ; celle-ci dit ce qui se passe vraiment dans Escouade.
+ */
+export function evictionLine(input: {
+  threadId: string;
+  inMemory: number;
+  bound: Bound;
+  limits: { maxThreads: number; maxBytes: number };
+}): string {
+  const bound =
+    input.bound === "maxThreads"
+      ? `borne de ${input.limits.maxThreads} conversations atteinte`
+      : `borne de ${bytesLabel(input.limits.maxBytes)} atteinte`;
+  return `Conversation ${input.threadId} retirée de la mémoire du serveur : ${input.inMemory} conversations en mémoire, ${bound}. Elle reste en base et sera relue à sa prochaine lecture.`;
+}
+
+/**
+ * Journalise chaque conversation que le store retire pour tenir ses bornes. Le retrait passe par
+ * `removeThread`, appelé aussi pour un effacement (`clear`) ou une purge (`forgetThreads`) : seul
+ * celui qui vient d'une borne (`evictThreadsIfNeeded`, `evictByBytesIfNeeded`) est une éviction.
+ * Méthodes privées en TypeScript : si le runtime les renomme, le journal se tait et le dit.
+ */
+function hookEvictions(store: Store) {
+  const target = store as unknown as EvictingStore;
+  const byThreads = target.evictThreadsIfNeeded;
+  const byBytes = target.evictByBytesIfNeeded;
+  const remove = target.removeThread;
+  if (
+    typeof byThreads !== "function" ||
+    typeof byBytes !== "function" ||
+    typeof remove !== "function"
+  ) {
+    console.warn(
+      "Le store du runtime a changé : les évictions de conversations ne sont plus journalisées.",
+    );
+    return;
+  }
+  let bound: Bound | undefined;
+  const during =
+    (evict: (protect: string) => void, cause: Bound) => (protect: string) => {
+      const previous = bound;
+      bound = cause;
+      try {
+        evict.call(store, protect);
+      } finally {
+        bound = previous;
+      }
+    };
+  target.evictThreadsIfNeeded = during(byThreads, "maxThreads");
+  target.evictByBytesIfNeeded = during(byBytes, "maxBytes");
+  target.removeThread = (threadId: string, thread: EventStore) => {
+    remove.call(store, threadId, thread);
+    if (!bound) return;
+    try {
+      console.warn(
+        evictionLine({
+          threadId,
+          inMemory: store.size,
+          bound,
+          limits: store.ɵlimits,
+        }),
+      );
+    } catch {}
+  };
+}
 
 /**
  * Accroche l'écriture au store global, une seule fois par processus. L'original est appelé
@@ -72,7 +167,306 @@ function hookStore(store: Store) {
     if (!accepted) return;
     for (const persist of persisters) persist(writer, run);
   }) as Store["appendRun"];
+  hookEvictions(store);
 }
+
+/** L'identifiant d'un message AG-UI, s'il en a un. */
+function messageId(message: unknown): string | undefined {
+  if (typeof message !== "object" || message === null) return undefined;
+  const id = (message as { id?: unknown }).id;
+  return typeof id === "string" ? id : undefined;
+}
+
+/** L'appel auquel répond un résultat d'outil (`role: "tool"`), s'il en est un. */
+function answeredCall(message: unknown): string | undefined {
+  if (typeof message !== "object" || message === null) return undefined;
+  const { role, toolCallId } = message as {
+    role?: unknown;
+    toolCallId?: unknown;
+  };
+  return role === "tool" && typeof toolCallId === "string"
+    ? toolCallId
+    : undefined;
+}
+
+/** Les appels d'outil que fait un message de l'assistant. */
+function madeCalls(message: unknown): string[] {
+  if (typeof message !== "object" || message === null) return [];
+  const { role, toolCalls } = message as {
+    role?: unknown;
+    toolCalls?: unknown;
+  };
+  if (role !== "assistant" || !Array.isArray(toolCalls)) return [];
+  return toolCalls.flatMap((call: unknown) => {
+    const id =
+      typeof call === "object" && call !== null
+        ? (call as { id?: unknown }).id
+        : undefined;
+    return typeof id === "string" ? [id] : [];
+  });
+}
+
+/** Le texte d'un résultat d'outil : une chaîne, ou ses parties texte. Un objet n'a pas de texte. */
+function resultText(message: unknown): string | undefined {
+  const content = (message as { content?: unknown }).content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return undefined;
+  return content
+    .map((part: unknown) =>
+      typeof part === "object" &&
+      part !== null &&
+      (part as { type?: unknown }).type === "text" &&
+      typeof (part as { text?: unknown }).text === "string"
+        ? (part as { text: string }).text
+        : "",
+    )
+    .join("");
+}
+
+/** Le début de chaque réponse « non exécuté » (`notRun` de `shared/approval-outcomes.ts`). */
+const NOT_RUN_HEAD = notRun("\u0000").split("\u0000")[0] ?? "Not run: ";
+
+/**
+ * Ce que vaut un résultat d'outil, du plus provisoire au plus sûr :
+ * - 0, une attente de transport : le même test que `needsAnswer` de
+ *   `app/src/lib/copilot/handoff-resume.ts` (« Forwarded to client », ou un échec `ok: false` qui
+ *   demande de reprendre, `reconnecting` ou `snapshotRequired`) ;
+ * - 1, une réponse « non exécuté » : tout texte qui commence comme celles de `notRun`
+ *   (`Not run: `), celle que l'app donne à un appel resté sans résultat
+ *   (`repairUnansweredToolCalls`) comme celles du serveur (approbation retirée, étape à côté d'une
+ *   étape retenue, étape après un échec) ;
+ * - 2, tout autre résultat, y compris un contenu que l'app ne sait pas lire.
+ */
+function resultRank(message: unknown): 0 | 1 | 2 {
+  const text = resultText(message);
+  if (text === undefined) return 2;
+  if (text.trim() === "Forwarded to client") return 0;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed === "Forwarded to client") return 0;
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      (parsed as { ok?: unknown }).ok === false &&
+      ((parsed as { reconnecting?: unknown }).reconnecting === true ||
+        (parsed as { snapshotRequired?: unknown }).snapshotRequired === true)
+    )
+      return 0;
+  } catch {
+    // Pas du JSON : un texte, lu plus bas.
+  }
+  return text.startsWith(NOT_RUN_HEAD) ? 1 : 2;
+}
+
+/**
+ * L'historique à écrire quand l'instantané n'a pas tous les messages de la base : jamais plus
+ * court qu'elle. Si l'instantané porte déjà tous les messages de la base, il est écrit tel quel.
+ * Sinon :
+ * - la base d'abord, chaque message dans sa version la plus récente ;
+ * - puis les messages nouveaux, dans l'ordre de l'instantané. Un résultat d'outil dont l'appel est
+ *   déjà là se place juste après cet appel et les résultats qui le suivent, comme l'app le place
+ *   (`repairUnansweredToolCalls`, `handoff-resume.ts`) : après un message plus récent, il ne
+ *   répondrait plus à rien pour le modèle.
+ *
+ * Un appel n'a qu'un résultat. Quand l'instantané a retiré le résultat de la base d'un appel et en
+ * apporte un autre, le plus sûr reste (`resultRank`) : une attente cède la place à la réponse que
+ * la reprise de relais apporte, un « non exécuté » au vrai résultat qu'une suite du serveur apporte.
+ * Un vrai résultat ne cède jamais : ni à « non exécuté » (l'app qui ne sait pas le lire répare
+ * l'appel), ni à une attente (un onglet en retard qui la tient encore). À valeur égale, la base
+ * garde le sien.
+ */
+export function keepHistory(base: unknown[], next: unknown[]): unknown[] {
+  const nextById = new Map<string, unknown>();
+  for (const message of next) {
+    const id = messageId(message);
+    if (id !== undefined) nextById.set(id, message);
+  }
+  const baseIds = new Set<string>();
+  for (const message of base) {
+    const id = messageId(message);
+    if (id !== undefined) baseIds.add(id);
+  }
+  if (
+    base.length === baseIds.size &&
+    [...baseIds].every((id) => nextById.has(id))
+  )
+    return next;
+  const isNew = (message: unknown) => {
+    const id = messageId(message);
+    return id === undefined || !baseIds.has(id);
+  };
+  /** Le meilleur résultat que l'instantané apporte, par appel. */
+  const offered = new Map<string, number>();
+  for (const message of next) {
+    const call = answeredCall(message);
+    if (call === undefined || !isNew(message)) continue;
+    offered.set(call, Math.max(offered.get(call) ?? -1, resultRank(message)));
+  }
+  /** Le résultat que la base garde pour un appel quand l'instantané l'a retiré, par appel. */
+  const held = new Map<string, number>();
+  const written = base.flatMap((message) => {
+    const id = messageId(message);
+    if (id !== undefined && nextById.has(id)) return [nextById.get(id)];
+    const call = answeredCall(message);
+    if (call === undefined) return [message];
+    const rank = resultRank(message);
+    if ((offered.get(call) ?? -1) > rank) return [];
+    held.set(call, Math.max(held.get(call) ?? -1, rank));
+    return [message];
+  });
+  for (const message of next) {
+    if (!isNew(message)) continue;
+    const call = answeredCall(message);
+    if (call !== undefined && (held.get(call) ?? -1) >= resultRank(message))
+      continue;
+    const caller =
+      call === undefined
+        ? -1
+        : written.findIndex((kept) => madeCalls(kept).includes(call));
+    if (caller === -1) {
+      written.push(message);
+      continue;
+    }
+    let at = caller + 1;
+    while (at < written.length && answeredCall(written[at]) !== undefined)
+      at += 1;
+    written.splice(at, 0, message);
+  }
+  return written;
+}
+
+/**
+ * Ce qu'un run a reçu : les identifiants de ses messages, et s'il peut couper la fin de la base.
+ * Capté par `run()`, relu par l'écriture du même run (#259).
+ */
+export type SentMessages = {
+  /** Les identifiants des messages que le run a reçus (`input.messages`). */
+  ids: readonly string[];
+  /**
+   * Vrai pour un run du navigateur sans `resume` : seul un tel run peut être un « Régénérer ». Un
+   * tour du serveur (`isServerRun`) ne régénère jamais, même quand il ne porte aucun message
+   * nouveau, et une reprise après interruption (`resume`) non plus.
+   */
+  mayCut: boolean;
+};
+
+/**
+ * L'index du dernier message de la base qu'un « Régénérer » garde, ou `undefined` si le run ne
+ * coupe rien (#259).
+ *
+ * Un « Régénérer » renvoie une partie de la conversation, sans aucun message nouveau, pour que le
+ * collègue IA réponde de nouveau : ce qui suit le dernier message renvoyé est remplacé. Un envoi
+ * porte toujours un message que la base n'a pas (celui de la personne, ou le résultat d'un outil) :
+ * il ne coupe rien. Ne coupe pas non plus un run qui n'a rien reçu, ou que `mayCut` exclut.
+ *
+ * Le dernier message renvoyé, et non le premier : un écran qui a un trou (un tour illisible, une
+ * interface dessinée que le client ne renvoie pas) garde ce trou en base.
+ */
+export function regenerateCut(
+  base: unknown[],
+  sent: SentMessages,
+): number | undefined {
+  if (!sent.mayCut || sent.ids.length === 0) return undefined;
+  const at = new Map<string, number>();
+  base.forEach((message, index) => {
+    const id = messageId(message);
+    if (id !== undefined) at.set(id, index);
+  });
+  let last = -1;
+  for (const id of sent.ids) {
+    const index = at.get(id);
+    if (index === undefined) return undefined;
+    if (index > last) last = index;
+  }
+  return last;
+}
+
+/**
+ * L'historique qu'un run écrit en base : jamais moins que la base, au début, au milieu ou en fin,
+ * sauf la fin qu'un « Régénérer » remplace (`regenerateCut`). Les messages de la base que
+ * l'instantané n'a pas restent à leur place ; les nouveaux suivent (`keepHistory`). Sans
+ * `sent` (run inconnu), rien n'est coupé.
+ */
+export function writtenHistory(
+  base: unknown[],
+  next: unknown[],
+  sent?: SentMessages,
+): unknown[] {
+  const cut = sent ? regenerateCut(base, sent) : undefined;
+  return keepHistory(cut === undefined ? base : base.slice(0, cut + 1), next);
+}
+
+/** Les routes du runtime qui servent une conversation, et où elles disent laquelle. */
+type RuntimeRoute = { method: string; threadId?: string };
+
+/** Ce que la relecture d'une conversation a donné (`ensureLoaded`). */
+export type Loaded = "loaded" | "absent" | "failed";
+
+/**
+ * Les routes qui ne servent pas une conversation dont la relecture a échoué (#242). Répondre avec
+ * ce que la mémoire a, c'est répondre « vide » : l'app le lit comme une conversation chargée, et le
+ * run suivant partirait d'un écran vide. Les autres routes (`threads/events`, `threads/state`,
+ * `agent/stop`) répondent comme avant : elles n'alimentent pas l'écran d'où part le run suivant.
+ */
+const NEEDS_HISTORY = new Set([
+  "threads/messages",
+  "agent/connect",
+  "agent/run",
+]);
+
+/**
+ * Ce que lit la personne dont le message part pendant la panne : l'app montre sous le tour la phrase
+ * `error` d'un run refusé, telle quelle (`serverRefusal` de `app/src/lib/copilot/stopped-turn.ts`),
+ * et remet le message dans la zone de saisie.
+ */
+export const UNREAD_THREAD =
+  "La conversation n'a pas pu être relue en base : votre message n'a pas été envoyé. Réessayez dans un instant.";
+
+/**
+ * La réponse 503 d'une route qui sert une conversation que la base n'a pas pu relire, ou
+ * `undefined` si cette route répond quand même. Même forme que les erreurs du runtime, plus un
+ * `code` stable pour les clients.
+ */
+export function unreadThreadResponse(
+  route: RuntimeRoute,
+): Response | undefined {
+  if (!NEEDS_HISTORY.has(route.method)) return undefined;
+  return new Response(
+    JSON.stringify({ error: UNREAD_THREAD, code: "thread_unavailable" }),
+    { status: 503, headers: { "Content-Type": "application/json" } },
+  );
+}
+
+/**
+ * La conversation qu'une requête au runtime va servir : celle de la route (`threads/messages`,
+ * `threads/events`, `threads/state`, `agent/stop`), ou celle du corps pour un run et une reprise du
+ * flux (`agent/run`, `agent/connect`). `undefined` pour toute autre route, ou un corps illisible,
+ * que le runtime refusera lui-même.
+ */
+export async function runtimeThreadId(
+  request: Request,
+  route: RuntimeRoute,
+): Promise<string | undefined> {
+  if (typeof route.threadId === "string" && route.threadId !== "")
+    return route.threadId;
+  if (route.method !== "agent/run" && route.method !== "agent/connect")
+    return undefined;
+  try {
+    const body: unknown = await request.clone().json();
+    const threadId =
+      typeof body === "object" && body !== null
+        ? (body as { threadId?: unknown }).threadId
+        : undefined;
+    return typeof threadId === "string" && threadId !== ""
+      ? threadId
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Ce que le démarrage a lu en base : des lignes de `local_threads` et de `local_thread_runs`. */
+export type Hydration = { threads: number; runs: number };
 
 export type PostgresAgentRunnerOptions = {
   database: Database;
@@ -84,6 +478,12 @@ export type PostgresAgentRunnerOptions = {
   maxBytes?: number;
   /** Où signaler une écriture qui a échoué. La conversation continue en mémoire. */
   onWriteError?: (error: unknown, threadId: string) => void;
+  /**
+   * Où signaler une relecture en base qui a échoué. La conversation n'est pas servie au navigateur
+   * tant que la base ne répond pas (503, `unreadThreadResponse`) ; les tours du serveur continuent
+   * avec ce que la mémoire a, et leur écriture ne raccourcit pas la base (`keepHistory`).
+   */
+  onReadError?: (error: unknown, threadId: string) => void;
   /** Le registre des verrous ; un nouveau par défaut. */
   locks?: ThreadLocks;
 };
@@ -96,9 +496,35 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
   readonly locks: ThreadLocks;
   readonly #database: Database;
   readonly #onWriteError: (error: unknown, threadId: string) => void;
+  readonly #onReadError: (error: unknown, threadId: string) => void;
   /** Une file d'écriture par thread : deux runs d'un même thread s'écrivent dans l'ordre. */
   readonly #queues = new Map<string, Promise<void>>();
+  /** Les relectures en cours : deux lectures d'une même conversation évincée la lisent une fois. */
+  readonly #loading = new Map<string, Promise<Loaded>>();
+  /**
+   * Les threads retirés pour être supprimés en base (`forgetThreads`, `clearThreads`). Une relecture
+   * en vol, ou lancée avant que la suppression ne soit validée, ne les remet jamais en mémoire.
+   * Les identifiants ne sont jamais réutilisés : l'ensemble ne fait que grandir, d'un identifiant par
+   * fil supprimé, jusqu'au redémarrage.
+   */
+  readonly #purged = new Set<string>();
+  /**
+   * Les threads en mémoire dont l'historique est celui de la base : relus par ce runner, ou nés
+   * en mémoire sans rien en base. Un thread absent de cet ensemble et dont la base tient déjà un
+   * historique est parti d'une mémoire vide : son écriture ne raccourcit jamais la base
+   * (`keepHistory`). Un thread de cet ensemble non plus : l'instantané est la liste que le
+   * navigateur envoie, pas la mémoire, et un message de la base qu'il n'a pas reste en base, sauf la
+   * fin qu'un « Régénérer » remplace (`writtenHistory`, #242, #259).
+   */
+  readonly #fromBase = new WeakSet<EventStore>();
+  /**
+   * Ce que chaque run a reçu (`SentMessages`), par l'agent du run, avec son identifiant : le store
+   * tient cet agent jusqu'après `appendRun`, où l'écriture le relit. Une `WeakMap` : rien ne reste
+   * d'un run que le store n'écrit pas.
+   */
+  readonly #sent = new WeakMap<object, SentMessages & { runId: string }>();
   readonly #persist: Persist;
+  readonly #uninstallLoader: () => void;
 
   constructor(options: PostgresAgentRunnerOptions) {
     super({
@@ -122,9 +548,19 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
           `Conversation ${threadId} : l'écriture en base a échoué ; elle reste en mémoire.`,
           error,
         ));
+    this.#onReadError =
+      options.onReadError ??
+      ((error, threadId) =>
+        console.error(
+          `Conversation ${threadId} : la relecture en base a échoué ; elle n'est pas servie au navigateur tant que la base ne répond pas.`,
+          error,
+        ));
     hookStore(ɵGLOBAL_STORE);
     this.#persist = (thread, run) => this.#enqueue(thread, run);
     persisters.add(this.#persist);
+    this.#uninstallLoader = installThreadLoader((threadId) =>
+      this.ensureLoaded(threadId),
+    );
   }
 
   /** Construit le runner et relit les conversations déjà en base. */
@@ -137,59 +573,167 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
   }
 
   /**
-   * Reconstruit le store à partir de la base. Les runs sont rejoués par l'`appendRun` d'origine,
-   * qui applique les bornes du store et ne réécrit rien.
+   * Remet en mémoire les conversations les plus récentes, au plus `maxThreads`, chacune avec ses
+   * `maxRunsPerThread` derniers runs : ce que les bornes du store admettent, ou rien si elles
+   * n'admettent rien. Les autres restent en base et sont relues à la demande (`ensureLoaded`). Les
+   * runs sont rejoués par l'`appendRun` d'origine, qui applique les bornes du store et ne réécrit
+   * rien. Rend le nombre de lignes lues.
    */
-  async hydrate(): Promise<number> {
-    const append = originalAppendRun;
-    if (!append) throw new Error("Le store du runtime n'est pas accroché.");
-    const threads = await this.#database
+  async hydrate(): Promise<Hydration> {
+    const { maxThreads } = ɵGLOBAL_STORE.ɵlimits;
+    if (maxThreads === 0) return { threads: 0, runs: 0 };
+    const recent = this.#database
       .select()
       .from(localThreads)
-      .orderBy(asc(localThreads.updatedAt));
-    if (threads.length === 0) return 0;
-    const runs = await this.#database
-      .select()
-      .from(localThreadRuns)
-      .where(
-        inArray(
-          localThreadRuns.threadId,
-          threads.map((thread) => thread.id),
-        ),
-      )
-      .orderBy(asc(localThreadRuns.createdAt));
-    const byThread = new Map<string, (typeof runs)[number][]>();
+      .orderBy(desc(localThreads.updatedAt));
+    const threads = (
+      Number.isFinite(maxThreads)
+        ? await recent.limit(maxThreads)
+        : await recent
+    ).reverse();
+    if (threads.length === 0) return { threads: 0, runs: 0 };
+    const runs = await this.#lastRuns(threads.map((thread) => thread.id));
+    const byThread = new Map<string, RunRow[]>();
     for (const run of runs) {
       const list = byThread.get(run.threadId) ?? [];
       list.push(run);
       byThread.set(run.threadId, list);
     }
-    let loaded = 0;
     for (const thread of threads) {
-      const threadRuns = byThread.get(thread.id) ?? [];
-      if (threadRuns.length === 0) continue;
-      const store = ɵGLOBAL_STORE.getOrCreate(thread.id, thread.ownerId);
-      if (store.historicRuns.length > 0 || store.isRunning) continue;
-      threadRuns.forEach((run, index) => {
-        const last = index === threadRuns.length - 1;
-        append(thread.id, store, {
-          threadId: thread.id,
-          runId: run.runId,
-          agentId: run.agentId,
-          parentRunId: run.parentRunId,
-          events: run.events as HistoricRun["events"],
-          messages: last ? (thread.messages as HistoricRun["messages"]) : [],
-          createdAt: run.createdAt.getTime(),
-        });
-      });
-      loaded += 1;
+      this.#replay(thread, byThread.get(thread.id) ?? []);
     }
-    return loaded;
+    return { threads: threads.length, runs: runs.length };
+  }
+
+  /**
+   * Met la conversation en mémoire si la mémoire ne la tient pas et que la base la tient : sa ligne
+   * de `local_threads` par sa clé, ses `maxRunsPerThread` derniers runs par
+   * `local_thread_runs_thread_created_idx`. Son propriétaire est celui de la base, pas un souvenir
+   * du store, qui oublie au bout de 24 heures (`ɵOWNER_RETENTION_DEFAULTS`).
+   *
+   * Rend `"loaded"` si la conversation est en mémoire au retour, `"absent"` si la base ne la tient
+   * pas (ou plus), `"failed"` si la lecture a échoué. Ne lève jamais : une lecture qui échoue est
+   * signalée (`onReadError`), et c'est à l'appelant de ne pas servir la mémoire comme si elle
+   * tenait la conversation (`unreadThreadResponse`, #242).
+   */
+  ensureLoaded(threadId: string): Promise<Loaded> {
+    if (ɵGLOBAL_STORE.peek(threadId)) return Promise.resolve("loaded");
+    const pending = this.#loading.get(threadId);
+    if (pending) return pending;
+    const load = this.#load(threadId)
+      .then((loaded): Loaded => (loaded ? "loaded" : "absent"))
+      .catch((error): Loaded => {
+        this.#onReadError(error, threadId);
+        return "failed";
+      })
+      .finally(() => {
+        if (this.#loading.get(threadId) === load)
+          this.#loading.delete(threadId);
+      });
+    this.#loading.set(threadId, load);
+    return load;
+  }
+
+  async #load(threadId: string): Promise<boolean> {
+    if (this.#purged.has(threadId)) return false;
+    // Un run évincé dont l'écriture est encore en file : la base l'aura avant qu'on la lise.
+    await this.#queues.get(threadId);
+    const [thread] = await this.#database
+      .select()
+      .from(localThreads)
+      .where(eq(localThreads.id, threadId))
+      .limit(1);
+    if (!thread) return false;
+    const { maxRunsPerThread } = ɵGLOBAL_STORE.ɵlimits;
+    const query = this.#database
+      .select()
+      .from(localThreadRuns)
+      .where(eq(localThreadRuns.threadId, threadId))
+      .orderBy(desc(localThreadRuns.createdAt));
+    const runs = (
+      maxRunsPerThread > 0 && Number.isFinite(maxRunsPerThread)
+        ? await query.limit(maxRunsPerThread)
+        : await query
+    ).reverse();
+    // Supprimée pendant la lecture : elle ne revient pas.
+    if (this.#purged.has(threadId)) return false;
+    // Un run a pu créer la conversation en mémoire pendant la lecture : on ne l'écrase pas.
+    if (ɵGLOBAL_STORE.peek(threadId)) return true;
+    return this.#replay(thread, runs);
+  }
+
+  /** Les derniers runs de ces conversations, au plus `maxRunsPerThread` chacune, du plus ancien. */
+  async #lastRuns(threadIds: string[]): Promise<RunRow[]> {
+    const { maxRunsPerThread } = ɵGLOBAL_STORE.ɵlimits;
+    if (!(maxRunsPerThread > 0 && Number.isFinite(maxRunsPerThread))) {
+      return this.#database
+        .select()
+        .from(localThreadRuns)
+        .where(inArray(localThreadRuns.threadId, threadIds))
+        .orderBy(asc(localThreadRuns.createdAt));
+    }
+    // Pour chaque conversation, ses derniers runs par `local_thread_runs_thread_created_idx`.
+    const last = this.#database
+      .select()
+      .from(localThreadRuns)
+      .where(eq(localThreadRuns.threadId, localThreads.id))
+      .orderBy(desc(localThreadRuns.createdAt))
+      .limit(maxRunsPerThread)
+      .as("last");
+    return this.#database
+      .select({
+        threadId: last.threadId,
+        runId: last.runId,
+        agentId: last.agentId,
+        parentRunId: last.parentRunId,
+        events: last.events,
+        createdAt: last.createdAt,
+      })
+      .from(localThreads)
+      .innerJoinLateral(last, sql`true`)
+      .where(inArray(localThreads.id, threadIds))
+      .orderBy(asc(last.createdAt));
+  }
+
+  /** Rejoue en mémoire une conversation lue en base. Vrai si elle y est au retour. */
+  #replay(thread: ThreadRow, runs: RunRow[]): boolean {
+    const append = originalAppendRun;
+    if (!append) throw new Error("Le store du runtime n'est pas accroché.");
+    if (runs.length === 0) return false;
+    const store = ɵGLOBAL_STORE.getOrCreate(thread.id, thread.ownerId);
+    if (store.historicRuns.length > 0 || store.isRunning) return true;
+    runs.forEach((run, index) => {
+      const last = index === runs.length - 1;
+      append(thread.id, store, {
+        threadId: thread.id,
+        runId: run.runId,
+        agentId: run.agentId,
+        parentRunId: run.parentRunId,
+        events: run.events as HistoricRun["events"],
+        messages: last ? (thread.messages as HistoricRun["messages"]) : [],
+        createdAt: run.createdAt.getTime(),
+      });
+    });
+    this.#fromBase.add(store);
+    return ɵGLOBAL_STORE.peek(thread.id) === store;
   }
 
   override run(request: Parameters<InMemoryAgentRunner["run"]>[0]) {
     if (this.locks.blocks(request.threadId, request.input.runId)) {
       throw new ThreadAlreadyRunningError();
+    }
+    const agent: unknown = request.agent;
+    if (typeof agent === "object" && agent !== null) {
+      this.#sent.set(agent, {
+        runId: request.input.runId,
+        ids: (request.input.messages ?? []).flatMap((message) => {
+          const id = messageId(message);
+          return id === undefined ? [] : [id];
+        }),
+        mayCut:
+          !isServerRun(request) &&
+          (request.input as { resume?: unknown }).resume === undefined,
+      });
     }
     return super.run(request);
   }
@@ -254,6 +798,7 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     const removed = [...before].filter((id) => !kept.has(id));
     if (removed.length === 0) return;
     for (const id of removed) {
+      this.#purged.add(id);
       this.#chain(id, () =>
         this.#database
           .delete(localThreads)
@@ -293,16 +838,11 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
    * par le store (`appendRun`), donc jamais écrit en base.
    */
   async forgetThreads(threadIds: readonly string[]): Promise<void> {
-    const store = ɵGLOBAL_STORE as unknown as {
-      removeThread?: (threadId: string, thread: EventStore) => void;
-    };
     const unique = [...new Set(threadIds)];
     for (const threadId of unique) {
+      this.#purged.add(threadId);
       const thread = ɵGLOBAL_STORE.peek(threadId);
-      if (!thread) continue;
-      if (typeof store.removeThread !== "function")
-        throw new Error("Le store du runtime ne sait plus retirer un thread.");
-      store.removeThread.call(ɵGLOBAL_STORE, threadId, thread);
+      if (thread) this.#remove(threadId, thread);
     }
     await Promise.all(unique.map((threadId) => this.#queues.get(threadId)));
   }
@@ -317,10 +857,18 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
   /** Détache ce runner de l'accroche du store. */
   dispose() {
     persisters.delete(this.#persist);
+    this.#uninstallLoader();
   }
 
   #enqueue(thread: EventStore, run: HistoricRun) {
     const threadId = thread.threadId;
+    // Lu tout de suite : le store retire l'agent du thread juste après `appendRun`.
+    const agent: unknown = (thread as { agent?: unknown }).agent;
+    const captured =
+      typeof agent === "object" && agent !== null
+        ? this.#sent.get(agent)
+        : undefined;
+    const sent = captured?.runId === run.runId ? captured : undefined;
     const createdAt = new Date(thread.createdAt ?? run.createdAt);
     const now = new Date();
     const messages = [...thread.messagesSnapshot];
@@ -334,24 +882,112 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
       createdAt: new Date(run.createdAt),
     };
     this.#chain(threadId, async () => {
-      await this.#database.transaction(async (tx) => {
-        await tx
-          .insert(localThreads)
-          .values({
-            id: threadId,
-            ownerId,
-            agentId: run.agentId,
-            messages,
-            createdAt,
-            updatedAt: now,
-          })
-          .onConflictDoUpdate({
-            target: localThreads.id,
-            set: { agentId: run.agentId, messages, updatedAt: now },
-          });
-        await tx.insert(localThreadRuns).values(row).onConflictDoNothing();
-      });
+      const fromBase = this.#fromBase.has(thread);
+      let partial = false;
+      let ownedBy: string | undefined;
+      await this.#database
+        .transaction(async (tx) => {
+          let written: unknown[] = messages;
+          /*
+           * La ligne de la base, verrouillée jusqu'à l'écriture, même pour une mémoire relue en
+           * base : l'instantané est la liste que le navigateur a envoyée avec le run (`handle-run`
+           * du runtime), pas la mémoire. Un écran resté vide (relecture échouée, ou plus lente que
+           * le délai de l'app) l'envoie vide, et cette mémoire a déjà été remplacée par le run.
+           */
+          const [existing] = await tx
+            .select({
+              ownerId: localThreads.ownerId,
+              messages: localThreads.messages,
+            })
+            .from(localThreads)
+            .where(eq(localThreads.id, threadId))
+            .for("update");
+          if (!fromBase && existing && existing.ownerId !== ownerId) {
+            ownedBy = existing.ownerId;
+            throw new Error(
+              `La conversation ${threadId} appartient en base à une autre personne : ce run n'est pas écrit.`,
+            );
+          }
+          /*
+           * Une mémoire relue : rien de la base ne se perd, sauf la fin qu'un « Régénérer »
+           * remplace (#259). Une mémoire non relue ne coupe jamais, et se relit ensuite : ses runs
+           * en mémoire ne sont que les siens.
+           */
+          if (existing && existing.messages.length > 0) {
+            written = writtenHistory(
+              existing.messages,
+              messages,
+              fromBase ? sent : undefined,
+            );
+            partial = !fromBase || written !== messages;
+          }
+          await tx
+            .insert(localThreads)
+            .values({
+              id: threadId,
+              ownerId,
+              agentId: run.agentId,
+              messages: written,
+              createdAt,
+              updatedAt: now,
+            })
+            .onConflictDoUpdate({
+              target: localThreads.id,
+              set: { agentId: run.agentId, messages: written, updatedAt: now },
+            });
+          await tx.insert(localThreadRuns).values(row).onConflictDoNothing();
+        })
+        .catch((error) => {
+          /*
+           * Refusé parce que la conversation est à quelqu'un d'autre en base : le run est parti sans
+           * relecture (elle a échoué), et la mémoire tient maintenant la conversation au nom de la
+           * mauvaise personne. On la retire, et on y inscrit le propriétaire de la base, pour que sa
+           * prochaine lecture la relise pour lui et que l'autre ne la réclame plus.
+           */
+          if (ownedBy !== undefined) this.#evict(threadId, thread, ownedBy);
+          throw error;
+        });
+      if (!partial) {
+        this.#fromBase.add(thread);
+        return;
+      }
+      /*
+       * Le run est parti d'une mémoire ou d'un écran qui ne tenait pas l'historique de la base : la
+       * base garde tout, mais la mémoire n'a que ce run. On la retire, si rien n'y tourne, pour que
+       * la prochaine lecture relise l'historique entier.
+       */
+      this.#evict(threadId, thread);
     });
+  }
+
+  /**
+   * Retire de la mémoire un thread dont la mémoire ne dit pas ce que dit la base, si rien n'y
+   * tourne : la prochaine lecture le relira. `owner` remplace le propriétaire dont le store garde
+   * la trace par celui de la base.
+   */
+  #evict(threadId: string, thread: EventStore, owner?: string) {
+    if (
+      ɵGLOBAL_STORE.peek(threadId) !== thread ||
+      thread.isRunning ||
+      thread.stopRequested
+    )
+      return;
+    this.#remove(threadId, thread);
+    if (owner === undefined) return;
+    const store = ɵGLOBAL_STORE as unknown as {
+      rememberOwner?: (threadId: string, ownerId: string) => void;
+    };
+    store.rememberOwner?.call(ɵGLOBAL_STORE, threadId, owner);
+  }
+
+  /** Retire un thread du store par sa méthode privée, qui garde la trace de son propriétaire. */
+  #remove(threadId: string, thread: EventStore) {
+    const store = ɵGLOBAL_STORE as unknown as {
+      removeThread?: (threadId: string, thread: EventStore) => void;
+    };
+    if (typeof store.removeThread !== "function")
+      throw new Error("Le store du runtime ne sait plus retirer un thread.");
+    store.removeThread.call(ɵGLOBAL_STORE, threadId, thread);
   }
 
   #chain(threadId: string, write: () => Promise<void>) {

@@ -1,27 +1,39 @@
 # Glossaire de l'interface (français)
 
 L'interface d'Escouade est en français. Ce glossaire complète les libellés des maquettes
-([`docs/maquettes/README.md`](../maquettes/README.md), qui priment) et remplace celui de
-`.claude/skills/openbot-copy` pour les mots ; les règles de style de ce skill restent valables (dire ce qui s'est passé puis quoi
-faire, phrases complètes pour les explications, mots simples, pas de jargon hors administration).
+([`docs/maquettes/README.md`](../maquettes/README.md), qui priment). C'est la seule table des mots.
+Le skill de rédaction, [`.claude/skills/openbot-copy/SKILL.md`](../../.claude/skills/openbot-copy/SKILL.md),
+en garde un extrait, les mots les plus courants, et renvoie ici ; il porte les règles de style (dire
+ce qui s'est passé puis quoi faire, phrases complètes pour les explications, mots simples, pas de
+jargon hors administration), la frontière entre ce que lit la personne et ce que lit le modèle, et la
+règle des codes d'erreur. Qui change ce glossaire relit l'extrait du skill.
 
 Mécanisme : `t("français", "english")` importé de `@/lib/i18n` (`app/src/lib/i18n/index.ts`),
 `plural()` pour les accords, `intlLocale()` pour les dates et les nombres.
 
+Mécanisme des erreurs du serveur : une réponse d'erreur d'une route porte un `code` stable, en
+anglais, `domaine.raison` (`dictation.not_configured`), et ses `params` ; ses deux textes, français et
+anglais, sont au catalogue des codes, que l'application lit par `app/src/lib/i18n/`. `error` garde la
+phrase anglaise, en repli. Le catalogue (proposé : `shared/person-messages.ts`) arrive avec #187 pour
+la dictée et les pièces jointes ; le reste du serveur suit (#196). Spec 11, §2.
+
 Registre : administration française, sobre et direct. Vouvoiement. Casse de phrase pour les titres
 et les boutons (« Nouveau collègue IA », pas « Nouveau Collègue IA »). Guillemets « » avec espaces.
-Espace simple avant « : », « ? », « ! » et « ; ». Pas de tiret cadratin dans l'interface.
-Dates, heures et nombres : `fr-FR` (`toLocaleDateString("fr-FR")`, `Intl.DateTimeFormat("fr-FR")`).
+Espace simple avant « : », « ? », « ! » et « ; ». Apostrophe droite ('), jamais l'apostrophe courbe
+(’). Pas de tiret cadratin dans l'interface.
+Dates, heures et nombres : `fr-FR` en français, par `intlLocale()`
+(`toLocaleDateString(intlLocale())`, `Intl.DateTimeFormat(intlLocale())`), jamais une langue écrite
+en dur.
 
 ## Un mot pour une chose
 
 | Anglais (code et ancien texte) | Français | À éviter |
 |---|---|---|
 | OpenBot (le produit) | le `product_name` du paquet, Escouade par défaut (`PRODUCT`, `deProduit()` et `queProduit()` de `app/src/lib/product-name.ts`) ; « ce déploiement » pour une instance | OpenBot, CopilotKit, « Escouade » écrit en dur |
-| Bot, Bots, coworker | collègue IA, collègues IA (« Collègue IA » en début de phrase) | agent (l'agent, c'est la personne), assistant, bot |
+| Bot, Bots, coworker | collègue IA, collègues IA (« Collègue IA » en début de phrase) | agent (l'agent, c'est la personne), assistant (sauf le nom propre « Assistant général »), bot |
 | person, user (la personne qui utilise Escouade) | agent, agente, la personne | utilisateur |
 | agent (programme d'un framework externe, page de connexion d'un agent) | agent externe | |
-| app (Gmail, Drive, Notion) | application | connecteur, plugin (hors administration) |
+| app (Gmail, Drive, Notion) ; plugin, connector | application, partout, administration comprise | connecteur, plugin |
 | Connections | Connexions | comptes liés |
 | connect / disconnect / reconnect | connecter / déconnecter / reconnecter | lier |
 | Capabilities | Capacités | |
@@ -34,6 +46,7 @@ Dates, heures et nombres : `fr-FR` (`toLocaleDateString("fr-FR")`, `Intl.DateTim
 | Settings | Paramètres | Réglages |
 | Sign in / Sign out / Sign up | Se connecter / Se déconnecter / Créer un compte ; bouton « S'identifier avec ProConnect » | |
 | account | compte | |
+| email, e-mail | courriel, courriels | e-mail |
 | Memory | Mémoire | |
 | approval, approve, deny | validation, valider, refuser | approbation |
 | Approve once / for this conversation / always | Autoriser une fois / Pour cette conversation / Toujours ici | |
@@ -61,6 +74,17 @@ Dates, heures et nombres : `fr-FR` (`toLocaleDateString("fr-FR")`, `Intl.DateTim
 | Loading… | Chargement… | |
 | Search | Rechercher | |
 | New … | Nouveau … / Nouvelle … | |
+
+Tranché par le pilotage le 5 décembre 2026 (spec 11, questions 3 à 5,
+[`docs/produit/11-un-seul-chemin-de-traduction.md`](../produit/11-un-seul-chemin-de-traduction.md)) :
+
+- **« application »**, partout, pour ce que le code et les anciens textes appellent app, plugin ou
+  connector, administration comprise. L'écran « Plugins » de l'administration devient
+  « Applications » (#197) ; les guides suivent pour leurs chemins de menu (#191).
+- **L'apostrophe droite** ('), celle des maquettes, et **« courriel »**, celui des guides.
+- **« Assistant général »**, premier collègue IA du paquet par défaut
+  (`examples/service-public/agents.yaml`), garde son nom : c'est un nom propre. « assistant » reste
+  écarté comme nom commun d'un collègue IA.
 
 **Ne jamais écrire Intelligence ni CopilotKit** dans un texte affiché (les tests
 `no-intelligence-in-user-copy` et `plain-setup-words` le vérifient). Les noms de variables

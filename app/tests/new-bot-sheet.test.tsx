@@ -25,6 +25,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { colleagueLook } from "@/components/agents/colleague-face";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   ISOLATED_EXPLAINED,
@@ -35,6 +36,7 @@ import {
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
+import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -295,6 +297,38 @@ test("Create fills in what was left blank, then hands over", async () => {
     await new Promise((resolve) => setTimeout(resolve, 1800));
   });
   expect(handedOver).toEqual(["agent_new"]);
+});
+
+/*
+ * Escouade (#184, spec 10 §2) : la fin de création dessine la tête du collègue créé, celle choisie
+ * dans la fiche, « a fini », avec son nom accessible. Plus d'orbe d'OpenBot, ni de coche ajoutée à
+ * côté : le marqueur « a fini » de la tête (spec 07) la porte.
+ */
+test("la fin de création dessine la tête choisie, « a fini », sans orbe ni coche ajoutée", async () => {
+  const { view, user } = await opened();
+  await user.type(await view.findByLabelText("Name"), "Expense Review");
+  await user.click(
+    view.getByRole("radio", { name: "Face 7 for Expense Review" }),
+  );
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+
+  await view.findByText("Expense Review is ready");
+  expect(creates[0]?.avatarSeed).toBe("tete-07");
+  const face = view.getByRole("img", { name: "Expense Review, done" });
+  expect(face.getAttribute("data-colleague-state")).toBe("done");
+  const drawn = face.querySelector("svg.colleague-face");
+  expect(drawn?.getAttribute("width")).toBe("88");
+  // La tête choisie : `tete-07` est la seule de sa couleur à cet arrondi.
+  const look = colleagueLook("tete-07");
+  const head = drawn?.querySelector("rect");
+  expect(head?.getAttribute("fill")).toBe(look.color);
+  expect(head?.getAttribute("rx")).toBe(String(look.corner));
+  expect(face.querySelector('[data-marker="done"]')).not.toBeNull();
+  // Ni orbe, ni coche à côté : la tête est le seul dessin de la fin de création.
+  expect(view.baseElement.querySelector(".agent-orb")).toBeNull();
+  expect(face.closest('[role="status"]')?.querySelectorAll("svg")).toHaveLength(
+    1,
+  );
 });
 
 test("refuses an empty or unreachable custom endpoint without creating", async () => {
@@ -587,4 +621,56 @@ test("Escouade : no third-party framework without an image is offered, and no fr
     expect(view.queryByText(name)).toBeNull();
   }
   expect(view.container.textContent).not.toMatch(/Graph/);
+});
+
+/*
+ * Escouade (#188) : la description d'un collègue IA créé sans consignes est écrite dans la langue de
+ * l'interface. Pour un collègue IA intégré, c'est aussi sa consigne système : créé en français, il la
+ * lit en français, au vouvoiement. C'est voulu.
+ */
+test("en français, un collègue IA créé sans consignes a pour description « Vous êtes … »", async () => {
+  setLocale("fr");
+  try {
+    const view = draw(
+      <NewBotSheet onClose={() => {}} onCreated={() => {}} open />,
+    );
+    const name = await view.findByLabelText("Nom");
+    const user = userEvent.setup({ document: view.container.ownerDocument });
+    await user.type(name, "Relecture des notes de frais");
+    await act(async () => {
+      fireEvent.keyDown(name, { key: "Enter", keyCode: 13 });
+    });
+    await waitFor(() => expect(creates).toHaveLength(1));
+    expect(creates[0]?.roleDescription).toBe(
+      "Vous êtes Relecture des notes de frais. Aidez les personnes avec qui vous travaillez, quel que soit le sujet, avec des réponses claires et brèves.",
+    );
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("en français, un agent externe connecté sans consignes a pour description « Connecté depuis … »", async () => {
+  builtInAvailable = false;
+  setLocale("fr");
+  try {
+    const view = draw(
+      <NewBotSheet onClose={() => {}} onCreated={() => {}} open />,
+    );
+    const user = userEvent.setup({ document: view.container.ownerDocument });
+    await user.type(await view.findByLabelText("Nom"), "Externe");
+    await user.click(view.getByRole("button", { name: "Continuer" }));
+    await user.type(
+      await view.findByLabelText("Adresse de l'agent externe"),
+      "https://agent.example.test/ag-ui",
+    );
+    await user.click(
+      view.getByRole("button", { name: "Créer le collègue IA" }),
+    );
+    await waitFor(() => expect(creates).toHaveLength(1));
+    expect(creates[0]?.roleDescription).toBe(
+      "Connecté depuis un agent externe AG-UI.",
+    );
+  } finally {
+    setLocale("en");
+  }
 });

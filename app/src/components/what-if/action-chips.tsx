@@ -438,7 +438,7 @@ function TextChip({
               {label}
               {optional ? (
                 <span className="ms-1 font-normal text-muted-foreground">
-                  (optional)
+                  {t("(facultatif)", "(optional)")}
                 </span>
               ) : null}
             </label>

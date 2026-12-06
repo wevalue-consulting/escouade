@@ -46,6 +46,13 @@ const DIRECT_TOOL_WORDS =
   /import\s*\{[^}]*\b(readToolName|ownToolLabel|ownToolAttempt|appToolName)\b[^}]*\}\s*from\s*"@openbot\/shared\/tool-name"/;
 
 /**
+ * Escouade (#251) : la phrase d'un appel d'outil refusé par la validation des entrées, prise dans
+ * `shared`, où elle est en anglais par défaut.
+ */
+const DIRECT_INVALID_CALL =
+  /import\s*\{[^}]*\binvalidToolCallForPerson\b[^}]*\}\s*from\s*"@openbot\/shared\/invalid-tool-call"/;
+
+/**
  * Un appel à `outcomeForPerson` avec un seul argument : aucune virgule hors des parenthèses
  * imbriquées (un niveau suffit pour `outcomeForPerson(text.trim())`).
  */
@@ -85,7 +92,30 @@ describe("le code de l'interface", () => {
     SCAN_TIMEOUT_MS,
   );
 
+  test(
+    "passe toujours par la version traduite d'un appel refusé par la validation",
+    () => {
+      const direct = files(SOURCE).filter(
+        (path) =>
+          !path.endsWith(join("lib", "i18n", "server-words.ts")) &&
+          DIRECT_INVALID_CALL.test(readFileSync(path, "utf8")),
+      );
+      expect(direct).toEqual([]);
+    },
+    SCAN_TIMEOUT_MS,
+  );
+
   test("le motif reconnaît bien un import direct", () => {
+    expect(
+      DIRECT_INVALID_CALL.test(
+        'import {\n  invalidToolCall,\n  invalidToolCallForPerson,\n} from "@openbot/shared/invalid-tool-call";',
+      ),
+    ).toBe(true);
+    expect(
+      DIRECT_INVALID_CALL.test(
+        'import { invalidToolCallForPerson } from "@/lib/i18n/server-words";',
+      ),
+    ).toBe(false);
     expect(
       DIRECT_IMPORT.test(
         'import {\n  declinedByPerson,\n  outcomeForPerson,\n} from "@openbot/shared/approval-outcomes";',

@@ -195,8 +195,8 @@ describe("noms montrés à une personne", () => {
 /**
  * Garde-fou : dans les fichiers de #118, aucune ligne de code (hors commentaires) ne dit OpenBot, ni
  * Escouade. Un « Escouade » écrit en dur passerait tous les tests lancés sous le nom par défaut : il
- * serait faux pour un paquet renommé. Les identifiants (`OpenBotRole`) ne comptent pas, ni l'adresse
- * de la documentation d'origine.
+ * serait faux pour un paquet renommé. Les identifiants (`OpenBotRole`) ne comptent pas. L'adresse de
+ * la documentation d'origine, qui en était exceptée, est partie avec #185.
  */
 const REPO = join(import.meta.dir, "..", "..");
 const FILES = [
@@ -231,7 +231,6 @@ test.each(FILES)("%s ne dit ni OpenBot ni Escouade en dur", (file) => {
     .map((line, index) => ({ line, at: index + 1 }))
     .filter(({ line }) => !/^\s*(\*|\/\/|\/\*)/.test(line))
     .filter(({ line }) => /\b(OpenBot|Escouade)\b/.test(line))
-    .filter(({ line }) => !line.includes("github.com/CopilotKit/OpenBot"))
     .map(({ line, at }) => `${file}:${at}: ${line.trim()}`);
   expect(said).toEqual([]);
 });

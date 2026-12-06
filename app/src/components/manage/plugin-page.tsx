@@ -52,6 +52,7 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { storeMcpToken } from "@/lib/credentials/mutations";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { guideSentence } from "@/lib/guide";
 import { plural, t } from "@/lib/i18n";
 import { atStart, useManagePaths } from "@/lib/manage-paths";
 import {
@@ -1419,6 +1420,19 @@ export function PluginPage({
                   </ItemActions>
                 </Item>
               </>
+            ) : entry?.guide ? (
+              <>
+                <Separator />
+                {/* Escouade (#185, spec 10 §4) : la page du guide, nommée. Le déploiement ne la sert pas encore. */}
+                <Item size="sm">
+                  <ItemContent>
+                    <ItemTitle>{t("Documentation", "Documentation")}</ItemTitle>
+                    <ItemDescription>
+                      {guideSentence(entry.guide)}
+                    </ItemDescription>
+                  </ItemContent>
+                </Item>
+              </>
             ) : null}
           </PageRows>
 
@@ -1785,7 +1799,10 @@ export function PluginPage({
                   <Input
                     id="instance-host"
                     onChange={(event) => setInstanceHost(event.target.value)}
-                    placeholder="https://your-instance.service-now.com"
+                    placeholder={t(
+                      "https://votre-instance.service-now.com",
+                      "https://your-instance.service-now.com",
+                    )}
                     value={instanceHost}
                   />
                 </Field>

@@ -246,10 +246,22 @@ export function TeamApprovalSettings() {
       ) : null}
       {settings ? (
         <PageSection
-          description={t(
-            "Les collègues IA demandent avant ces actions. Avec « Les membres choisissent », un membre peut autoriser une fois, pour une conversation, ou toujours. « Demander à chaque fois » ne laisse que « Autoriser une fois » et « Refuser ».",
-            "Bots ask before these. With Members choose, a member can allow one once, for a conversation, or always. Ask every time leaves only Allow once and Deny.",
-          )}
+          description={
+            /*
+             * Escouade (#213) : règles personnelles désactivées, aucune réponse durable d'un membre ne
+             * compte, et la carte n'offre que « Autoriser une fois » et « Refuser » sous « Les membres
+             * choisissent » aussi (#169). La description ne promet plus les trois réponses.
+             */
+            settings.customRulesEnabled
+              ? t(
+                  "Les collègues IA demandent avant ces actions. Avec « Les membres choisissent », un membre peut autoriser une fois, pour une conversation, ou toujours. « Demander à chaque fois » ne laisse que « Autoriser une fois » et « Refuser ».",
+                  "Bots ask before these. With Members choose, a member can allow one once, for a conversation, or always. Ask every time leaves only Allow once and Deny.",
+                )
+              : t(
+                  "Les collègues IA demandent avant ces actions. Les règles personnelles sont désactivées : avec « Les membres choisissent », comme avec « Demander à chaque fois », un membre ne peut qu'autoriser une fois ou refuser.",
+                  "Bots ask before these. Personal rules are turned off: with Members choose, as with Ask every time, a member can only allow once or deny.",
+                )
+          }
           title={t("Actions soumises à validation", "Actions that ask first")}
         >
           <PageRows>

@@ -20,6 +20,34 @@ enregistrement fait avant reste dans le navigateur qui l'a fait, sans être envo
 s'efface depuis l'extension. Limite actuelle : un seul réplica du serveur (le verrou des
 conversations est local au processus).
 
+**Conversations en mémoire, et ce qui se passe à la borne.** Le serveur garde en mémoire au plus
+1 000 conversations, toutes personnes confondues : chaque fil de sous-agent ou de consultation
+compte, comme, dans une conversation à plusieurs, le fil de chaque collègue IA pour chaque membre.
+Au-delà, la conversation la moins récemment utilisée quitte la mémoire, mais pas la base : quand
+quelqu'un la rouvre, lui écrit, ou qu'un tour du serveur la lit (validation, livraison, résumé),
+le serveur la relit en base, entière, pour son seul propriétaire, même des jours plus tard. Rien
+n'est perdu, et rien n'est à faire. Chaque conversation retirée de la mémoire laisse une ligne en
+français dans le journal du serveur (« Conversation … retirée de la mémoire du serveur : … »). Au
+démarrage, seules les 1 000 plus récentes sont remises en mémoire ; les autres viennent à la
+demande. Les bornes (1 000 conversations, 100 runs par conversation, 512 Mo) sont fixes : voir
+[Conversations en mémoire](../deployment.md#conversations-en-mémoire) dans le guide de
+déploiement. Pour suivre le nombre de conversations de l'instance :
+`select count(*) from local_threads;`.
+
+Si la base ne répond pas au moment de relire une conversation, le serveur ne la sert pas vide : la
+route des messages, la reprise du flux et l'envoi d'un message répondent 503, et le journal dit
+« Conversation … : la relecture en base a échoué ». Pendant la panne, une conversation neuve
+reçoit aussi 503 : le serveur ne peut pas savoir si elle existe déjà. Les personnes lisent sous
+leur message qu'il n'a pas été envoyé, et le renvoient. Rien n'est écrit, et rien n'est perdu : la
+conversation se relit dès que la base répond. Une relecture lente, que l'app cesse d'attendre au
+bout de 1,5 seconde, ne perd rien non plus : le message suivant s'ajoute à l'historique en base,
+sans le remplacer. De même, un message absent de l'écran reste en base : une interface dessinée par
+un collègue IA, que le navigateur ne renvoie jamais, ou un tour que l'app ne sait pas lire. Une
+conversation qui en contient est relue en base après chaque message, ce qui coûte une lecture de
+ses 100 derniers runs au plus. Seul un « Régénérer », qu'un client AG-UI peut envoyer mais que
+l'app ne propose pas, remplace la fin d'une conversation. Parti d'une conversation que le serveur
+n'avait pas relue en base, il ne coupe rien : l'ancienne réponse reste, suivie de la nouvelle.
+
 **Mise à jour qui supprime des données (lot 3, C, #32).** Deux migrations passent au démarrage de
 cette version. `0092_channel_threads` renomme la table des fils de conversation
 (`intelligence_channel_mappings` devient `channel_threads`) sans toucher à ses lignes.
@@ -40,6 +68,39 @@ première version de Chrome qui reconnaît la parole sur l'appareil, pour la dic
 ([Régler la dictée](#régler-la-dictée)). Edge, construit sur le même moteur, suit le même
 plancher, même s'il n'affiche pas encore de micro. Firefox reconnaît la parole sur l'appareil depuis
 sa version 160 : de la 121 à la 159, l'interface marche, sans dictée du navigateur.
+
+## Où trouver l'aide
+
+**Disponible** ([#185](https://github.com/wevalue-consulting/escouade/issues/185)). Quand
+l'interface renvoie à la documentation, elle nomme une page et une section, sans lien. Sur la ligne
+du modèle de **Paramètres > Configuration**, par exemple : « Voir le guide de l'administrateur,
+section « Brancher Albert ». » La documentation est livrée avec chaque version, dans le dossier
+`docs/` de ses sources, et décrit cette version-là.
+
+| L'interface dit | Fichier |
+|---|---|
+| le guide de l'administrateur | `docs/guide/administrateurs.md`, cette page |
+| la page Configuration de la documentation | `docs/configuration.md` |
+| la page Routines de la documentation | `docs/routines.md` |
+
+Les renvois de l'interface :
+
+- **Paramètres > Configuration**, ligne du modèle : [Brancher Albert](#brancher-albert), dans cette
+  page ;
+- **Paramètres > Configuration**, ligne de l'ordinateur des collègues IA :
+  [Postes et superviseur](../configuration.md#postes-et-superviseur), dans la page Configuration ;
+- application **Routines**, ligne **Documentation** : la page [Routines](../routines.md). C'est le
+  seul renvoi qu'une personne sans rôle d'administrateur voit.
+
+Aucun lien de l'interface ne mène plus à la documentation d'OpenBot, le projet d'origine : elle est
+en anglais, décrit un produit configuré autrement, et ses ancres n'existent pas ici. Les liens des
+écrans masqués (applications d'un courtier, Slack et Teams, données d'utilisation de l'application
+de bureau) sont partis sans texte. Un test refuse tout lien vers `github.com/CopilotKit` dans le
+code de l'interface, du serveur et des ordinateurs.
+
+**À venir** (pilote administration). Le déploiement servira lui-même ces pages, en lecture seule et
+aux personnes connectées, à l'adresse `/aide/<page>`, et chaque renvoi deviendra un lien vers sa
+section.
 
 ## Installer pour un essai
 
@@ -212,8 +273,8 @@ Le `product_name` du paquet est aussi le nom que citent :
   d'Escouade » ou « this OpenBot », elle dit « ce déploiement » et « this deployment » ;
 - les assistants d'administration, dans leurs consignes au modèle et dans leurs erreurs (par exemple
   « Escouade needs a model key… ») ; ce sont les assistants des droits, de la liste d'adresses du
-  réseau, des règles d'approbation, de la consigne de revue automatique, des limites, des actions
-  d'une application, des questions au registre et de « Et si… ? » ;
+  réseau, des règles de validation, de la consigne de revue automatique, des limites, des actions
+  d'une application, des questions au registre et de « Ce qui se passerait » ;
 - les refus à la connexion : domaine de courriel non admis, accès retiré par un administrateur,
   connexion d'organisation, requête venue d'un autre site ;
 - les refus Microsoft Entra (Microsoft 365), inutilisés avec ProConnect ;
@@ -240,6 +301,17 @@ de bureau Escouade », « l'Enregistreur Escouade » ou « d'Escouade », « Hé
 
 Le titre de l'onglet et le nom de l'application installée (`app/index.html`,
 `app/public/manifest.webmanifest`) disent aussi « Escouade » : un paquet renommé ne les change pas.
+
+Le logo d'Escouade (`app/src/components/layout/escouade-logo.tsx`) est le seul dessin de la marque :
+sur la page de connexion, dans le bandeau, dans l'accueil, sur l'entrée **Nouveau collègue IA** et
+dans le navigateur d'une personne. Un paquet renommé ne le change pas non plus. L'orbe d'OpenBot ne
+reste que dans les habillages de l'amont (OpenDots, OpenDuet, OpenFuse) ; ailleurs, là où elle
+figurait un collègue IA, c'est une tête de collègue IA (#184). Bienvenue, l'image de l'ordinateur et
+l'écran du nom montrent la tête `tete-06`, celle de l'Assistant général du paquet par défaut, même si
+votre paquet ne le livre pas : c'est un dessin, pas un collègue. L'image de l'équipe montre la tête
+(`avatar_seed`) de trois collègues IA partagés (des exemples, s'il y en a moins), le chef d'équipe en
+premier avec la pastille du béret. La fin de la création d'un collègue IA montre la tête qu'on lui a
+choisie.
 
 ## Brancher Albert
 
@@ -358,7 +430,7 @@ d'outil se font comme avec n'importe quel modèle.
 Seules les réponses de `/chat/completions` à l'adresse de `OPENAI_BASE_URL` sont touchées, dans le
 processus du serveur. Une réponse au format d'OpenAI (OpenAI, OpenRouter, Albert) passe telle quelle.
 
-**Pas encore couverts** : les Bots externes qui appellent le modèle eux-mêmes (`agent-bot`,
+**Pas encore couverts** : les agents externes qui appellent le modèle eux-mêmes (`agent-bot`,
 `agent-harness`, `agent-langgraph` dans `docker-compose.yml`). Ne les branchez pas sur un modèle de
 Mistral qui raisonne.
 
@@ -428,8 +500,9 @@ au registre.
 
 ## Décider ce qui demande une validation
 
-**Disponible.** Dans **Admin → Approvals → Actions that ask first** (actions qui demandent d'abord),
-chaque type d'action sensible (supprimer, envoyer, partager, publier, payer, identifiants) peut être :
+**Disponible.** Dans **Administration → Validations → Actions soumises à validation**, chaque type
+d'action sensible (envoyer, supprimer, partager, publier, payer, paramètres de sécurité et d'accès,
+mots de passe et identifiants) peut être :
 
 - **Les membres choisissent** : chaque agent choisit (par défaut) ;
 - **Demander à chaque fois** : validation à chaque fois, sans autorisation durable ;
@@ -482,10 +555,10 @@ catégorie que vous avez fermée.
 Désactiver **Permettre aux membres de définir des règles personnelles** ferme aussi les cartes des
 agents : leurs autorisations durables ne comptent plus, donc ces cartes n'offrent que **Autoriser une
 fois** et **Refuser**. Depuis une messagerie, une carte fermée ne s'autorise que si elle montre toute
-l'action : une action plus longue se décide alors dans Escouade. Deux exceptions. La carte qui
-demande avant de partager avec d'autres une information des conversations privées d'un agent garde
-pour l'instant **Toujours ici**, qui y prend effet. La carte d'une tâche, quand l'action aurait passé
-sans elle, s'autorise aussi depuis une messagerie.
+l'action : une action plus longue se décide alors dans Escouade. Une exception : la carte d'une
+tâche, quand l'action aurait passé sans elle, s'autorise aussi depuis une messagerie. La carte qui
+demande avant de partager avec d'autres une information des conversations privées d'un agent est
+fermée de toute façon, réglage ou non.
 
 ## Écrire des règles d'action
 
@@ -609,11 +682,11 @@ proposition.
 **Au registre.** Les actions d'un spécialiste consulté portent le genre d'initiateur `consultation`
 (« Consulté par un chef d'équipe » à l'écran) et l'identifiant du tour du chef d'équipe. Elles
 restent dans la chaîne de la demande ([Suivre une demande dans le registre](#suivre-une-demande-dans-le-registre)).
-L'essai d'une règle sur l'historique et « Et si… ? » les rejouent comme une consultation, et non
-comme une action de la personne : une règle sur `initiator.kind == "consultation"` les atteint, une
-règle sur `initiator.kind == "person"` non. « Et si… ? » propose aussi « A team lead consulting
-it » comme initiateur, mais ne rejoue pas la lecture seule d'une consultation : sa réponse le dit,
-parmi ce qu'elle ne vérifie pas.
+L'essai d'une règle sur l'historique et « Ce qui se passerait » les rejouent comme une
+consultation, et non comme une action de la personne : une règle sur
+`initiator.kind == "consultation"` les atteint, une règle sur `initiator.kind == "person"` non.
+« Ce qui se passerait » propose aussi « A team lead consulting it » comme initiateur, mais ne rejoue
+pas la lecture seule d'une consultation : sa réponse le dit, parmi ce qu'elle ne vérifie pas.
 
 **Avant de donner une application à un chef d'équipe.** Celui du paquet par défaut n'en a aucune.
 Si vous lui en donnez, ses écritures suivent ses propres règles d'action, comme pour tout collègue
@@ -626,17 +699,39 @@ validation. »
 
 ## Écrans masqués
 
-**Disponible.** Escouade ne montre pas les écrans d'OpenBot qui n'ont d'effet qu'avec l'application de
-bureau ou l'application mobile, qu'il ne livre pas :
+**Disponible.** Escouade ne montre pas les écrans d'OpenBot qui proposent une fonction qu'il ne retient
+pas (`docs/configuration.md`, en tête) tant que le déploiement ne l'a pas configurée. Chacun revient
+dès que le serveur la dit configurée.
 
-- **Réglages → Cet ordinateur** : une adresse tapée ou un ancien lien ramène aux réglages ;
+Ceux qui n'ont d'effet qu'avec l'application de bureau ou l'application mobile, qu'Escouade ne livre
+pas :
+
+- **Paramètres → Cet ordinateur** : une adresse tapée ou un ancien lien ramène aux paramètres ;
 - **Administration → Ordinateurs → Dossiers de cet ordinateur** ;
-- **Réglages → Notifications → Vos appareils** et **Envois récents** : ils reviennent dès qu'un canal
-  est configuré (Slack, Microsoft Teams, SMS, ou notifications sur téléphone autorisées par
+- **Paramètres → Notifications → Vos appareils** et **Envois récents** : ils reviennent dès qu'un
+  canal est configuré (Slack, Microsoft Teams, SMS, ou notifications sur téléphone autorisées par
   `OPENBOT_EXPO_PUSH`), ou pour montrer un appareil déjà inscrit, qu'on peut alors retirer, ou un envoi
-  passé.
+  passé ;
+- **Administration → Permissions → Local computer access** : elle ne revient que dans l'application
+  de bureau.
 
-Si le serveur ne répond pas, ces sections restent affichées avec le message d'erreur.
+Ceux des courtiers d'applications, de Slack et Teams, des SMS et des abonnements :
+
+| Écran | Ce qui le rouvre |
+|---|---|
+| **Paramètres → Configuration**, lignes « More apps » et « Slack and Teams » | `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` pour la première ; `OPENTAG_SHARED_SECRET` et `OPENTAG_URL` pour la seconde. Sans elles, ni ligne, ni pastille dans la barre latérale. Configurée, la ligne dit qu'elle est prête, sans lien. |
+| **Administration → Plugins → Plus d'applications**, et les répertoires des courtiers (`/admin/plugins/composio`, `/admin/plugins/arcade`, et leurs équivalents sous `/connections/browse/` dans l'édition personnelle) | Un courtier configuré (`COMPOSIO_API_KEY` ou `ARCADE_API_KEY`). Sans lui, une adresse tapée ramène à la liste. |
+| **Fiche d'un collègue IA → Vous joindre**, et sa page | Slack et Teams (`OPENTAG_SHARED_SECRET`, `OPENTAG_URL`) ou les SMS (`TWILIO_*`). Les notifications sur téléphone ne comptent pas : la page ne les propose pas. Sans canal, une adresse tapée ramène à la fiche. |
+| **Paramètres → Notifications → Où vont les nouvelles** | Un canal : Slack et Teams, les SMS, ou les notifications sur téléphone (`EXPO_PROJECT_ID` et `OPENBOT_EXPO_PUSH`). Plus aucun lien ne renvoie à la documentation d'OpenTag. **Points de suivi** reste, et la description de la page ne promet plus de choisir où recevoir les nouvelles. |
+| **Administration → Permissions → Add Bots to Slack and Teams** | Slack et Teams configurés. La valeur enregistrée reste en base ; l'écran ne la montre pas et ne la compte pas parmi les exceptions par rôle et par groupe. |
+| **Administration → Modèle**, sources « Abonnement ChatGPT » et « Abonnement Claude » | Un abonnement configuré (`CLAUDE_CODE_OAUTH_TOKEN` ou `CHATGPT_AUTH_FILE`, avec l'image de son harnais), seul cas où le serveur les annonce. Escouade ne les retient pas : #181 retire cette voie, et rien ne les rouvrira. |
+| **Paramètres → Apparence → Skin** (OpenDots, OpenDuet, OpenFuse) | Rien : les habillages sont masqués sans condition, puis retirés (#200). Un habillage gardé sur le compte se lit comme l'apparence standard, et une adresse `/s/…` propre à un habillage ramène à l'accueil. |
+| Écrans de l'édition personnelle (`/settings/credentials`, `/settings/computer`…) | `OPENBOT_EDITION=personal` seulement, comme avant. |
+
+Si le serveur ne répond pas, ces écrans restent affichés comme avant, avec le message d'erreur, sauf
+**Local computer access** et les habillages, qui ne dépendent pas de sa réponse. Tant qu'il n'a pas
+répondu, **Vous joindre**, **Où vont les nouvelles** et **Add Bots to Slack and Teams** attendent sa
+réponse plutôt que d'apparaître puis de disparaître.
 
 Les pages d'apprentissage ne sont pas concernées.
 
@@ -660,9 +755,9 @@ que la demande a déclenché, et rien d'autre :
 - les actions d'ordinateur d'une conversation du navigateur, d'un pas à l'autre : chaque outil
   exécuté par l'app relance la conversation avec sa réponse, et cette relance reste dans la chaîne.
   Cela couvre les actions envoyées tout droit au poste (ouvrir une page, lire, l'instantané de la
-  page, y compris après une main rendue, sauf après un rechargement de la page, faire défiler,
-  cliquer, saisir, fichiers, terminal, demande d'aide ou de secret) et les écritures qui passent par
-  une validation, jusqu'à la reprise après la décision ;
+  page, y compris après une main rendue, faire défiler, cliquer, saisir, fichiers, terminal,
+  demande d'aide ou de secret) et les écritures qui passent par une validation, jusqu'à la reprise
+  après la décision ;
 - un modèle refusé par la liste des modèles (`model.refused`), y compris celui d'un collègue IA
   distant, relevé après son flux, et une adresse d'agent externe refusée (`agent.dial_refused`) ;
 - la relance depuis le navigateur qui répond à une carte.
@@ -685,6 +780,17 @@ horaire.
 Restent hors chaîne : les gestes de la personne qui a pris la main sur l'ordinateur (lire l'état de
 la main, l'annuler, saisir un secret elle-même), et le refus qu'un collègue IA signale de lui-même
 (`report_refusal`).
+
+Reste aussi hors chaîne un cas de **Reprendre la tâche**, le bouton qui reprend une tâche en pause
+pendant que la personne a la main. Quand elle rend la main, l'app prend un instantané de la page
+sous le dernier run qu'elle a envoyé pour ce collègue IA. Dans la même page (l'attente a été
+arrêtée, ou la main était injoignable), cet instantané reste dans la chaîne. Si la page de la
+conversation a été **rechargée** pendant la main prise, le dernier run qu'elle a envoyé est celui
+de sa reconnexion à la conversation. Le serveur ne garde de chaîne que pour un run qui sert une
+demande, pas pour une reconnexion : l'instantané s'écrit hors chaîne. Garder le run qui a demandé
+la main dans le navigateur, avec la main en attente, le permettrait, pour cette seule entrée ; ce
+n'est pas fait. La relance qui suit, elle, reprend la chaîne de la demande, comme toute relance
+après un outil.
 
 Le serveur seul écrit la chaîne : il retire celle qu'un navigateur enverrait. Une relance ne reprend
 la chaîne d'une demande de validation que si cette demande est à la même personne et dans la même
@@ -718,7 +824,9 @@ personne qui lui parle : n'y mettre que ce que tous les agents de l'instance peu
    ```
 
    Grist démarre avant Escouade : sans ce réseau, Escouade ne démarre pas. Sur une autre machine,
-   pas de réseau commun : Escouade appelle l'adresse https de Grist, derrière son proxy TLS.
+   pas de réseau commun : Escouade appelle l'adresse https de Grist, derrière son proxy TLS. Avec
+   l'image tout-en-un, le même réseau s'ajoute à son conteneur ; son navigateur n'écoute 4100 que
+   sur `127.0.0.1`, et Grist ne joint donc que l'API, sur 3001.
 2. **Dans `.env`** d'Escouade, puis redémarrer :
 
    ```bash
@@ -920,15 +1028,20 @@ la personne elle-même. Sans
 
 La barre d'adresse de l'écran **Navigateur** cherche aussi dans ce SearXNG ; celle du navigateur d'un
 collègue IA, quand vous en prenez la main, cherche sur Qwant, car SearXNG n'est servi qu'à la
-barre de chaque personne. La navigation d'un collègue IA (adresse tapée ou lien suivi) refuse,
-quelle que soit sa politique réseau, le nom de `SEARXNG_URL`, les noms en dessous et les noms internes
-qui commencent par le même mot (`searxng.<espace>.svc.cluster.local`). D'autres chemins y mènent
-encore : un autre de ses noms (`searxng.<espace>`), un nom public qui pointe vers son adresse, une
-redirection ou un formulaire d'une page, le terminal (voir « Ordinateur des collègues IA »). Avant de
-poser `SEARXNG_URL`, donnez aux collègues IA une politique réseau d'organisation en liste
-d'autorisation qui n'admet ni l'adresse de SearXNG ni aucun de ses noms, et coupez-leur le terminal ou
-sortez leur ordinateur du réseau de SearXNG. Détail, ce qui part et les réglages attendus de l'instance (dont le
-journal d'accès coupé) : [Recherche sur le web public](../web-research.md).
+barre de chaque personne. Un collègue IA n'ouvre jamais SearXNG, quelle que soit sa politique
+réseau : sa navigation (adresse tapée ou lien suivi) refuse le nom de `SEARXNG_URL`, les noms en
+dessous et les noms internes qui commencent par le même mot (`searxng.<espace>.svc.cluster.local`), et
+le filtre de son ordinateur refuse ces noms et toute connexion vers l'adresse de SearXNG, quel que
+soit le nom qui s'y résout (`searxng.<espace>`, `*.nip.io`), redirections et ressources des pages
+comprises (#112). Reste le terminal, dont une connexion directe ne passe pas par ce filtre : avant de
+poser `SEARXNG_URL`, coupez-le aux collègues IA (règle d'action `deny: intent == "run_command"`) ou
+sortez leur ordinateur du réseau de SearXNG. Dans l'image tout-en-un, seule la première voie existe.
+Derrière un proxy amont (`EGRESS_PROXY_*`), refusez aussi aux postes, dans sa configuration,
+l'adresse de SearXNG et les adresses privées, `EGRESS_PROXY_DEFAULT` compris : le terminal et un
+collègue IA sans variable propre y sortent. La barre d'adresse d'une personne n'ouvre alors plus SearXNG par ce proxy, et le Recorder ne
+joint plus une Escouade à une adresse privée. Détail, prix de ce refus, ce qui part et les réglages
+attendus de l'instance (dont le journal d'accès coupé) :
+[Recherche sur le web public](../web-research.md).
 
 ## Ordinateur des collègues IA
 
@@ -956,17 +1069,33 @@ IA lise un site interne nommé ainsi (`erp.internal`), passez sa politique rése
 d'autorisation et ajoutez-y une règle de domaine pour ce site, avec son port : un nom interne ne passe
 que si une règle de domaine le couvre, et sous « Autoriser tout accès au réseau » ces noms restent
 refusés. Une règle de plage (`10.0.0.0/8`) n'ouvre aucun nom interne à ce contrôle, mais l'ordinateur
-admet tout autre nom qui se résout dans la plage (`*.nip.io`, un nom d'intranet).
+admet tout autre nom qui se résout dans la plage (`*.nip.io`, un nom d'intranet), sauf vers SearXNG.
 
-Ce contrôle juge l'adresse écrite, sans résolution DNS, et seulement ce que le collègue IA ouvre
-lui-même. Sous « Autoriser tout accès au réseau », l'ordinateur ne refuse ensuite que les métadonnées
-du nuage, et restent possibles : un nom public qui pointe vers une adresse privée (`*.nip.io`, *DNS
-rebinding*) ; ce qu'une page charge ou fait d'elle-même (redirection, image, script) ; les
-formulaires, boutons et saisies ; le terminal. Une politique en liste d'autorisation ne ferme un
-service interne que si elle n'admet ni son adresse (aucune plage qui la contient) ni aucun de ses noms
-(aucune règle de domaine qui les couvre, joker ou domaine sans point compris). Elle ferme alors le
-navigateur et les commandes qui passent par le proxy de l'ordinateur, pas une connexion directe du
-terminal (`curl --noproxy '*'`) : pour celle-ci, isolez l'ordinateur du réseau interne ou retirez le
+**« Autoriser tout accès au réseau » : l'internet public seulement** (#112, change le défaut de tous
+les déploiements). Ce contrôle juge l'adresse écrite, sans résolution DNS. Derrière lui, le filtre de
+l'ordinateur d'un collègue IA, sous « Autoriser tout accès au réseau » comme sans politique, n'admet
+plus que l'internet public, la même ligne que le navigateur d'une personne dans le nuage : il résout
+chaque nom, refuse un nom dont une seule adresse est privée ou réservée (`172.18.0.4.nip.io`, un nom
+dont un tiers change la réponse, la boucle locale de l'ordinateur), et se connecte à l'adresse qu'il
+a vérifiée. Une redirection, une image, un script, un formulaire ou un bouton d'une page passent par
+le même filtre et le même refus, comme les commandes du terminal qui passent par son proxy. Le refus
+se lit « … is not on this deployment's network allowlist. ». Les règles gardées en base sous « Autoriser
+tout accès au réseau » ne comptent toujours pas. Il n'existe pas de réglage « internet public plus ces
+adresses » : pour qu'un collègue IA lise aussi un service interne, passez sa politique en liste
+d'autorisation, avec ce service (règle de domaine avec son port, ou plage) et ce qu'il doit lire au
+dehors (ses sites, ou les plages de l'internet public). Seul `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS`, en
+développement local, garde tout ouvert ; pendant un enregistrement dans le navigateur d'un collègue
+IA, les adresses d'Escouade restent ouvertes au filtre, sur leur port. Le libellé de l'écran,
+« Autoriser tout accès au réseau », n'a pas changé. Derrière un proxy amont (`EGRESS_PROXY_*`),
+l'ordinateur doit savoir résoudre les noms : un nom qu'il ne résout pas est refusé, et c'est au proxy
+amont de refuser lui-même aux postes les adresses privées, `EGRESS_PROXY_DEFAULT` compris, car il se
+connecte après sa propre résolution. Ce refus coupe aussi, derrière ce proxy, le service interne que
+vous ouvrez par une liste d'autorisation et, pendant un enregistrement, une Escouade à une adresse
+privée ; les laisser ouverts au proxy les laisse joignables à un collègue IA. Le prix et le choix :
+[Recherche sur le web public](../web-research.md).
+
+Le filtre ne voit pas une connexion directe du terminal (`curl --noproxy '*'`, une socket brute, la
+boucle locale de l'ordinateur) : pour celle-ci, isolez l'ordinateur du réseau interne ou retirez le
 terminal (règle d'action `deny: intent == "run_command"`).
 
 Une instance déjà utilisée en équipe avec cette image garde ses anciens fichiers à la racine de

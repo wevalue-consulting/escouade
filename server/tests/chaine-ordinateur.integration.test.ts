@@ -44,6 +44,7 @@ import {
   DECISION_KIND,
   watchDecisionWaits,
 } from "../src/approvals/decision-waits";
+import { createApprovalRoutes } from "../src/approvals/routes";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import { type ApprovalAction, approvalAction } from "../src/approvals/types";
@@ -218,10 +219,10 @@ function porte(
       return reponse();
     }),
   );
-  return {
-    recu,
-    run: (corps: Record<string, unknown> = {}) =>
-      app.request(`/api/copilotkit/agent/${agentId}/run`, {
+  const appeler =
+    (action: "run" | "connect") =>
+    (corps: Record<string, unknown> = {}) =>
+      app.request(`/api/copilotkit/agent/${agentId}/${action}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -230,8 +231,8 @@ function porte(
           messages: [{ id: "m", role: "user", content: "Bonjour" }],
           ...corps,
         }),
-      }),
-  };
+      });
+  return { recu, run: appeler("run"), connect: appeler("connect") };
 }
 
 const chaineDe = (corps: Record<string, unknown> | undefined) =>
@@ -1083,6 +1084,40 @@ describe("une demande en plusieurs outils du navigateur garde sa chaîne", () =>
     expect(chaineDe(elle.recu[1])).toBe(c1);
   });
 
+  /*
+   * Escouade (#208) : après un rechargement de la page, l'app se reconnecte (`connectAgent`) sous
+   * un run neuf, et « Reprendre la tâche » nomme ce run pour l'instantané. La porte ne garde pas
+   * de chaîne pour une reconnexion : l'instantané s'écrit hors chaîne. La relance qui suit reprend
+   * celle de la demande, que la reconnexion n'a pas remplacée.
+   */
+  test("une reconnexion ne garde pas de chaîne ; la relance qui suit reprend celle de la demande", async () => {
+    const fil = `co-reconnexion-${suite}`;
+    const { recu, run, connect } = porte(integre);
+    await run({ threadId: fil });
+    const c1 = chaineDe(recu[0]) as string;
+    expect(c1).toMatch(/^[0-9a-f-]{36}$/);
+    const reconnexion = randomUUID();
+    expect((await connect({ threadId: fil, runId: reconnexion })).status).toBe(
+      200,
+    );
+    expect(
+      await chainesDesRuns.lire({
+        personneId: personne,
+        threadId: fil,
+        runId: reconnexion,
+        agentId: integre,
+      }),
+    ).toBeUndefined();
+    await run({
+      threadId: fil,
+      messages: [
+        { id: "u", role: "user", content: "Connecte-toi." },
+        { id: "t", role: "tool", toolCallId: "aide-1", content: "{}" },
+      ],
+    });
+    expect(chaineDe(recu[2])).toBe(c1);
+  });
+
   test("une relance dans une autre conversation ne reprend pas la chaîne de la première", async () => {
     const elle = porte(integre);
     await elle.run({ threadId: `co-fil-a-${suite}` });
@@ -1098,5 +1133,57 @@ describe("une demande en plusieurs outils du navigateur garde sa chaîne", () =>
     const deB = chaineDe(elle.recu[1]) as string;
     expect(deB).toMatch(/^[0-9a-f-]{36}$/);
     expect(deB).not.toBe(deA);
+  });
+});
+
+/*
+ * Escouade (#208) : l'en-tête du run, de l'app à la route. Le test de la relance plus haut appelle
+ * `frontendAction(…, r2)` directement ; celui-ci passe par `createApprovalRoutes`, qui lit et décode
+ * `RUN_HEADER` (l'app l'encode, `app/tests/approval-tools.test.tsx`).
+ */
+describe("la route /api/approvals/computer lit le run que l'app nomme", () => {
+  test("l'en-tête du run donne sa chaîne ; sans lui, la route lit celle du run de la continuation", async () => {
+    const { recu, run } = porte(integre);
+    // Un id qui ne passe dans un en-tête qu'encodé : la route doit le décoder pour le retrouver.
+    const runId = `run é/${suite}`;
+    await run({ runId });
+    const chaine = chaineDe(recu[0]) as string;
+    expect(chaine).toMatch(/^[0-9a-f-]{36}$/);
+
+    const { actions, service } = serviceDOrdinateur();
+    const app = new Hono<{ Variables: AppVariables }>();
+    app.route(
+      "/api/approvals",
+      createApprovalRoutes(service, commePersonne(personne)),
+    );
+    const poster = (
+      corps: Record<string, unknown>,
+      enTetes: Record<string, string> = {},
+    ) =>
+      app.request(`/api/approvals/computer/${integre}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...enTetes },
+        body: JSON.stringify(corps),
+      });
+
+    // La continuation porte l'id que `RUN_STARTED` annonçait ; l'app nomme le run qu'elle a envoyé.
+    const nomme = await poster(clicDuRun(`id-annonce-${suite}`), nommer(runId));
+    expect(nomme.status).toBe(200);
+    expect(await nomme.json()).toEqual({ result: "attend" });
+    // Sans en-tête, la route lit la chaîne sous le run de la continuation.
+    expect((await poster(clicDuRun(runId))).status).toBe(200);
+    // Un en-tête mal encodé ne nomme rien : la route retombe sur la continuation, ici inconnue.
+    expect(
+      (
+        await poster(clicDuRun(`id-annonce-${suite}`), {
+          [RUN_HEADER]: "%E0%A4%A",
+        })
+      ).status,
+    ).toBe(200);
+    expect(actions.map((action) => action.chaine ?? null)).toEqual([
+      chaine,
+      chaine,
+      null,
+    ]);
   });
 });

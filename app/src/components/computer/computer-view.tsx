@@ -1038,8 +1038,13 @@ export function ComputerView({
         {!settled && driving && !control?.transitioning ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-amber-500/10 px-3 py-2">
             <span className="text-sm">
-              <strong className="font-medium">You have control.</strong> The Bot
-              waits until you hand it back. Open the screen to click and type.
+              <strong className="font-medium">
+                {t("Vous avez la main.", "You have control.")}
+              </strong>
+              {t(
+                " Le collègue IA attend que vous la lui rendiez. Ouvrez l'écran pour cliquer et taper.",
+                " The Bot waits until you hand it back. Open the screen to click and type.",
+              )}
             </span>
             <ComputerControlButton
               computerId={computerId}

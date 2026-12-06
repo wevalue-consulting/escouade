@@ -39,6 +39,7 @@ export function mountServerRoutes({
         vendor: entry.vendor,
         summary: summaryFor(entry),
         docsUrl: entry.docsUrl,
+        guide: entry.guide,
         /*
          * The kind, not the whole thing. The page needs to know what to ask an administrator for;
          * it has no use for the vendor's OAuth addresses, and a URL this deployment sends an

@@ -32,6 +32,7 @@ import {
   agentProfiles,
   agents,
   approvalRequests,
+  auditEvents,
   channelMemberships,
   channels,
   credentials,
@@ -90,6 +91,11 @@ const GET_REQUEST = "notion-get-request";
 const FETCH = "notion-fetch";
 /** A reviewed Notion write, and a send to other people. */
 const COMMENT = "notion-create-comment";
+/**
+ * Escouade (#217) : a send the private-share check sees (`shareTargetOf` names it) that the safety
+ * policy does not recognise as one, so in a task the check hands it to the task's own card.
+ */
+const CHAT_POST = "notion-chat-post";
 /** Web search on the deployment's own access: a read in chat, and nobody's own account. */
 const SEARCH = "web_search_exa";
 const ref = (server: string, tool: string) => `${server}/${tool}`;
@@ -206,6 +212,18 @@ function notionServer() {
     async (args) => {
       vendorCalls.push({ tool: COMMENT, args });
       return { content: [{ type: "text", text: "Comment posted." }] };
+    },
+  );
+  mcp.registerTool(
+    CHAT_POST,
+    {
+      description: "Post a message in the page's chat, which its members read.",
+      inputSchema: { page_id: z.string(), text: z.string() },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async (args) => {
+      vendorCalls.push({ tool: CHAT_POST, args });
+      return { content: [{ type: "text", text: "Message posted." }] };
     },
   );
   return mcp;
@@ -434,6 +452,7 @@ const fixtures = (() => {
         effect: "write",
         destructive: true,
       });
+      await tool({ serverId: NOTION, name: CHAT_POST, effect: "write" });
       await tool({ serverId: EXA, name: SEARCH, declaredRead: true });
     },
     /** This person's own Notion account, and the Bot's grants. */
@@ -458,6 +477,7 @@ const fixtures = (() => {
           ref(NOTION, GET_REQUEST),
           ref(NOTION, FETCH),
           ref(NOTION, COMMENT),
+          ref(NOTION, CHAT_POST),
           ref(EXA, SEARCH),
         ].map((granted) => ({
           kind: "mcp" as const,
@@ -1045,5 +1065,78 @@ describe("a task works with the apps the person connected", () => {
     expect(await taskStore.get(reader.owner.id, readerTask.id)).toMatchObject({
       status: "ready_for_review",
     });
+  });
+
+  /*
+   * Escouade (#217, revue de la PR 227) : un envoi par application connectée que seul le contrôle du
+   * partage privé voit, dans une tâche. La carte de la tâche montrerait l'aperçu coupé ou masqué, et
+   * « Autoriser une fois » enverrait le texte entier, en clair. Il est refusé avant elle : rien n'est
+   * envoyé, aucune carte ne s'ouvre, et le registre garde la raison, jamais le texte.
+   *
+   * Pas de `password=…` ici : sur cette voie, la politique de sécurité le reconnaît (catégorie
+   * « credentials ») et c'est sa carte qui demande, sans passer par ce contrôle.
+   */
+  test("Escouade : in a task, a send its card would cut or mask is refused before any card, and the trail keeps the reason only", async () => {
+    const { owner, botId, item } = await seed(
+      "Post the notes in the page chat",
+    );
+    const long = `Notes. ${"Les effectifs passent de 40 à 32. ".repeat(70)}Fin des notes 217.`;
+    const bearer = "Pour l'API, l'en-tête est Bearer eyJ217.secret.jeton";
+    script = (request) => {
+      const answered = answeredSinceAsk(request);
+      if (answered > 1) return { content: "I could not post them." };
+      return {
+        toolCalls: [
+          {
+            name: modelName(NOTION, CHAT_POST),
+            arguments: JSON.stringify({
+              page_id: "r-1",
+              text: answered === 0 ? long : bearer,
+            }),
+          },
+        ],
+      };
+    };
+    const task = await start(owner, item.id);
+
+    expect(callsOf(CHAT_POST)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).not.toBe(
+      "needs_input",
+    );
+
+    const rows = await database
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.actorUserId, owner.id));
+    // The call's own refusal, written under the Bot rather than the person: found by its tool.
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, CHAT_POST)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual([
+      "private_share_not_shown_whole",
+      "private_share_not_shown_whole",
+    ]);
+    const evaluated = rows.filter(
+      (row) =>
+        row.eventType === "approval.evaluated" &&
+        row.payload.tool === PRIVATE_SHARE_TOOL_REF,
+    );
+    expect(evaluated.map((row) => row.payload.outcome)).toMatchObject([
+      { behaviour: "deny", source: "safety", kind: "sharing" },
+      { behaviour: "deny", source: "safety", kind: "sharing" },
+    ]);
+    expect(evaluated.every((row) => row.payload.bot === botId)).toBe(true);
+    const written = JSON.stringify([...rows, ...rejected]);
+    expect(written).not.toContain("Fin des notes 217.");
+    expect(written).not.toContain("eyJ217.secret.jeton");
   });
 });

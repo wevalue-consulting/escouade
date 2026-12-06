@@ -79,8 +79,9 @@ empêche un texte trouvé sur le web de se faire passer pour une consigne.
 **Ce que l'instance SearXNG doit avoir.** `json` dans `search.formats` de son `settings.yml`, sans quoi
 elle refuse les recherches du serveur (403) ; les seuls moteurs voulus, gardés par
 `use_default_settings.engines.keep_only` (un moteur seulement désactivé reste chargé) ; aucun port
-publié ni route publique ; son propre nom et son propre port, que rien d'autre ne partage (la
-politique réseau du navigateur de la personne admet ce nom et les noms en dessous, sur ce port) ; pas
+publié ni route publique ; son propre nom, sa propre adresse et son propre port, que rien d'autre ne
+partage (la politique réseau du navigateur de la personne admet ce nom et les noms en dessous, sur ce
+port ; le filtre des postes des collègues IA refuse ce nom et cette adresse, sur tout port) ; pas
 de journal des requêtes, ni d'accès ni d'application. Ce dernier point compte aussi pour la barre d'adresse (plus
 bas) : elle ouvre une page de résultats, donc la requête y est dans l'adresse (`GET /search?q=`), et
 seul un journal d'accès coupé l'empêche d'être écrite (pour l'image officielle,
@@ -95,15 +96,15 @@ l'exploitant, hors de ce dépôt.
 que vers l'internet public sur les ports 80 et 443 : ajoutez l'adresse et le port de SearXNG à
 `networkPolicy.extraEgress` (serveur) et à `networkPolicy.computerExtraEgress` (postes, pour la barre
 d'adresse). Sans cela, la recherche échoue proprement et la barre tombe sur une page d'erreur.
-`computerExtraEgress` ouvre SearXNG à tous les postes, ceux des collègues IA compris : leur politique
-réseau d'organisation doit alors ne pas l'admettre (plus bas).
+`computerExtraEgress` ouvre SearXNG à tous les postes, ceux des collègues IA compris : le filtre de
+leur poste le leur refuse, mais pas une connexion directe de leur terminal (plus bas).
 
 **La barre d'adresse de l'écran Navigateur.** Des mots tapés qui ne sont pas une adresse y deviennent
 une recherche. Quand `SEARXNG_URL` est posée, cette recherche s'ouvre sur la page de résultats du
 SearXNG du déploiement. Ce navigateur, celui de la personne, tourne sur un poste du déploiement et
 ne sort que vers l'internet public et les adresses d'Escouade ; le nom de SearXNG (et les noms en
 dessous, sur son port seulement ; rien d'autre sur son réseau) s'y ajoute. C'est cette politique
-réseau, et elle seule, qui lui ouvre SearXNG : la route de ce navigateur n'applique pas le contrôle de navigation des collègues IA,
+réseau, et elle seule, qui lui ouvre SearXNG (sauf derrière un proxy amont qui le refuse, plus bas) : la route de ce navigateur n'applique pas le contrôle de navigation des collègues IA,
 et un durcissement de ce contrôle ne la ferme pas. Le poste doit être sur le même réseau que
 SearXNG : c'est le cas dans l'image tout-en-un, où il tourne dans le conteneur du serveur.
 
@@ -114,41 +115,86 @@ Startpage, néerlandais, ne ferait que relayer la requête à Google.
 
 La barre du navigateur d'un collègue IA, quand une personne en prend la main, cherche toujours sur
 Qwant : SearXNG n'est servi qu'à la barre de la personne. Un collègue IA cherche par l'outil
-`web_search`, pas en ouvrant SearXNG dans son navigateur. Quand `SEARXNG_URL` est posée, sa
-navigation (adresse tapée ou lien suivi) refuse donc, sur tout port et quelle que soit sa politique
-réseau : le nom de `SEARXNG_URL` et les noms en dessous ; les noms internes qui commencent par le même
-mot (avec `http://searxng:8080` : `searxng.<espace>.svc`, `searxng.<espace>.svc.cluster.local`,
-`searxng.internal`) ; et son adresse quand `SEARXNG_URL` en est une. Ses autres noms,
-`searxng.<espace>` ou un nom public qui pointe vers son adresse (`*.nip.io`), ne sont pas des noms
-internes : ni ce refus ni la règle suivante ne les retiennent, seul le filtre réseau du poste le
-pourra (#112). Le nom de `SEARXNG_URL` doit donc être propre à SearXNG : tout cet hôte est
-refusé aux collègues IA.
+`web_search`, pas en ouvrant SearXNG dans son navigateur. Quand `SEARXNG_URL` est posée, deux
+contrôles le lui refusent, sur tout port et quelle que soit sa politique réseau :
 
-Elle refuse aussi un nom du réseau interne écrit tel quel (un seul mot comme `searxng`, même écrit
+- **sa navigation** (adresse tapée ou lien suivi) refuse, avant de rien envoyer à son ordinateur, le
+  nom de `SEARXNG_URL` et les noms en dessous ; les noms internes qui commencent par le même mot (avec
+  `http://searxng:8080` : `searxng.<espace>.svc`, `searxng.<espace>.svc.cluster.local`,
+  `searxng.internal`) ; et son adresse quand `SEARXNG_URL` en est une. Ce contrôle juge l'adresse
+  écrite, sans DNS ;
+- **le filtre réseau de son ordinateur** refuse toute connexion vers SearXNG (#112) : par les mêmes
+  noms, et par son adresse, que le poste résout lui-même à chaque connexion. Un autre nom qui s'y
+  résout est donc refusé aussi : `searxng.<espace>`, un nom public qui pointe vers son adresse
+  (`*.nip.io`), un nom dont un tiers change la réponse (*DNS rebinding*). Une règle de plage qui la
+  contient (`172.16.0.0/12`) ne la rouvre pas, ni `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS`. Ce filtre voit
+  tout ce qui sort du navigateur (adresse tapée, lien suivi, redirection, image, script, formulaire,
+  bouton, saisie suivie d'Entrée) et les commandes du terminal qui passent par son proxy. Si le poste
+  ne sait pas résoudre le nom de SearXNG, seuls ses noms y sont refusés : écrire dans `SEARXNG_URL`
+  un nom que les postes résolvent vers la même adresse que le serveur (sous Kubernetes, le nom
+  complet `searxng.<espace>.svc.cluster.local` quand les postes sont dans un autre espace).
+
+Le nom de `SEARXNG_URL` doit donc être propre à SearXNG, et son adresse aussi : tout cet hôte et toute
+cette adresse, sur tout port, sont refusés aux collègues IA. Le navigateur de la personne n'a pas ce
+refus : sa barre d'adresse ouvre SearXNG, sauf derrière un proxy amont qui le refuse (plus bas).
+
+Sa navigation refuse aussi un nom du réseau interne écrit tel quel (un seul mot comme `searxng`, même écrit
 `searxng.`, ou un nom en `.local`, `.svc`, `.internal`, `.lan`, `.home.arpa` ou `.localdomain`), sauf si
 une règle de domaine de sa politique réseau le couvre, sur ce port. Une règle de plage (`10.0.0.0/8`)
 n'ouvre aucun nom interne à ce contrôle ; le filtre du poste, lui, admet tout autre nom qui se résout
-dans la plage (`*.nip.io`, un nom d'intranet).
+dans la plage (`*.nip.io`, un nom d'intranet), sauf vers SearXNG.
 
-Ce contrôle ne juge que l'adresse que le collègue IA ouvre, telle qu'elle est écrite, sans
-résolution DNS. Sous « tout autoriser », le défaut, le filtre réseau de son ordinateur ne refuse que
-les métadonnées du nuage. Restent donc ouverts :
+**Les adresses privées, sous « tout autoriser ».** Sous la politique par défaut (#112), le filtre du
+poste d'un collègue IA n'admet que l'internet public, les mêmes plages que le navigateur de la personne
+dans le nuage. Il résout chaque nom, refuse un nom dont une seule adresse est privée ou réservée
+(réseau privé, boucle locale, lien local, espace partagé `100.64.0.0/10`, plages de documentation et
+de test, multidiffusion, et leurs écritures IPv6 mappée ou NAT64), puis se connecte à l'adresse qu'il
+a vérifiée : la réponse du DNS ne peut pas changer entre les deux. `172.18.0.4.nip.io` est donc
+refusé, et une redirection, une image ou un script vers lui aussi, puisque chacun est une nouvelle
+requête du navigateur au même filtre. Seuls `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (poste de
+développement) et, pendant un enregistrement dans le navigateur du collègue IA, les adresses
+d'Escouade (leur nom ou leur adresse, sur leur port seulement) rouvrent une adresse privée. Une politique en liste d'autorisation admet ce que
+l'administrateur y écrit, plages privées comprises, SearXNG excepté.
 
-- un nom public qui pointe vers une adresse privée (`172.18.0.4.nip.io`, ou un nom dont un tiers
-  change la réponse, le *DNS rebinding*), et un nom interne à plusieurs mots non réservé
-  (`searxng.escouade`, un service et son espace de noms Kubernetes) ;
-- ce que la page charge ou fait d'elle-même (redirection, image, script), et les formulaires,
-  boutons et saisies suivies d'Entrée ;
-- le terminal du collègue IA (`curl`, y compris `curl --noproxy '*'`).
+**Derrière un proxy amont** (`EGRESS_PROXY_DEFAULT`, `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>`), le poste juge
+encore chaque nom, mais c'est le proxy amont qui se connecte, après sa propre résolution : le poste
+ne peut pas lui imposer l'adresse qu'il a vérifiée. Sous « tout autoriser », le poste doit savoir
+résoudre les noms : un nom qu'il ne résout pas est refusé, comme dans le navigateur de la personne.
+Sous une liste d'autorisation qui n'a que des règles de domaine, un nom admis part au proxy amont
+même si le poste ne le résout pas, et seuls les noms de SearXNG y sont alors refusés ; une seule
+règle de plage fait refuser, comme sous « tout autoriser », un nom que le poste ne résout pas. La
+configuration de ce proxy doit donc refuser aux postes l'adresse de SearXNG et les adresses privées,
+sous `EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` : une commande du terminal,
+qui n'a pas d'identité, et un collègue IA sans variable propre sortent par `EGRESS_PROXY_DEFAULT`.
 
-Avant de poser `SEARXNG_URL`, donnez donc aux collègues IA une politique réseau d'organisation en
-liste d'autorisation qui n'admet ni l'adresse de SearXNG (aucune plage qui la contient) ni aucun de ses
-noms (aucune règle de domaine qui les couvre, joker ou domaine sans point compris), verrouillée si une
-politique de groupe ne doit pas la remplacer. Elle ferme le navigateur et les commandes qui passent par le proxy du filtre,
-pas une connexion directe du terminal (`curl --noproxy '*'`, une socket brute). Celle-ci ne se ferme
-que si l'ordinateur des collègues IA n'est pas sur le réseau de SearXNG, ou si le terminal leur est
-retiré (règle d'action `deny: intent == "run_command"`). Dans l'image tout-en-un, l'ordinateur tourne
-dans le conteneur du serveur, donc sur le réseau de SearXNG.
+Ce refus a un prix, que l'exploitant pèse : le navigateur d'une personne sort aussi par
+`EGRESS_PROXY_DEFAULT`. Derrière un tel proxy, sa barre d'adresse n'ouvre plus SearXNG (la personne
+voit une page d'erreur, et non Qwant) ; si Escouade est à une adresse privée, le Recorder ne la joint
+plus, ni dans ce navigateur ni dans celui d'un collègue IA ; et un service interne qu'une liste
+d'autorisation ouvre à un collègue IA n'est plus joint. L'exploitant peut laisser ouvertes au proxy
+les adresses d'Escouade, sur leur port, ou ces services : c'est les laisser joignables par ce proxy à
+un collègue IA, hors enregistrement compris, par un nom qui répond une adresse publique au poste et
+la leur au proxy.
+
+**Ce que le filtre ne voit pas : une connexion directe du terminal.** `curl --noproxy '*'`, une socket
+brute, ou une commande vers la boucle locale du poste, que `NO_PROXY` laisse hors du proxy, ne passent
+pas par lui. Si l'ordinateur des collègues IA est sur le réseau de SearXNG, son terminal y mène. Deux
+voies le ferment :
+
+- isoler l'ordinateur des collègues IA du réseau de SearXNG : un poste hors du réseau de SearXNG
+  (superviseur Docker sur un autre réseau, chart Helm sans `computerExtraEgress` vers SearXNG). Le
+  terminal peut alors rester ;
+- ou retirer le terminal aux collègues IA : règle d'action `deny: intent == "run_command"`, dans
+  `AGENT_COMPUTER_POLICY` ou par l'écran des règles. L'outil `computer_run_command` ne leur est alors
+  plus proposé, et il est refusé s'il est demandé.
+
+**Dans l'image tout-en-un, la voie retenue est la seconde.** L'ordinateur des collègues IA y tourne
+dans le conteneur du serveur, donc sur le réseau de SearXNG, et ne peut pas en être isolé : posez la
+règle `deny: intent == "run_command"` avant `SEARXNG_URL`. La configuration de déploiement de
+l'exploitant, hors de ce dépôt, la pose déjà. Un autre déploiement choisit selon l'endroit où tourne
+l'ordinateur de ses collègues IA : sur le réseau de SearXNG, il leur retire le terminal ; ailleurs, il
+vérifie qu'aucune règle réseau (NetworkPolicy, `computerExtraEgress`, réseau Docker partagé) ne lui
+ouvre SearXNG.
 
 ## Parallel, Exa et Firecrawl
 

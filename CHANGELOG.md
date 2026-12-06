@@ -284,8 +284,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   toute carte que `decideAction` fait demander quand les règles personnelles sont désactivées (la
   carte d'un partage d'information privée, elle, est fermée de toute façon depuis #174). Sous une règle personnelle « Agir si c'est
   déjà autorisé », la carte d'une action sensible (envoi, suppression, partage, publication,
-  paiement, paramètres de sécurité) reste ordinaire, de même que, pour une règle sans compte, celle
-  d'un appel qui nomme un compte : la règle ne les atteint pas, et ces deux choix y prennent effet.
+  paiement, mot de passe ou autre identifiant, paramètres de sécurité) reste ordinaire, de même que,
+  pour une règle sans compte, celle d'un appel qui nomme un compte : la règle ne les atteint pas, et
+  ces deux choix y prennent effet.
   Depuis Slack ou Teams, une carte fermée ne s'autorise que si elle montre toute l'action : sous ces
   règles, ou règles personnelles désactivées, une action plus longue que la carte se décide dans
   Escouade. « What would happen if… » le dit aussi.
@@ -304,7 +305,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   à 280 caractères passait pour entier. Couper l'interrupteur des validations, ou ajouter une règle
   personnelle, ne retire plus une telle demande en attente. Une règle « Agir sans demander »
   enregistrée avant (un ancien « Toujours ici ») laisse encore passer le partage sans carte, si
-  aucune règle plus stricte ne vise ce partage : la personne la retire dans Paramètres → Validations.
+  aucune règle plus stricte ne vise ce partage : la personne la retire sur la page du collègue IA,
+  dans Règles de validation.
   Correction d'un défaut antérieur : le contrôle laissait passer le partage devant toute règle
   personnelle de ce public, quel que soit son comportement, même « Demander avant d'agir » ou « Vous
   laisser la main », et même quand l'administrateur avait désactivé les règles personnelles ; il
@@ -312,6 +314,204 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   personnelle plus stricte, globs compris, l'emporte, et aucune règle personnelle n'est lue quand
   elles sont désactivées. Ce contrôle vaut pour un groupe, un passage de relais ou un envoi par
   application non reconnu comme un envoi ; un envoi reconnu garde sa carte d'envoi ordinaire.
+- **Grist : composition durcie** (#153). **Image tout-en-un** : le navigateur des collègues IA
+  n'écoute plus 4100 que sur `127.0.0.1` (`COMPUTER_BIND`, écrit en dur après les variables du
+  conteneur) ; sur le réseau de Grist, une formule sortie du bac à sable ne le joint plus. Le chart,
+  qui lance le navigateur seul, ne change pas. **Sauvegarde chiffrée** : avec
+  `SAUVEGARDE_AGE_DESTINATAIRES` (clés publiques age), les archives partent vers S3 chiffrées sur
+  l'hôte, sous `grist-….tar.gz.age`, et jamais en clair ; l'hôte doit avoir `age`. Sans cette
+  variable, rien ne change : elles partent en clair, comme avant. Restaurer une archive chiffrée
+  passe par `sauvegarde rapporter` et `sauvegarde deposer`, avec la clé privée tenue hors de la
+  machine. **Proxy en conteneur** : `docker/grist/proxy.yaml` (réseau `grist_proxy`, plus de port sur
+  l'hôte, étiquette d'empreinte) et `Caddyfile.exemple` ; `docs/grist.md` dit le piège du `handle`
+  de Caddy, le filtre du journal et l'étiquette d'empreinte, et qu'avec Entra l'affectation
+  obligatoire tient lieu du filtre de domaine que Grist n'a pas.
+- **Collègues IA : les adresses privées fermées sous « tout autoriser », et SearXNG fermé au filtre
+  de leur poste** (#112). **Change le défaut de tous les déploiements.**
+  - Sous « Autoriser tout accès au réseau », et sans politique, le filtre du poste d'un collègue IA
+    n'admet plus que l'internet public, les plages du navigateur de la personne dans le nuage. Il
+    résout chaque nom, refuse un nom dont une seule adresse est privée ou réservée
+    (`172.18.0.4.nip.io`, *DNS rebinding*, la boucle locale du poste), et se connecte à l'adresse
+    vérifiée. Redirections, images, scripts et formulaires passent par le même filtre. Un collègue IA
+    qui lisait un service interne sous « tout autoriser » ne le lit plus : passer sa politique en liste
+    d'autorisation. `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (développement local) garde tout ouvert ;
+    pendant un enregistrement, les adresses d'Escouade restent ouvertes sur leur port. Le navigateur
+    d'une personne ne change pas, sauf la lecture NAT64 ci-dessous, commune à toute règle de plage.
+  - Quand `SEARXNG_URL` est posée, le filtre refuse à un collègue IA, sous toute politique, les noms
+    de SearXNG et son adresse, résolue par le poste à chaque connexion : un autre nom qui s'y résout
+    est refusé, une règle de plage qui la contient aussi.
+  - **Exploitants** : derrière un proxy amont (`EGRESS_PROXY_*`), le poste doit savoir résoudre les
+    noms sous « tout autoriser », et le proxy amont doit refuser aux postes les adresses privées et
+    celle de SearXNG, sous `EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` : le
+    terminal, sans identité, et un collègue IA sans variable propre sortent par
+    `EGRESS_PROXY_DEFAULT`. Le navigateur d'une personne y sort aussi : sa barre d'adresse n'ouvre
+    plus SearXNG par ce proxy, et le Recorder ne joint plus une Escouade à une adresse privée (le prix
+    de ce refus : `docs/web-research.md`). Dans l'image tout-en-un, retirer le terminal aux collègues IA
+    (`deny: intent == "run_command"`) avant de poser `SEARXNG_URL` : une connexion directe du
+    terminal ne passe pas par le filtre. Un ordinateur de collègue IA d'une image plus ancienne que
+    le serveur lit la politique sans le refus de SearXNG : le mettre à jour avec le serveur.
+  - Une règle de plage juge une adresse NAT64 par l'IPv4 qu'elle porte : un site public reste ouvert
+    sur un réseau IPv6 seul avec DNS64.
+- **Validations : un partage privé que la carte ne montrerait pas en entier est refusé d'avance**
+  (#217) : un texte de plus de 2 000 caractères, ou qui contient ce qui ressemble à un mot de passe,
+  une clé ou un jeton (`password=…`, `Bearer …`), n'ouvre plus de carte. Avant, la carte en montrait
+  un aperçu coupé ou masqué, et « Autoriser une fois » envoyait le texte entier, en clair. Le collègue
+  IA reçoit un refus qui dit pourquoi et ce que la personne peut faire : une version courte et sans
+  secret, ou partager elle-même. Le refus est inscrit au registre (`approval.evaluated`, source
+  `safety`) avec sa raison, jamais le texte ; un envoi par application connectée y ajoute une ligne
+  `mcp.call_rejected` marquée `private_share_not_shown_whole`. Le refus vaut aussi dans une tâche,
+  avant sa carte, qui montrait le même aperçu. Un partage court et sans secret ouvre toujours la carte
+  fermée. Contrepartie : certains partages longs, ou qui contiennent un secret, ne passent plus par
+  cette voie, sauf sous une règle « Agir sans demander ».
+- **Conversations : une conversation évincée de la mémoire se relit en base** (#190, spec 12 §1) : le
+  serveur garde en mémoire au plus 1 000 conversations, 100 runs par conversation et 512 Mo (les
+  bornes du runtime, désormais écrites dans `server/src/index.ts` et `docs/deployment.md`). Au-delà,
+  une conversation évincée n'était plus servie, même après un redémarrage : l'écran la montrait vide,
+  `/api/threads` la disait introuvable, et un nouveau message y remplaçait en base tout l'historique
+  par ce seul tour (perte prouvée par un test : 4 messages avant, 2 après). Désormais, elle est
+  relue en base avant d'être servie (route des messages, reprise du flux, nouveau run, `/api/threads`,
+  tours du serveur), pour le propriétaire inscrit en base, même plus de 24 heures après son
+  éviction. Un run parti d'une mémoire vide ne raccourcit plus l'historique en base. Le démarrage ne
+  relit plus toute la base : seulement les 1 000 conversations les plus récentes, chacune avec ses
+  100 derniers runs. Chaque éviction laisse une ligne en français dans le journal.
+- **Écrans des fonctions non retenues masqués** (#182, spec 09) : un écran qui propose une fonction
+  d'OpenBot qu'Escouade ne retient pas n'apparaît que quand le déploiement l'a configurée.
+  - Paramètres → Configuration n'a plus de ligne « More apps » ni « Slack and Teams » sans
+    `COMPOSIO_API_KEY` ou `ARCADE_API_KEY`, ni sans `OPENTAG_SHARED_SECRET` et `OPENTAG_URL` : la
+    pastille de la barre latérale ne les compte plus, et aucun lien ne mène à la documentation de
+    l'amont. Configurée, la ligne dit qu'elle est prête, sans lien.
+  - Administration → Plugins n'a plus de section « Plus d'applications » sans courtier configuré, et
+    les quatre adresses des répertoires des courtiers ramènent à la liste.
+  - La fiche d'un collègue IA n'a plus de ligne « Vous joindre » sans Slack, Teams ni SMS, et sa page
+    ramène à la fiche. Paramètres → Notifications n'a plus de section « Où vont les nouvelles » sans
+    aucun canal, ni son lien vers la documentation d'OpenTag ; sa description ne promet plus de
+    choisir où recevoir les nouvelles.
+  - Administration → Permissions ne montre « Local computer access » que dans l'application de
+    bureau, et « Add Bots to Slack and Teams » qu'avec Slack et Teams configurés. Les valeurs
+    enregistrées restent en base.
+  - Paramètres → Apparence ne propose plus d'habillage (OpenDots, OpenDuet, OpenFuse) : celui gardé
+    sur un compte se lit comme l'apparence standard, et une adresse `/s/…` ramène à l'accueil.
+  - Si le serveur ne répond pas, ces écrans restent affichés comme avant, avec l'erreur, sauf « Local
+    computer access » et les habillages, qui ne dépendent pas de sa réponse.
+    `server/scripts/mutants-ecrans-masques.ts` mute chaque condition.
+- **Une seule marque : le logo d'Escouade et les têtes des collègues IA à la place de l'orbe
+  d'OpenBot** (#184, spec 10 §1 à §3). La page de connexion et l'entrée « Nouveau collègue IA »
+  dessinent le logo d'Escouade, décoratif et immobile ; l'entrée de la page de connexion garde son
+  mouvement, arrêté sous `prefers-reduced-motion`. `OpenBotLogo`, le même dessin sous l'ancien nom,
+  se fond dans `EscouadeLogo`, et le logo ne pulse plus à l'ouverture du navigateur d'une personne.
+  Les images de l'accueil dessinent des têtes de collègues IA, décoratives : celle de l'Assistant
+  général du paquet par défaut (`tete-06`) dans Bienvenue (au repos, réfléchit, a fini),
+  l'ordinateur (au travail) et l'étape Nom (au repos, puis a fini), et celle de chaque collègue dans
+  l'image de l'équipe, au travail à son tour, le chef d'équipe en premier avec la pastille du béret.
+  La fin de création d'un collègue IA montre la tête choisie, « a fini », qui glisse depuis la
+  fiche ; la coche ajoutée à l'orbe part. `demo-orb.tsx` et la palette des orbes (`orb-palette.ts`)
+  sont retirés ; l'orbe ne reste que dans les habillages de l'amont, dont le code part avec #200.
+- **Une seule marque : plus aucun lien vers `github.com/CopilotKit`** (#185, spec 10 §4 et §5,
+  question 2). Une aide nomme désormais une page et une section de la documentation d'Escouade, sans
+  lien : la ligne du modèle de Paramètres → Configuration dit « Voir le guide de l'administrateur,
+  section « Brancher Albert ». », la ligne de l'ordinateur renvoie à la section « Postes et
+  superviseur » de la page Configuration, et la ligne « Documentation » de l'application Routines à
+  la page Routines. Le lien « Ce qu'envoie Escouade » des données d'utilisation (écran masqué) part
+  sans texte. Les pages que l'interface peut nommer sont listées dans `shared/guide.ts` ; les tests
+  vérifient que chaque section nommée existe. Garde-fou `tests/no-openbot-in-user-copy.test.ts` :
+  il lit les textes du code de l'app, du serveur, de `shared`, du worker, des ordinateurs, du
+  collègue IA, du superviseur et de l'extension, journaux compris, et refuse `github.com/CopilotKit`,
+  sans distinction de casse et sans exception. Le guide de l'administrateur dit où trouver l'aide.
+- **Édition personnelle : la ligne de l'ordinateur ne renvoie plus au guide** (#248, suite de
+  #185). Comme celle du modèle, elle ne nomme plus la section « Postes et superviseur » : cette
+  édition n'a pas d'administrateur, et la documentation d'Escouade ne la décrit pas. Une équipe
+  garde le renvoi. Le garde-fou `tests/no-openbot-in-user-copy.test.ts` lit aussi les scripts
+  Python de `shared`, en entier.
+- **Validations : suites de #169** (#213). Règles personnelles désactivées par l'administrateur,
+  Paramètres → Validations ne dit plus qu'on peut autoriser une action « pour une conversation, ou
+  toujours » : « Vous pouvez autoriser chaque action une fois, ou la refuser. » La description des
+  actions soumises à validation, dans Administration → Validations, dit de même que « Les membres
+  choisissent » ne laisse alors que « Autoriser une fois » et « Refuser ». `docs/approvals.md` et ses
+  deux schémas suivent les libellés de l'interface et du glossaire (Pour cette conversation, Toujours
+  ici, Paramètres → Validations, Relecture automatique, règle d'équipe). Les guides disent qu'une
+  règle qui ne vise qu'un collègue IA, dont celle d'un « Toujours ici », se règle sur la page de ce
+  collègue IA, dans Règles de validation, et nomment les mots de passe parmi les actions sensibles.
+- **Équipe : la chaîne d'une demande après « Reprendre la tâche »** (#208). L'instantané pris
+  quand la personne rend la main et que la tâche reprend par **Reprendre la tâche** s'écrit
+  maintenant dans la chaîne de la demande, comme pendant le run. Après un rechargement de la page
+  pendant la main prise, il reste hors chaîne, ce que dit le guide. Les câblages de la chaîne
+  laissés sans test par #155 en ont un : la porte sans contrôles, l'en-tête du run sur
+  `/api/approvals/computer`, et le run passé à l'attente de la main.
+- **Conversations : une relecture échouée ou lente ne raccourcit plus l'historique** (#242, suite de
+  #190, spec 12 §1). Deux cas restaient où une conversation évincée de la mémoire perdait son
+  historique en base. Dans le premier, la base tombait le temps d'une relecture : la route des
+  messages répondait « vide », l'écran se croyait chargé, et le message suivant remplaçait tout
+  l'historique par ce seul tour. Dans le second, la relecture dépassait le délai de l'app (1,5 s) :
+  l'écran restait vide pendant que le serveur la finissait, et le message suivant faisait de même.
+  Désormais :
+  - Une relecture qui échoue fait répondre 503 à la route des messages, à la reprise du flux et au
+    run (`code` : `thread_unavailable`), au lieu de servir une mémoire vide. Rien n'est écrit. Sous
+    le message refusé, l'app montre la phrase du serveur : « La conversation n'a pas pu être relue
+    en base : votre message n'a pas été envoyé. Réessayez dans un instant. »
+    Une conversation neuve reçoit aussi 503 pendant la panne : la lecture qui échoue ne distingue pas
+    une conversation absente d'une conversation présente.
+  - Un run dont la liste de messages a perdu le début de l'historique en base (rien en commun avec
+    lui, ou ses premiers messages manquants) ne le raccourcit plus : la base garde tout, les nouveaux
+    messages s'ajoutent, et la mémoire est relue à la lecture suivante. Une liste coupée en fin
+    (« Régénérer ») s'écrit toujours telle quelle.
+  - La relecture se fait en dernier dans le crochet du runtime, après le contexte des données
+    d'utilisation et la marque du run.
+  - L'avis de l'app dit ce qui est vrai : « Impossible de charger les messages précédents. Ils
+    restent enregistrés, mais le collègue IA répond sans eux. », dans une conversation comme avec un
+    collègue IA seul.
+  - Un message perdu au milieu ou en fin de liste : voir #259, plus bas.
+- **Langue : le bandeau « Reprendre la tâche » dit pourquoi la reprise échoue en français** (#247,
+  suite de #188). Il montrait la raison anglaise que lit le modèle (« The handoff could not be
+  reached… »). Il la dit maintenant comme la carte d'aide : le texte de son identifiant, ou une
+  phrase connue du serveur traduite en entier, sinon « L'ordinateur du collègue IA est injoignable.
+  Réessayez pour reprendre. » Le texte rendu au modèle ne change pas ; en anglais, le bandeau montre
+  la même raison qu'avant.
+- **Outils : un appel mal formé se dit en français à la personne, et précisément au modèle** (#251).
+  Un appel d'outil que la validation des entrées refuse avant toute exécution (un argument au
+  mauvais niveau, d'une application distante comprise) ne s'affiche plus brut, en anglais : l'étape
+  se lit « …, sans succès » et s'ouvre sur « L'appel à l'outil était mal formé ; le collègue IA
+  corrige et réessaie. », le texte exact du runtime replié sous « Détail technique ». Une action de
+  l'ordinateur refusée ainsi donne la même phrase pour raison, dans la conversation et dans
+  l'activité de l'ordinateur. La phrase est une variante pour la personne (spec 11, §1), tirée de
+  `shared/invalid-tool-call.ts` et lue par `app/src/lib/i18n/server-words.ts`. L'interface ne voit
+  que le texte enregistré : une étape d'outil de la conversation ne montre la phrase que pour le
+  refus de son propre outil, et une action de l'ordinateur, qui ne relaie aucun autre outil, est lue
+  à son seul texte. La phrase ne dit pas que rien n'a été fait. Le modèle reçoit toujours le
+  texte exact, suivi d'une note en anglais : rien n'a été fait, chaque champ en cause et sa
+  position, et, pour une clé refusée là où elle est, qu'elle peut appartenir à un autre niveau des
+  arguments (« "parent" is not accepted at this position. It may belong at another level of the
+  arguments »). La note tient à l'origine de l'erreur, pas à son texte : une enveloppe du modèle
+  des collègues IA intégrés (`toolkit/src/copilotkit/invalid-calls.ts`) note chaque appel dont
+  l'outil a commencé à s'exécuter, et la note ne va qu'à une erreur du runtime, dans l'exécution en
+  cours, pour un appel jamais commencé, au nom de son propre outil. Un outil qui a tourné et
+  renvoie ou lève un texte de la même forme ne la reçoit pas, et une conversation relue passe sans
+  note, l'origine n'y étant plus connue. La note ne lit pas le schéma de l'outil, qui vient d'un
+  serveur distant : son coût ne dépend que du texte du runtime, et ce qu'elle cite des arguments
+  est échappé (sauts de ligne Unicode compris) et plafonné. Ce que la conversation enregistre ne
+  change pas. La validation elle-même ne change pas : un appel invalide ne s'exécute toujours pas.
+- **Conversations : un message absent de l'écran n'est plus effacé de la base** (#259, suite de
+  #242, spec 12 §1). L'historique écrit en base est la liste que le navigateur envoie avec le run.
+  Un message qui manquait à cette liste, au milieu ou en fin, disparaissait de la base. C'était
+  le cas d'un tour que l'app ne sait pas lire et retire de l'écran, de chaque interface dessinée
+  par un collègue IA (message `activity`, que le client AG-UI retire de chaque run), et des
+  derniers tours qu'un écran en retard n'a pas encore. Désormais :
+  - Un run qui porte un message nouveau (celui de la personne, ou le résultat d'un outil) ne coupe
+    rien : chaque message de la base reste à sa place, et les nouveaux suivent. Le résultat d'un
+    outil se place juste après son appel.
+  - Un appel garde un seul résultat, le plus sûr. Une attente de transport (« Forwarded to
+    client », une reprise demandée) cède la place à toute autre réponse, comme celle d'une reprise
+    de relais. Un « non exécuté », c'est-à-dire toute réponse qui commence par `Not run: `, celle
+    de l'app comme celles du serveur, cède la place à un vrai résultat, comme celui qu'apporte la
+    suite d'une étape retenue. Un vrai résultat ne cède jamais : ni au « non exécuté » de l'app qui
+    ne sait pas le lire, ni à l'attente qu'un onglet en retard tient encore.
+  - Seul « Régénérer » coupe : un run du navigateur qui ne renvoie que des messages déjà en base,
+    sans reprise (`resume`). Il remplace ce qui suit le dernier message renvoyé, et garde les trous
+    d'avant. Un tour lancé par le serveur ne coupe jamais, même sans message nouveau.
+  - Une conversation dont la liste a dû être complétée est relue en base à la lecture suivante.
+    Une conversation qui contient une interface dessinée l'est donc après chaque message.
+  - Limite : un « Régénérer » parti d'une conversation que le serveur n'avait pas relue en base ne
+    coupe rien, et garde l'ancienne réponse, suivie de la nouvelle. L'app ne propose pas
+    « Régénérer » ; un autre client AG-UI le peut.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
