@@ -10,10 +10,17 @@ import {
 } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Message } from "@ag-ui/core";
+import {
+  CopilotChatConfigurationProvider,
+  CopilotChatMessageView,
+  CopilotKitProvider,
+} from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { defaultRehypePlugins, Streamdown } from "streamdown";
 import { ServerToolLine } from "../src/components/channels/chat-transcript";
+import { TelemetryAssistantMessage } from "../src/components/channels/telemetry-assistant-message";
 import { StepOutput } from "../src/components/channels/tool-activity";
 import { GalleryMarkdown } from "../src/components/gallery/markdown";
 import { A2UIMarkdown } from "../src/lib/copilot/a2ui-markdown";
@@ -24,6 +31,7 @@ import {
   markdownRehypePlugins,
   replyRemarkPlugins,
 } from "../src/lib/markdown";
+import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(() => {
@@ -164,6 +172,53 @@ describe("une image écrite en Markdown ne se charge pas : elle s'affiche en tex
       expect(images(vue.container)).toEqual(AUCUNE_IMAGE);
   });
 
+  test("la réponse sur la page d'un collègue IA (`/bot`), dessinée par le Streamdown du SDK", async () => {
+    const fetchAvant = globalThis.fetch;
+    // Le fournisseur demande au runtime ce qu'il sert : une réponse vide suffit, rien ne sort.
+    globalThis.fetch = Object.assign(
+      async () =>
+        Response.json({
+          version: "fixture",
+          agents: {},
+          mode: "sse",
+          telemetryDisabled: true,
+        }),
+      { preconnect: fetchAvant.preconnect },
+    );
+    const messages: Message[] = [
+      { id: "personne", role: "user", content: "Le résumé ?" },
+      { id: "reponse", role: "assistant", content: IMAGES },
+    ];
+    const page = (assistantMessage?: typeof TelemetryAssistantMessage) => (
+      <CopilotKitProvider
+        runtimeUrl="http://localhost/api/copilotkit"
+        enableInspector={false}
+      >
+        <CopilotChatConfigurationProvider threadId="fil-387">
+          <CopilotChatMessageView
+            messages={messages}
+            {...(assistantMessage ? { assistantMessage } : {})}
+            isRunning={false}
+          />
+        </CopilotChatConfigurationProvider>
+      </CopilotKitProvider>
+    );
+    try {
+      // Le piège : la réponse du SDK seule pose chaque image (Streamdown 1.6.11, toute adresse admise).
+      const sdk = render(page());
+      expect(sdk.container.querySelectorAll("img").length).toBe(4);
+      cleanup();
+      // La page `/bot` passe sa réponse par `TelemetryAssistantMessage`.
+      const vue = render(page(TelemetryAssistantMessage));
+      expect(images(vue.container)).toEqual(AUCUNE_IMAGE);
+    } finally {
+      // Le fournisseur demande `/info` après le rendu : la réponse factice reste en place jusque-là.
+      cleanup();
+      await settleReactWork();
+      globalThis.fetch = fetchAvant;
+    }
+  });
+
   test("une image par référence (`![x][r]`), lue quand la réponse est entière", () => {
     // En mode « streaming » (l'étape, la ligne d'un résultat), Streamdown lit chaque bloc à part, et
     // la définition d'une référence n'atteint pas l'image : elle reste du texte. Une réponse finie
@@ -256,30 +311,36 @@ function fichiers(dossier: string): string[] {
     .map((entree) => join(entree.parentPath, entree.name));
 }
 
-describe("chaque <Streamdown> de l'interface reçoit les greffons qui retirent les images (#387)", () => {
-  test("autant de `rehypePlugins={markdownRehypePlugins}` que de `<Streamdown`, fichier par fichier", () => {
+describe("chaque rendu Markdown de l'interface reçoit les greffons qui retirent les images (#387)", () => {
+  test("autant de `rehypePlugins={markdownRehypePlugins}` que de rendus Markdown, fichier par fichier", () => {
     const src = join(import.meta.dir, "../src");
-    const sites: Record<string, { streamdown: number; images: number }> = {};
+    const sites: Record<string, { rendus: number; images: number }> = {};
     for (const fichier of fichiers(src)) {
       const texte = readFileSync(fichier, "utf8");
-      // Une balise ouverte, suivie de ses propriétés : ni `StreamdownProps`, ni « `<Streamdown>` » d'un commentaire.
-      const streamdown = texte.match(/<Streamdown\s/g)?.length ?? 0;
-      if (streamdown === 0) continue;
+      // Une balise ouverte, suivie de ses propriétés : ni `StreamdownProps`, ni « `<Streamdown>` »
+      // d'un commentaire. Le rendu Markdown du SDK (`MarkdownRenderer`, un Streamdown à lui) compte
+      // aussi : c'est lui qui dessine la réponse sur la page `/bot`.
+      const rendus =
+        texte.match(
+          /<(Streamdown|CopilotChatAssistantMessage\.MarkdownRenderer)\s/g,
+        )?.length ?? 0;
+      if (rendus === 0) continue;
       sites[fichier.slice(src.length + 1)] = {
-        streamdown,
+        rendus,
         images: texte.split("rehypePlugins={markdownRehypePlugins}").length - 1,
       };
     }
-    // Sept aujourd'hui : la réponse et la ligne seule du transcript, l'étape d'un groupe, le groupe,
-    // la galerie, l'interface générée et les comptes rendus d'une responsabilité.
+    // Huit aujourd'hui : la réponse et la ligne seule du transcript, l'étape d'un groupe, le groupe,
+    // la galerie, l'interface générée, les comptes rendus d'une responsabilité, et la réponse de la
+    // page `/bot`.
     expect(
-      Object.values(sites).reduce((somme, site) => somme + site.streamdown, 0),
-    ).toBe(7);
+      Object.values(sites).reduce((somme, site) => somme + site.rendus, 0),
+    ).toBe(8);
     for (const [fichier, site] of Object.entries(sites))
       expect({ fichier, ...site }).toEqual({
         fichier,
-        streamdown: site.streamdown,
-        images: site.streamdown,
+        rendus: site.rendus,
+        images: site.rendus,
       });
   });
 });

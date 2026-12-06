@@ -4,6 +4,7 @@ import {
   useCopilotChatConfiguration,
 } from "@copilotkit/react-core/v2";
 import { type ComponentProps, createContext, useContext } from "react";
+import { markdownRehypePlugins } from "@/lib/markdown";
 import {
   type ResultReference,
   recordResultAction,
@@ -33,7 +34,14 @@ function ResultCopyButton(
   );
 }
 
-/** Observe the actual markdown body; a toolbar or an empty tool shell is not a viewed answer. */
+/**
+ * Observe the actual markdown body; a toolbar or an empty tool shell is not a viewed answer.
+ *
+ * Escouade (#387) : la réponse passe par les greffons HTML de l'interface (`markdownRehypePlugins`),
+ * comme dans le transcript : une image s'y affiche en texte, sans être chargée. Le Streamdown du
+ * SDK (1.6.11) admet sinon toute adresse d'image. Ces greffons remplacent les siens, KaTeX compris :
+ * une formule s'y lit comme dans le transcript, sans rendu mathématique.
+ */
 function ResultMarkdownRenderer(
   props: ComponentProps<typeof CopilotChatAssistantMessage.MarkdownRenderer>,
 ) {
@@ -44,7 +52,10 @@ function ResultMarkdownRenderer(
   );
   return (
     <div ref={ref}>
-      <CopilotChatAssistantMessage.MarkdownRenderer {...props} />
+      <CopilotChatAssistantMessage.MarkdownRenderer
+        {...props}
+        rehypePlugins={markdownRehypePlugins}
+      />
     </div>
   );
 }

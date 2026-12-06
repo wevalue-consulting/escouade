@@ -1778,16 +1778,18 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     sur son délai de 5 s quand le plafond manque.
   - **L'en-tête de `transient.ts` dit tout ce qui est relancé**, comme le guide du RSSI depuis #389.
 - **Images : aucune ne se charge depuis le texte qu'affiche l'interface** (#387, relevé par la PR 384).
-  Une image écrite en Markdown ou en HTML dans le résultat d'un outil, une réponse, une conversation
-  de groupe, une carte, une interface générée ou le compte rendu d'une responsabilité faisait partir
-  une requête du navigateur de la personne vers son adresse, dès l'affichage et avec ce qu'elle
-  porte : Streamdown admettait toute adresse d'image, et l'application ne sert aucune politique de
-  sécurité du contenu (CSP). Mesuré dans un vrai Chromium. L'image s'affiche désormais en texte,
-  « Image non affichée », avec son texte de remplacement et son adresse, sans lien ; une `<source>`
-  de `<picture>` est retirée. Une image vers l'origine de l'application n'est pas gardée non plus :
-  rien n'en écrit en Markdown. Les pièces jointes, les captures et les têtes, qui ont leurs propres
-  composants, ne changent pas. Vérifié par `app/tests/images-exterieures-navigateur.test.tsx`, ajouté
-  au job « navigateur réel » de la CI, et par `app/tests/images-markdown.test.tsx`.
+  Une image écrite en Markdown ou en HTML dans le résultat d'un outil, une réponse (page `/bot`
+  comprise), une conversation de groupe, une carte, une interface générée ou le compte rendu d'une
+  responsabilité faisait partir une requête du navigateur de la personne vers son adresse, dès
+  l'affichage et avec ce qu'elle porte : Streamdown admettait toute adresse d'image, et l'application
+  ne sert aucune politique de sécurité du contenu (CSP). Mesuré dans un vrai Chromium. L'image
+  s'affiche désormais en texte, « Image non affichée », avec son texte de remplacement et son
+  adresse, sans lien ; une `<source>` de `<picture>` est retirée. Une image vers l'origine de
+  l'application n'est pas gardée non plus : rien n'en écrit en Markdown. Les pièces jointes, les
+  captures et les têtes, qui ont leurs propres composants, ne changent pas. Sur la page `/bot`, la
+  réponse perd le rendu des formules (KaTeX) du SDK, comme dans une conversation. Vérifié par
+  `app/tests/images-exterieures-navigateur.test.tsx`, ajouté au job « navigateur réel » de la CI, et
+  par `app/tests/images-markdown.test.tsx`.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
