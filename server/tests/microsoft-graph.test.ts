@@ -12,6 +12,16 @@ import {
   listTools,
 } from "../src/plugins/microsoft-graph";
 import { startFakeMicrosoft } from "./support/fake-microsoft";
+import {
+  CONNEXION_COUPEE,
+  CONNEXION_COUPEE_LUE,
+  erreurDeFetch,
+  HOTE_INTROUVABLE,
+  MESSAGE_PIEGE,
+  MESSAGE_PIEGE_LU,
+  MESSAGES_A_ADRESSE,
+  piegeAvecAdresse,
+} from "./support/erreurs-reseau";
 
 /**
  * Le serveur d'outils Microsoft 365, contre un faux Graph.
@@ -531,5 +541,103 @@ describe("les fichiers", () => {
     expect(result.isError).toBe(true);
     expect(result.text).toContain("presentation.pptx");
     expect(fake.downloads.length).toBe(before);
+  });
+});
+
+/*
+ * Escouade (#381, point 7) : quand `fetch` lève avant toute réponse, le message du runtime suit la
+ * règle du détail d'une erreur (PR 377) : une ligne, bornée, échappée, et sans adresse.
+ */
+describe("Microsoft 365 injoignable : le message du runtime (#381, point 7)", () => {
+  const injoignable = async (message: string) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw erreurDeFetch(message);
+    }) as unknown as typeof fetch;
+    try {
+      return await callTool(alice, "list_recent_mail", {});
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  test("le message du runtime : sur une ligne, borné entre deux caractères, son Markdown échappé, et rien s'il porte une adresse", async () => {
+    // Ce que Bun dit d'une connexion coupée : ses accents graves sont échappés.
+    expect((await injoignable(CONNEXION_COUPEE)).text).toBe(
+      `Microsoft 365 could not be reached: ${CONNEXION_COUPEE_LUE}`,
+    );
+    // Un nom d'hôte seul n'est pas une adresse : il reste, et dit d'où vient la panne.
+    expect((await injoignable(HOTE_INTROUVABLE)).text).toBe(
+      `Microsoft 365 could not be reached: ${HOTE_INTROUVABLE}`,
+    );
+    // Le message piégé : une ligne, 299 caractères, sans étiquette, son Markdown échappé.
+    const piege = await injoignable(MESSAGE_PIEGE);
+    expect(piege).toMatchObject({ isError: true });
+    expect(piege.text).toBe(
+      `Microsoft 365 could not be reached: ${MESSAGE_PIEGE_LU}`,
+    );
+    expect(piege.text.isWellFormed()).toBe(true);
+    // Un message qui porte une adresse n'est pas recopié du tout.
+    for (const message of MESSAGES_A_ADRESSE)
+      expect((await injoignable(message)).text).toBe(
+        "Microsoft 365 could not be reached.",
+      );
+  });
+});
+
+/*
+ * Escouade (#381, point 7, revue de la PR 403) : Graph répond, puis le téléchargement depuis
+ * l'adresse pré-signée de SharePoint lève. Son message suit la même règle ; l'adresse porte son
+ * `tempauth`, un jeton de lecture du fichier.
+ */
+describe("le téléchargement d'un fichier injoignable : le message du runtime (#381, point 7)", () => {
+  const JETON = "JETON-DE-TELECHARGEMENT";
+  /** Seul le GET vers l'hôte de téléchargement du faux Graph lève. */
+  const lire = async (message: string) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const adresse = input instanceof Request ? input.url : String(input);
+      if (adresse.includes(`//${fake.downloadHost}/download/`))
+        throw erreurDeFetch(message);
+      return real(input, init);
+    }) as unknown as typeof fetch;
+    try {
+      return await callTool(alice, "read_file", {
+        driveId: "b!driveAlice",
+        itemId: "01ITEMNOTES",
+      });
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  test("sur une ligne, borné entre deux caractères, son Markdown échappé, et rien s'il porte une adresse, celle à `tempauth` comprise", async () => {
+    const coupe = await lire(CONNEXION_COUPEE);
+    expect(coupe).toMatchObject({ isError: true });
+    expect(coupe.text).toBe(
+      `The file could not be downloaded: ${CONNEXION_COUPEE_LUE}`,
+    );
+    // Le message piégé : étiquettes, CRLF, NEL, titre, lien, image, HTML, entité, plus de 300 unités.
+    const piege = await lire(MESSAGE_PIEGE);
+    expect(piege.text).toBe(
+      `The file could not be downloaded: ${MESSAGE_PIEGE_LU}`,
+    );
+    expect(piege.text.isWellFormed()).toBe(true);
+    expect(piege.text).not.toContain("\n");
+    // Le même, suivi de l'adresse pré-signée et de son jeton : rien n'est recopié.
+    const aJeton = await lire(
+      piegeAvecAdresse(
+        `https://contoso.sharepoint.com/_layouts/15/download.aspx?tempauth=${JETON}`,
+      ),
+    );
+    expect(aJeton.text).toBe("The file could not be downloaded.");
+    expect(aJeton.identifiers).toEqual({ file: "b!driveAlice/01ITEMNOTES" });
+    for (const message of MESSAGES_A_ADRESSE)
+      expect((await lire(message)).text).toBe(
+        "The file could not be downloaded.",
+      );
   });
 });

@@ -184,8 +184,9 @@ en octal, une adresse IPv6, des points pleine chasse), ou qu'elle commence par u
 blancs. Ce qui n'a pas la forme d'un hôte ordinaire demande, au lieu d'être ignoré : un autre schéma
 dont l'analyseur lit un hôte (`ftp://`, `ftp:/`, `wss:/`), des identifiants ou une barre oblique
 inverse devant un nom à point, une adresse IPv6 ou une adresse IPv4 écrite en un nombre, pleine
-chasse et caractères qu'IDNA efface compris (`a\@outil.exemple.net`, `a\@3405803781`,
-`a\@outil．exemple．net`, U+00AD ou U+200B au milieu du nombre), ou un texte
+chasse et caractères qu'un analyseur efface compris (`a\@outil.exemple.net`, `a\@3405803781`,
+`a\@outil．exemple．net`, U+00AD, U+200B ou un remplissage hangul comme U+3164 au milieu du
+nombre : tout ignorable par défaut d'Unicode, depuis #381), ou un texte
 que l'analyseur refuse mais qui contient un nom de domaine (`Le|directeur.outil.exemple.net`).
 
 Ne sont pas lus : un mot seul (`_blank`, `github`), un nombre de moins de huit chiffres (`page:

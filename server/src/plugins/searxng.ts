@@ -172,13 +172,23 @@ function failure(message: string): McpCallResult {
  * d'eux, et une espace couperait un mot en deux (`gouver\u00adnement`). Ils partent avant que les
  * préfixes soient cherchés : `\u00ad!go` devient `!go`, puis `go`.
  *
+ * Avec eux, depuis #381, tous les ignorables par défaut d'Unicode
+ * (`\p{Default_Ignorable_Code_Point}`, la propriété de `cleanText`, #359) : le graphème de liaison,
+ * les remplissages hangul, les sélecteurs de variante et mongols, les points non attribués des
+ * plages réservées à l'invisible. Aucun n'est un espacement pour Python, et aucun ne cachait une
+ * syntaxe. Mais la requête part chez SearXNG, puis chez les moteurs qu'il interroge : une suite
+ * d'ignorables y porterait, un octet par point (sélecteurs de variante, U+E0100 à U+E01EF), ce que
+ * le modèle y glisse sans que la personne le voie dans la conversation. Rien de ce qui part ne
+ * s'affiche pas.
+ *
  * Ce n'est pas la règle de ce que le modèle lit (`cleanText`, #335) : la requête SORT vers SearXNG,
- * et tout caractère de format y part, le trait d'union conditionnel et les liants compris, pour
- * qu'aucun ne cache une syntaxe à la coupe de Python.
+ * et tout caractère de format ou ignorable y part, le trait d'union conditionnel, les liants et les
+ * sélecteurs de variante compris, pour qu'aucun ne cache une syntaxe à la coupe de Python ni ne
+ * porte de message.
  */
 export function plainQuery(query: string): string {
   return query
-    .replace(/\p{Cf}+/gu, "")
+    .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]+/gu, "")
     .replace(/[\p{Cc}\p{Z}]+/gu, " ")
     .replace(/(^|\s)[!?:<]+/g, "$1")
     .replace(/\s+/g, " ")

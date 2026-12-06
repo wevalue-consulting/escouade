@@ -51,6 +51,7 @@ import {
   type PluginKind,
   PluginRefusedError,
   reachedAsFor,
+  sentenceForTheTrail,
   UNATTRIBUTED_ACTOR,
   withoutEmptyOptionals,
 } from "./model";
@@ -683,10 +684,9 @@ export function callMethods(context: StoreContext) {
              * an operator and exported. A dump in the row that records a failed call is the same
              * disclosure the tool-list replace was fixed for, in the trail rather than on a page.
              */
-            failure: (error instanceof Error
-              ? withoutStatement(error)
-              : String(error)
-            ).slice(0, 400),
+            failure: sentenceForTheTrail(
+              error instanceof Error ? withoutStatement(error) : String(error),
+            ),
           },
         });
 
@@ -1076,7 +1076,8 @@ export function callMethods(context: StoreContext) {
             ...(result.isError
               ? {
                   failure:
-                    result.text.slice(0, 400) || "the tool reported an error",
+                    sentenceForTheTrail(result.text) ||
+                    "the tool reported an error",
                 }
               : {}),
             /*

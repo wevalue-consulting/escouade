@@ -229,8 +229,8 @@ const MUTANTS: Mutant[] = [
     name: "syntaxe : un caractère de format (U+00AD) devient une espace et coupe un mot",
     file: TRANSPORT,
     edits: one(
-      '    .replace(/\\p{Cf}+/gu, "")\n    .replace(/[\\p{Cc}\\p{Z}]+/gu, " ")',
-      '    .replace(/\\p{Cf}+/gu, " ")\n    .replace(/[\\p{Cc}\\p{Z}]+/gu, " ")',
+      '    .replace(/[\\p{Cf}\\p{Default_Ignorable_Code_Point}]+/gu, "")\n    .replace(/[\\p{Cc}\\p{Z}]+/gu, " ")',
+      '    .replace(/[\\p{Cf}\\p{Default_Ignorable_Code_Point}]+/gu, " ")\n    .replace(/[\\p{Cc}\\p{Z}]+/gu, " ")',
     ),
     suite: UNIT,
   },
@@ -238,8 +238,17 @@ const MUTANTS: Mutant[] = [
     name: "syntaxe : un caractère de format retiré après les préfixes cache `!go` (U+00AD devant)",
     file: TRANSPORT,
     edits: one(
-      '    .replace(/\\p{Cf}+/gu, "")\n    .replace(/[\\p{Cc}\\p{Z}]+/gu, " ")\n    .replace(/(^|\\s)[!?:<]+/g, "$1")',
-      '    .replace(/[\\p{Cc}\\p{Z}]+/gu, " ")\n    .replace(/(^|\\s)[!?:<]+/g, "$1")\n    .replace(/\\p{Cf}+/gu, "")',
+      '    .replace(/[\\p{Cf}\\p{Default_Ignorable_Code_Point}]+/gu, "")\n    .replace(/[\\p{Cc}\\p{Z}]+/gu, " ")\n    .replace(/(^|\\s)[!?:<]+/g, "$1")',
+      '    .replace(/[\\p{Cc}\\p{Z}]+/gu, " ")\n    .replace(/(^|\\s)[!?:<]+/g, "$1")\n    .replace(/[\\p{Cf}\\p{Default_Ignorable_Code_Point}]+/gu, "")',
+    ),
+    suite: UNIT,
+  },
+  {
+    name: "ignorables (#381) : un ignorable par défaut qui n'est pas un caractère de format part chez SearXNG",
+    file: TRANSPORT,
+    edits: one(
+      '.replace(/[\\p{Cf}\\p{Default_Ignorable_Code_Point}]+/gu, "")',
+      '.replace(/\\p{Cf}+/gu, "")',
     ),
     suite: UNIT,
   },

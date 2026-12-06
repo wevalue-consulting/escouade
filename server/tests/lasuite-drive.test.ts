@@ -21,7 +21,22 @@ import {
   MORCEAUX_D_ADRESSE,
   STATUTS,
 } from "./support/erreurs-la-suite";
+import {
+  CONNEXION_COUPEE,
+  CONNEXION_COUPEE_LUE,
+  erreurDeFetch,
+  HOTE_INTROUVABLE,
+  MESSAGE_PIEGE,
+  MESSAGE_PIEGE_LU,
+  MESSAGES_A_ADRESSE,
+  piegeAvecAdresse,
+} from "./support/erreurs-reseau";
 import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
+import {
+  cacheDans,
+  IGNORABLES_HORS_FORMAT,
+  plagesQuiChangent,
+} from "./support/ignorables";
 import {
   lectureDe,
   liensDe,
@@ -913,6 +928,35 @@ describe("déposer un fichier", () => {
       expect(uploadFileName(bad)).toBeNull();
     }
   });
+
+  test("uploadFileName : aucun ignorable par défaut, ni nom qui s'affiche comme un autre, ni message caché (#381, point 4)", () => {
+    // La règle d'avant #381, recopiée : elle ne retirait que les caractères de format.
+    const avant = (value: string) => {
+      const cleaned = value
+        .toWellFormed()
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: la règle recopiée les retire.
+        .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+        .replace(/\p{Cf}+/gu, "")
+        .replace(/[/\\]/g, "-")
+        .replace(/\s+/g, " ")
+        .trim();
+      return cleaned === "" ? null : cleaned;
+    };
+    // Le piège est armé : un remplissage hangul fait un nom qui s'affiche « rapport.md », et une
+    // suite de sélecteurs de variante y porte un message.
+    const cache = cacheDans(0xe0100, "budget 2027");
+    expect(avant("rapportㅤ.md")).toBe("rapportㅤ.md");
+    expect(avant(`notes${cache}.md`)).toBe(`notes${cache}.md`);
+    expect(uploadFileName("rapportㅤ.md")).toBe("rapport.md");
+    expect(uploadFileName(`notes${cache}.md`)).toBe("notes.md");
+    expect(uploadFileName("note͏ᅟ᠋.txt")).toBe("note.txt");
+    expect(uploadFileName("ㅤ.md")).toBeNull();
+    // Sur tout Unicode, seuls les ignorables par défaut qui ne sont pas des caractères de format
+    // changent : ceux que la règle d'avant gardait.
+    expect(
+      plagesQuiChangent(avant, uploadFileName, [(x) => `a${x}b.md`]),
+    ).toEqual(IGNORABLES_HORS_FORMAT.map(([de, a]) => [de, a]));
+  }, 60_000);
 });
 
 describe("avant la carte de validation", () => {
@@ -1283,4 +1327,152 @@ describe("une réponse d'erreur de Fichiers (#372, #367 point 3)", () => {
       );
     });
   }
+});
+
+/*
+ * Escouade (#381, point 7) : quand `fetch` lève avant toute réponse, le message du runtime suit la
+ * règle du détail d'une erreur (PR 377) : une ligne, bornée, échappée, et sans adresse.
+ */
+describe("Fichiers injoignable : le message du runtime (#381, point 7)", () => {
+  const injoignable = async (message: string) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw erreurDeFetch(message);
+    }) as unknown as typeof fetch;
+    try {
+      return await callTool(alice(), "list_files", {}, ENVIRONMENT);
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  test("le message du runtime : sur une ligne, borné entre deux caractères, son Markdown échappé, et rien s'il porte une adresse", async () => {
+    // Ce que Bun dit d'une connexion coupée : ses accents graves sont échappés.
+    expect((await injoignable(CONNEXION_COUPEE)).text).toBe(
+      `Drive could not be reached: ${CONNEXION_COUPEE_LUE}`,
+    );
+    // Un nom d'hôte seul n'est pas une adresse : il reste, et dit d'où vient la panne.
+    expect((await injoignable(HOTE_INTROUVABLE)).text).toBe(
+      `Drive could not be reached: ${HOTE_INTROUVABLE}`,
+    );
+    // Le message piégé : une ligne, 299 caractères, sans étiquette, son Markdown échappé.
+    const piege = await injoignable(MESSAGE_PIEGE);
+    expect(piege).toMatchObject({ isError: true });
+    expect(piege.text).toBe(`Drive could not be reached: ${MESSAGE_PIEGE_LU}`);
+    expect(piege.text.isWellFormed()).toBe(true);
+    // Un message qui porte une adresse n'est pas recopié du tout.
+    for (const message of MESSAGES_A_ADRESSE)
+      expect((await injoignable(message)).text).toBe(
+        "Drive could not be reached.",
+      );
+  });
+});
+
+/*
+ * Escouade (#381, point 7, revue de la PR 403) : la route du fichier chez Fichiers lève au moment
+ * de lire son contenu. Son message suit la même règle ; une adresse de contenu peut porter un jeton.
+ */
+describe("la lecture d'un fichier de Fichiers injoignable : le message du runtime (#381, point 7)", () => {
+  const JETON = "JETON-DE-LECTURE";
+  /** Seule la lecture du contenu (`/media/…`) lève : la liste et les métadonnées répondent. */
+  const lire = async (message: string) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const adresse = new URL(input instanceof Request ? input.url : input);
+      if (adresse.pathname.startsWith("/media/")) throw erreurDeFetch(message);
+      return real(input, init);
+    }) as unknown as typeof fetch;
+    try {
+      return await callTool(
+        alice(),
+        "read_file",
+        { fileId: ALICE_NOTE },
+        ENVIRONMENT,
+      );
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  test("sur une ligne, borné entre deux caractères, son Markdown échappé, et rien s'il porte une adresse, celle à jeton comprise", async () => {
+    const coupe = await lire(CONNEXION_COUPEE);
+    expect(coupe).toMatchObject({ isError: true });
+    expect(coupe.text).toBe(
+      `The file could not be downloaded from Drive: ${CONNEXION_COUPEE_LUE}`,
+    );
+    // Le message piégé : étiquettes, CRLF, NEL, titre, lien, image, HTML, entité, plus de 300 unités.
+    const piege = await lire(MESSAGE_PIEGE);
+    expect(piege.text).toBe(
+      `The file could not be downloaded from Drive: ${MESSAGE_PIEGE_LU}`,
+    );
+    expect(piege.text.isWellFormed()).toBe(true);
+    expect(piege.text).not.toContain("\n");
+    // Le même, suivi d'une adresse de contenu et de son jeton : rien n'est recopié.
+    const aJeton = await lire(
+      piegeAvecAdresse(
+        `https://fichiers.exemple.test/media/item/${ALICE_NOTE}/note-cadrage.md?sig=${JETON}`,
+      ),
+    );
+    expect(aJeton.text).toBe("The file could not be downloaded from Drive.");
+    expect(aJeton.identifiers).toEqual({ fileId: ALICE_NOTE });
+    for (const message of MESSAGES_A_ADRESSE)
+      expect((await lire(message)).text).toBe(
+        "The file could not be downloaded from Drive.",
+      );
+  });
+});
+
+describe("le stockage objet de Fichiers injoignable : le message du runtime (#381, point 7)", () => {
+  /** Le dépôt réserve le fichier chez Fichiers, puis l'envoi au stockage lève : lui seul. */
+  const deposer = async (message: string) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      if (
+        init?.method === "PUT" &&
+        String(input).startsWith(fake.storageOrigin)
+      )
+        throw erreurDeFetch(message);
+      return real(input, init);
+    }) as unknown as typeof fetch;
+    try {
+      return await callTool(
+        alice(),
+        "upload_file",
+        { filename: "injoignable.md", content: "Court." },
+        ENVIRONMENT,
+      );
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  test("le message du runtime : sur une ligne, borné, échappé, et rien s'il porte une adresse, l'adresse présignée comprise", async () => {
+    const coupe = await deposer(CONNEXION_COUPEE);
+    expect(coupe.isError).toBe(true);
+    expect(coupe.text).toStartWith(
+      `Drive's object storage could not be reached: ${CONNEXION_COUPEE_LUE}. `,
+    );
+    const piege = await deposer(MESSAGE_PIEGE);
+    expect(piege.text).toStartWith(
+      `Drive's object storage could not be reached: ${MESSAGE_PIEGE_LU}. `,
+    );
+    expect(piege.text).not.toContain("\n# ");
+    for (const message of [
+      ...MESSAGES_A_ADRESSE,
+      `Unable to connect to ${fake.storageOrigin}/drive-media-storage/item/x?X-Amz-Signature=${"0".repeat(64)}`,
+    ]) {
+      const dit = await deposer(message);
+      expect(dit.text).toStartWith(
+        "Drive's object storage could not be reached. ",
+      );
+      expect(dit.text).not.toContain("X-Amz-Signature");
+      expect(dit.text).not.toContain("//");
+    }
+  });
 });

@@ -366,10 +366,23 @@ const IPV4_NUMBER = /^(?:0x[0-9a-f]*|\d+)$/i;
 const IDEOGRAPHIC_FULL_STOP = String.fromCharCode(0x3002);
 
 /**
- * Ce qu'IDNA efface d'un nom avant de le résoudre : les caractères de format (U+00AD, U+200B,
- * U+2060, U+FEFF…), les marques sans chasse (U+034F, U+FE0F…) et U+1806.
+ * Ce qu'un analyseur peut effacer d'un nom avant de le résoudre : les caractères de format (U+00AD,
+ * U+200B, U+2060, U+FEFF…), les marques sans chasse (U+034F, U+FE0F…), U+1806, et tous les
+ * ignorables par défaut d'Unicode (`\p{Default_Ignorable_Code_Point}`), la propriété que
+ * `cleanText` retire du texte que le modèle lit (#359), ici sans ses exceptions.
+ *
+ * LES IGNORABLES PAR DÉFAUT, DEPUIS #381. Les remplissages hangul (U+115F, U+1160, U+3164, U+FFA0)
+ * ne sont ni des caractères de format ni des marques : la règle d'avant les gardait. Or l'analyseur
+ * d'adresses de Bun 1.4.3 (Unicode 17.0) les efface d'un hôte : `https://34<U+3164>05803781/` y
+ * mène à 203.0.113.5. Les points non attribués des plages réservées à l'invisible (U+2065, U+FFF0
+ * à U+FFF8, U+E0000…) y sont refusés aujourd'hui, mais une version d'Unicode qui en attribuerait un
+ * le rangerait parmi les ignorables, qu'IDNA efface. Les effacer ici rend la règle plus stricte,
+ * jamais plus souple : un nom qui en porte un est lu sans lui, et soumis s'il cache alors un hôte.
+ *
+ * U+1806, lui, n'est pas effacé par cet analyseur, qui le code en punycode. Il reste ici : cela ne
+ * fait que soumettre un peu plus.
  */
-const IDNA_IGNORED = /[\p{Cf}\p{Mn}\u1806]/gu;
+const IDNA_IGNORED = /[\p{Cf}\p{Mn}\p{Default_Ignorable_Code_Point}\u1806]/gu;
 
 /**
  * Des identifiants ou une barre oblique inverse devant un hôte : deux analyseurs n'y lisent pas le même

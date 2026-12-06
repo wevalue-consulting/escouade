@@ -119,8 +119,28 @@ const MUTANTS: Mutant[] = [
     name: "le texte d'un fichier texte joint est nettoyé après la coupe : ce qui part compte dans le plafond",
     group: "fichier-texte",
     file: PARTS,
-    from: '  const full = cleanText(bytes.toString("utf8"));\n  if (full.length <= MAX_EXTRACTED_CHARACTERS) return full;\n  const sliced = full.slice(0, MAX_EXTRACTED_CHARACTERS);',
-    to: '  const brut = bytes.toString("utf8");\n  if (brut.length <= MAX_EXTRACTED_CHARACTERS) return cleanText(brut);\n  const sliced = cleanText(brut.slice(0, MAX_EXTRACTED_CHARACTERS));',
+    from: '  const full = cleanText(bytes.toString("utf8"));\n  if (full.length <= MAX_EXTRACTED_CHARACTERS) return { text: full };\n  const sliced = full.slice(0, MAX_EXTRACTED_CHARACTERS);',
+    to: '  const brut = bytes.toString("utf8");\n  if (brut.length <= MAX_EXTRACTED_CHARACTERS) return { text: cleanText(brut) };\n  const sliced = cleanText(brut.slice(0, MAX_EXTRACTED_CHARACTERS));',
+    suites: [PARTS_SUITE],
+  },
+  {
+    name: "le texte d'un fichier texte joint arrive au modèle hors de l'enveloppe des contenus non fiables (#381)",
+    group: "fichier-texte",
+    file: PARTS,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    from: "${markUntrusted(text, TEXT_ATTACHMENT)}",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    to: "${text}",
+    suites: [PARTS_SUITE],
+  },
+  {
+    name: "la note de coupe d'un fichier texte joint entre dans l'enveloppe (#381)",
+    group: "fichier-texte",
+    file: PARTS,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    from: '${markUntrusted(text, TEXT_ATTACHMENT)}${note ? `\\n\\n${note}` : ""}',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    to: "${markUntrusted(note ? `${text}\\n\\n${note}` : text, TEXT_ATTACHMENT)}",
     suites: [PARTS_SUITE],
   },
   {

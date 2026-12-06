@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { cutAtCodeUnits } from "../channels/text";
 import { entreGuillemets, surUneLigne } from "../documents/pdf-text";
 
 /*
@@ -118,6 +119,73 @@ export function citationMarkdown(nom: string): string {
 }
 
 /**
+ * Une valeur qui porte une adresse (#372, PR 377 ; partagée avec le message d'une erreur réseau
+ * depuis #381) :
+ * - deux barres (`//`, ou `\\` qu'un navigateur lit de même) suivies d'un hôte, avec ou sans schéma
+ *   devant (`https://…`, `//hote/…`) ;
+ * - un schéma `http:` ou `https:`, même sans barres (`https:hote/…`, qu'un navigateur complète) ;
+ * - un nom en `www.`, dont GFM fait un lien après une espace, `*`, `_`, `~` ou `(` : seule une
+ *   lettre ou un chiffre devant l'en empêche. `\b` ne suffisait pas, `_` étant un caractère de mot.
+ */
+export const PORTE_UNE_ADRESSE =
+  /[/\\]{2}[^\s/\\]|(?<![a-z0-9])https?:|(?<![a-z0-9])www\./i;
+
+/**
+ * Un texte tel que le modèle le lit (`surUneLigne`, donc `cleanText` : sans caractère de format ni
+ * ignorable par défaut, CGJ et remplissages hangul compris depuis #359, sur une ligne), puis sans
+ * les ignorables que `cleanText` garde pour les écritures qui en ont besoin : le trait d'union
+ * conditionnel, ZWNJ, ZWJ, et un sélecteur de variante après son caractère. La propriété de
+ * `cleanText` (`\p{Default_Ignorable_Code_Point}`), sans ses exceptions : rien d'invisible glissé
+ * dans `https://` ou dans `refresh_url` n'y cache l'adresse. Ne sert qu'à reconnaître une
+ * adresse : le texte rendu ne change pas.
+ */
+export function commeLu(texte: string): string {
+  return surUneLigne(texte).replace(/\p{Default_Ignorable_Code_Point}/gu, "");
+}
+
+/** Combien de caractères du message d'une erreur réseau le modèle lit, comme le détail d'une erreur de Graph. */
+const MAX_NETWORK_ERROR_CHARS = 300;
+
+/**
+ * Escouade (#381, point 7) : le message d'une requête qui n'a pas abouti (`fetch` qui lève :
+ * connexion refusée ou coupée, nom introuvable, certificat refusé), tel que le modèle le lit et que
+ * le registre l'écrit (`failure` de `mcp.call_failed`), après « … could not be reached ». Vide
+ * quand il n'y a rien à recopier.
+ *
+ * Le message vient du runtime (Bun), pas du fournisseur, et Microsoft 365, Google Drive, Docs et
+ * Fichiers le recopiaient tel quel. Mesuré avec Bun 1.4.3 : `ECONNREFUSED: Unable to connect. Is
+ * the computer able to access the url?`, `getaddrinfo ENOTFOUND <hôte>`, `self signed
+ * certificate`, et `ECONNRESET: … pass \`verbose: true\` in the second argument to fetch()`, dont
+ * les accents graves ouvrent une zone de code à l'écran. Aucun ne portait l'adresse demandée, mais
+ * rien ne le promet : un autre runtime, un mandataire ou une version de Bun peut l'y mettre, avec
+ * sa requête (l'adresse présignée d'un dépôt dans Fichiers porte sa signature).
+ *
+ * LA RÈGLE DU DÉTAIL D'UNE ERREUR DE DOCS ET DE FICHIERS (#367 point 3, #372, PR 377) : une ligne
+ * (`surUneLigne`, puis `trim`), bornée à {@link MAX_NETWORK_ERROR_CHARS} caractères entre deux
+ * caractères (`cutAtCodeUnits`), son Markdown échappé (`markdownText`), et sans adresse : un message
+ * qui en porte une ({@link PORTE_UNE_ADRESSE}, lu comme le modèle le lit, {@link commeLu}) n'est pas
+ * recopié du tout, comme un champ à adresse. Un nom d'hôte seul (`getaddrinfo ENOTFOUND
+ * docs.exemple.fr`) n'est pas une adresse au sens de cette règle : GFM n'en fait pas de lien, et il
+ * nomme le service que le déploiement appelle, ce qui dit d'où vient la panne.
+ */
+export function messageDuReseau(error: unknown): string {
+  const dit = surUneLigne(
+    error instanceof Error ? error.message : String(error),
+  ).trim();
+  if (dit === "" || PORTE_UNE_ADRESSE.test(commeLu(dit))) return "";
+  return markdownText(cutAtCodeUnits(dit, MAX_NETWORK_ERROR_CHARS));
+}
+
+/**
+ * La fin de la phrase « X could not be reached » : `: <message>` quand le message se recopie
+ * ({@link messageDuReseau}), un point sinon.
+ */
+export function reseauDit(error: unknown): string {
+  const message = messageDuReseau(error);
+  return message ? `: ${message}` : ".";
+}
+
+/**
  * Les barres obliques d'un texte, lues par paires de gauche à droite, et parmi elles celles que
  * {@link markdownText} ou {@link markdownLine} posent, telles que le modèle peut les recopier :
  *  - `\\`, une paire, lue d'abord et gardée telle quelle : c'est ce que l'échappement fait d'une
@@ -185,17 +253,32 @@ export function sansEchappementMarkdown(texte: string): string {
 export function brouillonSansEchappement(
   args: Record<string, unknown>,
 ): Record<string, unknown> | null {
+  return champsSansEchappement(args, ["subject", "body"]);
+}
+
+/**
+ * Escouade (#381, point 8) : les arguments d'une écriture dont les champs nommés, du texte brut
+ * qu'une personne lira, sont passés par {@link sansEchappementMarkdown}, ou null quand aucun ne
+ * change. La règle de {@link brouillonSansEchappement}, pour d'autres champs : le sujet, le lieu et le
+ * texte d'une invitation (`create_event` de Microsoft 365), le titre d'un document Docs. Lu avant la
+ * carte (`readBeforeApproval`) : la personne valide ce qui s'écrira, barres obliques retirées. Les
+ * autres arguments ne changent pas.
+ */
+export function champsSansEchappement(
+  args: Record<string, unknown>,
+  cles: readonly string[],
+): Record<string, unknown> | null {
   let change = false;
-  const brouillon = { ...args };
-  for (const cle of ["subject", "body"] as const) {
+  const ecrits = { ...args };
+  for (const cle of cles) {
     const texte = args[cle];
     if (typeof texte !== "string") continue;
     const ecrit = sansEchappementMarkdown(texte);
     if (ecrit === texte) continue;
-    brouillon[cle] = ecrit;
+    ecrits[cle] = ecrit;
     change = true;
   }
-  return change ? brouillon : null;
+  return change ? ecrits : null;
 }
 
 /**

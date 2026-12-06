@@ -18,6 +18,15 @@ import {
   MORCEAUX_D_ADRESSE,
   STATUTS,
 } from "./support/erreurs-la-suite";
+import {
+  CONNEXION_COUPEE,
+  CONNEXION_COUPEE_LUE,
+  erreurDeFetch,
+  HOTE_INTROUVABLE,
+  MESSAGE_PIEGE,
+  MESSAGE_PIEGE_LU,
+  MESSAGES_A_ADRESSE,
+} from "./support/erreurs-reseau";
 import { startFakeLaSuite } from "./support/fake-lasuite";
 import {
   lectureDe,
@@ -296,6 +305,101 @@ describe("créer, au nom de la personne", () => {
       method: "POST",
       path: "/external_api/v1.0/documents/",
     });
+  });
+
+  test("POINT 8 (#381) : un titre recopié d'un champ échappé perd, avant la carte, les barres obliques de l'échappement ; le contenu, du Markdown, ne change pas", async () => {
+    // Le modèle lit `Compte rendu \[EXT\] R\&D` (un titre échappé par `markdownText`) et le recopie.
+    const args = {
+      title: "Compte rendu \\[EXT\\] R\\&D",
+      content: "Voir \\[EXT\\] et \\\\serveur\\partage.",
+    };
+    // Le piège est armé : sans la lecture d'avant la carte, Docs ferait de chaque barre un tiret.
+    expect(documentTitle(args.title)).toBe("Compte rendu -[EXT-] R-&D");
+    const carte = await readBeforeApproval(
+      "create_document",
+      args,
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    expect(carte).toEqual({
+      args: { title: "Compte rendu [EXT] R&D", content: args.content },
+    });
+    const result = await callTool(
+      alice(),
+      "create_document",
+      carte && "args" in carte ? carte.args : args,
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    // Docs écrit le titre que la carte a montré, et le contenu tel quel.
+    expect(fake.created.at(-1)).toMatchObject({
+      title: "Compte rendu [EXT] R&D.md",
+      content: args.content,
+    });
+    // Une paire `\\` n'est pas un échappement : elle reste, et Docs en fait deux tirets. La carte
+    // le montre déjà (revue de la PR 403).
+    const paire = await readBeforeApproval(
+      "create_document",
+      { title: "Partage \\\\serveur" },
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    expect(paire).toEqual({ args: { title: "Partage --serveur" } });
+  });
+
+  /*
+   * Revue de la PR 403 : la carte montre le titre exactement tel que Docs l'écrira, après
+   * `documentTitle` (une barre devient un tiret, les blancs sont resserrés), au `.md` près quand il
+   * y a un contenu.
+   */
+  test("POINT 8 (#381) : la carte montre le titre que Docs écrit (`Compte rendu 2026/12`)", async () => {
+    const title = "  Compte rendu\t2026/12  ";
+    const carte = await readBeforeApproval(
+      "create_document",
+      { title, content: "- Go" },
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    expect(carte).toEqual({
+      args: { title: "Compte rendu 2026-12", content: "- Go" },
+    });
+    const montre = carte && "args" in carte ? carte.args : { title };
+    // Avec un contenu : le titre écrit est celui de la carte, suivi de `.md`.
+    expect(
+      (await callTool(alice(), "create_document", montre, ENVIRONMENT)).isError,
+    ).toBe(false);
+    expect(fake.created.at(-1)?.title).toBe("Compte rendu 2026-12.md");
+    // Sans contenu : le titre écrit est exactement celui de la carte.
+    const vide = await readBeforeApproval(
+      "create_document",
+      { title },
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    const montreVide = vide && "args" in vide ? vide.args : { title };
+    expect(montreVide).toEqual({ title: "Compte rendu 2026-12" });
+    expect(
+      (await callTool(alice(), "create_document", montreVide, ENVIRONMENT))
+        .isError,
+    ).toBe(false);
+    expect(fake.created.at(-1)?.title).toBe("Compte rendu 2026-12");
+    // Un titre que Docs refuserait (trop long) reste tel quel sur la carte, et l'appel le refuse.
+    const long = "Compte rendu/".repeat(100);
+    const carteLongue = await readBeforeApproval(
+      "create_document",
+      { title: long },
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    expect(carteLongue).toEqual({ args: { title: long } });
+    const refuse = await callTool(
+      alice(),
+      "create_document",
+      { title: long },
+      ENVIRONMENT,
+    );
+    expect(refuse.isError).toBe(true);
+    expect(refuse.text).toContain("needs a title");
   });
 
   test("sans contenu : un document vide, avec son titre tel quel", async () => {
@@ -893,4 +997,43 @@ describe("une réponse d'erreur de Docs (#367 point 3)", () => {
       );
     });
   }
+});
+
+/*
+ * Escouade (#381, point 7) : quand `fetch` lève avant toute réponse, le message du runtime suit la
+ * règle du détail d'une erreur (PR 377) : une ligne, bornée, échappée, et sans adresse.
+ */
+describe("Docs injoignable : le message du runtime (#381, point 7)", () => {
+  const injoignable = async (message: string) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw erreurDeFetch(message);
+    }) as unknown as typeof fetch;
+    try {
+      return await callTool(alice(), "list_recent_documents", {}, ENVIRONMENT);
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  test("le message du runtime : sur une ligne, borné entre deux caractères, son Markdown échappé, et rien s'il porte une adresse", async () => {
+    // Ce que Bun dit d'une connexion coupée : ses accents graves sont échappés.
+    expect((await injoignable(CONNEXION_COUPEE)).text).toBe(
+      `Docs could not be reached: ${CONNEXION_COUPEE_LUE}`,
+    );
+    // Un nom d'hôte seul n'est pas une adresse : il reste, et dit d'où vient la panne.
+    expect((await injoignable(HOTE_INTROUVABLE)).text).toBe(
+      `Docs could not be reached: ${HOTE_INTROUVABLE}`,
+    );
+    // Le message piégé : une ligne, 299 caractères, sans étiquette, son Markdown échappé.
+    const piege = await injoignable(MESSAGE_PIEGE);
+    expect(piege).toMatchObject({ isError: true });
+    expect(piege.text).toBe(`Docs could not be reached: ${MESSAGE_PIEGE_LU}`);
+    expect(piege.text.isWellFormed()).toBe(true);
+    // Un message qui porte une adresse n'est pas recopié du tout.
+    for (const message of MESSAGES_A_ADRESSE)
+      expect((await injoignable(message)).text).toBe(
+        "Docs could not be reached.",
+      );
+  });
 });

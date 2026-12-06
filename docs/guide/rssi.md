@@ -22,7 +22,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. Le service computer de l'image et le processus qui lit les PDF reçoivent aussi `DO_NOT_TRACK=1`, écrit en dur dans `docker/s6/s6-rc.d/computer/run` et dans `server/src/documents/pdf-text.ts`. |
 | Interface générative chargeant du code depuis un CDN public | **Fermée par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_GENERATIVE_UI=false` quand la variable est absente ou vide. Ouverte seulement par `OPENBOT_GENERATIVE_UI=true` ; toute autre valeur (`off`, `FALSE`, une faute de frappe) la laisse fermée. Une fois ouverte, le navigateur de la personne charge alors ce que le HTML généré demande. |
 | Catalogue des capacités de modèles (models.dev) | **Fermé par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_MODEL_CAPABILITIES_URL=off` quand la variable est absente ou vide. Ouvert seulement si l'exploitant y nomme une adresse (miroir interne, ou models.dev). |
-| Recherche web par SearXNG | **Fermée par défaut.** Ouverte par `SEARXNG_URL`, l'adresse interne du SearXNG que le déploiement héberge. Le serveur n'appelle que cette adresse, suivie de `/search` : ni l'adresse enregistrée en base, ni une redirection. Ce qui part : la requête, et au choix une langue et une période, dans le corps d'un `POST` ; aucune donnée sur la personne ni sur le collègue IA. La syntaxe de SearXNG dans la requête (`!moteur`, `!!bang`, `:langue`) est désarmée : les moteurs restent ceux que l'exploitant garde dans son `settings.yml` (`keep_only`), et SearXNG leur transmet la requête. Au plus 60 recherches par minute et par processus serveur (à plusieurs réplicas, une limite commune devant SearXNG). Une adresse mal écrite, ou celle des métadonnées du cloud, refuse le démarrage. Les résultats arrivent au collègue IA comme contenu non fiable, nettoyés par la règle de tout ce que le modèle lit (voir [Les PDF joints](#les-pdf-joints), « Caractères invisibles »), et leurs adresses sans boucle locale, adresse privée, nom à un seul mot ni métadonnées du cloud (un nom interne à plusieurs mots ne se reconnaît pas) ; il lit les pages retenues avec son navigateur. Voir [Recherche sur le web public](../web-research.md). |
+| Recherche web par SearXNG | **Fermée par défaut.** Ouverte par `SEARXNG_URL`, l'adresse interne du SearXNG que le déploiement héberge. Le serveur n'appelle que cette adresse, suivie de `/search` : ni l'adresse enregistrée en base, ni une redirection. Ce qui part : la requête, et au choix une langue et une période, dans le corps d'un `POST` ; aucune donnée sur la personne ni sur le collègue IA. La syntaxe de SearXNG dans la requête (`!moteur`, `!!bang`, `:langue`) est désarmée : les moteurs restent ceux que l'exploitant garde dans son `settings.yml` (`keep_only`), et SearXNG leur transmet la requête. Elle part sans aucun caractère qu'un écran n'affiche pas : caractères de format, liants, sélecteurs de variante et autres ignorables par défaut d'Unicode compris (#381) ; une suite d'entre eux y porterait sinon, chez SearXNG et ses moteurs, un message que la personne ne voit pas dans la conversation. Au plus 60 recherches par minute et par processus serveur (à plusieurs réplicas, une limite commune devant SearXNG). Une adresse mal écrite, ou celle des métadonnées du cloud, refuse le démarrage. Les résultats arrivent au collègue IA comme contenu non fiable, nettoyés par la règle de tout ce que le modèle lit (voir [Les PDF joints](#les-pdf-joints), « Caractères invisibles »), et leurs adresses sans boucle locale, adresse privée, nom à un seul mot ni métadonnées du cloud (un nom interne à plusieurs mots ne se reconnaît pas) ; il lit les pages retenues avec son navigateur. Voir [Recherche sur le web public](../web-research.md). |
 | Barre d'adresse de l'écran Navigateur | Des mots qui ne sont pas une adresse deviennent une recherche dans le navigateur de la personne : sur le SearXNG du déploiement quand `SEARXNG_URL` est posée, sinon sur **Qwant** (France), jamais sur Google. Ce navigateur, sur un poste du cloud, ne sort que vers l'internet public et les adresses d'Escouade ; le nom de SearXNG, et les noms en dessous, sur son port seulement, s'y ajoutent quand elle est posée. La requête est alors dans l'adresse de la page de résultats : le journal d'accès de SearXNG doit être coupé. La barre du navigateur d'un collègue IA cherche toujours sur Qwant : SearXNG n'est servi qu'à la barre de la personne. SearXNG est refusé à un collègue IA sous toute politique réseau, par deux contrôles : sa navigation (adresse tapée ou lien suivi) refuse le nom de `SEARXNG_URL`, les noms en dessous et les noms internes qui commencent par le même mot (`searxng.<espace>.svc.cluster.local`), sans DNS ; le filtre réseau de son ordinateur refuse les mêmes noms et toute connexion dont une adresse résolue est celle de SearXNG, résolue par le poste à chaque connexion (`searxng.<espace>`, `*.nip.io`, *DNS rebinding* compris), même sous une règle de plage qui la contient ou sous `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (#112). Ce filtre voit tout ce qui sort du navigateur (redirection, image, script, formulaire, bouton, saisie compris) et les commandes du terminal qui passent par son proxy. Sa navigation refuse aussi un nom du réseau interne écrit tel quel (un seul mot comme `searxng`, `.local`, `.svc`, `.internal`, `.lan`, `.home.arpa`, `.localdomain`) sauf si une règle de domaine de sa politique le couvre. Derrière un proxy amont, qui se connecte après sa propre résolution, la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, sous `EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` : une commande du terminal, sans identité, et un collègue IA sans variable propre sortent par `EGRESS_PROXY_DEFAULT`, comme le navigateur de la personne, dont la barre n'ouvre alors plus SearXNG par ce proxy ; le Recorder n'y joint plus une Escouade à une adresse privée. Laisser ces adresses ouvertes au proxy les laisse joignables par lui à un collègue IA (voir [Recherche sur le web public](../web-research.md)). Reste ouverte une connexion directe du terminal (`curl --noproxy '*'`, socket brute), que le filtre ne voit pas : elle demande d'isoler l'ordinateur des collègues IA du réseau de SearXNG ou de leur retirer le terminal (`deny: intent == "run_command"`). Dans l'image tout-en-un, où l'ordinateur tourne dans le conteneur du serveur, sur le réseau de SearXNG, la voie retenue est le retrait du terminal, à poser avant `SEARXNG_URL` ; la configuration de déploiement de l'exploitant, hors de ce dépôt, le pose déjà. Voir [Recherche sur le web public](../web-research.md). |
 | Recherche web par Parallel, Exa ou Firecrawl | **Fermée par défaut.** Ces entrées du catalogue ne sont offertes (écran, ajout, édition personnelle au premier démarrage) que si l'exploitant les nomme dans `OPENBOT_WEB_RESEARCH_VENDORS`. Un connecteur de ces fournisseurs déjà présent dans la base (ajouté avant cette règle, ou par une édition personnelle) reste affiché, mais ses appels et la relecture de ses outils sont refusés tant que son fournisseur n'est pas nommé. Voir [Recherche sur le web public](../web-research.md). |
 | Appels aux modèles | Vers **Albert** (DINUM) ou vers l'instance que vous désignez dans `OPENAI_BASE_URL`. Aucun autre fournisseur n'est configuré. La liste des modèles (`/models`, au démarrage puis toutes les six heures, avec la clé) et la vérification du modèle au démarrage vont au même endpoint, **et seulement s'il est écrit**. **Limite connue** : avec une clé OpenAI posée (variable ou écran) et sans `OPENAI_BASE_URL`, les conversations, les titres, le choix du destinataire et le résumé d'un appel vocal partent encore vers `api.openai.com`, l'adresse par défaut de la bibliothèque. Le profil souverain écrit toujours `OPENAI_BASE_URL` ; le refus au démarrage est « À venir ». |
@@ -452,6 +452,24 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     une adresse de reconnexion silencieuse chez le fournisseur d'identité, avec son `state`. Un
     détail fait d'une adresse disparaît : le message garde le statut et la phrase d'Escouade. Une
     adresse de courriel n'est pas un champ d'adresse au sens de cette règle.
+  - **Une panne du réseau suit la même règle** (#381, point 7). Quand Microsoft 365, Google Drive,
+    Docs ou Fichiers (son API comme son stockage objet) ne répondent pas, le message dit `… could
+    not be reached`, suivi de ce qu'en dit le runtime : connexion refusée ou coupée, nom
+    introuvable, certificat refusé. Quand le téléchargement d'un fichier lève, depuis l'adresse
+    pré-signée de SharePoint (`read_file` de Microsoft 365) ou depuis la route du fichier chez
+    Fichiers, il dit `The file could not be downloaded`, suivi de même (revue de la PR 403). Ce
+    texte de Bun arrivait tel quel au modèle, à l'écran et au registre. Il passe désormais par
+    `messageDuReseau` (`server/src/plugins/markdown-link.ts`) : mis sur une ligne, sans caractère
+    invisible (`surUneLigne`), coupé à 300 caractères sans casser un caractère, puis échappé
+    (`markdownText`). S'il porte une adresse, lue comme dans le détail
+    d'une erreur de Docs (deux barres suivies d'un hôte, schéma, `www.`, même coupés par un
+    invisible ou une fin de ligne), il n'est pas recopié : le message s'arrête à `could not be
+    reached.` ou `could not be downloaded.` L'adresse pré-signée d'un dépôt dans Fichiers porte sa
+    signature, celle d'un téléchargement de SharePoint son `tempauth`. Un nom d'hôte seul
+    (`getaddrinfo ENOTFOUND <hôte>`) n'est pas une adresse au sens de cette règle : il reste, et
+    dit d'où vient la panne. Les messages mesurés sur Bun 1.4.3 (connexion refusée ou coupée, nom
+    introuvable, certificat auto-signé) ne portaient aucune adresse ; un test par connecteur
+    vérifie la règle sur des messages construits pour la piéger, et un par téléchargement.
   - **Les adresses nues ne sont plus des liens dans le résultat d'un outil** (#367, point 1).
     L'interface lit le Markdown étendu (GFM, Streamdown), qui fait un lien d'une adresse
     `https://…`, `www.…` ou d'un courriel écrits en clair, dans un nom comme dans un corps de
@@ -502,9 +520,20 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     - Appliquée deux fois, la règle ne change rien de plus : la reprise d'un appel validé, qui
       repasse par elle, écrit ce que la carte a montré.
 
+    **Une invitation et le titre d'un document Docs aussi, depuis #381** (point 8). Le modèle lit
+    le titre et le lieu d'un événement échappés (`list_events`), et peut les recopier dans une
+    invitation : Graph l'écrit en texte brut, et Outlook l'envoie aux invités dès sa création. Le
+    sujet, le lieu et le texte d'une invitation (`create_event`) perdent donc les mêmes barres
+    obliques, avant la carte, par la même règle (`sansEchappementMarkdown`). Le titre d'un document
+    Docs aussi : c'est du texte que Docs montre tel quel. Il est ensuite montré tel que Docs
+    l'écrira (`documentTitle`, revue de la PR 403) : une barre `/` ou `\` y devient un tiret
+    (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`), et les blancs sont resserrés. La carte
+    montre donc l'invitation telle que Graph la reçoit, et le titre tel que Docs l'écrit, au `.md`
+    près quand le document a un contenu (vérifié par des tests qui comparent la carte et ce que
+    reçoivent Graph et Docs).
+
     Un envoi (`send_mail`) n'en retire aucune : il part tel que le modèle l'a écrit et que la carte
-    le montre. Un document Docs non plus : son contenu est du Markdown, où `\[` se lit `[`, et son
-    titre est montré sur la carte.
+    le montre. Le contenu d'un document Docs non plus : c'est du Markdown, où `\[` se lit `[`.
   - **Ce qui reste.** Le corps d'un courriel, le texte d'un document ou d'un fichier ne sont pas
     échappés : ils restent du texte cité, dans l'enveloppe des contenus non fiables, avec leur
     Markdown. Les noms de dossiers de la messagerie ne le sont pas non plus : le modèle les rend en
@@ -574,7 +603,10 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   renommer, déplacer, partager ou supprimer un fichier. Chaque dépôt est soumis à la personne à chaque
   fois, sur une carte qui montre le nom et le contenu ; dans un dossier, elle nomme aussi le dossier
   et dit qui le voit, lus avec le jeton de la personne juste avant elle, et l'appel doit tenir en
-  entier sur la carte (`refusal: not_shown_whole` sinon). Un dossier illisible, ou où la personne ne
+  entier sur la carte (`refusal: not_shown_whole` sinon). Le nom du fichier part sans caractère de
+  contrôle, de format ni ignorable par défaut d'Unicode (#381) : un remplissage hangul y ferait un
+  nom qui s'affiche comme un autre, et une suite de sélecteurs de variante un message qu'aucun
+  écran ne montre, sur la carte comme dans Fichiers. Un dossier illisible, ou où la personne ne
   peut pas déposer, est refusé avant la carte (`refusal: before_approval_read`). Au premier niveau,
   Fichiers crée le fichier en accès restreint. Le contenu part au stockage objet sans le jeton, à une
   adresse pré-signée admise seulement sur `LASUITE_DRIVE_STORAGE_URL`, avec l'ACL `private` quand
@@ -596,7 +628,8 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 - **Lecture web après un contenu tiers** : une fois qu'une conversation a lu un courriel, une page ou
   un fichier reçu, toute action qui porte une adresse vers un site pas encore réellement lu dans
   cette conversation, ou une adresse qui porte plus de 64 caractères de chaîne de requête et de
-  fragment, ou une adresse ambiguë (identifiants, caractères inhabituels dans l'hôte), est soumise à
+  fragment, ou une adresse ambiguë (identifiants, caractères inhabituels dans l'hôte, dont tout
+  ignorable par défaut d'Unicode qu'un analyseur d'adresses efface, #381), est soumise à
   la personne à chaque fois, avec la même fermeture que l'invitation d'agenda. Une commande qui
   appelle un programme ou une bibliothèque réseau l'est aussi, quelle que soit l'adresse. La décision
   et sa raison sont inscrites au registre. Cela vaut pour la navigation du poste (y compris celle que
@@ -718,7 +751,17 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   quel, avec ses étiquettes, ses suites de sélecteurs de variante, ses forçages de direction et ses
   caractères de contrôle. Le nettoyage vient avant la coupe à 120 000 caractères : ce qui part ne
   compte pas dans ce plafond, et la note de coupe dit ce que le modèle lit (vérifié par
-  `server/tests/attachment-parts.test.ts`).
+  `server/tests/attachment-parts.test.ts`). **Depuis #381, ce texte arrive aussi dans l'enveloppe
+  des contenus non fiables**, comme celui d'un PDF (`<untrusted_data source="text attachment">`).
+  C'est le fichier de la personne, mais il peut venir d'un tiers (un courriel enregistré, un
+  export, un fichier reçu), et une consigne écrite dedans ne doit pas se lire comme la sienne.
+  L'en-tête `Attached file "…"` reste devant l'enveloppe, la note de coupe après, et une balise de
+  fermeture glissée dans le fichier est neutralisée. Pour la règle de la lecture web, rien ne
+  change à son verdict : elle comptait déjà tout fichier joint comme contenu tiers, par l'en-tête
+  de sa part, et elle reconnaît aussi l'enveloppe ; chacun suffit seul (vérifié par
+  `server/tests/outside-content-web-read.test.ts`). Ce que cela coûte : le modèle traite le
+  fichier comme des données, comme un PDF. Une consigne que la personne veut voir suivie s'écrit
+  dans son message.
 - **Caractères invisibles** (#111). Le texte d'un PDF perd ses caractères de format invisibles
   (`\p{Cf}`) : étiquettes (U+E0000 à U+E007F), qui écrivent une consigne qu'aucun écran ne montre,
   marques, forçages et isolats de direction, qui font lire autre chose que ce qu'une personne voit,
@@ -727,11 +770,11 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   conditionnel et les liants (ZWJ, ZWNJ), dont certaines écritures ont besoin. Les demi-paires
   UTF-16 isolées deviennent U+FFFD avant ce retrait : retirer un caractère de format posé entre deux
   d'entre elles les recollerait sinon en une étiquette (vérifié par `server/tests/pdf-text.test.ts`,
-  sur un PDF construit pour cela). **Une seule règle** (#335) : le nom et, depuis #359, le texte
-  d'un fichier joint à une conversation, les résultats de SearXNG, les noms et le texte d'un fichier
-  de Fichiers, de OneDrive
-  ou de SharePoint, et ce que lit la messagerie sont nettoyés par la même fonction (`cleanText`),
-  dans le même ordre. Avant #335, trois règles vivaient à part (le nom d'une pièce jointe à une
+  sur un PDF construit pour cela). **Une seule règle** (#335) : le nom d'un fichier joint à une
+  conversation (et, depuis #359, le texte d'un fichier texte joint ; celui d'un PDF l'était déjà),
+  les résultats de SearXNG, les noms et le texte d'un fichier de Fichiers, de OneDrive ou de
+  SharePoint, et ce que lit la messagerie sont nettoyés par la même fonction (`cleanText`), dans
+  le même ordre. Avant #335, trois règles vivaient à part (le nom d'une pièce jointe à une
   conversation, SearXNG, les noms de Fichiers) : elles retiraient les caractères de format sans
   rendre d'abord le texte bien formé, si bien que deux demi-paires autour de l'un d'eux s'y
   recollaient en étiquette, et elles retiraient aussi les liants (une famille d'emoji, trois
@@ -744,8 +787,10 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   `server/tests/messagerie.integration.test.ts`). Le début d'un message que garde `summarize_mail`
   est coupé sans laisser de demi-paire.
 - **Ignorables par défaut** (#359). Unicode nomme « ignorables par défaut »
-  (`\p{Default_Ignorable_Code_Point}`) les points qu'un écran n'affiche pas. La plupart sont des
-  caractères de format, déjà retirés. Les autres partent aussi depuis #359 : le graphème de liaison
+  (`\p{Default_Ignorable_Code_Point}`) les points qu'un écran n'affiche pas. Seuls 138 des 4 174
+  sont des caractères de format (Unicode 17.0), déjà retirés hors le trait d'union conditionnel et
+  les liants. Les autres partent aussi depuis #359, sauf les sélecteurs de variante, qui ont leur
+  règle (plus bas) : le graphème de liaison
   (CGJ, U+034F), les remplissages hangul (U+115F, U+1160, U+3164, U+FFA0), les voyelles inhérentes
   khmères (U+17B4, U+17B5), les sélecteurs mongols (U+180B à U+180D, U+180F), et les points non
   attribués des plages réservées à l'invisible (U+2065, U+FFF0 à U+FFF8, U+E0000, U+E0002 à
@@ -757,7 +802,13 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   1.4.3 ; `server/tests/pdf-text.test.ts`). Ce qui se perd : la variante de glyphe qu'un sélecteur
   mongol choisit (la lettre reste), et le remplissage d'une syllabe en jamos anciens. Les caractères
   de format qu'Unicode ne dit pas ignorables (U+0600 à U+0605, U+FFF9 à U+FFFB…) partent comme
-  avant.
+  avant. **Depuis #381, la même propriété, sans ses exceptions**, sert là où rien d'invisible ne
+  doit passer : la requête envoyée à SearXNG et le nom d'un fichier déposé dans Fichiers (tous deux
+  sortent vers un tiers), et la règle de la lecture web, qui lit un hôte sans ce qu'un analyseur
+  d'adresses en efface. Bun 1.4.3 efface d'un hôte les remplissages hangul : avant,
+  `https://34<U+3164>05803781/` menait à 203.0.113.5 sans être lu comme une adresse ambiguë.
+  Chacune a son test sur tout Unicode (`server/tests/outside-content-idna.test.ts`,
+  `searxng.test.ts`, `lasuite-drive.test.ts`).
 - **Sélecteurs de variante** (#335). Ils sont invisibles eux aussi (U+FE00 à U+FE0F, U+E0100 à
   U+E01EF), et une suite de sélecteurs posée après un caractère peut porter un message entier, un
   octet par sélecteur (« emoji smuggling ») : une consigne qu'aucun écran ne montre. Le nettoyage
@@ -1236,6 +1287,16 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   SIRET de sa structure (`siret`) et son fournisseur d'identité (`idp_id`), tels que ProConnect les
   rend ; jamais l'id_token. Se déconnecter ferme aussi la session ProConnect (guide de
   l'administrateur, « Brancher ProConnect »).
+- **La phrase d'un échec d'outil s'écrit au registre, coupée entre deux caractères** (#381, point
+  3). La ligne `mcp.call_failed` garde au plus 400 caractères de la phrase qu'un connecteur ou un
+  serveur MCP rend en échouant (`failure`). La coupe se faisait en unités UTF-16 : un emoji à
+  cheval sur la 400e laissait une demi-paire, que Postgres refuse dans une colonne `jsonb`. La
+  ligne ne s'écrivait pas, une autre disait à sa place la plainte de la base, et le modèle lisait
+  que l'outil n'avait pas pu être appelé ; quand l'appel levait, l'erreur de la base remplaçait
+  celle du fournisseur, et aucune ligne ne restait (mesuré sur la base de test). La phrase est
+  désormais rendue bien formée (une demi-paire isolée devient U+FFFD), puis coupée avant un
+  caractère qu'elle casserait (vérifié contre Postgres par
+  `server/tests/plugin-store.integration.test.ts`).
 - Le registre est en ajout seul dans la base : une contrainte empêche de modifier ou supprimer une
   ligne.
 - Export JSON ou CSV depuis **Admin → Audit**, avec les filtres de la liste.

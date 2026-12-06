@@ -20,12 +20,14 @@ import { appsPage } from "../edition";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
 import {
   brouillonSansEchappement,
+  champsSansEchappement,
   citationMarkdown,
   markdownAutolink,
   markdownLine,
   markdownLinkDestination,
   markdownLinkText,
   markdownText,
+  reseauDit,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
@@ -473,7 +475,7 @@ async function graph(
       message:
         error instanceof Error && error.name === "TimeoutError"
           ? "Microsoft 365 did not answer in time."
-          : `Microsoft 365 could not be reached: ${error instanceof Error ? error.message : String(error)}`,
+          : `Microsoft 365 could not be reached${reseauDit(error)}`,
     };
   }
   if (response.status >= 300 && response.status < 400) {
@@ -848,14 +850,26 @@ type DriveHit = {
  * `markdown-link.ts`). Les arguments rendus remplacent ceux du modèle pour la carte, la règle et
  * l'écriture (`calls.ts`) : la personne valide le brouillon tel qu'il s'écrira, barres retirées.
  * Aucune lecture chez Graph : la connexion n'est jamais ouverte.
+ *
+ * Escouade (#381, point 8) : de même pour le sujet, le lieu et le texte d'une invitation
+ * (`create_event`). Graph les écrit en texte brut (`contentType: "Text"` pour le texte), et Outlook
+ * envoie l'invitation dès sa création : un sujet recopié de `list_events` ou de `read_mail`
+ * (`Point \[EXT\] R\&D`) partait chez les invités avec ses barres obliques. Comme `send_mail` de la
+ * messagerie, l'invitation part telle que la carte la montre ; la différence est que la carte montre
+ * désormais le texte sans les barres que l'échappement avait posées, et c'est ce texte que Graph
+ * reçoit. Ce qu'un champ perd est celui d'un brouillon (`sansEchappementMarkdown`).
  */
 export async function readBeforeApproval(
   toolName: string,
   args: Record<string, unknown>,
 ): Promise<{ args: Record<string, unknown> } | null> {
-  if (toolName !== "create_draft") return null;
-  const brouillon = brouillonSansEchappement(args);
-  return brouillon ? { args: brouillon } : null;
+  const ecrits =
+    toolName === "create_draft"
+      ? brouillonSansEchappement(args)
+      : toolName === "create_event"
+        ? champsSansEchappement(args, ["subject", "location", "body"])
+        : null;
+  return ecrits ? { args: ecrits } : null;
 }
 
 export async function callTool(
@@ -1371,10 +1385,10 @@ export async function callTool(
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
       } catch (error) {
+        // Escouade (#381, point 7, revue de la PR 403) : le message du runtime, sur une ligne,
+        // borné, échappé, sans adresse (`reseauDit`). L'adresse pré-signée porte son `tempauth`.
         return {
-          ...failure(
-            `The file could not be downloaded: ${error instanceof Error ? error.message : String(error)}`,
-          ),
+          ...failure(`The file could not be downloaded${reseauDit(error)}`),
           identifiers,
         };
       }
