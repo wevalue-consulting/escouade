@@ -12,7 +12,7 @@ import {
 import { ImapFlow } from "imapflow";
 import { MailParser } from "mailparser";
 import MailComposer from "nodemailer/lib/mail-composer";
-import { encryptSecret } from "../src/credentials";
+import { credentialPlace, encryptSecret } from "../src/credentials";
 import {
   callTool,
   lectureOccupee,
@@ -135,7 +135,8 @@ beforeAll(async () => {
       }
     } as ImapFlow["list"],
   );
-  const chiffre = async (motDePasse: string) =>
+  // Escouade (#357) : chacun chiffré pour sa ligne du coffre, « bon » et « faux ».
+  const chiffre = async (ligne: string, motDePasse: string) =>
     encryptSecret(
       CLE,
       JSON.stringify({
@@ -143,9 +144,10 @@ beforeAll(async () => {
         motDePasse,
         adresse: IDENTIFIANT,
       }),
+      credentialPlace(ligne),
     );
-  const bon = await chiffre(MOT_DE_PASSE);
-  const faux = await chiffre("pas-le-bon-mot-de-passe");
+  const bon = await chiffre("bon", MOT_DE_PASSE);
+  const faux = await chiffre("faux", "pas-le-bon-mot-de-passe");
   installerCoffreMessagerie({
     encryptionKey: CLE,
     store: {

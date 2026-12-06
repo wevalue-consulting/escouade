@@ -710,7 +710,7 @@ export function createBotBrowser(deps: BotBrowserRouteDeps): BotBrowser {
     const minted = await connections.mintCode(
       actor.id,
       BOT_BROWSER_VIA,
-      await deps.recorder.sealOrganizationSession(asker.cookie),
+      await deps.recorder.sealOrganizationSession(asker.cookie, actor.id),
     );
     if (!minted) {
       // The same refusal, and the same row, as the connect-code route's (recorder/routes.ts).

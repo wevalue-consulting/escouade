@@ -3,7 +3,11 @@ import { randomInt, randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull, like, or } from "drizzle-orm";
 import { Hono } from "hono";
 import type { AppVariables } from "../src/auth/guards";
-import { createCredentialStore, decryptSecret } from "../src/credentials";
+import {
+  createCredentialStore,
+  credentialPlace,
+  decryptSecret,
+} from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { credentials, identityLinks } from "../src/db/schema";
 import { githubCallbackRoutes } from "../src/identity/github-callback";
@@ -163,7 +167,11 @@ test("a first connection links the account and stores a live token", async () =>
     revokedAt: null,
   });
   const tokens = JSON.parse(
-    await decryptSecret(encryptionKey, stored?.encryptedValue ?? ""),
+    await decryptSecret(
+      encryptionKey,
+      stored?.encryptedValue ?? "",
+      credentialPlace(link?.credentialId ?? ""),
+    ),
   );
   expect(tokens.accessToken).toBe("gho_first");
 });
@@ -186,7 +194,11 @@ test("connecting again replaces the credential and revokes the previous one", as
   const current = await credentialById(link?.credentialId);
   expect(current?.revokedAt).toBeNull();
   const tokens = JSON.parse(
-    await decryptSecret(encryptionKey, current?.encryptedValue ?? ""),
+    await decryptSecret(
+      encryptionKey,
+      current?.encryptedValue ?? "",
+      credentialPlace(link?.credentialId ?? ""),
+    ),
   );
   expect(tokens.accessToken).toBe("gho_two");
   expect((await credentialById(firstCredentialId))?.revokedAt).not.toBeNull();
@@ -225,7 +237,11 @@ test("a reconnect whose link write fails leaves the existing link and its token 
   const kept = await credentialById(before?.credentialId);
   expect(kept?.revokedAt).toBeNull();
   const tokens = JSON.parse(
-    await decryptSecret(encryptionKey, kept?.encryptedValue ?? ""),
+    await decryptSecret(
+      encryptionKey,
+      kept?.encryptedValue ?? "",
+      credentialPlace(before?.credentialId ?? ""),
+    ),
   );
   expect(tokens.accessToken).toBe("gho_kept");
   const live = (await credentialsUnder(prefix)).filter(

@@ -34,12 +34,46 @@
  * compris), et toute écriture suivante de la ligne la rechiffre, comme une configuration restée en
  * clair : le verrou que pose chaque connexion suffit. Sans migration. Une enveloppe écrasée qui n'a
  * pas cette forme est illisible (voir `openValue`).
+ *
+ * Escouade (#357) : chaque configuration a sa place, la ligne de son fournisseur (`providerId`) et
+ * sa colonne (`ssoConfigPlace`). Une enveloppe de version 2 recopiée dans la ligne d'un autre
+ * fournisseur, dans l'autre colonne, ou venue d'une autre table du même `KEY_ENCRYPTION_KEY` (un
+ * jeton du coffre, par exemple) ne se déchiffre plus : la configuration est illisible, et rien de
+ * déchiffré n'arrive au plugin ni à son journal. Une enveloppe de version 1, sans place, se lit,
+ * si ce qu'elle contient a la forme d'une configuration. Cette version écrit encore la version 1
+ * (`ENVELOPE_WRITE_VERSION`) ; quand la suivante écrira la 2, une configuration de version 1 sera
+ * rechiffrée pour sa place à la prochaine écriture de la ligne : le verrou de la connexion suivante.
  */
-import { decryptSecret, encryptSecret } from "../credentials";
+import {
+  currentEnvelopeWriteVersion,
+  decryptSecret,
+  type EnvelopePlace,
+  encryptSecret,
+} from "../credentials";
 
 /** The model and fields this touches. Named once so nothing drifts. */
 const SSO_MODEL = "ssoProvider";
 const ENCRYPTED_FIELDS = ["oidcConfig", "samlConfig"] as const;
+type EncryptedField = (typeof ENCRYPTED_FIELDS)[number];
+
+/** Escouade (#357) : la colonne de chaque champ, telle que la base la nomme. */
+const COLUMNS: Record<EncryptedField, string> = {
+  oidcConfig: "oidc_config",
+  samlConfig: "saml_config",
+};
+
+/**
+ * Escouade (#357) : la place d'une configuration, le fournisseur et la colonne.
+ *
+ * `providerId` plutôt que `id` : c'est lui que le plugin nomme dans toutes ses écritures, il est
+ * unique, et aucune route ne le change. L'`id` n'est pas toujours dans ce qu'écrit le plugin.
+ */
+export function ssoConfigPlace(
+  field: EncryptedField,
+  providerId: string,
+): EnvelopePlace {
+  return { table: "sso_providers", field: COLUMNS[field], row: [providerId] };
+}
 
 /**
  * The narrow slice of the adapter this wraps.
@@ -83,10 +117,16 @@ type Transaction = (
  *   contournait.
  */
 type Stored =
-  | { kind: "sealed"; envelope: string }
+  | { kind: "sealed"; envelope: string; version: 1 | 2 }
   | { kind: "overwritten"; envelope: string; written: Rowish }
+  | { kind: "overwritten-bound" }
   | { kind: "plain" };
 
+/**
+ * Escouade (#357) : une enveloppe liée à sa place (version 2) n'a jamais été écrasée par l'ancien
+ * chemin, qui date d'avant elle. Des champs en clair à côté d'elle ne viennent pas de lui : la ligne
+ * est illisible (`overwritten-bound`).
+ */
 function classify(value: string): Stored {
   let parsed: unknown;
   try {
@@ -99,16 +139,32 @@ function classify(value: string): Stored {
   }
   const { version, iv, ciphertext, ...written } = parsed as Rowish;
   if (
-    version !== 1 ||
+    (version !== 1 && version !== 2) ||
     typeof iv !== "string" ||
     typeof ciphertext !== "string"
   ) {
     return { kind: "plain" };
   }
   const envelope = JSON.stringify({ version, iv, ciphertext });
-  return Object.keys(written).length === 0
-    ? { kind: "sealed", envelope }
+  if (Object.keys(written).length === 0) {
+    return { kind: "sealed", envelope, version };
+  }
+  return version === 2
+    ? { kind: "overwritten-bound" }
     : { kind: "overwritten", envelope, written };
+}
+
+/**
+ * Escouade (#357) : une enveloppe déjà au format que ce code écrit, ou plus récent, reste telle
+ * quelle, à l'écriture comme au verrou. Tant que la version d'écriture vaut 1 (voir
+ * `ENVELOPE_WRITE_VERSION`), c'est toute enveloppe : rien ne passe de la version 1 à la 2, et un
+ * adaptateur enveloppé deux fois ne chiffre pas une seconde fois celle que l'autre vient d'écrire.
+ * Avec la version d'écriture à 2, une enveloppe de version 1 est rechiffrée pour sa place.
+ */
+function keptAsWritten(stored: Stored): boolean {
+  return (
+    stored.kind === "sealed" && stored.version >= currentEnvelopeWriteVersion()
+  );
 }
 
 /**
@@ -118,12 +174,18 @@ function classify(value: string): Stored {
 type Unreadable =
   | "decrypt-failed"
   | "not-a-config"
+  | "no-place"
   | "overwritten-without-own-secret"
-  | "overwritten-saml";
+  | "overwritten-saml"
+  | "overwritten-bound";
 
 const UNREADABLE_NOTES: Record<Unreadable, string> = {
   "decrypt-failed":
-    "The stored identity provider config cannot be read with this KEY_ENCRYPTION_KEY.",
+    "The stored identity provider config cannot be read here: it was encrypted with another KEY_ENCRYPTION_KEY, or for another provider or column.",
+  "no-place":
+    "The row does not say which provider it belongs to, and a config is only read for its own provider.",
+  "overwritten-bound":
+    "Plaintext fields were written beside an envelope bound to its place, which nothing in this deployment writes.",
   "not-a-config":
     "The stored envelope does not hold an identity provider config.",
   "overwritten-without-own-secret":
@@ -171,8 +233,9 @@ function unreadable(
  * avant d'écrire). Elle se lit alors comme la mise à jour voulue : l'ancienne configuration,
  * déchiffrée, sous les champs écrits en clair, son secret compris. Le secret déchiffré est donc
  * toujours remplacé : une enveloppe posée par une écriture directe en base, avec des adresses en
- * clair à côté, ne peut pas l'envoyer ailleurs (l'enveloppe n'est liée ni à la ligne ni au champ).
- * Toute autre enveloppe écrasée est illisible.
+ * clair à côté, ne peut pas l'envoyer ailleurs (une enveloppe d'avant #357, la seule que l'ancien
+ * chemin ait pu écraser, n'est liée ni à la ligne ni au champ). Toute autre enveloppe écrasée est
+ * illisible.
  *
  * Deux champs restent tels que l'ancien chemin les a écrits : `pkce` (vrai s'il n'était pas dans la
  * mise à jour) et `issuer` (celui de la ligne, qui peut différer au caractère près de celui de la
@@ -180,12 +243,15 @@ function unreadable(
  */
 async function openValue(
   key: string,
-  field: string,
+  field: EncryptedField,
   value: string,
   providerId: unknown,
 ): Promise<string | null> {
   const stored = classify(value);
   if (stored.kind === "plain") return value;
+  if (stored.kind === "overwritten-bound") {
+    return unreadable(field, providerId, "overwritten-bound");
+  }
   if (stored.kind === "overwritten") {
     if (field !== "oidcConfig") {
       return unreadable(field, providerId, "overwritten-saml");
@@ -195,42 +261,119 @@ async function openValue(
       return unreadable(field, providerId, "overwritten-without-own-secret");
     }
   }
+  // Escouade (#357) : sans fournisseur, pas de place, et rien ne se déchiffre hors de sa place.
+  if (typeof providerId !== "string" || !providerId) {
+    return unreadable(field, providerId, "no-place");
+  }
   let clear: string;
   try {
-    clear = await decryptSecret(key, stored.envelope);
+    clear = await decryptSecret(
+      key,
+      stored.envelope,
+      ssoConfigPlace(field, providerId),
+    );
   } catch (error) {
     return unreadable(field, providerId, "decrypt-failed", error);
   }
-  if (stored.kind === "sealed") return clear;
+  /*
+   * Escouade (#357) : ce qui se déchiffre n'arrive au plugin que s'il a la forme d'une configuration
+   * (un objet JSON, et pour OIDC un `clientId`). Une enveloppe d'avant #357 se lit sans place : celle
+   * d'un jeton du coffre, recopiée ici, se déchiffre encore, et le plugin citerait son texte dans son
+   * journal en échouant à le lire (`safeJsonParse`, « Failed to parse JSON »).
+   */
   let config: unknown;
   try {
     config = JSON.parse(clear);
   } catch (error) {
     return unreadable(field, providerId, "not-a-config", error);
   }
-  if (!config || typeof config !== "object" || Array.isArray(config)) {
+  if (
+    !config ||
+    typeof config !== "object" ||
+    Array.isArray(config) ||
+    (field === "oidcConfig" && typeof (config as Rowish).clientId !== "string")
+  ) {
     return unreadable(field, providerId, "not-a-config");
   }
+  if (stored.kind === "sealed") return clear;
   return JSON.stringify({ ...(config as Rowish), ...stored.written });
 }
 
+/** Escouade (#357) : une écriture nomme-t-elle une configuration ? */
+function namesConfig(row: Rowish | undefined): boolean {
+  return ENCRYPTED_FIELDS.some((field) => {
+    const value = row?.[field];
+    return typeof value === "string" && value !== "";
+  });
+}
+
+/**
+ * Escouade (#357) : la configuration écrite, chiffrée pour sa place.
+ *
+ * Une enveloppe déjà au format écrit est gardée telle quelle (`keptAsWritten`) : un adaptateur
+ * enveloppé deux fois ne la chiffre pas une seconde fois. Tout le reste est chiffré comme une
+ * configuration ; avec la version d'écriture à 2, une enveloppe d'avant #357 comprise : arrivée par
+ * une écriture, elle n'a pas de place, et rien ne dit qu'elle est celle de cette ligne. Sans
+ * fournisseur, l'écriture est refusée plutôt que posée sans place.
+ */
 async function encryptFields(
   key: string,
   row: Rowish | undefined,
+  providerId: string | null,
 ): Promise<Rowish | undefined> {
   if (!row) return row;
   const next = { ...row };
   for (const field of ENCRYPTED_FIELDS) {
     const value = next[field];
-    if (
-      typeof value === "string" &&
-      value &&
-      classify(value).kind !== "sealed"
-    ) {
-      next[field] = await encryptSecret(key, value);
+    if (typeof value !== "string" || !value) continue;
+    const stored = classify(value);
+    if (keptAsWritten(stored)) continue;
+    if (!providerId) {
+      throw new Error(
+        "An identity provider config is only written for a named provider (#357): this write does not say which one.",
+      );
     }
+    next[field] = await encryptSecret(
+      key,
+      value,
+      ssoConfigPlace(field, providerId),
+    );
   }
   return next;
+}
+
+/**
+ * Escouade (#357) : le fournisseur que vise une mise à jour, pour chiffrer sa configuration à sa
+ * place. Le plugin le nomme toujours dans `where` (`providerId`) ; à défaut, la ligne est lue.
+ */
+async function providerIdOfUpdate(
+  inner: RowishAdapter,
+  data: Rowish,
+  update: Rowish | undefined,
+): Promise<string | null> {
+  if (typeof update?.providerId === "string" && update.providerId) {
+    return update.providerId;
+  }
+  const where = Array.isArray(data.where) ? (data.where as Rowish[]) : [];
+  // Une condition en « ou » peut viser plusieurs lignes : une enveloppe n'a qu'une place.
+  if (where.some((clause) => clause?.connector === "OR")) return null;
+  for (const clause of where) {
+    if (
+      clause?.field === "providerId" &&
+      (clause.operator === undefined || clause.operator === "eq") &&
+      typeof clause.value === "string" &&
+      clause.value
+    ) {
+      return clause.value;
+    }
+  }
+  const row = (await inner.findOne?.({
+    model: data.model,
+    where: data.where,
+  })) as Rowish | null | undefined;
+  return typeof row?.providerId === "string" && row.providerId
+    ? row.providerId
+    : null;
 }
 
 async function decryptFields<T>(key: string, row: T): Promise<T> {
@@ -251,6 +394,10 @@ async function decryptFields<T>(key: string, row: T): Promise<T> {
  * clair, ou écrasée. C'est ainsi qu'une installation en service se rechiffre sans migration, dès la
  * première connexion par ce fournisseur. Rien ne change pour une configuration déjà chiffrée, ni
  * pour une que cette clé ne sait pas lire.
+ *
+ * Escouade (#357) : avec la version d'écriture à 2, de même pour une configuration chiffrée avant
+ * #357 (version 1, sans place) : elle est rechiffrée pour sa place. Tant que la version d'écriture
+ * vaut 1, elle reste telle quelle, lisible par la version précédente (`keptAsWritten`).
  */
 async function sealLeftovers(
   inner: RowishAdapter,
@@ -268,10 +415,16 @@ async function sealLeftovers(
     if (update && field in update) continue;
     const value = current[field];
     if (typeof value !== "string" || !value) continue;
-    if (classify(value).kind === "sealed") continue;
+    const stored = classify(value);
+    if (keptAsWritten(stored)) continue;
+    if (typeof current.providerId !== "string" || !current.providerId) continue;
     const clear = await openValue(key, field, value, current.providerId);
     if (clear === null) continue;
-    leftovers[field] = await encryptSecret(key, clear);
+    leftovers[field] = await encryptSecret(
+      key,
+      clear,
+      ssoConfigPlace(field, current.providerId),
+    );
   }
   if (Object.keys(leftovers).length === 0) return row;
   const resealed = await inner.update?.({
@@ -321,9 +474,14 @@ function wrapAdapter<T extends AdapterLike>(
 
     create: async (data: Rowish) => {
       if (!isSsoModel(data)) return inner.create?.(data);
+      const row = data.data as Rowish | undefined;
       const result = await inner.create?.({
         ...data,
-        data: await encryptFields(encryptionKey, data.data as Rowish),
+        data: await encryptFields(
+          encryptionKey,
+          row,
+          typeof row?.providerId === "string" ? row.providerId : null,
+        ),
       });
       // Returned to the caller in the clear: the register route answers with what it stored, and the
       // encryption is about the column rather than about the request.
@@ -335,7 +493,13 @@ function wrapAdapter<T extends AdapterLike>(
       const update = data.update as Rowish | undefined;
       const result = await inner.update?.({
         ...data,
-        update: await encryptFields(encryptionKey, update),
+        update: await encryptFields(
+          encryptionKey,
+          update,
+          namesConfig(update)
+            ? await providerIdOfUpdate(inner, data, update)
+            : null,
+        ),
       });
       return decryptFields(
         encryptionKey,
@@ -361,10 +525,18 @@ function wrapAdapter<T extends AdapterLike>(
   if (inner.updateMany) {
     (wrapped as unknown as RowishAdapter).updateMany = async (data: Rowish) => {
       if (!isSsoModel(data)) return inner.updateMany?.(data);
-      return inner.updateMany?.({
-        ...data,
-        update: await encryptFields(encryptionKey, data.update as Rowish),
-      });
+      const update = data.update as Rowish | undefined;
+      /*
+       * Escouade (#357) : une enveloppe a une place, une ligne ; une écriture de plusieurs lignes ne
+       * peut pas poser la même partout. Le plugin n'en fait pas : refusée plutôt qu'écrite en clair
+       * ou sans place.
+       */
+      if (namesConfig(update)) {
+        throw new Error(
+          "An identity provider config is written one provider at a time (#357), never by updateMany.",
+        );
+      }
+      return inner.updateMany?.(data);
     };
   }
 

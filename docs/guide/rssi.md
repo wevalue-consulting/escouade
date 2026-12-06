@@ -52,7 +52,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Messages vers Slack, Teams, SMS | **Fermés par défaut.** Slack et Teams passent par OpenTag (`OPENTAG_SHARED_SECRET`, `OPENTAG_URL`), les SMS par Twilio (`TWILIO_*`). |
 | Export du registre vers un SIEM | **Fermé par défaut.** Vers le collecteur nommé dans `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` ou `OTEL_EXPORTER_OTLP_ENDPOINT`. |
 | Collègues IA à une adresse externe | **Sur décision d'un administrateur.** Seul un administrateur crée, duplique, repointe ou essaie un collègue IA dont l'agent est à une adresse externe : toute adresse que le déploiement ne fait pas tourner lui-même, y compris un hôte privé nommé dans `AGENT_ENDPOINT_ALLOWED_HOSTS`. Ses conversations y partent, pour chaque personne à qui il le partage. Le serveur refuse toute autre personne, en français, et inscrit le refus au registre (`bot.external_endpoint_refused`). Au lancement, un collègue IA externe ne part que si son propriétaire est administrateur **à ce moment**, ou s'il vient du paquet de l'exploitant ; sinon il est refusé à chaque lancement, et chaque tentative est inscrite (`attempted: "run"`). Le registre garde l'adresse sans identifiants ni chaîne de requête, pour un refus comme pour une création ou une modification (`bot.created`, `bot.updated`). En mode mono-utilisateur (`OPENBOT_SINGLE_USER`), la seule personne est administrateur. Aucune variable ne rouvre ce flux aux autres personnes. Règle : `server/src/agents/external-endpoint.ts` ; tests : `server/tests/external-bots.integration.test.ts`. |
-| Fournisseurs d'identité SAML ou OIDC enregistrés | **Sur décision d'un administrateur** (routes `/api/auth/sso/*`, réservées aux administrateurs) : le serveur échange alors avec le fournisseur enregistré à chaque connexion par lui. Rien n'est enregistré par défaut. Leur configuration, secret client compris, est chiffrée en base par `KEY_ENCRYPTION_KEY` (voir [Les jetons de connexion et la déconnexion](#les-jetons-de-connexion-et-la-déconnexion)). |
+| Fournisseurs d'identité SAML ou OIDC enregistrés | **Sur décision d'un administrateur** (routes `/api/auth/sso/*`, réservées aux administrateurs) : le serveur échange alors avec le fournisseur enregistré à chaque connexion par lui. Rien n'est enregistré par défaut. Leur configuration, secret client compris, est chiffrée en base par `KEY_ENCRYPTION_KEY`, et pourra être liée à sa ligne et sa colonne à partir de la version qui suit #357 (voir [Les jetons de connexion et la déconnexion](#les-jetons-de-connexion-et-la-déconnexion) et [Les valeurs chiffrées et leur place](#les-valeurs-chiffrées-et-leur-place)). |
 | Navigation des collègues IA | Les navigateurs des postes sortent selon la politique réseau du déploiement (voir `docs/configuration.md`, « Flux sortants des postes »), sous les règles d'action et l'audit. Sous la politique par défaut (« tout autoriser »), un collègue IA ne joint que l'internet public, la ligne du navigateur de la personne dans le nuage : le filtre de son poste résout chaque nom, refuse un nom dont une seule adresse est privée ou réservée (`172.18.0.4.nip.io`, *DNS rebinding*), et, en direct, se connecte à l'adresse vérifiée ; une redirection ou une ressource de la page passe par le même filtre. Derrière un proxy amont (`EGRESS_PROXY_*`), c'est lui qui se connecte, au nom, après sa propre résolution : un nom qui répond une adresse publique au poste et une adresse interne au proxy passe le filtre, et la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, `EGRESS_PROXY_DEFAULT` compris (le terminal et un collègue IA sans variable propre y sortent). Au filtre, seuls `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (développement local, refusé en production) et, pendant un enregistrement, les adresses d'Escouade sur leur port rouvrent une adresse privée ; une liste d'autorisation admet les plages privées que l'administrateur y écrit (#112). Le filtre ne voit pas une connexion directe du terminal (`curl --noproxy '*'`, socket brute, boucle locale du poste). |
 
 ## Ce qu'un collègue IA peut faire
@@ -1053,6 +1053,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   de l'autre compte.
 - Les prises de contrôle par un agent sont inscrites (`computer.control_taken`,
   `computer.control_released`).
+- Un fournisseur d'identité enregistré, mis à jour ou retiré est inscrit
+  (`identity_provider.registered`, `identity_provider.updated`, `identity_provider.removed`), avec
+  l'administrateur et l'identifiant du fournisseur. Une mise à jour porte les noms des champs
+  qu'elle envoie (`domain`, `oidcConfig.clientSecret`…), jamais leur valeur (#357). Un champ renvoyé
+  à l'identique y figure aussi : la ligne dit ce que l'administrateur a soumis, pas ce qui a changé.
 - Chaque connexion par ProConnect est inscrite (`session.signed_in`) avec l'adresse de l'agent, le
   SIRET de sa structure (`siret`) et son fournisseur d'identité (`idp_id`), tels que ProConnect les
   rend ; jamais l'id_token. Se déconnecter ferme aussi la session ProConnect (guide de
@@ -1079,7 +1084,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   dans la table `sso_providers` : la colonne `oidc_config` porte le secret client, `saml_config` le
   certificat du fournisseur et, s'il y en a une, la clé privée du service. Les deux sont chiffrées
   par `KEY_ENCRYPTION_KEY` (AES-GCM), comme les autres secrets du coffre, et non par
-  `BETTER_AUTH_SECRET`. Le serveur ne les déchiffre qu'au moment de s'en servir.
+  `BETTER_AUTH_SECRET`. Le serveur ne les déchiffre qu'au moment de s'en servir. Une enveloppe du
+  nouveau format (version 2, écrite à partir de la version qui suit #357) ne se lit que dans la ligne
+  de son fournisseur et sa colonne (voir [Les valeurs chiffrées et leur
+  place](#les-valeurs-chiffrées-et-leur-place)).
   - Avant #345, les routes du plugin SSO qui passent par une transaction de Better Auth contournaient
     ce chiffrement : la mise à jour d'un fournisseur (`/api/auth/sso/update-provider`), sa suppression,
     et le retour d'une connexion par lui. La connexion par un fournisseur OIDC enregistré échouait
@@ -1107,7 +1115,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     nouveau, comme après un changement de clé (plus bas).
   - Pour vérifier qu'il n'en reste aucune sans afficher de secret, lister les clés de chaque colonne.
     Chaque ligne doit montrer exactement `{ciphertext,iv,version}`, ou rien pour le protocole que le
-    fournisseur n'utilise pas. Une valeur qui n'est pas du JSON est signalée sans être recopiée
+    fournisseur n'utilise pas. La version de ces enveloppes se compte par la requête de [Les valeurs
+    chiffrées et leur place](#les-valeurs-chiffrées-et-leur-place). Une valeur qui n'est pas du JSON est signalée sans être recopiée
     (`IS JSON`, Postgres 16 ou plus ; Escouade est livrée avec Postgres 17).
 
     ```sql
@@ -1202,6 +1211,118 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     extension ou une politique), l'application va à sa page de connexion : la session d'Escouade est
     fermée, celle de ProConnect reste ouverte.
 
+## Les valeurs chiffrées et leur place
+
+**La règle** (#357) : une valeur chiffrée par `KEY_ENCRYPTION_KEY` au nouveau format (`"version": 2`)
+ne se lit qu'à la place où elle a été chiffrée. La place (la table, le champ et ce qui désigne la
+ligne) entre dans le calcul d'AES-GCM comme données associées, sans être écrite dans l'enveloppe :
+le serveur la redonne depuis la ligne qu'il lit. Une enveloppe de version 2 recopiée dans une autre
+ligne, un autre champ ou une autre table ne se déchiffre plus, même sous la bonne clé. Avant #357,
+quelqu'un qui pouvait écrire en base (injection SQL, identifiant de base fuité, sauvegarde
+restaurée) sans connaître la clé pouvait y faire déchiffrer un secret ailleurs que là où il avait
+été chiffré. Par exemple, l'enveloppe d'un jeton du coffre posée dans la configuration d'un
+fournisseur SSO : une simple demande de connexion par ce fournisseur la faisait déchiffrer, et le
+journal du plugin SSO en citait le texte.
+
+**Déploiement en deux temps.** L'image d'avant #357 ne lit pas la version 2. Cette version lit les
+deux formats et écrit encore l'ancien (`"version": 1`, sans place) : ce qu'elle écrit, l'image
+précédente le lit, et y revenir est sûr, sans restaurer de sauvegarde. La version suivante écrira
+la version 2 (`ENVELOPE_WRITE_VERSION`, `server/src/credentials.ts`), livrée seule. À partir
+d'elle, on ne revient pas plus loin que cette version-ci sans restaurer une sauvegarde. Tant que la
+version 1 s'écrit, la règle ne protège que des enveloppes de version 2, qu'une installation n'a pas
+encore : la protection commence avec la version suivante. Ce qui reste ouvert d'ici là est dit
+plus bas.
+
+| Ce qui est chiffré | Où | Sa place |
+|---|---|---|
+| Le coffre : clés de modèle, clés des agents externes, jetons et clients OAuth des connecteurs, jetons GitHub, secrets des déclencheurs et des liaisons GitHub (webhooks), accès à la messagerie | `credentials.encrypted_value` | l'id de la ligne, tiré avant l'écriture. Une rotation écrit une nouvelle ligne, chiffrée pour son propre id : l'enveloppe d'une ligne révoquée, recopiée dans la ligne vivante de la même clé, est refusée. |
+| La configuration d'un fournisseur SSO (secret client, clé privée SAML) | `sso_providers.oidc_config`, `saml_config` | l'identifiant du fournisseur (`provider_id`) et la colonne |
+| Les mots de passe enregistrés | `saved_logins.encrypted_password` | la personne, le site et l'identifiant : la clé unique de la ligne. Enregistrer de nouveau le même identifiant réécrit la ligne en gardant son id, que le serveur ne connaît pas avant l'écriture. |
+| La session d'organisation que garde un Recorder (mode organisation) | `recorder_connect_codes.organization_session`, puis `recorder_connections.organization_session` | la personne : la valeur passe du code à la connexion qu'il ouvre, pour la même personne |
+| Les valeurs scellées qui voyagent dans une adresse (état d'une liaison GitHub ou d'une connexion OAuth) | aucune ligne | leur usage, déjà séparé par une clé dérivée de son étiquette |
+
+Ne sont pas des enveloppes, et rien ne s'y déchiffre : les signatures tirées de la même clé
+(assertions des exécutions et des relais, Web Bot Auth) et l'empreinte des identifiants de la
+télémétrie produit. Ne relèvent pas de `KEY_ENCRYPTION_KEY` : les jetons d'accès, de
+rafraîchissement et l'id_token des comptes (`accounts`), chiffrés par Better Auth sous
+`BETTER_AUTH_SECRET` (voir [Les jetons de connexion et la
+déconnexion](#les-jetons-de-connexion-et-la-déconnexion)). Leur format ne lie pas un jeton à son
+compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'est hors de #357.
+
+- **Les installations en service.** Les enveloppes de version 1, écrites avant #357 et encore par
+  cette version, n'ont pas de place. Elles se lisent toujours, sans migration. Cette version n'en
+  réécrit aucune en version 2. À partir de la version suivante, chaque valeur sera réécrite liée à
+  sa place à sa prochaine écriture :
+  - une configuration SSO, au verrou que pose la connexion suivante par ce fournisseur, ou à
+    `/api/auth/sso/update-provider` ;
+  - une valeur du coffre, à sa prochaine rotation : nouvelle clé posée par l'administrateur,
+    reconnexion d'une personne, jeton que le fournisseur fait tourner ;
+  - un mot de passe, quand la personne l'enregistre de nouveau ;
+  - une session d'organisation, à la prochaine connexion du Recorder.
+  Une valeur qu'on ne réécrit jamais, une clé de modèle posée une fois par exemple, reste à
+  l'ancien format.
+- **Ce que la lecture de l'ancien format laisse ouvert.** Tant qu'elle existe, une enveloppe de
+  version 1, encore en base, tirée d'une ancienne sauvegarde ou écrite par cette version, se recopie
+  ailleurs et s'y déchiffre, comme avant #357. Hors SSO, rien ne la garde : le jeton d'un connecteur
+  à l'ancien format, recopié dans la ligne vivante d'une autre clé du coffre, s'y lit. La seule garde
+  ajoutée est du côté SSO : ce qui se déchiffre n'arrive au plugin que s'il a la forme d'une
+  configuration (un objet JSON, et pour OIDC un `clientId`). Un jeton d'accès ou une clé de modèle
+  recopiés dans `oidc_config` ne sont donc ni rendus au plugin ni cités par son journal. Deux valeurs
+  passent cette garde, parce qu'elles ont la forme qu'elle exige :
+  - la configuration OIDC d'un autre fournisseur, qui se lit comme celle de ce fournisseur ;
+  - **le client OAuth d'un connecteur** (`mcp_oauth_client`), rangé dans le coffre sous la forme
+    `{"clientId": …, "clientSecret": …}`. Recopié dans `oidc_config`, la connexion part vers le
+    fournisseur de la ligne avec le `client_id` du connecteur, et au retour le serveur envoie le
+    secret de ce client au point de jetons de ce fournisseur.
+  La garde ne peut pas les distinguer d'une configuration : elle ne voit que leur forme. Ce n'est
+  pas une régression, rien ne gardait cette porte avant #357, et elle ne se ferme qu'avec la version
+  2, à partir de la version suivante. Une enveloppe de version 2 dont on réécrit la version en 1 ne
+  se lit pas : son étiquette a été calculée avec sa place.
+- **Quand retirer cette lecture.** Quand plus aucune enveloppe de version 1 ne reste, et dans cet
+  ordre, une version après l'autre :
+  1. **Cette version** lit les deux formats et écrit la version 1. Revenir à l'image précédente est
+     sûr.
+  2. **La version suivante** écrit la version 2, livrée seule. Sauvegarde de la base juste avant de
+     la déployer : à partir d'elle, on ne revient pas plus loin que cette version-ci sans la
+     restaurer. Chaque valeur passe en version 2 à sa prochaine écriture.
+  3. **Un passage rechiffre les valeurs restées en version 1**, avec la clé : un script, puisque SQL
+     ne sait pas chiffrer sans elle. C'est une PR à part, à faire après la PR 240, qui tient
+     aujourd'hui le tour des migrations.
+  4. **La requête ci-dessous rend 0 enveloppe de version 1 partout**, et l'exploitant accepte
+     qu'une sauvegarde antérieure ne se restaure plus sans repasser le script.
+  5. **Une dernière PR retire la lecture de la version 1** (la branche `version === 1` de
+     `decryptSecret`, `server/src/credentials.ts`).
+- **Ce que dit le journal.** Une configuration SSO que le serveur ne lit pas à sa place est laissée
+  de côté : la connexion par ce fournisseur échoue. La ligne de journal ne cite rien de déchiffré :
+  `sso-config-decrypt-failed`, avec l'identifiant du fournisseur et une raison, `decrypt-failed`
+  (enveloppe d'une autre place, ou clé changée), `not-a-config`, `overwritten-bound` ou `no-place`
+  (une ligne lue sans le fournisseur qu'elle désigne). Une valeur du coffre, un mot de passe ou une
+  session de version 2 déplacés font échouer l'appel qui s'en servait, sans la valeur. Le mot de
+  passe n'est pas tapé, et rien ne part chez l'organisation. L'échec n'est pas inscrit au registre
+  comme un refus, et la connexion du Recorder n'est pas fermée, comme après un changement de clé.
+- **Compter les enveloppes de chaque format, sans afficher de valeur.** La requête ne rend que des
+  comptes et des versions. Une valeur qui n'est pas du JSON est comptée sans être recopiée (`IS
+  JSON`, Postgres 16 ou plus).
+
+  ```sql
+  with valeurs(place, valeur) as (
+    select 'credentials.encrypted_value', encrypted_value from credentials where revoked_at is null
+    union all select 'sso_providers.oidc_config', oidc_config from sso_providers
+    union all select 'sso_providers.saml_config', saml_config from sso_providers
+    union all select 'saved_logins.encrypted_password', encrypted_password from saved_logins
+    union all select 'recorder_connections.organization_session', organization_session
+      from recorder_connections where revoked_at is null
+  )
+  select place,
+    case when valeur is null then '(vide)'
+      when valeur is not json object then '(pas une enveloppe)'
+      when valeur::jsonb ->> 'version' = '1' then 'version 1, sans place'
+      when valeur::jsonb ->> 'version' = '2' then 'version 2, liée à sa place'
+      else '(en clair, ou autre)' end as format,
+    count(*)
+  from valeurs group by 1, 2 order by 1, 2;
+  ```
+
 ## Ce qu'il faut vérifier soi-même
 
 - Les règles d'action du déploiement (**Administration → Règles d'action**) : partir de `dry-run`, lire le registre,
@@ -1221,7 +1342,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   n'est plus demandée à `api.openai.com`, mais les conversations y partiraient.
 - Les connecteurs déjà présents (**Administration → Connecteurs**) : un connecteur de recherche web
   dont le fournisseur n'est pas nommé est inerte ; le retirer s'il n'est pas voulu.
-- Les fournisseurs d'identité SAML ou OIDC enregistrés.
+- Les fournisseurs d'identité SAML ou OIDC enregistrés, et leurs mises à jour au registre
+  (`identity_provider.registered`, `identity_provider.updated`, `identity_provider.removed`).
+- Les enveloppes encore à l'ancien format, sans place : la requête de [Les valeurs chiffrées et leur
+  place](#les-valeurs-chiffrées-et-leur-place).
 - Les collègues IA dont l'agent est à une adresse externe : chacun doit appartenir à un
   administrateur. Ceux qu'une autre personne a créés avant cette règle, ou qu'un import a écrits
   directement en base, restent en base mais **sont refusés à chaque lancement** : la personne lit

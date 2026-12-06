@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import type { AuditEventInput } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import { seal } from "../src/auth/signed-value";
-import { decryptSecret } from "../src/credentials";
+import { credentialPlace, decryptSecret } from "../src/credentials";
 import { githubCallbackRoutes } from "../src/identity/github-callback";
 import { sealGithubState } from "../src/identity/github-oauth";
 import { IdentityConflictError } from "../src/identity/types";
@@ -155,6 +155,7 @@ describe("GitHub sign-in callback", () => {
 
     expect(harness.created).toHaveLength(1);
     const stored = harness.created[0] as {
+      id: string;
       kind: string;
       provider: string;
       keyId: string;
@@ -167,16 +168,22 @@ describe("GitHub sign-in callback", () => {
       metadata: { login: "dana" },
     });
     expect(stored.keyId).toMatch(/^person:42:[0-9a-f-]{36}$/);
-    expect(JSON.parse(await decryptSecret(key, stored.encryptedValue))).toEqual(
-      {
-        accessToken: "gho_secret",
-        refreshToken: "ghr_secret",
-        expiresAt: "2026-01-01T08:00:00.000Z",
-        refreshTokenExpiresAt: new Date(
-          now.getTime() + 15897600 * 1000,
-        ).toISOString(),
-      },
-    );
+    expect(
+      JSON.parse(
+        await decryptSecret(
+          key,
+          stored.encryptedValue,
+          credentialPlace(stored.id),
+        ),
+      ),
+    ).toEqual({
+      accessToken: "gho_secret",
+      refreshToken: "ghr_secret",
+      expiresAt: "2026-01-01T08:00:00.000Z",
+      refreshTokenExpiresAt: new Date(
+        now.getTime() + 15897600 * 1000,
+      ).toISOString(),
+    });
 
     expect(harness.linked).toEqual([
       [

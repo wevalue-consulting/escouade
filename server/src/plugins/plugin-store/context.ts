@@ -11,9 +11,11 @@ import {
 import {
   type CredentialExecutor,
   CredentialUnusableError,
+  credentialPlace,
   decryptCredentialForUse,
   decryptSecret,
   encryptSecret,
+  sealCredential,
 } from "../../credentials";
 import type { Database } from "../../db/client";
 import {
@@ -1156,6 +1158,7 @@ export function createStoreContext(options: PluginStoreOptions) {
           const refreshToken = await decryptSecret(
             encryptionKey,
             locked.encryptedValue,
+            credentialPlace(current.credentialId),
           );
 
           presented = current.credentialId;
@@ -1346,7 +1349,7 @@ export function createStoreContext(options: PluginStoreOptions) {
       metadata: { server: input.serverId, scope: input.scope },
       // Encrypted before the transaction opens: it is arithmetic, and it has no business happening
       // while a pooled connection is held open behind row locks.
-      encryptedValue: await encryptSecret(encryptionKey, input.refreshToken),
+      ...(await sealCredential(encryptionKey, input.refreshToken)),
     };
 
     const swapped = await database.transaction(async (transaction) => {
@@ -1390,16 +1393,21 @@ export function createStoreContext(options: PluginStoreOptions) {
 
       return {
         replaced: live !== null,
-        previousEnvelope: previous?.encryptedValue ?? null,
+        // Escouade (#357) : l'enveloppe et la ligne d'où elle a été lue, qui est sa place.
+        previous:
+          live && previous
+            ? { id: live.id, envelope: previous.encryptedValue }
+            : null,
       };
     });
 
     let previousRefreshToken: string | null = null;
-    if (swapped.previousEnvelope !== null) {
+    if (swapped.previous !== null) {
       try {
         previousRefreshToken = await decryptSecret(
           encryptionKey,
-          swapped.previousEnvelope,
+          swapped.previous.envelope,
+          credentialPlace(swapped.previous.id),
         );
       } catch {
         // Une enveloppe qui ne s'ouvre pas : rien à révoquer, et le registre le dira (`unreadable`).
@@ -1477,7 +1485,11 @@ export function createStoreContext(options: PluginStoreOptions) {
   ): Promise<void> {
     await credentials.updateSecret(
       input.credentialId,
-      await encryptSecret(encryptionKey, input.refreshToken),
+      await encryptSecret(
+        encryptionKey,
+        input.refreshToken,
+        credentialPlace(input.credentialId),
+      ),
       executor,
     );
   }
@@ -1588,7 +1600,11 @@ export function createStoreContext(options: PluginStoreOptions) {
 
       // A decryption fault does not mean the vendor forgot this client. Re-registering would replace
       // the live client for every replica, including those that can still decrypt it.
-      const plaintext = await decryptSecret(encryptionKey, held.encryptedValue);
+      const plaintext = await decryptSecret(
+        encryptionKey,
+        held.encryptedValue,
+        credentialPlace(server.credentialId),
+      );
       return clientFromStoredJson(plaintext);
     });
   }
@@ -1611,10 +1627,7 @@ export function createStoreContext(options: PluginStoreOptions) {
     const value = {
       ...key,
       metadata: { server: input.serverId, clientId: input.client.clientId },
-      encryptedValue: await encryptSecret(
-        encryptionKey,
-        JSON.stringify(input.client),
-      ),
+      ...(await sealCredential(encryptionKey, JSON.stringify(input.client))),
     };
 
     const live = await credentials.findLiveByKey(key, transaction);

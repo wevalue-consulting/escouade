@@ -7,7 +7,11 @@ import {
   organizationCookieExpiresAt,
 } from "../auth/organization";
 import type { DeploymentConfig } from "../config";
-import { decryptSecret, encryptSecret } from "../credentials";
+import {
+  decryptSecret,
+  type EnvelopePlace,
+  encryptSecret,
+} from "../credentials";
 import type { Database } from "../db/client";
 import { users } from "../db/schema";
 import type { PeopleStore } from "../people/store";
@@ -36,6 +40,22 @@ export type RecorderExtensionDeps = Omit<
   /** Ends a person's Recorders when their sign-in here ends (recorder/sign-out.ts): what every such path calls. */
   signOut: SignOutRecorders;
 };
+
+/**
+ * Escouade (#357) : la place de la session d'organisation scellée, la personne à qui elle appartient.
+ *
+ * Pas une ligne : la valeur passe du code de connexion (`recorder_connect_codes`) à la connexion
+ * qu'il ouvre (`recorder_connections`), recopiée telle quelle, et la personne est la même aux deux
+ * bouts. Scellée pour une personne, elle ne s'ouvre pas sur la connexion d'une autre ; une autre
+ * valeur chiffrée posée dans cette colonne ne s'ouvre pas non plus.
+ */
+export function organizationSessionPlace(userId: string): EnvelopePlace {
+  return {
+    table: "recorder",
+    field: "organization_session",
+    row: [userId],
+  };
+}
 
 /** The value of one cookie in a Cookie header, or undefined. */
 function cookieValue(header: string, name: string): string | undefined {
@@ -115,7 +135,12 @@ export function createRecorderExtension(deps: {
       ? {
           kind: "organization",
           session: (cookie) => organizationAuth.verifySessionQuietly(cookie),
-          unseal: (value) => decryptSecret(config.keyEncryptionKey, value),
+          unseal: (value, userId) =>
+            decryptSecret(
+              config.keyEncryptionKey,
+              value,
+              organizationSessionPlace(userId),
+            ),
         }
       : {
           kind: "better-auth",
@@ -154,13 +179,17 @@ export function createRecorderExtension(deps: {
   // Sealed with when the cookie itself expires, which the connection made from it keeps and ends at.
   const sealOrganizationSession: RecorderExtensionDeps["sealOrganizationSession"] =
     organizationAuth
-      ? async (cookieHeader) => {
+      ? async (cookieHeader, userId) => {
           const value = cookieHeader
             ? cookieValue(cookieHeader, ORGANIZATION_SESSION_COOKIE)
             : undefined;
           return value
             ? {
-                sealed: await encryptSecret(config.keyEncryptionKey, value),
+                sealed: await encryptSecret(
+                  config.keyEncryptionKey,
+                  value,
+                  organizationSessionPlace(userId),
+                ),
                 expiresAt: organizationCookieExpiresAt(value),
               }
             : null;

@@ -2,7 +2,16 @@
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
 import { decryptOAuthToken, setTokenUtil } from "better-auth/oauth2";
-import { sealIdToken, type TokenContext } from "../src/auth/id-token";
+import {
+  encryptSsoConfig,
+  ssoConfigPlace,
+} from "../src/auth/encrypt-sso-config";
+import {
+  decryptIdTokensOnRead,
+  sealIdToken,
+  type TokenContext,
+} from "../src/auth/id-token";
+import { encryptSecret } from "../src/credentials";
 
 /**
  * Escouade (#345, point 2) : un id_token n'est jamais chiffré deux fois.
@@ -51,5 +60,88 @@ describe("sealIdToken : jamais chiffré deux fois (#345)", () => {
   test("une écriture sans id_token est laissée telle quelle", async () => {
     expect(await sealIdToken({ idToken: null }, untouched)).toBeUndefined();
     expect(await sealIdToken({}, untouched)).toBeUndefined();
+  });
+});
+
+/**
+ * Escouade (#357, point 5 de l'issue) : un id_token lu dans une transaction est rendu en clair.
+ *
+ * `runWithTransaction` range comme adaptateur courant celui que la transaction passe à son rappel,
+ * et ce qui lit les comptes par lui (`getCurrentAdapter`) lisait l'id_token chiffré : le rappel
+ * recevait l'adaptateur sans la lecture en clair, comme pour la configuration SSO avant #345.
+ */
+describe("decryptIdTokensOnRead : la transaction aussi (#357)", () => {
+  type Row = Record<string, unknown>;
+  type Data = { model: string };
+
+  type MemoryAdapter = {
+    create: (data: { data: Row }) => Promise<Row>;
+    update: (data: { update: Row }) => Promise<Row>;
+    findOne: (data: Data) => Promise<Row | null>;
+    findMany: (data: Data) => Promise<Row[]>;
+    transaction: <R>(
+      callback: (transactionAdapter: MemoryAdapter) => Promise<R>,
+    ) => Promise<R>;
+  };
+
+  /** Un adaptateur qui garde une ligne par modèle ; sa transaction passe l'adaptateur lui-même. */
+  function memoryAdapter(rows: Record<string, Row>): MemoryAdapter {
+    const adapter: MemoryAdapter = {
+      create: async (data: { data: Row }) => data.data,
+      update: async (data: { update: Row }) => data.update,
+      findOne: async (data: Data) =>
+        rows[data.model] ? { ...rows[data.model] } : null,
+      findMany: async (data: Data) =>
+        rows[data.model] ? [{ ...rows[data.model] }] : [],
+      transaction: async (callback) => callback(adapter),
+    };
+    return adapter;
+  }
+
+  test("un id_token lu dans une transaction est rendu en clair", async () => {
+    const inner = memoryAdapter({
+      account: { id: "compte-1", idToken: await setTokenUtil(JWT, context) },
+    });
+    const wrapped = decryptIdTokensOnRead(
+      () => inner,
+      async () => context,
+    )({});
+
+    const [one, many] = await wrapped.transaction(async (trx) => [
+      (await trx.findOne({ model: "account" })) as Row,
+      (await trx.findMany({ model: "account" })) as Row[],
+    ]);
+
+    expect(one?.idToken).toBe(JWT);
+    expect((many as Row[])[0]?.idToken).toBe(JWT);
+  });
+
+  test("composé autour d'encryptSsoConfig comme dans auth/index.ts, l'adaptateur de la transaction a les deux lectures", async () => {
+    const KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    const config = JSON.stringify({ clientId: "c", clientSecret: "s-357" });
+    const inner = memoryAdapter({
+      account: { id: "compte-1", idToken: await setTokenUtil(JWT, context) },
+      ssoProvider: {
+        id: "ligne-1",
+        providerId: "acme",
+        oidcConfig: await encryptSecret(
+          KEY,
+          config,
+          ssoConfigPlace("oidcConfig", "acme"),
+        ),
+      },
+    });
+    const wrapped = decryptIdTokensOnRead(
+      encryptSsoConfig(() => inner, KEY),
+      async () => context,
+    )({});
+
+    const [account, provider] = await wrapped.transaction(async (trx) => [
+      (await trx.findOne({ model: "account" })) as Row,
+      (await trx.findOne({ model: "ssoProvider" })) as Row,
+    ]);
+
+    expect(account?.idToken).toBe(JWT);
+    expect(provider?.oidcConfig).toBe(config);
   });
 });

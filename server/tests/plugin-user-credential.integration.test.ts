@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { createAuditStore } from "../src/audit";
 import type { ActionPolicy } from "../src/computer/policy";
-import { encryptSecret } from "../src/credentials";
+import { sealCredential } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import {
   agents,
@@ -193,10 +193,7 @@ async function registerClient() {
       provider: serverId,
       keyId: "oauth-client",
       metadata: { clientId: CLIENT.clientId },
-      encryptedValue: await encryptSecret(
-        ENCRYPTION_KEY,
-        JSON.stringify(CLIENT),
-      ),
+      ...(await sealCredential(ENCRYPTION_KEY, JSON.stringify(CLIENT))),
     })
     .returning({ id: credentials.id });
   if (!credential) throw new Error("client was not stored");
@@ -217,7 +214,7 @@ async function connect(userId: string, refreshToken: string) {
       provider: serverId,
       keyId: userId,
       metadata: {},
-      encryptedValue: await encryptSecret(ENCRYPTION_KEY, refreshToken),
+      ...(await sealCredential(ENCRYPTION_KEY, refreshToken)),
     })
     .returning({ id: credentials.id });
   if (!credential) throw new Error("credential was not stored");

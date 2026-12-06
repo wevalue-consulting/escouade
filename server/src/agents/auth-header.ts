@@ -2,8 +2,9 @@ import {
   type CredentialExecutor,
   type CredentialSecretReader,
   type CredentialStore,
+  credentialPlace,
   decryptSecret,
-  encryptSecret,
+  sealCredential,
 } from "../credentials";
 
 /**
@@ -86,7 +87,8 @@ export async function storeAgentAuth(input: {
     // The header name is metadata precisely because it is not a secret; keeping it here makes the
     // vault row self-describing for later audit.
     metadata: { header: input.header },
-    encryptedValue: await encryptSecret(input.encryptionKey, input.value),
+    // Escouade (#357) : chiffrée pour la ligne qu'elle va occuper, son id tiré d'avance.
+    ...(await sealCredential(input.encryptionKey, input.value)),
   };
 
   // A live previous credential is rotated, so the agent never holds two. Any
@@ -182,6 +184,7 @@ export async function agentAuthHeaders(input: {
     [input.auth.header]: await decryptSecret(
       input.encryptionKey,
       stored.encryptedValue,
+      credentialPlace(input.auth.credentialId),
     ),
   };
 }

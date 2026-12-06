@@ -69,7 +69,10 @@ import {
 } from "../src/db/schema/recorder";
 import { startHttpServer } from "../src/http-server";
 import { createRecorderConnectionStore } from "../src/recorder/connections";
-import { createRecorderExtension } from "../src/recorder/wiring";
+import {
+  createRecorderExtension,
+  organizationSessionPlace,
+} from "../src/recorder/wiring";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { SESSION_LIFETIME_MS, testEnvironment } from "./support/environment";
 
@@ -3038,6 +3041,7 @@ describe("organization mode", () => {
       await decryptSecret(
         org.config.keyEncryptionKey,
         row?.organizationSession as string,
+        organizationSessionPlace(row?.userId ?? ""),
       ),
     ).toBe(cookie.slice(cookie.indexOf("=") + 1));
 

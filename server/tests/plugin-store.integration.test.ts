@@ -17,8 +17,9 @@ import type { ActionPolicy } from "../src/computer/policy";
 import {
   type CredentialStoreValue,
   createCredentialStore,
+  credentialPlace,
   decryptSecret,
-  encryptSecret,
+  sealCredential,
 } from "../src/credentials";
 import { createDatabase, type Database } from "../src/db/client";
 import {
@@ -67,6 +68,7 @@ import {
 import { grantedTools, REFUSAL_MARKER } from "../src/plugins/tools";
 import fileActions from "./fixtures/composio-file-actions.json";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { legacyEnvelope } from "./support/enveloppe-v1";
 
 /**
  * The two questions a tool call has to pass, and the row each answer leaves behind.
@@ -1396,10 +1398,7 @@ describe("refresh token rotation", () => {
         provider: rotationServerId,
         keyId: "oauth-client",
         metadata: { clientId: CLIENT.clientId },
-        encryptedValue: await encryptSecret(
-          ROTATION_KEY,
-          JSON.stringify(CLIENT),
-        ),
+        ...(await sealCredential(ROTATION_KEY, JSON.stringify(CLIENT))),
       })
       .returning({ id: credentials.id });
     if (!credential) throw new Error("client was not stored");
@@ -1677,7 +1676,11 @@ describe("refresh token rotation", () => {
     expect(live.map((row) => row.id)).toEqual([before]);
     // And the row that stayed is the one the vendor rotated to, not the one it replaced.
     expect(
-      await decryptSecret(ROTATION_KEY, live[0]?.encryptedValue ?? ""),
+      await decryptSecret(
+        ROTATION_KEY,
+        live[0]?.encryptedValue ?? "",
+        credentialPlace(live[0]?.id ?? ""),
+      ),
     ).toBe("rt-2");
 
     // And nothing claims the person connected an account again. Rotation is the vendor's plumbing,
@@ -1848,7 +1851,11 @@ describe("refresh token rotation", () => {
       (row) => row.revokedAt === null,
     );
     expect(
-      await decryptSecret(ROTATION_KEY, live[0]?.encryptedValue ?? ""),
+      await decryptSecret(
+        ROTATION_KEY,
+        live[0]?.encryptedValue ?? "",
+        credentialPlace(live[0]?.id ?? ""),
+      ),
     ).toBe("rt-3");
   });
 
@@ -1900,10 +1907,7 @@ describe("refresh token rotation", () => {
           // (kind, provider, key_id) and the row this leaves behind is never revoked.
           keyId: `oauth-client-unreadable-${randomUUID().slice(0, 8)}`,
           metadata: {},
-          encryptedValue: await encryptSecret(
-            ROTATION_KEY,
-            UNREADABLE_PLAINTEXT,
-          ),
+          ...(await sealCredential(ROTATION_KEY, UNREADABLE_PLAINTEXT)),
         })
         .returning({ id: credentials.id });
       if (!credential) throw new Error("unreadable client was not stored");
@@ -2480,10 +2484,7 @@ describe("a dynamic client the vendor has evicted", () => {
         provider: dynamicServerId,
         keyId: `oauth-client-${dynamicServerId}`,
         metadata: { clientId: client.clientId },
-        encryptedValue: await encryptSecret(
-          DYNAMIC_KEY,
-          JSON.stringify(client),
-        ),
+        ...(await sealCredential(DYNAMIC_KEY, JSON.stringify(client))),
         createdAt: registeredAt,
       })
       .returning({ id: credentials.id });
@@ -3844,7 +3845,7 @@ describe("a dynamic client the vendor has evicted", () => {
           provider: dynamicServerId,
           keyId: `oauth-client-${dynamicServerId}`,
           metadata: {},
-          encryptedValue: await encryptSecret(DYNAMIC_KEY, plaintext),
+          ...(await sealCredential(DYNAMIC_KEY, plaintext)),
           createdAt: new Date(Date.now() - 60 * 60 * 1000),
         })
         .returning({ id: credentials.id });
@@ -4058,7 +4059,8 @@ describe("a custom server may only be pointed at its own kind of credential", ()
   }
 
   beforeAll(async () => {
-    const encrypted = await encryptSecret(
+    // Jamais lue : une enveloppe quelconque, à l'ancien format qui se lit partout.
+    const encrypted = await legacyEnvelope(
       `${"A".repeat(43)}=`,
       "not-read-here",
     );

@@ -4,8 +4,8 @@ import { and, desc, eq } from "drizzle-orm";
 import { createAuditStore } from "../src/audit";
 import {
   createCredentialStore,
-  encryptSecret,
   rotateCredential,
+  sealCredential,
 } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { auditEvents, credentials } from "../src/db/schema";
@@ -57,7 +57,7 @@ async function liveCredential(keyId: string, secret: string) {
     provider: "openai",
     keyId,
     metadata: {},
-    encryptedValue: await encryptSecret(ENCRYPTION_KEY, secret),
+    ...(await sealCredential(ENCRYPTION_KEY, secret)),
   });
   created.push(credential.id);
   return credential;

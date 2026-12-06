@@ -33,9 +33,11 @@ export type RecorderRouteDeps = {
   onRevoked?: (userId: string, connection: RecorderConnection) => Promise<void>;
   /** The name falls back to the email, never empty. */
   user: (userId: string) => Promise<RecorderUser | null>;
-  /** The request's organization session cookie, sealed, with when that cookie expires. Null outside organization mode. */
+  /** The request's organization session cookie, sealed, with when that cookie expires. Null outside organization mode.
+   * Escouade (#357) : scellé pour la personne dont c'est la session, et lisible pour elle seule. */
   sealOrganizationSession: (
     cookieHeader: string | undefined,
+    userId: string,
   ) => Promise<SealedOrganizationSession | null>;
   auditStore?: AuditStore;
 };
@@ -98,6 +100,7 @@ export function createRecorderRoutes(deps: RecorderRouteDeps) {
       }
       const sealed = await deps.sealOrganizationSession(
         context.req.header("cookie"),
+        context.var.actor.id,
       );
       const minted = await deps.connections.mintCode(
         context.var.actor.id,

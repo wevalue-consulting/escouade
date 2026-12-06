@@ -3,8 +3,9 @@ import { and, eq } from "drizzle-orm";
 import {
   type CredentialSecretReader,
   type CredentialStore,
+  credentialPlace,
   decryptSecret,
-  encryptSecret,
+  sealCredential,
 } from "../credentials";
 import type { Database } from "../db/client";
 import { responsibilitySourceBindings } from "../db/schema/responsibilities";
@@ -47,18 +48,16 @@ export function createResponsibilityBindingStore(
           "Supply a webhook secret of 1–4096 characters.",
         );
       const id = randomUUID();
-      const encryptedValue = await encryptSecret(
-        vault.encryptionKey,
-        input.secret,
-      );
+      // Escouade (#357) : chiffrée pour la ligne du coffre qu'elle va occuper, son id tiré d'avance.
+      const sealed = await sealCredential(vault.encryptionKey, input.secret);
       return database.transaction(async (transaction) => {
         const credential = await vault.store.create(
           {
+            ...sealed,
             kind: "connector",
             provider: "github-webhook",
             keyId: id,
             metadata: { ownerUserId },
-            encryptedValue,
           },
           transaction,
         );
@@ -110,6 +109,7 @@ export function createResponsibilityBindingStore(
         secret: await decryptSecret(
           vault.encryptionKey,
           credential.encryptedValue,
+          credentialPlace(binding.credentialId),
         ),
       };
     },

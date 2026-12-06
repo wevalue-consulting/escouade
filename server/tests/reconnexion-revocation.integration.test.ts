@@ -9,7 +9,12 @@ import {
   createAuditReader,
   createAuditStore,
 } from "../src/audit";
-import { createCredentialStore, decryptSecret } from "../src/credentials";
+import {
+  createCredentialStore,
+  credentialPlace,
+  decryptSecret,
+  writeEnvelopesAsVersionForTests,
+} from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import {
   auditEvents,
@@ -151,7 +156,7 @@ async function rowsOf(userId: string, eventType: string) {
 /** Le jeton que la connexion de cette personne présente aujourd'hui. */
 async function liveTokenOf(userId: string, serverId: string) {
   const [row] = await database
-    .select({ encryptedValue: credentials.encryptedValue })
+    .select({ id: credentials.id, encryptedValue: credentials.encryptedValue })
     .from(credentials)
     .where(
       and(
@@ -161,7 +166,10 @@ async function liveTokenOf(userId: string, serverId: string) {
         isNull(credentials.revokedAt),
       ),
     );
-  return row ? decryptSecret(ENCRYPTION_KEY, row.encryptedValue) : null;
+  // Escouade (#357) : lue à sa place, la ligne d'où elle vient.
+  return row
+    ? decryptSecret(ENCRYPTION_KEY, row.encryptedValue, credentialPlace(row.id))
+    : null;
 }
 
 beforeAll(async () => {
@@ -539,5 +547,85 @@ describe("#354, arbitrage du pilote : « Sans suite » ne montre que ce qui est 
     expect(await inView(olga, "lasuite-docs")).toEqual([
       "mcp.replaced_grant_left_live",
     ]);
+  });
+});
+
+/**
+ * Escouade (#357) : la révocation lit l'enveloppe de l'ancien jeton à sa place, la ligne d'où elle
+ * vient, et non celle du nouveau. Prouvé en version 2, celle que la version suivante écrira
+ * (ENVELOPE_WRITE_VERSION) : la version d'écriture passe à 2 le temps de ce bloc.
+ */
+describe("Escouade (#357) : en version 2, l'ancien jeton se lit à sa ligne", () => {
+  let restore = () => {};
+  beforeAll(() => {
+    restore = writeEnvelopesAsVersionForTests(2);
+  });
+  afterAll(() => restore());
+
+  /** L'enveloppe du jeton vivant de cette personne pour Docs, telle que la base la garde. */
+  async function liveEnvelopeOf(userId: string) {
+    const [row] = await database
+      .select({ encryptedValue: credentials.encryptedValue })
+      .from(credentials)
+      .where(
+        and(
+          eq(credentials.kind, "mcp_user_token"),
+          eq(credentials.provider, "lasuite-docs"),
+          eq(credentials.keyId, userId),
+          isNull(credentials.revokedAt),
+        ),
+      );
+    return row?.encryptedValue ?? "";
+  }
+
+  test("l'ancien jeton, chiffré pour sa ligne, est lu et révoqué", async () => {
+    const hugo = await person();
+    const before = keycloakToken("session-hugo-a", "1");
+    const now = keycloakToken("session-hugo-b", "2");
+    await connect("lasuite-docs", hugo, before);
+    expect(JSON.parse(await liveEnvelopeOf(hugo)).version).toBe(2);
+
+    const requests = await sentDuring(() => connect("lasuite-docs", hugo, now));
+    expect(requests).toEqual([
+      {
+        url: IDP_REVOKE,
+        form: expect.objectContaining({
+          token: before,
+          token_type_hint: "refresh_token",
+        }),
+      },
+    ]);
+    expect(await liveTokenOf(hugo, "lasuite-docs")).toBe(now);
+  });
+
+  test("l'enveloppe du jeton d'une autre personne, recopiée dans la ligne de l'ancien jeton, n'est pas déchiffrée : rien n'est révoqué, et le registre le dit", async () => {
+    const ines = await person();
+    const autre = await person();
+    await connect("lasuite-docs", ines, keycloakToken("session-ines-a", "1"));
+    const theirs = keycloakToken("session-autre", "1");
+    await connect("lasuite-docs", autre, theirs);
+    // Une écriture directe en base, sans la clé : le jeton de l'autre personne dans la ligne d'ines.
+    await database
+      .update(credentials)
+      .set({ encryptedValue: await liveEnvelopeOf(autre) })
+      .where(
+        and(
+          eq(credentials.kind, "mcp_user_token"),
+          eq(credentials.provider, "lasuite-docs"),
+          eq(credentials.keyId, ines),
+          isNull(credentials.revokedAt),
+        ),
+      );
+
+    // Lu, il viendrait d'une autre session SSO, et serait révoqué : la connexion de l'autre tomberait.
+    expect(
+      await sentDuring(() =>
+        connect("lasuite-docs", ines, keycloakToken("session-ines-b", "2")),
+      ),
+    ).toEqual([]);
+    expect(await rowsOf(ines, "mcp.replaced_grant_left_live")).toEqual([
+      expect.objectContaining({ why: "unreadable" }),
+    ]);
+    expect(await liveTokenOf(autre, "lasuite-docs")).toBe(theirs);
   });
 });

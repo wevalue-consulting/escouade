@@ -1401,6 +1401,33 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Cinq tests, avec des remplaçants qui disent une version fixe, tiennent l'ordre du `PATH`, le
     seuil de 4.4, le délai, l'environnement de la sonde et le message d'erreur, sur un Mac comme
     sous Linux.
+- **Valeurs chiffrées : chaque enveloppe peut être liée à sa ligne et à son champ** (#357, suites
+  de la PR 351).
+  - **Un nouveau format d'enveloppe (`"version": 2`) ne se lit qu'à sa place.** La table, le champ
+    et la ligne entrent dans le calcul d'AES-GCM (données associées) : une enveloppe de version 2
+    recopiée en base dans une autre ligne, un autre champ ou une autre table ne se déchiffre plus.
+    Cela vaut pour le coffre (l'id de la ligne, tiré avant l'écriture), la configuration des
+    fournisseurs SSO (le fournisseur et la colonne), les mots de passe enregistrés (la personne, le
+    site et l'identifiant), la session d'organisation d'un Recorder (la personne) et les valeurs
+    scellées (leur usage).
+  - **À savoir : déploiement en deux temps.** Cette version lit les deux formats et écrit encore
+    l'ancien (`"version": 1`, sans place), que la version précédente lit : y revenir est sûr, sans
+    restaurer de sauvegarde. La version suivante écrira la version 2. À partir d'elle, on ne
+    reviendra pas plus loin que cette version-ci sans restaurer une sauvegarde : déployer celle-ci
+    d'abord, et faire une sauvegarde juste avant la suivante. D'ici là, la protection ne vaut que
+    pour des enveloppes de version 2, qu'aucune installation n'a encore.
+  - **Les valeurs déjà en base se lisent toujours, sans migration.** Une enveloppe de version 1 se
+    lit sans place, et elle se recopie encore ailleurs tant que cette lecture existe. Le guide du
+    RSSI dit ce que cela laisse ouvert, dont le client OAuth d'un connecteur que la garde SSO ne
+    distingue pas d'une configuration, comment compter ce qui reste, et l'ordre pour retirer cette
+    lecture : écrire la version 2, rechiffrer ce qui reste, puis retirer.
+  - **Rien de déchiffré n'arrive au journal du plugin SSO.** Ce qui se déchiffre ne lui est rendu
+    que s'il a la forme d'une configuration. Avant, le jeton d'un connecteur posé dans
+    `oidc_config` était déchiffré à une simple demande de connexion, et le journal citait son texte.
+  - **`/sso/update-provider` est inscrit au registre** (`identity_provider.updated`), avec
+    l'administrateur, le fournisseur et les noms des champs envoyés, jamais leur valeur.
+  - **L'id_token d'un compte lu dans une transaction de Better Auth est rendu en clair**, comme hors
+    transaction : l'adaptateur que la transaction passe à son rappel est enveloppé lui aussi.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

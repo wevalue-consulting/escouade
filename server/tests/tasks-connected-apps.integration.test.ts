@@ -26,7 +26,7 @@ import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import { createChannelStore } from "../src/channels/routes";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import type { RegisteredAgent } from "../src/copilot";
-import { createCredentialStore, encryptSecret } from "../src/credentials";
+import { createCredentialStore, sealCredential } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import {
   agentProfiles,
@@ -403,7 +403,7 @@ const fixtures = (() => {
   ) {
     const [stored] = await database
       .insert(credentials)
-      .values({ ...row, encryptedValue: await encryptSecret(KEY, value) })
+      .values({ ...row, ...(await sealCredential(KEY, value)) })
       .returning({ id: credentials.id });
     if (!stored) throw new Error("credential was not stored");
     createdCredentials.push(stored.id);

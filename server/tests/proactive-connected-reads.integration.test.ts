@@ -22,7 +22,7 @@ import type { ApprovalCandidate } from "../src/approvals/types";
 import { type AuditInitiator, createAuditStore } from "../src/audit";
 import type { ActionPolicy } from "../src/computer/policy";
 import { type RegisteredAgent, registeredAgentFromRow } from "../src/copilot";
-import { createCredentialStore, encryptSecret } from "../src/credentials";
+import { createCredentialStore, sealCredential } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { auditEvents } from "../src/db/schema";
 import { agents, channels, credentials, users } from "../src/db/schema/core";
@@ -326,7 +326,7 @@ const fixtures = (() => {
   ) {
     const [stored] = await database
       .insert(credentials)
-      .values({ ...row, encryptedValue: await encryptSecret(KEY, value) })
+      .values({ ...row, ...(await sealCredential(KEY, value)) })
       .returning({ id: credentials.id });
     if (!stored) throw new Error("credential was not stored");
     createdCredentials.push(stored.id);

@@ -18,7 +18,7 @@ import { createAuth } from "../src/auth";
 import { createEntra, withEntraBearer } from "../src/auth/entra";
 import { createRoleRepository } from "../src/auth/guards";
 import { loadConfig } from "../src/config";
-import { encryptSecret } from "../src/credentials";
+import { credentialPlace, encryptSecret } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import {
   accounts,
@@ -592,6 +592,7 @@ beforeAll(async () => {
     encryptedValue: await encryptSecret(
       config.keyEncryptionKey,
       `deployment-token-${tag}`,
+      credentialPlace(DEPLOYMENT_CREDENTIAL),
     ),
     metadata: {},
   });

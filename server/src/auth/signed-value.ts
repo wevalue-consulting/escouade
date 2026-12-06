@@ -1,5 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { decryptSecret, encryptSecret } from "../credentials";
+import {
+  decryptSecret,
+  type EnvelopePlace,
+  encryptSecret,
+} from "../credentials";
 
 /**
  * A value this deployment can hand out and later recognise as its own.
@@ -83,6 +87,15 @@ function sealingKey(encryptionKey: string, label: string): string {
 }
 
 /**
+ * Escouade (#357) : la place d'une valeur scellée. Elle ne vit dans aucune ligne : elle voyage dans
+ * une adresse et revient. Son usage la sépare déjà, par la clé dérivée de son étiquette ; la place le
+ * redit dans les données associées, comme pour toute enveloppe de `KEY_ENCRYPTION_KEY`.
+ */
+function sealedPlace(label: string): EnvelopePlace {
+  return { table: "sealed-value", field: label, row: [] };
+}
+
+/**
  * A value nobody but this deployment can read, in one URL-safe string.
  *
  * AES-256-GCM, through the same helper the credential vault uses rather than a second crypto
@@ -101,7 +114,11 @@ export async function seal(
   encryptionKey: string,
   label: string,
 ): Promise<string> {
-  const envelope = await encryptSecret(sealingKey(encryptionKey, label), value);
+  const envelope = await encryptSecret(
+    sealingKey(encryptionKey, label),
+    value,
+    sealedPlace(label),
+  );
   return Buffer.from(envelope, "utf8").toString("base64url");
 }
 
@@ -123,6 +140,7 @@ export async function unseal(
     return await decryptSecret(
       sealingKey(encryptionKey, label),
       Buffer.from(sealed, "base64url").toString("utf8"),
+      sealedPlace(label),
     );
   } catch {
     return null;

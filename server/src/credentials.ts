@@ -1,14 +1,98 @@
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { type AuditStore, recordAuditEvent } from "./audit";
 import type { Database } from "./db/client";
 import { reasonWithoutStatement } from "./db/query-failure";
 import { type credentialKind, credentials } from "./db/schema";
 
+/**
+ * Escouade (#357) : l'enveloppe d'une valeur chiffrée par `KEY_ENCRYPTION_KEY`.
+ *
+ * - `version: 2` : AES-256-GCM avec, pour données associées, la place de la valeur
+ *   ({@link EnvelopePlace}).
+ * - `version: 1` : la même chose sans données associées, le format d'avant #357. Elle se lit sans
+ *   place, parce qu'une installation en service en garde partout.
+ *
+ * Les deux se lisent ; {@link ENVELOPE_WRITE_VERSION} dit laquelle s'écrit. Ce que la lecture de la
+ * version 1 laisse ouvert, et quand la retirer : guide du RSSI, « Les valeurs chiffrées et leur
+ * place ».
+ */
 type CredentialEnvelope = {
-  version: 1;
+  version: 1 | 2;
   iv: string;
   ciphertext: string;
 };
+
+/**
+ * Escouade (#357) : la version des enveloppes que ce code écrit. **1 dans cette version.**
+ *
+ * Déploiement en deux temps. Cette version lit les deux formats et écrit encore l'ancien : ce
+ * qu'elle écrit, la version précédente le lit, et y revenir est sûr. La suivante passera cette
+ * constante à 2 ; à partir d'elle, on ne revient pas plus loin que cette version-ci sans restaurer
+ * une sauvegarde (la version précédente ne lit pas la version 2). Tant qu'elle vaut 1, rien n'est
+ * réécrit de la version 1 en version 2 : ni une rotation, ni le verrou d'une connexion SSO.
+ *
+ * Pas de réglage d'exploitation : seuls les tests la changent, par
+ * {@link writeEnvelopesAsVersionForTests}, pour prouver le chemin de la version 2.
+ */
+export const ENVELOPE_WRITE_VERSION: 1 | 2 = 1;
+let envelopeWriteVersion: 1 | 2 = ENVELOPE_WRITE_VERSION;
+
+/** Escouade (#357) : la version des enveloppes écrites à cet instant (voir la constante). */
+export function currentEnvelopeWriteVersion(): 1 | 2 {
+  return envelopeWriteVersion;
+}
+
+/**
+ * Escouade (#357) : pour les tests seulement, écrire les enveloppes dans cette version. Rend la
+ * fonction qui remet la version d'avant, à appeler dans le `afterAll` qui suit le `beforeAll`.
+ */
+export function writeEnvelopesAsVersionForTests(version: 1 | 2): () => void {
+  const before = envelopeWriteVersion;
+  envelopeWriteVersion = version;
+  return () => {
+    envelopeWriteVersion = before;
+  };
+}
+
+/**
+ * Escouade (#357) : où une valeur chiffrée a le droit d'être lue.
+ *
+ * Elle entre dans le calcul de l'étiquette d'AES-GCM (les données associées) sans être écrite dans
+ * l'enveloppe : celui qui lit la redonne, depuis la ligne qu'il lit. Une enveloppe recopiée dans une
+ * autre ligne, une autre colonne ou une autre table ne se déchiffre donc plus, même sous la bonne
+ * clé, et la base ne peut plus servir à faire déchiffrer un secret ailleurs que là où il a été
+ * chiffré.
+ *
+ * - `table` : la table, ou l'usage quand la valeur ne vit pas dans une ligne ;
+ * - `field` : la colonne, ou le champ ;
+ * - `row` : ce qui désigne la ligne, et qui ne change pas tant que la valeur y vit (l'identifiant,
+ *   ou la clé unique quand l'identifiant n'est connu qu'après l'écriture).
+ */
+export type EnvelopePlace = {
+  table: string;
+  field: string;
+  row: readonly string[];
+};
+
+/** Le nom de la règle, en tête des données associées : une autre règle ne pourra pas s'y méprendre. */
+const PLACE_LABEL = "escouade/enveloppe/2";
+
+/**
+ * Escouade (#357) : les données associées d'une place. Un tableau JSON plutôt que des morceaux
+ * joints par un séparateur : les clés des coffres en contiennent déjà (`<personne>:<compte>:<id>`),
+ * et deux places différentes ne doivent jamais donner la même chaîne.
+ */
+function associatedData(place: EnvelopePlace) {
+  return encoder.encode(
+    JSON.stringify([PLACE_LABEL, place.table, place.field, ...place.row]),
+  );
+}
+
+/** Escouade (#357) : la place d'une valeur du coffre (`credentials.encrypted_value`), son id. */
+export function credentialPlace(id: string): EnvelopePlace {
+  return { table: "credentials", field: "encrypted_value", row: [id] };
+}
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -37,6 +121,12 @@ type StoredCredential = {
 };
 
 export type CredentialStoreValue = {
+  /**
+   * Escouade (#357) : l'id de la ligne, quand l'enveloppe a été chiffrée pour lui
+   * ({@link sealCredential}). Sans lui, la base en tire un, et une enveloppe liée à un autre id ne
+   * se lirait pas : la base refuse donc une enveloppe de version 2 sans son id.
+   */
+  id?: string;
   kind: CredentialKind;
   provider: string;
   keyId: string;
@@ -132,7 +222,7 @@ export type ModelCredentialSecretReader = {
   readModelSecret: (input: {
     provider: "openai" | "anthropic";
     keyId: string;
-  }) => Promise<{ encryptedValue: string } | null>;
+  }) => Promise<{ id: string; encryptedValue: string } | null>;
 };
 
 type CredentialService = {
@@ -155,7 +245,7 @@ function parseEnvelope(value: string): CredentialEnvelope {
   try {
     const envelope = JSON.parse(value) as CredentialEnvelope;
     if (
-      envelope.version !== 1 ||
+      (envelope.version !== 1 && envelope.version !== 2) ||
       typeof envelope.iv !== "string" ||
       typeof envelope.ciphertext !== "string"
     ) {
@@ -167,30 +257,95 @@ function parseEnvelope(value: string): CredentialEnvelope {
   }
 }
 
-export async function encryptSecret(encodedKey: string, plaintext: string) {
+/**
+ * Escouade (#357) : la version d'une enveloppe, `null` pour ce qui n'en est pas une. Lue sans la
+ * clé : elle dit seulement si la valeur est liée à sa place (2) ou d'avant #357 (1).
+ */
+export function envelopeVersion(value: string): 1 | 2 | null {
+  try {
+    return parseEnvelope(value).version;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Chiffre une valeur pour une place, et pour elle seule (#357).
+ *
+ * La place est exigée : un appel qui ne dit pas où la valeur sera rangée ne compile pas. Elle n'entre
+ * dans le chiffrement qu'en version 2 ; en version 1, la version écrite par cette version-ci
+ * ({@link ENVELOPE_WRITE_VERSION}), l'enveloppe est celle d'avant #357, que la version précédente lit.
+ */
+export async function encryptSecret(
+  encodedKey: string,
+  plaintext: string,
+  place: EnvelopePlace,
+) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
+  const version = envelopeWriteVersion;
   const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv },
+    version === 2
+      ? { name: "AES-GCM", iv, additionalData: associatedData(place) }
+      : { name: "AES-GCM", iv },
     await aesKey(encodedKey),
     encoder.encode(plaintext),
   );
 
   return JSON.stringify({
-    version: 1,
+    version,
     iv: Buffer.from(iv).toString("base64"),
     ciphertext: Buffer.from(ciphertext).toString("base64"),
   } satisfies CredentialEnvelope);
 }
 
-export async function decryptSecret(encodedKey: string, value: string) {
+/**
+ * Déchiffre une valeur lue à cette place (#357).
+ *
+ * Une enveloppe de version 2 ne s'ouvre qu'avec la place où elle a été chiffrée : ailleurs,
+ * AES-GCM refuse son étiquette (`OperationError`), comme pour une clé changée. Une enveloppe de
+ * version 1, d'avant #357, s'ouvre sans place : c'est la lecture des installations en service.
+ * Une enveloppe de version 2 dont on a réécrit la version en 1 ne s'ouvre pas : son étiquette a
+ * été calculée avec la place.
+ */
+export async function decryptSecret(
+  encodedKey: string,
+  value: string,
+  place: EnvelopePlace,
+) {
   const envelope = parseEnvelope(value);
   const plaintext = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: Buffer.from(envelope.iv, "base64") },
+    envelope.version === 2
+      ? {
+          name: "AES-GCM",
+          iv: Buffer.from(envelope.iv, "base64"),
+          additionalData: associatedData(place),
+        }
+      : { name: "AES-GCM", iv: Buffer.from(envelope.iv, "base64") },
     await aesKey(encodedKey),
     Buffer.from(envelope.ciphertext, "base64"),
   );
 
   return decoder.decode(plaintext);
+}
+
+/**
+ * Escouade (#357) : une valeur à ranger dans une nouvelle ligne du coffre, chiffrée pour cette
+ * ligne. L'id est tiré ici, avant l'écriture, parce que c'est lui la place : l'id que la base
+ * tirerait n'est connu qu'après. Le passer à `create` ou `rotate` avec l'enveloppe.
+ */
+export async function sealCredential(
+  encodedKey: string,
+  plaintext: string,
+): Promise<{ id: string; encryptedValue: string }> {
+  const id = randomUUID();
+  return {
+    id,
+    encryptedValue: await encryptSecret(
+      encodedKey,
+      plaintext,
+      credentialPlace(id),
+    ),
+  };
 }
 
 /**
@@ -253,7 +408,11 @@ export async function decryptCredentialForUse(
     throw new CredentialUnusableError("Credential is revoked");
   }
 
-  return decryptSecret(encodedKey, credential.encryptedValue);
+  return decryptSecret(
+    encodedKey,
+    credential.encryptedValue,
+    credentialPlace(credentialId),
+  );
 }
 
 export async function resolveModelApiKey(input: {
@@ -268,7 +427,11 @@ export async function resolveModelApiKey(input: {
     keyId: input.keyId,
   });
   if (stored) {
-    return decryptSecret(input.encryptionKey, stored.encryptedValue);
+    return decryptSecret(
+      input.encryptionKey,
+      stored.encryptedValue,
+      credentialPlace(stored.id),
+    );
   }
 
   const environmentKey =
@@ -276,6 +439,21 @@ export async function resolveModelApiKey(input: {
       input.provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY"
     ]?.trim();
   return environmentKey || null;
+}
+
+/**
+ * Escouade (#357) : une enveloppe liée à sa ligne n'entre pas sans l'id de cette ligne.
+ *
+ * Sans lui, la base tirerait un autre id, et la valeur rangée ne se lirait jamais : l'erreur
+ * arriverait au premier usage, loin de l'écriture qui l'a causée. Lu sans la clé, sur la seule
+ * version de l'enveloppe.
+ */
+function requireBoundId(value: CredentialStoreValue): void {
+  if (!value.id && envelopeVersion(value.encryptedValue) === 2) {
+    throw new Error(
+      "A credential envelope bound to its row needs the id it was bound to (sealCredential)",
+    );
+  }
 }
 
 export function createCredentialStore(
@@ -286,6 +464,7 @@ export function createCredentialStore(
   ModelCredentialSecretReader {
   return {
     create: async (value, executor = database) => {
+      requireBoundId(value);
       const [credential] = await executor
         .insert(credentials)
         .values(value)
@@ -314,6 +493,7 @@ export function createCredentialStore(
       }
     },
     rotate: async (input, executor) => {
+      requireBoundId(input);
       const write = async (transaction: CredentialExecutor) => {
         /**
          * The previous credential, locked for the rest of the transaction.
@@ -382,6 +562,8 @@ export function createCredentialStore(
         const [inserted] = await transaction
           .insert(credentials)
           .values({
+            // Escouade (#357) : l'id pour lequel l'enveloppe a été chiffrée, s'il y en a un.
+            ...(input.id ? { id: input.id } : {}),
             kind: input.kind,
             provider: input.provider,
             keyId: input.keyId,
@@ -458,7 +640,10 @@ export function createCredentialStore(
     },
     readModelSecret: async ({ provider, keyId }) => {
       const [credential] = await database
-        .select({ encryptedValue: credentials.encryptedValue })
+        .select({
+          id: credentials.id,
+          encryptedValue: credentials.encryptedValue,
+        })
         .from(credentials)
         .where(
           and(
@@ -526,11 +711,11 @@ async function persistCredential(
   input: CredentialInput,
 ): Promise<CredentialStatus> {
   const stored = await service.store.create({
+    ...(await sealCredential(service.encryptionKey, input.plaintext)),
     kind: input.kind,
     provider: input.provider,
     keyId: input.keyId,
     metadata: input.metadata,
-    encryptedValue: await encryptSecret(service.encryptionKey, input.plaintext),
   });
 
   return {
@@ -601,15 +786,12 @@ export async function rotateCredential(
   let stored: StoredCredential;
   try {
     stored = await service.store.rotate({
+      ...(await sealCredential(service.encryptionKey, input.plaintext)),
       previousCredentialId: input.previousCredentialId,
       kind: input.kind,
       provider: input.provider,
       keyId: input.keyId,
       metadata: input.metadata,
-      encryptedValue: await encryptSecret(
-        service.encryptionKey,
-        input.plaintext,
-      ),
     });
   } catch (error) {
     /*

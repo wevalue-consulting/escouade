@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import type { ActionActor, ComputerGateway } from "../computer/gateway";
 import type { SignInCodeResult, SignInFillResult } from "../computer/schema";
-import { decryptSecret, encryptSecret } from "../credentials";
+import {
+  decryptSecret,
+  type EnvelopePlace,
+  encryptSecret,
+} from "../credentials";
 import {
   originOf,
   type PasswordStore,
@@ -37,6 +41,23 @@ import {
  * Whatever happens, the Bot is told the outcome and never the credential. The audit rows say which
  * site, which request and how it was answered; they carry no username, password or code.
  */
+/**
+ * Escouade (#357) : la place d'un mot de passe enregistré, la clé unique de sa ligne (la personne,
+ * le site, l'identifiant). Pas l'id : un nouvel enregistrement du même identifiant pour le même site
+ * réécrit la ligne existante et garde son id, que ce code ne connaît pas avant l'écriture.
+ */
+export function savedLoginPlace(
+  ownerUserId: string,
+  origin: string,
+  username: string,
+): EnvelopePlace {
+  return {
+    table: "saved_logins",
+    field: "encrypted_password",
+    row: [ownerUserId, origin, username],
+  };
+}
+
 export type SignInService = ReturnType<typeof createSignInService>;
 
 export type SignInServiceDependencies = {
@@ -256,7 +277,11 @@ export function createSignInService(deps: SignInServiceDependencies) {
         ownerUserId: owner,
         origin,
         username,
-        encryptedPassword: await encryptSecret(deps.encryptionKey, password),
+        encryptedPassword: await encryptSecret(
+          deps.encryptionKey,
+          password,
+          savedLoginPlace(owner, origin, username),
+        ),
       });
       await audit("password.saved", actor, "password", saved.id, {
         site: origin,
@@ -663,6 +688,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
       const password = await decryptSecret(
         deps.encryptionKey,
         login.encryptedPassword,
+        savedLoginPlace(login.ownerUserId, login.origin, login.username),
       );
       return view(
         await fill(

@@ -13,7 +13,11 @@ import {
   withApprovalContext,
 } from "../src/approvals/types";
 import { createAuditStore } from "../src/audit";
-import { createCredentialStore, encryptSecret } from "../src/credentials";
+import {
+  createCredentialStore,
+  credentialPlace,
+  encryptSecret,
+} from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import {
   agents,
@@ -237,7 +241,11 @@ beforeAll(async () => {
     kind: "mcp",
     provider: serverId,
     keyId: `mcp-${serverId}-${suite}`,
-    encryptedValue: await encryptSecret(ENCRYPTION_KEY, VAULT_TOKEN),
+    encryptedValue: await encryptSecret(
+      ENCRYPTION_KEY,
+      VAULT_TOKEN,
+      credentialPlace(vaultCredentialId),
+    ),
     metadata: {},
   });
   await database.insert(mcpServers).values({

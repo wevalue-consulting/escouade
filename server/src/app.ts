@@ -272,6 +272,76 @@ async function recordPersonEvent(
   });
 }
 
+/**
+ * Escouade (#357) : les champs qu'une mise à jour de fournisseur (`/sso/update-provider`) porte,
+ * pour le registre. Les noms seulement, jamais une valeur : un secret client changé s'y lit
+ * `oidcConfig.clientSecret`, rien de plus. Un nom ne passe que s'il est l'un de ceux que la route
+ * accepte (`@better-auth/sso` 1.7.1, `updateSSOProviderBodySchema`) : une clé inventée par la
+ * requête, qui pourrait être n'importe quel texte, n'entre pas dans un registre qu'on ne peut plus
+ * effacer.
+ */
+const PROVIDER_UPDATE_FIELDS = new Set([
+  "issuer",
+  "domain",
+  "oidcConfig",
+  "samlConfig",
+]);
+const PROVIDER_CONFIG_FIELDS = new Set([
+  // OIDC
+  "clientId",
+  "clientSecret",
+  "authorizationEndpoint",
+  "tokenEndpoint",
+  "userInfoEndpoint",
+  "tokenEndpointAuthentication",
+  "privateKeyId",
+  "privateKeyAlgorithm",
+  "jwksEndpoint",
+  "discoveryEndpoint",
+  "skipDiscovery",
+  "scopes",
+  "pkce",
+  "overrideUserInfo",
+  "mapping",
+  // SAML
+  "entryPoint",
+  "cert",
+  "audience",
+  "callbackUrl",
+  "idpInitiatedCallbackUrl",
+  "idpMetadata",
+  "spMetadata",
+  "wantAssertionsSigned",
+  "authnRequestsSigned",
+  "signatureAlgorithm",
+  "digestAlgorithm",
+  "identifierFormat",
+  "privateKey",
+]);
+
+export function changedProviderFields(
+  body: Record<string, unknown> | null,
+): string[] {
+  if (!body || typeof body !== "object") return [];
+  const names: string[] = [];
+  for (const [field, value] of Object.entries(body)) {
+    if (!PROVIDER_UPDATE_FIELDS.has(field)) continue;
+    if (
+      (field === "oidcConfig" || field === "samlConfig") &&
+      value &&
+      typeof value === "object" &&
+      !Array.isArray(value)
+    ) {
+      for (const inner of Object.keys(value)) {
+        if (PROVIDER_CONFIG_FIELDS.has(inner)) names.push(`${field}.${inner}`);
+      }
+    } else {
+      names.push(field);
+    }
+  }
+  return names.sort();
+}
+
 export function createApp(
   config: DeploymentConfig,
   auth?: AuthService,
@@ -683,6 +753,8 @@ export function createApp(
 
   const AUTH_ROUTE_EVENTS: Record<string, AuditEventType | undefined> = {
     "/api/auth/sso/register": "identity_provider.registered",
+    // Escouade (#357) : la mise à jour, secret client compris, laisse sa ligne comme les deux autres.
+    "/api/auth/sso/update-provider": "identity_provider.updated",
     "/api/auth/sso/delete-provider": "identity_provider.removed",
   };
 
@@ -765,6 +837,9 @@ export function createApp(
             ? { providerId: named.providerId }
             : {}),
           ...(session?.user?.email ? { by: session.user.email } : {}),
+          ...(eventType === "identity_provider.updated"
+            ? { changed: changedProviderFields(named) }
+            : {}),
         },
       });
     }

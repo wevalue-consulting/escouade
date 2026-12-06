@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { createAuditStore } from "../src/audit";
-import { encryptSecret } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { credentials, mcpServers, mcpTools } from "../src/db/schema";
 import {
@@ -15,6 +14,7 @@ import {
   createPluginStore,
 } from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { legacyEnvelope } from "./support/enveloppe-v1";
 
 /**
  * Which credential a curated server is allowed to be pointed at.
@@ -74,7 +74,8 @@ beforeAll(async () => {
     .where(eq(mcpServers.id, serverId));
   existing = row ?? null;
 
-  const encrypted = await encryptSecret(`${"A".repeat(43)}=`, "not-read-here");
+  // Jamais lue : une enveloppe quelconque, à l'ancien format qui se lit partout.
+  const encrypted = await legacyEnvelope(`${"A".repeat(43)}=`, "not-read-here");
   await database.insert(credentials).values([
     {
       id: deploymentCredentialId,

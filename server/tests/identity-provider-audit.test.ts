@@ -79,6 +79,46 @@ describe("the trail says how an identity provider came to exist", () => {
     );
   });
 
+  test("Escouade (#357) : records an update made through /sso/update-provider, by the names of what changed and never the secret", async () => {
+    const { rows, hono } = app();
+    const response = await hono.request("/api/auth/sso/update-provider", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        providerId: "acme",
+        domain: "acme.test",
+        oidcConfig: {
+          clientSecret: "le-secret-client-357",
+          tokenEndpoint: "https://login.acme.test/token",
+          // Une clé que la route ne connaît pas : son nom pourrait être n'importe quel texte.
+          "cle-inventee-357": true,
+        },
+        "champ-invente-357": "valeur-inventee-357",
+      }),
+    });
+    expect(response.status).toBe(200);
+    const row = rows.find(
+      (candidate) => candidate.eventType === "identity_provider.updated",
+    );
+    expect(row).toMatchObject({
+      targetType: "identity_provider",
+      targetId: "acme",
+      actorUserId: "admin",
+      payload: {
+        providerId: "acme",
+        by: ADMIN.email,
+        changed: [
+          "domain",
+          "oidcConfig.clientSecret",
+          "oidcConfig.tokenEndpoint",
+        ],
+      },
+    });
+    const trail = JSON.stringify(rows);
+    expect(trail).not.toContain("le-secret-client-357");
+    expect(trail).not.toContain("invente");
+  });
+
   test("writes nothing when the library refuses the change", async () => {
     const rows: AuditEventInput[] = [];
     const hono = createApp(
