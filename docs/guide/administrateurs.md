@@ -595,14 +595,15 @@ conversation à plusieurs tours. Escouade ne le fait pas, ni d'un tour à l'autr
 d'outil. Mesuré le 2026-12-06 contre un faux fournisseur, sans appel à Mistral, sur `zai-glm-5-4`,
 qui raisonne avant chaque appel d'outil :
 
-- la requête qui suit l'appel d'outil porte la question, l'appel (`content` vide, `tool_calls`
+- la requête qui suit l'appel d'outil porte la question, l'appel (`content: null`, `tool_calls`
   inchangé) et son résultat, bien formés ;
 - elle ne porte rien du raisonnement : ni son texte, ni bloc `thinking`, ni `reasoning_content`. La
   bibliothèque qui appelle le modèle (`@ai-sdk/openai` 3.0.99) laisse de côté le raisonnement quand
   elle écrit une requête de Chat Completions, même entre deux étapes d'un même tour (relu dans son
   code) ;
-- le seul morceau de Mistral enregistré en production ne porte pas la signature que la
-  documentation associe au bloc `thinking` : on ne saurait pas encore la renvoyer.
+- le seul morceau de Mistral enregistré en production, le deuxième d'un flux, ne porte pas la
+  signature que la documentation associe au bloc `thinking`. On ne sait pas encore où Mistral la
+  place : à la fermeture du bloc, peut-être.
 
 Rien de mesuré ne montre de défaut : la décision est gardée. La mesure ne dit pas l'effet sur la
 qualité des réponses de GLM 5.4, qui ne revoit pas le raisonnement de l'étape précédente : il ne se
