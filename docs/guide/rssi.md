@@ -1206,9 +1206,13 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   et sa cible, et la vue montrerait sinon chaque refus deux fois. La décision se lit dans la vue
   « Tout », ou par l'API (`GET /api/admin/audit-events?eventType=approval.person_decided`).
   Un passage de relais à un autre collègue IA suit la même règle (#394) : refusé à la carte, il
-  écrit `agent.handoff_refused` avec `reason: person_declined`, en même temps que la décision ;
-  refait dans la même conversation et refusé à la porte sans redemander, `agent.handoff_refused`
-  avec `reason: approval`. C'est la ligne des autres refus de relais (plafond, collègue IA non
+  écrit `agent.handoff_refused` avec `reason: person_declined`, en même temps que la décision.
+  Refusé à la porte sans que la personne soit sollicitée, il écrit `agent.handoff_refused` avec
+  `reason: approval`, dans deux cas que la ligne ne distingue pas : le même relais, déjà refusé
+  par la personne dans cette conversation, est refait avant qu'elle ait reparlé ; ou il est refait
+  alors que le premier attend encore sa réponse, et la personne n'a alors rien refusé. La décision
+  à côté les distingue : `approval.evaluated` avec `source: person_declined` dans le premier cas,
+  aucune dans le second. C'est la ligne des autres refus de relais (plafond, collègue IA non
   accordé), dans la vue.
 - **Les anciennes actions sur un dossier de l'ordinateur de la personne (#364).** Avant d'être
   celles d'un ordinateur, elles s'inscrivaient `configuration.changed` (`change:

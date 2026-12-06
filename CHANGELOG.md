@@ -1644,13 +1644,15 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   de la PR 382). Refusé par la personne à la carte de validation, un relais vers un autre collègue
   IA ne laissait que la décision, hors de la vue « Refusés ». Il écrit maintenant la même ligne
   que les autres refus de relais, `agent.handoff_refused`, avec `reason: person_declined`, en même
-  temps que la décision. Refait ensuite dans la même conversation et refusé à la porte sans
-  redemander, il l'écrit aussi, avec `reason: approval`. Les deux sont dans « Refusés ». L'exception
-  est retirée du guide du RSSI.
+  temps que la décision. Refusé à la porte sans que la personne soit sollicitée, il l'écrit aussi,
+  avec `reason: approval`, dans deux cas : refait avant qu'elle ait reparlé après l'avoir refusé, ou
+  refait pendant que le premier attend encore sa réponse (elle n'a alors rien refusé). Tous sont
+  dans « Refusés ». L'exception est retirée du guide du RSSI, qui dit les deux cas.
   - **Tests.** Le test du verrou entre répliques (`reconnexion-revocation.integration`) borne chaque
     attente à 4 s, sous son délai de 20 s : un verrou cassé le fait échouer sur ce qui manque (le
-    nombre de répliques bloquées, un balayage qui attend encore), et non plus sur « timed out ». Ses
-    connexions sont fermées avant d'attendre les balayages.
+    nombre de répliques bloquées, un balayage qui attend encore), et non plus sur « timed out » ni
+    sur la connexion fermée en fin de test. Ses connexions sont fermées avant d'attendre les
+    balayages, dont les échecs sont pris en charge avant ces fermetures.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

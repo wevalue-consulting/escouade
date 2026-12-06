@@ -19,7 +19,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { REFUSED_VIEW } from "../../app/src/lib/audit/outcome";
 import type { RunAssertion } from "../src/agents/callback-token";
 import type { HandoffDesk } from "../src/agents/handoff";
@@ -28,6 +28,7 @@ import {
   HANDOFF_TOOL,
 } from "../src/agents/handoff-tool";
 import {
+  ALREADY_WAITING,
   createApprovalService,
   DECLINED_BY_PERSON,
 } from "../src/approvals/service";
@@ -254,6 +255,51 @@ describe("#394 : un relais refusé à la validation est un refus de relais au re
     expect(await vueRefuses(bot)).toEqual(
       lignes.map((ligne) => ligne.id).sort(),
     );
+    expect(sent).toBe(0);
+  });
+
+  /*
+   * Revue de la PR 396 : `reason: approval` dit aussi ce cas, où la personne n'a rien refusé. La
+   * décision à côté les distingue : la porte ne juge pas ce second appel, aucune ligne
+   * `approval.evaluated` ne le nomme.
+   */
+  test("refait pendant que le premier attend la personne : refusé à la porte, inscrit `approval`, sans décision", async () => {
+    const bot = `${prefix}-attente`;
+    sent = 0;
+    const run: RunAssertion = {
+      actorId: owner,
+      botId: bot,
+      runId: randomUUID(),
+      threadId: `${prefix}-thread-${randomUUID()}`,
+      depth: 0,
+    };
+    const premier = appel(run);
+    const asked = await relais(run, premier).catch((error: unknown) => error);
+    expect(asked).toBeInstanceOf(HeadlessToolSuspension);
+
+    const second = appel(run);
+    await expect(relais(run, second)).resolves.toBe(
+      `That handoff was not sent: ${ALREADY_WAITING}`,
+    );
+
+    const lignes = await refus(bot);
+    expect(
+      lignes.map((ligne) => (ligne.payload as { reason?: string }).reason),
+    ).toEqual(["approval"]);
+    /** Les décisions de la porte sur un appel, par son identifiant. */
+    const decisionsSur = (toolCallId: string) =>
+      database
+        .select({ payload: auditEvents.payload })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "approval.evaluated"),
+            sql`${auditEvents.payload} -> 'call' ->> 'toolCallId' = ${toolCallId}`,
+          ),
+        );
+    // Le premier appel a sa décision (demander) ; le second n'en a aucune.
+    expect(await decisionsSur(premier.toolCallId)).toHaveLength(1);
+    expect(await decisionsSur(second.toolCallId)).toEqual([]);
     expect(sent).toBe(0);
   });
 

@@ -911,14 +911,19 @@ describe("#364 : une révocation interrompue est dite sans issue connue", () => 
     } finally {
       release();
       /*
-       * Fermées d'abord, et sans attendre plus d'une seconde leurs requêtes : `close()` seul attend
+       * Les balayages encore en cours sont pris en charge AVANT les fermetures, qui les font échouer :
+       * pris après, leur rejet était « non géré », et bun imputait l'échec du test à `Connection
+       * closed` au lieu de son vrai message (revue de la PR 396).
+       */
+      const settled = Promise.allSettled(pending);
+      /*
+       * Fermées ensuite, et sans attendre plus d'une seconde leurs requêtes : `close()` seul attend
        * qu'elles finissent, et celle d'une réplique bloquée sur un verrou jamais rendu ne finit pas.
-       * Les balayages encore en cours échouent alors, et ne sont attendus qu'ensuite.
        */
       await Promise.allSettled(
         [...pools, holder].map((pool) => pool.$client.close({ timeout: 1 })),
       );
-      await Promise.allSettled(pending);
+      await settled;
     }
   }, 20_000);
 });
