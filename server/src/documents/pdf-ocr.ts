@@ -32,6 +32,8 @@
  *  - une voie par personne, comme la lecture sur place : ses PDF passent l'un après l'autre, une
  *    seule place à la fois dans la file commune, `maxPerReader` en cours ou en attente au plus.
  *    Une personne ne remplit pas seule la file, ni la facture d'un coup ;
+ *  - les PDF qui attendent derrière la tête de leur voie ont un plafond pour l'instance
+ *    (`maxWaitingInLanes`, #389), la même règle que la lecture sur place depuis #350 ;
  *  - le texte rendu est nettoyé comme celui de #40 (`cleanText`), et l'appelant le traite comme un
  *    contenu non fiable (`markUntrusted` dans `attachment-parts.ts`) : c'est le texte d'un document
  *    qu'on n'a pas écrit, lu par un service tiers.
@@ -75,6 +77,11 @@ export type OcrLimits = {
    * on refuse. Une voie n'occupe jamais qu'une place à la fois dans la file commune.
    */
   maxPerReader: number;
+  /**
+   * Escouade (#389) : appels qui attendent derrière la tête de leur voie, toutes voies confondues,
+   * au plus ; au-delà, on refuse (« réessayez »). La tête d'une voie n'y compte pas.
+   */
+  maxWaitingInLanes: number;
 };
 
 /**
@@ -90,6 +97,16 @@ export type OcrLimits = {
  *   métadonnées par page (dimensions, tableaux, blocs).
  * - 2 appels à la fois, 8 en attente : les huit pièces jointes d'un message.
  * - 8 par personne, l'un après l'autre : comme la lecture sur place (`maxPerReader` de #40).
+ * - 16 PDF au plus qui attendent derrière la tête de leur voie, toutes voies confondues (#389), la
+ *   règle de la lecture sur place (`maxWaitingInLanes` de `pdf-text.ts`, #350). Chacun est tenu en
+ *   mémoire par son appelant, 8 Mo au plus. Le délai de 60 s borne le temps qu'il passe dans la
+ *   voie, pas leur nombre ; et un PDF scanné quitte la voie de la lecture sur place, et son
+ *   plafond, avant d'entrer dans celle-ci. Sans ce plafond : 10 têtes (2 appels, 8 en attente)
+ *   suivies chacune de 7 PDF, 70 PDF et jusqu'à 560 Mo tenus. Avec lui, 128 Mo au plus. 16, c'est
+ *   deux fois la file commune, comme les 32 de la lecture sur place pour ses 16 places : deux
+ *   personnes qui joignent chacune huit PDF scannés au même moment passent sans refus
+ *   (2 × 7 = 14). La tête d'une voie n'y compte pas : le premier PDF d'une personne n'est refusé
+ *   que par la file commune, comme avant.
  */
 export const OCR_LIMITS: Readonly<OcrLimits> = Object.freeze({
   maxBytes: MAX_PDF_BYTES,
@@ -100,6 +117,7 @@ export const OCR_LIMITS: Readonly<OcrLimits> = Object.freeze({
   maxConcurrent: 2,
   maxWaiting: 8,
   maxPerReader: MAX_ATTACHMENTS_PER_MESSAGE,
+  maxWaitingInLanes: 16,
 });
 
 /**
@@ -304,6 +322,8 @@ export function createPdfOcr(
 
   /** Par personne : ses appels en cours ou en attente, et le dernier, derrière lequel passer. */
   const lanes = new Map<string, { pending: number; tail: Promise<unknown> }>();
+  /** Escouade (#389) : les appels qui attendent derrière la tête de leur voie, toutes voies. */
+  let waitingInLanes = 0;
 
   const enqueue = async (
     bytes: Uint8Array,
@@ -355,9 +375,23 @@ export function createPdfOcr(
     const lane = lanes.get(reader) ?? { pending: 0, tail: Promise.resolve() };
     if (lane.pending >= limits.maxPerReader)
       return { ok: false, reason: "busy" };
+    /*
+     * Escouade (#389) : un appel qui arrive derrière un autre de sa voie l'attend hors de la file
+     * commune, et ceux-là ont un plafond pour l'instance (`maxWaitingInLanes`), comme dans la
+     * lecture sur place (#350). La tête d'une voie n'y compte pas. Il quitte ce compte quand son
+     * tour vient, avant d'entrer dans la file commune, que son délai soit échu ou non :
+     * `lane.tail` ne rejette jamais, ce tour vient toujours, et l'appelant tient le PDF jusque-là.
+     */
+    const behind = lane.pending > 0;
+    if (behind && waitingInLanes >= limits.maxWaitingInLanes)
+      return { ok: false, reason: "busy" };
     lane.pending++;
     lanes.set(reader, lane);
-    const turn = lane.tail.then(() => enqueue(bytes, pages, signal));
+    if (behind) waitingInLanes++;
+    const turn = lane.tail.then(() => {
+      if (behind) waitingInLanes--;
+      return enqueue(bytes, pages, signal);
+    });
     lane.tail = turn.catch(() => undefined);
     try {
       return await turn;

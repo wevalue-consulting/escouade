@@ -210,7 +210,8 @@ de 300 pages ne part pas : la lecture sur place n'en lit que les 300 premières.
 Les quatre ensemble : une partie seulement, ou une valeur invalide, empêche le démarrage en nommant
 la variable. Limites : 8 Mo par PDF, 30 pages traitées (les premières), 120 000 caractères rendus,
 60 secondes depuis la mise en file, deux appels à la fois et huit en attente, et les PDF d'une même
-personne l'un après l'autre (huit au plus). Aucune redirection
+personne l'un après l'autre (huit au plus). Pour tout le serveur, seize PDF au plus attendent
+derrière le premier PDF de leur personne (#389) ; au-delà : « réessayez ». Aucune redirection
 n'est suivie. Pendant l'envoi d'une pièce jointe, le serveur garde la requête ouverte 90 secondes au
 lieu de 10, pour laisser à l'OCR le temps de répondre.
 

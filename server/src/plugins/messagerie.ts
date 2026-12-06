@@ -1192,6 +1192,29 @@ type Analyse = {
  *   mailparser décode le contenu de chaque partie qui passe, qu'on le lise ou non (il la vide après
  *   `release`). Le comptage ne coûte que l'addition des longueurs, et ne garde rien en mémoire.
  *
+ * POURQUOI `read_attachment` NE DEMANDE PAS À IMAP LA SEULE PIÈCE LUE (`BODY[n]`, #389). Le gain de
+ * mémoire est réel, mesuré : pic de mémoire résidente (`maxRSS`), médiane de cinq processus neufs,
+ * la messagerie de test dans un autre processus, messages de 9,6 à 9,9 Mo.
+ * - Aujourd'hui, la source entière puis cette analyse : 74 Mo pour lire une pièce de 7 Mo, 67 Mo
+ *   pour l'une de trois pièces de 2,4 Mo, 64 Mo pour l'une de huit pièces de 0,9 Mo. Recevoir la
+ *   source en prend 18 ; c'est l'analyse qui pèse, 46 à 49 Mo.
+ * - La seule partie, reçue par `download` d'imapflow (morceaux de 64 Ko décodés en flux) : 48, 21
+ *   et 7 Mo. De 27 à 56 Mo de moins par lecture.
+ * Il est écarté, pour deux raisons :
+ * - LA PARTIE LUE DOIT ÊTRE LA PIÈCE QUE `read_mail` A NUMÉROTÉE, et `BODYSTRUCTURE` ne le dit pas.
+ *   Essayé sur la messagerie de test, sept formes de message : deux divergent. Un message joint
+ *   en pièce jointe (`message/rfc822`, disposition `attachment`) est une seule pièce pour
+ *   mailparser, plusieurs feuilles pour `BODYSTRUCTURE` (son texte, ses propres pièces). Un texte
+ *   qui porte un nom sans disposition n'est pas une pièce pour mailparser, et en serait une pour qui
+ *   lit les noms. Il faudrait refaire les choix de mailparser sur ce que déclare le serveur, dont
+ *   l'analyse MIME n'est pas celle de mailparser (Dovecot en production), et sur une forme que
+ *   l'expéditeur choisit. Un écart ferait lire à `read_attachment` une autre pièce que celle que
+ *   `read_mail` a annoncée sous ce numéro, en la nommant : ce que l'analyse unique de #317 exclut.
+ * - LA BORNE DE L'INSTANCE N'EN BOUGE PAS. Les quatre places de la file des lectures
+ *   (`messagerie-lectures.ts`) servent aussi `read_mail` et `summarize_mail`, qui analysent le
+ *   message entier pour en rendre le texte : quatre lectures de messages de 10 Mo coûtent toujours,
+ *   au pire, quatre analyses entières.
+ *
  * Ce que `simpleParser` faisait en plus, et qui ne sert pas ici : recopier en base64 dans le HTML les
  * images qu'il cite (`updateImageLinks`), alors que seul le texte est lu ; et l'empreinte MD5 de
  * chaque pièce (`checksumAlgo: false`), que personne ne lit. Comme lui, une erreur de l'analyse est

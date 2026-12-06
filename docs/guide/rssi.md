@@ -70,8 +70,14 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 - **Outils inconnus** : un outil d'un serveur MCP que le déploiement ne connaît pas est traité comme
   une écriture.
 - **Relances, et le bouton Stop (#350)** : une lecture d'application qui échoue pour une raison qui
-  passe (délai dépassé, 429, erreur 5xx) est essayée de nouveau, deux fois au plus, une demi-seconde
-  puis une seconde et demie plus tard ; une écriture ne l'est jamais. Quand l'agent arrête le
+  passe est essayée de nouveau, deux fois au plus, une demi-seconde puis une seconde et demie plus
+  tard ; une écriture ne l'est jamais. Passent pour telles (`server/src/plugins/transient.ts`,
+  #389) : les états HTTP 408, 425, 429 et 5xx ; le délai d'un serveur MCP qui n'a pas répondu ;
+  une connexion coupée, refusée ou qui ne s'ouvre pas (`ECONNRESET`, `ECONNREFUSED`, `ETIMEDOUT`,
+  `EAI_AGAIN`, `EPIPE`…, ou un `fetch` qui n'atteint pas l'application) ; et une réponse en erreur
+  de l'application qui dit un délai, une limite de requêtes ou une indisponibilité, en mots ou par
+  l'un de ces états. Jamais une erreur de la base du déploiement, ni une réponse que le connecteur
+  marque définitive (un PDF protégé, par exemple, même nommé « timeout.pdf »). Quand l'agent arrête le
   collègue IA (bouton Stop), une lecture n'est plus relancée : le signal du tour est lu avant chaque
   nouvel essai, et il abrège l'attente. Le registre garde son échec.
 - **Actions sensibles** : supprimer, envoyer, partager, publier, payer, modifier des identifiants
@@ -877,8 +883,13 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   - **Limites.** 30 pages traitées, 120 000 caractères rendus avec la note de coupe des autres PDF,
     60 secondes depuis la mise en file, réponse lue jusqu'à 8 Mo, deux appels à la fois et huit en
     attente. Comme la lecture sur place, une voie par personne : ses PDF passent l'un après l'autre,
-    huit au plus en cours ou en attente, et elle ne remplit pas seule la file. Au-delà :
-    « réessayez ».
+    huit au plus en cours ou en attente, et elle ne remplit pas seule la file. Pour tout le serveur,
+    16 PDF au plus attendent derrière le premier de leur voie, toutes personnes confondues (#389),
+    la règle de la lecture sur place. Le premier PDF d'une personne n'y compte pas. Chacun de ces
+    PDF est tenu en mémoire, 8 Mo au plus : 128 Mo au pire, au lieu de 560 Mo sans ce plafond (les
+    dix premiers PDF de la file, deux en cours et huit en attente, suivis chacun de sept PDF de leur
+    voie). Le délai de 60 secondes bornait le temps de l'attente, pas le nombre de PDF tenus. Au-delà
+    de ces bornes : « réessayez ».
 
     Limite connue : la requête d'envoi reste ouverte 90 secondes, mais ce délai ne compte pas
     l'attente dans la file de la lecture sur place. Sous charge, un document peut donc partir chez

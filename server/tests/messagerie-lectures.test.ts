@@ -664,6 +664,59 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
       .build();
   }
 
+  /** Dans les mesures de {@link retenuALaFin}, l'analyse témoin au lieu de `lireSource`. */
+  const TEMOIN = Symbol("témoin");
+
+  /**
+   * Une analyse témoin, écrite ici et pas dans le code vérifié (#389) : mailparser avec les mêmes
+   * options que `analyser`, chaque pièce lue en flux puis lâchée, rien de gardé. Ce qu'elle retient
+   * à la fin de la dernière pièce est ce que mailparser retient de lui-même, la source recopiée
+   * comprise. Un mutant de `analyser` ne la touche pas : comparée à elle, la mémoire de
+   * `lireSource` a une borne absolue, que la comparaison de la liste à la pièce gardée n'avait pas
+   * (un mutant qui garde toutes les pièces dans les deux cas la passait).
+   */
+  function analyseTemoin(source: Buffer): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const analyseur = new MailParser({
+        skipImageLinks: true,
+        skipTextLinks: true,
+        skipTextToHtml: true,
+        checksumAlgo: false,
+      });
+      analyseur.on("error", reject);
+      let enLecture = false;
+      const lire = (): void => {
+        enLecture = true;
+        const donnee = analyseur.read() as
+          | { type: "text" }
+          | {
+              type: "attachment";
+              content: NodeJS.ReadableStream;
+              release?: (() => void) | null;
+            }
+          | null;
+        if (donnee === null) {
+          enLecture = false;
+          return;
+        }
+        if (donnee.type === "text") {
+          lire();
+          return;
+        }
+        donnee.content.on("data", () => {});
+        donnee.content.once("end", () => {
+          donnee.release?.();
+          lire();
+        });
+      };
+      analyseur.on("readable", () => {
+        if (!enLecture) lire();
+      });
+      analyseur.on("end", () => resolve());
+      analyseur.end(source);
+    });
+  }
+
   /**
    * Ce que l'analyse de `source` retient en mémoire hors du tas (`external`) à la fin de sa
    * DERNIÈRE pièce, le ramasse-miettes forcé, au-delà de ce qu'il y avait avant : `release` est
@@ -673,8 +726,14 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
    * `external`, pas `arrayBuffers` (#350) : sous Bun 1.4.3, `arrayBuffers` ne compte que les
    * `ArrayBuffer` créés comme tels, ni `Buffer.alloc` ni `Buffer.concat`. Il voyait les morceaux
    * que le décodeur rend, pas la pièce rassemblée : une pièce gardée entière n'y pesait rien.
+   *
+   * {@link TEMOIN} à la place d'un numéro : la même mesure sur {@link analyseTemoin}, hors du code
+   * vérifié (#389).
    */
-  async function retenuALaFin(source: Buffer, numeros: (number | undefined)[]) {
+  async function retenuALaFin(
+    source: Buffer,
+    numeros: (number | undefined | typeof TEMOIN)[],
+  ) {
     const lire = MailParser.prototype.read;
     let aLaFin = Number.NaN;
     const espion = spyOn(MailParser.prototype, "read").mockImplementation(
@@ -699,7 +758,8 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
       for (const numero of numeros) {
         Bun.gc(true);
         const avant = process.memoryUsage().external;
-        await lireSource(source, numero);
+        if (numero === TEMOIN) await analyseTemoin(source);
+        else await lireSource(source, numero);
         mesures.push(aLaFin - avant);
       }
       return mesures;
@@ -735,6 +795,29 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
     );
     expect(gardee - liste).toBeGreaterThan(taille / 2);
     expect(gardee - liste).toBeLessThan(taille * 1.5);
+  });
+
+  test("ni les autres pièces, en valeur absolue : la liste ne tient rien de plus que l'analyse témoin, read_attachment la pièce lue et une marge (#389)", async () => {
+    // Le test d'avant compare la pièce gardée à la liste : un code qui garderait toutes les pièces
+    // dans les deux cas le passerait. Ici, chacune est comparée à l'analyse témoin mesurée juste
+    // avant elle, qui ne garde rien.
+    //
+    // Dix pièces de 1 Mo plutôt que trois de 4 : d'une mesure à l'autre, ce que mailparser retient
+    // de lui-même saute d'une pièce encodée environ (1,4 Mo ici, 5,4 Mo pour une pièce de 4 Mo),
+    // et la marge doit tenir ce saut. Mesuré sous Bun 1.4.3, sous macOS et sous Linux (cinq
+    // passages chacun, les mêmes valeurs) : la liste tient 0 Mo de plus que son témoin, la pièce
+    // gardée -0,4 Mo (le témoin d'avant elle est dans le haut du saut) ; toutes les pièces gardées
+    // dans les deux cas, 10 et 9,6 Mo.
+    const taille = 1_000_000;
+    const source = await messageAPiecesDe(taille, 10);
+    const [, temoinListe, liste, temoinPiece, gardee] = (await retenuALaFin(
+      source,
+      [TEMOIN, TEMOIN, undefined, TEMOIN, 1],
+    )) as [number, number, number, number, number];
+    // La liste : aucune pièce, à trois pièces de marge près sur dix.
+    expect(liste - temoinListe).toBeLessThan(taille * 3);
+    // read_attachment : la pièce lue, plus la même marge.
+    expect(gardee - temoinPiece).toBeLessThan(taille * 4);
   });
 });
 
