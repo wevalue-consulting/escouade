@@ -739,12 +739,26 @@ function capped(liste: readonly string[]): string[] {
   return liste.slice(0, MAX_IDENTIFIANTS);
 }
 
+/*
+ * CE QUE L'EXPÉDITEUR A ÉCRIT ET QUE LE MODÈLE LIT (#298) : le sujet, le corps, les noms et les
+ * adresses de l'expéditeur et des destinataires passent par `cleanText`, la règle des PDF et des
+ * pièces jointes (#111), avant l'enveloppe des contenus extérieurs (`vendorAnswer`), qui ne les
+ * retire pas. Les demi-paires UTF-16 isolées deviennent U+FFFD, PUIS les caractères de format
+ * invisibles partent, dont les étiquettes (U+E0000 à U+E007F) qui écrivent une consigne qu'aucun
+ * écran ne montre. Dans cet ordre : un nom ou un sujet encodé en UTF-16 (RFC 2047) peut porter
+ * U+DB40, U+FEFF, U+DC41, qu'un retrait fait d'abord recollerait en une étiquette.
+ *
+ * imapflow (l'enveloppe IMAP de `search_mail`) et mailparser (`read_mail`, `summarize_mail`)
+ * décodent l'un et l'autre ces caractères tels quels : les deux chemins sont nettoyés, chacun à sa
+ * source. Le vide qui reste se dit comme une absence (« (no subject) », l'adresse sans nom).
+ */
+
 function adressesLues(
   valeur: AddressObject | AddressObject[] | undefined,
 ): string {
   if (!valeur) return "";
   return (Array.isArray(valeur) ? valeur : [valeur])
-    .map((objet) => objet.text)
+    .map((objet) => cleanText(objet.text))
     .join(", ");
 }
 
@@ -757,15 +771,18 @@ function ligneEnveloppe(message: {
   };
 }): string {
   const de = message.envelope?.from?.[0];
-  const qui = de?.address
-    ? de.name
-      ? `${de.name} <${de.address}>`
-      : de.address
+  const nom = cleanText(de?.name ?? "").trim();
+  const adresse = cleanText(de?.address ?? "").trim();
+  const qui = adresse
+    ? nom
+      ? `${nom} <${adresse}>`
+      : adresse
     : "(unknown sender)";
   const date = message.envelope?.date ? new Date(message.envelope.date) : null;
   const quand =
     date && !Number.isNaN(date.getTime()) ? date.toISOString() : "(no date)";
-  return `- uid ${message.uid} — ${quand} — from ${qui} — ${message.envelope?.subject || "(no subject)"}`;
+  const sujet = cleanText(message.envelope?.subject ?? "").trim();
+  return `- uid ${message.uid} — ${quand} — from ${qui} — ${sujet || "(no subject)"}`;
 }
 
 async function enveloppes(
@@ -920,7 +937,7 @@ async function lireSource(source: Buffer): Promise<Lu> {
     `To: ${adressesLues(parsed.to)}`,
     ...(parsed.cc ? [`Cc: ${adressesLues(parsed.cc)}`] : []),
     `Date: ${parsed.date ? parsed.date.toISOString() : "(no date)"}`,
-    `Subject: ${parsed.subject ?? "(no subject)"}`,
+    `Subject: ${cleanText(parsed.subject ?? "").trim() || "(no subject)"}`,
     ...(parsed.messageId ? [`Message-ID: ${parsed.messageId}`] : []),
     ...(liste.length > 0
       ? [
@@ -930,7 +947,8 @@ async function lireSource(source: Buffer): Promise<Lu> {
   ];
   return {
     entetes,
-    texte: (parsed.text ?? "").trim(),
+    // Nettoyé ici, une fois : `read_mail` le rend entier, `summarize_mail` en garde le début.
+    texte: cleanText(parsed.text ?? "").trim(),
     messageId: parsed.messageId ?? null,
     pieces,
   };
@@ -1187,9 +1205,11 @@ async function summarizeMail(
           continue;
         }
         const message = await lireSource(source);
+        // Le texte est déjà nettoyé, mais la coupe peut tomber au milieu d'une paire UTF-16 (un
+        // emoji) : la demi-paire laissée devient U+FFFD, comme après la coupe d'une pièce jointe.
         const extrait =
           message.texte.length > EXTRAIT
-            ? `${message.texte.slice(0, EXTRAIT)}…`
+            ? `${message.texte.slice(0, EXTRAIT).toWellFormed()}…`
             : message.texte;
         lus.push(
           `### uid ${uid}\n${message.entetes.join("\n")}\n\n${extrait || "(no text)"}`,

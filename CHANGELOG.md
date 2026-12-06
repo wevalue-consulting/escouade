@@ -767,6 +767,15 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Tests : les phrases de l'écran (en anglais et en français) et du guide, et la porte
     elle-même (`enterprise-controls.integration.test.ts`) : un collègue IA distant hors liste
     s'exécute, puis son tour est compté et inscrit, avec ou sans modèle nommé.
+- **Messagerie : un courriel arrive au modèle sans caractère invisible** (#298, suite de #295). Le
+  sujet, le corps, les noms et les adresses de l'expéditeur et des destinataires, lus par
+  `search_mail`, `read_mail` et `summarize_mail`, passent par le nettoyage du texte des PDF (#111)
+  avant l'enveloppe des contenus extérieurs : les étiquettes Unicode (U+E0000 à U+E007F), qui
+  écrivent une consigne qu'aucun écran ne montre, et les autres caractères de format invisibles
+  partent. Les demi-paires UTF-16 isolées deviennent U+FFFD avant ce retrait, pour qu'un sujet
+  encodé en UTF-16 ne recolle pas une étiquette. Le début d'un message gardé par `summarize_mail`
+  est coupé sans laisser de demi-paire. Un sujet vidé par le nettoyage se dit « (no subject) ».
+  Vérifié contre le serveur IMAP de test.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
