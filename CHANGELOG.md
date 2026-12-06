@@ -742,6 +742,17 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     l'expéditeur, est ramené à une ligne propre de 200 caractères au plus.
   - **Le registre** garde le nom et le numéro de la pièce avec le dossier, l'uid et le Message-ID,
     jamais son contenu. Un refus de lecture n'est jamais relancé, quoi que dise le nom de la pièce.
+- **Tests du shell vivant : plus d'échec au hasard sur Mac** (#296). Sous macOS, bash écrit parfois
+  `bash: child setpgid (…): Operation not permitted` dans la sortie d'une commande qui lance un
+  programme. Bash demande deux fois de placer ce programme dans un groupe de processus, depuis le
+  shell et depuis le programme ; quand les deux demandes se croisent, macOS en refuse une, et bash
+  signale le refus quand c'est celle du programme. Le programme tourne quand même, dans son
+  groupe. Quatre tests de `agent-computer/tests/live-shell.test.ts` échouaient de temps en temps
+  sur un poste de développement : trois comparent toute la sortie d'une telle commande, le
+  quatrième y vérifie l'absence de chiffres qu'un numéro de processus de la ligne peut contenir.
+  Ils retirent maintenant cette ligne entière, et elle seule, avant de vérifier. Un texte collé
+  devant, sur la même ligne, reste visible, et un test du filtre le vérifie. Linux, donc l'image et
+  la CI, n'est pas touché, et le code de l'ordinateur ne change pas.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

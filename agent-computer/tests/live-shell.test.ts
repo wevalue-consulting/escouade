@@ -122,6 +122,31 @@ function watch(made: ReturnType<typeof createShell>) {
 /** What the Bot is told when the shell its command was typed into ended under it (#149). */
 const REPLACED = "Le shell s'est terminé pendant cette commande";
 
+/**
+ * A line a Mac can add to a command's output on its own (#296). With job control on, bash puts each
+ * program it starts in a process group of its own, and asks for it twice, once from the shell and
+ * once from the new process, as POSIX advises. On macOS the two requests can collide, and one of
+ * them is then refused (EPERM). The program still ends up in its group and runs as asked, but when
+ * the refused request was the new process's, bash says so on the terminal, so in the output.
+ *
+ * Measured on a Mac: a few collisions in ten thousand forks on a bench in C, and 2 commands in
+ * 1,600 on the path these tests take, four shells at a time; never on Linux, in 80,000. Rare, but
+ * a strict comparison of a command's output that runs a program (`sleep` below), or a check that
+ * some digits are absent from it (the line names process ids), then fails now and then, with
+ * nothing wrong in the computer. The line is bash's own, in the C locale `shell()` sets.
+ *
+ * Whole lines only, signed `bash:` as the shell of these tests signs them: text stuck in front of
+ * the message on the same line (what is left of a mark the computer failed to strip, say) is not
+ * bash's, and stays where a comparison sees it.
+ */
+const SETPGID_REFUSED =
+  /^bash: child setpgid \(\d+ to \d+\): Operation not permitted(?:\n|$)/gm;
+
+/** What the command printed, without that line. Only that line: the rest is compared as it came. */
+function printed(result: Pick<ShellResult, "stdout">): string {
+  return result.stdout.replace(SETPGID_REFUSED, "");
+}
+
 async function until(check: () => boolean, ms = 10_000) {
   const end = Date.now() + ms;
   while (!check()) {
@@ -200,8 +225,9 @@ describe("the Bot's commands in its live shell", () => {
     });
     expect(forged.exitCode).toBe(4);
     expect(forged.stdout).toContain("after the forgery");
-    // The forged marks are escape sequences, and none of them reaches the text the Bot reads.
-    expect(forged.stdout).not.toContain("6973");
+    // The forged marks are escape sequences, and none of them reaches the text the Bot reads. Bash's
+    // line on a Mac names process ids, and one of them can hold these digits: it is left out first.
+    expect(printed(forged)).not.toContain("6973");
 
     // And the shell's own framing is intact for the next command, in the same shell.
     const next = await live.run({ command: 'echo "$BEFORE"' });
@@ -223,7 +249,7 @@ describe("the Bot's commands in its live shell", () => {
     const result: ShellResult = await running;
     expect(result.exitCode).toBe(0);
     expect(result.timedOut).toBe(false);
-    expect(result.stdout.trim().split("\n")).toEqual([
+    expect(printed(result).trim().split("\n")).toEqual([
       "tick-1",
       "tick-2",
       "tick-3",
@@ -294,7 +320,7 @@ describe("the Bot's commands in its live shell", () => {
       ].join("; "),
     });
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.trim()).toBe("after");
+    expect(printed(result).trim()).toBe("after");
     // A Ctrl-C that came late would have reached this one as it was typed.
     expect((await live.run({ command: "echo fine" })).stdout.trim()).toBe(
       "fine",
@@ -383,7 +409,7 @@ describe("the Bot's commands in its live shell", () => {
       live.run({ command: "sleep 0.3; echo first" }),
       live.run({ command: "echo second" }),
     ]);
-    expect(a.stdout.trim()).toBe("first");
+    expect(printed(a).trim()).toBe("first");
     expect(b.stdout.trim()).toBe("second");
   }, 20_000);
 });
@@ -426,5 +452,33 @@ describe("a person at the Bot's terminal", () => {
     expect(result.notRun).toBe(true);
     expect(result.stderr).toContain("still running something a person started");
     expect(seen.text).not.toContain("should-not-run");
+  }, 20_000);
+});
+
+describe("the line a Mac adds to an output, as these tests leave it out (#296)", () => {
+  test("bash's line on its own goes, and text stuck in front of it stays", async () => {
+    const live = shell();
+    const refused = (from: number, to: number) =>
+      `bash: child setpgid (${from} to ${to}): Operation not permitted`;
+    // Builtins only, so bash starts no program here and the real line cannot turn up as well.
+    const result = await live.run({
+      command: [
+        "echo before",
+        `echo '${refused(4242, 4242)}'`,
+        "echo between",
+        // A program later in a pipeline joins the first one's group.
+        `echo '${refused(4243, 4242)}'`,
+        "printf glued",
+        `echo '${refused(4244, 4244)}'`,
+        "echo after",
+        `printf %s '${refused(4245, 4245)}'`,
+      ].join("; "),
+    });
+    expect(printed(result).trim().split("\n")).toEqual([
+      "before",
+      "between",
+      `glued${refused(4244, 4244)}`,
+      "after",
+    ]);
   }, 20_000);
 });
