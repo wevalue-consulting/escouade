@@ -399,11 +399,15 @@ adresse ou un serveur qui ne répond pas font refuser la connexion (`mcp.account
 poser pour cela. Toute la lecture, poignée de main MCP comprise, tient en 15 secondes (#313).
 
 Flux sortants du serveur : `mcp.notion.com` seulement. Le serveur MCP (`/mcp`), l'enregistrement du
-client (`/register`) et le point de jetons (`/token`), qui sert aussi à révoquer le jeton d'un
-consentement refusé (#313) : la description du serveur d'autorisation de Notion
-(`/.well-known/oauth-authorization-server`) publie cette adresse comme `revocation_endpoint`. La
-révocation est un `POST` du jeton, de son indice et de l'identifiant du client, sans `grant_type` ni
-secret, sans suivre de redirection.
+client (`/register`) et le point de jetons (`/token`), qui sert aussi à révoquer le jeton d'une
+personne : celui d'un consentement refusé au compte d'une autre personne (#313), et celui de chaque
+personne concernée quand un administrateur la retire d'Escouade ou retire le connecteur (#341). La
+description du serveur d'autorisation de Notion (`/.well-known/oauth-authorization-server`) publie
+cette adresse comme `revocation_endpoint`. La révocation est un `POST` du jeton, de son indice et de
+l'identifiant du client, sans `grant_type` ni secret, sans suivre de redirection ; seul un 200 compte.
+Un échec ne bloque pas le retrait et va au registre (`mcp.account_disconnected`,
+`revocationFailure`). Les révocations d'un retrait partent l'une après l'autre, 10 secondes au plus
+chacune.
 
 ### Google Drive
 
@@ -418,9 +422,14 @@ Flux sortants du serveur, tous par le même `fetch` du processus serveur, et ver
 - `oauth2.googleapis.com/token` : l'échange du code, puis du jeton de rafraîchissement à chaque appel ;
 - `www.googleapis.com/drive/v3` : l'API, avec le jeton d'accès de la personne, et, au retour du
   consentement, la lecture du compte (`about.get`, champ `user.emailAddress`, #74) ;
-- `oauth2.googleapis.com/revoke` (#313) : la révocation du jeton d'un consentement refusé, un `POST`
-  du jeton seul, comme Google le documente, sans le secret du client. Même hôte que le point de
-  jetons : un pare-feu qui admet l'un admet l'autre.
+- `oauth2.googleapis.com/revoke` : la révocation du jeton d'une personne, un `POST` du jeton seul,
+  comme Google le documente, sans le secret du client. Celui d'un consentement refusé au compte
+  d'une autre personne (#313 ; un compte que Google ne dit pas n'est pas révoqué, #341), et celui de
+  chaque personne concernée quand un administrateur la retire d'Escouade ou retire le connecteur
+  (#341), avant de l'effacer du coffre. Un échec ne bloque pas le retrait et va au registre
+  (`mcp.account_disconnected`, `revocationFailure`) ; les révocations d'un retrait partent l'une
+  après l'autre, 10 secondes au plus chacune. Même hôte que le point de jetons : un pare-feu qui
+  admet l'un admet l'autre.
 
 L'échange des jetons, la lecture du compte et la révocation ne suivent aucune redirection. Le
 navigateur de la personne va chez Google pour consentir (`accounts.google.com`).
@@ -540,11 +549,18 @@ après l'autre, chacune attendue 10 secondes au plus : avec un fournisseur qui n
 Docs pour N personnes peut prendre jusqu'à N × 10 secondes. Sans la variable, rien ne part chez le
 fournisseur : le jeton est effacé dans Escouade et expire à sa date.
 
-Un troisième cas (#313) : un consentement refusé au retour, parce que le compte rendu n'est pas
-celui de la personne. Le jeton n'est rangé nulle part, et, avec `LASUITE_OIDC_REVOCATION_URL`, il est
-révoqué de la même façon, après la réponse au navigateur : la personne n'attend pas. Le registre
-inscrit `mcp.refused_grant_revoked`, ou `mcp.refused_grant_left_live` avec la raison
-(`no_revocation_url` sans la variable).
+Un troisième cas (#313) : un consentement refusé au retour, parce que le compte rendu est celui
+d'une autre personne. Le jeton n'est rangé nulle part, et, avec `LASUITE_OIDC_REVOCATION_URL`, il est
+révoqué de la même façon, sans être attendu, en parallèle de la redirection : la personne n'attend
+pas. Le registre inscrit `mcp.refused_grant_revoked`, ou `mcp.refused_grant_left_live` avec la raison
+(`no_revocation_url` sans la variable). Un compte que Docs ne dit pas (`account_unknown`) n'est pas
+révoqué (#341) : ce peut être celui de la personne, et la révocation ferait tomber sa propre
+connexion. Le registre l'inscrit (`mcp.refused_grant_left_live`, `account_unknown`).
+
+Chez Keycloak, révoquer un jeton hors ligne fait aussi tomber les autres connexions faites avec le
+même client depuis la même session SSO (Fichiers, avec le même client `escouade`), et ferme la session
+en ligne si le client d'Escouade en était le dernier (vérifié sur Keycloak 26.1.3, #341 ; détail
+dans le [guide du RSSI](guide/rssi.md)).
 
 Aucun serveur ne peut être ajouté par adresse sur l'hôte de `LASUITE_DOCS_URL`, même nommé dans
 `MCP_ALLOWED_HOSTS` : ce serait un jeton commun, donc une intégration partagée. Ce refus est vérifié à
@@ -658,7 +674,8 @@ pour le connecteur est ignorée : chaque appel part vers celle de la configurati
 Le jeton Fichiers d'une personne est effacé et, avec `LASUITE_OIDC_REVOCATION_URL`, révoqué chez le
 fournisseur d'identité dans les mêmes cas que celui de Docs : personne retirée d'Escouade, ou
 connecteur Fichiers retiré. Une personne ne peut pas encore déconnecter Fichiers elle-même. Le jeton
-d'un consentement refusé au retour (#313) est révoqué de même, après la réponse au navigateur.
+d'un consentement refusé au compte d'une autre personne (#313) est révoqué de même, sans être
+attendu, en parallèle de la redirection ; celui d'un compte inconnu ne l'est pas (#341).
 
 Aucun serveur ne peut être ajouté par adresse sur l'hôte de `LASUITE_DRIVE_URL` ni sur celui de
 `LASUITE_DRIVE_STORAGE_URL`, même nommé dans `MCP_ALLOWED_HOSTS`.

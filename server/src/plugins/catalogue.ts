@@ -119,6 +119,11 @@ export type CatalogueAuth =
       /**
        * Where a disconnect is sent, so revocation happens at the vendor and not just here.
        *
+       * Escouade (#313, #341) : lue pour le jeton d'un consentement refusé au compte d'une autre
+       * personne, et quand Escouade cesse de détenir le jeton d'une personne (la personne retirée,
+       * le connecteur retiré), par `grantRevocationUrl` (`account-check.ts`). Une personne ne peut
+       * pas encore se déconnecter elle-même (#75).
+       *
        * Absent pour un fournisseur qui n'a pas de point de révocation OAuth : Microsoft Entra n'en
        * publie aucun. La déconnexion y retire le jeton du coffre du déploiement ; la personne retire
        * son consentement dans son compte Microsoft (« Mes applications »).

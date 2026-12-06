@@ -1182,6 +1182,28 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Le compte « exécutions » de l'écran Utilisation inclut maintenant des tours admis qui n'ont
     pas atteint le modèle. Un tour refusé pour une pause, « Use Bots » ou le budget n'a pas de
     ligne (tests à l'appui).
+- **Comptes refusés : ne révoquer que sur un autre compte, et suites de la PR 337** (#341).
+  - **Un compte inconnu n'est plus révoqué.** Le jeton d'un consentement refusé n'est révoqué que
+    quand le fournisseur a nommé un autre compte. Quand il ne dit pas lequel (`account_unknown`),
+    ce peut être le compte de la personne elle-même, qui reconnecte : chez Google, la révocation
+    faisait tomber sa connexion Google Drive déjà rangée. Le jeton n'est alors ni rangé ni révoqué,
+    et le registre le dit (`mcp.refused_grant_left_live`, `why: account_unknown`, « Non abouti »).
+  - **Un jeton racheté n'échappe plus au registre.** Une adresse de la personne qui ne se lit pas
+    fait refuser la connexion comme compte inconnu, inscrit au registre, au lieu de sortir sans
+    trace. Un rangement qui échoue est inscrit (`mcp.unrecorded_grant_left_live`, « Non abouti »),
+    sans révocation : le compte était celui de la personne.
+  - **Retirer une personne ou le connecteur révoque aussi chez Google et chez Notion**, comme pour
+    Docs et Fichiers (#75) : `oauth2.googleapis.com/revoke` (le jeton seul) et le point de jetons
+    de Notion. Un échec ne bloque pas le retrait et va au registre. Avec Notion en service, retirer
+    le connecteur envoie maintenant une révocation par personne connectée, l'une après l'autre (10
+    secondes au plus chacune). Une personne ne peut toujours pas se déconnecter elle-même.
+  - **La page du registre dit « Non abouti »** une déconnexion dont la révocation a échoué
+    (`revocationFailure`) et un consentement annulé resté valable chez le fournisseur
+    (`mcp.cancelled_grant_left_live`), au lieu de « Autorisé ».
+  - **Keycloak, vérifié sur la pile de test (26.1.3)** : révoquer le jeton hors ligne d'une connexion
+    Docs ou Fichiers fait tomber les autres connexions faites avec le même client depuis la même
+    session SSO, et ferme la session en ligne si le client d'Escouade en était le dernier. Écrit
+    dans le guide du RSSI.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

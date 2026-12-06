@@ -1289,6 +1289,10 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
   après l'autre, 10 secondes au plus chacune : si le fournisseur ne répond pas, retirer Docs pour N
   personnes peut prendre jusqu'à N × 10 secondes. Une reconnexion par-dessus une connexion encore
   valide remplace le jeton sans révoquer l'ancien.
+- Chez Keycloak, révoquer le jeton Docs d'une personne fait aussi tomber ses autres connexions faites
+  avec le même client depuis la même session SSO, Fichiers compris quand il utilise le même client
+  `escouade` : retirer Docs peut obliger cette personne à reconnecter Fichiers (vérifié sur Keycloak
+  26.1.3, voir le guide du RSSI).
 - ProConnect n'a pas été essayé de bout en bout (seul Keycloak l'a été). Sa connexion à Docs dure
   quelques heures, puis la personne reconnecte Docs ; une tâche programmée ne lit pas Docs en son
   absence.
@@ -1406,6 +1410,15 @@ Le pas à pas, le détail des permissions et les flux sortants sont dans
 
 Pour Notion, rien à poser : Escouade s'enregistre lui-même auprès du serveur MCP de Notion.
 
+**Retirer une personne ou le connecteur (#341).** Escouade révoque d'abord chez Notion le jeton de
+chaque personne concernée (à `mcp.notion.com/token`, avec l'identifiant du client d'Escouade), puis
+l'efface du coffre ; le registre (`mcp.account_disconnected`) dit si Notion l'a accepté, et la page
+du registre dit « Non abouti » une révocation qui a échoué. Les révocations partent l'une après
+l'autre, 10 secondes au plus chacune : si Notion ne répond pas, retirer le connecteur pour N
+personnes peut prendre jusqu'à N × 10 secondes. Microsoft 365 ne publie pas de point de révocation :
+son jeton est effacé du coffre et reste valable chez Microsoft jusqu'à ce que la personne retire son
+consentement (« Mes applications »). Une personne ne peut pas encore se déconnecter elle-même.
+
 L'ajout par adresse est refusé sur `graph.microsoft.com` et `mcp.notion.com` : ces deux connecteurs ne
 passent que par le compte de chaque personne, jamais par un jeton saisi pour tout le monde.
 
@@ -1442,14 +1455,17 @@ chez qui il est (Google, Notion, ou son fournisseur d'identité pour Docs et Fic
 causes possibles : une autre personne restée connectée chez ce fournisseur dans ce navigateur, ou
 son propre compte ouvert à une autre adresse (un alias, un compte personnel).
 
-**Le jeton refusé est révoqué chez le fournisseur**, après la réponse : la personne n'attend pas la
-révocation, et son issue ne change pas le refus. Google Drive à `oauth2.googleapis.com/revoke`,
-Notion au point de révocation que publie son serveur d'autorisation, Docs et Fichiers à
-`LASUITE_OIDC_REVOCATION_URL` si elle est posée. Le registre dit ce qu'il en est advenu :
+**Le jeton d'un autre compte est révoqué chez le fournisseur**, sans être attendu, en parallèle de
+la redirection : la personne n'attend pas la révocation, et son issue ne change pas le refus. Google
+Drive à `oauth2.googleapis.com/revoke`, Notion au point de révocation que publie son serveur
+d'autorisation, Docs et Fichiers à `LASUITE_OIDC_REVOCATION_URL` si elle est posée. **Un compte
+inconnu n'est pas révoqué** (#341) : ce peut être celui de la personne elle-même, et la révocation
+ferait tomber sa propre connexion déjà rangée. Le registre dit ce qu'il en est advenu :
 `mcp.refused_grant_revoked`, ou `mcp.refused_grant_left_live` avec la raison (`status_400`,
-`timeout`, `no_revocation_url`…), que la page du registre dit « Non abouti » et montre dans sa vue
-« Sans suite ». Le détail est dans le
-[guide du RSSI](rssi.md#ce-quun-collègue-ia-peut-faire).
+`timeout`, `no_revocation_url`…, ou `account_unknown` quand la révocation n'est pas demandée), que la
+page du registre dit « Non abouti » et montre dans sa vue « Sans suite ». Un rangement qui échoue
+après un consentement accepté est inscrit aussi (`mcp.unrecorded_grant_left_live`, sans
+révocation). Le détail est dans le [guide du RSSI](rssi.md#ce-quun-collègue-ia-peut-faire).
 
 Limites :
 
@@ -1465,12 +1481,17 @@ Limites :
   un alias ou un nom principal (UPN), et il demande la permission `User.Read`, qu'il faudrait
   consentir de nouveau sur chaque annuaire.
 - Sans `LASUITE_OIDC_REVOCATION_URL`, le jeton refusé de Docs ou de Fichiers n'est pas révoqué : il
-  expire à sa date chez le fournisseur d'identité.
+  expire à sa date chez le fournisseur d'identité. Un compte inconnu non plus, chez aucun
+  fournisseur : son jeton reste valable jusqu'à son expiration.
 - Chez Google, révoquer retire tout l'accès que ce compte Google avait donné au projet Google
   d'Escouade, pas seulement ce jeton : c'est ce que documente Google (« Token revocation »). Si le
   compte refusé est celui d'une autre personne d'Escouade qui a connecté Google Drive (la session
   d'Alice restée ouverte sur le poste de Bruno), la connexion d'Alice cesse donc de marcher : elle
-  connecte de nouveau Google Drive.
+  connecte de nouveau Google Drive. C'est pourquoi un compte inconnu n'est pas révoqué : ce pourrait
+  être celui de Bruno.
+- Chez Keycloak, révoquer fait tomber les connexions faites avec le même client depuis la même
+  session SSO : les connexions Docs et Fichiers qu'Alice a faites depuis sa session restée ouverte
+  sur le poste de Bruno (vérifié sur Keycloak 26.1.3, voir le guide du RSSI).
 
 ## Brancher Google Drive
 
@@ -1509,17 +1530,25 @@ des fichiers, jamais leur contenu.
 **Le compte vérifié.** Au retour du consentement, Escouade lit l'adresse du compte Google
 (`about.get`, champ `user.emailAddress`, avec le scope `drive.readonly` déjà accordé, sans suivre de
 redirection) et la compare à celle de la personne dans Escouade. Un autre compte est refusé, rien
-n'est rangé, et le jeton refusé est révoqué chez Google (voir plus haut).
+n'est rangé, et le jeton refusé est révoqué chez Google (voir plus haut). Un compte que Google ne dit
+pas est refusé aussi, sans révocation.
+
+**Le jeton révoqué quand Escouade cesse de le détenir (#341).** Quand un administrateur retire une
+personne d'Escouade, ou retire le connecteur Google Drive, Escouade révoque d'abord le jeton de
+chaque personne chez Google (`oauth2.googleapis.com/revoke`, le jeton seul), puis l'efface du coffre.
+Le registre (`mcp.account_disconnected`) dit si Google l'a accepté, et la page du registre dit
+« Non abouti » une révocation qui a échoué. Un échec ne bloque pas le retrait.
 
 **Limites connues.**
 
 - Google ne donne que l'adresse principale du compte, jamais ses alias. Une personne dont l'adresse
   dans Escouade est un alias de son compte Google, ou qui connecte un compte Google à une autre
   adresse (un compte personnel), est refusée.
-- Une personne ne peut pas encore déconnecter Google Drive elle-même depuis Escouade, et retirer le
-  connecteur efface les jetons du coffre sans les révoquer chez Google : la personne retire l'accès
-  dans son compte Google (« Applications tierces ayant accès à votre compte »). Seul le jeton d'un
-  consentement refusé est révoqué par Escouade.
+- Une personne ne peut pas encore déconnecter Google Drive elle-même depuis Escouade : elle retire
+  l'accès dans son compte Google (« Applications tierces ayant accès à votre compte »). Une
+  reconnexion remplace le jeton dans le coffre sans révoquer l'ancien chez Google.
+- Les révocations d'un retrait partent l'une après l'autre, 10 secondes au plus chacune : si Google
+  ne répond pas, retirer le connecteur pour N personnes peut prendre jusqu'à N × 10 secondes.
 - Un fichier de plus de 20 000 caractères est coupé, et le collègue IA le dit.
 - Pas essayé contre le vrai Google dans ce dépôt : la vérification du compte et la révocation le sont
   contre un Google simulé.

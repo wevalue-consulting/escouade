@@ -20,6 +20,7 @@ import {
   brokeredProvenance,
   toolkitOfFor,
 } from "../access";
+import { grantRevocationUrl, revokesTokenOnly } from "../account-check";
 import { ownerGrantsOf } from "../app-access";
 import {
   type BrokerConnection,
@@ -93,7 +94,7 @@ export function serverMethods(context: StoreContext) {
     vendorRevocationClaim,
     clearEndedSiblings,
     storedOAuthClient,
-    revokeAtIdentityProvider,
+    revokeAtVendor,
   } = context;
   return {
     /**
@@ -1079,13 +1080,18 @@ export function serverMethods(context: StoreContext) {
         : [];
 
       /*
-       * Escouade (#75) : le client OAuth, lu AVANT d'être révoqué ci-dessous. La révocation des
-       * jetons des personnes chez le fournisseur d'identité (Docs, plus bas) s'authentifie avec lui.
-       * Une lecture qui échoue passe `null` : la révocation dit alors `no_client` au registre (le
-       * client n'a pas pu servir), et le retrait continue.
+       * Escouade (#75, #341) : le client OAuth, lu AVANT d'être révoqué ci-dessous. La révocation des
+       * jetons des personnes chez le fournisseur (plus bas, `revokeAtVendor`) s'authentifie avec lui :
+       * Docs et Fichiers, Notion. Google ne reçoit que le jeton, et un connecteur sans point de
+       * révocation (Microsoft 365) n'en a pas l'usage : il n'est pas lu pour eux. Une lecture qui
+       * échoue passe `null` : la révocation dit alors `no_client` au registre (le client n'a pas pu
+       * servir), et le retrait continue.
        */
+      const revokedEntry = catalogueEntry(serverId);
       const clientForRevocation =
-        serverId === "lasuite-docs" || serverId === "lasuite-drive"
+        revokedEntry &&
+        grantRevocationUrl(revokedEntry) &&
+        !revokesTokenOnly(revokedEntry)
           ? await storedOAuthClient(serverId).catch(() => null)
           : null;
 
@@ -1125,8 +1131,8 @@ export function serverMethods(context: StoreContext) {
         .orderBy(asc(credentialRows.keyId));
 
       for (const grant of held) {
-        // Escouade (#75) : chez le fournisseur d'identité d'abord, tant que le coffre le lit encore.
-        const revocation = await revokeAtIdentityProvider({
+        // Escouade (#75, #341) : chez le fournisseur d'abord, tant que le coffre le lit encore.
+        const revocation = await revokeAtVendor({
           serverId,
           credentialId: grant.id,
           client: clientForRevocation,

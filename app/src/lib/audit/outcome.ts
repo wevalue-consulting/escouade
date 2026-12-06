@@ -97,10 +97,21 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
   "component.function_failed",
   /*
    * Escouade (#313) : le jeton d'un consentement refusé que la révocation n'a pas retiré chez le
-   * fournisseur (échec, ou pas de point de révocation). Le refus a tenu, mais la révocation n'a pas
-   * eu lieu : « Autorisé » dirait que le jeton n'est plus valable.
+   * fournisseur (échec, ou pas de point de révocation), ou, depuis #341, qu'elle n'a pas demandé à
+   * retirer parce que le compte n'a pas été nommé. Le refus a tenu, mais la révocation n'a pas eu
+   * lieu : « Autorisé » dirait que le jeton n'est plus valable.
    */
   "mcp.refused_grant_left_live",
+  /*
+   * Escouade (#341) : un consentement annulé que le fournisseur a quand même accordé, et dont
+   * l'accès est resté valable chez lui. Dessiné « Autorisé », il disait le retrait fait.
+   */
+  "mcp.cancelled_grant_left_live",
+  /*
+   * Escouade (#341) : un consentement dont le rangement n'est pas confirmé, et dont le jeton n'est
+   * pas révoqué. La personne a vu un échec ; le jeton, lui, reste valable chez le fournisseur.
+   */
+  "mcp.unrecorded_grant_left_live",
 ] as const;
 
 /**
@@ -141,6 +152,13 @@ type Row = { eventType: string; payload?: Record<string, unknown> };
  * `approval.person_decided` is a person allowing or denying, and `approval.evaluated` is the gate
  * allowing, asking or refusing. Read by type alone, a denial was drawn as "Allowed". They stay out of
  * the Blocked view, whose list is by type; the action a denial stopped is there as its own row.
+ *
+ * Escouade (#341) : `mcp.account_disconnected` aussi. Le même type dit une déconnexion dont la
+ * révocation chez le fournisseur a abouti, n'a pas été demandée, ou a échoué. Seul l'échec
+ * (`revocationFailure`, #75) est « Non abouti » : Escouade ne détient plus le jeton, mais il reste
+ * valable chez le fournisseur. Un `vendorRevocationRequested` faux sans `revocationFailure` (aucun
+ * point de révocation, ou rien à retirer chez le courtier) n'est pas un échec. Comme les deux
+ * réponses d'approbation, ces lignes ne sont pas dans la vue « Sans suite », dont la liste est par type.
  */
 export function outcomeOf(row: string | Row): AuditOutcome {
   const { eventType, payload } =
@@ -156,6 +174,11 @@ export function outcomeOf(row: string | Row): AuditOutcome {
     if (payload.outcome === "failed" || payload.outcome === "stopped")
       return "did-not-happen";
   }
+  if (
+    eventType === "mcp.account_disconnected" &&
+    typeof payload?.revocationFailure === "string"
+  )
+    return "did-not-happen";
   if (eventType === "approval.person_decided" && payload?.decision === "deny")
     return "refused";
   if (

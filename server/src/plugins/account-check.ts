@@ -151,7 +151,27 @@ export function otherAccountUrlFor(
 }
 
 /**
- * Escouade (#313) : ce qu'il advient, chez le fournisseur, du jeton d'un consentement refusé.
+ * Escouade (#341) : le jeton d'un consentement refusé n'est révoqué que quand le fournisseur a
+ * POSITIVEMENT NOMMÉ UN AUTRE COMPTE (`another_account`). Arbitrage du pilote.
+ *
+ * POURQUOI PAS SUR UN COMPTE INCONNU. Révoquer agit sur le compte qui a consenti, pas sur ce seul
+ * jeton : chez Google, tout l'accès que ce compte avait donné au projet d'Escouade tombe ; chez
+ * Keycloak, toutes les connexions faites avec le même client depuis la même session SSO (le guide du
+ * RSSI le dit). Quand le compte reste inconnu (`account_unknown` : `about.get` qui échoue un instant,
+ * une personne sans adresse, une adresse qu'Escouade ne lit pas), ce compte peut être celui de la
+ * personne elle-même, qui reconnecte : la révocation ferait tomber sa propre connexion déjà rangée. Le
+ * jeton n'est alors ni rangé ni révoqué, et le registre le dit (`mcp.refused_grant_left_live`,
+ * `why: account_unknown`) : il reste valable chez le fournisseur jusqu'à son expiration.
+ */
+export function refusedGrantIsRevoked(
+  refusal: AccountRefusal,
+): refusal is "another_account" {
+  return refusal === "another_account";
+}
+
+/**
+ * Escouade (#313) : ce qu'il advient, chez le fournisseur, du jeton d'un consentement refusé parce
+ * qu'il appartient à un autre compte.
  *
  * `revoked` : le fournisseur a répondu 200 à la révocation (RFC 7009, 2.2 : il le rend aussi pour un
  * jeton qu'il ne connaît plus). Sinon `why`, un mot pour le registre : l'échec de la révocation
@@ -164,16 +184,20 @@ export type RefusedGrantRevocation =
   | { revoked: false; why: RevocationFailure | "no_revocation_url" };
 
 /**
- * Le point de révocation du fournisseur qui a délivré le jeton de cette entrée, ou null.
+ * Le point de révocation du fournisseur qui a délivré les jetons de cette entrée, ou null.
  *
  * - Docs et Fichiers : `LASUITE_OIDC_REVOCATION_URL`, sur l'hôte du point de jetons (vérifié par
- *   `lasuite.ts`), lue avec la configuration de chacun, comme pour la révocation de #75.
+ *   `lasuite.ts`), lue avec la configuration de chacun (#75).
  * - Google Drive et Notion : l'adresse épinglée dans le catalogue (`revokeUrl`). Pour Google,
  *   `oauth2.googleapis.com/revoke`, l'hôte de son point de jetons. Pour Notion, le
  *   `revocation_endpoint` publié dans la description de son serveur d'autorisation (RFC 8414), qui
  *   est l'adresse de son point de jetons.
+ * - Microsoft 365 : aucun, Microsoft Entra n'en publie pas.
+ *
+ * Lu pour le jeton d'un consentement refusé (#313), et quand Escouade cesse de détenir le jeton d'une
+ * personne : la personne retirée, ou le connecteur retiré (#75, #341, `revokeAtVendor` du magasin).
  */
-export function refusedGrantRevocationUrl(
+export function grantRevocationUrl(
   entry: CatalogueEntry,
   environment: Record<string, string | undefined> = process.env,
 ): string | null {
@@ -188,7 +212,18 @@ export function refusedGrantRevocationUrl(
 }
 
 /**
- * Escouade (#313) : révoquer chez le fournisseur le jeton d'un consentement refusé au retour.
+ * Vrai quand la révocation de cette entrée n'envoie que le jeton, sans indice ni client (Google,
+ * `revokeTokenOnly`) : le client n'a alors pas à être lu.
+ */
+export function revokesTokenOnly(entry: CatalogueEntry): boolean {
+  return (
+    entry.auth.kind === "user-oauth" && entry.auth.revokeTokenOnly === true
+  );
+}
+
+/**
+ * Escouade (#313) : révoquer chez le fournisseur le jeton d'un consentement refusé au retour, quand
+ * le compte rendu est celui d'une autre personne ({@link refusedGrantIsRevoked}).
  *
  * LE TROU QUE CELA FERME. Un compte refusé n'était rangé nulle part, mais le fournisseur gardait
  * l'accès accordé valable jusqu'à son expiration (Notion : jusqu'à 180 jours pour un jeton de
@@ -201,8 +236,8 @@ export function refusedGrantRevocationUrl(
  * de la configuration ou du catalogue seule, aucune redirection suivie, 10 s au plus, seul un 200
  * compte. Pour Google, le jeton seul (`revokeTokenOnly`).
  *
- * Ne lève jamais. Appelé après la réponse au navigateur (`oauth-callback.ts`) : la personne n'attend
- * pas la révocation, et son issue ne change pas le refus.
+ * Ne lève jamais. Lancée par le retour sans être attendue, en parallèle de la redirection
+ * (`oauth-callback.ts`) : la personne ne l'attend pas, et son issue ne change pas le refus.
  */
 export async function revokeRefusedGrantAtVendor(input: {
   entry: CatalogueEntry;
@@ -210,20 +245,18 @@ export async function revokeRefusedGrantAtVendor(input: {
   refreshToken: string;
   environment?: Record<string, string | undefined>;
 }): Promise<RefusedGrantRevocation> {
-  const revocationUrl = refusedGrantRevocationUrl(
-    input.entry,
-    input.environment,
-  );
+  const revocationUrl = grantRevocationUrl(input.entry, input.environment);
   if (!revocationUrl) return { revoked: false, why: "no_revocation_url" };
-  const revoked = await revokeTokenOverHttp({
+  const request = {
     revocationUrl,
-    client: input.client,
     token: input.refreshToken,
-    tokenTypeHint: "refresh_token",
-    tokenOnly:
-      input.entry.auth.kind === "user-oauth" &&
-      input.entry.auth.revokeTokenOnly === true,
-  });
+    tokenTypeHint: "refresh_token" as const,
+  };
+  const revoked = await revokeTokenOverHttp(
+    revokesTokenOnly(input.entry)
+      ? { ...request, tokenOnly: true }
+      : { ...request, client: input.client },
+  );
   return revoked.ok
     ? { revoked: true }
     : { revoked: false, why: revoked.failure };

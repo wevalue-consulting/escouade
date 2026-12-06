@@ -33,12 +33,11 @@ import {
   type ServerAccess,
   toolkitOfFor,
 } from "../access";
+import { grantRevocationUrl, revokesTokenOnly } from "../account-check";
 import { type Decides, type SchemeKind, schemeKind } from "../broker";
 import {
   type CatalogueEntry,
   catalogueEntry,
-  laSuiteDriveFor,
-  laSuiteFor,
   oauthEndpointsFor,
 } from "../catalogue";
 import { registerDynamicClient } from "../oauth";
@@ -2228,21 +2227,29 @@ export function createStoreContext(options: PluginStoreOptions) {
   }
 
   /**
-   * Escouade (#75) : révoquer chez le fournisseur d'identité le jeton de rafraîchissement d'une
-   * personne, avant que le coffre ne le révoque à son tour (RFC 7009).
+   * Escouade (#75, #341) : révoquer chez le fournisseur le jeton de rafraîchissement d'une personne,
+   * avant que le coffre ne le révoque à son tour, quand Escouade cesse de le détenir : la personne
+   * retirée (`retireConnectionsFor`), le connecteur retiré (`removeServer`).
    *
-   * Aujourd'hui pour Docs et Fichiers (#76), et seulement quand l'exploitant a écrit
-   * `LASUITE_OIDC_REVOCATION_URL` : sans elle, `null`, et rien ne part. Avec `offline_access`, que
-   * Docs demande par défaut, la session hors ligne resterait valide chez Keycloak jusqu'à son
-   * expiration : c'est ce que ceci arrête.
+   * Où, selon le connecteur ({@link grantRevocationUrl}) :
+   * - Docs et Fichiers (#75, #76) : au point de révocation du fournisseur d'identité (RFC 7009),
+   *   seulement quand l'exploitant a écrit `LASUITE_OIDC_REVOCATION_URL`. Avec `offline_access`, que
+   *   Docs demande par défaut, la session hors ligne resterait valide chez Keycloak jusqu'à son
+   *   expiration : c'est ce que ceci arrête.
+   * - Google Drive et Notion (#341) : à l'adresse épinglée dans le catalogue (`revokeUrl`), lue par
+   *   le seul refus d'un consentement jusque-là. Leurs jetons étaient effacés du coffre et restaient
+   *   valables chez le fournisseur. Google reçoit le jeton seul (`revokeTokenOnly`), sans le client,
+   *   qui n'est alors pas lu : un client illisible n'empêche pas la révocation.
+   * - Sans adresse (Microsoft 365, ou Docs et Fichiers sans la variable) : `null`, et rien ne part.
    *
    * `client` est le client OAuth du connecteur, lu par l'appelant AVANT qu'il ne le révoque lui-même
    * (`removeServer` révoque le client avant les jetons des personnes) ; absent, il est lu ici.
    *
    * Ne lève jamais : un échec ne bloque pas le retrait, il est rendu pour le registre
-   * (`revocationFailure`), en un mot, sans le jeton, le secret ni la réponse du fournisseur.
+   * (`revocationFailure`), en un mot, sans le jeton, le secret ni la réponse du fournisseur. Les
+   * révocations se font l'une après l'autre : un fournisseur muet coûte 10 s par personne.
    */
-  async function revokeAtIdentityProvider(input: {
+  async function revokeAtVendor(input: {
     serverId: string;
     credentialId: string;
     client?: OAuthClient | null;
@@ -2254,20 +2261,20 @@ export function createStoreContext(options: PluginStoreOptions) {
       }
     | null
   > {
-    // Escouade (#76) : Fichiers aussi, derrière le même fournisseur d'identité et la même variable.
-    if (input.serverId !== "lasuite-docs" && input.serverId !== "lasuite-drive")
-      return null;
-    const revocationUrl = (
-      input.serverId === "lasuite-docs" ? laSuiteFor() : laSuiteDriveFor()
-    )?.revocationUrl;
+    const entry = catalogueEntry(input.serverId);
+    if (!entry) return null;
+    const revocationUrl = grantRevocationUrl(entry);
     if (!revocationUrl) return null;
-    let client: OAuthClient | null;
+    const tokenOnly = revokesTokenOnly(entry);
+    let client: OAuthClient | null = null;
     let refreshToken: string;
     try {
-      client =
-        input.client === undefined
-          ? await storedOAuthClient(input.serverId)
-          : input.client;
+      if (!tokenOnly) {
+        client =
+          input.client === undefined
+            ? await storedOAuthClient(input.serverId)
+            : input.client;
+      }
       refreshToken = await decryptCredentialForUse(
         encryptionKey,
         credentials,
@@ -2279,17 +2286,21 @@ export function createStoreContext(options: PluginStoreOptions) {
         revocationFailure: "unreadable",
       };
     }
-    if (!client)
+    if (!tokenOnly && !client)
       return {
         vendorRevocationRequested: false,
         revocationFailure: "no_client",
       };
-    const revoked = await revokeTokenOverHttp({
+    const request = {
       revocationUrl,
-      client,
       token: refreshToken,
-      tokenTypeHint: "refresh_token",
-    });
+      tokenTypeHint: "refresh_token" as const,
+    };
+    const revoked = await revokeTokenOverHttp(
+      tokenOnly || !client
+        ? { ...request, tokenOnly: true }
+        : { ...request, client },
+    );
     return revoked.ok
       ? { vendorRevocationRequested: true }
       : {
@@ -2304,7 +2315,7 @@ export function createStoreContext(options: PluginStoreOptions) {
     auditStore,
     credentials,
     encryptionKey,
-    revokeAtIdentityProvider,
+    revokeAtVendor,
     injectedVendor,
     exchangeRefreshToken,
     registerClient,

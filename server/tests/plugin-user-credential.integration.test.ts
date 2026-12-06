@@ -579,6 +579,31 @@ describe("retiring the credentials a person owns", () => {
         )
     ).length;
 
+  /*
+   * Escouade (#341) : retirer une personne révoque aussi son jeton Google Drive chez Google. Ce
+   * `fetch` tient lieu de Google, note ce qui lui est envoyé et répond 200 ; toute autre adresse
+   * fait échouer l'appel. Sans lui, seule la garde réseau des tests arrêtait la révocation, et le
+   * registre inscrivait `unreachable`.
+   */
+  const GOOGLE_REVOKE = "https://oauth2.googleapis.com/revoke";
+  const revoked: { url: string; form: Record<string, string> }[] = [];
+  let fetchBefore: typeof fetch;
+  beforeAll(() => {
+    fetchBefore = globalThis.fetch;
+    globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url !== GOOGLE_REVOKE) throw new Error(`Appel inattendu vers ${url}`);
+      revoked.push({
+        url,
+        form: Object.fromEntries(new URLSearchParams(String(init?.body ?? ""))),
+      });
+      return new Response(null, { status: 200 });
+    }) as unknown as typeof fetch;
+  });
+  afterAll(() => {
+    globalThis.fetch = fetchBefore;
+  });
+
   test("the vault stops holding a usable secret, and the connection is gone", async () => {
     await registerClient();
     const credentialId = await connect(askerId, askerRefreshToken);
@@ -587,7 +612,13 @@ describe("retiring the credentials a person owns", () => {
     await store.callTool({ ref, args: {}, botId, actorId: askerId });
     expect(exchanged.at(-1)).toBe(askerRefreshToken);
 
+    const sentBefore = revoked.length;
     await store.retireConnectionsFor(askerId, "admin@openbot.local");
+
+    // Revoked at Google first, with the token alone (#341).
+    expect(revoked.slice(sentBefore)).toEqual([
+      { url: GOOGLE_REVOKE, form: { token: askerRefreshToken } },
+    ]);
 
     const [credential] = await database
       .select({ revokedAt: credentials.revokedAt })

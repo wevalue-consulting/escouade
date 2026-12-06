@@ -648,13 +648,26 @@ export const REGISTER: MutationEntry[] = [
     why: "#76 : read_file suivrait l'`url` d'un fichier hors de Fichiers, avec le jeton de la personne.",
   },
   {
+    // #341 : la porte de #76 a déménagé. Le magasin lit maintenant le point de révocation de chaque
+    // connecteur par `grantRevocationUrl`, et c'est là que Fichiers reçoit le sien.
     id: "drive-token-not-revoked",
     kind: "call-made",
-    path: "server/src/plugins/plugin-store/context.ts",
-    find: 'if (input.serverId !== "lasuite-docs" && input.serverId !== "lasuite-drive")',
-    replace: 'if (input.serverId !== "lasuite-docs")',
+    path: "server/src/plugins/account-check.ts",
+    find: "return laSuiteDriveFor(environment)?.revocationUrl ?? null;",
+    replace: "return null;",
     tests: ["server/tests/lasuite-drive-revocation.integration.test.ts"],
     why: "#76 : le jeton Fichiers d'une personne retirée resterait valable chez le fournisseur d'identité, sans révocation.",
+  },
+  {
+    id: "google-notion-token-not-revoked-on-removal",
+    kind: "call-made",
+    path: "server/src/plugins/account-check.ts",
+    find: "return entry.auth.revokeUrl ?? null;",
+    replace: "return null;",
+    tests: [
+      "server/tests/revocation-retrait-google-notion.integration.test.ts",
+    ],
+    why: "#341 : le jeton Google Drive ou Notion d'une personne retirée, ou d'un connecteur retiré, resterait valable chez le fournisseur.",
   },
 ];
 

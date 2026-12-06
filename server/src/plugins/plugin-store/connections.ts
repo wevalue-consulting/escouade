@@ -80,7 +80,7 @@ export function connectionMethods(context: StoreContext) {
     vendorRevocationClaim,
     siblingsEndedBy,
     clearEndedSiblings,
-    revokeAtIdentityProvider,
+    revokeAtVendor,
   } = context;
   return {
     /**
@@ -240,8 +240,10 @@ export function connectionMethods(context: StoreContext) {
 
     /**
      * Escouade (#313) : révoquer chez le fournisseur le jeton d'un consentement refusé au retour, puis
-     * inscrire au registre ce qu'il en est advenu. Le retour l'appelle après avoir répondu
-     * (`oauth-callback.ts`) : la personne ne l'attend pas, et rien ici ne change le refus.
+     * inscrire au registre ce qu'il en est advenu. Le retour le lance sans l'attendre, en parallèle de
+     * la redirection (`oauth-callback.ts`) : la personne ne l'attend pas, et rien ici ne change le
+     * refus. Seulement quand le fournisseur a nommé un autre compte (#341,
+     * `refusedGrantIsRevoked`) : un compte inconnu passe par {@link recordRefusedGrantLeftLive}.
      *
      * `mcp.refused_grant_revoked` quand le fournisseur a répondu 200 ; sinon
      * `mcp.refused_grant_left_live`, avec `why` (`status_400`, `timeout`, `no_revocation_url`…) : le
@@ -275,6 +277,58 @@ export function connectionMethods(context: StoreContext) {
         },
       });
       return outcome;
+    },
+
+    /**
+     * Escouade (#341) : le jeton d'un consentement refusé faute de compte connu (`account_unknown`),
+     * laissé valable chez le fournisseur, sans révocation : ce compte peut être celui de la personne
+     * elle-même, et révoquer ferait tomber sa propre connexion (`refusedGrantIsRevoked` dit
+     * pourquoi). Le registre le dit, sous le même événement qu'une révocation qui n'a pas abouti
+     * (`mcp.refused_grant_left_live`), avec `why: account_unknown` : le jeton reste valable jusqu'à son
+     * expiration, dans un compte que personne n'a nommé. Ni le jeton ni rien du fournisseur.
+     */
+    async recordRefusedGrantLeftLive(input: {
+      serverId: string;
+      userId: string;
+      why: "account_unknown";
+    }): Promise<void> {
+      await recordAuditEvent(auditStore, {
+        eventType: "mcp.refused_grant_left_live",
+        targetType: "mcp_server",
+        targetId: input.serverId,
+        payload: {
+          actor: input.userId,
+          server: input.serverId,
+          why: input.why,
+        },
+      });
+    },
+
+    /**
+     * Escouade (#341) : un consentement accepté au retour, dont le rangement a échoué
+     * (`recordConnection` a levé). La personne est renvoyée vers un échec, et le jeton racheté n'est
+     * PAS révoqué : le compte rendu était le sien (ou n'est pas vérifié, Microsoft 365), et révoquer
+     * ferait tomber, chez Google, la connexion qu'elle avait peut-être déjà rangée, ou celle qu'un
+     * second retour concurrent vient de ranger.
+     *
+     * Ce que le registre peut dire, et rien de plus : le rangement n'est pas confirmé, et le jeton
+     * n'est pas révoqué. Le coffre a pu le ranger avant que l'inscription de `mcp.account_connected`
+     * n'échoue ; la connexion marche alors, et la page Connexions la montre. Sinon, il reste valable
+     * chez le fournisseur jusqu'à son expiration, rangé nulle part. Ni le jeton ni l'erreur.
+     */
+    async recordUnrecordedGrant(input: {
+      serverId: string;
+      userId: string;
+    }): Promise<void> {
+      await recordAuditEvent(auditStore, {
+        eventType: "mcp.unrecorded_grant_left_live",
+        targetType: "mcp_server",
+        targetId: input.serverId,
+        payload: {
+          actor: input.userId,
+          server: input.serverId,
+        },
+      });
     },
 
     /** A failed Connect client lookup, attributed to the authenticated person and never to raw errors. */
@@ -3477,10 +3531,12 @@ export function connectionMethods(context: StoreContext) {
      * holding the secret; the grant at Google outlives it until somebody revokes it there. Said
      * plainly rather than implied, because the difference matters to whoever has to answer for it.
      *
-     * Escouade (#75) : sauf pour Docs, quand l'exploitant a écrit `LASUITE_OIDC_REVOCATION_URL`. Le
-     * jeton de rafraîchissement de la personne y est alors révoqué chez le fournisseur d'identité
-     * (RFC 7009) avant que le coffre ne le révoque (`revokeAtIdentityProvider`, plus bas), et le
-     * registre dit si le fournisseur l'a accepté.
+     * Escouade (#75, #341) : sauf pour les connecteurs dont Escouade connaît le point de révocation.
+     * Le jeton de rafraîchissement de la personne y est révoqué chez le fournisseur avant que le
+     * coffre ne le révoque (`revokeAtVendor`, plus bas), et le registre dit si le fournisseur l'a
+     * accepté : Docs et Fichiers quand l'exploitant a écrit `LASUITE_OIDC_REVOCATION_URL` (RFC 7009),
+     * Google Drive et Notion à l'adresse du catalogue. Microsoft 365 n'en a pas : son jeton reste
+     * valable chez Microsoft jusqu'à ce que la personne retire son consentement.
      *
      * THE BROKERED HALF DOES END IT AT THE VENDOR, because there is no secret of ours to stop
      * holding: clearing the row alone would shut the gate this deployment owns and leave the
@@ -3523,8 +3579,8 @@ export function connectionMethods(context: StoreContext) {
         // Already revoked is not a failure. Retiring twice is something an administrator can
         // legitimately do, and the second time should be quiet rather than an error.
         if (credential.revokedAt) continue;
-        // Escouade (#75) : chez le fournisseur d'identité d'abord, tant que le coffre le lit encore.
-        const revocation = await revokeAtIdentityProvider({
+        // Escouade (#75, #341) : chez le fournisseur d'abord, tant que le coffre le lit encore.
+        const revocation = await revokeAtVendor({
           serverId: credential.provider,
           credentialId: credential.id,
         });

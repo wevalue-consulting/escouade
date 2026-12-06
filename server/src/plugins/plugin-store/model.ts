@@ -1168,14 +1168,19 @@ export type RevocationFailure =
  *
  * Escouade (#313) : `tokenOnly` envoie le jeton seul, sans indice ni client, pour un fournisseur qui
  * ne documente que lui (Google : `oauth2.googleapis.com/revoke`, voir `CatalogueAuth.revokeTokenOnly`).
+ * Escouade (#341) : le client n'est alors pas demandé, puisqu'il ne part pas. Le retrait d'une
+ * personne ou d'un connecteur révoque le jeton Google même quand le client ne se lit plus.
  */
-export async function revokeTokenOverHttp(input: {
-  revocationUrl: string;
-  client: OAuthClient;
-  token: string;
-  tokenTypeHint: "refresh_token" | "access_token";
-  tokenOnly?: boolean;
-}): Promise<{ ok: true } | { ok: false; failure: RevocationFailure }> {
+export async function revokeTokenOverHttp(
+  input: {
+    revocationUrl: string;
+    token: string;
+    tokenTypeHint: "refresh_token" | "access_token";
+  } & (
+    | { tokenOnly: true; client?: OAuthClient | null }
+    | { tokenOnly?: false; client: OAuthClient }
+  ),
+): Promise<{ ok: true } | { ok: false; failure: RevocationFailure }> {
   const params = new URLSearchParams({ token: input.token });
   if (!input.tokenOnly) {
     params.set("token_type_hint", input.tokenTypeHint);

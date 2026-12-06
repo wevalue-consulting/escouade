@@ -179,6 +179,120 @@ describe("la révocation du jeton refusé et le registre", () => {
     expect(written).not.toContain("invalid_token");
   });
 
+  /*
+   * #341, point 6 : les deux échecs que seule une mesure à la main avait vus jusqu'au registre. Le
+   * faux `fetch` y rejette comme le vrai : avec la raison d'un vrai `AbortSignal.timeout` échu (sans
+   * attendre les 10 s de la porte), et avec l'erreur d'une vraie connexion refusée, sur un port qu'un
+   * serveur vient de libérer.
+   */
+  test("un fournisseur muet jusqu'au délai : timeout au registre, le jeton reste valable", async () => {
+    const expired = AbortSignal.timeout(1);
+    await new Promise((resolve) =>
+      expired.addEventListener("abort", resolve, { once: true }),
+    );
+    const sent: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: unknown) => {
+      sent.push(String(input));
+      throw expired.reason;
+    }) as unknown as typeof fetch;
+    let outcome: unknown;
+    try {
+      outcome = await store.revokeRefusedGrant({
+        serverId: "notion",
+        userId: brunoId,
+        refreshToken: REFRESH_TOKEN,
+        client: CLIENT,
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(sent).toEqual(["https://mcp.notion.com/token"]);
+    expect(outcome).toEqual({ revoked: false, why: "timeout" });
+    expect(await rowsOf("mcp.refused_grant_left_live", "notion")).toEqual([
+      {
+        targetType: "mcp_server",
+        payload: { actor: brunoId, server: "notion", why: "timeout" },
+      },
+    ]);
+    expect(await rowsOf("mcp.refused_grant_revoked", "notion")).toEqual([]);
+  });
+
+  test("un fournisseur injoignable : unreachable au registre, le jeton reste valable", async () => {
+    // Un port libre, que plus rien n'écoute : la connexion est refusée pour de vrai.
+    const closed = Bun.serve({ port: 0, fetch: () => new Response(null) });
+    const port = closed.port;
+    await closed.stop(true);
+    const sent: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = ((input: unknown, init?: RequestInit) => {
+      sent.push(String(input));
+      return realFetch(`http://127.0.0.1:${port}/revoke`, init);
+    }) as typeof fetch;
+    let outcome: unknown;
+    try {
+      outcome = await store.revokeRefusedGrant({
+        serverId: "google-drive",
+        userId: brunoId,
+        refreshToken: REFRESH_TOKEN,
+        client: CLIENT,
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(sent).toEqual(["https://oauth2.googleapis.com/revoke"]);
+    expect(outcome).toEqual({ revoked: false, why: "unreachable" });
+    const rows = await rowsOf("mcp.refused_grant_left_live", "google-drive");
+    // Le refus de Google (400) plus haut a sa ligne sous le même connecteur.
+    expect(rows).toContainEqual({
+      targetType: "mcp_server",
+      payload: { actor: brunoId, server: "google-drive", why: "unreachable" },
+    });
+    expect(JSON.stringify(rows)).not.toContain(REFRESH_TOKEN);
+  });
+
+  test("#341 : un compte inconnu, laissé valable sans révocation, et le registre dit pourquoi", async () => {
+    const realFetch = globalThis.fetch;
+    const sent: string[] = [];
+    globalThis.fetch = (async (input: unknown) => {
+      sent.push(String(input));
+      return new Response(null, { status: 200 });
+    }) as unknown as typeof fetch;
+    try {
+      await store.recordRefusedGrantLeftLive({
+        serverId: "microsoft-365",
+        userId: brunoId,
+        why: "account_unknown",
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    // Rien ne part chez le fournisseur.
+    expect(sent).toEqual([]);
+    expect(
+      await rowsOf("mcp.refused_grant_left_live", "microsoft-365"),
+    ).toEqual([
+      {
+        targetType: "mcp_server",
+        payload: {
+          actor: brunoId,
+          server: "microsoft-365",
+          why: "account_unknown",
+        },
+      },
+    ]);
+  });
+
+  test("#341 : un rangement manqué est inscrit, sans jeton ni révocation", async () => {
+    await store.recordUnrecordedGrant({ serverId, userId: brunoId });
+    expect(await rowsOf("mcp.unrecorded_grant_left_live", serverId)).toEqual([
+      {
+        targetType: "mcp_server",
+        payload: { actor: brunoId, server: serverId },
+      },
+    ]);
+  });
+
   test("sans point de révocation : rien ne part, et le registre le dit", async () => {
     // Un connecteur hors du catalogue n'a pas de point de révocation connu d'Escouade.
     const { outcome, sent } = await revokeWith(
