@@ -753,6 +753,20 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   Ils retirent maintenant cette ligne entière, et elle seule, avant de vérifier. Un texte collé
   devant, sur la même ligne, reste visible, et un test du filtre le vérifie. Linux, donc l'image et
   la CI, n'est pas touché, et le code de l'ordinateur ne change pas.
+- **Liste des modèles : ce qu'elle fait d'un collègue IA distant, dit tel quel** (#54, point resté
+  ouvert plus haut). Décision du pilotage : on ne refuse pas d'office un collègue IA distant quand
+  la liste est activée, on dit ce qui se passe. Le comportement ne change pas.
+  - Un collègue IA distant choisit son modèle, qu'Escouade ne connaît pas avant de le lancer : la
+    liste ne l'arrête pas, et sa réponse arrive en entier. Pour un tour lancé depuis le navigateur,
+    le premier modèle que nomme son flux est relevé à la fin du flux ; hors liste, ou s'il n'en
+    nomme aucun, le tour est compté hors liste (section « Utilisation ») et inscrit au registre
+    (`model.refused`). Un tour qui ne part pas du navigateur n'est pas comparé à la liste.
+  - Le guide des administrateurs ne dit plus qu'un modèle hors liste n'est « ni proposé ni
+    exécuté » : c'est vrai d'un collègue IA intégré seulement. Les deux phrases de l'écran
+    Fournisseurs qui disaient le modèle d'un collègue IA distant « vérifié aussi » sont corrigées.
+  - Tests : les phrases de l'écran (en anglais et en français) et du guide, et la porte
+    elle-même (`enterprise-controls.integration.test.ts`) : un collègue IA distant hors liste
+    s'exécute, puis son tour est compté et inscrit, avec ou sans modèle nommé.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

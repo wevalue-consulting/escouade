@@ -368,9 +368,21 @@ propre préfixe (`openai/mistralai/mistral-large`). Une entrée sans `/` empêch
 et une entrée d'un autre fournisseur est signalée au démarrage (`model-allowlist-foreign-provider`).
 
 Posée, la variable fait foi : « Modèles autorisés uniquement » est activé, la liste ne se modifie plus
-dans l'écran, qui le dit. Un modèle hors liste n'est ni proposé ni exécuté. Retirez la variable pour
-rendre la main à l'écran ; la liste enregistrée auparavant revient alors. Sans effet pour une personne
-seule (`OPENBOT_SINGLE_USER=true`), qui voit tous les modèles de son fournisseur.
+dans l'écran, qui le dit. Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
+l'utilise est refusé avant de s'exécuter. Retirez la variable pour rendre la main à l'écran ; la liste
+enregistrée auparavant revient alors. Sans effet pour une personne seule (`OPENBOT_SINGLE_USER=true`),
+qui voit tous les modèles de son fournisseur.
+
+**Un collègue IA distant n'est pas arrêté par la liste**, qu'elle vienne de cette variable ou de
+l'écran. Il choisit son propre modèle, qu'Escouade ne connaît pas avant de le lancer : il s'exécute,
+et sa réponse arrive en entier. Son modèle n'est relevé qu'ensuite, et seulement pour un tour lancé
+depuis le navigateur : à la fin du flux, le premier modèle que ce flux nomme est comparé tel quel aux
+entrées de la liste. Hors liste, ou si le flux n'en nomme aucun, le tour est compté hors liste dans
+Administration, Fournisseurs, section « Utilisation », et inscrit au registre (`model.refused`), la
+réponse déjà rendue. Un tour qui ne part pas du navigateur (tâche programmée, point de suivi,
+conversation de groupe, messagerie, par exemple) n'est pas comparé à la liste : seul un point de suivi
+laisse une ligne dans la section « Utilisation », au modèle inconnu, comptée hors liste, sans entrée au
+registre.
 
 ### Suivre la consommation de jetons et poser un budget
 
@@ -834,7 +846,9 @@ que la demande a déclenché, et rien d'autre :
   demande d'aide ou de secret) et les écritures qui passent par une validation, jusqu'à la reprise
   après la décision ;
 - un modèle refusé par la liste des modèles (`model.refused`), y compris celui d'un collègue IA
-  distant, relevé après son flux, et une adresse d'agent externe refusée (`agent.dial_refused`) ;
+  distant lancé depuis le navigateur, relevé à la fin de son flux, sa réponse déjà rendue (voir
+  [Fixer la liste des modèles dans la configuration](#fixer-la-liste-des-modèles-dans-la-configuration)),
+  et une adresse d'agent externe refusée (`agent.dial_refused`) ;
 - la relance depuis le navigateur qui répond à une carte.
 
 L'adresse `/admin/audit?chaine=<identifiant>` ouvre directement ce filtre, et l'export le reprend.

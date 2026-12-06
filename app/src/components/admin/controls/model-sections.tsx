@@ -226,11 +226,16 @@ export function allowedSummary(models: readonly string[]): string {
 /** Admin, Providers: the allowlist every Bot's model is checked against. */
 export function ModelAllowlistSection() {
   const [open, setOpen] = useState(false);
+  /*
+   * Escouade (#54) : la porte (`governRun`, `server/src/admin/gate.ts`) refuse avant le tour un
+   * collègue IA intégré, dont le modèle est connu. Un collègue IA distant part quand même : son modèle
+   * n'est lu dans son flux qu'à la fin, pour un tour du navigateur. L'écran ne promet pas plus.
+   */
   return (
     <ControlsSection
       description={t(
-        "Les modèles que les personnes peuvent choisir dans chaque conversation. Avec « Modèles autorisés uniquement » activé, un collègue IA sur tout autre modèle est refusé avant de s'exécuter, et le modèle propre d'un collègue IA distant est vérifié aussi.",
-        "The models people may pick in each conversation. With Only allowed models on, a Bot on any other model is refused before it runs, and a remote Bot's own model is checked too.",
+        "Les modèles que les personnes peuvent choisir dans chaque conversation. Avec « Modèles autorisés uniquement » activé, un collègue IA intégré sur tout autre modèle est refusé avant de s'exécuter. Un collègue IA distant choisit son modèle et s'exécute quand même. Pour un tour lancé depuis le navigateur, son modèle n'est relevé qu'après sa réponse : non listé ou inconnu, le tour est alors compté hors liste et inscrit au registre.",
+        "The models people may pick in each conversation. With Only allowed models on, a built-in Bot on any other model is refused before it runs. A remote Bot picks its own model and runs anyway. For a run started from the browser, its model is only read after it answers: if it isn't listed or isn't named, the run is then counted off the list and written to the audit log.",
       )}
       title={t("Modèles autorisés", "Allowed models")}
     >
@@ -280,8 +285,8 @@ export function ModelAllowlistSection() {
                           "Bots can only run on the models listed below.",
                         )
                       : t(
-                          "Désactivé. Les exécutions sur d'autres modèles, y compris celui d'un collègue IA distant, ne sont pas refusées.",
-                          "Off. Runs on other models, a remote Bot's own included, aren't refused.",
+                          "Désactivé. Aucune exécution n'est refusée pour son modèle, ni comptée hors liste.",
+                          "Off. No run is refused for its model, or counted off the list.",
                         )}
                   </ItemDescription>
                 </ItemContent>
