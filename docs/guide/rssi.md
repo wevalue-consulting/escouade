@@ -52,7 +52,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Messages vers Slack, Teams, SMS | **Fermés par défaut.** Slack et Teams passent par OpenTag (`OPENTAG_SHARED_SECRET`, `OPENTAG_URL`), les SMS par Twilio (`TWILIO_*`). |
 | Export du registre vers un SIEM | **Fermé par défaut.** Vers le collecteur nommé dans `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` ou `OTEL_EXPORTER_OTLP_ENDPOINT`. |
 | Collègues IA à une adresse externe | **Sur décision d'un administrateur.** Seul un administrateur crée, duplique, repointe ou essaie un collègue IA dont l'agent est à une adresse externe : toute adresse que le déploiement ne fait pas tourner lui-même, y compris un hôte privé nommé dans `AGENT_ENDPOINT_ALLOWED_HOSTS`. Ses conversations y partent, pour chaque personne à qui il le partage. Le serveur refuse toute autre personne, en français, et inscrit le refus au registre (`bot.external_endpoint_refused`). Au lancement, un collègue IA externe ne part que si son propriétaire est administrateur **à ce moment**, ou s'il vient du paquet de l'exploitant ; sinon il est refusé à chaque lancement, et chaque tentative est inscrite (`attempted: "run"`). Le registre garde l'adresse sans identifiants ni chaîne de requête, pour un refus comme pour une création ou une modification (`bot.created`, `bot.updated`). En mode mono-utilisateur (`OPENBOT_SINGLE_USER`), la seule personne est administrateur. Aucune variable ne rouvre ce flux aux autres personnes. Règle : `server/src/agents/external-endpoint.ts` ; tests : `server/tests/external-bots.integration.test.ts`. |
-| Fournisseurs d'identité SAML ou OIDC enregistrés | **Sur décision d'un administrateur** (routes `/api/auth/sso/*`, réservées aux administrateurs) : le serveur échange alors avec le fournisseur enregistré à chaque connexion par lui. Rien n'est enregistré par défaut. |
+| Fournisseurs d'identité SAML ou OIDC enregistrés | **Sur décision d'un administrateur** (routes `/api/auth/sso/*`, réservées aux administrateurs) : le serveur échange alors avec le fournisseur enregistré à chaque connexion par lui. Rien n'est enregistré par défaut. Leur configuration, secret client compris, est chiffrée en base par `KEY_ENCRYPTION_KEY` (voir [Les jetons de connexion et la déconnexion](#les-jetons-de-connexion-et-la-déconnexion)). |
 | Navigation des collègues IA | Les navigateurs des postes sortent selon la politique réseau du déploiement (voir `docs/configuration.md`, « Flux sortants des postes »), sous les règles d'action et l'audit. Sous la politique par défaut (« tout autoriser »), un collègue IA ne joint que l'internet public, la ligne du navigateur de la personne dans le nuage : le filtre de son poste résout chaque nom, refuse un nom dont une seule adresse est privée ou réservée (`172.18.0.4.nip.io`, *DNS rebinding*), et, en direct, se connecte à l'adresse vérifiée ; une redirection ou une ressource de la page passe par le même filtre. Derrière un proxy amont (`EGRESS_PROXY_*`), c'est lui qui se connecte, au nom, après sa propre résolution : un nom qui répond une adresse publique au poste et une adresse interne au proxy passe le filtre, et la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, `EGRESS_PROXY_DEFAULT` compris (le terminal et un collègue IA sans variable propre y sortent). Au filtre, seuls `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (développement local, refusé en production) et, pendant un enregistrement, les adresses d'Escouade sur leur port rouvrent une adresse privée ; une liste d'autorisation admet les plages privées que l'administrateur y écrit (#112). Le filtre ne voit pas une connexion directe du terminal (`curl --noproxy '*'`, socket brute, boucle locale du poste). |
 
 ## Ce qu'un collègue IA peut faire
@@ -850,12 +850,82 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - Changer `BETTER_AUTH_SECRET` rend ces jetons illisibles. La déconnexion ProConnect part alors
     sans `id_token_hint`, jusqu'à la connexion suivante de la personne. Le journal du serveur le dit
     (`id-token-decrypt-failed`), sans le jeton.
+- **Le secret client d'un fournisseur SSO enregistré est chiffré en base** (#345). La configuration
+  d'un fournisseur SAML ou OIDC qu'un administrateur enregistre (`/api/auth/sso/register`) est gardée
+  dans la table `sso_providers` : la colonne `oidc_config` porte le secret client, `saml_config` le
+  certificat du fournisseur et, s'il y en a une, la clé privée du service. Les deux sont chiffrées
+  par `KEY_ENCRYPTION_KEY` (AES-GCM), comme les autres secrets du coffre, et non par
+  `BETTER_AUTH_SECRET`. Le serveur ne les déchiffre qu'au moment de s'en servir.
+  - Avant #345, les routes du plugin SSO qui passent par une transaction de Better Auth contournaient
+    ce chiffrement : la mise à jour d'un fournisseur (`/api/auth/sso/update-provider`), sa suppression,
+    et le retour d'une connexion par lui. La connexion par un fournisseur OIDC enregistré échouait
+    (`SSO_PROVIDER_CHANGED`), et une mise à jour écrivait la nouvelle configuration en clair, secret
+    client compris, avant de répondre par une erreur. Toutes ces routes chiffrent et déchiffrent
+    maintenant, avec ou sans SCIM.
+  - Une configuration restée en clair, enregistrée avant le chiffrement, se lit encore. La première
+    écriture suivante de la ligne la chiffre : la prochaine connexion par ce fournisseur suffit, sans
+    migration.
+  - Une ligne mise à jour par l'ancien chemin porte la nouvelle configuration en clair par-dessus
+    l'ancienne, chiffrée. Elle se lit comme la mise à jour voulue, puis se rechiffre de même, à une
+    condition : sa partie en clair porte son propre secret client, qui remplace celui de l'enveloppe.
+    C'est toujours le cas d'une ligne écrite par l'ancien chemin. Toute autre ligne de cette forme est
+    illisible : par exemple l'enveloppe d'un autre fournisseur, recopiée par une écriture directe en
+    base avec une adresse de jetons en clair à côté. Aucun champ en clair ne peut ainsi envoyer un
+    secret déchiffré ailleurs. Le journal le dit (`sso-config-decrypt-failed`, raison
+    `overwritten-without-own-secret`, ou `overwritten-saml` pour une configuration SAML, que l'ancien
+    chemin n'écrivait jamais).
+  - Une ligne restée en clair d'un fournisseur par lequel personne ne se connecte n'est jamais
+    rechiffrée d'elle-même. La requête ci-dessous la montre : sa colonne liste les clés de la
+    configuration (`clientId`, `clientSecret`…) au lieu de `{ciphertext,iv,version}`. Pour la
+    chiffrer, l'administrateur qui a enregistré ce fournisseur appelle `/api/auth/sso/update-provider`
+    avec son domaine inchangé (`{"providerId": "…", "domain": "<son domaine>"}`) : Better Auth refuse
+    cette route à tout autre administrateur. Sinon, retirer le fournisseur puis l'enregistrer de
+    nouveau, comme après un changement de clé (plus bas).
+  - Pour vérifier qu'il n'en reste aucune sans afficher de secret, lister les clés de chaque colonne.
+    Chaque ligne doit montrer exactement `{ciphertext,iv,version}`, ou rien pour le protocole que le
+    fournisseur n'utilise pas. Une valeur qui n'est pas du JSON est signalée sans être recopiée
+    (`IS JSON`, Postgres 16 ou plus ; Escouade est livrée avec Postgres 17).
+
+    ```sql
+    select provider_id,
+      case when oidc_config is json object
+        then (select array_agg(k order by k) from jsonb_object_keys(oidc_config::jsonb) k)
+        when oidc_config is not null then array['(pas du JSON)'] end as oidc,
+      case when saml_config is json object
+        then (select array_agg(k order by k) from jsonb_object_keys(saml_config::jsonb) k)
+        when saml_config is not null then array['(pas du JSON)'] end as saml
+    from sso_providers;
+    ```
+
+  - Changer `KEY_ENCRYPTION_KEY` rend ces configurations illisibles. La connexion par le fournisseur
+    échoue, et le journal du serveur le dit : `sso-config-decrypt-failed`, raison `decrypt-failed`,
+    avec l'identifiant du fournisseur, jamais la configuration. Réenregistrer le fournisseur tel quel
+    ne marche pas : `/api/auth/sso/register` refuse un identifiant déjà pris (422), et
+    `/api/auth/sso/update-provider` ne met pas à jour une configuration qu'il ne sait pas lire (400).
+    Il faut d'abord le retirer, puis l'enregistrer de nouveau sous le même identifiant. Deux voies, qui
+    ne coûtent pas la même chose :
+    - **par l'écran d'administration** (**Administration → Fournisseurs d'identité**, ou `DELETE
+      /api/admin/identity-providers/<identifiant>`), ouvert à tout administrateur. Il ne supprime que
+      la ligne de `sso_providers` : les comptes des personnes liés à ce fournisseur restent, et le
+      fournisseur, enregistré de nouveau sous le même identifiant, les retrouve à leur connexion
+      suivante. C'est la voie à préférer ;
+    - **par `/api/auth/sso/delete-provider`**, que Better Auth réserve à l'administrateur qui a
+      enregistré le fournisseur. Elle supprime en plus le lien entre ce fournisseur et le compte de
+      chaque personne (la table `account`) ; le compte lui-même reste. Une fois le fournisseur
+      enregistré de nouveau, toute personne qui avait déjà un compte est refusée à sa connexion
+      suivante (« account not linked ») et ne retrouve pas son compte par ce fournisseur, même si
+      celui-ci atteste son adresse (`email_verified`). C'est voulu : le plugin SSO d'Escouade ne
+      croit pas cette attestation (`trustEmailVerified` n'est pas posé), sinon n'importe quel
+      fournisseur enregistré qui l'affirmerait prendrait le compte existant de la même adresse. Ne
+      prenez donc cette voie que pour un fournisseur dont personne n'a encore de compte.
 - **Better Auth ne rend plus ces jetons au navigateur**, sauf l'id_token ProConnect dans l'adresse
   de déconnexion (`id_token_hint`). Deux routes de Better Auth les rendaient à la
   personne connectée : `/api/auth/get-access-token` (jeton d'accès et id_token) et
   `/api/auth/refresh-token` (les mêmes, et le jeton de rafraîchissement en clair). Elles répondent
   404. Ni l'application web, ni l'application de bureau, ni les agents ne les appelaient ; le serveur
-  lit ces jetons lui-même.
+  lit ces jetons lui-même. Une troisième, `/api/auth/account-info`, ne rendait pas de jeton, mais
+  rafraîchissait le jeton d'accès et appelait le UserInfo du fournisseur à la demande de la personne
+  connectée. Personne ne l'appelait non plus : elle répond 404 aussi (#345).
 - **Se déconnecter fait oublier au navigateur ce qu'Escouade y a laissé.** La réponse de la
   déconnexion porte `Clear-Site-Data: "cache", "storage"`, pour l'adresse d'Escouade seulement :
   le cache HTTP, le stockage local (`localStorage`, `sessionStorage`, IndexedDB) et les service
@@ -865,14 +935,15 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     - la trace de remise à zéro de chaque ordinateur de collègue IA
       (`openbot:computer-activity-wiped:`). Après la reconnexion, le volet de l'ordinateur réaffiche
       les commandes de la machine supprimée, que cette trace servait à masquer ;
-    - le fil de la conversation directe avec un Bot : elle reprend sur un fil neuf après la
+    - le fil de la conversation directe avec un collègue IA : elle reprend sur un fil neuf après la
       reconnexion ;
     - un appel vocal pas encore enregistré ;
     - ce que garde l'onglet : une vérification par SMS en attente, une prise de contrôle en cours ;
     - des préférences d'affichage, qui reviennent à leur valeur par défaut (thème, langue, barre
-      latérale, habillage, Bot choisi) ;
-    - des marques d'interface, dont ce qu'elles marquaient se présente de nouveau (invite des
-      notifications, points réguliers refusés, introduction « apprendre à un Bot »).
+      latérale) ;
+    - des marques d'interface, dont ce qu'elles marquaient se présente de nouveau : l'invite des
+      notifications, les points réguliers refusés, et l'introduction de l'enregistrement d'une tâche
+      (« Faites-le une fois, vos collègues IA l'apprennent »).
   - Le navigateur ne l'applique que dans un contexte sûr : en https, ou sur `localhost`.
   - Toute déconnexion acceptée le porte, même sans session à fermer. Une déconnexion refusée
     (Recorders injoignables) n'efface rien : la personne reste connectée.
@@ -888,7 +959,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
 - **Seul ProConnect envoie le navigateur chez lui à la déconnexion.** Okta a une adresse de
   déconnexion, que la configuration écarte (`disableProviderLogout`) ; Google et Microsoft n'en ont pas
   dans Better Auth 1.7.1. Un test configure les quatre et vérifie que seul ProConnect rend une adresse :
-  une montée de version de Better Auth qui en donnerait une à un autre le fait échouer.
+  une montée de version de Better Auth qui en donnerait une à un autre le fait échouer. Une personne
+  venue par un fournisseur SSO enregistré n'est pas envoyée chez lui non plus, même s'il publie une
+  adresse de déconnexion : Better Auth ne la cherche que parmi les fournisseurs configurés, où les
+  fournisseurs SSO ne sont pas. Un test le vérifie, avec et sans SCIM (#345).
 - **Limites de la déconnexion ProConnect.**
   - Une personne dont le compte est aussi lié à ProConnect (la même adresse) part chez ProConnect
     à la déconnexion, que sa session ait été ouverte par ProConnect, Microsoft Entra, Google, Okta ou

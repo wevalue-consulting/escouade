@@ -18,6 +18,22 @@
  * Reading tolerates plaintext. A deployment that registered a provider before this existed has
  * plaintext in the column, and refusing to read it would lock that company out of their own sign-in
  * at the moment they upgraded. The value is re-encrypted the next time it is written.
+ *
+ * Escouade (#345) : les transactions de Better Auth passaient à côté de l'enveloppe.
+ * `runWithTransaction` donne à son rappel l'adaptateur que rend `adapter.transaction` : l'adaptateur
+ * interne tel quel sans SCIM (`createAsIsTransaction`), un adaptateur neuf sur la transaction
+ * Postgres avec SCIM. Le plugin SSO y lit et écrit `sso_providers` : `/sso/update-provider`,
+ * `/sso/delete-provider` et le retour d'une connexion, qui verrouille la ligne avant de lier le
+ * compte. Il y lisait donc l'enveloppe chiffrée comme si c'était la configuration : la connexion
+ * par un fournisseur enregistré échouait (`SSO_PROVIDER_CHANGED`), et `/sso/update-provider`
+ * écrivait sa mise à jour en clair par-dessus l'enveloppe, avant de répondre 500. L'adaptateur de
+ * chaque transaction est maintenant enveloppé comme les autres.
+ *
+ * Une ligne ainsi écrite peut déjà être en base. Elle se lit comme la mise à jour qu'elle portait
+ * (l'ancienne configuration, déchiffrée, sous ce que la mise à jour a écrit, secret client
+ * compris), et toute écriture suivante de la ligne la rechiffre, comme une configuration restée en
+ * clair : le verrou que pose chaque connexion suffit. Sans migration. Une enveloppe écrasée qui n'a
+ * pas cette forme est illisible (voir `openValue`).
  */
 import { decryptSecret, encryptSecret } from "../credentials";
 
@@ -50,9 +66,152 @@ type RowishAdapter = Record<
   ((data: Rowish) => Promise<unknown>) | undefined
 >;
 
-function isEnvelope(value: string): boolean {
-  // What `encryptSecret` produces. Anything else is a value written before this wrapper existed.
-  return value.startsWith('{"version":1');
+/** Escouade (#345) : la transaction de l'adaptateur, telle que `runWithTransaction` l'appelle. */
+type Transaction = (
+  callback: (transactionAdapter: AdapterLike) => Promise<unknown>,
+) => Promise<unknown>;
+
+/**
+ * Escouade (#345) : ce que garde la colonne, reconnu à sa forme entière plutôt qu'à son début.
+ * - `sealed` : une enveloppe de `encryptSecret`, ses trois clés et rien d'autre.
+ * - `overwritten` : une enveloppe sur laquelle l'ancien `/sso/update-provider` a écrit sa mise à
+ *   jour en clair. Il prenait l'enveloppe lue dans sa transaction pour la configuration, y
+ *   fusionnait la mise à jour et écrivait le tout sans le chiffrer : la chaîne commence encore par
+ *   `{"version":1`, et l'ancien test par le début la déchiffrait en l'ancienne configuration, en
+ *   laissant le nouveau secret en clair à côté.
+ * - `plain` : une configuration en clair, écrite avant ce chiffrement ou par un chemin qui le
+ *   contournait.
+ */
+type Stored =
+  | { kind: "sealed"; envelope: string }
+  | { kind: "overwritten"; envelope: string; written: Rowish }
+  | { kind: "plain" };
+
+function classify(value: string): Stored {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return { kind: "plain" };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { kind: "plain" };
+  }
+  const { version, iv, ciphertext, ...written } = parsed as Rowish;
+  if (
+    version !== 1 ||
+    typeof iv !== "string" ||
+    typeof ciphertext !== "string"
+  ) {
+    return { kind: "plain" };
+  }
+  const envelope = JSON.stringify({ version, iv, ciphertext });
+  return Object.keys(written).length === 0
+    ? { kind: "sealed", envelope }
+    : { kind: "overwritten", envelope, written };
+}
+
+/**
+ * Escouade (#345) : pourquoi une valeur est laissée de côté. Un code, jamais le message d'une
+ * erreur : celui de `JSON.parse` cite le texte déchiffré.
+ */
+type Unreadable =
+  | "decrypt-failed"
+  | "not-a-config"
+  | "overwritten-without-own-secret"
+  | "overwritten-saml";
+
+const UNREADABLE_NOTES: Record<Unreadable, string> = {
+  "decrypt-failed":
+    "The stored identity provider config cannot be read with this KEY_ENCRYPTION_KEY.",
+  "not-a-config":
+    "The stored envelope does not hold an identity provider config.",
+  "overwritten-without-own-secret":
+    "Plaintext fields were written over the stored envelope without a client secret of their own, which the old update path never did. They are not trusted to send the decrypted secret anywhere.",
+  "overwritten-saml":
+    "Plaintext fields were written over a stored SAML envelope, which the old update path never did.",
+};
+
+/**
+ * A row this deployment cannot read.
+ *
+ * The usual cause is a changed `KEY_ENCRYPTION_KEY`, and the honest answer is to leave the field out
+ * rather than hand the plugin ciphertext it will try to parse as JSON. Sign-in through that provider
+ * then fails with the plugin's own "not configured" error, which is true, and this line says why.
+ *
+ * Escouade (#345) : la ligne ne porte que le code, le champ, le fournisseur et le nom de l'erreur.
+ */
+function unreadable(
+  field: string,
+  providerId: unknown,
+  reason: Unreadable,
+  error?: unknown,
+): null {
+  console.error(
+    JSON.stringify({
+      type: "sso-config-decrypt-failed",
+      field,
+      ...(typeof providerId === "string" ? { providerId } : {}),
+      reason,
+      ...(error instanceof Error ? { errorName: error.name } : {}),
+      note: `${UNREADABLE_NOTES[reason]} Sign-in through that provider will fail until it is removed and registered again.`,
+    }),
+  );
+  return null;
+}
+
+/**
+ * Escouade (#345) : la configuration en clair, sous quelque forme que la colonne la garde ; `null`
+ * quand elle ne peut pas être lue sans risque.
+ *
+ * Une enveloppe écrasée ne se lit que si elle a la forme que l'ancien `/sso/update-provider`
+ * écrivait : une configuration OIDC dont la partie en clair porte son propre secret client. Ce
+ * chemin ne pouvait rien écrire sans lui (le plugin exige `clientSecret` hors `private_key_jwt`,
+ * qu'Escouade ne configure pas), et il ne pouvait rien écrire en SAML (il levait sur l'enveloppe
+ * avant d'écrire). Elle se lit alors comme la mise à jour voulue : l'ancienne configuration,
+ * déchiffrée, sous les champs écrits en clair, son secret compris. Le secret déchiffré est donc
+ * toujours remplacé : une enveloppe posée par une écriture directe en base, avec des adresses en
+ * clair à côté, ne peut pas l'envoyer ailleurs (l'enveloppe n'est liée ni à la ligne ni au champ).
+ * Toute autre enveloppe écrasée est illisible.
+ *
+ * Deux champs restent tels que l'ancien chemin les a écrits : `pkce` (vrai s'il n'était pas dans la
+ * mise à jour) et `issuer` (celui de la ligne, qui peut différer au caractère près de celui de la
+ * découverte, une barre finale par exemple).
+ */
+async function openValue(
+  key: string,
+  field: string,
+  value: string,
+  providerId: unknown,
+): Promise<string | null> {
+  const stored = classify(value);
+  if (stored.kind === "plain") return value;
+  if (stored.kind === "overwritten") {
+    if (field !== "oidcConfig") {
+      return unreadable(field, providerId, "overwritten-saml");
+    }
+    const ownSecret = stored.written.clientSecret;
+    if (typeof ownSecret !== "string" || !ownSecret) {
+      return unreadable(field, providerId, "overwritten-without-own-secret");
+    }
+  }
+  let clear: string;
+  try {
+    clear = await decryptSecret(key, stored.envelope);
+  } catch (error) {
+    return unreadable(field, providerId, "decrypt-failed", error);
+  }
+  if (stored.kind === "sealed") return clear;
+  let config: unknown;
+  try {
+    config = JSON.parse(clear);
+  } catch (error) {
+    return unreadable(field, providerId, "not-a-config", error);
+  }
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    return unreadable(field, providerId, "not-a-config");
+  }
+  return JSON.stringify({ ...(config as Rowish), ...stored.written });
 }
 
 async function encryptFields(
@@ -63,7 +222,11 @@ async function encryptFields(
   const next = { ...row };
   for (const field of ENCRYPTED_FIELDS) {
     const value = next[field];
-    if (typeof value === "string" && value && !isEnvelope(value)) {
+    if (
+      typeof value === "string" &&
+      value &&
+      classify(value).kind !== "sealed"
+    ) {
       next[field] = await encryptSecret(key, value);
     }
   }
@@ -75,31 +238,48 @@ async function decryptFields<T>(key: string, row: T): Promise<T> {
   const next = { ...(row as Rowish) };
   for (const field of ENCRYPTED_FIELDS) {
     const value = next[field];
-    if (typeof value === "string" && value && isEnvelope(value)) {
-      try {
-        next[field] = await decryptSecret(key, value);
-      } catch (error) {
-        /*
-         * A row this deployment cannot read.
-         *
-         * The usual cause is a changed `KEY_ENCRYPTION_KEY`, and the honest answer is to leave the
-         * field out rather than hand the plugin ciphertext it will try to parse as JSON. Sign-in
-         * through that provider then fails with the plugin's own "not configured" error, which is
-         * true, and this line says why.
-         */
-        console.error(
-          JSON.stringify({
-            type: "sso-config-decrypt-failed",
-            field,
-            note: "The stored identity provider config cannot be read with this KEY_ENCRYPTION_KEY. Sign-in through that provider will fail until it is re-registered.",
-            error: String(error),
-          }),
-        );
-        next[field] = null;
-      }
+    if (typeof value === "string" && value) {
+      next[field] = await openValue(key, field, value, next.providerId);
     }
   }
   return next as T;
+}
+
+/**
+ * Escouade (#345) : une écriture qui touche la ligne sans nommer sa configuration (le verrou que
+ * pose chaque connexion SSO, un changement de domaine) chiffre en passant celle qui est restée en
+ * clair, ou écrasée. C'est ainsi qu'une installation en service se rechiffre sans migration, dès la
+ * première connexion par ce fournisseur. Rien ne change pour une configuration déjà chiffrée, ni
+ * pour une que cette clé ne sait pas lire.
+ */
+async function sealLeftovers(
+  inner: RowishAdapter,
+  key: string,
+  model: unknown,
+  row: unknown,
+  update: Rowish | undefined,
+): Promise<unknown> {
+  if (!row || typeof row !== "object") return row;
+  const current = row as Rowish;
+  if (typeof current.id !== "string") return row;
+  const leftovers: Rowish = {};
+  for (const field of ENCRYPTED_FIELDS) {
+    // Nommée par l'écriture : `encryptFields` l'a déjà chiffrée.
+    if (update && field in update) continue;
+    const value = current[field];
+    if (typeof value !== "string" || !value) continue;
+    if (classify(value).kind === "sealed") continue;
+    const clear = await openValue(key, field, value, current.providerId);
+    if (clear === null) continue;
+    leftovers[field] = await encryptSecret(key, clear);
+  }
+  if (Object.keys(leftovers).length === 0) return row;
+  const resealed = await inner.update?.({
+    model,
+    where: [{ field: "id", value: current.id }],
+    update: leftovers,
+  });
+  return resealed ?? { ...current, ...leftovers };
 }
 
 /** Whether this call is about the SSO provider table at all. */
@@ -115,8 +295,11 @@ function isSsoModel(data: Rowish): boolean {
  * adapter Better Auth ever builds, including the one a plugin asks for.
  *
  * The returned adapter is the same adapter with four methods replaced. Anything Better Auth or a
- * plugin reaches for that is not one of those four is passed straight through, including
- * `transaction`, so this cannot quietly disable a capability by not knowing about it.
+ * plugin reaches for that is not one of those four is passed straight through, so this cannot
+ * quietly disable a capability by not knowing about it.
+ *
+ * Escouade (#345) : sauf `transaction`, qui garde son comportement mais passe à son rappel un
+ * adaptateur enveloppé de la même façon.
  */
 export function encryptSsoConfig<Options, Adapter extends AdapterLike>(
   createAdapter: (options: Options) => Adapter,
@@ -149,11 +332,15 @@ function wrapAdapter<T extends AdapterLike>(
 
     update: async (data: Rowish) => {
       if (!isSsoModel(data)) return inner.update?.(data);
+      const update = data.update as Rowish | undefined;
       const result = await inner.update?.({
         ...data,
-        update: await encryptFields(encryptionKey, data.update as Rowish),
+        update: await encryptFields(encryptionKey, update),
       });
-      return decryptFields(encryptionKey, result);
+      return decryptFields(
+        encryptionKey,
+        await sealLeftovers(inner, encryptionKey, data.model, result, update),
+      );
     },
 
     findOne: async (data: Rowish) => {
@@ -179,6 +366,20 @@ function wrapAdapter<T extends AdapterLike>(
         update: await encryptFields(encryptionKey, data.update as Rowish),
       });
     };
+  }
+
+  /*
+   * Escouade (#345) : l'adaptateur que la transaction passe à son rappel, enveloppé lui aussi.
+   * `runWithTransaction` le range comme adaptateur courant, et le plugin SSO y lit et écrit
+   * `sso_providers` (`getCurrentAdapter`). Sans cela, ce qui passe par une transaction lit
+   * l'enveloppe et écrit en clair.
+   */
+  const transaction = (adapter as { transaction?: Transaction }).transaction;
+  if (typeof transaction === "function") {
+    (wrapped as { transaction?: Transaction }).transaction = (callback) =>
+      transaction.call(adapter, (transactionAdapter) =>
+        callback(wrapAdapter(transactionAdapter, encryptionKey)),
+      );
   }
 
   return wrapped as unknown as T;

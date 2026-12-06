@@ -359,8 +359,12 @@ export function createAuth(
      * en clair. Ni l'application, ni l'application de bureau, ni les agents ne les appellent : le
      * serveur lit ces jetons lui-même, par l'adaptateur (`auth/entra.ts`). Fermées pour le navigateur
      * seulement : `auth.api.*`, côté serveur, les garde.
+     *
+     * Escouade (#345) : `/account-info` aussi. Elle ne rend pas de jeton, mais rafraîchit le jeton
+     * d'accès et appelle le UserInfo du fournisseur à la demande de la personne connectée. Rien ne
+     * l'appelle, ni dans `app/`, ni dans `extension/`, ni dans les `agent-*`.
      */
-    disabledPaths: ["/get-access-token", "/refresh-token"],
+    disabledPaths: ["/get-access-token", "/refresh-token", "/account-info"],
     /*
      * A sign-out ends the Recorders before Better Auth ends the session, here rather than in the session's delete hook
      * below: the sign-out route goes on when deleting the session throws (it logs, clears the cookie and answers
