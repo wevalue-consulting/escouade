@@ -553,10 +553,12 @@ jobs:
       # environment.ts) : toutes les capacités retirées sauf celles des paquets, aucun nouveau
       # privilège, un init, la mémoire partagée de Chromium, la limite de processus, et un jeton
       # factice, sans lequel l'ordinateur refuse de démarrer. Sans réseau : la santé se lit dans le
-      # conteneur, et rien n'en sort. Sans volume : rien ne lui survit. Prêt, c'est le signal et le
+      # conteneur, et rien n'en sort. Sans volume : rien ne lui survit. Sans redémarrage automatique
+      # (le superviseur pose `unless-stopped`) : une sortie se voit. Prêt, c'est le signal et le
       # délai du superviseur (`waitUntilAnswering`, 60 s) : la santé que Docker tire du
-      # HEALTHCHECK de l'image. Puis `docker stop`, comme le superviseur l'arrête : sur SIGTERM, il
-      # ferme ses navigateurs et finit en 0.
+      # HEALTHCHECK de l'image, que le superviseur répète à l'identique en créant un ordinateur
+      # (`COMPUTER_HEALTHCHECK`, supervisor/src/docker.ts). Puis `docker stop`, comme le superviseur
+      # l'arrête : sur SIGTERM, il ferme ses navigateurs et finit en 0.
       - name: L'ordinateur démarre, répond sur sa santé, puis s'arrête
         run: |
           set -euo pipefail
