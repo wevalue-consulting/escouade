@@ -967,6 +967,29 @@ describe("a turn's admission", () => {
     expect(order[0]).toBe("admission");
   });
 
+  /*
+   * Escouade (#308) : l'admission relève le tour qu'elle admet sous son run. Elle reçoit donc le run
+   * du tour, celui que le verrou, le runner et le nettoyage reçoivent ensuite, et pas un autre.
+   */
+  test("is handed the run id the turn then locks and runs under", async () => {
+    const asked: (string | undefined)[] = [];
+    const minted = harness({
+      admission: async ({ runId, signal }) => {
+        asked.push(runId);
+        return signal ?? new AbortController().signal;
+      },
+    });
+    await minted.run();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toBeString();
+    expect(minted.calls.acquired.map((lock) => lock.runId)).toEqual([
+      asked[0] as string,
+    ]);
+    expect(minted.calls.cleaned.map((lock) => lock.runId)).toEqual([
+      asked[0] as string,
+    ]);
+  });
+
   test("a refusal ends the turn before any thread, lock or run", async () => {
     const { run, order, builtFor } = harness({
       admission: async () => {

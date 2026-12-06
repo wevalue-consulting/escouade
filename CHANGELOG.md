@@ -1163,6 +1163,20 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     garde son code HTTP, lu dans `code`.
   - Un test permanent compare un tour sans erreur (texte, raisonnement, appel d'outil) à travers le
     `Middleware` d'origine et `MiddlewareSansPerte`.
+- **Lignes d'utilisation : un flux distant coupé est relevé, et chaque tour sans navigateur laisse
+  la sienne** (#308, suite de la PR 320).
+  - **Un flux qui ne finit pas laisse sa trace.** Le flux d'un collègue IA distant coupé par une
+    erreur, ou abandonné par le navigateur, ne laissait ni ligne d'utilisation ni `model.refused` :
+    un distant pouvait ainsi échapper au comptage. Il est relevé, une seule fois, sous le modèle déjà
+    lu, ou au modèle inconnu.
+  - **Une ligne par tour admis sans navigateur** : tâche programmée, Exécuter maintenant,
+    responsabilité, point de suivi, groupe, messagerie, relais, sous-agent, reprise. Elle est écrite
+    à l'admission du tour, sous son run, et non plus quand il atteint le modèle : un point de suivi
+    est désormais compté dès qu'il est admis. Chaque tentative qu'une file relance laisse la sienne.
+    Le pas de relais qui redit une réponse sans modèle n'en laisse pas. La ligne refusée d'un
+    collègue IA intégré hors liste porte maintenant son run.
+  - **Registre** : le `model.refused` d'un distant sans navigateur, liste activée, porte la chaîne
+    du tour.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

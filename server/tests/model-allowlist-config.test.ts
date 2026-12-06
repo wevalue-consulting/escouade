@@ -105,7 +105,7 @@ describe("le guide des administrateurs et le collègue IA distant", () => {
       "inscrit au registre (`model.refused`), la réponse déjà rendue",
     );
     expect(liste).toContain(
-      "Un tour qui ne part pas du navigateur (tâche programmée, point de suivi, conversation de groupe, messagerie, par exemple) n'est pas comparé à la liste",
+      "Personne ne lit le flux d'un collègue IA distant sans navigateur : son tour n'est pas comparé à la liste",
     );
   });
 
@@ -148,8 +148,19 @@ describe("le guide des administrateurs et le collègue IA distant", () => {
     expect(liste).toContain(
       "Une réponse que le serveur refuse (statut 400 ou plus) n'a rien fait tourner : elle n'écrit rien.",
     );
+    // #308 : un flux coupé ou abandonné est relevé ; chaque tour sans navigateur laisse sa ligne.
+    expect(liste).not.toContain("ne laissent pas encore de ligne");
     expect(liste).toContain(
-      "Liste activée, cette ligne est comptée hors liste, et le point de suivi est inscrit au registre (`model.refused`), hors de sa chaîne. Les autres tours sans navigateur ne laissent pas encore de ligne.",
+      "coupé par une erreur du collègue IA, ou abandonné par le navigateur (page fermée, connexion perdue), il est compté sous le modèle qu'il a déjà donné, ou au modèle inconnu.",
+    );
+    expect(liste).toContain(
+      "Un tour qui ne part pas du navigateur laisse lui aussi une ligne dans la section « Utilisation », et une seule : tâche programmée, Exécuter maintenant, responsabilité, point de suivi, conversation de groupe, messagerie, relais, sous-agent, reprise après une validation.",
+    );
+    expect(liste).toContain(
+      "Liste activée, elle est comptée hors liste, et le tour est inscrit au registre (`model.refused`), dans sa chaîne.",
+    );
+    expect(liste).toContain(
+      "Un pas de relais qui ne fait que redire la réponse d'un autre collègue IA n'appelle aucun modèle : il ne laisse pas de ligne.",
     );
   });
 
@@ -161,8 +172,11 @@ describe("le guide des administrateurs et le collègue IA distant", () => {
     expect(chaine).toContain(
       "y compris celui d'un collègue IA distant lancé depuis le navigateur, relevé à la fin de son flux, sa réponse déjà rendue",
     );
-    // #308 : celui du point de suivi d'un distant n'a pas la chaîne du point de suivi.
+    // #308 : celui du tour sans navigateur d'un distant porte désormais la chaîne de ce tour.
     expect(chaine).toContain(
+      "et celui du tour sans navigateur d'un collègue IA distant, relevé à son admission",
+    );
+    expect(chaine).not.toContain(
       "et le `model.refused` du point de suivi d'un collègue IA distant.",
     );
   });

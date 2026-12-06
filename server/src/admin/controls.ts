@@ -1078,25 +1078,29 @@ export async function builtInModelFor(
 }
 
 /**
- * One usage row for a headless turn that reached the model, as the gate writes one for each browser
- * run (`gate.ts`): the configured model for a built-in Bot, `unknown` for a remote one, which chooses
- * its own and was not watched here.
+ * One usage row for a headless turn, as the gate writes one for each browser run (`gate.ts`): the
+ * configured model for a built-in Bot, `unknown` for a remote one, which chooses its own and is not
+ * watched on a turn with no browser.
  *
  * Without it a turn nobody started from the browser served a model and left no row, so an admin
- * reading usage never saw what background check-ins cost. Called only once the turn was admitted, so
- * a turn the allowlist refused keeps the one refused row `headlessTurnRefusal` wrote for it. A failed
- * write is logged and never fails the turn, as the gate's is.
+ * reading usage never saw what background turns cost. Escouade (#308) : `serverTurnAdmission` calls
+ * it for every headless turn it admits, last, once nothing can refuse the turn any more, so a turn the
+ * allowlist refused keeps the one refused row `headlessTurnRefusal` wrote for it. A turn is counted
+ * from its admission, whether it then reaches the model or not. A failed write is logged and never
+ * fails the turn, as the gate's is.
  *
  * Escouade (#308) : a remote Bot's turn counted off the list (the list is on, and its model unknown)
  * is also written to the audit log (`model.refused`), as the gate writes a browser run's: the entry
- * first, then the row. It carries no chain: the check-in's chain is not handed to this call. Only the
- * proactive engine calls this, for check-ins; other headless turns leave no usage row yet.
+ * first, then the row. It names the turn's chain, which the admission has just opened or kept.
  */
 export async function recordHeadlessUsage(input: {
   ownerUserId: string;
   agentId: string;
-  threadId: string;
+  /** Absent for a hop that runs in a scratch thread minted after its admission. */
+  threadId?: string;
   runId: string;
+  /** Escouade (#83) : la chaîne du tour, que l'entrée au registre nomme. */
+  chaine?: string;
 }): Promise<void> {
   const controls = installed;
   if (!controls) return;
@@ -1111,7 +1115,7 @@ export async function recordHeadlessUsage(input: {
         ? await builtInModelFor(
             controls.deps,
             input.ownerUserId,
-            input.threadId,
+            input.threadId ?? null,
           )
         : undefined;
     // A model nobody named is allowed only while there is no list, as the gate records it.
@@ -1127,13 +1131,14 @@ export async function recordHeadlessUsage(input: {
           model: `remote:${input.agentId}`,
           source: "unknown",
           headless: true,
-          note: "A remote Bot chooses its own model; nothing reads it on a turn with no browser, so this check-in was counted off the allowlist after it ran.",
+          note: "A remote Bot chooses its own model; nothing reads it on a turn with no browser, so this turn was counted off the allowlist when it was admitted.",
+          ...(input.chaine ? { chaine: input.chaine } : {}),
         },
       }).catch(() => undefined);
     await controls.store.recordModelUsage({
       userId: input.ownerUserId,
       agentId: input.agentId,
-      threadId: input.threadId,
+      threadId: input.threadId ?? null,
       runId: input.runId,
       model: model ?? `remote:${input.agentId}`,
       source: model ? "configured" : "unknown",
@@ -1158,14 +1163,18 @@ export async function recordHeadlessUsage(input: {
  * The allowlist is decided the way the gate decides it before a run: a built-in Bot runs on the
  * conversation's picked model or the deployment's default, and one off the list is refused here. A
  * remote Bot chooses its own model, which nothing knows before its turn: it is never refused for it.
- * On a turn with no browser nobody reads its stream either, so its model is never known: only a
- * check-in leaves a usage row for it, at an unknown model (`recordHeadlessUsage`). Fails closed when
- * the controls cannot be read.
+ * On a turn with no browser nobody reads its stream either, so its model is never known: once
+ * admitted, its turn leaves a usage row at an unknown model (`recordHeadlessUsage`). Fails closed
+ * when the controls cannot be read.
+ *
+ * Escouade (#308) : the refused row names the turn's run when the admission was handed one, as the
+ * row of an admitted turn does.
  */
 export async function headlessTurnRefusal(input: {
   ownerUserId: string;
   agentId: string;
   threadId?: string;
+  runId?: string;
 }): Promise<string | null> {
   const controls = installed;
   if (!controls) return null;
@@ -1193,7 +1202,7 @@ export async function headlessTurnRefusal(input: {
         userId: input.ownerUserId,
         agentId: input.agentId,
         threadId: input.threadId ?? null,
-        runId: null,
+        runId: input.runId ?? null,
         model,
         source: "configured",
         allowed: false,

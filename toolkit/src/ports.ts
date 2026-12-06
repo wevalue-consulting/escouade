@@ -32,6 +32,13 @@ export type TurnAdmission = (input: {
    * relais, une reprise après validation). L'admission ne crée l'identifiant que s'il n'y en a pas.
    */
   chain?: string;
+  /**
+   * Escouade (#308) : l'identifiant du run de ce tour, créé avant l'admission. L'hôte relève sous
+   * lui le tour qu'il admet : une ligne d'utilisation, comme la porte HTTP en écrit une pour un run
+   * du navigateur. Absent, le tour n'appelle aucun modèle (la réponse d'un relais, redite telle
+   * quelle dans la conversation de la personne) : l'hôte n'en relève rien.
+   */
+  runId?: string;
 }) => Promise<AbortSignal | AdmittedTurn>;
 
 /**

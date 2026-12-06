@@ -29,7 +29,6 @@
 import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
 import { EmptyTurnError, type TurnRunner } from "@openbot/toolkit/run-turn";
 import { z } from "zod";
-import { recordHeadlessUsage } from "../admin/controls";
 import type { AuditInitiator } from "../audit";
 import type { MemoryStore } from "../memory/store";
 import { REFUSAL_MARKER } from "../plugins/tools";
@@ -253,12 +252,11 @@ export function createProactiveEngine(deps: ProactiveEngineDeps) {
       ? deps.admin.proactiveDailyRuns(agentId)
       : Promise.resolve(DEFAULT_DAILY_RUNS);
   /**
-   * Which setting a run belongs to, for the run's own tools, and whether its turn got as far as
-   * asking for them. Local: the turn runs in this process.
+   * Which setting a run belongs to, for the run's own tools. Local: the turn runs in this process.
    */
   const running = new Map<
     string,
-    { setting: ProactiveSetting; reached: boolean; catalogue: Catalogue }
+    { setting: ProactiveSetting; catalogue: Catalogue }
   >();
 
   /**
@@ -593,7 +591,7 @@ export function createProactiveEngine(deps: ProactiveEngineDeps) {
         setting.ownerUserId,
         setting.agentId,
       );
-      const turn = { setting, reached: false, catalogue: catalogueOnce() };
+      const turn = { setting, catalogue: catalogueOnce() };
       running.set(runId, turn);
       const instruction = researchInstruction(
         setting,
@@ -631,14 +629,10 @@ export function createProactiveEngine(deps: ProactiveEngineDeps) {
       } finally {
         running.delete(runId);
       }
-      // Metered once its turn was admitted and went to the model, whether or not it then finished.
-      if (turn.reached)
-        await recordHeadlessUsage({
-          ownerUserId: setting.ownerUserId,
-          agentId: setting.agentId,
-          threadId,
-          runId,
-        });
+      /*
+       * Escouade (#308) : sa ligne d'utilisation, l'admission du tour l'a écrite sous ce run, comme
+       * pour tout tour sans navigateur (`serverTurnAdmission`). Rien ici, sinon il en aurait deux.
+       */
       const [raised, reads] = await Promise.all([
         deps.store.countSuggestions(runId),
         deps.store.readsFor(runId),
@@ -762,8 +756,6 @@ export function createProactiveEngine(deps: ProactiveEngineDeps) {
         setting.agentId !== input.agentId
       )
         return [];
-      // The runner asks for a turn's tools once it admitted the turn, just before the model.
-      turn.reached = true;
       const own = toolsForRun(setting, runId, turn.catalogue);
       const ownNames = new Set(own.map((tool) => tool.definition.name));
       const denied = (

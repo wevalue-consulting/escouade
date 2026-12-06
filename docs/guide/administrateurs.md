@@ -398,11 +398,22 @@ qui dit `openai/gpt-4o`. Le champ `provider` de l'usage n'est pas recollé au no
 Hors liste, si le flux n'en nomme aucun, ou si la réponse, admise par le serveur, n'a pas de corps,
 le tour est compté hors liste dans Administration, Fournisseurs, section « Utilisation », et inscrit
 au registre (`model.refused`), la réponse déjà rendue. Une réponse que le serveur refuse (statut 400
-ou plus) n'a rien fait tourner : elle n'écrit rien. Un tour qui ne part pas du navigateur (tâche programmée,
-point de suivi, conversation de groupe, messagerie, par exemple) n'est pas comparé à la liste : seul
-un point de suivi laisse une ligne dans la section « Utilisation », au modèle inconnu. Liste activée,
-cette ligne est comptée hors liste, et le point de suivi est inscrit au registre (`model.refused`),
-hors de sa chaîne. Les autres tours sans navigateur ne laissent pas encore de ligne.
+ou plus) n'a rien fait tourner : elle n'écrit rien. Un flux qui ne va pas jusqu'au bout est relevé
+lui aussi, une seule fois : coupé par une erreur du collègue IA, ou abandonné par le navigateur (page
+fermée, connexion perdue), il est compté sous le modèle qu'il a déjà donné, ou au modèle inconnu.
+
+Un tour qui ne part pas du navigateur laisse lui aussi une ligne dans la section « Utilisation », et
+une seule : tâche programmée, Exécuter maintenant, responsabilité, point de suivi, conversation de
+groupe, messagerie, relais, sous-agent, reprise après une validation. La ligne est écrite dès que le
+serveur admet le tour, qu'il atteigne ensuite le modèle ou non. Un collègue IA intégré y est compté
+sous son modèle, et refusé avant de tourner si ce modèle est hors liste. Personne ne lit le flux d'un
+collègue IA distant sans navigateur : son tour n'est pas comparé à la liste, et sa ligne est au
+modèle inconnu. Liste activée, elle est comptée hors liste, et le tour est inscrit au registre
+(`model.refused`), dans sa chaîne. Un tour qu'une file de travail relance après un échec laisse une
+ligne à chaque tentative. Une tentative ne se distingue de la première que lorsqu'elle garde son
+identifiant d'exécution, comme une livraison de messagerie ou un tour de groupe. Un pas de relais
+qui ne fait que redire la réponse d'un autre collègue IA n'appelle aucun modèle : il ne laisse pas
+de ligne.
 
 ### Suivre la consommation de jetons et poser un budget
 
@@ -1040,7 +1051,8 @@ que la demande a déclenché, et rien d'autre :
   demande d'aide ou de secret) et les écritures qui passent par une validation, jusqu'à la reprise
   après la décision ;
 - un modèle refusé par la liste des modèles (`model.refused`), y compris celui d'un collègue IA
-  distant lancé depuis le navigateur, relevé à la fin de son flux, sa réponse déjà rendue (voir
+  distant lancé depuis le navigateur, relevé à la fin de son flux, sa réponse déjà rendue, et celui
+  du tour sans navigateur d'un collègue IA distant, relevé à son admission (voir
   [Fixer la liste des modèles dans la configuration](#fixer-la-liste-des-modèles-dans-la-configuration)),
   et une adresse d'agent externe refusée (`agent.dial_refused`) ;
 - la relance depuis le navigateur qui répond à une carte.
@@ -1061,8 +1073,8 @@ personne ouvre une chaîne neuve. Ces lignes sont retirées au bout d'un jour, p
 horaire.
 
 Restent hors chaîne : les gestes de la personne qui a pris la main sur l'ordinateur (lire l'état de
-la main, l'annuler, saisir un secret elle-même), le refus qu'un collègue IA signale de lui-même
-(`report_refusal`), et le `model.refused` du point de suivi d'un collègue IA distant.
+la main, l'annuler, saisir un secret elle-même) et le refus qu'un collègue IA signale de lui-même
+(`report_refusal`).
 
 Reste aussi hors chaîne un cas de **Reprendre la tâche**, le bouton qui reprend une tâche en pause
 pendant que la personne a la main. Quand elle rend la main, l'app prend un instantané de la page
