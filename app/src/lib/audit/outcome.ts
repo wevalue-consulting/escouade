@@ -152,6 +152,12 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
    * précédente : dite « Non abouti » sur sa ligne, elle manquait à la vue.
    */
   "configuration.changed:host_access_did_not_happen",
+  /*
+   * Escouade (#375, arbitrage du pilote) : la reprise d'une décision close parce que sa demande
+   * n'existe plus (la personne a été supprimée entre la décision et la reprise). Rien n'a été fait ni
+   * repris, et la décision pouvait être un refus : lue par défaut, la ligne disait « Autorisé ».
+   */
+  "approval.resume_closed",
 ] as const;
 
 /**

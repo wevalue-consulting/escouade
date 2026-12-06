@@ -15,7 +15,7 @@
  * Postgres considered expired on arrival, and the next replica to look took the item straight out
  * from under the first. Both then ran it. Every time this file names a moment it names it in SQL.
  */
-import { and, eq, gte, isNull, like, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, like, lt, or, type SQL, sql } from "drizzle-orm";
 import postgres from "postgres";
 import type { Database } from "../db/client";
 import { workItems } from "../db/schema";
@@ -123,6 +123,12 @@ export type WorkQueue = {
     leaseMs: number;
     limit?: number;
     maxAttempts?: number;
+    /**
+     * Escouade (#375) : seulement les éléments que cette condition retient, écrite sur la ligne de
+     * `work_items` en cours de lecture (`"work_items"."key"`, `"work_items"."payload"`). Les autres
+     * restent où ils sont, ni pris ni comptés.
+     */
+    only?: SQL;
   }) => Promise<WorkItem[]>;
   /** Keep a claim alive while the work runs. False means it was already taken away. */
   renew: (input: {
@@ -280,6 +286,7 @@ export function createWorkQueue(database: Database): WorkQueue {
       leaseMs,
       limit = 1,
       maxAttempts = DEFAULT_MAX_ATTEMPTS,
+      only,
     }) {
       return database.transaction(async (transaction) => {
         /*
@@ -295,6 +302,7 @@ export function createWorkQueue(database: Database): WorkQueue {
             and "attempts" < ${maxAttempts}
             and "run_at" <= now()
             and ("lease_until" is null or "lease_until" <= now())
+            ${only ? sql`and (${only})` : sql``}
           order by "run_at" asc
           limit ${limit}
           for update skip locked

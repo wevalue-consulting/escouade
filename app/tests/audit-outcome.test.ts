@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type AuditEvent, decisionText } from "@/components/audit/audit-cells";
-import { withFilters } from "@/components/audit/audit-filters";
+import { chipText, withFilters } from "@/components/audit/audit-filters";
 import {
   DID_NOT_HAPPEN_EVENT_TYPES,
   DID_NOT_HAPPEN_VIEW,
@@ -205,6 +205,49 @@ describe("what the trail says a row was", () => {
     ]) {
       expect(outcomeOf(eventType)).toBe("allowed");
     }
+  });
+
+  /*
+   * Escouade (#375, revue de la PR 383) : la reprise d'une décision dont la demande a disparu avec
+   * sa personne. Rien n'a été fait ni repris, et la décision pouvait être un refus : lue par défaut,
+   * la ligne disait « AUTORISÉ » et tombait dans la vue « Autorisé ».
+   */
+  test("une reprise close faute de demande n'a pas abouti, se dit close, et se filtre avec les validations (#375)", () => {
+    const row: AuditEvent = {
+      id: "audit-resume-closed",
+      actorUserId: "person-1",
+      initiatorKind: "deployment",
+      initiatorId: null,
+      eventType: "approval.resume_closed",
+      targetType: "approval",
+      targetId: "approval-1",
+      createdAt: "2026-12-06T21:00:00.000Z",
+      payload: { reason: "request_not_found" },
+    };
+    expect(outcomeOf(row)).toBe("did-not-happen");
+    expect(DID_NOT_HAPPEN_VIEW.replace("?eventType=", "").split(",")).toContain(
+      "approval.resume_closed",
+    );
+    expect(decisionText(row)).toBe("Closed (request not found)");
+    // Le groupe « Validations » du filtre la compte avec les autres lignes des validations.
+    expect(
+      chipText(
+        "eventType",
+        {
+          eventType: [
+            "approval.evaluated",
+            "approval.person_decided",
+            "approval.withdrawn",
+            "approval.resume_closed",
+          ],
+        },
+        {
+          labels: { bots: {}, people: {}, apps: {}, rules: {} },
+          vocabulary: undefined,
+          nameFor: () => "",
+        },
+      ),
+    ).toBe("Type: Approvals");
   });
 
   test("does not call an unknown row a refusal", () => {

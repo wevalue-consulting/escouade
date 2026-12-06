@@ -230,12 +230,14 @@ describe("une reprise dont la demande n'existe plus", () => {
     expect(await lignesDeCloture(orpheline)).toHaveLength(1);
   });
 
-  test("un passage en clôt au plus ORPHAN_RESUMES_PER_PASS, puis rend la main", async () => {
+  test("un passage en clôt au plus ORPHAN_RESUMES_PER_PASS, cherche une reprise vivante, puis rend la main", async () => {
     // Une file qui ne rend que des reprises sans demande, sans fin : la borne arrête le passage.
     let prises = 0;
+    const filtrees: boolean[] = [];
     const sansFin = {
-      claim: async () => {
+      claim: async (input: { only?: unknown }) => {
         prises += 1;
+        filtrees.push(input.only !== undefined);
         return [
           {
             kind: "approval.resume",
@@ -256,8 +258,65 @@ describe("une reprise dont la demande n'existe plus", () => {
       approvalQueue: sansFin,
       auditStore: { insert: async (event) => void lignes.push(event) },
     })();
-    expect(prises).toBe(ORPHAN_RESUMES_PER_PASS);
+    // Les orphelines jusqu'à la borne, puis une seule prise réservée aux demandes qui existent. Cette
+    // file-ci ne trie pas : elle en rend encore une, close comme les autres, et le passage s'arrête.
+    expect(prises).toBe(ORPHAN_RESUMES_PER_PASS + 1);
+    expect(filtrees).toEqual([
+      ...Array<boolean>(ORPHAN_RESUMES_PER_PASS).fill(false),
+      true,
+    ]);
+    expect(lignes).toHaveLength(ORPHAN_RESUMES_PER_PASS + 1);
+  });
+
+  test("plus de deux bornes d'orphelines devant elle, la reprise d'une autre personne est faite au premier passage", async () => {
+    /*
+     * 120 reprises sans demande, comme celles qu'une personne supprimée laisse, toutes dues avant
+     * la décision d'Alice. Avant la revue de la PR 383, chaque passage en closait 50 et rendait la
+     * main : Alice n'était reprise qu'au troisième passage.
+     */
+    const NOMBRE = 2 * ORPHAN_RESUMES_PER_PASS + 20;
+    const absente = `ro-supprimee-${suite}-${randomUUID().slice(0, 8)}`;
+    const jour = echeances();
+    const orphelines = Array.from({ length: NOMBRE }, () => randomUUID());
+    await database.insert(workItems).values(
+      orphelines.map((id, rang) => ({
+        kind: "approval.resume",
+        key: id,
+        payload: { ownerUserId: absente, approvalId: id },
+        runAt: new Date(jour(0).getTime() + rang),
+      })),
+    );
+    people.push(absente);
+    demandes.push(...orphelines);
+    const alice = await personne("alice");
+    const sienne = await decisionRefusee(alice);
+    await dueDepuis(sienne, jour(1));
+    const lignes: AuditEventInput[] = [];
+    const unPassage = passage({
+      auditStore: { insert: async (event) => void lignes.push(event) },
+    });
+
+    await unPassage();
+
+    expect((await store.get(alice, sienne)).status).toBe("completed");
+    expect(reprises).toContain(`approval:${sienne}`);
+    // Le passage est resté borné : il n'a clos que la borne d'orphelines.
     expect(lignes).toHaveLength(ORPHAN_RESUMES_PER_PASS);
+    // Les autres sont closes aux passages suivants, une ligne chacune.
+    await unPassage();
+    await unPassage();
+    const closes = await database
+      .select({ key: workItems.key })
+      .from(workItems)
+      .where(
+        and(
+          eq(workItems.kind, "approval.resume"),
+          inArray(workItems.key, orphelines),
+          sql`${workItems.finishedAt} is not null`,
+        ),
+      );
+    expect(closes).toHaveLength(NOMBRE);
+    expect(lignes).toHaveLength(NOMBRE);
   });
 });
 

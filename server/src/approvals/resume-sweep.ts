@@ -1,6 +1,6 @@
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { headlessTurnRefusal } from "../admin/controls";
 import type { AgentActor } from "../agents/profile-types";
@@ -21,13 +21,26 @@ import type { ApprovalResumeDependencies, ApprovalService } from "./service";
 import { ApprovalNotFoundError } from "./types";
 
 /**
- * Escouade (#375) : combien de reprises sans demande un même passage clôt au plus avant de rendre la
- * main. Une telle reprise ne demande rien d'autre qu'une ligne au registre : le passage prend donc la
- * suivante tout de suite, pour qu'elle ne retarde pas la reprise d'une autre personne. La borne
- * garde un passage court même si des centaines de reprises perdent leur demande d'un coup (une
- * personne supprimée) ; les suivantes attendent le passage d'après, deux secondes plus tard.
+ * Escouade (#375) : combien de reprises sans demande un même passage clôt au plus. Une telle reprise
+ * ne demande rien d'autre qu'une ligne au registre : le passage prend donc la suivante tout de suite.
+ * La borne garde un passage court, en temps et en lectures, même si des centaines de reprises
+ * perdent leur demande d'un coup (une personne supprimée) ; les suivantes sont closes aux passages
+ * d'après. Une reprise dont la demande existe n'attend pas derrière elles : voir {@link
+ * REQUEST_STILL_THERE}.
  */
 export const ORPHAN_RESUMES_PER_PASS = 50;
+
+/**
+ * Escouade (#375, revue de la PR 383) : une reprise dont la demande existe encore, lue sur la ligne
+ * de la file avec la même clé que `store.get` (l'identifiant de la demande et sa personne). La borne
+ * atteinte, le passage prend la plus ancienne de celles-là, en passant les orphelines encore dues
+ * devant elle : une reprise vivante n'attend jamais plus d'un passage, quel que soit leur nombre.
+ */
+const REQUEST_STILL_THERE = sql`exists (
+  select 1 from "approval_requests"
+  where "approval_requests"."id" = "work_items"."key"
+    and "approval_requests"."owner_user_id" = "work_items"."payload" ->> 'ownerUserId'
+)`;
 
 /**
  * One pass of the approval resume loop: claim a decided approval, carry it out, and pick the waiting
@@ -101,15 +114,16 @@ export function createApprovalResumeTick(deps: {
   /**
    * One decided approval off the queue. `orphan` when its request was gone and the item was closed,
    * which costs the pass nothing (Escouade, #375); `done` for anything else, including nothing due
-   * and a failure, which is logged here.
+   * and a failure, which is logged here. `only` narrows which item is taken.
    */
-  const resumeOne = async (): Promise<"orphan" | "done"> => {
+  const resumeOne = async (only?: SQL): Promise<"orphan" | "done"> => {
     try {
       const [item] = await approvalQueue.claim({
         kind: "approval.resume",
         owner: approvalOwner,
         leaseMs: 15 * 60_000,
         limit: 1,
+        ...(only ? { only } : {}),
       });
       if (!item) return "done";
       // Set once the item is understood, so its last failed try can still tell the Bot.
@@ -380,10 +394,13 @@ export function createApprovalResumeTick(deps: {
 
   /*
    * Escouade (#375) : une reprise close faute de demande ne prend pas le tour. Le passage prend la
-   * suivante, jusqu'à une reprise faite ou tentée, une file vide ou la borne.
+   * suivante, jusqu'à une reprise faite ou tentée, ou une file vide. La borne des orphelines
+   * atteinte, il prend encore la plus ancienne reprise dont la demande existe, s'il y en a une due :
+   * au plus `ORPHAN_RESUMES_PER_PASS` + 1 éléments par passage.
    */
   return async () => {
     for (let orphans = 0; orphans < ORPHAN_RESUMES_PER_PASS; orphans += 1)
       if ((await resumeOne()) !== "orphan") return;
+    await resumeOne(REQUEST_STILL_THERE);
   };
 }

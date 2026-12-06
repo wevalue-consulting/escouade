@@ -1068,10 +1068,16 @@ la conversation qui l'attendait. Si la demande n'existe plus à ce moment (la pe
 supprimée entre sa décision et la reprise), rien ne peut être fait ni repris : la reprise est close
 au premier passage, sans nouvel essai, et le registre en garde une ligne **Close a decision whose
 request was deleted** (`approval.resume_closed`), au nom du déploiement. Elle nomme la demande, par
-son identifiant, et la personne, jamais ce que la demande contenait. Le même passage prend aussitôt
-la décision suivante : une reprise close ne retarde pas celles des autres personnes. Une erreur
-passagère (base de données indisponible, délai dépassé) ne clôt rien : la reprise est retentée
-10 secondes plus tard, derrière les décisions déjà dues, et cinq fois au plus.
+son identifiant, et la personne, jamais ce que la demande contenait. Rien n'ayant été fait, sa
+décision se lit **Close (demande introuvable)**, en **Non abouti** : la ligne est dans la vue
+**Sans suite** et dans le groupe **Validations** du filtre, jamais dans **Autorisé**.
+
+Un passage de la boucle de reprise, toutes les 2 secondes, clôt au plus 50 de ces reprises, puis
+reprend la plus ancienne décision dont la demande existe encore. Une décision n'attend donc jamais
+plus d'un passage derrière des reprises closes, quel que soit leur nombre ; celles au-delà de 50
+sont closes aux passages suivants. Une erreur passagère (base de données indisponible, délai
+dépassé) ne clôt rien : la reprise est retentée 10 secondes plus tard, derrière les décisions déjà
+dues, et cinq fois au plus.
 
 ### Suivre une demande dans le registre
 

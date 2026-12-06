@@ -1513,9 +1513,12 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   sa demande part avec elle. La reprise était pourtant retentée cinq fois, à 10 s d'écart, et chaque
   essai prenait le tour d'une autre reprise, quelle que soit sa personne. Elle est maintenant close
   au premier passage, avec une ligne au registre (`approval.resume_closed`, au nom du déploiement)
-  qui nomme la demande et la personne, jamais ce que la demande contenait, et le même passage prend
-  aussitôt la décision suivante. Une erreur passagère (base indisponible, délai dépassé) ne clôt
-  rien : la reprise est retentée comme avant.
+  qui nomme la demande et la personne, jamais ce que la demande contenait. Elle se lit « Close
+  (demande introuvable) », en « Non abouti », dans la vue « Sans suite » et le groupe
+  « Validations » du filtre. Un passage clôt au plus 50 de ces reprises, puis reprend encore la plus
+  ancienne décision dont la demande existe : une décision n'attend jamais plus d'un passage
+  derrière elles, quel que soit leur nombre. Une erreur passagère (base indisponible, délai
+  dépassé) ne clôt rien : la reprise est retentée comme avant.
   - **Tests.** `chaine.integration` ne retire plus que ce qu'il a mis en file : il effaçait toutes
     les reprises, cartes, passations et réveils de la base. `tasks.integration` ne laisse plus de
     question finie, et son test `the conversation is told…` dit quel fil il a lu au lieu d'attendre
