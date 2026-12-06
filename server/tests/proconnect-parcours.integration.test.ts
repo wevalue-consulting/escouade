@@ -135,7 +135,7 @@ async function signIn(who: FakeAgent) {
   };
 }
 
-async function signOut(jar: Jar) {
+async function signOut(jar: Jar, sent: Record<string, unknown> = {}) {
   const response = await auth.handler(
     new Request(`${BASE}/api/auth/sign-out`, {
       method: "POST",
@@ -144,7 +144,7 @@ async function signOut(jar: Jar) {
         origin: APP,
         cookie: jar.header(),
       },
-      body: JSON.stringify({ disableRedirect: true }),
+      body: JSON.stringify({ disableRedirect: true, ...sent }),
     }),
   );
   expect(response.status).toBe(200);
@@ -306,11 +306,18 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
       .where(eq(sessions.userId, first.userId));
     expect(left).toEqual([]);
 
-    // Un state neuf à chaque déconnexion.
+    // Un state neuf à chaque déconnexion, tiré par le serveur : celui qu'enverrait le navigateur ne
+    // passe pas.
     const second = await signIn(ines);
-    const again = new URL((await signOut(second.jar)).url ?? "");
+    const again = new URL(
+      (await signOut(second.jar, { state: "choisi-par-le-navigateur" })).url ??
+        "",
+    );
     expect(again.searchParams.get("state")).toBeTruthy();
     expect(again.searchParams.get("state")).not.toBe(state);
+    expect(again.searchParams.get("state")).not.toBe(
+      "choisi-par-le-navigateur",
+    );
     expect(again.searchParams.get("id_token_hint")).toBe(second.idToken);
   });
 
