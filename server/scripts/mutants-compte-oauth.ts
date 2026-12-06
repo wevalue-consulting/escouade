@@ -365,8 +365,9 @@ const MUTANTS: Mutant[] = [
     name: "#341 : une déconnexion dont la révocation a échoué est dite « Autorisé »",
     group: "app",
     file: OUTCOME,
-    from: 'typeof payload?.revocationFailure === "string"',
-    to: "false",
+    // #354 : la règle est devenue une variante, lue par `rowIsAuditVariant`.
+    from: "      rowIsAuditVariant(name, { eventType, payload }),",
+    to: "      false && rowIsAuditVariant(name, { eventType, payload }),",
     suites: [OUTCOME_SUITE],
   },
   {
