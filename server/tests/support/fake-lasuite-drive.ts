@@ -114,6 +114,11 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
   let storageRedirectTo: string | null = null;
   /** Quand une adresse est posée, la route d'un fichier répond par une redirection qui y mène. */
   let mediaRedirectTo: string | null = null;
+  /**
+   * #372 : quand une réponse est posée, chaque requête de l'API externe d'une personne connue reçoit
+   * ce statut et ce corps, au lieu de sa réponse.
+   */
+  let refusedWith: { status: number; body: unknown } | null = null;
   const streams = new Map<string, StreamRecord>();
 
   const issueAccessToken = (owner: string) => {
@@ -297,6 +302,7 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
           "Login failed: No user found for the given access token.",
         );
       }
+      if (refusedWith) return json(refusedWith.status, refusedWith.body);
       const segments = url.pathname
         .slice(API.length)
         .split("/")
@@ -617,6 +623,9 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
     },
     setIndexedSearch(indexed: boolean) {
       indexedSearch = indexed;
+    },
+    refuseWith(answer: { status: number; body: unknown } | null) {
+      refusedWith = answer;
     },
     setContentByToken(open: boolean) {
       contentByToken = open;
