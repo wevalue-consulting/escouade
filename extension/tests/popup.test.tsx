@@ -1017,7 +1017,7 @@ test("a recording's capture says Learning capture is off, why, and that its even
 
 test("the Learning capture row says its status and reason", async () => {
   const reason =
-    "The Recorder could not open its storage in this browser: it keeps no new event of this recording.";
+    "The Recorder could not open its storage in this browser, so it keeps no new event of this recording.";
   const { findByText, getByText } = setup(
     recording({
       capture: { ...CAPTURE, intelligence: "off", intelligenceReason: reason },

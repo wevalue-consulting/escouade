@@ -1731,7 +1731,7 @@ test("a capture status without a reason clears the one before, and a status of t
   const id = await record();
   const trajectory = trajectoryOf(id);
   const busy =
-    "The Recorder could not open its storage in this browser: it keeps no new event of this recording.";
+    "The Recorder could not open its storage in this browser, so it keeps no new event of this recording.";
   doc?.postMessage({
     type: "offscreen.status",
     capture: {

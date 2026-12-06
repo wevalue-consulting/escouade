@@ -19,19 +19,18 @@ export const RECORDER_DISCLOSURE_TITLE = "What the Recorder collects";
  * (`recorderActivitySchema` in recorder-api.ts: the phase, the recording's name, when it started and how many steps).
  * "Through OpenBot" would say the recording passes through it, which it never does. Escouade (#32, #139): a recording
  * has no destination, and the transport and its pass are gone; the extension refuses Record
- * (extension/src/shared/destination.ts), and this sentence waits for the extension's own copy (#194).
+ * (extension/src/shared/destination.ts), and a recording kept from before stays in the browser. So the sentence says
+ * that, in English: its translation and the Escouade name come with the extension's own copy (#194).
  */
 export const RECORDER_DESTINATION =
-  "What you record goes straight from your browser to the learning part of your organization's OpenBot backend, with a pass from the part of OpenBot that runs your Bots. That part is told that you are recording, the task's name, when it started and how many steps it has, and when you record in a browser shown inside OpenBot, your narration passes through it to the Recorder without being stored.";
+  "What you record stays in this browser and is sent nowhere: this deployment keeps no recordings. The part of OpenBot that runs your Bots is told that you are recording, the task's name, when it started and how many steps it has, and when you record in a browser shown inside OpenBot, your narration passes through it to the Recorder without being stored.";
 
 /**
- * {@link RECORDER_DESTINATION} in the personal edition, where OpenBot is one person's and there is no organization:
- * the recording goes to that person's own Learning space (docs/personal-edition.md, Teach a Bot). It says OpenBot's
- * back end and not "this computer": OpenBot Desktop runs its back end on the person's machine, but a personal edition
- * started with scripts/start.sh may use one that runs somewhere else.
+ * {@link RECORDER_DESTINATION} in the personal edition, where OpenBot is one person's and there is no organization.
+ * Upstream, the recording went to that person's own Learning space; in Escouade it goes nowhere in either edition, so
+ * the two sentences are the same, and neither names an organization.
  */
-export const RECORDER_DESTINATION_PERSONAL =
-  "What you record goes straight from your browser to your own Learning space in OpenBot's backend, with a pass from the part of OpenBot that runs your Bots. That part is told that you are recording, the task's name, when it started and how many steps it has, and when you record in a browser shown inside OpenBot, your narration passes through it to the Recorder without being stored.";
+export const RECORDER_DESTINATION_PERSONAL = RECORDER_DESTINATION;
 
 /** The disclosure's lead, from where a recording goes and what it is used for. */
 function disclosure(destination: string, use: string): string {
@@ -41,13 +40,13 @@ function disclosure(destination: string, use: string): string {
 /** The disclosure's lead: when it records, where it goes, and what for. */
 export const RECORDER_DISCLOSURE = disclosure(
   RECORDER_DESTINATION,
-  "Your recordings are used only for your organization's Skills, evaluations and insights.",
+  "No Skill, evaluation or insight is made from them.",
 );
 
-/** {@link RECORDER_DISCLOSURE} in the personal edition: the person's own Learning space, and their own Skills. */
+/** {@link RECORDER_DISCLOSURE} in the personal edition: the same, since a recording goes nowhere in either. */
 export const RECORDER_DISCLOSURE_PERSONAL = disclosure(
   RECORDER_DESTINATION_PERSONAL,
-  "Your recordings are used only for your own Skills, evaluations and insights.",
+  "No Skill, evaluation or insight is made from them.",
 );
 
 /**
@@ -109,7 +108,7 @@ export const RECORDER_COLLECTS: readonly {
     kind: "masking",
     title: "Secrets masked first",
     description:
-      "Masked in your browser before anything leaves it: passwords, one-time codes and anything else typed into a secret field, card numbers, email addresses, and keys and sign-in tokens. Web addresses are also taken out of the names of the buttons and links you click. Other details on a page or in a request, such as names, phone numbers and amounts, can still be included.",
+      "Masked in your browser before anything is kept: passwords, one-time codes and anything else typed into a secret field, card numbers, email addresses, and keys and sign-in tokens. Web addresses are also taken out of the names of the buttons and links you click. Other details on a page or in a request, such as names, phone numbers and amounts, can still be included.",
   },
   {
     kind: "sites",

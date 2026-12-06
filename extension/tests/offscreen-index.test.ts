@@ -441,7 +441,7 @@ describe("offscreen controller", () => {
       capture: {
         intelligence: "off",
         intelligenceReason:
-          "The Recorder could not open its storage in this browser: it keeps no new event of this recording.",
+          "The Recorder could not open its storage in this browser, so it keeps no new event of this recording.",
         events: { sent: 0, pending: 0, rejected: 0, dropped: 2 },
       },
     });
@@ -484,7 +484,7 @@ describe("offscreen controller", () => {
         type: "offscreen.kept",
         recordingId: "rec-1",
         reason:
-          "The Recorder could not open its storage in this browser: it keeps no new event of this recording.",
+          "The Recorder could not open its storage in this browser, so it keeps no new event of this recording.",
         parked: true,
         events: 0,
       },
