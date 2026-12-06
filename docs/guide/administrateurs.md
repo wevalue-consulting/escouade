@@ -369,8 +369,9 @@ démarrage (`model-allowlist-foreign-provider`). Une entrée sans `/` est le nom
 réponse d'un collègue IA distant le donne (voir plus bas) : elle n'est jamais proposée, et elle est
 signalée à part au démarrage (`model-allowlist-without-provider`), pour qu'une faute de frappe s'y
 lise. Une entrée qui commence ou finit par `/`, ou qui contient un espace, empêche le serveur de
-démarrer. Dans l'écran, le champ « Autre modèle » suit la même règle : un nom qui n'en est pas un
-est signalé quand vous quittez le champ ou tentez de l'ajouter, et il n'est pas ajouté.
+démarrer. Dans l'écran, le champ « Autre modèle » suit la même règle, et prend 200 caractères au
+plus : un nom qui n'en est pas un, ou trop long, est signalé quand vous quittez le champ ou tentez
+de l'ajouter, et il n'est pas ajouté.
 
 Posée, la variable fait foi : « Modèles autorisés uniquement » est activé, la liste ne se modifie plus
 dans l'écran, qui le dit. Un modèle hors liste n'est pas proposé, et un collègue IA intégré qui
@@ -397,8 +398,10 @@ le premier qu'il donne.
 
 Les deux harnais livrés avec Escouade, `agent-bot` et `agent-langgraph`, déclarent leur modèle dans
 l'usage de leur fin de tour, que le tour finisse ou échoue : le nom qu'ils envoient à leur
-fournisseur (`BOT_MODEL`, ou à défaut celui de `shared/model-providers.json`), sans le fournisseur.
-Pour les autoriser, écrivez ce nom tel quel dans la liste, par exemple `gpt-5.5`.
+fournisseur, sans le fournisseur. Avec le `docker-compose.yml` livré, celui d'`agent-bot` se règle
+par `AGENT_BOT_MODEL` (`gpt-5.5` par défaut), et celui d'`agent-langgraph` par `BOT_MODEL`, ou à
+défaut par sa ligne de `shared/model-providers.json`. Pour les autoriser, écrivez ce nom tel quel
+dans la liste, par exemple `MODEL_ALLOWLIST=openai/gpt-4.1,gpt-5.5`.
 
 La comparaison est exacte, et aucun fournisseur n'est deviné. Si la réponse dit `gpt-4o`, écrivez
 `gpt-4o` dans la liste : `openai/gpt-4o` ne l'autorise pas, et `gpt-4o` n'autorise pas une réponse

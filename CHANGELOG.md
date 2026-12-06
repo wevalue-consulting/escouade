@@ -1294,9 +1294,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     plus perdu.
   - **Les harnais livrés déclarent leur modèle** : `agent-bot` et `agent-langgraph` le mettent dans
     l'usage de leur fin de tour, finie ou en erreur, sous le nom envoyé au fournisseur et sans lui.
-    Leurs tours, comptés jusqu'ici au modèle inconnu, le sont désormais sous ce nom. **Liste
-    activée, écrivez ce nom tel quel (`gpt-5.5`) pour les autoriser** : sinon ils restent comptés
-    hors liste.
+    Leurs tours, comptés jusqu'ici au modèle inconnu, le sont désormais sous ce nom
+    (`AGENT_BOT_MODEL` pour `agent-bot` avec le Compose livré, `BOT_MODEL` pour `agent-langgraph`).
+    **Liste activée, écrivez ce nom tel quel (`gpt-5.5`) pour les autoriser** : sinon ils restent
+    comptés hors liste.
   - **Registre** : la note du `model.refused` d'un flux distant coupé dit qu'il a été coupé (elle
     disait « after it streamed »), celle d'une réponse sans corps, qu'elle n'a pas eu de flux. Le
     refus d'un collègue IA intégré juste avant une action validée porte la chaîne de la demande.
@@ -1304,7 +1305,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     compte, y compris les tours admis qui n'ont pas atteint le modèle. Le champ « Autre modèle » de
     la liste des modèles autorisés suit la validation après interaction : le navigateur contrôle le
     nom (`pattern`), et l'erreur ne s'affiche, liée au champ et annoncée, qu'une fois le champ
-    quitté ou un ajout tenté.
+    quitté ou un ajout tenté. Il refuse un nom de plus de 200 caractères, que le serveur refusait
+    ensuite avec tout l'enregistrement de la liste.
   - Deux tests qui comparaient l'horloge de Postgres à celle du serveur se lisent maintenant sur
     l'heure écrite par la base : ils passaient ou échouaient selon un écart de quelques
     millisecondes (colima).

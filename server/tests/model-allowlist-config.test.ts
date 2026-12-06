@@ -148,8 +148,12 @@ describe("le guide des administrateurs et le collègue IA distant", () => {
     expect(liste).toContain(
       "Les deux harnais livrés avec Escouade, `agent-bot` et `agent-langgraph`, déclarent leur modèle dans l'usage de leur fin de tour",
     );
+    // Revue de la PR 360 : la variable que l'exploitant règle avec le Compose livré, et une ligne entière.
     expect(liste).toContain(
-      "Pour les autoriser, écrivez ce nom tel quel dans la liste, par exemple `gpt-5.5`.",
+      "Avec le `docker-compose.yml` livré, celui d'`agent-bot` se règle par `AGENT_BOT_MODEL` (`gpt-5.5` par défaut), et celui d'`agent-langgraph` par `BOT_MODEL`",
+    );
+    expect(liste).toContain(
+      "Pour les autoriser, écrivez ce nom tel quel dans la liste, par exemple `MODEL_ALLOWLIST=openai/gpt-4.1,gpt-5.5`.",
     );
     expect(liste).toContain(
       "Le champ `provider` de l'usage n'est pas recollé au nom du modèle.",

@@ -32,12 +32,12 @@ import { vendoredMarkFor } from "./vendored-marks";
 mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
 
 // After the stub: a static import is hoisted and would load the real marks module first.
-const { allowedSummary, MODEL_NAME_PATTERN } = await import(
-  "@/components/admin/controls/model-sections"
-);
+const { allowedSummary, MODEL_NAME_MAX_LENGTH, MODEL_NAME_PATTERN } =
+  await import("@/components/admin/controls/model-sections");
 
 /** Escouade (#352) : how the "Another model" field's error begins. */
 const NOT_A_MODEL = "Error: this doesn't name a model.";
+const TOO_LONG = "Error: this name is too long.";
 const { Route: EnterpriseRoute } = await import(
   "@/routes/_authed/admin/enterprise"
 );
@@ -395,7 +395,7 @@ test("Another model says a name is wrong only once the field is left, and is rea
   await user.tab();
   const error = await view.findByText(new RegExp(NOT_A_MODEL));
   expect(error.textContent).toBe(
-    "Error: this doesn't name a model. Write provider/model (openai/gpt-4o), or the exact name a remote Bot gives (gpt-4o), with no space and no / at the start or end.",
+    "Error: this doesn't name a model. Write provider/model (openai/gpt-4o), or the exact name a remote Bot gives (gpt-4o), with no spaces, and no / at the start or end.",
   );
   expect(other.getAttribute("aria-invalid")).toBe("true");
   expect(other.getAttribute("aria-describedby")).toBe(`${hintId} ${error.id}`);
@@ -416,9 +416,11 @@ test("Another model says a name is wrong only once the field is left, and is rea
 
 /*
  * Escouade (#352) : le `pattern` du champ, tel que le navigateur le compile (`^(?:…)$`, drapeau `v`),
- * admet et refuse ce que le serveur admet et refuse pour `MODEL_ALLOWLIST`.
+ * admet et refuse ce que le serveur admet et refuse : la forme de `MODEL_ALLOWLIST`, et la longueur
+ * que prend l'enregistrement de la liste (`MODEL`, `server/src/admin/routes.ts` : 200 une fois rogné).
  */
 test("Another model's pattern compiles as a browser compiles it, and draws the server's line", () => {
+  expect(MODEL_NAME_MAX_LENGTH).toBe(200);
   const browser = new RegExp(`^(?:${MODEL_NAME_PATTERN})$`, "v");
   for (const name of [
     "openai/gpt-4o",
@@ -426,6 +428,9 @@ test("Another model's pattern compiles as a browser compiles it, and draws the s
     "openai/mistralai/mistral-large",
     "gpt-distant-nu",
     " openai/gpt-4o ",
+    "a".repeat(200),
+    `openai/${"a".repeat(193)}`,
+    `  ${"a".repeat(200)}  `,
   ])
     expect([name, browser.test(name)]).toEqual([name, true]);
   for (const name of [
@@ -436,8 +441,54 @@ test("Another model's pattern compiles as a browser compiles it, and draws the s
     "gpt distant",
     "openai/gpt 4o",
     "",
+    "a".repeat(201),
+    `openai/${"a".repeat(194)}`,
   ])
     expect([name, browser.test(name)]).toEqual([name, false]);
+});
+
+/*
+ * Revue de la PR 360 : le serveur refuse un nom de plus de 200 caractères, et avec lui tout
+ * l'enregistrement de la liste. Le champ l'arrête avant, et le dit.
+ */
+test("Another model takes a name of 200 characters, and refuses one longer as the server would", async () => {
+  const view = await draw(ProvidersPage);
+  fireEvent.click(await view.findByRole("button", { name: /Allowed models/ }));
+  const dialog = await view.findByRole("dialog");
+  await waitFor(() => expect(dialog.textContent).toContain("GPT-6 Sol"));
+  const user = userEvent.setup({ document });
+  const other = view.getByRole("textbox", {
+    name: "Another model",
+  }) as HTMLInputElement;
+  const add = view.getByRole("button", { name: "Add" });
+  const longest = `openai/${"m".repeat(193)}`;
+  // One past it, and one past it only as the server counts: an emoji is two UTF-16 units.
+  for (const tooLong of [`${longest}m`, `openai/${"🦊".repeat(97)}`]) {
+    await user.clear(other);
+    await user.type(other, tooLong);
+    fireEvent.click(add);
+    await waitFor(() => expect(dialog.textContent).toContain(TOO_LONG));
+    expect(other.getAttribute("aria-invalid")).toBe("true");
+    expect(view.queryByRole("checkbox", { name: `Allow ${tooLong}` })).toBe(
+      null,
+    );
+  }
+  await user.clear(other);
+  await user.type(other, longest);
+  await waitFor(() => expect(dialog.textContent).not.toContain(TOO_LONG));
+  expect(other.getAttribute("aria-invalid")).toBe("false");
+  expect(other.validity.valid).toBe(true);
+  fireEvent.click(add);
+  await waitFor(() => expect(dialog.textContent).toContain(longest));
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(writes).toContainEqual({
+      path: "/api/admin/enterprise/settings/modelAllowlist",
+      body: {
+        value: { enabled: true, models: ["openai/gpt-5.6-terra", longest] },
+      },
+    }),
+  );
 });
 
 test("unticking the default says it stays offered, and what Only allowed models would do", async () => {

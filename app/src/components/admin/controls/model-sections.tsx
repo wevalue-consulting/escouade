@@ -390,9 +390,18 @@ export function ModelAllowlistSection() {
  * adding. A browser compiles `pattern` as `^(?:…)$` with the `v` flag, which wants `/` escaped inside
  * a class: the check is compiled the same way. Spaces around the name are let through, and trimmed
  * when it is added, as before.
+ *
+ * The name is also no longer than the server takes (`MODEL`, `server/src/admin/routes.ts`: 200 once
+ * trimmed), or saving the whole list fails. The lookahead says so to the browser, as the guide has
+ * every rule in `pattern`. It counts characters, as `v` does, and the server UTF-16 units: a name
+ * past the boundary only with characters outside the BMP is caught by `isModelName`, which counts as
+ * the server does.
  */
-export const MODEL_NAME_PATTERN = String.raw`\s*[^\s\/]+(?:\/\S*[^\s\/])?\s*`;
+export const MODEL_NAME_MAX_LENGTH = 200;
+export const MODEL_NAME_PATTERN = String.raw`\s*(?=\S{1,${MODEL_NAME_MAX_LENGTH}}\s*$)[^\s\/]+(?:\/\S*[^\s\/])?\s*`;
 const MODEL_NAME = new RegExp(`^(?:${MODEL_NAME_PATTERN})$`, "v");
+const isModelName = (value: string) =>
+  MODEL_NAME.test(value) && value.trim().length <= MODEL_NAME_MAX_LENGTH;
 
 /**
  * Pick the allowed models from what the provider or gateway lists, newest first, with the
@@ -452,7 +461,7 @@ export function AllowedModelsDialog({
         : current.filter((entry) => entry !== name),
     );
   const otherName = other.trim();
-  const otherValid = MODEL_NAME.test(other);
+  const otherValid = isModelName(other);
   /*
    * Escouade (#352) : Modern Web Guidance, `validate-input-after-interaction`. The browser checks the
    * name (`pattern`); the error shows only once the person is done with it (the field left after a
@@ -464,10 +473,16 @@ export function AllowedModelsDialog({
   const otherErrorId = useId();
   const [otherDone, setOtherDone] = useState(false);
   const otherInvalid = otherDone && other !== "" && !otherValid;
-  const otherError = t(
-    "Erreur : ce nom ne désigne aucun modèle. Écrivez fournisseur/modèle (openai/gpt-4o), ou le nom exact que donne un collègue IA distant (gpt-4o), sans espace ni / au début ou à la fin.",
-    "Error: this doesn't name a model. Write provider/model (openai/gpt-4o), or the exact name a remote Bot gives (gpt-4o), with no space and no / at the start or end.",
-  );
+  const otherError =
+    otherName.length > MODEL_NAME_MAX_LENGTH
+      ? t(
+          "Erreur : ce nom est trop long. Un nom de modèle compte 200 caractères au plus.",
+          "Error: this name is too long. A model name has 200 characters at most.",
+        )
+      : t(
+          "Erreur : ce nom ne désigne aucun modèle. Écrivez fournisseur/modèle (openai/gpt-4o), ou le nom exact que donne un collègue IA distant (gpt-4o), sans espace, et sans / au début ni à la fin.",
+          "Error: this doesn't name a model. Write provider/model (openai/gpt-4o), or the exact name a remote Bot gives (gpt-4o), with no spaces, and no / at the start or end.",
+        );
   // One polite announcement, a moment after the field is left, so it doesn't talk over the next one.
   const [otherAnnounced, setOtherAnnounced] = useState("");
   const announceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -483,7 +498,7 @@ export function AllowedModelsDialog({
     if (value === "") return;
     setOtherDone(true);
     clearTimeout(announceTimer.current);
-    if (MODEL_NAME.test(value) || otherAnnounced) return;
+    if (isModelName(value) || otherAnnounced) return;
     announceTimer.current = setTimeout(
       () =>
         setOtherAnnounced(t("Autre modèle : ", "Another model: ") + otherError),
@@ -580,7 +595,8 @@ export function AllowedModelsDialog({
             className="flex flex-col gap-1"
             onSubmit={(event) => {
               event.preventDefault();
-              // The browser refuses a name off `pattern` before this; checked again all the same.
+              // The browser refuses a name off `pattern` before this; checked again all the same, and
+              // counted as the server counts.
               if (!otherValid) {
                 setOtherDone(true);
                 return;

@@ -632,12 +632,20 @@ describe("models", () => {
     await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
       value: { enabled: true, models: ["anthropic/claude-test"] },
     });
+    // Revue de la PR 360 : le refus de la porte elle-même est inscrit au registre, une fois.
+    const configuredRefusals = async () =>
+      (await refusalsOf(bot)).filter(
+        (entry) =>
+          entry.model === "openai/gpt-test" && entry.source === "configured",
+      ).length;
+    const before = await configuredRefusals();
     const refused = await asMember.request(`/api/copilotkit/agent/${bot}/run`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ threadId: "t", runId: "r" }),
     });
     expect(refused.status).toBe(403);
+    expect(await configuredRefusals()).toBe(before + 1);
 
     await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
       value: { enabled: true, models: ["openai/gpt-test"] },
@@ -648,6 +656,7 @@ describe("models", () => {
       body: JSON.stringify({ threadId: "t", runId: "r2" }),
     });
     expect(ran.status).toBe(200);
+    expect(await configuredRefusals()).toBe(before + 1);
     const usage = await database
       .select()
       .from(modelUsage)
