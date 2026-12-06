@@ -1225,11 +1225,19 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     `/sso/update-provider` écrivait la nouvelle configuration en clair, secret client compris,
     par-dessus l'enveloppe, avant de répondre 500 (400 pour SAML). L'adaptateur de chaque transaction
     est maintenant enveloppé lui aussi, avec et sans SCIM.
-  - **Une configuration déjà en base en clair se lit, et se rechiffre seule.** Une ligne écrasée par
-    l'ancien `/sso/update-provider` se lit comme la mise à jour voulue (l'ancienne configuration sous
-    les champs écrits), et une configuration en clair telle quelle. La première écriture suivante de
-    la ligne les chiffre : la prochaine connexion par ce fournisseur suffit. Pas de migration. Le
-    guide du RSSI dit où vit ce secret, et comment vérifier qu'aucune ligne n'est restée en clair.
+  - **Une configuration déjà en base en clair se lit, et se rechiffre seule.** Une configuration en
+    clair se lit telle quelle. Une ligne écrasée par l'ancien `/sso/update-provider` se lit comme la
+    mise à jour voulue (l'ancienne configuration sous les champs écrits), parce que sa partie en clair
+    porte son propre secret client, qui remplace celui de l'enveloppe. Toute autre enveloppe écrasée
+    est illisible : aucun champ en clair ne peut envoyer un secret déchiffré ailleurs. La première
+    écriture suivante de la ligne chiffre ce qui se lit : la prochaine connexion par ce fournisseur
+    suffit. Pas de migration.
+  - La ligne `sso-config-decrypt-failed` ne porte qu'un code, le champ, l'identifiant du fournisseur
+    et le nom de l'erreur, jamais son message, qui pouvait citer le texte déchiffré.
+  - Le guide du RSSI dit où vit ce secret, comment vérifier qu'aucune ligne n'est restée en clair,
+    comment chiffrer celle d'un fournisseur par lequel personne ne se connecte, et quoi faire après
+    un changement de `KEY_ENCRYPTION_KEY` : retirer le fournisseur par l'écran d'administration, qui
+    garde les comptes liés, puis l'enregistrer de nouveau sous le même identifiant.
   - **`/api/auth/account-info` répond 404**, comme `/get-access-token` et `/refresh-token`. Elle
     rafraîchissait le jeton d'accès et appelait le UserInfo du fournisseur à la demande de la
     personne connectée ; rien d'Escouade ne l'appelait.

@@ -854,31 +854,66 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   d'un fournisseur SAML ou OIDC qu'un administrateur enregistre (`/api/auth/sso/register`) est gardée
   dans la table `sso_providers` : la colonne `oidc_config` porte le secret client, `saml_config` le
   certificat du fournisseur et, s'il y en a une, la clé privée du service. Les deux sont chiffrées
-  par `KEY_ENCRYPTION_KEY` (AES-GCM),
-  comme les autres secrets du coffre, et non par `BETTER_AUTH_SECRET`. Le serveur ne les déchiffre
-  qu'au moment de s'en servir.
+  par `KEY_ENCRYPTION_KEY` (AES-GCM), comme les autres secrets du coffre, et non par
+  `BETTER_AUTH_SECRET`. Le serveur ne les déchiffre qu'au moment de s'en servir.
   - Avant #345, les routes du plugin SSO qui passent par une transaction de Better Auth contournaient
     ce chiffrement : la mise à jour d'un fournisseur (`/api/auth/sso/update-provider`), sa suppression,
     et le retour d'une connexion par lui. La connexion par un fournisseur OIDC enregistré échouait
     (`SSO_PROVIDER_CHANGED`), et une mise à jour écrivait la nouvelle configuration en clair, secret
     client compris, avant de répondre par une erreur. Toutes ces routes chiffrent et déchiffrent
     maintenant, avec ou sans SCIM.
-  - Une configuration restée en clair, enregistrée avant le chiffrement ou mise à jour par ce chemin,
-    se lit encore. La première écriture suivante de la ligne la chiffre : la prochaine connexion par
-    ce fournisseur suffit, sans migration. Pour vérifier qu'il n'en reste aucune, sans afficher de
-    secret, lister les clés de chaque colonne : chaque ligne doit montrer exactement
-    `{ciphertext,iv,version}` (ou rien, pour le protocole que le fournisseur n'utilise pas).
+  - Une configuration restée en clair, enregistrée avant le chiffrement, se lit encore. La première
+    écriture suivante de la ligne la chiffre : la prochaine connexion par ce fournisseur suffit, sans
+    migration.
+  - Une ligne mise à jour par l'ancien chemin porte la nouvelle configuration en clair par-dessus
+    l'ancienne, chiffrée. Elle se lit comme la mise à jour voulue, puis se rechiffre de même, à une
+    condition : sa partie en clair porte son propre secret client, qui remplace celui de l'enveloppe.
+    C'est toujours le cas d'une ligne écrite par l'ancien chemin. Toute autre ligne de cette forme est
+    illisible : par exemple l'enveloppe d'un autre fournisseur, recopiée par une écriture directe en
+    base avec une adresse de jetons en clair à côté. Aucun champ en clair ne peut ainsi envoyer un
+    secret déchiffré ailleurs. Le journal le dit (`sso-config-decrypt-failed`, raison
+    `overwritten-without-own-secret`, ou `overwritten-saml` pour une configuration SAML, que l'ancien
+    chemin n'écrivait jamais).
+  - Une ligne restée en clair d'un fournisseur par lequel personne ne se connecte n'est jamais
+    rechiffrée d'elle-même. La requête ci-dessous la montre : sa colonne liste les clés de la
+    configuration (`clientId`, `clientSecret`…) au lieu de `{ciphertext,iv,version}`. Pour la
+    chiffrer, l'administrateur qui a enregistré ce fournisseur appelle `/api/auth/sso/update-provider`
+    avec son domaine inchangé (`{"providerId": "…", "domain": "<son domaine>"}`) : Better Auth refuse
+    cette route à tout autre administrateur. Sinon, retirer le fournisseur puis l'enregistrer de
+    nouveau, comme après un changement de clé (plus bas).
+  - Pour vérifier qu'il n'en reste aucune sans afficher de secret, lister les clés de chaque colonne.
+    Chaque ligne doit montrer exactement `{ciphertext,iv,version}`, ou rien pour le protocole que le
+    fournisseur n'utilise pas. Une valeur qui n'est pas du JSON est signalée sans être recopiée
+    (`IS JSON`, Postgres 16 ou plus ; Escouade est livrée avec Postgres 17).
 
     ```sql
     select provider_id,
-      (select array_agg(k order by k) from jsonb_object_keys(oidc_config::jsonb) k) as oidc,
-      (select array_agg(k order by k) from jsonb_object_keys(saml_config::jsonb) k) as saml
+      case when oidc_config is json object
+        then (select array_agg(k order by k) from jsonb_object_keys(oidc_config::jsonb) k)
+        when oidc_config is not null then array['(pas du JSON)'] end as oidc,
+      case when saml_config is json object
+        then (select array_agg(k order by k) from jsonb_object_keys(saml_config::jsonb) k)
+        when saml_config is not null then array['(pas du JSON)'] end as saml
     from sso_providers;
     ```
 
   - Changer `KEY_ENCRYPTION_KEY` rend ces configurations illisibles. La connexion par le fournisseur
-    échoue, le journal du serveur le dit (`sso-config-decrypt-failed`, sans la configuration), et il
-    faut enregistrer le fournisseur de nouveau.
+    échoue, et le journal du serveur le dit : `sso-config-decrypt-failed`, raison `decrypt-failed`,
+    avec l'identifiant du fournisseur, jamais la configuration. Réenregistrer le fournisseur tel quel
+    ne marche pas : `/api/auth/sso/register` refuse un identifiant déjà pris (422), et
+    `/api/auth/sso/update-provider` ne met pas à jour une configuration qu'il ne sait pas lire (400).
+    Il faut d'abord le retirer, puis l'enregistrer de nouveau sous le même identifiant. Deux voies, qui
+    ne coûtent pas la même chose :
+    - **par l'écran d'administration** (**Administration → Fournisseurs d'identité**, ou `DELETE
+      /api/admin/identity-providers/<identifiant>`), ouvert à tout administrateur. Il ne supprime que
+      la ligne de `sso_providers` : les comptes des personnes liés à ce fournisseur restent, et le
+      fournisseur, enregistré de nouveau sous le même identifiant, les retrouve à leur connexion
+      suivante. C'est la voie à préférer ;
+    - **par `/api/auth/sso/delete-provider`**, que Better Auth réserve à l'administrateur qui a
+      enregistré le fournisseur. Elle supprime en plus les comptes liés à ce fournisseur. À sa
+      connexion suivante, Better Auth ne rattache une personne à son compte existant que si le
+      fournisseur atteste son adresse (`email_verified`) ; sinon, il refuse la connexion (« account
+      not linked »).
 - **Better Auth ne rend plus ces jetons au navigateur**, sauf l'id_token ProConnect dans l'adresse
   de déconnexion (`id_token_hint`). Deux routes de Better Auth les rendaient à la
   personne connectée : `/api/auth/get-access-token` (jeton d'accès et id_token) et

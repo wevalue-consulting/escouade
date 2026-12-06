@@ -592,15 +592,13 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
       .from(accounts)
       .where(and(eq(accounts.userId, userId), eq(accounts.providerId, "okta")));
     const answered = okta.userinfoAnswers();
-    for (const path of [
-      "/account-info",
-      "/account-info/",
-      "//account-info",
-      "/account-info//",
-      "/account%2Dinfo",
-      "/ACCOUNT-INFO",
-      "/./account-info",
-    ]) {
+    /*
+     * Les deux écritures de l'adresse qui répondent 200 sans la fermeture (mesuré, revue de la PR
+     * 351) : `/./account-info` est ramenée à `/account-info` par `URL`. Les autres (barre finale,
+     * double barre, `%2D`, majuscules) répondent 404 de toute façon : le routeur de Better Auth ne
+     * les reconnaît pas, elles ne prouveraient rien.
+     */
+    for (const path of ["/account-info", "/./account-info"]) {
       const answer = await auth.handler(
         new Request(
           `${BASE}/api/auth${path}?accountId=${encodeURIComponent(account?.id ?? "")}`,

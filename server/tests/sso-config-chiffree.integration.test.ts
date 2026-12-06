@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { eq, like } from "drizzle-orm";
 import { createAuth } from "../src/auth";
+import { createIdentityProviderStore } from "../src/auth/identity-provider-store";
 import { loadConfig } from "../src/config";
 import { decryptSecret, encryptSecret } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
@@ -49,7 +50,7 @@ const MODES = [
 type Mode = (typeof MODES)[number];
 
 /** Les fournisseurs d'entreprise de chaque mode : un enregistré par la route, deux posés en base. */
-const SCENARIOS = ["enregistre", "en-clair", "abime"] as const;
+const SCENARIOS = ["enregistre", "en-clair", "abime", "cle-changee"] as const;
 type Scenario = (typeof SCENARIOS)[number];
 const idpDomain = (mode: Mode, scenario: Scenario) =>
   `idp-${scenario}-${mode.key}-${tag}.test`;
@@ -507,6 +508,97 @@ for (const mode of MODES) {
         expect(sealed(row?.oidcConfig)).toBe(true);
         expect((await opened(row?.oidcConfig)).clientSecret).toBe(secret);
       }
+    });
+
+    test("après un changement de KEY_ENCRYPTION_KEY : retiré par l'écran d'administration puis réenregistré sous le même identifiant, le fournisseur retrouve les comptes de ses personnes", async () => {
+      // La marche que donne le guide du RSSI.
+      const id = `cle-changee-${mode.key}-${tag}`;
+      const keyDomain = idpDomain(mode, "cle-changee");
+      const secret = `secret-cle-changee-${mode.key}-${tag}`;
+      const fake = await startFakeProConnect({
+        domain: keyDomain,
+        clientId: `client-${id}`,
+        clientSecret: secret,
+        userinfo: "json",
+      });
+      fakes.push(fake);
+      const register = () =>
+        asAdmin(via(), "/sso/register", {
+          providerId: id,
+          issuer: fake.issuer,
+          domain: keyDomain,
+          oidcConfig: {
+            clientId: `client-${id}`,
+            clientSecret: secret,
+            discoveryEndpoint: `${fake.issuer}/.well-known/openid-configuration`,
+          },
+        });
+      expect((await register()).status).toBe(200);
+      const zoe = person("zoe", keyDomain);
+      await signInSso(via(), id, fake, zoe);
+      const [before] = await database
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, zoe.email));
+
+      // La clé a changé : la configuration, chiffrée par l'ancienne, ne se lit plus.
+      await database
+        .update(ssoProviders)
+        .set({
+          oidcConfig: await encryptSecret(
+            "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+            JSON.stringify(oidcConfigFor(fake, `client-${id}`, secret)),
+          ),
+        })
+        .where(eq(ssoProviders.providerId, id));
+      // Réenregistrer tel quel est refusé : l'identifiant est pris.
+      expect((await register()).status).toBe(422);
+
+      // Retiré par l'écran d'administration (la ligne seule), puis enregistré de nouveau.
+      expect(await createIdentityProviderStore(database).remove(id)).toBe(true);
+      expect((await register()).status).toBe(200);
+      await signInSso(via(), id, fake, zoe);
+      const people = await database
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, zoe.email));
+      expect(people).toEqual([{ id: before?.id ?? "" }]);
+    });
+
+    test("une configuration restée en clair d'un fournisseur par lequel personne ne se connecte : /sso/update-provider de son domaine inchangé la chiffre", async () => {
+      // Le remède que donne le guide du RSSI, par l'administrateur qui a enregistré le fournisseur
+      // (Better Auth refuse cette route à tout autre).
+      const id = `sans-connexion-${mode.key}-${tag}`;
+      const quietDomain = `sans-connexion-${mode.key}-${tag}.test`;
+      const secret = `secret-sans-connexion-${mode.key}-${tag}`;
+      const [registrant] = await database
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, admin.email));
+      await database.insert(ssoProviders).values({
+        id: randomUUID(),
+        providerId: id,
+        issuer: `https://${quietDomain}/api/v2`,
+        domain: quietDomain,
+        userId: registrant?.id ?? null,
+        oidcConfig: JSON.stringify({
+          issuer: `https://${quietDomain}/api/v2`,
+          clientId: `client-${id}`,
+          clientSecret: secret,
+          tokenEndpoint: `https://${quietDomain}/api/v2/token`,
+        }),
+      });
+
+      const response = await asAdmin(via(), "/sso/update-provider", {
+        providerId: id,
+        domain: quietDomain,
+      });
+
+      expect(response.status).toBe(200);
+      const row = await rawRow(id);
+      expect(row?.oidcConfig).not.toContain(secret);
+      expect(sealed(row?.oidcConfig)).toBe(true);
+      expect((await opened(row?.oidcConfig)).clientSecret).toBe(secret);
     });
 
     test("une configuration abîmée par l'ancien /sso/update-provider se lit comme la mise à jour voulue, et la connexion suivante la chiffre", async () => {
