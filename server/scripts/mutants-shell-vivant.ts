@@ -10,7 +10,7 @@
  * sortie d'une commande s'arrête à sa marque de fin, même quand l'invite arrive dans la même lecture
  * du pty. Depuis #316, une marque de départ lue derrière, dans la même lecture, ne la rouvre pas.
  * Depuis #331, quand le shell se termine sous une commande, la fin de sa sortie que le scanner des
- * marques retenait lui revient.
+ * marques retenait lui revient, et seulement si sa sortie est ouverte.
  *
  *   cd server && bun scripts/mutants-shell-vivant.ts
  *
@@ -128,6 +128,12 @@ const MUTANTS: Mutant[] = [
     file: LIVE_SHELL,
     from: "    onText(scanner.flush());\n",
     to: "",
+  },
+  {
+    name: "fin du shell (#331) : le vidage contourne la garde de phase, l'invite retenue va à la commande suivante",
+    file: LIVE_SHELL,
+    from: "    onText(scanner.flush());\n",
+    to: "    if (run) run.out += scanner.flush();\n",
   },
 ];
 

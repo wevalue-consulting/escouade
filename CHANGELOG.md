@@ -1143,7 +1143,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     retenait revient à la commande en cours. Ce qui suit sa marque de fin (l'invite) n'y revient pas.
   - Ce texte ne passe plus non plus en tête de la première lecture du shell suivant.
   - Un test fait mourir le shell sous une commande dont la sortie finit en gras, et attend la sortie
-    entière. Le mutant qui retire le vidage est au banc `mutants-shell-vivant.ts`.
+    entière. Ses messages d'échec distinguent le vidage de l'ordre des lectures de Bun. Un second
+    test tient la garde : l'invite retenue derrière une marque de fin ne revient pas à la commande
+    suivante quand le shell meurt avant sa sortie. Le mutant qui retire le vidage et celui qui
+    contourne la garde sont au banc `mutants-shell-vivant.ts`.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
