@@ -816,9 +816,9 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
     // L'échec reste au registre, comme quand le jeton s'ouvrait au moment de l'appel.
     const failed = (await failedCreations()).slice(before.failed);
     expect(failed).toHaveLength(1);
-    expect((failed[0]?.payload as { failure?: string }).failure).toContain(
-      "You have not connected your Docs account",
-    );
+    expect(
+      (failed[0]?.payload as { failure?: string } | undefined)?.failure,
+    ).toContain("You have not connected your Docs account");
   });
 
   test("un jeton que le fournisseur d'identité refuse : rien n'est lu, et l'échec est au registre", async () => {
@@ -847,7 +847,8 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
     ).toEqual([]);
     const failed = (await failedCreations()).slice(before.failed);
     expect(failed).toHaveLength(1);
-    const failure = (failed[0]?.payload as { failure?: string }).failure ?? "";
+    const failure =
+      (failed[0]?.payload as { failure?: string } | undefined)?.failure ?? "";
     expect(failure).toBe(String((error as Error).message).slice(0, 400));
     expect(failure).not.toContain("refresh-que-personne-ne-connait");
   });
