@@ -252,7 +252,8 @@ const MAX_ERROR_DETAIL_CHARS = 300;
 
 /**
  * Un nom de champ qui désigne une adresse : `refresh_url`, `redirect_uri`, `refreshUrl`, `href`,
- * `next`… Découpé en mots (`_`, `-`, `.`, espaces, majuscules) : il suffit qu'un mot en soit un.
+ * `next`… Découpé en mots (`_`, `-`, `.`, espaces, majuscules, et la fin d'un sigle :
+ * `URLRefresh`, `HTTPRedirect`, `OIDCCallback`) : il suffit qu'un mot en soit un.
  */
 const MOTS_D_ADRESSE = new Set([
   "url",
@@ -270,6 +271,7 @@ const MOTS_D_ADRESSE = new Set([
 
 function nommeUneAdresse(nom: string): boolean {
   return commeLu(nom)
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .toLowerCase()
     .split(/[^a-z0-9]+/)
@@ -277,18 +279,27 @@ function nommeUneAdresse(nom: string): boolean {
 }
 
 /**
- * Une valeur qui porte une adresse : deux barres (`//`, ou `\\` qu'un navigateur lit de même)
- * suivies d'un hôte, avec ou sans schéma devant (`https://…`, `//hote/…`), ou un nom en `www.`.
+ * Une valeur qui porte une adresse :
+ * - deux barres (`//`, ou `\\` qu'un navigateur lit de même) suivies d'un hôte, avec ou sans schéma
+ *   devant (`https://…`, `//hote/…`) ;
+ * - un schéma `http:` ou `https:`, même sans barres (`https:hote/…`, qu'un navigateur complète) ;
+ * - un nom en `www.`, dont GFM fait un lien après une espace, `*`, `_`, `~` ou `(` : seule une
+ *   lettre ou un chiffre devant l'en empêche. `\b` ne suffisait pas, `_` étant un caractère de mot.
  */
-const PORTE_UNE_ADRESSE = /[/\\]{2}[^\s/\\]|\bwww\./i;
+const PORTE_UNE_ADRESSE =
+  /[/\\]{2}[^\s/\\]|(?<![a-z0-9])https?:|(?<![a-z0-9])www\./i;
 
 /**
- * Un texte tel que le modèle le lit (`surUneLigne` : sans caractère invisible, sur une ligne), et
- * sans les trois caractères que `cleanText` garde pour les écritures qui en ont besoin (trait d'union
- * conditionnel, ZWNJ, ZWJ) : glissé dans `https://` ou dans `refresh_url`, aucun ne cache l'adresse.
+ * Un texte tel que le modèle le lit (`surUneLigne`, donc `cleanText` : sans caractère de format ni
+ * ignorable par défaut, CGJ et remplissages hangul compris depuis #359, sur une ligne), puis sans
+ * les ignorables que `cleanText` garde pour les écritures qui en ont besoin : le trait d'union
+ * conditionnel, ZWNJ, ZWJ, et un sélecteur de variante après son caractère. La propriété de
+ * `cleanText` (`\p{Default_Ignorable_Code_Point}`), sans ses exceptions : rien d'invisible glissé
+ * dans `https://` ou dans `refresh_url` n'y cache l'adresse. Ne sert qu'à reconnaître une
+ * adresse : le texte rendu ne change pas.
  */
 function commeLu(texte: string): string {
-  return surUneLigne(texte).replace(/[\u00AD\u200C\u200D]/g, "");
+  return surUneLigne(texte).replace(/\p{Default_Ignorable_Code_Point}/gu, "");
 }
 
 /**

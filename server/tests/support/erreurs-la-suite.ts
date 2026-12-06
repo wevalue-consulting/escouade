@@ -73,11 +73,28 @@ export const CORPS_A_ADRESSE: readonly {
     reste: "Session expired",
   },
   {
-    nom: "un champ au nom d'adresse, sans schéma, en camelCase ou caché par un liant",
+    nom: "un champ au nom d'adresse, sans schéma : en camelCase, après un sigle (revue de la PR 377)",
     corps: {
       detail: "Session expired.",
       redirectUri: `${HOTE_DU_FOURNISSEUR}/auth?prompt=none&state=etat-de-reconnexion`,
-      "refresh\u00AD_url": `${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+      URLRefresh: `${HOTE_DU_FOURNISSEUR}/auth?prompt=none&state=etat-de-reconnexion`,
+      OIDCCallback: `${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+    },
+    reste: "Session expired",
+  },
+  {
+    nom: "un nom d'adresse ou deux barres coupés par un invisible : liant, CGJ, remplissage hangul (revue de la PR 377)",
+    corps: {
+      detail: "Session expired.",
+      "refresh_u\u00ADrl": `${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+      "refresh_u\u200Drl": `${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+      "refresh_u\u034Frl": `${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+      "refresh_u\u3164rl": `${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+      zwsp: `/\u200B/${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+      soft: `/\u00AD/${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+      zwj: `/\u200D/${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+      cgj: `/\u034F/${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+      hangul: `/\u3164/${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
     },
     reste: "Session expired",
   },
@@ -99,15 +116,17 @@ export const CORPS_A_ADRESSE: readonly {
     reste: "Session expired",
   },
   {
-    nom: "une adresse sous un autre nom : sans schéma, en www., à barres inverses, coupée par un invisible ou une fin de ligne",
+    nom: "une adresse sous un autre nom : sans schéma, à barres inverses, en www. (après `_` aussi), en https: sans barres, après une fin de ligne",
     corps: {
       detail: "Session expired.",
       retry: `//${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
       see: `www.${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
-      back: `https:\\\\${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
-      hidden: `https:/\u200B/${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
-      soft: `https:/\u00AD/${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
-      split: `Open https:\r\n//${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+      // GFM fait un lien d'un `www.` après `_` (revue de la PR 377).
+      souligne: `Expired, see _www.${HOTE_DU_FOURNISSEUR}/auth?prompt=none&state=etat-de-reconnexion`,
+      back: `\\\\${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+      // Un navigateur complète `https:hote` en `https://hote` (revue de la PR 377).
+      bare: `https:${HOTE_DU_FOURNISSEUR}/auth?state=etat-de-reconnexion`,
+      split: `Open\r\n//${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
       [`https://${HOTE_DU_FOURNISSEUR}/auth?prompt=none`]: "go there",
     },
     reste: "Session expired",
