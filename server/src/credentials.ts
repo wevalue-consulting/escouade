@@ -24,36 +24,20 @@ type CredentialEnvelope = {
 };
 
 /**
- * Escouade (#357) : la version des enveloppes que ce code écrit. **1 dans cette version.**
+ * Escouade (#357, #363) : la version des enveloppes que ce code écrit. **2 depuis #363.**
  *
- * Déploiement en deux temps. Cette version lit les deux formats et écrit encore l'ancien : ce
- * qu'elle écrit, la version précédente le lit, et y revenir est sûr. La suivante passera cette
- * constante à 2 ; à partir d'elle, on ne revient pas plus loin que cette version-ci sans restaurer
- * une sauvegarde (la version précédente ne lit pas la version 2). Tant qu'elle vaut 1, rien n'est
- * réécrit de la version 1 en version 2 : ni une rotation, ni le verrou d'une connexion SSO.
+ * Déploiement en deux temps. v0.2.11 (#357) lit les deux formats et écrit encore la version 1.
+ * Depuis #363, chaque écriture est en version 2, liée à sa place, et une valeur de version 1 passe
+ * en version 2 à sa prochaine écriture : création et rotation dans le coffre, verrou d'une connexion
+ * SSO et `/sso/update-provider`, mot de passe enregistré de nouveau, connexion du Recorder, valeur
+ * scellée. Revenir à v0.2.11 reste sûr, elle lit la version 2 à sa place ; revenir plus loin demande
+ * de restaurer une sauvegarde, car l'image d'avant #357 ne la lit pas.
  *
- * Pas de réglage d'exploitation : seuls les tests la changent, par
- * {@link writeEnvelopesAsVersionForTests}, pour prouver le chemin de la version 2.
+ * Une constante, sans réglage d'exploitation ni de test : ce qu'écrivent les tests est ce qu'écrit
+ * le serveur. Les valeurs de version 1 qu'ils lisent sont écrites par l'ancien code, recopié dans
+ * `tests/support/enveloppe-v1.ts`.
  */
-export const ENVELOPE_WRITE_VERSION: 1 | 2 = 1;
-let envelopeWriteVersion: 1 | 2 = ENVELOPE_WRITE_VERSION;
-
-/** Escouade (#357) : la version des enveloppes écrites à cet instant (voir la constante). */
-export function currentEnvelopeWriteVersion(): 1 | 2 {
-  return envelopeWriteVersion;
-}
-
-/**
- * Escouade (#357) : pour les tests seulement, écrire les enveloppes dans cette version. Rend la
- * fonction qui remet la version d'avant, à appeler dans le `afterAll` qui suit le `beforeAll`.
- */
-export function writeEnvelopesAsVersionForTests(version: 1 | 2): () => void {
-  const before = envelopeWriteVersion;
-  envelopeWriteVersion = version;
-  return () => {
-    envelopeWriteVersion = before;
-  };
-}
+export const ENVELOPE_WRITE_VERSION: 1 | 2 = 2;
 
 /**
  * Escouade (#357) : où une valeur chiffrée a le droit d'être lue.
@@ -272,9 +256,8 @@ export function envelopeVersion(value: string): 1 | 2 | null {
 /**
  * Chiffre une valeur pour une place, et pour elle seule (#357).
  *
- * La place est exigée : un appel qui ne dit pas où la valeur sera rangée ne compile pas. Elle n'entre
- * dans le chiffrement qu'en version 2 ; en version 1, la version écrite par cette version-ci
- * ({@link ENVELOPE_WRITE_VERSION}), l'enveloppe est celle d'avant #357, que la version précédente lit.
+ * La place est exigée : un appel qui ne dit pas où la valeur sera rangée ne compile pas. Elle entre
+ * dans le chiffrement en version 2, celle qui s'écrit depuis #363 ({@link ENVELOPE_WRITE_VERSION}).
  */
 export async function encryptSecret(
   encodedKey: string,
@@ -282,7 +265,7 @@ export async function encryptSecret(
   place: EnvelopePlace,
 ) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const version = envelopeWriteVersion;
+  const version = ENVELOPE_WRITE_VERSION;
   const ciphertext = await crypto.subtle.encrypt(
     version === 2
       ? { name: "AES-GCM", iv, additionalData: associatedData(place) }
@@ -303,7 +286,9 @@ export async function encryptSecret(
  *
  * Une enveloppe de version 2 ne s'ouvre qu'avec la place où elle a été chiffrée : ailleurs,
  * AES-GCM refuse son étiquette (`OperationError`), comme pour une clé changée. Une enveloppe de
- * version 1, d'avant #357, s'ouvre sans place : c'est la lecture des installations en service.
+ * version 1, écrite avant #363 (jusqu'à v0.2.11), s'ouvre sans place : c'est la lecture des
+ * installations en service et des sauvegardes, jusqu'à ce que le rechiffrement de ce qui reste
+ * permette de la retirer (guide du RSSI).
  * Une enveloppe de version 2 dont on a réécrit la version en 1 ne s'ouvre pas : son étiquette a
  * été calculée avec la place.
  */

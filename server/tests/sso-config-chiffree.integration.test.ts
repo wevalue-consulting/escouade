@@ -17,7 +17,6 @@ import {
   credentialPlace,
   decryptSecret,
   encryptSecret,
-  writeEnvelopesAsVersionForTests,
 } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { ssoProviders, users } from "../src/db/schema";
@@ -72,8 +71,8 @@ const SCENARIOS = [
   // ligne où l'on a recopié l'enveloppe d'ailleurs.
   "v1",
   "deplacee",
-  // Escouade (#357) : un fournisseur enregistré pendant que cette version écrit la version 1.
-  "ecrit-v1",
+  // Escouade (#363) : une configuration de version 1 mise à jour par /sso/update-provider.
+  "v1-maj",
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 const idpDomain = (mode: Mode, scenario: Scenario) =>
@@ -339,14 +338,13 @@ function oidcConfigFor(fake: FakeProConnect, clientId: string, secret: string) {
 }
 
 /*
- * Escouade (#357) : ce fichier prouve le chemin de la version 2, celle que la version suivante
- * écrira (ENVELOPE_WRITE_VERSION) ; la version d'écriture y passe à 2, et revient à la fin. Le test
- * « cette version écrit encore la version 1 » la remet à 1 le temps de son parcours.
+ * Escouade (#363) : ce fichier tourne à la version d'écriture du serveur (ENVELOPE_WRITE_VERSION, la
+ * version 2), sans réglage : `sealed()` l'exige de chaque configuration écrite. Les entrées de
+ * version 1 y sont voulues, et posées en base par l'ancien code (`legacyEnvelope`) : ce que garde une
+ * installation passée par v0.2.11, ou une sauvegarde (scénarios `v1`, `v1-maj`, `abime`, et les
+ * enveloppes recopiées).
  */
-let restoreWriteVersion = () => {};
-
 beforeAll(async () => {
-  restoreWriteVersion = writeEnvelopesAsVersionForTests(2);
   proconnect = await startFakeProConnect({
     domain: PROCONNECT_DOMAIN,
     clientId: PROCONNECT_CLIENT_ID,
@@ -384,7 +382,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  restoreWriteVersion();
   globalThis.fetch = realFetch;
   rmSync(samlKeys, { recursive: true, force: true });
   await database
@@ -926,61 +923,158 @@ for (const mode of MODES) {
       }
     });
 
-    test("Escouade (#357) : cette version écrit encore la version 1 : /sso/register, la connexion et /sso/update-provider laissent une configuration que la version précédente lit", async () => {
-      const back = writeEnvelopesAsVersionForTests(1);
-      try {
-        const id = `ecrit-v1-${mode.key}-${tag}`;
-        const domain = idpDomain(mode, "ecrit-v1");
-        const clientId = `client-${id}`;
-        const first = `premier-${id}`;
-        const second = `second-${id}`;
-        // Le faux relit `clientSecret` à chaque appel.
-        const input = {
-          domain,
-          clientId,
-          clientSecret: first,
-          userinfo: "json" as const,
-        };
-        const fake = await startFakeProConnect(input);
-        fakes.push(fake);
-        const registered = await asAdmin(via(), "/sso/register", {
-          providerId: id,
-          issuer: fake.issuer,
-          domain,
-          oidcConfig: {
-            clientId,
-            clientSecret: first,
-            discoveryEndpoint: `${fake.issuer}/.well-known/openid-configuration`,
-          },
-        });
-        expect(registered.status).toBe(200);
-        const written = (await rawRow(id))?.oidcConfig ?? "";
-        expect(written).not.toContain(first);
-        expect(JSON.parse(written).version).toBe(1);
-        // La lecture de `main` avant #357 (tests/support) : revenir en arrière est sûr.
-        expect(JSON.parse(await legacyOpen(KEY, written)).clientSecret).toBe(
-          first,
-        );
+    test("Escouade (#363) : une configuration de version 1 passe en version 2 par /sso/update-provider, du seul domaine comme d'un nouveau secret, et la connexion suivante aboutit", async () => {
+      // Le remède sans connexion du guide, et la mise à jour d'un secret, sur une ligne restée en
+      // version 1 : Better Auth ne laisse cette route qu'à l'administrateur qui a enregistré le
+      // fournisseur.
+      const id = `v1-maj-${mode.key}-${tag}`;
+      const domain = idpDomain(mode, "v1-maj");
+      const clientId = `client-${id}`;
+      const first = `premier-${id}`;
+      const second = `second-${id}`;
+      // Le faux relit `clientSecret` à chaque appel.
+      const input = {
+        domain,
+        clientId,
+        clientSecret: first,
+        userinfo: "json" as const,
+      };
+      const fake = await startFakeProConnect(input);
+      fakes.push(fake);
+      const [registrant] = await database
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, admin.email));
+      // Ce que garde une installation passée par v0.2.11 : l'enveloppe de version 1, sans place.
+      const v1 = await legacyEnvelope(
+        KEY,
+        JSON.stringify(oidcConfigFor(fake, clientId, first)),
+      );
+      await database.insert(ssoProviders).values({
+        id: randomUUID(),
+        providerId: id,
+        issuer: fake.issuer,
+        domain,
+        userId: registrant?.id ?? null,
+        oidcConfig: v1,
+      });
 
-        await signInSso(via(), id, fake, person("ugo", domain));
-        // Le verrou de la connexion ne la rechiffre pas : la même enveloppe, octet pour octet.
-        expect((await rawRow(id))?.oidcConfig).toBe(written);
+      // Le seul domaine, inchangé : l'écriture ne nomme pas la configuration (`sealLeftovers`).
+      const moved = await asAdmin(via(), "/sso/update-provider", {
+        providerId: id,
+        domain,
+      });
+      expect(moved.status).toBe(200);
+      let row = await rawRow(id);
+      expect(sealed(row?.oidcConfig)).toBe(true);
+      expect((await opened(row?.oidcConfig, id)).clientSecret).toBe(first);
 
-        const updated = await asAdmin(via(), "/sso/update-provider", {
-          providerId: id,
-          oidcConfig: { clientSecret: second },
+      // Remise en version 1, puis un nouveau secret : l'écriture nomme la configuration.
+      await database
+        .update(ssoProviders)
+        .set({ oidcConfig: v1 })
+        .where(eq(ssoProviders.providerId, id));
+      const updated = await asAdmin(via(), "/sso/update-provider", {
+        providerId: id,
+        oidcConfig: { clientSecret: second },
+      });
+      expect(updated.status).toBe(200);
+      row = await rawRow(id);
+      expect(row?.oidcConfig).not.toContain(second);
+      expect(sealed(row?.oidcConfig)).toBe(true);
+      const config = await opened(row?.oidcConfig, id);
+      expect(config.clientSecret).toBe(second);
+      expect(config.clientId).toBe(clientId);
+      // L'image d'avant #357 ne la lit plus : revenir plus loin que v0.2.11 demande une sauvegarde.
+      await expect(legacyOpen(KEY, row?.oidcConfig ?? "")).rejects.toThrow(
+        "Credential envelope is invalid",
+      );
+
+      input.clientSecret = second;
+      const written = row?.oidcConfig;
+      await signInSso(via(), id, fake, person("vera", domain));
+      // Déjà en version 2 : le verrou de la connexion la laisse telle quelle.
+      expect((await rawRow(id))?.oidcConfig).toBe(written ?? "");
+    });
+
+    test("Escouade (#363) : un objet du coffre à l'ancien format, recopié dans saml_config, passe la garde de forme, mais le plugin le refuse sans le citer", async () => {
+      // Ce que dit le guide du RSSI : pour SAML, la garde ne demande qu'un objet JSON. Deux valeurs
+      // du coffre rangées en objet, à l'ancien format, qui se déchiffrent donc sans place.
+      const samlId = `saml-coffre-v1-${mode.key}-${tag}`;
+      const clientSecret = `SECRET-CLIENT-CONNECTEUR-${mode.key}-${tag}`;
+      const accessToken = `jetongithub${mode.key}${tag}`;
+      await database.insert(ssoProviders).values({
+        id: randomUUID(),
+        providerId: samlId,
+        issuer: `${BASE}/saml/${samlId}`,
+        domain: `saml-coffre-v1-${mode.key}-${tag}.test`,
+        samlConfig: await legacyEnvelope(KEY, "{}"),
+      });
+      const objects = {
+        // Le client OAuth d'un connecteur (`mcp_oauth_client`).
+        "client-oauth-connecteur": { clientId: `client-${tag}`, clientSecret },
+        // Le jeton d'une liaison GitHub (`github-user-token`, `JSON.stringify(tokens)`).
+        "jeton-github": {
+          access_token: accessToken,
+          token_type: "bearer",
+          scope: "repo",
+        },
+      };
+      for (const [name, object] of Object.entries(objects)) {
+        await database
+          .update(ssoProviders)
+          .set({
+            samlConfig: await legacyEnvelope(KEY, JSON.stringify(object)),
+          })
+          .where(eq(ssoProviders.providerId, samlId));
+
+        const lines: string[] = [];
+        const methods = ["error", "warn", "info", "log", "debug"] as const;
+        const real = methods.map((method) => console[method]);
+        for (const method of methods) {
+          console[method] = (...args: unknown[]) => {
+            lines.push(
+              args
+                .map((arg) =>
+                  arg instanceof Error
+                    ? `${arg.name}: ${arg.message} ${arg.stack ?? ""}`
+                    : typeof arg === "string"
+                      ? arg
+                      : JSON.stringify(arg),
+                )
+                .join(" "),
+            );
+          };
+        }
+        let response: Response;
+        let body: string;
+        try {
+          response = await via().handler(
+            new Request(`${BASE}/api/auth/sign-in/sso`, {
+              method: "POST",
+              headers: { "content-type": "application/json", origin: APP },
+              body: JSON.stringify({
+                providerId: samlId,
+                callbackURL: `${APP}/`,
+              }),
+            }),
+          );
+          body = await response.text();
+        } finally {
+          methods.forEach((method, index) => {
+            console[method] = real[index] as (typeof console)[typeof method];
+          });
+        }
+
+        const said = `${lines.join("\n")}\n${body}`;
+        expect({ name, status: response.status }).toEqual({
+          name,
+          status: 400,
         });
-        expect(updated.status).toBe(200);
-        const rewritten = (await rawRow(id))?.oidcConfig ?? "";
-        expect(rewritten).not.toContain(second);
-        expect(JSON.parse(rewritten).version).toBe(1);
-        expect(JSON.parse(await legacyOpen(KEY, rewritten)).clientSecret).toBe(
-          second,
-        );
-        input.clientSecret = second;
-        await signInSso(via(), id, fake, person("vera", domain));
-      } finally {
-        back();
+        expect({
+          name,
+          leaked: said.includes(clientSecret) || said.includes(accessToken),
+        }).toEqual({ name, leaked: false });
       }
     });
 

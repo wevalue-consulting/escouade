@@ -15,7 +15,6 @@ import {
   createCredentialStore,
   credentialPlace,
   decryptSecret,
-  writeEnvelopesAsVersionForTests,
 } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import {
@@ -27,6 +26,7 @@ import {
 } from "../src/db/schema";
 import { createPluginStore } from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { legacyEnvelope } from "./support/enveloppe-v1";
 
 /**
  * #354 : une reconnexion remplace l'ancien jeton de rafraîchissement dans le coffre ; chez le
@@ -554,16 +554,10 @@ describe("#354, arbitrage du pilote : « Sans suite » ne montre que ce qui est 
 
 /**
  * Escouade (#357) : la révocation lit l'enveloppe de l'ancien jeton à sa place, la ligne d'où elle
- * vient, et non celle du nouveau. Prouvé en version 2, celle que la version suivante écrira
- * (ENVELOPE_WRITE_VERSION) : la version d'écriture passe à 2 le temps de ce bloc.
+ * vient, et non celle du nouveau. En version 2, celle qui s'écrit depuis #363
+ * (ENVELOPE_WRITE_VERSION), sans réglage, comme tous les tests de ce fichier.
  */
 describe("Escouade (#357) : en version 2, l'ancien jeton se lit à sa ligne", () => {
-  let restore = () => {};
-  beforeAll(() => {
-    restore = writeEnvelopesAsVersionForTests(2);
-  });
-  afterAll(() => restore());
-
   /** L'enveloppe du jeton vivant de cette personne pour Docs, telle que la base la garde. */
   async function liveEnvelopeOf(userId: string) {
     const [row] = await database
@@ -629,6 +623,39 @@ describe("Escouade (#357) : en version 2, l'ancien jeton se lit à sa ligne", ()
       expect.objectContaining({ why: "unreadable" }),
     ]);
     expect(await liveTokenOf(autre, "lasuite-docs")).toBe(theirs);
+  });
+
+  test("Escouade (#363) : un ancien jeton de version 1, rangé avant #363, est lu et révoqué, et le nouveau est en version 2", async () => {
+    const lina = await person();
+    const before = keycloakToken("session-lina-a", "1");
+    const now = keycloakToken("session-lina-b", "2");
+    await connect("lasuite-docs", lina, before);
+    // Ce que garde une installation passée par v0.2.11 : le même jeton, en version 1, sans place.
+    await database
+      .update(credentials)
+      .set({ encryptedValue: await legacyEnvelope(ENCRYPTION_KEY, before) })
+      .where(
+        and(
+          eq(credentials.kind, "mcp_user_token"),
+          eq(credentials.provider, "lasuite-docs"),
+          eq(credentials.keyId, lina),
+          isNull(credentials.revokedAt),
+        ),
+      );
+    expect(JSON.parse(await liveEnvelopeOf(lina)).version).toBe(1);
+
+    const requests = await sentDuring(() => connect("lasuite-docs", lina, now));
+    expect(requests).toEqual([
+      {
+        url: IDP_REVOKE,
+        form: expect.objectContaining({
+          token: before,
+          token_type_hint: "refresh_token",
+        }),
+      },
+    ]);
+    expect(await liveTokenOf(lina, "lasuite-docs")).toBe(now);
+    expect(JSON.parse(await liveEnvelopeOf(lina)).version).toBe(2);
   });
 });
 

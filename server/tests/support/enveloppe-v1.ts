@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
+import { createHmac } from "node:crypto";
+
 /**
  * Escouade (#357) : une enveloppe telle que les installations en service en gardent, écrite avant
  * que chaque valeur soit liée à sa place.
@@ -35,9 +37,12 @@ export async function legacyEnvelope(
 }
 
 /**
- * Escouade (#357) : la lecture de la version précédente, `decryptSecret` et `parseEnvelope` de
- * `main` avant #357 (33936f8c), recopiés de même. Ce qu'elle ouvre, une image d'avant cette version
- * l'ouvre aussi : c'est la preuve qu'on peut y revenir sans restaurer de sauvegarde.
+ * Escouade (#357) : la lecture d'avant #357, `decryptSecret` et `parseEnvelope` de `main`
+ * (33936f8c), recopiés de même. Ce qu'elle ouvre, une image d'avant #357 l'ouvre aussi.
+ *
+ * Escouade (#363) : depuis que la version 2 s'écrit, elle sert à l'inverse. Ce qu'écrit le serveur,
+ * elle le refuse : une image d'avant #357 ne le lit pas, et revenir plus loin que v0.2.11 demande de
+ * restaurer une sauvegarde.
  */
 export async function legacyOpen(
   encodedKey: string,
@@ -69,4 +74,22 @@ export async function legacyOpen(
     Buffer.from(envelope.ciphertext as string, "base64"),
   );
   return new TextDecoder().decode(plaintext);
+}
+
+/**
+ * Escouade (#363) : une valeur scellée en `version: 1`, comme jusqu'à v0.2.11. C'est `seal` de
+ * `auth/signed-value.ts` avant #357 (334541ae), recopié de même : la clé dérivée de l'étiquette,
+ * puis l'ancienne enveloppe, en base64url. Une telle valeur peut être en route dans une adresse
+ * (état d'une liaison GitHub ou d'une connexion OAuth) au moment du déploiement.
+ */
+export async function legacySeal(
+  value: string,
+  encryptionKey: string,
+  label: string,
+): Promise<string> {
+  const sealingKey = createHmac("sha256", encryptionKey)
+    .update(`seal:${label}`)
+    .digest("base64");
+  const envelope = await legacyEnvelope(sealingKey, value);
+  return Buffer.from(envelope, "utf8").toString("base64url");
 }
