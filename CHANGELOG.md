@@ -1223,7 +1223,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     entier (« emoji smuggling »). Il n'en reste qu'un, juste après son caractère : VS15 ou VS16
     après un caractère qui a une forme emoji, un sélecteur idéographique après un idéogramme. VS1 à
     VS14 partent. Un emoji ordinaire arrive intact. Un drapeau de subdivision (Écosse, pays de
-    Galles) reste un drapeau noir : ses étiquettes partent, comme avant.
+    Galles) reste un drapeau noir : ses étiquettes partent, comme avant. Reste, et c'est accepté :
+    un sélecteur idéographique par idéogramme, soit un octet environ par idéogramme.
   - **Messagerie** : `search_mail` écrit le nom de l'expéditeur entre guillemets, comme `read_mail` ;
     `list_folders` ne montre que le rôle que le serveur déclare (plus celui qu'imapflow devine par
     le nom) ; le repli de `create_draft` par le nom ne prend qu'un dossier `Drafts` ou `Brouillons`

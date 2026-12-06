@@ -300,11 +300,11 @@ const MUTANTS: Mutant[] = [
     suite: UNIT,
   },
   {
-    name: "piège : les caractères de contrôle restent",
+    name: "piège : les caractères de contrôle ne deviennent plus des espaces",
     file: TRANSPORT,
     edits: one(
-      'const text = value.replace(/[\\u0000-\\u001f\\u007f-\\u009f]+/g, " ");',
-      "const text = value;",
+      'const visible = cleanText(value.replace(/\\p{Cc}+/gu, " "));',
+      "const visible = cleanText(value);",
     ),
     suite: UNIT,
   },
@@ -321,8 +321,8 @@ const MUTANTS: Mutant[] = [
     name: "piège : les caractères invisibles et de direction restent",
     file: TRANSPORT,
     edits: one(
-      'const visible = text.replace(/\\p{Cf}+/gu, "");',
-      "const visible = text;",
+      'const visible = cleanText(value.replace(/\\p{Cc}+/gu, " "));',
+      'const visible = value.replace(/\\p{Cc}+/gu, " ");',
     ),
     suite: UNIT,
   },
