@@ -433,21 +433,24 @@ const MUTANTS: Mutant[] = [
   {
     name: "une personne retirée garde son jeton chez le fournisseur",
     file: CONNECTIONS,
-    from: "serverId: credential.provider,\n          credentialId: credential.id,",
-    to: 'serverId: "",\n          credentialId: credential.id,',
+    // #364 : l'appel au fournisseur est dans `withdrawalRevocationAsSaid`, un cran plus loin ; le
+    // texte d'avant s'appliquait encore, mais à l'appel qui l'enveloppe.
+    from: "            serverId: credential.provider,\n            credentialId: credential.id,\n          }),",
+    to: '            serverId: "",\n            credentialId: credential.id,\n          }),',
     suite: REVOCATION_SUITE,
   },
   {
     name: "le connecteur retiré laisse les jetons des personnes chez le fournisseur",
     file: SERVERS,
-    from: "          serverId,\n          credentialId: grant.id,",
-    to: '          serverId: "",\n          credentialId: grant.id,',
+    // #364 : de même, l'appel à `revokeAtVendor` et non celui qui l'enveloppe.
+    from: "            serverId,\n            credentialId: grant.id,\n            client: clientForRevocation,",
+    to: '            serverId: "",\n            credentialId: grant.id,\n            client: clientForRevocation,',
     suite: REVOCATION_SUITE,
   },
   {
     name: "le client est lu après que le retrait du connecteur l'a révoqué",
     file: SERVERS,
-    from: "          client: clientForRevocation,\n",
+    from: "            client: clientForRevocation,\n",
     to: "",
     suite: REVOCATION_SUITE,
   },
