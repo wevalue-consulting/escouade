@@ -9,11 +9,7 @@ import {
 } from "@ag-ui/client";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { ThreadBusyError } from "@openbot/toolkit/lease";
-import {
-  createTurnRunner,
-  type RunnerLike,
-  type TurnRunner,
-} from "@openbot/toolkit/run-turn";
+import { createTurnRunner, type RunnerLike } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { Observable } from "rxjs";
@@ -239,6 +235,12 @@ async function sendMessage(args: unknown, actorId: string, botId: string) {
 }
 
 /** The approval continuation runner, as index.ts builds it, with the model and the platform faked. */
+/**
+ * Escouade (#410) : les conversations qu'un autre tour tient, pour un test. Le verrou y est refusé
+ * comme la plateforme locale le refuse (`ThreadBusyError`), avant que rien ne tourne.
+ */
+const busyThreads = new Set<string>();
+
 const runTurn = createTurnRunner({
   admission: serverTurnAdmission,
   intelligence: {
@@ -246,7 +248,9 @@ const runTurn = createTurnRunner({
     getThreadMessages: async ({ threadId }) => ({
       messages: (threads.get(threadId) ?? []) as never[],
     }),
-    ɵacquireThreadLock: async () => undefined,
+    ɵacquireThreadLock: async ({ threadId }) => {
+      if (busyThreads.has(threadId)) throw new ThreadBusyError(threadId);
+    },
     ɵrenewThreadLock: async () => undefined,
     ɵcleanupThreadLock: async () => undefined,
   },
@@ -1865,18 +1869,19 @@ describe("#410 : la réponse à une question du collègue IA", () => {
   });
 
   test("une conversation occupée n'est pas un échec : la réponse attend sans compter d'essai, puis la personne l'apprend si la conversation reste occupée", async () => {
-    const { owner, task, key } = await answeredQuestion();
-    const busy: TurnRunner = async ({ threadId }) => {
-      throw new ThreadBusyError(threadId);
-    };
+    const { owner, task, key, threadId } = await answeredQuestion();
+    // Le vrai lanceur de tours, dont la conversation est tenue par un autre tour.
+    busyThreads.add(threadId);
     const tick = answerTick({
-      approvalContinuationRunner: busy,
       busyRetry: { firstMs: 60_000, maxMs: 60_000, tries: 1 },
     });
     const from = toldElsewhere.length;
+    const runs = asked.length;
 
     await tick();
 
+    // Le modèle n'a pas été appelé : le verrou est refusé avant que rien ne tourne.
+    expect(asked.length).toBe(runs);
     // Rendue sans essai compté, pour une minute plus tard : la tâche travaille encore.
     const waiting = await answerRow(key);
     expect(waiting).toMatchObject({
@@ -1907,6 +1912,8 @@ describe("#410 : la réponse à une question du collègue IA", () => {
       { id: `person-response:${key}:failed`, text: line, kind: "reply" },
     ]);
     expect((await taskStore.get(owner.id, task.id)).status).not.toBe("working");
+    expect(asked.length).toBe(runs);
+    busyThreads.delete(threadId);
   });
 
   test("une réponse reprise reste reprise, même si son annonce échoue ensuite", async () => {
