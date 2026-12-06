@@ -303,8 +303,8 @@ const MUTANTS: Mutant[] = [
   {
     name: "un parent vide passe pour un parent",
     file: RULE,
-    from: 'if (value === undefined || value === null || value === "") return null;',
-    to: "if (value === undefined || value === null) return null;",
+    from: '    value === "" ||\n',
+    to: "",
     suite: CONFIG_SUITE,
   },
   {
@@ -339,7 +339,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "une réponse de Docs est lue quelle que soit sa taille",
     file: DOCS,
-    from: "if (text.length > max) return { ok: false, tooLong: true };",
+    from: 'if (text.length > max) return unread("too_long");',
     to: "",
     suite: TRANSPORT_SUITE,
   },
@@ -347,15 +347,30 @@ const MUTANTS: Mutant[] = [
   {
     name: "une carte Slack qui coupe une action fermée l'autorise quand même",
     file: CHAT_AGENT,
-    from: "    !shownWholeInChat(record.action.args)",
-    to: "    false",
+    from: "  return action.policy?.closed === true && !shownWholeInChat(action.args);",
+    to: "  return false;",
     suite: CHAT_SUITE,
   },
   {
     name: "la garde vaut pour toute action, fermée ou non",
     file: CHAT_AGENT,
-    from: "    record.action.policy?.closed &&",
-    to: "    true &&",
+    from: "  return action.policy?.closed === true && !shownWholeInChat(action.args);",
+    to: "  return !shownWholeInChat(action.args);",
+    suite: CHAT_SUITE,
+  },
+  // #104 : une action fermée coupée n'arrive pas en carte, et une carte plus ancienne ne l'autorise pas.
+  {
+    name: "une action fermée que Slack couperait y arrive quand même en carte",
+    file: CHAT_AGENT,
+    from: "  if (notDecidedInChat(record.action))",
+    to: "  if (false)",
+    suite: CHAT_SUITE,
+  },
+  {
+    name: "une carte Slack plus ancienne autorise une action fermée coupée",
+    file: CHAT_AGENT,
+    from: "  if (resume.confirmed && notDecidedInChat(record.action))",
+    to: "  if (false)",
     suite: CHAT_SUITE,
   },
   {
@@ -429,6 +444,36 @@ const MUTANTS: Mutant[] = [
     from: "          client: clientForRevocation,\n",
     to: "",
     suite: REVOCATION_SUITE,
+  },
+  // #104 : les deux gardes que rien ne tenait.
+  {
+    name: "un libellé coupé à 60 caractères passe pour montré en entier dans Slack",
+    file: CHAT,
+    from: "        label.length <= CHAT_CARD_LABEL_CHARS &&",
+    to: "        true &&",
+    suite: CHAT_SUITE,
+  },
+  {
+    name: "ce qui n'est pas un objet passe pour montré en entier dans Slack",
+    file: CHAT,
+    from: "    return JSON.stringify(args).length <= CHAT_CARD_VALUE_CHARS;",
+    to: "    return true;",
+    suite: CHAT_SUITE,
+  },
+  // #104 : une lecture coupée se dit coupée ; le corps d'une redirection n'est pas gardé.
+  {
+    name: "une lecture coupée passe pour autre chose que du JSON",
+    file: DOCS,
+    from: '        ? "timeout"\n        : "cut",',
+    to: '        ? "not_json"\n        : "not_json",',
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "le corps d'une redirection de Docs n'est pas abandonné",
+    file: DOCS,
+    from: "    await response.body?.cancel().catch(() => {});",
+    to: "",
+    suite: TRANSPORT_SUITE,
   },
 ];
 

@@ -16,9 +16,10 @@
  * Escouade (#174) : LA CARTE EST FERMÉE ({@link PRIVATE_SHARE_POLICY}). Elle n'offre que
  * « Autoriser une fois » et « Refuser », jamais « Toujours ici » ni « Pour cette conversation » : la
  * personne doit voir chaque partage d'un contenu privé avant de l'autoriser, et une réponse durable
- * autoriserait d'avance des contenus qu'elle n'a pas lus. Fermée, la carte ne s'autorise depuis Slack
- * ou Teams que si elle y montre tout ce qui partirait (`decideFromCard` dans
- * delivery/opentag-agent.ts). Pour que ce contrôle voie un texte coupé, l'aperçu est celui des
+ * autoriserait d'avance des contenus qu'elle n'a pas lus. Fermée, la carte n'arrive dans Slack ou
+ * Teams que si elle y montre tout ce qui partirait (`approvalCard` dans delivery/opentag-agent.ts,
+ * qui envoie sinon un message renvoyant à Escouade ; `decideFromCard` refuse encore une carte plus
+ * ancienne). Pour que ce contrôle voie un texte coupé, l'aperçu est celui des
  * validations (`approvalPreview`), qui marque sa coupe, et non plus un texte coupé d'avance à 280
  * caractères, qui passait pour entier. Une règle « Agir sans demander » (`allow`) déjà enregistrée
  * pour ce public laisse encore passer le partage, si aucune règle plus stricte ne le vise et tant que

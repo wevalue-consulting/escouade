@@ -59,9 +59,10 @@ export function alwaysAsks(
  * entier alors que d'autres le verraient dès sa création. `null` quand l'appel peut être soumis.
  *
  * L'entrée nomme, par outil, l'argument qui rend la création visible à d'autres
- * (`shownWholeWhen` : le parent d'un document Docs). Quand il est donné, les arguments doivent passer
- * tels quels sur la carte (`shownWhole`) : sinon la personne validerait un texte coupé ou masqué. Le
- * refus vient avant la carte, pour qu'elle n'ait jamais à valider ce qui serait refusé ensuite.
+ * (`shownWholeWhen` : le parent d'un document Docs, les invités d'un événement Microsoft 365). Quand
+ * il est donné, les arguments doivent passer tels quels sur la carte (`shownWhole`) : sinon la
+ * personne validerait un texte coupé ou masqué. Le refus vient avant la carte, pour qu'elle n'ait
+ * jamais à valider ce qui serait refusé ensuite.
  */
 export function notShownWholeRefusal(
   entry: CatalogueEntry | null | undefined,
@@ -71,7 +72,14 @@ export function notShownWholeRefusal(
   const argument = entry?.shownWholeWhen?.[tool];
   if (!argument || !args || typeof args !== "object") return null;
   const value = (args as Record<string, unknown>)[argument];
-  if (value === undefined || value === null || value === "") return null;
+  // Une liste vide d'invités n'envoie l'événement à personne : comme l'argument absent.
+  if (
+    value === undefined ||
+    value === null ||
+    value === "" ||
+    (Array.isArray(value) && value.length === 0)
+  )
+    return null;
   if (shownWhole(args)) return null;
-  return `Refused before asking the person: with ${argument}, what ${tool} creates is visible to other people at once, so the person must read all of it on the approval card. The card shows each text up to ${APPROVAL_PREVIEW_CHARS} characters and at most 20 fields, and hides anything that looks like a password, a key or a token. Shorten it and leave such values out, or leave ${argument} out.`;
+  return `Refused before asking the person: with ${argument}, what ${tool} creates is visible to other people at once, so the person must read all of it on the approval card. The card shows each text up to ${APPROVAL_PREVIEW_CHARS} characters, at most 20 fields and at most 20 entries in a list, and hides anything that looks like a password, a key or a token. Shorten it and leave such values out, or leave ${argument} out.`;
 }
