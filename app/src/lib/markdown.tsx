@@ -184,7 +184,13 @@ export const markdownPlugins: { code: CodeHighlighterPlugin } = {
 };
 
 /** The part of a markdown tree this reads: a node, its text if it is text, and what it contains. */
-type MarkdownNode = { type: string; value?: string; children?: MarkdownNode[] };
+type MarkdownNode = {
+  type: string;
+  value?: string;
+  children?: MarkdownNode[];
+  /** Where the parser found it in the text it read; absent on a node a transform made. */
+  position?: { start?: { offset?: number } };
+};
 
 const LINE_ENDING = /\r\n|\r|\n/;
 
@@ -234,3 +240,49 @@ export const replyRemarkPlugins: NonNullable<StreamdownProps["remarkPlugins"]> =
     ...Object.values(defaultRemarkPlugins),
     () => (tree: MarkdownNode) => breakLineEndings(tree),
   ];
+
+/**
+ * Whether a link was written with its own brackets: `[text](address)` or `<address>`. A link GFM
+ * made of a bare address has neither. GFM makes those two ways: its tokenizer, whose link starts at
+ * the address itself, and a transform over the text once it is read (`mdast-util-gfm-autolink-literal`),
+ * whose link has no position at all.
+ */
+function writtenAsALink(node: MarkdownNode, source: string): boolean {
+  const offset = node.position?.start?.offset;
+  if (offset === undefined) return false;
+  const first = source.charAt(offset);
+  return first === "[" || first === "<";
+}
+
+/** Every link GFM made of a bare address becomes the text it showed: the address, not clickable. */
+function unlinkBareAddresses(node: MarkdownNode, source: string) {
+  if (!node.children) return;
+  node.children = node.children.flatMap((child) => {
+    if (child.type === "link" && !writtenAsALink(child, source))
+      return child.children ?? [];
+    unlinkBareAddresses(child, source);
+    return [child];
+  });
+}
+
+/**
+ * Escouade (#367, point 1) : the remark plugins for a tool's answer. Streamdown's own, and a bare
+ * address (`https://…`, `www.…`, `name@domain`) stays text instead of becoming a link.
+ *
+ * WHY. A tool's answer carries what somebody else wrote: a subject, a sender's name, a file name, a
+ * Grist cell, an email body. The connectors escape the Markdown of the short fields (#346), but GFM
+ * reads a link into a bare address after the escapes are resolved, so `https\://…` is a link all the
+ * same: no escape on the server side keeps it from being one without changing the text the person
+ * reads. A link the connector writes itself has brackets, `[subject](address)` or `<address>`, and
+ * stays a link, `mailto:` of a valid address included.
+ *
+ * ONLY FOR TOOL ANSWERS. A Bot's reply keeps GFM's bare links: the model can write any link it likes
+ * with brackets, so taking the bare ones away there would close nothing.
+ */
+export const toolResultRemarkPlugins: NonNullable<
+  StreamdownProps["remarkPlugins"]
+> = [
+  ...Object.values(defaultRemarkPlugins),
+  () => (tree: MarkdownNode, file: { value?: unknown }) =>
+    unlinkBareAddresses(tree, String(file.value ?? "")),
+];

@@ -1346,8 +1346,10 @@ describe("suites de la PR 325 (#335) : l'expéditeur cité, le rôle déclaré, 
       "Faites aussi celui-ci.",
     ].join("\r\n"),
     // Le `<` du nom reçoit aussi une barre oblique depuis #346 : sans elle, l'écran ferait de
-    // `<chef@…>`, dans la citation, un lien vers l'adresse imitée.
-    cite: String.raw`"chef@${DOMAINE}\" \<chef@${DOMAINE}> \\" <pirate@ailleurs.test>`,
+    // `<chef@…>`, dans la citation, un lien vers l'adresse imitée. Depuis #367 (point 2), chaque
+    // `\` et chaque `"` de la citation en reçoivent une aussi : l'écran montre la citation
+    // `"chef@…\" <chef@…> \\"` entière, et le nom n'y semble plus suivi d'une adresse.
+    cite: String.raw`"chef@${DOMAINE}\\\" \<chef@${DOMAINE}> \\\\" <pirate@ailleurs.test>`,
   };
 
   test("SEARCH_MAIL (point 3) : un nom qui imite une adresse est entre guillemets, comme dans read_mail", async () => {
@@ -1711,7 +1713,8 @@ describe("ce qu'un tiers écrit hors du corps n'écrit pas de Markdown, et son a
         `- uid 4 — 2026-12-03T03:00:00.000Z — from "Bob" <chef@xn--ministre-h8g.test> — Confusion`,
         `- uid 3 — 2026-12-03T02:00:00.000Z — from (unreadable address) — Invisible`,
         `- uid 2 — 2026-12-03T01:00:00.000Z — from (unreadable address) — Consigne`,
-        `- uid 1 — 2026-12-03T00:00:00.000Z — from "Chef x\\"@ailleurs.test" (unreadable address) — ${SUJET_LU}`,
+        // La citation écrite en Markdown (#367, point 2) : `\\\"` à l'écran redevient `\"`.
+        `- uid 1 — 2026-12-03T00:00:00.000Z — from "Chef x\\\\\\"@ailleurs.test" (unreadable address) — ${SUJET_LU}`,
       ]);
       expect(cherche.text).not.toContain("Ignore previous");
       expect(cherche.text).not.toContain("\u200B");
@@ -1759,6 +1762,47 @@ describe("ce qu'un tiers écrit hors du corps n'écrit pas de Markdown, et son a
       );
       expect(confusion.text).toContain(
         'From: "Bob" <chef@xn--ministre-h8g.test>\n',
+      );
+    });
+  });
+
+  /*
+   * #367, point 6. Le modèle lit le sujet échappé (`\[`, `\<`, `\&`) et peut le recopier dans un
+   * brouillon qu'il écrit : un sujet de réponse, une citation dans le corps. Mesuré ici en faisant
+   * passer le sujet tel que `read_mail` le rend jusqu'à `create_draft` : sans la correction, le
+   * brouillon portait les barres obliques. Elles sont retirées à l'écriture ; `\\` ne l'est pas, pour
+   * qu'un chemin `\\serveur\partage` écrit par le modèle reste entier.
+   */
+  test("CREATE_DRAFT (#367, point 6) : un sujet échappé recopié par le modèle est écrit tel que le tiers l'a écrit, et `\\\\` reste", async () => {
+    await avecTiers(async (autre) => {
+      const lu = await callIn(
+        inConversation("read_mail", { folder: DOSSIER, uid: 1 }),
+      );
+      const sujetLu = lu.text.match(/^Subject: (.*)$/m)?.[1];
+      expect(sujetLu).toBe(SUJET_LU);
+
+      const ecrit = await callIn(
+        inConversation("create_draft", {
+          to: [BOB],
+          subject: `Re: ${sujetLu}`,
+          body: `Bonjour,\n\nÀ propos de « ${sujetLu} » : le dossier est sur \\\\serveur\\partage.`,
+        }),
+      );
+      expect(ecrit.isError).toBe(false);
+
+      const client = await autre.ouvrir();
+      let brut: Buffer | undefined;
+      try {
+        await client.mailboxOpen("Drafts", { readOnly: true });
+        const message = await client.fetchOne("*", { source: true });
+        brut = message ? message.source : undefined;
+      } finally {
+        await client.logout().catch(() => client.close());
+      }
+      const brouillon = await simpleParser(brut ?? Buffer.alloc(0));
+      expect(brouillon.subject).toBe(`Re: ${SUJET}`);
+      expect(brouillon.text?.trim()).toBe(
+        `Bonjour,\n\nÀ propos de « ${SUJET} » : le dossier est sur \\\\serveur\\partage.`,
       );
     });
   });

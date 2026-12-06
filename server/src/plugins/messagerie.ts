@@ -30,7 +30,12 @@ import {
 } from "../documents/pdf-text";
 import { messagerieFor, messagerieSetupCause } from "./catalogue";
 import { asResult, isTextual } from "./google-drive-rest";
-import { citationMarkdown, markdownLine, markdownText } from "./markdown-link";
+import {
+  citationMarkdown,
+  markdownLine,
+  markdownText,
+  sansEchappementMarkdown,
+} from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 import {
   type AccesMessagerie,
@@ -1645,11 +1650,21 @@ async function createDraft(
   acces: AccesMessagerie,
   args: Record<string, unknown>,
 ): Promise<McpCallResult> {
-  const redaction = redactionDansLOrganisation(
+  const verifiee = redactionDansLOrganisation(
     args,
     configuration,
     "create_draft",
   );
+  /*
+   * Le sujet et le corps, sans les barres obliques que le modèle a recopiées d'un champ échappé
+   * (#367, point 6) : un brouillon est du texte brut, relu par la personne dans sa messagerie. Pas
+   * `send_mail`, qui part tel que la carte le montre.
+   */
+  const redaction = {
+    ...verifiee,
+    subject: sansEchappementMarkdown(verifiee.subject),
+    body: sansEchappementMarkdown(verifiee.body),
+  };
   const noeud = composer(acces, redaction).compile();
   const messageId = noeud.messageId();
   const brut = await noeud.build();

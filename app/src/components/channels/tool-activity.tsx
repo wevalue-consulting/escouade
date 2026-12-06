@@ -46,7 +46,11 @@ import {
   outcomeForPerson,
 } from "@/lib/i18n/server-words";
 import { ownToolAttempt, readToolName } from "@/lib/i18n/tool-words";
-import { markdownComponents, markdownPlugins } from "@/lib/markdown";
+import {
+  markdownComponents,
+  markdownPlugins,
+  toolResultRemarkPlugins,
+} from "@/lib/markdown";
 import {
   RESEARCH_RESULTS_LABELS,
   type ResearchSource,
@@ -1058,6 +1062,7 @@ export function StepOutput({
             <Streamdown
               components={markdownComponents}
               plugins={markdownPlugins}
+              remarkPlugins={toolResultRemarkPlugins}
             >
               {forDisplay(output)}
             </Streamdown>

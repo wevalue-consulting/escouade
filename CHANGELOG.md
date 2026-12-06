@@ -1525,6 +1525,25 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     5 s. `grist-connection` et `microsoft-365-connection` font toutes leurs vérifications de fin
     avant d'échouer. `laisseEnFile` (`server/tests/support/reprises-en-file.ts`) vérifie qu'un
     fichier ne laisse ni reprise ni question derrière lui.
+- **Texte des tiers : adresses nues, citations, Grist et brouillons** (#367, points 1, 2, 4, 5 et 6,
+  suites de la PR 366).
+  - **Une adresse nue n'est plus un lien dans le résultat d'un outil** : `https://…`, `www.…` ou un
+    courriel écrits en clair s'y lisent en texte, dans l'étape d'un groupe comme sur la ligne seule
+    du transcript. Seuls restent des liens ceux écrits avec leurs crochets ou leurs chevrons. La
+    réponse du collègue IA garde les siens. Microsoft 365 écrit entre `<…>` l'adresse d'un brouillon,
+    d'un événement créé et d'un fichier qu'il ne lit pas.
+  - **Un nom cité montre ses barres obliques à l'écran** : `"Jean \"JJ\""`, et non plus
+    `"Jean "JJ""`. Le modèle lit `"Jean \\\"JJ\\\""`. Un nom sans `"` ni `\` ne change pas.
+  - **Microsoft 365** : le refus d'une valeur qui n'est pas une adresse (`to`, `cc`, `attendees`)
+    nomme sa place, jamais la valeur.
+  - **Grist** : un enregistrement se montre en JSON dans une zone de code, ses chaînes nettoyées des
+    caractères invisibles : un champ `![x](https://…)` n'y fait plus d'image. Les noms de document,
+    de dossier, le libellé et le type d'une colonne sont échappés, et le détail d'une erreur tient
+    sur une ligne, en 300 caractères, échappé.
+  - **Brouillons** (Microsoft 365 et messagerie) : le sujet et le corps perdent à l'écriture les
+    barres obliques que le modèle a recopiées d'un champ échappé. `\\` reste, comme une barre
+    oblique collée à ce qui la précède (`C:\_archives`). Un envoi part tel que la carte le montre.
+  - **SearXNG** n'est pas changé : l'écran ne lit jamais sa réponse en Markdown.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

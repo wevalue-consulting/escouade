@@ -11,6 +11,12 @@
  * pré-traitement de Streamdown en cours de flux (`remend`), ni `rehype-raw` et `rehype-sanitize`.
  * Un lien écrit par un connecteur (`[sujet](adresse)`) doit mener à cette adresse et nulle part
  * ailleurs, quoi que contienne le texte venu d'un tiers.
+ *
+ * Depuis #367 (point 1), l'interface ne garde, dans le résultat d'un outil, que les liens écrits avec
+ * leurs crochets ou leurs chevrons : un lien que GFM fait d'une adresse nue y reste du texte
+ * (`toolResultRemarkPlugins`, `app/src/lib/markdown.tsx`). Ce support suit la même règle
+ * ({@link estLitteral}) : {@link liensDe} rend les liens que l'écran montre, {@link liensLitteraux}
+ * les adresses nues dont GFM ferait un lien et que l'écran montre en texte.
  */
 import { type Extension, fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
@@ -47,18 +53,18 @@ function texteDe(noeud: Noeud): string {
 
 /**
  * Un lien littéral de GFM : une adresse écrite en clair (`https://…`, `www.…`, un courriel), dont
- * GFM fait un lien. Sa source est exactement le texte qu'il montre, sans `<…>` ni `[…](…)`. Il
- * montre donc l'adresse où il mène : c'est le reste dit dans le guide du RSSI (« Ce qui reste »),
- * hors du périmètre de #346.
+ * GFM fait un lien. GFM le fait de deux façons : par son analyseur, et le lien commence alors à
+ * l'adresse elle-même ; ou par une transformation du texte déjà lu (`mdast-util-gfm-autolink-literal`),
+ * et le lien n'a pas de position. Cette seconde voie lit le texte après les barres obliques et les
+ * entités : `https\://…` ou `https&#58;//…` y sont des liens. Un lien écrit avec ses crochets
+ * (`[…](…)`) ou ses chevrons (`<…>`) commence par l'un d'eux. C'est la règle de l'interface (#367,
+ * point 1) : elle montre en texte tout lien qui n'est pas écrit ainsi.
  */
 function estLitteral(noeud: Noeud, markdown: string): boolean {
   const debut = noeud.position?.start.offset;
-  const fin = noeud.position?.end.offset;
-  return (
-    debut !== undefined &&
-    fin !== undefined &&
-    markdown.slice(debut, fin) === texteDe(noeud)
-  );
+  if (debut === undefined) return true;
+  const premier = markdown.charAt(debut);
+  return premier !== "[" && premier !== "<";
 }
 
 function liens(markdown: string, litteraux: boolean): Lien[] {
@@ -73,15 +79,18 @@ function liens(markdown: string, litteraux: boolean): Lien[] {
 }
 
 /**
- * Chaque lien du texte, dans l'ordre, avec l'adresse où il mène et le texte qu'il montre : ceux
- * qu'écrit `[texte](adresse)` ou `<adresse>`. Les liens littéraux de GFM n'y sont pas
- * ({@link liensLitteraux}).
+ * Chaque lien que l'écran montre, dans l'ordre, avec l'adresse où il mène et le texte qu'il montre :
+ * ceux qu'écrit `[texte](adresse)` ou `<adresse>`. Les liens littéraux de GFM n'y sont pas
+ * ({@link liensLitteraux}) : l'interface les montre en texte (#367, point 1).
  */
 export function liensDe(markdown: string): Lien[] {
   return liens(markdown, false);
 }
 
-/** Les liens littéraux de GFM d'un texte : des adresses écrites en clair, qui se montrent elles-mêmes. */
+/**
+ * Les liens littéraux de GFM d'un texte : des adresses écrites en clair, que l'interface montre en
+ * texte dans le résultat d'un outil (#367, point 1), et en lien dans la réponse du modèle.
+ */
 export function liensLitteraux(markdown: string): Lien[] {
   return liens(markdown, true);
 }

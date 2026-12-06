@@ -22,9 +22,13 @@ import { entreGuillemets, surUneLigne } from "../documents/pdf-text";
  *
  * NE SONT PAS ÉCHAPPÉS, ET C'EST VOULU : `*`, `_` et `~` (italique, gras, barré : rien ne s'ouvre ni
  * ne se charge, et `_` est partout dans les noms de fichiers et les adresses que le modèle réutilise),
- * les parenthèses (sans crochet, elles ne font pas de lien), `!` (sans crochet, pas d'image). Une
- * adresse nue écrite par le tiers (`www.…`, `https://…`, `nom@domaine`) devient un lien par GFM : le
- * texte de ce lien est l'adresse elle-même, il ne trompe pas sur où il mène.
+ * les parenthèses (sans crochet, elles ne font pas de lien), `!` (sans crochet, pas d'image).
+ *
+ * UNE ADRESSE NUE (`www.…`, `https://…`, `nom@domaine`) n'est pas échappée : GFM en fait un lien
+ * après avoir retiré les barres obliques et décodé les entités, et aucun échappement ne l'en
+ * empêcherait sans changer le texte. C'est l'interface qui n'en fait pas de lien dans le résultat
+ * d'un outil (#367, point 1, `toolResultRemarkPlugins` dans `app/src/lib/markdown.tsx`) : n'y restent
+ * liens que ceux écrits avec leurs crochets ou leurs chevrons ({@link markdownAutolink}).
  */
 
 /** Les caractères qui ouvrent quelque chose dans une ligne de Markdown (voir plus haut). */
@@ -91,18 +95,65 @@ export function markdownLine(text: string): string {
  * Un nom écrit par un tiers, cité entre guillemets (`entreGuillemets`, #335), au milieu d'une ligne
  * de Markdown (#346, #358) : le nom d'un expéditeur, d'un destinataire, d'un organisateur.
  *
- * `entreGuillemets` échappe déjà `"` et `\` d'une barre oblique inverse, comme une chaîne d'en-tête
- * de courriel : chaque `\` du nom y est doublé. Il reste à échapper le reste de
- * {@link markdownLinkText}, SANS redoubler les `\` : chaque barre oblique du résultat est appariée,
- * pour le modèle comme pour le Markdown. Dans l'autre ordre, la barre oblique posée devant un `[`
- * serait doublée par `entreGuillemets`, et le `[` qui suit ouvrirait un lien.
+ * L'ÉCRAN MONTRE LA CITATION DE #335, TELLE QUELLE (#367, point 2). `entreGuillemets` échappe `"` et
+ * `\` d'une barre oblique inverse : `Jean "JJ"` y devient `"Jean \"JJ\""`. Or le Markdown consomme
+ * une barre oblique devant un signe de ponctuation : sans plus, l'écran montrait `"Jean "JJ""`. Un
+ * nom comme `chef@ministere.test" <chef@ministere.test> "` y semblait alors suivi d'une adresse, hors
+ * de ses guillemets. Chaque `\` et chaque `"` de l'INTÉRIEUR de la citation reçoit donc une barre
+ * oblique, comme `[ ] ` < &` ({@link markdownLinkText}) : à l'écran, la citation revient entière,
+ * ses barres obliques comprises.
  *
- * Le modèle lit la citation de #335, plus les barres obliques devant `[ ] ` < &`. À l'écran, le
- * Markdown consomme les barres obliques : le nom s'affiche entre guillemets tel que le tiers l'a
- * écrit, un `"` du nom compris, sans sa barre oblique.
+ * Le modèle lit la citation écrite en Markdown : `"Jean \\\"JJ\\\""`. Chaque `"` du nom y est précédé
+ * de trois barres obliques, un nombre impair : il ne ferme pas la citation. Le dernier `"`, celui
+ * qu'ajoute `entreGuillemets`, ne reçoit rien, et il est précédé d'un nombre pair de barres
+ * obliques : c'est lui qui la ferme, pour le modèle comme à l'écran. Un nom sans `"` ni `\` ne change
+ * pas (`"Bob Martin"`).
+ *
+ * L'ordre compte : échappé avant la citation, la barre oblique posée devant un `[` serait doublée par
+ * `entreGuillemets`, et le `[` qui suit ouvrirait un lien.
  */
 export function citationMarkdown(nom: string): string {
-  return entreGuillemets(nom).replace(/[[\]`<&]/g, "\\$&");
+  const citation = entreGuillemets(nom);
+  return `"${citation.slice(1, -1).replace(/[\\"[\]`<&]/g, "\\$&")}"`;
+}
+
+/**
+ * Une barre oblique que {@link markdownText} ou {@link markdownLine} posent, telle que le modèle peut
+ * la recopier : devant `[ ] ` < &`, où qu'elle soit ; devant un marqueur de bloc
+ * (`# > + - * = _ ~ | :`) ou entre un nombre et `.` ou `)`, en tête de ligne ou après une espace
+ * seulement, là où le champ échappé commençait. Pas `\\` : voir {@link sansEchappementMarkdown}.
+ */
+const ECHAPPEMENT_RECOPIE =
+  /\\([[\]`<&])|(?<=^|\s)\\([#>+\-*=_~|:])|(?<=^|\s)(\d{1,9})\\([.)])/gm;
+
+/**
+ * Un texte que le modèle écrit dans un brouillon, sans les barres obliques qu'il a recopiées d'un
+ * champ échappé (#367, point 6). Le modèle lit `\# Budget \[v2\] R\&D`, et le recopie dans le sujet
+ * ou le corps d'un brouillon : mesuré, Graph et la messagerie recevaient les barres obliques, et la
+ * personne les aurait lues dans son brouillon. Le sujet et le corps d'un brouillon sont du texte
+ * brut, où elles ne servent à rien : celles que pose l'échappement sont retirées.
+ *
+ * CE QUI RESTE, POUR NE RIEN CASSER de ce que le modèle écrit lui-même :
+ *  - `\\`, qu'il écrit dans un chemin réseau (`\\serveur\partage`) : le réduire le casserait. Une
+ *    barre oblique écrite par un tiers, et recopiée, reste donc doublée ;
+ *  - un marqueur de bloc ou un `1\.` collé à ce qui précède : `C:\_archives` ou `v1\.git` sont des
+ *    chemins, pas un champ échappé recopié.
+ *
+ * Seulement pour un brouillon, que la personne relit dans sa messagerie avant de l'envoyer. Un envoi
+ * (`send_mail`) part tel que la carte de validation le montre, barres obliques comprises : la
+ * personne valide exactement ce qui part.
+ */
+export function sansEchappementMarkdown(texte: string): string {
+  return texte.replace(
+    ECHAPPEMENT_RECOPIE,
+    (
+      _tout,
+      dansLaLigne?: string,
+      marqueur?: string,
+      nombre?: string,
+      point?: string,
+    ) => dansLaLigne ?? marqueur ?? `${nombre}${point}`,
+  );
 }
 
 /**
@@ -138,4 +189,45 @@ export function markdownLinkDestination(address: unknown): string | null {
     (caractere) =>
       `%${(caractere.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(2, "0")}`,
   );
+}
+
+/**
+ * Un texte d'une ligne montré tel quel, dans une zone de code (`` `…` ``), où le Markdown ne lit rien :
+ * ni lien, ni image, ni HTML, ni entité, ni barre oblique, ni adresse nue (#367, point 5). Sert au
+ * JSON d'un enregistrement de Grist : échappé par {@link markdownText}, il porterait `\[` dans ses
+ * chaînes, une séquence que JSON ne connaît pas, et le modèle la recopierait dans ce qu'il écrit.
+ * Dans la zone, le modèle et l'écran lisent le même texte, caractère pour caractère.
+ *
+ * La zone s'ouvre et se ferme par plus d'accents graves qu'aucune suite du texte n'en porte : aucune
+ * ne la ferme avant la fin. Une espace la borde de chaque côté quand le texte commence ou finit par
+ * un accent grave, ou commence et finit par une espace : CommonMark en retire une de chaque côté. Le
+ * texte est sur une ligne : une fin de ligne y deviendrait une espace. Le nettoyage des caractères
+ * invisibles reste à l'appelant (`cleanText`) : une zone de code montre un forçage de direction comme
+ * le reste.
+ */
+export function markdownCode(texte: string): string {
+  const suites = texte.match(/`+/g) ?? [];
+  const cloture = "`".repeat(
+    Math.max(0, ...suites.map((suite) => suite.length)) + 1,
+  );
+  const bord =
+    texte.startsWith("`") ||
+    texte.endsWith("`") ||
+    (texte.startsWith(" ") && texte.endsWith(" "))
+      ? " "
+      : "";
+  return `${cloture}${bord}${texte}${bord}${cloture}`;
+}
+
+/**
+ * Une adresse qu'un connecteur montre seule, comme un lien entre `<…>` (`<https://…>`), ou null
+ * (#367, point 1). L'interface ne fait plus de lien d'une adresse nue dans le résultat d'un outil :
+ * elle ne peut pas y distinguer celle du connecteur de celle d'un tiers. Le connecteur écrit donc la
+ * sienne entre chevrons, que CommonMark lit comme un lien automatique. L'adresse passe d'abord par
+ * {@link markdownLinkDestination} : en https seulement, sans espace ni `<` ou `>` qui fermeraient
+ * les chevrons.
+ */
+export function markdownAutolink(address: unknown): string | null {
+  const destination = markdownLinkDestination(address);
+  return destination === null ? null : `<${destination}>`;
 }

@@ -20,10 +20,12 @@ import { appsPage } from "../edition";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
 import {
   citationMarkdown,
+  markdownAutolink,
   markdownLine,
   markdownLinkDestination,
   markdownLinkText,
   markdownText,
+  sansEchappementMarkdown,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
@@ -344,11 +346,17 @@ function addresses(
   const list = raw.map((entry) =>
     typeof entry === "string" ? entry.trim() : "",
   );
-  const wrong = list.find((entry) => !ADDRESS.test(entry));
-  if (wrong !== undefined) {
+  /*
+   * Le refus nomme la place de la valeur fautive, jamais la valeur (#367, point 4). Le modèle peut
+   * l'avoir recopiée d'un courriel ou d'une invitation : citée, elle portait au modèle et à l'écran,
+   * sans borne ni échappement, ce qu'un tiers y avait écrit (des lignes, du Markdown, une consigne).
+   * Le modèle a sa propre liste sous les yeux : la place lui suffit pour la corriger.
+   */
+  const wrong = list.findIndex((entry) => !ADDRESS.test(entry));
+  if (wrong !== -1) {
     return {
       ok: false,
-      message: `${field} holds something that is not an email address${wrong ? `: ${wrong}` : ""}.`,
+      message: `${field} holds something that is not an email address (entry ${wrong + 1} of ${list.length}). Give each address alone, as name@domain.`,
     };
   }
   /*
@@ -931,7 +939,12 @@ export async function callTool(
   }
 
   if (toolName === "create_draft") {
-    const body = typeof args.body === "string" ? args.body : null;
+    /*
+     * Le sujet et le corps, sans les barres obliques que le modèle a recopiées d'un champ échappé
+     * (#367, point 6) : un brouillon est du texte brut, relu par la personne dans Outlook.
+     */
+    const body =
+      typeof args.body === "string" ? sansEchappementMarkdown(args.body) : null;
     if (body === null) return failure("A draft needs a body.");
 
     if (args.replyToMessageId !== undefined && args.replyToMessageId !== null) {
@@ -951,8 +964,9 @@ export async function callTool(
       );
       if (!result.ok) return failure(result.message);
       const draft = await json<Message>(result.response);
+      const link = markdownAutolink(draft?.webLink);
       return {
-        text: `Reply draft saved in Drafts${draft?.webLink ? `: ${draft.webLink}` : ""}${draft?.id ? ` (id: ${draft.id})` : ""}. It has not been sent: the person reviews and sends it from Outlook.`,
+        text: `Reply draft saved in Drafts${link ? `: ${link}` : ""}${draft?.id ? ` (id: ${draft.id})` : ""}. It has not been sent: the person reviews and sends it from Outlook.`,
         isError: false,
         truncated: false,
         identifiers: {
@@ -979,7 +993,10 @@ export async function callTool(
     if (!to.ok) return failure(to.message);
     const cc = addresses(args.cc, "cc");
     if (!cc.ok) return failure(cc.message);
-    const subject = typeof args.subject === "string" ? args.subject : "";
+    const subject =
+      typeof args.subject === "string"
+        ? sansEchappementMarkdown(args.subject)
+        : "";
     const recipient = (address: string) => ({ emailAddress: { address } });
     const result = await graph(connection, "POST", "/me/messages", {
       body: {
@@ -991,8 +1008,9 @@ export async function callTool(
     });
     if (!result.ok) return failure(result.message);
     const draft = await json<Message>(result.response);
+    const link = markdownAutolink(draft?.webLink);
     return {
-      text: `Draft saved in Drafts${draft?.webLink ? `: ${draft.webLink}` : ""}${draft?.id ? ` (id: ${draft.id})` : ""}. It has not been sent: the person reviews and sends it from Outlook.`,
+      text: `Draft saved in Drafts${link ? `: ${link}` : ""}${draft?.id ? ` (id: ${draft.id})` : ""}. It has not been sent: the person reviews and sends it from Outlook.`,
       isError: false,
       truncated: false,
       identifiers: {
@@ -1153,8 +1171,9 @@ export async function callTool(
     });
     if (!result.ok) return failure(result.message);
     const event = await json<Event>(result.response);
+    const link = markdownAutolink(event?.webLink);
     return {
-      text: `Event created${event?.webLink ? `: ${event.webLink}` : ""}${event?.id ? ` (id: ${event.id})` : ""}.${people.list.length > 0 ? ` Outlook sent the invitation to ${people.list.length} ${people.list.length === 1 ? "person" : "people"}.` : ""}`,
+      text: `Event created${link ? `: ${link}` : ""}${event?.id ? ` (id: ${event.id})` : ""}.${people.list.length > 0 ? ` Outlook sent the invitation to ${people.list.length} ${people.list.length === 1 ? "person" : "people"}.` : ""}`,
       isError: false,
       truncated: false,
       identifiers: { eventId: event?.id ?? "", attendees: capped(people.list) },
@@ -1266,7 +1285,8 @@ export async function callTool(
     }
     const pdf = looksLikePdf(file.file.mimeType, name);
     if (!pdf && !isTextual(file.file.mimeType)) {
-      const link = markdownLinkDestination(file.webUrl);
+      // Entre `<…>` : l'interface ne fait pas de lien d'une adresse nue (#367, point 1).
+      const link = markdownAutolink(file.webUrl);
       // Le type, que Graph déduit du nom donné par qui a déposé le fichier : écrit comme le nom.
       const type = markdownText(cleanField(file.file.mimeType)) || "binary";
       return {
