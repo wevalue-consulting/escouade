@@ -12,7 +12,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { Streamdown } from "streamdown";
+import { defaultRehypePlugins, Streamdown } from "streamdown";
 import { ServerToolLine } from "../src/components/channels/chat-transcript";
 import { StepOutput } from "../src/components/channels/tool-activity";
 import { GalleryMarkdown } from "../src/components/gallery/markdown";
@@ -226,6 +226,26 @@ describe("une image écrite en Markdown ne se charge pas : elle s'affiche en tex
     expect(images(notre.container)).toEqual(AUCUNE_IMAGE);
     const apres = render(<ParDefaut>{IMAGES}</ParDefaut>);
     expect(apres.container.querySelectorAll("img").length).toBe(4);
+  });
+
+  test("une autre liste de même forme, dont le greffon n'a pas de nom, ne prend pas le traitement de la nôtre", () => {
+    // Streamdown retrouve un traitement par le nom de chaque greffon. Une fonction écrite dans un
+    // tableau n'a pas de nom : sans le sien, le nôtre aurait la même clé que celui-ci, et la liste
+    // affichée d'abord servirait les deux.
+    const { harden, ...avantHarden } = defaultRehypePlugins;
+    const autre = [...Object.values(avantHarden), () => () => {}, harden];
+    const premiere = render(
+      <Streamdown
+        components={markdownComponents}
+        plugins={markdownPlugins}
+        rehypePlugins={autre}
+      >
+        {IMAGES}
+      </Streamdown>,
+    );
+    expect(premiere.container.querySelectorAll("img").length).toBe(4);
+    const notre = render(<Reponse>{IMAGES}</Reponse>);
+    expect(images(notre.container)).toEqual(AUCUNE_IMAGE);
   });
 });
 

@@ -390,8 +390,9 @@ const { harden: streamdownHarden, ...streamdownAvantHarden } =
  * (`data:`, sans adresse) par son propre texte, en anglais. `harden` garde son rôle pour les liens.
  *
  * Nommé (`named`) : Streamdown garde un traitement par liste de greffons, retrouvé par le nom de
- * chacun (voir `named`). Sans nom, une liste qui ne diffère des réglages par défaut que par ce
- * greffon partagerait leur traitement, et les images reviendraient selon ce qui s'affiche d'abord.
+ * chacun (voir `named`). Sans nom, une autre liste de même forme, dont le greffon n'a pas de nom non
+ * plus, partagerait ce traitement : la première affichée servirait les deux, et les images
+ * reviendraient selon l'ordre d'affichage.
  */
 export const markdownRehypePlugins: NonNullable<
   StreamdownProps["rehypePlugins"]
