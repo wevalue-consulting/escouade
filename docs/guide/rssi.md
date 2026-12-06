@@ -43,6 +43,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 | Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts`. Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
 | Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
 | Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité, son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
+| Fichiers (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DRIVE_URL` et les deux `LASUITE_OIDC_*` requises (mêmes règles d'adresse que Docs) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Fichiers**). Puis, avec le compte de chaque personne, vers le fournisseur d'identité (jetons, révocation si écrite), l'API externe de Fichiers (`/external_api/v1.0`) et la route d'un fichier chez Fichiers (`/media/item/<id>/…`, l'adresse que Fichiers donne pour ce fichier, vérifiée avant l'appel) : le jeton ne part que là. Un dépôt envoie le contenu au stockage objet de Fichiers, à l'adresse pré-signée que Fichiers rend, **sans** le jeton, et seulement si elle est sur `LASUITE_DRIVE_STORAGE_URL` (même origine, chemin du seau) ; sans cette variable, le dépôt est fermé. Aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#fichiers-la-suite-numérique--le-compte-de-chaque-personne). |
 | Grist (composition `docker/grist/`, application Grist d'Escouade) | **Fermé par défaut côté Escouade.** L'application Grist n'appelle Grist que quand l'exploitant écrit `LASUITE_GRIST_URL`, `LASUITE_GRIST_API_KEY` et `LASUITE_GRIST_ORG` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec la clé du compte de service, vers l'API de Grist à cette adresse (`/api`), et nulle part ailleurs : aucune redirection n'est suivie. Ce qui part : identifiants de documents, de tables et de colonnes, filtres, valeurs écrites. Le serveur Grist appelle le fournisseur d'identité de `GRIST_OIDC_IDP_ISSUER` (découverte, jetons, profil). `REQUEST`, webhooks, télémétrie, vérification automatique des versions, liste de widgets et passage à l'édition complète sont coupés en dur (`tests/grist-compose.test.ts`). **Limites** : rien ne filtre ses sorties sur le réseau (réseau Docker `grist`, où le serveur d'Escouade est le seul autre conteneur) ; le bouton « Vérifier maintenant » du panneau d'administration envoie l'identifiant de l'installation et sa version à Grist Labs. Les formules n'ont pas de réseau, tant que leur bac à sable tient. La copie des sauvegardes part du conteneur `sauvegarde`, vers le S3 de `SAUVEGARDE_S3_BUCKET` s'il est écrit : chiffrée par age si `SAUVEGARDE_AGE_DESTINATAIRES` l'est, en clair sinon. Voir [Grist](#grist). |
 | Messagerie de l'organisation (IMAP et SMTP) | **Fermée par défaut.** Ouverte seulement quand l'exploitant écrit `MESSAGERIE_IMAP_URL`, `MESSAGERIE_SMTP_URL` et `MESSAGERIE_DOMAINES` (chiffrement exigé : TLS, ou STARTTLS obligatoire ; le clair seulement pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec l'accès de la personne de la session, vers ces deux serveurs, et nulle part ailleurs. L'accès de chaque agent (identifiant et mot de passe) est dans le coffre du déploiement, chiffré par `KEY_ENCRYPTION_KEY`, posé par l'exploitant (`server/scripts/messagerie-acces.ts`, sur l'entrée standard), jamais montré au modèle ni écrit au registre. Chaque envoi est soumis à l'agent à chaque fois (carte fermée), et refusé avant la carte si un destinataire est hors de `MESSAGERIE_DOMAINES` ou si son adresse route ailleurs (`%`, `!`) ; un brouillon suit la même règle ; ni transfert, ni copie cachée, ni pièce jointe envoyée ; rien n'est déplacé vers la corbeille ni vers une boîte d'envoi, et aucun brouillon n'est déplacé. Une pièce jointe reçue, PDF ou texte, est lue dans le conteneur et ne part nulle part, OCR compris, même ouvert (voir [Les PDF joints](#les-pdf-joints)). Une routine ou une responsabilité lancée sans l'agent n'ouvre pas sa boîte. Le registre garde le dossier, l'uid, le Message-ID, le nom d'une pièce jointe lue et les destinataires, jamais un sujet, un texte ni le contenu d'une pièce jointe. Vérifié contre une messagerie de test par `server/tests/messagerie.integration.test.ts`. Voir la [configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne). |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. Ouvert, un courtier échappe aux garanties des connecteurs Microsoft 365 et Notion de cette page : il pourrait proposer Outlook avec envoi, ou Notion par un compte partagé. |
@@ -80,17 +81,17 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   (`refusal: "another_persons_account"`). Une connexion ne se termine que dans le navigateur qui l'a
   commencée (cookie lié à l'état) : un lien de consentement transmis à une autre personne ne range
   jamais son compte sous le nom de la première.
-- **Le compte rendu au retour d'un consentement (#74)** : pour Docs, Google Drive et Notion,
-  Escouade demande au fournisseur, avec le jeton d'accès que l'échange du code vient de rendre, à qui
-  est ce compte, et compare son adresse à celle de la personne d'Escouade (sans tenir compte de la
-  casse). Un autre compte, ou un fournisseur qui ne dit pas lequel, fait refuser la connexion : rien
+- **Le compte rendu au retour d'un consentement (#74)** : pour Docs, Fichiers (#76), Google Drive et
+  Notion, Escouade demande au fournisseur, avec le jeton d'accès que l'échange du code vient de
+  rendre, à qui est ce compte, et compare son adresse à celle de la personne d'Escouade (sans tenir
+  compte de la casse). Un autre compte, ou un fournisseur qui ne dit pas lequel, fait refuser la connexion : rien
   n'est rangé, le registre l'inscrit (`mcp.account_refused`, `reason: another_account` ou
   `account_unknown`, sans l'adresse de l'autre compte ni aucun jeton ; la page du registre le range
   parmi les refus), et la personne lit qu'une autre session est sans doute restée ouverte dans ce
-  navigateur. Cela ferme, pour ces trois connecteurs, le cas d'un poste partagé où la session
+  navigateur. Cela ferme, pour ces quatre connecteurs, le cas d'un poste partagé où la session
   d'Alice reste ouverte chez le fournisseur : le consentement de Bruno passait sans nouvelle
   connexion, et le jeton d'Alice était rangé sous son nom. Ce qui est lu, et rien de plus :
-  - **Docs** : `users/me/`, champ `email`.
+  - **Docs** et **Fichiers** : `users/me/`, champ `email`.
   - **Google Drive** : `about.get`, champ `user.emailAddress`, avec le scope que le connecteur a
     déjà (`drive.readonly`), sans suivre de redirection. Aucun scope ajouté (`openid`, `email`) : il
     obligerait chaque personne à consentir de nouveau.
@@ -112,9 +113,10 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     l'accès accordé reste inscrit dans le compte qui a consenti (chez Google, parmi les applications
     tierces) jusqu'à son expiration ou jusqu'à ce que ce compte le retire.
 - Aucun serveur ne peut être ajouté par adresse sur
-  `graph.microsoft.com`, sur `mcp.notion.com` ni sur l'hôte de `LASUITE_DOCS_URL`, même par
-  `MCP_ALLOWED_HOSTS` : ce serait un jeton commun, donc une intégration partagée. Ces garanties portent
-  sur les connecteurs `microsoft-365`, `notion` et `lasuite-docs` du catalogue, pas sur un courtier : Composio ou Arcade, si sa clé est posée, pourrait encore
+  `graph.microsoft.com`, sur `mcp.notion.com`, sur l'hôte de `LASUITE_DOCS_URL`, ni sur ceux de
+  `LASUITE_DRIVE_URL` et de `LASUITE_DRIVE_STORAGE_URL`, même par `MCP_ALLOWED_HOSTS` : ce serait un
+  jeton commun, donc une intégration partagée. Ces garanties portent sur les connecteurs
+  `microsoft-365`, `notion`, `lasuite-docs` et `lasuite-drive` du catalogue, pas sur un courtier : Composio ou Arcade, si sa clé est posée, pourrait encore
   proposer Outlook avec envoi, ou Notion par un compte partagé. C'est la décision d'un administrateur ;
   laissez `COMPOSIO_API_KEY` et `ARCADE_API_KEY` vides.
 - **Pas d'envoi de courriel** : le connecteur Microsoft 365 n'a aucun outil d'envoi et ne demande pas
@@ -145,6 +147,20 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   (`vendorRevocationRequested`) et, sinon, pourquoi (`revocationFailure`). Sans cette variable, le
   jeton est seulement effacé dans Escouade et reste valable chez le fournisseur jusqu'à son
   expiration. Une personne ne peut pas encore déconnecter Docs elle-même.
+- **Fichiers : une seule écriture, soumise à chaque fois** : le connecteur Fichiers cherche, lit et
+  dépose un fichier texte (`.md`, `.txt`, `.csv`, 1 Mo au plus) ; il n'a aucun outil pour modifier,
+  renommer, déplacer, partager ou supprimer un fichier. Chaque dépôt est soumis à la personne à chaque
+  fois, sur une carte qui montre le nom et le contenu ; dans un dossier, elle nomme aussi le dossier
+  et dit qui le voit, lus avec le jeton de la personne juste avant elle, et l'appel doit tenir en
+  entier sur la carte (`refusal: not_shown_whole` sinon). Un dossier illisible, ou où la personne ne
+  peut pas déposer, est refusé avant la carte (`refusal: before_approval_read`). Au premier niveau,
+  Fichiers crée le fichier en accès restreint. Le contenu part au stockage objet sans le jeton, à une
+  adresse pré-signée admise seulement sur `LASUITE_DRIVE_STORAGE_URL`, avec l'ACL `private` quand
+  Fichiers la signe ; une adresse ailleurs, ou une redirection, et rien ne part. La lecture du
+  contenu passe par la route d'un fichier chez Fichiers : son proxy doit faire vérifier le jeton par
+  l'API externe (`media_auth`), réglage de l'exploitant de Fichiers décrit dans la configuration ; le
+  jeton n'y va jamais au stockage objet. Un PDF est lu par le lecteur isolé, comme un PDF joint. Le
+  jeton Fichiers est révoqué chez le fournisseur d'identité dans les mêmes cas que celui de Docs.
 - **Lecture web après un contenu tiers** : une fois qu'une conversation a lu un courriel, une page ou
   un fichier reçu, toute action qui porte une adresse vers un site pas encore réellement lu dans
   cette conversation, ou une adresse qui porte plus de 64 caractères de chaîne de requête et de
@@ -640,7 +656,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
 - Chaque variable qui ouvre un flux du tableau ci-dessus : `OPENBOT_MODEL_CAPABILITIES_URL`,
   `OPENBOT_GENERATIVE_UI`, `OPENBOT_BROWSER_DICTATION`, `OPENBOT_WEB_RESEARCH_VENDORS`, `SEARXNG_URL`,
   `OPENBOT_EXPO_PUSH`, `VOICE_*`, `MICROSOFT_365_TENANT_ID` (à défaut `MICROSOFT_OAUTH_TENANT_ID`),
-  `LASUITE_DOCS_URL`, `LASUITE_OIDC_*` et `LASUITE_GRIST_*`. Pour `SEARXNG_URL`, la liste des
+  `LASUITE_DOCS_URL`, `LASUITE_DRIVE_URL`, `LASUITE_DRIVE_STORAGE_URL`, `LASUITE_OIDC_*` et
+  `LASUITE_GRIST_*`. Pour `SEARXNG_URL`, la liste des
   moteurs de l'instance (`settings.yml`) dit où partent les requêtes.
 - `OPENAI_BASE_URL` est écrite dès qu'une clé de modèle est posée : sans elle, la liste des modèles
   n'est plus demandée à `api.openai.com`, mais les conversations y partiraient.

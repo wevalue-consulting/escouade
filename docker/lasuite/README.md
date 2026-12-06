@@ -3,11 +3,13 @@ SPDX-License-Identifier: EUPL-1.2
 Copyright (c) 2026 WeValue Consulting
 -->
 
-# Pile de test La Suite : Docs et Keycloak
+# Pile de test La Suite : Docs, Fichiers et Keycloak
 
-Une instance Docs v6.1.1 (La Suite numérique) et son fournisseur d'identité Keycloak, sur votre
-machine, pour essayer le connecteur Docs d'Escouade de bout en bout : un collègue IA cherche, lit et
-crée un document, avec le compte de la personne, et chaque création passe par la carte de validation.
+Une instance Docs v6.1.1 et une instance Fichiers (Drive) v1.1.1 de La Suite numérique, derrière un
+même fournisseur d'identité Keycloak, sur votre machine, pour essayer les connecteurs Docs et
+Fichiers d'Escouade de bout en bout : un collègue IA cherche, lit et crée un document, ou lit et
+dépose un fichier, avec le compte de la personne, et chaque écriture passe par la carte de
+validation.
 
 Tout reste sur la machine (ports liés à `127.0.0.1`), sauf le téléchargement des images au premier
 démarrage. Tous les secrets de ce dossier sont des valeurs de test, à ne jamais réutiliser.
@@ -17,9 +19,12 @@ démarrage. Tous les secrets de ce dossier sont des valeurs de test, à ne jamai
 | Service | Adresse | Rôle |
 |---|---|---|
 | Docs (`frontend`) | http://localhost:8071 | L'interface de Docs et son API, dont l'API externe `/external_api/v1.0`. |
-| Keycloak | http://localhost:8083 | Le royaume `lasuite` : les personnes, le client `docs` et le client `escouade`. Console : `admin` / `admin`. |
+| Fichiers (`drive-nginx`) | http://localhost:8072 | L'interface de Fichiers, son API externe `/external_api/v1.0` et la route des fichiers `/media/`. |
+| MinIO | http://localhost:9002 | Le stockage objet, où Fichiers fait déposer le contenu des fichiers (seau `drive-media-storage`). |
+| Keycloak | http://localhost:8083 | Le royaume `lasuite` : les personnes, les clients `docs`, `drive` et `escouade`. Console : `admin` / `admin`. |
 | `backend`, `yhub`, `y-provider` | interne | Le serveur Django de Docs, le service de collaboration (contenu des documents) et la conversion (Markdown). |
-| `postgresql`, `redis`, `yhub-valkey`, `minio` | interne | Bases, caches et stockage des pièces jointes. |
+| `drive-backend`, `drive-celery`, `drive-frontend` | interne | Le serveur Django de Fichiers, ses tâches (analyse des fichiers déposés) et son interface. |
+| `postgresql`, `drive-postgresql`, `redis`, `yhub-valkey`, `minio` | interne | Bases, caches et stockage. |
 
 Deux personnes de test : `alice` et `bruno`, mot de passe `escouade`.
 
@@ -33,7 +38,7 @@ docker/lasuite/demarrer.sh
 ```
 
 Le script génère les deux clés de signature de Docs (`docker/lasuite/keys/`, ignoré par git), crée
-le seau MinIO et les schémas, démarre tout et attend que Docs réponde. Relancé, il garde les clés et
+les seaux MinIO et les schémas, démarre tout et attend que Docs et Fichiers répondent. Relancé, il garde les clés et
 les données. Pour tout effacer (documents, comptes, clés) :
 
 ```bash
@@ -42,6 +47,8 @@ docker/lasuite/demarrer.sh --effacer
 
 Puis ouvrez http://localhost:8071 et connectez-vous une fois en `alice` : **Docs ne crée pas le compte
 d'une personne depuis l'API externe**, seulement à sa première connexion. Créez un document ou deux.
+Faites de même dans Fichiers, http://localhost:8072 : connectez-vous une fois en `alice`, créez un
+dossier et déposez-y un fichier texte ou un PDF.
 
 ## Brancher Escouade
 
@@ -70,6 +77,25 @@ Le client `escouade` du royaume accepte les retours vers `http://localhost:3001`
    compte rendu de la réunion ». La création s'arrête sur une carte avec **Autoriser une fois** et
    **Refuser** seulement ; le document apparaît ensuite dans Docs, au nom d'Alice.
 
+### Fichiers
+
+En plus des variables de Docs ci-dessus (le fournisseur d'identité est le même) :
+
+```bash
+LASUITE_DRIVE_URL=http://localhost:8072
+LASUITE_DRIVE_STORAGE_URL=http://localhost:9002/drive-media-storage
+MCP_ALLOWED_HOSTS=localhost:8071,localhost:8072,localhost:8083,localhost:9002
+```
+
+1. **Administration → Plugins → Fichiers** : activer Fichiers, puis **Client OAuth** : le même client,
+   identifiant `escouade`, secret `escouade-test-secret`.
+2. **Votre compte → Connecter** Fichiers : Keycloak demande le consentement.
+3. **Donner des outils…** : les outils Fichiers à un collègue IA.
+4. Dans une conversation : « Cherche mes fichiers de cadrage », « Lis le PDF », « Dépose le compte
+   rendu dans le dossier Projet ». Le dépôt s'arrête sur une carte avec **Autoriser une fois** et
+   **Refuser** seulement, qui nomme le dossier et dit qui le voit ; le fichier apparaît ensuite dans
+   Fichiers, au nom d'Alice, après l'analyse factice (une seconde).
+
 ## Comment Docs est réglé ici
 
 `compose.yaml` part de l'exemple de Docs (`documentation/examples/compose`, MIT, © DINUM), servi en
@@ -90,10 +116,34 @@ http sur localhost au lieu de https :
 - MinIO : l'image `pgsty/silo`, la suite de MinIO que Docs recommande depuis que MinIO ne publie plus
   d'image ; sa commande est `silo`.
 
+## Comment Fichiers est réglé ici
+
+`compose.yaml` part de la configuration de production de Fichiers (`docker/files/production` de
+Drive v1.1.1, MIT, © DINUM), servie en http sur localhost :
+
+- `drive/escouade_test_settings.py` : la configuration de production de Fichiers, moins les exigences
+  https. À ne jamais utiliser ailleurs.
+- `drive/drive.conf` : le nginx de Fichiers. Deux ajouts : l'API externe est routée vers le backend,
+  et une demande de fichier qui porte un jeton (`Authorization: Bearer`) est vérifiée par l'API
+  externe (`/external_api/v1.0/items/media-auth/`) au lieu de l'API du navigateur. C'est le réglage
+  que l'exploitant d'une vraie instance doit faire pour qu'Escouade lise le contenu des fichiers
+  (voir [la configuration](../../docs/configuration.md#côté-fichiers)).
+- Serveur de ressources OIDC : comme Docs, introspection par Keycloak (client `drive`),
+  `OIDC_RS_AUDIENCE_CLAIM=client_id` et `OIDC_RS_ALLOWED_AUDIENCES=escouade`.
+- `EXTERNAL_API` : les actions par défaut, plus `search` (chercher dans toute l'arborescence) et
+  `media_auth` (lire le contenu). Le partage reste fermé.
+- Stockage : le serveur joint MinIO par `minio:9000` ; les adresses pré-signées de dépôt nomment
+  `localhost:9002` (`AWS_S3_DOMAIN_REPLACE`), l'hôte qu'Escouade épingle
+  (`LASUITE_DRIVE_STORAGE_URL`).
+- `MALWARE_DETECTION_DUMMY_SLEEP=1` : l'analyse antivirus factice de Fichiers déclare un fichier sain
+  après une seconde.
+
 ## Dépanner
 
 - Journal d'un service : `docker compose -f docker/lasuite/compose.yaml logs backend` (ou `keycloak`,
-  `yhub`, `frontend`).
+  `yhub`, `frontend`, `drive-backend`, `drive-nginx`).
+- Le collègue IA dit que Fichiers ne lui sert pas le contenu d'un fichier : la route de
+  `drive/drive.conf` ou l'action `media_auth` manque (une instance qui n'est pas celle de cette pile).
 - Le collègue IA répond que Docs n'accepte pas la connexion (401) : la personne ne s'est jamais
   connectée à Docs, ou son jeton a expiré : la reconnecter dans **Connexions → Docs**.
 - « Impossible de connecter ce compte » au retour de Keycloak : lire le journal de Keycloak

@@ -1155,7 +1155,96 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
   quelques heures, puis la personne reconnecte Docs ; une tâche programmée ne lit pas Docs en son
   absence.
 
-**À venir** : Fichiers (Drive de La Suite).
+## Brancher Fichiers (La Suite numérique)
+
+**Disponible en test.** Un collègue IA cherche, lit et dépose des fichiers dans l'instance Fichiers
+(le Drive de La Suite) de votre administration, avec le compte de la personne qui lui parle et ses
+droits. Comme Docs, Fichiers n'est pas branché par un serveur MCP : Escouade appelle directement
+l'API externe de Fichiers avec le jeton de la personne. Fichiers se branche sans Docs, ou à côté.
+
+**Ce qu'il faut.** Fichiers et Escouade derrière le même fournisseur d'identité (celui de Docs, s'il
+est branché), et l'accord de l'exploitant de l'instance Fichiers, qui ouvre son API externe à
+Escouade et règle son proxy pour qu'elle serve le contenu des fichiers.
+
+1. **Chez le fournisseur d'identité** : le client OIDC confidentiel d'Escouade, avec l'URI de
+   redirection `<OPENBOT_PUBLIC_URL>/api/plugins/oauth/callback`. Celui de Docs convient. Avec
+   Keycloak, les personnes doivent avoir le rôle `offline_access`.
+2. **Chez Fichiers** (v1.1.1 testée) : `OIDC_RESOURCE_SERVER_ENABLED=True`, l'introspection du
+   fournisseur, `OIDC_RS_ALLOWED_AUDIENCES=<identifiant du client d'Escouade>`, les actions `search`
+   et `media_auth` ajoutées à `EXTERNAL_API` (un dictionnaire Python : `True`, pas `true`), et, dans
+   le proxy nginx de Fichiers, une route qui fait vérifier par l'API externe une demande de fichier
+   portant un jeton. Le détail, avec la route à copier, est dans
+   [la configuration](../configuration.md#côté-fichiers).
+3. **Dans `.env`** d'Escouade, puis redémarrer :
+
+```bash
+LASUITE_DRIVE_URL=https://fichiers.ministere.fr
+# Le stockage objet de Fichiers et son seau, tels qu'ils paraissent dans ses adresses de dépôt.
+# Sans elle, le dépôt est fermé ; la lecture reste ouverte.
+LASUITE_DRIVE_STORAGE_URL=https://s3.ministere.fr/drive-media-storage
+# Les mêmes que pour Docs, s'il est branché :
+LASUITE_OIDC_AUTHORIZATION_URL=https://<fournisseur>/.../auth
+LASUITE_OIDC_TOKEN_URL=https://<fournisseur>/.../token
+LASUITE_OIDC_REVOCATION_URL=https://<fournisseur>/.../revoke
+```
+
+4. **Administration → Plugins → Fichiers** : activer Fichiers, coller l'identifiant et le secret du
+   client.
+5. Accorder les outils voulus aux collègues IA : sur la même page, **Donner des outils…**.
+
+Une pile de test (Docs, Fichiers et Keycloak sur votre machine) est dans
+[`docker/lasuite/`](../../docker/lasuite/README.md).
+
+**Les droits.** Le collègue IA ne voit que ce que la personne qui lui parle peut ouvrir dans
+Fichiers : c'est Fichiers qui décide, avec son jeton. Un collègue IA d'équipe publié prend le compte
+de la personne qui lui parle, avec son accord, jamais celui de son propriétaire. L'ajout par adresse
+est refusé sur l'hôte de `LASUITE_DRIVE_URL` et sur celui de `LASUITE_DRIVE_STORAGE_URL`.
+
+**Ce que la personne voit.** La première fois qu'un collègue IA a besoin de Fichiers, une carte lui
+propose de connecter son compte (ou **Connexions → Fichiers**), même si elle a déjà connecté Docs.
+Elle doit s'être déjà connectée une fois à Fichiers lui-même : Fichiers ne crée pas de compte depuis
+son API externe. À chaque dépôt, une carte lui montre le nom du fichier et son contenu et, dans un
+dossier, l'identifiant de ce dossier, son nom (« Folder title ») et qui le voit (« Folder access » :
+le nombre d'accès nommés, personnes ou équipes, et qui d'autre l'ouvre par son lien). Escouade lit ce
+dossier avec le compte de la personne juste avant la carte ; un dossier qui ne se lit pas, un fichier
+pris pour un dossier ou un dossier où elle ne peut pas déposer est refusé avant la carte
+(`mcp.call_rejected`, `refusal: before_approval_read`). La carte n'offre que **Autoriser une fois**
+et **Refuser**.
+
+**Ce que le collègue IA fait** : chercher des fichiers et des dossiers par leur nom (dans toute
+l'arborescence quand Fichiers ouvre l'action `search`, au premier niveau sinon, et il le dit),
+lister le premier niveau, lister un dossier, lire un fichier texte (texte, Markdown, CSV, JSON) ou un
+PDF, et déposer un fichier texte (`.md`, `.txt` ou `.csv`, 1 Mo au plus) au premier niveau ou dans un
+dossier. Un PDF est lu par le lecteur isolé d'Escouade, avec les mêmes limites qu'un PDF joint. Les
+autres fichiers (bureautique, images) sont décrits, pas lus.
+**Ce qu'il ne fait pas** : modifier, renommer, déplacer, partager ou supprimer un fichier ; ces outils
+n'existent pas. Chaque dépôt est soumis à la personne à chaque fois, quelles que soient ses règles ou
+celles de l'équipe. Au premier niveau, Fichiers crée le fichier en accès restreint : seule la personne
+l'ouvre, jusqu'à ce qu'elle le partage ; la carte coupe alors un texte au-delà de 2 000 caractères et
+masque ce qui ressemble à un mot de passe, une clé ou un jeton. Dans un dossier, il est aussitôt
+visible de ceux qui ont accès au dossier : l'appel doit tenir en entier sur la carte, sinon il est
+refusé avant elle. Le contenu part directement au stockage objet de Fichiers, à l'adresse
+pré-signée que Fichiers donne, sans le jeton de la personne, et seulement si cette adresse est sur
+`LASUITE_DRIVE_STORAGE_URL`. Le registre inscrit chaque appel avec les identifiants des fichiers,
+jamais leur contenu.
+
+**Limites connues.**
+
+- Lire le contenu d'un fichier demande les deux réglages de l'étape 2 chez Fichiers (`media_auth` et
+  la route du proxy). Sans eux, la recherche et les listes marchent, et le collègue IA dit, pour
+  chaque fichier, qu'il ne peut pas le lire et donne son lien.
+- Fichiers analyse un fichier déposé (antivirus) avant de le servir : tant que l'analyse dure, le
+  collègue IA dit que le fichier n'est pas encore lisible.
+- Un envoi au stockage objet qui échoue laisse chez Fichiers un élément inachevé, que Fichiers ne
+  liste pas.
+- Le nom et les accès du dossier sont lus juste avant la carte. Un dossier renommé ou partagé
+  autrement pendant que la carte attend fait refuser le dépôt au moment de la reprise ; le collègue
+  IA peut le proposer de nouveau.
+- Une personne ne peut pas encore déconnecter Fichiers elle-même : comme pour Docs, son jeton est
+  effacé quand un administrateur la retire d'Escouade ou retire le connecteur Fichiers, et révoqué
+  chez le fournisseur d'identité avec `LASUITE_OIDC_REVOCATION_URL`.
+- ProConnect n'a pas été essayé de bout en bout (seul Keycloak l'a été) ; ses limites sont celles
+  de Docs.
 
 ## Brancher Microsoft 365 et Notion
 

@@ -616,6 +616,46 @@ export const REGISTER: MutationEntry[] = [
     tests: ["server/tests/pdf-attachments.test.ts"],
     why: "#40, déni de service : chaque graphie d'un même uuid manquerait le cache, forcerait une relecture et chasserait les textes des autres.",
   },
+  {
+    id: "drive-upload-sent-off-storage",
+    kind: "call-made",
+    path: "server/src/plugins/lasuite.ts",
+    find: "if (url.origin !== storage.origin) return null;",
+    replace: "",
+    tests: [
+      "server/tests/lasuite-drive.test.ts",
+      "server/tests/lasuite-drive-config.test.ts",
+    ],
+    why: "#76 : le contenu d'un dépôt partirait vers toute adresse pré-signée que Fichiers rendrait, hors de LASUITE_DRIVE_STORAGE_URL.",
+  },
+  {
+    id: "drive-upload-carries-person-token",
+    kind: "call-made",
+    path: "server/src/plugins/lasuite-drive.ts",
+    find: '"content-type": uploadType(filename),',
+    replace:
+      '"content-type": uploadType(filename), authorization: "Bearer " + connection.token,',
+    tests: ["server/tests/lasuite-drive.test.ts"],
+    why: "#76 : le jeton de la personne partirait au stockage objet avec le contenu déposé, alors qu'il ne doit aller qu'à Fichiers.",
+  },
+  {
+    id: "drive-read-token-off-drive",
+    kind: "call-made",
+    path: "server/src/plugins/lasuite-drive.ts",
+    find: "if (url.origin !== driveOrigin) return null;",
+    replace: "",
+    tests: ["server/tests/lasuite-drive.test.ts"],
+    why: "#76 : read_file suivrait l'`url` d'un fichier hors de Fichiers, avec le jeton de la personne.",
+  },
+  {
+    id: "drive-token-not-revoked",
+    kind: "call-made",
+    path: "server/src/plugins/plugin-store/context.ts",
+    find: 'if (input.serverId !== "lasuite-docs" && input.serverId !== "lasuite-drive")',
+    replace: 'if (input.serverId !== "lasuite-docs")',
+    tests: ["server/tests/lasuite-drive-revocation.integration.test.ts"],
+    why: "#76 : le jeton Fichiers d'une personne retirée resterait valable chez le fournisseur d'identité, sans révocation.",
+  },
 ];
 
 /** Where in `source` the entry's expression starts, or a sentence saying why it cannot be found. */

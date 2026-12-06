@@ -871,6 +871,25 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Une erreur que le fournisseur envoie dans le flux avant tout raisonnement suit le même chemin
     qu'avant. Arrivée après un raisonnement déjà affiché, elle termine le tour en erreur, sans
     nouvel essai.
+- **Fichiers (Drive de La Suite) avec le compte de chaque personne** (#76). Un nouveau connecteur,
+  **Fichiers**, servi dans le déploiement par l'API externe de Fichiers, derrière le fournisseur
+  d'identité de Docs : chercher, lister, lire un fichier texte ou un PDF (par le lecteur isolé), et
+  déposer un fichier texte (`.md`, `.txt`, `.csv`, 1 Mo au plus).
+  - **Fermé par défaut** : `LASUITE_DRIVE_URL` l'ouvre, avec les `LASUITE_OIDC_*` de Docs. Le dépôt
+    reste fermé sans `LASUITE_DRIVE_STORAGE_URL`, le stockage objet de Fichiers : le contenu déposé
+    n'est envoyé qu'à une adresse pré-signée de même origine et du même seau, sans le jeton de la
+    personne. Le jeton ne va qu'à l'API de Fichiers et à la route du fichier lu, que Fichiers donne
+    et qu'Escouade vérifie. Aucune redirection n'est suivie.
+  - **Chaque dépôt est soumis à la personne**, sur une carte fermée. Dans un dossier, la carte nomme
+    le dossier et dit qui le voit, lus avec son jeton juste avant, et l'appel doit tenir en entier
+    sur la carte ; un dossier où elle ne peut pas déposer est refusé avant. Ni partage, ni
+    modification, ni suppression.
+  - Le compte rendu au consentement est vérifié (`users/me/`), et le jeton est révoqué chez le
+    fournisseur d'identité dans les mêmes cas que celui de Docs.
+  - **Réglages chez Fichiers** : `search` et `media_auth` dans `EXTERNAL_API`, et une route de son
+    proxy nginx pour que le contenu d'un fichier se lise avec un jeton. Sans eux, la recherche se
+    limite au premier niveau et le contenu ne se lit pas ; le collègue IA le dit.
+  - La pile de test `docker/lasuite/` démarre aussi Fichiers v1.1.1, derrière le même Keycloak.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
