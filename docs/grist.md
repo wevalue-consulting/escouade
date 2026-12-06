@@ -8,7 +8,7 @@ personnes par OIDC, gVisor, une sauvegarde quotidienne et sa restauration. Toute
 la reprendre telle quelle ; ce qui est propre à une instance (adresses, secrets) va dans son `.env`.
 Ce que Grist garantit, et ce qu'il faut vérifier, est dans le [guide du RSSI](guide/rssi.md#grist).
 
-**État** : essai de bout en bout réussi le 4/12/2026 sur la VM de l'instance WeValue
+**État** : essai de bout en bout réussi le 4/12/2026 sur une VM Linux d'essai
 (`docker/grist/essai.sh`, résultat dans
 [#87](https://github.com/wevalue-consulting/escouade/issues/87)). La sauvegarde chiffrée et le proxy
 en conteneur ([#153](https://github.com/wevalue-consulting/escouade/issues/153)) sont venus après :
@@ -493,7 +493,7 @@ reste à décider.
 ## Pourquoi runc, et pas runsc
 
 La composition faisait d'abord tourner tout le conteneur de Grist sous `runsc`, en plus du bac à
-sable gVisor des formules. L'essai du 4/12/2026, sur la VM de l'instance WeValue (gVisor
+sable gVisor des formules. L'essai du 4/12/2026, sur une VM Linux d'essai (gVisor
 `release-20261130` installé comme runtime supplémentaire), l'a écarté :
 
 - le bac à sable des formules est un gVisor livré dans l'image de Grist : un fork de Grist Labs
@@ -520,7 +520,7 @@ apporte. Trois configurations restaient, comparées pour cette composition :
 
 | | **runc, gVisor de l'image** (retenue) | runc, `runsc` à jour dans le conteneur (écartée) | runsc, bac à sable pyodide |
 |---|---|---|---|
-| Une formule malveillante veut lire les autres documents et les secrets | Elle doit sortir de ce gVisor : un noyau applicatif en Go qui intercepte chaque appel système, sans réseau ni fichiers du conteneur, mais ancien et privé de ses couches privilégiées. | Elle doit sortir d'un gVisor à jour, puis de ses couches : Sentry et Gofer dans leurs propres espaces de noms, sous `nobody`, dans une racine vide. | Elle doit sortir de Pyodide dans V8 (WebAssembly ; le module `js` rend JavaScript joignable depuis Python) et des permissions de Deno (écriture retirée, lecture limitée au dossier d'import, pas de réseau). V8 et Deno sont ceux de l'image de Grist ; derrière eux, le même utilisateur `grist`. |
+| Une formule malveillante veut lire les autres documents et les secrets | Elle doit sortir de ce gVisor : un noyau applicatif en Go qui intercepte chaque appel système, sans réseau ni fichiers du conteneur, mais ancien et privé de ses couches privilégiées. | Elle doit sortir d'un gVisor à jour, puis de ses couches : le Sentry dans ses propres espaces de noms, sous `nobody`, dans une racine vide (avec `--directfs=false`) ; le Gofer dans ses propres espaces de noms, sous `grist`, enfermé dans l'arborescence qu'il sert. | Elle doit sortir de Pyodide dans V8 (WebAssembly ; le module `js` rend JavaScript joignable depuis Python) et des permissions de Deno (écriture retirée, lecture limitée au dossier d'import, pas de réseau). V8 et Deno sont ceux de l'image de Grist ; derrière eux, le même utilisateur `grist`. |
 | La même formule veut atteindre l'hôte | Puis l'isolement de Docker. | Puis l'isolement de Docker, affaibli : profils seccomp et AppArmor levés pour `runsc`. | Puis un gVisor à jour. |
 | Un défaut de Grist ou de Node est exploité | Isolement de Docker seul : espaces de noms, seccomp par défaut, capacités réduites, `no-new-privileges`. | Isolement de Docker affaibli : Node peut créer des espaces de noms utilisateur et y monter des systèmes de fichiers, ce que le profil par défaut lui refuse. | gVisor à jour. |
 | Coûts | gVisor de 2022, allégé. Node sans gVisor. | Une image dérivée de Grist, ou le `runsc` de l'hôte monté dans le conteneur, à suivre à chaque version ; un profil seccomp et un profil AppArmor sur mesure ; des scripts de Grist faits pour le fork. | Grist dit le lancement par Deno encore peu essayé dans certains environnements, dont le bureau (compatibilité, pas sécurité) ; `runsc` à installer sur chaque hôte. Ce n'est pas le bac à sable gVisor que demande la spec 05. |
@@ -559,20 +559,32 @@ pas ce qu'il coûte devant Node.
    [`run.py`](https://github.com/gristlabs/grist-core/blob/v1.7.23/sandbox/gvisor/run.py#L248-L256)).
    `runsc` n'a donc que les droits de Node : c'est le mode `--rootless`. Le mode en root demanderait
    de laisser Node en root avec `CAP_SYS_ADMIN` (variantes « Rootful » du test de gVisor, point 4).
-2. **Un `runsc` standard bâtit toujours ses couches.** Il démarre le bac à sable dans de nouveaux
-   espaces de noms (montage, PID, IPC, UTS, cgroup, réseau) ; sans root, sous `nobody` dans un
-   espace de noms utilisateur à lui. Puis il lui construit une racine vide par `mount` et `pivot_root`
-   ([`sandbox.go`](https://github.com/gvisor/gvisor/blob/3cfd83e7a058f35eeb18e39cdd9bf8395015d587/runsc/sandbox/sandbox.go#L1434-L1536),
-   [`chroot.go`](https://github.com/gvisor/gvisor/blob/3cfd83e7a058f35eeb18e39cdd9bf8395015d587/runsc/cmd/sentry/sentrycmd/chroot.go#L151-L197)).
-   Seul le drapeau `TESTONLY-unsafe-nonroot` saute ces étapes, et gVisor dit de ne jamais l'employer
-   ([`flags.go`](https://github.com/gvisor/gvisor/blob/3cfd83e7a058f35eeb18e39cdd9bf8395015d587/runsc/config/flags.go#L213)).
-   Le `-unprivileged` du fork de Grist, qui laisse Sentry et Gofer dans les espaces de noms du
-   conteneur ([correctif d'origine](https://github.com/gvisor/gvisor/issues/4371#issuecomment-700917549)),
-   n'est pas dans gVisor : [gvisor#4371](https://github.com/gvisor/gvisor/issues/4371) est ouverte
-   depuis 2020. En juillet 2026, un mainteneur s'y dit prêt à recevoir un mode qui fait « au mieux »
-   sans privilège, sous une autre forme
-   ([`--self-sandboxing-policy=BEST_EFFORT`](https://github.com/gvisor/gvisor/issues/4371#issuecomment-4938735817)).
-   Rien n'est fusionné.
+2. **Un `runsc` standard bâtit toujours ses couches.**
+   - **Le Sentry**, le noyau applicatif, démarre dans de nouveaux espaces de noms (montage, PID,
+     IPC, UTS, cgroup, réseau), sous `nobody` dans un espace de noms utilisateur à lui quand
+     `directfs` est coupé (voir plus bas). `runsc` lui construit une racine vide par `mount` et
+     `pivot_root`
+     ([`sandbox.go`](https://github.com/gvisor/gvisor/blob/3cfd83e7a058f35eeb18e39cdd9bf8395015d587/runsc/sandbox/sandbox.go#L1400-L1536),
+     [`chroot.go`](https://github.com/gvisor/gvisor/blob/3cfd83e7a058f35eeb18e39cdd9bf8395015d587/runsc/cmd/sentry/sentrycmd/chroot.go#L151-L197)).
+   - **Le Gofer**, qui sert les fichiers au Sentry, a aussi ses espaces de noms (montage, PID, IPC,
+     UTS, cgroup), mais pas d'espace de noms utilisateur à lui quand la spécification n'en déclare
+     pas, et `run.py` n'en déclare pas. Il reste root dans l'espace de noms utilisateur de `runsc`,
+     c'est-à-dire `grist` dans le conteneur. Il est enfermé par `chroot` dans l'arborescence qu'il
+     sert, pas dans une racine vide ; avec `run.py`, dont la racine est `/`, c'est celle du conteneur
+     ([`container.go`](https://github.com/gvisor/gvisor/blob/3cfd83e7a058f35eeb18e39cdd9bf8395015d587/runsc/container/container.go#L2059-L2094),
+     [`gofer.go`](https://github.com/gvisor/gvisor/blob/3cfd83e7a058f35eeb18e39cdd9bf8395015d587/runsc/cmd/gofer.go#L268-L271),
+     [`gofer_mount.go`](https://github.com/gvisor/gvisor/blob/3cfd83e7a058f35eeb18e39cdd9bf8395015d587/runsc/cmd/sandboxsetup/gofer_mount.go#L206-L216)).
+     C'est une lecture du code, sans essai.
+   - Seul le drapeau `TESTONLY-unsafe-nonroot` saute ces étapes, et gVisor dit de ne jamais
+     l'employer
+     ([`flags.go`](https://github.com/gvisor/gvisor/blob/3cfd83e7a058f35eeb18e39cdd9bf8395015d587/runsc/config/flags.go#L213)).
+   - Le `-unprivileged` du fork de Grist, qui laisse Sentry et Gofer dans les espaces de noms du
+     conteneur ([correctif d'origine](https://github.com/gvisor/gvisor/issues/4371#issuecomment-700917549)),
+     n'est pas dans gVisor : [gvisor#4371](https://github.com/gvisor/gvisor/issues/4371) est
+     ouverte depuis 2020. En juillet 2026, un mainteneur s'y dit prêt à recevoir un mode qui fait
+     « au mieux » sans privilège, sous une autre forme
+     ([`--self-sandboxing-policy=BEST_EFFORT`](https://github.com/gvisor/gvisor/issues/4371#issuecomment-4938735817)).
+     Rien n'est fusionné.
 3. **Les profils par défaut de Docker refusent ces appels.** Dans le profil seccomp
    ([`default.json`](https://github.com/moby/profiles/blob/9ee3204f0d0cfa19ca2c6a7b0fcf5a2b353954ae/seccomp/default.json#L1009-L1068)),
    `pivot_root` n'est jamais permis ; `unshare`, `setns`, `mount`, `umount2` et `clone` avec des
@@ -589,7 +601,7 @@ pas ce qu'il coûte devant Node.
    `SYS_CHROOT`, que notre composition retire. Le test vérifie que chaque capacité ajoutée, le
    cgroupfs, `--rootless` et `--ignore-cgroups` sont nécessaires ; il ne vérifie pas qu'un profil plus
    étroit que `unconfined` échouerait.
-5. **La configuration la plus étroite connue est celle de Dangerzone**, que ce test cite
+5. **La configuration la plus étroite trouvée est celle de Dangerzone**, que ce test cite
    ([billet de gVisor](https://gvisor.dev/blog/2024/09/23/safe-ride-into-the-dangerzone/)) :
    `runsc --rootless=true --network=none --ignore-cgroups --directfs=false`
    ([`entrypoint.py`](https://github.com/freedomofpress/dangerzone-image/blob/46e3c531be48632a13cc63d73d8b60b4b2407247/src/helpers/entrypoint.py#L211-L223)),
@@ -598,9 +610,12 @@ pas ce qu'il coûte devant Node.
    ([`container.py`](https://github.com/freedomofpress/dangerzone/blob/v0.11.1/dangerzone/isolation_provider/container.py#L27-L86)).
    Ce profil permet, sans capacité, `clone`, `unshare`, `mount`, `pivot_root`, `keyctl` et `ptrace`
    ([`seccomp.json`](https://github.com/containers/common/blob/d3283f8401eeeb21f3c59a425b5461f069e199a7/pkg/seccomp/seccomp.json)).
-   Dangerzone tourne sous Podman sur Linux, sous Docker Desktop ailleurs ; il ne règle pas AppArmor.
+   Depuis sa version 0.10.0, Dangerzone embarque Podman, qu'il fait tourner dans une machine
+   virtuelle Podman hors de Linux, et n'est plus compatible avec Docker Desktop
+   ([`CHANGELOG.md`](https://github.com/freedomofpress/dangerzone/blob/v0.11.1/CHANGELOG.md#0100---2025-12-02),
+   « Removed ») ; le billet de 2024 est antérieur. Il ne règle pas AppArmor.
 6. **Plateforme** : `systrap` par défaut. `ptrace`, la seule du fork, n'est plus prise en charge et
-   doit disparaître ([plateformes](https://gvisor.dev/docs/architecture_guide/platforms/)).
+   devrait disparaître à terme ([plateformes](https://gvisor.dev/docs/architecture_guide/platforms/)).
    Dangerzone demande que le profil seccomp permette `ptrace`, ce que celui de Docker fait à partir
    du noyau 4.8.
 
@@ -613,13 +628,26 @@ test de gVisor sans root ni Dangerzone ne les demandent.
 - `SYS_CHROOT` en plus des cinq capacités actuelles, comme Dangerzone ;
 - sur un hôte SELinux, l'étiquette `container_engine_t` ;
 - pour `runsc` : `--rootless --ignore-cgroups --directfs=false`, avec `--network none` que `run.py`
-  pose déjà. Avec `directfs`, actif par défaut, un `runsc` sans root exige un espace de noms
-  utilisateur dans la spécification, et `run.py` n'en déclare pas (`sandbox.go`, ligne 1466).
+  pose déjà. D'après le code, sans essai :
+  - `--rootless` relance d'abord `runsc` en root dans un nouvel espace de noms utilisateur et de
+    montage
+    ([`run.go`](https://github.com/gvisor/gvisor/blob/3cfd83e7a058f35eeb18e39cdd9bf8395015d587/runsc/cmd/run.go#L103-L110),
+    [`namespace.go`](https://github.com/gvisor/gvisor/blob/3cfd83e7a058f35eeb18e39cdd9bf8395015d587/runsc/specutils/namespace.go#L256-L286)) ;
+  - avec `directfs`, actif par défaut, le Sentry resterait alors dans cet espace de noms, avec les
+    capacités de `runsc` ; c'est `--directfs=false` qui le fait passer sous `nobody`, dans un espace
+    de noms utilisateur à lui
+    ([`sandbox.go`](https://github.com/gvisor/gvisor/blob/3cfd83e7a058f35eeb18e39cdd9bf8395015d587/runsc/sandbox/sandbox.go#L1436-L1505)).
+    Dangerzone le coupe aussi, pour un filtre seccomp plus strict.
+
+  La colonne « écartée » des tableaux suppose ce drapeau.
 
 **Ce que Node y perd.** Un filtre seccomp passe aux enfants d'un processus et reste après `execve`
 ([seccomp(2)](https://man7.org/linux/man-pages/man2/seccomp.2.html)). Docker en pose un pour tout le
 conteneur, et `runsc` est un enfant de Node : tout appel permis à `runsc` l'est à Node. Le profil
-AppArmor est lui aussi celui du conteneur.
+AppArmor est aussi, par défaut, celui du conteneur. Un profil sur mesure pourrait en principe
+réserver les montages à `runsc`, par une transition à son lancement ; c'est à établir, car
+`no-new-privileges` restreint ces transitions. La conclusion tient par seccomp seul, qui ne
+distingue pas les processus.
 
 - **Aujourd'hui**, Node tourne sous `grist`, sans capacité, et ne peut pas créer d'espace de noms.
 - **Avec la variante**, il le pourrait. Un processus qui crée un espace de noms utilisateur y
@@ -641,13 +669,13 @@ l'hôte avec Escouade quand les deux tournent sur la même machine.
 
 | | **gVisor de l'image** (retenue) | `runsc` standard et à jour (écartée) |
 |---|---|---|
-| Devant une formule | Un gVisor de mars 2022, plateforme `ptrace`, sans les couches qui demandent des privilèges : Sentry et Gofer dans les espaces de noms du conteneur. Une formule qui en sort a les droits de `grist` dans le conteneur. | Un gVisor à jour, plateforme `systrap`, avec ses couches : Sentry et Gofer dans leurs propres espaces de noms, sous `nobody`, dans une racine vide. Une formule doit sortir du gVisor, puis de ces couches. |
+| Devant une formule | Un gVisor de mars 2022, plateforme `ptrace`, sans les couches qui demandent des privilèges : Sentry et Gofer dans les espaces de noms du conteneur. Une formule qui en sort a les droits de `grist` dans le conteneur. | Un gVisor à jour, plateforme `systrap`, avec ses couches : le Sentry dans ses propres espaces de noms, sous `nobody`, dans une racine vide (avec `--directfs=false`) ; le Gofer dans ses propres espaces de noms, sous `grist`, enfermé dans l'arborescence qu'il sert. Une formule doit sortir du gVisor, puis de ces couches. |
 | Exposé côté Node et hôte | Isolement de Docker entier : profils seccomp et AppArmor par défaut, `cap_drop: ALL` et cinq capacités pour le démarrage, `no-new-privileges`, Node sous `grist` sans capacité. | Isolement de Docker affaibli pour tout le conteneur : Node peut créer des espaces de noms utilisateur, y monter des systèmes de fichiers et changer de racine ; `SYS_CHROOT` en plus. Une formule qui sortirait du gVisor et de ses couches trouverait la même marche affaiblie vers l'hôte. |
 | À maintenir | Rien de plus que Grist : le gVisor vient avec l'image et monte avec elle. Il ne suit pas les corrections de gVisor. | Une image dérivée de Grist, ou le `runsc` de l'hôte monté, à épingler et suivre à chaque version de Grist et de gVisor ; un profil seccomp sur mesure, à tenir au pas de celui de Docker ; AppArmor `unconfined` ou un profil sur mesure ; des scripts de Grist faits pour le fork (`GVISOR_FLAGS`, `run.py`, et le contrôle des processus de `NSandbox.ts`, écrit pour `ptrace`). Un montage que Grist ne décrit pas : le `Dockerfile` dit seulement qu'il « devrait » marcher. |
 | Essai | Réussi le 4/12/2026. | Aucun. |
 
-**Pourquoi écartée.** La variante mettrait un gVisor à jour et complet devant les formules, le
-risque premier. Pour cela, elle lève les protections des profils seccomp et AppArmor de Docker
+**Pourquoi écartée.** La variante mettrait un gVisor à jour, avec ses couches, devant les formules,
+le risque premier. Pour cela, elle lève les protections des profils seccomp et AppArmor de Docker
 contre la création d'espaces de noms et les montages, pour tout le conteneur, donc pour Node. Node
 est la partie de Grist exposée au réseau. La marche entre le conteneur et l'hôte est la dernière,
 pour une faille de Node comme pour une formule sortie du bac à sable : on ne l'abaisse pas pour
