@@ -462,8 +462,11 @@ pas proposée.
    collections du compte deviennent des outils, privées ou publiques ; les collections publiques
    d'autres comptes ne sont pas proposées.
 3. **Accorder les collections** : sur la même page, **Donner des outils…**, puis choisir pour chaque
-   collègue IA les collections qu'il peut consulter. Seul un administrateur accorde une collection :
-   le propriétaire d'un collègue IA ne le peut pas, car la recherche part avec la clé du déploiement.
+   collègue IA les collections qu'il peut consulter. Par défaut, seul un administrateur accorde une
+   collection : le propriétaire d'un collègue IA ne le peut pas, car la recherche part avec la clé du
+   déploiement. Laissez coupé « Les propriétaires de collègues IA peuvent le leur donner » sur cette
+   application : activé, chaque propriétaire pourrait donner n'importe quelle collection du compte à
+   ses collègues IA.
 4. **Une collection ajoutée dans Albert** n'apparaît qu'après une relecture des outils de
    l'application. Elle n'est accordée à personne.
 
