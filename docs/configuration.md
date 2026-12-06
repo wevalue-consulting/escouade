@@ -451,17 +451,22 @@ posé (`LASUITE_OIDC_REVOCATION_URL`) et l'API de Docs (`LASUITE_DOCS_URL` + `/e
 est une erreur, et le jeton ne part jamais vers une autre adresse. L'adresse enregistrée en base pour
 le connecteur est ignorée : chaque appel part vers celle de la configuration. Le navigateur de la
 personne va chez le fournisseur d'identité pour consentir (`LASUITE_OIDC_AUTHORIZATION_URL`).
-Escouade cesse de détenir le jeton Docs d'une personne dans deux cas : un administrateur retire la
-personne d'Escouade, ou retire le connecteur Docs (le jeton de chaque personne part alors). Une
-personne ne peut pas encore déconnecter Docs elle-même depuis Escouade. Dans ces deux cas, avec
+Escouade révoque le jeton Docs d'une personne dans deux cas : un administrateur retire la personne
+d'Escouade, ou retire le connecteur Docs (le jeton de chaque personne part alors). Une personne ne
+peut pas encore déconnecter Docs elle-même depuis Escouade. Ces deux cas ne sont pas les seuls où
+Escouade cesse de détenir un jeton : quand la personne connecte de nouveau Docs alors que sa
+connexion vaut encore, le nouveau jeton remplace l'ancien dans le coffre sans que l'ancien soit
+révoqué chez le fournisseur ; il y expire à sa date. Dans ces deux cas, avec
 `LASUITE_OIDC_REVOCATION_URL`, Escouade révoque d'abord le jeton de rafraîchissement chez le
 fournisseur d'identité (RFC 7009 : un `POST` avec le jeton, `token_type_hint=refresh_token` et le
 client d'Escouade, sans suivre de redirection ; seul un 200 vaut révocation), puis l'efface du coffre.
 Avec `offline_access`, cela met fin à la session hors ligne chez Keycloak. Un échec de révocation ne
 bloque pas le retrait : il est inscrit au registre (`mcp.account_disconnected`,
 `vendorRevocationRequested: false`, `revocationFailure` : `status_503`, `timeout`, `redirect`…), et
-le jeton reste valable chez le fournisseur jusqu'à son expiration. Sans la variable, rien ne part
-chez le fournisseur : le jeton est effacé dans Escouade et expire à sa date.
+le jeton reste valable chez le fournisseur jusqu'à son expiration. Les révocations partent l'une
+après l'autre, chacune attendue 10 secondes au plus : avec un fournisseur qui ne répond pas, retirer
+Docs pour N personnes peut prendre jusqu'à N × 10 secondes. Sans la variable, rien ne part chez le
+fournisseur : le jeton est effacé dans Escouade et expire à sa date.
 
 Aucun serveur ne peut être ajouté par adresse sur l'hôte de `LASUITE_DOCS_URL`, même nommé dans
 `MCP_ALLOWED_HOSTS` : ce serait un jeton commun, donc une intégration partagée. Ce refus est vérifié à

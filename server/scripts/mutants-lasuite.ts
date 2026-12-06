@@ -398,8 +398,8 @@ const MUTANTS: Mutant[] = [
   {
     name: "le registre dit révoqué quand le fournisseur a refusé",
     file: CONTEXT,
-    from: ": { vendorRevocationRequested: false, revocationFailure: revoked.failure };",
-    to: ": { vendorRevocationRequested: true };",
+    from: "      : {\n          vendorRevocationRequested: false,\n          revocationFailure: revoked.failure,\n        };",
+    to: "      : { vendorRevocationRequested: true };",
     suite: REVOCATION_SUITE,
   },
   {

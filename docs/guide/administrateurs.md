@@ -971,7 +971,10 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
 - Une personne ne peut pas encore déconnecter Docs elle-même. Son jeton est effacé quand un
   administrateur la retire d'Escouade ou retire le connecteur Docs ; avec
   `LASUITE_OIDC_REVOCATION_URL`, il est aussi révoqué chez le fournisseur d'identité, sinon il y
-  expire à sa date. Un échec de révocation est inscrit au registre.
+  expire à sa date. Un échec de révocation est inscrit au registre. Les révocations partent l'une
+  après l'autre, 10 secondes au plus chacune : si le fournisseur ne répond pas, retirer Docs pour N
+  personnes peut prendre jusqu'à N × 10 secondes. Une reconnexion par-dessus une connexion encore
+  valide remplace le jeton sans révoquer l'ancien.
 - ProConnect n'a pas été essayé de bout en bout (seul Keycloak l'a été). Sa connexion à Docs dure
   quelques heures, puis la personne reconnecte Docs ; une tâche programmée ne lit pas Docs en son
   absence.

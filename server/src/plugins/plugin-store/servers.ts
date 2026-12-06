@@ -1081,8 +1081,8 @@ export function serverMethods(context: StoreContext) {
       /*
        * Escouade (#75) : le client OAuth, lu AVANT d'être révoqué ci-dessous. La révocation des
        * jetons des personnes chez le fournisseur d'identité (Docs, plus bas) s'authentifie avec lui.
-       * Une lecture qui échoue laisse la révocation dire `unreadable` au registre ; le retrait
-       * continue.
+       * Une lecture qui échoue passe `null` : la révocation dit alors `no_client` au registre (le
+       * client n'a pas pu servir), et le retrait continue.
        */
       const clientForRevocation =
         serverId === "lasuite-docs"
