@@ -63,6 +63,16 @@ sauvegarde de la base juste avant de déployer : c'est le seul retour arrière. 
 précédente sans restaurer la sauvegarde ne marche pas, car l'ancienne image cherche la table sous
 son ancien nom.
 
+**Mise à jour des valeurs chiffrées, en deux temps (#357).** Les valeurs chiffrées par
+`KEY_ENCRYPTION_KEY` (coffre, configuration des fournisseurs SSO, mots de passe enregistrés,
+session d'organisation d'un Recorder) ont désormais deux formats. Le nouveau, la version 2, lie
+chaque valeur à sa ligne et à son champ ; l'image d'avant ne le lit pas. Cette version lit les deux
+formats et écrit encore l'ancien : revenir à l'image précédente est sûr, sans restaurer de
+sauvegarde. La version suivante écrira la version 2. À partir d'elle, on ne revient pas plus loin
+que cette version-ci sans restaurer une sauvegarde : faites-en une juste avant de la déployer, et
+déployez cette version-ci d'abord. Le détail, et ce qui reste ouvert entre-temps : guide du RSSI,
+[Les valeurs chiffrées et leur place](rssi.md#les-valeurs-chiffrées-et-leur-place).
+
 Prérequis : Docker, [Bun](https://bun.sh) 1.3 ou plus, PostgreSQL 16 ou plus avec l'extension
 pgvector.
 
