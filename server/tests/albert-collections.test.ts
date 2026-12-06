@@ -536,7 +536,7 @@ describe("la recherche dans la collection de l'outil", () => {
     expect(fake.searches().length).toBe(before);
   });
 
-  describe("un Albert qui sort de la collection demandée : rien n'en sort (défense en profondeur, #319)", () => {
+  describe("un Albert qui sort de la collection demandée : rien n'en sort (défense en profondeur, #319, #330)", () => {
     /** Deux collections du compte, la 1 et la 2, qui parlent toutes deux de télétravail. */
     const strayAlbert = () =>
       startFakeAlbert({
@@ -617,7 +617,7 @@ describe("la recherche dans la collection de l'outil", () => {
       }
     });
 
-    test("un document qu'Albert range dans une autre collection : son nom n'est pas repris", async () => {
+    test("un document qu'Albert range dans une autre collection : son passage est écarté avec son nom", async () => {
       const stray = strayAlbert();
       try {
         stray.strayOutside({ documentsIn: 2 });
@@ -627,16 +627,16 @@ describe("la recherche dans la collection de l'outil", () => {
           CONNECTION,
           stray.environment(),
         );
+        // La recherche dit le passage de la collection 1, la lecture de son document le range dans
+        // la 2 : sur le doute, ni le passage ni le nom ne sortent, et le registre n'inscrit rien.
         expect(result.isError).toBe(false);
         const body = JSON.parse(result.text);
-        // Le passage vient bien de la collection 1, que la recherche a dite ; le nom, lui, est
-        // celui d'un document qu'Albert range dans la collection 2 : il n'est pas repris.
-        expect(body.results).toHaveLength(1);
-        expect(body.results[0].passage).toContain("trois jours par semaine");
-        expect(body.results[0].collection_id).toBe(1);
-        expect(body.results[0].document).toBeUndefined();
+        expect(body.results).toEqual([]);
+        expect(result.text).not.toContain("trois jours par semaine");
         expect(result.text).not.toContain("Note 2026-14 télétravail.pdf");
-        // Le nom a bien été demandé, puis écarté.
+        expect(result.identifiers).toEqual({ collection: "1", documents: [] });
+        // Le passage a bien été rendu par la recherche, et son document demandé, puis écarté.
+        expect(stray.searches()).toHaveLength(1);
         expect(
           stray.requests.some((request) => request.path === "/v1/documents/11"),
         ).toBe(true);
@@ -644,6 +644,70 @@ describe("la recherche dans la collection de l'outil", () => {
         stray.stop();
       }
     });
+
+    test("un document qu'Albert ne laisse pas lire : son passage est écarté, et l'échec se dit comme un échec", async () => {
+      const stray = strayAlbert();
+      try {
+        stray.failOn({ documents: 429 });
+        const limited = await search(
+          "search_collection_1",
+          { query: QUERY },
+          CONNECTION,
+          stray.environment(),
+        );
+        // Pas « aucun passage » : la recherche en a trouvé un, que rien n'a pu confirmer. Un 429 se
+        // relance (pas définitif).
+        expect(limited.isError).toBe(true);
+        expect(limited.definitive).toBeUndefined();
+        expect(limited.text).toContain("could not be read");
+        expect(limited.text).toContain("(429)");
+        expect(limited.text).not.toContain("trois jours par semaine");
+        expect(limited.identifiers).toBeUndefined();
+
+        // Un document que la clé ne voit pas, alors que la recherche l'a dit de la collection : le
+        // même écart, et définitif.
+        stray.failOn({ documents: 404 });
+        const missing = await search(
+          "search_collection_1",
+          { query: QUERY },
+          CONNECTION,
+          stray.environment(),
+        );
+        expect(missing.isError).toBe(true);
+        expect(missing.definitive).toBe(true);
+        expect(missing.text).not.toContain("trois jours par semaine");
+        expect(stray.searches()).toHaveLength(2);
+      } finally {
+        stray.stop();
+      }
+    });
+  });
+
+  test("la recherche refusée en 403 alors que /v1/me accepte la clé : une erreur définitive", async () => {
+    // OpenGateRAG change en 403 tout échec de sa propre lecture de `/v1/me` : `/v1/me` et la
+    // collection répondent, puis la recherche est refusée (`failOn`, support/fake-albert.ts).
+    const refusing = startFakeAlbert({
+      collections: COLLECTIONS,
+      documents: [],
+    });
+    try {
+      refusing.failOn({ search: 403 });
+      const result = await search(
+        "search_collection_1",
+        { query: "télétravail" },
+        CONNECTION,
+        refusing.environment(),
+      );
+      // La recherche est bien partie : `/v1/me` et `/v1/collections/1` ont accepté la clé.
+      expect(refusing.searches()).toHaveLength(1);
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain(
+        "Albert refused this deployment's key (403).",
+      );
+      expect(result.definitive).toBe(true);
+    } finally {
+      refusing.stop();
+    }
   });
 
   test("la clé d'un autre compte ne voit pas les collections du déploiement", async () => {

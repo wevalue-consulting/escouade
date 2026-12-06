@@ -336,28 +336,6 @@ describe("DELETE /api/plugins/grants", () => {
   });
 });
 
-describe("POST /api/plugins/call", () => {
-  test.each([
-    ["a number ref", { ref: 123, agentId: "bot-1" }],
-    ["an object ref", { ref: {}, agentId: "bot-1" }],
-    ["a number agentId", { ref: "tool", agentId: 456 }],
-    ["a whitespace ref", { ref: "  ", agentId: "bot-1" }],
-  ])("refuses %s with 400 and never reaches the store", async (_n, body) => {
-    const calls = { grants: [] as unknown[], toolCalls: [] as unknown[] };
-    const response = await appWith(calls).request("http://openbot.test/call", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({
-      error: "A tool and a Bot are required.",
-    });
-    expect(calls.toolCalls).toEqual([]);
-  });
-});
-
 describe("POST /api/plugins/skills", () => {
   function skillsApp(calls: { installs: unknown[] }) {
     const store = {

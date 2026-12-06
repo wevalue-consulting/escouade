@@ -13,7 +13,7 @@ import {
   SignJWT,
 } from "jose";
 import { createApp } from "../src/app";
-import { createAuditStore } from "../src/audit";
+import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import { createAuth } from "../src/auth";
 import { createEntra, withEntraBearer } from "../src/auth/entra";
 import { createRoleRepository } from "../src/auth/guards";
@@ -499,6 +499,27 @@ async function storedRefreshToken(id: string) {
   };
 }
 
+/**
+ * One tool call from a person's run, after their app's request: the in-process door a run takes
+ * (`grantedTools`), on the store the app was built with. These calls used to go through
+ * `POST /api/plugins/call`, removed (#330); the token their app sent is held by person, whatever
+ * request brought it.
+ */
+async function personCall(who: { upn: string }) {
+  const actorId = await userId(who.upn);
+  if (!actorId) throw new Error(`${who.upn} was signed in by their app`);
+  const [tool] = (
+    await grantedTools({
+      store,
+      botId: BOT,
+      actorId,
+      initiator: PERSON_INITIATOR,
+    })
+  ).filter((granted) => granted.ref === `${SERVER}/whoami`);
+  if (!tool) throw new Error(`the Bot holds ${SERVER}/whoami`);
+  return String(await tool.execute({}));
+}
+
 /** One tool call from a routine: the in-process door a background run takes, with nobody watching. */
 async function backgroundCall(
   tokens: ReturnType<typeof createEntra>,
@@ -782,27 +803,13 @@ describe("an app calls OpenBot with a person's Entra token", () => {
   test("two people each reach the system as themselves, on the token their app sent", async () => {
     const aliceToken = await tokenToOpenBot(alice);
     const bobToken = await tokenToOpenBot(bob);
+    // Each app's request leaves the token it arrived on with the deployment.
+    expect((await api("/me", aliceToken)).status).toBe(200);
+    expect((await api("/me", bobToken)).status).toBe(200);
     const asked = entra.requests.length;
 
-    const forAlice = await api("/plugins/call", aliceToken, {
-      ref: `${SERVER}/whoami`,
-      agentId: BOT,
-      args: {},
-    });
-    const forBob = await api("/plugins/call", bobToken, {
-      ref: `${SERVER}/whoami`,
-      agentId: BOT,
-      args: {},
-    });
-
-    expect(forAlice.status).toBe(200);
-    expect(((await forAlice.json()) as { text: string }).text).toContain(
-      `You are ${alice.upn}.`,
-    );
-    expect(forBob.status).toBe(200);
-    expect(((await forBob.json()) as { text: string }).text).toContain(
-      `You are ${bob.upn}.`,
-    );
+    expect(await personCall(alice)).toContain(`You are ${alice.upn}.`);
+    expect(await personCall(bob)).toContain(`You are ${bob.upn}.`);
 
     // On behalf of each, with the token each one's app sent as the assertion.
     expect(entra.requests.slice(asked)).toEqual([
@@ -821,14 +828,8 @@ describe("an app calls OpenBot with a person's Entra token", () => {
 
   test("a second call reuses the person's token until it is close to expiring", async () => {
     const asked = entra.requests.length;
-    const response = await api("/plugins/call", await tokenToOpenBot(alice), {
-      ref: `${SERVER}/whoami`,
-      agentId: BOT,
-      args: {},
-    });
-    expect(((await response.json()) as { text: string }).text).toContain(
-      `You are ${alice.upn}.`,
-    );
+    expect((await api("/me", await tokenToOpenBot(alice))).status).toBe(200);
+    expect(await personCall(alice)).toContain(`You are ${alice.upn}.`);
     expect(entra.requests.length).toBe(asked);
   });
 });

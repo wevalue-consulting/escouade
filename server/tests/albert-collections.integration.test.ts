@@ -18,7 +18,7 @@ import {
 } from "../src/db/schema";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
 import { grantedTools } from "../src/plugins/tools";
-import { isMarkedUntrusted, UNTRUSTED_TAG } from "../src/untrusted-content";
+import { isMarkedUntrusted } from "../src/untrusted-content";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { ALBERT_KEY, startFakeAlbert } from "./support/fake-albert";
 
@@ -298,12 +298,14 @@ describe("un collègue IA ne cherche que dans les collections qui lui sont accor
     );
     expect(tool).toBeDefined();
     const read = (await tool?.execute({ query: question })) ?? "";
+    // Marqué comme un contenu extérieur, tel que `isMarkedUntrusted` reconnaît l'enveloppe, et sans
+    // en figer la forme : la balise et ses attributs restent à `untrusted-content.ts` (#229, #330).
+    // `isMarkedUntrusted` exige une enveloppe d'un seul tenant : le texte du magasin, qu'elle
+    // contient, est donc dedans, passage compris.
     expect(isMarkedUntrusted(read, "connector result")).toBe(true);
-    expect(read).toContain(`<${UNTRUSTED_TAG} source="connector result">`);
+    expect(read).not.toBe(fromStore.text);
     expect(read).toContain(fromStore.text);
-    expect(read.indexOf("trois jours par semaine")).toBeGreaterThan(
-      read.indexOf(`<${UNTRUSTED_TAG} `),
-    );
+    expect(fromStore.text).toContain("trois jours par semaine");
   });
 
   test("la collection 2, non accordée : refusée avant tout appel, rien n'est cherché chez Albert", async () => {

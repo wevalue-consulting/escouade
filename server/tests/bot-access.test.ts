@@ -358,7 +358,7 @@ describe("the computer surface, unauthenticated", () => {
   });
 });
 
-describe("calling a tool as a Bot", () => {
+describe("what a Bot holds, and no tool called as a Bot from outside a run", () => {
   function app(actorId: string) {
     const called: string[] = [];
     const store = {
@@ -384,7 +384,12 @@ describe("calling a tool as a Bot", () => {
     };
   }
 
-  test("lets the owner call a tool as their own Bot", async () => {
+  /*
+   * `POST /api/plugins/call` est retirée (#330) : rien ne l'appelait, et elle ouvrait les outils
+   * accordés à un collègue IA à toute personne qui peut l'utiliser, hors d'une conversation. Même
+   * son propriétaire n'y trouve plus rien, et rien n'atteint le magasin.
+   */
+  test("POST /api/plugins/call is gone, even for the owner, and nothing reaches the store", async () => {
     const { hono, called } = app("owner");
     const response = await hono.request("http://t/api/plugins/call", {
       method: "POST",
@@ -392,8 +397,8 @@ describe("calling a tool as a Bot", () => {
       body: JSON.stringify({ ref: "mcp__slack__post", agentId: "sales" }),
     });
 
-    expect(response.status).toBe(200);
-    expect(called).toEqual(["mcp__slack__post@sales"]);
+    expect(response.status).toBe(404);
+    expect(called).toEqual([]);
   });
 
   // What a Bot holds is a fact about that Bot, the same as its components. Left open, this says which
@@ -411,20 +416,6 @@ describe("calling a tool as a Bot", () => {
     const response = await hono.request("http://t/api/plugins/for/sales");
 
     expect(response.status).toBe(200);
-  });
-
-  test("refuses a tool call as somebody else's Bot, and does not call it", async () => {
-    const { hono, called } = app("stranger");
-    const response = await hono.request("http://t/api/plugins/call", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ref: "mcp__slack__post", agentId: "sales" }),
-    });
-
-    expect(response.status).toBe(404);
-    // The grant belongs to the Bot, so the vendor call would have gone out on the deployment's
-    // credential. Nothing may reach the vendor before the caller is checked.
-    expect(called).toEqual([]);
   });
 });
 

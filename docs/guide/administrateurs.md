@@ -489,11 +489,10 @@ pas proposée.
    ses collègues IA.
 
    **Le droit est celui du collègue IA, pas de la personne.** Accorder une collection à un collègue
-   IA la donne à lire à toute personne qui peut utiliser ce collègue IA : par ses conversations, et
-   par l'appel direct d'un de ses outils (`POST /api/plugins/call`), ouvert à qui peut utiliser ce
-   collègue IA. Escouade ne vérifie pas que la personne a elle-même le droit de lire ces documents.
-   C'est le même choix que pour [Grist](#brancher-grist). N'accordez donc une collection qu'à un
-   collègue IA dont chaque utilisateur peut lire tous les documents de la collection.
+   IA la donne à lire, par ses conversations, à toute personne qui peut utiliser ce collègue IA.
+   Escouade ne vérifie pas que la personne a elle-même le droit de lire ces documents. C'est le même
+   choix que pour [Grist](#brancher-grist). N'accordez donc une collection qu'à un collègue IA dont
+   chaque utilisateur peut lire tous les documents de la collection.
 4. **Une collection ajoutée dans Albert** n'apparaît qu'après une relecture des outils de
    l'application. Elle n'est accordée à personne.
 
@@ -511,6 +510,11 @@ ne passe pas par une carte de validation.
   chercherait alors dans toutes les collections que la clé voit, publiques comprises.
 - Chercher dans une collection d'un autre compte, même publique : Escouade vérifie auprès d'Albert,
   avant chaque recherche, que la collection est celle du compte du déploiement.
+- Recevoir un passage dont le document n'est pas confirmé dans la collection. Escouade lit chaque
+  document cité (`GET /v1/documents/{id}`) : un passage dont Albert range le document dans une autre
+  collection, ou dont le document ne se lit pas, n'est pas rendu, ni son nom. Si aucun passage ne
+  reste parce qu'une lecture a échoué, la recherche échoue et le dit, plutôt que de répondre
+  qu'aucun passage ne correspond.
 - Créer, modifier ou supprimer une collection ou un document : ces outils n'existent pas.
 
 **Ce qui part chez Albert.** La question, le nombre de passages voulus et l'identifiant de la
