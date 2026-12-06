@@ -244,8 +244,12 @@ describe("l'entrée Fichiers du catalogue", () => {
   });
 
   test("fermée sans configuration : rien n'est envoyé à Fichiers", () => {
-    expect(closedEntryRefusal(entry, {})).toContain(
-      "Nothing was sent to Drive.",
+    expect(closedEntryRefusal(entry, {})).toBe(
+      "Drive is not set up on this deployment: LASUITE_DRIVE_URL, LASUITE_OIDC_AUTHORIZATION_URL, LASUITE_OIDC_TOKEN_URL are not set. Nothing was sent to Drive.",
+    );
+    // Docs déjà branché : seule l'adresse de Fichiers manque, et seule elle est nommée.
+    expect(closedEntryRefusal(entry, IDENTITY)).toBe(
+      "Drive is not set up on this deployment: LASUITE_DRIVE_URL is not set. Nothing was sent to Drive.",
     );
     expect(oauthEndpointsFor(auth, {})).toBeNull();
     expect(resolveServerUrl("lasuite-drive", undefined, {})).toBeNull();

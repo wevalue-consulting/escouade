@@ -54,6 +54,7 @@ import {
 } from "./grist-config";
 // Escouade : la configuration La Suite du déploiement. `lasuite.ts` n'importe pas le catalogue.
 import {
+  LASUITE_DRIVE_VARIABLES,
   type LaSuiteConfiguration,
   type LaSuiteDriveConfiguration,
   laSuiteConfiguration,
@@ -463,10 +464,12 @@ export function laSuiteDriveSetupRefusal(
     parseMcpAllowedHosts(environment.MCP_ALLOWED_HOSTS),
   );
   if (read.ok) return null;
-  return (
-    read.refusal ??
-    "Drive is not set up on this deployment: LASUITE_DRIVE_URL, LASUITE_OIDC_AUTHORIZATION_URL and LASUITE_OIDC_TOKEN_URL are not set."
+  if (read.refusal) return read.refusal;
+  // Sans refus, `LASUITE_DRIVE_URL` manque : ne nommer qu'elle quand Docs a déjà posé le reste.
+  const missing = LASUITE_DRIVE_VARIABLES.filter(
+    (name) => (environment[name]?.trim() ?? "") === "",
   );
+  return `Drive is not set up on this deployment: ${missing.join(", ")} ${missing.length > 1 ? "are" : "is"} not set.`;
 }
 
 /**
