@@ -83,6 +83,18 @@ export type SignInServiceDependencies = {
   onResolved?: (request: SignInRequestRecord) => Promise<void>;
   /** How long a request stays open. */
   ttlMs?: number;
+  /**
+   * Where the usernames waiting on a verification code are held (see `createSignInService`). A
+   * fresh map by default; a test passes its own to see that nothing is left behind.
+   */
+  usernamesAwaitingCode?: Map<string, UsernameAwaitingCode>;
+};
+
+/** A username held in memory between the login a site took and the code it then asked for. */
+export type UsernameAwaitingCode = {
+  username: string;
+  until: Date;
+  timer: ReturnType<typeof setTimeout>;
 };
 
 const DEFAULT_TTL_MS = 15 * 60_000;
@@ -140,8 +152,12 @@ const METHOD_WORDS: Record<SignInMethod, string> = {
  * (`+` for a space).
  */
 function spellings(secret: string): string[] {
-  const form = new URLSearchParams({ v: secret }).toString().slice(2);
-  return [...new Set([secret, encodeURIComponent(secret), form])];
+  // Without its surrounding spaces too: a site may write the name as it took it, trimmed.
+  return [secret, secret.trim()].flatMap((value) => [
+    value,
+    encodeURIComponent(value),
+    new URLSearchParams({ v: value }).toString().slice(2),
+  ]);
 }
 
 /**
@@ -154,17 +170,25 @@ function spellings(secret: string): string[] {
  * Matched without regard to case: a site may lower-case an address, and an encoded character may be
  * written with lower-case hex digits (`%2b` for `%2B`). Hiding a little too much is a small cost;
  * showing a credential is not.
+ *
+ * The longest spelling goes first, whatever secret it comes from: a username that contains the code
+ * or the password (`user918273@x`) is hidden whole, not cut by the shorter one into a part that no
+ * longer matches.
  */
 export function scrub(text: string, secrets: (string | undefined)[]): string {
+  const all = [
+    ...new Set(
+      secrets.flatMap((secret) =>
+        secret ? spellings(secret).filter((value) => value.length >= 3) : [],
+      ),
+    ),
+  ].sort((a, b) => b.length - a.length);
   let out = text;
-  for (const secret of secrets) {
-    if (!secret || secret.length < 3) continue;
-    for (const spelling of spellings(secret))
-      out = out.replace(
-        new RegExp(spelling.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
-        "[hidden]",
-      );
-  }
+  for (const spelling of all)
+    out = out.replace(
+      new RegExp(spelling.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
+      "[hidden]",
+    );
   return out.slice(0, 500);
 }
 
@@ -175,14 +199,31 @@ export function createSignInService(deps: SignInServiceDependencies) {
     deps.passwordManagerEnabled ? deps.passwordManagerEnabled(owner) : true;
   /**
    * The username of a login the site took and that now waits on its code, by request, so the code
-   * step can hide it from the page it reaches too. Only in this process's memory, never stored, and
-   * gone once the code step ends or the request would have expired.
+   * step can hide it from the page it reaches too. Only in this process's memory, never stored.
+   * Forgotten when the code step ends (signed in, or back to the login form), when the request is
+   * cancelled, taken over or found expired, and at the latest when it expires: a timer per entry,
+   * which does not keep the process alive, removes it then even if nobody looks at the request again.
    */
-  const awaitingCode = new Map<string, { username: string; until: Date }>();
+  const awaitingCode =
+    deps.usernamesAwaitingCode ?? new Map<string, UsernameAwaitingCode>();
+  const forgetUsername = (id: string) => {
+    const entry = awaitingCode.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    awaitingCode.delete(id);
+  };
+  const holdUsername = (id: string, username: string, until: Date) => {
+    forgetUsername(id);
+    const timer = setTimeout(
+      () => forgetUsername(id),
+      Math.max(0, until.getTime() - Date.now()),
+    );
+    timer.unref?.();
+    awaitingCode.set(id, { username, until, timer });
+  };
   const usernameAwaitingCode = (id: string) => {
-    const now = new Date();
-    for (const [key, entry] of awaitingCode)
-      if (entry.until <= now) awaitingCode.delete(key);
+    const entry = awaitingCode.get(id);
+    if (entry && entry.until <= new Date()) forgetUsername(id);
     return awaitingCode.get(id)?.username;
   };
 
@@ -243,6 +284,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
             : `Nobody signed in to ${request.origin} before the request expired. Do not ask for the login another way.`,
         resolvedAt: new Date(),
       });
+      forgetUsername(id);
       if (expired) {
         await resolved(expired);
         return expired;
@@ -396,7 +438,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
       );
     }
     if (failure) {
-      if (back === "pending") awaitingCode.delete(id);
+      if (back === "pending") forgetUsername(id);
       const reopened = await store.transition(owner, id, ["filling"], {
         status: back,
         fillingUntil: null,
@@ -413,7 +455,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
       });
       throw new SignInRefusedError(failure, reopened ? 409 : 400);
     }
-    awaitingCode.delete(id);
+    forgetUsername(id);
     const page = result?.url ? scrub(result.url, secrets) : undefined;
     const done = await store.transition(owner, id, ["filling"], {
       status: "signed_in",
@@ -540,10 +582,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
           "The sign-in request changed while it was being entered.",
         );
       if (credential.username)
-        awaitingCode.set(id, {
-          username: credential.username,
-          until: waiting.expiresAt,
-        });
+        holdUsername(id, credential.username, waiting.expiresAt);
       await audit(
         "computer.sign_in_code_requested",
         actor,
@@ -764,6 +803,8 @@ export function createSignInService(deps: SignInServiceDependencies) {
         status: "taken_over",
         controlRequestId: state.request?.id ?? null,
       });
+      // The person types the code into the site themselves: no step of this service will see it.
+      if (next) forgetUsername(id);
       if (!next)
         throw new SignInRefusedError(
           "This sign-in request is no longer open.",
@@ -803,6 +844,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
         outcome: `The person chose not to sign in to ${current.origin}. Do not ask for the login another way.`,
         resolvedAt: new Date(),
       });
+      forgetUsername(id);
       if (!done)
         throw new SignInRefusedError(
           "This sign-in request is no longer open.",

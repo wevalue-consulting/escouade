@@ -91,14 +91,16 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   remplit, nom d'utilisateur compris : la page vue ensuite par le collègue IA dit que le champ est
   rempli, jamais avec quoi, et l'écran en direct le montre en points. Le résultat rendu au modèle
   (message d'erreur, adresse de la page atteinte) est nettoyé du nom d'utilisateur, du mot de passe et
-  du code, tels quels et encodés pour une adresse (`%40` pour `@`, `+` pour une espace), sans tenir
-  compte de la casse. Le registre ne les porte pas. **Reste hors d'atteinte** : le marquage est un
+  du code, tels quels, sans les espaces qui les entourent, et encodés pour une adresse (`%40` pour `@`,
+  `+` pour une espace), sans tenir compte de la casse. Le registre ne les porte pas. **Reste hors d'atteinte** : le marquage est un
   attribut posé dans la page, il disparaît quand elle se recharge ; une page neuve que le site
   préremplit avec le nom (une connexion en deux étapes, un nouveau formulaire après un échec) le
   montre au collègue IA, comme un site qui affiche le nom après la connexion (« Bonjour
   jean.dupont »). Au pas du code de vérification, le nom n'est gardé qu'en mémoire par l'instance du
-  serveur qui a reçu l'identifiant, jamais en base, jusqu'à l'échéance de la demande : si le code
-  arrive après un redémarrage ou sur une autre instance, seul le code est nettoyé à ce pas.
+  serveur qui a reçu l'identifiant, jamais en base. Il est oublié à la fin de ce pas (connexion
+  réussie, retour au formulaire), à l'annulation, à la reprise en main, et au plus tard à l'échéance
+  de la demande, même si personne ne la rouvre. Si le code arrive après un redémarrage ou sur une
+  autre instance, seul le code est nettoyé à ce pas.
 - **Comptes personnels (Microsoft 365, Notion, Docs)** : chaque appel part avec le jeton de la personne qui
   demande, jamais celui d'une autre. Un collègue IA d'équipe publié ne prête jamais le compte de son
   propriétaire : il prend celui de la personne qui lui parle, avec son accord. Un appel qui nommerait

@@ -36,6 +36,7 @@ import {
   createSignInService,
   scrub,
   signInToolResult,
+  type UsernameAwaitingCode,
 } from "../src/passwords/service";
 import { createMemoryPasswordStore } from "../src/passwords/store";
 import { originOf, type SignInRequestRecord } from "../src/passwords/types";
@@ -115,12 +116,14 @@ function setup(
     manager?: boolean;
     fill?: Partial<SignInFillResult>;
     code?: Partial<SignInCodeResult>[];
+    ttlMs?: number;
   } = {},
 ) {
   const store = createMemoryPasswordStore();
   const computer = fakeGateway(options.fill, options.code);
   const trail = audit();
   const resolved: SignInRequestRecord[] = [];
+  const held = new Map<string, UsernameAwaitingCode>();
   const service = createSignInService({
     store,
     gateway: computer.gateway,
@@ -128,8 +131,10 @@ function setup(
     auditStore: trail.store,
     passwordManagerEnabled: async () => options.manager ?? true,
     onResolved: async (request) => void resolved.push(request),
+    usernamesAwaitingCode: held,
+    ...(options.ttlMs ? { ttlMs: options.ttlMs } : {}),
   });
-  return { store, computer, trail, service, resolved };
+  return { store, computer, trail, service, resolved, held };
 }
 
 const actor = {
@@ -278,6 +283,12 @@ describe("the username, a secret from the model as much as the password", () => 
     expect(out).not.toContain("Dupont");
     expect(out.toLowerCase()).not.toContain("dupont");
     expect(out.match(/\[hidden\]/g)).toHaveLength(5);
+    // The longest first, whatever secret it comes from: a name that holds the code is hidden whole.
+    expect(
+      scrub("at /u/user918273@x.test", ["918273", "user918273@x.test"]),
+    ).toBe("at /u/[hidden]");
+    // And without the spaces a person typed around it, as a site may write it back.
+    expect(scrub("hello jean.d", ["  jean.d "])).toBe("hello [hidden]");
     // A value too short to be told apart from ordinary words is left alone, as before.
     expect(scrub("a-b", ["ab"])).toBe("a-b");
   });
@@ -333,6 +344,58 @@ describe("the username, a secret from the model as much as the password", () => 
     expectNoUsername(
       everything(failure, trail.rows, [...store.requests.values()]),
     );
+  });
+
+  test("is held in memory for the code step only, and forgotten however that step ends", async () => {
+    async function waitingOnCode(ttlMs?: number) {
+      const context = setup({
+        fill: { codeRequested: true, url: "https://example.com/mfa" },
+        ...(ttlMs ? { ttlMs } : {}),
+      });
+      const request = await context.service.request({
+        ownerUserId: "owner",
+        botId: "bot",
+        site: "example.com",
+        actor,
+      });
+      await context.service.submit("owner", request.id, actor, {
+        username: USERNAME,
+        password: PASSWORD,
+      });
+      expect([...context.held.values()].map((e) => e.username)).toEqual([
+        USERNAME,
+      ]);
+      return { ...context, id: request.id };
+    }
+
+    const signedIn = await waitingOnCode();
+    await signedIn.service.submitCode("owner", signedIn.id, actor, {
+      code: CODE,
+    });
+    expect(signedIn.held.size).toBe(0);
+
+    const cancelled = await waitingOnCode();
+    await cancelled.service.cancel("owner", cancelled.id, actor);
+    expect(cancelled.held.size).toBe(0);
+
+    const takenOver = await waitingOnCode();
+    await takenOver.service.takeOver("owner", takenOver.id, actor);
+    expect(takenOver.held.size).toBe(0);
+
+    // Found expired when read.
+    const expired = await waitingOnCode();
+    const row = expired.store.requests.get(expired.id);
+    if (!row) throw new Error("missing");
+    row.expiresAt = new Date(Date.now() - 1_000);
+    expect((await expired.service.get("owner", expired.id)).status).toBe(
+      "expired",
+    );
+    expect(expired.held.size).toBe(0);
+
+    // And past its expiry even when nobody reads the request or enters a code again.
+    const forgotten = await waitingOnCode(50);
+    await Bun.sleep(120);
+    expect(forgotten.held.size).toBe(0);
   });
 
   test("is still hidden at the code step, in its error and in the page it reaches", async () => {
