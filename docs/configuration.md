@@ -569,6 +569,7 @@ L'exploitant de l'instance Fichiers (v1.1.1 testée) pose dans l'environnement d
 | `OIDC_RS_AUDIENCE_CLAIM` | `client_id` avec Keycloak. |
 | `OIDC_RS_ALLOWED_AUDIENCES` | L'identifiant du client d'Escouade. Un jeton délivré à un autre client est refusé. |
 | `EXTERNAL_API` | Un dictionnaire **Python** (`True`, pas `true`) : `{"items": {"enabled": True, "actions": ["list", "retrieve", "children", "create", "upload_ended", "search", "media_auth"]}, "item_access": {"enabled": False, "actions": []}, "item_invitation": {"enabled": False, "actions": []}, "users": {"enabled": True, "actions": ["get_me"]}}`. `search` cherche dans toute l'arborescence (sans elle, la recherche se limite au premier niveau) ; `media_auth` sert le contenu des fichiers (voir la route ci-dessous) ; `create` et `upload_ended` servent au dépôt ; `get_me` à vérifier, au retour du consentement, que le compte est celui de la personne. |
+| `MEDIA_BASE_URL` | L'origine de `LASUITE_DRIVE_URL`, la même au caractère près (`https://fichiers.ministere.fr`). Fichiers en fait l'adresse du contenu de chaque fichier (`url`), et Escouade ne lit un contenu qu'à l'origine de `LASUITE_DRIVE_URL` : avec une autre origine, chaque lecture est refusée (« outside its own file route »). |
 | `AWS_S3_UPLOAD_ACL` | Laisser `private`, sa valeur par défaut : l'ACL est alors signée dans l'adresse de dépôt, et Escouade envoie `private`, jamais une autre. |
 
 Laisser `item_access` et `item_invitation` fermés : Escouade n'en a pas besoin, et ils ouvriraient le
