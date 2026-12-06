@@ -50,21 +50,23 @@ type Mutant = {
 };
 
 const MUTANTS: Mutant[] = [
-  // #115 : le sous-titre des anciens collègues IA.
+  // #115 : le sous-titre des anciens collègues IA. Escouade (#354) : depuis #121, les anciens noms
+  // sont une liste (OpenBot, Escouade, et ceux que le déploiement a notés), dont le nom du paquet est
+  // retiré ; les deux premiers mutants visent cette liste.
   {
     name: "l'ancien sous-titre « Powered by OpenBot » passe tel quel",
     group: "#115",
     file: PACKAGE,
-    from: "  if (productName === OPENBOT_HARNESS_NAME) return [];",
-    to: "  return [];",
+    from: "    ...new Set([OPENBOT_HARNESS_NAME, DEFAULT_PRODUCT_NAME, ...recordedNames]),",
+    to: "    ...new Set([DEFAULT_PRODUCT_NAME, ...recordedNames]),",
     suites: [TENANT],
   },
   {
-    name: "le paquet OpenBot a quand même des sous-titres à réécrire",
+    name: "le nom du paquet compte parmi ses anciens noms : le paquet OpenBot a des sous-titres à réécrire",
     group: "#115",
     file: PACKAGE,
-    from: "  if (productName === OPENBOT_HARNESS_NAME) return [];\n",
-    to: "",
+    from: "  ].filter((name) => name !== productName);",
+    to: "  ];",
     suites: [TENANT],
   },
   {
@@ -97,9 +99,9 @@ const MUTANTS: Mutant[] = [
     group: "#115",
     file: PACKAGE,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-    from: "    [`Powered by ${OPENBOT_HARNESS_NAME}`, `Powered by ${productName}`],",
+    from: "      [`Powered by ${name}`, `Powered by ${productName}`],",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-    to: "    [`Powered by ${OPENBOT_HARNESS_NAME}`, `Powered by Escouade`],",
+    to: "      [`Powered by ${name}`, `Powered by Escouade`],",
     suites: [TENANT],
   },
   {
@@ -216,11 +218,12 @@ const MUTANTS: Mutant[] = [
   {
     name: "le sous-titre d'un nouveau collègue IA reste en anglais",
     group: "#24",
-    file: "app/src/components/agents/new-bot-sheet.tsx",
+    // Escouade (#354) : la fiche le tient de `productSubtitle` depuis #121.
+    file: "app/src/lib/agents/subtitle.ts",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-    from: "    return t(`Fonctionne avec ${product}`, `Powered by ${product}`);",
+    from: "  return t(`Fonctionne avec ${PRODUCT}`, `Powered by ${PRODUCT}`);",
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-    to: "    return `Powered by ${product}`;",
+    to: "  return `Powered by ${PRODUCT}`;",
     suites: [APP_FRENCH],
   },
   {

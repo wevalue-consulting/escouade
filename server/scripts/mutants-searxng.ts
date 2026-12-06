@@ -20,9 +20,13 @@
  * Sans `TEST_DATABASE_URL`, les mutants que seules les suites d'intégration voient sont annoncés non
  * mesurés et le script sort en erreur.
  */
-import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  avecLeFichierMute,
+  lancerSuite,
+  verifierLesTextes,
+} from "./support/mutants";
 
 const ROOT = join(import.meta.dir, "..", "..");
 
@@ -510,14 +514,27 @@ const MUTANTS: Mutant[] = [
  * Lancée avec le Bun qui fait tourner ce script, sans shell : sous Windows, `cmd.exe` lirait le `|` d'un filtre
  * `-t` comme un tube.
  */
-function runSuite(suite: string, where: Where, only?: string): boolean {
-  const run = spawnSync(
-    process.execPath,
+async function runSuite(
+  suite: string,
+  where: Where,
+  only?: string,
+): Promise<boolean> {
+  // Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas.
+  const run = await lancerSuite(
     ["test", suite, ...(only ? ["-t", only] : [])],
-    { cwd: join(ROOT, where), encoding: "utf8" },
+    { cwd: join(ROOT, where) },
   );
-  return run.status === 0;
+  return run.ok;
 }
+
+// Escouade (#354) : chaque texte de chaque mutant, mesuré ou non, avant la première suite.
+verifierLesTextes(
+  MUTANTS.map((mutant) => ({
+    nom: mutant.name,
+    chemin: join(ROOT, mutant.file),
+    edits: mutant.edits,
+  })),
+);
 
 const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
 const measured = MUTANTS.filter(
@@ -530,7 +547,7 @@ for (const mutant of measured)
     mutant,
   );
 for (const [run, { suite, where, only }] of runs) {
-  if (!runSuite(suite, where ?? "server", only)) {
+  if (!(await runSuite(suite, where ?? "server", only))) {
     console.error(`${run} échoue sans mutant : rien à mesurer.`);
     process.exit(1);
   }
@@ -551,18 +568,10 @@ for (const mutant of measured) {
     }
     mutated = mutated.replace(from, () => to);
   }
-  const restore = () => writeFileSync(path, original);
-  process.once("SIGINT", restore);
-  try {
-    writeFileSync(path, mutated);
-    results.push({
-      name: mutant.name,
-      killed: !runSuite(mutant.suite, mutant.where ?? "server", mutant.only),
-    });
-  } finally {
-    restore();
-    process.removeListener("SIGINT", restore);
-  }
+  const passed = await avecLeFichierMute(path, original, mutated, () =>
+    runSuite(mutant.suite, mutant.where ?? "server", mutant.only),
+  );
+  results.push({ name: mutant.name, killed: !passed });
 }
 
 for (const { name, killed } of results) {

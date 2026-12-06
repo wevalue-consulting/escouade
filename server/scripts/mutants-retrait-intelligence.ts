@@ -18,9 +18,13 @@
  * Le test de sortie démarre le serveur complet et sa base : sans `TEST_DATABASE_URL`, ses mutants
  * sont annoncés non mesurés et le script sort en erreur.
  */
-import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  avecLeFichierMute,
+  lancerSuite,
+  verifierLesTextes,
+} from "./support/mutants";
 
 const ROOT = join(import.meta.dir, "..", "..");
 
@@ -272,19 +276,13 @@ const MUTANTS: Mutant[] = [
 ];
 
 /** Lancée avec le Bun qui fait tourner ce script, sans shell. */
-function runSuite(
+/** Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. */
+async function runSuite(
   suite: string,
   where: Where,
-): { passed: boolean; output: string } {
-  const run = spawnSync(process.execPath, ["test", suite], {
-    cwd: join(ROOT, where),
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return {
-    passed: run.status === 0,
-    output: `${run.stdout ?? ""}${run.stderr ?? ""}`,
-  };
+): Promise<{ passed: boolean; output: string }> {
+  const run = await lancerSuite(["test", suite], { cwd: join(ROOT, where) });
+  return { passed: run.ok, output: run.sortie };
 }
 
 /** Les cas qui ont échoué, et pour le test de sortie, les lignes qui nomment CopilotKit. */
@@ -304,6 +302,15 @@ function evidence(suite: string, output: string): string[] {
   return [...failed, ...hosts.map((line) => `> ${line}`)];
 }
 
+// Escouade (#354) : chaque texte de chaque mutant, mesuré ou non, avant la première suite.
+verifierLesTextes(
+  MUTANTS.map((mutant) => ({
+    nom: mutant.name,
+    chemin: join(ROOT, mutant.file),
+    edits: mutant.edits,
+  })),
+);
+
 const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
 const measured = MUTANTS.filter(
   (mutant) => database || !INTEGRATION_SUITES.has(mutant.suite),
@@ -312,7 +319,7 @@ const runs = new Map<string, Mutant>();
 for (const mutant of measured)
   runs.set(`${mutant.where ?? "server"} ${mutant.suite}`, mutant);
 for (const [run, { suite, where }] of runs) {
-  const reference = runSuite(suite, where ?? "server");
+  const reference = await runSuite(suite, where ?? "server");
   if (!reference.passed) {
     console.error(`${run} échoue sans mutant : rien à mesurer.`);
     console.error(reference.output.slice(-4000));
@@ -336,23 +343,17 @@ for (const mutant of measured) {
     }
     mutated = mutated.replace(from, () => to);
   }
-  const restore = () => writeFileSync(path, original);
-  process.once("SIGINT", restore);
-  try {
-    writeFileSync(path, mutated);
-    const run = runSuite(mutant.suite, mutant.where ?? "server");
-    results.push({
-      name: mutant.name,
-      killed: !run.passed,
-      evidence: evidence(mutant.suite, run.output),
-    });
-    console.log(
-      `${run.passed ? "SURVIT " : "tué    "} ${mutant.name} (${mutant.suite})`,
-    );
-  } finally {
-    restore();
-    process.removeListener("SIGINT", restore);
-  }
+  const run = await avecLeFichierMute(path, original, mutated, () =>
+    runSuite(mutant.suite, mutant.where ?? "server"),
+  );
+  results.push({
+    name: mutant.name,
+    killed: !run.passed,
+    evidence: evidence(mutant.suite, run.output),
+  });
+  console.log(
+    `${run.passed ? "SURVIT " : "tué    "} ${mutant.name} (${mutant.suite})`,
+  );
 }
 
 console.log("\n## Détail");

@@ -18,9 +18,13 @@
  * Même forme que `mutants-invitation.ts`. Une copie de travail aux fins de ligne CRLF (Windows,
  * `core.autocrlf`) est prise en compte : le texte à muter y est cherché avec les mêmes fins de ligne.
  */
-import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  avecLeFichierMute,
+  lancerSuite,
+  verifierLesTextes,
+} from "./support/mutants";
 
 const SERVER = join(import.meta.dir, "..");
 const APP = join(SERVER, "..", "app");
@@ -543,13 +547,22 @@ const MUTANTS: Mutant[] = [
   },
 ];
 
-function runSuite(suite: string, workspace?: "app"): boolean {
-  const run = spawnSync(process.execPath, ["test", suite], {
+/** Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. */
+async function runSuite(suite: string, workspace?: "app"): Promise<boolean> {
+  const run = await lancerSuite(["test", suite], {
     cwd: workspace === "app" ? APP : SERVER,
-    encoding: "utf8",
   });
-  return run.status === 0;
+  return run.ok;
 }
+
+// Escouade (#354) : chaque texte de chaque mutant, mesuré ou non, avant la première suite.
+verifierLesTextes(
+  MUTANTS.map((mutant) => ({
+    nom: mutant.name,
+    chemin: join(mutant.workspace === "app" ? APP : SERVER, mutant.file),
+    edits: [[mutant.from, mutant.to]],
+  })),
+);
 
 const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
 const measured = MUTANTS.filter(
@@ -564,7 +577,7 @@ const suites = new Map(
   ]),
 );
 for (const { suite, workspace } of suites.values()) {
-  if (!runSuite(suite, workspace)) {
+  if (!(await runSuite(suite, workspace))) {
     console.error(`${suite} échoue sans mutant : rien à mesurer.`);
     process.exit(1);
   }
@@ -584,18 +597,13 @@ for (const mutant of measured) {
     );
     process.exit(1);
   }
-  const restore = () => writeFileSync(path, original);
-  process.once("SIGINT", restore);
-  try {
-    writeFileSync(path, original.replace(from, to));
-    results.push({
-      name: mutant.name,
-      killed: !runSuite(mutant.suite, mutant.workspace),
-    });
-  } finally {
-    restore();
-    process.removeListener("SIGINT", restore);
-  }
+  const passed = await avecLeFichierMute(
+    path,
+    original,
+    original.replace(from, () => to),
+    () => runSuite(mutant.suite, mutant.workspace),
+  );
+  results.push({ name: mutant.name, killed: !passed });
 }
 
 for (const { name, killed } of results) {

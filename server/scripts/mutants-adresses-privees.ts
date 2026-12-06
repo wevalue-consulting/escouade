@@ -26,9 +26,13 @@
  * développement perdrait ses adresses privées, rien ne s'ouvrirait. Et le navigateur réel
  * (`agent-computer/tests/egress-private-browser.test.ts`), qui tourne dans la CI.
  */
-import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  avecLeFichierMute,
+  lancerSuite,
+  verifierLesTextes,
+} from "./support/mutants";
 
 const ROOT = join(import.meta.dir, "..", "..");
 
@@ -281,17 +285,26 @@ const MUTANTS: Mutant[] = [
   },
 ];
 
-function passes(suite: Suite): boolean {
-  const run = spawnSync(process.execPath, ["test", ...suite.files], {
+/** Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. */
+async function passes(suite: Suite): Promise<boolean> {
+  const run = await lancerSuite(["test", ...suite.files], {
     cwd: join(ROOT, suite.cwd),
-    encoding: "utf8",
   });
-  return run.status === 0;
+  return run.ok;
 }
+
+// Escouade (#354) : chaque texte de chaque mutant, mesuré ou non, avant la première suite.
+verifierLesTextes(
+  MUTANTS.map((mutant) => ({
+    nom: mutant.name,
+    chemin: join(ROOT, mutant.file),
+    edits: mutant.edits,
+  })),
+);
 
 const suites = [FILTER, POLICY, WIRING];
 for (const suite of suites) {
-  if (!passes(suite)) {
+  if (!(await passes(suite))) {
     console.error(
       `${suite.cwd}/${suite.files.join(", ")} échoue sans mutant : rien à mesurer.`,
     );
@@ -321,19 +334,11 @@ for (const [index, mutant] of MUTANTS.entries()) {
     console.error(`${number}. ${mutant.name} : le mutant ne change rien.`);
     process.exit(1);
   }
-  const restore = () => writeFileSync(path, original);
-  process.once("SIGINT", restore);
-  try {
-    writeFileSync(path, mutated);
-    results.push({
-      number,
-      name: mutant.name,
-      killed: mutant.suites.some((suite) => !passes(suite)),
-    });
-  } finally {
-    restore();
-    process.removeListener("SIGINT", restore);
-  }
+  const killed = await avecLeFichierMute(path, original, mutated, async () => {
+    for (const suite of mutant.suites) if (!(await passes(suite))) return true;
+    return false;
+  });
+  results.push({ number, name: mutant.name, killed });
   if (readFileSync(path, "utf8") !== original) {
     console.error(`${mutant.file} n'a pas été rendu tel quel.`);
     process.exit(1);

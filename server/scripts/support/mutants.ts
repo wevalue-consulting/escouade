@@ -14,6 +14,12 @@
  * `TEST_DATABASE_URL`, les mutants que seule une suite d'intégration voit sont annoncés non mesurés,
  * et le passage sort en erreur.
  *
+ * Escouade (#354) : les textes de TOUS les mutants, mesurés ou non, sont vérifiés avant la première
+ * suite ({@link verifierLesTextes}), et chaque suite a une borne ({@link lancerSuite}) : au-delà, elle
+ * est arrêtée avec son groupe et le mutant compte comme tué, affiché « tué (délai) ». Les bancs qui
+ * lancent leurs suites eux-mêmes passent par les mêmes fonctions (`mutants-lasuite.ts` et les autres) :
+ * `server/tests/bancs-mutants-structure.test.ts` le vérifie.
+ *
  * INTERROMPU, IL REND LE FICHIER ET S'ARRÊTE. Les suites tournent dans un processus à part, attendu
  * sans bloquer : sur SIGINT (Ctrl-C), SIGTERM (délai dépassé d'une session ou d'une CI) ou SIGHUP
  * (terminal fermé), le banc tue ce processus et son groupe, rend le fichier muté, et sort en erreur
@@ -30,6 +36,13 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  borneDuLancement,
+  type TexteAMuter,
+  textesQuiNeSAppliquentPas,
+} from "./banc";
+
+export type { TexteAMuter } from "./banc";
 
 export const ROOT = join(import.meta.dir, "..", "..", "..");
 
@@ -44,20 +57,20 @@ export type Mutant = {
   suites: string[];
 };
 
-const RUN_TIMEOUT_MS = 10 * 60 * 1000;
-
 const SIGNAUX = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 } as const;
 
 /** Ce qui est en cours : la suite qui tourne, et le fichier muté à rendre. */
 const enCours: { suite?: ChildProcess; rendre?: () => void } = {};
 
 function tuer(suite: ChildProcess | undefined): void {
-  if (!suite?.pid || suite.exitCode !== null) return;
+  if (!suite?.pid) return;
   try {
-    // Le groupe entier : la suite lancée en tête de son propre groupe (`detached`).
+    // Le groupe entier : la suite lancée en tête de son propre groupe (`detached`). Même quand la
+    // suite est déjà sortie (#354) : un petit-enfant qui garde ses sorties ouvertes retiendrait sinon
+    // la fin du lancement au-delà de sa borne.
     process.kill(-suite.pid, "SIGKILL");
   } catch {
-    suite.kill("SIGKILL");
+    if (suite.exitCode === null) suite.kill("SIGKILL");
   }
 }
 
@@ -73,52 +86,143 @@ function surSignal(signal: keyof typeof SIGNAUX): void {
 for (const signal of Object.keys(SIGNAUX) as (keyof typeof SIGNAUX)[])
   process.on(signal, () => surSignal(signal));
 
-/**
- * Lance les suites ; `failedTests` compte les tests nommés en échec, `ok` dit si la commande a
- * réussi, et `failedSuites` nomme les suites où un test a échoué (bun écrit le nom du fichier
- * avant ses tests).
- */
-export function runSuites(suites: string[]): Promise<{
+/** Ce qu'a donné une suite lancée par {@link lancerSuite}. */
+export type Lancement = {
+  /** Code de sortie 0, sans que la borne ait été atteinte. */
   ok: boolean;
-  failedTests: number;
-  failedSuites: string[];
-}> {
+  /** La suite a dépassé sa borne, et elle a été arrêtée avec son groupe. */
+  borneAtteinte: boolean;
+  /** Sa sortie standard et sa sortie d'erreur, mêlées dans l'ordre d'arrivée. */
+  sortie: string;
+};
+
+/** La durée de chaque suite quand elle a passé pour la première fois : sans mutant (voir plus bas). */
+const dureesSansMutant = new Map<string, number>();
+
+/**
+ * Escouade (#354) : lance `bun <args>` depuis `cwd`, avec une borne.
+ *
+ * La suite tourne en tête de son propre groupe (`detached`), attendue sans bloquer : un signal reçu
+ * par le banc l'arrête avec son groupe et rend le fichier muté (plus haut). Au-delà de sa borne
+ * (`borneDuLancement`, dans `banc.ts`), elle est arrêtée de même, petits-enfants compris, et le
+ * lancement revient avec `borneAtteinte` : le banc compte alors le mutant comme tué, et une suite qui
+ * dépasse sa borne sans mutant fait échouer le banc comme une suite rouge.
+ *
+ * La borne d'une suite se règle sur sa durée sans mutant : la première fois qu'une suite passe, c'est
+ * le passage sans mutant, que chaque banc fait avant le premier mutant.
+ */
+export function lancerSuite(
+  args: string[],
+  { cwd = ROOT }: { cwd?: string } = {},
+): Promise<Lancement> {
+  const cle = `${cwd}\0${args.join("\0")}`;
+  const borne = borneDuLancement(dureesSansMutant.get(cle));
+  const debut = Date.now();
   return new Promise((resolve) => {
-    const suite = spawn(process.execPath, ["test", ...suites], {
-      cwd: ROOT,
+    const suite = spawn(process.execPath, args, {
+      cwd,
       // En tête de son propre groupe : un Ctrl-C ne l'atteint pas, le banc l'arrête lui-même.
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
     enCours.suite = suite;
-    let output = "";
+    let sortie = "";
     suite.stdout?.on("data", (chunk) => {
-      output += chunk;
+      sortie += chunk;
     });
     suite.stderr?.on("data", (chunk) => {
-      output += chunk;
+      sortie += chunk;
     });
-    const delai = setTimeout(() => tuer(suite), RUN_TIMEOUT_MS);
+    let borneAtteinte = false;
+    const delai = setTimeout(() => {
+      borneAtteinte = true;
+      console.error(
+        `  borne de ${Math.round(borne / 1000)} s atteinte : bun ${args.join(" ")} arrêté avec son groupe.`,
+      );
+      tuer(suite);
+    }, borne);
     suite.on("close", (code) => {
       clearTimeout(delai);
       if (enCours.suite === suite) enCours.suite = undefined;
-      let failedTests = 0;
-      const failedSuites = new Set<string>();
-      let current: string | undefined;
-      for (const line of output.split("\n")) {
-        const header = suites.find((name) => line.trim() === `${name}:`);
-        if (header) current = header;
-        else if (
-          line.startsWith("(fail) ") &&
-          !line.startsWith("(fail) (unnamed)")
-        ) {
-          failedTests++;
-          if (current) failedSuites.add(current);
-        }
-      }
-      resolve({ ok: code === 0, failedTests, failedSuites: [...failedSuites] });
+      const ok = code === 0 && !borneAtteinte;
+      if (ok && !dureesSansMutant.has(cle))
+        dureesSansMutant.set(cle, Date.now() - debut);
+      resolve({ ok, borneAtteinte, sortie });
     });
   });
+}
+
+/**
+ * Lance les suites ; `failedTests` compte les tests nommés en échec, `ok` dit si la commande a
+ * réussi, et `failedSuites` nomme les suites où un test a échoué (bun écrit le nom du fichier
+ * avant ses tests).
+ */
+export async function runSuites(suites: string[]): Promise<{
+  ok: boolean;
+  failedTests: number;
+  failedSuites: string[];
+  borneAtteinte: boolean;
+}> {
+  const run = await lancerSuite(["test", ...suites]);
+  let failedTests = 0;
+  const failedSuites = new Set<string>();
+  let current: string | undefined;
+  for (const line of run.sortie.split("\n")) {
+    const header = suites.find((name) => line.trim() === `${name}:`);
+    if (header) current = header;
+    else if (
+      line.startsWith("(fail) ") &&
+      !line.startsWith("(fail) (unnamed)")
+    ) {
+      failedTests++;
+      if (current) failedSuites.add(current);
+    }
+  }
+  return {
+    ok: run.ok,
+    failedTests,
+    failedSuites: [...failedSuites],
+    borneAtteinte: run.borneAtteinte,
+  };
+}
+
+/**
+ * Escouade (#354) : écrit le fichier muté, fait `travail`, puis rend le fichier tel qu'il était, même
+ * si `travail` lève. Un signal reçu entre-temps le rend aussi, et arrête la suite (plus haut) : c'est
+ * ce qui remplace, dans les bancs qui lancent leurs suites eux-mêmes, leur ancien
+ * `process.once("SIGINT", restore)`, qui ne rendait la main qu'après la suite.
+ */
+export async function avecLeFichierMute<T>(
+  chemin: string,
+  original: string | Buffer,
+  mute: string,
+  travail: () => Promise<T>,
+): Promise<T> {
+  const rendre = () => writeFileSync(chemin, original);
+  // Posé avant d'écrire : un signal reçu dès l'écriture rend le fichier.
+  enCours.rendre = rendre;
+  try {
+    writeFileSync(chemin, mute);
+    return await travail();
+  } finally {
+    rendre();
+    enCours.rendre = undefined;
+  }
+}
+
+/**
+ * Escouade (#354) : chaque texte de chaque mutant, mesuré ou non, se trouve une fois exactement et
+ * change quelque chose ; sinon le banc s'arrête, avant toute suite, en nommant chaque mutant qui ne
+ * s'applique pas (`textesQuiNeSAppliquentPas`, dans `banc.ts`).
+ */
+export function verifierLesTextes(mutants: readonly TexteAMuter[]): void {
+  const problemes = textesQuiNeSAppliquentPas(mutants);
+  if (problemes.length === 0) return;
+  for (const probleme of problemes) console.error(probleme);
+  console.error(
+    `\n${problemes.length} mutant${problemes.length > 1 ? "s ne s'appliquent" : " ne s'applique"} pas : banc arrêté avant toute suite.`,
+  );
+  process.exit(1);
 }
 
 /**
@@ -150,17 +254,14 @@ export async function jouerLesMutants(
     }))
     .filter((mutant) => mutant.suites.length > 0);
 
-  // Chaque texte à muter, une fois exactement, avant de lancer quoi que ce soit.
-  for (const mutant of measured) {
-    const text = readFileSync(join(ROOT, mutant.file), "utf8");
-    const count = text.split(mutant.from).length - 1;
-    if (count !== 1) {
-      console.error(
-        `${mutant.n}. ${mutant.name} : le texte à muter apparaît ${count} fois dans ${mutant.file}.`,
-      );
-      process.exit(1);
-    }
-  }
+  // Chaque texte à muter, mesuré ou non, une fois exactement, avant de lancer quoi que ce soit.
+  verifierLesTextes(
+    chosen.map((mutant) => ({
+      nom: `${mutant.n}. ${mutant.name}`,
+      chemin: join(ROOT, mutant.file),
+      edits: [[mutant.from, mutant.to]],
+    })),
+  );
 
   // Les suites passent sans mutant : un mutant « tué » par une suite déjà rouge ne prouve rien.
   for (const suite of new Set(measured.flatMap((mutant) => mutant.suites))) {
@@ -175,27 +276,24 @@ export async function jouerLesMutants(
   for (const mutant of measured) {
     const path = join(ROOT, mutant.file);
     const original = readFileSync(path);
-    // Posé avant d'écrire : un signal reçu dès l'écriture rend le fichier.
-    enCours.rendre = () => writeFileSync(path, original);
-    try {
-      writeFileSync(
-        path,
-        original.toString("utf8").replace(mutant.from, mutant.to),
-      );
-      const run = await runSuites(mutant.suites);
-      const killed = run.failedTests > 0;
-      results.push({ killed });
-      // Au fil de l'eau : une série interrompue garde ce qu'elle a déjà mesuré.
-      const par = run.failedSuites.length
+    const run = await avecLeFichierMute(
+      path,
+      original,
+      original.toString("utf8").replace(mutant.from, () => mutant.to),
+      () => runSuites(mutant.suites),
+    );
+    // Escouade (#354) : une suite arrêtée à sa borne n'a pas laissé passer le mutant.
+    const killed = run.failedTests > 0 || run.borneAtteinte;
+    results.push({ killed });
+    // Au fil de l'eau : une série interrompue garde ce qu'elle a déjà mesuré.
+    const par = run.borneAtteinte
+      ? " (délai)"
+      : run.failedSuites.length
         ? ` (${run.failedTests} en échec : ${run.failedSuites.map((suite) => suite.split("/").at(-1)).join(", ")})`
         : "";
-      console.log(
-        `${killed ? "tué    " : "SURVIT "} ${String(mutant.n).padStart(2)}. [${mutant.group}] ${mutant.name}${killed ? par : ""}`,
-      );
-    } finally {
-      enCours.rendre();
-      enCours.rendre = undefined;
-    }
+    console.log(
+      `${killed ? "tué    " : "SURVIT "} ${String(mutant.n).padStart(2)}. [${mutant.group}] ${mutant.name}${killed ? par : ""}`,
+    );
     if (!readFileSync(path).equals(original)) {
       console.error(`${mutant.file} n'a pas été rendu tel quel.`);
       process.exit(1);

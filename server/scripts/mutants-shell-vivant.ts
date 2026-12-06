@@ -19,9 +19,13 @@
  * script sort en erreur si la suite échoue sans mutant, ou si un mutant survit. Il faut bash 4.4 ou
  * plus, comme le shell vivant lui-même.
  */
-import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  avecLeFichierMute,
+  lancerSuite,
+  verifierLesTextes,
+} from "./support/mutants";
 
 const ROOT = join(import.meta.dir, "..", "..");
 
@@ -141,15 +145,24 @@ const MUTANTS: Mutant[] = [
  * Lancée avec le Bun qui fait tourner ce script, sans shell : sous Windows, `cmd.exe` lirait le `|` d'un filtre
  * `-t` comme un tube.
  */
-function runSuite(): boolean {
-  const run = spawnSync(process.execPath, ["test", SUITE], {
+/** Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. */
+async function runSuite(): Promise<boolean> {
+  const run = await lancerSuite(["test", SUITE], {
     cwd: join(ROOT, "agent-computer"),
-    encoding: "utf8",
   });
-  return run.status === 0;
+  return run.ok;
 }
 
-if (!runSuite()) {
+// Escouade (#354) : chaque texte de chaque mutant avant la première suite.
+verifierLesTextes(
+  MUTANTS.map((mutant) => ({
+    nom: mutant.name,
+    chemin: join(ROOT, mutant.file),
+    edits: [[mutant.from, mutant.to]],
+  })),
+);
+
+if (!(await runSuite())) {
   console.error(`agent-computer ${SUITE} échoue sans mutant : rien à mesurer.`);
   process.exit(1);
 }
@@ -165,18 +178,13 @@ for (const mutant of MUTANTS) {
     );
     process.exit(1);
   }
-  const restore = () => writeFileSync(path, original);
-  process.once("SIGINT", restore);
-  try {
-    writeFileSync(
-      path,
-      original.replace(mutant.from, () => mutant.to),
-    );
-    results.push({ name: mutant.name, killed: !runSuite() });
-  } finally {
-    restore();
-    process.removeListener("SIGINT", restore);
-  }
+  const passed = await avecLeFichierMute(
+    path,
+    original,
+    original.replace(mutant.from, () => mutant.to),
+    runSuite,
+  );
+  results.push({ name: mutant.name, killed: !passed });
 }
 
 for (const { name, killed } of results) {

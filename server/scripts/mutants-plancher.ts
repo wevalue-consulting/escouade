@@ -20,9 +20,13 @@
  * pour les noms internes (sans politique connue, ils sont refusés), mais rouvrirait SearXNG à un
  * collègue IA sous « tout autoriser » s'il n'est pas lui-même un nom interne.
  */
-import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  avecLeFichierMute,
+  lancerSuite,
+  verifierLesTextes,
+} from "./support/mutants";
 
 const ROOT = join(import.meta.dir, "..", "..");
 
@@ -243,15 +247,22 @@ const MUTANTS: Mutant[] = [
   },
 ];
 
-function runSuite(): boolean {
-  const run = spawnSync(process.execPath, ["test", SUITE], {
-    cwd: join(ROOT, "server"),
-    encoding: "utf8",
-  });
-  return run.status === 0;
+/** Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. */
+async function runSuite(): Promise<boolean> {
+  const run = await lancerSuite(["test", SUITE], { cwd: join(ROOT, "server") });
+  return run.ok;
 }
 
-if (!runSuite()) {
+// Escouade (#354) : chaque texte de chaque mutant, mesuré ou non, avant la première suite.
+verifierLesTextes(
+  MUTANTS.map((mutant) => ({
+    nom: mutant.name,
+    chemin: join(ROOT, mutant.file),
+    edits: mutant.edits,
+  })),
+);
+
+if (!(await runSuite())) {
   console.error(`${SUITE} échoue sans mutant : rien à mesurer.`);
   process.exit(1);
 }
@@ -275,15 +286,8 @@ for (const mutant of MUTANTS) {
     console.error(`${mutant.name} : le mutant ne change rien.`);
     process.exit(1);
   }
-  const restore = () => writeFileSync(path, original);
-  process.once("SIGINT", restore);
-  try {
-    writeFileSync(path, mutated);
-    results.push({ name: mutant.name, killed: !runSuite() });
-  } finally {
-    restore();
-    process.removeListener("SIGINT", restore);
-  }
+  const passed = await avecLeFichierMute(path, original, mutated, runSuite);
+  results.push({ name: mutant.name, killed: !passed });
 }
 
 for (const { name, killed } of results) {
