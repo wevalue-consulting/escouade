@@ -645,6 +645,17 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     l'autorise.
   - Reste ouvert : un collègue IA distant s'exécute encore avant que son modèle soit vérifié. Ce
     point attend deux PR en cours, qui modifient les mêmes fichiers (voir #54).
+- **Connecteurs par personne : le compte rendu au consentement doit être celui de la personne**
+  (#74). Au retour d'un consentement Microsoft 365 ou Docs, avant de ranger le jeton, Escouade
+  demande au fournisseur à qui est le compte, avec le jeton d'accès que l'échange du code vient de
+  rendre, et compare son adresse à celle de la personne dans Escouade (casse ignorée). Docs la donne
+  par `users/me/` ; Microsoft 365 par le propriétaire du calendrier par défaut (`Calendars.ReadWrite`,
+  aucune permission de plus), donc l'adresse principale de la boîte seulement. Un autre compte, ou un
+  fournisseur qui ne dit pas lequel, fait refuser la connexion : rien n'est rangé, le registre
+  l'inscrit (nouvel événement `mcp.account_refused`, `reason: another_account` ou `account_unknown`,
+  sans l'adresse de l'autre compte), et la page des connexions dit à la personne de déconnecter le
+  compte resté ouvert dans ce navigateur. Google Drive et Notion ne sont pas vérifiés. Pour Docs,
+  `EXTERNAL_API` doit garder `users.get_me` (ouvert par défaut).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

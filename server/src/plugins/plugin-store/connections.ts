@@ -15,6 +15,7 @@ import {
 } from "../../db/schema";
 import { appsPage } from "../../edition";
 import { BROKERED_PROFILE, toolkitOfFor } from "../access";
+import type { AccountRefusal } from "../account-check";
 import {
   BrokerRefusalError,
   BrokerUnconfiguredError,
@@ -193,6 +194,42 @@ export function connectionMethods(context: StoreContext) {
           // What the vendor granted, so a later refusal for want of a scope can be explained.
           scope: input.scope,
           reconnected: replaced,
+        },
+      });
+    },
+
+    /**
+     * Escouade (#74) : l'adresse de la personne d'Escouade qui a commencé un consentement, que le
+     * retour compare au compte rendu par le fournisseur. Null quand la personne n'existe pas ou n'a
+     * pas d'adresse : le retour refuse alors la connexion plutôt que de la ranger sans comparer.
+     */
+    async connectingPersonEmail(userId: string): Promise<string | null> {
+      const [row] = await database
+        .select({ email: users.email })
+        .from(users)
+        .where(eq(users.id, userId));
+      return row?.email?.trim() ? row.email : null;
+    },
+
+    /**
+     * Escouade (#74) : un consentement refusé au retour parce que le compte rendu par le fournisseur
+     * n'est pas celui de la personne (`another_account`), ou parce que le fournisseur n'a pas dit
+     * lequel c'était (`account_unknown`). Rien n'a été rangé. Le registre dit qui, quel connecteur et
+     * pourquoi ; jamais l'adresse de l'autre compte, ni aucun jeton.
+     */
+    async recordAccountRefused(input: {
+      serverId: string;
+      userId: string;
+      reason: AccountRefusal;
+    }): Promise<void> {
+      await recordAuditEvent(auditStore, {
+        eventType: "mcp.account_refused",
+        targetType: "mcp_server",
+        targetId: input.serverId,
+        payload: {
+          actor: input.userId,
+          server: input.serverId,
+          reason: input.reason,
         },
       });
     },

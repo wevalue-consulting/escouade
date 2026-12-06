@@ -367,6 +367,11 @@ export type RedeemedGrant = {
   refreshToken: string;
   /** What the vendor actually granted, which is not always what was asked for. */
   scope: string;
+  /**
+   * Escouade (#74) : le jeton d'accès rendu avec, pour demander au fournisseur à qui est ce compte
+   * avant de ranger le jeton de rafraîchissement. Servi une fois au retour, jamais rangé ni écrit.
+   */
+  accessToken?: string;
 };
 
 /**
@@ -484,6 +489,7 @@ export async function redeemAuthorizationCode(input: {
   const body = (await response.json().catch(() => null)) as {
     refresh_token?: unknown;
     scope?: unknown;
+    access_token?: unknown;
   } | null;
   /*
    * No refresh token is a failure, not a partial success.
@@ -506,6 +512,9 @@ export async function redeemAuthorizationCode(input: {
      * `mcp.account_connected` payload, the `scope` column — none of which is a promise about length.
      */
     scope: typeof body.scope === "string" ? body.scope.slice(0, 512) : "",
+    ...(typeof body.access_token === "string" && body.access_token
+      ? { accessToken: body.access_token }
+      : {}),
   };
 }
 

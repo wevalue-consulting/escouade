@@ -87,6 +87,16 @@ test("?connected=failed is said once and then dropped from the URL", async () =>
   expect(router.state.location.href).toBe(PATH);
 });
 
+// Escouade (#74) : le fournisseur a rendu le compte d'une autre personne.
+test("?connected=other-account says whose account it was not, and what to do", async () => {
+  const { view, router } = renderScreen("?connected=other-account");
+  await view.findByText(/That account isn't yours/);
+  expect(view.queryByText(/Sign their account out/)).not.toBeNull();
+  // Not the generic failure as well: one sentence, the one that says what to do.
+  expect(view.queryByText(/Couldn't connect that account/)).toBeNull();
+  await waitFor(() => expect(searchOf(router)).toEqual({}));
+});
+
 test("?authorized= is said once and then dropped from the URL", async () => {
   const { view, router } = renderScreen("?authorized=no-attempt");
   await view.findByText(/There's no authorization in progress/);

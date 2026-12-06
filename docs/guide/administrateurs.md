@@ -1064,6 +1064,24 @@ le collègue IA peut la raccourcir. Sans invités, rien ne part chez personne : 
 texte long, comme ailleurs. Le registre inscrit chaque lecture et chaque écriture avec les identifiants touchés
 (message, événement, fichier, destinataires), jamais leur contenu.
 
+**Le compte rendu au retour du consentement (Microsoft 365 et Docs).** Avant de ranger le jeton,
+Escouade demande au fournisseur à qui est le compte, et le compare à l'adresse de la personne dans
+Escouade, sans tenir compte de la casse. Microsoft 365 la donne par le propriétaire du calendrier par
+défaut, avec `Calendars.ReadWrite` déjà accordée : aucune permission de plus. Docs la donne par
+`users/me/`, que `EXTERNAL_API` ouvre par défaut (`get_me`). Un autre compte, ou un fournisseur qui
+ne répond pas, fait refuser la connexion : rien n'est rangé, le registre l'inscrit
+(`mcp.account_refused`), et la personne lit qu'une autre session est sans doute restée ouverte dans
+ce navigateur. Limites :
+
+- Pour Microsoft 365, seule l'adresse principale de la boîte est comparée : une personne dont
+  l'adresse dans Escouade est un alias, ou son nom principal (UPN) quand il diffère, est refusée.
+  Comparer aussi les alias demanderait la permission `User.Read`, à accorder sur l'annuaire.
+- Pour Docs, la personne doit être connue de Docs : s'y être connectée une fois, ou l'exploitant de
+  Docs laisse créer les comptes à la volée (`OIDC_RS_CREATE_USER`). Sinon Docs refuse son jeton, et
+  la connexion est refusée.
+- Google Drive et Notion ne sont pas vérifiés.
+- Le jeton refusé n'est pas révoqué chez le fournisseur : il y expire à sa date.
+
 ## Ouvrir la recherche sur le web
 
 **Disponible.** Un collègue IA cherche sur le web public par le SearXNG que le déploiement héberge :
