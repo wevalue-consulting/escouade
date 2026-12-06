@@ -371,10 +371,10 @@ const started = (runId: string) => () => WorkingAgent.started.includes(runId);
  * Le verrou de la conversation n'est plus à ce run, comme à son expiration : chaque renouvellement
  * est désormais refusé.
  *
- * En local, ce refus (`ThreadLockLostError`) n'est pas reconnu comme un conflit par `keepLease`
- * (`isLockConflict` attend l'erreur d'Intelligence) : le run ne s'arrête qu'une fois la durée de son
- * verrou écoulée sans renouvellement. Les cas qui perdent leur verrou prennent donc une durée courte,
- * pour ne pas attendre les deux minutes par défaut.
+ * Ce refus (`ThreadLockLostError`) est un conflit pour `keepLease` depuis #106 : le run s'arrête au
+ * renouvellement suivant. Avant, `isLockConflict` n'attendait que l'erreur d'Intelligence, et le run
+ * ne s'arrêtait qu'une fois la durée de son verrou écoulée ; les cas qui perdent leur verrou gardent
+ * une durée courte, qui borne l'attente si la reconnaissance se perdait.
  */
 function loseLock(threadId: string, runId: string) {
   durableRunner.locks.release({ threadId, runId });

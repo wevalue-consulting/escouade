@@ -1,5 +1,6 @@
 import type { BaseEvent, Message } from "@ag-ui/client";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
+import { ThreadBusyError, ThreadLockLostError } from "@openbot/toolkit/lease";
 import type { ThreadLock } from "@openbot/toolkit/ports";
 import type { ThreadPlatform, RunnerLike } from "@openbot/toolkit/run-turn";
 
@@ -25,14 +26,11 @@ import type { ThreadPlatform, RunnerLike } from "@openbot/toolkit/run-turn";
  * plusieurs réplicas demanderont un verrou en base (advisory lock Postgres).
  */
 
-/** Ce qu'Intelligence répondait à une conversation déjà occupée : l'appelant réessaie. */
-export class ThreadBusyError extends Error {
-  readonly status = 409;
-  constructor(threadId: string) {
-    super(`La conversation ${threadId} est déjà en cours.`);
-    this.name = "ThreadBusyError";
-  }
-}
+/*
+ * Les deux refus du verrou sont déclarés dans `@openbot/toolkit/lease`, qui les reconnaît par leur
+ * classe (`isThreadBusy`, `isLockConflict`), et repris d'ici par les appelants du serveur (#106).
+ */
+export { ThreadBusyError, ThreadLockLostError };
 
 /** Une conversation appartient à quelqu'un d'autre. */
 export class ThreadOwnedElsewhereError extends Error {
@@ -40,15 +38,6 @@ export class ThreadOwnedElsewhereError extends Error {
   constructor(threadId: string) {
     super(`La conversation ${threadId} appartient à une autre personne.`);
     this.name = "ThreadOwnedElsewhereError";
-  }
-}
-
-/** Le verrou n'est plus détenu par ce run : expiré, ou repris. */
-export class ThreadLockLostError extends Error {
-  readonly status = 409;
-  constructor(threadId: string) {
-    super(`Le verrou de la conversation ${threadId} a été perdu.`);
-    this.name = "ThreadLockLostError";
   }
 }
 

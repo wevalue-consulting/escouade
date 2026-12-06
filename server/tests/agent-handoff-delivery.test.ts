@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AbstractAgent, BaseEvent, Message } from "@ag-ui/client";
-import { LockLapsedError } from "@openbot/toolkit/lease";
+import { LockLapsedError, ThreadLockLostError } from "@openbot/toolkit/lease";
 import { Observable } from "rxjs";
 import { createHandoffDelivery } from "../src/agents/handoff-delivery";
 import type { HandoffWork } from "../src/agents/handoff-runner";
@@ -484,10 +484,8 @@ describe("a delivery that never finishes", () => {
   });
 
   test("a renewal refused as a conflict stops the hop and gives the lock back", async () => {
-    const conflict = Object.assign(
-      new Error("Intelligence platform error 409: THREAD_LOCK_RENEWAL_FAILED"),
-      { name: "PlatformRequestError", status: 409 },
-    );
+    // Escouade (#106) : le refus que lève la plateforme locale.
+    const conflict = new ThreadLockLostError("scratch-thread");
     const stopped: string[] = [];
     const released: string[] = [];
     const hop = createHandoffDelivery({

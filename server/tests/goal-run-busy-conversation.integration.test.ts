@@ -9,6 +9,10 @@ import { responsibilityRuns } from "../src/db/schema/responsibilities";
 import { workItems } from "../src/db/schema/work";
 import { createResponsibilityStore } from "../src/responsibilities/store";
 import { createServerResponsibilityEngine } from "../src/responsibilities/wiring";
+import {
+  ThreadBusyError,
+  ThreadOwnedElsewhereError,
+} from "../src/runtime/local-thread-platform";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /**
@@ -19,10 +23,14 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
  * `THREAD_LOCK_FAILED`, marked retryable, and the run was recorded as failed with the platform's
  * response body as its reason.
  *
+ * Escouade (#106) : la plateforme est maintenant la face locale du runner durable, qui refuse le
+ * verrou par `ThreadBusyError` (`server/src/runtime/local-thread-platform.ts`, vérifié par
+ * `local-thread-platform.test.ts`). La doublure lève cette erreur-là, la vraie classe : tant que le
+ * moteur ne reconnaissait que l'erreur d'Intelligence, ce cas échouait aussitôt en production.
+ *
  * Real: PostgreSQL, the goal store and the work queue, the engine the server builds
- * (`createServerResponsibilityEngine`) and the headless turn it runs. Intelligence and the agent
- * runner are stand-ins; the refusal is the one Intelligence sent on that run, as the runtime's
- * client raises it.
+ * (`createServerResponsibilityEngine`) and the headless turn it runs. The platform and the agent
+ * runner are stand-ins.
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -40,37 +48,8 @@ const store = createResponsibilityStore(database, {
   },
 });
 
-/** The runtime's `PlatformRequestError`, which `@copilotkit/runtime` does not export. */
-class PlatformRequestError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly retryable?: boolean,
-    readonly code?: string,
-  ) {
-    super(message);
-    this.name = "PlatformRequestError";
-  }
-}
-
-/** Intelligence's answer to the run's lock while the Bot was still answering, word for word. */
-function lockRefused(retryable = true) {
-  const body = JSON.stringify({
-    error: {
-      code: "THREAD_LOCK_FAILED",
-      message: "Thread is already locked by another runner.",
-      category: "conflict",
-      retryable,
-    },
-    requestId: "9f62408a-71cc-49fb-9f43-0160cc8394db",
-    traceId: "d7c2a4c678fd63c8b497a237fbe82c6f",
-  });
-  return new PlatformRequestError(
-    `Intelligence platform error 409: ${body}`,
-    409,
-    retryable,
-  );
-}
+/** What the local platform raises while another run holds the conversation. */
+const busy = () => new ThreadBusyError(threadId);
 
 class Agent extends AbstractAgent {
   run() {
@@ -80,7 +59,7 @@ class Agent extends AbstractAgent {
 
 /** Refuse the lock this many times, then hand it over. */
 let busyFor = 0;
-let retryable = true;
+let refusal: () => Error = busy;
 const acquired: string[] = [];
 const replies: string[] = [];
 
@@ -90,7 +69,7 @@ const intelligence = {
   ɵacquireThreadLock: async (input: { runId: string; threadId: string }) => {
     if (busyFor > 0) {
       busyFor -= 1;
-      throw lockRefused(retryable);
+      throw refusal();
     }
     acquired.push(input.runId);
     return { ...input, joinToken: "token" };
@@ -188,7 +167,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   busyFor = 0;
-  retryable = true;
+  refusal = busy;
   acquired.length = 0;
   replies.length = 0;
 });
@@ -244,13 +223,15 @@ test("a conversation that stays busy past the waits fails the run in words a per
   expect(run.error).toBe(
     "This goal's conversation was busy for about a minute, so the run never started and nothing was done. Run the goal again when the conversation is free.",
   );
-  expect(run.error).not.toContain("Intelligence platform error");
+  // The sentence, not the platform's own message.
+  expect(run.error).not.toContain("est déjà en cours");
   expect(acquired).toEqual([]);
 });
 
-test("a refusal the platform marks as not retryable is not waited out", async () => {
+test("a refusal that is not a busy conversation is not waited out", async () => {
   busyFor = 1;
-  retryable = false;
+  // Escouade (#106) : la conversation est à quelqu'un d'autre. Attendre n'y changerait rien.
+  refusal = () => new ThreadOwnedElsewhereError(threadId);
   const runId = await runNow();
 
   const report = await sweep();

@@ -9,6 +9,7 @@ import {
   HeadlessToolSuspension,
   OPENBOT_WAITING_METADATA,
 } from "@openbot/toolkit/headless-tools";
+import { ThreadLockLostError } from "@openbot/toolkit/lease";
 import type { TurnAdmission } from "@openbot/toolkit/ports";
 import {
   createTurnRunner,
@@ -57,14 +58,9 @@ type HistoryRow = {
   toolCallId?: string;
 };
 
-/** The platform refusing a renewal for a lock this run no longer owns, as the client raises it. */
+/** The platform refusing a renewal for a lock this run no longer owns, as the local platform raises it. */
 function lockConflict(): Error {
-  const error = new Error(
-    "Intelligence platform error 409: THREAD_LOCK_RENEWAL_FAILED",
-  );
-  error.name = "PlatformRequestError";
-  (error as Error & { status?: number }).status = 409;
-  return error;
+  return new ThreadLockLostError("thread-1");
 }
 
 /** A `PlatformRequestError` as `isMissingThread` matches it: the name and the status, nothing else. */
@@ -681,7 +677,7 @@ describe("the lock is released on every exit path", () => {
       },
     });
 
-    await expect(run()).rejects.toThrow("THREAD_LOCK_RENEWAL_FAILED");
+    await expect(run()).rejects.toBeInstanceOf(ThreadLockLostError);
 
     expect(calls.cleaned).toEqual([
       { threadId: THREAD_ID, runId: calls.acquired[0]?.runId ?? "" },
@@ -808,7 +804,7 @@ describe("a heartbeat refused as a conflict stops the turn", () => {
       },
     });
 
-    await expect(run()).rejects.toThrow("THREAD_LOCK_RENEWAL_FAILED");
+    await expect(run()).rejects.toBeInstanceOf(ThreadLockLostError);
 
     expect(agent.aborts).toBe(1);
     expect(calls.stops).toEqual([
@@ -829,7 +825,7 @@ describe("a heartbeat refused as a conflict stops the turn", () => {
       },
     });
 
-    await expect(run()).rejects.toThrow("THREAD_LOCK_RENEWAL_FAILED");
+    await expect(run()).rejects.toBeInstanceOf(ThreadLockLostError);
   });
 });
 
@@ -842,12 +838,10 @@ describe("a heartbeat that merely failed does not stop the turn", () => {
     ["a network failure", () => new TypeError("fetch failed")],
     [
       "a platform outage",
-      () => {
-        const error = new Error("Intelligence platform error 503");
-        error.name = "PlatformRequestError";
-        (error as Error & { status?: number }).status = 503;
-        return error;
-      },
+      () =>
+        Object.assign(new Error("La plateforme ne répond pas."), {
+          status: 503,
+        }),
     ],
   ] as const) {
     test(`${name} is skipped and the turn answers`, async () => {
