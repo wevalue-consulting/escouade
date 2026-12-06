@@ -6,12 +6,11 @@
  * a test left running goes on reconnecting its streams, reporting its activity and checking its connection for the rest
  * of the suite, minutes after its own file finished. Those calls reach the global `fetch`, and a later file that
  * replaces it to watch its own requests (server/tests/composio-adapter.test.ts) records them as its own. That is how a
- * leftover stream's reconnect, with no Composio key on it, failed the Composio key test on CI.
+ * leftover stream's reconnect, with no Composio key on it, failed the Composio key test on CI (before #139 retired the
+ * Recorder's streams).
  *
  * `end()` is that end: every timer still waiting is cancelled, and one asked for afterwards is never set. The second
- * half is the one that matters, because ending a context is what makes it ask: the gateway closing under a streaming
- * document is a dropped socket to the streamer, which schedules a reconnect after the test has already cleared its
- * timers.
+ * half matters as much: a context can schedule a timer while it is ended, after the test has already cleared them.
  */
 export type ContextTimers = {
   set(fn: () => void, ms: number): unknown;

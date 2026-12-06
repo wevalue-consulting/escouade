@@ -22,7 +22,7 @@ const SIGNED_OUT = {
 function noticeSentence(notice: RecorderNotice): string {
   switch (notice.kind) {
     case "interrupted":
-      return "Your last recording stopped when the browser closed. Everything recorded until then goes to OpenBot's backend.";
+      return "Your last recording stopped when the browser closed. Everything recorded until then is kept in this browser.";
     case "signed-out":
       return notice.reason === "organization"
         ? SIGNED_OUT.organization
@@ -58,7 +58,7 @@ export function Notices({
             {waiting ? (
               <ItemDescription className="line-clamp-none">
                 Your recordings are kept in this browser for up to{" "}
-                {KEPT_FOR_PERSON_DAYS} days and sent when you connect again.
+                {KEPT_FOR_PERSON_DAYS} days, unless you connect again.
               </ItemDescription>
             ) : null}
           </ItemContent>

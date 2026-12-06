@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "playwright";
 import type { BotBrowserState } from "../../shared/bot-browser";
 import type { LauncherConnection } from "../../shared/openbot-browser";
-import { type BotBrowserHost, SENDING_WAIT_MS } from "../src/bot-browser-host";
+import type { BotBrowserHost } from "../src/bot-browser-host";
 import type { BrowserRuntime } from "../src/browser-runtime";
 import { createControl } from "../src/control";
 import { PLAYWRIGHT_DISABLED_FEATURES } from "../src/person-launch";
@@ -361,24 +361,6 @@ describe.skipIf(!asked)("the last of a recording, after Stop", () => {
   }
   const disconnects = () =>
     calls.filter((call) => call.method === "disconnect");
-
-  test("the bound is the Recorder's own: a rejoin and a push, each the gateway's timeout", async () => {
-    const source = await readFile(
-      join(
-        import.meta.dir,
-        "..",
-        "..",
-        "extension",
-        "src",
-        "offscreen",
-        "phoenix-session.ts",
-      ),
-      "utf8",
-    );
-    const gateway = /PHOENIX_TIMEOUT_MS = ([\d_]+);/.exec(source)?.[1];
-    expect(gateway).toBeDefined();
-    expect(SENDING_WAIT_MS).toBe(2 * Number(gateway?.replaceAll("_", "")));
-  });
 
   test("Stop disconnects the Recorder only once the last of the recording has reached Intelligence", async () => {
     tailMs = 800;

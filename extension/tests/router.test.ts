@@ -580,18 +580,15 @@ test("a recorder.page-network event the fallback accepts reaches the network cap
       startedAt,
       actions: 1,
       capture: {
-        intelligence: "streaming",
+        intelligence: "parked",
         network: "page",
       },
     });
     fake.storage.session.set("stream", {
       recordingId,
       title: "Update deal",
-      openbotUrl: "http://127.0.0.1:9",
-      token: "obr_one",
       trajectoryId,
       startedAt,
-      allowedIntelligenceUrls: null,
       version: "0.3.0",
     } satisfies StreamSession);
     fake.offscreen.open = true;
@@ -631,7 +628,6 @@ test("a recorder.page-network event the fallback accepts reaches the network cap
       readPolicy: async () => ({
         openbotUrl: null,
         openbotUrlInvalid: false,
-        allowedIntelligenceUrls: null,
       }),
       hasHostPermission: async () => true,
     });

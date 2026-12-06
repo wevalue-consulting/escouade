@@ -120,19 +120,19 @@ test("the dialog names the kept events when some are waiting", async () => {
   ).toBeTruthy();
 });
 
-test("the dialog says a recording in progress stops and what it has not sent is discarded", async () => {
+test("the dialog says a recording in progress stops and what it recorded is discarded", async () => {
   const { findByRole, getByText } = setup(
     stateResponse({ state: { phase: "recording", recordingId: "r1" } }),
   );
   fireEvent.click(await findByRole("button", { name: "Disconnect" }));
   expect(
     getByText(
-      "The recording in progress stops, and what it has not sent to OpenBot's backend yet is discarded.",
+      "The recording in progress stops, and what it recorded is discarded.",
     ),
   ).toBeTruthy();
 });
 
-test("the dialog names the stopped recordings still sending apart from the kept ones", async () => {
+test("the dialog names the stopped recordings still being stored apart from the kept ones", async () => {
   const { findByRole, getByText, queryByText } = setup(
     stateResponse({
       state: {
@@ -144,7 +144,7 @@ test("the dialog names the stopped recordings still sending apart from the kept 
   fireEvent.click(await findByRole("button", { name: "Disconnect" }));
   expect(
     getByText(
-      "2 recordings still sending to OpenBot's backend stop, and what they have not sent yet is discarded.",
+      "2 stopped recordings still being stored in this browser are discarded.",
     ),
   ).toBeTruthy();
   expect(
@@ -155,14 +155,14 @@ test("the dialog names the stopped recordings still sending apart from the kept 
   expect(queryByText(/recording in progress/)).toBeNull();
 });
 
-test("the dialog says one recording still sending stops", async () => {
+test("the dialog says one stopped recording still being stored is discarded", async () => {
   const { findByRole, getByText } = setup(
     stateResponse({ state: { draining: 1 } }),
   );
   fireEvent.click(await findByRole("button", { name: "Disconnect" }));
   expect(
     getByText(
-      "1 recording still sending to OpenBot's backend stops, and what it has not sent yet is discarded.",
+      "1 stopped recording still being stored in this browser is discarded.",
     ),
   ).toBeTruthy();
 });

@@ -1,5 +1,5 @@
-// The one offscreen document: it holds the IndexedDB outbox and the socket that streams events to Intelligence
-// (Task 11), so a service worker that sleeps loses nothing.
+// The one offscreen document: it holds the IndexedDB outbox where a recording is kept (Task 11; Escouade's #139 took
+// away the socket that streamed it to Intelligence), so a service worker that sleeps loses nothing.
 const OFFSCREEN_PATH = "offscreen.html";
 
 let creating: Promise<void> | null = null;
@@ -24,7 +24,7 @@ export function ensureOffscreenDocument(): Promise<void> {
       // transcribes the person's narration from.
       reasons: ["LOCAL_STORAGE", "USER_MEDIA"],
       justification:
-        "Keeps the recording in this browser, turns the person's narration into text, and sends it to OpenBot's backend.",
+        "Keeps the recording in this browser and turns the person's narration into text.",
     });
   })().finally(() => {
     creating = null;

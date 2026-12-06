@@ -9,11 +9,13 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { PASS_HINTS } from "../src/offscreen/grant";
 import { voiceSentence } from "../src/offscreen/voice";
 import { desktopSentence } from "../src/pages/popup/desktop-sentence";
 import { Popup } from "../src/pages/popup/popup";
-import { NO_RECORDING_DESTINATION } from "../src/shared/destination";
+import {
+  KEPT_WITHOUT_DESTINATION,
+  NO_RECORDING_DESTINATION,
+} from "../src/shared/destination";
 import { stripCaptureStatus } from "../src/pages/ui/capture-rows";
 import { DISCLOSURE_SHORT } from "../src/pages/ui/disclosure";
 import {
@@ -25,6 +27,20 @@ import {
 } from "../src/protocol/messages";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
 import { fakeSpeech, onDeviceModel } from "./support/fake-speech";
+/** Sentences an earlier Recorder stored with a recording it kept, when it still asked OpenBot's backend for a capture
+ * pass (removed in #139): a browser may still hold them, and the popup shows them as any other reason. */
+const PASS_HINTS = {
+  NOT_FOUND:
+    "Learning capture is off: OpenBot says this recording belongs to another person.",
+  IDENTITY_REQUIRED:
+    "Learning capture is paused: OpenBot could not tell its backend who you are.",
+  INTELLIGENCE_RUNTIME_REQUIRED:
+    "Learning capture is off: this OpenBot is not connected to its backend.",
+  REFUSED:
+    "Learning capture is paused: OpenBot's backend refused the capture pass (<status>).",
+  TRAJECTORIES_NOT_ENABLED:
+    "Learning capture is paused: OpenBot's backend says this organization's licence does not include Product Trajectories, that its billing is blocked, or that it could not check right now.",
+};
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
@@ -520,7 +536,7 @@ test("Record without the microphone records, and the Voice row says it is not al
           title: "Refund an order",
           startedAt: Date.now(),
           capture: {
-            intelligence: "streaming",
+            intelligence: "starting",
             network: "debugger",
             voice: {
               state: "failed",
@@ -570,7 +586,7 @@ test("each notice renders its sentence and dismisses", async () => {
   const notices = [
     [
       { kind: "interrupted", at: 1 },
-      "Your last recording stopped when the browser closed. Everything recorded until then goes to OpenBot's backend.",
+      "Your last recording stopped when the browser closed. Everything recorded until then is kept in this browser.",
     ],
     [
       { kind: "signed-out", at: 1 },
@@ -614,12 +630,12 @@ test("a signed-out notice with kept recordings says they are kept and sent on re
     }),
   );
   await findByText(
-    "Your recordings are kept in this browser for up to 7 days and sent when you connect again.",
+    "Your recordings are kept in this browser for up to 7 days, unless you connect again.",
   );
 });
 
 const CAPTURE = {
-  intelligence: "streaming",
+  intelligence: "starting",
   network: "debugger",
 } as const;
 const recording = (
@@ -649,7 +665,7 @@ test("the recording view shows the time, the action count and the Learning captu
   }
   for (const title of ["Screen", "Voice"])
     expect(queryByText(title)).toBeNull();
-  expect(getByText("Streaming to OpenBot's backend")).toBeTruthy();
+  expect(getByText("Starting")).toBeTruthy();
   expect(queryByRole("button", { name: "Record" })).toBeNull();
   expect(queryByRole("button", { name: "Record screen" })).toBeNull();
 });
@@ -976,79 +992,39 @@ test("the card says the count the notice opened at, in the page notice's words, 
   expect(getByText("1:05 · 147 actions")).toBeTruthy();
 });
 
-test("held and parked capture say so, with the reason and the kept-events line", async () => {
-  const held = setup(
-    recording({
-      capture: {
-        ...CAPTURE,
-        intelligence: "held",
-        intelligenceReason:
-          "Learning capture is paused: OpenBot's backend refused the capture pass (503).",
-      },
-    }),
-  );
-  await held.findByText("Learning capture is paused");
-  expect(
-    held.getByText("OpenBot's backend refused the capture pass (503)."),
-  ).toBeTruthy();
-  expect(
-    held.getByText(
-      "Your events are kept in this browser and sent when OpenBot's backend accepts them; it tries again every 5 minutes.",
-    ),
-  ).toBeTruthy();
-  cleanup();
-  const parked = setup(
-    recording({
-      capture: {
-        ...CAPTURE,
-        intelligence: "parked",
-        intelligenceReason:
-          "Learning capture is off: OpenBot's backend refused the capture pass.",
-      },
-    }),
-  );
-  await parked.findByText("Learning capture is off");
-  expect(
-    parked.getByText(
-      "Your events are kept in this browser. The Recorder tries again when the browser next starts.",
-    ),
-  ).toBeTruthy();
-});
-
-const BUSY_REASON =
-  "OpenBot's backend is busy or unreachable. Retrying; nothing is lost.";
-const HELD_LINE =
-  "Your events are kept in this browser and sent when OpenBot's backend accepts them; it tries again every 5 minutes.";
 const PARKED_LINE =
-  "Your events are kept in this browser. The Recorder tries again when the browser next starts.";
+  "Your events are kept in this browser only, and sent nowhere.";
 
-test("the Learning capture row says its status and reason, and a reason that says Retrying stands alone", async () => {
+/*
+ * Escouade (#139): nothing sends a recording any more, so no row says it will be sent, that it is held for a retry, or
+ * that the Recorder tries again: every event is kept in this browser (shared/destination.ts).
+ */
+test("a recording's capture says Learning capture is off, why, and that its events are kept in this browser only", async () => {
   const { findByText, getByText, queryByText } = setup(
     recording({
       capture: {
         ...CAPTURE,
-        intelligence: "retrying",
-        intelligenceReason: BUSY_REASON,
+        intelligence: "parked",
+        intelligenceReason: KEPT_WITHOUT_DESTINATION,
       },
     }),
   );
-  // The reason already says it is retrying, so the status word is not said twice.
-  await findByText(BUSY_REASON);
-  expect(queryByText(/^Retrying\./)).toBeNull();
-  expect(getByText("Learning capture")).toBeTruthy();
+  await findByText("Learning capture is off");
+  expect(getByText(KEPT_WITHOUT_DESTINATION)).toBeTruthy();
+  expect(getByText(PARKED_LINE)).toBeTruthy();
+  expect(queryByText(/tries again|Retrying|Streaming|Connecting/)).toBeNull();
 });
 
-test("a retrying status whose reason does not say so keeps the status word", async () => {
-  const { findByText } = setup(
+test("the Learning capture row says its status and reason", async () => {
+  const reason =
+    "The Recorder could not open its storage in this browser, so it keeps no new event of this recording.";
+  const { findByText, getByText } = setup(
     recording({
-      capture: {
-        ...CAPTURE,
-        intelligence: "retrying",
-        intelligenceReason: "OpenBot's backend answered 502.",
-      },
+      capture: { ...CAPTURE, intelligence: "off", intelligenceReason: reason },
     }),
   );
-  await findByText("Retrying. OpenBot's backend answered 502.");
+  await findByText(`Off. ${reason}`);
+  expect(getByText("Learning capture")).toBeTruthy();
 });
 
 test("while a recording is starting, the capture rows wait until it is live", async () => {
@@ -1059,23 +1035,6 @@ test("while a recording is starting, the capture rows wait until it is live", as
   expect(queryByText("Learning capture")).toBeNull();
   expect(queryByText("Network")).toBeNull();
   expect(queryByText("Off")).toBeNull();
-});
-
-test("a held recording keeps the pause, its reason and the kept line", async () => {
-  const { findByText, getByText } = setup(
-    recording({
-      capture: {
-        ...CAPTURE,
-        intelligence: "held",
-        intelligenceReason: PASS_HINTS.IDENTITY_REQUIRED,
-      },
-    }),
-  );
-  await findByText("Learning capture is paused");
-  expect(
-    getByText("OpenBot could not tell its backend who you are."),
-  ).toBeTruthy();
-  expect(getByText(HELD_LINE)).toBeTruthy();
 });
 
 test("a parked recording says Learning capture is off, its reason and the kept line", async () => {
@@ -1120,98 +1079,47 @@ test("every pass sentence loses its status phrase and starts with a capital", ()
   ).toBe("This browser was disconnected from OpenBot.");
 });
 
-test("refused and dropped events are counted in the Learning capture row", async () => {
-  const { findByText, getByText } = setup(
+test("dropped events are counted as not kept in the Learning capture row, and nothing is said refused", async () => {
+  const { findByText, queryByText } = setup(
     recording({
       capture: {
         ...CAPTURE,
-        events: { sent: 10, pending: 0, rejected: 3, dropped: 1 },
+        events: { sent: 0, pending: 0, rejected: 3, dropped: 1 },
       },
     }),
   );
-  await findByText("3 events were refused by OpenBot's backend");
-  expect(getByText("1 event could not be sent")).toBeTruthy();
+  await findByText("1 event could not be kept");
+  expect(queryByText(/refused|could not be sent/)).toBeNull();
 });
 
 const STOPPED = { lastStopped: { recordingId: "r1" } };
 const SENDING =
   "The rest of the recording is on its way. You can keep browsing.";
 
-test("after stop with nothing still sending, the popup says the recording went to OpenBot's backend", async () => {
-  const { findByText, queryByText } = setup(
-    stateResponse({
-      state: { ...STOPPED, draining: 0 },
-    }),
-  );
-  await findByText("Sent to OpenBot's backend");
-  expect(queryByText(/Learning space/)).toBeNull();
-  expect(queryByText(/Recorded for/)).toBeNull();
-  expect(queryByText(SENDING)).toBeNull();
-  // Nothing about OpenBot keeping it or drafting from it.
-  expect(queryByText(/Review it in OpenBot|Saved|draft/)).toBeNull();
-});
-
-test("after sending, the popup links to Teach a Bot", async () => {
-  const { findByText, queryByRole } = setup(
-    stateResponse({
-      state: { ...STOPPED, draining: 1 },
-    }),
-  );
-  await findByText("Sending to OpenBot's backend");
-  expect(queryByRole("link")).toBeNull();
-  cleanup();
-  const sent = setup(
-    stateResponse({
-      state: { ...STOPPED, draining: 0 },
-    }),
-  );
-  const link = await sent.findByRole("link", { name: "See it on Teach a Bot" });
-  expect(link.getAttribute("href")).toBe(
-    "https://openbot.example.test/browser?recordings=1",
-  );
-  expect(link.getAttribute("target")).toBe("_blank");
-  expect(link.getAttribute("rel")).toBe("noreferrer");
-});
-
-test("the Teach a Bot link keeps a path prefix on the OpenBot address", async () => {
-  const sent = setup(
-    stateResponse({
-      state: { ...STOPPED, draining: 0 },
-      connection: {
-        openbotUrl: "https://example.test/openbot",
-        user: { name: "Ada Lovelace", email: "ada@example.test" },
-        via: "web",
-      },
-    }),
-  );
-  const link = await sent.findByRole("link", { name: "See it on Teach a Bot" });
-  expect(link.getAttribute("href")).toBe(
-    "https://example.test/openbot/browser?recordings=1",
-  );
+/*
+ * Escouade (#139): a recording has no destination, so nothing of it is ever sent. The popup no longer says a stopped
+ * recording was sent to OpenBot's backend, or is on its way there, and no longer links to Teach a Bot's list of
+ * recordings, which #32 retired. A stopped recording shows once the document reports it kept.
+ */
+test("after stop, a recording is never said to be sent or sending, and nothing links to Teach a Bot", async () => {
+  for (const draining of [0, 1]) {
+    const { findByText, queryByText, queryByRole } = setup(
+      stateResponse({ state: { ...STOPPED, draining } }),
+    );
+    await findByText("What are you about to do?");
+    expect(queryByText("Sent to OpenBot's backend")).toBeNull();
+    expect(queryByText("Sending to OpenBot's backend")).toBeNull();
+    expect(queryByText(SENDING)).toBeNull();
+    expect(queryByRole("link", { name: /Teach a Bot/ })).toBeNull();
+    cleanup();
+  }
 });
 
 // What the controller sends after Stop: "finished" puts capture back to IDLE_STATE's, and offscreen.status is ignored
-// while idle, so only `draining` and `kept` (from the drains) say what is still sending.
+// while idle, so only `kept` (from the drains) says what is kept.
 const AFTER_STOP_CAPTURE = IDLE_STATE.capture;
 
-test("after stop with nothing kept, what is still sending says it is sending to OpenBot's backend, never Off", async () => {
-  const { findByText, getByText, queryByText } = setup(
-    stateResponse({
-      state: {
-        ...STOPPED,
-        capture: AFTER_STOP_CAPTURE,
-        draining: 1,
-      },
-    }),
-  );
-  await findByText("Sending to OpenBot's backend");
-  expect(getByText(SENDING)).toBeTruthy();
-  expect(queryByText("Sent to OpenBot's backend")).toBeNull();
-  expect(queryByText("Off")).toBeNull();
-  expect(queryByText(/Learning capture is (off|paused)/)).toBeNull();
-});
-
-test("after stop, a parked recording still to send says Learning capture is off, why, and that it tries at the next browser start", async () => {
+test("after stop, a kept recording says Learning capture is off, why, and that its events are kept in this browser only", async () => {
   const { findByText, getByText, queryByText } = setup(
     stateResponse({
       state: {
@@ -1233,11 +1141,11 @@ test("after stop, a parked recording still to send says Learning capture is off,
   ).toBeTruthy();
   expect(getByText(PARKED_LINE)).toBeTruthy();
   expect(queryByText("Off")).toBeNull();
-  // Every drain is kept: nothing is streaming right now.
   expect(queryByText(SENDING)).toBeNull();
+  expect(queryByText(/tries again/)).toBeNull();
 });
 
-test("after stop, a held recording still to send says Learning capture is paused, why, and that it tries every 5 minutes", async () => {
+test("after stop, a recording an earlier version held for a retry reads as kept, and nothing says it tries again", async () => {
   const { findByText, getByText, queryByText } = setup(
     stateResponse({
       state: {
@@ -1253,16 +1161,18 @@ test("after stop, a held recording still to send says Learning capture is paused
       },
     }),
   );
-  await findByText("Learning capture is paused");
+  await findByText("Learning capture is off");
   expect(
     getByText(
       "OpenBot's backend says this organization's licence does not include Product Trajectories, that its billing is blocked, or that it could not check right now.",
     ),
   ).toBeTruthy();
-  expect(getByText(HELD_LINE)).toBeTruthy();
+  expect(getByText(PARKED_LINE)).toBeTruthy();
+  expect(queryByText("Learning capture is paused")).toBeNull();
+  expect(queryByText(/tries again/)).toBeNull();
   expect(queryByText("Off")).toBeNull();
-  // One of the two drains is not kept, so it is still streaming.
-  expect(getByText(SENDING)).toBeTruthy();
+  // One of the two drains is not reported kept yet: nothing says it is on its way anywhere.
+  expect(queryByText(SENDING)).toBeNull();
 });
 
 const KEPT = {
@@ -1280,11 +1190,17 @@ test("kept events are discarded only after the dialog confirms, and Cancel sends
     "40 events from 2 recordings are kept in this browser: OpenBot's backend refused the capture pass (503).",
   );
   fireEvent.click(getByRole("button", { name: "Discard kept events" }));
-  await findByText("OpenBot's backend will never receive them.");
+  await findByText(
+    "They are deleted from this browser, and cannot be recovered.",
+  );
   expect(queryByText(/Discard them\?/)).toBeNull();
   fireEvent.click(getByRole("button", { name: "Cancel" }));
   await waitFor(() =>
-    expect(queryByText(/OpenBot's backend will never receive them/)).toBeNull(),
+    expect(
+      queryByText(
+        /They are deleted from this browser, and cannot be recovered/,
+      ),
+    ).toBeNull(),
   );
   expect(sent.some((m) => m.type === "page.kept.discard")).toBe(false);
   fireEvent.click(getByRole("button", { name: "Discard kept events" }));
@@ -1321,12 +1237,12 @@ const WAITING = (recordings: number, events: number) => ({
   waitingFor: { name: "Ada Lovelace", recordings },
 });
 
-test("kept events waiting on a sign-out name the person and how to send them", async () => {
+test("kept events waiting on a sign-out name the person and how to keep them", async () => {
   const { findByText } = setup(
     stateResponse({ state: { kept: WAITING(2, 40), draining: 2 } }),
   );
   await findByText(
-    "40 events from 2 recordings by Ada Lovelace are kept in this browser for up to 7 days. Connect this browser to OpenBot again as Ada Lovelace to send them.",
+    "40 events from 2 recordings by Ada Lovelace are kept in this browser for up to 7 days. Connect this browser to OpenBot again as Ada Lovelace to keep them longer.",
   );
 });
 
@@ -1334,15 +1250,15 @@ test("the waiting sentence agrees with one event, and leaves out an event count 
   const cases = [
     [
       WAITING(1, 1),
-      "1 event from 1 recording by Ada Lovelace is kept in this browser for up to 7 days. Connect this browser to OpenBot again as Ada Lovelace to send them.",
+      "1 event from 1 recording by Ada Lovelace is kept in this browser for up to 7 days. Connect this browser to OpenBot again as Ada Lovelace to keep them longer.",
     ],
     [
       WAITING(1, 0),
-      "1 recording by Ada Lovelace is kept in this browser for up to 7 days. Connect this browser to OpenBot again as Ada Lovelace to send them.",
+      "1 recording by Ada Lovelace is kept in this browser for up to 7 days. Connect this browser to OpenBot again as Ada Lovelace to keep them longer.",
     ],
     [
       WAITING(2, 0),
-      "2 recordings by Ada Lovelace are kept in this browser for up to 7 days. Connect this browser to OpenBot again as Ada Lovelace to send them.",
+      "2 recordings by Ada Lovelace are kept in this browser for up to 7 days. Connect this browser to OpenBot again as Ada Lovelace to keep them longer.",
     ],
   ] as const;
   for (const [kept, sentence] of cases) {
@@ -1354,7 +1270,7 @@ test("the waiting sentence agrees with one event, and leaves out an event count 
   }
 });
 
-test("signed out with recordings kept, the popup says how to send them and Discard asks before it sends page.kept.discard", async () => {
+test("signed out with recordings kept, the popup says how to keep them and Discard asks before it sends page.kept.discard", async () => {
   // What a sign-out leaves (reduceRecorder's "finished", then markWaiting): no connection, the notice, the drain kept.
   const { findByText, getByRole, queryByRole, queryByText, sent } = setup(
     stateResponse({
@@ -1371,18 +1287,24 @@ test("signed out with recordings kept, the popup says how to send them and Disca
   );
   await findByText("Connect the Recorder to OpenBot");
   await findByText(
-    "12 events from 1 recording by Ada Lovelace are kept in this browser for up to 7 days. Connect this browser to OpenBot again as Ada Lovelace to send them.",
+    "12 events from 1 recording by Ada Lovelace are kept in this browser for up to 7 days. Connect this browser to OpenBot again as Ada Lovelace to keep them longer.",
   );
   // Nothing can send while signed out: no sent row, no sending row.
   expect(queryByText("Sent to OpenBot's backend")).toBeNull();
   expect(queryByText("Sending to OpenBot's backend")).toBeNull();
   expect(queryByRole("link")).toBeNull();
   fireEvent.click(getByRole("button", { name: "Discard kept events" }));
-  await findByText(/OpenBot's backend will never receive them/);
+  await findByText(
+    /They are deleted from this browser, and cannot be recovered/,
+  );
   expect(sent.some((m) => m.type === "page.kept.discard")).toBe(false);
   fireEvent.click(getByRole("button", { name: "Cancel" }));
   await waitFor(() =>
-    expect(queryByText(/OpenBot's backend will never receive them/)).toBeNull(),
+    expect(
+      queryByText(
+        /They are deleted from this browser, and cannot be recovered/,
+      ),
+    ).toBeNull(),
   );
   expect(sent.some((m) => m.type === "page.kept.discard")).toBe(false);
   fireEvent.click(getByRole("button", { name: "Discard kept events" }));
@@ -1400,7 +1322,7 @@ test("signed out, a Start-over drain that is not kept shows only the kept row: n
     }),
   );
   await findByText(
-    "12 events from 1 recording by Ada Lovelace are kept in this browser for up to 7 days. Connect this browser to OpenBot again as Ada Lovelace to send them.",
+    "12 events from 1 recording by Ada Lovelace are kept in this browser for up to 7 days. Connect this browser to OpenBot again as Ada Lovelace to keep them longer.",
   );
   expect(queryByText(SENDING)).toBeNull();
   expect(queryByText("Learning capture")).toBeNull();

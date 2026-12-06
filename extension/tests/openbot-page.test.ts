@@ -1,6 +1,6 @@
 // What OpenBot's own page asks the Recorder in the same browser (shared/recorder-page.ts), end to end through the
 // Recorder's own code: the real service worker (connection, recording, router, setup, launcher) and the real offscreen
-// document side by side over a fake OpenBot and Intelligence, driven through `externally_connectable` messages as
+// document side by side with a fake OpenBot, driven through `externally_connectable` messages as
 // Chrome delivers them, with the sender's origin, tab and frame as Chrome reports them. The steps are rows of the full
 // end-to-end run (fixtures/e2e-held-steps.json).
 import { afterEach, beforeEach, expect, test } from "bun:test";
@@ -30,9 +30,9 @@ import {
 } from "../src/protocol/messages";
 import type { ConnectionRecord, DrainRecord } from "../src/shared/storage";
 import { type ChromeFake, installChromeFake } from "./support/chrome-fake";
-import { gatewayDestination } from "./support/capture-destination";
-import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
+import { type FakeOpenBot, startFakeOpenBot } from "./support/fake-openbot";
 import { fakeMicrophone, fakeSpeech } from "./support/fake-speech";
+import { keptEvents } from "./support/kept-events";
 
 const EXTENSION_ID = "test";
 const ada = { id: "p1", name: "Ada", email: "ada@example.test" };
@@ -61,9 +61,9 @@ async function until(check: () => boolean | Promise<boolean>, label: string) {
   }
 }
 
-// ---- The fake OpenBot and Intelligence --------------------------------------------------------
+// ---- The fake OpenBot, and what the recording keeps ----------------------------------------------
 
-let gateway: FakeGateway;
+let openbot: FakeOpenBot;
 /** The tokens OpenBot still knows; the codes it took, and the tokens the Recorder asked it to revoke. */
 let liveTokens = new Set<string>();
 let exchanged: string[] = [];
@@ -106,10 +106,10 @@ function route(request: Request): Response | Promise<Response> | null {
     return Response.json({ error: "Not found." }, { status: 404 });
   return null;
 }
-const sent = (trajectoryId: string) =>
-  gateway.events(trajectoryId).map((entry) => entry.raw as CapturedEvent);
-const names = (trajectoryId: string) =>
-  sent(trajectoryId).map((event) => event.name);
+const kept = (trajectoryId: string): Promise<CapturedEvent[]> =>
+  keptEvents(databaseName, trajectoryId);
+const names = async (trajectoryId: string) =>
+  (await kept(trajectoryId)).map((event) => event.name);
 
 // ---- Time, and the two contexts ---------------------------------------------------------------
 
@@ -147,17 +147,33 @@ let fake: ChromeFake;
 let databaseName = "";
 let databaseCounter = 0;
 let documentTimers: ReturnType<typeof setTimeout>[] = [];
+/**
+ * Closing a document ends it, as Chrome does: its ports disconnect and its timers never fire again. A stopped
+ * recording is kept in the browser at once (#139), so the service worker closes its document as soon as it stops, and
+ * the next Record opens a new one: a closed document left listening would be told to record, and the new one would
+ * get the events.
+ */
+let documentGeneration = 0;
+let documentPorts: chrome.runtime.Port[] = [];
 
 function runDocument(): void {
+  const generation = documentGeneration;
   fake.runAs("offscreen-document", () =>
     createOffscreenController({
       openOutbox: () => openOutbox(databaseName),
-      connectPort: () => chrome.runtime.connect({ name: PORT_OFFSCREEN }),
-      destination: gatewayDestination(() => gateway),
+      connectPort: () => {
+        if (generation !== documentGeneration)
+          throw new Error("This document was closed.");
+        const port = chrome.runtime.connect({ name: PORT_OFFSCREEN });
+        documentPorts.push(port);
+        return port;
+      },
       now: () => clock,
       timers: {
         set: (fn, ms) => {
-          const handle = setTimeout(fn, ms);
+          const handle = setTimeout(() => {
+            if (generation === documentGeneration) fn();
+          }, ms);
           documentTimers.push(handle);
           return handle;
         },
@@ -212,7 +228,7 @@ function startWorker(): void {
 
 const OPENBOT_TAB = 7;
 const ORDER_TAB = 8;
-const openbotPage = () => `${gateway.httpUrl}/`;
+const openbotPage = () => `${openbot.httpUrl}/`;
 
 /** OpenBot in tab 7, the tab the person is on, and an order already open in tab 8 behind it. */
 function openTabs(): void {
@@ -236,7 +252,7 @@ function openTabs(): void {
 const fromOpenBot = (
   overrides: Partial<chrome.runtime.MessageSender> = {},
 ): chrome.runtime.MessageSender => ({
-  origin: gateway.httpUrl,
+  origin: openbot.httpUrl,
   url: openbotPage(),
   tab: fake.tabs.get(OPENBOT_TAB),
   frameId: 0,
@@ -295,10 +311,13 @@ beforeEach(async () => {
   databaseName = `openbot-page-${Date.now()}-${databaseCounter++}`;
   due = [];
   documentTimers = [];
+  // The last test's document is gone with its browser.
+  documentGeneration += 1;
+  documentPorts = [];
   liveTokens = new Set();
   exchanged = [];
   revokedTokens = [];
-  gateway = await startFakeGateway({ extraRoutes: route });
+  openbot = startFakeOpenBot(route);
   fake = installChromeFake({
     extensionId: EXTENSION_ID,
     manifestVersion: "0.3.0",
@@ -307,10 +326,14 @@ beforeEach(async () => {
   // (recorder_host.rs `address`): that is what makes OpenBot's page there one the Recorder connects with no click.
   fake.native.reply = (message) =>
     (message as { type?: string }).type === "address"
-      ? { ok: true, openbotUrl: gateway.httpUrl }
+      ? { ok: true, openbotUrl: openbot.httpUrl }
       : { ok: false, error: "unknown-message" };
   fake.offscreen.onDocumentCreated.addListener(() => {
     setTimeout(runDocument, 0);
+  });
+  fake.offscreen.onDocumentClosed.addListener(() => {
+    documentGeneration += 1;
+    for (const port of documentPorts.splice(0)) port.disconnect();
   });
   clock = rows.archiveClick.timestamp - 7_000;
   startWorker();
@@ -321,7 +344,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await settle();
   for (const handle of documentTimers) clearTimeout(handle);
-  await gateway.stop();
+  await openbot.stop();
   fake.uninstall();
   Reflect.deleteProperty(globalThis, LAUNCHER_GLOBAL);
   for (const key of ["indexedDB", "IDBKeyRange"] as const) {
@@ -336,7 +359,7 @@ test("OpenBot's page connects with no Connect page, records its own tab and then
   expect(exchanged).toEqual(["obc_from-openbot"]);
   expect(fake.opened).toEqual([]);
   expect(stored()).toMatchObject({
-    openbotUrl: gateway.httpUrl,
+    openbotUrl: openbot.httpUrl,
     token: TOKEN,
     via: "web",
   });
@@ -364,8 +387,8 @@ test("OpenBot's page connects with no Connect page, records its own tab and then
   const active = fake.storage.local.get("activeRecording") as DrainRecord;
   const trajectoryId = active.trajectoryIds[0] ?? "";
   await until(
-    () => names(trajectoryId).includes("outcome"),
-    "the recording's start in Intelligence",
+    async () => (await names(trajectoryId)).includes("outcome"),
+    "the recording's start kept",
   );
 
   // The person goes to the order, open in a tab behind OpenBot's, and archives it there.
@@ -415,11 +438,13 @@ test("OpenBot's page connects with no Connect page, records its own tab and then
     },
   });
   await until(
-    () => names(trajectoryId).filter((name) => name === "outcome").length === 2,
+    async () =>
+      (await names(trajectoryId)).filter((name) => name === "outcome")
+        .length === 2,
     "the recording stopped",
   );
   // OpenBot's page as the recording's first tab, then the order as its second, with the click in it.
-  const steps = sent(trajectoryId).filter(
+  const steps = (await kept(trajectoryId)).filter(
     (event) => event.name === "navigation" || event.name === "click",
   );
   expect(
@@ -433,7 +458,7 @@ test("OpenBot's page connects with no Connect page, records its own tab and then
     ["navigation", 2, ORDER],
     ["click", 2, ORDER],
   ]);
-  expect(sent(trajectoryId).at(-1)?.value).toMatchObject({
+  expect((await kept(trajectoryId)).at(-1)?.value).toMatchObject({
     phase: "succeeded",
   });
   // State after Stop says the same, and Stop again changes nothing.

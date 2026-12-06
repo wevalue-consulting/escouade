@@ -165,11 +165,7 @@ beforeEach(() => {
   exchanges.length = 0;
   hits.length = 0;
   askDesktopCalls = 0;
-  policy = {
-    openbotUrl: null,
-    openbotUrlInvalid: false,
-    allowedIntelligenceUrls: null,
-  };
+  policy = { openbotUrl: null, openbotUrlInvalid: false };
   meAnswer = {
     status: 200,
     body: { user, connectionId: "c1" },

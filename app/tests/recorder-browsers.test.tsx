@@ -666,15 +666,13 @@ async function browsersPage(edition: "team" | "personal") {
   return view;
 }
 
-test("in the personal edition Settings, Browsers says a recording goes to your own Learning space, with no organization in it", async () => {
+test("in the personal edition Settings, Browsers says a recording stays in this browser, with no organization in it", async () => {
   const view = await browsersPage("personal");
   const page = view.container.textContent ?? "";
   expect(page).toContain(
-    "What you record goes straight from your browser to your own Learning space in OpenBot's backend",
+    "What you record stays in this browser and is sent nowhere",
   );
-  expect(page).toContain(
-    "Your recordings are used only for your own Skills, evaluations and insights.",
-  );
+  expect(page).toContain("No Skill, evaluation or insight is made from them.");
   expect(page).not.toMatch(/organi[sz]ation/i);
   // Everything else the Recorder collects is said as fully as in the team edition.
   for (const { title, description } of RECORDER_COLLECTS) {
@@ -683,12 +681,13 @@ test("in the personal edition Settings, Browsers says a recording goes to your o
   }
 });
 
-test("in the team edition Settings, Browsers still says a recording goes to your organization's OpenBot", async () => {
+test("in the team edition Settings, Browsers says a recording stays in this browser and goes nowhere", async () => {
   const view = await browsersPage("team");
   expect(view.getByText(RECORDER_DISCLOSURE)).toBeTruthy();
   expect(view.container.textContent).toContain(
-    "the learning part of your organization's OpenBot backend",
+    "What you record stays in this browser and is sent nowhere",
   );
+  expect(RECORDER_DISCLOSURE).not.toMatch(/Learning|goes straight/);
 });
 
 test("when the connections cannot be loaded This browser says it cannot tell, and is not empty", async () => {

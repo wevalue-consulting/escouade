@@ -1,15 +1,12 @@
-import { isAllowedGatewayUrl, normaliseOpenBotOrigin } from "./origin";
+import { normaliseOpenBotOrigin } from "./origin";
 
 /** `openbotUrlInvalid`: the policy names an address normaliseOpenBotOrigin refuses; every connect is then refused. */
 export type RecorderPolicy = {
   openbotUrl: string | null;
   openbotUrlInvalid: boolean;
-  allowedIntelligenceUrls: string[] | null;
 };
 
-function openbotUrlFrom(
-  value: unknown,
-): Pick<RecorderPolicy, "openbotUrl" | "openbotUrlInvalid"> {
+function openbotUrlFrom(value: unknown): RecorderPolicy {
   if (value === undefined)
     return { openbotUrl: null, openbotUrlInvalid: false };
   const checked =
@@ -20,26 +17,8 @@ function openbotUrlFrom(
     : { openbotUrl: null, openbotUrlInvalid: true };
 }
 
-/** Absent: no restriction. Present: only the valid wss:// entries (ws:// for a loopback IP); none left refuses every pass.
- *
- * Chrome publishes a managed value only when it matches managed_schema.json, and a schema names exactly one type, so a
- * value IT wrote with the wrong type (a single string, a Windows REG_MULTI_SZ) never reaches this function: it reads as
- * absent, no restriction. No schema can widen that, so the schema's description and the company install guide tell IT
- * to check chrome://policy. The non-list branch below is a guard for a Chrome that published one anyway. */
-function allowedUrlsFrom(value: unknown): string[] | null {
-  if (value === undefined) return null;
-  if (!Array.isArray(value)) return [];
-  return value.filter(
-    (entry): entry is string =>
-      typeof entry === "string" && isAllowedGatewayUrl(entry, null),
-  );
-}
-
 function policyFrom(managed: Record<string, unknown>): RecorderPolicy {
-  return {
-    ...openbotUrlFrom(managed.OpenBotUrl),
-    allowedIntelligenceUrls: allowedUrlsFrom(managed.AllowedIntelligenceUrls),
-  };
+  return openbotUrlFrom(managed.OpenBotUrl);
 }
 
 export async function readPolicy(): Promise<RecorderPolicy> {

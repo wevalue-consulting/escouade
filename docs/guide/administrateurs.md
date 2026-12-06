@@ -15,10 +15,15 @@ paramètres n'a plus de ligne pour eux. Enregistrer une tâche pour l'apprendre 
 envoyait l'enregistrement à Learning : tant qu'il n'a pas d'autre destination, l'application masque
 **Former un collègue IA**, **Paramètres > Navigateurs** (qui sert à connecter l'Enregistreur) et
 **Enregistrer une tâche** sous l'écran d'un collègue IA, le serveur refuse d'enregistrer dans le
-navigateur d'un collègue IA, et l'extension Recorder refuse elle-même d'enregistrer. Un
-enregistrement fait avant reste dans le navigateur qui l'a fait, sans être envoyé nulle part, et
-s'efface depuis l'extension. Limite actuelle : un seul réplica du serveur (le verrou des
-conversations est local au processus).
+navigateur d'un collègue IA, et l'extension Recorder refuse elle-même d'enregistrer. L'extension
+n'a plus de quoi envoyer un enregistrement : elle ne garde aucun jeton pour cela et n'ouvre aucune
+connexion vers une passerelle (#139). Un enregistrement fait avant reste dans le navigateur qui l'a
+fait, sans être envoyé nulle part, jusqu'à ce que la personne l'efface depuis l'extension ou la
+déconnecte ; si sa connexion prend fin autrement (révoquée, déconnectée par l'organisation), il
+attend 7 jours qu'elle se reconnecte, puis s'efface. La stratégie d'entreprise
+`AllowedIntelligenceUrls` de l'extension, qui listait les passerelles permises, n'existe plus :
+elle n'a plus d'effet, et peut être retirée des stratégies de groupe. `OpenBotUrl` reste. Limite
+actuelle : un seul réplica du serveur (le verrou des conversations est local au processus).
 
 **Conversations en mémoire, et ce qui se passe à la borne.** Le serveur garde en mémoire au plus
 1 000 conversations, toutes personnes confondues : chaque fil de sous-agent ou de consultation

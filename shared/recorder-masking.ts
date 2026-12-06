@@ -30,7 +30,7 @@ export const MIN_DIGEST_LENGTH = 3;
 export const MAX_EVENT_BYTES = 16 * 1024;
 /** Intelligence refuses timestamps at or above 253,402,300,800,000. */
 export const MAX_TIMESTAMP_MS = 253_402_300_800_000 - 1;
-/** Leaves room for the seq and envelope the streamer adds to each event. */
+/** Leaves room for the seq and envelope the outbox adds to each event (extension/src/offscreen/outbox.ts). */
 export const EVENT_BUDGET_BYTES = 15 * 1024;
 
 /** Copy of `shared/demonstration-rules.ts` SENSITIVE_FIELD (this file has no imports); `shared/sensitive-rule.test.ts` keeps the two equal. */
