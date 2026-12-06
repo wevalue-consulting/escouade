@@ -792,6 +792,7 @@ export function createApprovalService(
            */
           let current: ApprovalAction | undefined;
           let refusal: string | undefined;
+          let retenue: { approvalId: string; digest: string } | undefined;
           try {
             current = await dependencies.validate(request.action);
             if (
@@ -801,6 +802,16 @@ export function createApprovalService(
               throw new ApprovalRefusedError(
                 "The approved action or resolved target has changed.",
               );
+            /*
+             * Escouade (#409) : l'accord que cette demande a retenu, lu avant de la consommer. Une
+             * panne de la base ici se réessaie, la demande encore `approved` ; lue après, elle
+             * aurait laissé la demande consommée sans réponse, close au nouvel essai sans rien faire.
+             */
+            retenue = await accordRetenu(
+              ownerUserId,
+              request.action,
+              continuation,
+            );
             if (!(await store.consume(ownerUserId, id, current.actionDigest))) {
               // Still `approved`: an "Always allow" whose rule was revoked before it ran. Anything
               // else means another replica took the request, and it continues the conversation.
@@ -824,13 +835,6 @@ export function createApprovalService(
             result = { content: reason, error: reason };
           } else {
             const approved = current;
-            // Escouade (#409) : lu avant l'exécution, hors de son `catch` : une panne de la base se
-            // réessaie, elle ne devient pas la réponse.
-            const retenue = await accordRetenu(
-              ownerUserId,
-              request.action,
-              continuation,
-            );
             try {
               const output = await withApprovalContext(continuation, () =>
                 executionAuthority.run(
