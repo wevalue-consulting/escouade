@@ -25,6 +25,7 @@ import {
   mcpUserCredentials,
   pluginGrants,
   users,
+  workItems,
 } from "../src/db/schema";
 import { approvalFields } from "../src/delivery/opentag";
 import { catalogueEntry } from "../src/plugins/catalogue";
@@ -32,6 +33,7 @@ import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model"
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { startFakeLaSuite } from "./support/fake-lasuite";
+import { demandesTranchees, reprisesEnFile } from "./support/reprises-en-file";
 
 /**
  * Docs (La Suite) de bout en bout dans le magasin de connecteurs, contre une vraie base, un faux
@@ -123,6 +125,13 @@ const tokenUrls: string[] = [];
 
 const approvals = createApprovalStore(database);
 const service = createApprovalService(approvals);
+/** Les demandes que ce fichier a fait valider : chacune a mis une reprise en file (#327). */
+const validees: string[] = [];
+async function autoriserUneFois(owner: string, id: string) {
+  const decided = await service.decide(owner, id, "allow_once");
+  validees.push(id);
+  return decided;
+}
 
 const store = createPluginStore({
   brokerProvider: "composio",
@@ -345,11 +354,33 @@ afterAll(async () => {
     await database.delete(mcpTools).where(eq(mcpTools.serverId, serverId));
     await database.delete(mcpServers).where(eq(mcpServers.id, serverId));
   }
+  /*
+   * Chaque « Autoriser une fois » met en file une reprise (`approval.resume`), que ce fichier fait
+   * lui-même par `service.resume` : la file garderait des éléments qui ne mènent plus à rien, et
+   * qu'une autre suite prendrait avant les siens (#327, comme Fichiers dans la PR 318). Ce qui reste
+   * est relu par les demandes du fichier, avant que la suppression des personnes ne les emporte.
+   */
+  const tranchees = await demandesTranchees(database, people);
+  const enFile = await reprisesEnFile(database, tranchees);
+  await database
+    .delete(workItems)
+    .where(
+      and(
+        eq(workItems.kind, "approval.resume"),
+        inArray(sql<string>`${workItems.payload} ->> 'ownerUserId'`, people),
+      ),
+    );
+  const laissees = await reprisesEnFile(database, tranchees);
   await database.delete(agents).where(eq(agents.id, botId));
   await database.delete(users).where(inArray(users.id, people));
   // Le pool fermé en dernier, après les requêtes de nettoyage (`database-pool-closing.test.ts`).
   await database.$client.close();
   fake.stop();
+  // La base voit les décisions que le fichier a prises, chacune a mis sa reprise en file (la
+  // dernière vérification porte donc sur quelque chose), et aucune n'y reste.
+  expect(tranchees).toEqual([...validees].sort());
+  expect(enFile).toEqual(tranchees);
+  expect(laissees).toEqual([]);
   // Aucun chemin que le connecteur n'écrit pas : ni partage, ni suppression, ni modification.
   expect(fake.forbiddenRequests).toEqual([]);
 });
@@ -513,9 +544,9 @@ describe("créer un document passe par la personne, à chaque fois", () => {
     }
     expect(fake.created).toEqual([]);
 
-    expect(
-      (await service.decide(aliceId, request.id, "allow_once")).status,
-    ).toBe("approved");
+    expect((await autoriserUneFois(aliceId, request.id)).status).toBe(
+      "approved",
+    );
     await service.resume(aliceId, request.id, {
       validate: (action) =>
         service.validateReentry(action, () =>
@@ -676,9 +707,9 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
       docs: fake.requests.length,
       idp: fake.tokenRequests.length,
     };
-    expect(
-      (await service.decide(aliceId, request.id, "allow_once")).status,
-    ).toBe("approved");
+    expect((await autoriserUneFois(aliceId, request.id)).status).toBe(
+      "approved",
+    );
     await service.resume(aliceId, request.id, {
       validate: (action) =>
         service.validateReentry(action, () =>
