@@ -58,7 +58,7 @@ import { randomUUID } from "node:crypto";
 import Arcade from "@arcadeai/arcadejs";
 import { and, eq, inArray } from "drizzle-orm";
 import { createApp } from "../src/app";
-import { createAuditStore } from "../src/audit";
+import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import {
@@ -460,16 +460,9 @@ function installVendor() {
 
 let broker: ConnectedAppBroker;
 
-/**
- * The deployment as `createApp` builds it.
- *
- * Positional, by index rather than by a run of `undefined`s, for the reason
- * `shared-wiring.integration.test.ts` gives: a parameter added in the middle then moves a type
- * error onto the wrong index here rather than shifting an argument silently.
- */
-function build() {
-  const auditStore = createAuditStore(database);
-  const pluginStore = createPluginStore({
+/** The deployment's plugin store, as `build` hands it to `createApp`. */
+function pluginStoreOf(auditStore = createAuditStore(database)) {
+  return createPluginStore({
     brokerProvider: "arcade",
     database,
     auditStore,
@@ -479,6 +472,18 @@ function build() {
     broker,
     deploymentId: `acme-${suite}`,
   });
+}
+
+/**
+ * The deployment as `createApp` builds it.
+ *
+ * Positional, by index rather than by a run of `undefined`s, for the reason
+ * `shared-wiring.integration.test.ts` gives: a parameter added in the middle then moves a type
+ * error onto the wrong index here rather than shifting an argument silently.
+ */
+function build() {
+  const auditStore = createAuditStore(database);
+  const pluginStore = pluginStoreOf(auditStore);
   const use = createSharedUseStore(database, "arcade");
   const modes = createAccountModeSwitch({
     store: pluginStore,
@@ -925,13 +930,16 @@ describe("an Arcade deployment, from the picker to the disconnect", () => {
       grantedBy: ADMIN,
     });
 
-    const response = await send("POST", "/call", {
+    // A person's call, as their run makes it: `POST /api/plugins/call`, which did no more than
+    // this, is removed (#330).
+    const result = await pluginStoreOf().callTool({
       ref: `${MAIL_ROW}/${SEND}`,
-      agentId: BOT,
       args: { q: "hello" },
+      botId: BOT,
+      actorId: ADMIN,
+      initiator: PERSON_INITIATOR,
     });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ isError: false });
+    expect(result).toMatchObject({ isError: false });
 
     expect(executeCalls).toEqual([
       { tool_name: SEND, input: { q: "hello" }, user_id: ADMIN },

@@ -46,7 +46,9 @@ import { PluginRefusedError } from "./plugin-store/model";
  *
  * CE QUI REVIENT. Des passages de documents, écrits par qui a déposé ces documents : du contenu non
  * fiable. Ce module n'en garde que le texte borné, le nom du document (lu par `GET /documents/{id}`,
- * qu'Albert ne met pas dans l'extrait) et les identifiants. Le magasin rend ce texte tel quel ;
+ * qu'Albert ne met pas dans l'extrait) et les identifiants. Sur le doute, rien ne sort : un passage
+ * n'est rendu que si la recherche le dit de la collection de l'outil ET que la lecture de son
+ * document l'y range ; sinon il est écarté, nom et texte. Le magasin rend ce texte tel quel ;
  * l'enveloppe « untrusted data » est posée ensuite par `vendorAnswer` (`./tools.ts`), aux portes du
  * modèle (`grantedTools`, `/api/agent-tools/call`, l'action exécutée après sa validation dans
  * `approvals/execute.ts`), comme pour tout connecteur. Les noms et descriptions des collections, qui
@@ -498,9 +500,14 @@ export async function callTool(
     });
   }
 
-  // Le nom de chaque document cité, qu'Albert ne met pas dans l'extrait : une lecture par document.
+  // Le document de chaque passage, une lecture par document : son nom, qu'Albert ne met pas dans
+  // l'extrait, et sa collection. Sur le doute, rien ne sort (#330) : un passage n'est rendu que si
+  // son document a été lu et qu'Albert le range dans la collection de l'outil. Un document rangé
+  // ailleurs, sans collection lisible, ou dont la lecture a échoué écarte ses passages.
   const documentIds = [...new Set(hits.map((hit) => hit.document_id))];
+  const inCollection = new Set<number>();
   const names = new Map<number, string>();
+  const unread: { status: number | null; message: string }[] = [];
   await Promise.all(
     documentIds.map(async (documentId) => {
       const answer = await ask(
@@ -509,18 +516,24 @@ export async function callTool(
         `/documents/${documentId}`,
         timeoutMs,
       );
-      if (!answer.ok) return;
+      if (!answer.ok) {
+        unread.push(answer);
+        return;
+      }
       const document = record(answer.value);
       if (positiveId(document.collection_id) !== collectionId) return;
+      inCollection.add(documentId);
       const name = oneLine(document.name, MAX_DOCUMENT_NAME_CHARS);
       if (name) names.set(documentId, name);
     }),
   );
 
-  const results: CitedPassage[] = hits.map((hit) => {
-    const document = names.get(hit.document_id);
-    return { ...(document ? { document } : {}), ...hit };
-  });
+  const results: CitedPassage[] = hits
+    .filter((hit) => inCollection.has(hit.document_id))
+    .map((hit) => {
+      const document = names.get(hit.document_id);
+      return { ...(document ? { document } : {}), ...hit };
+    });
   /** Ce que l'audit garde : la collection et les documents des passages rendus, jamais leur texte. */
   const identifiersOf = (passages: readonly CitedPassage[]) => ({
     collection: String(collectionId),
@@ -532,6 +545,14 @@ export async function callTool(
       ...(collectionName ? { name: collectionName } : {}),
     },
   };
+  // Des passages trouvés, mais aucun dont le document a pu être lu : un échec d'Albert, pas « aucun
+  // passage », que le modèle prendrait pour des documents muets. Un 429 ou un délai se relance.
+  const [failedRead] = unread;
+  if (results.length === 0 && failedRead)
+    return albertFailure({
+      status: failedRead.status,
+      message: `Albert found passages, but their documents could not be read to confirm they belong to this collection, so none is returned. ${failedRead.message}`,
+    });
   if (results.length === 0)
     return {
       text: JSON.stringify({

@@ -993,6 +993,20 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     ordinateurs inactifs d'Administration ne change pas.
   - Les commentaires qui décrivaient encore le Sandbox comme présent sont réécrits, et la spec 08
     ne cite plus que `COMPUTER_SUPERVISOR_URL` pour donner un ordinateur à chaque personne.
+- **Collections Albert : suites de la PR 326** (#330).
+  - **Sur le doute, rien ne sort.** Un passage n'est rendu que si la lecture de son document
+    (`GET /v1/documents/{id}`) le range dans la collection de l'outil. Un passage dont Albert range
+    le document ailleurs était rendu sans le nom du document : il est écarté, texte et nom. Un
+    passage dont le document ne se lit pas l'est aussi ; si aucun ne reste pour cette raison, la
+    recherche échoue (un 429 ou un délai se relance) au lieu de dire qu'aucun passage ne répond.
+  - **`POST /api/plugins/call` est retirée.** Rien ne l'appelait : ni l'application, ni l'extension,
+    ni les collègues IA à framework (`/api/agent-tools/call`), et l'application de bureau et le
+    mobile, qui ne l'appelaient pas non plus, sont partis avec #21. Elle ouvrait les outils accordés
+    à un collègue IA, collections Albert comprises, à toute personne qui peut l'utiliser, hors d'une
+    conversation. Un client extérieur qui l'appelait reçoit maintenant 404. Les tests qui la
+    prenaient pour porte (Entra, Arcade) passent par la boucle du serveur ou le magasin.
+  - Tests : le refus en 403 de la recherche quand `/v1/me` accepte la clé est tenu (erreur
+    définitive), et le test de l'enveloppe ne fige plus la forme de la balise (#229).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

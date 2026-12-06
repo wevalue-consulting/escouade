@@ -33,6 +33,12 @@
  * d'une autre collection que celle demandée. Il éprouve les défenses du transport qu'un Albert
  * fidèle ne met jamais à l'épreuve (#319).
  *
+ * Un autre fait échouer une route alors que `GET /v1/me` accepte la clé, `failOn` (#330) : la
+ * recherche ou la lecture d'un document répond le statut choisi. C'est ce qu'Albert fait quand
+ * OpenGateRAG ne parvient pas, lui, à lire `/v1/me` : il change tout échec de cette lecture en 403
+ * (`_accesscontroller.py` L30-33 d'OpenGateRAG 0.2.3, cité par la PR 326). Un faux qui refuse une
+ * clé partout de la même façon ne le produit jamais : `/v1/me` la refuse d'abord, en 401.
+ *
  * Tout ce qui arrive est enregistré, y compris ce qui est refusé, pour vérifier ce qui n'a PAS été
  * appelé. Les chemins que le transport n'utilise jamais (création, modification, suppression)
  * répondent 405 et sont gardés à part.
@@ -53,6 +59,16 @@ export type FakeAlbertStray = {
   searchAlsoFrom?: number;
   /** `GET /v1/documents/{id}` range chaque document dans cette collection (`collection_id`). */
   documentsIn?: number;
+};
+
+/** Des routes qui échouent alors que `/v1/me` accepte la clé ; voir `failOn`. */
+export type FakeAlbertFailure = {
+  /** Le statut de `POST /v1/search`. */
+  search?: number;
+  /** Le statut de `GET /v1/documents/{id}`. */
+  documents?: number;
+  /** Les seuls documents dont la lecture échoue ; absent, tous. */
+  documentIds?: number[];
 };
 
 export type FakeAlbertAccount = { id: number; key: string; email: string };
@@ -111,6 +127,12 @@ export function startFakeAlbert(input: {
   const forbiddenRequests: AlbertRequest[] = [];
   let redirectEverythingTo: string | null = null;
   let stray: FakeAlbertStray | null = null;
+  let failure: FakeAlbertFailure | null = null;
+  /** La réponse d'une route que `failOn` fait échouer : 403 dit la clé refusée, comme OpenGateRAG. */
+  const failed = (status: number) =>
+    json(status, {
+      detail: status === 403 ? "Invalid API key." : `Failed with ${status}.`,
+    });
 
   const bearerOf = (authorization: string | null) =>
     (authorization ?? "").match(/^Bearer (.+)$/)?.[1] ?? null;
@@ -227,6 +249,11 @@ export function startFakeAlbert(input: {
 
       const documentId = path.match(DOCUMENT_PATH)?.[1];
       if (request.method === "GET" && documentId) {
+        if (
+          failure?.documents !== undefined &&
+          (failure.documentIds?.includes(Number(documentId)) ?? true)
+        )
+          return failed(failure.documents);
         const visible = new Set(
           visibleTo(account.id).map((collection) => collection.id),
         );
@@ -249,6 +276,7 @@ export function startFakeAlbert(input: {
       }
 
       if (request.method === "POST" && path === "/v1/search") {
+        if (failure?.search !== undefined) return failed(failure.search);
         const asked = (body ?? {}) as Record<string, unknown>;
         const visible = visibleTo(account.id).map(
           (collection) => collection.id,
@@ -335,6 +363,13 @@ export function startFakeAlbert(input: {
      */
     strayOutside(mode: FakeAlbertStray | null) {
       stray = mode;
+    },
+    /**
+     * La recherche ou la lecture d'un document échoue avec ce statut, alors que `/v1/me` et
+     * `/v1/collections/{id}` acceptent la clé. `null` : de nouveau le comportement d'Albert.
+     */
+    failOn(mode: FakeAlbertFailure | null) {
+      failure = mode;
     },
     stop() {
       server.stop(true);
