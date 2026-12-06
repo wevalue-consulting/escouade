@@ -1514,7 +1514,10 @@ celui d'un dossier, son texte). Le texte d'un courriel est nettoyé après sa co
 Microsoft. Chaque champ d'une ligne y tient sur une ligne : une fin de ligne devient une espace.
 Le lien vers Outlook ou SharePoint qu'Escouade écrit sur un sujet ou un nom de fichier mène toujours
 à son message, à son événement ou à son fichier : un sujet piégé ne peut plus l'envoyer ailleurs.
-Il en va de même pour les liens de Docs, de Fichiers et de Google Drive.
+Il en va de même pour les liens de Docs, de Fichiers et de Google Drive. Hors d'un lien, un nom,
+un lieu, un aperçu ou un type ont leur Markdown échappé : ils ne font ni image, ni lien, ni titre
+(#346). Un nom est cité entre guillemets. Une adresse n'arrive que valide, entre `<…>`, sinon le
+collègue IA lit `(unreadable address)` (#358). Le détail des règles est dans le guide du RSSI.
 
 **Le compte rendu au retour du consentement (Docs, Fichiers, Google Drive, Notion).** Avant de
 ranger le jeton, Escouade demande au fournisseur à qui est le compte, et le compare à l'adresse de la
@@ -1694,8 +1697,9 @@ l'expéditeur et des destinataires, Message-ID, noms des pièces jointes) arrive
 l'enveloppe des contenus extérieurs, sans les caractères invisibles qui peuvent y cacher une
 consigne, comme le texte d'un PDF (#298). Chaque champ d'en-tête et chaque nom de dossier y tient
 sur une ligne, le Message-ID est borné à 998 octets (#310) et un nom de dossier à 200 caractères
-(#335). Un dossier dont le nom porte un caractère invisible, de contrôle (une tabulation) ou une fin
-de ligne, ou passe 200 caractères, est montré nettoyé ou coupé, avec une mention qui dit que le
+(#335). Hors des noms de dossiers, ces champs ont leur Markdown échappé. Une adresse n'arrive que
+valide, entre `<…>` ; sinon le collègue IA lit `(unreadable address)` (#346, #358). Un dossier
+dont le nom porte un caractère invisible, de contrôle (une tabulation) ou une fin de ligne, ou passe 200 caractères, est montré nettoyé ou coupé, avec une mention qui dit que le
 collègue IA ne l'ouvre pas : l'agent l'ouvre lui-même dans sa messagerie. Le rôle d'un dossier
 (Drafts, Sent, Trash…) n'est montré que si le serveur le déclare (SPECIAL-USE ou XLIST). Le dossier
 des brouillons est celui que le serveur déclare `\Drafts`, sinon un dossier du premier niveau nommé

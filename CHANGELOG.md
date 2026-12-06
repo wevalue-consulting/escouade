@@ -1360,6 +1360,30 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     et la suite est arrêtée avec son groupe de processus. Un banc vérifie tous les textes de ses
     mutants avant la première suite, et s'arrête si l'un ne s'applique pas. Les textes périmés de
     `mutants-lasuite`, `mutants-grist` et `mutants-identite` sont remis sur le code.
+- **Le texte court d'un tiers n'écrit pas de Markdown, et son adresse n'arrive que valide** (#346,
+  #358, suites des PR 332 et 356).
+  - **Markdown échappé hors des liens** : un nom, un sujet sans lien, un aperçu, un lieu, le nom ou
+    le type d'un fichier ou d'une pièce jointe, un Message-ID, le détail d'une erreur de Graph. Leurs
+    `\ [ ] ` < &` reçoivent une barre oblique inverse dans Microsoft 365, la messagerie, Docs,
+    Fichiers et Google Drive (`markdownText`). En tête de ligne, un marqueur de bloc aussi
+    (`markdownLine`). Le `&` l'est désormais aussi dans le texte des liens : une entité `&#x202E;`
+    devenait un forçage de direction à l'écran. `*`, `_` et `~` passent tels quels. Le corps d'un
+    courriel ou d'un document reste du texte cité, avec son Markdown.
+  - **Adresses** : une adresse de tiers arrive valide, entre `<…>`, ou dite `(unreadable address)`,
+    jamais nettoyée ni coupée (seules les espaces de ses deux bouts sont retirées). Un domaine
+    internationalisé se lit en punycode, et une partie locale non ASCII est refusée (`adresseLue`).
+    Microsoft 365 cite les noms par `entreGuillemets`, comme la messagerie, et les refus et notes des
+    pièces jointes à une conversation font de même, pour le nom comme pour l'identifiant.
+  - **Microsoft 365** : le détail d'une erreur de Graph tient sur une ligne, en 300 caractères.
+    Une adresse à caractère invisible est refusée avant Graph. `find_free_slots` ne redit que
+    l'adresse demandée. L'adresse SharePoint d'un fichier n'est un lien qu'en `https`, encodée.
+  - **Docs** : les titres passent par la règle des champs d'une ligne, dans les liens et sur la carte
+    du parent, et le texte lu par `cleanText`.
+  - **Google Drive** : les noms, types et propriétaires passent aussi par cette règle avant d'être
+    échappés. Une fin de ligne dans un nom y ouvrait une ligne où un titre recommençait.
+  - **À savoir** : une adresse seule s'écrit désormais `<adresse>`, et une adresse que l'ancien
+    nettoyage rendait lisible (NEL changé en espace) est dite illisible. Le modèle lit `\[`, `\&` ou
+    `\<` dans ces champs ; l'écran montre le texte du tiers.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

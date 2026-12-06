@@ -44,6 +44,7 @@
  *    la remplisse seule.
  */
 import { dirname, join } from "node:path";
+import { domainToASCII, domainToUnicode } from "node:url";
 import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_EXTRACTED_CHARACTERS,
@@ -333,6 +334,81 @@ export function surUneLigne(texte: string): string {
  */
 export function entreGuillemets(texte: string): string {
   return `"${texte.replace(/["\\]/g, "\\$&")}"`;
+}
+
+/**
+ * Ce que le modèle lit à la place d'une adresse de courriel qui n'en est pas une (#358) : une phrase
+ * fixe, qui ne recopie rien de l'adresse.
+ */
+export const ADRESSE_ILLISIBLE = "(unreadable address)";
+
+/**
+ * Une partie locale en points et caractères d'atome (RFC 5322, 3.2.3), ASCII, sans `&`, `` ` `` ni
+ * `!` : les deux premiers ouvrent quelque chose en Markdown, et micromark, l'analyseur de
+ * l'interface, ne fait pas de lien automatique d'une adresse qui porte le troisième (la route
+ * d'UUCP, que `estAdresseNue` refuse aussi).
+ */
+const PARTIE_LOCALE =
+  /^[A-Za-z0-9#$%'*+/=?^_{|}~-]+(?:\.[A-Za-z0-9#$%'*+/=?^_{|}~-]+)*$/;
+
+/** Un nom d'hôte ASCII d'au moins deux labels : lettres, chiffres, traits d'union (RFC 1123). */
+const DOMAINE_ASCII =
+  /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+
+/** La plus longue adresse : celle d'un chemin SMTP (RFC 5321, 4.5.3.1.3). */
+const MAX_ADRESSE = 254;
+
+/**
+ * Une adresse de courriel écrite par un tiers (l'expéditeur, un destinataire, un organisateur), telle
+ * que le modèle peut la lire, ou null quand elle n'en est pas une, à marquer {@link ADRESSE_ILLISIBLE}
+ * (#358). Le serveur IMAP, imapflow, mailparser et Graph la rendent telle que l'expéditeur l'a écrite
+ * (mesuré pour les trois premiers, `docs/guide/rssi.md`) : une partie locale entre guillemets peut
+ * porter une phrase, des chevrons, une fausse adresse ; une autre, des caractères invisibles.
+ *
+ * MARQUÉE, JAMAIS NETTOYÉE NI COUPÉE, SAUF À SES DEUX BOUTS. `trim` y retire ce que JavaScript
+ * compte comme espace : l'espace et la tabulation, mais aussi U+FEFF, U+2028, U+00A0 ou U+3000
+ * (revue de la PR 366). Rien d'autre n'est retiré. `chef\u200B@ministere.fr` est une autre boîte que
+ * `chef@ministere.fr` : nettoyée, elle usurperait la vraie ; coupée, de même. Est donc refusée une
+ * adresse qui dépasse {@link MAX_ADRESSE} caractères ou 64 pour sa partie locale, dont la partie
+ * locale n'est pas un atome pointé ASCII (guillemets, espaces, commentaire, chevrons, partie locale
+ * internationalisée, `&`, `` ` `` ou `!`, qui ne servent pas), ou dont le domaine n'est pas un nom
+ * d'hôte d'au moins deux labels (littéral `[127.0.0.1]`, domaine absent, U+FFFD laissé par des
+ * octets mal formés). Une adresse que `surUneLigne` changerait (caractère invisible, de contrôle, fin
+ * de ligne) l'est par là même : la partie locale est ASCII et visible, et un domaine non ASCII doit
+ * faire l'aller et retour ci-dessous, qu'un caractère invisible ou de contrôle ne fait pas. Un
+ * contrôle à part le redisait : aucun test ne pouvait échouer sans lui, il a été retiré.
+ *
+ * LES CARACTÈRES DE CONFUSION. Un domaine internationalisé est montré en ASCII (punycode,
+ * `xn--…`), comme un navigateur montre un domaine douteux : `ministеre.fr` écrit avec un `е`
+ * cyrillique se lit `xn--…`, et non comme `ministere.fr`. Il doit faire l'aller et retour : un
+ * domaine que la conversion changerait autrement qu'en casse (lettres pleine chasse, caractères
+ * ignorés par UTS 46) est refusé. Une partie locale internationalisée (RFC 6531) est refusée : il n'y
+ * a pas de punycode pour elle, et un `а` cyrillique y imiterait un `a`.
+ *
+ * Ce qui reste est inerte en Markdown : écrite entre `<…>`, elle est un lien `mailto:` vers elle-même,
+ * qui montre l'adresse exacte (CommonMark ne lit dans `<…>` qu'un lien automatique ou une balise, et
+ * une adresse valide ici est toujours un lien automatique).
+ */
+export function adresseLue(brute: unknown): string | null {
+  if (typeof brute !== "string") return null;
+  const ecrite = brute.trim();
+  if (ecrite === "" || ecrite.length > MAX_ADRESSE) return null;
+  const arobase = ecrite.lastIndexOf("@");
+  const locale = ecrite.slice(0, arobase);
+  const domaine = ecrite.slice(arobase + 1);
+  if (arobase < 1 || locale.length > 64 || !PARTIE_LOCALE.test(locale))
+    return null;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: tout l'ASCII, contrôles compris.
+  const ascii = /^[\u0000-\u007f]*$/.test(domaine)
+    ? domaine
+    : domainToASCII(domaine);
+  if (!DOMAINE_ASCII.test(ascii)) return null;
+  if (
+    ascii !== domaine &&
+    domainToUnicode(ascii).toLowerCase() !== domaine.toLowerCase()
+  )
+    return null;
+  return `${locale}@${ascii}`;
 }
 
 const CHILD_REFUSALS: ReadonlySet<string> = new Set([

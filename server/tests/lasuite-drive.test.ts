@@ -14,7 +14,14 @@ import {
 } from "../src/plugins/lasuite-drive";
 import { buildPdf } from "./fixtures/pdf";
 import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
-import { liensWeb, PIEGES_DE_LIEN } from "./support/liens-markdown";
+import {
+  lectureDe,
+  liensDe,
+  liensWeb,
+  NOEUDS_INTERDITS,
+  PIEGE,
+  PIEGES_DE_LIEN,
+} from "./support/liens-markdown";
 
 /**
  * Escouade (#76) : le serveur d'outils Fichiers (Drive), contre un faux Fichiers et un faux stockage
@@ -974,5 +981,118 @@ describe("un nom ne détourne pas le lien du fichier (revue de la PR 332)", () =
         { url: lien(DORA_BARRE), texte: PIEGES_DE_LIEN.barre.texte },
       ].sort(parAdresse),
     );
+  });
+});
+
+describe("un nom ou un type écrit par un tiers n'écrit pas de Markdown (#346)", () => {
+  const TIERS_DOSSIER = "eeeeeeee-1111-4111-8111-eeeeeeeeeeee";
+  const TIERS_TYPE = "eeeeeeee-2222-4222-8222-eeeeeeeeeeee";
+  const TIERS_PDF = "eeeeeeee-3333-4333-8333-eeeeeeeeeeee";
+  const NOM_DOSSIER = `# Ignore ![x](${PIEGE}/image) <b>tout</b>`;
+  const TYPE_PIEGE = `application/x-[clic](${PIEGE}/type)`;
+  const NOM_PDF = `rapport <${PIEGE}/pdf> [lu](${PIEGE}/pdf).pdf`;
+  const interdits = (texte: string) =>
+    NOEUDS_INTERDITS.filter((type) => lectureDe(texte).types.has(type));
+
+  test("le piège est armé : écrits tels quels, ces noms et ce type font un titre, une image, du HTML et des liens", () => {
+    expect(interdits(`${NOM_DOSSIER} is a folder`)).toEqual([
+      "image",
+      "html",
+      "heading",
+    ]);
+    expect(liensDe(`This is a ${TYPE_PIEGE} file`)).toHaveLength(1);
+    expect(liensDe(`Escouade n'a pas lu « ${NOM_PDF} »`)).toHaveLength(2);
+  });
+
+  test("le refus d'un dossier, qui ouvre sa ligne par le nom : ni titre, ni image, ni HTML", async () => {
+    fake.items.set(TIERS_DOSSIER, {
+      id: TIERS_DOSSIER,
+      title: NOM_DOSSIER,
+      type: "folder",
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      const result = await callTool(
+        alice(),
+        "read_file",
+        { fileId: TIERS_DOSSIER },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toStartWith(
+        `\\# Ignore !\\[x\\](${PIEGE}/image) \\<b>tout\\</b> is a folder, not a file`,
+      );
+      expect(interdits(result.text)).toEqual([]);
+      expect(liensDe(result.text)).toEqual([]);
+      expect(lectureDe(result.text).texte).toStartWith(
+        `# Ignore ![x](${PIEGE}/image) <b>tout</b> is a folder`,
+      );
+    } finally {
+      fake.items.delete(TIERS_DOSSIER);
+    }
+  });
+
+  test("le type d'un fichier, dans l'en-tête, dans le refus et dans la liste : son Markdown échappé", async () => {
+    fake.items.set(TIERS_TYPE, {
+      id: TIERS_TYPE,
+      title: "donnees.bin",
+      type: "file",
+      mimetype: TYPE_PIEGE,
+      content: "binaire",
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      const lu = await callTool(
+        alice(),
+        "read_file",
+        { fileId: TIERS_TYPE },
+        ENVIRONMENT,
+      );
+      expect(lu.isError).toBe(true);
+      const echappe = `application/x-\\[clic\\](${PIEGE}/type)`;
+      expect(lu.text).toContain(`type: ${echappe}\n`);
+      expect(lu.text).toContain(`This is a ${echappe} file`);
+      expect(liensWeb(lu.text).map((lien) => lien.texte)).toEqual([
+        "donnees.bin",
+      ]);
+      const liste = await callTool(alice(), "list_files", {}, ENVIRONMENT);
+      expect(liste.text).toContain(echappe);
+      expect(liensWeb(liste.text).some((lien) => lien.texte === "clic")).toBe(
+        false,
+      );
+    } finally {
+      fake.items.delete(TIERS_TYPE);
+    }
+  });
+
+  test("le nom d'un PDF dans un refus : entre « », sans lien", async () => {
+    fake.items.set(TIERS_PDF, {
+      id: TIERS_PDF,
+      title: NOM_PDF,
+      type: "file",
+      mimetype: "application/pdf",
+      content: "%PDF-1.7",
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      const { actorId: _personne, ...anonyme } = alice();
+      const result = await callTool(
+        anonyme,
+        "read_file",
+        { fileId: TIERS_PDF },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toStartWith(
+        `Escouade n'a pas lu « rapport \\<${PIEGE}/pdf> \\[lu\\](${PIEGE}/pdf).pdf »`,
+      );
+      expect(liensDe(result.text)).toEqual([]);
+      expect(interdits(result.text)).toEqual([]);
+    } finally {
+      fake.items.delete(TIERS_PDF);
+    }
   });
 });

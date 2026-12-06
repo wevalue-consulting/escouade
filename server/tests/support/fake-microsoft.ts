@@ -36,6 +36,8 @@ export type FakeMessage = {
   receivedDateTime: string;
   folderId: string;
   attachments?: { name: string; contentType: string; size: number }[];
+  /** Escouade (#346) : un message que Graph rend sans `webLink`. */
+  noWebLink?: boolean;
 };
 
 export type FakeEvent = {
@@ -51,6 +53,8 @@ export type FakeEvent = {
   organizer?: string;
   /** Le texte de l'invitation, rendu seulement quand `$select` le demande, comme Graph. */
   body?: string;
+  /** Escouade (#346) : un événement que Graph rend sans `webLink`. */
+  noWebLink?: boolean;
 };
 
 /**
@@ -92,6 +96,11 @@ export type FakeFile = {
   endless?: boolean;
   /** Un téléchargement coupé en route : l'en-tête d'un PDF, puis la connexion tombe. */
   broken?: boolean;
+  /**
+   * Escouade (#346, point 6) : le `webUrl` que Graph rend, quand un test le choisit. Par défaut
+   * `https://sharepoint.example.test/<itemId>`.
+   */
+  webUrl?: string;
 };
 
 function brokenDownload(): ReadableStream<Uint8Array> {
@@ -144,6 +153,13 @@ export function startFakeMicrosoft(input: {
   mailboxes: Record<string, FakeMailbox>;
   /** La disponibilité de collègues, par adresse : leurs créneaux occupés, en UTC. */
   freeBusy?: Record<string, { start: string; end: string }[]>;
+  /**
+   * Escouade (#346, point 5) : le `scheduleId` que Graph renvoie pour une adresse demandée, quand
+   * un test veut un écho qui n'est pas l'adresse. Par défaut, l'adresse demandée.
+   */
+  scheduleEcho?: Record<string, string>;
+  /** Escouade (#346, point 4) : la phrase d'un 404 de Graph, quand un test la choisit. */
+  notFoundMessage?: string;
 }) {
   const requests: GraphRequest[] = [];
   const downloads: { path: string; authorization: string | null }[] = [];
@@ -185,7 +201,9 @@ export function startFakeMicrosoft(input: {
     json(404, {
       error: {
         code: "ErrorItemNotFound",
-        message: "The specified object was not found in the store.",
+        message:
+          input.notFoundMessage ??
+          "The specified object was not found in the store.",
       },
     });
 
@@ -239,7 +257,9 @@ export function startFakeMicrosoft(input: {
     receivedDateTime: message.receivedDateTime,
     hasAttachments: (message.attachments ?? []).length > 0,
     bodyPreview: message.preview ?? bodyText(message).slice(0, 40),
-    webLink: `https://outlook.example.test/mail/${message.id}`,
+    ...(message.noWebLink
+      ? {}
+      : { webLink: `https://outlook.example.test/mail/${message.id}` }),
     parentFolderId: message.folderId,
     ...(full
       ? {
@@ -268,7 +288,9 @@ export function startFakeMicrosoft(input: {
     ...(event.body !== undefined && (select === null || select.includes("body"))
       ? { body: { contentType: "text", content: event.body } }
       : {}),
-    webLink: `https://outlook.example.test/calendar/${event.id}`,
+    ...(event.noWebLink
+      ? {}
+      : { webLink: `https://outlook.example.test/calendar/${event.id}` }),
   });
   const at = (value: string) =>
     new Date(/Z$/.test(value) ? value : `${value}Z`).getTime();
@@ -389,7 +411,7 @@ export function startFakeMicrosoft(input: {
             const busy = input.freeBusy?.[address];
             if (!busy) {
               return {
-                scheduleId: address,
+                scheduleId: input.scheduleEcho?.[address] ?? address,
                 error: {
                   message: "Not found",
                   responseCode: "ErrorMailRecipientNotFound",
@@ -433,7 +455,7 @@ export function startFakeMicrosoft(input: {
             resource: {
               id: f.itemId,
               name: f.name,
-              webUrl: `https://sharepoint.example.test/${f.itemId}`,
+              webUrl: f.webUrl ?? `https://sharepoint.example.test/${f.itemId}`,
               lastModifiedDateTime: "2026-11-30T10:00:00Z",
               file: f.mimeType ? { mimeType: f.mimeType } : undefined,
               parentReference: { driveId: f.driveId },
@@ -460,7 +482,8 @@ export function startFakeMicrosoft(input: {
         return json(200, {
           id: file.itemId,
           name: file.name,
-          webUrl: `https://sharepoint.example.test/${file.itemId}`,
+          webUrl:
+            file.webUrl ?? `https://sharepoint.example.test/${file.itemId}`,
           size: file.size ?? byteLength(file.content),
           ...(file.mimeType
             ? { file: { mimeType: file.mimeType } }

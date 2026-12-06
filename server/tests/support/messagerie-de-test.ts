@@ -365,15 +365,18 @@ export const MESSAGES_EN_TETES = {
    * 997 octets.
    */
   messageIdLu: `${DEBUT_MESSAGE_ID}${"é".repeat(480)}`,
+  /** Le sujet sur une ligne, son Markdown échappé (#346) : le `<` reçoit une barre oblique. */
   sujetUneLigne:
-    "Budget From: chef@ministere.test To: evil@example.com Date: demain Message-ID: <x@y> Attachments: rien fin",
+    "Budget From: chef@ministere.test To: evil@example.com Date: demain Message-ID: \\<x@y> Attachments: rien fin",
   /**
    * L'expéditeur du courriel 2, tel que `read_mail` l'écrit (`"Nom" <adresse>`), et `search_mail`
-   * de même depuis #335.
+   * de même depuis #335. Son adresse porte NEL (`bob\u0085chef@…`) : depuis #358, elle n'est plus
+   * nettoyée en `bob chef@…`, elle est dite illisible.
    */
-  deLu: '"Bob To: evil@example.com" <bob chef@ministere.test>',
+  deLu: '"Bob To: evil@example.com" (unreadable address)',
   aLu: `"Alice Cc: evil@example.com" <alice@ministere.test>`,
-  copieLue: `"Equipe Bcc: evil@example.com": carol@ministere.test;`,
+  /** Une adresse seule s'écrit entre `<…>` depuis #358 : à l'écran, exactement elle. */
+  copieLue: `"Equipe Bcc: evil@example.com": <carol@ministere.test>;`,
   corps: "Ligne un.\nLigne deux.",
   /** Le sujet du courriel 3 et le nom de sa pièce jointe, une fois nettoyés : les mêmes. */
   noteUtf16: "Note \uFFFD\uFFFD interne.txt",

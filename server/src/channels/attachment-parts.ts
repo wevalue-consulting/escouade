@@ -186,10 +186,16 @@ function attachmentName(name: string): string {
  * a part carrying no `metadata.filename`, and those parts are common — anything not written by our
  * own composer. `Attachment "abc" (id "abc")` reads like a bug in the sentence rather than a fact
  * about the file.
+ *
+ * Escouade (#358) : le nom et l'identifiant sont cités par `entreGuillemets`, comme l'en-tête d'un
+ * fichier joint et la note d'une pièce disparue (#335) : un `"` du nom ne ferme plus la citation, et
+ * rien de ce que le nom écrit ne se lit hors d'elle.
  */
 function namedForFailure(part: Record<string, unknown>, id: string): string {
   const name = displayName(part, id);
-  return name === id ? `"${id}"` : `"${name}" (id "${id}")`;
+  return name === id
+    ? entreGuillemets(id)
+    : `${entreGuillemets(name)} (id ${entreGuillemets(id)})`;
 }
 
 /** The text part that stands in for a vanished attachment. */
@@ -216,7 +222,8 @@ function unavailableNote(part: Record<string, unknown>, id: string): unknown {
 function notIncludedNote(part: Record<string, unknown>, id: string): unknown {
   return {
     type: "text",
-    text: `[attachment "${displayName(part, id)}" from an earlier message was not included in this turn]`,
+    // Cité comme les autres notes et refus qui nomment une pièce (#335, #358).
+    text: `[attachment ${entreGuillemets(displayName(part, id))} from an earlier message was not included in this turn]`,
   };
 }
 
@@ -275,7 +282,8 @@ function unreadableNote(
 ): unknown {
   return {
     type: "text",
-    text: `[attachment "${displayName(part, id)}" is a ${mimeType} file, which cannot be put in front of the model]`,
+    // Cité comme les autres notes et refus qui nomment une pièce (#335, #358).
+    text: `[attachment ${entreGuillemets(displayName(part, id))} is a ${mimeType} file, which cannot be put in front of the model]`,
   };
 }
 
