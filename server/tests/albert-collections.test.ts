@@ -681,6 +681,107 @@ describe("la recherche dans la collection de l'outil", () => {
         stray.stop();
       }
     });
+
+    test("un document lisible et un autre non : seul le passage confirmé est rendu, sans erreur", async () => {
+      const mixed = startFakeAlbert({
+        collections: COLLECTIONS,
+        documents: [
+          {
+            id: 11,
+            name: "Note 2026-14 télétravail.pdf",
+            collectionId: 1,
+            chunks: [
+              {
+                id: 1,
+                content:
+                  "Le télétravail est ouvert trois jours par semaine aux agents de la direction.",
+              },
+            ],
+          },
+          {
+            id: 14,
+            name: "Note 2026-15 télétravail.pdf",
+            collectionId: 1,
+            chunks: [
+              {
+                id: 5,
+                content:
+                  "Le télétravail des agents en astreinte reste limité à un jour par semaine.",
+              },
+            ],
+          },
+        ],
+      });
+      try {
+        mixed.failOn({ documents: 429, documentIds: [14] });
+        const result = await search(
+          "search_collection_1",
+          { query: QUERY },
+          CONNECTION,
+          mixed.environment(),
+        );
+        expect(result.isError).toBe(false);
+        const body = JSON.parse(result.text);
+        expect(body.results).toHaveLength(1);
+        expect(body.results[0]).toMatchObject({
+          document: "Note 2026-14 télétravail.pdf",
+          document_id: 11,
+        });
+        expect(result.text).not.toContain("astreinte");
+        expect(result.identifiers).toEqual({
+          collection: "1",
+          documents: ["11"],
+        });
+        // Les deux documents ont bien été demandés : le 14 a échoué, pas été oublié.
+        for (const path of ["/v1/documents/11", "/v1/documents/14"])
+          expect(mixed.requests.some((request) => request.path === path)).toBe(
+            true,
+          );
+      } finally {
+        mixed.stop();
+      }
+    });
+  });
+
+  test("un document de la collection dont le nom ne se lit pas : son passage est rendu, sans nom", async () => {
+    // Le doute porte sur la collection du document, pas sur son nom : un nom vide ou invisible
+    // n'écarte pas le passage.
+    const nameless = startFakeAlbert({
+      collections: COLLECTIONS,
+      documents: [
+        {
+          id: 11,
+          name: "​",
+          collectionId: 1,
+          chunks: [
+            {
+              id: 1,
+              content:
+                "Le télétravail est ouvert trois jours par semaine aux agents de la direction.",
+            },
+          ],
+        },
+      ],
+    });
+    try {
+      const result = await search(
+        "search_collection_1",
+        { query: "télétravail par semaine" },
+        CONNECTION,
+        nameless.environment(),
+      );
+      expect(result.isError).toBe(false);
+      const body = JSON.parse(result.text);
+      expect(body.results).toHaveLength(1);
+      expect(body.results[0].document).toBeUndefined();
+      expect(body.results[0].passage).toContain("trois jours par semaine");
+      expect(result.identifiers).toEqual({
+        collection: "1",
+        documents: ["11"],
+      });
+    } finally {
+      nameless.stop();
+    }
   });
 
   test("la recherche refusée en 403 alors que /v1/me accepte la clé : une erreur définitive", async () => {

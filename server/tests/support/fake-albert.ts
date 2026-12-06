@@ -67,6 +67,8 @@ export type FakeAlbertFailure = {
   search?: number;
   /** Le statut de `GET /v1/documents/{id}`. */
   documents?: number;
+  /** Les seuls documents dont la lecture échoue ; absent, tous. */
+  documentIds?: number[];
 };
 
 export type FakeAlbertAccount = { id: number; key: string; email: string };
@@ -247,7 +249,11 @@ export function startFakeAlbert(input: {
 
       const documentId = path.match(DOCUMENT_PATH)?.[1];
       if (request.method === "GET" && documentId) {
-        if (failure?.documents !== undefined) return failed(failure.documents);
+        if (
+          failure?.documents !== undefined &&
+          (failure.documentIds?.includes(Number(documentId)) ?? true)
+        )
+          return failed(failure.documents);
         const visible = new Set(
           visibleTo(account.id).map((collection) => collection.id),
         );
