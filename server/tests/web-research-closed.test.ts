@@ -34,10 +34,12 @@ describe("le catalogue offert", () => {
     const offered = keys({});
     for (const key of RESEARCH_KEYS) expect(offered).not.toContain(key);
     // Le reste du catalogue est intact, SearXNG à part : il a sa propre variable, SEARXNG_URL (#41).
-    // La messagerie aussi : elle a les siennes, MESSAGERIE_* (#5).
+    // La messagerie aussi : elle a les siennes, MESSAGERIE_* (#5). Les collections Albert aussi :
+    // elles attendent l'adresse et la clé des modèles, OPENAI_BASE_URL et OPENAI_API_KEY (#11).
     expect(offered).not.toContain("searxng");
     expect(offered).not.toContain("messagerie");
-    expect(offered.length).toBe(CATALOGUE.length - RESEARCH_KEYS.length - 2);
+    expect(offered).not.toContain("albert");
+    expect(offered.length).toBe(CATALOGUE.length - RESEARCH_KEYS.length - 3);
   });
 
   test("une variable vide n'ouvre rien", () => {

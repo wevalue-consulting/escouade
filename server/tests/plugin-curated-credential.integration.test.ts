@@ -250,6 +250,9 @@ describe("every curated entry is asked which credential it takes", () => {
       MESSAGERIE_IMAP_URL: "imaps://imap.ministere.example",
       MESSAGERIE_SMTP_URL: "smtps://smtp.ministere.example",
       MESSAGERIE_DOMAINES: "ministere.example",
+      // Escouade (#11) : les collections Albert n'existent qu'avec l'adresse et la clé des modèles.
+      OPENAI_BASE_URL: "https://albert.ministere.example/v1",
+      OPENAI_API_KEY: "cle-albert-de-test",
     };
     const before = Object.fromEntries(
       Object.keys(opened).map((name) => [name, process.env[name]]),

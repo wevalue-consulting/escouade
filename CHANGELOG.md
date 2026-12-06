@@ -836,6 +836,27 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **La route `/release` reste** : `scripts/update-local.ts`, l'outil de mise à jour d'une
     installation, la lit pour vérifier que la version qui a démarré est la bonne, sur une
     installation hôte comme en image. Elle ne servait pas qu'à Kubernetes.
+- **Recherche documentaire dans les collections Albert** (#11, en partie). Une nouvelle application,
+  **Collections Albert**, cherche dans les collections de documents du compte Albert du
+  déploiement, avec l'adresse et la clé des modèles (`OPENAI_BASE_URL`, `OPENAI_API_KEY` de `.env`) :
+  aucune variable nouvelle. Proposée seulement quand les deux sont posées et valides.
+  - **Une collection, un outil** (`search_collection_<id>`), lu chez Albert quand un administrateur
+    ajoute l'application ou relit ses outils. L'accord de l'outil à un collègue IA est l'accord de la
+    collection : sans accord, rien ne part, et un outil non accordé est refusé avant tout appel. Seul
+    un administrateur accorde.
+  - **Seulement les collections du compte** : les collections publiques d'autres comptes ne sont pas
+    des outils, et chaque recherche vérifie auprès d'Albert que sa collection est celle du compte.
+    Une recherche part toujours avec une seule collection, jamais avec une liste vide, qui chercherait
+    partout.
+  - Chaque passage revient avec le nom de son document, à citer, lu par `GET /v1/documents/{id}`. Le
+    registre garde la collection et les documents cités, jamais la question ni les passages.
+  - Les passages, les noms de documents et les noms et descriptions de collections passent par le
+    nettoyage du texte des PDF (`cleanText`, #111) : demi-paires isolées rendues bien formées, puis
+    caractères de format invisibles retirés, avant l'enveloppe des contenus extérieurs.
+  - `server/src/plugins/albert-collections.ts`, `albert-config.ts`, faux Albert pour la CI
+    (`server/tests/support/fake-albert.ts`). Non vérifié contre un vrai compte Albert, faute
+    d'accès : la recherche sémantique, la réponse sur une collection inaccessible et le nom des
+    documents sont ceux de l'API publique 0.9.5 et du code d'OpenGateRAG 0.2.3.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
