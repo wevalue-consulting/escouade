@@ -918,8 +918,13 @@ function githubAppConfig(
  * survivre à une base reconstruite. Posée, elle fixe la liste au démarrage et l'écran
  * d'administration ne peut plus la changer (`fixSettings`). Chaque entrée a la forme de la liste de
  * l'écran : `<fournisseur>/<modèle>`, par exemple `openai/gpt-4.1` ou
- * `openrouter/mistralai/mistral-large`. Une entrée sans `/` est refusée au démarrage plutôt que
- * d'ouvrir une liste qui ne laisserait passer aucun modèle sans le dire.
+ * `openrouter/mistralai/mistral-large`.
+ *
+ * Escouade (#308) : une entrée sans `/` est le nom d'un modèle tel que la réponse d'un collègue IA
+ * distant le donne, par exemple `gpt-4o`. Elle ne correspond qu'à ce nom exact, jamais à un modèle
+ * des collègues IA intégrés ni à `openai/gpt-4o` : aucun fournisseur n'est deviné. Une entrée qui
+ * commence ou finit par `/`, ou qui contient un espace, est refusée au démarrage plutôt que d'ouvrir
+ * une liste qui ne laisserait passer aucun modèle sans le dire.
  */
 export function modelAllowlistFromEnvironment(environment: Environment): {
   modelAllowlist?: string[];
@@ -928,11 +933,11 @@ export function modelAllowlistFromEnvironment(environment: Environment): {
   if (entries.length === 0) return {};
   const malformed = entries.filter((entry) => {
     const slash = entry.indexOf("/");
-    return slash <= 0 || slash === entry.length - 1 || /\s/.test(entry);
+    return slash === 0 || slash === entry.length - 1 || /\s/.test(entry);
   });
   if (malformed.length > 0) {
     throw new Error(
-      `MODEL_ALLOWLIST lists ${malformed.map((entry) => `\`${entry}\``).join(", ")}, which is not <provider>/<model>. Write each model as the Models screen lists it, such as openai/gpt-4.1, separated by commas.`,
+      `MODEL_ALLOWLIST lists ${malformed.map((entry) => `\`${entry}\``).join(", ")}, which is not a model name. Write each model as the Models screen lists it, such as openai/gpt-4.1, or a remote Bot's model exactly as its answer gives it, such as gpt-4o, separated by commas.`,
     );
   }
   return { modelAllowlist: [...new Set(entries)] };

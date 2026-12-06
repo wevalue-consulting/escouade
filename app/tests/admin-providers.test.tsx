@@ -271,12 +271,12 @@ test("the allowlist is picked from the provider's models, and takes one it doesn
   await user.type(search, "{Backspace}{Backspace}{Backspace}");
   await waitFor(() => expect(dialog.textContent).toContain("GPT-4o"));
 
-  // A model the listing doesn't have, by its full name only.
+  // A model the listing doesn't have, by its full name: no space, no empty provider.
   const other = view.getByRole("textbox", { name: "Another model" });
   const add = view.getByRole("button", { name: "Add" });
-  await user.type(other, "claude-opus-5-5");
+  await user.type(other, "/claude-opus-5-5");
   expect((add as HTMLButtonElement).disabled).toBe(true);
-  await user.type(other, "{Home}anthropic/");
+  await user.type(other, "{Home}anthropic");
   await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(add);
   await waitFor(() =>
@@ -295,6 +295,44 @@ test("the allowlist is picked from the provider's models, and takes one it doesn
             "openai/gpt-6-sol",
             "anthropic/claude-opus-5-5",
           ],
+        },
+      },
+    }),
+  );
+});
+
+/*
+ * Escouade (#308) : un collègue IA distant dont la réponse dit `gpt-distant-nu` s'autorise par ce nom
+ * exact, sans fournisseur. Le dialogue exigeait un `/` et ne pouvait pas l'écrire.
+ */
+test("the allowlist takes a remote Bot's model by the exact name its answer gives, with no provider", async () => {
+  const view = await draw(ProvidersPage);
+  fireEvent.click(await view.findByRole("button", { name: /Allowed models/ }));
+  const dialog = await view.findByRole("dialog");
+  await waitFor(() => expect(dialog.textContent).toContain("GPT-6 Sol"));
+  const user = userEvent.setup({ document });
+  const other = view.getByRole("textbox", {
+    name: "Another model",
+  }) as HTMLInputElement;
+  expect(other.placeholder).toBe(
+    "provider/model, or the exact name a remote Bot gives",
+  );
+  const add = view.getByRole("button", { name: "Add" });
+  await user.type(other, "gpt distant");
+  expect((add as HTMLButtonElement).disabled).toBe(true);
+  await user.clear(other);
+  await user.type(other, "gpt-distant-nu");
+  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(add);
+  await waitFor(() => expect(dialog.textContent).toContain("gpt-distant-nu"));
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(writes).toContainEqual({
+      path: "/api/admin/enterprise/settings/modelAllowlist",
+      body: {
+        value: {
+          enabled: true,
+          models: ["openai/gpt-5.6-terra", "gpt-distant-nu"],
         },
       },
     }),
@@ -450,10 +488,12 @@ test("en français, l'écran dit qu'un collègue IA distant s'exécute avant que
     const view = await draw(ProvidersPage);
     expect(
       await view.findByText(
-        "Les modèles que les personnes peuvent choisir dans chaque conversation. Avec « Modèles autorisés uniquement » activé, un collègue IA intégré sur tout autre modèle est refusé avant de s'exécuter. Un collègue IA distant choisit son modèle et s'exécute quand même. Pour un tour lancé depuis le navigateur, son modèle n'est relevé qu'après sa réponse : non listé ou inconnu, le tour est alors compté hors liste et inscrit au registre.",
+        "Les modèles que les personnes peuvent choisir dans chaque conversation. Avec « Modèles autorisés uniquement » activé, un collègue IA intégré sur tout autre modèle est refusé avant de s'exécuter. Un collègue IA distant choisit son modèle et s'exécute quand même. Pour un tour lancé depuis le navigateur, son modèle n'est relevé qu'après sa réponse : s'il n'est pas listé ou reste inconnu, le tour est alors compté hors liste et inscrit au registre.",
       ),
     ).toBeTruthy();
     expect(view.queryByText(/vérifié aussi/)).toBeNull();
+    // #308 : « non listé ou inconnu » se rattachait au tour, pas au modèle.
+    expect(view.queryByText(/non listé ou inconnu/)).toBeNull();
     view.unmount();
     settings = {
       ...settings,

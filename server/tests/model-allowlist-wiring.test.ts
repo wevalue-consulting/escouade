@@ -39,12 +39,13 @@ describe("ce que le démarrage signale", () => {
   test("rien quand la liste nomme le modèle par défaut de ce fournisseur", () => {
     expect(
       modelAllowlistProblems(["openai/gpt-4.1", "openai/gpt-4o"], model),
-    ).toEqual({ foreign: [], defaultMissing: false });
+    ).toEqual({ foreign: [], withoutProvider: [], defaultMissing: false });
   });
 
   test("le modèle par défaut oublié", () => {
     expect(modelAllowlistProblems(["openai/gpt-4o"], model)).toEqual({
       foreign: [],
+      withoutProvider: [],
       defaultMissing: true,
     });
   });
@@ -52,6 +53,21 @@ describe("ce que le démarrage signale", () => {
   test("une entrée d'un autre fournisseur", () => {
     expect(
       modelAllowlistProblems(["openai/gpt-4.1", "anthropic/claude"], model),
-    ).toEqual({ foreign: ["anthropic/claude"], defaultMissing: false });
+    ).toEqual({
+      foreign: ["anthropic/claude"],
+      withoutProvider: [],
+      defaultMissing: false,
+    });
+  });
+
+  /* #308 : un nom sans fournisseur n'est pas d'un autre fournisseur ; il est dit à part. */
+  test("une entrée sans fournisseur, celle d'un collègue IA distant", () => {
+    expect(
+      modelAllowlistProblems(["openai/gpt-4.1", "gpt-distant"], model),
+    ).toEqual({
+      foreign: [],
+      withoutProvider: ["gpt-distant"],
+      defaultMissing: false,
+    });
   });
 });

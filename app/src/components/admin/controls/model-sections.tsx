@@ -234,7 +234,7 @@ export function ModelAllowlistSection() {
   return (
     <ControlsSection
       description={t(
-        "Les modèles que les personnes peuvent choisir dans chaque conversation. Avec « Modèles autorisés uniquement » activé, un collègue IA intégré sur tout autre modèle est refusé avant de s'exécuter. Un collègue IA distant choisit son modèle et s'exécute quand même. Pour un tour lancé depuis le navigateur, son modèle n'est relevé qu'après sa réponse : non listé ou inconnu, le tour est alors compté hors liste et inscrit au registre.",
+        "Les modèles que les personnes peuvent choisir dans chaque conversation. Avec « Modèles autorisés uniquement » activé, un collègue IA intégré sur tout autre modèle est refusé avant de s'exécuter. Un collègue IA distant choisit son modèle et s'exécute quand même. Pour un tour lancé depuis le navigateur, son modèle n'est relevé qu'après sa réponse : s'il n'est pas listé ou reste inconnu, le tour est alors compté hors liste et inscrit au registre.",
         "The models people may pick in each conversation. With Only allowed models on, a built-in Bot on any other model is refused before it runs. A remote Bot picks its own model and runs anyway. For a run started from the browser, its model is only read after it answers: if it isn't listed or isn't named, the run is then counted off the list and written to the audit log.",
       )}
       title={t("Modèles autorisés", "Allowed models")}
@@ -380,13 +380,17 @@ export function ModelAllowlistSection() {
   );
 }
 
-/** `provider/model`, the spelling the allowlist and the usage view share. */
-const FULL_NAME = /^[^\s/]+\/\S+$/;
+/**
+ * `provider/model`, the spelling the allowlist and the usage view share. Escouade (#308) : or a
+ * remote Bot's model with no provider, exactly as its answer gives it (`gpt-4o`). The server compares
+ * it as written: it is never offered, and no provider is guessed for it.
+ */
+const MODEL_NAME = /^[^\s/]+(?:\/\S+)?$/;
 
 /**
  * Pick the allowed models from what the provider or gateway lists, newest first, with the
  * deployment's own model marked. A model the listing does not have (a remote Bot's own, say) is
- * added by its full name and listed with the rest.
+ * added by its full name, or by the exact name a remote Bot's answer gives, and listed with the rest.
  */
 export function AllowedModelsDialog({
   open,
@@ -441,7 +445,7 @@ export function AllowedModelsDialog({
         : current.filter((entry) => entry !== name),
     );
   const otherName = other.trim();
-  const otherValid = FULL_NAME.test(otherName);
+  const otherValid = MODEL_NAME.test(otherName);
 
   return (
     <Dialog
@@ -542,8 +546,8 @@ export function AllowedModelsDialog({
               className="font-mono text-xs"
               onChange={(event) => setOther(event.target.value)}
               placeholder={t(
-                "fournisseur/modèle, pour un modèle non listé",
-                "provider/model, for a model not listed",
+                "fournisseur/modèle, ou le nom exact donné par un collègue IA distant",
+                "provider/model, or the exact name a remote Bot gives",
               )}
               value={other}
             />

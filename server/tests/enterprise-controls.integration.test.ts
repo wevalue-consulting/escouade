@@ -10,7 +10,9 @@ import {
   enterpriseControls,
   guardDeliveryStore,
   guardHostAccess,
+  headlessTurnRefusal,
   installEnterpriseControls,
+  recordHeadlessUsage,
 } from "../src/admin/controls";
 import { createEnterpriseGate } from "../src/admin/gate";
 import { fixSettings } from "../src/admin/settings-store";
@@ -80,6 +82,29 @@ const bot = `ent-bot-${suite}`;
 /** Escouade (#54) : deux collègues IA distants, dont la porte ne connaît le modèle qu'après le flux. */
 const remoteBot = `ent-remote-${suite}`;
 const silentRemoteBot = `ent-remote-silent-${suite}`;
+/** Escouade (#308) : un flux qui nomme d'autres « model » avant celui de sa réponse. */
+const decoyRemoteBot = `ent-remote-decoy-${suite}`;
+/**
+ * Escouade (#308) : un flux qui déclare son modèle comme AG-UI le prévoit, dans l'usage de sa fin de
+ * tour, avec son fournisseur dans un champ à part.
+ */
+const bareRemoteBot = `ent-remote-bare-${suite}`;
+/** Escouade (#308) : deux réponses sans corps, l'une admise par le runtime, l'autre refusée. */
+const emptyRemoteBot = `ent-remote-empty-${suite}`;
+const refusedEmptyRemoteBot = `ent-remote-refused-${suite}`;
+/** Escouade (#308) : deux collègues IA distants pour les tours sans navigateur. */
+const headlessRemoteBot = `ent-remote-headless-${suite}`;
+const checkInRemoteBot = `ent-remote-check-in-${suite}`;
+const REMOTE_BOTS = [
+  remoteBot,
+  silentRemoteBot,
+  decoyRemoteBot,
+  bareRemoteBot,
+  emptyRemoteBot,
+  refusedEmptyRemoteBot,
+  headlessRemoteBot,
+  checkInRemoteBot,
+];
 const stopped: string[] = [];
 const provider: ComputerProvider = {
   name: "fake",
@@ -143,7 +168,7 @@ beforeAll(async () => {
       configuration: {},
     },
     // Escouade (#54) : leurs lignes ne portent aucun modèle, comme celle d'un vrai collègue distant.
-    ...[remoteBot, silentRemoteBot].map((id) => ({
+    ...REMOTE_BOTS.map((id) => ({
       id,
       name: "Enterprise test remote Bot",
       type: "remote_ag_ui" as const,
@@ -180,7 +205,7 @@ afterAll(async () => {
   await clean();
   await database
     .delete(agents)
-    .where(inArray(agents.id, [bot, remoteBot, silentRemoteBot]));
+    .where(inArray(agents.id, [bot, ...REMOTE_BOTS]));
   await database
     .delete(revokedAccess)
     .where(like(revokedAccess.email, `%${suite}%`));
@@ -216,6 +241,11 @@ function appFor(actor: { id: string; email: string; role: "admin" | "user" }) {
       const remote = REMOTE_STREAMS.find(([id]) =>
         context.req.path.includes(`/agent/${id}/`),
       );
+      // Escouade (#308) : une réponse sans corps, admise (200) ou refusée (502) par le runtime.
+      const empty = EMPTY_ANSWERS.find(([id]) =>
+        context.req.path.includes(`/agent/${id}/`),
+      );
+      if (empty) return new Response(null, { status: empty[1] });
       return remote
         ? new Response(remote[1], {
             headers: { "content-type": "text/event-stream" },
@@ -236,6 +266,24 @@ const REMOTE_STREAMS: [string, string][] = [
     silentRemoteBot,
     'data: {"type":"RUN_STARTED"}\n\ndata: {"type":"TEXT_MESSAGE_CONTENT","delta":"Réponse du distant muet."}\n\ndata: {"type":"RUN_FINISHED"}\n\n',
   ],
+  /*
+   * Escouade (#308) : avant le modèle de sa réponse, ce flux nomme un modèle de la liste dans son
+   * état puis dans l'entrée d'un outil. Ni l'un ni l'autre n'a répondu.
+   */
+  [
+    decoyRemoteBot,
+    'data: {"type":"RUN_STARTED"}\n\ndata: {"type":"STATE_SNAPSHOT","snapshot":{"model":"openai/gpt-test"}}\n\ndata: {"type":"RAW","event":{"type":"content_block_start","content_block":{"type":"tool_use","name":"choisir","input":{"model":"openai/gpt-test"}}}}\n\ndata: {"type":"RAW","event":{"model":"openai/gpt-distant"}}\n\ndata: {"type":"TEXT_MESSAGE_CONTENT","delta":"Réponse du distant."}\n\ndata: {"type":"RUN_FINISHED"}\n\n',
+  ],
+  [
+    bareRemoteBot,
+    'data: {"type":"RUN_STARTED"}\n\ndata: {"type":"TEXT_MESSAGE_CONTENT","delta":"Réponse du distant."}\n\ndata: {"type":"RUN_FINISHED","usage":[{"provider":"openai","model":"gpt-distant-nu","inputTokens":5,"outputTokens":3}]}\n\n',
+  ],
+];
+
+/** Escouade (#308) : les collègues IA distants auxquels le runtime répond sans corps, et son statut. */
+const EMPTY_ANSWERS: [string, number][] = [
+  [emptyRemoteBot, 200],
+  [refusedEmptyRemoteBot, 502],
 ];
 
 const asAdmin = appFor({ ...admin, role: "admin" });
@@ -363,6 +411,57 @@ describe("capability switches", () => {
   });
 });
 
+/** Escouade (#54, #308) : ce que la porte relève d'un collègue IA distant, après son flux. */
+const usageOf = (agentId: string) =>
+  database
+    .select({
+      model: modelUsage.model,
+      source: modelUsage.source,
+      allowed: modelUsage.allowed,
+    })
+    .from(modelUsage)
+    .where(eq(modelUsage.agentId, agentId));
+const usageOfRun = (runId: string) =>
+  database
+    .select({ allowed: modelUsage.allowed })
+    .from(modelUsage)
+    .where(eq(modelUsage.runId, runId));
+const refusalsOf = async (agentId: string) =>
+  (
+    await database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.eventType, "model.refused"),
+          eq(auditEvents.targetId, agentId),
+        ),
+      )
+  ).map(({ payload }) => {
+    const { model, source } = payload as { model: string; source: string };
+    return { model, source };
+  });
+// The rows are written once the stream has flushed, without holding the answer back.
+const until = async <T>(read: () => Promise<T[]>, count: number) => {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const rows = await read();
+    if (rows.length >= count) return rows;
+    await Bun.sleep(20);
+  }
+  return read();
+};
+const runRemote = async (agentId: string, runId: string) => {
+  const response = await asMember.request(
+    `/api/copilotkit/agent/${agentId}/run`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ threadId: `t-${agentId}`, runId }),
+    },
+  );
+  return { status: response.status, answer: await response.text() };
+};
+
 describe("models", () => {
   test("a built-in Bot on a model off the allowlist is refused and recorded", async () => {
     await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
@@ -405,62 +504,17 @@ describe("models", () => {
   /*
    * Escouade (#54) : ce que le guide des administrateurs et l'écran Fournisseurs disent d'un
    * collègue IA distant. La liste activée ne l'arrête pas : il s'exécute et sa réponse arrive en
-   * entier. Le modèle que son flux nomme n'est relevé qu'à la fin du flux, comparé tel quel à la
-   * liste ; hors liste, ou s'il n'en nomme aucun, le tour est compté hors liste et inscrit au
-   * registre (`model.refused`).
+   * entier. Le modèle de sa réponse n'est relevé qu'à la fin du flux, comparé tel quel à la liste ;
+   * hors liste, ou s'il n'en nomme aucun, le tour est compté hors liste et inscrit au registre
+   * (`model.refused`).
    */
   test("a remote Bot runs whatever its model, and only after its answer is it counted off the list and audited", async () => {
-    const usageOf = (agentId: string) =>
-      database
-        .select({
-          model: modelUsage.model,
-          source: modelUsage.source,
-          allowed: modelUsage.allowed,
-        })
-        .from(modelUsage)
-        .where(eq(modelUsage.agentId, agentId));
-    const refusalsOf = async (agentId: string) =>
-      (
-        await database
-          .select({ payload: auditEvents.payload })
-          .from(auditEvents)
-          .where(
-            and(
-              eq(auditEvents.eventType, "model.refused"),
-              eq(auditEvents.targetId, agentId),
-            ),
-          )
-      ).map(({ payload }) => {
-        const { model, source } = payload as { model: string; source: string };
-        return { model, source };
-      });
-    // The rows are written once the stream has flushed, without holding the answer back.
-    const until = async <T>(read: () => Promise<T[]>, count: number) => {
-      for (let attempt = 0; attempt < 100; attempt++) {
-        const rows = await read();
-        if (rows.length >= count) return rows;
-        await Bun.sleep(20);
-      }
-      return read();
-    };
-    const run = async (agentId: string, runId: string) => {
-      const response = await asMember.request(
-        `/api/copilotkit/agent/${agentId}/run`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ threadId: `t-${agentId}`, runId }),
-        },
-      );
-      return { status: response.status, answer: await response.text() };
-    };
-
     await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
       value: { enabled: true, models: ["openai/gpt-test"] },
     });
 
     // A model off the list: the run is not refused, and the whole answer arrives.
-    const named = await run(remoteBot, "r-remote-1");
+    const named = await runRemote(remoteBot, "r-remote-1");
     expect(named.status).toBe(200);
     expect(named.answer).toBe(
       REMOTE_STREAMS.find(([id]) => id === remoteBot)?.[1] ?? "",
@@ -473,7 +527,7 @@ describe("models", () => {
     ]);
 
     // A stream that names no model: run as well, then counted off the list as unknown.
-    const silent = await run(silentRemoteBot, "r-remote-2");
+    const silent = await runRemote(silentRemoteBot, "r-remote-2");
     expect(silent.status).toBe(200);
     expect(silent.answer).toContain("Réponse du distant muet.");
     expect(await until(() => usageOf(silentRemoteBot), 1)).toEqual([
@@ -494,16 +548,95 @@ describe("models", () => {
         models: ["openai/gpt-test", "openai/gpt-distant"],
       },
     });
-    expect((await run(remoteBot, "r-remote-3")).status).toBe(200);
-    expect(
-      (await until(() => usageOf(remoteBot), 2)).map((row) => row.allowed),
-    ).toEqual(expect.arrayContaining([false, true]));
-    await Bun.sleep(100);
+    expect((await runRemote(remoteBot, "r-remote-3")).status).toBe(200);
+    /*
+     * Escouade (#308) : la porte inscrit le registre avant la ligne d'utilisation. Une fois la ligne
+     * de ce tour écrite, un `model.refused` en trop le serait déjà : on attend ce signal, pas une durée.
+     */
+    expect(await until(() => usageOfRun("r-remote-3"), 1)).toEqual([
+      { allowed: true },
+    ]);
     expect(await refusalsOf(remoteBot)).toHaveLength(1);
     // The list as the built-in Bot's test left it, for the tests that follow.
     await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
       value: { enabled: true, models: ["openai/gpt-test"] },
     });
+  });
+
+  /*
+   * Escouade (#308) : la porte relevait le premier `"model"` du flux. Ici l'état du collègue IA puis
+   * l'entrée d'un outil nomment un modèle de la liste avant celui de la réponse, qui n'y est pas.
+   */
+  test("a remote Bot is judged on the model of its answer, not on a model its state or a tool names first", async () => {
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["openai/gpt-test"] },
+    });
+    expect((await runRemote(decoyRemoteBot, "r-decoy-1")).status).toBe(200);
+    expect(await until(() => usageOf(decoyRemoteBot), 1)).toEqual([
+      { model: "openai/gpt-distant", source: "observed", allowed: false },
+    ]);
+    expect(await until(() => refusalsOf(decoyRemoteBot), 1)).toEqual([
+      { model: "openai/gpt-distant", source: "observed" },
+    ]);
+  });
+
+  /*
+   * Escouade (#308) : un modèle sans fournisseur s'autorise par le nom exact que le flux donne. Le
+   * fournisseur n'est jamais deviné, ni recollé depuis le champ `provider` de l'usage :
+   * `openai/gpt-distant-nu` n'autorise pas `gpt-distant-nu`.
+   */
+  test("a remote Bot's model without a provider is allowed by that exact name, never by a longer one", async () => {
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: {
+        enabled: true,
+        models: ["openai/gpt-test", "openai/gpt-distant-nu"],
+      },
+    });
+    try {
+      expect((await runRemote(bareRemoteBot, "r-bare-1")).status).toBe(200);
+      expect(await until(() => usageOfRun("r-bare-1"), 1)).toEqual([
+        { allowed: false },
+      ]);
+      expect(await refusalsOf(bareRemoteBot)).toEqual([
+        { model: "gpt-distant-nu", source: "observed" },
+      ]);
+
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: true, models: ["openai/gpt-test", "gpt-distant-nu"] },
+      });
+      expect((await runRemote(bareRemoteBot, "r-bare-2")).status).toBe(200);
+      expect(await until(() => usageOfRun("r-bare-2"), 1)).toEqual([
+        { allowed: true },
+      ]);
+      expect(await refusalsOf(bareRemoteBot)).toHaveLength(1);
+    } finally {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: true, models: ["openai/gpt-test"] },
+      });
+    }
+  });
+
+  /*
+   * Escouade (#308) : une réponse sans corps ne laissait aucune ligne. Admise, elle compte comme un
+   * flux qui ne nomme aucun modèle ; refusée par le runtime, rien n'a tourné et rien n'est écrit.
+   */
+  test("a remote run answered without a body is counted as one that names no model, unless the runtime refused it", async () => {
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["openai/gpt-test"] },
+    });
+    expect((await runRemote(emptyRemoteBot, "r-empty-1")).status).toBe(200);
+    expect(await until(() => usageOf(emptyRemoteBot), 1)).toEqual([
+      { model: `remote:${emptyRemoteBot}`, source: "unknown", allowed: false },
+    ]);
+    expect(await refusalsOf(emptyRemoteBot)).toEqual([
+      { model: `remote:${emptyRemoteBot}`, source: "unknown" },
+    ]);
+
+    expect((await runRemote(refusedEmptyRemoteBot, "r-refused-1")).status).toBe(
+      502,
+    );
+    expect(await usageOf(refusedEmptyRemoteBot)).toEqual([]);
+    expect(await refusalsOf(refusedEmptyRemoteBot)).toEqual([]);
   });
 });
 
@@ -945,6 +1078,87 @@ describe("headless turns obey the same switches", () => {
       });
     }
     expect(ran).toBe(0);
+  });
+
+  /*
+   * Escouade (#308) : sans navigateur, personne ne lit le flux d'un collègue IA distant. La liste ne
+   * le refuse pas, et son admission n'écrit ni ligne d'utilisation ni entrée au registre.
+   */
+  test("a remote Bot gets its unattended turn whatever the list, and its admission writes nothing", async () => {
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["anthropic/claude-test"] },
+    });
+    try {
+      expect(
+        await headlessTurnRefusal({
+          ownerUserId: member.id,
+          agentId: headlessRemoteBot,
+          threadId: `thread-${suite}`,
+        }),
+      ).toBeNull();
+      const turn = headlessTurn(headlessRemoteBot);
+      await expect(turn.run()).resolves.toMatchObject({ replyText: "Done." });
+      expect(turn.ran).toEqual([headlessRemoteBot]);
+      expect(await usageOf(headlessRemoteBot)).toEqual([]);
+      expect(await refusalsOf(headlessRemoteBot)).toEqual([]);
+    } finally {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: false, models: [] },
+      });
+    }
+  });
+
+  /*
+   * Escouade (#308) : le point de suivi d'un collègue IA distant, liste activée, laissait une ligne
+   * hors liste sans rien au registre. Il y est inscrit comme le tour d'un distant du navigateur.
+   */
+  test("a remote Bot's check-in counted off the list is written to the audit log too", async () => {
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["openai/gpt-test"] },
+    });
+    try {
+      await recordHeadlessUsage({
+        ownerUserId: member.id,
+        agentId: checkInRemoteBot,
+        threadId: `check-in-thread-${suite}`,
+        runId: `check-in-1-${suite}`,
+      });
+      expect(await usageOfRun(`check-in-1-${suite}`)).toEqual([
+        { allowed: false },
+      ]);
+      expect(await refusalsOf(checkInRemoteBot)).toEqual([
+        { model: `remote:${checkInRemoteBot}`, source: "unknown" },
+      ]);
+      const [entry] = await database
+        .select({ payload: auditEvents.payload })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "model.refused"),
+            eq(auditEvents.targetId, checkInRemoteBot),
+          ),
+        );
+      expect(entry?.payload).toMatchObject({ headless: true });
+
+      // Without a list nothing is counted off it, and nothing is audited.
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: false, models: [] },
+      });
+      await recordHeadlessUsage({
+        ownerUserId: member.id,
+        agentId: checkInRemoteBot,
+        threadId: `check-in-thread-${suite}`,
+        runId: `check-in-2-${suite}`,
+      });
+      expect(await usageOfRun(`check-in-2-${suite}`)).toEqual([
+        { allowed: true },
+      ]);
+      expect(await refusalsOf(checkInRemoteBot)).toHaveLength(1);
+    } finally {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: false, models: [] },
+      });
+    }
   });
 });
 

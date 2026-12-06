@@ -31,13 +31,29 @@ describe("MODEL_ALLOWLIST", () => {
     ).toEqual(["openai/gpt-4.1"]);
   });
 
-  test("une entrée qui n'est pas fournisseur/modèle refuse le démarrage", () => {
-    for (const entry of ["gpt-4.1", "/gpt-4.1", "openai/", "openai/gpt 4.1"]) {
+  /*
+   * #308 : un collègue IA distant dont la réponse dit `gpt-4o` ne s'autorisait par aucune entrée,
+   * puisqu'une entrée devait porter un `/`. Le nom s'écrit maintenant tel que la réponse le donne,
+   * et ne correspond qu'à lui (`server/tests/enterprise-controls.integration.test.ts`).
+   */
+  test("un nom sans fournisseur est gardé tel quel, pour un collègue IA distant", () => {
+    expect(
+      modelAllowlistFromEnvironment({
+        MODEL_ALLOWLIST: "openai/gpt-4.1, gpt-4o ,gpt-4o",
+      }),
+    ).toEqual({ modelAllowlist: ["openai/gpt-4.1", "gpt-4o"] });
+    expect(
+      loadConfig(testEnvironment({ MODEL_ALLOWLIST: "gpt-4o" })).modelAllowlist,
+    ).toEqual(["gpt-4o"]);
+  });
+
+  test("une entrée qui n'est pas un nom de modèle refuse le démarrage", () => {
+    for (const entry of ["/gpt-4.1", "openai/", "openai/gpt 4.1", "gpt 4.1"]) {
       expect(() =>
         modelAllowlistFromEnvironment({
           MODEL_ALLOWLIST: `openai/gpt-4.1,${entry}`,
         }),
-      ).toThrow(/MODEL_ALLOWLIST lists .* which is not <provider>\/<model>/);
+      ).toThrow(/MODEL_ALLOWLIST lists .* which is not a model name/);
     }
   });
 });
@@ -85,6 +101,43 @@ describe("le guide des administrateurs et le collègue IA distant", () => {
     );
   });
 
+  /*
+   * #308 : ce que la porte lit d'un flux, la comparaison exacte, le nom sans fournisseur, et le
+   * point de suivi d'un distant inscrit au registre. Le guide disait « le premier modèle que ce flux
+   * nomme », une entrée sans `/` refusée au démarrage, et le point de suivi « sans entrée au registre ».
+   */
+  test("la liste dit quel modèle d'un distant est lu, et qu'il se compare au nom exact", async () => {
+    const liste = section(
+      await guide(),
+      "Fixer la liste des modèles dans la configuration",
+    );
+    expect(liste).not.toContain(
+      "Une entrée sans `/` empêche le serveur de démarrer",
+    );
+    expect(liste).not.toContain("le premier modèle que ce flux nomme");
+    expect(liste).not.toContain("sans entrée au registre");
+    expect(liste).toContain(
+      "Une entrée sans `/` est le nom d'un modèle tel que la réponse d'un collègue IA distant le donne",
+    );
+    expect(liste).toContain("(`model-allowlist-without-provider`)");
+    expect(liste).toContain(
+      "Un autre `\"model\"` du flux, comme l'argument d'un outil ou l'état du collègue IA, n'est pas lu.",
+    );
+    expect(liste).toContain(
+      "La comparaison est exacte, et aucun fournisseur n'est deviné. Si la réponse dit `gpt-4o`, écrivez `gpt-4o` dans la liste : `openai/gpt-4o` ne l'autorise pas",
+    );
+    expect(liste).toContain(
+      "le champ `model` d'une entrée de `usage` (événement `RUN_FINISHED` ou `RUN_ERROR`)",
+    );
+    expect(liste).toContain(
+      "Le champ `provider` de l'usage n'est pas recollé au nom du modèle.",
+    );
+    expect(liste).toContain("ou si la réponse n'a pas de corps");
+    expect(liste).toContain(
+      "Liste activée, cette ligne est comptée hors liste, et le point de suivi est inscrit au registre (`model.refused`), hors de sa chaîne. Les autres tours sans navigateur ne laissent pas encore de ligne.",
+    );
+  });
+
   test("le registre dit le refus d'un modèle distant relevé après sa réponse", async () => {
     const chaine = section(
       await guide(),
@@ -92,6 +145,10 @@ describe("le guide des administrateurs et le collègue IA distant", () => {
     );
     expect(chaine).toContain(
       "y compris celui d'un collègue IA distant lancé depuis le navigateur, relevé à la fin de son flux, sa réponse déjà rendue",
+    );
+    // #308 : celui du point de suivi d'un distant n'a pas la chaîne du point de suivi.
+    expect(chaine).toContain(
+      "et le `model.refused` du point de suivi d'un collègue IA distant.",
     );
   });
 });
