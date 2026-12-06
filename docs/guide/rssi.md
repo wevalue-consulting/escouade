@@ -227,11 +227,12 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   ne contient que des images est refusé, avec la même phrase qu'avant, et rien ne part. Posées :
   - **Quand.** Seulement pour un PDF dont la lecture sur place a lu chaque page, sans erreur, sans y
     trouver de texte. Un PDF qui a du texte, même sur une page, ne part jamais. Un PDF de plus de
-    300 pages non plus : la lecture sur place n'en lit que les 300 premières, et ne peut pas dire que
-    la suite n'a pas de texte. Il en va de même d'un PDF dont une page ne se lit pas. Ces deux-là
-    sont refusés avec la phrase d'un PDF scanné sans OCR. Un PDF chiffré, protégé, endommagé, trop
-    gros ou trop long à lire garde son refus. La lecture sur place passe toujours d'abord, et c'est
-    elle qui décide.
+    300 pages ne part pas non plus : la lecture sur place n'en lit que les 300 premières, et ne peut
+    pas dire que la suite n'a pas de texte. Si ces 300 pages ont du texte, il est lu sur place ; si
+    elles n'ont que des images, il est refusé avec la phrase d'un PDF scanné sans OCR. De même pour
+    un PDF scanné dont une page ne se lit pas. Un PDF chiffré, protégé, endommagé, trop gros ou trop
+    long à lire garde son refus. La lecture sur place passe toujours d'abord, et c'est elle qui
+    décide.
   - **Ce qui part.** Le PDF **entier** (8 Mo au plus, environ 10,7 Mo une fois en base64), dans le
     corps d'un `POST` vers `OCR_BASE_URL` suivie de `/ocr`, avec la clé `OCR_API_KEY`, dédiée :
     `OPENAI_API_KEY` n'est jamais reprise. Rien n'est téléversé avant : l'API Files de Mistral
