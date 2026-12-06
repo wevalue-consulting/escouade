@@ -511,14 +511,15 @@ export type McpCallResult = {
    * pourrait lever, quand rejouer coûterait plus que cela ne rapporte (Microsoft Graph : une lecture
    * de PDF occupée ou qui a échoué, un téléchargement interrompu). Son texte peut porter ce qu'un
    * tiers a écrit, comme le nom d'un fichier (« timeout.pdf »), que la lecture des mots de
-   * `transientAnswer` prendrait sinon pour une panne. Seul le transport Microsoft Graph le pose, sur
-   * un `isError`.
+   * `transientAnswer` prendrait sinon pour une panne. Les transports Microsoft Graph et messagerie
+   * (`read_attachment`, #295) le posent, sur un `isError`.
    */
   definitive?: true;
   /**
    * Ce que l'appel a touché, par identifiants : messages, brouillon, événement, fichiers,
    * destinataires. Jamais un sujet, un corps ou un texte de recherche. Le registre d'audit le garde
-   * à la place du résultat, qu'il ne garde pas. Seul le transport Microsoft Graph le remplit.
+   * à la place du résultat, qu'il ne garde pas. Les transports Microsoft Graph et messagerie le
+   * remplissent.
    */
   identifiers?: Readonly<Record<string, string | readonly string[]>>;
 };

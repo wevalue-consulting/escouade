@@ -604,7 +604,8 @@ session ; il n'est jamais écrit dans un résultat, un refus, un journal ou le r
 |---|---|
 | Recherche | 25 messages au plus par appel, les plus récents d'abord. |
 | Condensé à résumer | 10 messages au plus, les 600 premiers caractères de chacun. |
-| Message lu | 10 Mo au plus ; les pièces jointes sont nommées, jamais ouvertes. |
+| Message lu | 10 Mo au plus ; les pièces jointes sont numérotées et nommées. |
+| Pièce jointe lue (`read_attachment`) | PDF et texte seulement, lus sur place, jamais envoyés ailleurs (l'OCR compris, même ouvert par `OCR_*`). Un PDF : les limites des PDF joints (8 Mo, 300 pages, 20 secondes, 512 Mo). Un texte : 1 Mo, décodé dans le jeu de caractères qu'il annonce (UTF-8 sinon). 19 000 caractères rendus au plus, coupure dite. |
 | Envoi | 20 destinataires au plus (copies comprises), 2 000 caractères de texte : ce que la carte de validation montre en entier. Ni copie cachée, ni pièce jointe. |
 | Brouillon | 20 destinataires, tous dans `MESSAGERIE_DOMAINES`, 20 000 caractères. |
 | Classement | Jamais vers la corbeille ni vers une boîte d'envoi (par son nom ou l'attribut `\Outbox`) ; un brouillon ne se déplace pas. |
@@ -617,7 +618,9 @@ Du serveur Escouade : le serveur IMAP de `MESSAGERIE_IMAP_URL` et le serveur SMT
 `MESSAGERIE_SMTP_URL`, avec l'accès de la personne de la session, et rien d'autre. Ce qui part vers
 IMAP : les noms de dossiers, les uid, les mots d'une recherche, et le brouillon déposé. Ce qui part
 vers SMTP : l'envoi validé, depuis l'adresse de la personne, vers les seuls destinataires de la carte.
-L'adresse enregistrée en base pour l'application (`builtin://messagerie`) n'est jamais composée.
+L'adresse enregistrée en base pour l'application (`builtin://messagerie`) n'est jamais composée. Une
+pièce jointe reçue est lue dans le conteneur et ne part nulle part : ni vers SMTP, ni vers l'OCR de
+`OCR_BASE_URL`.
 
 ## Export du registre vers un SIEM
 

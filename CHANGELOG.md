@@ -720,6 +720,24 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Non vérifié contre le vrai service, faute de clé : la forme de la réponse, la base de `index`,
     la disponibilité de `/v1/ocr` sur l'adresse européenne, la taille maximale, le prix et la
     rétention de Mistral (voir le guide du RSSI).
+- **Messagerie : le collègue IA lit le texte des pièces jointes, sur place** (#295, suite de #5).
+  `read_mail` numérote les pièces jointes d'un message ; un nouvel outil de lecture,
+  `read_attachment`, lit le texte de l'une d'elles, par son numéro. Une application Messagerie déjà
+  ajoutée gagne l'outil au redémarrage ; un administrateur l'accorde aux collègues IA comme les
+  autres outils.
+  - **PDF et texte seulement.** Un PDF (reconnu à sa signature) passe par le lecteur des PDF joints
+    et ses limites (8 Mo, 300 pages, 20 s, 512 Mo, un processus à part sans réseau), dans la voie de
+    la personne ; un texte, s'il pèse 1 Mo au plus et se décode dans le jeu de caractères qu'il
+    annonce. 19 000 caractères rendus au plus, coupure dite. Les autres pièces ne sont pas lues, et
+    le modèle l'apprend.
+  - **Rien ne part vers un service externe, l'OCR compris, même ouvert par `OCR_*`** : un PDF scanné
+    joint à un courriel reste illisible, et le collègue IA le dit. Décision de cette PR : une pièce
+    jointe arrive de n'importe quel expéditeur, et l'envoyer à l'OCR se décidera à part.
+  - Le texte lu passe dans l'enveloppe des contenus extérieurs, comme le corps du message, et perd
+    ses caractères de contrôle et de format invisibles. Le nom de la pièce, choisi par
+    l'expéditeur, est ramené à une ligne propre de 200 caractères au plus.
+  - **Le registre** garde le nom et le numéro de la pièce avec le dossier, l'uid et le Message-ID,
+    jamais son contenu. Un refus de lecture n'est jamais relancé, quoi que dise le nom de la pièce.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

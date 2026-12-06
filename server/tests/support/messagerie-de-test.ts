@@ -2,7 +2,9 @@
 // Copyright (c) 2026 WeValue Consulting
 import hoodiecrow from "hoodiecrow-imap";
 import { ImapFlow } from "imapflow";
+import MailComposer from "nodemailer/lib/mail-composer";
 import { SMTPServer } from "smtp-server";
+import { pdfFixtures } from "../fixtures/pdf";
 
 /**
  * Une messagerie de test, dans le processus des tests, sur `127.0.0.1` (#5) :
@@ -48,6 +50,108 @@ export const MESSAGE_EBAUCHE = {
   sujet: "Ébauche de note au cabinet",
   corps: "Première version, à reprendre.",
 };
+
+/**
+ * Un message porteur de pièces jointes (#295), seul dans le dossier `Factures` : la boîte de
+ * réception garde son unique message, que les autres tests classent. Les pièces, dans l'ordre où
+ * `read_mail` les numérote :
+ *  1. un PDF texte (`pdfFixtures.text()`), le critère de l'issue ;
+ *  2. un texte en UTF-8, semé d'un forçage de direction (U+202E) qui doit disparaître ;
+ *  3. un texte en ISO-8859-1, qu'il annonce ;
+ *  4. un PDF scanné, des images sans texte ;
+ *  5. un PDF qui essaie de fermer l'enveloppe des contenus extérieurs et de donner des ordres ;
+ *  6. un PDF chiffré dont le nom dit « timeout », qu'aucune relance ne doit relire ;
+ *  7. une image, qui n'est pas lue ;
+ *  8. un fichier annoncé PDF qui n'en est pas un.
+ */
+export const MESSAGE_PIECES = {
+  dossier: "Factures",
+  sujet: "Contrat de maintenance et annexes",
+  corps:
+    "Bonjour Alice, vous trouverez le contrat et ses annexes en pièces jointes.",
+  messageId: "<pieces-jointes@ministere.test>",
+  texteUtf8:
+    "Réunion du 3 décembre : valider le calendrier\u202E prévisionnel.",
+  texteLatin1: "Été comme hiver, la maintenance est assurée à Noël.",
+  pieces: [
+    "cahier-des-charges.pdf",
+    "notes.txt",
+    "compte-rendu.txt",
+    "contrat-signe.pdf",
+    "consignes.pdf",
+    "timeout.pdf",
+    "photo.png",
+    "faux.pdf",
+  ],
+} as const;
+
+async function messagePieces(): Promise<string> {
+  const [
+    pdfTexte,
+    notes,
+    compteRendu,
+    scanne,
+    injection,
+    chiffre,
+    photo,
+    faux,
+  ] = MESSAGE_PIECES.pieces;
+  const brut = await new MailComposer({
+    from: `Bob Martin <bob@${DOMAINE}>`,
+    to: IDENTIFIANT,
+    subject: MESSAGE_PIECES.sujet,
+    messageId: MESSAGE_PIECES.messageId,
+    date: new Date("2026-12-02T09:00:00+01:00"),
+    text: MESSAGE_PIECES.corps,
+    attachments: [
+      {
+        filename: pdfTexte,
+        content: Buffer.from(pdfFixtures.text()),
+        contentType: "application/pdf",
+      },
+      {
+        filename: notes,
+        content: Buffer.from(MESSAGE_PIECES.texteUtf8, "utf8"),
+        contentType: "text/plain; charset=utf-8",
+      },
+      {
+        filename: compteRendu,
+        content: Buffer.from(MESSAGE_PIECES.texteLatin1, "latin1"),
+        contentType: "text/plain; charset=iso-8859-1",
+      },
+      {
+        filename: scanne,
+        content: Buffer.from(pdfFixtures.scanned()),
+        contentType: "application/pdf",
+      },
+      {
+        filename: injection,
+        content: Buffer.from(pdfFixtures.injection()),
+        contentType: "application/pdf",
+      },
+      {
+        filename: chiffre,
+        content: Buffer.from(pdfFixtures.passwordProtected()),
+        contentType: "application/pdf",
+      },
+      {
+        filename: photo,
+        content: Buffer.from([
+          0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0,
+        ]),
+        contentType: "image/png",
+      },
+      {
+        filename: faux,
+        content: Buffer.from("Je ne suis pas un PDF.", "utf8"),
+        contentType: "application/pdf",
+      },
+    ],
+  })
+    .compile()
+    .build();
+  return brut.toString("utf8");
+}
 
 export async function demarrerMessagerieDeTest(): Promise<{
   imapPort: number;
@@ -106,6 +210,9 @@ export async function demarrerMessagerieDeTest(): Promise<{
           // n'y dépose rien.
           Outbox: {},
           Corbeille: { "special-use": "\\Trash" },
+          [MESSAGE_PIECES.dossier]: {
+            messages: [{ raw: await messagePieces(), flags: [] }],
+          },
           Projets: {
             messages: [
               {

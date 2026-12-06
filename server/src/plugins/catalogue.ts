@@ -997,7 +997,8 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
    * propriétaire d'un collègue IA d'équipe (`askerAccountOnly`), et seulement pendant sa session
    * (`sessionOnly`). Chaque envoi lui est soumis (`alwaysAsk`), en entier sur la carte
    * (`shownWholeWhen`), et seulement vers les domaines de l'organisation (`refusalBeforeApproval`).
-   * Ni transfert, ni pièce jointe, ni suppression : ces outils n'existent pas.
+   * Ni transfert, ni pièce jointe envoyée, ni suppression : ces outils n'existent pas. Une pièce
+   * jointe reçue se lit sur place (`read_attachment`, #295), et ne part nulle part, OCR compris.
    */
   {
     key: "messagerie",
@@ -1020,6 +1021,7 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
       "list_folders",
       "search_mail",
       "read_mail",
+      "read_attachment",
       "summarize_mail",
     ]),
     alwaysAsk: Object.freeze(["send_mail"]),

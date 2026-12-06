@@ -441,8 +441,10 @@ votre identifiant ni votre mot de passe, et n'ouvre votre boîte que quand vous 
 routine lancée sans vous ne l'ouvre pas.
 
 - **Lire** : il cherche dans un dossier, lit un message, rassemble les derniers messages pour vous
-  les résumer. Un message lu par lui n'est pas marqué comme lu. Il nomme les pièces jointes, sans
-  les ouvrir.
+  les résumer. Un message lu par lui n'est pas marqué comme lu. Il nomme et numérote les pièces
+  jointes, et lit le texte de celle que vous lui désignez, si c'est un PDF ou un fichier texte : la
+  lecture se fait sur le serveur d'Escouade, et la pièce jointe n'est envoyée nulle part. Un PDF
+  scanné (des images sans texte) reste illisible : demandez-en une version texte à l'expéditeur.
 - **Classer** : il déplace un message vers un autre de vos dossiers, jamais vers la corbeille ni
   vers une boîte d'envoi, et ne déplace pas vos brouillons.
 - **Brouillons** : il prépare un brouillon dans votre dossier des brouillons, pour des adresses de
@@ -453,6 +455,7 @@ routine lancée sans vous ne l'ouvre pas.
   votre messagerie. Ni transfert, ni copie cachée, ni pièce jointe.
 
 Exemple : « Résume les messages non lus de ma boîte, puis range celui du budget dans Archives. »
+Ou : « Lis le contrat joint au message de Bob et dis-moi sa date de fin. »
 
 ## Apprendre de vos conversations
 
