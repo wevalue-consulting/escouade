@@ -125,7 +125,7 @@ export type RetentionSweeper = { stop: () => void };
 export function startRetentionSweeps(
   databaseUrl: string,
   retentionDays: number | undefined,
-  // Swept whatever the audit policy is: their only other caller runs in `computers.mode: sandbox` alone.
+  // Swept whatever the audit policy is: nothing else sweeps them.
   pageFrames?: PageFrameStore,
   options: {
     intervalMs?: number;

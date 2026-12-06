@@ -877,17 +877,6 @@ const ALLOW: Allowed[] = [
     finding: "NEW (round 2 did not find this)",
   },
   {
-    file: "server/tests/computer-sandbox.test.ts",
-    shape: "b",
-    context: [
-      '"telling one run of a Bot\'s computer from the next"',
-      '"a suspended computer has no run to name"',
-    ],
-    expression:
-      'expect(awaitproviderWith(suspended).sessionOf?.(botSeat("knowledge")),).toBeUndefined()',
-    finding: "NEW (round 2 did not find this)",
-  },
-  {
     file: "server/tests/headless-components.integration.test.ts",
     shape: "b",
     context: [

@@ -4,12 +4,6 @@ import {
   type ComputerSeat,
   computerKeyText,
 } from "./computer-key";
-import { ownComputerToken } from "./computer-token";
-import {
-  createSandboxComputerProvider,
-  inClusterConfig,
-  readSandboxTemplate,
-} from "./sandbox";
 import type { ComputerStatus } from "./schema";
 import {
   createDockerSupervisorProvider,
@@ -19,7 +13,7 @@ import {
 /**
  * One computer, or one Bot's seat on a computer, as a provider lists it.
  *
- * A provider that makes computers (the supervisor, the sandbox) lists computers: one per person,
+ * A provider that makes computers (the supervisor) lists computers: one per person,
  * and one per isolated Bot. The shared computer is one computer for everybody, so it lists the seats
  * on it instead, and each of those names its Bot.
  */
@@ -32,7 +26,10 @@ export type ComputerLocation = {
   url?: string;
   startedAt?: string;
   egress?: string | null;
-  /** Whether this computer runs an older image than a new one would get. Only a sandbox can tell. */
+  /**
+   * Whether this computer runs an older image than a new one would get. No provider tells it any
+   * more: the only one that could was removed (#303).
+   */
   updateAvailable?: boolean;
 };
 
@@ -135,7 +132,8 @@ export interface ComputerProvider {
    * Move this computer onto the current image, keeping its files and sign-ins.
    *
    * Only where a computer can be out of date with the deployment and the provider can replace it
-   * in place: a Sandbox carries its pod template inline, so it keeps the one it was created with.
+   * in place. No provider does any more: the only one that could was removed (#303), and the gateway
+   * answers that there is no image of its own to update.
    */
   update?(key: ComputerKey): Promise<ComputerUpdate>;
   /** Prepare provider resources before the first computer request. */
@@ -148,11 +146,10 @@ export interface ComputerProvider {
    * tells the two apart.
    *
    * Every provider answers it, and where the answer comes from is the whole of the difference between
-   * them: a computer of its own reads it off the container, a sandbox off the moment its browser last
-   * became ready, and the one shared computer has to ask the computer, because that process serves
-   * every seat and outlives every reset. Optional in the type only for a provider that genuinely
-   * cannot say; undefined then means unknown rather than mismatched, and the comparison is skipped
-   * exactly as it was before any of this existed.
+   * them: a computer of its own reads it off the container, and the one shared computer has to ask
+   * the computer, because that process serves every seat and outlives every reset. Optional in the
+   * type only for a provider that genuinely cannot say; undefined then means unknown rather than
+   * mismatched, and the comparison is skipped exactly as it was before any of this existed.
    */
   sessionOf?(seat: ComputerSeat): Promise<string | undefined>;
   /**
@@ -350,10 +347,9 @@ export function createSharedComputerProvider(
     /**
      * Which run of this seat's browser is current, asked of the computer itself.
      *
-     * NOTHING ELSE HERE KNOWS. A computer of its own gets a run from the container and a sandbox gets
-     * one from the moment its browser last became ready; this deployment is one process serving every
-     * seat, and it outlives every reset, so the container says the same thing before and after the
-     * browser it was asked about was replaced. The computer is the only party that can tell a session
+     * NOTHING ELSE HERE KNOWS. A computer of its own gets a run from the container; this deployment is
+     * one process serving every seat, and it outlives every reset, so the container says the same
+     * thing before and after the browser it was asked about was replaced. The computer is the only party that can tell a session
      * apart from the one before it, so it is the one asked.
      *
      * NOT REMEMBERED, unlike the supervisor's, and the difference is `locate`: there it is an
@@ -438,77 +434,5 @@ export function createComputerProvider(
         baseUrl: config.baseUrl,
         ...(config.token ? { token: config.token } : {}),
       });
-    case "sandbox":
-      /*
-       * Built lazily, because reading the service account is asynchronous and this factory is not.
-       * Every method needs the same credentials, so the promise is created once and awaited by each
-       * rather than the file being read on every call.
-       */
-      return createLazySandboxProvider(config);
   }
-}
-
-/**
- * The sandbox provider, built on first use.
- *
- * Its credentials come off disk, which is asynchronous, and `createComputerProvider` is not. Rather
- * than make every caller await a factory, the work happens once behind a promise and each method
- * waits on the same one. A failure to read them surfaces on the first computer request, naming what
- * is missing, instead of taking the whole deployment down at boot over a feature it may not use.
- */
-function createLazySandboxProvider(
-  config: Extract<ComputerConfig, { provider: "sandbox" }>,
-): ComputerProvider {
-  let built: Promise<ComputerProvider> | undefined;
-
-  const provider = async (): Promise<ComputerProvider> => {
-    /*
-     * A FAILURE IS NOT REMEMBERED, only a success.
-     *
-     * `??=` holds whatever the first call produced, and a rejected promise is something. One
-     * unreadable token file or one blip reading the template at the wrong moment, and every computer
-     * request for the rest of the pod's life failed with that same stale error: no probe notices,
-     * because the pod is serving happily, and nothing recovers short of a restart. Clearing the memo
-     * on rejection makes the next request try again, which is what a transient failure deserves.
-     */
-    built ??= (async () => {
-      const [cluster, template] = await Promise.all([
-        inClusterConfig(),
-        readSandboxTemplate(config.templateFile),
-      ]);
-      return createSandboxComputerProvider({
-        namespace: config.namespace,
-        idleAfterMs: config.idleAfterMs,
-        template,
-        apiServer: cluster.apiServer,
-        token: cluster.token,
-        ca: cluster.ca,
-        ...(config.token ? { computerToken: config.token } : {}),
-      });
-    })().catch((error: unknown) => {
-      built = undefined;
-      throw error;
-    });
-    return built;
-  };
-
-  return {
-    name: "sandbox",
-    isolation: "per-person",
-    locate: async (seat) => (await provider()).locate(seat),
-    status: async (seat) => (await provider()).status(seat),
-    stop: async (target) => (await provider()).stop(target),
-    reset: async (target) => (await provider()).reset(target),
-    list: async () => (await provider()).list(),
-    // Forwarded like the rest, or the gateway sees no `update` and "Update computer" answers 503.
-    update: async (key) => {
-      const built = await provider();
-      if (!built.update)
-        throw new Error("The sandbox computer provider cannot update.");
-      return built.update(key);
-    },
-    sessionOf: async (seat) => (await provider()).sessionOf?.(seat),
-    // Synchronous and needing no cluster, so answered here rather than after the credentials are read.
-    tokenFor: (key, deploymentToken) => ownComputerToken(deploymentToken, key),
-  };
 }

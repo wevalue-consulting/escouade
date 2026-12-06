@@ -4,7 +4,7 @@
  * A computer that a provider made for one person, or for one isolated Bot, holds a token of its own,
  * derived from the deployment's `COMPUTER_TOKEN` and whose computer it is (shared/computer-token.ts),
  * so a Bot that reads its own computer's token off its own process opens no other computer. The
- * supervisor and the sandbox provider make computers that way and say so (`tokenFor`). The one
+ * supervisor makes computers that way and says so (`tokenFor`). The one
  * computer everybody shares holds the deployment's token, as does OpenBot Desktop's host-side
  * browser computer, which runs people's own browsers and no Bot.
  *

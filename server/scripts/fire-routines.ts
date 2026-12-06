@@ -1,8 +1,8 @@
 /**
  * One sweep: notice which routines are due, and fire whatever this pod can claim.
  *
- * Run from a CronJob rather than from a timer inside the API, for the reason the culler states: every
- * replica would fire its own timer and each would independently decide that the 09:00 summary is due.
+ * Run from a CronJob rather than from a timer inside the API: every replica would fire its own
+ * timer and each would independently decide that the 09:00 summary is due.
  * Deleting old audit rows twice is harmless, which is why the retention sweep may work that way;
  * posting somebody's morning summary three times is not, and neither is spending three turns' worth
  * of tokens on it.
@@ -112,7 +112,7 @@ try {
    * half that is easy to forget is the other one: an item at its attempt cap is not finished and is
    * reaped by nothing else, so without this its key stays wedged for ever and that routine can never
    * be offered for that minute again. `server/src/work/queue.ts:262-274` documents that bug at
-   * length; the culler pays the same rent at `cull-idle-computers.ts:71-74`.
+   * length.
    */
   const purged = await queue.purge({
     kind: ROUTINE_FIRE_KIND,

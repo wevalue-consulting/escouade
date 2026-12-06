@@ -6,9 +6,9 @@
  * `attachedAt` is set the moment an attachment is actually sent, so a null attachment old enough
  * that the tab is long closed is not spoken for by anything and is safe to delete.
  *
- * Run from a CronJob rather than from a timer inside the API, for the reason the computer culler
+ * Run from a CronJob rather than from a timer inside the API, for the reason `fire-routines.ts`
  * beside it states: every replica would fire its own timer and each would decide, independently,
- * to sweep. Unlike that culler, this needs no lease and no claimed-by-this-pod bookkeeping —
+ * to sweep. Unlike that script, this needs no lease and no claimed-by-this-pod bookkeeping —
  * deleting a staged attachment twice is harmless, because the second sweep finds nothing left to
  * delete.
  *
@@ -170,8 +170,8 @@ if (import.meta.main) {
    * `createDatabase`, below, and applies to exactly this call.
    *
    * REJECTED: teaching `config.ts` a narrower loader. `loadConfig` is the API server's boot
-   * contract and the two sibling cron scripts genuinely want it — `fire-routines.ts` needs
-   * `workerSharedSecret`, `cull-idle-computers.ts` needs `computer.idleAfterMs`. The convention this
+   * contract and the sibling cron script genuinely wants it — `fire-routines.ts` needs
+   * `workerSharedSecret`. The convention this
    * follows instead is `scripts/migrate.ts`, the other script whose whole need is a database: it
    * reads `DATABASE_URL` from the environment and says so in one sentence when it is missing.
    */

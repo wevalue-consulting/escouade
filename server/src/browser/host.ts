@@ -22,8 +22,8 @@ import type { BrowserComputers, BrowserRouteDeps } from "./routes";
  *
  * A PERSON'S BROWSER RUNS ONLY ON A COMPUTER OF ITS OWN. On the shared computer it would sit beside every Bot's
  * browser, in the container where a Bot may run a shell, and its profile holds what the person signed in to by hand: a
- * prompt-injected Bot could read their cookies off the disk. A supervisor's container and a Sandbox are made for the one
- * computer named, so the person's browser is alone there; a host-side computer started with `OPENBOT_BROWSER_URL` runs
+ * prompt-injected Bot could read their cookies off the disk. A supervisor's container is made for the one computer
+ * named, so the person's browser is alone there; a host-side computer started with `OPENBOT_BROWSER_URL` runs
  * people's browsers and no Bot. The computer refuses it too (agent-computer's `person-access.ts`), so neither can be
  * talked into it alone.
  *
@@ -130,7 +130,7 @@ export function personBrowserPlace(input: {
  * The computer provider, with each person's browser found where it runs.
  *
  * Unset `browserUrl`: a person's browser is a computer like a Bot's, named for the person (browser/person.ts), so a
- * provider that gives each computer its own (a supervisor's container, a Sandbox) already carries it. The one shared
+ * provider that gives each computer its own (a supervisor's container) already carries it. The one shared
  * computer does not, outside the personal edition: there a person's browser is refused at `locate`, which every way of
  * reaching it goes through, and is never reported running. Set, it is the host-side local Chrome computer on the
  * person's own machine (`OPENBOT_BROWSER_URL`, as `scripts/start.sh` starts it), while Bots' computers stay where they

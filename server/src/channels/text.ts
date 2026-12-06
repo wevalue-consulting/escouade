@@ -86,7 +86,7 @@ function textOf(node: MarkdownNode): string {
 }
 
 /**
- * What a message says with its Markdown taken off: `**kubectl**` is `kubectl`, `[docs](https://…)`
+ * What a message says with its Markdown taken off: `**bun**` is `bun`, `[docs](https://…)`
  * is `docs`, `# Status` is `Status`, a list is its items.
  *
  * A Bot answers in Markdown, and the transcript draws it, but a roster line is plain text. Drawn as

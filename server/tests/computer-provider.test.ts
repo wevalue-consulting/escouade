@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  botSeat,
-  type ComputerSeat,
-  personSeat,
-} from "../src/computer/computer-key";
+import { type ComputerSeat, personSeat } from "../src/computer/computer-key";
 import {
   createComputerProvider,
   createSharedComputerProvider,
@@ -318,9 +314,9 @@ describe("shared computer provider", () => {
    * Which run of the shared computer this is.
    *
    * The one part of the boundary that has no infrastructure to read it off. A Bot with its own
-   * container gets a run from the container, and a sandbox gets one from the moment its browser last
-   * became ready, but every Bot here shares one container that outlives every reset, so the only
-   * thing that knows a browser session was replaced is the computer itself. Without an answer the
+   * container gets a run from the container, but every Bot here shares one container that outlives
+   * every reset, so the only thing that knows a browser session was replaced is the computer
+   * itself. Without an answer the
    * server orders snapshots on the generation alone, which is the ordering that cannot tell a save
    * left over from a wiped session apart from the fresh browser's first.
    */
@@ -536,51 +532,5 @@ describe("computer provider factory", () => {
     };
 
     expect(createComputerProvider(config).name).toBe("shared");
-  });
-});
-
-/**
- * A transient failure must not become a permanent one.
- *
- * The provider is built once behind a promise, and `??=` remembers whatever that first call
- * produced. A rejected promise is something: one unreadable token file at the wrong moment and every
- * computer request for the rest of the pod's life failed with the same stale error, while the pod
- * served happily and no probe noticed.
- */
-describe("building the sandbox provider", () => {
-  test("a failed first attempt is not remembered", async () => {
-    const original = process.env.KUBERNETES_SERVICE_HOST;
-    delete process.env.KUBERNETES_SERVICE_HOST;
-
-    try {
-      const provider = createComputerProvider({
-        provider: "sandbox",
-        namespace: "openbot",
-        idleAfterMs: 60_000,
-        templateFile: "/nowhere/sandbox-template.json",
-      });
-
-      const first = await provider
-        .status(botSeat("bot-1"))
-        .catch((e: unknown) => e);
-      const second = await provider
-        .status(botSeat("bot-1"))
-        .catch((e: unknown) => e);
-
-      expect(first).toBeInstanceOf(Error);
-      expect(second).toBeInstanceOf(Error);
-      /*
-       * DIFFERENT OBJECTS, which is the whole assertion.
-       *
-       * A memo holding the rejected promise hands back the identical Error every time, because
-       * nothing runs again. Two distinct instances mean the second call re-entered the build, so a
-       * deployment whose token file was briefly unreadable recovers on the next request instead of
-       * needing a restart.
-       */
-      expect(second).not.toBe(first);
-    } finally {
-      if (original === undefined) delete process.env.KUBERNETES_SERVICE_HOST;
-      else process.env.KUBERNETES_SERVICE_HOST = original;
-    }
   });
 });
