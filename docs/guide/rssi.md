@@ -232,7 +232,9 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
     ne l'a pas encore lu.
   - **Limites.** 30 pages traitées, 120 000 caractères rendus avec la note de coupe des autres PDF,
     60 secondes depuis la mise en file, réponse lue jusqu'à 8 Mo, deux appels à la fois et huit en
-    attente. Au-delà : « réessayez ».
+    attente. Comme la lecture sur place, une voie par personne : ses PDF passent l'un après l'autre,
+    huit au plus en cours ou en attente, et elle ne remplit pas seule la file. Au-delà :
+    « réessayez ».
   - **Ce qui revient.** Le texte est nettoyé comme celui des autres PDF (caractères de contrôle
     remplacés) et remis au modèle dans l'enveloppe des contenus non fiables : c'est le texte d'un
     document qu'on n'a pas écrit, lu par un service tiers. Les images ne sont pas demandées.

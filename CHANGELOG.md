@@ -529,7 +529,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     (`server/src/channels/pdf-attachments.ts`, `readAttachedPdf`).
   - Garde-fous (`server/src/documents/pdf-ocr.ts`) : 8 Mo, 30 pages traitées, 120 000 caractères,
     60 s depuis la mise en file, réponse lue jusqu'à 8 Mo, deux appels à la fois et huit en
-    attente, aucune redirection suivie, HTTPS obligatoire. Le texte rendu est nettoyé et remis au
+    attente, une voie par personne comme pour la lecture sur place, aucune redirection suivie,
+    HTTPS obligatoire. Le texte rendu est nettoyé et remis au
     modèle comme contenu non fiable ; le journal ne garde jamais le corps d'une réponse.
   - Le serveur garde ouverte 90 s, au lieu des 10 s de Bun, la requête qui joint un fichier quand
     l'OCR est posé. `/api/capabilities` annonce `pdfOcr`, et la tuile d'un PDF en cours d'envoi dit
