@@ -6,6 +6,7 @@ import { createChannelStore } from "../src/channels/routes";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { createDatabase } from "../src/db/client";
 import { channelMemberships, channels, users } from "../src/db/schema";
+import type { UserPreferences } from "@openbot/shared/user-preferences";
 import { createUserPreferencesStore } from "../src/user-preferences";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
@@ -134,7 +135,7 @@ test("a stored self-host banner dismissal stays in the row and is no longer read
       preferences: sql`'{"selfHostBannerDismissed":true,"skin":"openduet"}'::jsonb`,
     })
     .where(eq(users.id, id));
-  const expected = {
+  const expected: UserPreferences = {
     messageListEmphasis: "thread",
     approvalCardExplained: false,
     narration: null,
@@ -150,7 +151,8 @@ test("a stored self-host banner dismissal stays in the row and is no longer read
     .select({ preferences: users.preferences })
     .from(users)
     .where(eq(users.id, id));
-  expect(user?.preferences).toEqual({
+  // La ligne telle qu'elle est en base : la clé retirée y reste.
+  expect(user?.preferences as Record<string, unknown>).toEqual({
     selfHostBannerDismissed: true,
     skin: "openduet",
     narration: "off",
