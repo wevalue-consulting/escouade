@@ -653,10 +653,11 @@ chmod 700 /usr/local/bin/openbot-test-tool
       .inspect();
     expect(info.HostConfig.SecurityOpt).toContain("no-new-privileges:true");
     expect(info.HostConfig.CapDrop).toEqual(["ALL"]);
+    // Escouade (#392) : `CapAdd` est un `any` dans les types de Dockerode ; le moteur rend une liste
+    // de noms.
+    const added: string[] | null | undefined = info.HostConfig.CapAdd;
     expect(
-      info.HostConfig.CapAdd?.map((capability) =>
-        capability.replace(/^CAP_/, ""),
-      ).toSorted(),
+      added?.map((capability) => capability.replace(/^CAP_/, "")).toSorted(),
     ).toEqual(["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]);
     expect(info.HostConfig.Privileged).toBe(false);
   }, 90_000);

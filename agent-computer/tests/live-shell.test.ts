@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, delimiter, join } from "node:path";
-import { findBash, findBashOn } from "../src/live-shell";
+import { createLiveShell, findBash, findBashOn } from "../src/live-shell";
 import { createShell, type ShellResult } from "../src/shell";
 import { CONTINUED_PREFIX, MARK_OSC, STARTED } from "../src/shell-marks";
 
@@ -972,4 +973,92 @@ console.log(JSON.stringify({ where: tmpdir(), said, left: readdirSync(tmpdir()) 
       spawn.mockRestore();
     }
   });
+});
+
+/**
+ * Escouade (#392) : suites de la PR 391. Le dossier d'un shell part aussi quand son lancement échoue
+ * après la création du dossier : `Bun.spawn` qui lève (limite de processus atteinte, bash absent),
+ * ou l'écriture d'un de ses fichiers (disque plein).
+ */
+describe("what a shell that fails to start leaves behind (#392)", () => {
+  /**
+   * Deux essais de shell, dans un dossier temporaire à eux seuls pour y compter ce qui reste :
+   * `tmpdir()` relit `TMPDIR` à chaque appel. Ce que chaque essai a dit, et les `.openbot-shell-*`
+   * restés après eux.
+   */
+  async function twoAttempts(bash: string) {
+    const temporary = join(root, "tmp");
+    mkdirSync(temporary);
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = temporary;
+    const live = createLiveShell({
+      cwd: root,
+      env: () => ({ PATH: process.env.PATH ?? "", LANG: "C.UTF-8" }),
+      bash,
+    });
+    const said: string[] = [];
+    try {
+      if (tmpdir() !== temporary)
+        throw new Error("tmpdir() does not follow TMPDIR: nothing is counted");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          await live.run({ command: "true", deadline: Date.now() + 5_000 });
+          said.push("a shell started");
+        } catch (error) {
+          said.push((error as Error).message);
+        }
+      }
+    } finally {
+      live.dispose();
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    }
+    return {
+      said,
+      left: readdirSync(temporary).filter((name) =>
+        name.startsWith(".openbot-shell-"),
+      ),
+    };
+  }
+
+  test("a bash that cannot be launched leaves no folder behind, and its error reaches the caller", async () => {
+    // `Bun.spawn` lève tout de suite sur un exécutable absent (`ENOENT`) : le même chemin qu'une
+    // limite de processus atteinte (`EAGAIN`).
+    const { said, left } = await twoAttempts(join(root, "no-such-bash"));
+    expect(said).toHaveLength(2);
+    for (const message of said) expect(message).toContain("ENOENT");
+    expect(left).toEqual([]);
+  }, 20_000);
+
+  test("a startup file that cannot be written leaves no folder behind, and its error reaches the caller", async () => {
+    // Le disque plein, simulé à la deuxième écriture : le dossier tient déjà `turn`, il faut donc
+    // le retirer avec ce qu'il contient. Le vrai bash est donné : sans l'échec, un shell démarrerait.
+    const write = fs.writeFileSync;
+    const refused: string[] = [];
+    const full = spyOn(fs, "writeFileSync").mockImplementation(
+      (file, data, options) => {
+        const path = String(file);
+        if (
+          path.startsWith(join(root, "tmp", ".openbot-shell-")) &&
+          basename(path) === "bashrc"
+        ) {
+          refused.push(path);
+          throw Object.assign(
+            new Error(`ENOSPC: no space left on device, write '${path}'`),
+            { code: "ENOSPC" },
+          );
+        }
+        write(file, data, options);
+      },
+    );
+    try {
+      const { said, left } = await twoAttempts(findBash());
+      expect(refused).toHaveLength(2);
+      expect(said).toHaveLength(2);
+      for (const message of said) expect(message).toContain("ENOSPC");
+      expect(left).toEqual([]);
+    } finally {
+      full.mockRestore();
+    }
+  }, 20_000);
 });

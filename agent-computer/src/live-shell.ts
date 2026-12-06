@@ -582,56 +582,78 @@ export function createLiveShell(options: LiveShellOptions) {
      */
     const bash = options.bash ?? findBash();
     const directory = mkdtempSync(join(tmpdir(), ".openbot-shell-"));
-    const turnFile = join(directory, "turn");
-    const rcFile = join(directory, "bashrc");
-    const inputrc = join(directory, "inputrc");
-    writeFileSync(turnFile, "", { mode: 0o600 });
-    writeFileSync(rcFile, startupFile(turnFile), { mode: 0o600 });
-    writeFileSync(inputrc, INPUTRC, { mode: 0o600 });
+    /*
+     * Escouade (#392) : le dossier part aussi quand ce qui suit sa création échoue. `Bun.spawn` lève
+     * quand la limite de processus est atteinte (`EAGAIN`) ou que `options.bash` n'existe pas
+     * (`ENOENT`), et l'écriture d'un fichier lève sur un disque plein (`ENOSPC`). Chaque essai
+     * laissait son `.openbot-shell-*`, et le shell suivant refait l'essai. Une fois le shell lancé,
+     * le dossier est à `onExit`, qui le retire à sa fin.
+     */
+    try {
+      const turnFile = join(directory, "turn");
+      const rcFile = join(directory, "bashrc");
+      const inputrc = join(directory, "inputrc");
+      writeFileSync(turnFile, "", { mode: 0o600 });
+      writeFileSync(rcFile, startupFile(turnFile), { mode: 0o600 });
+      writeFileSync(inputrc, INPUTRC, { mode: 0o600 });
 
-    const base = options.env();
-    const env: Record<string, string> = {
-      // A pager waits for a key nobody is there to press; git asking for a password waits for ever.
-      PAGER: "cat",
-      GIT_PAGER: "cat",
-      GIT_TERMINAL_PROMPT: "0",
-      ...base,
-      TERM: "xterm-256color",
-      COLORTERM: "truecolor",
-      INPUTRC: inputrc,
-    };
-    atPrompt = false;
-    decoder = new TextDecoder();
-    let readyResolve: () => void = () => undefined;
-    const ready = new Promise<void>((resolve) => {
-      readyResolve = resolve;
-    });
-    promptWaiters.push(readyResolve);
+      const base = options.env();
+      const env: Record<string, string> = {
+        // A pager waits for a key nobody is there to press; git asking for a password waits for ever.
+        PAGER: "cat",
+        GIT_PAGER: "cat",
+        GIT_TERMINAL_PROMPT: "0",
+        ...base,
+        TERM: "xterm-256color",
+        COLORTERM: "truecolor",
+        INPUTRC: inputrc,
+      };
+      atPrompt = false;
+      decoder = new TextDecoder();
+      let readyResolve: () => void = () => undefined;
+      const ready = new Promise<void>((resolve) => {
+        readyResolve = resolve;
+      });
 
-    const child = Bun.spawn([bash, "--noprofile", "--rcfile", rcFile, "-i"], {
-      cwd: options.cwd,
-      env,
-      terminal: {
-        cols,
-        rows,
-        name: "xterm-256color",
-        data: (_terminal, data) => onData(data),
-      },
-    });
-    const terminal = child.terminal;
-    if (!terminal) throw new Error("The shell's terminal could not be opened.");
-    child.unref();
-    terminal.unref();
-    const mine: Running = {
-      process: child,
-      terminal,
-      directory,
-      turnFile,
-      startedAt: Date.now(),
-      ready,
-    };
-    void child.exited.then((code) => onExit(mine, code));
-    return mine;
+      const child = Bun.spawn([bash, "--noprofile", "--rcfile", rcFile, "-i"], {
+        cwd: options.cwd,
+        env,
+        terminal: {
+          cols,
+          rows,
+          name: "xterm-256color",
+          data: (_terminal, data) => onData(data),
+        },
+      });
+      const terminal = child.terminal;
+      if (!terminal) {
+        // Lancé sans terminal, il n'aurait personne à qui parler, et rien ne l'arrêterait plus.
+        child.kill("SIGKILL");
+        throw new Error("The shell's terminal could not be opened.");
+      }
+      /*
+       * Escouade (#392) : l'attente de la première invite, posée une fois le shell lancé, et plus
+       * avant `Bun.spawn` : un lancement qui échouait la laissait dans `promptWaiters`. Rien n'est
+       * lu du terminal avant le prochain tour de la boucle d'événements, donc aucune invite ne passe
+       * avant elle.
+       */
+      promptWaiters.push(readyResolve);
+      child.unref();
+      terminal.unref();
+      const mine: Running = {
+        process: child,
+        terminal,
+        directory,
+        turnFile,
+        startedAt: Date.now(),
+        ready,
+      };
+      void child.exited.then((code) => onExit(mine, code));
+      return mine;
+    } catch (error) {
+      rmSync(directory, { recursive: true, force: true });
+      throw error;
+    }
   }
 
   function onExit(which: Running, code: number) {

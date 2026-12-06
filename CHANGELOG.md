@@ -1708,6 +1708,16 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **Guide du RSSI** : les ignorables par défaut ne sont pas « la plupart » des caractères de
     format (138 sur 4 174, Unicode 17.0), le texte d'un PDF était nettoyé avant #359, et une ligne
     coupée est recollée.
+- **Ordinateurs : le shell ne laisse plus de dossier quand son lancement échoue, et la CI construit
+  leur image** (#392, suites de la PR 391).
+  - **Un shell qui ne peut pas se lancer ne laisse plus de dossier.** Quand la limite de processus
+    est atteinte, quand le bash donné n'existe pas, ou quand le disque est plein, chaque essai
+    laissait son dossier `.openbot-shell-*` dans le dossier temporaire de l'ordinateur. Le dossier
+    est maintenant retiré, et l'erreur d'origine est rendue telle quelle.
+  - **La CI construit l'image de l'ordinateur** (`agent-computer/Dockerfile`), sans la publier :
+    une PR qui la casse est rouge. Elle lance aussi le banc Docker du superviseur, que la suite
+    sautait : ses dix-neuf cas, dont le remplacement des ordinateurs faits sans init, tournent à
+    chaque passage. Les tests du superviseur sont vérifiés par `tsc`.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
