@@ -77,6 +77,9 @@ const member = {
   email: `ent-member-${suite}@acme.test`,
 };
 const bot = `ent-bot-${suite}`;
+/** Escouade (#54) : deux collègues IA distants, dont la porte ne connaît le modèle qu'après le flux. */
+const remoteBot = `ent-remote-${suite}`;
+const silentRemoteBot = `ent-remote-silent-${suite}`;
 const stopped: string[] = [];
 const provider: ComputerProvider = {
   name: "fake",
@@ -132,12 +135,21 @@ beforeAll(async () => {
     { ...admin, name: "Admin" },
     { ...member, name: "Member", groups: ["sales"] },
   ]);
-  await database.insert(agents).values({
-    id: bot,
-    name: "Enterprise test Bot",
-    type: "built_in",
-    configuration: {},
-  });
+  await database.insert(agents).values([
+    {
+      id: bot,
+      name: "Enterprise test Bot",
+      type: "built_in",
+      configuration: {},
+    },
+    // Escouade (#54) : leurs lignes ne portent aucun modèle, comme celle d'un vrai collègue distant.
+    ...[remoteBot, silentRemoteBot].map((id) => ({
+      id,
+      name: "Enterprise test remote Bot",
+      type: "remote_ag_ui" as const,
+      configuration: {},
+    })),
+  ]);
   await database.insert(agentProfiles).values({
     agentId: bot,
     ownerUserId: member.id,
@@ -166,7 +178,9 @@ beforeAll(async () => {
 afterAll(async () => {
   await controls?.stop();
   await clean();
-  await database.delete(agents).where(eq(agents.id, bot));
+  await database
+    .delete(agents)
+    .where(inArray(agents.id, [bot, remoteBot, silentRemoteBot]));
   await database
     .delete(revokedAccess)
     .where(like(revokedAccess.email, `%${suite}%`));
@@ -197,12 +211,32 @@ function appFor(actor: { id: string; email: string; role: "admin" | "user" }) {
   // `.../agent/<id>/run` anywhere under the base), so this stub answers whatever path reaches it.
   app.route(
     "/",
-    new Hono()
-      .basePath("/api/copilotkit")
-      .all("*", (context) => context.json({ ran: true })),
+    new Hono().basePath("/api/copilotkit").all("*", (context) => {
+      // Escouade (#54) : un collègue IA distant répond par un flux, qui nomme son modèle ou non.
+      const remote = REMOTE_STREAMS.find(([id]) =>
+        context.req.path.includes(`/agent/${id}/`),
+      );
+      return remote
+        ? new Response(remote[1], {
+            headers: { "content-type": "text/event-stream" },
+          })
+        : context.json({ ran: true });
+    }),
   );
   return app;
 }
+
+/** Ce que répondent les deux collègues IA distants : l'un nomme son modèle dans son flux, l'autre non. */
+const REMOTE_STREAMS: [string, string][] = [
+  [
+    remoteBot,
+    'data: {"type":"RUN_STARTED"}\n\ndata: {"type":"RAW","event":{"model":"openai/gpt-distant"}}\n\ndata: {"type":"TEXT_MESSAGE_CONTENT","delta":"Réponse du distant."}\n\ndata: {"type":"RUN_FINISHED"}\n\n',
+  ],
+  [
+    silentRemoteBot,
+    'data: {"type":"RUN_STARTED"}\n\ndata: {"type":"TEXT_MESSAGE_CONTENT","delta":"Réponse du distant muet."}\n\ndata: {"type":"RUN_FINISHED"}\n\n',
+  ],
+];
 
 const asAdmin = appFor({ ...admin, role: "admin" });
 const asMember = appFor({ ...member, role: "user" });
@@ -366,6 +400,110 @@ describe("models", () => {
         (row: { model: string }) => row.model === "openai/gpt-test",
       ),
     ).toBe(true);
+  });
+
+  /*
+   * Escouade (#54) : ce que le guide des administrateurs et l'écran Fournisseurs disent d'un
+   * collègue IA distant. La liste activée ne l'arrête pas : il s'exécute et sa réponse arrive en
+   * entier. Le modèle que son flux nomme n'est relevé qu'à la fin du flux, comparé tel quel à la
+   * liste ; hors liste, ou s'il n'en nomme aucun, le tour est compté hors liste et inscrit au
+   * registre (`model.refused`).
+   */
+  test("a remote Bot runs whatever its model, and only after its answer is it counted off the list and audited", async () => {
+    const usageOf = (agentId: string) =>
+      database
+        .select({
+          model: modelUsage.model,
+          source: modelUsage.source,
+          allowed: modelUsage.allowed,
+        })
+        .from(modelUsage)
+        .where(eq(modelUsage.agentId, agentId));
+    const refusalsOf = async (agentId: string) =>
+      (
+        await database
+          .select({ payload: auditEvents.payload })
+          .from(auditEvents)
+          .where(
+            and(
+              eq(auditEvents.eventType, "model.refused"),
+              eq(auditEvents.targetId, agentId),
+            ),
+          )
+      ).map(({ payload }) => {
+        const { model, source } = payload as { model: string; source: string };
+        return { model, source };
+      });
+    // The rows are written once the stream has flushed, without holding the answer back.
+    const until = async <T>(read: () => Promise<T[]>, count: number) => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const rows = await read();
+        if (rows.length >= count) return rows;
+        await Bun.sleep(20);
+      }
+      return read();
+    };
+    const run = async (agentId: string, runId: string) => {
+      const response = await asMember.request(
+        `/api/copilotkit/agent/${agentId}/run`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ threadId: `t-${agentId}`, runId }),
+        },
+      );
+      return { status: response.status, answer: await response.text() };
+    };
+
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["openai/gpt-test"] },
+    });
+
+    // A model off the list: the run is not refused, and the whole answer arrives.
+    const named = await run(remoteBot, "r-remote-1");
+    expect(named.status).toBe(200);
+    expect(named.answer).toBe(
+      REMOTE_STREAMS.find(([id]) => id === remoteBot)?.[1] ?? "",
+    );
+    expect(await until(() => usageOf(remoteBot), 1)).toEqual([
+      { model: "openai/gpt-distant", source: "observed", allowed: false },
+    ]);
+    expect(await until(() => refusalsOf(remoteBot), 1)).toEqual([
+      { model: "openai/gpt-distant", source: "observed" },
+    ]);
+
+    // A stream that names no model: run as well, then counted off the list as unknown.
+    const silent = await run(silentRemoteBot, "r-remote-2");
+    expect(silent.status).toBe(200);
+    expect(silent.answer).toContain("Réponse du distant muet.");
+    expect(await until(() => usageOf(silentRemoteBot), 1)).toEqual([
+      {
+        model: `remote:${silentRemoteBot}`,
+        source: "unknown",
+        allowed: false,
+      },
+    ]);
+    expect(await until(() => refusalsOf(silentRemoteBot), 1)).toEqual([
+      { model: `remote:${silentRemoteBot}`, source: "unknown" },
+    ]);
+
+    // Listed under the exact name its stream gives, the same run is counted allowed, and not audited.
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: {
+        enabled: true,
+        models: ["openai/gpt-test", "openai/gpt-distant"],
+      },
+    });
+    expect((await run(remoteBot, "r-remote-3")).status).toBe(200);
+    expect(
+      (await until(() => usageOf(remoteBot), 2)).map((row) => row.allowed),
+    ).toEqual(expect.arrayContaining([false, true]));
+    await Bun.sleep(100);
+    expect(await refusalsOf(remoteBot)).toHaveLength(1);
+    // The list as the built-in Bot's test left it, for the tests that follow.
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["openai/gpt-test"] },
+    });
   });
 });
 

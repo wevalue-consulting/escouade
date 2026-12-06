@@ -17,6 +17,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { setLocale } from "@/lib/i18n";
 import type { ModelSource } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
@@ -412,6 +413,65 @@ test("a fixed list of more than three models is read in full", async () => {
     [...list.querySelectorAll("li")].map((item) => item.textContent),
   ).toEqual(models);
   expect(view.queryByText(/and 2 more/)).toBeNull();
+});
+
+/*
+ * Escouade (#54) : la porte ne connaît le modèle d'un collègue IA distant qu'à la fin de son flux
+ * (`governRun`, `server/src/admin/gate.ts`). L'écran disait ce modèle « vérifié aussi », et laissait
+ * croire, liste désactivée, qu'une liste activée le refuserait : il dit maintenant ce qui se passe.
+ */
+test("the allowlist says a remote Bot runs first and is only counted off the list afterwards", async () => {
+  const view = await draw(ProvidersPage);
+  expect(
+    await view.findByText(
+      "The models people may pick in each conversation. With Only allowed models on, a built-in Bot on any other model is refused before it runs. A remote Bot picks its own model and runs anyway. For a run started from the browser, its model is only read after it answers: if it isn't listed or isn't named, the run is then counted off the list and written to the audit log.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText(/checked too/)).toBeNull();
+});
+
+test("with Only allowed models off, nothing is refused or counted off the list, a remote Bot's model no more than another", async () => {
+  settings = {
+    ...settings,
+    modelAllowlist: { enabled: false, models: ["openai/gpt-5.6-terra"] },
+  };
+  const view = await draw(ProvidersPage);
+  expect(
+    await view.findByText(
+      "Off. No run is refused for its model, or counted off the list.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByText(/remote Bot's own included/)).toBeNull();
+});
+
+test("en français, l'écran dit qu'un collègue IA distant s'exécute avant que son modèle soit relevé", async () => {
+  setLocale("fr");
+  try {
+    const view = await draw(ProvidersPage);
+    expect(
+      await view.findByText(
+        "Les modèles que les personnes peuvent choisir dans chaque conversation. Avec « Modèles autorisés uniquement » activé, un collègue IA intégré sur tout autre modèle est refusé avant de s'exécuter. Un collègue IA distant choisit son modèle et s'exécute quand même. Pour un tour lancé depuis le navigateur, son modèle n'est relevé qu'après sa réponse : non listé ou inconnu, le tour est alors compté hors liste et inscrit au registre.",
+      ),
+    ).toBeTruthy();
+    expect(view.queryByText(/vérifié aussi/)).toBeNull();
+    view.unmount();
+    settings = {
+      ...settings,
+      modelAllowlist: { enabled: false, models: [] },
+    };
+    queryClient.clear();
+    const off = await draw(ProvidersPage);
+    expect(
+      await off.findByText(
+        "Désactivé. Aucune exécution n'est refusée pour son modèle, ni comptée hors liste.",
+      ),
+    ).toBeTruthy();
+    expect(
+      off.queryByText(/y compris celui d'un collègue IA distant/),
+    ).toBeNull();
+  } finally {
+    setLocale("en");
+  }
 });
 
 test("without a fixed list, the screen says nothing of the configuration", async () => {
