@@ -492,8 +492,8 @@ function RouteComponent() {
       {arrival.outcome === "other-account" ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {t(
-            "Ce compte n’est pas le vôtre : une autre personne est sans doute restée connectée dans ce navigateur. Rien n’a été enregistré. Déconnectez son compte (Microsoft, ProConnect…), puis connectez de nouveau l’application avec le vôtre.",
-            "That account isn't yours: someone else is probably still signed in in this browser. Nothing was saved. Sign their account out (Microsoft, ProConnect…), then connect the app again with yours.",
+            "Ce compte n’est pas le vôtre : une autre personne est sans doute restée connectée dans ce navigateur. Rien n’a été enregistré. Déconnectez son compte (ProConnect, par exemple), puis connectez de nouveau l’application avec le vôtre.",
+            "That account isn't yours: someone else is probably still signed in in this browser. Nothing was saved. Sign their account out (ProConnect, for instance), then connect the app again with yours.",
           )}
         </p>
       ) : null}

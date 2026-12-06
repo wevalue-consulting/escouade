@@ -710,34 +710,6 @@ type DriveHit = {
   summary?: string;
 };
 
-/**
- * Escouade (#74) : l'adresse du compte Microsoft 365 auquel ce jeton appartient, ou null quand Graph
- * ne la dit pas. Lue au retour d'un consentement, avant de ranger le jeton.
- *
- * Par le propriétaire du calendrier par défaut (`GET /me/calendar`, `owner.address`), que
- * `Calendars.ReadWrite`, déjà demandé, permet de lire : pour un calendrier que la personne a, Graph
- * le documente comme la personne elle-même. `GET /me` dirait aussi le nom principal et les alias,
- * mais demande `User.Read`, que ce connecteur ne demande pas : l'ajouter changerait le consentement
- * sur chaque annuaire. Une seule adresse est donc comparée, l'adresse principale de la boîte.
- */
-export async function accountOf(
-  connection: Connection,
-): Promise<readonly string[] | null> {
-  const answer = await graph(connection, "GET", "/me/calendar", {
-    query: { $select: "owner" },
-  });
-  if (!answer.ok) return null;
-  if (answer.response.status !== 200) {
-    await answer.response.body?.cancel().catch(() => {});
-    return null;
-  }
-  const body = await json<{ owner?: { address?: unknown } }>(answer.response);
-  const address = body?.owner?.address;
-  return typeof address === "string" && address.trim() !== ""
-    ? [address]
-    : null;
-}
-
 export async function callTool(
   connection: Connection,
   toolName: string,

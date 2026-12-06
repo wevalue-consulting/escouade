@@ -77,21 +77,26 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   (`refusal: "another_persons_account"`). Une connexion ne se termine que dans le navigateur qui l'a
   commencée (cookie lié à l'état) : un lien de consentement transmis à une autre personne ne range
   jamais son compte sous le nom de la première.
-- **Le compte rendu au retour d'un consentement (#74)** : pour Microsoft 365 et Docs, Escouade
-  demande au fournisseur, avec le jeton d'accès que l'échange du code vient de rendre, à qui est ce
-  compte, et compare son adresse à celle de la personne d'Escouade (sans tenir compte de la casse).
-  Docs la donne par `users/me/` ; Microsoft 365 par le propriétaire du calendrier par défaut
-  (`Calendars.ReadWrite`, déjà demandé), donc l'adresse principale de la boîte seulement. Un autre
-  compte, ou un fournisseur qui ne dit pas lequel, fait refuser la connexion : rien n'est rangé,
-  le registre l'inscrit (`mcp.account_refused`, `reason: another_account` ou `account_unknown`, sans
-  l'adresse de l'autre compte ni aucun jeton), et la personne lit qu'une autre session est sans doute
-  restée ouverte dans ce navigateur. Cela ferme le cas d'un poste partagé où la session d'Alice
-  reste ouverte chez le fournisseur : le consentement de Bruno passait sans nouvelle connexion, et le
-  jeton d'Alice était rangé sous son nom. **Limites** : Google Drive et Notion ne sont pas vérifiés
-  (un compte Google personnel peut légitimement porter une autre adresse ; le serveur MCP de Notion
-  ne dit pas le compte) ; une personne dont l'adresse dans Escouade n'est pas l'adresse principale de
-  sa boîte Microsoft est refusée ; le jeton refusé n'est pas révoqué chez le fournisseur, il y expire
-  à sa date.
+- **Le compte rendu au retour d'un consentement (#74)** : pour Docs, Escouade demande à Docs
+  (`users/me/`), avec le jeton d'accès que l'échange du code vient de rendre, à qui est ce compte,
+  et compare son adresse à celle de la personne d'Escouade (sans tenir compte de la casse). Un autre
+  compte, ou un Docs qui ne dit pas lequel, fait refuser la connexion : rien n'est rangé, le
+  registre l'inscrit (`mcp.account_refused`, `reason: another_account` ou `account_unknown`, sans
+  l'adresse de l'autre compte ni aucun jeton ; la page du registre le range parmi les refus), et la
+  personne lit qu'une autre session est sans doute restée ouverte dans ce navigateur. Cela ferme,
+  pour Docs, le cas d'un poste partagé où la session d'Alice reste ouverte chez le fournisseur : le
+  consentement de Bruno passait sans nouvelle connexion, et le jeton d'Alice était rangé sous son
+  nom. **Limites** :
+  - **Microsoft 365 n'est pas vérifié tant que la permission `User.Read` n'est pas décidée.** Sans
+    elle, Graph ne donne que l'adresse principale de la boîte (le propriétaire du calendrier), ce qui
+    refuserait à tort une personne dont l'adresse dans Escouade est un alias, son nom principal (UPN)
+    quand il diffère, ou un compte sans boîte Exchange. Le cas du poste partagé reste donc ouvert
+    pour Microsoft 365.
+  - Google Drive n'est pas vérifié : un compte Google personnel peut légitimement porter une autre
+    adresse.
+  - Notion n'est pas vérifié : ce n'est pas encore câblé. Son serveur MCP expose l'outil
+    `notion-get-self`, qui donne l'adresse d'un compte de personne.
+  - Le jeton Docs refusé n'est pas révoqué chez le fournisseur : il y expire à sa date.
 - Aucun serveur ne peut être ajouté par adresse sur
   `graph.microsoft.com`, sur `mcp.notion.com` ni sur l'hôte de `LASUITE_DOCS_URL`, même par
   `MCP_ALLOWED_HOSTS` : ce serait un jeton commun, donc une intégration partagée. Ces garanties portent

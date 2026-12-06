@@ -13,6 +13,7 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
 const ROUTE_SUITE = "server/tests/oauth-callback-account.test.ts";
 const STORE_SUITE = "server/tests/oauth-account-refused.integration.test.ts";
 const APP_SUITE = "app/tests/connected-accounts-oneshot-params.test.tsx";
+const OUTCOME_SUITE = "app/tests/audit-outcome.test.ts";
 
 const NEEDS_DATABASE = new Set([STORE_SUITE]);
 
@@ -20,9 +21,9 @@ const CHECK = "server/src/plugins/account-check.ts";
 const CALLBACK = "server/src/plugins/route-groups/oauth-callback.ts";
 const OAUTH = "server/src/plugins/oauth.ts";
 const DOCS = "server/src/plugins/lasuite-docs.ts";
-const GRAPH = "server/src/plugins/microsoft-graph.ts";
 const STORE = "server/src/plugins/plugin-store/connections.ts";
 const SCREEN = "app/src/routes/_authed/_app/connections.index.tsx";
+const OUTCOME = "app/src/lib/audit/outcome.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -90,14 +91,6 @@ const MUTANTS: Mutant[] = [
     suites: [ROUTE_SUITE],
   },
   {
-    name: "Microsoft 365 n'est plus vérifié",
-    group: "fournisseurs",
-    file: GRAPH,
-    from: "export async function accountOf(",
-    to: "async function accountOfUnused(",
-    suites: [ROUTE_SUITE],
-  },
-  {
     name: "l'adresse comparée n'est pas celle de la personne",
     group: "magasin",
     file: STORE,
@@ -112,6 +105,14 @@ const MUTANTS: Mutant[] = [
     from: '      {arrival.outcome === "other-account" ? (',
     to: '      {arrival.outcome === "autre-compte" ? (',
     suites: [APP_SUITE],
+  },
+  {
+    name: "la page du registre dit « Autorisé » pour un consentement refusé",
+    group: "app",
+    file: OUTCOME,
+    from: '  "mcp.account_refused",\n] as const;',
+    to: "] as const;",
+    suites: [OUTCOME_SUITE],
   },
 ];
 

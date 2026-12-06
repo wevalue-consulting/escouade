@@ -19,9 +19,17 @@ import { transportFor } from "./transport";
  * Le doute ferme : un fournisseur qui ne répond pas, ne dit rien, ou un jeton d'accès absent font
  * refuser la connexion, sous une autre raison.
  *
- * Une entrée dont le transport ne sait pas dire le compte n'est pas vérifiée : Google Drive (un
- * compte Google personnel peut légitimement porter une autre adresse) et Notion (son serveur MCP
- * n'a pas de lecture d'identité). `oauth-callback-account.test.ts` tient cette liste.
+ * Seul Docs est vérifié. Une entrée dont le transport n'a pas `accountOf` ne l'est pas, et
+ * `oauth-callback-account.test.ts` tient cette liste :
+ * - Microsoft 365 : Graph ne dit le compte (nom principal, alias) que par `GET /me`, qui demande le
+ *   scope `User.Read`, que ce connecteur ne demande pas. Le propriétaire du calendrier par défaut
+ *   (`GET /me/calendar`) ne donne que l'adresse principale de la boîte : il refusait à tort un alias,
+ *   un nom principal qui n'est pas cette adresse, et un compte sans boîte Exchange. Microsoft 365
+ *   n'est donc pas vérifié tant que l'ajout de `User.Read` n'est pas décidé (#74).
+ * - Google Drive : un compte Google personnel peut légitimement porter une autre adresse.
+ * - Notion : pas encore câblé. Son serveur MCP expose l'outil `notion-get-self`, qui dit l'adresse
+ *   d'un compte de personne ; la lecture passerait par le transport MCP générique, qui n'a pas ce
+ *   crochet.
  */
 export type AccountRefusal = "another_account" | "account_unknown";
 

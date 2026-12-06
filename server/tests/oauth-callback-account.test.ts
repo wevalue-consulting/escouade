@@ -21,9 +21,9 @@ import { createPluginRoutes } from "../src/plugins/routes";
  * personne d'Escouade qui a commencé le parcours. Sinon rien n'est rangé, le registre le dit, et la
  * personne est renvoyée vers une phrase qui dit quoi faire.
  *
- * Par la vraie route de retour, pour chaque connecteur vérifié (Docs, Microsoft 365). Le magasin est
+ * Par la vraie route de retour, pour chaque connecteur vérifié (Docs seulement). Le magasin est
  * simulé ; le fournisseur aussi, par `fetch` : son point de jetons, et la lecture du compte que fait
- * le transport (`users/me/` pour Docs, `/me/calendar` pour Microsoft 365).
+ * le transport (`users/me/` pour Docs).
  */
 
 const KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -142,9 +142,6 @@ async function withVendor<T>(
     ) {
       return json(200, { id: "u-1", email: vendor.account, full_name: "X" });
     }
-    if (url.startsWith("https://graph.microsoft.com/v1.0/me/calendar")) {
-      return json(200, { owner: { name: "X", address: vendor.account } });
-    }
     return json(404, {});
   }) as unknown as typeof fetch;
   try {
@@ -179,10 +176,6 @@ const CONNECTORS = [
   {
     serverId: "lasuite-docs",
     accountRead: "https://docs.example.test/external_api/v1.0/users/me/",
-  },
-  {
-    serverId: "microsoft-365",
-    accountRead: "https://graph.microsoft.com/v1.0/me/calendar?%24select=owner",
   },
 ] as const;
 
@@ -232,6 +225,7 @@ for (const { serverId, accountRead } of CONNECTORS) {
       // Ni l'adresse de l'autre compte ni un jeton ne vont au registre.
       expect(JSON.stringify(refused)).not.toContain("alice");
       expect(JSON.stringify(refused)).not.toContain("rt-");
+      expect(JSON.stringify(refused)).not.toContain(ACCESS_TOKEN);
     });
 
     test("un fournisseur qui ne dit pas le compte fait refuser la connexion", async () => {
@@ -285,11 +279,36 @@ for (const { serverId, accountRead } of CONNECTORS) {
 }
 
 describe("les connecteurs par personne", () => {
-  test("seuls Google Drive et Notion ne sont pas vérifiés, et le guide RSSI dit pourquoi", () => {
+  test("seuls Google Drive, Microsoft 365 et Notion ne sont pas vérifiés, et le guide RSSI dit pourquoi", () => {
     const unchecked = CATALOGUE.filter(
       (entry) => entry.auth.kind === "user-oauth" && !accountChecked(entry),
     ).map((entry) => entry.key);
-    expect(unchecked.sort()).toEqual(["google-drive", "notion"]);
+    expect(unchecked.sort()).toEqual([
+      "google-drive",
+      "microsoft-365",
+      "notion",
+    ]);
+  });
+
+  test("Microsoft 365 n'est pas vérifié : le consentement est rangé sans lire le compte", async () => {
+    // Tant que `User.Read` n'est pas décidé (#74), Graph ne dit pas le compte sans refuser à tort un
+    // alias, un nom principal qui n'est pas l'adresse de la boîte, ou un compte sans boîte Exchange.
+    const recorded: Recorded[] = [];
+    const refused: Refused[] = [];
+    const { location, asked } = await comeBack(
+      app({ recorded, refused }),
+      "microsoft-365",
+      { account: "alice@ministere.example" },
+    );
+    expect(location).toBe(`${APP}/connections/microsoft-365`);
+    expect(recorded).toEqual([
+      expect.objectContaining({ serverId: "microsoft-365", userId: "bruno" }),
+    ]);
+    expect(refused).toEqual([]);
+    // Seul le point de jetons est appelé : rien n'est lu chez Graph.
+    expect(asked.map((request) => new URL(request.url).pathname)).toEqual([
+      expect.stringMatching(/\/token$/),
+    ]);
   });
 
   test("la page du refus est la page des échecs, avec son propre code", () => {

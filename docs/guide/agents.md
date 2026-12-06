@@ -401,10 +401,7 @@ Docs. »
 **Disponible en test**, si votre administration l'a branché. La première fois qu'un collègue IA en a
 besoin, une carte vous propose de connecter votre compte Microsoft : vous vous connectez chez
 Microsoft, avec votre compte. Le collègue IA ne voit ensuite que votre boîte, votre agenda et vos
-fichiers, avec vos droits. Escouade vérifie que le compte connecté est bien le vôtre (l'adresse de
-votre boîte doit être celle de votre compte Escouade) : si une autre personne était restée connectée
-à Microsoft dans ce navigateur, la connexion est refusée ; déconnectez son compte, puis connectez de
-nouveau Microsoft 365 avec le vôtre.
+fichiers, avec vos droits.
 
 - **Courriels** : il cherche, lit, résume et prépare des brouillons, rangés dans vos Brouillons
   Outlook. **Il n'envoie jamais un courriel** : c'est vous qui relisez et envoyez depuis Outlook.
