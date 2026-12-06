@@ -13,9 +13,13 @@
  *    chargé dès l'import, qui coûtait 1,2 s et ajoutait du code natif là où on n'en veut pas ;
  *  - `pdftotext` (poppler) : du C++ qui analyse un format hostile (la famille de failles JBIG2 et
  *    consorts), sous GPL, et un paquet système de plus dans l'image, la CI et chaque poste.
- * pdf.js est en JavaScript : une faille y donne au pire un déni de service, que les plafonds
- * ci-dessous bornent, pas une corruption de mémoire. Le revers : un correctif de pdf.js n'arrive ici
- * qu'une fois repris par unpdf, d'où la version épinglée et sa mise à jour suivie par Renovate.
+ * pdf.js est en JavaScript : une faille n'y corrompt pas la mémoire, mais elle peut donner
+ * l'exécution de JavaScript, pas seulement un déni de service. CVE-2024-4367 (pdf.js avant 4.2.67)
+ * le faisait, par le code qu'il compilait à partir d'une police. pdf.js 6 n'a plus ce chemin : il ne
+ * compile plus rien (pas d'`eval`, voir l'en-tête de `pdf-text-child.ts`). Ce qui suit borne ce
+ * qu'une telle faille atteindrait, sans être un bac à sable du noyau. Le revers : un correctif de
+ * pdf.js n'arrive ici qu'une fois repris par unpdf, d'où la version épinglée et sa mise à jour
+ * suivie par Renovate.
  * Licences : unpdf MIT, pdf.js Apache-2.0, décodeurs JBIG2 et OpenJPEG embarqués BSD (jamais appelés
  * ici : on ne décode aucune image) ; toutes compatibles avec l'EUPL-1.2. Leurs textes sont livrés
  * avec le paquet, dans `unpdf/dist/licenses`.
@@ -188,6 +192,9 @@ function isPdfText(value: unknown, limits: PdfLimits): value is PdfText {
   );
 }
 
+/** Les caractères de format (`\p{Cf}`), sauf ceux dont une écriture a besoin : voir `cleanText`. */
+const INVISIBLE_FORMAT = /(?![\u00AD\u200C\u200D])\p{Cf}/gu;
+
 /**
  * Le texte tel qu'il peut aller au modèle et en base.
  *
@@ -199,14 +206,24 @@ function isPdfText(value: unknown, limits: PdfLimits): value is PdfText {
  *    `threads.messages`, où le résultat de `read_file` est rangé, ne s'écrirait plus ;
  *  - JSON écrit chaque caractère de contrôle sur six (`\u001b`) : 120 000 caractères de contrôle en
  *    pèseraient 720 000 dans chaque requête au modèle.
- * Chacun devient U+FFFD, un pour un, sauf la tabulation et les fins de ligne : la longueur ne change
- * pas, et le plafond de caractères vérifié juste avant tient toujours.
+ * Chacun devient U+FFFD, un pour un, sauf la tabulation et les fins de ligne.
+ *
+ * Les caractères de format invisibles (`\p{Cf}`) partent, eux, sans rien laisser (#111). pdf.js 6
+ * laisse déjà tomber un glyphe qui n'en dit pas d'autres, mais pas un glyphe qui en dit un à la
+ * suite d'une lettre, ce qu'une table ToUnicode peut écrire. Ils ne se voient pas à l'écran, et le
+ * modèle les lit : des étiquettes (U+E0000 à U+E007F) écrivent une consigne invisible en toutes
+ * lettres, des forçages et des isolats de direction font lire autre chose que ce qu'une personne
+ * voit. Le nom d'une pièce jointe et les résultats de SearXNG en sont nettoyés de même. Restent le
+ * trait d'union conditionnel et les liants (ZWJ, ZWNJ), dont certaines écritures ont besoin.
+ *
+ * Le texte ne fait que raccourcir : le plafond de caractères vérifié juste avant tient toujours.
  */
 function cleanText(text: string): string {
   return (
     text
       // biome-ignore lint/suspicious/noControlCharactersInRegex: les remplacer est le but.
       .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "�")
+      .replace(INVISIBLE_FORMAT, "")
       .toWellFormed()
   );
 }

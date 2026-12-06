@@ -521,6 +521,16 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   caractères de contrôle et d'espacement deviennent toujours une espace. La documentation
   (`docs/web-research.md`) et le commentaire du code ne présentent plus `?` comme une syntaxe de
   SearXNG : il ne le lit plus depuis 2022, et le retrait de `?` reste, sans coût.
+- **Lecture des PDF : suites de la revue de la PR 58** (#111).
+  - **Caractères invisibles retirés.** Le texte d'un PDF perd ses caractères de format invisibles
+    (étiquettes, marques, forçages et isolats de direction, espaces de largeur nulle). Le trait
+    d'union conditionnel et les liants (ZWJ, ZWNJ) restent. Le nom d'un fichier lu dans OneDrive ou
+    SharePoint en est nettoyé de même.
+  - **Pas de relance sur un refus.** Un refus de lecture n'est plus relancé comme une panne
+    passagère : un PDF refusé nommé « timeout.pdf » était téléchargé et lu trois fois.
+  - **Pas de PDF sans personne.** `read_file` ne lit plus de PDF sans la personne pour qui il lit.
+  - **Commentaire corrigé.** L'en-tête de `pdf-text.ts` ne dit plus qu'une faille de pdf.js donne
+    au pire un déni de service.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

@@ -505,6 +505,13 @@ export type McpCallResult = {
    */
   actionNotAllowed?: true;
   /**
+   * Escouade (#111) : un refus que le même appel recevrait encore une seconde plus tard, jamais
+   * relancé comme une panne passagère (`../transient`). Son texte peut porter ce qu'un tiers a écrit,
+   * comme le nom d'un fichier (« timeout.pdf »), que la lecture des mots de `transientAnswer`
+   * prendrait sinon pour une panne. Seul le transport Microsoft Graph le pose, sur un `isError`.
+   */
+  definitive?: true;
+  /**
    * Ce que l'appel a touché, par identifiants : messages, brouillon, événement, fichiers,
    * destinataires. Jamais un sujet, un corps ou un texte de recherche. Le registre d'audit le garde
    * à la place du résultat, qu'il ne garde pas. Seul le transport Microsoft Graph le remplit.

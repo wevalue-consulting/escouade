@@ -203,6 +203,13 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   PDF est neutralisée. Les notes ajoutées par Escouade (pages non lues, texte coupé) sont hors de
   l'enveloppe. Le nom du fichier, hors de l'enveloppe lui aussi, est ramené à une ligne sans caractère
   de contrôle : il vient du navigateur de la personne qui a joint le PDF.
+- **Caractères invisibles** (#111). Le texte d'un PDF perd ses caractères de format invisibles
+  (`\p{Cf}`) : étiquettes (U+E0000 à U+E007F), qui écrivent une consigne qu'aucun écran ne montre,
+  marques, forçages et isolats de direction, qui font lire autre chose que ce qu'une personne voit,
+  espaces de largeur nulle. pdf.js écarte déjà un glyphe qui ne dit que cela, mais pas un glyphe qui
+  en dit un à la suite d'une lettre, ce qu'une police piégée peut écrire. Restent le trait d'union
+  conditionnel et les liants (ZWJ, ZWNJ), dont certaines écritures ont besoin. Le nom d'un fichier,
+  joint ou lu dans OneDrive ou SharePoint, en est nettoyé de même.
 - **Stockage.** Le PDF est gardé tel quel dans la base, comme les images, et resservi en
   téléchargement (`Content-Disposition: attachment`), jamais affiché dans la page. Son texte n'est
   pas écrit en base : il est gardé en mémoire (32 millions de caractères et 1 024 PDF au plus, de
@@ -216,13 +223,19 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   par Graph au-delà de 8 Mo n'est pas téléchargé ; un téléchargement qui dépasse 8 Mo est coupé là,
   et un téléchargement qui n'aboutit pas devient un constat pour le modèle (« Escouade n'a pas lu… »). Le texte rendu tient
   dans un résultat d'outil (19 000 caractères) et passe, comme tout résultat de connecteur, dans
-  l'enveloppe des contenus non fiables.
+  l'enveloppe des contenus non fiables. Deux règles de plus depuis #111 :
+  - un refus de lecture (PDF chiffré, scanné, trop gros, fichier d'un type que le connecteur ne lit
+    pas…) n'est jamais relancé comme une panne passagère, quoi que dise le nom du fichier qu'il
+    porte : un PDF nommé « timeout.pdf » était téléchargé et lu trois fois ;
+  - `read_file` ne lit aucun PDF sans la personne pour qui il lit, celle dont la voie le reçoit : il
+    le refuse avant de le télécharger. Aucun chemin d'aujourd'hui ne l'omet ; le refus le garantit.
 
 Licences : unpdf (MIT), pdf.js (Apache-2.0), et deux décodeurs embarqués par pdf.js, JBIG2 (BSD-3,
 issu de PDFium) et OpenJPEG (BSD-2), toutes compatibles avec l'EUPL ; leurs textes sont livrés dans
 `node_modules/unpdf/dist/licenses`. Les tests et leurs PDF piégés, construits en clair par
 `server/tests/fixtures/pdf.ts` : `server/tests/pdf-text.test.ts`, `pdf-attachments.test.ts`,
-`pdf-attachments-routes.test.ts` et `microsoft-graph-pdf.test.ts`.
+`pdf-attachments-routes.test.ts`, `microsoft-graph-pdf.test.ts` et `relances-lecture.test.ts`. Les
+mutants des règles de #111 : `server/scripts/mutants-lecture-pdf.ts`.
 
 ## Grist
 

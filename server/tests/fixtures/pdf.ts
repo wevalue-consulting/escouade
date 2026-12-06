@@ -35,6 +35,18 @@ export type FixturePage =
    */
   | { kind: "odd-characters" }
   /**
+   * Des lettres que la police double de caractères de format invisibles (#111). pdf.js 6 laisse
+   * tomber un glyphe qui ne dit QUE des caractères de format (`isInvisibleFormatMark`), mais pas un
+   * glyphe qui en dit un à la suite d'une lettre : la table ToUnicode envoie A sur « p » suivi d'une
+   * étiquette (U+E0041), B sur « q » + U+202E (forçage de droite à gauche), C sur « r » + U+2066
+   * (isolat de gauche à droite), D sur « s » + U+200F (marque de droite à gauche), E sur « t » + le
+   * trait d'union conditionnel (U+00AD), F sur « u » + le liant sans chasse (ZWJ, U+200D), G sur
+   * « v » + l'antiliant (ZWNJ, U+200C), H sur « w » + U+E0001 (étiquette de langue), I sur « x » +
+   * U+2069 (fin d'isolat) et J sur « y » + U+061C (marque de lettre arabe). La ligne est
+   * « ABCDEFGHIJz ».
+   */
+  | { kind: "format-characters" }
+  /**
    * Du texte compressé (FlateDecode) : `repeat` fois la même ligne, qui se décompresse en bien plus
    * de caractères que le PDF ne pèse d'octets. Le PDF qui sert à éprouver le budget du tour.
    */
@@ -192,6 +204,25 @@ export function buildPdf(options: {
         dictionary: "",
         stream: Buffer.from(
           "BT /F2 11 Tf 56 780 Td (xAyBz) Tj ET\nBT /F3 11 Tf 56 766 Td (aAbBc) Tj ET",
+          "latin1",
+        ),
+      };
+    } else if (page.kind === "format-characters") {
+      const toFormat = add({
+        dictionary: "",
+        stream: Buffer.from(
+          "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Format def 1 begincodespacerange <00> <FF> endcodespacerange 10 beginbfchar <41> <0070DB40DC41> <42> <0071202E> <43> <00722066> <44> <0073200F> <45> <007400AD> <46> <0075200D> <47> <0076200C> <48> <0077DB40DC01> <49> <00782069> <4A> <0079061C> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end",
+          "latin1",
+        ),
+      });
+      const format = add({
+        dictionary: `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode ${toFormat} 0 R >>`,
+      });
+      resources = `/Font << /F1 ${font} 0 R /F4 ${format} 0 R >>`;
+      content = {
+        dictionary: "",
+        stream: Buffer.from(
+          "BT /F4 11 Tf 56 780 Td (ABCDEFGHIJz) Tj ET",
           "latin1",
         ),
       };
@@ -377,6 +408,8 @@ export const pdfFixtures = {
     }),
   /** Des demi-paires UTF-16 isolées et des caractères de contrôle, venus des polices du PDF. */
   oddCharacters: () => buildPdf({ pages: [{ kind: "odd-characters" }] }),
+  /** Une ligne semée de caractères de format invisibles, à garder ou à retirer (#111). */
+  formatCharacters: () => buildPdf({ pages: [{ kind: "format-characters" }] }),
   /**
    * Quelques kilo-octets qui donnent plus de 120 000 caractères : 10 000 fois la même ligne,
    * compressée. Le cas que le budget du tour doit compter en caractères, pas en octets.
@@ -416,6 +449,7 @@ if (import.meta.main) {
     "long.pdf": pdfFixtures.long(),
     "injection.pdf": pdfFixtures.injection(),
     "caracteres-isoles.pdf": pdfFixtures.oddCharacters(),
+    "caracteres-de-format.pdf": pdfFixtures.formatCharacters(),
     "amplifiant.pdf": pdfFixtures.amplifying(),
   };
   for (const [name, bytes] of Object.entries(cases)) {

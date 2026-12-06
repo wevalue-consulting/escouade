@@ -12,6 +12,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { MAX_PDF_BYTES } from "@openbot/shared/attachments";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
 import { callTool } from "../src/plugins/microsoft-graph";
+import { withReadRetries } from "../src/plugins/transient";
 import { pdfFixtures } from "./fixtures/pdf";
 import { type FakeFile, startFakeMicrosoft } from "./support/fake-microsoft";
 import { fillPdfLane } from "./support/pdf-lane";
@@ -53,12 +54,25 @@ const fake = startFakeMicrosoft({
         pdf("01PDFSANSFIN", "sans-fin.pdf", "", { size: 1024, endless: true }),
         // Le téléchargement commence, puis la connexion tombe.
         pdf("01PDFCOUPE", "coupe.pdf", "", { size: 1024, broken: true }),
+        // Un nom choisi par qui a déposé le fichier, qui dit « timeout » (#111).
+        pdf("01PDFTIMEOUT", "timeout.pdf", pdfFixtures.passwordProtected()),
+        // Un fichier que le connecteur ne lit pas, au nom qui dit « timeout » lui aussi.
+        pdf("01ZIPTIMEOUT", "timeout.zip", "PK", {
+          mimeType: "application/zip",
+        }),
+        // Un nom semé de caractères de format invisibles : une étiquette et un forçage de direction.
+        pdf("01PDFNOM", "note\u{E0041}\u202Esecrete.pdf", pdfFixtures.text()),
       ],
     },
   },
 });
 
-const alice = { url: fake.graphUrl, token: fake.issueAccessToken("alice") };
+/** La personne pour qui on lit : sans elle, aucun PDF n'est lu (#111). */
+const alice = {
+  url: fake.graphUrl,
+  token: fake.issueAccessToken("alice"),
+  actorId: "alice-personne",
+};
 const read = (itemId: string) =>
   callTool(alice, "read_file", { driveId: DRIVE, itemId });
 
@@ -160,6 +174,75 @@ describe("read_file et les PDF", () => {
     } finally {
       fake.redirectDownloadsTo("127.0.0.1");
     }
+  });
+});
+
+describe("les suites de la revue de la PR 58 (#111)", () => {
+  test("un PDF refusé dont le nom dit « timeout » est téléchargé et lu une fois, pas trois", async () => {
+    // `withReadRetries`, comme `plugin-store/calls.ts` autour d'une lecture. Le refus est marqué
+    // définitif : son texte nomme le fichier, et ce nom n'est pas une panne.
+    const before = fake.downloads.length;
+    const result = await withReadRetries(
+      () =>
+        callTool(alice, "read_file", {
+          driveId: DRIVE,
+          itemId: "01PDFTIMEOUT",
+        }),
+      async () => {},
+    );
+    expect(result.isError).toBe(true);
+    expect(result.definitive).toBe(true);
+    expect(result.text).toContain("« timeout.pdf »");
+    expect(result.text).toContain("mot de passe");
+    expect(fake.downloads.length).toBe(before + 1);
+  });
+
+  test("un fichier qu'on ne lit pas, au nom qui dit « timeout » : son refus n'est demandé qu'une fois", async () => {
+    const asked = () =>
+      fake.requests.filter((request) => request.path.includes("01ZIPTIMEOUT"))
+        .length;
+    const before = asked();
+    const result = await withReadRetries(
+      () =>
+        callTool(alice, "read_file", {
+          driveId: DRIVE,
+          itemId: "01ZIPTIMEOUT",
+        }),
+      async () => {},
+    );
+    expect(result.isError).toBe(true);
+    expect(result.definitive).toBe(true);
+    expect(result.text).toStartWith("timeout.zip is a application/zip file");
+    expect(asked()).toBe(before + 1);
+  });
+
+  test("sans personne, un PDF n'est ni téléchargé ni lu", async () => {
+    const before = fake.downloads.length;
+    for (const sansPersonne of [
+      { url: fake.graphUrl, token: fake.issueAccessToken("alice") },
+      {
+        url: fake.graphUrl,
+        token: fake.issueAccessToken("alice"),
+        actorId: "",
+      },
+    ]) {
+      const result = await callTool(sansPersonne, "read_file", {
+        driveId: DRIVE,
+        itemId: "01PDFTEXT",
+      });
+      expect(result.isError).toBe(true);
+      expect(result.definitive).toBe(true);
+      expect(result.text).toBe(
+        "Escouade n'a pas lu « cahier.pdf » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.",
+      );
+    }
+    expect(fake.downloads.length).toBe(before);
+  });
+
+  test("le nom du fichier arrive au modèle sans ses caractères de format invisibles", async () => {
+    const result = await read("01PDFNOM");
+    expect(result.isError).toBe(false);
+    expect(result.text).toStartWith("notesecrete.pdf (PDF, 2 pages)\n\n");
   });
 });
 
