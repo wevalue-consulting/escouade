@@ -131,7 +131,8 @@ type Viewer = {
 
 type Run = {
   nonce: string;
-  phase: "echo" | "output";
+  /** Escouade (#302) : `ended` dès sa marque de fin. Plus rien ne s'ajoute alors à sa sortie. */
+  phase: "echo" | "output" | "ended";
   out: string;
   dropped: boolean;
   incomplete: boolean;
@@ -425,7 +426,19 @@ export function createLiveShell(options: LiveShellOptions) {
     const waiters = promptWaiters;
     promptWaiters = [];
     for (const wake of waiters) wake();
-    if (run && mark.nonce === run.nonce) run.finish(mark.status);
+    if (run && mark.nonce === run.nonce) {
+      /*
+       * Escouade (#302) : la sortie de la commande s'arrête à sa marque de fin, et pas un octet après.
+       * Bash écrit l'invite juste derrière la marque, et les deux arrivent souvent dans la même
+       * lecture du pty : presque toujours sous Linux, plus rarement sur un Mac chargé. `finish` ne
+       * rend la main à `execute` qu'une fois toute la lecture parcourue, et le texte qui suit la
+       * marque passait encore par `onText`. Le scanner retient une fin courte qui commence par un
+       * échappement, mais une invite plus longue (un dossier profond) sortait jusqu'à son dernier
+       * échappement : le dossier courant finissait la sortie de la commande.
+       */
+      run.phase = "ended";
+      run.finish(mark.status);
+    }
   }
 
   function onText(text: string) {

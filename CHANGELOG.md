@@ -797,6 +797,14 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     compte sans faux refus, et il demande `User.Read`, qu'il faudrait consentir de nouveau sur chaque
     annuaire. C'est désormais le seul connecteur par personne qui n'est pas vérifié, et un test le
     tient.
+- **Shell vivant : le dossier courant ne finit plus la sortie d'une commande** (#302). Bash écrit
+  son invite juste après la marque de fin d'une commande, et les deux arrivent souvent dans la même
+  lecture du terminal : presque toujours sous Linux, rarement sur un Mac chargé. Le texte qui suivait
+  la marque dans cette lecture entrait encore dans la sortie. Une invite courte restait cachée, mais
+  dans un dossier profond, le chemin du dossier s'ajoutait à la fin de ce que le collègue IA lisait :
+  sous Linux, une commande sur deux mesurée ainsi. La sortie s'arrête désormais à la marque, sans
+  délai ajouté. Un test place la marque et l'invite dans la même lecture, et le banc
+  `mutants-shell-vivant.ts` le tient.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
