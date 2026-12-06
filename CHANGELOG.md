@@ -1777,23 +1777,6 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **Le test du plafond de l'OCR échoue sur le nombre de PDF admis**, en une seconde, et non plus
     sur son délai de 5 s quand le plafond manque.
   - **L'en-tête de `transient.ts` dit tout ce qui est relancé**, comme le guide du RSSI depuis #389.
-- **Images : aucune ne se charge depuis le texte qu'affiche l'interface** (#387, relevé par la PR 384).
-  Une image écrite en Markdown ou en HTML dans le résultat d'un outil, une réponse, une conversation
-  de groupe, une carte, une interface générée, le compte rendu d'une responsabilité, ou sur la page
-  `/bot` la réponse et le raisonnement, faisait partir une requête du navigateur de la personne vers
-  son adresse, dès l'affichage et avec ce qu'elle porte : Streamdown admettait toute adresse d'image,
-  et l'application ne sert aucune politique de sécurité du contenu (CSP). Mesuré dans un vrai
-  Chromium. L'image s'affiche désormais en texte, « Image non affichée », avec son texte de
-  remplacement et son adresse, sans lien ; une `<source>` de `<picture>` est retirée. Une image vers
-  l'origine de l'application n'est pas gardée non plus : rien n'en écrit en Markdown. Les pièces
-  jointes, les captures et les têtes, qui ont leurs propres composants, ne changent pas.
-  - **Page `/bot`** (le chat du SDK de CopilotKit) : sa réponse et son raisonnement passent par le
-    rendu de l'application, celui d'une conversation, et non plus par celui du SDK. Celui-ci
-    chargeait les images d'un raisonnement même replié, et dessinait un diagramme Mermaid dont les
-    images partaient (revue de la PR 400). Un bloc `mermaid` s'y lit désormais en code, et une
-    formule en texte : ni Mermaid ni KaTeX, comme dans une conversation.
-  - Vérifié par `app/tests/images-exterieures-navigateur.test.tsx`, ajouté au job « navigateur
-    réel » de la CI, et par `app/tests/images-markdown.test.tsx`.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
