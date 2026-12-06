@@ -625,7 +625,41 @@ describe("the reviewer's safety classification", () => {
         safety: "payments",
         reason: "This submits a transfer.",
       }),
-    ).toMatchObject({ behaviour: "ask", source: "safety", kind: "payments" });
+    ).toMatchObject({
+      behaviour: "ask",
+      source: "safety",
+      kind: "payments",
+      closed: true,
+    });
+  });
+
+  test("Escouade (#177) : an allow saved from a payments card doesn't let a kind the keywords missed through, by default", async () => {
+    const reviewer = model({
+      verdict: "proceed",
+      preApproved: true,
+      safety: "payments",
+      reason: "This submits a transfer.",
+    });
+    const saved = {
+      ...base,
+      candidate: candidate({
+        toolRef: "mcp/bank/submit_form",
+        args: { form: "f1" },
+      }),
+      autoReview: true,
+      personal: [rule("allow", { toolRef: "*", kind: "payments" })],
+      model: reviewer,
+    };
+    expect(await decideAction(saved)).toMatchObject({
+      behaviour: "ask",
+      source: "safety",
+      kind: "payments",
+      closed: true,
+    });
+    // Opened by the admin, the same allow lets it through.
+    expect(
+      await decideAction({ ...saved, actionKinds: { payments: "open" } }),
+    ).toMatchObject({ behaviour: "allow", kind: "payments" });
   });
 
   test("hands off a kind the keywords missed, where the admin leaves that kind to the person", async () => {

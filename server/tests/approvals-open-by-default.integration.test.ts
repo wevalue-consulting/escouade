@@ -39,7 +39,7 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
  * Escouade (#177, spec 08 §3) : FERMÉES PAR DÉFAUT. Sans réglage de l'administrateur, supprimer,
  * envoyer, partager, publier, payer, changer un identifiant ou un paramètre de sécurité demandent à
  * chaque fois : la carte n'offre que « Autoriser une fois » et « Refuser », et le serveur refuse
- * « Pour cette conversation » et « Toujours ici ». Une règle « L'agent le fait lui-même » garde son
+ * « Pour cette conversation » et « Toujours ici ». Une règle « Vous laisser la main » garde son
  * effet. L'administrateur rouvre une catégorie (« Les membres choisissent ») : la personne peut alors
  * répondre Allow once, Allow for this conversation ou Always allow here, comme l'amont l'offrait par
  * défaut (il revenait sur son #998 pour éviter la fatigue des validations dans Slack).
@@ -677,7 +677,7 @@ describe("Escouade (#177) : sans réglage, chaque catégorie demande à chaque f
     });
   });
 
-  test("une règle personnelle « L'agent le fait lui-même » garde son effet", async () => {
+  test("une règle personnelle « Vous laisser la main » garde son effet", async () => {
     const owner = await person();
     await service.createRule(owner, {
       botId: "*",
@@ -695,7 +695,7 @@ describe("Escouade (#177) : sans réglage, chaque catégorie demande à chaque f
     expect(offersStandingRule(handed?.action ?? {})).toBeFalse();
   });
 
-  test("une règle d'équipe « L'agent le fait lui-même » garde son effet", async () => {
+  test("une règle d'équipe « Vous laisser la main » garde son effet", async () => {
     const owner = await person();
     const rule = await service.createTeamRule(admin, {
       botId: "*",
@@ -720,7 +720,7 @@ describe("Escouade (#177) : sans réglage, chaque catégorie demande à chaque f
 
   /*
    * Tranché par #177 : la même préséance vaut quand l'administrateur a choisi lui-même « Demander à
-   * chaque fois ». La règle « L'agent le fait lui-même » est plus stricte que « Demander », et un
+   * chaque fois ». La règle « Vous laisser la main » est plus stricte que « Demander », et un
    * réglage choisi ne doit pas se lire autrement que le même réglage par défaut. C'est le cas de
    * l'instance WeValue, qui règle ses catégories à l'écran (guide de l'administrateur).
    */

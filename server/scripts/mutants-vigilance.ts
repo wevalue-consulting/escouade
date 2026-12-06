@@ -8,7 +8,7 @@
  * gardée dans la carte d'une tâche, que la messagerie ne laisse autoriser qu'en entier (#171), et la
  * carte fermée d'un partage d'information privée (#174), refusé avant la carte quand elle ne le
  * montrerait pas en entier (#217). Enfin, les catégories d'actions sensibles fermées par défaut, et la
- * règle « L'agent le fait lui-même » qui passe avant ce « Demander » (#177, mutants 57 et suivants).
+ * règle « Vous laisser la main » qui passe avant ce « Demander » (#177, mutants 57 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -41,6 +41,7 @@ const SHARE_SUITE = "server/tests/partage-prive-ferme.integration.test.ts";
 const SHARE_UNIT_SUITE = "server/tests/proactive.test.ts";
 const TASK_APPS_SUITE = "server/tests/tasks-connected-apps.integration.test.ts";
 const CLOSED_KINDS_SUITE = "server/tests/defauts-fermes.test.ts";
+const POLICY_UNIT_SUITE = "server/tests/approvals-policy.test.ts";
 const KINDS_SUITE =
   "server/tests/approvals-open-by-default.integration.test.ts";
 
@@ -547,7 +548,7 @@ const MUTANTS: MutantDeVigilance[] = [
     suites: [CLOSED_KINDS_SUITE, KINDS_SUITE, WHAT_IF_SUITE],
   },
   {
-    name: "une règle « L'agent le fait lui-même » devient « Demander » sur une catégorie",
+    name: "une règle « Vous laisser la main » devient « Demander » sur une catégorie",
     group: "défaut",
     file: POLICY,
     from: '    if (closed?.behaviour === "ask" && handedOff) return handedOff;\n',
@@ -555,7 +556,7 @@ const MUTANTS: MutantDeVigilance[] = [
     suites: [CLOSED_KINDS_SUITE, KINDS_SUITE, WHAT_IF_SUITE],
   },
   {
-    name: "la règle « L'agent le fait lui-même » ne passe plus sous un « Demander » choisi par l'administrateur",
+    name: "la règle « Vous laisser la main » ne passe plus sous un « Demander » choisi par l'administrateur",
     group: "défaut",
     file: POLICY,
     from: '    if (closed?.behaviour === "ask" && handedOff) return handedOff;\n',
@@ -585,6 +586,15 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "        actionKinds?.[id] === undefined\n",
     to: "        false\n",
     suites: [WHAT_IF_SUITE],
+  },
+  // Revue de la PR 413 : la catégorie que seule la relecture automatique reconnaît.
+  {
+    name: "une catégorie que seule la relecture reconnaît s'ouvre par défaut",
+    group: "défaut",
+    file: POLICY,
+    from: "    const closed = closedKind(category, input.actionKinds);\n",
+    to: '    const closed = closedKind(category, {\n      [category]: "open",\n      ...input.actionKinds,\n    });\n',
+    suites: [POLICY_UNIT_SUITE],
   },
 ];
 

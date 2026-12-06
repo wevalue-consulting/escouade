@@ -840,7 +840,7 @@ n'est pas effacé : il reprend effet si vous rouvrez la catégorie. Prévenez le
 servent avant de passer une catégorie sur **Demander à chaque fois**, ou avant de déployer une
 version d'Escouade qui en fait le défaut.
 
-**Une règle « L'agent le fait lui-même ».** Une règle de l'équipe ou d'un agent qui laisse une
+**Une règle « Vous laisser la main ».** Une règle de l'équipe ou d'un agent qui laisse une
 action à l'agent garde son effet sur une action sensible : la carte ne propose pas de laisser faire
 le collègue IA, l'agent fait l'action lui-même. C'est vrai sous le défaut **et** quand vous avez
 choisi vous-même **Demander à chaque fois** : cette règle est plus stricte que « Demander », et un

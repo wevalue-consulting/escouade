@@ -929,7 +929,7 @@ const closedReason = (
  * (`DEFAULT_ACTION_KIND_POLICY`) : la carte est fermée, et le serveur refuse « Pour cette
  * conversation » et « Toujours ici » (`offersStandingRule`). Le défaut est lu ici, jamais écrit :
  * l'administrateur rouvre une catégorie à l'écran par « Les membres choisissent » (`open`). Spec 08,
- * §3. Une règle « L'agent le fait lui-même » passe avant ce « Demander » (`decideLayers`).
+ * §3. Une règle « Vous laisser la main » passe avant ce « Demander » (`decideLayers`).
  */
 export function closedKind(
   kind: ActionKind,
@@ -1140,7 +1140,7 @@ async function decideLayers(input: {
   if (safety) {
     const closed = closedKind(safety.id, input.actionKinds);
     /*
-     * Escouade (#177) : une règle « L'agent le fait lui-même », d'équipe ou personnelle, qui vise
+     * Escouade (#177) : une règle « Vous laisser la main », d'équipe ou personnelle, qui vise
      * l'action passe avant le « Demander à chaque fois » de sa catégorie, qu'il vienne du défaut ou
      * de l'administrateur : elle est plus stricte (`RANK`), et elle atteint toute catégorie
      * (`reachesKind`). Une règle qui autorise n'y change rien : elle reste sans effet sous

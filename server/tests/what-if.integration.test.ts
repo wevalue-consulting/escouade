@@ -633,7 +633,7 @@ describe("checking an action the admin set", () => {
     }
   });
 
-  test("Escouade (#177) : une règle « L'agent le fait lui-même » passe avant le « Demander à chaque fois » par défaut", async () => {
+  test("Escouade (#177) : une règle « Vous laisser la main » passe avant le « Demander à chaque fois » par défaut", async () => {
     const { app } = appFor({});
     await database
       .delete(approvalTeamSettings)

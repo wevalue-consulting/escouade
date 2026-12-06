@@ -16,7 +16,7 @@ import {
 /**
  * Escouade (#177, spec 08 §3) : sans réglage de l'administrateur, chaque catégorie d'actions
  * sensibles demande à chaque fois, et la carte n'offre que « Autoriser une fois » et « Refuser ».
- * Une règle « L'agent le fait lui-même », d'équipe ou personnelle, garde son effet, que « Demander »
+ * Une règle « Vous laisser la main », d'équipe ou personnelle, garde son effet, que « Demander »
  * vienne du défaut ou de l'administrateur. Une règle « Autoriser » n'atteint pas une catégorie
  * fermée, même venue de sa carte.
  *
@@ -141,7 +141,7 @@ describe("la décision sous le défaut", () => {
     ).toMatchObject({ behaviour: "ask", kind: "payments", closed: true });
   });
 
-  test("une règle personnelle « L'agent le fait lui-même » garde son effet", async () => {
+  test("une règle personnelle « Vous laisser la main » garde son effet", async () => {
     expect(
       await decideAction({
         ...base,
@@ -156,7 +156,7 @@ describe("la décision sous le défaut", () => {
     });
   });
 
-  test("une règle d'équipe « L'agent le fait lui-même » garde son effet", async () => {
+  test("une règle d'équipe « Vous laisser la main » garde son effet", async () => {
     expect(
       await decideAction({
         ...base,
@@ -203,7 +203,7 @@ describe("la décision sous le défaut", () => {
     ).toMatchObject({ behaviour: "ask", kind: "payments", closed: true });
   });
 
-  test("une règle « L'agent le fait lui-même » qui vise une autre action n'y change rien", async () => {
+  test("une règle « Vous laisser la main » qui vise une autre action n'y change rien", async () => {
     expect(
       await decideAction({
         ...base,

@@ -140,7 +140,7 @@ brouillon » reste une modification ordinaire.
 Le défaut est lu, jamais écrit (#177, spec 08) : une catégorie que l'administrateur a réglée garde
 son réglage. L'amont ouvrait les catégories par défaut, pour éviter la fatigue des validations dans
 Slack ; Escouade les ferme, comme le demandent le guide du RSSI et le guide d'usage de l'IA générative
-de la DINUM. Une règle « L'agent le fait lui-même », d'équipe ou de l'agent, qui vise l'action garde
+de la DINUM. Une règle « Vous laisser la main », d'équipe ou de l'agent, qui vise l'action garde
 son effet sous « Demander à chaque fois », par défaut comme choisi par l'administrateur : elle est
 plus stricte.
 

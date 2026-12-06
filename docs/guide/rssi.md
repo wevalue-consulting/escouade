@@ -86,8 +86,7 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
 - **Actions sensibles** : supprimer, envoyer, partager, publier, payer, modifier des identifiants ou
   des paramètres de sécurité demandent une validation à chaque fois. Sans réglage de
   l'administrateur, la carte n'offre que « Autoriser une fois » et « Refuser » : ni « Toujours ici »,
-  ni « Pour cette conversation », que le serveur refuse aussi. Une règle « L'agent le fait
-  lui-même » laisse l'action à la personne, plus strict encore. L'administrateur peut rouvrir une
+  ni « Pour cette conversation », que le serveur refuse aussi. Une règle « Vous laisser la main » laisse l'action à la personne, plus strict encore. L'administrateur peut rouvrir une
   catégorie (**Administration → Validations**, « Les membres choisissent ») : chaque membre peut
   alors l'autoriser pour une conversation ou toujours. Il peut aussi la laisser à la personne.
 - **Secrets** : stockés chiffrés, jamais renvoyés par l'API, jamais montrés au modèle. Le registre

@@ -268,7 +268,7 @@ fois** et **Refuser** : ni **Pour cette conversation**, ni **Toujours ici**. Vot
 peut rouvrir une catégorie (les envois, par exemple) : sa carte retrouve alors ses quatre choix. Un
 « Toujours ici » ou un « Pour cette conversation » que vous aviez donné pour une catégorie avant
 qu'elle ne demande à chaque fois ne s'applique plus ; il reprend effet si l'administrateur la
-rouvre. Une règle « L'agent le fait lui-même », la vôtre ou celle de l'équipe, garde son effet : le
+rouvre. Une règle « Vous laisser la main », la vôtre ou celle de l'équipe, garde son effet : le
 collègue IA vous laisse faire l'action vous-même.
 
 Ailleurs, et dans une catégorie rouverte, d'autres règles retirent les deux choix durables. Une
