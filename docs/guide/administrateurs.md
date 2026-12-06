@@ -973,7 +973,12 @@ l'hôte de `LASUITE_DOCS_URL`.
 propose de connecter son compte (ou **Connexions → Docs**). Elle passe par l'écran de son fournisseur
 d'identité. Elle doit s'être déjà connectée une fois à Docs lui-même : sinon, le collègue IA le lui
 dit. À chaque création, une carte dans la conversation d'Escouade lui montre ce qui sera créé : le
-titre, le contenu et, sous un document parent, l'identifiant de ce parent. Elle n'offre que
+titre, le contenu et, sous un document parent, l'identifiant de ce parent, son titre (« Parent
+title ») et qui le voit (« Parent access » : le nombre d'accès nommés, personnes ou équipes, et qui
+d'autre l'ouvre par son lien). Ce nombre compte des accès, pas des personnes distinctes : Docs compte
+ceux du parent et de ses ancêtres, et une personne nommée à deux niveaux y compte deux fois. Escouade lit ce parent avec le compte de la personne juste avant la
+carte. Un parent qui ne se lit pas (supprimé, sans accès) ou sous lequel elle ne peut pas créer est
+refusé avant la carte (`mcp.call_rejected`, `refusal: before_approval_read`). Elle n'offre que
 **Autoriser une fois** et **Refuser**. La carte coupe un texte au-delà de 2 000 caractères et masque ce
 qui ressemble à un mot de passe, une clé ou un jeton : au premier niveau, la personne relit le
 document dans Docs avant de le partager.
@@ -995,7 +1000,11 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
 
 - Le titre d'un document créé avec son contenu finit par `.md` : Docs nomme un document importé
   d'après son fichier.
-- La carte montre l'identifiant du document parent, pas encore son titre.
+- Le titre du parent et qui le voit sont lus juste avant la carte. Un parent renommé ou partagé
+  autrement pendant que la carte attend fait refuser la création au moment de la reprise : la
+  personne n'a pas validé ce parent-là. Le collègue IA peut la proposer de nouveau.
+- Le nombre d'accès est celui que Docs donne (`nb_accesses_ancestors`) : une équipe y compte pour
+  un, quel que soit son nombre de membres.
 - Une carte reçue dans Slack ou Teams (OpenTag) montre dix lignes de 300 caractères au plus. Une
   création qu'elle ne montrerait pas en entier n'y arrive pas en carte : un message renvoie la
   personne à Escouade, où elle décide. Ce que Slack et Teams font de la carte n'est pas vérifié (voir
