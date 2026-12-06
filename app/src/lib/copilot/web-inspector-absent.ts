@@ -15,6 +15,7 @@
  */
 export {};
 
+// Sans nom de produit : le texte peut atteindre la console, et les tests de nommage le lisent.
 throw new Error(
-  "L'inspecteur CopilotKit n'est pas livré avec Escouade : il chargerait des polices depuis Google Fonts.",
+  "Ce build ne livre pas l'inspecteur du SDK : il chargerait des polices depuis Google Fonts.",
 );
