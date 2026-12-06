@@ -13,6 +13,7 @@
  * à {@link purgeAnsweredQuestions}, et dans `decision-waits.ts`.
  */
 import { sql } from "drizzle-orm";
+import { GROUP_TURN_KIND } from "../channels/group";
 import { type Repeating, repeatAfterEach } from "../work/loop";
 import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
 import { purgeSettledResumes, RESUME_RETENTION_MS } from "./resume-sweep";
@@ -26,13 +27,25 @@ import { purgeSettledResumes, RESUME_RETENTION_MS } from "./resume-sweep";
 export const PERSON_QUESTION_RETENTION_MS = RESUME_RETENTION_MS;
 
 /**
- * Une question dont aucune réponse n'est restée en file, sous la même clé (l'identifiant de la
- * question, voir `respond` dans `questions.ts`).
+ * L'identifiant du message qu'une réponse donnée dans un groupe y écrit (`respond`, dans
+ * `questions.ts`) : `person-response:` suivi de l'identifiant de la question.
  */
-const NO_RESPONSE_LEFT = sql`not exists (
+const GROUP_ANSWER_PREFIX = "person-response:";
+
+/**
+ * Une question dont aucune réponse n'est restée, sous sa clé (l'identifiant de la question, voir
+ * `respond` dans `questions.ts`) : ni une `person.response`, ni, pour une question répondue dans un
+ * groupe, le message de groupe ou le tour de groupe que la réponse y a écrits (`submitGroupTurn`).
+ */
+const NO_ANSWER_LEFT = sql`not exists (
   select 1 from "work_items" as "reponse"
-  where "reponse"."kind" = 'person.response'
-    and "reponse"."key" = "work_items"."key"
+  where ("reponse"."kind" = 'person.response'
+      and "reponse"."key" = "work_items"."key")
+    or ("reponse"."kind" = ${GROUP_TURN_KIND}
+      and "reponse"."key" = ${GROUP_ANSWER_PREFIX}::text || "work_items"."key")
+) and not exists (
+  select 1 from "group_messages"
+  where "group_messages"."id" = ${GROUP_ANSWER_PREFIX}::text || "work_items"."key"
 )`;
 
 /**
@@ -64,9 +77,16 @@ const NO_RESPONSE_LEFT = sql`not exists (
  *   un tour de groupe ou un message reçu) l'est dans les minutes qui suivent, pas une semaine après
  *   la réponse ; mais rien ne l'interdit ;
  * - c'est pourquoi une question n'est retirée que si aucune réponse n'est restée sous sa clé
- *   ({@link NO_RESPONSE_LEFT}). Sans cette condition, la question reposée s'ouvrait, et sa réponse
- *   se heurtait à l'ancienne réponse (arrêtée, ou pas encore purgée) : `respond` close la question
- *   et n'écrit rien, et la réponse de la personne n'était jamais reprise.
+ *   ({@link NO_ANSWER_LEFT}). Sans cette condition, la question reposée s'ouvrait, et sa réponse
+ *   se heurtait à l'ancienne : `respond` close la question et n'écrit rien (`person.response`
+ *   arrêtée, ou pas encore purgée), ou `submitGroupTurn` refuse ou ne fait rien (le message de
+ *   groupe de la première réponse, gardé avec la conversation). La réponse de la personne n'était
+ *   jamais reprise. Une question répondue dans un groupe reste donc tant que sa conversation garde
+ *   ce message ;
+ * - une fois la question et sa réponse parties, la même question reposée par le même run reprend
+ *   aussi les identifiants tirés de sa clé : la ligne d'activité (`question:<clé>`), l'avis envoyé
+ *   (la clé), et le message de la réponse et sa remise (`person-response:<clé>`). Accepté pour la
+ *   même raison : un tour n'est rejoué sous son identifiant que dans les minutes qui suivent.
  *
  * `person.decision` (une carte du navigateur qui attend la personne) : JAMAIS PURGÉE.
  * - `lireChaineDeReprise` (`chaine-reprise.ts`) lit la carte, finie ou non, chaque fois qu'un run
@@ -90,7 +110,7 @@ export async function purgeAnsweredQuestions(
   const questions = await queue.purge({
     kind: "person.question",
     olderThanMs: PERSON_QUESTION_RETENTION_MS,
-    only: NO_RESPONSE_LEFT,
+    only: NO_ANSWER_LEFT,
   });
   return { responses, questions };
 }

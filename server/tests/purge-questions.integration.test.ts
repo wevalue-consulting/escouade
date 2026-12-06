@@ -11,8 +11,9 @@ import {
 } from "../src/approvals/purge";
 import { createApprovalQuestions } from "../src/approvals/questions";
 import { ApprovalRefusedError } from "../src/approvals/types";
+import { GROUP_TURN_KIND } from "../src/channels/group";
 import { createDatabase } from "../src/db/client";
-import { workItems } from "../src/db/schema";
+import { channels, groupMessages, users, workItems } from "../src/db/schema";
 import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
@@ -20,14 +21,15 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
  * Escouade (#397) : les questions posées à une personne, ses réponses et les cartes de décision
  * restaient en file pour toujours. Les questions et les réponses finies depuis plus de sept jours
  * partent ; ce qui se lit encore reste : la question qui attend, la réponse arrêtée (que l'état des
- * tâches lit), la question dont une réponse est restée sous sa clé, et toute carte de décision (dont
- * la chaîne se lit encore). Les dates sont posées par la base, qui est l'horloge de la purge.
+ * tâches lit), la question dont une réponse est restée sous sa clé (ou, dans un groupe, son message
+ * et son tour de groupe), et toute carte de décision (dont la chaîne se lit encore). Les dates sont posées par la base, qui est l'horloge de la purge.
  */
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const queue = createWorkQueue(database);
 const suite = randomUUID().slice(0, 8);
 const qui = `pq-personne-${suite}`;
 const cle = (nom: string) => `pq-${nom}-${suite}`;
+const canalDeGroupe = `pq-canal-groupe-${suite}`;
 
 const jours = PERSON_QUESTION_RETENTION_MS / (24 * 60 * 60_000);
 const ilYA = (nombre: number) => sql`now() - make_interval(days => ${nombre})`;
@@ -82,9 +84,13 @@ afterAll(async () => {
     .where(
       or(
         like(workItems.key, `pq-%-${suite}`),
+        like(workItems.key, `person-response:pq-%-${suite}`),
         like(workItems.key, `pq-fil-carte-${suite}:%`),
       ),
     );
+  // Le message de groupe part avec eux.
+  await database.delete(channels).where(eq(channels.id, canalDeGroupe));
+  await database.delete(users).where(eq(users.id, qui));
   await database.$client.end({ timeout: 5 });
 });
 
@@ -131,6 +137,33 @@ describe("les questions et les réponses finies quittent la file", () => {
       finishedAt: null,
       updatedAt: ancien,
     });
+    // Répondues dans un groupe : la réponse n'est pas une `person.response`, mais un tour de groupe
+    // et un message de groupe, sous `person-response:<clé>` (`submitGroupTurn`). Chacun suffit à
+    // garder la question.
+    await poser("person.question", "groupeTour", finie);
+    await database.insert(workItems).values({
+      kind: GROUP_TURN_KIND,
+      key: `person-response:${cle("groupeTour")}`,
+      payload: {},
+      attempts: 1,
+      createdAt: ancien,
+      finishedAt: ancien,
+      updatedAt: ancien,
+    });
+    await poser("person.question", "groupeMessage", finie);
+    await database
+      .insert(users)
+      .values({ id: qui, email: `${qui}@exemple.test` });
+    await database
+      .insert(channels)
+      .values({ id: canalDeGroupe, name: canalDeGroupe, description: "" });
+    await database.insert(groupMessages).values({
+      id: `person-response:${cle("groupeMessage")}`,
+      channelId: canalDeGroupe,
+      ownerUserId: qui,
+      text: "Mardi.",
+      createdAt: ancien,
+    });
 
     const retirees = await purgeAnsweredQuestions(queue);
     expect(retirees.questions).toBeGreaterThanOrEqual(2);
@@ -146,6 +179,8 @@ describe("les questions et les réponses finies quittent la file", () => {
         "person.response:reponseRecente",
         "person.question:recente",
         "person.question:ouverte",
+        "person.question:groupeTour",
+        "person.question:groupeMessage",
       ].sort(),
     );
   });
