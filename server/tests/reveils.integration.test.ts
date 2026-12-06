@@ -19,14 +19,14 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
 /**
  * Escouade (#385) : un réveil qui a tourné, contre une vraie PostgreSQL.
  *
- * `settle` écrit l'issue d'un réveil sur sa ligne. Il passait l'issue en paramètre typé `jsonb`, que
- * le pilote encode une seconde fois : `payload || "{…}"` faisait du `payload` un tableau, sans
- * `ownerUserId` à sa racine. Le réveil sortait alors de tout ce qui le cherche par sa personne : la
- * liste des suivis (Activité), et le compte du jour qui tient le plafond de `WAKE_UP_MAX_PER_DAY`.
- * Une personne dont les réveils tournaient pouvait en programmer sans fin.
+ * `settle` écrit l'issue d'un réveil sur sa ligne. Il passait l'issue en paramètre typé `jsonb`,
+ * que le pilote encode une seconde fois : `payload || "{…}"` faisait du `payload` un tableau, sans
+ * `ownerUserId` à sa racine. Le réveil sortait alors de tout ce qui le cherche par sa personne :
+ * la liste des suivis (Activité), et le compte du jour qui tient le plafond de
+ * `WAKE_UP_MAX_PER_DAY`. Une personne dont les réveils tournaient pouvait en programmer sans fin.
  *
- * Réel : la file, le magasin des réveils, la boucle qui les lance, la vue Activité. Simulé : le tour
- * du collègue IA et son canal.
+ * Réel : la file, le magasin des réveils, la boucle qui les lance, la vue Activité. Simulé : le
+ * tour du collègue IA et son canal.
  */
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const suite = randomUUID().slice(0, 8);
@@ -110,14 +110,15 @@ describe("un réveil qui a tourné", () => {
 
     // Le magasin le rend, fini, avec son issue.
     const liste = await reveils.list(personne, bot);
-    expect(liste.map(({ id, state, outcome }) => ({ id, state, outcome })))
-      .toEqual([
-        {
-          id: programme.id,
-          state: "done",
-          outcome: { status: "succeeded", at: expect.any(String) },
-        },
-      ]);
+    expect(
+      liste.map(({ id, state, outcome }) => ({ id, state, outcome })),
+    ).toEqual([
+      {
+        id: programme.id,
+        state: "done",
+        outcome: { status: "succeeded", at: expect.any(String) },
+      },
+    ]);
 
     // Et la vue Activité le montre parmi les suivis terminés, avec son issue.
     const { completed } = await createActivityStore(database).forBot(
@@ -135,7 +136,7 @@ describe("un réveil qui a tourné", () => {
 
   test(`compte dans le plafond du jour : pas plus de WAKE_UP_MAX_PER_DAY (${WAKE_UP_MAX_PER_DAY}), même s'ils ont tous tourné`, async () => {
     const dejaLances = (await reveils.list(personne, bot)).length;
-    // Un à la fois : chacun tourne avant le suivant, aucun n'attend, le plafond d'attente ne joue pas.
+    // Un à la fois : chacun tourne avant le suivant, et le plafond d'attente ne joue pas.
     for (let fait = dejaLances; fait < WAKE_UP_MAX_PER_DAY; fait += 1) {
       const programme = await programmer();
       expect((await boucle.sweep()).ran).toEqual([programme.id]);

@@ -16,6 +16,7 @@ import type { Database } from "../db/client";
 import { channelThreads, responsibilityRuns, routineRuns } from "../db/schema";
 import type { DeliveryScope } from "../delivery/types";
 import type { ResponsibilityStore } from "../responsibilities/types";
+import { type Repeating, repeatAfterEach } from "../work/loop";
 import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
 import type { ApprovalResumeDependencies, ApprovalService } from "./service";
 import { ApprovalNotFoundError } from "./types";
@@ -29,6 +30,23 @@ import { ApprovalNotFoundError } from "./types";
  * REQUEST_STILL_THERE}.
  */
 export const ORPHAN_RESUMES_PER_PASS = 50;
+
+/**
+ * Escouade (#385) : combien de reprises un processus fait tourner à la fois, chacune d'une
+ * personne différente. Une reprise attend la fin du tour repris, appel au modèle compris : avec
+ * une seule boucle, une reprise lente faisait attendre toutes les autres. Mesuré sur la boucle du
+ * serveur (une passe toutes les 2 s), contre PostgreSQL, avec un tour simulé :
+ * - derrière une reprise de 5 s, trois autres personnes étaient reprises au bout de 9, 11 et
+ *   13 s ; avec quatre voies, toutes au bout de 2 s ;
+ * - douze décisions prises ensemble, avec un tour instantané : la dernière au bout de 24 s, une
+ *   toutes les 2 s, alors qu'une reprise sans modèle coûte 4 ms ; avec quatre voies, 6 s.
+ *
+ * Quatre, une borne petite : autant de tours repris à la fois au plus, donc d'appels au modèle
+ * faits en arrière-plan, en plus de ceux des conversations ouvertes. Chaque voie garde l'ordre
+ * (la plus ancienne reprise due d'abord) et la borne des reprises sans demande. Voir
+ * {@link repeatApprovalResumes}.
+ */
+export const RESUME_LANES = 4;
 
 /**
  * Escouade (#375, revue de la PR 383) : une reprise dont la demande existe encore, lue sur la ligne
@@ -46,27 +64,27 @@ const REQUEST_STILL_THERE = sql`exists (
  * Escouade (#385) : combien de temps une reprise reste en file une fois finie, ou arrêtée à ses
  * cinq essais. Rien ne la purgeait : elles restaient en base pour toujours.
  *
- * LA PURGER NE PEUT RIEN REJOUER. La clé d'une reprise est l'identifiant de sa demande. Seules deux
- * écritures en mettent une en file (`approvals/store.ts`) : la décision d'une demande, et son
- * retrait, et chacune exige que la demande soit encore `pending`, sous verrou ou dans sa condition.
- * Rien ne remet une demande décidée à `pending`, et une demande neuve prend un identifiant neuf
- * (`randomUUID`) ; `open` rend la demande existante pour une même action. Une clé purgée ne revient
- * donc jamais en file, et la ligne finie n'a pas à rester pour bloquer un doublon.
+ * LA PURGER NE PEUT RIEN REJOUER. La clé d'une reprise est l'identifiant de sa demande. Seules
+ * deux écritures en mettent une en file (`approvals/store.ts`) : la décision d'une demande, et son
+ * retrait, et chacune exige que la demande soit encore `pending`, sous verrou ou dans sa
+ * condition. Rien ne remet une demande décidée à `pending`, et une demande neuve prend un
+ * identifiant neuf (`randomUUID`) ; `open` rend la demande existante pour une même action. Une clé
+ * purgée ne revient donc jamais en file : la ligne finie n'a pas à rester pour bloquer un doublon.
  *
  * Sept jours, comme les réveils : le temps de lire, sur une reprise arrêtée, la raison de son
- * dernier échec (`last_error`). Ce qui a été fait, décidé ou clos est au registre, qui a sa propre
- * durée de conservation.
+ * dernier échec (`last_error`). Ce qui a été fait, décidé ou clos est au registre, qui a sa
+ * propre durée de conservation.
  */
 export const RESUME_RETENTION_MS = 7 * 24 * 60 * 60_000;
 
-/** Escouade (#385) : retire les reprises finies, ou arrêtées, depuis plus de `RESUME_RETENTION_MS`. */
+/** Escouade (#385) : retire les reprises finies, ou arrêtées, depuis `RESUME_RETENTION_MS`. */
 export function purgeSettledResumes(
   queue: Pick<WorkQueue, "purge">,
 ): Promise<number> {
   return queue.purge({
     kind: "approval.resume",
     olderThanMs: RESUME_RETENTION_MS,
-    // Le plafond de la boucle (`claim`, sans `maxAttempts`) : une reprise à ce compte n'est plus prise.
+    // Le plafond de la boucle (`claim` sans `maxAttempts`) : à ce compte, plus aucune prise.
     maxAttempts: DEFAULT_MAX_ATTEMPTS,
   });
 }
@@ -140,19 +158,55 @@ export function createApprovalResumeTick(deps: {
     }
   };
 
+  /*
+   * Escouade (#385) : plusieurs voies jouent ce passage en même temps (`repeatApprovalResumes`),
+   * et jamais deux reprises d'une même personne à la fois dans ce processus. Ses reprises tournent
+   * dans ses conversations : deux à la fois se disputeraient un fil. Et le bail d'une reprise n'est
+   * pas renouvelé : une reprise plus longue que lui redeviendrait libre, et une autre voie la
+   * reprendrait pendant qu'elle tourne. La personne est notée dans la même prise que sa reprise,
+   * une prise à la fois, sans quoi deux voies prendraient ensemble deux reprises d'une personne.
+   */
+  const personnesEnCours = new Set<string>();
+  let prises: Promise<unknown> = Promise.resolve();
+  const uneApresLautre = <T>(prise: () => Promise<T>): Promise<T> => {
+    const tour = prises.then(prise, prise);
+    prises = tour.catch(() => undefined);
+    return tour;
+  };
+  /** Rien quand aucune reprise ne tourne : la prise reste celle d'avant, sans condition. */
+  const horsDesPersonnesEnCours = (): SQL | undefined =>
+    personnesEnCours.size === 0
+      ? undefined
+      : sql`coalesce("work_items"."payload" ->> 'ownerUserId', '') not in (${sql.join(
+          [...personnesEnCours].map((personne) => sql`${personne}`),
+          sql`, `,
+        )})`;
+
   /**
    * One decided approval off the queue. `orphan` when its request was gone and the item was closed,
    * which costs the pass nothing (Escouade, #375); `done` for anything else, including nothing due
    * and a failure, which is logged here. `only` narrows which item is taken.
    */
   const resumeOne = async (only?: SQL): Promise<"orphan" | "done"> => {
+    let personne: string | undefined;
     try {
-      const [item] = await approvalQueue.claim({
-        kind: "approval.resume",
-        owner: approvalOwner,
-        leaseMs: 15 * 60_000,
-        limit: 1,
-        ...(only ? { only } : {}),
+      const item = await uneApresLautre(async () => {
+        const ailleurs = horsDesPersonnesEnCours();
+        const condition =
+          only && ailleurs ? and(only, ailleurs) : (only ?? ailleurs);
+        const [pris] = await approvalQueue.claim({
+          kind: "approval.resume",
+          owner: approvalOwner,
+          leaseMs: 15 * 60_000,
+          limit: 1,
+          ...(condition ? { only: condition } : {}),
+        });
+        const sienne = pris?.payload.ownerUserId;
+        if (typeof sienne === "string") {
+          personne = sienne;
+          personnesEnCours.add(sienne);
+        }
+        return pris;
       });
       if (!item) return "done";
       // Set once the item is understood, so its last failed try can still tell the Bot.
@@ -418,6 +472,9 @@ export function createApprovalResumeTick(deps: {
         }),
       );
       return "done";
+    } finally {
+      // Escouade (#385) : après `finish` ou `release`, jamais avant.
+      if (personne !== undefined) personnesEnCours.delete(personne);
     }
   };
 
@@ -431,5 +488,29 @@ export function createApprovalResumeTick(deps: {
     for (let orphans = 0; orphans < ORPHAN_RESUMES_PER_PASS; orphans += 1)
       if ((await resumeOne()) !== "orphan") return;
     await resumeOne(REQUEST_STILL_THERE);
+  };
+}
+
+/**
+ * Escouade (#385) : la boucle de reprise telle que le serveur la lance. `lanes` voies jouent le
+ * même passage, chacune à son rythme : une voie repasse `everyMs` après la fin de son passage, et
+ * une reprise lente n'arrête que sa voie. Le passage doit être un seul et même
+ * `createApprovalResumeTick`, partagé par les voies : c'est lui qui tient les personnes en cours.
+ */
+export function repeatApprovalResumes(
+  tick: () => Promise<void>,
+  options: {
+    lanes?: number;
+    everyMs?: number;
+    schedule?: Parameters<typeof repeatAfterEach>[2];
+  } = {},
+): Repeating {
+  const voies = Array.from({ length: options.lanes ?? RESUME_LANES }, () =>
+    repeatAfterEach(tick, options.everyMs ?? 2_000, options.schedule),
+  );
+  return {
+    stop: () => {
+      for (const voie of voies) voie.stop();
+    },
   };
 }

@@ -287,11 +287,11 @@ export function createWakeUpStore(
         .update(workItems)
         .set({
           /*
-           * Escouade (#385) : envoyé en texte, puis lu ici. Un paramètre typé `jsonb` est encodé une
-           * seconde fois par le pilote, en chaîne JSON, et `||` avec une chaîne fait du `payload` un
-           * tableau : le réveil n'avait plus `ownerUserId` à sa racine, et sortait de la liste des
-           * suivis comme du compte du jour (`WAKE_UP_MAX_PER_DAY`). Le même piège que `release`
-           * (`work/queue.ts`).
+           * Escouade (#385) : envoyé en texte, puis lu ici. Un paramètre typé `jsonb` est encodé
+           * une seconde fois par le pilote, en chaîne JSON, et `||` avec une chaîne fait du
+           * `payload` un tableau : le réveil n'avait plus `ownerUserId` à sa racine, et sortait de
+           * la liste des suivis comme du compte du jour (`WAKE_UP_MAX_PER_DAY`). Le même piège que
+           * `release` (`work/queue.ts`).
            */
           payload: sql`${workItems.payload} || ${JSON.stringify({ outcome })}::text::jsonb`,
           updatedAt: sql`now()`,

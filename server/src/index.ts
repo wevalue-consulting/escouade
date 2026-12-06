@@ -84,6 +84,7 @@ import { waitForReplyInTranscript } from "./approvals/reply-in-transcript";
 import {
   createApprovalResumeTick,
   purgeSettledResumes,
+  repeatApprovalResumes,
 } from "./approvals/resume-sweep";
 import { loadRuleVocabulary } from "./approvals/rule-vocabulary";
 import { createApprovalStore } from "./approvals/store";
@@ -2465,7 +2466,12 @@ const groupConversations = createGroupConversations({
     teamBots.listenForConsent(ownerUserId, agentId),
 });
 
-const approvalSweep = repeatAfterEach(
+/*
+ * Escouade (#385) : `RESUME_LANES` voies du même passage, chacune 2 secondes après la fin du
+ * sien. Une reprise lente n'arrête plus que sa voie, et deux reprises d'une même personne ne
+ * tournent jamais ensemble.
+ */
+const approvalSweep = repeatApprovalResumes(
   createApprovalResumeTick({
     approvalQueue,
     approvalOwner,
@@ -2491,33 +2497,28 @@ const approvalSweep = repeatAfterEach(
         ).messages,
     }),
   }),
-  2_000,
 );
 /*
  * Escouade (#385) : les reprises finies, ou arrêtées à leurs cinq essais, quittent la file après
- * sept jours (`purgeSettledResumes`). Une boucle à part, comme celle des réveils : une purge en échec
- * ne retarde aucune reprise. Chaque réplica purge ; c'est une suppression par âge, deux font comme une.
+ * sept jours (`purgeSettledResumes`). Une boucle à part, comme celle des réveils : une purge en
+ * échec ne retarde aucune reprise. Chaque réplica purge ; c'est une suppression par âge, deux font
+ * comme une.
  */
-const approvalResumeReaper = repeatAfterEach(
-  async () => {
-    try {
-      const purged = await purgeSettledResumes(approvalQueue);
-      if (purged > 0)
-        console.info(
-          JSON.stringify({ type: "approval-resumes-purged", purged }),
-        );
-    } catch (error) {
-      console.warn(
-        JSON.stringify({
-          type: "approval-resume-purge-error",
-          error: error instanceof Error ? error.message : String(error),
-          timestamp: new Date().toISOString(),
-        }),
-      );
-    }
-  },
-  60 * 60_000,
-);
+const approvalResumeReaper = repeatAfterEach(async () => {
+  try {
+    const purged = await purgeSettledResumes(approvalQueue);
+    if (purged > 0)
+      console.info(JSON.stringify({ type: "approval-resumes-purged", purged }));
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        type: "approval-resume-purge-error",
+        error: error instanceof Error ? error.message : String(error),
+        timestamp: new Date().toISOString(),
+      }),
+    );
+  }
+}, 60 * 60_000);
 const deliveryProviders = configuredDeliveryProviders(
   config.publicUrl ?? config.auth?.baseUrl ?? `http://localhost:${config.port}`,
 );

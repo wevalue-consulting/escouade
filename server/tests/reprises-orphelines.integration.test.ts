@@ -9,6 +9,7 @@ import {
   ORPHAN_RESUMES_PER_PASS,
   purgeSettledResumes,
   RESUME_RETENTION_MS,
+  repeatApprovalResumes,
 } from "../src/approvals/resume-sweep";
 import {
   type ApprovalService,
@@ -37,6 +38,9 @@ import { laisseEnFile } from "./support/reprises-en-file";
  * avec une ligne au registre qui ne cite rien de la demande, et le même passage prend la reprise
  * suivante, celle d'une autre personne. Une erreur passagère (base indisponible, délai dépassé) ne
  * clôt rien : la reprise est retentée, et la décision finit par être reprise.
+ *
+ * Et #385 : les reprises réglées sont purgées, et plusieurs voies reprennent à la fois les
+ * décisions de personnes différentes, jamais deux d'une même personne.
  */
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const suite = randomUUID().slice(0, 8);
@@ -48,11 +52,46 @@ const people: string[] = [];
 const demandes: string[] = [];
 /** Les demandes dont la conversation a été reprise, par l'identifiant du message de la reprise. */
 const reprises: string[] = [];
+/** Escouade (#385) : les tours repris que le test tient en cours, jusqu'à ce qu'il les lâche. */
+const retenues = new Map<string, Promise<void>>();
 
 const runner: TurnRunner = async (input) => {
-  reprises.push(input.continuation?.messageId ?? "");
+  const message = input.continuation?.messageId ?? "";
+  reprises.push(message);
+  await retenues.get(message);
   return { replyText: "" };
 };
+
+/** Le tour repris de cette demande ne finit que quand le test appelle la fonction rendue. */
+function retenir(demande: string) {
+  let lacher = () => {};
+  retenues.set(
+    `approval:${demande}`,
+    new Promise<void>((resolve) => {
+      lacher = resolve;
+    }),
+  );
+  return () => {
+    retenues.delete(`approval:${demande}`);
+    lacher();
+  };
+}
+
+/** Attend que la condition tienne, trois secondes au plus : avant le délai d'un test de bun. */
+async function jusqua(
+  quoi: string,
+  condition: () => Promise<boolean> | boolean,
+) {
+  const limite = Date.now() + 3_000;
+  while (!(await condition())) {
+    if (Date.now() > limite) throw new Error(`En 3 s, ${quoi} : non.`);
+    await Bun.sleep(10);
+  }
+}
+
+/** Combien de fois le tour de cette demande a été repris. */
+const prisesDe = (demande: string) =>
+  reprises.filter((message) => message === `approval:${demande}`).length;
 
 function passage(
   overrides: {
@@ -403,9 +442,9 @@ describe("une erreur passagère ne clôt pas la reprise", () => {
 });
 
 /*
- * Escouade (#385) : rien ne purgeait les reprises. Celles qui sont finies, et celles arrêtées à leurs
- * cinq essais, restaient en base pour toujours. Les dates sont posées par la base, qui est l'horloge
- * de la purge (`work/queue.ts`).
+ * Escouade (#385) : rien ne purgeait les reprises. Celles qui sont finies, et celles arrêtées à
+ * leurs cinq essais, restaient en base pour toujours. Les dates sont posées par la base, qui est
+ * l'horloge de la purge (`work/queue.ts`).
  */
 describe("les reprises réglées quittent la file", () => {
   test("finies ou arrêtées depuis plus de RESUME_RETENTION_MS ; ni les plus récentes, ni celles qui attendent, ni un autre genre", async () => {
@@ -455,5 +494,138 @@ describe("les reprises réglées quittent la file", () => {
         .map(cle)
         .sort(),
     );
+  });
+});
+
+/*
+ * Escouade (#385) : une seule boucle prenait une reprise à la fois, et attendait la fin de son
+ * tour, appel au modèle compris. Une reprise lente faisait attendre toutes les autres.
+ */
+describe("plusieurs reprises à la fois", () => {
+  test("une reprise lente ne fait pas attendre la décision d'une autre personne", async () => {
+    const alice = await personne("alice");
+    const lente = await decisionRefusee(alice);
+    const bruno = await personne("bruno");
+    const sienne = await decisionRefusee(bruno);
+    const jour = echeances();
+    await dueDepuis(lente, jour(0));
+    await dueDepuis(sienne, jour(1));
+    const lacher = retenir(lente);
+    // Les voies du serveur, au rythme près : 20 ms entre deux passes au lieu de 2 s.
+    const boucle = repeatApprovalResumes(passage(), { everyMs: 20 });
+    try {
+      // Le tour d'Alice, le plus ancien, est pris le premier, et ne finit pas.
+      await jusqua("le tour d'Alice est pris", () => prisesDe(lente) === 1);
+      // Bruno est repris pendant ce temps, par une autre voie.
+      await jusqua(
+        "la décision de Bruno est reprise pendant le tour d'Alice",
+        async () => (await store.get(bruno, sienne)).status === "completed",
+      );
+      expect((await store.get(alice, lente)).status).toBe("denied");
+      lacher();
+      await jusqua(
+        "la décision d'Alice est reprise une fois son tour fini",
+        async () => (await store.get(alice, lente)).status === "completed",
+      );
+      expect(prisesDe(lente)).toBe(1);
+    } finally {
+      lacher();
+      boucle.stop();
+    }
+  });
+
+  test("deux décisions d'une même personne ne sont jamais reprises ensemble, même quand le bail de la première a expiré", async () => {
+    const alice = await personne("alice");
+    const premiere = await decisionRefusee(alice);
+    const seconde = await decisionRefusee(alice);
+    const bruno = await personne("bruno");
+    const sienne = await decisionRefusee(bruno);
+    const jour = echeances();
+    await dueDepuis(premiere, jour(0));
+    await dueDepuis(seconde, jour(1));
+    await dueDepuis(sienne, jour(2));
+    const lacherPremiere = retenir(premiere);
+    const lacherSienne = retenir(sienne);
+    // Deux voies du même passage partent ensemble, comme au démarrage du serveur.
+    const unPassage = passage();
+    const voies = [unPassage(), unPassage()];
+    try {
+      await jusqua(
+        "les deux voies prennent la première d'Alice et celle de Bruno",
+        () => prisesDe(premiere) + prisesDe(sienne) === 2,
+      );
+      // La seconde décision d'Alice, pourtant due avant celle de Bruno, attend la première.
+      expect(prisesDe(seconde)).toBe(0);
+
+      // Le bail de la première expire pendant son tour (un tour plus long que lui) : une autre
+      // voie ne la reprend pas pour autant, ni la seconde.
+      await database
+        .update(workItems)
+        .set({ leaseUntil: sql`now() - interval '1 second'` })
+        .where(
+          and(
+            eq(workItems.kind, "approval.resume"),
+            eq(workItems.key, premiere),
+          ),
+        );
+      await unPassage();
+      expect([prisesDe(premiere), prisesDe(seconde)]).toEqual([1, 0]);
+
+      lacherPremiere();
+      lacherSienne();
+      await Promise.all(voies);
+      expect((await store.get(alice, premiere)).status).toBe("completed");
+      expect((await store.get(bruno, sienne)).status).toBe("completed");
+      // Sa première finie, la seconde d'Alice est reprise au passage suivant.
+      await unPassage();
+      expect((await store.get(alice, seconde)).status).toBe("completed");
+      expect([prisesDe(premiere), prisesDe(seconde)]).toEqual([1, 1]);
+    } finally {
+      lacherPremiere();
+      lacherSienne();
+      await Promise.allSettled(voies);
+    }
+  });
+
+  test("la borne des reprises sans demande atteinte, la prise d'une reprise vivante passe aussi les personnes en cours", async () => {
+    const alice = await personne("alice");
+    const premiere = await decisionRefusee(alice);
+    const seconde = await decisionRefusee(alice);
+    const bruno = await personne("bruno");
+    const sienne = await decisionRefusee(bruno);
+    const absente = `ro-supprimee-${suite}-${randomUUID().slice(0, 8)}`;
+    const orphelines = Array.from({ length: ORPHAN_RESUMES_PER_PASS }, () =>
+      randomUUID(),
+    );
+    const jour = echeances();
+    await database.insert(workItems).values(
+      orphelines.map((id, rang) => ({
+        kind: "approval.resume",
+        key: id,
+        payload: { ownerUserId: absente, approvalId: id },
+        runAt: new Date(jour(1).getTime() + rang),
+      })),
+    );
+    people.push(absente);
+    demandes.push(...orphelines);
+    await dueDepuis(premiere, jour(0));
+    await dueDepuis(seconde, jour(2));
+    await dueDepuis(sienne, jour(3));
+    const lacher = retenir(premiere);
+    const unPassage = passage();
+    const voie = unPassage();
+    try {
+      await jusqua("le tour d'Alice est pris", () => prisesDe(premiere) === 1);
+      // Une autre voie clôt la borne d'orphelines, puis prend la plus ancienne reprise vivante
+      // d'une personne qui n'est pas en cours : celle de Bruno, et non la seconde d'Alice.
+      await unPassage();
+      expect((await store.get(bruno, sienne)).status).toBe("completed");
+      expect(prisesDe(seconde)).toBe(0);
+    } finally {
+      lacher();
+      await voie;
+    }
+    await unPassage();
+    expect((await store.get(alice, seconde)).status).toBe("completed");
   });
 });
