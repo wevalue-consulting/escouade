@@ -157,6 +157,7 @@ const bruno = () => ({
 
 beforeEach(() => {
   fake.setSearchOpen(true);
+  fake.setIndexedSearch(false);
   fake.setContentByToken(true);
   fake.policyOn(null);
   fake.contentOn(null);
@@ -252,6 +253,68 @@ describe("lire, avec le jeton de la personne", () => {
       path: "/external_api/v1.0/items/",
       query: { title: "cadrage", ordering: "-updated_at" },
     });
+  });
+
+  test("avec un indexeur, la recherche se rabat sur le premier niveau et dit la vraie cause, pas de reconnecter (#355)", async () => {
+    fake.setIndexedSearch(true);
+    const before = fake.requests.length;
+    const result = await callTool(
+      alice(),
+      "search_files",
+      { query: "cadrage" },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain(
+      "This Drive instance runs its search through a search index that its external API cannot use",
+    );
+    expect(result.text).toContain("reconnecting Drive would not change this");
+    expect(result.text).not.toContain("did not accept this person's sign-in");
+    expect(result.text).not.toContain("they reconnect Drive");
+    expect(result.text).toContain("note-cadrage.md");
+    expect(result.text).not.toContain("planning-cadrage.csv");
+    // L'adresse de reconnexion silencieuse que Fichiers donne n'arrive pas au modèle.
+    expect(result.text).not.toContain("refresh_url");
+    expect(result.text).not.toContain("prompt=none");
+    expect(result.text).not.toContain("openid-connect");
+    // La recherche, refusée, puis la liste de premier niveau filtrée par nom.
+    expect(
+      fake.requests.slice(before).map(({ path, query, owner }) => ({
+        path,
+        query,
+        owner,
+      })),
+    ).toEqual([
+      {
+        path: "/external_api/v1.0/items/search/",
+        query: { title: "cadrage" },
+        owner: "alice",
+      },
+      {
+        path: "/external_api/v1.0/items/",
+        query: { title: "cadrage", ordering: "-updated_at" },
+        owner: "alice",
+      },
+    ]);
+  });
+
+  test("un jeton que Fichiers refuse : la recherche dit de reconnecter, sans se rabattre (#355)", async () => {
+    // Même avec un indexeur : le jeton est vérifié avant la recherche, et son refus est un vrai 401.
+    fake.setIndexedSearch(true);
+    const before = fake.requests.length;
+    const result = await callTool(
+      { url: fake.driveApiUrl, token: "jeton-inconnu", actorId: "alice" },
+      "search_files",
+      { query: "cadrage" },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Drive did not accept this person's sign-in. If they have never opened Drive, they must sign in to Drive once; otherwise they reconnect Drive on Connections.",
+    );
+    expect(fake.requests.slice(before).map(({ path }) => path)).toEqual([
+      "/external_api/v1.0/items/search/",
+    ]);
   });
 
   test("une recherche vide est refusée avant le réseau", async () => {

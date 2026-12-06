@@ -113,7 +113,8 @@ const MUTANTS: Mutant[] = [
   {
     name: "les adresses OAuth de La Suite ne viennent plus de la configuration",
     file: CATALOGUE,
-    from: 'if (auth.issuer === "lasuite") {',
+    // Escouade (#354) : depuis Fichiers (#76), Docs et Fichiers passent par la même branche.
+    from: 'if (auth.issuer === "lasuite" || auth.issuer === "lasuite-drive") {',
     to: "if (false) {",
     suite: CONFIG_SUITE,
   },
@@ -127,21 +128,22 @@ const MUTANTS: Mutant[] = [
   {
     name: "l'adresse de l'appelant passe avant celle de la configuration",
     file: CATALOGUE,
-    from: "      ? (laSuiteFor(environment)?.docsOrigin ?? null)\n      : (entry.host ?? instanceHost ?? null);",
-    to: "      ? (instanceHost ?? laSuiteFor(environment)?.docsOrigin ?? null)\n      : (entry.host ?? instanceHost ?? null);",
+    // Escouade (#354) : l'origine de la configuration passe par `laSuiteOriginOf` depuis #76.
+    from: "      ? laSuiteOriginOf(entry, environment)\n      : (entry.host ?? instanceHost ?? null);",
+    to: "      ? (instanceHost ?? laSuiteOriginOf(entry, environment))\n      : (entry.host ?? instanceHost ?? null);",
     suite: CONFIG_SUITE,
   },
   {
     name: "tout hôte est admis pour Docs",
     file: CATALOGUE,
-    from: "return laSuiteFor(environment)?.docsOrigin === host;",
-    to: "return true;",
+    from: "    return origin !== null && origin === host;",
+    to: "    return true;",
     suite: CONFIG_SUITE,
   },
   {
     name: "l'hôte de Docs s'ajoute comme un serveur MCP par une adresse saisie",
     file: CATALOGUE,
-    from: "        ? (laSuiteFor(environment)?.docsOrigin ?? null)\n        : entry.host;",
+    from: "        ? laSuiteOriginOf(entry, environment)\n        : entry.host;",
     to: "        ? null\n        : entry.host;",
     suite: CONFIG_SUITE,
   },

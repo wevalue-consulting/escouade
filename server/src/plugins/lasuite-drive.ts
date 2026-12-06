@@ -237,13 +237,11 @@ function linkText(title: string): string {
 const MAX_DRIVE_ERROR_CHARS = 20_000;
 
 /**
- * Le détail d'une réponse d'erreur de Fichiers, court. Drive v1.1.1 répond au format de
+ * Le détail du corps d'une réponse d'erreur de Fichiers, court. Drive v1.1.1 répond au format de
  * drf-standardized-errors (`{"type": …, "errors": [{"code", "detail", "attr"}]}`) ; le format de
  * Django REST framework que Docs garde (`{"detail": …}`, `{"champ": ["…"]}`) est lu aussi.
  */
-export async function driveErrorDetail(response: Response): Promise<string> {
-  const read = await jsonWithin(response, MAX_DRIVE_ERROR_CHARS);
-  const body = read.ok ? read.value : null;
+export function driveErrorDetail(body: unknown): string {
   if (body === null || typeof body !== "object") return "";
   const parts: string[] = [];
   const errors = (body as { errors?: unknown }).errors;
@@ -271,6 +269,25 @@ export async function driveErrorDetail(response: Response): Promise<string> {
   return parts.join("; ").slice(0, 300);
 }
 
+/**
+ * Escouade (#355) : le refus de la session du navigateur, pas celui du jeton. Avec un indexeur
+ * (`SEARCH_INDEXER_*`, `FEATURES_INDEXED_SEARCH` vrai par défaut), la recherche de Fichiers v1.2.0
+ * passe par `_indexed_search`, décoré par `refresh_oidc_access_token` de django-lasuite : il lit le
+ * jeton OIDC gardé dans la session du navigateur, qu'un appel par jeton n'a pas, et répond 401 par
+ * une `JsonResponse` qui porte ce texte (et une adresse de reconnexion silencieuse, qui n'est pas
+ * lue). Le jeton de la personne a été accepté avant : un jeton refusé reçoit un 401 au format de
+ * drf-standardized-errors, sans ce champ. Le texte est le même de django-lasuite 0.1.0 à 1.2.1.
+ */
+const BROWSER_SESSION_REFUSAL = "the authentication session has expired";
+
+function asksForBrowserSession(body: unknown): boolean {
+  return (
+    body !== null &&
+    typeof body === "object" &&
+    (body as { error?: unknown }).error === BROWSER_SESSION_REFUSAL
+  );
+}
+
 /** Ce que Fichiers dit d'une requête refusée, pour le modèle. */
 function refusalFor(status: number, said: string): string {
   // Le détail de Fichiers finit déjà souvent par un point : la phrase n'en met pas un second.
@@ -292,7 +309,13 @@ function refusalFor(status: number, said: string): string {
 
 type DriveAnswer =
   | { ok: true; body: unknown }
-  | { ok: false; message: string; status?: number };
+  | {
+      ok: false;
+      message: string;
+      status?: number;
+      /** Fichiers a voulu une session du navigateur, que l'API externe n'a pas (#355). */
+      browserSessionOnly?: true;
+    };
 
 /**
  * Une requête à l'API externe de Fichiers, avec le jeton de la personne, sur un chemin écrit ici.
@@ -368,10 +391,15 @@ async function drive(
     };
   }
   if (!response.ok) {
+    const read = await jsonWithin(response, MAX_DRIVE_ERROR_CHARS);
+    const said = read.ok ? read.value : null;
     return {
       ok: false,
       status: response.status,
-      message: refusalFor(response.status, await driveErrorDetail(response)),
+      message: refusalFor(response.status, driveErrorDetail(said)),
+      ...(asksForBrowserSession(said)
+        ? { browserSessionOnly: true as const }
+        : {}),
     };
   }
   const parsed = await jsonWithin(response, MAX_DRIVE_RESPONSE_CHARS);
@@ -752,20 +780,23 @@ export async function callTool(
     );
     if (found.ok) return listAnswer(environment, found.body, empty);
     /*
-     * L'action `search` n'est pas ouverte par défaut dans l'API externe de Fichiers (403). Sans elle,
-     * la liste de premier niveau filtrée par nom, et le modèle sait ce qu'il n'a pas vu.
+     * L'action `search` n'est pas ouverte par défaut dans l'API externe de Fichiers (403). Et avec
+     * un indexeur, Fichiers la refuse à tout appel par jeton (401, `asksForBrowserSession`, #355) :
+     * la reconnexion n'y changerait rien. Dans les deux cas, la liste de premier niveau filtrée par
+     * nom, qui ne passe pas par l'indexeur, et le modèle sait ce qu'il n'a pas vu, et pourquoi.
      */
-    if (found.status !== 403) return failure(found.message);
+    const note =
+      found.status === 403
+        ? "This Drive instance does not open its search to applications (the search action of EXTERNAL_API), so only top-level files and folders were searched by name. Use list_folder to look inside a folder."
+        : found.browserSessionOnly
+          ? "This Drive instance runs its search through a search index that its external API cannot use: Drive asked for a session of its own web pages, which applications do not have. The person's sign-in was accepted, and reconnecting Drive would not change this. So only top-level files and folders were searched by name. Use list_folder to look inside a folder."
+          : null;
+    if (!note) return failure(found.message);
     const top = await drive(connection, environment, "GET", "/items/", {
       query: { title: query, ordering: "-updated_at" },
     });
     if (!top.ok) return failure(top.message);
-    return listAnswer(
-      environment,
-      top.body,
-      empty,
-      "This Drive instance does not open its search to applications (the search action of EXTERNAL_API), so only top-level files and folders were searched by name. Use list_folder to look inside a folder.",
-    );
+    return listAnswer(environment, top.body, empty, note);
   }
 
   if (toolName === "list_files") {

@@ -19,6 +19,8 @@
  *   drf-standardized-errors (`{"type", "errors": [{"code", "detail", "attr"}]}`) ;
  * - une liste est paginée et ne montre que les éléments de premier niveau ; `?title=` filtre sans
  *   tenir compte de la casse ; `search` cherche dans toute l'arborescence, s'il est ouvert, sinon 403 ;
+ * - avec un indexeur (`setIndexedSearch`, Fichiers v1.2.0), `search` répond 401 à un jeton accepté,
+ *   comme le refus de session de django-lasuite (#355) ; les listes ne changent pas ;
  * - `retrieve` rend `type`, `mimetype`, `size`, `upload_state`, `url` (la route du fichier),
  *   `computed_link_reach`, `nb_accesses` et `abilities.children_create` ;
  * - créer un fichier (`POST /items/` ou `/items/{dossier}/children/`) demande `type: file`, un nom et
@@ -100,6 +102,8 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
   const tokenRequests: URLSearchParams[] = [];
   let minted = 0;
   let searchOpen = true;
+  /** Un indexeur branché chez Fichiers (`SEARCH_INDEXER_*`, `FEATURES_INDEXED_SEARCH` vrai). */
+  let indexedSearch = false;
   let contentByToken = true;
   /** Quand une adresse est posée, la policy rendue y mène, au lieu du stockage configuré. */
   let policyOrigin: string | null = null;
@@ -330,6 +334,30 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
       // GET /items/search/ : toute l'arborescence, si l'action est ouverte.
       if (request.method === "GET" && segments.join("/") === "items/search") {
         if (!searchOpen) return denied();
+        /*
+         * Avec un indexeur, Fichiers v1.2.0 cherche par `_indexed_search`, décoré par
+         * `refresh_oidc_access_token` de django-lasuite (0.1.0 à 1.2.1) : il veut le jeton OIDC
+         * gardé dans la session du navigateur. Un appel par jeton n'a pas de session : le
+         * décorateur répond 401, par une `JsonResponse` (pas au format de drf-standardized-errors),
+         * avec une adresse de reconnexion silencieuse, avant que l'indexeur soit interrogé. Le
+         * jeton, lui, a été accepté. Corps observé sur la pile d'essai de la PR 353.
+         */
+        if (indexedSearch) {
+          const refreshUrl = `${idpOrigin}/realms/lasuite/protocol/openid-connect/auth?response_type=code&client_id=drive&prompt=none&state=etat-de-test`;
+          return new Response(
+            JSON.stringify({
+              error: "the authentication session has expired",
+              refresh_url: refreshUrl,
+            }),
+            {
+              status: 401,
+              headers: {
+                "content-type": "application/json",
+                refresh_url: refreshUrl,
+              },
+            },
+          );
+        }
         const title = url.searchParams.get("title")?.toLowerCase() ?? "";
         return page(
           [...items.values()]
@@ -586,6 +614,9 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
     issueRefreshToken,
     setSearchOpen(open: boolean) {
       searchOpen = open;
+    },
+    setIndexedSearch(indexed: boolean) {
+      indexedSearch = indexed;
     },
     setContentByToken(open: boolean) {
       contentByToken = open;

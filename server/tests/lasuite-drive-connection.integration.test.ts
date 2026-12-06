@@ -31,7 +31,11 @@ import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model"
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
-import { demandesTranchees, reprisesEnFile } from "./support/reprises-en-file";
+import {
+  demandesRetirees,
+  demandesTranchees,
+  reprisesEnFile,
+} from "./support/reprises-en-file";
 
 /**
  * Escouade (#76) : Fichiers (Drive) de bout en bout dans le magasin de connecteurs, contre une vraie
@@ -347,6 +351,8 @@ afterAll(async () => {
    * (#327), avant que la suppression des personnes ne les emporte.
    */
   const tranchees = await demandesTranchees(database, people);
+  // Une demande retirée met aussi sa reprise en file, sans décision : ce fichier n'en a aucune (#355).
+  const retirees = await demandesRetirees(database, people);
   const enFile = await reprisesEnFile(database, tranchees);
   await database
     .delete(workItems)
@@ -364,6 +370,7 @@ afterAll(async () => {
   // La base voit les décisions que le fichier a prises, chacune a mis sa reprise en file (la
   // dernière vérification porte donc sur quelque chose), et aucune n'y reste.
   expect(tranchees).toEqual([...validees].sort());
+  expect(retirees).toEqual([]);
   expect(enFile).toEqual(tranchees);
   expect(laissees).toEqual([]);
   expect(fake.forbiddenRequests).toEqual([]);

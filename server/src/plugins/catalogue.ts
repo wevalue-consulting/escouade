@@ -1122,7 +1122,7 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
     shownWholeWhen: Object.freeze({ upload_file: "folderId" }),
     askerAccountOnly: true,
     docsUrl:
-      "https://github.com/suitenumerique/drive/blob/v1.1.1/docs/resource_server.md",
+      "https://github.com/suitenumerique/drive/blob/v1.2.0/docs/resource_server.md",
   },
   /*
    * Escouade : Grist, les tableaux de La Suite numérique, dans l'organisation Grist réservée à ce

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Database } from "../../src/db/client";
 import { approvalRequests, workItems } from "../../src/db/schema";
 
@@ -28,6 +28,38 @@ export async function demandesTranchees(
       and(
         inArray(approvalRequests.ownerUserId, people),
         isNotNull(approvalRequests.decision),
+      ),
+    );
+  return rows.map((row) => row.id).sort();
+}
+
+/**
+ * Escouade (#355) : les demandes de ces personnes retirées sans décision. Un retrait
+ * (`withdrawPending`, `approvals/store.ts`) ferme la demande (`decidedAt`, `status` « denied ») sans
+ * remplir `decision`, et met lui aussi une reprise en file, sous la même clé : {@link
+ * demandesTranchees} ne la voit pas. Une demande ne reçoit `decidedAt` sans `decision` que par un
+ * retrait.
+ *
+ * Les fichiers de Docs et de Fichiers n'en ont aucune, et leur `afterAll` le vérifie : leurs seules
+ * demandes sont des créations et des dépôts, toujours soumis (`alwaysAsk`, politique `safety`), et
+ * aucun retrait ne vise cette politique. Couper « Demander avant les modifications » ne retire que
+ * les demandes de la politique `default`, une règle « autoriser » que celles de `default` ou d'une
+ * règle personnelle (`approvals/service.ts`), et le retrait d'un sous-agent ne met rien en file
+ * (`resume: false`). Un fichier qui en viendrait à retirer une demande verrait donc ce contrôle
+ * rougir, et devrait relire et retirer aussi sa reprise.
+ */
+export async function demandesRetirees(
+  database: Database,
+  people: string[],
+): Promise<string[]> {
+  const rows = await database
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(
+      and(
+        inArray(approvalRequests.ownerUserId, people),
+        isNull(approvalRequests.decision),
+        isNotNull(approvalRequests.decidedAt),
       ),
     );
   return rows.map((row) => row.id).sort();

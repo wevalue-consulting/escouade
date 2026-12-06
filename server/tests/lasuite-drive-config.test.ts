@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { alwaysAsks, notShownWholeRefusal } from "../src/approvals/always-ask";
 import { decideAction } from "../src/approvals/policy";
 import {
@@ -241,6 +243,22 @@ describe("l'entrée Fichiers du catalogue", () => {
     expect(classifyTool(entry, "read_file", true)).toBe("read");
     // Un outil annoncé que la liste ne nomme pas est une écriture.
     expect(classifyTool(entry, "share_file", true)).toBe("write");
+  });
+
+  test("la documentation liée est celle de la version de Fichiers de la pile de test (#355)", () => {
+    // Le serveur de Fichiers que `docker/lasuite/` démarre, et sur lequel le connecteur est essayé.
+    const compose = readFileSync(
+      join(import.meta.dir, "..", "..", "docker", "lasuite", "compose.yaml"),
+      "utf8",
+    );
+    const versions = [
+      ...compose.matchAll(/image: lasuite\/drive-backend:(v[\d.]+)\s/g),
+    ].map((found) => found[1]);
+    expect(versions.length).toBeGreaterThan(0);
+    expect(new Set(versions).size).toBe(1);
+    expect(entry.docsUrl).toBe(
+      `https://github.com/suitenumerique/drive/blob/${versions[0]}/docs/resource_server.md`,
+    );
   });
 
   test("fermée sans configuration : rien n'est envoyé à Fichiers", () => {
