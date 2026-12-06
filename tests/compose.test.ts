@@ -659,6 +659,10 @@ test("gives the server container addresses, not the host's loopback", () => {
   const server = composeServices().server;
   const environment = server.environment ?? {};
 
+  // Escouade (#327) : `runComposeConfig` lit le fichier depuis un dossier de projet vide, où aucun
+  // `env_file` relatif n'existe. Les tests de télémétrie ne voient donc plus ce qu'un tel fichier
+  // ferait entrer : cette ligne porte désormais seule la garde contre une fuite par un `env_file`
+  // relatif, en fixant que le serveur n'en lit qu'un, `./.env`, facultatif.
   expect(server.env_file).toEqual([{ path: "./.env", required: false }]);
   expect(environment).toMatchObject({
     PORT: "3001",

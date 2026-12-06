@@ -1366,6 +1366,7 @@ d'un `.docx`, d'un `.odt` ou d'un `.xlsx` demanderait un lecteur de plus : un no
 fichiers venus de tiers, à isoler comme celui des PDF (voie de la personne, processus à part,
 limites de taille et de temps). Rien ne le demande encore. La question se rouvrira sur un besoin
 écrit ; d'ici là, la personne ouvre le document par son lien, ou l'enregistre en PDF.
+
 **Ce qu'il ne fait pas** : modifier, renommer, déplacer, partager ou supprimer un fichier ; ces outils
 n'existent pas. Chaque dépôt est soumis à la personne à chaque fois, quelles que soient ses règles ou
 celles de l'équipe. Au premier niveau, Fichiers crée le fichier en accès restreint : seule la personne
