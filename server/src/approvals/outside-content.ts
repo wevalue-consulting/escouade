@@ -6,7 +6,10 @@ import type { AuditInitiator } from "../audit";
 import {
   carriesUntrustedNotice,
   isMarkedUntrusted,
+  pageOrigin,
+  pageOriginLine,
   untrustedNotice,
+  WEB_PAGE,
 } from "../untrusted-content";
 import {
   type ApprovalCandidate,
@@ -279,6 +282,113 @@ export function hasReadOutsideContent(run: Run): boolean {
   return callsOf(messages).some(
     (call) => call.name === SUBAGENT_TOOL && call.result !== undefined,
   );
+}
+
+/**
+ * Les outils du poste dont le résultat est une page, enveloppée avec son origine
+ * (`withPageNotice`, `computer/gateway.ts`).
+ */
+const PAGE_TOOLS = new Set([
+  "computer_navigate",
+  "computer_read",
+  "computer_snapshot",
+]);
+
+/** Ce qui suit l'origine dans l'enveloppe d'une page : la liste des champs enveloppés. */
+const PAGE_FIELDS_LINE = /^ Untrusted fields: (?:all|[a-z]+(?:, [a-z]+)*)\.$/;
+
+/**
+ * Le message est-il, en entier, le résultat d'une page de cette origine : la réponse à un outil de
+ * page ({@link PAGE_TOOLS}), un objet dont le champ `untrusted` est l'enveloppe que le serveur écrit
+ * pour une page de l'origine, dont l'adresse est de cette origine, et où rien d'autre ne porte la
+ * phrase d'une enveloppe ni une phrase du serveur qui dit un contenu tiers.
+ *
+ * Le contenu d'une page est écrit par son site, ou par qui l'a piégée : une enveloppe glissée dans son
+ * texte, son titre ou un élément, qui nommerait l'origine de l'accord, reste hors du champ `untrusted`
+ * de l'objet, et la page compte alors comme un contenu tiers, quelle que soit son origine. Le texte
+ * brut est relu sans la seule enveloppe reconnue : une seconde clé `untrusted`, que `JSON.parse`
+ * laisserait gagner, y reste et compte aussi.
+ */
+function isPageOf(
+  message: Message,
+  toolNames: ReadonlyMap<string, string>,
+  origin: string,
+): boolean {
+  if (message.role !== "tool") return false;
+  const name = toolNames.get(message.toolCallId);
+  if (name === undefined || !PAGE_TOOLS.has(name)) return false;
+  const text = textOf(message);
+  const page = resultObject(text);
+  if (!page || Array.isArray(page)) return false;
+  const { untrusted, ...rest } = page;
+  if (typeof untrusted !== "string") return false;
+  if (pageOrigin(page.url) !== origin) return false;
+  const head = `${untrustedNotice(`${WEB_PAGE} content`)}${pageOriginLine(origin)}`;
+  if (
+    !untrusted.startsWith(head) ||
+    !PAGE_FIELDS_LINE.test(untrusted.slice(head.length))
+  )
+    return false;
+  const written = JSON.stringify(untrusted);
+  if (!text.includes(written)) return false;
+  return ![text.replace(written, ""), JSON.stringify(rest)].some(
+    (remainder) =>
+      carriesUntrustedNotice(remainder) ||
+      remainder.includes(OUTSIDE_CONTENT_INHERITED) ||
+      remainder.includes(GROUP_TRANSCRIPT),
+  );
+}
+
+/**
+ * La conversation contient-elle un contenu tiers autre que des pages d'une origine donnée (spec 13,
+ * §3, condition 8 ; issue #229) ?
+ *
+ * Le collègue IA ouvre la page du site avant d'y demander une connexion : la page du site ne doit pas,
+ * à elle seule, faire refuser l'accord. Tout le reste compte, comme pour {@link hasReadOutsideContent}
+ * : courriel et réponse d'un connecteur, fichier du poste et sortie de commande, fichier joint,
+ * réponse d'un sous-agent, héritage de la conversation qui l'a lancé, relais (`handoff`),
+ * transcription d'un groupe, événement d'une responsabilité, et page d'une autre origine (autre
+ * schéma, `http` compris, autre hôte, sous-domaine compris, autre port). Une page compte aussi quand
+ * son enveloppe ne nomme pas d'origine (lue avant #229, ou `about:blank`), et quand son contenu porte
+ * une enveloppe ({@link isPageOf}).
+ *
+ * `origin` est une origine exacte, telle que `new URL(…).origin` l'écrit (`https://site.fr`,
+ * `http://site.fr:8080`) ; une valeur qui n'en est pas une (barre oblique finale, chemin, majuscules,
+ * autre schéma, illisible) ne vaut pour aucune page, et la fonction répond alors
+ * comme {@link hasReadOutsideContent}. Trouver un contenu tiers à tort rend l'accord plus rare, jamais
+ * plus large.
+ *
+ * Elle ne change rien à {@link hasReadOutsideContent} ni à la règle des lectures web : elle est faite
+ * pour l'accord de la spec 13, qui s'en servira (issue #225).
+ */
+export function hasOutsideContentBesidesPagesOf(
+  run: Run,
+  origin: string,
+): boolean {
+  const allowed = pageOrigin(origin);
+  if (allowed === undefined || allowed !== origin)
+    return hasReadOutsideContent(run);
+  const messages = run.messages ?? [];
+  const toolNames = new Map<string, string>();
+  for (const message of messages)
+    if (message.role === "assistant")
+      for (const call of message.toolCalls ?? []) {
+        // Un même identifiant pour deux outils : ni l'un ni l'autre n'est une page.
+        const known = toolNames.get(call.id);
+        toolNames.set(
+          call.id,
+          known === undefined || known === call.function.name
+            ? call.function.name
+            : "",
+        );
+      }
+  // Les pages de l'origine retirées, la règle existante juge le reste, tel quel.
+  return hasReadOutsideContent({
+    messages: messages.filter(
+      (message) => !isPageOf(message, toolNames, allowed),
+    ),
+    initiator: run.initiator,
+  });
 }
 
 /**

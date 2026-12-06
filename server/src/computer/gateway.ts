@@ -41,7 +41,7 @@ import {
   type AuditStore,
   recordAuditEvent,
 } from "../audit";
-import { withUntrustedNotice } from "../untrusted-content";
+import { withPageNotice, withUntrustedNotice } from "../untrusted-content";
 import {
   ComputerStillStartingError,
   ComputerStoppedError,
@@ -592,7 +592,7 @@ export function createComputerGateway(
       ...run,
     });
     // Element names and values are whatever the page says they are, so they are marked too.
-    return withUntrustedNotice(result, "web page", SNAPSHOT_FIELDS);
+    return withPageNotice(result, SNAPSHOT_FIELDS);
   }
 
   /**
@@ -614,12 +614,8 @@ export function createComputerGateway(
 
   async function read(seat: ComputerSeat): Promise<ReadResult> {
     // Page text is outside content: marked here, once, so the headless tools and the browser's
-    // routes hand the model the same envelope. See untrusted-content.ts.
-    return withUntrustedNotice(
-      await get<ReadResult>(seat, "/read"),
-      "web page",
-      PAGE_FIELDS,
-    );
+    // routes hand the model the same envelope, naming the page's origin. See untrusted-content.ts.
+    return withPageNotice(await get<ReadResult>(seat, "/read"), PAGE_FIELDS);
   }
 
   /**
@@ -1383,7 +1379,7 @@ export function createComputerGateway(
             url,
             toolCallId,
           ),
-      ).then((result) => withUntrustedNotice(result, "web page", PAGE_FIELDS));
+      ).then((result) => withPageNotice(result, PAGE_FIELDS));
     },
 
     async click(

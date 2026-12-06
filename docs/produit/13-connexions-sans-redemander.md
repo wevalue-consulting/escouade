@@ -175,7 +175,10 @@ Dans les deux cas :
   (courriel, fichier, page web, sortie de commande, évènement d'une responsabilité), un fichier joint,
   la réponse d'un sous-agent, le travail transmis par un relais, la transcription d'un groupe.
 - L'enveloppe (`markUntrusted`, `server/src/untrusted-content.ts:63`) nomme sa source en clair
-  (« connector result », « PDF attachment »), mais pas l'origine d'une page web.
+  (« connector result », « PDF attachment »). Depuis #229 (issue 4a), l'enveloppe d'une page lue
+  sur l'ordinateur nomme aussi son origine exacte (`Page origin: https://site.fr.`, `withPageNotice`),
+  et `hasOutsideContentBesidesPagesOf` dit si la conversation contient un contenu extérieur autre
+  que des pages d'une origine donnée.
 - Sans messages, la règle répond « rien lu » (`outside-content.ts:265-266`, `run.messages ?? []`).
   Le précédent existe pour une navigation envoyée tout droit par le navigateur : il joint la
   conversation, et sans elle la règle répond « soumettre » (`directNavigationNeedsConversation`,
