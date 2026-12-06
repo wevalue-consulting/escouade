@@ -395,9 +395,10 @@ La comparaison est exacte, et aucun fournisseur n'est deviné. Si la réponse di
 `gpt-4o` dans la liste : `openai/gpt-4o` ne l'autorise pas, et `gpt-4o` n'autorise pas une réponse
 qui dit `openai/gpt-4o`. Le champ `provider` de l'usage n'est pas recollé au nom du modèle.
 
-Hors liste, si le flux n'en nomme aucun, ou si la réponse n'a pas de corps, le tour est compté hors
-liste dans Administration, Fournisseurs, section « Utilisation », et inscrit au registre
-(`model.refused`), la réponse déjà rendue. Un tour qui ne part pas du navigateur (tâche programmée,
+Hors liste, si le flux n'en nomme aucun, ou si la réponse, admise par le serveur, n'a pas de corps,
+le tour est compté hors liste dans Administration, Fournisseurs, section « Utilisation », et inscrit
+au registre (`model.refused`), la réponse déjà rendue. Une réponse que le serveur refuse (statut 400
+ou plus) n'a rien fait tourner : elle n'écrit rien. Un tour qui ne part pas du navigateur (tâche programmée,
 point de suivi, conversation de groupe, messagerie, par exemple) n'est pas comparé à la liste : seul
 un point de suivi laisse une ligne dans la section « Utilisation », au modèle inconnu. Liste activée,
 cette ligne est comptée hors liste, et le point de suivi est inscrit au registre (`model.refused`),

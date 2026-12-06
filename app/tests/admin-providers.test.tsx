@@ -320,6 +320,10 @@ test("the allowlist takes a remote Bot's model by the exact name its answer give
   const add = view.getByRole("button", { name: "Add" });
   await user.type(other, "gpt distant");
   expect((add as HTMLButtonElement).disabled).toBe(true);
+  // Comme MODEL_ALLOWLIST au démarrage : un nom qui finit par `/` ne nomme aucun modèle.
+  await user.clear(other);
+  await user.type(other, "openai/mistralai/");
+  expect((add as HTMLButtonElement).disabled).toBe(true);
   await user.clear(other);
   await user.type(other, "gpt-distant-nu");
   await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));

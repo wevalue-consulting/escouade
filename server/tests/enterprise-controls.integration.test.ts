@@ -94,6 +94,8 @@ const emptyRemoteBot = `ent-remote-empty-${suite}`;
 const refusedEmptyRemoteBot = `ent-remote-refused-${suite}`;
 /** Escouade (#308) : deux collègues IA distants pour les tours sans navigateur. */
 const headlessRemoteBot = `ent-remote-headless-${suite}`;
+/** Escouade (#308) : un flux dont la dernière ligne, celle du modèle, ne finit par aucun saut de ligne. */
+const tailRemoteBot = `ent-remote-tail-${suite}`;
 const checkInRemoteBot = `ent-remote-check-in-${suite}`;
 const REMOTE_BOTS = [
   remoteBot,
@@ -104,6 +106,7 @@ const REMOTE_BOTS = [
   refusedEmptyRemoteBot,
   headlessRemoteBot,
   checkInRemoteBot,
+  tailRemoteBot,
 ];
 const stopped: string[] = [];
 const provider: ComputerProvider = {
@@ -277,6 +280,10 @@ const REMOTE_STREAMS: [string, string][] = [
   [
     bareRemoteBot,
     'data: {"type":"RUN_STARTED"}\n\ndata: {"type":"TEXT_MESSAGE_CONTENT","delta":"Réponse du distant."}\n\ndata: {"type":"RUN_FINISHED","usage":[{"provider":"openai","model":"gpt-distant-nu","inputTokens":5,"outputTokens":3}]}\n\n',
+  ],
+  [
+    tailRemoteBot,
+    'data: {"type":"RUN_STARTED"}\n\ndata: {"type":"TEXT_MESSAGE_CONTENT","delta":"Réponse du distant."}\n\ndata: {"type":"RUN_FINISHED","usage":[{"model":"gpt-fin"}]}',
   ],
 ];
 
@@ -609,6 +616,73 @@ describe("models", () => {
         { allowed: true },
       ]);
       expect(await refusalsOf(bareRemoteBot)).toHaveLength(1);
+    } finally {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: true, models: ["openai/gpt-test"] },
+      });
+    }
+  });
+
+  /*
+   * Escouade (#308), revue de la PR 320 : l'autre sens. Une liste de noms nus n'autorise pas le même
+   * nom avec un fournisseur : ni le collègue IA intégré sur `openai/gpt-test`, ni le distant dont la
+   * réponse dit `openai/gpt-distant`. Les intégrés restent jugés comme avant.
+   */
+  test("a list of names without a provider allows no model that has one, built-in or remote", async () => {
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["gpt-test", "gpt-distant"] },
+    });
+    try {
+      const refused = await asMember.request(
+        `/api/copilotkit/agent/${bot}/run`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ threadId: "t", runId: "r-nus-integre" }),
+        },
+      );
+      expect(refused.status).toBe(403);
+      // Sans navigateur, l'admission fait sa propre comparaison : la même règle.
+      await expect(
+        headlessTurnRefusal({
+          ownerUserId: member.id,
+          agentId: bot,
+          threadId: `thread-${suite}`,
+        }),
+      ).resolves.toMatch(/isn't an allowed model/);
+
+      const avant = (await refusalsOf(remoteBot)).length;
+      expect((await runRemote(remoteBot, "r-nus-distant")).status).toBe(200);
+      expect(await until(() => usageOfRun("r-nus-distant"), 1)).toEqual([
+        { allowed: false },
+      ]);
+      const apres = await refusalsOf(remoteBot);
+      expect(apres).toHaveLength(avant + 1);
+      expect(apres).toContainEqual({
+        model: "openai/gpt-distant",
+        source: "observed",
+      });
+    } finally {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: true, models: ["openai/gpt-test"] },
+      });
+    }
+  });
+
+  /*
+   * Escouade (#308), revue de la PR 320 : la dernière ligne d'un flux qui finit sans saut de ligne
+   * est lue à la fin du flux. C'est ici celle qui donne le modèle.
+   */
+  test("the last line of a stream that ends without a newline is read too", async () => {
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["openai/gpt-test", "gpt-fin"] },
+    });
+    try {
+      expect((await runRemote(tailRemoteBot, "r-fin-1")).status).toBe(200);
+      expect(await until(() => usageOf(tailRemoteBot), 1)).toEqual([
+        { model: "gpt-fin", source: "observed", allowed: true },
+      ]);
+      expect(await refusalsOf(tailRemoteBot)).toEqual([]);
     } finally {
       await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
         value: { enabled: true, models: ["openai/gpt-test"] },

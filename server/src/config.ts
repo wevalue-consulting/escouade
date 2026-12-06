@@ -931,10 +931,10 @@ export function modelAllowlistFromEnvironment(environment: Environment): {
 } {
   const entries = commaSeparated(environment, "MODEL_ALLOWLIST");
   if (entries.length === 0) return {};
-  const malformed = entries.filter((entry) => {
-    const slash = entry.indexOf("/");
-    return slash === 0 || slash === entry.length - 1 || /\s/.test(entry);
-  });
+  // Escouade (#308) : la dernière barre compte aussi : `openai/mistralai/` ne nomme aucun modèle.
+  const malformed = entries.filter(
+    (entry) => entry.startsWith("/") || entry.endsWith("/") || /\s/.test(entry),
+  );
   if (malformed.length > 0) {
     throw new Error(
       `MODEL_ALLOWLIST lists ${malformed.map((entry) => `\`${entry}\``).join(", ")}, which is not a model name. Write each model as the Models screen lists it, such as openai/gpt-4.1, or a remote Bot's model exactly as its answer gives it, such as gpt-4o, separated by commas.`,

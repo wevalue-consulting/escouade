@@ -48,7 +48,15 @@ describe("MODEL_ALLOWLIST", () => {
   });
 
   test("une entrée qui n'est pas un nom de modèle refuse le démarrage", () => {
-    for (const entry of ["/gpt-4.1", "openai/", "openai/gpt 4.1", "gpt 4.1"]) {
+    // Revue de la PR 320 : `openai/mistralai/` et `openai//` finissent par `/` et démarraient.
+    for (const entry of [
+      "/gpt-4.1",
+      "openai/",
+      "openai/mistralai/",
+      "openai//",
+      "openai/gpt 4.1",
+      "gpt 4.1",
+    ]) {
       expect(() =>
         modelAllowlistFromEnvironment({
           MODEL_ALLOWLIST: `openai/gpt-4.1,${entry}`,
@@ -132,7 +140,14 @@ describe("le guide des administrateurs et le collègue IA distant", () => {
     expect(liste).toContain(
       "Le champ `provider` de l'usage n'est pas recollé au nom du modèle.",
     );
-    expect(liste).toContain("ou si la réponse n'a pas de corps");
+    // Revue de la PR 320 : seule une réponse admise compte ; un refus sans corps n'écrit rien.
+    expect(liste).not.toContain("ou si la réponse n'a pas de corps");
+    expect(liste).toContain(
+      "ou si la réponse, admise par le serveur, n'a pas de corps, le tour est compté hors liste",
+    );
+    expect(liste).toContain(
+      "Une réponse que le serveur refuse (statut 400 ou plus) n'a rien fait tourner : elle n'écrit rien.",
+    );
     expect(liste).toContain(
       "Liste activée, cette ligne est comptée hors liste, et le point de suivi est inscrit au registre (`model.refused`), hors de sa chaîne. Les autres tours sans navigateur ne laissent pas encore de ligne.",
     );

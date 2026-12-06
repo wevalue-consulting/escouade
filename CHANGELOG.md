@@ -924,8 +924,9 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     dialogue « Modèles autorisés » acceptent `gpt-4o`, tel que la réponse d'un distant le donne. Il
     n'autorise que ce nom : `openai/gpt-4o` et `gpt-4o` restent deux modèles, et aucun fournisseur
     n'est deviné. Une telle entrée est signalée au démarrage (`model-allowlist-without-provider`).
-    Une entrée qui commence ou finit par `/`, ou qui contient un espace, refuse toujours le
-    démarrage.
+    Une entrée qui commence ou finit par `/`, ou qui contient un espace, refuse le démarrage, et le
+    dialogue ne l'ajoute pas. Nouveau : `openai/mistralai/` ou `openai//`, qui démarraient jusqu'ici
+    sans autoriser aucun modèle, refusent aussi le démarrage.
   - **Lignes d'utilisation et registre.** Une réponse sans corps d'un distant, admise par le
     runtime, compte comme un flux qui ne nomme aucun modèle. Le point de suivi d'un distant compté
     hors liste est inscrit au registre (`model.refused`), hors de sa chaîne. Les autres tours sans

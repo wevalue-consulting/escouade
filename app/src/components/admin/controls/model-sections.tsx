@@ -383,9 +383,10 @@ export function ModelAllowlistSection() {
 /**
  * `provider/model`, the spelling the allowlist and the usage view share. Escouade (#308) : or a
  * remote Bot's model with no provider, exactly as its answer gives it (`gpt-4o`). The server compares
- * it as written: it is never offered, and no provider is guessed for it.
+ * it as written: it is never offered, and no provider is guessed for it. Like `MODEL_ALLOWLIST`
+ * (`server/src/config.ts`), it neither starts nor ends with `/`, and holds no space.
  */
-const MODEL_NAME = /^[^\s/]+(?:\/\S+)?$/;
+const MODEL_NAME = /^[^\s/]+(?:\/\S*[^\s/])?$/;
 
 /**
  * Pick the allowed models from what the provider or gateway lists, newest first, with the
