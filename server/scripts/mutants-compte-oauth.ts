@@ -438,6 +438,15 @@ const MUTANTS: Mutant[] = [
     suites: [ROUTE_SUITE, RECONNECT_SUITE],
   },
   {
+    // Arbitrage du pilote : pas de révocation Notion à la reconnexion tant que ce n'est pas vérifié.
+    name: "#354 : une reconnexion Notion révoque de nouveau l'ancien jeton, sans que ce soit vérifié",
+    group: "reconnexion",
+    file: CHECK,
+    from: '    case "unverified":\n      return { revoke: false, why: "reach_unverified" };',
+    to: '    case "unverified":\n      return { revoke: true };',
+    suites: [ROUTE_SUITE, RECONNECT_SUITE],
+  },
+  {
     name: "#354 : reconnecter Docs coupe Fichiers, connecté depuis la session de l'ancien jeton",
     group: "reconnexion",
     file: CHECK,

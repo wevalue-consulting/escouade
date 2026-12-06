@@ -1313,8 +1313,9 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
   suite », quand la révocation tentée a échoué ; `mcp.replaced_grant_kept`, « Laissé en place
   (voulu) », hors de cette vue, quand elle n'a pas été demandée par construction. Avec ProConnect,
   dont les jetons ne disent pas leur session, l'ancien jeton n'est jamais révoqué : une ligne
-  `mcp.replaced_grant_kept` par reconnexion, au registre complet (filtre « Type »), pas dans « Sans
-  suite » (voir le guide du RSSI).
+  `mcp.replaced_grant_kept` par reconnexion, pas dans « Sans suite ». Elle se lit dans la vue
+  « Tout » du registre (« Laissé en place (voulu) »), ou par l'API
+  `GET /api/admin/audit-events?eventType=mcp.replaced_grant_kept` (voir le guide du RSSI).
 - Chez Keycloak, révoquer le jeton Docs d'une personne fait aussi tomber ses autres connexions faites
   avec le même client depuis la même session SSO, Fichiers compris quand il utilise le même client
   `escouade` : retirer Docs peut obliger cette personne à reconnecter Fichiers (vérifié sur Keycloak
@@ -1480,12 +1481,15 @@ répond pas, retirer le connecteur pour N personnes peut prendre jusqu'à N × 1
 son jeton est effacé du coffre et reste valable chez Microsoft jusqu'à ce que la personne retire son
 consentement (« Mes applications »). Une personne ne peut pas encore se déconnecter elle-même.
 
-**Une reconnexion (#354).** Une fois le nouveau jeton rangé, Escouade révoque l'ancien chez Notion,
-de la même façon, sans que la personne attende. Un échec est inscrit au registre
-(`mcp.replaced_grant_left_live`, « Non abouti ») et ne change pas la nouvelle connexion. Que cette
-révocation ne retire pas aussi la nouvelle connexion est déduit de la façon dont le serveur
-d'autorisation de Notion se présente, pas vérifié contre le vrai Notion (voir le guide du RSSI).
-Microsoft 365 : rien ne part, comme au retrait.
+**Une reconnexion (#354).** Le nouveau jeton remplace l'ancien dans le coffre, mais Escouade ne
+révoque pas l'ancien chez Notion, par arbitrage du pilote. Que cette révocation ne retire pas aussi
+la nouvelle connexion est déduit de la façon dont le serveur d'autorisation de Notion se présente,
+pas vérifié contre le vrai Notion. Si c'était faux, chaque reconnexion couperait la connexion
+qu'elle vient de faire. Le registre l'écrit (`mcp.replaced_grant_kept`, `why: reach_unverified`,
+« Laissé en place (voulu) »), hors de la vue « Sans suite ». L'ancien jeton peut rester valable
+chez Notion jusqu'à son expiration : le retrait de la personne ou du connecteur révoque le jeton en
+service, pas forcément l'ancien (voir le guide du RSSI). Microsoft 365 : rien ne part, comme au
+retrait.
 
 L'ajout par adresse est refusé sur `graph.microsoft.com` et `mcp.notion.com` : ces deux connecteurs ne
 passent que par le compte de chaque personne, jamais par un jeton saisi pour tout le monde.

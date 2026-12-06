@@ -400,10 +400,11 @@ poser pour cela. Toute la lecture, poignée de main MCP comprise, tient en 15 se
 
 Flux sortants du serveur : `mcp.notion.com` seulement. Le serveur MCP (`/mcp`), l'enregistrement du
 client (`/register`) et le point de jetons (`/token`), qui sert aussi à révoquer le jeton d'une
-personne : celui d'un consentement refusé au compte d'une autre personne (#313), celui de chaque
-personne concernée quand un administrateur la retire d'Escouade ou retire le connecteur (#341), et
-l'ancien jeton d'une personne qui reconnecte Notion, une fois le nouveau rangé (#354 ; un échec va au
-registre, `mcp.replaced_grant_left_live`). La
+personne : celui d'un consentement refusé au compte d'une autre personne (#313), et celui de chaque
+personne concernée quand un administrateur la retire d'Escouade ou retire le connecteur (#341). Une
+reconnexion n'y envoie rien (#354, arbitrage du pilote) : que révoquer l'ancien jeton ne coupe pas
+la nouvelle connexion n'est pas vérifié contre le vrai Notion (`mcp.replaced_grant_kept`,
+`reach_unverified`). La
 description du serveur d'autorisation de Notion (`/.well-known/oauth-authorization-server`) publie
 cette adresse comme `revocation_endpoint`. La révocation est un `POST` du jeton, de son indice et de
 l'identifiant du client, sans `grant_type` ni secret, sans suivre de redirection ; seul un 200 compte.

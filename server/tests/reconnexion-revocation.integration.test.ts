@@ -27,7 +27,8 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
  * ne coupe pas la nouvelle connexion, avec la même règle que le retrait d'une personne : un échec est
  * inscrit au registre, rien n'est bloqué.
  *
- * - Notion : révoqué, à son point de jetons, avec l'identifiant du client.
+ * - Notion : JAMAIS, tant que ce n'est pas vérifié contre le vrai Notion (arbitrage du pilote) : la
+ *   ligne `mcp.replaced_grant_kept` le dit (`reach_unverified`).
  * - Google Drive : JAMAIS. Google retirerait tout l'accès du compte au projet, la nouvelle connexion
  *   comprise : aucune demande ne part, et la ligne de la connexion dit pourquoi (`same_grant`).
  * - Docs et Fichiers (Keycloak) : révoqué seulement quand les deux jetons viennent de deux sessions
@@ -258,8 +259,13 @@ async function sentDuring(run: () => Promise<unknown>): Promise<Sent[]> {
   return sent.slice(before);
 }
 
-describe("#354 : Notion, l'ancien jeton révoqué une fois le nouveau rangé", () => {
-  test("une reconnexion révoque l'ancien jeton, pas le nouveau, et le registre le dit", async () => {
+/*
+ * Arbitrage du pilote : que révoquer l'ancien jeton de Notion ne coupe pas la nouvelle connexion est
+ * déduit de `workers-oauth-provider`, pas vérifié contre le vrai Notion. Si c'était faux, chaque
+ * reconnexion couperait la connexion qu'elle vient de faire : le cas incertain ne révoque pas.
+ */
+describe("#354 : Notion, aucune révocation à la reconnexion tant que ce n'est pas vérifié", () => {
+  test("une reconnexion n'envoie rien chez Notion, et le registre dit l'ancien jeton laissé en place, voulu", async () => {
     const bruno = await person();
     // Une première connexion n'a rien à régler.
     expect(
@@ -269,50 +275,43 @@ describe("#354 : Notion, l'ancien jeton révoqué une fois le nouveau rangé", (
     expect(first).toMatchObject({ reconnected: false });
     expect(first).not.toHaveProperty("previousGrant");
 
-    answer = 200;
-    const requests = await sentDuring(() =>
-      connect("notion", bruno, "rt-notion-2"),
-    );
-
-    expect(requests).toEqual([
-      {
-        url: NOTION_REVOKE,
-        form: {
-          token: "rt-notion-1",
-          token_type_hint: "refresh_token",
-          client_id: NOTION_CLIENT.clientId,
-        },
-      },
-    ]);
+    expect(
+      await sentDuring(() => connect("notion", bruno, "rt-notion-2")),
+    ).toEqual([]);
     expect(await liveTokenOf(bruno, "notion")).toBe("rt-notion-2");
     const [again] = await rowsOf(bruno, "mcp.account_connected");
     expect(again).toMatchObject({
       reconnected: true,
-      previousGrant: "revocation_requested",
+      previousGrant: "reach_unverified",
     });
-    expect(await rowsOf(bruno, "mcp.replaced_grant_revoked")).toHaveLength(1);
+    expect(await rowsOf(bruno, "mcp.replaced_grant_kept")).toEqual([
+      expect.objectContaining({ why: "reach_unverified", server: "notion" }),
+    ]);
+    expect(await rowsOf(bruno, "mcp.replaced_grant_revoked")).toEqual([]);
     expect(await rowsOf(bruno, "mcp.replaced_grant_left_live")).toEqual([]);
     // Ni le jeton ni le client au registre.
     const trail = JSON.stringify([
       ...(await rowsOf(bruno, "mcp.account_connected")),
-      ...(await rowsOf(bruno, "mcp.replaced_grant_revoked")),
+      ...(await rowsOf(bruno, "mcp.replaced_grant_kept")),
     ]);
     expect(trail).not.toContain("rt-notion");
     expect(trail).not.toContain(NOTION_CLIENT.clientId);
   });
 
   test("une révocation refusée est inscrite, et la nouvelle connexion tient", async () => {
+    // Docs, depuis deux sessions distinctes : le seul connecteur qu'une reconnexion révoque.
     const carla = await person();
-    await connect("notion", carla, "rt-carla-1");
+    const nouveau = keycloakToken("session-carla-2", "2");
+    await connect("lasuite-docs", carla, keycloakToken("session-carla-1", "1"));
     answer = 503;
     try {
-      await connect("notion", carla, "rt-carla-2");
+      await connect("lasuite-docs", carla, nouveau);
     } finally {
       answer = 200;
     }
-    expect(await liveTokenOf(carla, "notion")).toBe("rt-carla-2");
+    expect(await liveTokenOf(carla, "lasuite-docs")).toBe(nouveau);
     expect(await rowsOf(carla, "mcp.replaced_grant_left_live")).toEqual([
-      expect.objectContaining({ why: "status_503", server: "notion" }),
+      expect.objectContaining({ why: "status_503", server: "lasuite-docs" }),
     ]);
     expect(await rowsOf(carla, "mcp.replaced_grant_revoked")).toEqual([]);
   });
@@ -391,6 +390,17 @@ describe("#354 : Docs, révoqué seulement depuis une autre session SSO", () => 
     ]);
     expect(await liveTokenOf(gina, "lasuite-docs")).toBe(now);
     expect(await rowsOf(gina, "mcp.replaced_grant_revoked")).toHaveLength(1);
+    const [row] = await rowsOf(gina, "mcp.account_connected");
+    expect(row).toMatchObject({ previousGrant: "revocation_requested" });
+    // Ni le jeton ni le client au registre.
+    const trail = JSON.stringify([
+      ...(await rowsOf(gina, "mcp.account_connected")),
+      ...(await rowsOf(gina, "mcp.replaced_grant_revoked")),
+    ]);
+    expect(trail).not.toContain(before);
+    expect(trail).not.toContain(now);
+    expect(trail).not.toContain(CLIENT.clientId);
+    expect(trail).not.toContain(CLIENT.clientSecret);
   });
 
   test("la même session : aucune révocation, elle ferait tomber le nouveau jeton", async () => {
@@ -519,14 +529,14 @@ describe("#354, arbitrage du pilote : « Sans suite » ne montre que ce qui est 
     expect(await inView(noe, "lasuite-docs")).toEqual([]);
 
     const olga = await person();
-    await connect("notion", olga, "rt-olga-1");
+    await connect("lasuite-docs", olga, keycloakToken("session-olga-1", "1"));
     answer = 503;
     try {
-      await connect("notion", olga, "rt-olga-2");
+      await connect("lasuite-docs", olga, keycloakToken("session-olga-2", "2"));
     } finally {
       answer = 200;
     }
-    expect(await inView(olga, "notion")).toEqual([
+    expect(await inView(olga, "lasuite-docs")).toEqual([
       "mcp.replaced_grant_left_live",
     ]);
   });

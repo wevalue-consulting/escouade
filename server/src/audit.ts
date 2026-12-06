@@ -287,8 +287,9 @@ export const auditEventTypes = [
    * Escouade (#354) : à une reconnexion, l'ancien jeton de rafraîchissement, que le nouveau a
    * remplacé dans le coffre, révoqué chez le fournisseur sans être attendu, en parallèle de la
    * redirection : il a répondu 200 (RFC 7009). Seulement quand le révoquer ne coupe pas la nouvelle
-   * connexion (`replacedGrantFate`) : jamais chez Google, et chez Keycloak seulement quand les deux
-   * jetons viennent de deux sessions SSO distinctes. Payload `actor`, `server`. Jamais le jeton.
+   * connexion (`replacedGrantFate`) : jamais chez Google, ni chez Notion tant que la portée de sa
+   * révocation n'est pas vérifiée, et chez Keycloak seulement quand les deux jetons viennent de deux
+   * sessions SSO distinctes. Payload `actor`, `server`. Jamais le jeton.
    */
   "mcp.replaced_grant_revoked",
   /*
@@ -304,8 +305,10 @@ export const auditEventTypes = [
    * CONSTRUCTION : la révocation n'est pas demandée parce qu'elle pourrait couper une connexion que
    * la personne n'a pas retirée. `why` : `shared_session` (Docs ou Fichiers, l'autre connexion de la
    * personne vient de la session de l'ancien jeton), `session_unknown` (un jeton qui ne dit pas sa
-   * session, comme tous ceux de ProConnect), `reach_unknown` (un connecteur dont la portée d'une
-   * révocation n'est pas connue). Écrit au registre, mais ni « Non abouti » ni dans « Sans suite » :
+   * session, comme tous ceux de ProConnect), `reach_unverified` (Notion : que révoquer l'ancien jeton
+   * ne coupe pas la nouvelle connexion est déduit, pas vérifié), `reach_unknown` (un connecteur dont
+   * la portée d'une révocation n'est pas connue). Écrit au registre, mais ni « Non abouti » ni dans
+   * « Sans suite » :
    * rien à traiter, et ProConnect en écrirait une à chaque reconnexion de Docs. Quand l'ancien jeton
    * suit la nouvelle connexion (`same_grant`, `same_session`, `same_token`), ou qu'il n'y a pas de
    * point de révocation (`no_revocation_url`), seule la ligne `mcp.account_connected` le dit

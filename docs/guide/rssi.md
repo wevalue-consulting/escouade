@@ -198,10 +198,14 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   personne : un échec est inscrit au registre, rien n'est bloqué. Mais **seulement quand cette
   révocation ne coupe pas une connexion que la personne n'a pas retirée**, et la portée d'une
   révocation change d'un fournisseur à l'autre :
-  - **Notion** : révoqué. Le point de révocation de Notion est son point de jetons, comme dans la
-    bibliothèque `workers-oauth-provider` de Cloudflare, où révoquer un jeton de rafraîchissement
-    retire son seul accord, et où une nouvelle autorisation retire déjà, par défaut, les accords
-    précédents du même client. Déduit de cette bibliothèque, non vérifié contre le vrai Notion.
+  - **Notion** : pas révoqué, tant que ce n'est pas vérifié (`reach_unverified`, arbitrage du
+    pilote). Le point de révocation de Notion est son point de jetons, comme dans la bibliothèque
+    `workers-oauth-provider` de Cloudflare, où révoquer un jeton de rafraîchissement retire son seul
+    accord. La nouvelle connexion ne tomberait donc pas avec l'ancien jeton, mais c'est déduit de
+    cette bibliothèque, pas vérifié contre le vrai Notion. Si c'était faux, chaque reconnexion
+    couperait la connexion qu'elle vient de faire : le cas incertain ne révoque pas. Le retrait
+    d'une personne ou du connecteur, lui, révoque toujours chez Notion (#341) : il retire de toute
+    façon la connexion.
   - **Google Drive** : jamais. Google retirerait tout l'accès du compte au projet d'Escouade, la
     nouvelle connexion comprise. L'ancien jeton tombera avec elle quand Escouade la révoquera.
   - **Docs et Fichiers** : révoqué au point de `LASUITE_OIDC_REVOCATION_URL` seulement quand l'ancien
@@ -217,7 +221,8 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   Le registre le dit sous le nom de la personne et du connecteur : la ligne de la connexion
   (`mcp.account_connected`) porte `previousGrant`, le sort de l'ancien jeton en un mot
   (`revocation_requested`, `same_token`, `same_grant`, `same_session`, `no_revocation_url`,
-  `shared_session`, `session_unknown`, `reach_unknown`, `unreadable`). Puis une ligne qui dit ce
+  `shared_session`, `session_unknown`, `reach_unverified`, `reach_unknown`, `unreadable`). Puis une
+  ligne qui dit ce
   qu'il en est advenu, jamais avec le jeton ni la réponse du fournisseur :
   - `mcp.replaced_grant_revoked` : le fournisseur a répondu 200 ;
   - `mcp.replaced_grant_left_live`, « Non abouti », dans la vue « Sans suite » : ce qu'un
@@ -225,15 +230,17 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     ou l'ancien jeton ne se déchiffrait plus (`unreadable`, une anomalie) ;
   - `mcp.replaced_grant_kept`, « Laissé en place (voulu) » : la révocation n'a pas été demandée,
     par construction, parce qu'elle aurait pu couper une connexion que la personne n'a pas retirée
-    (`why` : `shared_session`, `session_unknown`, `reach_unknown`). L'ancien jeton peut rester
-    valable de son côté jusqu'à son expiration.
+    (`why` : `shared_session`, `session_unknown`, `reach_unverified` pour Notion, `reach_unknown`).
+    L'ancien jeton peut rester valable de son côté jusqu'à son expiration.
 
   **Pourquoi ces dernières ne sont pas dans « Sans suite » (arbitrage du pilote, #354).** La vue ne
   montre que ce qu'un administrateur peut traiter. ProConnect, le fournisseur d'identité par défaut,
   donne des jetons qui ne disent pas leur session, et Docs s'y reconnecte toutes les quelques
   heures : une ligne « Non abouti » à chaque fois noierait les vrais échecs, et habituerait à ne
-  plus lire la vue. Elles restent au registre complet : page du registre, filtre « Type », ou
-  directement `/admin/audit?eventType=mcp.replaced_grant_kept`. Dans les autres cas (`same_grant`,
+  plus lire la vue. Elles restent au registre : dans la vue « Tout » de la page du registre, où leur
+  décision se lit « Laissé en place (voulu) », ou par l'API,
+  `GET /api/admin/audit-events?eventType=mcp.replaced_grant_kept` (`&format=csv` pour un export).
+  Le filtre « Type » de la page ne propose pas encore ce type. Dans les autres cas (`same_grant`,
   `same_session`, `same_token`, `no_revocation_url`), l'ancien jeton tombera avec la nouvelle
   connexion, ou il n'y a rien à demander : seule la ligne de la connexion le dit. Un serveur arrêté
   entre le rangement et la révocation n'en laisse que la ligne de la connexion.

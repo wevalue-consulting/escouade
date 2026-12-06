@@ -1316,9 +1316,12 @@ export function createStoreContext(options: PluginStoreOptions) {
    * Escouade (#354) : « revoking the one it replaces » ne valait que pour le coffre ; chez le
    * fournisseur, l'ancien jeton restait valable. Il est donc rendu aussi, en clair, pour que
    * `recordConnection` décide de le révoquer (`replacedGrantFate`). Lu DANS la transaction, sur la
-   * ligne que `credentials.rotate` vient de verrouiller et de retirer : deux retours concurrents se
-   * suivent sur ce verrou, et chacun rend le jeton qu'il a lui-même remplacé, jamais un jeton déjà
-   * remplacé par l'autre. Déchiffré après, hors transaction ; null s'il ne se déchiffre pas.
+   * ligne que `credentials.rotate` vient de verrouiller et de retirer. Deux retours concurrents qui
+   * ont lu la même ligne vivante ne passent pas tous les deux : le second est refusé par ce verrou
+   * (`credentials.rotate` : la ligne précédente est déjà retirée), son rangement échoue, et son
+   * consentement finit en échec (`mcp.unrecorded_grant_left_live`). Seul le premier rend un ancien
+   * jeton, celui qu'il a lui-même remplacé : jamais le jeton vivant d'une connexion. Déchiffré
+   * après, hors transaction ; null s'il ne se déchiffre pas.
    *
    * ONE TRANSACTION, because these are two writes and one decision. The secret goes into the vault
    * and the connection row is pointed at it; separately, a failure between them leaves the pointer

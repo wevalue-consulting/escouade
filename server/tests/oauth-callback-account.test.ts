@@ -1104,7 +1104,11 @@ describe("#354 : le sort du jeton qu'une reconnexion remplace", () => {
             "https://idp.example.test/realms/x/revoke",
         },
       });
-    expect(fate("notion", "a", "b")).toEqual({ revoke: true });
+    // Arbitrage du pilote : Notion n'est pas révoqué tant que la portée n'est pas vérifiée.
+    expect(fate("notion", "a", "b")).toEqual({
+      revoke: false,
+      why: "reach_unverified",
+    });
     expect(fate("notion", "a", "a")).toEqual({
       revoke: false,
       why: "same_token",
@@ -1204,7 +1208,12 @@ describe("#354 : le sort du jeton qu'une reconnexion remplace", () => {
    * ancien jeton qui ne se déchiffre pas, si.
    */
   test("laissé en place par construction, ou à traiter", () => {
-    for (const why of ["shared_session", "session_unknown", "reach_unknown"])
+    for (const why of [
+      "shared_session",
+      "session_unknown",
+      "reach_unverified",
+      "reach_unknown",
+    ])
       expect({ why, voulu: replacedGrantKeptOnPurpose(why) }).toEqual({
         why,
         voulu: true,

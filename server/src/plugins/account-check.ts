@@ -233,23 +233,28 @@ export function revokesTokenOnly(entry: CatalogueEntry): boolean {
  *   26.1.3) : la nouvelle, et aussi la connexion à l'autre connecteur de la même portée (Fichiers
  *   quand on reconnecte Docs) si elle vient de cette session. Deux sessions distinctes restent
  *   indépendantes.
- * - `token` (Notion) : la révocation vise l'accord de ce jeton (RFC 7009, 2.1), et un nouveau
- *   consentement en a créé un autre. La documentation de Notion ne le décrit pas. Son point de
- *   révocation, confondu avec son point de jetons, est celui de `workers-oauth-provider` (Cloudflare),
- *   où révoquer un jeton de rafraîchissement retire son seul accord, et où une nouvelle autorisation
- *   retire déjà, par défaut, les accords précédents du même client : la nouvelle connexion ne tombe
- *   pas. Déduit de cette bibliothèque, non vérifié contre le vrai Notion.
+ * - `unverified` (Notion) : la révocation viserait l'accord de ce seul jeton (RFC 7009, 2.1), et un
+ *   nouveau consentement en a créé un autre. Son point de révocation, confondu avec son point de
+ *   jetons, est celui de `workers-oauth-provider` (Cloudflare), où révoquer un jeton de
+ *   rafraîchissement retire son seul accord. Mais c'est déduit de cette bibliothèque, et la
+ *   documentation de Notion ne le décrit pas : si c'était faux, chaque reconnexion couperait la
+ *   connexion qu'elle vient de faire. Arbitrage du pilote : pas révoqué (`reach_unverified`) tant
+ *   que ce n'est pas vérifié contre le vrai Notion (#364). Le retrait (#341) révoque toujours.
  *
  * Une `Map` fermée : un connecteur qui n'y est pas n'est pas révoqué à la reconnexion
  * (`reach_unknown`), plutôt que de risquer de couper la connexion qu'une personne vient de refaire.
+ * Aucun connecteur n'y est aujourd'hui révoqué au seul vu de son jeton : seuls Docs et Fichiers le
+ * sont, et seulement depuis une autre session SSO.
  */
-const REVOCATION_REACH: ReadonlyMap<string, "account" | "session" | "token"> =
-  new Map([
-    ["google-drive", "account"],
-    ["lasuite-docs", "session"],
-    ["lasuite-drive", "session"],
-    ["notion", "token"],
-  ]);
+const REVOCATION_REACH: ReadonlyMap<
+  string,
+  "account" | "session" | "unverified"
+> = new Map([
+  ["google-drive", "account"],
+  ["lasuite-docs", "session"],
+  ["lasuite-drive", "session"],
+  ["notion", "unverified"],
+]);
 
 /**
  * Escouade (#354) : ce qu'il advient, à une reconnexion, du jeton de rafraîchissement que le nouveau
@@ -267,15 +272,16 @@ const REVOCATION_REACH: ReadonlyMap<string, "account" | "session" | "token"> =
  *   quand elle reconnecte Docs) faite depuis la session SSO de l'ancien jeton, et le révoquer la
  *   couperait ;
  * - `session_unknown` : Docs ou Fichiers, et la session d'un des jetons comparés ne se lit pas ;
+ * - `reach_unverified` : Notion, dont la portée d'une révocation est déduite, pas vérifiée ;
  * - `reach_unknown` : un connecteur dont Escouade ne sait pas jusqu'où porte une révocation ;
  * - `unreadable` : l'ancien jeton ne s'est pas déchiffré.
  *
  * Dans les trois premiers cas, l'ancien jeton suit la nouvelle connexion : il tombera avec elle quand
- * Escouade la révoquera (personne ou connecteur retiré). Dans les quatre derniers, il peut rester
+ * Escouade la révoquera (personne ou connecteur retiré). Dans les cinq derniers, il peut rester
  * valable de son côté, rangé nulle part, et le registre le dit ({@link replacedGrantLeftLive}).
  * `shared_session` en est : l'ancien jeton tombera avec l'autre connexion, pas avec celle qu'il a
  * remplacée, et retirer le connecteur reconnecté ne le retire pas. Seul `unreadable` y est « Non
- * abouti » : les trois autres sont voulus ({@link replacedGrantKeptOnPurpose}).
+ * abouti » : les quatre autres sont voulus ({@link replacedGrantKeptOnPurpose}).
  */
 export type ReplacedGrantFate =
   | { revoke: true }
@@ -288,6 +294,7 @@ export type ReplacedGrantFate =
         | "no_revocation_url"
         | "shared_session"
         | "session_unknown"
+        | "reach_unverified"
         | "reach_unknown"
         | "unreadable";
     };
@@ -309,6 +316,7 @@ export function replacedGrantLeftLive(
     !fate.revoke &&
     (fate.why === "shared_session" ||
       fate.why === "session_unknown" ||
+      fate.why === "reach_unverified" ||
       fate.why === "reach_unknown" ||
       fate.why === "unreadable")
   );
@@ -321,12 +329,14 @@ export function replacedGrantLeftLive(
  * « Sans suite », qui ne montre que ce qu'un administrateur peut traiter : une révocation tentée qui a
  * échoué, ou un ancien jeton qui ne se déchiffre pas (`mcp.replaced_grant_left_live`). Avec
  * ProConnect, dont les jetons ne disent pas leur session, chaque reconnexion de Docs en écrirait une
- * ligne « Non abouti », et noierait les vrais échecs.
+ * ligne « Non abouti », et noierait les vrais échecs. Notion (`reach_unverified`) en est aussi, par
+ * le second arbitrage du pilote.
  */
 export function replacedGrantKeptOnPurpose(why: string): boolean {
   return (
     why === "shared_session" ||
     why === "session_unknown" ||
+    why === "reach_unverified" ||
     why === "reach_unknown"
   );
 }
@@ -388,8 +398,8 @@ export function replacedGrantFate(input: {
   if (!input.entry || !grantRevocationUrl(input.entry, input.environment))
     return { revoke: false, why: "no_revocation_url" };
   switch (REVOCATION_REACH.get(input.entry.key)) {
-    case "token":
-      return { revoke: true };
+    case "unverified":
+      return { revoke: false, why: "reach_unverified" };
     case "account":
       return { revoke: false, why: "same_grant" };
     case "session": {
