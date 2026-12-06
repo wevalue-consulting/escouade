@@ -32,12 +32,11 @@ import { useBotNames } from "@/lib/agents/bot-names";
 import type { AuditAnswer, AuditFilterLabels } from "@/lib/audit/ask";
 import {
   CALLS_RECORDED_AS_CHANGES,
-  COMPUTER_ACTION_EVENT_TYPES,
+  COMPUTER_ACTIONS_VIEW,
   DID_NOT_HAPPEN_VIEW,
-  eventTypeFilter,
   OPENBOT_WORKING_EVENT_TYPES,
   oneRowPerAction,
-  REFUSED_EVENT_TYPES,
+  REFUSED_VIEW,
 } from "@/lib/audit/outcome";
 import {
   auditEventsQueryOptions,
@@ -68,12 +67,12 @@ const FILTERS = [
   {
     label: t("Actions sur ordinateur", "Computer actions"),
     icon: IconDeviceDesktop,
-    search: eventTypeFilter(COMPUTER_ACTION_EVENT_TYPES),
+    search: COMPUTER_ACTIONS_VIEW,
   },
   {
     label: t("Refusés", "Blocked"),
     icon: IconBan,
-    search: eventTypeFilter(REFUSED_EVENT_TYPES),
+    search: REFUSED_VIEW,
   },
   {
     label: t("Sans suite", "Did not happen"),

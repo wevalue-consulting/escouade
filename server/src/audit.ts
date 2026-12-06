@@ -316,6 +316,19 @@ export const auditEventTypes = [
    */
   "mcp.replaced_grant_kept",
   /*
+   * Escouade (#364) : à une reconnexion, une révocation de l'ancien jeton demandée
+   * (`mcp.account_connected` avec `previousGrant: revocation_requested`) qui n'a laissé aucune
+   * issue au registre cinq minutes après : un serveur arrêté entre le rangement et la révocation, ou
+   * une issue que le registre n'a pas pu écrire. Écrite par le balayage
+   * (`settleUnfinishedRevocations`), une fois par ligne de connexion. « Non abouti », vue « Sans
+   * suite » : l'ancien jeton a pu être révoqué ou non, et peut rester valable chez le fournisseur.
+   * Payload `actor`, `server`, `why: interrupted`, `connection` (la ligne de la connexion),
+   * `connectedAt`, et `settlement` quand la ligne de la connexion en porte un. Les lignes d'issue
+   * d'une révocation demandée (`mcp.replaced_grant_revoked`, `…_left_live`) portent aussi ce
+   * `settlement` depuis #364.
+   */
+  "mcp.replaced_grant_unsettled",
+  /*
    * One person's connector access retired, by them or on their behalf.
    *
    * The counterpart to the row above, and the one an auditor reaches for when asked "what happened to

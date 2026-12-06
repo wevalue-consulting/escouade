@@ -257,6 +257,34 @@ const REVOCATION_REACH: ReadonlyMap<
 ]);
 
 /**
+ * Escouade (#364) : les connecteurs dont le point de révocation répond 200 pour un jeton délivré à un
+ * AUTRE client que celui qui le présente, sans le révoquer.
+ *
+ * Notion : son point de révocation est celui de `workers-oauth-provider` (Cloudflare), qui rend 200
+ * quand le jeton n'est pas celui du client (RFC 7009, 2.2 : la réponse ne dit pas si un jeton a été
+ * révoqué). Escouade enregistre son client chez Notion lui-même (RFC 7591) et peut le remplacer (un
+ * client refusé, un administrateur qui en colle un autre) : un jeton rangé avant le remplacement est
+ * celui de l'ancien client, et sa révocation par le nouveau répond 200 sans rien révoquer. Pour eux,
+ * le retrait ne dit « révoqué » que si le jeton est celui du client d'aujourd'hui
+ * (`grantIssuedToTodaysClient`, `plugin-store/grant-client.ts`), sinon il dit le doute
+ * (`client_unverified`).
+ *
+ * Pas Docs ni Fichiers : leur client vient de la configuration, et Keycloak refuse (400) le jeton d'un
+ * autre client. Pas Google : la révocation n'y envoie que le jeton, sans client. Non vérifié contre le
+ * vrai Notion : déduit de la bibliothèque, comme la portée de sa révocation (`REVOCATION_REACH`). La
+ * reconnexion ne révoque pas chez Notion (`reach_unverified`) ; si elle le faisait un jour, la même
+ * règle devrait s'y appliquer.
+ */
+const REVOCATION_ANSWERS_FOR_ANY_CLIENT: ReadonlySet<string> = new Set([
+  "notion",
+]);
+
+/** Escouade (#364) : vrai quand une révocation chez ce connecteur ne prouve rien pour le jeton d'un autre client. */
+export function revocationNeedsTodaysClient(serverId: string): boolean {
+  return REVOCATION_ANSWERS_FOR_ANY_CLIENT.has(serverId);
+}
+
+/**
  * Escouade (#354) : ce qu'il advient, à une reconnexion, du jeton de rafraîchissement que le nouveau
  * remplace dans le coffre.
  *
@@ -303,10 +331,24 @@ export type ReplacedGrantFate =
  * Escouade (#354) : ce que la reconnexion laisse à régler sans attendre, une fois le nouveau jeton
  * rangé : l'ancien jeton à révoquer, ou la raison pour laquelle il peut rester valable. Le jeton ne
  * va qu'à la révocation, jamais au registre ni au journal.
+ *
+ * Escouade (#364) : `settlement`, l'identifiant du règlement, posé sur la ligne de la connexion
+ * (`previousGrant: revocation_requested`) et sur celle qui dit l'issue de la révocation. C'est par lui
+ * que le balayage des révocations sans issue (`settleUnfinishedRevocations`) sait qu'une révocation
+ * demandée n'a laissé aucune issue : un serveur arrêté entre les deux lignes, ou une issue que le
+ * registre n'a pas pu écrire.
  */
 export type ReplacedGrant =
-  | { revoke: true; refreshToken: string }
+  | { revoke: true; refreshToken: string; settlement: string }
   | Extract<ReplacedGrantFate, { revoke: false }>;
+
+/**
+ * Escouade (#364) : au-delà de ce délai, une révocation demandée à une reconnexion sans ligne d'issue
+ * n'en aura plus. Une révocation dure 10 s au plus (`revokeTokenOverHttp`), puis son issue s'écrit :
+ * cinq minutes laissent de la marge à un serveur chargé, et à une autre réplique qui règle encore la
+ * sienne.
+ */
+export const UNFINISHED_REVOCATION_AFTER_MS = 5 * 60_000;
 
 /** Vrai quand l'ancien jeton, non révoqué, peut rester valable de son côté chez le fournisseur. */
 export function replacedGrantLeftLive(

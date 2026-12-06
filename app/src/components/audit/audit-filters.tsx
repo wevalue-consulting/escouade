@@ -168,6 +168,15 @@ const TYPE_GROUPS: { label: string; types: readonly string[] }[] = [
       "approval.withdrawn",
     ],
   },
+  /*
+   * Escouade (#364) : l'ancien jeton d'une reconnexion laissé valable par construction
+   * (`mcp.replaced_grant_kept`, #354). Hors de « Sans suite » par arbitrage du pilote, ces lignes ne
+   * se lisaient que dans la vue « Tout » ou par l'API. Le même mot que leur colonne de décision.
+   */
+  {
+    label: t("Laissé en place (voulu)", "Left in place on purpose"),
+    types: ["mcp.replaced_grant_kept"],
+  },
 ];
 
 /** One event type in words: the same words the reading is given (`auditTypeWords`). */

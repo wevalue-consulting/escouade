@@ -5,9 +5,11 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { DID_NOT_HAPPEN_VIEW } from "../../app/src/lib/audit/outcome";
 import {
+  type AuditEventType,
   auditQueryFromUrl,
   createAuditReader,
   createAuditStore,
+  recordAuditEvent,
 } from "../src/audit";
 import {
   createCredentialStore,
@@ -627,5 +629,127 @@ describe("Escouade (#357) : en version 2, l'ancien jeton se lit à sa ligne", ()
       expect.objectContaining({ why: "unreadable" }),
     ]);
     expect(await liveTokenOf(autre, "lasuite-docs")).toBe(theirs);
+  });
+});
+
+/**
+ * #364 : une révocation demandée à une reconnexion, interrompue avant d'avoir écrit son issue (un
+ * serveur arrêté entre le rangement et la révocation), ne laissait que la ligne de la connexion
+ * (`previousGrant: revocation_requested`). Le balayage (`settleUnfinishedRevocations`, lancé toutes les
+ * cinq minutes par `index.ts`) la dit sans issue connue : `mcp.replaced_grant_unsettled`, dans la vue
+ * « Sans suite ». Ici, le « serveur arrêté » est un retour qui range la connexion et ne règle pas
+ * l'ancien jeton.
+ */
+describe("#364 : une révocation interrompue est dite sans issue connue", () => {
+  const reader = createAuditReader(database);
+
+  async function inView(userId: string, serverId: string) {
+    const page = await reader.list(
+      auditQueryFromUrl(
+        new URL(
+          `http://localhost/api/admin/audit-events${DID_NOT_HAPPEN_VIEW}&targetId=${serverId}&limit=100`,
+        ),
+      ),
+    );
+    return page.events
+      .filter((event) => event.payload?.actor === userId)
+      .map((event) => event.eventType);
+  }
+
+  test("la connexion et l'issue d'une révocation portent le même règlement", async () => {
+    const pia = await person();
+    await connect("lasuite-docs", pia, keycloakToken("session-pia-1", "1"));
+    await connect("lasuite-docs", pia, keycloakToken("session-pia-2", "2"));
+    const [connected] = await rowsOf(pia, "mcp.account_connected");
+    const [revoked] = await rowsOf(pia, "mcp.replaced_grant_revoked");
+    expect(connected).toMatchObject({ previousGrant: "revocation_requested" });
+    expect(connected?.settlement).toEqual(expect.any(String));
+    expect(revoked?.settlement).toBe(connected?.settlement as string);
+  });
+
+  test("interrompue : une ligne sans issue connue, une seule, dans « Sans suite » ; réglée : rien", async () => {
+    // Réglée : la révocation a eu lieu, son issue est au registre.
+    const quentin = await person();
+    await connect("lasuite-docs", quentin, keycloakToken("session-q-1", "1"));
+    await connect("lasuite-docs", quentin, keycloakToken("session-q-2", "2"));
+    // Interrompue : la connexion est rangée, la révocation n'a jamais été réglée.
+    const rose = await person();
+    await connect("lasuite-docs", rose, keycloakToken("session-r-1", "1"));
+    const { replacedGrant } = await store.recordConnection({
+      serverId: "lasuite-docs",
+      userId: rose,
+      refreshToken: keycloakToken("session-r-2", "2"),
+      scope: "",
+    });
+    expect(replacedGrant).toMatchObject({ revoke: true });
+    expect(await inView(rose, "lasuite-docs")).toEqual([]);
+
+    // Trop récente : une révocation peut encore être en cours, sur ce serveur ou un autre.
+    await store.settleUnfinishedRevocations({ olderThanMs: 60 * 60_000 });
+    expect(await rowsOf(rose, "mcp.replaced_grant_unsettled")).toEqual([]);
+
+    await store.settleUnfinishedRevocations({ olderThanMs: 0 });
+    const [connected] = await rowsOf(rose, "mcp.account_connected");
+    expect(await rowsOf(rose, "mcp.replaced_grant_unsettled")).toEqual([
+      expect.objectContaining({
+        actor: rose,
+        server: "lasuite-docs",
+        why: "interrupted",
+        settlement: connected?.settlement,
+        connectedAt: expect.any(String),
+      }),
+    ]);
+    expect(await inView(rose, "lasuite-docs")).toEqual([
+      "mcp.replaced_grant_unsettled",
+    ]);
+    // Réglée, la reconnexion de Quentin n'a rien de plus.
+    expect(await rowsOf(quentin, "mcp.replaced_grant_unsettled")).toEqual([]);
+
+    // Une seule fois, même balayée de nouveau (une autre réplique, le passage suivant).
+    await store.settleUnfinishedRevocations({ olderThanMs: 0 });
+    expect(await rowsOf(rose, "mcp.replaced_grant_unsettled")).toHaveLength(1);
+  });
+
+  test("une ligne d'avant #364, sans règlement, est appariée à l'issue qui la suit", async () => {
+    const auditStore = createAuditStore(database);
+    const avant = (eventType: AuditEventType, payload: object) =>
+      recordAuditEvent(auditStore, {
+        eventType,
+        targetType: "mcp_server",
+        targetId: "lasuite-docs",
+        payload: { server: "lasuite-docs", ...payload },
+      });
+    // Réglée : la connexion, puis son issue.
+    const sam = await person();
+    await avant("mcp.account_connected", {
+      actor: sam,
+      previousGrant: "revocation_requested",
+    });
+    await avant("mcp.replaced_grant_revoked", { actor: sam });
+    // Interrompue : la connexion seule, il y a une heure. Le balayage la voit bien après les dix
+    // minutes où une issue sans règlement compterait : seule la ligne qu'il écrit la dit réglée.
+    const tom = await person();
+    await database.insert(auditEvents).values({
+      eventType: "mcp.account_connected",
+      targetType: "mcp_server",
+      targetId: "lasuite-docs",
+      payload: {
+        actor: tom,
+        server: "lasuite-docs",
+        previousGrant: "revocation_requested",
+      },
+      createdAt: new Date(Date.now() - 60 * 60_000),
+    });
+
+    await store.settleUnfinishedRevocations({ olderThanMs: 0 });
+    expect(await rowsOf(sam, "mcp.replaced_grant_unsettled")).toEqual([]);
+    expect(await rowsOf(tom, "mcp.replaced_grant_unsettled")).toEqual([
+      expect.objectContaining({
+        why: "interrupted",
+        connection: expect.any(String),
+      }),
+    ]);
+    await store.settleUnfinishedRevocations({ olderThanMs: 0 });
+    expect(await rowsOf(tom, "mcp.replaced_grant_unsettled")).toHaveLength(1);
   });
 });

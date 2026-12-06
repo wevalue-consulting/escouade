@@ -232,7 +232,8 @@ test("the Blocked view asks for the denied write, and Computer actions for every
   expect(eventTypeFilter(REFUSED_EVENT_TYPES)).toContain(
     "computer.action_refused",
   );
+  // Escouade (#364) : et les actions sur un dossier inscrites avant d'être celles d'un ordinateur.
   expect(eventTypeFilter(COMPUTER_ACTION_EVENT_TYPES)).toBe(
-    "?eventType=computer.action_allowed,computer.action_refused,computer.action_failed,computer.action_stopped",
+    "?eventType=computer.action_allowed,computer.action_refused,computer.action_failed,computer.action_stopped,configuration.changed:host_access,configuration.changed:host_access_refused,configuration.changed:host_access_did_not_happen",
   );
 });

@@ -42,12 +42,28 @@ const danId = `retrait_dan_${suite}`;
 const emmaId = `retrait_emma_${suite}`;
 const fannyId = `retrait_fanny_${suite}`;
 const ginaId = `retrait_gina_${suite}`;
-const people = [aliceId, brunoId, carlaId, danId, emmaId, fannyId, ginaId];
+// #364 : une personne qui ne s'est pas encore connectée à Notion.
+const leaId = `retrait_lea_${suite}`;
+const people = [
+  aliceId,
+  brunoId,
+  carlaId,
+  danId,
+  emmaId,
+  fannyId,
+  ginaId,
+  leaId,
+];
 const SERVERS = ["google-drive", "notion", "microsoft-365"] as const;
 const GOOGLE_REVOKE = "https://oauth2.googleapis.com/revoke";
 const NOTION_REVOKE = "https://mcp.notion.com/token";
 /** Le client de Notion : enregistré par Escouade lui-même (RFC 7591), sans secret. */
 const NOTION_CLIENT = { clientId: `notion-${suite}`, clientSecret: "" };
+/** #364 : le client qui remplace le premier chez Notion. */
+const NOTION_CLIENT_AFTER = {
+  clientId: `notion-apres-${suite}`,
+  clientSecret: "",
+};
 /** Un client Google, posé puis rendu illisible par un test : il ne doit pas compter. */
 const GOOGLE_CLIENT = {
   clientId: `google-${suite}`,
@@ -198,7 +214,7 @@ afterAll(async () => {
         OR (${credentials.kind} = 'mcp_oauth_client'
             AND ${inArray(credentials.provider, ["notion", "google-drive"])}
             AND ${credentials.metadata} ->> 'clientId'
-              IN (${NOTION_CLIENT.clientId}, ${GOOGLE_CLIENT.clientId}))`,
+              IN (${NOTION_CLIENT.clientId}, ${NOTION_CLIENT_AFTER.clientId}, ${GOOGLE_CLIENT.clientId}))`,
   );
   await database.delete(mcpServers).where(inArray(mcpServers.id, [...SERVERS]));
   await database.delete(users).where(inArray(users.id, [...people, ADMIN]));
@@ -406,5 +422,140 @@ describe("le registre", () => {
     for (const token of issued.values()) expect(written).not.toContain(token);
     expect(written).not.toContain(NOTION_CLIENT.clientId);
     expect(written).not.toContain(GOOGLE_CLIENT.clientSecret);
+  });
+});
+
+/**
+ * #364 : le point de révocation de Notion (celui de `workers-oauth-provider`) répond 200 même pour le
+ * jeton d'un autre client, sans le révoquer. Escouade remplace parfois son client chez Notion : le
+ * jeton rangé avant appartient à l'ancien client. Le retrait ne le dit donc révoqué que si le jeton
+ * est celui du client d'aujourd'hui, lu dans le coffre ; sinon il dit le doute (`client_unverified`),
+ * « Non abouti », dans la vue « Sans suite ».
+ *
+ * Après le retrait du connecteur Notion plus haut : il est remis ici, avec deux clients successifs.
+ * Les dates des lignes du coffre sont reculées, pour qu'un changement de client ait eu lieu une heure
+ * avant, et pas dans les dix minutes de marge d'un consentement en cours.
+ */
+describe("#364 : Notion ne dit révoqué que le jeton du client d'aujourd'hui", () => {
+  const hours = (n: number) => new Date(Date.now() - n * 60 * 60_000);
+
+  /** La ligne du coffre de ce client de Notion. */
+  const clientRow = (clientId: string) =>
+    and(
+      eq(credentials.kind, "mcp_oauth_client"),
+      eq(credentials.provider, "notion"),
+      sql`${credentials.metadata} ->> 'clientId' = ${clientId}`,
+    );
+  /** La ligne du coffre du jeton Notion de cette personne. */
+  const grantRow = (userId: string) =>
+    and(
+      eq(credentials.kind, "mcp_user_token"),
+      eq(credentials.provider, "notion"),
+      eq(credentials.keyId, userId),
+    );
+
+  test("un jeton rangé avant un changement de client : la révocation part, mais le registre dit le doute", async () => {
+    await database
+      .insert(mcpServers)
+      .values({
+        id: "notion",
+        title: "Notion",
+        vendor: "Notion",
+        url: "https://mcp.notion.com/mcp",
+        provenance: "first-party",
+      })
+      .onConflictDoNothing();
+    await store.registerOAuthClient({
+      serverId: "notion",
+      client: NOTION_CLIENT,
+      by: ADMIN,
+    });
+    const hana = aliceId;
+    const ivan = fannyId;
+    const lea = leaId;
+    await connect("notion", hana);
+    // Le client change : un client refusé, ou un administrateur qui en colle un autre.
+    await store.registerOAuthClient({
+      serverId: "notion",
+      client: NOTION_CLIENT_AFTER,
+      by: ADMIN,
+    });
+    await connect("notion", ivan);
+    await connect("notion", lea);
+    // Les dates : le premier client vivant jusqu'à il y a une heure, le jeton de Hana rangé il y a
+    // deux heures (avec le premier client), celui d'Ivan maintenant (avec le second), celui de Léa
+    // cinq minutes après le changement : dans la marge d'un consentement commencé avec l'ancien.
+    await database
+      .update(credentials)
+      .set({ createdAt: hours(3), revokedAt: hours(1) })
+      .where(clientRow(NOTION_CLIENT.clientId));
+    await database
+      .update(credentials)
+      .set({ createdAt: hours(1) })
+      .where(clientRow(NOTION_CLIENT_AFTER.clientId));
+    await database
+      .update(credentials)
+      .set({ createdAt: hours(2) })
+      .where(grantRow(hana));
+    await database
+      .update(credentials)
+      .set({ createdAt: new Date(hours(1).getTime() + 5 * 60_000) })
+      .where(grantRow(lea));
+
+    await store.retireConnectionsFor(hana, ADMIN);
+    await store.retireConnectionsFor(ivan, ADMIN);
+    await store.retireConnectionsFor(lea, ADMIN);
+
+    // La révocation part chez Notion dans les trois cas, avec le client d'aujourd'hui.
+    for (const userId of [hana, ivan, lea]) {
+      const requests = sentFor("notion", userId);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.form.client_id).toBe(NOTION_CLIENT_AFTER.clientId);
+    }
+    // Notion a répondu 200 aux deux. Seul le jeton d'Ivan est sûrement celui de ce client.
+    const [doute] = await disconnectionsOf(hana, "notion");
+    expect(doute).toMatchObject({
+      reason: "person_removed",
+      vendorRevocationRequested: false,
+      revocationFailure: "client_unverified",
+    });
+    const [revoque] = await disconnectionsOf(ivan, "notion");
+    expect(revoque).toMatchObject({
+      reason: "person_removed",
+      vendorRevocationRequested: true,
+    });
+    expect(revoque).not.toHaveProperty("revocationFailure");
+    const [marge] = await disconnectionsOf(lea, "notion").then((rows) =>
+      rows.filter((row) => row.reason === "person_removed"),
+    );
+    expect(marge).toMatchObject({
+      vendorRevocationRequested: false,
+      revocationFailure: "client_unverified",
+    });
+  });
+
+  test("au retrait du connecteur, de même : le doute pour le jeton de l'ancien client", async () => {
+    const jules = brunoId;
+    const kim = carlaId;
+    await connect("notion", jules);
+    await connect("notion", kim);
+    await database
+      .update(credentials)
+      .set({ createdAt: hours(2) })
+      .where(grantRow(jules));
+
+    await store.removeServer("notion", ADMIN);
+
+    const [doute] = await disconnectionsOf(jules, "notion").then((rows) =>
+      rows.filter((row) => row.reason === "mcp_server_removed"),
+    );
+    expect(doute).toMatchObject({
+      vendorRevocationRequested: false,
+      revocationFailure: "client_unverified",
+    });
+    const [revoque] = await disconnectionsOf(kim, "notion").then((rows) =>
+      rows.filter((row) => row.reason === "mcp_server_removed"),
+    );
+    expect(revoque).toMatchObject({ vendorRevocationRequested: true });
   });
 });

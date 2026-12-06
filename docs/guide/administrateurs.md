@@ -1324,8 +1324,10 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
   (voulu) », hors de cette vue, quand elle n'a pas été demandée par construction. Avec ProConnect,
   dont les jetons ne disent pas leur session, l'ancien jeton n'est jamais révoqué : une ligne
   `mcp.replaced_grant_kept` par reconnexion, pas dans « Sans suite ». Elle se lit dans la vue
-  « Tout » du registre (« Laissé en place (voulu) »), ou par l'API
-  `GET /api/admin/audit-events?eventType=mcp.replaced_grant_kept` (voir le guide du RSSI).
+  « Tout » du registre (« Laissé en place (voulu) »), dans son filtre « Type » sous ce nom (#364), ou
+  par l'API `GET /api/admin/audit-events?eventType=mcp.replaced_grant_kept` (voir le guide du RSSI).
+  Une révocation demandée dont le serveur s'est arrêté avant l'issue est dite, cinq minutes plus
+  tard, « Sans issue connue » dans « Sans suite » (`mcp.replaced_grant_unsettled`, #364).
 - Chez Keycloak, révoquer le jeton Docs d'une personne fait aussi tomber ses autres connexions faites
   avec le même client depuis la même session SSO, Fichiers compris quand il utilise le même client
   `escouade` : retirer Docs peut obliger cette personne à reconnecter Fichiers (vérifié sur Keycloak
@@ -1485,7 +1487,11 @@ Pour Notion, rien à poser : Escouade s'enregistre lui-même auprès du serveur 
 chaque personne concernée (à `mcp.notion.com/token`, avec l'identifiant du client d'Escouade), puis
 l'efface du coffre ; le registre (`mcp.account_disconnected`) dit si Notion l'a accepté, et la page
 du registre dit « Non abouti » une révocation qui a échoué et la montre dans sa vue « Sans suite »
-(#354). Les révocations partent l'une après l'autre, 10 secondes au plus chacune : si Notion ne
+(#354). Un 200 de Notion ne compte que pour un jeton sûrement délivré au client qu'Escouade tient
+aujourd'hui chez Notion : si le client a changé depuis la connexion de la personne, Notion peut
+répondre 200 sans rien révoquer, et le registre dit « Non abouti » (`revocationFailure:
+client_unverified`, #364, voir le guide du RSSI). Les révocations partent l'une après l'autre, 10
+secondes au plus chacune : si Notion ne
 répond pas, retirer le connecteur pour N personnes peut prendre jusqu'à N × 10 secondes. Microsoft
 365 ne publie pas de point de révocation :
 son jeton est effacé du coffre et reste valable chez Microsoft jusqu'à ce que la personne retire son
