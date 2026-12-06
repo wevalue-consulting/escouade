@@ -269,10 +269,14 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
           );
         }
         const content = item.content ?? "";
-        return new Response(content, {
-          status: 200,
-          headers: { "content-type": item.mimetype ?? "text/plain" },
-        });
+        // Une copie : `Response` veut un tableau sur un `ArrayBuffer`, pas sur un tampon partagé.
+        return new Response(
+          typeof content === "string" ? content : new Uint8Array(content),
+          {
+            status: 200,
+            headers: { "content-type": item.mimetype ?? "text/plain" },
+          },
+        );
       }
 
       if (!url.pathname.startsWith(`${API}/`)) {
