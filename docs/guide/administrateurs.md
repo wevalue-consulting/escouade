@@ -1191,7 +1191,9 @@ déplacer un message d'un dossier à un autre, et envoyer.
 **Ce qu'il ne fait pas** : transférer, supprimer, envoyer en copie cachée ou avec une pièce jointe, ni
 choisir l'expéditeur ; ces outils et ces champs n'existent pas. Il ne déplace rien vers la corbeille,
 qui reviendrait à supprimer, ni vers une boîte d'envoi, et ne déplace aucun brouillon. Une lecture ne
-marque pas le message comme lu.
+marque pas le message comme lu. Ce que l'expéditeur a écrit (sujet, texte, noms et adresses de
+l'expéditeur et des destinataires) arrive au modèle dans l'enveloppe des contenus extérieurs, sans
+les caractères invisibles qui peuvent y cacher une consigne, comme le texte d'un PDF (#298).
 
 **Les pièces jointes reçues, lues sur place.** Le collègue IA lit le texte d'une pièce jointe PDF ou
 texte, une à la fois. Lire est une lecture, sans carte de validation : il peut le faire de lui-même,

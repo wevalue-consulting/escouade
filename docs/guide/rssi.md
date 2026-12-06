@@ -251,7 +251,13 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   sur un PDF construit pour cela). Le nom d'un fichier, joint ou lu dans OneDrive ou SharePoint, en
   est nettoyé de même ; pour le nom d'une pièce jointe à une conversation, les demi-paires ne passent
   pas encore par U+FFFD avant le retrait. Le nom d'une pièce jointe de courriel, lui, y passe (#295,
-  plus bas).
+  plus bas). Un courriel lu par la messagerie IMAP (`search_mail`, `read_mail`, `summarize_mail`)
+  est nettoyé par la même fonction, dans le même ordre, avant l'enveloppe des contenus non fiables :
+  son sujet, son corps, les noms et les adresses de l'expéditeur et des destinataires (#298). Un
+  sujet ou un nom encodé en UTF-16 peut porter les deux demi-paires autour d'un U+FEFF : elles
+  deviennent U+FFFD, sans étiquette recollée (vérifié contre le serveur IMAP de test par
+  `server/tests/messagerie.integration.test.ts`). Le début d'un message que garde `summarize_mail`
+  est coupé sans laisser de demi-paire.
 - **Stockage.** Le PDF est gardé tel quel dans la base, comme les images, et resservi en
   téléchargement (`Content-Disposition: attachment`), jamais affiché dans la page. Son texte n'est
   pas écrit en base : il est gardé en mémoire (32 millions de caractères et 1 024 PDF au plus, de
