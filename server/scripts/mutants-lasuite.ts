@@ -532,6 +532,13 @@ const MUTANTS: Mutant[] = [
     to: "          false && earlyToken",
     suite: INTEGRATION,
   },
+  {
+    name: "un jeton qui ne s'ouvre pas avant la carte ne laisse aucune ligne au registre",
+    file: CALLS,
+    from: "      } catch (error) {\n        await recordCallFailed(error);",
+    to: "      } catch (error) {\n        void error;",
+    suite: INTEGRATION,
+  },
 ];
 
 function runSuite(suite: string, workspace?: "app"): boolean {

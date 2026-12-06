@@ -617,8 +617,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   lien). Un parent illisible, inconnu, ou sous lequel la personne ne peut pas créer, est refusé
   avant la carte (`refusal: before_approval_read`). Les arguments d'une création sont reconstruits
   à partir des seules clés que l'outil lit : une ligne de parent écrite par le modèle n'arrive
-  jamais sur la carte. Le jeton ouvert pour cette lecture resservit à la création s'il a moins
-  d'une minute. Nouveau crochet de transport `readBeforeApproval`.
+  jamais sur la carte. Le jeton ouvert pour cette lecture ressert à la création s'il a moins
+  d'une minute. Un échec à l'ouvrir (compte non connecté, jeton refusé par le fournisseur
+  d'identité) est inscrit au registre (`mcp.call_failed`), comme avant. Nouveau crochet de transport
+  `readBeforeApproval`.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

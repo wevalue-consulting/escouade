@@ -51,7 +51,9 @@ const suite = randomUUID().slice(0, 8);
 const botId = `docs_bot_${suite}`;
 const aliceId = `docs_alice_${suite}`;
 const brunoId = `docs_bruno_${suite}`;
-const people = [aliceId, brunoId];
+/** Une personne dont le jeton de rafraîchissement n'est plus admis par le fournisseur d'identité. */
+const denisId = `docs_denis_${suite}`;
+const people = [aliceId, brunoId, denisId];
 const CLIENT = {
   clientId: `escouade-${suite}`,
   clientSecret: `secret-${suite}`,
@@ -312,6 +314,7 @@ afterAll(async () => {
   const mine = [
     ...(await vaultRowsOf(aliceId)),
     ...(await vaultRowsOf(brunoId)),
+    ...(await vaultRowsOf(denisId)),
     ...(await database
       .select({ id: credentials.id })
       .from(credentials)
@@ -754,7 +757,7 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
       parentId: ALICE_NOTE,
       parentTitle: "Note de cadrage - Projet Pivot",
       parentAccess:
-        "Visible de 1 accès nommé (personnes ou équipes), et d'eux seuls.",
+        "Visible de 1 accès nommé (une personne ou une équipe), et de lui seul.",
     });
 
     // Au premier niveau aussi : ni lecture, ni ligne inventée.
@@ -783,21 +786,69 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
     expect(await rejected("not_shown_whole")).toBe(before + 1);
   });
 
+  /** Les lignes `mcp.call_failed` d'une création sous un parent, pour un collègue IA de ce fichier. */
+  const failedCreations = async () =>
+    (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_failed" &&
+        (row.payload as { tool?: string }).tool === "create_document",
+    );
+
   test("sans compte Docs connecté, la création sous un parent est refusée avant la carte", async () => {
     const outsider = `docs_carole_${suite}`;
     const continuation = inConversation("create_document", {
       ...SUMMARY,
       parentId: SHARED_PARENT,
     });
-    const before = fake.requests.length;
+    const before = {
+      docs: fake.requests.length,
+      failed: (await failedCreations()).length,
+    };
     const { error } = await settled(callIn(outsider, continuation));
     expect(error).toBeInstanceOf(PluginRefusedError);
     expect(String(error)).toContain("You have not connected your Docs account");
-    expect(fake.requests.length).toBe(before);
+    expect(fake.requests.length).toBe(before.docs);
     expect(
       (await approvals.list(outsider)).filter(
         (row) => row.action.toolCallId === continuation.toolCallId,
       ),
     ).toEqual([]);
+    // L'échec reste au registre, comme quand le jeton s'ouvrait au moment de l'appel.
+    const failed = (await failedCreations()).slice(before.failed);
+    expect(failed).toHaveLength(1);
+    expect((failed[0]?.payload as { failure?: string }).failure).toContain(
+      "You have not connected your Docs account",
+    );
+  });
+
+  test("un jeton que le fournisseur d'identité refuse : rien n'est lu, et l'échec est au registre", async () => {
+    await store.recordConnection({
+      serverId,
+      userId: denisId,
+      // Inconnu du faux fournisseur d'identité : il répond `invalid_grant`.
+      refreshToken: "refresh-que-personne-ne-connait",
+      scope: "openid offline_access",
+    });
+    const continuation = inConversation("create_document", {
+      ...SUMMARY,
+      parentId: SHARED_PARENT,
+    });
+    const before = {
+      docs: fake.requests.length,
+      failed: (await failedCreations()).length,
+    };
+    const { error } = await settled(callIn(denisId, continuation));
+    expect(error).toBeDefined();
+    expect(fake.requests.length).toBe(before.docs);
+    expect(
+      (await approvals.list(denisId)).filter(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      ),
+    ).toEqual([]);
+    const failed = (await failedCreations()).slice(before.failed);
+    expect(failed).toHaveLength(1);
+    const failure = (failed[0]?.payload as { failure?: string }).failure ?? "";
+    expect(failure).toBe(String((error as Error).message).slice(0, 400));
+    expect(failure).not.toContain("refresh-que-personne-ne-connait");
   });
 });

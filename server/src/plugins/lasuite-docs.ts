@@ -474,12 +474,16 @@ function parentAccessLine(parent: {
   nb_accesses_ancestors?: unknown;
 }): string {
   const count = parent.nb_accesses_ancestors;
-  const named =
-    typeof count === "number" && Number.isInteger(count) && count >= 0
-      ? `${count} accès ${count > 1 ? "nommés" : "nommé"} (personnes ou équipes)`
-      : "des accès nommés dont Docs n'a pas donné le nombre";
+  const known =
+    typeof count === "number" && Number.isInteger(count) && count >= 0;
+  const named = !known
+    ? "des accès nommés dont Docs n'a pas donné le nombre"
+    : count === 1
+      ? "1 accès nommé (une personne ou une équipe)"
+      : `${count} accès nommés (personnes ou équipes)`;
   const reach = parent.computed_link_reach;
-  if (reach === "restricted") return `Visible de ${named}, et d'eux seuls.`;
+  if (reach === "restricted")
+    return `Visible de ${named}, et ${known && count === 1 ? "de lui seul" : "d'eux seuls"}.`;
   if (reach === "authenticated")
     return `Visible de ${named}, et de toute personne connectée qui a le lien.`;
   if (reach === "public")

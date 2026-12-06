@@ -975,7 +975,8 @@ d'identité. Elle doit s'être déjà connectée une fois à Docs lui-même : si
 dit. À chaque création, une carte dans la conversation d'Escouade lui montre ce qui sera créé : le
 titre, le contenu et, sous un document parent, l'identifiant de ce parent, son titre (« Parent
 title ») et qui le voit (« Parent access » : le nombre d'accès nommés, personnes ou équipes, et qui
-d'autre l'ouvre par son lien). Escouade lit ce parent avec le compte de la personne juste avant la
+d'autre l'ouvre par son lien). Ce nombre compte des accès, pas des personnes distinctes : Docs compte
+ceux du parent et de ses ancêtres, et une personne nommée à deux niveaux y compte deux fois. Escouade lit ce parent avec le compte de la personne juste avant la
 carte. Un parent qui ne se lit pas (supprimé, sans accès) ou sous lequel elle ne peut pas créer est
 refusé avant la carte (`mcp.call_rejected`, `refusal: before_approval_read`). Elle n'offre que
 **Autoriser une fois** et **Refuser**. La carte coupe un texte au-delà de 2 000 caractères et masque ce
