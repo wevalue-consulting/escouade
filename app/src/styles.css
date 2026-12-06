@@ -7,6 +7,8 @@
 @import "@fontsource-variable/inter";
 @import "./theme.css";
 @import "./skins/skins.css";
+/* Escouade (#3) : le thème DSFR, qui ne s'applique que sous `data-theme="dsfr"` (OPENBOT_THEME). */
+@import "./themes/dsfr.css";
 
 /*
  * DM Sans, la police du site escouade-site : le même fichier, variable de 100 à 1000, servi par le

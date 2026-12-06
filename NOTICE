@@ -12,4 +12,11 @@ Escouade contient du code issu d'OpenBot v1.0.3 :
 Ce code est modifié depuis le 30 novembre 2026 ; l’historique Git du dépôt date chaque
 modification.
 
+Le thème DSFR (app/src/themes/dsfr.css) reprend les couleurs du Système de Design de
+l'État, version 1.15.4 :
+  Service d'Information du Gouvernement (SIG), https://github.com/GouvernementFR/dsfr,
+  version publiée le 12 octobre 2026, sous Licence Ouverte 2.0 (Etalab).
+Cette mention ne confère aucun caractère officiel à Escouade. Ni la police Marianne ni le
+bloc-marque de l'État ne sont distribués avec Escouade.
+
 Code source : https://github.com/wevalue-consulting/escouade
