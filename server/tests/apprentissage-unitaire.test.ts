@@ -223,7 +223,7 @@ describe("l'appel au modèle", () => {
       provider: "anthropic",
       model: "claude",
       resolveApiKey: async () => "cle",
-      environment: {},
+      environment: { ANTHROPIC_BASE_URL: "https://api.anthropic.com/v1" },
       fetchImpl: (async (url: string) => {
         urls.push(String(url));
         return new Response(
@@ -236,6 +236,25 @@ describe("l'appel au modèle", () => {
     });
     await modele("x", []);
     expect(urls).toEqual(["https://api.anthropic.com/v1/messages"]);
+  });
+
+  // Escouade (#175) : sans adresse écrite, l'analyse ne part nulle part, et le dit.
+  test("sans adresse, aucun appel, même avec une clé", async () => {
+    let appels = 0;
+    for (const provider of ["openai", "anthropic"] as const) {
+      const modele = creerModele({
+        provider,
+        model: "m",
+        resolveApiKey: async () => "cle",
+        environment: {},
+        fetchImpl: (async () => {
+          appels += 1;
+          return new Response("{}");
+        }) as unknown as typeof fetch,
+      });
+      await expect(modele("x", [])).rejects.toThrow("n'est pas écrite");
+    }
+    expect(appels).toBe(0);
   });
 
   test("sans clé, aucun appel", async () => {
@@ -258,6 +277,7 @@ describe("l'appel au modèle", () => {
       provider: "openai",
       model: "m",
       resolveApiKey: async () => "cle",
+      environment: { OPENAI_BASE_URL: "http://127.0.0.1:9/v1" },
       fetchImpl: (async () =>
         new Response("quota", { status: 429 })) as unknown as typeof fetch,
     });

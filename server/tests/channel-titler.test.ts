@@ -4,6 +4,9 @@ import { createChannelTitler } from "../src/channels/titler";
 import { runtimeModelForEnvironment } from "../src/copilot";
 import { resolveModelApiKey } from "../src/credentials";
 
+/** OpenAI reached as Escouade reaches it (#175): by its address, written. */
+const OPENAI_ITSELF = { OPENAI_BASE_URL: "https://api.openai.com/v1" };
+
 function respondWith(body: unknown, status = 200) {
   const calls: { url: string; body: Record<string, unknown> }[] = [];
   const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
@@ -28,13 +31,39 @@ describe("asking the model for a title", () => {
     const answer = await createChannelTitler({
       model: "gpt-4.1-mini",
       resolveApiKey: async () => "key-123",
-      environment: {},
+      environment: OPENAI_ITSELF,
       fetchImpl,
     })("Asked: which receipts count as travel?");
 
     expect(answer).toBe("Travel receipt rules");
     expect(calls[0]?.url).toBe("https://api.openai.com/v1/chat/completions");
     expect(calls[0]?.body.model).toBe("gpt-4.1-mini");
+  });
+
+  // Escouade (#175) : sans adresse écrite, aucun titre ne part, ni chez OpenAI ni ailleurs.
+  test("asks nothing, and says so, when no address is written", async () => {
+    const { calls, fetchImpl } = respondWith({
+      choices: [{ message: { content: "Travel receipt rules" } }],
+    });
+
+    await expect(
+      createChannelTitler({
+        model: "gpt-4.1-mini",
+        resolveApiKey: async () => "key-123",
+        environment: {},
+        fetchImpl,
+      })("Asked: which receipts count as travel?"),
+    ).rejects.toThrow("OPENAI_BASE_URL n'est pas écrite");
+    await expect(
+      createChannelTitler({
+        provider: "anthropic",
+        model: "claude-sonnet-5-5",
+        resolveApiKey: async () => "sk-ant-test",
+        environment: {},
+        fetchImpl,
+      })("Asked: anything?"),
+    ).rejects.toThrow("ANTHROPIC_BASE_URL n'est pas écrite");
+    expect(calls).toHaveLength(0);
   });
 
   test("asks the endpoint OPENAI_BASE_URL names, not OpenAI", async () => {
@@ -96,6 +125,7 @@ describe("asking the model for a title", () => {
       createChannelTitler({
         model: "gpt-4.1-mini",
         resolveApiKey: async () => "key-123",
+        environment: OPENAI_ITSELF,
         fetchImpl,
       })("Asked: anything?"),
     ).rejects.toThrow("429");
@@ -112,9 +142,11 @@ describe("asking the model for a title", () => {
     const thrown = await createChannelTitler({
       model: "gpt-4.1-mini",
       resolveApiKey: async () => "key-123",
+      environment: OPENAI_ITSELF,
       fetchImpl,
     })("Asked: anything?").catch((error: Error) => error.message);
 
+    expect(thrown).toContain("503");
     expect(thrown).not.toContain("\n");
   });
 
@@ -126,6 +158,7 @@ describe("asking the model for a title", () => {
     const answer = await createChannelTitler({
       model: "gpt-4.1-mini",
       resolveApiKey: async () => "key-123",
+      environment: OPENAI_ITSELF,
       fetchImpl,
     })("Asked: anything?");
 
@@ -169,7 +202,7 @@ describe("a deployment whose Bots run on Anthropic", () => {
       provider: "anthropic",
       model: "claude-sonnet-5-5",
       resolveApiKey: async () => "sk-ant-test",
-      environment: {},
+      environment: { ANTHROPIC_BASE_URL: "https://api.anthropic.com/v1" },
       fetchImpl,
     })("Asked: plan three days in Lisbon.");
 

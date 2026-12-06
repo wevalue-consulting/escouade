@@ -226,6 +226,7 @@ import { createMemoryIngestion } from "./memory/ingestion";
 import { createMemoryRuntime } from "./memory/runtime";
 import { createMemoryStore } from "./memory/store";
 import { offeredMemoryTools } from "./memory/tools";
+import { storedKeyWithoutAddressWarning } from "./model-address";
 import { reportModelAvailability } from "./model-availability-check";
 import { createModelCatalogue } from "./model-catalogue";
 import { createSignInNotifier, createSignInResumer } from "./passwords/resume";
@@ -1583,6 +1584,18 @@ const modelCheckAtBoot = (async () => {
   });
   return { outcome: await checkModelAvailability(), stamp };
 })().catch(() => undefined);
+// Escouade (#175) : une clé de modèle du coffre sans l'adresse de son fournisseur est ignorée, et le
+// démarrage le dit. Il ne refuse pas : l'administrateur doit pouvoir ouvrir l'écran qui la retire.
+void storedKeyWithoutAddressWarning({
+  provider: runtimeModel.provider,
+  keyId: tenantPackage.model.credentialSecretRef,
+  credentials: credentialStore,
+  environment: process.env,
+})
+  .then((warning) => {
+    if (warning) console.warn(warning);
+  })
+  .catch(() => undefined);
 
 // Named collaborators are bound once in actorAgentResolver for chat, hops, and headless turns.
 
@@ -2980,6 +2993,8 @@ const app = createApp(
     config.keyEncryptionKey,
     credentialStore,
     createAuditStore(database),
+    // Escouade (#175) : une clé de genre « Modèle » exige l'adresse du fournisseur du paquet.
+    { provider: runtimeModel.provider, environment: process.env },
   ),
   createPackageStatusReader(database),
   // The runtime call: the model, per-actor agent loading, and the two identity

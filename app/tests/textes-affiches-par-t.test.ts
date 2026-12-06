@@ -245,7 +245,7 @@ const PAS_A_TRADUIRE: { file: string; text: string; why: string }[] = [
   },
   {
     file: "app/src/components/manage/new-credential-page.tsx",
-    text: "OpenAI",
+    text: "Albert",
     why: "exemple de saisie : une marque",
   },
   // Exemples de saisie : une adresse, un domaine, un chemin, un code d'un service.

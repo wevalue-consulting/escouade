@@ -7,6 +7,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SQL } from "bun";
+import { credentialPlace, encryptSecret } from "../src/credentials";
 import { isLoopback } from "./support/boucle-locale";
 import {
   type RefusingProxy,
@@ -270,4 +272,154 @@ describe("aucun appel vers CopilotKit", () => {
       "THREAD_STORE=intelligence n'existe plus : Escouade garde les conversations dans Postgres, et seulement là. Retirez THREAD_STORE ou mettez « postgres ».",
     );
   }, 180_000);
+});
+
+/** Les lignes « error: … » d'un refus de démarrer, sans les lignes de source que Bun cite autour. */
+function refusalReasons(refused: string): string[] {
+  return refused
+    .split("\n")
+    .filter((line) => line.includes("error: "))
+    .map((line) =>
+      line.slice(line.indexOf("error: ") + "error: ".length).trim(),
+    );
+}
+
+/**
+ * Escouade (#175, spec 08 §1) : une clé de modèle ne part que vers l'adresse que l'exploitant a
+ * écrite. Sans adresse, la bibliothèque prenait celle d'OpenAI ou d'Anthropic.
+ */
+describe("aucune clé de modèle sans adresse", () => {
+  test.each([
+    {
+      key: "OPENAI_API_KEY",
+      address: "OPENAI_BASE_URL",
+      examples:
+        "Albert : https://albert.api.etalab.gouv.fr/v1 ; OpenAI : https://api.openai.com/v1",
+    },
+    {
+      key: "ANTHROPIC_API_KEY",
+      address: "ANTHROPIC_BASE_URL",
+      examples: "Anthropic : https://api.anthropic.com/v1",
+    },
+  ])(
+    "$key seule refuse de démarrer, dit quoi écrire et ne tente rien au-dehors",
+    async ({ key, address, examples }) => {
+      const log = join(RELEVE, `${randomUUID()}.jsonl`);
+      const from = proxy.attempts.length;
+      let refused = "";
+      try {
+        const server = await startServer({
+          databaseUrl: database.url,
+          modelPort: model.port as number,
+          preload: RECORDER,
+          extraEnv: {
+            // Une ligne `X=` laissée dans un `.env` compte comme absente.
+            OPENAI_API_KEY: "",
+            OPENAI_BASE_URL: "",
+            [key]: "cle-sans-adresse",
+            [address]: "",
+            ...proxy.env,
+            ESCOUADE_EGRESS_LOG: log,
+          },
+        });
+        await server.stop();
+      } catch (error) {
+        refused = String(error);
+      }
+
+      expect(existsSync(log)).toBe(true);
+      expectNoEgress(log, from);
+      expect(refused).toContain("Le serveur n'a pas démarré");
+      expect(refusalReasons(refused)).toContain(
+        `${key} est posée, mais pas ${address} : Escouade n'envoie pas les conversations à une adresse que personne n'a écrite. Écrivez l'adresse du fournisseur dans ${address} (${examples}), puis redémarrez Escouade.`,
+      );
+    },
+    180_000,
+  );
+
+  test("sans clé ni adresse, le serveur démarre, et le tour est refusé sans rien tenter au-dehors", async () => {
+    const log = join(RELEVE, `${randomUUID()}.jsonl`);
+    const from = proxy.attempts.length;
+    const server = await startServer({
+      databaseUrl: database.url,
+      modelPort: model.port as number,
+      preload: RECORDER,
+      extraEnv: {
+        OPENAI_API_KEY: "",
+        OPENAI_BASE_URL: "",
+        ...proxy.env,
+        ESCOUADE_EGRESS_LOG: log,
+      },
+    });
+    let asked = { status: 0, body: "" };
+    try {
+      // Titres, routage, liste des modèles, vérification au démarrage : le temps de partir.
+      await Bun.sleep(3_000);
+      asked = await say(server.port, randomUUID(), "Bonjour Escouade");
+    } finally {
+      await server.stop();
+    }
+
+    expectNoEgress(log, from);
+    expect(asked.body).not.toContain("Reçu : Bonjour Escouade");
+    expect(asked.body).toContain("Model credential is not configured");
+  }, 180_000);
+
+  test("une clé du coffre sans adresse est ignorée : le serveur démarre, l'avertit, et chaque tour est refusé", async () => {
+    // Une base à part : la clé du coffre servirait aux autres tests de ce fichier.
+    const vault = await createBootDatabase();
+    const log = join(RELEVE, `${randomUUID()}.jsonl`);
+    const from = proxy.attempts.length;
+    const refusal =
+      "Une clé de modèle est enregistrée dans Administration > Identifiants, mais OPENAI_BASE_URL n'est pas écrite : Escouade ne s'en sert pas. Écrivez l'adresse du fournisseur dans OPENAI_BASE_URL, puis redémarrez Escouade.";
+    try {
+      const id = randomUUID();
+      const sql = new SQL(vault.url);
+      try {
+        // La clé du paquet d'exemple (`examples/service-public/model.yaml`), chiffrée pour sa ligne.
+        await sql`INSERT INTO credentials (id, kind, provider, key_id, encrypted_value, metadata)
+          VALUES (${id}, 'model', 'openai', 'openai-api-key', ${await encryptSecret(
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "cle-du-coffre",
+            credentialPlace(id),
+          )}, ${{}})`;
+      } finally {
+        await sql.close();
+      }
+
+      const server = await startServer({
+        databaseUrl: vault.url,
+        modelPort: model.port as number,
+        preload: RECORDER,
+        extraEnv: {
+          OPENAI_API_KEY: "",
+          OPENAI_BASE_URL: "",
+          ...proxy.env,
+          ESCOUADE_EGRESS_LOG: log,
+        },
+      });
+      let asked = { status: 0, body: "" };
+      let output = "";
+      try {
+        await Bun.sleep(3_000);
+        asked = await say(server.port, randomUUID(), "Bonjour Escouade");
+        output = server.output();
+      } finally {
+        await server.stop();
+      }
+
+      expectNoEgress(log, from);
+      const warning = output
+        .split("\n")
+        .find((line) => line.includes("model-credential-without-address"));
+      expect(warning).toBeDefined();
+      expect(JSON.parse(warning ?? "{}").message).toBe(refusal);
+      // Jamais la valeur de la clé.
+      expect(output).not.toContain("cle-du-coffre");
+      expect(asked.body).not.toContain("Reçu : Bonjour Escouade");
+      expect(asked.body).toContain(refusal);
+    } finally {
+      await vault.drop();
+    }
+  }, 240_000);
 });

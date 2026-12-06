@@ -19,6 +19,7 @@ async function startBot(environment: Record<string, string>) {
         PATH: process.env.PATH ?? "",
         MANAGED_AGENT_TOKEN: "",
         OPENAI_API_KEY: "",
+        OPENAI_BASE_URL: "",
         ...environment,
       },
       stdout: "pipe",
@@ -35,12 +36,32 @@ async function startBot(environment: Record<string, string>) {
   return { exitCode, stderr };
 }
 
-test("agent-bot refuses to start when the model key is empty", async () => {
+// Escouade (#175) : sans OPENAI_BASE_URL, la bibliothèque d'OpenAI prenait api.openai.com.
+test("agent-bot refuses to start without OPENAI_BASE_URL, key or no key", async () => {
+  // Compose passes `${OPENAI_BASE_URL:-}`, so an unset address arrives as an empty string, and a
+  // blank one counts as unset.
+  for (const address of ["", "   "]) {
+    const { exitCode, stderr } = await startBot({
+      MANAGED_AGENT_TOKEN: "test-token",
+      OPENAI_API_KEY: "sk-test",
+      OPENAI_BASE_URL: address,
+    });
+
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(
+      "OPENAI_BASE_URL n'est pas écrite : ce Bot n'envoie pas les conversations à une adresse que personne n'a écrite.",
+    );
+    expect(stderr).toContain("https://albert.api.etalab.gouv.fr/v1");
+  }
+});
+
+test("agent-bot refuses to start when OpenAI is named and the model key is empty", async () => {
   // Compose passes `${OPENAI_API_KEY:-}`, so an unset key arrives as an empty
   // string rather than missing altogether.
   const { exitCode, stderr } = await startBot({
     MANAGED_AGENT_TOKEN: "test-token",
     OPENAI_API_KEY: "",
+    OPENAI_BASE_URL: "https://api.openai.com/v1",
   });
 
   expect(exitCode).toBe(1);
@@ -50,6 +71,7 @@ test("agent-bot refuses to start when the model key is empty", async () => {
 test("agent-bot still refuses to start without its server token", async () => {
   const { exitCode, stderr } = await startBot({
     OPENAI_API_KEY: "sk-test",
+    OPENAI_BASE_URL: "http://127.0.0.1:9/v1",
   });
 
   expect(exitCode).toBe(1);
@@ -61,6 +83,7 @@ test("agent-bot refuses a model it cannot drive however the name is spaced", asy
     const { exitCode, stderr } = await startBot({
       MANAGED_AGENT_TOKEN: "test-token",
       OPENAI_API_KEY: "sk-test",
+      OPENAI_BASE_URL: "http://127.0.0.1:9/v1",
       BOT_MODEL: model,
     });
 

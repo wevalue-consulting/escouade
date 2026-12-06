@@ -465,7 +465,15 @@ function appWith(input: {
   /** Another app's sources, for a second reader of the same server. */
   setup?: SetupSources;
 }) {
-  const config = loadConfig(testEnvironment(input.environment));
+  // Escouade (#175) : une clé de modèle sans son adresse refuse le démarrage. La liste n'en lit pas
+  // l'adresse : elle est écrite ici pour que la configuration se charge.
+  const config = loadConfig(
+    testEnvironment({
+      OPENAI_BASE_URL: "https://modele.test/v1",
+      ANTHROPIC_BASE_URL: "https://modele.test/v1",
+      ...input.environment,
+    }),
+  );
   const person = PEOPLE[input.who];
   const counts = { checks: 0 };
   const setup =
@@ -1258,6 +1266,8 @@ const PERSONAL = {
   OPENBOT_SINGLE_USER: "true",
   AGENT_COMPUTER_URL: "http://127.0.0.1:7000",
   OPENAI_API_KEY: "sk-set",
+  // Escouade (#175) : une clé de modèle ne va pas sans l'adresse de son fournisseur.
+  OPENAI_BASE_URL: "https://api.openai.com/v1",
 };
 
 describe("Slack and Teams on the personal edition", () => {

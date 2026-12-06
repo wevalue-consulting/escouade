@@ -153,8 +153,11 @@ export const EFFORT_ORDER = [
   "max",
 ] as const;
 
-const OPENAI_API = "https://api.openai.com";
-const ANTHROPIC_API = "https://api.anthropic.com";
+/**
+ * OpenAI's own host, to tell a written `OPENAI_BASE_URL` that names it from a gateway. Never called
+ * as such: Escouade (#175) has no default address, so nothing is listed without one.
+ */
+const OPENAI_HOST = "api.openai.com";
 const ANTHROPIC_VERSION = "2023-06-01";
 /** What a Claude plan's OAuth token is accepted under, as Claude Code itself sends it. */
 const ANTHROPIC_OAUTH_BETA = "oauth-2025-04-20";
@@ -263,8 +266,8 @@ export function modelLabel(id: string): string {
   return [`GPT-${match[1]}`, ...rest].join(" ");
 }
 
-function base(value: string | undefined, fallback: string): string {
-  return (value?.trim() || fallback).replace(/\/+$/, "");
+function base(value: string | undefined): string | null {
+  return value?.trim().replace(/\/+$/, "") || null;
 }
 
 function hostOf(url: string): string | undefined {
@@ -290,7 +293,7 @@ export function modelSourceFor(
   const configured = environment.OPENAI_BASE_URL?.trim();
   if (!configured) return "openai";
   const host = hostOf(configured);
-  if (host === hostOf(OPENAI_API)) return "openai";
+  if (host === OPENAI_HOST) return "openai";
   if (host === "generativelanguage.googleapis.com") return "google";
   if (host === "api.x.ai") return "xai";
   if (signedInThroughProxy(environment)) {
@@ -318,15 +321,20 @@ function sourceVendor(source: ModelSource): string | undefined {
   }
 }
 
-/** The listing endpoint under the base URL the Bots call, which may or may not end in its version. */
+/**
+ * The listing endpoint under the base URL the Bots call, which may or may not end in its version.
+ * Escouade (#175) : `null` sans adresse écrite, jamais l'adresse publique du fournisseur.
+ */
 export function modelsUrl(
   provider: RuntimeModel["provider"],
   environment: Record<string, string | undefined>,
-): string {
-  const root =
+): string | null {
+  const root = base(
     provider === "anthropic"
-      ? base(environment.ANTHROPIC_BASE_URL, ANTHROPIC_API)
-      : base(environment.OPENAI_BASE_URL, OPENAI_API);
+      ? environment.ANTHROPIC_BASE_URL
+      : environment.OPENAI_BASE_URL,
+  );
+  if (!root) return null;
   const versioned = /\/v\d+(beta)?(\/openai)?$/.test(root)
     ? root
     : `${root}/v1`;
@@ -362,9 +370,12 @@ function listingRequest(
      * here Anthropic answered 401, nothing was listed, and no Claude plan had a model picker.
      */
     const oauth = environment.CLAUDE_CODE_OAUTH_TOKEN?.trim();
-    if (!model.plan || !oauth) return null;
+    // Escouade (#175) : sans ANTHROPIC_BASE_URL, rien n'est demandé, et le sélecteur garde les
+    // modèles que tout forfait comprend.
+    const url = modelsUrl("anthropic", environment);
+    if (!model.plan || !oauth || !url) return null;
     return {
-      url: modelsUrl("anthropic", environment),
+      url,
       headers: {
         authorization: `Bearer ${oauth}`,
         "anthropic-version": ANTHROPIC_VERSION,
@@ -372,22 +383,26 @@ function listingRequest(
       },
     };
   }
-  if (source === "anthropic")
+  if (source === "anthropic") {
+    // Escouade (#175) : aucun appel implicite à api.anthropic.com, comme pour OpenAI plus bas.
+    const url = modelsUrl("anthropic", environment);
+    if (!url) return null;
     return {
-      url: modelsUrl("anthropic", environment),
+      url,
       headers: {
         ...(key ? { "x-api-key": key } : {}),
         "anthropic-version": ANTHROPIC_VERSION,
       },
     };
+  }
   /*
    * Escouade : aucun appel implicite à api.openai.com. `OPENAI_API_KEY` sert à tout endpoint
    * compatible (Albert, une passerelle) ; sans `OPENAI_BASE_URL`, rien ne dit où l'envoyer, et une
    * clé Albert partirait chez OpenAI. OpenAI en direct s'ouvre en l'écrivant :
    * `OPENAI_BASE_URL=https://api.openai.com/v1`.
    */
-  if (!environment.OPENAI_BASE_URL?.trim()) return null;
   const url = modelsUrl("openai", environment);
+  if (!url) return null;
   return {
     url:
       source === "xai" && hostOf(url) === "api.x.ai"

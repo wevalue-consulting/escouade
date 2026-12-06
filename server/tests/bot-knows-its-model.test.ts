@@ -45,12 +45,14 @@ const CLAUDE_PLAN_OAUTH = "synthetic-claude-plan-oauth-token";
 
 /**
  * The catalogue as the deployment builds it, reading the providers' own listings. Escouade asks
- * api.openai.com only once `OPENAI_BASE_URL` names it, so the default environment does.
+ * api.openai.com only once `OPENAI_BASE_URL` names it, and api.anthropic.com only once
+ * `ANTHROPIC_BASE_URL` does (#175), so the default environment names both.
  */
 function catalogueFor(
   model: RuntimeModel,
   environment: Record<string, string | undefined> = {
     OPENAI_BASE_URL: "https://api.openai.com/v1",
+    ANTHROPIC_BASE_URL: "https://api.anthropic.com/v1",
   },
 ) {
   return createModelCatalogue({

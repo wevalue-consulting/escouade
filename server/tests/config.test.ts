@@ -148,6 +148,54 @@ describe("deployment configuration", () => {
     ).toEqual([]);
   });
 
+  // Escouade (#175) : une clé de modèle posée par variable sans l'adresse de son fournisseur.
+  test("une clé de modèle sans son adresse refuse de démarrer et dit quoi écrire", () => {
+    for (const [key, address, examples] of [
+      [
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "Albert : https://albert.api.etalab.gouv.fr/v1 ; OpenAI : https://api.openai.com/v1",
+      ],
+      [
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_BASE_URL",
+        "Anthropic : https://api.anthropic.com/v1",
+      ],
+    ] as const) {
+      for (const blank of [undefined, "", "   "]) {
+        expect(() =>
+          loadConfig({ ...baseEnvironment, [key]: "cle", [address]: blank }),
+        ).toThrow(
+          `${key} est posée, mais pas ${address} : Escouade n'envoie pas les conversations à une adresse que personne n'a écrite. Écrivez l'adresse du fournisseur dans ${address} (${examples}), puis redémarrez Escouade.`,
+        );
+      }
+      // L'adresse écrite, la clé passe ; l'adresse de l'autre fournisseur ne compte pas.
+      expect(() =>
+        loadConfig({
+          ...baseEnvironment,
+          [key]: "cle",
+          [address]: "https://modele.test/v1",
+        }),
+      ).not.toThrow();
+    }
+    expect(() =>
+      loadConfig({
+        ...baseEnvironment,
+        ANTHROPIC_API_KEY: "cle",
+        OPENAI_BASE_URL: "https://albert.test/v1",
+      }),
+    ).toThrow("ANTHROPIC_API_KEY est posée, mais pas ANTHROPIC_BASE_URL");
+    // Sans clé ni adresse, le serveur démarre ; une clé vide compte comme absente.
+    expect(() => loadConfig(baseEnvironment)).not.toThrow();
+    expect(() =>
+      loadConfig({
+        ...baseEnvironment,
+        OPENAI_API_KEY: " ",
+        ANTHROPIC_API_KEY: "",
+      }),
+    ).not.toThrow();
+  });
+
   test("THREAD_STORE=intelligence refuse de démarrer et dit quoi faire", () => {
     expect(() =>
       loadConfig({

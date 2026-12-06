@@ -28,6 +28,7 @@ import {
 } from "./dictation/config";
 import { type OcrConfig, ocrConfig } from "./documents/ocr-config";
 import { type Edition, parseEdition } from "./edition";
+import { modelKeyWithoutAddress } from "./model-address";
 import type { BrokerProvider } from "./plugins/access";
 import { searxngAddressProblem } from "./plugins/searxng-address";
 import { type VoiceConfig, voiceConfig } from "./voice/config";
@@ -1741,6 +1742,14 @@ export function loadConfig(
       `${searxngProblem} Write the internal address of this deployment's SearXNG, such as http://searxng:8080, or leave it empty to keep web search closed.`,
     );
   }
+  /*
+   * Escouade (#175) : une clé de modèle posée par variable sans l'adresse de son fournisseur refuse
+   * le démarrage. Sans adresse, la bibliothèque prenait celle d'OpenAI ou d'Anthropic, et une clé
+   * Albert y partait avec les conversations. Sans clé ni adresse, le serveur démarre, et aucun
+   * appel au modèle ne part.
+   */
+  const modelKeyRefusal = modelKeyWithoutAddress(environment);
+  if (modelKeyRefusal) throw new Error(modelKeyRefusal);
   const workerSharedSecret = optional(environment, "WORKER_SHARED_SECRET");
   const deploymentKey = keyEncryptionKey(environment);
   const webBotAuth = webBotAuthFromEnv(environment, {

@@ -264,7 +264,11 @@ function neverSentAway(asked: { url: string; headers: Headers }[]) {
         expect(value).not.toContain(MANAGED);
 }
 
+/** Escouade (#175) : Anthropic n'est demandé qu'à l'adresse écrite, jamais par défaut. */
+const ANTHROPIC_ITSELF = { ANTHROPIC_BASE_URL: "https://api.anthropic.com/v1" };
+
 const claudePlan = {
+  ...ANTHROPIC_ITSELF,
   CLAUDE_CODE_OAUTH_TOKEN: CLAUDE_OAUTH,
   PICKED_HARNESS_IMAGE: "ghcr.io/copilotkit/openbot-agent-claude-sdk:1.0.0",
   PICKED_HARNESS_URL: HARNESS,
@@ -311,12 +315,27 @@ describe("every sign-in the Desktop offers has a model to pick", () => {
 
   test("an Anthropic API key: Anthropic's own listing, on Sonnet", async () => {
     const { read } = await catalogueFor({
+      ...ANTHROPIC_ITSELF,
       ANTHROPIC_API_KEY: ANTHROPIC_KEY,
       BOT_PROVIDER: "anthropic",
     });
     expect(read.source).toBe("anthropic");
     expect(read.choosable).toBe(true);
     expect(read.default).toBe("claude-sonnet-5-5");
+  });
+
+  // Escouade (#175) : une clé Anthropic sans ANTHROPIC_BASE_URL n'est demandée nulle part.
+  test("an Anthropic API key without its address: nothing is asked, the configured model stays", async () => {
+    const { read, asked } = await catalogueFor({
+      ANTHROPIC_API_KEY: ANTHROPIC_KEY,
+      BOT_PROVIDER: "anthropic",
+    });
+    expect(read.source).toBe("anthropic");
+    expect(read.choosable).toBe(false);
+    // models.dev, which describes models, is the only thing read; no provider is asked.
+    expect(asked.filter((call) => !call.url.startsWith(MODELS_DEV))).toEqual(
+      [],
+    );
   });
 
   test("a Claude plan Anthropic lists models for: Anthropic's listing, on the plan's token", async () => {

@@ -3,6 +3,9 @@ import type { SaveVoiceSessionInput } from "@openbot/shared/voice-session";
 import { parseVoiceSessionInput } from "../src/voice/sessions";
 import { createVoiceSummarizer } from "../src/voice/summary";
 
+/** Escouade (#175) : le modèle des conversations n'est appelé qu'à l'adresse écrite. */
+const CHAT_ADDRESS = { OPENAI_BASE_URL: "https://albert.test/v1" };
+
 const input: SaveVoiceSessionInput = {
   id: "session-1",
   channelId: "channel-1",
@@ -40,7 +43,9 @@ test("voice summary uses the chat credential and treats transcript as quoted dat
   const summarize = createVoiceSummarizer({
     model: { provider: "openai", defaultModel: "chat-model" },
     resolveApiKey: async () => "chat-key",
-    fetchImpl: async (_url, init) => {
+    environment: CHAT_ADDRESS,
+    fetchImpl: async (url, init) => {
+      expect(String(url)).toBe("https://albert.test/v1/chat/completions");
       calls++;
       expect(new Headers(init?.headers).get("authorization")).toBe(
         "Bearer chat-key",
@@ -82,8 +87,26 @@ test("missing keys and provider failures cannot appear as successful summaries",
       createVoiceSummarizer({
         model: { provider: "openai", defaultModel: "chat" },
         resolveApiKey: async () => "key",
+        environment: CHAT_ADDRESS,
         fetchImpl: async () => response,
       })(input.transcript),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Voice summary");
   }
+});
+
+// Escouade (#175) : sans adresse écrite, le résumé ne part nulle part, et le dit.
+test("no summary is asked without the chat model's address", async () => {
+  let calls = 0;
+  await expect(
+    createVoiceSummarizer({
+      model: { provider: "openai", defaultModel: "chat" },
+      resolveApiKey: async () => "key",
+      environment: {},
+      fetchImpl: async () => {
+        calls++;
+        return Response.json({});
+      },
+    })(input.transcript),
+  ).rejects.toThrow("OPENAI_BASE_URL n'est pas écrite");
+  expect(calls).toBe(0);
 });

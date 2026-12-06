@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { chatCompletionsUrl } from "../src/routing/model";
+import { ModelAddressMissingError } from "../src/model-address";
+import { anthropicMessagesUrl, chatCompletionsUrl } from "../src/routing/model";
 
 /**
  * Where the deployment's own model calls go.
@@ -11,10 +12,18 @@ import { chatCompletionsUrl } from "../src/routing/model";
  * anything, which is why the case is pinned here rather than left to a comment.
  */
 describe("chatCompletionsUrl", () => {
-  test("unset falls back to the public API, with its version", () => {
-    expect(chatCompletionsUrl({})).toBe(
-      "https://api.openai.com/v1/chat/completions",
+  // Escouade (#175) : plus d'adresse par défaut ; sans OPENAI_BASE_URL, rien ne part.
+  test("unset is refused, never the public API", () => {
+    expect(() => chatCompletionsUrl({})).toThrow(ModelAddressMissingError);
+    expect(() => chatCompletionsUrl({})).toThrow(
+      "OPENAI_BASE_URL n'est pas écrite",
     );
+  });
+
+  test("OpenAI itself is reached by writing its address", () => {
+    expect(
+      chatCompletionsUrl({ OPENAI_BASE_URL: "https://api.openai.com/v1" }),
+    ).toBe("https://api.openai.com/v1/chat/completions");
   });
 
   test("a gateway documented with /v1 is not given a second one", () => {
@@ -42,11 +51,11 @@ describe("chatCompletionsUrl", () => {
   });
 
   test("whitespace and empty are the same as unset", () => {
-    expect(chatCompletionsUrl({ OPENAI_BASE_URL: "   " })).toBe(
-      "https://api.openai.com/v1/chat/completions",
+    expect(() => chatCompletionsUrl({ OPENAI_BASE_URL: "   " })).toThrow(
+      ModelAddressMissingError,
     );
-    expect(chatCompletionsUrl({ OPENAI_BASE_URL: "" })).toBe(
-      "https://api.openai.com/v1/chat/completions",
+    expect(() => chatCompletionsUrl({ OPENAI_BASE_URL: "" })).toThrow(
+      ModelAddressMissingError,
     );
   });
 
@@ -55,5 +64,24 @@ describe("chatCompletionsUrl", () => {
     expect(
       chatCompletionsUrl({ OPENAI_BASE_URL: "https://x.test/v1beta" }),
     ).toBe("https://x.test/v1beta/v1/chat/completions");
+  });
+});
+
+describe("anthropicMessagesUrl", () => {
+  test("unset or blank is refused, never Anthropic's public API (#175)", () => {
+    for (const environment of [{}, { ANTHROPIC_BASE_URL: "  " }]) {
+      expect(() => anthropicMessagesUrl(environment)).toThrow(
+        "ANTHROPIC_BASE_URL n'est pas écrite",
+      );
+    }
+  });
+
+  test("a written address is used, with its version", () => {
+    expect(
+      anthropicMessagesUrl({ ANTHROPIC_BASE_URL: "https://api.anthropic.com" }),
+    ).toBe("https://api.anthropic.com/v1/messages");
+    expect(
+      anthropicMessagesUrl({ ANTHROPIC_BASE_URL: "https://proxy.test/v1/" }),
+    ).toBe("https://proxy.test/v1/messages");
   });
 });

@@ -181,7 +181,7 @@ export function NewCredentialPage() {
                       onChange={(event) =>
                         field.handleChange(event.target.value)
                       }
-                      placeholder="OpenAI"
+                      placeholder="Albert"
                       value={field.state.value}
                     />
                     {isInvalid ? (
@@ -282,10 +282,12 @@ export function NewCredentialPage() {
           </form.Subscribe>
           {createCredential.error ? (
             <p className="mt-5 text-destructive text-sm" role="alert">
-              {t(
-                "Impossible d'enregistrer l'identifiant. Réessayez.",
-                "Couldn't save the credential. Try again.",
-              )}
+              {/* Escouade (#175) : le refus du serveur dit quoi faire (une clé de modèle sans adresse). */}
+              {createCredential.error.message ||
+                t(
+                  "Impossible d'enregistrer l'identifiant. Réessayez.",
+                  "Couldn't save the credential. Try again.",
+                )}
             </p>
           ) : null}
         </PageCard>

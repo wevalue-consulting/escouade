@@ -11,6 +11,7 @@ import {
   encryptSecret,
   resolveModelApiKey,
 } from "../src/credentials";
+import { ModelAddressMissingError } from "../src/model-address";
 import {
   anthropicMessagesUrl,
   createModelCompleter,
@@ -20,6 +21,8 @@ import {
 import { validateTenantPackage } from "../src/tenant-package";
 
 const encryptionKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+/** Escouade (#175) : une clé Anthropic ne sert qu'avec l'adresse de son fournisseur. */
+const ANTHROPIC_ADDRESS = "https://anthropic.example/v1";
 const originalEnvironment = {
   OPENAI_BASE_URL: process.env.OPENAI_BASE_URL,
   ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL,
@@ -68,9 +71,10 @@ describe("deployment API-key provider selection", () => {
       normalizeModelBaseUrls(environment);
       expect(environment.ANTHROPIC_BASE_URL).toBe(expected);
     }
+    // Escouade (#175) : plus d'adresse par défaut ; sans adresse, l'appel est refusé.
     for (const value of [undefined, "", "  "]) {
-      expect(anthropicMessagesUrl({ ANTHROPIC_BASE_URL: value })).toBe(
-        "https://api.anthropic.com/v1/messages",
+      expect(() => anthropicMessagesUrl({ ANTHROPIC_BASE_URL: value })).toThrow(
+        "ANTHROPIC_BASE_URL n'est pas écrite",
       );
     }
     for (const value of [
@@ -166,6 +170,7 @@ describe("deployment API-key provider selection", () => {
           },
         },
         environment: {
+          ANTHROPIC_BASE_URL: ANTHROPIC_ADDRESS,
           OPENAI_API_KEY: "wrong-provider",
           ANTHROPIC_API_KEY: "environment-anthropic",
         },
@@ -190,6 +195,7 @@ describe("deployment API-key provider selection", () => {
       await resolveModelApiKey({
         ...noStored,
         environment: {
+          ANTHROPIC_BASE_URL: ANTHROPIC_ADDRESS,
           OPENAI_API_KEY: "wrong-provider",
           ANTHROPIC_API_KEY: " synthetic-anthropic ",
         },
@@ -210,9 +216,66 @@ describe("deployment API-key provider selection", () => {
             encryptedValue: "corrupt",
           }),
         },
-        environment: { ANTHROPIC_API_KEY: "must-not-fallback" },
+        environment: {
+          ANTHROPIC_BASE_URL: ANTHROPIC_ADDRESS,
+          ANTHROPIC_API_KEY: "must-not-fallback",
+        },
       }),
     ).rejects.toThrow("Credential envelope is invalid");
+  });
+
+  /*
+   * Escouade (#175) : seconde barrière derrière le refus du démarrage. Sans l'adresse du
+   * fournisseur, aucune clé n'est rendue, ni celle du coffre ni celle de l'environnement, et le refus
+   * dit quoi écrire. Sans clé du tout, rien à refuser : `null`.
+   */
+  test("no key is handed out without its provider's address", async () => {
+    const here = credentialPlace("stored-model-credential");
+    const encryptedValue = await encryptSecret(encryptionKey, "stored", here);
+    const stored = {
+      readModelSecret: async () => ({
+        id: "stored-model-credential",
+        encryptedValue,
+      }),
+    };
+    const nothing = { readModelSecret: async () => null };
+    for (const provider of ["openai", "anthropic"] as const) {
+      const variable =
+        provider === "openai" ? "OPENAI_BASE_URL" : "ANTHROPIC_BASE_URL";
+      const key =
+        provider === "openai" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY";
+      for (const blank of [{}, { [variable]: "  " }]) {
+        const vault = resolveModelApiKey({
+          encryptionKey,
+          provider,
+          keyId: "primary-model",
+          reader: stored,
+          environment: blank,
+        });
+        await expect(vault).rejects.toBeInstanceOf(ModelAddressMissingError);
+        await expect(vault).rejects.toThrow(
+          `Une clé de modèle est enregistrée dans Administration > Identifiants, mais ${variable} n'est pas écrite : Escouade ne s'en sert pas. Écrivez l'adresse du fournisseur dans ${variable}, puis redémarrez Escouade.`,
+        );
+        await expect(
+          resolveModelApiKey({
+            encryptionKey,
+            provider,
+            keyId: "primary-model",
+            reader: nothing,
+            environment: { ...blank, [key]: "environment-key" },
+          }),
+        ).rejects.toThrow(`${key} est posée, mais pas ${variable}`);
+        expect(
+          await resolveModelApiKey({
+            encryptionKey,
+            provider,
+            keyId: "primary-model",
+            reader: nothing,
+            environment: blank,
+          }),
+        ).toBeNull();
+      }
+    }
   });
 });
 
@@ -273,7 +336,8 @@ test.each([
           encryptionKey,
           provider: model.provider,
           keyId: "primary-model",
-          environment: {},
+          // Escouade (#175) : la clé du coffre ne sert qu'avec l'adresse écrite plus haut.
+          environment: process.env,
           reader: {
             readModelSecret: async () => ({
               id: "stored-model-credential",
@@ -345,6 +409,73 @@ test.each([
     } finally {
       await proxy?.stop(true);
       await mock.stop();
+    }
+  },
+);
+
+/*
+ * Escouade (#175) : une clé de modèle au coffre sans l'adresse de son fournisseur est ignorée. Le
+ * roster se construit, et le tour d'un collègue IA intégré est refusé avec le texte prévu, sans
+ * qu'aucune requête ne parte.
+ */
+test.each([
+  { provider: "openai" as const, defaultModel: "gpt-5.6-terra" },
+  { provider: "anthropic" as const, defaultModel: "claude-sonnet-4-5" },
+])(
+  "a stored $provider key without its address: every built-in turn is refused, nothing is sent",
+  async (model) => {
+    const variable =
+      model.provider === "openai" ? "OPENAI_BASE_URL" : "ANTHROPIC_BASE_URL";
+    const sent: string[] = [];
+    const interception = spyOn(globalThis, "fetch").mockImplementation(((
+      input: string | URL | Request,
+    ) => {
+      sent.push(String(input instanceof Request ? input.url : input));
+      return Promise.resolve(new Response("{}"));
+    }) as typeof fetch);
+    try {
+      process.env.ANTHROPIC_BASE_URL = "";
+      process.env.OPENAI_BASE_URL = "";
+      normalizeModelBaseUrls();
+      const here = credentialPlace("stored-model-credential");
+      const encryptedValue = await encryptSecret(encryptionKey, "stored", here);
+      const agents = await resolveRuntimeAgents(
+        async () => [
+          {
+            id: "general-assistant",
+            name: "General Assistant",
+            type: "built_in",
+            systemPrompt: "Answer simply.",
+          },
+        ],
+        model,
+        () =>
+          resolveModelApiKey({
+            encryptionKey,
+            provider: model.provider,
+            keyId: "primary-model",
+            environment: process.env,
+            reader: {
+              readModelSecret: async () => ({
+                id: "stored-model-credential",
+                encryptedValue,
+              }),
+            },
+          }),
+      );
+      const agent = agents["general-assistant"]?.clone();
+      if (!agent) throw new Error("The built-in agent was not constructed");
+      agent.addMessage({ id: "request", role: "user", content: "Hello" });
+      const failure = await agent.runAgent().then(
+        () => null,
+        (error: Error) => error.message,
+      );
+      expect(failure).toBe(
+        `Une clé de modèle est enregistrée dans Administration > Identifiants, mais ${variable} n'est pas écrite : Escouade ne s'en sert pas. Écrivez l'adresse du fournisseur dans ${variable}, puis redémarrez Escouade.`,
+      );
+      expect(sent).toEqual([]);
+    } finally {
+      interception.mockRestore();
     }
   },
 );
@@ -550,19 +681,19 @@ test("cancelling an Anthropic selector closes its in-flight HTTP request", async
 }, 5000);
 
 describe("the router's fast model", () => {
-  test("defaults to a small model per provider, and to nothing behind a gateway", () => {
-    expect(routingModelFor(anthropicModel, {})).toBe("claude-haiku-5-5");
-    expect(routingModelFor(packageModel, {})).toBe("gpt-6-luna");
+  // Escouade (#175) : plus de petit modèle deviné, ni sans adresse ni derrière une passerelle.
+  test("guesses no model, with or without an address", () => {
+    expect(routingModelFor(anthropicModel, {})).toBeUndefined();
+    expect(routingModelFor(packageModel, {})).toBeUndefined();
     expect(
       routingModelFor(packageModel, { OPENAI_BASE_URL: "https://gw/v1" }),
     ).toBeUndefined();
     expect(
       routingModelFor(anthropicModel, { ANTHROPIC_BASE_URL: "https://gw" }),
     ).toBeUndefined();
-    // A gateway for the other provider says nothing about this one.
     expect(
       routingModelFor(anthropicModel, { OPENAI_BASE_URL: "https://gw/v1" }),
-    ).toBe("claude-haiku-5-5");
+    ).toBeUndefined();
   });
 
   test("ROUTER_MODEL wins everywhere, a gateway included; blank is unset", () => {
@@ -572,9 +703,9 @@ describe("the router's fast model", () => {
         OPENAI_BASE_URL: "https://gw/v1",
       }),
     ).toBe("gw/small");
-    expect(routingModelFor(packageModel, { ROUTER_MODEL: "  " })).toBe(
-      "gpt-6-luna",
-    );
+    expect(
+      routingModelFor(packageModel, { ROUTER_MODEL: "  " }),
+    ).toBeUndefined();
   });
 
   test("asks the fast model first and the deployment's model only when it is refused", async () => {

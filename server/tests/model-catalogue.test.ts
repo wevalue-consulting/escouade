@@ -157,8 +157,18 @@ describe("who makes a model, for the mark beside it", () => {
 });
 
 describe("where the listing is read from", () => {
-  test("OpenAI's own API when no base URL is set", () => {
-    expect(modelsUrl("openai", {})).toBe("https://api.openai.com/v1/models");
+  // Escouade (#175) : plus d'adresse par défaut, ni pour OpenAI ni pour Anthropic.
+  test("nowhere when no base URL is written, blank included", () => {
+    expect(modelsUrl("openai", {})).toBeNull();
+    expect(modelsUrl("openai", { OPENAI_BASE_URL: "  " })).toBeNull();
+    expect(modelsUrl("anthropic", {})).toBeNull();
+    expect(modelsUrl("anthropic", { ANTHROPIC_BASE_URL: "" })).toBeNull();
+  });
+
+  test("OpenAI's own API when its address is written", () => {
+    expect(
+      modelsUrl("openai", { OPENAI_BASE_URL: "https://api.openai.com/v1" }),
+    ).toBe("https://api.openai.com/v1/models");
   });
 
   test("a gateway's base URL, with or without its version segment", () => {
@@ -170,10 +180,12 @@ describe("where the listing is read from", () => {
     ).toBe("http://127.0.0.1:4011/v1/models");
   });
 
-  test("Anthropic's own API, or its configured base", () => {
-    expect(modelsUrl("anthropic", {})).toBe(
-      "https://api.anthropic.com/v1/models?limit=1000",
-    );
+  test("Anthropic's own API, or another configured base", () => {
+    expect(
+      modelsUrl("anthropic", {
+        ANTHROPIC_BASE_URL: "https://api.anthropic.com",
+      }),
+    ).toBe("https://api.anthropic.com/v1/models?limit=1000");
     expect(
       modelsUrl("anthropic", { ANTHROPIC_BASE_URL: "https://proxy.test/v1" }),
     ).toBe("https://proxy.test/v1/models?limit=1000");
@@ -285,7 +297,7 @@ describe("the default and the thinking levels, from the providers' own data", ()
     const catalogue = createModelCatalogue({
       model: { provider: "anthropic", defaultModel: "claude-sonnet-4-6" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ANTHROPIC_BASE_URL: "https://api.anthropic.com/v1" },
       fetch: fetcher,
     });
     const read = await catalogue.read();
@@ -466,6 +478,8 @@ describe("the default and the thinking levels, from the providers' own data", ()
   const OAUTH = "synthetic-claude-plan-oauth-token";
   const MANAGED = "managed-agent-token-for-the-harness-only";
   const claudePlanEnvironment = {
+    // Escouade (#175) : Anthropic n'est demandé qu'à l'adresse écrite.
+    ANTHROPIC_BASE_URL: "https://api.anthropic.com/v1",
     CLAUDE_CODE_OAUTH_TOKEN: OAUTH,
     PICKED_HARNESS_IMAGE: "ghcr.io/copilotkit/openbot-agent-claude-sdk:1.0.0",
     PICKED_HARNESS_URL: "http://agent-harness:4206",
@@ -1051,7 +1065,7 @@ describe("the catalogue a deployment offers", () => {
     const catalogue = createModelCatalogue({
       model: { provider: "anthropic", defaultModel: "claude-sonnet-5-5" },
       apiKey: async () => KEY,
-      environment: {},
+      environment: { ANTHROPIC_BASE_URL: "https://api.anthropic.com" },
       fetch: fetcher,
       capabilitiesUrl: null,
     });
@@ -1071,6 +1085,23 @@ describe("the catalogue a deployment offers", () => {
     ]);
     expect(calls[0]?.headers["x-api-key"]).toBe(KEY);
     expect(calls[0]?.headers["anthropic-version"]).toBe("2023-06-01");
+    expect(calls[0]?.url).toBe(
+      "https://api.anthropic.com/v1/models?limit=1000",
+    );
+  });
+
+  // Escouade (#175) : une clé Anthropic sans ANTHROPIC_BASE_URL ne part nulle part.
+  test("Anthropic is not asked at all without its address, key or no key", async () => {
+    const { fetcher, calls } = provider({ data: [] });
+    const catalogue = createModelCatalogue({
+      model: { provider: "anthropic", defaultModel: "claude-sonnet-5-5" },
+      apiKey: async () => KEY,
+      environment: {},
+      fetch: fetcher,
+      capabilitiesUrl: null,
+    });
+    await catalogue.read();
+    expect(calls).toEqual([]);
   });
 
   test("a gateway that needs no key is asked without one", async () => {
