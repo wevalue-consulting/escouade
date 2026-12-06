@@ -365,8 +365,9 @@ issu de PDFium) et OpenJPEG (BSD-2), toutes compatibles avec l'EUPL ; leurs text
 mutants des règles de #111 : `server/scripts/mutants-lecture-pdf.ts`. L'OCR, contre un faux service
 d'OCR sur la boucle locale (vrai `fetch`, vraie redirection, vrai délai) : `pdf-ocr.test.ts` et
 `pdf-ocr-routes.test.ts`. Les pièces jointes de la messagerie, contre le serveur IMAP de test, l'OCR
-coupé puis posé, en relevant chaque `fetch` et chaque connexion ouverte pendant la lecture :
-`messagerie.integration.test.ts`.
+coupé puis posé, en relevant pendant la lecture chaque `fetch` et chaque connexion `node:net` ou
+`node:tls` du processus du serveur (l'enfant qui lit le PDF ferme lui-même ses voies réseau, voir
+plus haut) : `messagerie.integration.test.ts`.
 
 ## Grist
 
