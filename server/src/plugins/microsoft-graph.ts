@@ -7,9 +7,11 @@ import {
 } from "@openbot/shared/attachments";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import {
+  cleanText,
   extractPdfText,
   pdfCutNote,
   pdfFileRefusal,
+  surUneLigne,
 } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
@@ -496,19 +498,49 @@ type Event = {
   webLink?: string;
 };
 
+/*
+ * CE QU'UN TIERS A ÉCRIT ET QUE LE MODÈLE LIT (#328). Un courriel, une invitation, un fichier
+ * partagé viennent de n'importe qui. Leur texte passe par `cleanText`, la règle des PDF (#111) et de
+ * la messagerie IMAP (#298), AVANT l'enveloppe des contenus extérieurs (`vendorAnswer`), qui ne
+ * retire rien : les demi-paires UTF-16 isolées deviennent U+FFFD, puis les caractères de format
+ * invisibles partent, dont les étiquettes (U+E0000 à U+E007F), qui écrivent une consigne qu'aucun
+ * écran ne montre, et les forçages de direction (U+202E), qui font lire autre chose que ce qu'une
+ * personne voit.
+ *
+ * Un champ d'une ligne (sujet, aperçu, noms et adresses, titre et lieu d'un événement, nom de
+ * fichier, de dossier ou de pièce jointe) passe par `surUneLigne` : `cleanText`, puis chaque fin de
+ * ligne devient une espace, pour qu'il n'écrive pas une fausse ligne (`from:`, `attendees:`, un
+ * faux message d'une liste) dans ce que le modèle lit. Un corps de texte (un courriel, un fichier)
+ * garde ses lignes.
+ *
+ * Le corps d'un courriel arrive en texte : Graph convertit le HTML (`Prefer:
+ * outlook.body-content-type="text"`), et c'est ce texte qui est nettoyé. Nettoyer le HTML brut ne
+ * suffirait pas : une étiquette s'y écrit en entité (`&#xE0049;`), que seule la conversion décode.
+ *
+ * Ce que Graph écrit lui-même (identifiants, dates, liens, statuts) passe tel quel. Un champ vidé
+ * par le nettoyage se dit comme une absence (« (no subject) », l'adresse sans nom).
+ */
+
+/** Un champ d'une ligne écrit par un tiers, nettoyé ; vide s'il ne reste rien. */
+const cleanField = (value: string | undefined) =>
+  surUneLigne(value ?? "").trim();
+
 const who = (recipient: Recipient | undefined) => {
-  const name = recipient?.emailAddress?.name;
-  const address = recipient?.emailAddress?.address;
+  const name = cleanField(recipient?.emailAddress?.name);
+  const address = cleanField(recipient?.emailAddress?.address);
   if (name && address && name !== address) return `${name} <${address}>`;
-  return address ?? name ?? "(unknown)";
+  return address || name || "(unknown)";
 };
 
 /** Le texte d'un lien markdown, sans crochets qui le refermeraient trop tôt. */
 const linkText = (value: string) =>
   value.replace(/\[/g, "\\[").replace(/\]/g, "\\]");
 
+/** Combien de caractères de l'aperçu d'un message une liste montre. */
+const PREVIEW_CHARS = 200;
+
 function messageLine(message: Message): string {
-  const subject = message.subject?.trim() || "(no subject)";
+  const subject = cleanField(message.subject) || "(no subject)";
   const parts = [
     message.webLink ? `[${linkText(subject)}](${message.webLink})` : subject,
     `from ${who(message.from)}`,
@@ -517,18 +549,20 @@ function messageLine(message: Message): string {
   if (message.isRead === false) parts.push("unread");
   if (message.hasAttachments) parts.push("attachments");
   if (message.id) parts.push(`id: ${message.id}`);
-  const preview = message.bodyPreview?.replace(/\s+/g, " ").trim();
-  return `- ${parts.join(" · ")}${preview ? `\n  ${preview.slice(0, 200)}` : ""}`;
+  const preview = cleanField(message.bodyPreview).replace(/\s+/g, " ");
+  // La coupe peut tomber au milieu d'une paire UTF-16 (un emoji) : la demi-paire laissée devient
+  // U+FFFD, comme dans le résumé de la messagerie IMAP (#298).
+  return `- ${parts.join(" · ")}${preview ? `\n  ${preview.slice(0, PREVIEW_CHARS).toWellFormed()}` : ""}`;
 }
 
 function eventLine(event: Event): string {
-  const subject = event.subject?.trim() || "(no title)";
+  const subject = cleanField(event.subject) || "(no title)";
   const parts = [
     event.webLink ? `[${linkText(subject)}](${event.webLink})` : subject,
     `${event.start?.dateTime ?? "?"}Z → ${event.end?.dateTime ?? "?"}Z`,
   ];
-  if (event.location?.displayName)
-    parts.push(`at ${event.location.displayName}`);
+  const location = cleanField(event.location?.displayName);
+  if (location) parts.push(`at ${location}`);
   if (event.organizer) parts.push(`organizer ${who(event.organizer)}`);
   if (event.showAs) parts.push(`shown as ${event.showAs}`);
   if (event.isCancelled) parts.push("cancelled");
@@ -785,14 +819,15 @@ export async function callTool(
         const body = await json<{
           value?: { name?: string; contentType?: string; size?: number }[];
         }>(listed.response);
-        attachments = (body?.value ?? []).map(
-          (attachment) =>
-            `${attachment.name ?? "(unnamed)"}${attachment.contentType ? ` (${attachment.contentType}` : ""}${attachment.size ? `, ${attachment.size} bytes)` : attachment.contentType ? ")" : ""}`,
-        );
+        // Le nom et le type d'une pièce jointe, l'expéditeur les a choisis.
+        attachments = (body?.value ?? []).map((attachment) => {
+          const contentType = cleanField(attachment.contentType);
+          return `${cleanField(attachment.name) || "(unnamed)"}${contentType ? ` (${contentType}` : ""}${attachment.size ? `, ${attachment.size} bytes)` : contentType ? ")" : ""}`;
+        });
       }
     }
 
-    const subject = message.subject?.trim() || "(no subject)";
+    const subject = cleanField(message.subject) || "(no subject)";
     const lines = [
       message.webLink ? `[${linkText(subject)}](${message.webLink})` : subject,
       `from: ${who(message.from)}`,
@@ -808,7 +843,8 @@ export async function callTool(
     lines.push(
       `id: ${message.id ?? args.messageId}`,
       "",
-      message.body?.content ?? "",
+      // Le texte que Graph a tiré du HTML, nettoyé après cette conversion : il garde ses lignes.
+      cleanText(message.body?.content ?? ""),
     );
     return {
       ...asResult(lines.join("\n")),
@@ -1056,7 +1092,8 @@ export async function callTool(
       ),
     );
     const lines = hits.map(({ resource }) => {
-      const name = resource?.name ?? "(untitled)";
+      // Le nom d'un fichier ou d'un dossier, choisi par qui l'a déposé.
+      const name = cleanField(resource?.name) || "(untitled)";
       const parts = [
         resource?.webUrl ? `[${linkText(name)}](${resource.webUrl})` : name,
       ];
@@ -1109,15 +1146,13 @@ export async function callTool(
       file?: { mimeType?: string };
     }>(metadata.response);
     /*
-     * Le nom vient de qui a déposé le fichier, et le modèle le lit : sans caractère de format
-     * invisible (`\p{Cf}` : étiquettes, forçages et isolats de direction), comme le nom d'une pièce
-     * jointe (`channels/attachment-parts.ts`) et le texte du PDF lui-même (#111). Les demi-paires
-     * isolées deviennent U+FFFD d'abord : retirer un caractère de format posé entre deux d'entre
-     * elles les recollerait en une étiquette (revue de la PR 286, comme `cleanText`).
+     * Le nom vient de qui a déposé le fichier, et le modèle le lit : un champ d'une ligne, par la
+     * règle de `cleanText` (#111, #328) et non plus par une règle à part. Les demi-paires isolées
+     * deviennent U+FFFD avant le retrait des caractères de format, qui ne peut donc pas les recoller
+     * en une étiquette (revue de la PR 286), et une fin de ligne devient une espace. Vidé par le
+     * nettoyage, le fichier se nomme par son identifiant, déjà vérifié par `graphIdSegment`.
      */
-    const name = (file?.name ?? String(args.itemId))
-      .toWellFormed()
-      .replace(/\p{Cf}+/gu, "");
+    const name = cleanField(file?.name) || String(args.itemId);
     if (!file?.file) {
       return {
         ...refusal(
@@ -1218,8 +1253,9 @@ export async function callTool(
         identifiers,
       };
     }
+    // Le texte du fichier, nettoyé comme celui d'un PDF (`extractPdfText` le fait pour un PDF).
     const { text: body, cut } = await readOpening(response);
-    return { ...asResult(`${name}\n\n${body}`, cut), identifiers };
+    return { ...asResult(`${name}\n\n${cleanText(body)}`, cut), identifiers };
   }
 
   return failure(
