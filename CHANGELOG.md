@@ -1587,7 +1587,10 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **À savoir** : à la mise à jour, chaque ordinateur fait par le superviseur sans init est
     remplacé à sa prochaine utilisation, comme pour un changement d'image. Ses volumes restent :
     connexions et fichiers sont gardés ; une page ouverte et une demande de prise en main en cours
-    sont perdues. L'init passe SIGTERM à l'ordinateur, qui ferme ses navigateurs comme avant.
+    sont perdues. Ce qu'un Bot a installé hors des volumes (des paquets `apt`, par exemple) est
+    perdu aussi. L'ordinateur partagé de `docker-compose.yml` est recréé au prochain
+    `docker compose up -d`, avec la même règle : ses volumes restent, ce qu'il tenait en mémoire est
+    perdu. L'init passe SIGTERM à l'ordinateur, qui ferme ses navigateurs comme avant.
   - **À vérifier avant la mise à jour** : le moteur doit fournir son init. Docker Engine livre
     `docker-init`. Podman prend catatonit, qu'une installation peut ne compter que parmi les paquets
     recommandés. Sans lui, la création de chaque ordinateur échoue, et le collègue IA dit Docker
