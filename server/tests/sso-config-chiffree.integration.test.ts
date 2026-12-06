@@ -479,19 +479,34 @@ for (const mode of MODES) {
       });
       fakes.push(fake);
       // Écrite avant le chiffrement, ou par un chemin qui le contournait : la ligne en clair.
+      const plain = JSON.stringify(oidcConfigFor(fake, `client-${id}`, secret));
       await database.insert(ssoProviders).values({
         id: randomUUID(),
         providerId: id,
         issuer: fake.issuer,
         domain: plainDomain,
-        oidcConfig: JSON.stringify(oidcConfigFor(fake, `client-${id}`, secret)),
+        oidcConfig: plain,
       });
+      const ali = person("ali", plainDomain);
 
-      await signInSso(via(), id, fake, person("ali", plainDomain));
-      const row = await rawRow(id);
-      expect(row?.oidcConfig).not.toContain(secret);
-      expect(sealed(row?.oidcConfig)).toBe(true);
-      expect((await opened(row?.oidcConfig)).clientSecret).toBe(secret);
+      // Une personne nouvelle, puis la même qui revient sur la ligne remise en clair : sur une
+      // installation en service, ce sont surtout des comptes déjà liés qui se connectent.
+      for (const turn of ["première connexion", "retour"]) {
+        if (turn === "retour") {
+          await database
+            .update(ssoProviders)
+            .set({ oidcConfig: plain })
+            .where(eq(ssoProviders.providerId, id));
+        }
+        await signInSso(via(), id, fake, ali);
+        const row = await rawRow(id);
+        expect({ turn, clear: row?.oidcConfig?.includes(secret) }).toEqual({
+          turn,
+          clear: false,
+        });
+        expect(sealed(row?.oidcConfig)).toBe(true);
+        expect((await opened(row?.oidcConfig)).clientSecret).toBe(secret);
+      }
     });
 
     test("une configuration abîmée par l'ancien /sso/update-provider se lit comme la mise à jour voulue, et la connexion suivante la chiffre", async () => {
@@ -533,15 +548,29 @@ for (const mode of MODES) {
         oidcConfig: damaged,
       });
 
-      // Le fournisseur n'accepte que le nouveau secret : la connexion prouve qu'il a été lu.
-      await signInSso(via(), id, fake, person("sami", damagedDomain));
-      const row = await rawRow(id);
-      expect(row?.oidcConfig).not.toContain(newSecret);
-      expect(sealed(row?.oidcConfig)).toBe(true);
-      const config = await opened(row?.oidcConfig);
-      expect(config.clientSecret).toBe(newSecret);
-      expect(config.clientId).toBe(`client-${id}`);
-      expect(config.tokenEndpoint).toBe(`${fake.issuer}/token`);
+      const sami = person("sami", damagedDomain);
+
+      // Le fournisseur n'accepte que le nouveau secret : la connexion prouve qu'il a été lu. Une
+      // personne nouvelle, puis la même qui revient sur la ligne remise dans sa forme abîmée.
+      for (const turn of ["première connexion", "retour"]) {
+        if (turn === "retour") {
+          await database
+            .update(ssoProviders)
+            .set({ oidcConfig: damaged })
+            .where(eq(ssoProviders.providerId, id));
+        }
+        await signInSso(via(), id, fake, sami);
+        const row = await rawRow(id);
+        expect({ turn, clear: row?.oidcConfig?.includes(newSecret) }).toEqual({
+          turn,
+          clear: false,
+        });
+        expect(sealed(row?.oidcConfig)).toBe(true);
+        const config = await opened(row?.oidcConfig);
+        expect(config.clientSecret).toBe(newSecret);
+        expect(config.clientId).toBe(`client-${id}`);
+        expect(config.tokenEndpoint).toBe(`${fake.issuer}/token`);
+      }
     });
   });
 }

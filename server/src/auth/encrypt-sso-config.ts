@@ -116,8 +116,10 @@ function classify(value: string): Stored {
  *
  * Une enveloppe écrasée se lit comme la mise à jour qu'elle portait : l'ancienne configuration,
  * déchiffrée, sous les champs que la mise à jour a écrits. C'est ce que `/sso/update-provider`
- * aurait écrit s'il avait lu la configuration en clair, à `pkce` près (gardé tel que la mise à jour
- * l'a écrit).
+ * aurait écrit s'il avait lu la configuration en clair, à deux champs près, gardés tels que l'ancien
+ * chemin les a écrits : `pkce` (vrai s'il n'était pas dans la mise à jour) et `issuer` (celui de la
+ * ligne, qui peut différer au caractère près de celui de la découverte, une barre finale par
+ * exemple). Aucune règle ne serait juste dans tous les cas : ce qui a été écrit en dernier gagne.
  */
 async function openValue(
   key: string,
