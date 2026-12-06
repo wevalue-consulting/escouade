@@ -160,6 +160,22 @@ function decouper(journal: string): Decoupe {
   };
 }
 
+/**
+ * Les points de liste de la section, un par entrée : une ligne `- `, et les lignes indentées qui la
+ * suivent. Les fins de ligne blanches sont retirées, comme `lireEntree` les refuse dans une entrée.
+ */
+function blocs(corps: string[]): string[] {
+  const trouves: string[][] = [];
+  for (const ligne of corps.map((l) => l.trimEnd())) {
+    if (ligne.startsWith("- ")) trouves.push([ligne]);
+    else if (ligne.startsWith("  ") && trouves.length > 0)
+      trouves[trouves.length - 1].push(ligne);
+    else if (trouves.length > 0 && trouves[trouves.length - 1].length > 0)
+      trouves.push([]);
+  }
+  return trouves.filter((b) => b.length > 0).map((b) => b.join("\n"));
+}
+
 const hacher = (corps: string[]) =>
   createHash("sha256").update(corps.join("\n")).digest("hex");
 
@@ -175,12 +191,12 @@ function recomposer(d: Decoupe, corps: string[]): string {
 function verifierEmpreinte(d: Decoupe) {
   if (d.empreinte === undefined) {
     throw new Refus(
-      `${JOURNAL} : la section « ${SECTION} » n'a pas d'empreinte. Après l'avoir relue, lancez « bun scripts/changelog.ts --sceller ».`,
+      `${JOURNAL} : la section « ${SECTION} » n'a pas d'empreinte. Voir ${DOSSIER}/README.md, réservé à la session qui prépare un tag.`,
     );
   }
   if (d.empreinte !== hacher(d.corps)) {
     throw new Refus(
-      `${JOURNAL} : la section « ${SECTION} » a été modifiée à la main. Une entrée nouvelle va dans ${DOSSIER}/<issue>.md, pas dans ${JOURNAL}. Une correction voulue d'une entrée déjà publiée se scelle avec « bun scripts/changelog.ts --sceller ».`,
+      `${JOURNAL} : la section « ${SECTION} » a été modifiée à la main. Une entrée nouvelle va dans ${DOSSIER}/<issue>.md, pas dans ${JOURNAL} : déplacez votre entrée dans ${DOSSIER}/<issue>.md et retirez-la de ${JOURNAL}. Ne rescellez pas la section pour faire passer la suite : seule une correction voulue d'une entrée déjà publiée se scelle, comme le dit ${DOSSIER}/README.md.`,
     );
   }
 }
@@ -213,8 +229,8 @@ export function executer(
     return `Rien à assembler : ${DOSSIER}/ ne contient aucune entrée.`;
   }
 
-  const section = d.corps.join("\n");
-  const nouvelles = entrees.filter((e) => !section.includes(e.texte));
+  const presentes = new Set(blocs(d.corps));
+  const nouvelles = entrees.filter((e) => !presentes.has(e.texte));
   const corps = [...d.corps, ...nouvelles.flatMap((e) => e.texte.split("\n"))];
   const nouveau = recomposer(d, corps);
   if (nouveau !== journal) writeFileSync(chemin, nouveau);

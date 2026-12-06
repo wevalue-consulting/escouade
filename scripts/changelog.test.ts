@@ -154,6 +154,25 @@ describe("assembler changelog.d dans CHANGELOG.md", () => {
   });
 });
 
+test("une entrée qui n'est que le début d'une entrée publiée n'est pas prise pour elle", () => {
+  const racine = preparer();
+  writeFileSync(
+    join(racine, "CHANGELOG.md"),
+    JOURNAL.replace(
+      "- **Lot 1** : une entrée déjà publiée.\n",
+      "- **Lot 1** : une entrée déjà publiée.\n- **A** (#5) : a.\n  suite.\n",
+    ),
+  );
+  expect(lancer(racine, "--sceller").code).toBe(0);
+  writeFileSync(join(racine, "changelog.d", "5.md"), "- **A** (#5) : a.\n");
+  const r = lancer(racine);
+  expect(r.code).toBe(0);
+  expect(r.sortie).toContain("1 entrée(s) ajoutée(s) (#5)");
+  expect(lire(racine)).toContain(
+    "- **A** (#5) : a.\n  suite.\n- **A** (#5) : a.\n\n<!--",
+  );
+});
+
 describe("un fichier mal formé fait tout refuser, sans rien changer", () => {
   const bonne = "- **Bonne** (#100) : une entrée correcte.\n";
   const cas: [string, string, string, string][] = [
@@ -254,7 +273,11 @@ describe("une entrée écrite à la main dans CHANGELOG.md est refusée", () => 
       const r = lancer(racine, ...options);
       expect(r.code).toBe(1);
       expect(r.erreur).toContain("modifiée à la main");
-      expect(r.erreur).toContain("changelog.d/<issue>.md");
+      expect(r.erreur).toContain(
+        "déplacez votre entrée dans changelog.d/<issue>.md",
+      );
+      // Le message ne tend pas la commande qui ferait passer la suite sans déplacer l'entrée.
+      expect(r.erreur).not.toContain("--sceller");
     }
     expect(lire(racine)).toBe(journal);
     expect(existsSync(join(racine, "changelog.d", "100.md"))).toBe(true);
@@ -283,7 +306,7 @@ describe("une entrée écrite à la main dans CHANGELOG.md est refusée", () => 
     writeFileSync(join(racine, "CHANGELOG.md"), JOURNAL);
     const r = lancer(racine, "--verifier");
     expect(r.code).toBe(1);
-    expect(r.erreur).toContain("--sceller");
+    expect(r.erreur).toContain("changelog.d/README.md");
     expect(lire(racine)).toBe(JOURNAL);
   });
 

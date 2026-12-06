@@ -20,4 +20,6 @@ tests le lance aussi : un fichier mal formé, ou une ligne écrite à la main da
 Avant un tag, la session de pilotage lance `bun scripts/changelog.ts` : le script ajoute les entrées
 à la fin de la section, par numéro d'issue, puis retire leurs fichiers. Il refuse tout, sans rien
 changer, si un fichier est mal formé. Une correction voulue d'une entrée déjà publiée, faite à la
-main dans `CHANGELOG.md`, s'accepte avec `bun scripts/changelog.ts --sceller`.
+main dans `CHANGELOG.md`, s'accepte avec `bun scripts/changelog.ts --sceller`. Cette commande est
+réservée à la session qui prépare un tag : une PR dont la suite échoue sur l'empreinte déplace son
+entrée dans `changelog.d/<issue>.md`, elle ne rescelle pas la section.
