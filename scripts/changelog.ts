@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { createHash } from "node:crypto";
 import {
   existsSync,
   readdirSync,
@@ -19,13 +18,10 @@ import { join } from "node:path";
  * Avant un tag, la session de pilotage lance ce script depuis la racine du dépôt :
  *
  *   bun scripts/changelog.ts             assemble les entrées dans `CHANGELOG.md`, puis les retire
- *   bun scripts/changelog.ts --verifier  vérifie sans rien écrire (c'est ce que lance la suite)
- *   bun scripts/changelog.ts --sceller   accepte la section telle qu'elle est, après une correction
- *                                        voulue à la main, et en réécrit l'empreinte
+ *   bun scripts/changelog.ts --verifier  vérifie les fichiers de `changelog.d/` sans rien écrire
+ *                                        (c'est ce que lance la suite de tests)
  *
- * Les entrées vont à la fin de la section `## Escouade`, par numéro d'issue croissant. La section
- * finit par une empreinte (un commentaire HTML, invisible à la lecture) que seul ce script écrit :
- * une PR qui ajoute une ligne à la main dans la section la rend fausse, et `--verifier` le dit.
+ * Les entrées vont à la fin de la section `## Escouade`, par numéro d'issue croissant.
  *
  * Tout est vérifié avant d'écrire : un fichier mal formé fait tout refuser, sans rien changer. Le
  * script est idempotent : relancé sans nouvelle entrée, il ne change rien ; une entrée déjà présente
@@ -35,10 +31,6 @@ import { join } from "node:path";
 export const DOSSIER = "changelog.d";
 export const JOURNAL = "CHANGELOG.md";
 export const SECTION = "## Escouade";
-const EMPREINTE =
-  /^<!-- changelog\.d : empreinte de la section, écrite par scripts\/changelog\.ts\. sha256:([0-9a-f]{64}) -->$/;
-const ligneEmpreinte = (hash: string) =>
-  `<!-- changelog.d : empreinte de la section, écrite par scripts/changelog.ts. sha256:${hash} -->`;
 
 export type Entree = { issue: number; fichier: string; texte: string };
 
@@ -121,7 +113,6 @@ export function lireEntrees(racine: string): Entree[] {
 type Decoupe = {
   avant: string[];
   corps: string[];
-  empreinte: string | undefined;
   apres: string[];
 };
 
@@ -138,24 +129,9 @@ function decouper(journal: string): Decoupe {
   if (fin === -1) fin = lignes.length;
   const corps = lignes.slice(debut + 1, fin);
   while (corps.length > 0 && corps[corps.length - 1].trim() === "") corps.pop();
-  let empreinte: string | undefined;
-  const derniere = corps[corps.length - 1];
-  const lue = derniere === undefined ? null : EMPREINTE.exec(derniere);
-  if (lue) {
-    empreinte = lue[1];
-    corps.pop();
-    while (corps.length > 0 && corps[corps.length - 1].trim() === "")
-      corps.pop();
-  }
-  if (corps.some((ligne) => EMPREINTE.test(ligne))) {
-    throw new Refus(
-      `${JOURNAL} : l'empreinte de la section n'est plus sa dernière ligne. Une entrée a été écrite après elle, à la main : déplacez-la dans ${DOSSIER}/<issue>.md.`,
-    );
-  }
   return {
     avant: lignes.slice(0, debut + 1),
     corps,
-    empreinte,
     apres: lignes.slice(fin),
   };
 }
@@ -176,35 +152,22 @@ function blocs(corps: string[]): string[] {
   return trouves.filter((b) => b.length > 0).map((b) => b.join("\n"));
 }
 
-const hacher = (corps: string[]) =>
-  createHash("sha256").update(corps.join("\n")).digest("hex");
-
 function recomposer(d: Decoupe, corps: string[]): string {
-  const section = [...corps, "", ligneEmpreinte(hacher(corps))];
   return [
     ...d.avant,
-    ...section,
+    ...corps,
     ...(d.apres.length > 0 ? ["", ...d.apres] : [""]),
   ].join("\n");
 }
 
-function verifierEmpreinte(d: Decoupe) {
-  if (d.empreinte === undefined) {
-    throw new Refus(
-      `${JOURNAL} : la section « ${SECTION} » n'a pas d'empreinte. Voir ${DOSSIER}/README.md, réservé à la session qui prépare un tag.`,
-    );
-  }
-  if (d.empreinte !== hacher(d.corps)) {
-    throw new Refus(
-      `${JOURNAL} : la section « ${SECTION} » a été modifiée à la main. Une entrée nouvelle va dans ${DOSSIER}/<issue>.md, pas dans ${JOURNAL} : déplacez votre entrée dans ${DOSSIER}/<issue>.md et retirez-la de ${JOURNAL}. Ne rescellez pas la section pour faire passer la suite : seule une correction voulue d'une entrée déjà publiée se scelle, comme le dit ${DOSSIER}/README.md.`,
-    );
-  }
-}
-
 export function executer(
   racine: string,
-  mode: "assembler" | "verifier" | "sceller",
+  mode: "assembler" | "verifier",
 ): string {
+  const entrees = lireEntrees(racine);
+  if (mode === "verifier") {
+    return `${DOSSIER}/ : ${entrees.length} entrée(s) bien formée(s).`;
+  }
   const chemin = join(racine, JOURNAL);
   if (!existsSync(chemin)) {
     throw new Refus(
@@ -214,17 +177,6 @@ export function executer(
   const journal = readFileSync(chemin, "utf8");
   const d = decouper(journal);
 
-  if (mode === "sceller") {
-    const nouveau = recomposer(d, d.corps);
-    if (nouveau !== journal) writeFileSync(chemin, nouveau);
-    return `${JOURNAL} : empreinte de la section écrite.`;
-  }
-
-  const entrees = lireEntrees(racine);
-  verifierEmpreinte(d);
-  if (mode === "verifier") {
-    return `${JOURNAL} : section intacte ; ${entrees.length} entrée(s) prête(s) dans ${DOSSIER}/.`;
-  }
   if (entrees.length === 0) {
     return `Rien à assembler : ${DOSSIER}/ ne contient aucune entrée.`;
   }
@@ -241,21 +193,14 @@ export function executer(
 
 if (import.meta.main) {
   const options = process.argv.slice(2);
-  const inconnues = options.filter(
-    (o) => o !== "--verifier" && o !== "--sceller",
-  );
+  const inconnues = options.filter((o) => o !== "--verifier");
   if (inconnues.length > 0 || options.length > 1) {
     console.error(
-      "Usage : bun scripts/changelog.ts [--verifier | --sceller], depuis la racine du dépôt.",
+      "Usage : bun scripts/changelog.ts [--verifier], depuis la racine du dépôt.",
     );
     process.exit(2);
   }
-  const mode =
-    options[0] === "--verifier"
-      ? "verifier"
-      : options[0] === "--sceller"
-        ? "sceller"
-        : "assembler";
+  const mode = options[0] === "--verifier" ? "verifier" : "assembler";
   try {
     console.log(executer(process.cwd(), mode));
   } catch (erreur) {

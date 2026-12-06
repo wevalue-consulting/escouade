@@ -1748,8 +1748,6 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **Le banc qui a mesuré les voies de reprise (#385) est commité** :
     `server/scripts/mesure-voies-reprises.ts`, lancé à la main, jamais par la CI.
 
-<!-- changelog.d : empreinte de la section, écrite par scripts/changelog.ts. sha256:ef88cee8fb21a8b45ede9eb0b4a586c9f812a0aa5fe6d982800475331ebbbb24 -->
-
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
 

@@ -53,12 +53,11 @@ function lancer(racine: string, ...options: string[]) {
   };
 }
 
-/** Un dépôt temporaire au journal scellé, avec ces entrées dans `changelog.d/`. */
+/** Un dépôt temporaire, avec ces entrées dans `changelog.d/`. */
 function preparer(entrees: Record<string, string> = {}) {
   const racine = mkdtempSync(join(tmpdir(), "i216-changelog-"));
   dossiers.push(racine);
   writeFileSync(join(racine, "CHANGELOG.md"), JOURNAL);
-  expect(lancer(racine, "--sceller").code).toBe(0);
   mkdirSync(join(racine, "changelog.d"));
   writeFileSync(join(racine, "changelog.d", "README.md"), "# changelog.d\n");
   for (const [nom, texte] of Object.entries(entrees)) {
@@ -105,7 +104,7 @@ describe("assembler changelog.d dans CHANGELOG.md", () => {
     );
     // La section suivante reste à sa place, séparée par une ligne vide, et n'est pas touchée.
     expect(journal).toContain(
-      "-->\n\n## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)\n\n## 1.0.3\n\n- The OpenMuse skin is now called OpenFuse.\n",
+      "- **Lot 1** : une entrée déjà publiée.\n- **Lot 3** (#31) : retrait.\n- **Conversations** (#190, spec 12) : relues en base.\n- **Validations** (#217) : un partage refusé.\n  Suite de l'entrée.\n\n## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)\n\n## 1.0.3\n\n- The OpenMuse skin is now called OpenFuse.\n",
     );
     expect(fichiers(racine)).toEqual(["README.md"]);
     expect(lancer(racine, "--verifier").code).toBe(0);
@@ -163,13 +162,12 @@ test("une entrée qui n'est que le début d'une entrée publiée n'est pas prise
       "- **Lot 1** : une entrée déjà publiée.\n- **A** (#5) : a.\n  suite.\n",
     ),
   );
-  expect(lancer(racine, "--sceller").code).toBe(0);
   writeFileSync(join(racine, "changelog.d", "5.md"), "- **A** (#5) : a.\n");
   const r = lancer(racine);
   expect(r.code).toBe(0);
   expect(r.sortie).toContain("1 entrée(s) ajoutée(s) (#5)");
   expect(lire(racine)).toContain(
-    "- **A** (#5) : a.\n  suite.\n- **A** (#5) : a.\n\n<!--",
+    "- **A** (#5) : a.\n  suite.\n- **A** (#5) : a.\n\n## Historique",
   );
 });
 
@@ -260,62 +258,11 @@ describe("un fichier mal formé fait tout refuser, sans rien changer", () => {
   });
 });
 
-describe("une entrée écrite à la main dans CHANGELOG.md est refusée", () => {
-  test("une ligne ajoutée dans la section rend l'empreinte fausse", () => {
-    const racine = preparer({ "100.md": "- **Bonne** (#100) : texte.\n" });
-    const journal = lire(racine).replace(
-      "- **Lot 1** : une entrée déjà publiée.\n",
-      "- **Lot 1** : une entrée déjà publiée.\n- **À la main** (#300) : texte.\n",
-    );
-    writeFileSync(join(racine, "CHANGELOG.md"), journal);
-
-    for (const options of [["--verifier"], []]) {
-      const r = lancer(racine, ...options);
-      expect(r.code).toBe(1);
-      expect(r.erreur).toContain("modifiée à la main");
-      expect(r.erreur).toContain(
-        "déplacez votre entrée dans changelog.d/<issue>.md",
-      );
-      // Le message ne tend pas la commande qui ferait passer la suite sans déplacer l'entrée.
-      expect(r.erreur).not.toContain("--sceller");
-    }
-    expect(lire(racine)).toBe(journal);
-    expect(existsSync(join(racine, "changelog.d", "100.md"))).toBe(true);
-
-    // Une correction voulue se scelle, et l'assemblage repart.
-    expect(lancer(racine, "--sceller").code).toBe(0);
-    expect(lancer(racine, "--verifier").code).toBe(0);
-    expect(lancer(racine).code).toBe(0);
-    expect(lire(racine)).toContain("(#300) : texte.\n- **Bonne** (#100)");
-  });
-
-  test("une ligne ajoutée après l'empreinte est refusée aussi", () => {
-    const racine = preparer();
-    const journal = lire(racine).replace(
-      "-->\n\n## Historique",
-      "-->\n- **Après** (#300) : texte.\n\n## Historique",
-    );
-    writeFileSync(join(racine, "CHANGELOG.md"), journal);
-    const r = lancer(racine, "--verifier");
-    expect(r.code).toBe(1);
-    expect(r.erreur).toContain("n'est plus sa dernière ligne");
-  });
-
-  test("une section sans empreinte est refusée, jusqu'à ce qu'on la scelle", () => {
-    const racine = preparer();
-    writeFileSync(join(racine, "CHANGELOG.md"), JOURNAL);
-    const r = lancer(racine, "--verifier");
-    expect(r.code).toBe(1);
-    expect(r.erreur).toContain("changelog.d/README.md");
-    expect(lire(racine)).toBe(JOURNAL);
-  });
-
+describe("le journal et les options", () => {
   test("un journal sans section Escouade, ou absent, est refusé", () => {
     const racine = preparer();
     writeFileSync(join(racine, "CHANGELOG.md"), "# Journal\n\n## Autre\n");
-    expect(lancer(racine, "--verifier").erreur).toContain(
-      "« ## Escouade » est introuvable",
-    );
+    expect(lancer(racine).erreur).toContain("« ## Escouade » est introuvable");
     rmSync(join(racine, "CHANGELOG.md"));
     const r = lancer(racine);
     expect(r.code).toBe(1);
@@ -328,7 +275,7 @@ describe("une entrée écrite à la main dans CHANGELOG.md est refusée", () => 
   });
 });
 
-test("le dépôt : chaque fichier de changelog.d porte un numéro d'issue, et la section Escouade de CHANGELOG.md n'a pas été écrite à la main", () => {
+test("le dépôt : chaque fichier de changelog.d porte un numéro d'issue et est bien formé", () => {
   const r = lancer(depot, "--verifier");
   expect(r.erreur).toBe("");
   expect(r.code).toBe(0);

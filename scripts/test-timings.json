@@ -565,6 +565,7 @@
     "extension/tests/typed-secrets-end-to-end.test.ts": 12319,
     "extension/tests/verify-dist.test.ts": 26,
     "extension/tests/voice.test.ts": 264,
+    "scripts/changelog.test.ts": 450,
     "scripts/local-intelligence-cli.test.ts": 488,
     "scripts/mutation-register.test.ts": 22,
     "scripts/processes.test.ts": 239,
