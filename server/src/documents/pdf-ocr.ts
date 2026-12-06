@@ -5,10 +5,11 @@
  * sans les variables `OCR_*` (`ocr-config.ts`), rien ici ne tourne.
  *
  * APPELÉ DANS UN SEUL CAS : un PDF que la lecture sur place (`pdf-text.ts`) a dit scanné, c'est-à-dire
- * sans aucune page de texte (`pdf-attachments.ts`, `readAttachedPdf`). Jamais pour un PDF qui a du
- * texte, même peu, ni pour un PDF chiffré, protégé, endommagé ou trop gros : ceux-là sont refusés
- * comme avant. Le PDF a passé les contrôles de #40 (taille, signature, analyse isolée) avant d'arriver
- * ici.
+ * dont elle a lu chaque page, sans erreur, sans trouver de texte (`pdf-attachments.ts`,
+ * `readAttachedPdf`). Jamais pour un PDF qui a du texte, même peu, ni pour un PDF de plus de 300 pages
+ * (la lecture sur place n'en lit pas plus, et ne peut donc pas dire qu'il n'a aucun texte), ni pour un
+ * PDF chiffré, protégé, endommagé ou trop gros : ceux-là sont refusés comme avant. Le PDF a passé les
+ * contrôles de #40 (taille, signature, analyse isolée) avant d'arriver ici.
  *
  * LE DOCUMENT ENTIER PART CHEZ LE FOURNISSEUR, en un appel : `POST <OCR_BASE_URL>/ocr`, le PDF dans le
  * corps en `data:application/pdf;base64,…` (`document_url`). Pas de téléversement préalable : l'API
@@ -37,6 +38,12 @@
  *
  * Rien du corps d'une réponse en erreur n'est journalisé ni rendu : il pourrait citer le document.
  * Le journal ne dit que l'état HTTP.
+ *
+ * ARRÊTÉ APRÈS UN REFUS DÉFINITIF. Un 401 ou un 403 dit que la clé est révoquée ou refusée : réessayer
+ * renverrait le document entier pour rien, à chaque tour qui le relit. Dès le premier, l'OCR s'arrête
+ * jusqu'au redémarrage du serveur : rien ne part plus, pas même un appel déjà en file, et un PDF
+ * scanné reçoit le refus de #40, comme si l'OCR était coupé (`pdf-ocr-stopped` au journal, une fois).
+ * Les autres échecs (429, 5xx, délai, réseau) n'arrêtent rien : ils peuvent passer.
  */
 import {
   MAX_ATTACHMENTS_PER_MESSAGE,
@@ -117,6 +124,12 @@ export type PdfOcr = (
 ) => Promise<PdfExtraction>;
 
 type Transport = (url: string, init: RequestInit) => Promise<Response>;
+
+/** Les états qui arrêtent l'OCR jusqu'au redémarrage : clé révoquée, ou refusée. */
+const DEFINITIVE_REFUSALS: ReadonlySet<number> = new Set([401, 403]);
+
+/** Ce que rend l'OCR arrêté : le refus de #40 d'un PDF scanné, comme l'OCR coupé. */
+const stopped = (): PdfExtraction => ({ ok: false, reason: "scanned" });
 
 /** Une page telle que la renvoie le service : seul son texte compte ici. */
 type OcrPage = { index: number; markdown: string };
@@ -216,6 +229,8 @@ export function createPdfOcr(
   const transport: Transport =
     options.transport ?? ((url, init) => fetch(url, init));
   const queue = new PQueue({ concurrency: limits.maxConcurrent });
+  /** L'état du refus définitif (401, 403) qui a arrêté l'OCR ; `undefined` tant qu'il tourne. */
+  let stoppedBy: number | undefined;
 
   const call = async (
     bytes: Uint8Array,
@@ -230,6 +245,8 @@ export function createPdfOcr(
         console.warn(JSON.stringify({ type: "pdf-ocr-failed", ...why }));
       return { ok: false, reason: "ocr-failed" };
     };
+    // Arrêté pendant que l'appel attendait dans la file : il ne part pas.
+    if (stoppedBy !== undefined) return stopped();
     const asked = Math.min(total, limits.maxPages);
     let response: Response;
     try {
@@ -258,6 +275,18 @@ export function createPdfOcr(
     }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
+      if (DEFINITIVE_REFUSALS.has(response.status)) {
+        if (stoppedBy === undefined) {
+          stoppedBy = response.status;
+          console.warn(
+            JSON.stringify({
+              type: "pdf-ocr-stopped",
+              status: response.status,
+            }),
+          );
+        }
+        return stopped();
+      }
       return failed({ status: response.status });
     }
     let answer: unknown;
@@ -313,6 +342,7 @@ export function createPdfOcr(
     if (!hasPdfSignature(bytes)) return { ok: false, reason: "not-pdf" };
     if (!Number.isInteger(pages) || pages < 1)
       return { ok: false, reason: "ocr-failed" };
+    if (stoppedBy !== undefined) return stopped();
     /*
      * Le délai court dès maintenant : l'attente, dans la voie de la personne puis dans la file, en
      * fait partie. Échu pendant l'attente, la file retire l'appel avant tout envoi ; échu pendant

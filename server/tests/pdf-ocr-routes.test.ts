@@ -195,6 +195,12 @@ describe("un PDF scanné joint, l'OCR posé", () => {
       status: 503,
       says: "Trop de PDF sont en cours de lecture",
     },
+    // L'OCR arrêté par un 401 ou un 403 : le refus de #40, comme l'OCR coupé.
+    {
+      outcome: { ok: false, reason: "scanned" },
+      status: 422,
+      says: "la lecture du texte dans les images n'est pas disponible",
+    },
   ];
 
   for (const refused of refusals) {

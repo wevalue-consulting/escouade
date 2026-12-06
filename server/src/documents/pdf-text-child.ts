@@ -181,9 +181,13 @@ async function extract(
   if (pagesWithText === 0) {
     // Aucune page lisible n'a donné de texte : ce sont des images (un scan). Si en revanche aucune
     // page n'a pu être lue du tout, le PDF est cassé, et le dire scanné enverrait chercher un OCR.
-    return pagesFailed === pagesRead
-      ? { ok: false, reason: "malformed" }
-      : { ok: false, reason: "scanned", pages };
+    if (pagesFailed === pagesRead) return { ok: false, reason: "malformed" };
+    // Escouade (#108) : le nombre de pages, qui seul ouvre l'OCR, n'est donné que si chaque page a
+    // été lue, sans erreur. Au-delà de `maxPages`, ou quand une page n'a pas pu être lue, on ne sait
+    // pas que le PDF n'a aucun texte : il est refusé comme scanné, et ne part pas à l'OCR.
+    return pagesRead === pages && pagesFailed === 0
+      ? { ok: false, reason: "scanned", pages }
+      : { ok: false, reason: "scanned" };
   }
 
   return { ok: true, text, pages, pagesRead, truncated };

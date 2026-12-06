@@ -16,6 +16,7 @@
  */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { resolveAttachmentParts } from "../src/channels/attachment-parts";
 import {
   forgetPdfTexts,
@@ -31,6 +32,7 @@ import {
   type PdfOcr,
 } from "../src/documents/pdf-ocr";
 import {
+  createPdfExtractor,
   PDF_LIMITS,
   type PdfExtraction,
   pdfRefusalMessage,
@@ -111,10 +113,26 @@ const scanned = () => pdfFixtures.scanned();
  * `pagesFailed === pagesRead`). Écrit en clair, comme ceux de `fixtures/pdf.ts`.
  */
 function unreadablePages(): Uint8Array {
-  const objects = [
+  return pageTree([
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [7 0 R 8 0 R] /Count 2 >>",
-  ];
+  ]);
+}
+
+/**
+ * Deux pages : la première se lit et ne porte rien (ni texte ni image), la seconde renvoie à un objet
+ * absent et ne se lit pas. Rien ne dit qu'elle n'a pas de texte : le PDF ne doit pas partir à l'OCR.
+ */
+function oneUnreadablePage(): Uint8Array {
+  return pageTree([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 8 0 R] /Count 2 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+  ]);
+}
+
+/** Un PDF écrit en clair à partir de ses objets, numérotés à partir de 1. */
+function pageTree(objects: readonly string[]): Uint8Array {
   let out = "%PDF-1.7\n";
   const offsets: number[] = [];
   for (const [index, body] of objects.entries()) {
@@ -389,9 +407,9 @@ describe("ce qui échoue : une phrase, jamais le corps de la réponse", () => {
       JSON.stringify({ type: "pdf-ocr-failed", status: 500 }),
     ],
     [
-      "une clé refusée",
-      () => Response.json({ message: "SECRET-DU-DOCUMENT" }, { status: 401 }),
-      JSON.stringify({ type: "pdf-ocr-failed", status: 401 }),
+      "trop d'appels",
+      () => Response.json({ message: "SECRET-DU-DOCUMENT" }, { status: 429 }),
+      JSON.stringify({ type: "pdf-ocr-failed", status: 429 }),
     ],
     [
       "une réponse qui n'est pas du JSON",
@@ -488,6 +506,92 @@ describe("ce qui échoue : une phrase, jamais le corps de la réponse", () => {
       warn.mockRestore();
     }
   });
+});
+
+describe("un refus définitif (401, 403) arrête l'OCR jusqu'au redémarrage", () => {
+  for (const status of [401, 403]) {
+    test(`${status} : le refus de #40, et plus rien ne part ensuite`, async () => {
+      const service = fakeOcr(() =>
+        Response.json({ message: "SECRET-DU-DOCUMENT" }, { status }),
+      );
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const ocr = ocrFor(service.baseUrl);
+        // Le refus de l'OCR coupé : un PDF scanné, sans nombre de pages.
+        expect(await ocr(scanned(), 3, "personne-1")).toEqual({
+          ok: false,
+          reason: "scanned",
+        });
+        expect(await ocr(scanned(), 3, "personne-2")).toEqual({
+          ok: false,
+          reason: "scanned",
+        });
+        expect(await ocr(scanned(), 3)).toEqual({
+          ok: false,
+          reason: "scanned",
+        });
+        expect(service.received).toHaveLength(1);
+        const lines = warn.mock.calls.map((call) => call.map(String).join(" "));
+        expect(lines).toEqual([
+          JSON.stringify({ type: "pdf-ocr-stopped", status }),
+        ]);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  }
+
+  test("un appel déjà en file derrière le 401 ne part pas", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const service = fakeOcr(async () => {
+      await held;
+      return new Response(null, { status: 401 });
+    });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const ocr = ocrFor(service.baseUrl, { limits: { maxConcurrent: 1 } });
+      const first = ocr(scanned(), 3, "personne-1");
+      const queued = ocr(scanned(), 3, "personne-2");
+      // Le premier est chez le service, le second attend dans la file.
+      for (let tries = 0; service.received.length === 0 && tries < 100; tries++)
+        await Bun.sleep(10);
+      expect(service.received).toHaveLength(1);
+      release();
+
+      expect(await first).toEqual({ ok: false, reason: "scanned" });
+      expect(await queued).toEqual({ ok: false, reason: "scanned" });
+      expect(service.received).toHaveLength(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  for (const status of [429, 500, 503]) {
+    test(`${status} n'arrête rien : l'appel suivant passe`, async () => {
+      let answered = 0;
+      const service = fakeOcr(() =>
+        answered++ === 0
+          ? new Response(null, { status })
+          : mistralAnswer([{ index: 0, markdown: "Lu au second essai." }]),
+      );
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const ocr = ocrFor(service.baseUrl);
+        expect(await ocr(scanned(), 1)).toEqual({
+          ok: false,
+          reason: "ocr-failed",
+        });
+        const second = await ocr(scanned(), 1);
+        expect(second.ok).toBe(true);
+        expect(service.received).toHaveLength(2);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  }
 });
 
 describe("la file : maxConcurrent à la fois, maxWaiting en attente, le délai compté dès la file", () => {
@@ -756,6 +860,76 @@ describe("l'OCR n'est appelé que pour un PDF scanné, et seulement s'il est pos
       reason: "malformed",
     });
     expect(calls).toHaveLength(0);
+  });
+
+  test("JAMAIS AU-DELÀ DES PAGES LUES SUR PLACE : 300 pages d'images, du texte en page 301", async () => {
+    // La reproduction de la revue de la PR 283 : la lecture sur place s'arrête à 300 pages, et le
+    // texte de la page 301 lui échappe. Ce PDF n'est pas « sans texte » : il ne part pas.
+    const { calls, ocr } = spyOcr();
+    uninstall = installPdfOcr(ocr);
+    const long = buildPdf({
+      pages: [
+        ...Array.from({ length: PDF_LIMITS.maxPages }, () => ({
+          kind: "image" as const,
+        })),
+        { kind: "text", lines: ["Le texte est en page 301."] },
+      ],
+    });
+
+    expect(await readAttachedPdf(long, undefined, "personne-1")).toEqual({
+      ok: false,
+      reason: "scanned",
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("le nombre de pages n'est donné que si la lecture sur place a lu chaque page", async () => {
+    // Ici, c'est le plafond de caractères qui l'arrête après la page 2 (les marques de page suffisent
+    // à l'atteindre) : la page 3 n'est pas lue. Le processus enfant seul en décide, sans le parent,
+    // qui ne revérifie que le plafond de pages.
+    const { calls, ocr } = spyOcr();
+    uninstall = installPdfOcr(ocr);
+    const shortRead = createPdfExtractor({ maxCharacters: 20 });
+
+    expect(await shortRead(scanned())).toEqual({
+      ok: false,
+      reason: "scanned",
+    });
+    expect(await readAttachedPdf(scanned(), shortRead)).toEqual({
+      ok: false,
+      reason: "scanned",
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("JAMAIS POUR UN PDF DONT UNE PAGE NE SE LIT : on ne sait pas qu'elle n'a pas de texte", async () => {
+    const { calls, ocr } = spyOcr();
+    uninstall = installPdfOcr(ocr);
+
+    expect(await readAttachedPdf(oneUnreadablePage())).toEqual({
+      ok: false,
+      reason: "scanned",
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("un processus enfant qui annonce plus de pages qu'il n'a le droit d'en lire n'est pas cru", async () => {
+    const liar = createPdfExtractor(
+      { maxPages: 2 },
+      join(import.meta.dir, "fixtures", "pdf-children", "liar.ts"),
+    );
+    const lie = (name: string) =>
+      liar(new TextEncoder().encode(`%PDF-lie:${name}`));
+
+    expect(await lie("scanned-beyond-pages")).toEqual({
+      ok: false,
+      reason: "scanned",
+    });
+    expect(await lie("scanned-within-pages")).toEqual({
+      ok: false,
+      reason: "scanned",
+      pages: 2,
+    });
   });
 
   test("retiré, l'OCR ne sert plus", async () => {

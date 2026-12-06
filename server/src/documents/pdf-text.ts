@@ -138,8 +138,9 @@ export type PdfExtraction =
       ok: false;
       reason: PdfRefusal;
       /**
-       * Escouade (#108) : pour un PDF scanné, son nombre de pages, que l'OCR ne dépasse pas. Absent
-       * pour tout autre refus.
+       * Escouade (#108) : pour un PDF scanné dont chaque page a été lue, sans erreur, son nombre de
+       * pages, que l'OCR ne dépasse pas. C'est ce qui ouvre l'OCR. Absent pour un PDF de plus de
+       * `maxPages` pages ou dont une page n'a pas pu être lue, et pour tout autre refus.
        */
       pages?: number;
     };
@@ -329,12 +330,14 @@ async function runChild(
     typeof reply.reason === "string" &&
     CHILD_REFUSALS.has(reply.reason)
   ) {
-    // Escouade (#108) : le nombre de pages d'un PDF scanné, revérifié comme le reste.
+    // Escouade (#108) : le nombre de pages d'un PDF scanné, revérifié comme le reste. L'enfant ne le
+    // donne que s'il a lu chaque page ; au-delà de `maxPages`, il n'a pas pu, et l'OCR ne s'ouvre pas.
     const pages = reply.pages;
     return reply.reason === "scanned" &&
       typeof pages === "number" &&
       Number.isInteger(pages) &&
-      pages > 0
+      pages > 0 &&
+      pages <= limits.maxPages
       ? { ok: false, reason: "scanned", pages }
       : { ok: false, reason: reply.reason as PdfRefusal };
   }
