@@ -80,6 +80,8 @@ export type StorageRequest = {
 };
 
 const API = "/external_api/v1.0";
+/** Un type tel qu'un en-tête HTTP le porte : la route d'un fichier ne sert que de l'ASCII visible. */
+const headerSafe = (value: string) => value.replace(/[^\x20-\x7e]/g, "");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BUCKET = "/drive-media-storage";
 
@@ -274,7 +276,9 @@ export function startFakeLaSuiteDrive(input: { items: FakeItem[] }) {
           typeof content === "string" ? content : new Uint8Array(content),
           {
             status: 200,
-            headers: { "content-type": item.mimetype ?? "text/plain" },
+            headers: {
+              "content-type": headerSafe(item.mimetype ?? "text/plain"),
+            },
           },
         );
       }
