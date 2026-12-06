@@ -31,7 +31,15 @@ const APP = "http://app.escouade.test";
 const HOTE = "http://images.exterieur.test";
 const PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-const SURFACES = ["etape", "ligne", "reponse", "galerie", "a2ui", "bot"];
+/** Combien d'images chaque surface montre en texte. La page `/bot` en a deux fois quatre : sa réponse et son raisonnement. */
+const SURFACES: Record<string, number> = {
+  etape: 4,
+  ligne: 4,
+  reponse: 4,
+  galerie: 4,
+  a2ui: 4,
+  bot: 8,
+};
 
 async function bundle(): Promise<string> {
   const built = await Bun.build({
@@ -117,17 +125,30 @@ describe.skipIf(!asked)(
       }
     }, 60_000);
 
-    test("aucune requête, sur chaque surface : étape, ligne seule (fermée puis ouverte), réponse, galerie, interface générée, page `/bot`", async () => {
+    test("aucune requête, sur chaque surface : étape, ligne seule (fermée puis ouverte), réponse, galerie, interface générée, page `/bot` (réponse avec un diagramme Mermaid, raisonnement replié)", async () => {
       const { page, requetes } = await ouvrir("surfaces");
       try {
-        // Chaque surface a bien dessiné ses quatre images, en texte : la page n'est pas vide.
-        for (const surface of SURFACES)
+        // Chaque surface a bien dessiné ses images, en texte : la page n'est pas vide.
+        for (const [surface, textes] of Object.entries(SURFACES))
           expect({
             surface,
             textes: await page
               .locator(`#${surface} [data-escouade-image]`)
               .count(),
-          }).toEqual({ surface, textes: 4 });
+          }).toEqual({ surface, textes });
+        // Le raisonnement de `/bot` est replié, et pourtant dans la page : c'est là qu'il chargeait.
+        expect(
+          await page
+            .locator("#bot [data-escouade-image]", {
+              hasText: "bot-raisonnement",
+            })
+            .count(),
+        ).toBe(4);
+        // Le diagramme Mermaid de `/bot` se lit en code : aucun diagramme n'est dessiné.
+        expect(
+          await page.locator("#bot pre", { hasText: "flowchart TD" }).count(),
+        ).toBe(1);
+        expect(await page.locator("#bot svg[id^='mermaid']").count()).toBe(0);
         // La ligne seule, ouverte comme le ferait la personne.
         await page.locator("#ligne summary").first().click();
         await page.waitForLoadState("networkidle");

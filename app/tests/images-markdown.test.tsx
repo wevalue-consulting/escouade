@@ -20,7 +20,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { defaultRehypePlugins, Streamdown } from "streamdown";
 import { ServerToolLine } from "../src/components/channels/chat-transcript";
-import { TelemetryAssistantMessage } from "../src/components/channels/telemetry-assistant-message";
+import { BOT_MESSAGE_VIEW } from "../src/components/channels/bot-chat-view";
 import { StepOutput } from "../src/components/channels/tool-activity";
 import { GalleryMarkdown } from "../src/components/gallery/markdown";
 import { A2UIMarkdown } from "../src/lib/copilot/a2ui-markdown";
@@ -172,7 +172,7 @@ describe("une image écrite en Markdown ne se charge pas : elle s'affiche en tex
       expect(images(vue.container)).toEqual(AUCUNE_IMAGE);
   });
 
-  test("la réponse sur la page d'un collègue IA (`/bot`), dessinée par le Streamdown du SDK", async () => {
+  test("la page d'un collègue IA (`/bot`) : sa réponse et son raisonnement, que le SDK dessinait lui-même", async () => {
     const fetchAvant = globalThis.fetch;
     // Le fournisseur demande au runtime ce qu'il sert : une réponse vide suffit, rien ne sort.
     globalThis.fetch = Object.assign(
@@ -187,9 +187,10 @@ describe("une image écrite en Markdown ne se charge pas : elle s'affiche en tex
     );
     const messages: Message[] = [
       { id: "personne", role: "user", content: "Le résumé ?" },
+      { id: "raisonnement", role: "reasoning", content: IMAGES },
       { id: "reponse", role: "assistant", content: IMAGES },
     ];
-    const page = (assistantMessage?: typeof TelemetryAssistantMessage) => (
+    const page = (vue?: typeof BOT_MESSAGE_VIEW) => (
       <CopilotKitProvider
         runtimeUrl="http://localhost/api/copilotkit"
         enableInspector={false}
@@ -197,20 +198,24 @@ describe("une image écrite en Markdown ne se charge pas : elle s'affiche en tex
         <CopilotChatConfigurationProvider threadId="fil-387">
           <CopilotChatMessageView
             messages={messages}
-            {...(assistantMessage ? { assistantMessage } : {})}
             isRunning={false}
+            {...vue}
           />
         </CopilotChatConfigurationProvider>
       </CopilotKitProvider>
     );
     try {
-      // Le piège : la réponse du SDK seule pose chaque image (Streamdown 1.6.11, toute adresse admise).
+      // Le piège : le SDK seul pose chaque image, dans le raisonnement comme dans la réponse
+      // (Streamdown 1.6.11, toute adresse admise).
       const sdk = render(page());
-      expect(sdk.container.querySelectorAll("img").length).toBe(4);
+      expect(sdk.container.querySelectorAll("img").length).toBe(8);
       cleanup();
-      // La page `/bot` passe sa réponse par `TelemetryAssistantMessage`.
-      const vue = render(page(TelemetryAssistantMessage));
-      expect(images(vue.container)).toEqual(AUCUNE_IMAGE);
+      // La page `/bot` passe sa réponse et son raisonnement par les rendus d'Escouade.
+      const vue = render(page(BOT_MESSAGE_VIEW));
+      expect(images(vue.container)).toEqual({
+        ...AUCUNE_IMAGE,
+        textes: [...TEXTES_ANGLAIS, ...TEXTES_ANGLAIS],
+      });
     } finally {
       // Le fournisseur demande `/info` après le rendu : la réponse factice reste en place jusque-là.
       cleanup();
@@ -312,35 +317,63 @@ function fichiers(dossier: string): string[] {
 }
 
 describe("chaque rendu Markdown de l'interface reçoit les greffons qui retirent les images (#387)", () => {
-  test("autant de `rehypePlugins={markdownRehypePlugins}` que de rendus Markdown, fichier par fichier", () => {
+  /** Chaque fichier de `app/src` qui contient le motif : combien de fois, et combien de fois le réglage attendu. */
+  function compter(motif: RegExp, attendu: string) {
     const src = join(import.meta.dir, "../src");
-    const sites: Record<string, { rendus: number; images: number }> = {};
+    const sites: Record<string, { rendus: number; reglages: number }> = {};
     for (const fichier of fichiers(src)) {
       const texte = readFileSync(fichier, "utf8");
-      // Une balise ouverte, suivie de ses propriétés : ni `StreamdownProps`, ni « `<Streamdown>` »
-      // d'un commentaire. Le rendu Markdown du SDK (`MarkdownRenderer`, un Streamdown à lui) compte
-      // aussi : c'est lui qui dessine la réponse sur la page `/bot`.
-      const rendus =
-        texte.match(
-          /<(Streamdown|CopilotChatAssistantMessage\.MarkdownRenderer)\s/g,
-        )?.length ?? 0;
+      const rendus = texte.match(motif)?.length ?? 0;
       if (rendus === 0) continue;
       sites[fichier.slice(src.length + 1)] = {
         rendus,
-        images: texte.split("rehypePlugins={markdownRehypePlugins}").length - 1,
+        reglages: texte.split(attendu).length - 1,
       };
     }
-    // Huit aujourd'hui : la réponse et la ligne seule du transcript, l'étape d'un groupe, le groupe,
-    // la galerie, l'interface générée, les comptes rendus d'une responsabilité, et la réponse de la
-    // page `/bot`.
+    return sites;
+  }
+
+  /*
+   * CE QUE CE GARDE NE VOIT PAS. Il lit ce qui est écrit dans `app/src`. Un rendu Markdown que le SDK
+   * de CopilotKit fait lui-même, à l'intérieur d'un composant qu'on lui passe, n'y apparaît pas :
+   * c'est ainsi que le raisonnement et le diagramme Mermaid de la page `/bot` lui ont échappé (revue
+   * de la PR 400). D'où le second test : chaque chat du SDK reçoit les rendus d'Escouade. Ceux que le
+   * SDK garde ailleurs restent hors de sa vue : l'interface générée en transport « markdown », que
+   * Escouade n'utilise pas, et les composants médias du catalogue A2UI.
+   */
+  test("autant de `rehypePlugins={markdownRehypePlugins}` que de rendus Markdown, fichier par fichier", () => {
+    // Une balise ouverte, suivie de ses propriétés : ni `StreamdownProps`, ni « `<Streamdown>` » d'un
+    // commentaire. Les rendus Markdown du SDK écrits dans `app/src` comptent aussi.
+    const sites = compter(
+      /<(Streamdown|CopilotChatAssistantMessage\.MarkdownRenderer|CopilotChatReasoningMessage\.Content)\s/g,
+      "rehypePlugins={markdownRehypePlugins}",
+    );
+    // Neuf aujourd'hui : la réponse et la ligne seule du transcript, l'étape d'un groupe, le groupe,
+    // la galerie, l'interface générée, les comptes rendus d'une responsabilité, et sur la page `/bot`
+    // la réponse et le raisonnement.
     expect(
       Object.values(sites).reduce((somme, site) => somme + site.rendus, 0),
-    ).toBe(8);
+    ).toBe(9);
     for (const [fichier, site] of Object.entries(sites))
       expect({ fichier, ...site }).toEqual({
         fichier,
         rendus: site.rendus,
-        images: site.rendus,
+        reglages: site.rendus,
+      });
+  });
+
+  test("chaque chat du SDK (`<CopilotChat>`, `<CopilotChatMessageView>`) reçoit `BOT_MESSAGE_VIEW`", () => {
+    const sites = compter(
+      /<(CopilotChat|CopilotChatMessageView)\s/g,
+      "BOT_MESSAGE_VIEW}",
+    );
+    // Un aujourd'hui : la page `/bot`.
+    expect(Object.keys(sites)).toEqual(["routes/_authed/_app/bot.tsx"]);
+    for (const [fichier, site] of Object.entries(sites))
+      expect({ fichier, ...site }).toEqual({
+        fichier,
+        rendus: site.rendus,
+        reglages: site.rendus,
       });
   });
 });

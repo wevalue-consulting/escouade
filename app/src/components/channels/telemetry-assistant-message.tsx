@@ -4,7 +4,13 @@ import {
   useCopilotChatConfiguration,
 } from "@copilotkit/react-core/v2";
 import { type ComponentProps, createContext, useContext } from "react";
-import { markdownRehypePlugins } from "@/lib/markdown";
+import { Streamdown } from "streamdown";
+import {
+  markdownComponents,
+  markdownPlugins,
+  markdownRehypePlugins,
+  replyRemarkPlugins,
+} from "@/lib/markdown";
 import {
   type ResultReference,
   recordResultAction,
@@ -37,10 +43,19 @@ function ResultCopyButton(
 /**
  * Observe the actual markdown body; a toolbar or an empty tool shell is not a viewed answer.
  *
- * Escouade (#387) : la réponse passe par les greffons HTML de l'interface (`markdownRehypePlugins`),
- * comme dans le transcript : une image s'y affiche en texte, sans être chargée. Le Streamdown du
- * SDK (1.6.11) admet sinon toute adresse d'image. Ces greffons remplacent les siens, KaTeX compris :
- * une formule s'y lit comme dans le transcript, sans rendu mathématique.
+ * Escouade (#387) : la réponse est dessinée par le rendu Markdown de l'application, avec les réglages
+ * du transcript, et non plus par celui du SDK. Une seule chaîne de rendu : une image s'y affiche en
+ * texte (`markdownRehypePlugins`), sans être chargée.
+ *
+ * POURQUOI PAS LE RENDU DU SDK. Il passe par son propre Streamdown (1.6.11), qui admet toute adresse
+ * d'image et dessine lui-même un bloc `mermaid` avec Mermaid, après la chaîne rehype : un diagramme
+ * dont un nœud porte une image la chargeait, greffon ou non (mesuré dans Chromium, revue de la
+ * PR 400). Ici, comme dans une conversation, un bloc `mermaid` s'affiche en code et une formule en
+ * texte : ni Mermaid ni KaTeX.
+ *
+ * Le transport « markdown » de l'interface générée du SDK (`MarkdownSurfaces`), que son rendu
+ * prenait quand il était choisi, n'est pas utilisé par Escouade : `generativeUiProviderOptions`
+ * (`lib/copilot/a2ui.ts`) ne pose pas de `transport`.
  */
 function ResultMarkdownRenderer(
   props: ComponentProps<typeof CopilotChatAssistantMessage.MarkdownRenderer>,
@@ -52,10 +67,15 @@ function ResultMarkdownRenderer(
   );
   return (
     <div ref={ref}>
-      <CopilotChatAssistantMessage.MarkdownRenderer
-        {...props}
+      <Streamdown
+        className={props.className}
+        components={markdownComponents}
+        plugins={markdownPlugins}
         rehypePlugins={markdownRehypePlugins}
-      />
+        remarkPlugins={replyRemarkPlugins}
+      >
+        {props.content}
+      </Streamdown>
     </div>
   );
 }
