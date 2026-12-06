@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { Terminal as ScreenModel } from "@xterm/headless";
 import {
@@ -167,38 +167,88 @@ export type LiveShellOptions = {
 /**
  * A bash new enough for the marks: `PS0` arrived in 4.4. The image's is 5.2. A Mac's own
  * `/bin/bash` is 3.2, so on a developer's machine this finds a newer one on PATH.
+ *
+ * Escouade (#301) : chaque `bash` du PATH est essayé, dans l'ordre, et plus seulement le premier.
+ * Un Mac dont le PATH met `/bin` avant `/opt/homebrew/bin` (celui d'une session d'agent, par
+ * exemple) n'y trouvait que le bash 3.2, et aucun shell ne démarrait.
  */
 let foundBash: string | undefined;
 export function findBash(): string {
-  if (foundBash) return foundBash;
-  const candidates = ["/bin/bash", Bun.which("bash")].filter(
-    (path): path is string => typeof path === "string",
-  );
+  foundBash ??= findBashOn(process.env.PATH ?? "");
+  return foundBash;
+}
+
+/**
+ * Escouade (#301) : le premier bash en 4.4 ou plus, parmi `tryFirst` puis chaque `bash` de `path`,
+ * dans l'ordre de ses dossiers. `/bin/bash` passe en premier, comme avant : sous Linux, l'image
+ * garde le même bash. Sur un Mac, c'est le 3.2, et le PATH décide.
+ *
+ * Sans cache, et sans lire l'environnement : un test lui donne son propre PATH, sans le bash de la
+ * machine. Un candidat qui ne démarre pas, ou ne dit pas sa version, est passé. Faute d'un bash
+ * assez récent, l'erreur nomme chaque bash trouvé et sa version.
+ */
+export function findBashOn(
+  path: string,
+  tryFirst: readonly string[] = ["/bin/bash"],
+): string {
+  const onPath = path
+    .split(delimiter)
+    // Un dossier vide vaut le dossier courant : rien à y chercher.
+    .filter((directory) => directory !== "")
+    .map((directory) => Bun.which("bash", { PATH: directory }));
+  const candidates = [
+    ...new Set(
+      [...tryFirst, ...onPath].filter(
+        (candidate): candidate is string => typeof candidate === "string",
+      ),
+    ),
+  ];
+  const found: string[] = [];
   for (const candidate of candidates) {
+    const version = bashVersion(candidate);
+    if (
+      version &&
+      (version.major > 4 || (version.major === 4 && version.minor >= 4))
+    )
+      return candidate;
+    found.push(
+      version
+        ? `${candidate} is ${version.major}.${version.minor}`
+        : `${candidate} did not give its version`,
+    );
+  }
+  const tried = found.length > 0 ? ` (${found.join("; ")})` : "";
+  throw new Error(
+    `The computer's shell needs bash 4.4 or newer, and none was found${tried}. Put one on PATH.`,
+  );
+}
+
+/** Escouade (#301) : la version d'un bash, ou rien s'il ne démarre pas ou ne la dit pas. */
+function bashVersion(
+  candidate: string,
+): { major: number; minor: number } | undefined {
+  let answer: string;
+  try {
     const probe = Bun.spawnSync([
       candidate,
       "-c",
       // biome-ignore lint/suspicious/noTemplateCurlyInString: bash expands this, not JavaScript.
       'echo "${BASH_VERSINFO[0]} ${BASH_VERSINFO[1]}"',
     ]);
-    const [major, minor] = probe.stdout
-      .toString()
-      .trim()
-      .split(" ")
-      .map(Number);
-    if (
-      probe.exitCode === 0 &&
-      major !== undefined &&
-      minor !== undefined &&
-      (major > 4 || (major === 4 && minor >= 4))
-    ) {
-      foundBash = candidate;
-      return candidate;
-    }
+    if (probe.exitCode !== 0) return undefined;
+    answer = probe.stdout.toString();
+  } catch {
+    return undefined;
   }
-  throw new Error(
-    "The computer's shell needs bash 4.4 or newer, and none was found.",
-  );
+  const [major, minor] = answer.trim().split(" ").map(Number);
+  if (
+    major === undefined ||
+    minor === undefined ||
+    !Number.isInteger(major) ||
+    !Number.isInteger(minor)
+  )
+    return undefined;
+  return { major, minor };
 }
 
 /**

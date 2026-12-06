@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { findBash } from "../src/live-shell";
+import { basename, delimiter, join } from "node:path";
+import { findBash, findBashOn } from "../src/live-shell";
 import { createShell, type ShellResult } from "../src/shell";
 import { CONTINUED_PREFIX, MARK_OSC, STARTED } from "../src/shell-marks";
 
@@ -677,4 +677,51 @@ describe("the line a Mac adds to an output, as these tests leave it out (#296)",
       "after",
     ]);
   }, 20_000);
+});
+
+/**
+ * Escouade (#301) : le bash que prend l'ordinateur. Les remplaçants sont des scripts `#!/bin/sh` qui
+ * disent une version fixe. Le bash de la machine n'entre pas en jeu (`tryFirst` vide, à la place de
+ * `/bin/bash`) : le résultat est le même sur un Mac et sous Linux.
+ */
+describe("the bash the computer takes (#301)", () => {
+  /** Un dossier pour le PATH, qui tient un `bash` fait de `script`. */
+  function bashIn(name: string, script: string) {
+    const directory = join(root, name);
+    mkdirSync(directory);
+    writeFileSync(join(directory, "bash"), script, { mode: 0o755 });
+    return directory;
+  }
+  const saying = (version: string) => `#!/bin/sh\necho "${version}"\n`;
+
+  test("a bash 3.2 ahead of a newer one on PATH is passed over, and the first newer one is taken", () => {
+    const old = bashIn("old", saying("3 2"));
+    const recent = bashIn("recent", saying("5 2"));
+    const later = bashIn("later", saying("5 3"));
+    expect(findBashOn([old, recent, later].join(delimiter), [])).toBe(
+      join(recent, "bash"),
+    );
+  });
+
+  test("a bash that does not start, or does not give its version, is passed over too", () => {
+    const wontStart = bashIn("wont-start", "#!/nonexistent/interpreter\n");
+    // Une sonde qui échoue ne compte pas, même si elle a écrit une version.
+    const failing = bashIn("failing", '#!/bin/sh\necho "5 2"\nexit 1\n');
+    const garbled = bashIn("garbled", saying("five two"));
+    const recent = bashIn("recent", saying("4 4"));
+    expect(
+      findBashOn([wontStart, failing, garbled, recent].join(delimiter), []),
+    ).toBe(join(recent, "bash"));
+  });
+
+  test("with none new enough, the error names each bash found and what it said", () => {
+    const old = bashIn("old", saying("3 2"));
+    const almost = bashIn("almost", saying("4 3"));
+    const garbled = bashIn("garbled", saying("five two"));
+    expect(() =>
+      findBashOn([old, almost, garbled].join(delimiter), []),
+    ).toThrow(
+      `needs bash 4.4 or newer, and none was found (${join(old, "bash")} is 3.2; ${join(almost, "bash")} is 4.3; ${join(garbled, "bash")} did not give its version). Put one on PATH.`,
+    );
+  });
 });
