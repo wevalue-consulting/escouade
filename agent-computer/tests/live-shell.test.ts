@@ -158,6 +158,46 @@ function oneReadStandIn(after = "") {
   return made;
 }
 
+/** L'invite de `promptHeldStandIn`, en gras : elle commence par un échappement. */
+const HELD_PROMPT = "\\033[1mstand-in $ \\033[0m";
+
+/**
+ * Escouade (#331), repris de la revue de la PR 339 : un remplaçant dont l'invite commence par un
+ * échappement, comme celle du vrai shell. Le scanner des marques la retient derrière la marque de
+ * fin. Une commande qui contient `die` le tue avant toute marque de départ : elle est encore à
+ * l'écho quand le shell se termine, et le scanner tient l'invite de la commande d'avant, avec
+ * l'écho du terminal. Les autres commandes répondent `first`, avec le code 7.
+ */
+function promptHeldStandIn() {
+  const path = join(root, "prompt-held-shell");
+  writeFileSync(
+    path,
+    [
+      `#!${findBash()}`,
+      "# A stand-in for the Bot's shell, written by live-shell.test.ts.",
+      'source "$3"',
+      "__openbot_prompt",
+      `printf '${HELD_PROMPT}'`,
+      "while IFS= read -r line; do",
+      "  case $line in *die*) kill -9 $$ ;; esac",
+      `  printf '${printable(STARTED)}'`,
+      "  (exit 7)",
+      "  mark=$(__openbot_prompt)",
+      `  printf '%s\\n%s${HELD_PROMPT}' first "$mark"`,
+      "done",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  const made = createShell(
+    root,
+    { PATH: process.env.PATH, LANG: "C.UTF-8" },
+    { bash: path },
+  );
+  shells.push(made);
+  return made;
+}
+
 /** A viewer, as the terminal socket attaches one: what it has been sent, as text. */
 function watch(made: ReturnType<typeof createShell>) {
   const decoder = new TextDecoder();
@@ -512,6 +552,51 @@ describe("the Bot's commands in its live shell", () => {
     expect((await live.run({ command: "echo fine" })).stdout.trim()).toBe(
       "fine",
     );
+  }, 20_000);
+
+  test("a shell that ends under a command gives it the end of its output that was held back (#331)", async () => {
+    /*
+     * Escouade (#331) : le scanner des marques retient la fin d'une lecture à partir d'un
+     * échappement, et attend la suite pour la donner. Ici la sortie finit en gras, puis le shell
+     * meurt sous la commande : il n'y a pas de suite. Seul le vidage du scanner à la fin du shell
+     * rend `gras` à la commande ; sans lui, elle s'arrêtait à `avant`. Rien que des commandes
+     * internes de bash, pour qu'aucune ligne `setpgid` d'un Mac (#296) ne s'y glisse.
+     *
+     * Ce test est aussi le seul de la suite qui voit l'ordre des lectures du pty et de la fin du
+     * processus : le vidage suppose que Bun rend toutes les lectures avant `exited`. `avant` n'est
+     * jamais retenu, donc une sortie sans `avant` vise cet ordre, pas le vidage. Les deux causes
+     * ont chacune leur message.
+     */
+    const live = shell();
+    const crashed = await live.run({
+      command: "printf 'avant\\033[1mgras\\033[0m'; kill -9 $$",
+    });
+    expect(
+      crashed.stdout,
+      "Sans `avant` : la lecture du pty est arrivée après la fin du shell. C'est l'ordre des lectures de Bun et de `exited` qui a changé, pas le vidage du scanner (#331).",
+    ).toStartWith("avant");
+    // La sortie entière, puis la phrase de #149, et rien entre les deux.
+    expect(
+      crashed.stdout,
+      "Avec `avant` mais sans `gras` à sa place : le scanner n'a pas rendu sa fin retenue quand le shell s'est terminé (vidage dans `onExit`, #331).",
+    ).toStartWith(`avantgras\n${REPLACED}`);
+  }, 20_000);
+
+  test("a prompt held back behind an end mark does not reach the next command when the shell dies before its output (#331)", async () => {
+    /*
+     * Escouade (#331), repris de la revue de la PR 339 : le vidage passe par `onText`, qui ne
+     * donne le texte retenu qu'à une commande dont la sortie est ouverte. Ici l'invite commence
+     * par un échappement : le scanner la retient derrière la marque de fin de `echo first`. Puis
+     * le shell meurt sous `die`, avant sa marque de départ : la commande est encore à l'écho.
+     * Cette invite, et l'écho du terminal, ne sont pas sa sortie.
+     */
+    const live = promptHeldStandIn();
+    const first = await live.run({ command: "echo first" });
+    expect(first.stdout).toBe("first\n");
+    expect(first.exitCode).toBe(7);
+    const died = await live.run({ command: "die" });
+    expect(died.stdout).not.toContain("stand-in");
+    expect(died.stdout).toStartWith(`\n${REPLACED}`);
   }, 20_000);
 
   test("two commands asked for together run one after the other", async () => {

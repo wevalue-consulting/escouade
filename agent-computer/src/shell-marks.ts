@@ -89,7 +89,8 @@ export function createMarkScanner() {
        * partir du premier, des séquences complètes attendent aussi : une couleur, ou le début d'une
        * invite (`\e[?2004h`). Rien ne se perd : ce texte sort devant la marque suivante, ou quand
        * assez de texte le suit pour qu'il quitte les LONGEST_MARK derniers caractères, ou par
-       * `flush`. Mais il sort plus tard. C'est ce qui cachait #302 sous Linux : une invite courte,
+       * `flush` quand le flux finit (#331 : le shell vivant l'appelle à la fin de son shell). Mais
+       * il sort plus tard. C'est ce qui cachait #302 sous Linux : une invite courte,
        * lue avec la marque de fin, attendait entière, et seule une invite longue en laissait sortir
        * le début dans la même lecture.
        */
@@ -101,7 +102,10 @@ export function createMarkScanner() {
       held = scan.slice(keepFrom);
       return events;
     },
-    /** Whatever was held back, for a stream that has ended. */
+    /**
+     * Whatever was held back, for a stream that has ended. Escouade (#331) : le shell vivant
+     * l'appelle quand son shell se termine (`onExit`, live-shell.ts).
+     */
     flush(): string {
       const rest = held;
       held = "";

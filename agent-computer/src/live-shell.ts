@@ -527,6 +527,17 @@ export function createLiveShell(options: LiveShellOptions) {
     }
     rmSync(which.directory, { recursive: true, force: true });
     /*
+     * Escouade (#331) : le flux de ce shell est fini, donc le scanner rend ce qu'il retenait. Il
+     * retient la fin de chaque lecture à partir d'un échappement (une couleur, par exemple), et
+     * attend la suite pour la donner. Une commande sous laquelle le shell se termine n'a pas de
+     * suite : sans ce vidage, la fin de sa sortie (au plus 78 caractères, `LONGEST_MARK` dans
+     * shell-marks.ts) se perdait, et passait en tête de la première lecture du shell suivant, où
+     * aucune commande ne la prenait. Par `onText`, qui ne l'ajoute qu'à une commande dont la
+     * sortie est ouverte : retenu après une marque de fin, c'est l'invite, qui n'en fait pas
+     * partie (#302).
+     */
+    onText(scanner.flush());
+    /*
      * Escouade (#149) : le Bot doit savoir que son shell est parti. Il l'est quand un signal l'a tué :
      * celui de ce module (`stopShell` envoie SIGKILL, pour une commande inachevée qu'il ne lâche pas,
      * une commande qui ne s'arrête pas, un redémarrage), ou un autre (un plantage). Un `exit` rend un
