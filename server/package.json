@@ -40,8 +40,11 @@
     "eventsource": "3.0.7",
     "hono": "^4.10.0",
     "http-message-sig": "0.3.0",
+    "imapflow": "2.12.2",
     "jose": "^6.2.10",
+    "mailparser": "3.15.2",
     "mdast-util-from-markdown": "2.1.0",
+    "nodemailer": "10.6.3",
     "p-queue": "9.3.5",
     "postgres": "^3.4.9",
     "rxjs": "7.8.1",
@@ -54,6 +57,8 @@
   "devDependencies": {
     "@copilotkit/aimock": "1.43.0",
     "@earendil-works/pi-ai": "1.4.0",
-    "drizzle-kit": "^0.31.10"
+    "drizzle-kit": "^0.31.10",
+    "hoodiecrow-imap": "3.3.1",
+    "smtp-server": "3.21.9"
   }
 }

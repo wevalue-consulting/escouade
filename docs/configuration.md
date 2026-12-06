@@ -545,6 +545,53 @@ Le réseau, quand Escouade et Grist tournent sur la même machine : le serveur d
 réseau Docker de Grist (`grist_grist`), où il n'y a que Grist. Voir le
 [guide de l'administrateur](guide/administrateurs.md#brancher-grist).
 
+## Messagerie de l'organisation (IMAP et SMTP) : l'accès de chaque personne
+
+Un collègue IA cherche, lit, résume et classe les courriels d'un agent, lui prépare des brouillons,
+et envoie dans l'organisation après sa validation, sur la messagerie de l'administration (Zimbra,
+BlueMind, Exchange sur site). L'application est servie dans le déploiement
+(`server/src/plugins/messagerie.ts`), qui parle IMAP et SMTP lui-même : aucun serveur MCP à part,
+aucun service tiers. Pas à pas : [guide de l'administrateur](guide/administrateurs.md#brancher-la-messagerie-imap-et-smtp).
+
+### Variables
+
+Fermée par défaut : sans les trois variables, l'application n'est pas proposée et aucun appel ne part
+vers la messagerie. Une variable posée mais invalide ferme aussi l'application ; elle n'est jamais
+complétée ni devinée, et le modèle comme l'administrateur lisent laquelle est en cause.
+
+| Variable | Signification |
+|---|---|
+| `MESSAGERIE_IMAP_URL` | Le serveur IMAP : `imaps://hôte[:port]` (TLS dès la connexion, 993 par défaut) ou `imap://hôte[:port]` (STARTTLS exigé, 143 par défaut). Sans identifiant, chemin, paramètre ni fragment ; jamais l'adresse des identifiants du cloud. Le clair (sans STARTTLS) n'est admis que pour un hôte nommé dans `MCP_ALLOWED_HOSTS`. Certificat vérifié, TLS 1.2 au moins. |
+| `MESSAGERIE_SMTP_URL` | Le serveur SMTP de soumission : `smtps://hôte[:port]` (465 par défaut) ou `smtp://hôte[:port]` (STARTTLS exigé, 587 par défaut). Mêmes règles. |
+| `MESSAGERIE_DOMAINES` | Les domaines de l'organisation, séparés par des virgules. Les seuls vers lesquels un envoi peut partir et un brouillon être adressé. Exacts, sans joker : `ministere.fr` n'admet ni `prefecture.ministere.fr` ni `ministere.fr.ailleurs.fr`, chacun s'écrit. Une adresse routée (`%` ou `!` avant l'`@`, route source) est refusée. |
+
+**L'accès de chaque agent** n'est pas une variable : il est dans le coffre du déploiement (table
+`credentials`, `kind = mcp_user_token`, `provider = messagerie`, une ligne par personne), chiffré par
+`KEY_ENCRYPTION_KEY`, posé et retiré par `server/scripts/messagerie-acces.ts`, qui lit l'identifiant
+et le mot de passe sur son entrée standard. Le transport le lit à chaque appel pour la personne de la
+session ; il n'est jamais écrit dans un résultat, un refus, un journal ou le registre.
+
+### Limites
+
+| | Limite |
+|---|---|
+| Recherche | 25 messages au plus par appel, les plus récents d'abord. |
+| Condensé à résumer | 10 messages au plus, les 600 premiers caractères de chacun. |
+| Message lu | 10 Mo au plus ; les pièces jointes sont nommées, jamais ouvertes. |
+| Envoi | 20 destinataires au plus (copies comprises), 2 000 caractères de texte : ce que la carte de validation montre en entier. Ni copie cachée, ni pièce jointe. |
+| Brouillon | 20 destinataires, tous dans `MESSAGERIE_DOMAINES`, 20 000 caractères. |
+| Classement | Jamais vers la corbeille ni vers une boîte d'envoi (par son nom ou l'attribut `\Outbox`) ; un brouillon ne se déplace pas. |
+| Délai | 15 secondes pour se connecter, 30 secondes sans réponse. Un envoi sans réponse est peut-être parti : le collègue IA le dit. Un échec avant l'authentification (chiffrement impossible, hôte introuvable) est dit sans conséquence : rien n'est parti. |
+| Résultat pour le modèle | Coupé à 20 000 caractères, coupure dite. |
+
+### Flux sortants
+
+Du serveur Escouade : le serveur IMAP de `MESSAGERIE_IMAP_URL` et le serveur SMTP de
+`MESSAGERIE_SMTP_URL`, avec l'accès de la personne de la session, et rien d'autre. Ce qui part vers
+IMAP : les noms de dossiers, les uid, les mots d'une recherche, et le brouillon déposé. Ce qui part
+vers SMTP : l'envoi validé, depuis l'adresse de la personne, vers les seuls destinataires de la carte.
+L'adresse enregistrée en base pour l'application (`builtin://messagerie`) n'est jamais composée.
+
 ## Export du registre vers un SIEM
 
 Chaque ligne du registre d'audit est aussi émise en enregistrement OTLP sur HTTP, pour un SIEM ou un

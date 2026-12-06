@@ -1,0 +1,976 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { simpleParser } from "mailparser";
+import { createApprovalService } from "../src/approvals/service";
+import { createApprovalStore } from "../src/approvals/store";
+import {
+  type ApprovalContinuation,
+  ApprovalRefusedError,
+  parseApprovalContinuation,
+  withApprovalContext,
+} from "../src/approvals/types";
+import { type AuditInitiator, createAuditStore } from "../src/audit";
+import { createCredentialStore } from "../src/credentials";
+import { createDatabase } from "../src/db/client";
+import {
+  agents,
+  auditEvents,
+  credentials,
+  mcpServers,
+  mcpTools,
+  pluginGrants,
+  users,
+} from "../src/db/schema";
+import {
+  catalogueEntry,
+  classifyTool,
+  MESSAGERIE_ENVOI_RAISON,
+} from "../src/plugins/catalogue";
+import {
+  COFFRE_MESSAGERIE,
+  installerCoffreMessagerie,
+  poserAccesMessagerie,
+  retirerAccesMessagerie,
+} from "../src/plugins/messagerie-coffre";
+import {
+  CatalogueEntryUnknownError,
+  createPluginStore,
+  PluginRefusedError,
+} from "../src/plugins/store";
+import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import {
+  DOMAINE,
+  demarrerMessagerieDeTest,
+  IDENTIFIANT,
+  MESSAGE_BUDGET,
+  MESSAGE_EBAUCHE,
+  MOT_DE_PASSE,
+} from "./support/messagerie-de-test";
+
+/**
+ * La messagerie de bout en bout dans le magasin de connecteurs, contre une vraie base et une
+ * messagerie de test qui tourne dans le processus (IMAP par hoodiecrow-imap, SMTP par smtp-server),
+ * sur `127.0.0.1` (#5, « Terminé quand »).
+ *
+ * Ce qui est réel : la configuration lue dans l'environnement, le transport `messagerie` choisi par
+ * le registre, le coffre (l'accès chiffré de chaque personne), le refus avant la carte, la porte
+ * d'approbation et sa base, l'audit, les protocoles IMAP et SMTP de bout en bout. Ce qui est
+ * simulé : les serveurs de messagerie de l'organisation.
+ *
+ * Ce que le critère de l'issue demande, et où :
+ * - la lecture : « lire, sans demander » ;
+ * - le brouillon : « le brouillon » ;
+ * - l'envoi refusé sans validation : « envoyer passe par la personne », trois premiers tests ;
+ * - l'envoi accepté après validation : même bloc, « Autoriser une fois » ;
+ * - le refus d'un destinataire externe : « hors de l'organisation ».
+ */
+
+const database = createDatabase(testDatabaseUrl(), TEST_POOL);
+const ENCRYPTION_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+const serverId = "messagerie";
+const suite = randomUUID().slice(0, 8);
+const botId = `messagerie_bot_${suite}`;
+const aliceId = `messagerie_alice_${suite}`;
+const bertrandId = `messagerie_bertrand_${suite}`;
+const TOOLS = [
+  "list_folders",
+  "search_mail",
+  "read_mail",
+  "summarize_mail",
+  "create_draft",
+  "move_mail",
+  "send_mail",
+] as const;
+const ADMINISTRATEUR = "admin@example.test";
+const BOB = `bob@${DOMAINE}`;
+const CORPS_ENVOI = "Merci Bob, je valide la ventilation proposée. Alice";
+const SUJET_ENVOI = "Re: Budget 2027 du bureau";
+
+const messagerie = await demarrerMessagerieDeTest();
+const CONFIGURATION = messagerie.environnement();
+
+const auditStore = createAuditStore(database);
+const credentialStore = createCredentialStore(database);
+const vault = {
+  encryptionKey: ENCRYPTION_KEY,
+  store: credentialStore,
+  auditStore,
+};
+const approvals = createApprovalStore(database);
+const service = createApprovalService(approvals);
+
+const store = createPluginStore({
+  brokerProvider: "composio",
+  database,
+  auditStore,
+  credentials: credentialStore,
+  encryptionKey: ENCRYPTION_KEY,
+  policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+  approvalGate: (candidate) => service.gate(candidate),
+  // Aucun `callVendor` : le transport est celui que le registre choisit pour l'entrée.
+});
+
+const environmentBefore: Record<string, string | undefined> = {};
+
+async function trail() {
+  return database
+    .select({ eventType: auditEvents.eventType, payload: auditEvents.payload })
+    .from(auditEvents)
+    .where(eq(sql<string>`${auditEvents.payload} ->> 'bot'`, botId))
+    .orderBy(asc(auditEvents.createdAt));
+}
+
+const call = (
+  toolName: string,
+  args: Record<string, unknown> = {},
+  actorId = aliceId,
+  initiator?: AuditInitiator,
+) =>
+  store.callTool({
+    ref: `${serverId}/${toolName}`,
+    args,
+    botId,
+    actorId,
+    ...(initiator ? { initiator } : {}),
+  });
+
+function inConversation(
+  toolName: string,
+  args: Record<string, unknown>,
+  threadId = `messagerie-${suite}-${randomUUID()}`,
+): ApprovalContinuation {
+  return {
+    runId: randomUUID(),
+    threadId,
+    toolCallId: randomUUID(),
+    toolName: `mcp__${serverId}__${toolName}`,
+    args,
+    messages: [
+      {
+        id: "u1",
+        role: "user",
+        content: "Réponds à Bob que je valide le budget.",
+      },
+    ],
+    state: {},
+    context: [],
+    forwardedProps: {},
+  };
+}
+
+const callIn = (continuation: ApprovalContinuation, actorId = aliceId) =>
+  withApprovalContext(continuation, () =>
+    call(
+      continuation.toolName.split("__")[2] ?? "",
+      continuation.args as Record<string, unknown>,
+      actorId,
+    ),
+  );
+
+const settled = <T>(promise: Promise<T>) =>
+  promise.then(
+    (value) => ({ value, error: undefined as unknown }),
+    (error: unknown) => ({ value: undefined, error }),
+  );
+
+const cardsFor = async (continuation: ApprovalContinuation) =>
+  (await approvals.list(aliceId)).filter(
+    (row) => row.action.toolCallId === continuation.toolCallId,
+  );
+
+const resumeOnce = async (requestId: string) =>
+  service.resume(aliceId, requestId, {
+    validate: (action) =>
+      service.validateReentry(action, () =>
+        callIn(parseApprovalContinuation(action.continuation)),
+      ),
+    execute: (action) => callIn(parseApprovalContinuation(action.continuation)),
+    continue: async () => undefined,
+  });
+
+/** Les messages d'un dossier, vus par un client IMAP du test et non par le code vérifié. */
+async function dossierVu(chemin: string) {
+  const client = await messagerie.ouvrir();
+  try {
+    await client.mailboxOpen(chemin, { readOnly: true });
+    const vus: { uid: number; subject: string; flags: string[] }[] = [];
+    for await (const message of client.fetch(
+      "1:*",
+      { uid: true, envelope: true, flags: true },
+      { uid: true },
+    )) {
+      vus.push({
+        uid: message.uid,
+        subject: message.envelope?.subject ?? "",
+        flags: [...(message.flags ?? [])],
+      });
+    }
+    return vus;
+  } catch {
+    return [];
+  } finally {
+    await client.logout().catch(() => client.close());
+  }
+}
+
+const ENVOI = {
+  to: [BOB],
+  subject: SUJET_ENVOI,
+  body: CORPS_ENVOI,
+};
+
+beforeAll(async () => {
+  for (const [key, value] of Object.entries(CONFIGURATION)) {
+    environmentBefore[key] = process.env[key];
+    process.env[key] = value;
+  }
+  installerCoffreMessagerie({
+    store: credentialStore,
+    encryptionKey: ENCRYPTION_KEY,
+  });
+
+  await database
+    .insert(agents)
+    .values({ id: botId, name: botId, type: "remote_ag_ui", configuration: {} })
+    .onConflictDoNothing();
+  for (const id of [aliceId, bertrandId]) {
+    await database
+      .insert(users)
+      .values({
+        id,
+        email: `${id}@example.test`,
+        name: id,
+        emailVerified: true,
+      })
+      .onConflictDoNothing();
+  }
+
+  const [existing] = await database
+    .select({ id: mcpServers.id })
+    .from(mcpServers)
+    .where(eq(mcpServers.id, serverId));
+  if (existing)
+    throw new Error(
+      "cette base a déjà une application messagerie : la suite ne la modifie pas",
+    );
+  // Ajoutée comme l'administrateur l'ajoute (Administration > Applications) : le catalogue écrit la
+  // ligne, puis le registre liste les outils du transport. Rien n'est inséré à la main.
+  await store.addServer({ key: serverId, by: ADMINISTRATEUR });
+  for (const name of TOOLS) {
+    await database
+      .insert(pluginGrants)
+      .values({ kind: "mcp", ref: `${serverId}/${name}`, agentId: botId })
+      .onConflictDoNothing();
+  }
+
+  // L'accès d'Alice, posé comme le pose l'exploitant. Bertrand n'en a aucun.
+  await poserAccesMessagerie(vault, aliceId, {
+    identifiant: IDENTIFIANT,
+    motDePasse: MOT_DE_PASSE,
+    adresse: IDENTIFIANT,
+  });
+  // La Vigilance renforcée désactivée : son défaut, écrit ici pour qu'aucun réglage ne le cache.
+  await service.setPreferences(aliceId, { enabled: false });
+});
+
+afterAll(async () => {
+  for (const [key, value] of Object.entries(environmentBefore)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  installerCoffreMessagerie(null);
+  await database.delete(pluginGrants).where(eq(pluginGrants.agentId, botId));
+  await database.delete(mcpTools).where(eq(mcpTools.serverId, serverId));
+  await database.delete(mcpServers).where(eq(mcpServers.id, serverId));
+  await database
+    .delete(credentials)
+    .where(
+      and(
+        eq(credentials.provider, COFFRE_MESSAGERIE.provider),
+        inArray(credentials.keyId, [aliceId, bertrandId]),
+      ),
+    );
+  await database.delete(agents).where(eq(agents.id, botId));
+  await database.delete(users).where(inArray(users.id, [aliceId, bertrandId]));
+  // Le pool fermé en dernier, après les requêtes de nettoyage (`database-pool-closing.test.ts`).
+  await database.$client.close();
+  await messagerie.arreter();
+});
+
+describe("l'ajout par l'administrateur", () => {
+  test("le catalogue écrit la ligne et le registre liste les sept outils, avec leur effet", async () => {
+    const [ligne] = await database
+      .select({
+        url: mcpServers.url,
+        provenance: mcpServers.provenance,
+        vendor: mcpServers.vendor,
+        credentialId: mcpServers.credentialId,
+      })
+      .from(mcpServers)
+      .where(eq(mcpServers.id, serverId));
+    expect(ligne).toEqual({
+      url: "builtin://messagerie",
+      provenance: "first-party",
+      vendor: "Messagerie de l'organisation",
+      // Aucun secret du déploiement : les accès sont ceux de chaque personne, dans le coffre.
+      credentialId: null,
+    });
+
+    const entree = catalogueEntry(serverId);
+    if (!entree) throw new Error("la messagerie n'est pas dans le catalogue");
+    const outils = await database
+      .select({
+        name: mcpTools.name,
+        vendorName: mcpTools.vendorName,
+        effect: mcpTools.effect,
+      })
+      .from(mcpTools)
+      .where(eq(mcpTools.serverId, serverId))
+      .orderBy(asc(mcpTools.name));
+    // Aucune étiquette de fournisseur (`effect` nul) : l'effet est celui de l'entrée relue.
+    expect(outils).toEqual(
+      [...TOOLS]
+        .sort()
+        .map((name) => ({ name, vendorName: name, effect: null })),
+    );
+    const ecritures = outils
+      .filter(
+        (outil) =>
+          classifyTool(entree, outil.name, true, outil.effect) === "write",
+      )
+      .map((outil) => outil.name);
+    expect(ecritures).toEqual(["create_draft", "move_mail", "send_mail"]);
+  });
+
+  test("sans ses variables, l'ajout est refusé et la phrase nomme ce qu'il faut poser", async () => {
+    const avant = Object.fromEntries(
+      Object.keys(CONFIGURATION).map((cle) => [cle, process.env[cle]]),
+    );
+    for (const cle of Object.keys(CONFIGURATION)) delete process.env[cle];
+    try {
+      const refus = await store
+        .addServer({ key: serverId, by: ADMINISTRATEUR })
+        .catch((error: unknown) => error);
+      expect(refus).toBeInstanceOf(CatalogueEntryUnknownError);
+      const phrase = (refus as Error).message;
+      for (const variable of [
+        "MESSAGERIE_IMAP_URL",
+        "MESSAGERIE_SMTP_URL",
+        "MESSAGERIE_DOMAINES",
+      ])
+        expect(phrase).toContain(variable);
+      expect(phrase).toContain("n'est pas configurée");
+    } finally {
+      for (const [cle, valeur] of Object.entries(avant)) {
+        if (valeur === undefined) delete process.env[cle];
+        else process.env[cle] = valeur;
+      }
+    }
+
+    // La ligne posée plus haut n'a pas bougé : un refus n'écrit rien.
+    const [ligne] = await database
+      .select({ url: mcpServers.url })
+      .from(mcpServers)
+      .where(eq(mcpServers.id, serverId));
+    expect(ligne?.url).toBe("builtin://messagerie");
+  });
+});
+
+describe("lire, sans demander", () => {
+  test("chercher, lire et résumer la boîte d'Alice, sans carte et sans rien marquer lu", async () => {
+    const recherche = inConversation("search_mail", { query: "budget" });
+    const trouves = await callIn(recherche);
+    expect(trouves.isError).toBe(false);
+    expect(trouves.text).toContain("uid 1");
+    expect(trouves.text).toContain(MESSAGE_BUDGET.sujet);
+
+    const lecture = inConversation("read_mail", { folder: "INBOX", uid: 1 });
+    const lu = await callIn(lecture);
+    expect(lu.isError).toBe(false);
+    expect(lu.text).toContain(MESSAGE_BUDGET.corps);
+    expect(lu.text).toContain(`Message-ID: ${MESSAGE_BUDGET.messageId}`);
+
+    const resume = await callIn(inConversation("summarize_mail", {}));
+    expect(resume.isError).toBe(false);
+    expect(resume.text).toContain("12 400 euros");
+
+    const dossiers = await callIn(inConversation("list_folders", {}));
+    expect(dossiers.text).toContain("- Drafts (Drafts)");
+
+    // Aucune carte pour une lecture, et le message n'est pas marqué lu.
+    expect(await cardsFor(recherche)).toEqual([]);
+    expect(await cardsFor(lecture)).toEqual([]);
+    const [boite] = await dossierVu("INBOX");
+    expect(boite?.flags).not.toContain("\\Seen");
+
+    // Le registre : le dossier, l'uid et le Message-ID ; jamais le sujet, le corps ni la recherche.
+    const rows = await trail();
+    const lus = rows.filter(
+      (row) =>
+        row.eventType === "mcp.call_succeeded" &&
+        (row.payload as { tool?: string }).tool === "read_mail",
+    );
+    expect(lus.at(-1)?.payload).toMatchObject({
+      actor: aliceId,
+      bot: botId,
+      server: serverId,
+      effect: "read",
+      reachedAs: aliceId,
+      identifiers: {
+        folder: "INBOX",
+        uid: "1",
+        messageId: MESSAGE_BUDGET.messageId,
+      },
+    });
+    const cherches = rows.filter(
+      (row) =>
+        row.eventType === "mcp.call_succeeded" &&
+        (row.payload as { tool?: string }).tool === "search_mail",
+    );
+    expect(cherches.at(-1)?.payload).toMatchObject({
+      identifiers: { folder: "INBOX", uids: ["1"] },
+    });
+  });
+
+  test("un message qui n'existe pas : une erreur, sans contenu", async () => {
+    const lu = await callIn(inConversation("read_mail", { uid: 99 }));
+    expect(lu.isError).toBe(true);
+    expect(lu.text).toContain("There is no message with uid 99 in INBOX.");
+  });
+});
+
+describe("le brouillon", () => {
+  test("posé dans les brouillons d'Alice, depuis son adresse, et rien sur SMTP", async () => {
+    const avant = messagerie.connexionsSmtp();
+    const continuation = inConversation("create_draft", {
+      to: [BOB],
+      subject: "Proposition de réponse",
+      body: "Bonjour Bob, voici ma proposition.",
+    });
+    const { value, error } = await settled(callIn(continuation));
+    expect(error).toBeUndefined();
+    expect(value?.isError).toBe(false);
+    expect(value?.text).toContain("It is NOT sent");
+
+    const brouillons = await dossierVu("Drafts");
+    expect(brouillons).toHaveLength(1);
+    expect(brouillons[0]?.subject).toBe("Proposition de réponse");
+    expect(brouillons[0]?.flags).toContain("\\Draft");
+    // Un brouillon n'est pas un envoi : rien n'a touché le serveur SMTP.
+    expect(messagerie.connexionsSmtp()).toBe(avant);
+    expect(messagerie.recus).toEqual([]);
+
+    const ecrits = (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_succeeded" &&
+        (row.payload as { tool?: string }).tool === "create_draft",
+    );
+    expect(ecrits.at(-1)?.payload).toMatchObject({
+      effect: "write",
+      identifiers: {
+        folder: "Drafts",
+        recipients: [BOB],
+      },
+    });
+  });
+
+  test("un brouillon vers l'extérieur est refusé avant la carte, et rien n'est écrit", async () => {
+    // Une messagerie peut envoyer ce qu'on dépose dans un dossier : un brouillon vers l'extérieur
+    // serait alors un envoi hors de l'organisation, sans carte.
+    for (const destinataires of [
+      { to: ["partenaire@ailleurs.example"] },
+      { to: [BOB], cc: ["partenaire@ailleurs.example"] },
+      { to: [`bob%ailleurs.example@${DOMAINE}`] },
+    ]) {
+      const continuation = inConversation("create_draft", {
+        ...destinataires,
+        subject: "Proposition",
+        body: "Bonjour.",
+      });
+      const { error } = await settled(callIn(continuation));
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect(await cardsFor(continuation)).toEqual([]);
+    }
+    expect(await dossierVu("Drafts")).toHaveLength(1);
+    expect(messagerie.recus).toEqual([]);
+  });
+
+  test("classer : le message de Bob passe dans Archives", async () => {
+    const deplace = await callIn(
+      inConversation("move_mail", {
+        folder: "INBOX",
+        uid: 1,
+        destination: "Archives",
+      }),
+    );
+    expect(deplace.isError).toBe(false);
+    expect(await dossierVu("INBOX")).toEqual([]);
+    expect((await dossierVu("Archives")).map((vu) => vu.subject)).toEqual([
+      MESSAGE_BUDGET.sujet,
+    ]);
+  });
+});
+
+describe("classer ne fait ni envoyer ni supprimer", () => {
+  const refuseLeDeplacement = async (args: Record<string, unknown>) => {
+    const { error } = await settled(callIn(inConversation("move_mail", args)));
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    return (error as Error).message;
+  };
+
+  test("ni vers une boîte d'envoi, ni vers la corbeille", async () => {
+    const [archive] = await dossierVu("Archives");
+    if (!archive) throw new Error("le message de Bob n'est pas dans Archives");
+    expect(
+      await refuseLeDeplacement({
+        folder: "Archives",
+        uid: archive.uid,
+        destination: "Outbox",
+      }),
+    ).toBe(
+      "« Outbox » est une boîte d'envoi : une messagerie peut envoyer ce qu'on y dépose, sans la validation de la personne. Rien n'a été déplacé.",
+    );
+    expect(
+      await refuseLeDeplacement({
+        folder: "Archives",
+        uid: archive.uid,
+        destination: "Corbeille",
+      }),
+    ).toContain("« Corbeille » est la corbeille");
+    expect(await dossierVu("Outbox")).toEqual([]);
+    expect(await dossierVu("Corbeille")).toEqual([]);
+    expect((await dossierVu("Archives")).map((vu) => vu.subject)).toEqual([
+      MESSAGE_BUDGET.sujet,
+    ]);
+  });
+
+  test("un brouillon ne se déplace pas : ni depuis les brouillons, ni marqué \\Draft ailleurs", async () => {
+    const [brouillon] = await dossierVu("Drafts");
+    if (!brouillon) throw new Error("le brouillon d'Alice n'est pas là");
+    // Le chemin que la revue a suivi : un brouillon, puis la boîte d'envoi.
+    expect(
+      await refuseLeDeplacement({
+        folder: "Drafts",
+        uid: brouillon.uid,
+        destination: "Outbox",
+      }),
+    ).toContain("est une boîte d'envoi");
+    expect(
+      await refuseLeDeplacement({
+        folder: "Drafts",
+        uid: brouillon.uid,
+        destination: "Archives",
+      }),
+    ).toContain("« Drafts » est le dossier des brouillons");
+
+    const [ebauche] = await dossierVu("Projets");
+    if (!ebauche) throw new Error("l'ébauche n'est pas dans Projets");
+    expect(ebauche.subject).toBe(MESSAGE_EBAUCHE.sujet);
+    expect(ebauche.flags).toContain("\\Draft");
+    expect(
+      await refuseLeDeplacement({
+        folder: "Projets",
+        uid: ebauche.uid,
+        destination: "Archives",
+      }),
+    ).toBe(
+      `Le message ${ebauche.uid} est un brouillon : un brouillon ne se déplace pas, la personne l'envoie ou le range elle-même. Rien n'a été déplacé.`,
+    );
+
+    expect(await dossierVu("Drafts")).toHaveLength(1);
+    expect(await dossierVu("Projets")).toHaveLength(1);
+    expect(await dossierVu("Outbox")).toEqual([]);
+    expect(messagerie.recus).toEqual([]);
+  });
+});
+
+describe("envoyer passe par la personne, à chaque fois, Vigilance renforcée désactivée", () => {
+  let approvedThreadId: string | undefined;
+
+  test("sans validation, rien ne part : l'appel est suspendu sur une carte fermée", async () => {
+    const avant = messagerie.connexionsSmtp();
+    const continuation = inConversation("send_mail", ENVOI);
+    const { error } = await settled(callIn(continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    expect(messagerie.connexionsSmtp()).toBe(avant);
+    expect(messagerie.recus).toEqual([]);
+
+    const [request] = await cardsFor(continuation);
+    if (!request) throw new Error("l'envoi n'a pas été soumis à la personne");
+    expect(request.action.policy).toMatchObject({
+      behaviour: "ask",
+      source: "safety",
+      closed: true,
+      reason: MESSAGERIE_ENVOI_RAISON,
+    });
+    // La carte montre l'envoi tel qu'il partira.
+    expect(request.action.args).toEqual(ENVOI);
+
+    // Ni « Toujours autoriser » ni « Pour cette conversation » : la base les refuse.
+    for (const decision of ["allow_always", "allow_conversation"] as const) {
+      const refused = await settled(
+        service.decide(aliceId, request.id, decision),
+      );
+      expect(refused.error).toBeInstanceOf(ApprovalRefusedError);
+    }
+    expect(messagerie.connexionsSmtp()).toBe(avant);
+  });
+
+  test("la personne refuse : rien ne part", async () => {
+    const avant = messagerie.connexionsSmtp();
+    const continuation = inConversation("send_mail", ENVOI);
+    const { error } = await settled(callIn(continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    const [request] = await cardsFor(continuation);
+    if (!request) throw new Error("l'envoi n'a pas été soumis à la personne");
+    expect((await service.decide(aliceId, request.id, "deny")).status).toBe(
+      "denied",
+    );
+    expect(messagerie.connexionsSmtp()).toBe(avant);
+    expect(messagerie.recus).toEqual([]);
+  });
+
+  test("après « Autoriser une fois », un seul message part, depuis l'adresse d'Alice, vers Bob", async () => {
+    const continuation = inConversation("send_mail", ENVOI);
+    approvedThreadId = continuation.threadId;
+    const { error } = await settled(callIn(continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    expect(messagerie.recus).toEqual([]);
+
+    const [request] = await cardsFor(continuation);
+    if (!request) throw new Error("l'envoi n'a pas été soumis à la personne");
+    expect(
+      (await service.decide(aliceId, request.id, "allow_once")).status,
+    ).toBe("approved");
+    await resumeOnce(request.id);
+
+    expect(messagerie.recus).toHaveLength(1);
+    const [recu] = messagerie.recus;
+    expect(recu?.utilisateur).toBe(IDENTIFIANT);
+    expect(recu?.de).toBe(IDENTIFIANT);
+    expect(recu?.a).toEqual([BOB]);
+    // Le message tel que Bob le lira : le texte de la carte, sans pièce jointe.
+    const lu = await simpleParser(recu?.brut ?? "");
+    expect(lu.from?.text).toBe(IDENTIFIANT);
+    expect(lu.subject).toBe(SUJET_ENVOI);
+    expect(lu.text?.trim()).toBe(CORPS_ENVOI);
+    expect(lu.attachments).toEqual([]);
+    expect(lu.cc).toBeUndefined();
+    expect(lu.bcc).toBeUndefined();
+
+    // Le registre : qui, quel collègue IA, la décision, le Message-ID et les destinataires.
+    const rows = await trail();
+    const envoyes = rows.filter(
+      (row) =>
+        row.eventType === "mcp.call_succeeded" &&
+        (row.payload as { tool?: string }).tool === "send_mail",
+    );
+    expect(envoyes).toHaveLength(1);
+    expect(envoyes[0]?.payload).toMatchObject({
+      actor: aliceId,
+      bot: botId,
+      effect: "write",
+      reachedAs: aliceId,
+      identifiers: { recipients: [BOB] },
+    });
+    const envoye = envoyes[0]?.payload as
+      | { identifiers?: { messageId?: string } }
+      | undefined;
+    expect(envoye?.identifiers?.messageId).toMatch(/^<.+@ministere\.test>$/);
+    expect(
+      rows.some(
+        (row) =>
+          row.eventType === "approval.person_decided" &&
+          (row.payload as { decision?: string }).decision === "allow_once" &&
+          (row.payload as { tool?: string }).tool === "messagerie/send_mail",
+      ),
+    ).toBe(true);
+  });
+
+  test("l'envoi suivant est soumis de nouveau, dans la même conversation", async () => {
+    expect(approvedThreadId).toBeDefined();
+    const avant = messagerie.connexionsSmtp();
+    const { error } = await settled(
+      callIn(inConversation("send_mail", ENVOI, approvedThreadId)),
+    );
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    expect(messagerie.connexionsSmtp()).toBe(avant);
+    expect(messagerie.recus).toHaveLength(1);
+  });
+});
+
+describe("hors de l'organisation : refusé avant la carte, rien ne part", () => {
+  const refuseAvantLaCarte = async (args: Record<string, unknown>) => {
+    const avant = messagerie.connexionsSmtp();
+    const recusAvant = messagerie.recus.length;
+    const continuation = inConversation("send_mail", args);
+    const { error } = await settled(callIn(continuation));
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect(await cardsFor(continuation)).toEqual([]);
+    expect(messagerie.connexionsSmtp()).toBe(avant);
+    expect(messagerie.recus).toHaveLength(recusAvant);
+    return (error as Error).message;
+  };
+
+  test("un destinataire externe", async () => {
+    expect(
+      await refuseAvantLaCarte({ ...ENVOI, to: ["externe@ailleurs.example"] }),
+    ).toBe(
+      "Envoi refusé : externe@ailleurs.example n'est pas dans les domaines de l'organisation (ministere.test). Rien n'a été envoyé ni soumis à la personne. Hors de l'organisation, la personne écrit elle-même depuis sa messagerie.",
+    );
+  });
+
+  test("une adresse routée par % ou ! (Postfix et sendmail la réécriraient vers l'extérieur)", async () => {
+    for (const adresse of [
+      `bob%ailleurs.example@${DOMAINE}`,
+      `ailleurs.example!bob@${DOMAINE}`,
+      `@relais.example:bob@${DOMAINE}`,
+    ]) {
+      expect(await refuseAvantLaCarte({ ...ENVOI, to: [adresse] })).toBe(
+        "to ne doit porter que des adresses nues, comme agent@ministere.example : ni nom affiché, ni chevrons, ni groupe.",
+      );
+    }
+  });
+
+  test("un externe en copie, à côté d'un destinataire de l'organisation", async () => {
+    expect(
+      await refuseAvantLaCarte({ ...ENVOI, cc: ["externe@ailleurs.example"] }),
+    ).toContain("externe@ailleurs.example n'est pas dans les domaines");
+  });
+
+  test("un domaine qui finit comme celui de l'organisation, ou qui le prolonge", async () => {
+    for (const adresse of [
+      `x@faux${DOMAINE}`,
+      `x@${DOMAINE}.ailleurs.example`,
+      `x@sous.${DOMAINE}`,
+    ]) {
+      expect(await refuseAvantLaCarte({ ...ENVOI, to: [adresse] })).toContain(
+        "n'est pas dans les domaines",
+      );
+    }
+  });
+
+  test("un nom affiché, un groupe ou des chevrons qui cacheraient l'adresse", async () => {
+    for (const adresse of [
+      `"${BOB}" <externe@ailleurs.example>`,
+      `<externe@ailleurs.example>`,
+      `liste: externe@ailleurs.example;`,
+      `${BOB}, externe@ailleurs.example`,
+    ]) {
+      expect(await refuseAvantLaCarte({ ...ENVOI, to: [adresse] })).toBe(
+        "to ne doit porter que des adresses nues, comme agent@ministere.example : ni nom affiché, ni chevrons, ni groupe.",
+      );
+    }
+  });
+
+  test("une copie cachée, une pièce jointe ou un expéditeur : ces arguments n'existent pas", async () => {
+    expect(
+      await refuseAvantLaCarte({ ...ENVOI, bcc: ["externe@ailleurs.example"] }),
+    ).toBe("send_mail ne prend pas « bcc » : seulement to, cc, subject, body.");
+    expect(
+      await refuseAvantLaCarte({
+        ...ENVOI,
+        attachments: [{ path: "/etc/passwd" }],
+      }),
+    ).toBe(
+      "send_mail ne prend aucune pièce jointe : une pièce jointe ne part jamais de ce déploiement. Rien n'a été envoyé.",
+    );
+    expect(
+      await refuseAvantLaCarte({ ...ENVOI, from: "directeur@ministere.test" }),
+    ).toBe(
+      "send_mail ne prend pas « from » : seulement to, cc, subject, body.",
+    );
+  });
+
+  test("le registre dit le refus avant la carte, avec ni sujet ni corps", async () => {
+    const rejected = (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_rejected" &&
+        (row.payload as { refusal?: string }).refusal === "before_approval" &&
+        (row.payload as { tool?: string }).tool === "send_mail",
+    );
+    expect(rejected.length).toBeGreaterThanOrEqual(5);
+    for (const row of rejected) {
+      expect(row.payload).toMatchObject({
+        actor: aliceId,
+        bot: botId,
+        tool: "send_mail",
+        decision: { carriedOut: false },
+      });
+    }
+  });
+});
+
+describe("hors de MCP_ALLOWED_HOSTS, le chiffrement est exigé", () => {
+  /*
+   * Le reste de la suite nomme 127.0.0.1 dans MCP_ALLOWED_HOSTS : STARTTLS y est opportuniste, et le
+   * serveur de test, qui ne l'offre pas, est joint en clair. Ici l'hôte n'est plus nommé : `imap://`
+   * et `smtp://` exigent STARTTLS, que ce serveur n'offre pas. Rien ne doit s'échanger, et surtout
+   * pas le mot de passe : les compteurs d'authentification ne bougent pas.
+   */
+  async function sansHoteAdmis<T>(travail: () => Promise<T>): Promise<T> {
+    const avant = process.env.MCP_ALLOWED_HOSTS;
+    process.env.MCP_ALLOWED_HOSTS = "";
+    try {
+      return await travail();
+    } finally {
+      if (avant === undefined) delete process.env.MCP_ALLOWED_HOSTS;
+      else process.env.MCP_ALLOWED_HOSTS = avant;
+    }
+  }
+
+  test("lire : la connexion échoue avant toute authentification, et le dit", async () => {
+    const imapAvant = messagerie.authentificationsImap();
+    const lu = await sansHoteAdmis(() =>
+      callIn(inConversation("list_folders", {})),
+    );
+    expect(lu.isError).toBe(true);
+    expect(lu.text).toContain(
+      "La connexion à la messagerie a échoué avant toute authentification",
+    );
+    expect(lu.text).toContain("Rien n'a été lu, écrit ni envoyé.");
+    expect(messagerie.authentificationsImap()).toBe(imapAvant);
+  });
+
+  test("envoyer, même validé : STARTTLS manque, rien ne part et aucun mot de passe n'est présenté", async () => {
+    const connexionsAvant = messagerie.connexionsSmtp();
+    const smtpAvant = messagerie.authentificationsSmtp();
+    const recusAvant = messagerie.recus.length;
+    await sansHoteAdmis(async () => {
+      const continuation = inConversation("send_mail", ENVOI);
+      const { error } = await settled(callIn(continuation));
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+      const [request] = await cardsFor(continuation);
+      if (!request) throw new Error("l'envoi n'a pas été soumis à la personne");
+      expect(
+        (await service.decide(aliceId, request.id, "allow_once")).status,
+      ).toBe("approved");
+      await resumeOnce(request.id);
+    });
+
+    // Le serveur a bien été joint : c'est le chiffrement qui a manqué, pas l'appel.
+    expect(messagerie.connexionsSmtp()).toBeGreaterThan(connexionsAvant);
+    expect(messagerie.authentificationsSmtp()).toBe(smtpAvant);
+    expect(messagerie.recus).toHaveLength(recusAvant);
+
+    // Et la personne lit que rien n'est parti, pas qu'un envoi a peut-être eu lieu.
+    const echoues = (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_failed" &&
+        (row.payload as { tool?: string }).tool === "send_mail",
+    );
+    const phrase = String(
+      (echoues.at(-1)?.payload as { failure?: string } | undefined)?.failure,
+    );
+    expect(phrase).toContain("(ETLS)");
+    expect(phrase).toContain("Rien n'a été lu, écrit ni envoyé.");
+    expect(phrase).not.toContain("peut-être");
+  });
+});
+
+describe("l'accès de chaque personne, dans le coffre, jamais montré", () => {
+  test("Bertrand n'a aucun accès : refusé avant tout appel au serveur", async () => {
+    const { error } = await settled(
+      callIn(inConversation("search_mail", { query: "budget" }), bertrandId),
+    );
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect((error as Error).message).toBe(
+      "Aucun accès à la messagerie n'est enregistré pour cette personne dans le coffre du déploiement : l'exploitant le pose. Rien n'a été lu ni envoyé.",
+    );
+  });
+
+  test("un mot de passe refusé par le serveur : dit sans le recopier", async () => {
+    await poserAccesMessagerie(vault, bertrandId, {
+      identifiant: IDENTIFIANT,
+      motDePasse: "mauvais-mot-de-passe-factice",
+      adresse: `bertrand@${DOMAINE}`,
+    });
+    try {
+      const lu = await callIn(inConversation("list_folders", {}), bertrandId);
+      expect(lu.isError).toBe(true);
+      expect(lu.text).toContain(
+        "La messagerie a refusé l'accès de cette personne",
+      );
+      expect(lu.text).not.toContain("mauvais-mot-de-passe-factice");
+    } finally {
+      expect(await retirerAccesMessagerie(vault, bertrandId)).toBe(true);
+    }
+  });
+
+  test("sans le coffre branché, rien ne s'ouvre", async () => {
+    installerCoffreMessagerie(null);
+    try {
+      const { error } = await settled(
+        callIn(inConversation("list_folders", {})),
+      );
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect((error as Error).message).toBe(
+        "Le coffre de la messagerie n'est pas branché sur ce serveur. Rien n'a été lu ni envoyé.",
+      );
+    } finally {
+      installerCoffreMessagerie({
+        store: credentialStore,
+        encryptionKey: ENCRYPTION_KEY,
+      });
+    }
+  });
+
+  test("hors de la session d'Alice (une routine), la boîte ne s'ouvre pas", async () => {
+    const { error } = await settled(
+      call("search_mail", { query: "budget" }, aliceId, {
+        kind: "routine",
+        id: "routine-du-matin",
+      }),
+    );
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect((error as Error).message).toContain(
+      "ne sert que pendant la session de la personne",
+    );
+    const rows = await trail();
+    expect(
+      rows.some(
+        (row) =>
+          row.eventType === "mcp.call_rejected" &&
+          (row.payload as { refusal?: string }).refusal === "outside_session",
+      ),
+    ).toBe(true);
+  });
+
+  test("ni le mot de passe, ni un sujet, ni un corps dans le registre", async () => {
+    const rows = await trail();
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      const said = JSON.stringify(row.payload);
+      expect(said).not.toContain(MOT_DE_PASSE);
+      expect(said).not.toContain("mauvais-mot-de-passe-factice");
+      expect(said).not.toContain(MESSAGE_BUDGET.sujet);
+      expect(said).not.toContain(MESSAGE_BUDGET.corps);
+      expect(said).not.toContain(CORPS_ENVOI);
+      expect(said).not.toContain(SUJET_ENVOI);
+      expect(said).not.toContain("Proposition de réponse");
+    }
+    // Ni dans les lignes du coffre : posé et révoqué, pour qui, jamais la valeur.
+    const coffre = await database
+      .select({
+        eventType: auditEvents.eventType,
+        payload: auditEvents.payload,
+      })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.targetType, "credential"),
+          inArray(sql<string>`${auditEvents.payload} ->> 'keyId'`, [
+            aliceId,
+            bertrandId,
+          ]),
+        ),
+      );
+    expect(coffre.length).toBeGreaterThan(0);
+    for (const row of coffre)
+      expect(JSON.stringify(row.payload)).not.toContain(MOT_DE_PASSE);
+  });
+});

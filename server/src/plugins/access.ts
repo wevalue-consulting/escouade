@@ -110,6 +110,9 @@ const CREDENTIAL_BY_AUTH: Record<
   // Escouade : la clé est celle du transport, lue dans la configuration ; le magasin n'en choisit
   // aucune, comme pour un serveur qui n'en prend pas.
   "deployment-config": "none",
+  // Escouade (#5) : l'accès de la personne est lu dans le coffre par le transport lui-même, pour la
+  // personne de la session ; le magasin n'en choisit aucun.
+  "person-vault": "none",
 };
 
 /**
@@ -136,6 +139,8 @@ const REACHED_AS_BY_AUTH: Record<
   builtin: "person",
   // Escouade : la clé d'un compte de service, la même pour tout le monde.
   "deployment-config": "deployment",
+  // Escouade (#5) : la boîte de la personne qui demande.
+  "person-vault": "person",
 };
 
 /**
@@ -151,6 +156,9 @@ const OWN_CREDENTIAL_BY_AUTH: Record<CatalogueEntry["auth"]["kind"], boolean> =
     "user-oauth": true,
     builtin: false,
     "deployment-config": false,
+    // Escouade (#5) : l'accès est la personne, mais posé par l'exploitant et non connecté par elle ;
+    // un bilan proactif (`check-in`) ne l'ouvre donc pas.
+    "person-vault": false,
   };
 
 /**

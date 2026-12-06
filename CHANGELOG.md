@@ -609,6 +609,23 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   maintenant aussi au collègue IA : la commande suivante part d'un shell neuf, dans le dossier de
   départ, sans les variables, les fonctions, les alias ni l'environnement activé d'avant. Un `exit`
   demandé par la commande n'est pas signalé.
+- **Messagerie de l'organisation par IMAP et SMTP** (#5, pilote administration). Une nouvelle
+  application, **Messagerie**, servie dans le déploiement : chercher, lire, résumer, classer,
+  préparer un brouillon et envoyer, dans la boîte de l'agent qui parle au collègue IA.
+  - **Fermée par défaut** : trois variables l'ouvrent, `MESSAGERIE_IMAP_URL`, `MESSAGERIE_SMTP_URL`
+    et `MESSAGERIE_DOMAINES`. Chiffrement exigé, sauf pour un hôte de `MCP_ALLOWED_HOSTS`.
+  - **L'accès de chaque agent est dans le coffre**, posé par l'exploitant avec
+    `server/scripts/messagerie-acces.ts`, jamais montré au modèle ni écrit au registre.
+  - **Chaque envoi est soumis à l'agent**, sur une carte fermée, et refusé avant elle si un
+    destinataire est hors des domaines de l'organisation ; un brouillon suit la même règle. Ni
+    transfert, ni copie cachée, ni pièce jointe, ni adresse routée (`%`, `!`). Le classement ne va
+    ni à la corbeille ni dans une boîte d'envoi, et ne déplace aucun brouillon. Une routine lancée
+    sans l'agent n'ouvre pas sa boîte.
+  - **Le registre** garde le dossier, l'identifiant du message et les destinataires, jamais le
+    contenu.
+  - La réception par Amazon SES reste fermée tant que `OPENBOT_INBOUND_EMAIL_DOMAIN` et
+    `OPENBOT_INBOUND_EMAIL_SNS_TOPIC_ARNS` ne sont pas posées ; le retrait de son code est suivi
+    par #200.
 - **Docs : le jeton d'une personne est révoqué chez le fournisseur d'identité** (#75, RFC 7009).
   Nouvelle variable facultative `LASUITE_OIDC_REVOCATION_URL`, sur l'hôte de
   `LASUITE_OIDC_TOKEN_URL` (un autre hôte ferme la configuration). Posée, Escouade y révoque le
