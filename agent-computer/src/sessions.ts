@@ -15,9 +15,9 @@
  * decides about an element on a page that no longer exists.
  *
  * The run carries that difference to the server, which orders on `(run, generation)` rather than on
- * the generation alone. A Bot with its own container gets one from the container and a sandbox gets
- * one from the moment its browser last became ready; the shared computer is one process serving
- * every Bot, outliving every reset, so here the answer has to come from the session itself.
+ * the generation alone. A Bot with its own container gets one from the container; the shared computer
+ * is one process serving every Bot, outliving every reset, so here the answer has to come from the
+ * session itself.
  *
  * The `Map` below is per-process state, and is allowed to be: it is one container's view of the
  * browsers it is running, not state that has to survive a replica or agree with one. A restart

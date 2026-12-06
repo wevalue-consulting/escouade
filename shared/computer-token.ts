@@ -10,8 +10,8 @@ import { createHmac } from "node:crypto";
  * key to every computer it could reach on the network, and with it every other person's files and
  * signed-in browsers. Nothing of that went through the server, so nothing was audited either.
  *
- * Now the supervisor and the sandbox provider give each computer `HMAC-SHA256(COMPUTER_TOKEN, label)`
- * for whose computer it is, and the server derives the same value whenever it calls that computer.
+ * Now the supervisor gives each computer `HMAC-SHA256(COMPUTER_TOKEN, label)` for whose computer it
+ * is, and the server derives the same value whenever it calls that computer.
  * A Bot that reads its own computer's token can open that computer, which it is already on, and no
  * other: the token another computer takes is a different HMAC, and the deployment's token, from which
  * every one of them is made, never reaches a computer at all.
@@ -21,8 +21,8 @@ import { createHmac } from "node:crypto";
  * computer, and a person's own browser's (`bot:person-<hex>`), are both `bot:`. The kind is fixed and
  * the id is the rest of the string, so no two computers derive one label.
  *
- * The label carries a version so a change to the scheme mints new tokens, which the supervisor and the
- * sandbox provider then treat as stale, rather than reinterpreting old ones.
+ * The label carries a version so a change to the scheme mints new tokens, which the supervisor then
+ * treats as stale, rather than reinterpreting old ones.
  *
  * The one computer everybody shares (no supervisor, `AGENT_COMPUTER_URL`) is not a tenant boundary
  * and is documented as not being one; it keeps the deployment's token. So does OpenBot Desktop's

@@ -220,8 +220,8 @@ const better = {
 };
 
 /**
- * One OpenBot: hosted (people's browsers on computers of their own beside the Bots', as a supervisor or a Sandbox gives
- * them, shown as a screen), or OpenBot Desktop (`desktop`: people's browsers on its host-side computer,
+ * One OpenBot: hosted (people's browsers on computers of their own beside the Bots', as a supervisor gives them, shown
+ * as a screen), or OpenBot Desktop (`desktop`: people's browsers on its host-side computer,
  * `OPENBOT_BROWSER_URL`, as windows on the person's own desktop).
  */
 function build(

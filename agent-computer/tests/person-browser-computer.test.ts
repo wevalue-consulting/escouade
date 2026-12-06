@@ -480,7 +480,7 @@ describe("a person's browser on a computer whose browser is not installed", () =
 /**
  * Where a person's browser may run at all, as the running computer decides it from how it was started. A Bot on the
  * computer every Bot shares may run a shell as the same user the browser's profile belongs to, so a person's browser
- * runs only on a computer of its own: one started for it (`COMPUTER_BOT_ID`, as a supervisor or a Sandbox starts each),
+ * runs only on a computer of its own: one started for it (`COMPUTER_BOT_ID`, as a supervisor starts each),
  * or one started for people's browsers alone (`COMPUTER_PEOPLE_ONLY`, OpenBot Desktop's). Refused before anything is
  * launched, so no browser starts and this runs everywhere.
  */

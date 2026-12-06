@@ -1,7 +1,7 @@
 /**
  * Whose files a request reaches.
  *
- * WHY. One computer process can serve many Bots: Helm's default `computers.mode: shared` and the
+ * WHY. One computer process can serve many Bots: the all-in-one image's computer and the
  * docker-compose `agent-computer` service with no supervisor both do. Browser profiles were already
  * kept apart by the id each request names (`bot-id.ts`), but the workspace was one folder, so a note
  * one Bot saved for one person was a file every other Bot could list and read. With
@@ -9,15 +9,14 @@
  * shell starts there with HOME pointing at it.
  *
  * WHO TURNS IT ON. Every computer that serves more than one Bot: the shared computer, and the one
- * computer per person the supervisor and the sandbox now make, which carries each of that person's
- * Bots. A computer that predates this has its files at the root of its volume, and moving the root
+ * computer per person the supervisor now makes, which carries each of that person's Bots. A computer that predates this has its files at the root of its volume, and moving the root
  * under it would hide every file it had, so the switch is set where a computer is created rather
  * than assumed here.
  *
  * WHAT IT IS NOT. A command is still a process in a shared container and can read any path the
  * container can. Separate folders keep each Bot's file tools to its own files and keep commands from
  * landing in another Bot's folder by default. Isolation between people who run commands needs a
- * computer each, which `computers.mode: sandbox` gives.
+ * computer each, which the supervisor (`COMPUTER_SUPERVISOR_URL`) gives.
  */
 import { mkdir } from "node:fs/promises";
 import { isUsableSeatId, UnusableBotIdError } from "./bot-id";

@@ -35,22 +35,24 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-/** Un ordinateur en marche, tel qu'un serveur d'avant #321 pouvait encore le lister. */
-const fleet = {
+/**
+ * Un ordinateur en marche, tel qu'un serveur d'avant #321 pouvait encore le lister : avec
+ * `updateAvailable`, que le type de l'app ne connaît plus.
+ */
+const fromAnOlderServer = {
+  computer: "person:ada",
+  kind: "person" as const,
+  personId: "ada",
+  person: { name: "Ada", email: "ada@example.test" },
+  running: true,
+  startedAt: "2026-12-06T08:00:00.000Z",
+  egress: null,
+  updateAvailable: true,
+};
+const fleet: ComputerFleet = {
   isolation: "per-person",
-  computers: [
-    {
-      computer: "person:ada",
-      kind: "person",
-      personId: "ada",
-      person: { name: "Ada", email: "ada@example.test" },
-      running: true,
-      startedAt: "2026-12-06T08:00:00.000Z",
-      egress: null,
-      updateAvailable: true,
-    },
-  ],
-} as ComputerFleet;
+  computers: [fromAnOlderServer],
+};
 
 async function renderTeamPage() {
   const client = new QueryClient({

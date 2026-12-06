@@ -40,12 +40,13 @@ export class UnusableBotIdError extends Error {
 /**
  * A Bot's place on this computer: its browser profile, its folder and its session.
  *
- * WHY THE PERSON IS IN IT. One process can serve many people: Helm's `computers.mode: shared` runs a
- * single computer for the whole deployment. Keyed by the Bot alone there, a public Bot had one
- * profile, so whoever signed it into a site signed it in for everybody. On that computer the server
- * names the person as well (`x-openbot-person-id`), and the seat is the pair, so each person's logins
- * stay their own. A computer the supervisor or the sandbox makes belongs to one person already, and
- * there the server names only the Bot and the seat is the Bot's id, exactly as before.
+ * WHY THE PERSON IS IN IT. One process can serve many people: the shared computer
+ * (`AGENT_COMPUTER_URL`, the all-in-one image's) is a single computer for the whole deployment. Keyed
+ * by the Bot alone there, a public Bot had one profile, so whoever signed it into a site signed it in
+ * for everybody. On that computer the server names the person as well (`x-openbot-person-id`), and
+ * the seat is the pair, so each person's logins stay their own. A computer the supervisor makes
+ * belongs to one person already, and there the server names only the Bot and the seat is the Bot's
+ * id, exactly as before.
  *
  * `~` joins the two because it is in neither half: both are held to {@link isPlainBotId}, so the
  * first `~` is where the person ends. It is not a path separator, cannot spell `..`, and a seat with
