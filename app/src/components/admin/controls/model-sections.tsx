@@ -395,7 +395,7 @@ export function ModelAllowlistSection() {
  * trimmed), or saving the whole list fails. The lookahead says so to the browser, as the guide has
  * every rule in `pattern`. It counts characters, as `v` does, and the server UTF-16 units: a name
  * past the boundary only with characters outside the BMP is caught by `isModelName`, which counts as
- * the server does.
+ * the server does. Escouade (#365) : the field counts it so too, through its custom validity.
  */
 export const MODEL_NAME_MAX_LENGTH = 200;
 export const MODEL_NAME_PATTERN = String.raw`\s*(?=\S{1,${MODEL_NAME_MAX_LENGTH}}\s*$)[^\s\/]+(?:\/\S*[^\s\/])?\s*`;
@@ -473,16 +473,28 @@ export function AllowedModelsDialog({
   const otherErrorId = useId();
   const [otherDone, setOtherDone] = useState(false);
   const otherInvalid = otherDone && other !== "" && !otherValid;
-  const otherError =
-    otherName.length > MODEL_NAME_MAX_LENGTH
-      ? t(
-          "Erreur : ce nom est trop long. Un nom de modèle compte 200 caractères au plus.",
-          "Error: this name is too long. A model name has 200 characters at most.",
-        )
-      : t(
-          "Erreur : ce nom ne désigne aucun modèle. Écrivez fournisseur/modèle (openai/gpt-4o), ou le nom exact que donne un collègue IA distant (gpt-4o), sans espace, et sans / au début ni à la fin.",
-          "Error: this doesn't name a model. Write provider/model (openai/gpt-4o), or the exact name a remote Bot gives (gpt-4o), with no spaces, and no / at the start or end.",
-        );
+  const otherTooLong = otherName.length > MODEL_NAME_MAX_LENGTH;
+  const otherTooLongError = t(
+    "Erreur : ce nom est trop long. Un nom de modèle compte 200 caractères au plus.",
+    "Error: this name is too long. A model name has 200 characters at most.",
+  );
+  /*
+   * Escouade (#365) : a name that fits `pattern` (characters) but not the server (UTF-16 units: an
+   * emoji counts two) is made invalid to the browser too, so the field matches `:invalid` and
+   * `:user-invalid` like any other wrong name, and an add tried is refused by the browser. Lifted as
+   * soon as the name fits. Set on each value, not only on `invalid` as the `forms` guide's example
+   * does: `:user-invalid` must match once the field is left, not only after an add tried.
+   */
+  const otherRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    otherRef.current?.setCustomValidity(otherTooLong ? otherTooLongError : "");
+  }, [otherTooLong, otherTooLongError]);
+  const otherError = otherTooLong
+    ? otherTooLongError
+    : t(
+        "Erreur : ce nom ne désigne aucun modèle. Écrivez fournisseur/modèle (openai/gpt-4o), ou le nom exact que donne un collègue IA distant (gpt-4o), sans espace, et sans / au début ni à la fin.",
+        "Error: this doesn't name a model. Write provider/model (openai/gpt-4o), or the exact name a remote Bot gives (gpt-4o), with no spaces, and no / at the start or end.",
+      );
   // One polite announcement, a moment after the field is left, so it doesn't talk over the next one.
   const [otherAnnounced, setOtherAnnounced] = useState("");
   const announceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -595,8 +607,8 @@ export function AllowedModelsDialog({
             className="flex flex-col gap-1"
             onSubmit={(event) => {
               event.preventDefault();
-              // The browser refuses a name off `pattern` before this; checked again all the same, and
-              // counted as the server counts.
+              // The browser refuses a name off `pattern`, or too long, before this; checked again all
+              // the same, and counted as the server counts.
               if (!otherValid) {
                 setOtherDone(true);
                 return;
@@ -623,9 +635,11 @@ export function AllowedModelsDialog({
                 className="font-mono text-xs user-invalid:border-destructive user-invalid:ring-3 user-invalid:ring-destructive/20"
                 onBlur={(event) => otherLeft(event.currentTarget.value)}
                 onChange={(event) => setOther(event.target.value)}
-                // An add tried with a name off `pattern`: the browser's own check, which counts as done.
+                // An add tried with a name off `pattern`, or too long: the browser's own check, which
+                // counts as done.
                 onInvalid={() => setOtherDone(true)}
                 pattern={MODEL_NAME_PATTERN}
+                ref={otherRef}
                 value={other}
               />
               <Button
