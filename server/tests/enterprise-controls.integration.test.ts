@@ -1805,6 +1805,7 @@ describe("headless turns obey the same switches", () => {
         return { content: "Sent." };
       },
       database,
+      auditStore,
       // Rien de ce qui suit n'est lu : le refus finit la demande avant l'action et la reprise.
       responsibilityStore: {} as ResponsibilityStore,
       groupConversations: { continueWaiting: (_approvalId, run) => run() },

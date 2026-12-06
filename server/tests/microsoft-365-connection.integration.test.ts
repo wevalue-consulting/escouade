@@ -395,14 +395,25 @@ afterAll(async () => {
   // Le pool fermé en dernier, après les requêtes de nettoyage (`database-pool-closing.test.ts`).
   await database.$client.close();
   fake.stop();
-  // La décision du fichier a mis sa reprise en file (la vérification porte donc sur quelque chose),
-  // et aucune n'y reste.
-  expect(tranchees).not.toEqual([]);
-  expect(retirees).toEqual([]);
-  expect(enFile).toEqual(tranchees);
-  expect(laissees).toEqual([]);
-  // Aucun test n'a envoyé quoi que ce soit, par aucun chemin.
-  expect(fake.sendingRequests()).toEqual([]);
+  /*
+   * Toutes les vérifications à la fois (#375) : un échec n'en cache pas un autre.
+   * - La décision du fichier a mis sa reprise en file (la vérification porte donc sur quelque
+   *   chose), et aucune n'y reste.
+   * - Aucun test n'a envoyé quoi que ce soit, par aucun chemin.
+   */
+  expect({
+    decisions: tranchees.length > 0,
+    retirees,
+    enFile,
+    laissees,
+    envois: fake.sendingRequests(),
+  }).toEqual({
+    decisions: true,
+    retirees: [],
+    enFile: tranchees,
+    laissees: [],
+    envois: [],
+  });
 });
 
 describe("chacun sa boîte, avec son propre jeton", () => {

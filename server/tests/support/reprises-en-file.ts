@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { DECISION_KIND } from "../../src/approvals/decision-waits";
 import type { Database } from "../../src/db/client";
 import { approvalRequests, workItems } from "../../src/db/schema";
 
@@ -81,4 +91,53 @@ export async function reprisesEnFile(
       ),
     );
   return rows.map((row) => row.key).sort();
+}
+
+/**
+ * Escouade (#375) : les éléments de la file qui attendent une personne, ou qui reprennent après
+ * elle. La boucle de reprise prend les reprises (`approval.resume`) une à une, la plus ancienne
+ * d'abord, quel que soit leur propriétaire : une reprise laissée par un fichier passe avant celles
+ * du fichier suivant. Une question (`person.question`), sa réponse en file (`person.response`) et une
+ * carte en attente (`person.decision`) restent, elles, comptées dans ce que la personne a à faire.
+ */
+export const FILE_DES_PERSONNES = [
+  "approval.resume",
+  "person.response",
+  "person.question",
+  DECISION_KIND,
+] as const;
+
+/**
+ * Escouade (#375) : ce qu'un fichier laisse dans la file pour ses personnes, fini ou non, en
+ * « type clé ». Une reprise porte la personne dans `payload.ownerUserId`, une question ou une carte
+ * dans `payload.actorId` ; une reprise se retrouve aussi par sa clé, l'identifiant de sa demande.
+ * À appeler à la fin de l'`afterAll`, après le nettoyage et avant la fermeture du pool, avec les
+ * demandes relues avant la suppression des personnes : la liste attendue est vide.
+ */
+export async function laisseEnFile(
+  database: Database,
+  people: string[],
+  demandes: string[] = [],
+): Promise<string[]> {
+  const theirs: SQL[] = [];
+  if (people.length > 0)
+    theirs.push(
+      inArray(sql<string>`${workItems.payload} ->> 'ownerUserId'`, people),
+      inArray(sql<string>`${workItems.payload} ->> 'actorId'`, people),
+    );
+  if (demandes.length > 0)
+    theirs.push(
+      and(
+        eq(workItems.kind, "approval.resume"),
+        inArray(workItems.key, demandes),
+      ) as SQL,
+    );
+  if (theirs.length === 0) return [];
+  const rows = await database
+    .select({ kind: workItems.kind, key: workItems.key })
+    .from(workItems)
+    .where(
+      and(inArray(workItems.kind, [...FILE_DES_PERSONNES]), or(...theirs)),
+    );
+  return rows.map((row) => `${row.kind} ${row.key}`).sort();
 }

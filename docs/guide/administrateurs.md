@@ -1063,6 +1063,16 @@ Les pages d'apprentissage ne sont pas concernées.
 **Disponible.** **Administration → Registre** liste ce qui a été permis, refusé ou a échoué, avec pour chaque
 refus la règle en cause. Le registre s'exporte en JSON ou en CSV, avec les mêmes filtres que la liste.
 
+**Disponible.** Une décision sur une validation est reprise par le serveur : l'action validée, puis
+la conversation qui l'attendait. Si la demande n'existe plus à ce moment (la personne a été
+supprimée entre sa décision et la reprise), rien ne peut être fait ni repris : la reprise est close
+au premier passage, sans nouvel essai, et le registre en garde une ligne **Close a decision whose
+request was deleted** (`approval.resume_closed`), au nom du déploiement. Elle nomme la demande, par
+son identifiant, et la personne, jamais ce que la demande contenait. Le même passage prend aussitôt
+la décision suivante : une reprise close ne retarde pas celles des autres personnes. Une erreur
+passagère (base de données indisponible, délai dépassé) ne clôt rien : la reprise est retentée
+10 secondes plus tard, derrière les décisions déjà dues, et cinq fois au plus.
+
 ### Suivre une demande dans le registre
 
 **Disponible.** Chaque demande faite à un collègue IA ouvre une **chaîne** : un identifiant que

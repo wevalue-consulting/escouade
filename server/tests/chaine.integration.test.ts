@@ -10,7 +10,7 @@ import {
 } from "@ag-ui/client";
 import { withApprovalContext } from "@openbot/toolkit/continuation";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
-import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { and, eq, inArray, like, notInArray, or, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { EMPTY, Observable } from "rxjs";
 import {
@@ -69,6 +69,7 @@ import {
 } from "../src/telemetry/product-boundaries";
 import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { laisseEnFile } from "./support/reprises-en-file";
 
 /**
  * Escouade (#83) : la chaîne d'une demande contre une vraie PostgreSQL. Une carte validée et sa
@@ -88,11 +89,32 @@ const store = createApprovalStore(database);
 const service = createApprovalService(store);
 let controls: EnterpriseControls;
 
+/*
+ * Escouade (#375) : les genres que ce fichier met en file, et un témoin de chacun qui n'est pas à
+ * lui. Le témoin est dû dans un lointain futur : aucune boucle ne le prend. Le nettoyage doit le
+ * laisser, puisqu'il appartient à une autre personne, comme ce que les autres fichiers mettent en
+ * file sur une base partagée.
+ */
+const GENRES = ["approval.resume", DECISION_KIND, HANDOFF_KIND, WAKE_UP_KIND];
+const temoins = GENRES.map((kind) => ({
+  kind,
+  key: `ch-temoin-${kind}-${suite}`,
+}));
+
 beforeAll(async () => {
   await database.insert(users).values([
     { id: personne, email: `${personne}@acme.test`, name: "Agente" },
     { id: autre, email: `${autre}@acme.test`, name: "Autre" },
   ]);
+  const ailleurs = `ch-hors-fichier-${suite}`;
+  await database.insert(workItems).values(
+    temoins.map(({ kind, key }) => ({
+      kind,
+      key,
+      payload: { ownerUserId: ailleurs, actorId: ailleurs },
+      runAt: new Date("2999-01-01T00:00:00Z"),
+    })),
+  );
   await database
     .insert(agents)
     .values({ id: bot, name: "Collègue", type: "built_in", configuration: {} });
@@ -109,23 +131,78 @@ beforeAll(async () => {
 afterAll(async () => {
   installerLecteurDeReprise(undefined);
   await controls?.stop();
+  /*
+   * Escouade (#375) : seulement ce que ce fichier a mis en file, par ses deux personnes. Une reprise
+   * et un réveil les portent dans `payload.ownerUserId`, une carte et une passation dans
+   * `payload.actorId`. Avant, toutes les reprises, cartes, passations et réveils de la base
+   * partaient, quel que soit leur propriétaire : c'est ce qui cachait, dans la suite complète, les
+   * reprises que `chaine-ordinateur` laissait (#371).
+   *
+   * Un réveil qui a tourné n'a plus `ownerUserId` à la racine de son `payload` : `settle`
+   * (`agents/wake-up.ts`) en fait un tableau, défaut relevé hors de #375. Il se retrouve par sa
+   * clé, qui nomme la personne et le collègue IA.
+   */
+  const lesSiennes = [personne, autre];
+  const cleDesTemoins = temoins.map(({ key }) => key);
+  const demandes = (
+    await database
+      .select({ id: approvalRequests.id })
+      .from(approvalRequests)
+      .where(inArray(approvalRequests.ownerUserId, lesSiennes))
+  ).map((row) => row.id);
   await database
     .delete(workItems)
     .where(
-      inArray(workItems.kind, [
-        "approval.resume",
-        "person.decision",
-        HANDOFF_KIND,
-        WAKE_UP_KIND,
-      ]),
+      and(
+        inArray(workItems.kind, GENRES),
+        or(
+          inArray(
+            sql<string>`${workItems.payload} ->> 'ownerUserId'`,
+            lesSiennes,
+          ),
+          inArray(sql<string>`${workItems.payload} ->> 'actorId'`, lesSiennes),
+          like(workItems.key, `wake:${JSON.stringify([personne, bot])}:%`),
+        ),
+      ),
     );
+  const laisses = await laisseEnFile(database, lesSiennes, demandes);
+  // Et, de ces genres, rien qui nomme la suite, dans sa clé ou son contenu, hors des témoins.
+  const restes = (
+    await database
+      .select({ kind: workItems.kind, key: workItems.key })
+      .from(workItems)
+      .where(
+        and(
+          inArray(workItems.kind, GENRES),
+          notInArray(workItems.key, cleDesTemoins),
+          or(
+            like(workItems.key, `%${suite}%`),
+            like(sql<string>`${workItems.payload}::text`, `%${suite}%`),
+          ),
+        ),
+      )
+  ).map((row) => `${row.kind} ${row.key}`);
+  const temoinsRestes = (
+    await database
+      .select({ kind: workItems.kind, key: workItems.key })
+      .from(workItems)
+      .where(inArray(workItems.key, cleDesTemoins))
+  ).sort((a, b) => a.key.localeCompare(b.key));
+  await database.delete(workItems).where(inArray(workItems.key, cleDesTemoins));
   await database
     .delete(approvalRequests)
-    .where(inArray(approvalRequests.ownerUserId, [personne, autre]));
+    .where(inArray(approvalRequests.ownerUserId, lesSiennes));
   // Le registre est en ajout seul : ses entrées restent, sous des identifiants propres à la suite.
   await database.delete(agents).where(like(agents.id, `ch-%${suite}%`));
   await database.delete(users).where(like(users.id, `ch-%${suite}%`));
   await database.$client.end({ timeout: 5 });
+  // Toutes les vérifications à la fois : un échec n'en cache pas un autre. Rien du fichier ne reste
+  // en file, et les témoins des autres sont tous là.
+  expect({ laisses, restes, temoinsRestes }).toEqual({
+    laisses: [],
+    restes: [],
+    temoinsRestes: [...temoins].sort((a, b) => a.key.localeCompare(b.key)),
+  });
 });
 
 /** Les entrées du registre filtrées par cette chaîne, de la plus ancienne à la plus récente. */

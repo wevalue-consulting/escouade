@@ -4,7 +4,12 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { headlessTurnRefusal } from "../admin/controls";
 import type { AgentActor } from "../agents/profile-types";
-import { PERSON_INITIATOR } from "../audit";
+import {
+  type AuditStore,
+  DEPLOYMENT_INITIATOR,
+  PERSON_INITIATOR,
+  recordAuditEvent,
+} from "../audit";
 import type { GroupConversations } from "../channels/group";
 import type { ChannelStore } from "../channels/routes";
 import type { Database } from "../db/client";
@@ -13,6 +18,16 @@ import type { DeliveryScope } from "../delivery/types";
 import type { ResponsibilityStore } from "../responsibilities/types";
 import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
 import type { ApprovalResumeDependencies, ApprovalService } from "./service";
+import { ApprovalNotFoundError } from "./types";
+
+/**
+ * Escouade (#375) : combien de reprises sans demande un même passage clôt au plus avant de rendre la
+ * main. Une telle reprise ne demande rien d'autre qu'une ligne au registre : le passage prend donc la
+ * suivante tout de suite, pour qu'elle ne retarde pas la reprise d'une autre personne. La borne
+ * garde un passage court même si des centaines de reprises perdent leur demande d'un coup (une
+ * personne supprimée) ; les suivantes attendent le passage d'après, deux secondes plus tard.
+ */
+export const ORPHAN_RESUMES_PER_PASS = 50;
 
 /**
  * One pass of the approval resume loop: claim a decided approval, carry it out, and pick the waiting
@@ -27,6 +42,8 @@ export function createApprovalResumeTick(deps: {
   approvalService: ApprovalService;
   executeApprovedAction: ApprovalResumeDependencies["execute"];
   database: Database;
+  /** Escouade (#375) : où s'écrit la clôture d'une reprise dont la demande n'existe plus. */
+  auditStore: AuditStore;
   responsibilityStore: ResponsibilityStore;
   groupConversations: Pick<GroupConversations, "continueWaiting">;
   approvalContinuationRunner: TurnRunner;
@@ -63,7 +80,30 @@ export function createApprovalResumeTick(deps: {
     channelStore,
     actorFor,
   } = deps;
-  return async () => {
+  /*
+   * Escouade (#375) : la demande d'une reprise n'existe plus. Une décision met sa reprise en file
+   * dans la même transaction (`approvals/store.ts`) ; la demande ne disparaît ensuite qu'avec sa
+   * personne (suppression en cascade), entre la décision et la reprise. Rien ne peut alors être fait
+   * ni repris, et retentée, la reprise échouait cinq fois, à 10 s d'écart, en prenant chaque fois le
+   * tour d'une autre. Seule une lecture qui répond « introuvable » le dit : une autre erreur (base
+   * indisponible, délai dépassé) remonte telle quelle, et la reprise est retentée comme avant.
+   */
+  const requestGone = async (ownerUserId: string, approvalId: string) => {
+    try {
+      await approvalService.store.get(ownerUserId, approvalId);
+      return false;
+    } catch (error) {
+      if (error instanceof ApprovalNotFoundError) return true;
+      throw error;
+    }
+  };
+
+  /**
+   * One decided approval off the queue. `orphan` when its request was gone and the item was closed,
+   * which costs the pass nothing (Escouade, #375); `done` for anything else, including nothing due
+   * and a failure, which is logged here.
+   */
+  const resumeOne = async (): Promise<"orphan" | "done"> => {
     try {
       const [item] = await approvalQueue.claim({
         kind: "approval.resume",
@@ -71,7 +111,7 @@ export function createApprovalResumeTick(deps: {
         leaseMs: 15 * 60_000,
         limit: 1,
       });
-      if (!item) return;
+      if (!item) return "done";
       // Set once the item is understood, so its last failed try can still tell the Bot.
       let abandon: ((reason: string) => Promise<void>) | undefined;
       try {
@@ -254,6 +294,30 @@ export function createApprovalResumeTick(deps: {
             reason,
             resumeDependencies,
           );
+        /*
+         * Escouade (#375) : close au premier passage, avec une ligne au registre. La ligne ne nomme
+         * que la demande, par son identifiant, et la personne : rien de ce qu'elle demandait. Elle
+         * n'est écrite que par le passage qui a clos la reprise, une seule fois donc, même à
+         * plusieurs réplicas.
+         */
+        if (await requestGone(input.ownerUserId, input.approvalId)) {
+          if (
+            await approvalQueue.finish({
+              kind: item.kind,
+              key: item.key,
+              owner: approvalOwner,
+            })
+          )
+            await recordAuditEvent(deps.auditStore, {
+              eventType: "approval.resume_closed",
+              targetType: "approval",
+              targetId: input.approvalId,
+              actorUserId: input.ownerUserId,
+              initiator: DEPLOYMENT_INITIATOR,
+              payload: { reason: "request_not_found" },
+            });
+          return "orphan";
+        }
         await approvalService.resume(
           input.ownerUserId,
           input.approvalId,
@@ -269,6 +333,7 @@ export function createApprovalResumeTick(deps: {
           throw new Error(
             "The approval work lease was lost before completion.",
           );
+        return "done";
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         // The queue will not hand this item out again, so the conversation hears now or never.
@@ -280,7 +345,7 @@ export function createApprovalResumeTick(deps: {
               key: item.key,
               owner: approvalOwner,
             });
-            return;
+            return "done";
           } catch (failure) {
             console.error(
               JSON.stringify({
@@ -309,6 +374,16 @@ export function createApprovalResumeTick(deps: {
           timestamp: new Date().toISOString(),
         }),
       );
+      return "done";
     }
+  };
+
+  /*
+   * Escouade (#375) : une reprise close faute de demande ne prend pas le tour. Le passage prend la
+   * suivante, jusqu'à une reprise faite ou tentée, une file vide ou la borne.
+   */
+  return async () => {
+    for (let orphans = 0; orphans < ORPHAN_RESUMES_PER_PASS; orphans += 1)
+      if ((await resumeOne()) !== "orphan") return;
   };
 }

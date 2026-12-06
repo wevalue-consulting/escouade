@@ -2469,6 +2469,8 @@ const approvalSweep = repeatAfterEach(
     approvalService,
     executeApprovedAction,
     database,
+    // Escouade (#375) : la clôture d'une reprise dont la demande n'existe plus est au registre.
+    auditStore: bootAuditStore,
     responsibilityStore,
     groupConversations,
     approvalContinuationRunner,

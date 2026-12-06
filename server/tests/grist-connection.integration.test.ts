@@ -322,18 +322,30 @@ afterAll(async () => {
   // Le pool fermé en dernier, après les requêtes de nettoyage (`database-pool-closing.test.ts`).
   await database.$client.close();
   fake.stop();
-  // Les décisions du fichier ont mis leur reprise en file (la vérification porte donc sur quelque
-  // chose), et aucune n'y reste.
-  expect(tranchees).not.toEqual([]);
-  expect(retirees).toEqual([]);
-  expect(enFile).toEqual(tranchees);
-  expect(laissees).toEqual([]);
-  // Aucun chemin que l'application n'écrit pas : ni suppression, ni schéma.
-  expect(fake.forbiddenRequests).toEqual([]);
-  // Chaque requête est partie avec la clé de la configuration, jamais celle du coffre.
-  for (const request of fake.requests) {
-    expect(request.authorization).toBe(`Bearer ${SERVICE_KEY}`);
-  }
+  /*
+   * Toutes les vérifications à la fois (#375) : un échec n'en cache pas un autre.
+   * - Les décisions du fichier ont mis leur reprise en file (la vérification porte donc sur quelque
+   *   chose), et aucune n'y reste.
+   * - Aucun chemin que l'application n'écrit pas : ni suppression, ni schéma.
+   * - Chaque requête est partie avec la clé de la configuration, jamais celle du coffre.
+   */
+  expect({
+    decisions: tranchees.length > 0,
+    retirees,
+    enFile,
+    laissees,
+    interdites: fake.forbiddenRequests,
+    sansLaCleDeConfiguration: fake.requests.filter(
+      (request) => request.authorization !== `Bearer ${SERVICE_KEY}`,
+    ).length,
+  }).toEqual({
+    decisions: true,
+    retirees: [],
+    enFile: tranchees,
+    laissees: [],
+    interdites: [],
+    sansLaCleDeConfiguration: 0,
+  });
 });
 
 describe("lire, sans demander", () => {

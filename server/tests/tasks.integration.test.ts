@@ -28,7 +28,7 @@ import { createApprovalRoutes } from "../src/approvals/routes";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import { currentApprovalContext } from "../src/approvals/types";
-import { PERSON_INITIATOR } from "../src/audit";
+import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import { createChannelStore } from "../src/channels/routes";
 import { createThreadIdentity } from "../src/channels/thread-identity";
@@ -61,6 +61,7 @@ import { createTaskStore } from "../src/tasks/store";
 import { createTaskTurn } from "../src/tasks/turn";
 import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
+import { laisseEnFile } from "./support/reprises-en-file";
 
 /**
  * Tasks through the paths a person's Start takes: the real stores, the real work queue, the real
@@ -326,6 +327,7 @@ const resumeTick = (
     executeApprovedAction: (action) =>
       sendMessage(action.args, action.actorId, action.botId),
     database,
+    auditStore: createAuditStore(database),
     // Read only for a responsibility's waiting run, which these turns never are.
     responsibilityStore: {} as ResponsibilityStore,
     // Not a group conversation: carried on as one Bot's, as the real one does for these.
@@ -449,11 +451,18 @@ afterAll(async () => {
     .select({ id: approvalRequests.id })
     .from(approvalRequests)
     .where(inArray(approvalRequests.ownerUserId, people));
+  // Escouade (#375) : une question (`person.question`) et une carte (`person.decision`) portent leur
+  // personne dans `actorId`, pas dans `ownerUserId` : la question finie d'un test restait en base.
   await database
     .delete(workItems)
     .where(
-      sql`${workItems.payload}->>'ownerUserId' in ${people} or (${workItems.kind} = 'approval.resume' and ${workItems.key} in ${approvals.length ? approvals.map((row) => row.id) : [""]})`,
+      sql`${workItems.payload}->>'ownerUserId' in ${people} or ${workItems.payload}->>'actorId' in ${people} or (${workItems.kind} = 'approval.resume' and ${workItems.key} in ${approvals.length ? approvals.map((row) => row.id) : [""]})`,
     );
+  const laisses = await laisseEnFile(
+    database,
+    people,
+    approvals.map((row) => row.id),
+  );
   if (theirs.length)
     await database.delete(channels).where(
       inArray(
@@ -467,6 +476,8 @@ afterAll(async () => {
     .where(inArray(agentProfiles.agentId, bots));
   await database.delete(agents).where(inArray(agents.id, bots));
   await database.$client.close();
+  // Rien des personnes du fichier ne reste dans la file, fini ou non.
+  expect(laisses).toEqual([]);
 });
 
 describe("Start on an item", () => {
@@ -1374,8 +1385,16 @@ describe("carried on after the person decides", () => {
     // The platform's read, a beat behind the run: half the reply twice, then all of it.
     let reads = 0;
     let holdsWhole = false;
+    /*
+     * Escouade (#375) : le lecteur ne vérifie rien lui-même. `waitForReplyInTranscript` avale ses
+     * erreurs, puisqu'une lecture qui échoue se refait : une assertion posée ici devenait un délai
+     * de 5 s, sans dire pourquoi. Il note les fils qu'on lui fait lire, ne répond que pour celui du
+     * test, et le test les vérifie après la boucle.
+     */
+    const lus: string[] = [];
     const transcript = async (input: { threadId: string }) => {
-      expect(input.threadId).toBe(threadId);
+      lus.push(input.threadId);
+      if (input.threadId !== threadId) return [];
       reads += 1;
       const said =
         reads < 3 ? whole.slice(0, whole.indexOf("with") + 4) : whole;
@@ -1396,18 +1415,23 @@ describe("carried on after the person decides", () => {
       transcriptHolds: waitForReplyInTranscript({
         read: transcript,
         everyMs: 5,
+        // Un fil qui n'est pas celui du test ne tient jamais la réponse : l'attente s'arrête vite.
+        forMs: 1_000,
       }),
     });
 
     await approvalService.decide(owner.id, request.id, "allow_once");
     for (let tick = 0; tick < 10; tick += 1) {
       await resume();
+      if (lus.some((lu) => lu !== threadId)) break;
       if (
         (await approvalStore.get(owner.id, request.id)).status === "completed"
       )
         break;
     }
 
+    // Seul le fil de ce test a été lu : une autre reprise, prise avant la sienne, se dit ici.
+    expect([...new Set(lus.filter((lu) => lu !== threadId))]).toEqual([]);
     // Told once, and only after the read that a refreshing conversation makes holds all of it.
     expect(told).toEqual([true]);
     expect(await conversation(task.channelId)).toMatchObject({
