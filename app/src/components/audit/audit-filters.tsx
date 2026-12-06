@@ -166,6 +166,7 @@ const TYPE_GROUPS: { label: string; types: readonly string[] }[] = [
       "approval.evaluated",
       "approval.person_decided",
       "approval.withdrawn",
+      "approval.resume_closed",
     ],
   },
   /*

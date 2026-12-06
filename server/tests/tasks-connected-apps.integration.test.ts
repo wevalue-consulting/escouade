@@ -623,6 +623,7 @@ const resumeApproval = createApprovalResumeTick({
     personInitiator: PERSON_INITIATOR,
   }),
   database,
+  auditStore: createAuditStore(database),
   // Read only for a responsibility's waiting run, which these turns never are.
   responsibilityStore: {} as ResponsibilityStore,
   groupConversations: { continueWaiting: (_approvalId, run) => run() },

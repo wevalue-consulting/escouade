@@ -1386,6 +1386,14 @@ const DECISIONS: Record<string, string> = {
 
   // A request closed without an answer: asking was turned off, or a rule now allows it.
   "approval.withdrawn": t("Retirée", "Withdrawn"),
+  /*
+   * Escouade (#375) : la reprise d'une décision dont la demande a disparu avec sa personne. Rien n'a
+   * été fait ni repris, et la décision pouvait être un refus : « AUTORISÉ » dirait le contraire.
+   */
+  "approval.resume_closed": t(
+    "Close (demande introuvable)",
+    "Closed (request not found)",
+  ),
   // A draft for the admin to read, as a boundary's is. Nothing was decided and nothing changed.
   "approval.rules_translated": t(
     "Brouillon, non enregistré",

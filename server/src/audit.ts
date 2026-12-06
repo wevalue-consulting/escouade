@@ -777,6 +777,13 @@ export const auditEventTypes = [
   "approval.person_decided",
   "approval.withdrawn",
   /*
+   * Escouade (#375) : la reprise d'une décision close sans rien faire, parce que sa demande n'existe
+   * plus (la personne a été supprimée entre la décision et la reprise). Écrite par le déploiement,
+   * cible `approval` (l'identifiant de la demande), sur la personne de la décision ; `payload.reason`
+   * vaut `request_not_found`, et ne cite rien de ce que la demande contenait.
+   */
+  "approval.resume_closed",
+  /*
    * A rule change carries who made it (the row's actor) and, for a team rule, the team rules `before`
    * and `after`. Rules saved together from a description are one row, targeted `team`, with `added`
    * and `authoring` (`{ source: "english", text }`).

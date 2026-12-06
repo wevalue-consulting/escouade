@@ -203,6 +203,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "approval.evaluated": "Check an action",
   "approval.person_decided": "Decide on an action",
   "approval.withdrawn": "Withdraw a request",
+  "approval.resume_closed": "Close a decision whose request was deleted",
   "approval.rule_changed": "Change an approval rule",
   "approval.rules_translated": "Write approval rules from a description",
   "approval.guidance_changed": "Change guidance for auto-review",
