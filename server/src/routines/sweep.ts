@@ -65,7 +65,8 @@ export const DEFAULT_GRACE_MS = 10 * 60_000;
  * "running now" for a run no process is running. Twice the turn timeout, so a slow-but-alive turn is
  * never closed out from under the server still running it. Derived rather than copied, so raising the
  * turn timeout cannot quietly make the sweep close turns that are still running. `limits` has no
- * imports, so the CronJob still does not drag the runtime's import graph into its process.
+ * imports, so the scheduled `scripts/fire-routines.ts` still does not drag the runtime's import
+ * graph into its process.
  */
 const ABANDONED_RUN_MS = 2 * TURN_LIMITS.turnTimeoutMs;
 

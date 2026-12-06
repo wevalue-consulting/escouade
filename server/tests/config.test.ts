@@ -165,6 +165,60 @@ describe("deployment configuration", () => {
       loadConfig({ ...baseEnvironment, THREAD_STORE: "sqlite" }),
     ).toThrow("THREAD_STORE n'accepte que « postgres ».");
   });
+
+  // Escouade (#303) : les ordinateurs en Sandbox sont retirés. Un déploiement qui les demande encore
+  // ne démarre pas, plutôt que de tourner sans ordinateur, ou sur l'ordinateur partagé, sans le savoir.
+  const sansSandbox =
+    "Les ordinateurs en Sandbox sont retirés d'Escouade, qui se déploie en un conteneur, avec un seul serveur.";
+
+  test("COMPUTER_PROVIDER=sandbox refuse de démarrer et dit quoi poser à la place", () => {
+    expect(() =>
+      loadConfig({ ...baseEnvironment, COMPUTER_PROVIDER: "sandbox" }),
+    ).toThrow(
+      `${sansSandbox} Retirez COMPUTER_PROVIDER=sandbox, puis donnez un ordinateur aux collègues IA par COMPUTER_SUPERVISOR_URL (un par personne) ou AGENT_COMPUTER_URL (un pour tous).`,
+    );
+  });
+
+  test("COMPUTER_SANDBOX_NAMESPACE refuse de démarrer, seul ou à côté d'un autre ordinateur", () => {
+    for (const computer of [
+      {},
+      { AGENT_COMPUTER_URL: "http://localhost:4100" },
+      { COMPUTER_SUPERVISOR_URL: "http://localhost:4000" },
+    ]) {
+      expect(() =>
+        loadConfig({
+          ...baseEnvironment,
+          ...computer,
+          COMPUTER_SANDBOX_NAMESPACE: "openbot",
+        }),
+      ).toThrow(`${sansSandbox} Retirez COMPUTER_SANDBOX_NAMESPACE,`);
+    }
+  });
+
+  test("le refus nomme chaque variable des ordinateurs en Sandbox encore posée", () => {
+    expect(() =>
+      loadConfig({
+        ...baseEnvironment,
+        COMPUTER_PROVIDER: "sandbox",
+        COMPUTER_SANDBOX_NAMESPACE: "openbot",
+        COMPUTER_SANDBOX_IDLE_AFTER: "30m",
+        COMPUTER_SANDBOX_TEMPLATE_FILE: "/etc/openbot/sandbox-template.json",
+      }),
+    ).toThrow(
+      "Retirez COMPUTER_PROVIDER=sandbox, COMPUTER_SANDBOX_NAMESPACE, COMPUTER_SANDBOX_IDLE_AFTER, COMPUTER_SANDBOX_TEMPLATE_FILE, puis",
+    );
+  });
+
+  test("COMPUTER_SANDBOX=on, le bac à sable de Chromium, et une ligne vide ne sont pas refusés", () => {
+    const config = loadConfig({
+      ...baseEnvironment,
+      AGENT_COMPUTER_URL: "http://localhost:4100",
+      COMPUTER_SANDBOX: "on",
+      COMPUTER_SANDBOX_NAMESPACE: " ",
+      COMPUTER_PROVIDER: "",
+    });
+    expect(config.computer?.provider).toBe("shared");
+  });
   test("rejects incomplete OAuth client configuration", () => {
     expect(() =>
       loadConfig({

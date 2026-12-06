@@ -320,9 +320,9 @@ export function createComputerRoutes(
     }
     try {
       /*
-       * Only if the computer is already up. `screenshot` goes through `locate`, which resumes a
-       * suspended computer, so a convenience picture could wake a machine the culler had just put to
-       * sleep and hold a navigation open for the length of a pod schedule while it did.
+       * Only if the computer is already up. `screenshot` goes through `locate`, which starts a
+       * stopped computer, so a convenience picture could wake a machine somebody had just stopped
+       * and hold a navigation open for the length of its start while it did.
        */
       const status = await gateway.status(seat);
       if (status.state !== "ready") {

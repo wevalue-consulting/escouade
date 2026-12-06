@@ -2732,7 +2732,7 @@ const personResponseSweep = repeatAfterEach(
  * Delivering hops, on every replica.
  *
  * A loop rather than a schedule, because a hop is somebody waiting for an answer rather than
- * housekeeping: the culler's minute-granularity CronJob would be an unexplainable pause in a
+ * housekeeping: a scheduled job's minute granularity would be an unexplainable pause in a
  * conversation. Every replica sweeps, and the queue decides which of them gets which hop, so adding a
  * replica adds delivery capacity rather than contention.
  *

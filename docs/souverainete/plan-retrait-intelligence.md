@@ -130,6 +130,13 @@ WeValue.
   la mise à jour sur Kubernetes (`scripts/promote-kubernetes.ts`, mode `kubernetes` de
   `scripts/update.ts`). Il reste dans l'historique du dépôt, d'où il serait repris si une
   administration demandait Kubernetes.
+- **Ordinateurs en `Sandbox` Kubernetes** (#303) : retirés après le chart, avec leur fournisseur
+  (`server/src/computer/sandbox.ts`), ses tests et le script qui mettait en veille les ordinateurs
+  inactifs (`server/scripts/cull-idle-computers.ts`, lancé par une CronJob du chart). Leurs variables
+  (`COMPUTER_SANDBOX_NAMESPACE`, `COMPUTER_SANDBOX_IDLE_AFTER`, `COMPUTER_SANDBOX_TEMPLATE_FILE`, et
+  `COMPUTER_PROVIDER=sandbox`) font refuser le démarrage. La route `/release`
+  (`server/src/release-status.ts`) reste : `scripts/update-local.ts` la lit pour vérifier la version
+  qui a démarré, sur une installation hôte comme en image.
 - **Reste à retirer** : le code de l'interface et du serveur qui dialogue avec l'application de bureau
   (**Paramètres > Cet ordinateur**, `app/src/lib/desktop/`, `server/src/host-access/`,
   `desktop-connection-failure.ts`, forfait ChatGPT ou Claude par harnais dans `agents/plan-model.ts`),

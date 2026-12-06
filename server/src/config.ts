@@ -59,28 +59,7 @@ export type SharedComputerConfig = {
   policy?: ActionPolicy;
 };
 
-/**
- * A computer each, created by the cluster.
- *
- * The namespace is the whole scope: the service account this runs under may manage Sandboxes there
- * and nowhere else, which is a smaller blast radius than the Docker supervisor's, since that one
- * holds a socket that is root-equivalent on its host.
- */
-export type SandboxComputerConfig = {
-  provider: "sandbox";
-  namespace: string;
-  idleAfterMs: number;
-  /** Where the chart mounted the shape of a computer. */
-  templateFile: string;
-  token?: string;
-  allowPrivateHosts: boolean;
-  policy?: ActionPolicy;
-};
-
-export type ComputerConfig =
-  | DockerComputerConfig
-  | SharedComputerConfig
-  | SandboxComputerConfig;
+export type ComputerConfig = DockerComputerConfig | SharedComputerConfig;
 
 /**
  * Who a deployment lets in, and through which front door.
@@ -190,9 +169,9 @@ export type ManagedAgentConfig = {
  * departments want different answers, and neither should have to edit code to get one.
  *
  * Both defaults are deliberately mean. A hop costs a whole agent turn at the other end, fan-out
- * shapes cost several times a single run because each Bot spends its own full budget, and on a
- * cluster a hop to a Bot whose computer is asleep also pays a pod resume. One level of delegation is
- * what most systems allow by default, and a deployment that wants more can say so.
+ * shapes cost several times a single run because each Bot spends its own full budget, and a hop to
+ * a Bot whose computer is stopped also pays for starting it. One level of delegation is what most
+ * systems allow by default, and a deployment that wants more can say so.
  */
 export type HandoffCaps = {
   /** How many Bots deep a chain may go. `0` switches the whole capability off. */
@@ -613,16 +592,14 @@ function keyEncryptionKey(environment: Environment): string {
  * the flag cannot answer, which is not "is this production" but "can anybody else reach it".
  *
  * NOT `NODE_ENV`. It looks like the signal and is not one here: `Dockerfile` sets
- * `NODE_ENV=production` for every container and `openbot.commonEnv` sets it for every chart
- * install, including the local trial the chart's own `validation.yaml` offers. Gating on it would
- * refuse a mode the chart advertises and would fail the image-boot job in CI, which runs exactly
- * this combination on purpose.
+ * `NODE_ENV=production` for every container, a trial on one's own machine included. Gating on it
+ * would refuse that trial and would fail the image-boot job in CI, which runs exactly this
+ * combination on purpose.
  *
- * The chart already asks the right question twice, and this is the same question moved to where a
- * deployment that never goes near Helm is also asked it:
+ * The question is the one OpenBot's deployment chart asked before it left the repository (#105),
+ * asked here of every deployment:
  *
- *   config.singleUser + a LoadBalancer with no source ranges -> refused
- *   config.singleUser + config.publicUrl                     -> refused
+ *   config.singleUser + config.publicUrl -> refused
  *
  * So: one administrator and no sign-in is a thing you run where only you can reach it. A public
  * URL, or a trusted origin that is not loopback, says somebody else can. `.env.example` ships the
@@ -667,7 +644,7 @@ function singleUserAllowed(
  * Which requests single-user mode admits. See {@link SingleUserAccess}.
  *
  * WHERE THE SERVER RUNS IS SAID BY THE IMAGE, NOT GUESSED. `OPENBOT_IN_CONTAINER=true` is set by both
- * Dockerfiles that run this server (`server/Dockerfile`, used by Compose and the chart, and the
+ * Dockerfiles that run this server (`server/Dockerfile`, used by Compose, and the
  * one-container `Dockerfile`), so every container gets it without anybody writing it down, and every
  * other way of starting the server (OpenBot Desktop, `scripts/start.sh`, `bun run dev`) does not.
  * The default is the strict one: a server nobody said is in a container admits only this machine.
@@ -1428,34 +1405,6 @@ function privateHostsAllowed(environment: Environment): boolean {
   return true;
 }
 
-/**
- * A duration a person would write, as milliseconds.
- *
- * `30m` rather than `1800000`, because this one is read and edited by whoever is deciding how long a
- * computer may sit idle, and a wrong number of zeroes there is either a computer that never sleeps
- * or one that vanishes mid-task. Plain digits are still milliseconds, so anything already set keeps
- * its meaning.
- */
-export function durationMs(value: string): number {
-  const match = /^(\d+)\s*(ms|s|m|h)?$/i.exec(value.trim());
-  if (!match) {
-    throw new Error(
-      `"${value}" is not a duration. Write it as 30s, 30m, 2h, or a plain number of milliseconds.`,
-    );
-  }
-  const amount = Number(match[1]);
-  switch (match[2]?.toLowerCase()) {
-    case "h":
-      return amount * 3_600_000;
-    case "m":
-      return amount * 60_000;
-    case "s":
-      return amount * 1_000;
-    default:
-      return amount;
-  }
-}
-
 function browserConfig(
   environment: Environment,
 ): Pick<DeploymentConfig, "browser"> {
@@ -1465,11 +1414,45 @@ function browserConfig(
   return { browser: { url: address, ...(token ? { token } : {}) } };
 }
 
+/**
+ * Escouade (#303) : les variables des ordinateurs en `Sandbox`, retirés avec le reste du mode
+ * Kubernetes (#105). Des noms exacts, pas un préfixe : `COMPUTER_SANDBOX=on`, le bac à sable de
+ * Chromium, reste une variable des ordinateurs, et l'image tout-en-un la passe aussi au serveur.
+ */
+const SANDBOX_COMPUTER_VARIABLES = [
+  "COMPUTER_SANDBOX_NAMESPACE",
+  "COMPUTER_SANDBOX_IDLE_AFTER",
+  "COMPUTER_SANDBOX_TEMPLATE_FILE",
+] as const;
+
+/**
+ * Refus de démarrer d'un déploiement qui demande encore des ordinateurs en `Sandbox`.
+ *
+ * Ignorer la variable ferait démarrer ce déploiement sans ordinateur, ou sur l'ordinateur partagé
+ * d'un `AGENT_COMPUTER_URL` resté dans l'environnement, sans que personne le sache : la phrase dit
+ * ce qui est retiré et quoi poser à la place. `COMPUTER_PROVIDER` n'a jamais été lu par le serveur ;
+ * sa valeur `sandbox` est refusée quand même, parce que c'est le nom que l'ancien message d'erreur
+ * du mode donnait.
+ */
+function refuseSandboxComputers(environment: Environment): void {
+  const named = [
+    ...(optional(environment, "COMPUTER_PROVIDER") === "sandbox"
+      ? ["COMPUTER_PROVIDER=sandbox"]
+      : []),
+    ...SANDBOX_COMPUTER_VARIABLES.filter((name) => optional(environment, name)),
+  ];
+  if (named.length === 0) return;
+  throw new Error(
+    `Les ordinateurs en Sandbox sont retirés d'Escouade, qui se déploie en un conteneur, avec un seul serveur. Retirez ${named.join(", ")}, puis donnez un ordinateur aux collègues IA par COMPUTER_SUPERVISOR_URL (un par personne) ou AGENT_COMPUTER_URL (un pour tous).`,
+  );
+}
+
 function computerConfig(environment: Environment): ComputerConfig | undefined {
+  // Avant le retour sans ordinateur : un namespace posé seul démarrerait sinon sans rien dire.
+  refuseSandboxComputers(environment);
   const supervisorAddress = optional(environment, "COMPUTER_SUPERVISOR_URL");
   const sharedAddress = optional(environment, "AGENT_COMPUTER_URL");
-  const sandboxNamespace = optional(environment, "COMPUTER_SANDBOX_NAMESPACE");
-  if (!supervisorAddress && !sharedAddress && !sandboxNamespace) {
+  if (!supervisorAddress && !sharedAddress) {
     return undefined;
   }
 
@@ -1482,27 +1465,6 @@ function computerConfig(environment: Environment): ComputerConfig | undefined {
 
   const allowPrivateHosts = privateHostsAllowed(environment);
   const policy = actionPolicy(environment);
-
-  /*
-   * Checked before the other two, because a deployment that named a namespace means the cluster to
-   * make the computers, and a stray `AGENT_COMPUTER_URL` left in an environment would otherwise
-   * quietly put every Bot back on one shared browser.
-   */
-  if (sandboxNamespace) {
-    return {
-      provider: "sandbox",
-      namespace: sandboxNamespace,
-      idleAfterMs: durationMs(
-        optional(environment, "COMPUTER_SANDBOX_IDLE_AFTER") ?? "30m",
-      ),
-      templateFile:
-        optional(environment, "COMPUTER_SANDBOX_TEMPLATE_FILE") ??
-        "/etc/openbot/sandbox-template.json",
-      allowPrivateHosts,
-      ...(computerToken ? { token: computerToken } : {}),
-      ...(policy ? { policy } : {}),
-    };
-  }
 
   const supervisorUrl = url(environment, "COMPUTER_SUPERVISOR_URL");
   if (supervisorUrl) {
@@ -1873,11 +1835,9 @@ function personalEditionRequirements(
     throw new Error("OPENBOT_EDITION=personal needs OPENBOT_SINGLE_USER=true.");
   }
   if (resolved.computer?.provider === "shared") return;
-  const named = optional(environment, "COMPUTER_SANDBOX_NAMESPACE")
-    ? "COMPUTER_SANDBOX_NAMESPACE"
-    : optional(environment, "COMPUTER_SUPERVISOR_URL")
-      ? "COMPUTER_SUPERVISOR_URL"
-      : undefined;
+  const named = optional(environment, "COMPUTER_SUPERVISOR_URL")
+    ? "COMPUTER_SUPERVISOR_URL"
+    : undefined;
   throw new Error(
     named
       ? `OPENBOT_EDITION=personal runs one computer, so remove ${named} and set AGENT_COMPUTER_URL instead.`

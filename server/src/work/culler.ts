@@ -1,8 +1,8 @@
 /**
  * Suspending computers nobody is using.
  *
- * A `Sandbox` has `shutdownTime`, an absolute expiry, which is not the question anybody is asking:
- * "nobody has touched this for thirty minutes" is. So this asks that one, and it has to survive the
+ * An absolute expiry is not the question anybody is asking: "nobody has touched this for thirty
+ * minutes" is. So this asks that one, and it has to survive the
  * replica that started it, which is why the work is claimed and leased out of PostgreSQL rather than
  * held in a timer.
  *

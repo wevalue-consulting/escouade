@@ -88,7 +88,7 @@ export { isInternalName } from "../../../agent-computer/src/egress";
  * du déploiement, qu'aucun collègue IA n'ouvre. Sur tout port, et :
  * - son nom (ou son adresse), et les noms en dessous ;
  * - tout nom interne (`isInternalName`) dont le premier mot est celui de ce nom : avec `http://searxng:8080`, `searxng.escouade.svc`, `searxng.escouade.svc.cluster.local`
- *   ou `searxng.internal`, les autres noms du même service dans Kubernetes ou sur un réseau local.
+ *   ou `searxng.internal`, les autres noms du même service sur un réseau interne.
  *   Refuser à tort un autre service interne qui commence par ce mot est le côté sûr (décision du
  *   pilotage, 2026-12-04).
  *

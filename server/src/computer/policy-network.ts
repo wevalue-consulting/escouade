@@ -256,9 +256,10 @@ export async function pushEgressPolicy(
 }
 
 /**
- * How long a policy that is not landing stays a quiet note before it is reported. The chart gives a
- * computer this long to start (its startup probe: 60 tries, 5 seconds apart), so until then the
- * likeliest reason is a computer that is simply not up yet.
+ * How long a policy that is not landing stays a quiet note before it is reported. The value comes
+ * from OpenBot's deployment chart, which gave a computer this long to start (its startup probe: 60
+ * tries, 5 seconds apart) before it left the repository (#105). Within that time, the likeliest
+ * reason is a computer that is simply not up yet.
  */
 export const EGRESS_DELIVERY_QUIET_MS = 5 * 60_000;
 /** The first quick retry of a push that did not land, doubling each time. */

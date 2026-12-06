@@ -26,9 +26,10 @@ function loopback(address: string) {
  *
  * Answered only to a caller on the server's own machine: the TCP peer, not any header, must be a
  * loopback address, and the request must not have been forwarded. Every check that reads this asks
- * from there: Desktop's native server on 127.0.0.1, the host updater on 127.0.0.1, and the image and
- * Kubernetes updaters from inside the server's container. Anyone else gets a 404, so the exact
- * version, commit and a private fork's repository name are not handed to whoever can reach the port.
+ * from there: Desktop's native server on 127.0.0.1, the host updater on 127.0.0.1, and the image
+ * updater from inside the server's container (both in `scripts/update-local.ts`). Anyone else gets
+ * a 404, so the exact version, commit and a private fork's repository name are not handed to
+ * whoever can reach the port.
  */
 export function createReleaseStatusRoutes(
   env: NodeJS.ProcessEnv = process.env,

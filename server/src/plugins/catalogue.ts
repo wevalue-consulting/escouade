@@ -1673,8 +1673,8 @@ export function customUrlRefusal(
     host.endsWith(".internal") ||
     host.endsWith(".local") ||
     host.endsWith(".localdomain") ||
-    // How a Kubernetes service is addressed from inside the cluster. It carries dots and none of
-    // the suffixes above, so without this it reads as an ordinary vendor name.
+    // A service name in a cluster's internal DNS (`<service>.<namespace>.svc`). It carries dots and
+    // none of the suffixes above, so without this it reads as an ordinary vendor name.
     host.endsWith(".svc") ||
     !host.includes(".")
   ) {

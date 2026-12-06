@@ -1302,6 +1302,13 @@ attendus de l'instance (dont le journal d'accès coupé) :
 fichiers, terminal) ; dans `.env`, `AGENT_COMPUTER_URL=http://localhost:4100` et `COMPUTER_TOKEN`. En
 production, un ordinateur par personne passe par le superviseur (`COMPUTER_SUPERVISOR_URL`).
 
+**Plus d'ordinateurs en `Sandbox` Kubernetes.** Ce mode d'OpenBot est retiré, comme le reste de
+Kubernetes. Si l'environnement du serveur porte encore `COMPUTER_SANDBOX_NAMESPACE`,
+`COMPUTER_SANDBOX_IDLE_AFTER`, `COMPUTER_SANDBOX_TEMPLATE_FILE` ou `COMPUTER_PROVIDER=sandbox`,
+Escouade refuse de démarrer et nomme la variable : retirez-la, et donnez un ordinateur aux collègues
+IA par le superviseur ou par l'ordinateur partagé. `COMPUTER_SANDBOX=on`, le bac à sable de Chromium,
+n'est pas concernée.
+
 **Image tout-en-un.** Son ordinateur sert tous les collègues IA de toutes les personnes. Dès qu'un
 fournisseur d'identité est configuré, chaque collègue IA d'une personne range ses fichiers dans son
 propre dossier (`/workspace/computers/<personne>~<collègue>/`) : un collègue IA ne liste ni ne lit

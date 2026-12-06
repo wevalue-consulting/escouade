@@ -7,7 +7,7 @@
  * is where both are answered, so the screen, the write path and the run path never disagree:
  *
  * - The deployment. Only a provider that makes computers can make one more (the Docker or Podman
- *   supervisor, and the Helm sandbox). The one shared computer cannot.
+ *   supervisor). The one shared computer cannot.
  * - The "Isolated Bots" switch (`isolatedComputers`), which an administrator can turn off for
  *   everybody or allow only for chosen groups or roles. Withdrawing it does not untick anything: the
  *   owner's Bots run on their shared computer from the next run, and giving the switch back restores
@@ -24,7 +24,7 @@ import { agentProfiles } from "../db/schema";
 export function deploymentCanIsolate(
   computer: Pick<ComputerConfig, "provider"> | undefined,
 ): boolean {
-  return computer?.provider === "docker" || computer?.provider === "sandbox";
+  return computer?.provider === "docker";
 }
 
 /**

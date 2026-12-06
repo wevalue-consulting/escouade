@@ -88,10 +88,10 @@ export function personHoldsTheWheel(since: string): ComputerControlState {
  *   - `people`: a host-side computer that runs people's own browsers and no Bot (`COMPUTER_PEOPLE_ONLY=on`), as
  *     `scripts/start-local-chrome-computer.ts` starts it.
  *   - `one`: a computer started for one id (`COMPUTER_BOT_ID`): an isolated Bot's, or a person's own browser's, as the
- *     supervisor and a Sandbox start them. Started for a person's browser, it runs that browser and nothing else.
+ *     supervisor starts them. Started for a person's browser, it runs that browser and nothing else.
  *   - `person`: one person's computer (`COMPUTER_PERSON_ID`), carrying every Bot that person uses. Their Bots share it,
  *     so their own browser does not run there, but Record in one of those Bots' browsers does: the connection it holds
- *     is the person's own, beside only their own Bots' work. The supervisor and a Sandbox start one per person, and
+ *     is the person's own, beside only their own Bots' work. The supervisor starts one per person, and
  *     the Bots on it may be shared with them by anybody, so their own browser gets a computer of its own.
  *   - `personal`: the personal edition's one computer (`COMPUTER_PERSON_ID` with `OPENBOT_EDITION=personal`, as
  *     scripts/start.sh and OpenBot Desktop start it). Its one person owns every Bot on it, as on their own laptop, and
@@ -124,7 +124,7 @@ export function computerOwner(
 /** Why a person's browser is refused on a computer Bots run on. Said to whoever runs OpenBot: the server tells the
  * person their browser cannot open and who can see to it. */
 export const NOT_ITS_OWN_COMPUTER =
-  "A person's own browser runs only on a computer of its own, and Bots run on this one. Give people's browsers their own computers (COMPUTER_SUPERVISOR_URL or a Sandbox), or OpenBot Desktop's.";
+  "A person's own browser runs only on a computer of its own, and Bots run on this one. Give people's browsers their own computers (COMPUTER_SUPERVISOR_URL), or OpenBot Desktop's.";
 
 /**
  * Why Record is refused in a Bot's browser on the computer every person shares (`shared`, not a person's own). Record hands the Recorder there a person's own
@@ -132,7 +132,7 @@ export const NOT_ITS_OWN_COMPUTER =
  * it. Said to whoever runs OpenBot, as `NOT_ITS_OWN_COMPUTER` is; the server tells the person in its own words.
  */
 export const NOT_ITS_OWN_COMPUTER_RECORD =
-  "Record in a Bot's browser runs only on a computer that Bot does not share, and every Bot runs on this one. Give each Bot its own computer (COMPUTER_SUPERVISOR_URL or a Sandbox).";
+  "Record in a Bot's browser runs only on a computer that Bot does not share, and every Bot runs on this one. Give each Bot its own computer (COMPUTER_SUPERVISOR_URL).";
 
 /** Why anything but its own browser is refused on a person's computer. */
 export const ONLY_THE_PERSONS =

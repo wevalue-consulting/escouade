@@ -823,6 +823,19 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Aucune limite existante ne change. Écartés : la lecture de la seule pièce par `BODYSTRUCTURE`
     (la numérotation des pièces est celle de mailparser, que la structure IMAP ne donne pas
     toujours), et un cache, qui garderait des messages en mémoire.
+- **Déploiement : les ordinateurs en `Sandbox` Kubernetes retirés** (#303, suite de #105).
+  - **Un déploiement qui les demande encore refuse de démarrer**, avec une phrase qui nomme la
+    variable trouvée et dit quoi poser à la place (`COMPUTER_SUPERVISOR_URL`, un ordinateur par
+    personne, ou `AGENT_COMPUTER_URL`, un pour tous) : `COMPUTER_SANDBOX_NAMESPACE`,
+    `COMPUTER_SANDBOX_IDLE_AFTER`, `COMPUTER_SANDBOX_TEMPLATE_FILE`, et `COMPUTER_PROVIDER=sandbox`.
+    `COMPUTER_SANDBOX=on`, le bac à sable de Chromium, n'est pas concernée.
+  - Partent le fournisseur (`server/src/computer/sandbox.ts`, qui créait un `Sandbox`
+    `agents.x-k8s.io` par personne), ses tests, et le script qui mettait en veille les ordinateurs
+    inactifs (`server/scripts/cull-idle-computers.ts`), qui ne tournait qu'avec lui. Un collègue IA
+    « Isolé » n'a son propre ordinateur qu'avec le superviseur.
+  - **La route `/release` reste** : `scripts/update-local.ts`, l'outil de mise à jour d'une
+    installation, la lit pour vérifier que la version qui a démarré est la bonne, sur une
+    installation hôte comme en image. Elle ne servait pas qu'à Kubernetes.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

@@ -136,8 +136,8 @@ export type ComputerSeatResolverOptions = {
   /**
    * The provider's own answer to whether it can make a computer for one Bot.
    *
-   * The supervisor and the sandbox can. The one shared computer cannot, so there every Bot takes a
-   * seat on it for the person, whatever the Bot asked for.
+   * The supervisor can. The one shared computer cannot, so there every Bot takes a seat on it for
+   * the person, whatever the Bot asked for.
    */
   canIsolate: boolean;
 };

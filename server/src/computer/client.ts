@@ -40,9 +40,9 @@ export const STILL_STARTING_MESSAGE =
 /**
  * The wait for a cold computer ran out before it could take the call.
  *
- * A NORMAL WAIT THAT RAN LONG, NOT AN OUTAGE. A computer that was asleep costs a pod schedule and a
- * browser launch to wake, and the first start pulls an image as well, so a minute is ordinary and
- * two is not unheard of. Reporting that as a failure put red text and "did not become ready" in
+ * A NORMAL WAIT THAT RAN LONG, NOT AN OUTAGE. A computer that was stopped costs a container start
+ * and a browser launch to wake, and the first start pulls an image as well, so a minute is ordinary
+ * and two is not unheard of. Reporting that as a failure put red text and "did not become ready" in
  * front of somebody whose computer was, at that moment, finishing its start.
  *
  * A subclass of `ComputerUnavailableError`, so everything that already catches an unavailable

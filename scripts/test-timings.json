@@ -761,7 +761,6 @@
     "server/tests/computer-policy.test.ts": 15,
     "server/tests/computer-provider.test.ts": 105,
     "server/tests/computer-routes.test.ts": 6,
-    "server/tests/computer-sandbox.test.ts": 7,
     "server/tests/computer-scroll-delta.test.ts": 4,
     "server/tests/computer-session-guard-replicas.integration.test.ts": 16,
     "server/tests/computer-session-guard.test.ts": 5,
