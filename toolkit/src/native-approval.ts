@@ -4,7 +4,6 @@ import {
   type BaseEvent,
   EventType,
   type Message,
-  Middleware,
   type RunAgentInput,
 } from "@ag-ui/client";
 import { Observable, type Subscription } from "rxjs";
@@ -14,6 +13,7 @@ import {
   OPENBOT_WAITING_METADATA,
 } from "./headless-tools";
 import type { AuditInitiator } from "./initiator";
+import { MiddlewareSansPerte } from "./middleware-sans-perte";
 
 export { OPENBOT_WAITING_METADATA };
 
@@ -129,7 +129,11 @@ class NativeStream extends AbstractAgent {
     return this.source();
   }
 }
-class NativeApprovalMiddleware extends Middleware {
+/**
+ * Sans perte (#322) : un tour en erreur rend tous ses événements avant l'erreur, le dernier morceau
+ * de texte ou de raisonnement et le RUN_ERROR du runtime compris. Voir {@link MiddlewareSansPerte}.
+ */
+class NativeApprovalMiddleware extends MiddlewareSansPerte {
   constructor(private readonly scope?: NativeRunScope) {
     super();
   }

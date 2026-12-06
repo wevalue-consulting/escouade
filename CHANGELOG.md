@@ -1027,6 +1027,26 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     serveur muet pouvait retenir la personne 75 secondes et plus.
   - **Le guide des administrateurs a une section « Brancher Google Drive »** : scope, ce qui est
     lu, vérification du compte, limites.
+- **Conversations : un tour en erreur garde ce qui précède l'erreur, et le refus du fournisseur se
+  lit en français** (#322, suites de la PR 314).
+  - Quand le fournisseur envoyait ses derniers morceaux et son erreur d'un bloc, ces morceaux
+    n'arrivaient pas à l'écran (texte ou raisonnement), ni le RUN_ERROR du tour : la personne ne
+    lisait que celui que le runner refait avec le message de l'erreur. La perte avait lieu dans
+    `runNextWithState` d'`@ag-ui/client` 1.0.2, que la validation native appelle à chaque tour d'un
+    collègue IA intégré : son `concatMap` laissait passer l'erreur devant les événements en file. La
+    validation native retient maintenant l'erreur jusqu'à ce que la file soit vide
+    (`toolkit/src/middleware-sans-perte.ts`). Rien n'est modifié dans les dépendances.
+  - Une erreur envoyée dans le flux après du texte, que le runtime écrit
+    `AI SDK stream error: {…}`, est reconnue comme un refus du fournisseur et dite en phrase claire.
+  - Les phrases du refus du fournisseur (clé refusée, plus de crédit, trop de demandes, modèle
+    indisponible, trop d'outils, conversation trop longue, demande trop volumineuse, fournisseur en
+    difficulté) sont écrites dans les deux langues (`shared/provider-refusal.ts`). Le serveur envoie
+    l'anglais, mot pour mot celui d'avant ; l'interface en français les dit en français.
+  - La normalisation écrit la ligne avant que l'écouteur ne reçoive le chunk : un écouteur qui le
+    modifie ne change pas un octet du flux.
+  - Le bloc `thinking` n'est toujours pas renvoyé au modèle (décision de la PR 276, gardée) : la
+    requête qui suit un appel d'outil de GLM 5.4 a été mesurée contre un faux fournisseur, voir le
+    guide des administrateurs.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

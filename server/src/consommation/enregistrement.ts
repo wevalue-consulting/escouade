@@ -25,10 +25,10 @@ import type { LigneConsommation } from "./store";
  * mesure. Sans usage, l'exécution est enregistrée comme inconnue.
  *
  * Une exécution d'un collègue IA intégré qui échoue peut arriver ici sans événement de fin : son
- * RUN_ERROR se perd dans tout middleware qui passe par `runNextWithState` d'AG-UI, dont la
- * validation native du toolkit. Le toolkit confie donc aussi l'usage compté à l'erreur qui termine
- * le flux ({@link usageDeLErreur}). Il n'est lu là que si aucune fin vue ici n'a porté d'usage :
- * jamais deux fois.
+ * RUN_ERROR se perd dans tout middleware qui passe par `runNextWithState` d'AG-UI, sauf la
+ * validation native du toolkit, qui le garde depuis #322. Le toolkit confie donc aussi l'usage
+ * compté à l'erreur qui termine le flux ({@link usageDeLErreur}). Il n'est lu là que si aucune fin
+ * vue ici n'a porté d'usage : jamais deux fois.
  *
  * Les événements relayés d'un sous-agent (`subagentRunId`) ne sont pas lus : le sous-agent est
  * construit par la même frontière et enregistre sa propre exécution. Une exécution qui n'a jamais

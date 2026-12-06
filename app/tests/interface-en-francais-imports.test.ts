@@ -53,6 +53,13 @@ const DIRECT_INVALID_CALL =
   /import\s*\{[^}]*\binvalidToolCallForPerson\b[^}]*\}\s*from\s*"@openbot\/shared\/invalid-tool-call"/;
 
 /**
+ * Escouade (#322) : le refus du fournisseur du modèle, pris dans `shared`, où il est en anglais par
+ * défaut.
+ */
+const DIRECT_PROVIDER_REFUSAL =
+  /import\s*\{[^}]*\b(providerRefusalForPerson|providerRefusalWords)\b[^}]*\}\s*from\s*"@openbot\/shared\/provider-refusal"/;
+
+/**
  * Un appel à `outcomeForPerson` avec un seul argument : aucune virgule hors des parenthèses
  * imbriquées (un niveau suffit pour `outcomeForPerson(text.trim())`).
  */
@@ -105,7 +112,30 @@ describe("le code de l'interface", () => {
     SCAN_TIMEOUT_MS,
   );
 
+  test(
+    "passe toujours par la version traduite du refus du fournisseur du modèle",
+    () => {
+      const direct = files(SOURCE).filter(
+        (path) =>
+          !path.endsWith(join("lib", "i18n", "server-words.ts")) &&
+          DIRECT_PROVIDER_REFUSAL.test(readFileSync(path, "utf8")),
+      );
+      expect(direct).toEqual([]);
+    },
+    SCAN_TIMEOUT_MS,
+  );
+
   test("le motif reconnaît bien un import direct", () => {
+    expect(
+      DIRECT_PROVIDER_REFUSAL.test(
+        'import { providerRefusalForPerson as refusalIn } from "@openbot/shared/provider-refusal";',
+      ),
+    ).toBe(true);
+    expect(
+      DIRECT_PROVIDER_REFUSAL.test(
+        'import { providerRefusalForPerson } from "@/lib/i18n/server-words";',
+      ),
+    ).toBe(false);
     expect(
       DIRECT_INVALID_CALL.test(
         'import {\n  invalidToolCall,\n  invalidToolCallForPerson,\n} from "@openbot/shared/invalid-tool-call";',

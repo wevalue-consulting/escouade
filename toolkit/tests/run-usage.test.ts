@@ -112,9 +112,8 @@ type Issue = {
 
 /**
  * Ce qu'une exécution laisse au-dehors, relevé par un middleware, là où le serveur le lit
- * (`server/src/consommation/enregistrement.ts`). Une exécution en erreur n'y a pas d'événement de
- * fin : son RUN_ERROR se perd dans la validation native (voir `run-usage.ts`), et son usage est sur
- * l'erreur.
+ * (`server/src/consommation/enregistrement.ts`). Une exécution en erreur y a son RUN_ERROR depuis
+ * #322, que la validation native ne perd plus ; son usage est aussi sur l'erreur (voir `run-usage.ts`).
  */
 async function issue(agent: BuiltInAgentWithSaneHistory): Promise<Issue> {
   agent.threadId = "conversation";
@@ -158,8 +157,11 @@ describe("les jetons d'une exécution", () => {
       configuration([chercher(usage(100, 20)), casser()]),
       { observe: (run) => run },
     );
-    const { erreur, usage: compte } = await issue(agent);
+    const { fin, erreur, usage: compte } = await issue(agent);
     expect(erreur).toBeInstanceOf(Error);
+    // #322 : le RUN_ERROR du runtime arrive au-dehors, avec l'usage, avant l'erreur.
+    expect(fin?.type).toBe(EventType.RUN_ERROR);
+    expect(fin?.usage).toEqual(usageDeLErreur(erreur));
     expect(compte).toEqual([
       expect.objectContaining({
         provider: "simule",

@@ -22,12 +22,13 @@ import { map, type Observable, tap } from "rxjs";
  * l'événement de fin qui n'a pas d'`usage` reçoit celui du compteur. Un événement qui en a un le
  * garde : c'est celui du runtime, le même total.
  *
- * UNE EXÉCUTION EN ERREUR N'A PAS D'ÉVÉNEMENT DE FIN AU-DEHORS. Le runtime émet RUN_ERROR puis
- * l'erreur, aussitôt. Mais la validation native (`nativeApprovalRun`) relit chaque événement par
- * `runNextWithState` d'AG-UI 1.0.2, qui retarde chacun d'un `setTimeout(0)` dans un `concatMap` :
- * l'erreur passe sans attendre, et ce RUN_ERROR en attente est perdu. Tout middleware qui passe par
- * `runNextWithState` entre l'agent et son lecteur fait de même. L'usage compté est donc toujours
- * confié à l'erreur elle-même, sans la modifier, dans une table à clés faibles que le serveur lit
+ * UNE EXÉCUTION EN ERREUR PEUT N'AVOIR AUCUN ÉVÉNEMENT DE FIN AU-DEHORS. Le runtime émet RUN_ERROR
+ * puis l'erreur, aussitôt. `runNextWithState` d'AG-UI 1.0.2 retarde chaque événement d'un
+ * `setTimeout(0)` dans un `concatMap` : l'erreur passe sans attendre, et ce RUN_ERROR en attente est
+ * perdu. La validation native (`nativeApprovalRun`) le garde depuis #322
+ * (`middleware-sans-perte.ts`), mais tout autre middleware qui passe par `runNextWithState` entre
+ * l'agent et son lecteur le perd encore. L'usage compté est donc toujours confié à l'erreur
+ * elle-même, sans la modifier, dans une table à clés faibles que le serveur lit
  * ({@link usageDeLErreur}) ; c'est au lecteur de ne pas le compter deux fois s'il a vu une fin qui
  * le portait. Le flux d'événements n'est pas changé : les tours sans navigateur, les relais et le
  * navigateur le reçoivent comme avant.

@@ -537,6 +537,13 @@ demande d'aide sur l'ordinateur d'un collègue IA qui n'aboutit pas est en fran�
 la demande comme dans le bandeau **Reprendre la tâche** quand la reprise échoue. **Paramètres**,
 section **Apparence**, ligne **Langue**, permet de passer en anglais.
 
+Quand le fournisseur du modèle refuse un tour, la phrase sous la conversation est en français (#322),
+par exemple « Le fournisseur du modèle rencontre des difficultés en ce moment. Attendez quelques
+minutes, puis réessayez. » Il en va de même pour une clé refusée, un compte sans crédit, trop de
+demandes, un modèle indisponible, trop d'outils, une conversation trop longue ou une demande trop
+volumineuse. Quand le compte n'a plus de crédit, ce que le fournisseur a répondu est cité dans sa
+langue. Ce que le collègue IA avait déjà écrit ou raisonné avant l'erreur reste affiché.
+
 Quand le collègue IA appelle un outil avec des arguments mal formés, par exemple une option placée
 au mauvais niveau, l'appel est refusé avant toute exécution : rien n'est fait. L'étape se lit « …,
 sans succès », et s'ouvre sur « L'appel à l'outil était mal formé ; le collègue IA corrige et

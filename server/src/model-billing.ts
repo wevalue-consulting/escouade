@@ -12,8 +12,14 @@
  * - Anthropic, 400: `{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. …"}}`
  * - Google, 429: `{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details. …","status":"RESOURCE_EXHAUSTED"}}`
  *
- * No imports, for the reason `model-rejection.ts` has none.
+ * No imports, for the reason `model-rejection.ts` has none, except the sentences in both of the
+ * interface's languages (#322), from a `shared` module that imports nothing at run time.
  */
+
+import {
+  providerRefusalWords,
+  UNNAMED_PROVIDER,
+} from "@openbot/shared/provider-refusal";
 
 /** What the providers say when the money has run out, in any of their spellings. */
 export const BILLING =
@@ -35,7 +41,7 @@ export function providerName(source: string | undefined): string {
     case "claude":
       return "Claude";
     default:
-      return "Your model provider";
+      return UNNAMED_PROVIDER;
   }
 }
 
@@ -77,11 +83,16 @@ export function chain(error: unknown): Record<string, unknown>[] {
   return found;
 }
 
-/** The person-facing sentence: what happened, with whom, the next step, then the provider's words. */
+/**
+ * The person-facing sentence: what happened, with whom, the next step, then the provider's words. In
+ * English; the interface says it in the person's language (#322, `shared/provider-refusal.ts`).
+ */
 export function billingMessage(provider: string, said: string): string {
-  const who =
-    provider === "Your model provider" ? "your model provider" : provider;
-  return `${provider} didn't answer: the account is out of credit or has reached its spending limit. Add credit or raise the limit with ${who}, then try again. ${provider} said: "${said}"`;
+  return providerRefusalWords(
+    "billing",
+    { provider, signIn: false, personal: false },
+    said,
+  );
 }
 
 /**
