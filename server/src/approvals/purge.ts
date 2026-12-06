@@ -27,25 +27,37 @@ import { purgeSettledResumes, RESUME_RETENTION_MS } from "./resume-sweep";
 export const PERSON_QUESTION_RETENTION_MS = RESUME_RETENTION_MS;
 
 /**
- * L'identifiant du message qu'une réponse donnée dans un groupe y écrit (`respond`, dans
- * `questions.ts`) : `person-response:` suivi de l'identifiant de la question.
+ * L'identifiant du message que la réponse écrit dans la conversation de la question :
+ * `person-response:` suivi de l'identifiant de la question. Dans un groupe, le message de groupe
+ * (`respond`, dans `questions.ts`) ; dans une conversation directe, le message de la personne que
+ * la reprise ajoute au fil (`person-response-sweep.ts`).
  */
-const GROUP_ANSWER_PREFIX = "person-response:";
+const ANSWER_MESSAGE_PREFIX = "person-response:";
 
 /**
  * Une question dont aucune réponse n'est restée, sous sa clé (l'identifiant de la question, voir
- * `respond` dans `questions.ts`) : ni une `person.response`, ni, pour une question répondue dans un
- * groupe, le message de groupe ou le tour de groupe que la réponse y a écrits (`submitGroupTurn`).
+ * `respond` dans `questions.ts`) :
+ * - ni une `person.response` ;
+ * - ni, pour une question répondue dans un groupe, le message de groupe ou le tour de groupe que
+ *   la réponse y a écrits (`submitGroupTurn`) ;
+ * - ni, pour une question reprise dans une conversation directe, le message de la réponse que le
+ *   fil garde (`local_threads`, la conversation de la question, `threadId`).
  */
 const NO_ANSWER_LEFT = sql`not exists (
   select 1 from "work_items" as "reponse"
   where ("reponse"."kind" = 'person.response'
       and "reponse"."key" = "work_items"."key")
     or ("reponse"."kind" = ${GROUP_TURN_KIND}
-      and "reponse"."key" = ${GROUP_ANSWER_PREFIX}::text || "work_items"."key")
+      and "reponse"."key" = ${ANSWER_MESSAGE_PREFIX}::text || "work_items"."key")
 ) and not exists (
   select 1 from "group_messages"
-  where "group_messages"."id" = ${GROUP_ANSWER_PREFIX}::text || "work_items"."key"
+  where "group_messages"."id" = ${ANSWER_MESSAGE_PREFIX}::text || "work_items"."key"
+) and not exists (
+  select 1 from "local_threads"
+  where "local_threads"."id" = "work_items"."payload" ->> 'threadId'
+    and "local_threads"."messages" @> jsonb_build_array(
+      jsonb_build_object('id', ${ANSWER_MESSAGE_PREFIX}::text || "work_items"."key")
+    )
 )`;
 
 /**
@@ -78,15 +90,23 @@ const NO_ANSWER_LEFT = sql`not exists (
  *   la réponse ; mais rien ne l'interdit ;
  * - c'est pourquoi une question n'est retirée que si aucune réponse n'est restée sous sa clé
  *   ({@link NO_ANSWER_LEFT}). Sans cette condition, la question reposée s'ouvrait, et sa réponse
- *   se heurtait à l'ancienne : `respond` close la question et n'écrit rien (`person.response`
- *   arrêtée, ou pas encore purgée), ou `submitGroupTurn` refuse ou ne fait rien (le message de
- *   groupe de la première réponse, gardé avec la conversation). La réponse de la personne n'était
- *   jamais reprise. Une question répondue dans un groupe reste donc tant que sa conversation garde
- *   ce message ;
- * - une fois la question et sa réponse parties, la même question reposée par le même run reprend
- *   aussi les identifiants tirés de sa clé : la ligne d'activité (`question:<clé>`), l'avis envoyé
- *   (la clé), et le message de la réponse et sa remise (`person-response:<clé>`). Accepté pour la
- *   même raison : un tour n'est rejoué sous son identifiant que dans les minutes qui suivent.
+ *   se heurtait à l'ancienne, gardée sous le même identifiant :
+ *   - `respond` close la question et n'écrit rien (`person.response` arrêtée, ou pas encore
+ *     purgée) ;
+ *   - dans un groupe, `submitGroupTurn` refuse ou ne fait rien (le message de groupe de la première
+ *     réponse, gardé avec la conversation) ;
+ *   - dans une conversation directe, la reprise ajoute la réponse au fil sous
+ *     `person-response:<clé>`, l'identifiant de la première, que le fil garde : `turnMessages`
+ *     (`toolkit/src/run-turn.ts`) la prend pour un nouvel essai d'un message déjà là, et ne
+ *     l'ajoute pas. Le collègue IA tourne sur l'ancienne réponse.
+ *   La réponse de la personne n'était jamais reprise. Une question reprise ou répondue dans une
+ *   conversation reste donc tant que cette conversation garde le message de sa réponse ;
+ * - une fois la question et sa réponse parties de partout, la même question reposée par le même
+ *   run reprend encore des identifiants tirés de sa clé, que d'autres tables peuvent garder : la
+ *   ligne d'activité (`question:<clé>`), l'avis envoyé (la clé), et la ligne et la remise de la
+ *   réponse du collègue IA (`person-response:<clé>`). Au pire, l'une ou l'autre n'est pas annoncée
+ *   de nouveau ; la question est dans la boîte de la personne, et sa réponse est reprise. Accepté :
+ *   un tour n'est rejoué sous son identifiant que dans les minutes qui suivent.
  *
  * `person.decision` (une carte du navigateur qui attend la personne) : JAMAIS PURGÉE.
  * - `lireChaineDeReprise` (`chaine-reprise.ts`) lit la carte, finie ou non, chaque fois qu'un run

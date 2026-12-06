@@ -1101,7 +1101,10 @@ sept jours après qu'elles sont finies : répondues, écartées, ou closes avec 
 
 - une question qui attend la personne ;
 - une réponse dont la reprise a échoué, et sa question ;
-- une question répondue dans un groupe, tant que la conversation du groupe garde la réponse ;
+- une question dont la réponse est encore dans sa conversation, directe ou de groupe : tant que la
+  conversation garde le message de la réponse, la question reste. Sinon, reposée à l'identique par
+  le même tour, elle se rouvrirait, et la conversation prendrait la nouvelle réponse pour
+  l'ancienne ;
 - les cartes de décision du navigateur (choix, formulaire, validation), finies ou non. La carte
   garde la chaîne de la demande, qu'un nouvel essai de la réponse reprend, même longtemps après.
 

@@ -13,7 +13,13 @@ import { createApprovalQuestions } from "../src/approvals/questions";
 import { ApprovalRefusedError } from "../src/approvals/types";
 import { GROUP_TURN_KIND } from "../src/channels/group";
 import { createDatabase } from "../src/db/client";
-import { channels, groupMessages, users, workItems } from "../src/db/schema";
+import {
+  channels,
+  groupMessages,
+  localThreads,
+  users,
+  workItems,
+} from "../src/db/schema";
 import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
@@ -21,8 +27,9 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
  * Escouade (#397) : les questions posées à une personne, ses réponses et les cartes de décision
  * restaient en file pour toujours. Les questions et les réponses finies depuis plus de sept jours
  * partent ; ce qui se lit encore reste : la question qui attend, la réponse arrêtée (que l'état des
- * tâches lit), la question dont une réponse est restée sous sa clé (ou, dans un groupe, son message
- * et son tour de groupe), et toute carte de décision (dont la chaîne se lit encore). Les dates sont posées par la base, qui est l'horloge de la purge.
+ * tâches lit), la question dont une réponse est restée sous sa clé (en file, dans le fil d'une
+ * conversation directe, ou dans un groupe son message et son tour), et toute carte de décision (dont
+ * la chaîne se lit encore). Les dates sont posées par la base, qui est l'horloge de la purge.
  */
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const queue = createWorkQueue(database);
@@ -64,6 +71,18 @@ async function poser(kind: string, nom: string, ligne: Ligne) {
   });
 }
 
+/** Le fil de la conversation où la question `nom` a été posée, tel que le serveur le garde. */
+async function fil(nom: string, messages: Record<string, unknown>[]) {
+  await database.insert(localThreads).values({
+    id: question(nom).threadId,
+    ownerId: qui,
+    agentId: `pq-bot-${suite}`,
+    messages,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+}
+
 /** Ce qui reste des lignes de ce fichier, `genre:nom`. */
 async function restent(): Promise<string[]> {
   const lignes = await database
@@ -88,6 +107,9 @@ afterAll(async () => {
         like(workItems.key, `pq-fil-carte-${suite}:%`),
       ),
     );
+  await database
+    .delete(localThreads)
+    .where(like(localThreads.id, `pq-fil-%-${suite}`));
   // Le message de groupe part avec eux.
   await database.delete(channels).where(eq(channels.id, canalDeGroupe));
   await database.delete(users).where(eq(users.id, qui));
@@ -164,6 +186,23 @@ describe("les questions et les réponses finies quittent la file", () => {
       text: "Mardi.",
       createdAt: ancien,
     });
+    // Reprise dans une conversation directe : sa réponse est partie de la file, mais le fil garde
+    // le message de la réponse, sous `person-response:<clé>`. Rouverte, la question recevrait une
+    // réponse que `turnMessages` prendrait pour ce message déjà là : elle reste.
+    await poser("person.question", "fil", finie);
+    await fil("fil", [
+      { id: "question-posee", role: "assistant", content: "Quelle date ?" },
+      {
+        id: `person-response:${cle("fil")}`,
+        role: "user",
+        content: "In response to your question: Quelle date ?\n\nMardi.",
+      },
+    ]);
+    // Le fil de la question écartée tient d'autres messages, pas celui d'une réponse : elle part.
+    await fil("seule", [
+      { id: "question-posee", role: "assistant", content: "Quelle date ?" },
+      { id: "autre-chose", role: "user", content: "Parlons d'autre chose." },
+    ]);
 
     const retirees = await purgeAnsweredQuestions(queue);
     expect(retirees.questions).toBeGreaterThanOrEqual(2);
@@ -181,6 +220,7 @@ describe("les questions et les réponses finies quittent la file", () => {
         "person.question:ouverte",
         "person.question:groupeTour",
         "person.question:groupeMessage",
+        "person.question:fil",
       ].sort(),
     );
   });

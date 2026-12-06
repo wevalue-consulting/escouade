@@ -1736,10 +1736,11 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
 - **File des personnes : les questions et les réponses finies purgées, la purge dès le démarrage**
   (#397).
   - **Les questions posées à une personne, et ses réponses, quittent la file sept jours après être
-    finies.** Rien ne les purgeait. Restent ce qui se lit encore : une question qui attend, une
+    finies.** Rien ne les purgeait. Reste ce qui se lit encore : une question qui attend, une
     réponse dont la reprise a échoué, et toute question dont la réponse est encore là (une réponse
-    en file, ou dans un groupe le message de la réponse), pour que sa clé ne se rouvre pas sur une
-    réponse perdue.
+    en file, ou le message de la réponse, dans le fil d'une conversation directe ou dans un
+    groupe). Rouverte, une telle question recevrait une réponse que la conversation prendrait pour
+    l'ancienne, et qui ne serait jamais reprise.
   - **Les cartes de décision ne sont pas purgées**, même finies : une relance qui se termine sur la
     réponse d'une carte en reprend la chaîne, sans limite de temps.
   - **La purge passe une minute après le démarrage**, puis toutes les heures. Elle ne passait
