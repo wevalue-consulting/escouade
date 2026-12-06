@@ -1945,7 +1945,8 @@ describe("what a brokered connection writes into the append-only trail", () => {
   /**
    * The cap every other quoted foreign string in `store.ts` is held to — `refreshTools`' two
    * `lastError` writes, the failed undo's `revokeAccount` reason, and `callTool`'s two `failure`
-   * fields all call `.slice(0, 400)`. Spelled once here so the assertion and the sentence agree.
+   * fields all keep 400 code units (the last two, and this row, cut between two characters since
+   * #381: `sentenceForTheTrail`). Spelled once here so the assertion and the sentence agree.
    */
   const CAP = 400;
 
@@ -2002,6 +2003,45 @@ describe("what a brokered connection writes into the append-only trail", () => {
     ).toBe(true);
     // And none longer than the four other places this file quotes somebody else's words.
     expect(shouts.filter((shout) => shout.length > CAP)).toEqual([]);
+  });
+
+  /*
+   * Escouade (revue de la PR 403, la coupe du point 3 de #381) : la phrase est coupée entre deux
+   * caractères, jamais dans l'un d'eux. `slice(0, 400)` laissait seule la première moitié d'un emoji
+   * à cheval sur la 400e unité, et Postgres refuse cette demi-paire dans le `payload` `jsonb`.
+   */
+  test("a vendor sentence is cut between two characters, never through one, and its row is written (#381)", async () => {
+    const marque = `Composio was not reachable (${randomUUID()}): `;
+    // Une demi-paire isolée dans la phrase, puis un emoji aux unités 399 et 400.
+    const sentence = `${marque}\uD800${"e".repeat(399 - marque.length - 1)}👍 and the rest of the body`;
+    expect(sentence.charCodeAt(399)).toBe(0xd83d);
+    expect(sentence.slice(0, CAP).isWellFormed()).toBe(false);
+    useAnsweringClient({
+      execute: async () => {
+        throw new Error(sentence);
+      },
+    });
+
+    expect(
+      await store.connectBrokeredWithFields({
+        toolkit: APP.key.slug,
+        account: PERSON_ACCOUNT,
+        by: person,
+        values: { generic_api_key: "never-sent-anywhere" },
+      }),
+    ).toEqual({ connected: true, verified: false, probe: null });
+
+    const kept = (
+      await filedUnder("mcp.connection_verified", APP.key.slug)
+    ).flatMap((payload) =>
+      typeof payload.unreachable === "string" &&
+      payload.unreachable.startsWith(marque)
+        ? [payload.unreachable]
+        : [],
+    );
+    // 399 unités : l'emoji part entier, la demi-paire isolée devient U+FFFD.
+    expect(kept).toEqual([sentence.slice(0, 399).replace("\uD800", "\uFFFD")]);
+    expect(kept[0]?.isWellFormed()).toBe(true);
   });
 
   test("the two writers of a brokered mcp.account_connected row agree on the keys it carries", async () => {

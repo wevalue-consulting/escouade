@@ -455,17 +455,21 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   - **Une panne du réseau suit la même règle** (#381, point 7). Quand Microsoft 365, Google Drive,
     Docs ou Fichiers (son API comme son stockage objet) ne répondent pas, le message dit `… could
     not be reached`, suivi de ce qu'en dit le runtime : connexion refusée ou coupée, nom
-    introuvable, certificat refusé. Ce texte de Bun arrivait tel quel au modèle, à l'écran et au
-    registre. Il passe désormais par `messageDuReseau` (`server/src/plugins/markdown-link.ts`) :
-    mis sur une ligne, sans caractère invisible (`surUneLigne`), coupé à 300 caractères sans casser
-    un caractère, puis échappé (`markdownText`). S'il porte une adresse, lue comme dans le détail
+    introuvable, certificat refusé. Quand le téléchargement d'un fichier lève, depuis l'adresse
+    pré-signée de SharePoint (`read_file` de Microsoft 365) ou depuis la route du fichier chez
+    Fichiers, il dit `The file could not be downloaded`, suivi de même (revue de la PR 403). Ce
+    texte de Bun arrivait tel quel au modèle, à l'écran et au registre. Il passe désormais par
+    `messageDuReseau` (`server/src/plugins/markdown-link.ts`) : mis sur une ligne, sans caractère
+    invisible (`surUneLigne`), coupé à 300 caractères sans casser un caractère, puis échappé
+    (`markdownText`). S'il porte une adresse, lue comme dans le détail
     d'une erreur de Docs (deux barres suivies d'un hôte, schéma, `www.`, même coupés par un
     invisible ou une fin de ligne), il n'est pas recopié : le message s'arrête à `could not be
-    reached.` L'adresse pré-signée d'un dépôt dans Fichiers porte sa signature. Un nom d'hôte seul
+    reached.` ou `could not be downloaded.` L'adresse pré-signée d'un dépôt dans Fichiers porte sa
+    signature, celle d'un téléchargement de SharePoint son `tempauth`. Un nom d'hôte seul
     (`getaddrinfo ENOTFOUND <hôte>`) n'est pas une adresse au sens de cette règle : il reste, et
     dit d'où vient la panne. Les messages mesurés sur Bun 1.4.3 (connexion refusée ou coupée, nom
     introuvable, certificat auto-signé) ne portaient aucune adresse ; un test par connecteur
-    vérifie la règle sur des messages construits pour la piéger.
+    vérifie la règle sur des messages construits pour la piéger, et un par téléchargement.
   - **Les adresses nues ne sont plus des liens dans le résultat d'un outil** (#367, point 1).
     L'interface lit le Markdown étendu (GFM, Streamdown), qui fait un lien d'une adresse
     `https://…`, `www.…` ou d'un courriel écrits en clair, dans un nom comme dans un corps de
@@ -521,9 +525,12 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
     invitation : Graph l'écrit en texte brut, et Outlook l'envoie aux invités dès sa création. Le
     sujet, le lieu et le texte d'une invitation (`create_event`) perdent donc les mêmes barres
     obliques, avant la carte, par la même règle (`sansEchappementMarkdown`). Le titre d'un document
-    Docs aussi : c'est du texte que Docs montre tel quel. La carte montre l'invitation et le titre
-    tels qu'ils s'écriront (vérifié par un test qui compare la carte et ce que reçoit Graph ou
-    Docs).
+    Docs aussi : c'est du texte que Docs montre tel quel. Il est ensuite montré tel que Docs
+    l'écrira (`documentTitle`, revue de la PR 403) : une barre `/` ou `\` y devient un tiret
+    (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`), et les blancs sont resserrés. La carte
+    montre donc l'invitation telle que Graph la reçoit, et le titre tel que Docs l'écrit, au `.md`
+    près quand le document a un contenu (vérifié par des tests qui comparent la carte et ce que
+    reçoivent Graph et Docs).
 
     Un envoi (`send_mail`) n'en retire aucune : il part tel que le modèle l'a écrit et que la carte
     le montre. Le contenu d'un document Docs non plus : c'est du Markdown, où `\[` se lit `[`.

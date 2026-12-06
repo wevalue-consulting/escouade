@@ -1385,10 +1385,10 @@ export async function callTool(
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
       } catch (error) {
+        // Escouade (#381, point 7, revue de la PR 403) : le message du runtime, sur une ligne,
+        // borné, échappé, sans adresse (`reseauDit`). L'adresse pré-signée porte son `tempauth`.
         return {
-          ...failure(
-            `The file could not be downloaded: ${error instanceof Error ? error.message : String(error)}`,
-          ),
+          ...failure(`The file could not be downloaded${reseauDit(error)}`),
           identifiers,
         };
       }

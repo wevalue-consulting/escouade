@@ -419,8 +419,9 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   pas : un message vous renvoie à Escouade, où vous décidez. Créé avec un contenu, son titre finit par
   `.md` : vous pouvez le renommer dans Docs. Un titre qu'il reprend d'un autre document s'écrit
   sans les barres obliques qu'il lit devant certains signes (`Compte rendu [EXT] R&D`), et perd les
-  mêmes qu'un brouillon (voir Microsoft 365, plus bas ; #381). La carte le montre tel qu'il
-  s'écrira. Le contenu, écrit en Markdown, garde les siennes.
+  mêmes qu'un brouillon (voir Microsoft 365, plus bas ; #381). Une barre `/` ou `\` y devient un
+  tiret (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`). La carte montre le titre tel
+  qu'il s'écrira, sans le `.md`. Le contenu, écrit en Markdown, garde ses barres obliques.
 - **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document.
 
 Exemple : « Lis la note de cadrage du projet Pivot et rédige le compte rendu de la réunion d'hier dans

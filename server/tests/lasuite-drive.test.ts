@@ -29,6 +29,7 @@ import {
   MESSAGE_PIEGE,
   MESSAGE_PIEGE_LU,
   MESSAGES_A_ADRESSE,
+  piegeAvecAdresse,
 } from "./support/erreurs-reseau";
 import { startFakeLaSuiteDrive } from "./support/fake-lasuite-drive";
 import {
@@ -1363,6 +1364,63 @@ describe("Fichiers injoignable : le message du runtime (#381, point 7)", () => {
     for (const message of MESSAGES_A_ADRESSE)
       expect((await injoignable(message)).text).toBe(
         "Drive could not be reached.",
+      );
+  });
+});
+
+/*
+ * Escouade (#381, point 7, revue de la PR 403) : la route du fichier chez Fichiers lève au moment
+ * de lire son contenu. Son message suit la même règle ; une adresse de contenu peut porter un jeton.
+ */
+describe("la lecture d'un fichier de Fichiers injoignable : le message du runtime (#381, point 7)", () => {
+  const JETON = "JETON-DE-LECTURE";
+  /** Seule la lecture du contenu (`/media/…`) lève : la liste et les métadonnées répondent. */
+  const lire = async (message: string) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const adresse = new URL(input instanceof Request ? input.url : input);
+      if (adresse.pathname.startsWith("/media/")) throw erreurDeFetch(message);
+      return real(input, init);
+    }) as unknown as typeof fetch;
+    try {
+      return await callTool(
+        alice(),
+        "read_file",
+        { fileId: ALICE_NOTE },
+        ENVIRONMENT,
+      );
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  test("sur une ligne, borné entre deux caractères, son Markdown échappé, et rien s'il porte une adresse, celle à jeton comprise", async () => {
+    const coupe = await lire(CONNEXION_COUPEE);
+    expect(coupe).toMatchObject({ isError: true });
+    expect(coupe.text).toBe(
+      `The file could not be downloaded from Drive: ${CONNEXION_COUPEE_LUE}`,
+    );
+    // Le message piégé : étiquettes, CRLF, NEL, titre, lien, image, HTML, entité, plus de 300 unités.
+    const piege = await lire(MESSAGE_PIEGE);
+    expect(piege.text).toBe(
+      `The file could not be downloaded from Drive: ${MESSAGE_PIEGE_LU}`,
+    );
+    expect(piege.text.isWellFormed()).toBe(true);
+    expect(piege.text).not.toContain("\n");
+    // Le même, suivi d'une adresse de contenu et de son jeton : rien n'est recopié.
+    const aJeton = await lire(
+      piegeAvecAdresse(
+        `https://fichiers.exemple.test/media/item/${ALICE_NOTE}/note-cadrage.md?sig=${JETON}`,
+      ),
+    );
+    expect(aJeton.text).toBe("The file could not be downloaded from Drive.");
+    expect(aJeton.identifiers).toEqual({ fileId: ALICE_NOTE });
+    for (const message of MESSAGES_A_ADRESSE)
+      expect((await lire(message)).text).toBe(
+        "The file could not be downloaded from Drive.",
       );
   });
 });

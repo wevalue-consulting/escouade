@@ -16,7 +16,6 @@ import {
   currentApprovalContext,
 } from "../../approvals/types";
 import { type AuditInitiator, recordAuditEvent } from "../../audit";
-import { cutAtCodeUnits } from "../../channels/text";
 import { evaluateActionPolicy } from "../../computer/policy";
 import { withoutStatement } from "../../db/query-failure";
 import {
@@ -52,6 +51,7 @@ import {
   type PluginKind,
   PluginRefusedError,
   reachedAsFor,
+  sentenceForTheTrail,
   UNATTRIBUTED_ACTOR,
   withoutEmptyOptionals,
 } from "./model";
@@ -61,28 +61,6 @@ import {
  * repris pour l'appel lui-même. Un jeton d'accès de Keycloak vit cinq minutes par défaut.
  */
 const EARLY_TOKEN_MAX_AGE_MS = 60_000;
-
-/** Combien d'unités UTF-16 de la phrase d'un échec la ligne `mcp.call_failed` garde au plus. */
-const MAX_FAILURE_CHARS = 400;
-
-/**
- * Escouade (#381, point 3) : la phrase d'un échec telle que la ligne `mcp.call_failed` la garde,
- * bien formée et coupée sans casser un caractère.
- *
- * `slice(0, 400)` coupait en unités UTF-16 : un emoji à cheval sur la 400e laissait sa première
- * moitié seule. `JSON.stringify` l'écrit `\ud83d`, et Postgres refuse cette demi-paire dans une
- * colonne `jsonb` (« invalid input syntax for type json », mesuré sur `audit_events`). L'écriture
- * de la ligne échouait donc, dans le `try` de l'appel : le `catch` écrivait à sa place une ligne qui
- * disait la plainte de la base, l'appel levait, le modèle lisait que l'outil n'avait pas pu être
- * appelé, et la phrase du fournisseur était perdue. Sur le chemin d'une levée, l'écriture ratée
- * remplaçait l'erreur du fournisseur, et aucune ligne ne restait. Une demi-paire déjà présente
- * dans la phrase (une réponse JSON d'un serveur MCP peut en porter une, `\ud800`) faisait de même :
- * elle devient U+FFFD (`toWellFormed`), puis la coupe s'arrête avant un caractère qu'elle couperait
- * (`cutAtCodeUnits`).
- */
-function failureForTheTrail(text: string): string {
-  return cutAtCodeUnits(text.toWellFormed(), MAX_FAILURE_CHARS);
-}
 
 /** Deciding whether a Bot may call a tool, and calling it. */
 export function callMethods(context: StoreContext) {
@@ -706,7 +684,7 @@ export function callMethods(context: StoreContext) {
              * an operator and exported. A dump in the row that records a failed call is the same
              * disclosure the tool-list replace was fixed for, in the trail rather than on a page.
              */
-            failure: failureForTheTrail(
+            failure: sentenceForTheTrail(
               error instanceof Error ? withoutStatement(error) : String(error),
             ),
           },
@@ -1098,7 +1076,7 @@ export function callMethods(context: StoreContext) {
             ...(result.isError
               ? {
                   failure:
-                    failureForTheTrail(result.text) ||
+                    sentenceForTheTrail(result.text) ||
                     "the tool reported an error",
                 }
               : {}),

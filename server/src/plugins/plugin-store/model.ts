@@ -15,6 +15,7 @@ import type {
 import type { Database } from "../../db/client";
 import { isQueryFailure, withoutStatement } from "../../db/query-failure";
 import { pendingAuthorizations } from "../../db/schema";
+import { cutAtCodeUnits } from "../../channels/text";
 import type { CheckPrivateShare } from "../../proactive/private-share";
 import {
   BROKERED_PROFILE,
@@ -998,6 +999,30 @@ export const reachedAsFor = (access: ServerAccess, actorId: string): string =>
   access.reachedAs === "person"
     ? actorId || UNATTRIBUTED_ACTOR
     : DEPLOYMENT_ACTOR;
+
+/** Combien d'unités UTF-16 d'une phrase d'un tiers une ligne du registre garde au plus. */
+export const MAX_TRAIL_SENTENCE_CHARS = 400;
+
+/**
+ * Escouade (#381, point 3) : une phrase d'un tiers telle qu'une ligne du registre la garde, bien
+ * formée et coupée sans casser un caractère. Sert à la phrase d'un échec (`failure` de
+ * `mcp.call_failed`, `calls.ts`) et, depuis la revue de la PR 403, à celle d'une vérification qui
+ * n'a pas abouti (`unreachable` de `mcp.connection_verified`, `connections.ts`).
+ *
+ * `slice(0, 400)` coupait en unités UTF-16 : un emoji à cheval sur la 400e laissait sa première
+ * moitié seule. `JSON.stringify` l'écrit `\ud83d`, et Postgres refuse cette demi-paire dans une
+ * colonne `jsonb` (« invalid input syntax for type json », mesuré sur `audit_events`). L'écriture
+ * de la ligne échouait donc. Pour un appel, dans le `try` : le `catch` écrivait à sa place une ligne
+ * qui disait la plainte de la base, l'appel levait, le modèle lisait que l'outil n'avait pas pu
+ * être appelé, et la phrase du fournisseur était perdue ; sur le chemin d'une levée, l'écriture
+ * ratée remplaçait l'erreur du fournisseur, et aucune ligne ne restait. Une demi-paire déjà
+ * présente dans la phrase (une réponse JSON d'un serveur MCP peut en porter une, `\ud800`) faisait
+ * de même : elle devient U+FFFD (`toWellFormed`), puis la coupe s'arrête avant un caractère qu'elle
+ * couperait (`cutAtCodeUnits`).
+ */
+export function sentenceForTheTrail(text: string): string {
+  return cutAtCodeUnits(text.toWellFormed(), MAX_TRAIL_SENTENCE_CHARS);
+}
 
 /**
  * Where this server actually is, when the stored row and the catalogue disagree.

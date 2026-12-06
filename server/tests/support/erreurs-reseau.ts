@@ -74,6 +74,14 @@ export const MESSAGES_A_ADRESSE: readonly string[] = [
   `Unable to connect to w‍ww.${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
 ];
 
+/**
+ * Le message piégé, suivi d'une adresse de téléchargement qui porte son jeton (revue de la PR 403) :
+ * l'adresse vient après la 300e unité, que la coupe aurait laissée dehors. Rien n'est recopié.
+ */
+export function piegeAvecAdresse(adresse: string): string {
+  return `${MESSAGE_PIEGE} ${adresse}`;
+}
+
 /** Ce qu'aucun message ne doit contenir d'une adresse : son chemin, sa requête, sa signature. */
 export const MORCEAUX_D_ADRESSE_RESEAU = [
   "//",

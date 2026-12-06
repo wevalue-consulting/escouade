@@ -915,11 +915,13 @@ export async function callTool(
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (error) {
+      // Escouade (#381, point 7, revue de la PR 403) : sur une ligne, borné, échappé, sans adresse
+      // (`reseauDit`), comme le dépôt au stockage objet.
       return {
         ...failure(
           error instanceof Error && error.name === "TimeoutError"
             ? "Drive did not send the file in time."
-            : `The file could not be downloaded from Drive: ${error instanceof Error ? error.message : String(error)}`,
+            : `The file could not be downloaded from Drive${reseauDit(error)}`,
         ),
         identifiers,
       };

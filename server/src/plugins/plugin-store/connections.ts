@@ -55,6 +55,7 @@ import {
   type PendingAuthorization,
   PluginRefusedError,
   pendingAuthorizationFromRow,
+  sentenceForTheTrail,
 } from "./model";
 
 /** OAuth clients and a person's connections, including every brokered (Composio) connection flow. */
@@ -3010,6 +3011,12 @@ export function connectionMethods(context: StoreContext) {
        * overwritten by the next refresh, and this is not. Whatever lands here cannot be cleaned up
        * afterwards, which makes the one uncapped write in the file the one that could least afford
        * to be.
+       *
+       * Escouade (revue de la PR 403, la coupe du point 3 de #381) : coupée entre deux caractères,
+       * jamais dans l'un d'eux (`sentenceForTheTrail`). `slice(0, 400)` laissait la moitié d'un
+       * emoji à cheval sur la 400e unité, que Postgres refuse en `jsonb` : la ligne ne s'écrivait
+       * pas, et `connectBrokeredWithFields` levait (« invalid input syntax for type json »,
+       * mesuré).
        */
       await recordAuditEvent(auditStore, {
         eventType: "mcp.connection_verified",
@@ -3021,7 +3028,7 @@ export function connectionMethods(context: StoreContext) {
           action: probe,
           verified,
           ...(probed.outcome === "unreachable"
-            ? { unreachable: probed.sentence.slice(0, 400) }
+            ? { unreachable: sentenceForTheTrail(probed.sentence) }
             : {}),
         },
       });

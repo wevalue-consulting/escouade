@@ -1693,15 +1693,18 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **La phrase d'un échec d'outil s'écrit au registre, coupée entre deux caractères.** Coupée à
     400 unités UTF-16, elle pouvait finir par une demi-paire, que Postgres refuse en `jsonb` : la
     ligne `mcp.call_failed` ne s'écrivait pas, le modèle lisait que l'outil n'avait pas pu être
-    appelé, et la phrase du fournisseur était perdue.
+    appelé, et la phrase du fournisseur était perdue. La phrase d'une vérification de connexion qui
+    n'aboutit pas (`unreachable` de `mcp.connection_verified`) est coupée de même.
   - **La requête envoyée à SearXNG et le nom d'un fichier déposé dans Fichiers perdent aussi les
     ignorables par défaut**, sélecteurs de variante compris : tous deux sortent vers un tiers.
   - **Une panne du réseau suit la règle des détails d'erreur** (Microsoft 365, Google Drive, Docs,
-    Fichiers et son stockage objet) : le message de Bun est mis sur une ligne, coupé à 300
-    caractères sans casser un caractère, échappé, et n'est pas recopié s'il porte une adresse.
+    Fichiers et son stockage objet, et le téléchargement d'un fichier de SharePoint ou de
+    Fichiers) : le message de Bun est mis sur une ligne, coupé à 300 caractères sans casser un
+    caractère, échappé, et n'est pas recopié s'il porte une adresse.
   - **Une invitation et le titre d'un document Docs perdent, avant la carte, les barres obliques**
     que le modèle a recopiées d'un champ échappé, comme un brouillon (sujet, lieu et texte d'une
-    invitation ; titre d'un document, pas son contenu Markdown).
+    invitation ; titre d'un document, pas son contenu Markdown). La carte montre le titre tel que
+    Docs l'écrit : `Compte rendu 2026/12` s'y lit `Compte rendu 2026-12`.
   - **Guide du RSSI** : les ignorables par défaut ne sont pas « la plupart » des caractères de
     format (138 sur 4 174, Unicode 17.0), le texte d'un PDF était nettoyé avant #359, et une ligne
     coupée est recollée.

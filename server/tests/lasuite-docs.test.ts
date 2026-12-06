@@ -336,14 +336,70 @@ describe("créer, au nom de la personne", () => {
       title: "Compte rendu [EXT] R&D.md",
       content: args.content,
     });
-    // Un titre `\\` lu par paire reste tel quel sur la carte.
+    // Une paire `\\` n'est pas un échappement : elle reste, et Docs en fait deux tirets. La carte
+    // le montre déjà (revue de la PR 403).
     const paire = await readBeforeApproval(
       "create_document",
       { title: "Partage \\\\serveur" },
       async () => alice(),
       ENVIRONMENT,
     );
-    expect(paire).toEqual({ args: { title: "Partage \\\\serveur" } });
+    expect(paire).toEqual({ args: { title: "Partage --serveur" } });
+  });
+
+  /*
+   * Revue de la PR 403 : la carte montre le titre exactement tel que Docs l'écrira, après
+   * `documentTitle` (une barre devient un tiret, les blancs sont resserrés), au `.md` près quand il
+   * y a un contenu.
+   */
+  test("POINT 8 (#381) : la carte montre le titre que Docs écrit (`Compte rendu 2026/12`)", async () => {
+    const title = "  Compte rendu\t2026/12  ";
+    const carte = await readBeforeApproval(
+      "create_document",
+      { title, content: "- Go" },
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    expect(carte).toEqual({
+      args: { title: "Compte rendu 2026-12", content: "- Go" },
+    });
+    const montre = carte && "args" in carte ? carte.args : { title };
+    // Avec un contenu : le titre écrit est celui de la carte, suivi de `.md`.
+    expect(
+      (await callTool(alice(), "create_document", montre, ENVIRONMENT)).isError,
+    ).toBe(false);
+    expect(fake.created.at(-1)?.title).toBe("Compte rendu 2026-12.md");
+    // Sans contenu : le titre écrit est exactement celui de la carte.
+    const vide = await readBeforeApproval(
+      "create_document",
+      { title },
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    const montreVide = vide && "args" in vide ? vide.args : { title };
+    expect(montreVide).toEqual({ title: "Compte rendu 2026-12" });
+    expect(
+      (await callTool(alice(), "create_document", montreVide, ENVIRONMENT))
+        .isError,
+    ).toBe(false);
+    expect(fake.created.at(-1)?.title).toBe("Compte rendu 2026-12");
+    // Un titre que Docs refuserait (trop long) reste tel quel sur la carte, et l'appel le refuse.
+    const long = "Compte rendu/".repeat(100);
+    const carteLongue = await readBeforeApproval(
+      "create_document",
+      { title: long },
+      async () => alice(),
+      ENVIRONMENT,
+    );
+    expect(carteLongue).toEqual({ args: { title: long } });
+    const refuse = await callTool(
+      alice(),
+      "create_document",
+      { title: long },
+      ENVIRONMENT,
+    );
+    expect(refuse.isError).toBe(true);
+    expect(refuse.text).toContain("needs a title");
   });
 
   test("sans contenu : un document vide, avec son titre tel quel", async () => {

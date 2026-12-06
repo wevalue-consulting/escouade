@@ -638,12 +638,18 @@ export async function readBeforeApproval(
   for (const key of CREATE_KEYS) if (key in args) shown[key] = args[key];
   /*
    * Escouade (#381, point 8) : le titre, du texte brut que Docs affiche tel quel, sans les barres
-   * obliques que le modèle a recopiées d'un champ échappé (`Compte rendu \[EXT\]`), avant la carte :
-   * la personne valide le titre qui s'écrira. Le contenu, lui, est du Markdown, où `\[` se lit `[` :
-   * il ne change pas.
+   * obliques que le modèle a recopiées d'un champ échappé (`Compte rendu \[EXT\]`), avant la carte.
+   * Puis tel que Docs l'écrira (`documentTitle`, revue de la PR 403) : une barre devient un tiret
+   * (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`), les blancs sont resserrés. La carte
+   * montre donc le titre écrit, au `.md` près quand il y a un contenu (`markdownFileName`).
+   * `documentTitle` est idempotente : `callTool`, qui la repasse, écrit ce titre-là. Un titre
+   * qu'elle refuse (vide, trop long) reste tel quel, et `callTool` le refuse. Le contenu, lui, est
+   * du Markdown, où `\[` se lit `[` : il ne change pas.
    */
-  if (typeof shown.title === "string")
-    shown.title = sansEchappementMarkdown(shown.title);
+  if (typeof shown.title === "string") {
+    const ecrit = documentTitle(sansEchappementMarkdown(shown.title));
+    if (ecrit !== null) shown.title = ecrit;
+  }
   if (
     args.parentId === undefined ||
     args.parentId === null ||
