@@ -891,10 +891,19 @@ avant de passer en `enforce`. L'écran `/admin/what-if` simule la décision pour
 
 Chaque poste filtre ses connexions sortantes par un proxy local qui applique la politique réseau
 réglée dans **Admin → Computers → Network** : `allow_all`, `defaults_plus_allowlist`,
-`allowlist_only` ou `deny_all`. Tant qu'aucune politique n'est reçue, tout est refusé. Les adresses de
-métadonnées et de lien local sont refusées dans tous les modes.
+`allowlist_only` ou `deny_all`. Les adresses de métadonnées et de lien local sont refusées dans tous
+les modes.
 
-Escouade (#112) : pour un collègue IA, `allow_all` (et l'absence de politique) n'admet que l'internet
+Escouade (#176) : sans politique d'organisation ni de groupe en base, la politique est
+`allowlist_only` sans règle : l'ordinateur d'un collègue IA ne joint aucun site tant qu'un
+administrateur n'en ajoute pas. Le poste refuse aussi toute connexion avant d'avoir reçu sa politique
+du serveur. La politique est en base (table `network_policies`) et se règle à l'écran : aucune
+variable ni le paquet de déploiement ne la posent. Une installation déjà en service sans politique en
+base passe, à la mise à jour, à « rien n'est joignable » : son administrateur pose, avant la version,
+sa liste, ou « Autoriser tout accès au réseau » pour garder l'accès d'avant (voir
+[le guide de l'administrateur](guide/administrateurs.md#politique-réseau-des-ordinateurs)).
+
+Escouade (#112) : pour un collègue IA, `allow_all` n'admet que l'internet
 public, les plages du navigateur de la personne dans le nuage. Le filtre résout chaque nom, refuse un
 nom dont une seule adresse est privée ou réservée, et se connecte à l'adresse qu'il a vérifiée.
 `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS=true` (développement local) garde tout ouvert ; pendant un

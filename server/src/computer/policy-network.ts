@@ -41,10 +41,27 @@ export {
 };
 
 /**
- * No organization row at all: the computer is left as it was, which is "allow all". Escouade (#112) : pour
- * un collègue IA, « tout autoriser » est l'internet public (`botEgressPolicy`, browser/egress.ts).
+ * Escouade (#176) : sans politique d'organisation ni de groupe en base, l'ordinateur d'un collègue IA
+ * ne joint aucun site. Liste d'autorisation vide : il ne joint que ce qu'un administrateur ajoute dans
+ * Administration > Ordinateurs > Réseau. « Tout autoriser » reste un choix de l'administrateur, que
+ * `botEgressPolicy` (browser/egress.ts, #112) réduit à l'internet public.
+ *
+ * Avant #176, c'était `allow_all` : une installation sans ligne dans `network_policies` laissait ses
+ * collègues IA joindre tout l'internet public sans que personne l'ait décidé.
  */
-export const NO_NETWORK_POLICY: EgressPolicy = { mode: "allow_all", rules: [] };
+export const NO_NETWORK_POLICY: EgressPolicy = {
+  mode: "allowlist_only",
+  rules: [],
+};
+
+/**
+ * Escouade (#176) : le refus dit à la personne quand une navigation est refusée faute d'être sur la
+ * liste, sans politique en base. Le même texte sert au refus du serveur (admin/controls.ts) et à
+ * « Ce qui se passerait » (what-if-check.ts).
+ */
+export function notOnDeploymentAllowlist(host: string): string {
+  return `${host} n'est pas sur la liste des sites autorisés de ce déploiement. Un administrateur peut l'ajouter dans Administration > Ordinateurs > Réseau.`;
+}
 
 export function effectiveNetworkPolicy(
   rows: readonly NetworkPolicyRow[],

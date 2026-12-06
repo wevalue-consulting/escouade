@@ -182,6 +182,20 @@ export async function seedWhatIf(database: Database): Promise<void> {
     },
     ADMIN.id,
   );
+  /*
+   * Escouade (#176) : sans politique d'organisation, aucun site n'est joignable. Les collègues IA des
+   * autres ouvrent LinkedIn, pour que leur frontière, pas le réseau, décide d'une navigation.
+   */
+  await enterprise.setNetworkPolicy(
+    {
+      scopeKind: "organization",
+      scopeId: "",
+      mode: "allowlist_only",
+      rules: [{ type: "domain", value: "linkedin.com" }],
+      locked: false,
+    },
+    ADMIN.id,
+  );
 
   const approvals = createApprovalStore(database);
   await approvals.policy?.createTeamRule(ADMIN.id, LIST_EMAILS_ASKS);
@@ -195,9 +209,12 @@ export async function clearWhatIf(database: Database): Promise<void> {
   await database
     .delete(networkPolicies)
     .where(
-      and(
-        eq(networkPolicies.scopeKind, "group"),
-        eq(networkPolicies.scopeId, "whatif-sales"),
+      or(
+        and(
+          eq(networkPolicies.scopeKind, "group"),
+          eq(networkPolicies.scopeId, "whatif-sales"),
+        ),
+        eq(networkPolicies.scopeKind, "organization"),
       ),
     );
   await database

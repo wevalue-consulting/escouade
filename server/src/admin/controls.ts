@@ -40,6 +40,7 @@ import {
   type EgressPolicy,
   effectiveNetworkPolicy,
   egressDecision,
+  notOnDeploymentAllowlist,
   pushEgressPolicies,
 } from "../computer/policy-network";
 import type { ComputerProvider } from "../computer/provider";
@@ -349,11 +350,23 @@ export function* enterpriseChecks(
         decision && !decision.allowed
           ? refusal(
               `network:${policy.from}`,
-              `${decision.reason} An admin can add it.`,
+              policy.from === "none" &&
+                refusedOnlyByTheList(destination.host, destination.port)
+                ? notOnDeploymentAllowlist(destination.host)
+                : `${decision.reason} An admin can add it.`,
             )
           : null,
     };
   }
+}
+
+/**
+ * Escouade (#176) : vrai quand seule la liste refuse ce site, et qu'un administrateur peut donc
+ * l'ajouter. Une adresse de métadonnées du nuage est refusée sous toute politique : son refus garde
+ * sa raison, et ne renvoie pas vers un écran qui ne l'ouvrirait pas.
+ */
+export function refusedOnlyByTheList(host: string, port: number): boolean {
+  return egressDecision({ mode: "allow_all", rules: [] }, host, port).allowed;
 }
 
 /**

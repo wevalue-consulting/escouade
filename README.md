@@ -40,7 +40,8 @@ l'ensemble du code serveur sous licence MIT, et lui ajoute ce qu'exige un déplo
 </picture>
 
 Tout s'exécute dans l'infrastructure de l'administration, à l'exception de deux services de l'État :
-Albert pour les modèles et ProConnect pour la connexion.
+Albert pour les modèles et ProConnect pour la connexion, et les sites qu'un administrateur ouvre aux
+collègues IA.
 
 ## État d'avancement
 

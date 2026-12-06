@@ -50,6 +50,7 @@ import {
   type EnterpriseCheck,
   type EnterpriseSnapshot,
   enterpriseChecks,
+  refusedOnlyByTheList,
 } from "./admin/controls";
 import {
   closedKind,
@@ -71,6 +72,7 @@ import {
   type PolicyContext,
   type PolicyDecision,
 } from "./computer/policy";
+import { notOnDeploymentAllowlist } from "./computer/policy-network";
 import { appCallPolicyContext } from "./plugins/plugin-store/call-policy";
 import type { PluginDecision } from "./plugins/plugin-store/model";
 
@@ -308,7 +310,10 @@ function enterpriseLayers(
     } else if (check.control === "capability") {
       capabilities.push(check);
     } else if (check.control === "network") {
-      // "none" is no allowlist at all, which lets everything through: `NO_NETWORK_POLICY`.
+      /*
+       * "none" is no policy in the database: an empty allowlist since #176 (`NO_NETWORK_POLICY`), so
+       * every site is refused, with the sentence the server's own refusal says.
+       */
       const where =
         check.policy.from === "organization"
           ? "the network allowlist for everybody"
@@ -332,7 +337,10 @@ function enterpriseLayers(
             !where
               ? check.decision.allowed
                 ? `No network allowlist applies here, so ${check.host} can be opened.`
-                : `${check.host} can't be opened. ${check.decision.reason}`
+                : check.policy.from === "none" &&
+                    refusedOnlyByTheList(check.host, check.port)
+                  ? notOnDeploymentAllowlist(check.host)
+                  : `${check.host} can't be opened. ${check.decision.reason}`
               : check.decision.allowed
                 ? `${check.host} is allowed by ${where}.`
                 : `${check.host} isn't allowed by ${where}.`,

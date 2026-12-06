@@ -115,7 +115,9 @@ européen, qui ne profile pas ses utilisateurs et répond en partie depuis son p
 Startpage, néerlandais, ne ferait que relayer la requête à Google.
 
 La barre du navigateur d'un collègue IA, quand une personne en prend la main, cherche toujours sur
-Qwant : SearXNG n'est servi qu'à la barre de la personne. Un collègue IA cherche par l'outil
+Qwant, qu'il ne joint que si la politique réseau de son poste l'admet : sous la politique par défaut,
+une liste vide (#176), cette recherche est refusée tant que `qwant.com` n'est pas sur la liste.
+SearXNG n'est servi qu'à la barre de la personne. Un collègue IA cherche par l'outil
 `web_search`, pas en ouvrant SearXNG dans son navigateur. Quand `SEARXNG_URL` est posée, deux
 contrôles le lui refusent, sur tout port et quelle que soit sa politique réseau :
 
@@ -144,7 +146,7 @@ une règle de domaine de sa politique réseau le couvre, sur ce port. Une règle
 n'ouvre aucun nom interne à ce contrôle ; le filtre du poste, lui, admet tout autre nom qui se résout
 dans la plage (`*.nip.io`, un nom d'intranet), sauf vers SearXNG.
 
-**Les adresses privées, sous « tout autoriser ».** Sous la politique par défaut (#112), le filtre du
+**Les adresses privées, sous « tout autoriser ».** Quand un administrateur la choisit (#112), le filtre du
 poste d'un collègue IA n'admet que l'internet public, les mêmes plages que le navigateur de la personne
 dans le nuage. Il résout chaque nom, refuse un nom dont une seule adresse est privée ou réservée
 (réseau privé, boucle locale, lien local, espace partagé `100.64.0.0/10`, plages de documentation et
