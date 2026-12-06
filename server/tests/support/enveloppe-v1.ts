@@ -33,3 +33,40 @@ export async function legacyEnvelope(
     ciphertext: Buffer.from(ciphertext).toString("base64"),
   });
 }
+
+/**
+ * Escouade (#357) : la lecture de la version précédente, `decryptSecret` et `parseEnvelope` de
+ * `main` avant #357 (33936f8c), recopiés de même. Ce qu'elle ouvre, une image d'avant cette version
+ * l'ouvre aussi : c'est la preuve qu'on peut y revenir sans restaurer de sauvegarde.
+ */
+export async function legacyOpen(
+  encodedKey: string,
+  value: string,
+): Promise<string> {
+  let envelope: { version?: unknown; iv?: unknown; ciphertext?: unknown };
+  try {
+    envelope = JSON.parse(value);
+    if (
+      envelope.version !== 1 ||
+      typeof envelope.iv !== "string" ||
+      typeof envelope.ciphertext !== "string"
+    ) {
+      throw new Error("invalid envelope");
+    }
+  } catch {
+    throw new Error("Credential envelope is invalid");
+  }
+  const key = await crypto.subtle.importKey(
+    "raw",
+    Buffer.from(encodedKey, "base64"),
+    { name: "AES-GCM" },
+    false,
+    ["encrypt", "decrypt"],
+  );
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: Buffer.from(envelope.iv as string, "base64") },
+    key,
+    Buffer.from(envelope.ciphertext as string, "base64"),
+  );
+  return new TextDecoder().decode(plaintext);
+}

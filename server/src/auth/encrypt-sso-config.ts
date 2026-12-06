@@ -35,16 +35,17 @@
  * clair : le verrou que pose chaque connexion suffit. Sans migration. Une enveloppe écrasée qui n'a
  * pas cette forme est illisible (voir `openValue`).
  *
- * Escouade (#357) : chaque configuration est chiffrée pour sa place, la ligne de son fournisseur
- * (`providerId`) et sa colonne (`ssoConfigPlace`). Une enveloppe recopiée dans la ligne d'un autre
+ * Escouade (#357) : chaque configuration a sa place, la ligne de son fournisseur (`providerId`) et
+ * sa colonne (`ssoConfigPlace`). Une enveloppe de version 2 recopiée dans la ligne d'un autre
  * fournisseur, dans l'autre colonne, ou venue d'une autre table du même `KEY_ENCRYPTION_KEY` (un
  * jeton du coffre, par exemple) ne se déchiffre plus : la configuration est illisible, et rien de
- * déchiffré n'arrive au plugin ni à son journal. Une enveloppe d'avant #357 (version 1, sans
- * place) se lit encore, si ce qu'elle contient a la forme d'une configuration, et elle est
- * rechiffrée pour sa place à la prochaine écriture de la ligne, comme une configuration restée en
- * clair : le verrou de la connexion suivante suffit.
+ * déchiffré n'arrive au plugin ni à son journal. Une enveloppe de version 1, sans place, se lit,
+ * si ce qu'elle contient a la forme d'une configuration. Cette version écrit encore la version 1
+ * (`ENVELOPE_WRITE_VERSION`) ; quand la suivante écrira la 2, une configuration de version 1 sera
+ * rechiffrée pour sa place à la prochaine écriture de la ligne : le verrou de la connexion suivante.
  */
 import {
+  currentEnvelopeWriteVersion,
   decryptSecret,
   type EnvelopePlace,
   encryptSecret,
@@ -151,6 +152,19 @@ function classify(value: string): Stored {
   return version === 2
     ? { kind: "overwritten-bound" }
     : { kind: "overwritten", envelope, written };
+}
+
+/**
+ * Escouade (#357) : une enveloppe déjà au format que ce code écrit, ou plus récent, reste telle
+ * quelle, à l'écriture comme au verrou. Tant que la version d'écriture vaut 1 (voir
+ * `ENVELOPE_WRITE_VERSION`), c'est toute enveloppe : rien ne passe de la version 1 à la 2, et un
+ * adaptateur enveloppé deux fois ne chiffre pas une seconde fois celle que l'autre vient d'écrire.
+ * Avec la version d'écriture à 2, une enveloppe de version 1 est rechiffrée pour sa place.
+ */
+function keptAsWritten(stored: Stored): boolean {
+  return (
+    stored.kind === "sealed" && stored.version >= currentEnvelopeWriteVersion()
+  );
 }
 
 /**
@@ -296,10 +310,11 @@ function namesConfig(row: Rowish | undefined): boolean {
 /**
  * Escouade (#357) : la configuration écrite, chiffrée pour sa place.
  *
- * Une enveloppe déjà liée (version 2) est gardée telle quelle : un adaptateur enveloppé deux fois ne
- * la chiffre pas une seconde fois. Tout le reste est chiffré comme une configuration, une enveloppe
- * d'avant #357 comprise : arrivée par une écriture, elle n'a pas de place, et rien ne dit qu'elle
- * est celle de cette ligne. Sans fournisseur, l'écriture est refusée plutôt que posée sans place.
+ * Une enveloppe déjà au format écrit est gardée telle quelle (`keptAsWritten`) : un adaptateur
+ * enveloppé deux fois ne la chiffre pas une seconde fois. Tout le reste est chiffré comme une
+ * configuration ; avec la version d'écriture à 2, une enveloppe d'avant #357 comprise : arrivée par
+ * une écriture, elle n'a pas de place, et rien ne dit qu'elle est celle de cette ligne. Sans
+ * fournisseur, l'écriture est refusée plutôt que posée sans place.
  */
 async function encryptFields(
   key: string,
@@ -312,7 +327,7 @@ async function encryptFields(
     const value = next[field];
     if (typeof value !== "string" || !value) continue;
     const stored = classify(value);
-    if (stored.kind === "sealed" && stored.version === 2) continue;
+    if (keptAsWritten(stored)) continue;
     if (!providerId) {
       throw new Error(
         "An identity provider config is only written for a named provider (#357): this write does not say which one.",
@@ -380,8 +395,9 @@ async function decryptFields<T>(key: string, row: T): Promise<T> {
  * première connexion par ce fournisseur. Rien ne change pour une configuration déjà chiffrée, ni
  * pour une que cette clé ne sait pas lire.
  *
- * Escouade (#357) : de même pour une configuration chiffrée avant #357 (version 1, sans place) :
- * elle est rechiffrée pour sa place. Seule une configuration déjà liée à sa place reste telle quelle.
+ * Escouade (#357) : avec la version d'écriture à 2, de même pour une configuration chiffrée avant
+ * #357 (version 1, sans place) : elle est rechiffrée pour sa place. Tant que la version d'écriture
+ * vaut 1, elle reste telle quelle, lisible par la version précédente (`keptAsWritten`).
  */
 async function sealLeftovers(
   inner: RowishAdapter,
@@ -400,7 +416,7 @@ async function sealLeftovers(
     const value = current[field];
     if (typeof value !== "string" || !value) continue;
     const stored = classify(value);
-    if (stored.kind === "sealed" && stored.version === 2) continue;
+    if (keptAsWritten(stored)) continue;
     if (typeof current.providerId !== "string" || !current.providerId) continue;
     const clear = await openValue(key, field, value, current.providerId);
     if (clear === null) continue;

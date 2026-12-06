@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   encryptSsoConfig,
   ssoConfigPlace,
@@ -7,8 +7,9 @@ import {
   credentialPlace,
   decryptSecret,
   encryptSecret,
+  writeEnvelopesAsVersionForTests,
 } from "../src/credentials";
-import { legacyEnvelope } from "./support/enveloppe-v1";
+import { legacyEnvelope, legacyOpen } from "./support/enveloppe-v1";
 
 /**
  * A customer's identity provider client secret, in the column.
@@ -468,6 +469,16 @@ describe("the identity provider config in the database", () => {
  * le journal citait le texte. Chaque enveloppe est maintenant liée à sa place.
  */
 describe("Escouade (#357) : une configuration liée à son fournisseur et à sa colonne", () => {
+  /*
+   * Le chemin de la version 2, celle que la version suivante écrira (ENVELOPE_WRITE_VERSION) : la
+   * version d'écriture passe à 2 le temps de ce bloc, et revient ensuite.
+   */
+  let restore = () => {};
+  beforeAll(() => {
+    restore = writeEnvelopesAsVersionForTests(2);
+  });
+  afterAll(() => restore());
+
   /** Ce que le serveur écrit au journal pendant `run`, par toutes les voies de la console. */
   async function logged<T>(run: () => Promise<T>) {
     const lines: string[] = [];
@@ -661,5 +672,41 @@ describe("Escouade (#357) : une configuration liée à son fournisseur et à sa 
       }),
     ).rejects.toThrow("never by updateMany");
     expect(fake.stored).toEqual([]);
+  });
+});
+
+describe("Escouade (#357) : cette version écrit encore la version 1 (déploiement en deux temps)", () => {
+  test("une configuration écrite par cette version est de version 1, et la version précédente la lit", async () => {
+    const fake = fakeAdapter();
+    await wrap(fake.adapter).create({
+      model: "ssoProvider",
+      data: { providerId: "acme", oidcConfig: OIDC_CONFIG },
+    });
+    const written = fake.stored[0]?.oidcConfig as string;
+    expect(JSON.parse(written).version).toBe(1);
+    expect(await legacyOpen(KEY, written)).toBe(OIDC_CONFIG);
+  });
+
+  test("une configuration de version 1 se lit, et le verrou de la connexion suivante la laisse telle quelle : rien ne passe en version 2", async () => {
+    const legacy = await legacyEnvelope(KEY, OIDC_CONFIG);
+    const held = rowAdapter({
+      id: "row-1",
+      providerId: "acme",
+      oidcConfig: legacy,
+    });
+
+    // Le verrou que pose chaque connexion SSO, sans la configuration.
+    const locked = (await held.wrapped().update({
+      model: "ssoProvider",
+      where: [{ field: "providerId", value: "acme" }],
+      update: { providerId: "acme" },
+    })) as { oidcConfig: string };
+
+    expect(locked.oidcConfig).toBe(OIDC_CONFIG);
+    // La même enveloppe, octet pour octet : la version précédente la lit toujours.
+    expect(held.row.oidcConfig).toBe(legacy);
+    expect(held.writes.map((write) => write.update)).toEqual([
+      { providerId: "acme" },
+    ]);
   });
 });

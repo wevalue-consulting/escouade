@@ -19,7 +19,11 @@ import type { AuditEventInput } from "../src/audit";
 import { createOrganizationAuth } from "../src/auth/organization";
 import { organizationUserStore } from "../src/auth/organization-store";
 import { loadConfig } from "../src/config";
-import { credentialPlace, encryptSecret } from "../src/credentials";
+import {
+  credentialPlace,
+  encryptSecret,
+  writeEnvelopesAsVersionForTests,
+} from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { users } from "../src/db/schema/core";
 import { recorderConnections } from "../src/db/schema/recorder";
@@ -29,7 +33,7 @@ import {
   organizationSessionPlace,
 } from "../src/recorder/wiring";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
-import { legacyEnvelope } from "./support/enveloppe-v1";
+import { legacyEnvelope, legacyOpen } from "./support/enveloppe-v1";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const prefix = `recorder-organization-${randomUUID()}`;
@@ -384,20 +388,27 @@ test("Escouade (#357) : la session scellée ne s'ouvre que pour sa personne, et 
   const me = () => call("/api/recorder/me", { headers: bearer(token) });
   expect((await me()).status).toBe(200);
   const value = cookie.slice("openbot.organization-session=".length);
-  const forgeries = {
-    // La même session, scellée pour une autre personne.
-    "autre-personne": await encryptSecret(
-      config.keyEncryptionKey,
-      value,
-      organizationSessionPlace(`${prefix}-autre`),
-    ),
-    // Un jeton du coffre, chiffré pour sa ligne de `credentials`.
-    "jeton-du-coffre": await encryptSecret(
-      config.keyEncryptionKey,
-      "jeton-du-coffre-357",
-      credentialPlace(randomUUID()),
-    ),
-  };
+  // Le chemin de la version 2, celle que la version suivante écrira (ENVELOPE_WRITE_VERSION).
+  const restore = writeEnvelopesAsVersionForTests(2);
+  let forgeries: Record<string, string>;
+  try {
+    forgeries = {
+      // La même session, scellée pour une autre personne.
+      "autre-personne": await encryptSecret(
+        config.keyEncryptionKey,
+        value,
+        organizationSessionPlace(`${prefix}-autre`),
+      ),
+      // Un jeton du coffre, chiffré pour sa ligne de `credentials`.
+      "jeton-du-coffre": await encryptSecret(
+        config.keyEncryptionKey,
+        "jeton-du-coffre-357",
+        credentialPlace(randomUUID()),
+      ),
+    };
+  } finally {
+    restore();
+  }
   for (const [name, forged] of Object.entries(forgeries)) {
     // Une écriture directe en base, sans la clé.
     await database
@@ -413,6 +424,20 @@ test("Escouade (#357) : la session scellée ne s'ouvre que pour sa personne, et 
     });
     expect({ name, sent: authorityCookies }).toEqual({ name, sent: [] });
   }
+});
+
+test("Escouade (#357) : cette version scelle encore la session en version 1, que la version précédente lit", async () => {
+  const cookie = await organizationCookie();
+  const { connection } = await connect(cookie, "2".repeat(32));
+  const [row] = await database
+    .select({ organizationSession: recorderConnections.organizationSession })
+    .from(recorderConnections)
+    .where(eq(recorderConnections.id, connection.id));
+  const sealed = row?.organizationSession ?? "";
+  expect(JSON.parse(sealed).version).toBe(1);
+  expect(await legacyOpen(config.keyEncryptionKey, sealed)).toBe(
+    cookie.slice("openbot.organization-session=".length),
+  );
 });
 
 test("Escouade (#357) : une session scellée avant #357 s'ouvre toujours", async () => {

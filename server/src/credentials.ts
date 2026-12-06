@@ -9,17 +9,51 @@ import { type credentialKind, credentials } from "./db/schema";
  * Escouade (#357) : l'enveloppe d'une valeur chiffrée par `KEY_ENCRYPTION_KEY`.
  *
  * - `version: 2` : AES-256-GCM avec, pour données associées, la place de la valeur
- *   ({@link EnvelopePlace}). C'est la seule que ce code écrit.
- * - `version: 1` : la même chose sans données associées, écrite avant #357. Elle se lit encore,
- *   sans place, parce qu'une installation en service en garde partout ; elle est réécrite en
- *   version 2 à la prochaine écriture de sa valeur. Ce que cette lecture laisse ouvert, et quand la
- *   retirer : guide du RSSI, « Les valeurs chiffrées et leur place ».
+ *   ({@link EnvelopePlace}).
+ * - `version: 1` : la même chose sans données associées, le format d'avant #357. Elle se lit sans
+ *   place, parce qu'une installation en service en garde partout.
+ *
+ * Les deux se lisent ; {@link ENVELOPE_WRITE_VERSION} dit laquelle s'écrit. Ce que la lecture de la
+ * version 1 laisse ouvert, et quand la retirer : guide du RSSI, « Les valeurs chiffrées et leur
+ * place ».
  */
 type CredentialEnvelope = {
   version: 1 | 2;
   iv: string;
   ciphertext: string;
 };
+
+/**
+ * Escouade (#357) : la version des enveloppes que ce code écrit. **1 dans cette version.**
+ *
+ * Déploiement en deux temps. Cette version lit les deux formats et écrit encore l'ancien : ce
+ * qu'elle écrit, la version précédente le lit, et y revenir est sûr. La suivante passera cette
+ * constante à 2 ; à partir d'elle, on ne revient pas plus loin que cette version-ci sans restaurer
+ * une sauvegarde (la version précédente ne lit pas la version 2). Tant qu'elle vaut 1, rien n'est
+ * réécrit de la version 1 en version 2 : ni une rotation, ni le verrou d'une connexion SSO.
+ *
+ * Pas de réglage d'exploitation : seuls les tests la changent, par
+ * {@link writeEnvelopesAsVersionForTests}, pour prouver le chemin de la version 2.
+ */
+export const ENVELOPE_WRITE_VERSION: 1 | 2 = 1;
+let envelopeWriteVersion: 1 | 2 = ENVELOPE_WRITE_VERSION;
+
+/** Escouade (#357) : la version des enveloppes écrites à cet instant (voir la constante). */
+export function currentEnvelopeWriteVersion(): 1 | 2 {
+  return envelopeWriteVersion;
+}
+
+/**
+ * Escouade (#357) : pour les tests seulement, écrire les enveloppes dans cette version. Rend la
+ * fonction qui remet la version d'avant, à appeler dans le `afterAll` qui suit le `beforeAll`.
+ */
+export function writeEnvelopesAsVersionForTests(version: 1 | 2): () => void {
+  const before = envelopeWriteVersion;
+  envelopeWriteVersion = version;
+  return () => {
+    envelopeWriteVersion = before;
+  };
+}
 
 /**
  * Escouade (#357) : où une valeur chiffrée a le droit d'être lue.
@@ -238,7 +272,9 @@ export function envelopeVersion(value: string): 1 | 2 | null {
 /**
  * Chiffre une valeur pour une place, et pour elle seule (#357).
  *
- * La place est exigée : un appel qui ne dit pas où la valeur sera rangée ne compile pas.
+ * La place est exigée : un appel qui ne dit pas où la valeur sera rangée ne compile pas. Elle n'entre
+ * dans le chiffrement qu'en version 2 ; en version 1, la version écrite par cette version-ci
+ * ({@link ENVELOPE_WRITE_VERSION}), l'enveloppe est celle d'avant #357, que la version précédente lit.
  */
 export async function encryptSecret(
   encodedKey: string,
@@ -246,14 +282,17 @@ export async function encryptSecret(
   place: EnvelopePlace,
 ) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
+  const version = envelopeWriteVersion;
   const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: associatedData(place) },
+    version === 2
+      ? { name: "AES-GCM", iv, additionalData: associatedData(place) }
+      : { name: "AES-GCM", iv },
     await aesKey(encodedKey),
     encoder.encode(plaintext),
   );
 
   return JSON.stringify({
-    version: 2,
+    version,
     iv: Buffer.from(iv).toString("base64"),
     ciphertext: Buffer.from(ciphertext).toString("base64"),
   } satisfies CredentialEnvelope);

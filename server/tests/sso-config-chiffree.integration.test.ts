@@ -17,11 +17,12 @@ import {
   credentialPlace,
   decryptSecret,
   encryptSecret,
+  writeEnvelopesAsVersionForTests,
 } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { ssoProviders, users } from "../src/db/schema";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
-import { legacyEnvelope } from "./support/enveloppe-v1";
+import { legacyEnvelope, legacyOpen } from "./support/enveloppe-v1";
 import { testEnvironment } from "./support/environment";
 import {
   type FakeAgent,
@@ -71,6 +72,8 @@ const SCENARIOS = [
   // ligne où l'on a recopié l'enveloppe d'ailleurs.
   "v1",
   "deplacee",
+  // Escouade (#357) : un fournisseur enregistré pendant que cette version écrit la version 1.
+  "ecrit-v1",
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 const idpDomain = (mode: Mode, scenario: Scenario) =>
@@ -335,7 +338,15 @@ function oidcConfigFor(fake: FakeProConnect, clientId: string, secret: string) {
   };
 }
 
+/*
+ * Escouade (#357) : ce fichier prouve le chemin de la version 2, celle que la version suivante
+ * écrira (ENVELOPE_WRITE_VERSION) ; la version d'écriture y passe à 2, et revient à la fin. Le test
+ * « cette version écrit encore la version 1 » la remet à 1 le temps de son parcours.
+ */
+let restoreWriteVersion = () => {};
+
 beforeAll(async () => {
+  restoreWriteVersion = writeEnvelopesAsVersionForTests(2);
   proconnect = await startFakeProConnect({
     domain: PROCONNECT_DOMAIN,
     clientId: PROCONNECT_CLIENT_ID,
@@ -373,6 +384,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  restoreWriteVersion();
   globalThis.fetch = realFetch;
   rmSync(samlKeys, { recursive: true, force: true });
   await database
@@ -911,6 +923,64 @@ for (const mode of MODES) {
         expect(config.clientSecret).toBe(newSecret);
         expect(config.clientId).toBe(`client-${id}`);
         expect(config.tokenEndpoint).toBe(`${fake.issuer}/token`);
+      }
+    });
+
+    test("Escouade (#357) : cette version écrit encore la version 1 : /sso/register, la connexion et /sso/update-provider laissent une configuration que la version précédente lit", async () => {
+      const back = writeEnvelopesAsVersionForTests(1);
+      try {
+        const id = `ecrit-v1-${mode.key}-${tag}`;
+        const domain = idpDomain(mode, "ecrit-v1");
+        const clientId = `client-${id}`;
+        const first = `premier-${id}`;
+        const second = `second-${id}`;
+        // Le faux relit `clientSecret` à chaque appel.
+        const input = {
+          domain,
+          clientId,
+          clientSecret: first,
+          userinfo: "json" as const,
+        };
+        const fake = await startFakeProConnect(input);
+        fakes.push(fake);
+        const registered = await asAdmin(via(), "/sso/register", {
+          providerId: id,
+          issuer: fake.issuer,
+          domain,
+          oidcConfig: {
+            clientId,
+            clientSecret: first,
+            discoveryEndpoint: `${fake.issuer}/.well-known/openid-configuration`,
+          },
+        });
+        expect(registered.status).toBe(200);
+        const written = (await rawRow(id))?.oidcConfig ?? "";
+        expect(written).not.toContain(first);
+        expect(JSON.parse(written).version).toBe(1);
+        // La lecture de `main` avant #357 (tests/support) : revenir en arrière est sûr.
+        expect(JSON.parse(await legacyOpen(KEY, written)).clientSecret).toBe(
+          first,
+        );
+
+        await signInSso(via(), id, fake, person("ugo", domain));
+        // Le verrou de la connexion ne la rechiffre pas : la même enveloppe, octet pour octet.
+        expect((await rawRow(id))?.oidcConfig).toBe(written);
+
+        const updated = await asAdmin(via(), "/sso/update-provider", {
+          providerId: id,
+          oidcConfig: { clientSecret: second },
+        });
+        expect(updated.status).toBe(200);
+        const rewritten = (await rawRow(id))?.oidcConfig ?? "";
+        expect(rewritten).not.toContain(second);
+        expect(JSON.parse(rewritten).version).toBe(1);
+        expect(JSON.parse(await legacyOpen(KEY, rewritten)).clientSecret).toBe(
+          second,
+        );
+        input.clientSecret = second;
+        await signInSso(via(), id, fake, person("vera", domain));
+      } finally {
+        back();
       }
     });
 

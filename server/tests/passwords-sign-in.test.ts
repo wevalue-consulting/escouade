@@ -27,7 +27,10 @@ import type {
   SignInFillInput,
   SignInFillResult,
 } from "../src/computer/schema";
-import { decryptSecret } from "../src/credentials";
+import {
+  decryptSecret,
+  writeEnvelopesAsVersionForTests,
+} from "../src/credentials";
 import {
   createPasswordRoutes,
   createSignInRoutes,
@@ -38,7 +41,7 @@ import {
 } from "../src/passwords/service";
 import { createMemoryPasswordStore } from "../src/passwords/store";
 import { originOf, type SignInRequestRecord } from "../src/passwords/types";
-import { legacyEnvelope } from "./support/enveloppe-v1";
+import { legacyEnvelope, legacyOpen } from "./support/enveloppe-v1";
 
 /**
  * The private sign-in request and the Passwords vault, as properties:
@@ -255,6 +258,19 @@ describe("a sign-in request answered with a typed login", () => {
 });
 
 describe("a saved login", () => {
+  /**
+   * Escouade (#357) : le chemin de la version 2, celle que la version suivante écrira
+   * (ENVELOPE_WRITE_VERSION) : la version d'écriture passe à 2 le temps de `run`.
+   */
+  async function asVersion2<T>(run: () => Promise<T>): Promise<T> {
+    const restore = writeEnvelopesAsVersionForTests(2);
+    try {
+      return await run();
+    } finally {
+      restore();
+    }
+  }
+
   async function withSaved(options: { manager?: boolean } = {}) {
     const context = setup(options);
     const first = await context.service.request({
@@ -328,7 +344,7 @@ describe("a saved login", () => {
   });
 
   test("Escouade (#357) : est chiffré pour sa ligne, la personne, le site et l'identifiant", async () => {
-    const { login } = await withSaved();
+    const { login } = await asVersion2(() => withSaved());
     expect(JSON.parse(login.encryptedPassword).version).toBe(2);
     expect(
       await decryptSecret(
@@ -345,7 +361,9 @@ describe("a saved login", () => {
   });
 
   test("Escouade (#357) : recopié dans la ligne d'un autre identifiant, il n'est pas tapé", async () => {
-    const { service, store, computer, login } = await withSaved();
+    const { service, store, computer, login } = await asVersion2(() =>
+      withSaved(),
+    );
     // Une écriture directe dans le coffre, sans la clé : l'enveloppe de ce mot de passe sous un
     // autre identifiant du même site.
     const forged = await store.saveLogin({
@@ -364,6 +382,12 @@ describe("a saved login", () => {
       service.useSaved("owner", next.id, actor, { loginId: forged.id }),
     ).rejects.toThrow();
     expect(computer.fills).toEqual([]);
+  });
+
+  test("Escouade (#357) : cette version l'écrit encore en version 1, que la version précédente lit", async () => {
+    const { login } = await withSaved();
+    expect(JSON.parse(login.encryptedPassword).version).toBe(1);
+    expect(await legacyOpen(KEY, login.encryptedPassword)).toBe(PASSWORD);
   });
 
   test("Escouade (#357) : un mot de passe enregistré avant #357 se tape toujours", async () => {
