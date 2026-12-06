@@ -454,10 +454,14 @@ Un PDF joint à un message vient de l'extérieur : il est traité comme du code 
   idéographique après un idéogramme (une variante de kanji d'un nom propre). Tous les autres
   partent : la suite cachée, un sélecteur en tête ou isolé, VS1 à VS14 (une variante de glyphe
   mathématique ou de compatibilité CJK se perd alors, pas le caractère). Un emoji ordinaire
-  (VS16, ZWJ, touches, drapeaux de pays) arrive intact. Ce qui reste : un sélecteur au plus par
-  caractère emoji ou par idéogramme, soit quelques bits par caractère au lieu d'un message entier
-  (vérifié par `server/tests/pdf-text.test.ts`, avec une consigne cachée après un emoji et après une
-  lettre).
+  (VS16, ZWJ, touches, drapeaux de pays) arrive intact (vérifié par
+  `server/tests/pdf-text.test.ts`, avec une consigne cachée après un emoji et après une lettre).
+  **Ce qui reste, et c'est accepté** : un sélecteur au plus par caractère. Après un caractère qui a
+  une forme emoji (les chiffres, `#`, `*` et © en ont une), c'est l'un de deux (VS15 ou VS16) : un
+  bit et demi environ par caractère. Mais après un idéogramme, c'est l'un de 240 sélecteurs
+  idéographiques, soit un octet environ par idéogramme : un texte chinois ou japonais de quelques
+  centaines d'idéogrammes peut encore porter un message caché entier. Ne pas couper ces sélecteurs
+  garde les variantes de kanji des noms propres ; c'est l'arbitrage retenu (#335).
 - **Drapeaux de subdivision.** Le drapeau de l'Écosse ou du pays de Galles est un drapeau noir
   (🏴) suivi d'étiquettes (U+E0020 à U+E007F), celles-là mêmes qui peuvent écrire une consigne
   invisible. Les étiquettes partent toutes, celles d'un drapeau comprises : ce drapeau arrive au
