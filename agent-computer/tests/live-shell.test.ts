@@ -514,6 +514,22 @@ describe("the Bot's commands in its live shell", () => {
     );
   }, 20_000);
 
+  test("a shell that ends under a command gives it the end of its output that was held back (#331)", async () => {
+    /*
+     * Escouade (#331) : le scanner des marques retient la fin d'une lecture à partir d'un
+     * échappement, et attend la suite pour la donner. Ici la sortie finit en gras, puis le shell
+     * meurt sous la commande : il n'y a pas de suite. Seul le vidage du scanner à la fin du shell
+     * rend `gras` à la commande ; sans lui, elle s'arrêtait à `avant`. Rien que des commandes
+     * internes de bash, pour qu'aucune ligne `setpgid` d'un Mac (#296) ne s'y glisse.
+     */
+    const live = shell();
+    const crashed = await live.run({
+      command: "printf 'avant\\033[1mgras\\033[0m'; kill -9 $$",
+    });
+    // La sortie entière, puis la phrase de #149, et rien entre les deux.
+    expect(crashed.stdout).toStartWith(`avantgras\n${REPLACED}`);
+  }, 20_000);
+
   test("two commands asked for together run one after the other", async () => {
     const live = shell();
     const [a, b] = await Promise.all([

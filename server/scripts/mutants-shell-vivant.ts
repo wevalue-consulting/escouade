@@ -9,6 +9,8 @@
  * après un `exit`) : le dossier, les variables et les fonctions d'avant sont perdus. Depuis #302, la
  * sortie d'une commande s'arrête à sa marque de fin, même quand l'invite arrive dans la même lecture
  * du pty. Depuis #316, une marque de départ lue derrière, dans la même lecture, ne la rouvre pas.
+ * Depuis #331, quand le shell se termine sous une commande, la fin de sa sortie que le scanner des
+ * marques retenait lui revient.
  *
  *   cd server && bun scripts/mutants-shell-vivant.ts
  *
@@ -120,6 +122,12 @@ const MUTANTS: Mutant[] = [
     file: LIVE_SHELL,
     from: '      run.phase = "ended";\n',
     to: '      run.phase = "echo";\n',
+  },
+  {
+    name: "fin du shell (#331) : le scanner n'est plus vidé, la fin retenue de la sortie se perd",
+    file: LIVE_SHELL,
+    from: "    onText(scanner.flush());\n",
+    to: "",
   },
 ];
 

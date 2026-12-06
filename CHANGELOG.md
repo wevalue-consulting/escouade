@@ -1135,6 +1135,15 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     pas dans les seize places de la file commune des PDF : c'est écrit et tenu par un test.
   - Les guides disaient « 16 demandes en attente au plus » : ce sont seize personnes, les lectures
     qui attendent derrière une autre de la même personne n'y comptent pas.
+- **Shell vivant : la fin de la sortie ne se perd plus quand le shell se termine** (#331).
+  - Le scanner des marques retient la fin de chaque lecture à partir d'un échappement, et attend la
+    suite. Quand le shell se terminait sous une commande (plantage, `kill -9 $$`, arrêt par
+    l'ordinateur), cette fin, jusqu'à 78 caractères, manquait à sa sortie : une sortie qui finissait
+    en couleur perdait son dernier mot. Le scanner est désormais vidé à la fin du shell, et ce qu'il
+    retenait revient à la commande en cours. Ce qui suit sa marque de fin (l'invite) n'y revient pas.
+  - Ce texte ne passe plus non plus en tête de la première lecture du shell suivant.
+  - Un test fait mourir le shell sous une commande dont la sortie finit en gras, et attend la sortie
+    entière. Le mutant qui retire le vidage est au banc `mutants-shell-vivant.ts`.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
