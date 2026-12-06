@@ -105,7 +105,6 @@ function serving() {
       return Response.json({
         preferences: {
           messageListEmphasis: "thread",
-          selfHostBannerDismissed: true,
           approvalCardExplained: false,
           narration: null,
           skin: "openbot",

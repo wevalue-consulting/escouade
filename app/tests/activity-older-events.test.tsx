@@ -92,7 +92,6 @@ test("Activity names what it shows as the newest events, and Show older events r
   });
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: true,
     edition: "personal",
   });

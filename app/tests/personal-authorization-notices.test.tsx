@@ -52,7 +52,6 @@ function arrive(edition: "team" | "personal", code: string) {
   });
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: edition === "personal",
     edition,
   });

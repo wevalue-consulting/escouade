@@ -19,13 +19,9 @@ export const PORT_CONTENT = "recorder:content";
 export const PORT_OFFSCREEN = "recorder:offscreen";
 
 export type CaptureStatus = {
-  intelligence:
-    | "off"
-    | "connecting"
-    | "streaming"
-    | "retrying"
-    | "held"
-    | "parked"; // held / parked: stopped with every event kept (Task 11's table)
+  // starting: until the keeper's first status; parked: every event kept in this browser, sent nowhere
+  // (shared/destination.ts); off: nothing is kept, and the reason says why.
+  intelligence: "off" | "starting" | "parked";
   intelligenceReason?: string;
   events?: { sent: number; pending: number; rejected: number; dropped: number };
   network: "off" | "waiting" | "debugger" | "page" | "stopped";
@@ -78,19 +74,19 @@ export type RecorderState = {
   /** Narrated phrases this recording has kept so far: each final phrase placed among its steps, heard by the
    * Recorder itself or passed in by its launcher. Absent while there are none. */
   phrases?: number;
-  /** The recording Stop ended last: the popup says it went to Intelligence, and the launcher tells OpenBot its name,
-   * when it stopped and what it held (the person's actions as the badge counted them, and its narrated phrases), so
-   * OpenBot can confirm it too and say when it held nothing. */
+  /** The recording Stop ended last: the launcher tells OpenBot its name, when it stopped and what it held (the person's
+   * actions as the badge counted them, and its narrated phrases), so OpenBot can say it was kept in this browser and not
+   * saved, or that it held nothing. */
   lastStopped?: {
     recordingId: string;
     title?: string;
     stoppedAt?: number;
     actions?: number;
     phrases?: number;
-    /** The person discarded it from the recording mark: nothing it had not sent yet went to Intelligence. */
+    /** The person discarded it from the recording mark: its events are deleted from this browser. */
     discarded?: boolean;
   };
-  draining: number; // stopped recordings still sending
+  draining: number; // stopped recordings this browser still holds (its drains)
   topUrls: Record<string, string>; // followed tab id -> its top frame's current URL
   /** Tabs the person used during the recording (switched to or opened) while they showed no website: a new tab page,
    * one of the browser's own pages or the Recorder's. Each joins `tabIds` at its first website (recording.ts). */
@@ -173,28 +169,22 @@ export type BackgroundToContent =
     }
   | { type: "background.notice"; show: boolean; actions: number };
 
+/** What the offscreen document keeps a recording under. It holds no bearer: nothing it keeps goes anywhere (#139). */
 export type StreamSession = {
   recordingId: string;
   title: string;
-  openbotUrl: string;
-  token: string;
   trajectoryId: string;
   startedAt: number;
-  allowedIntelligenceUrls: string[] | null;
   version: string;
   /** The narration's language (BCP 47) and whether the person muted it. Absent: this recording has no voice. */
   voice?: { language: string; muted: boolean };
   /** Narration the Recorder's launcher passes in (`external`, launcher.ts): no voice here, and each phrase it is handed
    * is placed as the document's own recogniser's are, in this language. The document never reads it. */
   narration?: { language: string };
-  /** e2e variant only: the service worker copies storage.local.RECORDER_E2E_HOLD_RETRY_MS here (an offscreen document can use
-   * no extension API but runtime, so it cannot read storage itself); the offscreen document reads it only inside its e2e branch. */
-  e2eHoldRetryMs?: number;
 };
-/** Why a recording ended without being saved, sent to Intelligence with its failed outcome: `disconnected` for a
- * Disconnect (the person's own, or the organization's policy moving the Recorder), `signed-out` for a connection OpenBot
- * signed out, `discarded` for the person's Stop on the recording mark answered with Discard. Events streamed live before
- * it ended are already in Intelligence. */
+/** Why a recording ended without being saved, kept with its failed outcome: `disconnected` for a Disconnect (the
+ * person's own, or the organization's policy moving the Recorder), `signed-out` for a connection OpenBot signed out,
+ * `discarded` for the person's Stop on the recording mark answered with Discard. */
 export type StopFailure = "disconnected" | "signed-out" | "discarded";
 export type BackgroundToOffscreen =
   | { type: "offscreen.start"; session: StreamSession }
@@ -212,33 +202,14 @@ export type BackgroundToOffscreen =
   | { type: "offscreen.stop"; outcome: "failed"; reason: StopFailure } // the browser was disconnected or signed out mid-recording
   | {
       type: "offscreen.recover";
-      openbotUrl: string;
-      token: string;
-      /** The managed policy's pinned Intelligence addresses when it was sent (null: none pinned); the recovered
-       * streamers are held to it, since a document opened after a browser start was never told a policy. */
-      allowedIntelligenceUrls: string[] | null;
       /** The extension's version for the recovered trajectories' metadata: an offscreen document has no
        * chrome.runtime.getManifest (Chrome gives it only runtime messaging, getURL and id), so the service worker names it. */
       version: string;
       drains: DrainRecord[];
     } // after a browser restart, and when the person who recorded kept drains connects again
   | { type: "offscreen.discard"; recordingIds: string[] } // the person's own "Discard kept events" or Disconnect, or a Record that never went live: clear their outbox
-  | { type: "offscreen.token"; recordingId: string; token: string } // the live recording's person connected this browser again: its passes use the new token
-  | { type: "offscreen.halt"; token: string } // that connection is gone (signed out, or moved away by policy): every stream sending with its token stops at once, its events kept
-  | { type: "offscreen.policy"; allowedIntelligenceUrls: string[] | null } // the managed policy changed: streams to a gateway it no longer allows are parked
   | { type: "offscreen.voice"; muted: boolean } // the person muted or unmuted the live recording's voice
   | { type: "offscreen.digests"; digests: string[] }; // every sensitive-value digest of the live recording, so a spoken secret is masked too
-/** The one offscreen message the service worker parses: it signs a connection out, so it names the bearer the failing
- * pass used, and only that connection is signed out (a pass taken with an older token after the person connected again
- * signs out nothing). */
-const offscreenSignedOutSchema = z
-  .object({
-    type: z.literal("offscreen.signed-out"),
-    reason: z.enum(["revoked", "removed", "organization"]),
-    token: z.string(),
-  })
-  .strict();
-export type OffscreenSignedOut = z.infer<typeof offscreenSignedOutSchema>;
 export type OffscreenToBackground =
   | { type: "offscreen.ready" }
   | {
@@ -247,20 +218,14 @@ export type OffscreenToBackground =
       trajectoryId: string;
     }
   | {
-      type: "offscreen.trajectory";
-      recordingId: string;
-      trajectoryId: string;
-    } // a long recording rolled over to another trajectory
-  | {
       type: "offscreen.stopped";
       recordingId: string;
       trajectoryIds: string[];
-      /** Final phrases this document put straight into the stream after Stop reached it (the service worker had sent
-       * its held steps by then), which the service worker did not place and so has not counted. */
+      /** Final phrases this document put straight into the recording after Stop reached it (the service worker had
+       * sent its held steps by then), which the service worker did not place and so has not counted. */
       phrases?: number;
     } // final outcome queued
-  | { type: "offscreen.done"; recordingId: string; failed?: string } // every event sent, every trajectory finished; `failed`: none of it could be sent, and why
-  | { type: "offscreen.retrying"; recordingId: string; reason?: string } // why its events are not going out while the document keeps retrying (the streamer's retrying sentence); no `reason` once they go out again
+  | { type: "offscreen.done"; recordingId: string; failed?: string } // nothing of the recording is left in the document (discarded, or nothing to keep); `failed`: none of it could be kept, and why
   | {
       type: "offscreen.kept";
       recordingId: string;
@@ -271,8 +236,7 @@ export type OffscreenToBackground =
   | { type: "offscreen.transcript"; recordingId: string; event: CapturedEvent } // a final phrase, stamped with its start: the service worker places it among the steps it holds
   | { type: "offscreen.speaking"; recordingId: string; since: number | null } // when the phrase being spoken began (null: none is): steps from then on wait for its transcript
   | { type: "offscreen.voice.ended"; recordingId: string } // the answer to offscreen.voice.end: every phrase was sent before it
-  | { type: "offscreen.held"; recordingId: string } // the steps a recovered drain carried (`held`) are in the outbox, before its outcome
-  | OffscreenSignedOut; // a pass came back RECORDER_SIGNED_OUT, with the guard's reason; its events stay kept (Decision 19)
+  | { type: "offscreen.held"; recordingId: string }; // the steps a recovered drain carried (`held`) are in the outbox, before its outcome
 
 /** The connect page's Connect or Cancel. `origin` is the one the page showed (its page.connect.pending answer), in the
  * form a pending connect stores (normaliseOpenBotOrigin's): the service worker refuses a decide whose origin is not the
@@ -473,7 +437,7 @@ export function parseContentMessage(raw: unknown): ContentToBackground | null {
   const parsed = contentToBackgroundSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
 }
-/** safeParse + 64 KiB JSON size cap: a recorder.page-network event arrives already trimmed to fit one Intelligence
+/** safeParse + 64 KiB JSON size cap: a recorder.page-network event arrives already trimmed to fit one recorded
  * event (16 KiB), so nothing larger is ever a real one. A recorder.page-agent observation is raw, up to 8 MiB. */
 export function parseExternalMessage(
   raw: unknown,
@@ -494,13 +458,5 @@ export function parseExternalMessage(
 /** The one page message the router parses, as it carries the origin the decide handler checks. */
 export function parsePageConnectDecide(raw: unknown): PageConnectDecide | null {
   const parsed = pageConnectDecideSchema.safeParse(raw);
-  return parsed.success ? parsed.data : null;
-}
-/** A sign-out without the token it is about is refused: forgetting without one would forget whichever connection is
- * stored. */
-export function parseOffscreenSignedOut(
-  raw: unknown,
-): OffscreenSignedOut | null {
-  const parsed = offscreenSignedOutSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
 }

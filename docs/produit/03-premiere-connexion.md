@@ -72,7 +72,8 @@ Non-objectifs :
   par exemple, dit « Le collègue IA le fait maintenant, puis ici sans demander à l'avenir ».
 - **Un réglage « déjà vu » par personne existe** : `selfHostBannerDismissed`, un booléen de
   `users.preferences` (`shared/user-preferences.ts:34-35`), que la route des préférences accepte
-  (`server/src/user-preferences-routes.ts:15`).
+  (`server/src/user-preferences-routes.ts:15`). *Retiré depuis avec la bannière (#106) : la clé
+  reste dans les lignes déjà écrites, mais n'est plus lue.*
 - **L'entrée « Escouade pour les organisations »** dans la barre de navigation (dialogue
   `team-features`, « OpenBot for Business » dans le projet d'origine), et le lien vers l'édition
   commerciale de l'amont sur la page d'accueil (`business-link.tsx`). Elles présentent une offre
@@ -177,7 +178,7 @@ Non-objectifs :
   carte pour un lecteur d'écran, se ferme par Échap ou par son bouton, et rend alors le focus à la
   carte.
 - **Bulle déjà vue** : un booléen `approvalCardExplained` dans `users.preferences`, faux par défaut,
-  comme `selfHostBannerDismissed`. Il passe à vrai quand la personne ferme la bulle ou répond à la
+  comme l'était `selfHostBannerDismissed` (retiré par #106). Il passe à vrai quand la personne ferme la bulle ou répond à la
   carte. Une bulle affichée puis perdue par un rechargement, sans réponse, se remontre.
 
 ### 5. Découvrir

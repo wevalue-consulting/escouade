@@ -278,8 +278,9 @@ export type BotBrowserRouteDeps = {
   /** A single-user OpenBot: the one person is its admin, so a setup failure is theirs to see to. */
   singleUser?: boolean;
   /**
-   * Why Record is refused in every Bot's browser here (browser/host.ts `botRecordRefusal`): its Bots share one computer.
-   * Absent where each Bot has a computer of its own.
+   * Why Record is refused in every Bot's browser here, as the server hands it in (browser/host.ts
+   * `botRecordRefusalHere`): its Bots share one computer, or, everywhere else since Escouade's #32, a recording has no
+   * destination. The server always passes one; only a test of the routes leaves it out, to exercise Record.
    */
   recordRefused?: string;
 };

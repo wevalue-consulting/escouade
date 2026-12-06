@@ -562,7 +562,6 @@
     "extension/tests/steps-capture.test.ts": 11078,
     "extension/tests/steps.test.ts": 27,
     "extension/tests/storage.test.ts": 2,
-    "extension/tests/streamer.test.ts": 3546,
     "extension/tests/typed-secrets-end-to-end.test.ts": 12319,
     "extension/tests/verify-dist.test.ts": 26,
     "extension/tests/voice.test.ts": 264,

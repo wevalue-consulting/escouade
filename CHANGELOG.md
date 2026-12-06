@@ -512,6 +512,20 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - Limite : un « Régénérer » parti d'une conversation que le serveur n'avait pas relue en base ne
     coupe rien, et garde l'ancienne réponse, suivie de la nouvelle. L'app ne propose pas
     « Régénérer » ; un autre client AG-UI le peut.
+- **Restes du retrait d'Intelligence** (#106, suite de #31).
+  - **Un objectif lancé dans une conversation occupée retourne en file**, comme prévu, au lieu
+    d'échouer aussitôt. Un tour du serveur qui perd le verrou de sa conversation s'arrête au
+    renouvellement suivant, et non plus à l'expiration du verrou (deux minutes). La lecture des
+    refus du verrou n'attendait que l'erreur du client d'Intelligence, que plus rien ne lève.
+  - La bannière d'hébergement de CopilotKit, inerte, est retirée de l'app, avec le champ
+    `selfHostBanner` de `/api/capabilities` et la préférence `selfHostBannerDismissed` : la route
+    des préférences la refuse, et une ligne qui la porte encore ne la rend plus.
+  - Une reprise après validation ne transmet plus au collègue IA le contexte d'analyse de
+    CopilotKit (`__copilotkitAnalyticsContext`) qu'un instantané ancien pouvait porter.
+  - Noms hérités : `IntelligenceLike` devient `ThreadPlatform`, `routineIntelligence`
+    `threadPlatform`. `prompt.txt`, la consigne d'installation de l'amont, est remplacé par une
+    consigne courte qui renvoie à la documentation d'Escouade. Le commentaire du job `image` de la
+    CI dit ce que l'image fait des variables Intelligence.
 - **Ménage après la nouvelle apparence** (#67, suite de #38). Les paquets de police Archivo et
   Source Sans 3 et l'ancien logo `openbot-logo.png`, plus utilisés, sont retirés. L'inspecteur de
   CopilotKit, désactivé mais livré dans le bundle avec une adresse Google Fonts, est remplacé par un
@@ -616,6 +630,19 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   reprise pendant l'appel était sautée jusqu'à sa prochaine écriture. La documentation corrige aussi
   la durée d'un tour (2 000 conversations font cinq balayages, pas quatre), et dit ce que devient une
   conversation déjà offerte quand la personne atteint son plafond du jour.
+- **Docs : la carte de validation montre le titre du document parent** (#73). Sous un parent, ce
+  qui est créé est aussitôt visible de ceux qui y ont accès : le modèle pouvait lire un document
+  privé et le recréer sous un parent largement partagé, et la carte ne nommait ce parent que par
+  son identifiant. Escouade lit désormais le parent avec le jeton de la personne juste avant la
+  carte (`GET /documents/{id}/`), et la carte, dans Escouade comme dans Slack ou Teams, montre son
+  titre (« Parent title ») et qui le voit (« Parent access » : accès nommés, et qui l'ouvre par son
+  lien). Un parent illisible, inconnu, ou sous lequel la personne ne peut pas créer, est refusé
+  avant la carte (`refusal: before_approval_read`). Les arguments d'une création sont reconstruits
+  à partir des seules clés que l'outil lit : une ligne de parent écrite par le modèle n'arrive
+  jamais sur la carte. Le jeton ouvert pour cette lecture ressert à la création s'il a moins
+  d'une minute. Un échec à l'ouvrir (compte non connecté, jeton refusé par le fournisseur
+  d'identité) est inscrit au registre (`mcp.call_failed`), comme avant. Nouveau crochet de transport
+  `readBeforeApproval`.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

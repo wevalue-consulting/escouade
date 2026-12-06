@@ -460,6 +460,108 @@ export function markdownFileName(title: string): string {
   return /\.md$/i.test(title) ? title : `${title}.md`;
 }
 
+/** Les seules clés que `create_document` lit, dans l'ordre où la carte les montre. */
+const CREATE_KEYS = ["title", "content", "parentId"] as const;
+
+/**
+ * Escouade (#73) : qui verrait le document créé sous ce parent, dit sur la carte. `computed_link_reach`
+ * plutôt que `link_reach` : l'enfant d'un document public est public, même si son propre lien est
+ * restreint. `nb_accesses_ancestors` compte les accès du document et de ses ancêtres, directs compris
+ * (`Document.get_nb_accesses`, Docs v6.1.1) : un enfant en hérite.
+ */
+function parentAccessLine(parent: {
+  computed_link_reach?: unknown;
+  nb_accesses_ancestors?: unknown;
+}): string {
+  const count = parent.nb_accesses_ancestors;
+  const known =
+    typeof count === "number" && Number.isInteger(count) && count >= 0;
+  const named = !known
+    ? "des accès nommés dont Docs n'a pas donné le nombre"
+    : count === 1
+      ? "1 accès nommé (une personne ou une équipe)"
+      : `${count} accès nommés (personnes ou équipes)`;
+  const reach = parent.computed_link_reach;
+  if (reach === "restricted")
+    return `Visible de ${named}, et ${known && count === 1 ? "de lui seul" : "d'eux seuls"}.`;
+  if (reach === "authenticated")
+    return `Visible de ${named}, et de toute personne connectée qui a le lien.`;
+  if (reach === "public")
+    return `Visible de ${named}, et de toute personne qui a le lien, même sans compte.`;
+  return `Visible de ${named} ; Docs n'a pas dit qui d'autre a accès par le lien.`;
+}
+
+/**
+ * Escouade (#73) : les arguments d'une création tels que la carte de validation les montre, lus
+ * avant elle.
+ *
+ * Sous un parent, ce que crée `create_document` est aussitôt visible de ceux qui ont accès au parent.
+ * C'est le chemin d'exfiltration réel : le modèle lit un document privé, puis le recrée sous un parent
+ * largement partagé. La carte nommait le parent par son seul identifiant ; elle montre maintenant son
+ * titre (« Parent title ») et qui le voit (« Parent access »), lus avec le jeton de la personne, en
+ * une lecture (`GET /documents/{id}/`, l'action `retrieve` de l'API externe, ouverte par défaut).
+ *
+ * Les arguments sont reconstruits à partir des seules clés que l'outil lit (`title`, `content`,
+ * `parentId`), suivies de ce qui a été lu : une ligne « Parent title » écrite par le modèle, sous
+ * quelque orthographe que ce soit (`parent_title`, `ParentTitle`), n'arrive jamais sur la carte, même
+ * au premier niveau. Ces lignes entrent dans l'empreinte de l'action : un parent renommé ou partagé
+ * entre la carte et la reprise fait refuser la reprise.
+ *
+ * Refusé avant la carte, pour que la personne ne valide jamais ce que Docs refuserait ensuite : un
+ * parent qui ne se lit pas (supprimé, sans accès, identifiant mal formé), ou sous lequel elle ne peut
+ * pas créer (`abilities.children_create`). La connexion n'est ouverte que s'il y a un parent à lire.
+ */
+export async function readBeforeApproval(
+  toolName: string,
+  args: Record<string, unknown>,
+  connection: () => Promise<Connection>,
+  environment: Environment = process.env,
+): Promise<{ args: Record<string, unknown> } | { refusal: string } | null> {
+  if (toolName !== "create_document") return null;
+  const shown: Record<string, unknown> = {};
+  for (const key of CREATE_KEYS) if (key in args) shown[key] = args[key];
+  if (
+    args.parentId === undefined ||
+    args.parentId === null ||
+    args.parentId === ""
+  )
+    return { args: shown };
+  const parentId = documentIdSegment(args.parentId);
+  if (!parentId)
+    return {
+      refusal:
+        "parentId must be the documentId of an existing document, from a search or a list. Nothing was asked or created.",
+    };
+  const read = await docs(
+    await connection(),
+    environment,
+    "GET",
+    `/documents/${parentId}/`,
+  );
+  if (!read.ok)
+    return {
+      refusal: `The parent document could not be read with the person's account, so nothing was asked or created: ${read.message} Check the parentId with a search or a list, or create the document at the top level.`,
+    };
+  const parent = (read.body ?? {}) as {
+    title?: unknown;
+    computed_link_reach?: unknown;
+    nb_accesses_ancestors?: unknown;
+    abilities?: { children_create?: unknown };
+  };
+  if (parent.abilities?.children_create === false)
+    return {
+      refusal:
+        "The person can read the parent document but cannot create documents under it, so nothing was asked or created. Create it at the top level instead, or under a document they can edit.",
+    };
+  const title =
+    typeof parent.title === "string" && parent.title.trim() !== ""
+      ? parent.title
+      : "(sans titre)";
+  shown.parentTitle = title;
+  shown.parentAccess = parentAccessLine(parent);
+  return { args: shown };
+}
+
 export async function callTool(
   connection: Connection,
   toolName: string,

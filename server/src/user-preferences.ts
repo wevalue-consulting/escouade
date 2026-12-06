@@ -8,11 +8,20 @@ import type { Database } from "./db/client";
 import { users } from "./db/schema";
 
 /*
+ * Escouade (#106) : les préférences que ce build ne lit plus. Elles restent dans les lignes déjà
+ * écrites (aucune migration ne réécrit ces données), mais ne sont plus rendues : `selfHostBannerDismissed`
+ * disait qu'une personne avait fermé la bannière d'hébergement de CopilotKit, retirée.
+ */
+export const RETIRED_PREFERENCES = ["selfHostBannerDismissed"] as const;
+
+/*
  * What is stored, over the defaults. A skin a later build no longer ships stays in the row, so going
  * back to a build that has it brings it back, but this build answers with its default.
  */
 function withDefaults(stored: Partial<UserPreferences>): UserPreferences {
-  const preferences = { ...DEFAULT_USER_PREFERENCES, ...stored };
+  const kept: Record<string, unknown> = { ...stored };
+  for (const key of RETIRED_PREFERENCES) delete kept[key];
+  const preferences = { ...DEFAULT_USER_PREFERENCES, ...kept };
   return isSkinId(preferences.skin)
     ? preferences
     : { ...preferences, skin: DEFAULT_USER_PREFERENCES.skin };

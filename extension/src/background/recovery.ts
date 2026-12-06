@@ -1,7 +1,7 @@
 // Finishes what a browser restart or a service-worker restart cut short (Task 9's Recovery, Review Focus 3): a recording
-// the browser closed on is sent to Intelligence with an interrupted outcome, a Stop is finished, a live recording picks
-// up again, and every drain of the connected person is sent; drains of anyone else wait for their person (Decision 19),
-// for at most KEPT_FOR_PERSON_MS.
+// the browser closed on is kept with an interrupted outcome, a Stop is finished, a live recording picks up again, and
+// every drain of the connected person is taken up and reported kept; drains of anyone else wait for their person
+// (Decision 19), for at most KEPT_FOR_PERSON_MS. Nothing is sent anywhere (shared/destination.ts).
 import { readLocal } from "../shared/storage";
 import { hasOffscreenDocument } from "./offscreen-document";
 import { type RecordingRecovery, recordingRecovery } from "./recording";

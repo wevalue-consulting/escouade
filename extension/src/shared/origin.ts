@@ -1,10 +1,6 @@
-// The OpenBot address rule and the gateway rule live beside the Recorder's API in shared/, so OpenBot itself checks an
-// address with the same rule before it hands one to the Recorder (the OpenBot browser's connection, the capture pass's
-// gateway).
-export {
-  isAllowedGatewayUrl,
-  normaliseOpenBotOrigin,
-} from "@openbot/shared/recorder-api";
+// The OpenBot address rule lives beside the Recorder's API in shared/, so OpenBot itself checks an address with the
+// same rule before it hands one to the Recorder (the OpenBot browser's connection).
+export { normaliseOpenBotOrigin } from "@openbot/shared/recorder-api";
 
 function parse(raw: string): URL | null {
   try {

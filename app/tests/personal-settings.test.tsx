@@ -45,7 +45,6 @@ afterAll(async () => {
 function capabilities(edition: "team" | "personal"): DeploymentCapabilities {
   return {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: edition === "personal",
     edition,
   };

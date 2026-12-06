@@ -154,7 +154,6 @@ function draw(edition: "team" | "personal", at = "/connections") {
   });
   client.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: edition === "personal",
     edition,
   });

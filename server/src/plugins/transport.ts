@@ -1,10 +1,10 @@
 import * as arcade from "./arcade";
 import * as builtinRoutines from "./builtin-routines";
 import * as composio from "./composio";
+import type { ToolArgumentInspection } from "./content-governance";
 import * as driveRest from "./google-drive-rest";
 import * as grist from "./grist";
 import * as laSuiteDocs from "./lasuite-docs";
-import type { ToolArgumentInspection } from "./content-governance";
 import type { ListedTool, McpCallResult } from "./mcp";
 import * as mcp from "./mcp";
 import * as microsoftGraph from "./microsoft-graph";
@@ -154,6 +154,20 @@ export type VendorTransport = {
     toolName: string,
     args: Record<string, unknown>,
   ): Promise<string | SecretRefusal | null>;
+  /**
+   * Escouade (#73) : ce que la carte doit montrer et que seul le fournisseur sait, lu avec le compte
+   * de la personne avant la carte. Rend les arguments que l'appel porte désormais (la carte, la règle
+   * et le transport voient les mêmes), un refus quand la lecture échoue, ou null quand l'outil n'a
+   * rien à lire. Docs y lit le document parent d'une création (`lasuite-docs.ts`).
+   *
+   * `connection` n'est ouverte qu'à la demande : un outil sans lecture ne coûte ni jeton ni réseau.
+   * Le refus est consigné au registre en `before_approval_read`.
+   */
+  readBeforeApproval?(
+    toolName: string,
+    args: Record<string, unknown>,
+    connection: () => Promise<{ url: string; token?: string }>,
+  ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null>;
 };
 
 /**

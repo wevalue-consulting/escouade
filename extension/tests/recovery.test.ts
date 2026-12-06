@@ -1,6 +1,7 @@
 // A browser restart: the service worker, storage.session, the offscreen document and every timer go, while
 // storage.local and the document's IndexedDB outbox stay. Recovery hands every recording the restart cut short to a new
-// document, which sends what its outbox kept to Intelligence (with an interrupted outcome for the one that was live).
+// document, which keeps what its outbox holds (with an interrupted outcome for the one that was live) and sends none of
+// it anywhere: a recording has no destination (#32, #139).
 import {
   afterAll,
   afterEach,
@@ -24,7 +25,7 @@ import {
 } from "../src/protocol/messages";
 import { KEPT_FOR_PERSON_MS } from "../src/shared/limits";
 import { isRecordablePage } from "../src/shared/origin";
-import type { DrainRecord } from "../src/shared/storage";
+import type { ConnectionRecord, DrainRecord } from "../src/shared/storage";
 import {
   type ChromeFake,
   type FakePort,
@@ -122,9 +123,6 @@ const toDocument = (port: FakePort | null = doc) =>
 const sentToDocument = (type: string, port: FakePort | null = doc) =>
   toDocument(port).filter((message) => message.type === type);
 
-/** The managed policy's pinned Intelligence addresses; null when the organization pins none. */
-let pinnedIntelligenceUrls: string[] | null = null;
-
 function doubles(): Partial<RecordingDeps> {
   return {
     createNetworkCapture: () => ({
@@ -146,11 +144,7 @@ function doubles(): Partial<RecordingDeps> {
       active: () => false,
     }),
     acceptPageNetworkEvent: () => null,
-    readPolicy: async () => ({
-      openbotUrl: null,
-      openbotUrlInvalid: false,
-      allowedIntelligenceUrls: pinnedIntelligenceUrls,
-    }),
+    readPolicy: async () => ({ openbotUrl: null, openbotUrlInvalid: false }),
     hasHostPermission: async () => true,
     now: () => now,
     timers: fakeTimers,
@@ -240,7 +234,6 @@ beforeEach(() => {
   docRecording = "";
   docPoll = setInterval(answerAsDocument, 1);
   timers = [];
-  pinnedIntelligenceUrls = null;
   now = 1_800_000_000_000;
   openbot.calls = [];
   connect();
@@ -270,23 +263,17 @@ test("a browser restart mid-recording hands the recording to a new document, whi
     expect.objectContaining({ recordingId: id, userId: "p1" }),
   ]);
   expect(drains()[0]?.kept).toBeUndefined();
-  // The document recovers it: the streamer reads its outbox and queues the interrupted outcome itself.
+  // The document recovers it: its keeper reads its outbox and queues the interrupted outcome itself. It is handed no
+  // token and no OpenBot address: it sends nothing anywhere (#139).
   expect(sentToDocument("offscreen.stop")).toEqual([]);
   expect(sentToDocument("offscreen.recover")).toEqual([
-    {
-      type: "offscreen.recover",
-      openbotUrl: origin,
-      token: "obr_one",
-      allowedIntelligenceUrls: null,
-      version: "0.0.0",
-      drains: drains(),
-    },
+    { type: "offscreen.recover", version: "0.0.0", drains: drains() },
   ]);
   const state = await recorderState();
   expect(state.phase).toBe("idle");
   expect(state.draining).toBe(1);
 
-  // Still there until the document has sent everything; then forgotten, and the document closes.
+  // Still there until the document says it is done with it; then forgotten, and the document closes.
   await settle();
   expect(drains()).toHaveLength(1);
   expect(fake.offscreen.open).toBe(true);
@@ -296,41 +283,15 @@ test("a browser restart mid-recording hands the recording to a new document, whi
   expect((await recorderState()).draining).toBe(0);
 });
 
-test("after a browser start, offscreen.recover carries the organization's pinned Intelligence addresses", async () => {
-  pinnedIntelligenceUrls = ["wss://intelligence.example.com"];
-  await recordThenRestartBrowser();
-  startWorker();
-  await recoverInterruptedRecording();
-
-  expect(sentToDocument("offscreen.recover")).toEqual([
-    {
-      type: "offscreen.recover",
-      openbotUrl: origin,
-      token: "obr_one",
-      allowedIntelligenceUrls: ["wss://intelligence.example.com"],
-      version: "0.0.0",
-      drains: drains(),
-    },
-  ]);
-});
-
-test("after a browser start with no pinned Intelligence addresses, offscreen.recover carries null", async () => {
-  await recordThenRestartBrowser();
-  startWorker();
-  await recoverInterruptedRecording();
-
-  const [recover] = sentToDocument("offscreen.recover");
-  expect(recover).toHaveProperty("allowedIntelligenceUrls", null);
-});
-
-test("a recovered recording whose pass is answered signed out waits for its person, who sends it by connecting again", async () => {
+test("a recovered recording whose connection is answered signed out waits for its person, who recovers it by connecting again", async () => {
   const id = await recordThenRestartBrowser();
   startWorker();
   await recoverInterruptedRecording();
-  doc?.postMessage({
-    type: "offscreen.signed-out",
+  // The connection check hears OpenBot answer signed out (connection.ts).
+  await handlers.connectionLost({
+    kind: "signed-out",
     reason: "revoked",
-    token: "obr_one",
+    connection: fake.storage.local.get("connection") as ConnectionRecord,
   });
   await until(
     () => drains()[0]?.kept?.waitingForReconnect === true,
@@ -357,7 +318,6 @@ test("a recovered recording whose pass is answered signed out waits for its pers
   );
   expect(sentToDocument("offscreen.recover")[1]).toEqual(
     expect.objectContaining({
-      token: "obr_two",
       drains: [expect.objectContaining({ recordingId: id })],
     }),
   );
@@ -449,14 +409,7 @@ test("a drain of another person waits for that person and nothing of it is sent;
     recordings: 1,
   });
   expect(sentToDocument("offscreen.recover")).toEqual([
-    {
-      type: "offscreen.recover",
-      openbotUrl: origin,
-      token: "obr_one",
-      allowedIntelligenceUrls: null,
-      version: "0.0.0",
-      drains: [parked],
-    },
+    { type: "offscreen.recover", version: "0.0.0", drains: [parked] },
   ]);
   expect(openbot.calls).toEqual([]);
 });
@@ -516,7 +469,7 @@ test("a recording that has waited for its person longer than OpenBot keeps anyon
   ]);
 });
 
-test("after a browser restart with nobody connected, the interrupted recording waits for its person and goes when they connect", async () => {
+test("after a browser restart with nobody connected, the interrupted recording waits for its person and is recovered when they connect", async () => {
   const id = await recordThenRestartBrowser();
   fake.storage.local.delete("connection");
   startWorker();
@@ -542,8 +495,11 @@ test("after a browser restart with nobody connected, the interrupted recording w
     "recover",
   );
   expect(sentToDocument("offscreen.recover")[0]).toEqual(
-    expect.objectContaining({ token: "obr_two" }),
+    expect.objectContaining({
+      drains: [expect.objectContaining({ recordingId: id })],
+    }),
   );
+  expect(sentToDocument("offscreen.recover")[0]).not.toHaveProperty("token");
   expect(drains().map((drain) => drain.kept)).toEqual([undefined]);
   expect(openbot.calls).toEqual([]);
 });

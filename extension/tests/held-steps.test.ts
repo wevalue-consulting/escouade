@@ -1,5 +1,5 @@
-// The steps a service worker holds, end to end: the real service worker and the real offscreen document side by side
-// over a fake Intelligence. The service worker's clock and timers are the test's, so a worker Chrome stopped does
+// The steps a service worker holds, end to end: the real service worker and the real offscreen document side by side,
+// the document keeping the recording in this browser (#139). The service worker's clock and timers are the test's, so a worker Chrome stopped does
 // nothing more, as a stopped one does; the document runs on the browser's timers. The steps and phrases are rows of
 // the full end-to-end run (fixtures/e2e-held-steps.json, fixtures/e2e-run1b-narration.json).
 import { afterEach, beforeEach, expect, test } from "bun:test";
@@ -38,9 +38,9 @@ import {
   type FakePort,
   installChromeFake,
 } from "./support/chrome-fake";
-import { gatewayDestination } from "./support/capture-destination";
-import { type FakeGateway, startFakeGateway } from "./support/fake-gateway";
+import { type FakeOpenBot, startFakeOpenBot } from "./support/fake-openbot";
 import { fakeMicrophone, fakeSpeech } from "./support/fake-speech";
+import { keptEvents } from "./support/kept-events";
 
 const EXTENSION_ID = "test";
 const ada = { id: "p1", name: "Ada", email: "ada@example.test" };
@@ -87,19 +87,22 @@ async function until(check: () => boolean | Promise<boolean>, label: string) {
   }
 }
 
-// ---- The fake OpenBot and Intelligence --------------------------------------------------------
+// ---- The fake OpenBot, and what the recording keeps ----------------------------------------------
 
-let gateway: FakeGateway;
+let openbot: FakeOpenBot;
 function route(request: Request): Response | null {
   const path = new URL(request.url).pathname;
   if (path.startsWith("/api/recorder/"))
     return Response.json({ error: "Not found." }, { status: 404 });
   return null;
 }
-const sent = (trajectoryId: string) =>
-  gateway.events(trajectoryId).map((entry) => entry.raw as CapturedEvent);
-const names = (trajectoryId: string) =>
-  sent(trajectoryId).map((event) => event.name);
+const kept = (trajectoryId: string): Promise<CapturedEvent[]> =>
+  keptEvents(databaseName, trajectoryId);
+const names = async (trajectoryId: string) =>
+  (await kept(trajectoryId)).map((event) => event.name);
+/** The recording's outcomes kept so far: two once it stopped (its start, then how it ended). */
+const outcomes = async (trajectoryId: string) =>
+  (await names(trajectoryId)).filter((name) => name === "outcome").length;
 
 // ---- Time --------------------------------------------------------------------------------------
 
@@ -187,15 +190,28 @@ let databaseCounter = 0;
 let documents: ReturnType<typeof documentTimers>[] = [];
 let speech = fakeSpeech();
 let microphone = fakeMicrophone();
+/** How long each event the browser's documents keep takes to be stored; one object per browser, which its documents
+ * hold on to. */
+let storing = { delayMs: 0 };
 
 function runDocument(): void {
   const timers = documentTimers();
   documents.push(timers);
+  const name = databaseName;
+  const slowness = storing;
   fake.runAs("offscreen-document", () =>
     createOffscreenController({
-      openOutbox: () => openOutbox(databaseName),
+      openOutbox: async () => {
+        const outbox = await openOutbox(name);
+        return {
+          ...outbox,
+          put: async (item, stepKey) => {
+            if (slowness.delayMs > 0) await sleep(slowness.delayMs);
+            return outbox.put(item, stepKey);
+          },
+        };
+      },
       connectPort: () => chrome.runtime.connect({ name: PORT_OFFSCREEN }),
-      destination: gatewayDestination(() => gateway),
       now: () => clock,
       timers,
       voice: {
@@ -232,11 +248,7 @@ function startWorker() {
       active: () => false,
     }),
     acceptPageNetworkEvent: () => null,
-    readPolicy: async () => ({
-      openbotUrl: null,
-      openbotUrlInvalid: false,
-      allowedIntelligenceUrls: null,
-    }),
+    readPolicy: async () => ({ openbotUrl: null, openbotUrlInvalid: false }),
     hasHostPermission: async () => true,
     recordingHasDestination: () => true,
     now: () => clock,
@@ -280,8 +292,7 @@ function contentPort(): FakePort {
   });
 }
 
-/** Records on tab 7 (on `url`) from `at`, and resolves with the recording's trajectory once its start reached
- * Intelligence. */
+/** Records on tab 7 (on `url`) from `at`, and resolves with the recording's trajectory once its start is kept. */
 async function record(at: number, title: string, url = ORDER): Promise<string> {
   clock = at;
   fake.tabs.set(7, {
@@ -295,8 +306,8 @@ async function record(at: number, title: string, url = ORDER): Promise<string> {
   const active = fake.storage.local.get("activeRecording") as DrainRecord;
   const trajectoryId = active.trajectoryIds[0] ?? "";
   await until(
-    () => names(trajectoryId).includes("outcome"),
-    "the recording's start in Intelligence",
+    async () => (await names(trajectoryId)).includes("outcome"),
+    "the recording's start kept",
   );
   return trajectoryId;
 }
@@ -310,7 +321,8 @@ beforeEach(async () => {
   network = null;
   speech = fakeSpeech();
   microphone = fakeMicrophone();
-  gateway = await startFakeGateway({ extraRoutes: route });
+  storing = { delayMs: 0 };
+  openbot = startFakeOpenBot(route);
   fake = installChromeFake({
     extensionId: EXTENSION_ID,
     manifestVersion: "0.3.0",
@@ -319,7 +331,7 @@ beforeEach(async () => {
     setTimeout(runDocument, 0);
   });
   fake.storage.local.set("connection", {
-    openbotUrl: gateway.httpUrl,
+    openbotUrl: openbot.httpUrl,
     token: "obr_one",
     connectionId: "c-obr_one",
     user: ada,
@@ -332,7 +344,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await settle();
   for (const timers of documents) timers.quit();
-  await gateway.stop();
+  await openbot.stop();
   fake.uninstall();
   for (const key of ["indexedDB", "IDBKeyRange"] as const) {
     if (saved[key] === undefined) Reflect.deleteProperty(globals, key);
@@ -340,7 +352,7 @@ afterEach(async () => {
   }
 }, 15_000);
 
-test("Chrome stops the service worker 600 ms after the person clicks Archive order: the click and its PATCH reach Intelligence after the restart, in order", async () => {
+test("Chrome stops the service worker 600 ms after the person clicks Archive order: the click and its PATCH are kept after the restart, in order", async () => {
   // Run 5: the person clicks Archive order, which PATCHes the order, and Chrome stops the service worker 600 ms later.
   // The click was still held (its window open for the call that saves it) and never reached Intelligence.
   const click = rows.archiveClick;
@@ -370,7 +382,7 @@ test("Chrome stops the service worker 600 ms after the person clicks Archive ord
     },
   });
   await advanceTo(click.timestamp + 600);
-  expect(names(trajectoryId)).not.toContain("click");
+  expect(await names(trajectoryId)).not.toContain("click");
 
   await restartWorker();
   // The document reconnects its port (its backoff's first try), and the person goes on: they tick Notify 4.4 s after
@@ -381,11 +393,13 @@ test("Chrome stops the service worker 600 ms after the person clicks Archive ord
   after.postMessage({ type: "content.event", event: notify });
   await advanceTo(clock + 5_000);
   await until(
-    () => names(trajectoryId).filter((name) => name === "click").length === 2,
-    "both clicks in Intelligence",
+    async () =>
+      (await names(trajectoryId)).filter((name) => name === "click").length ===
+      2,
+    "both clicks kept",
   );
 
-  const events = sent(trajectoryId);
+  const events = await kept(trajectoryId);
   expect(events.map((event) => event.name)).toEqual([
     "recording.started",
     "outcome",
@@ -415,7 +429,7 @@ test("Chrome stops the service worker 600 ms after the person clicks Archive ord
   );
 }, 15_000);
 
-test("the browser quits 400 ms after the person typed a reason: the next start sends the click and the typing, then the interrupted outcome", async () => {
+test("the browser quits 400 ms after the person typed a reason: the next start keeps the click and the typing, then the interrupted outcome", async () => {
   // Edge run: the last click and the typing before the browser quit never reached Intelligence. These are run 4's
   // click on Reason and what was typed into it.
   const click = rows.reasonClick;
@@ -431,11 +445,15 @@ test("the browser quits 400 ms after the person typed a reason: the next start s
   await advanceTo(typed.timestamp);
   port.postMessage({ type: "content.event", event: typed });
   await advanceTo(typed.timestamp + 400);
-  expect(names(trajectoryId)).not.toContain("input");
+  expect(await names(trajectoryId)).not.toContain("input");
 
   await restartBrowser();
-  await until(() => drains().length === 0, "the recording sent and forgotten");
-  expect(names(trajectoryId)).toEqual([
+  await until(
+    async () =>
+      (await outcomes(trajectoryId)) === 2 && drains()[0]?.kept !== undefined,
+    "the recording kept, its interrupted outcome last",
+  );
+  expect(await names(trajectoryId)).toEqual([
     "recording.started",
     "outcome",
     "navigation",
@@ -443,7 +461,7 @@ test("the browser quits 400 ms after the person typed a reason: the next start s
     "input",
     "outcome",
   ]);
-  const events = sent(trajectoryId);
+  const events = await kept(trajectoryId);
   expect(events[4]?.value).toMatchObject({
     target: { name: "Reason", value: "Sent while the socket was down" },
   });
@@ -454,7 +472,7 @@ test("the browser quits 400 ms after the person typed a reason: the next start s
   expect(fake.storage.local.get("heldSteps")).toBeUndefined();
 }, 15_000);
 
-test("a narrated recording reaches Intelligence in time order: each phrase goes in ahead of the steps taken while it was said", async () => {
+test("a narrated recording is kept in time order: each phrase goes in ahead of the steps taken while it was said", async () => {
   // Run 1b: the person talks while they work. Each phrase's transcript is stamped with its start but exists only when
   // the phrase ends, 4 to 9 s later; the steps taken meanwhile had already gone, so 10 of its 120 rows were out of order.
   const transcripts = narration.filter((row) => row.name === "transcript");
@@ -549,11 +567,11 @@ test("a narrated recording reaches Intelligence in time order: each phrase goes 
   await advanceTo(third.endedAt + 6_000);
   expect(await page({ type: "page.stop" })).toEqual({ ok: true });
   await until(
-    () => names(trajectoryId).filter((name) => name === "outcome").length === 2,
+    async () => (await outcomes(trajectoryId)) === 2,
     "the recording stopped",
   );
 
-  const events = sent(trajectoryId);
+  const events = await kept(trajectoryId);
   const spoken = events.filter((event) => event.name === "transcript");
   expect(spoken.map((event) => event.timestamp)).toEqual([
     first.startedAt,
@@ -595,10 +613,10 @@ test("Stop while a phrase is being said: the phrase goes in ahead of the steps t
   listening.end();
   expect(await stopping).toEqual({ ok: true });
   await until(
-    () => names(trajectoryId).filter((name) => name === "outcome").length === 2,
+    async () => (await outcomes(trajectoryId)) === 2,
     "the recording stopped",
   );
-  expect(names(trajectoryId)).toEqual([
+  expect(await names(trajectoryId)).toEqual([
     "recording.started",
     "outcome",
     "navigation",
@@ -606,11 +624,11 @@ test("Stop while a phrase is being said: the phrase goes in ahead of the steps t
     "click",
     "outcome",
   ]);
-  const times = sent(trajectoryId).map((event) => event.timestamp);
+  const times = (await kept(trajectoryId)).map((event) => event.timestamp);
   expect(times).toEqual([...times].sort((a, b) => a - b));
 }, 15_000);
 
-test("the browser quits 2 ms after the typed name left for Intelligence: the next start never sends it again, and sends the click and typing still held once", async () => {
+test("the browser quits 2 ms after the typed name was kept: the next start never keeps it again, and keeps the click and typing still held once", async () => {
   // The final run's Edge restart (trajectory 88456df7): the name's window closed as the click on Reason began, so it left
   // a second later, at 57.772, and reached Intelligence as the browser quit at 57.774. The held steps in storage still
   // listed it, and the restarted browser sent it a second time, with the same timestamp.
@@ -634,20 +652,24 @@ test("the browser quits 2 ms after the typed name left for Intelligence: the nex
   const leaves = quitRun.reasonClick.timestamp - 250 + 1_000; // its window closed 250 ms before the next step; then 1 s to settle
   expect(leaves).toBe(quitRun.quitAt - 2);
   await fireDueAt(leaves);
-  const typedName = () =>
-    sent(trajectoryId).filter(
+  const typedName = async () =>
+    (await kept(trajectoryId)).filter(
       (event) =>
         event.name === "input" &&
         (event.value as { target?: { value?: string } }).target?.value ===
           "Rita Restart",
     );
-  await until(() => typedName().length === 1, "the name in Intelligence");
+  await until(async () => (await typedName()).length === 1, "the name kept");
   expect(fake.storage.local.get("heldSteps")).toBeDefined();
 
   clock = quitRun.quitAt;
   await restartBrowser();
-  await until(() => drains().length === 0, "the recording sent and forgotten");
-  expect(names(trajectoryId)).toEqual([
+  await until(
+    async () =>
+      (await outcomes(trajectoryId)) === 2 && drains()[0]?.kept !== undefined,
+    "the recording kept, its interrupted outcome last",
+  );
+  expect(await names(trajectoryId)).toEqual([
     "recording.started",
     "outcome",
     "navigation",
@@ -657,8 +679,8 @@ test("the browser quits 2 ms after the typed name left for Intelligence: the nex
     "input",
     "outcome",
   ]);
-  expect(typedName()).toHaveLength(1);
-  const events = sent(trajectoryId);
+  expect(await typedName()).toHaveLength(1);
+  const events = await kept(trajectoryId);
   expect(
     events.slice(3, 7).map((event) => [event.name, event.timestamp]),
   ).toEqual(steps.map((step) => [step.name, step.timestamp]));
@@ -673,7 +695,7 @@ test("the browser quits 2 ms after the typed name left for Intelligence: the nex
   expect(fake.storage.local.get("heldSteps")).toBeUndefined();
 }, 15_000);
 
-test("Chrome stops the service worker 2 ms after the typed name left: the restarted worker sends the steps it still held once, and never the name again", async () => {
+test("Chrome stops the service worker 2 ms after the typed name was kept: the restarted worker keeps the steps it still held once, and never the name again", async () => {
   // The same moment as the Edge restart above, with Chrome stopping only the service worker: the restarted worker takes
   // up the held steps storage still lists, the name among them.
   const steps = [
@@ -693,24 +715,24 @@ test("Chrome stops the service worker 2 ms after the typed name left: the restar
     await settle();
   }
   await fireDueAt(quitRun.quitAt - 2);
-  const typedName = () =>
-    sent(trajectoryId).filter(
+  const typedName = async () =>
+    (await kept(trajectoryId)).filter(
       (event) =>
         event.name === "input" &&
         (event.value as { target?: { value?: string } }).target?.value ===
           "Rita Restart",
     );
-  await until(() => typedName().length === 1, "the name in Intelligence");
+  await until(async () => (await typedName()).length === 1, "the name kept");
 
   clock = quitRun.quitAt;
   await restartWorker();
   await advanceTo(quitRun.quitAt + 5_000);
   expect(await page({ type: "page.stop" })).toEqual({ ok: true });
   await until(
-    () => names(trajectoryId).filter((name) => name === "outcome").length === 2,
+    async () => (await outcomes(trajectoryId)) === 2,
     "the recording stopped",
   );
-  expect(names(trajectoryId)).toEqual([
+  expect(await names(trajectoryId)).toEqual([
     "recording.started",
     "outcome",
     "navigation",
@@ -720,7 +742,7 @@ test("Chrome stops the service worker 2 ms after the typed name left: the restar
     "input",
     "outcome",
   ]);
-  expect(typedName()).toHaveLength(1);
+  expect(await typedName()).toHaveLength(1);
 }, 15_000);
 
 // ---- The agent's side across a service-worker restart ---------------------------------------------------------------
@@ -769,7 +791,7 @@ function trafficAt(
  * a conversation of its own (real recorded traffic) on a Thread, as in runs 1 and 2; the person clicks Approve without
  * the agent, New thread, the chat box, types and sends, and the page runs its agent on the new Thread (real recorded
  * traffic with a backend tool, as run 4's answer used one). At `stopAt`, Chrome stops the service worker, and the next
- * content event or page traffic starts it again. Resolves with what reached Intelligence.
+ * content event or page traffic starts it again. Resolves with what the recording kept.
  */
 async function recordRunFour(options: {
   conversation: boolean;
@@ -829,18 +851,18 @@ async function recordRunFour(options: {
   await advanceTo((timeline.at(-1)?.at ?? clock) + 10_000);
   expect(await page({ type: "page.stop" })).toEqual({ ok: true });
   await until(
-    () => names(trajectoryId).filter((name) => name === "outcome").length === 2,
+    async () => (await outcomes(trajectoryId)) === 2,
     "the recording stopped",
   );
-  return sent(trajectoryId);
+  return kept(trajectoryId);
 }
 
 /** The same steps and traffic recorded again, without the stop, in a browser of its own. */
 async function recordRunFourWithoutStop(conversation: boolean) {
-  await gateway.stop();
+  await openbot.stop();
   for (const timers of documents) timers.quit();
   fake.uninstall();
-  gateway = await startFakeGateway({ extraRoutes: route });
+  openbot = startFakeOpenBot(route);
   globals.indexedDB = new IDBFactory();
   databaseName = `held-steps-${Date.now()}-${databaseCounter++}`;
   documents = [];
@@ -853,7 +875,7 @@ async function recordRunFourWithoutStop(conversation: boolean) {
     setTimeout(runDocument, 0);
   });
   fake.storage.local.set("connection", {
-    openbotUrl: gateway.httpUrl,
+    openbotUrl: openbot.httpUrl,
     token: "obr_one",
     connectionId: "c-obr_one",
     user: ada,
@@ -942,7 +964,7 @@ for (const { moment, stopAt, linked, ...when } of [
     linked: "moved",
   },
 ] as const)
-  test(`Chrome stops the service worker ${moment}: no row reaches Intelligence twice, and each Thread is linked once`, async () => {
+  test(`Chrome stops the service worker ${moment}: no row is kept twice, and each Thread is linked once`, async () => {
     const restarted = await recordRunFour({
       conversation: true,
       stopAt,
@@ -968,7 +990,7 @@ for (const { moment, stopAt, linked, ...when } of [
     expect(asked.length).toBeLessThanOrEqual(1);
   }, 30_000);
 
-test("a site the person glances at mid-recording and leaves out on its mark 6 s later never reaches Intelligence, not even its arrival", async () => {
+test("a site the person glances at mid-recording and leaves out on its mark 6 s later is never kept, not even its arrival", async () => {
   // The person opens example.org while recording, waits about 6 s and presses "Don't record example.org" on the mark.
   // Its arrival (address and title) used to have reached Intelligence already: a page change was held only for its 2 s
   // redirect wait.
@@ -1025,11 +1047,11 @@ test("a site the person glances at mid-recording and leaves out on its mark 6 s 
   await advanceTo(clock + 5_000);
   expect(await page({ type: "page.stop" })).toEqual({ ok: true });
   await until(
-    () => names(trajectoryId).filter((name) => name === "outcome").length === 2,
+    async () => (await outcomes(trajectoryId)) === 2,
     "the recording stopped",
   );
 
-  expect(names(trajectoryId)).toEqual([
+  expect(await names(trajectoryId)).toEqual([
     "recording.started",
     "outcome",
     "navigation",
@@ -1037,31 +1059,34 @@ test("a site the person glances at mid-recording and leaves out on its mark 6 s 
     "click",
     "outcome",
   ]);
-  expect(JSON.stringify(sent(trajectoryId))).not.toContain("example.org");
-  expect(JSON.stringify(sent(trajectoryId))).not.toContain("Example Domain");
-  const times = sent(trajectoryId).map((event) => event.timestamp);
+  expect(JSON.stringify(await kept(trajectoryId))).not.toContain("example.org");
+  expect(JSON.stringify(await kept(trajectoryId))).not.toContain(
+    "Example Domain",
+  );
+  const times = (await kept(trajectoryId)).map((event) => event.timestamp);
   expect(times).toEqual([...times].sort((a, b) => a - b));
 }, 20_000);
 
 test("a browser's service worker still finishing its last Stop never closes the next browser's document, so a restart there never opens a second one", async () => {
   // A full test run (and its gate's test:ci) lost a click of "Chrome stops the service worker 300 ms after a click":
-  // the test before it ended while its recording's drain was still finishing, and that browser's service worker, once
-  // Intelligence acknowledged the last events, closed its document through the `chrome` the next test had installed,
-  // closing that test's document. After its service worker restarted, recovery found no document and opened a second
-  // one, and two documents streamed the same trajectory, so rows reached Intelligence out of order or after the outcome.
+  // the test before it ended while its recording's Stop was still finishing, and that browser's service worker, once
+  // the recording was done, closed its document through the `chrome` the next test had installed, closing that test's
+  // document. After its service worker restarted, recovery found no document and opened a second one, and two
+  // documents kept the same trajectory, so rows were stored out of order or after the outcome.
   const click = rows.archiveClick;
-  const first = { fake, gateway, documents };
+  const first = { fake, openbot, documents, storing };
   await record(click.timestamp - 3_000, "The recording the last test stops");
   const before = contentPort();
   await advanceTo(click.timestamp);
   before.postMessage({ type: "content.event", event: click });
   await advanceTo(click.timestamp + 5_000);
-  // Intelligence acknowledges the last events a moment late, so the drain finishes after the next browser recorded.
-  gateway.delayNextAck(1_500);
-  expect(await page({ type: "page.stop" })).toEqual({ ok: true });
+  // The first browser stores its outcome a moment late, so its Stop finishes after the next browser recorded.
+  first.storing.delayMs = 1_500;
+  const stopping = page({ type: "page.stop" });
 
   // The next browser, as the next test installs it.
-  gateway = await startFakeGateway({ extraRoutes: route });
+  storing = { delayMs: 0 };
+  openbot = startFakeOpenBot(route);
   globals.indexedDB = new IDBFactory();
   databaseName = `held-steps-${Date.now()}-${databaseCounter++}`;
   documents = [];
@@ -1074,7 +1099,7 @@ test("a browser's service worker still finishing its last Stop never closes the 
     setTimeout(runDocument, 0);
   });
   fake.storage.local.set("connection", {
-    openbotUrl: gateway.httpUrl,
+    openbotUrl: openbot.httpUrl,
     token: "obr_one",
     connectionId: "c-obr_one",
     user: ada,
@@ -1088,7 +1113,9 @@ test("a browser's service worker still finishing its last Stop never closes the 
       "The recording the next test makes",
     );
     expect(fake.offscreen.open).toBe(true);
-    // The first browser's drain finishes and its service worker closes its own document, never this one.
+    // The first browser's Stop finishes, its recording kept, and its service worker closes its own document, never
+    // this one.
+    expect(await stopping).toEqual({ ok: true });
     await until(
       () => !first.fake.offscreen.open || !fake.offscreen.open,
       "a document closed",
@@ -1112,12 +1139,11 @@ test("a browser's service worker still finishing its last Stop never closes the 
     await advanceTo(clock + 5_000);
     expect(await page({ type: "page.stop" })).toEqual({ ok: true });
     await until(
-      () =>
-        names(trajectoryId).filter((name) => name === "outcome").length === 2,
+      async () => (await outcomes(trajectoryId)) === 2,
       "the next recording stopped",
     );
     expect(fake.offscreen.created).toHaveLength(1);
-    expect(names(trajectoryId)).toEqual([
+    expect(await names(trajectoryId)).toEqual([
       "recording.started",
       "outcome",
       "navigation",
@@ -1126,6 +1152,6 @@ test("a browser's service worker still finishing its last Stop never closes the 
     ]);
   } finally {
     for (const timers of first.documents) timers.quit();
-    await first.gateway.stop();
+    await first.openbot.stop();
   }
 }, 30_000);

@@ -203,11 +203,11 @@ const MUTANTS: Mutant[] = [
   },
   // --- La bannière et l'enregistrement restent fermés.
   {
-    name: "bannière : relue dans OPENBOT_SELF_HOST_BANNER",
+    name: "bannière : son champ revient, relu dans OPENBOT_SELF_HOST_BANNER",
     file: APP,
     edits: one(
-      "      selfHostBanner: false,\n",
-      '      selfHostBanner: process.env.OPENBOT_SELF_HOST_BANNER === "true",\n',
+      "      generativeUi: config.generativeUi,\n",
+      '      generativeUi: config.generativeUi,\n      selfHostBanner: process.env.OPENBOT_SELF_HOST_BANNER === "true",\n',
     ),
     suite: HEALTH,
   },

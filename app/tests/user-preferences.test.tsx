@@ -101,7 +101,6 @@ test("successful writes update only the current account cache; failures preserve
   const bobKey = userPreferencesQueryOptions("bob").queryKey;
   client.setQueryData(bobKey, {
     messageListEmphasis: "agent",
-    selfHostBannerDismissed: false,
     approvalCardExplained: false,
     narration: null,
     skin: "opendots",
@@ -114,7 +113,6 @@ test("successful writes update only the current account cache; failures preserve
     Response.json({
       preferences: {
         messageListEmphasis: "thread",
-        selfHostBannerDismissed: false,
         approvalCardExplained: false,
         narration: null,
         skin: "openbot",
@@ -132,7 +130,6 @@ test("successful writes update only the current account cache; failures preserve
   });
   expect(client.getQueryData<UserPreferences>(bobKey)).toEqual({
     messageListEmphasis: "agent",
-    selfHostBannerDismissed: false,
     approvalCardExplained: false,
     narration: null,
     skin: "opendots",
@@ -149,7 +146,6 @@ test("successful writes update only the current account cache; failures preserve
     ),
   ).toEqual({
     messageListEmphasis: "thread",
-    selfHostBannerDismissed: false,
     approvalCardExplained: false,
     narration: null,
     skin: "openbot",

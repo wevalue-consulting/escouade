@@ -20,7 +20,6 @@ import AgentOrb from "@/components/agents/orb/agent-orb";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { NavigationTarget } from "@/components/layout/navigation-target";
 import { OpenBotVersion } from "@/components/layout/openbot-version";
-import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import {
   DropdownMenu,
@@ -450,7 +449,6 @@ export function OpenDotsFrame({ children }: { children: ReactNode }) {
           place={place}
         />
         <UpdateBanner />
-        <SelfHostBanner />
         <div className="relative flex min-h-0 flex-1">
           <main
             className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"

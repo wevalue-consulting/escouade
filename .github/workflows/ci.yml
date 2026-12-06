@@ -323,9 +323,11 @@ jobs:
           # the image sets NODE_ENV=production, where that combination refuses to start rather than
           # serve an open deployment.
           #
-          # Placeholders, not secrets. `loadConfig` only checks that Intelligence and a licence are
-          # present and well-formed; nothing is contacted at start-up and /api/capabilities reads
-          # config alone.
+          # Des valeurs factices, pas des secrets. Les trois `INTELLIGENCE_*` sont celles d'un ancien
+          # `.env` : depuis #31, l'image ne les lit plus, garde les conversations dans Postgres et
+          # nomme ces variables au démarrage (`intelligence-variables-ignored`). Les garder ici
+          # vérifie qu'un ancien `.env` démarre encore. Rien n'est contacté au démarrage, et
+          # /api/capabilities ne lit que la configuration.
           docker run -d --name openbot-ci -p 3001:3001 \
             -e EMBEDDED_POSTGRES=on \
             -e KEY_ENCRYPTION_KEY="$(openssl rand -base64 32)" \

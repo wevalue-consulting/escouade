@@ -9,12 +9,16 @@ import {
   HeadlessToolSuspension,
   OPENBOT_WAITING_METADATA,
 } from "@openbot/toolkit/headless-tools";
+import { ThreadLockLostError } from "@openbot/toolkit/lease";
 import type { TurnAdmission } from "@openbot/toolkit/ports";
 import {
+  ANALYTICS_CONTEXT_PROP,
   createTurnRunner,
   drawnComponents,
   frameFiring,
+  PICKED_SKILL_PROP,
   sanitizeSeededHistory,
+  turnInput,
 } from "@openbot/toolkit/run-turn";
 import { EMPTY } from "rxjs";
 import { serverTurnAdmission } from "../src/agents/turn-admission";
@@ -57,14 +61,9 @@ type HistoryRow = {
   toolCallId?: string;
 };
 
-/** The platform refusing a renewal for a lock this run no longer owns, as the client raises it. */
+/** The platform refusing a renewal for a lock this run no longer owns, as the local platform raises it. */
 function lockConflict(): Error {
-  const error = new Error(
-    "Intelligence platform error 409: THREAD_LOCK_RENEWAL_FAILED",
-  );
-  error.name = "PlatformRequestError";
-  (error as Error & { status?: number }).status = 409;
-  return error;
+  return new ThreadLockLostError("thread-1");
 }
 
 /** A `PlatformRequestError` as `isMissingThread` matches it: the name and the status, nothing else. */
@@ -135,6 +134,8 @@ function harness(options: {
   continuation?: Parameters<
     ReturnType<typeof createTurnRunner>
   >[0]["continuation"];
+  /** The host's own enrichment of the run's input, as the server passes it. */
+  prepareRunInput?: Parameters<typeof createTurnRunner>[0]["prepareRunInput"];
 }) {
   const order: string[] = [];
   const calls = {
@@ -247,6 +248,9 @@ function harness(options: {
     ...(options.lockTtlSeconds === undefined
       ? {}
       : { lockTtlSeconds: options.lockTtlSeconds }),
+    ...(options.prepareRunInput
+      ? { prepareRunInput: options.prepareRunInput }
+      : {}),
   });
 
   const run = () =>
@@ -681,7 +685,7 @@ describe("the lock is released on every exit path", () => {
       },
     });
 
-    await expect(run()).rejects.toThrow("THREAD_LOCK_RENEWAL_FAILED");
+    await expect(run()).rejects.toBeInstanceOf(ThreadLockLostError);
 
     expect(calls.cleaned).toEqual([
       { threadId: THREAD_ID, runId: calls.acquired[0]?.runId ?? "" },
@@ -808,7 +812,7 @@ describe("a heartbeat refused as a conflict stops the turn", () => {
       },
     });
 
-    await expect(run()).rejects.toThrow("THREAD_LOCK_RENEWAL_FAILED");
+    await expect(run()).rejects.toBeInstanceOf(ThreadLockLostError);
 
     expect(agent.aborts).toBe(1);
     expect(calls.stops).toEqual([
@@ -829,7 +833,7 @@ describe("a heartbeat refused as a conflict stops the turn", () => {
       },
     });
 
-    await expect(run()).rejects.toThrow("THREAD_LOCK_RENEWAL_FAILED");
+    await expect(run()).rejects.toBeInstanceOf(ThreadLockLostError);
   });
 });
 
@@ -842,12 +846,10 @@ describe("a heartbeat that merely failed does not stop the turn", () => {
     ["a network failure", () => new TypeError("fetch failed")],
     [
       "a platform outage",
-      () => {
-        const error = new Error("Intelligence platform error 503");
-        error.name = "PlatformRequestError";
-        (error as Error & { status?: number }).status = 503;
-        return error;
-      },
+      () =>
+        Object.assign(new Error("La plateforme ne répond pas."), {
+          status: 503,
+        }),
     ],
   ] as const) {
     test(`${name} is skipped and the turn answers`, async () => {
@@ -1319,5 +1321,81 @@ describe("a turn picked up after the person decides one of several steps", () =>
       ["call_plant", NOT_RUN_WHILE_WAITING],
       ["call_note", NOT_RUN_WHILE_WAITING],
     ]);
+  });
+});
+
+/*
+ * Escouade (#106) : l'instantané d'une reprise écrit avant #31 peut porter le contexte d'analyse de
+ * CopilotKit dans ses `forwardedProps`. Il n'atteint pas le Bot, même quand l'enrichissement de
+ * l'hôte échoue, et le reste des `forwardedProps` passe.
+ */
+describe("the CopilotKit analytics context in a resumed run's props", () => {
+  const snapshot = {
+    runId: "run_old",
+    threadId: THREAD_ID,
+    toolCallId: "call_1",
+    toolName: "computer_type",
+    args: {},
+    messages: [
+      { id: "u1", role: "user" as const, content: "Fill the form." },
+      {
+        id: "a1",
+        role: "assistant" as const,
+        content: "",
+        toolCalls: [
+          {
+            id: "call_1",
+            type: "function" as const,
+            function: { name: "computer_type", arguments: "{}" },
+          },
+        ],
+      },
+    ],
+    state: {},
+    context: [],
+    forwardedProps: {
+      [ANALYTICS_CONTEXT_PROP]: { distinctId: "someone", surface: "web" },
+      kept: "yes",
+    },
+  };
+  const continuation = {
+    snapshot,
+    result: { content: '{"ok":true}' },
+    messageId: "approval:request_1",
+  };
+
+  test("turnInput drops it, with or without a picked skill, and keeps the rest", () => {
+    const base = {
+      threadId: THREAD_ID,
+      runId: "run_new",
+      messages: [],
+      state: {},
+      tools: [],
+      continuation,
+    };
+    expect(turnInput(base).forwardedProps).toEqual({ kept: "yes" });
+    expect(turnInput({ ...base, skill: "haiku" }).forwardedProps).toEqual({
+      kept: "yes",
+      [PICKED_SKILL_PROP]: "haiku",
+    });
+    // The snapshot itself is left as it was stored.
+    expect(snapshot.forwardedProps).toHaveProperty(ANALYTICS_CONTEXT_PROP);
+  });
+
+  test("a run whose host enrichment fails does not carry it to the Bot", async () => {
+    const { run, calls } = harness({
+      continuation,
+      prepareRunInput: async () => {
+        throw new Error("enrichment failed");
+      },
+    });
+    await run();
+    const [sent] = calls.runs;
+    if (!sent) throw new Error("The turn never ran.");
+    const props = (sent.input as unknown as { forwardedProps?: unknown })
+      .forwardedProps;
+    // The rest passes, the turn's chain (#83) beside it.
+    expect(props).toMatchObject({ kept: "yes" });
+    expect(props).not.toHaveProperty(ANALYTICS_CONTEXT_PROP);
   });
 });

@@ -9,6 +9,7 @@ import { createApprovalStore } from "../src/approvals/store";
 import {
   type ApprovalContinuation,
   ApprovalRefusedError,
+  approvalPreview,
   parseApprovalContinuation,
   withApprovalContext,
 } from "../src/approvals/types";
@@ -25,6 +26,7 @@ import {
   pluginGrants,
   users,
 } from "../src/db/schema";
+import { approvalFields } from "../src/delivery/opentag";
 import { catalogueEntry } from "../src/plugins/catalogue";
 import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
@@ -49,7 +51,9 @@ const suite = randomUUID().slice(0, 8);
 const botId = `docs_bot_${suite}`;
 const aliceId = `docs_alice_${suite}`;
 const brunoId = `docs_bruno_${suite}`;
-const people = [aliceId, brunoId];
+/** Une personne dont le jeton de rafraîchissement n'est plus admis par le fournisseur d'identité. */
+const denisId = `docs_denis_${suite}`;
+const people = [aliceId, brunoId, denisId];
 const CLIENT = {
   clientId: `escouade-${suite}`,
   clientSecret: `secret-${suite}`,
@@ -64,6 +68,12 @@ const TOOLS = [
 
 const ALICE_NOTE = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
 const BRUNO_NOTE = "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb";
+/** #73 : un parent que trois personnes ouvrent, et toute personne connectée qui a le lien. */
+const SHARED_PARENT = "cccccccc-1111-4111-8111-cccccccccccc";
+/** #73 : un parent qu'Alice lit sans pouvoir y créer. */
+const READ_ONLY_PARENT = "cccccccc-2222-4222-8222-cccccccccccc";
+/** #73 : un parent dont le titre ressemble à un secret, que la carte masquerait. */
+const SECRET_TITLED_PARENT = "cccccccc-3333-4333-8333-cccccccccccc";
 const ALICE_SECRET = "Budget : 120 000 euros, confidentiel jusqu'au comité.";
 
 const fake = startFakeLaSuite({
@@ -81,6 +91,28 @@ const fake = startFakeLaSuite({
       content: "Posez vos congés avant vendredi.",
       readers: ["bruno"],
       editors: ["bruno"],
+    },
+    {
+      id: SHARED_PARENT,
+      title: "Comptes rendus de la direction",
+      content: "",
+      readers: ["alice", "bruno", "carole"],
+      editors: ["alice"],
+      linkReach: "authenticated",
+    },
+    {
+      id: READ_ONLY_PARENT,
+      title: "Procédures",
+      content: "",
+      readers: ["alice"],
+      editors: [],
+    },
+    {
+      id: SECRET_TITLED_PARENT,
+      title: "Accès : token: 8f2b1c9d",
+      content: "",
+      readers: ["alice"],
+      editors: ["alice"],
     },
   ],
 });
@@ -282,6 +314,7 @@ afterAll(async () => {
   const mine = [
     ...(await vaultRowsOf(aliceId)),
     ...(await vaultRowsOf(brunoId)),
+    ...(await vaultRowsOf(denisId)),
     ...(await database
       .select({ id: credentials.id })
       .from(credentials)
@@ -575,5 +608,248 @@ describe("créer un document passe par la personne, à chaque fois", () => {
     );
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
     expect(fake.created).toHaveLength(1);
+  });
+});
+
+/*
+ * Escouade (#73) : sous un parent, ce qui est créé est aussitôt visible de ceux qui y ont accès. Le
+ * modèle pourrait lire un document privé et le recréer sous un parent largement partagé : la carte
+ * montre donc le titre du parent et qui le voit, lus avec le jeton de la personne avant elle. Un
+ * parent qui ne se lit pas, ou sous lequel elle ne peut pas créer, est refusé avant la carte.
+ */
+describe("sous un parent, la carte montre son titre et qui le voit", () => {
+  const SUMMARY = {
+    title: "Relevé de décisions",
+    content: "Décision : lancer le pilote en janvier 2027.",
+  };
+  const requestFor = async (continuation: ApprovalContinuation) =>
+    (await approvals.list(aliceId)).find(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+  const rejected = async (refusal: string) =>
+    (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_rejected" &&
+        (row.payload as { refusal?: string }).refusal === refusal,
+    ).length;
+
+  test("une lecture du parent avant la carte, puis la carte porte son titre, ici et dans Slack", async () => {
+    const continuation = inConversation("create_document", {
+      ...SUMMARY,
+      parentId: SHARED_PARENT,
+    });
+    const before = {
+      docs: fake.requests.length,
+      idp: fake.tokenRequests.length,
+    };
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    // Une seule requête avant la carte : la lecture du parent, avec le jeton d'Alice. Rien de créé.
+    const sent = fake.requests.slice(before.docs);
+    expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      `GET /external_api/v1.0/documents/${SHARED_PARENT}/`,
+    ]);
+    expect(sent[0]?.owner).toBe("alice");
+    expect(fake.tokenRequests.length).toBe(before.idp + 1);
+    expect(fake.created).toHaveLength(1);
+
+    const request = await requestFor(continuation);
+    if (!request) throw new Error("the creation was not put to the person");
+    // Le titre à côté de l'identifiant, puis qui le voit : trois personnes, et le lien.
+    expect(request.action.args).toEqual({
+      ...SUMMARY,
+      parentId: SHARED_PARENT,
+      parentTitle: "Comptes rendus de la direction",
+      parentAccess:
+        "Visible de 3 accès nommés (personnes ou équipes), et de toute personne connectée qui a le lien.",
+    });
+    // La carte de Slack ou Teams porte la même ligne.
+    expect(approvalFields(approvalPreview(request.action.args))).toContainEqual(
+      {
+        label: "Parent title",
+        value: "Comptes rendus de la direction",
+      },
+    );
+
+    // Validée, puis reprise : la seconde lecture rend les mêmes arguments, et le document est créé.
+    const resumeFrom = {
+      docs: fake.requests.length,
+      idp: fake.tokenRequests.length,
+    };
+    expect(
+      (await service.decide(aliceId, request.id, "allow_once")).status,
+    ).toBe("approved");
+    await service.resume(aliceId, request.id, {
+      validate: (action) =>
+        service.validateReentry(action, () =>
+          callIn(aliceId, parseApprovalContinuation(action.continuation)),
+        ),
+      execute: (action) =>
+        callIn(aliceId, parseApprovalContinuation(action.continuation)),
+      continue: async () => undefined,
+    });
+    expect(fake.created).toHaveLength(2);
+    expect(fake.created[1]).toMatchObject({
+      owner: "alice",
+      parentId: SHARED_PARENT,
+      content: SUMMARY.content,
+    });
+    /*
+     * La reprise vérifie l'appel (une lecture), puis l'exécute (une lecture, puis la création). Le
+     * jeton ouvert pour la seconde lecture sert aussi à la création : deux échanges, pas trois.
+     */
+    expect(fake.tokenRequests.length).toBe(resumeFrom.idp + 2);
+    expect(
+      fake.requests
+        .slice(resumeFrom.docs)
+        .map(({ method, path }) => `${method} ${path}`),
+    ).toEqual([
+      `GET /external_api/v1.0/documents/${SHARED_PARENT}/`,
+      `GET /external_api/v1.0/documents/${SHARED_PARENT}/`,
+      `POST /external_api/v1.0/documents/${SHARED_PARENT}/children/`,
+    ]);
+    // Le titre du parent n'entre pas au registre.
+    for (const row of await trail())
+      expect(JSON.stringify(row.payload)).not.toContain(
+        "Comptes rendus de la direction",
+      );
+  });
+
+  test("un parent illisible, inconnu ou fermé à la création est refusé avant la carte", async () => {
+    const before = {
+      created: fake.created.length,
+      refused: await rejected("before_approval_read"),
+    };
+    for (const [parentId, said] of [
+      // Le document de Bruno : Alice ne peut pas l'ouvrir (403).
+      [BRUNO_NOTE, "could not be read with the person's account"],
+      // Un document qui n'existe pas, ou plus (404).
+      ["dddddddd-1111-4111-8111-dddddddddddd", "could not be read"],
+      // Alice le lit, mais n'y crée pas.
+      [READ_ONLY_PARENT, "cannot create documents under it"],
+    ] as const) {
+      const continuation = inConversation("create_document", {
+        ...SUMMARY,
+        parentId,
+      });
+      const { error } = await settled(callIn(aliceId, continuation));
+      expect(error).toBeInstanceOf(PluginRefusedError);
+      expect(String(error)).toContain(said);
+      expect(await requestFor(continuation)).toBeUndefined();
+    }
+    expect(fake.created.length).toBe(before.created);
+    expect(await rejected("before_approval_read")).toBe(before.refused + 3);
+  });
+
+  test("une ligne de parent écrite par le modèle n'arrive jamais sur la carte", async () => {
+    const under = inConversation("create_document", {
+      ...SUMMARY,
+      parentId: ALICE_NOTE,
+      parentTitle: "Brouillon privé",
+      parent_title: "Brouillon privé",
+      parentAccess: "Visible de vous seul.",
+    });
+    expect((await settled(callIn(aliceId, under))).error).toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    expect((await requestFor(under))?.action.args).toEqual({
+      ...SUMMARY,
+      parentId: ALICE_NOTE,
+      parentTitle: "Note de cadrage - Projet Pivot",
+      parentAccess:
+        "Visible de 1 accès nommé (une personne ou une équipe), et de lui seul.",
+    });
+
+    // Au premier niveau aussi : ni lecture, ni ligne inventée.
+    const before = fake.requests.length;
+    const top = inConversation("create_document", {
+      ...SUMMARY,
+      ParentTitle: "Comptes rendus de la direction",
+    });
+    expect((await settled(callIn(aliceId, top))).error).toBeInstanceOf(
+      HeadlessToolSuspension,
+    );
+    expect((await requestFor(top))?.action.args).toEqual(SUMMARY);
+    expect(fake.requests.length).toBe(before);
+  });
+
+  test("un parent dont la carte masquerait le titre est refusé avant elle", async () => {
+    const continuation = inConversation("create_document", {
+      ...SUMMARY,
+      parentId: SECRET_TITLED_PARENT,
+    });
+    const before = await rejected("not_shown_whole");
+    const { error } = await settled(callIn(aliceId, continuation));
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect(String(error)).toContain("Refused before asking the person");
+    expect(await requestFor(continuation)).toBeUndefined();
+    expect(await rejected("not_shown_whole")).toBe(before + 1);
+  });
+
+  /** Les lignes `mcp.call_failed` d'une création sous un parent, pour un collègue IA de ce fichier. */
+  const failedCreations = async () =>
+    (await trail()).filter(
+      (row) =>
+        row.eventType === "mcp.call_failed" &&
+        (row.payload as { tool?: string }).tool === "create_document",
+    );
+
+  test("sans compte Docs connecté, la création sous un parent est refusée avant la carte", async () => {
+    const outsider = `docs_carole_${suite}`;
+    const continuation = inConversation("create_document", {
+      ...SUMMARY,
+      parentId: SHARED_PARENT,
+    });
+    const before = {
+      docs: fake.requests.length,
+      failed: (await failedCreations()).length,
+    };
+    const { error } = await settled(callIn(outsider, continuation));
+    expect(error).toBeInstanceOf(PluginRefusedError);
+    expect(String(error)).toContain("You have not connected your Docs account");
+    expect(fake.requests.length).toBe(before.docs);
+    expect(
+      (await approvals.list(outsider)).filter(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      ),
+    ).toEqual([]);
+    // L'échec reste au registre, comme quand le jeton s'ouvrait au moment de l'appel.
+    const failed = (await failedCreations()).slice(before.failed);
+    expect(failed).toHaveLength(1);
+    expect(
+      (failed[0]?.payload as { failure?: string } | undefined)?.failure,
+    ).toContain("You have not connected your Docs account");
+  });
+
+  test("un jeton que le fournisseur d'identité refuse : rien n'est lu, et l'échec est au registre", async () => {
+    await store.recordConnection({
+      serverId,
+      userId: denisId,
+      // Inconnu du faux fournisseur d'identité : il répond `invalid_grant`.
+      refreshToken: "refresh-que-personne-ne-connait",
+      scope: "openid offline_access",
+    });
+    const continuation = inConversation("create_document", {
+      ...SUMMARY,
+      parentId: SHARED_PARENT,
+    });
+    const before = {
+      docs: fake.requests.length,
+      failed: (await failedCreations()).length,
+    };
+    const { error } = await settled(callIn(denisId, continuation));
+    expect(error).toBeDefined();
+    expect(fake.requests.length).toBe(before.docs);
+    expect(
+      (await approvals.list(denisId)).filter(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      ),
+    ).toEqual([]);
+    const failed = (await failedCreations()).slice(before.failed);
+    expect(failed).toHaveLength(1);
+    const failure =
+      (failed[0]?.payload as { failure?: string } | undefined)?.failure ?? "";
+    expect(failure).toBe(String((error as Error).message).slice(0, 400));
+    expect(failure).not.toContain("refresh-que-personne-ne-connait");
   });
 });

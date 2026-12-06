@@ -106,7 +106,7 @@ const EDGE: Browser = {
 };
 
 const NARRATION =
-  "Talk through what you do while you record, and the Recorder adds what you say to your steps as text, so Learning knows why you did each one. Your browser turns your words into text on your own computer: your voice never leaves it, and the Recorder keeps no recording of it. Without narration the Recorder still records.";
+  "Talk through what you do while you record, and the Recorder adds what you say to your steps as text, so each step says why you did it. Your browser turns your words into text on your own computer: your voice never leaves it, and the Recorder keeps no recording of it. Without narration the Recorder still records.";
 
 function sentence(status: Status, browser: Browser): string {
   switch (status) {

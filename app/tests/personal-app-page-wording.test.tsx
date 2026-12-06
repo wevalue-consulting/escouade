@@ -136,7 +136,6 @@ function draw(input: {
   });
   client.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
-    selfHostBanner: false,
     localEvaluation: input.edition === "personal",
     edition: input.edition,
   });

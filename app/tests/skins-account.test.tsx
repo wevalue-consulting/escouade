@@ -73,7 +73,6 @@ const alice = {
 function preferences(skin: UserPreferences["skin"]): UserPreferences {
   return {
     messageListEmphasis: "thread",
-    selfHostBannerDismissed: true,
     approvalCardExplained: false,
     narration: null,
     skin,
