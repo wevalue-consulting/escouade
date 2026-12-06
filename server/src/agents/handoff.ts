@@ -174,8 +174,10 @@ export function selfRefusal(name: string): string {
  *
  * Escouade (#394) : écrite par le bureau pour chacun de ses refus, et par l'outil de relais pour un
  * relais refusé à la validation (`handoff-tool.ts`) : à la carte (`person_declined`, écrite avec la
- * décision de la personne) ou à la porte (`approval`). Une seule fonction, pour que les deux soient
- * la même ligne, dans la vue « Refusés ».
+ * décision de la personne) ou à la porte (`approval`). Escouade (#399) : et pour un relais au
+ * collègue IA d'une autre personne refusé au partage privé, par le propriétaire à sa carte
+ * (`private_share_denied`, écrite avec sa décision) ou avant elle (`private_share_not_shown_whole`).
+ * Une seule fonction, pour que toutes soient la même ligne, dans la vue « Refusés ».
  */
 export function handoffRefusedRow(
   from: RunAssertion,

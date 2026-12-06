@@ -48,6 +48,7 @@
 import { createHash } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { strictestRule } from "../approvals/policy";
+import type { AuditEventInput } from "../audit";
 import {
   APPROVAL_PREVIEW_CHARS,
   type ApprovalContinuation,
@@ -143,6 +144,15 @@ export type PrivateShareInput = {
    * send, so this check leaves the asking to it rather than ask the person twice about one send.
    */
   gatedNext?: true;
+  /**
+   * Escouade (#399) : la ligne que le registre garde si la personne refuse ce partage à sa carte,
+   * construite par le code qui allait l'envoyer, pour que le refus se lise comme ses autres refus,
+   * dans la vue « Refusés ». Elle part avec la demande (`declined` des validations) : le magasin
+   * l'écrit avec la décision, dans la même transaction, une seule fois. Ni le contenu partagé, ni
+   * rien de la conversation : seulement ce qui nomme l'action refusée. Hors de l'empreinte, comme
+   * tout `declined`.
+   */
+  declined?: AuditEventInput;
 };
 
 export type PrivateShareVerdict =
@@ -344,6 +354,7 @@ export function createPrivateShareCheck(deps: {
       },
       target: { kind: input.audience.kind, id: input.audience.id },
       continuation,
+      ...(input.declined ? { declined: input.declined } : {}),
     };
     const action = {
       ...approvalAction(candidate),
