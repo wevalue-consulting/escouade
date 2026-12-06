@@ -6,7 +6,9 @@
  * le shell est arrêté plutôt que de tenir le Bot jusqu'à l'échéance de la commande, et le nonce de la
  * marque de l'invite `> `, qui sépare la vraie invite d'une marque qu'une commande imprime. Depuis
  * #149, le Bot est prévenu quand son shell se termine sous une commande (remplacé ou planté, pas
- * après un `exit`) : le dossier, les variables et les fonctions d'avant sont perdus.
+ * après un `exit`) : le dossier, les variables et les fonctions d'avant sont perdus. Depuis #302, la
+ * sortie d'une commande s'arrête à sa marque de fin, même quand l'invite arrive dans la même lecture
+ * du pty.
  *
  *   cd server && bun scripts/mutants-shell-vivant.ts
  *
@@ -106,6 +108,12 @@ const MUTANTS: Mutant[] = [
     file: SHELL,
     from: '(outcome.ended ? SHELL_REPLACED : "")',
     to: '""',
+  },
+  {
+    name: "marque de fin (#302) : l'invite lue avec elle entre encore dans la sortie de la commande",
+    file: LIVE_SHELL,
+    from: '      run.phase = "ended";\n',
+    to: "",
   },
 ];
 

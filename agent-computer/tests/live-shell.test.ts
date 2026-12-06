@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { findBash } from "../src/live-shell";
 import { createShell, type ShellResult } from "../src/shell";
-import { CONTINUED_PREFIX, STARTED } from "../src/shell-marks";
+import { CONTINUED_PREFIX, MARK_OSC, STARTED } from "../src/shell-marks";
 
 /**
  * The Bot's live shell, through the real path: the shell module the computer's `/exec` calls, a real
@@ -28,6 +28,10 @@ function shell() {
   shells.push(made);
   return made;
 }
+
+/** A mark as a stand-in's `printf` writes it. */
+const printable = (mark: string) =>
+  mark.replace("\x1b", "\\033").replace("\x07", "\\007");
 
 /**
  * A stand-in for the Bot's bash that does every time what bash 5.2 does only now and then (#135): a
@@ -55,8 +59,6 @@ function shell() {
  * in CI.
  */
 function standIn(deaf = false) {
-  const printable = (mark: string) =>
-    mark.replace("\x1b", "\\033").replace("\x07", "\\007");
   const path = join(root, deaf ? "deaf-shell" : "slow-to-interrupt-shell");
   writeFileSync(
     path,
@@ -89,6 +91,55 @@ function standIn(deaf = false) {
       `      *) printf '${printable(STARTED)}'; echo $$; __openbot_prompt ;;`,
       "    esac",
       "  fi",
+      "done",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  const made = createShell(
+    root,
+    { PATH: process.env.PATH, LANG: "C.UTF-8" },
+    { bash: path },
+  );
+  shells.push(made);
+  return made;
+}
+
+/** L'invite du remplaçant d'`oneReadStandIn`, du texte simple. */
+const ONE_READ_PROMPT = "stand-in $ ";
+
+/**
+ * Escouade (#302) : un remplaçant du shell du Bot qui écrit la fin d'une commande d'un seul
+ * `printf` : sa sortie, sa marque de fin, puis son invite. La marque et l'invite partent dans la
+ * même écriture, donc arrivent dans la même lecture du pty. Le vrai bash les écrit l'une après
+ * l'autre : elles arrivent ensemble presque toujours sous Linux, rarement sur un Mac. Ici, à chaque
+ * commande.
+ *
+ * Son invite est du texte simple. Celle du vrai shell commence par un échappement (le mode collé de
+ * readline, puis la couleur) : le scanner des marques retient une telle fin tant qu'elle est courte,
+ * et seule une invite longue (un dossier profond) en laissait passer le début. Sans échappement,
+ * tout ce qui suit la marque sort dans la même lecture, et rien n'est caché au test.
+ *
+ * Il écrit la marque par la fonction du shell lui-même, `__openbot_prompt`, donc avec le vrai nonce,
+ * et avec le code de la commande : 7, toujours. Une commande qui contient `second` répond `second`,
+ * les autres `first`.
+ */
+function oneReadStandIn() {
+  const path = join(root, "one-read-shell");
+  writeFileSync(
+    path,
+    [
+      `#!${findBash()}`,
+      "# A stand-in for the Bot's shell, written by live-shell.test.ts.",
+      'source "$3"',
+      "__openbot_prompt",
+      `printf '${ONE_READ_PROMPT}'`,
+      "while IFS= read -r line; do",
+      `  printf '${printable(STARTED)}'`,
+      "  case $line in *second*) answer=second ;; *) answer=first ;; esac",
+      "  (exit 7)",
+      "  mark=$(__openbot_prompt)",
+      `  printf '%s\\n%s%s' "$answer" "$mark" '${ONE_READ_PROMPT}'`,
       "done",
       "",
     ].join("\n"),
@@ -233,6 +284,34 @@ describe("the Bot's commands in its live shell", () => {
     const next = await live.run({ command: 'echo "$BEFORE"' });
     expect(next.exitCode).toBe(0);
     expect(next.stdout.trim()).toBe("kept");
+  }, 20_000);
+
+  test("the prompt that comes in the same read as a command's end mark is not part of its output (#302)", async () => {
+    const live = oneReadStandIn();
+    // Ce que le spectateur reçoit, une lecture du pty à la fois.
+    const decoder = new TextDecoder();
+    const reads: string[] = [];
+    const handle = live.terminal.attach({
+      binary: (bytes) => {
+        reads.push(decoder.decode(bytes, { stream: true }));
+        handle?.ack(bytes.byteLength);
+      },
+      text: () => undefined,
+    });
+
+    const first = await live.run({ command: "echo first" });
+    const second = await live.run({ command: "echo second" });
+
+    // Le cas voulu : chaque marque de fin est arrivée dans la même lecture que l'invite qui la suit.
+    const endThenPrompt = new RegExp(
+      `\\x1b\\]${MARK_OSC};D;[0-9a-f]{32};7\\x07stand-in \\$ `,
+    );
+    expect(reads.filter((read) => endThenPrompt.test(read))).toHaveLength(2);
+    // La sortie s'arrête à la marque, et le code est le sien.
+    expect(first.stdout).toBe("first\n");
+    expect(first.exitCode).toBe(7);
+    expect(second.stdout).toBe("second\n");
+    expect(second.exitCode).toBe(7);
   }, 20_000);
 
   test("a long-running command streams to a viewer while it runs, and comes back whole", async () => {
