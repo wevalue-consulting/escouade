@@ -162,7 +162,11 @@ async function encryptFields(
   const next = { ...row };
   for (const field of ENCRYPTED_FIELDS) {
     const value = next[field];
-    if (typeof value === "string" && value && classify(value).kind !== "sealed") {
+    if (
+      typeof value === "string" &&
+      value &&
+      classify(value).kind !== "sealed"
+    ) {
       next[field] = await encryptSecret(key, value);
     }
   }

@@ -190,10 +190,9 @@ describe("the identity provider config in the database", () => {
   });
 
   test("Escouade (#345) : une enveloppe sur laquelle l'ancien /sso/update-provider a écrit en clair se lit comme la mise à jour voulue", async () => {
-    const envelope = JSON.parse(await encryptSecret(KEY, OIDC_CONFIG)) as Record<
-      string,
-      unknown
-    >;
+    const envelope = JSON.parse(
+      await encryptSecret(KEY, OIDC_CONFIG),
+    ) as Record<string, unknown>;
     // La ligne que l'ancien chemin écrivait : l'enveloppe, puis la mise à jour en clair.
     const held = rowAdapter({
       id: "row-1",

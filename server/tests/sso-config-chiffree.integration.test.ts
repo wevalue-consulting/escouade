@@ -389,13 +389,12 @@ for (const mode of MODES) {
        * une déconnexion : ni l'un ni l'autre ne doit être suivi. Better Auth 1.7.1 ne cherche une
        * adresse de déconnexion que parmi `socialProviders`, où les fournisseurs SSO ne sont pas.
        */
-      const context = (await via().$context) as unknown as {
-        socialProviders: { id: string }[];
-      };
-      expect(context.socialProviders.map((p) => p.id)).not.toContain(
+      const jar = await signInSso(
+        via(),
         providerId,
+        idp,
+        person("ines", domain),
       );
-      const jar = await signInSso(via(), providerId, idp, person("ines", domain));
       const response = await via().handler(
         new Request(`${BASE}/api/auth/sign-out`, {
           method: "POST",
@@ -408,8 +407,17 @@ for (const mode of MODES) {
         }),
       );
       expect(response.status).toBe(200);
-      const body = (await response.json()) as { success: boolean; url?: string };
+      const body = (await response.json()) as {
+        success: boolean;
+        url?: string;
+      };
       expect(body).toEqual({ success: true });
+      const context = (await via().$context) as unknown as {
+        socialProviders: { id: string }[];
+      };
+      expect(context.socialProviders.map((p) => p.id)).not.toContain(
+        providerId,
+      );
     });
 
     test("SAML : /sso/register puis /sso/update-provider gardent la configuration chiffrée, clé privée comprise", async () => {
@@ -476,9 +484,7 @@ for (const mode of MODES) {
         providerId: id,
         issuer: fake.issuer,
         domain: plainDomain,
-        oidcConfig: JSON.stringify(
-          oidcConfigFor(fake, `client-${id}`, secret),
-        ),
+        oidcConfig: JSON.stringify(oidcConfigFor(fake, `client-${id}`, secret)),
       });
 
       await signInSso(via(), id, fake, person("ali", plainDomain));

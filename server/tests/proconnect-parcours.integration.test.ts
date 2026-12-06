@@ -578,6 +578,40 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
     expect(tokens.idToken).toBe(idToken);
   });
 
+  test("/account-info est fermée au navigateur : la personne connectée n'y fait pas appeler son fournisseur (#345)", async () => {
+    /*
+     * La route rafraîchit le jeton d'accès et appelle le UserInfo du fournisseur, à la demande de la
+     * personne connectée. Par Okta, dont le UserInfo est en JSON : le faux compte ses réponses.
+     */
+    const { jar, userId } = await signIn(
+      agent("yanis", "11000000000020", "fi-yanis"),
+      "okta",
+    );
+    const [account] = await database
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(and(eq(accounts.userId, userId), eq(accounts.providerId, "okta")));
+    const answered = okta.userinfoAnswers();
+    for (const path of [
+      "/account-info",
+      "/account-info/",
+      "//account-info",
+      "/account-info//",
+      "/account%2Dinfo",
+      "/ACCOUNT-INFO",
+      "/./account-info",
+    ]) {
+      const answer = await auth.handler(
+        new Request(
+          `${BASE}/api/auth${path}?accountId=${encodeURIComponent(account?.id ?? "")}`,
+          { headers: { origin: APP, cookie: jar.header() } },
+        ),
+      );
+      expect({ path, status: answer.status }).toEqual({ path, status: 404 });
+    }
+    expect(okta.userinfoAnswers()).toBe(answered);
+  });
+
   test("la déconnexion demande au navigateur d'oublier le cache et le stockage de l'application, pas les cookies du domaine (#324)", async () => {
     expect(SIGN_OUT_CLEAR_SITE_DATA).toBe('"cache", "storage"');
     for (const provider of ["proconnect", "okta"] as const) {

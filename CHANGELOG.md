@@ -1216,6 +1216,29 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **Guide des administrateurs** : ce que l'exploitant de Fichiers fait des éléments inachevés
     (`clean_pending_items`) ; la recherche de Fichiers refusée à l'API externe quand un indexeur
     (Find) est branché ; et la décision de ne pas lire les documents bureautiques pour l'instant.
+- **Connexion : le secret client d'un fournisseur SSO reste chiffré, la connexion par lui marche, et
+  `/api/auth/account-info` répond 404** (#345, suites de la PR 336).
+  - **Les transactions de Better Auth passaient à côté du chiffrement de `sso_providers`.** Le plugin
+    SSO lit et écrit la table dans une transaction pour `/sso/update-provider`, `/sso/delete-provider`
+    et le retour d'une connexion, et il y recevait l'enveloppe chiffrée au lieu de la configuration.
+    La connexion par un fournisseur OIDC enregistré échouait (`SSO_PROVIDER_CHANGED`), et
+    `/sso/update-provider` écrivait la nouvelle configuration en clair, secret client compris,
+    par-dessus l'enveloppe, avant de répondre 500 (400 pour SAML). L'adaptateur de chaque transaction
+    est maintenant enveloppé lui aussi, avec et sans SCIM.
+  - **Une configuration déjà en base en clair se lit, et se rechiffre seule.** Une ligne écrasée par
+    l'ancien `/sso/update-provider` se lit comme la mise à jour voulue (l'ancienne configuration sous
+    les champs écrits), et une configuration en clair telle quelle. La première écriture suivante de
+    la ligne les chiffre : la prochaine connexion par ce fournisseur suffit. Pas de migration. Le
+    guide du RSSI dit où vit ce secret, et comment vérifier qu'aucune ligne n'est restée en clair.
+  - **`/api/auth/account-info` répond 404**, comme `/get-access-token` et `/refresh-token`. Elle
+    rafraîchissait le jeton d'accès et appelait le UserInfo du fournisseur à la demande de la
+    personne connectée ; rien d'Escouade ne l'appelait.
+  - Des tests tiennent aussi deux garanties de #324 : un id_token déjà chiffré n'est jamais chiffré
+    une seconde fois, et une personne venue par un fournisseur SSO enregistré n'est pas envoyée chez
+    lui à la déconnexion.
+  - Guides : « collègue IA » plutôt que « Bot » dans ce que le navigateur oublie, l'introduction de
+    l'enregistrement d'une tâche nommée comme l'écran, l'habillage et le collègue IA choisi retirés
+    de la liste.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
