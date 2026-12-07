@@ -202,6 +202,32 @@ describe("deployment configuration", () => {
     ).not.toThrow();
   });
 
+  // Escouade (#438) : la clé de Google, que Compose passe aux harnais, suit la même règle.
+  test("une clé Google sans son adresse refuse de démarrer et dit quoi écrire", () => {
+    for (const blank of [undefined, "", "   "]) {
+      expect(() =>
+        loadConfig({
+          ...baseEnvironment,
+          GOOGLE_API_KEY: "cle",
+          GOOGLE_GENERATIVE_AI_BASE_URL: blank,
+          OPENAI_BASE_URL: "https://albert.test/v1",
+        }),
+      ).toThrow(
+        "GOOGLE_API_KEY est posée, mais pas GOOGLE_GENERATIVE_AI_BASE_URL : Escouade n'envoie pas les conversations à une adresse que personne n'a écrite. Écrivez l'adresse du fournisseur dans GOOGLE_GENERATIVE_AI_BASE_URL, puis redémarrez Escouade.",
+      );
+    }
+    expect(() =>
+      loadConfig({
+        ...baseEnvironment,
+        GOOGLE_API_KEY: "cle",
+        GOOGLE_GENERATIVE_AI_BASE_URL: "https://modele.test/v1beta",
+      }),
+    ).not.toThrow();
+    expect(() =>
+      loadConfig({ ...baseEnvironment, GOOGLE_API_KEY: " " }),
+    ).not.toThrow();
+  });
+
   test("THREAD_STORE=intelligence refuse de démarrer et dit quoi faire", () => {
     expect(() =>
       loadConfig({

@@ -12,13 +12,26 @@ contract as ``agent-bot``, the LangGraph example, and the Mastra example, in a t
 """
 
 import os
+import sys
 
-from pydantic_ai import Agent
-from pydantic_ai.ui.ag_ui import AGUIAdapter
-from starlette.applications import Starlette
-from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
-from starlette.routing import Route
+# Escouade (#438) : l'adresse du fournisseur, écrite, ou ce Bot refuse de démarrer. Sans elle, le
+# fournisseur OpenAI de Pydantic AI prenait https://api.openai.com/v1, et la clé y partait avec les
+# conversations. Lue avant les imports de Pydantic AI, pour refuser même sans eux. Même texte que
+# `shared/model-address.ts`.
+if not os.environ.get("OPENAI_BASE_URL", "").strip():
+    sys.exit(
+        "OPENAI_BASE_URL n'est pas écrite : ce Bot n'envoie pas les conversations à une adresse que "
+        "personne n'a écrite. Écrivez l'adresse du fournisseur dans OPENAI_BASE_URL (Albert : "
+        "https://albert.api.etalab.gouv.fr/v1 ; OpenAI : https://api.openai.com/v1), puis "
+        "redémarrez ce Bot."
+    )
+
+from pydantic_ai import Agent  # noqa: E402
+from pydantic_ai.ui.ag_ui import AGUIAdapter  # noqa: E402
+from starlette.applications import Starlette  # noqa: E402
+from starlette.requests import Request  # noqa: E402
+from starlette.responses import JSONResponse, Response  # noqa: E402
+from starlette.routing import Route  # noqa: E402
 
 MODEL = os.environ.get("BOT_MODEL", "gpt-5.5")
 

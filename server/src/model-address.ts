@@ -44,6 +44,15 @@ export const MODEL_ADDRESS_VARIABLE: Readonly<Record<ModelProvider, string>> = {
   anthropic: "ANTHROPIC_BASE_URL",
 };
 
+/**
+ * Escouade (#438) : la clé de Google et son adresse. Le serveur ne s'en sert pas, mais Compose la
+ * passe telle quelle aux harnais (`agent-langgraph`, le harnais publié choisi), dont la bibliothèque
+ * prenait sans elle `generativelanguage.googleapis.com`. Lue au démarrage seulement : un harnais
+ * publié, qui n'est pas construit depuis ce dépôt, ne la voit pas autrement.
+ */
+const GOOGLE_KEY_VARIABLE = "GOOGLE_API_KEY";
+const GOOGLE_ADDRESS_VARIABLE = "GOOGLE_GENERATIVE_AI_BASE_URL";
+
 /** Les adresses données en exemple dans le refus du démarrage, jamais appelées par le code. */
 const ADDRESS_EXAMPLES: Readonly<Record<ModelProvider, string>> = {
   openai:
@@ -74,7 +83,7 @@ export function storedKeyRefusal(provider: ModelProvider): string {
 
 /**
  * La première clé posée par variable sans son adresse, dite comme le refus du démarrage, ou `null`.
- * Les deux fournisseurs sont lus, quel que soit celui du paquet : une clé posée part d'un endroit ou
+ * Les trois fournisseurs sont lus (Google depuis #438), quel que soit celui du paquet : une clé posée part d'un endroit ou
  * d'un autre (la voix d'un appel, un harnais, un outil), et rien ne doit l'envoyer sans adresse.
  */
 export function modelKeyWithoutAddress(
@@ -87,6 +96,11 @@ export function modelKeyWithoutAddress(
     )
       return environmentKeyRefusal(provider);
   }
+  if (
+    environment[GOOGLE_KEY_VARIABLE]?.trim() &&
+    !environment[GOOGLE_ADDRESS_VARIABLE]?.trim()
+  )
+    return `${GOOGLE_KEY_VARIABLE} est posée, mais pas ${GOOGLE_ADDRESS_VARIABLE} : ${productName()} n'envoie pas les conversations à une adresse que personne n'a écrite. Écrivez l'adresse du fournisseur dans ${GOOGLE_ADDRESS_VARIABLE}, puis redémarrez ${productName()}.`;
   return null;
 }
 
