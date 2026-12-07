@@ -24,6 +24,7 @@ import userEvent from "@testing-library/user-event";
 import {
   forgetOfflineOutbox,
   leaveOffline,
+  outboxSession,
   waitingIn,
 } from "@/components/channels/composer/offline-outbox";
 import {
@@ -194,6 +195,7 @@ test("la déconnexion oublie les messages écrits hors ligne qui attendent dans 
     [{ id: "m1", text: "Note du comité", commandIds: [], attachments: [] }],
     async () => [],
     true,
+    outboxSession(),
   );
   expect(waitingIn("conversation-hors-ligne")).toBeDefined();
   const { view, router } = draw(() => {});

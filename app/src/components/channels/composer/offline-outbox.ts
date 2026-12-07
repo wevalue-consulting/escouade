@@ -51,6 +51,13 @@ const sending = new Set<string>();
 /** La vue ouverte de chaque conversation : ce qui doit lui revenir si un envoi d'ici échoue. */
 const open = new Map<string, (messages: readonly QueuedMessage[]) => void>();
 /**
+ * La session de l'onglet. La déconnexion en ouvre une autre (`forgetOfflineOutbox`), et ce qui
+ * arrive ensuite de la précédente est écarté : la vue d'une conversation encore ouverte au moment
+ * de la déconnexion se démonte après elle, et un envoi encore en route peut échouer après elle.
+ * Sans cela, l'un comme l'autre redéposerait ici ce que la déconnexion venait d'oublier.
+ */
+let session = 0;
+/**
  * Écoute le retour du réseau sur la fenêtre d'aujourd'hui. Une même fonction n'est inscrite qu'une
  * fois par fenêtre : la rappeler à chaque dépôt ne double rien.
  */
@@ -67,11 +74,13 @@ function flush() {
     // Retiré avant l'envoi : une vue qui s'ouvre pendant ne le reprend pas, et rien ne part deux fois.
     waiting.delete(channelId);
     sending.add(channelId);
+    const from = session;
     void entry
       .send(entry.messages)
       .catch(() => entry.messages)
       .then((back) => {
         sending.delete(channelId);
+        if (from !== session) return;
         giveBack(channelId, back, entry.send);
       });
   }
@@ -109,22 +118,26 @@ export function giveBackFailedSend(
   channelId: string,
   messages: readonly QueuedMessage[],
   send: OutboxSend,
+  from: number,
 ): void {
+  if (from !== session) return;
   giveBack(channelId, messages, send);
 }
 
 /**
  * La vue d'une conversation se démonte avec des messages écrits hors ligne, qui attendent le réseau
  * ou qu'un envoi raté a retenus (`held`). Ils attendent ici, et partent au retour du réseau, sauf
- * ceux retenus.
+ * ceux retenus. `from` est la session de la vue (`outboxSession`, lue à son montage) : une vue
+ * ouverte avant la déconnexion ne dépose plus rien.
  */
 export function leaveOffline(
   channelId: string,
   messages: readonly QueuedMessage[],
   send: OutboxSend,
   held: boolean,
+  from: number,
 ): void {
-  if (messages.length === 0) return;
+  if (from !== session || messages.length === 0) return;
   const earlier = waiting.get(channelId);
   waiting.set(channelId, {
     messages: earlier ? [...earlier.messages, ...messages] : messages,
@@ -163,12 +176,19 @@ export function attachConversation(
   };
 }
 
+/** La session de l'onglet, que la vue d'une conversation lit à son montage. Voir `session`. */
+export function outboxSession(): number {
+  return session;
+}
+
 /**
- * Oublie tout ce qui attend : à la déconnexion (`signOutMutationOptions`), pour que rien d'une
- * personne ne reste dans l'onglet, et entre deux tests. Les fichiers joints restent déposés, et le
- * ramassage du lendemain les reprend.
+ * Oublie tout ce qui attend, et ouvre une autre session : à la déconnexion
+ * (`signOutMutationOptions`), pour que rien d'une personne ne reste dans l'onglet ni ne parte après
+ * elle, et entre deux tests. Les fichiers joints restent déposés, et le ramassage du lendemain les
+ * reprend.
  */
 export function forgetOfflineOutbox(): void {
+  session += 1;
   if (typeof window !== "undefined")
     window.removeEventListener("online", flush);
   waiting.clear();

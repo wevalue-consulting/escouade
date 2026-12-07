@@ -87,7 +87,8 @@ export function signOutMutationOptions(
     mutationFn: () => signOut(leave, departureMs),
     onSuccess: () => {
       clearSkin();
-      // Escouade (#555) : rien de ce que la personne a écrit hors ligne ne reste dans l'onglet.
+      // Escouade (#555) : rien de ce que la personne a écrit hors ligne ne reste dans l'onglet, ni
+      // n'y revient quand la conversation encore ouverte se ferme ensuite (`outboxSession`).
       forgetOfflineOutbox();
       queryClient.removeQueries({ queryKey: authKeys.all });
     },

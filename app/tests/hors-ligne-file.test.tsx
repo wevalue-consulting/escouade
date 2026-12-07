@@ -13,7 +13,20 @@ import type { RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  QueryClientProvider,
+  useMutation,
+} from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+  useNavigate,
+} from "@tanstack/react-router";
 import {
   act,
   cleanup,
@@ -24,8 +37,12 @@ import {
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
-import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
+import {
+  forgetOfflineOutbox,
+  waitingIn,
+} from "@/components/channels/composer/offline-outbox";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { signOutMutationOptions } from "@/lib/auth/mutations";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -81,8 +98,13 @@ function sse(events: unknown[]) {
   );
 }
 
+/** Whether the sign-out has answered, and the runs asked for after it. */
+let signedOut = false;
+let runsAfterSignOut = 0;
+
 async function run(input: RunAgentInput): Promise<Response> {
   runs.push(input);
+  if (signedOut) runsAfterSignOut += 1;
   await runGate;
   if (runsFail) return NativeResponse.json({}, { status: 503 });
   const messageId = `reply-${input.runId}`;
@@ -113,6 +135,10 @@ beforeAll(() => {
       const method = (
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
+      if (url.pathname === "/api/auth/sign-out") {
+        signedOut = true;
+        return NativeResponse.json({ success: true });
+      }
       if (url.pathname.startsWith("/api/attachments/") && method === "DELETE") {
         released.push(url.pathname);
         return new NativeResponse(null, { status: 204 });
@@ -179,6 +205,8 @@ afterEach(async () => {
   runs = [];
   runsFail = false;
   runGate = undefined;
+  signedOut = false;
+  runsAfterSignOut = 0;
   released = [];
   network(true);
 });
@@ -229,6 +257,67 @@ function open(channel: AgentChannel) {
     pageParams: [""],
   });
   return render(screen(channel));
+}
+
+/**
+ * The conversation on "/", beside the menus' sign-out button: the shared mutation, then "/sign", as
+ * `useSignOut` and the skins' menus do. The conversation is still open when the mutation answers,
+ * and closes on the way to "/sign".
+ */
+function openWithSignOut(channel: AgentChannel) {
+  function SignOutButton() {
+    const signOut = useMutation(signOutMutationOptions(queryClient));
+    const navigate = useNavigate();
+    return (
+      <button
+        type="button"
+        onClick={() =>
+          signOut.mutate(undefined, {
+            onSuccess: () => void navigate({ to: "/sign" }),
+          })
+        }
+      >
+        Se déconnecter
+      </button>
+    );
+  }
+  const rootRoute = createRootRoute({ component: () => <Outlet /> });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: rootRoute.addChildren([
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/",
+        component: () => (
+          <>
+            <SignOutButton />
+            {screen(channel)}
+          </>
+        ),
+      }),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/sign",
+        component: () => <p>Se connecter</p>,
+      }),
+    ]),
+  });
+  const view = open(channel);
+  view.rerender(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  return { view, router };
+}
+
+async function signOutFrom(
+  view: ReturnType<typeof open>,
+  router: { state: { location: { pathname: string } } },
+) {
+  await userEvent.click(view.getByRole("button", { name: "Se déconnecter" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sign"));
+  await settleReactWork();
 }
 
 async function sendOffline(view: ReturnType<typeof open>, text: string) {
@@ -594,4 +683,88 @@ test("a file parked offline rides with its message once the network is back, and
   await settleReactWork();
   expect(sent).toHaveLength(1);
   expect(released).toEqual([]);
+});
+
+test("signing out from A, which holds a message written offline after a failed send: nothing stays in the tab", async () => {
+  runsFail = true;
+  const { view, router } = openWithSignOut(A);
+  await sendOffline(view, "Draft the committee note");
+  act(() => network(true));
+  await waitFor(() => expect(runs).toHaveLength(1));
+  await view.findByRole("button", {
+    name: "Remove queued message: Draft the committee note",
+  });
+
+  // A closes after the sign-out answered: what it held is not put back.
+  await signOutFrom(view, router);
+  expect(waitingIn(A.id)).toBeUndefined();
+});
+
+test("signing out from A during a turn, with a message written offline waiting: nothing is sent after it", async () => {
+  const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+  runGate = answered;
+  const { view, router } = openWithSignOut(A);
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.type(
+    await view.findByRole("textbox", { name: "Message" }),
+    "First request",
+  );
+  await user.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(runs).toHaveLength(1));
+  // The turn is still on its way; the network drops, the person writes, the network comes back.
+  act(() => network(false));
+  await user.type(
+    view.getByRole("textbox", { name: "Message" }),
+    "Draft the committee note",
+  );
+  await user.click(
+    view.getByRole("button", { name: /^(Send message|Queue message)$/ }),
+  );
+  await view.findByText("Waiting for the network");
+  act(() => network(true));
+  await settleReactWork();
+
+  await signOutFrom(view, router);
+  await act(async () => answer());
+  await settleReactWork();
+  act(() => network(false));
+  act(() => network(true));
+  await settleReactWork();
+  expect(runsAfterSignOut).toBe(0);
+  expect(waitingIn(A.id)).toBeUndefined();
+});
+
+test("a send from the outbox still on its way at sign-out, which then fails, is not put back", async () => {
+  runsFail = true;
+  const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+  runGate = answered;
+  const first = open(A);
+  await sendOffline(first, "Draft the committee note");
+  first.unmount();
+  const { view, router } = openWithSignOut(B);
+  await view.findByRole("textbox", { name: "Message" });
+
+  // The network is back: the outbox sends A's message; the person signs out before it answers.
+  act(() => network(true));
+  await waitFor(() => expect(runs).toHaveLength(1));
+  await signOutFrom(view, router);
+  await act(async () => answer());
+  await settleReactWork();
+  expect(waitingIn(A.id)).toBeUndefined();
+});
+
+test("a send from A itself still on its way at sign-out, which then fails, is not put back", async () => {
+  runsFail = true;
+  const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+  runGate = answered;
+  const { view, router } = openWithSignOut(A);
+  await sendOffline(view, "Draft the committee note");
+
+  // The network is back in A: its own queue sends; the person signs out before it answers.
+  act(() => network(true));
+  await waitFor(() => expect(runs).toHaveLength(1));
+  await signOutFrom(view, router);
+  await act(async () => answer());
+  await settleReactWork();
+  expect(waitingIn(A.id)).toBeUndefined();
 });
