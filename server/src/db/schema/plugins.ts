@@ -1090,6 +1090,11 @@ export const sandboxedComponents = pgTable("sandboxed_components", {
  *
  * NO ROW IS DELETED WHEN IT IS ANSWERED. Approved, dismissed and cancelled requests stay, with who
  * resolved them and when; the trail says the same thing in its own rows.
+ *
+ * Escouade : `satisfied` (#561), une demande que personne n'a eu à valider parce que le collègue IA
+ * tient déjà l'application qu'elle demande, donnée par une autre demande validée, par la page de
+ * l'application ou par son propriétaire. `resolved_by` est la personne dont le don l'a satisfaite.
+ * Voir `SATISFIED_BY` dans `plugins/app-access.ts` pour ce qui satisfait chaque sorte de demande.
  */
 export const appAccessRequests = pgTable(
   "app_access_requests",
@@ -1105,7 +1110,7 @@ export const appAccessRequests = pgTable(
     appTitle: text("app_title").notNull(),
     kind: text("kind").$type<"enable" | "grant" | "connect_shared">().notNull(),
     status: text("status")
-      .$type<"pending" | "approved" | "dismissed" | "cancelled">()
+      .$type<"pending" | "approved" | "dismissed" | "cancelled" | "satisfied">()
       .notNull()
       .default("pending"),
     createdAt: createdAt(),
@@ -1128,7 +1133,7 @@ export const appAccessRequests = pgTable(
     ),
     check(
       "app_access_requests_status_check",
-      sql`${table.status} IN ('pending', 'approved', 'dismissed', 'cancelled')`,
+      sql`${table.status} IN ('pending', 'approved', 'dismissed', 'cancelled', 'satisfied')`,
     ),
   ],
 );

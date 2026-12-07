@@ -39,6 +39,7 @@ import {
   type OwnerGrants,
   ownerGrantsOf,
   REQUEST_KIND_FOR,
+  SATISFIED_BY,
   type Unavailable,
   unavailableReason,
 } from "../app-access";
@@ -143,7 +144,9 @@ export type AppAccessRequestStatus =
   | "pending"
   | "approved"
   | "dismissed"
-  | "cancelled";
+  | "cancelled"
+  /** Escouade (#561) : le collègue IA tenait déjà ce qu'elle demande. Voir `SATISFIED_BY`. */
+  | "satisfied";
 
 /** A request as the person who filed it and the administrator answering it both read it. */
 export type AppAccessRequestRecord = {
@@ -1283,6 +1286,105 @@ export function appAccessMethods(context: StoreContext) {
      * statement.
      */
     closeAppAccessRequest: closeRequest,
+
+    /**
+     * Escouade (#561) : ferme, `satisfied`, les demandes en attente sur ce collègue IA que ce qu'il
+     * tient déjà rend sans objet ({@link SATISFIED_BY}), et inscrit chacune au registre. Appelée
+     * après chaque don d'une application à un collègue IA : la validation d'une demande, la page de
+     * l'application, le propriétaire qui donne la sienne. Rend les demandes fermées.
+     *
+     * UN DON VAUT POUR TOUTES LES PERSONNES QUI ONT DEMANDÉ. L'outil se donne au collègue IA
+     * (`plugin_grants`, clé `kind, ref, agent_id`), et chaque personne qui demande crée sa ligne.
+     * Avant, la validation de la première laissait les autres « en attente » : l'administrateur
+     * croyait devoir les valider une à une, et chaque validation suivante ne donnait plus rien.
+     *
+     * L'APPLICATION DE LA DEMANDE, LUE COMME LA VALIDATION LA LIT. Chaque clé est résolue par
+     * {@link inspectApp}, comme `carryOut` la résout : un don fait sur une ligne en double de la même
+     * application compte, et le don d'une autre application ne compte jamais, même si sa clé commence
+     * comme celle-ci. Sans l'annuaire du courtier : il ne sert qu'à nommer une application sans ligne,
+     * et une application sans ligne n'est pas en service, donc ne satisfait rien.
+     *
+     * RIEN N'EST DONNÉ ICI. Seules les demandes changent ; aucun don ne s'élargit. La fermeture est la
+     * mise à jour conditionnelle de toutes les autres (`status = 'pending'`) : une demande qu'un
+     * administrateur est en train de valider est déjà `approved` et n'est pas touchée, et une
+     * validation qui arrive après celle-ci trouve la demande répondue et perd, en 409.
+     */
+    async settleAppAccessRequests(input: {
+      agentId: string;
+      /** La personne dont le don satisfait les demandes : `resolved_by` et l'acteur du registre. */
+      by: string;
+      composioConfigured: boolean;
+    }): Promise<AppAccessRequestRecord[]> {
+      const pending = await database
+        .select({
+          id: appAccessRequests.id,
+          appKey: appAccessRequests.appKey,
+          kind: appAccessRequests.kind,
+        })
+        .from(appAccessRequests)
+        .where(
+          and(
+            eq(appAccessRequests.agentId, input.agentId),
+            eq(appAccessRequests.status, "pending"),
+          ),
+        )
+        .orderBy(asc(appAccessRequests.createdAt), asc(appAccessRequests.id));
+      if (pending.length === 0) return [];
+      const granted = await grantedServerIds(input.agentId);
+      const held = new Map<
+        string,
+        { granted: boolean; unavailable: Unavailable | null } | null
+      >();
+      const settled: AppAccessRequestRecord[] = [];
+      for (const request of pending) {
+        if (!held.has(request.appKey)) {
+          const candidate = await candidateFor(
+            request.appKey,
+            undefined,
+            granted,
+          );
+          const [described] = candidate
+            ? await describe([candidate], {
+                userId: null,
+                agentId: input.agentId,
+                composioConfigured: input.composioConfigured,
+              })
+            : [];
+          held.set(
+            request.appKey,
+            described
+              ? {
+                  granted: described.access.granted,
+                  unavailable: described.unavailable,
+                }
+              : null,
+          );
+        }
+        const facts = held.get(request.appKey);
+        if (!facts || !SATISFIED_BY[request.kind](facts)) continue;
+        const closed = await closeRequest({
+          id: request.id,
+          status: "satisfied",
+          by: input.by,
+        });
+        if (!closed) continue;
+        await recordAuditEvent(auditStore, {
+          eventType: "app_access.satisfied",
+          targetType: "mcp_server",
+          targetId: closed.appKey,
+          actorUserId: input.by,
+          payload: {
+            request: closed.id,
+            app: closed.appKey,
+            bot: closed.agentId,
+            kind: closed.kind,
+            requestedBy: closed.requestedBy,
+          },
+        });
+        settled.push(closed);
+      }
+      return settled;
+    },
 
     /**
      * A row in the trail about a request, written here so the routes write through the same

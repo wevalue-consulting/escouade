@@ -1872,6 +1872,276 @@ describe("a teammate on somebody else's Team Bot", () => {
   });
 });
 
+/**
+ * Escouade (#561) : un outil se donne au collègue IA, et un seul don vaut pour toutes les personnes
+ * qui l'ont demandé. Les demandes des autres pour ce collègue IA et cette application passent
+ * `satisfied` au don, d'où qu'il vienne ; aucune autre ne bouge, et rien n'est donné de plus.
+ */
+describe("Escouade (#561) : les demandes qu'un don au collègue IA satisfait", () => {
+  /** Une application que le collègue IA ne tient pas, avec une lecture et une écriture. */
+  const seedCalendar = (key = CALENDAR, title = "Google Calendar") =>
+    seedApp({
+      key,
+      title,
+      tools: ["READ", "WRITE"],
+      effects: { READ: "read", WRITE: "write" },
+      grant: false,
+    });
+
+  async function ask(app: string, as: string) {
+    const response = await appAs(as).request(
+      "/api/plugins/access-requests",
+      post({ agentId: bot, app }),
+    );
+    expect(response.status).toBe(201);
+    return (await json<{ request: AppAccessRequestRecord }>(response)).request;
+  }
+
+  async function statusOf(requestId: string) {
+    const [row] = await database
+      .select({
+        status: appAccessRequests.status,
+        resolvedBy: appAccessRequests.resolvedBy,
+      })
+      .from(appAccessRequests)
+      .where(eq(appAccessRequests.id, requestId));
+    return row;
+  }
+
+  async function heldBy(agentId: string) {
+    return (
+      await database
+        .select({ ref: pluginGrants.ref })
+        .from(pluginGrants)
+        .where(eq(pluginGrants.agentId, agentId))
+    )
+      .map((grant) => grant.ref)
+      .sort();
+  }
+
+  const inbox = async () =>
+    json<{
+      requests: AppAccessRequestRecord[];
+      counts: { total: number; byApp: Record<string, number> };
+    }>(
+      await appAs(admin, "admin").request(
+        `/api/plugins/access-requests?app=${CALENDAR}`,
+      ),
+    );
+
+  test("deux personnes demandent, l'administrateur valide la première : la seconde n'est plus en attente", async () => {
+    await seedCalendar();
+    const first = await ask(CALENDAR, person);
+    const second = await ask(CALENDAR, other);
+    expect((await inbox()).requests).toHaveLength(2);
+
+    const response = await appAs(admin, "admin").request(
+      `/api/plugins/access-requests/${first.id}/approve`,
+      { method: "POST" },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      request: { id: first.id, status: "approved" },
+      granted: [`${CALENDAR}/READ`],
+      satisfied: [second.id],
+    });
+
+    expect(await statusOf(first.id)).toEqual({
+      status: "approved",
+      resolvedBy: admin,
+    });
+    expect(await statusOf(second.id)).toEqual({
+      status: "satisfied",
+      resolvedBy: admin,
+    });
+    // La boîte ne la montre plus, ni dans la liste ni dans les comptes.
+    const after = await inbox();
+    expect(after.requests).toEqual([]);
+    expect(after.counts.byApp[CALENDAR]).toBeUndefined();
+    // La personne non plus : sa demande n'attend plus, et l'application est donnée.
+    expect(
+      (
+        await json<{ requests: AppAccessRequestRecord[] }>(
+          await appAs(other).request("/api/plugins/access-requests/mine"),
+        )
+      ).requests,
+    ).toEqual([]);
+    const { app } = await json<{ app: AppAccess }>(
+      await appAs(other).request(`/api/plugins/for/${bot}/apps/${CALENDAR}`),
+    );
+    expect(app).toMatchObject({ granted: true, request: null });
+    expect(app.state).not.toBe("not_granted");
+    // Rien de plus que ce que la validation donne : la lecture, pas l'écriture.
+    expect(await heldBy(bot)).toEqual([`${CALENDAR}/READ`]);
+    expect(eventsOf("app_access.satisfied")).toHaveLength(1);
+    expect(eventsOf("app_access.satisfied")[0]).toMatchObject({
+      targetId: CALENDAR,
+      actorUserId: admin,
+      payload: {
+        request: second.id,
+        app: CALENDAR,
+        bot,
+        kind: "grant",
+        requestedBy: other,
+      },
+    });
+  });
+
+  test("même chose avec un don fait depuis la page de l'application, action par action", async () => {
+    await seedCalendar();
+    const first = await ask(CALENDAR, person);
+    const second = await ask(CALENDAR, other);
+    const response = await appAs(admin, "admin").request(
+      "/api/plugins/grants",
+      post({ kind: "mcp", ref: `${CALENDAR}/READ`, agentId: bot }),
+    );
+    expect(response.status).toBe(200);
+    expect((await statusOf(first.id))?.status).toBe("satisfied");
+    expect((await statusOf(second.id))?.status).toBe("satisfied");
+    expect((await inbox()).requests).toEqual([]);
+    expect(await heldBy(bot)).toEqual([`${CALENDAR}/READ`]);
+  });
+
+  test("même chose avec les actions enregistrées ensemble sur la page de l'application", async () => {
+    await seedCalendar();
+    const first = await ask(CALENDAR, person);
+    const response = await appAs(admin, "admin").request(
+      `/api/plugins/for/${bot}/apps/${CALENDAR}/grants`,
+      post({ add: [`${CALENDAR}/WRITE`], remove: [] }),
+    );
+    expect(response.status).toBe(200);
+    expect(await statusOf(first.id)).toEqual({
+      status: "satisfied",
+      resolvedBy: admin,
+    });
+    expect(await heldBy(bot)).toEqual([`${CALENDAR}/WRITE`]);
+  });
+
+  test("même chose quand le propriétaire du collègue IA lui donne l'application", async () => {
+    await seedCalendar();
+    const asked = await ask(CALENDAR, person);
+    const response = await appAs(maker).request(
+      `/api/plugins/for/${bot}/apps/${CALENDAR}/give`,
+      { method: "POST" },
+    );
+    expect(response.status).toBe(200);
+    expect(await statusOf(asked.id)).toEqual({
+      status: "satisfied",
+      resolvedBy: maker,
+    });
+    expect(await heldBy(bot)).toEqual([`${CALENDAR}/READ`]);
+  });
+
+  test("valider une demande d'activation satisfait celle d'une autre personne pour le même collègue IA", async () => {
+    const first = await ask("Dropbox", person);
+    const second = await ask("Dropbox", other);
+    expect(first.kind).toBe("enable");
+    const response = await appAs(admin, "admin").request(
+      `/api/plugins/access-requests/${first.id}/approve`,
+      { method: "POST" },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      enabled: true,
+      satisfied: [second.id],
+    });
+    expect((await statusOf(second.id))?.status).toBe("satisfied");
+  });
+
+  test("un don à un autre collègue IA ne satisfait rien", async () => {
+    await seedCalendar();
+    const asked = await ask(CALENDAR, person);
+    const response = await appAs(admin, "admin").request(
+      "/api/plugins/grants",
+      post({ kind: "mcp", ref: `${CALENDAR}/READ`, agentId: hidden }),
+    );
+    expect(response.status).toBe(200);
+    expect((await statusOf(asked.id))?.status).toBe("pending");
+    expect(eventsOf("app_access.satisfied")).toEqual([]);
+  });
+
+  test("le don d'une autre application ne satisfait rien, même quand sa clé commence par celle demandée", async () => {
+    const pro = `${CALENDAR}_pro`;
+    await seedCalendar();
+    await seedCalendar(pro, "Calendar Pro");
+    const asked = await ask(CALENDAR, person);
+    const response = await appAs(admin, "admin").request(
+      "/api/plugins/grants",
+      post({ kind: "mcp", ref: `${pro}/READ`, agentId: bot }),
+    );
+    expect(response.status).toBe(200);
+    expect((await statusOf(asked.id))?.status).toBe("pending");
+    expect((await inbox()).requests.map((request) => request.id)).toEqual([
+      asked.id,
+    ]);
+  });
+
+  test("une demande de compte d'équipe n'est pas satisfaite par un don", async () => {
+    await seedApp({
+      key: SLACK,
+      title: "Slack",
+      accountMode: "shared",
+      tools: ["LIST", "SEND"],
+      effects: { LIST: "read", SEND: "write" },
+    });
+    const asked = await ask(SLACK, person);
+    expect(asked.kind).toBe("connect_shared");
+    const response = await appAs(admin, "admin").request(
+      "/api/plugins/grants",
+      post({ kind: "mcp", ref: `${SLACK}/SEND`, agentId: bot }),
+    );
+    expect(response.status).toBe(200);
+    expect((await statusOf(asked.id))?.status).toBe("pending");
+  });
+
+  test("une application hors service ne satisfait rien, même donnée", async () => {
+    await seedCalendar();
+    const asked = await ask(CALENDAR, person);
+    // Sans la clé du courtier, toute application du courtier est hors service : valider la demande
+    // serait refusé, elle n'est donc pas sans objet.
+    const response = await appAs(admin, "admin", { composio: false }).request(
+      "/api/plugins/grants",
+      post({ kind: "mcp", ref: `${CALENDAR}/READ`, agentId: bot }),
+    );
+    expect(response.status).toBe(200);
+    expect((await statusOf(asked.id))?.status).toBe("pending");
+  });
+
+  test("une demande restée en attente d'avant ce changement part à la validation suivante", async () => {
+    // Le collègue IA tient déjà l'application, et deux demandes attendent encore, écrites avant que
+    // le don ne les satisfasse.
+    await seedApp({
+      key: CALENDAR,
+      title: "Google Calendar",
+      tools: ["READ"],
+      effects: { READ: "read" },
+    });
+    const [first, second] = [randomUUID(), randomUUID()];
+    await database.insert(appAccessRequests).values(
+      [
+        { id: first, requestedBy: person },
+        { id: second, requestedBy: other },
+      ].map((row) => ({
+        ...row,
+        agentId: bot,
+        appKey: CALENDAR,
+        appTitle: "Google Calendar",
+        kind: "grant" as const,
+      })),
+    );
+    const response = await appAs(admin, "admin").request(
+      `/api/plugins/access-requests/${first}/approve`,
+      { method: "POST" },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      granted: [],
+      satisfied: [second],
+    });
+    expect((await inbox()).requests).toEqual([]);
+  });
+});
+
 afterAll(async () => {
   await database.$client.close();
 });
