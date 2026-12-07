@@ -874,6 +874,40 @@ Un client d'intégration ne sert pas en production, ni l'inverse : chaque enviro
 **À venir** : le bouton officiel ProConnect, et l'essai de bout en bout en intégration avec un
 compte de test ProConnect.
 
+## Retirer ou réenregistrer un fournisseur d'identité
+
+**Disponible.** **Administration → Fournisseurs d'identité** liste les fournisseurs SAML ou OIDC
+enregistrés, et **Retirer** en retire un, quel que soit l'administrateur qui l'a enregistré
+(`DELETE /api/admin/identity-providers/<identifiant>`).
+
+**Ce que coupe le retrait** : la connexion par ce fournisseur, et rien d'autre (#459).
+
+- Les comptes des personnes liés à son identifiant (table `accounts`) restent. La réponse dit
+  combien (`linkedAccountsKept`), et la ligne du registre aussi (`identity_provider.removed`). Les
+  personnes restent, avec leurs conversations.
+- Les sessions déjà ouvertes par ce fournisseur restent ouvertes, jusqu'à leur déconnexion ou une
+  semaine sans usage.
+
+**Réenregistrer sous le même identifiant.**
+
+- **Avec le même émetteur** (après un changement de `KEY_ENCRYPTION_KEY`, par exemple) : le
+  fournisseur retrouve les comptes, et chacun entre comme avant. C'est pour cela que le retrait
+  les garde (voir le [guide du RSSI](rssi.md#les-jetons-de-connexion-et-la-déconnexion)).
+- **Avec un autre émetteur** (un autre annuaire, ou le même à une autre adresse) : les comptes de
+  l'ancien ne servent plus, et seules les personnes nouvelles entrent.
+  - Une personne qui revient avec la même adresse est refusée (`account not linked`), que les
+    anciens comptes soient encore là ou non. Escouade ne rattache pas un compte existant sur la
+    seule parole d'un fournisseur SSO : sinon, n'importe quel fournisseur enregistré prendrait le
+    compte de l'adresse qu'il affirme.
+  - Une personne dont l'identité chez le nouveau fournisseur (`sub` en OIDC, `NameID` en SAML) est
+    celle d'un ancien compte, sous une autre adresse, est refusée par le code
+    `account_issuer_conflict`. La connexion ne crée rien, et le refus est inscrit au registre
+    (`session.refused`, avec l'ancien et le nouvel émetteur). Avant #459, elle répondait 500 (avec
+    SCIM), ou laissait une personne créée sans compte (sans SCIM).
+- Changer l'émetteur d'un fournisseur dont des personnes ont déjà un compte n'a donc pas encore de
+  chemin dans Escouade. Le nombre que donne le retrait est celui des comptes qui ne serviront plus :
+  prévenez ces personnes avant.
+
 ## Décider ce qui demande une validation
 
 **Disponible.** Dans **Administration → Validations → Actions soumises à validation**, chaque

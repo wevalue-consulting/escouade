@@ -25,6 +25,15 @@ import {
   users,
   verifications,
 } from "../db/schema";
+import {
+  ACCOUNT_ISSUER_CONFLICT,
+  ACCOUNT_ISSUER_CONFLICT_MESSAGE,
+  type AccountKey,
+  findIssuerConflict,
+  forgetUserCreatedByThisRequest,
+  noteCreatingUser,
+  refusedEmail,
+} from "./account-issuer";
 import { domainRefusalMessage, emailDomainAllowed } from "./email-domain";
 import { encryptSsoConfig } from "./encrypt-sso-config";
 import {
@@ -343,6 +352,45 @@ export function createAuth(
   };
 
   /*
+   * Escouade (#459) : un compte refusé avant d'être écrit, quand un autre émetteur tient déjà son
+   * identité sous le même identifiant de fournisseur (account-issuer.ts). Sans ce refus, l'index
+   * `accounts_provider_account_idx` refusait l'écriture : un 500 avec SCIM, et sans SCIM une
+   * personne créée et laissée sans compte. Le refus est inscrit au registre, comme `sso_required`.
+   */
+  const refuseIssuerConflict = async (
+    account: AccountKey & { userId: string },
+    context: Parameters<typeof refusedEmail>[1],
+  ) => {
+    const conflict = await findIssuerConflict(database, account);
+    if (!conflict) return;
+    const email = await refusedEmail(database, context, account.userId);
+    const forgotten = await forgetUserCreatedByThisRequest(
+      database,
+      context,
+      account.userId,
+    );
+    await record(auditStore, {
+      eventType: "session.refused",
+      targetType: "person",
+      payload: {
+        email,
+        provider: account.providerId,
+        issuer: account.issuer ?? null,
+        heldBy: conflict.heldBy,
+        // La personne créée par cette connexion, retirée avec le refus (sans SCIM ; avec SCIM, la
+        // transaction l'annule).
+        personRemoved: forgotten,
+        reason:
+          "another issuer already holds this identifier under the same provider id",
+      },
+    });
+    throw new APIError("FORBIDDEN", {
+      code: ACCOUNT_ISSUER_CONFLICT,
+      message: ACCOUNT_ISSUER_CONFLICT_MESSAGE,
+    });
+  };
+
+  /*
    * Escouade (#324) : le contexte de Better Auth, pour chiffrer et lire l'id_token des comptes
    * (`id-token.ts`). Posé dès que l'instance existe ; les hooks et l'adaptateur ne le lisent qu'après.
    */
@@ -630,7 +678,8 @@ export function createAuth(
        */
       account: {
         create: {
-          before: async (account) => {
+          before: async (account, context) => {
+            await refuseIssuerConflict(account, context);
             const data = await sealIdToken(account, tokenContext);
             return data ? { data } : undefined;
           },
@@ -651,7 +700,7 @@ export function createAuth(
            * with a fresh id, no role and no memory of having been removed, which is why the deny
            * list is keyed on the address rather than the id.
            */
-          before: async (user) => {
+          before: async (user, context) => {
             /*
              * Asked before the deny list because it needs no query, and before the account exists
              * because an address this deployment does not admit must not leave a user row behind.
@@ -686,6 +735,11 @@ export function createAuth(
                 message: `Your access to ${productName()} has been removed.`,
               });
             }
+            /*
+             * Escouade (#459) : cette requête crée cette personne. Si son compte est ensuite refusé
+             * (`refuseIssuerConflict`), sa ligne ne reste pas sans compte.
+             */
+            noteCreatingUser(context, user.email);
             return { data: user };
           },
           after: async (user, context) => {

@@ -1402,6 +1402,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   l'administrateur et l'identifiant du fournisseur. Une mise à jour porte les noms des champs
   qu'elle envoie (`domain`, `oidcConfig.clientSecret`…), jamais leur valeur (#357). Un champ renvoyé
   à l'identique y figure aussi : la ligne dit ce que l'administrateur a soumis, pas ce qui a changé.
+  Un retrait par l'écran d'administration porte le nombre de comptes de personnes restés liés à
+  l'identifiant (`linkedAccountsKept`, #459).
+- Une connexion refusée parce qu'un compte d'un autre émetteur tient déjà la même identité, sous le
+  même identifiant de fournisseur, est inscrite (`session.refused`), avec l'adresse, l'identifiant
+  du fournisseur, les deux émetteurs, et si la personne que la connexion venait de créer a été
+  retirée (`personRemoved`), jamais l'identité elle-même (#459).
 - **Les refus d'approbation ne sont pas dans la vue « Refusés » (#364, tranché : c'est voulu).** Un
   refus d'approbation s'inscrit deux fois : la décision (`approval.person_decided` avec
   `decision: deny`, ou `approval.evaluated` quand une règle refuse), dite « Refusé » sur sa ligne,
@@ -1679,7 +1685,11 @@ suspendu.
       /api/admin/identity-providers/<identifiant>`), ouvert à tout administrateur. Il ne supprime que
       la ligne de `sso_providers` : les comptes des personnes liés à ce fournisseur restent, et le
       fournisseur, enregistré de nouveau sous le même identifiant, les retrouve à leur connexion
-      suivante. C'est la voie à préférer ;
+      suivante. C'est la voie à préférer, à condition de garder le même émetteur. Avec un autre,
+      ces comptes ne servent plus : une personne qui revient avec la même adresse est refusée
+      (« account not linked »), et une identité qu'un ancien compte tient déjà, sous une autre
+      adresse, est refusée par le code `account_issuer_conflict`, sans rien créer (#459 ; voir le
+      guide de l'administrateur, « Retirer ou réenregistrer un fournisseur d'identité ») ;
     - **par `/api/auth/sso/delete-provider`**, que Better Auth réserve à l'administrateur qui a
       enregistré le fournisseur. Elle supprime en plus le lien entre ce fournisseur et le compte de
       chaque personne (la table `account`) ; le compte lui-même reste. Une fois le fournisseur

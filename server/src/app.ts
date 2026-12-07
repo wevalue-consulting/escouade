@@ -1446,17 +1446,25 @@ export function createApp(
         return context.json({ error: "There is no such provider." }, 404);
       }
 
+      /*
+       * Escouade (#459) : les comptes des personnes restent (identity-provider-store.ts). Le nombre
+       * est dit à l'administrateur et inscrit : réenregistré sous cet identifiant avec un autre
+       * émetteur, le fournisseur ne retrouverait aucune de ces personnes.
+       */
+      const linkedAccountsKept =
+        await identityProviders.linkedAccounts(providerId);
+
       if (auditStore) {
         await recordAuditEvent(auditStore, {
           eventType: "identity_provider.removed",
           targetType: "identity_provider",
           targetId: providerId,
           actorUserId: context.var.actor.id,
-          payload: { removedBy: context.var.actor.email },
+          payload: { removedBy: context.var.actor.email, linkedAccountsKept },
         });
       }
 
-      return context.json({ removed: true });
+      return context.json({ removed: true, linkedAccountsKept });
     },
   );
 

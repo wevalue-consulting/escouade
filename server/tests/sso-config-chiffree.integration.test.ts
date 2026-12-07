@@ -9,7 +9,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { eq, like } from "drizzle-orm";
+import type { AuditEventInput } from "../src/audit";
 import { createAuth } from "../src/auth";
+import {
+  ACCOUNT_ISSUER_CONFLICT,
+  ACCOUNT_ISSUER_CONFLICT_MESSAGE,
+} from "../src/auth/account-issuer";
 import { ssoConfigPlace } from "../src/auth/encrypt-sso-config";
 import { createIdentityProviderStore } from "../src/auth/identity-provider-store";
 import { PROCONNECT_PROVIDER_ID } from "../src/auth/proconnect";
@@ -81,6 +86,10 @@ const SCENARIOS = [
   "v1-maj",
   // Escouade (#445) : un fournisseur SSO enregistré sous l'identifiant `proconnect`.
   "homonyme-proconnect",
+  // Escouade (#459) : un fournisseur retiré puis réenregistré sous le même identifiant, avec un
+  // autre émetteur.
+  "reenregistre-avant",
+  "reenregistre-apres",
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 const idpDomain = (mode: Mode, scenario: Scenario) =>
@@ -111,6 +120,8 @@ const fakes: FakeProConnect[] = [];
 let proconnect: FakeProConnect;
 /** Une instance par mode ; la session de l'administrateur vaut pour les deux (même base, même secret). */
 const auths = new Map<Mode["key"], ReturnType<typeof createAuth>>();
+/** Escouade (#459) : ce que chaque instance inscrit au registre. */
+const trails = new Map<Mode["key"], AuditEventInput[]>();
 
 /** Un pot de cookies, comme le tient un navigateur. */
 class Jar {
@@ -381,7 +392,11 @@ beforeAll(async () => {
   for (const mode of MODES) {
     if (mode.scim) process.env.SCIM_BEARER_TOKEN = `scim-${tag}`;
     try {
-      const auth = createAuth(config, database);
+      const trail: AuditEventInput[] = [];
+      trails.set(mode.key, trail);
+      const auth = createAuth(config, database, undefined, {
+        insert: async (event) => void trail.push(event),
+      });
       await auth.$context;
       auths.set(mode.key, auth);
     } finally {
@@ -655,6 +670,291 @@ for (const mode of MODES) {
         );
       } finally {
         await database.delete(ssoProviders).where(eq(ssoProviders.id, rowId));
+      }
+    });
+
+    test("Escouade (#459) : retiré par l'écran d'administration puis réenregistré sous le même identifiant avec un autre émetteur, le fournisseur rend une identité qu'un ancien compte porte : la connexion est refusée par un code, sans 500, et ne laisse personne sans compte", async () => {
+      const id = `reenregistre-${mode.key}-${tag}`;
+      const mailDomain = `reenregistre-${mode.key}-${tag}.test`;
+      const before = await startFakeProConnect({
+        domain: idpDomain(mode, "reenregistre-avant"),
+        clientId: `client-avant-${id}`,
+        clientSecret: `secret-avant-${id}`,
+        userinfo: "json",
+      });
+      const after = await startFakeProConnect({
+        domain: idpDomain(mode, "reenregistre-apres"),
+        clientId: `client-apres-${id}`,
+        clientSecret: `secret-apres-${id}`,
+        userinfo: "json",
+      });
+      fakes.push(before, after);
+      const register = (fake: FakeProConnect, which: string) =>
+        asAdmin(via(), "/sso/register", {
+          providerId: id,
+          issuer: fake.issuer,
+          domain: mailDomain,
+          oidcConfig: {
+            clientId: `client-${which}-${id}`,
+            clientSecret: `secret-${which}-${id}`,
+            discoveryEndpoint: `${fake.issuer}/.well-known/openid-configuration`,
+          },
+        });
+      /** La personne de cette adresse et ses comptes, lus en base. */
+      const stored = async (email: string) => {
+        const people = await database
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.email, email));
+        const linked = await database
+          .select({ issuer: accounts.issuer, accountId: accounts.accountId })
+          .from(accounts)
+          .innerJoin(users, eq(users.id, accounts.userId))
+          .where(eq(users.email, email));
+        return { people: people.length, linked };
+      };
+      /** Un retour par le nouvel émetteur : la réponse telle quelle, refus compris. */
+      const attempt = async (who: FakeAgent) => {
+        const { back } = await browse(
+          via(),
+          { path: "/sign-in/sso", body: { providerId: id } },
+          after,
+          who,
+          `/sso/callback/${id}`,
+        );
+        const location = back.headers.get("location") ?? "";
+        const target = location ? new URL(location) : undefined;
+        return {
+          status: back.status,
+          page: target ? `${target.origin}${target.pathname}` : undefined,
+          error: target?.searchParams.get("error"),
+          description: target?.searchParams.get("error_description"),
+        };
+      };
+
+      const store = createIdentityProviderStore(database);
+      expect((await register(before, "avant")).status).toBe(200);
+      try {
+        const rea = person(`rea-${mode.key}`, mailDomain);
+        const reb = person(`reb-${mode.key}`, mailDomain);
+        const reaJar = await signInSso(via(), id, before, rea);
+        await signInSso(via(), id, before, reb);
+
+        // Le retrait de l'écran d'administration garde les comptes, et dit combien.
+        expect(await store.remove(id)).toBe(true);
+        expect(await store.linkedAccounts(id)).toBe(2);
+        // Il ne ferme pas non plus les sessions déjà ouvertes par ce fournisseur (guide de
+        // l'administrateur, « Retirer ou réenregistrer un fournisseur d'identité »).
+        const still = await via().handler(
+          new Request(`${BASE}/api/auth/get-session`, {
+            headers: { cookie: reaJar.header() },
+          }),
+        );
+        expect(
+          ((await still.json()) as { user?: { email?: string } } | null)?.user
+            ?.email,
+        ).toBe(rea.email);
+        expect((await register(after, "apres")).status).toBe(200);
+
+        /*
+         * Le défaut mesuré : le nouvel émetteur rend l'identité de `reb`, pour une autre adresse (la
+         * personne a changé d'adresse, ou c'est une autre personne d'un autre annuaire). Avant : sans
+         * SCIM, `unable to create user` et une personne restée sans compte ; avec SCIM, un 500.
+         */
+        const trailBefore = trails.get(mode.key)?.length ?? 0;
+        const moved = {
+          ...reb,
+          email: `reb-nouvelle-${mode.key}-${tag}@${mailDomain}`,
+        };
+        expect(await attempt(moved)).toEqual({
+          status: 302,
+          page: `${BASE}/api/auth/error`,
+          error: ACCOUNT_ISSUER_CONFLICT,
+          description: ACCOUNT_ISSUER_CONFLICT_MESSAGE,
+        });
+        expect(await stored(moved.email)).toEqual({ people: 0, linked: [] });
+        // L'ancien compte de `reb` n'est pas touché.
+        expect(await stored(reb.email)).toEqual({
+          people: 1,
+          linked: [{ issuer: before.issuer, accountId: reb.sub }],
+        });
+        // Le refus est au registre, avec les deux émetteurs.
+        expect(trails.get(mode.key)?.slice(trailBefore)).toEqual([
+          {
+            eventType: "session.refused",
+            targetType: "person",
+            payload: {
+              email: moved.email,
+              provider: id,
+              issuer: after.issuer,
+              heldBy: before.issuer,
+              personRemoved: !mode.scim,
+              reason:
+                "another issuer already holds this identifier under the same provider id",
+            },
+          },
+        ]);
+
+        /*
+         * Écarté par la mesure : la même personne (même adresse, même identité) est refusée
+         * « account not linked », que les anciens comptes soient là ou non. Better Auth ne lie pas un
+         * compte existant sur la parole d'un fournisseur SSO (ni `trustEmailVerified`, ni domaine
+         * vérifié) : c'est la règle que le guide du RSSI donne pour `/sso/delete-provider`.
+         */
+        const notLinked = {
+          status: 302,
+          page: `${BASE}/api/auth/error`,
+          error: "account not linked",
+          description: null,
+        };
+        expect(await attempt(rea)).toEqual(notLinked);
+        expect((await stored(rea.email)).linked).toEqual([
+          { issuer: before.issuer, accountId: rea.sub },
+        ]);
+
+        // Une personne nouvelle, d'une identité que personne ne tient, entre par le nouvel émetteur.
+        await signInSso(
+          via(),
+          id,
+          after,
+          person(`rec-${mode.key}`, mailDomain),
+        );
+        // La même identité chez un autre fournisseur ne compte pas : seul l'identifiant de ce
+        // fournisseur-ci est tenu par un autre émetteur.
+        const elsewhere = await browse(
+          via(),
+          { path: "/sign-in/social", body: { provider: "proconnect" } },
+          proconnect,
+          { ...reb, email: `reb-proconnect-${mode.key}-${tag}@interieur.test` },
+          "/callback/proconnect",
+        );
+        expect({
+          status: elsewhere.back.status,
+          location: elsewhere.back.headers.get("location"),
+        }).toEqual({ status: 302, location: `${APP}/` });
+
+        /*
+         * Témoin : les comptes de l'ancien émetteur retirés (ce que fait `/sso/delete-provider`), la
+         * même personne est toujours refusée. Retirer les comptes au retrait ne rendrait donc l'accès
+         * à personne, et casserait le réenregistrement avec le même émetteur (changement de clé, plus
+         * bas).
+         */
+        await database
+          .delete(accounts)
+          .where(eq(accounts.issuer, before.issuer));
+        expect(await attempt(rea)).toEqual(notLinked);
+      } finally {
+        // Retiré à la fin : Better Auth limite à 10 les fournisseurs enregistrés par un même
+        // administrateur, et les tests suivants en enregistrent encore.
+        await store.remove(id);
+      }
+    });
+
+    test("Escouade (#459) : une personne déjà là, rattachée par ProConnect à une identité qu'un ancien compte `proconnect` d'un autre émetteur tient déjà, est refusée sans être touchée, et l'autre personne non plus", async () => {
+      /*
+       * Le chemin du rattachement : ProConnect atteste l'adresse, et Better Auth rattache une identité
+       * qu'il ne connaît pas à la personne de même adresse. L'ancien compte vient d'un autre
+       * émetteur sous le même identifiant (`proconnect`), comme après un changement de
+       * `PROCONNECT_DOMAIN` ou d'`OKTA_ISSUER`. Le refus ne doit retirer que la personne créée par la
+       * requête : ici, aucune. Retirer par l'id seul supprimerait la personne et tout ce qu'elle a.
+       */
+      const OLD_ISSUER = `https://ancien-proconnect-${mode.key}-${tag}.test/api/v2`;
+      const signInProConnect = (who: FakeAgent) =>
+        browse(
+          via(),
+          { path: "/sign-in/social", body: { provider: "proconnect" } },
+          proconnect,
+          who,
+          "/callback/proconnect",
+        );
+      const linkedTo = async (email: string) => {
+        const people = await database
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.email, email));
+        const linked = await database
+          .select({
+            providerId: accounts.providerId,
+            issuer: accounts.issuer,
+            accountId: accounts.accountId,
+          })
+          .from(accounts)
+          .innerJoin(users, eq(users.id, accounts.userId))
+          .where(eq(users.email, email));
+        return { people: people.length, linked };
+      };
+      const pierre = person(`pierre-${mode.key}`, "interieur.test");
+      const quentin = person(`quentin-${mode.key}`, "interieur.test");
+
+      // Quentin a un compte `proconnect` de l'ancien émetteur ; Pierre, un compte de l'actuel.
+      expect((await signInProConnect(quentin)).back.status).toBe(302);
+      await database
+        .update(accounts)
+        .set({ issuer: OLD_ISSUER })
+        .where(eq(accounts.accountId, quentin.sub));
+      expect((await signInProConnect(pierre)).back.status).toBe(302);
+      const pierreBefore = await linkedTo(pierre.email);
+      expect(pierreBefore).toEqual({
+        people: 1,
+        linked: [
+          {
+            providerId: PROCONNECT_PROVIDER_ID,
+            issuer: proconnect.issuer,
+            accountId: pierre.sub,
+          },
+        ],
+      });
+      const quentinBefore = await linkedTo(quentin.email);
+
+      /*
+       * Pierre revient avec l'identité de l'ancien compte de Quentin : refusé, et ni l'un ni
+       * l'autre n'est touché. Puis l'ancien compte sans émetteur (une réplique d'avant la colonne) :
+       * même refus, `heldBy` vide.
+       */
+      for (const heldBy of [OLD_ISSUER, null]) {
+        await database
+          .update(accounts)
+          .set({ issuer: heldBy })
+          .where(eq(accounts.accountId, quentin.sub));
+        const trailBefore = trails.get(mode.key)?.length ?? 0;
+        const { back } = await signInProConnect({
+          ...pierre,
+          sub: quentin.sub,
+        });
+        const location = new URL(back.headers.get("location") ?? "", BASE);
+        expect({
+          heldBy,
+          status: back.status,
+          error: location.searchParams.get("error"),
+        }).toEqual({ heldBy, status: 302, error: ACCOUNT_ISSUER_CONFLICT });
+        expect(await linkedTo(pierre.email)).toEqual(pierreBefore);
+        expect(await linkedTo(quentin.email)).toEqual({
+          people: 1,
+          linked: quentinBefore.linked.map((account) => ({
+            ...account,
+            issuer: heldBy,
+          })),
+        });
+        expect(
+          trails
+            .get(mode.key)
+            ?.slice(trailBefore)
+            .filter((event) => event.eventType === "session.refused"),
+        ).toEqual([
+          {
+            eventType: "session.refused",
+            targetType: "person",
+            payload: {
+              email: pierre.email,
+              provider: PROCONNECT_PROVIDER_ID,
+              issuer: proconnect.issuer,
+              heldBy,
+              personRemoved: false,
+              reason:
+                "another issuer already holds this identifier under the same provider id",
+            },
+          },
+        ]);
       }
     });
 
