@@ -803,7 +803,7 @@ function alive(pid: number): boolean {
  * qui ne l'est pas ; et ce parent, une fois tué par son PID exact et ramassé, ne l'est plus.
  */
 test("alive says a live process is, and a zombie or a gone one is not, without ps (#406)", async () => {
-  const parent = Bun.spawn(["sh", "-c", "sleep 0.2 & echo $!; exec sleep 30"], {
+  const parent = Bun.spawn(["sh", "-c", "sleep 1 & echo $!; exec sleep 30"], {
     stdout: "pipe",
   });
   try {
@@ -815,8 +815,9 @@ test("alive says a live process is, and a zombie or a gone one is not, without p
       throw new Error("no PID from the parent");
     const said: Record<string, boolean> = { parent: alive(parent.pid) };
     said.childRunning = alive(child);
-    // Fini, mais pas ramassé : `sleep 30` a pris la place de `sh` et n'attend pas ses enfants.
-    const until = Date.now() + 5_000;
+    // Fini, mais pas ramassé : `sleep 30` a pris la place de `sh` et n'attend pas ses enfants. Une
+    // seconde de vie, pour qu'il tourne encore quand on le lit, même sur un runner chargé.
+    const until = Date.now() + 10_000;
     let zombie = false;
     while (!zombie && Date.now() < until) {
       await Bun.sleep(50);

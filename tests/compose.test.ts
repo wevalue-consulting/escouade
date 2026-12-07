@@ -493,17 +493,43 @@ test("takes Bun from the same immutable release in both computer images", () => 
   expect(sources[0]).toBe(sources[1]);
 });
 
+/**
+ * Escouade (#406) : l'empreinte de l'index de `oven/bun:<version>-slim`, version par version, lue au
+ * registre sans rien télécharger des couches :
+ *   docker buildx imagetools inspect oven/bun:<version>-slim
+ * (la ligne `Digest:`). Quand Bun monte, la nouvelle version s'ajoute ici, avec son empreinte lue
+ * ainsi ; les anciennes peuvent rester.
+ */
+const BUN_SLIM_INDEX_DIGESTS: Record<string, string> = {
+  "1.4.3":
+    "sha256:14a223fa35747ec728bce300ef85888bc5f7958164d15bbba6a54b22b52a3288",
+};
+
 /*
- * Escouade (#406) : l'image du banc Docker du superviseur part elle aussi de Bun par son empreinte,
- * et de la version de `packageManager`. Une étiquette seule peut être reposée sur d'autres octets ;
- * et quand Bun monte, ce test échoue tant que l'étiquette et l'empreinte de la fixture n'ont pas
- * suivi : c'est ce qui les fait mettre à jour (voir le commentaire de la fixture).
+ * Escouade (#406) : l'image du banc Docker du superviseur part elle aussi de Bun par son empreinte.
+ * Docker ne lit que l'empreinte quand l'étiquette et l'empreinte sont posées toutes deux : une
+ * étiquette changée seule laisserait l'ancien Bun. Ce test contrôle donc :
+ * - que la version de `packageManager` a son empreinte dans `BUN_SLIM_INDEX_DIGESTS` : quand Bun
+ *   monte, il échoue tant que l'empreinte de la nouvelle version n'y est pas ajoutée ;
+ * - que la fixture porte exactement `oven/bun:<cette version>-slim@<cette empreinte>` ;
+ * - qu'aucune empreinte de la table ne sert pour deux versions : l'empreinte d'avant, recopiée sous
+ *   la nouvelle version, ne passe pas.
+ * Il ne peut pas contrôler, sans réseau, que l'empreinte de la table est bien celle que le registre
+ * donne pour cette version : elle se lit à la main, avec la commande donnée plus haut.
  */
 test("takes the supervisor bench's Bun from the same release, by digest (#406)", () => {
   const { packageManager } = JSON.parse(
     readFileSync(join(import.meta.dir, "..", "package.json"), "utf8"),
   );
   const bunVersion = packageManager.replace("bun@", "");
+  const digest = BUN_SLIM_INDEX_DIGESTS[bunVersion];
+  expect({ bunVersion, digestKnown: digest !== undefined }).toEqual({
+    bunVersion,
+    digestKnown: true,
+  });
+  const digests = Object.values(BUN_SLIM_INDEX_DIGESTS);
+  for (const known of digests) expect(known).toMatch(/^sha256:[a-f0-9]{64}$/);
+  expect(new Set(digests).size).toBe(digests.length);
   const fixture = readFileSync(
     join(import.meta.dir, "..", "supervisor/tests/fixtures/Dockerfile"),
     "utf8",
@@ -511,12 +537,7 @@ test("takes the supervisor bench's Bun from the same release, by digest (#406)",
   const sources = [...fixture.matchAll(/^FROM\s+(\S+)/gm)].map(
     (match) => match[1],
   );
-  expect(sources).toHaveLength(1);
-  expect(sources[0]).toMatch(
-    new RegExp(
-      `^oven/bun:${bunVersion.replaceAll(".", "\\.")}-slim@sha256:[a-f0-9]{64}$`,
-    ),
-  );
+  expect(sources).toEqual([`oven/bun:${bunVersion}-slim@${digest}`]);
 });
 
 /**
