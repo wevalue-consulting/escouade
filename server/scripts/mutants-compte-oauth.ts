@@ -15,6 +15,11 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
  * #464 : un registre qui échoue ne défait pas la déconnexion ; la révocation sous le verrou du
  * rafraîchissement ; la révocation par un administrateur dans Identifiants, d'abord chez le
  * fournisseur ; la déconnexion depuis la page d'administration du connecteur.
+ * #522 : un registre qui échoue n'arrête plus un retrait, et la réponse le compte ; la révocation
+ * générique dite faite quand son registre échoue ; l'autre connecteur de La Suite éprouvé après la
+ * révocation par un administrateur ; le `held: false` du retrait d'un connecteur ; les noms de la
+ * page Identifiants. Revue de la PR 541 : une panne du coffre n'est pas un registre manqué ;
+ * l'adresse de l'administrateur hors du journal du serveur ; l'élision devant le nom de la personne.
  *
  * `TEST_DATABASE_URL=… bun server/scripts/mutants-compte-oauth.ts` depuis la racine (des numéros en
  * arguments pour n'en jouer que certains).
@@ -36,6 +41,13 @@ const DISCONNECT_APP_SUITE = "app/tests/deconnexion-compte.test.tsx";
 const SUITES_SUITE = "server/tests/deconnexion-suites.integration.test.ts";
 const RETRAIT_SUITE = "server/tests/retrait-sous-verrou.integration.test.ts";
 const IDENTIFIANTS_APP_SUITE = "app/tests/identifiants-revoquer.test.tsx";
+const PEOPLE_ROUTES_SUITE = "server/tests/people-routes.test.ts";
+const OFFBOARDING_SUITE =
+  "server/tests/offboarding-retirement.integration.test.ts";
+const IDENTITY_RETIRE_SUITE =
+  "server/tests/identity-retire.integration.test.ts";
+const PEOPLE_APP_SUITE = "app/tests/personnes-retrait-registre.test.tsx";
+const PLUGIN_PAGE_APP_SUITE = "app/tests/personal-app-page.test.tsx";
 
 const NEEDS_DATABASE = new Set([
   STORE_SUITE,
@@ -44,6 +56,8 @@ const NEEDS_DATABASE = new Set([
   DISCONNECT_SUITE,
   SUITES_SUITE,
   RETRAIT_SUITE,
+  OFFBOARDING_SUITE,
+  IDENTITY_RETIRE_SUITE,
 ]);
 
 const CHECK = "server/src/plugins/account-check.ts";
@@ -71,6 +85,14 @@ const FILTERS = "shared/audit-filters.ts";
 const CREDENTIALS_PAGE = "app/src/components/manage/credentials-page.tsx";
 const REVOKE_WORDS = "app/src/lib/credentials/revoke-words.ts";
 const SERVER_WORDS = "app/src/lib/i18n/server-words.ts";
+const RECORD_HELD =
+  "server/src/plugins/plugin-store/record-without-stopping.ts";
+const PEOPLE_STORE = "server/src/people/store.ts";
+const RETIRE = "server/src/identity/retire.ts";
+const VAULT = "server/src/credentials.ts";
+const PEOPLE_PAGE = "app/src/routes/_authed/admin/people.tsx";
+const PEOPLE_MUTATIONS = "app/src/lib/people/mutations.ts";
+const PLUGIN_MUTATIONS = "app/src/lib/plugins/mutations.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -838,7 +860,8 @@ const MUTANTS: Mutant[] = [
     name: "#464 : l'autre connecteur de La Suite n'est pas éprouvé après la révocation",
     group: "suites de la déconnexion",
     file: STORE,
-    from: "        ? await sessionSiblingsEndedWith(input)\n        : [];\n",
+    // #522 : l'épreuve dit maintenant qui a révoqué, pour la phrase du journal.
+    from: '        ? await sessionSiblingsEndedWith({ ...input, revokedBy: "self" })\n        : [];\n',
     to: "        ? []\n        : [];\n",
     suites: [DISCONNECT_SUITE],
   },
@@ -911,8 +934,9 @@ const MUTANTS: Mutant[] = [
     name: "#494 : un registre qui échoue fait répondre 500 à une révocation par un administrateur déjà faite",
     group: "suites de la PR 474",
     file: STORE,
-    from: '      } catch (error) {\n        console.error(\n          JSON.stringify({\n            type: "oauth-admin-revoke-not-recorded",\n',
-    to: '      } catch (error) {\n        throw error;\n        console.error(\n          JSON.stringify({\n            type: "oauth-admin-revoke-not-recorded",\n',
+    // #522 : le `catch` compte aussi l'échec pour la page (`notRecorded`), avant d'écrire au journal.
+    from: "        notRecorded = true;\n        console.error(\n",
+    to: "        throw error;\n        console.error(\n",
     suites: [RETRAIT_SUITE],
   },
   {
@@ -927,8 +951,9 @@ const MUTANTS: Mutant[] = [
     name: "#494 : la route ne nomme pas le connecteur à la page Identifiants",
     group: "suites de la PR 474",
     file: APP,
-    from: "            connector,\n            disconnect,\n",
-    to: "",
+    // #522 : la réponse porte aussi `alsoEnded` et `notRecorded` ; seuls le connecteur et son mot partent.
+    from: "            vendorRevocation,\n            connector,\n            disconnect,\n            // Escouade (#522)",
+    to: "            vendorRevocation,\n            // Escouade (#522)",
     suites: [RETRAIT_SUITE],
   },
   {
@@ -961,6 +986,247 @@ const MUTANTS: Mutant[] = [
     file: SERVER_WORDS,
     from: '    "Cet identifiant n\'existe plus, ou il est déjà révoqué.",\n',
     to: '    "Credential was not found or already revoked",\n',
+    suites: [IDENTIFIANTS_APP_SUITE],
+  },
+  {
+    name: "#522 : un registre qui échoue arrête de nouveau le retrait",
+    group: "suites de la PR 513",
+    file: RECORD_HELD,
+    from: "    return false;\n",
+    to: "    throw error;\n",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#522 : le retrait d'une personne tait ce que le registre n'a pas inscrit",
+    group: "suites de la PR 513",
+    file: STORE,
+    from: "      return { retired, ...(notRecorded > 0 ? { notRecorded } : {}) };\n",
+    to: "      return { retired };\n",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#522 : le retrait d'un connecteur tait ce que le registre n'a pas inscrit",
+    group: "suites de la PR 513",
+    file: SERVERS,
+    from: "      return notRecorded > 0 ? { notRecorded } : {};\n",
+    to: "      return {};\n",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#522 : la route du retrait d'un connecteur tait ce que le registre n'a pas inscrit",
+    group: "suites de la PR 513",
+    file: LISTING,
+    from: "    return context.json({ ok: true, ...(notRecorded ? { notRecorded } : {}) });\n",
+    to: "    return context.json({ ok: true });\n",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#522 : la route des personnes tait ce que le registre n'a pas inscrit",
+    group: "suites de la PR 513",
+    file: APP,
+    from: "      person: await peopleStore.find(userId),\n      ...(notRecorded ? { notRecorded } : {}),\n",
+    to: "      person: await peopleStore.find(userId),\n",
+    suites: [PEOPLE_ROUTES_SUITE, OFFBOARDING_SUITE],
+  },
+  {
+    name: "#522 : le magasin des personnes perd ce que le registre n'a pas inscrit",
+    group: "suites de la PR 513",
+    file: PEOPLE_STORE,
+    from: "      return retirement?.notRecorded\n",
+    to: "      return false\n",
+    suites: [OFFBOARDING_SUITE],
+  },
+  {
+    name: "#522 : le retrait des comptes d'une personne perd ce que le registre n'a pas inscrit",
+    group: "suites de la PR 513",
+    file: RETIRE,
+    from: "    notRecorded += plugins.notRecorded ?? 0;\n",
+    to: "",
+    suites: [IDENTITY_RETIRE_SUITE],
+  },
+  {
+    name: "#522 : la révocation générique dont le registre échoue répond de nouveau 500",
+    group: "suites de la PR 513",
+    file: VAULT,
+    from: "    return { id: credentialId, revokedAt, notRecorded: true };\n",
+    to: "    throw error;\n",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#522 : la route de la révocation générique tait le registre en échec",
+    group: "suites de la PR 513",
+    file: APP,
+    from: "          credential,\n          ...(notRecorded ? { notRecorded } : {}),\n",
+    to: "          credential,\n",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#522 : la révocation du jeton d'une personne tait le registre en échec",
+    group: "suites de la PR 513",
+    file: STORE,
+    from: "        ...(notRecorded ? { notRecorded: true as const } : {}),\n",
+    to: "",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#522 : la révocation par un administrateur n'éprouve pas l'autre connecteur de La Suite",
+    group: "suites de la PR 513",
+    file: STORE,
+    from: "        revocation.vendorRevocationRequested === true\n          ? await sessionSiblingsEndedWith({\n",
+    to: "        false\n          ? await sessionSiblingsEndedWith({\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#522 : le registre de la révocation par un administrateur tait l'autre connecteur tombé",
+    group: "suites de la PR 513",
+    file: STORE,
+    from: "            ...(sessionSiblingsEnded.length > 0\n              ? { sessionSiblingsEnded }\n              : {}),\n          },\n",
+    to: "          },\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#522 : la page Identifiants tait l'autre connecteur de La Suite tombé",
+    group: "suites de la PR 513",
+    file: REVOKE_WORDS,
+    from: "    const ended = (outcome.alsoEnded ?? []).map((sibling) => sibling.title);\n",
+    to: "    const ended: string[] = [];\n",
+    suites: [IDENTIFIANTS_APP_SUITE],
+  },
+  {
+    name: "#522 : la page Identifiants tait le registre en échec",
+    group: "suites de la PR 513",
+    file: REVOKE_WORDS,
+    from: "  return outcome.notRecorded ?",
+    to: "  return false ?",
+    suites: [IDENTIFIANTS_APP_SUITE],
+  },
+  {
+    name: "#522 : le retrait d'un connecteur présente de nouveau un jeton qu'une déconnexion vient de révoquer",
+    group: "suites de la PR 513",
+    file: SERVERS,
+    from: "        if (!outcome.held) continue;\n",
+    to: "",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#522 : la page Identifiants ne nomme plus le connecteur",
+    group: "suites de la PR 513",
+    file: CREDENTIALS_PAGE,
+    from: "                      {credential.providerName ?? credential.provider}\n",
+    to: "                      {credential.provider}\n",
+    suites: [IDENTIFIANTS_APP_SUITE],
+  },
+  {
+    name: "#522 : la page Identifiants ne nomme plus la personne",
+    group: "suites de la PR 513",
+    file: CREDENTIALS_PAGE,
+    from: '                      {credential.ownerName ?? credential.keyId} ·{" "}\n',
+    to: '                      {credential.keyId} ·{" "}\n',
+    suites: [IDENTIFIANTS_APP_SUITE],
+  },
+  {
+    name: "#522 : la confirmation ne nomme plus la personne",
+    group: "suites de la PR 513",
+    file: REVOKE_WORDS,
+    from: "    const owner = credential.ownerName;\n",
+    to: "    const owner = undefined as string | undefined;\n",
+    suites: [IDENTIFIANTS_APP_SUITE],
+  },
+  {
+    name: "#522 : la liste des identifiants ne nomme plus la personne",
+    group: "suites de la PR 513",
+    file: VAULT,
+    from: "        ...(ownerName ? { ownerName } : {}),\n",
+    to: "",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#522 : la liste des identifiants ne nomme plus le connecteur",
+    group: "suites de la PR 513",
+    file: VAULT,
+    from: "        ...(providerName ? { providerName } : {}),\n",
+    to: "",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#522 : le service des identifiants ne passe plus par les noms",
+    group: "suites de la PR 513",
+    file: VAULT,
+    from: "      return names ? names(rows) : rows;\n",
+    to: "      return rows;\n",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#522 : la page Personnes tait le registre en échec d'un retrait",
+    group: "suites de la PR 513",
+    file: PEOPLE_PAGE,
+    from: "        {setAccess.data?.notRecorded ? (\n",
+    to: "        {false ? (\n",
+    suites: [PEOPLE_APP_SUITE],
+  },
+  {
+    name: "#522 : la page Personnes ne lit plus que la personne de la réponse",
+    group: "suites de la PR 513",
+    file: PEOPLE_MUTATIONS,
+    from: "      return body as PersonAccessChange;\n",
+    to: "      return { person: (body as PersonAccessChange).person };\n",
+    suites: [PEOPLE_APP_SUITE],
+  },
+  {
+    name: "#522 : la page du connecteur tait le registre en échec de son retrait",
+    group: "suites de la PR 513",
+    file: PLUGIN_PAGE,
+    from: "        setRemovalNotRecorded(stepsNotRecorded(removal.notRecorded));\n",
+    to: "",
+    suites: [PLUGIN_PAGE_APP_SUITE],
+  },
+  {
+    name: "#522 : le retrait d'un connecteur jette la réponse du serveur",
+    group: "suites de la PR 513",
+    file: PLUGIN_MUTATIONS,
+    from: "        ? { notRecorded: body.notRecorded }\n",
+    to: "        ? {}\n",
+    suites: [PLUGIN_PAGE_APP_SUITE],
+  },
+  // --- Revue de la PR 541 -------------------------------------------------------------------------
+  {
+    name: "PR 541 : le retrait d'une personne compte une panne du coffre comme un registre manqué",
+    group: "revue de la PR 541",
+    file: STORE,
+    from: "          }),\n        );\n        // Révoqué entre la lecture et le verrou (la personne s'est déconnectée, un administrateur\n        // l'a révoqué) : comme un jeton déjà révoqué, rien à dire de plus.\n",
+    to: "          }),\n        ).catch(() => null);\n        if (!outcome) {\n          notRecorded += 1;\n          continue;\n        }\n        // Révoqué entre la lecture et le verrou (la personne s'est déconnectée, un administrateur\n        // l'a révoqué) : comme un jeton déjà révoqué, rien à dire de plus.\n",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "PR 541 : le retrait d'un connecteur compte une panne du coffre sur un jeton comme un registre manqué",
+    group: "revue de la PR 541",
+    file: SERVERS,
+    from: "          }),\n        );\n        // Révoqué entre la lecture et le verrou (la personne s'est déconnectée, un administrateur\n        // l'a révoqué) : ce retrait n'a plus rien à en dire.\n",
+    to: "          }),\n        ).catch(() => null);\n        if (!outcome) {\n          notRecorded += 1;\n          continue;\n        }\n        // Révoqué entre la lecture et le verrou (la personne s'est déconnectée, un administrateur\n        // l'a révoqué) : ce retrait n'a plus rien à en dire.\n",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "PR 541 : le retrait d'un connecteur compte une panne du coffre sur son identifiant comme un registre manqué",
+    group: "revue de la PR 541",
+    file: SERVERS,
+    from: "        await credentials.revoke(live.id);\n",
+    to: "        await credentials.revoke(live.id).catch(() => {\n          notRecorded += 1;\n        });\n",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "PR 541 : le journal du retrait d'un connecteur écrit l'adresse de l'administrateur",
+    group: "revue de la PR 541",
+    file: SERVERS,
+    from: '        leaveOut: ["actor"],\n',
+    to: "",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "PR 541 : la confirmation n'élide plus « de » devant le nom de la personne",
+    group: "revue de la PR 541",
+    file: REVOKE_WORDS,
+    from: 'owner ? deProduit(owner) : "d\'une personne"',
+    to: 'owner ? "de " + owner : "d\'une personne"',
     suites: [IDENTIFIANTS_APP_SUITE],
   },
 ];

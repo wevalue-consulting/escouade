@@ -61,6 +61,8 @@ const ivyId = `deco_ivy_${suite}`;
 const julesId = `deco_jules_${suite}`;
 const kimId = `deco_kim_${suite}`;
 const lenaId = `deco_lena_${suite}`;
+const miaId = `deco_mia_${suite}`;
+const noaId = `deco_noa_${suite}`;
 const people = [
   aliceId,
   brunoId,
@@ -74,6 +76,8 @@ const people = [
   julesId,
   kimId,
   lenaId,
+  miaId,
+  noaId,
 ];
 const SERVERS = [
   "google-drive",
@@ -700,6 +704,75 @@ describe("#464, point 5 : Docs et Fichiers connectés depuis la même session", 
     expect(logged).not.toContain(DOCS_CLIENT.clientSecret);
     expect(logged).not.toContain(fake.revocationUrl);
     expect(logged).not.toContain("127.0.0.1");
+  });
+});
+
+/*
+ * Escouade (#522, point 3) : la révocation par un administrateur (Identifiants › Révoquer) éprouve
+ * l'autre connecteur de La Suite de la personne, comme sa propre déconnexion depuis #464.
+ */
+describe("#522, point 3 : un administrateur révoque Docs, connecté avec Fichiers", () => {
+  async function adminRevokes(serverId: string, userId: string) {
+    const [live] = await liveVaultRows(serverId, userId);
+    const credentialId = live?.id ?? "";
+    const outcome = await store.revokePersonTokenAsAdmin({
+      credentialId,
+      actorUserId: ADMIN,
+    });
+    const rows = await database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.eventType, "credential.revoked"),
+          eq(auditEvents.targetId, credentialId),
+        ),
+      );
+    return { outcome, rows };
+  }
+
+  test("depuis la même session, Fichiers tombe avec : Escouade l'éprouve, et le dit", async () => {
+    await connect("lasuite-docs", miaId, "sso-mia");
+    await connect("lasuite-drive", miaId, "sso-mia");
+
+    const { outcome, rows } = await adminRevokes("lasuite-docs", miaId);
+
+    expect(outcome).toMatchObject({
+      vendorRevocationRequested: true,
+      disconnect: "revoked_session",
+      alsoEnded: [{ key: "lasuite-drive", title: "Fichiers" }],
+    });
+    // Le faux fournisseur a retiré la session : Fichiers ne se renouvelle plus.
+    expect(fake.refreshTokenLive(tokenOf("lasuite-drive", miaId))).toBe(false);
+    // Éprouvé, il est révoqué au coffre : sa page le dit retiré.
+    expect(await liveVaultRows("lasuite-drive", miaId)).toEqual([]);
+    const listed = await store.connectionsFor(miaId);
+    expect(
+      listed.find((connection) => connection.serverId === "lasuite-drive"),
+    ).toMatchObject({ revoked: true });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.payload).toMatchObject({
+      owner: miaId,
+      server: "lasuite-docs",
+      vendorRevocationRequested: true,
+      sessionSiblingsEnded: ["lasuite-drive"],
+    });
+  });
+
+  test("depuis deux sessions, Fichiers reste connecté, et rien n'est dit de plus", async () => {
+    await connect("lasuite-docs", noaId, "sso-noa-1");
+    await connect("lasuite-drive", noaId, "sso-noa-2");
+
+    const { outcome, rows } = await adminRevokes("lasuite-docs", noaId);
+
+    expect(outcome).toMatchObject({
+      vendorRevocationRequested: true,
+      disconnect: "revoked_session",
+    });
+    expect(outcome).not.toHaveProperty("alsoEnded");
+    // Éprouvé, il a répondu : son jeton a tourné, et la connexion tient.
+    expect(await liveVaultRows("lasuite-drive", noaId)).toHaveLength(1);
+    expect(rows[0]?.payload).not.toHaveProperty("sessionSiblingsEnded");
   });
 });
 

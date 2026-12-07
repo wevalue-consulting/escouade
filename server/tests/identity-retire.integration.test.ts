@@ -448,3 +448,14 @@ test("both succeeding counts both", async () => {
     }),
   ).toEqual({ retired: 5 });
 });
+
+// Escouade (#522) : ce que le registre n'a pas pu inscrire pendant le retrait des connecteurs, qui
+// est allé au bout, remonte avec le compte ; un retrait entièrement inscrit n'en dit rien.
+test("the audit lines the plugin half could not write are counted beside what it retired", async () => {
+  expect(
+    await retireOwnedAccounts({
+      plugins: async () => ({ retired: 2, notRecorded: 1 }),
+      identities: async () => 3,
+    }),
+  ).toEqual({ retired: 5, notRecorded: 1 });
+});
