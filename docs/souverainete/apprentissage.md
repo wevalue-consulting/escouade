@@ -232,8 +232,9 @@ d'environnement (tableau des limites).
 **Même chemin que le titreur** (`channels/titler.ts`) : même fournisseur (`runtimeModel.provider`),
 même modèle (`runtimeModel.defaultModel`), même clé (`resolveRuntimeModelApiKey`), même adresse
 (`chatCompletionsUrl` ou `anthropicMessagesUrl`). Aucun hôte nouveau, aucune bibliothèque nouvelle.
-La garantie « sans rétention » est celle de la clé OpenRouter, qui n'accepte que des fournisseurs
-sans rétention. Le `fetch` est injectable, pour que les tests vérifient qu'il n'y a pas d'autre appel.
+La garantie « sans rétention » est celle du fournisseur et de sa clé : Escouade n'en ajoute pas.
+Une clé OpenRouter, par exemple, peut n'accepter que des fournisseurs sans rétention. Le `fetch`
+est injectable, pour que les tests vérifient qu'il n'y a pas d'autre appel.
 Les forfaits Claude ou ChatGPT (`plan`), venus de l'application de bureau retirée, ne sont pas
 pris en charge : sans clé, aucune analyse.
 
