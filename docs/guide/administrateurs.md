@@ -1676,7 +1676,8 @@ Le tour arrêté ne répond pas :
 - **à une action d'ordinateur, ni à une autre étape qu'exécutent les outils du tour.** Ils ne la
   lancent qu'à la fin du pas du collègue IA : un pas coupé ne l'a pas lancée, et « non exécuté » est
   vrai. Une action déjà lancée n'est pas interrompue par l'arrêt : elle va à son terme, et son
-  résultat entre dans la conversation ;
+  résultat entre dans la conversation. Le collègue IA peut alors continuer d'agir après l'arrêt,
+  un défaut relevé à part (hors de #535) ;
 - **à une lecture** : la refaire ne fait rien deux fois ;
 - **dans un tour qui attend une validation** : la réponse de l'étape viendra de la reprise.
 
@@ -1698,7 +1699,10 @@ qui avait eu lieu. À la reprise, chacune reçoit maintenant, sans que rien ne s
 - sinon, pour une étape qui a pu écrire, « peut-être exécuté » (« peut-être exécuté, ou encore en
   cours » pour un relais ou un sous-agent). Dans le doute, c'est « peut-être » : une écriture que
   les outils du tour n'ont peut-être pas lancée est dite ainsi ;
-- sinon « non exécuté » : une lecture, ou une action d'ordinateur que le tour n'a pas lancée.
+- sinon « non exécuté » : une lecture, ou une action d'ordinateur dont aucune réponse n'est
+  enregistrée, en général parce que le tour ne l'a pas lancée. Si elle était partie et que sa réponse
+  n'est pas encore enregistrée à la reprise (le tour arrêté par son délai pendant qu'elle
+  s'exécutait), elle est dite « non exécuté » quand même : un cas rare, qui reste.
 
 Une réponse « non exécuté » enregistrée pour une telle étape n'est pas reprise : c'était une
 supposition, pas un constat.
