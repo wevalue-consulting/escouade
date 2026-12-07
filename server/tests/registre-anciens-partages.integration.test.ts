@@ -15,6 +15,11 @@
  * - un relais de groupe et une question gardent leur texte seulement avec la marque de #560
  *   (`ownerOnly`), que leurs lignes portent désormais ; sans elle, il est retiré ;
  * - une ligne qui ne porte aucun texte (`characters`, depuis #560) passe telle quelle ;
+ * - la décision de la porte sur un relais (`approval.evaluated` de `bot/message_bot`), écrite avant
+ *   #586, perd la raison libre du relecteur et tout ce que la porte a bâti sur les arguments : elle
+ *   se lit comme la porte l'écrit depuis (`outcomeAuRegistre`). Restent telles quelles : une ligne
+ *   déjà rebâtie, une ligne qui porte la marque `ownerOnly`, un refus de la personne (phrase fixe),
+ *   la décision sur une autre action ;
  * - en base, chaque ligne garde tout son texte : rien n'est réécrit.
  *
  * Rien n'est nettoyé : le registre refuse qu'on y efface (déclencheur de rétention). Chaque passage
@@ -22,8 +27,10 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { eq, sql } from "drizzle-orm";
 import { createApp } from "../src/app";
+import { RAISON_NON_GARDEE } from "../src/approvals/raison-au-registre";
 import {
   type AuditEvent,
   type AuditEventInput,
@@ -66,6 +73,47 @@ const POURQUOI = texte("pourquoi");
 const QUESTION_TOMBEE = texte("question tombée");
 const ERREUR = texte("erreur levée par la route");
 const QUESTION_SEUL = texte("question à la seule personne");
+const RAISON_RELECTEUR = texte("raison du relecteur qui cite la tâche");
+const SITE = texte("site nommé après un contenu tiers");
+const RAISON_MEME = texte("raison gardée pour la même personne");
+const RAISON_AUTRE_ACTION = texte("raison du relecteur sur une autre action");
+
+/** La décision de la porte sur un relais (`approval.evaluated`), pour l'appel de ce run. */
+function decision(
+  run: string,
+  outcome: Record<string, unknown>,
+  more: Record<string, unknown> = {},
+): AuditEventInput {
+  return {
+    eventType: "approval.evaluated",
+    targetType: "approval",
+    targetId: "bot/message_bot",
+    actorUserId: PERSONNE,
+    payload: {
+      decidedBy: "policy",
+      bot: ASSISTANT,
+      tool: "bot/message_bot",
+      effect: "delegate",
+      scope: "Research",
+      outcome,
+      call: { runId: run, toolCallId: `appel-${run}` },
+      ...more,
+    },
+  };
+}
+
+/** Le verdict d'un relecteur qui demande, avec sa phrase. */
+const demande = (reason: string) => ({
+  behaviour: "ask",
+  source: "auto_review",
+  reason,
+  review: {
+    verdict: "needs_approval",
+    preApproved: false,
+    reason,
+    safety: "none",
+  },
+});
 
 /** Une ligne de relais du bureau, telle qu'avant #560 : la tâche, quel que soit le destinataire. */
 function relaisAncien(
@@ -131,6 +179,17 @@ function ligne(events: AuditEvent[], key: string, value: unknown) {
   return found;
 }
 
+/** La décision de la porte lue pour l'appel de ce run. */
+function decisionLue(events: AuditEvent[], run: string) {
+  const found = events.find(
+    (event) =>
+      event.eventType === "approval.evaluated" &&
+      (event.payload.call as { runId?: unknown } | undefined)?.runId === run,
+  );
+  if (!found) throw new Error(`aucune décision pour le run ${run}`);
+  return found;
+}
+
 const runs = {
   autrui: randomUUID(),
   meme: randomUUID(),
@@ -143,6 +202,12 @@ const runs = {
   questionSeul: randomUUID(),
   questionLueParDautres: randomUUID(),
   relaisNouveau: randomUUID(),
+  porteAncienne: randomUUID(),
+  porteSite: randomUUID(),
+  porteRebatie: randomUUID(),
+  porteMarquee: randomUUID(),
+  porteRefus: randomUUID(),
+  porteAutreAction: randomUUID(),
 };
 
 beforeAll(async () => {
@@ -257,6 +322,39 @@ beforeAll(async () => {
         characters: 80,
       },
     },
+    // La décision de la porte sur un relais, avant #586 : la phrase du relecteur, qui cite la tâche.
+    decision(runs.porteAncienne, demande(RAISON_RELECTEUR)),
+    // Avant #586 aussi : une raison fixe, mais le site qu'elle nomme vient de la tâche.
+    decision(runs.porteSite, {
+      behaviour: "ask",
+      source: "safety",
+      reason: `Asks every time for payments. ${SITE}`,
+      reasonId: "kind_asks_every_time",
+      reasonMore: SITE,
+      kind: "payments",
+      closed: true,
+    }),
+    // Depuis #586 : vers une autre personne, déjà rebâtie ; vers la même, gardée et marquée.
+    decision(runs.porteRebatie, demande(RAISON_NON_GARDEE)),
+    decision(runs.porteMarquee, demande(RAISON_MEME), { ownerOnly: true }),
+    // Un relais que la personne avait déjà refusé : la phrase fixe de la porte.
+    decision(runs.porteRefus, {
+      behaviour: "deny",
+      source: "person_declined",
+      reason: DECLINED_BY_PERSON,
+    }),
+    // La décision sur une autre action relue : hors de ce que #587 retire.
+    {
+      ...decision(runs.porteAutreAction, demande(RAISON_AUTRE_ACTION)),
+      targetId: "mcp/courriel/envoyer",
+      payload: {
+        ...decision(runs.porteAutreAction, demande(RAISON_AUTRE_ACTION))
+          .payload,
+        tool: "mcp/courriel/envoyer",
+        effect: "write",
+        scope: "courriel",
+      },
+    },
   ];
   for (const entree of lignes) await recordAuditEvent(store, entree);
 });
@@ -275,6 +373,8 @@ const RETIRES = [
   POURQUOI,
   QUESTION_TOMBEE,
   ERREUR,
+  RAISON_RELECTEUR,
+  SITE,
 ];
 
 describe("les textes des partages privés écrits avant #560, à la lecture (#587)", () => {
@@ -295,7 +395,7 @@ describe("les textes des partages privés écrits avant #560, à la lecture (#58
   test("par l'export CSV : aucun de ces textes non plus", async () => {
     const csv = await enCsv();
     // Toutes les lignes du passage sont là : le masquage n'en retire aucune.
-    expect(csv.trim().split("\n")).toHaveLength(12);
+    expect(csv.trim().split("\n")).toHaveLength(18);
     for (const retire of RETIRES) expect(csv).not.toContain(retire);
     expect(csv).toContain("withheld");
   });
@@ -390,6 +490,67 @@ describe("les textes des partages privés écrits avant #560, à la lecture (#58
       depth: 1,
       characters: 80,
     });
+  });
+
+  test("la décision de la porte sur un relais, avant #586 : sans la phrase du relecteur, comme la porte l'écrit depuis", async () => {
+    const events = await enJson();
+    expect(decisionLue(events, runs.porteAncienne).payload).toEqual({
+      decidedBy: "policy",
+      bot: ASSISTANT,
+      tool: "bot/message_bot",
+      effect: "delegate",
+      scope: "Research",
+      outcome: demande(RAISON_NON_GARDEE),
+      call: {
+        runId: runs.porteAncienne,
+        toolCallId: `appel-${runs.porteAncienne}`,
+      },
+      withheld: ["outcome.reason", "outcome.review.reason"],
+    });
+    expect(await enCsv()).not.toContain(RAISON_RELECTEUR);
+  });
+
+  test("avant #586, une raison fixe bâtie sur la tâche perd aussi le site qu'elle nomme ; ses champs codés restent", async () => {
+    const events = await enJson();
+    const lue = decisionLue(events, runs.porteSite).payload;
+    expect(lue.outcome).toEqual({
+      behaviour: "ask",
+      source: "safety",
+      reason: RAISON_NON_GARDEE,
+      reasonId: "kind_asks_every_time",
+      kind: "payments",
+      closed: true,
+    });
+    expect(lue.withheld).toEqual(["outcome.reason", "outcome.reasonMore"]);
+  });
+
+  test("restent telles quelles : la ligne déjà rebâtie, la ligne marquée, le refus de la personne, une autre action", async () => {
+    const events = await enJson();
+    expect(decisionLue(events, runs.porteRebatie).payload.outcome).toEqual(
+      demande(RAISON_NON_GARDEE),
+    );
+    expect(decisionLue(events, runs.porteMarquee).payload).toMatchObject({
+      outcome: demande(RAISON_MEME),
+      ownerOnly: true,
+    });
+    expect(decisionLue(events, runs.porteRefus).payload.outcome).toEqual({
+      behaviour: "deny",
+      source: "person_declined",
+      reason: DECLINED_BY_PERSON,
+    });
+    expect(decisionLue(events, runs.porteAutreAction).payload.outcome).toEqual(
+      demande(RAISON_AUTRE_ACTION),
+    );
+    for (const run of [
+      runs.porteRebatie,
+      runs.porteMarquee,
+      runs.porteRefus,
+      runs.porteAutreAction,
+    ])
+      expect(decisionLue(events, run).payload).not.toHaveProperty("withheld");
+    const csv = await enCsv();
+    expect(csv).toContain(RAISON_MEME);
+    expect(csv).toContain(RAISON_AUTRE_ACTION);
   });
 
   test("en base, rien n'est réécrit : chaque ligne garde tout son texte", async () => {

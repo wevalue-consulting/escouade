@@ -27,14 +27,34 @@
  *   retrouve pas après coup : une personne partie depuis est justement le doute. Les lignes écrites
  *   entre #560 et cette marque la perdent aussi, faute de pouvoir les distinguer des plus anciennes.
  *
+ * - **la décision de la porte sur un relais** (`approval.evaluated` de `bot/message_bot`) : depuis
+ *   #586, la porte n'y garde la raison libre du relecteur que pour un relais vers un collègue IA
+ *   privé de la même personne, et la ligne porte alors la marque `ownerOnly`. Une ligne sans la
+ *   marque, écrite avant, garde une raison qui peut citer la tâche. Le destinataire ne se relit pas
+ *   après coup : la ligne n'a que le nom que le modèle a écrit (`scope`), et l'annuaire de la
+ *   personne ce jour-là ne se retrouve pas. C'est le doute : la décision est rebâtie à la lecture
+ *   comme la porte la rebâtit à l'écriture (`outcomeAuRegistre`). Seules restent les phrases fixes
+ *   que la porte écrit elle-même sans rien lire des arguments (`RAISON_NON_GARDEE`, et
+ *   `DECLINED_BY_PERSON` pour un relais que la personne avait déjà refusé).
+ *
  * Les champs retirés : la tâche (`task`, aussi la réponse relayée d'un groupe), la question
  * (`question`), son pourquoi (`why`), qui a été joint (`reached`) et ce que la route a levé
- * (`failure`). La ligne dit lesquels (`withheld`). Le reste ne change pas : le collègue IA, le run,
- * le destinataire, le motif d'un échec (`reason`). Une ligne qui ne porte aucun texte (`characters`
- * depuis #560) passe telle quelle, comme toute ligne d'un autre type.
+ * (`failure`) ; pour une décision de la porte, ses phrases libres (`outcome.reason`,
+ * `outcome.reasonMore`, `outcome.review.reason`) et tout champ hors de la liste fermée. La ligne dit
+ * lesquels (`withheld`). Le reste ne change pas : le collègue IA, le run, le destinataire, le motif
+ * d'un échec (`reason`), la décision et ses champs codés. Une ligne qui ne porte aucun texte
+ * (`characters` depuis #560, une décision déjà rebâtie) passe telle quelle, comme toute ligne d'un
+ * autre type.
  */
+import { isDeepStrictEqual } from "node:util";
+import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { inArray } from "drizzle-orm";
 import { botOfTheSamePerson } from "./agents/meme-personne";
+import {
+  outcomeAuRegistre,
+  RAISON_NON_GARDEE,
+} from "./approvals/raison-au-registre";
+import type { ApprovalPolicyOutcome } from "./approvals/types";
 import type { AuditEvent } from "./audit";
 import type { Database } from "./db/client";
 import { agentProfiles } from "./db/schema";
@@ -81,6 +101,52 @@ function withheld(event: AuditEvent, keys: readonly string[]): AuditEvent {
   return { ...event, payload: { ...payload, withheld: removed } };
 }
 
+/** La décision de la porte sur un relais : la seule ligne `approval.evaluated` que #586 a changée. */
+const GATE = "approval.evaluated";
+const RELAY_TOOL = "bot/message_bot";
+/** Les phrases que la porte écrit d'elle-même, sans rien lire des arguments : elles restent. */
+const FIXED = new Set([RAISON_NON_GARDEE, DECLINED_BY_PERSON]);
+
+/**
+ * La décision d'une ligne de la porte sur un relais, sans phrase libre, et les champs qu'elle a
+ * perdus ; rien si la ligne porte la marque, ou si elle n'a déjà plus rien à retirer.
+ */
+function gateWithoutText(
+  event: AuditEvent,
+): { outcome: ApprovalPolicyOutcome; withheld: string[] } | null {
+  const payload = event.payload ?? {};
+  if (event.eventType !== GATE || payload.tool !== RELAY_TOOL) return null;
+  if (payload[OWNER_ONLY] === true) return null;
+  const was = payload.outcome;
+  if (!was || typeof was !== "object") return null;
+  const before = was as ApprovalPolicyOutcome;
+  const after = outcomeAuRegistre(before);
+  if (FIXED.has(before.reason)) after.reason = before.reason;
+  const reviewBefore =
+    before.review && typeof before.review === "object"
+      ? (before.review as unknown as Record<string, unknown>)
+      : undefined;
+  if (
+    after.review &&
+    typeof reviewBefore?.reason === "string" &&
+    FIXED.has(reviewBefore.reason)
+  )
+    after.review.reason = reviewBefore.reason;
+  const removed: string[] = [];
+  for (const [key, value] of Object.entries(before)) {
+    if (key === "review" && reviewBefore && after.review) {
+      const reviewAfter = after.review as unknown as Record<string, unknown>;
+      for (const [field, kept] of Object.entries(reviewBefore))
+        if (!isDeepStrictEqual(kept, reviewAfter[field]))
+          removed.push(`outcome.review.${field}`);
+      continue;
+    }
+    if (!isDeepStrictEqual(value, (after as Record<string, unknown>)[key]))
+      removed.push(`outcome.${key}`);
+  }
+  return removed.length > 0 ? { outcome: after, withheld: removed } : null;
+}
+
 /**
  * Les lignes d'une page du registre, avec le texte des partages privés retiré là où la règle de #560
  * ne le garde pas. L'ordre et le nombre des lignes ne changent pas : la pagination du lecteur reste
@@ -91,8 +157,16 @@ export async function withoutPrivateShareText(
   database: Database,
   events: AuditEvent[],
 ): Promise<AuditEvent[]> {
+  const gate = new Map<
+    AuditEvent,
+    NonNullable<ReturnType<typeof gateWithoutText>>
+  >();
+  for (const event of events) {
+    const masked = gateWithoutText(event);
+    if (masked) gate.set(event, masked);
+  }
   const toRead = events.filter((event) => textOf(event) !== null);
-  if (toRead.length === 0) return events;
+  if (toRead.length === 0 && gate.size === 0) return events;
   const targets = [
     ...new Set(
       toRead.flatMap((event) => {
@@ -126,6 +200,16 @@ export async function withoutPrivateShareText(
     }
   }
   return events.map((event) => {
+    const masked = gate.get(event);
+    if (masked)
+      return {
+        ...event,
+        payload: {
+          ...event.payload,
+          outcome: masked.outcome,
+          withheld: masked.withheld,
+        },
+      };
     const keys = textOf(event);
     if (!keys) return event;
     const target = deskRelayTarget(event);

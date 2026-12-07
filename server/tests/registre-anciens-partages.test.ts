@@ -7,7 +7,8 @@
  * `registre-anciens-partages.integration.test.ts` tient la règle sur la vraie base et la vraie route.
  * Ici, sur une base simulée : une lecture des profils qui échoue est un doute, et la tâche est
  * retirée ; une page sans aucun texte de partage ne lit pas la base ; une ligne d'un autre type
- * passe telle quelle, même avec un champ du même nom.
+ * passe telle quelle, même avec un champ du même nom ; la décision de la porte sur un relais se
+ * relit sans la base, par sa marque.
  */
 import { describe, expect, test } from "bun:test";
 import type { AuditEvent } from "../src/audit";
@@ -109,5 +110,36 @@ describe("le retrait à la lecture, hors de la base (#587)", () => {
       ["question", "reached"],
       ["task"],
     ]);
+  });
+
+  test("la décision de la porte sur un relais ne lit pas la base : la marque de #586 décide seule", async () => {
+    const { database, lectures } = baseEnPanne();
+    const outcome = {
+      behaviour: "ask",
+      source: "auto_review",
+      reason: "Il demande de résumer la note confidentielle.",
+      review: {
+        verdict: "needs_approval",
+        preApproved: false,
+        reason: "Il demande de résumer la note confidentielle.",
+      },
+    };
+    const page = [
+      ligne("approval.evaluated", { tool: "bot/message_bot", outcome }),
+      ligne("approval.evaluated", {
+        tool: "bot/message_bot",
+        outcome,
+        ownerOnly: true,
+      }),
+    ];
+
+    const lu = await withoutPrivateShareText(database, page);
+
+    expect(lectures.n).toBe(0);
+    expect(lu.map((event) => event.payload.withheld)).toEqual([
+      ["outcome.reason", "outcome.review.reason"],
+      undefined,
+    ]);
+    expect(lu[1]).toEqual(page[1] as AuditEvent);
   });
 });

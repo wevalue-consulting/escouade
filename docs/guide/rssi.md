@@ -1715,10 +1715,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     registre : elle pourrait reprendre un texte privé destiné à une autre personne. ». La carte de
     la personne qui lance le relais garde la raison entière. Le relecteur parle avec la relecture
     automatique, et aussi sans elle, sous une règle « Agir si c'est déjà autorisé ». Un relais vers
-    un collègue IA privé de la même personne garde la raison, comme il garde la tâche. Une question
-    (`ask_person`) et un relais par `@Nom` ne passent pas par la porte : aucun relecteur ne les lit.
-    Les lignes `approval.evaluated` écrites avant #586 ne sont pas réécrites, et gardent la raison
-    du relecteur.
+    un collègue IA privé de la même personne garde la raison, comme il garde la tâche, et sa ligne
+    le dit : `ownerOnly: true` (#587). Une question (`ask_person`) et un relais par `@Nom` ne
+    passent pas par la porte : aucun relecteur ne les lit. Les lignes `approval.evaluated` écrites
+    avant #586 ne sont pas réécrites : elles gardent en base la raison du relecteur, que le lecteur
+    du registre retire depuis #587 (dernière puce).
   - Un relais vers le collègue IA d'une autre personne écrit `agent.handoff_offered` avec le
     collègue IA qui l'envoie (`bot`, `from`), celui qui le reçoit (`to`), le run, la profondeur,
     l'accord du partage privé qu'il a pris (`approval`), s'il en a pris un, et la longueur en
@@ -1758,7 +1759,15 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
       marque, sont retirés la réponse relayée (`task`), ou la question, son pourquoi, qui a été
       joint et l'erreur levée par la route (`question`, `why`, `reached`, `failure`). Les lignes
       écrites entre #560 et #587 n'ont pas la marque, et perdent aussi leur texte à la lecture ;
-    - une ligne sans texte (`characters`) passe telle quelle.
+    - la décision de la porte sur un relais (`approval.evaluated` de `bot/message_bot`) garde la
+      raison du relecteur seulement avec `ownerOnly`. Le destinataire ne se relit pas après coup :
+      la ligne n'a que le nom que le modèle a écrit (`scope`), et l'annuaire de la personne ce
+      jour-là ne se retrouve pas. Sans la marque, la décision se lit comme la porte l'écrit depuis
+      #586 : ses champs codés, la phrase fixe à la place de ses raisons, sans `reasonMore`. Restent
+      aussi les phrases fixes que la porte écrit sans rien lire de la tâche, comme le refus d'un
+      relais que la personne avait déjà refusé. Les relais vers la même personne écrits entre #586
+      et #587 n'ont pas la marque, et perdent aussi leur raison à la lecture ;
+    - une ligne sans texte (`characters`, ou une décision déjà sans phrase) passe telle quelle.
 
     Les branchements (OTel, SIEM) avaient reçu ces lignes entières, à leur écriture : #587 n'y
     change rien.
