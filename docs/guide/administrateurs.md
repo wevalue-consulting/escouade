@@ -1155,8 +1155,9 @@ bouton dit combien avant de lancer quoi que ce soit, et rien n'est enregistré. 
 **La raison du relecteur n'apparaît que sur vos propres demandes** (#621). Le relecteur lit les
 arguments d'une demande (la tâche d'un relais, le corps d'un courriel, le texte d'une page), et sa
 raison peut les citer. D'une demande d'une autre personne, le banc ne rend que la décision, comme le
-registre depuis #586 et #620 : la réponse de `POST /api/approvals/team/guidance/backtest` n'a alors
-pas de champ `reason`.
+registre depuis #586 et #620, sauf pour un relais vers un collègue IA privé de la même personne, dont
+le registre garde la raison (#587). Le banc, lui, ne la rend jamais : la réponse de
+`POST /api/approvals/team/guidance/backtest` n'a alors pas de champ `reason`.
 
 ## Écrire des règles d'action
 

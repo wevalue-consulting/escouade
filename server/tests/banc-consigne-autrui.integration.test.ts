@@ -6,8 +6,9 @@
  *
  * Le banc rejoue le relecteur sur les demandes récentes de toutes les personnes. Le relecteur lit la
  * tâche d'un relais, et sa raison peut la citer : l'administrateur la lisait, alors que le registre
- * ne la garde plus (#586). Ici, par la vraie route, le vrai magasin des validations et un relecteur
- * qui cite la tâche mot pour mot :
+ * ne la garde plus (#586), sauf pour un relais vers un collègue IA privé de la même personne (#587).
+ * Ici, par la vraie route, le vrai magasin des validations et un relecteur qui cite la tâche mot pour
+ * mot :
  *
  * - la demande de relais d'une autre personne revient avec sa décision codée, sans raison, et la
  *   réponse ne contient ni la tâche, ni ses limites, ni son attendu ;

@@ -229,7 +229,9 @@ export type GuidanceBacktestRow = {
    * d'un courriel) et sa raison peut les citer. Le banc rejoue les demandes de toutes les personnes,
    * et celui qui le lance ne lit aucun texte des autres (spec 17, question 12) : d'une demande qui
    * n'est pas la sienne, la ligne ne rend que la décision codée (`would`, `outcome`), comme la ligne
-   * `approval.evaluated` du registre depuis #586 et #620.
+   * `approval.evaluated` du registre depuis #586 et #620, sauf pour un relais vers un collègue IA
+   * privé de la même personne, dont le registre garde la raison (`ownerOnly`, #587). Le banc ne la
+   * rend pas, même dans ce cas.
    */
   reason?: string;
   /** Whether the conversation had words from a person for the reviewer to read. */
