@@ -1,5 +1,5 @@
 {
-  "id": "0a6e83cb-5e6d-44e4-9fdb-7afaa1235bb4",
+  "id": "c864bfcc-1068-4465-ab1c-9ac974918636",
   "prevId": "8a3f81f8-6132-4309-99e1-8dbc5f6e61ba",
   "version": "7",
   "dialect": "postgresql",
@@ -10058,6 +10058,12 @@
         "suspended_reason": {
           "name": "suspended_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempt_until": {
+          "name": "attempt_until",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }

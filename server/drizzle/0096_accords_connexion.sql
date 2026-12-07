@@ -3,7 +3,8 @@
 --
 -- `saved_login_grants` : l'accord d'une personne pour qu'un collègue IA se connecte à un site avec
 -- l'un de ses identifiants enregistrés, sans formulaire, quand personne ne regarde. Aucun secret :
--- le mot de passe reste chiffré dans `saved_logins`. Supprimé avec l'identifiant.
+-- le mot de passe reste chiffré dans `saved_logins`. Supprimé avec l'identifiant. `attempt_until`
+-- réserve l'accord pendant une tentative : une seule à la fois.
 -- `sign_in_requests.grant_id` : l'accord qui a servi, pour le plafond et la redemande rapprochée.
 -- `sign_in_requests_method_check` : la méthode `granted` s'ajoute à `typed`, `saved` et `takeover`.
 CREATE TABLE "saved_login_grants" (
@@ -17,7 +18,8 @@ CREATE TABLE "saved_login_grants" (
 	"first_used_at" timestamp with time zone,
 	"last_used_at" timestamp with time zone,
 	"suspended_at" timestamp with time zone,
-	"suspended_reason" text
+	"suspended_reason" text,
+	"attempt_until" timestamp with time zone
 );
 --> statement-breakpoint
 ALTER TABLE "sign_in_requests" DROP CONSTRAINT "sign_in_requests_method_check";--> statement-breakpoint

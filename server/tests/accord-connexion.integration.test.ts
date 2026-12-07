@@ -167,6 +167,21 @@ describe("la vérification du collègue IA", () => {
       .where(eq(agentProfiles.agentId, bot));
   });
 
+  test("une personne qui peut utiliser l'ordinateur, mais plus le collègue IA : pas d'accord", async () => {
+    // Le collègue IA est à elle (`canUseComputer` répond oui) ; seul `canUseBot` refuse.
+    const withoutBot = createGrantBotCheck({
+      database,
+      perPersonComputer: true,
+      seatFor: async (botId, personId) => personSeat(personId, botId),
+      actorFor,
+      canUseBot: async () => false,
+    });
+    expect(await withoutBot(owner, bot)).toMatchObject({
+      ok: false,
+      reason: "no_access",
+    });
+  });
+
   test("un collègue IA supprimé, une personne qui n'y a plus accès, une personne retirée", async () => {
     await database
       .update(agentProfiles)
@@ -319,6 +334,56 @@ describe("le magasin des accords", () => {
         ),
       );
     expect(row?.suspendedReason).toBe("capability_closed");
+    await store.deleteLogin(owner, login.id);
+  });
+});
+
+describe("retirer et réserver un accord, en Postgres", () => {
+  test("une autre personne ne retire pas l'accord : rien n'est supprimé", async () => {
+    const login = await store.saveLogin({
+      ownerUserId: owner,
+      origin: "https://retrait.exemple.fr",
+      username: "agent",
+      encryptedPassword: "enveloppe",
+    });
+    const { grant } = await store.confirmGrant({
+      ownerUserId: owner,
+      loginId: login.id,
+      botId: bot,
+      botFingerprint: "f1",
+    });
+    expect(await store.deleteGrant(other, grant.id)).toBeNull();
+    const [kept] = await database
+      .select({ id: savedLoginGrants.id })
+      .from(savedLoginGrants)
+      .where(eq(savedLoginGrants.id, grant.id));
+    expect(kept?.id).toBe(grant.id);
+    expect((await store.deleteGrant(owner, grant.id))?.id).toBe(grant.id);
+    await store.deleteLogin(owner, login.id);
+  });
+
+  test("la réservation : une seule à la fois, jamais sur un accord suspendu, ni pour une autre personne", async () => {
+    const login = await store.saveLogin({
+      ownerUserId: owner,
+      origin: "https://reserve.exemple.fr",
+      username: "agent",
+      encryptedPassword: "enveloppe",
+    });
+    const { grant } = await store.confirmGrant({
+      ownerUserId: owner,
+      loginId: login.id,
+      botId: bot,
+      botFingerprint: "f1",
+    });
+    const both = await Promise.all([
+      store.reserveGrant(owner, grant.id, 60_000),
+      store.reserveGrant(owner, grant.id, 60_000),
+    ]);
+    expect(both.filter(Boolean)).toHaveLength(1);
+    expect(await store.reserveGrant(other, grant.id, 60_000)).toBe(false);
+    await store.releaseGrant(owner, grant.id);
+    await store.suspendGrant(owner, grant.id, "failed");
+    expect(await store.reserveGrant(owner, grant.id, 60_000)).toBe(false);
     await store.deleteLogin(owner, login.id);
   });
 });

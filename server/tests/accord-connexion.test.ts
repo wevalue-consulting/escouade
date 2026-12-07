@@ -7,7 +7,9 @@ import {
   type ApprovalContinuation,
   withApprovalContext,
 } from "../src/approvals/types";
+import { Hono } from "hono";
 import type { AuditEventInput, AuditStore } from "../src/audit";
+import type { AppVariables } from "../src/auth/guards";
 import { personSeat } from "../src/computer/computer-key";
 import type { ComputerGateway } from "../src/computer/gateway";
 import { createHeadlessComputerTools } from "../src/computer/headless-tools";
@@ -19,12 +21,19 @@ import {
   isIdentityProviderOrigin,
 } from "../src/passwords/grants";
 import {
+  createPasswordRoutes,
+  createSignInRoutes,
+} from "../src/passwords/routes";
+import {
   createSignInService,
   savedLoginPlace,
   signInToolResult,
 } from "../src/passwords/service";
 import { createMemoryPasswordStore } from "../src/passwords/store";
-import type { SignInRequestRecord } from "../src/passwords/types";
+import {
+  SignInRefusedError,
+  type SignInRequestRecord,
+} from "../src/passwords/types";
 import { markUntrusted, withPageNotice } from "../src/untrusted-content";
 
 /**
@@ -788,5 +797,181 @@ describe("le registre", () => {
     expect(everything).not.toContain(USERNAME);
     expect(everything).not.toContain(encodeURIComponent(USERNAME));
     expect(everything).not.toContain(PASSWORD);
+  });
+});
+
+/** Les routes du formulaire et des Mots de passe, la personne connectée étant `as`. */
+function routesAs(context: Context, as: string) {
+  const requireUser = async (
+    c: { set: (key: "actor", value: AppVariables["actor"]) => void },
+    next: () => Promise<void>,
+  ) => {
+    c.set("actor", {
+      id: as,
+      email: `${as}@exemple.test`,
+    } as AppVariables["actor"]);
+    await next();
+  };
+  const root = new Hono<{ Variables: AppVariables }>();
+  root.route(
+    "/api/sign-in-requests",
+    createSignInRoutes(context.service, requireUser as never, async () => true),
+  );
+  root.route(
+    "/api/passwords",
+    createPasswordRoutes(context.service, requireUser as never),
+  );
+  return root;
+}
+
+describe("retirer un accord", () => {
+  test("une autre personne ne retire pas l'accord : 404, l'accord reste, rien au registre", async () => {
+    const context = setup();
+    const { grant } = await given(context);
+    const removedBefore = context.rows.filter(
+      (row) => row.eventType === "password.grant_removed",
+    ).length;
+    const intruder = await routesAs(context, "intruder").fetch(
+      new Request(
+        `http://127.0.0.1/api/passwords/grants/${encodeURIComponent(grant.id)}`,
+        { method: "DELETE" },
+      ),
+    );
+    expect(intruder.status).toBe(404);
+    await expect(
+      context.service.deleteGrant(
+        "intruder",
+        grant.id,
+        personActor("intruder"),
+      ),
+    ).rejects.toThrow(/no such sign-in permission/);
+    expect(context.store.grantRows.has(grant.id)).toBe(true);
+    expect(
+      context.rows.filter((row) => row.eventType === "password.grant_removed")
+        .length,
+    ).toBe(removedBefore);
+    // La propriétaire, elle, le retire.
+    const owner = await routesAs(context, OWNER).fetch(
+      new Request(
+        `http://127.0.0.1/api/passwords/grants/${encodeURIComponent(grant.id)}`,
+        { method: "DELETE" },
+      ),
+    );
+    expect(owner.status).toBe(200);
+    expect(context.store.grantRows.has(grant.id)).toBe(false);
+  });
+});
+
+describe("une case forgée", () => {
+  test("sur un identifiant saisi : refusée en 403 avant toute saisie, sans accord", async () => {
+    const context = setup();
+    context.state.verdict = {
+      ok: false,
+      reason: "shared_computer",
+      botName: BOT_NAME,
+    };
+    const request = await context.service.request({
+      ownerUserId: OWNER,
+      botId: BOT,
+      site: SITE,
+      actor: personActor(),
+    });
+    const refused = await context.service
+      .submit(OWNER, request.id, personActor(), {
+        username: USERNAME,
+        password: PASSWORD,
+        save: true,
+        grant: true,
+      })
+      .catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(SignInRefusedError);
+    expect((refused as SignInRefusedError).status).toBe(403);
+    expect(context.fills).toHaveLength(0);
+    expect(context.store.saved.size).toBe(0);
+    expect(await context.store.grants(OWNER)).toHaveLength(0);
+    expect((await context.service.get(OWNER, request.id)).status).toBe(
+      "pending",
+    );
+    // Par la route aussi : le corps porte `grant: true`.
+    const response = await routesAs(context, OWNER).fetch(
+      new Request(
+        `http://127.0.0.1/api/sign-in-requests/${request.id}/submit`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            username: USERNAME,
+            password: PASSWORD,
+            save: true,
+            grant: true,
+          }),
+        },
+      ),
+    );
+    expect(response.status).toBe(403);
+    expect(context.fills).toHaveLength(0);
+  });
+
+  test("sur un identifiant enregistré : refusée en 403 avant toute saisie", async () => {
+    const context = setup();
+    context.state.verdict = {
+      ok: false,
+      reason: "external_bot",
+      botName: BOT_NAME,
+    };
+    const login = await saveLogin(context);
+    const request = await context.service.request({
+      ownerUserId: OWNER,
+      botId: BOT,
+      site: SITE,
+      actor: personActor(),
+    });
+    const refused = await context.service
+      .useSaved(OWNER, request.id, personActor(), {
+        loginId: login.id,
+        grant: true,
+      })
+      .catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(SignInRefusedError);
+    expect((refused as SignInRefusedError).status).toBe(403);
+    expect(context.fills).toHaveLength(0);
+    expect(await context.store.grants(OWNER)).toHaveLength(0);
+  });
+});
+
+describe("la réservation de l'accord", () => {
+  test("une seule tentative à la fois : un second tour pendant la première ouvre le formulaire", async () => {
+    const context = setup();
+    const { grant } = await given(context);
+    // Une tentative d'un autre tour est en cours avec cet accord.
+    expect(await context.store.reserveGrant(OWNER, grant.id, 60_000)).toBe(
+      true,
+    );
+    await expectForm(context, "attempt_in_progress");
+    await context.store.releaseGrant(OWNER, grant.id);
+    await closeOpen(context);
+    expect((await headless(context)).kind).toBe("result");
+    // Levée à la fin de la tentative.
+    expect(context.store.grantRows.get(grant.id)?.attemptUntil).toBeNull();
+  });
+
+  test("une suspension arrivée entre la décision et le remplissage gagne", async () => {
+    const context = setup();
+    const { grant } = await given(context);
+    // La suspension tombe pendant la décision, après la lecture de l'accord.
+    const openRequestsFor = context.store.openRequestsFor;
+    context.store.openRequestsFor = async (...args) => {
+      await context.store.suspendGrant(OWNER, grant.id, "failed");
+      return openRequestsFor(...args);
+    };
+    const fills = context.fills.length;
+    const outcome = await headless(context);
+    expect(outcome.kind).toBe("waiting");
+    expect(context.fills.length).toBe(fills);
+    expect(
+      context.rows.findLast(
+        (row) => row.eventType === "computer.sign_in_requested",
+      )?.payload?.grantNotUsed,
+    ).toBe("attempt_in_progress");
   });
 });

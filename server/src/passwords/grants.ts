@@ -58,6 +58,8 @@ export type GrantRefusal =
   | "suspended"
   | "open_request"
   | "daily_limit"
+  /** Une autre tentative avec cet accord est en cours, ou il vient d'être suspendu (réservation refusée). */
+  | "attempt_in_progress"
   | "asked_again"
   | "idle_90_days"
   | "password_manager_closed"

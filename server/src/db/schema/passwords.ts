@@ -61,7 +61,8 @@ export const savedLogins = pgTable(
  * - `botFingerprint` : l'empreinte du collègue IA à ce moment (`passwords/grants.ts`) ; une empreinte
  *   différente suspend l'accord ;
  * - `firstUsedAt` : la première connexion par l'accord, qui déclenche l'avis à la personne, une fois ;
- * - `suspendedAt`, `suspendedReason` : une suspension, levée par la prochaine confirmation.
+ * - `suspendedAt`, `suspendedReason` : une suspension, levée par la prochaine confirmation ;
+ * - `attemptUntil` : une tentative en cours, une seule à la fois.
  */
 export const savedLoginGrants = pgTable(
   "saved_login_grants",
@@ -86,6 +87,13 @@ export const savedLoginGrants = pgTable(
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     suspendedAt: timestamp("suspended_at", { withTimezone: true }),
     suspendedReason: text("suspended_reason"),
+    /**
+     * La réservation d'une tentative en cours : posée par une écriture conditionnelle juste avant le
+     * remplissage (`reserveGrant`), levée à la fin. Deux tours ne remplissent jamais ensemble avec
+     * le même accord, et un accord suspendu avant la réservation n'est pas rempli. Passé ce
+     * moment, une tentative abandonnée (serveur arrêté) ne bloque plus l'accord.
+     */
+    attemptUntil: timestamp("attempt_until", { withTimezone: true }),
   },
   (t) => [
     uniqueIndex("saved_login_grants_login_bot_idx").on(t.loginId, t.botId),

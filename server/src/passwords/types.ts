@@ -84,6 +84,8 @@ export type SavedLoginGrantRecord = {
   lastUsedAt: Date | null;
   suspendedAt: Date | null;
   suspendedReason: string | null;
+  /** Une tentative en cours avec cet accord, jusqu'à ce moment. */
+  attemptUntil: Date | null;
 };
 
 /** Un accord avec le site de son identifiant. */
@@ -94,7 +96,7 @@ export type SavedLoginGrantWithOrigin = SavedLoginGrantRecord & {
 /** Un accord tel qu'une route le montre. */
 export type SavedLoginGrantView = Omit<
   SavedLoginGrantWithOrigin,
-  "ownerUserId" | "botFingerprint"
+  "ownerUserId" | "botFingerprint" | "attemptUntil"
 >;
 
 export type SavedLoginRecord = {
@@ -202,6 +204,19 @@ export type PasswordStore = {
     id: string,
     reason: string,
   ): Promise<SavedLoginGrantRecord | null>;
+  /**
+   * Réserve l'accord pour une tentative, par une écriture conditionnelle : seulement s'il n'est pas
+   * suspendu et qu'aucune autre tentative n'est en cours (ou que la sienne a passé son bail).
+   * Faux sinon : le formulaire s'ouvre. Une seule tentative à la fois, et une suspension arrivée
+   * avant la réservation gagne.
+   */
+  reserveGrant(
+    ownerUserId: string,
+    id: string,
+    leaseMs: number,
+  ): Promise<boolean>;
+  /** Lève la réservation, la tentative finie. */
+  releaseGrant(ownerUserId: string, id: string): Promise<void>;
   /** Note une connexion par l'accord. `first` : c'était la première, l'avis part (une fois). */
   markGrantUsed(ownerUserId: string, id: string): Promise<{ first: boolean }>;
   /** Les tentatives par cet accord depuis `since` (le plafond de la condition 4). */

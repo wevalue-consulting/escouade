@@ -605,6 +605,20 @@ export function createSignInService(deps: SignInServiceDependencies) {
     actor: ActionActor,
   ): Promise<SignInRequestRecord> {
     const owner = request.ownerUserId;
+    try {
+      return await signInByReservedGrant(request, grant, botName, actor);
+    } finally {
+      await store.releaseGrant(owner, grant.id);
+    }
+  }
+
+  async function signInByReservedGrant(
+    request: SignInRequestRecord,
+    grant: SavedLoginGrantWithOrigin,
+    botName: string,
+    actor: ActionActor,
+  ): Promise<SignInRequestRecord> {
+    const owner = request.ownerUserId;
     const login = await store.login(owner, grant.loginId);
     if (!login || login.origin !== request.origin) return request;
     let done: SignInRequestRecord;
@@ -1046,7 +1060,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
     }): Promise<SignInRequestRecord> {
       const origin = originOf(input.site);
       // Décidé avant d'ouvrir la demande : une autre demande ouverte pour ce site, c'est une autre.
-      const decision = await decideGrant({
+      let decision = await decideGrant({
         ownerUserId: input.ownerUserId,
         botId: input.botId,
         origin,
@@ -1054,6 +1068,21 @@ export function createSignInService(deps: SignInServiceDependencies) {
         ...(input.unattended ? { unattended: true } : {}),
         ...(input.conversation ? { conversation: input.conversation } : {}),
       });
+      /*
+       * La réservation, par une écriture conditionnelle juste avant le remplissage : la décision a
+       * lu l'état, et un autre tour (une autre routine, un sous-agent) ou une suspension a pu passer
+       * entre-temps. Une seule tentative à la fois ; un accord suspendu avant ici n'est pas rempli.
+       */
+      if (
+        decision &&
+        "use" in decision &&
+        !(await store.reserveGrant(
+          input.ownerUserId,
+          decision.use.id,
+          FILLING_LEASE_MS,
+        ))
+      )
+        decision = { notUsed: "attempt_in_progress", grant: decision.use.id };
       const request = await store.createRequest({
         id: randomUUID(),
         ownerUserId: input.ownerUserId,
@@ -1357,7 +1386,12 @@ export function createSignInService(deps: SignInServiceDependencies) {
             rest,
         ),
         grants: grants.map(
-          ({ ownerUserId: _owner, botFingerprint: _print, ...rest }) => rest,
+          ({
+            ownerUserId: _owner,
+            botFingerprint: _print,
+            attemptUntil: _attempt,
+            ...rest
+          }) => rest,
         ),
       };
     },

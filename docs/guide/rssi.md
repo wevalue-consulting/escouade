@@ -1727,7 +1727,11 @@ enregistré, avec les trois refus de l'ordinateur. Un échec remet la demande au
 message, notifié comme toute demande, et suspend l'accord. Une redemande du même site moins de dix
 minutes après une connexion par accord suspend aussi l'accord (une « réussite » qui n'a pas tenu). Un
 code de vérification demandé par le site renvoie au formulaire pour le code. Un accord suspendu
-reprend à la prochaine connexion réussie par le formulaire, case cochée.
+reprend à la prochaine connexion réussie par le formulaire, case cochée. Juste avant le remplissage, l'accord
+est réservé par une écriture conditionnelle (`saved_login_grants.attempt_until`) : deux tours (deux
+routines, un parent et son sous-agent) ne tentent jamais ensemble avec le même accord, et un accord
+suspendu entre la décision et le remplissage n'est pas rempli (`grantNotUsed: attempt_in_progress`).
+Une réservation abandonnée par un serveur arrêté tombe au bout de deux minutes.
 
 **Ce que le modèle reçoit.** `signInToolResult` avec la méthode `granted`, jamais la vue de la
 demande (qui porte les noms d'utilisateur enregistrés pour le site). Ni le résultat de l'outil, ni le

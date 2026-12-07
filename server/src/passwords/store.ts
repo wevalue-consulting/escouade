@@ -46,6 +46,7 @@ const grantColumns = {
   lastUsedAt: savedLoginGrants.lastUsedAt,
   suspendedAt: savedLoginGrants.suspendedAt,
   suspendedReason: savedLoginGrants.suspendedReason,
+  attemptUntil: savedLoginGrants.attemptUntil,
   origin: savedLogins.origin,
 };
 
@@ -283,6 +284,37 @@ export function createPasswordStore(database: Database): PasswordStore {
         )
         .returning();
       return row ?? null;
+    },
+    async reserveGrant(ownerUserId, id, leaseMs) {
+      const rows = await database
+        .update(savedLoginGrants)
+        .set({
+          attemptUntil: sql`now() + ${`${Math.max(1, Math.round(leaseMs))} milliseconds`}::interval`,
+        })
+        .where(
+          and(
+            eq(savedLoginGrants.ownerUserId, ownerUserId),
+            eq(savedLoginGrants.id, id),
+            isNull(savedLoginGrants.suspendedAt),
+            or(
+              isNull(savedLoginGrants.attemptUntil),
+              sql`${savedLoginGrants.attemptUntil} <= now()`,
+            ),
+          ),
+        )
+        .returning({ id: savedLoginGrants.id });
+      return rows.length > 0;
+    },
+    async releaseGrant(ownerUserId, id) {
+      await database
+        .update(savedLoginGrants)
+        .set({ attemptUntil: null })
+        .where(
+          and(
+            eq(savedLoginGrants.ownerUserId, ownerUserId),
+            eq(savedLoginGrants.id, id),
+          ),
+        );
     },
     async markGrantUsed(ownerUserId, id) {
       const now = new Date();
@@ -540,6 +572,7 @@ export function createMemoryPasswordStore(): PasswordStore & {
         lastUsedAt: null,
         suspendedAt: null,
         suspendedReason: null,
+        attemptUntil: null,
       };
       grantRows.set(grant.id, grant);
       return { grant: { ...grant }, created: true, wasSuspended: null };
@@ -551,6 +584,23 @@ export function createMemoryPasswordStore(): PasswordStore & {
       grant.suspendedAt = new Date();
       grant.suspendedReason = reason;
       return { ...grant };
+    },
+    async reserveGrant(ownerUserId, id, leaseMs) {
+      const grant = grantRows.get(id);
+      const now = new Date();
+      if (
+        !grant ||
+        grant.ownerUserId !== ownerUserId ||
+        grant.suspendedAt ||
+        (grant.attemptUntil && grant.attemptUntil > now)
+      )
+        return false;
+      grant.attemptUntil = new Date(now.getTime() + leaseMs);
+      return true;
+    },
+    async releaseGrant(ownerUserId, id) {
+      const grant = grantRows.get(id);
+      if (grant && grant.ownerUserId === ownerUserId) grant.attemptUntil = null;
     },
     async markGrantUsed(ownerUserId, id) {
       const grant = grantRows.get(id);
