@@ -237,10 +237,11 @@ const NOT_RUN_HEAD = notRun("\u0000").split("\u0000")[0] ?? "Not run: ";
  *   demande de reprendre, `reconnecting` ou `snapshotRequired`) ;
  * - 1, une réponse « non exécuté » : tout texte qui commence comme celles de `notRun`
  *   (`Not run: `), celle que l'app donne à un appel resté sans résultat
- *   (`repairUnansweredToolCalls`) comme celles du serveur (approbation retirée, étape à côté d'une
- *   étape retenue, étape après un échec) ; et « peut-être exécuté » (`MAYBE_RUN`, #423), celle que
- *   l'app donne à un appel d'application resté sans résultat qui a pu écrire : elle ne dit pas ce
- *   qui s'est passé, et un vrai résultat la remplace. Reconnue à sa marque (`MAYBE_RUN_HEAD`, #454),
+ *   (`repairUnansweredToolCalls`) comme celles du serveur (étape à côté d'une étape retenue, étape
+ *   après un échec), sauf la réponse d'une demande retirée, au rang 2 (ci-dessous) ; et
+ *   « peut-être exécuté » (`MAYBE_RUN`, #423), celle que l'app donne à un appel d'application resté
+ *   sans résultat qui a pu écrire : elle ne dit pas ce qui s'est passé, et un vrai résultat la
+ *   remplace. Reconnue à sa marque (`MAYBE_RUN_HEAD`, #454),
  *   pas à sa phrase entière : les « Maybe run » déjà en base, ceux de la v0.2.12 compris, restent
  *   provisoires si la phrase est réécrite ;
  * - 2, tout autre résultat, y compris un contenu que l'app ne sait pas lire. Et, bien qu'elle commence

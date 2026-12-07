@@ -1749,8 +1749,10 @@ voit que le compte de service.
   `Statut`), pas encore leur nom, et les valeurs dans l'ordre des colonnes.
 - Une colonne vide, sans type, n'est pas écrite : y écrire en changerait le type. Lui donner un type
   dans Grist d'abord.
-- Une écriture restée sans réponse au bout de 30 secondes a peut-être eu lieu : le collègue IA le dit
-  et relit avant de réessayer.
+- Une écriture restée sans réponse au bout de 30 secondes a peut-être eu lieu : le collègue IA lit
+  qu'elle a peut-être eu lieu, avec pour consigne de relire les enregistrements avant de réessayer.
+  C'est une consigne qu'il lit, pas un contrôle : rien n'empêche techniquement une nouvelle écriture
+  identique (#516).
 - La clé changée ou expirée, les outils Grist échouent jusqu'à ce que la nouvelle soit écrite dans
   `.env` et Escouade redémarré.
 
@@ -2358,9 +2360,11 @@ destinataires ; jamais un sujet, un texte, le contenu d'une pièce jointe ou l'a
 - Aucun écran ne permet encore à l'agent de poser son accès lui-même : l'exploitant le pose.
 - Le message envoyé n'est pas copié dans le dossier des envois par Escouade : selon la messagerie, il
   y est ou non.
-- Un envoi resté sans réponse au bout de 30 secondes est peut-être parti : le collègue IA le dit, et
-  vérifie avant de réessayer. Quand la connexion échoue avant l'authentification (chiffrement
-  impossible, serveur introuvable), il dit que rien n'est parti.
+- Un envoi resté sans réponse au bout de 30 secondes est peut-être parti : le collègue IA lit qu'il
+  a peut-être eu lieu, avec pour consigne de vérifier avant de réessayer. C'est une consigne qu'il
+  lit, pas un contrôle : rien n'empêche techniquement un nouvel envoi identique (#516). Quand la
+  connexion échoue avant l'authentification (chiffrement impossible, serveur introuvable), la
+  réponse qu'il lit dit que rien n'est parti.
 - Une messagerie qui envoie ce qu'on dépose dans un dossier (l'option `OUTBOX` de Courier-IMAP,
   par exemple) ne doit pas avoir cette option ouverte. Escouade refuse les dossiers nommés comme une
   boîte d'envoi (Outbox, Boîte d'envoi, À envoyer…) ou marqués `\Outbox`, ne déplace aucun

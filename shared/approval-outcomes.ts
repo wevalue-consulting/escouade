@@ -46,6 +46,13 @@ export function notRun(why: string): string {
   return `Not run: ${why} Run it again if you still need it, or say in your answer that you could not get it.`;
 }
 
+/*
+ * Escouade (#516) : ces deux phrases sont reconnues EN TOUTES LETTRES (`withdrawnBeforeRunning`,
+ * `resultRank`). Reformuler l'une d'elles fait retomber les retraits déjà écrits en base au rang 1,
+ * comme avant #516 : un « peut-être exécuté » écrit pendant l'attente ne leur céderait plus. Pour en
+ * changer le texte, garder l'ancienne phrase dans `withdrawnBeforeRunning`, comme `MAYBE_RUN_HEAD`
+ * garde sa marque.
+ */
 export const WITHDRAWN_APPROVALS_OFF = notRun(
   "this request was withdrawn because the person switched off asking before changes.",
 );
