@@ -285,14 +285,16 @@ export function hasReadOutsideContent(run: Run): boolean {
 }
 
 /**
- * Les outils du poste dont le résultat est une page, enveloppée avec son origine
- * (`withPageNotice`, `computer/gateway.ts`).
+ * Les outils du poste dont le résultat est le texte d'une page, enveloppé avec son origine
+ * (`withPageNotice`, `computer/gateway.ts`). Ce texte est celui du document principal
+ * (`document.body.innerText`), sans celui des iframes.
+ *
+ * PAS LA CAPTURE DES ÉLÉMENTS (`computer_snapshot`). Elle descend dans les iframes, de toute origine
+ * (`agent-computer/src/aria-snapshot.ts`), alors que son enveloppe ne nomme que l'origine du document
+ * principal : une publicité ou un widget tiers y parlerait sous l'origine du site. Elle compte donc
+ * toujours comme un contenu tiers pour {@link hasOutsideContentBesidesPagesOf}.
  */
-const PAGE_TOOLS = new Set([
-  "computer_navigate",
-  "computer_read",
-  "computer_snapshot",
-]);
+const PAGE_TOOLS = new Set(["computer_navigate", "computer_read"]);
 
 /** Ce qui suit l'origine dans l'enveloppe d'une page : la liste des champs enveloppés. */
 const PAGE_FIELDS_LINE = /^ Untrusted fields: (?:all|[a-z]+(?:, [a-z]+)*)\.$/;
@@ -329,8 +331,9 @@ function isPageOf(
     !PAGE_FIELDS_LINE.test(untrusted.slice(head.length))
   )
     return false;
+  // Écrite autrement que par `JSON.stringify` (échappements `\u`), l'enveloppe n'est pas retirée du
+  // texte brut, qui est alors jugé entier, comme le ferait `hasReadOutsideContent`.
   const written = JSON.stringify(untrusted);
-  if (!text.includes(written)) return false;
   return ![text.replace(written, ""), JSON.stringify(rest)].some(
     (remainder) =>
       carriesUntrustedNotice(remainder) ||
@@ -349,8 +352,9 @@ function isPageOf(
  * réponse d'un sous-agent, héritage de la conversation qui l'a lancé, relais (`handoff`),
  * transcription d'un groupe, événement d'une responsabilité, et page d'une autre origine (autre
  * schéma, `http` compris, autre hôte, sous-domaine compris, autre port). Une page compte aussi quand
- * son enveloppe ne nomme pas d'origine (lue avant #229, ou `about:blank`), et quand son contenu porte
- * une enveloppe ({@link isPageOf}).
+ * son enveloppe ne nomme pas d'origine (lue avant #229, `about:blank`, adresse changée pendant la
+ * lecture), quand son contenu porte une enveloppe ({@link isPageOf}), et quand c'est une capture des
+ * éléments, qui porte aussi les iframes ({@link PAGE_TOOLS}).
  *
  * `origin` est une origine exacte, telle que `new URL(…).origin` l'écrit (`https://site.fr`,
  * `http://site.fr:8080`) ; une valeur qui n'en est pas une (barre oblique finale, chemin, majuscules,

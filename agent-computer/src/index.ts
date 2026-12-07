@@ -48,6 +48,7 @@ import {
   navigateWebPage,
   type PagePurpose,
 } from "./navigation";
+import { readAtOneAddress } from "./page-address";
 import {
   computerOwner,
   NOT_ITS_OWN_COMPUTER_RECORD,
@@ -86,6 +87,11 @@ import {
   parseSignInCode,
   parseSignInFill,
 } from "./sign-in";
+import {
+  createTerminalSockets,
+  TERMINAL_UNAVAILABLE,
+  type TerminalSocketData,
+} from "./terminal-socket";
 import { startVirtualDisplay } from "./virtual-display";
 import { applyWebBotAuthPush } from "./web-bot-auth";
 import {
@@ -94,11 +100,6 @@ import {
   WorkspaceFileTooLargeError,
   WorkspacePathError,
 } from "./workspace";
-import {
-  createTerminalSockets,
-  TERMINAL_UNAVAILABLE,
-  type TerminalSocketData,
-} from "./terminal-socket";
 import { createWorkspaces } from "./workspaces";
 
 /**
@@ -611,19 +612,26 @@ async function snapshotPage(
 ): Promise<{
   snapshotId: number;
   url: string;
+  urlHeld?: true;
   title: string;
   elements: SnapshotElement[];
   truncated: boolean;
 }> {
   const snapshotId = ++session.snapshotId;
   const before = session.control.get();
-  const yaml = await target.ariaSnapshot({ mode: "ai" });
-  const title = await target.title();
-  // What a relative link resolves against: the base the page declares, else its own address. A page
-  // that will not answer leaves links without an address, and they are clicked as before.
-  const baseUrl = await target
-    .evaluate(() => document.baseURI)
-    .catch(() => undefined);
+  // The address is read around the tree, the title and the base, so it names the page they came from.
+  const {
+    value: { yaml, title, baseUrl },
+    ...address
+  } = await readAtOneAddress(target, async () => ({
+    yaml: await target.ariaSnapshot({ mode: "ai" }),
+    title: await target.title(),
+    // What a relative link resolves against: the base the page declares, else its own address. A
+    // page that will not answer leaves links without an address, and they are clicked as before.
+    baseUrl: await target
+      .evaluate(() => document.baseURI)
+      .catch(() => undefined),
+  }));
   if (
     session.snapshotId === snapshotId &&
     before.holder === "bot" &&
@@ -633,7 +641,7 @@ async function snapshotPage(
   const parsed = parseAriaSnapshot(yaml, baseUrl);
   return {
     snapshotId,
-    url: target.url(),
+    ...address,
     title,
     truncated: parsed.truncated,
     // A password field's value is in the aria snapshot in plain text, and so is anything a person
@@ -1690,10 +1698,17 @@ serve<StreamData & TerminalSocketData>({
           session.snapshotId += 1;
           // And the page a person handed back is gone, so the Bot has nothing of theirs left to look at.
           session.control.pageReplaced();
-          const extract = await readablePageText(target);
+          // The address is read around the text and title, so it names the page they came from.
+          const { value: extract, ...address } = await readAtOneAddress(
+            target,
+            async () => ({
+              ...(await readablePageText(target)),
+              title: await target.title(),
+            }),
+          );
           return json({
-            url: target.url(),
-            title: await target.title(),
+            ...address,
+            title: extract.title,
             text: extract.text,
             truncated: extract.truncated,
             elapsedMs: Date.now() - startedAt,
@@ -1892,10 +1907,16 @@ serve<StreamData & TerminalSocketData>({
       if (url.pathname === "/read" && request.method === "GET") {
         try {
           const target = await currentPage(botId);
-          const extract = await readablePageText(target);
+          const { value: extract, ...address } = await readAtOneAddress(
+            target,
+            async () => ({
+              ...(await readablePageText(target)),
+              title: await target.title(),
+            }),
+          );
           return json({
-            url: target.url(),
-            title: await target.title(),
+            ...address,
+            title: extract.title,
             text: extract.text,
             truncated: extract.truncated,
             challenge: await detectChallenge(target, session.control),

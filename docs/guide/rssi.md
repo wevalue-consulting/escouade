@@ -675,10 +675,12 @@ ligne. Un flux échappe encore à cette règle : les conversations envoyées ave
   [Validations](../approvals.md#lire-le-web-après-un-contenu-tiers).
 - **L'origine d'une page dans l'enveloppe** (#229) : l'enveloppe d'une page lue par l'ordinateur du
   collègue IA nomme son origine exacte (schéma, hôte, port), écrite par le serveur d'après l'adresse
-  de la page lue, jamais d'après son contenu. La règle de la lecture web ne change pas de verdict.
+  de la page lue, jamais d'après son contenu, et `unknown` si l'adresse a changé pendant la lecture.
+  La règle de la lecture web ne change pas de verdict.
   Une fonction dit si la conversation contient un contenu tiers autre que des pages d'une origine
   donnée : la page du site compte pour rien, tout le reste compte (courriel, fichier, fichier joint,
-  sous-agent, relais, groupe, responsabilité, page d'un autre site, sous-domaine ou `http` compris).
+  sous-agent, relais, groupe, responsabilité, page d'un autre site, sous-domaine ou `http` compris,
+  et toute capture des éléments, qui porte aussi les iframes).
   Une enveloppe glissée dans une page, qui nommerait le site, ne la trompe pas. Elle prépare
   l'accord de connexion sans formulaire (spec 13, condition 8), qui n'est pas encore livré. Vérifié
   par `server/tests/outside-content-page-origin.test.ts`.

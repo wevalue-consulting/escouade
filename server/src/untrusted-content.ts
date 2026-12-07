@@ -162,13 +162,15 @@ export function pageOriginLine(origin: string | undefined): string {
  * Une page lue sur l'ordinateur, enveloppée comme {@link withUntrustedNotice} le fait, et nommant son
  * origine exacte, tirée de l'adresse que l'ordinateur rapporte (`url`, celle de la page lue, après
  * redirection). L'origine vient du serveur, jamais de la page : `new URL` n'y laisse que schéma, hôte
- * et port. La phrase de l'enveloppe ne change pas, l'origine la suit : ce qui reconnaît une page par
+ * et port. Elle n'est écrite que si l'ordinateur a lu la même adresse avant et après le contenu
+ * (`urlHeld`, `agent-computer/src/page-address.ts`) : une navigation engagée pendant la lecture, ou
+ * un ordinateur qui ne le dit pas encore, donne `unknown`. La phrase de l'enveloppe ne change pas, l'origine la suit : ce qui reconnaît une page par
  * le début de son enveloppe la reconnaît encore.
  *
  * La règle du contenu extérieur s'en sert pour dire si la conversation n'a lu que des pages d'un site
  * (`hasOutsideContentBesidesPagesOf`, `approvals/outside-content.ts`).
  */
-export function withPageNotice<T extends { url?: unknown }>(
+export function withPageNotice<T extends { url?: unknown; urlHeld?: unknown }>(
   value: T,
   fields: readonly string[],
 ): { untrusted: string } & T {
@@ -176,7 +178,7 @@ export function withPageNotice<T extends { url?: unknown }>(
     value,
     WEB_PAGE,
     fields,
-    pageOriginLine(pageOrigin(value.url)),
+    pageOriginLine(value.urlHeld === true ? pageOrigin(value.url) : undefined),
   );
 }
 
