@@ -326,6 +326,13 @@ registre, avec sa raison, mais jamais le texte. Certains partages longs, ou qui 
 secret, ne sont donc plus possibles par cette voie ; une règle **Agir sans demander** (voir plus haut)
 les laisse encore passer, puisqu'elle ne vous montre rien.
 
+Une réponse longue dans une conversation de groupe est le cas le plus courant : dès qu'une autre
+personne est dans le groupe, chaque réponse d'un collègue IA passe par cette carte, et une réponse de
+plus de 2 000 caractères est refusée. Rien n'est montré au groupe ; la ligne du collègue IA dit
+pourquoi. Il est alors invité à ne pas raccourcir sa réponse, mais à l'envoyer en plusieurs messages
+plus courts, une partie après l'autre : chacun vous est soumis sur sa propre carte, montré en entier,
+et rien n'est perdu. Demandez-lui la suite pour recevoir la partie suivante.
+
 Depuis Slack ou Teams, un partage n'arrive en carte que si elle y montre tout le texte : elle
 s'arrête à 300 caractères. Au-delà, un message vous renvoie à Escouade, dont la carte en montre
 davantage (2 000 caractères) : vous y décidez.

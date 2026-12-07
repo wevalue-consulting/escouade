@@ -99,13 +99,28 @@ export const PRIVATE_SHARE_NOT_SHOWN_REASONS = {
     "Partage d'une information privée refusé avant la carte : le texte contient ce qui ressemble à un mot de passe, une clé ou un jeton, que la carte masque, et qui serait parti en clair.",
 } as const;
 
-/** Escouade (#217) : ce que le collègue IA apprend du refus, et ce que la personne peut faire. */
-function notShownWholeMessage(why: "cut" | "masked", audience: string) {
+/**
+ * Escouade (#217) : ce que le collègue IA apprend du refus, et ce que la personne peut faire.
+ *
+ * Escouade (#232) : dans une conversation de groupe, une réponse trop longue n'a pas à être
+ * raccourcie. Le message invite à l'envoyer en plusieurs messages plus courts : chacun passe par ce
+ * contrôle, ouvre sa carte et s'y montre en entier, et rien n'est perdu. Un secret masqué reste
+ * refusé de la même façon partout : le découper ne le montrerait pas mieux.
+ */
+function notShownWholeMessage(
+  why: "cut" | "masked",
+  audience: ShareAudience,
+  scope: string,
+) {
   const because =
     why === "cut"
       ? `it is longer than the ${APPROVAL_PREVIEW_CHARS} characters the approval card shows`
       : "it contains something that looks like a password, a key or a token (such as password=… or Bearer …), which the approval card hides";
-  return `Refused before asking the person: sharing private information with ${audience} needs the person to read all of it on the approval card, and ${because}. Nothing was sent and no card was shown. To share it this way, write a version of ${APPROVAL_PREVIEW_CHARS} characters or fewer that leaves out any password, key or token, and send that instead. Tell the person why, and that they can share the full text themselves if they want to.`;
+  const instead =
+    why === "cut" && audience.kind === "group"
+      ? `In a group conversation, do not shorten it: send it as several shorter messages instead, one part after another, each of ${APPROVAL_PREVIEW_CHARS} characters or fewer and without any password, key or token. Each message is put to the person on its own card and shown whole there, so nothing is lost. Tell the person why.`
+      : `To share it this way, write a version of ${APPROVAL_PREVIEW_CHARS} characters or fewer that leaves out any password, key or token, and send that instead. Tell the person why, and that they can share the full text themselves if they want to.`;
+  return `Refused before asking the person: sharing private information with ${audience.label ?? scope} needs the person to read all of it on the approval card, and ${because}. Nothing was sent and no card was shown. ${instead}`;
 }
 
 export type ShareAudience = {
@@ -311,7 +326,7 @@ export function createPrivateShareCheck(deps: {
       });
       return {
         status: "denied",
-        message: notShownWholeMessage(notShown, input.audience.label ?? scope),
+        message: notShownWholeMessage(notShown, input.audience, scope),
         refusal: "not_shown_whole",
       };
     }

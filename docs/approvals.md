@@ -34,7 +34,11 @@ entier est refusé d'avance, sans carte (#217, `privateShareNotShownWhole`), com
 `notShownWholeRefusal` (`always-ask.ts`) pour un document Docs visible d'autres dès sa création : un
 texte de plus de 2 000 caractères, ou dont l'aperçu masque ce qui ressemble à un secret
 (`password=…`, `Bearer …`). Le collègue IA reçoit un refus qui dit pourquoi et ce que la personne
-peut faire (une version courte et sans secret, ou partager elle-même). Le registre garde une ligne
+peut faire (une version courte et sans secret, ou partager elle-même). Dans une conversation de
+groupe (#232), où chaque réponse passe par ce contrôle dès qu'une autre personne y est
+(`shareGate`, `channels/group.ts`), le refus d'une réponse trop longue invite plutôt à l'envoyer en
+plusieurs messages plus courts : chacun ouvre sa carte et s'y montre en entier. Un secret masqué y
+garde le conseil ordinaire. Le registre garde une ligne
 `approval.evaluated` (`behaviour: "deny"`, `source: "safety"`, `kind: "sharing"`) avec la raison, le
 collègue IA et le public, jamais le texte ; pour un envoi par application connectée, la ligne
 `mcp.call_rejected` porte `refusal: "private_share_not_shown_whole"`. Le refus vient après les deux

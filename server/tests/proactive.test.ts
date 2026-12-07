@@ -710,6 +710,65 @@ describe("private information sharing check", () => {
   });
 
   /*
+   * Escouade (#232) : dans une conversation de groupe, une réponse trop longue n'est pas à raccourcir.
+   * Le refus invite à l'envoyer en plusieurs messages plus courts, chacun montré en entier sur sa
+   * carte. Ailleurs, et pour un secret même dans un groupe, le conseil reste celui de #217.
+   */
+  const group = {
+    kind: "group" as const,
+    id: "group-1",
+    recipientUserIds: ["owner", "priya"],
+    label: "this group conversation",
+  };
+  test("Escouade : dans un groupe, une réponse trop longue est refusée avec l'invitation à l'envoyer en plusieurs messages", async () => {
+    const { store, opened, decisions } = recorded();
+    const verdict = await createPrivateShareCheck({ approvals: store })({
+      ...input,
+      audience: group,
+      content: `${"a".repeat(2000)}la fin`,
+    });
+    expect(verdict).toMatchObject({
+      status: "denied",
+      refusal: "not_shown_whole",
+    });
+    expect(opened).toHaveLength(0);
+    expect(decisions).toHaveLength(1);
+    if (verdict.status !== "denied") return;
+    expect(verdict.message).toContain("this group conversation");
+    expect(verdict.message).toContain("longer than the 2000 characters");
+    expect(verdict.message).toContain("do not shorten it");
+    expect(verdict.message).toContain("several shorter messages");
+    expect(verdict.message).toContain("each of 2000 characters or fewer");
+    expect(verdict.message).toContain("so nothing is lost");
+    expect(verdict.message).not.toContain("write a version");
+    expect(verdict.message).not.toContain("la fin");
+  });
+  test("Escouade : dans un groupe, un secret garde le conseil de l'écarter, sans invitation à découper", async () => {
+    const { store, opened } = recorded();
+    const verdict = await createPrivateShareCheck({ approvals: store })({
+      ...input,
+      audience: group,
+      content: "Accès au tableau de bord : password=hunter2",
+    });
+    expect(verdict.status).toBe("denied");
+    expect(opened).toHaveLength(0);
+    if (verdict.status !== "denied") return;
+    expect(verdict.message).toContain("write a version");
+    expect(verdict.message).not.toContain("several shorter messages");
+  });
+  test("Escouade : hors d'un groupe, une réponse trop longue garde le conseil d'une version courte", async () => {
+    const { store } = recorded();
+    const verdict = await createPrivateShareCheck({ approvals: store })({
+      ...input,
+      content: "a".repeat(2001),
+    });
+    expect(verdict.status).toBe("denied");
+    if (verdict.status !== "denied") return;
+    expect(verdict.message).toContain("write a version of 2000 characters");
+    expect(verdict.message).not.toContain("several shorter messages");
+  });
+
+  /*
    * Escouade (#217, revue de la PR 227) : dans une tâche, un envoi par application connectée que la
    * porte des validations demande ensuite (`gatedNext`) arrive sur la carte de la tâche, qui montre
    * le même aperçu coupé et masqué. Le refus passe donc avant ce relais.

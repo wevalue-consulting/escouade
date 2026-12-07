@@ -8,7 +8,9 @@
  * gardée dans la carte d'une tâche, que la messagerie ne laisse autoriser qu'en entier (#171), et la
  * carte fermée d'un partage d'information privée (#174), refusé avant la carte quand elle ne le
  * montrerait pas en entier (#217). Enfin, les catégories d'actions sensibles fermées par défaut, et la
- * règle « Vous laisser la main » qui passe avant ce « Demander » (#177, mutants 57 et suivants).
+ * règle « Vous laisser la main » qui passe avant ce « Demander » (#177, mutants 57 et suivants), et
+ * le refus d'une réponse longue dans une conversation de groupe, qui invite à la découper (#232,
+ * mutants 65 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -40,6 +42,7 @@ const SLACK_SUITE = "server/tests/delivery-routes.test.ts";
 const SHARE_SUITE = "server/tests/partage-prive-ferme.integration.test.ts";
 const SHARE_UNIT_SUITE = "server/tests/proactive.test.ts";
 const TASK_APPS_SUITE = "server/tests/tasks-connected-apps.integration.test.ts";
+const GROUP_SUITE = "server/tests/group-conversations.integration.test.ts";
 const CLOSED_KINDS_SUITE = "server/tests/defauts-fermes.test.ts";
 const POLICY_UNIT_SUITE = "server/tests/approvals-policy.test.ts";
 const KINDS_SUITE =
@@ -54,6 +57,7 @@ const NEEDS_DATABASE = new Set([
   WHAT_IF_SUITE,
   SHARE_SUITE,
   TASK_APPS_SUITE,
+  GROUP_SUITE,
 ]);
 
 const CONFIG = "server/src/config.ts";
@@ -595,6 +599,31 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "    const closed = closedKind(category, input.actionKinds);\n",
     to: '    const closed = closedKind(category, {\n      [category]: "open",\n      ...input.actionKinds,\n    });\n',
     suites: [POLICY_UNIT_SUITE],
+  },
+  // Une réponse longue dans une conversation de groupe (#232) : le refus invite à la découper.
+  {
+    name: "dans un groupe, une réponse trop longue reçoit le conseil de la raccourcir au lieu de la découper",
+    group: "refus",
+    file: SHARE,
+    from: '    why === "cut" && audience.kind === "group"\n',
+    to: "    false\n",
+    suites: [SHARE_UNIT_SUITE, GROUP_SUITE],
+  },
+  {
+    name: "dans un groupe, un secret reçoit l'invitation à découper, qui ne le montrerait pas mieux",
+    group: "refus",
+    file: SHARE,
+    from: '    why === "cut" && audience.kind === "group"\n',
+    to: '    audience.kind === "group"\n',
+    suites: [SHARE_UNIT_SUITE],
+  },
+  {
+    name: "hors d'un groupe, un texte trop long reçoit l'invitation à découper",
+    group: "refus",
+    file: SHARE,
+    from: '    why === "cut" && audience.kind === "group"\n',
+    to: '    why === "cut"\n',
+    suites: [SHARE_UNIT_SUITE],
   },
 ];
 
