@@ -37,6 +37,23 @@ import {
  *  - the text typed into a field never enters the audit payload
  */
 
+/** The shape of `crypto.randomUUID()`, which names an attempt in gateway.ts. */
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/**
+ * Escouade (#568) : la ligne, telle qu'on y cherche ce qui ne doit pas y être, sans l'identifiant de
+ * sa tentative. Cet identifiant est tiré au hasard, et le troisième groupe d'un UUID v4 commence
+ * toujours par « 4 » : « 4111 », le début de la carte de test, s'y trouvait environ une fois sur
+ * 2 000, et le test échouait sans que rien ne fuie. L'identifiant est d'abord vérifié comme un UUID
+ * et rien d'autre : rien du contenu ne peut s'y cacher.
+ */
+function payloadWithoutAttempt(payload: Record<string, unknown> | undefined) {
+  const { attempt, ...rest } = payload ?? {};
+  expect(attempt).toMatch(UUID);
+  return JSON.stringify(rest);
+}
+
 const SNAPSHOT: SnapshotResult = {
   snapshotId: 7,
   url: "https://example.com/order",
@@ -433,7 +450,7 @@ describe("the computer gateway", () => {
     expect(rows[0]?.payload.file).toBe("notes.md");
     // The same guarantee as typed text: a Bot writes down what it was told, so a file body is exactly
     // as sensitive and is never put in the row.
-    expect(JSON.stringify(rows[0]?.payload)).not.toContain("4111");
+    expect(payloadWithoutAttempt(rows[0]?.payload)).not.toContain("4111");
   });
 
   test("a permitted command runs and is recorded by command, never by output", async () => {
@@ -447,7 +464,7 @@ describe("the computer gateway", () => {
     expect(rows[0]?.payload.command).toBe("cat secrets.txt");
     // The command IS the action, so it is recorded in full. Its output is the file body of this
     // pair: whatever the command read off a page or out of a file, and never in the row.
-    expect(JSON.stringify(rows[0]?.payload)).not.toContain("4111");
+    expect(payloadWithoutAttempt(rows[0]?.payload)).not.toContain("4111");
     // A command has no page element, so the row says nothing about a snapshot it was never part of.
     expect(rows[0]?.payload.element).toBeUndefined();
   });
