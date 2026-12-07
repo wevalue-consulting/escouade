@@ -40,6 +40,7 @@ import {
 } from "../catalogue";
 import { VERSION_ARG } from "../composio";
 import { inspectToolArguments } from "../content-governance";
+import { notionDestination } from "../notion-destination";
 import { pendantLaSession, refusHorsSession } from "../pendant-la-session";
 import { shareTargetOf } from "../share-target";
 import { type AccountMode, filedUnderPerson } from "../shared-accounts";
@@ -751,32 +752,44 @@ export function callMethods(context: StoreContext) {
             ReturnType<NonNullable<VendorTransport["readBeforeApproval"]>>
           >
         | undefined;
+      let destination:
+        | Awaited<ReturnType<typeof notionDestination>>
+        | undefined;
       try {
-        shownRead = await transportFor(access.transport).readBeforeApproval?.(
-          toolName,
-          vendorArgs,
-          async () => {
-            if (access.credential === "brokered")
-              throw new PluginRefusedError(
-                `${row.title} can't be read before the approval card with a brokered account, so nothing was done.`,
-                null,
-              );
-            const opened = await connectionTokenFor(
-              row,
-              entry,
-              input.credentialActorId ?? input.actorId,
-              access,
+        const openConnection = async () => {
+          if (access.credential === "brokered")
+            throw new PluginRefusedError(
+              `${row.title} can't be read before the approval card with a brokered account, so nothing was done.`,
               null,
             );
-            earlyToken = { ...opened, at: Date.now() };
-            return {
-              url: effectiveUrl(row, entry),
-              ...(opened.token ? { token: opened.token } : {}),
-              // Escouade (#379) : l'arrêt du tour coupe aussi la lecture d'avant la carte.
-              ...(input.signal ? { signal: input.signal } : {}),
-            };
-          },
-        );
+          const opened = await connectionTokenFor(
+            row,
+            entry,
+            input.credentialActorId ?? input.actorId,
+            access,
+            null,
+          );
+          earlyToken = { ...opened, at: Date.now() };
+          return {
+            url: effectiveUrl(row, entry),
+            ...(opened.token ? { token: opened.token } : {}),
+            // Escouade (#379) : l'arrêt du tour coupe aussi la lecture d'avant la carte.
+            ...(input.signal ? { signal: input.signal } : {}),
+          };
+        };
+        if (
+          options.approvalGate &&
+          entry?.key === "notion" &&
+          toolName === "notion-create-pages"
+        ) {
+          destination = await notionDestination(vendorArgs, openConnection);
+        } else {
+          shownRead = await transportFor(access.transport).readBeforeApproval?.(
+            toolName,
+            vendorArgs,
+            openConnection,
+          );
+        }
       } catch (error) {
         await recordCallFailed(error);
         throw error;
@@ -831,6 +844,7 @@ export function callMethods(context: StoreContext) {
         scope: gateApp ? gateApp.id : serverId,
         args: vendorArgs,
         target: { serverId, toolName, url: row.url, effect },
+        ...(destination ? { notionDestination: destination } : {}),
         /*
          * WHICH MAILBOX, where the person holds more than one. It is part of what the gate
          * compares and stores, so an approval, a denial or "Always allow here" for one account

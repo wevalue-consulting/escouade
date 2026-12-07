@@ -138,14 +138,16 @@ function QuestionRow({
 export function ApprovalDetails({
   args,
   toolRef,
+  destination,
   className,
 }: {
   args: unknown;
   /** Escouade (#470) : l'outil dont viennent les arguments, pour les nommer dans sa langue. */
   toolRef: string;
+  destination?: unknown;
   className?: string;
 }) {
-  const details = approvalDetails(args, toolRef);
+  const details = approvalDetails(args, toolRef, destination);
   if (details.length === 0) return null;
   return (
     <dl
@@ -204,6 +206,7 @@ function RequestRow({
           </p>
         ) : null}
         <ApprovalDetails
+          destination={request.action.notionDestination}
           args={request.action.args}
           className="mt-1"
           toolRef={request.action.toolRef}
@@ -604,6 +607,7 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
       ]}
       more={
         <ApprovalDetails
+          destination={request.action.notionDestination}
           args={request.action.args}
           toolRef={request.action.toolRef}
         />

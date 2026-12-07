@@ -76,6 +76,7 @@ export type ApprovalInboxData = {
       toolCallId?: string;
       args: unknown;
       target: unknown;
+      notionDestination?: unknown;
       /** Which of the person's accounts at the app, where they hold several. */
       account?: string;
       policy?: {

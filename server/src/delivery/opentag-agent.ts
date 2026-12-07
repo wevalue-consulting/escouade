@@ -7,6 +7,7 @@
  * runs.
  */
 import { randomUUID } from "node:crypto";
+import { NOTION_CREATE } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import type { DrawnComponent } from "@openbot/toolkit/run-turn";
@@ -68,6 +69,7 @@ export type PairedApprovals = {
         /** Where it acts, and what it is aimed at: the card names the action by both. */
         scope: string;
         target?: unknown;
+        notionDestination?: unknown;
         threadId: string;
         args: unknown;
         /** Why the gate asked; a check-in task's approval offers no "Always allow". */
@@ -566,9 +568,17 @@ async function link(
  */
 function notDecidedInChat(action: {
   args: unknown;
+  notionDestination?: unknown;
+  toolRef: string;
   policy?: ApprovalPolicyOutcome;
 }): boolean {
   if (action.policy?.readReasonFirst === true) return true;
+  if (
+    action.toolRef === NOTION_CREATE &&
+    action.policy?.closed === true &&
+    !shownWholeInChat(action.args, action.toolRef, action.notionDestination)
+  )
+    return true;
   return action.policy?.closed === true && !shownWholeInChat(action.args);
 }
 
@@ -635,7 +645,11 @@ async function approvalCard(
     approver: `${binding.transport}:${binding.identity}`,
     effect: record.action.effect,
     // The approvals preview already redacts secrets and private content.
-    fields: approvalFields(approvalPreview(record.action.args)),
+    fields: approvalFields(
+      approvalPreview(record.action.args),
+      record.action.toolRef,
+      approvalPreview(record.action.notionDestination),
+    ),
     allowAlways: offersStandingRule(record.action),
   });
   return { interrupt };
