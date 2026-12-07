@@ -205,6 +205,14 @@ export type ApprovalCandidate = {
    * n'est pas ce que la personne valide.
    */
   contenuPourAutrui?: true;
+  /**
+   * Escouade (#587) : le contraire, sans aucun doute : un relais vers un collègue IA privé de la même
+   * personne (`botOfTheSamePerson`, la règle de #560). La ligne `approval.evaluated` garde la raison
+   * du relecteur et porte la marque `ownerOnly`. Sans elle, le lecteur du registre ne distingue pas
+   * cette ligne d'une ligne écrite avant #586, et en retire la raison (../audit-partage-prive.ts).
+   * Hors de l'empreinte, comme `contenuPourAutrui`.
+   */
+  ownerOnly?: true;
 };
 export type ApprovalAction = ApprovalCandidate & {
   runId: string;
@@ -447,6 +455,12 @@ export type ApprovalPolicyStore = {
      * the one action they are (approvals/rule-backtest.ts).
      */
     call?: { runId: string; toolCallId: string };
+    /**
+     * Escouade (#587) : la raison reste parce que le texte ne quitte pas la personne
+     * (`ApprovalCandidate.ownerOnly`). La ligne porte alors la marque `ownerOnly`, que lit le
+     * lecteur du registre.
+     */
+    ownerOnly?: true;
   }): Promise<void>;
 };
 export type ApprovalPermit = {

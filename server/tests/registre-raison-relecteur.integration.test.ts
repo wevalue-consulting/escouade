@@ -34,7 +34,7 @@ import {
   type ApprovalContinuation,
   withApprovalContext,
 } from "../src/approvals/types";
-import { createAuditStore } from "../src/audit";
+import { createAuditReader, createAuditStore } from "../src/audit";
 import { createDatabase } from "../src/db/client";
 import { auditEvents } from "../src/db/schema";
 import { users } from "../src/db/schema/core";
@@ -163,6 +163,21 @@ async function relayer(bot: string, destinataire: AgentProfile) {
   expect(dit).toBeInstanceOf(HeadlessToolSuspension);
 }
 
+/**
+ * Les lignes `approval.evaluated` de la personne pour ce collègue IA, telles que le lecteur du
+ * registre les rend à l'API, à l'export et à l'écran (#587).
+ */
+async function lues(bot: string) {
+  const page = await createAuditReader(database).list({
+    limit: 100,
+    eventType: "approval.evaluated",
+    actorUserId: owner,
+  });
+  return page.events
+    .map((event) => event.payload)
+    .filter((payload) => payload.bot === bot);
+}
+
 /** Les lignes `approval.evaluated` de la personne pour ce collègue IA, telles que la base les garde. */
 async function lignes(bot: string) {
   const rows = await database
@@ -229,6 +244,8 @@ describe("la ligne `approval.evaluated` en base (#586)", () => {
     const ecrit = JSON.stringify(ecrites);
     for (const texte of [TACHE, LIMITES, ATTENDU])
       expect(ecrit).not.toContain(texte);
+    // Escouade (#587) : déjà sans phrase, la ligne se lit telle qu'elle est écrite.
+    expect(await lues(bot)).toEqual(ecrites);
   });
 
   test("vers un collègue IA privé de la même personne : la raison du relecteur reste", async () => {
@@ -248,5 +265,8 @@ describe("la ligne `approval.evaluated` en base (#586)", () => {
       reason: CITE,
       review: { reason: CITE },
     });
+    // Escouade (#587) : la marque de la raison gardée, et le lecteur du registre la rend.
+    expect(ecrites[0]?.ownerOnly).toBe(true);
+    expect(await lues(bot)).toEqual(ecrites);
   });
 });
