@@ -22,6 +22,12 @@
 import { eq } from "drizzle-orm";
 import { DEFAULT_CAPABILITIES } from "../admin/capabilities";
 import { enterpriseControls } from "../admin/controls";
+import {
+  botOwnership,
+  type ComputerSeatResolver,
+  createComputerSeatResolver,
+} from "../computer/computer-key";
+import type { ComputerProvider } from "../computer/provider";
 import type { ComputerConfig } from "../config";
 import type { Database } from "../db/client";
 import { agentProfiles, teamBotPublications } from "../db/schema";
@@ -139,4 +145,25 @@ export async function runsIsolated(
   )
     return false;
   return mayIsolate(row.ownerUserId);
+}
+
+/**
+ * Escouade (#605, suite) : le résolveur de sièges du déploiement, celui que `index.ts` branche sur la
+ * passerelle de l'ordinateur, et que l'essai à deux comptes appelle tel quel.
+ *
+ * Le verdict se demande pour la personne pour qui l'ordinateur agit (`seatFor(botId, personId)`),
+ * jamais pour le propriétaire du collègue IA : sinon un administrateur qui parle à un collègue IA
+ * « Isolé » publié retrouverait l'ordinateur, et les sessions, de son propriétaire. Un fournisseur
+ * qui ne fait pas un ordinateur par collègue IA (l'ordinateur partagé) donne à chacun un siège pour
+ * la personne.
+ */
+export function deploymentComputerSeats(
+  database: Database,
+  provider: Pick<ComputerProvider, "isolation">,
+): ComputerSeatResolver {
+  return createComputerSeatResolver({
+    runsIsolated: (botId, personId) => runsIsolated(database, botId, personId),
+    bot: botOwnership(database),
+    canIsolate: provider.isolation === "per-person",
+  });
 }

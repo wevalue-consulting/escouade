@@ -49,7 +49,7 @@ import { createEquipes, lignesDAgents } from "./agents/equipe";
 import { createHandoffDesk } from "./agents/handoff";
 import { createHandoffRunner } from "./agents/handoff-runner";
 import { startHandoffDelivery } from "./agents/handoff-wiring";
-import { runsIsolated } from "./agents/isolation";
+import { deploymentComputerSeats } from "./agents/isolation";
 import {
   configureBotLifecycle,
   createBotLifecycleStore,
@@ -158,10 +158,6 @@ import { headlessComponentCatalog } from "./components/headless";
 import { createSandboxedStore } from "./components/sandboxed";
 import { createComponentStore } from "./components/store";
 import { computerNavigationOptions } from "./computer/bot-navigation";
-import {
-  botOwnership,
-  createComputerSeatResolver,
-} from "./computer/computer-key";
 import { createComputerGateway } from "./computer/gateway";
 import { createHeadlessComputerTools } from "./computer/headless-tools";
 import { createPageFrameStore } from "./computer/page-frames";
@@ -969,15 +965,11 @@ const retentionSweeps = startRetentionSweeps(
  * Whose computer a Bot runs on: the person it acts for, unless the Bot is isolated and its owner
  * still holds the switch (`runsIsolated`, agents/isolation.ts). A provider that cannot make a
  * computer for one Bot (the one shared computer) gives every Bot a seat for the person instead.
- * Escouade (#605) : un collègue IA privé publié n'est isolé que pour son propriétaire.
+ * Escouade (#605) : un collègue IA privé publié n'est isolé que pour son propriétaire. Le branchement
+ * est dans `deploymentComputerSeats`, que l'essai à deux comptes appelle aussi.
  */
 const computerSeats = computerProvider
-  ? createComputerSeatResolver({
-      runsIsolated: (botId, personId) =>
-        runsIsolated(database, botId, personId),
-      bot: botOwnership(database),
-      canIsolate: computerProvider.isolation === "per-person",
-    })
+  ? deploymentComputerSeats(database, computerProvider)
   : undefined;
 
 const computerGateway = computerProvider
