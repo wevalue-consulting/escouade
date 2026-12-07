@@ -11,7 +11,10 @@ import {
   failureForTheTrail,
   PluginInvariantError,
   PluginRefusedError,
+  reportedFailureForTheTrail,
+  thirdPartySentenceForTheTrail,
 } from "../src/plugins/plugin-store/model";
+import type { TransportKind } from "../src/plugins/transport";
 import {
   CONNEXION_COUPEE,
   CONNEXION_COUPEE_LUE,
@@ -153,5 +156,125 @@ describe("le registre d'un appel qui lève : la règle du détail d'une erreur, 
     expect(
       failureForTheTrail(new PluginInvariantError("Row [a] and row [b]")),
     ).toBe("Row [a] and row [b]");
+  });
+});
+
+/*
+ * Escouade (#472) : ce que la ligne `mcp.call_failed` garde d'un échec qu'un outil rapporte
+ * (`isError`, par `reportedFailureForTheTrail`), et la ligne `mcp.connection_verified` d'une
+ * vérification Composio qui n'aboutit pas (`unreachable`, par `thirdPartySentenceForTheTrail`).
+ *
+ * Avant : le texte borné à 400 caractères et bien formé (`sentenceForTheTrail`), quel que soit le
+ * transport, adresse comprise. Désormais, le texte d'un tiers suit la règle d'une levée (#460) ;
+ * celui d'un connecteur d'Escouade, qui a passé la règle à la source, garde l'ancienne borne.
+ */
+
+/**
+ * Chaque transport, et qui écrit le texte d'un échec qu'il rapporte. Un `Record` : un transport
+ * ajouté ne compile pas ici tant que le test ne dit pas de quel côté il est.
+ */
+const QUI_ECRIT: Record<TransportKind, "tiers" | "escouade"> = {
+  mcp: "tiers",
+  composio: "tiers",
+  arcade: "tiers",
+  "google-drive-rest": "escouade",
+  "microsoft-graph": "escouade",
+  "lasuite-docs": "escouade",
+  "lasuite-drive": "escouade",
+  grist: "escouade",
+  "builtin-routines": "escouade",
+  searxng: "escouade",
+  messagerie: "escouade",
+  "albert-collections": "escouade",
+};
+const TRANSPORTS = Object.keys(QUI_ECRIT) as TransportKind[];
+const DES_TIERS = TRANSPORTS.filter((kind) => QUI_ECRIT[kind] === "tiers");
+const D_ESCOUADE = TRANSPORTS.filter((kind) => QUI_ECRIT[kind] === "escouade");
+
+describe("le registre d'un échec qu'un outil rapporte : la règle pour le texte d'un tiers, pas deux fois pour celui d'Escouade (#472)", () => {
+  test("le texte d'un serveur MCP distant, de Composio, d'Arcade : la règle d'une levée, la cause gardée", () => {
+    expect(DES_TIERS).toEqual(["mcp", "composio", "arcade"]);
+    for (const transport of DES_TIERS) {
+      expect(reportedFailureForTheTrail(MESSAGE_PIEGE, transport)).toBe(
+        MESSAGE_PIEGE_LU,
+      );
+      MESSAGES_A_ADRESSE.forEach((message, rang) => {
+        const garde = reportedFailureForTheTrail(message, transport);
+        expect(garde).toBe(GARDES_AU_REGISTRE[rang]);
+        sansAdresse(garde);
+      });
+      expect(reportedFailureForTheTrail(API_NON_ACTIVEE, transport)).toBe(
+        `Google Drive API has not been used in project 123456789 before or it is disabled. Enable it by visiting ${ADRESSE_RETIREE}`,
+      );
+      const apres300 = reportedFailureForTheTrail(
+        piegeAvecAdresse(
+          `https://${HOTE_DU_FOURNISSEUR}/f?X-Amz-Signature=signature-de-l-adresse`,
+        ),
+        transport,
+      );
+      expect(apres300).toBe(`${MESSAGE_PIEGE_LU} ${ADRESSE_RETIREE}`);
+      sansAdresse(apres300);
+    }
+  });
+
+  test("le texte d'un connecteur d'Escouade n'est pas échappé une seconde fois : borné à 400 et bien formé, comme avant", () => {
+    // Ce que Grist et Microsoft 365 rendent depuis #472 : leur détail déjà passé par la règle.
+    const dejaEchappe =
+      'Grist a refusé la requête (400) : Invalid column "\\[Nom\\]". Rien n\'a été lu.';
+    // Une phrase plus longue que 300, un emoji à cheval sur la 400e unité, une demi-paire isolée.
+    const debut = "Routine refused:\uD800 ";
+    const longue = `${debut}${"é".repeat(399 - debut.length)}😀 et la suite`;
+    expect(longue.charCodeAt(399)).toBe(0xd83d);
+    for (const transport of D_ESCOUADE) {
+      expect(reportedFailureForTheTrail(dejaEchappe, transport)).toBe(
+        dejaEchappe,
+      );
+      const gardee = reportedFailureForTheTrail(longue, transport);
+      expect(gardee).toBe(longue.slice(0, 399).replace("\uD800", "�"));
+      expect(gardee.isWellFormed()).toBe(true);
+    }
+  });
+
+  /*
+   * Revue de la PR 492 : le repli de `calls.ts` (`|| "the tool reported an error"`) s'était perdu
+   * en route, et Admin → Audit montrait une ligne vide. Puis (seconde revue) : une ligne non vide
+   * qui ne montre rien, faite d'invisibles que la règle garde (U+00AD, ZWNJ, ZWJ) ou, pour un
+   * connecteur d'Escouade, de blancs.
+   */
+  test("un échec rapporté dont la ligne ne montrerait rien s'écrit « the tool reported an error », quel que soit le transport", () => {
+    const RIEN_A_LIRE = [
+      "",
+      "  ",
+      " \r\n\t ",
+      "\u200B",
+      "\u2028\u200B\uFEFF",
+      "\u2060",
+      // Ceux que `cleanText` garde, et la règle aussi.
+      "\u00AD",
+      "\u200C",
+      "\u200D",
+      "\u00AD \u200D\u200C ",
+    ];
+    for (const transport of TRANSPORTS)
+      for (const rien of RIEN_A_LIRE)
+        expect(reportedFailureForTheTrail(rien, transport)).toBe(
+          "the tool reported an error",
+        );
+    // Un texte qui a quelque chose à lire reste, ses invisibles compris.
+    for (const transport of TRANSPORTS)
+      expect(reportedFailureForTheTrail("Échec réel\u00AD", transport)).toBe(
+        "Échec réel\u00AD",
+      );
+  });
+
+  test("la phrase d'une vérification Composio : la même règle ; la phrase fixe d'Escouade reste entière", () => {
+    expect(thirdPartySentenceForTheTrail(API_NON_ACTIVEE)).toBe(
+      `Google Drive API has not been used in project 123456789 before or it is disabled. Enable it by visiting ${ADRESSE_RETIREE}`,
+    );
+    expect(thirdPartySentenceForTheTrail(MESSAGE_PIEGE)).toBe(MESSAGE_PIEGE_LU);
+    // Celle d'un courtier qu'Escouade ne sait pas encore vérifier (`probeBrokeredConnection`).
+    const fixe =
+      "Escouade can't check this kind of connection yet. Nothing was asked about it, so nothing is recorded about it.";
+    expect(thirdPartySentenceForTheTrail(fixe)).toBe(fixe);
   });
 });

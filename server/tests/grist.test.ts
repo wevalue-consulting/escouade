@@ -18,6 +18,11 @@ import {
 } from "../src/plugins/grist";
 import { PluginRefusedError } from "../src/plugins/plugin-store/model";
 import {
+  HOTE_DU_FOURNISSEUR,
+  MESSAGES_A_ADRESSE,
+  piegeAvecAdresse,
+} from "./support/erreurs-reseau";
+import {
   type FakeColumn,
   SERVICE_KEY,
   startFakeGrist,
@@ -1510,7 +1515,8 @@ describe("ce que Grist répond de travers", () => {
   });
 
   test("le détail d'une erreur, qui peut reprendre une valeur : sur une ligne, nettoyé, son Markdown échappé (#367, point 5)", async () => {
-    const said = `Invalid column "Nom"\n# Titre ![x](${PIEGE}/erreur.png) <img src=x> &#x202E;‮`;
+    // Sans adresse depuis #472 : un détail qui en porte une n'est plus recopié (test suivant).
+    const said = `Invalid column "Nom"\n# Titre ![x](erreur.png) <img src=x> &#x202E;‮`;
     const refused = await answering(
       "GET",
       "/api/docs/Suivi1/tables/Dossiers/records",
@@ -1519,10 +1525,36 @@ describe("ce que Grist répond de travers", () => {
     );
     expect(refused.isError).toBe(true);
     expect(refused.text).toBe(
-      `Grist a refusé la requête (400) : Invalid column "Nom" # Titre !\\[x\\](${PIEGE}/erreur.png) \\<img src=x> \\&#x202E;. Rien n'a été lu.`,
+      `Grist a refusé la requête (400) : Invalid column "Nom" # Titre !\\[x\\](erreur.png) \\<img src=x> \\&#x202E;. Rien n'a été lu.`,
     );
     const { types } = lectureDe(refused.text);
     expect(NOEUDS_INTERDITS.filter((type) => types.has(type))).toEqual([]);
+  });
+
+  /*
+   * Escouade (#472) : le détail suit la règle du détail d'une erreur (`messageDuReseau`, PR 377).
+   * Un détail qui porte une adresse n'est pas recopié : le refus garde son statut. Avant, l'adresse
+   * arrivait au modèle, et au registre (`failure` de `mcp.call_failed`), qui garde ce texte.
+   */
+  test("#472 : un détail qui porte une adresse n'est pas recopié, sous aucune forme, même après la 300e unité", async () => {
+    for (const said of [
+      ...MESSAGES_A_ADRESSE,
+      `Invalid column "Nom" ![x](${PIEGE}/erreur.png)`,
+      piegeAvecAdresse(
+        `https://${HOTE_DU_FOURNISSEUR}/f?X-Amz-Signature=signature-de-l-adresse`,
+      ),
+    ]) {
+      const refused = await answering(
+        "GET",
+        "/api/docs/Suivi1/tables/Dossiers/records",
+        () => json(400, { error: said }),
+        () => run("read_records", { docId: "Suivi1", tableId: "Dossiers" }),
+      );
+      expect(refused).toMatchObject({
+        isError: true,
+        text: "Grist a refusé la requête (400). Rien n'a été lu.",
+      });
+    }
   });
 });
 

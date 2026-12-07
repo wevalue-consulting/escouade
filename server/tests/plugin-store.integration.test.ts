@@ -5633,13 +5633,16 @@ test("a call the vendor refused is filed as failed, with the vendor's own senten
  *
  * Escouade (#460) : une levée suit depuis la règle du détail d'une erreur (`failureForTheTrail`),
  * coupée à 300 unités : l'emoji y est mis à cheval sur la 300e, et le piège joue toujours.
+ *
+ * Escouade (#472) : le refus que rapporte un tiers (ici Composio) aussi
+ * (`reportedFailureForTheTrail`). Le texte d'un connecteur d'Escouade reste coupé à 400.
  */
 describe("la phrase d'un échec arrive entière dans le registre, coupée entre deux caractères (#381, point 3)", () => {
   /**
    * Une phrase dont l'unité numéro `coupe` est la première moitié d'un emoji, repérable par sa
-   * marque : 400 pour la ligne d'un refus rapporté, 300 pour celle d'une levée (#460).
+   * marque : 300 pour la ligne d'une levée (#460) et d'un refus qu'un tiers rapporte (#472).
    */
-  const phraseDecoupee = (coupe = 400) => {
+  const phraseDecoupee = (coupe = 300) => {
     const marque = `echec-381-${randomUUID()}`;
     const debut = `${marque} Gmail\uD800 a refusé : `;
     const phrase = `${debut}${"é".repeat(coupe - 1 - debut.length)}😀 et la suite, coupée.`;
@@ -5686,7 +5689,7 @@ describe("la phrase d'un échec arrive entière dans le registre, coupée entre 
         ),
       );
 
-  test("le refus que le fournisseur rapporte : le modèle lit la phrase entière, la ligne en garde 399 unités", async () => {
+  test("le refus que le fournisseur rapporte : le modèle lit la phrase entière, la ligne en garde 299 unités (#472)", async () => {
     const { store, database: base } = await freshStore();
     const { marque, phrase, gardee } = phraseDecoupee();
     useComposioClient({
@@ -5713,13 +5716,13 @@ describe("la phrase d'un échec arrive entière dans le registre, coupée entre 
     ]);
     const failure =
       (lignes[0]?.payload as { failure?: string } | undefined)?.failure ?? "";
-    expect(failure.length).toBe(399);
+    expect(failure.length).toBe(299);
     expect(failure.isWellFormed()).toBe(true);
     expect((await plaintesDeLaBase()).length).toBe(avant);
   });
 
   test("une levée pendant l'appel : l'erreur du fournisseur remonte telle quelle, et la ligne en garde 299 unités (#460)", async () => {
-    const { marque, phrase, gardee } = phraseDecoupee(300);
+    const { marque, phrase, gardee } = phraseDecoupee();
     const { store: levant, database: base } = await freshStore({
       callVendor: async () => {
         throw new Error(phrase);
@@ -5797,6 +5800,80 @@ describe("la phrase d'un échec arrive entière dans le registre, coupée entre 
       "then retry",
     ])
       expect(failure).not.toContain(morceau);
+  });
+
+  /*
+   * Escouade (#472) : le refus qu'un tiers rapporte (`isError`) arrivait à la ligne borné à 400
+   * caractères et bien formé, mais sur plusieurs lignes, son Markdown lu, et avec son adresse. Il
+   * suit la règle d'une levée. Le modèle, lui, lit la réponse du tiers dans l'enveloppe des contenus
+   * extérieurs (`vendorAnswer`), comme avant.
+   */
+  test("un refus rapporté qui porte du Markdown et une adresse : la ligne garde sa cause, sur une ligne, échappée, sans l'adresse (#472)", async () => {
+    const marque = `echec-472-${randomUUID()}`;
+    const phrase = `${marque} Gmail API has not been used:\r\n[voir](piege) \`code\` Enable it by visiting https://console.exemple.test/apis?project=projet-de-l-adresse\r\nthen retry`;
+    const { store, database: base } = await freshStore();
+    useComposioClient({
+      listActions: async () => [],
+      execute: async () => vendorRefused(phrase),
+    });
+    await seedComposioGmail(base, store);
+
+    const result = await store.callTool({
+      ref: "gmail/GMAIL_FETCH_EMAILS",
+      args: {},
+      botId: "bot_helper",
+      actorId: "user_asker",
+    });
+
+    expect(result).toMatchObject({ isError: true, text: phrase });
+    const lignes = await lignesDe(marque);
+    expect(lignes).toEqual([
+      {
+        eventType: "mcp.call_failed",
+        payload: expect.objectContaining({
+          failure: `${marque} Gmail API has not been used: \\[voir\\](piege) \\\`code\\\` Enable it by visiting ${ADRESSE_RETIREE}`,
+        }),
+      },
+    ]);
+    const failure = JSON.stringify(lignes[0]?.payload);
+    for (const morceau of [
+      "console.exemple.test",
+      "projet-de-l-adresse",
+      "then retry",
+    ])
+      expect(failure).not.toContain(morceau);
+  });
+
+  /*
+   * Revue de la PR 492 : un tiers qui ne rapporte qu'un invisible donnait `failure: ""`, une ligne
+   * vide dans Admin → Audit. Le repli d'avant #472 (`the tool reported an error`) est remis.
+   */
+  test("un refus rapporté que la règle vide : la ligne dit « the tool reported an error », jamais rien (#472)", async () => {
+    const {
+      store,
+      database: base,
+      auditStore,
+    } = await freshStore({
+      callVendor: async () => ({ text: "​", isError: true }),
+    });
+    await seedComposioGmail(base, store);
+
+    const result = await store.callTool({
+      ref: "gmail/GMAIL_FETCH_EMAILS",
+      args: {},
+      botId: "bot_helper",
+      actorId: "user_asker",
+    });
+
+    expect(result).toMatchObject({ isError: true, text: "​" });
+    expect(callEventsFor(auditStore, "gmail/GMAIL_FETCH_EMAILS")).toMatchObject(
+      [
+        {
+          eventType: "mcp.call_failed",
+          payload: { failure: "the tool reported an error" },
+        },
+      ],
+    );
   });
 });
 

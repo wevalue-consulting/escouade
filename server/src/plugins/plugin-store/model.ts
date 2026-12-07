@@ -34,10 +34,11 @@ import type {
   RecordedScheme,
 } from "../broker";
 import { type CatalogueEntry, resolveServerUrl } from "../catalogue";
-import { messageDuReseau } from "../markdown-link";
+import { commeLu, messageDuReseau } from "../markdown-link";
 import { type ListedTool, McpServerError } from "../mcp";
 import type { AccountMode } from "../shared-accounts";
 import type { SharedUseGate } from "../shared-use-store";
+import type { TransportKind } from "../transport";
 
 /**
  * The plugin store's model: its record types, errors, how a tool schema is stored, the token
@@ -1029,7 +1030,9 @@ export const MAX_TRAIL_SENTENCE_CHARS = 400;
  * `mcp.call_failed`, `calls.ts`) et, depuis la revue de la PR 403, à celle d'une vérification qui
  * n'a pas abouti (`unreachable` de `mcp.connection_verified`, `connections.ts`). Depuis #460, pour
  * un appel qui lève, au refus et à la faute du déploiement seulement : le message d'un tiers suit
- * {@link failureForTheTrail}.
+ * {@link failureForTheTrail}. Depuis #472, pour un échec rapporté, au texte d'un connecteur
+ * d'Escouade seulement ({@link reportedFailureForTheTrail}), et plus pour une vérification : la
+ * phrase d'un tiers suit {@link thirdPartySentenceForTheTrail}.
  *
  * `slice(0, 400)` coupait en unités UTF-16 : un emoji à cheval sur la 400e laissait sa première
  * moitié seule. `JSON.stringify` l'écrit `\ud83d`, et Postgres refuse cette demi-paire dans une
@@ -1077,6 +1080,80 @@ export function failureForTheTrail(error: unknown): string {
     messageDuReseau(error, "couper") ||
     "the tool raised an error with no message"
   );
+}
+
+/**
+ * Escouade (#472) : pour chaque transport, si le texte d'un échec qu'il rapporte (`isError`) arrive
+ * au registre tel qu'un tiers l'a écrit, et doit donc y passer par la règle du détail d'une erreur.
+ *
+ * `true` : un serveur MCP distant, Composio, Arcade. `result.text` est la réponse du tiers,
+ * qu'Escouade ne met que dans l'enveloppe des contenus extérieurs (`vendorAnswer`, `tools.ts`), ou
+ * la phrase d'Escouade qui en tient lieu quand elle ne se lit pas (`unexplained` de Composio).
+ *
+ * `false` : les connecteurs d'Escouade, qui écrivent eux-mêmes ce texte. Ceux qui y recopient la
+ * phrase d'un fournisseur la passent par la règle à la source, avant le modèle (Google Drive depuis
+ * #412 ; Docs et Fichiers par `laSuiteErrorDetail` ; Microsoft 365 et Grist depuis #472). Les
+ * autres n'en recopient aucune : SearXNG, Albert et la messagerie disent un statut ou un code, et
+ * les routines intégrées une phrase de leur magasin, ou le message d'une erreur du serveur lui-même.
+ * Repasser ce texte par la règle échapperait une seconde fois ce qui l'a déjà été (`\[x\]`
+ * deviendrait `\\\[x\\\]`).
+ *
+ * Un `Record` et non une liste : un transport ajouté ne compile pas tant que personne n'a tranché.
+ */
+const ECHEC_RAPPORTE_PAR_UN_TIERS: Record<TransportKind, boolean> = {
+  mcp: true,
+  composio: true,
+  arcade: true,
+  "google-drive-rest": false,
+  "microsoft-graph": false,
+  "lasuite-docs": false,
+  "lasuite-drive": false,
+  grist: false,
+  "builtin-routines": false,
+  searxng: false,
+  messagerie: false,
+  "albert-collections": false,
+};
+
+/**
+ * Escouade (#472) : la phrase d'un échec qu'un outil rapporte (`isError`), telle que la ligne
+ * `mcp.call_failed` la garde (`failure`, `calls.ts`).
+ *
+ * Le texte d'un tiers ({@link ECHEC_RAPPORTE_PAR_UN_TIERS}) suit la règle du registre posée par
+ * #460 pour une erreur levée ({@link failureForTheTrail}) : une ligne, 300 caractères, échappé, et
+ * son adresse retirée avec ce qui la suit, la cause qui la précède gardée. Avant, il n'était que
+ * borné à 400 caractères et bien formé ({@link sentenceForTheTrail}), adresse comprise. Le texte
+ * d'un connecteur d'Escouade le reste.
+ *
+ * Un échec dont la ligne ne montrerait rien s'écrit `the tool reported an error`, comme une levée
+ * sans message s'écrit `the tool raised an error with no message` ({@link failureForTheTrail}) :
+ * Admin → Audit n'a pas de ligne blanche à montrer. Avant #472, le repli (dans `calls.ts`) ne
+ * valait que pour un texte vide. Il vaut désormais pour tout ce que la ligne garderait sans rien
+ * à lire, quel que soit le transport : des blancs, des fins de ligne, des invisibles, ceux que
+ * `cleanText` garde compris (U+00AD, ZWNJ, ZWJ). Le test porte sur la phrase gardée, lue comme
+ * `commeLu` lit un texte, sans aucun ignorable (revue de la PR 492).
+ *
+ * Les lignes écrites avant #472 gardent leur texte : le registre est en ajout seul.
+ */
+export function reportedFailureForTheTrail(
+  text: string,
+  transport: TransportKind,
+): string {
+  const garde = ECHEC_RAPPORTE_PAR_UN_TIERS[transport]
+    ? thirdPartySentenceForTheTrail(text)
+    : sentenceForTheTrail(text);
+  return commeLu(garde).trim() === "" ? "the tool reported an error" : garde;
+}
+
+/**
+ * Escouade (#472) : la phrase d'un tiers qu'une ligne du registre garde, par la règle du détail
+ * d'une erreur, son adresse retirée avec ce qui la suit (`messageDuReseau`, mode `"couper"`).
+ * Sert à l'échec qu'un transport distant rapporte ({@link reportedFailureForTheTrail}) et à la
+ * vérification d'une connexion Composio qui n'aboutit pas (`unreachable` de
+ * `mcp.connection_verified`, `connections.ts`). Vide quand il n'y a rien à garder.
+ */
+export function thirdPartySentenceForTheTrail(text: string): string {
+  return messageDuReseau(text, "couper");
 }
 
 /**

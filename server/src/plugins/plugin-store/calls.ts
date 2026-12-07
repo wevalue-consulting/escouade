@@ -57,7 +57,7 @@ import {
   PluginRefusedError,
   PrivateShareSentError,
   reachedAsFor,
-  sentenceForTheTrail,
+  reportedFailureForTheTrail,
   UNATTRIBUTED_ACTOR,
   withoutEmptyOptionals,
 } from "./model";
@@ -1142,14 +1142,18 @@ export function callMethods(context: StoreContext) {
            * problem after a generic message had already cost a round of probing.
            *
            * Capped, because the failure branch is not a promise about length.
+           *
+           * Escouade (#472) : et le texte d'un tiers (serveur MCP distant, Composio, Arcade) suit la
+           * règle du détail d'une erreur, son adresse retirée (`reportedFailureForTheTrail`).
            */
           payload: {
             ...decided,
             ...(result.isError
               ? {
-                  failure:
-                    sentenceForTheTrail(result.text) ||
-                    "the tool reported an error",
+                  failure: reportedFailureForTheTrail(
+                    result.text,
+                    access.transport,
+                  ),
                 }
               : {}),
             /*
