@@ -16,6 +16,7 @@ import {
   conversationQuestion,
   QuestionNotice,
   shownAnswer,
+  stillReadingAnswer,
   useConversationQuestion,
 } from "@/components/approvals/question-notice";
 import { ChannelWorkRows } from "@/components/channels/channel-work";
@@ -784,6 +785,13 @@ export function ChannelChat({
    */
   /* The read below, for a turn that ends without the roster saying so: see `carryingOn`. */
   const pullHistoryRef = useRef<(() => void) | null>(null);
+  /*
+   * Escouade (#435) : how many of the Bot's lines the server has written in this conversation since
+   * it was opened here, as the roster announces them, this tab's own reports set aside. An answer
+   * the server carries on ends on one of them, even when nothing lands in the transcript: see
+   * `stillReadingAnswer`.
+   */
+  const [botLinesHeard, setBotLinesHeard] = useState(0);
   useEffect(() => {
     const authoredActivity = (): ChannelActivitySignature | null => {
       const cache = queryClient.getQueryData<{
@@ -870,6 +878,7 @@ export function ChannelChat({
       if (activity && !sameActivity(activity, lastSeen)) {
         lastSeen = activity;
         if (sameActivity(selfReportedBotActivity.current, activity)) return;
+        setBotLinesHeard((heard) => heard + 1);
         pull();
       }
     });
@@ -1540,11 +1549,17 @@ export function ChannelChat({
     return conversationQuestion(inbox, channel.id, channel.threadId);
   };
   const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
-  const [answeredId, setAnsweredId] = useState<string | null>(null);
+  /** The answer sent for the server to carry on, and how many of the Bot's lines were heard then. */
+  const [answered, setAnswered] = useState<{
+    id: string;
+    heard: number;
+  } | null>(null);
   const answerTo = async (text: string, asked = question) => {
     if (!asked) return;
     const sent = answerMessage(asked, text);
     const idle = turnsRef.current === 0 && !agentRef.current.isRunning;
+    // Counted before it goes: a line the server writes once it has the answer comes after this.
+    const heard = botLinesHeard;
     const continueHere = await answer.mutateAsync({
       id: asked.id,
       response: text,
@@ -1554,18 +1569,15 @@ export function ChannelChat({
       await say(text, [], sent);
       return;
     }
-    setAnsweredId(sent.id);
+    setAnswered({ id: sent.id, heard });
     agent.setMessages([...agent.messages, sent]);
   };
-  // Until a Bot message lands after the answer, the Bot is reading it.
-  const answeredAt = answeredId
-    ? agent.messages.findIndex((message) => message.id === answeredId)
-    : -1;
-  const readingAnswer =
-    answeredAt !== -1 &&
-    !agent.messages
-      .slice(answeredAt + 1)
-      .some((message) => message.role === "assistant");
+  // Until the Bot says something after the answer, here or as the conversation's last line.
+  const readingAnswer = stillReadingAnswer({
+    messages: agent.messages,
+    answerId: answered?.id ?? null,
+    botSpokeSince: answered !== null && botLinesHeard > answered.heard,
+  });
   const botName = botProfile?.name ?? channel.name;
   const botSeed = botProfile?.avatarSeed || runtimeAgentId;
 

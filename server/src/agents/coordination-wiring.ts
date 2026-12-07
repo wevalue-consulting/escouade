@@ -33,11 +33,18 @@ import type { AgentActor } from "./profile-types";
 /**
  * Escouade (#410) : ce que le modèle lit quand son run repose une question déjà close. Rien ne
  * l'attend : il ne doit pas dire à la personne qu'elle attend sa réponse.
+ *
+ * Escouade (#435) : chaque façon dont une question se ferme est nommée. La personne y a répondu
+ * (`respond`, dans `approvals/questions.ts` : par la file, dans la conversation ouverte ou dans un
+ * groupe), l'a écartée (`dismiss`), ou a marqué faite la tâche dans laquelle elle a été posée
+ * (`tasks/store.ts`, qui ferme ses questions avec elle). Le texte disait seulement « répondue ou
+ * écartée », et la question fermée avec sa tâche n'y était pas.
  */
 export const QUESTION_CLOSED =
-  "That was not put to the person again: they already answered this question, or set it aside, " +
-  "earlier in this run, so nothing is waiting for their answer. Do not tell them it is. If their " +
-  "answer is not in front of you, go on with what does not depend on it.";
+  "That was not put to the person again: it was already put to them earlier in this run, and it " +
+  "is closed now. They answered it, set it aside, or marked the task it was asked in as done, so " +
+  "nothing is waiting for their answer. Do not tell them it is. If their answer is not in front " +
+  "of you, go on with what does not depend on it.";
 
 /**
  * Bots coordinating with each other and with people: handing work on, asking a person a question,

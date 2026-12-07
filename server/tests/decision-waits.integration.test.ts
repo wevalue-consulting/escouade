@@ -7,7 +7,7 @@ import {
   type Message,
   type RunAgentInput,
 } from "@ag-ui/client";
-import { eq, inArray, like } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { Observable } from "rxjs";
 import { createActivityStore } from "../src/activity/activity";
 import {
@@ -382,6 +382,54 @@ describe("a card the Bot asks with in the conversation", () => {
       calls: [{ toolCallId: id, toolName: "askChoice", title: "Which?" }],
     });
     expect((await botRow(owner))?.questions ?? 0).toBe(0);
+  });
+
+  /*
+   * Escouade (#435) : chaque run du navigateur porte tout l'historique de la conversation, donc la
+   * réponse de chaque carte déjà répondue. `answered` les verrouillait toutes à chaque run, même sans
+   * rien écrire : un enregistrement de WAL de 54 octets et un verrou de ligne par carte (mesure de
+   * #435 : 1 000 cartes finies, 1 000 enregistrements, 54 000 octets). Une carte déjà finie n'est
+   * plus touchée ; une carte ouverte se finit, et une réponse arrivée la première s'écrit, comme
+   * avant.
+   */
+  test("une carte déjà finie n'est plus verrouillée par chaque run qui en porte la réponse", async () => {
+    const thread = threadOf(conversation);
+    const done = `${prefix}-deja-finie`;
+    const waiting = `${prefix}-ouverte`;
+    const early = `${prefix}-premiere`;
+    const row = async (id: string) => {
+      const [found] = await database
+        .select({
+          xmax: sql<string>`xmax::text`,
+          finishedAt: workItems.finishedAt,
+        })
+        .from(workItems)
+        .where(
+          and(
+            eq(workItems.kind, DECISION_KIND),
+            eq(workItems.key, `${thread}:${id}`),
+          ),
+        );
+      return found;
+    };
+    await store.answered(thread, [done]);
+    await store.opened({
+      threadId: thread,
+      runId: "asks",
+      botId: bot,
+      calls: [{ toolCallId: waiting, toolName: "askChoice", title: "Which?" }],
+    });
+    const before = await row(done);
+    expect(before?.finishedAt).not.toBeNull();
+    expect((await row(waiting))?.finishedAt).toBeNull();
+
+    await store.answered(thread, [done, waiting, early]);
+
+    // La carte finie n'est ni réécrite ni verrouillée.
+    expect(await row(done)).toEqual(before);
+    // Les autres se finissent comme avant.
+    expect((await row(waiting))?.finishedAt).not.toBeNull();
+    expect((await row(early))?.finishedAt).not.toBeNull();
   });
 
   test("a card in a conversation that was deleted no longer counts", async () => {

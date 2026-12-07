@@ -241,6 +241,11 @@ async function sendMessage(args: unknown, actorId: string, botId: string) {
  * comme la plateforme locale le refuse (`ThreadBusyError`), avant que rien ne tourne.
  */
 const busyThreads = new Set<string>();
+/**
+ * Escouade (#435) : toutes les conversations tenues par un autre tour, pour une tâche dont le fil
+ * n'est connu qu'une fois lancée.
+ */
+let everyThreadBusy = false;
 
 const runTurn = createTurnRunner({
   admission: serverTurnAdmission,
@@ -250,7 +255,8 @@ const runTurn = createTurnRunner({
       messages: (threads.get(threadId) ?? []) as never[],
     }),
     ɵacquireThreadLock: async ({ threadId }) => {
-      if (busyThreads.has(threadId)) throw new ThreadBusyError(threadId);
+      if (everyThreadBusy || busyThreads.has(threadId))
+        throw new ThreadBusyError(threadId);
     },
     ɵrenewThreadLock: async () => undefined,
     ɵcleanupThreadLock: async () => undefined,
@@ -1106,6 +1112,46 @@ describe("where a task stands", () => {
     );
   });
 
+  /*
+   * Escouade (#435) : #106 a écrit les refus du verrou en français, et `plainFailure` ne les
+   * reconnaissait que par leur texte (« lock ») : une tâche refusée ainsi disait « something went
+   * wrong during the run », dans la liste comme dans sa conversation. Ils sont reconnus par leur code.
+   */
+  test("une tâche dont la conversation reste occupée dit pourquoi, par le code du refus du verrou", async () => {
+    const { owner, item } = await seed();
+    everyThreadBusy = true;
+    try {
+      const from = asked.length;
+
+      const task = await start(owner, item.id);
+      await tasks.idle();
+
+      // Refusée deux fois avant que rien ne tourne : le modèle n'a jamais été appelé.
+      expect(asked.length - from).toBe(0);
+      expect(await taskStore.get(owner.id, task.id)).toMatchObject({
+        status: "failed",
+        failure: "the conversation was busy with another reply",
+      });
+      expect(await conversation(task.channelId)).toMatchObject({
+        lastMessage:
+          "I couldn't finish this: the conversation was busy with another reply.",
+      });
+      // L'exploitant garde le message, précédé du code qui l'a fait reconnaître.
+      const [turn] = await database
+        .select({ lastError: workItems.lastError })
+        .from(workItems)
+        .where(
+          and(
+            eq(workItems.kind, PROACTIVE_TASK_KIND),
+            sql`${workItems.payload}->>'taskId' = ${task.id}`,
+          ),
+        );
+      expect(turn?.lastError).toStartWith("THREAD_BUSY: ");
+    } finally {
+      everyThreadBusy = false;
+    }
+  });
+
   test("marked done reads resolved, and a turn accepted after it reopens it", async () => {
     const { owner, item } = await seed();
     script = providerDown;
@@ -1959,5 +2005,106 @@ describe("#410 : la réponse à une question du collègue IA", () => {
       lastMessageSourceId: `person-response:${key}`,
     });
     expect((await taskStore.get(owner.id, task.id)).status).not.toBe("working");
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Escouade (#435) : une reprise coupée par un redémarrage. La boucle prend la réponse, son serveur
+ * s'arrête pendant le tour, et la ligne reste prise, à son unique essai, son bail passé : aucune
+ * prise ne la reprenait, et personne n'était prévenu. Le tour coupé a pu agir (envoyer, écrire), et
+ * rien ne dit s'il l'a fait : il n'est jamais refait, la personne l'apprend.
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Ce que dit le collègue IA d'une reprise coupée. */
+const CUT_OFF =
+  "I was cut off partway through picking up your answer, so some of it may already be done: check before you send it again.";
+
+/** Ce que laisse un serveur arrêté pendant la reprise : la réponse prise, jamais rendue, son bail passé. */
+async function cutOffAnswer(key: string, claimedAgo = "1 second") {
+  const stopped = `${prefix}-arrete-${randomUUID()}`;
+  const [item] = await queue.claim({
+    kind: "person.response",
+    owner: stopped,
+    leaseMs: 60_000,
+    maxAttempts: 1,
+    only: sql`"work_items"."key" = ${key}`,
+  });
+  if (!item) throw new Error("The answer was not queued.");
+  await database
+    .update(workItems)
+    .set({
+      leaseUntil: sql`now() - ${claimedAgo}::interval`,
+      updatedAt: sql`now() - ${claimedAgo}::interval`,
+    })
+    .where(and(eq(workItems.kind, "person.response"), eq(workItems.key, key)));
+  return stopped;
+}
+
+describe("#435 : une reprise coupée par un redémarrage", () => {
+  test("n'est jamais refaite : la personne l'apprend une fois, même de deux réplicas, et sa tâche n'est plus « au travail »", async () => {
+    const { owner, botId, task, key } = await answeredQuestion();
+    await cutOffAnswer(key);
+    script = (input) => reply(input, "Friday, then.");
+    const runs = asked.length;
+    const from = toldElsewhere.length;
+
+    // Deux boucles à la fois, comme deux réplicas qui redémarrent, puis une de plus.
+    await Promise.all([
+      answerTick()(),
+      answerTick({ personResponseOwner: `${prefix}-autre-replica` })(),
+    ]);
+    await answerTick()();
+
+    // Le tour coupé n'est pas refait.
+    expect(asked.length).toBe(runs);
+    // La personne l'apprend, dans la conversation et là où elle a pu répondre, une seule fois.
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: CUT_OFF,
+      lastMessageAgentId: botId,
+      lastMessageSourceId: `person-response:${key}:failed`,
+    });
+    expect(toldElsewhere.slice(from)).toEqual([
+      { id: `person-response:${key}:failed`, text: CUT_OFF, kind: "reply" },
+    ]);
+    // Rendue, avec sa raison pour l'exploitant : plus rien ne la prend.
+    const left = await answerRow(key);
+    expect(left).toMatchObject({ finishedAt: null, claimedBy: null });
+    expect(left.lastError).toContain("cut off");
+    const after = await taskStore.get(owner.id, task.id);
+    expect(after.status).not.toBe("working");
+    expect(after.next).toBe(CUT_OFF);
+  });
+
+  test("une réponse dont la reprise a échoué n'est pas annoncée une seconde fois", async () => {
+    const { key } = await answeredQuestion();
+    script = providerDown;
+    const from = toldElsewhere.length;
+
+    await answerTick()();
+    await answerTick()();
+
+    // L'avis de l'échec, seul : la ligne rendue n'est pas prise pour une reprise coupée.
+    expect(toldElsewhere.slice(from)).toEqual([
+      {
+        id: `person-response:${key}:failed`,
+        text: notPickedUp("a service didn't answer"),
+        kind: "reply",
+      },
+    ]);
+  });
+
+  test("une reprise coupée depuis plus de sept jours part avec la purge, sans avis tardif", async () => {
+    const { task, key } = await answeredQuestion();
+    await cutOffAnswer(key, "8 days");
+    const said = await conversation(task.channelId);
+    const from = toldElsewhere.length;
+
+    await answerTick()();
+
+    expect(toldElsewhere.slice(from)).toEqual([]);
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: said?.lastMessage,
+    });
+    expect((await answerRow(key)).claimedBy).not.toBeNull();
   });
 });

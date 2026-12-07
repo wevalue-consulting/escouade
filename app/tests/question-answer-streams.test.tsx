@@ -11,7 +11,7 @@ import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { ChannelChat } from "@/components/channels/channel-chat";
@@ -21,6 +21,7 @@ import {
   type ChannelPage,
   channelKeys,
 } from "@/lib/channels/queries";
+import { applyChannelEvent } from "@/lib/channels/use-channel-events";
 import { queryClient } from "@/query-client";
 
 /**
@@ -88,6 +89,11 @@ let answers: unknown[] = [];
 let runs: RunAgentInput[] = [];
 let stopRequests: string[] = [];
 let finishRun: (() => void) | null = null;
+/**
+ * Escouade (#435) : the server carries the answer on itself, as it does for a question a routine or
+ * a goal asked, whatever the screen says about the conversation.
+ */
+let serverCarriesOn = false;
 
 function frames(events: unknown[]) {
   return events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
@@ -269,7 +275,7 @@ beforeAll(() => {
         answers.push(body);
         open = false;
         return NativeResponse.json(
-          body.inConversation === true
+          body.inConversation === true && !serverCarriesOn
             ? { id: "q-1", continueHere: true }
             : { id: "q-1", queued: true },
         );
@@ -328,6 +334,7 @@ afterEach(() => {
   runs = [];
   stopRequests = [];
   finishRun = null;
+  serverCarriesOn = false;
 });
 afterAll(() => {
   globalThis.fetch = originalFetch;
@@ -458,4 +465,52 @@ test("an answer given the moment the Bot asks closes the question, even when its
     }),
   ).toBeNull();
   expect(view.queryByRole("img", { name: /needs? you/ })).toBeNull();
+});
+
+/*
+ * Escouade (#435) : an answer the server carries on reads "reading your answer" until the Bot says
+ * where it stands. When the server cannot pick it up, it says so as the conversation's last line,
+ * which the conversation list announces, and nothing lands in the transcript: the screen kept
+ * saying the Bot was reading the answer until it was reloaded.
+ */
+test("an answer the server carries on is read until the Bot says where it stands, even when nothing lands in the transcript", async () => {
+  serverCarriesOn = true;
+  const view = conversation();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await view.findByRole("region", {
+    name: `${channel.name} is waiting on your answer`,
+  });
+  await view.findByText("Find weekend plans");
+
+  await user.type(
+    await view.findByRole("textbox", { name: "Message" }),
+    "Chicago",
+  );
+  await user.click(view.getByRole("button", { name: "Send message" }));
+
+  await waitFor(() => expect(answers).toMatchObject([{ response: "Chicago" }]));
+  await view.findByText(/is reading your answer/);
+  expect(runs).toHaveLength(0);
+
+  // The server could not pick it up: the Bot's line, announced, and the transcript unchanged.
+  await act(async () => {
+    queryClient.setQueryData<ChannelCache>(channelKeys.list(), (cache) => {
+      if (!cache) throw new Error("No conversation list");
+      const patched = applyChannelEvent(cache, {
+        channelId: channel.id,
+        lastMessage:
+          "I couldn't pick up your answer (a service didn't answer), so please send it again.",
+        lastMessageAgentId: BOT,
+        lastMessageAt: "2026-11-06T00:05:00.000Z",
+      });
+      if (patched === "unknown") throw new Error("The conversation is gone");
+      return patched;
+    });
+  });
+
+  await waitFor(() =>
+    expect(view.queryByText(/is reading your answer/)).toBeNull(),
+  );
+  expect(view.getByText("Chicago")).toBeTruthy();
+  expect(runs).toHaveLength(0);
 });

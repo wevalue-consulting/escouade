@@ -8,7 +8,7 @@ import type { Database } from "../db/client";
 import { proactiveSuggestions } from "../db/schema";
 import type { TaskService } from "../proactive/contracts";
 import type { WorkQueue } from "../work/queue";
-import { PROACTIVE_TASK_KIND, TASK_RUNS } from "./state";
+import { failureReason, PROACTIVE_TASK_KIND, TASK_RUNS } from "./state";
 import { itemAsk, TaskRefusedError, type TaskStore, whyOf } from "./store";
 import type { TaskScope, TaskTurn } from "./turn";
 
@@ -304,7 +304,8 @@ export function createTaskRunner(deps: {
       const released = await deps.queue.release({
         ...held,
         delayMs: retryMs,
-        reason: error instanceof Error ? error.message : String(error),
+        // Escouade (#435) : avec le code d'un refus du verrou, que l'état de la tâche relit.
+        reason: failureReason(error),
       });
       if (released && item.attempts < TASK_RUNS)
         track(sleep(retryMs).then(startSoon));

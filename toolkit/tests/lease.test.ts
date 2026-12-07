@@ -3,7 +3,9 @@ import {
   isLockConflict,
   isThreadBusy,
   keepLease,
+  LOCK_REFUSAL_CODES,
   LockLapsedError,
+  lockRefusalCode,
   ThreadBusyError,
   ThreadLockLostError,
 } from "../src/lease";
@@ -66,6 +68,42 @@ describe("isThreadBusy", () => {
     expect(
       isThreadBusy(Object.assign(new Error("x"), { name: "ThreadBusyError" })),
     ).toBe(false);
+  });
+});
+
+/*
+ * Escouade (#435) : le code stable d'un refus du verrou, que la raison d'un échec porte et que
+ * `plainFailure` (`server/src/tasks/state.ts`) lit à la place du texte, passé en français avec #106.
+ */
+describe("lockRefusalCode", () => {
+  test("each refusal has its code, by its class", () => {
+    expect(lockRefusalCode(new ThreadBusyError("t"))).toBe("THREAD_BUSY");
+    expect(lockRefusalCode(new ThreadLockLostError("t"))).toBe(
+      "THREAD_LOCK_LOST",
+    );
+    expect(lockRefusalCode(new LockLapsedError(30_000))).toBe(
+      "THREAD_LOCK_LAPSED",
+    );
+    expect([...LOCK_REFUSAL_CODES].sort()).toEqual([
+      "THREAD_BUSY",
+      "THREAD_LOCK_LAPSED",
+      "THREAD_LOCK_LOST",
+    ]);
+  });
+
+  test("anything else has none, whatever its name, code or text", () => {
+    expect(
+      lockRefusalCode(
+        Object.assign(new Error("La conversation t est déjà en cours."), {
+          name: "ThreadBusyError",
+          code: "THREAD_BUSY",
+        }),
+      ),
+    ).toBeUndefined();
+    expect(lockRefusalCode(statusError(409))).toBeUndefined();
+    expect(lockRefusalCode(new TypeError("fetch failed"))).toBeUndefined();
+    expect(lockRefusalCode("THREAD_BUSY")).toBeUndefined();
+    expect(lockRefusalCode(undefined)).toBeUndefined();
   });
 });
 

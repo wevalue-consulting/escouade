@@ -1,6 +1,7 @@
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isThreadBusy } from "@openbot/toolkit/lease";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 import type { RunAssertion } from "../agents/callback-token";
 import type { AgentActor } from "../agents/profile-types";
@@ -8,8 +9,9 @@ import type { ChannelStore } from "../channels/routes";
 import type { DeliveryScope } from "../delivery/types";
 import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { ResponsibilityStore } from "../responsibilities/types";
-import { plainFailure } from "../tasks/state";
+import { failureReason, plainFailure } from "../tasks/state";
 import type { WorkItem, WorkQueue } from "../work/queue";
+import { PERSON_QUESTION_RETENTION_MS } from "./purge";
 import { resumePersonQuestion } from "./question-resume";
 import {
   type PersonQuestion,
@@ -36,8 +38,42 @@ type ResponsePayload = z.infer<typeof responsePayloadSchema>;
 export const notPickedUpLine = (reason: string) =>
   `I couldn't pick up your answer (${reason}), so please send it again.`;
 
-/** Escouade (#410) : la raison d'une conversation restée occupée, dans les mots de `plainFailure`. */
-const STAYED_BUSY = "the conversation was busy with another reply";
+/**
+ * Escouade (#435) : ce que le collègue IA dit d'une reprise coupée (`cutOff`, plus bas). Le tour
+ * coupé a pu agir avant de l'être, et rien ne dit s'il l'a fait : la personne regarde avant de
+ * renvoyer sa réponse. Une seule phrase, comme {@link notPickedUpLine}.
+ */
+export const CUT_OFF_LINE =
+  "I was cut off partway through picking up your answer, so some of it may already be done: check before you send it again.";
+
+/** Escouade (#435) : la raison d'une reprise coupée, sur la ligne de la file, pour l'exploitant. */
+const CUT_OFF_REASON =
+  "The resumed turn was cut off partway through, by a restart or a crash, and is never run again.";
+
+/**
+ * Escouade (#435) : combien de temps la boucle tient une réponse qu'elle reprend, sans la
+ * renouveler. Le double de l'échéance d'un tour (`TURN_LIMITS.turnTimeoutMs`, 5 minutes, plus
+ * `abortGraceMs`, 5 secondes) : après le tour, il ne reste que des écritures en base (la ligne de la
+ * conversation, la boîte d'envoi). Un bail passé sur une réponse encore prise est donc celui d'un
+ * serveur arrêté pendant la reprise, pas d'un tour encore en cours (`person-response-lease.test.ts`).
+ */
+export const PERSON_RESPONSE_LEASE_MS = 10 * 60_000;
+
+/**
+ * Escouade (#435) : ce que la boucle prend. Une réponse à reprendre, sous son nombre d'essais ; ou
+ * une reprise coupée : prise à son dernier essai et jamais rendue (`claimed_by` encore posé), son
+ * bail passé. Une réponse rendue après un échec n'a plus de `claimed_by` : elle n'est pas prise de
+ * nouveau, et la personne n'est pas prévenue deux fois. Une reprise coupée depuis plus de
+ * {@link PERSON_QUESTION_RETENTION_MS} part avec la purge, sans avis, comme une réponse arrêtée de
+ * cet âge (#410).
+ */
+const TO_CARRY_ON = sql`(
+  "work_items"."attempts" < ${PERSON_RESPONSE_ATTEMPTS}
+  or (
+    "work_items"."claimed_by" is not null
+    and "work_items"."updated_at" > now() - make_interval(secs => ${PERSON_QUESTION_RETENTION_MS / 1000})
+  )
+)`;
 
 const logged = (type: string) => (error: unknown) =>
   console.error(
@@ -67,6 +103,10 @@ const logged = (type: string) => (error: unknown) =>
  *   elle a pu répondre (Slack, téléphone).
  * Avant, chacun de ces cas laissait la réponse en file à son unique essai, jamais finie : sa tâche
  * se lisait « au travail » pour toujours, et personne n'était prévenu.
+ *
+ * Escouade (#435) : et le serveur s'arrête pendant le tour repris (un redémarrage) : la reprise
+ * coupée n'est jamais refaite, et la personne l'apprend de même, au premier passage d'une boucle
+ * après la fin de son bail (`cutOff`). Avant, elle restait prise, et personne n'était prévenu.
  */
 export function createPersonResponseTick(deps: {
   approvalQueue: WorkQueue;
@@ -168,7 +208,8 @@ export function createPersonResponseTick(deps: {
   const notCarriedOn = async (item: WorkItem, error: unknown) => {
     const parsed = responsePayloadSchema.safeParse(item.payload);
     const payload = parsed.success ? parsed.data : undefined;
-    const reason = error instanceof Error ? error.message : String(error);
+    // Escouade (#435) : avec le code d'un refus du verrou, que `plainFailure` reconnaît.
+    const reason = failureReason(error);
     /*
      * S'ARRÊTER POUR LA PERSONNE N'EST PAS ÉCHOUER. Le tour repris est allé jusqu'à une autre action
      * à valider, ou une autre question : la demande ouverte attend la personne, et c'est elle qui
@@ -196,8 +237,7 @@ export function createPersonResponseTick(deps: {
      * et un relais (`agents/handoff-runner.ts`). Au bout de ses attentes, c'est un échec, dit à la
      * personne comme les autres.
      */
-    const busy = isThreadBusy(error);
-    if (busy) {
+    if (isThreadBusy(error)) {
       const waited = Number(item.payload.busyRetries ?? 0);
       const tries = Number.isFinite(waited) ? waited : 0;
       if (tries < busyRetry.tries) {
@@ -229,11 +269,49 @@ export function createPersonResponseTick(deps: {
         payload,
         {
           id: `person-response:${item.key}:failed`,
-          text: notPickedUpLine(busy ? STAYED_BUSY : plainFailure(reason)),
+          text: notPickedUpLine(plainFailure(reason)),
         },
         true,
       ).catch(logged("person-response-notice-error"));
     throw error;
+  };
+
+  /*
+   * Escouade (#435) : UNE REPRISE COUPÉE N'EST JAMAIS REFAITE. Le serveur s'est arrêté pendant le
+   * tour repris (un redémarrage, une panne) : la réponse est restée prise, à son dernier essai, son
+   * bail passé. Le tour a pu agir avant d'être coupé (envoyer, écrire), et rien ne dit s'il l'a
+   * fait : le refaire pourrait refaire ce qu'il a fait. La personne l'apprend donc, dans la
+   * conversation et là où elle a pu répondre, comme d'un échec (même identifiant, `:failed`).
+   *
+   * Rendue d'abord, comme un échec, et comptée : la file dit qu'elle a été remise deux fois, dont une
+   * pour cet avis, et rien ne la prend plus (`TO_CARRY_ON`). L'état des tâches ne la lit plus au
+   * travail, et la purge la retire sept jours plus tard. Deux réplicas ne la prennent jamais
+   * ensemble (`claim`) : l'avis part une fois. Un serveur arrêté entre les deux ne le redit pas.
+   */
+  const cutOff = async (item: WorkItem) => {
+    if (
+      !(await approvalQueue.release({
+        ...ours(item),
+        delayMs: 0,
+        reason: CUT_OFF_REASON,
+      }))
+    )
+      throw new Error(
+        "The question response lease was lost before the cut-off notice.",
+      );
+    console.warn(
+      JSON.stringify({
+        type: "person-response-cut-off",
+        timestamp: new Date().toISOString(),
+      }),
+    );
+    const parsed = responsePayloadSchema.safeParse(item.payload);
+    if (parsed.success)
+      await say(
+        parsed.data,
+        { id: `person-response:${item.key}:failed`, text: CUT_OFF_LINE },
+        true,
+      ).catch(logged("person-response-notice-error"));
   };
 
   return async () => {
@@ -241,11 +319,18 @@ export function createPersonResponseTick(deps: {
       const [item] = await approvalQueue.claim({
         kind: "person.response",
         owner: personResponseOwner,
-        leaseMs: 10 * 60_000,
+        leaseMs: PERSON_RESPONSE_LEASE_MS,
         limit: 1,
-        maxAttempts: PERSON_RESPONSE_ATTEMPTS,
+        // Escouade (#435) : un de plus, que seules les reprises coupées atteignent (`TO_CARRY_ON`).
+        maxAttempts: PERSON_RESPONSE_ATTEMPTS + 1,
+        only: TO_CARRY_ON,
       });
       if (!item) return;
+      // Prise une fois de plus que son nombre d'essais : c'est une reprise coupée, jamais refaite.
+      if (item.attempts > PERSON_RESPONSE_ATTEMPTS) {
+        await cutOff(item);
+        return;
+      }
       let carried: Awaited<ReturnType<typeof carryOn>>;
       try {
         carried = await carryOn(item);

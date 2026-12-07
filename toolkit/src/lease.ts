@@ -14,9 +14,24 @@
  * a sa propre `ThreadBusyError`, qui ne dit pas la même chose.
  */
 
+/**
+ * Escouade (#435) : le code stable de chaque refus du verrou. Le texte d'un refus change : il est
+ * passé de l'anglais d'Intelligence au français avec #106, et la règle de `plainFailure`
+ * (`server/src/tasks/state.ts`) qui cherchait « lock » dans le texte ne les reconnaissait plus. Le
+ * code, lui, ne change pas : c'est lui que porte la raison d'un échec (`failureReason`), et lui que
+ * `plainFailure` lit, jamais la phrase.
+ */
+export const LOCK_REFUSAL_CODES = [
+  "THREAD_BUSY",
+  "THREAD_LOCK_LOST",
+  "THREAD_LOCK_LAPSED",
+] as const;
+export type LockRefusalCode = (typeof LOCK_REFUSAL_CODES)[number];
+
 /** Un autre run tient la conversation : rien n'a tourné, l'appelant peut réessayer plus tard. */
 export class ThreadBusyError extends Error {
   readonly status = 409;
+  readonly code: LockRefusalCode = "THREAD_BUSY";
   constructor(threadId: string) {
     super(`La conversation ${threadId} est déjà en cours.`);
     this.name = "ThreadBusyError";
@@ -26,6 +41,7 @@ export class ThreadBusyError extends Error {
 /** Le verrou n'est plus détenu par ce run : expiré, ou repris par un autre. */
 export class ThreadLockLostError extends Error {
   readonly status = 409;
+  readonly code: LockRefusalCode = "THREAD_LOCK_LOST";
   constructor(threadId: string) {
     super(`Le verrou de la conversation ${threadId} a été perdu.`);
     this.name = "ThreadLockLostError";
@@ -64,11 +80,24 @@ export function isThreadBusy(error: unknown): boolean {
  */
 export class LockLapsedError extends Error {
   override name = "LockLapsedError";
+  readonly code: LockRefusalCode = "THREAD_LOCK_LAPSED";
   constructor(lifetimeMs: number) {
     super(
       `The conversation's lock has not been renewed within its ${Math.round(lifetimeMs / 1000)}s lifetime, so it is lapsing and may be somebody else's.`,
     );
   }
+}
+
+/**
+ * Escouade (#435) : le code d'un refus du verrou, reconnu par sa classe comme dans `isLockConflict`
+ * et `isThreadBusy` ; rien pour toute autre erreur, même si elle porte l'un de ces noms ou codes.
+ */
+export function lockRefusalCode(error: unknown): LockRefusalCode | undefined {
+  return error instanceof ThreadBusyError ||
+    error instanceof ThreadLockLostError ||
+    error instanceof LockLapsedError
+    ? error.code
+    : undefined;
 }
 
 /**

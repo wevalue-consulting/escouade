@@ -3,7 +3,13 @@ import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import type { AgentActor } from "../agents/profile-types";
 import { PERSON_INITIATOR } from "../audit";
 import type { ChannelStore } from "../channels/routes";
-import { ASK_LINE, FAILED_LINE, plainFailure, replyTail } from "./state";
+import {
+  ASK_LINE,
+  FAILED_LINE,
+  failureReason,
+  plainFailure,
+  replyTail,
+} from "./state";
 
 /** A task's conversation, as its turn runs in it. */
 export type TaskScope = {
@@ -109,7 +115,7 @@ export function createTaskTurn(deps: {
       if (!(error instanceof HeadlessToolSuspension)) {
         if (input.final)
           await record(
-            `I couldn't finish this: ${plainFailure(error instanceof Error ? error.message : String(error))}.`,
+            `I couldn't finish this: ${plainFailure(failureReason(error))}.`,
             scope.agentId,
             `${input.runId}${FAILED_LINE}`,
           ).catch(() => {});

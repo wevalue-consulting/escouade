@@ -167,4 +167,16 @@ describe("#410 : une question reposée par le même run", () => {
     expect(await run.ask()).toBe(`${REFUSAL_MARKER} ${QUESTION_CLOSED}`);
     expect((await run.saved())[0]?.finishedAt).not.toBeNull();
   });
+
+  /*
+   * Escouade (#435) : une question se ferme aussi avec sa tâche, quand la personne la marque faite
+   * (`tasks/store.ts`). Le texte ne nommait que « répondue ou écartée ».
+   */
+  test("le refus nomme chaque façon dont une question se ferme, la tâche marquée faite comprise", () => {
+    expect(QUESTION_CLOSED).toContain("They answered it");
+    expect(QUESTION_CLOSED).toContain("set it aside");
+    expect(QUESTION_CLOSED).toContain(
+      "marked the task it was asked in as done",
+    );
+  });
 });
