@@ -430,11 +430,6 @@ donnez. Par exemple :
 
 - **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
   lu. Demandez-lui jusqu'à quelle page il est allé.
-- **Un long fichier texte rangé dans OneDrive ou SharePoint** se lit en plusieurs fois. Chaque
-  lecture s'arrête à la fin d'une ligne et dit au collègue IA la dernière ligne lue et comment lire
-  la suite : demandez-lui de lire le fichier jusqu'au bout. Dans Fichiers et Google Drive, la
-  lecture s'arrête encore vers 20 000 caractères, au milieu d'une ligne, et la suite ne se lit pas
-  (#673).
 - **Un long PDF rangé dans OneDrive, SharePoint ou Fichiers**, au-delà d'une dizaine de pages :
   téléchargez-le, puis joignez-le à la conversation, où il est lu jusqu'à 120 000 caractères. Plus
   long encore, faites la synthèse en plusieurs fois, sur des extraits enregistrés en PDF : les pages
@@ -446,6 +441,11 @@ donnez. Par exemple :
   avec l'OCR : téléchargez-le et joignez-le.
 - **Un PDF protégé** par un mot de passe, dont la copie est interdite, ou endommagé, est refusé (voir
   « Joindre un PDF »).
+- **Un long fichier texte rangé dans OneDrive ou SharePoint** se lit en plusieurs fois. Chaque
+  lecture s'arrête à la fin d'une ligne et dit au collègue IA la dernière ligne lue et comment lire
+  la suite : demandez-lui de lire le fichier jusqu'au bout. Dans Fichiers et Google Drive, la
+  lecture s'arrête encore vers 20 000 caractères, au milieu d'une ligne, et la suite ne se lit pas
+  (#673).
 
 ### Relire
 
