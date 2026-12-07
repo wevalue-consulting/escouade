@@ -1393,9 +1393,17 @@ closes, quel que soit leur nombre ; celles au-delà de 50 sont closes aux passag
 erreur passagère (base de données indisponible, délai dépassé) ne clôt rien : la reprise est
 retentée 10 secondes plus tard, derrière les décisions déjà dues, et cinq fois au plus.
 
+**Le bail d'une reprise** (#512). Une reprise est prise pour quinze minutes, et ce bail est
+renouvelé toutes les cinq minutes tant qu'elle tourne : une action validée plus longue (un envoi, un
+relais, une action de l'ordinateur) n'est plus prise pour coupée. Le renouvellement est borné à une
+heure : une reprise qui ne rend jamais la main ne garde pas sa ligne pour toujours, et elle est lue
+coupée au plus quinze minutes après cette heure. Un renouvellement est une seule écriture en base :
+si le serveur s'arrête pendant l'un d'eux, le bail tombe au plus quinze minutes après le dernier
+renouvellement écrit, et la reprise est lue coupée, comme s'il s'était arrêté à un autre moment.
+
 **Une reprise coupée** (#457). Le serveur s'arrête pendant une reprise (un redémarrage, une
-panne) : elle reste prise jusqu'à la fin de son bail (quinze minutes après qu'elle a été prise).
-Au premier passage de la boucle après, ce qu'elle devient dépend de l'état de sa demande :
+panne) : elle reste prise jusqu'à la fin de son bail. Au premier passage de la boucle après, ce
+qu'elle devient dépend de l'état de sa demande :
 
 - **Rien n'a pu partir** : la demande est encore approuvée ou refusée, sans résultat enregistré.
   L'action ne part qu'une fois, et le tour seulement après l'enregistrement de son résultat. La
@@ -1404,24 +1412,51 @@ Au premier passage de la boucle après, ce qu'elle devient dépend de l'état de
 - **Tout était fait**, seule la file ne l'était pas : la reprise est finie, sans rien dire.
 - **Pour un objectif, le résultat de l'action enregistré** : la suite d'une validation n'est qu'une
   écriture en base, pas un tour. Elle est refaite : son run est remis en file avec ce résultat, et
-  l'objectif ne reste pas « en attente ».
+  l'objectif ne reste pas « en attente ». Si son run avait déjà été remis en file avant la coupure,
+  la reprise est seulement finie : rien n'est dit, et aucun tour n'est lancé à sa place (#512).
+  L'objectif se reconnaît à son run qui attend la validation, ou, une fois ce run remis en file, à
+  la marque que la reprise écrit juste avant dans sa ligne de la file (`objectifRunId`). Cette
+  marque dure autant que la ligne, jusqu'à ce que la coupure ait été lue, même si le run a fini
+  entre-temps. Une validation qu'aucun run d'objectif n'a attendue est celle d'une conversation,
+  même ouverte au nom d'un objectif, par le tour qui répond à sa question par exemple : validée,
+  sa conversation reprend ; coupée après son résultat, elle a pu agir, et c'est le cas suivant.
 - **L'action, ou le tour qui reprenait la conversation, a pu agir** : coupée pendant l'action
   validée, ou après l'enregistrement de son résultat. Rien ne dit jusqu'où elle est allée, et la
   refaire pourrait refaire l'action ou ce tour : elle n'est jamais refaite, à quelque essai qu'elle
   soit. Elle est finie, sa demande close (son résultat gardé s'il était enregistré), et le collègue
   IA le dit, dans la conversation, directe ou de groupe, et là où la personne a pu décider (Slack,
   téléphone) : **I was cut off partway through carrying on after your decision, so some of it may
-  already be done: check before you ask me again.** Dans un groupe, la ligne du collègue IA qui
-  attendait la validation dit cette phrase, au lieu de rester « en attente ». Le journal écrit
-  `approval-resume-cut-off`, et la ligne de la file garde la raison. Avec plusieurs réplicas, un
-  seul le dit.
+  already be done: check before you ask me again.** Le journal écrit `approval-resume-cut-off`, et
+  la ligne de la file garde la raison. Avec plusieurs réplicas, un seul le dit.
+  - **Dans un groupe**, la ligne du collègue IA qui attendait la validation, et l'aperçu de la
+    conversation, que tous les membres lisent, disent **I was cut off partway through carrying on
+    after the decision on my request, so some of it may already be done: check before asking me
+    again.** La décision n'était que celle de la personne à qui la demande appartient (#512).
+  - **Une routine ou un objectif** dont le run attendait la validation : son run finit en échec,
+    avec cette raison, au lieu de rester « en attente » pour toujours. La routine, ou l'objectif,
+    repart à son prochain réveil (#512).
 
-Avant, une reprise coupée était refaite à l'essai suivant, même après que le tour avait pu agir, et
-une reprise coupée à son cinquième essai restait prise pour toujours, sans que personne soit
-prévenu.
+**Le dernier recours** (#512). Une reprise coupée de nouveau après son sixième essai (le dernier
+qu'a une reprise coupée à son cinquième), ou laissée prise par une erreur de la base, n'est plus
+refaite, même si rien n'avait pu partir : un serveur qui tombe pendant une même reprise tomberait
+de nouveau, tous les quarts d'heure. Elle est finie d'abord, puis le collègue IA le dit : la phrase
+de la coupure si elle a pu agir (l'action partie, ou son résultat enregistré, y compris pour un
+objectif, dont le run finit alors en échec), sinon **I couldn't carry on after your decision: I
+was stopped every time before doing anything, so nothing was done. Ask me again if you still want
+it.** (dans un groupe : **… after the decision on my request … It can be asked again.**). Le
+journal écrit
+`approval-resume-last-resort`. De même, une reprise dont l'abandon échoue à son dernier essai
+(il prévient le collègue IA) reste prise au lieu d'être rendue : son bail passé, elle est lue
+coupée, et la personne l'apprend.
+
+Avant, une reprise coupée était refaite à l'essai suivant, même après que le tour avait pu agir ;
+coupée à son cinquième essai, puis de nouveau au sixième, ou laissée prise par une erreur, elle
+restait prise pour toujours, sans que personne soit prévenu.
 
 Une reprise finie, ou arrêtée après ses cinq essais, quitte la file sept jours plus tard (journal
-`approval-resumes-purged`). Ce qu'elle a fait, décidé ou clos reste au registre.
+`approval-resumes-purged`). Ce qu'elle a fait, décidé ou clos reste au registre. Une reprise encore
+prise n'est jamais purgée, même après un serveur arrêté plus de sept jours : elle sera lue coupée,
+et dite (#512).
 
 **Disponible.** La réponse d'une personne à une question de son collègue IA est reprise par le
 serveur, une fois : le tour repris peut avoir agi avant d'échouer, et le refaire referait ce qu'il a
@@ -1474,6 +1509,17 @@ c'est son dernier run qui attend. Si la conversation reste occupée au-delà, le
 échec : ses runs sont faits, puis le collègue IA dit **I couldn't finish this: the conversation was
 busy with another reply.** Avant, une tâche dépensait ses deux runs en dix secondes et échouait,
 sans que le modèle ait jamais été appelé.
+
+Pendant qu'elle attend, la tâche ne dérange pas l'autre tour (#512) : sa demande, écrite dans la
+conversation au premier essai, n'y est pas réécrite à chaque essai (elle redevenait la dernière
+ligne de la conversation pendant que l'autre tour répondait), et le point **Au travail** de l'autre
+tour reste allumé. Chaque essai laisse encore sa ligne d'utilisation, comme toute reprise d'une
+réponse ou d'un objectif (#308) : elle est écrite à l'admission du tour, avant le verrou.
+
+**Une tâche faite, puis relancée** (#512). Un tour accepté après que la personne a marqué la tâche
+faite la rouvre. L'heure de l'acceptation et celle du « fait » sont lues sur la même horloge, celle
+de la base : un serveur dont l'horloge avance sur la base ne fait plus lire « accepté avant » un
+tour relancé juste après.
 
 Une question close que le même tour repose à l'identique n'est pas rouverte, et rien n'est annoncé
 de nouveau à la personne : le collègue IA lit que la question est close, et qu'il ne doit pas dire

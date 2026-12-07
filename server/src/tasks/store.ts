@@ -77,6 +77,9 @@ const askIn = (input: Record<string, unknown> | null) =>
  * Listed: every task not marked done, those marked done in the last week, and any marked done
  * longer ago that something reopened since (a turn queued, or the person speaking there). Exported
  * for the attention counts, which must count exactly the tasks this list shows.
+ *
+ * Escouade (#512) : un tour accepté depuis le « fait » se lit sur l'horloge de la base des deux
+ * côtés, `created_at` et `updated_at` (voir `setResolved`), comme l'état de la tâche (state.ts).
  */
 export const listedTask = sql`(
     ${botTasks.resolvedAt} is null
@@ -85,7 +88,7 @@ export const listedTask = sql`(
       select 1 from ${workItems}
       where ${workItems.kind} = ${PROACTIVE_TASK_KIND}
         and ${workItems.payload}->>'taskId' = ${botTasks.id}
-        and ${workItems.createdAt} > ${botTasks.resolvedAt}
+        and ${workItems.createdAt} > ${botTasks.updatedAt}
     )
     or exists (
       select 1 from ${channels}
@@ -161,6 +164,12 @@ export function createTaskStore(
    * Marked done on the database's clock, the clock the work queue stamps a turn's acceptance with,
    * and never before the last line said in its conversation: a line reported a moment before the
    * person pressed done, by a server whose clock runs ahead, must not read as said after it.
+   *
+   * Escouade (#512) : DEUX HEURES, CHACUNE POUR SA COMPARAISON. `resolved_at` se compare aux lignes
+   * de la conversation, écrites à l'heure du serveur : il ne vient jamais avant la dernière. Un tour
+   * accepté se compare à `updated_at`, l'heure de la base au moment du « fait », que rien d'autre
+   * n'écrit sur la tâche : comparé à `resolved_at`, un tour accepté juste après se lisait accepté
+   * avant quand le serveur avançait sur la base, et la tâche restait « faite ».
    */
   async function setResolved(owner: string, id: string, resolved: boolean) {
     const [row] = await database

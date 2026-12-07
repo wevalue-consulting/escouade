@@ -129,6 +129,10 @@ export type WorkQueue = {
     owner: string;
     leaseMs: number;
     limit?: number;
+    /**
+     * Escouade (#512) : `Number.POSITIVE_INFINITY` pour aucune borne, quand `only` porte déjà la
+     * règle des essais (la reprise d'une validation coupée, `approvals/resume-sweep.ts`).
+     */
     maxAttempts?: number;
     /**
      * Escouade (#375) : seulement les éléments que cette condition retient, écrite sur la ligne de
@@ -317,7 +321,7 @@ export function createWorkQueue(database: Database): WorkQueue {
           from "work_items"
           where "kind" = ${kind}
             and "finished_at" is null
-            and "attempts" < ${maxAttempts}
+            ${Number.isFinite(maxAttempts) ? sql`and "attempts" < ${maxAttempts}` : sql``}
             and "run_at" <= now()
             and ("lease_until" is null or "lease_until" <= now())
             ${only ? sql`and (${only})` : sql``}

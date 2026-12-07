@@ -29,7 +29,11 @@ import {
 } from "../src/approvals/person-response-sweep";
 import { createApprovalQuestions } from "../src/approvals/questions";
 import { waitForReplyInTranscript } from "../src/approvals/reply-in-transcript";
-import { createApprovalResumeTick } from "../src/approvals/resume-sweep";
+import {
+  createApprovalResumeTick,
+  purgeSettledResumes,
+  RESUME_GAVE_UP_LINE,
+} from "../src/approvals/resume-sweep";
 import { createApprovalRoutes } from "../src/approvals/routes";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
@@ -37,6 +41,7 @@ import { currentApprovalContext } from "../src/approvals/types";
 import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import { createChannelStore } from "../src/channels/routes";
+import { createRunSources } from "../src/channels/run-source";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { createDatabase } from "../src/db/client";
 import {
@@ -49,7 +54,6 @@ import {
   channelAgents,
   channelMemberships,
   channels,
-  channelThreads,
   proactiveSettings,
   proactiveSuggestions,
   users,
@@ -344,22 +348,12 @@ const tasks = createTaskRunner({
 });
 
 /**
- * A run's conversation, by its thread and its person: a channel's own thread, as index.ts's
- * `sourceForCoordinationRun` finds it for these conversations, none of which is a group's.
+ * Escouade (#512) : la conversation d'un run, par la recherche même du serveur
+ * (`channels/run-source.ts`, celle d'`index.ts`) : le fil d'une conversation directe, la personne
+ * encore membre et le collègue IA dans la conversation, ou le fil d'un groupe. Avant, ces tests la
+ * remplaçaient par une lecture de `channel_threads` seule.
  */
-async function conversationOfRun(run: { actorId: string; threadId?: string }) {
-  const [row] = await database
-    .select({ channelId: channelThreads.channelId })
-    .from(channelThreads)
-    .where(
-      and(
-        eq(channelThreads.userId, run.actorId),
-        eq(channelThreads.threadId, run.threadId ?? ""),
-      ),
-    )
-    .limit(1);
-  return row ?? null;
-}
+const { sourceForCoordinationRun } = createRunSources(database);
 
 /** The approval resume loop, as index.ts builds it, with whatever a test adds or swaps in. */
 const resumeTick = (
@@ -383,7 +377,7 @@ const resumeTick = (
     approvalContinuationRunner: runTurn,
     channelStore,
     actorFor,
-    sourceForCoordinationRun: conversationOfRun,
+    sourceForCoordinationRun,
     notify: async () => undefined,
     ...extra,
   });
@@ -1930,20 +1924,8 @@ const answerTick = (
     // Lu seulement pour la question d'un objectif, ce que ces questions ne sont jamais.
     responsibilityStore: {} as ResponsibilityStore,
     responsibilityAnswerTurn: () => runTurn,
-    // La conversation de la question, par son fil et sa personne.
-    sourceForCoordinationRun: async (run) => {
-      const [row] = await database
-        .select({ channelId: channelThreads.channelId })
-        .from(channelThreads)
-        .where(
-          and(
-            eq(channelThreads.userId, run.actorId),
-            eq(channelThreads.threadId, run.threadId ?? ""),
-          ),
-        )
-        .limit(1);
-      return row ?? null;
-    },
+    // La conversation de la question, par la recherche du serveur (#512).
+    sourceForCoordinationRun,
     channelStore,
     actorFor,
     notify: async (_scope, input) => {
@@ -2546,5 +2528,453 @@ describe("#457 : une reprise de validation coupée par un redémarrage", () => {
       "I sent your reply.",
     );
     expect((await resumeRow(request.id)).finishedAt).not.toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Escouade (#512) : les suites de la PR 489. Une reprise coupée de nouveau après son dernier essai,
+ * ou laissée prise par une erreur, n'est plus perdue sans rien dire ; son bail tient tant qu'elle
+ * tourne, sans fin ; une tâche qui attend sa conversation occupée ne la dérange plus ; et une seule
+ * horloge décide si un tour suit le « fait » d'une tâche.
+ * ---------------------------------------------------------------------------------------------- */
+
+/** La reprise d'une demande, laissée prise et son bail passé, comme un serveur arrêté la laisse. */
+async function leaseLapsed(approvalId: string) {
+  await database
+    .update(workItems)
+    .set({ leaseUntil: sql`now() - interval '1 second'` })
+    .where(
+      and(eq(workItems.kind, "approval.resume"), eq(workItems.key, approvalId)),
+    );
+}
+
+describe("#512 : une reprise de validation n'est jamais perdue sans rien dire", () => {
+  test("coupée de nouveau après son dernier essai, avant l'action : rien n'est fait, et la personne l'apprend", async () => {
+    const { owner, task, request } = await waitingOnApproval(
+      "I sent your reply to Sam.",
+    );
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    // Coupée à son sixième essai, celui qu'a une reprise coupée à son cinquième.
+    await cutOffResume(owner, request, { attempts: 6, during: "nothing" });
+    const before = sent.length;
+    const runs = asked.length;
+    const from = toldElsewhere.length;
+
+    await resumeTelling()();
+    await resumeTelling()();
+
+    // Ni l'action ni le tour : la reprise n'est plus refaite.
+    expect(sent.length).toBe(before);
+    expect(asked.length).toBe(runs);
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: RESUME_GAVE_UP_LINE,
+      lastMessageSourceId: `approval:${request.id}:gave-up`,
+    });
+    expect(toldElsewhere.slice(from)).toEqual([
+      {
+        id: `approval:${request.id}:gave-up`,
+        text: RESUME_GAVE_UP_LINE,
+        kind: "reply",
+      },
+    ]);
+    const left = await resumeRow(request.id);
+    expect(left).toMatchObject({ claimedBy: null, attempts: 7 });
+    expect(left.finishedAt).not.toBeNull();
+    const closed = await approvalStore.get(owner.id, request.id);
+    expect(closed.status).toBe("completed");
+    expect(closed.result?.error).toContain("before anything was done");
+  });
+
+  test("coupée de nouveau après son dernier essai, pendant le tour repris : jamais refaite, et la phrase de la coupure", async () => {
+    const { owner, task, request } = await waitingOnApproval(
+      "I sent your reply to Sam.",
+    );
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    await cutOffResume(owner, request, { attempts: 6 });
+    const before = sent.length;
+    const runs = asked.length;
+    const from = toldElsewhere.length;
+
+    await resumeTelling()();
+
+    expect(sent.length).toBe(before);
+    expect(asked.length).toBe(runs);
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: RESUME_CUT_OFF,
+      lastMessageSourceId: `approval:${request.id}:cut-off`,
+    });
+    expect(toldElsewhere.slice(from)).toHaveLength(1);
+    expect((await approvalStore.get(owner.id, request.id)).result).toEqual({
+      content: "Sent.",
+    });
+  });
+
+  test("une erreur de base pendant la lecture d'une reprise coupée à son cinquième essai la laisse prise, puis la personne l'apprend", async () => {
+    const { owner, task, request } = await waitingOnApproval(
+      "I sent your reply to Sam.",
+    );
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    await cutOffResume(owner, request, { attempts: 5 });
+    const runs = asked.length;
+    const from = toldElsewhere.length;
+    // La première lecture de la demande échoue, comme une base qui ne répond plus.
+    let down = true;
+    const failingOnce = {
+      ...approvalService,
+      store: {
+        ...approvalService.store,
+        get: (ownerUserId: string, approvalId: string) => {
+          if (down) {
+            down = false;
+            return Promise.reject(new Error("The database did not answer."));
+          }
+          return approvalService.store.get(ownerUserId, approvalId);
+        },
+      },
+    };
+
+    await resumeTelling({ approvalService: failingOnce })();
+
+    // Rien de dit, et la reprise reste prise, à son sixième essai.
+    expect(toldElsewhere.slice(from)).toEqual([]);
+    const held = await resumeRow(request.id);
+    expect(held).toMatchObject({ attempts: 6, finishedAt: null });
+    expect(held.claimedBy).not.toBeNull();
+
+    // Son bail passé, elle est reprise, coupée, et dite : finie à son dernier recours.
+    await leaseLapsed(request.id);
+    await resumeTelling()();
+
+    expect(asked.length).toBe(runs);
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: RESUME_CUT_OFF,
+      lastMessageSourceId: `approval:${request.id}:cut-off`,
+    });
+    expect(toldElsewhere.slice(from)).toHaveLength(1);
+    expect((await resumeRow(request.id)).finishedAt).not.toBeNull();
+  });
+
+  test("un abandon qui échoue à son dernier essai la laisse prise, puis la personne l'apprend, l'action faite une seule fois", async () => {
+    const { owner, task, request } = await waitingOnApproval(
+      "I sent your reply to Sam.",
+    );
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    // À son dernier essai : la prochaine prise est la cinquième.
+    await database
+      .update(workItems)
+      .set({ attempts: 4 })
+      .where(
+        and(
+          eq(workItems.kind, "approval.resume"),
+          eq(workItems.key, request.id),
+        ),
+      );
+    const before = sent.length;
+    const from = toldElsewhere.length;
+    // Le tour repris échoue, et l'abandon, qui reprend la conversation pour le dire, aussi.
+    const down: Parameters<
+      typeof createApprovalResumeTick
+    >[0]["approvalContinuationRunner"] = async () => {
+      throw new Error("The model provider is unavailable (503).");
+    };
+
+    await resumeTelling({ approvalContinuationRunner: down })();
+
+    expect(sent.length).toBe(before + 1);
+    expect(toldElsewhere.slice(from)).toEqual([]);
+    const held = await resumeRow(request.id);
+    expect(held).toMatchObject({ attempts: 5, finishedAt: null });
+    expect(held.claimedBy).not.toBeNull();
+
+    await leaseLapsed(request.id);
+    await resumeTelling()();
+
+    // Son résultat enregistré, le tour a pu partir : jamais refaite, l'action faite une fois.
+    expect(sent.length).toBe(before + 1);
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: RESUME_CUT_OFF,
+      lastMessageSourceId: `approval:${request.id}:cut-off`,
+    });
+    expect(toldElsewhere.slice(from)).toHaveLength(1);
+    expect((await resumeRow(request.id)).finishedAt).not.toBeNull();
+  });
+
+  test("la purge ne retire pas une reprise encore prise, même après sept jours", async () => {
+    const { owner, request } = await waitingOnApproval(
+      "I sent your reply to Sam.",
+    );
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    await cutOffResume(owner, request, { attempts: 6 });
+    await database
+      .update(workItems)
+      .set({ updatedAt: sql`now() - interval '8 days'` })
+      .where(
+        and(
+          eq(workItems.kind, "approval.resume"),
+          eq(workItems.key, request.id),
+        ),
+      );
+
+    await purgeSettledResumes(queue);
+
+    expect((await resumeRow(request.id)).finishedAt).toBeNull();
+  });
+});
+
+describe("#512 : le bail d'une reprise tient tant qu'elle tourne, borné", () => {
+  /**
+   * Une action validée plus longue que le bail de la reprise. Lente une fois partie seulement : la
+   * revérification qui la précède s'arrête à la porte, avant l'envoi (`validateReentry`).
+   */
+  const slowSend =
+    (ms: number) =>
+    async (action: { args: unknown; actorId: string; botId: string }) => {
+      const sentNow = await sendMessage(
+        action.args,
+        action.actorId,
+        action.botId,
+      );
+      await Bun.sleep(ms);
+      return sentNow;
+    };
+
+  /**
+   * La reprise de cette demande, due avant tout ce que d'autres tests ont laissé dans la même base :
+   * chaque passage prend la plus ancienne d'abord, et l'autre réplique doit tomber sur elle.
+   */
+  async function dueFirst(approvalId: string) {
+    await database
+      .update(workItems)
+      .set({ runAt: new Date("1980-01-01T00:00:00Z") })
+      .where(
+        and(
+          eq(workItems.kind, "approval.resume"),
+          eq(workItems.key, approvalId),
+        ),
+      );
+  }
+
+  /**
+   * Une autre réplique, qui passe pendant que la première fait l'action, jusqu'à sa fin. Elle ne
+   * passe qu'une fois la reprise prise par la première.
+   */
+  async function anotherReplicaWhile(
+    approvalId: string,
+    running: Promise<unknown>,
+  ) {
+    let done = false;
+    void running.finally(() => {
+      done = true;
+    });
+    while (!done && (await resumeRow(approvalId)).claimedBy === null)
+      await Bun.sleep(10);
+    const other = resumeTelling({
+      approvalOwner: `${prefix}-autre-replica-${randomUUID()}`,
+      resumeLeaseMs: 300,
+    });
+    while (!done) {
+      await other();
+      await Bun.sleep(50);
+    }
+    await running;
+  }
+
+  test("une action plus longue que le bail n'est pas prise pour coupée", async () => {
+    const { owner, task, request } = await waitingOnApproval(
+      "I sent your reply to Sam.",
+    );
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    await dueFirst(request.id);
+    const before = sent.length;
+    const from = toldElsewhere.length;
+
+    await anotherReplicaWhile(
+      request.id,
+      resumeTelling({
+        executeApprovedAction: slowSend(1_200),
+        resumeLeaseMs: 300,
+      })(),
+    );
+
+    expect(sent.length).toBe(before + 1);
+    expect(toldElsewhere.slice(from).map((told) => told.id)).not.toContain(
+      `approval:${request.id}:cut-off`,
+    );
+    expect((await conversation(task.channelId))?.lastMessage).toBe(
+      "I sent your reply to Sam.",
+    );
+    const left = await resumeRow(request.id);
+    expect(left.finishedAt).not.toBeNull();
+    expect(left.lastError).toBeNull();
+  });
+
+  test("passé sa borne, le bail n'est plus renouvelé : la reprise est lue coupée, jamais refaite", async () => {
+    const { owner, task, request } = await waitingOnApproval(
+      "I sent your reply to Sam.",
+    );
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    await dueFirst(request.id);
+    const before = sent.length;
+    const runs = asked.length;
+    const from = toldElsewhere.length;
+
+    await anotherReplicaWhile(
+      request.id,
+      resumeTelling({
+        executeApprovedAction: slowSend(2_000),
+        resumeLeaseMs: 300,
+        resumeRenewalMaxMs: 400,
+      })(),
+    );
+
+    // L'action, partie, n'est faite qu'une fois ; l'autre réplique la lit coupée, sans tour.
+    expect(sent.length).toBe(before + 1);
+    expect(asked.length).toBe(runs);
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: RESUME_CUT_OFF,
+      lastMessageSourceId: `approval:${request.id}:cut-off`,
+    });
+    expect(
+      toldElsewhere
+        .slice(from)
+        .filter((told) => told.id === `approval:${request.id}:cut-off`),
+    ).toHaveLength(1);
+  });
+});
+
+describe("#512 : une tâche qui attend sa conversation occupée ne la dérange pas", () => {
+  test("sa demande n'est pas réécrite à chaque essai, et le point « au travail » de l'autre tour reste allumé", async () => {
+    const { owner, botId, item } = await seed();
+    const calls: string[] = [];
+    const spied = createTaskRunner({
+      database,
+      store: taskStore,
+      channels: channelStore,
+      actorFor,
+      queue,
+      owner: `${prefix}-espion`,
+      scopeFor,
+      runTask: createTaskTurn({
+        channels: {
+          recordActivity: (actor, channelId, activity, source) => {
+            calls.push(
+              `${activity.agentId === null ? "demande" : "ligne"} : ${activity.text}`,
+            );
+            return channelStore.recordActivity(
+              actor,
+              channelId,
+              activity,
+              source,
+            );
+          },
+          signalBusy: (threadId, busy) => {
+            calls.push(`au travail : ${busy}`);
+            return channelStore.signalBusy(threadId, busy);
+          },
+        },
+        actorFor,
+        runTurn,
+      }),
+      retryMs: 0,
+      busyRetry: { firstMs: 10 * 60_000, maxMs: 10 * 60_000, tries: 1 },
+    });
+    everyThreadBusy = true;
+    try {
+      const resolved = await proactive.resolveSuggestion(
+        owner.id,
+        item.id,
+        "started",
+      );
+      const task = await spied.startFromItem({
+        ownerUserId: owner.id,
+        item: resolved,
+      });
+      await spied.idle();
+
+      // Le premier essai écrit la demande, puis le verrou est refusé : le point reste à l'autre tour.
+      expect(calls).toEqual([
+        expect.stringMatching(/^demande : /),
+        "au travail : true",
+      ]);
+      // L'autre tour répond pendant l'attente.
+      await channelStore.recordActivity(
+        await actorFor(owner.id),
+        task.channelId,
+        { text: "The other reply.", agentId: botId, at: new Date() },
+        { id: `${prefix}-autre-tour-${randomUUID()}` },
+      );
+      calls.length = 0;
+
+      await dueNow(task.id);
+      await spied.sweep().catch(() => undefined);
+      await spied.idle();
+
+      // Ni la demande réécrite, ni le point éteint : seul l'échec, au bout des essais, est dit.
+      expect(calls.filter((call) => call.startsWith("demande"))).toEqual([]);
+      expect(calls).not.toContain("au travail : false");
+      expect(calls).toContain(
+        "ligne : I couldn't finish this: the conversation was busy with another reply.",
+      );
+    } finally {
+      everyThreadBusy = false;
+    }
+  });
+});
+
+describe("#512 : une seule horloge dit si un tour suit le « fait » d'une tâche", () => {
+  test("un serveur en avance sur la base : un tour accepté juste après le « fait » rouvre quand même la tâche", async () => {
+    const { owner, item } = await seed();
+    script = providerDown;
+    const task = await start(owner, item.id);
+    await tasks.idle();
+    expect((await taskStore.get(owner.id, task.id)).status).toBe("failed");
+    // Sa dernière ligne, écrite par un serveur dont l'horloge a cinq secondes d'avance sur la base.
+    await database
+      .update(channels)
+      .set({ lastMessageAt: sql`now() + interval '5 seconds'` })
+      .where(eq(channels.id, task.channelId));
+
+    const done = await (
+      await call(owner.id, `/${task.id}/resolve`, "POST")
+    ).json();
+    expect(done.task.status).toBe("resolved");
+
+    // Relancée tout de suite : son tour est accepté après le « fait », à l'heure de la base.
+    script = (input) => reply(input, "The reply to Sam is drafted.");
+    await tasks.again(owner.id, task.id);
+    await tasks.idle();
+    expect(await taskStore.get(owner.id, task.id)).toMatchObject({
+      status: "ready_for_review",
+      resolvedAt: null,
+    });
+  });
+
+  test("faite il y a plus d'une semaine, puis un tour accepté : la liste la montre, par l'heure de la base", async () => {
+    const { owner, item } = await seed();
+    script = (input) => reply(input, "The reply to Sam is drafted.");
+    const task = await start(owner, item.id);
+    await tasks.idle();
+    // Faite il y a huit jours, son « fait » poussé de dix secondes par une ligne d'un serveur en
+    // avance, et un tour accepté cinq secondes après, à l'heure de la base.
+    await database
+      .update(botTasks)
+      .set({
+        resolvedAt: sql`now() - interval '8 days' + interval '10 seconds'`,
+        updatedAt: sql`now() - interval '8 days'`,
+      })
+      .where(eq(botTasks.id, task.id));
+    await database
+      .update(workItems)
+      .set({ createdAt: sql`now() - interval '8 days' + interval '5 seconds'` })
+      .where(
+        and(
+          eq(workItems.kind, PROACTIVE_TASK_KIND),
+          sql`${workItems.payload}->>'taskId' = ${task.id}`,
+        ),
+      );
+
+    expect((await taskStore.list(owner.id)).map((row) => row.id)).toContain(
+      task.id,
+    );
   });
 });

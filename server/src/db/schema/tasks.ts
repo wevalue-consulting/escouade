@@ -52,6 +52,11 @@ export const botTasks = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /*
+     * Escouade (#512) : écrit par le seul « fait » (`setResolved`, tasks/store.ts), à l'heure de la
+     * base. L'état et la liste des tâches y comparent l'acceptation d'un tour (tasks/state.ts) : une
+     * autre écriture de la tâche qui le toucherait déplacerait le « fait ».
+     */
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
