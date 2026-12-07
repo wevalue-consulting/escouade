@@ -38,3 +38,28 @@ export function untilLastRequest<Message extends { role: string }>(
     ? messages
     : messages.slice(0, index + 1);
 }
+
+/**
+ * Escouade (#527) : le collègue IA a-t-il déjà agi depuis la dernière demande ? Un appel d'outil, ou
+ * son résultat, la suit dans le fil : une page ouverte dans le navigateur, une écriture dans une
+ * application, une commande sur l'ordinateur.
+ *
+ * « Réessayer » coupe le fil après la demande, en base comme à l'écran (`regenerateCut`). Après une
+ * action, le collègue IA repartirait sans trace de ce qu'il a fait, et pourrait la refaire en
+ * silence : une écriture déjà autorisée, un formulaire déjà envoyé. Le bouton n'est donc pas proposé.
+ *
+ * Un appel sans résultat compte aussi : l'action a pu partir sans que son résultat arrive jusqu'ici.
+ */
+export function actedSinceLastRequest(
+  messages: readonly { role: string; toolCalls?: readonly unknown[] }[],
+): boolean {
+  const index = lastRequestIndex(messages);
+  if (index === -1) return false;
+  return messages
+    .slice(index + 1)
+    .some(
+      (message) =>
+        message.role === "tool" ||
+        (Array.isArray(message.toolCalls) && message.toolCalls.length > 0),
+    );
+}

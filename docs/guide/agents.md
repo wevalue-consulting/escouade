@@ -132,6 +132,12 @@ deux fois dans la conversation. Une réponse à moitié écrite est remplacée p
 bouton se prend au clavier ; après le clic, le curseur revient dans la zone de saisie. Il reste
 là si la nouvelle tentative échoue aussi.
 
+**Réessayer n'est pas proposé quand le collègue IA a déjà agi** pendant ce tour : une page ouverte
+dans le navigateur, une écriture dans une application, une commande sur son ordinateur. La relance
+repartirait de votre demande sans trace de ce qu'il a fait, et pourrait le refaire, par exemple
+écrire deux fois la même ligne. La raison reste seule : écrivez-lui la suite, il la reprend avec ce
+qu'il a déjà fait sous les yeux.
+
 Réessayer ne sert à rien tant que la cause demeure : une clé refusée, un modèle indisponible, une
 conversation trop longue. La phrase dit alors quoi faire d'abord, par exemple choisir un autre
 modèle, puis réessayer. Si vous changez de modèle avant de réessayer, la nouvelle tentative part
@@ -144,16 +150,19 @@ pouvez les modifier et les renvoyer comme un nouveau message.
 
 **Disponible.** Quand votre ordinateur n'a plus de réseau, un bandeau le dit au-dessus de la zone de
 saisie de la conversation : « Vous êtes hors ligne. Vos messages partiront au retour du réseau, si
-cette page reste ouverte. » Un lecteur d'écran l'annonce sans couper ce qu'il lit (#527).
+vous restez dans cette conversation. » Un lecteur d'écran l'annonce sans couper ce qu'il lit (#527).
 
 Un message écrit hors ligne n'est pas envoyé : il attend dans la conversation, pâli, marqué « En
 attente du réseau », et vous pouvez le retirer. Il part de lui-même au retour du réseau. Sur l'écran
 d'une nouvelle conversation, la conversation n'est créée qu'au retour du réseau, et votre premier
-message part avec elle. Dans les deux cas, fermer ou recharger la page avant le retour du réseau
-perd le message.
+message part avec elle. Dans les deux cas, ouvrir une autre conversation, fermer ou recharger la
+page avant le retour du réseau perd le message. Plusieurs messages écrits hors ligne partent ensemble,
+en un seul message, dans l'ordre où vous les avez écrits.
 
 Si le réseau tombe pendant qu'un collègue IA répond, la conversation le dit sous votre message, et
-**Réessayer** relance la demande une fois le réseau revenu.
+**Réessayer** relance la demande une fois le réseau revenu, sauf s'il avait déjà agi (voir plus
+haut). La réponse a pu continuer sur le serveur pendant la coupure : rechargez d'abord la page pour
+la voir, car Réessayer la remplacerait.
 
 ### Au chargement
 
