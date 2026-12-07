@@ -161,14 +161,14 @@ export type AppAccess = {
   /** Why nobody can use the app, when `state` is `disabled`; null otherwise. See {@link Unavailable}. */
   unavailable: Unavailable | null;
   /**
-   * Whose own account a personal app's calls go out on for this person: theirs, or — on somebody
-   * else's published Team Bot whose owner connected the app — the owner's, which only the owner can
-   * reconnect. Null where the app is not used under a person's own account.
+   * Whose own account a personal app's calls go out on for this person: always theirs (`you`). Null
+   * where the app is not used under a person's own account.
    *
-   * THE SAME ANSWER `credentialActorFor` GIVES A CALL, read without its side effects: the owner's
-   * account wherever the owner has one, and otherwise the person's own.
+   * THE SAME ANSWER `credentialActorFor` GIVES A CALL, read without its side effects: the person's
+   * own account, on somebody else's published Team Bot too. Escouade (#601) : upstream also said
+   * `owner` there, for a call that went out on the owner's account; no call does any more.
    */
-  accountHolder: "you" | "owner" | null;
+  accountHolder: "you" | null;
   /**
    * Whether the first call on the person's own account through somebody else's Team Bot will stop
    * to ask them to allow it, because they have given that Bot no standing consent. The state is

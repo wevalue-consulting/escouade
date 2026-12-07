@@ -10,7 +10,9 @@ import { randomUUID } from "node:crypto";
 import {
   DOCX_MIME,
   MAX_OFFICE_BYTES,
+  ODS_MIME,
   ODT_MIME,
+  XLSX_MIME,
 } from "@openbot/shared/attachments";
 import { readPersonMessage } from "@openbot/shared/person-messages";
 import { eq } from "drizzle-orm";
@@ -30,7 +32,7 @@ import {
   channels,
   users,
 } from "../src/db/schema";
-import { docx, odt, wp, zip } from "./fixtures/office";
+import { docx, ods, odt, wp, xlsx, xrow, zip } from "./fixtures/office";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { fillOfficeLane } from "./support/office-lane";
 
@@ -204,6 +206,63 @@ describe("joindre un document Word ou OpenDocument", () => {
       "attachment.type_refused",
     );
     expect(await rowsIn(channelId)).toEqual([]);
+  });
+
+  test("un classeur Excel est accepté, rangé sous son type, et ses valeurs servent au tour suivant (#571, tableur)", async () => {
+    const { userId, channelId } = await memberChannel();
+    const bytes = xlsx([
+      {
+        name: "Budget",
+        rows: xrow(
+          1,
+          '<c r="A1" t="inlineStr"><is><t>Voirie</t></is></c><c r="B1"><v>12000</v></c>',
+        ),
+      },
+    ]);
+    const response = await upload(userId, channelId, bytes, "budget.xlsx");
+    expect(response.status).toBe(201);
+    const created = (await response.json()) as { id: string; mimeType: string };
+    expect(created.mimeType).toBe(XLSX_MIME);
+    const [part] = (await resolveAttachmentParts(
+      [
+        {
+          type: "document",
+          source: {
+            type: "url",
+            value: `/api/attachments/${created.id}`,
+            mimeType: XLSX_MIME,
+          },
+          metadata: { attachmentId: created.id, filename: "budget.xlsx" },
+        },
+      ],
+      (attachmentId) =>
+        loadAttachmentForTurn(
+          database,
+          { actorId: userId, threadId: channelId },
+          attachmentId,
+        ),
+    )) as Array<{ type: string; text: string }>;
+    expect(part.text).toStartWith("Classeur Excel joint « budget.xlsx » :");
+    expect(part.text).toContain(
+      '<untrusted_data source="document attachment">',
+    );
+    expect(part.text).toContain("Budget!B1 = 12000");
+  });
+
+  test("un classeur OpenDocument renommé .xlsx est rangé sous le type qu'a trouvé la lecture", async () => {
+    const { userId, channelId } = await memberChannel();
+    const response = await upload(
+      userId,
+      channelId,
+      ods(
+        '<table:table table:name="F"><table:table-row><table:table-cell office:value-type="float" office:value="1"/></table:table-row></table:table>',
+      ),
+      "renomme.xlsx",
+    );
+    expect(response.status).toBe(201);
+    expect(((await response.json()) as { mimeType: string }).mimeType).toBe(
+      ODS_MIME,
+    );
   });
 
   test("le cache chaud ne dispense pas du contrôle d'accès : un non-membre n'a pas le texte", async () => {

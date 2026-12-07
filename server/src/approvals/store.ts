@@ -942,6 +942,8 @@ function createPolicyStore(
           ...targetSubject(input.target),
           outcome: input.outcome,
           ...(input.call ? { call: input.call } : {}),
+          // Escouade (#587) : la raison du relecteur reste, la personne seule lit ce texte.
+          ...(input.ownerOnly ? { ownerOnly: true } : {}),
         },
       });
     },

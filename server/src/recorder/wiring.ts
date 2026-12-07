@@ -147,6 +147,7 @@ export function createRecorderExtension(deps: {
           roles: deps.roleRepository,
           isRevoked: (email) => deps.peopleStore.isRevoked(email),
           allowedEmailDomains: config.auth?.allowedEmailDomains ?? [],
+          allowedEmails: config.auth?.allowedEmails ?? [],
         };
 
   const userRow = async (userId: string) =>

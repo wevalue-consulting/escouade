@@ -820,23 +820,23 @@ describe("les documents qu'on ne lit pas", () => {
     );
   });
 
-  test("une archive qui n'est pas un document de traitement de texte : un ZIP, un tableur, un ODF d'un autre type", async () => {
+  test("une archive qui n'est ni un document ni un classeur : un ZIP, une présentation, un ODF d'un autre type", async () => {
     expect(
       refusal(await extractOfficeText(zip([{ name: "a.txt", data: "b" }]))),
     ).toBe("not-office");
     const sheet = zip([
       {
         name: "[Content_Types].xml",
-        data: '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>',
+        data: '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>',
       },
-      { name: "xl/workbook.xml", data: "<workbook/>" },
+      { name: "ppt/presentation.xml", data: "<presentation/>" },
     ]);
     expect(refusal(await extractOfficeText(sheet))).toBe("not-office");
     expect(
       refusal(
         await extractOfficeText(
           odt("<text:p>x</text:p>", {
-            mimetype: "application/vnd.oasis.opendocument.spreadsheet",
+            mimetype: "application/vnd.oasis.opendocument.presentation",
           }),
         ),
       ),
@@ -1011,6 +1011,8 @@ describe("les plafonds", () => {
       "truncated",
       "refusal",
       "shape",
+      "sheet",
+      "sheetIndex",
     ]) {
       const read = await extract(
         new TextEncoder().encode(`PK\u0003\u0004lie:${lie}`),

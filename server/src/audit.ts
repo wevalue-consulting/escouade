@@ -28,6 +28,7 @@ import {
   ruleCondition,
   toolCondition,
 } from "./audit-filters";
+import { withoutPrivateShareText } from "./audit-partage-prive";
 import type { Database } from "./db/client";
 import { auditEvents } from "./db/schema";
 import { parsePageLimit } from "./paging";
@@ -150,6 +151,15 @@ export const auditEventTypes = [
    * and the client's own), `limit`, `provider`.
    */
   "agent.tool_limit_refused",
+  /*
+   * Escouade (#603) : un tour sans navigateur arrêté, par une personne (son Stop) ou par son délai,
+   * et que personne ne relance : une tâche, une reprise après validation, la réponse à une question
+   * ou une routine. Cible `agent` (le collègue IA), sur la personne du tour ; sans initiateur pour
+   * le Stop d'une personne, le déploiement pour le délai. `payload` : `bot`, `stoppedBy` (`person`
+   * ou `deadline`), `work` (`task`, `approval_resume`, `question_response`, `routine`), `thread`,
+   * et `ref`, l'identifiant du travail. Rien de ce que le tour disait ou faisait.
+   */
+  "agent.turn_stopped",
   /*
    * Which of a Bot's tools were put in front of the model for one run, and why those.
    *
@@ -1503,11 +1513,15 @@ export function createAuditReader(database: Database): AuditReader {
       const last = page.at(-1);
 
       return {
-        events: page.map(({ cursorCreatedAt: _cursorOnly, ...event }) => ({
-          ...event,
-          createdAt: event.createdAt.toISOString(),
-          payload: event.payload as Record<string, unknown>,
-        })),
+        // Escouade (#587) : le texte d'un partage privé que la règle de #560 ne garde pas, retiré.
+        events: await withoutPrivateShareText(
+          database,
+          page.map(({ cursorCreatedAt: _cursorOnly, ...event }) => ({
+            ...event,
+            createdAt: event.createdAt.toISOString(),
+            payload: event.payload as Record<string, unknown>,
+          })),
+        ),
         nextCursor:
           hasNextPage && last
             ? encodeCursor({

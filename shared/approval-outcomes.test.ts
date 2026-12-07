@@ -108,6 +108,8 @@ test("every step that did not run says what happened, then the same two ways on"
   const notRun = [
     NO_ANSWER_CAME,
     outcomes.NOT_RUN_WHILE_WAITING,
+    // Escouade (#603) : une étape du pas que l'arrêt du tour lui-même a trouvée pas encore lancée.
+    outcomes.NOT_RUN_AFTER_TURN_STOPPED,
     WITHDRAWN_APPROVALS_OFF,
     WITHDRAWN_RULE_ALLOWS,
   ];
@@ -120,6 +122,27 @@ test("every step that did not run says what happened, then the same two ways on"
     ).toBe(true);
     // A person reads only what happened, never the Bot's next step.
     expect(outcomeForPerson(sentence ?? "")).not.toContain("Run it again");
+  }
+});
+
+test("Escouade (#603) : une étape qu'une personne a arrêtée le dit, et le modèle ne la refait que si elle la redemande", () => {
+  const { NOT_RUN_AFTER_STOP, NOT_RUN_AFTER_TURN_STOPPED } = outcomes;
+  // Le modèle lit qui a arrêté, et qu'il ne refait l'étape que si la personne la redemande.
+  expect(NOT_RUN_AFTER_STOP.startsWith("Not run: ")).toBe(true);
+  expect(NOT_RUN_AFTER_STOP).toContain("the person stopped the turn");
+  expect(NOT_RUN_AFTER_STOP).toContain("only if they ask for it again");
+  // Pas la voix commune, qui l'invitait à refaire l'étape au tour suivant.
+  expect(NOT_RUN_AFTER_STOP).not.toContain("Run it again if you still need it");
+  // Le tour arrêté par lui-même (son délai, une pause) n'en accuse pas la personne.
+  expect(NOT_RUN_AFTER_TURN_STOPPED).not.toContain("person");
+  // La personne lit la même chose dans les deux cas, dans sa langue.
+  for (const sentence of [NOT_RUN_AFTER_STOP, NOT_RUN_AFTER_TURN_STOPPED]) {
+    expect(outcomeForPerson(sentence)).toBe(
+      "Not done. The turn was stopped before this step.",
+    );
+    expect(outcomeForPerson(sentence, "fr")).toBe(
+      "Non fait. Le tour a été arrêté avant cette étape.",
+    );
   }
 });
 

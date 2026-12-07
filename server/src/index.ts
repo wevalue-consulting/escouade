@@ -1907,8 +1907,10 @@ const loadToolsForActor =
       botId,
       actorId,
       initiator,
-      // A Team Bot reaches its owner's accounts, and a teammate's own only with their consent.
+      // Le compte de la personne qui demande, jamais celui du propriétaire (#601) ; sur le collègue IA
+      // d'équipe d'un autre, avec son accord, dépensé quand l'appel part.
       credentialActorFor: teamBots.credentialActorFor(actorId, botId),
+      spendOneTimeConsent: teamBots.spendOneTimeConsent(actorId, botId),
     })),
   ];
 
@@ -2163,6 +2165,8 @@ const routineAgentRunner: RunnerLike = serverRunnerView(durableRunner);
 const routineRunner = createRoutineRunner({
   routineStore,
   channelStore,
+  // Escouade (#603) : la ligne d'une routine dont le tour a été arrêté.
+  auditStore: bootAuditStore,
   runTurn: createTurnRunner({
     prepareRunInput: prepareProductRunInput,
     onKnownStop: productTelemetry.stopKnown,
@@ -2463,6 +2467,8 @@ const executeApprovedAction = createApprovedActionExecutor({
   callTool: (input) => pluginStore.callTool(input),
   credentialActorFor: (actorId, botId, ref) =>
     teamBots.credentialActorFor(actorId, botId)(ref),
+  spendOneTimeConsent: (actorId, botId, ref) =>
+    teamBots.spendOneTimeConsent(actorId, botId)(ref),
   coordinationCall: (input) => coordination.call(input),
   readRun: (value) => readApprovedRunAssertion(value, config.keyEncryptionKey),
   answer: vendorAnswer,
@@ -2699,6 +2705,8 @@ const taskRunner = createTaskRunner({
     channels: channelStore,
     actorFor,
     runTurn: approvalContinuationRunner,
+    // Escouade (#603) : la ligne d'une tâche dont le tour a été arrêté.
+    auditStore: bootAuditStore,
   }),
 });
 // The backstop for a task's turn a crash or a restart left behind; Start runs one at once.
@@ -2890,6 +2898,8 @@ const personResponseSweep = repeatAfterEach(
     actorFor,
     // Assigned further down, once delivery is wired.
     notify: (scope, input) => deliveryNotifications(scope, input),
+    // Escouade (#603) : la ligne d'une réponse dont le tour repris a été arrêté.
+    auditStore: bootAuditStore,
   }),
   2_000,
 );

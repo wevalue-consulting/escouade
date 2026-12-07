@@ -1290,6 +1290,8 @@ const DECISIONS: Record<string, string> = {
     "Trop d'outils pour son modèle",
     "Too many tools for its model",
   ),
+  // Escouade (#603) : ni refusé ni en échec. Le tour a été arrêté, et personne ne le relance.
+  "agent.turn_stopped": t("Arrêté avant la fin", "Stopped before it finished"),
   "computer.policy_loaded": t("Règles au démarrage", "Boundary at start-up"),
   "computer.policy_changed": t(
     "Règles d'action enregistrées",

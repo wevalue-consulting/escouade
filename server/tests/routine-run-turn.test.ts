@@ -821,10 +821,13 @@ describe("the lock is released on every exit path", () => {
     ]);
   });
 
-  test("when the deadline fires", async () => {
+  test("when the deadline fires: once the stopped run has really closed (#603)", async () => {
+    let close: () => void = () => {};
     const { run, calls, agent } = harness({
-      // Never finishes and never notices the abort: the backstop is what settles this.
-      drive: () => undefined,
+      // Does not notice the abort: the backstop is what settles the turn.
+      drive: ({ observer }) => {
+        close = () => observer.complete();
+      },
       turnTimeoutMs: 5,
       abortGraceMs: 5,
     });
@@ -832,6 +835,11 @@ describe("the lock is released on every exit path", () => {
     await expect(run()).rejects.toThrow("could not be stopped");
 
     expect(agent.aborts).toBe(1);
+    // The run is still open (a tool of the turn finishing, say): the lock is not given back yet.
+    await wait(20);
+    expect(calls.cleaned).toEqual([]);
+    close();
+    await wait(0);
     expect(calls.cleaned).toEqual([
       { threadId: THREAD_ID, runId: calls.acquired[0]?.runId ?? "" },
     ]);
@@ -1167,16 +1175,20 @@ describe("a turn's admission", () => {
     expect(builtFor).toEqual([]);
   });
 
-  test("aborting the signal it handed back stops a running turn and gives the lock back", async () => {
+  test("aborting the signal it handed back stops a running turn and gives the lock back once the run has closed (#603)", async () => {
     const paused = new AbortController();
     let started: () => void = () => {};
     const running = new Promise<void>((resolve) => {
       started = resolve;
     });
+    let close: () => void = () => {};
     const { run, calls } = harness({
       admission: async () => paused.signal,
-      // A run that never finishes on its own, so only the abort can end it.
-      drive: () => started(),
+      // A run that does not end when the turn is cancelled: its last tool is still finishing.
+      drive: ({ observer }) => {
+        close = () => observer.complete();
+        started();
+      },
     });
 
     const turn = run();
@@ -1185,6 +1197,9 @@ describe("a turn's admission", () => {
 
     await expect(turn).rejects.toThrow("The headless turn was cancelled.");
     expect(calls.stops).toHaveLength(1);
+    expect(calls.cleaned).toHaveLength(0);
+    close();
+    await wait(0);
     expect(calls.cleaned).toHaveLength(1);
   });
 });

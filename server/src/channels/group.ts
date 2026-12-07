@@ -884,10 +884,14 @@ export function createGroupConversations(deps: {
            * privé. Sinon d'autres personnes l'ont lue, ou le doute demeure : le registre, lu par les
            * administrateurs, n'en garde que la longueur, comme pour un relais hors d'un groupe
            * (`agents/handoff.ts`).
+           *
+           * Escouade (#587) : gardée, la ligne le dit (`ownerOnly`). Une ligne d'un groupe ne se
+           * relit pas après coup, car qui était dans le groupe ce jour-là ne se retrouve pas : à la
+           * lecture, une réponse relayée sans cette marque est retirée (`audit-partage-prive.ts`).
            */
           ...(botOfTheSamePerson(peer, turn.ownerUserId) &&
           (await aloneInGroup())
-            ? { task: reply.slice(0, 500) }
+            ? { task: reply.slice(0, 500), ownerOnly: true }
             : { characters: reply.length }),
           group: turn.channelId,
         },

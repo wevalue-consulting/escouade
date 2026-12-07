@@ -9,11 +9,14 @@
  * PRIVATE CHATS. A teammate's conversation is an ordinary channel of their own, and channels are
  * membership-scoped, so the owner cannot read it and it cannot read theirs. Nothing here changes that.
  *
- * WHOSE ACCOUNTS. A Team Bot reaches a connected app as its OWNER when the owner has connected it,
- * the same for everyone — for an app an ADMINISTRATOR gave it. An app the owner gave it themselves
- * (`plugin_grants.granted_as = owner`) always runs on the asking teammate's own account. A teammate's OWN account on a server the owner has not connected is used
- * only with their consent: Allow once, Always allow for this Bot, or Skip. Everything else about the
- * call (grant, policy, approvals, audit) is still decided as the teammate who is asking.
+ * WHOSE ACCOUNTS. Escouade (#601) : jamais le compte d'un autre. A Team Bot reaches a connected app on
+ * the account of the person asking, never on its owner's — whoever gave it the app, administrator or
+ * owner, and whatever the app: a catalogue entry, a server added by address, a brokered app. A
+ * teammate's own account is used only with their consent: Allow once, Always allow for this Bot, or
+ * Skip. Everything else about the call (grant, policy, approvals, audit) is still decided as the
+ * teammate who is asking. Upstream, an administrator's grant put the call on the owner's account
+ * wherever the owner had connected the app: anybody who could reach the Bot then read the owner's
+ * Google Drive (spec 17, question 8).
  */
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { capabilityRefusal } from "../admin/capabilities";
@@ -22,7 +25,6 @@ import type { AgentActor } from "../agents/profile-types";
 import type { Database } from "../db/client";
 import { agents, users } from "../db/schema/core";
 import { agentProfiles } from "../db/schema/coworker";
-import { pluginGrants } from "../db/schema/plugins";
 import {
   teamBotAssignments,
   teamBotAudience,
@@ -30,7 +32,6 @@ import {
   teamBotConsents,
   teamBotPublications,
 } from "../db/schema/team-bots";
-import { catalogueEntry } from "../plugins/catalogue";
 import { PluginRefusedError } from "../plugins/store";
 import {
   assignedCondition,
@@ -146,95 +147,136 @@ export function createTeamBots(options: {
     return row;
   }
 
+  /**
+   * What a call to `ref` through `botId` needs from the person asking, and what they gave.
+   *
+   * `free` where nothing is asked: a Bot that is not somebody else's published Team Bot, or a server
+   * the asker has no personal account on. Otherwise the asker's own account is used, and only with
+   * their consent: `standing` (Always allow, for this Bot or every Bot), `once` (Allow once, not yet
+   * spent), or `missing`.
+   */
+  async function consentFor(
+    actorId: string,
+    botId: string,
+    ref: string,
+  ): Promise<
+    | { needed: false }
+    | { needed: true; serverId: string; given: "standing" | "once" | "missing" }
+  > {
+    const owner = (await publication(botId))?.ownerUserId;
+    if (!owner || owner === actorId) return { needed: false };
+    const serverId = ref.split("/")[0] ?? "";
+    if (!(await connectedServers(actorId)).has(serverId))
+      return { needed: false };
+    const [consent] = await database
+      .select({ decision: teamBotConsents.decision })
+      .from(teamBotConsents)
+      .where(
+        and(
+          eq(teamBotConsents.userId, actorId),
+          eq(teamBotConsents.agentId, botId),
+          eq(teamBotConsents.serverId, serverId),
+        ),
+      )
+      .limit(1);
+    if (consent?.decision === "always")
+      return { needed: true, serverId, given: "standing" };
+    const [everyBot] = await database
+      .select({ serverId: teamBotConsentDefaults.serverId })
+      .from(teamBotConsentDefaults)
+      .where(
+        and(
+          eq(teamBotConsentDefaults.userId, actorId),
+          eq(teamBotConsentDefaults.serverId, serverId),
+        ),
+      )
+      .limit(1);
+    if (everyBot) return { needed: true, serverId, given: "standing" };
+    return {
+      needed: true,
+      serverId,
+      given: consent?.decision === "once" ? "once" : "missing",
+    };
+  }
+
+  /** The consent card's refusal, raised for a listening group turn too. Nothing is sent. */
+  function consentRefusal(actorId: string, botId: string, serverId: string) {
+    const message = `This Team Bot wants to use your own ${serverId} account. Choose Allow once, Always allow, or Skip, then ask again.`;
+    listening.get(`${actorId}\n${botId}`)?.push({ botId, serverId, message });
+    return new PluginRefusedError(
+      `${TEAM_BOT_CONSENT_MARKER}${JSON.stringify({ botId, serverId })} ${message}`,
+      null,
+    );
+  }
+
   return {
     teamBotAccess,
 
     /**
-     * Whose account a Team Bot's call to `ref` goes out on, for the person asking.
+     * Whose account a Team Bot's call to `ref` goes out on, for the person asking: always theirs.
      *
-     * The asker, for anything that is not a Team Bot or is theirs, and for a server nobody has a
-     * personal account on (a shared credential reaches the same place whoever asks). The owner, where
-     * the owner connected it. The asker's own account only with a standing or one-time consent;
-     * without one the call is refused with the card's marker, and nothing is sent.
+     * The answer is the asker or a refusal, never anybody else. Straight through for anything that
+     * is not a Team Bot or is theirs, and for a server the asker has no personal account on: either
+     * a shared credential reaches the same place whoever asks, or the call stops at the gate and the
+     * card offers them Connect. On their own account through somebody else's Team Bot, only with a
+     * standing or one-time consent; without one the call is refused with the card's marker, and
+     * nothing is sent.
      *
-     * NEVER THE OWNER'S FOR A GRANT THE OWNER MADE. Where the owner gave the Bot this action of one of
-     * their own apps (`granted_as = owner`), the owner's connection is not asked about: the call goes
-     * on as though the owner had none, which is the asker's own account — with their consent, or
-     * refused to connect. An owner giving their Bot their Gmail decided about their own mailbox for
-     * their own use; publishing the Bot afterwards must not turn that into every teammate's access to
-     * it. Only an administrator's grant can put a Team Bot on its owner's account.
+     * A ONE-TIME CONSENT IS READ HERE, NOT SPENT. Escouade (#601) : it is spent by
+     * {@link spendOneTimeConsent}, which the gate calls once the call has passed the grant, the rules
+     * and the person's validation, as it goes out (`beforeVendorCall`, `plugin-store/calls.ts`).
+     * Upstream spent it here, before any of those: a call a rule refused, or a write waiting for the
+     * person's validation, used up the consent, and a validated write could never go out on Allow
+     * once. Every path that resolves the account with this must hand that spender to the call.
+     *
+     * NEVER THE OWNER'S. Escouade (#601) : the owner's connection is not asked about, whoever gave
+     * the Bot the app. Upstream, an administrator's grant sent the call out on the owner's account
+     * wherever the owner had connected the app, which made every person who could reach the Bot a
+     * reader of the owner's Google Drive, or of a server the owner added by address. The gate keeps
+     * the same rule as a last lock: `callTool` refuses any call that names another person's account
+     * (`another_persons_account`, `plugin-store/calls.ts`).
      */
     credentialActorFor(actorId: string, botId: string) {
       return async (ref: string): Promise<string> => {
-        const published = await publication(botId);
-        const owner = published?.ownerUserId;
-        if (!owner || owner === actorId) return actorId;
-        const serverId = ref.split("/")[0] ?? "";
-        const [grant] = await database
-          .select({ grantedAs: pluginGrants.grantedAs })
-          .from(pluginGrants)
-          .where(
-            and(
-              eq(pluginGrants.kind, "mcp"),
-              eq(pluginGrants.ref, ref),
-              eq(pluginGrants.agentId, botId),
-            ),
-          )
-          .limit(1);
-        // Escouade : jamais le compte du propriétaire pour un connecteur réservé à celui qui demande.
-        if (
-          grant?.grantedAs !== "owner" &&
-          !catalogueEntry(serverId)?.askerAccountOnly &&
-          (await connectedServers(owner)).has(serverId)
-        )
-          return owner;
-        if (!(await connectedServers(actorId)).has(serverId)) return actorId;
-        const [consent] = await database
-          .select({ decision: teamBotConsents.decision })
-          .from(teamBotConsents)
-          .where(
-            and(
-              eq(teamBotConsents.userId, actorId),
-              eq(teamBotConsents.agentId, botId),
-              eq(teamBotConsents.serverId, serverId),
-            ),
-          )
-          .limit(1);
-        if (consent?.decision === "always") return actorId;
-        const [everyBot] = await database
-          .select({ serverId: teamBotConsentDefaults.serverId })
-          .from(teamBotConsentDefaults)
-          .where(
-            and(
-              eq(teamBotConsentDefaults.userId, actorId),
-              eq(teamBotConsentDefaults.serverId, serverId),
-            ),
-          )
-          .limit(1);
-        if (everyBot) return actorId;
-        if (consent?.decision === "once") {
-          // Spent by exactly one call: whichever call deletes it is the one that may go.
+        const consent = await consentFor(actorId, botId, ref);
+        if (consent.needed && consent.given === "missing")
+          throw consentRefusal(actorId, botId, consent.serverId);
+        return actorId;
+      };
+    },
+
+    /**
+     * Spend the asker's one-time consent for `ref` through `botId`, as the call goes out.
+     *
+     * Escouade (#601) : called by the gate after the grant, the rules and the person's validation,
+     * just before the vendor (`beforeVendorCall`, `plugin-store/calls.ts`), so a call stopped before
+     * then leaves the consent where it was. Nothing to spend where no consent is asked or a standing
+     * one holds. Spent by exactly one call: whichever call deletes it is the one that may go, and
+     * any other, or a call whose consent was withdrawn since {@link credentialActorFor} read it, is
+     * refused with the card before anything is sent.
+     *
+     * A read the gate makes before the person's validation card (`readBeforeApproval`) belongs to
+     * the call it prepares: it goes out on the consent this spends, and does not spend it itself.
+     */
+    spendOneTimeConsent(actorId: string, botId: string) {
+      return async (ref: string): Promise<void> => {
+        const consent = await consentFor(actorId, botId, ref);
+        if (!consent.needed || consent.given === "standing") return;
+        if (consent.given === "once") {
           const spent = await database
             .delete(teamBotConsents)
             .where(
               and(
                 eq(teamBotConsents.userId, actorId),
                 eq(teamBotConsents.agentId, botId),
-                eq(teamBotConsents.serverId, serverId),
+                eq(teamBotConsents.serverId, consent.serverId),
                 eq(teamBotConsents.decision, "once"),
               ),
             )
             .returning({ serverId: teamBotConsents.serverId });
-          if (spent.length) return actorId;
+          if (spent.length) return;
         }
-        const message = `This Team Bot wants to use your own ${serverId} account. Choose Allow once, Always allow, or Skip, then ask again.`;
-        listening
-          .get(`${actorId}\n${botId}`)
-          ?.push({ botId, serverId, message });
-        throw new PluginRefusedError(
-          `${TEAM_BOT_CONSENT_MARKER}${JSON.stringify({ botId, serverId })} ${message}`,
-          null,
-        );
+        throw consentRefusal(actorId, botId, consent.serverId);
       };
     },
 
@@ -243,10 +285,10 @@ export function createTeamBots(options: {
      * account without asking them anything. Null when the Bot is theirs or nobody's Team Bot, where
      * every call already does.
      *
-     * {@link credentialActorFor}'s answer, read without acting on it. That one spends a one-time
-     * consent and raises a card, and both need a person present. So here the owner's account is no
-     * (it is not what the asker connected), a one-time consent is no (it was for one call they made),
-     * no consent is no, and a standing consent, for this Bot or every Bot, is yes.
+     * {@link credentialActorFor}'s answer, read without acting on it. That one raises a card, and a
+     * one-time consent is spent by the call it lets go: both need a person present. So here a one-time consent is no
+     * (it was for one call they made), no consent is no, and a standing consent, for this Bot or
+     * every Bot, is yes. The owner's connection is not asked about, as it is not there (#601).
      */
     async unaskedOwnAccount(
       actorId: string,
@@ -256,23 +298,6 @@ export function createTeamBots(options: {
       if (!owner || owner === actorId) return null;
       return async (ref) => {
         const serverId = ref.split("/")[0] ?? "";
-        const [grant] = await database
-          .select({ grantedAs: pluginGrants.grantedAs })
-          .from(pluginGrants)
-          .where(
-            and(
-              eq(pluginGrants.kind, "mcp"),
-              eq(pluginGrants.ref, ref),
-              eq(pluginGrants.agentId, botId),
-            ),
-          )
-          .limit(1);
-        if (
-          grant?.grantedAs !== "owner" &&
-          !catalogueEntry(serverId)?.askerAccountOnly &&
-          (await connectedServers(owner)).has(serverId)
-        )
-          return false;
         const [consent] = await database
           .select({ decision: teamBotConsents.decision })
           .from(teamBotConsents)

@@ -8,7 +8,11 @@ import {
   type Tool,
   type ToolCall,
 } from "@ag-ui/client";
-import { NOT_RUN_AFTER_FAILURE } from "@openbot/shared/approval-outcomes";
+import {
+  NOT_RUN_AFTER_FAILURE,
+  NOT_RUN_AFTER_STOP,
+  NOT_RUN_AFTER_TURN_STOPPED,
+} from "@openbot/shared/approval-outcomes";
 import { isDecisionTool } from "@openbot/shared/decision-tools";
 import {
   calledTooEarly,
@@ -92,6 +96,22 @@ export class HeadlessToolsMiddleware extends MiddlewareSansPerte {
   constructor(
     private readonly tools: HeadlessTool[],
     private readonly initiator?: AuditInitiator,
+    /**
+     * Escouade (#603) : vrai dès que le tour a demandé l'arrêt de ce run (le Stop d'une personne,
+     * son délai, une pause, un verrou perdu). Absent, rien ne l'arrête entre deux pas.
+     *
+     * L'arrêt du runner n'atteint que le pas en cours de l'agent (`abortRun`). Pendant qu'un outil
+     * du tour s'exécute, entre deux pas, il n'y a pas de pas en cours : sans cette question, le
+     * middleware rappelait le modèle une fois l'outil fini, et l'action du pas suivant partait après
+     * l'arrêt. Lue avant chaque pas du modèle et avant chaque outil pas encore lancé.
+     */
+    private readonly arretDemande: () => boolean = () => false,
+    /**
+     * Escouade (#603) : vrai quand c'est une personne qui a arrêté le tour (son Stop), et non le
+     * tour lui-même. L'étape que l'arrêt trouve pas encore lancée le dit au modèle : il ne la refait
+     * que si la personne la redemande (`NOT_RUN_AFTER_STOP`).
+     */
+    private readonly arretParUnePersonne: () => boolean = () => false,
   ) {
     super();
     const names = tools.map((tool) => tool.definition.name);
@@ -129,6 +149,13 @@ export class HeadlessToolsMiddleware extends MiddlewareSansPerte {
         };
         for (let segment = 0; segment <= MAX_TOOL_SEGMENTS; segment += 1) {
           if (subscriber.closed) return;
+          /*
+           * Escouade (#603) : LE TOUR ARRÊTÉ NE RAPPELLE PAS LE MODÈLE. Un arrêt tombé pendant les
+           * outils du pas d'avant les a laissés finir, et leurs réponses sont parties ; aucun pas ne
+           * suit. Le flux finit sans événement terminal, comme un pas que l'arrêt coupe : le runner
+           * clôt le run arrêté (`finalizeRunEvents`).
+           */
+          if (this.arretDemande()) return;
           const historical = new Set(
             request.messages.flatMap((message) =>
               message.role === "assistant"
@@ -251,6 +278,8 @@ export class HeadlessToolsMiddleware extends MiddlewareSansPerte {
           const early = new Map<string, Promise<unknown>>();
           for (const call of owned) {
             if (!tools.get(call.function.name)?.concurrent) continue;
+            // Escouade (#603) : après l'arrêt, rien n'est lancé, pas même à côté ; voir plus bas.
+            if (this.arretDemande()) break;
             const started = run(call, messages);
             started.catch(() => undefined);
             early.set(call.id, started);
@@ -270,14 +299,22 @@ export class HeadlessToolsMiddleware extends MiddlewareSansPerte {
             let error: string | undefined;
             const step = stepIdOf(messages, call.id);
             const computer = isComputerCall(call.function.name);
+            /*
+             * Escouade (#603) : un appel du pas que l'arrêt trouve pas encore lancé ne part pas, et
+             * il est répondu. Un appel déjà lancé (`early`) va à son terme, et garde sa réponse.
+             */
             const refusal = early.has(call.id)
               ? undefined
-              : tools.get(call.function.name)?.component &&
-                  calledTooEarly(messages, call.id, isComponent)
-                ? drawnTooEarlyAnswer(call.function.name)
-                : computer && step !== undefined && failedSteps.has(step)
-                  ? NOT_RUN_AFTER_FAILURE
-                  : undefined;
+              : this.arretDemande()
+                ? this.arretParUnePersonne()
+                  ? NOT_RUN_AFTER_STOP
+                  : NOT_RUN_AFTER_TURN_STOPPED
+                : tools.get(call.function.name)?.component &&
+                    calledTooEarly(messages, call.id, isComponent)
+                  ? drawnTooEarlyAnswer(call.function.name)
+                  : computer && step !== undefined && failedSteps.has(step)
+                    ? NOT_RUN_AFTER_FAILURE
+                    : undefined;
             try {
               if (refusal !== undefined) {
                 content = refusal;

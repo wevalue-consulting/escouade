@@ -86,6 +86,11 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
   "computer.action_failed",
   /** A person pressed Stop mid-action: the action did not happen, and nothing broke. */
   "computer.action_stopped",
+  /**
+   * Escouade (#603) : un tour arrêté, par une personne ou par son délai. Il n'est pas allé au bout,
+   * et rien ne l'a refusé.
+   */
+  "agent.turn_stopped",
   "agent.stream_stalled",
   /** A hop that was accepted, ran out of attempts, and never became the other Bot's turn. */
   "agent.handoff_failed",

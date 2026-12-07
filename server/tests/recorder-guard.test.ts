@@ -53,6 +53,7 @@ function betterAuth(
     roles: { rolesForUser: async () => ["user"] },
     isRevoked: async () => false,
     allowedEmailDomains: [],
+    allowedEmails: [],
     ...overrides,
   };
 }
@@ -255,6 +256,30 @@ describe("the recorder bearer guard", () => {
   test("a person in an allowed email domain is admitted", async () => {
     const { call, bearer } = fixture(
       betterAuth({ allowedEmailDomains: ["openbot.test"] }),
+    );
+
+    expect((await call(bearer())).status).toBe(200);
+  });
+
+  // Escouade (#633) : la liste d'adresses admises, vérifiée à chaque requête de l'extension.
+  test("Escouade (#633) : une personne hors de la liste d'adresses, même du bon domaine, est refusée comme retirée", async () => {
+    const { call, bearer, refusals } = fixture(
+      betterAuth({
+        allowedEmailDomains: ["openbot.test"],
+        allowedEmails: ["someone-else@openbot.test"],
+      }),
+    );
+
+    const response = await call(bearer());
+
+    expect(response.status).toBe(401);
+    expect((await response.json()).reason).toBe("removed");
+    expect(refusals.map((refusal) => refusal.reason)).toEqual(["removed"]);
+  });
+
+  test("Escouade (#633) : une personne de la liste d'adresses est admise, quelle que soit la casse", async () => {
+    const { call, bearer } = fixture(
+      betterAuth({ allowedEmails: ["OWNER@openbot.test"] }),
     );
 
     expect((await call(bearer())).status).toBe(200);

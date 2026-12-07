@@ -11,7 +11,7 @@ import {
 import type { Database } from "../db/client";
 import { sessions } from "../db/schema";
 import { OAUTH_REQUEST_TIMEOUT_MS } from "../timeouts";
-import { emailDomainAllowed } from "./email-domain";
+import { emailAddressAllowed, emailDomainAllowed } from "./email-domain";
 import { type EntraRefusal, EntraTokenRefusedError } from "./entra-refusal";
 import type { AuthService } from "./guards";
 import { type createAuth, decideSignInMethod } from "./index";
@@ -164,6 +164,10 @@ export function createEntra(options: {
    * A token has no session for a removal to end, so the same three questions are asked of each
    * request instead: whether SSO is required, whether the address's domain is admitted, and whether
    * an admin removed the person.
+   *
+   * Escouade (#633) : et une quatrième, la liste d'adresses admises (`SIGNIN_ALLOWED_EMAILS`). Une
+   * personne retirée de la liste, le serveur redémarré, est refusée dès la requête suivante qui
+   * porte son jeton, et aucun jeton n'est plus demandé pour elle en son nom.
    */
   async function admits(email: string): Promise<boolean> {
     const verdict = await decideSignInMethod({
@@ -175,6 +179,7 @@ export function createEntra(options: {
     if (verdict === "refuse") return false;
     if (!emailDomainAllowed(email, authConfig.allowedEmailDomains))
       return false;
+    if (!emailAddressAllowed(email, authConfig.allowedEmails)) return false;
     return !(await options.isRevoked?.(email));
   }
 

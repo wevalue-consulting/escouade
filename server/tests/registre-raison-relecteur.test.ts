@@ -117,11 +117,18 @@ function registre() {
   return { lignes, store };
 }
 
-/** Le bureau des relais, réel, sur une file et un annuaire simulés. */
+/**
+ * Le bureau des relais, réel, sur une file et un annuaire simulés. `autres` s'ajoutent à l'annuaire
+ * après le destinataire ; `sansPersonne` : la personne du run ne se retrouve pas (`actorFor` nul).
+ */
 function bureau(
   destinataire: AgentProfile,
   store: AuditStore,
-  options: { annuaireEnPanne?: boolean } = {},
+  options: {
+    annuaireEnPanne?: boolean;
+    autres?: AgentProfile[];
+    sansPersonne?: boolean;
+  } = {},
 ): HandoffDesk {
   const cles = new Set<string>();
   const queue = {
@@ -136,18 +143,30 @@ function bureau(
     profiles: {
       list: async () => {
         if (options.annuaireEnPanne) throw new Error("annuaire injoignable");
-        return [profil({ id: "assistant", name: "Assistant" }), destinataire];
+        return [
+          profil({ id: "assistant", name: "Assistant" }),
+          destinataire,
+          ...(options.autres ?? []),
+        ];
       },
     } as unknown as AgentProfileStore,
     mayAddress: async () => true,
-    actorFor: async (id) => ({ id, role: "user" }),
+    actorFor: async (id) =>
+      options.sansPersonne ? null : { id, role: "user" },
     auditStore: store,
     caps: CAPS,
   });
 }
 
-/** Ce que la porte inscrit au registre (`recordDecision`), tel quel. */
-type Inscrit = { toolRef: string; outcome: ApprovalPolicyOutcome };
+/**
+ * Ce que la porte inscrit au registre (`recordDecision`), tel quel, avec la marque d'une raison
+ * gardée (`ownerOnly`, #587) quand elle y est.
+ */
+type Inscrit = {
+  toolRef: string;
+  outcome: ApprovalPolicyOutcome;
+  ownerOnly?: true;
+};
 
 /**
  * Le magasin des validations, en mémoire. La relecture automatique est activée pour la personne,
@@ -226,8 +245,8 @@ function validations(options: {
       },
       findEquivalent: async () => undefined,
       withdrawPending: async () => [],
-      recordDecision: async ({ outcome, toolRef }) => {
-        inscrit.push({ toolRef, outcome });
+      recordDecision: async ({ outcome, toolRef, ownerOnly }) => {
+        inscrit.push({ toolRef, outcome, ...(ownerOnly ? { ownerOnly } : {}) });
       },
     },
   };
@@ -357,11 +376,15 @@ async function relayer(options: {
   return { inscrit, demandes: [...demandes.values()], dit, lignes };
 }
 
-/** Rien de ce que la conversation a confié, nulle part dans ce que la porte inscrit. */
+/**
+ * Rien de ce que la conversation a confié, nulle part dans ce que la porte inscrit, et aucune ligne
+ * marquée comme gardée pour la même personne (#587) : le lecteur du registre la rendrait telle quelle.
+ */
 function sansContenu(inscrit: Inscrit[]) {
   const ecrit = JSON.stringify(inscrit);
   for (const texte of [TACHE, LIMITES, ATTENDU, SITE])
     expect(ecrit).not.toContain(texte);
+  expect(inscrit.filter((ligne) => ligne.ownerOnly)).toEqual([]);
 }
 
 const VERS_AUTRUI = profil({
@@ -634,6 +657,48 @@ describe("dans le doute sur le destinataire, la même ligne sans phrase (#586)",
     sansContenu(inscrit);
   });
 
+  test("un nom qui désigne deux collègues IA, dont le premier est privé à la personne", async () => {
+    const { review } = relecteur("needs_approval");
+    // Des identifiants autres que le nom : un nom égal à un identifiant le désigne seul.
+    const destinataire = profil({
+      id: "recherche-1",
+      name: "Research",
+      ownerUserId: PERSONNE,
+    });
+    const { inscrit } = await relayer({
+      destinataire,
+      review,
+      desk: (store) =>
+        bureau(destinataire, store, {
+          autres: [
+            profil({ id: "recherche-2", name: "Research", ownerUserId: AUTRE }),
+          ],
+        }),
+    });
+
+    expect(inscrit).toHaveLength(1);
+    expect(inscrit[0]?.outcome.reason).toBe(RAISON_NON_GARDEE);
+    sansContenu(inscrit);
+  });
+
+  test("la personne du run ne se retrouve pas", async () => {
+    const { review } = relecteur("needs_approval");
+    const destinataire = profil({
+      id: "research",
+      name: "Research",
+      ownerUserId: PERSONNE,
+    });
+    const { inscrit } = await relayer({
+      destinataire,
+      review,
+      desk: (store) => bureau(destinataire, store, { sansPersonne: true }),
+    });
+
+    expect(inscrit).toHaveLength(1);
+    expect(inscrit[0]?.outcome.reason).toBe(RAISON_NON_GARDEE);
+    sansContenu(inscrit);
+  });
+
   test("un annuaire qui ne se lit pas", async () => {
     const { review } = relecteur("needs_approval");
     const destinataire = profil({
@@ -702,6 +767,9 @@ describe("vers un collègue IA privé de la même personne (#586)", () => {
         },
       },
     ]);
+    // Escouade (#587) : la ligne porte la marque, sans quoi le lecteur du registre retirerait la
+    // raison comme celle d'une ligne écrite avant #586.
+    expect(inscrit.map((ligne) => ligne.ownerOnly)).toEqual([true]);
   });
 });
 

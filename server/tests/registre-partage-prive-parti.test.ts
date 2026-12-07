@@ -456,6 +456,8 @@ describe("une question au registre (#560)", () => {
         question: QUESTION,
         why: POURQUOI,
         reached: "the group",
+        // Escouade (#587) : la marque qui garde le texte à la lecture du registre.
+        ownerOnly: true,
       },
     ]);
   });
@@ -563,6 +565,8 @@ describe("les décisions d'une question au registre (#585)", () => {
         question: QUESTION,
         why: POURQUOI,
         reached: "the group",
+        // Escouade (#587) : la marque qui garde le texte à la lecture du registre.
+        ownerOnly: true,
       },
     ]);
   });

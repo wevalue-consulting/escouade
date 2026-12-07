@@ -224,7 +224,10 @@ export function handoffTool(options: {
             scope: parsed.data.bot,
             args: parsed.data,
             target: { bot: parsed.data.bot },
-            ...(memePersonne ? {} : { contenuPourAutrui: true }),
+            // Escouade (#587) : la raison gardée porte sa marque, pour le lecteur du registre.
+            ...(memePersonne
+              ? { ownerOnly: true }
+              : { contenuPourAutrui: true }),
             continuation: currentApprovalContext(),
             /*
              * Escouade (#394) : refusé par la personne à la carte, le relais est un refus de relais

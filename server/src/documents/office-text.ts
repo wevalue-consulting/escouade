@@ -48,7 +48,9 @@ import {
   MAX_EXTRACTED_CHARACTERS,
   MAX_OFFICE_BYTES,
   mediaTypeOf,
+  ODS_MIME,
   ODT_MIME,
+  XLSX_MIME,
 } from "@openbot/shared/attachments";
 import {
   type PersonError,
@@ -61,19 +63,31 @@ import PQueue from "p-queue";
 import { cleanText, residentBytes } from "./pdf-text";
 import { hasCompoundFileSignature, hasZipSignature } from "./zip-archive";
 
-export type OfficeFormat = "docx" | "odt";
+export type OfficeFormat = "docx" | "odt" | "xlsx" | "ods";
 
 /** Le type MIME rangé pour chaque format, celui que la lecture a trouvé dans l'archive. */
 export const OFFICE_FORMAT_MIME: Readonly<Record<OfficeFormat, string>> = {
   docx: DOCX_MIME,
   odt: ODT_MIME,
+  xlsx: XLSX_MIME,
+  ods: ODS_MIME,
 };
 
 /** Comment le format se dit, au modèle comme à la personne. */
 export const OFFICE_FORMAT_LABEL: Readonly<Record<OfficeFormat, string>> = {
   docx: "document Word",
   odt: "document OpenDocument",
+  xlsx: "classeur Excel",
+  ods: "classeur OpenDocument",
 };
+
+/** Un classeur, dont les valeurs sont rendues avec leur feuille et leur cellule. */
+export function isSpreadsheet(format: OfficeFormat): boolean {
+  return format === "xlsx" || format === "ods";
+}
+
+/** Où la lecture d'un classeur s'est arrêtée : la feuille (rang sur le nombre) et la cellule. */
+export type OfficeSheetStop = { index: number; count: number; cell: string };
 
 /** Les limites de lecture d'un document, écrites une fois. */
 export type OfficeReaderLimits = {
@@ -130,8 +144,11 @@ export type OfficeText = {
   /** Le document en Markdown, puis ses commentaires, modifications suivies et notes. */
   text: string;
   format: OfficeFormat;
-  /** `false` si tout a été lu ; sinon la part du corps lue, en pour cent (100 : les annexes manquent). */
-  truncated: false | { readPercent: number };
+  /**
+   * `false` si tout a été lu ; sinon la part du corps lue, en pour cent (100 : les annexes
+   * manquent), et, pour un classeur, la feuille et la cellule où la lecture s'est arrêtée.
+   */
+  truncated: false | { readPercent: number; sheet?: OfficeSheetStop };
 };
 
 export type OfficeRefusal =
@@ -169,6 +186,29 @@ function outputCeiling(limits: OfficeReaderLimits): number {
 
 const MEMORY_POLL_MS = 50;
 
+/**
+ * Où l'enfant dit s'être arrêté dans un classeur, revérifié : des rangs entiers et une référence de
+ * cellule, rien d'autre. La note de coupe les écrit hors de l'enveloppe des contenus non fiables :
+ * jamais un nom de feuille, que le fichier choisit.
+ */
+function sheetStop(value: unknown): OfficeSheetStop | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { index, count, cell } = value as Record<string, unknown>;
+  if (
+    typeof index !== "number" ||
+    typeof count !== "number" ||
+    !Number.isInteger(index) ||
+    !Number.isInteger(count) ||
+    index < 1 ||
+    index > count ||
+    count > 100_000 ||
+    typeof cell !== "string" ||
+    !/^[A-Z]{1,3}[1-9][0-9]{0,6}$/.test(cell)
+  )
+    return null;
+  return { index, count, cell };
+}
+
 /** La réponse de l'enfant, revérifiée : rien n'en est cru sans être relu. */
 function childAnswer(
   answer: unknown,
@@ -204,6 +244,12 @@ function childAnswer(
     )
       return { ok: false, reason: "failed" };
     cut = { readPercent: percent };
+    const sheet = (truncated as Record<string, unknown>).sheet;
+    if (sheet !== undefined) {
+      const stop = sheetStop(sheet);
+      if (stop === null) return { ok: false, reason: "failed" };
+      cut.sheet = stop;
+    }
   }
   return {
     ok: true,
@@ -390,7 +436,7 @@ export function createOfficeExtractor(
 export const extractOfficeText: OfficeExtractor = createOfficeExtractor();
 
 /**
- * Un fichier qui se dit document de traitement de texte, par son type annoncé ou par son nom :
+ * Un fichier qui se dit document ou classeur, par son type annoncé ou par son nom :
  * c'est ce qui l'envoie à la lecture. La lecture décide ensuite, d'après le contenu.
  */
 export function claimsToBeOffice(
@@ -400,7 +446,7 @@ export function claimsToBeOffice(
   return (
     (ACCEPTED_OFFICE_MIME as readonly string[]).includes(
       mediaTypeOf(claimedType ?? ""),
-    ) || /\.(?:docx|odt)$/i.test(name)
+    ) || /\.(?:docx|odt|xlsx|ods)$/i.test(name)
   );
 }
 
@@ -432,7 +478,20 @@ export function officeCutNote(
   limits: Pick<OfficeReaderLimits, "maxCharacters"> = OFFICE_LIMITS,
 ): string {
   if (read.truncated === false) return "";
-  const { readPercent } = read.truncated;
+  const { readPercent, sheet } = read.truncated;
+  if (isSpreadsheet(read.format)) {
+    if (readPercent >= 100) {
+      return `[Classeur coupé : limite de ${limits.maxCharacters} caractères atteinte. Toutes les valeurs ont été lues, mais la fin de leurs commentaires manque.]`;
+    }
+    const where = sheet
+      ? `dans la feuille ${sheet.index} sur ${sheet.count}, à la cellule ${sheet.cell}`
+      : `vers ${readPercent} % du classeur`;
+    const rest =
+      sheet && sheet.index < sheet.count
+        ? "La suite de cette feuille et les feuilles suivantes n'ont pas été lues"
+        : "La suite n'a pas été lue";
+    return `[Classeur coupé : limite de ${limits.maxCharacters} caractères atteinte ${where}. ${rest}, ni les commentaires des cellules.]`;
+  }
   if (readPercent >= 100) {
     return `[Document coupé : limite de ${limits.maxCharacters} caractères atteinte. Le texte a été lu en entier, mais la fin de ses commentaires, modifications suivies ou notes manque.]`;
   }
@@ -447,8 +506,8 @@ export function officeFileRefusal(reason: OfficeRefusal, name: string): string {
   const unread = `${productName()} n'a pas lu « ${name} »`;
   const cause: Record<OfficeRefusal, string> = {
     "too-large": `${unread} : il dépasse la limite de ${Math.round(OFFICE_LIMITS.maxBytes / (1024 * 1024))} Mo pour un document.`,
-    "not-office": `${unread} : ce n'est pas un document Word (.docx) ni un document OpenDocument texte (.odt) lisible.`,
-    legacy: `${unread} : il est dans un ancien format de Word ou d'Excel (.doc, .xls), qui n'est pas lu, ou bien il est protégé par un mot de passe. Enregistré en .docx ou en .odt, il pourrait l'être.`,
+    "not-office": `${unread} : ce n'est pas un document Word (.docx), un classeur Excel (.xlsx) ni un document ou un classeur OpenDocument (.odt, .ods) lisible.`,
+    legacy: `${unread} : il est dans un ancien format de Word ou d'Excel (.doc, .xls), qui n'est pas lu, ou bien il est protégé par un mot de passe. Enregistré en .docx ou en .odt (un classeur en .xlsx ou en .ods), il pourrait l'être.`,
     encrypted: `${unread} : ce document est protégé par un mot de passe.`,
     "unzipped-too-large": `${unread} : une fois décompressé, il est trop volumineux pour être lu.`,
     malformed: `${unread} : ce document est endommagé ou mal formé.`,
