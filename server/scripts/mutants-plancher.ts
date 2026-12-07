@@ -24,7 +24,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   avecLeFichierMute,
+  bilanDesMutants,
+  type Jugement,
+  jugerLeLancement,
   lancerSuite,
+  ligneDuJugement,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -247,10 +251,14 @@ const MUTANTS: Mutant[] = [
   },
 ];
 
-/** Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. */
-async function runSuite(): Promise<boolean> {
+/**
+ * Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. Escouade
+ * (#517) : jugé par le juge commun (`jugerLeLancement`) : un fichier qui ne se charge plus rend le
+ * mutant INVALIDE, ni tué ni survivant.
+ */
+async function runSuite(): Promise<Jugement> {
   const run = await lancerSuite(["test", SUITE], { cwd: join(ROOT, "server") });
-  return run.ok;
+  return jugerLeLancement(run);
 }
 
 // Escouade (#354) : chaque texte de chaque mutant, mesuré ou non, avant la première suite.
@@ -262,12 +270,12 @@ verifierLesTextes(
   })),
 );
 
-if (!(await runSuite())) {
+if ((await runSuite()).verdict !== "survit") {
   console.error(`${SUITE} échoue sans mutant : rien à mesurer.`);
   process.exit(1);
 }
 
-const results: { name: string; killed: boolean }[] = [];
+const results: { name: string; jugement: Jugement }[] = [];
 for (const mutant of MUTANTS) {
   const path = join(ROOT, mutant.file);
   const original = readFileSync(path, "utf8");
@@ -286,15 +294,11 @@ for (const mutant of MUTANTS) {
     console.error(`${mutant.name} : le mutant ne change rien.`);
     process.exit(1);
   }
-  const passed = await avecLeFichierMute(path, original, mutated, runSuite);
-  results.push({ name: mutant.name, killed: !passed });
+  const jugement = await avecLeFichierMute(path, original, mutated, runSuite);
+  results.push({ name: mutant.name, jugement });
 }
 
-for (const { name, killed } of results) {
-  console.log(`${killed ? "tué    " : "SURVIT "} ${name}`);
+for (const { name, jugement } of results) {
+  console.log(ligneDuJugement(jugement, name));
 }
-const survivors = results.filter((result) => !result.killed);
-console.log(
-  `\n${results.length - survivors.length}/${results.length} mutants tués.`,
-);
-process.exit(survivors.length === 0 ? 0 : 1);
+process.exit(bilanDesMutants(results.map((result) => result.jugement.verdict)));

@@ -22,7 +22,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   avecLeFichierMute,
+  bilanDesMutants,
+  type Jugement,
+  jugerLeLancement,
   lancerSuite,
+  ligneDuJugement,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -276,13 +280,17 @@ const MUTANTS: Mutant[] = [
 ];
 
 /** Lancée avec le Bun qui fait tourner ce script, sans shell. */
-/** Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. */
+/**
+ * Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. Escouade
+ * (#517) : jugé par le juge commun (`jugerLeLancement`) : un fichier qui ne se charge plus rend le
+ * mutant INVALIDE, ni tué ni survivant.
+ */
 async function runSuite(
   suite: string,
   where: Where,
-): Promise<{ passed: boolean; output: string }> {
+): Promise<{ jugement: Jugement; output: string }> {
   const run = await lancerSuite(["test", suite], { cwd: join(ROOT, where) });
-  return { passed: run.ok, output: run.sortie };
+  return { jugement: jugerLeLancement(run), output: run.sortie };
 }
 
 /** Les cas qui ont échoué, et pour le test de sortie, les lignes qui nomment CopilotKit. */
@@ -320,7 +328,7 @@ for (const mutant of measured)
   runs.set(`${mutant.where ?? "server"} ${mutant.suite}`, mutant);
 for (const [run, { suite, where }] of runs) {
   const reference = await runSuite(suite, where ?? "server");
-  if (!reference.passed) {
+  if (reference.jugement.verdict !== "survit") {
     console.error(`${run} échoue sans mutant : rien à mesurer.`);
     console.error(reference.output.slice(-4000));
     process.exit(1);
@@ -328,7 +336,7 @@ for (const [run, { suite, where }] of runs) {
   console.log(`référence verte : ${run}`);
 }
 
-const results: { name: string; killed: boolean; evidence: string[] }[] = [];
+const results: { name: string; jugement: Jugement; evidence: string[] }[] = [];
 for (const mutant of measured) {
   const path = join(ROOT, mutant.file);
   const original = readFileSync(path, "utf8");
@@ -348,25 +356,26 @@ for (const mutant of measured) {
   );
   results.push({
     name: mutant.name,
-    killed: !run.passed,
+    jugement: run.jugement,
     evidence: evidence(mutant.suite, run.output),
   });
   console.log(
-    `${run.passed ? "SURVIT " : "tué    "} ${mutant.name} (${mutant.suite})`,
+    ligneDuJugement(run.jugement, `${mutant.name} (${mutant.suite})`),
   );
 }
 
 console.log("\n## Détail");
-for (const { name, killed, evidence: lines } of results) {
-  console.log(`\n${killed ? "tué    " : "SURVIT "} ${name}`);
+for (const { name, jugement, evidence: lines } of results) {
+  console.log(`\n${ligneDuJugement(jugement, name)}`);
   for (const line of lines) console.log(`    ${line}`);
 }
 const unmeasured = MUTANTS.filter((mutant) => !measured.includes(mutant));
 for (const mutant of unmeasured) {
   console.log(`NON MESURÉ ${mutant.name} (TEST_DATABASE_URL absent)`);
 }
-const survivors = results.filter((result) => !result.killed);
-console.log(
-  `\n${results.length - survivors.length}/${results.length} mutants tués${unmeasured.length ? `, ${unmeasured.length} non mesurés` : ""}.`,
+process.exit(
+  bilanDesMutants(
+    results.map((result) => result.jugement.verdict),
+    unmeasured.length,
+  ),
 );
-process.exit(survivors.length === 0 && unmeasured.length === 0 ? 0 : 1);

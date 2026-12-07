@@ -8,17 +8,22 @@
  *   import { un } from "./voisin.ts";
  *   export const valeur = un;
  *   export const lettres = (texte: string) => /^[a-z]+$/.test(texte);
+ *   export const chiffres = new RegExp("^[0-9]+$");
  *
  * La suite `suite-import.ts` le charge et vérifie que `valeur` vaut 1. La suite `suite-texte.ts` relit
  * son texte, sans l'importer, et vérifie sa ligne d'import. Selon BANC_CAS :
- * - `syntaxe` : un mutant qui s'applique, puis un mutant dont le fichier ne s'analyse plus. Le banc
- *   doit le dire INVALIDE et s'arrêter avant toute suite, au contrôle à sec comme au passage entier.
+ * - `syntaxe` : un mutant qui s'applique, puis trois mutants dont le fichier ne s'analyse plus. Le
+ *   banc doit les dire INVALIDE et s'arrêter avant toute suite, au contrôle à sec comme au passage
+ *   entier :
+ *   2. une erreur que l'analyseur de bun voit ;
+ *   3. une expression régulière littérale invalide, et 4. un `delete` interdit en mode strict, que cet
+ *      analyseur laisse passer et que JavaScriptCore refuse en compilant le module (#517).
  * - `chargement` : trois mutants dont la cible ne se charge plus, puis deux mutants qu'un test tue.
  *   1. Le module importé n'existe plus. Ses deux suites : `suite-texte.ts` le tue, mais il doit rester
  *      INVALIDE, puisque la cible ne se charge plus dans l'autre.
  *   2. Le nom importé n'existe plus.
- *   3. L'expression régulière ne se compile plus : l'analyseur de bun ne la vérifie pas, mais
- *      JavaScriptCore la refuse au chargement.
+ *   3. L'expression régulière construite au chargement ne se compile plus : le module se compile,
+ *      c'est `new RegExp` qui lève en s'exécutant.
  *   4. La valeur lue change : tué par `suite-import.ts`.
  *   5. Le même texte que le 1, avec `suite-texte.ts` seule : tué. C'est ce qui montre que cette suite
  *      tue bien le 1, et que le 1 est INVALIDE malgré elle.
@@ -65,6 +70,22 @@ switch (process.env.BANC_CAS) {
           to: "export const valeur = un +;",
           suites: [suite],
         },
+        {
+          name: "l'expression régulière littérale ne se compile plus",
+          group: "syntaxe",
+          file,
+          from: "/^[a-z]+$/",
+          to: "/^([a-z]+$/",
+          suites: [suite],
+        },
+        {
+          name: "un delete interdit en mode strict",
+          group: "syntaxe",
+          file,
+          from: "export const valeur = un;",
+          to: "export const valeur = un;\nexport function oublie() {\n  delete valeur;\n}",
+          suites: [suite],
+        },
       ],
       { needsDatabase: new Set() },
     );
@@ -89,11 +110,11 @@ switch (process.env.BANC_CAS) {
           suites: [suite],
         },
         {
-          name: "l'expression régulière ne se compile plus",
+          name: "l'expression régulière construite au chargement ne se compile plus",
           group: "expression",
           file,
-          from: "/^[a-z]+$/",
-          to: "/^([a-z]+$/",
+          from: '"^[0-9]+$"',
+          to: '"^([0-9]+$"',
           suites: [suite],
         },
         LA_VALEUR_CHANGE,
