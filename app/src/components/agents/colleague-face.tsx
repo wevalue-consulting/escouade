@@ -231,8 +231,9 @@ const SMALL_MARKER_SCALE = 1.35;
 
 /**
  * Escouade (#184) : jusqu'où une tête d'au moins 28 pixels dessine hors de sa boîte, en part de sa
- * taille, avec une marge. Le marqueur d'état déborde d'une unité au plus à droite et en bas ; le corps « Regard » (#539) reste entre 3
- * et 45, et quand il sautille, il ne dépasse le haut du carré que d'une unité. Pour réserver la
+ * taille, avec une marge. Le marqueur d'état déborde d'une unité au plus à droite et en bas ; le
+ * corps « Regard » (#539) reste entre 3 et 45, et quand il sautille, il ne dépasse le haut du carré
+ * que d'une unité. Pour réserver la
  * place de ce qui déborde, comme l'étape Nom sous la barre des étapes.
  */
 export const FACE_REACH = 4 / 48;

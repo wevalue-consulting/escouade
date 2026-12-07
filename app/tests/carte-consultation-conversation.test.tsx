@@ -8,10 +8,18 @@ import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import {
   type AgentChannel,
@@ -20,6 +28,7 @@ import {
   channelKeys,
 } from "@/lib/channels/queries";
 import { setLocale } from "@/lib/i18n";
+import { lireLeTexte } from "@/lib/subagents/demander-a";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
@@ -38,6 +47,9 @@ import { settleReactWork } from "./settle-react-work";
  */
 
 const NativeResponse = globalThis.Response;
+/** Ce que sert le faux serveur : la liste des collègues et le fil gardé, changés par un test. */
+let collegues: { id: string; name: string; avatarSeed: string }[] = [];
+let fil: Message[] = [];
 const CHEF = "chef-equipe";
 
 const channel: AgentChannel = {
@@ -101,7 +113,7 @@ beforeAll(() => {
         "http://localhost",
       );
       if (url.pathname === "/api/agents")
-        return NativeResponse.json({ agents: [] });
+        return NativeResponse.json({ agents: collegues });
       if (url.pathname === `/api/agents/${CHEF}`)
         return NativeResponse.json({
           agent: { id: CHEF, visibility: "private", canManage: true },
@@ -132,13 +144,16 @@ beforeAll(() => {
       if (url.pathname.endsWith("/connect"))
         return sse([
           { type: "RUN_STARTED", threadId: channel.threadId, runId: "join" },
-          { type: "MESSAGES_SNAPSHOT", messages: garde },
+          { type: "MESSAGES_SNAPSHOT", messages: fil },
           { type: "RUN_FINISHED", threadId: channel.threadId, runId: "join" },
         ]);
       if (/\/api\/channels\/[^/]+\/(activity|busy|read)$/.test(url.pathname))
         return new NativeResponse(null, { status: 204 });
+      // Le fil de la conversation ; celui d'un collègue consulté est vide (la carte le lit à l'ouverture).
       if (/\/threads\/[^/]+\/messages$/.test(url.pathname))
-        return NativeResponse.json({ messages: garde });
+        return NativeResponse.json({
+          messages: url.pathname.includes(channel.threadId) ? fil : [],
+        });
       throw new Error(`Requête non prévue : ${url.pathname}`);
     },
     {
@@ -152,7 +167,11 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  collegues = [];
+  fil = garde;
 });
+
+fil = garde;
 
 afterAll(async () => {
   await settleReactWork();
@@ -200,4 +219,101 @@ test("la conversation de l'app reconnaît le chef qui se nomme lui-même, sans r
   // Une sous-tâche : la copie du chef, et non une consultation de « Chef-Equipe ».
   expect(await view.findByText("Lancé une sous-tâche")).toBeTruthy();
   expect(view.queryByText(/Consulté/)).toBeNull();
+});
+
+/*
+ * Spec 16 (#563, revue de la PR 600) : « Demander à » nomme le collègue IA qui a consulté. Son nom
+ * n'entre qu'à un endroit, le `Provider` que pose `ChannelChat` autour de sa conversation, avec le
+ * profil du collègue à l'écran. Ici, la vraie `ChannelChat`, qui lit ce profil dans la liste des
+ * collègues : le texte confié doit porter son nom, et non le repli « Un collègue IA ».
+ */
+test("« Demander à » confie le texte au nom du collègue IA de la conversation, lu par ChannelChat", async () => {
+  dansLaListe();
+  collegues = [
+    { id: CHEF, name: "Chef d'équipe", avatarSeed: "tete-19" },
+    { id: "subventions", name: "Subventions", avatarSeed: "tete-04" },
+  ];
+  const tache =
+    "Quels dispositifs de subvention pour l'école de Saint-Martin ?";
+  fil = [
+    { id: "demande", role: "user", content: "Où en est le dossier ?" },
+    {
+      id: "appel",
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: "appel-subventions",
+          type: "function",
+          function: {
+            name: "run_subagent",
+            arguments: JSON.stringify({
+              task: tache,
+              answer: "Une liste, avec les sources.",
+              colleague: "subventions",
+            }),
+          },
+        },
+      ],
+    },
+    {
+      id: "resultat",
+      role: "tool",
+      toolCallId: "appel-subventions",
+      content: JSON.stringify(
+        JSON.stringify({
+          threadId: "55569917-dab5-85b7-81b6-84d597211f6e",
+          steps: 2,
+          colleague: { id: "subventions", name: "Subventions" },
+          error:
+            "Subventions n'a pas répondu à temps. Réponds sans sa réponse et dis-le.",
+          personne: "Subventions n'a pas répondu dans les 4 minutes.",
+        }),
+      ),
+    },
+  ];
+  const racine = createRootRoute({
+    component: () => (
+      <>
+        <ChannelChat channel={channel} runtimeAgentId={CHEF} />
+        <Outlet />
+      </>
+    ),
+  });
+  const nouvelle = createRoute({
+    getParentRoute: () => racine,
+    path: "/channel/new",
+    component: () => <p>Nouvelle conversation</p>,
+  });
+  const router = createRouter({
+    routeTree: racine.addChildren([nouvelle]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
+        <RouterProvider router={router} />
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+
+  const ligne = await view.findByText("Subventions", {
+    selector: "summary span",
+  });
+  const li = ligne.closest("li") as HTMLElement;
+  const details = li.querySelector("details") as HTMLDetailsElement;
+  details.open = true;
+  fireEvent(details, new Event("toggle"));
+  const lien = (await within(li).findByText("Demander à Subventions")).closest(
+    "a",
+  ) as HTMLElement;
+  fireEvent.click(lien);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/channel/new"),
+  );
+  const conversation = router.state.location.state.newConversation;
+  expect(conversation).toBeString();
+  expect(lireLeTexte(conversation ?? "")).toBe(
+    `Chef d'équipe vous a consulté pour cette tâche : ${tache} La consultation n'a pas abouti. Faites-la ici.`,
+  );
 });

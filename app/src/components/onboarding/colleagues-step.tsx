@@ -10,13 +10,12 @@ import type { OnboardingStep } from "./onboarding-wizard";
 /**
  * Escouade (#84, spec 03 §2) : l'étape « Vos collègues IA », la dernière de l'accueil.
  *
- * Les collègues IA de l'administration, avec leur avatar et leur rôle en une ligne, le chef d'équipe
- * en premier ; sans paquet, les collègues intégrés. La liste et le collègue du bouton viennent du
- * serveur (`GET /api/accueil`, `server/src/accueil/propositions.ts`).
+ * Les collègues IA de l'administration, avec leur avatar et leur rôle en une ligne, dans l'ordre
+ * de la liste que donne le serveur (spec 16) ; sans paquet, les collègues intégrés. La liste et le
+ * collègue du bouton viennent du serveur (`GET /api/accueil`, `server/src/accueil/propositions.ts`).
  *
- * Son bouton termine l'accueil et ouvre une nouvelle conversation avec le chef d'équipe, ou, sans
- * chef d'équipe, avec le premier collègue (`finish(cible)`), où attendent les propositions de
- * première tâche. « Passer » termine l'accueil et ouvre la page d'accueil, sans conversation.
+ * Son bouton termine l'accueil et ouvre une nouvelle conversation avec le collègue que le serveur
+ * désigne (`finish(cible)`), où attendent les propositions de première tâche. « Passer » termine l'accueil et ouvre la page d'accueil, sans conversation.
  */
 export function useColleaguesStep({
   finish,

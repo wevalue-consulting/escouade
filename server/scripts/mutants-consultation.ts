@@ -1116,6 +1116,15 @@ const MUTANTS: Mutant[] = [
     to: "texteDemanderA(demande)",
     suites: [CARTE_CONSULTATION],
   },
+  // Revue de la PR 600 : le seul endroit où le nom du collègue entre en production.
+  {
+    name: "la conversation ne donne pas à ses cartes le nom de son collègue IA",
+    group: "carte",
+    file: CONVERSATION_APP,
+    from: "<NomDuConsultantContext.Provider value={botProfile?.name}>",
+    to: "<NomDuConsultantContext.Provider value={undefined}>",
+    suites: [CARTE_CONVERSATION],
+  },
 ];
 
 /**
