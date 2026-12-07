@@ -9,10 +9,10 @@ CopilotKit, et ignore celles qu'un ancien `.env` contiendrait. Il les nomme au d
 (`intelligence-variables-ignored` dans le journal) : un déploiement qui tournait sur Intelligence
 retrouve un historique vide, ses anciennes conversations n'étant pas dans PostgreSQL. Retirez-les.
 `THREAD_STORE=intelligence`, lui, empêche le serveur de démarrer, avec un message qui dit quoi
-corriger. L'apprentissage automatique (Learning) et la vérification de licence sont partis avec ce
+corriger. Learning (CopilotKit), retiré, et la vérification de licence sont partis avec ce
 mode, et la bannière d'aide de CopilotKit est retirée : l'écran **Configuration** des
 paramètres n'a plus de ligne pour eux. Enregistrer une tâche pour l'apprendre à un collègue IA
-envoyait l'enregistrement à Learning : tant qu'il n'a pas d'autre destination, l'application masque
+envoyait l'enregistrement à Learning (CopilotKit), retiré : tant qu'il n'a pas d'autre destination, l'application masque
 **Former un collègue IA**, **Paramètres > Navigateurs** (qui sert à connecter l'Enregistreur) et
 **Enregistrer une tâche** sous l'écran d'un collègue IA, le serveur refuse d'enregistrer dans le
 navigateur d'un collègue IA, et l'extension Recorder refuse elle-même d'enregistrer. L'extension
@@ -355,7 +355,7 @@ Le `product_name` du paquet est aussi le nom que citent :
 - les refus à la connexion : domaine de courriel non admis, accès retiré par un administrateur,
   connexion d'organisation, requête venue d'un autre site ;
 - les refus Microsoft Entra (Microsoft 365), inutilisés avec ProConnect ;
-- le navigateur propre d'une personne (« Escouade browser » dans Réglages, Navigateurs, et dans le
+- le navigateur propre d'une personne (« Escouade browser » dans Paramètres > Navigateurs, et dans le
   registre), et le fournisseur des Routines dans le catalogue des applications.
 
 Une connexion de navigateur déjà enregistrée garde son ancien libellé « OpenBot browser » jusqu'à la
@@ -366,9 +366,10 @@ instance, « the personal edition » pour l'édition personnelle, et « on ne sa
 pour une action dont l'issue est inconnue.
 
 Restent sous le nom OpenBot, en anglais :
-- l'application de bureau : ses pages et messages dans l'interface (« Cet
+- les textes restés dans l'interface pour l'application de bureau d'OpenBot, qu'Escouade ne livre
+  pas (retirée du dépôt, son reste de code part avec #199) : ses pages et messages (« Cet
   ordinateur », modèle d'IA, données d'utilisation, mises à jour, fenêtres de validation,
-  autorisations de la dictée) ;
+  autorisations de la dictée), masqués hors de cette application ;
 - l'extension Recorder, dans l'interface et dans les messages du serveur qui la concernent ;
 - l'application mobile, retirée (#21), que la page Notifications des réglages cite encore ;
 - l'offre d'hébergement de l'amont, dans l'édition personnelle.
@@ -615,7 +616,7 @@ pas proposée.
    d'Albert (`POST /v1/collections`, puis `POST /v1/documents` ; voir
    <https://albert.api.etalab.gouv.fr/docs>). Escouade ne crée, ne modifie et ne supprime ni
    collection ni document.
-2. **Administration → Applications → Collections Albert** : ajouter l'application. Escouade lit
+2. **Administration → Plugins → Collections Albert** : ajouter l'application. Escouade lit
    alors la liste des collections du compte (`GET /v1/me`, `GET /v1/collections`) et fait un outil
    par collection : `search_collection_12` cherche dans la collection 12, et sa description reprend
    le nom et la description de la collection. Rien ne part chez Albert avant cet ajout. Seules les
@@ -782,7 +783,7 @@ et à Firefox de bureau 160 ou plus, d'après les notes de version de Firefox. S
 micro, ni Edge, dont le modèle local est encore en préversion. Au premier clic, le navigateur
 télécharge la reconnaissance de la langue auprès de son éditeur, ce qui peut prendre un moment ; la
 voix, elle, ne quitte pas l'appareil. Seules `true` et `false` sont admises : toute autre valeur
-refuse le démarrage. Le réglage vaut aussi pour la fenêtre OpenBot Desktop. Ce qui sort, et ce que
+refuse le démarrage. Ce qui sort, et ce que
 le déploiement ne peut pas vérifier : [guide du RSSI](rssi.md).
 
 ## Lire les PDF scannés (OCR)
@@ -825,7 +826,9 @@ Variables : [configuration](../configuration.md#ocr-des-pdf-scannés--mistral).
 
 ## Brancher ProConnect
 
-**Disponible.** Le parcours de connexion :
+**Disponible en test** : connexion, déconnexion et registre ; bouton officiel et essai en
+intégration à venir ([#4](https://github.com/wevalue-consulting/escouade/issues/4)). La page de
+connexion d'Escouade porte le bouton **S'identifier avec ProConnect**. Le parcours de connexion :
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/proconnect-sombre.svg">
@@ -1108,9 +1111,37 @@ l'exécution reste la garantie dans tous les cas.
 
 ## Gérer les personnes
 
-**Disponible.** **Admin → People** liste les personnes connectées, permet de nommer ou retirer un
-administrateur et de couper un accès (la session en cours se termine). Chaque changement est inscrit
-au registre.
+**Disponible.** **Administration → Personnes** liste les personnes qui se sont connectées. Sur la
+ligne de chacune, l'interrupteur la nomme administratrice ou lui retire ce rôle, **Retirer** coupe
+son accès (la session en cours se termine) et **Rétablir** le lui rend, **Arrêter les ordinateurs**
+arrête ses ordinateurs en gardant leurs disques. Une adresse de `INITIAL_ADMIN_EMAILS` reste
+administratrice : l'écran ne la change pas. Chaque changement est inscrit au registre.
+
+## Autorisations
+
+**Disponible.** **Administration → Autorisations** (la page s'intitule encore « Permissions ») dit ce
+que les personnes peuvent faire avec les collègues IA. Chaque interrupteur vaut pour tout le monde ;
+**Exceptions par rôle et par groupe** le remplace pour un rôle (Administrateurs, Membres), et un
+groupe de l'annuaire peut recevoir une autorisation que l'organisation a coupée, jamais perdre une
+autorisation qu'elle donne. Chaque modification est inscrite au registre. Les libellés sont encore
+en anglais, sauf **Connexions sans redemander** (voir
+[Connexions sans redemander](#connexions-sans-redemander)).
+
+**Par défaut, tout est ouvert** (`DEFAULT_CAPABILITIES`, `server/src/admin/capabilities.ts`) : un
+déploiement qui n'a jamais ouvert cet écran laisse les personnes utiliser les collègues IA, leur
+navigateur, leur ordinateur et le réseau, enregistrer des mots de passe et des règles personnelles,
+partager un collègue IA avec l'équipe, l'isoler, lui donner leurs applications, et recevoir des
+points de suivi. Ce qui ferme par défaut est ailleurs ([spec 08](../produit/08-defauts-fermes.md)) :
+
+- **Cloud network access** ouvert ne veut pas dire tout Internet : l'ordinateur ne joint que ce que
+  la politique réseau admet, et elle n'admet rien tant que vous n'avez rien ajouté (voir
+  [Politique réseau des ordinateurs](#politique-réseau-des-ordinateurs)) ;
+- les actions sensibles demandent à chaque fois (voir
+  [Décider ce qui demande une validation](#décider-ce-qui-demande-une-validation)).
+
+Deux lignes n'apparaissent pas, parce qu'elles portent sur des fonctions qu'Escouade ne livre pas
+(voir [Écrans masqués](#écrans-masqués)) : **Local computer access** et, sans Slack ni Teams
+configurés, **Add Bots to Slack and Teams**.
 
 ## Relier un collègue IA à un agent externe
 
@@ -1213,7 +1244,7 @@ pas :
   canal est configuré (Slack, Microsoft Teams, SMS, ou notifications sur téléphone autorisées par
   `OPENBOT_EXPO_PUSH`), ou pour montrer un appareil déjà inscrit, qu'on peut alors retirer, ou un envoi
   passé ;
-- **Administration → Permissions → Local computer access** : elle ne revient que dans l'application
+- **Administration → Autorisations → Local computer access** : elle ne revient que dans l'application
   de bureau.
 
 Côté serveur, les dossiers de l'ordinateur ne sont plus servis du tout (#181) : le courtier qui les
@@ -1233,8 +1264,8 @@ Ceux des courtiers d'applications, de Slack et Teams, des SMS et des abonnements
 | **Administration → Plugins → Plus d'applications**, et les répertoires des courtiers (`/admin/plugins/composio`, `/admin/plugins/arcade`, et leurs équivalents sous `/connections/browse/` dans l'édition personnelle) | Un courtier configuré (`COMPOSIO_API_KEY` ou `ARCADE_API_KEY`). Sans lui, une adresse tapée ramène à la liste. |
 | **Fiche d'un collègue IA → Vous joindre**, et sa page | Slack et Teams (`OPENTAG_SHARED_SECRET`, `OPENTAG_URL`) ou les SMS (`TWILIO_*`). Les notifications sur téléphone ne comptent pas : la page ne les propose pas. Sans canal, une adresse tapée ramène à la fiche. |
 | **Paramètres → Notifications → Où vont les nouvelles** | Un canal : Slack et Teams, les SMS, ou les notifications sur téléphone (`EXPO_PROJECT_ID` et `OPENBOT_EXPO_PUSH`). Plus aucun lien ne renvoie à la documentation d'OpenTag. **Points de suivi** reste, et la description de la page ne promet plus de choisir où recevoir les nouvelles. |
-| **Administration → Permissions → Add Bots to Slack and Teams** | Slack et Teams configurés. La valeur enregistrée reste en base ; l'écran ne la montre pas et ne la compte pas parmi les exceptions par rôle et par groupe. |
-| **Administration → Modèle**, sources « Abonnement ChatGPT » et « Abonnement Claude » | Rien. Le serveur ne les annonce plus (#181) : `CLAUDE_CODE_OAUTH_TOKEN` et `CHATGPT_AUTH_FILE` ne sont plus lues. Posées, elles ne font plus refuser le démarrage : le serveur démarre sur la clé de son fournisseur de modèles et les nomme dans un avertissement (`subscription-variables-ignored`) ; retirez-les de la configuration. |
+| **Administration → Autorisations → Add Bots to Slack and Teams** | Slack et Teams configurés. La valeur enregistrée reste en base ; l'écran ne la montre pas et ne la compte pas parmi les exceptions par rôle et par groupe. |
+| **Administration → Fournisseurs**, sources « Abonnement ChatGPT » et « Abonnement Claude » | Rien. Le serveur ne les annonce plus (#181) : `CLAUDE_CODE_OAUTH_TOKEN` et `CHATGPT_AUTH_FILE` ne sont plus lues. Posées, elles ne font plus refuser le démarrage : le serveur démarre sur la clé de son fournisseur de modèles et les nomme dans un avertissement (`subscription-variables-ignored`) ; retirez-les de la configuration. |
 | **Paramètres → Apparence → Skin** (OpenDots, OpenDuet, OpenFuse) | Rien : les habillages sont masqués sans condition, puis retirés (#200). Un habillage gardé sur le compte se lit comme l'apparence standard, et une adresse `/s/…` propre à un habillage ramène à l'accueil. |
 | Écrans de l'édition personnelle (`/settings/credentials`, `/settings/computer`…) | `OPENBOT_EDITION=personal` seulement, comme avant. |
 
@@ -1494,7 +1525,7 @@ personne qui lui parle : n'y mettre que ce que tous les agents de l'instance peu
    MCP_ALLOWED_HOSTS=grist:8484
    ```
 
-3. **Administration → Applications → Grist** : activer Grist. Tant qu'une variable manque ou ne vaut
+3. **Administration → Plugins → Grist** : activer Grist. Tant qu'une variable manque ou ne vaut
    rien, l'activation est refusée avec une phrase qui nomme la variable en cause : « Grist n'est pas
    configuré : posez LASUITE_GRIST_URL, LASUITE_GRIST_API_KEY et LASUITE_GRIST_ORG dans la
    configuration du serveur, puis redémarrez Escouade. LASUITE_GRIST_ORG n'est pas posée. » Si une
@@ -1552,7 +1583,7 @@ par défaut ; nommez ceux que vous autorisez dans `.env` :
 MCP_ALLOWED_HOSTS=mcp.ministere.local
 ```
 
-Puis **Administration → Applications**, ajout par adresse, et accordez les outils voulus sur la page
+Puis **Administration → Plugins**, ajout par adresse, et accordez les outils voulus sur la page
 du collègue IA. Une pile de test locale est décrite dans
 [`docker/mcp/README.md`](../../docker/mcp/README.md). Docs et Grist ne passent pas par ce chemin.
 
@@ -1812,7 +1843,7 @@ Pour Microsoft 365, vous posez trois choses :
    consentement d'administrateur** : la politique de Microsoft interdit aux utilisateurs de consentir
    eux-mêmes aux courriels, à l'agenda et aux fichiers.
 2. `MICROSOFT_365_TENANT_ID` dans `.env` : l'identifiant de l'annuaire ou un domaine vérifié.
-3. L'identifiant d'application et le secret dans **Administration → Applications → Microsoft 365**.
+3. L'identifiant d'application et le secret dans **Administration → Plugins → Microsoft 365**.
    Notez la date d'expiration du secret.
 
 Le pas à pas, le détail des permissions et les flux sortants sont dans
@@ -2035,7 +2066,7 @@ d'application, si la messagerie en délivre).
    `smtp://` exigent STARTTLS (ports 143 et 587). Le clair n'est admis que pour un hôte nommé dans
    `MCP_ALLOWED_HOSTS`. Les domaines sont exacts : un sous-domaine s'écrit à part. Tant qu'une
    variable manque ou ne vaut rien, l'application n'est pas proposée et aucun appel ne part.
-2. **Administration → Applications → Messagerie** : activer la messagerie, puis donner ses outils aux
+2. **Administration → Plugins → Messagerie** : activer la messagerie, puis donner ses outils aux
    collègues IA voulus (**Donner des outils…**).
 3. **L'accès de chaque agent**, dans le coffre du déploiement, par l'exploitant, sur la machine du
    serveur. Le script lit deux lignes sur son entrée standard (l'identifiant, puis le mot de passe),
@@ -2172,7 +2203,7 @@ interne, sans port publié, et écrit son adresse dans `.env` :
 SEARXNG_URL=http://searxng:8080
 ```
 
-Puis **Administration → Applications**, ajout de **SearXNG** (sans adresse ni clé), et accordez son
+Puis **Administration → Plugins**, ajout de **SearXNG** (sans adresse ni clé), et accordez son
 outil `web_search` sur la page du collègue IA (Veille, par exemple), avec une compétence de recherche
 comme `research-public-web`. Le collègue IA cherche avec cet outil, puis ouvre les pages retenues
 avec son navigateur et cite leurs adresses. Chaque recherche est inscrite au registre. Elle sert en
@@ -2263,7 +2294,7 @@ retrouver dans **Paramètres → Mots de passe** (voir le
 (section suivante) : sans lui, le serveur ne sert ni le formulaire ni l'écran. Les mots de passe
 enregistrés sont chiffrés par `KEY_ENCRYPTION_KEY`, comme le coffre.
 
-**La permission « Password manager »** (**Administration → Permissions**, libellé encore en anglais ;
+**La permission « Password manager »** (**Administration → Autorisations**, libellé encore en anglais ;
 capacité `passwordManager`) est ouverte par défaut, comme les autres interrupteurs de l'écran. Elle se
 règle pour l'organisation, pour un rôle, et pour un groupe de l'annuaire, qui ne peut que l'ouvrir. Le
 serveur la lit à chaque usage : un changement vaut dès l'action suivante de chaque personne.
@@ -2319,7 +2350,7 @@ Ensuite, dans une tâche programmée, une responsabilité ou une reprise (le che
 serveur remplit lui-même l'identifiant, sans formulaire, et le tour continue. Dans la conversation
 ouverte, le formulaire s'ouvre comme avant.
 
-**La permission « Connexions sans redemander »** (**Administration → Permissions** ; capacité
+**La permission « Connexions sans redemander »** (**Administration → Autorisations** ; capacité
 `savedLoginGrants`) est ouverte par défaut, comme les autres : elle n'autorise rien seule, chaque
 accord est un geste de la personne. Elle n'a d'effet que si « Password manager » est ouverte. Elle se
 règle pour l'organisation, un rôle ou un groupe, et se lit à chaque remplissage. **La fermer suspend
@@ -2395,6 +2426,20 @@ Une personne seule (`OPENBOT_SINGLE_USER=true` sans fournisseur) n'est pas conce
 **Avant de passer à la version qui apporte ce refus**, un déploiement en image tout-en-un avec un
 fournisseur d'identité pose `OPENBOT_SHARED_COMPUTER=true` ou un superviseur : sinon il ne redémarre
 pas.
+
+### L'écran Ordinateurs
+
+**Administration → Ordinateurs** a trois parties :
+
+- **Ordinateurs de ce déploiement** : chaque ordinateur en service. **Arrêter le navigateur** ferme
+  ses navigateurs et garde leurs connexions ; il redémarre quand un collègue IA en a besoin.
+  **Réinitialiser** supprime les profils de navigateur et déconnecte de tout chaque collègue IA qui
+  s'y trouve, après confirmation. Les deux vont au registre.
+- **Ordinateurs inactifs** : **Arrêter les ordinateurs inactifs** arrête un ordinateur au bout de
+  30 jours sans utilisation par défaut (`0` désactive), en gardant son disque ; le collègue IA
+  reçoit un nouvel ordinateur à la session suivante. **Arrêter les ordinateurs inactifs maintenant**
+  le fait tout de suite. Les ordinateurs d'une seule personne s'arrêtent depuis **Personnes**.
+- **Réseau** : où les ordinateurs peuvent se connecter, fermé par défaut (section suivante).
 
 ### Politique réseau des ordinateurs
 
@@ -2575,3 +2620,49 @@ refus (`configuration.changed`). Une acceptation nomme la proposition (cible
 demandes, validations et refus nomment la compétence (cible `skill`). Les analyses ne gardent que
 leur issue et leurs jetons, tant que la conversation existe. Le texte et la commande d'une
 proposition décidée sont effacés au bout de 30 jours.
+
+## Points de suivi
+
+**Disponible.** Un point de suivi est la lecture, par un collègue IA, des applications qu'une
+personne a connectées, pour la prévenir quand quelque chose l'attend, au plus une fois par heure. Il
+n'agit jamais sans demander. **Administration → Points de suivi** :
+
+- **Paramètres** : l'interrupteur **Points de suivi**, pour tout le monde, ouvert par défaut ; les
+  exceptions par rôle ou par groupe se règlent dans **Autorisations** (ligne « Check-ins »). La
+  **Limite quotidienne** borne le nombre de points de suivi par jour, par collègue IA et par
+  personne : 24 par défaut.
+- **Activité**, sur la **Période** choisie : combien de points de suivi ont tourné, les éléments
+  signalés, ceux envoyés dans une notification, et l'**Acceptation**, la part des éléments que les
+  personnes ont lancés parmi ceux qu'elles ont lancés ou masqués.
+
+Chaque personne les coupe pour elle-même dans **Paramètres → Notifications** (guide de l'agent,
+[Notifications](agents.md#notifications)). Un point de suivi passe par le modèle : il compte dans la
+consommation de jetons.
+
+## Composants d'interface et Banc d'essai
+
+**Disponible.** Un composant d'interface est une carte qu'un collègue IA peut afficher dans une
+conversation au lieu d'un texte.
+
+- **Administration → Composants d'interface** liste les composants de ce déploiement. Un composant
+  publié est proposé par défaut à tous les collègues IA ; sa page dit pour quels collègues IA il est
+  disponible (**Disponible pour**) et permet de changer cette liste. Les modifications et les
+  demandes bloquées vont au registre.
+- **Administration → Banc d'essai** écrit un composant sans rebâtir l'application : son nom, son
+  titre, sa description, son HTML, son CSS, son code et le schéma de ses arguments, avec un
+  **Aperçu** sur des arguments d'exemple. **Enregistrer le brouillon** ne le montre à personne ;
+  **Publier** le propose aux collègues IA. Les composants écrits ici sont listés sous **Enregistrés
+  ici**, d'où on les rouvre ou les supprime.
+
+Les exemples de la galerie et une partie des messages de ces deux écrans sont encore en anglais.
+
+## Ce qui se passerait
+
+**Disponible.** **Administration → Ce qui se passerait** répond, sans rien exécuter, à « que
+ferait Escouade si ce collègue IA faisait cette action ? ». Écrivez la question en mots, puis
+**Demander** : Escouade remplit **L'action** (le collègue IA, la personne pour qui il agit, ce qui
+le lance, ce qu'il utilise et ce qu'il fait). Corrigez ce qui est faux, puis **Vérifier**. **Ce qui
+se passe** donne chaque contrôle dans l'ordre où Escouade les vérifie (accès du collègue IA à
+l'application, liste des applications admises, autorisations, réseau, règles d'action, garde-fous
+intégrés, validations ; `shared/what-if.ts`) et dit lequel décide. Les titres et les explications
+des contrôles sont encore en anglais.

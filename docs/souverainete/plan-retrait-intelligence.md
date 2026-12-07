@@ -12,7 +12,7 @@ il est livré en image binaire.
 | Interface web, extension Recorder | MIT | Dans le dépôt |
 | Applications de bureau (Tauri) et mobile (Expo), harnais de frameworks tiers | MIT | Retirés du dépôt (décembre 2026) |
 | Paquets npm `@copilotkit/*` (runtime, core, react, channels, learning) | MIT | Dépendances, inchangées |
-| Service CopilotKit Intelligence (threads, mémoire, learning, passerelle temps réel) | Propriétaire, licence séparée | À retirer |
+| Service CopilotKit Intelligence (threads, mémoire, learning, passerelle temps réel) | Propriétaire, licence séparée | Retiré du code (lot 3) |
 | Télémétrie CopilotKit (Segment / PostHog) | n/a | Coupée dans le code |
 
 ## Fait (lot 1)
@@ -201,21 +201,35 @@ Décidé par Félix le 03/12 (#9), en trois lots :
 
 ## Lots suivants
 
-1. ~~**Runner persistant**~~ : fait (voir ci-dessus).
-2. **Mémoire locale seule** : retirer le client Intelligence de `memory/`, rappel vectoriel.
-3. **Nettoyage** : en mode `postgres`, entitlement, bannière, checklist et Learning sont déjà
-   coupés et le démarrage se fait sans clé CopilotKit. Reste à retirer le code et les variables
-   `INTELLIGENCE_*` eux-mêmes, et le mode `intelligence` si on n'en veut plus.
-4. **Briques publiques** : Tchap (canal de discussion), La Suite (Docs, Fichiers), messagerie de
-   l'agent (IMAP/SMTP, Exchange) par un serveur MCP hébergé dans le déploiement, recherche
-   documentaire par les collections Albert. Grist est branché en test par MCP. **Docs est branché en
-   test (#7)**, sans serveur MCP : un connecteur dans le déploiement appelle l'API externe de Docs
-   avec le jeton de chaque personne (Docs en serveur de ressources OIDC), comme le fait l'assistant de
-   La Suite. Les deux serveurs MCP communautaires (`CoopCodeCommun/lasuite-docs-mcp`,
-   `nic01asFr/docs-mcp-server`) ne savent pas agir au nom de chaque personne. Pile de test :
-   `docker/lasuite/` (Docs v6.1.1, Keycloak). Reste Fichiers (Drive), voir #7.
-5. **Homologation** : bouton ProConnect officiel, journal d'audit exportable, durcissement réseau
-   (egress fermé par défaut), dossier de sécurité.
+État au 7 décembre 2026 (#191). Le guide du RSSI dit la même chose ([`../guide/rssi.md`](../guide/rssi.md),
+« Ce qui sort du déploiement »).
+
+1. ~~**Runner persistant**~~ : fait (lot 2, voir ci-dessus).
+2. **Mémoire locale seule** : faite pour le stockage. La mémoire est dans `personal_memories` et
+   `memory_sources`, et nulle part ailleurs : la recopie vers Intelligence et ses colonnes sont
+   parties avec le lot 3 (`server/src/memory/store.ts`). Les sources automatiques sont fermées par
+   défaut (`OPENBOT_MEMORY_SOURCE_DEFAULTS=false`, #178). Reste le rappel vectoriel, sur les
+   embeddings d'Albert (#8) : le rappel cherche aujourd'hui dans les lignes de la personne.
+3. ~~**Nettoyage**~~ : fait (lot 3, #30 à #32). Le code du mode Intelligence et de Learning est
+   retiré, `THREAD_STORE=postgres` est le seul mode, les variables `INTELLIGENCE_*` ne sont plus
+   lues, et les tables de Learning ont quitté la base. Reste, hors Intelligence, le code de
+   l'application de bureau et des fonctions non retenues (#199).
+4. **Briques publiques** :
+   - **Grist** : application d'Escouade (`server/src/plugins/grist.ts`), qui appelle l'API REST de
+     Grist avec la clé d'un compte de service, sans serveur MCP (#88), en images figées (#87) ;
+     disponible en test. Reste Grist sur l'instance WeValue, dans le dépôt de l'instance.
+   - **Docs** (#7) et **Fichiers** : connecteurs dans le déploiement, sans serveur MCP, avec le jeton
+     de chaque personne (`lasuite-docs.ts`, `lasuite-drive.ts`) ; disponibles en test. Pile de test :
+     `docker/lasuite/`.
+   - **Messagerie IMAP et SMTP** (#5) : application d'Escouade (`messagerie.ts`), l'accès de chaque
+     personne dans le coffre ; disponible en test.
+   - **Recherche documentaire** par les collections Albert : application d'Escouade
+     (`albert-collections.ts`).
+   - **Tchap** : prévu, pas commencé.
+5. **Homologation** : réseau des ordinateurs fermé par défaut et autres défauts fermés de la
+   [spec 08](../produit/08-defauts-fermes.md) (#175 à #180), faits ; journal d'audit exportable,
+   fait. Restent le bouton ProConnect officiel et l'essai en intégration (#4), et le dossier de
+   sécurité.
 
 ## Points à vérifier
 
@@ -224,12 +238,14 @@ Décidé par Félix le 03/12 (#9), en trois lots :
   Anthropic (`ANTHROPIC_BASE_URL`), retire toute adresse par défaut des titres, du routage, de
   l'apprentissage et du résumé d'un appel vocal, et fait refuser le démarrage à une clé de modèle
   posée sans son adresse (spec 08 §1).
-- **Petit modèle local** : `qwen3:8b` lit Grist correctement mais remplit mal les paramètres
-  d'écriture (nom du document au lieu de son identifiant, colonnes devinées). Albert ou un modèle
-  plus grand pour un usage réel.
-- **Outils de l'ordinateur des collègues IA** : fournis par l'interface au moment du run ; un run
-  lancé sans navigateur (API, routine) n'en a pas. À vérifier pour les routines.
-
-- Identifiants des modèles Albert du compte (function calling requis pour les Bots).
-- Format exact de la réponse UserInfo en intégration ProConnect (le code accepte JWT et JSON).
-- Déclaration du Fournisseur de Services ProConnect (DataPass pour la production).
+- **Petit modèle local** : `qwen3:8b` lisait Grist correctement par l'ancien serveur MCP, mais
+  remplissait mal les paramètres d'écriture. Non revérifié avec l'application Grist (#88). Albert ou
+  un modèle plus grand pour un usage réel.
+- **Outils de l'ordinateur des collègues IA dans une tâche programmée** : vérifié. Un tour lancé par
+  le serveur (tâche programmée, conversation de groupe, sous-agent) reçoit les outils de
+  l'ordinateur côté serveur (`createHeadlessComputerTools`, `server/src/index.ts`), sans navigateur.
+- Identifiants des modèles Albert du compte (function calling requis pour les collègues IA).
+- Format exact de la réponse UserInfo en intégration ProConnect (le code accepte JWT et JSON) : avec
+  l'essai en intégration (#4).
+- Déclaration du Fournisseur de Services ProConnect (DataPass pour la production) : décrite dans le
+  guide de l'administrateur, « Brancher ProConnect ».

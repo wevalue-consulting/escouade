@@ -1,8 +1,9 @@
 # Architecture
 
 Escouade associe une application React, un serveur d'API Hono, PostgreSQL, des collègues IA exposés en
-AG-UI et des postes de travail gouvernés. Jusqu'à la fin du lot 2, les conversations passent encore par
-CopilotKit Intelligence (voir le [plan de retrait](souverainete/plan-retrait-intelligence.md)).
+AG-UI et des postes de travail gouvernés. Les conversations et la mémoire sont dans PostgreSQL, et
+seulement là : CopilotKit Intelligence est retiré du code (lot 3, voir le
+[plan de retrait](souverainete/plan-retrait-intelligence.md)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/passerelle-sombre.svg">
@@ -21,7 +22,7 @@ CopilotKit Intelligence (voir le [plan de retrait](souverainete/plan-retrait-int
 | `agent-harness` | 4202 | Framework d'agent tiers, profil Compose `harness`, inactif par défaut. Ses images (`agent-<framework>`) étaient publiées par OpenBot ; le dépôt ne les construit plus. |
 | `supervisor` | 4500 (hôte) / 4300 (conteneur) | Crée, arrête, réinitialise et liste les postes des collègues IA. |
 | PostgreSQL | 5432 | Données, registre, identifiants, règles, droits, conversations, composants, file de travail. |
-| CopilotKit Intelligence | externe | Fils de conversation et mémoire **jusqu'au lot 2**, puis retiré. |
+| CopilotKit Intelligence | aucun | **Retiré du code** (lot 3, #30 à #32) : ni client, ni clé, ni adresse. `THREAD_STORE=intelligence` refuse de démarrer. |
 
 `scripts/start.sh` démarre par Docker Compose PostgreSQL, `agent-computer`, `agent-langgraph`,
 `agent-bot` (sauf si `BOT_PROVIDER=anthropic`) et le superviseur (sauf si
@@ -235,14 +236,19 @@ règle et l'audit décident de ce qui peut se produire.
 
 ## Mémoire personnelle
 
-La mémoire d'une personne est aujourd'hui conservée dans CopilotKit Intelligence lorsque le déploiement
-y a droit, et sinon dans les tables du serveur. Au lot 3, elle sera conservée uniquement dans
-PostgreSQL, avec une recherche vectorielle sur les embeddings d'Albert. Seule la personne accède à ses
-propres souvenirs ; un souvenir formé par un collègue IA n'est visible que de ce collègue IA.
+La mémoire d'une personne est conservée dans les tables du serveur, et seulement là
+(`personal_memories`, `memory_sources` ; `server/src/memory/store.ts`) : la recopie vers CopilotKit
+Intelligence est partie avec ce mode. Le rappel cherche dans les lignes de la personne ; le rappel
+vectoriel, sur les embeddings d'Albert, est à venir
+([#8](https://github.com/wevalue-consulting/escouade/issues/8)). Seule la personne accède à ses
+propres souvenirs ; un souvenir formé par un collègue IA n'est visible que de ce collègue IA. Les
+sources automatiques (chaque application connectée lue en tâche de fond) sont fermées par défaut
+(`OPENBOT_MEMORY_SOURCE_DEFAULTS=false`, #178).
 
 ## Paquet de configuration et connaissances
 
-`TENANT_PACKAGE_DIR` désigne le paquet de configuration (par défaut `../examples/fintech`). Fichiers
+`TENANT_PACKAGE_DIR` désigne le paquet de configuration (par défaut `../examples/service-public`,
+`server/src/config.ts`). Fichiers
 obligatoires : `brand.yaml`, `agents.yaml`, `channels.yaml`, `model.yaml`, `knowledge.yaml`.
 Facultatifs : `skills.yaml`, `theme.css`, et un dossier `agents/` avec un collègue IA par fichier. Le
 serveur valide le paquet au démarrage. Les identifiants des connecteurs sont stockés dans le coffre et
