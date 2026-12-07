@@ -814,7 +814,11 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
      * written about writes covering them, so widening the scope later cannot quietly turn a write
      * into something the policy engine has never heard of.
      */
-    writeTools: Object.freeze(["create_file", "copy_file"]),
+    writeTools: Object.freeze([
+      "create_file",
+      "copy_file",
+      "save_file_to_computer",
+    ]),
     /*
      * Escouade (#601) : le Drive de la personne qui demande, jamais celui d'un autre. Ce que l'amont
      * laissait faire à un collègue IA d'équipe publié, qui lisait le Drive de son propriétaire pour
@@ -1007,7 +1011,11 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
         "Files.Read.All",
       ]),
     },
-    writeTools: Object.freeze(["create_draft", "create_event"]),
+    writeTools: Object.freeze([
+      "create_draft",
+      "create_event",
+      "save_file_to_computer",
+    ]),
     readTools: Object.freeze([
       "list_recent_mail",
       "search_mail",
@@ -1122,7 +1130,7 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
       // Remplacés par ceux de la configuration (`LASUITE_OIDC_SCOPES`, `openid offline_access` sinon).
       scopes: Object.freeze(["openid"]),
     },
-    writeTools: Object.freeze(["upload_file"]),
+    writeTools: Object.freeze(["upload_file", "save_file_to_computer"]),
     /*
      * Tous les outils de `lasuite-drive.ts` qui ne font que lire. Un outil ajouté plus tard au
      * transport est une écriture tant qu'il n'est pas nommé ici.

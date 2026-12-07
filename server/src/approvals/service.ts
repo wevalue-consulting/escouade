@@ -1,9 +1,3 @@
-import {
-  avecChaine,
-  chaineDuRun,
-  propsAvecChaine,
-  sansChaine,
-} from "../agents/chaine";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -18,9 +12,15 @@ import {
   WITHDRAWN_APPROVALS_OFF,
   WITHDRAWN_RULE_ALLOWS,
 } from "@openbot/shared/approval-outcomes";
-import { productName } from "@openbot/shared/product-name";
 import { personError } from "@openbot/shared/person-messages";
+import { productName } from "@openbot/shared/product-name";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import {
+  avecChaine,
+  chaineDuRun,
+  propsAvecChaine,
+  sansChaine,
+} from "../agents/chaine";
 import { PERSON_INITIATOR } from "../audit";
 import {
   PRIVATE_SHARE_TOOL_REF,
@@ -112,6 +112,7 @@ export function equivalenceOf(candidate: ApprovalCandidate): string {
 }
 /** Escouade (#586) : la phrase fixe, à sa place depuis #587 (./raison-au-registre.ts). */
 export { RAISON_NON_GARDEE } from "./raison-au-registre";
+
 /** The call a verdict is about, for the trail, so its request pairs with it (see `recordDecision`). */
 const callOf = (continuation: ApprovalContinuation | undefined) =>
   continuation?.runId && continuation.toolCallId
@@ -205,6 +206,16 @@ export function createApprovalService(
     review?: ReviewModel;
   } = {},
 ) {
+  function ecritureDuPoste(candidate: ApprovalCandidate): ApprovalCandidate {
+    return {
+      ...candidate,
+      toolRef: "computer_write_file",
+      effect: "write",
+      scope: "workspace",
+      account: undefined,
+    };
+  }
+
   /**
    * A personal "allow" rule closes the requests it now covers that were only waiting on the person's
    * default or their own rules. Safety hand-offs, team rules and auto-review stops are left alone.
@@ -215,6 +226,9 @@ export function createApprovalService(
       ownerUserId,
       WITHDRAWN_RULE_ALLOWS,
       (action) =>
+        (!action.demandeDuPoste ||
+          (!action.policy?.closed &&
+            ruleMatches(rule, ecritureDuPoste(action)))) &&
         (!action.policy ||
           action.policy.source === "default" ||
           action.policy.source === "personal_rule") &&
@@ -525,9 +539,31 @@ export function createApprovalService(
        * person's and the team's rules about reads still apply, and the switch that asks before
        * changes does not, though chat classifies the tool as a change.
        */
-      const evaluated = await evaluate(
+      let evaluated = await evaluate(
         trustedRead ? { ...candidate, effect: "read" } : candidate,
       );
+      let demandeDuPoste = false;
+      if (candidate.writesToComputer) {
+        // La carte et la reprise gardent les identifiants de la source, jamais ses octets.
+        const poste = await evaluate(ecritureDuPoste(candidate));
+        if (poste && poste.behaviour !== "allow") {
+          demandeDuPoste = true;
+          const priorite = { allow: 0, ask: 1, hand_off: 2, deny: 3 } as const;
+          const memeReglage =
+            evaluated?.source === "default" && poste.source === "default";
+          // À rang égal, conserver la règle explicite du connecteur quand le poste
+          // demande seulement à cause du réglage général. Désactiver celui-ci doit laisser la règle en place.
+          if (
+            !evaluated ||
+            priorite[poste.behaviour] > priorite[evaluated.behaviour] ||
+            (priorite[poste.behaviour] === priorite[evaluated.behaviour] &&
+              (evaluated.source === "default" ||
+                (poste.closed && !evaluated.closed)))
+          )
+            evaluated = poste;
+          if (!memeReglage) evaluated = { ...evaluated, closed: true };
+        }
+      }
       /*
        * EVERY ASK IN A TASK IS THE TASK'S, whichever layer would have asked anyway. An ask the
        * person's own switch or rule raised would otherwise keep `default` or `personal_rule`, and
@@ -566,6 +602,7 @@ export function createApprovalService(
       const { ownConnectionRead: _trust, ...asked } = candidate;
       const action: ApprovalAction = {
         ...approvalAction(asked),
+        ...(demandeDuPoste ? { demandeDuPoste: true } : {}),
         ...(outcome ? { policy: outcome } : {}),
         ...(equivalence ? { equivalence, userTurns } : {}),
       };

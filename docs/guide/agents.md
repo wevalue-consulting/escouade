@@ -1089,6 +1089,13 @@ besoin, une carte vous propose de connecter votre compte Microsoft : vous vous c
 Microsoft, avec votre compte. Le collègue IA ne voit ensuite que votre boîte, votre agenda et vos
 fichiers, avec vos droits.
 
+Pour calculer sur un fichier OneDrive, demandez au collègue de déposer l'original sur son
+ordinateur. Le même outil existe pour Fichiers et Google Drive. Il rend le chemin, la taille et
+l'empreinte SHA-256 du fichier (1 000 000 octets au maximum). Sur une instance à plusieurs
+personnes, le poste du collègue doit vous être réservé. Les règles de validation peuvent
+demander votre accord, y compris dans une tâche programmée. Voir le
+[calcul sur deux exports budgétaires](execution-budget.md).
+
 - **Courriels** : il cherche, lit, résume et prépare des brouillons, rangés dans vos Brouillons
   Outlook. **Il n'envoie jamais un courriel** : c'est vous qui relisez et envoyez depuis Outlook.
   Un sujet qu'il reprend d'un courriel (`[Urgent] R&D`) s'écrit dans le brouillon tel qu'il était,

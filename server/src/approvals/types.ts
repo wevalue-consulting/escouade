@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
-import { z } from "zod";
-import type { NotionDestination } from "@openbot/shared/notion-approval";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
+import type { NotionDestination } from "@openbot/shared/notion-approval";
 import {
   failedRequest,
   invalidRequest,
@@ -15,6 +14,7 @@ import {
   currentApprovalContext,
   withApprovalContext,
 } from "@openbot/toolkit/continuation";
+import { z } from "zod";
 import { chaineCourante, chaineDesProps } from "../agents/chaine";
 import type { AuditEventInput, AuditInitiator } from "../audit";
 import { cutAtCodeUnits } from "../channels/text";
@@ -161,6 +161,8 @@ export {
 };
 
 export type ApprovalCandidate = {
+  /** Dépôt depuis un connecteur personnel. La même carte couvre l'écriture à la racine du poste. */
+  writesToComputer?: true;
   /** #569 : le nom lu pour la carte reste hors de la cible envoyée au registre et au relecteur. */
   notionDestination?: NotionDestination;
   actorId: string;
@@ -219,6 +221,8 @@ export type ApprovalCandidate = {
   ownerOnly?: true;
 };
 export type ApprovalAction = ApprovalCandidate & {
+  /** Une autorisation du seul connecteur ne retire pas la demande que le poste exige encore. */
+  demandeDuPoste?: true;
   runId: string;
   threadId: string;
   toolCallId: string;

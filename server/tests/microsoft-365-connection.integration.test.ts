@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
@@ -36,6 +36,7 @@ import { catalogueEntry } from "../src/plugins/catalogue";
 import * as microsoftGraph from "../src/plugins/microsoft-graph";
 import { exchangeRefreshTokenOverHttp } from "../src/plugins/plugin-store/model";
 import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
+import { grantedTools, vendorAnswer } from "../src/plugins/tools";
 import {
   createTeamBots,
   TEAM_BOT_CONSENT_MARKER,
@@ -74,9 +75,20 @@ const TOOLS = [
   "read_mail",
   "create_draft",
   "create_event",
+  "save_file_to_computer",
 ] as const;
 
 const ALICE_SECRET_LINE = "Le budget 2027 reste confidentiel jusqu'au comité.";
+const nomBudget = "budget-vote-2026.csv";
+const budget = await Bun.file(
+  new URL(
+    `../../docs/guide/exemples/execution-budget/${nomBudget}`,
+    import.meta.url,
+  ),
+).bytes();
+const fichier = { driveId: "b!Finances", itemId: "01BUDGET" };
+const routine = { kind: "routine" as const, id: `routine-budget-${suite}` };
+const disque = new Map<string, Uint8Array>();
 const fake = startFakeMicrosoft({
   mailboxes: {
     alice: {
@@ -92,7 +104,9 @@ const fake = startFakeMicrosoft({
         },
       ],
       events: [],
-      files: [],
+      files: [
+        { ...fichier, name: nomBudget, mimeType: "text/csv", content: budget },
+      ],
     },
     bruno: {
       messages: [
@@ -126,6 +140,22 @@ const store = createPluginStore({
   encryptionKey: ENCRYPTION_KEY,
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
   approvalGate: (candidate) => service.gate(candidate),
+  prepareComputerFile: async (appel) => {
+    expect(appel).toMatchObject({
+      actorId: aliceId,
+      botId,
+      initiator: routine,
+    });
+    return async (name, bytes) => {
+      const path = `/workspace/${name}`;
+      disque.set(path, bytes);
+      return {
+        path,
+        size: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      };
+    };
+  },
   // Le vrai adaptateur, vers le faux Graph : seule l'adresse change.
   callVendor: (connection, toolName, args) => {
     expect(connection.url).toBe("https://graph.microsoft.com/v1.0");
@@ -686,6 +716,72 @@ describe("un Bot d'équipe ne prête jamais la boîte de son propriétaire", () 
     expect(result.text).toContain("Planning des congés");
     expect(result.text).not.toContain("Budget 2027");
   });
+});
+
+test("une tâche programmée dépose le fichier de sa connexion directe et le registre identifie la source", async () => {
+  const nom = "save_file_to_computer";
+  const ref = `${serverId}/${nom}`;
+  const offerts = () =>
+    grantedTools({ store, botId, actorId: aliceId, initiator: routine });
+  const outil = (await offerts()).find((outil) => outil.ref === ref);
+  if (!outil)
+    throw new Error(
+      "Le dépôt Microsoft 365 manque parmi les outils de la tâche.",
+    );
+  const contexte = {
+    ...inConversation(nom, fichier),
+    initiator: routine,
+    messages: [],
+  };
+  const recu = {
+    path: `/workspace/${nomBudget}`,
+    size: budget.length,
+    sha256: createHash("sha256").update(budget).digest("hex"),
+  };
+  const avant = fake.requests.length;
+  const resultat = await withApprovalContext(contexte, () =>
+    outil.execute(fichier),
+  );
+  expect(resultat).toBe(
+    vendorAnswer({ isError: false, text: JSON.stringify(recu) }),
+  );
+  expect(disque.get(recu.path)).toEqual(budget);
+  expect(fake.requests.slice(avant).map((r) => r.owner)).toEqual([
+    "alice",
+    "alice",
+  ]);
+  const lignes = await database
+    .select()
+    .from(auditEvents)
+    .where(
+      and(
+        eq(auditEvents.targetId, ref),
+        eq(auditEvents.eventType, "mcp.call_succeeded"),
+        eq(auditEvents.initiatorId, routine.id),
+      ),
+    );
+  expect(lignes).toHaveLength(1);
+  expect(lignes[0]).toMatchObject({
+    initiatorKind: "routine",
+    payload: {
+      actor: aliceId,
+      bot: botId,
+      tool: nom,
+      effect: "write",
+      identifiers: { file: "b!Finances/01BUDGET" },
+    },
+  });
+  expect(JSON.stringify(lignes)).not.toContain("Total voté");
+  await database
+    .delete(pluginGrants)
+    .where(and(eq(pluginGrants.ref, ref), eq(pluginGrants.agentId, botId)));
+  try {
+    expect((await offerts()).map((outil) => outil.ref)).not.toContain(ref);
+  } finally {
+    await database
+      .insert(pluginGrants)
+      .values({ kind: "mcp", ref, agentId: botId });
+  }
 });
 
 describe("l'invitation passe par la personne, à chaque fois", () => {

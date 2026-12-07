@@ -230,9 +230,9 @@ import {
 } from "./passwords/resume";
 import { createSignInService } from "./passwords/service";
 import { createPasswordStore } from "./passwords/store";
+import { createEcartDeLaPersonne, SansRole } from "./people/ecart";
 import { createOnboardingStore } from "./people/onboarding";
 import { createProfileStore } from "./people/profile";
-import { createEcartDeLaPersonne, SansRole } from "./people/ecart";
 import { createPeopleStore } from "./people/store";
 import { BROKERED_PROFILE } from "./plugins/access";
 import { UNFINISHED_REVOCATION_AFTER_MS } from "./plugins/account-check";
@@ -244,6 +244,7 @@ import { assertActivatable, providerDecision } from "./plugins/broker";
 import { useRoutineTools } from "./plugins/builtin-routines";
 import { useComposioClient } from "./plugins/composio";
 import { createComposioClient } from "./plugins/composio-adapter";
+import { preparerDepotSurOrdinateur } from "./plugins/fichier-ordinateur";
 import { backfillBrokeredLogos } from "./plugins/logos";
 import { installerCoffreMessagerie } from "./plugins/messagerie-coffre";
 import { redirectUriFor } from "./plugins/oauth";
@@ -1269,6 +1270,13 @@ await ensureSingleUserIdentity(database, {
 // is given to every Bot. See personal-defaults.ts.
 const pluginStore = withPersonalDefaults(
   createPluginStore({
+    prepareComputerFile: preparerDepotSurOrdinateur({
+      gateway: computerGateway,
+      isolation: computerProvider?.isolation,
+      singleUser: config.singleUser,
+      actorFor,
+      profileFor: (actor, botId) => agentProfileStore.get(actor, botId),
+    }),
     database,
     deploymentId,
     auditStore: bootAuditStore,

@@ -18,6 +18,7 @@
  * Ce qu'ils ne tiennent pas : ce que le modèle fait de la consigne. Il faudrait le vrai modèle.
  */
 import { afterAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -322,12 +323,37 @@ describe("le calcul du guide, sur l'ordinateur du collègue IA", () => {
     }
   });
 
-  test("sur la copie de ce que le collègue IA a lu, le script écrit les valeurs du tableau « Relire la note », recalculées ici", async () => {
-    // La copie : le texte lu, tel quel, ligne du nom comprise.
-    const { code, sortie } = calculer(
-      (await lire("01VOTE")).text,
-      (await lire("01CHAPITRES")).text,
+  test("le script lit les deux chemins du dépôt et rend les valeurs du tableau « Relire la note »", async () => {
+    const deposer = async (itemId: string) => {
+      const result = await callTool(
+        {
+          ...alice,
+          saveFileToComputer: async (_name, bytes) => {
+            const path = `import-${itemId}.csv`;
+            writeFileSync(join(dossier, path), bytes);
+            return {
+              path,
+              size: bytes.byteLength,
+              sha256: createHash("sha256").update(bytes).digest("hex"),
+            };
+          },
+        },
+        "save_file_to_computer",
+        { driveId: DRIVE, itemId },
+      );
+      expect(result.isError).toBe(false);
+      return JSON.parse(result.text).path as string;
+    };
+    const chemins = await Promise.all([
+      deposer("01VOTE"),
+      deposer("01CHAPITRES"),
+    ]);
+    const commande = Bun.spawnSync(
+      [process.execPath, "ecarts-budget.mjs", ...chemins],
+      { cwd: dossier },
     );
+    const code = commande.exitCode;
+    const sortie = commande.stdout.toString();
     expect(code).toBe(0);
     expect(sortie).not.toContain("CONTRÔLE ÉCHOUÉ");
 
@@ -526,7 +552,8 @@ describe("le calcul du guide, sur l'ordinateur du collègue IA", () => {
     for (const passage of [
       "bun ecarts-budget.mjs",
       "« CONTRÔLE ÉCHOUÉ »",
-      "« [truncated »",
+      "save_file_to_computer",
+      "avec le chemin du budget voté puis celui de l'export",
       VOTE,
       "execution-chapitres-AAAA-MM.csv",
       "Pour un écart au budget voté, cite les deux fichiers.",

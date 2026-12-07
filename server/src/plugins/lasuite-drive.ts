@@ -10,13 +10,6 @@ import {
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import {
-  cleanText,
-  extractPdfText,
-  pdfCutNote,
-  pdfFileRefusal,
-  surUneLigne,
-} from "../documents/pdf-text";
-import {
   officeToolResult,
   officeWithoutReader,
 } from "../documents/office-result";
@@ -25,8 +18,20 @@ import {
   claimsToBeOffice,
   officeFileRefusal,
 } from "../documents/office-text";
+import {
+  cleanText,
+  extractPdfText,
+  pdfCutNote,
+  pdfFileRefusal,
+  surUneLigne,
+} from "../documents/pdf-text";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
 import { laSuiteDriveFor } from "./catalogue";
+import {
+  MAX_COMPUTER_FILE_BYTES,
+  type SaveFileToComputer,
+  saveDownloadedFile,
+} from "./fichier-ordinateur";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
 import { storageUrlAdmitted } from "./lasuite";
 import {
@@ -174,6 +179,18 @@ const TOOLS: readonly McpTool[] = Object.freeze([
     },
   },
   {
+    name: "save_file_to_computer",
+    description:
+      "Copie le fichier original sur l'ordinateur du collègue IA. Rend le chemin, la taille et l'empreinte SHA-256.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        fileId: { type: "string", description: "Identifiant du fichier." },
+      },
+      required: ["fileId"],
+    },
+  },
+  {
     name: "upload_file",
     description: `Put a new text file in the person's Drive, in their name: a file name ending in .md, .txt or .csv, and its content, at the top level of their Drive or inside a folder. The person is always asked to approve this first, and reads the name and content on the approval card. At the top level, only the person can open the file until they share it in Drive. Inside a folder, everybody who can open the folder can open it at once, so all of it must fit on the card: at most ${APPROVAL_PREVIEW_CHARS} characters of content and nothing that looks like a password, a key or a token; put a longer file at the top level. At most ${MAX_UPLOAD_BYTES} bytes. It cannot change, move, share or delete any file.`,
     inputSchema: {
@@ -211,6 +228,7 @@ type Connection = {
   url: string;
   token?: string;
   actorId?: string;
+  saveFileToComputer?: SaveFileToComputer;
   signal?: AbortSignal;
 };
 type Environment = Record<string, string | undefined>;
@@ -803,7 +821,7 @@ export async function callTool(
   return await avecArret(
     connection.signal,
     "Fichiers",
-    toolName !== "upload_file",
+    toolName !== "upload_file" && toolName !== "save_file_to_computer",
     () => appeler(connection, toolName, args, environment),
   );
 }
@@ -876,11 +894,19 @@ async function appeler(
     return listAnswer(environment, listed.body, "This folder is empty.");
   }
 
-  if (toolName === "read_file") {
+  const copier = toolName === "save_file_to_computer";
+  if (toolName === "read_file" || copier) {
+    if (copier && (!connection.actorId || !connection.saveFileToComputer)) {
+      return refusal(
+        "La copie demande le compte de la personne et un ordinateur autorisé.",
+      );
+    }
     const id = documentIdSegment(args.fileId);
     if (!id)
       return failure(
-        "read_file needs the fileId that a search or a list returned.",
+        copier
+          ? "Indiquez l'identifiant du fichier à copier."
+          : "read_file needs the fileId that a search or a list returned.",
       );
     const identifiers = { fileId: id };
     const read = await drive(connection, environment, "GET", `/items/${id}/`);
@@ -944,44 +970,56 @@ async function appeler(
      * L'ancien format binaire (`.doc`, `.xls`) est refusé avant, en le disant.
      */
     const office = !pdf && claimsToBeOffice(mimeType, name);
-    if (!pdf && !office && claimsToBeLegacyOffice(mimeType, name)) {
-      return {
-        ...refusal(`${header}\n\n${officeFileRefusal("legacy", inline)}`),
-        identifiers,
-      };
-    }
-    if (!pdf && !office && !isTextual(mimeType)) {
-      return {
-        ...refusal(
-          `${header}\n\nThis is a ${shownType || "binary"} file, which this connector cannot read as text. Give the person its link.`,
-        ),
-        identifiers,
-      };
-    }
-    // Sans personne, aucun PDF : le lecteur isolé lit pour une personne, dans sa voie.
-    if (pdf && !connection.actorId) {
-      return {
-        ...refusal(
-          `${productName()} n'a pas lu « ${inline} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
-        ),
-        identifiers,
-      };
-    }
-    if (office && !connection.actorId) {
-      return { ...refusal(officeWithoutReader(inline)), identifiers };
-    }
-    if (
-      office &&
-      typeof item.size === "number" &&
-      item.size > MAX_OFFICE_BYTES
-    ) {
-      return {
-        ...refusal(officeFileRefusal("too-large", inline)),
-        identifiers,
-      };
-    }
-    if (pdf && typeof item.size === "number" && item.size > MAX_PDF_BYTES) {
-      return { ...refusal(pdfFileRefusal("too-large", inline)), identifiers };
+    if (copier) {
+      if (
+        typeof item.size === "number" &&
+        item.size > MAX_COMPUTER_FILE_BYTES
+      ) {
+        return {
+          ...refusal("Le fichier dépasse la taille maximale de copie."),
+          identifiers,
+        };
+      }
+    } else {
+      if (!pdf && !office && claimsToBeLegacyOffice(mimeType, name)) {
+        return {
+          ...refusal(`${header}\n\n${officeFileRefusal("legacy", inline)}`),
+          identifiers,
+        };
+      }
+      if (!pdf && !office && !isTextual(mimeType)) {
+        return {
+          ...refusal(
+            `${header}\n\nThis is a ${shownType || "binary"} file, which this connector cannot read as text. Give the person its link.`,
+          ),
+          identifiers,
+        };
+      }
+      // Sans personne, aucun PDF : le lecteur isolé lit pour une personne, dans sa voie.
+      if (pdf && !connection.actorId) {
+        return {
+          ...refusal(
+            `${productName()} n'a pas lu « ${inline} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
+          ),
+          identifiers,
+        };
+      }
+      if (office && !connection.actorId) {
+        return { ...refusal(officeWithoutReader(inline)), identifiers };
+      }
+      if (
+        office &&
+        typeof item.size === "number" &&
+        item.size > MAX_OFFICE_BYTES
+      ) {
+        return {
+          ...refusal(officeFileRefusal("too-large", inline)),
+          identifiers,
+        };
+      }
+      if (pdf && typeof item.size === "number" && item.size > MAX_PDF_BYTES) {
+        return { ...refusal(pdfFileRefusal("too-large", inline)), identifiers };
+      }
     }
     const target = contentUrlAdmitted(item.url, origin, id);
     if (!target) {
@@ -1034,6 +1072,12 @@ async function appeler(
       };
     }
 
+    if (copier) {
+      return {
+        ...(await saveDownloadedFile(connection, name, response)),
+        identifiers,
+      };
+    }
     if (pdf) {
       let bytes: Uint8Array | null;
       try {

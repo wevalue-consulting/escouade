@@ -216,12 +216,13 @@ afterAll(() => {
 });
 
 describe("la liste des outils", () => {
-  test("cinq outils, dont une seule écriture, et aucun partage", async () => {
+  test("les six outils de Fichiers", async () => {
     const tools = await listTools({ url: fake.driveApiUrl });
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "list_files",
       "list_folder",
       "read_file",
+      "save_file_to_computer",
       "search_files",
       "upload_file",
     ]);
@@ -1717,6 +1718,113 @@ describe("Escouade (#571) : un document Word ou OpenDocument de Fichiers", () =>
       expect(mediaRequests(before)).toEqual([]);
     } finally {
       fake.items.delete(HEAVY);
+    }
+  });
+});
+
+describe("copier un fichier de Fichiers sur l'ordinateur (#652)", () => {
+  const enregistrer = async (nom: string, contenu: Uint8Array) => ({
+    path: `/workspace/${nom}`,
+    size: contenu.byteLength,
+    sha256: new Bun.CryptoHasher("sha256").update(contenu).digest("hex"),
+  });
+
+  test.each([
+    [
+      "annexe.bin",
+      "application/octet-stream",
+      Uint8Array.of(0xff, 0x80, 0, 0x50),
+    ],
+    ["lettre.txt", "text/plain", Uint8Array.of(0xef, 0xbb, 0xbf, 65, 13, 10)],
+  ] as const)(
+    "dépose les octets de %s à l'identique",
+    async (nom, mime, contenu) => {
+      fake.items.set(ALICE_ODD_TEXT, {
+        id: ALICE_ODD_TEXT,
+        title: nom,
+        type: "file",
+        mimetype: mime,
+        content: contenu,
+        readers: ["alice"],
+        editors: ["alice"],
+      });
+      try {
+        const copies: Uint8Array[] = [];
+        const result = await callTool(
+          {
+            ...alice(),
+            saveFileToComputer: async (name, bytes) => {
+              expect(name).toBe(nom);
+              copies.push(bytes);
+              return enregistrer(name, bytes);
+            },
+          },
+          "save_file_to_computer",
+          { fileId: ALICE_ODD_TEXT },
+          ENVIRONMENT,
+        );
+        expect(copies).toEqual([contenu]);
+        expect(result.isError).toBe(false);
+        expect(result.identifiers).toEqual({ fileId: ALICE_ODD_TEXT });
+        expect(JSON.parse(result.text)).toEqual(
+          await enregistrer(nom, contenu),
+        );
+        expect(fake.requests.at(-1)?.path).toBe(
+          `/media/item/${ALICE_ODD_TEXT}/${nom}`,
+        );
+      } finally {
+        fake.items.delete(ALICE_ODD_TEXT);
+      }
+    },
+  );
+
+  test("sans compte personnel ou sans ordinateur, aucune requête", async () => {
+    const before = fake.requests.length;
+    for (const connexion of [
+      alice(),
+      { ...alice(), actorId: undefined, saveFileToComputer: enregistrer },
+    ]) {
+      const result = await callTool(
+        connexion,
+        "save_file_to_computer",
+        { fileId: ALICE_NOTE },
+        ENVIRONMENT,
+      );
+      expect(result).toMatchObject({ isError: true, definitive: true });
+    }
+    expect(fake.requests).toHaveLength(before);
+  });
+
+  test("arrête la copie aux métadonnées si le fichier est trop gros, indisponible ou inaccessible", async () => {
+    fake.items.set(ALICE_ODD_TEXT, {
+      id: ALICE_ODD_TEXT,
+      title: "annexe.bin",
+      type: "file",
+      declaredSize: 1_000_001,
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      for (const id of [
+        ALICE_ODD_TEXT,
+        ALICE_PENDING,
+        ALICE_FOLDER,
+        BRUNO_NOTE,
+      ]) {
+        const before = fake.requests.length;
+        const result = await callTool(
+          { ...alice(), saveFileToComputer: enregistrer },
+          "save_file_to_computer",
+          { fileId: id },
+          ENVIRONMENT,
+        );
+        expect(result.isError).toBe(true);
+        expect(fake.requests.slice(before).map((r) => r.path)).toEqual([
+          `/external_api/v1.0/items/${id}/`,
+        ]);
+      }
+    } finally {
+      fake.items.delete(ALICE_ODD_TEXT);
     }
   });
 });

@@ -18,6 +18,7 @@
  * des contenus non fiables (`plugins/tools.ts`), comme tout résultat de connecteur.
  */
 import { MAX_OFFICE_BYTES } from "@openbot/shared/attachments";
+import { readBytesAtMost } from "@openbot/shared/file-download";
 import { productName } from "@openbot/shared/product-name";
 import { MAX_RESULT_CHARS, type McpCallResult } from "../plugins/mcp";
 import {
@@ -27,6 +28,8 @@ import {
   officeCutNote,
   officeFileRefusal,
 } from "./office-text";
+
+export { readBytesAtMost };
 
 /** Caractères lus au plus pour un résultat d'outil : la place d'un résultat, moins l'en-tête et la note. */
 export const OFFICE_RESULT_CHARACTERS = MAX_RESULT_CHARS - 1_000;
@@ -42,33 +45,6 @@ const refusal = (text: string): McpCallResult => ({
   truncated: false,
   definitive: true,
 });
-
-/**
- * Les octets d'un téléchargement, ou `null` dès qu'ils dépassent `maxBytes` : la suite n'est pas
- * téléchargée. La taille annoncée par le service a pu être vérifiée avant ; c'est le corps reçu qui
- * compte.
- */
-export async function readBytesAtMost(
-  response: Response,
-  maxBytes: number,
-): Promise<Uint8Array | null> {
-  if (!response.body) return new Uint8Array(0);
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      received += value.byteLength;
-      if (received > maxBytes) return null;
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  return Buffer.concat(chunks);
-}
 
 /**
  * Le refus d'un document qu'un connecteur ne lit pas faute de personne : le lecteur lit pour

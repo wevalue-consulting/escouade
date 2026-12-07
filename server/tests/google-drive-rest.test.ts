@@ -44,6 +44,15 @@ const connection = {
   token: "test-token",
 };
 
+const ordinateur = {
+  actorId: "alice",
+  saveFileToComputer: async (name: string, bytes: Uint8Array) => ({
+    path: `/workspace/${name}`,
+    size: bytes.byteLength,
+    sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
+  }),
+};
+
 const realFetch = globalThis.fetch;
 
 /**
@@ -171,7 +180,11 @@ describe("the adapter is the transport the catalogue asks for", () => {
        * which a reworded, mistyped or entirely different error cannot satisfy.
        */
       const calls = stubFetch(anyToolsBody);
-      const result = await callTool(connection, tool.name, argsFor(tool));
+      const result = await callTool(
+        { ...connection, ...ordinateur },
+        tool.name,
+        argsFor(tool),
+      );
       expect(calls.length).toBeGreaterThan(0);
       expect(result.isError).toBe(false);
     }
@@ -194,7 +207,7 @@ describe("the adapter is the transport the catalogue asks for", () => {
  * which Drive answers with a 401 whose meaning is a great deal less obvious.
  */
 describe("a call with no credential never leaves the process", () => {
-  const withoutToken = { url: connection.url };
+  const withoutToken = { url: connection.url, ...ordinateur };
 
   test("every advertised tool refuses, and none of them requests anything", async () => {
     stubFetch(anyToolsBody);
@@ -1481,5 +1494,105 @@ describe("Escouade (#571) : un document Word ou OpenDocument de Drive", () => {
       "la lecture d'un document se fait pour une personne",
     );
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("copier un fichier Google Drive sur l'ordinateur (#652)", () => {
+  test.each([
+    [
+      "image.bin",
+      "application/octet-stream",
+      Uint8Array.of(0xff, 0x80, 0, 0x50),
+    ],
+    ["lettre.txt", "text/plain", Uint8Array.of(0xef, 0xbb, 0xbf, 65, 13, 10)],
+  ] as const)(
+    "copie les octets de %s depuis la cible du raccourci",
+    async (name, mimeType, bytes) => {
+      const requetes: URL[] = [];
+      globalThis.fetch = (async (
+        input: string | URL,
+        options?: RequestInit,
+      ) => {
+        const url = new URL(input);
+        requetes.push(url);
+        expect(options?.redirect).toBe("manual");
+        expect(url.searchParams.get("supportsAllDrives")).toBe("true");
+        if (url.pathname.endsWith("/raccourci"))
+          return Response.json({
+            mimeType: "application/vnd.google-apps.shortcut",
+            shortcutDetails: { targetId: "original" },
+          });
+        expect(url.pathname).toEndWith("/files/original");
+        if (url.searchParams.get("alt") === "media") return new Response(bytes);
+        expect(url.searchParams.get("fields")?.split(",")).toContain("size");
+        return Response.json({
+          name,
+          mimeType,
+          size: String(bytes.byteLength),
+        });
+      }) as typeof fetch;
+      const copies: Uint8Array[] = [];
+      const result = await callTool(
+        {
+          ...connection,
+          ...ordinateur,
+          saveFileToComputer: async (nom, contenu) => {
+            expect(nom).toBe(name);
+            copies.push(contenu);
+            return ordinateur.saveFileToComputer(nom, contenu);
+          },
+        },
+        "save_file_to_computer",
+        { fileId: "raccourci" },
+      );
+      expect(copies).toEqual([bytes]);
+      expect(result.isError).toBe(false);
+      expect(JSON.parse(result.text)).toEqual(
+        await ordinateur.saveFileToComputer(name, bytes),
+      );
+      expect(requetes).toHaveLength(3);
+    },
+  );
+
+  test("sans compte personnel ou sans ordinateur, aucune requête", async () => {
+    const calls = stubFetch(anyToolsBody);
+    for (const incomplet of [
+      { actorId: "alice" },
+      { saveFileToComputer: ordinateur.saveFileToComputer },
+    ]) {
+      const result = await callTool(
+        { ...connection, ...incomplet },
+        "save_file_to_computer",
+        { fileId: "dossier" },
+      );
+      expect(result).toMatchObject({ isError: true, definitive: true });
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  test.each([
+    [
+      "un document natif",
+      { mimeType: "application/vnd.google-apps.document" },
+      "original",
+    ],
+    [
+      "un fichier trop gros",
+      { mimeType: "text/plain", size: "1000001" },
+      "taille",
+    ],
+  ] as const)("refuse %s dès les métadonnées", async (_cas, fichier, motif) => {
+    const calls = stubFetch(fichier);
+    const result = await callTool(
+      { ...connection, ...ordinateur },
+      "save_file_to_computer",
+      { fileId: "document" },
+    );
+    expect(result).toMatchObject({ isError: true, definitive: true });
+    expect(result.text).toContain(motif);
+    expect(calls).toHaveLength(1);
+    expect(
+      new URL(calls[0]!.url).searchParams.get("fields")?.split(","),
+    ).toContain("size");
   });
 });

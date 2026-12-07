@@ -7,6 +7,7 @@ import {
   DEPLOYMENT_INITIATOR,
 } from "../../audit";
 import type { EntraTokens } from "../../auth/entra-refusal";
+import { cutAtCodeUnits } from "../../channels/text";
 import type { ActionPolicy } from "../../computer/policy";
 import type {
   CredentialSecretReader,
@@ -19,7 +20,6 @@ import {
   withoutStatement,
 } from "../../db/query-failure";
 import { pendingAuthorizations } from "../../db/schema";
-import { cutAtCodeUnits } from "../../channels/text";
 import type {
   CheckPrivateShare,
   PrivateShareSentPhrase,
@@ -37,6 +37,10 @@ import type {
   RecordedScheme,
 } from "../broker";
 import { type CatalogueEntry, resolveServerUrl } from "../catalogue";
+import type {
+  PrepareComputerFile,
+  SaveFileToComputer,
+} from "../fichier-ordinateur";
 import { commeLu, messageDuReseau } from "../markdown-link";
 import { type ListedTool, McpServerError } from "../mcp";
 import type { AccountMode } from "../shared-accounts";
@@ -1536,6 +1540,7 @@ export type AccessToken = {
 };
 
 export type PluginStoreOptions = {
+  prepareComputerFile?: PrepareComputerFile;
   approvalGate?: ApprovalGate;
   /**
    * The owner's permission before a connector call sends content to other people.
@@ -1572,6 +1577,7 @@ export type PluginStoreOptions = {
    */
   callVendor?: (
     connection: {
+      saveFileToComputer?: SaveFileToComputer;
       url: string;
       token?: string;
       actorId?: string;
