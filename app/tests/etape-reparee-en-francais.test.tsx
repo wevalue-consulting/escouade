@@ -213,7 +213,7 @@ test("le panneau Activité dit « peut-être fait » d'une action arrêtée en r
   ]);
   const [clic, commande] = calls.map((call) => call.did);
   expect(clic).toMatchObject({ kind: "browser", maybeDone: true });
-  expect(clic?.failed).toBeUndefined();
+  expect(clic).not.toHaveProperty("failed");
   expect(clic?.output).toStartWith("Peut-être exécuté.");
   expect(commande).toMatchObject({ kind: "command", maybeDone: true });
 
@@ -271,7 +271,11 @@ test("relue sans « peut-être », une entrée du panneau perd la marque", () =>
   recordActivity("ordinateur-454-relu", [
     { id: "relu-1", did: { ...did, maybeDone: true } },
   ]);
-  expect(activityFor("ordinateur-454-relu")[0]?.maybeDone).toBe(true);
+  expect(activityFor("ordinateur-454-relu")).toMatchObject([
+    { id: "relu-1", maybeDone: true },
+  ]);
   recordActivity("ordinateur-454-relu", [{ id: "relu-1", did }]);
-  expect(activityFor("ordinateur-454-relu")[0]?.maybeDone).toBeUndefined();
+  const [relue] = activityFor("ordinateur-454-relu");
+  expect(relue).toMatchObject({ id: "relu-1", subject: "ls" });
+  expect(relue).not.toHaveProperty("maybeDone");
 });
