@@ -73,8 +73,7 @@ export function useColleaguesStep({
 }
 
 /**
- * Les collègues, un par ligne : l'avatar, le nom, « Chef d'équipe » s'il l'est, et son rôle. Le chef
- * d'équipe porte aussi la pastille du béret sur sa tête (#86, spec 07), comme dans l'application.
+ * Les collègues, un par ligne, dans l'ordre que le serveur donne : l'avatar, le nom et son rôle.
  */
 function ColleagueList({
   collegues,
@@ -118,21 +117,11 @@ function ColleagueList({
               name={collegue.name}
               seed={collegue.avatarSeed}
               size={40}
-              teamLead={collegue.teamLead}
             />
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex flex-wrap items-center gap-2">
               <span className="font-medium text-sm">{collegue.name}</span>
-              {collegue.teamLead ? (
-                /*
-                 * Le texte en couleur de texte, pas en violet : `text-primary` sur sa teinte ne tenait
-                 * pas 4,5:1 (4,48 en clair, 2,87 en sombre). Vérifié dans design-tokens.test.ts.
-                 */
-                <span className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-foreground text-xs">
-                  {t("Chef d'équipe", "Team lead")}
-                </span>
-              ) : null}
             </span>
             {collegue.roleDescription ? (
               <span className="mt-0.5 block text-muted-foreground text-sm">

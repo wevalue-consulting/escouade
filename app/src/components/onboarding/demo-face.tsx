@@ -16,7 +16,7 @@ export const DEMO_FACE_SEED = "tete-06";
 
 /**
  * Une tête de collègue IA dans l'une des images de l'accueil, à la place de l'orbe d'OpenBot :
- * celle d'un collègue (sa graine, son nom, la pastille du béret s'il est chef d'équipe), ou celle des
+ * celle d'un collègue (sa graine, son nom), ou celle des
  * démonstrations (`DEMO_FACE_SEED`).
  *
  * Décorative : l'image qui l'entoure, ou le texte de l'étape, dit ce qu'on montre, et son conteneur
@@ -29,13 +29,11 @@ export function DemoFace({
   name = t("Assistant général", "General assistant"),
   size,
   state = "idle",
-  teamLead = false,
 }: {
   seed?: string;
   name?: string;
   size: number;
   state?: ColleagueState;
-  teamLead?: boolean;
 }) {
   return (
     <span
@@ -43,13 +41,7 @@ export function DemoFace({
       className="inline-flex shrink-0"
       data-demo-face={seed}
     >
-      <ColleagueFace
-        name={name}
-        seed={seed}
-        size={size}
-        state={state}
-        teamLead={teamLead}
-      />
+      <ColleagueFace name={name} seed={seed} size={size} state={state} />
     </span>
   );
 }

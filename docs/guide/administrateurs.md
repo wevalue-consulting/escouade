@@ -1306,12 +1306,12 @@ proposition.
 - Pas de plafond de consultations pour toute l'instance.
 
 **Au registre.** Les actions d'un spécialiste consulté portent le genre d'initiateur `consultation`
-(« Consulté par un chef d'équipe » à l'écran) et l'identifiant du tour du chef d'équipe. Elles
+(« Consulté par un collègue IA » à l'écran) et l'identifiant du tour du chef d'équipe. Elles
 restent dans la chaîne de la demande ([Suivre une demande dans le registre](#suivre-une-demande-dans-le-registre)).
 L'essai d'une règle sur l'historique et « Ce qui se passerait » les rejouent comme une
 consultation, et non comme une action de la personne : une règle sur
 `initiator.kind == "consultation"` les atteint, une règle sur `initiator.kind == "person"` non.
-« Ce qui se passerait » propose aussi « A team lead consulting it » comme initiateur, mais ne rejoue
+« Ce qui se passerait » propose aussi « Another Bot consulting it » comme initiateur, mais ne rejoue
 pas la lecture seule d'une consultation : sa réponse le dit, parmi ce qu'elle ne vérifie pas.
 
 **Avant de donner une application à un chef d'équipe.** Celui du paquet par défaut n'en a aucune.

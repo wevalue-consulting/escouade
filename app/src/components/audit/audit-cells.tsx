@@ -490,9 +490,9 @@ export function startedByText(
             `Handed on by ${nameFor(event.initiatorId)}`,
           )
         : t("Transmis", "Handed on");
-    // Escouade (#82) : l'identifiant est celui du tour du chef d'équipe, pas un nom à montrer.
+    // Escouade (#82) : l'identifiant est celui du tour du collègue qui consulte, pas un nom à montrer.
     case "consultation":
-      return t("Consulté par un chef d'équipe", "Consulted by a team lead");
+      return t("Consulté par un collègue IA", "Consulted by a Bot");
     case "memory":
       return t("Une source de mémoire", "A memory source");
     case "responsibility":

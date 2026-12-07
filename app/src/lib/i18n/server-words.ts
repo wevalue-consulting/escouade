@@ -44,15 +44,6 @@ const SERVER_WORDS_FR = new Map<string, string>([
   ["Couldn't find that Bot.", "Ce collègue IA est introuvable."],
   ["Invalid Bot ID.", "L'identifiant du collègue IA n'est pas valide."],
   ["A Bot id is required.", "Il manque l'identifiant du collègue IA."],
-  // Escouade (#81) : le marqueur de chef d'équipe (`server/src/agents/team-lead.ts`).
-  [
-    "This Bot can't be a team lead: it is linked to an address, its own or the one this deployment gives Bots created in the app. Only a Bot this server runs itself can be one.",
-    "Ce collègue IA ne peut pas être chef d'équipe : il est relié à une adresse, la sienne ou celle que le déploiement donne aux collègues IA créés dans l'interface. Seul un collègue que le serveur fait tourner lui-même peut l'être.",
-  ],
-  [
-    "The deployment package makes this Bot a team lead, so it would be one again at the next restart. Remove team_lead from it in the package instead.",
-    "Le paquet de déploiement déclare ce collègue IA chef d'équipe : il le redeviendrait au prochain démarrage. Pour qu'il ne le soit plus, retirez team_lead de ce collègue IA dans le paquet.",
-  ],
   ["Couldn't find that conversation.", "Cette conversation est introuvable."],
   [
     "You're not in this conversation.",

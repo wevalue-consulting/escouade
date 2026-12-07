@@ -363,12 +363,6 @@ body {
   --colleague-8-accent: #b3a9ff;
   /* Le ressort court du mouvement « Signature » : il dépasse un peu, puis se pose. */
   --colleague-spring: linear(0, 0.55 20%, 1.06 42%, 0.98 62%, 1.005 80%, 1);
-  /*
-   * Le béret du chef d'équipe, couleur du texte et cerclé du fond : bleu nuit sur blanc en clair,
-   * clair sur bleu nuit en sombre.
-   */
-  --colleague-beret: var(--foreground);
-  --colleague-beret-edge: var(--background);
 }
 /*
  * Combien de fois se joue chaque animation qui dure le temps d'un tour. Partout, dans les listes, la
