@@ -62,8 +62,10 @@ ligne.
   <img src="../assets/decision-clair.svg" alt="Décision d'une action : règles de refus, règles d'autorisation, catégorie sensible, validation de l'agent ; exécutée ou refusée, toujours inscrite au registre." width="100%">
 </picture>
 
-- **Isolation** : chaque collègue IA travaille dans son propre conteneur (navigateur, fichiers,
-  terminal). Sous Docker, l'exécution sous gVisor est possible (`COMPUTER_RUNTIME=runsc`).
+- **Isolation** : les collègues IA travaillent dans un conteneur (navigateur, fichiers, terminal) :
+  un par personne avec le superviseur, un seul pour toutes les personnes sur l'ordinateur partagé, et
+  un à lui pour un collègue IA Isolé (voir [Les mots de passe des sites](#les-mots-de-passe-des-sites),
+  « Le partage de l'ordinateur »). Sous Docker, l'exécution sous gVisor est possible (`COMPUTER_RUNTIME=runsc`).
   Kubernetes n'est pas pris en charge aujourd'hui.
 - **Règles d'action** : chaque action passe la politique du déploiement (CEL) avant de s'exécuter.
   Le moteur refuse ce qu'aucune règle n'autorise, et une règle cassée refuse. La politique livrée
@@ -110,7 +112,8 @@ ligne.
   serveur qui a reçu l'identifiant, jamais en base. Il est oublié à la fin de ce pas (connexion
   réussie, retour au formulaire), à l'annulation, à la reprise en main, et au plus tard à l'échéance
   de la demande, même si personne ne la rouvre. Si le code arrive après un redémarrage ou sur une
-  autre instance, seul le code est nettoyé à ce pas.
+  autre instance, seul le code est nettoyé à ce pas. Le reste du parcours : voir
+  [Les mots de passe des sites](#les-mots-de-passe-des-sites).
 - **Comptes personnels (Microsoft 365, Notion, Docs)** : chaque appel part avec le jeton de la personne qui
   demande, jamais celui d'une autre. Un collègue IA d'équipe publié ne prête jamais le compte de son
   propriétaire : il prend celui de la personne qui lui parle, avec son accord. Un appel qui nommerait
@@ -1436,6 +1439,103 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
 - Le registre est en ajout seul dans la base : une contrainte empêche de modifier ou supprimer une
   ligne.
 - Export JSON ou CSV depuis **Admin → Audit**, avec les filtres de la liste.
+
+## Les mots de passe des sites
+
+**Disponible.** Un collègue IA qui doit se connecter à un site avec le compte d'une personne ouvre une
+demande de connexion (`computer_request_sign_in`). La personne répond dans un formulaire privé, hors de
+la conversation (`app/src/components/passwords/sign-in-form.tsx`) : elle saisit un identifiant, en
+choisit un qu'elle a enregistré, prend la main sur le navigateur, ou refuse. Ce qu'elle saisit part
+au serveur en une requête, puis à l'ordinateur du collègue IA, qui le tape dans la page
+(`agent-computer/src/sign-in.ts`). Ce n'est jamais un argument ni un résultat d'outil, un message de
+la conversation, une ligne du registre ou du journal du serveur. Les routes du formulaire ne relaient
+aucun message d'erreur qu'elles n'ont pas écrit : une erreur de la base pourrait citer la requête,
+donc le mot de passe. Le guide de l'agent décrit le parcours
+([Mots de passe et connexions](agents.md#mots-de-passe-et-connexions)), celui de l'administrateur la
+permission « Password manager » ([Mots de passe des sites](administrateurs.md#mots-de-passe-des-sites)).
+
+**Le chiffrement.** Un identifiant enregistré est une ligne de `saved_logins` : la personne, le site
+sous forme d'origine exacte (protocole, hôte, port, sans chemin ; `http` admis), le nom d'utilisateur
+en clair, le mot de passe chiffré, et la date de dernière utilisation. Le mot de passe est chiffré en
+AES-256-GCM sous `KEY_ENCRYPTION_KEY`, lié à sa ligne (la personne, le site, le nom d'utilisateur ;
+voir [Les valeurs chiffrées et leur place](#les-valeurs-chiffrées-et-leur-place)). Il n'est déchiffré
+que pour être tapé, quand sa propriétaire l'a choisi dans le formulaire pour cette demande, et
+seulement si son site est exactement celui de la demande. Aucune route ne le rend : l'écran
+**Mots de passe** montre le site et le nom d'utilisateur. Enregistrer de nouveau le même nom pour le
+même site remplace le mot de passe. Les identifiants d'une personne sont effacés avec elle. La demande
+elle-même (`sign_in_requests`) ne porte aucun identifiant : le site, la raison écrite par le collègue
+IA, le résultat, et, pour un tour sans navigateur, la conversation à reprendre.
+
+**Ce que garde le registre.** `password.saved` et `password.deleted` : le site et l'id de
+l'identifiant. `computer.sign_in_requested`, `computer.sign_in_code_requested`,
+`computer.sign_in_completed`, `computer.sign_in_failed` et `computer.sign_in_cancelled` : le collègue
+IA, la demande, le site, la raison qu'il a donnée, la façon de répondre (`typed`, `saved`,
+`takeover`), l'id de l'identifiant enregistré utilisé, l'étape d'un échec (identifiant ou code) et
+son message, nettoyé des secrets. Jamais le nom d'utilisateur, le mot de passe ou le code. Une demande
+échue n'y laisse pas de ligne.
+
+**Trois refus avant toute saisie** (`agent-computer/src/sign-in.ts`), déterministes : c'est le contrôle
+contre la page d'hameçonnage.
+
+1. La page du navigateur doit être exactement sur l'origine demandée : un identifiant n'est pas porté
+   vers une page qui a redirigé ailleurs, ou que le collègue IA a ouverte entre-temps.
+2. La page doit montrer un formulaire de connexion.
+3. Une connexion qui change d'origine en cours de route n'est pas suivie : entre le nom d'utilisateur
+   et le mot de passe, ou au moment de demander le code. Pour un site qui confie la connexion à un
+   fournisseur d'identité (ProConnect, Microsoft, Google, un Keycloak), la demande doit donc porter
+   sur l'origine du fournisseur, ou la personne prend la main.
+
+Un identifiant enregistré ne sert que sur son origine : ni sur `http` pour un site `https`, ni sur un
+sous-domaine. Le remplissage ne passe pas par les règles d'action : `gateway.signIn` envoie
+l'identifiant à l'ordinateur sans décision de la politique, et c'est la personne qui décide, dans le
+formulaire.
+
+**L'échec se reconnaît à un indice.** Une connexion est tenue pour refusée si la page montre encore un
+champ de mot de passe ; la demande revient alors au formulaire, et le collègue IA n'en sait rien. Une
+page d'erreur, un captcha ou un « compte bloqué » sans champ de mot de passe passent pour une
+réussite.
+
+**Ce que le modèle reçoit.** Le résultat seulement : réussi ou non, le site, le résultat écrit par le
+serveur et, pour un tour sans navigateur, la façon dont la personne a répondu
+(`signInToolResult`, `server/src/passwords/service.ts`). Une connexion réussie par le formulaire
+donne l'adresse de la page atteinte, nettoyée du nom d'utilisateur, du mot de passe et du code.
+
+**Le masquage.** Les champs remplis par l'ordinateur sont marqués comme secrets : le nom d'utilisateur,
+le mot de passe et le code. L'instantané de page et la capture masquent ces champs, et tout champ de
+mot de passe, de code à usage unique ou de carte bancaire (`SENSITIVE_FIELD_SELECTOR`,
+`agent-computer/src/secret-masking.ts`) ; l'écran en direct montre en points les champs marqués. Ce qu'une personne tape pendant
+une prise en main est lu « rempli par la personne ». Les limites (page rechargée, nom prérempli par
+le site) sont dites plus haut, dans
+[Ce qu'un collègue IA peut faire](#ce-quun-collègue-ia-peut-faire), à « Connexion à un site par le
+formulaire privé ».
+
+**Le partage de l'ordinateur.** Une connexion réussie reste dans le profil de navigateur du collègue
+IA, sur le volume de son ordinateur : les cookies, et les cookies de session écrits dans un fichier
+du profil pour survivre à un redémarrage (`agent-computer/src/session-cookies.ts`). Dans le
+conteneur, Chromium est lancé avec `--password-store=basic` : les cookies y sont brouillés, pas
+protégés, et quiconque lit le volume les lit (`agent-computer/src/profiles.ts`). Les permissions du volume sont la frontière.
+
+- **Un profil par personne et par collègue IA** : deux personnes sur un même collègue IA public ne
+  partagent pas leurs sessions dans le navigateur.
+- **Les collègues IA d'une même personne partagent son ordinateur** : une commande de l'un peut lire
+  le disque, donc les profils des autres, y compris celui d'un collègue IA public écrit par quelqu'un
+  d'autre (`server/src/computer/computer-key.ts`).
+- **Sur l'ordinateur partagé** (fournisseur `shared` : `AGENT_COMPUTER_URL` sans
+  `COMPUTER_SUPERVISOR_URL`), un seul ordinateur sert toutes les personnes, et aucun collègue IA ne
+  peut y être isolé. Les sessions de toutes les personnes sont sur son disque, à portée d'une commande
+  de n'importe quel collègue IA. Un ordinateur par personne passe par le superviseur.
+- **Un collègue IA Isolé** (superviseur seulement) a son propre ordinateur, partagé par tous ceux qui
+  peuvent l'utiliser : une connexion faite pour lui vaut pour eux tous.
+
+Supprimer un identifiant enregistré ne déconnecte pas : la session reste dans le profil. Escouade ne
+la retire que par la réinitialisation d'un ordinateur (**Administration → Ordinateurs**) ou
+l'effacement des données du navigateur par la personne qui a la main ; rien ne déconnecte un seul
+site.
+
+**Une demande échue n'est pas fermée si personne ne la relit.** Une demande dure 15 minutes, mais son
+expiration n'est constatée que quand on la charge. Le lien d'un tour sans navigateur part par les
+canaux de notification de la conversation ; sans canal, ou si personne ne l'ouvre, le tour reste
+suspendu.
 
 ## Les jetons de connexion et la déconnexion
 
