@@ -104,7 +104,7 @@ export function CredentialsPage() {
             title={t("Aucun identifiant pour l'instant", "No credentials yet")}
           >
             {t(
-              "Les clés et les jetons des modèles et des connecteurs sont conservés ici.",
+              "Les clés et les jetons des modèles et des applications sont conservés ici.",
               "Keys and tokens for models and connectors are kept here.",
             )}
           </PageEmpty>

@@ -750,14 +750,18 @@ export const GALLERY: GalleryComponent[] = [
       "Show values as a bar chart. Use when comparing a handful of named things, teams, months, categories. Not for a trend over time, which is showLineChart. A point may link to the page its figure came from, such as the record or the search, when you have that address; never make one up.",
     parameters: BarChartProps,
     Component: BarChartCard as GalleryComponent["Component"],
+    // Escouade (#197) : en français, un exemple d'administration (spec 11, question 2).
     preview: {
       basis: "given",
-      title: "Revenue by team",
-      caption: "Sales leads, and Engineering is closing the gap.",
+      title: t("Courriers reçus par service", "Revenue by team"),
+      caption: t(
+        "L'état civil arrive en tête, et l'urbanisme se rapproche.",
+        "Sales leads, and Engineering is closing the gap.",
+      ),
       points: [
-        { label: "Sales", value: 120 },
-        { label: "Engineering", value: 80 },
-        { label: "Support", value: 45 },
+        { label: t("État civil", "Sales"), value: 120 },
+        { label: t("Urbanisme", "Engineering"), value: 80 },
+        { label: t("Action sociale", "Support"), value: 45 },
       ],
     },
     confirmation: "The bar chart is now on screen for the person.",
@@ -776,11 +780,11 @@ export const GALLERY: GalleryComponent[] = [
     Component: PieChartCard as GalleryComponent["Component"],
     preview: {
       basis: "given",
-      title: "Where the month went",
+      title: t("Où est passé le mois", "Where the month went"),
       points: [
-        { label: "Build", value: 48 },
-        { label: "Support", value: 26 },
-        { label: "Meetings", value: 26 },
+        { label: t("Instruction des dossiers", "Build"), value: 48 },
+        { label: t("Accueil", "Support"), value: 26 },
+        { label: t("Réunions", "Meetings"), value: 26 },
       ],
     },
     confirmation: "The donut chart is now on screen for the person.",
@@ -799,10 +803,18 @@ export const GALLERY: GalleryComponent[] = [
     Component: LineChartCard as GalleryComponent["Component"],
     preview: {
       basis: "given",
-      title: "Signups",
-      caption: "Six weeks, one release.",
-      labels: ["W1", "W2", "W3", "W4", "W5", "W6"],
-      series: [{ name: "Signups", values: [120, 180, 160, 240, 300, 420] }],
+      title: t("Demandes en ligne", "Signups"),
+      caption: t(
+        "Six semaines, une nouvelle démarche.",
+        "Six weeks, one release.",
+      ),
+      labels: [1, 2, 3, 4, 5, 6].map((week) => t(`S${week}`, `W${week}`)),
+      series: [
+        {
+          name: t("Demandes", "Signups"),
+          values: [120, 180, 160, 240, 300, 420],
+        },
+      ],
     },
     confirmation: "The line chart is now on screen for the person.",
   },
@@ -820,10 +832,19 @@ export const GALLERY: GalleryComponent[] = [
     Component: AreaChartCard as GalleryComponent["Component"],
     preview: {
       basis: "given",
-      title: "Storage used",
-      caption: "Growing steadily since the migration.",
-      labels: ["Jan", "Feb", "Mar", "Apr", "May"],
-      series: [{ name: "TB", values: [12, 19, 26, 31, 44] }],
+      title: t("Stockage utilisé", "Storage used"),
+      caption: t(
+        "En hausse régulière depuis la migration.",
+        "Growing steadily since the migration.",
+      ),
+      labels: [
+        t("janv.", "Jan"),
+        t("févr.", "Feb"),
+        t("mars", "Mar"),
+        t("avr.", "Apr"),
+        t("mai", "May"),
+      ],
+      series: [{ name: t("To", "TB"), values: [12, 19, 26, 31, 44] }],
     },
     confirmation: "The area chart is now on screen for the person.",
   },
@@ -841,11 +862,22 @@ export const GALLERY: GalleryComponent[] = [
     Component: ProgressChartCard as GalleryComponent["Component"],
     preview: {
       basis: "given",
-      title: "Migration to the new runtime",
-      caption: "Two services left.",
+      title: t(
+        "Dématérialisation des démarches",
+        "Migration to the new runtime",
+      ),
+      caption: t("Encore deux démarches.", "Two services left."),
       points: [
-        { label: "Services moved", value: 18, target: 20 },
-        { label: "Tests ported", value: 240, target: 240 },
+        {
+          label: t("Démarches en ligne", "Services moved"),
+          value: 18,
+          target: 20,
+        },
+        {
+          label: t("Formulaires repris", "Tests ported"),
+          value: 240,
+          target: 240,
+        },
       ],
     },
     confirmation: "The progress chart is now on screen for the person.",

@@ -747,6 +747,44 @@ describe("persistedInputMessages is the subtraction", () => {
     });
   });
 
+  /*
+   * Escouade (#535, point 4) : de même pour un sous-agent ou une consultation (`run_subagent`),
+   * laissé sans réponse par le tour d'avant. Seul le relais passait par le vrai lanceur de tour :
+   * retirer `run_subagent` de `MAY_STILL_RUN` ne cassait rien ici (revue de la PR 520).
+   */
+  test("un sous-agent laissé sans réponse porte la même consigne (#535)", async () => {
+    const { run, calls } = harness({
+      history: [
+        ...THREE_ROWS,
+        {
+          id: "m4",
+          role: "assistant",
+          toolCalls: [
+            { id: "call_sous_agent", name: "run_subagent", args: "{}" },
+          ],
+        },
+      ],
+    });
+
+    await run();
+
+    const [request] = calls.runs;
+    const seeded = request?.input.messages ?? [];
+    expect(seeded.map((message) => message.id).slice(3, 5)).toEqual([
+      "m4",
+      maybeRunAnswerId("call_sous_agent"),
+    ]);
+    expect(seeded[4]).toMatchObject({
+      role: "tool",
+      toolCallId: "call_sous_agent",
+      content: MAYBE_STILL_RUNNING,
+    });
+    // Écrite une fois dans le fil, avec le message de ce tour.
+    expect(
+      request?.persistedInputMessages?.map((message) => message.id),
+    ).toEqual([maybeRunAnswerId("call_sous_agent"), String(seeded.at(-1)?.id)]);
+  });
+
   test("an empty history persists everything", async () => {
     const { run, calls } = harness({ history: [] });
 
@@ -1468,6 +1506,128 @@ describe("a turn picked up after the person decides one of several steps", () =>
       ["call_email", DECLINED_BY_PERSON],
       ["call_plant", NOT_RUN_WHILE_WAITING],
       ["call_note", NOT_RUN_WHILE_WAITING],
+    ]);
+  });
+
+  /*
+   * Escouade (#535, point 2) : un collègue IA intégré exécute les appels d'un même pas en même
+   * temps. L'envoi s'arrête pour attendre la personne ; à côté, une écriture d'application, un relais,
+   * une lecture et une action d'ordinateur. La validation native laisse finir les appels déjà partis
+   * sans transmettre leurs réponses, et le middleware des outils du tour exécute encore l'action
+   * d'ordinateur après l'interruption : sa réponse est dans la conversation, pas dans l'instantané.
+   */
+  const native = {
+    ...continuation,
+    snapshot: {
+      ...continuation.snapshot,
+      toolCallId: "call_send",
+      toolName: "mcp__mail__send",
+      messages: [
+        continuation.snapshot.messages[0],
+        {
+          id: "a1",
+          role: "assistant" as const,
+          content: "",
+          toolCalls: [
+            ["call_send", "mcp__mail__send"],
+            ["call_page", "mcp__notion__update_page"],
+            ["call_relay", "message_bot"],
+            ["call_goals", "list_goals"],
+            ["call_click", "computer_click"],
+          ].map(([id, name]) => ({
+            id: String(id),
+            type: "function" as const,
+            function: { name: String(name), arguments: "{}" },
+          })),
+        },
+      ],
+    },
+    result: { content: "Sent." },
+  };
+  /** The conversation as the run that stopped wrote it: the click's own answer is in it. */
+  const stoppedOn: HistoryRow[] = [
+    { id: "u1", role: "user", content: "Sign me up on this form." },
+    {
+      id: "a1",
+      role: "assistant",
+      toolCalls: native.snapshot.messages[1]?.toolCalls?.map((call) => ({
+        id: call.id,
+        name: call.function.name,
+        args: "{}",
+      })),
+    },
+    {
+      id: "t-click",
+      role: "tool",
+      toolCallId: "call_click",
+      content: '{"ok":true,"clicked":"Submit"}',
+    },
+  ];
+  const resultsOf = (sent: unknown) =>
+    (
+      (sent as { input: { messages: unknown[] } }).input.messages as {
+        id: string;
+        role: string;
+        toolCallId?: string;
+        content?: unknown;
+      }[]
+    )
+      .filter((message) => message.role === "tool")
+      .map((message) => [message.toolCallId, message.id, message.content]);
+  const answersEveryStep: Driver = ({ agent, observer }) => {
+    agent.messages = [
+      ...agent.messages,
+      { id: "assistant_reply", role: "assistant", content: "Done." },
+    ] as typeof agent.messages;
+    observer.complete();
+  };
+
+  test("a step beside the waiting one that may have written reads « peut-être exécuté », and the click keeps its own answer (#535)", async () => {
+    const { run, calls } = harness({
+      continuation: native,
+      history: stoppedOn,
+      drive: answersEveryStep,
+    });
+
+    await run();
+    const [sent] = calls.runs;
+    if (!sent) throw new Error("The turn never ran.");
+    expect(resultsOf(sent)).toEqual([
+      ["call_send", "approval:request_1", "Sent."],
+      ["call_page", maybeRunAnswerId("call_page"), MAYBE_RUN],
+      ["call_relay", maybeRunAnswerId("call_relay"), MAYBE_STILL_RUNNING],
+      ["call_goals", "approval:request_1:call_goals", NOT_RUN_WHILE_WAITING],
+      ["call_click", "t-click", '{"ok":true,"clicked":"Submit"}'],
+    ]);
+    // The click's answer is already in the conversation: it is not written again.
+    expect(
+      sent.persistedInputMessages?.map((message) => message.id),
+    ).not.toContain("t-click");
+  });
+
+  test("a « Not run » the conversation holds for a step that may have written is a guess, not its answer (#535)", async () => {
+    const { run, calls } = harness({
+      continuation: native,
+      history: [
+        ...stoppedOn,
+        // A tab that held the call with no answer, and repaired it the old way.
+        {
+          id: "t-guess",
+          role: "tool",
+          toolCallId: "call_page",
+          content: NOT_RUN_WHILE_WAITING,
+        },
+      ],
+      drive: answersEveryStep,
+    });
+
+    await run();
+    const [sent] = calls.runs;
+    if (!sent) throw new Error("The turn never ran.");
+    expect(resultsOf(sent)).toContainEqual([
+      "call_page",
+      maybeRunAnswerId("call_page"),
+      MAYBE_RUN,
     ]);
   });
 });

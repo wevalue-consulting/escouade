@@ -565,7 +565,11 @@ describe("using the bearer", () => {
       },
     );
     expect(answer.status).toBe(401);
-    expect(await answer.json()).toEqual({ error: "Authentication required." });
+    expect(await answer.json()).toEqual({
+      error: "Authentication required.",
+      code: "auth.sign_in_required",
+      params: {},
+    });
     expect(transcribed).toBe(0);
   });
 

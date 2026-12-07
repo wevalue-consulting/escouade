@@ -206,7 +206,7 @@ export function TabStrip({
                 aria-controls={panelId(ids)}
                 aria-keyshortcuts="Delete"
                 aria-selected={tab.active}
-                className="min-w-0 flex-1 truncate rounded-md py-1 pr-1 text-left text-[0.8rem] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="min-w-0 flex-1 truncate rounded-md py-1 pr-1 text-left text-[0.8rem] outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
                 disabled={disabled}
                 id={tabId(ids, tab.id)}
                 onClick={() => {

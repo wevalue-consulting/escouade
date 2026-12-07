@@ -68,7 +68,7 @@ OPENBOT_PUBLIC_URL=http://localhost:3001
 Le client `escouade` du royaume accepte les retours vers `http://localhost:3001` et
 `http://localhost:3010`, au chemin `/api/plugins/oauth/callback`.
 
-1. **Administration → Plugins → Docs** : activer Docs pour le déploiement, puis **Client OAuth** :
+1. **Administration → Applications → Docs** : activer Docs pour le déploiement, puis **Client OAuth** :
    identifiant `escouade`, secret `escouade-test-secret`.
 2. **Votre compte → Connecter** : Keycloak demande la connexion (si besoin) puis le consentement.
    **Connexions → Docs** affiche ensuite les scopes accordés (`openid offline_access`, plus ceux que
@@ -88,7 +88,7 @@ LASUITE_DRIVE_STORAGE_URL=http://localhost:9002/drive-media-storage
 MCP_ALLOWED_HOSTS=localhost:8071,localhost:8072,localhost:8083,localhost:9002
 ```
 
-1. **Administration → Plugins → Fichiers** : activer Fichiers, puis **Client OAuth** : le même client,
+1. **Administration → Applications → Fichiers** : activer Fichiers, puis **Client OAuth** : le même client,
    identifiant `escouade`, secret `escouade-test-secret`.
 2. **Votre compte → Connecter** Fichiers : Keycloak demande le consentement.
 3. **Donner des outils…** : les outils Fichiers à un collègue IA.

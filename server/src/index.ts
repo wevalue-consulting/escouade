@@ -82,10 +82,7 @@ import {
   lanceurDesReprises,
 } from "./approvals/person-response-sweep";
 import { repeatApprovalPurges } from "./approvals/purge";
-import {
-  type PersonQuestion,
-  questionConversationBot,
-} from "./approvals/questions";
+import { createQuestionAuthority } from "./approvals/question-authority";
 import { waitForReplyInTranscript } from "./approvals/reply-in-transcript";
 import {
   createApprovalResumeTick,
@@ -137,6 +134,7 @@ import {
 import {
   createGroupConversations,
   createGroupStore,
+  type GroupBot,
   purgeSettledGroupTurns,
 } from "./channels/group";
 import { createModelChoices } from "./channels/model-choice";
@@ -782,26 +780,12 @@ const actorFor = async (ownerUserId: string): Promise<AgentActor> => {
 const { channelSourceForRun, sourceForCoordinationRun } =
   createRunSources(database);
 
-const authoriseQuestion = async (question: PersonQuestion) => {
-  const source = await sourceForCoordinationRun({
-    ...question,
-    botId: questionConversationBot(question),
-    depth: 0,
-  });
-  if (question.channelId && source?.channelId !== question.channelId)
-    throw new ApprovalRefusedError("The saved question source has changed.");
-  if (!source)
-    throw new ApprovalRefusedError(
-      "That conversation is no longer available to this Bot and person.",
-    );
-  if (
-    !(await agentProfileStore.get(
-      await actorFor(question.actorId),
-      question.botId,
-    ))
-  )
-    throw new ApprovalRefusedError("That Bot is no longer available to you.");
-};
+// Escouade (#196) : la règle d'une question enregistrée, dans approvals/question-authority.ts.
+const authoriseQuestion = createQuestionAuthority({
+  sourceForCoordinationRun,
+  botAvailable: async (actorId, botId) =>
+    Boolean(await agentProfileStore.get(await actorFor(actorId), botId)),
+});
 // Escouade (#132) : « Vigilance renforcée » pour qui n'a rien choisi, réglée par le déploiement.
 const storedApprovals = createApprovalStore(database, {
   askBeforeChangesDefault: config.askBeforeChangesDefault,
@@ -2517,10 +2501,17 @@ const groupConversations = createGroupConversations({
     const actor = await actorFor(ownerUserId);
     const channel = await channelStore.get(actor, channelId);
     if (!channel || channel.agentIds.length < 2) return null;
-    const bots: { id: string; name: string }[] = [];
+    const bots: GroupBot[] = [];
     for (const agentId of channel.agentIds) {
       const profile = await agentProfileStore.get(actor, agentId);
-      if (profile) bots.push({ id: agentId, name: profile.name });
+      // Escouade (#560) : à qui il est, pour ce que garde au registre un relais vers lui.
+      if (profile)
+        bots.push({
+          id: agentId,
+          name: profile.name,
+          ownerUserId: profile.ownerUserId,
+          visibility: profile.visibility,
+        });
     }
     return bots;
   },

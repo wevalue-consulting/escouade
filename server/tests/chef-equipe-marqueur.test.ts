@@ -328,6 +328,8 @@ describe("PUT /api/agents/:id/team-lead", () => {
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({
       error: "Only an admin can do this.",
+      code: "auth.admin_only",
+      params: {},
     });
     // Ni « introuvable », ni « distant », ni « vient du paquet » : rien n'a été lu.
     expect(reads).toEqual([]);

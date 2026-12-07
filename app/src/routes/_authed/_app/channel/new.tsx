@@ -16,6 +16,7 @@ import {
 } from "@/components/channels/composer";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { waitingForNetwork } from "@/components/channels/offline-notice";
 import { seedMessage } from "@/components/channels/transcript-messages";
 import { EscouadeLogo } from "@/components/layout/escouade-logo";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
@@ -40,6 +41,7 @@ import { useStartChannel } from "@/lib/channels/start";
 import { t } from "@/lib/i18n";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useDraftModel } from "@/lib/models/run-model";
+import { useOnline } from "@/lib/online";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import { searchTextEntry } from "@/lib/search-text";
 import { lireLeTexte, oublierLeTexte } from "@/lib/subagents/demander-a";
@@ -122,6 +124,12 @@ function NewConversation({ composition }: { composition: string }) {
   const [pickerOpen, setPickerOpen] = useState<boolean | undefined>(undefined);
   const navigate = Route.useNavigate();
   const { startChosen, startGroup, pending } = useStartChannel();
+  /*
+   * Escouade (#527) : hors ligne, la création de la conversation attend le réseau (TanStack Query met
+   * ses envois en pause), et le premier message avec elle. Il s'affiche, mais n'est pas parti : dit
+   * sous lui, là où la réponse viendra.
+   */
+  const online = useOnline();
   const { data: profiles, isError: rosterError } = useQuery(
     agentListQueryOptions(),
   );
@@ -460,6 +468,13 @@ function NewConversation({ composition }: { composition: string }) {
             }
           : {})}
         messages={sent ? [sent] : []}
+        working={
+          sent && pending && !online ? (
+            <p className="text-muted-foreground text-sm">
+              {waitingForNetwork()}
+            </p>
+          ) : undefined
+        }
         starterSuggestions={
           !group && !sent ? (
             <StarterSuggestions

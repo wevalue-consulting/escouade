@@ -68,7 +68,7 @@ export const KIND_LABEL: Record<TriggerKind, string> = {
   linear: "Linear",
   sentry: "Sentry",
   pagerduty: "PagerDuty",
-  email: t("E-mail", "Email"),
+  email: t("Courriel", "Email"),
   slack: "Slack",
 };
 const KIND_ICON: Record<TriggerKind, typeof IconWebhook> = {
@@ -102,7 +102,7 @@ const KIND_HELP: Record<TriggerKind, string> = {
     "In PagerDuty, Integrations → Generic Webhooks (v3): set the URL, then paste the secret shown on creation here.",
   ),
   email: t(
-    "Envoyez ou transférez un e-mail à cette adresse pour lancer une exécution.",
+    "Envoyez ou transférez un courriel à cette adresse pour lancer une exécution.",
     "Send or forward mail to this address to start a run.",
   ),
   slack: t(
@@ -416,7 +416,7 @@ function TriggerRow({
           ) : (
             <p className="text-warning text-xs">
               {t(
-                `La réception d'e-mails n'est pas encore configurée sur ${PRODUCT} : cette adresse ne peut pas recevoir de courrier. L'administrateur doit l'activer.`,
+                `La réception de courriels n'est pas encore configurée sur ${PRODUCT} : cette adresse ne peut pas recevoir de courrier. L'administrateur doit l'activer.`,
                 `Email isn't set up on ${PRODUCT} yet, so this address can't receive mail. An admin has to turn it on.`,
               )}
             </p>

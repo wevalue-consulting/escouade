@@ -18,6 +18,11 @@
  * `decideAction`): a built-in safety requirement decides before the reviewer is asked, a safety
  * category the reviewer names can only add a hand-off, and an answer it cannot give fails closed.
  */
+import {
+  invalidRequest,
+  type PersonError,
+  personError,
+} from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
@@ -48,17 +53,22 @@ import {
   type ApprovalRecord,
   type ApprovalRule,
   ApprovalRefusedError,
+  approvalErrorBody,
+  relayedRefusal,
   targetSubject,
 } from "./types";
 
 /** Longer than this is not guidance for one reviewer, and every review would carry it. */
 export const GUIDANCE_LIMIT = 2_000;
 
-/** The guidance's words, or why they can't be used: none, or too many. */
-export function guidanceProblem(text: string): string | null {
-  if (!text.trim()) return "Write the guidance first.";
+/**
+ * The guidance's words, or why they can't be used: none, or too many. Escouade (#196) : as the answer
+ * the route gives, with its code of the catalogue (`shared/person-messages.ts`).
+ */
+export function guidanceProblem(text: string): PersonError | null {
+  if (!text.trim()) return personError("guidance.missing");
   if (text.trim().length > GUIDANCE_LIMIT)
-    return `Keep the guidance under ${GUIDANCE_LIMIT.toLocaleString("en-US")} characters.`;
+    return personError("guidance.too_long", { limit: GUIDANCE_LIMIT });
   return null;
 }
 
@@ -138,8 +148,7 @@ export type GuidanceReading = {
   check: { ok: true } | { ok: false; error: string };
 };
 
-const UNREACHABLE =
-  "Couldn't reach the model to check the guidance. Try again.";
+const UNREACHABLE = personError("guidance.model_unreachable").error;
 
 /**
  * Why words that aren't guidance are refused, in OpenBot's own sentence. The model decides which kind
@@ -150,11 +159,17 @@ export const REFUSALS: Record<
   Exclude<(typeof READING_KINDS)[number], "guidance">,
   string
 > = {
-  weakens_safety:
-    "Guidance can't switch off safety or tell the reviewer to let everything through. Say what it should ask about, or what is routine.",
-  not_guidance:
-    "This doesn't tell the reviewer how to judge a Bot's actions. Say what it should ask about, or what is routine.",
+  weakens_safety: personError("guidance.weakens_safety").error,
+  not_guidance: personError("guidance.not_guidance").error,
 };
+
+/** Escouade (#196) : les phrases fixes que les routes relaient, avec leur code du catalogue. */
+const RELAYED: readonly PersonError[] = [
+  personError("guidance.model_unreachable"),
+  personError("guidance.model_unreadable"),
+  personError("guidance.weakens_safety"),
+  personError("guidance.not_guidance"),
+];
 
 /**
  * The words in, a reading and a verdict out, from a call given the words and nothing else. Throws
@@ -177,7 +192,7 @@ export async function readGuidance(input: {
   );
   if (!answer.success)
     throw new PolicyTranslationError(
-      "The model couldn't read the guidance. Try again.",
+      personError("guidance.model_unreadable").error,
     );
   const { kind, summary, explanation } = answer.data;
   return {
@@ -432,9 +447,9 @@ export function createReviewerGuidanceRoutes(options: {
   });
   routes.onError((error, context) =>
     error instanceof SyntaxError || error instanceof z.ZodError
-      ? context.json({ error: "Supply the guidance as text." }, 400)
+      ? context.json(invalidRequest("Supply the guidance as text."), 400)
       : context.json(
-          { error: error.message },
+          approvalErrorBody(error),
           error instanceof ApprovalRefusedError ? 400 : 500,
         ),
   );
@@ -442,9 +457,7 @@ export function createReviewerGuidanceRoutes(options: {
   const policy = () => {
     const store = options.service.store.policy;
     if (!store?.reviewerGuidance || !store.setReviewerGuidance)
-      throw new ApprovalRefusedError(
-        "Guidance for auto-review is unavailable here.",
-      );
+      throw new ApprovalRefusedError(personError("guidance.unavailable"));
     return store as typeof store & {
       reviewerGuidance: NonNullable<typeof store.reviewerGuidance>;
       setReviewerGuidance: NonNullable<typeof store.setReviewerGuidance>;
@@ -455,7 +468,7 @@ export function createReviewerGuidanceRoutes(options: {
   async function read(
     text: string,
     signal: AbortSignal,
-  ): Promise<GuidanceReading | { status: 502 | 503; error: string }> {
+  ): Promise<GuidanceReading | { status: 502 | 503; body: PersonError }> {
     try {
       if (!options.complete) throw new ModelNotConfiguredError();
       return await readGuidance({
@@ -467,10 +480,10 @@ export function createReviewerGuidanceRoutes(options: {
       if (error instanceof ModelNotConfiguredError)
         return {
           status: 503,
-          error: `${productName()} needs a model key to check guidance, and auto-review needs one to run. Add one on the Credentials page.`,
+          body: personError("guidance.needs_model", { product: productName() }),
         };
       if (error instanceof PolicyTranslationError)
-        return { status: 502, error: error.message };
+        return { status: 502, body: relayedRefusal(error.message, RELAYED) };
       throw error;
     }
   }
@@ -482,27 +495,28 @@ export function createReviewerGuidanceRoutes(options: {
   routes.post("/check", async (context) => {
     const { text } = textInput.parse(await context.req.json());
     const problem = guidanceProblem(text);
-    if (problem) return context.json({ error: problem }, 400);
+    if (problem) return context.json(problem, 400);
     const reading = await read(text, context.req.raw.signal);
-    if ("status" in reading)
-      return context.json({ error: reading.error }, reading.status);
+    if ("status" in reading) return context.json(reading.body, reading.status);
     return context.json(reading);
   });
 
   routes.put("/", async (context) => {
     const { text } = textInput.parse(await context.req.json());
     const problem = guidanceProblem(text);
-    if (problem) return context.json({ error: problem }, 400);
+    if (problem) return context.json(problem, 400);
     const store = policy();
     /*
      * Read again, here. A check only the browser made is not a check: the same words reach this route
      * from anywhere an admin's session does. One more call on a save, which an admin makes rarely.
      */
     const reading = await read(text, context.req.raw.signal);
-    if ("status" in reading)
-      return context.json({ error: reading.error }, reading.status);
+    if ("status" in reading) return context.json(reading.body, reading.status);
     if (!reading.check.ok)
-      return context.json({ error: reading.check.error, ...reading }, 400);
+      return context.json(
+        { ...relayedRefusal(reading.check.error, RELAYED), ...reading },
+        400,
+      );
     const guidance = await store.setReviewerGuidance(context.var.actor.id, {
       text,
       actor: context.var.actor.email,
@@ -522,9 +536,7 @@ export function createReviewerGuidanceRoutes(options: {
   async function sampleFor(limit: number) {
     const recent = options.service.store.policy?.recentRequests;
     if (!recent)
-      throw new ApprovalRefusedError(
-        "This deployment keeps no requests to test against.",
-      );
+      throw new ApprovalRefusedError(personError("guidance.no_history"));
     return guidanceSample(await recent(BACKTEST_SCAN), limit);
   }
 
@@ -533,9 +545,9 @@ export function createReviewerGuidanceRoutes(options: {
     const limit = raw === undefined ? BACKTEST_SAMPLE : Number(raw);
     if (!Number.isInteger(limit) || limit < 1 || limit > BACKTEST_MAX)
       return context.json(
-        {
-          error: `limit must be a whole number between 1 and ${BACKTEST_MAX}.`,
-        },
+        invalidRequest(
+          `limit must be a whole number between 1 and ${BACKTEST_MAX}.`,
+        ),
         400,
       );
     const { sample, skippedSafety } = await sampleFor(limit);
@@ -545,18 +557,16 @@ export function createReviewerGuidanceRoutes(options: {
   routes.post("/backtest", async (context) => {
     const input = backtestInput.parse(await context.req.json());
     const problem = guidanceProblem(input.text);
-    if (problem) return context.json({ error: problem }, 400);
+    if (problem) return context.json(problem, 400);
     const policyStore = options.service.store.policy;
     if (!policyStore)
-      throw new ApprovalRefusedError(
-        "This deployment keeps no requests to test against.",
-      );
+      throw new ApprovalRefusedError(personError("guidance.no_history"));
     // Without one every request would come back unreviewed, which is no answer about the guidance.
     if (!options.service.reviewer)
       return context.json(
-        {
-          error: `${productName()} needs a model key to run auto-review. Add one on the Credentials page.`,
-        },
+        personError("guidance.auto_review_needs_model", {
+          product: productName(),
+        }),
         503,
       );
     const { sample, skippedSafety } = await sampleFor(

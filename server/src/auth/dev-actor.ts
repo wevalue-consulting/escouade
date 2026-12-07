@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from "hono";
 import type { SingleUserAccess } from "../config";
 import type { Database } from "../db/client";
-import { callerOf, singleUserRefusal } from "../request-trust";
+import { callerOf, singleUserRefusalBody } from "../request-trust";
 import { users } from "../db/schema";
 import type { AppVariables, AuthenticatedActor } from "./guards";
 
@@ -98,12 +98,12 @@ export function createDevRequireUser(
   Variables: AppVariables;
 }> {
   return async (context, next) => {
-    const refused = singleUserRefusal(
+    const refused = singleUserRefusalBody(
       context.req.raw,
       callerOf(context),
       access,
     );
-    if (refused) return context.json({ error: refused }, 403);
+    if (refused) return context.json(refused, 403);
     context.set("actor", DEV_ACTOR);
     await next();
   };

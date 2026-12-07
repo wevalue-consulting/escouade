@@ -1,3 +1,9 @@
+import {
+  failedRequest,
+  invalidRequest,
+  type PersonError,
+  personError,
+} from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import {
   clearDesktopConnectionFailure,
@@ -14,8 +20,25 @@ const HANDOFF_PATH = "/api/auth/organization/session";
 export const ORGANIZATION_SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 const COOKIE_AGE = ORGANIZATION_SESSION_MAX_AGE_SECONDS;
 /** What the person is told when their sign-out could not end everything they were signed in with, and so did not happen. */
-export const SIGN_OUT_UNFINISHED = "Signing out did not finish. Try again.";
-export class AuthorityUnavailable extends Error {}
+export const SIGN_OUT_UNFINISHED = personError(
+  "auth.sign_out_unfinished",
+).error;
+/**
+ * The organization did not answer usefully. Escouade (#196) : it carries the answer the route gives, a
+ * code of the catalogue (`shared/person-messages.ts`), and its message is that answer's `error`. A
+ * sentence alone is a failure the person cannot correct (`request.failed`), which keeps it in `error`.
+ */
+export class AuthorityUnavailable extends Error {
+  readonly body: PersonError;
+  constructor(unavailable: string | PersonError) {
+    const body =
+      typeof unavailable === "string"
+        ? failedRequest(unavailable)
+        : unavailable;
+    super(body.error);
+    this.body = body;
+  }
+}
 
 /** The organization session cookie's own record: the authority it is for, the authority's session cookie, and when it
  * expires (epoch milliseconds). A cookie set before the expiry was written into it has none. */
@@ -148,12 +171,12 @@ export function createOrganizationAuth(options: {
       });
     } catch {
       throw new AuthorityUnavailable(
-        "The organization could not be reached. Try again.",
+        personError("auth.organization_unreachable"),
       );
     }
     if (response.status >= 500)
       throw new AuthorityUnavailable(
-        "The organization is temporarily unavailable. Try again.",
+        personError("auth.organization_unavailable"),
       );
     if (response.status === 401 || response.status === 403)
       return { kind: "refused", authenticationFailed: true };
@@ -222,7 +245,7 @@ export function createOrganizationAuth(options: {
     if (verdict.kind === "actor") return verdict.actor;
     if (verdict.kind === "refused") return null;
     throw new AuthorityUnavailable(
-      `The organization gave an answer ${productName()} could not read. Try again.`,
+      personError("auth.organization_unreadable", { product: productName() }),
     );
   }
 
@@ -240,7 +263,7 @@ export function createOrganizationAuth(options: {
         const unavailable = () =>
           json(
             {
-              error: "Sign in to your organization again.",
+              ...personError("auth.organization_sign_in_again"),
               connection: "organization",
             },
             401,
@@ -263,7 +286,8 @@ export function createOrganizationAuth(options: {
         if (url.origin === authority) return unavailable();
         if (url.pathname === HANDOFF_PATH && request.method === "POST") {
           // Native supplies this exact Origin; a foreign browser cannot deliver a login via CSRF.
-          if (!allowedOrigin()) return json({ error: "Origin refused." }, 403);
+          if (!allowedOrigin())
+            return json(invalidRequest("Origin refused."), 403);
           const body: unknown = await request.json().catch(() => null);
           if (
             !body ||
@@ -277,7 +301,7 @@ export function createOrganizationAuth(options: {
           for (const [key, ticket] of tickets)
             if (ticket.expires <= now) tickets.delete(key);
           if (tickets.size >= 32)
-            return json({ error: "Too many pending sign-ins." }, 429);
+            return json(personError("auth.organization_busy"), 429);
           const ticket = crypto.randomUUID();
           tickets.set(ticket, { cookie: body.cookie, expires: now + 60_000 });
           return json({ ticket });
@@ -320,7 +344,8 @@ export function createOrganizationAuth(options: {
           url.pathname === "/api/auth/sign-out" &&
           request.method === "POST"
         ) {
-          if (!allowedOrigin()) return json({ error: "Origin refused." }, 403);
+          if (!allowedOrigin())
+            return json(invalidRequest("Origin refused."), 403);
           const cookie = cookieFrom(request.headers);
           if (cookie) {
             // Who is signing out, asked before the session ends: afterwards the organization no longer says.
@@ -338,7 +363,7 @@ export function createOrganizationAuth(options: {
                   "organization-sign-out",
                 );
               } catch {
-                return json({ error: SIGN_OUT_UNFINISHED }, 503);
+                return json(personError("auth.sign_out_unfinished"), 503);
               }
             }
             try {
@@ -357,7 +382,7 @@ export function createOrganizationAuth(options: {
                 throw new AuthorityUnavailable("Sign-out was not accepted.");
             } catch {
               return json(
-                { error: "The organization could not be reached to sign out." },
+                personError("auth.organization_sign_out_unreachable"),
                 503,
               );
             }
@@ -373,15 +398,17 @@ export function createOrganizationAuth(options: {
           );
         }
         return json(
-          { error: `Use the ${productName()} organization sign-in screen.` },
+          personError("auth.organization_sign_in_screen", {
+            product: productName(),
+          }),
           404,
         );
       } catch (error) {
         if (!(error instanceof AuthorityUnavailable)) throw error;
-        return Response.json(
-          { error: error.message },
-          { status: 503, headers: { "cache-control": "no-store" } },
-        );
+        return Response.json(error.body, {
+          status: 503,
+          headers: { "cache-control": "no-store" },
+        });
       }
     },
   };

@@ -19,6 +19,7 @@ import {
   IconChevronDown,
   IconClock,
   IconFile,
+  IconRefresh,
   IconX,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
@@ -41,6 +42,7 @@ import {
   TurnInFlightContext,
 } from "@/components/gallery/streaming";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
@@ -94,6 +96,7 @@ import {
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
+import { useOnline } from "@/lib/online";
 import {
   RESEARCH_RESULTS_LABELS,
   readResearchSources,
@@ -124,6 +127,7 @@ import { splitChatOrigin } from "./chat-origin";
 import type { QueuedMessage } from "./composer";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
+import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
 import { ResearchResults } from "./research-results";
 import { TeamBotConsentCard } from "./team-bot-consent";
@@ -180,6 +184,11 @@ type ChatTranscriptProps = {
    * be told, and only the thing that ended the turn knows which one happened.
    */
   stopped?: string;
+  /**
+   * Escouade (#527) : relance la dernière demande de la personne. Dessiné en bouton « Réessayer »
+   * sous `stopped`, seulement quand l'appelant le passe.
+   */
+  onRetry?: () => void;
   /**
    * Work this conversation is waiting on that is not this tab's run: a Bot it asked, a routine.
    * Drawn in the same slot as `Thinking`, under the last thing said, because that is where the
@@ -377,8 +386,14 @@ export function TranscriptReasoning({
  * and the conversation is sent back to the model on the next turn, so the Bot would then read its
  * own obituary as something it had written.
  */
-function Stopped({ reason }: { reason: string }) {
-  return (
+function Stopped({
+  reason,
+  onRetry,
+}: {
+  reason: string;
+  onRetry?: (() => void) | undefined;
+}) {
+  const sentence = (
     <p
       className="text-destructive text-sm"
       data-testid="transcript-stopped"
@@ -386,6 +401,20 @@ function Stopped({ reason }: { reason: string }) {
     >
       {reason}
     </p>
+  );
+  if (!onRetry) return sentence;
+  /*
+   * Escouade (#527) : « Réessayer » relance la même demande, sans la retaper. À côté de la phrase et
+   * hors d'elle : l'alerte ne lit que la raison, et le bouton, juste après, se prend au clavier.
+   */
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {sentence}
+      <Button onClick={onRetry} size="sm" variant="outline">
+        <IconRefresh aria-hidden />
+        {t("Réessayer", "Retry")}
+      </Button>
+    </div>
   );
 }
 
@@ -496,6 +525,8 @@ function Queued({
    * pictures above the words — because this IS their message, just not yet run.
    */
   const files = parkedTiles(attachments);
+  // Escouade (#527) : hors ligne, ce qu'il attend est le réseau ; il part à son retour.
+  const online = useOnline();
 
   return (
     <MessageRow align="end">
@@ -521,7 +552,9 @@ function Queued({
            * `status` rather than `alert`, matching the thinking line: a person who has just chosen
            * to queue something is not being interrupted by the news that it is queued.
            */}
-          <span role="status">{t("En attente", "Queued")}</span>
+          <span role="status">
+            {online ? t("En attente", "Queued") : waitingForNetwork()}
+          </span>
           {onRemove ? (
             <button
               /*
@@ -538,7 +571,7 @@ function Queued({
                 `Retirer le message en attente : ${describeParked(text, files)}`,
                 `Remove queued message: ${describeParked(text, files)}`,
               )}
-              className="ml-2 underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="ml-2 underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring"
               onClick={onRemove}
               type="button"
             >
@@ -2168,6 +2201,7 @@ export function ChatTranscript({
   queued = EMPTY_QUEUE,
   restoring = false,
   stopped,
+  onRetry,
   working,
 }: ChatTranscriptProps) {
   const isDrawn = useDrawnTool();
@@ -2709,7 +2743,7 @@ export function ChatTranscript({
                   </ArrivalsLiveContext.Provider>
                   <div className="contents [&>*]:order-1">
                     {stopped ? (
-                      <Stopped reason={stopped} />
+                      <Stopped onRetry={onRetry} reason={stopped} />
                     ) : waitingOnTheModel ? (
                       <Thinking />
                     ) : null}

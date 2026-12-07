@@ -66,7 +66,7 @@ export function SignInSection() {
               <ItemDescription className="line-clamp-none">
                 {data.scim.configured
                   ? t(
-                      `Adresse de base de l'annuaire ${data.scim.baseUrl ?? "(définissez BETTER_AUTH_URL)"} avec le jeton porteur SCIM_BEARER_TOKEN. Le déprovisionnement ferme les sessions, bloque l'adresse, retire les identifiants des connecteurs et arrête les ordinateurs.`,
+                      `Adresse de base de l'annuaire ${data.scim.baseUrl ?? "(définissez BETTER_AUTH_URL)"} avec le jeton porteur SCIM_BEARER_TOKEN. Le déprovisionnement ferme les sessions, bloque l'adresse, retire les identifiants des applications et arrête les ordinateurs.`,
                       `Directory base URL ${data.scim.baseUrl ?? "(set BETTER_AUTH_URL)"} with the SCIM_BEARER_TOKEN bearer token. Deprovisioning ends sessions, blocks the address, retires connector credentials and stops their computers.`,
                     )
                   : t(

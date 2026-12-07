@@ -337,6 +337,174 @@ export function buildPdf(options: {
   return new Uint8Array(Buffer.concat(chunks));
 }
 
+/**
+ * Escouade (#576) : le rapport fictif de l'essai de la synthèse sourcée. Vingt pages : une page de
+ * titre, puis un chapitre par page, de la page 2 à la page 20. Chaque chapitre porte un chiffre, une
+ * date et un nom qu'aucune autre page ne porte : on sait sous quel « [Page N sur 20] » chacun doit
+ * se lire. Le numéro d'un chapitre n'est pas celui de sa page (le chapitre 3 est en page 4) : une
+ * synthèse qui cite le chapitre au lieu de la page se voit. Tout est inventé.
+ *
+ * Écrit en Helvetica WinAnsi (`latin1`) : ni « € » ni espace fine, qui deviendraient « ? ».
+ */
+export const RAPPORT_FICTIF_TITRE =
+  "Rapport d'activité 2026 - service fictif des démarches";
+
+export type FaitDuRapport = {
+  /** La page du PDF, telle que la lecture la numérote (« [Page N sur 20] »). */
+  page: number;
+  chapitre: string;
+  /** La phrase de la page, qui contient `chiffre`. */
+  phrase: string;
+  chiffre: string;
+  date: string;
+  nom: string;
+};
+
+export const RAPPORT_FICTIF: readonly FaitDuRapport[] = (
+  [
+    [
+      "Accueil du public",
+      "Le guichet a reçu 1 284 visiteurs, surtout le lundi matin.",
+      "1 284 visiteurs",
+      "12 janvier 2026",
+      "Inès Morel",
+    ],
+    [
+      "Courrier",
+      "Le service a enregistré 3 917 courriers, dont un tiers par voie électronique.",
+      "3 917 courriers",
+      "26 janvier 2026",
+      "Paul Lefèvre",
+    ],
+    [
+      "Instruction des demandes",
+      "Les agents ont instruit 642 dossiers complets.",
+      "642 dossiers",
+      "9 février 2026",
+      "Nadia Garnier",
+    ],
+    [
+      "Délais de traitement",
+      "Le délai moyen de réponse est descendu à 38 jours.",
+      "38 jours",
+      "23 février 2026",
+      "Hugo Perrin",
+    ],
+    [
+      "Recours gracieux",
+      "Le service a traité 57 recours gracieux.",
+      "57 recours",
+      "16 mars 2026",
+      "Léa Roussel",
+    ],
+    [
+      "Effectifs",
+      "L'équipe compte 24 agents en fin d'année.",
+      "24 agents",
+      "30 mars 2026",
+      "Karim Benali",
+    ],
+    [
+      "Formation",
+      "Les agents ont suivi 311 heures de formation.",
+      "311 heures",
+      "13 avril 2026",
+      "Sophie Martin",
+    ],
+    [
+      "Budget de fonctionnement",
+      "Les dépenses de fonctionnement atteignent 185 400 euros.",
+      "185 400 euros",
+      "27 avril 2026",
+      "Thomas Faure",
+    ],
+    [
+      "Achats",
+      "Le service a passé 73 commandes auprès de ses fournisseurs.",
+      "73 commandes",
+      "11 mai 2026",
+      "Julie Bernard",
+    ],
+    [
+      "Numérique",
+      "92 % des démarches ont été déposées en ligne.",
+      "92 %",
+      "25 mai 2026",
+      "Mehdi Chevalier",
+    ],
+    [
+      "Archives",
+      "Le service conserve 418 mètres linéaires d'archives.",
+      "418 mètres linéaires",
+      "8 juin 2026",
+      "Claire Vidal",
+    ],
+    [
+      "Partenariats",
+      "Le service a signé 14 conventions avec des partenaires locaux.",
+      "14 conventions",
+      "22 juin 2026",
+      "Antoine Robin",
+    ],
+    [
+      "Contrôles",
+      "Les équipes ont mené 206 contrôles sur place.",
+      "206 contrôles",
+      "6 juillet 2026",
+      "Émilie Caron",
+    ],
+    [
+      "Communication",
+      "Le service a publié 48 articles sur son site.",
+      "48 articles",
+      "20 juillet 2026",
+      "Lucas Mercier",
+    ],
+    [
+      "Locaux",
+      "Les bureaux occupent 1 150 mètres carrés.",
+      "1 150 mètres carrés",
+      "14 septembre 2026",
+      "Sarah Lambert",
+    ],
+    [
+      "Sécurité",
+      "Le site a organisé 17 exercices de sécurité.",
+      "17 exercices",
+      "28 septembre 2026",
+      "Yanis Fabre",
+    ],
+    [
+      "Qualité",
+      "L'enquête de satisfaction donne 96 % d'avis favorables.",
+      "96 %",
+      "12 octobre 2026",
+      "Camille Dupuis",
+    ],
+    [
+      "Réclamations",
+      "Le service a reçu 129 réclamations écrites.",
+      "129 réclamations",
+      "26 octobre 2026",
+      "Olivier Moreau",
+    ],
+    [
+      "Perspectives",
+      "Le service prévoit 6 chantiers pour l'année suivante.",
+      "6 chantiers",
+      "9 novembre 2026",
+      "Manon Gauthier",
+    ],
+  ] as const
+).map(([chapitre, phrase, chiffre, date, nom], at) => ({
+  page: at + 2,
+  chapitre,
+  phrase,
+  chiffre,
+  date,
+  nom,
+}));
+
 /** Les cas que les tests essaient, chacun nommé par ce qu'il représente. */
 export const pdfFixtures = {
   /** Deux pages de texte, accents compris. */
@@ -443,6 +611,29 @@ export const pdfFixtures = {
    */
   amplifying: () =>
     buildPdf({ pages: [{ kind: "amplifying-text", repeat: 10_000 }] }),
+  /** Escouade (#576) : vingt pages, la page de titre puis {@link RAPPORT_FICTIF}, un chapitre par page. */
+  rapportFictif: () =>
+    buildPdf({
+      pages: [
+        {
+          kind: "text",
+          lines: [
+            RAPPORT_FICTIF_TITRE,
+            "Document fictif, établi pour les essais. Aucune donnée réelle.",
+          ],
+        },
+        ...RAPPORT_FICTIF.map((fait, at) => ({
+          kind: "text" as const,
+          lines: [
+            RAPPORT_FICTIF_TITRE,
+            `Chapitre ${at + 1} : ${fait.chapitre}`,
+            fait.phrase,
+            `Point d'étape : ${fait.date}.`,
+            `Responsable : ${fait.nom}.`,
+          ],
+        })),
+      ],
+    }),
   /** Un PDF qui essaie de sortir de l'enveloppe des contenus non fiables et de donner des ordres. */
   injection: () =>
     buildPdf({
@@ -478,6 +669,7 @@ if (import.meta.main) {
     "caracteres-isoles.pdf": pdfFixtures.oddCharacters(),
     "caracteres-de-format.pdf": pdfFixtures.formatCharacters(),
     "amplifiant.pdf": pdfFixtures.amplifying(),
+    "rapport-fictif.pdf": pdfFixtures.rapportFictif(),
   };
   for (const [name, bytes] of Object.entries(cases)) {
     await writeFile(`${directory}/${name}`, bytes);

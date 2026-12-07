@@ -2714,6 +2714,152 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **À savoir** : le code de Graph dit la sorte de refus, pas la permission qui manque, que seule
     la phrase nommait. La phrase d'un tiers que lit la personne est coupée à 300 caractères.
     Les lignes du registre écrites avant cette version ne changent pas.
+- **Registre d'audit en français** (#189). Dans **Paramètres > Activité** et **Administration >
+  Registre**, la colonne **Action** dit à l'infinitif ce qui a été demandé (« Ouvrir une page »,
+  « Enregistrer un fichier », « Faire d'un collègue IA un chef d'équipe », « Choisir un collègue IA
+  pour un message ») au lieu de « Save a file » à côté de « VALIDÉ PAR L'AGENT ». Ce qu'elle dit de
+  l'application ou des données en cause, les filtres par type (« Actions de l'ordinateur,
+  autorisées », « Appels d'application, réussis ») et la raison d'un choix de collègue IA (« Nommé
+  par la personne qui demande ») suivent, comme le rapport des refus qu'un collègue IA affiche dans
+  une conversation. `shared/audit-words.ts` prend une langue, `en` par défaut, et ses tables
+  françaises sont dans `shared/audit-words-fr.ts`, indexées par le nom enregistré ; l'interface les
+  lit par `app/src/lib/i18n/audit-words.ts`. L'export CSV, la recherche et la consigne d'une
+  question au registre gardent les noms et les mots anglais.
+- **Règle des adresses : un nom sans point avec son port, une adresse IPv6, un mandataire avec son
+  mot de passe, une requête seule et une suite encodée ne sont plus recopiés** (#514, suite des
+  PR 491 et 492). La règle (`PORTE_UNE_ADRESSE`) vaut pour le détail d'une erreur de Docs et de
+  Fichiers, une panne du réseau, le refus de Google Drive et l'erreur d'un outil : un message qui
+  porte une adresse n'arrive pas au modèle, et le registre n'en garde que la cause qui la précède.
+  - **Reconnues désormais** : un nom d'hôte sans point avec son port et son chemin
+    (`minio:9000/bucket/x?X-Amz-Signature=…`, `localhost:3000/api?token=…`) ; une adresse IPv6
+    entre crochets suivie d'un chemin (`[fd00::1]:8443/chemin`) ; un compte et son secret devant
+    un hôte et son port (`nom:secret@proxy.exemple.fr:3128`) ; une requête ou une ancre qui porte
+    une clé et sa valeur, séparée de son hôte par une fin de ligne, avant son chemin ou autour du
+    deux-points de son port (`/depot/x?X-Amz-Signature=…`, `:9000/depot/x?…`, `?code=…`) ; un
+    chemin ou une requête encodés après un hôte (`hôte%2Fdepot%3Fsig%3D…`) ; `hôte#?code=` et
+    `hôte?.sig=`.
+  - **Restent recopiés** : un nom seul avec son port (`connect ECONNREFUSED minio:9000`), une
+    adresse IPv6 avec son port, une heure (`10:30:00`), un `chemin:ligne:colonne` de pile d'appels,
+    un dépôt git, un courriel, le chaînage optionnel de Bun suivi d'une comparaison.
+  - **Écartés, et recopiés** : `javascript:` et `file:` sans hôte (ni hôte ni requête, GFM n'en
+    fait pas de lien, l'interface les retire de tout lien). `mailto:` avec ses paramètres et
+    `ftp:hôte.fr/x` sont reconnus par leur requête ou leur chemin.
+  - **À savoir** : une entrée n'est plus lue que sur ses 20 000 premiers caractères ; une adresse
+    qui venait après trois millions de caractères, le moteur de Bun cessait de la voir sans le
+    dire. Un nom de fichier Google Drive plus long, recopié entier dans un refus, est tenu pour une
+    adresse. Sont tus à tort : `Error:500/Internal`, `ERROR:chef@ministere.test:25`, une requête
+    qu'un message cite (`GET /v1.0/me/messages?$top=10`, `2026/12/x?ref=main`). La règle ne voit
+    toujours pas un hôte séparé de son seul chemin, sans requête, par une fin de ligne, ni un
+    compte et son secret devant un hôte sans port ni chemin (guide du RSSI).
+- **Connecteurs et coffre : un registre en échec ne fait plus taire ni arrêter une révocation**
+  (#522). Le retrait d'une personne ou d'un connecteur va au bout quand le registre échoue sur un
+  accès : les accès suivants sont révoqués quand même, et **Personnes**, ou la page du connecteur,
+  dit en alerte combien d'étapes le registre n'a pas pu inscrire. La révocation d'un identifiant qui
+  n'est pas le jeton d'une personne, une clé de modèle par exemple, ne répond plus une erreur quand
+  son registre échoue : **Identifiants** la dit faite, et le registre en échec à part. Le journal du
+  serveur garde chaque ligne manquée, sans jeton ni adresse. La révocation par un administrateur
+  éprouve l'autre connecteur de La Suite de la personne, comme sa propre déconnexion, et la page le
+  nomme s'il est tombé. **Identifiants** montre le titre du connecteur et le nom de la personne au
+  lieu de leurs clés.
+- **Partage privé : les suites de la PR 521** (#524, suites de #511 et de sa revue). Aucun chemin ne
+  relance un envoi dont l'accord a déjà servi.
+  - **L'avertissement « peut-être déjà envoyé » n'a plus la limite des 100 dernières demandes.**
+    Un envoi parti en sortait dès que les collègues IA de la personne ouvraient 100 autres
+    demandes : la carte d'un envoi identique n'avertissait plus, et s'autorisait de nouveau depuis
+    Slack ou Teams. Le serveur cherche les « Autoriser une fois » du même contenu par un index à
+    part, à chaque lecture d'une carte, dans Escouade comme dans la messagerie.
+  - **L'avertissement n'a plus non plus la limite des 30 minutes de #471**, levée par #511 sans que
+    son entrée de la v0.2.13 le dise. Il vaut pour tout envoi identique déjà parti dans la même
+    conversation, quel que soit son âge.
+  - **À savoir** : des cartes qui n'avertissaient pas avertissent désormais, pour un contenu parti
+    il y a plus de 30 minutes, parfois des jours. Une telle carte n'arrive pas en carte dans Slack
+    ou Teams : la messagerie renvoie vers Escouade, où la personne la lit et décide. Rien ne part
+    de plus, et l'accord déjà donné ne sert toujours qu'une fois. La fenêtre de 30 minutes reste
+    celle d'un renvoi qui part sans nouvelle carte.
+  - **Un refus du bureau des relais après la prise de l'accord se dit**, comme une panne du bureau :
+    la ligne `agent.handoff_failed` (motif `private_share_send_failed`) et l'avis au propriétaire.
+  - **La ligne d'une question tombée après la prise de l'accord** ne garde plus la question ni
+    l'erreur levée : le motif et l'accord, comme pour un relais.
+  - **Le collègue IA ne lit plus que le propriétaire est averti** quand l'avis n'a pas pu partir :
+    il lit qu'il doit le lui dire lui-même.
+  - **Dans un groupe, les membres lisent en français** qu'une réponse n'a pas été montrée parce que
+    le propriétaire a refusé de la partager, ou que l'accord manquait, et non plus la phrase anglaise
+    écrite pour le collègue IA. De même pour une réponse relayée dont l'accord a déjà servi.
+  - **Les cartes « A demandé à » et « Vous a demandé » du fil**, dépliées, ne montrent plus en
+    français la consigne anglaise du collègue IA : la phrase de la personne quand la réponse est
+    connue, rien sinon.
+  - **Un collègue IA distant** reçoit un envoi déjà parti sans `isError` : le fil le dit « non
+    exécuté », en français, et non plus comme une étape finie avec la phrase anglaise.
+  - **Migration 0097** : un index partiel sur `approval_requests` (`owner_user_id`,
+    `action_digest`, pour les seules décisions « Autoriser une fois »), sans toucher aux lignes.
+  - **À savoir** : la construction de l'index bloque les écritures sur `approval_requests` le temps
+    de lire la table, 0,14 s pour 100 000 demandes (196 Mo) sur le poste de mesure.
+- **Conversation et mobile : finitions** (#530, audit de forme du 7 décembre 2026) : un message
+  envoyé monte en haut de la zone visible, et la réponse s'écrit dessous ; le fil ne garde plus au-dessus
+  de lui 48 px du tour d'avant (`scrollPreviousItemPeek`), qui coupaient la carte de présentation
+  d'une conversation neuve à mi-hauteur. L'offre d'activer les notifications du navigateur ne paraît plus dès le
+  premier message de chaque conversation, mais quand elle sert, un tour de plus de 20 secondes ou un
+  collègue IA qui attend une réponse ou une validation dans la conversation, puis reste jusqu'à la
+  réponse ; « Plus tard » et « Activer » la retirent de ce navigateur, et sur un téléphone elle se
+  réduit à une rangée. Dans « Vous attendent », les boutons d'une demande passent sous sa description quand
+  la carte est étroite (requête de conteneur). Un tableau ou un bloc de code d'une réponse n'a plus
+  qu'un cadre ; un bloc de texte brut n'a ni étiquette « text » ni numéros de ligne, et les boutons de
+  Streamdown sont traduits (« Copier le code »). La page Activité d'un collègue IA qui n'a rien fait
+  montre un seul état vide, avec un bouton pour lui écrire. L'accueil est aligné à gauche sur un
+  téléphone, et Bienvenue n'y montre plus sa scène, coupée par les boutons. Une adresse inconnue
+  affiche « Page introuvable » au lieu de renvoyer à l'accueil sans le dire. L'écran Collègues IA et
+  la page d'un collègue IA se dessinent une fois leur forme connue : le décalage de mise en page
+  mesuré en passant de l'un à l'autre (0,181, dû à « Vous attendent » arrivant au-dessus de la liste)
+  tombe à 0,01 au plus.
+- **Les têtes des collègues IA, redessinées : « Regard »** (#539). Chaque tête est une pastille à
+  deux yeux, sans bouche ni accessoire. Elle garde sa teinte et reçoit une silhouette (ronde, galet,
+  carré doux, dôme), soit 24 têtes distinctes. Les teintes sont des jetons (`--colleague-1` à
+  `--colleague-8`, avec leur accent). Les yeux disent l'état : au repos rien ne bouge ; ils se lèvent
+  quand il réfléchit, balaient quand il travaille, s'ouvrent grand avec deux sauts quand il attend,
+  et sourient quand il a fini. Il cligne au survol et à chaque changement d'état. Partout, quelle
+  que soit la taille de la tête, le mouvement s'arrête au bout de 5 secondes au plus, sauf dans
+  l'en-tête de la conversation ouverte, tant que le collègue IA travaille. Le « ! » du marqueur bat
+  trois fois au lieu de battre sans fin (WCAG 2.2.2). Rien ne bouge sous « mouvement réduit ». Les
+  yeux gardent au moins 3:1 de contraste sur le corps. Le béret prend la couleur du texte
+  pour se lire en sombre. La spec 07 lève son non-objectif « De nouvelles têtes » pour le dessin.
+- **Demandes d'accès : un don au collègue IA satisfait les demandes des autres personnes** (#561).
+  Une application se donne au collègue IA, et un seul don vaut pour toutes les personnes qui s'en
+  servent ; les demandes des autres restaient pourtant « en attente » une fois la première validée,
+  et l'administrateur croyait devoir les valider une à une. Après chaque don d'une application à un
+  collègue IA (la validation d'une demande, la page de l'application, son propriétaire), les
+  demandes en attente sur ce collègue IA que ce don rend sans objet passent `satisfied` : elles
+  quittent la boîte et ses comptes, et le registre inscrit `app_access.satisfied` pour chacune.
+  - **La règle** (`SATISFIED_BY`, `server/src/plugins/app-access.ts`) : une demande est satisfaite
+    quand la valider ne changerait rien. `grant` et `enable` le sont quand ce collègue IA tient
+    cette application, résolue comme la validation la résout, et qu'elle est en service ;
+    `connect_shared` ne l'est jamais par un don. Une demande ne nomme aucune action : il n'y a pas
+    de demande d'écriture qu'un don de lecture satisferait.
+  - **Rien n'est donné de plus** : satisfaire ne fait que fermer la demande, sous la même condition
+    (`status = 'pending'`) que les autres fermetures.
+  - **Migration 0098** : la contrainte `app_access_requests_status_check` admet `satisfied`.
+    Additive, aucune ligne réécrite.
+- **Tests : trois vérifications d'absence ne dépendent plus d'un identifiant tiré au hasard** (#568),
+  qui pouvait contenir le nombre cherché : sous-agent, passerelle de l'ordinateur, Recorder.
+- **Registre : un partage privé parti ne garde plus son contenu** (#560, relevé dans la PR 538).
+  Pour les relais et les questions, le registre garde qui, quand, vers qui et l'accord, jamais le
+  texte partagé avec une autre personne. Seules les lignes d'échec le faisaient jusqu'ici.
+  - **Un relais vers le collègue IA d'une autre personne** (`agent.handoff_offered`) ne garde plus
+    la tâche : le collègue IA, le run, le destinataire, l'accord pris pour le partage privé, et la
+    longueur en caractères du texte parti (`characters`). De même dans le doute sur le
+    destinataire : un collègue IA sans propriétaire (celui du déploiement), ou public.
+  - **Un relais entre deux collègues IA de la même personne**, le second privé, garde la tâche,
+    comme avant : rien n'y quitte cette personne.
+  - **Dans un groupe**, un relais par `@Nom` ne garde la réponse relayée que si le propriétaire du
+    tour y est seul et que le collègue IA qui la reçoit est le sien et privé.
+  - **Une question que d'autres personnes liraient** (groupe, canal partagé) ne garde plus ni la
+    question ni son pourquoi, posée ou tombée (`agent.escalated`, `agent.escalation_failed`), avec
+    ou sans accord à usage unique : la longueur, qui a été joint et l'accord pris.
+  - **À savoir** : le registre est en ajout seul. Les lignes écrites avant cette version ne sont pas
+    réécrites, et gardent la tâche (ses 500 premiers caractères) ou la question et son pourquoi.
+    L'écran du registre ne les affiche pas, mais l'export CSV de ce même écran et l'API
+    (`GET /api/admin/audit-events`) les rendent encore, jusqu'à #587.
+  - **À savoir** : avec la revue automatique des validations, la raison écrite par le relecteur
+    (`approval.evaluated`) peut encore reprendre la tâche d'un relais, jusqu'à #586.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

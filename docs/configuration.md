@@ -429,7 +429,7 @@ l'autre, 10 secondes au plus chacune.
 
 Le collègue IA cherche et lit les fichiers du Drive de la personne qui demande, avec son compte
 Google, par l'API REST de Drive (`server/src/plugins/google-drive-rest.ts`), en lecture seule
-(`drive.readonly`). L'administrateur pose le client OAuth dans **Administration → Plugins → Google
+(`drive.readonly`). L'administrateur pose le client OAuth dans **Administration → Applications → Google
 Drive** ; le pas à pas est dans le [guide des administrateurs](guide/administrateurs.md#brancher-google-drive).
 
 Flux sortants du serveur, tous par le même `fetch` du processus serveur, et vers les seules adresses
@@ -494,11 +494,11 @@ connectent à Docs. Escouade y est un client OIDC confidentiel, distinct de celu
 
 1. Créer le client (Keycloak : un client `openid-connect` confidentiel, flux standard, PKCE `S256`) et
    déclarer l'URI de redirection `<OPENBOT_PUBLIC_URL>/api/plugins/oauth/callback`, au caractère près.
-   La page **Administration → Plugins → Docs** affiche la valeur exacte du déploiement.
+   La page **Administration → Applications → Docs** affiche la valeur exacte du déploiement.
 2. Keycloak : les personnes doivent avoir le rôle `offline_access` (il fait partie des rôles par
    défaut d'un royaume ; un import de royaume qui déclare ses utilisateurs doit le leur donner), sans
    quoi Keycloak refuse le jeton hors ligne et la connexion échoue.
-3. Coller l'identifiant et le secret du client dans **Administration → Plugins → Docs**.
+3. Coller l'identifiant et le secret du client dans **Administration → Applications → Docs**.
 
 **ProConnect.** Docs s'appuie sur ProConnect dans l'administration. Trois limites, relevées le
 04/12/2026 dans la documentation et le code de ProConnect :
@@ -596,7 +596,7 @@ détail dans le [guide du RSSI](guide/rssi.md)).
 Aucun serveur ne peut être ajouté par adresse sur l'hôte de `LASUITE_DOCS_URL`, même nommé dans
 `MCP_ALLOWED_HOSTS` : ce serait un jeton commun, donc une intégration partagée. Ce refus est vérifié à
 l'ajout, une fois `LASUITE_DOCS_URL` écrite : un serveur ajouté sur cet hôte avant la configuration
-reste, à retirer à la main dans **Administration → Plugins**.
+reste, à retirer à la main dans **Administration → Applications**.
 
 ### Pile de test
 
@@ -611,7 +611,7 @@ l'administration, avec le compte de la personne qui demande. Comme Docs, Fichier
 le fournisseur d'identité a délivré à Escouade pour cette personne, le fait vérifier par ce
 fournisseur (introspection) et n'ouvre que ce que la personne peut ouvrir. Le connecteur est servi
 dans le déploiement (`server/src/plugins/lasuite-drive.ts`) : aucun serveur MCP tiers ne voit le
-jeton. Fichiers a sa propre entrée, **Administration → Plugins → Fichiers**, et la personne le
+jeton. Fichiers a sa propre entrée, **Administration → Applications → Fichiers**, et la personne le
 connecte à part, même si Docs est déjà connecté.
 
 **Ce que le collègue IA fait** : chercher des fichiers et des dossiers par leur nom, lister le premier

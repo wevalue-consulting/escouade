@@ -620,9 +620,20 @@ describe("a Bot gives part of its work to a subagent", () => {
         : { content: "Meals under $75 need no receipt, says the policy." };
     };
 
+    /*
+     * Escouade (#568) : ce que la conversation a dit avant la tâche, que le sous-agent ne doit pas voir.
+     * Son contexte porte aussi le nom du connecteur, `notes_<suite>`, huit caractères hexadécimaux tirés
+     * au hasard : un marqueur fait de chiffres seuls (« 4417 ») pouvait s'y trouver, et le test échouait
+     * sans que rien ne fuie. z et q sont hors de l'hexadécimal : aucun identifiant tiré ne le contient.
+     */
+    const PARENT_SECRET = "zq4417";
     await ask("What is our expense rule?", {
       history: [
-        { id: randomUUID(), role: "user", content: "My locker code is 4417." },
+        {
+          id: randomUUID(),
+          role: "user",
+          content: `My locker code is ${PARENT_SECRET}.`,
+        },
         { id: randomUUID(), role: "assistant", content: "Noted." },
       ],
     });
@@ -645,7 +656,11 @@ describe("a Bot gives part of its work to a subagent", () => {
     expect(
       sub.messages.filter((message) => message.role === "user"),
     ).toHaveLength(1);
-    expect(JSON.stringify(sub.messages)).not.toContain("4417");
+    // The parent's model was given that conversation: its absence below is the subagent's own.
+    expect(JSON.stringify(parentRequests()[0]?.messages)).toContain(
+      PARENT_SECRET,
+    );
+    expect(JSON.stringify(sub.messages)).not.toContain(PARENT_SECRET);
     expect(JSON.stringify(sub.messages)).not.toContain(
       "What is our expense rule?",
     );

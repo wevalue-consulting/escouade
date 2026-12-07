@@ -66,7 +66,7 @@ export function managePaths(edition: "team" | "personal") {
     };
   }
   return {
-    pluginsLabel: t("Plugins", "Plugins"),
+    pluginsLabel: t("Applications", "Plugins"),
     plugins: () => linkOptions({ to: "/admin/plugins" }),
     plugin: (key: string) =>
       linkOptions({ to: "/admin/plugins/$key", params: { key } }),

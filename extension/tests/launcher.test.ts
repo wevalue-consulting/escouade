@@ -44,6 +44,9 @@ const EXTENSION_ID = "test";
 const ada = { id: "p1", name: "Ada", email: "ada@example.test" };
 const ORDER = "http://127.0.0.1:7420/orders/1043";
 const TOKEN = "obr_openbot-browser-token";
+/** The shape of `crypto.randomUUID()`, which names a recording in background/recording.ts. */
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const rows = JSON.parse(
   readFileSync(
@@ -1293,8 +1296,23 @@ test("a phrase passed in is masked as the Recorder's own are: a value typed into
     "my pin is",
     "[redacted]",
   ]);
-  expect(JSON.stringify(await kept(trajectoryId))).not.toContain("Kestrel99");
-  expect(JSON.stringify(await kept(trajectoryId))).not.toContain("4815");
+  const events = await kept(trajectoryId);
+  expect(JSON.stringify(events)).not.toContain("Kestrel99");
+  /*
+   * Escouade (#568) : le PIN se cherche sans l'identifiant de l'enregistrement, que
+   * `recording.started` garde. Il est tiré au hasard, et le troisième groupe d'un UUID v4 commence
+   * toujours par « 4 » : « 4815 » s'y trouvait environ une fois sur 2 000, et le test échouait sans
+   * que rien ne fuie. Le PIN reste fait de chiffres, ce que le masquage reconnaît après « my pin
+   * is ». L'identifiant est d'abord vérifié comme un UUID et rien d'autre : rien ne peut s'y cacher.
+   */
+  const started = events.find((event) => event.name === "recording.started");
+  const recordingId = String(
+    (started?.value as { recordingId?: unknown } | undefined)?.recordingId,
+  );
+  expect(recordingId).toMatch(UUID);
+  expect(JSON.stringify(events).replaceAll(recordingId, "")).not.toContain(
+    "4815",
+  );
 }, 15_000);
 
 test("narrate is refused while nothing records, in a browser that hears its own voice, and for a phrase that is not one", async () => {
