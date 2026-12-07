@@ -350,6 +350,13 @@ application qu'Escouade ne reconnaît pas comme un envoi, le collègue IA vous d
 avez désactivé les validations. La carte montre ce qui serait partagé, à qui, et n'offre que
 **Autoriser une fois** et **Refuser**.
 
+Pour une question qu'il pose dans une conversation de groupe, la carte montre la question, son
+pourquoi, puis chacune de ses décisions : son titre, sa question et une ligne par réponse proposée,
+tels que le groupe les lira. Votre accord ne vaut que pour ce que la carte montrait : une réponse
+proposée changée vous est redemandée. Une question dont l'un de ces textes contient un mot de passe,
+une clé ou un jeton, ou qui dépasse en tout 2 000 caractères, est refusée avant la carte, et le
+collègue IA vous dit pourquoi.
+
 Si vos validations sont activées, un passage de relais au collègue IA de quelqu'un d'autre vous est
 demandé deux fois, sur deux cartes : d'abord le relais lui-même, puis le partage de votre conversation
 privée, qui apparaît sous le même relais une fois le premier autorisé. Rien ne part avant que vous

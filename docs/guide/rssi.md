@@ -1720,11 +1720,13 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - Une question que d'autres personnes que le propriétaire liraient, dans une conversation de
     groupe ou un canal partagé, écrit `agent.escalated`, ou `agent.escalation_failed` quand personne
     n'a été joint, avec le collègue IA, le run, qui a été joint (`reached`) ou pourquoi personne ne
-    l'a été (`reason`), l'accord pris, s'il y en a un, et la longueur de la question et de son
-    pourquoi (`characters`). Ni la question, ni son pourquoi, ni l'erreur levée par la route, avec
-    ou sans accord à usage unique : une règle « Agir sans demander », ou un canal dont les membres
-    lisent déjà la conversation, la laisse partir sans carte, vers les mêmes personnes. Une question
-    à la seule personne de la conversation garde la question et son pourquoi, comme avant.
+    l'a été (`reason`), l'accord pris, s'il y en a un, et la longueur de la question, de son
+    pourquoi et de ses décisions (`characters`, qui compte les décisions depuis #585). Ni la
+    question, ni son pourquoi, ni ses décisions (`parts` : titres, questions, réponses proposées),
+    ni l'erreur levée par la route, avec ou sans accord à usage unique : une règle « Agir sans
+    demander », ou un canal dont les membres lisent déjà la conversation, la laisse partir sans
+    carte, vers les mêmes personnes. Une question à la seule personne de la conversation garde la
+    question et son pourquoi, comme avant, jamais ses décisions.
   - Le registre est en ajout seul : les lignes écrites avant #560 ne sont pas réécrites, et gardent
     la tâche ou la question et son pourquoi, lisibles à l'export et par l'API jusqu'à #587.
 - Une connexion refusée parce que le fournisseur a rendu le compte d'une autre personne est
@@ -1782,10 +1784,15 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   `private_share_denied`, comme ci-dessus.
   Une question qu'un collègue IA pose (`ask_person`) et que d'autres personnes que le propriétaire
   liraient, dans une conversation de groupe ou un canal partagé, passe par le même partage privé.
-  Retenue là, elle écrit `agent.escalation_refused` (#409), dans la vue « Refusés », avec les mêmes
-  motifs et dans les mêmes cas qu'un relais : `private_share_denied`, écrit avec la décision du
-  propriétaire, ou `private_share_not_shown_whole`. La ligne nomme le collègue IA et le run, jamais
-  la question ni son pourquoi. Un envoi par une application connectée, retenu par le partage privé,
+  Depuis #585, ce contrôle, et sa carte, portent sur tout le texte qui part : la question, son
+  pourquoi et chacune de ses décisions (`parts` : titre, question, réponses proposées). Un secret
+  dans une seule réponse proposée fait refuser la question avant la carte
+  (`private_share_not_shown_whole`), et l'accord du propriétaire ne vaut que pour les décisions
+  que sa carte montrait. Retenue là, elle écrit `agent.escalation_refused` (#409), dans la vue
+  « Refusés », avec les mêmes motifs et dans les mêmes cas qu'un relais : `private_share_denied`,
+  écrit avec la décision du propriétaire, ou `private_share_not_shown_whole`. La ligne nomme le
+  collègue IA et le run, jamais la question, son pourquoi ni ses décisions. Un envoi par une
+  application connectée, retenu par le partage privé,
   écrit `mcp.call_rejected` avec son motif dans `refusal`. `private_share_denied` est le seul refus
   du propriétaire, à la carte du partage. Les autres motifs disent pourquoi rien n'est parti, sans
   que personne ait refusé :

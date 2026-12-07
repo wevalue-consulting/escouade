@@ -56,6 +56,13 @@ const LIMITES = `Seulement le dossier ${randomUUID()}`;
 const ATTENDU = `Trois points sur ${randomUUID()}`;
 const QUESTION = `Faut-il envoyer le courrier ${randomUUID()} ?`;
 const POURQUOI = `Il cite la négociation ${randomUUID()}`;
+/** Escouade (#585) : les décisions d'une question, confiées de même : titre, question, réponse. */
+const TITRE = `Dossier ${randomUUID().slice(0, 8)}`;
+const DECISION = `Faut-il citer ${randomUUID()} ?`;
+const REPONSE = `Citer ${randomUUID()}`;
+const PARTS = [
+  { header: TITRE, question: DECISION, options: [REPONSE, "Non"] },
+];
 
 function profil(over: Partial<AgentProfile> & { id: string }): AgentProfile {
   return {
@@ -170,7 +177,16 @@ const VERS_AUTRUI: ShareAudience = {
 /** Rien de ce que la conversation a confié, nulle part dans les lignes écrites. */
 function sansContenu(lignes: AuditEventInput[]) {
   const ecrit = JSON.stringify(lignes);
-  for (const texte of [TACHE, LIMITES, ATTENDU, QUESTION, POURQUOI])
+  for (const texte of [
+    TACHE,
+    LIMITES,
+    ATTENDU,
+    QUESTION,
+    POURQUOI,
+    TITRE,
+    DECISION,
+    REPONSE,
+  ])
     expect(ecrit).not.toContain(texte);
 }
 
@@ -430,6 +446,113 @@ describe("une question au registre (#560)", () => {
     await coordination.call({
       name: ESCALATE_TOOL,
       args: { question: QUESTION, why: POURQUOI },
+      run: from,
+    });
+
+    expect(lignes.map((ligne) => ligne.payload)).toEqual([
+      {
+        bot: "assistant",
+        run: from.runId,
+        question: QUESTION,
+        why: POURQUOI,
+        reached: "the group",
+      },
+    ]);
+  });
+});
+
+describe("les décisions d'une question au registre (#585)", () => {
+  /** Lue par une autre personne du groupe, comme `questionAudience` le dit. */
+  const DANS_LE_GROUPE: PrivateShareGate["questionAudience"] = async () => ({
+    audience: {
+      kind: "group",
+      id: "groupe-1",
+      recipientUserIds: [PERSONNE, AUTRE],
+      label: "le groupe",
+    },
+    origin: { kind: "private_conversation" },
+  });
+
+  test.each([
+    ["avec l'accord à usage unique qu'elle a pris", "accord-p"],
+    ["sans accord à usage unique", undefined],
+  ])(
+    "posée dans un groupe, %s : aucune décision dans la ligne, et sa longueur les compte",
+    async (_cas, accord) => {
+      const { coordination, lignes } = outils({
+        privateShare: {
+          check: partageAutorise(accord),
+          audienceFor: async () => null,
+          questionAudience: DANS_LE_GROUPE,
+        },
+      });
+      const from = run();
+
+      const dit = await coordination.call({
+        name: ESCALATE_TOOL,
+        args: { question: QUESTION, why: POURQUOI, parts: PARTS },
+        run: from,
+      });
+
+      expect(dit?.isError).toBe(false);
+      expect(lignes.map((ligne) => [ligne.eventType, ligne.payload])).toEqual([
+        [
+          "agent.escalated",
+          {
+            bot: "assistant",
+            run: from.runId,
+            reached: "the group",
+            // La question, son pourquoi, puis la décision telle que la carte la montre.
+            characters: [
+              QUESTION,
+              POURQUOI,
+              `${TITRE}\n${DECISION}\n- ${REPONSE}\n- Non`,
+            ].join("\n\n").length,
+            ...(accord ? { approval: accord } : {}),
+          },
+        ],
+      ]);
+      sansContenu(lignes);
+    },
+  );
+
+  test("posée dans un groupe, route tombée : aucune décision dans la ligne d'échec, ni dans l'erreur levée", async () => {
+    const { coordination, lignes } = outils({
+      privateShare: {
+        check: partageAutorise(),
+        audienceFor: async () => null,
+        questionAudience: DANS_LE_GROUPE,
+      },
+      route: async (question) => {
+        throw new Error(`Le guichet a refusé : ${JSON.stringify(question)}`);
+      },
+    });
+
+    await coordination.call({
+      name: ESCALATE_TOOL,
+      args: { question: QUESTION, why: POURQUOI, parts: PARTS },
+      run: run(),
+    });
+
+    expect(lignes.map((ligne) => ligne.eventType)).toEqual([
+      "agent.escalation_failed",
+    ]);
+    sansContenu(lignes);
+  });
+
+  test("posée à la seule personne de la conversation : la question et son pourquoi, jamais ses décisions, comme avant", async () => {
+    const { coordination, lignes } = outils({
+      privateShare: {
+        check: partageAutorise(),
+        audienceFor: async () => null,
+        questionAudience: async () => null,
+      },
+    });
+    const from = run();
+
+    await coordination.call({
+      name: ESCALATE_TOOL,
+      args: { question: QUESTION, why: POURQUOI, parts: PARTS },
       run: from,
     });
 
