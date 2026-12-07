@@ -1209,6 +1209,28 @@ describe("memory sources and background research", () => {
     ).toEqual({ sources: false, research: false });
   });
 
+  test.each(["true", "1"])("memory sources stay on with %p", (value) => {
+    expect(
+      loadConfig({ ...baseEnvironment, OPENBOT_MEMORY_SOURCE_DEFAULTS: value })
+        .memoryDefaults.sources,
+    ).toBe(true);
+  });
+
+  // Escouade (#178) : `off` laissait les sources ouvertes sans le dire.
+  test.each(["off", "no", "FALSE", "True", "oui", "2"])(
+    "memory sources refuse to start with %p",
+    (value) => {
+      expect(() =>
+        loadConfig({
+          ...baseEnvironment,
+          OPENBOT_MEMORY_SOURCE_DEFAULTS: value,
+        }),
+      ).toThrow(
+        `La valeur “${value}” de OPENBOT_MEMORY_SOURCE_DEFAULTS n'est pas reconnue : les valeurs admises sont true, 1, false et 0.`,
+      );
+    },
+  );
+
   test.each(["true", "1"])(
     "research by default comes back only with %p",
     (value) => {

@@ -224,7 +224,9 @@ export type DeploymentConfig = {
   modelAllowlist?: string[];
   /**
    * Memory sources and background research OpenBot switches on for each person (memory/defaults.ts).
-   * Both on unless OPENBOT_MEMORY_SOURCE_DEFAULTS or OPENBOT_PROACTIVE_DEFAULTS is "false" or "0".
+   * Sources: on unless OPENBOT_MEMORY_SOURCE_DEFAULTS is "false" or "0" (Escouade : `sovereign-defaults.ts`
+   * writes "false" when nothing is written, and any value other than true, 1, false or 0 refuses to
+   * start). Research: off unless OPENBOT_PROACTIVE_DEFAULTS is "true" or "1".
    * Switching either off stops new defaults and leaves every existing row as it is.
    */
   memoryDefaults: { sources: boolean; research: boolean };
@@ -1815,7 +1817,7 @@ export function loadConfig(
     recorder: { extraExtensionIds: recorderExtraExtensionIds(environment) },
     ...modelAllowlistFromEnvironment(environment),
     memoryDefaults: {
-      sources: switchedOn(environment, "OPENBOT_MEMORY_SOURCE_DEFAULTS"),
+      sources: memorySourceDefaults(environment),
       // Off unless asked for: a Bot offers a check-in in the conversation instead (`offer_check_in`).
       research: ["true", "1"].includes(
         optional(environment, "OPENBOT_PROACTIVE_DEFAULTS") ?? "",
@@ -1928,8 +1930,18 @@ function recorderExtraExtensionIds(environment: Environment): string[] {
   return ids;
 }
 
-/** On unless the variable is "false" or "0", the rule every default-on switch here follows. */
-function switchedOn(environment: Environment, name: string): boolean {
-  const value = optional(environment, name);
-  return value !== "false" && value !== "0";
+/**
+ * Escouade (#178, spec 08 §5) : les sources de mémoire automatiques.
+ *
+ * `true` ou `1` les ouvre, `false` ou `0` les coupe ; absente ou vide, ouvertes comme dans l'amont,
+ * mais `sovereign-defaults.ts` écrit `false` quand rien n'est écrit. Toute autre valeur refuse le
+ * démarrage : `off` laissait les sources ouvertes sans le dire.
+ */
+function memorySourceDefaults(environment: Environment): boolean {
+  const value = optional(environment, "OPENBOT_MEMORY_SOURCE_DEFAULTS");
+  if (value === undefined || value === "true" || value === "1") return true;
+  if (value === "false" || value === "0") return false;
+  throw new Error(
+    `La valeur “${value}” de OPENBOT_MEMORY_SOURCE_DEFAULTS n'est pas reconnue : les valeurs admises sont true, 1, false et 0.`,
+  );
 }

@@ -34,6 +34,10 @@ export const CLOSED_BY_DEFAULT: Readonly<Record<string, string>> =
     // parole que sur l'appareil, mais c'est le navigateur qui tient cette promesse, pas le
     // déploiement (#110).
     OPENBOT_BROWSER_DICTATION: "false",
+    // Sources de mémoire automatiques : chaque application qu'une personne a connectée avec son
+    // compte deviendrait une source de mémoire de ses collègues IA, lue en tâche de fond à son nom
+    // (#178). Les sources déjà adoptées restent ; une personne en ajoute une à la main.
+    OPENBOT_MEMORY_SOURCE_DEFAULTS: "false",
   });
 
 export function applySovereignDefaults(environment: Environment): void {
