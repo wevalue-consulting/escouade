@@ -1293,14 +1293,17 @@ was removed, so it did not carry on after it. ») : une fois l'accès rendu, ne 
 
 **Une personne retirée avant cette version** (avant #645) : ses tâches programmées n'ont pas été
 mises en pause, sa page ne les montre pas « En pause », et la ligne du registre de son retrait ne
-porte pas de `routinesPaused`. Chaque passage est quand même sauté, sans tour du modèle et sans
-compter dans les dix échecs : rien ne part en son nom, et rien d'autre n'est nécessaire. **Retirer**
-ne se refait pas sur une ligne déjà retirée. Pour mettre ses tâches en pause et l'inscrire au
-registre, choisissez **Rétablir**, puis aussitôt **Retirer** : le second retrait les met en pause.
-Entre les deux gestes, son accès est rouvert : si l'instance pose `SIGNIN_ALLOWED_EMAILS`, retirez
-d'abord son adresse de la liste (puis redémarrez), pour que sa connexion reste refusée pendant ce
-temps ; sinon, faites les deux gestes à la suite. Ne le faites pas pour une personne retirée par l'annuaire (SCIM) : le second retrait serait celui d'un
-administrateur, que l'annuaire ne lève plus quand il la réactive.
+porte pas de `routinesPaused`. Chaque passage de ses tâches programmées est quand même sauté, sans
+tour du modèle et sans compter dans les dix échecs, et une décision qu'elle avait prise n'est pas
+reprise : ses tâches programmées n'agissent plus en son nom. **Retirer** ne se refait pas sur une
+ligne déjà retirée, et ne les met donc pas en pause. Ne passez pas par **Rétablir** pour y arriver :
+tant que l'accès est rendu, ses tâches programmées tournent de nouveau en son nom, et ses décisions
+sont reprises, même si son adresse est retirée de `SIGNIN_ALLOWED_EMAILS`.
+
+Le retrait ne couvre pour l'instant que les tâches programmées et la reprise de ses décisions. Pour
+toute personne retirée, avant ou après cette version, ses objectifs et leurs déclencheurs, ses
+réveils, les réponses à ses questions et ses tours de groupe ne relisent pas encore le retrait :
+c'est l'issue #663.
 
 ## Autorisations
 

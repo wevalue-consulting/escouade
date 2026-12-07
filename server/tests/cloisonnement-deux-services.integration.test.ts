@@ -1225,24 +1225,19 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
 
   /*
    * Revue de la PR 662 : une personne retirée avant cette version n'a pas eu ses tâches mises en
-   * pause. Ses passages sont sautés ; « Rétablir » puis « Retirer » repasse par `revoke`, qui les met
-   * en pause et l'inscrit au registre, comme le dit le guide de l'administrateur.
+   * pause, et « Retirer » ne se refait pas sur sa ligne. Ses passages sont sautés quand même, comme
+   * le dit le guide de l'administrateur, qui ne propose aucun geste pour les mettre en pause.
    */
-  test("retirée avant cette version : Rétablir puis Retirer met ses tâches en pause et l'inscrit au registre", async () => {
+  test("retirée avant cette version : ses tâches restent en marche, Retirer ne se refait pas, et chaque passage est sauté", async () => {
     const a = await personne("a");
+    const b = await personne("b");
     // Le retrait d'avant #645 : la liste des accès retirés, sans pause.
     await database
       .insert(revokedAccess)
       .values({ email: a.email, revokedBy: ADMIN.id });
-    expect(await enMarche(a.routineId)).toBe(true);
-    // « Retirer » ne se refait pas : la ligne est déjà retirée, rien n'est mis en pause.
+
     expect((await acces(a.id, true)).status).toBe(200);
     expect(await enMarche(a.routineId)).toBe(true);
-
-    expect((await acces(a.id, false)).status).toBe(200);
-    expect((await acces(a.id, true)).status).toBe(200);
-
-    expect(await enMarche(a.routineId)).toBe(false);
     const lignes = await database
       .select({ payload: auditEvents.payload })
       .from(auditEvents)
@@ -1252,9 +1247,14 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
           eq(auditEvents.targetId, a.id),
         ),
       );
-    expect(lignes.map((ligne) => ligne.payload)).toEqual([
-      { email: a.email, routinesPaused: [a.routineId] },
-    ]);
+    expect(lignes).toEqual([]);
+
+    const { passageA, passageB } = await passagesDe(a, b);
+
+    expect(tours).toEqual([b.id]);
+    expect(passageA).toMatchObject({ status: "skipped", error: RETIRE });
+    expect(passageB).toMatchObject({ status: "succeeded" });
+    expect(await routineStore.consecutiveFailures(a.routineId)).toBe(0);
   });
 
   test("sans rôle : le passage de A est sauté, sans tour", async () => {
