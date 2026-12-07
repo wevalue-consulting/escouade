@@ -134,8 +134,8 @@ const IPV4 = String.raw`(?:\d{1,3}\.){3}\d{1,3}`;
 const REQUETE = String.raw`(?:/|[?#]\S)`;
 
 /**
- * Le nombre d'un bloc d'adresses (`10.0.0.0/8`) : un ou deux chiffres après la barre, puis au plus
- * une ponctuation de fin, et un blanc ou la fin du texte.
+ * Le nombre d'un bloc d'adresses (`10.0.0.0/8`) : un ou deux chiffres après la barre, puis
+ * seulement des ponctuations de fin (`.`, `,`, `)`…), et un blanc ou la fin du texte.
  */
 const BLOC = String.raw`\d{1,2}[.,;:!?)\]}'"]*(?:\s|$)`;
 
@@ -157,10 +157,10 @@ const DEBUT_D_HOTE = String.raw`(?<![\w.\-/\\])`;
  * requête : un chemin, une requête ou une ancre, là où vivent la signature d'une adresse présignée,
  * le `state` d'une reconnexion, le `code` d'une redirection. Ou si GFM en fait un lien qui ouvre une
  * page d'un clic, dans la réponse du modèle qui la recopierait (`www.`) : l'interface n'en fait pas
- * de lien dans le résultat d'un outil (#367, point 1), mais si dans une réponse. Un nom d'hôte seul,
- * même avec son port, ne fait ni l'un ni l'autre : il nomme le service que le déploiement appelle,
- * et dit d'où vient la panne (`getaddrinfo ENOTFOUND docs.exemple.fr`, `connect ECONNREFUSED
- * 10.0.0.5:8443`). Il reste recopié.
+ * de lien dans le résultat d'un outil (#367, point 1), mais GFM en fait un dans une réponse. Un nom
+ * d'hôte seul, même avec son port, ne fait ni l'un ni l'autre : il nomme le service que le
+ * déploiement appelle, et dit d'où vient la panne (`getaddrinfo ENOTFOUND docs.exemple.fr`,
+ * `connect ECONNREFUSED 10.0.0.5:8443`). Il reste recopié.
  *
  * RECONNUES :
  * - deux barres (`//`, ou `\\` qu'un navigateur lit de même) suivies d'un hôte, avec ou sans schéma
