@@ -71,6 +71,7 @@ export const AUDIT_EVENT_WORDS_FR: Readonly<Record<string, string>> = {
   "agent.dial_refused": "Joindre un collègue IA",
   "agent.stream_stalled": "Répondre",
   "agent.tool_limit_refused": "Commencer une réponse",
+  "agent.turn_stopped": "Répondre",
   "agent.handoff_offered": "Passer le relais à un autre collègue IA",
   "agent.handoff_refused": "Passer le relais à un autre collègue IA",
   "agent.handoff_delivered": "Passer le relais à un autre collègue IA",

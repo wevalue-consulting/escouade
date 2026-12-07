@@ -19,7 +19,7 @@
  *   #586, perd la raison libre du relecteur et tout ce que la porte a bâti sur les arguments : elle
  *   se lit comme la porte l'écrit depuis (`outcomeAuRegistre`). Restent telles quelles : une ligne
  *   déjà rebâtie, une ligne qui porte la marque `ownerOnly`, un refus de la personne (phrase fixe),
- *   la décision sur une autre action ;
+ *   la décision sur une autre action que personne n'a relue (une action relue suit #620) ;
  * - en base, chaque ligne garde tout son texte : rien n'est réécrit.
  *
  * Rien n'est nettoyé : le registre refuse qu'on y efface (déclencheur de rétention). Chaque passage
@@ -76,7 +76,14 @@ const QUESTION_SEUL = texte("question à la seule personne");
 const RAISON_RELECTEUR = texte("raison du relecteur qui cite la tâche");
 const SITE = texte("site nommé après un contenu tiers");
 const RAISON_MEME = texte("raison gardée pour la même personne");
-const RAISON_AUTRE_ACTION = texte("raison du relecteur sur une autre action");
+const RAISON_AUTRE_ACTION = texte("raison d'une règle sur une autre action");
+/** La décision d'une règle d'équipe sur une autre action, que personne n'a relue. */
+const AUTRE_ACTION = {
+  behaviour: "ask",
+  source: "team_rule",
+  reason: RAISON_AUTRE_ACTION,
+  ruleId: "regle-1",
+};
 
 /** La décision de la porte sur un relais (`approval.evaluated`), pour l'appel de ce run. */
 function decision(
@@ -343,16 +350,17 @@ beforeAll(async () => {
       source: "person_declined",
       reason: DECLINED_BY_PERSON,
     }),
-    // La décision sur une autre action relue : hors de ce que #587 retire.
+    // La décision sur une autre action, que personne n'a relue : la règle d'un relais n'y touche pas
+    // (une autre action relue suit #620, `registre-raison-relecteur-actions.integration.test.ts`).
     {
-      ...decision(runs.porteAutreAction, demande(RAISON_AUTRE_ACTION)),
+      ...decision(runs.porteAutreAction, {}),
       targetId: "mcp/courriel/envoyer",
       payload: {
-        ...decision(runs.porteAutreAction, demande(RAISON_AUTRE_ACTION))
-          .payload,
+        ...decision(runs.porteAutreAction, {}).payload,
         tool: "mcp/courriel/envoyer",
         effect: "write",
         scope: "courriel",
+        outcome: AUTRE_ACTION,
       },
     },
   ];
@@ -539,7 +547,7 @@ describe("les textes des partages privés écrits avant #560, à la lecture (#58
       reason: DECLINED_BY_PERSON,
     });
     expect(decisionLue(events, runs.porteAutreAction).payload.outcome).toEqual(
-      demande(RAISON_AUTRE_ACTION),
+      AUTRE_ACTION,
     );
     for (const run of [
       runs.porteRebatie,

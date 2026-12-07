@@ -884,9 +884,11 @@ ligne.
     Docs aussi : c'est du texte que Docs montre tel quel. Il est ensuite montré tel que Docs
     l'écrira (`documentTitle`, revue de la PR 403) : une barre `/` ou `\` y devient un tiret
     (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`), et les blancs sont resserrés. La carte
-    montre donc l'invitation telle que Graph la reçoit, et le titre tel que Docs l'écrit, au `.md`
-    près quand le document a un contenu (vérifié par des tests qui comparent la carte et ce que
-    reçoivent Graph et Docs).
+    montre donc l'invitation telle que Graph la reçoit, et le titre tel que Docs l'écrit (vérifié
+    par des tests qui comparent la carte et ce que reçoivent Graph et Docs). Depuis #637, un
+    document créé avec son contenu, que Docs nomme d'abord d'après son fichier (`.md` compris), est
+    renommé dans le même appel au titre de la carte ; si Docs refuse ce renommage, son titre garde
+    `.md`, et le collègue IA le dit.
 
     **Une seule règle pour ce que les connecteurs d'Escouade font partir chez un tiers, depuis
     #412** (point 4). Un envoi (`send_mail` de la messagerie) gardait ses barres obliques (choix de
@@ -964,7 +966,11 @@ ligne.
 - **Docs : une seule écriture, soumise à chaque fois** : le connecteur Docs cherche, lit et crée ; il
   n'a aucun outil pour modifier, déplacer, partager ou supprimer un document. Créer un document est
   soumis à la personne à chaque fois, comme une invitation d'agenda, sur une carte qui montre le titre
-  et le contenu. Sous un document parent, la carte nomme aussi ce parent par son titre et dit qui le
+  et le contenu. Depuis #637, une création validée avec un contenu fait deux écritures : le `POST`
+  qui crée le document, puis le `PATCH` qui lui donne le titre de la carte (Docs l'a nommé d'après
+  son fichier, `.md` compris). Ce `PATCH` ne vise que l'identifiant que Docs vient de rendre, jamais
+  le parent, ne porte que le titre, et va à son terme même si la personne arrête le tour. Sous un
+  document parent, la carte nomme aussi ce parent par son titre et dit qui le
   voit (accès nommés, lien), lus avec le jeton de la personne juste avant elle : le modèle ne peut pas
   recréer un document privé sous un parent largement partagé sans que la personne voie où il va. Un
   parent illisible est refusé avant la carte (`refusal: before_approval_read`). Sous un document
@@ -1835,6 +1841,27 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   `/sign?error=…` ne fait lire aucune phrase de son auteur. Vérifié par
   `server/tests/sso-config-chiffree.integration.test.ts` (ProConnect, OIDC, SAML, avec et sans SCIM)
   et `app/tests/refus-de-connexion.test.tsx`.
+- **Une liste d'adresses admises réserve l'instance à un service** (#633, spec 17, question 17).
+  `SIGNIN_ALLOWED_EMAILS` s'ajoute à `SIGNIN_ALLOWED_EMAIL_DOMAINS` : une adresse hors de la liste
+  ne se connecte pas, même d'un domaine admis, et aucun compte n'est créé pour elle. Elle est
+  vérifiée à la création d'un compte, à chaque nouvelle session d'un compte existant, à chaque
+  requête qui porte un jeton Microsoft Entra (et avant chaque jeton demandé à Entra au nom de la
+  personne), et à chaque requête de l'extension Recorder. Chaque refus de connexion est inscrit au
+  registre (`session.refused`). Correspondance exacte, sans joker. Chaque changement demande un
+  redémarrage ; vide ou absente, la variable ne pose aucune liste. Ce qu'elle ne fait pas :
+  - elle ne ferme pas une session ouverte avant le retrait d'une adresse : le contrôle ne joue qu'à
+    l'ouverture d'une session, comme pour les domaines. Le retrait de l'accès par un administrateur
+    (**Administration → Personnes → Retirer**) supprime les sessions de la personne ; la procédure
+    de l'exploitant associe les deux gestes ([guide de l'administrateur](administrateurs.md#réserver-linstance-à-des-adresses--signin_allowed_emails)) ;
+  - elle ne vaut pas mieux que l'adresse que rend le fournisseur d'identité. C'est pourquoi le
+    serveur refuse de démarrer avec la liste et un locataire Microsoft qui ne nomme aucun annuaire
+    (`common`, `organizations`, `consumers`), en mode organisation
+    (`OPENBOT_ORGANIZATION_AUTH_URL`), où cette instance ne la lit pas, et sans fournisseur
+    d'identité.
+
+  Vérifié par `server/tests/cloisonnement-adresses-admises.integration.test.ts` (l'essai à deux
+  comptes de deux services de la spec), `server/tests/entra-obo.integration.test.ts`,
+  `server/tests/recorder-guard.test.ts` et `server/tests/config.test.ts`.
 - **Un refus garde l'autorisation en cours, sans ouvrir de redirection** (#510). Quand la page de
   connexion porte un `flow_id`, elle envoie au fournisseur une adresse de refus construite sur sa
   propre origine, `/sign?flow_id=<valeur encodée>`, jamais lue dans la requête ; un handle vide ou
@@ -1854,6 +1881,33 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   le texte d'un courriel ni le contenu d'un fichier.
 - Les appels à Docs apparaissent avec la personne, l'outil et les identifiants des documents (lu,
   listés, créé, parent), jamais leur titre ni leur contenu.
+- **Les actions relues** (#620). Le relecteur automatique lit les arguments d'une action (le corps
+  d'un courriel, son destinataire, le texte d'une page ou d'un message) et écrit une raison libre,
+  qui peut les citer. Il lit avec la relecture automatique, et aussi sans elle, sous une règle
+  « Agir si c'est déjà autorisé ». La ligne d'un appel d'application ne garde aucun argument : sa
+  raison en était la seule copie au registre. La décision de la porte (`approval.evaluated`) ne
+  garde donc que ses champs codés :
+  - `behaviour`, `source`, `reasonId`, `ruleId`, `kind` et `closed` ;
+  - du relecteur, `verdict`, `preApproved`, `safety` et `failedClosed`.
+
+  La phrase du relecteur est remplacée par une phrase fixe : « Raison non gardée au registre : elle
+  pourrait reprendre le contenu de l'action. ».
+  - **La raison du relecteur** (`outcome.review.reason`) l'est toujours.
+  - **Le motif de la décision** (`outcome.reason`) l'est quand le relecteur a décidé
+    (`source: "auto_review"`), ou quand ce motif est mot pour mot sa phrase.
+  - **Le motif d'une décision que le relecteur n'a pas prise** reste lisible, à l'écran comme à
+    l'API et à l'export CSV. C'est une phrase fixe de la porte : une règle qui demande ou qui
+    autorise, « Agir si c'est déjà autorisé », une catégorie, le réglage par défaut. L'écran du
+    registre n'affiche qu'elle.
+
+  La carte de la personne garde la raison entière. Une action que personne n'a relue garde sa
+  raison, une phrase de la porte ou d'une règle. Après un contenu tiers, cette phrase peut nommer
+  les sites d'une adresse de l'action, comme pour un relais (puce suivante). L'envoi d'un courriel
+  ou d'un message demande à chaque fois sans relecteur, tant que l'administrateur n'ouvre pas la
+  catégorie « Envoyer à d'autres personnes ». Seul un relais vers un collègue IA privé de la même
+  personne garde la raison du relecteur (puce suivante). Les lignes écrites avant #620 la gardent
+  en base. Le lecteur du registre la retire pour l'API, l'export CSV et l'écran, par la même
+  règle, et la ligne dit ce qu'elle a perdu (`withheld`).
 - **Les relais et les questions** (`message_bot`, `@Nom` dans un groupe, `ask_person`) : le
   registre garde qui, quand, vers qui et l'accord, jamais le texte partagé avec une autre personne
   (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Les lignes
@@ -2704,7 +2758,10 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   à validation ») : une catégorie réglée sur « Les membres choisissent » laisse chaque membre
   l'autoriser pour une conversation ou toujours. Toute autre valeur que « Demander à chaque fois
   (par défaut) » est une décision de l'administrateur, inscrite au registre.
-- Les domaines admis à la connexion (`SIGNIN_ALLOWED_EMAIL_DOMAINS`).
+- Les domaines admis à la connexion (`SIGNIN_ALLOWED_EMAIL_DOMAINS`), et, pour une instance qui
+  n'ouvre qu'à un service, la liste des adresses admises (`SIGNIN_ALLOWED_EMAILS`), tenue à jour
+  avec les arrivées et les départs. Retirer une adresse ne ferme pas une session déjà ouverte :
+  retirer aussi l'accès de la personne dans **Administration → Personnes**.
 - La façon de fournir les ordinateurs des collègues IA : `COMPUTER_SUPERVISOR_URL` (un ordinateur
   par personne) ou `AGENT_COMPUTER_URL` seule (un ordinateur pour toutes les personnes). Si
   `OPENBOT_SHARED_COMPUTER=true` est posée, le partage de l'ordinateur entre les personnes est une
@@ -2773,7 +2830,11 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
 - Pour Microsoft 365 : l'inscription Entra (locataire unique, permissions déléguées seules, pas de
   `Mail.Send`), la date d'expiration du secret, et `MICROSOFT_365_TENANT_ID`.
 - Pour Docs : côté Docs, `OIDC_RS_ALLOWED_AUDIENCES` limité au client d'Escouade, et
-  `document_access` et `document_invitation` fermés dans `EXTERNAL_API`.
+  `document_access` et `document_invitation` fermés dans `EXTERNAL_API`. `partial_update`, si elle
+  est ouverte (#637), permet au client admis de changer le titre et l'extrait (`excerpt`) de tout
+  document que la personne peut modifier ; elle ne change ni son contenu, ni ses accès, ni son lien
+  (Docs v6.1.1, `DocumentSerializer`). Escouade ne l'emploie que pour le titre du document qu'elle
+  vient de créer, dans le même appel validé.
 - Pour Grist :
   - `docker inspect` sur le conteneur de Grist : runtime `runc`, `CapDrop` à `ALL`, `CapAdd` réduit
     aux cinq capacités du démarrage, `no-new-privileges:true`, `GRIST_PERSONAL_ORGS=false` ; son

@@ -1,10 +1,16 @@
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isThreadBusy } from "@openbot/toolkit/lease";
-import { createTurnRunner, type TurnRunner } from "@openbot/toolkit/run-turn";
+import {
+  createTurnRunner,
+  isTurnStopped,
+  type TurnRunner,
+} from "@openbot/toolkit/run-turn";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import type { RunAssertion } from "../agents/callback-token";
 import type { AgentActor } from "../agents/profile-types";
+import { inscrireLArret } from "../agents/tour-arrete";
+import type { AuditStore } from "../audit";
 import type { ChannelStore } from "../channels/routes";
 import type { DeliveryScope } from "../delivery/types";
 import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
@@ -165,6 +171,8 @@ export function createPersonResponseTick(deps: {
    * d'un objectif. `BUSY_RETRY` sauf en test.
    */
   busyRetry?: BusyRetry;
+  /** Escouade (#603) : où s'écrit la ligne d'un tour arrêté (`agent.turn_stopped`). */
+  auditStore: AuditStore;
 }): () => Promise<void> {
   const {
     approvalQueue,
@@ -262,6 +270,27 @@ export function createPersonResponseTick(deps: {
         throw new Error(
           "The question response lease was lost before completion.",
         );
+      return;
+    }
+    /*
+     * Escouade (#603) : ARRÊTÉ N'EST PAS ÉCHOUÉ. Une personne (son Stop) ou le délai a arrêté le tour
+     * repris : la réponse est reprise, finie, sans relance et sans avis d'échec, ni dans la
+     * conversation ni ailleurs. Prise pour un échec, elle disait à la personne que sa réponse n'avait
+     * pas été prise en compte, alors que c'est elle qui avait arrêté. Le registre dit l'arrêt.
+     */
+    if (isTurnStopped(error) && payload) {
+      if (!(await approvalQueue.finish(ours(item))))
+        throw new Error(
+          "The question response lease was lost before completion.",
+        );
+      await inscrireLArret(deps.auditStore, {
+        error,
+        ownerUserId: payload.ownerUserId,
+        agentId: questionConversationBot(payload.question),
+        threadId: payload.question.threadId,
+        work: "question_response",
+        ref: item.key,
+      });
       return;
     }
     /*

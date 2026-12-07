@@ -372,10 +372,11 @@ const betterAuth = createAuth(config, database, undefined, auditStore, {
 });
 /** The admin's Users page, as index.ts wires it: who is removed is read from here. */
 const people = createPeopleStore(database, authConfig.initialAdminEmails);
-const newEntra = (settings = microsoft) => {
+/** Escouade (#633) : `admission`, la configuration lue au démarrage, pour rejouer un redémarrage. */
+const newEntra = (settings = microsoft, admission = authConfig) => {
   const instance = createEntra({
     microsoft: settings,
-    authConfig,
+    authConfig: admission,
     auth: betterAuth,
     database,
     isRevoked: (address) => people.isRevoked(address),
@@ -727,6 +728,32 @@ describe("an app calls OpenBot with a person's Entra token", () => {
     expect(await userId(stranger.upn)).toBeNull();
   });
 
+  /*
+   * Escouade (#633, spec 17, question 17) : la liste d'adresses admises, demandée à chaque requête
+   * qui porte un jeton. Le redémarrage est rejoué par une instance neuve, sur une configuration
+   * qui ne nomme plus la personne.
+   */
+  test("Escouade (#633) : retirée de la liste d'adresses, le serveur redémarré, une personne est refusée dès la requête suivante qui porte son jeton", async () => {
+    const kim = person("kim");
+    const headers = async () =>
+      new Headers({ authorization: `Bearer ${await tokenToOpenBot(kim)}` });
+    // Venue une première fois, et admise par une liste qui la nomme.
+    expect((await api("/me", await tokenToOpenBot(kim))).status).toBe(200);
+    const listed = newEntra(microsoft, {
+      ...authConfig,
+      allowedEmails: [ADMIN, kim.upn],
+    });
+    expect((await listed.sessionFrom(await headers()))?.user.email).toBe(
+      kim.upn,
+    );
+
+    const restarted = newEntra(microsoft, {
+      ...authConfig,
+      allowedEmails: [ADMIN],
+    });
+    expect(await restarted.sessionFrom(await headers())).toBeNull();
+  });
+
   test("the token does not sign anybody in at Better Auth's own endpoint", async () => {
     // The first sign-in from a token is answered for the bearer path only; this door stays shut.
     const response = await app.request(
@@ -902,6 +929,30 @@ describe("a routine reaches the system as its person, with nobody in the browser
       `${REFUSAL_MARKER} You no longer have access to Escouade, so HR wasn't used.`,
     );
     // Neither the held token nor Entra was asked: nothing reached the system as them.
+    expect(entra.requests.length).toBe(asked);
+    expect(reached.length).toBe(calls);
+  });
+
+  test("Escouade (#633) : retirée de la liste d'adresses, une personne n'atteint plus le système, ni par un jeton gardé ni par un neuf", async () => {
+    const lea = person("lea");
+    const leaId = await signedInWithMicrosoft(lea);
+    const listed = newEntra(microsoft, {
+      ...authConfig,
+      allowedEmails: [ADMIN, lea.upn],
+    });
+    expect(await backgroundCall(listed, leaId)).toContain(
+      `You are ${lea.upn}.`,
+    );
+
+    const asked = entra.requests.length;
+    const calls = reached.length;
+    const restarted = newEntra(microsoft, {
+      ...authConfig,
+      allowedEmails: [ADMIN],
+    });
+    expect(await backgroundCall(restarted, leaId)).toBe(
+      `${REFUSAL_MARKER} You no longer have access to Escouade, so HR wasn't used.`,
+    );
     expect(entra.requests.length).toBe(asked);
     expect(reached.length).toBe(calls);
   });

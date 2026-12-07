@@ -1,10 +1,16 @@
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import type { TurnRunner } from "@openbot/toolkit/run-turn";
+import { isThreadBusy } from "@openbot/toolkit/lease";
+import {
+  isTurnStopped,
+  type TurnRunner,
+  type TurnStoppedError,
+} from "@openbot/toolkit/run-turn";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { headlessTurnRefusal } from "../admin/controls";
 import type { RunAssertion } from "../agents/callback-token";
 import type { AgentActor } from "../agents/profile-types";
+import { inscrireLArret, routineArreteeParce } from "../agents/tour-arrete";
 import {
   type AuditStore,
   DEPLOYMENT_INITIATOR,
@@ -21,6 +27,7 @@ import {
   workItems,
 } from "../db/schema";
 import type { DeliveryScope } from "../delivery/types";
+import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { ResponsibilityStore } from "../responsibilities/types";
 import { type Repeating, repeatAfterEach } from "../work/loop";
 import {
@@ -189,6 +196,12 @@ const resumePayloadSchema = z.object({
  */
 const RUN_D_OBJECTIF = "objectifRunId";
 
+/**
+ * Escouade (#603) : combien de fois la reprise a déjà attendu une conversation occupée, écrit dans sa
+ * ligne de file à chaque attente (`release` ajoute ses champs à ceux de la ligne).
+ */
+const BUSY_RETRIES = "busyRetries";
+
 /** Escouade (#385) : retire les reprises finies, ou arrêtées, depuis `RESUME_RETENTION_MS`. */
 export function purgeSettledResumes(
   queue: Pick<WorkQueue, "purge">,
@@ -259,6 +272,11 @@ export function createApprovalResumeTick(deps: {
   resumeLeaseMs?: number;
   /** Escouade (#512) : sa borne de renouvellement, {@link RESUME_RENEWAL_MAX_MS} sauf dans un test. */
   resumeRenewalMaxMs?: number;
+  /**
+   * Escouade (#603) : combien de temps une reprise attend une conversation occupée, comme le run
+   * d'un objectif. `BUSY_RETRY` sauf en test.
+   */
+  busyRetry?: BusyRetry;
 }): () => Promise<void> {
   const {
     approvalQueue,
@@ -274,6 +292,7 @@ export function createApprovalResumeTick(deps: {
   } = deps;
   const leaseMs = deps.resumeLeaseMs ?? RESUME_LEASE_MS;
   const renewalMaxMs = deps.resumeRenewalMaxMs ?? RESUME_RENEWAL_MAX_MS;
+  const busyRetry = deps.busyRetry ?? BUSY_RETRY;
   /*
    * Escouade (#375) : la demande d'une reprise n'existe plus. Une décision met sa reprise en file
    * dans la même transaction (`approvals/store.ts`) ; la demande ne disparaît ensuite qu'avec sa
@@ -735,6 +754,13 @@ export function createApprovalResumeTick(deps: {
              * says what it waits on, and the new request carries it on when it is answered.
              */
             let waitingOn: { message: string; approvalId?: string } | undefined;
+            /**
+             * Escouade (#603) : le tour repris, arrêté par une personne ou par son délai. Pas un
+             * échec : levé d'ici, la boucle le retentait toutes les 10 s, jusqu'à cinq fois, et
+             * chaque essai rappelait le modèle. La décision est finie, rien n'est retenté, et le
+             * registre dit l'arrêt.
+             */
+            let arrete: TurnStoppedError | undefined;
             let outcome: { replyText: string };
             try {
               // A group turn's approval also writes the resumed reply into the shared transcript.
@@ -756,14 +782,27 @@ export function createApprovalResumeTick(deps: {
                   }),
               );
             } catch (error) {
-              if (!(error instanceof HeadlessToolSuspension)) throw error;
-              waitingOn = {
-                message: error.message,
-                ...(typeof error.waiting.approvalId === "string"
-                  ? { approvalId: error.waiting.approvalId }
-                  : {}),
-              };
-              outcome = { replyText: "" };
+              if (isTurnStopped(error)) {
+                arrete = error;
+                await inscrireLArret(deps.auditStore, {
+                  error,
+                  ownerUserId: input.ownerUserId,
+                  agentId: request.action.botId,
+                  threadId: snapshot.threadId,
+                  work: "approval_resume",
+                  ref: approvalId,
+                });
+                outcome = { replyText: "" };
+              } else {
+                if (!(error instanceof HeadlessToolSuspension)) throw error;
+                waitingOn = {
+                  message: error.message,
+                  ...(typeof error.waiting.approvalId === "string"
+                    ? { approvalId: error.waiting.approvalId }
+                    : {}),
+                };
+                outcome = { replyText: "" };
+              }
             }
             if (outcome.replyText)
               await deps.transcriptHolds?.({
@@ -831,12 +870,23 @@ export function createApprovalResumeTick(deps: {
                   );
               return;
             }
+            /*
+             * Escouade (#603) : une routine dont le tour repris a été arrêté n'a pas réussi. Arrêté
+             * par une personne : sautée, que la règle des dix échecs ne compte pas. Arrêté par son
+             * délai : en échec, compté dans la série, comme dans le lanceur des routines
+             * (`routines/runner.ts`). Comme pour tout échec d'une reprise, la règle elle-même (la
+             * première ligne, l'extinction) ne passe que par ce lanceur, au prochain passage.
+             */
             await database
               .update(routineRuns)
               .set({
-                status: "succeeded",
+                status: arrete
+                  ? arrete.stoppedBy === "deadline"
+                    ? "failed"
+                    : "skipped"
+                  : "succeeded",
                 finishedAt: new Date(),
-                error: null,
+                error: arrete ? routineArreteeParce(arrete) : null,
                 waiting: null,
               })
               .where(
@@ -896,6 +946,41 @@ export function createApprovalResumeTick(deps: {
         return "done";
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
+        /*
+         * Escouade (#603) : UNE CONVERSATION OCCUPÉE N'EST PAS UN ESSAI. Le tour repris prend le
+         * verrou de la conversation avant que rien n'y tourne (`ThreadBusyError`) : un autre tour la
+         * tient, par exemple un tour arrêté qui finit l'outil qu'il avait en cours, et qui ne la rend
+         * qu'une fois clos (`run-turn.ts`). L'action validée a déjà sa réponse enregistrée, et un
+         * nouvel essai ne la refait pas (`approvals/service.ts`). La reprise est donc rendue sans
+         * essai compté, après une attente qui double, comme la réponse à une question
+         * (`person-response-sweep.ts`) et le run d'un objectif ; au bout de ces attentes, ses
+         * essais comptent comme avant. Avant, retentée toutes les 10 s, elle était abandonnée au
+         * cinquième essai, et la conversation pouvait ne jamais reprendre.
+         */
+        if (isThreadBusy(error)) {
+          const waited = Number(item.payload[BUSY_RETRIES] ?? 0);
+          const tries = Number.isFinite(waited) ? waited : 0;
+          if (tries < busyRetry.tries) {
+            if (
+              !(await approvalQueue.release({
+                kind: item.kind,
+                key: item.key,
+                owner: approvalOwner,
+                delayMs: Math.min(
+                  busyRetry.firstMs * 2 ** tries,
+                  busyRetry.maxMs,
+                ),
+                reason,
+                uncounted: true,
+                payload: { [BUSY_RETRIES]: tries + 1 },
+              }))
+            )
+              throw new Error(
+                "The approval work lease was lost before it could wait.",
+              );
+            return "done";
+          }
+        }
         // The queue will not hand this item out again, so the conversation hears now or never.
         if (abandon && item.attempts >= DEFAULT_MAX_ATTEMPTS) {
           try {

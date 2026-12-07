@@ -946,6 +946,64 @@ Un client d'intégration ne sert pas en production, ni l'inverse : chaque enviro
 **À venir** : le bouton officiel ProConnect, et l'essai de bout en bout en intégration avec un
 compte de test ProConnect.
 
+## Réserver l'instance à des adresses : `SIGNIN_ALLOWED_EMAILS`
+
+**Disponible** (#633, [spec 17](../produit/17-cloisonnement-entre-services.md), question 17).
+`SIGNIN_ALLOWED_EMAIL_DOMAINS` admet un domaine entier : tout agent du domaine qui se connecte
+reçoit un compte, et ProConnect ne filtre ni par SIRET ni par groupe. Pour une instance qui n'ouvre
+qu'à un service, posez en plus la liste des adresses admises :
+
+```bash
+SIGNIN_ALLOWED_EMAIL_DOMAINS=<domaine de votre organisation>
+SIGNIN_ALLOWED_EMAILS=<adresses admises, séparées par des virgules, administrateurs compris>
+```
+
+- **Ce qu'elle fait.** Une adresse hors de la liste ne se connecte pas, même d'un domaine admis :
+  aucun compte n'est créé, la personne revient à la page de connexion avec le code
+  `email_address_not_admitted`, et le registre écrit `session.refused` (raison
+  `email address not admitted by this deployment`). La liste est vérifiée aux quatre endroits où
+  l'on vérifie les domaines : la création d'un compte, chaque nouvelle connexion d'un compte qui
+  existe déjà, chaque requête qui porte un jeton Microsoft Entra (et chaque jeton qu'Escouade
+  demande à Entra au nom de la personne), et chaque requête de l'extension Recorder. Les deux
+  listes se cumulent : une connexion doit passer l'une et l'autre. Un compte que l'annuaire pousse
+  par SCIM pour une adresse hors de la liste est refusé de même : l'annuaire reçoit un refus pour
+  chacune.
+- **Comment l'écrire.** Correspondance exacte, sans joker, majuscules ignorées :
+  `alice+essai@ministere.fr` n'est pas `alice@ministere.fr`. Absente ou vide, la variable ne pose
+  aucune liste, et tout le domaine est admis.
+- **Les refus au démarrage.** Escouade refuse de démarrer, sans écrire d'adresse dans le journal
+  (il donne le rang de l'entrée), quand :
+  - une entrée n'est pas une adresse (un domaine va dans `SIGNIN_ALLOWED_EMAIL_DOMAINS`) ;
+  - une adresse est hors des domaines de `SIGNIN_ALLOWED_EMAIL_DOMAINS` : elle ne se connecterait
+    jamais ;
+  - une adresse de `INITIAL_ADMIN_EMAILS` n'est pas dans la liste : cet administrateur ne pourrait
+    plus se connecter ;
+  - `MICROSOFT_OAUTH_TENANT_ID` vaut `common`, `organizations` ou `consumers` : l'adresse comparée
+    serait celle qu'écrit l'annuaire de la personne, et n'importe qui peut en créer un ;
+  - `OPENBOT_ORGANIZATION_AUTH_URL` est posée : c'est le serveur de connexion de l'organisation qui
+    admet les personnes, et cette liste ne l'atteint pas. Posez-la sur ce serveur ;
+  - aucun fournisseur d'identité n'est configuré (`OPENBOT_SINGLE_USER=true` par exemple) : personne
+    ne se connecte, et la liste ne tiendrait rien.
+- **Chaque changement demande un redémarrage**, comme pour les domaines.
+
+**Retirer une personne de l'instance : deux gestes, toujours ensemble.**
+
+1. Retirez son adresse de `SIGNIN_ALLOWED_EMAILS`, et de `INITIAL_ADMIN_EMAILS` si elle y figure,
+   puis redémarrez. Sa connexion suivante est refusée, son extension Recorder l'est dès sa requête
+   suivante, et une application qui appelle Escouade avec son jeton Entra aussi.
+2. Dans **Administration → Personnes**, choisissez **Retirer** sur sa ligne. Le retrait ferme ses
+   sessions en cours (voir [Gérer les personnes](#gérer-les-personnes)).
+
+Ce que la liste ne fait pas :
+
+- **Elle ne ferme pas une session déjà ouverte.** Elle ne joue qu'à l'ouverture d'une session,
+  comme la liste des domaines : une session ouverte avant le retrait reste ouverte après le
+  redémarrage, jusqu'au second geste. C'est lui qui la ferme.
+- **Elle ne vaut pas mieux que l'adresse que rend le fournisseur d'identité.** Escouade compare
+  l'adresse qu'il reçoit ; un fournisseur SAML ou OIDC enregistré par un administrateur la décide.
+- **Elle ne dit pas qui est de quel service.** Elle admet ou refuse une adresse ; la notion de
+  service arrive avec l'issue 1 de la spec 17.
+
 ## Ce que lit une personne refusée à la connexion
 
 **Disponible** (#469). Un refus au retour du fournisseur (ProConnect, ou un fournisseur SSO
@@ -956,6 +1014,7 @@ l'interface :
 | Code | Ce qui est refusé |
 |---|---|
 | `email_domain_not_admitted` | une adresse hors des domaines de `SIGNIN_ALLOWED_EMAIL_DOMAINS` |
+| `email_address_not_admitted` | une adresse hors de la liste de `SIGNIN_ALLOWED_EMAILS` (#633), même d'un domaine admis |
 | `access_removed` | une personne dont un administrateur a retiré l'accès |
 | `sso_required` | une connexion par un autre fournisseur, quand la connexion d'organisation est exigée |
 | `account_issuer_conflict` | une identité qu'un compte d'un autre émetteur tient déjà (voir plus bas) |
@@ -1683,10 +1742,73 @@ Le tour arrêté ne répond pas :
 - **à une action d'ordinateur, ni à une autre étape qu'exécutent les outils du tour.** Ils ne la
   lancent qu'à la fin du pas du collègue IA : un pas coupé ne l'a pas lancée, et « non exécuté » est
   vrai. Une action déjà lancée n'est pas interrompue par l'arrêt : elle va à son terme, et son
-  résultat entre dans la conversation. Le collègue IA peut alors continuer d'agir après l'arrêt,
-  un défaut relevé à part (hors de #535) ;
+  résultat entre dans la conversation. Rien ne part après elle : voir le paragraphe suivant (#603) ;
 - **à une lecture** : la refaire ne fait rien deux fois ;
 - **dans un tour qui attend une validation** : la réponse de l'étape viendra de la reprise.
+
+**Un arrêt pendant qu'un outil du tour s'exécute (#603).** L'arrêt (le Stop de la personne, le délai
+du tour, une pause ou une annulation) peut tomber entre deux pas du collègue IA, pendant qu'un outil
+du tour s'exécute : une action d'ordinateur, par exemple. Cet outil va à son terme, et son résultat
+entre dans la conversation. Puis le tour s'arrête : le collègue IA n'est pas rappelé, et ce qu'il
+aurait fait au pas suivant (envoyer un courriel, écrire chez une application) ne part pas. Une étape
+demandée dans le même pas et pas encore lancée ne part pas non plus ; elle se lit « Non fait. Le tour
+a été arrêté avant cette étape. » Quand c'est la personne qui a arrêté, le collègue IA lit que
+l'étape n'a pas été faite parce qu'elle a arrêté le tour, et qu'il ne la refait que si elle la
+redemande. Avant, l'arrêt n'atteignait que le pas en cours : l'outil fini, le collègue IA était
+rappelé et pouvait encore agir après le Stop, jusqu'à trente pas.
+
+La conversation reste tenue jusqu'à la vraie fin du tour, c'est-à-dire la fin de l'outil en cours.
+Au délai, la routine ou la tâche est dite arrêtée, comme avant, au plus tard au bout du délai et de
+sa marge de cinq secondes ; mais la conversation n'est rendue qu'à la fin de l'outil en cours. Avant, elle l'était tout de suite,
+pendant que le tour continuait. Tant qu'elle est tenue, un message de la personne, une routine ou une
+reprise sur cette conversation sont refusés comme pour une conversation occupée. Une reprise après
+validation qui trouve sa conversation occupée attend désormais sans compter d'essai, puis reprend la
+conversation une fois libre ; avant, elle était retentée toutes les 10 secondes et abandonnée au
+cinquième essai. Ses attentes doublent, de 5 secondes à une minute, douze fois au plus (neuf minutes
+environ) ; au-delà, ses essais comptent comme avant. L'action validée n'est jamais refaite.
+
+**Un tour arrêté n'est jamais relancé (#603).** Arrêté par le Stop de la personne ou par son délai,
+un tour sans navigateur finit « arrêté », une issue à part. Avant, il finissait comme un échec
+ordinaire, et l'appelant le relançait : le tour relancé refaisait ce que l'arrêt avait empêché, le
+courriel du pas suivant par exemple. Le Stop de la personne n'est pas un échec. Le délai d'une
+routine en reste un pour la règle des dix échecs de suite. Désormais :
+
+- **une tâche** : son tour n'est pas relancé (avant, il l'était au bout de 10 secondes). La tâche ne
+  se lit pas « en échec » mais « À relire ». Arrêtée par la personne, sa conversation ne dit rien de
+  plus. Arrêtée par son délai, elle n'est plus relancée une seconde fois, et la conversation dit
+  « I couldn't finish this: the run took longer than N minutes. », comme avant au second essai ;
+- **une reprise après validation** : l'action validée a été faite, une fois ; le tour qui reprenait
+  la conversation, arrêté, n'est pas retenté (avant, il l'était toutes les 10 secondes, jusqu'à cinq
+  fois), et la demande est close. Une routine qui attendait cette validation est « sautée » si la
+  personne a arrêté le tour, et « en échec » s'il a atteint son délai : ce passage compte alors dans
+  les dix échecs de suite, comme ci-dessous. Mais la règle n'agit pas à ce passage, comme pour tout
+  échec d'une reprise : ni la ligne « This routine failed », ni l'extinction. Rien n'est dit dans la
+  conversation, et la routine ne s'éteint qu'à un passage suivant qui échoue ;
+- **la réponse à une question** : la réponse est reprise et finie. Rien ne dit à la personne que sa
+  réponse n'a pas été prise en compte, ni dans la conversation, ni dans Slack ou par téléphone ;
+- **une routine** : arrêtée par la personne, son passage est « sauté », comme celui d'un collègue IA
+  en pause, avec pour raison « The turn was stopped, so the routine did not finish. ». Rien n'est
+  dit dans la conversation, et la règle des dix échecs de suite ne le compte pas. Arrêtée par son
+  délai, son passage est « en échec », avec pour raison « The turn reached its time limit and was
+  stopped, so the routine did not finish. », et la règle le compte, comme avant : le premier échec
+  est dit dans la conversation, et la routine s'éteint au dixième de suite. Un tour qui atteint son
+  délai a tourné tout ce délai, et le referait à chaque passage.
+
+Chacun de ces arrêts écrit une ligne au registre (`agent.turn_stopped`) : « Répondre », non abouti,
+« Arrêté avant la fin ». Elle dit le collègue IA, qui a arrêté (la personne, ou le déploiement pour
+le délai), le travail (`task`, `approval_resume`, `question_response`, `routine`), la conversation,
+et l'identifiant du travail. Rien de ce que le tour disait ou faisait. Les autres tours sans
+navigateur (le tour d'un collègue IA dans une conversation de groupe, un message reçu par Slack ou
+par téléphone, le run d'un objectif, un point de suivi, une relance programmée, la reprise d'un tour
+après une connexion) n'étaient pas relancés et ne le sont toujours pas ; un arrêt s'y lit encore
+comme un échec, sans cette ligne au registre. Après une connexion, le tour arrêté est noté au journal
+du serveur (`sign-in-resume-failed`), et une routine qui attendait cette connexion reste « en
+attente », comme après tout échec. Un relais a son propre lanceur, que ce paragraphe ne touche pas :
+un relais qui atteint son délai est retenté une minute plus tard, comme avant.
+
+Un outil du tour qui ne finit jamais tient la conversation jusqu'au redémarrage du serveur : le tour
+arrêté attend la fin de l'outil en cours avant de la rendre. Une action d'ordinateur ne peut pas le
+faire : chaque appel à l'ordinateur a une limite de 45 secondes.
 
 Ce qui reste : un tour n'est enregistré qu'à sa fin, d'un seul bloc. Si le serveur s'arrête
 pendant le tour (un redémarrage, une panne), ses appels et leurs réponses sont perdus avec lui, et la
@@ -1976,8 +2098,10 @@ et l'accord de l'exploitant de l'instance Docs, qui ouvre son API externe à Esc
    avoir le rôle `offline_access`.
 2. **Chez Docs** (v6.1.1 testée) : `OIDC_RESOURCE_SERVER_ENABLED=True`, l'introspection du
    fournisseur, `OIDC_RS_ALLOWED_AUDIENCES=<identifiant du client d'Escouade>`, `formatted_content`
-   ajouté aux actions de `EXTERNAL_API` (un dictionnaire Python : `True`, pas `true`) et
-   `CONVERSION_UPLOAD_ENABLED=true`.
+   et `partial_update` ajoutés aux actions `documents` de `EXTERNAL_API` (un dictionnaire Python :
+   `True`, pas `true`) et `CONVERSION_UPLOAD_ENABLED=true`. `partial_update` n'est pas ouverte par
+   défaut dans Docs : sans elle, un document créé avec son contenu garde `.md` à la fin de son
+   titre (voir « Limites connues »).
 3. **Dans `.env`** d'Escouade, puis redémarrer :
 
 ```bash
@@ -2023,7 +2147,8 @@ ou créés directement ; une sous-page ne se trouve qu'en listant les sous-pages
 les plus récents, lire un document, lister ses sous-pages, créer un document au premier niveau ou
 sous un document parent.
 **Ce qu'il ne fait pas** : modifier, déplacer, partager ou supprimer un document ; ces outils
-n'existent pas. Chaque création est soumise à la personne à chaque fois, quelles que soient ses règles
+n'existent pas. Seule exception : le titre du document qu'il vient de créer, dans le même appel (voir
+« Limites connues »). Chaque création est soumise à la personne à chaque fois, quelles que soient ses règles
 ou celles de l'équipe ; seul « laisser l'action à la personne » est plus strict, par une règle ou par
 le réglage des envois. Au premier niveau, Docs crée le document en accès restreint : seule la personne
 l'ouvre, jusqu'à ce qu'elle le partage. Sous un document parent, il est aussitôt visible de ceux qui
@@ -2033,8 +2158,15 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
 
 **Limites connues.**
 
-- Le titre d'un document créé avec son contenu finit par `.md` : Docs nomme un document importé
-  d'après son fichier.
+- Docs nomme un document créé avec son contenu d'après le fichier Markdown envoyé, `.md` compris, et
+  ne laisse pas choisir un autre titre dans le même appel. Escouade renomme donc aussitôt le document
+  qu'elle vient de créer, au titre que la personne a validé (#637), par l'action `partial_update` de
+  l'API externe, que l'exploitant de Docs doit avoir ouverte (étape 2). Fermée, Docs refuse le
+  renommage : le document reste créé, son titre finit par `.md`, le collègue IA le dit sans
+  recréer le document, et la personne peut le renommer dans Docs. Ouverte, elle permet à tout
+  client admis par `OIDC_RS_ALLOWED_AUDIENCES` de changer le titre et l'extrait (`excerpt`) d'un
+  document que la personne peut modifier ; Escouade ne l'emploie que pour le titre du document
+  qu'elle vient de créer.
 - Le titre du parent et qui le voit sont lus juste avant la carte. Un parent renommé ou partagé
   autrement pendant que la carte attend fait refuser la création au moment de la reprise : la
   personne n'a pas validé ce parent-là. Le collègue IA peut la proposer de nouveau.

@@ -162,6 +162,7 @@ change.
 | `OPENBOT_SINGLE_USER` | `false` dès qu'un fournisseur d'identité est configuré. |
 | `INITIAL_ADMIN_EMAILS` | Premiers administrateurs, séparés par des virgules. |
 | `SIGNIN_ALLOWED_EMAIL_DOMAINS` | Domaines admis à la connexion. |
+| `SIGNIN_ALLOWED_EMAILS` | Adresses admises à la connexion, pour une instance qui n'ouvre qu'à un service. |
 | `AGENT_COMPUTER_POLICY` | Règles d'action au format JSON ; un JSON invalide empêche le démarrage. |
 | `COMPUTER_RUNTIME` | `runsc` pour exécuter les postes sous gVisor. |
 | `AGENT_ENDPOINT_ALLOWED_HOSTS` | Adresses privées où un agent externe peut être déclaré. |

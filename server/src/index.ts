@@ -2165,6 +2165,8 @@ const routineAgentRunner: RunnerLike = serverRunnerView(durableRunner);
 const routineRunner = createRoutineRunner({
   routineStore,
   channelStore,
+  // Escouade (#603) : la ligne d'une routine dont le tour a été arrêté.
+  auditStore: bootAuditStore,
   runTurn: createTurnRunner({
     prepareRunInput: prepareProductRunInput,
     onKnownStop: productTelemetry.stopKnown,
@@ -2703,6 +2705,8 @@ const taskRunner = createTaskRunner({
     channels: channelStore,
     actorFor,
     runTurn: approvalContinuationRunner,
+    // Escouade (#603) : la ligne d'une tâche dont le tour a été arrêté.
+    auditStore: bootAuditStore,
   }),
 });
 // The backstop for a task's turn a crash or a restart left behind; Start runs one at once.
@@ -2894,6 +2898,8 @@ const personResponseSweep = repeatAfterEach(
     actorFor,
     // Assigned further down, once delivery is wired.
     notify: (scope, input) => deliveryNotifications(scope, input),
+    // Escouade (#603) : la ligne d'une réponse dont le tour repris a été arrêté.
+    auditStore: bootAuditStore,
   }),
   2_000,
 );
