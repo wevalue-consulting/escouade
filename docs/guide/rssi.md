@@ -1745,8 +1745,14 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   #409). Une carte ouverte avant qu'un envoi identique parte, par exemple quand deux appels
   identiques attendent ensemble, avertit donc dès qu'il est parti. Cet avertissement n'a plus la
   limite des 30 minutes de la fenêtre : il vaut pour tout envoi identique déjà parti dans la même
-  conversation, parmi les 100 dernières demandes de la personne, quel que soit son âge, car un
-  contenu parti ne cesse pas de l'être. La carte de Slack ou de Teams ne
+  conversation, quel que soit son âge, car un contenu parti ne cesse pas de l'être. Depuis #524, il
+  vaut aussi quel que soit le nombre de demandes que la personne a reçues depuis : avant, il ne
+  lisait que ses 100 dernières demandes, et un envoi parti en sortait dès que ses collègues IA en
+  ouvraient 100 autres. Le serveur cherche les « Autoriser une fois » du même contenu, dans la
+  même conversation, par un index à part (`approval_requests_allow_once_idx`, migration 0097), et
+  en lit les 20 plus récents qui ont été repris. Pour qu'un envoi parti échappe à l'avertissement,
+  il faudrait, après lui, plus de 20 accords du même contenu qui n'ont rien fait partir (leur
+  reprise a échoué, ou aucun envoi ne les a pris). La carte de Slack ou de Teams ne
   montre pas la raison, d'où deux cas. Une demande qui avertit dès son ouverture n'arrive jamais
   en carte dans la messagerie : la messagerie envoie à la place un message qui renvoie vers
   Escouade, et aucune carte de la messagerie ne peut donc l'autoriser ni la refuser. Une carte déjà

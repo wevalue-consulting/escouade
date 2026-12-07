@@ -1559,3 +1559,125 @@ describe("#511 : les suites de #471", () => {
     expect(partis("relais", bot)).toHaveLength(1);
   });
 });
+
+describe("#524 : les suites de #511", () => {
+  /** Une personne à elle, pour ce test seul : ses demandes, son nombre de demandes. */
+  async function unePersonne(nom: string) {
+    const owner = `${prefix}-${nom}`;
+    await database
+      .insert(users)
+      .values({ id: owner, email: `${owner}@example.test` });
+    await store.setEnabled(owner, false);
+    return owner;
+  }
+  async function sansElle(owner: string) {
+    const ids = (
+      await database
+        .select({ id: approvalRequests.id })
+        .from(approvalRequests)
+        .where(eq(approvalRequests.ownerUserId, owner))
+    ).map((row) => row.id);
+    if (ids.length)
+      await database
+        .delete(workItems)
+        .where(
+          and(
+            eq(workItems.kind, "approval.resume"),
+            inArray(workItems.key, ids),
+          ),
+        );
+    await database.delete(users).where(eq(users.id, owner));
+  }
+
+  /*
+   * Point 4. L'avertissement « peut-être déjà envoyé » ne lisait que les 100 dernières demandes de la
+   * personne (`list`). Un envoi A part ; ses collègues IA ouvrent ensuite 100 autres demandes ; A sort
+   * de la liste. Sur `main`, la carte d'un envoi identique B, en attente, n'avertissait plus, ni dans
+   * Escouade ni dans Slack ou Teams, et la carte d'un envoi identique ouvert ensuite non plus. Le
+   * magasin retrouve l'accord de A par son index (`servedLike`).
+   */
+  test("point 4 : un envoi parti, puis cent autres demandes de la personne : la carte d'un envoi identique avertit encore", async () => {
+    const owner = await unePersonne("cent-demandes");
+    try {
+      const bot = `${prefix}-cent`;
+      const run: RunAssertion = {
+        actorId: owner,
+        botId: bot,
+        runId: randomUUID(),
+        threadId: `${prefix}-fil-cent`,
+        depth: 0,
+        initiator: { kind: "routine", id: `${prefix}-tache` },
+      };
+      const carte = async (id: string) =>
+        (await service.inbox(owner)).requests.find(
+          (request) => request.id === id,
+        )?.action.policy;
+
+      // A : la carte s'ouvre, la personne l'autorise une fois, la reprise demande de renvoyer.
+      const premier = appel(run, "relais");
+      expect(await jouer(run, premier)).toStartWith("[suspendu] ");
+      const demandeA = await seule(owner, premier, PRIVATE_SHARE_TOOL_REF);
+      await service.decide(owner, demandeA.id, "allow_once");
+      await reprendre(owner, demandeA.id);
+
+      // Cent autres demandes de la personne, des actions d'ordinateur par exemple : A sort de `list`.
+      const { policy: _policy, ...autre } = demandeA.action;
+      for (let index = 0; index < 100; index += 1)
+        await store.open({
+          ...autre,
+          toolRef: "computer_navigate",
+          runId: randomUUID(),
+          toolCallId: randomUUID(),
+          actionDigest: randomUUID(),
+        });
+      expect(
+        (await store.list(owner)).some((row) => row.id === demandeA.id),
+      ).toBe(false);
+
+      // B, un appel identique, attend sa carte. A n'est pas encore parti : elle n'avertit pas.
+      const second = appel(run, "relais");
+      expect(await jouer(run, second)).toStartWith("[suspendu] ");
+      const demandeB = await seule(owner, second, PRIVATE_SHARE_TOOL_REF);
+      expect(await carte(demandeB.id)).toMatchObject({
+        reason: PRIVATE_SHARE_POLICY.reason,
+      });
+
+      // A, rejoué, prend son accord et part.
+      expect(await jouer(run, premier)).toStartWith(HANDED_OVER);
+      expect(partis("relais", bot)).toHaveLength(1);
+
+      // La carte de B avertit, dans Escouade ; Slack et Teams la lisent de même (`decidedNow`).
+      expect(await carte(demandeB.id)).toMatchObject({
+        reason: `${PRIVATE_SHARE_POLICY.reason} ${PRIVATE_SHARE_USED_BEFORE}`,
+      });
+
+      // C, un appel identique ouvert maintenant : sa carte avertit dès son ouverture.
+      const troisieme = appel(memeFil(run), "relais");
+      const texte = await jouer(memeFil(run), troisieme);
+      expect(texte).toStartWith("[suspendu] ");
+      expect(texte).toContain("may already have been shared");
+      const demandeC = await seule(owner, troisieme, PRIVATE_SHARE_TOOL_REF);
+      expect(demandeC.action.policy?.readReasonFirst).toBe(true);
+
+      // Témoin : un appel identique dans une autre conversation n'avertit pas.
+      const ailleurs: RunAssertion = {
+        ...run,
+        runId: randomUUID(),
+        threadId: `${prefix}-fil-cent-ailleurs`,
+      };
+      const quatrieme = appel(ailleurs, "relais");
+      const lu = await jouer(ailleurs, quatrieme);
+      expect(lu).toStartWith("[suspendu] ");
+      expect(lu).not.toContain("may already have been shared");
+      const demandeD = await seule(owner, quatrieme, PRIVATE_SHARE_TOOL_REF);
+      expect(await carte(demandeD.id)).toMatchObject({
+        reason: PRIVATE_SHARE_POLICY.reason,
+      });
+
+      // Rien d'autre n'est parti.
+      expect(partis("relais", bot)).toHaveLength(1);
+    } finally {
+      await sansElle(owner);
+    }
+  });
+});
