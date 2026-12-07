@@ -8,6 +8,7 @@
  * page, la tâche d'un relais) et écrit une raison libre qui peut les citer. Or la ligne d'un appel
  * d'application ne garde aucun argument : cette raison était la seule copie du contenu d'un envoi au
  * registre, que lisent les administrateurs, l'export CSV et l'API. La ligne n'en garde donc rien.
+ * Le motif d'une règle ou d'une catégorie, une phrase fixe de la porte, reste lisible.
  *
  * Un module sans dépendance : la porte (./service.ts) l'applique à l'écriture, le lecteur du registre
  * (../audit-partage-prive.ts) aux lignes écrites avant, sans importer la porte, qui importe le
@@ -25,8 +26,9 @@ export const RAISON_NON_GARDEE =
   "Raison non gardée au registre : elle pourrait reprendre un texte privé destiné à une autre personne.";
 
 /**
- * Escouade (#620) : la seule raison que garde la ligne `approval.evaluated` de toute autre action
- * relue : un courriel, une page, un message. Fixe et en français, comme `RAISON_NON_GARDEE`.
+ * Escouade (#620) : ce que garde la ligne `approval.evaluated` de toute autre action relue (un
+ * courriel, une page, un message) à la place de la phrase du relecteur. Fixe et en français, comme
+ * `RAISON_NON_GARDEE`.
  */
 export const RAISON_ACTION_NON_GARDEE =
   "Raison non gardée au registre : elle pourrait reprendre le contenu de l'action.";
@@ -74,14 +76,45 @@ export function outcomeAuRegistre(
 }
 
 /**
+ * Escouade (#620) : le motif de la décision (`reason`) est-il la phrase du relecteur ?
+ *
+ * Oui quand le relecteur a décidé (`source: "auto_review"`) : `decideAction` (./policy.ts) y reprend
+ * sa phrase. Oui aussi quand le motif est mot pour mot sa phrase, quel que soit `source` : une ligne
+ * d'avant qui l'aurait recopiée ailleurs ne la garde pas. Sinon, le motif est une phrase fixe de la
+ * porte, que le relecteur ait parlé ou non : une règle qui demande ou qui autorise, « Agir si c'est
+ * déjà autorisé », une catégorie, le réglage par défaut.
+ */
+export function motifDuRelecteur(outcome: ApprovalPolicyOutcome): boolean {
+  return (
+    outcome.source === "auto_review" ||
+    (outcome.review !== undefined && outcome.reason === outcome.review.reason)
+  );
+}
+
+/**
+ * Escouade (#620) : une décision relue, sans aucune phrase du relecteur. Elle est rebâtie, avec
+ * `RAISON_ACTION_NON_GARDEE` à la place de `review.reason`, toujours, et de `reason` quand c'est la
+ * phrase du relecteur (`motifDuRelecteur`). Une phrase fixe de la porte reste : sans elle, l'écran
+ * du registre, qui ne lit que `reason`, ne dirait plus pourquoi la porte a demandé.
+ */
+export function outcomeRelueAuRegistre(
+  outcome: ApprovalPolicyOutcome,
+): ApprovalPolicyOutcome {
+  const rebatie = outcomeAuRegistre(outcome, RAISON_ACTION_NON_GARDEE);
+  if (motifDuRelecteur(outcome) || typeof outcome.reason !== "string")
+    return rebatie;
+  return { ...rebatie, reason: outcome.reason };
+}
+
+/**
  * Escouade (#620) : la décision telle que la ligne `approval.evaluated` la garde, pour cette action.
  *
  * - **un texte confié peut-être à une autre personne** (`contenuPourAutrui`, #586) : rebâtie, avec
  *   `RAISON_NON_GARDEE`, que le relecteur ait parlé ou non ;
  * - **un relais vers un collègue IA privé de la même personne** (`ownerOnly`, #587) : entière, comme
  *   `agent.handoff_offered` garde la tâche depuis #560 ;
- * - **toute autre action relue** (le relecteur a parlé : `review`) : rebâtie, avec
- *   `RAISON_ACTION_NON_GARDEE` ;
+ * - **toute autre action relue** (le relecteur a parlé : `review`) : rebâtie, sans la phrase du
+ *   relecteur (`outcomeRelueAuRegistre`). Le motif d'une règle ou d'une catégorie reste ;
  * - **une action que personne n'a relue** : entière. Sa raison est une phrase de la porte ou d'une
  *   règle.
  */
@@ -91,7 +124,6 @@ export function outcomePourLeRegistre(
 ): ApprovalPolicyOutcome {
   if (action.contenuPourAutrui) return outcomeAuRegistre(outcome);
   if (action.ownerOnly) return outcome;
-  if (outcome.review)
-    return outcomeAuRegistre(outcome, RAISON_ACTION_NON_GARDEE);
+  if (outcome.review) return outcomeRelueAuRegistre(outcome);
   return outcome;
 }

@@ -39,17 +39,19 @@
  *   message ; `approval.evaluated` dont la décision porte `review`) : la ligne d'un appel
  *   d'application ne garde aucun argument, et la raison libre du relecteur était la seule copie du
  *   contenu de l'envoi. Depuis #620, la porte ne l'écrit plus. Les lignes d'avant se lisent comme la
- *   porte les écrit depuis : champs codés, `RAISON_ACTION_NON_GARDEE`. Une action que personne n'a
- *   relue garde sa raison, une phrase de la porte ou d'une règle.
+ *   porte les écrit depuis (`outcomeRelueAuRegistre`) : champs codés, `RAISON_ACTION_NON_GARDEE` à
+ *   la place de la phrase du relecteur. Le motif d'une règle ou d'une catégorie, une phrase fixe de
+ *   la porte, reste. Une action que personne n'a relue garde sa raison, une phrase de la porte ou
+ *   d'une règle.
  *
  * Les champs retirés : la tâche (`task`, aussi la réponse relayée d'un groupe), la question
  * (`question`), son pourquoi (`why`), qui a été joint (`reached`) et ce que la route a levé
- * (`failure`) ; pour une décision de la porte, ses phrases libres (`outcome.reason`,
- * `outcome.reasonMore`, `outcome.review.reason`) et tout champ hors de la liste fermée. La ligne dit
- * lesquels (`withheld`). Le reste ne change pas : le collègue IA, le run, le destinataire, le motif
- * d'un échec (`reason`), la décision et ses champs codés. Une ligne qui ne porte aucun texte
- * (`characters` depuis #560, une décision déjà rebâtie) passe telle quelle, comme toute ligne d'un
- * autre type.
+ * (`failure`) ; pour une décision de la porte, ses phrases libres (`outcome.reason` d'un relais ou
+ * du relecteur, `outcome.reasonMore`, `outcome.review.reason`) et tout champ hors de la liste
+ * fermée. La ligne dit lesquels (`withheld`). Le reste ne change pas : le collègue IA, le run, le
+ * destinataire, le motif d'un échec (`reason`), la décision et ses champs codés. Une ligne qui ne
+ * porte aucun texte (`characters` depuis #560, une décision déjà rebâtie) passe telle quelle, comme
+ * toute ligne d'un autre type.
  */
 import { isDeepStrictEqual } from "node:util";
 import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
@@ -57,6 +59,7 @@ import { inArray } from "drizzle-orm";
 import { botOfTheSamePerson } from "./agents/meme-personne";
 import {
   outcomeAuRegistre,
+  outcomeRelueAuRegistre,
   RAISON_ACTION_NON_GARDEE,
   RAISON_NON_GARDEE,
 } from "./approvals/raison-au-registre";
@@ -135,13 +138,13 @@ function gateWithoutText(
     before.review && typeof before.review === "object"
       ? (before.review as unknown as Record<string, unknown>)
       : undefined;
-  // Un relais, relu ou non (#586) ; toute autre action, quand le relecteur l'a lue (#620).
+  // Un relais, relu ou non (#586) ; toute autre action, quand le relecteur l'a lue (#620), sans
+  // sa phrase, mais avec le motif d'une règle ou d'une catégorie.
   const relay = payload.tool === RELAY_TOOL;
   if (!relay && !reviewBefore) return null;
-  const after = outcomeAuRegistre(
-    before,
-    relay ? RAISON_NON_GARDEE : RAISON_ACTION_NON_GARDEE,
-  );
+  const after = relay
+    ? outcomeAuRegistre(before, RAISON_NON_GARDEE)
+    : outcomeRelueAuRegistre(before);
   if (FIXED.has(before.reason)) after.reason = before.reason;
   if (
     after.review &&
