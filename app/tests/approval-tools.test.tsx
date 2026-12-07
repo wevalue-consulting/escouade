@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import * as ReactCoreV2 from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { COMPUTER_MAYBE_RUN } from "@openbot/shared/approval-outcomes";
 import { CONVERSATION_HEADER, RUN_HEADER } from "@openbot/shared/chaine";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
@@ -174,12 +175,15 @@ test("a change goes to the server's gate even when nothing about approvals has l
  * on one dropdown, and the conversation simply stopped.
  */
 async function clickAgainstGate(
-  answer: () => Promise<Response>,
+  answer: (path: string) => Promise<Response>,
+  // Escouade (#454) : le signal du tour, que le Stop interrompt.
+  signal?: AbortSignal,
 ): Promise<unknown> {
   const originalFetch = global.fetch;
-  global.fetch = Object.assign(async () => answer(), {
-    preconnect: originalFetch.preconnect,
-  });
+  global.fetch = Object.assign(
+    async (path: Parameters<typeof fetch>[0]) => answer(String(path)),
+    { preconnect: originalFetch.preconnect },
+  );
   try {
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -231,6 +235,7 @@ async function clickAgainstGate(
       return await tool?.handler?.({ ref: "e7", snapshotId: 3 }, {
         agent,
         toolCall,
+        ...(signal ? { signal } : {}),
       } as never);
     } finally {
       stop();
@@ -285,6 +290,40 @@ test("a gate that cannot be reached, or answers with no result, is still a resul
   expect(
     await clickAgainstGate(async () => Response.json({}, { status: 200 })),
   ).toEqual({ ok: false, reason: "The computer action returned no result." });
+});
+
+/*
+ * Escouade (#454) : un changement arrêté par le Stop pendant qu'il partait vers la route des
+ * validations. Elle exécute l'action quand rien ne demande : partie, l'action a peut-être eu lieu,
+ * et « Stopped. » faisait croire au collègue IA qu'elle n'avait rien fait. Pas partie, elle n'a pas
+ * eu lieu.
+ */
+test("un changement arrêté en route vers la route des validations est peut-être fait (#454)", async () => {
+  const controller = new AbortController();
+  const result = await clickAgainstGate(async (path) => {
+    if (!path.startsWith("/api/approvals/computer/"))
+      return Response.json({ asksEveryStep: false });
+    controller.abort();
+    throw new DOMException("The operation was aborted.", "AbortError");
+  }, controller.signal);
+  expect(result).toEqual({
+    ok: false,
+    reason: COMPUTER_MAYBE_RUN,
+    stopped: true,
+    maybeRun: true,
+  });
+});
+
+test("un changement demandé après le Stop ne part pas vers la route des validations (#454)", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const sent: string[] = [];
+  const result = await clickAgainstGate(async (path) => {
+    sent.push(path);
+    return Response.json({ asksEveryStep: false });
+  }, controller.signal);
+  expect(sent.filter((path) => path.startsWith("/api/approvals/computer/"))).toEqual([]);
+  expect(result).toEqual({ ok: false, reason: "Stopped.", stopped: true });
 });
 
 /*

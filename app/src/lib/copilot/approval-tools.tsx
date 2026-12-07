@@ -8,7 +8,12 @@ import type { ReactNode } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { threadAsksEveryStepQueryOptions } from "@/lib/approvals";
 import { tryClient } from "@/lib/client";
-import { enTetesDuRun, failedComputerCall } from "@/lib/computers/call";
+import {
+  enTetesDuRun,
+  failedComputerCall,
+  LOOKING_TOOLS,
+  stoppedComputerCall,
+} from "@/lib/computers/call";
 import { useBotOfCall } from "./active-bot";
 import {
   frontendApprovalSnapshot,
@@ -158,6 +163,9 @@ export function useFrontendTool<T extends Record<string, unknown>>(
       if (everyStep) return { ok: false, reason: NOT_ASKED };
       return direct ?? tool.handler?.(args, context);
     }
+    // Escouade (#454) : un tour déjà arrêté n'envoie rien ; l'action n'a pas eu lieu.
+    if (context.signal?.aborted)
+      return stoppedComputerCall(false, LOOKING_TOOLS.has(tool.name));
     let response: Response;
     try {
       // The gate of the Bot whose run this is, which the person may have navigated away from.
@@ -172,9 +180,13 @@ export function useFrontendTool<T extends Record<string, unknown>>(
         },
       );
     } catch (error) {
-      // The same two answers callComputer gives when the request itself does not complete.
+      /*
+       * The same two answers callComputer gives when the request itself does not complete.
+       * Escouade (#454) : partie vers la route des validations, qui exécute l'action quand rien ne
+       * demande, une action a pu avoir lieu (`stoppedComputerCall`).
+       */
       if (error instanceof DOMException && error.name === "AbortError")
-        return { ok: false, reason: "Stopped.", stopped: true };
+        return stoppedComputerCall(true, LOOKING_TOOLS.has(tool.name));
       return {
         ok: false,
         reason: "The assistant's computer could not be reached.",

@@ -1,3 +1,4 @@
+import { COMPUTER_MAYBE_RUN } from "@openbot/shared/approval-outcomes";
 import { CONVERSATION_HEADER, RUN_HEADER } from "@openbot/shared/chaine";
 import { tryClient } from "@/lib/client";
 import {
@@ -46,6 +47,46 @@ const OFF_SCREEN_PATHS = new Set([
 ]);
 
 /**
+ * Escouade (#454) : les chemins qui ne font que regarder (une capture de la page, sa lecture, la
+ * liste ou la lecture d'un fichier). Arrêtés en route, ils n'ont rien changé. Tout autre chemin, un
+ * chemin ajouté plus tard compris, peut agir : arrêté en route, il a peut-être eu lieu.
+ */
+const LOOKS_ONLY = new Set([
+  "/snapshot",
+  "/screenshot",
+  "/read",
+  "/files/list",
+  "/files/read",
+]);
+
+/** Escouade (#454) : les mêmes regards, par le nom de l'outil (la route des validations). */
+export const LOOKING_TOOLS: ReadonlySet<string> = new Set([
+  "computer_snapshot",
+  "computer_screenshot",
+  "computer_read",
+  "computer_list_files",
+  "computer_read_file",
+]);
+
+/**
+ * Escouade (#454) : ce que lit le collègue IA d'une action d'ordinateur arrêtée par le Stop.
+ *
+ * DANS LE DOUTE, C'EST « PEUT-ÊTRE FAIT ». Une demande partie vers l'ordinateur a pu être exécutée :
+ * annuler la requête n'arrête pas un clic, une saisie ou une commande que l'ordinateur a déjà reçus.
+ * « Stopped. » laissait croire qu'elle n'avait rien fait, et le collègue IA la refaisait. Elle reçoit
+ * `COMPUTER_MAYBE_RUN`, à vérifier avant de refaire. « Stopped. » reste vrai d'une action qui n'est
+ * pas partie (`left` faux : le tour était déjà arrêté) et d'un regard, qui n'a rien changé.
+ */
+export function stoppedComputerCall(
+  left: boolean,
+  looksOnly: boolean,
+): ToolOutcome {
+  return left && !looksOnly
+    ? { ok: false, reason: COMPUTER_MAYBE_RUN, stopped: true, maybeRun: true }
+    : { ok: false, reason: "Stopped.", stopped: true };
+}
+
+/**
  * Exported for the test that covers what a Bot is told when a call is refused.
  *
  * The distinctions this draws from a status and a body decide the model's next step, and they are
@@ -67,6 +108,8 @@ export async function callComputer(
    */
   runDuCollegue?: RunDuCollegue,
 ): Promise<ToolOutcome> {
+  // Escouade (#454) : un tour déjà arrêté n'envoie rien ; l'action n'a pas eu lieu.
+  if (signal?.aborted) return stoppedComputerCall(false, LOOKS_ONLY.has(path));
   // Announce before the call so the screen can open while the action is running.
   const run = OFF_SCREEN_PATHS.has(path) ? null : reportComputerActivity(botId);
   let response: Response;
@@ -79,9 +122,12 @@ export async function callComputer(
       ...enTetesDuRun(runDuCollegue),
     });
   } catch (error) {
-    // An abort is a stopped run, not a computer failure.
+    /*
+     * An abort is a stopped run, not a computer failure. Escouade (#454) : la demande était partie,
+     * et une action a pu avoir lieu (`stoppedComputerCall`).
+     */
     if (error instanceof DOMException && error.name === "AbortError") {
-      return { ok: false, reason: "Stopped.", stopped: true };
+      return stoppedComputerCall(true, LOOKS_ONLY.has(path));
     }
     return {
       ok: false,

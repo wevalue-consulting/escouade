@@ -64,6 +64,7 @@ import {
   refusalOf,
   toolResultFailed,
   UNOFFERED_TOOL_SENTENCE,
+  unfinishedOf,
   unofferedTool,
 } from "@/lib/plugins/tool-result";
 import { readTeamBotConsent } from "@/lib/team-bots";
@@ -304,6 +305,12 @@ export type StepDetails = {
   pending: boolean;
   failed: boolean;
   refused: boolean;
+  /**
+   * Escouade (#454) : sans résultat, et sa réponse le dit : « non exécutée », ou « peut-être faite »
+   * (un appel resté sans réponse, réparé au message suivant). `output` est alors la phrase de la
+   * personne, dans sa langue (`outcomeForPerson`).
+   */
+  unfinished?: "not-run" | "maybe-run";
   reason?: string;
   /** Pages a browser step opened, or a fetch read; zero for anything else. */
   pages: number;
@@ -448,6 +455,10 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       pending: step.result === undefined,
       failed: outcome.state === "failed",
       refused: false,
+      // Escouade (#454) : une commande ou un fichier sans résultat, dits « non exécutés » ou peut-être faits.
+      ...(outcome.state === "not-run" || outcome.state === "maybe-run"
+        ? { unfinished: outcome.state }
+        : {}),
       pages: 0,
       inputs: [],
       ...(output ? { output, verbatim: true } : {}),
@@ -468,19 +479,25 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
     refused || answer === undefined
       ? undefined
       : invalidToolCallForPerson(answer, name);
+  const failed =
+    !refused &&
+    (unoffered || invalid !== undefined || toolResultFailed(step.result));
+  // Escouade (#454) : « non exécutée » ou « peut-être faite », dite dans la langue de la personne.
+  const unfinished = refused || failed ? undefined : unfinishedOf(answer);
   const outcome = {
     id: step.id,
     pending: step.result === undefined,
-    failed:
-      !refused &&
-      (unoffered || invalid !== undefined || toolResultFailed(step.result)),
+    failed,
     refused,
+    ...(unfinished ? { unfinished } : {}),
     // Neither what it was given nor what it said: both were for the model (a tool search's query
     // and limit), so the line says what it did and does not open.
     inputs: own ? [] : inputs,
     ...(invalid
       ? { output: invalid.sentence, technical: invalid.detail }
-      : body && !own && folderStepBody(name, body)
+      : unfinished && answer
+        ? { output: outcomeForPerson(answer) }
+        : body && !own && folderStepBody(name, body)
         ? {
             output: unoffered
               ? UNOFFERED_TOOL_SENTENCE
@@ -509,7 +526,7 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
   const { label, detail } = readToolName(name);
   const urls = role === "fetch" ? urlsOf(args) : [];
   const sources =
-    role && !outcome.failed && !refused && body
+    role && !outcome.failed && !refused && !unfinished && body
       ? readResearchSources(body)
       : null;
   const base = { ...outcome, label, ...(sources ? { sources } : {}) };
@@ -922,6 +939,19 @@ export function StepStatus({
     return (
       <span className="shrink-0 text-warning">
         {t("Sans succès", "Didn't work")}
+      </span>
+    );
+  // Escouade (#454) : une étape réparée dit ce qu'on en sait, jamais rien.
+  if (step.unfinished === "maybe-run")
+    return (
+      <span className="shrink-0 text-warning">
+        {t("Peut-être fait", "Maybe done")}
+      </span>
+    );
+  if (step.unfinished === "not-run")
+    return (
+      <span className="shrink-0 text-muted-foreground">
+        {t("Non exécuté", "Not run")}
       </span>
     );
   return null;

@@ -1,4 +1,7 @@
-import { declinedByPerson } from "@openbot/shared/approval-outcomes";
+import {
+  declinedByPerson,
+  isMaybeRun,
+} from "@openbot/shared/approval-outcomes";
 import { t } from "../i18n";
 
 /**
@@ -228,4 +231,19 @@ export function toolResultFailed(result: string | undefined): boolean {
     answer.startsWith("The vendor reported an error:") ||
     answer.startsWith("That tool could not be called")
   );
+}
+
+/**
+ * Escouade (#454) : une étape qui n'a pas abouti sans être refusée ni en échec : « non exécutée »
+ * (`notRun`, dont la réponse que le navigateur donne à un appel resté sans réponse), ou « peut-être
+ * exécutée » (`MAYBE_RUN`, reconnue à sa marque). Sa réponse est écrite pour le collègue IA, en
+ * anglais : l'étape la dit à la personne dans sa langue (`outcomeForPerson`), avec ce statut, au lieu
+ * de la montrer telle quelle comme un résultat.
+ */
+export type Unfinished = "not-run" | "maybe-run";
+
+export function unfinishedOf(answer: string | undefined): Unfinished | undefined {
+  if (answer === undefined) return undefined;
+  if (isMaybeRun(answer)) return "maybe-run";
+  return answer.trimStart().startsWith("Not run:") ? "not-run" : undefined;
 }
