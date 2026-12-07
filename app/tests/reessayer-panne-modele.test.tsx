@@ -7,7 +7,7 @@ import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationView } from "@/components/channels/conversation-view";
@@ -53,6 +53,8 @@ type RunPlan =
   | { kind: "fails"; message: string }
   /** The Bot acts (a tool call, then its result), then the provider fails. */
   | { kind: "acts"; message: string; result: boolean }
+  /** The Bot acts (a tool call, then its result), then answers. */
+  | { kind: "actsThenAnswers"; text: string }
   /**
    * The Bot acts on the server, which stores the call and its result, but this screen never sees
    * them: the stream only says the provider failed (a network cut, a broken stream).
@@ -132,6 +134,55 @@ function run(input: RunAgentInput): Response {
       started,
       { type: "RUN_ERROR", message: plan.message, code: "agent_error" },
     ]);
+  if (plan.kind === "actsThenAnswers") {
+    const toolCallId = `call-${input.runId}`;
+    stored = [
+      ...input.messages,
+      {
+        id: `acts-${input.runId}`,
+        role: "assistant",
+        toolCalls: [
+          {
+            id: toolCallId,
+            type: "function",
+            function: {
+              name: "add_records",
+              arguments: '{"table":"Dossiers"}',
+            },
+          },
+        ],
+      },
+      {
+        id: `result-${input.runId}`,
+        role: "tool",
+        toolCallId,
+        content: '{"added":1}',
+      },
+      { id: messageId, role: "assistant", content: plan.text },
+    ];
+    return sse([
+      started,
+      {
+        type: "TOOL_CALL_START",
+        toolCallId,
+        toolCallName: "add_records",
+        parentMessageId: `acts-${input.runId}`,
+      },
+      { type: "TOOL_CALL_ARGS", toolCallId, delta: '{"table":"Dossiers"}' },
+      { type: "TOOL_CALL_END", toolCallId },
+      {
+        type: "TOOL_CALL_RESULT",
+        messageId: `result-${input.runId}`,
+        toolCallId,
+        content: '{"added":1}',
+        role: "tool",
+      },
+      { type: "TEXT_MESSAGE_START", messageId, role: "assistant" },
+      { type: "TEXT_MESSAGE_CONTENT", messageId, delta: plan.text },
+      { type: "TEXT_MESSAGE_END", messageId },
+      { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
+    ]);
+  }
   if (plan.kind === "acts") {
     const toolCallId = `call-${input.runId}`;
     return sse([
@@ -350,13 +401,52 @@ test("a model failure offers Retry, which runs the same request once, without re
   expect(retried?.role).toBe("user");
   expect(retried?.id).toBe(firstRequest?.id);
 
-  // The failure is over, and so is the button.
+  // The failure is over, and so is its button. Retry is now under the answer instead (#529).
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
-  expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+  const actions = await view.findByRole("group", { name: "Answer actions" });
+  expect(view.getAllByRole("button", { name: "Retry" })).toEqual([
+    within(actions).getByRole("button", { name: "Retry" }),
+  ]);
   // The caret went somewhere sensible: the composer, where the person carries on.
   expect(view.container.ownerDocument.activeElement).toBe(
     view.getByRole("textbox", { name: "Message" }),
   );
+});
+
+test("an answer offers Retry under it, which asks for another answer to the same request (#529)", async () => {
+  plans = [
+    { kind: "answers", text: ANSWER },
+    { kind: "answers", text: "A second take on the note." },
+  ];
+  const view = open();
+  await send(view, "Draft the committee note");
+  await view.findByText(ANSWER);
+  const actions = await view.findByRole("group", { name: "Answer actions" });
+  // No failure, so nothing under the transcript: the button belongs to the answer.
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+
+  act(() => within(actions).getByRole("button", { name: "Retry" }).click());
+  await view.findByText("A second take on the note.");
+  // The same request, sent again without the answer it replaces, once.
+  expect(runs).toHaveLength(2);
+  expect(runs[1]?.messages.map((message) => message.role)).toEqual(["user"]);
+  expect(requests(runs[1])).toEqual(["Draft the committee note"]);
+  await waitFor(() => expect(view.queryByText(ANSWER)).toBeNull());
+  // The new answer is the last one, with its own actions.
+  expect(
+    await view.findAllByRole("group", { name: "Answer actions" }),
+  ).toHaveLength(1);
+});
+
+test("an answer given after the Bot acted can be copied, and offers no Retry (#529, #527)", async () => {
+  plans = [{ kind: "actsThenAnswers", text: ANSWER }];
+  const view = open();
+  await send(view, "Add the file to the Grist table");
+  await view.findByText(ANSWER);
+  const actions = await view.findByRole("group", { name: "Answer actions" });
+  expect(within(actions).getByRole("button", { name: "Copy" })).toBeTruthy();
+  // Retrying would cut the step it took from the thread, and could make it write twice.
+  expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
 });
 
 for (const result of [true, false])

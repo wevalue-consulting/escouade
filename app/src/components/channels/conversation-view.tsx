@@ -97,8 +97,9 @@ export function ConversationView({
   /** Why the last turn ended without an answer. Drawn at the end of the transcript, not here. */
   stopped?: string;
   /**
-   * Escouade (#527) : relance la dernière demande, par un bouton « Réessayer » sous `stopped`.
-   * Absent quand elle ne peut pas repartir. Le focus va ensuite à la zone de saisie.
+   * Escouade (#527, #529) : relance la dernière demande, par un bouton « Réessayer » sous `stopped`,
+   * ou sous la dernière réponse quand le tour n'a pas échoué. Absent quand elle ne peut pas repartir.
+   * Le focus va ensuite à la zone de saisie.
    */
   onRetry?: () => void;
   /** Work the conversation waits on that is not this tab's run. Drawn at the end of the transcript. */
