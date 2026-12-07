@@ -1722,8 +1722,9 @@ routine en reste un pour la règle des dix échecs de suite. Désormais :
   la conversation, arrêté, n'est pas retenté (avant, il l'était toutes les 10 secondes, jusqu'à cinq
   fois), et la demande est close. Une routine qui attendait cette validation est « sautée » si la
   personne a arrêté le tour, et « en échec » s'il a atteint son délai : ce passage compte alors dans
-  les dix échecs de suite, comme ci-dessous. Comme pour tout échec d'une reprise, rien n'est dit
-  dans la conversation à ce moment, et la routine ne s'éteint qu'à un passage suivant qui échoue ;
+  les dix échecs de suite, comme ci-dessous. Mais la règle n'agit pas à ce passage, comme pour tout
+  échec d'une reprise : ni la ligne « This routine failed », ni l'extinction. Rien n'est dit dans la
+  conversation, et la routine ne s'éteint qu'à un passage suivant qui échoue ;
 - **la réponse à une question** : la réponse est reprise et finie. Rien ne dit à la personne que sa
   réponse n'a pas été prise en compte, ni dans la conversation, ni dans Slack ou par téléphone ;
 - **une routine** : arrêtée par la personne, son passage est « sauté », comme celui d'un collègue IA
