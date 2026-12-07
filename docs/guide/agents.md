@@ -114,12 +114,22 @@ Sa tête vous dit où il en est, dans la conversation comme dans la liste des co
 marqueur, en bas à droite de sa tête, le dit par sa forme :
 
 - trois points sur fond bleu : il travaille, ou il réfléchit ;
-- un rond orange marqué d'un « ! », qui bat : il attend votre validation ;
+- un rond orange marqué d'un « ! », qui bat trois fois : il attend votre validation ;
 - un rond vert marqué d'une coche : il a fini. Le marqueur reste 30 secondes, puis disparaît ;
 - pas de marqueur : il est au repos.
 
-Son visage suit aussi : il cligne des yeux au repos, ses yeux balaient l'écran quand il travaille,
-des bulles s'allument quand il réfléchit, et il sourit quand il a fini. Un lecteur d'écran dit son
+Son visage suit aussi. Sa tête est une pastille à deux yeux, et ses yeux disent ce qu'il fait :
+
+- au repos, rien ne bouge ;
+- quand il réfléchit, il lève les yeux et les promène ;
+- quand il travaille, il regarde son travail et le balaie ;
+- quand il attend votre validation, il sautille deux fois, les yeux grands ouverts ;
+- quand il a fini, ses yeux sourient.
+
+Il cligne des yeux quand vous le survolez et quand son état change. Dans la liste des conversations,
+ses mouvements s'arrêtent d'eux-mêmes après quelques secondes ; le marqueur garde son état. Si votre
+système demande de réduire les animations, rien ne bouge : les yeux prennent seulement la pose de
+l'état. Un lecteur d'écran dit son
 nom, son rôle de chef d'équipe et son état, et annonce quand un collègue IA attend votre validation.
 « A fini » ne se garde pas : après un rechargement de la page, le collègue IA est au repos.
 

@@ -2,28 +2,38 @@
 // Copyright (c) 2026 WeValue Consulting
 
 /**
- * La tête d'un collègue IA, telle que la dessinent les maquettes (`docs/maquettes/maquettes.html`,
- * fonction `avatar()`) : un visage carré aux angles arrondis, deux yeux, une bouche, un accessoire.
+ * La tête d'un collègue IA. Escouade (#539, direction « Regard » choisie par Félix) : une pastille à
+ * deux yeux, sans bouche ni accessoire, dont tout le soin passe dans le mouvement.
  *
- * Couleur et accessoire viennent de la graine du collègue IA (`avatarSeed`), pour qu'il garde la même
- * tête partout et après un renommage. La tête est animée selon ce qu'il fait :
+ * Teinte et silhouette viennent de la graine du collègue IA (`avatarSeed`), pour qu'il garde la même
+ * tête partout et après un renommage. Les yeux disent ce qu'il fait :
  *
- * - `idle` : il cligne des yeux de temps en temps ;
- * - `working` : ses yeux balaient l'écran ;
- * - `thinking` : il lève les yeux, trois bulles s'allument tour à tour ;
- * - `waiting` : il attend une validation, yeux grands ouverts ;
- * - `done` : il sourit.
+ * - `idle` : rien ne bouge ;
+ * - `thinking` : il lève les yeux et les promène, son corps respire ;
+ * - `working` : il regarde son travail et le balaie, son corps bat la mesure ;
+ * - `waiting` : yeux grands ouverts, il sautille deux fois puis attend ;
+ * - `done` : ses yeux sourient, son corps rebondit une fois.
+ *
+ * Il cligne des yeux au survol et à chaque changement d'état.
+ *
+ * Où regardent les yeux est une pose, qui reste sous `prefers-reduced-motion`. Tout ce qui bouge n'y
+ * est pas : les styles sont dans `theme.css`. Une animation qui dure le temps d'un tour s'arrête
+ * avec lui, et le bouton Arrêter l'interrompt. Sous 28 pixels, dans la barre latérale, elle s'arrête
+ * d'elle-même après quatre cycles (WCAG 2.2.2) ; le marqueur garde l'état visible.
  *
  * Escouade (#86, spec 07) : l'état se voit aussi par une forme, pas seulement par une couleur ni par
- * l'expression. Un marqueur en bas à droite : trois points sur fond bleu (au travail, et réfléchit),
- * un rond orange marqué d'un « ! » qui bat (attend une validation), un rond vert marqué d'une coche
- * (a fini) ; rien au repos. En haut à gauche, la pastille en forme de béret dit le chef d'équipe : le
- * béret n'est plus l'accessoire d'aucune tête. Le texte alternatif dit le nom, le rôle de chef
- * d'équipe et l'état (`colleagueLabel`).
+ * l'expression. Un marqueur en bas à droite :
  *
- * Sous `prefers-reduced-motion`, rien ne bouge (styles dans `theme.css`).
+ * - trois points sur fond bleu : au travail, et réfléchit ;
+ * - un rond orange marqué d'un « ! » qui bat : attend une validation ;
+ * - un rond vert marqué d'une coche : a fini ;
+ * - rien au repos.
+ *
+ * En haut à gauche, la pastille en forme de béret dit le chef d'équipe. Le texte alternatif dit le
+ * nom, le rôle de chef d'équipe et l'état (`colleagueLabel`).
  */
 
+import { useEffect, useId, useRef } from "react";
 import { t } from "@/lib/i18n";
 
 export type ColleagueState =
@@ -33,58 +43,40 @@ export type ColleagueState =
   | "waiting"
   | "done";
 
-type Accessory =
-  | "ant"
-  | "glasses"
-  | "cap"
-  | "bow"
-  | "none"
-  | "headset"
-  | "sprout"
-  | "star"
-  | "cheeks";
+/** Les quatre silhouettes d'une tête : ronde, galet, carré doux, dôme. */
+type Shape = "round" | "pebble" | "soft-square" | "dome";
 
 type Look = {
-  color: string;
-  accessory: Accessory;
-  /** L'arrondi du visage : 6 carré, 12 comme les maquettes, 18 presque rond. */
-  corner: number;
+  /**
+   * La teinte, de 1 à 8 : les jetons `--colleague-N` et `--colleague-N-accent` de `theme.css`, que
+   * le thème DSFR peut redéfinir.
+   */
+  hue: number;
+  shape: Shape;
 };
 
+const SHAPES: readonly Shape[] = ["round", "pebble", "soft-square", "dome"];
+
 /**
- * Les têtes qu'on peut choisir pour un collègue IA, numérotées `tete-01` à `tete-24`. Les quatre
- * premières sont celles des maquettes (Courrier, Subventions, Veille, Accueil), dans les couleurs
- * des têtes du site escouade-site (violet, vert, bleu, orange) ; les autres en reprennent le dessin,
- * avec d'autres accessoires et quatre autres encres du site (accent, attente, validé, texte secondaire).
+ * Le décalage de silhouette de chaque teinte. Sur une même ligne de huit têtes, deux teintes
+ * voisines n'ont jamais la même silhouette : les deux violets (1 et 5), les deux verts (2 et 7),
+ * l'orange et la brique (4 et 6), le bleu et l'ardoise (3 et 8).
  */
-export const COLLEAGUE_FACES: readonly Look[] = [
-  { color: "#6450fb", accessory: "ant", corner: 12 },
-  { color: "#00936a", accessory: "glasses", corner: 12 },
-  { color: "#2f6a91", accessory: "cap", corner: 12 },
-  { color: "#e2541d", accessory: "bow", corner: 12 },
-  { color: "#5a45f5", accessory: "headset", corner: 12 },
-  // Le béret est le signe du chef d'équipe (spec 07, #86) : cette tête porte l'étoile à la place.
-  { color: "#a33a08", accessory: "star", corner: 12 },
-  { color: "#05704f", accessory: "sprout", corner: 12 },
-  { color: "#4d5d77", accessory: "star", corner: 12 },
-  { color: "#6450fb", accessory: "cheeks", corner: 18 },
-  { color: "#00936a", accessory: "ant", corner: 6 },
-  { color: "#2f6a91", accessory: "glasses", corner: 18 },
-  { color: "#e2541d", accessory: "headset", corner: 6 },
-  { color: "#5a45f5", accessory: "bow", corner: 18 },
-  { color: "#a33a08", accessory: "cap", corner: 6 },
-  // Et celle-ci les joues, absentes elles aussi de sa couleur.
-  { color: "#05704f", accessory: "cheeks", corner: 18 },
-  { color: "#4d5d77", accessory: "glasses", corner: 6 },
-  { color: "#6450fb", accessory: "sprout", corner: 6 },
-  { color: "#00936a", accessory: "star", corner: 18 },
-  { color: "#2f6a91", accessory: "none", corner: 12 },
-  { color: "#e2541d", accessory: "cheeks", corner: 12 },
-  { color: "#5a45f5", accessory: "ant", corner: 18 },
-  { color: "#a33a08", accessory: "headset", corner: 18 },
-  { color: "#05704f", accessory: "cap", corner: 18 },
-  { color: "#4d5d77", accessory: "bow", corner: 6 },
-];
+const SHAPE_OFFSET = [0, 1, 2, 3, 2, 0, 3, 1] as const;
+
+/**
+ * Les têtes qu'on peut choisir pour un collègue IA, numérotées `tete-01` à `tete-24`. Chacune garde
+ * la teinte qu'elle avait avant « Regard » : les encres des têtes du site escouade-site (violet,
+ * vert, bleu, orange), puis l'accent, l'attente, le validé et le texte secondaire. Les trois têtes
+ * d'une même teinte ont trois silhouettes différentes : les 24 couples sont distincts.
+ */
+export const COLLEAGUE_FACES: readonly Look[] = Array.from(
+  { length: 24 },
+  (_, index) => ({
+    hue: (index % 8) + 1,
+    shape: SHAPES[(Math.floor(index / 8) + SHAPE_OFFSET[index % 8]) % 4],
+  }),
+);
 
 /** La graine d'une tête choisie : `tete-07` pour la septième. */
 export function faceSeed(index: number): string {
@@ -116,110 +108,62 @@ export function colleagueLook(seed: string | null | undefined): Look {
   return COLLEAGUE_FACES[hash(seed) % COLLEAGUE_FACES.length];
 }
 
-function AccessoryShape({
-  accessory,
-  color,
-}: {
-  accessory: Accessory;
-  color: string;
-}) {
-  switch (accessory) {
-    case "ant":
+/**
+ * Le corps, dans le carré de 48. Il ne sort pas de 3 à 45 : le marqueur et le béret gardent leur
+ * place.
+ */
+function Body({ shape, fill }: { shape: Shape; fill: string }) {
+  switch (shape) {
+    case "round":
+      return <circle className="cf-body" cx="24" cy="24" r="20" fill={fill} />;
+    case "soft-square":
       return (
-        <>
-          <path
-            d="M24 7V1.5"
-            stroke={color}
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-          <circle cx="24" cy="1.5" r="2.6" fill="#00e99d" />
-        </>
+        <rect
+          className="cf-body"
+          x="4"
+          y="4"
+          width="40"
+          height="40"
+          rx="13"
+          fill={fill}
+        />
       );
-    case "glasses":
+    case "pebble":
       return (
-        <g fill="none" stroke="#fff" strokeWidth="1.6">
-          <rect x="12.5" y="18.5" width="11" height="9" rx="3" />
-          <rect x="24.5" y="18.5" width="11" height="9" rx="3" />
-          <path d="M23.5 22h1" />
-        </g>
+        <path
+          className="cf-body"
+          d="M25 6C37.5 5.6 45.2 13.4 44.8 25 44.4 36.4 35.6 43.4 23.4 43 11.6 42.6 3 35.4 3.2 24 3.4 12.6 12.4 6.4 25 6Z"
+          fill={fill}
+        />
       );
-    case "cap":
+    case "dome":
       return (
-        <>
-          <path d="M7 15q17-15 34 0z" fill="#0e2c3f" />
-          <path
-            d="M33 13.5h11"
-            stroke="#0e2c3f"
-            strokeWidth="3"
-            strokeLinecap="round"
-          />
-        </>
+        <path
+          className="cf-body"
+          d="M24 4C36 4 44 13.5 44 26v8c0 5.5-4 9.5-10 9.5H14c-6 0-10-4-10-9.5v-8C4 13.5 12 4 24 4Z"
+          fill={fill}
+        />
       );
-    case "bow":
-      return (
-        <>
-          <path d="M18 39l6 3.5-6 3.5zM30 39l-6 3.5 6 3.5z" fill="#0e2c3f" />
-          <circle cx="24" cy="42.5" r="1.6" fill="#0e2c3f" />
-        </>
-      );
-    case "headset":
-      return (
-        <>
-          <path
-            d="M7 24a17 17 0 0 1 34 0"
-            stroke="#0e2c3f"
-            strokeWidth="2.6"
-            fill="none"
-          />
-          <rect x="3" y="20" width="6" height="10" rx="2" fill="#0e2c3f" />
-          <rect x="39" y="20" width="6" height="10" rx="2" fill="#0e2c3f" />
-          <path
-            d="M42 30q0 7-9 7"
-            stroke="#0e2c3f"
-            strokeWidth="1.8"
-            fill="none"
-          />
-          <circle cx="32" cy="37" r="1.8" fill="#00e99d" />
-        </>
-      );
-    case "sprout":
-      return (
-        <>
-          <path
-            d="M24 7V2"
-            stroke="#18753c"
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-          <path d="M24 3q-6-4-9 1q5 2 9-1z" fill="#3fc27a" />
-          <path d="M24 3q6-4 9 1q-5 2-9-1z" fill="#18753c" />
-        </>
-      );
-    case "star":
-      return (
-        <>
-          <path
-            d="M24 7V3"
-            stroke={color}
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-          <path
-            d="M24 -3l1.5 3.1 3.4.5-2.5 2.4.6 3.4-3-1.6-3 1.6.6-3.4-2.5-2.4 3.4-.5z"
-            fill="#ffca00"
-          />
-        </>
-      );
-    case "cheeks":
-      return (
-        <>
-          <circle cx="12.5" cy="30" r="3" fill="#ff9a9e" opacity="0.75" />
-          <circle cx="35.5" cy="30" r="3" fill="#ff9a9e" opacity="0.75" />
-        </>
-      );
-    default:
-      return null;
+  }
+}
+
+/**
+ * Un clin d'œil quand l'état change. Il passe par l'API Web Animations plutôt que par une classe
+ * qu'on retire puis remet, ce qui forcerait une mise en page. Sous « mouvement réduit », pas de clin.
+ */
+function blink(eyes: SVGGElement | null) {
+  if (!eyes || typeof window.matchMedia !== "function") return;
+  if (!window.matchMedia("(prefers-reduced-motion: no-preference)").matches)
+    return;
+  for (const eye of eyes.querySelectorAll<SVGElement>(".cf-eye")) {
+    eye.animate?.(
+      [
+        { transform: "scaleY(1)" },
+        { transform: "scaleY(0.1)" },
+        { transform: "scaleY(1)" },
+      ],
+      { duration: 240, easing: "ease-in-out" },
+    );
   }
 }
 
@@ -290,6 +234,9 @@ export function colleagueStatus({
  * couleurs, et penché comme se porte un béret.
  */
 function BeretBadge() {
+  // Escouade (#539) : la tête « Regard » est ronde, le béret déborde sur le fond. En sombre, un béret
+  // bleu nuit cerclé de blanc s'y lisait comme une auréole : il prend la couleur du texte, cerclée
+  // de celle du fond (`theme.css`). Les attributs restent pour une page sans ces styles.
   return (
     <g className="beret" data-mark="team-lead" transform="rotate(-14 9 7)">
       <ellipse
@@ -300,12 +247,17 @@ function BeretBadge() {
         fill="#0e2c3f"
         stroke="#fff"
         strokeWidth="1.5"
+        style={{
+          fill: "var(--colleague-beret, #0e2c3f)",
+          stroke: "var(--colleague-beret-edge, #fff)",
+        }}
       />
       <path
         d="M9 2.2V-0.4"
         stroke="#0e2c3f"
         strokeWidth="2"
         strokeLinecap="round"
+        style={{ stroke: "var(--colleague-beret, #0e2c3f)" }}
       />
     </g>
   );
@@ -321,10 +273,10 @@ const SMALL_MARKER_SCALE = 1.35;
 
 /**
  * Escouade (#184) : jusqu'où une tête d'au moins 28 pixels dessine hors de sa boîte, en part de sa
- * taille, avec une marge. L'étoile monte à 3 unités au-dessus du cadre de 48 ; la pastille du béret
- * déborde d'environ une unité à gauche, le marqueur d'état et les bulles de qui réfléchit d'une
- * unité au plus à droite et en bas. Pour réserver la place de ce qui déborde, comme l'étape Nom sous
- * la barre des étapes.
+ * taille, avec une marge. La pastille du béret déborde d'environ une unité à gauche et en haut, le
+ * marqueur d'état d'une unité au plus à droite et en bas ; le corps « Regard » (#539) reste entre 3
+ * et 45, et quand il sautille, il ne dépasse le haut du carré que d'une unité. Pour réserver la
+ * place de ce qui déborde, comme l'étape Nom sous la barre des étapes.
  */
 export const FACE_REACH = 4 / 48;
 
@@ -439,7 +391,6 @@ export function ColleagueStateMarker({
     </svg>
   );
 }
-
 export function ColleagueFace({
   seed,
   name,
@@ -454,10 +405,16 @@ export function ColleagueFace({
   /** Escouade (#86) : un chef d'équipe (spec 01) porte la pastille du béret. */
   teamLead?: boolean;
 }) {
-  const { color, accessory, corner } = colleagueLook(seed);
-  const eyeHeight = state === "waiting" ? 5 : 4.2;
-  // Chacun cligne à son rythme : une barre latérale de têtes qui clignent ensemble fait automate.
-  const blinkDelay = `${-(hash(seed) % 4200)}ms`;
+  const { hue, shape } = colleagueLook(seed);
+  // L'identifiant du dégradé, propre à chaque tête : plusieurs têtes partagent la page.
+  const gradient = `cf-${useId().replace(/[^\w-]/g, "")}`;
+  const eyes = useRef<SVGGElement>(null);
+  const shown = useRef(state);
+  useEffect(() => {
+    if (shown.current === state) return;
+    shown.current = state;
+    blink(eyes.current);
+  }, [state]);
   return (
     <span
       role="img"
@@ -469,36 +426,62 @@ export function ColleagueFace({
     >
       <svg
         aria-hidden="true"
-        className={`colleague-face ${state}`}
+        className={`colleague-face ${state}${size < SMALL_FACE ? " small" : ""}`}
+        data-look={`${hue}-${shape}`}
         height={size}
         overflow="visible"
         viewBox="0 0 48 48"
         width={size}
       >
-        <rect x="4" y="6" width="40" height="36" rx={corner} fill={color} />
-        <AccessoryShape accessory={accessory} color={color} />
-        <g className="eyes" style={{ animationDelay: blinkDelay }}>
-          <ellipse cx="18" cy="23" rx="3.4" ry={eyeHeight} fill="#fff" />
-          <ellipse cx="30" cy="23" rx="3.4" ry={eyeHeight} fill="#fff" />
-          <g className="pupils">
-            <circle cx="18" cy="24" r="1.9" fill="#0e2c3f" />
-            <circle cx="30" cy="24" r="1.9" fill="#0e2c3f" />
+        <defs>
+          {/* La teinte, éclairée en haut à gauche par son accent. */}
+          <linearGradient id={gradient} x1="0.15" y1="0" x2="0.62" y2="0.95">
+            <stop
+              offset="0"
+              style={{
+                stopColor: `color-mix(in oklab, var(--colleague-${hue}-accent) 48%, var(--colleague-${hue}))`,
+              }}
+            />
+            <stop
+              offset="0.6"
+              style={{ stopColor: `var(--colleague-${hue})` }}
+            />
+          </linearGradient>
+        </defs>
+        <g className="cf-figure">
+          <Body shape={shape} fill={`url(#${gradient})`} />
+          <g className="cf-eyes" ref={eyes}>
+            <rect
+              className="cf-eye"
+              x="15"
+              y="17.2"
+              width="6.6"
+              height="10.4"
+              rx="3.3"
+              fill="#fff"
+            />
+            <rect
+              className="cf-eye"
+              x="26.4"
+              y="17.2"
+              width="6.6"
+              height="10.4"
+              rx="3.3"
+              fill="#fff"
+            />
+          </g>
+          {/* Les yeux qui sourient, quand il a fini. */}
+          <g
+            className="cf-smile"
+            fill="none"
+            stroke="#fff"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+          >
+            <path d="M14.9 25.2q3.4-5 6.8 0" />
+            <path d="M26.3 25.2q3.4-5 6.8 0" />
           </g>
         </g>
-        <path
-          d={state === "done" ? "M17 32q7 6 14 0" : "M19 33q5 2.5 10 0"}
-          stroke="#fff"
-          strokeWidth="2.2"
-          fill="none"
-          strokeLinecap="round"
-        />
-        {state === "thinking" ? (
-          <g className="think" fill="#8f80ff">
-            <circle cx="38" cy="4" r="1.6" />
-            <circle cx="42.5" cy="3" r="1.6" />
-            <circle cx="47" cy="2" r="1.6" />
-          </g>
-        ) : null}
         {teamLead ? <BeretBadge /> : null}
         <StateMarker
           scale={size < SMALL_FACE ? SMALL_MARKER_SCALE : 1}

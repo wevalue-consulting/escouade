@@ -85,8 +85,8 @@ test("un groupe montre deux têtes", () => {
 test("la tête d'une conversation vient de la graine du collègue IA, comme son avatar", () => {
   const color = (view: ReturnType<typeof render>) =>
     view.container
-      .querySelector("svg.colleague-face rect")
-      ?.getAttribute("fill");
+      .querySelector("svg.colleague-face")
+      ?.getAttribute("data-look");
   const own = color(
     renderAs("orb", <AbstractAvatar name="Copy" seed="knowledge" size={32} />),
   );

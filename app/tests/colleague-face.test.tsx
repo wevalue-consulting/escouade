@@ -54,11 +54,11 @@ test("une même graine donne toujours la même tête, et les graines se réparti
 });
 
 test.each([
-  ["idle", null, null],
-  ["working", null, null],
-  ["thinking", ".think", null],
+  ["idle", ".cf-eyes", "[data-marker]"],
+  ["working", "[data-marker='working']", null],
+  ["thinking", "[data-marker='working']", null],
   ["waiting", ".badge", null],
-  ["done", null, ".think"],
+  ["done", "[data-marker='done']", null],
 ] as const)(
   "état %s : la tête porte son état et ses signes",
   (state, shown, hidden) => {
@@ -73,15 +73,63 @@ test.each([
   },
 );
 
-test("les yeux grands ouverts quand il attend une validation", () => {
-  const eye = (state: "idle" | "waiting") => {
-    const view = render(<ColleagueFace name="C" seed="c" state={state} />);
-    const value = view.container.querySelector("ellipse")?.getAttribute("ry");
+/*
+ * Escouade (#539, « Regard ») : une pastille à deux yeux, sans bouche ni accessoire. Où regardent les
+ * yeux selon l'état est une pose du CSS (`theme.css`), lue dans `colleague-face-regard.test.ts`.
+ */
+test("deux yeux, des yeux qui sourient, et rien d'autre sur la tête", () => {
+  const view = render(<ColleagueFace name="C" seed="tete-01" />);
+  const svg = view.container.querySelector("svg.colleague-face");
+  expect(svg?.querySelectorAll(".cf-eyes .cf-eye")).toHaveLength(2);
+  expect(svg?.querySelectorAll(".cf-smile path")).toHaveLength(2);
+  expect(svg?.querySelectorAll(".cf-body")).toHaveLength(1);
+  // Ni pupilles, ni bouche, ni bulles, ni accessoire : la tête d'avant « Regard ».
+  expect(svg?.querySelector("ellipse, .pupils, .think")).toBeNull();
+});
+
+test("la teinte du corps passe par les jetons de la tête, pas par une couleur écrite", () => {
+  for (const [index, look] of COLLEAGUE_FACES.entries()) {
+    const view = render(<ColleagueFace name="C" seed={faceSeed(index)} />);
+    const svg = view.container.querySelector("svg.colleague-face");
+    const stops = [...(svg?.querySelectorAll("stop") ?? [])].map(
+      (stop) => (stop as SVGStopElement).style.stopColor,
+    );
+    expect(stops.at(-1)).toBe(`var(--colleague-${look.hue})`);
+    expect(stops[0]).toContain(`var(--colleague-${look.hue}-accent)`);
+    const gradient = svg?.querySelector("linearGradient")?.id;
+    expect(svg?.querySelector(".cf-body")?.getAttribute("fill")).toBe(
+      `url(#${gradient})`,
+    );
+    view.unmount();
+  }
+});
+
+test("deux têtes sur la même page ont chacune leur dégradé", () => {
+  const view = render(
+    <>
+      <ColleagueFace name="A" seed="tete-01" />
+      <ColleagueFace name="B" seed="tete-02" />
+    </>,
+  );
+  const ids = [...view.container.querySelectorAll("linearGradient")].map(
+    (gradient) => gradient.id,
+  );
+  expect(new Set(ids).size).toBe(2);
+});
+
+test("sous 28 pixels, la tête est petite : ses animations s'arrêtent après quelques cycles", () => {
+  const small = (size: number) => {
+    const view = render(<ColleagueFace name="C" seed="c" size={size} />);
+    const value = view.container
+      .querySelector("svg.colleague-face")
+      ?.classList.contains("small");
     view.unmount();
     return value;
   };
-  expect(eye("waiting")).toBe("5");
-  expect(eye("idle")).toBe("4.2");
+  expect(small(20)).toBe(true);
+  expect(small(27)).toBe(true);
+  expect(small(28)).toBe(false);
+  expect(small(48)).toBe(false);
 });
 
 test("BotOrb, utilisé par les écrans hérités, dessine la tête", () => {
@@ -99,11 +147,33 @@ test("BotOrb, utilisé par les écrans hérités, dessine la tête", () => {
 
 const EVERY_FACE = COLLEAGUE_FACES.map((_, index) => faceSeed(index));
 
-test("aucune tête livrée ne porte plus le béret : tete-06 a l'étoile, tete-15 les joues", () => {
-  const accessories = COLLEAGUE_FACES.map((look) => String(look.accessory));
-  expect(accessories).not.toContain("beret");
-  expect(colleagueLook("tete-06").accessory).toBe("star");
-  expect(colleagueLook("tete-15").accessory).toBe("cheeks");
+test("les 24 têtes : chacune garde sa teinte d'avant « Regard », et aucune ne ressemble à une autre", () => {
+  expect(COLLEAGUE_FACES).toHaveLength(24);
+  // La teinte suit le numéro, comme les encres d'avant : tete-01, tete-09 et tete-17 sont violettes.
+  for (const [index, look] of COLLEAGUE_FACES.entries()) {
+    expect(look.hue).toBe((index % 8) + 1);
+  }
+  const couples = COLLEAGUE_FACES.map((look) => `${look.hue}-${look.shape}`);
+  expect(new Set(couples).size).toBe(24);
+  // Sur une ligne de huit, deux teintes voisines n'ont jamais la même silhouette.
+  const neighbours = [
+    [1, 5],
+    [2, 7],
+    [4, 6],
+    [3, 8],
+  ];
+  for (let row = 0; row < 3; row++) {
+    for (const [a, b] of neighbours) {
+      expect(COLLEAGUE_FACES[row * 8 + a - 1].shape).not.toBe(
+        COLLEAGUE_FACES[row * 8 + b - 1].shape,
+      );
+    }
+  }
+  // Les quatre silhouettes servent.
+  expect(new Set(COLLEAGUE_FACES.map((look) => look.shape)).size).toBe(4);
+});
+
+test("aucune tête livrée ne porte le béret sans le rôle", () => {
   // Sans le rôle, aucune tête dessinée ne montre de béret.
   for (const seed of EVERY_FACE) {
     const view = render(<ColleagueFace name="C" seed={seed} />);
