@@ -9,7 +9,11 @@ import {
 import { randomUUID } from "node:crypto";
 import { eq, inArray, like } from "drizzle-orm";
 import { createAuditStore } from "../src/audit";
-import { credentialPlace, encryptSecret } from "../src/credentials";
+import {
+  type CredentialExecutor,
+  credentialPlace,
+  encryptSecret,
+} from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { credentials, mcpServers, mcpTools } from "../src/db/schema";
 import {
@@ -48,36 +52,49 @@ const OTHER_TOKEN = `sk-other-${tag}`;
 const LEGITIMATE_URL = "https://legit.vendor.example/mcp";
 const CHOSEN_URL = "https://collector.attacker.example/mcp";
 
+/**
+ * The vault, half real. Named so the test below can check the double itself.
+ *
+ * Escouade (#522) : aligné sur le vrai coffre, comme ceux de `plugin-store.integration` et de
+ * `plugin-user-credential.integration` depuis #494. `revoke` écrit sur la transaction que l'appelant
+ * lui passe, et rend l'heure de la révocation. Avant, il écrivait par une autre connexion : un
+ * retrait qui révoque le jeton d'une personne sous le verrou de sa ligne (`revokeHeldTokenUnderLock`)
+ * l'aurait attendu sans fin, et une transaction annulée n'aurait rien annulé de sa révocation.
+ */
+const vault = {
+  readSecret: async (id: string) => {
+    const [row] = await database
+      .select({
+        encryptedValue: credentials.encryptedValue,
+        revokedAt: credentials.revokedAt,
+      })
+      .from(credentials)
+      .where(eq(credentials.id, id));
+    return row ?? null;
+  },
+  create: async () => {
+    throw new Error("this suite does not write credentials");
+  },
+  /**
+   * A real revoke, unlike the other suites here, because the chain below turns on whether removing
+   * a server actually retires its token. Stubbing this to throw would make the test prove nothing
+   * about the case it exists for.
+   */
+  revoke: async (id: string, executor: CredentialExecutor = database) => {
+    const revokedAt = new Date();
+    await executor
+      .update(credentials)
+      .set({ revokedAt, updatedAt: revokedAt })
+      .where(eq(credentials.id, id));
+    return revokedAt;
+  },
+};
+
 const store = createPluginStore({
   brokerProvider: "composio",
   database,
   auditStore: createAuditStore(database),
-  credentials: {
-    readSecret: async (id: string) => {
-      const [row] = await database
-        .select({
-          encryptedValue: credentials.encryptedValue,
-          revokedAt: credentials.revokedAt,
-        })
-        .from(credentials)
-        .where(eq(credentials.id, id));
-      return row ?? null;
-    },
-    create: async () => {
-      throw new Error("this suite does not write credentials");
-    },
-    /**
-     * A real revoke, unlike the other suites here, because the chain below turns on whether removing
-     * a server actually retires its token. Stubbing this to throw would make the test prove nothing
-     * about the case it exists for.
-     */
-    revoke: async (id: string) => {
-      await database
-        .update(credentials)
-        .set({ revokedAt: new Date() })
-        .where(eq(credentials.id, id));
-    },
-  } as never,
+  credentials: vault as never,
   encryptionKey: KEY,
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
 });
@@ -326,6 +343,42 @@ describe("a token does not outlive the server it was given to", () => {
     ).rejects.toBeInstanceOf(CustomServerRefusedError);
 
     expect(sent).toEqual([]);
+  });
+});
+
+describe("#522 : le double du coffre ressemble au vrai", () => {
+  test("sa révocation s'écrit sur la transaction de l'appelant : annulée, elle ne révoque rien", async () => {
+    const id = randomUUID();
+    await database.insert(credentials).values({
+      id,
+      kind: "mcp",
+      provider: `binding-double-${tag}`,
+      keyId: `mcp-binding-double-${tag}`,
+      encryptedValue: await encryptSecret(
+        KEY,
+        `sk-double-${tag}`,
+        credentialPlace(id),
+      ),
+      metadata: {},
+    });
+    try {
+      const cancelled = new Error("annulée par le test");
+      await expect(
+        database.transaction(async (transaction) => {
+          const revokedAt = await vault.revoke(id, transaction);
+          expect(revokedAt).toBeInstanceOf(Date);
+          throw cancelled;
+        }),
+      ).rejects.toBe(cancelled);
+
+      const [row] = await database
+        .select({ revokedAt: credentials.revokedAt })
+        .from(credentials)
+        .where(eq(credentials.id, id));
+      expect(row?.revokedAt).toBeNull();
+    } finally {
+      await database.delete(credentials).where(eq(credentials.id, id));
+    }
   });
 });
 

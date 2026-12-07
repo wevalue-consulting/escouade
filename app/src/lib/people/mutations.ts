@@ -28,22 +28,40 @@ export function setPersonRoleMutationOptions(queryClient: QueryClient) {
 }
 
 /**
+ * Ce que la route d'accès répond : la personne, et, depuis #522, `notRecorded` quand le registre
+ * n'a pas pu inscrire une partie du retrait, qui est allé au bout quand même.
+ */
+export type PersonAccessChange = { person: Person; notRecorded?: number };
+
+/**
  * Remove somebody's access, or give it back.
  *
  * One mutation rather than two, because the row is a single decision with two directions and the
  * screen renders the same control either way.
+ *
+ * Escouade (#522) : la réponse entière, et non plus la seule personne, pour que la page dise à part
+ * ce que le registre n'a pas pu inscrire.
  */
 export function setPersonAccessMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (variables: {
+    mutationFn: async (variables: {
       userId: string;
       revoked: boolean;
-    }): Promise<Person> =>
-      client(`/api/admin/people/${variables.userId}/access`, "person", {
-        method: "POST",
-        body: { revoked: variables.revoked },
-        fallback: FALLBACK,
-      }),
+    }): Promise<PersonAccessChange> => {
+      const response = await client(
+        `/api/admin/people/${variables.userId}/access`,
+        {
+          method: "POST",
+          body: { revoked: variables.revoked },
+          fallback: FALLBACK,
+        },
+      );
+      const body = (await response.json().catch(() => null)) as unknown;
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        throw new Error(FALLBACK);
+      }
+      return body as PersonAccessChange;
+    },
     onSuccess: () => invalidatePeople(queryClient),
   });
 }

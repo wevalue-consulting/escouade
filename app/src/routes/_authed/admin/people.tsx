@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { stepsNotRecorded } from "@/lib/audit/not-recorded-words";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { terminateMemberComputersMutationOptions } from "@/lib/enterprise/mutations";
 import { intlLocale, plural, t } from "@/lib/i18n";
@@ -122,6 +123,16 @@ function PeoplePage() {
         {failure ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {failure.message}
+          </p>
+        ) : null}
+        {/*
+         * Escouade (#522) : le retrait est allé au bout, mais le registre n'a pas pu en inscrire une
+         * partie. Dit à part, comme une alerte : l'administrateur doit le savoir, et c'est un échec
+         * même si l'accès est bien retiré.
+         */}
+        {setAccess.data?.notRecorded ? (
+          <p className="mt-4 text-sm" role="alert">
+            {stepsNotRecorded(setAccess.data.notRecorded)}
           </p>
         ) : null}
         {terminate.data ? (
