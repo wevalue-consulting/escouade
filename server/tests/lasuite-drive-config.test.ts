@@ -230,16 +230,17 @@ describe("l'entrée Fichiers du catalogue", () => {
     expect(auth.tokenUrl).toBe("");
   });
 
-  test("chaque outil du transport est rangé, et seul le dépôt écrit", async () => {
+  test("les dépôts dans Fichiers et sur le poste sont classés comme des écritures", async () => {
     const tools = (await laSuiteDrive.listTools({ url: "" })).map(
       (tool) => tool.name,
     );
     expect(new Set(tools)).toEqual(
       new Set([...(entry.readTools ?? []), ...(entry.writeTools ?? [])]),
     );
-    expect(entry.writeTools).toEqual(["upload_file"]);
+    expect(entry.writeTools).toEqual(["upload_file", "save_file_to_computer"]);
     expect(entry.alwaysAsk).toEqual(["upload_file"]);
     expect(classifyTool(entry, "upload_file", true)).toBe("write");
+    expect(classifyTool(entry, "save_file_to_computer", true)).toBe("write");
     expect(classifyTool(entry, "read_file", true)).toBe("read");
     // Un outil annoncé que la liste ne nomme pas est une écriture.
     expect(classifyTool(entry, "share_file", true)).toBe("write");

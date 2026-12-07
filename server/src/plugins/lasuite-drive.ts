@@ -85,7 +85,7 @@ import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
  * - aucune autre adresse que l'API de la configuration, la route du fichier lu sur la même origine,
  *   et le stockage objet configuré pour un dépôt. Aucune redirection n'est suivie.
  *
- * La seule écriture, `upload_file`, est soumise à la personne à chaque fois (`alwaysAsk` de
+ * La seule écriture dans Fichiers, `upload_file`, est soumise à la personne à chaque fois (`alwaysAsk` de
  * l'entrée). Descriptions et résultats en anglais, pour le modèle, comme les autres connecteurs.
  * Chaque résultat porte les identifiants touchés (`identifiers`), que le registre garde à la place du
  * contenu.
