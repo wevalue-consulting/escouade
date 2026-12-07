@@ -3,19 +3,20 @@
 
 # Spec 15 · Une conversation par collègue IA
 
-Statut : en revue. Écrite le 7 décembre 2026 ([#502](https://github.com/wevalue-consulting/escouade/issues/502)),
-puis relue le même jour par un agent qui ne l'avait pas écrite (3 bloquants, 9 points majeurs), et
-corrigée selon ce retour. La session de pilotage de Yacine l'a relue sur la PR #504 (2 bloquants,
-dans la règle du pointeur), et elle est corrigée selon ce retour. Yacine, mainteneur, a posé le besoin : à gauche, il veut voir les collègues
-IA avec qui il parle, pas des conversations, parce que « dans la vraie vie, on n'a pas des
+Statut : en revue. Écrite le 7 décembre 2026
+([#502](https://github.com/wevalue-consulting/escouade/issues/502)), puis relue le même jour par un
+agent qui ne l'avait pas écrite (3 bloquants, 9 points majeurs), et corrigée selon ce retour. La
+session de pilotage de Yacine l'a relue sur la PR #504 (2 bloquants, dans la règle du pointeur), et
+elle est corrigée selon ce retour. Yacine, mainteneur, a posé le besoin : à gauche, il veut voir les
+collègues IA avec qui il parle, pas des conversations, parce que « dans la vraie vie, on n'a pas des
 conversations différentes avec le même collègue ». L'issue parle d'un « fil » ; le glossaire de
 l'interface garde « conversation » et écarte « fil » (`docs/souverainete/glossaire-interface.md`),
 d'où le titre. Les références au code sont relues sur `main` au commit `22ba2ac`.
 
-Étape proposée (question 1) : v1, avant l'ouverture aux Valuers, pour la ligne par collègue IA et la
-reprise du sujet en cours (issues 1 et 2) ; pilote administration pour le résumé, la coupe
-automatique et la conversation d'un seul tenant (issues 3 à 5). Yacine et Félix décident. Lot :
-hors lot.
+Étape (question 1, tranchée le 7 décembre 2026) : v1, avant l'ouverture aux Valuers, pour la ligne
+par collègue IA et la reprise du sujet en cours (issues 1 et 2) ; pilote administration pour le
+résumé, la coupe automatique et la conversation d'un seul tenant (issues 3 à 5). Félix confirme.
+Lot : hors lot.
 
 Mots de cette spec :
 
@@ -204,8 +205,8 @@ Non-objectifs :
   (`server/src/db/schema/core.ts:295-396`, `:422-434`). L'épingle et la dernière lecture sont à la
   personne (`channel_memberships`, `:398-420`). Une conversation supprimée disparaît de l'écran et
   reste en base (`deletedAt`, `:359-364`).
-- Le fil d'une personne dans une conversation (`channel_threads`, `:518-552`, commentaire compris) porte son choix de
-  modèle.
+- Le fil d'une personne dans une conversation (`channel_threads`, `:518-552`, commentaire compris)
+  porte son choix de modèle.
 - Les messages d'un fil sont un seul instantané JSON (`local_threads.messages`,
   `server/src/db/schema/threads.ts:40-56`), réécrit en entier à la fin de chaque exécution, avec
   l'heure du serveur (`server/src/runtime/postgres-agent-runner.ts:926-939`). Le runner garde à leur
@@ -479,7 +480,7 @@ Non-objectifs :
 | Le clic n'ouvre pas le sujet attendu. | Une seule fonction du serveur et une seule règle : le sujet où la personne a écrit en dernier. La seconde ligne en montre le titre. Tests : une tâche programmée, un relais, une relance ou une reprise ne déplacent pas le sujet en cours ; le pointeur ne se pose ni sur une tâche confiée ni sur un groupe ; un pointeur vers un sujet supprimé est ignoré ; un sujet épinglé plus ancien n'est plus le sujet en cours. |
 | Une réponse attendue ailleurs passe inaperçue (tâche programmée, tâche confiée). | Le point des non-lus sur la ligne et sur **Sujets**. |
 | Avec les issues 1 et 2 seules, des sujets plus longs, et le refus « trop long ». | Le refus mène à Nouveau sujet. Les issues 3 et 4 coupent toutes seules. |
-| Plus de validations : une action vers un site pas encore ouvert est soumise jusqu'à la fin du sujet, et un sujet dure plus longtemps qu'une conversation d'aujourd'hui. Avec les issues 1 et 2 seules, sans la coupe, le sujet en cours dure des semaines, et l'accord « Pour ce sujet » et l'état « contenu extérieur lu » avec lui. À l'inverse, une coupe efface « Pour ce sujet » et les sites ouverts. | Le libellé « Pour ce sujet » dit sa portée, et Nouveau sujet remet à zéro. La portée en v1 se tranche avec les questions 1 et 11. Le registre des validations dira au pilote si les sujets longs, ou les coupes, en demandent trop. |
+| Plus de validations : une action vers un site pas encore ouvert est soumise jusqu'à la fin du sujet, et un sujet dure plus longtemps qu'une conversation d'aujourd'hui. Avec les issues 1 et 2 seules, sans la coupe, le sujet en cours dure des semaines, et l'accord « Pour ce sujet » et l'état « contenu extérieur lu » avec lui. À l'inverse, une coupe efface « Pour ce sujet » et les sites ouverts. | Le libellé « Pour ce sujet » dit sa portée, et Nouveau sujet remet à zéro. La portée en v1 est celle de la question 11, avec l'étape de la question 1. Le registre des validations dira au pilote si les sujets longs, ou les coupes, en demandent trop. |
 | Le résumé porte une consigne glissée dans un courriel ou une page, avec l'autorité d'un message `user`. | Il ne lit que le texte de la personne et du collègue IA, il est remis comme une donnée, et il porte la phrase du contenu extérieur quand le sujet source en avait lu. Retirer n'ôte pas cette phrase, et le serveur la remet si un onglet l'a perdue. Test : une consigne reprise par le collègue IA dans ses mots ne déclenche aucune action sans carte. Tests sur les deux chemins de la règle (tour du serveur, navigation jointe par le navigateur), et revue de Clément. |
 | Une coupe laisse une question ou une validation sans réponse. | Pas de coupe tant qu'elle attend. Test. |
 | Le résumé se trompe, oublie, ou tarde. | Il se voit, se retire, le sujet précédent est à un clic ; 20 secondes au plus, puis le sujet commence sans lui. |
@@ -497,15 +498,19 @@ Non-objectifs :
 - **Le besoin.** Yacine, mainteneur, le 7 décembre 2026 : à gauche, les collègues IA avec qui on
   parle, une ligne par collègue IA, pas une par conversation.
 
+1. **L'étape.** Yacine, mainteneur, a confié la décision à la session qui a écrit la spec, le
+   7 décembre 2026 ; elle retient la proposition. Les issues 1 et 2 passent en v1, avant l'ouverture
+   aux Valuers, parce que changer l'écran après qu'ils l'ont appris coûte plus : elles sont au point 6
+   de `docs/v1.md`, et l'ouverture les attend. Les issues 3 à 5 passent au pilote administration :
+   le résumé et la coupe touchent à la règle du contenu extérieur, et le pilote dira, chiffres à
+   l'appui, si les sujets longs demandent trop de validations. Sans la coupe de l'issue 4, le sujet
+   en cours dure des semaines, et la portée de « Pour ce sujet » et de l'état « contenu extérieur
+   lu » avec lui (question 11). La règle est de décider à deux : Félix confirme.
+
 ### Proposées
 
 Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans #502.
 
-1. **L'étape.** Proposition : issues 1 et 2 en v1, avant l'ouverture aux Valuers, parce que changer
-   l'écran après qu'ils l'ont appris coûte plus ; elles vont alors au point 6 de `docs/v1.md`, et
-   l'ouverture les attend. Issues 3 à 5 au pilote administration. Sans la coupe de l'issue 4, le
-   sujet en cours dure des semaines : la portée de « Pour ce sujet » et de l'état « contenu extérieur
-   lu » s'allonge d'autant (question 11). Yacine et Félix décident.
 2. **Les collègues IA de la barre.** Proposition : ceux avec qui la personne a au moins un sujet, et
    ceux qu'elle a épinglés ou qui lui sont assignés. Un collègue IA masqué n'y est pas, sauf message
    non lu. Pas tous ceux de l'instance : `/bots` les montre.
@@ -531,7 +536,7 @@ Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans
     (sécurité).
 11. **« Pour cette conversation ».** Proposition : la portée ne change pas, le fil, donc le sujet, et le
     libellé devient « Pour ce sujet ». Avec les issues 1 et 2 seules en v1, ce sujet dure des semaines
-    au lieu d'une conversation : la portée change en pratique, et se tranche avec la question 1.
+    au lieu d'une conversation : la portée change en pratique (question 1).
     Clément relit (sécurité).
 12. **Les collègues IA externes.** Proposition : ni coupe automatique ni résumé ; Nouveau sujet
     seulement. Le résumé partirait chez leur éditeur.
@@ -613,28 +618,35 @@ Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans
 
 ## Découpage en issues
 
-Toutes dans `wevalue-consulting/escouade`, lot hors lot. Étape : question 1. L'ordre proposé est
-celui de la liste.
+Toutes dans `wevalue-consulting/escouade`, lot hors lot. Étape : v1 pour les issues 1 et 2, pilote
+administration pour les issues 3 à 5 (question 1). L'ordre proposé est celui de la liste.
 
-1. **Le sujet en cours avec un collègue IA.** [#505](https://github.com/wevalue-consulting/escouade/issues/505). Pointeur et son heure (ni tâche confiée, ni groupe, pointeur vers un sujet supprimé ignoré), fonction du sujet en cours, `direct()`, adresse
-   du collègue IA, entrées qui y mènent, Nouveau sujet, liste des sujets, textes renommés, refus « trop
-   long » et « trop volumineux » d'un sujet, guide, glossaire. Zone sensible : oui, migration
-   `server/drizzle/` (le pointeur). Prérequis : aucun.
-2. **Une ligne par collègue IA dans la barre de gauche.** [#506](https://github.com/wevalue-consulting/escouade/issues/506). Route par collègue IA, sections, état et
-   non-lus réunis, mises à jour en direct, épingles, recherche par le serveur, état vide, guide. Zone
-   sensible : non, sauf un index (migration `server/drizzle/`) si la mesure le demande. Prérequis :
-   #505.
-3. **Le résumé porté au sujet suivant.** [#507](https://github.com/wevalue-consulting/escouade/issues/507). Écriture du résumé, message du fil sous son en-tête, phrase
-   du contenu extérieur reconnue par la règle, affichage et Retirer, consommation, guide, `rssi.md`.
-   Zone sensible : oui, `server/src/approvals/` (la règle reconnaît la phrase). Bancs de mutants :
-   `server/scripts/mutants-lecture-web.ts` si l'issue touche `server/src/approvals/outside-content.ts`
-   ou `server/src/untrusted-content.ts`, et `server/scripts/mutants-jetons.ts` si elle touche
-   l'enregistrement des jetons. Prérequis : #505.
-4. **Un nouveau sujet tout seul.** [#508](https://github.com/wevalue-consulting/escouade/issues/508). Route qui dit où va le message, conditions de la coupe, heure du
-   pointeur avancée à la fin d'un tour lancé par la personne, seuil de taille, accord avec la file de la spec 14, avec les questions et les validations en attente,
-   séparation, guide. Zone sensible : non. Prérequis : #507.
-5. **Une conversation d'un seul tenant.** [#509](https://github.com/wevalue-consulting/escouade/issues/509). Sujets à la suite, lecture par sujet, séparations, guide.
-   Zone sensible : non. Prérequis : #505.
+1. **Le sujet en cours avec un collègue IA.**
+   [#505](https://github.com/wevalue-consulting/escouade/issues/505). Pointeur et son heure (ni
+   tâche confiée, ni groupe, pointeur vers un sujet supprimé ignoré), fonction du sujet en cours,
+   `direct()`, adresse du collègue IA, entrées qui y mènent, Nouveau sujet, liste des sujets, textes
+   renommés, refus « trop long » et « trop volumineux » d'un sujet, guide, glossaire. Zone
+   sensible : oui, migration `server/drizzle/` (le pointeur). Prérequis : aucun.
+2. **Une ligne par collègue IA dans la barre de gauche.**
+   [#506](https://github.com/wevalue-consulting/escouade/issues/506). Route par collègue IA,
+   sections, état et non-lus réunis, mises à jour en direct, épingles, recherche par le serveur,
+   état vide, guide. Zone sensible : non, sauf un index (migration `server/drizzle/`) si la mesure
+   le demande. Prérequis : #505.
+3. **Le résumé porté au sujet suivant.**
+   [#507](https://github.com/wevalue-consulting/escouade/issues/507). Écriture du résumé, message du
+   fil sous son en-tête, phrase du contenu extérieur reconnue par la règle, affichage et Retirer,
+   consommation, guide, `rssi.md`. Zone sensible : oui, `server/src/approvals/` (la règle reconnaît
+   la phrase). Bancs de mutants : `server/scripts/mutants-lecture-web.ts` si l'issue touche
+   `server/src/approvals/outside-content.ts` ou `server/src/untrusted-content.ts`, et
+   `server/scripts/mutants-jetons.ts` si elle touche l'enregistrement des jetons. Prérequis : #505.
+4. **Un nouveau sujet tout seul.**
+   [#508](https://github.com/wevalue-consulting/escouade/issues/508). Route qui dit où va le
+   message, conditions de la coupe, heure du pointeur avancée à la fin d'un tour lancé par la
+   personne, seuil de taille, accord avec la file de la spec 14, avec les questions et les
+   validations en attente, séparation, guide. Zone sensible : non. Prérequis : #507.
+5. **Une conversation d'un seul tenant.**
+   [#509](https://github.com/wevalue-consulting/escouade/issues/509). Sujets à la suite, lecture par
+   sujet, séparations, guide. Zone sensible : non. Prérequis : #505.
 
 Les issues 1 et, si besoin, 2 ajoutent une migration : elles suivent la règle des migrations de
 `CLAUDE.md`, une session à la fois.
