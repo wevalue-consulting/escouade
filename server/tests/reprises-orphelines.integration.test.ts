@@ -102,6 +102,8 @@ function passage(
   } = {},
 ) {
   return createApprovalResumeTick({
+    // Escouade (#645) : personne n'est écartée ici.
+    ecart: async () => null,
     approvalQueue: overrides.approvalQueue ?? queue,
     approvalOwner: `ro-replica-${suite}`,
     approvalService: overrides.approvalService ?? service,

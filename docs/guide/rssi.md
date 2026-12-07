@@ -1861,18 +1861,23 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   requête qui porte un jeton Microsoft Entra (et avant chaque jeton demandé à Entra au nom de la
   personne), et à chaque requête de l'extension Recorder. Chaque refus de connexion est inscrit au
   registre (`session.refused`). Correspondance exacte, sans joker. Chaque changement demande un
-  redémarrage ; vide ou absente, la variable ne pose aucune liste. Ce qu'elle ne fait pas :
+  redémarrage ; vide ou absente, la variable ne pose aucune liste. Au démarrage, une ligne du
+  journal dit si une liste est posée et combien d'adresses elle compte, jamais lesquelles (#645) :
+  une liste retirée, qui rouvre l'instance à tout le domaine, s'y voit. Ce qu'elle ne fait pas :
   - elle ne ferme pas une session ouverte avant le retrait d'une adresse : le contrôle ne joue qu'à
     l'ouverture d'une session, comme pour les domaines. Le retrait de l'accès par un administrateur
-    (**Administration → Personnes → Retirer**) supprime les sessions de la personne ; la procédure
-    de l'exploitant associe les deux gestes ([guide de l'administrateur](administrateurs.md#réserver-linstance-à-des-adresses--signin_allowed_emails)) ;
+    (**Administration → Personnes → Retirer**) supprime les sessions de la personne et met ses
+    tâches programmées en pause ; chaque passage d'une tâche programmée, et la reprise d'une
+    décision qu'elle avait prise, relit en base son retrait et son rôle, et ne part pas pour une
+    personne retirée, même par l'annuaire (#645). La procédure de l'exploitant associe les deux
+    gestes ([guide de l'administrateur](administrateurs.md#réserver-linstance-à-des-adresses--signin_allowed_emails)) ;
   - elle ne vaut pas mieux que l'adresse que rend le fournisseur d'identité. C'est pourquoi le
     serveur refuse de démarrer avec la liste et un locataire Microsoft qui ne nomme aucun annuaire
     (`common`, `organizations`, `consumers`), en mode organisation
     (`OPENBOT_ORGANIZATION_AUTH_URL`), où cette instance ne la lit pas, et sans fournisseur
     d'identité.
 
-  Vérifié par `server/tests/cloisonnement-adresses-admises.integration.test.ts` (l'essai à deux
+  Vérifié par `server/tests/cloisonnement-deux-services.integration.test.ts` (l'essai à deux
   comptes de deux services de la spec), `server/tests/entra-obo.integration.test.ts`,
   `server/tests/recorder-guard.test.ts` et `server/tests/config.test.ts`.
 - **Un refus garde l'autorisation en cours, sans ouvrir de redirection** (#510). Quand la page de

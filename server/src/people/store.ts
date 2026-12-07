@@ -4,6 +4,7 @@ import type { Database } from "../db/client";
 import {
   accounts,
   revokedAccess,
+  routines,
   sessions,
   userRoles,
   users,
@@ -71,7 +72,14 @@ export type PeopleStore = {
    */
   list: (query?: PeopleQuery) => Promise<PeoplePage>;
   setRole: (userId: string, role: OpenBotRole) => Promise<void>;
-  revoke: (userId: string, revokedBy: string) => Promise<void>;
+  /**
+   * Escouade (#645) : `routinesPaused`, les tâches programmées que ce retrait a mises en pause, pour
+   * la ligne du registre.
+   */
+  revoke: (
+    userId: string,
+    revokedBy: string,
+  ) => Promise<{ routinesPaused: string[] }>;
   /**
    * Escouade (#522) : `notRecorded`, les inscriptions du retrait que le registre n'a pas pu faire.
    * Le retrait est allé au bout ; l'administrateur doit le savoir.
@@ -301,6 +309,15 @@ export function createPeopleStore(
      * Both halves matter. The deny list stops the next sign-in, and deleting the sessions stops the
      * current one: without that, somebody removed keeps working until their cookie happens to
      * expire, which can be days.
+     *
+     * Escouade (#645) : et ses tâches programmées sont mises en pause, dans la même transaction.
+     * Elles agissent en son nom, sans session : le lanceur refuse déjà chaque passage d'une
+     * personne écartée (`people/ecart.ts`), et la pause dit en plus, sur la page des tâches et au
+     * registre, qu'elles sont arrêtées. Une simple mise à `false`, comme la pause qu'une personne
+     * pose elle-même (`routines/store.ts`, `setEnabled`). Rien ne note quelles routines ce retrait a
+     * mises en pause, hors du registre : l'accès rendu ne les remet pas en marche, la personne le
+     * fait elle-même. Dans la transaction plutôt qu'après : un retrait qui échoue se redemande, et
+     * la route ne le refait que si la personne n'est pas déjà retirée.
      */
     async revoke(userId, revokedBy) {
       const [user] = await database
@@ -308,14 +325,22 @@ export function createPeopleStore(
         .from(users)
         .where(eq(users.id, userId))
         .limit(1);
-      if (!user) return;
+      if (!user) return { routinesPaused: [] };
 
-      await database.transaction(async (tx) => {
+      return await database.transaction(async (tx) => {
         await tx
           .insert(revokedAccess)
           .values({ email: normalize(user.email), revokedBy })
           .onConflictDoNothing();
         await tx.delete(sessions).where(eq(sessions.userId, userId));
+        const paused = await tx
+          .update(routines)
+          .set({ enabled: false, updatedAt: sql`now()` })
+          .where(
+            and(eq(routines.ownerUserId, userId), eq(routines.enabled, true)),
+          )
+          .returning({ id: routines.id });
+        return { routinesPaused: paused.map((row) => row.id).sort() };
       });
     },
 

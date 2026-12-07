@@ -237,6 +237,8 @@ function resumeTick(deps: {
   responsibilityStore?: ResponsibilityStore;
 }) {
   return createApprovalResumeTick({
+    // Escouade (#645) : personne n'est écartée ici.
+    ecart: async () => null,
     approvalQueue: queue,
     approvalOwner: `${prefix}-replica`,
     approvalService,

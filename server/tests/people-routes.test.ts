@@ -52,6 +52,8 @@ function appWith(
     },
     revoke: async (userId, by) => {
       calls.push(`revoke:${userId}:${by}`);
+      // Escouade (#645) : aucune tâche programmée à mettre en pause ici.
+      return { routinesPaused: [] };
     },
     retireOwned: async (userId, by) => {
       calls.push(`retireOwned:${userId}:${by}`);

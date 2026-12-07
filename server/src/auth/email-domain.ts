@@ -164,3 +164,30 @@ export function emailAddressAllowed(
 export function addressRefusalMessage(): string {
   return `${productName()} doesn't accept that email address. Ask an admin to add it.`;
 }
+
+/**
+ * Escouade (#645, suite de #633) : la ligne que le serveur écrit au démarrage sur la liste
+ * d'adresses admises. Retirer `SIGNIN_ALLOWED_EMAILS` rouvre l'instance à toute adresse des domaines
+ * admis, et rien ne le disait : la ligne dit si une liste est posée, et combien d'entrées elle compte.
+ *
+ * JAMAIS UNE ADRESSE, ni un domaine : le journal du serveur n'a pas à porter qui est admis, comme
+ * les refus au démarrage (`config.ts`), qui donnent le rang de l'entrée. Le nombre est celui des
+ * adresses retenues, doublons retirés.
+ */
+export function signInAllowedEmailsLine(allowedEmails: readonly string[]): {
+  type: "signin-allowed-emails";
+  list: boolean;
+  entries: number;
+  message: string;
+} {
+  const entries = allowedEmails.length;
+  return {
+    type: "signin-allowed-emails",
+    list: entries > 0,
+    entries,
+    message:
+      entries > 0
+        ? `SIGNIN_ALLOWED_EMAILS admits ${entries} ${entries === 1 ? "address" : "addresses"}: no other address signs in, even from an admitted domain.`
+        : "SIGNIN_ALLOWED_EMAILS is not set: every address the identity provider and SIGNIN_ALLOWED_EMAIL_DOMAINS admit may sign in.",
+  };
+}

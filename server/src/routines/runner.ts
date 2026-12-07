@@ -30,6 +30,11 @@ import type { AuditStore } from "../audit";
 import { TourRefuseParLeBudget } from "../consommation/budget";
 import type { AgentActor } from "../agents/profile-types";
 import type { ChannelStore } from "../channels/routes";
+import {
+  ECART_ILLISIBLE,
+  type EcartDeLaPersonne,
+  passageSauteParce,
+} from "../people/ecart";
 import type { RoutineStore } from "./store";
 
 export type RoutineRunner = { run(routineRunId: string): Promise<void> };
@@ -67,8 +72,13 @@ export function createRoutineRunner(options: {
   runTurn: TurnRunner;
   /** Escouade (#603) : où s'écrit la ligne d'un tour arrêté (`agent.turn_stopped`). */
   auditStore: AuditStore;
+  /**
+   * Escouade (#645) : la personne est-elle écartée, lu en base à chaque passage
+   * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
+   */
+  ecart: EcartDeLaPersonne;
 }): RoutineRunner {
-  const { routineStore, channelStore, runTurn, auditStore } = options;
+  const { routineStore, channelStore, runTurn, auditStore, ecart } = options;
 
   async function runOnce(routineRunId: string): Promise<void> {
     const context = await routineStore.runContext(routineRunId);
@@ -78,6 +88,41 @@ export function createRoutineRunner(options: {
      * say to anybody. The firing is dropped on the floor deliberately.
      */
     if (!context) return;
+    /*
+     * Escouade (#645) : UNE PERSONNE ÉCARTÉE N'A PLUS DE PASSAGE. Son accès retiré par un
+     * administrateur ou par l'annuaire, ou plus aucun rôle : le passage est sauté, avec sa raison,
+     * avant tout le reste, et aucun tour ne part. Lu ici, au moment de tourner, parce que le
+     * passage a pu être offert avant le retrait, et que l'annuaire (SCIM) retire l'accès sans
+     * mettre la routine en pause. Avant le contrôle de la pause : le retrait par un administrateur
+     * met aussi les routines en pause, et la raison doit dire le retrait. Sauté, pas en échec : la
+     * règle des dix échecs ne le compte pas, la routine n'a pas failli.
+     *
+     * Une vérification qui n'a pas pu lire (une panne de la base) ne laisse rien partir non plus :
+     * sauté, avec sa raison, et le passage suivant relit (revue de la PR 662).
+     */
+    let ecartee: Awaited<ReturnType<EcartDeLaPersonne>>;
+    try {
+      ecartee = await ecart(context.ownerUserId);
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          type: "routine-owner-unchecked",
+          routineId: context.routineId,
+          routineRunId,
+          reason: reasonOf(error),
+        }),
+      );
+      await routineStore.finishRun(routineRunId, "skipped", ECART_ILLISIBLE);
+      return;
+    }
+    if (ecartee) {
+      await routineStore.finishRun(
+        routineRunId,
+        "skipped",
+        passageSauteParce(ecartee),
+      );
+      return;
+    }
     /*
      * PAUSED NEVER RUNS, checked here at the moment of running rather than only when the firing was
      * offered: a person who switched the routine off after the dispatch, or a Run now that raced a

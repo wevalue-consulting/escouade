@@ -985,6 +985,13 @@ SIGNIN_ALLOWED_EMAILS=<adresses admises, séparées par des virgules, administra
   - aucun fournisseur d'identité n'est configuré (`OPENBOT_SINGLE_USER=true` par exemple) : personne
     ne se connecte, et la liste ne tiendrait rien.
 - **Chaque changement demande un redémarrage**, comme pour les domaines.
+- **Le démarrage le dit** (#645). Le journal du serveur écrit une ligne
+  `{"type":"signin-allowed-emails",…}` : `list` dit si une liste est posée, `entries` combien
+  d'adresses elle compte, doublons retirés. Jamais une adresse ni un domaine. Sans liste, la ligne
+  dit que toute adresse admise par le fournisseur d'identité et `SIGNIN_ALLOWED_EMAIL_DOMAINS` se
+  connecte : retirer la variable rouvre l'instance à tout le domaine, et la ligne le montre au
+  redémarrage. Elle n'est écrite que là où l'instance admet elle-même les personnes (pas en mode
+  organisation, ni sans fournisseur d'identité).
 
 **Retirer une personne de l'instance : deux gestes, toujours ensemble.**
 
@@ -992,7 +999,8 @@ SIGNIN_ALLOWED_EMAILS=<adresses admises, séparées par des virgules, administra
    puis redémarrez. Sa connexion suivante est refusée, son extension Recorder l'est dès sa requête
    suivante, et une application qui appelle Escouade avec son jeton Entra aussi.
 2. Dans **Administration → Personnes**, choisissez **Retirer** sur sa ligne. Le retrait ferme ses
-   sessions en cours (voir [Gérer les personnes](#gérer-les-personnes)).
+   sessions en cours et arrête ses tâches programmées (voir
+   [Gérer les personnes](#gérer-les-personnes)).
 
 Ce que la liste ne fait pas :
 
@@ -1288,6 +1296,50 @@ ligne de chacune, l'interrupteur la nomme administratrice ou lui retire ce rôle
 son accès (la session en cours se termine) et **Rétablir** le lui rend, **Arrêter les ordinateurs**
 arrête ses ordinateurs en gardant leurs disques. Une adresse de `INITIAL_ADMIN_EMAILS` reste
 administratrice : l'écran ne la change pas. Chaque changement est inscrit au registre.
+
+**Ce que le retrait de l'accès arrête** (#645) :
+
+- **ses sessions** : elles sont fermées, et sa connexion suivante est refusée ;
+- **ses tâches programmées** : elles sont mises en pause, comme si elle l'avait fait elle-même, et
+  sa page des tâches programmées les montre « En pause ». La ligne du registre
+  (`person.access_revoked`) les nomme, par leurs identifiants (`routinesPaused`) ;
+- **chaque passage d'une tâche programmée en son nom** : avant chaque passage, le serveur relit en
+  base si la personne est retirée, ou si elle n'a plus de rôle. Si oui, le passage est sauté, sans
+  tour du modèle, avec sa raison sur la page des tâches programmées (« Its owner's access was
+  removed, so the routine did not run. »). Un passage sauté ne compte pas dans la règle des dix
+  échecs. Cela vaut aussi quand l'annuaire retire l'accès par SCIM, qui ne met pas les tâches en
+  pause, et pour un passage prévu avant le retrait qui n'avait pas encore commencé. Un tour déjà
+  en cours au moment du retrait n'est pas interrompu : il va au bout ;
+- **la reprise d'une décision qu'elle avait prise** : une demande de validation décidée avant le
+  retrait, et pas encore reprise, n'est pas reprise. Ni l'action validée ni la suite de la
+  conversation ne partent. La demande est close avec sa raison, et le passage de la tâche qui
+  l'attendait est sauté.
+
+**Rétablir** rend l'accès, mais ne remet pas les tâches programmées en marche : rien ne distingue
+celles que le retrait a arrêtées de celles que la personne avait déjà mises en pause, hors de la
+ligne du registre. La personne les réactive elle-même, depuis sa page des tâches programmées.
+
+Une demande de validation encore en attente au moment du retrait reste en attente : la personne
+retirée ne peut plus y répondre, et les canaux de remise (Slack, SMS, téléphone) ne lui écrivent
+plus.
+
+Quand la décision a été exécutée avant le retrait mais que la suite n'a pas pu partir, la raison
+sur la page des tâches programmées le dit (« The approved action was done, but its owner's access
+was removed, so it did not carry on after it. ») : une fois l'accès rendu, ne refaites pas l'action.
+
+**Une personne retirée avant cette version** (avant #645) : ses tâches programmées n'ont pas été
+mises en pause, sa page ne les montre pas « En pause », et la ligne du registre de son retrait ne
+porte pas de `routinesPaused`. Chaque passage de ses tâches programmées est quand même sauté, sans
+tour du modèle et sans compter dans les dix échecs, et une décision qu'elle avait prise n'est pas
+reprise : ses tâches programmées n'agissent plus en son nom. **Retirer** ne se refait pas sur une
+ligne déjà retirée, et ne les met donc pas en pause. Ne passez pas par **Rétablir** pour y arriver :
+tant que l'accès est rendu, ses tâches programmées tournent de nouveau en son nom, et ses décisions
+sont reprises, même si son adresse est retirée de `SIGNIN_ALLOWED_EMAILS`.
+
+Le retrait ne couvre pour l'instant que les tâches programmées et la reprise de ses décisions. Pour
+toute personne retirée, avant ou après cette version, ses objectifs et leurs déclencheurs, ses
+réveils, les réponses à ses questions et ses tours de groupe ne relisent pas encore le retrait :
+c'est l'issue #663.
 
 ## Autorisations
 

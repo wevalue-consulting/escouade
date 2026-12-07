@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { signInAllowedEmailsLine } from "../src/auth/email-domain";
 import {
   configuredAuthProviders,
   intelligenceLeftovers,
@@ -1685,5 +1686,67 @@ describe("edition", () => {
   test("personal edition refuses a deployment with no computer", () => {
     const { AGENT_COMPUTER_URL: _, ...environment } = personalEnvironment;
     expect(() => loadConfig(environment)).toThrow("AGENT_COMPUTER_URL");
+  });
+});
+
+/*
+ * Escouade (#645, suite de #633) : la ligne de démarrage dit si une liste d'adresses admises est
+ * posée, et combien d'entrées elle compte, jamais une adresse ni un domaine. Lue sur la configuration
+ * que le serveur charge (`index.ts` l'écrit telle quelle, en JSON).
+ */
+describe("Escouade (#645) : la ligne de démarrage de SIGNIN_ALLOWED_EMAILS", () => {
+  const ADRESSES = [
+    "admin@openbot.test",
+    "alice@finances.test",
+    "bob.martin@finances.test",
+  ];
+
+  test("posée : la liste et son nombre d'entrées, sans aucune adresse", () => {
+    const config = loadConfig({
+      ...baseEnvironment,
+      SIGNIN_ALLOWED_EMAIL_DOMAINS: "openbot.test, finances.test",
+      // Un doublon, écrit autrement : il ne compte qu'une fois.
+      SIGNIN_ALLOWED_EMAILS: `${ADRESSES.join(", ")}, Alice@Finances.test`,
+    });
+    const line = JSON.stringify(
+      signInAllowedEmailsLine(config.auth?.allowedEmails ?? []),
+    );
+
+    expect(JSON.parse(line)).toMatchObject({
+      type: "signin-allowed-emails",
+      list: true,
+      entries: 3,
+    });
+    expect(line).not.toContain("@");
+    for (const texte of [
+      ...ADRESSES,
+      "admin",
+      "alice",
+      "bob",
+      "martin",
+      "openbot",
+      "finances",
+    ])
+      expect(line.toLowerCase()).not.toContain(texte);
+  });
+
+  test("absente : la ligne dit qu'aucune liste n'est posée", () => {
+    const config = loadConfig({
+      ...baseEnvironment,
+      SIGNIN_ALLOWED_EMAIL_DOMAINS: "openbot.test",
+    });
+    const line = JSON.stringify(
+      signInAllowedEmailsLine(config.auth?.allowedEmails ?? []),
+    );
+
+    expect(JSON.parse(line)).toEqual({
+      type: "signin-allowed-emails",
+      list: false,
+      entries: 0,
+      message:
+        "SIGNIN_ALLOWED_EMAILS is not set: every address the identity provider and SIGNIN_ALLOWED_EMAIL_DOMAINS admit may sign in.",
+    });
+    expect(line).not.toContain("@");
+    expect(line).not.toContain("openbot.test");
   });
 });

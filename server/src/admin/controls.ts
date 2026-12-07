@@ -130,7 +130,7 @@ export type EnterpriseDeps = {
   ) => Promise<string | undefined>;
   /** Offboarding: ends sessions and deny-lists, and retires what a person granted. */
   people?: {
-    revoke: (userId: string, by: string) => Promise<void>;
+    revoke: (userId: string, by: string) => Promise<unknown>;
     /*
      * Escouade (#522) : `notRecorded` n'est pas lu ici. L'annuaire n'a pas d'administrateur à qui le
      * dire : chaque inscription manquée est au journal du serveur (`connector-retire-not-recorded`).
