@@ -14,9 +14,14 @@ import {
   MAYBE_RUN,
   MAYBE_STILL_RUNNING,
 } from "@openbot/shared/approval-outcomes";
+import { answerMessageId } from "@openbot/shared/handoff-markers";
 import { ThreadLockLostError } from "@openbot/toolkit/lease";
-import { createTurnRunner } from "@openbot/toolkit/run-turn";
+import {
+  createTurnRunner,
+  sanitizeSeededHistory,
+} from "@openbot/toolkit/run-turn";
 import { Observable, type Subscriber } from "rxjs";
+import { attributeBotAnswers, botAnswerTurn } from "../src/agents/bot-answers";
 import {
   createLocalThreadPlatform,
   serverRunnerView,
@@ -425,5 +430,71 @@ describe("ce que le tour arrêté ne répond pas (#535)", () => {
 
     const { instantane } = await lectures(threadId);
     expect(reponses(instantane)).toEqual([]);
+  });
+});
+
+/**
+ * Point 3 : un relais coupé, mais parti. Le tour qui a passé la main s'arrête ; l'autre collègue IA,
+ * lui, n'écoute pas cet arrêt et répond plus tard. Sa réponse entre dans la conversation comme un
+ * message à son nom (`answerMessageId`), après la réponse que le tour arrêté a donnée à l'appel :
+ * `MAYBE_STILL_RUNNING`, qui dit de ne pas relancer et de dire qu'on ne sait pas.
+ *
+ * Ce que lit alors le collègue IA, dans l'ordre de `agents.ts` (`sanitizeSeededHistory`, puis
+ * l'attribution) : l'appel, la consigne restée sur l'appel, puis la réponse de l'autre, en tour de la
+ * personne, nommée et entre les marques des données non fiables, qui dit qu'elle répond au travail
+ * confié par `message_bot`. La consigne ne masque pas la réponse et la réponse ne remplace pas la
+ * consigne : rien n'est relancé, et le collègue IA lit, plus bas, ce que l'autre a fait.
+ */
+describe("la réponse d'un relais coupé qui est parti quand même (#535, point 3)", () => {
+  test("le collègue IA lit l'appel, la consigne, puis la réponse de l'autre, à sa place", () => {
+    const relais = "call-relais-parti";
+    const retour = answerMessageId("bot_knowledge", "run-retour");
+    const conversation = [
+      { id: "u1", role: "user", content: "Demande le point à Knowledge." },
+      {
+        id: "a1",
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: relais,
+            type: "function",
+            function: { name: "message_bot", arguments: "{}" },
+          },
+        ],
+      },
+      {
+        id: `maybe-run:${relais}`,
+        role: "tool",
+        toolCallId: relais,
+        content: MAYBE_STILL_RUNNING,
+      },
+      {
+        id: retour,
+        role: "assistant",
+        content: "Le point est prêt : trois dossiers en retard.",
+      },
+      { id: "u2", role: "user", content: "Alors, ce point ?" },
+    ] as Message[];
+
+    const lu = attributeBotAnswers(
+      sanitizeSeededHistory(conversation, new Set()),
+      new Map([["bot_knowledge", "Knowledge"]]),
+    ) as Lu[];
+
+    expect(lu.map((message) => [message.id, message.role])).toEqual([
+      ["u1", "user"],
+      ["a1", "assistant"],
+      [`maybe-run:${relais}`, "tool"],
+      [retour, "user"],
+      ["u2", "user"],
+    ]);
+    expect(lu[2]?.content).toBe(MAYBE_STILL_RUNNING);
+    expect(lu[3]?.content).toBe(
+      botAnswerTurn("Knowledge", "Le point est prêt : trois dossiers en retard."),
+    );
+    expect(String(lu[3]?.content)).toContain(
+      "answered work that was handed to it with message_bot",
+    );
   });
 });
