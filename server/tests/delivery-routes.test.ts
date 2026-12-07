@@ -1543,7 +1543,8 @@ test("Escouade : une carte de partage privé déjà dans Slack, qui devient « �
   const content = "Le budget 2027 baisse de 12 %.";
   const carte = await openedPrivateShare(content, {}, "appel-1");
   // Ouverte avant tout envoi identique : sans avertissement.
-  expect(carte.policy?.readReasonFirst).toBeUndefined();
+  expect(carte.policy).toMatchObject({ closed: true });
+  expect(carte.policy).not.toHaveProperty("readReasonFirst");
   // L'autre appel identique, autorisé une fois, repris, et dont l'accord a servi à son renvoi.
   const autre = await openedPrivateShare(content, {}, "appel-2");
   const servi = {
