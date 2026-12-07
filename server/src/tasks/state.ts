@@ -1,4 +1,5 @@
 import { approvalPhrase } from "@openbot/shared/tool-name";
+import { LOCK_REFUSAL_CODES, lockRefusalCode } from "@openbot/toolkit/lease";
 import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { DECISION_KIND } from "../approvals/decision-waits";
 import { PERSON_RESPONSE_ATTEMPTS } from "../approvals/questions";
@@ -63,6 +64,28 @@ const CUT_OFF = "the run was cut off partway through";
 const NEVER_STARTED = "it never started";
 
 /**
+ * Escouade (#435) : une raison qui commence par le code d'un refus du verrou, tel que l'écrit
+ * {@link failureReason}. Reconnue par ce code, jamais par le texte du refus : #106 a écrit les refus
+ * en français, et la règle qui cherchait « lock » dans le texte ne les reconnaissait plus. Une tâche
+ * refusée ainsi disait « something went wrong during the run », dans sa liste comme dans sa
+ * conversation, et la règle prenait au passage pour une conversation occupée tout texte où paraît
+ * « lock » (« Could not acquire credential lock. », « blocked »).
+ */
+const LOCK_REFUSAL = new RegExp(`^(?:${LOCK_REFUSAL_CODES.join("|")}): `);
+
+/**
+ * Escouade (#435) : la raison qu'un échec laisse là où on la relit (`last_error` d'une ligne de
+ * file, erreur d'un passage proactif dans `proactive/engine.ts`), et que lit {@link plainFailure} :
+ * le message de l'erreur, précédé de son code stable quand c'est un refus du verrou
+ * (`lockRefusalCode`).
+ */
+export function failureReason(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const code = lockRefusalCode(error);
+  return code ? `${code}: ${message}` : message;
+}
+
+/**
  * Why a task's turn couldn't finish, in words that read right after both the list's "Couldn't
  * finish:" and the Bot's own "I couldn't finish this:", so never the Bot in the third person. Never
  * the error itself: that is an operator's, kept on the queue's row, and can be a status code, a
@@ -71,6 +94,8 @@ const NEVER_STARTED = "it never started";
 export function plainFailure(error: string | null | undefined): string {
   if (!error) return CUT_OFF;
   if (error === NEVER_STARTED) return NEVER_STARTED;
+  if (LOCK_REFUSAL.test(error))
+    return "the conversation was busy with another reply";
   const stopped = /stopped after (\d+)s/.exec(error);
   if (stopped) {
     const minutes = Math.max(1, Math.round(Number(stopped[1]) / 60));
@@ -84,7 +109,6 @@ export function plainFailure(error: string | null | undefined): string {
     [/before (it|retries) could/i, "it failed before it could be tried again"],
     [/\bpaused\b/i, "work is paused"],
     [/allowed model/i, "the model isn't allowed here"],
-    [/lock/i, "the conversation was busy with another reply"],
     [/cancel|abort/i, "the run was stopped"],
     [
       // The raw refusals, and the sentences a run now ends with for them (provider-refusal.ts).

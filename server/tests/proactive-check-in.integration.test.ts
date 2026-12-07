@@ -14,6 +14,7 @@ import {
   type RunAgentInput,
 } from "@ag-ui/client";
 import { FIRING_FRAME } from "@openbot/shared/routine-firing";
+import { ThreadBusyError } from "@openbot/toolkit/lease";
 import { createTurnRunner, type RunnerLike } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -424,6 +425,8 @@ function replica(
     memory?: false;
     /** Escouade (#352) : the engine's clock, when a test reads it against the database's. */
     now?: () => Date;
+    /** Escouade (#435) : the conversation's lock refused, as the local platform refuses it. */
+    lockRefused?: true;
   } = {},
 ) {
   const requests: RunAgentInput[] = [];
@@ -434,7 +437,9 @@ function replica(
     intelligence: {
       getOrCreateThread: async () => undefined,
       getThreadMessages: async () => ({ messages: [] }),
-      ɵacquireThreadLock: async () => undefined,
+      ɵacquireThreadLock: async ({ threadId }) => {
+        if (options.lockRefused) throw new ThreadBusyError(threadId);
+      },
       ɵrenewThreadLock: async () => undefined,
       ɵcleanupThreadLock: async () => undefined,
     },
@@ -2113,6 +2118,21 @@ describe("Run now", () => {
     expect(await lastRunOf(engine)).toMatchObject({
       outcome: "failed",
       why: "Couldn't finish: a service didn't answer.",
+    });
+  });
+
+  /*
+   * Escouade (#435) : un refus du verrou est reconnu par son code, que l'erreur du passage garde.
+   * Écrit en français depuis #106, il se lisait « something went wrong during the run ».
+   */
+  test("a check-in refused its conversation's lock says so plainly, by the refusal's code", async () => {
+    const { engine, requests } = replica({ lockRefused: true });
+    expect(await engine.runNow(owner, inbox.id)).toEqual({ queued: true });
+    await engine.sweep();
+    expect(requests).toEqual([]);
+    expect(await lastRunOf(engine)).toMatchObject({
+      outcome: "failed",
+      why: "Couldn't finish: the conversation was busy with another reply.",
     });
   });
 });

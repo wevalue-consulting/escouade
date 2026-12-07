@@ -32,6 +32,7 @@ import { z } from "zod";
 import type { AuditInitiator } from "../audit";
 import type { MemoryStore } from "../memory/store";
 import { REFUSAL_MARKER } from "../plugins/tools";
+import { failureReason } from "../tasks/state";
 import type { WorkQueue } from "../work/queue";
 import type {
   AttentionDelivery,
@@ -217,9 +218,10 @@ function outcomeOf(input: {
   if (input.thrown && !silent)
     return {
       outcome: "failed",
+      // Escouade (#435) : avec le code d'un refus du verrou, que relit `failedBecause` (`routes.ts`).
       error:
         input.thrown instanceof Error
-          ? input.thrown.message
+          ? failureReason(input.thrown)
           : "The check-in failed.",
     };
   const missed =

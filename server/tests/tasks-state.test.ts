@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  LockLapsedError,
+  ThreadBusyError,
+  ThreadLockLostError,
+} from "@openbot/toolkit/lease";
+import {
+  failureReason,
   nextStepOf,
   plainFailure,
   replyEnding,
@@ -54,6 +60,45 @@ describe("plainFailure", () => {
     );
     // A run cut off by a crash leaves no error of its own.
     expect(plainFailure(null)).toBe("the run was cut off partway through");
+  });
+
+  /*
+   * Escouade (#435) : #106 a écrit les refus du verrou en français, et la règle qui cherchait
+   * « lock » dans le texte ne les reconnaissait plus. Ils le sont par leur code, que la raison
+   * enregistrée porte (`failureReason`), jamais par leur texte.
+   */
+  test("reconnaît un refus du verrou par son code, jamais par son texte", () => {
+    const busy = "the conversation was busy with another reply";
+    for (const refusal of [
+      new ThreadBusyError("t"),
+      new ThreadLockLostError("t"),
+      new LockLapsedError(30_000),
+    ])
+      expect(plainFailure(failureReason(refusal))).toBe(busy);
+    // La raison garde le message de l'erreur, pour l'exploitant, derrière son code.
+    expect(failureReason(new ThreadBusyError("t"))).toBe(
+      "THREAD_BUSY: La conversation t est déjà en cours.",
+    );
+    // Toute autre erreur garde son seul message.
+    expect(failureReason(new Error("fetch failed"))).toBe("fetch failed");
+    expect(failureReason("boom")).toBe("boom");
+    // Le texte ne compte pas : ni « lock » ailleurs, ni un refus sans son code, ni un nom imité.
+    expect(plainFailure("Could not acquire credential lock.")).toBe(
+      "something went wrong during the run",
+    );
+    expect(plainFailure("La conversation t est déjà en cours.")).toBe(
+      "something went wrong during the run",
+    );
+    expect(
+      plainFailure(
+        failureReason(
+          Object.assign(new Error("x"), {
+            name: "ThreadBusyError",
+            code: "THREAD_BUSY",
+          }),
+        ),
+      ),
+    ).toBe("something went wrong during the run");
   });
 });
 
