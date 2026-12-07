@@ -13,7 +13,7 @@
  * Réels : le magasin des validations, sa porte, le registre, le bureau des relais et les outils.
  * Simulés : la file, l'annuaire et le relecteur.
  */
-import { beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, eq } from "drizzle-orm";
@@ -186,6 +186,10 @@ beforeAll(async () => {
   ]);
   // La relecture automatique, activée par la personne.
   await store.policy?.setPreferences(owner, { autoReview: true });
+});
+
+afterAll(async () => {
+  await database.$client.close();
 });
 
 describe("la ligne `approval.evaluated` en base (#586)", () => {
