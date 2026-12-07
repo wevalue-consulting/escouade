@@ -364,16 +364,29 @@ afterAll(async () => {
   await database.$client.close();
 });
 
-test("une instance à plusieurs personnes demande un choix explicite", () => {
-  let message: string | undefined;
+test("une instance à plusieurs personnes demande un choix explicite et le guide cite le refus", async () => {
+  let message = "";
   try {
-    loadServerConfig(testEnvironment({ OPENBOT_SERVICES: " " }));
+    declareServices(undefined, false);
   } catch (error) {
     message = (error as Error).message;
   }
   expect(message).toBe(
     "Plusieurs personnes peuvent se connecter. Déclarez leurs services dans OPENBOT_SERVICES, séparés par des virgules, ou écrivez OPENBOT_SERVICES=instance si toute l'instance forme un seul service.",
   );
+  expect(() =>
+    loadServerConfig(testEnvironment({ OPENBOT_SERVICES: " " })),
+  ).toThrow(new Error(message));
+  const guide = await Bun.file(
+    new URL("../../docs/guide/administrateurs.md", import.meta.url),
+  ).text();
+  const citations = guide
+    .split(/\r?\n\r?\n/)
+    .filter((paragraphe) => paragraphe.startsWith("> "))
+    .map((citation) =>
+      citation.trimEnd().replace(/^> /gm, "").replace(/\r?\n/g, " "),
+    );
+  expect(citations).toContain(message);
   expect(
     loadServerConfig(testEnvironment({ OPENBOT_SERVICES: "instance" }))
       .services,
