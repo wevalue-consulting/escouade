@@ -691,6 +691,79 @@ describe("group conversations in PostgreSQL", () => {
       text: "From your notes: the launch slipped.",
     });
   });
+  /*
+   * Escouade (#232) : le chemin `shareGate` avec une réponse plus longue que la carte. Avec une autre
+   * personne dans le groupe, la réponse est refusée avant toute carte (#217) : personne ne la lit,
+   * la ligne dit pourquoi, et le collègue IA lit au tour suivant l'invitation à l'envoyer en plusieurs
+   * messages plus courts, chacun montré en entier sur sa carte.
+   */
+  test("Escouade : with another person in the group, a reply longer than the card is refused before any card and the Bot is asked to send it in shorter messages", async () => {
+    const owner = await person();
+    const teammate = await person();
+    const ada = await bot(owner, "Ada");
+    const grace = await bot(owner, "Grace");
+    const opened: unknown[] = [];
+    const privateShare = createPrivateShareCheck({
+      approvals: {
+        open: async (action) => {
+          opened.push(action);
+          return { id: `${prefix}-share-long`, status: "pending" } as never;
+        },
+        list: async () => [],
+        rules: async () => [],
+      },
+    });
+    const long = `${"Les effectifs passent de 40 à 32. ".repeat(70)}Fin du compte rendu 232.`;
+    expect(long.length).toBeGreaterThan(2000);
+    const seenByAda: string[] = [];
+    const { conversations } = service({
+      replies: {
+        [ada]: (input) => {
+          seenByAda.push(String(input.userMessage?.content));
+          return seenByAda.length === 1 ? long : "Première partie.";
+        },
+      },
+      privateShare,
+    });
+    const channel = await conversations.create(owner.id, {
+      agentIds: [ada, grace],
+    });
+    const [row] = await database
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, teammate.id));
+    await conversations.addMember(owner.id, channel.id, { email: row?.email });
+
+    await conversations.send(owner.id, channel.id, {
+      id: `${prefix}-long`,
+      text: "the full minutes, please",
+      agentId: ada,
+    });
+    await drain(conversations);
+    expect(opened).toHaveLength(0);
+    const seen = await conversations.list(teammate.id, channel.id);
+    const refused = seen.messages.at(-1);
+    expect(refused).toMatchObject({ agentId: ada, status: "failed" });
+    expect(refused?.text).toContain("several shorter messages");
+    expect(refused?.text).toContain("so nothing is lost");
+    expect(JSON.stringify(seen)).not.toContain("Fin du compte rendu 232.");
+
+    // Au tour suivant, le collègue IA lit le refus dans la transcription, avec l'invitation.
+    await conversations.send(owner.id, channel.id, {
+      id: `${prefix}-long-again`,
+      text: "go on",
+      agentId: ada,
+    });
+    await drain(conversations);
+    expect(seenByAda).toHaveLength(2);
+    expect(seenByAda[1]).toContain("several shorter messages");
+    // A short part opens its own card, with all of it.
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatchObject({
+      args: { preview: "Première partie." },
+      policy: { closed: true },
+    });
+  });
   test("a reply held for the owner's permission still hands off to the Bot it names", async () => {
     const owner = await person();
     const teammate = await person();

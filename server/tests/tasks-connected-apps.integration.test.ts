@@ -53,6 +53,7 @@ import {
 } from "../src/plugins/tools";
 import {
   createPrivateShareCheck,
+  PRIVATE_SHARE_NOT_SHOWN_REASONS,
   PRIVATE_SHARE_TOOL_REF,
 } from "../src/proactive/private-share";
 import { createProactiveStore } from "../src/proactive/store";
@@ -1139,5 +1140,77 @@ describe("a task works with the apps the person connected", () => {
     const written = JSON.stringify([...rows, ...rejected]);
     expect(written).not.toContain("Fin des notes 217.");
     expect(written).not.toContain("eyJ217.secret.jeton");
+  });
+
+  /*
+   * Escouade (#232) : la carte de la tâche montre l'aperçu de tous les arguments de l'appel, pas
+   * seulement le texte que lit `shareTargetOf`. Un secret placé dans un autre champ (`page_id`) y
+   * serait masqué, et « Autoriser une fois » l'enverrait en clair : l'appel est refusé avant la carte.
+   * Le même envoi, sans ce secret, ouvre la carte de la tâche, qui le montre en entier.
+   */
+  test("Escouade : in a task, a secret outside the shared text is refused before the task's card, and a clean send still reaches it", async () => {
+    const { owner, botId, item } = await seed(
+      "Post the notes in the page chat",
+    );
+    script = (request) => {
+      const answered = answeredSinceAsk(request);
+      if (answered > 1) return { content: "I could not post them." };
+      return {
+        toolCalls: [
+          {
+            name: modelName(NOTION, CHAT_POST),
+            arguments: JSON.stringify({
+              page_id: answered === 0 ? "r-1 Bearer zz232secret" : "r-1",
+              text: "Notes courtes.",
+            }),
+          },
+        ],
+      };
+    };
+    const task = await start(owner, item.id);
+
+    expect(callsOf(CHAT_POST)).toEqual([]);
+    const asked = await pendingFor(owner.id);
+    expect(asked.map((request) => request.action)).toMatchObject([
+      {
+        toolRef: ref(NOTION, CHAT_POST),
+        policy: { behaviour: "ask", source: "task" },
+        args: { page_id: "r-1", text: "Notes courtes." },
+      },
+    ]);
+    expect((await taskStore.get(owner.id, task.id)).status).toBe("needs_input");
+
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, CHAT_POST)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual([
+      "private_share_not_shown_whole",
+    ]);
+    const rows = await database
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.actorUserId, owner.id));
+    const evaluated = rows.filter(
+      (row) =>
+        row.eventType === "approval.evaluated" &&
+        row.payload.tool === PRIVATE_SHARE_TOOL_REF,
+    );
+    expect(evaluated.map((row) => row.payload.outcome)).toMatchObject([
+      {
+        behaviour: "deny",
+        source: "safety",
+        kind: "sharing",
+        reason: PRIVATE_SHARE_NOT_SHOWN_REASONS.arguments,
+      },
+    ]);
+    expect(JSON.stringify([...rows, ...rejected])).not.toContain("zz232secret");
   });
 });

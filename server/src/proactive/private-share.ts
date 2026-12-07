@@ -41,6 +41,13 @@
  * personne ne le rencontre pas : un public qui a déjà tout lu, ou une règle « Agir sans demander »,
  * délégation explicite qu'elle retire dans Paramètres.
  *
+ * Escouade (#232) : LES AUTRES ARGUMENTS D'UN ENVOI PAR APPLICATION CONNECTÉE. Quand la porte des
+ * validations voit l'appel ensuite (`gatedNext`), sa carte, celle d'une tâche comprise, montre
+ * l'aperçu de tous les arguments (`shownArgs`), pas seulement le texte que lit `shareTargetOf`. Un
+ * appel dont un argument y serait coupé ou masqué est refusé de la même façon, raison `arguments`.
+ * Dans une conversation de groupe, une réponse trop longue n'est pas à raccourcir : le refus invite
+ * à l'envoyer en plusieurs messages plus courts, chacun montré en entier sur sa carte.
+ *
  * OUTCOMES. `allowed`; `denied` (the person said no); or `pending`, where the caller must not send
  * and either throws the returned suspension (headless turns wait and resume on the decision) or
  * answers the model with the message.
@@ -57,6 +64,7 @@ import {
   approvalAction,
   approvalPreview,
   currentApprovalContext,
+  shownWhole,
 } from "../approvals/types";
 
 export const PRIVATE_SHARE_TOOL_REF = "openbot/share_private_information";
@@ -92,20 +100,48 @@ export function privateShareNotShownWhole(
   return null;
 }
 
-/** Escouade (#217) : la raison gardée au registre pour chaque refus avant la carte, sans le contenu. */
+/**
+ * Escouade (#217) : la raison gardée au registre pour chaque refus avant la carte, sans le contenu.
+ * Escouade (#232) : `arguments`, un autre argument de l'appel que la carte de la porte des
+ * validations, qui montre tous les arguments, couperait ou masquerait.
+ */
 export const PRIVATE_SHARE_NOT_SHOWN_REASONS = {
   cut: `Partage d'une information privée refusé avant la carte : le texte dépasse les ${APPROVAL_PREVIEW_CHARS} caractères que la carte montre, et la personne l'aurait autorisé sans le lire en entier.`,
   masked:
     "Partage d'une information privée refusé avant la carte : le texte contient ce qui ressemble à un mot de passe, une clé ou un jeton, que la carte masque, et qui serait parti en clair.",
+  arguments:
+    "Partage d'une information privée refusé avant la carte : un argument de l'appel, hors du texte partagé, serait coupé ou masqué sur la carte qui montre l'appel, et serait parti en entier et en clair.",
 } as const;
 
-/** Escouade (#217) : ce que le collègue IA apprend du refus, et ce que la personne peut faire. */
-function notShownWholeMessage(why: "cut" | "masked", audience: string) {
+/** Escouade (#232) : pourquoi la carte ne montrerait pas en entier ce qui partirait. */
+type NotShownWhy = keyof typeof PRIVATE_SHARE_NOT_SHOWN_REASONS;
+
+/**
+ * Escouade (#217) : ce que le collègue IA apprend du refus, et ce que la personne peut faire.
+ *
+ * Escouade (#232) : dans une conversation de groupe, une réponse trop longue n'a pas à être
+ * raccourcie. Le message invite à l'envoyer en plusieurs messages plus courts : chacun passe par ce
+ * contrôle, ouvre sa carte et s'y montre en entier, et rien n'est perdu. Un secret masqué reste
+ * refusé de la même façon partout : le découper ne le montrerait pas mieux.
+ */
+function notShownWholeMessage(
+  why: NotShownWhy,
+  audience: ShareAudience,
+  scope: string,
+) {
   const because =
     why === "cut"
       ? `it is longer than the ${APPROVAL_PREVIEW_CHARS} characters the approval card shows`
-      : "it contains something that looks like a password, a key or a token (such as password=… or Bearer …), which the approval card hides";
-  return `Refused before asking the person: sharing private information with ${audience} needs the person to read all of it on the approval card, and ${because}. Nothing was sent and no card was shown. To share it this way, write a version of ${APPROVAL_PREVIEW_CHARS} characters or fewer that leaves out any password, key or token, and send that instead. Tell the person why, and that they can share the full text themselves if they want to.`;
+      : why === "masked"
+        ? "it contains something that looks like a password, a key or a token (such as password=… or Bearer …), which the approval card hides"
+        : `the approval card shows every argument of this call, and one of them, besides the text being shared, would be cut or hidden there (a text longer than ${APPROVAL_PREVIEW_CHARS} characters, more than 20 fields or list entries, or something that looks like a password, a key or a token)`;
+  const instead =
+    why === "cut" && audience.kind === "group"
+      ? `In a group conversation, do not shorten it: send it as several shorter messages instead, one part after another, each of ${APPROVAL_PREVIEW_CHARS} characters or fewer and without any password, key or token. Each message is put to the person on its own card and shown whole there, so nothing is lost. Tell the person why.`
+      : why === "arguments"
+        ? `To share it this way, call the tool again with arguments the card can show whole: leave any password, key or token out of every argument, and keep each text to ${APPROVAL_PREVIEW_CHARS} characters or fewer. Tell the person why, and that they can share it themselves if they want to.`
+        : `To share it this way, write a version of ${APPROVAL_PREVIEW_CHARS} characters or fewer that leaves out any password, key or token, and send that instead. Tell the person why, and that they can share the full text themselves if they want to.`;
+  return `Refused before asking the person: sharing private information with ${audience.label ?? scope} needs the person to read all of it on the approval card, and ${because}. Nothing was sent and no card was shown. ${instead}`;
 }
 
 export type ShareAudience = {
@@ -144,6 +180,12 @@ export type PrivateShareInput = {
    * send, so this check leaves the asking to it rather than ask the person twice about one send.
    */
   gatedNext?: true;
+  /**
+   * Escouade (#232) : with `gatedNext`, every argument of the call the gate is asked about next. Its
+   * card shows all of them (`approvalPreview`), not only the `content` read from some of them, so a
+   * call whose arguments the card would cut or mask is refused here, before it, as `content` is.
+   */
+  shownArgs?: Record<string, unknown>;
   /**
    * Escouade (#399) : la ligne que le registre garde si la personne refuse ce partage à sa carte,
    * construite par le code qui allait l'envoyer, pour que le refus se lise comme ses autres refus,
@@ -300,7 +342,19 @@ export function createPrivateShareCheck(deps: {
      * qu'elle n'a pas pu lire. Au registre, la raison et le public, jamais le texte.
      */
     const notShown = privateShareNotShownWhole(input.content);
-    if (notShown) {
+    /*
+     * Escouade (#232) : la carte de la porte des validations, celle d'une tâche comprise, montre
+     * l'aperçu de tous les arguments de l'appel, pas seulement du texte lu par `shareTargetOf`. Un
+     * secret ou un long texte placé dans un autre champ (`page_id: "r-1 Bearer …"`) y serait masqué
+     * ou coupé, puis partirait en clair sur « Autoriser une fois ». Refusé ici de la même façon, comme
+     * `notShownWholeRefusal` (approvals/always-ask.ts) pour les arguments d'un appel toujours soumis.
+     */
+    const refusedFor: NotShownWhy | null =
+      notShown ??
+      (input.gatedNext && input.shownArgs && !shownWhole(input.shownArgs)
+        ? "arguments"
+        : null);
+    if (refusedFor) {
       await deps.approvals.policy?.recordDecision({
         ownerUserId: input.ownerUserId,
         botId: input.botId,
@@ -311,7 +365,7 @@ export function createPrivateShareCheck(deps: {
           behaviour: "deny",
           source: "safety",
           kind: "sharing",
-          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[notShown],
+          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[refusedFor],
         },
         target: { kind: input.audience.kind, id: input.audience.id },
         ...(continuation.initiator
@@ -328,7 +382,7 @@ export function createPrivateShareCheck(deps: {
       });
       return {
         status: "denied",
-        message: notShownWholeMessage(notShown, input.audience.label ?? scope),
+        message: notShownWholeMessage(refusedFor, input.audience, scope),
         refusal: "not_shown_whole",
       };
     }

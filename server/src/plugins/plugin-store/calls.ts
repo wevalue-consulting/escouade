@@ -804,8 +804,11 @@ export function callMethods(context: StoreContext) {
           audience: share.audience,
           content: share.content,
           origin: { kind: "unknown" },
-          // The approval gate below is asked about this same send, with its arguments.
-          ...(options.approvalGate ? { gatedNext: true as const } : {}),
+          // The approval gate below is asked about this same send, with its arguments, and its card
+          // shows all of them (Escouade, #232).
+          ...(options.approvalGate
+            ? { gatedNext: true as const, shownArgs: vendorArgs }
+            : {}),
         });
         if (shareVerdict.status !== "allowed") {
           await recordAuditEvent(auditStore, {
