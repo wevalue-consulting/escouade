@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -761,7 +761,8 @@ test("gives the server the supervisor unless the deployment empties it", () => {
 test("puts the server beside the database and the Bots, and the worker beside the database only", () => {
   const services = composeServices();
 
-  expect(services.server.networks).toEqual(["data", "default"]);
+  // Escouade (#550) : et le réseau interne des ordinateurs, pour les joindre par leur nom.
+  expect(services.server.networks).toEqual(["data", "default", "ordinateurs"]);
   expect(services.worker.networks).toEqual(["data"]);
   expect(Object.keys(services.worker.environment ?? {}).sort()).toEqual([
     "DATABASE_URL",
@@ -914,4 +915,166 @@ test("runs one server, stopped before its replacement starts, so the instance lo
   // Le texte du fichier, avant l'interpolation de Compose.
   const fixedHostPort = ["127.0.0.1:$", "{SERVER_PORT:-3001}:3001"].join("");
   expect(server?.ports ?? []).toContain(fixedHostPort);
+});
+
+/*
+ * Escouade (#550) : la sortie réseau des ordinateurs des collègues IA, fermée par la composition.
+ *
+ * Ce que Docker fait de ces réglages (pas de route, pas de nom extérieur, pas de passerelle, un hôte
+ * nommé joint par `sortie` et un autre refusé) est éprouvé par le banc Docker
+ * (`tests/sortie-reseau.docker.test.ts`). Ici, ce que le fichier donne, dans les deux formes.
+ */
+type ConfigReseaux = {
+  networks: Record<
+    string,
+    {
+      name?: string;
+      internal?: boolean;
+      driver_opts?: Record<string, string>;
+    }
+  >;
+  services: Record<
+    string,
+    {
+      environment?: Record<string, string>;
+      networks?: Record<string, unknown>;
+      profiles?: string[];
+      read_only?: boolean;
+      cap_drop?: string[];
+      security_opt?: string[];
+      user?: string;
+      command?: string[];
+      image?: string;
+    }
+  >;
+};
+
+function configReseaux(
+  fichiers: string[],
+  env: Record<string, string> = {},
+): ConfigReseaux {
+  const output = execFileSync(
+    "docker",
+    [
+      "compose",
+      ...fichiers.flatMap((fichier) => [
+        "-f",
+        join(import.meta.dir, "..", fichier),
+      ]),
+      "--project-directory",
+      EMPTY_PROJECT_DIRECTORY,
+      "--env-file",
+      "/dev/null",
+      "--profile",
+      "openbot",
+      "config",
+      "--format",
+      "json",
+    ],
+    {
+      cwd: join(import.meta.dir, ".."),
+      env: { PATH: process.env.PATH ?? "", ...env },
+      encoding: "utf8",
+    },
+  );
+  return JSON.parse(output) as ConfigReseaux;
+}
+
+describe("Escouade (#550) : la sortie réseau des ordinateurs", () => {
+  test("fermée par défaut : les ordinateurs sur un réseau interne à passerelle isolée, qui ne sortent que par sortie", () => {
+    const config = configReseaux(["docker-compose.yml"]);
+    const reseau = config.networks.ordinateurs;
+    expect(reseau?.name).toBe("openbot-ordinateurs");
+    expect(reseau?.internal).toBe(true);
+    expect(reseau?.driver_opts).toEqual({
+      "com.docker.network.bridge.gateway_mode_ipv4": "isolated",
+    });
+    const { services } = config;
+    expect(Object.keys(services["agent-computer"]?.networks ?? {})).toEqual([
+      "ordinateurs",
+    ]);
+    expect(services["agent-computer"]?.environment?.SORTIE_URL).toBe(
+      "http://sortie:3128",
+    );
+    // Les ordinateurs du superviseur, sur ce même réseau, et par le même mandataire.
+    expect(services.supervisor?.environment?.COMPUTER_NETWORK).toBe(
+      "openbot-ordinateurs",
+    );
+    expect(services.supervisor?.environment?.SORTIE_URL).toBe(
+      "http://sortie:3128",
+    );
+    // Le mandataire : sur ce réseau et sur un réseau qui sort ; sans liste, il n'admet rien.
+    expect(Object.keys(services.sortie?.networks ?? {}).sort()).toEqual([
+      "default",
+      "ordinateurs",
+    ]);
+    expect(services.sortie?.environment?.SORTIE_HOTES).toBe("");
+    expect(services.sortie?.command).toEqual(["bun", "src/sortie.ts"]);
+    expect(services.sortie?.image).toBe(services["agent-computer"]?.image);
+    expect(services.sortie?.profiles).toEqual(["openbot"]);
+  });
+
+  test("seuls les ordinateurs, le mandataire et le serveur sont sur le réseau des ordinateurs", () => {
+    const { services } = configReseaux(["docker-compose.yml"]);
+    const dessus = Object.entries(services)
+      .filter(([, service]) => "ordinateurs" in (service.networks ?? {}))
+      .map(([name]) => name)
+      .sort();
+    expect(dessus).toEqual(["agent-computer", "server", "sortie"]);
+  });
+
+  test("le mandataire tourne sans droits ni écriture", () => {
+    const { sortie } = configReseaux(["docker-compose.yml"]).services;
+    expect(sortie?.read_only).toBe(true);
+    expect(sortie?.cap_drop).toEqual(["ALL"]);
+    expect(sortie?.security_opt).toEqual(["no-new-privileges:true"]);
+    expect(sortie?.user).toBe("65534:65534");
+  });
+
+  test("SORTIE_HOTES passe au mandataire seul ; COMPUTER_NAMESPACE nomme le réseau, et le superviseur suit", () => {
+    const config = configReseaux(["docker-compose.yml"], {
+      SORTIE_HOTES: "albert.api.etalab.gouv.fr *.gouv.fr",
+      COMPUTER_NAMESPACE: "seconde",
+    });
+    expect(config.services.sortie?.environment?.SORTIE_HOTES).toBe(
+      "albert.api.etalab.gouv.fr *.gouv.fr",
+    );
+    expect(
+      config.services["agent-computer"]?.environment?.SORTIE_HOTES,
+    ).toBeUndefined();
+    expect(config.networks.ordinateurs?.name).toBe("seconde-ordinateurs");
+    expect(config.services.supervisor?.environment?.COMPUTER_NETWORK).toBe(
+      "seconde-ordinateurs",
+    );
+  });
+
+  test("l'installation d'essai remet les ordinateurs sur un réseau qui sort, sans mandataire", () => {
+    const { services } = configReseaux([
+      "docker-compose.yml",
+      "docker/compose/essai.yml",
+    ]);
+    expect(
+      Object.keys(services["agent-computer"]?.networks ?? {}).sort(),
+    ).toEqual(["default", "ordinateurs"]);
+    expect(services["agent-computer"]?.environment?.SORTIE_URL).toBe("");
+    expect(services.supervisor?.environment?.COMPUTER_NETWORK).toBe("");
+    expect(services.supervisor?.environment?.SORTIE_URL).toBe("");
+  });
+
+  test("start.sh prend le fichier d'essai pour ses commandes, et le dit", () => {
+    const script = readFileSync(
+      join(import.meta.dir, "..", "scripts", "start.sh"),
+      "utf8",
+    );
+    expect(script).toContain(
+      'export COMPOSE_FILE="docker-compose.yml:docker/compose/essai.yml"',
+    );
+    expect(script).toContain(
+      "la sortie réseau des ordinateurs n'est pas fermée",
+    );
+    // Avant la première commande de Compose que le script lance (les commentaires en citent d'autres).
+    const premiere = script.search(/^[^#\n]*\bdocker compose\b/m);
+    expect(premiere).toBeGreaterThan(0);
+    expect(script.indexOf("export COMPOSE_FILE=")).toBeLessThan(premiere);
+  });
 });

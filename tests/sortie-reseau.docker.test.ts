@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+/**
+ * Escouade (#550) : le banc Docker de la sortie réseau des ordinateurs des collègues IA.
+ *
+ * Il lance la vraie composition (`docker-compose.yml`, avec le profil du serveur dedans), à laquelle
+ * `tests/fixtures/sortie-banc.compose.yml` ne change que les images : réseaux, variables et réglages
+ * sont ceux du fichier livré. Puis il regarde, depuis l'ordinateur, ce qu'une connexion directe obtient,
+ * et ce que le mandataire `sortie` admet. « dehors » (nommé dans `SORTIE_HOTES`) et « ailleurs » (pas
+ * nommé) tiennent lieu d'Internet, sur un réseau qui sort ; un témoin, sur ce même réseau, montre qu'ils
+ * répondent hors de la fermeture.
+ *
+ * Le job « sortie (banc Docker) » de la CI pose `SORTIE_DOCKER_BENCH=required` : là, un Docker
+ * injoignable fait échouer le banc au lieu de le sauter, car un banc sauté passerait pour vert (#392).
+ * En local : `SORTIE_DOCKER_BENCH=on bun test tests/sortie-reseau.docker.test.ts`. Sans la variable,
+ * il est sauté, et la suite ne le lance pas (`RUN_BY_THEIR_OWN_JOB`, `scripts/test-floor.ts`).
+ */
+
+const reglage = process.env.SORTIE_DOCKER_BENCH?.trim() ?? "";
+const requis = reglage === "required";
+const DEPOT = join(import.meta.dir, "..");
+const IMAGE = "oven/bun:1.4.3-slim";
+
+function docker(
+  args: string[],
+  env: Record<string, string> = {},
+): { status: number; stdout: string; stderr: string } {
+  const result = Bun.spawnSync(["docker", ...args], {
+    cwd: DEPOT,
+    env: { ...process.env, ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return {
+    status: result.exitCode ?? 1,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  };
+}
+
+test.skipIf(!requis && reglage !== "on")(
+  "la composition ferme la sortie réseau des ordinateurs, et sortie n'admet que SORTIE_HOTES",
+  async () => {
+    const version = docker(["version", "--format", "{{.Server.Version}}"]);
+    if (version.status !== 0)
+      throw new Error(
+        `SORTIE_DOCKER_BENCH=${reglage}, et Docker ne répond pas : ${version.stderr.trim()}`,
+      );
+
+    const id = crypto.randomUUID().slice(0, 8);
+    const projet = `banc-sortie-${id}`;
+    const dossier = mkdtempSync(join(tmpdir(), "escouade-banc-sortie-"));
+    const env = {
+      COMPUTER_NAMESPACE: projet,
+      SORTIE_HOTES: "dehors",
+      BANC_DEPOT: DEPOT,
+    };
+    const compose = (args: string[]) =>
+      docker(
+        [
+          "compose",
+          "-p",
+          projet,
+          "-f",
+          join(DEPOT, "docker-compose.yml"),
+          "-f",
+          join(DEPOT, "tests/fixtures/sortie-banc.compose.yml"),
+          "--project-directory",
+          dossier,
+          "--env-file",
+          "/dev/null",
+          "--profile",
+          "openbot",
+          ...args,
+        ],
+        env,
+      );
+    const reseau = `${projet}-ordinateurs`;
+
+    try {
+      if (docker(["image", "inspect", IMAGE]).status !== 0) {
+        const pull = docker(["pull", IMAGE]);
+        if (pull.status !== 0) throw new Error(pull.stderr);
+      }
+      const up = compose([
+        "up",
+        "-d",
+        "--no-build",
+        "--wait",
+        "sortie",
+        "agent-computer",
+        "dehors",
+        "ailleurs",
+        "temoin",
+      ]);
+      if (up.status !== 0) throw new Error(`${up.stdout}\n${up.stderr}`);
+
+      // Le réseau tel que Docker l'a fait : interne, sans passerelle sur l'hôte.
+      const inspect = docker(["network", "inspect", reseau]);
+      expect(inspect.status).toBe(0);
+      const [vu] = JSON.parse(inspect.stdout) as Array<{
+        Internal: boolean;
+        Options?: Record<string, string>;
+        IPAM: { Config?: Array<{ Gateway?: string }> };
+      }>;
+      expect(vu?.Internal).toBe(true);
+      expect(vu?.Options?.["com.docker.network.bridge.gateway_mode_ipv4"]).toBe(
+        "isolated",
+      );
+      expect(
+        (vu?.IPAM.Config ?? []).map((config) => config.Gateway ?? ""),
+      ).toEqual([""]);
+
+      const dehors = compose(["ps", "-q", "dehors"]).stdout.trim();
+      const dehorsIp = docker([
+        "inspect",
+        "-f",
+        "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+        dehors,
+      ]).stdout.trim();
+      expect(dehorsIp).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+
+      const sonde = (service: string, role: string) => {
+        const run = compose([
+          "exec",
+          "-T",
+          "-e",
+          `DEHORS_IP=${dehorsIp}`,
+          service,
+          "bun",
+          "tests/fixtures/sortie-banc-sondes.ts",
+          role,
+        ]);
+        const ligne = run.stdout
+          .split("\n")
+          .find((line) => line.startsWith("BANC_SORTIE "));
+        if (!ligne)
+          throw new Error(
+            `aucun résultat de ${service} :\n${run.stdout}\n${run.stderr}`,
+          );
+        return JSON.parse(ligne.slice("BANC_SORTIE ".length)) as Record<
+          string,
+          string
+        >;
+      };
+
+      // Le témoin : hors de la fermeture, « dehors » répond, par son nom comme par son adresse.
+      const temoin = sonde("temoin", "temoin");
+      expect(temoin.direct_nom).toBe("200:dehors");
+      expect(temoin.direct_ip).toBe("joint");
+      expect(temoin.resolution_dehors).toBe("resolu");
+
+      const poste = sonde("agent-computer", "ordinateur");
+      // Une connexion directe n'a nulle part où aller : ni par adresse, ni par nom, ni par le DNS.
+      expect(poste.direct_ip).not.toBe("joint");
+      expect(poste.direct_ip_http).toStartWith("echec:");
+      expect(poste.direct_nom).toStartWith("echec:");
+      expect(poste.resolution_dehors).toStartWith("non:");
+      expect(poste.resolution_exterieure).toStartWith("non:");
+      // Par le mandataire : l'hôte nommé est joint, l'autre refusé, en clair comme en tunnel.
+      expect(poste.sortie_http_nomme).toBe("200:dehors");
+      expect(poste.sortie_http_non_nomme).toStartWith("403:");
+      expect(poste.sortie_tunnel_nomme).toStartWith("tunnel:");
+      expect(poste.sortie_tunnel_nomme).toContain("dehors");
+      expect(poste.sortie_tunnel_non_nomme).toStartWith("refus:HTTP/1.1 403");
+      // La résolution par le mandataire : le nom nommé seulement.
+      expect(poste.resoudre_nomme).toStartWith(
+        '200:{"nom":"dehors","adresses":[',
+      );
+      expect(poste.resoudre_non_nomme).toStartWith("404:");
+      // Le filtre du poste, sous une règle de plage, joint l'hôte nommé par le mandataire, et refuse
+      // l'autre, que le mandataire ne lui résout pas.
+      expect(poste.poste_nomme).toStartWith("tunnel:");
+      expect(poste.poste_nomme).toContain("dehors");
+      expect(poste.poste_non_nomme).toContain(
+        "ailleurs could not be resolved.",
+      );
+
+      // Ce que l'exploitant voit : ce que le mandataire admet, et chaque refus.
+      const journal = compose(["logs", "--no-color", "sortie"]).stdout;
+      expect(journal).toContain("Admis : dehors");
+      expect(journal).toContain(
+        "sortie : connexion refusée vers ailleurs:8080.",
+      );
+      expect(journal).toContain(
+        "sortie : résolution refusée pour ailleurs, absent de SORTIE_HOTES.",
+      );
+    } finally {
+      compose(["down", "-v", "--remove-orphans", "--timeout", "1"]);
+      rmdirSync(dossier);
+    }
+    // Rien ne reste : ni conteneur, ni réseau, ni volume du projet.
+    const restes = [
+      docker([
+        "ps",
+        "-aq",
+        "--filter",
+        `label=com.docker.compose.project=${projet}`,
+      ]),
+      docker(["network", "ls", "-q", "--filter", `name=${reseau}`]),
+      docker([
+        "volume",
+        "ls",
+        "-q",
+        "--filter",
+        `label=com.docker.compose.project=${projet}`,
+      ]),
+    ].map((result) => result.stdout.trim());
+    expect(restes).toEqual(["", "", ""]);
+  },
+  240_000,
+);

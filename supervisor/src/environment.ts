@@ -12,8 +12,13 @@ export function environmentFor(
   names: Pick<ComputerNames, "kind" | "id">,
   env: Record<string, string | undefined> = process.env,
 ): string[] {
-  const passthrough = Object.entries(env).filter(([key]) =>
-    key.startsWith("EGRESS_PROXY"),
+  /*
+   * Escouade (#550) : et le mandataire de sortie du déploiement (`SORTIE_URL`), par lequel sort un
+   * ordinateur posé sur le réseau interne de la composition (`COMPUTER_NETWORK`). Sans lui, un tel
+   * ordinateur ne joindrait rien ; sans le réseau, il sortirait en direct comme avant.
+   */
+  const passthrough = Object.entries(env).filter(
+    ([key]) => key.startsWith("EGRESS_PROXY") || key === "SORTIE_URL",
   );
   const deploymentToken = env.COMPUTER_TOKEN?.trim() || undefined;
   /*

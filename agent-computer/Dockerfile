@@ -72,6 +72,9 @@ COPY shared/openbot-browser.ts shared/bot-browser.ts /shared/
 COPY shared/recorder-extension.ts shared/recorder-extension.json /shared/
 # Escouade (#193) : le nom du logiciel, que le filtre du réseau donne comme `realm` de son défi.
 COPY shared/product-name.ts /shared/product-name.ts
+# Escouade (#550) : l'internet public en plages, que le mandataire de sortie (`src/sortie.ts`, même
+# image) admet sous `SORTIE_HOTES=*`.
+COPY shared/internet-public.ts /shared/internet-public.ts
 RUN ln -s /app/node_modules /shared/node_modules
 
 # The built Recorder, put into every person's browser this computer opens. Without it the computer

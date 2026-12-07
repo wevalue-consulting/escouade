@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+/**
+ * Escouade (#550) : les sondes du banc de la sortie réseau, lancées DANS un conteneur de la composition
+ * (`tests/sortie-reseau.docker.test.ts`) : l'ordinateur des collègues IA, sur le réseau interne, et le
+ * témoin, sur un réseau qui sort. Chaque sonde dit ce qu'elle a obtenu, sans juger : le test juge.
+ * Une ligne `BANC_SORTIE <json>` à la fin.
+ *
+ * `DEHORS_IP` : l'adresse de « dehors », lue par le test sur la machine, pour une connexion par adresse.
+ */
+
+import { lookup } from "node:dns/promises";
+import { connect } from "node:net";
+import {
+  egressFor,
+  setEgressPolicy,
+  startEgressFilter,
+} from "../../agent-computer/src/egress";
+
+const role = process.argv[2] === "temoin" ? "temoin" : "ordinateur";
+const dehorsIp = process.env.DEHORS_IP ?? "";
+
+function tcp(host: string, port: number): Promise<string> {
+  return new Promise((resolve) => {
+    const socket = connect({ host, port });
+    socket.setTimeout(3_000);
+    socket.on("connect", () => {
+      socket.destroy();
+      resolve("joint");
+    });
+    socket.on("timeout", () => {
+      socket.destroy();
+      resolve("expire");
+    });
+    socket.on("error", (error: NodeJS.ErrnoException) =>
+      resolve(`refus:${error.code ?? error.message}`),
+    );
+  });
+}
+
+async function resout(nom: string): Promise<string> {
+  try {
+    await lookup(nom);
+    return "resolu";
+  } catch (error) {
+    return `non:${(error as NodeJS.ErrnoException).code ?? "?"}`;
+  }
+}
+
+async function http(url: string, proxy?: string): Promise<string> {
+  try {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(6_000),
+      ...(proxy ? { proxy } : {}),
+    });
+    return `${response.status}:${(await response.text()).slice(0, 300)}`;
+  } catch (error) {
+    return `echec:${(error as Error).name}`;
+  }
+}
+
+/**
+ * Un tunnel CONNECT par un proxy, puis une requête dedans : le statut du tunnel, et ce qui revient.
+ * `auth` : les identifiants d'un navigateur de collègue IA, pour le filtre du poste.
+ */
+function tunnel(
+  proxy: { host: string; port: number },
+  cible: string,
+  auth?: string,
+): Promise<string> {
+  return new Promise((resolve) => {
+    const socket = connect(proxy.port, proxy.host, () => {
+      socket.write(
+        `CONNECT ${cible} HTTP/1.1\r\nHost: ${cible}\r\n${auth ? `Proxy-Authorization: Basic ${auth}\r\n` : ""}\r\n`,
+      );
+    });
+    let vu = "";
+    let ouvert = false;
+    socket.setTimeout(8_000, () => {
+      socket.destroy();
+      resolve(`expire:${vu.slice(0, 200)}`);
+    });
+    socket.on("data", (chunk) => {
+      vu += chunk.toString();
+      if (!ouvert && vu.includes("\r\n\r\n")) {
+        if (!vu.startsWith("HTTP/1.1 200")) return;
+        ouvert = true;
+        vu = "";
+        socket.write(
+          `GET / HTTP/1.1\r\nHost: ${cible}\r\nConnection: close\r\n\r\n`,
+        );
+      }
+    });
+    socket.on("end", () =>
+      resolve(`${ouvert ? "tunnel" : "refus"}:${vu.slice(0, 300)}`),
+    );
+    socket.on("error", (error) => resolve(`echec:${error.message}`));
+  });
+}
+
+const resultats: Record<string, string> = {};
+
+if (role === "temoin") {
+  resultats.direct_nom = await http("http://dehors:8080/");
+  resultats.direct_ip = dehorsIp ? await tcp(dehorsIp, 8080) : "pas d'adresse";
+  resultats.resolution_dehors = await resout("dehors");
+} else {
+  // Ce qu'une connexion directe du terminal obtient : par adresse, par nom, et le DNS.
+  resultats.direct_ip = dehorsIp ? await tcp(dehorsIp, 8080) : "pas d'adresse";
+  resultats.direct_ip_http = dehorsIp
+    ? await http(`http://${dehorsIp}:8080/`)
+    : "pas d'adresse";
+  resultats.direct_nom = await http("http://dehors:8080/");
+  resultats.resolution_dehors = await resout("dehors");
+  resultats.resolution_exterieure = await resout("example.com");
+
+  // Par le mandataire : un hôte nommé, un hôte non nommé, en clair et en tunnel.
+  resultats.sortie_http_nomme = await http(
+    "http://dehors:8080/",
+    "http://sortie:3128",
+  );
+  resultats.sortie_http_non_nomme = await http(
+    "http://ailleurs:8080/",
+    "http://sortie:3128",
+  );
+  resultats.sortie_tunnel_nomme = await tunnel(
+    { host: "sortie", port: 3128 },
+    "dehors:8080",
+  );
+  resultats.sortie_tunnel_non_nomme = await tunnel(
+    { host: "sortie", port: 3128 },
+    "ailleurs:8080",
+  );
+  resultats.resoudre_nomme = await http(
+    "http://sortie:3128/resoudre?nom=dehors",
+  );
+  resultats.resoudre_non_nomme = await http(
+    "http://sortie:3128/resoudre?nom=ailleurs",
+  );
+
+  // Le filtre du poste, avec l'environnement de ce conteneur (donc `SORTIE_URL` du vrai fichier), sous
+  // une règle de plage, comme « tout autoriser » d'un collègue IA (#112) : il doit résoudre le nom, et
+  // seul le mandataire le peut ici.
+  const filtre = await startEgressFilter({ env: process.env });
+  setEgressPolicy("veille", {
+    mode: "allowlist_only",
+    rules: [{ type: "cidr", value: "0.0.0.0/0" }],
+  });
+  const secret = egressFor("veille", {})?.password ?? "";
+  const auth = Buffer.from(`veille:${secret}`).toString("base64");
+  resultats.poste_nomme = await tunnel(
+    { host: "127.0.0.1", port: filtre.port },
+    "dehors:8080",
+    auth,
+  );
+  resultats.poste_non_nomme = await tunnel(
+    { host: "127.0.0.1", port: filtre.port },
+    "ailleurs:8080",
+    auth,
+  );
+  await filtre.stop();
+}
+
+console.log(`BANC_SORTIE ${JSON.stringify({ role, ...resultats })}`);
+process.exit(0);

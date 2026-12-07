@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+#
+# Escouade (#550) : le banc Docker de la sortie réseau des ordinateurs (`tests/sortie-reseau.docker.test.ts`).
+#
+# Ajouté à `docker-compose.yml`, il n'en change que les images et les commandes : les réseaux, les
+# variables et les réglages de `sortie` et de `agent-computer` sont ceux du vrai fichier, et c'est eux
+# que le banc éprouve. Le code vient du dépôt, monté en lecture seule (`BANC_DEPOT`), dans l'image de
+# Bun dont l'image de l'ordinateur prend la sienne : construire Chromium n'apprendrait rien de plus
+# sur le réseau. « dehors » et « ailleurs » tiennent lieu d'Internet, sur un réseau qui sort : le banc
+# ne dépend pas de l'Internet du poste de CI, et un témoin montre qu'ils répondent hors de la fermeture.
+services:
+  sortie:
+    image: oven/bun:1.4.3-slim
+    pull_policy: missing
+    working_dir: /depot/agent-computer
+    volumes:
+      - ${BANC_DEPOT:?BANC_DEPOT}:/depot:ro
+
+  agent-computer:
+    image: oven/bun:1.4.3-slim
+    pull_policy: missing
+    working_dir: /depot
+    command: ["sleep", "infinity"]
+    volumes:
+      - ${BANC_DEPOT:?BANC_DEPOT}:/depot:ro
+    healthcheck:
+      disable: true
+
+  dehors:
+    image: oven/bun:1.4.3-slim
+    pull_policy: missing
+    command:
+      - bun
+      - -e
+      - "Bun.serve({ port: 8080, hostname: '0.0.0.0', fetch: () => new Response('dehors') }); await new Promise(() => {});"
+    networks:
+      - default
+
+  ailleurs:
+    image: oven/bun:1.4.3-slim
+    pull_policy: missing
+    command:
+      - bun
+      - -e
+      - "Bun.serve({ port: 8080, hostname: '0.0.0.0', fetch: () => new Response('ailleurs') }); await new Promise(() => {});"
+    networks:
+      - default
+
+  temoin:
+    image: oven/bun:1.4.3-slim
+    pull_policy: missing
+    working_dir: /depot
+    command: ["sleep", "infinity"]
+    volumes:
+      - ${BANC_DEPOT:?BANC_DEPOT}:/depot:ro
+    networks:
+      - default

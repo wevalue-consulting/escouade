@@ -68,11 +68,27 @@ export function egressFor(
   return upstreamFor(botId, env);
 }
 
+/**
+ * Escouade (#550) : le mandataire de sortie du déploiement, quand l'ordinateur est sur le réseau
+ * interne de la composition (`docker-compose.yml`, réseau `ordinateurs`). C'est alors le seul chemin
+ * vers l'extérieur : il l'emporte sur `EGRESS_PROXY_*`, qu'aucune route ne joindrait depuis ce réseau.
+ * Vide ou absente : rien, comme avant.
+ */
+export function sortieFrom(
+  env: Record<string, string | undefined>,
+): Egress | null {
+  const raw = env.SORTIE_URL;
+  if (!raw?.trim()) return null;
+  return splitProxyCredentials(raw);
+}
+
 /** The configured upstream proxy for a Bot, ignoring the filter. */
 export function upstreamFor(
   botId: string,
   env: Record<string, string | undefined>,
 ): Egress | null {
+  const sortie = sortieFrom(env);
+  if (sortie) return sortie;
   const raw = env[egressVariableFor(botId)] ?? env.EGRESS_PROXY_DEFAULT;
   if (!raw?.trim()) return null;
   return splitProxyCredentials(raw);
@@ -410,6 +426,24 @@ function parseRefusedServices(
 function domainMatches(pattern: string, host: string): boolean {
   if (pattern.startsWith("*.")) return host.endsWith(pattern.slice(1));
   return host === pattern || host.endsWith(`.${pattern}`);
+}
+
+/**
+ * Escouade (#550) : un nom qu'une règle de domaine de la politique nomme, quel que soit le port. Le
+ * mandataire de sortie ne résout pour un ordinateur que ces noms (sauf sous `*`), sans savoir encore
+ * sur quel port la connexion suivra.
+ */
+export function domainNamedBy(
+  policy: EgressPolicy,
+  hostInput: string,
+): boolean {
+  const host = normalizeHost(hostInput);
+  return (
+    isIP(host) === 0 &&
+    policy.rules.some(
+      (rule) => rule.type === "domain" && domainMatches(rule.value, host),
+    )
+  );
 }
 
 function addressMatches(rule: EgressRule, address: string, port: number) {
@@ -775,11 +809,60 @@ let policyRequired = true;
 type Resolver = (host: string) => Promise<string[]>;
 const systemResolver: Resolver = async (host) =>
   (await lookup(host, { all: true })).map((entry) => entry.address);
-let resolver: Resolver = systemResolver;
+/** What a test put in place of DNS, if anything. */
+let testResolver: Resolver | null = null;
+/** Escouade (#550) : la résolution par le mandataire de sortie, quand l'ordinateur sort par lui. */
+let sortieResolver: Resolver | null = null;
+const resolver: Resolver = (host) =>
+  (testResolver ?? sortieResolver ?? systemResolver)(host);
 
 /** For tests: answer name lookups without DNS. Null puts the system resolver back. */
 export function setEgressResolver(next: Resolver | null) {
-  resolver = next ?? systemResolver;
+  testResolver = next;
+}
+
+/** Escouade (#550) : combien de temps le poste attend la réponse du mandataire à une résolution. */
+export const SORTIE_RESOLUTION_TIMEOUT_MS = 5_000;
+
+/**
+ * Escouade (#550) : demander au mandataire de sortie les adresses d'un nom.
+ *
+ * Sur le réseau interne de la composition, le DNS de Docker ne résout plus aucun nom extérieur : c'est
+ * ce qui ferme la fuite par des requêtes DNS. Or ce filtre résout un nom chaque fois qu'une règle de
+ * plage le demande, ce qui est le cas de « tout autoriser » pour un collègue IA (les plages de
+ * l'internet public, #112) : sans réponse, il refuserait tout. Il demande donc au mandataire
+ * (`GET <SORTIE_URL>/resoudre?nom=`), qui résout sur son propre réseau, et seulement un nom que
+ * l'exploitant a nommé dans `SORTIE_HOTES` (tous sous `*`) : un autre nom ne part pas en requête DNS,
+ * et il est refusé ici comme un nom qui ne se résout pas. Une réponse qui n'est pas une liste
+ * d'adresses compte de même.
+ */
+export function resolverThroughSortie(sortie: Egress): Resolver {
+  const base = /^[a-z]+:\/\//i.test(sortie.server)
+    ? sortie.server
+    : `http://${sortie.server}`;
+  return async (host) => {
+    const url = new URL("/resoudre", base);
+    url.searchParams.set("nom", host);
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(SORTIE_RESOLUTION_TIMEOUT_MS),
+      redirect: "error",
+    });
+    if (!response.ok)
+      throw new Error(`The egress proxy does not resolve ${host}.`);
+    const body = (await response.json().catch(() => null)) as {
+      adresses?: unknown;
+    } | null;
+    const addresses = body?.adresses;
+    if (
+      !Array.isArray(addresses) ||
+      addresses.length === 0 ||
+      !addresses.every(
+        (address) => typeof address === "string" && isIP(address) !== 0,
+      )
+    )
+      throw new Error(`The egress proxy gave no address for ${host}.`);
+    return addresses as string[];
+  };
 }
 
 /** Install (or with null, remove) the policy one Bot's connections are judged by. */
@@ -1142,6 +1225,23 @@ export type EgressFilterOptions = {
   port?: number;
   /** Point the shell's commands at the filter (see `egressShellEnvironment`). */
   forShell?: boolean;
+  /**
+   * Escouade (#550) : l'adresse où écoute le port sans identifiants. 127.0.0.1 sur un ordinateur ; le
+   * mandataire de sortie (`sortie.ts`) écoute sur le réseau des ordinateurs. Le port des navigateurs
+   * reste sur 127.0.0.1.
+   */
+  listenHost?: string;
+  /** Escouade (#550) : chaque refus, pour que le mandataire de sortie l'écrive à son journal. */
+  onRefusal?: (refusal: { host: string; port: number; reason: string }) => void;
+  /**
+   * Escouade (#550) : une requête qui ne s'adresse pas au proxy (son chemin ne nomme pas une adresse
+   * absolue), au lieu de la refuser. Rend vrai quand elle y a répondu. Le mandataire de sortie y sert
+   * sa santé et sa résolution des noms.
+   */
+  ownRoutes?: (
+    request: IncomingMessage,
+    response: import("node:http").ServerResponse,
+  ) => Promise<boolean>;
 };
 
 /*
@@ -1187,6 +1287,9 @@ export async function startEgressFilter(
   policyRequired = !(
     env.EGRESS_POLICY_REQUIRED === "0" || env.EGRESS_POLICY_REQUIRED === "false"
   );
+  // Escouade (#550) : derrière le mandataire de sortie, les noms se résolvent par lui.
+  const sortie = sortieFrom(env);
+  sortieResolver = sortie ? resolverThroughSortie(sortie) : null;
   if (filter) {
     return {
       port: filter.port,
@@ -1230,6 +1333,13 @@ export async function startEgressFilter(
     try {
       target = new URL(request.url ?? "");
     } catch {
+      // Escouade (#550) : sauf une route du mandataire de sortie, sur le port sans identifiants.
+      if (
+        !asks &&
+        options.ownRoutes &&
+        (await options.ownRoutes(request, response))
+      )
+        return;
       response.writeHead(400).end("A proxy request names an absolute URL.");
       return;
     }
@@ -1253,6 +1363,11 @@ export async function startEgressFilter(
     const upstream = upstreamFor(botId ?? "", env);
     const decision = await decide(botId, target.hostname, port, !upstream);
     if (!decision.allowed) {
+      options.onRefusal?.({
+        host: target.hostname,
+        port,
+        reason: decision.reason,
+      });
       response
         .writeHead(403, {
           "content-type": "text/plain",
@@ -1293,6 +1408,7 @@ export async function startEgressFilter(
     const upstream = upstreamFor(botId ?? "", env);
     const decision = await decide(botId, host, port, !upstream);
     if (!decision.allowed) {
+      options.onRefusal?.({ host, port, reason: decision.reason });
       refuse(client, decision.reason);
       return;
     }
@@ -1316,17 +1432,21 @@ export async function startEgressFilter(
     );
   };
 
-  const listen = async (server: Server, port: number): Promise<number> => {
+  const listen = async (
+    server: Server,
+    port: number,
+    host = "127.0.0.1",
+  ): Promise<number> => {
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
-      server.listen(port, "127.0.0.1", () => resolve());
+      server.listen(port, host, () => resolve());
     });
     const address = server.address();
     return typeof address === "object" && address ? address.port : 0;
   };
   const shell = listener(false);
   const browsers = listener(true);
-  const port = await listen(shell, options.port ?? 0);
+  const port = await listen(shell, options.port ?? 0, options.listenHost);
   const browserPort = await listen(browsers, 0).catch(async (error) => {
     await new Promise<void>((resolve) => shell.close(() => resolve()));
     throw error;
@@ -1342,6 +1462,7 @@ export async function stopEgressFilter(): Promise<void> {
   const running = filter;
   filter = null;
   shellProxy = null;
+  sortieResolver = null;
   policies.clear();
   if (running) {
     await Promise.all(

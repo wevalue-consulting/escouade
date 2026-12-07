@@ -52,3 +52,34 @@ describe("what the supervisor tells a computer about its browser", () => {
     expect(environment).toContain("COMPUTER_PERSON_ID=u-ada");
   });
 });
+
+describe("Escouade (#550) : le mandataire de sortie du déploiement", () => {
+  test("un ordinateur reçoit SORTIE_URL, comme les proxys de sortie, et pas la liste de l'exploitant", () => {
+    const environment = environmentFor(
+      { kind: "person", id: "u-ada" },
+      {
+        COMPUTER_TOKEN: "secret",
+        SORTIE_URL: "http://sortie:3128",
+        SORTIE_HOTES: "albert.api.etalab.gouv.fr",
+        EGRESS_PROXY_DEFAULT: "http://proxy.interne:8080",
+      },
+    );
+    expect(environment).toContain("SORTIE_URL=http://sortie:3128");
+    expect(environment).toContain(
+      "EGRESS_PROXY_DEFAULT=http://proxy.interne:8080",
+    );
+    // La liste de l'exploitant est l'affaire du mandataire : l'ordinateur n'en a pas besoin.
+    expect(environment.some((line) => line.startsWith("SORTIE_HOTES="))).toBe(
+      false,
+    );
+  });
+
+  test("vide, elle passe vide : l'ordinateur sort alors en direct, comme avant", () => {
+    expect(
+      environmentFor(
+        { kind: "person", id: "u-ada" },
+        { COMPUTER_TOKEN: "secret", SORTIE_URL: "" },
+      ),
+    ).toContain("SORTIE_URL=");
+  });
+});
