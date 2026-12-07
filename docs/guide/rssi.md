@@ -1542,7 +1542,11 @@ qui lui est propre :
   le fichier a enregistrée, suivie de la formule telle qu'écrite (`(formule : =SUM(B2:B3))`). Une
   formule sans valeur enregistrée est dite « valeur non enregistrée ». Une valeur fausse enregistrée
   par un fichier forgé est donc rendue telle quelle : c'est ce que le fichier dit, pas ce qu'il
-  vaut. Un test le vérifie (`=1+1` enregistré `5` est lu `5`).
+  vaut. Un test le vérifie (`=1+1` enregistré `5` est lu `5`). Une formule partagée d'Excel recopiée
+  dit d'abord la cellule où elle est écrite et de quelle cellule à quelle cellule ses références
+  relatives se décalent, puis le texte de cette cellule d'origine (`(formule : écrite en C2 et
+  recopiée ici, ses références relatives se décalent de C2 à C3 ; en C2 : =A2*2)`) : une ligne
+  coupée dans la formule ne la donne pas pour celle de la cellule (#647).
 - **Aucun lien n'est suivi.** Les parties d'un lien vers un autre classeur (`externalLink`) ne sont
   jamais ouvertes ; une feuille liée, une plage liée ou un lien DDE d'un `.ods` ne le sont pas non
   plus. Le texte dit combien de liens le classeur a, et que leurs valeurs sont celles qu'il a
@@ -1563,11 +1567,20 @@ qui lui est propre :
     du format) comme dans OpenDocument (un format de nombre qui n'affiche rien, quel que soit le
     signe de la valeur), qu'une cellule OpenDocument le tienne de son style, de son style parent, ou
     du style par défaut de sa ligne ou de sa colonne.
+  - **La marque suit la référence**, avant la valeur (`Secret!B1 (feuille masquée) = …`) : une
+    ligne coupée par la place la garde (#647). Le commentaire d'une cellule d'une feuille masquée
+    porte la même marque dans la liste des commentaires.
   - **Ce qui est lu sans marque.** Le lecteur ne marque que ce que le format dit masqué. Une cellule
     écrite en blanc sur blanc, un format Excel qui n'affiche qu'un texte vide (`"";"";""`), une
     cellule placée très loin des autres (`XFD1048576`), ou le contenu d'une cellule couverte par une
-    fusion, sont lus sans « (masquée) ». C'est la limite d'un document (texte blanc ou minuscule) :
-    ce qui protège, c'est l'enveloppe, pas le tri.
+    fusion, sont lus sans « (masquée) ». De même pour le format `;;;` appliqué sous condition (#647) :
+    le lecteur n'évalue aucune condition, et « (masquée) » serait faux quand elle ne tient pas. Dans
+    Excel, la mise en forme conditionnelle est de plus écrite après les cellules de la feuille, qu'il
+    faudrait lire deux fois ; dans OpenDocument, c'est le `style:map` d'un style de cellule vers un
+    autre style, ou l'extension `calcext:conditional-formats` de LibreOffice. Le commentaire d'une
+    cellule d'une ligne ou d'une colonne masquée, ou au format `;;;`, est lui aussi lu sans marque :
+    seule la feuille masquée marque ses commentaires. C'est la limite d'un document (texte blanc ou
+    minuscule) : ce qui protège, c'est l'enveloppe, pas le tri.
   - Le texte masqué par un style dans une cellule OpenDocument, lui, n'est pas lu, comme dans un
     document.
 - **La note de coupe ne contient aucun nom de feuille.** Elle est hors de l'enveloppe ; un nom de
