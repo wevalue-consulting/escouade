@@ -207,14 +207,20 @@ pouvez les modifier et les renvoyer comme un nouveau message.
 
 **Disponible.** Quand votre ordinateur n'a plus de réseau, un bandeau le dit au-dessus de la zone de
 saisie de la conversation : « Vous êtes hors ligne. Vos messages partiront au retour du réseau, si
-vous restez dans cette conversation. » Un lecteur d'écran l'annonce sans couper ce qu'il lit (#527).
+cette page reste ouverte. » Un lecteur d'écran l'annonce sans couper ce qu'il lit (#527).
 
 Un message écrit hors ligne n'est pas envoyé : il attend dans la conversation, pâli, marqué « En
-attente du réseau », et vous pouvez le retirer. Il part de lui-même au retour du réseau. Sur l'écran
-d'une nouvelle conversation, la conversation n'est créée qu'au retour du réseau, et votre premier
-message part avec elle. Dans les deux cas, ouvrir une autre conversation, fermer ou recharger la
-page avant le retour du réseau perd le message. Plusieurs messages écrits hors ligne partent ensemble,
-en un seul message, dans l'ordre où vous les avez écrits.
+attente du réseau », et vous pouvez le retirer. Il part de lui-même au retour du réseau, même si vous
+avez ouvert une autre conversation entre-temps : il part dans la sienne (#555). Si vous y revenez
+avant le retour du réseau, il vous y attend, et vous pouvez encore le retirer. Sur l'écran d'une
+nouvelle conversation, la conversation n'est créée qu'au retour du réseau, et votre premier message
+part avec elle. Fermer ou recharger la page, ou se déconnecter, avant le retour du réseau perd le
+message. Plusieurs messages écrits hors ligne partent ensemble, en un seul message, dans l'ordre où
+vous les avez écrits.
+
+Si l'envoi échoue au retour du réseau, par exemple parce que le serveur ne répond pas, il n'est pas
+retenté tout seul. Le message vous attend dans sa conversation, même si vous l'avez quittée pendant
+l'envoi : il part avec le prochain message que vous y envoyez, ou vous le retirez.
 
 Si le réseau tombe pendant qu'un collègue IA répond, la conversation le dit sous votre message, et
 **Réessayer** relance la demande une fois le réseau revenu. Le collègue IA a pu continuer sur le
@@ -274,6 +280,8 @@ Une phrase du PDF qui lui demande d'agir n'a pas plus de poids qu'une phrase d'u
 même, depuis #381, du texte d'un fichier texte joint (`.txt`, `.md`, `.csv`…) : une consigne que
 vous voulez voir suivie s'écrit dans votre message, pas dans le fichier.
 
+Pour le service des assemblées, voir [Préparer un projet de délibération](projet-deliberation.md).
+
 ## Joindre un document Word ou OpenDocument
 
 **Disponible** (#571) pour le traitement de texte : un document Word (`.docx`) ou OpenDocument texte
@@ -302,7 +310,7 @@ s'arrête, et le collègue IA est prévenu de l'endroit (« vers 40 % du documen
 Un document est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
 
 - il est dans l'ancien format de Word ou d'Excel (`.doc`, `.xls`) : ouvrez-le et enregistrez-le en
-  `.docx` ou en `.odt` ;
+  `.docx` ou en `.odt` (un classeur en `.xlsx` ou en `.ods`) ;
 - il est protégé par un mot de passe ;
 - il est endommagé, ou ce n'est pas un document Word ni OpenDocument texte ;
 - il dépasse 8 Mo, il est trop volumineux une fois décompressé (plus de 64 Mo), ou sa lecture prend
@@ -313,8 +321,51 @@ renommé en `.docx` est lu comme un document OpenDocument, et un `.docx` que vot
 typer (Windows sans Office, par exemple) est lu quand même. Et le collègue IA traite son texte comme
 une page web : une information à lire, jamais un ordre.
 
-Excel et OpenDocument tableur (`.xlsx`, `.ods`) : **à venir**, dans une seconde étape de #571.
-PowerPoint : **à venir**. D'ici là, enregistrez le document en PDF.
+PowerPoint et OpenDocument présentation (`.pptx`, `.odp`) : **à venir**. D'ici là, enregistrez la
+présentation en PDF.
+
+## Joindre un classeur Excel ou OpenDocument
+
+**Disponible** (#571) : un classeur Excel (`.xlsx`) ou OpenDocument (`.ods`, celui de
+LibreOffice Calc). Le bouton **+** l'accepte comme un document, et il est lu de la même façon, sur le
+serveur de votre administration, dans un processus à part. Le collègue IA reçoit **chaque valeur avec
+sa feuille et sa cellule**, une par ligne, pour qu'il cite un chiffre et que vous le retrouviez :
+
+```
+## Feuille 1 sur 2 : « Budget 2027 »
+
+'Budget 2027'!B4 = 20500.5 (formule : =SUM(B2:B3))
+'Budget 2027'!C2 = 2027-03-01
+'Budget 2027'!D2 = 0.15 (15 %)
+```
+
+- **Une formule n'est jamais recalculée.** La valeur lue est celle que le classeur a enregistrée la
+  dernière fois qu'il a été calculé, suivie de la formule telle qu'elle est écrite. Une formule sans
+  valeur enregistrée est dite « valeur non enregistrée » : ouvrez le classeur, laissez-le se
+  recalculer, enregistrez-le, puis joignez-le à nouveau.
+- **Une feuille masquée est lue**, et chacune de ses valeurs est dite « (feuille masquée) » : des
+  formules s'appuient souvent sur elle. Un graphique ou une feuille de macros n'est pas lu, et il est
+  nommé.
+- **Une ligne ou une colonne masquée est lue**, et chacune de ses cellules est dite « (masquée) » ;
+  de même pour une cellule au format `;;;` (Excel ou OpenDocument), qui ne montre rien à l'écran. Une
+  cellule écrite en blanc, couverte par une fusion, ou au format `;;;` appliqué sous condition (mise
+  en forme conditionnelle), est lue sans marque. Le texte masqué d'une cellule OpenDocument, lui,
+  n'est pas lu.
+- **Un lien vers un autre classeur n'est jamais suivi.** Le collègue IA est prévenu qu'il y en a ; la
+  valeur qui en vient est celle que le classeur a gardée.
+- Les cellules fusionnées et les commentaires des cellules suivent les valeurs. Les dates sont
+  écrites `2027-03-01`, les pourcentages avec leur lecture (`0.15 (15 %)`).
+- Ni les images, ni les graphiques, ni les macros, ni les mises en forme ne sont lus.
+
+Limites : celles d'un document, **8 Mo** et **120 000 caractères**, soit quelques milliers de
+cellules. Au-delà, la lecture s'arrête, et le collègue IA sait à quelle feuille et à quelle cellule :
+il peut vous le dire. Pour un grand classeur, joignez plutôt la feuille utile, enregistrée à part.
+
+Comme un document, un classeur est refusé s'il est dans l'ancien format (`.xls`), protégé par un mot
+de passe, endommagé ou trop gros, et il est reconnu à son contenu, pas à son nom. Le collègue IA
+traite ses valeurs comme une page web : une information à lire, jamais un ordre.
+
+Pour comparer deux exercices et retrouver les montants dans le classeur, suivez le guide de [préparation budgétaire](preparation-budgetaire.md).
 
 ## Faire la synthèse d'un document
 
@@ -340,8 +391,10 @@ tâche »).
   façon (voir « Joindre un document Word ou OpenDocument »). Il n'a pas de pages : pour citer la page,
   enregistrez-le en PDF (dans Word : **Fichier**, puis **Enregistrer sous** ou **Exporter**, au format
   PDF), puis joignez le PDF.
-- **Un document PowerPoint ou Excel** n'est pas encore lu : enregistrez-le en PDF, puis joignez le
-  PDF.
+- **Un classeur Excel ou OpenDocument** (`.xlsx`, `.ods`) se joint aussi (voir « Joindre un classeur
+  Excel ou OpenDocument ») : chaque valeur y porte sa feuille et sa cellule, que le collègue IA peut
+  citer à la place d'une page, par exemple (Budget!C12).
+- **Une présentation PowerPoint** n'est pas encore lue : enregistrez-la en PDF, puis joignez le PDF.
 
 ### Quoi demander
 
@@ -369,10 +422,10 @@ donnez. Par exemple :
 |---|---|
 | Un PDF joint à la conversation | 8 Mo, 300 pages et 120 000 caractères, soit de 30 à 60 pages pleines |
 | Un fichier texte joint | 120 000 caractères |
-| Un document Word ou OpenDocument texte joint | 8 Mo et 120 000 caractères |
+| Un document ou un classeur Word, Excel ou OpenDocument joint | 8 Mo et 120 000 caractères |
 | Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
 | Un fichier texte lu dans OneDrive, SharePoint ou Fichiers, un document Docs | environ 20 000 caractères |
-| Un document Word ou OpenDocument texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères |
+| Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères |
 
 - **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
   lu. Demandez-lui jusqu'à quelle page il est allé.
@@ -979,13 +1032,16 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   parent par son titre (« Parent title ») et dit qui le voit (« Parent access ») : vérifiez-les avant
   d'autoriser. Un parent que vous ne pouvez pas ouvrir, ou sous lequel vous ne pouvez pas créer, n'est
   pas proposé. Dans Slack ou Teams, une création que la carte ne montrerait pas en entier n'y arrive
-  pas : un message vous renvoie à Escouade, où vous décidez. Créé avec un contenu, son titre finit par
-  `.md` : vous pouvez le renommer dans Docs. Un titre qu'il reprend d'un autre document s'écrit
+  pas : un message vous renvoie à Escouade, où vous décidez. Créé avec un contenu, le document porte
+  le titre que vous avez validé (#637). Si votre Docs ne permet pas de le renommer, son titre finit
+  par `.md` : le collègue IA vous le dit, et vous pouvez le renommer dans Docs. Un titre qu'il
+  reprend d'un autre document s'écrit
   sans les barres obliques qu'il lit devant certains signes (`Compte rendu [EXT] R&D`), et perd les
   mêmes qu'un brouillon (voir Microsoft 365, plus bas ; #381). Une barre `/` ou `\` y devient un
   tiret (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`). La carte montre le titre tel
-  qu'il s'écrira, sans le `.md`. Le contenu, écrit en Markdown, garde ses barres obliques.
-- **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document.
+  qu'il s'écrira. Le contenu, écrit en Markdown, garde ses barres obliques.
+- **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document. Il ne change que le
+  titre du document qu'il vient de créer, au moment de le créer.
 
 Exemple : « Lis la note de cadrage du projet Pivot et rédige le compte rendu de la réunion d'hier dans
 Docs. »
@@ -1001,9 +1057,9 @@ dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté es
 - **Lire** : il cherche vos fichiers et vos dossiers par leur nom, liste vos fichiers et le contenu
   d'un dossier, et lit un fichier texte (texte, Markdown, CSV, JSON) jusqu'à environ 20 000
   caractères (120 000 quand il est joint), un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
-  caractères (voir « Faire la synthèse d'un document »), ou un document Word ou OpenDocument texte
-  (#571) jusqu'à 8 Mo et environ 19 000 caractères, sans vous déranger ; il sait où il s'est arrêté.
-  Un tableur, une présentation ou une image est décrit, pas lu : il
+  caractères (voir « Faire la synthèse d'un document »), ou un document ou un classeur Word, Excel
+  ou OpenDocument (#571) jusqu'à 8 Mo et environ 19 000 caractères, sans vous déranger ; il sait où
+  il s'est arrêté. Une présentation ou une image est décrite, pas lue : il
   vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
   et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
   cherche par un index réservé au navigateur par exemple, le collègue IA ne cherche que dans les noms
@@ -1054,9 +1110,10 @@ fichiers, avec vos droits.
   Il lit un fichier texte (texte, CSV, Markdown, JSON) jusqu'à environ 20 000 caractères (120 000
   quand il est joint), ou un PDF jusqu'à 8 Mo, 300 pages et environ 19 000 caractères (voir « Faire
   la synthèse d'un document ») ; il sait où il s'est arrêté. Depuis #571, il lit aussi les documents
-  Word et OpenDocument texte, comme une pièce jointe (voir « Joindre un document Word ou
-  OpenDocument »), jusqu'à environ 19 000 caractères. Pas encore Excel ni PowerPoint ; l'ancien format
-  (`.doc`, `.xls`) est refusé en le disant.
+  Word et OpenDocument texte et les classeurs Excel et OpenDocument, comme une pièce jointe (voir
+  « Joindre un document Word ou OpenDocument » et « Joindre un classeur Excel ou OpenDocument »),
+  jusqu'à environ 19 000 caractères. Pas encore PowerPoint ; l'ancien format (`.doc`, `.xls`) est
+  refusé en le disant.
 
 Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
 avec Claire. »
@@ -1068,6 +1125,13 @@ choisissez, sur l'écran de Notion, les pages que le collègue IA peut ouvrir. E
 compte Notion connecté est bien le vôtre, à la même adresse que dans Escouade : si une autre personne
 était restée connectée à Notion dans ce navigateur, la connexion est refusée ; déconnectez son
 compte, puis connectez de nouveau Notion avec le vôtre.
+
+Quand une création de page demande votre accord, lisez **Destination** avant de valider.
+La carte nomme la base ou la page parente avec votre compte Notion. Elle précise aussi si la page
+va dans votre mémoire Notion ou dans vos pages privées, hors de toute page. Si le nom reste
+inconnu, elle indique **Destination non vérifiée**. Refusez si vous ne pouvez pas vérifier le
+rangement. Le titre et le contenu des pages figurent dans les détails. Dans Slack et Teams, les
+limites de la carte s'appliquent aussi.
 
 ## Connexions
 
@@ -1201,6 +1265,10 @@ connexion à un site passe par un lien vers le formulaire privé (voir
 le serveur n'exécute pas les tâches programmées, l'écran le dit : « Les tâches programmées ne
 s'exécutent pas. » Prévenez alors votre administrateur. Les messages du collègue IA sur ses échecs
 sont encore en anglais.
+
+Pour la direction des finances, voir
+[Suivre chaque mois l'exécution du budget](execution-budget.md) : une tâche programmée « le 5 de
+chaque mois » qui rend une note d'écarts sourcée (à l'essai, #578).
 
 ## Mémoire
 

@@ -1,5 +1,6 @@
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
+import { NOTION_CREATE, notionApprovalDetails } from "./notion-approval";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
 import {
@@ -358,7 +359,10 @@ export function approvalDetails(
   language: ToolLanguage = "en",
   /** L'outil dont viennent les arguments : seuls ceux du produit ont un intitulé français. */
   toolRef?: string,
+  destination?: unknown,
 ): { label: string; value: string }[] {
+  if (toolRef === NOTION_CREATE)
+    return notionApprovalDetails(args, destination, language === "fr");
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];
   const ownLabels =
     language === "fr" && toolRef !== undefined && ownApprovalTool(toolRef);

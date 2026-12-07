@@ -9,7 +9,7 @@ import {
 } from "@ag-ui/client";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { ThreadBusyError } from "@openbot/toolkit/lease";
-import type { RunnerLike } from "@openbot/toolkit/run-turn";
+import { type RunnerLike, TurnStoppedError } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { Observable } from "rxjs";
@@ -25,6 +25,7 @@ import {
 } from "../src/approvals/decision-waits";
 import {
   createPersonResponseTick,
+  type LanceurDesReprises,
   lanceurDesReprises,
 } from "../src/approvals/person-response-sweep";
 import { createApprovalQuestions } from "../src/approvals/questions";
@@ -50,6 +51,7 @@ import {
   approvalRequests,
   approvalTeamRules,
   approvalTeamSettings,
+  auditEvents,
   botTasks,
   channelAgents,
   channelMemberships,
@@ -338,7 +340,12 @@ const tasks = createTaskRunner({
   queue,
   owner: `${prefix}-worker`,
   scopeFor,
-  runTask: createTaskTurn({ channels: channelStore, actorFor, runTurn }),
+  runTask: createTaskTurn({
+    channels: channelStore,
+    actorFor,
+    runTurn,
+    auditStore: createAuditStore(database),
+  }),
   retryMs: 0,
   /*
    * Escouade (#457) : une attente de la conversation occupée, assez longue pour que sa minuterie ne
@@ -360,6 +367,8 @@ const resumeTick = (
   extra: Partial<Parameters<typeof createApprovalResumeTick>[0]> = {},
 ) =>
   createApprovalResumeTick({
+    // Escouade (#645) : personne n'est écartée ici.
+    ecart: async () => null,
     approvalQueue: queue,
     approvalOwner: `${prefix}-approval`,
     approvalService,
@@ -1931,6 +1940,7 @@ const answerTick = (
     notify: async (_scope, input) => {
       toldElsewhere.push(input);
     },
+    auditStore: createAuditStore(database),
     ...extra,
   });
 
@@ -2010,6 +2020,65 @@ describe("#410 : la réponse à une question du collègue IA", () => {
     await answerTick()();
     expect(asked.length).toBe(runs);
   });
+
+  /*
+   * Escouade (#603) : le tour repris, arrêté par la personne (son Stop) ou par son délai, n'a pas
+   * échoué. La réponse est reprise, finie, sans avis d'échec, ni dans la conversation ni ailleurs, et
+   * aucune boucle ne la reprend. Avant, l'arrêt finissait en échec ordinaire : la personne lisait
+   * que sa réponse n'avait pas été prise en compte, alors que c'est elle qui avait arrêté.
+   */
+  test("#603 : un tour repris arrêté n'est ni relancé ni dit en échec, et le registre dit l'arrêt", async () => {
+    const { owner, botId, task, key, threadId } = await answeredQuestion();
+    const from = toldElsewhere.length;
+    const said = await conversation(task.channelId);
+    let tours = 0;
+    const stopped = answerTick({
+      // Un lanceur dont le tour finit arrêté : la marque de `lanceurDesReprises` n'existe qu'au
+      // typage, et ce tour-ci n'a pas d'échéance à tenir.
+      approvalContinuationRunner: (async () => {
+        tours += 1;
+        throw new TurnStoppedError("The turn was stopped.", "person");
+      }) as unknown as LanceurDesReprises,
+    });
+
+    await stopped();
+
+    expect(tours).toBe(1);
+    // Rien de dit : ni « je n'ai pas pu reprendre », ni ailleurs.
+    expect(toldElsewhere.slice(from)).toEqual([]);
+    expect((await conversation(task.channelId))?.lastMessageSourceId).toBe(
+      said?.lastMessageSourceId,
+    );
+    // Finie à son unique essai, et jamais reprise.
+    expect(await answerRow(key)).toMatchObject({
+      attempts: 1,
+      finishedAt: expect.any(Date),
+      lastError: null,
+    });
+    await stopped();
+    expect(tours).toBe(1);
+    expect((await taskStore.get(owner.id, task.id)).status).not.toBe("failed");
+    const lignes = await database
+      .select()
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.eventType, "agent.turn_stopped"),
+          eq(auditEvents.actorUserId, owner.id),
+        ),
+      );
+    expect(lignes.map((ligne) => ligne.payload)).toEqual([
+      {
+        bot: botId,
+        stoppedBy: "person",
+        work: "question_response",
+        thread: threadId,
+        ref: key,
+      },
+    ]);
+    // Une personne l'a fait : sans initiateur, comme tout geste d'une personne au registre.
+    expect(lignes[0]?.initiatorKind).toBe("person");
+  }, 30_000);
 
   test("une réponse laissée arrêtée par la boucle d'avant ne garde plus sa tâche « au travail »", async () => {
     const { owner, task, key } = await answeredQuestion();
@@ -2874,6 +2943,7 @@ describe("#512 : une tâche qui attend sa conversation occupée ne la dérange p
         },
         actorFor,
         runTurn,
+        auditStore: createAuditStore(database),
       }),
       retryMs: 0,
       busyRetry: { firstMs: 10 * 60_000, maxMs: 10 * 60_000, tries: 1 },

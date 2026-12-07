@@ -622,11 +622,18 @@ const tasks = createTaskRunner({
   queue,
   owner: `tasks-apps-${suite}-worker`,
   scopeFor,
-  runTask: createTaskTurn({ channels: channelStore, actorFor, runTurn }),
+  runTask: createTaskTurn({
+    channels: channelStore,
+    actorFor,
+    runTurn,
+    auditStore: createAuditStore(database),
+  }),
   retryMs: 0,
 });
 
 const resumeApproval = createApprovalResumeTick({
+  // Escouade (#645) : personne n'est écartée ici.
+  ecart: async () => null,
   approvalQueue: queue,
   approvalOwner: `tasks-apps-${suite}-approval`,
   approvalService,

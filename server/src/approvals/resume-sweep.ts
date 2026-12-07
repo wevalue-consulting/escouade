@@ -1,10 +1,17 @@
+import { OUTCOME_UNKNOWN } from "@openbot/shared/approval-outcomes";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import type { TurnRunner } from "@openbot/toolkit/run-turn";
+import { isThreadBusy } from "@openbot/toolkit/lease";
+import {
+  isTurnStopped,
+  type TurnRunner,
+  type TurnStoppedError,
+} from "@openbot/toolkit/run-turn";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { headlessTurnRefusal } from "../admin/controls";
 import type { RunAssertion } from "../agents/callback-token";
 import type { AgentActor } from "../agents/profile-types";
+import { inscrireLArret, routineArreteeParce } from "../agents/tour-arrete";
 import {
   type AuditStore,
   DEPLOYMENT_INITIATOR,
@@ -21,6 +28,15 @@ import {
   workItems,
 } from "../db/schema";
 import type { DeliveryScope } from "../delivery/types";
+import {
+  type Ecart,
+  type EcartDeLaPersonne,
+  type EtatDeLAction,
+  etatDeLAction,
+  repriseFermeeParce,
+  suiteArreteeParce,
+} from "../people/ecart";
+import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { ResponsibilityStore } from "../responsibilities/types";
 import { type Repeating, repeatAfterEach } from "../work/loop";
 import {
@@ -124,6 +140,13 @@ export const RESUME_GAVE_UP_GROUP_LINE =
 const RESUME_GAVE_UP_REASON =
   "The resume was stopped every time before anything was done, and is not tried again.";
 
+/**
+ * Escouade (#645) : la ligne d'un groupe qui attendait la décision d'une personne écartée. Lue par
+ * tous les membres : elle ne dit pas pourquoi, seulement que la suite ne viendra pas.
+ */
+export const RESUME_NOT_CARRIED_ON_GROUP_LINE =
+  "I could not carry on after the decision on my request.";
+
 /** Escouade (#512) : la raison d'une reprise finie à son dernier recours, sur la ligne de la file. */
 const RESUME_LAST_RESORT_REASON =
   "The resume was cut off again after its last try, and is never run again.";
@@ -188,6 +211,12 @@ const resumePayloadSchema = z.object({
  * conversation, comme toute autre.
  */
 const RUN_D_OBJECTIF = "objectifRunId";
+
+/**
+ * Escouade (#603) : combien de fois la reprise a déjà attendu une conversation occupée, écrit dans sa
+ * ligne de file à chaque attente (`release` ajoute ses champs à ceux de la ligne).
+ */
+const BUSY_RETRIES = "busyRetries";
 
 /** Escouade (#385) : retire les reprises finies, ou arrêtées, depuis `RESUME_RETENTION_MS`. */
 export function purgeSettledResumes(
@@ -259,6 +288,16 @@ export function createApprovalResumeTick(deps: {
   resumeLeaseMs?: number;
   /** Escouade (#512) : sa borne de renouvellement, {@link RESUME_RENEWAL_MAX_MS} sauf dans un test. */
   resumeRenewalMaxMs?: number;
+  /**
+   * Escouade (#603) : combien de temps une reprise attend une conversation occupée, comme le run
+   * d'un objectif. `BUSY_RETRY` sauf en test.
+   */
+  busyRetry?: BusyRetry;
+  /**
+   * Escouade (#645) : la personne de la décision est-elle écartée, lu en base avant chaque reprise
+   * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
+   */
+  ecart: EcartDeLaPersonne;
 }): () => Promise<void> {
   const {
     approvalQueue,
@@ -274,6 +313,7 @@ export function createApprovalResumeTick(deps: {
   } = deps;
   const leaseMs = deps.resumeLeaseMs ?? RESUME_LEASE_MS;
   const renewalMaxMs = deps.resumeRenewalMaxMs ?? RESUME_RENEWAL_MAX_MS;
+  const busyRetry = deps.busyRetry ?? BUSY_RETRY;
   /*
    * Escouade (#375) : la demande d'une reprise n'existe plus. Une décision met sa reprise en file
    * dans la même transaction (`approvals/store.ts`) ; la demande ne disparaît ensuite qu'avec sa
@@ -445,6 +485,91 @@ export function createApprovalResumeTick(deps: {
           sql`${responsibilityRuns.waiting}->>'approvalId' = ${approvalId}`,
         ),
       );
+  };
+
+  /*
+   * Escouade (#645) : CE QUI ATTENDAIT LA DÉCISION D'UNE PERSONNE ÉCARTÉE, CLOS SANS SUITE. Le
+   * passage d'une routine est sauté, avec sa raison : la règle des dix échecs ne le compte pas, la
+   * routine n'a pas failli. Le run d'un objectif aussi, sans être remis en file. La ligne d'un groupe
+   * qui l'attendait est close, avec une phrase qui ne dit pas pourquoi : tous les membres la lisent.
+   * Rien n'est dit à la personne : elle n'a plus accès, et les canaux de remise la refusent.
+   *
+   * La raison dit ce qu'est devenue l'action validée (`etat`, lu sur la demande) : une action faite,
+   * lue « pas faite » sur la page des tâches, serait refaite une fois l'accès rendu (revue de la
+   * PR 662).
+   */
+  const fermerCeQuiAttend = async (
+    approvalId: string,
+    ecart: Ecart,
+    etat: EtatDeLAction,
+  ) => {
+    const raison = suiteArreteeParce(ecart, etat);
+    await database
+      .update(routineRuns)
+      .set({
+        status: "skipped",
+        error: raison,
+        waiting: null,
+        finishedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(routineRuns.status, "waiting"),
+          sql`${routineRuns.waiting}->>'approvalId' = ${approvalId}`,
+        ),
+      );
+    await database
+      .update(responsibilityRuns)
+      .set({
+        status: "skipped",
+        error: raison,
+        waiting: null,
+        continuation: null,
+        finishedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(responsibilityRuns.status, "waiting"),
+          sql`${responsibilityRuns.waiting}->>'approvalId' = ${approvalId}`,
+        ),
+      );
+    await groupConversations.closeWaiting(
+      approvalId,
+      RESUME_NOT_CARRIED_ON_GROUP_LINE,
+    );
+  };
+
+  /*
+   * Escouade (#645) : LA DÉCISION D'UNE PERSONNE ÉCARTÉE N'EST PAS REPRISE. Elle a décidé, puis un
+   * administrateur ou l'annuaire a retiré son accès, ou elle n'a plus de rôle, avant que la reprise
+   * passe. Ni l'action validée ni le tour de la conversation ne partent : ils agiraient en son nom.
+   * La demande est close, avec la raison si rien n'était enregistré, puis ce qui l'attendait
+   * ({@link fermerCeQuiAttend}). Toutes ces écritures se refont sans dommage : une erreur rend la
+   * reprise, et le passage suivant les refait.
+   *
+   * Une demande consommée sans résultat (l'action a commencé, et son résultat n'a pas pu être
+   * enregistré) reçoit le résultat inconnu, comme dans `service.ts` : « pas faite » serait peut-être
+   * faux (revue de la PR 662).
+   */
+  const fermerPourLEcart = async (
+    ownerUserId: string,
+    approvalId: string,
+    ecart: Ecart,
+  ) => {
+    const request = await approvalService.store.get(ownerUserId, approvalId);
+    const etat = etatDeLAction(request);
+    if (request.status !== "completed" && request.status !== "pending") {
+      if (!request.result) {
+        const raison =
+          etat === "pas-faite" ? repriseFermeeParce(ecart) : OUTCOME_UNKNOWN;
+        await approvalService.store.saveResult(ownerUserId, approvalId, {
+          content: raison,
+          error: raison,
+        });
+      }
+      await approvalService.store.finish(ownerUserId, approvalId);
+    }
+    await fermerCeQuiAttend(approvalId, ecart, etat);
   };
 
   /*
@@ -703,6 +828,27 @@ export function createApprovalResumeTick(deps: {
             approvalId,
           }) => {
             /*
+             * Escouade (#645) : relu avant la suite, qui est un tour au nom de la personne. La
+             * reprise l'a lu avant de commencer (plus bas), mais l'action validée a pu durer, et la
+             * reprise abandonnée à son dernier essai (`abandon`) arrive ici sans passer par là.
+             * Écartée : aucun tour, rien n'est remis en file, ce qui attendait est clos, avec ce
+             * qu'est devenue l'action, lu sur la demande (son résultat y est déjà enregistré).
+             */
+            const ecartee = await deps.ecart(input.ownerUserId);
+            if (ecartee) {
+              await fermerCeQuiAttend(
+                approvalId,
+                ecartee,
+                etatDeLAction(
+                  await approvalService.store.get(
+                    input.ownerUserId,
+                    approvalId,
+                  ),
+                ),
+              );
+              return;
+            }
+            /*
              * Escouade (#512, revue de la PR 518) : le run d'objectif qui attend la demande est remis
              * en file, la marque écrite d'abord : coupée entre les deux, la reprise trouve le run qui
              * attend encore. Remis en file par une reprise coupée avant la fin de sa demande, il n'y
@@ -735,6 +881,13 @@ export function createApprovalResumeTick(deps: {
              * says what it waits on, and the new request carries it on when it is answered.
              */
             let waitingOn: { message: string; approvalId?: string } | undefined;
+            /**
+             * Escouade (#603) : le tour repris, arrêté par une personne ou par son délai. Pas un
+             * échec : levé d'ici, la boucle le retentait toutes les 10 s, jusqu'à cinq fois, et
+             * chaque essai rappelait le modèle. La décision est finie, rien n'est retenté, et le
+             * registre dit l'arrêt.
+             */
+            let arrete: TurnStoppedError | undefined;
             let outcome: { replyText: string };
             try {
               // A group turn's approval also writes the resumed reply into the shared transcript.
@@ -756,14 +909,27 @@ export function createApprovalResumeTick(deps: {
                   }),
               );
             } catch (error) {
-              if (!(error instanceof HeadlessToolSuspension)) throw error;
-              waitingOn = {
-                message: error.message,
-                ...(typeof error.waiting.approvalId === "string"
-                  ? { approvalId: error.waiting.approvalId }
-                  : {}),
-              };
-              outcome = { replyText: "" };
+              if (isTurnStopped(error)) {
+                arrete = error;
+                await inscrireLArret(deps.auditStore, {
+                  error,
+                  ownerUserId: input.ownerUserId,
+                  agentId: request.action.botId,
+                  threadId: snapshot.threadId,
+                  work: "approval_resume",
+                  ref: approvalId,
+                });
+                outcome = { replyText: "" };
+              } else {
+                if (!(error instanceof HeadlessToolSuspension)) throw error;
+                waitingOn = {
+                  message: error.message,
+                  ...(typeof error.waiting.approvalId === "string"
+                    ? { approvalId: error.waiting.approvalId }
+                    : {}),
+                };
+                outcome = { replyText: "" };
+              }
             }
             if (outcome.replyText)
               await deps.transcriptHolds?.({
@@ -831,12 +997,23 @@ export function createApprovalResumeTick(deps: {
                   );
               return;
             }
+            /*
+             * Escouade (#603) : une routine dont le tour repris a été arrêté n'a pas réussi. Arrêté
+             * par une personne : sautée, que la règle des dix échecs ne compte pas. Arrêté par son
+             * délai : en échec, compté dans la série, comme dans le lanceur des routines
+             * (`routines/runner.ts`). Comme pour tout échec d'une reprise, la règle elle-même (la
+             * première ligne, l'extinction) ne passe que par ce lanceur, au prochain passage.
+             */
             await database
               .update(routineRuns)
               .set({
-                status: "succeeded",
+                status: arrete
+                  ? arrete.stoppedBy === "deadline"
+                    ? "failed"
+                    : "skipped"
+                  : "succeeded",
                 finishedAt: new Date(),
-                error: null,
+                error: arrete ? routineArreteeParce(arrete) : null,
                 waiting: null,
               })
               .where(
@@ -878,6 +1055,25 @@ export function createApprovalResumeTick(deps: {
             });
           return "orphan";
         }
+        /*
+         * Escouade (#645) : la personne écartée, lue en base avant que rien ne parte. Rien n'est
+         * fait ni repris ({@link fermerPourLEcart}), et la reprise est finie : rien ne la retente.
+         */
+        const ecartee = await deps.ecart(input.ownerUserId);
+        if (ecartee) {
+          await fermerPourLEcart(input.ownerUserId, input.approvalId, ecartee);
+          if (
+            !(await approvalQueue.finish({
+              kind: item.kind,
+              key: item.key,
+              owner: approvalOwner,
+            }))
+          )
+            throw new Error(
+              "The approval work lease was lost before completion.",
+            );
+          return "done";
+        }
         await approvalService.resume(
           input.ownerUserId,
           input.approvalId,
@@ -896,6 +1092,41 @@ export function createApprovalResumeTick(deps: {
         return "done";
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
+        /*
+         * Escouade (#603) : UNE CONVERSATION OCCUPÉE N'EST PAS UN ESSAI. Le tour repris prend le
+         * verrou de la conversation avant que rien n'y tourne (`ThreadBusyError`) : un autre tour la
+         * tient, par exemple un tour arrêté qui finit l'outil qu'il avait en cours, et qui ne la rend
+         * qu'une fois clos (`run-turn.ts`). L'action validée a déjà sa réponse enregistrée, et un
+         * nouvel essai ne la refait pas (`approvals/service.ts`). La reprise est donc rendue sans
+         * essai compté, après une attente qui double, comme la réponse à une question
+         * (`person-response-sweep.ts`) et le run d'un objectif ; au bout de ces attentes, ses
+         * essais comptent comme avant. Avant, retentée toutes les 10 s, elle était abandonnée au
+         * cinquième essai, et la conversation pouvait ne jamais reprendre.
+         */
+        if (isThreadBusy(error)) {
+          const waited = Number(item.payload[BUSY_RETRIES] ?? 0);
+          const tries = Number.isFinite(waited) ? waited : 0;
+          if (tries < busyRetry.tries) {
+            if (
+              !(await approvalQueue.release({
+                kind: item.kind,
+                key: item.key,
+                owner: approvalOwner,
+                delayMs: Math.min(
+                  busyRetry.firstMs * 2 ** tries,
+                  busyRetry.maxMs,
+                ),
+                reason,
+                uncounted: true,
+                payload: { [BUSY_RETRIES]: tries + 1 },
+              }))
+            )
+              throw new Error(
+                "The approval work lease was lost before it could wait.",
+              );
+            return "done";
+          }
+        }
         // The queue will not hand this item out again, so the conversation hears now or never.
         if (abandon && item.attempts >= DEFAULT_MAX_ATTEMPTS) {
           try {

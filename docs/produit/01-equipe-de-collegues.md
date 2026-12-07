@@ -8,7 +8,7 @@ selon les arbitrages de Félix ([#68](https://github.com/wevalue-consulting/esco
 les deux revues Elephant-Goldfish, puis selon le
 [retour de Félix sur la PR 72](https://github.com/wevalue-consulting/escouade/pull/72#issuecomment-7416645732).
 
-Spec 16 (7 décembre 2026, décision de Yacine à confirmer par Félix) : le marqueur de chef d'équipe
+Spec 16 (7 décembre 2026, décision de Yacine confirmée par Félix le même jour) : le marqueur de chef d'équipe
 est retiré, et la consultation est autorisée par le seul droit `bot`. Ce que cette spec dit du
 marqueur, de l'équipe d'un chef d'équipe, de la section `team_lead`, du refus « seul un chef
 d'équipe consulte », de l'avertissement de #151 et du texte de « Demander à » ne vaut plus. Voir la

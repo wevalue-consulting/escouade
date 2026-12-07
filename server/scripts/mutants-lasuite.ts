@@ -216,8 +216,8 @@ const MUTANTS: Mutant[] = [
   {
     name: "une carte sans réponse permanente ne montre plus ce qui sera créé",
     file: CARD,
-    from: "{...(!offersStandingRule(request.action)",
-    to: "{...(false",
+    from: "{...(!offersStandingRule(request.action) ||",
+    to: "{...(false ||",
     suite: CARD_SUITE,
     workspace: "app",
   },
@@ -559,6 +559,43 @@ const MUTANTS: Mutant[] = [
     from: "      } catch (error) {\n        await recordCallFailed(error);",
     to: "      } catch (error) {\n        void error;",
     suite: INTEGRATION,
+  },
+  // Escouade (#637) : le document créé avec son contenu porte le titre de la carte, sans `.md`.
+  {
+    name: "le document créé avec son contenu n'est plus renommé : son titre garde .md",
+    file: DOCS,
+    from: "    if (withFile && created.title !== title && id !== parentId) {",
+    to: "    if (false) {",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "un renommage refusé fait passer pour un échec la création qui a eu lieu",
+    file: DOCS,
+    from: "      else note = renamed.note;",
+    to: "      else return failure(renamed.note);",
+    suite: TRANSPORT_SUITE,
+  },
+  // Revue de la PR 644 : jamais le parent ; une note juste ; le Stop ne coupe pas le renommage.
+  {
+    name: "le parent est renommé quand Docs rend son identifiant pour le document créé",
+    file: DOCS,
+    from: " && id !== parentId) {",
+    to: ") {",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "un 5xx au renommage se dit refus, alors que le renommage a pu avoir lieu",
+    file: DOCS,
+    from: "status === undefined || status >= 500",
+    to: "status === undefined",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "un Stop tombé pendant la création coupe le renommage",
+    file: DOCS,
+    from: "    { body: { title }, write: true },",
+    to: "    { body: { title } },",
+    suite: "tests/arret-des-connecteurs.test.ts",
   },
 ];
 

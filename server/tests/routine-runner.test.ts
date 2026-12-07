@@ -1,12 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import type { TurnRunner } from "@openbot/toolkit/run-turn";
+import {
+  type TurnRunner,
+  TurnStoppedError,
+  TurnTimedOutError,
+} from "@openbot/toolkit/run-turn";
 import type { AgentActor } from "../src/agents/profile-types";
+import { type AuditEventInput, DEPLOYMENT_INITIATOR } from "../src/audit";
 import type {
   AgentChannel,
   ChannelActivity,
   ChannelStore,
 } from "../src/channels/routes";
 import { TourRefuseParLeBudget } from "../src/consommation/budget";
+import type { Ecart } from "../src/people/ecart";
 import { createRoutineRunner } from "../src/routines/runner";
 import type {
   RoutineRunContext,
@@ -59,6 +65,8 @@ type Recorded = {
   turns: Parameters<TurnRunner>[0][];
   /** Each busy signal, with how many run rows had been closed when it was sent. */
   busy: { threadId: string; busy: boolean; finishedBefore: number }[];
+  /** Escouade (#603) : les lignes du registre. */
+  audit: AuditEventInput[];
 };
 
 function unreachable(method: string): never {
@@ -72,6 +80,12 @@ function harness(options: {
   runTurn?: TurnRunner;
   recordActivity?: () => Promise<void>;
   signalBusy?: () => Promise<void>;
+  /** Escouade (#645) : la réponse de la vérification de la personne. Aucune, par défaut. */
+  ecart?: Ecart | null;
+  /** Escouade (#645) : la vérification lève cette erreur (une panne de la base). */
+  ecartLeve?: Error;
+  /** Escouade (#645) : qui la vérification a lu, dans l'ordre. */
+  ecartsLus?: string[];
 }) {
   const recorded: Recorded = {
     finished: [],
@@ -79,6 +93,7 @@ function harness(options: {
     enabled: [],
     turns: [],
     busy: [],
+    audit: [],
   };
 
   const routineStore: RoutineStore = {
@@ -161,7 +176,21 @@ function harness(options: {
 
   return {
     recorded,
-    runner: createRoutineRunner({ routineStore, channelStore, runTurn }),
+    runner: createRoutineRunner({
+      routineStore,
+      channelStore,
+      runTurn,
+      auditStore: {
+        async insert(event) {
+          recorded.audit.push(event);
+        },
+      },
+      async ecart(userId) {
+        options.ecartsLus?.push(userId);
+        if (options.ecartLeve) throw options.ecartLeve;
+        return options.ecart ?? null;
+      },
+    }),
   };
 }
 
@@ -287,6 +316,125 @@ describe("createRoutineRunner", () => {
     expect(recorded.activity).toEqual([]);
   });
 
+  /*
+   * Escouade (#603) : arrêtée par une personne, une routine n'a pas échoué. Sautée, sans rien dire
+   * dans la conversation, et la règle de fatigue ne la compte pas : `failures: 10` l'éteindrait si
+   * elle était comptée. Le registre dit l'arrêt.
+   */
+  test("skips a firing whose turn a person stopped, says nothing and records the stop", async () => {
+    const { runner, recorded } = harness({
+      runTurn: async () => {
+        throw new TurnStoppedError("The turn was stopped.", "person");
+      },
+      failures: 10,
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(recorded.finished).toEqual([
+      {
+        runId: RUN_ID,
+        status: "skipped",
+        error: "The turn was stopped, so the routine did not finish.",
+      },
+    ]);
+    expect(recorded.enabled).toEqual([]);
+    expect(recorded.activity).toEqual([]);
+    expect(recorded.audit).toEqual([
+      {
+        eventType: "agent.turn_stopped",
+        targetType: "agent",
+        targetId: CONTEXT.agentId,
+        actorUserId: CONTEXT.ownerUserId,
+        payload: {
+          bot: CONTEXT.agentId,
+          stoppedBy: "person",
+          work: "routine",
+          thread: CHANNEL.threadId,
+          ref: RUN_ID,
+        },
+      },
+    ]);
+  });
+
+  /*
+   * Escouade (#603, revue de la PR 616) : arrêtée par son délai, une routine a échoué pour la règle
+   * de fatigue, comme avant #603. Le tour a tourné tout son délai, et le refera à chaque passage :
+   * sans la règle, une routine qui dépasse toujours son délai tournait sans fin, sans que personne
+   * en soit averti. Rien n'est relancé, et le registre dit l'arrêt.
+   */
+  test("counts a firing whose turn reached its time limit as a failure, said on the first one", async () => {
+    let turns = 0;
+    const { runner, recorded } = harness({
+      runTurn: async () => {
+        turns += 1;
+        throw new TurnTimedOutError(
+          "The routine's turn was stopped after 600s.",
+        );
+      },
+      failures: 1,
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(turns).toBe(1);
+    expect(recorded.finished).toEqual([
+      {
+        runId: RUN_ID,
+        status: "failed",
+        error:
+          "The turn reached its time limit and was stopped, so the routine did not finish.",
+      },
+    ]);
+    expect(recorded.activity.map((line) => line.activity.text)).toEqual([
+      "This routine failed: The turn reached its time limit and was stopped, so the routine did not finish.",
+    ]);
+    expect(recorded.enabled).toEqual([]);
+    expect(recorded.audit).toHaveLength(1);
+    expect(recorded.audit[0]).toMatchObject({
+      eventType: "agent.turn_stopped",
+      initiator: DEPLOYMENT_INITIATOR,
+      payload: { stoppedBy: "deadline", work: "routine", ref: RUN_ID },
+    });
+  });
+
+  test("switches the routine off when its tenth failure in a row is its time limit", async () => {
+    const { runner, recorded } = harness({
+      runTurn: async () => {
+        throw new TurnTimedOutError(
+          "The routine's turn was stopped after 600s.",
+        );
+      },
+      failures: 10,
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(recorded.finished).toEqual([
+      {
+        runId: RUN_ID,
+        status: "failed",
+        error:
+          "The turn reached its time limit and was stopped, so the routine did not finish.",
+      },
+    ]);
+    expect(recorded.enabled).toEqual([
+      {
+        ownerUserId: CONTEXT.ownerUserId,
+        id: CONTEXT.routineId,
+        enabled: false,
+      },
+    ]);
+    expect(recorded.activity.map((line) => line.activity.text)).toEqual([
+      "This routine has failed ten times in a row, so I have switched it off. Ask me to turn it back on when whatever it needs is working.",
+    ]);
+    expect(recorded.audit).toHaveLength(1);
+    expect(recorded.audit[0]).toMatchObject({
+      eventType: "agent.turn_stopped",
+      payload: { stoppedBy: "deadline", work: "routine", ref: RUN_ID },
+    });
+  });
+
   test("skips a firing whose channel is gone without running a turn", async () => {
     const { runner, recorded } = harness({ channel: null });
 
@@ -310,6 +458,7 @@ describe("createRoutineRunner", () => {
       enabled: [],
       turns: [],
       busy: [],
+      audit: [],
     });
   });
 
@@ -428,6 +577,89 @@ describe("createRoutineRunner", () => {
 
     await runner.run(RUN_ID);
 
+    expect(recorded.turns).toHaveLength(1);
+    expect(recorded.finished).toEqual([{ runId: RUN_ID, status: "succeeded" }]);
+  });
+
+  /*
+   * Escouade (#645) : une personne écartée n'a plus de passage. Sauté, avec sa raison, avant tout
+   * le reste : ni tour, ni conversation lue, ni signal, ni ligne dans la conversation, et la règle
+   * des dix échecs ne le lit pas (`consecutiveFailures` vérifie qu'il n'est lu qu'après un échec).
+   */
+  test("#645 : skips the firing of an owner whose access was removed, before anything else", async () => {
+    const ecartsLus: string[] = [];
+    const { runner, recorded } = harness({
+      ecart: "person_removed",
+      ecartsLus,
+      // Ni la conversation ni la pause ne sont lues : la raison est celle du retrait.
+      channel: null,
+      context: { ...CONTEXT, enabled: false },
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(ecartsLus).toEqual([CONTEXT.ownerUserId]);
+    expect(recorded).toEqual({
+      finished: [
+        {
+          runId: RUN_ID,
+          status: "skipped",
+          error: "Its owner's access was removed, so the routine did not run.",
+        },
+      ],
+      activity: [],
+      enabled: [],
+      turns: [],
+      busy: [],
+      audit: [],
+    });
+  });
+
+  test("#645 : skips the firing of an owner who has no role any more", async () => {
+    const { runner, recorded } = harness({ ecart: "no_role" });
+
+    await runner.run(RUN_ID);
+
+    expect(recorded.turns).toEqual([]);
+    expect(recorded.activity).toEqual([]);
+    expect(recorded.finished).toEqual([
+      {
+        runId: RUN_ID,
+        status: "skipped",
+        error:
+          "Its owner has no role on this deployment any more, so the routine did not run.",
+      },
+    ]);
+  });
+
+  // Revue de la PR 662 : une panne n'est pas une réponse, et ne laisse rien partir non plus.
+  test("#645 : skips the firing when the owner cannot be checked, without a turn or a failure", async () => {
+    const { runner, recorded } = harness({
+      ecartLeve: new Error("the database is down"),
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(recorded.turns).toEqual([]);
+    expect(recorded.activity).toEqual([]);
+    expect(recorded.busy).toEqual([]);
+    expect(recorded.finished).toEqual([
+      {
+        runId: RUN_ID,
+        status: "skipped",
+        error:
+          "Its owner's access could not be checked, so the routine did not run.",
+      },
+    ]);
+  });
+
+  test("#645 : an owner who is not removed is asked about once, and the firing runs", async () => {
+    const ecartsLus: string[] = [];
+    const { runner, recorded } = harness({ ecartsLus });
+
+    await runner.run(RUN_ID);
+
+    expect(ecartsLus).toEqual([CONTEXT.ownerUserId]);
     expect(recorded.turns).toHaveLength(1);
     expect(recorded.finished).toEqual([{ runId: RUN_ID, status: "succeeded" }]);
   });

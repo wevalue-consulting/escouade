@@ -20,8 +20,11 @@ export type GuidanceBacktestRow = {
   /** What the reviewer, with the guidance, would have done. `unreviewed` is no usable answer. */
   would: "proceed" | "ask" | "hand_off" | "unreviewed";
   outcome: "agree" | "let_through_denied" | "asked_allowed" | "unreviewed";
-  /** The reviewer's own reason. */
-  reason: string;
+  /**
+   * The reviewer's own reason, on the admin's own requests only: the server leaves it out of anybody
+   * else's, which the reviewer may quote (#621).
+   */
+  reason?: string;
   /** Whether the conversation had words from a person for the reviewer to read. */
   hadRequest: boolean;
 };

@@ -1808,6 +1808,8 @@ describe("headless turns obey the same switches", () => {
       release: async () => undefined,
     } as unknown as WorkQueue;
     const tick = createApprovalResumeTick({
+      // Escouade (#645) : personne n'est écartée ici.
+      ecart: async () => null,
       approvalQueue,
       approvalOwner: `ent-approval-owner-${suite}`,
       approvalService: createApprovalService(createApprovalStore(database)),
@@ -2403,6 +2405,7 @@ describe("SCIM 2.0 through Better Auth", () => {
           trustedOrigins: [],
           initialAdminEmails: [],
           allowedEmailDomains: [],
+          allowedEmails: [],
           google: { clientId: "id", clientSecret: "secret" },
         },
         keyEncryptionKey: Buffer.alloc(32, 7).toString("base64"),

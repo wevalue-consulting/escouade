@@ -22,6 +22,12 @@ describe("plainFailure", () => {
     expect(plainFailure("The routine's turn was stopped after 300s.")).toBe(
       "the run took longer than 5 minutes",
     );
+    // Escouade (#603) : le filet du délai, quand l'outil en cours tarde à finir.
+    expect(
+      plainFailure(
+        "The routine's turn did not finish within 300s and could not be stopped.",
+      ),
+    ).toBe("the run took longer than 5 minutes");
     expect(plainFailure("The turn finished without saying anything.")).toBe(
       "the run ended without a reply",
     );

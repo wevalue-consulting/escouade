@@ -9,7 +9,7 @@ session de pilotage de Félix (PR #173). Les questions 1, 2, 5 et 6 sont tranch�
 2026 par Félix et Yacine, la question 1 sur une proposition de Yacine ; la question 4, par le
 pilotage le même jour ; la question 3 reste une proposition, pour l'issue 5, qui vient plus tard.
 
-Spec 16 (7 décembre 2026, décision de Yacine à confirmer par Félix) : l'image de l'équipe ne met
+Spec 16 (7 décembre 2026, décision de Yacine confirmée par Félix le même jour) : l'image de l'équipe ne met
 plus de chef d'équipe en tête, et n'a plus de pastille. Voir la
 [spec 16](16-sans-chef-d-equipe-marque.md).
 

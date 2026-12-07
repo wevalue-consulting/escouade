@@ -42,7 +42,7 @@ type IdentityAdapter = {
 function fixture(
   options: {
     converse?: ConverseResult;
-    bound?: boolean;
+    bound?: false | DeliveryBinding;
     identity?: IdentityAdapter;
     /** Makes every Reachability lookup throw, as a store that is down would. */
     challengeError?: Error;
@@ -58,6 +58,7 @@ function fixture(
       scope: string;
       args: Record<string, unknown>;
       target?: unknown;
+      notionDestination?: unknown;
       effect?: string;
       actionDigest?: string;
     };
@@ -70,6 +71,7 @@ function fixture(
     servedLike?: unknown[];
   } = {},
 ) {
+  const binding = options.bound || bound;
   const calls: unknown[] = [];
   const lookups: unknown[] = [];
   const decisions: unknown[] = [];
@@ -100,7 +102,7 @@ function fixture(
         return (
           options.converse ?? {
             kind: "replied",
-            binding: bound,
+            binding,
             inboxId: "in1",
             replyText: "Hello from your Bot.",
             extras: { approvals: [], questions: [] },
@@ -143,10 +145,10 @@ function fixture(
       },
       findBinding: async (transport, realm, identity) =>
         options.bound !== false &&
-        transport === "slack" &&
-        realm === "T1" &&
-        identity === "U1"
-          ? bound
+        transport === binding.transport &&
+        realm === binding.realm &&
+        identity === binding.identity
+          ? binding
           : null,
       botIdentity: async (agentId) => ({ agentId, name: "Research Bot" }),
     },
@@ -1158,6 +1160,61 @@ test("Escouade : un partage privé que la carte d'Escouade couperait ou masquera
       "The private share check opened no request.",
     );
 });
+test.each(["slack", "teams"] as const)(
+  "la carte de %s affiche la destination Notion avant la validation",
+  async (transport) => {
+    const binding = { ...bound, transport };
+    const f = fixture({
+      bound: binding,
+      action: {
+        toolRef: "notion/notion-create-pages",
+        scope: "notion",
+        args: {
+          parent: { database_id: "7b57622a-4a40-44d2-8d26-a537e6db1500" },
+          pages: [
+            {
+              properties: { title: "Compte rendu" },
+              content: "Texte à relire",
+            },
+          ],
+        },
+        notionDestination: { kind: "database", title: "Notes de séance" },
+      },
+      converse: {
+        kind: "waiting",
+        binding,
+        inboxId: "in1",
+        replyText: "",
+        extras: { approvals: [APPROVAL], questions: [] },
+      },
+    });
+    const conversation =
+      transport === "teams"
+        ? { id: "discussion", kind: "personal" }
+        : { id: "D0123456789", kind: "im" };
+    const response = await run(f, {
+      context: [
+        sender(
+          `${transport}:${binding.realm}:${binding.identity}`,
+          conversation,
+        ),
+      ],
+      messages: [
+        { id: "m1", role: "user", content: "Crée la page du compte rendu." },
+      ],
+    });
+    expect(response.status).toBe(200);
+    const card = response.events.find(
+      (event) => event.type === "CUSTOM" && event.name === "on_interrupt",
+    )?.value.__copilotkit_interrupt_value__;
+    expect(card?.action).toBe("confirm_write");
+    expect(card.args.fields[0]).toEqual({
+      label: "Destination",
+      value: "Dans la base « Notes de séance »",
+    });
+  },
+);
+
 /*
  * FOUND IN THE 1.0 RC1 MAC PASS: a click waiting in Slack read "Research Bot: computer_click" over
  * "ref" and "snapshotId" fields, and denying it said "will not run computer_click". Both are said in

@@ -96,7 +96,11 @@ export function plainFailure(error: string | null | undefined): string {
   if (error === NEVER_STARTED) return NEVER_STARTED;
   if (LOCK_REFUSAL.test(error))
     return "the conversation was busy with another reply";
-  const stopped = /stopped after (\d+)s/.exec(error);
+  /*
+   * Escouade (#603) : le délai, et son filet. Un délai tombé pendant un outil du tour attend la fin
+   * de l'outil ; si elle tarde au-delà de la marge, le filet le dit (« did not finish within »).
+   */
+  const stopped = /(?:stopped after|did not finish within) (\d+)s/.exec(error);
   if (stopped) {
     const minutes = Math.max(1, Math.round(Number(stopped[1]) / 60));
     return `the run took longer than ${minutes} minute${minutes === 1 ? "" : "s"}`;

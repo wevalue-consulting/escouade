@@ -347,12 +347,23 @@ describe("les documents Word et OpenDocument", () => {
     ).toBe("office");
   });
 
-  test("ni l'ancien format, ni un tableur, ni une archive ne le sont", () => {
+  test("les classeurs Excel et OpenDocument le sont aussi (#571, tableur)", () => {
+    expect(
+      classifyAttachment(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      ),
+    ).toBe("office");
+    expect(
+      classifyAttachment("application/vnd.oasis.opendocument.spreadsheet"),
+    ).toBe("office");
+  });
+
+  test("ni l'ancien format, ni une présentation, ni une archive ne le sont", () => {
     for (const other of [
       "application/msword",
       "application/vnd.ms-excel",
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "application/vnd.oasis.opendocument.spreadsheet",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "application/vnd.oasis.opendocument.presentation",
       "application/zip",
     ])
       expect(classifyAttachment(other)).toBe("unsupported");

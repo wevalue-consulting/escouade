@@ -35,6 +35,7 @@ const request = (
   toolRef: string,
   args: Record<string, unknown>,
   policy: Record<string, unknown>,
+  notionDestination?: unknown,
 ) => ({
   id,
   status: "pending",
@@ -51,6 +52,7 @@ const request = (
     actionDigest: `digest-${id}`,
     args,
     target: null,
+    notionDestination,
     policy,
   },
 });
@@ -89,6 +91,20 @@ function serving() {
               source: "task",
               reason: "Tasks started from a check-in ask before every change.",
             },
+          ),
+          request(
+            "notion",
+            "notion/notion-create-pages",
+            {
+              pages: [
+                {
+                  properties: { title: "Note de service" },
+                  content: "Ordre du jour",
+                },
+              ],
+            },
+            { behaviour: "ask", source: "personal_rule" },
+            { kind: "database", title: "Synthèses" },
           ),
           request(
             "file",
@@ -153,4 +169,15 @@ test("a card with no standing answer shows what it would create; an ordinary car
   // Une carte ordinaire ne change pas : pas de détail dans la conversation.
   const file = within(view.getByRole("region", { name: "file" }));
   expect(file.queryByLabelText("What it would send")).toBeNull();
+});
+
+test("la carte Notion ouverte dit le rangement et le contenu avant l'accord", async () => {
+  serving();
+  const view = draw(
+    <InlineApproval toolCallId="notion-call" fallback={null} />,
+  );
+  const details = within(await view.findByLabelText("What it would send"));
+  expect(details.getByText("In database “Synthèses”")).toBeTruthy();
+  expect(details.getByText("Note de service")).toBeTruthy();
+  expect(details.getByText("Ordre du jour")).toBeTruthy();
 });

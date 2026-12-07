@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { z } from "zod";
+import type { NotionDestination } from "@openbot/shared/notion-approval";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
 import {
   failedRequest,
@@ -160,6 +161,8 @@ export {
 };
 
 export type ApprovalCandidate = {
+  /** #569 : le nom lu pour la carte reste hors de la cible envoyée au registre et au relecteur. */
+  notionDestination?: NotionDestination;
   actorId: string;
   botId: string;
   toolRef: string;
@@ -201,10 +204,19 @@ export type ApprovalCandidate = {
    * registre, lu par les administrateurs, ne garde alors de la décision de la porte aucune phrase
    * libre, ni celle du relecteur automatique, ni une raison bâtie sur les arguments : la ligne
    * `approval.evaluated` ne garde que la décision et ses champs codés (`outcomeAuRegistre` dans
-   * ./service.ts). La carte de la personne, elle, garde la raison entière. Hors de l'empreinte : ce
-   * n'est pas ce que la personne valide.
+   * ./raison-au-registre.ts), que le relecteur ait parlé ou non ; toute autre action relue, depuis
+   * #620, seulement quand il a parlé. La carte de la personne, elle, garde la raison entière. Hors
+   * de l'empreinte : ce n'est pas ce que la personne valide.
    */
   contenuPourAutrui?: true;
+  /**
+   * Escouade (#587) : le contraire, sans aucun doute : un relais vers un collègue IA privé de la même
+   * personne (`botOfTheSamePerson`, la règle de #560). La ligne `approval.evaluated` garde la raison
+   * du relecteur, seule action relue à la garder depuis #620, et porte la marque `ownerOnly`. Sans
+   * elle, le lecteur du registre ne distingue pas cette ligne d'une ligne écrite avant #586, et en
+   * retire la raison (../audit-partage-prive.ts). Hors de l'empreinte, comme `contenuPourAutrui`.
+   */
+  ownerOnly?: true;
 };
 export type ApprovalAction = ApprovalCandidate & {
   runId: string;
@@ -447,6 +459,12 @@ export type ApprovalPolicyStore = {
      * the one action they are (approvals/rule-backtest.ts).
      */
     call?: { runId: string; toolCallId: string };
+    /**
+     * Escouade (#587) : la raison reste parce que le texte ne quitte pas la personne
+     * (`ApprovalCandidate.ownerOnly`). La ligne porte alors la marque `ownerOnly`, que lit le
+     * lecteur du registre.
+     */
+    ownerOnly?: true;
   }): Promise<void>;
 };
 export type ApprovalPermit = {
@@ -739,6 +757,9 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
         scope: candidate.scope,
         args: candidate.args,
         target: candidate.target,
+        ...(candidate.notionDestination
+          ? { notionDestination: candidate.notionDestination }
+          : {}),
         // Only where there is one, so a request opened before accounts were named keeps its digest.
         ...(candidate.account ? { account: candidate.account } : {}),
       }),

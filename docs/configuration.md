@@ -259,6 +259,7 @@ sont décrits dans le [guide de l'administrateur](guide/administrateurs.md).
 | `TRUSTED_ORIGINS` | Origines de l'application acceptées par l'API, séparées par des virgules, plus chaque hôte du document de découverte d'un fournisseur OIDC enregistré. |
 | `INITIAL_ADMIN_EMAILS` | Administrateurs initiaux, séparés par des virgules. **Obligatoire** avec tout fournisseur. |
 | `SIGNIN_ALLOWED_EMAIL_DOMAINS` | Domaines de messagerie admis à la connexion. Correspondance exacte, sans joker : `interieur.gouv.fr` n'admet pas `sg.interieur.gouv.fr`. |
+| `SIGNIN_ALLOWED_EMAILS` | Adresses admises à la connexion, séparées par des virgules, en plus des domaines (#633) : pour une instance qui n'ouvre qu'à un service. Correspondance exacte. Vide : pas de liste. Refusée au démarrage avec une entrée qui n'est pas une adresse, une adresse hors des domaines admis, un administrateur de `INITIAL_ADMIN_EMAILS` absent de la liste, un locataire Microsoft `common`, `organizations` ou `consumers`, `OPENBOT_ORGANIZATION_AUTH_URL`, ou aucun fournisseur d'identité. Retirer une adresse ne ferme pas une session ouverte : voir le [guide de l'administrateur](guide/administrateurs.md#réserver-linstance-à-des-adresses--signin_allowed_emails). |
 | `OPENBOT_PUBLIC_URL` | Adresse publique de l'API. Par défaut `BETTER_AUTH_URL`. |
 | `OPENBOT_APP_URL` | Adresse de l'application. Par défaut la première de `TRUSTED_ORIGINS`. |
 
@@ -528,7 +529,7 @@ L'exploitant de l'instance Docs (v6.1.1 testée) pose dans l'environnement du ba
 | `OIDC_RS_CLIENT_ID`, `OIDC_RS_CLIENT_SECRET` | Le client avec lequel Docs interroge l'introspection (celui de Docs suffit). |
 | `OIDC_RS_AUDIENCE_CLAIM` | `client_id` avec Keycloak : le client à qui le jeton a été délivré. |
 | `OIDC_RS_ALLOWED_AUDIENCES` | L'identifiant du client d'Escouade. Un jeton délivré à un autre client est refusé. |
-| `EXTERNAL_API` | Les actions ouvertes à l'API externe. Celles par défaut, plus `formatted_content` pour la lecture. Un dictionnaire **Python**, pas du JSON (`True`, pas `true`) : `{"documents": {"enabled": True, "actions": ["list", "retrieve", "create", "children", "formatted_content"]}, "document_access": {"enabled": False, "actions": []}, "document_invitation": {"enabled": False, "actions": []}, "users": {"enabled": True, "actions": ["get_me"]}}`. Gardez `users` et `get_me` : Escouade lit `users/me/` au retour du consentement pour vérifier que le compte rendu est celui de la personne ; sans elle, chaque connexion est refusée. |
+| `EXTERNAL_API` | Les actions ouvertes à l'API externe. Celles par défaut, plus `formatted_content` pour la lecture et `partial_update` pour le titre d'un document créé avec son contenu (#637). Un dictionnaire **Python**, pas du JSON (`True`, pas `true`) : `{"documents": {"enabled": True, "actions": ["list", "retrieve", "create", "children", "formatted_content", "partial_update"]}, "document_access": {"enabled": False, "actions": []}, "document_invitation": {"enabled": False, "actions": []}, "users": {"enabled": True, "actions": ["get_me"]}}`. Gardez `users` et `get_me` : Escouade lit `users/me/` au retour du consentement pour vérifier que le compte rendu est celui de la personne ; sans elle, chaque connexion est refusée. `partial_update` (un `PATCH` sur un document) permet à tout client admis de changer le titre et l'extrait (`excerpt`) d'un document que la personne peut modifier ; elle ne change ni son contenu, ni ses accès, ni son lien. Escouade ne s'en sert que pour le titre du document qu'elle vient de créer, dans le même appel. Sans elle, ce document garde `.md` à la fin de son titre. |
 | `CONVERSION_UPLOAD_ENABLED` | `true`, pour créer un document avec son contenu (Docs convertit le Markdown). Sans elle, seule la création d'un document vide passe. |
 
 Laisser `document_access` et `document_invitation` fermés : Escouade n'en a pas besoin, et ils
@@ -540,9 +541,13 @@ Deux comportements de Docs à connaître :
   Docs ne crée pas de compte depuis l'API externe. Sinon, Docs répond 401, et la connexion de Docs
   est refusée dès le retour du consentement : Escouade n'a pas pu lire le compte (`users/me/`) pour
   le comparer à la personne (`mcp.account_refused`, `account_unknown`).
-- **Le titre d'un document créé avec son contenu finit par `.md`** : Docs nomme un document importé
-  d'après le fichier envoyé, extension comprise, et n'accepte que `.md` ou `.docx`. La personne peut
-  renommer le document dans Docs.
+- **Un document créé avec son contenu est renommé aussitôt** : Docs nomme un document importé
+  d'après le fichier envoyé, extension comprise, n'accepte que `.md` ou `.docx`, et ne laisse pas
+  choisir un autre titre dans le même appel. Escouade renomme donc le document qu'elle vient de
+  créer (`PATCH /external_api/v1.0/documents/<id>/`, l'action `partial_update`) au titre que la
+  personne a validé. Sans `partial_update` dans `EXTERNAL_API`, Docs refuse ce renommage : le
+  document reste créé, son titre finit par `.md`, le collègue IA le dit, et la personne peut le
+  renommer dans Docs (#637).
 
 ### Flux sortants
 

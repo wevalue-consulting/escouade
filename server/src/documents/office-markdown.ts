@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Escouade (#571) : le texte d'un document Word (`.docx`) ou OpenDocument (`.odt`), en Markdown.
+ * Escouade (#571) : le texte d'un document Word (`.docx`) ou OpenDocument (`.odt`), en Markdown, et
+ * les valeurs d'un classeur Excel (`.xlsx`) ou OpenDocument (`.ods`), chacune avec sa feuille et sa
+ * cellule (voir « Les classeurs », plus bas).
  *
  * Ne tourne que dans le processus enfant (`office-text-child.ts`), sur des octets venus de
  * l'extérieur ; les tests l'appellent directement. Rien ici ne touche au réseau ni au disque : une
@@ -38,7 +40,7 @@ import {
   ZipRefusal,
 } from "./zip-archive";
 
-export type OfficeFormat = "docx" | "odt";
+export type OfficeFormat = "docx" | "odt" | "xlsx" | "ods";
 
 export type OfficeLimits = ZipLimits & {
   /** Caractères rendus au plus, commentaires, modifications et notes compris. */
@@ -47,7 +49,7 @@ export type OfficeLimits = ZipLimits & {
 
 /** Ce que le lecteur refuse, de lui-même. */
 export type OfficeChildRefusal =
-  /** Ni un document Word ni un document OpenDocument texte. */
+  /** Ni un document Word, ni un classeur Excel, ni un document ou un classeur OpenDocument. */
   | "not-office"
   /**
    * Un fichier composite d'OLE : l'ancien format binaire de Word ou d'Excel (`.doc`, `.xls`), ou un
@@ -68,9 +70,10 @@ export type OfficeReading =
       /**
        * `false` si tout a été lu. Sinon, la part du corps lue, en pour cent : 100 quand le corps
        * l'a été en entier et que ce sont les commentaires, les modifications ou les notes qui
-       * manquent.
+       * manquent. Pour un classeur, `sheet` dit en plus la feuille (son rang) et la cellule où la
+       * lecture s'est arrêtée.
        */
-      truncated: false | { readPercent: number };
+      truncated: false | { readPercent: number; sheet?: SheetStop };
     }
   | { ok: false; reason: OfficeChildRefusal };
 
@@ -1090,20 +1093,20 @@ function resolvePart(folder: string, target: string): string {
   return parts.join("/");
 }
 
+/** Une relation interne d'une partie : son identifiant, son type (le dernier mot) et sa cible. */
+type Relation = { id: string; type: string; target: string };
+
 /**
- * Les relations internes d'une partie : le nom d'entrée de chaque type (styles, commentaires…).
- * Une relation vers l'extérieur (modèle distant, image ou objet liés) n'est jamais retenue.
+ * Les relations internes d'une partie, dans l'ordre. Une relation vers l'extérieur (modèle
+ * distant, image ou objet liés, classeur lié) n'est jamais retenue.
  */
-function readRelationships(
-  zip: ZipArchive,
-  partName: string,
-): Map<string, string> {
+function readRelations(zip: ZipArchive, partName: string): Relation[] {
   const slash = partName.lastIndexOf("/");
   const folder = slash < 0 ? "" : partName.slice(0, slash + 1);
   const file = partName.slice(slash + 1);
   const relsName = entryName(zip, `${folder}_rels/${file}.rels`);
-  const byType = new Map<string, string>();
-  if (!relsName) return byType;
+  const relations: Relation[] = [];
+  if (!relsName) return relations;
   parseXml(
     readXml(zip, relsName) ?? new Uint8Array(),
     visit((name, attributes) => {
@@ -1111,15 +1114,31 @@ function readRelationships(
       if ((attributes.TargetMode ?? "").toLowerCase() === "external") return;
       const type = (attributes.Type ?? "").split("/").at(-1) ?? "";
       const target = attributes.Target ?? "";
-      if (type === "" || target === "" || byType.has(type)) return;
-      byType.set(type, resolvePart(folder, target));
+      if (type === "" || target === "") return;
+      relations.push({
+        id: attributes.Id ?? "",
+        type,
+        target: resolvePart(folder, target),
+      });
     }),
   );
+  return relations;
+}
+
+/** Les relations internes d'une partie : le nom d'entrée de chaque type (styles, commentaires…). */
+function readRelationships(
+  zip: ZipArchive,
+  partName: string,
+): Map<string, string> {
+  const byType = new Map<string, string>();
+  for (const relation of readRelations(zip, partName)) {
+    if (!byType.has(relation.type)) byType.set(relation.type, relation.target);
+  }
   return byType;
 }
 
-/** La partie principale d'un document Word, d'après `[Content_Types].xml`, ou null. */
-function wordMainPart(zip: ZipArchive): string | null {
+/** La partie principale d'un document Word ou d'un classeur, d'après `[Content_Types].xml`, ou null. */
+function mainPart(zip: ZipArchive, types: ReadonlySet<string>): string | null {
   const typesName = entryName(zip, "[Content_Types].xml");
   if (!typesName) return null;
   let main: string | null = null;
@@ -1127,7 +1146,7 @@ function wordMainPart(zip: ZipArchive): string | null {
     readXml(zip, typesName) ?? new Uint8Array(),
     visit((name, attributes) => {
       if (name !== "ct:Override" || main !== null) return;
-      if (WORD_MAIN_TYPES.has((attributes.ContentType ?? "").trim()))
+      if (types.has((attributes.ContentType ?? "").trim()))
         main = attributes.PartName ?? null;
     }),
   );
@@ -1296,6 +1315,34 @@ function odfDisplayHides(value: string | undefined): boolean {
   return value === "none" || value === "condition";
 }
 
+/**
+ * Un paragraphe (`text:p`, `text:h`) ou un passage (`text:span`, `text:a`) OpenDocument masqué par son
+ * style, ses styles parents ou le style par défaut : `text:display="none"` dans ses propriétés de
+ * texte, la forme que la norme donne au texte masqué. Pour un document comme pour un classeur.
+ */
+function odfStyleHides(
+  styles: OdtStyles,
+  name: string,
+  attributes: Attributes,
+): boolean {
+  if (name === "text:p" || name === "text:h") {
+    return (
+      styles.hiddenDefaults.has("paragraph") ||
+      styles.hiddenDefaults.has("text") ||
+      styleHides(styles.paragraph, attributes["text:style-name"]) ||
+      styleHides(styles.paragraph, attributes["text:cond-style-name"])
+    );
+  }
+  const classes = (attributes["text:class-names"] ?? "")
+    .split(/\s+/)
+    .filter((style) => style !== "");
+  // Plus de noms que la borne : le passage est tenu pour masqué, sans les lire.
+  if (classes.length > CLASS_NAMES_LIMIT) return true;
+  return [attributes["text:style-name"], ...classes].some(
+    (style) => style && styleHides(styles.text, style),
+  );
+}
+
 function odtStylesHandler(styles: OdtStyles): XmlHandler {
   let list: Map<number, boolean> | null = null;
   let style: (HiddenStyle & { hidden: boolean; bases: string[] }) | null = null;
@@ -1416,23 +1463,7 @@ class OdtReader implements XmlHandler {
    * `text:display="none"` dans ses propriétés de texte, la forme que la norme donne au texte masqué.
    */
   private styleHides(name: string, attributes: Attributes): boolean {
-    const { styles } = this;
-    if (name === "text:p" || name === "text:h") {
-      return (
-        styles.hiddenDefaults.has("paragraph") ||
-        styles.hiddenDefaults.has("text") ||
-        styleHides(styles.paragraph, attributes["text:style-name"]) ||
-        styleHides(styles.paragraph, attributes["text:cond-style-name"])
-      );
-    }
-    const classes = (attributes["text:class-names"] ?? "")
-      .split(/\s+/)
-      .filter((style) => style !== "");
-    // Plus de noms que la borne : le passage est tenu pour masqué, sans les lire.
-    if (classes.length > CLASS_NAMES_LIMIT) return true;
-    return [attributes["text:style-name"], ...classes].some(
-      (style) => style && styleHides(styles.text, style),
-    );
+    return odfStyleHides(this.styles, name, attributes);
   }
 
   private get sink(): Sink {
@@ -1877,10 +1908,1364 @@ function readOdt(zip: ZipArchive, writer: Writer): number | null {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Les classeurs : Excel (SpreadsheetML) et OpenDocument tableur (#571, seconde étape).
+//
+// CHAQUE VALEUR AVEC SA FEUILLE ET SA CELLULE, une par ligne (`Budget!C12 = 45000`), pour qu'un
+// chiffre se cite et se retrouve. Une formule n'est JAMAIS évaluée : la valeur rendue est celle que
+// le fichier a enregistrée, suivie de la formule telle qu'écrite. CE QUI EST MASQUÉ À L'ÉCRAN EST LU
+// ET DIT : une feuille masquée est lue, chacune de ses valeurs dite « (feuille masquée) » ; une
+// cellule d'une ligne ou d'une colonne masquée, ou d'un format qui ne montre rien (`;;;`), est lue
+// et dite « (masquée) ». Des formules s'appuient sur ces valeurs, et tout arrive dans l'enveloppe des
+// contenus non fiables. Les cellules fusionnées sont listées après les valeurs de leur feuille. Un lien
+// vers un autre classeur n'est jamais suivi : le texte dit qu'il y en a. Une feuille de macros
+// (Excel 4) ou de dialogue n'est jamais ouverte.
+// ---------------------------------------------------------------------------------------------
+
+/** Où la lecture d'un classeur s'est arrêtée, faute de place : le rang de la feuille et la cellule. */
+export type SheetStop = { index: number; count: number; cell: string };
+
+/** Ce que rend la lecture d'un classeur : la part lue (comme un document), et où elle s'est arrêtée. */
+type SheetsResult = { cut: number | null; stop: SheetStop | null };
+
+/** Lignes et colonnes d'une feuille au plus (Excel, LibreOffice). */
+const SHEET_MAX_ROWS = 1_048_576;
+const SHEET_MAX_COLUMNS = 16_384;
+/** Plages fusionnées listées par feuille au plus ; au-delà, leur nombre. */
+const MAX_MERGES_LISTED = 200;
+
+/** Le nom d'une colonne d'après son rang (1 : A, 27 : AA). */
+function columnName(index: number): string {
+  let name = "";
+  let rest = index;
+  while (rest > 0) {
+    const digit = (rest - 1) % 26;
+    name = String.fromCharCode(65 + digit) + name;
+    rest = Math.floor((rest - 1) / 26);
+  }
+  return name;
+}
+
+/** Une référence de cellule (`C12`) lue : son rang de colonne et de ligne, ou null. */
+function parseCell(reference: string): { column: number; row: number } | null {
+  const found = reference
+    .toUpperCase()
+    .match(/^([A-Z]{1,3})([1-9][0-9]{0,6})$/);
+  if (!found) return null;
+  let column = 0;
+  for (const letter of found[1] ?? "")
+    column = column * 26 + letter.charCodeAt(0) - 64;
+  const row = Number(found[2]);
+  if (column > SHEET_MAX_COLUMNS || row > SHEET_MAX_ROWS) return null;
+  return { column, row };
+}
+
+/** Le nom d'une feuille sur une ligne, borné : il vient du fichier. */
+function sheetName(raw: string): string {
+  return cutAt(raw.replace(/\s+/g, " ").trim(), 100) || "sans nom";
+}
+
+/** Le nom d'une feuille dans une référence, entre apostrophes s'il le faut, comme Excel l'écrit. */
+function sheetReference(name: string): string {
+  return /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(name)
+    ? name
+    : `'${name.replaceAll("'", "''")}'`;
+}
+
+/** Une valeur ou une formule sur une ligne, bornée. */
+function oneLineValue(text: string, max = 2_000): string {
+  return cutAt(text.replace(/\s*[\r\n]+\s*/g, " / ").trim(), max);
+}
+
+/** Un nombre tel qu'enregistré, et sa lecture en pour cent quand son format le dit. */
+function percentOf(raw: string): string {
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return raw;
+  return `${raw} (${Number((value * 100).toPrecision(12))} %)`;
+}
+
+/**
+ * Une date d'Excel (un nombre de jours) en date ISO, sans fuseau. Le calendrier de 1900 compte un
+ * 29 février 1900 qui n'a pas existé (le jour 60) : Excel le fait, et le fichier le garde.
+ */
+function excelDate(raw: string, date1904: boolean): string | null {
+  const serial = Number(raw);
+  if (!Number.isFinite(serial) || serial < 0 || serial > 2_958_465) return null;
+  const days = Math.floor(serial);
+  const seconds = Math.round((serial - days) * 86_400);
+  if (!date1904 && days === 60) return "1900-02-29";
+  const base = date1904
+    ? Date.UTC(1904, 0, 1)
+    : days < 60
+      ? Date.UTC(1899, 11, 31)
+      : Date.UTC(1899, 11, 30);
+  const iso = new Date(base + days * 86_400_000 + seconds * 1000).toISOString();
+  const date = iso.slice(0, 10);
+  const time = iso.slice(11, 19);
+  if (days === 0 && !date1904) return time;
+  return seconds === 0 ? date : `${date} ${time}`;
+}
+
+/**
+ * Ce que dit le format d'une cellule Excel : une date (ou une heure), un pourcentage, rien, ou que la
+ * cellule ne montre rien à l'écran (`hidden`).
+ */
+type CellFormat = "date" | "percent" | "hidden" | null;
+
+/** Ce que dit un format de nombre d'Excel : une date (ou une heure), un pourcentage, ou rien. */
+function formatKind(code: string): CellFormat {
+  // `;;;` : quatre sections vides. La cellule ne montre rien, quoi qu'elle contienne : c'est la façon
+  // la plus courante de cacher une valeur sans masquer sa ligne. Elle est lue, et dite masquée.
+  if (/^\s*;\s*;\s*;\s*$/.test(code)) return "hidden";
+  const bare = code
+    .replace(/"[^"]*"/g, "")
+    .replace(/\\./g, "")
+    .replace(/\[(?:h+|m+|s+)\]/gi, "h")
+    .replace(/\[[^\]]*\]/g, "")
+    .replace(/General/gi, "");
+  if (/[ymdhs]/i.test(bare)) return "date";
+  if (bare.includes("%")) return "percent";
+  return null;
+}
+
+/** Les formats intégrés d'Excel qui sont des dates ou des heures, et ceux en pour cent. */
+const BUILTIN_DATES: ReadonlySet<number> = new Set([
+  14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
+  45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+]);
+const BUILTIN_PERCENTS: ReadonlySet<number> = new Set([9, 10]);
+
+/**
+ * Ce qui cache une cellule à l'écran : sa feuille masquée, ou sa ligne, sa colonne ou son format
+ * (`;;;`). La feuille l'emporte : toute valeur d'une feuille masquée est dite comme telle.
+ */
+type CellMark = "(feuille masquée)" | "(masquée)" | null;
+
+/** La marque d'une cellule : sa feuille masquée d'abord, puis ce qui la cache dans sa feuille. */
+function cellMark(sheetHidden: boolean, hidden: boolean): CellMark {
+  return sheetHidden ? "(feuille masquée)" : hidden ? "(masquée)" : null;
+}
+
+/** Une référence de cellule suivie de sa marque, s'il y en a une. */
+function markedReference(reference: string, mark: CellMark): string {
+  return mark === null ? reference : `${reference} ${mark}`;
+}
+
+/**
+ * Une ligne de valeur : la cellule et ce qui la cache à l'écran, puis la valeur et la formule. La
+ * marque suit la référence, avant la valeur : une ligne coupée par la place la garde (#647).
+ */
+function cellLine(
+  reference: string,
+  value: string,
+  formula: string | null,
+  mark: CellMark,
+): string {
+  const parts = [`${markedReference(reference, mark)} = ${value}`];
+  if (formula !== null) parts.push(`(formule : ${formula})`);
+  return parts.join(" ");
+}
+
+/** Un commentaire d'une cellule, pour la liste qui suit les valeurs, avec la marque de sa feuille. */
+type CellComment = {
+  reference: string;
+  mark: CellMark;
+  author: string;
+  date: string;
+  text: string;
+};
+
+/** Les valeurs d'un classeur, bornées par le texte rendu, et où elles s'arrêtent. */
+class SheetOutput {
+  stop: SheetStop | null = null;
+  readonly comments: CellComment[] = [];
+  index = 0;
+
+  constructor(
+    private readonly writer: Writer,
+    readonly count: number,
+  ) {}
+
+  get full(): boolean {
+    return this.writer.full;
+  }
+
+  block(text: string): void {
+    this.writer.add({ text, list: false });
+  }
+
+  sheet(name: string, hidden: boolean): void {
+    this.index++;
+    this.block(
+      `## Feuille ${this.index} sur ${this.count} : « ${name} »${hidden ? " (feuille masquée)" : ""}`,
+    );
+  }
+
+  cell(column: number, row: number, line: string): void {
+    if (this.writer.full) return;
+    this.writer.add({ text: line, list: true });
+    if (this.writer.full && this.stop === null) {
+      this.stop = {
+        index: this.index,
+        count: this.count,
+        cell: `${columnName(column)}${row}`,
+      };
+    }
+  }
+
+  /** Les cellules fusionnées d'une feuille, après ses valeurs. */
+  merges(ranges: string[], total: number): void {
+    if (total === 0) return;
+    const more =
+      total > ranges.length ? `, et ${total - ranges.length} autres` : "";
+    this.block(
+      `Cellules fusionnées (la valeur est dans la première) : ${ranges.join(", ")}${more}.`,
+    );
+  }
+
+  /** L'en-tête du classeur : ce qui n'a pas été lu, et pourquoi. */
+  preamble(hidden: string[], unread: string[], links: number): void {
+    const lines: string[] = [];
+    if (hidden.length > 0) {
+      lines.push(
+        `Feuilles masquées, lues : ${hidden.map((name) => `« ${name} »`).join(", ")}. Chacune de leurs valeurs est dite « (feuille masquée) ».`,
+      );
+    }
+    if (unread.length > 0) {
+      lines.push(
+        `Feuilles sans valeurs à lire (graphiques, macros, dialogues), non ouvertes : ${unread.map((name) => `« ${name} »`).join(", ")}.`,
+      );
+    }
+    if (links > 0) {
+      lines.push(
+        `Ce classeur a des liens vers ${links === 1 ? "un autre fichier" : `${links} autres fichiers`} : ils n'ont pas été suivis, et les valeurs qui en viennent sont celles que le fichier a enregistrées.`,
+      );
+    }
+    if (lines.length > 0) this.block(lines.join("\n"));
+  }
+
+  /** Les commentaires des cellules, après toutes les valeurs. */
+  writeComments(): void {
+    if (this.comments.length === 0 || this.writer.full) return;
+    this.block("Commentaires du classeur :");
+    let position = 0;
+    for (const comment of this.comments) {
+      position++;
+      const by = byline(comment.author, dayOf(comment.date));
+      this.writer.add({
+        text: `[commentaire ${position}] ${markedReference(comment.reference, comment.mark)}${by} : ${oneLineValue(comment.text)}`,
+        list: true,
+      });
+    }
+  }
+}
+
+/** La part d'un classeur lue, en pour cent, quand la place a manqué dans la feuille `index`. */
+function sheetPercent(
+  index: number,
+  count: number,
+  partPercent: number,
+): number {
+  if (count <= 0) return 0;
+  return Math.min(99, Math.floor(((index - 1) * 100 + partPercent) / count));
+}
+
+/**
+ * Des colonnes d'une feuille (masquées, ou d'un format qui ne montre rien) : leurs plages, tant que
+ * la feuille les déclare, puis un drapeau par colonne dès que ses lignes commencent. Une cellule se
+ * vérifie ainsi en un accès : parcourir les déclarations à chaque cellule menait 400 000 colonnes
+ * masquées et 2 000 cellules jusqu'au délai de lecture. Une colonne déclarée après les lignes, ce
+ * que la norme ne permet pas, est ignorée.
+ */
+class ColumnFlags {
+  private starts: Int32Array | null = null;
+  private flags: Uint8Array | null = null;
+  private frozen = false;
+
+  add(first: number, last: number): void {
+    if (this.frozen) return;
+    const from = Math.max(1, first);
+    const to = Math.min(last, SHEET_MAX_COLUMNS);
+    if (from > to) return;
+    this.starts ??= new Int32Array(SHEET_MAX_COLUMNS + 2);
+    this.starts[from] = (this.starts[from] ?? 0) + 1;
+    this.starts[to + 1] = (this.starts[to + 1] ?? 0) - 1;
+  }
+
+  /** Les lignes commencent : les plages deviennent un drapeau par colonne. */
+  freeze(): void {
+    if (this.frozen) return;
+    this.frozen = true;
+    const starts = this.starts;
+    this.starts = null;
+    if (!starts) return;
+    const flags = new Uint8Array(SHEET_MAX_COLUMNS + 1);
+    let open = 0;
+    for (let column = 1; column <= SHEET_MAX_COLUMNS; column++) {
+      open += starts[column] ?? 0;
+      if (open > 0) flags[column] = 1;
+    }
+    this.flags = flags;
+  }
+
+  has(column: number): boolean {
+    this.freeze();
+    return this.flags !== null && this.flags[column] === 1;
+  }
+}
+
+// --- Excel (SpreadsheetML) ---------------------------------------------------------------------
+
+/** Le type de la partie principale d'un classeur Excel, macros ou modèle compris. */
+const SHEET_MAIN_TYPES: ReadonlySet<string> = new Set([
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml",
+  "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
+  "application/vnd.ms-excel.template.macroEnabled.main+xml",
+]);
+
+/** Le texte des éléments `x:t` d'une partie, hors lecture phonétique (`x:rPh`), par élément `item`. */
+function richTexts(bytes: Uint8Array | null, item: string): string[] {
+  const texts: string[] = [];
+  if (!bytes) return texts;
+  let current: string[] | null = null;
+  let inText = false;
+  let phonetic = 0;
+  parseXml(bytes, {
+    open(name) {
+      if (name === item) current = [];
+      else if (name === "x:rPh") phonetic++;
+      else if (name === "x:t" && phonetic === 0) inText = true;
+    },
+    close(name) {
+      if (name === item && current !== null) {
+        texts.push(current.join(""));
+        current = null;
+      } else if (name === "x:rPh") phonetic--;
+      else if (name === "x:t") inText = false;
+    },
+    text(text) {
+      if (inText && current !== null) current.push(text);
+    },
+  });
+  return texts;
+}
+
+/** Les formats des cellules d'un classeur : pour chaque style (`s`), date, pour cent, ou rien. */
+function readXlsxStyles(bytes: Uint8Array | null): CellFormat[] {
+  const kinds: CellFormat[] = [];
+  if (!bytes) return kinds;
+  const custom = new Map<number, string>();
+  let inCellXfs = false;
+  parseXml(bytes, {
+    open(name, attributes) {
+      if (name === "x:numFmt") {
+        const id = intAttribute(attributes.numFmtId);
+        if (id !== undefined) custom.set(id, attributes.formatCode ?? "");
+      } else if (name === "x:cellXfs") inCellXfs = true;
+      else if (name === "x:xf" && inCellXfs) {
+        const id = intAttribute(attributes.numFmtId) ?? 0;
+        const code = custom.get(id);
+        kinds.push(
+          code !== undefined
+            ? formatKind(code)
+            : BUILTIN_DATES.has(id)
+              ? "date"
+              : BUILTIN_PERCENTS.has(id)
+                ? "percent"
+                : null,
+        );
+      }
+    },
+    close(name) {
+      if (name === "x:cellXfs") inCellXfs = false;
+    },
+    text() {},
+  });
+  return kinds;
+}
+
+/** Les commentaires d'une feuille Excel (`x:comment`), avec leur cellule et leur auteur. */
+function readXlsxComments(
+  bytes: Uint8Array | null,
+  sheet: string,
+  output: SheetOutput,
+  sheetHidden: boolean,
+): void {
+  if (!bytes) return;
+  const authors: string[] = [];
+  let author: string[] | null = null;
+  let comment: { ref: string; authorId: number; text: string[] } | null = null;
+  let inText = false;
+  let phonetic = 0;
+  parseXml(bytes, {
+    open(name, attributes) {
+      if (name === "x:author") author = [];
+      else if (name === "x:comment") {
+        comment = {
+          ref: attributes.ref ?? "",
+          authorId: intAttribute(attributes.authorId) ?? -1,
+          text: [],
+        };
+      } else if (name === "x:rPh") phonetic++;
+      else if (name === "x:t" && phonetic === 0) inText = true;
+    },
+    close(name) {
+      if (name === "x:author" && author !== null) {
+        authors.push(author.join(""));
+        author = null;
+      } else if (name === "x:comment" && comment !== null) {
+        const cell = parseCell(comment.ref);
+        if (cell) {
+          output.comments.push({
+            reference: `${sheet}!${columnName(cell.column)}${cell.row}`,
+            mark: cellMark(sheetHidden, false),
+            author: sheetName(authors[comment.authorId] ?? ""),
+            date: "",
+            text: comment.text.join(""),
+          });
+        }
+        comment = null;
+      } else if (name === "x:rPh") phonetic--;
+      else if (name === "x:t") inText = false;
+    },
+    text(text) {
+      if (author !== null) author.push(text);
+      else if (inText && comment !== null) comment.text.push(text);
+    },
+  });
+}
+
+/** Une cellule Excel en cours de lecture. */
+type XlsxCell = {
+  column: number;
+  type: string;
+  style: number;
+  value: string[] | null;
+  formula: string[] | null;
+  formulaShared: { si: string; master: boolean } | null;
+  inline: string[] | null;
+};
+
+/** Une feuille Excel, cellule par cellule. */
+class XlsxSheetReader implements XmlHandler {
+  private row = 0;
+  private column = 0;
+  private rowHidden = false;
+  private readonly hiddenColumns = new ColumnFlags();
+  private cell: XlsxCell | null = null;
+  private capture: string[] | null = null;
+  private phonetic = 0;
+  private readonly shared = new Map<string, { formula: string; at: string }>();
+  readonly merges: string[] = [];
+  mergeCount = 0;
+
+  constructor(
+    private readonly output: SheetOutput,
+    private readonly reference: string,
+    private readonly strings: string[],
+    private readonly styles: CellFormat[],
+    private readonly date1904: boolean,
+    private readonly sheetHidden: boolean,
+  ) {}
+
+  open(name: string, attributes: Attributes): void {
+    switch (name) {
+      case "x:col": {
+        // Masquée, ou de largeur nulle : Excel ne la montre pas non plus.
+        if (
+          attributes.hidden === "1" ||
+          attributes.hidden === "true" ||
+          (attributes.width !== undefined && Number(attributes.width) === 0)
+        ) {
+          const min = intAttribute(attributes.min) ?? 0;
+          const max = intAttribute(attributes.max) ?? min;
+          if (min > 0) this.hiddenColumns.add(min, max);
+        }
+        return;
+      }
+      case "x:sheetData":
+        this.hiddenColumns.freeze();
+        return;
+      case "x:row": {
+        const declared = intAttribute(attributes.r);
+        this.row =
+          declared !== undefined &&
+          declared > this.row &&
+          declared <= SHEET_MAX_ROWS
+            ? declared
+            : this.row + 1;
+        this.column = 0;
+        this.rowHidden =
+          attributes.hidden === "1" ||
+          attributes.hidden === "true" ||
+          (attributes.ht !== undefined && Number(attributes.ht) === 0);
+        return;
+      }
+      case "x:c": {
+        const at = parseCell(attributes.r ?? "");
+        this.column =
+          at && at.column > this.column ? at.column : this.column + 1;
+        this.cell = {
+          column: this.column,
+          type: attributes.t ?? "n",
+          style: intAttribute(attributes.s) ?? 0,
+          value: null,
+          formula: null,
+          formulaShared: null,
+          inline: null,
+        };
+        return;
+      }
+      case "x:v":
+        if (this.cell) this.capture = this.cell.value = [];
+        return;
+      case "x:f":
+        if (this.cell) {
+          this.capture = this.cell.formula = [];
+          if (attributes.t === "shared" && attributes.si !== undefined) {
+            this.cell.formulaShared = {
+              si: attributes.si,
+              master: attributes.ref !== undefined,
+            };
+          }
+        }
+        return;
+      case "x:is":
+        if (this.cell) this.cell.inline = [];
+        return;
+      case "x:rPh":
+        this.phonetic++;
+        return;
+      case "x:t":
+        if (this.cell?.inline && this.phonetic === 0)
+          this.capture = this.cell.inline;
+        return;
+      case "x:mergeCell": {
+        this.mergeCount++;
+        const range = (attributes.ref ?? "").toUpperCase();
+        if (
+          this.merges.length < MAX_MERGES_LISTED &&
+          /^[A-Z]{1,3}[0-9]{1,7}:[A-Z]{1,3}[0-9]{1,7}$/.test(range)
+        )
+          this.merges.push(range);
+        return;
+      }
+    }
+  }
+
+  close(name: string): void {
+    switch (name) {
+      case "x:v":
+      case "x:f":
+      case "x:t":
+        this.capture = null;
+        return;
+      case "x:rPh":
+        this.phonetic--;
+        return;
+      case "x:c":
+        if (this.cell) this.emit(this.cell);
+        this.cell = null;
+        this.capture = null;
+        return;
+    }
+  }
+
+  text(text: string): void {
+    this.capture?.push(text);
+  }
+
+  private hidden(column: number): boolean {
+    return this.rowHidden || this.hiddenColumns.has(column);
+  }
+
+  private formulaOf(cell: XlsxCell): string | null {
+    const written = cell.formula === null ? null : cell.formula.join("").trim();
+    const at = `${columnName(cell.column)}${this.row}`;
+    if (cell.formulaShared) {
+      const { si, master } = cell.formulaShared;
+      if (master && written) {
+        this.shared.set(si, { formula: written, at });
+        return `=${oneLineValue(written, 1_000)}`;
+      }
+      const origin = this.shared.get(si);
+      // La provenance passe avant le texte, qui est celui de la cellule d'origine : une ligne coupée
+      // dans la formule ne la donne pas pour celle de cette cellule (revue de la PR 649).
+      if (origin)
+        return `écrite en ${origin.at} et recopiée ici, ses références relatives se décalent de ${origin.at} à ${at} ; en ${origin.at} : =${oneLineValue(origin.formula, 1_000)}`;
+      return "recopiée d'une autre cellule";
+    }
+    return written ? `=${oneLineValue(written, 1_000)}` : null;
+  }
+
+  private emit(cell: XlsxCell): void {
+    if (this.output.full) return;
+    const formula = this.formulaOf(cell);
+    const raw = cell.value === null ? null : cell.value.join("");
+    const kind = this.styles[cell.style] ?? null;
+    let value: string | null = null;
+    switch (cell.type) {
+      case "s": {
+        const text = this.strings[intAttribute(raw ?? "") ?? -1];
+        value = text === undefined ? null : `« ${oneLineValue(text)} »`;
+        break;
+      }
+      case "inlineStr":
+        value =
+          cell.inline === null
+            ? null
+            : `« ${oneLineValue(cell.inline.join(""))} »`;
+        break;
+      case "str":
+        value = raw === null ? null : `« ${oneLineValue(raw)} »`;
+        break;
+      case "b":
+        value = raw === null ? null : raw.trim() === "1" ? "VRAI" : "FAUX";
+        break;
+      case "e":
+        value = raw === null ? null : `${oneLineValue(raw, 50)} (erreur)`;
+        break;
+      case "d":
+        value = raw === null ? null : oneLineValue(raw, 50);
+        break;
+      default: {
+        if (raw === null || raw.trim() === "") break;
+        const number = oneLineValue(raw, 50);
+        value =
+          kind === "date"
+            ? (excelDate(number, this.date1904) ?? number)
+            : kind === "percent"
+              ? percentOf(number)
+              : number;
+      }
+    }
+    if (value === null && formula === null) return;
+    this.output.cell(
+      cell.column,
+      this.row,
+      cellLine(
+        `${this.reference}!${columnName(cell.column)}${this.row}`,
+        value ?? "valeur non enregistrée",
+        formula,
+        cellMark(
+          this.sheetHidden,
+          this.hidden(cell.column) || kind === "hidden",
+        ),
+      ),
+    );
+  }
+}
+
+function readXlsx(
+  zip: ZipArchive,
+  bookName: string,
+  writer: Writer,
+): SheetsResult {
+  const relations = readRelations(zip, bookName);
+  const byId = new Map(relations.map((relation) => [relation.id, relation]));
+  const partOf = (target: string | undefined): Uint8Array | null => {
+    const entry = target ? entryName(zip, target) : null;
+    return entry ? readXml(zip, entry) : null;
+  };
+  const firstOfType = (type: string) =>
+    relations.find((relation) => relation.type === type)?.target;
+
+  const book = readXml(zip, bookName);
+  if (!book) throw new ZipRefusal("malformed");
+  type SheetEntry = { name: string; state: string; id: string };
+  const sheets: SheetEntry[] = [];
+  let date1904 = false;
+  let links = 0;
+  parseXml(
+    book,
+    visit((name, attributes) => {
+      if (name === "x:sheet") {
+        sheets.push({
+          name: sheetName(attributes.name ?? ""),
+          state: attributes.state ?? "visible",
+          id: attributes["r:id"] ?? "",
+        });
+      } else if (name === "x:workbookPr") {
+        date1904 =
+          attributes.date1904 === "1" || attributes.date1904 === "true";
+      } else if (name === "x:externalReference") links++;
+    }),
+  );
+
+  // Une feuille de valeurs est lue, masquée ou non (`hidden`, `veryHidden`), dans l'ordre du
+  // classeur ; masquée, elle est dite comme telle. Graphique, macros, dialogue : jamais ouverts.
+  const hidden: string[] = [];
+  const unread: string[] = [];
+  const readable: Array<{ name: string; target: string; hidden: boolean }> = [];
+  for (const sheet of sheets) {
+    const relation = byId.get(sheet.id);
+    if (relation?.type !== "worksheet") {
+      unread.push(sheet.name);
+      continue;
+    }
+    const hiddenSheet =
+      sheet.state === "hidden" || sheet.state === "veryHidden";
+    if (hiddenSheet) hidden.push(sheet.name);
+    readable.push({
+      name: sheet.name,
+      target: relation.target,
+      hidden: hiddenSheet,
+    });
+  }
+
+  const output = new SheetOutput(writer, readable.length);
+  output.preamble(hidden, unread, links);
+  const strings = richTexts(partOf(firstOfType("sharedStrings")), "x:si");
+  const styles = readXlsxStyles(partOf(firstOfType("styles")));
+
+  for (const [done, sheet] of readable.entries()) {
+    // La place a manqué entre deux feuilles (fusions, feuille illisible, en-tête) : les suivantes ne
+    // sont pas lues, et la part rendue le dit (jamais « toutes les valeurs ont été lues »).
+    if (writer.full)
+      return { cut: sheetPercent(done + 1, output.count, 0), stop: null };
+    output.sheet(sheet.name, sheet.hidden);
+    const bytes = partOf(sheet.target);
+    if (!bytes) {
+      output.block("(feuille illisible : sa partie manque dans le fichier)");
+      continue;
+    }
+    const reference = sheetReference(sheet.name);
+    const reader = new XlsxSheetReader(
+      output,
+      reference,
+      strings,
+      styles,
+      date1904,
+      sheet.hidden,
+    );
+    const cut = readPart(bytes, reader, writer);
+    if (cut !== null) {
+      return {
+        cut: sheetPercent(output.index, output.count, cut),
+        stop: output.stop,
+      };
+    }
+    const comments = readRelations(
+      zip,
+      entryName(zip, sheet.target) ?? sheet.target,
+    ).find((relation) => relation.type === "comments");
+    readXlsxComments(partOf(comments?.target), reference, output, sheet.hidden);
+    output.merges(reader.merges, reader.mergeCount);
+  }
+  output.writeComments();
+  return { cut: writer.full ? 100 : null, stop: output.stop };
+}
+
+// --- OpenDocument tableur ----------------------------------------------------------------------
+
+const ODS_MIMETYPES: ReadonlySet<string> = new Set([
+  "application/vnd.oasis.opendocument.spreadsheet",
+  "application/vnd.oasis.opendocument.spreadsheet-template",
+]);
+
+/** Ce qu'un classeur désigne hors de lui-même, jamais suivi : une feuille liée, une plage, DDE. */
+const ODS_LINKS: ReadonlySet<string> = new Set([
+  "table:table-source",
+  "table:cell-range-source",
+  "table:dde-link",
+]);
+
+/**
+ * Les formats de nombre d'un classeur OpenDocument, pour reconnaître celui qui ne montre rien
+ * (`;;;`, comme dans Excel) : un style de données qui n'a rien à afficher, et dont chaque style
+ * appliqué sous condition (`style:map`) n'a rien à afficher non plus. Et les styles de cellule, qui
+ * renvoient à un style de données, directement ou par leur parent.
+ */
+type OdsFormats = {
+  data: Map<string, { shows: boolean; maps: string[] }>;
+  cells: Map<string, { data?: string; parent?: string }>;
+};
+
+/** Les sortes de styles de données (formats de nombre) d'OpenDocument. */
+const ODS_DATA_STYLES: ReadonlySet<string> = new Set([
+  "number:number-style",
+  "number:currency-style",
+  "number:percentage-style",
+  "number:date-style",
+  "number:time-style",
+  "number:boolean-style",
+  "number:text-style",
+]);
+
+/** Lit les formats de nombre et les styles de cellule d'une partie (`styles.xml`, `content.xml`). */
+function odsFormatsHandler(formats: OdsFormats): XmlHandler {
+  let data: { shows: boolean; maps: string[] } | null = null;
+  let inText = false;
+  return {
+    open(name, attributes) {
+      if (ODS_DATA_STYLES.has(name)) {
+        const id = attributes["style:name"];
+        data = id === undefined ? null : (formats.data.get(id) ?? null);
+        if (id !== undefined && data === null) {
+          data = { shows: false, maps: [] };
+          formats.data.set(id, data);
+        }
+        return;
+      }
+      if (
+        name === "style:style" &&
+        attributes["style:family"] === "table-cell"
+      ) {
+        const id = attributes["style:name"];
+        if (id !== undefined) {
+          formats.cells.set(id, {
+            data: attributes["style:data-style-name"],
+            parent: attributes["style:parent-style-name"],
+          });
+        }
+        return;
+      }
+      if (!data) return;
+      // Au-delà de huit conditions, les suivantes sont ignorées : le format peut alors être tenu
+      // pour vide à tort, et la cellule dite masquée de trop, jamais de moins.
+      if (name === "style:map") {
+        const target = attributes["style:apply-style-name"];
+        if (target !== undefined && data.maps.length < 8)
+          data.maps.push(target);
+      } else if (name === "number:text") inText = true;
+      else if (name.startsWith("number:")) data.shows = true;
+    },
+    close(name) {
+      if (ODS_DATA_STYLES.has(name)) data = null;
+      else if (name === "number:text") inText = false;
+    },
+    text(text) {
+      if (data && inText && text.trim() !== "") data.shows = true;
+    },
+  };
+}
+
+/** Deux lecteurs d'une même partie, l'un après l'autre à chaque élément. */
+function bothHandlers(first: XmlHandler, second: XmlHandler): XmlHandler {
+  return {
+    open(name, attributes) {
+      first.open(name, attributes);
+      second.open(name, attributes);
+    },
+    close(name) {
+      first.close(name);
+      second.close(name);
+    },
+    text(text) {
+      first.text(text);
+      second.text(text);
+    },
+  };
+}
+
+/**
+ * Le style de cellule `name` a-t-il un format qui ne montre rien ? Chaîne de parents bornée : à la
+ * borne, oui, comme pour les styles du texte (la cellule est dite masquée de trop, jamais de moins).
+ */
+function odsFormatHides(
+  formats: OdsFormats,
+  name: string | undefined,
+): boolean {
+  let at = name;
+  for (let hops = 0; at !== undefined; hops++) {
+    if (hops >= 16) return true;
+    const style = formats.cells.get(at);
+    if (!style) return false;
+    if (style.data !== undefined) {
+      const data = formats.data.get(style.data);
+      if (!data || data.shows) return false;
+      return data.maps.every(
+        (target) => formats.data.get(target)?.shows === false,
+      );
+    }
+    at = style.parent;
+  }
+  return false;
+}
+
+/**
+ * Le premier passage sur un classeur OpenDocument : ses feuilles, celles qu'un style masque, ses
+ * liens vers d'autres fichiers (comptés, jamais suivis), et les styles de texte de `content.xml`
+ * (le masquage d'un passage, versé dans `styles`).
+ */
+function odsSheets(
+  content: Uint8Array,
+  styles: OdtStyles,
+  formats: OdsFormats,
+): { names: string[]; hidden: Set<number>; links: number } {
+  const hiddenStyles = new Set<string>();
+  const tables: Array<{ name: string; style: string }> = [];
+  const textStyles = bothHandlers(
+    odtStylesHandler(styles),
+    odsFormatsHandler(formats),
+  );
+  let inStyles = 0;
+  let links = 0;
+  let style: string | null = null;
+  let depth = 0;
+  parseXml(content, {
+    open(name, attributes) {
+      if (name === "office:automatic-styles" || name === "office:styles")
+        inStyles++;
+      else if (inStyles > 0) textStyles.open(name, attributes);
+      if (ODS_LINKS.has(name)) links++;
+      if (name === "style:style" && attributes["style:family"] === "table")
+        style = attributes["style:name"] ?? null;
+      else if (name === "style:table-properties" && style !== null) {
+        if (attributes["table:display"] === "false") hiddenStyles.add(style);
+      } else if (name === "table:table") {
+        // Une feuille d'une feuille n'existe pas : un `table:table` imbriqué (dans une forme) ne compte pas.
+        if (depth === 0) {
+          tables.push({
+            name: sheetName(attributes["table:name"] ?? ""),
+            style: attributes["table:style-name"] ?? "",
+          });
+        }
+        depth++;
+      }
+    },
+    close(name) {
+      if (name === "office:automatic-styles" || name === "office:styles")
+        inStyles--;
+      else if (inStyles > 0) textStyles.close(name);
+      if (name === "style:style") style = null;
+      else if (name === "table:table") depth--;
+    },
+    text(text) {
+      if (inStyles > 0) textStyles.text(text);
+    },
+  });
+  const hidden = new Set<number>();
+  for (const [position, table] of tables.entries()) {
+    if (hiddenStyles.has(table.style)) hidden.add(position);
+  }
+  return { names: tables.map((table) => table.name), hidden, links };
+}
+
+/** Une heure ODF (`PT12H30M00S`) en `12:30:00`. */
+function odfTime(value: string): string {
+  const found = value.match(/^-?PT(\d+)H(\d+)M(\d+(?:\.\d+)?)S$/);
+  if (!found) return oneLineValue(value, 50);
+  const pad = (part: string | undefined) => (part ?? "0").padStart(2, "0");
+  return `${pad(found[1])}:${pad(found[2])}:${pad(String(Math.floor(Number(found[3]))))}`;
+}
+
+/** Les éléments d'une cellule ODF dont le texte n'est pas sa valeur. */
+const ODS_CELL_SKIPPED: ReadonlySet<string> = new Set([
+  "draw:frame",
+  "draw:object",
+  "draw:object-ole",
+  "draw:image",
+  "text:note",
+]);
+
+/** D'une cellule couverte (`table:covered-table-cell`), le seul attribut lu : ses copies. */
+function coveredCellAttributes(attributes: Attributes): Attributes {
+  const repeat = attributes["table:number-columns-repeated"];
+  return repeat === undefined
+    ? {}
+    : { "table:number-columns-repeated": repeat };
+}
+
+type OdsCell = {
+  repeat: number;
+  empty: boolean;
+  /** Son propre style a-t-il un format qui ne montre rien ? `undefined` : elle n'a pas de style. */
+  format: boolean | undefined;
+  line: (reference: string, mark: CellMark) => string;
+};
+
+/**
+ * Les feuilles d'un classeur OpenDocument, cellule par cellule ; une feuille masquée est lue, et
+ * chacune de ses valeurs dite « (feuille masquée) ».
+ */
+class OdsReader implements XmlHandler {
+  private table = -1;
+  private depth = 0;
+  private sheetHidden = false;
+  private sheetRef = "";
+  private row = 0;
+  private column = 0;
+  private rowRepeat = 1;
+  private rowHidden = false;
+  private hiddenColumns = new ColumnFlags();
+  /** Les colonnes dont le style par défaut des cellules ne montre rien (`;;;`). */
+  private formatColumns = new ColumnFlags();
+  /** Le style par défaut des cellules de la ligne ne montre rien. */
+  private rowFormat = false;
+  private readonly formatMemo = new Map<string, boolean>();
+  private columnCursor = 0;
+  private cells: OdsCell[] = [];
+  private cellAttributes: Attributes | null = null;
+  private paragraphs: string[] = [];
+  private paragraph: string[] | null = null;
+  private skip = 0;
+  private annotation: {
+    author: string[];
+    date: string[];
+    text: string[];
+    field: string | null;
+  } | null = null;
+  private pendingComments: Array<{
+    author: string;
+    date: string;
+    text: string;
+  }> = [];
+  private merges: string[] = [];
+  private mergeCount = 0;
+  /** Les passages en texte masqué dans les cellules, non lus. */
+  hiddenText = 0;
+
+  constructor(
+    private readonly output: SheetOutput,
+    private readonly hidden: Set<number>,
+    private readonly names: string[],
+    private readonly styles: OdtStyles,
+    private readonly formats: OdsFormats,
+  ) {}
+
+  /** Le style de cellule `name` ne montre rien (`;;;`) ? Une fois par style. */
+  private formatHides(name: string | undefined): boolean {
+    if (name === undefined) return false;
+    let hides = this.formatMemo.get(name);
+    if (hides === undefined) {
+      hides = odsFormatHides(this.formats, name);
+      this.formatMemo.set(name, hides);
+    }
+    return hides;
+  }
+
+  open(name: string, attributes: Attributes): void {
+    if (name === "table:table") {
+      this.depth++;
+      if (this.depth > 1) return;
+      this.table++;
+      this.sheetHidden = this.hidden.has(this.table);
+      const sheet = this.names[this.table] ?? "sans nom";
+      this.sheetRef = sheetReference(sheet);
+      this.row = 0;
+      this.hiddenColumns = new ColumnFlags();
+      this.formatColumns = new ColumnFlags();
+      this.columnCursor = 0;
+      this.merges = [];
+      this.mergeCount = 0;
+      this.output.sheet(sheet, this.sheetHidden);
+      return;
+    }
+    if (this.depth !== 1) return;
+    if (this.skip > 0) {
+      this.skip++;
+      return;
+    }
+    if (this.annotation) {
+      if (name === "dc:creator") this.annotation.field = "author";
+      else if (name === "dc:date") this.annotation.field = "date";
+      else if (name === "text:p" && this.annotation.text.length > 0)
+        this.annotation.text.push(" / ");
+      return;
+    }
+    switch (name) {
+      case "table:table-source":
+        // Une feuille liée à un autre fichier : comptée au premier passage, jamais suivie.
+        this.skip = 1;
+        return;
+      case "text:hidden-text":
+      case "text:hidden-paragraph":
+        this.hiddenText++;
+        this.skip = 1;
+        return;
+      case "text:span":
+      case "text:a":
+        if (odfStyleHides(this.styles, name, attributes)) {
+          this.hiddenText++;
+          this.skip = 1;
+        }
+        return;
+      case "table:table-column": {
+        const repeat = Math.min(
+          intAttribute(attributes["table:number-columns-repeated"]) ?? 1,
+          SHEET_MAX_COLUMNS,
+        );
+        const first = this.columnCursor + 1;
+        this.columnCursor += Math.max(1, repeat);
+        if (
+          attributes["table:visibility"] === "collapse" ||
+          attributes["table:visibility"] === "filter"
+        )
+          this.hiddenColumns.add(first, this.columnCursor);
+        if (this.formatHides(attributes["table:default-cell-style-name"]))
+          this.formatColumns.add(first, this.columnCursor);
+        return;
+      }
+      case "table:table-row":
+        this.hiddenColumns.freeze();
+        this.formatColumns.freeze();
+        this.rowRepeat = Math.max(
+          1,
+          Math.min(
+            intAttribute(attributes["table:number-rows-repeated"]) ?? 1,
+            SHEET_MAX_ROWS,
+          ),
+        );
+        this.rowHidden =
+          attributes["table:visibility"] === "collapse" ||
+          attributes["table:visibility"] === "filter";
+        this.rowFormat = this.formatHides(
+          attributes["table:default-cell-style-name"],
+        );
+        this.column = 0;
+        this.cells = [];
+        return;
+      case "table:table-cell":
+      case "table:covered-table-cell":
+        // D'une cellule couverte par une fusion, seul compte le nombre de ses copies : LibreOffice
+        // écrit ainsi toute fusion de trois colonnes ou plus, et l'ignorer décalerait la suite.
+        this.cellAttributes =
+          name === "table:table-cell"
+            ? attributes
+            : coveredCellAttributes(attributes);
+        this.paragraphs = [];
+        this.pendingComments = [];
+        this.recordMerge(attributes);
+        return;
+      case "office:annotation":
+        this.annotation = { author: [], date: [], text: [], field: null };
+        return;
+      case "text:p":
+      case "text:h":
+        if (
+          attributes["text:is-hidden"] === "true" ||
+          odfStyleHides(this.styles, name, attributes)
+        ) {
+          this.hiddenText++;
+          this.skip = 1;
+          return;
+        }
+        if (this.cellAttributes) this.paragraph = [];
+        return;
+      case "text:s":
+        this.paragraph?.push(
+          " ".repeat(Math.min(intAttribute(attributes["text:c"]) ?? 1, 100)),
+        );
+        return;
+      case "text:tab":
+        this.paragraph?.push("\t");
+        return;
+      case "text:line-break":
+        this.paragraph?.push(" ");
+        return;
+    }
+    if (ODS_CELL_SKIPPED.has(name)) this.skip = 1;
+  }
+
+  close(name: string): void {
+    if (name === "table:table") {
+      this.depth--;
+      if (this.depth === 0) this.output.merges(this.merges, this.mergeCount);
+      return;
+    }
+    if (this.depth !== 1) return;
+    if (this.skip > 0) {
+      this.skip--;
+      return;
+    }
+    if (this.annotation) {
+      if (name === "office:annotation") {
+        this.pendingComments.push({
+          author: sheetName(this.annotation.author.join("")),
+          date: this.annotation.date.join(""),
+          text: this.annotation.text.join(""),
+        });
+        this.annotation = null;
+      } else if (name === "dc:creator" || name === "dc:date")
+        this.annotation.field = null;
+      return;
+    }
+    switch (name) {
+      case "text:p":
+      case "text:h":
+        if (this.paragraph) this.paragraphs.push(this.paragraph.join(""));
+        this.paragraph = null;
+        return;
+      case "table:table-cell":
+      case "table:covered-table-cell":
+        this.finishCell();
+        return;
+      case "table:table-row":
+        this.finishRow();
+        return;
+    }
+  }
+
+  text(text: string): void {
+    if (this.depth !== 1 || this.skip > 0) return;
+    if (this.annotation) {
+      if (this.annotation.field === "author") this.annotation.author.push(text);
+      else if (this.annotation.field === "date")
+        this.annotation.date.push(text);
+      else this.annotation.text.push(text);
+      return;
+    }
+    this.paragraph?.push(text);
+  }
+
+  private recordMerge(attributes: Attributes): void {
+    const columns =
+      intAttribute(attributes["table:number-columns-spanned"]) ?? 1;
+    const rows = intAttribute(attributes["table:number-rows-spanned"]) ?? 1;
+    if (columns <= 1 && rows <= 1) return;
+    this.mergeCount++;
+    if (this.merges.length >= MAX_MERGES_LISTED) return;
+    const first = this.column + 1;
+    const top = this.row + 1;
+    const last = Math.min(first + columns - 1, SHEET_MAX_COLUMNS);
+    const bottom = Math.min(top + rows - 1, SHEET_MAX_ROWS);
+    this.merges.push(`${columnName(first)}${top}:${columnName(last)}${bottom}`);
+  }
+
+  private finishCell(): void {
+    const attributes = this.cellAttributes ?? {};
+    this.cellAttributes = null;
+    const repeat = Math.max(
+      1,
+      Math.min(
+        intAttribute(attributes["table:number-columns-repeated"]) ?? 1,
+        SHEET_MAX_COLUMNS,
+      ),
+    );
+    const text = this.paragraphs.join(" / ");
+    const type = attributes["office:value-type"] ?? "";
+    const rawFormula = attributes["table:formula"];
+    const formula = rawFormula
+      ? oneLineValue(rawFormula.replace(/^(?:of|ooow|msoxl):/, ""), 1_000)
+      : null;
+    let value: string | null;
+    switch (type) {
+      case "float":
+        value = oneLineValue(attributes["office:value"] ?? text, 50);
+        break;
+      case "percentage":
+        value = percentOf(oneLineValue(attributes["office:value"] ?? "", 50));
+        break;
+      case "currency": {
+        const currency = attributes["office:currency"];
+        value = `${oneLineValue(attributes["office:value"] ?? "", 50)}${currency ? ` ${oneLineValue(currency, 10)}` : ""}`;
+        break;
+      }
+      case "date":
+        value = oneLineValue(
+          (attributes["office:date-value"] ?? "").replace(/T00:00:00$/, ""),
+          50,
+        );
+        break;
+      case "time":
+        value = odfTime(attributes["office:time-value"] ?? "");
+        break;
+      case "boolean":
+        value = attributes["office:boolean-value"] === "true" ? "VRAI" : "FAUX";
+        break;
+      default: {
+        const written = attributes["office:string-value"] ?? text;
+        value = written.trim() === "" ? null : `« ${oneLineValue(written)} »`;
+      }
+    }
+    if (value !== null && value.trim() === "") value = null;
+    // Les commentaires vont à la première copie d'une cellule répétée, une fois : une cellule qui n'a
+    // qu'un commentaire, répétée sur toute la feuille, ne fait pas tourner la lecture des millions de
+    // fois.
+    const column = this.column + 1;
+    const row = this.row + 1;
+    if (column <= SHEET_MAX_COLUMNS && row <= SHEET_MAX_ROWS) {
+      for (const comment of this.pendingComments) {
+        this.output.comments.push({
+          reference: `${this.sheetRef}!${columnName(column)}${row}`,
+          mark: cellMark(this.sheetHidden, false),
+          ...comment,
+        });
+      }
+    }
+    this.pendingComments = [];
+    const style = attributes["table:style-name"];
+    this.cells.push({
+      repeat,
+      empty: value === null && formula === null,
+      format: style === undefined ? undefined : this.formatHides(style),
+      line: (reference, mark) =>
+        cellLine(reference, value ?? "valeur non enregistrée", formula, mark),
+    });
+    this.column += repeat;
+  }
+
+  private finishRow(): void {
+    const top = this.row;
+    this.row = Math.min(this.row + this.rowRepeat, SHEET_MAX_ROWS);
+    if (this.cells.every((cell) => cell.empty)) return;
+    for (let row = top + 1; row <= this.row; row++) {
+      let column = 0;
+      for (const cell of this.cells) {
+        if (cell.empty) {
+          column += cell.repeat;
+          continue;
+        }
+        for (let copy = 0; copy < cell.repeat; copy++) {
+          column++;
+          if (this.output.full || column > SHEET_MAX_COLUMNS) return;
+          const reference = `${this.sheetRef}!${columnName(column)}${row}`;
+          // Le format : celui de la cellule, sinon le style par défaut de sa ligne ou de sa colonne.
+          const hidden =
+            this.rowHidden ||
+            this.hiddenColumns.has(column) ||
+            (cell.format ?? (this.rowFormat || this.formatColumns.has(column)));
+          this.output.cell(
+            column,
+            row,
+            cell.line(reference, cellMark(this.sheetHidden, hidden)),
+          );
+        }
+      }
+    }
+  }
+}
+
+function readOds(zip: ZipArchive, writer: Writer): SheetsResult {
+  const styles = newOdtStyles();
+  const formats: OdsFormats = { data: new Map(), cells: new Map() };
+  const stylesName = entryName(zip, "styles.xml");
+  const stylesBytes = stylesName ? readXml(zip, stylesName) : null;
+  if (stylesBytes) {
+    parseXml(
+      stylesBytes,
+      bothHandlers(odtStylesHandler(styles), odsFormatsHandler(formats)),
+    );
+  }
+  const contentName = entryName(zip, "content.xml");
+  const content = contentName ? readXml(zip, contentName) : null;
+  if (!content) throw new ZipRefusal("malformed");
+  const { names, hidden, links } = odsSheets(content, styles, formats);
+  const output = new SheetOutput(writer, names.length);
+  output.preamble(
+    names.filter((_, position) => hidden.has(position)),
+    [],
+    links,
+  );
+  const reader = new OdsReader(output, hidden, names, styles, formats);
+  const cut = readPart(content, reader, writer);
+  if (cut !== null) return { cut: Math.min(cut, 99), stop: output.stop };
+  output.writeComments();
+  if (reader.hiddenText > 0 && !writer.full) {
+    const many = reader.hiddenText > 1;
+    output.block(
+      `[Ce classeur contient ${reader.hiddenText} passage${many ? "s" : ""} en texte masqué, qui n'${many ? "ont" : "a"} pas été lu${many ? "s" : ""}.]`,
+    );
+  }
+  return { cut: writer.full ? 100 : null, stop: output.stop };
+}
+
+// ---------------------------------------------------------------------------------------------
 // La porte.
 // ---------------------------------------------------------------------------------------------
 
-/** Lit un document Word ou OpenDocument texte. Ne lève jamais : un refus est rendu comme tel. */
+/** Lit un document ou un classeur. Ne lève jamais : un refus est rendu comme tel. */
 export function readOfficeDocument(
   bytes: Uint8Array,
   limits: OfficeLimits,
@@ -1892,26 +3277,45 @@ export function readOfficeDocument(
     const writer = new Writer(limits.maxCharacters);
     let format: OfficeFormat;
     let cut: number | null;
+    let stop: SheetStop | null = null;
     if (zip.has("mimetype")) {
       const declared = new TextDecoder()
         .decode(zip.read("mimetype") ?? new Uint8Array())
         .trim();
-      if (!ODT_MIMETYPES.has(declared))
+      const text = ODT_MIMETYPES.has(declared);
+      if (!text && !ODS_MIMETYPES.has(declared))
         return { ok: false, reason: "not-office" };
       if (odtEncrypted(zip)) return { ok: false, reason: "encrypted" };
-      format = "odt";
-      cut = readOdt(zip, writer);
+      if (text) {
+        format = "odt";
+        cut = readOdt(zip, writer);
+      } else {
+        format = "ods";
+        ({ cut, stop } = readOds(zip, writer));
+      }
     } else {
-      const main = wordMainPart(zip);
-      if (main === null) return { ok: false, reason: "not-office" };
-      format = "docx";
-      cut = readWord(zip, main, writer);
+      const main = mainPart(zip, WORD_MAIN_TYPES);
+      const book = main === null ? mainPart(zip, SHEET_MAIN_TYPES) : null;
+      if (main !== null) {
+        format = "docx";
+        cut = readWord(zip, main, writer);
+      } else if (book !== null) {
+        format = "xlsx";
+        ({ cut, stop } = readXlsx(zip, book, writer));
+      } else {
+        return { ok: false, reason: "not-office" };
+      }
     }
     return {
       ok: true,
       format,
       text: writer.result(),
-      truncated: cut === null ? false : { readPercent: Math.max(0, cut) },
+      truncated:
+        cut === null
+          ? false
+          : stop === null || cut >= 100
+            ? { readPercent: Math.max(0, cut) }
+            : { readPercent: Math.max(0, cut), sheet: stop },
     };
   } catch (error) {
     if (error instanceof ZipRefusal) {

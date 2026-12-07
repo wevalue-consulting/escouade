@@ -16,7 +16,11 @@ import {
   isLoopbackHost,
 } from "@openbot/shared/this-machine";
 import { singleUserEnabled } from "./auth/dev-actor";
-import { normalizeDomain } from "./auth/email-domain";
+import {
+  emailDomainAllowed,
+  normalizeDomain,
+  normalizeEmailAddress,
+} from "./auth/email-domain";
 import { organizationAuthority } from "./auth/organization";
 import type { ActionPolicy } from "./computer/policy";
 import { parseActionPolicy } from "./computer/policy-store";
@@ -120,6 +124,12 @@ export type AuthConfig = {
    * `auth/email-domain.ts` for why the provider's own answer is not this question.
    */
   allowedEmailDomains: string[];
+  /**
+   * Escouade (#633) : les adresses admises à la connexion (`SIGNIN_ALLOWED_EMAILS`), écrites comme
+   * `normalizeEmailAddress` les rend. Vide : pas d'avis, comme aujourd'hui. Posée, une connexion
+   * doit y figurer, en plus de passer la liste de domaines.
+   */
+  allowedEmails: string[];
   google?: OAuthClient;
   /**
    * `tenantId` decides who may sign in at all, so it is not a detail. `common` admits any Microsoft
@@ -1006,6 +1016,96 @@ export function namesNoDirectory(tenantId: string | undefined): boolean {
 }
 
 /**
+ * Escouade (#633, spec 17, question 17) : les adresses admises à la connexion
+ * (`SIGNIN_ALLOWED_EMAILS`), pour une instance qui n'ouvre qu'à un service.
+ *
+ * Vide ou absente : aucune liste, et rien ne change. Posée, chaque refus ci-dessous arrive au
+ * démarrage plutôt qu'à la connexion de quelqu'un, pour la raison que donne
+ * `SIGNIN_ALLOWED_EMAIL_DOMAINS` plus haut. Les messages donnent le rang de l'entrée, jamais
+ * l'adresse : le journal du serveur n'a pas à porter qui est admis.
+ */
+function signInAllowedEmails(
+  environment: Environment,
+  context: {
+    allowedEmailDomains: readonly string[];
+    tenantId: string | undefined;
+  },
+): string[] {
+  const named = writtenEntries(environment, "SIGNIN_ALLOWED_EMAILS");
+  if (named.length === 0) return [];
+
+  /*
+   * Une entrée qui n'est pas une adresse, un domaine écrit là par erreur par exemple, ne laisse
+   * entrer personne et ne dit rien : refusée. Une adresse hors des domaines admis ne se
+   * connecterait jamais, puisque les deux listes se cumulent : refusée aussi.
+   *
+   * Les deux contrôles jouent avant le retrait des doublons, pour que le rang soit celui de
+   * l'entrée écrite. Après, `a@exemple.fr, A@exemple.fr, b@ailleurs.fr` ferait citer l'entrée 2
+   * pour la 3.
+   */
+  const allowedEmails: string[] = [];
+  named.forEach(({ entry, rank }) => {
+    const address = normalizeEmailAddress(entry);
+    if (!address) {
+      throw new Error(
+        `SIGNIN_ALLOWED_EMAILS entry ${rank} is not an email address. Write it as alice@example.com,bob@example.com; domains go in SIGNIN_ALLOWED_EMAIL_DOMAINS`,
+      );
+    }
+    if (!emailDomainAllowed(address, context.allowedEmailDomains)) {
+      throw new Error(
+        `SIGNIN_ALLOWED_EMAILS entry ${rank} is at a domain SIGNIN_ALLOWED_EMAIL_DOMAINS does not admit, so it could never sign in. Add its domain, or remove the address`,
+      );
+    }
+    if (!allowedEmails.includes(address)) allowedEmails.push(address);
+  });
+
+  /*
+   * Sous un locataire qui ne nomme aucun annuaire, l'adresse comparée est celle que le locataire
+   * de la personne écrit lui-même : n'importe qui peut en créer un et s'y donner l'adresse d'un
+   * agent admis. La liste ne tiendrait pas, pour la raison donnée plus haut pour les domaines.
+   */
+  if (namesNoDirectory(context.tenantId)) {
+    throw new Error(
+      `SIGNIN_ALLOWED_EMAILS names addresses, but MICROSOFT_OAUTH_TENANT_ID is \`${context.tenantId}\`, which names no directory and admits accounts from any of them: the address the list is checked against is one the signing-in tenant writes for itself, so the list cannot hold. Set your directory GUID.`,
+    );
+  }
+
+  /*
+   * Un administrateur hors de la liste ne se connecterait plus, et rien d'autre ne donne le rôle :
+   * l'instance resterait sans administrateur. La procédure de retrait le rappelle : retirer une
+   * personne de la liste, c'est aussi la retirer de `INITIAL_ADMIN_EMAILS` si elle y est.
+   */
+  writtenEntries(environment, "INITIAL_ADMIN_EMAILS").forEach(
+    ({ entry, rank }) => {
+      const address = normalizeEmailAddress(entry);
+      if (!address || !allowedEmails.includes(address)) {
+        throw new Error(
+          `INITIAL_ADMIN_EMAILS entry ${rank} is not in SIGNIN_ALLOWED_EMAILS, so that administrator could never sign in. Add the address to SIGNIN_ALLOWED_EMAILS, or remove it from INITIAL_ADMIN_EMAILS`,
+        );
+      }
+    },
+  );
+
+  return allowedEmails;
+}
+
+/**
+ * Escouade (#633) : les entrées non vides d'une liste à virgules, chacune avec son rang tel que
+ * l'exploitant l'a écrit. Une entrée vide ne se garde pas, mais elle compte : dans `a,,b`, `b` est
+ * l'entrée 3, celle qu'on trouve en comptant les virgules. `commaSeparated` les retire avant de
+ * compter.
+ */
+function writtenEntries(
+  environment: Environment,
+  name: string,
+): { entry: string; rank: number }[] {
+  return (optional(environment, name) ?? "")
+    .split(",")
+    .map((value, index) => ({ entry: value.trim(), rank: index + 1 }))
+    .filter(({ entry }) => entry !== "");
+}
+
+/**
  * Sign-in, if this deployment has an identity provider to sign people in with.
  *
  * Any one of the three turns authentication on. More than one is allowed and is the normal shape
@@ -1110,6 +1210,11 @@ function authConfig(
     );
   }
 
+  const allowedEmails = signInAllowedEmails(environment, {
+    allowedEmailDomains,
+    tenantId: microsoft?.tenantId,
+  });
+
   /*
    * Nothing at all deciding who may sign in, on a deployment that is deployed. A warning rather
    * than a refusal, because a genuinely multi-tenant deployment is a real thing; arriving there by
@@ -1138,6 +1243,7 @@ function authConfig(
         ["http://127.0.0.1:3010", "http://[::1]:3010", "http://localhost:3010"],
     initialAdminEmails,
     allowedEmailDomains,
+    allowedEmails,
     ...(google ? { google } : {}),
     ...(microsoft ? { microsoft } : {}),
     ...(okta ? { okta } : {}),
@@ -1750,6 +1856,27 @@ export function loadConfig(
   const organizationAuthUrl = organizationAuthValue
     ? organizationAuthority(organizationAuthValue)
     : undefined;
+  /*
+   * Escouade (#633) : une liste d'adresses que cette instance ne lit pas ne tiendrait rien en
+   * paraissant tenir : refusée. Lue sur la variable elle-même, pas sur `auth`, qui n'existe pas sans
+   * fournisseur local : c'est la forme ordinaire du mode organisation, et celle du mode à une
+   * personne.
+   * - En mode organisation, c'est le serveur de connexion de l'organisation qui admet les personnes,
+   *   avec ou sans fournisseur local.
+   * - Sans fournisseur d'identité ici, personne ne se connecte à cette instance.
+   */
+  if (commaSeparated(environment, "SIGNIN_ALLOWED_EMAILS").length > 0) {
+    if (organizationAuthUrl) {
+      throw new Error(
+        "SIGNIN_ALLOWED_EMAILS is set, but OPENBOT_ORGANIZATION_AUTH_URL hands sign-in to the organization's server, which this list does not reach. Set the list on that server, or remove it here",
+      );
+    }
+    if (!auth) {
+      throw new Error(
+        "SIGNIN_ALLOWED_EMAILS is set, but no identity provider is, so nobody signs in here and the list holds nothing. Configure a provider, or remove the list",
+      );
+    }
+  }
   const managedAgent = managedAgentConfig(environment);
   const githubApp = githubAppConfig(environment);
   const publicUrl = (

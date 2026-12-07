@@ -252,6 +252,21 @@ describe("screenPickedFiles et les documents Word ou OpenDocument", () => {
     expect(result.rejected).toEqual([]);
   });
 
+  test("accepte un classeur Excel ou OpenDocument, typé ou non (#571, tableur)", () => {
+    const sheets = [
+      file(
+        "budget.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      ),
+      file("recettes.ods", "application/vnd.oasis.opendocument.spreadsheet"),
+      file("budget.xlsx", ""),
+      file("recettes.ods", "application/zip"),
+    ];
+    const result = screenPickedFiles(sheets, { alreadyStaged: 0 });
+    expect(result.accepted).toEqual(sheets);
+    expect(result.rejected).toEqual([]);
+  });
+
   test("accepte un document que le poste n'a pas typé : aucun type, octet-stream ou archive ZIP", () => {
     // Revue de la PR 595 : le serveur exige la signature ZIP, puis lit le document.
     const untyped = [
@@ -304,13 +319,15 @@ describe("screenPickedFiles et les documents Word ou OpenDocument", () => {
     }
   });
 
-  test("le sélecteur de fichiers propose les documents Word et OpenDocument", () => {
+  test("le sélecteur de fichiers propose les documents et les classeurs Word, Excel et OpenDocument", () => {
     const accepted = FILE_PICKER_ACCEPT.split(",");
     for (const entry of [
       DOCX,
       "application/vnd.oasis.opendocument.text",
       ".docx",
       ".odt",
+      ".xlsx",
+      ".ods",
     ])
       expect(accepted).toContain(entry);
     expect(accepted).not.toContain(".doc");

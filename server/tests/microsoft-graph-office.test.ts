@@ -14,12 +14,14 @@ import { afterAll, describe, expect, test } from "bun:test";
 import {
   DOCX_MIME,
   MAX_OFFICE_BYTES,
+  ODS_MIME,
   ODT_MIME,
+  XLSX_MIME,
 } from "@openbot/shared/attachments";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
 import { callTool } from "../src/plugins/microsoft-graph";
 import { withReadRetries } from "../src/plugins/transient";
-import { docx, odt, wp } from "./fixtures/office";
+import { docx, ods, odt, wp, xlsx, xrow } from "./fixtures/office";
 import { type FakeFile, startFakeMicrosoft } from "./support/fake-microsoft";
 import { fillOfficeLane } from "./support/office-lane";
 
@@ -43,6 +45,19 @@ const LONG = docx(
     wp(`Paragraphe ${i} d'un long rapport annuel.`),
   ).join(""),
 );
+// Escouade (#571, tableur) : un long classeur, coupé dans sa première feuille.
+const LONG_BOOK = xlsx([
+  {
+    name: "Grand livre",
+    rows: Array.from({ length: 2_000 }, (_, i) =>
+      xrow(
+        i + 1,
+        `<c r="A${i + 1}"><v>${i}</v></c><c r="B${i + 1}" t="inlineStr"><is><t>Écriture ${i}</t></is></c>`,
+      ),
+    ).join(""),
+  },
+  { name: "Annexe", rows: xrow(1, '<c r="A1"><v>1</v></c>') },
+]);
 const LEGACY = new Uint8Array(1024);
 LEGACY.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
 
@@ -70,6 +85,36 @@ const fake = startFakeMicrosoft({
         // Graph ne connaît pas toujours le type : le nom suffit à envoyer le fichier à la lecture.
         file("01DOCXOCTET", "annexe.docx", docx(wp("Annexe.")), {
           mimeType: "application/octet-stream",
+        }),
+        file(
+          "01XLSX",
+          "budget.xlsx",
+          xlsx([
+            {
+              name: "Budget",
+              rows: xrow(
+                1,
+                '<c r="A1" t="inlineStr"><is><t>Voirie</t></is></c><c r="B1"><f>1+1</f><v>12000</v></c>',
+              ),
+            },
+            {
+              name: "Brouillon",
+              state: "hidden",
+              rows: xrow(1, '<c r="A1"><v>0</v></c>'),
+            },
+          ]),
+          { mimeType: XLSX_MIME },
+        ),
+        file(
+          "01ODS",
+          "recettes.ods",
+          ods(
+            '<table:table table:name="Recettes"><table:table-row><table:table-cell office:value-type="float" office:value="42"><text:p>42</text:p></table:table-cell></table:table-row></table:table>',
+          ),
+          { mimeType: ODS_MIME },
+        ),
+        file("01LONGXLSX", "grand-livre.xlsx", LONG_BOOK, {
+          mimeType: XLSX_MIME,
         }),
         file("01DOC", "ancien.doc", LEGACY, { mimeType: "application/msword" }),
         file("01FAUX", "faux.docx", "Je ne suis pas un document."),
@@ -121,6 +166,28 @@ describe("read_file et les documents Word ou OpenDocument", () => {
     expect((await read("01DOCXOCTET")).text).toContain("Annexe.");
   });
 
+  test("un classeur Excel ou OpenDocument : chaque valeur avec sa feuille et sa cellule, la formule jamais recalculée", async () => {
+    expect((await read("01XLSX")).text).toBe(
+      "budget.xlsx\n(classeur Excel)\n\nFeuilles masquées, lues : « Brouillon ». Chacune de leurs valeurs est dite « (feuille masquée) ».\n\n## Feuille 1 sur 2 : « Budget »\n\nBudget!A1 = « Voirie »\nBudget!B1 = 12000 (formule : =1+1)\n\n## Feuille 2 sur 2 : « Brouillon » (feuille masquée)\n\nBrouillon!A1 (feuille masquée) = 0",
+    );
+    expect((await read("01ODS")).text).toBe(
+      "recettes.ods\n(classeur OpenDocument)\n\n## Feuille 1 sur 1 : « Recettes »\n\nRecettes!A1 = 42",
+    );
+  });
+
+  test("un long classeur tient dans un résultat d'outil, et la note dit la feuille et la cellule où la lecture s'est arrêtée", async () => {
+    const result = await read("01LONGXLSX");
+    expect(result.isError).toBe(false);
+    expect(result.truncated).toBe(true);
+    expect(result.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    expect(result.text).toStartWith(
+      "grand-livre.xlsx\n(classeur Excel)\n\n## Feuille 1 sur 2 : « Grand livre »\n\n'Grand livre'!A1 = 0",
+    );
+    expect(result.text).toMatch(
+      /\n\n\[Classeur coupé : limite de 19000 caractères atteinte dans la feuille 1 sur 2, à la cellule [AB]\d+\. La suite de cette feuille et les feuilles suivantes n'ont pas été lues, ni les commentaires des cellules\.\]$/,
+    );
+  });
+
   test("l'ancien format : refusé en le disant, sans être téléchargé", async () => {
     const before = fake.downloads.length;
     const result = await read("01DOC");
@@ -137,7 +204,7 @@ describe("read_file et les documents Word ou OpenDocument", () => {
     expect(result.isError).toBe(true);
     expect(result.definitive).toBe(true);
     expect(result.text).toBe(
-      "Escouade n'a pas lu « faux.docx » : ce n'est pas un document Word (.docx) ni un document OpenDocument texte (.odt) lisible.",
+      "Escouade n'a pas lu « faux.docx » : ce n'est pas un document Word (.docx), un classeur Excel (.xlsx) ni un document ou un classeur OpenDocument (.odt, .ods) lisible.",
     );
   });
 

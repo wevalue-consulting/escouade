@@ -260,6 +260,8 @@ describe("group conversations in PostgreSQL", () => {
       depth: 1,
       task: `Draft ready. @${G} can you check the numbers?`,
       group: channel.id,
+      // Escouade (#587) : la marque qui garde la réponse relayée à la lecture du registre.
+      ownerOnly: true,
     });
     expect(audit[1]?.payload.reason).toBe("depth_cap");
 

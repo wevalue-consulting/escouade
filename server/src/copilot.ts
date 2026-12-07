@@ -41,7 +41,11 @@ import { parametersFor } from "@openbot/toolkit/granted-tool";
 import { HeadlessToolsMiddleware } from "@openbot/toolkit/headless-tools";
 import { sanitizeSeededHistory } from "@openbot/toolkit/history-sanitize";
 import { executeNativeApprovalTool } from "@openbot/toolkit/native-approval";
-import { observeDetachedRun } from "@openbot/toolkit/run-stop";
+import {
+  type ArretDuRun,
+  observeDetachedRun,
+  suivreLesArrets,
+} from "@openbot/toolkit/run-stop";
 import type { RunnerLike } from "@openbot/toolkit/run-turn";
 import { defer, from, switchMap } from "rxjs";
 import { z } from "zod";
@@ -2391,6 +2395,8 @@ function remoteAgentWithStandingRole(
     tools: GrantedTool[],
     input: RunAgentInput,
     next: AbstractAgent,
+    /** Escouade (#622) : l'arrêt de ce run, pour les outils que ce côté exécute. */
+    arret: ArretDuRun,
   ) => {
     const holdingsMessage = holdingsMessageFor(tools, holds(input));
     /*
@@ -2636,6 +2642,15 @@ function remoteAgentWithStandingRole(
             execute: (args, context) => tool.execute(args, context),
           })),
           initiator,
+          /*
+           * Escouade (#622) : le drapeau d'arrêt du tour sans navigateur (#603), ici aussi. Le Stop
+           * d'une personne n'atteint que le pas en cours du collègue IA (`abortRun`) : pendant qu'un
+           * outil accordé s'exécute ici, entre deux pas, il n'y en a pas. Sans ce drapeau, l'appel
+           * suivant du même pas partait une fois l'outil fini, et un collègue IA Mastra était rappelé
+           * pour le pas suivant.
+           */
+          arret.demande,
+          arret.parUnePersonne,
         ).run(prepared, next);
       }),
     );
@@ -2658,7 +2673,15 @@ function remoteAgentWithStandingRole(
    * begins, so nothing happens until somebody is listening and a retried run chooses again.
    */
   return new CloningRemoteAgent(remote, (target) => {
+    /*
+     * Escouade (#622) : les arrêts des runs de cet agent. `target` est l'agent que le runner tient :
+     * le clone que le runtime fait pour chaque run du navigateur, l'agent du tour pour un tour du
+     * serveur. Voir `suivreLesArrets`.
+     */
+    const arretDuRun = suivreLesArrets(target);
     target.use((input, next) => {
+      // Au début du run : l'arrêt d'un run d'avant ne compte pas pour celui-ci.
+      const arret = arretDuRun();
       // First, so the endpoint is never dialled for it. The middleware the runtime adds after this
       // one serves the endpoint's run and is skipped with it.
       if (answerOwnRuns && !holds(input))
@@ -2691,7 +2714,7 @@ function remoteAgentWithStandingRole(
               )
             : // A run the runtime makes for itself is offered none of them. See `isAskedRun`.
               Promise.resolve([]),
-        ).pipe(switchMap((offered) => runWith(offered, input, next))),
+        ).pipe(switchMap((offered) => runWith(offered, input, next, arret))),
       );
       const owned =
         !!process.env.MANAGED_AGENT_TOKEN &&

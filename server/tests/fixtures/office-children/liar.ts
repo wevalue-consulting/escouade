@@ -12,7 +12,24 @@ const answers: Record<string, unknown> = {
     text: "x".repeat(limits.maxCharacters + 1),
     truncated: false,
   },
-  format: { ok: true, format: "xlsx", text: "x", truncated: false },
+  format: { ok: true, format: "pptx", text: "x", truncated: false },
+  // Escouade (#571, tableur) : une cellule qui n'en est pas une, ou un nom de feuille glissé dans la
+  // note de coupe, qui est hors de l'enveloppe des contenus non fiables.
+  sheet: {
+    ok: true,
+    format: "xlsx",
+    text: "x",
+    truncated: {
+      readPercent: 10,
+      sheet: { index: 1, count: 2, cell: "Budget!C3" },
+    },
+  },
+  sheetIndex: {
+    ok: true,
+    format: "xlsx",
+    text: "x",
+    truncated: { readPercent: 10, sheet: { index: 3, count: 2, cell: "C3" } },
+  },
   truncated: {
     ok: true,
     format: "docx",

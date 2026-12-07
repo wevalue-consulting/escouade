@@ -288,6 +288,10 @@ describe("pause", () => {
         ran = true;
         return { replyText: "no" };
       },
+      // Escouade (#603) : aucun tour arrêté ici, donc aucune ligne au registre.
+      auditStore: { insert: async () => {} },
+      // Escouade (#645) : personne n'est écartée ici.
+      ecart: async () => null,
     });
     await runner.run("run-1");
     expect(ran).toBe(false);

@@ -978,3 +978,21 @@ test("a request body that is not JSON answers 400, not a 500 with the parser's m
     });
   }
 });
+
+test("la boîte des validations rend le rangement Notion et la reprise vérifie son nom", async () => {
+  const store = storeFixture();
+  const service = serviceModule.createApprovalService(store);
+  const write = {
+    ...candidate,
+    toolRef: "notion/notion-create-pages",
+    scope: "notion",
+    notionDestination: { kind: "database" as const, title: "Comptes rendus" },
+  };
+  await store.open(approvalAction(write));
+  const [record] = (await service.inbox("owner")).requests;
+  expect(record?.action.notionDestination).toEqual(write.notionDestination);
+  expect(
+    approvalAction({ ...write, notionDestination: { kind: "unknown" } })
+      .actionDigest,
+  ).not.toBe(approvalAction(write).actionDigest);
+});

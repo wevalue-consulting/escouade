@@ -946,6 +946,72 @@ Un client d'intégration ne sert pas en production, ni l'inverse : chaque enviro
 **À venir** : le bouton officiel ProConnect, et l'essai de bout en bout en intégration avec un
 compte de test ProConnect.
 
+## Réserver l'instance à des adresses : `SIGNIN_ALLOWED_EMAILS`
+
+**Disponible** (#633, [spec 17](../produit/17-cloisonnement-entre-services.md), question 17).
+`SIGNIN_ALLOWED_EMAIL_DOMAINS` admet un domaine entier : tout agent du domaine qui se connecte
+reçoit un compte, et ProConnect ne filtre ni par SIRET ni par groupe. Pour une instance qui n'ouvre
+qu'à un service, posez en plus la liste des adresses admises :
+
+```bash
+SIGNIN_ALLOWED_EMAIL_DOMAINS=<domaine de votre organisation>
+SIGNIN_ALLOWED_EMAILS=<adresses admises, séparées par des virgules, administrateurs compris>
+```
+
+- **Ce qu'elle fait.** Une adresse hors de la liste ne se connecte pas, même d'un domaine admis :
+  aucun compte n'est créé, la personne revient à la page de connexion avec le code
+  `email_address_not_admitted`, et le registre écrit `session.refused` (raison
+  `email address not admitted by this deployment`). La liste est vérifiée aux quatre endroits où
+  l'on vérifie les domaines : la création d'un compte, chaque nouvelle connexion d'un compte qui
+  existe déjà, chaque requête qui porte un jeton Microsoft Entra (et chaque jeton qu'Escouade
+  demande à Entra au nom de la personne), et chaque requête de l'extension Recorder. Les deux
+  listes se cumulent : une connexion doit passer l'une et l'autre. Un compte que l'annuaire pousse
+  par SCIM pour une adresse hors de la liste est refusé de même : l'annuaire reçoit un refus pour
+  chacune.
+- **Comment l'écrire.** Correspondance exacte, sans joker, majuscules ignorées :
+  `alice+essai@ministere.fr` n'est pas `alice@ministere.fr`. Absente ou vide, la variable ne pose
+  aucune liste, et tout le domaine est admis.
+- **Les refus au démarrage.** Escouade refuse de démarrer, sans écrire d'adresse dans le journal
+  (il donne le rang de l'entrée), quand :
+  - une entrée n'est pas une adresse (un domaine va dans `SIGNIN_ALLOWED_EMAIL_DOMAINS`) ;
+  - une adresse est hors des domaines de `SIGNIN_ALLOWED_EMAIL_DOMAINS` : elle ne se connecterait
+    jamais ;
+  - une adresse de `INITIAL_ADMIN_EMAILS` n'est pas dans la liste : cet administrateur ne pourrait
+    plus se connecter ;
+  - `MICROSOFT_OAUTH_TENANT_ID` vaut `common`, `organizations` ou `consumers` : l'adresse comparée
+    serait celle qu'écrit l'annuaire de la personne, et n'importe qui peut en créer un ;
+  - `OPENBOT_ORGANIZATION_AUTH_URL` est posée : c'est le serveur de connexion de l'organisation qui
+    admet les personnes, et cette liste ne l'atteint pas. Posez-la sur ce serveur ;
+  - aucun fournisseur d'identité n'est configuré (`OPENBOT_SINGLE_USER=true` par exemple) : personne
+    ne se connecte, et la liste ne tiendrait rien.
+- **Chaque changement demande un redémarrage**, comme pour les domaines.
+- **Le démarrage le dit** (#645). Le journal du serveur écrit une ligne
+  `{"type":"signin-allowed-emails",…}` : `list` dit si une liste est posée, `entries` combien
+  d'adresses elle compte, doublons retirés. Jamais une adresse ni un domaine. Sans liste, la ligne
+  dit que toute adresse admise par le fournisseur d'identité et `SIGNIN_ALLOWED_EMAIL_DOMAINS` se
+  connecte : retirer la variable rouvre l'instance à tout le domaine, et la ligne le montre au
+  redémarrage. Elle n'est écrite que là où l'instance admet elle-même les personnes (pas en mode
+  organisation, ni sans fournisseur d'identité).
+
+**Retirer une personne de l'instance : deux gestes, toujours ensemble.**
+
+1. Retirez son adresse de `SIGNIN_ALLOWED_EMAILS`, et de `INITIAL_ADMIN_EMAILS` si elle y figure,
+   puis redémarrez. Sa connexion suivante est refusée, son extension Recorder l'est dès sa requête
+   suivante, et une application qui appelle Escouade avec son jeton Entra aussi.
+2. Dans **Administration → Personnes**, choisissez **Retirer** sur sa ligne. Le retrait ferme ses
+   sessions en cours et arrête ses tâches programmées (voir
+   [Gérer les personnes](#gérer-les-personnes)).
+
+Ce que la liste ne fait pas :
+
+- **Elle ne ferme pas une session déjà ouverte.** Elle ne joue qu'à l'ouverture d'une session,
+  comme la liste des domaines : une session ouverte avant le retrait reste ouverte après le
+  redémarrage, jusqu'au second geste. C'est lui qui la ferme.
+- **Elle ne vaut pas mieux que l'adresse que rend le fournisseur d'identité.** Escouade compare
+  l'adresse qu'il reçoit ; un fournisseur SAML ou OIDC enregistré par un administrateur la décide.
+- **Elle ne dit pas qui est de quel service.** Elle admet ou refuse une adresse ; la notion de
+  service arrive avec l'issue 1 de la spec 17.
+
 ## Ce que lit une personne refusée à la connexion
 
 **Disponible** (#469). Un refus au retour du fournisseur (ProConnect, ou un fournisseur SSO
@@ -956,6 +1022,7 @@ l'interface :
 | Code | Ce qui est refusé |
 |---|---|
 | `email_domain_not_admitted` | une adresse hors des domaines de `SIGNIN_ALLOWED_EMAIL_DOMAINS` |
+| `email_address_not_admitted` | une adresse hors de la liste de `SIGNIN_ALLOWED_EMAILS` (#633), même d'un domaine admis |
 | `access_removed` | une personne dont un administrateur a retiré l'accès |
 | `sso_required` | une connexion par un autre fournisseur, quand la connexion d'organisation est exigée |
 | `account_issuer_conflict` | une identité qu'un compte d'un autre émetteur tient déjà (voir plus bas) |
@@ -1136,6 +1203,29 @@ consignes** ; il est en français quand l'enregistrement le refuse. Les erreurs 
 (règles de l'ordinateur, liste d'adresses du réseau, capacités, actions d'une application) restent
 en anglais.
 
+### Consignes de la relecture automatique
+
+**Disponible.** **Administration → Validations → Consignes de la relecture automatique** : quelques
+phrases, à vous, que le relecteur automatique lit avec chaque action qu'il relit, après les règles de
+sécurité intégrées. **Vérifier les consignes** en fait relire le sens par le modèle du déploiement,
+sans rien enregistrer.
+
+**Sur les décisions récentes** rejoue le relecteur avec ces consignes sur les demandes que les agents
+ont tranchées le plus récemment : 25 par défaut, 50 au plus, un appel au modèle par demande. Le
+bouton dit combien avant de lancer quoi que ce soit, et rien n'est enregistré. Le banc montre :
+
+- combien de fois le relecteur aurait été d'accord avec l'agent, et les deux façons de ne pas
+  l'être : laisser passer ce que l'agent a refusé, ou demander ce qu'il a autorisé ;
+- pour chaque demande, comme une ligne du registre, qui l'a faite, le collègue IA, l'action et ce
+  qu'elle visait, ce que l'agent a répondu et ce que le relecteur aurait fait.
+
+**La raison du relecteur n'apparaît que sur vos propres demandes** (#621). Le relecteur lit les
+arguments d'une demande (la tâche d'un relais, le corps d'un courriel, le texte d'une page), et sa
+raison peut les citer. D'une demande d'une autre personne, le banc ne rend que la décision, comme le
+registre depuis #586 et #620, sauf pour un relais vers un collègue IA privé de la même personne, dont
+le registre garde la raison (#587). Le banc, lui, ne la rend jamais : la réponse de
+`POST /api/approvals/team/guidance/backtest` n'a alors pas de champ `reason`.
+
 ## Écrire des règles d'action
 
 **Disponible.** Chaque action d'un collègue IA passe une règle avant de s'exécuter :
@@ -1186,6 +1276,19 @@ l'exemple ci-dessus) laisse l'outil proposé, et le refus se fait à l'exécutio
 `computer_key` restent toujours proposés : leur intention dépend de la touche. Le refus à
 l'exécution reste la garantie dans tous les cas.
 
+### Limiter un collègue au brouillon de délibération
+
+Pour le [projet de délibération](projet-deliberation.md), créez un collègue intégré sans application, sans ordinateur et sans droit de consulter un autre collègue. Les pièces jointes au message suffisent.
+
+1. Dans **Collègues IA**, ouvrez la page du collègue. Dans l'adresse du navigateur, copiez l'identifiant après `/bots/`. Il commence par `agent_`, suivi d'un UUID.
+2. Dans **Administration → Règles d'action**, ajoutez la règle ci-dessous à la liste de refus de votre politique en mode `enforce`. Remplacez `agent_<uuid>` entre les guillemets par l'identifiant complet que vous venez de copier. Conservez les règles existantes.
+
+```text
+bot.id == "agent_<uuid>"
+```
+
+3. Avant de mettre ce collègue à disposition, ouvrez **Administration → Ce qui se passerait**. Dans **L'action**, choisissez ce collègue, puis **Son ordinateur** et une action, par exemple appuyer sur un bouton. Cliquez sur **Vérifier**. Dans **Ce qui se passe**, la ligne des règles d'action (« Boundaries ») doit indiquer **Refuse**. Si elle indique **Autorise**, vérifiez l'identifiant dans la règle. Vérifiez aussi les droits du profil. Le collègue doit pouvoir rendre le texte dans la conversation sans pouvoir déposer un acte ou le transmettre au contrôle de légalité.
+
 ## Gérer les personnes
 
 **Disponible.** **Administration → Personnes** liste les personnes qui se sont connectées. Sur la
@@ -1193,6 +1296,50 @@ ligne de chacune, l'interrupteur la nomme administratrice ou lui retire ce rôle
 son accès (la session en cours se termine) et **Rétablir** le lui rend, **Arrêter les ordinateurs**
 arrête ses ordinateurs en gardant leurs disques. Une adresse de `INITIAL_ADMIN_EMAILS` reste
 administratrice : l'écran ne la change pas. Chaque changement est inscrit au registre.
+
+**Ce que le retrait de l'accès arrête** (#645) :
+
+- **ses sessions** : elles sont fermées, et sa connexion suivante est refusée ;
+- **ses tâches programmées** : elles sont mises en pause, comme si elle l'avait fait elle-même, et
+  sa page des tâches programmées les montre « En pause ». La ligne du registre
+  (`person.access_revoked`) les nomme, par leurs identifiants (`routinesPaused`) ;
+- **chaque passage d'une tâche programmée en son nom** : avant chaque passage, le serveur relit en
+  base si la personne est retirée, ou si elle n'a plus de rôle. Si oui, le passage est sauté, sans
+  tour du modèle, avec sa raison sur la page des tâches programmées (« Its owner's access was
+  removed, so the routine did not run. »). Un passage sauté ne compte pas dans la règle des dix
+  échecs. Cela vaut aussi quand l'annuaire retire l'accès par SCIM, qui ne met pas les tâches en
+  pause, et pour un passage prévu avant le retrait qui n'avait pas encore commencé. Un tour déjà
+  en cours au moment du retrait n'est pas interrompu : il va au bout ;
+- **la reprise d'une décision qu'elle avait prise** : une demande de validation décidée avant le
+  retrait, et pas encore reprise, n'est pas reprise. Ni l'action validée ni la suite de la
+  conversation ne partent. La demande est close avec sa raison, et le passage de la tâche qui
+  l'attendait est sauté.
+
+**Rétablir** rend l'accès, mais ne remet pas les tâches programmées en marche : rien ne distingue
+celles que le retrait a arrêtées de celles que la personne avait déjà mises en pause, hors de la
+ligne du registre. La personne les réactive elle-même, depuis sa page des tâches programmées.
+
+Une demande de validation encore en attente au moment du retrait reste en attente : la personne
+retirée ne peut plus y répondre, et les canaux de remise (Slack, SMS, téléphone) ne lui écrivent
+plus.
+
+Quand la décision a été exécutée avant le retrait mais que la suite n'a pas pu partir, la raison
+sur la page des tâches programmées le dit (« The approved action was done, but its owner's access
+was removed, so it did not carry on after it. ») : une fois l'accès rendu, ne refaites pas l'action.
+
+**Une personne retirée avant cette version** (avant #645) : ses tâches programmées n'ont pas été
+mises en pause, sa page ne les montre pas « En pause », et la ligne du registre de son retrait ne
+porte pas de `routinesPaused`. Chaque passage de ses tâches programmées est quand même sauté, sans
+tour du modèle et sans compter dans les dix échecs, et une décision qu'elle avait prise n'est pas
+reprise : ses tâches programmées n'agissent plus en son nom. **Retirer** ne se refait pas sur une
+ligne déjà retirée, et ne les met donc pas en pause. Ne passez pas par **Rétablir** pour y arriver :
+tant que l'accès est rendu, ses tâches programmées tournent de nouveau en son nom, et ses décisions
+sont reprises, même si son adresse est retirée de `SIGNIN_ALLOWED_EMAILS`.
+
+Le retrait ne couvre pour l'instant que les tâches programmées et la reprise de ses décisions. Pour
+toute personne retirée, avant ou après cette version, ses objectifs et leurs déclencheurs, ses
+réveils, les réponses à ses questions et ses tours de groupe ne relisent pas encore le retrait :
+c'est l'issue #663.
 
 ### Déclarer les services
 
@@ -1695,10 +1842,86 @@ Le tour arrêté ne répond pas :
 - **à une action d'ordinateur, ni à une autre étape qu'exécutent les outils du tour.** Ils ne la
   lancent qu'à la fin du pas du collègue IA : un pas coupé ne l'a pas lancée, et « non exécuté » est
   vrai. Une action déjà lancée n'est pas interrompue par l'arrêt : elle va à son terme, et son
-  résultat entre dans la conversation. Le collègue IA peut alors continuer d'agir après l'arrêt,
-  un défaut relevé à part (hors de #535) ;
+  résultat entre dans la conversation. Rien ne part après elle : voir le paragraphe suivant (#603) ;
 - **à une lecture** : la refaire ne fait rien deux fois ;
 - **dans un tour qui attend une validation** : la réponse de l'étape viendra de la reprise.
+
+**Un arrêt pendant qu'un outil du tour s'exécute (#603).** L'arrêt (le Stop de la personne, le délai
+du tour, une pause ou une annulation) peut tomber entre deux pas du collègue IA, pendant qu'un outil
+du tour s'exécute : une action d'ordinateur, par exemple. Cet outil va à son terme, et son résultat
+entre dans la conversation. Puis le tour s'arrête : le collègue IA n'est pas rappelé, et ce qu'il
+aurait fait au pas suivant (envoyer un courriel, écrire chez une application) ne part pas. Une étape
+demandée dans le même pas et pas encore lancée ne part pas non plus ; elle se lit « Non fait. Le tour
+a été arrêté avant cette étape. » Quand c'est la personne qui a arrêté, le collègue IA lit que
+l'étape n'a pas été faite parce qu'elle a arrêté le tour, et qu'il ne la refait que si elle la
+redemande. Avant, l'arrêt n'atteignait que le pas en cours : l'outil fini, le collègue IA était
+rappelé et pouvait encore agir après le Stop, jusqu'à trente pas.
+
+**Un collègue IA externe arrêté depuis le navigateur (#622).** La même règle vaut quand la personne
+parle depuis le navigateur à un collègue IA externe (AG-UI ou Mastra), et que son Stop tombe pendant
+qu'un outil qui lui est accordé s'exécute sur le serveur : une lecture chez une application, par
+exemple. L'outil va à son terme, et son résultat entre dans la conversation. Une étape demandée dans
+le même pas et pas encore lancée ne part pas ; elle se lit « Non fait. Le tour a été arrêté avant
+cette étape. », et le collègue IA lit qu'il ne la refait que si la personne la redemande. Le
+collègue IA n'est pas rappelé pour le pas suivant, et le run finit arrêté. Avant, l'étape du même
+pas partait une fois l'outil fini (un courriel, une écriture), et un collègue IA Mastra était
+rappelé et pouvait encore agir. Un collègue IA AG-UI n'était pas rappelé, mais le run finissait sur
+une erreur (« The operation was aborted. ») au lieu d'un arrêt. Les outils accordés à un collègue
+IA externe suivent la même règle dans un tour du serveur (routine, tâche) : arrêté par lui-même (son
+délai, une pause), l'étape pas encore lancée y est dite non faite parce que le tour s'est arrêté.
+
+La conversation reste tenue jusqu'à la vraie fin du tour, c'est-à-dire la fin de l'outil en cours.
+Au délai, la routine ou la tâche est dite arrêtée, comme avant, au plus tard au bout du délai et de
+sa marge de cinq secondes ; mais la conversation n'est rendue qu'à la fin de l'outil en cours. Avant, elle l'était tout de suite,
+pendant que le tour continuait. Tant qu'elle est tenue, un message de la personne, une routine ou une
+reprise sur cette conversation sont refusés comme pour une conversation occupée. Une reprise après
+validation qui trouve sa conversation occupée attend désormais sans compter d'essai, puis reprend la
+conversation une fois libre ; avant, elle était retentée toutes les 10 secondes et abandonnée au
+cinquième essai. Ses attentes doublent, de 5 secondes à une minute, douze fois au plus (neuf minutes
+environ) ; au-delà, ses essais comptent comme avant. L'action validée n'est jamais refaite.
+
+**Un tour arrêté n'est jamais relancé (#603).** Arrêté par le Stop de la personne ou par son délai,
+un tour sans navigateur finit « arrêté », une issue à part. Avant, il finissait comme un échec
+ordinaire, et l'appelant le relançait : le tour relancé refaisait ce que l'arrêt avait empêché, le
+courriel du pas suivant par exemple. Le Stop de la personne n'est pas un échec. Le délai d'une
+routine en reste un pour la règle des dix échecs de suite. Désormais :
+
+- **une tâche** : son tour n'est pas relancé (avant, il l'était au bout de 10 secondes). La tâche ne
+  se lit pas « en échec » mais « À relire ». Arrêtée par la personne, sa conversation ne dit rien de
+  plus. Arrêtée par son délai, elle n'est plus relancée une seconde fois, et la conversation dit
+  « I couldn't finish this: the run took longer than N minutes. », comme avant au second essai ;
+- **une reprise après validation** : l'action validée a été faite, une fois ; le tour qui reprenait
+  la conversation, arrêté, n'est pas retenté (avant, il l'était toutes les 10 secondes, jusqu'à cinq
+  fois), et la demande est close. Une routine qui attendait cette validation est « sautée » si la
+  personne a arrêté le tour, et « en échec » s'il a atteint son délai : ce passage compte alors dans
+  les dix échecs de suite, comme ci-dessous. Mais la règle n'agit pas à ce passage, comme pour tout
+  échec d'une reprise : ni la ligne « This routine failed », ni l'extinction. Rien n'est dit dans la
+  conversation, et la routine ne s'éteint qu'à un passage suivant qui échoue ;
+- **la réponse à une question** : la réponse est reprise et finie. Rien ne dit à la personne que sa
+  réponse n'a pas été prise en compte, ni dans la conversation, ni dans Slack ou par téléphone ;
+- **une routine** : arrêtée par la personne, son passage est « sauté », comme celui d'un collègue IA
+  en pause, avec pour raison « The turn was stopped, so the routine did not finish. ». Rien n'est
+  dit dans la conversation, et la règle des dix échecs de suite ne le compte pas. Arrêtée par son
+  délai, son passage est « en échec », avec pour raison « The turn reached its time limit and was
+  stopped, so the routine did not finish. », et la règle le compte, comme avant : le premier échec
+  est dit dans la conversation, et la routine s'éteint au dixième de suite. Un tour qui atteint son
+  délai a tourné tout ce délai, et le referait à chaque passage.
+
+Chacun de ces arrêts écrit une ligne au registre (`agent.turn_stopped`) : « Répondre », non abouti,
+« Arrêté avant la fin ». Elle dit le collègue IA, qui a arrêté (la personne, ou le déploiement pour
+le délai), le travail (`task`, `approval_resume`, `question_response`, `routine`), la conversation,
+et l'identifiant du travail. Rien de ce que le tour disait ou faisait. Les autres tours sans
+navigateur (le tour d'un collègue IA dans une conversation de groupe, un message reçu par Slack ou
+par téléphone, le run d'un objectif, un point de suivi, une relance programmée, la reprise d'un tour
+après une connexion) n'étaient pas relancés et ne le sont toujours pas ; un arrêt s'y lit encore
+comme un échec, sans cette ligne au registre. Après une connexion, le tour arrêté est noté au journal
+du serveur (`sign-in-resume-failed`), et une routine qui attendait cette connexion reste « en
+attente », comme après tout échec. Un relais a son propre lanceur, que ce paragraphe ne touche pas :
+un relais qui atteint son délai est retenté une minute plus tard, comme avant.
+
+Un outil du tour qui ne finit jamais tient la conversation jusqu'au redémarrage du serveur : le tour
+arrêté attend la fin de l'outil en cours avant de la rendre. Une action d'ordinateur ne peut pas le
+faire : chaque appel à l'ordinateur a une limite de 45 secondes.
 
 Ce qui reste : un tour n'est enregistré qu'à sa fin, d'un seul bloc. Si le serveur s'arrête
 pendant le tour (un redémarrage, une panne), ses appels et leurs réponses sont perdus avec lui, et la
@@ -1842,9 +2065,9 @@ qui l'a demandé et quand.
 **Valider ne donne que les lectures.** **Valider** active l'application s'il le faut, puis donne au
 collègue IA ses actions en lecture seule, et rien qui envoie, écrit ou supprime. La ligne le dit
 avant le clic : « Valider ne donne à … que les actions en lecture seule de … ». Les écritures se
-donnent action par action sur la page du collègue IA, sous l'application : la ligne y renvoie. Une
-application sans action en lecture seule est refusée avec cette phrase, et la demande reste en
-attente.
+donnent action par action sur la page du collègue IA, sous l'application : la ligne y renvoie. Pour
+une application sans action en lecture seule, la validation est refusée et le dit ; la demande reste
+en attente.
 
 **Un don vaut pour toutes les personnes (#561).** Une application se donne au collègue IA, pas à
 une personne : un seul don vaut pour toutes celles qui lui parlent. Dès qu'un collègue IA reçoit une
@@ -1862,10 +2085,28 @@ Ne satisfont pas une demande :
 - un don d'une application hors service (un courtier sans clé, un jeton manquant) : la demande reste
   en attente, et la valider dit ce qui manque.
 
-Satisfaire une demande ne donne rien de plus : la demande est seulement fermée. Le registre inscrit
-`app_access.satisfied` pour chacune, avec la personne dont le don l'a satisfaite. Une demande restée
+Satisfaire une demande ne donne rien de plus : la demande est seulement fermée. Une demande restée
 en attente d'une version précédente, alors que le collègue IA tenait déjà l'application, part au
-prochain don ou à la prochaine validation qui touche ce collègue IA.
+prochain don ou à la prochaine validation qui touche ce collègue IA, même d'une autre application.
+
+**Ce que dit le registre (#597).** La clôture est faite par le système, pas par la personne qui a
+donné : la ligne `app_access.satisfied` est lancée par « ce déploiement », sans acteur, et la demande
+porte `deployment` comme auteur de sa réponse. Le détail de la ligne, que donnent l'export CSV du
+registre (colonne `payload`) et son API, cite le don qui l'a précédée (`after` : qui l'a fait, par
+où, quelle application, quelles actions, et la demande validée s'il y en a une). Ce don peut porter
+sur une autre application, dans le cas de la demande d'une version précédente. Le détail dit aussi
+ce que le collègue IA tient de l'application demandée (`held`), en lectures et en écritures.
+
+**Un accord partiel ferme la demande.** Une seule action donnée suffit, même une écriture : valider
+la demande ne donnerait rien de plus, car la validation ne complète pas une application déjà
+donnée. La personne ne peut plus redemander, puisque l'application est donnée. Quand `held` n'a
+aucune lecture, donnez les lectures sur la page du collègue IA, sous l'application.
+
+**Le don passe d'abord.** La clôture se fait après le don, à part. Si elle échoue, le don reste fait,
+répondu et inscrit (y compris la ligne `plugin.grants_changed` des actions enregistrées ensemble).
+Le registre inscrit alors `app_access.satisfy_failed`, « Non abouti », avec le nom de l'erreur. Les
+demandes qu'elle n'a pas closes restent en attente jusqu'au prochain don ou à la prochaine validation
+sur ce collègue IA.
 
 ## Brancher Grist
 
@@ -1988,8 +2229,10 @@ et l'accord de l'exploitant de l'instance Docs, qui ouvre son API externe à Esc
    avoir le rôle `offline_access`.
 2. **Chez Docs** (v6.1.1 testée) : `OIDC_RESOURCE_SERVER_ENABLED=True`, l'introspection du
    fournisseur, `OIDC_RS_ALLOWED_AUDIENCES=<identifiant du client d'Escouade>`, `formatted_content`
-   ajouté aux actions de `EXTERNAL_API` (un dictionnaire Python : `True`, pas `true`) et
-   `CONVERSION_UPLOAD_ENABLED=true`.
+   et `partial_update` ajoutés aux actions `documents` de `EXTERNAL_API` (un dictionnaire Python :
+   `True`, pas `true`) et `CONVERSION_UPLOAD_ENABLED=true`. `partial_update` n'est pas ouverte par
+   défaut dans Docs : sans elle, un document créé avec son contenu garde `.md` à la fin de son
+   titre (voir « Limites connues »).
 3. **Dans `.env`** d'Escouade, puis redémarrer :
 
 ```bash
@@ -2035,7 +2278,8 @@ ou créés directement ; une sous-page ne se trouve qu'en listant les sous-pages
 les plus récents, lire un document, lister ses sous-pages, créer un document au premier niveau ou
 sous un document parent.
 **Ce qu'il ne fait pas** : modifier, déplacer, partager ou supprimer un document ; ces outils
-n'existent pas. Chaque création est soumise à la personne à chaque fois, quelles que soient ses règles
+n'existent pas. Seule exception : le titre du document qu'il vient de créer, dans le même appel (voir
+« Limites connues »). Chaque création est soumise à la personne à chaque fois, quelles que soient ses règles
 ou celles de l'équipe ; seul « laisser l'action à la personne » est plus strict, par une règle ou par
 le réglage des envois. Au premier niveau, Docs crée le document en accès restreint : seule la personne
 l'ouvre, jusqu'à ce qu'elle le partage. Sous un document parent, il est aussitôt visible de ceux qui
@@ -2045,8 +2289,15 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
 
 **Limites connues.**
 
-- Le titre d'un document créé avec son contenu finit par `.md` : Docs nomme un document importé
-  d'après son fichier.
+- Docs nomme un document créé avec son contenu d'après le fichier Markdown envoyé, `.md` compris, et
+  ne laisse pas choisir un autre titre dans le même appel. Escouade renomme donc aussitôt le document
+  qu'elle vient de créer, au titre que la personne a validé (#637), par l'action `partial_update` de
+  l'API externe, que l'exploitant de Docs doit avoir ouverte (étape 2). Fermée, Docs refuse le
+  renommage : le document reste créé, son titre finit par `.md`, le collègue IA le dit sans
+  recréer le document, et la personne peut le renommer dans Docs. Ouverte, elle permet à tout
+  client admis par `OIDC_RS_ALLOWED_AUDIENCES` de changer le titre et l'extrait (`excerpt`) d'un
+  document que la personne peut modifier ; Escouade ne l'emploie que pour le titre du document
+  qu'elle vient de créer.
 - Le titre du parent et qui le voit sont lus juste avant la carte. Un parent renommé ou partagé
   autrement pendant que la carte attend fait refuser la création au moment de la reprise : la
   personne n'a pas validé ce parent-là. Le collègue IA peut la proposer de nouveau.
@@ -2149,16 +2400,16 @@ et **Refuser**.
 l'arborescence quand Fichiers ouvre l'action `search` sans indexeur, au premier niveau sinon, et il
 dit pourquoi),
 lister le premier niveau, lister un dossier, lire un fichier texte (texte, Markdown, CSV, JSON), un
-PDF ou un document Word ou OpenDocument texte, et déposer un fichier texte (`.md`, `.txt` ou `.csv`,
+PDF, un document ou un classeur Word, Excel ou OpenDocument, et déposer un fichier texte (`.md`, `.txt` ou `.csv`,
 1 Mo au plus) au premier niveau ou dans un dossier. Un fichier texte est lu jusqu'à environ 20 000
 caractères (120 000 quand il est joint). Un PDF est lu par le lecteur isolé d'Escouade, jusqu'à 8 Mo,
 300 pages et environ 19 000 caractères : son texte doit tenir dans un résultat d'outil
-(`MAX_RESULT_CHARS`, moins 1 000), alors que joint, il va jusqu'à 120 000 caractères. Un `.docx` ou un
-`.odt` est lu de la même façon, par le lecteur isolé des documents, jusqu'à 8 Mo et environ 19 000
+(`MAX_RESULT_CHARS`, moins 1 000), alors que joint, il va jusqu'à 120 000 caractères. Un `.docx`, un
+`.odt`, un `.xlsx` ou un `.ods` est lu de la même façon, par le lecteur isolé des documents, jusqu'à 8 Mo et environ 19 000
 caractères (depuis #571, qui rouvre la décision du 6 décembre 2026 prise dans #327 : voir le guide du
 RSSI, « Les documents Word et OpenDocument joints »). Le collègue IA sait où la lecture s'est
-arrêtée. Les autres fichiers (tableurs, présentations, images) sont décrits, pas lus : le collègue IA
-en donne le nom, le type, la taille et le lien.
+arrêtée. Les autres fichiers (présentations, images) sont décrits, pas lus : le collègue IA en donne
+le nom, le type, la taille et le lien.
 
 **Ce qu'il ne fait pas** : modifier, renommer, déplacer, partager ou supprimer un fichier ; ces outils
 n'existent pas. Chaque dépôt est soumis à la personne à chaque fois, quelles que soient ses règles ou
@@ -2410,9 +2661,9 @@ Limites :
 lui parle, avec son compte Google et ses droits. Escouade appelle l'API REST de Drive
 (`www.googleapis.com/drive/v3`), pas le serveur MCP de Google, réservé aux projets inscrits à son
 programme de préversion. Ouvert sur décision d'un administrateur, avec le compte de chaque personne.
-Les Google Docs, Sheets et Slides sont exportés en texte ; depuis #571, un document Word ou
-OpenDocument texte déposé tel quel est téléchargé, puis lu par le même lecteur qu'une pièce jointe
-(voir le guide du RSSI, « Les documents Word et OpenDocument joints »).
+Les Google Docs, Sheets et Slides sont exportés en texte ; depuis #571, un document ou un classeur
+Word, Excel ou OpenDocument déposé tel quel est téléchargé, puis lu par le même lecteur qu'une pièce
+jointe (voir le guide du RSSI, « Les documents Word et OpenDocument joints »).
 
 **Les droits.** Le collègue IA ne voit que ce que la personne qui lui parle peut ouvrir dans son
 Drive : c'est Google qui décide, avec son jeton. Un collègue IA d'équipe publié prend le compte de la
@@ -2453,8 +2704,8 @@ de rafraîchissement, chiffré dans le coffre du déploiement et jamais montré 
 lister les plus récents (`list_recent_files`), lire la fiche d'un fichier (`get_file_metadata` :
 nom, type, taille, propriétaire, date, lien) et lire son texte (`read_file_content`). Un Google
 Docs, Sheets ou Slides est exporté en texte (en CSV pour Sheets) ; un fichier texte est lu tel quel ;
-un document Word ou OpenDocument texte est lu par le lecteur isolé d'Escouade (depuis #571). Un PDF,
-une image, un tableur ou une présentation déposés tels quels ne sont pas lus : le collègue IA donne
+un document ou un classeur Word, Excel ou OpenDocument est lu par le lecteur isolé d'Escouade
+(depuis #571). Un PDF, une image ou une présentation déposés tels quels ne sont pas lus : le collègue IA donne
 leur nom, leur type et leur lien. Les drives partagés sont compris. Le registre inscrit chaque appel avec les identifiants
 des fichiers, jamais leur contenu.
 **Ce qu'il ne fait pas** : créer, copier, modifier, partager ou supprimer un fichier.
