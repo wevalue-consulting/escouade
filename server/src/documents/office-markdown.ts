@@ -2489,8 +2489,10 @@ class XlsxSheetReader implements XmlHandler {
         return `=${oneLineValue(written, 1_000)}`;
       }
       const origin = this.shared.get(si);
+      // La provenance passe avant le texte, qui est celui de la cellule d'origine : une ligne coupée
+      // dans la formule ne la donne pas pour celle de cette cellule (revue de la PR 649).
       if (origin)
-        return `=${oneLineValue(origin.formula, 1_000)}, écrite en ${origin.at} et recopiée ici : ses références relatives se décalent de ${origin.at} à ${at}`;
+        return `écrite en ${origin.at} et recopiée ici, ses références relatives se décalent de ${origin.at} à ${at} ; en ${origin.at} : =${oneLineValue(origin.formula, 1_000)}`;
       return "recopiée d'une autre cellule";
     }
     return written ? `=${oneLineValue(written, 1_000)}` : null;

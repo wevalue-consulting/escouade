@@ -474,8 +474,9 @@ const MUTANTS: Mutant[] = [
     group: "tableur",
     file: OFFICE_MARKDOWN,
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
-    from: " et recopiée ici : ses références relatives se décalent de ${origin.at} à ${at}`;",
-    to: " et recopiée ici`;",
+    from: " et recopiée ici, ses références relatives se décalent de ${origin.at} à ${at} ; en ${origin.at} : =",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: " et recopiée ici ; en ${origin.at} : =",
     suites: [SHEETS_SUITE],
   },
   {
@@ -484,6 +485,16 @@ const MUTANTS: Mutant[] = [
     file: OFFICE_TEXT,
     from: "Toutes les valeurs ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.]`;",
     to: "Toutes les valeurs ont été lues, mais la fin de leurs commentaires manque.]`;",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "la provenance d'une formule partagée suit son texte : une ligne coupée dans la formule la perd",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "        return `écrite en ${origin.at} et recopiée ici, ses références relatives se décalent de ${origin.at} à ${at} ; en ${origin.at} : =${oneLineValue(origin.formula, 1_000)}`;",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "        return `=${oneLineValue(origin.formula, 1_000)}, écrite en ${origin.at} et recopiée ici : ses références relatives se décalent de ${origin.at} à ${at}`;",
     suites: [SHEETS_SUITE],
   },
 ];

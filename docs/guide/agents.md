@@ -340,8 +340,9 @@ sa feuille et sa cellule**, une par ligne, pour qu'il cite un chiffre et que vou
   nommé.
 - **Une ligne ou une colonne masquée est lue**, et chacune de ses cellules est dite « (masquée) » ;
   de même pour une cellule au format `;;;` (Excel ou OpenDocument), qui ne montre rien à l'écran. Une
-  cellule écrite en blanc, ou couverte par une fusion, est lue sans marque. Le texte masqué d'une
-  cellule OpenDocument, lui, n'est pas lu.
+  cellule écrite en blanc, couverte par une fusion, ou au format `;;;` appliqué sous condition (mise
+  en forme conditionnelle), est lue sans marque. Le texte masqué d'une cellule OpenDocument, lui,
+  n'est pas lu.
 - **Un lien vers un autre classeur n'est jamais suivi.** Le collègue IA est prévenu qu'il y en a ; la
   valeur qui en vient est celle que le classeur a gardée.
 - Les cellules fusionnées et les commentaires des cellules suivent les valeurs. Les dates sont

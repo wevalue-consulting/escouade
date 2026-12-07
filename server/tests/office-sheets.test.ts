@@ -130,7 +130,7 @@ describe("un classeur Excel", () => {
         'Calculs!C1 = « 5! » (formule : =A1&"!")',
         "Calculs!D1 = 99 (formule : =[1]Feuil1!A1)",
         "Calculs!C2 = 10 (formule : =A2*2)",
-        "Calculs!C3 = 4 (formule : =A2*2, écrite en C2 et recopiée ici : ses références relatives se décalent de C2 à C3)",
+        "Calculs!C3 = 4 (formule : écrite en C2 et recopiée ici, ses références relatives se décalent de C2 à C3 ; en C2 : =A2*2)",
         "Calculs!C4 = 1 (formule : recopiée d'une autre cellule)",
       ].join("\n"),
     );
@@ -820,6 +820,36 @@ describe("la coupe d'un classeur", () => {
     expect(read.value.truncated.sheet?.cell).toBe("B1");
     expect(read.value.text).toContain("Secret!B1 (feuille masquée) = « vvvv");
     expect(read.value.text.endsWith("v")).toBe(true);
+  });
+
+  test("la dernière ligne coupée dans la formule d'une copie partagée dit déjà d'où vient la formule (revue de la PR 649)", async () => {
+    // La sonde de la revue : C3 recopie la formule longue de C2, dont les références relatives
+    // sont celles de C2 (`=A2+…`), pas celles de C3 (`=A3+…`).
+    const book = xlsx([
+      {
+        name: "F",
+        rows: [
+          xrow(
+            2,
+            `<c r="C2"><f t="shared" ref="C2:C3" si="0">${Array(251).fill("A2").join("+")}</f><v>1</v></c>`,
+          ),
+          xrow(3, '<c r="C3"><f t="shared" si="0"/><v>2</v></c>'),
+        ].join(""),
+      },
+    ]);
+    const whole = await extractOfficeText(book);
+    if (!whole.ok) throw new Error("illisible");
+    const line = whole.value.text.indexOf("F!C3 = 2");
+    expect(line).toBeGreaterThan(0);
+    // Coupée à 300 caractères du début de la ligne de C3 : au milieu du texte de la formule.
+    const read = await extractOfficeText(book, { maxCharacters: line + 300 });
+    if (!read.ok || read.value.truncated === false)
+      throw new Error("pas coupé");
+    expect(read.value.truncated.sheet?.cell).toBe("C3");
+    expect(read.value.text.slice(line)).toMatch(/ : =(A2\+)+A?2?$/);
+    expect(read.value.text.slice(line)).toStartWith(
+      "F!C3 = 2 (formule : écrite en C2 et recopiée ici, ses références relatives se décalent de C2 à C3 ; en C2 : =A2+A2+",
+    );
   });
 
   test("les fusions de la dernière feuille remplissent la place : la note ne dit pas que seuls les commentaires manquent", async () => {
