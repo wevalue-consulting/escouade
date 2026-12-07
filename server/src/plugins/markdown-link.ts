@@ -248,10 +248,11 @@ const COMPTE_ET_SECRET = String.raw`[^\s:@/\\]{1,64}:[^\s@/\\]{1,128}@`;
  *   porte la signature. Le nom commence un mot (voir {@link DEBUT_D_HOTE}), et un `?` ou un `#`
  *   n'en fait une adresse que s'il ouvre une requête ou une ancre ({@link OUVERTURE}). Depuis #514,
  *   point 5, la suite peut être encodée ({@link SUITE_ENCODEE}) : `hote.fr%2Fdepot%3Fsig%3D…`. Ce
- *   qui échappe : un hôte séparé de son seul chemin par une fin de ligne (devenue un blanc, chacun
- *   est lu seul : `hote.fr` puis `/depot/x`). Un chemin absolu seul ne se distingue pas d'un chemin
- *   de fichier qu'un message cite et qui doit rester (`/app/src/x.ts`), et le secret vit dans la
- *   requête, qui est reconnue seule (voir plus bas) ;
+ *   qui échappe : un hôte séparé de son seul chemin, avec ou sans port, par une fin de ligne
+ *   (devenue un blanc, chacun est lu seul : `hote.fr` puis `/depot/x`, `minio` puis `:9000/x`). Un
+ *   chemin absolu seul ne se distingue pas d'un chemin de fichier qu'un message cite et qui doit
+ *   rester (`/app/src/x.ts`), et le secret vit dans la requête, qui est reconnue seule, port
+ *   compris (voir plus bas) ;
  * - une adresse IPv4 sans schéma, suivie d'un chemin, d'une requête ou d'une ancre, avec ou sans
  *   port (#476) : `10.0.0.5:8443/chemin`. Sans port, un bloc d'adresses (`10.0.0.0/8`) n'en est pas
  *   une ({@link BLOC}) ;
@@ -277,11 +278,14 @@ const COMPTE_ET_SECRET = String.raw`[^\s:@/\\]{1,64}:[^\s@/\\]{1,128}@`;
  *   échappe : le compte et son secret devant un hôte sans port ni chemin (`nom:secret@hote.fr`),
  *   qu'aucun signe ne distingue de `ERROR:chef@ministere.test` ;
  * - une requête ou une ancre qui porte une clé et sa valeur, au début d'un mot, avec ou sans le
- *   chemin qui la précède (#514, point 4) : `/depot/x?X-Amz-Signature=…`, `?code=…`,
- *   `#access_token=…`, `redirect_uri=/cb?code=…`. Un hôte séparé de son chemin par une fin de
- *   ligne laissait passer sa requête : elle est reconnue sans son hôte. Le `?` ou le `#` est lu
- *   d'abord, puis ce qui le précède jusqu'au début du mot, 2 048 caractères au plus : chaque `?` ne
- *   relit que son propre chemin.
+ *   port et le chemin qui la précèdent (#514, point 4) : `/depot/x?X-Amz-Signature=…`, `?code=…`,
+ *   `#access_token=…`, `redirect_uri=/cb?code=…`, `:9000/depot/x?…`, `9000/depot/x?…`. Un hôte
+ *   séparé de son chemin, ou de son port, par une fin de ligne laissait passer sa requête : elle
+ *   est reconnue sans son hôte, que la fin de ligne tombe avant le chemin, avant le deux-points du
+ *   port ou juste après (revue de la PR 525). Le `?` ou le `#` est lu d'abord, puis ce qui le
+ *   précède jusqu'au début du mot, 2 048 caractères au plus : chaque `?` ne relit que son propre
+ *   chemin. Un nombre au début d'un mot, suivi d'une requête, se lit donc comme un port
+ *   (`2026/12/x?ref=main`, `n=1?k=2`) : le message est tu à tort.
  *
  * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin ou
  * de son ancre un nom de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4
@@ -332,7 +336,7 @@ export const PORTE_UNE_ADRESSE = new RegExp(
     `${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
     String.raw`${DEBUT_D_HOTE}${IPV6}(?::\d{1,5})?${REQUETE}`,
     String.raw`${DEBUT_DE_MOT}${COMPTE_ET_SECRET}(?:${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT}):\d{1,5}(?!\w)`,
-    String.raw`(?=${CLE_ET_VALEUR})(?<=${DEBUT_DE_MOT}(?:/[^\s?#]{0,2048})?)[?#]`,
+    String.raw`(?=${CLE_ET_VALEUR})(?<=${DEBUT_DE_MOT}(?::?\d{1,5})?(?:/[^\s?#]{0,2048})?)[?#]`,
   ].join("|"),
   "i",
 );
@@ -357,12 +361,18 @@ const MAX_LU = 20_000;
  * dire loin dans une très longue entrée : mesuré avec Bun 1.4.3, une adresse qui vient après trois
  * millions de caractères n'est pas vue ({@link PORTE_UNE_ADRESSE} répond « pas d'adresse », sans
  * lever d'erreur), alors qu'elle l'est après 2,6 millions.
- * La coupe tombe après `surUneLigne`, avant de retirer les invisibles : le texte lu est le début de
- * la ligne même que les appelants recopient, et aucun n'en recopie plus que ce début. Le message
- * d'une erreur réseau ({@link messageDuReseau}) et le détail d'une erreur de Docs ou de Fichiers
- * (`laSuiteErrorDetail`) gardent 300 unités ; la phrase du registre que lit
- * `reportedFailureForTheTrail`, 400 au plus. Un appelant qui en garderait plus que {@link MAX_LU}
- * doit monter cette borne.
+ *
+ * La coupe tombe après `surUneLigne`, avant de retirer les invisibles. Elle ne protège que si
+ * l'appelant tient deux conditions :
+ * - il passe le texte tel qu'il le recopiera, sur une ligne et sans ses blancs de tête. Un `trim`
+ *   fait après le test ferait remonter en tête une adresse que des blancs avaient poussée au-delà
+ *   de la coupe (revue de la PR 525) ;
+ * - il n'en recopie que le début. Le message d'une erreur réseau ({@link messageDuReseau}) teste
+ *   la ligne `trim`ée qu'il coupe à 300 unités. Le détail d'une erreur de Docs ou de Fichiers
+ *   (`laSuiteErrorDetail`) teste chaque partie sur une ligne et `trim`ée, et en garde 300 unités.
+ *   La phrase du registre que lit `reportedFailureForTheTrail` en a 400 au plus.
+ *
+ * Un appelant qui en garderait plus que {@link MAX_LU} doit monter cette borne.
  */
 export function commeLu(texte: string): string {
   return surUneLigne(texte)

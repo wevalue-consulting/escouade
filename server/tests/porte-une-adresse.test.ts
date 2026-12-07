@@ -414,6 +414,37 @@ describe("une requête qui porte une clé et sa valeur, séparée de son hôte :
     );
   });
 
+  test("une fin de ligne entre l'hôte et son port, ou juste après le deux-points : la requête n'est pas recopiée (revue de la PR 525)", () => {
+    for (const [avant, apres] of [
+      ["fetch failed: minio", `:9000/bucket/x?${SIGNATURE}`],
+      ["fetch failed: minio:", `9000/bucket/x?${SIGNATURE}`],
+      ["fetch failed: minio", `:9000?${SIGNATURE}`],
+      [
+        "Unable to connect to [fd00::1]",
+        ":8443/auth?state=etat-de-reconnexion",
+      ],
+      [`Unable to connect to ${HOTE}`, `:443/depot/x?${SIGNATURE}`],
+      ["Unable to connect to 10.0.0.5", ":8443/auth?state=etat-de-reconnexion"],
+    ]) {
+      const message = `${avant}\n${apres}`;
+      expect({ message, porte: porte(message) }).toEqual({
+        message,
+        porte: true,
+      });
+      expect({
+        message,
+        modele: messageDuReseau(new TypeError(message)),
+      }).toEqual({ message, modele: "" });
+      expect({
+        message,
+        registre: failureForTheTrail(new TypeError(message)),
+      }).toEqual({
+        message,
+        registre: `${markdownText(avant)} ${ADRESSE_RETIREE}`,
+      });
+    }
+  });
+
   test("le message n'est pas recopié au modèle, et le registre n'en garde que la cause", () => {
     nonRecopie("fetch failed:", `/depot/x?${SIGNATURE}`);
     nonRecopie("redirected to", "?code=code-de-la-redirection");
@@ -517,6 +548,27 @@ describe("une entrée très longue : la règle n'en lit que le début (#514, poi
     expect(failureForTheTrail(new TypeError(message))).toBe(
       `${cause} ${ADRESSE_RETIREE}`,
     );
+  });
+
+  test("le détail d'une erreur de Docs ou de Fichiers : des blancs de tête au-delà de la coupe ne cachent pas l'adresse que le `trim` ferait remonter (revue de la PR 525)", () => {
+    const adresse = `https://${HOTE}/x?${SIGNATURE}`;
+    for (const blancs of [" ", "\n", "\u0085"]) {
+      // Le détail seul : la partie entière est tue.
+      for (const corps of [
+        { detail: `${blancs.repeat(20_001)}${adresse}` },
+        { errors: [{ detail: `${blancs.repeat(20_001)}${adresse}` }] },
+      ])
+        expect({ blancs, detail: laSuiteErrorDetail(corps) }).toEqual({
+          blancs,
+          detail: "",
+        });
+      // Après le nom d'un champ, les blancs restent au milieu : l'adresse reste au-delà des 300.
+      const nomme = laSuiteErrorDetail({
+        title: [`${blancs.repeat(20_001)}${adresse}`],
+      });
+      expect(nomme).not.toContain(HOTE);
+      expect(nomme).not.toContain(SIGNATURE);
+    }
   });
 
   test("une adresse juste avant la coupe est lue ; au-delà, elle n'est pas lue, et rien d'elle n'est recopié", () => {

@@ -603,8 +603,10 @@ ligne.
         `nom:secret@proxy.exemple.fr:3128`, l'adresse d'un mandataire avec son mot de passe, dont
         GFM fait un lien `mailto:` vers `secret@proxy.exemple.fr` ;
       - depuis #514, une requête ou une ancre qui porte une clé et sa valeur au début d'un mot, avec
-        ou sans le chemin qui la précède (`/depot/x?X-Amz-Signature=…`, `?code=…`,
-        `redirect_uri=/cb?code=…`) : la requête d'un hôte passé à la ligne n'est plus recopiée.
+        ou sans le port et le chemin qui la précèdent (`/depot/x?X-Amz-Signature=…`, `?code=…`,
+        `redirect_uri=/cb?code=…`, `:9000/depot/x?…`, `9000/depot/x?…`) : la requête d'un hôte
+        passé à la ligne n'est plus recopiée, que la fin de ligne tombe avant le chemin, avant le
+        deux-points du port ou juste après.
     - Les deux se lisent sans aucun caractère ignorable par défaut d'Unicode, liants compris : un
       invisible glissé dans `refresh_url` ou entre deux barres n'y cache rien.
 
@@ -646,13 +648,15 @@ ligne.
     (`hôte#<jeton>`). Depuis #514, de même : `Error:500/Internal` (un mot, deux-points, un
     nombre et une barre, comme un nom sans point avec son port et son chemin),
     `ERROR:chef@ministere.test:25` (comme un compte, son secret, un hôte et son port), et la
-    requête qu'un message cite (`GET /v1.0/me/messages?$top=10 failed`, `Error #42=fatal`). La
+    requête qu'un message cite (`GET /v1.0/me/messages?$top=10 failed`, `Error #42=fatal`, ou
+    un nombre au début d'un mot qui se lit comme un port : `2026/12/x?ref=main`). La
     cause qui précède reste au registre.
 
     Ce qu'elle ne voit pas, et pourquoi :
-    - un hôte sans schéma séparé de son seul chemin par une fin de ligne (`hôte.fr` puis
-      `/depot/x`) : chacun est lu seul, et un chemin absolu seul ne se distingue pas d'un chemin de
-      fichier qu'un message cite (`/app/src/x.ts`). Le secret vit dans la requête, reconnue seule ;
+    - un hôte sans schéma séparé de son seul chemin, avec ou sans port, par une fin de ligne
+      (`hôte.fr` puis `/depot/x`, `minio` puis `:9000/x`) : chacun est lu seul, et un chemin absolu
+      seul ne se distingue pas d'un chemin de fichier qu'un message cite (`/app/src/x.ts`). Le
+      secret vit dans la requête, reconnue seule, port compris ;
     - un compte et son mot de passe devant un hôte sans port ni chemin (`nom:secret@hôte.fr`),
       qu'aucun signe ne distingue de `ERROR:chef@ministere.test` ;
     - `ftp:hôte/x`, sans point ni port : GFM n'en fait pas de lien, l'interface retire `ftp:` de
