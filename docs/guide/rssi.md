@@ -498,6 +498,19 @@ ligne.
     dit d'où vient la panne. Les messages mesurés sur Bun 1.4.3 (connexion refusée ou coupée, nom
     introuvable, certificat auto-signé) ne portaient aucune adresse ; un test par connecteur
     vérifie la règle sur des messages construits pour la piéger, et un par téléchargement.
+  - **Le refus de Google Drive et l'échec d'un outil suivent la même règle** (#412, points 1 et 2).
+    - **Google Drive** recopiait la phrase de son refus (`error.message` du corps) telle quelle :
+      sur plusieurs lignes, sans borne, son Markdown lu, et souvent avec l'adresse de la console.
+      Elle passe par `messageDuReseau`. Ce que cela coûte : le 403 le plus courant, l'API Drive non
+      activée sur le projet, nomme l'API et donne l'adresse de la console dans la même phrase ; il
+      ne dit plus que `Google Drive refused this request (403).`, et le guide de Google Drive renvoie
+      à l'étape qui active l'API.
+    - **« That tool could not be called »** recopiait au modèle le message brut d'une erreur que
+      lève un outil : un serveur MCP distant, un courtier, le runtime. Il passe par la même règle,
+      aux deux portes : celle des collègues IA du serveur (`server/src/plugins/tools.ts`) et celle
+      des collègues IA distants (`/api/agent-tools/call`, `server/src/app.ts`, après
+      `withoutStatement`). Un test vérifie que les deux disent la même phrase. Une erreur de ce
+      déploiement (`isDeploymentFault`) reste une phrase fixe, et un refus garde sa phrase entière.
   - **Les adresses nues ne sont plus des liens dans le résultat d'un outil** (#367, point 1).
     L'interface lit le Markdown étendu (GFM, Streamdown), qui fait un lien d'une adresse
     `https://…`, `www.…` ou d'un courriel écrits en clair, dans un nom comme dans un corps de
@@ -560,8 +573,27 @@ ligne.
     près quand le document a un contenu (vérifié par des tests qui comparent la carte et ce que
     reçoivent Graph et Docs).
 
-    Un envoi (`send_mail`) n'en retire aucune : il part tel que le modèle l'a écrit et que la carte
-    le montre. Le contenu d'un document Docs non plus : c'est du Markdown, où `\[` se lit `[`.
+    **Une seule règle pour ce qui part chez un tiers, depuis #412** (point 4). Un envoi
+    (`send_mail` de la messagerie) gardait ses barres obliques (choix de la PR 384), alors qu'une
+    invitation les perdait : le destinataire d'un envoi recevait `Re: \[EXT\] Budget R\&D`. Tout
+    champ de texte brut qu'une autre personne lira hors d'Escouade les perd désormais avant la
+    carte, par `sansEchappementMarkdown` : sujet et corps d'un brouillon et d'un envoi, sujet, lieu
+    et texte d'une invitation, titre d'un document Docs, nom d'un fichier déposé dans Fichiers
+    (point 3, ci-dessous). Un envoi part toujours tel que la carte le montre ; la carte le montre
+    sans ces barres, et le test qui le vérifie compare la carte et le message reçu par la messagerie
+    de test. Ce que la règle coûte : une barre oblique que le modèle écrit lui-même devant `[`, `<`
+    ou `&` dans un envoi (un chemin, une expression régulière, du LaTeX) part sans elle ; la carte le
+    montre avant l'envoi. Restent hors de la règle, parce que ce sont du Markdown ou des données : le
+    contenu d'un document Docs (`\[` s'y lit `[`), le contenu d'un fichier déposé dans Fichiers
+    (Markdown, texte ou CSV, où une barre oblique peut compter), et les valeurs de Grist (le modèle
+    les lit en JSON dans une zone de code, sans échappement à recopier).
+
+    **Le nom d'un fichier déposé dans Fichiers** (#412, point 3). `uploadFileName` change chaque `/`
+    et `\` en `-`, après la carte : un nom recopié d'un champ échappé (`Compte rendu \[EXT\].md`)
+    se lisait ainsi sur la carte, et Fichiers recevait `Compte rendu -[EXT-].md`. La carte montre
+    désormais le nom tel que Fichiers l'écrit (`uploadFileName(sansEchappementMarkdown(nom))`, dans
+    `readBeforeApproval`), à la racine comme dans un dossier, comme le titre d'un document Docs.
+    Vérifié jusqu'à la réservation que reçoit le faux Fichiers, et par la reprise d'un dépôt validé.
   - **Ce qui reste.** Le corps d'un courriel, le texte d'un document ou d'un fichier ne sont pas
     échappés : ils restent du texte cité, dans l'enveloppe des contenus non fiables, avec leur
     Markdown. Les noms de dossiers de la messagerie ne le sont pas non plus : le modèle les rend en

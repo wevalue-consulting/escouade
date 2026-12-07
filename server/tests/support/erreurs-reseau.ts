@@ -3,7 +3,9 @@
 /**
  * Escouade (#381, point 7) : des messages qu'un `fetch` qui lève peut porter, pour les tests des
  * connecteurs qui les recopient après « … could not be reached » (Microsoft 365, Google Drive, Docs,
- * Fichiers), par la règle commune `messageDuReseau` (`markdown-link.ts`).
+ * Fichiers), par la règle commune `messageDuReseau` (`markdown-link.ts`). Depuis #412, aussi pour
+ * la phrase d'un refus de Google Drive et le message d'une erreur que rend un outil, qui suivent la
+ * même règle.
  */
 import {
   ADRESSE_DE_RECONNEXION,

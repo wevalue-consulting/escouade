@@ -1044,6 +1044,85 @@ describe("avant la carte de validation", () => {
     }
   });
 
+  /*
+   * Escouade (#412, point 3) : `uploadFileName` change chaque `/` et `\` en `-`, après la carte. Un
+   * nom recopié d'un champ échappé (`Compte rendu \[EXT\] R\&D 2026/12.md`) se lisait ainsi sur la
+   * carte, et Fichiers recevait `Compte rendu -[EXT-] R-&D 2026-12.md`. La carte montre désormais le
+   * nom tel que Fichiers l'écrit, sans les barres obliques de l'échappement (#412, point 4), comme le
+   * titre d'un document Docs (PR 403). Vérifié jusqu'à la réservation que reçoit Fichiers, à la
+   * racine et dans un dossier, et sur une reprise, qui repasse par la lecture d'avant la carte.
+   */
+  test("le nom sur la carte est celui que Fichiers écrit, à la racine comme dans un dossier (#412, point 3)", async () => {
+    const cas: [string | undefined, string, string][] = [
+      [
+        undefined,
+        "Compte rendu \\[EXT\\] R\\&D 2026/12.md",
+        "Compte rendu [EXT] R&D 2026-12.md",
+      ],
+      [
+        ALICE_FOLDER,
+        "Compte rendu \\[EXT\\] R\\&D 2026/12.md",
+        "Compte rendu [EXT] R&D 2026-12.md",
+      ],
+      // Une paire `\\` reste une paire pour l'échappement, puis chaque barre devient un tiret.
+      [
+        undefined,
+        "\\\\serveur\\partage\\[Service].txt",
+        "--serveur-partage[Service].txt",
+      ],
+      // Un nom sans barre oblique ne change pas.
+      [undefined, "cr.md", "cr.md"],
+    ];
+    for (const [folderId, filename, ecrit] of cas) {
+      const args = {
+        filename,
+        content: "# CR",
+        ...(folderId ? { folderId } : {}),
+      };
+      const read = await readBeforeApproval(
+        "upload_file",
+        args,
+        async () => alice(),
+        ENVIRONMENT,
+      );
+      if (!read || !("args" in read))
+        throw new Error("Le dépôt aurait dû être montré.");
+      // La carte montre `read.args` (`approvalPreview`) : le nom tel qu'il s'écrira.
+      expect({ filename, carte: read.args.filename }).toEqual({
+        filename,
+        carte: ecrit,
+      });
+      // La reprise d'un dépôt validé repasse par la lecture : la carte ne change pas.
+      const reprise = await readBeforeApproval(
+        "upload_file",
+        read.args,
+        async () => alice(),
+        ENVIRONMENT,
+      );
+      expect(reprise).toEqual(read);
+      // Ce que Fichiers reçoit : le nom de la carte, caractère pour caractère.
+      const avant = fake.requests.length;
+      const result = await callTool(
+        alice(),
+        "upload_file",
+        read.args,
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(false);
+      const reserve = fake.requests
+        .slice(avant)
+        .find(
+          (sent) =>
+            sent.method === "POST" &&
+            sent.path ===
+              (folderId
+                ? `/external_api/v1.0/items/${folderId}/children/`
+                : "/external_api/v1.0/items/"),
+        );
+      expect(JSON.parse(reserve?.body ?? "{}").filename).toBe(ecrit);
+    }
+  });
+
   test("les autres outils n'ont rien à lire", async () => {
     expect(
       await readBeforeApproval(

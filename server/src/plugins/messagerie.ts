@@ -626,16 +626,22 @@ function envoiDe(
  * Escouade (#367, point 6) : le sujet et le corps d'un brouillon, sans les barres obliques que le
  * modèle a recopiées d'un champ échappé, AVANT la carte de validation (`brouillonSansEchappement`,
  * `markdown-link.ts`). Les arguments rendus remplacent ceux du modèle pour la carte, la règle et
- * l'écriture (`calls.ts`) : la personne valide le brouillon tel qu'il s'écrira, barres retirées. Pas
- * `send_mail`, qui part tel que le modèle l'a écrit et que la carte le montre. Aucune connexion.
+ * l'écriture (`calls.ts`) : la personne valide le brouillon tel qu'il s'écrira, barres retirées.
+ * Aucune connexion.
+ *
+ * Escouade (#412, point 4) : `send_mail` aussi. La règle est la même pour tout ce qui part chez un
+ * tiers en texte brut (brouillon, envoi, invitation, titre Docs, nom de fichier dans Fichiers ; voir
+ * `sansEchappementMarkdown`). L'envoi gardait ses barres obliques (choix de la PR 384), alors
+ * qu'une invitation les perd depuis la PR 403 : Bob recevait `Re: \[EXT\] Budget R\&D`. Il part
+ * toujours tel que la carte le montre ; la carte montre désormais le texte sans elles.
  */
 export async function readBeforeApproval(
   toolName: string,
   args: Record<string, unknown>,
 ): Promise<{ args: Record<string, unknown> } | null> {
-  if (toolName !== "create_draft") return null;
-  const brouillon = brouillonSansEchappement(args);
-  return brouillon ? { args: brouillon } : null;
+  if (toolName !== "create_draft" && toolName !== "send_mail") return null;
+  const ecrit = brouillonSansEchappement(args);
+  return ecrit ? { args: ecrit } : null;
 }
 
 export async function refusalBeforeApproval(

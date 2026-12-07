@@ -358,6 +358,27 @@ site que l'action ouvrirait ; seuls **Autoriser une fois** et **Refuser** sont p
 vous lui donnez vous-même demande
 aussi, une fois : une fois ouvert, la suite de la lecture sur ce site ne redemande pas.
 
+**Les barres obliques qu'il lit ne partent pas chez les autres** (#412). Le collègue IA lit ce
+qu'écrit un tiers (le sujet d'un courriel, le nom d'un fichier, le titre d'un événement) avec une
+barre oblique inverse `\` devant certains signes : `\[EXT\] Budget R\&D`. C'est ainsi qu'Escouade
+le montre à l'écran tel que le tiers l'a écrit. Une seule règle vaut pour tout ce qui part chez
+quelqu'un d'autre en texte brut : ces barres sont retirées **avant la carte**, et la carte montre le
+texte tel qu'il partira. Elle s'applique :
+
+- au sujet et au texte d'un courriel, brouillon ou envoi (Microsoft 365, messagerie) ;
+- au sujet, au lieu et au texte d'une invitation (Microsoft 365) ;
+- au titre d'un document Docs ;
+- au nom d'un fichier déposé dans Fichiers.
+
+Pourquoi : quand le collègue IA reprend un sujet pour répondre, le destinataire recevait
+`Re: \[EXT\] Budget R\&D` ; ces barres sont celles d'Escouade, pas celles du tiers. Ce que la règle
+retire, même quand c'est le collègue IA qui l'a écrit, est dit plus bas pour Microsoft 365 : un chemin
+`C:\Users\<nom>` y devient `C:\Users<nom>`, et deux barres de suite restent (`\\serveur\partage`).
+Si un texte ne doit pas partir ainsi, refusez la carte. Ne sont pas touchés : le contenu
+d'un document Docs ou d'un fichier déposé dans Fichiers (du Markdown, où `\[` se lit déjà `[`, ou un
+fichier texte ou CSV, où une barre oblique peut compter), et les valeurs écrites dans Grist (le
+collègue IA les lit en JSON, sans barre ajoutée).
+
 ## Reprendre la main
 
 **Disponible.** Si le collègue IA bute sur une page de connexion ou une double authentification, il
@@ -576,7 +597,10 @@ dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté es
   accès : la carte le montre alors en entier, sinon il n'est pas proposé. Elle nomme aussi le dossier
   (« Folder title ») et dit qui le voit (« Folder access ») : vérifiez-les avant d'autoriser. Un
   dossier où vous ne pouvez pas déposer n'est pas proposé. Fichiers vérifie un fichier déposé avant de
-  l'ouvrir : il est lisible quelques instants après.
+  l'ouvrir : il est lisible quelques instants après. Le nom perd les barres obliques que le collègue
+  IA lit devant certains signes (voir « Valider ou refuser une action »), et une barre `/` ou `\` y
+  devient un tiret (`Relevé 2026/12.md` s'écrit `Relevé 2026-12.md`) : la carte montre le nom tel que
+  Fichiers l'écrira (#412).
 - **Jamais** : il ne modifie, ne renomme, ne déplace, ne partage ni ne supprime un fichier.
 
 Exemple : « Cherche le planning du projet Pivot dans Fichiers, et dépose le compte rendu d'hier dans
@@ -646,14 +670,15 @@ routine lancée sans vous ne l'ouvre pas.
   d'un courriel s'y écrit tel qu'il était, sans les barres obliques qu'il lit devant `[`, `&` ou `<`
   (#367). Un brouillon perd les mêmes barres obliques que dans Microsoft 365 (plus haut), même
   écrites par le collègue IA : un chemin `C:\Users\<nom>` y devient `C:\Users<nom>`. La carte, si
-  une règle vous soumet le brouillon, le montre déjà tel qu'il s'écrira. Un envoi, lui, part tel
-  que la carte le montre, sans rien retirer. Ce dossier est celui que
+  une règle vous soumet le brouillon, le montre déjà tel qu'il s'écrira. Ce dossier est celui que
   votre messagerie déclare comme tel, sinon un dossier `Drafts` ou `Brouillons` à la racine de votre
   boîte, jamais un dossier rangé sous un autre. S'il n'y en a pas, le collègue IA vous le dit.
 - **Envoyer** : seulement à des adresses de votre organisation, et seulement après votre
   validation, à chaque fois. La carte montre les destinataires, le sujet et le texte en entier ;
   **Autoriser une fois** ou **Refuser**. Vers une adresse extérieure, vous écrivez vous-même depuis
-  votre messagerie. Ni transfert, ni copie cachée, ni pièce jointe.
+  votre messagerie. Ni transfert, ni copie cachée, ni pièce jointe. Un envoi perd les mêmes barres
+  obliques qu'un brouillon, avant la carte : la carte montre le message tel que vos destinataires le
+  recevront (#412 ; jusque-là, un envoi les gardait).
 
 Exemple : « Résume les messages non lus de ma boîte, puis range celui du budget dans Archives. »
 Ou : « Lis le contrat joint au message de Bob et dis-moi sa date de fin. »

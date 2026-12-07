@@ -167,6 +167,12 @@ const MAX_NETWORK_ERROR_CHARS = 300;
  * recopié du tout, comme un champ à adresse. Un nom d'hôte seul (`getaddrinfo ENOTFOUND
  * docs.exemple.fr`) n'est pas une adresse au sens de cette règle : GFM n'en fait pas de lien, et il
  * nomme le service que le déploiement appelle, ce qui dit d'où vient la panne.
+ *
+ * Escouade (#412) : la même règle, pour tout message seul qu'un tiers écrit et que le modèle lit
+ * après une phrase d'Escouade. Le détail d'un refus de Google Drive (`error.message` de son corps,
+ * `google-drive-rest.ts`), et le message d'une erreur que rend un outil (« That tool could not be
+ * called », aux deux portes : `tools.ts` et `app.ts`). Une seule fonction pour la règle : un texte
+ * ou une erreur, rendu tel que le modèle le lit.
  */
 export function messageDuReseau(error: unknown): string {
   const dit = surUneLigne(
@@ -225,8 +231,19 @@ const ECHAPPEMENT_RECOPIE =
  *
  * La personne voit ce que le brouillon perd : la règle s'applique avant la carte de validation
  * (`readBeforeApproval` de `microsoft-graph.ts` et de `messagerie.ts`), et la carte montre le texte
- * qui s'écrira. Seulement pour un brouillon, relu dans la messagerie avant de partir : un envoi
- * (`send_mail`) part tel que le modèle l'a écrit et que la carte le montre, barres obliques comprises.
+ * qui s'écrira.
+ *
+ * UNE RÈGLE POUR CE QUI PART CHEZ UN TIERS (#412, point 4). Tout champ de texte brut qu'une autre
+ * personne lira hors d'Escouade perd ces barres obliques avant la carte : le sujet et le corps d'un
+ * brouillon (Microsoft 365, messagerie) et d'un envoi (`send_mail` de la messagerie, qui les gardait
+ * depuis la PR 384), le sujet, le lieu et le texte d'une invitation (`create_event`, #381), le titre
+ * d'un document Docs (#381), le nom d'un fichier déposé dans Fichiers (#412, point 3). La raison :
+ * ces barres sont celles de l'échappement d'Escouade, posées pour que l'écran montre le texte du
+ * tiers tel qu'il l'a écrit ; recopiées dans du texte brut, elles arrivent telles quelles chez le
+ * destinataire (`Re: \[EXT\] Budget R\&D`). Ce qui part en Markdown ou comme données les garde : le
+ * contenu d'un document Docs (Markdown, où `\[` se lit déjà `[`), le contenu d'un fichier déposé dans
+ * Fichiers (Markdown, ou des données CSV et du texte où une barre oblique peut compter), les valeurs
+ * de Grist (le modèle les lit en JSON dans une zone de code, sans échappement à recopier).
  */
 export function sansEchappementMarkdown(texte: string): string {
   return texte.replace(

@@ -136,11 +136,13 @@ Google will not accept the token at all. Reconnecting the account at
 not cover this connector — check what the **Access** section reports as granted against the
 `drive.readonly` scope this connector asks for.
 
-### "Google Drive refused this request (403): …"
+### "Google Drive refused this request (403): …" or "Google Drive refused this request (403)."
 
 The credential is fine; Google accepted it and refused the request. Read the sentence after the colon
-— it is Google's own, and for the most common cause it names the API and includes the console URL to
-enable it. That cause is [step 1](#1-enable-the-drive-api): `drive.googleapis.com` is not enabled on
+— it is Google's own, put on one line, cut at 300 characters and escaped. Escouade (#412) leaves it
+out entirely when it carries an address, and for the most common cause it does: Google names the API
+and gives the console URL to enable it in the same sentence. A 403 with nothing after its status is
+therefore most likely [step 1](#1-enable-the-drive-api): `drive.googleapis.com` is not enabled on
 the project.
 
 Enabling an API takes a few minutes to propagate. Wait, then try again.

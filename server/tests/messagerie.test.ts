@@ -16,6 +16,7 @@ import {
   horsOrganisation,
   listTools,
   nomDePiece,
+  readBeforeApproval,
   refusalBeforeApproval,
 } from "../src/plugins/messagerie";
 import {
@@ -291,6 +292,52 @@ describe("les destinataires", () => {
     // Une lecture n'a pas de carte à éviter.
     expect(
       await refusalBeforeApproval("read_mail", { uid: 1 }, POSEE),
+    ).toBeNull();
+  });
+});
+
+/*
+ * Escouade (#412, point 4) : une règle pour ce qui part chez un tiers en texte brut. Un envoi perd,
+ * avant la carte, les barres obliques que le modèle recopie d'un champ échappé, comme un brouillon
+ * (#367, point 6) et une invitation (#381) : le sujet et le corps seulement, et rien d'autre.
+ */
+describe("avant la carte, un envoi comme un brouillon (#412, point 4)", () => {
+  const ecrit = {
+    to: ["bob@ministere.example"],
+    cc: ["claire@ministere.example"],
+    subject: "Re: \\[EXT\\] Budget R\\&D",
+    body: "À propos de « \\[EXT\\] Budget R\\&D » : sur \\\\serveur\\partage.",
+  };
+
+  test("send_mail et create_draft : le sujet et le corps sans les barres de l'échappement, `\\\\` gardé", async () => {
+    for (const outil of ["send_mail", "create_draft"])
+      expect({ outil, lu: await readBeforeApproval(outil, ecrit) }).toEqual({
+        outil,
+        lu: {
+          args: {
+            to: ["bob@ministere.example"],
+            cc: ["claire@ministere.example"],
+            subject: "Re: [EXT] Budget R&D",
+            body: "À propos de « [EXT] Budget R&D » : sur \\\\serveur\\partage.",
+          },
+        },
+      });
+  });
+
+  test("rien à retirer, ou un autre outil : rien n'est rendu", async () => {
+    for (const outil of ["send_mail", "create_draft"])
+      expect(
+        await readBeforeApproval(outil, {
+          ...ecrit,
+          subject: "Point",
+          body: "Bonjour",
+        }),
+      ).toBeNull();
+    expect(
+      await readBeforeApproval("move_mail", {
+        uid: 1,
+        destination: "\\[Archives\\]",
+      }),
     ).toBeNull();
   });
 });

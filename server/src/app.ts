@@ -135,6 +135,7 @@ import type { BrokerProvider } from "./plugins/access";
 import type { AccountModeSwitch } from "./plugins/account-mode";
 import type { ComposioBroker } from "./plugins/broker";
 import { createAppGrantDraftRoutes } from "./plugins/grant-translate";
+import { reseauDit } from "./plugins/markdown-link";
 import { createPluginRoutes } from "./plugins/routes";
 import { searxngSearchPage } from "./plugins/searxng-address";
 import { createSharedUseRoutes } from "./plugins/shared-use-routes";
@@ -2355,10 +2356,16 @@ export function createApp(
               isError: true,
             });
           }
+          /*
+           * Escouade (#412, point 2) : la phrase de la porte de `plugins/tools.ts`, mot pour mot.
+           * Ce que dit l'erreur, sans sa requête (`withoutStatement`), suit la règle du détail d'une
+           * erreur (PR 377, `reseauDit`) : une ligne, 300 caractères, échappée, et rien du tout si
+           * elle porte une adresse.
+           */
           return context.json({
             text:
               error instanceof Error && !isDeploymentFault(error)
-                ? `That tool could not be called: ${withoutStatement(error)}`
+                ? `That tool could not be called${reseauDit(withoutStatement(error))}`
                 : "That tool could not be called.",
             isError: true,
           });

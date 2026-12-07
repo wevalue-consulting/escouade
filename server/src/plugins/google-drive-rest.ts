@@ -6,6 +6,7 @@ import {
   markdownLine,
   markdownLinkText,
   markdownText,
+  messageDuReseau,
   reseauDit,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
@@ -212,16 +213,24 @@ async function request(
 
   if (!response.ok) {
     /*
-     * Google's own sentence, kept. For a 403 this is where it names the API that is not enabled and
-     * gives the console URL, which is the difference between a fix and a guess. Dropping it once
-     * already cost a diagnosis.
+     * Google's own sentence, kept when it can be: it says which file is missing, which scope is
+     * short, which quota ran out. Dropping it once already cost a diagnosis.
+     *
+     * Escouade (#412, point 1) : mais pas tel quel. Il arrivait au modèle, à l'écran et au registre
+     * (`failure` de `mcp.call_failed`) sur plusieurs lignes, sans borne, son Markdown lu, et souvent
+     * avec l'adresse de la console. Il suit la règle du détail d'une erreur (PR 377, par
+     * `messageDuReseau`) : une ligne, 300 caractères, échappé, et pas recopié du tout s'il porte une
+     * adresse. Ce que cela coûte : le 403 le plus courant, l'API Drive non activée sur le projet,
+     * nomme l'API et donne l'adresse de la console dans la même phrase ; il ne dit plus que son
+     * statut, et le guide de Google Drive renvoie à l'étape 1
+     * (`docs/amont-openbot/plugins/google-drive.md`).
      */
     const body = await response.text().catch(() => "");
     let detail = "";
     try {
       const parsed = JSON.parse(body) as { error?: { message?: unknown } };
       if (typeof parsed.error?.message === "string")
-        detail = parsed.error.message;
+        detail = messageDuReseau(parsed.error.message);
     } catch {
       // Not JSON. The status alone is still worth saying.
     }

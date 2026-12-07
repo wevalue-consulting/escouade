@@ -28,6 +28,7 @@ import {
   markdownText,
   messageDuReseau,
   reseauDit,
+  sansEchappementMarkdown,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
@@ -669,6 +670,20 @@ export async function readBeforeApproval(
   if (toolName !== "upload_file") return null;
   const shown: Record<string, unknown> = {};
   for (const key of UPLOAD_KEYS) if (key in args) shown[key] = args[key];
+  /*
+   * Escouade (#412, point 3) : le nom tel que Fichiers l'écrira, montré sur la carte, comme le titre
+   * d'un document Docs (revue de la PR 403). D'abord sans les barres obliques que le modèle a
+   * recopiées d'un champ échappé (`sansEchappementMarkdown`, la règle de ce qui part chez un tiers,
+   * #412 point 4), puis par `uploadFileName`, qui change chaque `/` et `\` en `-`. Avant, la carte
+   * montrait `Compte rendu \[EXT\] 2026/12.md`, et Fichiers recevait `Compte rendu -[EXT-] 2026-12.md`.
+   * Les deux sont idempotentes, et `uploadFileName` ne laisse aucune barre oblique : `callTool`, qui
+   * repasse `uploadFileName`, écrit ce nom-là, et la reprise d'un dépôt validé le retrouve. Un nom
+   * qu'elle refuse reste tel quel : `refusalBeforeApproval` l'a déjà refusé avant la carte.
+   */
+  if (typeof args.filename === "string") {
+    const ecrit = uploadFileName(sansEchappementMarkdown(args.filename));
+    if (ecrit !== null) shown.filename = ecrit;
+  }
   const folderId = folderOf(args);
   if (folderId === null) return { args: shown };
   if (folderId === false)
