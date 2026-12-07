@@ -1560,7 +1560,9 @@ qui lui est propre :
 - **Les répétitions d'OpenDocument** (une ligne ou une cellule répétée un million de fois) ne sont
   pas déroulées quand elles sont vides : une feuille de 1 048 576 lignes vides se lit en quelques
   millisecondes, et une cellule qui n'a qu'un commentaire, répétée sur toute la feuille, ne donne
-  qu'un commentaire.
+  qu'un commentaire. Les colonnes masquées d'une feuille sont réunies, avant ses lignes, en un
+  drapeau par colonne : 400 000 colonnes masquées ne ralentissent plus la lecture de chaque cellule
+  (elles menaient au délai de 20 secondes).
 
 Les tests : `server/tests/office-text.test.ts` et `zip-archive.test.ts` (rendu, refus, limites,
 isolement), `office-sheets.test.ts` (les classeurs), `office-attachments.test.ts`,

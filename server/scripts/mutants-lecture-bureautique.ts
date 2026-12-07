@@ -439,7 +439,7 @@ const MUTANTS: Mutant[] = [
     name: "le format par défaut d'une colonne OpenDocument est ignoré : ses cellules « ;;; » ne sont pas dites masquées",
     group: "tableur",
     file: OFFICE_MARKDOWN,
-    from: '        if (this.formatHides(attributes["table:default-cell-style-name"]))\n          this.formatColumns.push([first, this.columnCursor]);\n',
+    from: '        if (this.formatHides(attributes["table:default-cell-style-name"]))\n          this.formatColumns.add(first, this.columnCursor);\n',
     to: "",
     suites: [SHEETS_SUITE],
   },

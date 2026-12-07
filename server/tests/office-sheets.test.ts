@@ -263,6 +263,34 @@ describe("un classeur Excel", () => {
     );
   });
 
+  test("400 000 colonnes masquées et 2 000 cellules : chaque cellule se vérifie d'un coup, la lecture ne va pas au délai", async () => {
+    const cols = Array.from({ length: 400_000 }, (_, i) => {
+      const column = (i % 16_000) + 1;
+      return `<col min="${column}" max="${column}" hidden="1"/>`;
+    }).join("");
+    const started = performance.now();
+    const text = await textOf(
+      xlsx([
+        {
+          name: "Large",
+          cols,
+          rows: Array.from({ length: 2_000 }, (_, row) =>
+            xrow(
+              row + 1,
+              `${row === 0 ? '<c r="A1"><v>0</v></c>' : ""}<c r="XFD${row + 1}"><v>${row + 1}</v></c>`,
+            ),
+          ).join(""),
+        },
+      ]),
+    );
+    expect(performance.now() - started).toBeLessThan(10_000);
+    // La colonne A est masquée ; XFD ne l'est pas : chacune de ses cellules parcourait les 400 000
+    // déclarations sans en trouver une.
+    expect(text).toContain("Large!A1 = 0 (masquée)\nLarge!XFD1 = 1\n");
+    expect(text).toContain("Large!XFD2000 = 2000");
+    expect(text).not.toContain("XFD2000 = 2000 (masquée)");
+  }, 30_000);
+
   test("les cellules fusionnées et les commentaires suivent les valeurs ; un nom de feuille est cité comme Excel le cite", async () => {
     const text = await textOf(
       xlsx([

@@ -2161,6 +2161,50 @@ function sheetPercent(
   return Math.min(99, Math.floor(((index - 1) * 100 + partPercent) / count));
 }
 
+/**
+ * Des colonnes d'une feuille (masquées, ou d'un format qui ne montre rien) : leurs plages, tant que
+ * la feuille les déclare, puis un drapeau par colonne dès que ses lignes commencent. Une cellule se
+ * vérifie ainsi en un accès : parcourir les déclarations à chaque cellule menait 400 000 colonnes
+ * masquées et 2 000 cellules jusqu'au délai de lecture. Une colonne déclarée après les lignes, ce
+ * que la norme ne permet pas, est ignorée.
+ */
+class ColumnFlags {
+  private starts: Int32Array | null = null;
+  private flags: Uint8Array | null = null;
+  private frozen = false;
+
+  add(first: number, last: number): void {
+    if (this.frozen) return;
+    const from = Math.max(1, first);
+    const to = Math.min(last, SHEET_MAX_COLUMNS);
+    if (from > to) return;
+    this.starts ??= new Int32Array(SHEET_MAX_COLUMNS + 2);
+    this.starts[from] = (this.starts[from] ?? 0) + 1;
+    this.starts[to + 1] = (this.starts[to + 1] ?? 0) - 1;
+  }
+
+  /** Les lignes commencent : les plages deviennent un drapeau par colonne. */
+  freeze(): void {
+    if (this.frozen) return;
+    this.frozen = true;
+    const starts = this.starts;
+    this.starts = null;
+    if (!starts) return;
+    const flags = new Uint8Array(SHEET_MAX_COLUMNS + 1);
+    let open = 0;
+    for (let column = 1; column <= SHEET_MAX_COLUMNS; column++) {
+      open += starts[column] ?? 0;
+      if (open > 0) flags[column] = 1;
+    }
+    this.flags = flags;
+  }
+
+  has(column: number): boolean {
+    this.freeze();
+    return this.flags !== null && this.flags[column] === 1;
+  }
+}
+
 // --- Excel (SpreadsheetML) ---------------------------------------------------------------------
 
 /** Le type de la partie principale d'un classeur Excel, macros ou modèle compris. */
@@ -2297,7 +2341,7 @@ class XlsxSheetReader implements XmlHandler {
   private row = 0;
   private column = 0;
   private rowHidden = false;
-  private readonly hiddenColumns: Array<[number, number]> = [];
+  private readonly hiddenColumns = new ColumnFlags();
   private cell: XlsxCell | null = null;
   private capture: string[] | null = null;
   private phonetic = 0;
@@ -2325,10 +2369,13 @@ class XlsxSheetReader implements XmlHandler {
         ) {
           const min = intAttribute(attributes.min) ?? 0;
           const max = intAttribute(attributes.max) ?? min;
-          if (min > 0) this.hiddenColumns.push([min, max]);
+          if (min > 0) this.hiddenColumns.add(min, max);
         }
         return;
       }
+      case "x:sheetData":
+        this.hiddenColumns.freeze();
+        return;
       case "x:row": {
         const declared = intAttribute(attributes.r);
         this.row =
@@ -2419,10 +2466,7 @@ class XlsxSheetReader implements XmlHandler {
   }
 
   private hidden(column: number): boolean {
-    return (
-      this.rowHidden ||
-      this.hiddenColumns.some(([min, max]) => column >= min && column <= max)
-    );
+    return this.rowHidden || this.hiddenColumns.has(column);
   }
 
   private formulaOf(cell: XlsxCell): string | null {
@@ -2832,9 +2876,9 @@ class OdsReader implements XmlHandler {
   private column = 0;
   private rowRepeat = 1;
   private rowHidden = false;
-  private hiddenColumns: Array<[number, number]> = [];
+  private hiddenColumns = new ColumnFlags();
   /** Les colonnes dont le style par défaut des cellules ne montre rien (`;;;`). */
-  private formatColumns: Array<[number, number]> = [];
+  private formatColumns = new ColumnFlags();
   /** Le style par défaut des cellules de la ligne ne montre rien. */
   private rowFormat = false;
   private readonly formatMemo = new Map<string, boolean>();
@@ -2888,8 +2932,8 @@ class OdsReader implements XmlHandler {
       const sheet = this.names[this.table] ?? "sans nom";
       this.sheetRef = sheetReference(sheet);
       this.row = 0;
-      this.hiddenColumns = [];
-      this.formatColumns = [];
+      this.hiddenColumns = new ColumnFlags();
+      this.formatColumns = new ColumnFlags();
       this.columnCursor = 0;
       this.merges = [];
       this.mergeCount = 0;
@@ -2936,12 +2980,14 @@ class OdsReader implements XmlHandler {
           attributes["table:visibility"] === "collapse" ||
           attributes["table:visibility"] === "filter"
         )
-          this.hiddenColumns.push([first, this.columnCursor]);
+          this.hiddenColumns.add(first, this.columnCursor);
         if (this.formatHides(attributes["table:default-cell-style-name"]))
-          this.formatColumns.push([first, this.columnCursor]);
+          this.formatColumns.add(first, this.columnCursor);
         return;
       }
       case "table:table-row":
+        this.hiddenColumns.freeze();
+        this.formatColumns.freeze();
         this.rowRepeat = Math.max(
           1,
           Math.min(
@@ -3155,14 +3201,8 @@ class OdsReader implements XmlHandler {
           // Le format : celui de la cellule, sinon le style par défaut de sa ligne ou de sa colonne.
           const hidden =
             this.rowHidden ||
-            this.hiddenColumns.some(
-              ([min, max]) => column >= min && column <= max,
-            ) ||
-            (cell.format ??
-              (this.rowFormat ||
-                this.formatColumns.some(
-                  ([min, max]) => column >= min && column <= max,
-                )));
+            this.hiddenColumns.has(column) ||
+            (cell.format ?? (this.rowFormat || this.formatColumns.has(column)));
           this.output.cell(
             column,
             row,
