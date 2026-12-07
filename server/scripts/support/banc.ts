@@ -57,14 +57,16 @@ const transpileurs = new Map<string, Bun.Transpiler>();
  * Escouade (#495) : ce qui empêche bun d'analyser ce texte, dit en une phrase, ou rien.
  *
  * Le texte est analysé avec le chargeur de son extension (`.ts`, `.tsx`, `.js`…), par le même
- * analyseur que celui de bun au chargement, sans être exécuté. Un fichier d'une autre extension
- * (Markdown, SQL, texte) n'est pas analysé : la réponse est toujours rien.
+ * analyseur que celui de bun au chargement, sans être exécuté. Les macros de bun sont refusées :
+ * une macro s'exécuterait pendant l'analyse, et un texte qui en appelle une est donc illisible ici.
+ * Un fichier d'une autre extension (Markdown, SQL, texte) n'est pas analysé : la réponse est
+ * toujours rien.
  *
  * Escouade (#517) : cet analyseur ne vérifie ni les expressions régulières littérales ni les règles
  * du mode strict, que JavaScriptCore applique en compilant le module. Le JavaScript qu'il rend est
  * donc compilé à son tour (`SourceTextModule` de `node:vm`) : JavaScriptCore l'analyse sans le lier ni
- * l'exécuter. Aucune ligne du fichier ne tourne, aucun import n'est suivi : une erreur d'import ne se
- * voit qu'au chargement ({@link erreursDeChargement}).
+ * l'exécuter. Aucune ligne du fichier ne tourne, aucun import n'est suivi, pas même celui d'une
+ * macro : une erreur d'import ne se voit qu'au chargement ({@link erreursDeChargement}).
  */
 export function erreurDAnalyse(
   chemin: string,
@@ -74,7 +76,13 @@ export function erreurDAnalyse(
   if (!chargeur) return undefined;
   let transpileur = transpileurs.get(chargeur);
   if (!transpileur) {
-    transpileur = new Bun.Transpiler({ loader: chargeur });
+    transpileur = new Bun.Transpiler({
+      loader: chargeur,
+      // Escouade (#517) : sans cette option, une macro (`import … with { type: "macro" }`) charge
+      // son module et s'exécute pendant l'analyse. Avec elle, bun la refuse (« Macros are
+      // disabled ») sans rien exécuter. bun-types ne type ce champ que comme une table de macros.
+      macro: false as unknown as Bun.TranspilerOptions["macro"],
+    });
     transpileurs.set(chargeur, transpileur);
   }
   let javascript: string;

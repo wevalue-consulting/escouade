@@ -193,6 +193,51 @@ describe("un mutant dont le fichier ne s'analyse plus est INVALIDE, avant toute 
     expect(existsSync(marque)).toBe(false);
   });
 
+  test("une macro de bun n'est ni chargée ni exécutée : le texte qui en appelle une est INVALIDE (#517)", () => {
+    const dossier = dossierDeTest();
+    const chargee = join(dossier, "macro-chargee.txt");
+    const executee = join(dossier, "macro-executee.txt");
+    // Chargé, ce module écrirait une marque ; sa macro exécutée, une autre.
+    const macro = join(dossier, "macro.ts");
+    writeFileSync(
+      macro,
+      [
+        'import { writeFileSync } from "node:fs";',
+        `writeFileSync(${JSON.stringify(chargee)}, "chargé");`,
+        "export function m() {",
+        `  writeFileSync(${JSON.stringify(executee)}, "exécuté");`,
+        "  return 1;",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const appel = `import { m } from ${JSON.stringify(macro)} with { type: "macro" };\nexport const v = m();\n`;
+    const original = fichier("module.ts", "export const v = 1;\n");
+    const avecMacro = fichier("avec-macro.ts", appel);
+
+    expect(
+      textesQuiNeSAppliquentPas([
+        {
+          nom: "macro",
+          chemin: original,
+          edits: [["export const v = 1;\n", appel]],
+        },
+        // L'original appelle déjà la macro : il ne s'analyse pas non plus, le mutant n'est pas signalé.
+        {
+          nom: "déjà là",
+          chemin: avecMacro,
+          edits: [["export const v = m();", "export const v = m() + 1;"]],
+        },
+      ]),
+    ).toEqual([
+      "macro : INVALIDE, le fichier muté ne s'analyse plus : Macros are disabled (ligne 2, colonne 18).",
+    ]);
+    expect({
+      chargee: existsSync(chargee),
+      executee: existsSync(executee),
+    }).toEqual({ chargee: false, executee: false });
+  });
+
   test("une copie en CRLF s'analyse comme une copie en LF", () => {
     const crlf = fichier(
       "crlf.ts",

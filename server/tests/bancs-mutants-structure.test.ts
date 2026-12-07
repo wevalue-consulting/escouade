@@ -15,9 +15,11 @@
  * que `bancs-mutants-a-sec.test.ts` les vérifie à chaque passage de la CI. Un banc ne lance donc
  * aucune suite lui-même.
  *
- * Lu dans le source : ce test ne lance aucun banc.
+ * Lu dans le source : ce test ne lance aucun banc, sauf `mutants-lasuite.ts` sur un mutant qu'il ne
+ * mesure pas sans base, donc sans lancer aucune suite (#517).
  */
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -120,23 +122,39 @@ describe("chaque banc de mutants passe par le banc commun (#354, #364)", () => {
 
   /**
    * Escouade (#517, point 5) : `mutants-lasuite.ts` ignorait les numéros donnés en arguments et
-   * lançait tous ses mutants. Il lit les numéros par `numerosDemandes`, ne garde que ceux-là, et
-   * c'est cette sélection qu'il mesure.
+   * lançait tous ses mutants. Lancé ici avec le seul numéro 13, sans base : ce mutant n'a qu'une
+   * suite d'intégration, il est donc annoncé non mesuré, et aucune suite ne se lance. Un banc qui
+   * prendrait d'autres mutants que le 13 lancerait leurs suites : la borne l'arrête, et le test
+   * rougit.
    */
-  test("mutants-lasuite.ts ne mesure que les numéros demandés (#517)", () => {
-    const texte = source("mutants-lasuite.ts");
+  test("mutants-lasuite.ts ne joue que les numéros demandés (#517)", () => {
+    const environnement: Record<string, string | undefined> = {
+      ...process.env,
+    };
+    delete environnement.TEST_DATABASE_URL;
+    delete environnement.BANC_A_SEC;
+    const banc = spawnSync(
+      process.execPath,
+      [join(SCRIPTS, "mutants-lasuite.ts"), "13"],
+      {
+        cwd: join(SCRIPTS, ".."),
+        encoding: "utf8",
+        env: environnement,
+        timeout: 20_000,
+      },
+    );
+    const lignes = banc.stdout.split("\n").filter((ligne) => ligne !== "");
     expect({
-      litLesNumeros: texte.includes("numerosDemandes(process.argv.slice(2))"),
-      garde: /demandes\.includes\(mutant\.n\)/.test(texte),
-      mesureLaSelection: /const measured = choisis\.filter\(/.test(texte),
-      mesureTout: /const measured = MUTANTS\b/.test(texte),
+      status: banc.status,
+      // Une ligne par mutant joué ou annoncé, puis le compte.
+      mutants: lignes.slice(0, -1).map((ligne) => ligne.slice(0, 14)),
+      bilan: lignes.at(-1),
     }).toEqual({
-      litLesNumeros: true,
-      garde: true,
-      mesureLaSelection: true,
-      mesureTout: false,
+      status: 1,
+      mutants: ["NON MESURÉ 13."],
+      bilan: "0/0 mutants tués, 1 non mesurés.",
     });
-  });
+  }, 30_000);
 
   test("les dix bancs sans borne de la PR 349 et les huit bancs à spawnSync passent par le banc commun", () => {
     for (const nom of [...PASSES_PAR_354, ...PASSES_PAR_364])
