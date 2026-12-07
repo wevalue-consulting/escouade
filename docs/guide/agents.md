@@ -123,6 +123,45 @@ des bulles s'allument quand il réfléchit, et il sourit quand il a fini. Un lec
 nom, son rôle de chef d'équipe et son état, et annonce quand un collègue IA attend votre validation.
 « A fini » ne se garde pas : après un rechargement de la page, le collègue IA est au repos.
 
+### Quand le modèle ne répond pas
+
+**Disponible.** Quand le fournisseur du modèle est en panne, refuse la demande ou s'arrête en
+chemin, la raison s'affiche en rouge sous votre message, avec un bouton **Réessayer** (#527). Il
+relance votre dernière demande telle quelle : vous n'avez rien à retaper, et elle n'apparaît pas
+deux fois dans la conversation. Une réponse à moitié écrite est remplacée par la nouvelle. Le
+bouton se prend au clavier ; après le clic, le curseur revient dans la zone de saisie. Il reste
+là si la nouvelle tentative échoue aussi.
+
+Réessayer ne sert à rien tant que la cause demeure : une clé refusée, un modèle indisponible, une
+conversation trop longue. La phrase dit alors quoi faire d'abord, par exemple choisir un autre
+modèle, puis réessayer. Si vous changez de modèle avant de réessayer, la nouvelle tentative part
+avec le modèle choisi.
+
+Après l'échec d'un message envoyé depuis la zone de saisie, vos mots y reviennent aussi : vous
+pouvez les modifier et les renvoyer comme un nouveau message.
+
+### Hors ligne
+
+**Disponible.** Quand votre ordinateur n'a plus de réseau, un bandeau le dit au-dessus de la zone de
+saisie de la conversation : « Vous êtes hors ligne. Vos messages partiront au retour du réseau, si
+cette page reste ouverte. » Un lecteur d'écran l'annonce sans couper ce qu'il lit (#527).
+
+Un message écrit hors ligne n'est pas envoyé : il attend dans la conversation, pâli, marqué « En
+attente du réseau », et vous pouvez le retirer. Il part de lui-même au retour du réseau. Sur l'écran
+d'une nouvelle conversation, la conversation n'est créée qu'au retour du réseau, et votre premier
+message part avec elle. Dans les deux cas, fermer ou recharger la page avant le retour du réseau
+perd le message.
+
+Si le réseau tombe pendant qu'un collègue IA répond, la conversation le dit sous votre message, et
+**Réessayer** relance la demande une fois le réseau revenu.
+
+### Au chargement
+
+Quand le serveur tarde à répondre à l'ouverture d'Escouade, la page affiche la forme de
+l'application, barre latérale et page en gris, au lieu d'un écran vide (#527). Elle ne paraît pas
+quand le serveur répond vite. Avec l'option « réduire les animations » du système, ces formes
+restent immobiles.
+
 ## Joindre un PDF
 
 **Disponible.** Le bouton **+** du champ de message (**Joindre un fichier**) accepte les PDF, en plus

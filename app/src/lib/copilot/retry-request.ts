@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+/**
+ * Escouade (#527) : ce que relance « Réessayer » dans une conversation.
+ *
+ * La dernière demande de la personne, c'est-à-dire le dernier message `user` du fil, et le fil
+ * jusqu'à elle. Ce qui la suit (une réponse à moitié écrite, des étapes, une réponse entière) est
+ * retiré avant de relancer, et le run repart sans message nouveau. C'est le « Régénérer » que le
+ * serveur sait écrire (#259, `regenerateCut` de `server/src/runtime/postgres-agent-runner.ts`) : un
+ * run du navigateur qui ne porte aucun message nouveau remplace, en base, ce qui suit le dernier
+ * message qu'il renvoie. La demande n'est donc ni retapée ni ajoutée une seconde fois.
+ *
+ * Le run lui-même passe par le chemin d'envoi de la conversation (`ChannelChat`), jamais par un
+ * second chemin : voir `retry` dans `lib/copilot/conversation.tsx`.
+ */
+
+/** L'index de la dernière demande de la personne, ou -1 quand le fil n'en a aucune. */
+export function lastRequestIndex(
+  messages: readonly { role: string }[],
+): number {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (messages[index]?.role === "user") return index;
+  }
+  return -1;
+}
+
+/**
+ * Le fil jusqu'à la dernière demande de la personne, incluse ; null quand il n'y a rien à relancer.
+ * Le même tableau quand rien ne suit la demande, pour qu'un appelant sache qu'il n'a rien à couper.
+ */
+export function untilLastRequest<Message extends { role: string }>(
+  messages: readonly Message[],
+): readonly Message[] | null {
+  const index = lastRequestIndex(messages);
+  if (index === -1) return null;
+  return index === messages.length - 1
+    ? messages
+    : messages.slice(0, index + 1);
+}

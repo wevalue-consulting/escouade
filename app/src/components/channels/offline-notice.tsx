@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+import { IconWifiOff } from "@tabler/icons-react";
+import { t } from "@/lib/i18n";
+import { useOnline } from "@/lib/online";
+
+/**
+ * Escouade (#527) : le bandeau « hors ligne », au-dessus de la zone de saisie d'une conversation.
+ *
+ * CE QU'IL DIT EST CE QUE FAIT L'APPLICATION, et seulement tant que la page reste ouverte :
+ * - dans une conversation, un message écrit hors ligne attend dans la file, marqué « En attente du
+ *   réseau », et part au retour du réseau (`conversation-view.tsx`) ;
+ * - sur l'écran d'une nouvelle conversation, la création de la conversation attend le réseau
+ *   (TanStack Query met ses envois en pause hors ligne), puis le premier message part.
+ * La file et les envois en pause vivent dans l'onglet : fermé, ils sont perdus.
+ *
+ * ANNONCÉ POLIMENT. La région `status` est toujours dans la page, vide en ligne, pour qu'un lecteur
+ * d'écran lise le bandeau quand il paraît : une région créée avec son texte n'est pas toujours lue.
+ * Rien ne se perd hors ligne, d'où `status` et non `alert`. Une seule région par écran : le bandeau
+ * n'est posé qu'ici, une fois par conversation.
+ */
+export function OfflineNotice() {
+  const online = useOnline();
+  return (
+    <div className="empty:hidden" data-slot="offline-notice" role="status">
+      {online ? null : (
+        <p className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-foreground text-sm">
+          <IconWifiOff aria-hidden className="size-4 shrink-0" />
+          {t(
+            "Vous êtes hors ligne. Vos messages partiront au retour du réseau, si cette page reste ouverte.",
+            "You're offline. Your messages will be sent when you're back online, as long as this page stays open.",
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Ce qu'attend un message qui n'est pas parti : le réseau, et non le collègue IA. */
+export function waitingForNetwork(): string {
+  return t("En attente du réseau", "Waiting for the network");
+}
