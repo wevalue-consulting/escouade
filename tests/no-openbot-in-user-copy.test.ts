@@ -7,7 +7,8 @@ import { extname, join, relative } from "node:path";
 import ts from "typescript";
 
 /**
- * Garde-fou de la spec 10 (§5, #185) : rien de ce qui est servi ne mène à `github.com/CopilotKit`.
+ * Garde-fou de la spec 10 (§5, #185, #193) : rien de ce qui est servi ne mène à
+ * `github.com/CopilotKit`, et, hors de l'app, rien ne dit « OpenBot ».
  *
  * Ces liens menaient à la documentation anglaise de l'amont, pour un produit configuré autrement,
  * vers des ancres absentes du fork. Une aide nomme désormais une page et une section de la
@@ -29,8 +30,12 @@ import ts from "typescript";
  * (`LICENSES/MIT-OpenBot.txt`, `FORK.md`, `NOTICE`, `README.md`) sont hors de ces dossiers et ne se
  * retirent jamais.
  *
- * Au pilote (spec 10, §5), ce garde-fou refusera aussi « OpenBot » hors de `app/src`, avec ses
- * exceptions motivées.
+ * « OpenBot » (#193, spec 10 §6) : refusé dans les mêmes textes, sauf dans `app/src`, où
+ * `app/tests/product-name.test.ts` le compte déjà, et dans `extension/src`, qui suit l'issue 4 de la
+ * spec (#194). Le mot, sensible à la casse : `openbot-` dans un identifiant ou une clé n'est pas
+ * le nom du produit. Une phrase qu'une personne lit cite `productName()` ou dit « ce déploiement » ;
+ * une ligne de journal nomme le logiciel par `DEFAULT_PRODUCT_NAME`. Chaque exception de
+ * `OPENBOT_KEPT` porte sa raison et doit encore trouver son texte.
  */
 const REPO = join(import.meta.dir, "..");
 
@@ -46,6 +51,74 @@ const ROOTS = [
 ] as const;
 
 const UPSTREAM = /github\.com\/copilotkit/i;
+
+const OPENBOT = /OpenBot/;
+/** Lus pour « OpenBot » : tous les dossiers, sauf ceux qui ont leur propre décompte ou leur issue. */
+const OPENBOT_ROOTS = ROOTS.filter(
+  (root) => root !== "app/src" && root !== "extension/src",
+);
+
+/**
+ * Ce qui dit encore « OpenBot », et pourquoi. Une exception couvre chaque texte du fichier qui
+ * contient `text` ; une exception qui ne couvre plus rien fait échouer le test, pour être retirée.
+ */
+const OPENBOT_KEPT: { file: string; text: string; why: string }[] = [
+  {
+    file: "shared/harnesses.ts",
+    text: "OpenBot",
+    why: "L'ancien nom d'un harnais : il reconnaît les sous-titres « Powered by OpenBot » d'avant #24 pour les réécrire au démarrage.",
+  },
+  {
+    file: "shared/approval-outcomes.ts",
+    text: "on the Bot's page in OpenBot",
+    why: "La phrase d'avant #24, gardée comme clé de traduction des résultats déjà enregistrés ; jamais envoyée.",
+  },
+  {
+    file: "server/src/copilot.ts",
+    text: "OpenBot ",
+    why: "Les anciennes descriptions du contexte Mastra, réservées (`FORMER_MASTRA_CONTEXT_DESCRIPTIONS`) pour qu'une conversation ancienne ne les réinjecte pas ; jamais envoyées.",
+  },
+  {
+    file: "server/src/memory/tools.ts",
+    text: "OpenBot personal memory",
+    why: "L'ancienne description du contexte de la mémoire personnelle, retirée d'une conversation qui la rejoue ; jamais envoyée.",
+  },
+  {
+    file: "server/src/tenant-package.ts",
+    text: "OpenBot asks the person",
+    why: "Une consigne livrée par l'amont, reconnue mot pour mot pour passer un Assistant personnel ancien à la consigne du paquet ; jamais envoyée.",
+  },
+  {
+    file: "server/src/plugins/composio-client/model.ts",
+    text: "(OpenBot)",
+    why: "Le suffixe qui reconnaît chez Composio les configurations créées par ce déploiement : le changer ferait oublier celles qui existent. Lu par l'exploitant dans la console de Composio.",
+  },
+  {
+    file: "server/src/host-access/routes.ts",
+    text: "OpenBot Desktop",
+    why: "Code de l'application de bureau, retiré par #199 (spec 09, issue 4).",
+  },
+  {
+    file: "server/src/host-access/tools.ts",
+    text: "OpenBot Desktop",
+    why: "Code de l'application de bureau, retiré par #199 (spec 09, issue 4).",
+  },
+  {
+    file: "shared/desktop-updates.ts",
+    text: "OpenBot",
+    why: "Les mises à jour de l'application de bureau, retirées avec elle par #199 (spec 09, issue 4).",
+  },
+  {
+    file: "agent-computer/src/real-browser.ts",
+    text: "OpenBot Desktop",
+    why: "Le navigateur de la personne sur son bureau, servi par l'application de bureau, retiré par #199 (spec 09, issue 4).",
+  },
+  {
+    file: "shared/recorder-disclosure.ts",
+    text: "OpenBot",
+    why: "Ce que l'extension Recorder montre avant d'enregistrer : réécrit en français, au nom du produit, avec l'extension (#194, spec 10 §7).",
+  },
+];
 
 const SCRIPT = /\.(?:[cm]?[jt]sx?)$/;
 /**
@@ -86,8 +159,8 @@ function scriptKind(path: string): ts.ScriptKind {
   return ts.ScriptKind.TS;
 }
 
-/** Chaque texte d'un script qui mène à l'amont, sous la forme `fichier:ligne  texte`. */
-function scriptText(path: string): string[] {
+/** Chaque texte d'un script qui dit `word`, sous la forme `fichier:ligne  texte`. */
+function scriptText(path: string, word: RegExp = UPSTREAM): string[] {
   const text = readFileSync(path, "utf8");
   const file = ts.createSourceFile(
     path,
@@ -107,7 +180,7 @@ function scriptText(path: string): string[] {
       ts.isJsxText(node)
         ? node.text
         : null;
-    if (said !== null && UPSTREAM.test(said)) {
+    if (said !== null && word.test(said)) {
       const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line;
       found.push(`${relative(REPO, path)}:${line + 1}  ${said.trim()}`);
     }
@@ -117,12 +190,12 @@ function scriptText(path: string): string[] {
   return found;
 }
 
-/** Chaque ligne d'un fichier servi tel quel qui mène à l'amont. */
-function servedText(path: string): string[] {
+/** Chaque ligne d'un fichier servi tel quel qui dit `word`. */
+function servedText(path: string, word: RegExp = UPSTREAM): string[] {
   return readFileSync(path, "utf8")
     .split("\n")
     .flatMap((line, at) =>
-      UPSTREAM.test(line)
+      word.test(line)
         ? [`${relative(REPO, path)}:${at + 1}  ${line.trim()}`]
         : [],
     );
@@ -137,6 +210,49 @@ test("rien de ce qui est servi ne mène à github.com/CopilotKit", () => {
     SCRIPT.test(path) ? scriptText(path) : servedText(path),
   );
   expect(found).toEqual([]);
+});
+
+/** Chaque texte qui dit « OpenBot » hors de l'app et de l'extension. */
+function saysOpenBot(): string[] {
+  return OPENBOT_ROOTS.flatMap(scanned).flatMap((path) =>
+    SCRIPT.test(path) ? scriptText(path, OPENBOT) : servedText(path, OPENBOT),
+  );
+}
+
+const keptFor = (hit: string) =>
+  OPENBOT_KEPT.find(
+    (kept) =>
+      hit.startsWith(`${kept.file}:`) &&
+      hit.replace(/^[^:]+:\d+ {2}/, "").includes(kept.text),
+  );
+
+test("hors de l'app et de l'extension, rien ne dit « OpenBot », sauf les exceptions motivées", () => {
+  expect(saysOpenBot().filter((hit) => !keptFor(hit))).toEqual([]);
+});
+
+test("chaque exception à « OpenBot » a sa raison et couvre encore un texte", () => {
+  const hits = saysOpenBot();
+  expect(
+    OPENBOT_KEPT.filter(
+      (kept) =>
+        kept.why.trim().length < 20 ||
+        !hits.some((hit) => keptFor(hit) === kept),
+    ).map((kept) => `${kept.file}  ${kept.text}`),
+  ).toEqual([]);
+});
+
+test("le garde-fou trouve « OpenBot » dans une chaîne, un gabarit et un journal, pas ailleurs", () => {
+  const fixtures = join(import.meta.dir, "fixtures", "openbot-name");
+  expect(
+    scriptText(join(fixtures, "shown.ts"), OPENBOT).map((hit) =>
+      hit.replace(/^[^:]+:\d+ {2}/, ""),
+    ),
+  ).toEqual([
+    "This browser is no longer connected to OpenBot.",
+    "Quit OpenBot, open it",
+    "OpenBot server listening on",
+  ]);
+  expect(scriptText(join(fixtures, "not-shown.ts"), OPENBOT)).toEqual([]);
 });
 
 test("chaque dossier lu existe et contient des scripts", () => {

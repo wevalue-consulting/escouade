@@ -6,6 +6,7 @@
  * timer until every app is listed, so nobody has to press Refresh tools. See
  * `relistOutdatedBrokeredApps` in `plugin-store/servers.ts`.
  */
+import { DEFAULT_PRODUCT_NAME } from "@openbot/shared/product-name";
 
 /** How long to wait before each retry while an app is still behind. The last one repeats. */
 export const RELIST_RETRY_MS: readonly number[] = Object.freeze([
@@ -28,14 +29,14 @@ export function startBrokeredRelist(
       behind = ["(all)"];
       if (!warned)
         console.warn(
-          `OpenBot couldn't list its apps again after the upgrade (${error instanceof Error ? error.message : String(error)}). It will keep trying.`,
+          `${DEFAULT_PRODUCT_NAME} couldn't list its apps again after the upgrade (${error instanceof Error ? error.message : String(error)}). It will keep trying.`,
         );
       warned = true;
     }
     if (behind.length === 0 || stopped) return;
     if (!warned)
       console.warn(
-        `${behind.join(", ")} couldn't be listed again after the upgrade, so its actions ask as they did before. OpenBot will keep trying.`,
+        `${behind.join(", ")} couldn't be listed again after the upgrade, so its actions ask as they did before. ${DEFAULT_PRODUCT_NAME} will keep trying.`,
       );
     warned = true;
     const delay = retryMs[Math.min(retry, retryMs.length - 1)] ?? 300_000;

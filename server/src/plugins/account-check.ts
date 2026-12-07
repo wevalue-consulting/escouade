@@ -195,8 +195,9 @@ export type RefusedGrantRevocation =
  * - Microsoft 365 : aucun, Microsoft Entra n'en publie pas.
  *
  * Lu pour le jeton d'un consentement refusé (#313), et quand Escouade cesse de détenir le jeton d'une
- * personne : la personne retirée, le connecteur retiré, ou la personne qui se déconnecte elle-même
- * (#75, #341, `revokeAtVendor` du magasin).
+ * personne : la personne retirée, le connecteur retiré, la personne qui se déconnecte elle-même, ou
+ * le jeton qu'un administrateur révoque dans Identifiants (#75, #341, #464, `vendorRevocationPlan`
+ * du magasin).
  */
 export function grantRevocationUrl(
   entry: CatalogueEntry,

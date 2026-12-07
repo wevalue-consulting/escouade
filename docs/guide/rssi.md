@@ -301,10 +301,14 @@ ligne.
     qui tombe pendant ce temps attend, puis trouve le jeton révoqué et ne présente rien (testé,
     l'attente du verrou observée dans Postgres). Le verrou est tenu pendant l'appel au fournisseur,
     10 secondes au plus, comme le rafraîchissement le tient pendant le sien ; il n'arrête que les
-    appels de cette personne à ce connecteur. **Limite** : le retrait d'une personne ou du
-    connecteur lit encore le jeton sans ce verrou ; la même course y reste possible (relevé par
-    #464, non traité). La reconnexion n'y est pas exposée : elle lit l'ancien jeton sur la ligne que
-    `credentials.rotate` tient verrouillée.
+    appels de cette personne à ce connecteur. **Le retrait d'une personne et celui du connecteur
+    prennent le même verrou (#494)**, jeton par jeton, chacun dans sa transaction : un
+    rafraîchissement déjà en cours finit d'abord, et c'est le jeton qu'il vient d'écrire qui part au
+    fournisseur (testé pour les deux retraits, l'attente du verrou observée dans Postgres) ; un jeton
+    qu'une déconnexion vient de révoquer pendant l'attente n'est ni présenté une seconde fois, ni
+    inscrit deux fois. Plus aucun chemin ne lit le jeton à révoquer sans ce verrou. La reconnexion
+    n'y est pas exposée : elle lit l'ancien jeton sur la ligne que `credentials.rotate` tient
+    verrouillée.
     **Un registre qui échoue (#464)** ne défait pas la déconnexion : le coffre est déjà validé, la
     page dit ce qui s'est passé, et l'échec est écrit au journal du serveur
     (`oauth-disconnect-not-recorded`, avec le connecteur, la personne et la réponse du fournisseur,
@@ -320,6 +324,15 @@ ligne.
     suit efface la connexion sans rien demander et l'écrit (`revocationSkipped: vault_revoked`). Un
     jeton révoqué au coffre avant #464 n'a pas été révoqué chez le fournisseur et ne peut plus
     l'être par Escouade : seule la personne peut retirer l'accès chez le fournisseur.
+    **Un registre qui échoue (#494)** ne défait pas cette révocation non plus : la route répond ce
+    que le fournisseur a fait, au lieu d'une erreur qui ferait croire à l'administrateur que le
+    jeton vit encore, et l'échec est écrit au journal du serveur (`oauth-admin-revoke-not-recorded`,
+    avec l'identifiant, le connecteur, la personne, l'administrateur et la réponse du fournisseur,
+    sans jeton ni adresse). La page **Identifiants** demande confirmation avant **Révoquer**, puis
+    dit en français ce qui s'est passé chez le fournisseur : accepté, non confirmé (« Non abouti »
+    au registre, avec où couper l'accès), ou sans révocation possible (#494). La révocation par un
+    administrateur n'éprouve pas l'autre connecteur de La Suite de la personne, comme le fait sa
+    propre déconnexion : la page dit seulement qu'il a pu tomber.
 - **Quand une personne reconnecte un connecteur (#354)** : le nouveau jeton de rafraîchissement
   remplace l'ancien dans le coffre. Une fois le nouveau rangé, Escouade révoque l'ancien chez le
   fournisseur, sans que la personne attende, avec la même porte que le jeton refusé (10 secondes au
@@ -559,17 +572,57 @@ ligne.
     recopié, quel que soit le statut.
     - Un champ dont le nom désigne une adresse : `refresh_url`, `redirect_uri`, `next`… Le nom est
       découpé en mots, y compris aux majuscules et à la fin d'un sigle (`URLRefresh`).
-    - Un champ dont le nom ou la valeur en porte une : deux barres suivies d'un hôte, avec ou sans
-      schéma ; un schéma `http:` ou `https:`, même sans barres ; un nom en `www.` qui ne suit ni une
-      lettre ni un chiffre (`_www.` compris, dont GFM fait un lien).
+    - Un champ dont le nom ou la valeur en porte une (`PORTE_UNE_ADRESSE`,
+      `server/src/plugins/markdown-link.ts`) :
+      - deux barres suivies d'un hôte, avec ou sans schéma ;
+      - un schéma `http:` ou `https:`, même sans barres ;
+      - un nom en `www.` qui ne suit ni une lettre ni un chiffre (`_www.` compris, dont GFM fait un
+        lien) ;
+      - depuis #476, les deux premières encodées en pourcentages, une fois ou plus (`%2F%2F`,
+        `https%3A`, `%252F`), comme dans un `redirect_uri` ;
+      - depuis #476, un nom d'hôte ou une adresse IPv4 sans schéma, suivis d'un chemin, d'une
+        requête ou d'une ancre, avec ou sans port : `stockage.exemple.fr/depot/x?X-Amz-Signature=…`,
+        `10.0.0.5:8443/chemin`. GFM n'en fait pas de lien, mais une adresse présignée écrite ainsi
+        porte sa signature. Un `?` ou un `#` n'y compte que s'il ouvre une requête ou une ancre :
+        suivi d'un point, d'une ponctuation de fin, d'un guillemet ou d'un second `?`, il n'ouvre
+        rien. Le chaînage optionnel que Bun 1.4.3 recopie dans ses erreurs
+        (`(evaluating 'response.data?.items.length')`) et une question
+        (`(did you mean config.json?)`) restent donc recopiés ; `?état=`, `?&sig=`, `#/cb?code=`
+        et `#!/` restent des adresses.
     - Les deux se lisent sans aucun caractère ignorable par défaut d'Unicode, liants compris : un
       invisible glissé dans `refresh_url` ou entre deux barres n'y cache rien.
 
     Ni son nom ni sa valeur n'arrivent au modèle ou au registre (`failure` de `mcp.call_failed`).
     C'est le cas du 401 de session de django-lasuite et du 403 de mozilla-django-oidc, qui portent
     une adresse de reconnexion silencieuse chez le fournisseur d'identité, avec son `state`. Un
-    détail fait d'une adresse disparaît : le message garde le statut et la phrase d'Escouade. Une
-    adresse de courriel n'est pas un champ d'adresse au sens de cette règle.
+    détail fait d'une adresse disparaît : le message garde le statut et la phrase d'Escouade.
+
+    **Ce qui n'est pas une adresse au sens de cette règle**, et reste recopié (#476). La mesure : une
+    adresse porte une requête (un chemin, une requête ou une ancre, où vivent une signature, un
+    `state`, un `code`), ou GFM en fait un lien qui ouvre une page d'un clic (`www.`).
+    - Un nom d'hôte seul, ou une adresse IP, même avec son port (`getaddrinfo ENOTFOUND <hôte>`,
+      `connect ECONNREFUSED 10.0.0.5:8443`) : il nomme le service en panne. Un bloc d'adresses
+      (`10.0.0.0/8`) non plus.
+    - Une adresse de courriel. GFM en fait un lien `mailto:`, qui n'ouvre qu'un brouillon adressé à
+      ce que la personne lit, et l'interface la montre en texte dans le résultat d'un outil. Elle ne
+      porte aucune requête, et nomme souvent le compte en cause (une boîte non activée, un compte de
+      service sans accès). Une adresse dont l'hôte suit un compte (`nom@hôte/chemin`) est reconnue
+      par son chemin.
+    - Une adresse `data:`. Elle n'appelle aucun hôte, GFM n'en fait jamais de lien, et l'interface
+      retire `data:` de tout lien et de toute image. « data: » est aussi un mot courant d'un message
+      d'erreur.
+    - Un texte ordinaire qui porte un point, deux-points ou un `@` : une version (`v0.2.12`), une
+      heure (`10:30`), un nom de fichier (`rapport.pdf`), un paquet (`bun@1.4.3`).
+
+    Ce que la règle coûte : rien ne distingue d'un hôte suivi de son chemin ou de son ancre un nom
+    de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4 une version en
+    quatre nombres suivie d'une barre. Ces messages sont tus à tort :
+    `Cannot find module 'chart.js/auto'`, `index.html/…`, `README.md#installation`,
+    `version 4.2.1.0/x64`. Ce qu'elle ne voit pas : un hôte sans schéma séparé de son chemin par
+    une fin de ligne (chacun est lu seul, et aucun n'est une adresse), un hôte sans schéma dont le
+    chemin est encodé (`hôte%2Fdepot`), un hôte sans point avec son port et son chemin
+    (`localhost:3000/…`), une adresse IPv6 sans schéma, un compte et son mot de passe devant un
+    hôte sans chemin (`nom:secret@hôte:3128`).
   - **Une panne du réseau suit la même règle** (#381, point 7). Quand Microsoft 365, Google Drive,
     Docs ou Fichiers (son API comme son stockage objet) ne répondent pas, le message dit `… could
     not be reached`, suivi de ce qu'en dit le runtime : connexion refusée ou coupée, nom
@@ -581,7 +634,9 @@ ligne.
     invisible (`surUneLigne`), coupé à 300 caractères sans casser un caractère, puis échappé
     (`markdownText`). S'il porte une adresse, lue comme dans le détail
     d'une erreur de Docs (deux barres suivies d'un hôte, schéma, `www.`, même coupés par un
-    invisible ou une fin de ligne), il n'est pas recopié : le message s'arrête à `could not be
+    invisible ou une fin de ligne ; depuis #476, les deux barres ou le schéma encodés en
+    pourcentages, et un nom d'hôte ou une adresse IPv4 sans schéma suivis d'un chemin), il n'est pas
+    recopié : le message s'arrête à `could not be
     reached.` ou `could not be downloaded.` L'adresse pré-signée d'un dépôt dans Fichiers porte sa
     signature, celle d'un téléchargement de SharePoint son `tempauth`. Un nom d'hôte seul
     (`getaddrinfo ENOTFOUND <hôte>`) n'est pas une adresse au sens de cette règle : il reste, et
@@ -1494,6 +1549,14 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   `/sign?error=…` ne fait lire aucune phrase de son auteur. Vérifié par
   `server/tests/sso-config-chiffree.integration.test.ts` (ProConnect, OIDC, SAML, avec et sans SCIM)
   et `app/tests/refus-de-connexion.test.tsx`.
+- **Un refus garde l'autorisation en cours, sans ouvrir de redirection** (#510). Quand la page de
+  connexion porte un `flow_id`, elle envoie au fournisseur une adresse de refus construite sur sa
+  propre origine, `/sign?flow_id=<valeur encodée>`, jamais lue dans la requête ; un handle vide ou
+  de plus de 256 caractères n'est pas envoyé. La bibliothèque contrôle cette adresse contre les
+  origines de confiance, et la sonde en `NODE_ENV=production` vérifie qu'elle passe, quand une
+  adresse étrangère est refusée en 403. Le `flow_id` ne sert qu'à retrouver l'autorisation côté
+  serveur (`/api/plugins/arcade/verify`). Une fois le refus lu, la page retire `error` et
+  `error_description` de l'adresse (`history.replaceState`), sans recharger.
 
 ## Le registre d'audit
 
@@ -1707,7 +1770,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - mis sur une ligne, sans caractère invisible, coupé à 300 caractères sans casser un caractère,
     puis son Markdown échappé (`[x](y)` s'écrit `\[x\](y)`) ;
   - sans adresse, lue comme dans le détail d'une erreur de Docs (deux barres suivies d'un hôte,
-    schéma, `www.`, même coupés par un invisible ou une fin de ligne). Le registre garde la cause :
+    schéma, `www.`, même coupés par un invisible ou une fin de ligne ; depuis #476, les deux barres
+    ou le schéma encodés en pourcentages, et un nom d'hôte ou une adresse IPv4 sans schéma suivis
+    d'un chemin). Le registre garde la cause :
     ce qui précède l'adresse reste, et l'adresse est remplacée par `(address removed)`, avec tout ce
     qui la suit. Une signature passée à la ligne après son adresse part donc avec elle.
     `Unable to connect to https://hôte/f?sig=…` s'écrit `Unable to connect to (address removed)`.

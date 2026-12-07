@@ -296,7 +296,7 @@ async function answer(
   const sender = senderFromContext(input);
   if (!sender)
     return {
-      text: `OpenTag did not say who sent this message, so ${productName()} did not run anything. Update OpenTag to a version that forwards the OpenBot sender context.`,
+      text: `OpenTag did not say who sent this message, so ${productName()} did not run anything. Update OpenTag to a version that forwards the sender context.`,
     };
   // Something to watch, not to answer: feed the owner's Slack triggers and stay quiet.
   if (sender.observe) {

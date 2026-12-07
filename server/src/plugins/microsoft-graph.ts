@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+
 import {
   ACCEPTED_PDF_MIME,
   MAX_PDF_BYTES,
   mediaTypeOf,
 } from "@openbot/shared/attachments";
+import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import {
   ADRESSE_ILLISIBLE,
@@ -840,7 +842,7 @@ async function pdfResult(
     bytes = await readBytesAtMost(response, MAX_PDF_BYTES);
   } catch {
     return refusal(
-      `Escouade n'a pas lu « ${name} » : son téléchargement depuis Microsoft 365 n'a pas abouti.`,
+      `${productName()} n'a pas lu « ${name} » : son téléchargement depuis Microsoft 365 n'a pas abouti.`,
     );
   }
   if (bytes === null) return refusal(pdfFileRefusal("too-large", name));
@@ -1380,7 +1382,7 @@ async function appeler(
     if (pdf && !pdfReader(connection)) {
       return {
         ...refusal(
-          `Escouade n'a pas lu « ${inline} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
+          `${productName()} n'a pas lu « ${inline} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
         ),
         identifiers,
       };
@@ -1473,7 +1475,7 @@ async function appeler(
     } catch {
       return {
         ...refusal(
-          `Escouade n'a pas lu « ${inline} » : son téléchargement depuis Microsoft 365 n'a pas abouti.`,
+          `${productName()} n'a pas lu « ${inline} » : son téléchargement depuis Microsoft 365 n'a pas abouti.`,
         ),
         identifiers,
       };

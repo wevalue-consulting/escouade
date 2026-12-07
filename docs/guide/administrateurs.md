@@ -356,7 +356,24 @@ Le `product_name` du paquet est aussi le nom que citent :
   connexion d'organisation, requête venue d'un autre site ;
 - les refus Microsoft Entra (Microsoft 365), inutilisés avec ProConnect ;
 - le navigateur propre d'une personne (« Escouade browser » dans Paramètres > Navigateurs, et dans le
-  registre), et le fournisseur des Routines dans le catalogue des applications.
+  registre), et le fournisseur des Routines dans le catalogue des applications ;
+- les refus et erreurs du serveur qui disaient encore « OpenBot » ou « Escouade » en dur (#193) :
+  compte déjà relié à une autre personne, nom interne au réseau refusé par l'ordinateur d'un collègue
+  IA, navigateur à reconnecter, collègue IA externe refusé, PDF non lu, limite d'outils. Le conseil
+  « Quit OpenBot, open it again » de l'application de bureau devient « Restart <produit>'s server ».
+  Ceux qui ne citent pas de nom disent « ce déploiement » (tours non mesurés, enregistrement d'une
+  tâche).
+
+Ce que lit l'exploitant (journaux, messages de démarrage, refus de la configuration) nomme le
+logiciel, « Escouade », quel que soit le `product_name` : le paquet n'est pas toujours lu à ce
+moment. Le `realm` du filtre réseau de l'ordinateur (`Basic realm="Escouade"`) aussi.
+
+Ce que lit le modèle ne nomme plus de produit : les descriptions du contexte d'un collègue IA Mastra
+(« Standing role », « Bot id »…) et de la mémoire personnelle (« Personal memory »). Les anciens noms
+(« OpenBot standing role »…) restent réservés, pour qu'une conversation ancienne ne les réinjecte
+pas. La commande d'installation d'un paquet logiciel sur l'ordinateur s'appelle `apt-restreint`
+(`sudo apt-restreint install <paquet>`), au lieu d'`openbot-apt` : la règle `sudoers` de l'image ne
+donne que ce chemin.
 
 Une connexion de navigateur déjà enregistrée garde son ancien libellé « OpenBot browser » jusqu'à la
 prochaine ouverture de ce navigateur, qui la remplace.
@@ -365,20 +382,33 @@ Là où un nom de produit serait faux, le texte n'en dit aucun : « This deploym
 instance, « the personal edition » pour l'édition personnelle, et « on ne sait pas si elle a abouti »
 pour une action dont l'issue est inconnue.
 
-Restent sous le nom OpenBot, en anglais :
-- les textes restés dans l'interface pour l'application de bureau d'OpenBot, qu'Escouade ne livre
-  pas (retirée du dépôt, son reste de code part avec #199) : ses pages et messages (« Cet
-  ordinateur », modèle d'IA, données d'utilisation, mises à jour, fenêtres de validation,
-  autorisations de la dictée), masqués hors de cette application ;
-- l'extension Recorder, dans l'interface et dans les messages du serveur qui la concernent ;
-- l'application mobile, retirée (#21), que la page Notifications des réglages cite encore ;
-- l'offre d'hébergement de l'amont, dans l'édition personnelle.
+Restent sous le nom OpenBot, en anglais, chacun par décision :
+- l'application de bureau d'OpenBot (qu'Escouade ne livre pas), l'application mobile et l'édition
+  personnelle, dont le reste de code part avec #199 : les pages de l'application de bureau dans
+  l'interface (« Cet ordinateur », modèle d'IA, données d'utilisation, mises à jour, fenêtres de
+  validation, autorisations de la dictée), masquées hors de cette application, la page
+  Notifications des réglages, qui cite encore l'application mobile (retirée, #21), et l'offre
+  d'hébergement de l'amont dans l'édition personnelle ;
+- l'extension Recorder, son interface et ce qu'elle montre avant d'enregistrer, réécrits en français
+  au nom du produit avec #194. Les messages du serveur qui la concernent citent déjà le
+  `product_name`.
 
 En français, ces mêmes textes disent « Escouade », quel que soit le `product_name` : « l'application
 de bureau Escouade », « l'Enregistreur Escouade » ou « d'Escouade », « Hébergez Escouade ».
 
-Le titre de l'onglet et le nom de l'application installée (`app/index.html`,
-`app/public/manifest.webmanifest`) disent aussi « Escouade » : un paquet renommé ne les change pas.
+**L'interface suit le paquet de construction de l'image, pas celui monté au démarrage.** Le nom que
+montre l'interface, le titre de l'onglet et le nom de l'application installée (`app/index.html`,
+`app/public/manifest.webmanifest`) sont écrits à la construction, depuis le paquet donné à l'image
+(#193). Une instance renommée construit donc son image avec son paquet, placé dans le contexte de
+construction :
+
+```bash
+docker build --build-arg TENANT_PACKAGE_DIR=../examples/mon-paquet -t escouade .
+```
+
+Le chemin est relatif à `server/`, comme `TENANT_PACKAGE_DIR` au démarrage ; sans argument, c'est
+`examples/service-public`. Un paquet monté au démarrage ne change que ce que dit le serveur (refus,
+erreurs, consignes des collègues IA, notifications).
 
 Le logo d'Escouade (`app/src/components/layout/escouade-logo.tsx`) est le seul dessin de la marque :
 sur la page de connexion, dans le bandeau, dans l'accueil, sur l'entrée **Nouveau collègue IA** et
@@ -955,6 +985,23 @@ adresse de `TRUSTED_ORIGINS`), comme l'adresse de retour de la déconnexion ProC
 requête. Avant #469, un refus de domaine ou d'accès retiré répondait 403 en JSON, et les autres
 codes menaient à la page d'erreur de la bibliothèque, qui renvoie en production à `/?error=…` sans
 rien en dire. Chaque refus reste inscrit au registre (`session.refused`), comme avant.
+
+Depuis #510 :
+
+- **Le refus quitte l'adresse une fois lu**, sans recharger la page : `error` et `error_description`
+  partent, les autres paramètres restent tels qu'ils étaient écrits. La phrase reste affichée
+  jusqu'à la tentative suivante. Recharger la page, ou l'ouvrir depuis un favori, ne fait plus relire
+  un refus passé.
+- **Une autorisation en cours n'est plus perdue.** Une personne envoyée se connecter au milieu d'une
+  autorisation (le lien qui termine la connexion d'une application, avec son `flow_id`), puis
+  refusée, revient sur la page de connexion avec ce `flow_id` : en se reconnectant, elle reprend
+  l'autorisation. La page donne pour cela au fournisseur une adresse de refus sur sa propre origine
+  (`/sign?flow_id=…`), que la bibliothèque contrôle contre les origines de confiance. Le `flow_id`
+  n'est qu'une valeur : un handle vide ou trop long n'est pas envoyé, et un handle inconnu ou expiré
+  mène, comme avant, à l'écran des applications connectées, qui le dit.
+- **Une seule phrase quand la connexion d'organisation est exigée.** Revenue du refus
+  `sso_required`, la personne lit l'alerte, qui dit aussi que ce fournisseur n'est pas admis ; le
+  bandeau qui disait la même chose s'efface tant qu'elle est affichée.
 
 ## Retirer ou réenregistrer un fournisseur d'identité
 
@@ -2071,6 +2118,23 @@ reconnecter. Si elle se déconnecte ensuite, rien ne repart chez le fournisseur,
 dit (`revocationSkipped: vault_revoked`). Microsoft 365 et Docs ou Fichiers sans
 `LASUITE_OIDC_REVOCATION_URL` n'ont rien à révoquer ; l'accès d'une messagerie, rangé sous le même
 genre, ne part chez personne.
+
+**La page Identifiants demande confirmation (#494).** **Révoquer** ouvre une confirmation qui dit ce
+que la révocation fera ; **Annuler** n'envoie rien, et la révocation ne s'annule pas. Après, la
+page dit en français ce qui s'est passé : pour le jeton d'une personne, si le fournisseur a révoqué
+l'accès, s'il ne l'a pas confirmé (la ligne est alors « Non abouti » au registre, et la page dit où
+la personne peut couper l'accès), ou s'il n'y a rien à révoquer chez lui (Microsoft 365 : la
+personne retire son consentement dans « Mes applications » ; Docs ou Fichiers sans la variable : le
+jeton y reste valable jusqu'à son expiration). Pour Docs et Fichiers, la page prévient que l'autre
+connexion de La Suite de la personne, faite depuis la même session, a pu tomber avec. Si le
+registre ne peut pas écrire la ligne, la révocation reste faite et la page le dit ; l'échec est
+écrit au journal du serveur (`oauth-admin-revoke-not-recorded`, sans jeton ni adresse), seule
+trace de cette révocation.
+
+**Retirer une personne ou un connecteur pendant qu'un collègue IA s'en sert (#494).** Le retrait
+révoque chaque jeton sous le verrou que prend son renouvellement : un renouvellement en cours finit
+d'abord, et c'est le jeton qu'il vient d'obtenir qui est révoqué chez le fournisseur. Le retrait
+peut donc attendre ce renouvellement, 10 secondes au plus par jeton.
 
 **Une reconnexion (#354).** Le nouveau jeton remplace l'ancien dans le coffre, mais Escouade ne
 révoque pas l'ancien chez Notion, par arbitrage du pilote. Que cette révocation ne retire pas aussi

@@ -15,6 +15,7 @@ import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { createAuditStore } from "../src/audit";
 import type { ActionPolicy } from "../src/computer/policy";
 import {
+  type CredentialExecutor,
   type CredentialStoreValue,
   createCredentialStore,
   credentialPlace,
@@ -150,12 +151,26 @@ const credentialsStub = {
   updateSecret: async () => {
     throw new Error("this suite does not write credentials");
   },
+  // Escouade (#494) : le reste du coffre, bruyant de même. Absents, ils laissaient ce double hors de
+  // son type (`typecheck-baseline.txt`) ; un appel lève, comme il levait déjà.
+  rotate: async () => {
+    throw new Error("this suite does not write credentials");
+  },
+  isLive: async () => {
+    throw new Error("this suite does not read credentials");
+  },
+  findLiveByKey: async () => {
+    throw new Error("this suite does not read credentials");
+  },
   // `removeServer` does revoke: it retires the token the server was configured with so a re-add
   // does not collide on `credentials_active_key_idx`. The stamp goes to the real row, because
   // `removeServer` reads liveness from the table before deciding whether to revoke at all.
-  revoke: async (id: string) => {
+  // Escouade (#494) : sur la transaction de l'appelant quand il en passe une, comme le vrai coffre.
+  // `removeServer` révoque le jeton d'une personne sous le verrou de sa ligne : écrire par une autre
+  // connexion attendrait ce verrou, que la transaction ne rend qu'après.
+  revoke: async (id: string, executor: CredentialExecutor = database) => {
     const revokedAt = new Date();
-    await database
+    await executor
       .update(credentialRows)
       .set({ revokedAt, updatedAt: revokedAt })
       .where(eq(credentialRows.id, id));

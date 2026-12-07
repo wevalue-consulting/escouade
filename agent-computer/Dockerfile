@@ -70,6 +70,8 @@ COPY shared/file-download.ts /shared/file-download.ts
 # than a second install.
 COPY shared/openbot-browser.ts shared/bot-browser.ts /shared/
 COPY shared/recorder-extension.ts shared/recorder-extension.json /shared/
+# Escouade (#193) : le nom du logiciel, que le filtre du réseau donne comme `realm` de son défi.
+COPY shared/product-name.ts /shared/product-name.ts
 RUN ln -s /app/node_modules /shared/node_modules
 
 # The built Recorder, put into every person's browser this computer opens. Without it the computer

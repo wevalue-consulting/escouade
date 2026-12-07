@@ -26,6 +26,16 @@ export function productName(): string {
   return current;
 }
 
+/**
+ * Escouade (#193) : « de » ou « que » devant un nom, élidés devant une voyelle (« d'Escouade »,
+ * « de Brigade »), pour qu'un texte qui cite le nom reste juste quand le nom change.
+ */
+export function elide(word: "de" | "que", name: string): string {
+  return /^[aeiouyàâäéèêëîïôöùûüœæ]/i.test(name)
+    ? `${word.slice(0, -1)}'${name}`
+    : `${word} ${name}`;
+}
+
 /** Un nom vide garde le nom par défaut. Le paquet en exige déjà un (`tenant.product_name`). */
 export function setProductName(name: string): void {
   current = name.trim() || DEFAULT_PRODUCT_NAME;

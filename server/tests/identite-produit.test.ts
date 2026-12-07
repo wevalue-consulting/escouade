@@ -11,22 +11,36 @@ import {
 } from "@openbot/shared/bot-prompt";
 import {
   DEFAULT_PRODUCT_NAME,
+  elide,
   productName,
   setProductName,
 } from "@openbot/shared/product-name";
+import {
+  externalBotLaunchRefusal,
+  externalEndpointNotAdmin,
+} from "../src/agents/external-endpoint";
 import { frameworkOf } from "../src/agents/framework";
 import { ManagedAgentUnavailableError } from "../src/agents/profile-store";
+import { OPENBOT_TOOL_LIMIT, toolLimitRefusal } from "../src/agents/tool-limit";
 import { SENTENCES as BOT_BROWSER_SENTENCES } from "../src/browser/bot-browser";
+import { RECORDING_WITHOUT_DESTINATION } from "../src/browser/host";
 import { SENTENCES as BROWSER_SENTENCES } from "../src/browser/routes";
+import { internalNameRefusal } from "../src/computer/client";
 import { checkNavigationTarget } from "../src/computer/target";
+import { REFUS_NON_MESURE } from "../src/consommation/budget";
 import {
   builtInAgentConfiguration,
+  MASTRA_CONTEXT,
   registeredAgentFromRow,
   standingRoleMessage,
 } from "../src/copilot";
+import { type PdfRefusal, pdfFileRefusal } from "../src/documents/pdf-text";
 import { noFolders } from "../src/host-access/tools";
+import { IdentityConflictError } from "../src/identity/types";
+import { PERSONAL_MEMORY_CONTEXT } from "../src/memory/tools";
 import { withReadRetries } from "../src/plugins/transient";
 import { pingText } from "../src/proactive/ping";
+import { RECORDER_SENTENCES } from "../src/recorder/guard";
 import { loadTenantPackage } from "../src/tenant-package";
 
 /**
@@ -200,6 +214,79 @@ describe("l'identité d'un collègue IA", () => {
 
     expect(said.filter((text) => !text.includes("Brigade"))).toEqual([]);
     expect(said.filter((text) => /OpenBot|Escouade/.test(text))).toEqual([]);
+  });
+
+  /*
+   * Escouade (#193, spec 10 §6) : les refus, erreurs et textes du modèle qui disaient encore
+   * « OpenBot » ou « Escouade » en dur. Chacun cite le nom du paquet, construit à l'appel, ou dit
+   * « ce déploiement ».
+   */
+  test("reprend le nom de produit dans les refus et erreurs restés sous OpenBot ou Escouade (#193)", () => {
+    setProductName("Brigade");
+    const named = [
+      new IdentityConflictError().message,
+      internalNameRefusal(),
+      BROWSER_SENTENCES.notSetUpSingleUser,
+      BROWSER_SENTENCES.notAnsweringSingleUser,
+      BOT_BROWSER_SENTENCES.notSetUpSingleUser,
+      RECORDER_SENTENCES.signedOut(),
+      RECORDER_SENTENCES.organizationEnded(),
+      RECORDER_SENTENCES.codeSpent(),
+      externalEndpointNotAdmin(),
+      externalBotLaunchRefusal("Courrier"),
+      toolLimitRefusal("Courrier", 200, {
+        provider: OPENBOT_TOOL_LIMIT,
+        limit: 128,
+      }),
+      ...(
+        [
+          "too-large",
+          "not-pdf",
+          "scanned",
+          "encrypted",
+          "protected",
+          "malformed",
+          "timeout",
+          "memory",
+          "busy",
+          "failed",
+          "ocr-failed",
+          "ocr-empty",
+        ] satisfies PdfRefusal[]
+      ).map((reason) => pdfFileRefusal(reason, "rapport.pdf")),
+    ];
+    expect(named.filter((text) => !text.includes("Brigade"))).toEqual([]);
+
+    // Ceux qui disent « ce déploiement » plutôt qu'un nom.
+    const unnamed = [REFUS_NON_MESURE, RECORDING_WITHOUT_DESTINATION];
+    expect(unnamed.filter((text) => !/ce déploiement/i.test(text))).toEqual([]);
+
+    expect(
+      [...named, ...unnamed].filter((text) => /OpenBot|Escouade/.test(text)),
+    ).toEqual([]);
+  });
+
+  test("élide le nom du paquet là où le français l'exige (#193)", () => {
+    setProductName("Atelier");
+    expect(externalEndpointNotAdmin()).toContain("hors d'Atelier");
+    setProductName("Brigade");
+    expect(externalEndpointNotAdmin()).toContain("hors de Brigade");
+    // Les textes de l'exploitant, au nom du logiciel (`DEFAULT_PRODUCT_NAME`).
+    expect(elide("de", "Escouade")).toBe("d'Escouade");
+    expect(elide("que", "Escouade")).toBe("qu'Escouade");
+    expect(elide("de", "Brigade")).toBe("de Brigade");
+    expect(elide("que", "Brigade")).toBe("que Brigade");
+  });
+
+  test("ne nomme aucun produit dans les textes que lit le modèle (#193)", () => {
+    setProductName("Brigade");
+    const forTheModel = [
+      ...Object.values(MASTRA_CONTEXT),
+      PERSONAL_MEMORY_CONTEXT,
+    ];
+    expect(
+      forTheModel.filter((text) => /OpenBot|Escouade|Brigade/.test(text)),
+    ).toEqual([]);
   });
 
   test("un nom vide garde le nom par défaut", () => {

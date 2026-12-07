@@ -36,7 +36,7 @@ describe("démarrage d'un déploiement qui demande des ordinateurs en Sandbox", 
       expect(output).toContain(
         `Les ordinateurs en Sandbox sont retirés d'Escouade, qui se déploie en un conteneur, avec un seul serveur. Retirez ${named}, puis donnez un ordinateur aux collègues IA par COMPUTER_SUPERVISOR_URL (un par personne) ou AGENT_COMPUTER_URL (un pour tous).`,
       );
-      expect(output).not.toContain("OpenBot server listening");
+      expect(output).not.toContain("Escouade server listening");
     },
     70_000,
   );

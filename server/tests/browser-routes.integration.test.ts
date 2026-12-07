@@ -111,9 +111,9 @@ const SHARED_COMPUTER_PORT = 7816;
 /** What the person is told when their browser cannot open for OpenBot's own setup. */
 const NOT_SET_UP =
   "Your browser can't open right now. Ask an admin to check Escouade's setup.";
-/** The same, on a single-user OpenBot (OpenBot Desktop), where the person is the admin. */
+/** The same, on a single-user deployment, where the person is the admin: no desktop app to quit (#193). */
 const NOT_SET_UP_SINGLE_USER =
-  "Your browser can't open right now. Quit OpenBot, open it again, and try once more.";
+  "Your browser can't open right now. Restart Escouade's server, then try once more.";
 
 // ---- The stand-in computer --------------------------------------------------------------------
 
@@ -2755,7 +2755,7 @@ describe("where the browser reaches this OpenBot", () => {
       {
         type: "browser-open-no-address",
         error:
-          "This OpenBot has no address a person's browser can reach it at, so the Recorder in it cannot be connected. Set OPENBOT_PUBLIC_URL to this OpenBot's https address.",
+          "This Escouade server has no address a person's browser can reach it at, so the Recorder in it cannot be connected. Set OPENBOT_PUBLIC_URL to this server's https address.",
       },
     ]);
   });
@@ -2941,7 +2941,7 @@ describe("a single-user OpenBot, where the person is its admin", () => {
       ).toMatchObject({
         available: true,
         problem:
-          "Your browser isn't answering. If it doesn't come back soon, quit OpenBot and open it again.",
+          "Your browser isn't answering. If it doesn't come back soon, restart Escouade's server.",
       });
     } finally {
       silentState = null;

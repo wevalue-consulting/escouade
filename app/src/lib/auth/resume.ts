@@ -48,3 +48,45 @@ export function resumeUrlFor(
   const path = verifierPathFor(flowId);
   return path === null ? origin : `${origin}${path}`;
 }
+
+/**
+ * Escouade (#510) : où un refus renvoie la personne quand elle se connectait avec un handle : la page
+ * de connexion de cette origine, qui garde le handle (`/sign?flow_id=…`), ou rien sans handle
+ * utilisable.
+ *
+ * Passé à Better Auth comme `errorCallbackURL`. Un refus au retour du fournisseur y ajoute son code
+ * (`&error=<code>`) au lieu d'aller à l'adresse fixe de la configuration (`onAPIError.errorURL`,
+ * `server/src/auth/index.ts`), qui ne porte pas le handle : la personne refusée qui se reconnecte
+ * reprend alors l'autorisation en cours. Même règle que plus haut : le handle n'est qu'une valeur,
+ * encodée dans un chemin fixe de cette origine, et Better Auth contrôle encore l'adresse contre les
+ * origines de confiance. Sans handle, rien n'est envoyé : l'adresse de la configuration suffit.
+ */
+export function signPageUrlFor(
+  origin: string,
+  flowId: string | undefined,
+): string | undefined {
+  return usable(flowId)
+    ? `${origin}/sign?flow_id=${encodeURIComponent(flowId)}`
+    : undefined;
+}
+
+/** Les paramètres d'un refus, que la page de connexion lit une fois et retire de l'adresse. */
+const REFUSAL_PARAMETERS = new Set(["error", "error_description"]);
+
+/**
+ * Escouade (#510) : la partie `?…` d'une adresse sans les paramètres d'un refus, les autres gardés
+ * tels qu'ils étaient écrits.
+ *
+ * Chaque clé est lue par `URLSearchParams`, qui la décode comme le routeur (`+`, `%xx`). Les paires
+ * gardées ne sont pas réécrites : `URLSearchParams.toString()` réécrirait `%20` en `+`, et une
+ * adresse gardée en favori ou partagée changerait sous la personne. Rend `""` quand il ne reste rien.
+ */
+export function searchWithoutRefusal(search: string): string {
+  const pairs = search.replace(/^\?/, "").split("&");
+  const kept = pairs.filter((pair) => {
+    if (pair === "") return false;
+    const [key] = [...new URLSearchParams(pair).keys()];
+    return key === undefined || !REFUSAL_PARAMETERS.has(key);
+  });
+  return kept.length > 0 ? `?${kept.join("&")}` : "";
+}

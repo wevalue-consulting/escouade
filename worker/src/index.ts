@@ -17,6 +17,7 @@
  * tries again on the next tick. So every phase below gets its own try/catch, and nothing here ever
  * lets a phase's error reach the top and take the process down.
  */
+import { DEFAULT_PRODUCT_NAME } from "@openbot/shared/product-name";
 import { createDatabase } from "../../server/src/db/client";
 import { createRoutineStore } from "../../server/src/routines/store";
 import {
@@ -29,7 +30,7 @@ import { createWorkQueue } from "../../server/src/work/queue";
 import { loadWorkerEnv, routineRunUrl } from "./env";
 import { workerStatus } from "./status";
 
-console.info(`OpenBot worker status: ${workerStatus().status}`);
+console.info(`${DEFAULT_PRODUCT_NAME} worker status: ${workerStatus().status}`);
 
 /*
  * The worker's three settings, parsed and validated in one place (`./env`).

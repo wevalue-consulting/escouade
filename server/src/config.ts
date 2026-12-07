@@ -6,8 +6,10 @@
  * (`THREAD_STORE=postgres`, runner persistant sur la base). Le mode CopilotKit Intelligence est
  * retiré, avec son code (voir `runtimeCapabilities`).
  */
+
 import { listenPort } from "@openbot/shared/listen-port";
 import { BROWSER_URL_ENV } from "@openbot/shared/openbot-browser";
+import { DEFAULT_PRODUCT_NAME, elide } from "@openbot/shared/product-name";
 import {
   addressesBeyondThisMachine,
   deploymentAddresses,
@@ -576,14 +578,12 @@ const PLACEHOLDER_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 /**
  * Escouade (#179) : le texte d'une clé absente, celui de la spec 08 (§6).
  */
-export const MISSING_KEY_MESSAGE =
-  "KEY_ENCRYPTION_KEY manque : c'est la clé qui chiffre le coffre d'Escouade. Générez-la avec openssl rand -base64 32, écrivez-la dans .env et gardez-en une copie hors de la machine : sans elle, le coffre est illisible.";
+export const MISSING_KEY_MESSAGE = `KEY_ENCRYPTION_KEY manque : c'est la clé qui chiffre le coffre ${elide("de", DEFAULT_PRODUCT_NAME)}. Générez-la avec openssl rand -base64 32, écrivez-la dans .env et gardez-en une copie hors de la machine : sans elle, le coffre est illisible.`;
 
 /**
  * Escouade (#179) : le texte de la clé d'exemple, celui de la spec 08 (§6).
  */
-export const PLACEHOLDER_KEY_MESSAGE =
-  "KEY_ENCRYPTION_KEY est la clé d'exemple de .env.example, publiée dans le dépôt : quiconque a lu le dépôt pourrait lire le coffre. Générez-en une avec openssl rand -base64 32, écrivez-la dans .env, puis redémarrez Escouade.";
+export const PLACEHOLDER_KEY_MESSAGE = `KEY_ENCRYPTION_KEY est la clé d'exemple de .env.example, publiée dans le dépôt : quiconque a lu le dépôt pourrait lire le coffre. Générez-en une avec openssl rand -base64 32, écrivez-la dans .env, puis redémarrez ${DEFAULT_PRODUCT_NAME}.`;
 
 /**
  * Escouade (#179) : la suite de tests, seule à pouvoir garder la clé d'exemple.
@@ -1291,7 +1291,7 @@ function proconnectAuth(
   const scopes = named.length > 0 ? named : PROCONNECT_DEFAULT_SCOPES;
   if (!scopes.includes("openid") || !scopes.includes("email")) {
     throw new Error(
-      "PROCONNECT_SCOPES must include openid and email: OpenBot identifies people by their email",
+      `PROCONNECT_SCOPES must include openid and email: ${DEFAULT_PRODUCT_NAME} identifies people by their email`,
     );
   }
   const acrValues = optional(environment, "PROCONNECT_ACR_VALUES");
@@ -1318,7 +1318,7 @@ function runtimeCapabilities(environment: Environment): RuntimeCapabilities {
   const store = optional(environment, "THREAD_STORE");
   if (store === "intelligence") {
     throw new Error(
-      "THREAD_STORE=intelligence n'existe plus : Escouade garde les conversations dans Postgres, et seulement là. Retirez THREAD_STORE ou mettez « postgres ».",
+      `THREAD_STORE=intelligence n'existe plus : ${DEFAULT_PRODUCT_NAME} garde les conversations dans Postgres, et seulement là. Retirez THREAD_STORE ou mettez « postgres ».`,
     );
   }
   if (store !== undefined && store !== "postgres") {
@@ -1511,7 +1511,7 @@ function refuseSandboxComputers(environment: Environment): void {
   ];
   if (named.length === 0) return;
   throw new Error(
-    `Les ordinateurs en Sandbox sont retirés d'Escouade, qui se déploie en un conteneur, avec un seul serveur. Retirez ${named.join(", ")}, puis donnez un ordinateur aux collègues IA par COMPUTER_SUPERVISOR_URL (un par personne) ou AGENT_COMPUTER_URL (un pour tous).`,
+    `Les ordinateurs en Sandbox sont retirés ${elide("de", DEFAULT_PRODUCT_NAME)}, qui se déploie en un conteneur, avec un seul serveur. Retirez ${named.join(", ")}, puis donnez un ordinateur aux collègues IA par COMPUTER_SUPERVISOR_URL (un par personne) ou AGENT_COMPUTER_URL (un pour tous).`,
   );
 }
 
@@ -1875,8 +1875,7 @@ export function loadConfig(
  * Escouade (#180) : la phrase du refus de l'ordinateur partagé à plusieurs personnes, mot pour mot.
  * Exportée pour que les tests la comparent entière.
  */
-export const SHARED_COMPUTER_REFUSAL =
-  "Plusieurs personnes peuvent se connecter à ce déploiement, et leurs collègues IA partageraient un seul ordinateur (AGENT_COMPUTER_URL) : une commande lancée pour l'une lirait les fichiers et les sessions des autres. Donnez un ordinateur à chaque personne (COMPUTER_SUPERVISOR_URL), ou écrivez OPENBOT_SHARED_COMPUTER=true pour accepter ce partage, puis redémarrez Escouade.";
+export const SHARED_COMPUTER_REFUSAL = `Plusieurs personnes peuvent se connecter à ce déploiement, et leurs collègues IA partageraient un seul ordinateur (AGENT_COMPUTER_URL) : une commande lancée pour l'une lirait les fichiers et les sessions des autres. Donnez un ordinateur à chaque personne (COMPUTER_SUPERVISOR_URL), ou écrivez OPENBOT_SHARED_COMPUTER=true pour accepter ce partage, puis redémarrez ${DEFAULT_PRODUCT_NAME}.`;
 
 /**
  * Escouade (#180, spec 08 §8, question 5 tranchée : (a)) : un seul ordinateur pour plusieurs

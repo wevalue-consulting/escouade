@@ -76,7 +76,7 @@ export function refusPlafond(plafond: number, consommes: number): string {
 }
 
 export const REFUS_NON_MESURE =
-  "Escouade ne mesure pas les jetons de ce collègue IA, qui tourne sur un agent externe, et ce déploiement refuse les tours qu'il ne peut pas mesurer : ce tour n'a pas été lancé. Demandez à l'administrateur.";
+  "Ce déploiement ne mesure pas les jetons de ce collègue IA, qui tourne sur un agent externe, et refuse les tours qu'il ne peut pas mesurer : ce tour n'a pas été lancé. Demandez à l'administrateur.";
 
 /**
  * Un tour sans navigateur refusé par le budget. Nommée comme les autres refus des contrôles
