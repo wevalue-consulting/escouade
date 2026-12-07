@@ -673,7 +673,7 @@ export async function readBeforeApproval(
   /*
    * Escouade (#412, point 3) : le nom tel que Fichiers l'écrira, montré sur la carte, comme le titre
    * d'un document Docs (revue de la PR 403). D'abord sans les barres obliques que le modèle a
-   * recopiées d'un champ échappé (`sansEchappementMarkdown`, la règle de ce qui part chez un tiers,
+   * recopiées d'un champ échappé (`sansEchappementMarkdown`, la règle des connecteurs d'Escouade,
    * #412 point 4), puis par `uploadFileName`, qui change chaque `/` et `\` en `-`. Avant, la carte
    * montrait `Compte rendu \[EXT\] 2026/12.md`, et Fichiers recevait `Compte rendu -[EXT-] 2026-12.md`.
    * Les deux sont idempotentes, et `uploadFileName` ne laisse aucune barre oblique : `callTool`, qui

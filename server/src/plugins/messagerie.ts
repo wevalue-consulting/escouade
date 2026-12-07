@@ -629,9 +629,10 @@ function envoiDe(
  * l'écriture (`calls.ts`) : la personne valide le brouillon tel qu'il s'écrira, barres retirées.
  * Aucune connexion.
  *
- * Escouade (#412, point 4) : `send_mail` aussi. La règle est la même pour tout ce qui part chez un
- * tiers en texte brut (brouillon, envoi, invitation, titre Docs, nom de fichier dans Fichiers ; voir
- * `sansEchappementMarkdown`). L'envoi gardait ses barres obliques (choix de la PR 384), alors
+ * Escouade (#412, point 4) : `send_mail` aussi. La règle est la même pour ce que les connecteurs
+ * d'Escouade font partir chez un tiers en texte brut (brouillon, envoi, invitation, titre Docs, nom
+ * de fichier dans Fichiers ; voir `sansEchappementMarkdown`, qui dit aussi pourquoi les applications
+ * connectées en restent hors). L'envoi gardait ses barres obliques (choix de la PR 384), alors
  * qu'une invitation les perd depuis la PR 403 : Bob recevait `Re: \[EXT\] Budget R\&D`. Il part
  * toujours tel que la carte le montre ; la carte montre désormais le texte sans elles.
  */

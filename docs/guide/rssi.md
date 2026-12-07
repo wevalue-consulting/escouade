@@ -573,13 +573,14 @@ ligne.
     près quand le document a un contenu (vérifié par des tests qui comparent la carte et ce que
     reçoivent Graph et Docs).
 
-    **Une seule règle pour ce qui part chez un tiers, depuis #412** (point 4). Un envoi
-    (`send_mail` de la messagerie) gardait ses barres obliques (choix de la PR 384), alors qu'une
-    invitation les perdait : le destinataire d'un envoi recevait `Re: \[EXT\] Budget R\&D`. Tout
-    champ de texte brut qu'une autre personne lira hors d'Escouade les perd désormais avant la
-    carte, par `sansEchappementMarkdown` : sujet et corps d'un brouillon et d'un envoi, sujet, lieu
-    et texte d'une invitation, titre d'un document Docs, nom d'un fichier déposé dans Fichiers
-    (point 3, ci-dessous). Un envoi part toujours tel que la carte le montre ; la carte le montre
+    **Une seule règle pour ce que les connecteurs d'Escouade font partir chez un tiers, depuis
+    #412** (point 4). Un envoi (`send_mail` de la messagerie) gardait ses barres obliques (choix de
+    la PR 384), alors qu'une invitation les perdait : le destinataire d'un envoi recevait
+    `Re: \[EXT\] Budget R\&D`. Dans la messagerie, Microsoft 365, Docs et Fichiers, tout champ de
+    texte brut qu'une autre personne lira hors d'Escouade les perd désormais avant la carte, par
+    `sansEchappementMarkdown` dans le `readBeforeApproval` de chaque connecteur : sujet et corps
+    d'un brouillon et d'un envoi, sujet, lieu et texte d'une invitation, titre d'un document Docs,
+    nom d'un fichier déposé dans Fichiers (point 3, ci-dessous). Un envoi part toujours tel que la carte le montre ; la carte le montre
     sans ces barres, et le test qui le vérifie compare la carte et le message reçu par la messagerie
     de test. Ce que la règle coûte : une barre oblique que le modèle écrit lui-même devant `[`, `<`
     ou `&` dans un envoi (un chemin, une expression régulière, du LaTeX) part sans elle ; la carte le
@@ -587,6 +588,18 @@ ligne.
     contenu d'un document Docs (`\[` s'y lit `[`), le contenu d'un fichier déposé dans Fichiers
     (Markdown, texte ou CSV, où une barre oblique peut compter), et les valeurs de Grist (le modèle
     les lit en JSON dans une zone de code, sans échappement à recopier).
+
+    **Les applications connectées restent hors de la règle** : un serveur MCP distant (Notion), une
+    application Composio ou Arcade (Slack, par exemple). Leurs transports n'ont pas de
+    `readBeforeApproval` (`server/src/plugins/transport.ts`), et Escouade n'échappe pas ce qu'elles
+    répondent (`vendorAnswer` les met dans l'enveloppe des contenus non fiables, sans
+    `markdownText`). Surtout, leurs champs sont ceux d'un autre logiciel : Escouade ne sait pas si
+    l'un d'eux est du texte brut ou du Markdown (Slack et Notion lisent leur propre mise en forme,
+    où une barre oblique peut compter), et retirer des barres y pourrait abîmer un texte voulu. Un
+    envoi par l'une d'elles part donc tel que le modèle l'a écrit, et sa carte le montre tel quel.
+    Ce qui reste ouvert : un sujet lu par un connecteur d'Escouade (`\[EXT\]`), que le modèle
+    recopie dans un message Slack, part avec ses barres ; la personne le voit sur la carte d'envoi,
+    qui demande à chaque fois par défaut.
 
     **Le nom d'un fichier déposé dans Fichiers** (#412, point 3). `uploadFileName` change chaque `/`
     et `\` en `-`, après la carte : un nom recopié d'un champ échappé (`Compte rendu \[EXT\].md`)

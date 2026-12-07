@@ -873,8 +873,8 @@ type DriveHit = {
  * (`Point \[EXT\] R\&D`) partait chez les invités avec ses barres obliques. L'invitation part telle
  * que la carte la montre, et la carte montre le texte sans les barres que l'échappement avait
  * posées : c'est ce texte que Graph reçoit. Ce qu'un champ perd est celui d'un brouillon
- * (`sansEchappementMarkdown`). Depuis #412 (point 4), c'est la règle de tout ce qui part chez un
- * tiers en texte brut, `send_mail` de la messagerie compris.
+ * (`sansEchappementMarkdown`). Depuis #412 (point 4), c'est la règle de ce que les connecteurs
+ * d'Escouade font partir chez un tiers en texte brut, `send_mail` de la messagerie compris.
  */
 export async function readBeforeApproval(
   toolName: string,

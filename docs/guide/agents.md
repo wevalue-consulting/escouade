@@ -358,10 +358,11 @@ site que l'action ouvrirait ; seuls **Autoriser une fois** et **Refuser** sont p
 vous lui donnez vous-même demande
 aussi, une fois : une fois ouvert, la suite de la lecture sur ce site ne redemande pas.
 
-**Les barres obliques qu'il lit ne partent pas chez les autres** (#412). Le collègue IA lit ce
-qu'écrit un tiers (le sujet d'un courriel, le nom d'un fichier, le titre d'un événement) avec une
-barre oblique inverse `\` devant certains signes : `\[EXT\] Budget R\&D`. C'est ainsi qu'Escouade
-le montre à l'écran tel que le tiers l'a écrit. Une seule règle vaut pour tout ce qui part chez
+**Les barres obliques qu'il lit ne partent pas par les connecteurs d'Escouade** (#412). Le collègue
+IA lit ce qu'écrit un tiers (le sujet d'un courriel, le nom d'un fichier, le titre d'un événement)
+avec une barre oblique inverse `\` devant certains signes : `\[EXT\] Budget R\&D`. C'est ainsi
+qu'Escouade le montre à l'écran tel que le tiers l'a écrit. Une seule règle vaut pour ce que les
+connecteurs d'Escouade (messagerie, Microsoft 365, Docs, Fichiers) envoient ou écrivent chez
 quelqu'un d'autre en texte brut : ces barres sont retirées **avant la carte**, et la carte montre le
 texte tel qu'il partira. Elle s'applique :
 
@@ -378,6 +379,16 @@ Si un texte ne doit pas partir ainsi, refusez la carte. Ne sont pas touchés : l
 d'un document Docs ou d'un fichier déposé dans Fichiers (du Markdown, où `\[` se lit déjà `[`, ou un
 fichier texte ou CSV, où une barre oblique peut compter), et les valeurs écrites dans Grist (le
 collègue IA les lit en JSON, sans barre ajoutée).
+
+**Un envoi par une application connectée garde ses barres obliques.** Un message posté par
+l'application Slack, une page écrite dans Notion, tout ce qui part par un serveur MCP, Composio ou
+Arcade, part tel que le collègue IA l'a écrit. Escouade ne connaît pas les champs de ces logiciels :
+il ne sait pas si l'un d'eux est du texte brut ou du Markdown (Slack et Notion lisent leur propre
+mise en forme, où une barre oblique peut compter), et il n'échappe pas lui-même ce qu'ils répondent.
+Retirer des barres y pourrait abîmer un texte voulu. Si le collègue IA reprend dans un tel envoi un
+sujet lu par un connecteur d'Escouade, `\[EXT\]` part avec ses barres. La carte de l'envoi, qui
+demande à chaque fois par défaut, le montre tel quel : refusez-la si le texte ne doit pas partir
+ainsi.
 
 ## Reprendre la main
 

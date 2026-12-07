@@ -2179,8 +2179,8 @@ describe("envoyer passe par la personne, à chaque fois, Vigilance renforcée d�
 });
 
 /*
- * Escouade (#412, point 4) : une règle pour ce qui part chez un tiers en texte brut. Un envoi
- * gardait les barres obliques que le modèle recopie d'un champ échappé (choix de la PR 384), alors
+ * Escouade (#412, point 4) : une règle pour ce que les connecteurs d'Escouade font partir chez un
+ * tiers en texte brut. Un envoi gardait les barres obliques que le modèle recopie d'un champ échappé (choix de la PR 384), alors
  * qu'une invitation et un brouillon les perdent : Bob recevait `Re: \[EXT\] Budget R\&D`. Elles
  * sont retirées avant la carte, comme pour un brouillon ; la carte montre l'envoi tel qu'il part,
  * et Bob reçoit ce que la carte a montré. `\\`, lu par paire, reste.

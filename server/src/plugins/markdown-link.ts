@@ -233,17 +233,27 @@ const ECHAPPEMENT_RECOPIE =
  * (`readBeforeApproval` de `microsoft-graph.ts` et de `messagerie.ts`), et la carte montre le texte
  * qui s'écrira.
  *
- * UNE RÈGLE POUR CE QUI PART CHEZ UN TIERS (#412, point 4). Tout champ de texte brut qu'une autre
- * personne lira hors d'Escouade perd ces barres obliques avant la carte : le sujet et le corps d'un
- * brouillon (Microsoft 365, messagerie) et d'un envoi (`send_mail` de la messagerie, qui les gardait
- * depuis la PR 384), le sujet, le lieu et le texte d'une invitation (`create_event`, #381), le titre
- * d'un document Docs (#381), le nom d'un fichier déposé dans Fichiers (#412, point 3). La raison :
+ * UNE RÈGLE POUR CE QUE LES CONNECTEURS D'ESCOUADE FONT PARTIR CHEZ UN TIERS (#412, point 4). Dans
+ * la messagerie, Microsoft 365, Docs et Fichiers, tout champ de texte brut qu'une autre personne
+ * lira hors d'Escouade perd ces barres obliques avant la carte (`readBeforeApproval` de chacun) : le
+ * sujet et le corps d'un brouillon (Microsoft 365, messagerie) et d'un envoi (`send_mail` de la
+ * messagerie, qui les gardait depuis la PR 384), le sujet, le lieu et le texte d'une invitation
+ * (`create_event`, #381), le titre d'un document Docs (#381), le nom d'un fichier déposé dans
+ * Fichiers (#412, point 3). La raison :
  * ces barres sont celles de l'échappement d'Escouade, posées pour que l'écran montre le texte du
  * tiers tel qu'il l'a écrit ; recopiées dans du texte brut, elles arrivent telles quelles chez le
  * destinataire (`Re: \[EXT\] Budget R\&D`). Ce qui part en Markdown ou comme données les garde : le
  * contenu d'un document Docs (Markdown, où `\[` se lit déjà `[`), le contenu d'un fichier déposé dans
  * Fichiers (Markdown, ou des données CSV et du texte où une barre oblique peut compter), les valeurs
  * de Grist (le modèle les lit en JSON dans une zone de code, sans échappement à recopier).
+ *
+ * LES APPLICATIONS CONNECTÉES RESTENT HORS DE LA RÈGLE : un serveur MCP distant, une application
+ * Composio ou Arcade (Slack, Notion). Leurs transports n'ont pas de `readBeforeApproval`
+ * (`transport.ts`), Escouade n'échappe pas ce qu'elles répondent (`vendorAnswer` de `tools.ts`), et
+ * leurs champs sont ceux d'un autre logiciel : rien ne dit si l'un d'eux est du texte brut ou du
+ * Markdown (Slack et Notion lisent leur propre mise en forme, où une barre oblique peut compter).
+ * Un envoi par l'une d'elles part tel que le modèle l'a écrit, et sa carte le montre ainsi : un sujet
+ * lu par un connecteur d'Escouade et recopié dans un message Slack y garde ses barres.
  */
 export function sansEchappementMarkdown(texte: string): string {
   return texte.replace(

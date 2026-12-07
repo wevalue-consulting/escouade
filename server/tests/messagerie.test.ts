@@ -297,7 +297,8 @@ describe("les destinataires", () => {
 });
 
 /*
- * Escouade (#412, point 4) : une règle pour ce qui part chez un tiers en texte brut. Un envoi perd,
+ * Escouade (#412, point 4) : une règle pour ce que les connecteurs d'Escouade font partir chez un
+ * tiers en texte brut. Un envoi perd,
  * avant la carte, les barres obliques que le modèle recopie d'un champ échappé, comme un brouillon
  * (#367, point 6) et une invitation (#381) : le sujet et le corps seulement, et rien d'autre.
  */
