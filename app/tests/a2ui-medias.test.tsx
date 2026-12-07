@@ -30,7 +30,11 @@ beforeAll(() => {
   setLocale("fr");
 });
 afterEach(cleanup);
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(() => {
+  // La langue des tests hérités, que `tests/preload.ts` pose : les fichiers suivants l'attendent.
+  setLocale("en");
+  GlobalRegistrator.unregister();
+});
 
 const HOTE = "https://medias.exterieur.test";
 const THREAD = "thread-medias";
