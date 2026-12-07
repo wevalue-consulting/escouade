@@ -82,6 +82,36 @@ export const REQUEST_KIND_FOR: Record<
 };
 
 /**
+ * Escouade (#561) : ce qui satisfait une demande en attente sans qu'on la valide, par sorte de
+ * demande, d'après ce que le collègue IA qu'elle nomme tient déjà de l'application qu'elle nomme.
+ *
+ * LA RÈGLE : une demande est satisfaite quand la valider maintenant ne changerait rien. C'est ce que
+ * lit `carryOut` à la validation : `grant` ne donne rien à un collègue IA qui tient déjà l'application,
+ * `enable` non plus quand l'application est en service. Un don fait pour la demande d'une autre
+ * personne, depuis la page de l'application ou par le propriétaire du collègue IA vaut donc pour
+ * toutes les demandes de cette application sur ce collègue IA, et seulement celles-là.
+ *
+ * UNE DEMANDE NE NOMME AUCUNE ACTION. Elle porte une application, un collègue IA et une sorte, rien
+ * de plus (`app_access_requests`) : il n'y a pas de demande d'écriture qu'un don de lecture
+ * satisferait à tort. Une sorte de demande ajoutée plus tard, y compris une qui nommerait des
+ * actions, doit dire ici ce qui la satisfait : le compilateur le demande.
+ *
+ * `connect_shared` n'est jamais satisfaite par un don : elle demande le compte d'équipe, que le don
+ * d'une application ne connecte pas.
+ *
+ * Rien ici ne donne quoi que ce soit : la règle ne lit que l'état, et satisfaire une demande ne fait
+ * que la fermer.
+ */
+export const SATISFIED_BY: Record<
+  AppAccessRequestKind,
+  (held: { granted: boolean; unavailable: Unavailable | null }) => boolean
+> = {
+  enable: (held) => held.unavailable === null && held.granted,
+  grant: (held) => held.unavailable === null && held.granted,
+  connect_shared: () => false,
+};
+
+/**
  * Who may give an app to a Bot: the Bot's owner, for their own Bot (`any`), or only an
  * administrator (`admin`). See `mcp_servers.owner_grants`.
  */

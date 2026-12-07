@@ -166,6 +166,24 @@ export function mountAppAccessRoutes({
   };
 
   /**
+   * Escouade (#561) : après un don à ce collègue IA, ferme `satisfied` les demandes en attente qu'il
+   * rend sans objet, et rend leurs identifiants. Rien pour une demande sans collègue IA.
+   */
+  const settleRequests = async (
+    agentId: string | null,
+    context: RouteContext,
+  ): Promise<string[]> =>
+    agentId
+      ? (
+          await store.settleAppAccessRequests({
+            agentId,
+            by: context.var.actor.id,
+            composioConfigured,
+          })
+        ).map((settled) => settled.id)
+      : [];
+
+  /**
    * Whether this app's tools arrive with the presser's own sign-in, so turning it on is the whole of
    * the press and there is nothing to give a Bot yet.
    *
@@ -425,7 +443,13 @@ export function mountAppAccessRoutes({
         ...(direct ? { direct: true } : {}),
       },
     });
-    return context.json({ request: closed, enabled, granted });
+    /*
+     * Escouade (#561) : les demandes des autres personnes pour ce collègue IA et cette application
+     * sont satisfaites par ce don, et ne restent pas « en attente ». Après la validation seulement :
+     * une validation qui n'aboutit pas ne ferme rien. Voir `settleAppAccessRequests`.
+     */
+    const satisfied = await settleRequests(closed.agentId, context);
+    return context.json({ request: closed, enabled, granted, satisfied });
   };
 
   /**
@@ -799,6 +823,8 @@ export function mountAppAccessRoutes({
       payload: { app: access.key, bot: agentId, refs },
     });
     await approveShared();
+    // Escouade (#561) : les demandes des autres pour ce collègue IA et cette application.
+    await settleRequests(agentId, context);
     return context.json({ granted: refs });
   });
 

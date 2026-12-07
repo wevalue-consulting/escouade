@@ -108,6 +108,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "app_access.approved": "Approve a request for an app",
   "app_access.dismissed": "Dismiss a request for an app",
   "app_access.refused": "Ask for an app",
+  // Escouade (#561) : fermée sans validation, le collègue IA tenant déjà l'application demandée.
+  "app_access.satisfied": "Close a request for an app the Bot already has",
   "app_access.owner_granted": "Share an app",
   "app_access.owner_revoked": "Stop sharing an app",
   "plugin.grants_translated": "Choose a Bot's actions from a description",
