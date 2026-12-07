@@ -1,6 +1,9 @@
 import { resolveModel } from "@copilotkit/runtime/v2";
 import { MODEL_TOOL_LIMIT } from "@openbot/shared/model-tool-limit";
-import { productName } from "@openbot/shared/product-name";
+import {
+  DEFAULT_PRODUCT_NAME,
+  productName,
+} from "@openbot/shared/product-name";
 import {
   type AuditInitiator,
   type AuditStore,
@@ -58,8 +61,11 @@ export function toolLimitFor(
  * The `provider` of a limit that is OpenBot's own: the most tools tool search sends in one step,
  * on a provider that documents no count. Recorded under this name so an admin reading the row is not
  * told a provider refused something it never saw.
+ *
+ * Escouade (#193) : le logiciel par sa constante, lue par l'administrateur dans le registre ; la
+ * personne lit le nom du paquet (`toolLimitRefusal`).
  */
-export const OPENBOT_TOOL_LIMIT = "OpenBot";
+export const OPENBOT_TOOL_LIMIT = DEFAULT_PRODUCT_NAME;
 
 /**
  * What the person is shown: which Bot, how many, how many fit, and whose number that is.

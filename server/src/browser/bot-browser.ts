@@ -14,7 +14,10 @@ import {
   browserRecordingRequestSchema,
   browserTabsRequestSchema,
 } from "@openbot/shared/openbot-browser";
-import { productName } from "@openbot/shared/product-name";
+import {
+  DEFAULT_PRODUCT_NAME,
+  productName,
+} from "@openbot/shared/product-name";
 import type { RecorderConnection } from "@openbot/shared/recorder-api";
 import { RECORDER_EXTENSION_ID } from "@openbot/shared/recorder-extension";
 import { Hono } from "hono";
@@ -81,8 +84,10 @@ export const SENTENCES = {
   get notSetUp() {
     return `The Bot's browser can't do that right now. Ask an admin to check ${productName()}'s setup.`;
   },
-  notSetUpSingleUser:
-    "The Bot's browser can't do that right now. Quit OpenBot, open it again, and try once more.",
+  // Escouade (#193) : plus d'application de bureau à quitter, le conseil dit de redémarrer le serveur.
+  get notSetUpSingleUser() {
+    return `The Bot's browser can't do that right now. Restart ${productName()}'s server, then try once more.`;
+  },
   takeControl: "Take control of the Bot's browser first.",
   alreadyRecording: "A recording is already running in this Bot's browser.",
   nothingRecording: "Nothing is being recorded in this Bot's browser.",
@@ -101,8 +106,7 @@ export const SENTENCES = {
 
 /** Why a recording cannot start when this OpenBot has no address the Recorder would take: for the log, as for the
  * person's own browser (browser/routes.ts). */
-const NO_ADDRESS =
-  "This OpenBot has no address a browser can reach it at, so the Recorder in a Bot's browser cannot be connected. Set OPENBOT_PUBLIC_URL to this OpenBot's https address.";
+const NO_ADDRESS = `This ${DEFAULT_PRODUCT_NAME} server has no address a browser can reach it at, so the Recorder in a Bot's browser cannot be connected. Set OPENBOT_PUBLIC_URL to this server's https address.`;
 
 /** The computer's own route for who holds the wheel (`ComputerControlState`). */
 const CONTROL_PATH = "/control";

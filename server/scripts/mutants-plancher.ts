@@ -144,8 +144,8 @@ const MUTANTS: Mutant[] = [
     name: "garde : la navigation n'applique plus le refus des noms internes",
     file: CLIENT,
     edits: one(
-      "throw new NavigationRefusedError(INTERNAL_NAME_REFUSAL);",
-      "void INTERNAL_NAME_REFUSAL;",
+      "throw new NavigationRefusedError(internalNameRefusal());",
+      "void internalNameRefusal;",
     ),
   },
   {

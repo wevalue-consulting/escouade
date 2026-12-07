@@ -19,6 +19,8 @@
  * clé est refusée ; 2xx sans le modèle, le modèle est refusé ; le reste ne dit rien. Aucune autre
  * adresse n'est demandée.
  */
+import { DEFAULT_PRODUCT_NAME } from "@openbot/shared/product-name";
+
 export type ModelCheckOutcome =
   | { kind: "available" }
   | { kind: "skipped" }
@@ -91,7 +93,7 @@ export function modelCheckOutcome(input: {
         provider,
         model,
         status,
-        fix: `${provider} refused the model key (${keyName} or the credential stored in OpenBot), so every Bot turn will fail until it is replaced.`,
+        fix: `${provider} refused the model key (${keyName} or the credential stored in ${DEFAULT_PRODUCT_NAME}), so every Bot turn will fail until it is replaced.`,
       },
     };
   }

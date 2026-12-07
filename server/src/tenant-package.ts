@@ -504,7 +504,7 @@ function parseAgents(
     // would share its computer with the person whose browser it is.
     if (isPersonBrowserId(id)) {
       throw new Error(
-        `${source}: agent.id "${id}" is the shape of a person's OpenBot browser and cannot name a Bot`,
+        `${source}: agent.id "${id}" is the shape of a person's own browser and cannot name a Bot`,
       );
     }
     if (agent.team_lead !== undefined && typeof agent.team_lead !== "boolean") {

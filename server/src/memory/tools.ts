@@ -28,6 +28,18 @@ const observedMemoryToolSchema = formedMemorySchema.extend({
 });
 
 export type LoadPersonalMemory = (botId: string) => Promise<string>;
+
+/**
+ * Escouade (#193) : la description du contexte qui porte la mémoire personnelle, sans nom de produit.
+ * L'ancienne (`FORMER_PERSONAL_MEMORY_CONTEXT`) est encore retirée d'une conversation qui la rejoue.
+ */
+export const PERSONAL_MEMORY_CONTEXT = "Personal memory";
+/** Le nom d'avant #193, retiré comme le nouveau : une conversation ancienne ne le réinjecte pas. */
+export const FORMER_PERSONAL_MEMORY_CONTEXT = "OpenBot personal memory";
+const PERSONAL_MEMORY_CONTEXTS: ReadonlySet<string> = new Set([
+  PERSONAL_MEMORY_CONTEXT,
+  FORMER_PERSONAL_MEMORY_CONTEXT,
+]);
 export class PersonalMemoryMiddleware extends Middleware {
   constructor(
     private readonly botId: string,
@@ -57,10 +69,10 @@ export class PersonalMemoryMiddleware extends Middleware {
             ],
             context: [
               ...input.context.filter(
-                (entry) => entry.description !== "OpenBot personal memory",
+                (entry) => !PERSONAL_MEMORY_CONTEXTS.has(entry.description),
               ),
               ...(content
-                ? [{ description: "OpenBot personal memory", value: content }]
+                ? [{ description: PERSONAL_MEMORY_CONTEXT, value: content }]
                 : []),
             ],
           },

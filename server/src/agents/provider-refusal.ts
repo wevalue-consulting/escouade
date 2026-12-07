@@ -210,7 +210,7 @@ export function readRefusalText(
 export function readRefusal(error: unknown): Refusal | undefined {
   const links = chain(error);
   for (const link of links) {
-    if (link.name === "OpenBotModelAuthenticationError")
+    if (link.name === "HarnessModelAuthenticationError")
       return { kind: "key", said: String(link.message ?? "") };
     if (link.name === "AI_LoadAPIKeyError")
       return { kind: "key", said: String(link.message ?? "") };

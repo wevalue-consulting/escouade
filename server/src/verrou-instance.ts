@@ -26,6 +26,7 @@
  * arrête le conteneur. Reprendre le verrou sans s'arrêter laisserait une fenêtre où un second
  * serveur démarré au retour de Postgres tournerait à côté du premier.
  */
+import { DEFAULT_PRODUCT_NAME } from "@openbot/shared/product-name";
 import postgres from "postgres";
 
 /**
@@ -49,8 +50,7 @@ export const VERROU_INSTANCE = { cle1: 4_192_198, cle2: 1 } as const;
 export const CODE_SORTIE_SERVEUR_DEJA_LANCE = 78;
 
 /** Le refus d'un second serveur, tel que l'exploitant le lit. */
-export const MESSAGE_SERVEUR_DEJA_LANCE =
-  "Un autre serveur Escouade tourne déjà sur cette base. Escouade ne prend en charge qu'un seul serveur par base (#13) : arrêtez l'autre, puis relancez celui-ci.";
+export const MESSAGE_SERVEUR_DEJA_LANCE = `Un autre serveur ${DEFAULT_PRODUCT_NAME} tourne déjà sur cette base. ${DEFAULT_PRODUCT_NAME} ne prend en charge qu'un seul serveur par base (#13) : arrêtez l'autre, puis relancez celui-ci.`;
 
 /**
  * Le délai de détection d'une connexion morte, côté Postgres, posé sur la connexion du verrou :

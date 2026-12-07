@@ -173,7 +173,7 @@ export async function startServer(options: {
     () => {},
   );
   const deadline = Date.now() + 60_000;
-  while (!output.includes("OpenBot server listening")) {
+  while (!output.includes("Escouade server listening")) {
     if (child.exitCode !== null || Date.now() > deadline) {
       const code = child.exitCode;
       child.kill();
