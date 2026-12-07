@@ -10,16 +10,35 @@
  * de la spec) : les deux comptes sont deux personnes de la même instance, ce qui est le cas le plus
  * large.
  *
- * Chemins réels : le vrai magasin de connecteurs, le vrai coffre, les vrais collègues IA d'équipe et
- * les vrais outils du tour (`grantedTools`, branché comme dans `index.ts`). Seuls Google (le point
- * de jetons et l'API de Drive) sont remplacés, par des fonctions qui notent ce qu'on leur présente.
+ * Chemins réels : le vrai magasin de connecteurs, le vrai coffre, les vrais collègues IA d'équipe,
+ * les vrais outils du tour (`grantedTools`) et la vraie exécution d'une action validée
+ * (`createApprovedActionExecutor`), branchés comme dans `index.ts`. Seuls Google (le point de
+ * jetons et l'API de Drive) sont remplacés, par des fonctions qui notent ce qu'on leur présente.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readConnectPrompt } from "@openbot/shared/connect-prompt";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
-import { createAuditStore } from "../src/audit";
+import {
+  type ApprovedActionDependencies,
+  createApprovedActionExecutor,
+} from "../src/approvals/execute";
+import { createApprovalService } from "../src/approvals/service";
+import { createApprovalStore } from "../src/approvals/store";
+import {
+  type ApprovalContinuation,
+  withApprovalContext,
+} from "../src/approvals/types";
+import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import { createCredentialStore, sealCredential } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import {
@@ -55,12 +74,20 @@ const CLIENT = { clientId: `drive-${suite}`, clientSecret: `secret-${suite}` };
 const DRIVE = "google-drive";
 const SEARCH = "search_files";
 const REF = `${DRIVE}/${SEARCH}`;
+/** Une écriture, que la personne valide avant qu'elle parte. */
+const CREATE = "create_file";
+const CREATE_REF = `${DRIVE}/${CREATE}`;
 const refreshTokenOf = (userId: string) => `rt-${userId}`;
 
 /** Les jetons de rafraîchissement présentés au point de jetons de Google, dans l'ordre. */
 const presented: string[] = [];
 /** Les jetons d'accès avec lesquels un appel est parti vers l'API de Drive, dans l'ordre. */
 const sentToDrive: string[] = [];
+/** Les règles de l'équipe : un test pose une règle qui refuse tout, `afterEach` la lève. */
+let deny: string[] = [];
+
+const approvals = createApprovalStore(database);
+const approvalService = createApprovalService(approvals);
 
 const store = createPluginStore({
   brokerProvider: "composio",
@@ -68,7 +95,8 @@ const store = createPluginStore({
   auditStore: createAuditStore(database),
   credentials: createCredentialStore(database),
   encryptionKey: KEY,
-  policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+  policy: () => ({ mode: "enforce", deny, allow: ["true"] }),
+  approvalGate: (candidate) => approvalService.gate(candidate),
   exchangeRefreshToken: async ({ refreshToken }) => {
     presented.push(refreshToken);
     return { accessToken: `at-${refreshToken}` };
@@ -101,18 +129,78 @@ let bot = "";
 /** Les lignes du coffre que ce fichier a écrites, pour n'effacer qu'elles. */
 let client = "";
 
-/** Les outils du tour de `actorId` avec le collègue IA, tels que `index.ts` les construit. */
-async function searchAs(actorId: string) {
+/** Un outil du tour de `actorId` avec le collègue IA, tel que `index.ts` le construit. */
+async function toolOf(actorId: string, ref: string) {
   const tools = await grantedTools({
     store,
     botId: bot,
     actorId,
     credentialActorFor: teamBots.credentialActorFor(actorId, bot),
+    spendOneTimeConsent: teamBots.spendOneTimeConsent(actorId, bot),
   });
-  const search = tools.find((tool) => tool.ref === REF);
-  if (!search)
-    throw new Error("search_files n'est pas dans les outils du tour");
-  return search.execute({ query: "budget" });
+  const tool = tools.find((candidate) => candidate.ref === ref);
+  if (!tool) throw new Error(`${ref} n'est pas dans les outils du tour`);
+  return tool;
+}
+
+async function searchAs(actorId: string) {
+  return (await toolOf(actorId, REF)).execute({ query: "budget" });
+}
+
+/** L'exécution d'une action validée, branchée comme `executeApprovedAction` dans `index.ts`. */
+const executeApproved = createApprovedActionExecutor({
+  sourceFor: async () => ({ conversation: "là" }),
+  gate: (candidate) => approvalService.gate(candidate),
+  computerTools: async () => [],
+  hostTools: () => [],
+  callTool: (input) => store.callTool(input),
+  credentialActorFor: (actorId, botId, ref) =>
+    teamBots.credentialActorFor(actorId, botId)(ref),
+  spendOneTimeConsent: (actorId, botId, ref) =>
+    teamBots.spendOneTimeConsent(actorId, botId)(ref),
+  coordinationCall: async () => null,
+  answer: (result) => result.text,
+  privateShareToolRef: "openbot/private_share",
+  refusalMarker: REFUSAL_MARKER,
+  personInitiator: PERSON_INITIATOR,
+} satisfies ApprovedActionDependencies);
+
+/** Une demande dans une conversation, comme le fait un collègue IA : la validation y a son contexte. */
+function inConversation(
+  toolName: string,
+  args: Record<string, unknown>,
+): ApprovalContinuation {
+  return {
+    runId: randomUUID(),
+    threadId: `cloison-${suite}-${randomUUID()}`,
+    toolCallId: randomUUID(),
+    toolName,
+    args,
+    messages: [
+      {
+        id: "u1",
+        role: "user",
+        content: "Range la note budget dans mon Drive.",
+      },
+    ],
+    state: {},
+    context: [],
+    forwardedProps: {},
+  };
+}
+
+/** L'accord d'une fois de B sur ce collègue IA pour Drive, tant qu'il n'est pas dépensé. */
+async function onceOf(userId: string) {
+  return database
+    .select({ decision: teamBotConsents.decision })
+    .from(teamBotConsents)
+    .where(
+      and(
+        eq(teamBotConsents.userId, userId),
+        eq(teamBotConsents.agentId, bot),
+        eq(teamBotConsents.serverId, DRIVE),
+      ),
+    );
 }
 
 async function connectDrive(userId: string) {
@@ -178,14 +266,30 @@ beforeAll(async () => {
     provenance: "first-party",
     credentialId: client,
   });
-  await database.insert(mcpTools).values({
-    serverId: DRIVE,
-    name: SEARCH,
-    vendorName: SEARCH,
-    description: "Search files.",
-    inputSchema: { type: "object", properties: { query: { type: "string" } } },
-    effect: "read",
-  });
+  await database.insert(mcpTools).values([
+    {
+      serverId: DRIVE,
+      name: SEARCH,
+      vendorName: SEARCH,
+      description: "Search files.",
+      inputSchema: {
+        type: "object",
+        properties: { query: { type: "string" } },
+      },
+      effect: "read",
+    },
+    {
+      serverId: DRIVE,
+      name: CREATE,
+      vendorName: CREATE,
+      description: "Create a file.",
+      inputSchema: { type: "object", properties: { name: { type: "string" } } },
+      effect: "write",
+      // Marquée destructive ici, pour que la validation de la personne soit demandée à chaque fois
+      // (`app_marks_destructive`, approvals/policy.ts) : c'est la validation que l'essai traverse.
+      destructive: true,
+    },
+  ]);
   const profile = await profiles.create(
     { id: financesA, role: "user" },
     {
@@ -199,12 +303,17 @@ beforeAll(async () => {
   // Un administrateur donne Drive au collègue IA : le don qui, dans l'amont, faisait partir l'appel
   // sur le compte du propriétaire.
   await store.grant("mcp", REF, bot, "admin@example.test");
+  await store.grant("mcp", CREATE_REF, bot, "admin@example.test");
   await teamBots.publish({ id: financesA, role: "user" }, bot, {
     audience: "team",
     emails: [],
     groups: [],
   });
   await connectDrive(financesA);
+});
+
+afterEach(() => {
+  deny = [];
 });
 
 afterAll(async () => {
@@ -322,6 +431,70 @@ describe("Google Drive : un collègue IA d'équipe ne lit jamais avec le compte 
       trail.filter((row) => row.eventType === "mcp.call_succeeded"),
     ).toEqual([expect.objectContaining({ bot, reachedAs: rhB })]);
     expect(trail.filter((row) => row.reachedAs === financesA)).toEqual([]);
+  });
+
+  /*
+   * Escouade (#601, revue de la PR 615) : l'accord « Autoriser une fois » n'est dépensé que par
+   * l'appel qui part, après le don, la règle et la validation. Avant, il l'était dès que le compte
+   * était lu : un appel refusé le dépensait, et une écriture validée ne pouvait jamais partir dessus.
+   */
+  test("« Autoriser une fois », puis une règle qui refuse : l'accord reste, et sert à l'appel une fois la règle levée", async () => {
+    await teamBots.consent({ id: rhB, role: "user" }, bot, DRIVE, "allow_once");
+    deny = ["true"];
+    const before = { presented: presented.length, sent: sentToDrive.length };
+    const refused = await searchAs(rhB);
+    expect(refused).toStartWith(REFUSAL_MARKER);
+    expect(refused).not.toContain(TEAM_BOT_CONSENT_MARKER);
+    expect(presented.slice(before.presented)).toEqual([]);
+    expect(sentToDrive.slice(before.sent)).toEqual([]);
+    expect(await onceOf(rhB)).toEqual([{ decision: "once" }]);
+
+    deny = [];
+    expect(await searchAs(rhB)).toContain(`at-${refreshTokenOf(rhB)}`);
+    expect(sentToDrive.slice(before.sent)).toEqual([
+      `at-${refreshTokenOf(rhB)}`,
+    ]);
+    expect(await onceOf(rhB)).toEqual([]);
+    expect(await searchAs(rhB)).toContain(TEAM_BOT_CONSENT_MARKER);
+  });
+
+  test("une écriture soumise à validation, validée, part avec « Autoriser une fois », sur le compte de B", async () => {
+    await teamBots.consent({ id: rhB, role: "user" }, bot, DRIVE, "allow_once");
+    const before = { presented: presented.length, sent: sentToDrive.length };
+    const continuation = inConversation(`mcp__${DRIVE}__${CREATE}`, {
+      name: "note-budget",
+    });
+    const create = await toolOf(rhB, CREATE_REF);
+    const suspended = await withApprovalContext(continuation, () =>
+      create.execute(continuation.args),
+    ).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    // La validation est demandée à B : rien ne part, et l'accord d'une fois reste.
+    expect(suspended).toBeInstanceOf(HeadlessToolSuspension);
+    expect(sentToDrive.slice(before.sent)).toEqual([]);
+    expect(await onceOf(rhB)).toEqual([{ decision: "once" }]);
+
+    const [request] = (await approvals.list(rhB)).filter(
+      (row) => row.action.toolCallId === continuation.toolCallId,
+    );
+    if (!request) throw new Error("l'écriture n'a pas été soumise à B");
+    expect(
+      (await approvalService.decide(rhB, request.id, "allow_once")).status,
+    ).toBe("approved");
+    await approvalService.resume(rhB, request.id, {
+      validate: (action) =>
+        approvalService.validateReentry(action, () => executeApproved(action)),
+      execute: (action) => executeApproved(action),
+      continue: async () => undefined,
+    });
+    // Validée, elle part avec le compte de B, jamais celui de A, et dépense l'accord.
+    expect(presented.slice(before.presented)).toEqual([refreshTokenOf(rhB)]);
+    expect(sentToDrive.slice(before.sent)).toEqual([
+      `at-${refreshTokenOf(rhB)}`,
+    ]);
+    expect(await onceOf(rhB)).toEqual([]);
   });
 
   test("un appel qui nommerait le compte de A pour B est refusé avant Google", async () => {

@@ -227,4 +227,38 @@ describe("Graph, Notion et Google Drive à leur hôte, et nulle part ailleurs", 
       customUrlRefusal("https://mcp.example.com/mcp", new Set()),
     ).toBeNull();
   });
+
+  /*
+   * Escouade (#601) : Google sert l'API Drive v3 sur d'autres hôtes que `www.googleapis.com`, par le
+   * chemin (mesuré par la revue de la PR 615 : `content.googleapis.com/drive/v3` répond au nom de
+   * `drive.googleapis.com`). Tout `googleapis.com` est donc fermé à l'ajout par adresse, pas
+   * seulement l'hôte du catalogue.
+   */
+  test("google-drive : aucun hôte de googleapis.com ajouté par URL, pas même listé", () => {
+    for (const hostname of [
+      "content.googleapis.com",
+      "drive.googleapis.com",
+      "googleapis.com",
+      "www.mtls.googleapis.com",
+      "drivemcp.googleapis.com",
+      "CONTENT.GOOGLEAPIS.COM",
+    ]) {
+      for (const allowed of [new Set<string>(), new Set([hostname])]) {
+        const url = `https://${hostname}/drive/v3`;
+        expect({ url, refusal: customUrlRefusal(url, allowed) }).toEqual({
+          url,
+          refusal: expect.stringContaining("Google Drive"),
+        });
+      }
+    }
+    // Un hôte qui ne fait que ressembler n'est pas de ce domaine.
+    for (const url of [
+      "https://notgoogleapis.com/mcp",
+      "https://googleapis.com.example.com/mcp",
+    ])
+      expect({ url, refusal: customUrlRefusal(url, new Set()) }).toEqual({
+        url,
+        refusal: null,
+      });
+  });
 });

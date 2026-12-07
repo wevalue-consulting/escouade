@@ -297,6 +297,12 @@ export type CatalogueEntry = {
    */
   askerAccountOnly?: true;
   /**
+   * Escouade (#601) : le domaine entier dont aucun hôte ne s'ajoute par adresse, pour une entrée
+   * `askerAccountOnly` dont l'API répond sur d'autres hôtes que le sien. Le domaine lui-même et tous
+   * ses sous-domaines sont refusés (`askerAccountOnlyEntryAt`).
+   */
+  refusedDomain?: string;
+  /**
    * Escouade (#74) : pour une entrée servie par le transport MCP générique, l'outil de son serveur qui
    * dit à qui est le jeton (`notion-get-self` pour Notion). Le retour d'un consentement l'appelle avec
    * le jeton d'accès, avant de ranger quoi que ce soit, et compare l'adresse rendue à celle de la
@@ -816,6 +822,12 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
      * `www.googleapis.com`.
      */
     askerAccountOnly: true,
+    /*
+     * Et sur tout `googleapis.com` : Google sert la même API Drive v3 sur d'autres hôtes que
+     * `www`, par le chemin (`content.googleapis.com`, `drive.googleapis.com`, les variantes `mtls`,
+     * le serveur MCP `drivemcp.googleapis.com`). Une liste d'hôtes en oublierait un.
+     */
+    refusedDomain: "googleapis.com",
     /*
      * Every tool the REST adapter offers (`TOOLS` in google-drive-rest.ts), each of which only reads.
      * Named so a read is a reviewed one, which is what a task started from a check-in runs without
@@ -1785,7 +1797,8 @@ export function parseMcpAllowedHosts(value: string | undefined): Set<string> {
  * Escouade : le connecteur réservé au compte de chaque personne dont c'est l'hôte, ou null.
  *
  * Microsoft 365, Notion et Google Drive (#601) ne passent que par le compte de la personne qui
- * demande (`askerAccountOnly`). Un serveur ajouté par URL sur leur hôte partirait avec le jeton que
+ * demande (`askerAccountOnly`). Pour Google Drive, c'est tout `googleapis.com` (`refusedDomain`).
+ * Un serveur ajouté par URL sur leur hôte partirait avec le jeton que
  * l'administrateur a saisi, le même pour tout le monde : une intégration partagée, ou des droits
  * d'application sur toutes les boîtes. C'est exactement ce que ces connecteurs excluent.
  */
@@ -1805,6 +1818,9 @@ function askerAccountOnlyEntryAt(
         : entry.host;
     if (pinned === null) continue;
     if (new URL(pinned).hostname.toLowerCase() === host) return entry;
+    const domain = entry.refusedDomain;
+    if (domain && (host === domain || host.endsWith(`.${domain}`)))
+      return entry;
     const storage =
       entry.configuredBy === "lasuite-drive"
         ? (laSuiteDriveFor(environment)?.storage?.origin ?? null)

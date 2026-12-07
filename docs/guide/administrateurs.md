@@ -2418,8 +2418,13 @@ personne qui lui parle, avec son accord, jamais celui de son propriétaire, mêm
 administrateur lui a donné Google Drive et que son propriétaire a connecté le sien. Une personne qui
 n'a pas connecté son Drive est invitée à le faire ; rien ne part sur le compte d'un autre. Avant
 #601, ce collègue IA lisait le Drive de son propriétaire pour toute personne qui lui parlait, y
-compris par une tâche programmée ou une consultation. L'ajout par adresse est refusé sur
-`www.googleapis.com`.
+compris par une tâche programmée ou une consultation. L'ajout par adresse est refusé sur tout
+`googleapis.com` (`www`, `content`, `drive` et les autres) : Google y sert la même API Drive.
+
+**« Autoriser une fois ».** Sur le collègue IA d'équipe d'un autre, l'accord d'une fois de la
+personne n'est dépensé que par l'appel qui part vraiment, après le don, les règles et sa validation.
+Un appel qu'une règle refuse, ou une écriture qui attend encore sa validation, le lui laisse ; une
+écriture qu'elle valide part sur cet accord (#601).
 
 **Ce qu'il faut.** Un projet Google Cloud de l'administration, où vous posez trois choses :
 

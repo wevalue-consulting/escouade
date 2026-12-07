@@ -151,6 +151,14 @@ export function callMethods(context: StoreContext) {
        */
       credentialActorId?: string;
       /**
+       * Escouade (#601) : what must happen as the call goes out, once the grant, the rules and the
+       * person's validation have let it through, and before anything reaches the vendor: spending
+       * the asker's one-time consent on somebody else's Team Bot (`spendOneTimeConsent`,
+       * team-bots/team-bots.ts). A throw stops the call there, with nothing sent. Not run for a call
+       * stopped earlier, nor for one answered from an earlier run (`replay`).
+       */
+      beforeVendorCall?: () => Promise<void>;
+      /**
        * The thread of the run making the call. A Bot running here is in a run already, and its
        * thread is read from that run when this is absent; a Bot running its own loop says it
        * through its signed run assertion. See the transport's `threadId`.
@@ -1035,6 +1043,13 @@ export function callMethods(context: StoreContext) {
         });
       if (approval && "replay" in approval)
         return approval.replay as { text: string; isError: boolean };
+
+      /*
+       * Escouade (#601) : la porte est passée, l'appel part. C'est seulement ici que l'accord
+       * « Autoriser une fois » de la personne est dépensé : un appel qu'un don, une règle ou une
+       * validation arrête plus haut le lui laisse, et une écriture validée part encore dessus.
+       */
+      await input.beforeVendorCall?.();
 
       /*
        * Attempt first, record second.

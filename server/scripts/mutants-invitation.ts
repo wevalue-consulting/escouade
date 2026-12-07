@@ -169,25 +169,31 @@ const MUTANTS: Mutant[] = [
   {
     name: "le Bot d'équipe reprend le compte de son propriétaire (#601)",
     file: TEAM_BOTS,
-    from: `        const serverId = ref.split("/")[0] ?? "";
-        if (!(await connectedServers(actorId)).has(serverId)) return actorId;`,
-    to: `        const serverId = ref.split("/")[0] ?? "";
-        if ((await connectedServers(owner)).has(serverId)) return owner;
-        if (!(await connectedServers(actorId)).has(serverId)) return actorId;`,
+    from: `        const consent = await consentFor(actorId, botId, ref);
+        if (consent.needed && consent.given === "missing")`,
+    to: `        const owner = (await publication(botId))?.ownerUserId;
+        if (owner && owner !== actorId && (await connectedServers(owner)).has(ref.split("/")[0] ?? ""))
+          return owner;
+        const consent = await consentFor(actorId, botId, ref);
+        if (consent.needed && consent.given === "missing")`,
     suite: TEAM_BOTS_SUITE,
   },
   {
     name: "le Bot d'équipe reprend le compte de son propriétaire, hors connecteur réservé (#601)",
     file: TEAM_BOTS,
-    from: `        const serverId = ref.split("/")[0] ?? "";
-        if (!(await connectedServers(actorId)).has(serverId)) return actorId;`,
-    to: `        const serverId = ref.split("/")[0] ?? "";
+    from: `        const consent = await consentFor(actorId, botId, ref);
+        if (consent.needed && consent.given === "missing")`,
+    to: `        const owner = (await publication(botId))?.ownerUserId;
+        const serverId = ref.split("/")[0] ?? "";
         if (
+          owner &&
+          owner !== actorId &&
           !(await import("../plugins/catalogue")).catalogueEntry(serverId)?.askerAccountOnly &&
           (await connectedServers(owner)).has(serverId)
         )
           return owner;
-        if (!(await connectedServers(actorId)).has(serverId)) return actorId;`,
+        const consent = await consentFor(actorId, botId, ref);
+        if (consent.needed && consent.given === "missing")`,
     suite: TEAM_BOTS_SUITE,
   },
   {
@@ -209,6 +215,32 @@ const MUTANTS: Mutant[] = [
             ? personalIn(await connectionFacts(apps, owner), app)
             : undefined) ?? personalIn(connections, app);`,
     suite: ROUTES_SUITE,
+  },
+  {
+    name: "l'accord « Autoriser une fois » est dépensé dès la lecture du compte, avant les portes (#601)",
+    file: TEAM_BOTS,
+    from: `          throw consentRefusal(actorId, botId, consent.serverId);
+        return actorId;`,
+    to: `          throw consentRefusal(actorId, botId, consent.serverId);
+        if (consent.needed && consent.given === "once")
+          await database
+            .delete(teamBotConsents)
+            .where(
+              and(
+                eq(teamBotConsents.userId, actorId),
+                eq(teamBotConsents.agentId, botId),
+                eq(teamBotConsents.serverId, consent.serverId),
+              ),
+            );
+        return actorId;`,
+    suite: DEUX_COMPTES,
+  },
+  {
+    name: "l'accord « Autoriser une fois » n'est jamais dépensé (#601)",
+    file: CALLS,
+    from: "      await input.beforeVendorCall?.();\n",
+    to: "",
+    suite: DEUX_COMPTES,
   },
   {
     name: "les outils du tour redemandent le compte à leur construction (#601)",
@@ -233,6 +265,13 @@ const MUTANTS: Mutant[] = [
     file: CATALOGUE,
     from: `    // Escouade : l'espace Notion de la personne qui demande, jamais celui d'un autre.
     askerAccountOnly: true,`,
+    to: "",
+    suite: DIRECTORY,
+  },
+  {
+    name: "seul www.googleapis.com est fermé à l'ajout par adresse, pas le reste de googleapis.com (#601)",
+    file: CATALOGUE,
+    from: '    refusedDomain: "googleapis.com",\n',
     to: "",
     suite: DIRECTORY,
   },

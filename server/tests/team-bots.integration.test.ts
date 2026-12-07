@@ -313,7 +313,16 @@ describe("Team Bots in PostgreSQL", () => {
 
     await teamBots.consent(teammate, bot, "gmail", "allow_once");
     expect(await as("gmail/send")).toBe(teammate.id);
+    // Escouade (#601) : lire le compte ne dépense pas l'accord d'une fois ; seul l'appel qui part le
+    // dépense, une seule fois.
+    expect(await as("gmail/send")).toBe(teammate.id);
+    const spend = teamBots.spendOneTimeConsent(teammate.id, bot);
+    await spend("gmail/send");
+    await expect(spend("gmail/send")).rejects.toThrow(PluginRefusedError);
     await expect(as("gmail/send")).rejects.toThrow(PluginRefusedError);
+    // Rien à dépenser là où rien n'est demandé : un serveur sans compte de la personne, son Bot.
+    await spend("shared-docs/search");
+    await teamBots.spendOneTimeConsent(owner.id, bot)("gmail/send");
 
     await teamBots.consent(teammate, bot, "gmail", "allow_always");
     expect(await as("gmail/send")).toBe(teammate.id);

@@ -43,6 +43,8 @@ export type ApprovedActionDependencies = {
     actorId: string;
     initiator: AuditInitiator;
     credentialActorId?: string;
+    /** Escouade (#601) : run by the gate as the call goes out; see `callTool`. */
+    beforeVendorCall?: () => Promise<void>;
     /** The conversation the approved action was asked in, as the live call would have known it. */
     threadId?: string;
   }): Promise<{ text: string; isError: boolean }>;
@@ -56,6 +58,16 @@ export type ApprovedActionDependencies = {
     botId: string,
     ref: string,
   ): Promise<string>;
+  /**
+   * Escouade (#601) : spends the teammate's one-time consent that `credentialActorFor` only read,
+   * once the approved call has passed its gates and goes out. See `spendOneTimeConsent` in
+   * team-bots/team-bots.ts.
+   */
+  spendOneTimeConsent?(
+    actorId: string,
+    botId: string,
+    ref: string,
+  ): Promise<void>;
   /** A hand-off or question tool (`bot/...`), run as the coordination tools run it live. */
   coordinationCall(input: {
     name: string;
@@ -188,15 +200,18 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
     // Bot. Left as the connector's own error, the approval sweep retried it until it gave up.
     let result: { text: string; isError: boolean };
     try {
-      // The re-check stops at the gate before the call is made, so it must not resolve the account:
-      // that spends a teammate's one-time consent, and the real run would then be refused.
-      const credentialActorId = isApprovalRecheck()
+      // The re-check stops at the gate before the call is made: it neither resolves the account nor
+      // spends a teammate's one-time consent, which the real run then needs. Escouade (#601) : the
+      // real run spends it as its call goes out, past the gate, and not before.
+      const recheck = isApprovalRecheck();
+      const credentialActorId = recheck
         ? action.actorId
         : await deps.credentialActorFor(
             action.actorId,
             action.botId,
             action.toolRef,
           );
+      const spend = recheck ? undefined : deps.spendOneTimeConsent;
       result = await deps.callTool({
         ref: action.toolRef,
         args,
@@ -204,6 +219,12 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
         actorId: action.actorId,
         initiator,
         ...(credentialActorId === action.actorId ? {} : { credentialActorId }),
+        ...(spend
+          ? {
+              beforeVendorCall: () =>
+                spend(action.actorId, action.botId, action.toolRef),
+            }
+          : {}),
         // Carried explicitly: an approved call may run from a sweep, long after its run ended.
         threadId: action.threadId,
       });

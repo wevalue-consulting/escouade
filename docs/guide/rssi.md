@@ -158,7 +158,10 @@ ligne.
   connecté : Google Drive, un serveur ajouté par adresse au compte de chacun ou une application par
   courtier se lisaient alors avec son compte, pour toute personne qui parlait au collègue IA. Un appel
   qui nommerait le compte d'une autre personne est refusé, pour toute application, avant tout échange
-  de jeton et inscrit au registre (`refusal: "another_persons_account"`). Une connexion ne se termine que dans le navigateur qui l'a
+  de jeton et inscrit au registre (`refusal: "another_persons_account"`). L'accord « Autoriser une
+  fois » de la personne n'est dépensé que par l'appel qui part, après le don, les règles et la
+  validation : un appel refusé ne le consomme pas. L'ajout par adresse est refusé sur tout
+  `googleapis.com`, pas seulement `www.googleapis.com`, où Google sert la même API Drive. Une connexion ne se termine que dans le navigateur qui l'a
   commencée (cookie lié à l'état) : un lien de consentement transmis à une autre personne ne range
   jamais son compte sous le nom de la première.
 - **Le compte rendu au retour d'un consentement (#74)** : pour Docs, Fichiers (#76), Google Drive et

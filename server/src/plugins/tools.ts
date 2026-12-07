@@ -518,8 +518,20 @@ export async function grantedTools(options: {
    * the asker since #601, or a refusal: their consent on somebody else's Team Bot.
    */
   credentialActorFor?: (ref: string) => Promise<string>;
+  /**
+   * Escouade (#601) : spends the one-time consent `credentialActorFor` only read, handed to the
+   * call as `beforeVendorCall`, so it is spent as the call goes out and not before its gates.
+   */
+  spendOneTimeConsent?: (ref: string) => Promise<void>;
 }): Promise<GrantedTool[]> {
-  const { store, botId, actorId, initiator, credentialActorFor } = options;
+  const {
+    store,
+    botId,
+    actorId,
+    initiator,
+    credentialActorFor,
+    spendOneTimeConsent,
+  } = options;
   const granted = await store.listForAgent(botId);
 
   /*
@@ -596,6 +608,9 @@ export async function grantedTools(options: {
             ...(initiator ? { initiator } : {}),
             ...(credentialActorFor
               ? { credentialActorId: await credentialActorFor(tool.ref) }
+              : {}),
+            ...(spendOneTimeConsent
+              ? { beforeVendorCall: () => spendOneTimeConsent(tool.ref) }
               : {}),
             // Escouade (#317) : le Stop du tour arrive jusqu'au transport, qui sait s'en servir.
             ...(execution?.signal ? { signal: execution.signal } : {}),
