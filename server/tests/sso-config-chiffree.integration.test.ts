@@ -12,6 +12,7 @@ import { eq, like } from "drizzle-orm";
 import { createAuth } from "../src/auth";
 import { ssoConfigPlace } from "../src/auth/encrypt-sso-config";
 import { createIdentityProviderStore } from "../src/auth/identity-provider-store";
+import { PROCONNECT_PROVIDER_ID } from "../src/auth/proconnect";
 import { loadConfig } from "../src/config";
 import {
   credentialPlace,
@@ -19,7 +20,7 @@ import {
   encryptSecret,
 } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
-import { ssoProviders, users } from "../src/db/schema";
+import { accounts, sessions, ssoProviders, users } from "../src/db/schema";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { legacyEnvelope, legacyOpen } from "./support/enveloppe-v1";
 import { testEnvironment } from "./support/environment";
@@ -44,6 +45,11 @@ import {
  *
  * Le fournisseur d'entreprise est le faux OIDC de `fake-proconnect` (UserInfo en JSON). Son point de
  * jetons vérifie le secret client : une connexion qui aboutit prouve que le serveur a lu le bon.
+ *
+ * Escouade (#445) : ces connexions vérifient aussi ce que la session retient de son fournisseur
+ * (`sessions.sign_in_provider`, #324) : `sso-oidc:<id>` ou `sso-saml:<id>`, jamais l'identifiant nu.
+ * Un fournisseur SSO enregistré sous l'identifiant `proconnect` ne fait donc pas passer sa session
+ * pour une session ProConnect à la déconnexion.
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -73,6 +79,8 @@ const SCENARIOS = [
   "deplacee",
   // Escouade (#363) : une configuration de version 1 mise à jour par /sso/update-provider.
   "v1-maj",
+  // Escouade (#445) : un fournisseur SSO enregistré sous l'identifiant `proconnect`.
+  "homonyme-proconnect",
 ] as const;
 type Scenario = (typeof SCENARIOS)[number];
 const idpDomain = (mode: Mode, scenario: Scenario) =>
@@ -227,6 +235,16 @@ function asAdmin(
       body: JSON.stringify(body),
     }),
   );
+}
+
+/** Escouade (#445) : le fournisseur écrit sur chaque session de la personne (#324). */
+async function sessionProviders(email: string) {
+  const rows = await database
+    .select({ provider: sessions.signInProvider })
+    .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
+    .where(eq(users.email, email));
+  return rows.map((row) => row.provider);
 }
 
 /** La ligne telle que la base la garde, sans passer par Better Auth. */
@@ -439,6 +457,14 @@ for (const mode of MODES) {
       await signInSso(via(), providerId, idp, person("lea", domain));
     });
 
+    test("Escouade (#445) : la session ouverte par ce fournisseur retient `sso-oidc:<id>`", async () => {
+      const mila = person("mila", domain);
+      await signInSso(via(), providerId, idp, mila);
+      expect(await sessionProviders(mila.email)).toEqual([
+        `sso-oidc:${providerId}`,
+      ]);
+    });
+
     test("/sso/update-provider : le nouveau secret client est chiffré, et c'est lui qui sert ensuite", async () => {
       const response = await asAdmin(via(), "/sso/update-provider", {
         providerId,
@@ -510,6 +536,126 @@ for (const mode of MODES) {
       expect(context.socialProviders.map((p) => p.id)).not.toContain(
         providerId,
       );
+    });
+
+    test("Escouade (#445) : un fournisseur SSO enregistré sous l'identifiant `proconnect` ne passe pas pour ProConnect, et sa session ne part pas chez ProConnect", async () => {
+      const homonymDomain = idpDomain(mode, "homonyme-proconnect");
+      const clientId = `client-homonyme-${mode.key}-${tag}`;
+      const secret = `secret-homonyme-${mode.key}-${tag}`;
+      const fake = await startFakeProConnect({
+        domain: homonymDomain,
+        clientId,
+        clientSecret: secret,
+        userinfo: "json",
+      });
+      fakes.push(fake);
+      /*
+       * Better Auth 1.7.1 refuse ce nom à `/sso/register` tant que ProConnect est configuré : il est
+       * réservé aux fournisseurs OAuth. La ligne peut venir d'avant la configuration de ProConnect,
+       * d'une sauvegarde ou d'une écriture directe ; elle est posée ici en base, chiffrée comme la
+       * route l'écrirait, puis retirée par son `id`.
+       */
+      const refused = await asAdmin(via(), "/sso/register", {
+        providerId: PROCONNECT_PROVIDER_ID,
+        issuer: fake.issuer,
+        domain: homonymDomain,
+        oidcConfig: {
+          clientId,
+          clientSecret: secret,
+          discoveryEndpoint: `${fake.issuer}/.well-known/openid-configuration`,
+        },
+      });
+      expect(refused.status).toBe(422);
+      const rowId = randomUUID();
+      await database.insert(ssoProviders).values({
+        id: rowId,
+        providerId: PROCONNECT_PROVIDER_ID,
+        issuer: fake.issuer,
+        domain: homonymDomain,
+        oidcConfig: await encryptSecret(
+          KEY,
+          JSON.stringify(oidcConfigFor(fake, clientId, secret)),
+          ssoConfigPlace("oidcConfig", PROCONNECT_PROVIDER_ID),
+        ),
+      });
+      try {
+        // Une personne par mode : son compte `proconnect` est unique par `sub`.
+        const pia = person(`pia-${mode.key}`, homonymDomain);
+        const jar = await signInSso(via(), PROCONNECT_PROVIDER_ID, fake, pia);
+        /*
+         * Le piège : le compte que ce fournisseur ouvre porte l'identifiant `proconnect`, celui de
+         * ProConnect. Better Auth cherche l'adresse de déconnexion par cet identifiant : il la
+         * demande à ProConnect, avec l'id_token de ce fournisseur-ci.
+         */
+        const [row] = await database
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.email, pia.email));
+        const linked = await database
+          .select({ providerId: accounts.providerId })
+          .from(accounts)
+          .where(eq(accounts.userId, row?.id ?? ""));
+        expect(linked).toEqual([{ providerId: PROCONNECT_PROVIDER_ID }]);
+        // La session dit d'où elle vient : `sso-oidc:proconnect`, pas `proconnect`.
+        expect(await sessionProviders(pia.email)).toEqual([
+          `sso-oidc:${PROCONNECT_PROVIDER_ID}`,
+        ]);
+
+        const signOut = (cookie: string, body: Record<string, unknown>) =>
+          via().handler(
+            new Request(`${BASE}/api/auth/sign-out`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                origin: APP,
+                cookie,
+              },
+              body: JSON.stringify(body),
+            }),
+          );
+        // Ce qu'envoie l'application (`disableRedirect`) : une déconnexion sans fournisseur.
+        const response = await signOut(jar.header(), { disableRedirect: true });
+        expect(response.status).toBe(200);
+        expect(response.headers.get("location")).toBeNull();
+        expect(await response.json()).toStrictEqual({ success: true });
+        expect(await sessionProviders(pia.email)).toEqual([]);
+
+        // Sans `disableRedirect` non plus : pas de `Location` vers ProConnect.
+        const again = await signInSso(via(), PROCONNECT_PROVIDER_ID, fake, pia);
+        const redirected = await signOut(again.header(), {});
+        expect(redirected.status).toBe(200);
+        expect(redirected.headers.get("location")).toBeNull();
+        expect(await redirected.json()).toStrictEqual({ success: true });
+
+        /*
+         * Témoin : la même session, si sa colonne disait `proconnect` (l'identifiant sans le
+         * préfixe), partirait chez ProConnect avec l'id_token de ce fournisseur-ci. Seul le préfixe
+         * la retient.
+         */
+        const witness = await signInSso(
+          via(),
+          PROCONNECT_PROVIDER_ID,
+          fake,
+          pia,
+        );
+        await database
+          .update(sessions)
+          .set({ signInProvider: PROCONNECT_PROVIDER_ID })
+          .where(eq(sessions.userId, row?.id ?? ""));
+        const followed = await signOut(witness.header(), {
+          disableRedirect: true,
+        });
+        const { url } = (await followed.json()) as { url?: string };
+        const logout = new URL(url ?? "");
+        expect(`${logout.origin}${logout.pathname}`).toBe(
+          proconnect.endSessionEndpoint,
+        );
+        expect(logout.searchParams.get("id_token_hint")).toBe(
+          fake.idTokens.at(-1) ?? "",
+        );
+      } finally {
+        await database.delete(ssoProviders).where(eq(ssoProviders.id, rowId));
+      }
     });
 
     test("SAML : /sso/register puis /sso/update-provider gardent la configuration chiffrée, clé privée comprise", async () => {
@@ -658,6 +804,10 @@ for (const mode of MODES) {
         location: `${APP}/`,
         email: salome.email,
       });
+      // Escouade (#445) : la session retient `sso-saml:<id>` (#324).
+      expect(await sessionProviders(salome.email)).toEqual([
+        `sso-saml:${samlId}`,
+      ]);
       // Après le passage de l'ACS, la ligne est toujours une enveloppe liée à sa place.
       expect(sealed((await rawRow(samlId))?.samlConfig)).toBe(true);
 
