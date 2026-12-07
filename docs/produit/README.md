@@ -26,7 +26,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [14](14-lui-parler-pendant-qu-il-travaille.md) | Lui parler pendant qu'il travaille | v1 (l'envoi en groupe, la réponse à une question pendant un autre tour, la file sur le serveur, le message remis entre deux pas, les réactions), plus tard (la remise en groupe, les collègues IA externes, la voix) ; Slack et Teams selon la question 7 | hors lot |
 | [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), à confirmer par Félix | hors lot |
 | [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), à confirmer par Félix | hors lot |
-| [17](17-cloisonnement-entre-services.md) | Cloisonnement entre services | pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17, à trancher) | homologation (proposé) |
+| [17](17-cloisonnement-entre-services.md) | Cloisonnement entre services | pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17, décidée le 7 décembre 2026) | homologation (proposé) |
 
 Prérequis communs :
 
@@ -72,8 +72,9 @@ données d'un autre. Elle définit le service (un groupe de l'annuaire que l'exp
 relève ce qu'un collègue IA peut lire, source par source, et propose onze issues, dont une selon la
 question 17, chacune avec son essai à deux comptes de deux services. #601 et #605 en traitent déjà
 deux cas à part : le compte du propriétaire d'un collègue IA d'équipe, et l'ordinateur « Isolé »
-d'un collègue IA publié. Elle est proposée, non arbitrée : ses questions 1, 3, 8 à 12 et 17
-attendent le responsable du produit, et ses autres issues seront créées après l'arbitrage.
+d'un collègue IA publié. Le responsable du produit a retenu, le 7 décembre 2026, les
+recommandations de ses questions 1, 3, 8 à 12 et 17. Un point de la question 17 reste ouvert : qui
+administre l'instance du premier client. Ses autres issues seront créées après sa fusion.
 
 Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
 
@@ -170,7 +171,9 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   lise les données d'un autre, il ne suffit pas de le déconseiller
   ([#575](https://github.com/wevalue-consulting/escouade/issues/575)). Spec 17 écrite le même jour,
   sur le code de `main`, relu au commit `17021b1` après une revue d'agent « à corriger », puis
-  corrigé après une seconde. Proposée, non arbitrée.
+  corrigé après une seconde. Le même jour, le responsable du produit retient les recommandations
+  de ses questions 1, 3, 8 à 12 et 17. Un point de la question 17 reste ouvert : qui administre
+  l'instance du premier client.
 
 ## Gabarit
 
@@ -229,7 +232,7 @@ Les mots de l'interface suivent le
 | Application | Un service branché dans Administration > Applications, qui donne des outils. | `plugin`, `connector`, serveur MCP |
 | Administration | « Administration > … » désigne le menu de l'administrateur dans l'interface ; « une administration », un organisme public client. | |
 | Service | Un ensemble d'agents d'une administration dont les données ne doivent pas atteindre un autre ensemble : une direction, un service, un bureau. La spec 17 propose un groupe de l'annuaire que l'exploitant déclare comme service. | `users.groups` ; `OPENBOT_SERVICES` (proposé) |
-| Instance à services | Une instance où l'exploitant déclare au moins un groupe de l'annuaire comme service. Les règles de la spec 17 y valent par défaut. Une instance qui déclare n'avoir qu'un service, toute l'instance (`OPENBOT_SERVICES=instance`), n'en est pas une : elle garde le comportement d'aujourd'hui, sauf ce qui vaut sur toute instance. Cela fait deux règles : jamais le compte d'un autre (#601, si la question 8 de la spec 17 le retient) ; un collègue IA « Isolé » publié ne travaille plus, pour les autres, dans les sessions de son propriétaire (#605). | `OPENBOT_SERVICES` (proposé) |
+| Instance à services | Une instance où l'exploitant déclare au moins un groupe de l'annuaire comme service. Les règles de la spec 17 y valent par défaut. Une instance qui déclare n'avoir qu'un service, toute l'instance (`OPENBOT_SERVICES=instance`), n'en est pas une : elle garde le comportement d'aujourd'hui, sauf ce qui vaut sur toute instance. Cela fait deux règles : jamais le compte d'un autre (#601, question 8 de la spec 17) ; un collègue IA « Isolé » publié ne travaille plus, pour les autres, dans les sessions de son propriétaire (#605). | `OPENBOT_SERVICES` (proposé) |
 | Brique | Un service numérique de l'État qu'on branche comme application : Grist, Docs, plus tard Fichiers, Tchap, Visio. | |
 | Compétence | Des consignes réutilisables, avec les outils qu'elles demandent. | `skill` |
 | Brancher, connecter | Un administrateur branche une application sur l'instance ; une personne y connecte son propre compte. | |

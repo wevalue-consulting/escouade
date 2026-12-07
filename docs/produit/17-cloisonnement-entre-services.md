@@ -3,7 +3,7 @@
 
 # Spec 17 · Cloisonnement entre services
 
-Statut : proposée, non arbitrée. Écrite le 7 décembre 2026
+Statut : arbitrée le 2026-12-07, sauf un point de la question 17. Écrite le 7 décembre 2026
 ([#575](https://github.com/wevalue-consulting/escouade/issues/575)). Le même jour, le responsable du
 produit a posé l'exigence : **le produit empêche qu'un service lise les données d'un autre**. Il ne
 suffit pas de le déconseiller. La première administration cliente aura une instance dédiée, ouverte
@@ -11,7 +11,11 @@ dans une semaine, et la propriété doit tenir avant cette ouverture. Les réfé
 relues sur `main` au commit `17021b1`, après #560 (le registre d'un partage privé). Les numéros de
 ligne, au code comme au guide, renvoient à ce commit. Certains ont bougé depuis sur `main`. Ce qui
 n'a pas pu être vérifié est marqué « non vérifié ». Deux revues d'agent l'ont relue le même jour
-(« à corriger », sur la PR #592), et la spec est corrigée selon leurs retours.
+(« à corriger », sur la PR #592), et la spec est corrigée selon leurs retours. Le même jour, le
+responsable du produit a retenu les recommandations des questions 1, 3, 8 à 12 et 17. Les autres
+questions portent une proposition, qui se tranche avec elles (règle du README des specs). Reste
+ouvert un point de la question 17 : qui administre l'instance du premier client, et ce qu'il peut
+lire tant que la question 12 n'est pas livrée.
 
 Étape : pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17).
 Lot : homologation (proposé).
@@ -26,7 +30,7 @@ Mots de cette spec :
   comme service. Les règles de cette spec y valent par défaut. Une instance qui déclare n'avoir
   qu'un service, toute l'instance (`OPENBOT_SERVICES=instance`, question 3), n'en est pas une : elle
   garde le comportement d'aujourd'hui, sauf ce qui vaut sur toute instance. Cela fait deux règles :
-  jamais le compte d'un autre (point 2 de « Ce qu'on ajoute », #601, si la question 8 le retient) ;
+  jamais le compte d'un autre (point 2 de « Ce qu'on ajoute », #601, question 8) ;
   un collègue IA « Isolé » publié ne travaille plus, pour les autres, dans les sessions de son
   propriétaire (#605).
 - **La personne du tour** : la personne pour qui un collègue IA travaille. C'est celle qui écrit,
@@ -477,8 +481,8 @@ Les options, pour savoir d'où vient le service d'une personne :
 | c. La donnée `organizational_unit` de ProConnect, lue à la connexion | Le fournisseur d'identité de chaque agent | Faible | Non vérifiée ; texte libre ; absente selon le fournisseur | Oui |
 
 **Recommandation : (a), avec (b) quand le client n'a pas SCIM.** Les deux écrivent la même colonne
-(`users.groups`). Quand SCIM est branché, l'écran ne fait que montrer le service. Le choix de ce qui
-fait foi est à trancher (question 1).
+(`users.groups`). Quand SCIM est branché, l'écran ne fait que montrer le service. Le responsable
+du produit l'a retenue le 2026-12-07 (question 1).
 
 - **La déclaration.** L'exploitant déclare les services par une variable, `OPENBOT_SERVICES` (nom
   proposé). Elle liste les noms de groupes qui sont des services. Un groupe qui n'y figure pas reste
@@ -508,8 +512,8 @@ fait foi est à trancher (question 1).
 **Recommandation : (a), partout.** Les entrées du catalogue d'Escouade qui lisent au compte d'une
 personne sont déjà réservées à ce compte, sauf Google Drive. G1 n'a alors qu'une phrase : « un
 collègue IA lit avec votre compte, jamais avec celui d'un autre ». Le refus de `calls.ts:228-251`
-devient la règle pour toute application. Google Drive prend `askerAccountOnly`. À trancher, parce
-que la spec retire une fonction de l'amont (question 8).
+devient la règle pour toute application. Google Drive prend `askerAccountOnly`. Le responsable du
+produit l'a retenue le 2026-12-07, bien qu'elle retire une fonction de l'amont (question 8).
 
 Cette issue ne dépend pas de la notion de service. Elle peut partir tout de suite. Son constat est
 déjà ouvert : #601.
@@ -558,8 +562,8 @@ ouvrir que l'organisation d'un service de la personne.
 - **La configuration** associe à chaque service son organisation et sa clé. Le format est à fixer
   dans l'issue ; `LASUITE_GRIST_SERVICES` est un nom proposé.
 
-Coût pour l'exploitant : une organisation et un compte de service par service. À trancher (question
-9).
+Coût pour l'exploitant : une organisation et un compte de service par service. Le responsable du
+produit a retenu cette recommandation le 2026-12-07 (question 9).
 
 ### 5. L'ordinateur (issue 5)
 
@@ -571,9 +575,9 @@ Coût pour l'exploitant : une organisation et un compte de service par service. 
 | b. Pas d'ordinateur du tout sur l'instance : ni superviseur, ni ordinateur partagé | Nul | Le navigateur et le terminal des collègues IA | Oui |
 | c. L'acceptation écrite d'aujourd'hui | Nul | Rien, mais G2 ne tient pas | Oui |
 
-**Recommandation : (a) si le client a besoin de l'ordinateur, sinon (b).** Le choix d'hébergement
-est à trancher (question 10). Il revoit, pour une instance à services, la décision de la spec 08
-(question 5) qui accepte l'ordinateur partagé par écrit.
+**Recommandation : (a) si le client a besoin de l'ordinateur, sinon (b).** Le responsable du
+produit l'a retenue le 2026-12-07 (question 10). Elle revoit, pour une instance à services, la
+décision de la spec 08 (question 5) qui accepte l'ordinateur partagé par écrit.
 
 **Le collègue IA « Isolé ».** Sur une instance à services, un collègue IA « Isolé » public ou publié
 n'est plus isolé, et il tourne sur l'ordinateur de chaque personne.
@@ -608,7 +612,8 @@ finances ».
   et seule une personne du service entre dans le groupe.
 - **Les groupes entre services** reviendront par (b) si un besoin apparaît.
 
-À trancher, parce que la recommandation retire le travail entre services en groupe (question 11).
+Le responsable du produit a retenu cette recommandation le 2026-12-07, bien qu'elle retire le
+travail entre services en groupe (question 11).
 
 ### 7. La mémoire et le changement de service (issue 7)
 
@@ -724,20 +729,22 @@ Chaque issue apporte son essai, dans un même fichier de tests d'intégration
 | L'administrateur ne peut plus vérifier qu'un collègue IA lit bien Grist d'un service dont il n'est pas. | Il se fait ajouter au service par l'annuaire, et le registre l'écrit ; ou il essaie depuis un compte de ce service. |
 | Une semaine ne suffit pas pour tout livrer. | Question 17 : l'instance n'ouvre qu'à un service, tenu par une liste d'adresses admises (issue 11), avec l'issue 2 (#601), #605, l'ordinateur réglé et un administrateur de ce service ; ou l'ouverture attend les issues 1 à 6 et 10. |
 
-## Questions ouvertes
+## Questions
 
-Chaque question porte une recommandation. « À trancher par le responsable du produit » marque un
-choix de produit ou d'argent. Les autres sont des propositions, qui se tranchent avec elles (règle
-du README des specs). Les huit questions de #575 y sont toutes, avec leur numéro dans l'issue.
+Chaque question porte une recommandation. Les questions 1, 3, 8 à 12 et 17 marquaient un choix de
+produit ou d'argent. Le responsable du produit en a retenu les recommandations le 2026-12-07. Les
+autres sont des propositions, qui se tranchent avec elles (règle du README des specs). Un seul
+point reste ouvert, dans la question 17 : qui administre l'instance du premier client. Les huit
+questions de #575 y sont toutes, avec leur numéro dans l'issue.
 
 1. **Qu'est-ce qu'un service, et qui le tient ?** (#575, question 1) Un groupe de l'annuaire que
    l'exploitant déclare comme service (`OPENBOT_SERVICES`). Il vient de SCIM, le protocole par
    lequel l'annuaire du client pousse ses comptes et ses groupes, quand le client le branche ;
-   sinon, de l'écran de l'administrateur. Un seul des deux fait foi à la fois. **À trancher par le
-   responsable du produit** : faut-il que l'administrateur d'Escouade puisse dire qui est de quel
-   service ? Le coût : un second annuaire à tenir dans Escouade, avec un écran et une route, qui
-   peut dériver de celui du client. Sans lui, un client qui n'a pas SCIM ne peut déclarer aucun
-   service.
+   sinon, de l'écran de l'administrateur. Un seul des deux fait foi à la fois. **Décidé le
+   2026-12-07 : la recommandation est retenue.** L'administrateur d'Escouade dit qui est de quel
+   service quand le client n'a pas SCIM. Le coût est accepté : un second annuaire à tenir dans
+   Escouade, avec un écran et une route, qui peut dériver de celui du client. Sans lui, un client
+   qui n'a pas SCIM ne pourrait déclarer aucun service.
 2. **Quelles données sont dans le périmètre ?** (#575, question 2) Toutes celles de l'inventaire,
    de A à K, et ce que voit l'administrateur. Ce que la source donne à la personne elle-même est la
    décision de la source (non-objectif). Proposé.
@@ -747,16 +754,16 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
      le comportement d'aujourd'hui. L'ordinateur partagé y reste accepté par
      `OPENBOT_SHARED_COMPUTER=true` (spec 08, question 5). Seul change ce qui vaut sur toute
      instance, avec ou sans services. Un collègue IA n'y lit jamais avec le compte d'un autre
-     (point 2, #601), si la question 8 le retient. Un collègue IA « Isolé » publié n'y travaille
-     plus, pour les autres, dans les sessions de son propriétaire (#605). Coût : une ligne que
-     l'exploitant pose sur chaque instance à plusieurs personnes avant la mise à jour, faute de
-     quoi elle ne redémarre pas.
+     (point 2, #601, question 8). Un collègue IA « Isolé » publié n'y travaille plus, pour les
+     autres, dans les sessions de son propriétaire (#605). Coût : une ligne que l'exploitant pose
+     sur chaque instance à plusieurs personnes avant la mise à jour, faute de quoi elle ne
+     redémarre pas.
    - (b) Sans la variable, l'instance n'a qu'un service, et elle démarre. Coût nul, mais un
      exploitant qui oublie de déclarer les services d'un client ouvre une instance sans
      cloisonnement, et rien ne le lui dit.
 
-   Recommandation : (a), parce que l'oubli est le risque principal. **À trancher par le
-   responsable du produit.**
+   Recommandation : (a), parce que l'oubli est le risque principal. **Décidé le 2026-12-07 : la
+   recommandation est retenue.**
 4. **Un collègue IA publié à plusieurs services ?** (#575, question 3) Permis. Il lit, pour chaque
    personne, les sources de ses services, et seulement elles (point 3). Proposé.
 5. **Un agent de deux services ?** (#575, question 4) Il lit les sources de ses deux services, dans
@@ -768,24 +775,25 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
 7. **Une personne sans service, sur une instance à services ?** Elle ne lit que ses propres comptes
    et les sources « communes ». L'écran le lui dit. Proposé.
 8. **Jamais le compte d'un autre, partout ?** Oui, sur toute instance, même sans services (point 2).
-   **À trancher par le responsable du produit** : cela retire une fonction de l'amont, un collègue
-   IA d'équipe qui lit avec le compte de son propriétaire. Le coût est petit : aucune boîte n'y
-   passe, puisque la Messagerie et Microsoft 365 sont déjà réservées au compte de la personne. Se
-   perdent Google Drive, que #205 fermera par défaut, et un serveur ajouté par adresse au compte de
-   chacun.
+   **Décidé le 2026-12-07 : la recommandation est retenue.** Cela retire une fonction de l'amont,
+   un collègue IA d'équipe qui lit avec le compte de son propriétaire. Le coût est petit : aucune
+   boîte n'y passe, puisque la Messagerie et Microsoft 365 sont déjà réservées au compte de la
+   personne. Se perdent Google Drive, que #205 fermera par défaut, et un serveur ajouté par adresse
+   au compte de chacun.
 9. **Grist : une organisation et une clé par service ?** Oui (option 4a). Une organisation
-   « commune » reste possible, déclarée comme telle. **À trancher par le responsable du produit** :
-   coût d'exploitation, une organisation et un compte de service par service. La spec 05 a retenu
-   une seule organisation réservée à Escouade (« Espace Grist », `05-briques-publiques.md:43-44`) :
-   cette question la revoit.
+   « commune » reste possible, déclarée comme telle. **Décidé le 2026-12-07 : la recommandation
+   est retenue.** Coût d'exploitation : une organisation et un compte de service par service. La
+   spec 05 a retenu une seule organisation réservée à Escouade (« Espace Grist »,
+   `05-briques-publiques.md:43-44`) : cette question la revoit.
 10. **L'ordinateur sur une instance à services ?** Le superviseur, ou pas d'ordinateur ;
-    l'ordinateur partagé est refusé, variable ou pas (point 5). **À trancher par le responsable du
-    produit** : coût d'hébergement d'un conteneur par personne, ou perte du navigateur et du
-    terminal. La spec 08 (question 5, tranchée le 5 décembre 2026) accepte l'ordinateur partagé par
-    écrit, avec `OPENBOT_SHARED_COMPUTER=true` : cette question la revoit pour une instance à
-    services.
-11. **Les groupes entre services ?** Non : un groupe appartient à un service (option 6a). **À
-    trancher par le responsable du produit** : cela retire le travail en groupe entre services.
+    l'ordinateur partagé est refusé, variable ou pas (point 5). **Décidé le 2026-12-07 : la
+    recommandation est retenue.** Coût : l'hébergement d'un conteneur par personne, ou la perte du
+    navigateur et du terminal. La spec 08 (question 5, tranchée le 5 décembre 2026) accepte
+    l'ordinateur partagé par écrit, avec `OPENBOT_SHARED_COMPUTER=true` : cette question la revoit
+    pour une instance à services.
+11. **Les groupes entre services ?** Non : un groupe appartient à un service (option 6a).
+    **Décidé le 2026-12-07 : la recommandation est retenue.** Cela retire le travail en groupe
+    entre services.
 12. **L'administrateur voit-il les données de tous les services ?** (#575, question 5) Non, sur une
     instance à services.
     - Il lit les sources selon ses propres services, comme tout le monde. Il n'a de passe-droit ni à
@@ -798,8 +806,9 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
       collègue IA privé de la personne du tour. La spec veut qu'il n'en rende plus (issue 9).
     - Le guide du RSSI l'écrit, dans une section « Cloisonnement entre services ».
 
-    **À trancher par le responsable du produit** : c'est souvent la direction du numérique du client
-    qui administre, et elle perd la lecture de ces textes.
+    **Décidé le 2026-12-07 : la recommandation est retenue.** C'est souvent la direction du
+    numérique du client qui administre, et elle perd la lecture de ces textes. Ce qu'elle lit d'ici
+    là sur l'instance du premier client reste ouvert (question 17).
 13. **Entre deux clients ?** (#575, question 6) Une instance par client, exigée. Pas de
     cloisonnement de clients dans une instance. L'exploitant pose `SIGNIN_ALLOWED_EMAIL_DOMAINS`.
     Proposé.
@@ -880,7 +889,7 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
     - (b) ouvrir à un seul service, tenu par le produit. Coût, en une semaine :
       - trois petites issues en zone sensible, chacune avec sa revue d'agent : la liste d'adresses
         (issue 11, dans l'authentification), l'issue 2 (#601) et #605 ;
-      - la question 8 tranchée, puisque l'issue 2 l'attend ;
+      - la question 8, que l'issue 2 attendait, tranchée le 2026-12-07 ;
       - l'ordinateur réglé, au coût de la question 10 ;
       - une liste que l'exploitant tient à jour. C'est une variable : chaque changement demande un
         redémarrage, comme pour les domaines ;
@@ -888,8 +897,13 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
     - (c) ouvrir à un seul service par consigne, en ne donnant l'adresse qu'à ce service. C'est la
       consigne d'usage que le responsable du produit a écartée ; elle ne se prend que par écrit.
 
-    **À trancher par le responsable du produit** : (b), (a), ou (c) par écrit. Pour (b), il dit
-    aussi qui administre.
+    **Décidé le 2026-12-07 : la recommandation est retenue.** C'est la voie (b).
+
+    **Reste ouvert** : qui administre l'instance du premier client, et ce qu'il peut lire tant que
+    la question 12 n'est pas livrée. Recommandation : l'administrateur d'Escouade est une personne
+    du service ouvert. Si la direction du numérique du client doit administrer, sa lecture, listée
+    plus haut, s'accepte par écrit avant l'ouverture. Chaque point se ferme ensuite avec l'issue
+    qui le livre, l'issue 1 comprise. **À trancher par le responsable du produit.**
 18. **Zone sensible.** Toutes les issues du découpage portent le label `zone-sensible` et attendent
     la revue d'agent de `CLAUDE.md`. #575 la porte, et ces issues décident ce qu'un collègue IA
     lit. Les chemins sensibles de `CLAUDE.md` qu'elles touchent sont nommés dans chacune. Proposé.
@@ -914,8 +928,8 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
    texte d'une ligne d'avant #560 (#587), ni la raison du relecteur automatique (#586).
    L'administrateur ne lit pas les consignes de la compétence personnelle d'une autre personne.
    Les fonctions des composants ne comptent que ce que la personne peut joindre. Testé.
-10. Si la question 17 retient la liste d'adresses, une adresse qui n'y est pas ne se connecte pas,
-    et une personne retirée de la liste ne se reconnecte plus. Testé.
+10. Une adresse hors de la liste d'adresses admises (question 17) ne se connecte pas, et une
+    personne retirée de la liste ne se reconnecte plus. Testé.
 11. L'essai à deux comptes de deux services passe dans la CI, et la démonstration est faite sur
     l'instance avant son ouverture.
 12. Le guide le dit : `docs/guide/rssi.md` (une section « Cloisonnement entre services »),
@@ -924,8 +938,8 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
 ## Découpage en issues
 
 Les issues ne sont pas encore créées, sauf l'issue 2 : #601 en porte déjà le constat. Le pilotage
-crée les autres après l'arbitrage. Toutes sont en étape « pilote administration » et portent le
-label `zone-sensible` (question 18). L'issue 11 ne vaut que si la question 17 la retient. Le cas
+crée les autres après la fusion de cette spec. Toutes sont en étape « pilote administration » et
+portent le label `zone-sensible` (question 18). La question 17 retient l'issue 11. Le cas
 du collègue IA « Isolé » publié est déjà pris à part par #605, que le pilotage fait passer avant
 l'ouverture. Le dépôt est escouade. Chacune met à jour sa page du guide dans le même commit et
 ajoute son essai au fichier de la section « L'essai à deux comptes ».
@@ -933,7 +947,7 @@ ajoute son essai au fichier de la section « L'essai à deux comptes ».
 Dans chaque essai, A est du service « Finances » et B du service « Ressources humaines ».
 
 1. **Le service d'une personne, déclaré et lu à chaque appel** (« Ce qu'on ajoute », 1).
-   - Prérequis : questions 1 et 3 tranchées.
+   - Prérequis : questions 1 et 3, tranchées le 2026-12-07.
    - Chemins sensibles : `server/src/auth/` (SCIM) et `server/src/identity/`, si la saisie par
      l'administrateur y passe.
    - Contenu : `OPENBOT_SERVICES` et le refus au démarrage ; `servicesOf` ; la saisie par
@@ -948,7 +962,7 @@ Dans chaque essai, A est du service « Finances » et B du service « Ressources
    - Essai : `servicesOf(B)` ne rend jamais « Finances », ni par une connexion qui enverrait des
      groupes, ni par une route de la personne.
 2. **Jamais le compte d'un autre** (« Ce qu'on ajoute », 2), ouverte comme #601.
-   - Prérequis : question 8 tranchée.
+   - Prérequis : question 8, tranchée le 2026-12-07.
    - Chemins sensibles : aucun de la liste de `CLAUDE.md`, mais la porte de chaque appel
      (`calls.ts`) et `team-bots.ts`.
    - Contenu : la branche du propriétaire retirée ; `askerAccountOnly` pour Google Drive ; la phrase
@@ -980,7 +994,7 @@ Dans chaque essai, A est du service « Finances » et B du service « Ressources
      requête. A obtient ses passages. Après le passage de A aux ressources humaines, sa tâche
      programmée est refusée au déclenchement suivant.
 4. **Grist : une organisation et une clé par service** (« Ce qu'on ajoute », 4).
-   - Prérequis : issues 1 et 3, question 9 tranchée.
+   - Prérequis : issues 1 et 3 ; question 9, tranchée le 2026-12-07.
    - Chemins sensibles : aucun de la liste, sauf si le serveur joint une nouvelle adresse de Grist
      (« tout nouvel appel vers l'extérieur ») ; la porte de chaque appel.
    - Contenu : la configuration par service ; le refus au démarrage d'une instance à services dont
@@ -994,9 +1008,10 @@ Dans chaque essai, A est du service « Finances » et B du service « Ressources
      IA public. B ne voit ni le nom ni une ligne de ce tableau, et la requête de B ne part jamais
      avec la clé des finances.
 5. **L'ordinateur sur une instance à services** (« Ce qu'on ajoute », 5).
-   - Prérequis : issue 1 pour le refus au démarrage, question 10 tranchée. La part sur le collègue
-     IA « Isolé » et l'administrateur peut partir tout de suite. #605 corrige avant elle le cas du
-     collègue IA « Isolé » publié, sur toute instance ; cette issue en garde l'essai.
+   - Prérequis : issue 1 pour le refus au démarrage ; question 10, tranchée le 2026-12-07. La
+     part sur le collègue IA « Isolé » et l'administrateur peut partir tout de suite. #605 corrige
+     avant elle le cas du collègue IA « Isolé » publié, sur toute instance ; cette issue en garde
+     l'essai.
    - Chemins sensibles : aucun de la liste (`server/src/config.ts` pour le refus au démarrage,
      `server/src/agents/` pour l'ordinateur) ; `supervisor/` seulement si le superviseur change, ce
      qui n'est pas prévu.
@@ -1015,7 +1030,7 @@ Dans chaque essai, A est du service « Finances » et B du service « Ressources
      - Un administrateur qui n'est pas des finances utilise un collègue IA « Isolé » privé de A :
        même résultat, et l'écran de cet ordinateur lui est refusé.
 6. **Un groupe appartient à un service** (« Ce qu'on ajoute », 6).
-   - Prérequis : issue 1, question 11 tranchée.
+   - Prérequis : issue 1 ; question 11, tranchée le 2026-12-07.
    - Chemins sensibles : `server/drizzle/`, pour le service du canal.
    - Contenu : le service choisi à la création ; le refus à l'ajout ; un collègue IA ne lit que les
      sources du service du groupe ; les groupes d'avant ; `docs/guide/agents.md`.
@@ -1046,8 +1061,9 @@ Dans chaque essai, A est du service « Finances » et B du service « Ressources
    - Essai : une compétence de A est partagée au service des finances. B ne lit son texte ni dans
      la page des applications ni dans le prompt d'aucun de ses collègues IA.
 9. **Le registre et l'administrateur** (« Ce qu'on ajoute », 9).
-   - Prérequis : issues 1 et 3, question 12 tranchée, et #586 et #587 livrées. #560 a déjà retiré
-     du registre le texte d'un relais vers une autre personne et la question que d'autres liraient.
+   - Prérequis : issues 1 et 3 ; question 12, tranchée le 2026-12-07 ; #586 et #587 livrées. #560
+     a déjà retiré du registre le texte d'un relais vers une autre personne et la question que
+     d'autres liraient.
    - Chemins sensibles : aucun de la liste ; le registre.
    - Contenu : sur une instance à services, la longueur au lieu du texte dans
      `agent.handoff_offered`, même quand la cible est un collègue IA privé de la personne du tour,
@@ -1083,8 +1099,8 @@ Dans chaque essai, A est du service « Finances » et B du service « Ressources
     - Essai : B tente, depuis l'écran, chaque chemin de l'inventaire vers les données de A : un
       fichier Drive, un tableau Grist, une collection, l'ordinateur « Isolé », un groupe, la
       mémoire, une tâche programmée, une consultation et un relais. Il ne voit rien de A.
-11. **Une liste d'adresses admises à la connexion**, si la question 17 la retient.
-    - Prérequis : question 17 tranchée en faveur de la liste.
+11. **Une liste d'adresses admises à la connexion**, retenue par la question 17.
+    - Prérequis : question 17, tranchée le 2026-12-07 en faveur de la liste.
     - Chemins sensibles : `server/src/auth/`.
     - Contenu : `SIGNIN_ALLOWED_EMAILS` (nom proposé), une liste d'adresses ; le message de refus ;
       la procédure de l'exploitant dans `docs/guide/administrateurs.md`. La liste se vérifie aux
