@@ -114,7 +114,7 @@ const SECTIONS: {
     ),
     items: [
       {
-        title: t("Plugins", "Plugins"),
+        title: t("Applications", "Plugins"),
         description: t(
           "Connectez des services, choisissez les collègues IA qui peuvent les utiliser, et validez les serveurs MCP.",
           "Connect services, choose which Bots can use them, and approve MCP servers.",

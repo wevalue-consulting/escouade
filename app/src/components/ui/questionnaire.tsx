@@ -18,17 +18,37 @@ function Questionnaire({
   );
 }
 
+/**
+ * Escouade (#197) : l'avancement dans la langue de l'interface. La bibliothèque écrit « Question 1
+ * of 2 » (le texte et `aria-valuetext`) et nomme la barre « Questionnaire progress », en anglais au
+ * milieu d'une question en français. L'anglais reste mot pour mot le sien.
+ */
 function QuestionnaireProgress({
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Progress>) {
   return (
     <QuestionnairePrimitive.Progress
+      aria-label={t("Avancement du questionnaire", "Questionnaire progress")}
       data-slot="questionnaire-progress"
       className={cn(
         "min-h-[1lh] w-fit min-w-[14ch] text-xs font-medium text-muted-foreground tabular-nums",
         className,
       )}
+      render={(rendered, { current, total }) => {
+        const position = total
+          ? t(
+              `Question ${current} sur ${total}`,
+              `Question ${current} of ${total}`,
+            )
+          : undefined;
+        return (
+          <div {...rendered} role="progressbar" aria-valuetext={position}>
+            {children ?? position}
+          </div>
+        );
+      }}
       {...props}
     />
   );

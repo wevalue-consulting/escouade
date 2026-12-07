@@ -493,7 +493,7 @@ Le formulaire offre quatre réponses :
 | À l'écran | Ce qui se passe |
 |---|---|
 | **Utiliser un identifiant enregistré**, puis **Confirmer et se connecter** | Proposé seulement si vous avez enregistré un identifiant pour exactement ce site. L'ordinateur du collègue IA le tape dans la page. Le choisir ici est votre accord : un identifiant enregistré ne sert jamais sans lui. |
-| **Saisissez votre identifiant**, puis **Se connecter** | **Identifiant ou adresse e-mail** (facultatif) et **Mot de passe**. La case **Enregistrer dans les mots de passe** garde l'identifiant pour une prochaine fois (plus bas). Le mot de passe est effacé du formulaire dès son envoi. |
+| **Saisissez votre identifiant**, puis **Se connecter** | **Identifiant ou adresse de courriel** (facultatif) et **Mot de passe**. La case **Enregistrer dans les mots de passe** garde l'identifiant pour une prochaine fois (plus bas). Le mot de passe est effacé du formulaire dès son envoi. |
 | **Prendre la main pour se connecter** | Vous prenez le navigateur du collègue IA (**Ouvrir le navigateur du collègue IA**), vous vous connectez vous-même, puis vous choisissez **Je suis connecté**. **Annuler** ferme la demande. |
 | **Refuser** | La demande est close. Le collègue IA apprend que vous ne voulez pas vous connecter, et qu'il ne doit pas vous demander l'identifiant autrement. |
 
@@ -1107,6 +1107,15 @@ l'indication qu'il peut appartenir à un autre niveau, pour corriger son appel d
 exécution. Un outil qui s'est exécuté n'est jamais dit « non fait », même si son résultat ressemble
 à ce refus. Un agent externe reçoit ce que son propre moteur lui renvoie.
 
+Les mots de l'interface suivent le glossaire (#197). L'écran **Plugins** de l'administration
+s'appelle **Applications**, et ses textes disent « application » là où ils disaient « plugin » ou
+« connecteur ». « Courriel » remplace « e-mail » : **Identifiant ou adresse de courriel** dans le
+formulaire privé, le déclencheur **Courriel** d'une responsabilité. La **Galerie de composants**,
+dans **Paramètres** comme dans **Administration > Composants d'interface**, montre ses exemples en
+français : un dossier de subvention, des courriers, des montants en euros (« 4 280,00 € »). Une
+question en plusieurs parties dit « Question 1 sur 2 », à l'écran comme à un lecteur d'écran. Dans
+l'interface en anglais, l'écran garde son nom, **Plugins**, et la galerie ses exemples d'origine.
+
 Restent en anglais pour l'instant, dans l'interface en français :
 
 - les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits, et ceux de la dictée,
@@ -1123,8 +1132,6 @@ Restent en anglais pour l'instant, dans l'interface en français :
 - dans **Mémoire**, l'erreur de la dernière lecture d'une source, telle que le serveur l'écrit ;
 - la ligne d'une tâche qui vous attend (« Waiting for your approval: … », « This needs you: … ») ;
 - dans le registre d'audit, les filtres par action et par effet (« Open a page », « Reads ») ;
-- les exemples de la **Galerie de composants**, dans **Paramètres** comme dans **Administration >
-  Composants d'interface** ;
 - les notifications envoyées hors de l'interface (téléphone, SMS, Slack, Teams) ;
 - dans l'administration : dans **Ce qui se passerait**, les titres, résumés, fondements et réserves
   des contrôles, les choix de ce qui lance l'action et du type d'action, l'indication de ce qu'il

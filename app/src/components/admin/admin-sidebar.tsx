@@ -82,7 +82,7 @@ const GROUPS: {
     label: t("Ce que les collègues IA peuvent faire", "What Bots can do"),
     items: [
       {
-        title: t("Plugins", "Plugins"),
+        title: t("Applications", "Plugins"),
         icon: IconPuzzle,
         linkOptions: { to: "/admin/plugins" },
       },

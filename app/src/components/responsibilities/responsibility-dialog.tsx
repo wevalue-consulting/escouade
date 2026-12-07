@@ -78,7 +78,7 @@ const SOURCE_LABEL: Record<Source, string> = {
   linear: "Linear",
   sentry: "Sentry",
   pagerduty: "PagerDuty",
-  email: t("E-mail", "Email"),
+  email: t("Courriel", "Email"),
 };
 
 /**

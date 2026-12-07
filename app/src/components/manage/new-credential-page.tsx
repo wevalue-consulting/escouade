@@ -34,7 +34,7 @@ import { useManagePaths } from "@/lib/manage-paths";
 /** Without `items` the trigger draws the raw value, so the type read "model" in lower case. */
 const KIND_LABEL = {
   model: t("Modèle", "Model"),
-  connector: t("Connecteur", "Connector"),
+  connector: t("Application", "Connector"),
 };
 
 /**
@@ -128,7 +128,7 @@ export function NewCredentialPage() {
                     </FieldLabel>
                     <FieldDescription>
                       {t(
-                        "La clé d'un fournisseur de modèles, ou celle avec laquelle un connecteur se connecte.",
+                        "La clé d'un fournisseur de modèles, ou celle avec laquelle une application se connecte.",
                         "A model provider's key, or one a connector signs in with.",
                       )}
                     </FieldDescription>
