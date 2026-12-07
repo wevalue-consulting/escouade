@@ -84,6 +84,16 @@ export type PasswordStore = {
   request(ownerUserId: string, id: string): Promise<SignInRequestRecord | null>;
   pendingRequests(ownerUserId: string): Promise<SignInRequestRecord[]>;
   /**
+   * Escouade (#224) : les demandes échues encore ouvertes, de toutes les personnes, les plus
+   * anciennes d'abord : ouvertes (`pending`, `code_required`, `taken_over`), ou `filling` dont le
+   * bail est passé. Le balayage les ferme une à une par `transition`. `ownerUserId` restreint la
+   * liste à une personne (les tests, qui partagent leur base).
+   */
+  dueRequests(options: {
+    limit: number;
+    ownerUserId?: string;
+  }): Promise<SignInRequestRecord[]>;
+  /**
    * Move a request on, only from one of `from`. Returns null when it was not in one of them, which is
    * how two submits racing each other end with exactly one sign-in.
    */

@@ -195,6 +195,16 @@ export function createSubagents(options: {
     reason: string,
   ) => Promise<unknown>;
   /**
+   * Escouade (#224) : fermer la demande de connexion que le sous-agent a ouverte et sur laquelle il
+   * s'est arrêté (`computer_request_sign_in`), sans reprendre son tour, comme ses validations.
+   * `reason` est le même texte que celui des validations retirées.
+   */
+  withdrawSignIn?: (
+    ownerUserId: string,
+    requestId: string,
+    reason: string,
+  ) => Promise<unknown>;
+  /**
    * Whether the conversation is a check-in task's, where every step is asked about in it. Those are
    * kept in the conversation: a subagent's own thread is not one the gate knows to ask in that way.
    */
@@ -477,13 +487,18 @@ export function createSubagents(options: {
                 steps: stepsIn(messages()),
               });
             // Escouade (#150) : une consultation retire sa demande avec un texte à elle, en français.
-            await options.withdrawApprovals(
-              parent.actorId,
-              runId,
-              collegue
-                ? echecs.demandeRetiree(collegue.name)
-                : SUBAGENT_HANDED_BACK,
-            );
+            const retrait = collegue
+              ? echecs.demandeRetiree(collegue.name)
+              : SUBAGENT_HANDED_BACK;
+            await options.withdrawApprovals(parent.actorId, runId, retrait);
+            // Escouade (#224) : la demande de connexion déjà notifiée est fermée elle aussi.
+            const connexion = error.waiting.signInRequestId;
+            if (
+              options.withdrawSignIn &&
+              error.waiting.kind === "computer_sign_in" &&
+              typeof connexion === "string"
+            )
+              await options.withdrawSignIn(parent.actorId, connexion, retrait);
             const waited = error.waiting.continuation as
               | { toolName?: unknown; args?: unknown }
               | undefined;

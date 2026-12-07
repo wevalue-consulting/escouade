@@ -414,8 +414,8 @@ connecté.
 **Pendant une tâche qui tourne sans vous** (tâche programmée, responsabilité), le formulaire est une
 page à part, `/sign-in/<demande>`, qui reprend la raison donnée par le collègue IA. Le lien vers cette
 page part sur les canaux de notification de la conversation (Slack, Teams, SMS, téléphone), quand
-votre administration en a configuré un. Sans canal, rien ne vous prévient, et la tâche reste en
-attente.
+votre administration en a configuré un. Sans canal, rien ne vous prévient. Passé 15 minutes sans
+réponse, la demande se ferme d'elle-même (plus bas, « Une connexion demandée pendant votre absence »).
 
 Le formulaire offre quatre réponses :
 
@@ -437,6 +437,19 @@ de passe. Le formulaire reste ouvert, avec le message, et vous pouvez corriger v
 collègue IA continue d'attendre. À l'inverse, une page d'erreur sans champ de mot de passe, un captcha
 ou un « compte bloqué » passent pour une connexion réussie : vérifiez ce que le collègue IA rapporte
 ensuite. Les messages de ce formulaire viennent du serveur et sont encore en anglais.
+
+### Une connexion demandée pendant votre absence
+
+**Disponible.** Quand le collègue IA travaille seul, par exemple dans une tâche programmée, et doit se
+connecter à un site, il vous envoie le lien d'un formulaire privé de connexion, puis il attend. La
+demande reste ouverte 15 minutes. Passé ce délai sans réponse, Escouade la ferme d'elle-même, sans
+que vous ayez à l'ouvrir, et le collègue IA reprend son travail en sachant que personne ne s'est
+connecté. Il ne vous demande pas l'identifiant par un autre moyen. Le lien ouvre alors une demande
+**Fermée**.
+
+Si c'est un sous-agent qui demandait la connexion, sa demande est fermée dès qu'il rend la main,
+comme ses demandes de validation : le collègue IA vous la redemande dans la conversation s'il en a
+encore besoin, et le lien déjà reçu ouvre une demande **Fermée**.
 
 ### Le code de vérification
 

@@ -983,8 +983,8 @@ const MUTANTS: Mutant[] = [
     name: "la demande retirée d'une consultation garde le texte anglais d'un sous-agent",
     group: "retour",
     file: SUBAGENT,
-    from: "                ? echecs.demandeRetiree(collegue.name)\n",
-    to: "                ? SUBAGENT_HANDED_BACK\n",
+    from: "              ? echecs.demandeRetiree(collegue.name)\n",
+    to: "              ? SUBAGENT_HANDED_BACK\n",
     suites: [CONSULTATION_TESTS, INTEGRATION],
   },
   {
