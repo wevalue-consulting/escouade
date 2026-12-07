@@ -165,12 +165,16 @@ jobs:
       # Root test discovery imports tests that live in packages with their own lockfile, so each of
       # their trees is installed too: the Bot's startup tests spawn the real entrypoint, the LangGraph
       # Bot's history tests import @langchain/core, and the computer's import `web-bot-auth`.
+      # Escouade (#550) : le superviseur aussi, dont un test lance le vrai démarrage (`src/index.ts`,
+      # qui importe `hono`) pour voir partir l'avertissement d'un `COMPUTER_NETWORK` hors du réseau fermé.
       - run: bun install --frozen-lockfile
         working-directory: agent-bot
       - run: bun install --frozen-lockfile
         working-directory: agent-langgraph
       - run: bun install --frozen-lockfile
         working-directory: agent-computer
+      - run: bun install --frozen-lockfile
+        working-directory: supervisor
       # The same migrator a deployment runs, rather than `drizzle-kit migrate`: it refuses a database
       # holding a stamp newer than the migrations it is about to walk past.
       - run: bun scripts/migrate.ts
@@ -601,10 +605,34 @@ jobs:
             exit 1
           fi
           echo "L'ordinateur s'arrête de lui-même sur SIGTERM, en 0."
-      # Même en échec : le conteneur est retiré, et avec lui ce qu'il a écrit.
+      # Escouade (#550) : le mandataire de sortie vient de la même image, lancé comme
+      # `docker-compose.yml` le lance (service `sortie`) : utilisateur 65534, système de fichiers en
+      # lecture seule, aucune capacité. Le banc de la sortie l'éprouve dans l'image de Bun ; ici, on
+      # vérifie qu'il démarre dans celle-ci, trouve `/shared/internet-public.ts`, et répond.
+      - name: Le mandataire de sortie démarre dans la même image
+        run: |
+          set -euo pipefail
+          docker run --detach --name escouade-sortie-ci --network none \
+            --user 65534:65534 --read-only --tmpfs /tmp \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            -e 'SORTIE_HOTES=example.org *' -e SORTIE_PORT=3128 \
+            escouade-ordinateur:ci bun src/sortie.ts >/dev/null
+          debut=$SECONDS
+          until docker exec escouade-sortie-ci bun -e "const r = await fetch('http://127.0.0.1:3128/sante'); process.exit(r.ok ? 0 : 1)" 2>/dev/null; do
+            if [ "$(docker inspect --format '{{.State.Status}}' escouade-sortie-ci)" != running ] || [ $((SECONDS - debut)) -ge 30 ]; then
+              echo "::error::Le mandataire de sortie ne répond pas dans l'image de l'ordinateur."
+              docker logs escouade-sortie-ci
+              exit 1
+            fi
+            sleep 1
+          done
+          docker logs escouade-sortie-ci 2>&1 | tee "$RUNNER_TEMP/sortie.log"
+          grep -q "Admis : example.org" "$RUNNER_TEMP/sortie.log"
+          echo "Le mandataire de sortie répond dans l'image de l'ordinateur au bout de $((SECONDS - debut)) s."
+      # Même en échec : les conteneurs sont retirés, et avec eux ce qu'ils ont écrit.
       - name: Retirer le conteneur de l'ordinateur
         if: always()
-        run: docker rm --force --volumes escouade-ordinateur-ci >/dev/null 2>&1 || true
+        run: docker rm --force --volumes escouade-ordinateur-ci escouade-sortie-ci >/dev/null 2>&1 || true
 
   # Le banc Docker du superviseur (supervisor/tests/fixtures/docker-lifecycle.ts) : dix-neuf cas sur
   # un vrai Docker, dont le remplacement des ordinateurs (image, jeton, droits des paquets, réseau,
@@ -646,6 +674,64 @@ jobs:
       # `success()`. Mais seulement si le relevé d'avant a été fait : sans lui (une installation en
       # échec avant), il n'y a rien à comparer, et le job, déjà rouge, aurait une seconde erreur qui
       # ne dit rien du banc (#406).
+      - name: Le banc ne laisse ni conteneur, ni volume, ni réseau
+        if: ${{ !cancelled() && steps.avant.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          restes=0
+          for sorte in conteneurs volumes reseaux; do
+            case "$sorte" in
+              conteneurs) docker ps -aq --no-trunc ;;
+              volumes) docker volume ls -q ;;
+              reseaux) docker network ls -q --no-trunc ;;
+            esac | sort > "$RUNNER_TEMP/docker-apres-$sorte"
+            nouveaux="$(comm -13 "$RUNNER_TEMP/docker-avant-$sorte" "$RUNNER_TEMP/docker-apres-$sorte")"
+            if [ -n "$nouveaux" ]; then
+              echo "::error::Le banc laisse des $sorte : $(printf '%s' "$nouveaux" | tr '\n' ' ')"
+              restes=1
+            fi
+          done
+          if [ "$restes" -ne 0 ]; then
+            docker ps -a
+            docker volume ls
+            docker network ls
+            exit 1
+          fi
+          echo "Le banc ne laisse ni conteneur, ni volume, ni réseau."
+
+  # Escouade (#550) : le banc Docker de la sortie réseau des ordinateurs
+  # (tests/sortie-reseau.docker.test.ts). Il lance la vraie composition (`docker-compose.yml`, profil
+  # `openbot`) avec les images de Bun à la place de celles du produit, et vérifie depuis l'ordinateur
+  # qu'il ne joint ni l'extérieur, ni l'hôte Docker, ni le DNS, et que le mandataire `sortie`
+  # n'admet que `SORTIE_HOTES`. `SORTIE_DOCKER_BENCH=required` le fait échouer, et non sauter, si
+  # Docker manque. La suite ne le lance pas (`RUN_BY_THEIR_OWN_JOB`, scripts/test-floor.ts).
+  # Depuis la racine : ses préchargements veulent l'installation de la racine.
+  sortie-docker:
+    name: sortie réseau des ordinateurs (banc Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      # `gateway_mode_ipv4: isolated` demande Docker Engine 28 ou plus : la version, au journal.
+      - name: Ce que Docker tient avant le banc
+        id: avant
+        run: |
+          set -euo pipefail
+          docker version --format 'Docker Engine {{.Server.Version}}'
+          docker ps -aq --no-trunc | sort > "$RUNNER_TEMP/docker-avant-conteneurs"
+          docker volume ls -q | sort > "$RUNNER_TEMP/docker-avant-volumes"
+          docker network ls -q --no-trunc | sort > "$RUNNER_TEMP/docker-avant-reseaux"
+      - name: Le banc Docker de la sortie réseau
+        run: bun test tests/sortie-reseau.docker.test.ts
+        env:
+          SORTIE_DOCKER_BENCH: required
+      # Comme pour le banc du superviseur : même quand le banc a échoué, si le relevé d'avant a été fait.
       - name: Le banc ne laisse ni conteneur, ni volume, ni réseau
         if: ${{ !cancelled() && steps.avant.outcome == 'success' }}
         run: |

@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+#
+# Escouade (#550) : l'installation d'essai (`scripts/start.sh`), où le serveur tourne sur la machine.
+#
+# Il joint l'ordinateur partagé et ceux du superviseur par un port publié sur la boucle locale, ce que
+# le réseau interne des ordinateurs (`ordinateurs`, `docker-compose.yml`) interdit : Docker ne publie
+# rien d'un conteneur qui n'est que sur un réseau interne. Ce fichier remet donc les ordinateurs sur un
+# réseau qui sort, comme avant #550, et leur retire le mandataire de sortie, qui n'est lancé qu'avec le
+# serveur dans la composition. La sortie réseau des ordinateurs n'est PAS fermée dans cette forme :
+# `start.sh` le dit au lancement, et le guide du RSSI aussi. Une composition avec le serveur dedans
+# (`--profile openbot`) ne prend pas ce fichier.
+#
+# `start.sh` l'ajoute par `COMPOSE_FILE` pour ses propres commandes. Un `docker compose up -d` lancé à
+# la main sans lui remet la forme fermée : le serveur sur la machine ne joint alors plus ses
+# ordinateurs, jusqu'au prochain `start.sh`.
+services:
+  agent-computer:
+    networks:
+      - default
+    environment:
+      SORTIE_URL: ""
+  supervisor:
+    environment:
+      # Ses ordinateurs sur le pont de Docker, publiés sur la boucle locale, comme avant.
+      COMPUTER_NETWORK: ${COMPUTER_NETWORK:-}
+      SORTIE_URL: ""

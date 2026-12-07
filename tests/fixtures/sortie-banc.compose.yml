@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+#
+# Escouade (#550) : le banc Docker de la sortie réseau des ordinateurs (`tests/sortie-reseau.docker.test.ts`).
+#
+# Ajouté à `docker-compose.yml`, il n'en change que les images et les commandes : les réseaux, les
+# variables et les réglages de `sortie` et de `agent-computer` sont ceux du vrai fichier, et c'est eux
+# que le banc éprouve. Le code vient du dépôt, monté en lecture seule (`BANC_DEPOT`), dans l'image de
+# Bun dont l'image de l'ordinateur prend la sienne : construire Chromium n'apprendrait rien de plus
+# sur le réseau. « dehors » et « ailleurs » tiennent lieu d'Internet, sur un réseau qui sort : le banc
+# ne dépend pas de l'Internet du poste de CI, et un témoin montre qu'ils répondent hors de la fermeture.
+services:
+  sortie:
+    image: oven/bun:1.4.3-slim
+    pull_policy: missing
+    working_dir: /depot/agent-computer
+    volumes:
+      - ${BANC_DEPOT:?BANC_DEPOT}:/depot:ro
+
+  agent-computer:
+    image: oven/bun:1.4.3-slim
+    pull_policy: missing
+    working_dir: /depot
+    command: ["sleep", "infinity"]
+    volumes:
+      - ${BANC_DEPOT:?BANC_DEPOT}:/depot:ro
+    healthcheck:
+      disable: true
+
+  # « dehors » a une adresse fixe, que le banc écrit dans `SORTIE_HOTES` : sur ce réseau, elle est
+  # privée, et `sortie` refuse un nom admis qui se résout en adresse privée que la liste n'écrit pas.
+  dehors:
+    image: oven/bun:1.4.3-slim
+    pull_policy: missing
+    command:
+      - bun
+      - -e
+      - "Bun.serve({ port: 8080, hostname: '0.0.0.0', fetch: () => new Response('dehors') }); await new Promise(() => {});"
+    networks:
+      default:
+        ipv4_address: ${BANC_DEHORS_IP:?BANC_DEHORS_IP}
+
+  # « ailleurs » n'est pas nommé. Son autre nom, « interne », l'est, sans son adresse : un service de
+  # la composition, nommé, que la garde des adresses de `sortie` refuse.
+  ailleurs:
+    image: oven/bun:1.4.3-slim
+    pull_policy: missing
+    command:
+      - bun
+      - -e
+      - "Bun.serve({ port: 8080, hostname: '0.0.0.0', fetch: () => new Response('ailleurs') }); await new Promise(() => {});"
+    networks:
+      default:
+        aliases:
+          - interne
+
+  temoin:
+    image: oven/bun:1.4.3-slim
+    pull_policy: missing
+    working_dir: /depot
+    command: ["sleep", "infinity"]
+    volumes:
+      - ${BANC_DEPOT:?BANC_DEPOT}:/depot:ro
+    networks:
+      - default
+
+  # L'hôte Docker lui-même : un service à l'écoute sur toutes ses adresses, dans l'espace réseau de
+  # l'hôte. Un réseau interne laisse joindre l'hôte par la passerelle du réseau, ses services compris ;
+  # `gateway_mode_ipv4: isolated` la retire. Le banc vérifie que l'ordinateur ne le joint pas.
+  hote:
+    image: oven/bun:1.4.3-slim
+    pull_policy: missing
+    network_mode: host
+    environment:
+      BANC_HOTE_PORT: ${BANC_HOTE_PORT:?BANC_HOTE_PORT}
+    command:
+      - bun
+      - -e
+      - "Bun.serve({ port: Number(process.env.BANC_HOTE_PORT), hostname: '0.0.0.0', fetch: () => new Response('hote') }); await new Promise(() => {});"
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "await fetch('http://127.0.0.1:' + process.env.BANC_HOTE_PORT)"
+      interval: 1s
+      timeout: 3s
+      retries: 20
+
+# Le réseau qui sort, sur un sous-réseau tiré au sort par le banc, pour que « dehors » y ait son
+# adresse fixe ; les autres conteneurs prennent la leur dans la seconde moitié, loin d'elle.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${BANC_SOUS_RESEAU:?BANC_SOUS_RESEAU}
+          ip_range: ${BANC_PLAGE:?BANC_PLAGE}

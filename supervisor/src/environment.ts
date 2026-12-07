@@ -12,8 +12,13 @@ export function environmentFor(
   names: Pick<ComputerNames, "kind" | "id">,
   env: Record<string, string | undefined> = process.env,
 ): string[] {
-  const passthrough = Object.entries(env).filter(([key]) =>
-    key.startsWith("EGRESS_PROXY"),
+  /*
+   * Escouade (#550) : et le mandataire de sortie du déploiement (`SORTIE_URL`), par lequel sort un
+   * ordinateur posé sur le réseau interne de la composition (`COMPUTER_NETWORK`). Sans lui, un tel
+   * ordinateur ne joindrait rien ; sans le réseau, il sortirait en direct comme avant.
+   */
+  const passthrough = Object.entries(env).filter(
+    ([key]) => key.startsWith("EGRESS_PROXY") || key === "SORTIE_URL",
   );
   const deploymentToken = env.COMPUTER_TOKEN?.trim() || undefined;
   /*
@@ -66,4 +71,29 @@ export function environmentFor(
     ...(browserMode ? [`COMPUTER_BROWSER_MODE=${browserMode}`] : []),
     ...passthrough.map(([key, value]) => `${key}=${value ?? ""}`),
   ];
+}
+
+/**
+ * Escouade (#550, revue de la PR 553) : ce que le superviseur dit au démarrage quand ses ordinateurs
+ * seraient posés hors du réseau fermé de la composition, ou null.
+ *
+ * `SORTIE_URL` posée, c'est la forme fermée : ses ordinateurs vont sur
+ * `<COMPUTER_NAMESPACE>-ordinateurs`, le réseau interne dont `sortie` est le seul chemin vers
+ * l'extérieur. Un `COMPUTER_NETWORK` écrit dans `.env` avec une autre valeur (l'ancien commentaire de
+ * `docker-compose.yml` demandait d'y poser le réseau du projet) les en sortirait en silence : leur
+ * sortie ne serait plus tenue par le réseau. Vide, ils iraient sur le pont par défaut, où `sortie` ne
+ * se joint pas. L'installation d'essai vide `SORTIE_URL` : rien à dire.
+ */
+export function networkWarning(
+  env: Record<string, string | undefined>,
+  namespace: string,
+): string | null {
+  if (!env.SORTIE_URL?.trim()) return null;
+  const closed = `${namespace}-ordinateurs`;
+  const network = env.COMPUTER_NETWORK?.trim() ?? "";
+  if (network === closed) return null;
+  const where = network
+    ? `COMPUTER_NETWORK vaut « ${network} », et non « ${closed} »`
+    : `COMPUTER_NETWORK est vide, au lieu de « ${closed} »`;
+  return `${where}, le réseau fermé de la composition : les ordinateurs de ce superviseur sont posés hors de lui, et leur sortie n'est plus tenue par le réseau. Retirez COMPUTER_NETWORK de .env, puis relancez la composition.`;
 }

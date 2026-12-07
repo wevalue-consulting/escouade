@@ -1,5 +1,12 @@
 import { isIP } from "node:net";
+import { publicInternetRanges } from "@openbot/shared/internet-public";
 import type { EgressPolicy, EgressRule } from "../computer/policy-network";
+
+/*
+ * Escouade (#550) : les plages de l'internet public vivent dans `shared/internet-public.ts`, que le
+ * mandataire de sortie des ordinateurs lit aussi. Réexportées ici pour ceux qui les lisaient ici.
+ */
+export { publicInternetRanges };
 
 /**
  * Where a person's own browser may go, pushed to its computer the way a Bot's policy is (computer/policy-network.ts).
@@ -191,135 +198,4 @@ function uniqueRules(rules: EgressRule[]): EgressRule[] {
     seen.add(key);
     return true;
   });
-}
-
-/**
- * Every address range that is not the public internet, from IANA's special-purpose registries
- * (https://www.iana.org/assignments/iana-ipv4-special-registry, iana-ipv6-special-registry): this network, private
- * space, shared carrier space (where Alibaba keeps its metadata endpoint), loopback, link-local (every other cloud's),
- * protocol assignments, documentation and benchmarking ranges, the deprecated relays that can carry a private address
- * inside a public-looking one, multicast and the reserved rest.
- */
-const NOT_PUBLIC_IPV4 = [
-  "0.0.0.0/8",
-  "10.0.0.0/8",
-  "100.64.0.0/10",
-  "127.0.0.0/8",
-  "169.254.0.0/16",
-  "172.16.0.0/12",
-  "192.0.0.0/24",
-  "192.0.2.0/24",
-  "192.88.99.0/24",
-  "192.168.0.0/16",
-  "198.18.0.0/15",
-  "198.51.100.0/24",
-  "203.0.113.0/24",
-  "224.0.0.0/4",
-  "240.0.0.0/4",
-];
-/** Inside 2000::/3, the only IPv6 space that is global unicast at all (unique-local, link-local, loopback, mapped and
- * NAT64 addresses all sit outside it). */
-const NOT_PUBLIC_IPV6 = ["2001::/23", "2001:db8::/32", "2002::/16"];
-
-let publicRanges: string[] | null = null;
-
-/** The public internet as CIDR ranges: all of IPv4 but the ranges above, and IPv6 global unicast but the ones above. */
-export function publicInternetRanges(): string[] {
-  publicRanges ??= [
-    ...rangesOutside(IPV4, "0.0.0.0/0", NOT_PUBLIC_IPV4),
-    ...rangesOutside(IPV6, "2000::/3", NOT_PUBLIC_IPV6),
-  ];
-  return publicRanges;
-}
-
-type Family = {
-  bits: number;
-  parse(address: string): bigint;
-  format(value: bigint): string;
-};
-
-const IPV4: Family = {
-  bits: 32,
-  parse: (address) =>
-    address
-      .split(".")
-      .reduce((value, part) => (value << 8n) | BigInt(Number(part)), 0n),
-  format: (value) =>
-    [24n, 16n, 8n, 0n]
-      .map((shift) => String((value >> shift) & 255n))
-      .join("."),
-};
-
-const IPV6: Family = {
-  bits: 128,
-  parse: (address) => {
-    const [head = "", tail] = address.split("::");
-    const groups = (part: string) => (part ? part.split(":") : []);
-    const all =
-      tail === undefined
-        ? groups(head)
-        : [
-            ...groups(head),
-            ...Array<string>(
-              8 - groups(head).length - groups(tail).length,
-            ).fill("0"),
-            ...groups(tail),
-          ];
-    return all.reduce(
-      (value, group) => (value << 16n) | BigInt(Number.parseInt(group, 16)),
-      0n,
-    );
-  },
-  format: (value) =>
-    Array.from({ length: 8 }, (_, index) =>
-      ((value >> BigInt((7 - index) * 16)) & 0xffffn).toString(16),
-    ).join(":"),
-};
-
-function bounds(family: Family, cidr: string): [bigint, bigint] {
-  const [address = "", prefix = String(family.bits)] = cidr.split("/");
-  const size = 1n << BigInt(family.bits - Number(prefix));
-  const start = family.parse(address);
-  return [start, start + size - 1n];
-}
-
-/** `universe` without `cut`, as the fewest CIDR ranges that cover exactly what is left. */
-function rangesOutside(
-  family: Family,
-  universe: string,
-  cut: readonly string[],
-): string[] {
-  const [low, high] = bounds(family, universe);
-  const removed = cut
-    .map((cidr) => bounds(family, cidr))
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  const kept: string[] = [];
-  let next = low;
-  for (const [start, end] of removed) {
-    if (end < next) continue;
-    if (start > high) break;
-    if (start > next) kept.push(...blocks(family, next, start - 1n));
-    next = end + 1n;
-  }
-  if (next <= high) kept.push(...blocks(family, next, high));
-  return kept;
-}
-
-/** The addresses from `start` to `end` as the largest aligned blocks, in order. */
-function blocks(family: Family, start: bigint, end: bigint): string[] {
-  const out: string[] = [];
-  let at = start;
-  while (at <= end) {
-    let size = 1n;
-    let prefix = family.bits;
-    while (prefix > 0) {
-      const bigger = size << 1n;
-      if (at % bigger !== 0n || at + bigger - 1n > end) break;
-      size = bigger;
-      prefix -= 1;
-    }
-    out.push(`${family.format(at)}/${prefix}`);
-    at += size;
-  }
-  return out;
 }

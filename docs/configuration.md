@@ -953,15 +953,94 @@ EGRESS_PROXY_COURRIER=http://proxy-courrier.interne:8080
 définir `HTTP_PROXY` ni `HTTPS_PROXY` : le filtre du poste les utilise pour lui-même et enchaîne vers
 le proxy désigné ici.
 
-Un processus qui ouvre une socket brute en ignorant le proxy n'est pas arrêté par ce filtre : c'est
+Un processus qui ouvre une socket brute en ignorant le proxy n'est pas arrêté par ce filtre. Dans la
+composition avec le serveur dedans, le réseau des ordinateurs l'arrête (ci-dessous) ; ailleurs, c'est
 le rôle du pare-feu du déploiement. Les commandes du terminal vers la boucle locale du poste ne
 passent pas non plus par lui (`NO_PROXY`). Voir [Recherche sur le web public](web-research.md) pour le
 terminal et SearXNG.
 
 Le superviseur lit aussi `COMPUTER_IMAGE`, `COMPUTER_NAMESPACE` (`openbot` par défaut ; il préfixe les
-conteneurs et volumes), `COMPUTER_NETWORK`, `COMPUTER_MEMORY_BYTES` (limite mémoire par poste) et
-`DOCKER_SOCKET`. Pour Podman sans privilèges sous Linux :
+conteneurs et volumes), `COMPUTER_NETWORK` (ci-dessous), `COMPUTER_MEMORY_BYTES` (limite mémoire par
+poste) et `DOCKER_SOCKET`. Pour Podman sans privilèges sous Linux :
 `ENGINE_SOCKET=$XDG_RUNTIME_DIR/podman/podman.sock`.
+
+### Sortie réseau des ordinateurs, fermée par le réseau
+
+Escouade (#550) : dans la composition avec le serveur dedans (`docker compose --profile openbot`),
+les ordinateurs des collègues IA sont sur un réseau Docker interne, `<COMPUTER_NAMESPACE>-ordinateurs`
+(`internal: true`, `com.docker.network.bridge.gateway_mode_ipv4: isolated`, et l'IPv6 épinglée :
+`enable_ipv6: false` et `com.docker.network.bridge.gateway_mode_ipv6: isolated`, pour qu'un démon qui
+active l'IPv6 par défaut ne donne pas à ce réseau une passerelle IPv6 qui joint l'hôte). C'est le cas du poste
+partagé (`agent-computer`) et de chaque ordinateur du superviseur, navigateur d'une personne compris.
+Ce réseau n'a ni route vers l'extérieur, ni résolution des noms extérieurs, ni accès à l'hôte Docker.
+Une connexion directe du terminal (`curl --noproxy '*'`, socket brute) n'a donc nulle part où aller.
+Le seul chemin vers l'extérieur est le service `sortie`, à cheval sur ce réseau et le réseau par
+défaut. C'est le filtre du poste lui-même, dans la même image, et il n'admet que ce que l'exploitant
+nomme.
+
+| Variable | Signification |
+|---|---|
+| `SORTIE_HOTES` | Dans `.env`. Ce que les ordinateurs peuvent joindre, séparé par des virgules ou des espaces. Un nom (`albert.api.etalab.gouv.fr`) admet aussi les noms en dessous ; `*.gouv.fr` n'admet que ceux-là. Une adresse s'écrit `172.20.0.5:8000` ou `[2001:db8::1]:443`, une plage `172.20.0.0/28:8000`. Chaque entrée peut porter un port (`:443`) ou une suite de ports (`:8000-8100`) ; pour deux ports d'un même hôte, deux entrées (`site.fr:443 site.fr:8443`). `*` admet tout l'internet public, jamais une adresse privée ou réservée. **Un nom admis ne mène qu'à l'internet public** : s'il se résout en adresse privée, de bouclage, de lien local ou réservée (un service de la composition, par exemple), il est refusé, sauf si cette adresse, ou sa plage, est écrite dans la liste. Un service interne s'écrit donc avec son adresse (`mcp-interne 172.20.0.5:8000`). **Une adresse ou une plage écrite est ouverte à tous les ordinateurs, à leur terminal compris**, qui joint `sortie` sans passer par la liste de l'écran : écrivez une adresse seule, avec son port, jamais une plage large. Une plage qui couvre les réseaux de la composition (`172.16.0.0/12`, ou `10.0.0.0/8` sur un démon dont les réseaux sont en 10.x) leur ouvre ce que `sortie` joint sur le réseau par défaut : le superviseur et sa socket Docker, les agents, SPIRE, et l'hôte Docker lui-même. **Absente ou vide : rien.** Une entrée illisible empêche `sortie` de démarrer, et son journal la nomme. Chaque entrée est validée par le même code que les règles de l'écran Réseau (`parseEgressRules`). |
+| `SORTIE_URL` | Posée par la composition (`http://sortie:3128`) pour le poste partagé et pour le superviseur, qui la transmet à ses ordinateurs comme `EGRESS_PROXY_*`. Le filtre du poste y enchaîne toute connexion qu'il admet, et lui demande la résolution des noms. Elle l'emporte sur `EGRESS_PROXY_*`, qu'aucune route ne joindrait depuis ce réseau. Vide : sortie directe, comme avant. Ne pas l'écrire dans `.env`. |
+| `COMPUTER_NETWORK` | Le réseau où le superviseur pose ses ordinateurs. La composition lui donne `<COMPUTER_NAMESPACE>-ordinateurs` par défaut. Une valeur écrite dans `.env` le remplace et sort les ordinateurs du réseau fermé : la retirer. Le superviseur le dit au démarrage, dans son journal (`computer-network-outside-closed`), quand `SORTIE_URL` est posée et que `COMPUTER_NETWORK` vaut autre chose que ce réseau, ou rien. Vide dans l'installation d'essai : le pont par défaut, avec un port de boucle locale publié. |
+
+**Deux étages, qui se combinent.** La politique réseau de l'écran (#176, ci-dessus) décide, collègue
+IA par collègue IA, ce que son navigateur et son terminal joignent. `SORTIE_HOTES` est le plafond du
+déploiement, tenu par le réseau, que rien sur l'ordinateur ne contourne. Un site doit être dans les
+deux. Le plafond vient de l'exploitant, dans `.env`, et non de l'écran : un compte d'administrateur
+compromis ne peut pas l'élever.
+
+**Ce que fait `sortie`.**
+
+- Il garde les refus du filtre : métadonnées du nuage, lien local. Il résout chaque nom lui-même,
+  refuse un nom dont une seule adresse est privée, de bouclage, de lien local ou réservée, admis ou
+  non, sauf adresse ou plage écrite dans la liste, et se connecte à l'adresse vérifiée. Un nom qui
+  répondrait une adresse publique au poste, puis une adresse interne au mandataire (*DNS rebinding*),
+  est donc refusé là. Derrière le proxy de l'administration (`EGRESS_PROXY_DEFAULT`), c'est ce proxy
+  qui résout un nom admis par son écriture et s'y connecte : sa configuration doit refuser les
+  adresses privées.
+- Il résout un nom pour les ordinateurs (`GET /resoudre?nom=`), que leur réseau ne résout plus, et
+  seulement un nom admis (tous sous `*`) : un autre nom ne part pas en requête DNS, ce qui ferme la
+  fuite d'une donnée par le DNS.
+- Il lit `SEARXNG_URL`, la variable du serveur, et refuse cet hôte par son nom et par ses adresses,
+  même nommé dans `SORTIE_HOTES` ou couvert par l'une de ses plages (#112).
+- Il lit `egress.env` et enchaîne vers `EGRESS_PROXY_DEFAULT`. Dans cette forme, les
+  `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` ne servent plus : tous les ordinateurs sortent par `sortie`.
+- Il tourne sans droits : utilisateur 65534, système de fichiers en lecture seule, aucune capacité.
+
+**Ce que voit l'exploitant.** `docker compose logs sortie` dit, au démarrage, ce qui est admis
+(« Admis : rien… » quand la liste est vide). Il ajoute une ligne par refus : « sortie : connexion
+refusée vers `hôte:port`. … Pour l'ouvrir, l'exploitant l'ajoute à SORTIE_HOTES. », ou « résolution
+refusée pour `nom`, absent de SORTIE_HOTES. ». Côté collègue IA, la page ne charge pas, et une
+commande reçoit un refus 403.
+
+**Le navigateur d'une personne et l'enregistrement.** Le navigateur d'une personne dans le nuage
+sort aussi par `sortie`. Sous une liste vide il ne joint rien, et `*` lui rend l'internet public.
+Pour enregistrer (Recorder), il joint l'adresse publique d'Escouade : `*`, ou son nom, la couvre si
+elle se résout vers une adresse publique ; sinon, écrire aussi son adresse. `COMPUTER_LOOPBACK_RELAYS` et `host.docker.internal` ne
+mènent nulle part depuis ce réseau, qui n'a pas de passerelle : ils servent à l'application de bureau,
+qui relève de l'installation d'essai.
+
+**Ce que la composition ne ferme pas.**
+
+- L'installation d'essai (`scripts/start.sh`). Son serveur tourne sur la machine et joint les
+  ordinateurs par un port publié, qu'un réseau interne n'a pas. `start.sh` ajoute
+  `docker/compose/essai.yml`, qui garde la topologie d'avant (sauf si `COMPOSE_FILE` est déjà posée),
+  et le dit au lancement.
+- L'image tout-en-un : le serveur et le terminal y partagent un espace réseau. Voir
+  [Déploiement](deployment.md).
+- Le serveur, les agents et le superviseur : leur sortie est tenue par le code et les variables (voir
+  le [guide du RSSI](guide/rssi.md#ce-qui-sort-du-déploiement)), pas par ce réseau.
+
+**Prérequis et vérification.** Il faut Docker Engine 28 ou plus (`gateway_mode_ipv4`) ; Podman n'est
+pas éprouvé.
+
+- `docker network inspect <COMPUTER_NAMESPACE>-ordinateurs` montre `"Internal": true`,
+  `"EnableIPv6": false`, les options `gateway_mode_ipv4` et `gateway_mode_ipv6` à `isolated`, et
+  aucune passerelle dans aucune entrée d'`IPAM.Config` (`Gateway` vide).
+- Le journal du superviseur ne porte pas `computer-network-outside-closed`.
+- `docker compose exec agent-computer curl -sS -m 5 --noproxy '*' https://example.com` échoue.
+- Le banc `tests/sortie-reseau.docker.test.ts` éprouve tout cela sur la vraie composition, dans la CI.
 
 Les postes appartiennent au superviseur, pas à Compose : `docker compose down -v` ne les supprime pas.
 
