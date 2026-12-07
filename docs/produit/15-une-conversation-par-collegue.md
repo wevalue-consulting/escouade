@@ -585,25 +585,25 @@ Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans
 Toutes dans `wevalue-consulting/escouade`, lot hors lot. Étape : question 1. L'ordre proposé est
 celui de la liste.
 
-1. **Le sujet en cours avec un collègue IA.** Pointeur, fonction du sujet en cours, `direct()`, adresse
+1. **Le sujet en cours avec un collègue IA.** [#505](https://github.com/wevalue-consulting/escouade/issues/505). Pointeur, fonction du sujet en cours, `direct()`, adresse
    du collègue IA, entrées qui y mènent, Nouveau sujet, liste des sujets, textes renommés, refus « trop
    long » et « trop volumineux » d'un sujet, guide, glossaire. Zone sensible : oui, migration
    `server/drizzle/` (le pointeur). Prérequis : aucun.
-2. **Une ligne par collègue IA dans la barre de gauche.** Route par collègue IA, sections, état et
+2. **Une ligne par collègue IA dans la barre de gauche.** [#506](https://github.com/wevalue-consulting/escouade/issues/506). Route par collègue IA, sections, état et
    non-lus réunis, mises à jour en direct, épingles, recherche par le serveur, état vide, guide. Zone
    sensible : non, sauf un index (migration `server/drizzle/`) si la mesure le demande. Prérequis :
-   issue 1.
-3. **Le résumé porté au sujet suivant.** Écriture du résumé, message du fil sous son en-tête, phrase
+   #505.
+3. **Le résumé porté au sujet suivant.** [#507](https://github.com/wevalue-consulting/escouade/issues/507). Écriture du résumé, message du fil sous son en-tête, phrase
    du contenu extérieur reconnue par la règle, affichage et Retirer, consommation, guide, `rssi.md`.
    Zone sensible : oui, `server/src/approvals/` (la règle reconnaît la phrase). Bancs de mutants :
    `server/scripts/mutants-lecture-web.ts` si l'issue touche `server/src/approvals/outside-content.ts`
    ou `server/src/untrusted-content.ts`, et `server/scripts/mutants-jetons.ts` si elle touche
-   l'enregistrement des jetons. Prérequis : issue 1.
-4. **Un nouveau sujet tout seul.** Route qui dit où va le message, conditions de la coupe, seuil de
+   l'enregistrement des jetons. Prérequis : #505.
+4. **Un nouveau sujet tout seul.** [#508](https://github.com/wevalue-consulting/escouade/issues/508). Route qui dit où va le message, conditions de la coupe, seuil de
    taille, accord avec la file de la spec 14, avec les questions et les validations en attente,
-   séparation, guide. Zone sensible : non. Prérequis : issue 3.
-5. **Une conversation d'un seul tenant.** Sujets à la suite, lecture par sujet, séparations, guide.
-   Zone sensible : non. Prérequis : issue 1.
+   séparation, guide. Zone sensible : non. Prérequis : #507.
+5. **Une conversation d'un seul tenant.** [#509](https://github.com/wevalue-consulting/escouade/issues/509). Sujets à la suite, lecture par sujet, séparations, guide.
+   Zone sensible : non. Prérequis : #505.
 
 Les issues 1 et, si besoin, 2 ajoutent une migration : elles suivent la règle des migrations de
 `CLAUDE.md`, une session à la fois.
