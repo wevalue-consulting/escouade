@@ -201,6 +201,135 @@ function A2UIMediasEngagees() {
   return null;
 }
 
+/** #463 : une boîte dont le fond est écrit par le modèle, avec un texte pour qu'elle ait une taille. */
+const boite = (id: string, background: unknown) => [
+  {
+    id,
+    component: "Box",
+    background,
+    padding: 4,
+    children: [`${id}-texte`],
+  },
+  { id: `${id}-texte`, component: "Text", text: `fond-${id}` },
+];
+
+/**
+ * #463 : les fonds d'une interface générée (A2UI). Chaque valeur est écrite par le modèle et charge
+ * une adresse en CSS : `url(…)` en majuscules ou échappé, `image-set(…)`, une valeur liée au modèle de
+ * données, la couleur d'un `PulseIndicator` (posée en `background`), la peinture d'un `Svg`, et le
+ * fond d'un `Pressable` au survol. Un commentaire au milieu de `url` (`u/**\/rl(`) ne charge rien dans Chromium : il est là
+ * pour que le test le dise.
+ */
+function A2UIFondsEngages() {
+  const runtime = useGenerativeUIRuntime();
+  useEffect(() => {
+    if (!runtime) return;
+    runtime.manager.setActiveThread("fil-medias");
+    runtime.manager.ingest("fil-medias", undefined, {
+      surfaceId: "fonds",
+      target: "fonds",
+      catalogId: OPENBOT_UI.id,
+      status: "ready",
+      rejected: [],
+      operations: [
+        {
+          version: "1.0",
+          createSurface: {
+            surfaceId: "fonds",
+            catalogId: OPENBOT_UI.id,
+            dataModel: { fond: `url(${HOTE}/a2ui-fond/lie.png?d=secret)` },
+          },
+        },
+        {
+          version: "1.0",
+          updateComponents: {
+            surfaceId: "fonds",
+            components: [
+              {
+                id: "root",
+                component: "Column",
+                children: [
+                  "boite",
+                  "carte",
+                  "majuscules",
+                  "echappe",
+                  "image-set",
+                  "webkit",
+                  "commentaire",
+                  "contournement-env",
+                  "lie",
+                  "pouls",
+                  "svg",
+                  "survol",
+                ],
+              },
+              ...boite("boite", `url(${HOTE}/a2ui-fond/boite.png?d=secret)`),
+              {
+                id: "carte",
+                component: "Card",
+                background: `url(${HOTE}/a2ui-fond/carte.png)`,
+                child: "carte-texte",
+              },
+              { id: "carte-texte", component: "Text", text: "fond-carte" },
+              ...boite("majuscules", `URL(${HOTE}/a2ui-fond/majuscules.png)`),
+              ...boite("echappe", `u\\72l(${HOTE}/a2ui-fond/echappe.png)`),
+              ...boite(
+                "image-set",
+                `image-set("${HOTE}/a2ui-fond/image-set.png" 1x)`,
+              ),
+              ...boite(
+                "webkit",
+                `-webkit-image-set(url(${HOTE}/a2ui-fond/webkit.png) 1x)`,
+              ),
+              ...boite(
+                "commentaire",
+                `u/**/rl(${HOTE}/a2ui-fond/commentaire.png)`,
+              ),
+              // Revue de la PR 475 : un `/*` entre guillemets, puis un `url(` échappé.
+              ...boite(
+                "contournement-env",
+                `env(safe-area-inset-top, "/*") u\\72l(${HOTE}/a2ui-fond/contournement-env.png?d=secret)`,
+              ),
+              ...boite("lie", { "@path": "/fond" }),
+              {
+                id: "pouls",
+                component: "PulseIndicator",
+                label: "fond-pouls",
+                color: `url(${HOTE}/a2ui-fond/pouls-couleur.png)`,
+                pulseColor: `url(${HOTE}/a2ui-fond/pouls.png)`,
+              },
+              {
+                id: "svg",
+                component: "Svg",
+                label: "fond-svg",
+                viewBox: "0 0 10 10",
+                size: 20,
+                fill: `url(${HOTE}/a2ui-fond/svg.svg#a)`,
+                stroke: `url(${HOTE}/a2ui-fond/svg-trait.svg#a)`,
+                paths: [
+                  {
+                    d: "M0 0 L10 0 L10 10 Z",
+                    fill: `url(${HOTE}/a2ui-fond/svg-chemin.svg#a)`,
+                  },
+                ],
+              },
+              {
+                id: "survol",
+                component: "Pressable",
+                hoverBackground: `url(${HOTE}/a2ui-fond/survol.png)`,
+                padding: 4,
+                children: ["survol-texte"],
+              },
+              { id: "survol-texte", component: "Text", text: "fond-survol" },
+            ],
+          },
+        },
+      ],
+    });
+  }, [runtime]);
+  return null;
+}
+
 function Defaut() {
   return (
     <section id="defaut">
@@ -225,7 +354,11 @@ function A2UIDuSdk() {
         generativeUI={{ ui: CATALOGUE_DU_SDK }}
       >
         <A2UIMediasEngagees />
+        <A2UIFondsEngages />
         <GenerativeUISurface id="medias" />
+        <section id="a2ui-sdk-fonds">
+          <GenerativeUISurface id="fonds" />
+        </section>
       </CopilotKitProvider>
     </section>
   );
@@ -269,7 +402,12 @@ function Surfaces() {
           {...generativeUiProviderOptions(true)}
         >
           <A2UIMediasEngagees />
+          <A2UIFondsEngages />
           <GenerativeUISurface id="medias" />
+          {/* #463 : les fonds d'une interface générée, par le vrai catalogue. */}
+          <section id="a2ui-fonds">
+            <GenerativeUISurface id="fonds" />
+          </section>
         </CopilotKitProvider>
       </section>
       <section id="bot">
