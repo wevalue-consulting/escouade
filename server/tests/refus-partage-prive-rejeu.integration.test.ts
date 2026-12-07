@@ -1,0 +1,617 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Escouade (#432) : un refus du propriétaire tient au rejeu du même appel.
+ *
+ * Un relais vers le collègue IA d'une autre personne, ou une question posée à un groupe, emporte la
+ * conversation privée de son propriétaire : il doit l'avoir permis (`proactive/private-share.ts`).
+ * Le propriétaire refuse ; la demande est reprise, ce qui la passe à `completed` ; puis le même appel
+ * est rejoué (même run, même identifiant d'appel, même contenu), par exemple par le rappel d'un
+ * collègue distant. Sur `main`, validations coupées, le contrôle lisait toute demande close comme un
+ * accord : le relais partait, la question était posée. Validations activées (#409), rien ne partait,
+ * mais le rejeu rendait encore la réponse gardée par l'accord du relais, « Waiting for permission… ».
+ *
+ * Ce que ces tests tiennent, validations coupées comme activées, pour le relais et pour la question :
+ * - après le refus, rejoué avant comme après la reprise, deux fois : rien ne part ;
+ * - la ligne de refus (`agent.handoff_refused` ou `agent.escalation_refused`,
+ *   `private_share_denied`) est écrite une fois, à la décision, et pas à chaque rejeu ;
+ * - le collègue IA lit que le partage a été refusé, et non qu'il attend.
+ * Et, autour :
+ * - seule une demande accordée vaut accord : chaque état de fin d'une demande, en base, avec le vrai
+ *   magasin (refusée, retirée sans décision, faite par la personne ; accordée pour témoin) ;
+ * - la réponse de la demande de cet appel passe avant la fenêtre d'« Autoriser une fois » : de deux
+ *   appels identiques, l'un autorisé, l'autre refusé, le refusé rejoué ne part pas ;
+ * - validations activées, le rejeu d'un relais déjà parti rend son départ, sans repartir, et le
+ *   partage retrouvé pour le rejeu est celui qui nomme cet accord, à son empreinte, pour ce même
+ *   appel (cas falsifiés en base).
+ *
+ * Réels : le magasin des validations, sa porte et sa reprise (`service.resume`, avec le re-contrôle
+ * `validateReentry`), l'exécuteur des actions validées, le contrôle du partage privé, le registre,
+ * et les outils de `createCoordinationTools`. Simulés : le bureau des relais et la route de la
+ * question, qui comptent ce qu'on leur confie, et le public (un autre collègue IA, un groupe).
+ */
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
+import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import type { RunAssertion } from "../src/agents/callback-token";
+import { ESCALATE_TOOL } from "../src/agents/escalation";
+import type { HandoffDesk } from "../src/agents/handoff";
+import {
+  createCoordinationTools,
+  HANDED_OVER,
+  HANDOFF_TOOL,
+} from "../src/agents/handoff-tool";
+import { createApprovedActionExecutor } from "../src/approvals/execute";
+import { createApprovalService } from "../src/approvals/service";
+import { createApprovalStore } from "../src/approvals/store";
+import {
+  type ApprovalAction,
+  type ApprovalContinuation,
+  type ApprovalRecord,
+  withApprovalContext,
+} from "../src/approvals/types";
+import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
+import { createDatabase } from "../src/db/client";
+import { approvalRequests, auditEvents } from "../src/db/schema";
+import { users } from "../src/db/schema/core";
+import { workItems } from "../src/db/schema/work";
+import { REFUSAL_MARKER } from "../src/plugins/tools";
+import {
+  createPrivateShareCheck,
+  PRIVATE_SHARE_TOOL_REF,
+  type PrivateShareInput,
+  type PrivateShareVerdict,
+} from "../src/proactive/private-share";
+import { TEST_POOL, testDatabaseUrl } from "./support/database";
+
+const database = createDatabase(testDatabaseUrl(), TEST_POOL);
+const prefix = `refus-rejeu-${randomUUID().slice(0, 8)}`;
+/** Le propriétaire dont les validations sont coupées, et celui dont elles sont activées. */
+const PROPRIETAIRES = {
+  coupees: `${prefix}-coupees`,
+  activees: `${prefix}-activees`,
+} as const;
+type Mode = keyof typeof PROPRIETAIRES;
+/** La personne à qui appartient « Research », et qui est aussi dans le groupe. */
+const other = `${prefix}-autre`;
+const store = createApprovalStore(database);
+const service = createApprovalService(store);
+const check = createPrivateShareCheck({ approvals: service.store });
+/** Le même contrôle, quand la demande de l'appel n'est plus dans les lignes que rend `list`. */
+const horsDeLaListe = createPrivateShareCheck({
+  approvals: { ...service.store, list: async () => [] },
+});
+
+/** Ce que le bureau a reçu, et ce que la route a posé, par collègue IA. */
+const envoyes: { from: string; task: string }[] = [];
+const posees: string[] = [];
+const desk: HandoffDesk = {
+  send: async (input) => {
+    envoyes.push({ from: input.from.botId, task: input.envelope.task });
+    return { ok: true, to: "research", toName: "Research" };
+  },
+};
+const coordination = createCoordinationTools({
+  desk,
+  caps: { maxDepth: 2, maxPerRun: 3 },
+  botsReachableFrom: async () => ["research"],
+  route: async (input) => {
+    posees.push(input.botId);
+    return { reached: "the group" };
+  },
+  auditStore: createAuditStore(database),
+  authoriseRun: async () => true,
+  approvalGate: (candidate) => service.gate(candidate),
+  privateShare: {
+    check,
+    audienceFor: async (_from, target) =>
+      target === "Research"
+        ? {
+            kind: "handoff",
+            id: other,
+            recipientUserIds: [other],
+            label: "Research",
+          }
+        : null,
+    questionAudience: async (from) => ({
+      audience: {
+        kind: "group",
+        id: `${prefix}-groupe`,
+        recipientUserIds: [from.actorId, other],
+        label: "le groupe",
+      },
+      origin: { kind: "private_conversation" },
+    }),
+  },
+});
+
+/** L'exécuteur des actions validées, branché comme dans `index.ts` pour un relais. */
+const execute = createApprovedActionExecutor({
+  sourceFor: async () => ({ channelId: "conversation" }),
+  gate: service.gate,
+  computerTools: async () => [],
+  hostTools: () => [],
+  callTool: async () => {
+    throw new Error("un relais n'est pas un appel d'application");
+  },
+  credentialActorFor: async (actorId) => actorId,
+  coordinationCall: (input) => coordination.call(input),
+  answer: (result) => result.text,
+  privateShareToolRef: PRIVATE_SHARE_TOOL_REF,
+  refusalMarker: REFUSAL_MARKER,
+  personInitiator: PERSON_INITIATOR,
+});
+
+/** Les deux envois qui emportent la conversation privée, tels que ces tests les rejouent. */
+const ENVOIS = {
+  relais: {
+    tool: HANDOFF_TOOL,
+    args: { bot: "Research", task: `Résume la note ${randomUUID()}` },
+    refuse: "That handoff was not sent: ",
+    ligne: "agent.handoff_refused",
+  },
+  question: {
+    tool: ESCALATE_TOOL,
+    args: {
+      question: `Faut-il envoyer la note ${randomUUID()} ?`,
+      why: "Elle est confidentielle",
+    },
+    refuse: "That was not put to anybody: ",
+    ligne: "agent.escalation_refused",
+  },
+} as const;
+type Envoi = keyof typeof ENVOIS;
+
+function nouveauRun(mode: Mode, bot: string): RunAssertion {
+  return {
+    actorId: PROPRIETAIRES[mode],
+    botId: bot,
+    runId: randomUUID(),
+    threadId: `${prefix}-thread-${randomUUID()}`,
+    depth: 0,
+    // Un tour que personne ne regarde : une attente suspend le run, qui reprend à la décision.
+    initiator: { kind: "routine", id: `${prefix}-tache` },
+  };
+}
+
+/** Un appel de l'outil dans cette conversation, tel que le run le porte. */
+function appel(
+  run: RunAssertion,
+  envoi: Envoi,
+  toolCallId: string = randomUUID(),
+): ApprovalContinuation {
+  const { tool, args } = ENVOIS[envoi];
+  return {
+    runId: run.runId,
+    threadId: run.threadId as string,
+    toolCallId,
+    toolName: tool,
+    args,
+    messages: [
+      { id: "u1", role: "user", content: "Fais-le" },
+      {
+        id: "a1",
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: toolCallId,
+            type: "function",
+            function: { name: tool, arguments: JSON.stringify(args) },
+          },
+        ],
+      },
+    ],
+    state: {},
+    context: [],
+    forwardedProps: {},
+    ...(run.initiator ? { initiator: run.initiator } : {}),
+  };
+}
+
+/** L'appel, joué ou rejoué : ce que lit le collègue IA, ou l'attente qui suspend son tour. */
+async function jouer(
+  run: RunAssertion,
+  continuation: ApprovalContinuation,
+): Promise<string> {
+  const tool = (await coordination.toolsForRun(run)).find(
+    (candidate) => candidate.name === continuation.toolName,
+  );
+  if (!tool) throw new Error(`${continuation.toolName} n'est pas offert`);
+  try {
+    const text = await withApprovalContext(continuation, () =>
+      tool.execute(continuation.args),
+    );
+    return typeof text === "string" ? text : JSON.stringify(text);
+  } catch (error) {
+    if (error instanceof HeadlessToolSuspension)
+      return `[suspendu] ${error.message}`;
+    throw error;
+  }
+}
+
+/** La reprise d'une demande décidée, comme le balayage des reprises la fait. */
+async function reprendre(owner: string, id: string) {
+  const continued: { content: string; error?: string }[] = [];
+  await service.resume(owner, id, {
+    validate: (action) =>
+      service.validateReentry(action, () => execute(action)),
+    execute,
+    continue: async ({ result }) => {
+      continued.push(result);
+    },
+  });
+  return continued;
+}
+
+/** Les demandes de cet appel, par ce qu'elles demandent. */
+async function demandesDe(
+  owner: string,
+  continuation: ApprovalContinuation,
+  toolRef: string,
+) {
+  return (await store.list(owner)).filter(
+    (row) =>
+      row.action.toolRef === toolRef &&
+      row.action.continuation?.toolCallId === continuation.toolCallId,
+  );
+}
+async function seule(
+  owner: string,
+  continuation: ApprovalContinuation,
+  toolRef: string,
+): Promise<ApprovalRecord> {
+  const [demande, ...deTrop] = await demandesDe(owner, continuation, toolRef);
+  expect(deTrop).toEqual([]);
+  if (!demande) throw new Error(`${toolRef} n'a pas été demandé`);
+  return demande;
+}
+
+/** Les lignes de refus de ce collègue IA, les plus anciennes d'abord. */
+async function lignesDeRefus(envoi: Envoi, bot: string) {
+  return database
+    .select({ payload: auditEvents.payload })
+    .from(auditEvents)
+    .where(
+      and(
+        eq(auditEvents.eventType, ENVOIS[envoi].ligne),
+        eq(auditEvents.targetId, bot),
+      ),
+    )
+    .orderBy(asc(auditEvents.createdAt));
+}
+
+/**
+ * Jusqu'à la carte du partage, pour cet appel : validations coupées, l'appel l'ouvre ; activées, le
+ * relais est d'abord demandé, autorisé une fois et repris (#409), et c'est sa reprise qui l'ouvre.
+ */
+async function jusquAuPartage(mode: Mode, envoi: Envoi, bot: string) {
+  const owner = PROPRIETAIRES[mode];
+  const run = nouveauRun(mode, bot);
+  const continuation = appel(run, envoi);
+  const premier = await jouer(run, continuation);
+  expect(premier).toStartWith("[suspendu] ");
+  let accord: ApprovalRecord | undefined;
+  if (mode === "activees" && envoi === "relais") {
+    accord = await seule(owner, continuation, `bot/${HANDOFF_TOOL}`);
+    await service.decide(owner, accord.id, "allow_once");
+    const reprise = await reprendre(owner, accord.id);
+    expect(reprise.map((result) => result.content)).toEqual([
+      expect.stringContaining("Waiting for permission"),
+    ]);
+  }
+  const partage = await seule(owner, continuation, PRIVATE_SHARE_TOOL_REF);
+  expect(partage.status).toBe("pending");
+  return { owner, run, continuation, partage, accord };
+}
+
+/** Ce que le collègue IA lit d'un envoi refusé : un refus, jamais une attente. */
+function litUnRefus(envoi: Envoi, texte: string) {
+  expect(texte).toStartWith(ENVOIS[envoi].refuse);
+  expect(texte).toContain("declined");
+  expect(texte).not.toContain("Waiting for permission");
+}
+
+/** Ce que ce collègue IA a envoyé ou posé, par le bureau ou la route. */
+function partis(envoi: Envoi, bot: string) {
+  return envoi === "relais"
+    ? envoyes.filter((envoye) => envoye.from === bot)
+    : posees.filter((pose) => pose === bot);
+}
+
+beforeAll(async () => {
+  for (const owner of Object.values(PROPRIETAIRES))
+    await database
+      .insert(users)
+      .values({ id: owner, email: `${owner}@example.test` });
+  await store.setEnabled(PROPRIETAIRES.coupees, false);
+  await store.setEnabled(PROPRIETAIRES.activees, true);
+});
+
+afterAll(async () => {
+  for (const owner of Object.values(PROPRIETAIRES)) {
+    const ids = (await store.list(owner)).map((request) => request.id);
+    if (ids.length)
+      await database
+        .delete(workItems)
+        .where(
+          and(
+            eq(workItems.kind, "approval.resume"),
+            inArray(workItems.key, ids),
+          ),
+        );
+    await database.delete(users).where(eq(users.id, owner));
+  }
+  await database.$client.close();
+});
+
+for (const mode of ["coupees", "activees"] as const)
+  describe(`#432 : validations ${mode === "coupees" ? "coupées" : "activées"}, un refus du propriétaire tient au rejeu du même appel`, () => {
+    for (const envoi of ["relais", "question"] as const)
+      test(`${envoi} : refusé, rejoué avant et après la reprise, rien ne part, une seule ligne, et le collègue IA lit le refus`, async () => {
+        const bot = `${prefix}-${mode}-${envoi}`;
+        const { owner, run, continuation, partage } = await jusquAuPartage(
+          mode,
+          envoi,
+          bot,
+        );
+        await service.decide(owner, partage.id, "deny");
+
+        // Rejoué avant la reprise : la décision est prise.
+        litUnRefus(envoi, await jouer(run, continuation));
+        // La reprise rend le refus à la conversation, et passe la demande à `completed`.
+        expect(await reprendre(owner, partage.id)).toEqual([
+          { content: DECLINED_BY_PERSON, error: DECLINED_BY_PERSON },
+        ]);
+        expect((await store.get(owner, partage.id)).status).toBe("completed");
+        // Rejoué après la reprise, deux fois : le refus tient.
+        litUnRefus(envoi, await jouer(run, continuation));
+        litUnRefus(envoi, await jouer(run, continuation));
+
+        expect(partis(envoi, bot)).toEqual([]);
+        expect(
+          (await lignesDeRefus(envoi, bot)).map(
+            (ligne) => (ligne.payload as { reason?: string }).reason,
+          ),
+        ).toEqual(["private_share_denied"]);
+      });
+  });
+
+describe("#432 : seule une demande accordée vaut accord", () => {
+  /** L'état de fin d'une demande, posé en base, et ce que le contrôle doit en dire au rejeu. */
+  const ETATS: {
+    nom: string;
+    status: ApprovalRecord["status"];
+    decision: ApprovalRecord["decision"];
+    result: ApprovalRecord["result"];
+    attendu: "refus" | "close" | "accord";
+  }[] = [
+    {
+      nom: "refusée, pas encore reprise",
+      status: "denied",
+      decision: "deny",
+      result: null,
+      attendu: "refus",
+    },
+    {
+      nom: "refusée puis reprise",
+      status: "completed",
+      decision: "deny",
+      result: { content: DECLINED_BY_PERSON, error: DECLINED_BY_PERSON },
+      attendu: "refus",
+    },
+    {
+      nom: "retirée sans décision (`withdrawPending`), pas encore reprise",
+      status: "denied",
+      decision: null,
+      result: { content: "Retirée.", error: "Retirée." },
+      attendu: "close",
+    },
+    {
+      nom: "retirée sans décision, puis reprise",
+      status: "completed",
+      decision: null,
+      result: { content: "Retirée.", error: "Retirée." },
+      attendu: "close",
+    },
+    {
+      nom: "marquée faite par la personne",
+      status: "completed",
+      decision: "handled",
+      result: { content: "Fait." },
+      attendu: "close",
+    },
+    {
+      nom: "autorisée une fois, pas encore reprise",
+      status: "approved",
+      decision: "allow_once",
+      result: null,
+      attendu: "accord",
+    },
+    {
+      nom: "autorisée une fois, en cours",
+      status: "consumed",
+      decision: "allow_once",
+      result: null,
+      attendu: "accord",
+    },
+    {
+      nom: "autorisée une fois, reprise",
+      status: "completed",
+      decision: "allow_once",
+      result: { content: "Envoyé." },
+      attendu: "accord",
+    },
+  ];
+
+  for (const etat of ETATS)
+    test(`${etat.nom} : ${etat.attendu === "accord" ? "le même appel rejoué part" : "le même appel rejoué ne part pas"}`, async () => {
+      const owner = PROPRIETAIRES.coupees;
+      const run = nouveauRun("coupees", `${prefix}-etat`);
+      const continuation = appel(run, "relais");
+      const input: PrivateShareInput = {
+        ownerUserId: owner,
+        botId: run.botId,
+        audience: {
+          kind: "handoff",
+          id: other,
+          recipientUserIds: [other],
+          label: "Research",
+        },
+        content: ENVOIS.relais.args.task,
+        origin: { kind: "private_conversation" },
+        continuation,
+      };
+      const demandee = await check(input);
+      if (demandee.status !== "pending")
+        throw new Error("le partage n'a pas été demandé");
+
+      // Décidée il y a deux heures : hors de la fenêtre d'« Autoriser une fois », seule la demande
+      // de cet appel répond.
+      await database
+        .update(approvalRequests)
+        .set({
+          status: etat.status,
+          decision: etat.decision,
+          result: etat.result,
+          decidedAt: new Date(Date.now() - 2 * 60 * 60_000),
+        })
+        .where(eq(approvalRequests.id, demandee.approvalId));
+
+      const attendu: PrivateShareVerdict =
+        etat.attendu === "accord"
+          ? { status: "allowed", reason: "You allowed this share." }
+          : {
+              status: "denied",
+              message:
+                etat.attendu === "refus"
+                  ? "You declined sharing this with them. It was not sent."
+                  : "This share was not allowed: its request was closed before anyone allowed it. It was not sent.",
+            };
+      // La demande de cet appel, lue dans la liste des demandes du propriétaire.
+      expect(await check(input)).toEqual(attendu);
+      // Au-delà des lignes que rend la liste : `open` retrouve la même demande, et la lit de même.
+      expect(await horsDeLaListe(input)).toEqual(attendu);
+    });
+
+  test("deux appels identiques en attente, l'un autorisé, l'autre refusé : le refusé rejoué ne part pas sur l'accord de l'autre", async () => {
+    const owner = PROPRIETAIRES.coupees;
+    const bot = `${prefix}-jumeaux`;
+    const run = nouveauRun("coupees", bot);
+    const autorise = appel(run, "relais");
+    const refuse = appel(run, "relais");
+    expect(await jouer(run, autorise)).toStartWith("[suspendu] ");
+    expect(await jouer(run, refuse)).toStartWith("[suspendu] ");
+    const demandeAutorisee = await seule(
+      owner,
+      autorise,
+      PRIVATE_SHARE_TOOL_REF,
+    );
+    const demandeRefusee = await seule(owner, refuse, PRIVATE_SHARE_TOOL_REF);
+    // Même contenu, même public, même conversation : la même empreinte.
+    expect(demandeRefusee.action.actionDigest).toBe(
+      demandeAutorisee.action.actionDigest,
+    );
+    await service.decide(owner, demandeAutorisee.id, "allow_once");
+    await service.decide(owner, demandeRefusee.id, "deny");
+
+    litUnRefus("relais", await jouer(run, refuse));
+    expect(partis("relais", bot)).toEqual([]);
+    // Témoin : l'appel autorisé, rejoué, part.
+    expect(await jouer(run, autorise)).toStartWith(HANDED_OVER);
+    expect(partis("relais", bot)).toHaveLength(1);
+  });
+});
+
+describe("#432 : validations activées, le rejeu d'un relais rend ce qu'est devenu son partage", () => {
+  test("le partage en attente : le rejeu attend encore, et rien ne part", async () => {
+    const bot = `${prefix}-attente`;
+    const { run, continuation } = await jusquAuPartage(
+      "activees",
+      "relais",
+      bot,
+    );
+    const texte = await jouer(run, continuation);
+    expect(texte).toStartWith(ENVOIS.relais.refuse);
+    expect(texte).toContain("Waiting for permission");
+    expect(partis("relais", bot)).toEqual([]);
+  });
+
+  test("le relais parti à l'accord du partage : rejoué deux fois, il rend son départ, sans repartir", async () => {
+    const bot = `${prefix}-parti`;
+    const { owner, run, continuation, partage } = await jusquAuPartage(
+      "activees",
+      "relais",
+      bot,
+    );
+    await service.decide(owner, partage.id, "allow_once");
+    await reprendre(owner, partage.id);
+    expect(partis("relais", bot)).toHaveLength(1);
+
+    for (const _ of [1, 2]) {
+      const texte = await jouer(run, continuation);
+      expect(texte).toStartWith(HANDED_OVER);
+      expect(texte).not.toContain("Waiting for permission");
+    }
+    expect(partis("relais", bot)).toHaveLength(1);
+  });
+
+  test("le partage retrouvé est celui qui nomme cet accord, à son empreinte, pour ce même run et ce même appel", async () => {
+    const bot = `${prefix}-falsifie`;
+    const { owner, run, continuation, partage, accord } = await jusquAuPartage(
+      "activees",
+      "relais",
+      bot,
+    );
+    if (!accord) throw new Error("le relais n'a pas été demandé");
+    await service.decide(owner, partage.id, "deny");
+    await reprendre(owner, partage.id);
+    const original = (await store.get(owner, partage.id)).action;
+    const ecrire = (action: ApprovalAction) =>
+      database
+        .update(approvalRequests)
+        .set({ action })
+        .where(eq(approvalRequests.id, partage.id));
+    const retenue = original.actionRetenue;
+    const suite = original.continuation;
+    if (!retenue || !suite) throw new Error("le partage ne retient rien");
+
+    const falsifies: [string, ApprovalAction][] = [
+      [
+        "un autre accord",
+        {
+          ...original,
+          actionRetenue: { ...retenue, approvalId: randomUUID() },
+        },
+      ],
+      [
+        "une autre empreinte",
+        {
+          ...original,
+          actionRetenue: { ...retenue, actionDigest: "0".repeat(64) },
+        },
+      ],
+      ["un autre run", { ...original, runId: randomUUID() }],
+      [
+        "un autre appel",
+        { ...original, continuation: { ...suite, toolCallId: randomUUID() } },
+      ],
+      ["une autre action", { ...original, toolRef: "bot/autre_chose" }],
+    ];
+    for (const [nom, action] of falsifies) {
+      await ecrire(action);
+      const texte = await jouer(run, continuation);
+      // Rien ne part, et le rejeu garde la réponse de l'accord : celle-ci n'est pas son partage.
+      expect([nom, texte.includes("Waiting for permission")]).toEqual([
+        nom,
+        true,
+      ]);
+      await ecrire(original);
+    }
+    // Témoin : remis tel quel, le partage est retrouvé, et son refus se lit.
+    litUnRefus("relais", await jouer(run, continuation));
+    expect(partis("relais", bot)).toEqual([]);
+  });
+});
