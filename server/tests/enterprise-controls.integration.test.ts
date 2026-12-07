@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { AbstractAgent } from "@ag-ui/client";
 import {
-  getCurrentAdapter,
+  getCurrentDBAdapterAsyncLocalStorage,
   runWithTransaction,
 } from "@better-auth/core/context";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
@@ -2498,6 +2498,9 @@ describe("SCIM 2.0 through Better Auth", () => {
     if (!projection) throw new Error("Projection SCIM absente");
     await expect(
       runWithTransaction(adapter, async () => {
+        const scope = (await getCurrentDBAdapterAsyncLocalStorage()).getStore();
+        if (!scope?.isTransactionActive)
+          throw new Error("Transaction SCIM absente");
         await projection.reconcileUser(
           {
             provisioningDomainId: suite,
@@ -2506,7 +2509,7 @@ describe("SCIM 2.0 through Better Auth", () => {
             sources: [],
             grants: [],
           },
-          { database: await getCurrentAdapter(adapter) },
+          { database: scope.adapter },
         );
         throw new Error("Annulation de la transaction de test");
       }),
