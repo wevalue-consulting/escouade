@@ -26,7 +26,10 @@ import {
   users,
   workItems,
 } from "../src/db/schema";
-import { createPrivateShareCheck } from "../src/proactive/private-share";
+import {
+  createPrivateShareCheck,
+  PRIVATE_SHARE_SEND_AGAIN,
+} from "../src/proactive/private-share";
 import { createTeamBots } from "../src/team-bots/team-bots";
 import { createWorkQueue } from "../src/work/queue";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
@@ -648,9 +651,17 @@ describe("group conversations in PostgreSQL", () => {
                 : decision === "denied"
                   ? "deny"
                   : null,
+            // Escouade (#458) : repris, il a rendu la consigne de renvoyer, utilisable une fois.
+            result:
+              decision === "approved"
+                ? { content: PRIVATE_SHARE_SEND_AGAIN }
+                : null,
+            action: {},
           } as never;
         },
         list: async () => [],
+        // Escouade (#458) : l'accord à usage unique, utilisé par l'appel de la réponse retenue.
+        useOnce: async () => "claimed",
         rules: async () => [],
       },
     });
@@ -701,6 +712,62 @@ describe("group conversations in PostgreSQL", () => {
       status: "completed",
       text: "From your notes: the launch slipped.",
     });
+  });
+  /*
+   * Escouade (#458) : l'« Autoriser une fois » de cette réponse a déjà servi (`useOnce` rend « same »,
+   * ce même appel l'a déjà utilisé) : elle n'est pas montrée une seconde fois.
+   */
+  test("Escouade : a held reply whose allow-once was already used is not shown again", async () => {
+    const owner = await person();
+    const teammate = await person();
+    const ada = await bot(owner, "Ada");
+    const grace = await bot(owner, "Grace");
+    let decision: "pending" | "approved" = "pending";
+    const privateShare = createPrivateShareCheck({
+      approvals: {
+        open: async () =>
+          ({
+            id: `${prefix}-share-used`,
+            status: decision,
+            decision: decision === "approved" ? "allow_once" : null,
+            result:
+              decision === "approved"
+                ? { content: PRIVATE_SHARE_SEND_AGAIN }
+                : null,
+            action: {},
+          }) as never,
+        list: async () => [],
+        useOnce: async () => "same",
+        rules: async () => [],
+      },
+    });
+    const { conversations } = service({
+      replies: { [ada]: () => "From your notes: the budget is cut." },
+      privateShare,
+    });
+    const channel = await conversations.create(owner.id, {
+      agentIds: [ada, grace],
+    });
+    const [row] = await database
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, teammate.id));
+    await conversations.addMember(owner.id, channel.id, { email: row?.email });
+    await conversations.send(owner.id, channel.id, {
+      id: `${prefix}-used`,
+      text: "status for everyone?",
+      agentId: ada,
+    });
+    await drain(conversations);
+
+    decision = "approved";
+    await conversations.continueWaiting(`${prefix}-share-used`, async () => {
+      throw new Error("a held reply is shown, not re-run");
+    });
+    const after = await conversations.list(teammate.id, channel.id);
+    expect(after.messages.at(-1)).toMatchObject({ agentId: ada });
+    expect(after.messages.at(-1)?.status).not.toBe("completed");
+    expect(JSON.stringify(after)).not.toContain("budget is cut");
   });
   /*
    * Escouade (#232) : le chemin `shareGate` avec une réponse plus longue que la carte. Avec une autre
@@ -789,8 +856,16 @@ describe("group conversations in PostgreSQL", () => {
             id: `${prefix}-held-relay`,
             status: decision,
             decision: decision === "approved" ? "allow_once" : null,
+            // Escouade (#458) : repris, il a rendu la consigne de renvoyer, utilisable une fois.
+            result:
+              decision === "approved"
+                ? { content: PRIVATE_SHARE_SEND_AGAIN }
+                : null,
+            action: {},
           }) as never,
         list: async () => [],
+        // Escouade (#458) : l'accord à usage unique, utilisé par l'appel de la réponse retenue.
+        useOnce: async () => "claimed",
         rules: async () => [],
       },
     });

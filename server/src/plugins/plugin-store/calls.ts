@@ -810,6 +810,13 @@ export function callMethods(context: StoreContext) {
             ? { gatedNext: true as const, shownArgs: vendorArgs }
             : {}),
         });
+        /*
+         * Escouade (#458) : déjà parti, une fois, sur l'accord du propriétaire. Rien ne repart, et ce
+         * n'est pas un refus : aucune ligne `mcp.call_rejected`, que la colonne lirait « refusé »
+         * pour un contenu parti. Les motifs ci-dessous sont l'affaire de #441.
+         */
+        if (shareVerdict.status === "sent")
+          throw new PluginRefusedError(shareVerdict.message, null);
         if (shareVerdict.status !== "allowed") {
           await recordAuditEvent(auditStore, {
             eventType: "mcp.call_rejected",

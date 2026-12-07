@@ -1461,6 +1461,26 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   le propriétaire a autorisée vaut accord : refusée, ou close sans sa réponse (retirée), elle n'en
   vaut jamais. Le collègue IA lit que le partage a été refusé, et non qu'il attend encore. La ligne
   de refus reste celle écrite avec la décision : le rejeu n'en écrit pas d'autre.
+  Un « Autoriser une fois » fait partir un envoi, une fois (#458). Validations coupées, la carte du
+  partage ne fait rien partir elle-même : sa reprise dit au collègue IA de renvoyer, et ce renvoi,
+  au même contenu, au même public et dans la même conversation, part s'il arrive dans les
+  30 minutes qui suivent l'accord. Cette fenêtre de 30 minutes reste, mais elle ne sert plus
+  qu'une fois : le premier envoi qui l'utilise (le renvoi, ou l'appel autorisé lui-même rejoué) est
+  inscrit sur la demande, sous verrou, et aucun autre ne part sur cet accord. Elle ne s'ouvre
+  qu'après la reprise : avant, l'appel autorisé rejoué attend. Elle se ferme sur un refus plus
+  récent du même contenu dans la même conversation, ou sur une demande du même contenu close sans
+  accord (retirée) ; à la même heure, le refus l'emporte. Un appel identique dont la carte attend
+  encore sa réponse ne part pas sur l'accord d'un autre : c'est sa carte qui décide. Une reprise
+  qui échoue ne laisse aucun accord utilisable. Rejoué après son départ, un envoi ne repart pas :
+  le collègue IA lit qu'il est déjà parti, dans un groupe la réponse n'est pas montrée une seconde
+  fois, et le registre n'écrit aucune ligne de refus, ni `private_share_denied` ni
+  `mcp.call_rejected`, pour un contenu parti. « Pour cette conversation » et « Toujours ici »,
+  réponses de cartes plus anciennes, valent toujours pour plusieurs envois.
+  Ce que la personne voit de plus : une carte pour un second envoi identique dans les 30 minutes,
+  qui partait avant sur le même accord ; validations activées, une carte du partage pour un relais
+  identique répété, qui partait avant sur l'accord du premier ; dans une conversation de groupe,
+  une carte pour chaque réponse identique ; et un envoi autorisé, rejoué avant sa reprise, qui
+  attend sa reprise au lieu de partir.
 - **Le motif d'un refus de relais (#399).** La colonne « Décision » le dit en phrase sous
   « Refusé », dans la langue de l'interface. La ligne `agent.handoff_refused` le garde en code dans
   `reason`, que l'export et l'API rendent tel quel. Les motifs :
