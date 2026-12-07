@@ -633,6 +633,30 @@ export function safetyRequirement(candidate: ApprovalCandidate):
 }
 
 /**
+ * Escouade (#232, point 2, tranché le 7 décembre 2026) : les catégories dont la carte de la porte
+ * des validations ne doit jamais masquer un secret. Un envoi, un partage ou une publication part
+ * chez d'autres ; un identifiant est le secret lui-même. Leur carte montre aussi ses textes en
+ * entier dans Escouade (`WHOLE_TEXT_LIMITS`, approvals/types.ts).
+ */
+const SHOWN_WHOLE_KINDS: ReadonlySet<ActionKind> = new Set([
+  "sending",
+  "sharing",
+  "publishing",
+  "credentials",
+]);
+
+/**
+ * Escouade (#232) : la catégorie d'un envoi que la porte des validations reconnaît
+ * ({@link safetyRequirement}) parmi {@link SHOWN_WHOLE_KINDS}, ou `undefined`.
+ */
+export function recognizedSend(
+  candidate: ApprovalCandidate,
+): ActionKind | undefined {
+  const kind = safetyRequirement(candidate)?.id;
+  return kind && SHOWN_WHOLE_KINDS.has(kind) ? kind : undefined;
+}
+
+/**
  * Whether a keypress in the browser sends what is on the page: Cmd+Enter or Ctrl+Enter, which sends
  * in most mail and chat apps, or Enter in a box for writing a message, a reply or a comment. A
  * `computer_type` with `submit` presses Enter once the text is in, so it counts as Enter. Shift+Enter

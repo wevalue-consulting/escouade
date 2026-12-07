@@ -314,9 +314,18 @@ d'autres personnes**, qui demande à chaque fois par défaut. Si votre administr
 envois et n'a pas désactivé les règles personnelles, elle offre ses quatre choix, et un **Toujours
 ici** sur cette carte vaut pour tous les envois de cet outil, extraits de mémoire compris.
 
+Dans Escouade, cette carte montre le texte de l'envoi en entier, même au-delà de 2 000 caractères.
+Depuis Slack ou Teams, elle garde sa limite : un envoi qu'elle n'y montrerait pas en entier se
+décide dans Escouade. Un envoi dont la carte devrait masquer ce qui ressemble à un mot de passe, une
+clé ou un jeton (`password=…`, `token: …`, `Bearer …`, ou un champ nommé ainsi) est refusé d'avance,
+sans carte, quelles que soient vos règles : **Autoriser une fois** l'aurait envoyé en clair sans que
+vous l'ayez lu. Il en va de même pour un changement de mot de passe ou d'identifiant. Rien n'est
+envoyé ; le collègue IA vous dit pourquoi, et vous pouvez le faire vous-même.
+
 Une seule exception à la carte du partage : une règle **Agir sans demander** déjà enregistrée pour
 ce partage et ce destinataire, par exemple un ancien clic sur **Toujours ici**, le laisse passer
-sans demander, si aucune règle plus stricte ne vise ce partage. Une règle de votre équipe ou une
+sans demander, si aucune règle plus stricte ne vise ce partage et s'il ne contient aucun secret
+(voir plus bas). Une règle de votre équipe ou une
 autre de vos règles qui demande, qui vous laisse la main ou qui n'agit que si c'est déjà autorisé
 l'emporte, même écrite pour tous les partages (`*`). Pour être de nouveau consulté, retirez-la sur
 la page de ce collègue IA, dans **Règles de validation**, ou passez-la à **Demander avant d'agir**.
@@ -329,11 +338,14 @@ caractères, ou qui contient ce qui ressemble à un mot de passe, une clé ou un
 `Bearer …`), qu'elle masquerait. Il en va de même pour un partage par une application connectée,
 dans une tâche ou non : sa carte montre chaque élément de l'envoi, pas seulement le texte partagé
 (la page visée, une description, un titre…), et si l'un d'eux y serait coupé ou masqué, le partage
-est refusé d'avance de la même façon. Rien n'est partagé. Le collègue IA vous dit pourquoi : vous pouvez lui demander une
-version plus courte et sans secret, ou partager le texte vous-même. Le refus reste inscrit au
-registre, avec sa raison, mais jamais le texte. Certains partages longs, ou qui contiennent un
-secret, ne sont donc plus possibles par cette voie ; une règle **Agir sans demander** (voir plus haut)
-les laisse encore passer, puisqu'elle ne vous montre rien.
+est refusé d'avance de la même façon. La carte coupe aussi ce qui est imbriqué sur plus de quatre
+niveaux (une mise en forme riche, par exemple) : un tel envoi est refusé, et le collègue IA sait
+qu'il doit l'aplatir. Rien n'est partagé. Le collègue IA vous dit pourquoi : vous pouvez lui
+demander une version plus courte et sans secret, ou partager le texte vous-même. Le refus reste
+inscrit au registre, avec sa raison, mais jamais le texte, ni un secret glissé dans le nom d'un
+destinataire. Certains partages longs ne sont donc plus possibles par cette voie ; une règle **Agir
+sans demander** (voir plus haut) les laisse encore passer, puisqu'elle ne vous montre rien. Un
+partage qui contient un secret, lui, est refusé même sous une telle règle.
 
 Une réponse longue dans une conversation de groupe est le cas le plus courant : dès qu'une autre
 personne est dans le groupe, chaque réponse d'un collègue IA passe par cette carte, et une réponse de

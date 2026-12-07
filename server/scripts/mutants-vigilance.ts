@@ -11,7 +11,9 @@
  * règle « Vous laisser la main » qui passe avant ce « Demander » (#177, mutants 57 et suivants), et
  * le refus d'une réponse longue dans une conversation de groupe, qui invite à la découper, et d'un
  * envoi dont un argument hors du texte serait coupé ou masqué sur la carte (#232, mutants 65 et
- * suivants).
+ * suivants) ; enfin, la carte d'un envoi reconnu par la porte des validations, qui ne masque jamais
+ * un secret et montre ses textes en entier dans Escouade, et un secret refusé avant toute règle
+ * (#232, point 2, mutants 71 et suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -43,6 +45,7 @@ const SLACK_SUITE = "server/tests/delivery-routes.test.ts";
 const SHARE_SUITE = "server/tests/partage-prive-ferme.integration.test.ts";
 const SHARE_UNIT_SUITE = "server/tests/proactive.test.ts";
 const TASK_APPS_SUITE = "server/tests/tasks-connected-apps.integration.test.ts";
+const SEND_CARD_SUITE = "server/tests/carte-envoi-secret.test.ts";
 const GROUP_SUITE = "server/tests/group-conversations.integration.test.ts";
 const CLOSED_KINDS_SUITE = "server/tests/defauts-fermes.test.ts";
 const POLICY_UNIT_SUITE = "server/tests/approvals-policy.test.ts";
@@ -68,6 +71,8 @@ const SERVICE = "server/src/approvals/service.ts";
 const STANDING = "shared/standing-rule.ts";
 const INDEX = "server/src/index.ts";
 const SHARE = "server/src/proactive/private-share.ts";
+const CALLS = "server/src/plugins/plugin-store/calls.ts";
+const TYPES = "server/src/approvals/types.ts";
 
 type MutantDeVigilance = Mutant & {
   group: "variable" | "lecture" | "carte" | "refus" | "défaut";
@@ -425,7 +430,7 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "un partage privé qui contient un secret ouvre sa carte au lieu d'être refusé avant elle",
     group: "refus",
     file: SHARE,
-    from: '  if (approvalPreview(content) !== content) return "masked";\n',
+    from: '  if (hidesSecret(content)) return "masked";\n',
     to: "",
     suites: [SHARE_UNIT_SUITE, SHARE_SUITE],
   },
@@ -506,8 +511,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le registre garde le texte d'un partage privé refusé avant la carte",
     group: "refus",
     file: SHARE,
-    from: "          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[refusedFor],\n",
-    to: "          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[refusedFor] + input.content,\n",
+    from: "          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[why],\n",
+    to: "          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[why] + input.content,\n",
     suites: [SHARE_UNIT_SUITE, SHARE_SUITE],
   },
   // Revue de la PR 227 : l'ordre du refus face à la carte d'une tâche et à une règle « Agir sans demander ».
@@ -640,8 +645,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "un argument hors du texte, masqué sur la carte, est consigné comme un secret dans le texte",
     group: "refus",
     file: SHARE,
-    from: '        ? "arguments"\n',
-    to: '        ? "masked"\n',
+    from: '!shownWhole(input.shownArgs)\n        ? "arguments"\n',
+    to: '!shownWhole(input.shownArgs)\n        ? "masked"\n',
     suites: [SHARE_UNIT_SUITE, TASK_APPS_SUITE],
   },
   {
@@ -651,6 +656,103 @@ const MUTANTS: MutantDeVigilance[] = [
     from: "            ? { gatedNext: true as const, shownArgs: vendorArgs }\n",
     to: "            ? { gatedNext: true as const }\n",
     suites: [TASK_APPS_SUITE],
+  },
+  // La carte d'un envoi reconnu (#232, point 2, tranché le 7 décembre 2026).
+  {
+    name: "un envoi reconnu dont la carte masquerait un secret l'ouvre quand même",
+    group: "refus",
+    file: CALLS,
+    from: "        hidesSecret(vendorArgs)\n",
+    to: "        false\n",
+    suites: [TASK_APPS_SUITE],
+  },
+  {
+    name: "le refus d'un envoi reconnu qui cache un secret est consigné comme un autre refus",
+    group: "refus",
+    file: CALLS,
+    from: '            refusal: "secret_hidden_on_card",\n',
+    to: '            refusal: "not_shown_whole",\n',
+    suites: [TASK_APPS_SUITE],
+  },
+  {
+    name: "la carte d'un envoi reconnu coupe de nouveau un texte long",
+    group: "refus",
+    file: SERVICE,
+    from: "        recognizedSend(action) ? WHOLE_TEXT_LIMITS : CARD_LIMITS,\n",
+    to: "        CARD_LIMITS,\n",
+    suites: [TASK_APPS_SUITE],
+  },
+  {
+    name: "toute carte montre ses textes en entier, pas seulement celle d'un envoi reconnu",
+    group: "refus",
+    file: TYPES,
+    from: "export const CARD_LIMITS: ApprovalPreviewLimits = {\n  cutText: true,\n",
+    to: "export const CARD_LIMITS: ApprovalPreviewLimits = {\n  cutText: false,\n",
+    suites: [SEND_CARD_SUITE],
+  },
+  {
+    name: "un secret au-delà de la coupe n'est plus vu",
+    group: "refus",
+    file: TYPES,
+    from: "const MASK_ONLY: ApprovalPreviewLimits = { cutText: false, bounded: false };\n",
+    to: "const MASK_ONLY: ApprovalPreviewLimits = { cutText: true, bounded: false };\n",
+    suites: [SEND_CARD_SUITE, SHARE_UNIT_SUITE],
+  },
+  {
+    name: "un texte long ou très imbriqué passe pour un secret caché",
+    group: "refus",
+    file: TYPES,
+    from: "const MASK_ONLY: ApprovalPreviewLimits = { cutText: false, bounded: false };\n",
+    to: "const MASK_ONLY: ApprovalPreviewLimits = { cutText: false, bounded: true };\n",
+    suites: [SEND_CARD_SUITE, SHARE_UNIT_SUITE],
+  },
+  {
+    name: "un identifiant n'est plus parmi les catégories dont la carte ne masque jamais",
+    group: "refus",
+    file: POLICY,
+    from: '  "publishing",\n  "credentials",\n]);\n',
+    to: '  "publishing",\n]);\n',
+    suites: [SEND_CARD_SUITE],
+  },
+  {
+    name: "une règle « Agir sans demander » laisse de nouveau passer un secret",
+    group: "refus",
+    file: SHARE,
+    from: "    if (hidden)\n",
+    to: "    if (false)\n",
+    suites: [SHARE_UNIT_SUITE],
+  },
+  {
+    name: "sous une règle « Agir sans demander », un secret dans un autre argument d'une tâche passe",
+    group: "refus",
+    file: SHARE,
+    from: "        : input.gatedNext && input.shownArgs && hidesSecret(input.shownArgs)\n",
+    to: "        : false\n",
+    suites: [SHARE_UNIT_SUITE],
+  },
+  {
+    name: "un secret dans un destinataire reste dans la portée du registre",
+    group: "refus",
+    file: SHARE,
+    from: "        scope: maskSecretsInText(scope),\n",
+    to: "        scope,\n",
+    suites: [SHARE_UNIT_SUITE],
+  },
+  {
+    name: "un secret dans un destinataire reste dans la cible du registre",
+    group: "refus",
+    file: SHARE,
+    from: "          id: maskSecretsInText(input.audience.id),\n",
+    to: "          id: input.audience.id,\n",
+    suites: [SHARE_UNIT_SUITE],
+  },
+  {
+    name: "le refus d'un argument trop imbriqué ne le dit plus au collègue IA",
+    group: "refus",
+    file: SHARE,
+    from: " anything nested more than 4 levels deep,",
+    to: "",
+    suites: [SHARE_UNIT_SUITE],
   },
 ];
 

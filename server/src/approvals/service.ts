@@ -26,6 +26,7 @@ import {
   decideAction,
   effectiveHostCommandPolicy,
   type ReviewModel,
+  recognizedSend,
   ruleMatches,
 } from "./policy";
 import type { ApprovalQuestions } from "./questions";
@@ -50,9 +51,11 @@ import {
   type ApprovalTeamSettings,
   approvalAction,
   approvalPreview,
+  CARD_LIMITS,
   currentApprovalContext,
   type HostCommandPolicy,
   parseApprovalContinuation,
+  WHOLE_TEXT_LIMITS,
   withApprovalContext,
 } from "./types";
 
@@ -1002,7 +1005,18 @@ function publicApproval(request: ApprovalRecord) {
        * validé : sa clé est à part, sa carte reste sous l'appel du relais.
        */
       toolCallId: action.continuation?.toolCallId ?? action.toolCallId,
-      args: approvalPreview(action.args),
+      /*
+       * Escouade (#232, point 2) : la carte d'un envoi reconnu (envoyer, partager, publier, un
+       * identifiant) montre ses textes en entier dans Escouade, sans la coupe à 2 000 caractères.
+       * Un secret qu'elle masquerait n'y arrive jamais : l'appel est refusé avant elle
+       * (`recognizedSend` dans plugins/plugin-store/calls.ts). Slack et Teams gardent leur limite
+       * (`shownWholeInChat`, delivery/opentag.ts).
+       */
+      args: approvalPreview(
+        action.args,
+        0,
+        recognizedSend(action) ? WHOLE_TEXT_LIMITS : CARD_LIMITS,
+      ),
       target: approvalPreview(action.target),
       // The account the card names: "send email from dana@work.example on Gmail".
       ...(action.account ? { account: action.account } : {}),

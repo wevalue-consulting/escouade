@@ -7,13 +7,17 @@ import {
   luEnConsultation,
   refusHorsConsultation,
 } from "../../agents/consultation";
-import { notShownWholeRefusal } from "../../approvals/always-ask";
-import { safetyRequirement } from "../../approvals/policy";
+import {
+  notShownWholeRefusal,
+  SECRET_HIDDEN_ON_CARD,
+} from "../../approvals/always-ask";
+import { recognizedSend, safetyRequirement } from "../../approvals/policy";
 import {
   ApprovalAlreadyAnsweredError,
   ApprovalNeedsConversationError,
   ApprovalRefusedError,
   currentApprovalContext,
+  hidesSecret,
 } from "../../approvals/types";
 import { type AuditInitiator, recordAuditEvent } from "../../audit";
 import { evaluateActionPolicy } from "../../computer/policy";
@@ -780,6 +784,39 @@ export function callMethods(context: StoreContext) {
       if (shownRead) {
         vendorArgs = shownRead.args;
         await refuseNotShown(vendorArgs);
+      }
+
+      /*
+       * Escouade (#232, point 2, tranché le 7 décembre 2026) : un envoi que la porte des
+       * validations reconnaît (envoyer, partager, publier, un identifiant) ne s'ouvre jamais sur une
+       * carte qui masquerait un secret : « Autoriser une fois » l'enverrait en clair. Refusé ici,
+       * avant elle, quelle que soit la règle qui s'appliquerait, comme `notShownWholeRefusal` plus
+       * haut. Un texte long n'est pas refusé : la carte le montre en entier dans Escouade.
+       */
+      if (
+        options.approvalGate &&
+        recognizedSend({
+          actorId: input.actorId,
+          botId: input.botId,
+          toolRef: input.ref,
+          effect,
+          scope: serverId,
+          args: vendorArgs,
+        }) &&
+        hidesSecret(vendorArgs)
+      ) {
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.call_rejected",
+          targetType: "mcp_tool",
+          targetId: input.ref,
+          ...(input.initiator ? { initiator: input.initiator } : {}),
+          payload: {
+            ...decided,
+            decision: { ...decided.decision, carriedOut: false },
+            refusal: "secret_hidden_on_card",
+          },
+        });
+        throw new PluginRefusedError(SECRET_HIDDEN_ON_CARD, null);
       }
 
       /*

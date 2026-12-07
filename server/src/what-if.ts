@@ -634,6 +634,12 @@ const REFUSALS: Record<
     summary:
       "It would have shared private information too long for its approval card, or holding a password, a key or a token.",
   },
+  // Escouade (#232) : un envoi reconnu dont la carte aurait masqué un secret, refusé avant elle.
+  secret_hidden_on_card: {
+    layer: null,
+    summary:
+      "What it would have sent held a password, a key or a token that its approval card would have hidden.",
+  },
   shared_audience: {
     layer: null,
     summary: "More people can reach this Bot than the shared account allows.",

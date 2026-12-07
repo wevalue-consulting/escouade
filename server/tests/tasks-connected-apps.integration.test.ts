@@ -1213,4 +1213,88 @@ describe("a task works with the apps the person connected", () => {
     ]);
     expect(JSON.stringify([...rows, ...rejected])).not.toContain("zz232secret");
   });
+
+  /*
+   * Escouade (#232, point 2, tranché le 7 décembre 2026) : un envoi que la porte des validations
+   * reconnaît (ici un commentaire Notion) ne s'ouvre jamais sur une carte qui masquerait un secret.
+   * Il est refusé avant elle : rien n'est envoyé, aucune carte ne s'ouvre, le registre garde la
+   * raison et jamais le secret. Avant, `password=…` ouvrait la carte de la porte, qui le masquait, et
+   * « Autoriser une fois » l'envoyait en clair.
+   */
+  test("Escouade : in a task, a recognised send whose card would hide a secret is refused before any card", async () => {
+    const { owner, botId, item } = await seed("Reply to Sam with the access");
+    script = (request) => {
+      const answered = answeredSinceAsk(request);
+      if (answered > 1) return { content: "I could not post it." };
+      return {
+        toolCalls: [
+          {
+            name: modelName(NOTION, COMMENT),
+            arguments: JSON.stringify({
+              page_id: "r-1",
+              text:
+                answered === 0
+                  ? "Access: password=zz232hunter"
+                  : "The key is token: zz232jeton",
+            }),
+          },
+        ],
+      };
+    };
+    const task = await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).not.toBe(
+      "needs_input",
+    );
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, COMMENT)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual([
+      "secret_hidden_on_card",
+      "secret_hidden_on_card",
+    ]);
+    const written = JSON.stringify(rejected);
+    expect(written).not.toContain("zz232hunter");
+    expect(written).not.toContain("zz232jeton");
+  });
+
+  /*
+   * Escouade (#232, point 2) : un texte long n'est pas refusé. La carte d'un envoi reconnu le montre
+   * en entier dans Escouade, sans la coupe à 2 000 caractères.
+   */
+  test("Escouade : in a task, a long recognised send opens the task's card, which shows all of it", async () => {
+    const { owner, item } = await seed("Reply to Sam with the minutes");
+    const long = `Minutes. ${"Les effectifs passent de 40 à 32. ".repeat(90)}Fin 232.`;
+    expect(long.length).toBeGreaterThan(2000);
+    script = (request) =>
+      answeredSinceAsk(request) === 0
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, COMMENT),
+                arguments: JSON.stringify({ page_id: "r-1", text: long }),
+              },
+            ],
+          }
+        : { content: "Posted." };
+    const task = await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).toBe("needs_input");
+    const inbox = await approvalService.inbox(owner.id);
+    const card = inbox.requests.find(
+      (request) => request.action.toolRef === ref(NOTION, COMMENT),
+    );
+    expect(card?.action.args).toEqual({ page_id: "r-1", text: long });
+  });
 });
