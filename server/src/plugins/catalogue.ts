@@ -286,13 +286,14 @@ export type CatalogueEntry = {
    */
   shownWholeWhen?: Readonly<Record<string, string>>;
   /**
-   * L'appel part toujours sur le compte de la personne qui demande, jamais sur celui d'une autre.
+   * Le connecteur ne passe que par le compte de chaque personne : aucun serveur ne s'ajoute par
+   * adresse sur son hôte (`askerAccountOnlyEntryAt`), où il partirait avec un jeton saisi pour tout
+   * le monde.
    *
-   * Sans ce drapeau, un Bot d'équipe publié à qui un administrateur a donné un connecteur personnel
-   * passe par le compte de son propriétaire quand un collègue lui parle (`credentialActorFor` dans
-   * `team-bots/team-bots.ts`). Pour une boîte aux lettres ou un espace Notion, ce serait lire le
-   * compte d'une personne au profit d'une autre : le Bot d'équipe prend alors le compte de celle qui
-   * demande, avec son accord, et `callTool` refuse tout appel qui nommerait le compte d'un autre.
+   * Le drapeau a d'abord dit aussi qu'un Bot d'équipe publié ne prenait pas, pour ce connecteur, le
+   * compte de son propriétaire. Depuis #601 (spec 17, question 8), aucun connecteur ne le fait :
+   * `credentialActorFor` (`team-bots/team-bots.ts`) rend toujours la personne qui demande, et
+   * `callTool` refuse tout appel qui nommerait le compte d'un autre, drapeau ou pas.
    */
   askerAccountOnly?: true;
   /**
@@ -808,6 +809,13 @@ export const CATALOGUE: readonly CatalogueEntry[] = Object.freeze([
      * into something the policy engine has never heard of.
      */
     writeTools: Object.freeze(["create_file", "copy_file"]),
+    /*
+     * Escouade (#601) : le Drive de la personne qui demande, jamais celui d'un autre. Ce que l'amont
+     * laissait faire à un collègue IA d'équipe publié, qui lisait le Drive de son propriétaire pour
+     * toute personne qui lui parlait. Le drapeau ferme aussi l'ajout par adresse sur
+     * `www.googleapis.com`.
+     */
+    askerAccountOnly: true,
     /*
      * Every tool the REST adapter offers (`TOOLS` in google-drive-rest.ts), each of which only reads.
      * Named so a read is a reviewed one, which is what a task started from a check-in runs without
@@ -1776,10 +1784,10 @@ export function parseMcpAllowedHosts(value: string | undefined): Set<string> {
 /**
  * Escouade : le connecteur réservé au compte de chaque personne dont c'est l'hôte, ou null.
  *
- * Microsoft 365 et Notion ne passent que par le compte de la personne qui demande
- * (`askerAccountOnly`). Un serveur ajouté par URL sur leur hôte partirait avec le jeton que
+ * Microsoft 365, Notion et Google Drive (#601) ne passent que par le compte de la personne qui
+ * demande (`askerAccountOnly`). Un serveur ajouté par URL sur leur hôte partirait avec le jeton que
  * l'administrateur a saisi, le même pour tout le monde : une intégration partagée, ou des droits
- * d'application sur toutes les boîtes. C'est exactement ce que ces deux connecteurs excluent.
+ * d'application sur toutes les boîtes. C'est exactement ce que ces connecteurs excluent.
  */
 function askerAccountOnlyEntryAt(
   host: string,
@@ -1872,8 +1880,9 @@ export function customUrlRefusal(
   // function refuses walks straight through it.
   const host = url.hostname.toLowerCase().replace(/\.+$/, "");
 
-  // Escouade : ni Microsoft Graph, ni Notion, ni le Docs de la configuration La Suite par une adresse
-  // saisie, même listée dans `MCP_ALLOWED_HOSTS` (voir `askerAccountOnlyEntryAt`).
+  // Escouade : ni Microsoft Graph, ni Notion, ni Google Drive (#601), ni le Docs de la configuration
+  // La Suite par une adresse saisie, même listée dans `MCP_ALLOWED_HOSTS` (voir
+  // `askerAccountOnlyEntryAt`).
   const personal = askerAccountOnlyEntryAt(host, environment);
   if (personal) {
     return `That address is ${personal.title}'s, which only works with each person's own account. Add ${personal.title} from the apps list instead.`;

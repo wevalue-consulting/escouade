@@ -2,10 +2,11 @@
 // Copyright (c) 2026 WeValue Consulting
 /**
  * Mutants des règles de Microsoft 365 et de Notion : l'invitation est soumise à la personne à chaque
- * fois ; un appel ne part jamais sur le compte d'une autre personne ; aucun envoi de courriel, des
- * fichiers en lecture seule, un annuaire Entra nommé ; la sortie réseau : le jeton ne part que vers
- * Graph ou Notion, à l'hôte du catalogue, et le téléchargement SharePoint ne suit aucun autre hôte ;
- * et un consentement ne se termine que dans le navigateur qui l'a commencé.
+ * fois ; un appel ne part jamais sur le compte d'une autre personne (depuis #601, pour toute
+ * application : Google Drive, un serveur ajouté par adresse, une application par courtier) ; aucun
+ * envoi de courriel, des fichiers en lecture seule, un annuaire Entra nommé ; la sortie réseau : le
+ * jeton ne part que vers Graph ou Notion, à l'hôte du catalogue, et le téléchargement SharePoint ne
+ * suit aucun autre hôte ; et un consentement ne se termine que dans le navigateur qui l'a commencé.
  *
  *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-invitation.ts
  *
@@ -13,8 +14,8 @@
  * lance la suite qui doit la tenir, puis remet le fichier tel qu'il était. Un mutant est tué quand la
  * suite échoue. Le script sort en erreur si une suite échoue sans mutant, ou si un mutant survit : une
  * règle qu'on peut casser sans qu'un test rougisse n'est pas tenue par ses tests. Sans
- * `TEST_DATABASE_URL`, les mutants du compte d'autrui, que seule la suite d'intégration voit, sont
- * annoncés non mesurés et le script sort en erreur.
+ * `TEST_DATABASE_URL`, les mutants du compte d'autrui, que seules les suites d'intégration voient,
+ * sont annoncés non mesurés et le script sort en erreur.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -55,6 +56,20 @@ const CALLBACK = "src/plugins/route-groups/oauth-callback.ts";
 const OAUTH = "src/plugins/oauth.ts";
 const CALLBACK_SUITE = "tests/plugin-oauth-callback.test.ts";
 const STATE_SUITE = "tests/plugin-oauth.test.ts";
+// Escouade (#601) : jamais le compte d'un autre, pour toute application.
+const TOOLS = "src/plugins/tools.ts";
+const TEAM_BOTS_SUITE = "tests/team-bots.integration.test.ts";
+const ROUTES_SUITE = "tests/app-access-routes.integration.test.ts";
+const SHARED_SUITE = "tests/shared-brokered-store.integration.test.ts";
+const DEUX_COMPTES = "tests/cloisonnement-deux-services.integration.test.ts";
+/** Les suites qui demandent Postgres : sans `TEST_DATABASE_URL`, leurs mutants ne sont pas mesurés. */
+const AVEC_BASE = new Set([
+  INTEGRATION,
+  TEAM_BOTS_SUITE,
+  ROUTES_SUITE,
+  SHARED_SUITE,
+  DEUX_COMPTES,
+]);
 
 const MUTANTS: Mutant[] = [
   {
@@ -138,35 +153,70 @@ const MUTANTS: Mutant[] = [
     suite: INTEGRATION,
   },
   {
-    name: "le Bot d'équipe reprend le compte de son propriétaire",
+    name: "callTool ne refuse plus le compte d'un autre que pour un connecteur réservé (#601)",
+    file: CALLS,
+    from: `      if (
+        input.credentialActorId !== undefined &&
+        input.credentialActorId !== input.actorId
+      ) {`,
+    to: `      if (
+        entry?.askerAccountOnly &&
+        input.credentialActorId !== undefined &&
+        input.credentialActorId !== input.actorId
+      ) {`,
+    suite: SHARED_SUITE,
+  },
+  {
+    name: "le Bot d'équipe reprend le compte de son propriétaire (#601)",
     file: TEAM_BOTS,
-    from: `          !catalogueEntry(serverId)?.askerAccountOnly &&
+    from: `        const serverId = ref.split("/")[0] ?? "";
+        if (!(await connectedServers(actorId)).has(serverId)) return actorId;`,
+    to: `        const serverId = ref.split("/")[0] ?? "";
+        if ((await connectedServers(owner)).has(serverId)) return owner;
+        if (!(await connectedServers(actorId)).has(serverId)) return actorId;`,
+    suite: TEAM_BOTS_SUITE,
+  },
+  {
+    name: "le Bot d'équipe reprend le compte de son propriétaire, hors connecteur réservé (#601)",
+    file: TEAM_BOTS,
+    from: `        const serverId = ref.split("/")[0] ?? "";
+        if (!(await connectedServers(actorId)).has(serverId)) return actorId;`,
+    to: `        const serverId = ref.split("/")[0] ?? "";
+        if (
+          !(await import("../plugins/catalogue")).catalogueEntry(serverId)?.askerAccountOnly &&
           (await connectedServers(owner)).has(serverId)
         )
-          return owner;`,
-    to: `          (await connectedServers(owner)).has(serverId)
-        )
-          return owner;`,
-    suite: INTEGRATION,
+          return owner;
+        if (!(await connectedServers(actorId)).has(serverId)) return actorId;`,
+    suite: TEAM_BOTS_SUITE,
   },
   {
     name: "un point de suivi du Bot d'équipe ne voit plus le compte de la personne",
     file: TEAM_BOTS,
-    from: `          !catalogueEntry(serverId)?.askerAccountOnly &&
-          (await connectedServers(owner)).has(serverId)
-        )
-          return false;`,
-    to: `          (await connectedServers(owner)).has(serverId)
-        )
-          return false;`,
-    suite: INTEGRATION,
+    from: `        const serverId = ref.split("/")[0] ?? "";
+        const [consent] = await database`,
+    to: `        const serverId = ref.split("/")[0] ?? "";
+        if ((await connectedServers(owner)).has(serverId)) return false;
+        const [consent] = await database`,
+    suite: TEAM_BOTS_SUITE,
   },
   {
-    name: "la fiche du connecteur annonce le compte du propriétaire",
+    name: "la fiche du connecteur annonce le compte du propriétaire (#601)",
     file: APP_ACCESS,
-    from: " && !app.entry?.askerAccountOnly",
-    to: "",
-    suite: INTEGRATION,
+    from: "        const personal = personalIn(connections, app);",
+    to: `        const personal =
+          (owner
+            ? personalIn(await connectionFacts(apps, owner), app)
+            : undefined) ?? personalIn(connections, app);`,
+    suite: ROUTES_SUITE,
+  },
+  {
+    name: "les outils du tour redemandent le compte à leur construction (#601)",
+    file: TOOLS,
+    from: `  let choices: Awaited<ReturnType<PluginStore["accountChoicesForServers"]>>;`,
+    to: `  for (const tool of granted.tools) await credentialActorFor?.(tool.ref);
+  let choices: Awaited<ReturnType<PluginStore["accountChoicesForServers"]>>;`,
+    suite: DEUX_COMPTES,
   },
   {
     name: "Microsoft 365 n'est plus réservé au compte de la personne",
@@ -174,7 +224,9 @@ const MUTANTS: Mutant[] = [
     from: `shownWholeWhen: Object.freeze({ create_event: "attendees" }),
     askerAccountOnly: true,`,
     to: 'shownWholeWhen: Object.freeze({ create_event: "attendees" }),',
-    suite: INTEGRATION,
+    // Escouade (#601) : le drapeau ne décide plus du compte d'un appel, qui n'est jamais celui d'un
+    // autre pour aucune application. Il tient l'hôte de Graph fermé à l'ajout par adresse.
+    suite: DIRECTORY,
   },
   {
     name: "Notion n'est plus réservé au compte de la personne",
@@ -182,6 +234,16 @@ const MUTANTS: Mutant[] = [
     from: `    // Escouade : l'espace Notion de la personne qui demande, jamais celui d'un autre.
     askerAccountOnly: true,`,
     to: "",
+    suite: DIRECTORY,
+  },
+  {
+    name: "Google Drive n'est plus réservé au compte de la personne (#601)",
+    file: CATALOGUE,
+    from: `     * \`www.googleapis.com\`.
+     */
+    askerAccountOnly: true,`,
+    to: `     * \`www.googleapis.com\`.
+     */`,
     suite: DIRECTORY,
   },
   // Les exigences : aucun envoi, fichiers en lecture seule, annuaire nommé.
@@ -342,7 +404,7 @@ verifierLesTextes(
 
 const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
 const measured = MUTANTS.filter(
-  (mutant) => database || (mutant.suite ?? SUITE) !== INTEGRATION,
+  (mutant) => database || !AVEC_BASE.has(mutant.suite ?? SUITE),
 );
 for (const suite of new Set(measured.map((mutant) => mutant.suite ?? SUITE))) {
   if ((await runSuite(suite)).verdict !== "survit") {

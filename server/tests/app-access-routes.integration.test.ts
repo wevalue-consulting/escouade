@@ -1820,22 +1820,104 @@ describe("a teammate on somebody else's Team Bot", () => {
       )
     ).app;
 
-  test("the owner's connection is the one their calls use", async () => {
+  /*
+   * Escouade (#601) : jamais le compte d'un autre. Upstream, the owner's connection decided the
+   * card here, because the calls went out on it: `ready` on the owner's account, or a reconnection
+   * only the owner could make.
+   */
+  test("the owner's connection is not the one the teammate's calls use: they connect their own", async () => {
     await connect(maker);
     expect(await asTeammate()).toMatchObject({
-      state: "ready",
-      accountHolder: "owner",
+      state: "not_connected",
+      accountHolder: "you",
       asksFirst: false,
     });
   });
 
-  test("the owner's refused connection is theirs to reconnect, not the teammate's", async () => {
+  test("the owner's refused connection is not the teammate's card: theirs is ready, asked first", async () => {
     await connect(maker, { verified: false, probeAction: "GMAIL_LIST" });
     await connect(other);
     expect(await asTeammate()).toMatchObject({
-      state: "reconnect",
-      accountHolder: "owner",
+      state: "ready",
+      accountHolder: "you",
+      asksFirst: true,
       requestKind: null,
+    });
+  });
+
+  /*
+   * L'essai à deux comptes de #601, sur la carte : B parle au collègue IA d'équipe publié par A, qui
+   * a connecté son Google Drive. B est invitée à connecter le sien, puis le collègue IA lui demande
+   * son accord. Le compte de A n'y est jamais.
+   */
+  test("Google Drive : the owner connected theirs, and the teammate is offered Connect for their own", async () => {
+    const [client] = await database
+      .insert(credentials)
+      .values({
+        kind: "mcp_oauth_client",
+        provider: `google-drive-${suite}`,
+        keyId: "oauth-client",
+        metadata: {},
+        encryptedValue: "sealed",
+      })
+      .returning({ id: credentials.id });
+    await database.insert(mcpServers).values({
+      id: "google-drive",
+      title: "Google Drive",
+      vendor: "Google",
+      url: "https://www.googleapis.com/drive/v3",
+      provenance: "first-party",
+      credentialId: client?.id ?? null,
+    });
+    // An administrator's grant: the one that upstream put the call on the owner's account.
+    await database
+      .insert(pluginGrants)
+      .values({ kind: "mcp", ref: "google-drive/search_files", agentId: bot });
+    const connectDrive = async (userId: string) => {
+      const [credential] = await database
+        .insert(credentials)
+        .values({
+          kind: "mcp_user_token",
+          provider: `google-drive-${suite}`,
+          keyId: userId,
+          metadata: {},
+          encryptedValue: "sealed",
+        })
+        .returning({ id: credentials.id });
+      if (!credential) throw new Error("credential not stored");
+      await database.insert(mcpUserCredentials).values({
+        serverId: "google-drive",
+        userId,
+        credentialId: credential.id,
+        scope: "drive.readonly",
+      });
+    };
+    const driveAs = async (userId: string) =>
+      (
+        await json<{ app: AppAccess }>(
+          await appAs(userId).request(
+            `/api/plugins/for/${bot}/apps/google-drive`,
+          ),
+        )
+      ).app;
+
+    await connectDrive(maker);
+    expect(await driveAs(maker)).toMatchObject({
+      state: "ready",
+      accountHolder: "you",
+      asksFirst: false,
+    });
+    expect(await driveAs(other)).toMatchObject({
+      key: "google-drive",
+      state: "not_connected",
+      accountHolder: "you",
+      connect: "oauth",
+    });
+    await connectDrive(other);
+    expect(await driveAs(other)).toMatchObject({
+      state: "ready",
+      accountHolder: "you",
+      asksFirst: true,
     });
   });
 

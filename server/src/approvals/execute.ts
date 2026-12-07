@@ -47,9 +47,9 @@ export type ApprovedActionDependencies = {
     threadId?: string;
   }): Promise<{ text: string; isError: boolean }>;
   /**
-   * Whose connected account a call goes out on: the live call path's rule (a Team Bot reaches its
-   * owner's account, a teammate's own only with consent), applied again here so an approved call
-   * does not go out on the approver's own account instead.
+   * Whose connected account a call goes out on: the live call path's rule (the asker's own, through
+   * somebody else's Team Bot only with their consent, never the owner's since #601), applied again
+   * here so an approved call does not go out on the approver's own account instead.
    */
   credentialActorFor(
     actorId: string,

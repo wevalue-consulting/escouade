@@ -1915,7 +1915,8 @@ const loadToolsForActor =
       botId,
       actorId,
       initiator,
-      // A Team Bot reaches its owner's accounts, and a teammate's own only with their consent.
+      // Le compte de la personne qui demande, jamais celui du propriétaire (#601) ; sur le collègue IA
+      // d'équipe d'un autre, avec son accord.
       credentialActorFor: teamBots.credentialActorFor(actorId, botId),
     })),
   ];

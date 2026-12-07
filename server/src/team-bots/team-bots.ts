@@ -9,11 +9,14 @@
  * PRIVATE CHATS. A teammate's conversation is an ordinary channel of their own, and channels are
  * membership-scoped, so the owner cannot read it and it cannot read theirs. Nothing here changes that.
  *
- * WHOSE ACCOUNTS. A Team Bot reaches a connected app as its OWNER when the owner has connected it,
- * the same for everyone — for an app an ADMINISTRATOR gave it. An app the owner gave it themselves
- * (`plugin_grants.granted_as = owner`) always runs on the asking teammate's own account. A teammate's OWN account on a server the owner has not connected is used
- * only with their consent: Allow once, Always allow for this Bot, or Skip. Everything else about the
- * call (grant, policy, approvals, audit) is still decided as the teammate who is asking.
+ * WHOSE ACCOUNTS. Escouade (#601) : jamais le compte d'un autre. A Team Bot reaches a connected app on
+ * the account of the person asking, never on its owner's — whoever gave it the app, administrator or
+ * owner, and whatever the app: a catalogue entry, a server added by address, a brokered app. A
+ * teammate's own account is used only with their consent: Allow once, Always allow for this Bot, or
+ * Skip. Everything else about the call (grant, policy, approvals, audit) is still decided as the
+ * teammate who is asking. Upstream, an administrator's grant put the call on the owner's account
+ * wherever the owner had connected the app: anybody who could reach the Bot then read the owner's
+ * Google Drive (spec 17, question 8).
  */
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { capabilityRefusal } from "../admin/capabilities";
@@ -22,7 +25,6 @@ import type { AgentActor } from "../agents/profile-types";
 import type { Database } from "../db/client";
 import { agents, users } from "../db/schema/core";
 import { agentProfiles } from "../db/schema/coworker";
-import { pluginGrants } from "../db/schema/plugins";
 import {
   teamBotAssignments,
   teamBotAudience,
@@ -30,7 +32,6 @@ import {
   teamBotConsents,
   teamBotPublications,
 } from "../db/schema/team-bots";
-import { catalogueEntry } from "../plugins/catalogue";
 import { PluginRefusedError } from "../plugins/store";
 import {
   assignedCondition,
@@ -150,19 +151,21 @@ export function createTeamBots(options: {
     teamBotAccess,
 
     /**
-     * Whose account a Team Bot's call to `ref` goes out on, for the person asking.
+     * Whose account a Team Bot's call to `ref` goes out on, for the person asking: always theirs.
      *
-     * The asker, for anything that is not a Team Bot or is theirs, and for a server nobody has a
-     * personal account on (a shared credential reaches the same place whoever asks). The owner, where
-     * the owner connected it. The asker's own account only with a standing or one-time consent;
-     * without one the call is refused with the card's marker, and nothing is sent.
+     * The answer is the asker or a refusal, never anybody else. Straight through for anything that
+     * is not a Team Bot or is theirs, and for a server the asker has no personal account on: either
+     * a shared credential reaches the same place whoever asks, or the call stops at the gate and the
+     * card offers them Connect. On their own account through somebody else's Team Bot, only with a
+     * standing or one-time consent; without one the call is refused with the card's marker, and
+     * nothing is sent.
      *
-     * NEVER THE OWNER'S FOR A GRANT THE OWNER MADE. Where the owner gave the Bot this action of one of
-     * their own apps (`granted_as = owner`), the owner's connection is not asked about: the call goes
-     * on as though the owner had none, which is the asker's own account — with their consent, or
-     * refused to connect. An owner giving their Bot their Gmail decided about their own mailbox for
-     * their own use; publishing the Bot afterwards must not turn that into every teammate's access to
-     * it. Only an administrator's grant can put a Team Bot on its owner's account.
+     * NEVER THE OWNER'S. Escouade (#601) : the owner's connection is not asked about, whoever gave
+     * the Bot the app. Upstream, an administrator's grant sent the call out on the owner's account
+     * wherever the owner had connected the app, which made every person who could reach the Bot a
+     * reader of the owner's Google Drive, or of a server the owner added by address. The gate keeps
+     * the same rule as a last lock: `callTool` refuses any call that names another person's account
+     * (`another_persons_account`, `plugin-store/calls.ts`).
      */
     credentialActorFor(actorId: string, botId: string) {
       return async (ref: string): Promise<string> => {
@@ -170,24 +173,6 @@ export function createTeamBots(options: {
         const owner = published?.ownerUserId;
         if (!owner || owner === actorId) return actorId;
         const serverId = ref.split("/")[0] ?? "";
-        const [grant] = await database
-          .select({ grantedAs: pluginGrants.grantedAs })
-          .from(pluginGrants)
-          .where(
-            and(
-              eq(pluginGrants.kind, "mcp"),
-              eq(pluginGrants.ref, ref),
-              eq(pluginGrants.agentId, botId),
-            ),
-          )
-          .limit(1);
-        // Escouade : jamais le compte du propriétaire pour un connecteur réservé à celui qui demande.
-        if (
-          grant?.grantedAs !== "owner" &&
-          !catalogueEntry(serverId)?.askerAccountOnly &&
-          (await connectedServers(owner)).has(serverId)
-        )
-          return owner;
         if (!(await connectedServers(actorId)).has(serverId)) return actorId;
         const [consent] = await database
           .select({ decision: teamBotConsents.decision })
@@ -244,9 +229,9 @@ export function createTeamBots(options: {
      * every call already does.
      *
      * {@link credentialActorFor}'s answer, read without acting on it. That one spends a one-time
-     * consent and raises a card, and both need a person present. So here the owner's account is no
-     * (it is not what the asker connected), a one-time consent is no (it was for one call they made),
-     * no consent is no, and a standing consent, for this Bot or every Bot, is yes.
+     * consent and raises a card, and both need a person present. So here a one-time consent is no
+     * (it was for one call they made), no consent is no, and a standing consent, for this Bot or
+     * every Bot, is yes. The owner's connection is not asked about, as it is not there (#601).
      */
     async unaskedOwnAccount(
       actorId: string,
@@ -256,23 +241,6 @@ export function createTeamBots(options: {
       if (!owner || owner === actorId) return null;
       return async (ref) => {
         const serverId = ref.split("/")[0] ?? "";
-        const [grant] = await database
-          .select({ grantedAs: pluginGrants.grantedAs })
-          .from(pluginGrants)
-          .where(
-            and(
-              eq(pluginGrants.kind, "mcp"),
-              eq(pluginGrants.ref, ref),
-              eq(pluginGrants.agentId, botId),
-            ),
-          )
-          .limit(1);
-        if (
-          grant?.grantedAs !== "owner" &&
-          !catalogueEntry(serverId)?.askerAccountOnly &&
-          (await connectedServers(owner)).has(serverId)
-        )
-          return false;
         const [consent] = await database
           .select({ decision: teamBotConsents.decision })
           .from(teamBotConsents)

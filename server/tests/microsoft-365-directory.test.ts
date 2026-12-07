@@ -110,10 +110,13 @@ describe("l'annuaire Entra", () => {
   });
 });
 
-describe("Microsoft 365 et Notion passent par le compte de chaque personne", () => {
+// Escouade (#601) : Google Drive aussi, qu'un collègue IA d'équipe publié lisait avec le compte de
+// son propriétaire pour toute personne qui lui parlait.
+describe("Microsoft 365, Notion et Google Drive passent par le compte de chaque personne", () => {
   for (const [key, host] of [
     ["microsoft-365", "https://graph.microsoft.com/v1.0"],
     ["notion", "https://mcp.notion.com/mcp"],
+    ["google-drive", "https://www.googleapis.com/drive/v3"],
   ] as const) {
     test(`${key} : le jeton de la personne qui demande, jamais un compte partagé`, () => {
       const entry = entryOf(key);
@@ -155,14 +158,16 @@ describe("Microsoft 365 et Notion passent par le compte de chaque personne", () 
 
 /**
  * La sortie réseau : le jeton de la personne ne part que vers l'hôte épinglé dans le catalogue,
- * `graph.microsoft.com` ou `mcp.notion.com`. Ni une adresse fournie par un appelant, ni une ligne
- * modifiée en base, ni un hôte qui ressemble, ni un serveur ajouté par URL sur ces hôtes avec un jeton
- * commun. Le téléchargement SharePoint est tenu par `microsoft-graph.test.ts`.
+ * `graph.microsoft.com`, `mcp.notion.com` ou `www.googleapis.com` (#601). Ni une adresse fournie
+ * par un appelant, ni une ligne modifiée en base, ni un hôte qui ressemble, ni un serveur ajouté par
+ * URL sur ces hôtes avec un jeton commun. Le téléchargement SharePoint est tenu par
+ * `microsoft-graph.test.ts`.
  */
-describe("Graph et Notion à leur hôte, et nulle part ailleurs", () => {
+describe("Graph, Notion et Google Drive à leur hôte, et nulle part ailleurs", () => {
   const pinned = [
     ["microsoft-365", "https://graph.microsoft.com", "/v1.0"],
     ["notion", "https://mcp.notion.com", "/mcp"],
+    ["google-drive", "https://www.googleapis.com", "/drive/v3"],
   ] as const;
 
   for (const [key, host, path] of pinned) {

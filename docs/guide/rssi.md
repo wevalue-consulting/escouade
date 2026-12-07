@@ -149,11 +149,16 @@ ligne.
   de la demande, même si personne ne la rouvre. Si le code arrive après un redémarrage ou sur une
   autre instance, seul le code est nettoyé à ce pas. Le reste du parcours : voir
   [Les mots de passe des sites](#les-mots-de-passe-des-sites).
-- **Comptes personnels (Microsoft 365, Notion, Docs)** : chaque appel part avec le jeton de la personne qui
-  demande, jamais celui d'une autre. Un collègue IA d'équipe publié ne prête jamais le compte de son
-  propriétaire : il prend celui de la personne qui lui parle, avec son accord. Un appel qui nommerait
-  le compte d'une autre personne est refusé avant tout échange de jeton et inscrit au registre
-  (`refusal: "another_persons_account"`). Une connexion ne se termine que dans le navigateur qui l'a
+- **Comptes personnels (Microsoft 365, Notion, Docs, Fichiers, Google Drive, la messagerie, et toute
+  application au compte de chacun)** : chaque appel part avec le jeton de la personne qui demande,
+  jamais celui d'une autre. Un collègue IA d'équipe publié ne prête jamais le compte de son
+  propriétaire : il prend celui de la personne qui lui parle, avec son accord, quelle que soit
+  l'application et que l'administrateur ou le propriétaire la lui ait donnée (#601). Avant #601, un
+  don d'administrateur faisait partir l'appel sur le compte du propriétaire là où il l'avait
+  connecté : Google Drive, un serveur ajouté par adresse au compte de chacun ou une application par
+  courtier se lisaient alors avec son compte, pour toute personne qui parlait au collègue IA. Un appel
+  qui nommerait le compte d'une autre personne est refusé, pour toute application, avant tout échange
+  de jeton et inscrit au registre (`refusal: "another_persons_account"`). Une connexion ne se termine que dans le navigateur qui l'a
   commencée (cookie lié à l'état) : un lien de consentement transmis à une autre personne ne range
   jamais son compte sous le nom de la première.
 - **Le compte rendu au retour d'un consentement (#74)** : pour Docs, Fichiers (#76), Google Drive et

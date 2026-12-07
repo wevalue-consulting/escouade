@@ -513,7 +513,10 @@ export async function grantedTools(options: {
   botId: string;
   actorId: string;
   initiator?: AuditInitiator;
-  /** Whose account a call reaches, when not the asker's; see `callTool`'s `credentialActorId`. */
+  /**
+   * Whose account a call reaches, asked at each call; see `callTool`'s `credentialActorId`. Always
+   * the asker since #601, or a refusal: their consent on somebody else's Team Bot.
+   */
   credentialActorFor?: (ref: string) => Promise<string>;
 }): Promise<GrantedTool[]> {
   const { store, botId, actorId, initiator, credentialActorFor } = options;
@@ -521,43 +524,32 @@ export async function grantedTools(options: {
 
   /*
    * WHICH ACCOUNTS THE PERSON HOLDS AT EACH APP, so a Bot holding Gmail tools knows there are two
-   * mailboxes and what they are called. Asked about the person whose accounts the call opens, which
-   * for a Team Bot is its owner. Only an app with more than one account changes a tool: the schema
-   * gains an `account` argument listing them (see `./account-argument`), and the call path checks
-   * whatever comes back against the same person's accounts.
+   * mailboxes and what they are called. Asked about the person asking, whose accounts every call
+   * opens. Only an app with more than one account changes a tool: the schema gains an `account`
+   * argument listing them (see `./account-argument`), and the call path checks whatever comes back
+   * against the same person's accounts.
+   *
+   * Escouade (#601) : upstream asked `credentialActorFor` here, tool by tool, because a Team Bot's
+   * call could open its owner's accounts. None does any more, and asking here had two effects of its
+   * own: a teammate's one-time consent was spent before any call, and a consent still to give threw,
+   * so the Bot's tools did not load at all instead of the call asking for it.
    */
   const servers = [
     ...new Set(granted.tools.map((tool) => tool.ref.split("/")[0] ?? "")),
   ].filter(Boolean);
-  const opensAsFor = new Map<string, string>();
-  for (const tool of granted.tools) {
-    opensAsFor.set(
-      tool.ref,
-      credentialActorFor ? await credentialActorFor(tool.ref) : actorId,
-    );
-  }
-  const choicesByPerson = new Map<
-    string,
-    Awaited<ReturnType<PluginStore["accountChoicesForServers"]>>
-  >();
-  for (const person of new Set(opensAsFor.values())) {
-    /*
-     * A list that cannot be read leaves every tool as the app wrote it: the call still runs in the
-     * person's default account, and nothing about which tools a Bot holds depends on this read.
-     */
-    let held: Awaited<ReturnType<PluginStore["accountChoicesForServers"]>>;
-    try {
-      held = await store.accountChoicesForServers(person, servers);
-    } catch {
-      held = new Map();
-    }
-    choicesByPerson.set(person, held);
+  /*
+   * A list that cannot be read leaves every tool as the app wrote it: the call still runs in the
+   * person's default account, and nothing about which tools a Bot holds depends on this read.
+   */
+  let choices: Awaited<ReturnType<PluginStore["accountChoicesForServers"]>>;
+  try {
+    choices = await store.accountChoicesForServers(actorId, servers);
+  } catch {
+    choices = new Map();
   }
   const schemaFor = (tool: (typeof granted.tools)[number]) => {
     const server = tool.ref.split("/")[0] ?? "";
-    const held = choicesByPerson
-      .get(opensAsFor.get(tool.ref) ?? actorId)
-      ?.get(server);
+    const held = choices.get(server);
     return held
       ? withAccountArgument(tool.inputSchema, held.title, held.choices)
       : tool.inputSchema;

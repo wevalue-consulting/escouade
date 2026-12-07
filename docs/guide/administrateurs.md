@@ -2412,6 +2412,15 @@ lui parle, avec son compte Google et ses droits. Escouade appelle l'API REST de 
 (`www.googleapis.com/drive/v3`), pas le serveur MCP de Google, réservé aux projets inscrits à son
 programme de préversion. Ouvert sur décision d'un administrateur, avec le compte de chaque personne.
 
+**Les droits.** Le collègue IA ne voit que ce que la personne qui lui parle peut ouvrir dans son
+Drive : c'est Google qui décide, avec son jeton. Un collègue IA d'équipe publié prend le compte de la
+personne qui lui parle, avec son accord, jamais celui de son propriétaire, même quand un
+administrateur lui a donné Google Drive et que son propriétaire a connecté le sien. Une personne qui
+n'a pas connecté son Drive est invitée à le faire ; rien ne part sur le compte d'un autre. Avant
+#601, ce collègue IA lisait le Drive de son propriétaire pour toute personne qui lui parlait, y
+compris par une tâche programmée ou une consultation. L'ajout par adresse est refusé sur
+`www.googleapis.com`.
+
 **Ce qu'il faut.** Un projet Google Cloud de l'administration, où vous posez trois choses :
 
 1. L'API Google Drive activée (`drive.googleapis.com`), et elle seule.

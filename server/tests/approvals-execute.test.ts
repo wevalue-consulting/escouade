@@ -50,7 +50,7 @@ function harness(overrides: Partial<ApprovedActionDependencies> = {}) {
       coordination.push(input);
       return { text: "Handed over to Research Desk.", isError: false };
     },
-    credentialActorFor: async () => "owner-of-team-bot",
+    credentialActorFor: async () => "answer-of-the-credential-rules",
     ...overrides,
   } as ApprovedActionDependencies;
   return { execute: createApprovedActionExecutor(deps), calls, coordination };
@@ -87,7 +87,7 @@ test("an approved hand-off is carried out by the coordination tool, not as a con
   ]);
 });
 
-test("an approved connector call goes out on the account the Team Bot's credential rules choose", async () => {
+test("an approved connector call carries the credential rules' answer to the gate", async () => {
   const args = { to: "a@example.test", body: "hello" };
   const action = approvalAction({
     actorId: "teammate",
@@ -105,7 +105,7 @@ test("an approved connector call goes out on the account the Team Bot's credenti
     expect.objectContaining({
       ref: "gmail/send_email",
       actorId: "teammate",
-      credentialActorId: "owner-of-team-bot",
+      credentialActorId: "answer-of-the-credential-rules",
     }),
   ]);
 });

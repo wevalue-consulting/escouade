@@ -64,10 +64,11 @@ personnes et groupes nommés (page **Partage** du collègue IA, `/api/team-bots`
 enregistrement distinct et révocable. Un collègue IA publié reste invisible tant qu'il n'a pas de
 description de rôle ni de vrai nom.
 
-Un collègue IA publié accède à une application personnelle par le compte de son propriétaire si
-celui-ci l'a connectée, sinon par le compte de la personne qui le sollicite, avec son accord. Une
-application donnée par le propriétaire lui-même utilise toujours le compte de la personne qui sollicite :
-publier un collègue IA ne donne jamais accès au compte de son propriétaire.
+Un collègue IA publié accède à une application personnelle par le compte de la personne qui le
+sollicite, avec son accord, jamais par celui de son propriétaire, que l'application lui ait été donnée
+par un administrateur ou par le propriétaire lui-même : publier un collègue IA ne donne jamais accès
+au compte de son propriétaire (#601). Avant #601, une application donnée par un administrateur passait
+par le compte du propriétaire là où il l'avait connectée.
 
 ## Conversations
 
