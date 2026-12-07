@@ -28,7 +28,7 @@ Tests d'intégration : `TEST_DATABASE_URL=postgres://openbot:openbot@127.0.0.1:5
 
 Félix, Yacine (mainteneur) et Clément (CI, sécurité) font travailler des agents dans ce dépôt en même temps, de plusieurs familles (Claude, ChatGPT). Personne ne relit le code : la CI et la revue d'agent sont les seuls garde-fous.
 
-Chaque session travaille de son côté, sans attendre une autre : elle prend la première carte libre du Project, fait relire sa PR par un relecteur neuf, puis la fusionne elle-même par `bun scripts/equipe.ts fusionner <PR>` (« Fusionner »). La session de pilotage de chaque humain garde les versions (« Versions »), l'ordre du Project et les arbitrages. Elle ne fusionne plus les PR des autres.
+Chaque session travaille de son côté, sans attendre une autre : elle prend la première carte libre du Project, fait relire sa PR par un relecteur neuf, puis la fusionne elle-même par `bun scripts/equipe.ts fusionner <PR>` (« Fusionner »). La session de pilotage garde l'ordre du Project et les arbitrages, et la session principale de Félix les versions (« Versions »). Aucune ne fusionne plus les PR des autres.
 
 ### Une issue, une branche, un worktree, une PR
 
@@ -123,12 +123,12 @@ Une session bloquée ne réveille personne : elle n'envoie aucun message direct.
 2. **Jamais `--auto`.** Ni `gh pr merge --auto`, ni `--admin`. Sans protection de branche, `--auto` fusionne tout de suite, que la CI ait tourné ou non.
 3. **Jamais de test mis de côté pour passer au vert** : ni `skip`, ni `todo`, ni quarantaine. On corrige le code ou le test.
 4. **La session qui a écrit la PR la fusionne elle-même, et seulement par `bun scripts/equipe.ts fusionner <PR>`**, en squash. Rien d'autre ne pousse sur `main`. Une session qui lance des agents est l'autrice de leurs PR. Le script ne fusionne que si :
-   - la dernière revue `## Revue d'agent` dit `Verdict : OK`, date d'après le dernier commit et nomme la tête (« Revue d'agent ») ;
+   - la dernière revue `## Revue d'agent` d'un membre du dépôt dit `Verdict : OK`, date d'après le dernier commit et nomme la tête ; aucune revue « à corriger » ne vise déjà cette tête (« Revue d'agent ») ;
    - la règle 1 tient sur la tête ;
    - la PR est ouverte, prête (pas en brouillon), vise `main` et n'est pas en conflit ;
-   - pour une PR `zone-sensible`, le relecteur est d'une autre famille que l'auteur (préfixe de la branche).
+   - une PR qui touche une zone sensible porte le label `zone-sensible`, et son relecteur est d'une autre famille que l'auteur (préfixe de la branche). Le script reconnaît la zone aux fichiers, même sans le label.
 
-   Il fusionne avec `--match-head-commit` sur la tête vérifiée. Sinon il dit pourquoi, et rien ne bouge.
+   Il fusionne avec `--match-head-commit` sur la tête vérifiée. Sinon il dit pourquoi, et rien ne bouge. Il ne juge qu'avec la copie de `origin/main` : lancé depuis une branche qui le change ou qui est en retard, il refuse et donne la commande qui lance celle de `main`. Une PR qui change le script est donc jugée par l'ancien.
 
 À chaque push d'une PR, quels que soient les fichiers touchés, le workflow `CI` fait tout tourner en parallèle : `contrôles`, la suite de tests en quatre parts (`tests (part 1 sur 4)` à `tests (part 4 sur 4)`), le navigateur réel, l'image, l'image de l'ordinateur (construite, jamais publiée) et le banc Docker du superviseur. Le job `tests` attend les quatre parts. Il ne passe que si elles ont toutes réussi et que leurs comptes réunis atteignent le plancher (`scripts/test-floor.ts`) : c'est lui que lisent la commande et le ruleset, pas les parts. Le résultat arrive une dizaine de minutes après le push. Un push plus récent sur la même PR annule le passage en cours.
 
@@ -187,7 +187,7 @@ Relecteur : Claude (sous-agent neuf) | ChatGPT (conversation neuve)
 Verdict : OK | à corriger
 ```
 
-Puis viennent les bloquants, les corrections et les points non bloquants. Un « à corriger » se corrige par l'autrice, qui pousse (sans forcer), attend la CI et demande une nouvelle revue de la nouvelle tête. Seul le dernier commentaire `## Revue d'agent` compte ; il doit dire OK, nommer la tête et dater d'après le dernier commit. Un défaut trouvé hors du sujet de la PR devient une issue, pas une correction de plus.
+La ligne du verdict est seule sur sa ligne : `Verdict : OK` ou `Verdict : à corriger`. Le gabarit recopié tel quel, ou un « OK » au fil d'une phrase, ne vaut rien. Puis viennent les bloquants, les corrections et les points non bloquants. Seule compte la revue d'un membre du dépôt : il est public, et tout compte peut commenter. Un « à corriger » bloque la tête qu'il nomme : l'autrice corrige, pousse (sans forcer), attend la CI et demande une nouvelle revue de la nouvelle tête. Le dernier commentaire `## Revue d'agent` doit dire OK, nommer la tête et dater d'après le dernier commit. Un défaut trouvé hors du sujet de la PR devient une issue, pas une correction de plus.
 
 ### Migrations Drizzle
 

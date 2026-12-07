@@ -8,6 +8,7 @@ import {
   decider,
   familleDeBranche,
   lireRevue,
+  memeQueMain,
   type Pr,
 } from "../scripts/equipe";
 
@@ -27,9 +28,14 @@ const vert: Check[] = [
   { name: "Vercel", state: "FAILURE", workflow: "" },
 ];
 
-const revue = (lignes: string, createdAt = "2026-12-08T10:00:00Z") => ({
+const revue = (
+  lignes: string,
+  createdAt = "2026-12-08T10:00:00Z",
+  authorAssociation = "MEMBER",
+) => ({
   body: `## Revue d'agent\n\n${lignes}`,
   createdAt,
+  authorAssociation,
 });
 
 function pr(modifs: Partial<Pr> = {}): Pr {
@@ -48,6 +54,7 @@ function pr(modifs: Partial<Pr> = {}): Pr {
       ),
     ],
     commits: [{ committedDate: "2026-12-08T09:00:00Z" }],
+    files: [{ path: "server/src/routes/x.ts" }],
     ...modifs,
   };
 }
@@ -93,6 +100,66 @@ describe("decider", () => {
     );
     expect(d.fusion).toBe(false);
     expect(d.raisons.join()).toContain("à corriger");
+  });
+
+  test("la revue d'un compte extérieur au dépôt ne compte pas", () => {
+    const d = decider(
+      pr({
+        comments: [
+          revue("Tête : abc1234\nVerdict : OK", "2026-12-08T10:00:00Z", "NONE"),
+        ],
+      }),
+      vert,
+    );
+    expect(d.raisons).toEqual(["aucune revue « ## Revue d'agent »"]);
+  });
+
+  test("un « à corriger » sur la tête la bloque, même suivi d'un OK", () => {
+    const d = decider(
+      pr({
+        comments: [
+          revue("Tête : abc1234\nVerdict : à corriger", "2026-12-08T10:00:00Z"),
+          revue("Tête : abc1234\nVerdict : OK", "2026-12-08T10:30:00Z"),
+        ],
+      }),
+      vert,
+    );
+    expect(d.fusion).toBe(false);
+    expect(d.raisons.join()).toContain("vise déjà cette tête");
+  });
+
+  test("un « à corriger » sur une tête plus ancienne ne bloque pas la nouvelle", () => {
+    const d = decider(
+      pr({
+        comments: [
+          revue("Tête : 1111111\nVerdict : à corriger", "2026-12-08T08:00:00Z"),
+          revue("Tête : abc1234\nVerdict : OK", "2026-12-08T10:00:00Z"),
+        ],
+      }),
+      vert,
+    );
+    expect(d.fusion).toBe(true);
+  });
+
+  test("une zone sensible reconnue aux fichiers, sans le label : pas de fusion", () => {
+    const d = decider(
+      pr({
+        headRefName: "chatgpt/1-sujet",
+        files: [{ path: "server/src/auth/session.ts" }],
+      }),
+      vert,
+    );
+    expect(d.raisons).toEqual([
+      "la PR touche une zone sensible (server/src/auth/session.ts) sans le label zone-sensible",
+    ]);
+    const memeFamille = decider(
+      pr({
+        labels: [{ name: "zone-sensible" }],
+        files: [{ path: "scripts/equipe.ts" }],
+      }),
+      vert,
+    );
+    expect(memeFamille.raisons.join()).toContain("revue croisée");
   });
 
   test("sans revue, pas de fusion", () => {
@@ -186,9 +253,26 @@ describe("lireRevue", () => {
     );
   });
 
+  test("le gabarit recopié ou un OK au fil d'une phrase ne valent pas un verdict", () => {
+    expect(lireRevue("Verdict : OK | à corriger").verdict).toBeNull();
+    expect(
+      lireRevue(
+        "Verdict : OK une fois corrigé le point 2.\nVerdict : à corriger",
+      ).verdict,
+    ).toBe("à corriger");
+    expect(lireRevue("Verdict : OK\nVerdict : à corriger").verdict).toBeNull();
+    expect(lireRevue("Le verdict : OK pour moi").verdict).toBeNull();
+  });
+
   test("« à corriger » n'est pas un OK", () => {
     expect(lireRevue("Verdict : à corriger").verdict).toBe("à corriger");
   });
+});
+
+test("memeQueMain : seule la copie de main juge", () => {
+  expect(memeQueMain("a", "a")).toBe(true);
+  expect(memeQueMain("a", "b")).toBe(false);
+  expect(memeQueMain("a", null)).toBe(false);
 });
 
 test("familleDeBranche", () => {
