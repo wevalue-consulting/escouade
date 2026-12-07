@@ -95,7 +95,8 @@ export function serverMethods(context: StoreContext) {
     vendorRevocationClaim,
     clearEndedSiblings,
     storedOAuthClient,
-    revokeAtVendor,
+    vendorRevocationPlan,
+    revokeHeldTokenUnderLock,
   } = context;
   return {
     /**
@@ -1082,7 +1083,7 @@ export function serverMethods(context: StoreContext) {
 
       /*
        * Escouade (#75, #341) : le client OAuth, lu AVANT d'être révoqué ci-dessous. La révocation des
-       * jetons des personnes chez le fournisseur (plus bas, `revokeAtVendor`) s'authentifie avec lui :
+       * jetons des personnes chez le fournisseur (plus bas, `vendorRevocationPlan`) s'authentifie avec lui :
        * Docs et Fichiers, Notion. Google ne reçoit que le jeton, et un connecteur sans point de
        * révocation (Microsoft 365) n'en a pas l'usage : il n'est pas lu pour eux. Une lecture qui
        * échoue passe `null` : la révocation dit alors `no_client` au registre (le client n'a pas pu
@@ -1131,19 +1132,37 @@ export function serverMethods(context: StoreContext) {
         )
         .orderBy(asc(credentialRows.keyId));
 
+      /*
+       * Escouade (#494) : où révoquer, et avec le client lu plus haut, une fois pour toutes les
+       * personnes ; puis chaque jeton SOUS LE VERROU DE SA LIGNE DU COFFRE, celui du rafraîchissement
+       * (`revokeHeldTokenUnderLock`, comme la déconnexion par la personne depuis #464). Un
+       * rafraîchissement déjà en cours finit d'abord, et c'est le jeton qu'il vient d'écrire qui part
+       * au fournisseur ; un rafraîchissement qui tombe pendant la révocation attend, puis trouve le
+       * jeton révoqué. Avant, le jeton se lisait sans ce verrou, et un jeton tourné pendant la
+       * révocation de l'ancien restait valable chez le fournisseur, le registre disant « révoqué ».
+       * Une transaction par jeton, qui ne verrouille que sa ligne.
+       */
+      const plan = await vendorRevocationPlan({
+        serverId,
+        client: clientForRevocation,
+      });
       for (const grant of held) {
         // Escouade (#75, #341) : chez le fournisseur d'abord, tant que le coffre le lit encore.
+        const outcome = await database.transaction((transaction) =>
+          revokeHeldTokenUnderLock(transaction, {
+            credentialId: grant.id,
+            plan,
+          }),
+        );
+        // Révoqué entre la lecture et le verrou (la personne s'est déconnectée, un administrateur
+        // l'a révoqué) : ce retrait n'a plus rien à en dire.
+        if (!outcome.held) continue;
         // Escouade (#364) : un 200 de Notion ne dit révoqué que le jeton du client d'aujourd'hui.
         const revocation = await withdrawalRevocationAsSaid(database, {
           serverId,
           credentialId: grant.id,
-          revocation: await revokeAtVendor({
-            serverId,
-            credentialId: grant.id,
-            client: clientForRevocation,
-          }),
+          revocation: outcome.revocation,
         });
-        await credentials.revoke(grant.id);
         await recordAuditEvent(auditStore, {
           eventType: "mcp.account_disconnected",
           targetType: "mcp_server",

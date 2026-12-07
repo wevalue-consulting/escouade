@@ -301,10 +301,14 @@ ligne.
     qui tombe pendant ce temps attend, puis trouve le jeton révoqué et ne présente rien (testé,
     l'attente du verrou observée dans Postgres). Le verrou est tenu pendant l'appel au fournisseur,
     10 secondes au plus, comme le rafraîchissement le tient pendant le sien ; il n'arrête que les
-    appels de cette personne à ce connecteur. **Limite** : le retrait d'une personne ou du
-    connecteur lit encore le jeton sans ce verrou ; la même course y reste possible (relevé par
-    #464, non traité). La reconnexion n'y est pas exposée : elle lit l'ancien jeton sur la ligne que
-    `credentials.rotate` tient verrouillée.
+    appels de cette personne à ce connecteur. **Le retrait d'une personne et celui du connecteur
+    prennent le même verrou (#494)**, jeton par jeton, chacun dans sa transaction : un
+    rafraîchissement déjà en cours finit d'abord, et c'est le jeton qu'il vient d'écrire qui part au
+    fournisseur (testé pour les deux retraits, l'attente du verrou observée dans Postgres) ; un jeton
+    qu'une déconnexion vient de révoquer pendant l'attente n'est ni présenté une seconde fois, ni
+    inscrit deux fois. Plus aucun chemin ne lit le jeton à révoquer sans ce verrou. La reconnexion
+    n'y est pas exposée : elle lit l'ancien jeton sur la ligne que `credentials.rotate` tient
+    verrouillée.
     **Un registre qui échoue (#464)** ne défait pas la déconnexion : le coffre est déjà validé, la
     page dit ce qui s'est passé, et l'échec est écrit au journal du serveur
     (`oauth-disconnect-not-recorded`, avec le connecteur, la personne et la réponse du fournisseur,
@@ -320,6 +324,15 @@ ligne.
     suit efface la connexion sans rien demander et l'écrit (`revocationSkipped: vault_revoked`). Un
     jeton révoqué au coffre avant #464 n'a pas été révoqué chez le fournisseur et ne peut plus
     l'être par Escouade : seule la personne peut retirer l'accès chez le fournisseur.
+    **Un registre qui échoue (#494)** ne défait pas cette révocation non plus : la route répond ce
+    que le fournisseur a fait, au lieu d'une erreur qui ferait croire à l'administrateur que le
+    jeton vit encore, et l'échec est écrit au journal du serveur (`oauth-admin-revoke-not-recorded`,
+    avec l'identifiant, le connecteur, la personne, l'administrateur et la réponse du fournisseur,
+    sans jeton ni adresse). La page **Identifiants** demande confirmation avant **Révoquer**, puis
+    dit en français ce qui s'est passé chez le fournisseur : accepté, non confirmé (« Non abouti »
+    au registre, avec où couper l'accès), ou sans révocation possible (#494). La révocation par un
+    administrateur n'éprouve pas l'autre connecteur de La Suite de la personne, comme le fait sa
+    propre déconnexion : la page dit seulement qu'il a pu tomber.
 - **Quand une personne reconnecte un connecteur (#354)** : le nouveau jeton de rafraîchissement
   remplace l'ancien dans le coffre. Une fois le nouveau rangé, Escouade révoque l'ancien chez le
   fournisseur, sans que la personne attende, avec la même porte que le jeton refusé (10 secondes au

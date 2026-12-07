@@ -17,9 +17,9 @@
  * (avec dix minutes de marge pour l'échange du code), c'est celui du jeton, et c'est celui
  * d'aujourd'hui. Sinon, ou si le jeton ou les clients ne se lisent pas, le doute.
  *
- * Ici plutôt que dans `context.ts`, où la révocation se fait (`revokeAtVendor`) : c'est une lecture du
- * coffre qui ne déchiffre rien, et ses deux appelants (`retireConnectionsFor`, `removeServer`) écrivent
- * la ligne du registre.
+ * Ici plutôt que dans `context.ts`, où la révocation se fait (`revokeHeldTokenUnderLock`) : c'est une
+ * lecture du coffre qui ne déchiffre rien, et ses appelants (`retireConnectionsFor`, `removeServer`,
+ * `disconnectOwnConnection`, `revokePersonTokenAsAdmin`) écrivent la ligne du registre.
  */
 import { and, eq, gte, isNull, or, sql } from "drizzle-orm";
 import type { RevocationFailure } from "./model";
@@ -76,7 +76,7 @@ export async function grantIssuedToTodaysClient(
   return named.size === 1;
 }
 
-/** Ce que la révocation d'un retrait inscrit au registre (`revokeAtVendor`, `context.ts`). */
+/** Ce que la révocation d'un retrait inscrit au registre (`revokeHeldTokenUnderLock`, `context.ts`). */
 export type WithdrawalRevocation =
   | { vendorRevocationRequested: true }
   | {
