@@ -71,9 +71,11 @@ bout de 1,5 seconde, ne perd rien non plus : le message suivant s'ajoute à l'hi
 sans le remplacer. De même, un message absent de l'écran reste en base : une interface dessinée par
 un collègue IA, que le navigateur ne renvoie jamais, ou un tour que l'app ne sait pas lire. Une
 conversation qui en contient est relue en base après chaque message, ce qui coûte une lecture de
-ses 100 derniers runs au plus. Seul un « Régénérer », qu'un client AG-UI peut envoyer mais que
-l'app ne propose pas, remplace la fin d'une conversation. Parti d'une conversation que le serveur
-n'avait pas relue en base, il ne coupe rien : l'ancienne réponse reste, suivie de la nouvelle.
+ses 100 derniers runs au plus. Seul un « Régénérer » remplace la fin d'une conversation : le bouton
+**Réessayer** de l'app en est un, et un client AG-UI peut en envoyer. Le serveur le refuse quand il
+retirerait une étape déjà faite, un appel d'outil ou son résultat, que le collègue IA referait
+(#599). Parti d'une conversation que le serveur n'avait pas relue en base, il ne coupe rien :
+l'ancienne réponse reste, suivie de la nouvelle.
 
 **Mise à jour qui supprime des données (lot 3, C, #32).** Deux migrations passent au démarrage de
 cette version. `0092_channel_threads` renomme la table des fils de conversation

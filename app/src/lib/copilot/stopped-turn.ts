@@ -1,6 +1,7 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
 import { useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
+import { personMessage } from "@/lib/i18n/person-messages";
 import { providerRefusalForPerson } from "@/lib/i18n/server-words";
 import { isOnline } from "@/lib/online";
 import { PRODUCT } from "@/lib/product-name";
@@ -48,6 +49,18 @@ export function stoppedReason(reported: unknown): string {
       "Le collègue IA s'est arrêté sans dire pourquoi.",
       "The Bot stopped without saying why.",
     )
+  );
+}
+
+/**
+ * Escouade (#599) : la raison d'un RUN_ERROR. Un code du catalogue (`shared/person-messages.ts`) se
+ * dit dans la langue de l'interface, comme une réponse d'erreur d'une route. Sinon, la phrase de
+ * l'évènement, comme avant (`stoppedReason`).
+ */
+export function runErrorReason(event: unknown): string {
+  return (
+    personMessage(event) ??
+    stoppedReason((event as { message?: unknown } | undefined)?.message)
   );
 }
 
@@ -206,7 +219,7 @@ export function useStoppedTurn(agentId: string): string | null {
   useEffect(() => {
     const subscription = agent.subscribe?.({
       onRunInitialized: () => setStopped(null),
-      onRunErrorEvent: ({ event }) => setStopped(stoppedReason(event?.message)),
+      onRunErrorEvent: ({ event }) => setStopped(runErrorReason(event)),
       onRunFailed: ({ error }) => setStopped(stoppedReason(error)),
     });
     return () => subscription?.unsubscribe();

@@ -61,7 +61,13 @@ type RunPlan =
    */
   | { kind: "actsUnseen"; message: string }
   | { kind: "answers"; text: string }
-  | { kind: "half"; text: string; message: string };
+  | { kind: "half"; text: string; message: string }
+  /**
+   * The server refuses the run (#599): a run of this turn it kept going acted, and finished between
+   * the retry's read of the stored thread and the retry's arrival. Its step is stored now, unless the
+   * stored thread can no longer be read.
+   */
+  | { kind: "refusedRedo"; unreadable?: boolean };
 
 let originalFetch: typeof fetch;
 let plans: RunPlan[] = [];
@@ -91,6 +97,43 @@ function run(input: RunAgentInput): Response {
     runId: input.runId,
   };
   const messageId = `reply-${input.runId}`;
+  if (plan.kind === "refusedRedo") {
+    const toolCallId = `call-${input.runId}`;
+    stored = plan.unreadable
+      ? null
+      : [
+          ...input.messages,
+          {
+            id: `acts-${input.runId}`,
+            role: "assistant",
+            toolCalls: [
+              {
+                id: toolCallId,
+                type: "function",
+                function: {
+                  name: "add_records",
+                  arguments: '{"table":"Dossiers"}',
+                },
+              },
+            ],
+          },
+          {
+            id: `result-${input.runId}`,
+            role: "tool",
+            toolCallId,
+            content: '{"added":1}',
+          },
+        ];
+    // What `PostgresAgentRunner.run` sends instead of running: the refusal alone, with its code.
+    return sse([
+      {
+        type: "RUN_ERROR",
+        message:
+          "The Bot already acted during this turn, and running it again would repeat what it did. Write to it to carry on.",
+        code: "conversation.retry_would_redo",
+      },
+    ]);
+  }
   if (plan.kind === "fails") stored = [...input.messages];
   if (plan.kind === "half" || plan.kind === "answers")
     stored = [
@@ -502,6 +545,46 @@ test("Retry reads the stored thread first: when the server acted unseen, nothing
   expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
   // What the server did is on screen now.
   expect(await view.findByText("Records card")).toBeTruthy();
+});
+
+test("a Retry the server refuses, the Bot having acted since the stored thread was read, shows the step and offers no Retry (#599)", async () => {
+  plans = [{ kind: "fails", message: PROVIDER_DOWN }, { kind: "refusedRedo" }];
+  const view = open();
+  await send(view, "Add the file to the Grist table");
+  const retry = await view.findByRole("button", { name: "Retry" });
+
+  // The stored thread holds the request alone, so the retry leaves; the server refuses it on arrival.
+  act(() => retry.click());
+  await waitFor(() =>
+    expect(view.getByTestId("transcript-stopped").textContent).toBe(
+      "The Bot already acted during this turn, and Retry would do it again. What it did is now shown. Write to it to carry on.",
+    ),
+  );
+  await settleReactWork();
+  expect(runs).toHaveLength(2);
+  expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+  // What the server did is on screen, read back from the stored thread.
+  expect(await view.findByText("Records card")).toBeTruthy();
+});
+
+test("a Retry the server refuses says so in its words when the stored thread cannot be read, still with no Retry (#599)", async () => {
+  plans = [
+    { kind: "fails", message: PROVIDER_DOWN },
+    { kind: "refusedRedo", unreadable: true },
+  ];
+  const view = open();
+  await send(view, "Add the file to the Grist table");
+  const retry = await view.findByRole("button", { name: "Retry" });
+
+  act(() => retry.click());
+  await waitFor(() =>
+    expect(view.getByTestId("transcript-stopped").textContent).toBe(
+      "The Bot already acted during this turn, and running it again would repeat what it did. Write to it to carry on.",
+    ),
+  );
+  await settleReactWork();
+  expect(runs).toHaveLength(2);
+  expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
 });
 
 test("Retry sends nothing when the stored thread cannot be read, and says why", async () => {
