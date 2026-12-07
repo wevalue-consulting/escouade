@@ -519,15 +519,27 @@ ligne.
     - **Google Drive** recopiait la phrase de son refus (`error.message` du corps) telle quelle :
       sur plusieurs lignes, sans borne, son Markdown lu, et souvent avec l'adresse de la console.
       Elle passe par `messageDuReseau`. Ce que cela coûte : le 403 le plus courant, l'API Drive non
-      activée sur le projet, nomme l'API et donne l'adresse de la console dans la même phrase ; il
-      ne dit plus que `Google Drive refused this request (403).`, et le guide de Google Drive renvoie
-      à l'étape qui active l'API.
+      activée sur le projet, nomme l'API et donne l'adresse de la console dans la même phrase, qui
+      n'est donc pas recopiée.
+    - **Sa cause revient par le code court de Google** (#460, point 3). Google joint à son refus un
+      code : la `reason` d'un `ErrorInfo` (`SERVICE_DISABLED`), sinon celle de la première entrée de
+      `errors[]` (`accessNotConfigured`, `insufficientFilePermissions`). Il suit le statut :
+      `Google Drive refused this request (403, SERVICE_DISABLED).` Il n'est recopié que s'il a la
+      forme d'un code : une lettre, puis des lettres, des chiffres ou `_`, 63 caractères au plus. Il
+      ne peut alors porter ni adresse, ni Markdown, ni fin de ligne. Toute autre valeur est ignorée.
+      Les champs où Google remet l'adresse de la console (`extendedHelp`, `activationUrl`, les liens
+      d'aide) ne sont jamais lus.
+    - **Le corps d'un refus de Google Drive est lu borné** (#460, point 2), comme celui de Docs et de
+      Fichiers : 20 000 caractères au plus, lus par morceaux, et le reste n'est pas téléchargé. Un
+      corps plus long, ou coupé en route, ne donne que le statut. Avant, il était lu en entier, quelle
+      qu'en soit la taille, pour n'en garder que 300 caractères.
     - **« That tool could not be called »** recopiait au modèle le message brut d'une erreur que
       lève un outil : un serveur MCP distant, un courtier, le runtime. Il passe par la même règle,
       aux deux portes : celle des collègues IA du serveur (`server/src/plugins/tools.ts`) et celle
       des collègues IA distants (`/api/agent-tools/call`, `server/src/app.ts`, après
       `withoutStatement`). Un test vérifie que les deux disent la même phrase. Une erreur de ce
       déploiement (`isDeploymentFault`) reste une phrase fixe, et un refus garde sa phrase entière.
+      Ce que le registre garde de ces erreurs : voir « Le registre d'audit », plus bas (#460).
   - **Les adresses nues ne sont plus des liens dans le résultat d'un outil** (#367, point 1).
     L'interface lit le Markdown étendu (GFM, Streamdown), qui fait un lien d'une adresse
     `https://…`, `www.…` ou d'un courriel écrits en clair, dans un nom comme dans un corps de
@@ -1538,7 +1550,39 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   celle du fournisseur, et aucune ligne ne restait (mesuré sur la base de test). La phrase est
   désormais rendue bien formée (une demi-paire isolée devient U+FFFD), puis coupée avant un
   caractère qu'elle casserait (vérifié contre Postgres par
-  `server/tests/plugin-store.integration.test.ts`).
+  `server/tests/plugin-store.integration.test.ts`). Depuis #460, cela vaut pour l'échec qu'un outil
+  rapporte ; une erreur qu'il lève suit la règle du point suivant. **L'échec rapporté n'est que
+  borné et bien formé** : le registre ne lui retire pas d'adresse. Celui d'un serveur MCP distant,
+  de Composio ou d'Arcade est le texte du tiers tel quel, adresse comprise. Deux connecteurs
+  d'Escouade, Microsoft 365 et Grist, y recopient la phrase du refus de leur fournisseur : mise sur
+  une ligne, bornée à 300 caractères et échappée, mais avec l'adresse qu'elle porte. Il en va de
+  même de la vérification d'une connexion Composio qui n'aboutit pas (`unreachable` de
+  `mcp.connection_verified`), qui garde le texte que rend le transport de Composio. Ces écritures
+  sont suivies par #472.
+- **Ce que le registre garde d'une erreur qu'un outil lève** (#460, point 1). Quand l'appel lève
+  (un serveur MCP distant, un courtier, le runtime, un jeton que le fournisseur refuse), la ligne
+  `mcp.call_failed` écrivait son message brut : borné à 400 caractères, mais sur plusieurs lignes,
+  son Markdown lu, et avec l'adresse qu'il portait. Depuis #412, le modèle en lisait la version
+  propre, et le registre restait le seul endroit où cette adresse survivait (une adresse présignée,
+  avec sa signature). Le message y suit désormais la règle du détail d'une erreur
+  (`failureForTheTrail`, `server/src/plugins/plugin-store/model.ts`, par `messageDuReseau`) :
+  - mis sur une ligne, sans caractère invisible, coupé à 300 caractères sans casser un caractère,
+    puis son Markdown échappé (`[x](y)` s'écrit `\[x\](y)`) ;
+  - sans adresse, lue comme dans le détail d'une erreur de Docs (deux barres suivies d'un hôte,
+    schéma, `www.`, même coupés par un invisible ou une fin de ligne). Le registre garde la cause :
+    ce qui précède l'adresse reste, et l'adresse est remplacée par `(address removed)`, avec tout ce
+    qui la suit. Une signature passée à la ligne après son adresse part donc avec elle.
+    `Unable to connect to https://hôte/f?sig=…` s'écrit `Unable to connect to (address removed)`.
+    Le modèle, lui, ne lit rien d'un message qui porte une adresse (règle de la PR 377) ;
+  - un message vide s'écrit `the tool raised an error with no message`.
+
+  Ne changent pas : un refus d'Escouade garde sa phrase entière (la marque d'une application à
+  connecter, que lit la colonne « Non connecté », en fait partie), et une faute de ce déploiement
+  (`isDeploymentFault`) aussi, sans sa requête : le modèle n'en lit qu'une phrase fixe, et c'est ici
+  que l'exploitant la retrouve. **Les lignes écrites avant #460 ne changent pas** : le registre est
+  en ajout seul, et elles gardent le message brut, adresse comprise, jusqu'à leur purge par la
+  durée de conservation (`AUDIT_RETENTION_DAYS`). Un export fait avant cette version les contient
+  aussi.
 - Le registre est en ajout seul dans la base : une contrainte empêche de modifier ou supprimer une
   ligne.
 - Export JSON ou CSV depuis **Admin → Audit**, avec les filtres de la liste.

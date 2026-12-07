@@ -17,7 +17,6 @@ import {
 } from "../../approvals/types";
 import { type AuditInitiator, recordAuditEvent } from "../../audit";
 import { evaluateActionPolicy } from "../../computer/policy";
-import { withoutStatement } from "../../db/query-failure";
 import {
   brokeredAccounts,
   brokeredConnections,
@@ -48,6 +47,7 @@ import { appCallPolicyContext } from "./call-policy";
 import type { StoreContext } from "./context";
 import {
   effectiveUrl,
+  failureForTheTrail,
   type PluginDecision,
   type PluginKind,
   PluginRefusedError,
@@ -699,10 +699,11 @@ export function callMethods(context: StoreContext) {
              * bound values — credential ids, user ids, server ids — and `audit_events` is read by
              * an operator and exported. A dump in the row that records a failed call is the same
              * disclosure the tool-list replace was fixed for, in the trail rather than on a page.
+             *
+             * Escouade (#460) : et le message d'un tiers suit la règle du détail d'une erreur, son
+             * adresse retirée (`failureForTheTrail`).
              */
-            failure: sentenceForTheTrail(
-              error instanceof Error ? withoutStatement(error) : String(error),
-            ),
+            failure: failureForTheTrail(error),
           },
         });
 
