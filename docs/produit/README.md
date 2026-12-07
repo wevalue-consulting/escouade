@@ -69,9 +69,11 @@ l'a décidée en v1, en tête de la liste, le 7 décembre 2026 ; à confirmer pa
 
 La spec 17 fait tenir l'exigence du 7 décembre 2026 : le produit empêche qu'un service lise les
 données d'un autre. Elle définit le service (un groupe de l'annuaire que l'exploitant déclare),
-relève ce qu'un collègue IA peut lire, source par source, et propose dix issues, chacune avec son
-essai à deux comptes de deux services. Elle est proposée, non arbitrée : ses questions 1, 8 à 12
-et 17 attendent le responsable du produit, et ses issues seront créées après l'arbitrage.
+relève ce qu'un collègue IA peut lire, source par source, et propose onze issues, dont une selon la
+question 17, chacune avec son essai à deux comptes de deux services. #605 en traite déjà un cas à
+part, l'ordinateur « Isolé » d'un collègue IA publié. Elle est proposée, non arbitrée : ses
+questions 1, 3, 8 à 12 et 17 attendent le responsable du produit, et ses issues seront créées après
+l'arbitrage.
 
 Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
 
@@ -167,7 +169,8 @@ compréhension, conception, structure, style), relisent le document sans l'histo
 - 7 décembre 2026 : le responsable du produit pose une exigence : le produit empêche qu'un service
   lise les données d'un autre, il ne suffit pas de le déconseiller
   ([#575](https://github.com/wevalue-consulting/escouade/issues/575)). Spec 17 écrite le même jour,
-  sur le code de `main` au commit `8ccafcf`. Proposée, non arbitrée.
+  sur le code de `main`, relu au commit `17021b1` après une revue d'agent « à corriger ».
+  Proposée, non arbitrée.
 
 ## Gabarit
 

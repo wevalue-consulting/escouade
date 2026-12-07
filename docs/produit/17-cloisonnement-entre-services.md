@@ -8,7 +8,9 @@ Statut : proposée, non arbitrée. Écrite le 7 décembre 2026
 produit a posé l'exigence : **le produit empêche qu'un service lise les données d'un autre**. Il ne
 suffit pas de le déconseiller. La première administration cliente aura une instance dédiée, ouverte
 dans une semaine, et la propriété doit tenir avant cette ouverture. Les références au code sont
-relues sur `main` au commit `8ccafcf`. Ce qui n'a pas pu être vérifié est marqué « non vérifié ».
+relues sur `main` au commit `17021b1`, après #560 (le registre d'un partage privé). Ce qui n'a pas
+pu être vérifié est marqué « non vérifié ». Une revue d'agent l'a relue le même jour (« à
+corriger », sur la PR #592), et la spec est corrigée selon ce retour.
 
 Étape : pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17).
 Lot : homologation (proposé).
@@ -19,8 +21,11 @@ Mots de cette spec :
   un autre ensemble (une direction, un service, un bureau). Le code n'a pas ce mot (« Ce qui existe
   déjà », 1). La spec propose de le définir comme un groupe de l'annuaire que l'exploitant déclare
   comme service (question 1).
-- **Instance à services** : une instance où au moins un service est déclaré. Les règles de cette
-  spec y valent par défaut (question 3).
+- **Instance à services** : une instance où l'exploitant déclare au moins un groupe de l'annuaire
+  comme service. Les règles de cette spec y valent par défaut. Une instance qui déclare n'avoir
+  qu'un service, toute l'instance (`OPENBOT_SERVICES=instance`, question 3), n'en est pas une : elle
+  garde le comportement d'aujourd'hui, sauf le point 2 de « Ce qu'on ajoute » (jamais le compte d'un
+  autre), qui vaut partout.
 - **La personne du tour** : la personne pour qui un collègue IA travaille. C'est celle qui écrit,
   celle qui a lancé la chaîne d'une consultation ou d'un relais, ou le propriétaire d'une tâche
   programmée ou d'une tâche lancée d'un point de suivi. Le code le dit pour l'ordinateur :
@@ -41,7 +46,7 @@ d'orientation budgétaire (#579). Le service des finances ne montre pas son tabl
 service des ressources humaines, et l'inverse non plus.
 
 Aujourd'hui, le cloisonnement repose sur une consigne. Le guide demande de ne mettre dans Grist que
-ce que tous les agents de l'instance peuvent voir (`docs/guide/administrateurs.md:1767-1770`,
+ce que tous les agents de l'instance peuvent voir (`docs/guide/administrateurs.md:1804-1807`,
 `docs/guide/rssi.md:1504-1506`). Le relevé du code trouve plus que Grist :
 
 - un collègue IA d'équipe publié peut lire avec le compte de son propriétaire, pour quiconque lui
@@ -130,9 +135,10 @@ Non-objectifs :
   collègue IA, sans personne ni groupe (`server/src/db/schema/plugins.ts:997`). `decide` ne reçoit
   pas la personne (`server/src/plugins/plugin-store/calls.ts:104-108`). Le guide le dit : « Le droit
   est celui du collègue IA, pas de la personne » (`docs/guide/administrateurs.md:662`).
-- **Là où les groupes servent déjà, ils élargissent :**
-  - les interrupteurs de fonctions (`admin.ts:30-33`) ;
-  - la politique réseau (`admin.ts:79-81`) ;
+- **Là où les groupes servent déjà, aucun ne découpe ce qu'un collègue IA lit :**
+  - les interrupteurs de fonctions, qu'un groupe ne fait qu'élargir (`admin.ts:30-33`) ;
+  - la politique réseau, où une ligne de groupe remplace celle de l'organisation, sauf si
+    celle-ci est verrouillée (`admin.ts:79-81`) ;
   - l'audience d'une application partagée d'un courtier, vérifiée à chaque appel
     (`server/src/plugins/shared-use.ts:109-133`, `calls.ts:932-960`). C'est le seul contrôle par
     groupe fait à la porte de chaque appel, et un précédent pour cette spec.
@@ -151,7 +157,7 @@ Deux collègues IA publiés à deux groupes lisent le même espace Grist.
 Les autres chemins ne joignent rien de plus :
 
 - **Consultation et relais.** Ils ne visent que les collègues IA que la personne du tour voit
-  (`server/src/agents/equipe.ts:65-67`, `:136-140` ; `server/src/agents/handoff.ts:364-384`).
+  (`server/src/agents/equipe.ts:65-67`, `:136-140` ; `server/src/agents/handoff.ts:393-413`).
 - **Groupe.** On n'y joint que les collègues IA que voit la personne qui écrit.
 - **Tâche programmée.** Elle tourne pour son propriétaire.
 
@@ -172,11 +178,11 @@ le collègue IA.
 | B. Google Drive, serveur ajouté par adresse au compte de chacun | Compte de la personne, ou **du propriétaire** d'un collègue IA d'équipe | Administrateur (droit), propriétaire (connexion) | **Oui** |
 | C. Grist | Clé de l'instance, une organisation | Exploitant (clé), administrateur (droit) | **Oui** |
 | D. Collections Albert, serveur ajouté par adresse au jeton du déploiement | Clé de l'instance | Administrateur, collection par collection | **Oui**, si le collègue IA est joignable de deux services |
-| E. Ordinateur du collègue IA | Personne, collègue IA « Isolé », ou instance | Exploitant (fournisseur), propriétaire (case « Isolé ») | **Oui**, selon le fournisseur et la case |
+| E. Ordinateur du collègue IA | Personne, collègue IA « Isolé », ou instance | Exploitant (fournisseur), propriétaire (case « Isolé » et publication) | **Oui**, selon le fournisseur, la case et la publication (#605) |
 | F. Mémoire, consignes de la personne | Personne | La personne | Non entre deux personnes ; à préciser pour une personne qui change de service |
-| G. Conversations, pièces jointes | Conversation | Ses membres | **Oui**, par un groupe |
-| H. Compétences partagées | Instance | Administrateur, sur demande | **Oui**, par un texte validé |
-| I. Registre | Instance | Administrateur | Vers l'administrateur ; faible ailleurs |
+| G. Conversations, pièces jointes | Conversation | Ses membres | **Oui**, par l'historique d'un groupe |
+| H. Compétences partagées, compétences personnelles | Instance ; personne | Administrateur, sur demande ; la personne | **Oui**, par un texte validé ; vers l'administrateur pour une compétence personnelle |
+| I. Registre | Instance | Administrateur | Vers l'administrateur, par les textes qui restent (#586, #587) ; faible ailleurs |
 | J. Sous-agents, consultation, relais | Ceux de la source lue | — | Hérite de B, C et D |
 | K. Tâches programmées, tours sans la personne | Ceux de la source lue | Le propriétaire de la tâche | Hérite de B, C et D, sans personne devant l'écran |
 
@@ -192,7 +198,7 @@ le collègue IA.
 #### B. Le compte du propriétaire d'un collègue IA d'équipe
 
 - **Le compte choisi à chaque appel.** `credentialActorFor` (`team-bots/team-bots.ts:167-238`)
-  choisit le compte de chaque appel. Il est branché dans le tour (`server/src/index.ts:1927-1934`),
+  choisit le compte de chaque appel. Il est branché dans le tour (`server/src/index.ts:1928-1935`),
   passé à chaque appel (`server/src/plugins/tools.ts:596-607`), puis ouvert par la porte
   (`calls.ts:1063-1069`).
 - **Le cas qui fuit.** Pour un collègue IA publié, si trois conditions sont réunies, l'appel part
@@ -209,7 +215,7 @@ le collègue IA.
   - Un serveur ajouté par adresse au compte de chacun, et les courtiers en mode personnel, qui ne
     sont pas retenus.
 - **Le guide est inexact pour Drive.** Il écrit « avec le compte de chaque personne »
-  (`administrateurs.md:2297-2302`), ce qui est faux pour un collègue IA d'équipe.
+  (`administrateurs.md:2334-2339`), ce qui est faux pour un collègue IA d'équipe.
 - **Fuite** : une personne des ressources humaines qui parle au collègue IA d'équipe d'un agent des
   finances lit le Drive de cet agent. Il en va de même pour une tâche programmée (K), une
   consultation (J) et tout administrateur, qui joint tous les collègues IA.
@@ -258,24 +264,35 @@ le collègue IA.
     (`server/src/config.ts:1898-1906`, phrase à `:1878`, test
     `server/tests/ordinateur-partage-plusieurs.test.ts`).
   - Le guide demande d'inscrire ce choix dans les décisions du déploiement
-    (`administrateurs.md:2743-2746`). C'est une acceptation écrite, pas un refus.
+    (`administrateurs.md:2780-2783`). C'est une acceptation écrite, pas un refus.
   - `docs/deployment.md:65-69` le dit « acceptable pour une équipe, pas comme frontière entre
     services ».
 - **Le collègue IA « Isolé ».**
   - Il n'est isolé qu'avec le superviseur (`server/src/agents/isolation.ts:24-28`) et qu'avec un
     propriétaire (`:86-88`).
-  - Peuvent l'utiliser : son propriétaire, tout le monde s'il est public, et tout administrateur
-    (`server/src/agents/computer-access.ts:18-28`).
-  - Public, il met les sessions de l'un à la portée de tous (`rssi.md:78-81`). Privé, il met les
-    sessions de son propriétaire à la portée de tout administrateur.
-  - Un membre d'un groupe de publication n'utilise pas l'ordinateur d'un collègue IA privé publié :
-    `canUseComputer` répond non.
+  - Son ordinateur ne dépend que de lui et de son propriétaire. `runsIsolated` ne lit ni la
+    personne du tour ni la publication (`isolation.ts:103-118`), et `seatOf` rend l'ordinateur du
+    collègue IA quelle que soit la personne (`server/src/computer/computer-key.ts:118`, `:160-165`).
+  - Voir son écran et le prendre en main, c'est autre chose : seuls son propriétaire, tout le monde
+    s'il est public, et tout administrateur le peuvent (`canUseComputer`,
+    `server/src/agents/computer-access.ts:18-28`).
+  - **Publié**, il travaille pour chaque membre de sa publication sur l'ordinateur qui porte les
+    sessions de son propriétaire. Le code le dit : « it still acts for them through its own
+    governed tools » (`computer-access.ts:12-16`). Le membre ne voit pas l'écran, mais ses tours y
+    tournent. C'est pour cela que l'accord de la spec 13 y est refusé (`browser_shared`,
+    `server/src/passwords/grants.ts:308-319`). L'issue #605 traite ce cas à part.
+  - **Public**, il met les sessions de l'un à la portée de tous (`rssi.md:78-81`). **Privé**, il met
+    les sessions de son propriétaire à la portée de tout administrateur.
 - **Rien ne s'efface entre deux tours.** Le disque garde les profils, cookies compris, et l'espace
   de travail (`agent-computer/src/workspace.ts:3-4`, `agent-computer/src/profiles.ts:14-17`).
   **Non vérifié** : où vont les téléchargements du navigateur.
-- **Fuite** : sur l'ordinateur partagé accepté par la variable, entre toutes les personnes. Avec un
-  collègue IA « Isolé » public, entre ses utilisateurs. Avec un collègue IA « Isolé » privé, vers
-  l'administrateur. Avec le superviseur et sans « Isolé », pas de fuite entre deux personnes.
+- **Fuite** :
+  - sur l'ordinateur partagé accepté par la variable, entre toutes les personnes ;
+  - avec un collègue IA « Isolé » publié, des sessions du propriétaire vers les personnes de la
+    publication (#605) ;
+  - avec un collègue IA « Isolé » public, entre tous ses utilisateurs ;
+  - avec un collègue IA « Isolé » privé, vers l'administrateur ;
+  - avec le superviseur et sans « Isolé », pas de fuite entre deux personnes.
 
 #### F. La mémoire, et ce qui est rangé par personne
 
@@ -312,21 +329,28 @@ le collègue IA.
 - **Aucun outil du modèle ne lit une autre conversation.** Ce constat repose sur une recherche par
   nom d'outil, non exhaustive.
 - **Une pièce jointe se lit par tout membre de la conversation**, une fois envoyée
-  (`server/src/channels/attachments.ts:1413-1418`, `:1444-1452`).
+  (`server/src/channels/attachments.ts:1413-1418`, `:1444-1460`). L'appartenance compte au moment
+  de la lecture : une personne ajoutée après l'envoi la lirait aussi. Aujourd'hui, un groupe ne
+  reçoit que du texte : son compositeur n'envoie que le texte et le collègue IA visé
+  (`app/src/components/channels/group-chat.tsx:212-232`).
 - **Un groupe accueille n'importe qui.**
   - Tout membre ajoute n'importe quelle personne connectée à l'instance, par son adresse, sans
-    condition de groupe ni de service (`server/src/channels/group.ts:428-447`, `:1115-1121`).
+    condition de groupe ni de service (`server/src/channels/group.ts:438-457`, `:1150-1156`).
   - La personne ajoutée « see[s] the whole shared transcript », soit les 200 derniers messages
-    (`group.ts:258-265`, `:1321-1341`).
+    (`group.ts:268-275`, `:1356-1377`).
 - **Ce qui retient une réponse.**
   - Dans un groupe, un collègue IA répond pour la personne qui a écrit, avec ses comptes et sa
     mémoire.
   - Avant que la réponse atteigne les autres membres, le partage privé ouvre une carte fermée à
     l'auteur : « Autoriser une fois » ou « Refuser » (`server/src/proactive/private-share.ts:1-30`).
+  - Une règle « Agir sans demander » déjà enregistrée pour ce public laisse passer le partage sans
+    carte (`private-share.ts:24-27`). C'est un geste, mais ancien : la personne ne voit pas ce qui
+    part.
 - **Fuite** : par un geste de la personne, oui. Elle ajoute un agent d'un autre service, qui lit
-  l'historique, ou elle autorise une réponse tirée de ses sources. Sans geste, non.
+  l'historique, elle autorise une réponse tirée de ses sources, ou une règle ancienne l'autorise
+  pour elle. Sans aucun geste, non.
 
-#### H. Les compétences partagées
+#### H. Les compétences partagées, et les compétences personnelles
 
 - **Le partage.** Une compétence apprise devient celle de l'équipe après la validation d'un
   administrateur (`server/src/apprentissage/store.ts:880-915`, route gardée par `requireAdmin`,
@@ -340,22 +364,42 @@ le collègue IA.
 - **Les garde-fous.** Avant la demande, une relecture locale signale ce qui ressemble à une donnée
   de mission, mais « Elle ne bloque rien » (`server/src/apprentissage/relecture.ts:8-10`). La
   personne coche une case, puis l'administrateur valide (`docs/guide/agents.md:927-932`).
-- **Fuite** : oui, par un texte qu'un administrateur a lu et validé.
+- **Les compétences personnelles.** Une compétence qu'une personne écrit à la main est à elle et ne
+  sert qu'à ses collègues IA. Mais l'administrateur lit son texte, comme celui de toutes les
+  compétences d'origine autre que l'apprentissage
+  (`server/src/plugins/plugin-store/skills.ts:63-71`), par la même page des applications. Les
+  compétences apprises d'une autre personne lui restent cachées tant qu'elles ne sont pas
+  partagées (`skills.ts:57-61`).
+- **Fuite** : oui, par un texte qu'un administrateur a lu et validé. Et vers l'administrateur, par
+  le texte d'une compétence personnelle écrite à la main.
 
 #### I. Le registre
 
-- **Réservé à l'administrateur** (`/api/admin/audit-events`, `server/src/app.ts:1125-1128`).
-- **Il garde des identifiants, pas le contenu** : « A successful result is somebody's data […] no
-  business in an audit row that an administrator can read » (`calls.ts:1141-1146`).
-- **Une exception.** `agent.handoff_offered` garde les 500 premiers caractères de la demande d'un
-  collègue IA à un autre (`server/src/agents/handoff.ts:584`).
+- **Réservé à l'administrateur**, par l'API (`/api/admin/audit-events`,
+  `server/src/app.ts:1125-1128`) et par l'export CSV (`app.ts:1155-1180`).
+- **Un appel d'application n'y laisse que des identifiants** : « A successful result is somebody's
+  data […] no business in an audit row that an administrator can read » (`calls.ts:1141-1146`).
+- **Depuis #560, le texte d'un partage privé n'y reste plus.**
+  - `agent.handoff_offered` ne garde le texte d'un relais, ses 500 premiers caractères, qu'entre
+    deux collègues IA privés de la même personne (`botOfTheSamePerson`,
+    `server/src/agents/handoff.ts:190-199`). Sinon, il n'en garde que la longueur
+    (`handoff.ts:620-626`).
+  - `agent.escalated` et `agent.escalation_failed` ne gardent plus une question que d'autres
+    liraient (`server/src/agents/escalation.ts:185-191`).
+- **Des textes restent pourtant.**
+  - Les lignes écrites avant #560 gardent le leur, et l'export CSV comme l'API le rendent encore à
+    l'administrateur ([#587](https://github.com/wevalue-consulting/escouade/issues/587), ouverte).
+  - La raison libre du relecteur automatique (`approval.evaluated`) peut reprendre la tâche
+    ([#586](https://github.com/wevalue-consulting/escouade/issues/586), ouverte).
+  - Le texte d'un relais entre deux collègues IA de la même personne reste, et il peut porter une
+    donnée de service.
 - **Les fonctions de données des composants.** `botActivity` et `recentRefusals` lisent le registre
   de toute l'instance (`server/src/components/functions.ts:136-183`). Toute personne qui peut
   utiliser le collègue IA peut les appeler, dès qu'un administrateur a accordé la fonction au
   composant (`server/src/components/routes.ts:366`, `:426`). Elles rendent des noms de collègues IA,
   des comptes et des motifs de refus.
-- **Fuite** : vers l'administrateur, par conception. Vers une autre personne, faible, et seulement
-  par un composant.
+- **Fuite** : vers l'administrateur, par les textes qui restent. Vers une autre personne, faible, et
+  seulement par un composant.
 
 #### J. Les sous-agents, la consultation et le relais
 
@@ -365,9 +409,10 @@ le collègue IA.
 - Le collègue consulté lit avec le compte que lui donne `credentialActorFor`. La liste blanche
   admet les lectures revues d'une application à clé de service, comme Grist
   (`server/src/agents/consultation.ts:15-19`).
-- **Le relais** cherche sa cible parmi les collègues IA que la personne voit (`handoff.ts:364-384`).
-  Vers le collègue IA d'une autre personne, il demande l'accord du propriétaire
-  (`server/src/agents/handoff-tool.ts:255-259`).
+- **Le relais** cherche sa cible parmi les collègues IA que la personne voit (`handoff.ts:393-413`).
+  Vers le collègue IA d'une autre personne, c'est la personne du tour, propriétaire de la
+  conversation, qui donne son accord, par la carte du partage privé
+  (`server/src/agents/handoff-tool.ts:255-260`, `server/src/agents/coordination-wiring.ts:163-177`).
 - **Ni l'un ni l'autre n'ouvre de source nouvelle.** Ils héritent de B, C et D : la personne
   consulte un collègue IA qu'elle voit, qui lit le Drive de son propriétaire ou l'organisation
   Grist.
@@ -386,6 +431,11 @@ le collègue IA.
 - **Un point de suivi est plus étroit.** Il ne lit qu'une application que la personne a connectée
   avec son propre compte (`calls.ts:280-309`), donc pas Grist. Une tâche lancée d'un point de suivi
   est un tour de la personne (`server/src/tasks/turn.ts:61-70`).
+- **La Messagerie s'ouvre dans une telle tâche.** Le tour porte `PERSON_INITIATOR`
+  (`tasks/turn.ts:117`), et `pendantLaSession` rend alors vrai
+  (`server/src/plugins/pendant-la-session.ts:18`). La Messagerie, réservée à la session de la
+  personne, y est donc ouverte sans elle. Ce n'est pas une fuite entre services : `askerAccountOnly`
+  garde l'appel sur sa propre boîte. C'est une question de `sessionOnly`, pour une issue à part.
 - **Fuite** : celle de B, C et D, sans personne devant l'écran pour s'en apercevoir.
 
 #### L'administrateur
@@ -394,7 +444,10 @@ le collègue IA.
   `runtime-agents.ts:216`). Par B et D, il lit donc les sources de tous les services.
 - **Il utilise l'ordinateur de tout collègue IA** (`computer-access.ts:22-27`), donc les sessions du
   propriétaire d'un collègue IA « Isolé ».
-- **Il lit le registre.**
+- **Il lit le registre**, par l'API et par l'export CSV, avec les textes qui y restent (I).
+- **Il lit le texte des compétences personnelles** que chaque personne écrit à la main (H,
+  `skills.ts:63-71`), mais pas celui de ses compétences apprises tant qu'elles ne sont pas
+  partagées.
 - **Ce que le relevé n'a pas trouvé.** Aucune route ne lui fait lire les conversations ou la mémoire
   des autres. La recherche n'est pas exhaustive.
 - **Son rôle vaut pour toute l'instance** (`server/src/db/schema/core.ts:29`). Il n'existe pas
@@ -427,8 +480,9 @@ fait foi est à trancher (question 1).
   un groupe ordinaire.
 - **Sans variable, un refus au démarrage.** Une instance à plusieurs personnes sans cette variable
   refuse de démarrer, avec une phrase qui dit quoi écrire. `OPENBOT_SERVICES=instance` déclare un
-  seul service, toute l'instance. C'est le comportement d'aujourd'hui, choisi en connaissance de
-  cause (question 3). Le précédent est `OPENBOT_SHARED_COMPUTER` (`config.ts:1898-1906`).
+  seul service, toute l'instance. Ce n'est pas une instance à services : c'est le comportement
+  d'aujourd'hui, choisi en connaissance de cause, ordinateur partagé accepté compris (question 3).
+  Le précédent est `OPENBOT_SHARED_COMPUTER` (`config.ts:1898-1906`).
 - **La lecture.** Le serveur lit les services d'une personne (`servicesOf`, nom proposé) à chaque
   appel qui en dépend, jamais depuis une copie en mémoire. Un changement de service vaut dès l'appel
   suivant (question 6).
@@ -441,7 +495,7 @@ fait foi est à trancher (question 1).
 
 | Option | Coût | Ce que ça casse | Réversible |
 |---|---|---|---|
-| a. Toujours le compte de la personne du tour : la branche du propriétaire de `credentialActorFor` (`team-bots.ts:184-190`) disparaît | Faible | Un collègue IA d'équipe ne lit plus la boîte ou le Drive de son propriétaire pour les autres | Oui |
+| a. Toujours le compte de la personne du tour : la branche du propriétaire de `credentialActorFor` (`team-bots.ts:184-190`) disparaît | Faible | Un collègue IA d'équipe ne lit plus, pour les autres, le Drive de son propriétaire ni un serveur ajouté par adresse à son compte | Oui |
 | b. Seulement sur une instance à services | Faible | La même chose, sur ces instances seulement ; deux comportements à tester | Oui |
 | c. Seulement si la publication tient dans les services du propriétaire | Moyen | Moins de cas ; la règle dépend de la publication, qui change | Oui |
 
@@ -519,6 +573,8 @@ n'est plus isolé, et il tourne sur l'ordinateur de chaque personne.
 
 - C'est le comportement d'aujourd'hui quand l'administrateur retire l'interrupteur
   (`isolation.ts:11-14`). La case reste cochée, et l'écran dit pourquoi.
+- Le cas publié fuit sur toute instance, à services ou non : #605 le traite à part, sans attendre
+  la notion de service. L'issue 5 en garde l'essai.
 - Un administrateur n'utilise plus l'ordinateur « Isolé » d'un collègue IA qui n'est pas le sien.
   Il peut encore le réinitialiser ou l'arrêter (question 12).
 - Option écartée : limiter un collègue IA « Isolé » aux services de son propriétaire. Une connexion
@@ -540,6 +596,9 @@ finances ».
   peut pas rejoindre ce groupe. »
 - **Les groupes d'avant.** Un groupe créé avant l'instance à services prend le service commun à
   tous ses membres. S'il n'y en a pas, il passe en lecture seule.
+- **Les pièces jointes.** Un groupe n'en reçoit pas aujourd'hui. Le jour où il en recevra, la
+  règle tient sans rien ajouter : une pièce jointe se lit par appartenance au moment de la lecture,
+  et seule une personne du service entre dans le groupe.
 - **Les groupes entre services** reviendront par (b) si un besoin apparaît.
 
 À trancher, parce que la recommandation retire le travail entre services en groupe (question 11).
@@ -572,17 +631,29 @@ instance à services, il choisit « commune » en connaissance de cause.
 
 ### 9. Le registre et l'administrateur (issue 9)
 
-- **Le texte des relais.** `agent.handoff_offered` ne garde plus le texte de la demande, mais sa
-  longueur (`handoff.ts:584`). Le texte d'un collègue IA peut porter une donnée de service. Option
-  écartée : le garder sur les seules instances sans services, ce qui donnerait deux registres à
-  relire.
+- **Ce que #560 a fait, et ce qui reste.** Le texte d'un relais vers une autre personne et la
+  question que d'autres liraient ne vont plus au registre (I). Restent trois textes, que
+  l'administrateur lit encore :
+  - les lignes d'avant #560, rendues par l'export CSV et l'API : #587, prérequis de l'issue 9 ;
+  - la raison libre du relecteur automatique, qui peut reprendre la tâche : #586, prérequis aussi ;
+  - le texte d'un relais entre deux collègues IA privés de la même personne
+    (`handoff.ts:620-626`). Sur une instance à services, il ne garde plus que sa longueur, comme
+    vers une autre personne. C'est le texte de la personne, et il peut porter une donnée de
+    service. Option écartée : le garder, parce que l'administrateur relit ce que la personne a
+    confié à ses propres collègues IA, ce qui n'est pas de la configuration.
+- **Les compétences personnelles.** Sur une instance à services, l'administrateur voit d'une
+  compétence écrite à la main par une autre personne son titre, son résumé et les outils qu'elle
+  déclare : c'est la configuration. Il ne lit plus ses consignes, qui sont à la personne et peuvent
+  porter une donnée de service (`skills.ts:63-71`). Option écartée : les lui laisser lire, ce qui
+  lui laisse un chemin vers les données de tous les services.
 - **Les fonctions des composants.** Sur une instance à services, `botActivity` et `recentRefusals`
   ne comptent que les lignes des collègues IA que la personne peut joindre. Option écartée : les
   réserver à l'administrateur, ce qui retire une fonction pour une fuite faible.
 - **Ce que lit l'administrateur.**
   - Sur une instance à services, il lit les sources comme toute personne, selon ses services (points
     3, 4 et 5).
-  - Il garde le registre, qui ne porte que des identifiants, et la configuration.
+  - Il garde la configuration (collègues IA, droits, applications, titres et outils des
+    compétences) et le registre, une fois #586 et #587 livrées et le texte des relais retiré.
   - Le guide du RSSI l'écrit (question 12).
 
 ### 10. Ce que règle l'exploitant, ce que garantit le produit
@@ -592,7 +663,7 @@ instance à services, il choisit « commune » en connaissance de cause.
 | Déclare les services (`OPENBOT_SERVICES`) et pousse les groupes par SCIM, ou laisse l'administrateur les saisir | Refuse de démarrer à plusieurs personnes sans `OPENBOT_SERVICES` |
 | Crée une organisation Grist et un compte de service par service | Refuse de démarrer une instance à services dont Grist n'a pas d'organisation pour chaque service, ou une organisation « commune » déclarée |
 | Donne un ordinateur par personne (superviseur), ou aucun ordinateur | Refuse l'ordinateur partagé sur une instance à services, variable ou pas |
-| Pose `SIGNIN_ALLOWED_EMAIL_DOMAINS` (`config.ts:1070-1072`) aux domaines du client | Ne lit jamais avec le compte d'un autre |
+| Pose `SIGNIN_ALLOWED_EMAIL_DOMAINS` (`config.ts:1070-1072`) aux domaines du client ; pour une instance qui n'ouvre qu'à un service, la liste d'adresses de l'issue 11 (question 17) | Ne lit jamais avec le compte d'un autre |
 | Une instance par client | À chaque appel d'une source à clé de l'instance, vérifie le service de la personne du tour |
 | N'ouvre ni Slack, ni Teams, ni courtier, ni l'édition personnelle | Refuse de les ouvrir sur une instance à services |
 | | Garde les groupes, la mémoire observée et les compétences partagées dans un service |
@@ -634,7 +705,7 @@ Chaque issue apporte son essai, dans un même fichier de tests d'intégration
 | Risque | Mesure |
 |---|---|
 | L'exploitant oublie de déclarer les services : tout le monde est d'un même service sans le savoir. | Le serveur refuse de démarrer sans `OPENBOT_SERVICES` ; `instance` se choisit en l'écrivant (question 3). |
-| Une instance déjà en service refuse de démarrer après la version qui exige `OPENBOT_SERVICES`. | Le journal des versions le dit ; l'exploitant pose `OPENBOT_SERVICES=instance` avant de passer à cette version, comme pour `OPENBOT_SHARED_COMPUTER` ; la phrase du refus dit quoi écrire. |
+| Une instance déjà en service refuse de démarrer après la version qui exige `OPENBOT_SERVICES`. | Le journal des versions le dit ; l'exploitant pose `OPENBOT_SERVICES=instance` avant de passer à cette version, comme pour `OPENBOT_SHARED_COMPUTER`, et rien d'autre ne change pour elle (question 3) ; la phrase du refus dit quoi écrire. |
 | SCIM n'est pas branché chez le client ; `users.groups` reste vide. | L'administrateur saisit les services (option 1b) ; une personne sans service ne lit que ses comptes et les sources communes (question 7). |
 | Un nom de groupe mal tapé vise un groupe vide. | Le service d'une source ou d'un groupe se choisit dans la liste de `OPENBOT_SERVICES`, jamais en texte libre ; l'écran Personnes signale un service déclaré dont aucun membre n'est connu. |
 | Retirer le compte du propriétaire casse un usage existant. | Le pilotage relève les collègues IA d'équipe qui s'en servent sur chaque instance avant la version (question 8). |
@@ -642,7 +713,7 @@ Chaque issue apporte son essai, dans un même fichier de tests d'intégration
 | Un agent de deux services porte d'un service à l'autre ce qu'il a lu. | C'est un agent habilité dans les deux. La règle vaut entre personnes, pas dans la tête d'une personne (question 5). |
 | L'ordinateur par personne coûte plus cher à héberger. | Pas d'ordinateur sur l'instance, si le client n'en a pas besoin (option 5b). |
 | L'administrateur ne peut plus vérifier qu'un collègue IA lit bien Grist d'un service dont il n'est pas. | Il se fait ajouter au service par l'annuaire, et le registre l'écrit ; ou il essaie depuis un compte de ce service. |
-| Une semaine ne suffit pas pour tout livrer. | L'instance ouvre à un seul service (`OPENBOT_SERVICES=instance`, un client et un service) tant que les issues 1 à 6 ne sont pas livrées (question 17). |
+| Une semaine ne suffit pas pour tout livrer. | Question 17 : l'instance n'ouvre qu'à un service, tenu par une liste d'adresses admises (issue 11), avec les issues 2 et #605 et l'ordinateur réglé ; ou l'ouverture attend les issues 1 à 6 et 10. |
 
 ## Questions ouvertes
 
@@ -650,18 +721,29 @@ Chaque question porte une recommandation. « À trancher par le responsable du p
 choix de produit ou d'argent. Les autres sont des propositions, qui se tranchent avec elles (règle
 du README des specs). Les huit questions de #575 y sont toutes, avec leur numéro dans l'issue.
 
-1. **Qu'est-ce qu'un service, et qui le tient ?** (#575, question 1) Un groupe de l'annuaire déclaré
-   comme service par l'exploitant (`OPENBOT_SERVICES`). Il vient de SCIM quand le client le pousse,
-   et de l'écran de l'administrateur sinon ; un seul des deux fait foi à la fois. **À trancher par
-   le responsable du produit** : faut-il que l'administrateur d'Escouade puisse dire qui est de quel
-   service ?
+1. **Qu'est-ce qu'un service, et qui le tient ?** (#575, question 1) Un groupe de l'annuaire que
+   l'exploitant déclare comme service (`OPENBOT_SERVICES`). Il vient de SCIM, le protocole par
+   lequel l'annuaire du client pousse ses comptes et ses groupes, quand le client le branche ;
+   sinon, de l'écran de l'administrateur. Un seul des deux fait foi à la fois. **À trancher par le
+   responsable du produit** : faut-il que l'administrateur d'Escouade puisse dire qui est de quel
+   service ? Le coût : un second annuaire à tenir dans Escouade, avec un écran et une route, qui
+   peut dériver de celui du client. Sans lui, un client qui n'a pas SCIM ne peut déclarer aucun
+   service.
 2. **Quelles données sont dans le périmètre ?** (#575, question 2) Toutes celles de l'inventaire,
    de A à K, et ce que voit l'administrateur. Ce que la source donne à la personne elle-même est la
    décision de la source (non-objectif). Proposé.
-3. **Ce qui allume les règles.** Elles valent dès qu'un service est déclaré. Une instance à
-   plusieurs personnes refuse de démarrer sans `OPENBOT_SERVICES`, et `OPENBOT_SERVICES=instance`
-   déclare un seul service. **À trancher par le responsable du produit** : à la mise à jour, toute
-   instance déjà en service, à plusieurs personnes, doit poser la variable avant de redémarrer.
+3. **Une instance à plusieurs personnes, sans service déclaré ?** Deux voies.
+   - (a) Elle refuse de démarrer sans `OPENBOT_SERVICES`. `OPENBOT_SERVICES=instance` déclare
+     qu'elle n'a qu'un service, toute l'instance. Ce n'est pas une instance à services : rien
+     d'autre ne change pour elle, l'ordinateur partagé accepté par `OPENBOT_SHARED_COMPUTER=true`
+     compris (spec 08, question 5). Coût : une ligne que l'exploitant pose sur chaque instance à
+     plusieurs personnes avant la mise à jour, faute de quoi elle ne redémarre pas.
+   - (b) Sans la variable, l'instance n'a qu'un service, et elle démarre. Coût nul, mais un
+     exploitant qui oublie de déclarer les services d'un client ouvre une instance sans
+     cloisonnement, et rien ne le lui dit.
+
+   Recommandation : (a), parce que l'oubli est le risque principal. **À trancher par le
+   responsable du produit.**
 4. **Un collègue IA publié à plusieurs services ?** (#575, question 3) Permis. Il lit, pour chaque
    personne, les sources de ses services, et seulement elles (point 3). Proposé.
 5. **Un agent de deux services ?** (#575, question 4) Il lit les sources de ses deux services, dans
@@ -674,7 +756,10 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
    et les sources « communes ». L'écran le lui dit. Proposé.
 8. **Jamais le compte d'un autre, partout ?** Oui, sur toute instance, même sans services (point 2).
    **À trancher par le responsable du produit** : cela retire une fonction de l'amont, un collègue
-   IA d'équipe sur la boîte ou le Drive de son propriétaire.
+   IA d'équipe qui lit avec le compte de son propriétaire. Le coût est petit : aucune boîte n'y
+   passe, puisque la Messagerie et Microsoft 365 sont déjà réservées au compte de la personne. Se
+   perdent Google Drive, que #205 fermera par défaut, et un serveur ajouté par adresse au compte de
+   chacun.
 9. **Grist : une organisation et une clé par service ?** Oui (option 4a). Une organisation
    « commune » reste possible, déclarée comme telle. **À trancher par le responsable du produit** :
    coût d'exploitation, une organisation et un compte de service par service. La spec 05 a retenu
@@ -688,12 +773,20 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
     services.
 11. **Les groupes entre services ?** Non : un groupe appartient à un service (option 6a). **À
     trancher par le responsable du produit** : cela retire le travail en groupe entre services.
-12. **L'administrateur voit-il les données de tous les services ?** (#575, question 5) Non. Il lit
-    les sources selon ses propres services, comme tout le monde. Il n'a pas de passe-droit à la
-    porte de chaque appel ni sur l'ordinateur « Isolé » d'un autre. Il garde le registre, qui ne
-    porte que des identifiants, et la configuration. Le guide du RSSI l'écrit, dans une section
-    « Cloisonnement entre services ». **À trancher par le responsable du produit** : c'est souvent
-    la direction du numérique du client qui administre.
+12. **L'administrateur voit-il les données de tous les services ?** (#575, question 5) Non, sur une
+    instance à services.
+    - Il lit les sources selon ses propres services, comme tout le monde. Il n'a de passe-droit ni à
+      la porte de chaque appel, ni sur l'ordinateur « Isolé » d'un autre.
+    - Il garde la configuration : collègues IA, droits, applications, et le titre, le résumé et les
+      outils déclarés de chaque compétence. Les consignes d'une compétence qu'une autre personne a
+      écrite à la main sont à elle, et il ne les lit plus (point 9).
+    - Le registre, aujourd'hui, ne porte pas que des identifiants. Gardent du texte : les lignes
+      d'avant #560 (#587), la raison du relecteur automatique (#586), et le relais entre deux
+      collègues IA de la même personne. La spec veut qu'il n'en garde plus (issue 9).
+    - Le guide du RSSI l'écrit, dans une section « Cloisonnement entre services ».
+
+    **À trancher par le responsable du produit** : c'est souvent la direction du numérique du client
+    qui administre, et elle perd la lecture de ces textes.
 13. **Entre deux clients ?** (#575, question 6) Une instance par client, exigée. Pas de
     cloisonnement de clients dans une instance. L'exploitant pose `SIGNIN_ALLOWED_EMAIL_DOMAINS`.
     Proposé.
@@ -706,11 +799,27 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
     édition personnelle), et de `OPENBOT_SERVICES` absente. Proposé.
 16. **Les compétences partagées ?** Partagées à un service, après l'ouverture (point 8). D'ici là,
     l'administrateur valide « commune » en connaissance de cause. Proposé.
-17. **Étape et ordre.** Les issues 1 à 6 et 10 passent avant l'ouverture de l'instance dédiée à un
-    client s'il a plusieurs services ; les issues 7 à 9 suivent. Si elles ne sont pas prêtes,
-    l'instance ouvre à un seul service (`OPENBOT_SERVICES=instance`), avec l'issue 2 livrée et
-    l'ordinateur réglé (point 5). **À trancher par le responsable du produit** : ouvrir à un seul
-    service, ou attendre.
+17. **L'ouverture de l'instance dédiée, dans une semaine.** Recommandation : si la date tient,
+    l'instance n'ouvre qu'à un service, et c'est le produit qui le tient. Il faut pour cela une
+    liste d'adresses admises à la connexion (issue 11), l'issue 2, #605 et l'ordinateur réglé
+    (point 5). Elle s'ouvre aux autres services quand les issues 1 à 6 et 10 sont livrées ; les
+    issues 7 à 9 suivent.
+
+    Pourquoi une liste d'adresses : rien, aujourd'hui, ne réserve une instance à un service.
+    - `SIGNIN_ALLOWED_EMAIL_DOMAINS` ne filtre que par domaine (`config.ts:1070-1072`).
+    - ProConnect ne filtre pas par `siret` et ne donne pas de groupe.
+    - Tout agent du domaine qui se connecte reçoit un compte. L'administrateur ne peut que lui
+      retirer l'accès après coup (`/api/admin/people/:userId/access`, `server/src/app.ts:1337`).
+    - `OPENBOT_SERVICES` n'existe qu'après l'issue 1.
+
+    Les trois voies :
+    - (a) attendre les issues 1 à 6 et 10 pour ouvrir à plusieurs services. Coût : le délai ;
+    - (b) ouvrir à un seul service, tenu par une liste d'adresses (issue 11). Coût : une petite
+      issue dans l'authentification, en zone sensible, et une liste que l'exploitant tient à jour ;
+    - (c) ouvrir à un seul service par consigne, en ne donnant l'adresse qu'à ce service. C'est la
+      consigne d'usage que le responsable du produit a écartée ; elle ne se prend que par écrit.
+
+    **À trancher par le responsable du produit** : (b), (a), ou (c) par écrit.
 18. **Zone sensible.** Toutes les issues du découpage portent le label `zone-sensible` et attendent
     la revue d'agent de `CLAUDE.md`. #575 la porte, et ces issues décident ce qu'un collègue IA
     lit. Les chemins sensibles de `CLAUDE.md` qu'elles touchent sont nommés dans chacune. Proposé.
@@ -718,7 +827,7 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
 ## Terminé quand
 
 1. Le serveur sait le service d'une personne, à chaque appel. Une instance à plusieurs personnes
-   refuse de démarrer sans services déclarés. Testé.
+   refuse de démarrer sans `OPENBOT_SERVICES`. Testé.
 2. Aucun appel d'application ne part avec le compte d'une autre personne que celle du tour. Testé.
 3. Sur une instance à services, chaque source à clé de l'instance porte un service, ou est déclarée
    « commune ». Un appel de la personne d'un autre service est refusé avant tout envoi. Testé.
@@ -730,17 +839,24 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
    Testé.
 7. Un fait observé dans un service n'est plus rendu après un changement de service. Testé.
 8. Une compétence partagée l'est à un service. Testé.
-9. Le registre ne garde plus le texte d'un relais. Les fonctions des composants ne comptent que ce
-   que la personne peut joindre. Testé.
-10. L'essai à deux comptes de deux services passe dans la CI, et la démonstration est faite sur
+9. Sur une instance à services, le registre ne rend plus de texte : ni d'un relais, même entre deux
+   collègues IA de la même personne, ni d'une ligne d'avant #560 (#587), ni de la raison du
+   relecteur automatique (#586). L'administrateur ne lit pas les consignes de la compétence
+   personnelle d'une autre personne. Les fonctions des composants ne comptent que ce que la
+   personne peut joindre. Testé.
+10. Si la question 17 retient la liste d'adresses, une adresse qui n'y est pas ne se connecte pas.
+    Testé.
+11. L'essai à deux comptes de deux services passe dans la CI, et la démonstration est faite sur
     l'instance avant son ouverture.
-11. Le guide le dit : `docs/guide/rssi.md` (une section « Cloisonnement entre services »),
+12. Le guide le dit : `docs/guide/rssi.md` (une section « Cloisonnement entre services »),
     `docs/guide/administrateurs.md` et `docs/guide/agents.md`.
 
 ## Découpage en issues
 
 Les issues ne sont pas encore créées. Le pilotage les crée après l'arbitrage. Toutes sont en étape
-« pilote administration » et portent le label `zone-sensible` (question 18). Le dépôt est
+« pilote administration » et portent le label `zone-sensible` (question 18). L'issue 11 ne vaut que
+si la question 17 la retient. Le cas du collègue IA « Isolé » publié est déjà pris à part par #605,
+que le pilotage fait passer avant l'ouverture. Le dépôt est
 escouade. Chacune met à jour sa page du guide dans le même commit et ajoute son essai au fichier de
 la section « L'essai à deux comptes ».
 
@@ -766,7 +882,7 @@ Dans chaque essai, A est du service « Finances » et B du service « Ressources
    - Chemins sensibles : aucun de la liste de `CLAUDE.md`, mais la porte de chaque appel
      (`calls.ts`) et `team-bots.ts`.
    - Contenu : la branche du propriétaire retirée ; `askerAccountOnly` pour Google Drive ; la phrase
-     du guide sur Drive corrigée (`administrateurs.md:2297-2302`) ; le banc de mutants concerné mis
+     du guide sur Drive corrigée (`administrateurs.md:2334-2339`) ; le banc de mutants concerné mis
      à jour s'il vise ces lignes.
    - Terminé quand :
      - un collègue IA d'équipe publié, à qui l'administrateur a donné Drive et dont le propriétaire
@@ -809,20 +925,25 @@ Dans chaque essai, A est du service « Finances » et B du service « Ressources
      avec la clé des finances.
 5. **L'ordinateur sur une instance à services** (« Ce qu'on ajoute », 5).
    - Prérequis : issue 1 pour le refus au démarrage, question 10 tranchée. La part sur le collègue
-     IA « Isolé » et l'administrateur peut partir tout de suite.
+     IA « Isolé » et l'administrateur peut partir tout de suite. #605 corrige avant elle le cas du
+     collègue IA « Isolé » publié, sur toute instance ; cette issue en garde l'essai.
    - Chemins sensibles : aucun de la liste (`server/src/config.ts` pour le refus au démarrage,
      `server/src/agents/` pour l'ordinateur) ; `supervisor/` seulement si le superviseur change, ce
      qui n'est pas prévu.
    - Contenu : l'ordinateur partagé refusé sur une instance à services, même avec
      `OPENBOT_SHARED_COMPUTER=true` ; « Isolé » inactif pour un collègue IA public ou publié ;
      `canUseComputer` sans la clause de l'administrateur pour l'ordinateur « Isolé » d'un autre ;
-     `docs/guide/rssi.md:68-95` et `administrateurs.md:2743-2746` réécrits.
+     `docs/guide/rssi.md:68-95` et `administrateurs.md:2780-2783` réécrits.
    - Terminé quand les trois règles sont testées, et que la phrase du refus au démarrage est
      comparée en entier.
-   - Essai : A coche « Isolé » sur un collègue IA public, s'y connecte à un site et écrit un fichier
-     dans son dossier. B utilise ce collègue IA. Il tourne sur son propre ordinateur, ne voit ni la
-     session ni le fichier, et le même essai vaut pour un administrateur sur un collègue IA
-     « Isolé » privé de A.
+   - Essai, en trois cas. Chaque fois, A s'y connecte à un site et écrit un fichier dans le dossier
+     du collègue IA.
+     - A coche « Isolé » sur un collègue IA privé et le publie à toute l'équipe (#605). B lui
+       parle : le tour de B tourne sur l'ordinateur de B, et ne lit ni la session ni le fichier de
+       A.
+     - A coche « Isolé » sur un collègue IA public. B l'utilise : même résultat.
+     - Un administrateur qui n'est pas des finances utilise un collègue IA « Isolé » privé de A :
+       même résultat, et l'écran de cet ordinateur lui est refusé.
 6. **Un groupe appartient à un service** (« Ce qu'on ajoute », 6).
    - Prérequis : issue 1, question 11 tranchée.
    - Chemins sensibles : `server/drizzle/`, pour le service du canal.
@@ -855,16 +976,26 @@ Dans chaque essai, A est du service « Finances » et B du service « Ressources
    - Essai : une compétence de A est partagée au service des finances. B ne lit son texte ni dans
      la page des applications ni dans le prompt d'aucun de ses collègues IA.
 9. **Le registre et l'administrateur** (« Ce qu'on ajoute », 9).
-   - Prérequis : issues 1 et 3, question 12 tranchée.
+   - Prérequis : issues 1 et 3, question 12 tranchée, et #586 et #587 livrées. #560 a déjà retiré
+     du registre le texte d'un relais vers une autre personne et la question que d'autres liraient.
    - Chemins sensibles : aucun de la liste ; le registre.
-   - Contenu : la longueur au lieu du texte dans `agent.handoff_offered` ; les fonctions des
+   - Contenu : sur une instance à services, la longueur au lieu du texte dans
+     `agent.handoff_offered`, même entre deux collègues IA privés de la même personne ; les
+     consignes de la compétence personnelle d'une autre personne cachées à l'administrateur, qui
+     en garde le titre, le résumé et les outils déclarés (`skills.ts:63-71`) ; les fonctions des
      composants filtrées ; la section « Cloisonnement entre services » du guide du RSSI, qui dit ce
      que voit l'administrateur.
-   - Terminé quand aucune ligne de registre n'a le texte d'un relais, et que `recentRefusals`
-     appelée par B ne compte que les collègues IA que B peut joindre.
-   - Essai : un collègue IA de A relaie une demande qui nomme un montant. Le registre, et donc
-     l'administrateur, ne la lit pas. B appelle `botActivity` et `recentRefusals` et n'y voit aucun
-     collègue IA réservé aux finances.
+   - Terminé quand, sur une instance à services, aucune ligne de registre écrite après la version
+     n'a le texte d'un relais, que l'administrateur ne lit pas les consignes de la compétence
+     personnelle d'une autre personne, et que `recentRefusals` appelée par B ne compte que les
+     collègues IA que B peut joindre.
+   - Essai :
+     - un collègue IA privé de A relaie à un autre collègue IA privé de A une demande qui nomme un
+       montant : ni l'API du registre, ni son export CSV ne rendent ce montant ;
+     - B écrit à la main une compétence qui nomme un dossier des ressources humaines : un
+       administrateur qui est des finances en voit le titre, pas les consignes ;
+     - B appelle `botActivity` et `recentRefusals` et n'y voit aucun collègue IA réservé aux
+       finances.
 10. **L'essai à deux comptes sur l'instance, avant l'ouverture.**
     - Prérequis : issues 1 à 6.
     - Chemins sensibles : aucun.
@@ -876,3 +1007,14 @@ Dans chaque essai, A est du service « Finances » et B du service « Ressources
     - Essai : B tente, depuis l'écran, chaque chemin de l'inventaire vers les données de A : un
       fichier Drive, un tableau Grist, une collection, l'ordinateur « Isolé », un groupe, la
       mémoire, une tâche programmée, une consultation et un relais. Il ne voit rien de A.
+11. **Une liste d'adresses admises à la connexion**, si la question 17 la retient.
+    - Prérequis : question 17 tranchée en faveur de la liste.
+    - Chemins sensibles : `server/src/auth/`.
+    - Contenu : `SIGNIN_ALLOWED_EMAILS` (nom proposé), une liste d'adresses relue à chaque
+      connexion, refusée au même endroit que les domaines (`emailDomainAllowed`,
+      `server/src/auth/email-domain.ts:87-98`, appelé par `server/src/auth/index.ts:753`) ; le
+      message de refus ; la procédure de l'exploitant dans `docs/guide/administrateurs.md`.
+    - Terminé quand une adresse hors de la liste ne se connecte pas, même du bon domaine, et qu'une
+      personne retirée de la liste ne se reconnecte plus. Testé.
+    - Essai : seule l'adresse de A est dans la liste. B, du même domaine, se connecte par le même
+      fournisseur d'identité : il est refusé, aucun compte n'est créé, et il ne voit rien de A.
