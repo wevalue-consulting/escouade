@@ -1536,6 +1536,14 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   `/sign?error=…` ne fait lire aucune phrase de son auteur. Vérifié par
   `server/tests/sso-config-chiffree.integration.test.ts` (ProConnect, OIDC, SAML, avec et sans SCIM)
   et `app/tests/refus-de-connexion.test.tsx`.
+- **Un refus garde l'autorisation en cours, sans ouvrir de redirection** (#510). Quand la page de
+  connexion porte un `flow_id`, elle envoie au fournisseur une adresse de refus construite sur sa
+  propre origine, `/sign?flow_id=<valeur encodée>`, jamais lue dans la requête ; un handle vide ou
+  de plus de 256 caractères n'est pas envoyé. La bibliothèque contrôle cette adresse contre les
+  origines de confiance, et la sonde en `NODE_ENV=production` vérifie qu'elle passe, quand une
+  adresse étrangère est refusée en 403. Le `flow_id` ne sert qu'à retrouver l'autorisation côté
+  serveur (`/api/plugins/arcade/verify`). Une fois le refus lu, la page retire `error` et
+  `error_description` de l'adresse (`history.replaceState`), sans recharger.
 
 ## Le registre d'audit
 

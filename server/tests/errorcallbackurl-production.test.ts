@@ -41,6 +41,9 @@ test("en production, une adresse d'erreur étrangère est refusée avant tout, e
       foreign: { status: 403, code: "INVALID_ERROR_CALLBACK_URL" },
       // Passée le contrôle, la demande s'arrête sur le fournisseur inconnu : rien ne sort.
       trusted: { status: 404, code: "PROVIDER_NOT_FOUND" },
+      // Escouade (#510) : la page de connexion avec son handle passe le contrôle comme elle. Refusée
+      // ici, toute connexion qui porte un handle s'arrêterait en 403, et `bun test` ne le verrait pas.
+      trustedWithHandle: { status: 404, code: "PROVIDER_NOT_FOUND" },
     },
   });
 });
