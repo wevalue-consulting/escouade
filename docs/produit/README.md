@@ -155,7 +155,8 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   garder « Chef d'équipe » comme un collègue IA ordinaire, et de faire passer ces issues en premier.
   Il garde le plafond de profondeur à 1. Spec 16 écrite le même jour
   ([#554](https://github.com/wevalue-consulting/escouade/issues/554)), issues #562, #563 et #564.
-  À confirmer par Félix.
+  Yacine confie les questions 6 à 17 à la session qui l'a écrite : ce qui est simple pour la
+  personne, et Grok Bot pour repère. À confirmer par Félix.
 
 ## Gabarit
 

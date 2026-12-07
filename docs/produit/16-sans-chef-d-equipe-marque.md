@@ -9,8 +9,10 @@ marqueur de chef d'équipe difficile à gérer et mal compris, et constate qu'ai
 parlent entre eux sans rôle désigné. Il décide le même jour : retirer le marqueur, autoriser la
 consultation par le seul droit `bot`, garder un collègue IA « Chef d'équipe » ordinaire, et faire
 passer ces issues en premier pour sortir le marqueur du code vite. Il avait aussi demandé de passer
-le plafond de profondeur à 2 ; il le garde à 1 le même jour (question 4). Décision de Yacine, à
-confirmer par Félix : une décision produit de Yacine seul n'est pas appliquée d'office
+le plafond de profondeur à 2 ; il le garde à 1 le même jour (question 4). Il confie les questions 6
+à 17 à la session qui a écrit la spec, avec deux repères : ce qui est simple pour la personne, et
+Grok Bot, où les collègues IA se parlent sans rôle désigné. Décisions de Yacine, à confirmer par
+Félix : une décision produit de Yacine seul n'est pas appliquée d'office
 (`PILOTAGE.md` du dépôt de l'instance WeValue). Les références au code sont relues sur `main` au
 commit `df46afb`.
 
@@ -191,8 +193,8 @@ Non-objectifs :
 
   Sans aucun collègue consultable, la liste est remplacée par la phrase vide ci-dessous.
 - **La section du prompt** (question 7) est donnée à tout collègue intégré qui a au moins un droit
-  `bot`, compté avant le filtre de visibilité et de pause. Elle s'appelle `consultation` (nom
-  proposé) au lieu de `team_lead`, à la même place. Ses trois premières lignes changent ; la méthode
+  `bot`, compté avant le filtre de visibilité et de pause. Elle s'appelle `consultation` au
+  lieu de `team_lead`, à la même place. Ses trois premières lignes changent ; la méthode
   reste :
 
   ```text
@@ -225,7 +227,7 @@ Non-objectifs :
   `isTeamLead` du profil (`server/src/agents/profile-types.ts:21-25`, `profile-store.ts:285-287`) ;
   `teamLeadMethods` (`server/src/plugins/store.ts:65-68`) ; `chefDEquipe` de l'accueil.
 - **Un paquet qui déclare encore `team_lead`** (question 9) se charge. La clé est acceptée et
-  ignorée, et le chargeur écrit une ligne JSON au journal, `package-field-ignored` (nom proposé),
+  ignorée, et le chargeur écrit une ligne JSON au journal, `package-field-ignored`,
   avec l'identifiant du collègue, comme il le fait pour une compétence écartée
   (`tenant-package.ts:1884-1891`). Les deux refus du chargeur sur `team_lead` (`:510-521`)
   disparaissent. `can_ask` et ses refus (`:720-756`) restent.
@@ -259,15 +261,14 @@ L'écran cesse de lire et d'écrire le marqueur. Il passe avant l'issue 3, qui r
 
 - **La page d'un collègue IA** (`handoff-panel.tsx`) : la ligne du marqueur, l'appel `PUT` et
   `managedBot` s'il ne sert plus partent. Le titre reste « Collègues IA qu'il peut solliciter ». La
-  description devient : « Choisissez les collègues IA auxquels ce collègue IA peut demander de
-  l'aide. Il peut leur passer le relais : leurs réponses apparaissent dans la même conversation,
-  sous leur propre nom. Il peut aussi les consulter et reprendre leurs réponses dans la sienne. Cela
-  ne change pas qui peut demander de l'aide à ce collègue IA. » La note du bas perd « et qui est
-  chef d'équipe ».
+  description, plus courte, devient : « Choisissez les collègues IA à qui celui-ci peut demander de
+  l'aide. Il peut leur passer le relais : ils répondent dans la même conversation, sous leur propre
+  nom. Il peut aussi les consulter et reprendre leurs réponses dans la sienne. Cela ne change pas
+  qui peut lui demander de l'aide. » La note du bas perd « et qui est chef d'équipe ».
 - **L'avertissement de #151** (question 8) vaut pour tout collègue qui a au moins une application et
-  au moins un droit `bot` : « Ce collègue IA a des applications et peut consulter d'autres collègues
-  IA. Un contenu piégé, lu par l'un d'eux, peut le pousser à écrire avec elles. Ses écritures
-  suivent ses propres règles d'action : gardez-lui des règles qui demandent une validation. »
+  au moins un droit `bot`. Il est raccourci : « Ce collègue IA a des applications et peut consulter
+  d'autres collègues IA. Si l'un d'eux lit un contenu piégé, sa réponse peut pousser ce collègue à
+  agir avec ses applications. Gardez-lui des règles d'action qui demandent votre validation. »
 - **Les visages** : la pastille du béret part (`BeretBadge`, la propriété `teamLead` des avatars, de
   la barre de gauche, de l'en-tête et de la présentation d'une conversation). Le texte alternatif
   dit le nom et l'état.
@@ -276,8 +277,10 @@ L'écran cesse de lire et d'écrire le marqueur. Il passe avant l'issue 3, qui r
 - **Les textes lus par la personne** :
   - registre, colonne « Lancé par » : « Consulté par un collègue IA » / « Consulted by a Bot »
     (`app/src/components/audit/audit-cells.tsx:493-494`) ;
-  - « Demander à » (question 13) : « Un collègue IA vous a consulté pour cette tâche : … » / « A Bot
-    consulted you on this task: … » (`app/src/lib/subagents/demander-a.ts:64-67`) ;
+  - « Demander à » (question 13) : « <Nom> vous a consulté pour cette tâche : … » / « <Name>
+    consulted you on this task: … » (`app/src/lib/subagents/demander-a.ts:64-67`), où <Nom> est le
+    collègue IA dont le message porte la carte (`subtask-step.tsx:389`, qui ne le reçoit pas
+    encore). Sans ce nom : « Un collègue IA vous a consulté… » / « A Bot consulted you… » ;
   - « Et si… ? » : « Another Bot consulting it » (`shared/what-if.ts:34`) et « That a Bot another
     Bot consults only reads. … » (`server/src/what-if-check.ts:838`).
 - **Le contrôle de contraste** de `app/tests/design-tokens.test.ts:228-238` ne servait qu'à la
@@ -346,7 +349,10 @@ L'écran cesse de lire et d'écrire le marqueur. Il passe avant l'issue 3, qui r
 
 ### Tranchées
 
-Le 7 décembre 2026, par Yacine, mainteneur. À confirmer par Félix.
+Questions 1 à 5 : le 7 décembre 2026, par Yacine, mainteneur. Questions 6 à 17 : le même jour, par
+la session qui a écrit la spec, à qui Yacine les a confiées avec deux repères : ce qui est simple
+pour la personne, et Grok Bot, où les collègues IA se parlent sans rôle désigné. Toutes à confirmer
+par Félix.
 
 1. **Le marqueur de chef d'équipe est retiré**, partout.
 2. **La consultation est autorisée par le seul droit `bot`.**
@@ -355,27 +361,33 @@ Le 7 décembre 2026, par Yacine, mainteneur. À confirmer par Félix.
 4. **Le plafond de profondeur reste à 1.** Yacine avait d'abord demandé 2 ; il revient dessus le
    même jour, en apprenant que la revue de #68 (4 décembre 2026, point M5) l'avait retiré de la v1.
 5. **Étape : v1, en tête de la liste**, pour sortir le marqueur du code vite.
-
-### Proposées
-
-6. Le demandeur d'une consultation reste un collègue intégré.
-7. La section du prompt va à tout collègue intégré qui a au moins un droit `bot`, sous le nom
-   `consultation`, avec le texte du point 1.
-8. L'avertissement de #151 vaut pour tout collègue qui a une application et un droit `bot`.
-9. Un paquet qui déclare `team_lead` se charge ; la clé est ignorée, avec une ligne
-   `package-field-ignored` au journal.
-10. Pas de migration : la synchronisation retire les clés des collègues du paquet, les autres
+6. **Le demandeur d'une consultation reste un collègue intégré.** Un collègue distant n'a pas
+   l'outil de consultation (spec 01) ; rien ne change pour lui.
+7. **La section du prompt va à tout collègue intégré qui a au moins un droit `bot`**, sous le nom
+   `consultation`, avec le texte du point 1. Comme dans Grok Bot, il suffit d'accorder le droit :
+   l'administrateur n'a rien d'autre à régler pour que le collègue sache qui consulter.
+8. **L'avertissement de #151 vaut pour tout collègue qui a une application et un droit `bot`**, avec
+   le texte raccourci du point 3. Il ne s'affiche que là où le risque existe.
+9. **Un paquet qui déclare encore `team_lead` se charge** ; la clé est ignorée, avec une ligne
+   `package-field-ignored` au journal. Personne n'a à corriger son paquet pour démarrer.
+10. **Pas de migration** : la synchronisation retire les clés des collègues du paquet, les autres
     restent sans effet.
-11. Les deux types du registre et leurs mots restent, pour l'historique.
-12. L'accueil suit l'ordre du paquet, et le paquet par défaut met `chef-equipe` en premier.
-13. Le texte de « Demander à » dit « Un collègue IA vous a consulté », sans nom : le nom demanderait
-    un champ de plus dans la demande.
-14. Le trou du budget se ferme dans l'issue 1 : chaque tour de groupe adressé par un collègue IA
+11. **Les deux types du registre et leurs mots restent**, pour relire l'historique.
+12. **L'accueil suit l'ordre du paquet**, et le paquet par défaut met `chef-equipe` en premier : la
+    personne retrouve l'accueil qu'elle connaît.
+13. **« Demander à » nomme le collègue IA qui a consulté** (point 3), comme Grok Bot montre le nom
+    de chaque collègue qui parle : la personne, qui relit le texte avant de l'envoyer, sait de qui
+    vient la demande. L'issue 2 fait passer ce nom à la carte ; « Un collègue IA » quand elle ne l'a
+    pas.
+14. **Le trou du budget se ferme dans l'issue 1** : chaque tour de groupe adressé par un collègue IA
     passe le contrôle.
-15. `mutants-chef-equipe.ts` garde son nom et les mutants de l'origine des droits `bot`.
-16. Dans l'édition personnelle, chaque collègue intégré consulte les autres : accepté.
-17. Les issues 1 et 3 portent le label `zone-sensible` et attendent la revue de Clément : elles
-    changent qui peut faire tourner qui, et ce que compte le budget.
+15. **`mutants-chef-equipe.ts` garde son nom** et les mutants de l'origine des droits `bot`.
+16. **Dans l'édition personnelle, chaque collègue intégré consulte les autres** : c'est ce que fait
+    Grok Bot, et Escouade ne retient pas cette édition (spec 09).
+17. **Les issues 1 et 3 portent le label `zone-sensible`** : elles changent qui peut faire tourner
+    qui, et ce que compte le budget. Elles attendent la revue d'agent de `CLAUDE.md`, par une
+    session qui n'a pas écrit le code. Clément en est prévenu, sans que sa revue soit attendue, pour
+    ne pas retarder la sortie du marqueur.
 
 ### Plus tard
 
@@ -398,7 +410,7 @@ Le 7 décembre 2026, par Yacine, mainteneur. À confirmer par Félix.
    n'existent plus ; une ligne de registre `bot.team_lead_marked` déjà écrite s'affiche toujours.
    Testé.
 7. L'avertissement de #151 s'affiche pour un collègue qui a une application et un droit `bot`, et
-   pour lui seul. Testé.
+   pour lui seul ; « Demander à » nomme le collègue IA qui a consulté. Testé.
 8. Chaque tour de groupe adressé par un collègue IA passe le contrôle du budget. Testé.
 9. Les bancs `mutants-chef-equipe.ts` et `mutants-consultation.ts` passent à sec, et leurs mutants
    modifiés ou nouveaux sont tués.
@@ -413,7 +425,7 @@ l'issue 2 : l'écran cesse d'écrire le marqueur avant que la route disparaisse.
 
 1. **Chaque tour de groupe adressé par un collègue IA compté au budget de jetons**
    ([#562](https://github.com/wevalue-consulting/escouade/issues/562)) (« Ce qu'on change », 4).
-   Zone sensible : proposée (question 17). Prérequis : aucun. Dépôt : escouade. Le guide
+   Zone sensible : oui (question 17), revue d'agent. Prérequis : aucun. Dépôt : escouade. Le guide
    `docs/guide/administrateurs.md`.
 2. **Retirer le chef d'équipe de l'écran : droits, visages, accueil et textes**
    ([#563](https://github.com/wevalue-consulting/escouade/issues/563)) (« Ce qu'on
@@ -422,6 +434,6 @@ l'issue 2 : l'écran cesse d'écrire le marqueur avant que la route disparaisse.
    `mutants-consultation.ts`. Le guide `docs/guide/agents.md`.
 3. **La consultation par le droit `bot`, et le marqueur retiré du serveur et du paquet**
    ([#564](https://github.com/wevalue-consulting/escouade/issues/564)) (« Ce qu'on
-   change », 1 et 2). Zone sensible : proposée (question 17). Prérequis : l'issue 2 fusionnée.
-   Dépôt : escouade. Le reste des deux bancs, l'évaluation, le paquet par défaut. Le guide
-   `docs/guide/administrateurs.md` et `docs/guide/evaluation.md`.
+   change », 1 et 2). Zone sensible : oui (question 17), revue d'agent. Prérequis : l'issue 2
+   fusionnée. Dépôt : escouade. Le reste des deux bancs, l'évaluation, le paquet par défaut. Le
+   guide `docs/guide/administrateurs.md` et `docs/guide/evaluation.md`.
