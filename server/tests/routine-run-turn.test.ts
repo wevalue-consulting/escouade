@@ -669,6 +669,49 @@ describe("persistedInputMessages is the subtraction", () => {
     );
   });
 
+  /*
+   * Escouade (#454) : dans un tour sans navigateur, c'est le serveur qui exécute l'ordinateur. Le
+   * tour d'avant, arrêté par son délai, a laissé une commande sans réponse : elle a pu tourner. Le
+   * collègue IA la voit « peut-être exécutée » ; un simple regard, lui, est retiré comme avant.
+   */
+  test("une action d'ordinateur laissée sans réponse est vue « peut-être exécutée » (#454)", async () => {
+    const { run, calls } = harness({
+      history: [
+        ...THREE_ROWS,
+        {
+          id: "m4",
+          role: "assistant",
+          toolCalls: [
+            { id: "call_run", name: "computer_run_command", args: "{}" },
+            { id: "call_look", name: "computer_snapshot", args: "{}" },
+          ],
+        },
+      ],
+    });
+
+    await run();
+
+    const [request] = calls.runs;
+    const seeded = request?.input.messages ?? [];
+    expect(seeded.map((message) => message.id).slice(3, 5)).toEqual([
+      "m4",
+      maybeRunAnswerId("call_run"),
+    ]);
+    expect(seeded[3]).toMatchObject({
+      toolCalls: [expect.objectContaining({ id: "call_run" })],
+    });
+    // Le regard est retiré : l'action seule reste dans le message.
+    expect((seeded[3] as { toolCalls?: unknown[] }).toolCalls).toHaveLength(1);
+    expect(seeded[4]).toMatchObject({
+      role: "tool",
+      toolCallId: "call_run",
+      content: MAYBE_RUN,
+    });
+    expect(
+      request?.persistedInputMessages?.map((message) => message.id),
+    ).toEqual([maybeRunAnswerId("call_run"), String(seeded.at(-1)?.id)]);
+  });
+
   test("an empty history persists everything", async () => {
     const { run, calls } = harness({ history: [] });
 

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { productName } from "@openbot/shared/product-name";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import type { HeadlessTool } from "@openbot/toolkit/headless-tools";
+import { maybeRunAnswerId } from "@openbot/toolkit/history-sanitize";
 import type { ThreadPlatform } from "@openbot/toolkit/run-turn";
 import { type RunAssertion, readRunAssertion } from "../agents/callback-token";
 import type { AgentProfileStore } from "../agents/profile-store";
@@ -52,11 +53,21 @@ export async function savedToolCall(
     await sleep(500);
     history = await read();
   }
+  /*
+   * Escouade (#454) : la réponse « peut-être exécuté » qu'un tour sans navigateur a écrite pour cet
+   * appel (`maybeRunAnswerId`) n'en est pas une. Une routine passée dans la conversation pendant que
+   * la carte attendait la personne a relu l'appel sans réponse, et l'a gardé ainsi ; la décision de
+   * la personne doit encore pouvoir l'exécuter, une fois, et son vrai résultat remplace la réponse
+   * provisoire (`resultRank`).
+   */
+  const provisional = maybeRunAnswerId(snapshot.toolCallId);
   return {
     matches: matches(),
     answered: history.messages.some(
       (message) =>
-        message.role === "tool" && message.toolCallId === snapshot.toolCallId,
+        message.role === "tool" &&
+        message.toolCallId === snapshot.toolCallId &&
+        message.id !== provisional,
     ),
   };
 }

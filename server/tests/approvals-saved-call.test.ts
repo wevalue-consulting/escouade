@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
+import { maybeRunAnswerId } from "@openbot/toolkit/history-sanitize";
 import { savedToolCall } from "../src/approvals/wiring";
 
 // What the browser asks to run: the Bot's click, as the live stream delivered it whole.
@@ -76,6 +78,52 @@ describe("the saved copy of a call the browser is about to run", () => {
         snapshot,
         noWait,
       ),
+    ).toEqual({ matches: true, answered: true });
+  });
+
+  /*
+   * Escouade (#454) : une routine passée dans la conversation pendant que la carte attendait la
+   * personne a relu le clic sans réponse et l'a gardé, répondu « peut-être exécuté », sous un
+   * identifiant tiré de l'appel. Cette réponse provisoire n'empêche pas la décision de la personne
+   * de l'exécuter ; un vrai résultat, lui, l'empêche toujours.
+   */
+  test("la réponse « peut-être exécuté » d'un tour sans navigateur ne compte pas comme une réponse (#454)", async () => {
+    const saved = (rows: unknown[]) =>
+      savedToolCall(
+        reads({
+          messages: [
+            {
+              id: "1941c748-b06c-4cf6-89f0-a8904e89b22c",
+              role: "assistant",
+              toolCalls: [
+                {
+                  id: snapshot.toolCallId,
+                  name: "computer_click",
+                  args: '{"ref":"f2e94","snapshotId":7}',
+                },
+              ],
+            },
+            ...rows,
+          ],
+        } as never),
+        snapshot,
+        noWait,
+      );
+    const provisional = {
+      id: maybeRunAnswerId(snapshot.toolCallId),
+      role: "tool",
+      toolCallId: snapshot.toolCallId,
+      content: MAYBE_RUN,
+    };
+    expect(await saved([provisional])).toEqual({
+      matches: true,
+      answered: false,
+    });
+    expect(
+      await saved([
+        provisional,
+        { id: "result", role: "tool", toolCallId: snapshot.toolCallId },
+      ]),
     ).toEqual({ matches: true, answered: true });
   });
 });

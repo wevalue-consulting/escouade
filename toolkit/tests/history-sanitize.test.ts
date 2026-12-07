@@ -461,3 +461,53 @@ describe("Escouade (#454) : un appel sans réponse qui a pu écrire", () => {
     expect(sanitized[1]).toMatchObject({ toolCalls: [flat] });
   });
 });
+
+/**
+ * Escouade (#454) : dans un tour sans navigateur, c'est le serveur qui exécute l'ordinateur. Un tour
+ * arrêté par son délai ou par un Stop se démonte sans rendre la réponse d'une action que l'ordinateur
+ * a pu recevoir : le tour suivant la retirait, et le collègue IA pouvait refaire un clic ou une
+ * commande qui avait eu lieu.
+ */
+describe("Escouade (#454) : une action d'ordinateur sans réponse", () => {
+  const rows = () =>
+    history([
+      { id: "u1", role: "user", content: "Relance l'export." },
+      {
+        id: "a1",
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          call("c_run", "computer_run_command"),
+          call("c_look", "computer_snapshot"),
+        ],
+      },
+      { id: "u2", role: "user", content: "Alors ?" },
+    ]);
+
+  test("quand le serveur l'exécute, elle est gardée et répondue « peut-être exécutée » ; un regard est retiré", () => {
+    const sanitized = sanitizeSeededHistory(rows(), new Set(), {
+      serverRunsComputer: true,
+    });
+
+    expect(sanitized.map((message) => message.id)).toEqual([
+      "u1",
+      "a1",
+      maybeRunAnswerId("c_run"),
+      "u2",
+    ]);
+    expect(sanitized[1]).toMatchObject({
+      toolCalls: [call("c_run", "computer_run_command")],
+    });
+    expect(sanitized[2]).toMatchObject({
+      role: "tool",
+      toolCallId: "c_run",
+      content: MAYBE_RUN,
+    });
+  });
+
+  test("sur les chemins du navigateur, qui exécute et répare lui-même ses étapes, rien ne change", () => {
+    const sanitized = sanitizeSeededHistory(rows());
+
+    expect(sanitized.map((message) => message.id)).toEqual(["u1", "u2"]);
+  });
+});

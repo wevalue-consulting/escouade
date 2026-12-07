@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
+import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
 import {
   HeadlessToolSuspension,
   OPENBOT_WAITING_METADATA,
 } from "../src/headless-tools";
+import { maybeRunAnswerId } from "../src/history-sanitize";
 import {
   settle,
   type TurnEvidence,
@@ -260,6 +262,73 @@ describe("turnMessages", () => {
     ]);
     expect(persistedInputMessages.map((message) => message.id)).toEqual([
       "a1",
+      "answer_1",
+    ]);
+  });
+});
+
+describe("Escouade (#454) : turnMessages, une action d'ordinateur sans réponse", () => {
+  test("dans l'instantané d'une reprise, une action restée sans réponse est « peut-être exécutée »", () => {
+    const { messages, persistedInputMessages } = turnMessages({
+      seeded: [],
+      historicIds: new Set(["m1", "a0", "a1"]),
+      turn: { id: "now", role: "user", content: "" },
+      continuation: {
+        snapshot: {
+          runId: "run",
+          threadId: "thread",
+          toolCallId: "call_1",
+          toolName: "send",
+          args: {},
+          messages: [
+            { id: "m1", role: "user", content: "Envoie-le." },
+            {
+              id: "a0",
+              role: "assistant",
+              content: "",
+              toolCalls: [
+                {
+                  id: "call_click",
+                  type: "function",
+                  function: { name: "computer_click", arguments: "{}" },
+                },
+              ],
+            },
+            {
+              id: "a1",
+              role: "assistant",
+              content: "",
+              toolCalls: [
+                {
+                  id: "call_1",
+                  type: "function",
+                  function: { name: "send", arguments: "{}" },
+                },
+              ],
+            },
+          ],
+          state: {},
+          context: [],
+          forwardedProps: undefined,
+        },
+        result: { content: "approved" },
+        messageId: "answer_1",
+      },
+    });
+    expect(messages.map((message) => message.id)).toEqual([
+      "m1",
+      "a0",
+      maybeRunAnswerId("call_click"),
+      "a1",
+      "answer_1",
+    ]);
+    expect(messages[2]).toMatchObject({
+      role: "tool",
+      toolCallId: "call_click",
+      content: MAYBE_RUN,
+    });
+    expect(persistedInputMessages.map((message) => message.id)).toEqual([
+      maybeRunAnswerId("call_click"),
       "answer_1",
     ]);
   });

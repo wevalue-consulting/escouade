@@ -1,5 +1,6 @@
 import { COMPUTER_MAYBE_RUN } from "@openbot/shared/approval-outcomes";
 import { CONVERSATION_HEADER, RUN_HEADER } from "@openbot/shared/chaine";
+import { COMPUTER_LOOKS } from "@openbot/shared/unanswered-calls";
 import { tryClient } from "@/lib/client";
 import {
   reportComputerActivity,
@@ -59,14 +60,11 @@ const LOOKS_ONLY = new Set([
   "/files/read",
 ]);
 
-/** Escouade (#454) : les mêmes regards, par le nom de l'outil (la route des validations). */
-export const LOOKING_TOOLS: ReadonlySet<string> = new Set([
-  "computer_snapshot",
-  "computer_screenshot",
-  "computer_read",
-  "computer_list_files",
-  "computer_read_file",
-]);
+/**
+ * Escouade (#454) : les mêmes regards, par le nom de l'outil (la route des validations). La liste
+ * de `shared/unanswered-calls.ts`, que le serveur lit aussi pour un tour sans navigateur.
+ */
+export const LOOKING_TOOLS: ReadonlySet<string> = COMPUTER_LOOKS;
 
 /**
  * Escouade (#454) : ce que lit le collègue IA d'une action d'ordinateur arrêtée par le Stop.

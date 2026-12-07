@@ -1275,8 +1275,10 @@ Une lecture est un outil que la liste des outils du collègue IA marque comme te
 décide aussi de la carte de validation : tout outil que rien ne dit en lecture seule y est une
 écriture. Le navigateur lit cette liste au moment d'envoyer le message, une seconde et demie au
 plus ; s'il ne peut pas la lire, chaque appel d'application resté sans réponse est dit « peut-être
-exécuté ». Les étapes que le navigateur exécute lui-même (l'ordinateur, les cartes, les composants)
-gardent « non exécuté » : une étape jamais faite parce que le flux a cassé n'a pas eu lieu.
+exécuté ». Dans la conversation ouverte dans le navigateur, les étapes qu'il exécute lui-même
+(l'ordinateur, les cartes, les composants) gardent « non exécuté » : une étape jamais faite parce
+que le flux a cassé n'a pas eu lieu. Un Stop pendant qu'une action d'ordinateur partait, et une
+action d'ordinateur d'un tour sans navigateur, sont traités plus bas.
 
 **Les outils hors application suivent la même règle (#454).** Dans le doute, c'est « peut-être
 exécuté » : un outil qui peut écrire n'est jamais dit « non exécuté » sans preuve qu'il n'est pas
@@ -1289,7 +1291,11 @@ parti.
 | `message_bot` (le relais) | le serveur | « peut-être exécuté » : le travail a pu être remis |
 | `run_subagent` (sous-agent et consultation) | le serveur | « peut-être exécuté » : un sous-agent peut écrire, et le nom ne distingue pas une consultation |
 | `ask_person` | le serveur | « peut-être exécuté » : la question a pu être posée |
-| `remember_personal_fact`, `save_observed_memory`, `forget_personal_memory`, `schedule_follow_up`, `cancel_follow_up`, `create_goal`, `update_goal`, `report_goal_progress`, `run_goal` | le serveur | « peut-être exécuté » |
+| `remember_personal_fact`, `save_observed_memory`, `forget_personal_memory`, `schedule_follow_up`, `cancel_follow_up` | le serveur | « peut-être exécuté » |
+| `create_goal`, `update_goal`, `report_goal_progress`, `run_goal`, `pause_goal`, `resume_goal`, `complete_goal` | le serveur (objectifs) | « peut-être exécuté » : un objectif terminé ne reprend jamais |
+| `report_refusal` | le serveur, dans un tour sans navigateur | « peut-être exécuté » : le refus a pu être inscrit au registre |
+| `suggest_next_step`, `clear_next_step`, `form_memory` | le serveur (bilan proactif) | « peut-être exécuté » |
+| actions de l'ordinateur (`computer_*`, sauf les regards) | le serveur, dans un tour sans navigateur | « peut-être exécuté » (voir plus bas) |
 | `Read`, `Grep`, `Glob`, `LS`, `WebFetch`, `WebSearch`, `TodoWrite`, `TaskUpdate`, `host_list_folders`, `host_list_files`, `host_read_file`, `recall_personal_memory`, `list_follow_ups`, `list_goals`, `search_tools`, `show_app_access`, `offer_check_in` | lecture, ou rien de laissé derrière | « non exécuté » |
 
 L'outil propre d'un collègue IA externe, que le produit ne connaît pas, garde « non exécuté ».
@@ -1306,8 +1312,15 @@ conversation enregistrée. Un appel que le tour d'avant a laissé sans réponse 
 par son délai) en était retiré : le collègue IA n'en voyait plus aucune trace et pouvait refaire une
 écriture qui avait eu lieu. Un appel qui a pu écrire y est maintenant gardé, avec « peut-être
 exécuté » ; cette réponse est écrite une fois dans la conversation. Ici, aucune liste ne dit quels
-outils d'application ne font que lire : chacun est dit « peut-être exécuté ». Les autres appels sans
-réponse sont retirés, comme avant.
+outils d'application ne font que lire : chacun est dit « peut-être exécuté ». Dans un tour sans
+navigateur, c'est le serveur qui exécute l'ordinateur : une action d'ordinateur restée sans réponse
+(un clic, une saisie, une page ouverte, une commande, un fichier écrit, une demande faite à
+l'agent) est gardée de même, « peut-être exécutée », et se lit « …, peut-être fait » à l'écran, dans
+la conversation et dans le panneau **Activité**. Un regard (une capture ou une lecture de la page,
+la liste ou la lecture d'un fichier) n'a rien changé : il est retiré. Les autres appels sans réponse
+sont retirés, comme avant. Si une routine passe dans une conversation où une action d'ordinateur
+attend la validation de l'agent, cette action est relue « peut-être exécutée » le temps de la
+routine ; la décision de l'agent l'exécute ensuite comme avant, une fois.
 
 **À l'écran (#454).** L'étape réparée dit à l'agent, dans sa langue, ce qu'on en sait : « …,
 peut-être fait » avec « Peut-être exécuté. Aucun résultat n'est revenu, mais l'action a pu avoir

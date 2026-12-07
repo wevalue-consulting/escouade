@@ -18,12 +18,18 @@
  * - un outil d'application (`mcp__<serveur>__<outil>`) que la liste des outils du collègue IA ne
  *   marque pas comme lecture (`reads`, #423) ; sans liste, tout outil d'application ;
  * - un outil hors application, exécuté par le serveur ou par le harnais du collègue IA, qui écrit
- *   (`WRITES_OUTSIDE_APPS`, outil par outil ci-dessous, #454).
+ *   (`WRITES_OUTSIDE_APPS`, outil par outil ci-dessous, #454) ;
+ * - dans un tour sans navigateur seulement, une action d'ordinateur qui n'est pas un regard
+ *   (`computerActionMayHaveRun`, #454) : là, c'est le serveur qui l'exécute
+ *   (`server/src/computer/headless-tools.ts`), et un tour arrêté par son délai ou par un Stop se
+ *   démonte sans en rendre la réponse, alors que l'ordinateur a pu l'avoir reçue.
  *
- * Tout autre appel garde « non exécuté » : une lecture refaite ne fait rien deux fois, et une étape
- * que le navigateur exécute lui-même (ordinateur, carte, composant), jamais faite parce que le flux
- * a cassé, n'a pas eu lieu. Le nom d'un outil qu'un collègue IA externe exécute lui-même, inconnu
- * ici, garde aussi « non exécuté » : rien ne dit ce qu'il fait (limite écrite dans la PR de #454).
+ * Tout autre appel garde « non exécuté » : une lecture refaite ne fait rien deux fois. Dans la
+ * conversation ouverte dans le navigateur, une étape qu'il exécute lui-même (ordinateur, carte,
+ * composant) et qu'il n'a jamais faite parce que le flux a cassé n'a pas eu lieu ; un Stop pendant
+ * qu'elle partait, lui, la dit peut-être faite (`stoppedComputerCall`). Le nom d'un outil qu'un
+ * collègue IA externe exécute lui-même, inconnu ici, garde aussi « non exécuté » : rien ne dit ce
+ * qu'il fait (limite écrite dans la PR de #454).
  */
 
 /** Le nom que porte, dans la conversation, l'appel d'un outil d'application (`toolNameFor`). */
@@ -43,7 +49,7 @@ export const NO_KNOWN_READS: ReadonlySet<string> = new Set();
  * `list_follow_ups`, `list_goals`, `search_tools`, `show_app_access` et `offer_check_in` (leur carte
  * vient de leur réponse, perdue avec elle), et, dans le harnais, `Read`, `Grep`, `Glob`, `LS`,
  * `WebFetch`, `WebSearch`, `TodoWrite` et `TaskUpdate` (la liste de tâches du harnais, réécrite à
- * l'identique).
+ * l'identique). Les actions d'ordinateur ont leur propre règle (`computerActionMayHaveRun`).
  */
 export const WRITES_OUTSIDE_APPS: ReadonlyMap<string, string> = new Map([
   // Le harnais de Claude Code, sur la machine du collègue IA.
@@ -72,11 +78,20 @@ export const WRITES_OUTSIDE_APPS: ReadonlyMap<string, string> = new Map([
   // Les points de suivi (`agents/wake-up.ts`).
   ["schedule_follow_up", "un point de suivi programmé"],
   ["cancel_follow_up", "un point de suivi annulé"],
-  // Les objectifs (`responsibilities/tools.ts`).
+  // Les objectifs (`responsibilities/tools.ts`, `responsibilities/chat-tools.ts`).
   ["create_goal", "un objectif créé"],
   ["update_goal", "un objectif modifié"],
   ["report_goal_progress", "un avancement enregistré"],
   ["run_goal", "un objectif lancé"],
+  ["pause_goal", "un objectif mis en pause"],
+  ["resume_goal", "un objectif repris"],
+  ["complete_goal", "un objectif terminé, pour de bon"],
+  // Le registre, dans un tour sans navigateur (`computer/headless-tools.ts`).
+  ["report_refusal", "un refus inscrit au registre"],
+  // Le bilan proactif (`proactive/engine.ts`).
+  ["suggest_next_step", "une prochaine étape proposée"],
+  ["clear_next_step", "une prochaine étape retirée"],
+  ["form_memory", "un souvenir formé"],
 ]);
 
 /**
@@ -89,4 +104,29 @@ export function mayHaveWritten(
 ): boolean {
   if (name.startsWith(APP_TOOL_PREFIX)) return !reads.has(name);
   return WRITES_OUTSIDE_APPS.has(name);
+}
+
+/** Le nom que portent, dans la conversation, les outils de l'ordinateur du collègue IA. */
+export const COMPUTER_TOOL_PREFIX = "computer_";
+
+/**
+ * Escouade (#454) : les regards de l'ordinateur, qui ne changent rien. Les mêmes que les chemins
+ * `LOOKS_ONLY` de `app/src/lib/computers/call.ts`, par le nom de leur outil.
+ */
+export const COMPUTER_LOOKS: ReadonlySet<string> = new Set([
+  "computer_snapshot",
+  "computer_screenshot",
+  "computer_read",
+  "computer_list_files",
+  "computer_read_file",
+]);
+
+/**
+ * Escouade (#454) : si une action d'ordinateur restée sans réponse a pu avoir lieu, quand c'est le
+ * serveur qui l'exécute (un tour sans navigateur). Toute action qui n'est pas un regard : un clic,
+ * une saisie, une page ouverte, une commande, un fichier écrit, une demande faite à la personne.
+ * Un outil d'ordinateur ajouté plus tard est une action tant qu'il n'est pas inscrit ici en regard.
+ */
+export function computerActionMayHaveRun(name: string): boolean {
+  return name.startsWith(COMPUTER_TOOL_PREFIX) && !COMPUTER_LOOKS.has(name);
 }

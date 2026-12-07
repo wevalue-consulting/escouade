@@ -23,6 +23,7 @@ import { commandStatus } from "../src/components/computer/terminal-block";
 import {
   activityFor,
   conversationActivity,
+  readOutcome,
   recordActivity,
 } from "../src/lib/computers/activity";
 import { setLocale } from "../src/lib/i18n";
@@ -278,4 +279,37 @@ test("relue sans « peut-être », une entrée du panneau perd la marque", () =>
   const [relue] = activityFor("ordinateur-454-relu");
   expect(relue).toMatchObject({ id: "relu-1", subject: "ls" });
   expect(relue).not.toHaveProperty("maybeDone");
+});
+
+/*
+ * Escouade (#454) : dans un tour sans navigateur, le serveur exécute l'ordinateur, et le tour suivant
+ * répond « Maybe run: … » à une action que l'arrêt du tour a laissée sans réponse. Le fil et le
+ * panneau lisaient cette phrase comme un refus (« Bloqué »).
+ */
+test("une action d'ordinateur relue « Maybe run » est peut-être faite, pas refusée", () => {
+  expect(readOutcome(MAYBE_RUN)).toEqual({
+    ok: false,
+    maybeRun: true,
+    reason: MAYBE_RUN,
+  });
+  const [commande] = conversationActivity([
+    {
+      id: "a3",
+      role: "assistant",
+      toolCalls: [
+        {
+          id: "cmd-relue",
+          type: "function",
+          function: {
+            name: "computer_run_command",
+            arguments: '{"command":"make export"}',
+          },
+        },
+      ],
+    },
+    { id: "t4", role: "tool", toolCallId: "cmd-relue", content: MAYBE_RUN },
+  ]).map((call) => call.did);
+  expect(commande).toMatchObject({ kind: "command", maybeDone: true });
+  expect(commande).not.toHaveProperty("refused");
+  expect(commande?.output).toStartWith("Peut-être exécuté.");
 });

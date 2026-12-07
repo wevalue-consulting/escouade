@@ -4,6 +4,7 @@ import {
   DECLINED_BY_PERSON,
   declinedByPerson,
   doneByPerson,
+  isMaybeRun,
 } from "@openbot/shared/approval-outcomes";
 import type { DecisionToolName } from "@openbot/shared/decision-tools";
 import { useEffect } from "react";
@@ -525,6 +526,11 @@ export function readOutcome(content: unknown): ToolOutcome | null {
   // done, and said in the person's words rather than the runtime's, which are for the model.
   const invalid = invalidToolCallForPerson(text);
   if (invalid) return { ok: false, reason: invalid.sentence };
+  /*
+   * Escouade (#454) : « Maybe run: … », la réponse qu'un tour sans navigateur écrit pour une action
+   * que le serveur exécutait quand le tour s'est arrêté. Peut-être faite : ni un refus, ni un échec.
+   */
+  if (isMaybeRun(text)) return { ok: false, maybeRun: true, reason: text };
   return text.startsWith("Error:")
     ? { ok: false, reason: text.slice("Error:".length).trim() }
     : { ok: false, refused: true, reason: text };

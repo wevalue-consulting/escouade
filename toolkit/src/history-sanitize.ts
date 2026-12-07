@@ -9,7 +9,10 @@
  */
 import type { Message, ToolCall } from "@ag-ui/client";
 import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
-import { mayHaveWritten } from "@openbot/shared/unanswered-calls";
+import {
+  computerActionMayHaveRun,
+  mayHaveWritten,
+} from "@openbot/shared/unanswered-calls";
 
 /** Whether a message said nothing at all — no text, no parts, nothing to show a person. */
 function isSilent(message: Message): boolean {
@@ -94,6 +97,12 @@ function isSilent(message: Message): boolean {
  * (`@copilotkit/runtime/dist/agent/index.mjs`, the `resumeEntries` block in `run`). Dropping the
  * call that the resume answers would turn a resumable interrupt into an orphaned result, which is
  * the same error seen from the other side.
+ *
+ * @param options.serverRunsComputer Escouade (#454) : dans ce tour, c'est le serveur qui exécute les
+ * actions d'ordinateur (un tour sans navigateur, `run-turn.ts`). Une action restée sans réponse, qui
+ * n'est pas un regard, a pu avoir lieu (`computerActionMayHaveRun`) : elle est gardée et répondue
+ * « peut-être exécuté », comme une écriture. Sur les chemins du navigateur, c'est lui qui exécute
+ * l'ordinateur et qui répare ses étapes avant d'envoyer la conversation : l'option n'y est pas.
  */
 /**
  * Escouade (#454) : l'identifiant de la réponse « peut-être exécuté » d'un appel, tiré de l'appel :
@@ -113,7 +122,12 @@ function callName(call: ToolCall): string {
 export function sanitizeSeededHistory(
   history: Message[],
   answeredElsewhere: ReadonlySet<string> = new Set(),
+  { serverRunsComputer = false }: { serverRunsComputer?: boolean } = {},
 ): Message[] {
+  /** Escouade (#454) : si un appel resté sans réponse a pu avoir un effet, dans ce tour. */
+  const mayHaveActed = (name: string) =>
+    mayHaveWritten(name) ||
+    (serverRunsComputer && computerActionMayHaveRun(name));
   /*
    * Where a call's answer may still land: before the next thing a person said.
    *
@@ -186,7 +200,7 @@ export function sanitizeSeededHistory(
         !answeredElsewhere.has(call.id) &&
         !answerAt.has(call.id) &&
         callAt.get(call.id) === index &&
-        mayHaveWritten(callName(call)),
+        mayHaveActed(callName(call)),
     );
     if (maybeDone.length > 0)
       maybeRun.set(
