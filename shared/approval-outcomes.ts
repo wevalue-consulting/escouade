@@ -67,6 +67,30 @@ export const HANDLED_BY_PERSON =
 export const OUTCOME_UNKNOWN =
   "This action was started but its outcome is unknown. It was not repeated. Check whether it happened before asking the person again.";
 /**
+ * Escouade (#458, #471) : un partage privé déjà parti, une fois, sur l'accord du propriétaire, que le
+ * rejeu ne refait pas (`server/src/proactive/private-share.ts`). Dit seulement quand le départ est
+ * sûr : la reprise de l'accord a fait partir le relais elle-même (#409).
+ */
+export const PRIVATE_SHARE_ALREADY_SENT =
+  "This was already shared once, with the owner's permission. It was not sent again, and is not to be sent again.";
+/**
+ * Escouade (#471) : un partage privé peut-être parti. L'accord à usage unique a servi à un appel, dont
+ * on ne sait pas si l'envoi a abouti ; rien ne repart sur cet accord.
+ */
+export const PRIVATE_SHARE_MAYBE_SENT =
+  "This may already have been shared: the owner's permission for it was already used once, and whether that send went out is not known here (it may have gone out, or failed on the way). It was not sent again, and is not to be sent again. Tell the person it may or may not have reached them, so they can check.";
+/**
+ * Escouade (#511, point 6) : si la réponse d'une étape est l'une de ces deux phrases. Rien n'est
+ * parti de cette étape : le fil la dessine « non exécutée », avec la phrase de la personne, et non
+ * comme un résultat d'outil ordinaire.
+ */
+export function notSentAgain(text: string): boolean {
+  const said = text.trim();
+  return (
+    said === PRIVATE_SHARE_ALREADY_SENT || said === PRIVATE_SHARE_MAYBE_SENT
+  );
+}
+/**
  * Escouade (#454) : la marque de toute réponse « peut-être exécuté ». NE JAMAIS LA CHANGER.
  *
  * Le serveur reconnaît une réponse provisoire à son début, pas à sa phrase entière (`resultRank`,
@@ -259,6 +283,21 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
     {
       en: "Maybe done, or still in progress. No result came back for this computer action: the Bot is told not to run it again.",
       fr: "Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu pour cette action d'ordinateur : le collègue IA a pour consigne de ne pas la refaire.",
+    },
+  ],
+  // Escouade (#511, point 6) : rien n'est parti de cette étape, et la personne lit pourquoi.
+  [
+    PRIVATE_SHARE_ALREADY_SENT,
+    {
+      en: "Not sent again: this was already shared once, with your permission. Nothing went out this time.",
+      fr: "Non renvoyé : ce contenu a déjà été partagé une fois, avec votre accord. Rien n'est parti cette fois-ci.",
+    },
+  ],
+  [
+    PRIVATE_SHARE_MAYBE_SENT,
+    {
+      en: "Not sent again: this may already have been shared on your permission, and whether that send arrived is not known. Nothing went out this time: check with the people it was for.",
+      fr: "Non renvoyé : ce contenu a peut-être déjà été partagé sur votre accord, sans que l'on sache si cet envoi est arrivé. Rien n'est parti cette fois-ci : vérifiez auprès de ses destinataires.",
     },
   ],
   [NOT_DONE, { en: NOT_DONE, fr: "Non fait." }],
