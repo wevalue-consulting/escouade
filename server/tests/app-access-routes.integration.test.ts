@@ -2616,7 +2616,12 @@ describe("Escouade (#657) : le libellé d'une demande, et les dons d'office", ()
    */
   const withDefaults = (composioConfigured: boolean) =>
     withPersonalDefaults(
-      { ...storeFor(), refreshTools: async () => ({ tools: 2 }) },
+      {
+        ...storeFor(),
+        refreshTools: async (_serverId: string, _actorId?: string) => ({
+          tools: 2,
+        }),
+      },
       {
         ...personalDefaultsDeps(database, { composioConfigured }),
         bots: async () => [bot],
