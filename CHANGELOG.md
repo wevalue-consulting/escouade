@@ -2822,6 +2822,22 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   trois fois au lieu de battre sans fin (WCAG 2.2.2). Rien ne bouge sous « mouvement réduit ». Les
   yeux gardent au moins 3:1 de contraste sur le corps. Le béret prend la couleur du texte
   pour se lire en sombre. La spec 07 lève son non-objectif « De nouvelles têtes » pour le dessin.
+- **Demandes d'accès : un don au collègue IA satisfait les demandes des autres personnes** (#561).
+  Une application se donne au collègue IA, et un seul don vaut pour toutes les personnes qui s'en
+  servent ; les demandes des autres restaient pourtant « en attente » une fois la première validée,
+  et l'administrateur croyait devoir les valider une à une. Après chaque don d'une application à un
+  collègue IA (la validation d'une demande, la page de l'application, son propriétaire), les
+  demandes en attente sur ce collègue IA que ce don rend sans objet passent `satisfied` : elles
+  quittent la boîte et ses comptes, et le registre inscrit `app_access.satisfied` pour chacune.
+  - **La règle** (`SATISFIED_BY`, `server/src/plugins/app-access.ts`) : une demande est satisfaite
+    quand la valider ne changerait rien. `grant` et `enable` le sont quand ce collègue IA tient
+    cette application, résolue comme la validation la résout, et qu'elle est en service ;
+    `connect_shared` ne l'est jamais par un don. Une demande ne nomme aucune action : il n'y a pas
+    de demande d'écriture qu'un don de lecture satisferait.
+  - **Rien n'est donné de plus** : satisfaire ne fait que fermer la demande, sous la même condition
+    (`status = 'pending'`) que les autres fermetures.
+  - **Migration 0098** : la contrainte `app_access_requests_status_check` admet `satisfied`.
+    Additive, aucune ligne réécrite.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
