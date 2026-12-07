@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { savedLogins, signInRequests } from "../db/schema/passwords";
 import type {
@@ -62,6 +62,33 @@ export function createPasswordStore(database: Database): PasswordStore {
         )
         .orderBy(desc(signInRequests.createdAt))
         .limit(50);
+      return rows.map(requestRow);
+    },
+    async dueRequests({ limit, ownerUserId }) {
+      const rows = await database
+        .select()
+        .from(signInRequests)
+        .where(
+          and(
+            ...(ownerUserId
+              ? [eq(signInRequests.ownerUserId, ownerUserId)]
+              : []),
+            sql`${signInRequests.expiresAt} <= now()`,
+            or(
+              inArray(signInRequests.status, [
+                "pending",
+                "code_required",
+                "taken_over",
+              ]),
+              and(
+                eq(signInRequests.status, "filling"),
+                sql`${signInRequests.fillingUntil} <= now()`,
+              ),
+            ),
+          ),
+        )
+        .orderBy(asc(signInRequests.expiresAt))
+        .limit(limit);
       return rows.map(requestRow);
     },
     async transition(ownerUserId, id, from, to) {
@@ -172,6 +199,22 @@ export function createMemoryPasswordStore(): PasswordStore & {
           ["pending", "code_required", "taken_over"].includes(row.status) &&
           row.expiresAt > new Date(),
       );
+    },
+    async dueRequests({ limit, ownerUserId }) {
+      const now = new Date();
+      return [...requests.values()]
+        .filter(
+          (row) =>
+            (!ownerUserId || row.ownerUserId === ownerUserId) &&
+            row.expiresAt <= now &&
+            (["pending", "code_required", "taken_over"].includes(row.status) ||
+              (row.status === "filling" &&
+                row.fillingUntil !== null &&
+                row.fillingUntil <= now)),
+        )
+        .sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime())
+        .slice(0, limit)
+        .map((row) => ({ ...row }));
     },
     async transition(ownerUserId, id, from, to) {
       const row = requests.get(id);

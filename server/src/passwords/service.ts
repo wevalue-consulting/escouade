@@ -109,6 +109,8 @@ const OPEN: readonly SignInStatus[] = [
  * request this long and no longer.
  */
 const FILLING_LEASE_MS = 120_000;
+/** Escouade (#224) : combien de demandes échues un passage du balayage ferme au plus. */
+const SWEEP_BATCH = 100;
 const FINAL: readonly SignInStatus[] = [
   "signed_in",
   "failed",
@@ -252,8 +254,17 @@ export function createSignInService(deps: SignInServiceDependencies) {
     });
   }
 
-  /** The request, with an expired one closed on the way past. */
-  async function load(owner: string, id: string) {
+  /**
+   * The request, with an expired one closed on the way past.
+   *
+   * Escouade (#224) : `closed`, quand il est donné, apprend à l'appelant que c'est cet appel qui a
+   * fermé la demande (le balayage compte ainsi les siennes).
+   */
+  async function load(
+    owner: string,
+    id: string,
+    closed?: { here: boolean },
+  ): Promise<SignInRequestRecord> {
     const request = await store.request(owner, id);
     if (!request)
       throw new SignInRefusedError("There is no such sign-in request.", 404);
@@ -272,7 +283,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
           ? "The last attempt to enter the code did not finish. Try again."
           : "The last sign-in attempt did not finish. Try again.",
       });
-      if (reopened) return load(owner, id);
+      if (reopened) return load(owner, id, closed);
       return (await store.request(owner, id)) ?? request;
     }
     if (OPEN.includes(request.status) && request.expiresAt <= new Date()) {
@@ -286,6 +297,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
       });
       forgetUsername(id);
       if (expired) {
+        if (closed) closed.here = true;
         await resolved(expired);
         return expired;
       }
@@ -705,10 +717,75 @@ export function createSignInService(deps: SignInServiceDependencies) {
     },
 
     /** The raw record, for the resume path. Never returned by a route. */
-    record: load,
+    record: (owner: string, id: string) => load(owner, id),
 
     async pending(owner: string) {
       return Promise.all((await store.pendingRequests(owner)).map(view));
+    },
+
+    /**
+     * Escouade (#224) : un passage du balayage des demandes échues. Sans lui, une demande dont
+     * personne n'ouvre le lien n'était fermée qu'à sa relecture (`load`), donc jamais pour une tâche
+     * programmée laissée seule, et le tour qui l'attendait restait suspendu sans fin.
+     *
+     * Chaque demande due passe par `load`, qui la ferme avec le résultat « expired » et reprend son
+     * tour (`onResolved`). La fermeture est la transition conditionnelle depuis les états ouverts :
+     * deux passages concurrents, ou deux réplicas, lisent la même demande, mais un seul la fait
+     * changer d'état, et seul celui-là reprend le tour. Une demande qui échoue n'arrête pas les
+     * autres. Rend le nombre de demandes que ce passage a fermées lui-même.
+     */
+    async sweepExpired(
+      options: { limit?: number; ownerUserId?: string } = {},
+    ): Promise<number> {
+      const due = await store.dueRequests({
+        limit: options.limit ?? SWEEP_BATCH,
+        ...(options.ownerUserId ? { ownerUserId: options.ownerUserId } : {}),
+      });
+      let closed = 0;
+      for (const request of due) {
+        try {
+          const mine = { here: false };
+          await load(request.ownerUserId, request.id, mine);
+          if (mine.here) closed += 1;
+        } catch (error) {
+          console.error(
+            JSON.stringify({
+              type: "sign-in-expiry-sweep-failed",
+              request: request.id,
+              error: error instanceof Error ? error.name : "UnknownError",
+            }),
+          );
+        }
+      }
+      return closed;
+    },
+
+    /**
+     * Escouade (#224) : un sous-agent qui rend la main ferme sa demande de connexion encore
+     * ouverte, comme il retire ses validations : la personne, déjà avertie, n'y répond pas pour
+     * rien, et le collègue IA la redemande dans la conversation s'il en a encore besoin. Le tour du
+     * sous-agent n'est pas repris : rien n'appelle `onResolved`. Rend false si la demande n'était
+     * plus ouverte.
+     */
+    async withdraw(
+      owner: string,
+      id: string,
+      actor: ActionActor,
+      reason: string,
+    ): Promise<boolean> {
+      const done = await store.transition(owner, id, OPEN, {
+        status: "cancelled",
+        outcome: reason.slice(0, 500),
+        resolvedAt: new Date(),
+      });
+      if (!done) return false;
+      await audit("computer.sign_in_cancelled", actor, "computer", done.botId, {
+        bot: done.botId,
+        request: id,
+        site: done.origin,
+        withdrawn: true,
+      });
+      return true;
     },
 
     async submit(

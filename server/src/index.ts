@@ -1718,6 +1718,24 @@ const unfinishedRevocationSweep = repeatAfterEach(async () => {
     );
   }
 }, UNFINISHED_REVOCATION_AFTER_MS);
+/*
+ * Escouade (#224) : les demandes de connexion échues sont fermées sans que personne les relise, et
+ * le tour qui les attendait reprend avec le résultat « expired ». Chaque réplique balaie ; la
+ * transition conditionnelle ne laisse qu'un passage fermer une demande et reprendre son tour.
+ */
+const signInExpirySweep = repeatAfterEach(async () => {
+  try {
+    await signInService?.sweepExpired();
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        type: "sign-in-expiry-sweep-error",
+        error: error instanceof Error ? error.name : "UnknownError",
+        timestamp: new Date().toISOString(),
+      }),
+    );
+  }
+}, 60_000);
 const memoryIngestion = createMemoryIngestion({
   store: personalMemoryStore,
   plugins: pluginStore,
@@ -2151,6 +2169,22 @@ const subagents = createSubagents({
       (action) => action.runId === runId,
       { resume: false },
     ),
+  // Escouade (#224) : sa demande de connexion déjà notifiée est fermée elle aussi, sans reprise.
+  ...(signInService
+    ? {
+        withdrawSignIn: (
+          ownerUserId: string,
+          requestId: string,
+          reason: string,
+        ) =>
+          signInService.withdraw(
+            ownerUserId,
+            requestId,
+            { id: ownerUserId, initiator: DEPLOYMENT_INITIATOR },
+            reason,
+          ),
+      }
+    : {}),
   asksEveryStep: async (ownerUserId, threadId) =>
     (await approvalService.store.asksEveryChange?.(ownerUserId, threadId)) ===
     true,
@@ -3349,6 +3383,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     groupTurnReaper.stop();
     recorderExpirySweep.stop();
     unfinishedRevocationSweep.stop();
+    signInExpirySweep.stop();
     for (const sweep of deliverySweeps) sweep.stop();
     void Promise.allSettled([
       // Les conversations terminées sont écrites en base avant de partir (THREAD_STORE=postgres).

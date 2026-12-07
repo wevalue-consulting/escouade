@@ -168,3 +168,75 @@ test("a request waiting on its verification code is stored, listed, and then sig
   expect(JSON.stringify(stored)).not.toContain("551234");
   expect(JSON.stringify(stored)).not.toContain(PASSWORD);
 });
+
+/**
+ * Escouade (#224) : une demande échue est fermée par le balayage sans que personne la relise, et
+ * deux réplicas qui balaient en même temps contre la même base ne reprennent son tour qu'une fois :
+ * la fermeture est la mise à jour conditionnelle depuis les états ouverts.
+ */
+test("Escouade (#224) : deux réplicas balaient les demandes échues, et chaque tour est repris une fois", async () => {
+  const resolved: string[] = [];
+  const replica = () =>
+    createSignInService({
+      store: createPasswordStore(database),
+      encryptionKey: Buffer.alloc(32, 3).toString("base64"),
+      gateway: {
+        seatFor: async (botId, personId) => personSeat(personId, botId),
+        signIn: async () => {
+          throw new Error("not used");
+        },
+        signInCode: async () => {
+          throw new Error("not used");
+        },
+        requestHelp: async () => {
+          throw new Error("not used");
+        },
+      },
+      onResolved: async (request) => void resolved.push(request.id),
+    });
+  const [premier, second] = [replica(), replica()];
+  const demandes = await Promise.all(
+    Array.from({ length: 6 }, () =>
+      premier.request({
+        ownerUserId: owner,
+        botId: `${prefix}-bot`,
+        site: "https://example.com/login",
+        actor,
+      }),
+    ),
+  );
+  const ouverte = await premier.request({
+    ownerUserId: owner,
+    botId: `${prefix}-bot`,
+    site: "https://example.com/login",
+    actor,
+  });
+  const echues = demandes.map((row) => row.id);
+  // Échues depuis longtemps : les plus anciennes de la table, donc en tête de la liste sans filtre.
+  await database
+    .update(signInRequests)
+    .set({ expiresAt: new Date(0) })
+    .where(inArray(signInRequests.id, echues));
+
+  const dues = await store.dueRequests({ limit: 1_000 });
+  expect(dues.map((row) => row.id)).toEqual(expect.arrayContaining(echues));
+  expect(dues.map((row) => row.id)).not.toContain(ouverte.id);
+
+  const fermees = await Promise.all([
+    premier.sweepExpired({ ownerUserId: owner }),
+    second.sweepExpired({ ownerUserId: owner }),
+    second.sweepExpired({ ownerUserId: owner }),
+  ]);
+  expect(fermees.reduce((a, b) => a + b, 0)).toBe(echues.length);
+  expect([...resolved].sort()).toEqual([...echues].sort());
+
+  const rows = await database
+    .select()
+    .from(signInRequests)
+    .where(inArray(signInRequests.id, [...echues, ouverte.id]));
+  for (const row of rows)
+    expect(row.status).toBe(row.id === ouverte.id ? "pending" : "expired");
+  expect(await store.dueRequests({ limit: 10, ownerUserId: owner })).toEqual(
+    [],
+  );
+});
