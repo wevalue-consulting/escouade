@@ -39,7 +39,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { intlLocale, t } from "@/lib/i18n";
-import { markdownComponents } from "@/lib/markdown";
+import { markdownComponents, markdownRehypePlugins } from "@/lib/markdown";
 import {
   type ResponsibilityRecord,
   responsibilityActionMutationOptions,
@@ -540,6 +540,7 @@ function RunMarkdown({ children }: { children: string }) {
       className="min-w-0 text-sm [&_h1]:text-sm [&_h2]:text-sm [&_h3]:text-sm [&_li]:my-0 [&_ol]:my-1 [&_p]:my-1 [&_ul]:my-1 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
       components={markdownComponents}
       mode="static"
+      rehypePlugins={markdownRehypePlugins}
     >
       {children}
     </Streamdown>
