@@ -76,5 +76,11 @@ export function welcomeStep(computer: boolean): OnboardingStep {
       </StepIntro>
     ),
     demo: () => <IntroReel computer={computer} />,
+    /*
+     * Escouade (#530) : sur un téléphone, les deux phrases et le choix de la vigilance remplissent
+     * l'écran, et la scène ne s'y voyait qu'à moitié, coupée par les boutons du bas. Elle ne s'affiche
+     * qu'à partir de `lg`, dans le volet de droite, où elle est entière.
+     */
+    demoFromLg: true,
   };
 }

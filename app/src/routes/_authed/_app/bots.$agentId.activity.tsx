@@ -23,7 +23,9 @@ function ActivityPage() {
       )}
       title={t("Activité", "Activity")}
     >
-      {(agent) => <BotActivitySections agentId={agent.id} />}
+      {(agent) => (
+        <BotActivitySections agentId={agent.id} agentName={agent.name} />
+      )}
     </BotSubpage>
   );
 }

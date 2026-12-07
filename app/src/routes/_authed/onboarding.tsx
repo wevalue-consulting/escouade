@@ -14,8 +14,8 @@ import {
   type OnboardingStep,
   OnboardingWizard,
 } from "@/components/onboarding/onboarding-wizard";
-import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
 import { welcomeStep } from "@/components/onboarding/welcome-step";
+import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
 import { t } from "@/lib/i18n";
 import {
   advanceOnboardingMutationOptions,
@@ -91,8 +91,8 @@ export const Route = createFileRoute("/_authed/onboarding")({
  *
  * Avant Escouade : two clicks at most into the app. Welcome, then the name. Everything else waits for the app: the
  * setup checklist lives in Settings → Setup, apps are connected from Connections when a Bot needs
- * one, and notifications are offered once the first task has started (`NotifyPrompt`), when what
- * they are for is plain.
+ * one, and notifications are offered in a conversation when one would serve, a long turn or a Bot
+ * waiting on the person (`NotifyPromptWhenUseful`, Escouade #530), when what they are for is plain.
  *
  * RIEN HORS DU DÉPLOIEMENT. Aucune étape ne charge de ressource venue d'ailleurs (ni calendrier, ni
  * page de l'éditeur d'origine, ni image distante) : vérifié par `app/tests/onboarding-route.test.tsx`.
@@ -225,10 +225,7 @@ function RouteComponent() {
     "needs_setup";
 
   const finishFailed = complete.error ? (
-    <p
-      className="text-sm text-center text-destructive lg:text-left"
-      role="alert"
-    >
+    <p className="text-sm text-left text-destructive" role="alert">
       {t(
         "Impossible de terminer la configuration. Réessayez.",
         "Couldn't finish setting up. Try again.",

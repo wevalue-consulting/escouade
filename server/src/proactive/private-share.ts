@@ -312,11 +312,21 @@ export type PrivateShareVerdict =
        * Escouade (#458) : déjà parti, une fois, sur l'accord du propriétaire, par cet appel ou par
        * un appel identique : rien ne repart. Ni un refus (le registre n'écrit jamais « refusé » pour
        * un contenu parti), ni une attente. Escouade (#471) : ou peut-être parti, quand l'accord a servi
-       * à un appel dont on ne sait pas si l'envoi a abouti ; le message le dit.
+       * à un appel dont on ne sait pas si l'envoi a abouti ; le message le dit. Escouade (#524,
+       * point 7) : l'une des deux phrases, rien d'autre (`PrivateShareSentError`).
        */
       status: "sent";
-      message: string;
+      message: PrivateShareSentPhrase;
     };
+
+/**
+ * Escouade (#524, point 7) : les deux seules phrases d'un partage que le contrôle ne refait pas.
+ * Le fil les reconnaît en toutes lettres (`notSentAgain`, `shared/approval-outcomes.ts`) et les dit
+ * « non exécutées » : une autre phrase serait dessinée comme un résultat d'outil.
+ */
+export type PrivateShareSentPhrase =
+  | typeof PRIVATE_SHARE_ALREADY_SENT
+  | typeof PRIVATE_SHARE_MAYBE_SENT;
 
 /**
  * What a permission is for. A group or channel's people can change (any member can add someone), so
@@ -408,7 +418,8 @@ function aServi(record: ApprovalRecord): boolean {
  * en attente : par la carte d'Escouade (`inbox` des validations) et par la messagerie, à la carte
  * comme à la décision (`approvalCard` et `decideFromCard` de delivery/opentag-agent.ts). Une carte
  * ouverte avant qu'un envoi identique parte avertit donc dès qu'il est parti, et ne s'autorise plus
- * depuis Slack ou Teams. Parmi les demandes que rend `list`.
+ * depuis Slack ou Teams. Parmi les demandes `records` ; {@link privateShareUsedBeforeAnywhere} y ajoute
+ * celles que le magasin retrouve au-delà (#524, point 4).
  */
 export function privateShareUsedBefore(
   request: {
@@ -442,12 +453,47 @@ function warnedPolicy(policy: ApprovalPolicyOutcome): ApprovalPolicyOutcome {
 }
 
 /**
+ * Escouade (#524, point 4) : {@link privateShareUsedBefore}, quel que soit le nombre de demandes
+ * ouvertes depuis l'envoi. D'abord parmi `records`, les demandes que l'appelant a déjà lues (`list`,
+ * les 100 dernières de la personne) ; sinon parmi les « Autoriser une fois » du même contenu, dans la
+ * même conversation, que le magasin retrouve par son index (`servedLike`). Avant, un envoi parti
+ * sortait de l'avertissement dès que les collègues IA de la personne ouvraient 100 autres demandes :
+ * la carte d'un envoi identique ne le disait plus, et s'autorisait de nouveau depuis Slack ou Teams.
+ */
+export async function privateShareUsedBeforeAnywhere(
+  store: Pick<ApprovalStore, "servedLike">,
+  ownerUserId: string,
+  request: {
+    id?: string;
+    action: { toolRef: string; threadId: string; actionDigest?: string };
+  },
+  records: readonly ApprovalRecord[],
+): Promise<boolean> {
+  if (privateShareUsedBefore(request, records)) return true;
+  const digest = request.action.actionDigest;
+  if (
+    !store.servedLike ||
+    request.action.toolRef !== PRIVATE_SHARE_TOOL_REF ||
+    !digest
+  )
+    return false;
+  const alike = await store.servedLike(ownerUserId, {
+    toolRef: request.action.toolRef,
+    actionDigest: digest,
+    threadId: request.action.threadId,
+    ...(request.id ? { exceptId: request.id } : {}),
+  });
+  return privateShareUsedBefore(request, alike);
+}
+
+/**
  * Escouade (#511, point 3) : la demande telle que sa carte la montre maintenant. Une demande de
  * partage privé encore en attente, dont un même contenu a peut-être déjà été envoyé
- * ({@link privateShareUsedBefore}), porte l'avertissement et `readReasonFirst`, même si elle n'avertissait
- * pas à son ouverture. Rien n'est écrit : la demande garde ce qu'elle était, la lecture le dit.
+ * ({@link privateShareUsedBeforeAnywhere}), porte l'avertissement et `readReasonFirst`, même si elle
+ * n'avertissait pas à son ouverture. Rien n'est écrit : la demande garde ce qu'elle était, la lecture
+ * le dit. Escouade (#524, point 4) : au-delà des 100 dernières demandes, par le magasin.
  */
-export function withUsedBeforeWarning<
+export async function withUsedBeforeWarning<
   T extends {
     id?: string;
     status: string;
@@ -458,11 +504,21 @@ export function withUsedBeforeWarning<
       policy?: ApprovalPolicyOutcome;
     };
   },
->(request: T, records: readonly ApprovalRecord[]): T {
+>(
+  store: Pick<ApprovalStore, "servedLike">,
+  ownerUserId: string,
+  request: T,
+  records: readonly ApprovalRecord[],
+): Promise<T> {
   if (
     request.status !== "pending" ||
     request.action.policy?.readReasonFirst === true ||
-    !privateShareUsedBefore(request, records)
+    !(await privateShareUsedBeforeAnywhere(
+      store,
+      ownerUserId,
+      request,
+      records,
+    ))
   )
     return request;
   return {
@@ -477,7 +533,13 @@ export function withUsedBeforeWarning<
 export function createPrivateShareCheck(deps: {
   approvals: Pick<
     ApprovalStore,
-    "open" | "list" | "rules" | "asksEveryChange" | "policy" | "useOnce"
+    | "open"
+    | "list"
+    | "rules"
+    | "asksEveryChange"
+    | "policy"
+    | "useOnce"
+    | "servedLike"
   >;
   now?: () => Date;
 }) {
@@ -855,8 +917,11 @@ export function createPrivateShareCheck(deps: {
      * Escouade (#511, point 7) : ou sur un accord dont la reprise a fait partir le relais elle-même
      * (#409), que la fenêtre saute sans le prendre : la carte le dit de même.
      */
+    // Escouade (#524, point 4) : au-delà des 100 dernières demandes de la personne, par le magasin.
     if (!usedBefore)
-      usedBefore = privateShareUsedBefore(
+      usedBefore = await privateShareUsedBeforeAnywhere(
+        deps.approvals,
+        input.ownerUserId,
         { ...(own ? { id: own.id } : {}), action },
         records,
       );

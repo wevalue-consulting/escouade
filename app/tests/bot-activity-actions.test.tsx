@@ -77,7 +77,8 @@ async function renderWith(
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  await view.findByText(options.ready ?? "Completed");
+  // Escouade (#530) : nothing at all yet is one empty state, not three empty sections.
+  await view.findByText(options.ready ?? "No activity yet");
   return view;
 }
 
@@ -88,7 +89,9 @@ test("says what it lists, and does not claim the Bot has done nothing", async ()
   });
   expect(view.queryByText("Nothing has finished yet.")).toBeNull();
   expect(
-    view.getByText("No tasks, routines or goals have finished yet."),
+    view.getByText(
+      "Tasks you give this Bot, its routines and its goals show up here. Message it to give it a first task.",
+    ),
   ).toBeTruthy();
 });
 

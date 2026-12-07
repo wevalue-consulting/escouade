@@ -3,6 +3,7 @@ import {
   markdownComponents,
   markdownPlugins,
   markdownRehypePlugins,
+  markdownTranslations,
 } from "@/lib/markdown";
 
 /**
@@ -42,6 +43,7 @@ function ReplyMarkdown({
         mode={streaming ? "streaming" : "static"}
         plugins={markdownPlugins}
         rehypePlugins={markdownRehypePlugins}
+        translations={markdownTranslations()}
       >
         {children}
       </Streamdown>

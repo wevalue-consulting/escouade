@@ -29,6 +29,8 @@ export type OnboardingStep = {
   demo?: () => ReactNode;
   /** Below `lg`, the demo above the intro rather than after it. */
   demoFirst?: boolean;
+  /** Escouade (#530) : below `lg`, no demo: the step's words fill a phone's screen on their own. */
+  demoFromLg?: boolean;
   /** The primary's words here. "Continue" when absent. */
   primaryLabel?: string;
   /** What the primary does, given the move to the next step. Moving on when absent. */
@@ -223,6 +225,7 @@ export function OnboardingWizard({
             ) : null
           }
           demoFirst={step?.demoFirst === true}
+          demoFromLg={step?.demoFromLg === true}
           index={index}
           intro={
             <Pane attribute="data-step" direction={direction} stepId={step?.id}>

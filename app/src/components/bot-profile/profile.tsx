@@ -9,7 +9,10 @@ import { Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
-import { BotNeedsYou } from "@/components/needs-you/board";
+import {
+  BotNeedsYou,
+  useNeedsYouBoardSettled,
+} from "@/components/needs-you/board";
 import { DoneTasks, useNeedsYou } from "@/components/needs-you/needs-you";
 import { SharedAppNotice } from "@/components/plugins/shared-app-notice";
 import { Button } from "@/components/ui/button";
@@ -38,6 +41,7 @@ import {
 } from "@/lib/bot-lifecycle/mutations";
 import {
   type BotNotify,
+  botActivityQueryOptions,
   botLifecycleQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
 import { t } from "@/lib/i18n";
@@ -45,15 +49,52 @@ import {
   requestNotificationPermission,
   useNotificationPermission,
 } from "@/lib/notifications/permission";
+import { botSharedAppsQueryOptions } from "@/lib/plugins/shared-use";
+import { useSettledOnce } from "@/lib/use-settled-once";
 import { queryClient } from "@/query-client";
 import { BotActivityGlance, BotActivityRow } from "./activity";
 import { BotPausedBanner } from "./pause-banner";
+import { useBotSettingsRowsSettled } from "./settings-rows";
 
 const NOTIFY_LABEL: Record<BotNotify, string> = {
   all: t("Tout", "Everything"),
   needs_input: t("Seulement quand il a besoin de moi", "Only when it needs me"),
   none: t("Rien (pastilles seulement)", "Nothing (badges only)"),
 };
+
+/**
+ * Escouade (#530) : whether everything that decides the shape of a Bot's page has answered (or
+ * failed): its state, its activity, what it waits on you for, the shared apps it is refused (for
+ * someone who manages it) and which settings rows it has.
+ *
+ * WHY. The page drew each part as its answer came: the "For you" rows, then the activity row, then
+ * the settings rows, each one pushing everything under it down (the settings moved 290px, then 68px,
+ * measured on 7 December 2026). It now draws the Bot once its shape is known, in one go, under the
+ * title, which is there from the start. The queries are the ones the parts read, so nothing is asked
+ * twice.
+ */
+export function useBotPageSettled(
+  agentId: string,
+  canManage: boolean,
+): boolean {
+  const lifecycle = useQuery(botLifecycleQueryOptions(agentId));
+  const activity = useQuery(botActivityQueryOptions(agentId));
+  const shared = useQuery({
+    ...botSharedAppsQueryOptions(agentId),
+    enabled: canManage,
+  });
+  const board = useNeedsYouBoardSettled(agentId);
+  const settings = useBotSettingsRowsSettled();
+  // Once drawn, the page stays: a failed read goes back to pending each time it is tried again.
+  return useSettledOnce(
+    !lifecycle.isPending &&
+      !activity.isPending &&
+      (!canManage || !shared.isPending) &&
+      board &&
+      settings,
+    agentId,
+  );
+}
 
 /**
  * A Bot's own page: what it needs from you, its state for you, what it is doing, the tasks you marked

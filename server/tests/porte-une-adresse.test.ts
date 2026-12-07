@@ -250,7 +250,342 @@ describe("le détail d'une erreur de Docs ou de Fichiers suit la même règle (#
   });
 });
 
-describe("une valeur longue sans adresse se lit vite (#476)", () => {
+describe("un nom d'hôte sans point, avec son port, suivi d'un chemin, d'une requête ou d'une ancre : reconnu (#514, point 1)", () => {
+  test("le piège est armé : GFM n'en fait pas de lien, mais l'adresse porte sa signature", () => {
+    expect(liensLitteraux(`- minio:9000/bucket/x?${SIGNATURE}`)).toEqual([]);
+  });
+
+  test("le message n'est pas recopié au modèle, et le registre n'en garde que la cause", () => {
+    // Le nom d'un service de Compose, comme le stockage objet d'une pile de développement.
+    nonRecopie("fetch failed:", `minio:9000/bucket/x?${SIGNATURE}`);
+    nonRecopie(
+      "Unable to connect to",
+      `lasuite_minio:9000/drive/item?${SIGNATURE}`,
+    );
+    nonRecopie("Unable to connect to", "localhost:3000/api?token=jeton");
+    nonRecopie("Unable to connect to", "localhost:3000/api/files");
+    // Une clé d'objet qui commence par une date : un chemin de chiffres, suivi d'autre chose.
+    nonRecopie("fetch failed:", `minio:9000/2026/12/x?${SIGNATURE}`);
+    nonRecopie("redirected to", "localhost:8080?state=etat-de-reconnexion");
+    nonRecopie("redirected to", "localhost:8080#access_token=jeton");
+    // Après un compte, ou collé à un deux-points.
+    nonRecopie("proxy refused", `nom@minio:9000/bucket/x?${SIGNATURE}`);
+    nonRecopie("fetch failed:", `upstream=minio:9000/bucket/x?${SIGNATURE}`);
+  });
+
+  test("ce qui reste : le nom seul avec son port, une heure, un compte, une pile d'appels", () => {
+    for (const message of [
+      "connect ECONNREFUSED minio:9000",
+      "connect ECONNREFUSED localhost:5432.",
+      "meeting moved to 10:30:00",
+      "slot 10:30:00/11:30:00 is taken",
+      "retry:1/3 failed",
+      "retry:10/20 failed",
+      // Un port d'un chiffre n'en est pas un.
+      "parse error at line:1/col:5",
+      "page:2/10",
+      "redis:6379/0 is unreachable",
+      "at foo (/app/src/x.ts:12:5)",
+      "at processTicksAndRejections (node:internal/process/task_queues:95:5)",
+      "at <anonymous> (index:12:5)",
+      "at Foo.bar (Foo.java:42)",
+    ])
+      recopie(message);
+  });
+
+  test("les voisins relevés par la revue de la PR 491 restent recopiés", () => {
+    for (const message of [
+      "connect ECONNREFUSED 127.0.0.1:5432",
+      "Connect Timeout Error (attempted address: graph.microsoft.com:443, timeout: 10000ms)",
+      "Item not found: root:/Documents/Rapport.docx:",
+      "Invalid $orderby=receivedDateTime/desc",
+      "Quota 1.5/2 Go, 2.5MB/s",
+    ])
+      recopie(message);
+  });
+});
+
+describe("une clé et sa valeur après `?` ou `#`, quoi que la clé commence : reconnue (#514, ajout du pilote)", () => {
+  test("`hôte#?code=` et `hôte?.sig=`, que la correction de la PR 491 laissait passer, sont reconnus", () => {
+    nonRecopie("redirected to", `${HOTE}#?code=code-de-la-redirection`);
+    nonRecopie("redirected to", `${HOTE}?.sig=signature-de-l-adresse`);
+    nonRecopie("redirected to", `${HOTE}#state=etat-de-reconnexion`);
+  });
+
+  test("ce qui reste : le chaînage optionnel de Bun suivi d'une comparaison, un regard en arrière", () => {
+    for (const message of [
+      // Une comparaison, et non une valeur, après la clé.
+      "TypeError: undefined is not an object (evaluating 'res.data?.count==0')",
+      "TypeError: undefined is not an object (evaluating 'res.data?.items!==undefined')",
+      "TypeError: undefined is not an object (evaluating 'res.data?.count<=limit')",
+      "Invalid regular expression: /(?<=a)b/: Invalid group",
+    ])
+      recopie(message);
+  });
+});
+
+describe("une ancre seule reste une adresse, comme depuis la PR 491 : sur le doute, rien ne sort (#514)", () => {
+  test("un hôte ou un nom de fichier suivi d'une ancre n'est pas recopié, au prix de `README.md#installation`", () => {
+    // Le risque qui tranche : un secret nu dans l'ancre, sans clé ni route.
+    nonRecopie("redirected to", `${HOTE}#jeton-nu-dans-l-ancre`);
+    nonRecopie("see", `${HOTE}#installation`);
+    nonRecopie("see", "docs.ministere.test#section-2");
+    // Tus à tort, limite acceptée.
+    nonRecopie("see", "README.md#installation");
+    nonRecopie("no such method", "com.example.Foo#bar");
+  });
+});
+
+describe("une adresse IPv6 entre crochets, sans schéma, suivie d'un chemin, d'une requête ou d'une ancre : reconnue (#514, point 2)", () => {
+  test("le piège est armé : GFM n'en fait pas de lien, mais l'adresse porte sa signature", () => {
+    expect(liensLitteraux(`- [fd00::1]:9000/bucket/x?${SIGNATURE}`)).toEqual(
+      [],
+    );
+  });
+
+  test("le message n'est pas recopié au modèle, et le registre n'en garde que la cause", () => {
+    nonRecopie("Unable to connect to", `[fd00::1]:9000/bucket/x?${SIGNATURE}`);
+    nonRecopie("Unable to connect to", "[fd00::1]:8443/auth?prompt=none");
+    nonRecopie("fetch failed:", "[2001:db8::5]/depot/x");
+    nonRecopie("fetch failed:", "[::1]:3000/api?token=jeton");
+    nonRecopie("fetch failed:", "[::ffff:10.0.0.5]:8443/auth");
+    // Avec sa zone, ou suivie d'une ancre qui porte un jeton.
+    nonRecopie("fetch failed:", "[fe80::1%eth0]:8443/auth");
+    nonRecopie("redirected to", "[fd00::1]#access_token=jeton");
+  });
+
+  test("ce qui reste : l'adresse seule ou avec son port, un indice, une tranche", () => {
+    for (const message of [
+      "connect ECONNREFUSED [fd00::1]:8443",
+      "connect ECONNREFUSED [::1]:5432.",
+      "connect ECONNREFUSED ::1:5432",
+      "listening on [::]:3000",
+      "items[0] is undefined",
+      "range [1:2] is invalid",
+      // Un seul deux-points entre crochets : une heure, pas une adresse IPv6.
+      "slot [10:30]/[11:30] is taken",
+    ])
+      recopie(message);
+  });
+});
+
+describe("un compte et son secret devant un hôte et son port, sans chemin : reconnus (#514, point 3)", () => {
+  test("le piège est armé : GFM fait du secret et de l'hôte un lien `mailto:`", () => {
+    expect(liensLitteraux("- nom:secret@proxy.ministere.test:3128")).toEqual([
+      {
+        url: "mailto:secret@proxy.ministere.test",
+        texte: "secret@proxy.ministere.test",
+      },
+    ]);
+  });
+
+  test("le message n'est pas recopié au modèle, et le registre n'en garde que la cause", () => {
+    nonRecopie("proxy refused", "nom:secret@proxy.ministere.test:3128");
+    nonRecopie("proxy refused", "nom:secret@10.0.0.5:3128");
+    nonRecopie("proxy refused", "nom:secret@[fd00::1]:3128");
+    nonRecopie("proxy refused", "nom:secret@squid:3128");
+    // Un secret qui porte des deux-points, ou encodé ; un port suivi d'un point.
+    nonRecopie("proxy refused", "nom:mot:de:passe@squid:3128");
+    nonRecopie("proxy refused", "nom:p%40ss@squid:3128.");
+    // Après `=` ou un guillemet.
+    nonRecopie("invalid", "HTTPS_PROXY=nom:secret@squid:3128");
+    nonRecopie("invalid proxy", '"nom:secret@squid:3128"');
+  });
+
+  test("ce qui reste : un courriel, un dépôt git, un compte sans secret, une image et son empreinte", () => {
+    for (const message of [
+      "550 5.1.1 RCPT TO:<chef@ministere.test> rejected",
+      "SMTP login failed for chef@smtp.ministere.test:587",
+      "Permission denied for git@github.com:org/depot.git",
+      "pull nginx:1.27@sha256:0123abcd failed",
+      "connect ECONNREFUSED proxy.ministere.test:3128",
+    ])
+      recopie(message);
+  });
+});
+
+describe("une requête qui porte une clé et sa valeur, séparée de son hôte : reconnue (#514, point 4)", () => {
+  test("un hôte, une fin de ligne, puis son chemin et sa requête : le modèle n'en lit rien, le registre garde la cause et l'hôte", () => {
+    const message = `Unable to connect to ${HOTE}\n/depot/x?${SIGNATURE}`;
+    expect(porte(message)).toBe(true);
+    expect(messageDuReseau(new TypeError(message))).toBe("");
+    expect(failureForTheTrail(new TypeError(message))).toBe(
+      `Unable to connect to ${HOTE} ${ADRESSE_RETIREE}`,
+    );
+  });
+
+  test("une fin de ligne entre l'hôte et son port, ou juste après le deux-points : la requête n'est pas recopiée (revue de la PR 525)", () => {
+    for (const [avant, apres] of [
+      ["fetch failed: minio", `:9000/bucket/x?${SIGNATURE}`],
+      ["fetch failed: minio:", `9000/bucket/x?${SIGNATURE}`],
+      ["fetch failed: minio", `:9000?${SIGNATURE}`],
+      [
+        "Unable to connect to [fd00::1]",
+        ":8443/auth?state=etat-de-reconnexion",
+      ],
+      [`Unable to connect to ${HOTE}`, `:443/depot/x?${SIGNATURE}`],
+      ["Unable to connect to 10.0.0.5", ":8443/auth?state=etat-de-reconnexion"],
+    ]) {
+      const message = `${avant}\n${apres}`;
+      expect({ message, porte: porte(message) }).toEqual({
+        message,
+        porte: true,
+      });
+      expect({
+        message,
+        modele: messageDuReseau(new TypeError(message)),
+      }).toEqual({ message, modele: "" });
+      expect({
+        message,
+        registre: failureForTheTrail(new TypeError(message)),
+      }).toEqual({
+        message,
+        registre: `${markdownText(avant)} ${ADRESSE_RETIREE}`,
+      });
+    }
+  });
+
+  test("le message n'est pas recopié au modèle, et le registre n'en garde que la cause", () => {
+    nonRecopie("fetch failed:", `/depot/x?${SIGNATURE}`);
+    nonRecopie("redirected to", "?code=code-de-la-redirection");
+    nonRecopie("redirected to", "#access_token=jeton");
+    nonRecopie("invalid", "redirect_uri=/cb?code=code-de-la-redirection");
+    nonRecopie("invalid", "(/cb?state=etat-de-reconnexion)");
+  });
+
+  test("ce qui reste : un `?` sans clé ni valeur, une clé sans `?`, un chemin relatif, un chemin de fichier", () => {
+    for (const message of [
+      "WHERE id = ? AND name=?",
+      "is it config.json? (y/n)",
+      "Invalid filter: status=active",
+      "Not Found: repos/org/depot/contents/README?ref=main",
+      "Cannot find module '/app/src/x.ts'",
+    ])
+      recopie(message);
+  });
+});
+
+describe("un chemin, une requête ou une ancre encodés, sans schéma : reconnus (#514, point 5)", () => {
+  test("le message n'est pas recopié au modèle, et le registre n'en garde que la cause", () => {
+    nonRecopie(
+      "fetch failed:",
+      `${HOTE}%2Fdepot%2Fx%3FX-Amz-Signature%3Dsignature-de-l-adresse`,
+    );
+    nonRecopie("invalid next", `${HOTE}%3Fstate%3Detat-de-reconnexion`);
+    nonRecopie("invalid next", `${HOTE}%23access_token%3Djeton`);
+    nonRecopie("invalid next", `${HOTE}%252Fcb`);
+    nonRecopie("fetch failed:", "10.0.0.5%2Fdepot");
+    nonRecopie("fetch failed:", "10.0.0.5:8443%2Fauth");
+    nonRecopie("fetch failed:", "minio:9000%2Fbucket%2Fx");
+    nonRecopie("fetch failed:", "[fd00::1]:8443%2Fauth");
+  });
+
+  test("ce qui reste : une espace encodée après un nom de fichier, une barre encodée sans hôte", () => {
+    for (const message of [
+      "rapport.pdf%20final not found",
+      "dossier%2Fannexe.pdf not found",
+    ])
+      recopie(message);
+  });
+});
+
+describe("les schémas sans `//` : `javascript:` et `file:` écartés, `mailto:` et `ftp:` à la règle commune (#514, point 6)", () => {
+  test("GFM ne fait de lien ni de `javascript:`, ni de `file:`, ni de `ftp:` ; d'un `mailto:` à paramètres, que de ses courriels", () => {
+    expect(liensLitteraux("- javascript:alert(1)")).toEqual([]);
+    expect(liensLitteraux("- file:/etc/passwd")).toEqual([]);
+    expect(liensLitteraux("- ftp:depot.ministere.test/x")).toEqual([]);
+    expect(
+      liensLitteraux("- mailto:chef@ministere.test?bcc=pirate@ailleurs.test"),
+    ).toEqual([
+      { url: "mailto:chef@ministere.test", texte: "chef@ministere.test" },
+      { url: "mailto:pirate@ailleurs.test", texte: "pirate@ailleurs.test" },
+    ]);
+  });
+
+  test("`javascript:`, `file:` et `ftp:` sans hôte à point ni port restent recopiés : ni hôte ni requête", () => {
+    for (const message of [
+      "invalid href javascript:alert(1)",
+      "cannot open file:/etc/passwd",
+      "cannot open ftp:depot/x",
+    ])
+      recopie(message);
+  });
+
+  test("`mailto:` avec ses paramètres, `ftp:` avec son hôte et son chemin, `file://` : reconnus", () => {
+    nonRecopie("invalid link", "mailto:chef@ministere.test?subject=x&body=y");
+    nonRecopie("cannot open", "ftp:depot.ministere.test/x");
+    nonRecopie("cannot open", "file://serveur/partage/x");
+  });
+});
+
+describe("le détail d'une erreur de Docs ou de Fichiers suit la même règle (#514)", () => {
+  test("un champ qui porte une des formes de #514 n'est pas recopié ; un nom sans point avec son port l'est", () => {
+    expect(
+      laSuiteErrorDetail({
+        detail: `Storage unavailable: minio:9000/bucket/x?${SIGNATURE}`,
+        source: ["[fd00::1]:8443/auth?prompt=none"],
+        proxy: ["nom:secret@squid:3128"],
+        query: ["?code=code-de-la-redirection"],
+        value: [`${HOTE}%2Fdepot%3Fsig%3Dx`],
+        host: ["connect ECONNREFUSED minio:9000"],
+        title: ["This field is required."],
+      }),
+    ).toBe(
+      "host: connect ECONNREFUSED minio:9000; title: This field is required.",
+    );
+  });
+});
+
+describe("une entrée très longue : la règle n'en lit que le début (#514, point 8)", () => {
+  test("`commeLu` coupe à 20 000 unités", () => {
+    expect(commeLu("a".repeat(3_000_000)).length).toBe(20_000);
+  });
+
+  test("une adresse près de la 300e unité, puis trois millions de caractères : tue au modèle, coupée au registre", () => {
+    const cause = `Unable to connect to ${"é".repeat(260)}`;
+    const message = `${cause} https://${HOTE}/x?${SIGNATURE} ${"a".repeat(3_000_000)}`;
+    expect(messageDuReseau(new TypeError(message))).toBe("");
+    expect(failureForTheTrail(new TypeError(message))).toBe(
+      `${cause} ${ADRESSE_RETIREE}`,
+    );
+  });
+
+  test("le détail d'une erreur de Docs ou de Fichiers : des blancs de tête au-delà de la coupe ne cachent pas l'adresse que le `trim` ferait remonter (revue de la PR 525)", () => {
+    const adresse = `https://${HOTE}/x?${SIGNATURE}`;
+    for (const blancs of [" ", "\n", "\u0085"]) {
+      // Le détail seul : la partie entière est tue.
+      for (const corps of [
+        { detail: `${blancs.repeat(20_001)}${adresse}` },
+        { errors: [{ detail: `${blancs.repeat(20_001)}${adresse}` }] },
+      ])
+        expect({ blancs, detail: laSuiteErrorDetail(corps) }).toEqual({
+          blancs,
+          detail: "",
+        });
+      // Après le nom d'un champ, les blancs restent au milieu : l'adresse reste au-delà des 300.
+      const nomme = laSuiteErrorDetail({
+        title: [`${blancs.repeat(20_001)}${adresse}`],
+      });
+      expect(nomme).not.toContain(HOTE);
+      expect(nomme).not.toContain(SIGNATURE);
+    }
+  });
+
+  test("une adresse juste avant la coupe est lue ; au-delà, elle n'est pas lue, et rien d'elle n'est recopié", () => {
+    expect(porte(`${"é".repeat(19_900)} https://${HOTE}/x`)).toBe(true);
+    const loin = `${"x ".repeat(15_000)}https://${HOTE}/x?${SIGNATURE}`;
+    expect(porte(loin)).toBe(false);
+    for (const garde of [
+      messageDuReseau(new TypeError(loin)),
+      failureForTheTrail(new TypeError(loin)),
+    ]) {
+      expect(garde.length).toBeLessThanOrEqual(300);
+      expect(garde).not.toContain(HOTE);
+    }
+  });
+});
+
+describe("une valeur longue sans adresse se lit vite (#476, #514)", () => {
   test("des milliers d'étiquettes, de nombres ou de pourcentages, sans retour en arrière qui s'emballe", () => {
     for (const texte of [
       "a.".repeat(10_000),
@@ -258,9 +593,23 @@ describe("une valeur longue sans adresse se lit vite (#476)", () => {
       "a".repeat(20_000),
       "%25".repeat(7_000),
       "10.0.0.0/8 ".repeat(2_000),
+      // #514 : des débuts de chemin, de compte, de crochet, de requête, de nom avec son port.
+      "(/".repeat(10_000),
+      "=/".repeat(10_000),
+      "(a:".repeat(7_000),
+      "(a:b@a".repeat(3_400),
+      "[a".repeat(10_000),
+      "[0:0".repeat(5_000),
+      "?".repeat(20_000),
+      "(?".repeat(10_000),
+      "#a".repeat(10_000),
+      " a:99".repeat(4_000),
+      // Plus long que la coupe : seul le début est lu.
+      "(/".repeat(1_500_000),
     ]) {
       expect(porte(texte)).toBe(false);
-      expect(failureForTheTrail(new TypeError(texte)).length).toBeLessThan(310);
+      // 300 unités, dont chacune prend au plus une barre d'échappement (`[` devient `\[`).
+      expect(failureForTheTrail(new TypeError(texte)).length).toBeLessThan(610);
     }
   });
 });

@@ -9,6 +9,7 @@ import {
   markdownComponents,
   markdownPlugins,
   markdownRehypePlugins,
+  markdownTranslations,
   replyRemarkPlugins,
 } from "@/lib/markdown";
 import {
@@ -73,6 +74,7 @@ function ResultMarkdownRenderer(
         plugins={markdownPlugins}
         rehypePlugins={markdownRehypePlugins}
         remarkPlugins={replyRemarkPlugins}
+        translations={markdownTranslations()}
       >
         {props.content}
       </Streamdown>

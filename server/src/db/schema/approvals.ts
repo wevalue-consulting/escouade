@@ -118,6 +118,14 @@ export const approvalRequests = pgTable(
       table.toolCallId,
     ),
     index("approval_requests_inbox_idx").on(table.ownerUserId, table.status),
+    /*
+     * Escouade (#524, point 4) : les « Autoriser une fois » d'un même contenu, pour savoir s'il a
+     * peut-être déjà été envoyé (`servedLike` de approvals/store.ts), quel que soit le nombre de
+     * demandes ouvertes depuis. Partiel : seules ces décisions y entrent.
+     */
+    index("approval_requests_allow_once_idx")
+      .on(table.ownerUserId, table.actionDigest)
+      .where(sql`${table.decision} = 'allow_once'`),
     check(
       "approval_status_check",
       sql`${table.status} IN ('pending', 'approved', 'denied', 'consumed', 'completed')`,

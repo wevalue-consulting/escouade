@@ -50,6 +50,7 @@ import {
   markdownComponents,
   markdownPlugins,
   markdownRehypePlugins,
+  markdownTranslations,
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
 import {
@@ -1104,6 +1105,7 @@ export function StepOutput({
               plugins={markdownPlugins}
               rehypePlugins={markdownRehypePlugins}
               remarkPlugins={toolResultRemarkPlugins}
+              translations={markdownTranslations()}
             >
               {forDisplay(output)}
             </Streamdown>

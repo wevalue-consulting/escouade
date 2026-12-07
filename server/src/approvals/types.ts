@@ -477,8 +477,34 @@ export type ApprovalStore = {
     call: { runId: string; toolCallId: string },
     usable: (record: ApprovalRecord) => boolean,
   ): Promise<"claimed" | "same" | "other" | "unusable">;
+  /**
+   * Escouade (#524, point 4) : les « Autoriser une fois » de cette personne qui ont une réponse, pour
+   * ce contenu (`actionDigest`) de cet outil, dans cette conversation, hors de la demande `exceptId` :
+   * de quoi dire si ce contenu a peut-être déjà été envoyé (`privateShareUsedBefore` de
+   * proactive/private-share.ts), quel que soit le nombre de demandes ouvertes depuis. `list` n'en
+   * rend que les 100 dernières. Par l'index partiel des demandes autorisées une fois
+   * (`approval_requests_allow_once_idx`), les {@link SERVED_LIKE_LIMIT} plus récentes. Absente d'un
+   * magasin, seules les demandes de `list` sont lues.
+   */
+  servedLike?(
+    ownerUserId: string,
+    key: {
+      toolRef: string;
+      actionDigest: string;
+      threadId: string;
+      exceptId?: string;
+    },
+  ): Promise<ApprovalRecord[]>;
   policy?: ApprovalPolicyStore;
 };
+/**
+ * Escouade (#524, point 4) : combien de demandes {@link ApprovalStore.servedLike} rend au plus. Ce
+ * sont toutes des « Autoriser une fois » d'un même contenu, dans une même conversation, qui ont une
+ * réponse : un accord qui a servi, ou un accord dont la reprise a échoué ou que personne n'a pris.
+ * Il en faudrait plus de vingt de ces deux dernières sortes, plus récentes que l'envoi, pour qu'il
+ * échappe à l'avertissement.
+ */
+export const SERVED_LIKE_LIMIT = 20;
 /** Whether an approval may be answered with "Always allow here". Shared with the browser. */
 export { offersStandingRule } from "@openbot/shared/standing-rule";
 export class ApprovalRefusedError extends Error {

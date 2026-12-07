@@ -663,10 +663,21 @@ export function createApprovalService(
         /*
          * Escouade (#511, point 3) : la carte d'un partage privé en attente avertit dès qu'un même
          * contenu a peut-être déjà été envoyé dans sa conversation, même ouverte avant, sur les
-         * demandes que cette page lit déjà.
+         * demandes que cette page lit déjà. Escouade (#524, point 4) : et, pour une demande de
+         * partage en attente qu'elles n'avertissent pas, sur celles du même contenu que le magasin
+         * retrouve au-delà (`servedLike`).
          */
-        requests: requests.map((request) =>
-          publicApproval(withUsedBeforeWarning(request, requests)),
+        requests: await Promise.all(
+          requests.map(async (request) =>
+            publicApproval(
+              await withUsedBeforeWarning(
+                store,
+                ownerUserId,
+                request,
+                requests,
+              ),
+            ),
+          ),
         ),
         rules: await store.rules(ownerUserId),
         teamRules,

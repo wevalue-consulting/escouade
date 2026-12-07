@@ -9,6 +9,14 @@ import { cn } from "@/lib/utils";
  * of detail, each cut to a line until the row is opened with a click, a quiet line of where and
  * when, and the row's actions on the right. `more` is what opens under the row; `onSelect` opens
  * something else instead (a question's answer dialog).
+ *
+ * Escouade (#530) : LES BOUTONS PASSENT SOUS LE TEXTE QUAND LA RANGÉE EST ÉTROITE. Sur un téléphone,
+ * Refuser, Autoriser et « … » gardaient leur largeur à droite, et la description d'une demande
+ * tenait dans une colonne d'environ 70 px, un mot par ligne. La rangée mesure sa propre largeur
+ * (`@container`, Modern Web Guidance « size-aware-styling » et « card ») : étroite, les boutons
+ * prennent une ligne à eux, sous le texte et alignés sur lui ; à partir de 32rem, ils reviennent à
+ * droite. L'ordre du document ne change pas : le texte, puis les boutons. Le menu « … » s'ouvre dans
+ * un portail, que le conteneur ne déplace pas.
  */
 export function BoardRow({
   icon,
@@ -47,8 +55,11 @@ export function BoardRow({
   const opens = Boolean(onSelect || (detail && !wholeDetail) || more || title);
   const shownMeta = meta.filter(Boolean);
   return (
-    <div className="flex flex-col gap-2 px-3.5 py-3" data-slot="item">
-      <div className="flex items-start gap-3">
+    <div
+      className="@container flex flex-col gap-2 px-3.5 py-3"
+      data-slot="item"
+    >
+      <div className="flex flex-wrap items-start gap-3">
         <span
           className={cn(
             "flex size-7 shrink-0 items-center justify-center rounded-md border border-border text-[13px] [&_svg]:size-4",
@@ -93,7 +104,13 @@ export function BoardRow({
           ) : null}
         </div>
         {actions ? (
-          <div className="flex shrink-0 items-center gap-1.5">{actions}</div>
+          // Narrow: a line of their own, in from the edge by the icon and its gap, under the text.
+          <div
+            className="flex shrink-0 basis-full flex-wrap items-center gap-1.5 pl-10 @lg:basis-auto @lg:pl-0"
+            data-board-row-actions=""
+          >
+            {actions}
+          </div>
         ) : null}
       </div>
       {open && more ? <div className="pl-10">{more}</div> : null}

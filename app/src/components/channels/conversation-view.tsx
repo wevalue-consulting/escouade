@@ -23,7 +23,7 @@ import {
   reduceQueue,
 } from "@/components/channels/composer";
 import { OfflineNotice } from "@/components/channels/offline-notice";
-import { NotifyPrompt } from "@/components/notifications/notify-prompt";
+import { NotifyPromptWhenUseful } from "@/components/notifications/notify-prompt";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { BotOnScreen } from "@/lib/copilot/active-bot";
 import { useOnline } from "@/lib/online";
@@ -560,13 +560,15 @@ export function ConversationView({
         {/* Escouade (#527) : hors ligne, dit juste au-dessus de la zone de saisie. */}
         <OfflineNotice />
         {/*
-         * Notifications are offered once this person has started a task: a Bot is working for them,
-         * so what a notification is for is plain. Read off the transcript, so the conversation a
-         * first message from home opens offers it too.
+         * Escouade (#530) : notifications are offered when one would serve, a turn that runs long or
+         * a Bot that waits on the person here, rather than from the first message (see
+         * `NotifyPromptWhenUseful`).
          */}
-        {messages.some((message) => message.role === "user") ? (
-          <NotifyPrompt />
-        ) : null}
+        <NotifyPromptWhenUseful
+          busy={busy || inFlight}
+          threadId={threadId}
+          waiting={Boolean(attached)}
+        />
         {/*
          * THE DRAWER IS THE LAST THING ABOVE THE COMPOSER, AND THE STARTER TASKS STEP ASIDE FOR IT.
          *
