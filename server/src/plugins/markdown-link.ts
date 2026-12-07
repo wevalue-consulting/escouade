@@ -367,17 +367,30 @@ const MAX_LU = 20_000;
  * - il passe le texte tel qu'il le recopiera, sur une ligne et sans ses blancs de tête. Un `trim`
  *   fait après le test ferait remonter en tête une adresse que des blancs avaient poussée au-delà
  *   de la coupe (revue de la PR 525) ;
- * - il n'en recopie que le début. Le message d'une erreur réseau ({@link messageDuReseau}) teste
- *   la ligne `trim`ée qu'il coupe à 300 unités. Le détail d'une erreur de Docs ou de Fichiers
+ * - il n'en recopie que le début, ou rien d'un texte que la règle n'a pas lu en entier
+ *   ({@link luEnEntier}). Le message d'une erreur réseau ({@link messageDuReseau}) teste la ligne
+ *   `trim`ée qu'il coupe à 300 unités. Le détail d'une erreur de Docs ou de Fichiers
  *   (`laSuiteErrorDetail`) teste chaque partie sur une ligne et `trim`ée, et en garde 300 unités.
- *   La phrase du registre que lit `reportedFailureForTheTrail` en a 400 au plus.
+ *   La phrase du registre que lit `reportedFailureForTheTrail` en a 400 au plus. Le nom et le type
+ *   d'un fichier Drive (`sansAdresse` de `google-drive-rest.ts`) sont recopiés entiers : un champ
+ *   plus long que la coupe y est tenu pour une adresse, et jamais recopié (revue de la PR 525).
  *
- * Un appelant qui en garderait plus que {@link MAX_LU} doit monter cette borne.
+ * Un appelant qui recopie un texte entier sans le borner tient la même règle : sur le doute, rien ne
+ * sort. Les appelants se trouvent par `grep -rn "commeLu(" server/src`.
  */
 export function commeLu(texte: string): string {
   return surUneLigne(texte)
     .slice(0, MAX_LU)
     .replace(/\p{Default_Ignorable_Code_Point}/gu, "");
+}
+
+/**
+ * Escouade (#514, revue de la PR 525) : la règle lit-elle ce texte en entier ? Faux quand, sur une
+ * ligne, il passe {@link MAX_LU} unités : {@link commeLu} n'en lit que le début. Un appelant qui
+ * recopie le texte entier, sans le couper, le tient alors pour une adresse.
+ */
+export function luEnEntier(texte: string): boolean {
+  return surUneLigne(texte).length <= MAX_LU;
 }
 
 /** Combien de caractères du message d'une erreur réseau le modèle lit, comme le détail d'une erreur de Graph. */

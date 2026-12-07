@@ -664,8 +664,10 @@ ligne.
       `mot:mot/mot`.
 
     Une entrée n'est lue que sur ses 20 000 premiers caractères (#514) : une adresse qui venait
-    après trois millions de caractères, le moteur de Bun cessait de la voir sans le dire. Aucun
-    appelant n'en recopie plus de 400.
+    après trois millions de caractères, le moteur de Bun cessait de la voir sans le dire. Les
+    textes qui suivent la règle n'en recopient que le début, 400 caractères au plus, sauf le nom et
+    le type d'un fichier Google Drive dans un refus, recopiés entiers : plus longs que ce que la
+    règle lit, ils sont tenus pour une adresse, et le refus nomme le fichier par son identifiant.
   - **Une panne du réseau suit la même règle** (#381, point 7). Quand Microsoft 365, Google Drive,
     Docs ou Fichiers (son API comme son stockage objet) ne répondent pas, le message dit `… could
     not be reached`, suivi de ce qu'en dit le runtime : connexion refusée ou coupée, nom
