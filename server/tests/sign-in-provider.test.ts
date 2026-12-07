@@ -4,9 +4,11 @@ import { describe, expect, test } from "bun:test";
 import {
   closingSession,
   followProviderLogout,
+  logoutAddressOrigin,
   noteClosingSession,
   noteSignInProvider,
   proconnectOrigin,
+  providerLogoutDecision,
   signInProviderFor,
   signInProviderOf,
 } from "../src/auth/sign-in-provider";
@@ -141,5 +143,42 @@ describe("suivre ou non l'adresse de déconnexion (#324)", () => {
         proconnectOrigin: ORIGIN,
       }),
     ).toBe(false);
+  });
+});
+
+describe("la raison d'une adresse de déconnexion écartée (#324)", () => {
+  const decide = (
+    session: { signInProvider?: string | null } | undefined,
+    url = LOGOUT,
+  ) => providerLogoutDecision({ session, url, proconnectOrigin: ORIGIN });
+
+  test("chaque cas a sa raison ; seule une adresse hors de ProConnect, pour une session qui devait y partir, est une anomalie", () => {
+    expect(decide({ signInProvider: "proconnect" })).toBe("follow");
+    expect(decide({ signInProvider: null })).toBe("follow");
+    expect(decide(undefined)).toBe("unknown-session");
+    // Une session Okta est écartée pour son fournisseur, même quand l'adresse est hors de ProConnect.
+    expect(decide({ signInProvider: "okta" })).toBe("other-provider");
+    expect(
+      decide({ signInProvider: "okta" }, "https://ailleurs.test/fin"),
+    ).toBe("other-provider");
+    expect(
+      decide({ signInProvider: "proconnect" }, "https://ailleurs.test/fin"),
+    ).toBe("outside-proconnect");
+    expect(decide({ signInProvider: null }, "pas une adresse")).toBe(
+      "outside-proconnect",
+    );
+    expect(
+      providerLogoutDecision({
+        session: { signInProvider: "proconnect" },
+        url: LOGOUT,
+        proconnectOrigin: undefined,
+      }),
+    ).toBe("outside-proconnect");
+  });
+
+  test("le journal ne reçoit que l'origine de l'adresse, jamais l'id_token", () => {
+    expect(logoutAddressOrigin(LOGOUT)).toBe(ORIGIN);
+    expect(logoutAddressOrigin(LOGOUT)).not.toContain("jeton");
+    expect(logoutAddressOrigin("pas une adresse")).toBe("(adresse illisible)");
   });
 });

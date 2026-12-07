@@ -1543,6 +1543,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     seulement si elle est chez ProConnect (même origine que sa découverte). Sinon la réponse est
     celle d'une déconnexion sans fournisseur : `{ success: true }`, sans `Location`. Une personne liée
     à ProConnect et à Okta, connectée par Okta, ne part pas chez ProConnect : un test le vérifie.
+  - Le contrôle de l'origine suppose que ProConnect publie `end_session_endpoint` sur l'hôte de
+    `PROCONNECT_DOMAIN`. C'est le cas des découvertes d'intégration et de production sur Internet
+    (vérifié le 7 décembre 2026), **pas vérifié pour le RIE**. Si ce n'était pas le cas, les sessions
+    ProConnect ne partiraient plus chez ProConnect, et le journal du serveur le dirait à chaque
+    déconnexion (`provider-logout-outside-proconnect`, avec l'origine trouvée et l'origine attendue,
+    jamais l'adresse entière ni l'id_token). À vérifier à l'ouverture d'une installation sur le RIE.
   - **Colonne vide** : une session ouverte avant cette migration, par une réplique d'avant elle
     pendant un déploiement progressif, ou par l'échange de code de l'application de bureau
     (`/electron/token`). Sa déconnexion fait comme avant : chez ProConnect si la personne y a un

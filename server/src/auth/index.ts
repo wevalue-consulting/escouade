@@ -43,10 +43,11 @@ import { applyConfiguredAdmin, isConfiguredAdmin, seedRole } from "./roles";
 import { recordProvisioned, scimOptions } from "./scim";
 import {
   closingSession,
-  followProviderLogout,
+  logoutAddressOrigin,
   noteClosingSession,
   noteSignInProvider,
   proconnectOrigin,
+  providerLogoutDecision,
   signInProviderFor,
 } from "./sign-in-provider";
 
@@ -434,7 +435,7 @@ export function createAuth(
         /*
          * Escouade (#324) : l'adresse de déconnexion que Better Auth a rendue n'est suivie que pour
          * une session ouverte par ProConnect (ou d'avant la colonne), et seulement si elle est chez
-         * ProConnect (`followProviderLogout`). Sinon la réponse est celle d'une déconnexion sans
+         * ProConnect (`providerLogoutDecision`). Sinon la réponse est celle d'une déconnexion sans
          * fournisseur : `{ success: true }`, et pas de `Location` quand le navigateur n'a pas
          * envoyé `disableRedirect`.
          */
@@ -448,15 +449,29 @@ export function createAuth(
           typeof returned.url === "string"
             ? returned.url
             : undefined;
-        if (
-          !url ||
-          followProviderLogout({
-            session: closingSession(context),
-            url,
-            proconnectOrigin: logoutOrigin,
-          })
-        )
-          return;
+        if (!url) return;
+        const decision = providerLogoutDecision({
+          session: closingSession(context),
+          url,
+          proconnectOrigin: logoutOrigin,
+        });
+        if (decision === "follow") return;
+        if (decision === "outside-proconnect") {
+          /*
+           * Une session qui aurait dû partir chez ProConnect, retenue parce que l'adresse n'y est
+           * pas : la session ProConnect de la personne reste ouverte. Écrit pour que l'exploitant le
+           * voie (un `end_session_endpoint` sur un autre hôte que `PROCONNECT_DOMAIN`, par exemple).
+           * L'origine seule : l'adresse entière porte l'id_token.
+           */
+          console.error(
+            JSON.stringify({
+              type: "provider-logout-outside-proconnect",
+              origin: logoutAddressOrigin(url),
+              expected: logoutOrigin ?? null,
+              note: "A provider logout address outside ProConnect's origin was not followed; the person's session at that provider stays open.",
+            }),
+          );
+        }
         context.context.responseHeaders?.delete("location");
         return context.json({ success: true });
       }),

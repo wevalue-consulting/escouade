@@ -42,6 +42,11 @@ export type FakeProConnect = {
   idTokens: string[];
   /** Combien de fois le point UserInfo a répondu un agent. */
   userinfoAnswers: () => number;
+  /**
+   * Publie un autre `end_session_endpoint` dans la découverte (#324), par exemple sur un autre hôte ;
+   * sans argument, celui d'origine. Ne vaut que pour une instance de Better Auth créée après.
+   */
+  publishEndSessionEndpoint: (url?: string) => void;
   fetch: (request: Request) => Promise<Response> | null;
 };
 
@@ -168,6 +173,9 @@ export async function startFakeProConnect(input: {
     endSessionEndpoint,
     idTokens,
     userinfoAnswers: () => userinfoAnswers,
+    publishEndSessionEndpoint: (url) => {
+      discovery.end_session_endpoint = url ?? endSessionEndpoint;
+    },
     authorize: (agent, nonce) => {
       const code = `code-${randomUUID()}`;
       codes.set(code, { agent, nonce });

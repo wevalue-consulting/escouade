@@ -116,14 +116,20 @@ export function proconnectOrigin(
 }
 
 /**
- * Suivre, ou non, l'adresse de déconnexion que Better Auth rend pour la session fermée.
+ * Ce que devient l'adresse de déconnexion que Better Auth rend pour la session fermée.
  *
- * Oui seulement si les trois tiennent :
- * - l'adresse est chez ProConnect (même origine que sa découverte). Better Auth prend le compte mis
- *   à jour en dernier, pas celui de la session : si un autre fournisseur gagnait un jour une
- *   déconnexion, son adresse ne serait pas suivie pour autant ;
- * - la session a été lue avant sa suppression. Sans elle, on ne sait rien : pas de départ ;
- * - elle a été ouverte par ProConnect (`proconnect`), ou par un fournisseur inconnu (colonne vide).
+ * - `follow` : suivie. La session a été ouverte par ProConnect (`proconnect`), ou par un fournisseur
+ *   inconnu (colonne vide), et l'adresse est chez ProConnect.
+ * - `unknown-session` : la session n'a pas été lue avant sa suppression. Sans elle, on ne sait rien :
+ *   pas de départ.
+ * - `other-provider` : la session a été ouverte par un autre fournisseur (Okta, Microsoft Entra,
+ *   Google, un fournisseur SSO) : pas de départ, même si la personne a aussi un compte ProConnect.
+ * - `outside-proconnect` : l'adresse n'est pas chez ProConnect (même origine que sa découverte), ou
+ *   ProConnect n'est pas configuré. Better Auth prend le compte mis à jour en dernier, pas celui de la
+ *   session : si un autre fournisseur gagnait un jour une déconnexion, son adresse ne serait pas
+ *   suivie pour autant. C'est aussi ce que donnerait un ProConnect dont `end_session_endpoint` serait
+ *   sur un autre hôte que sa découverte : vérifié sur les découvertes d'intégration et de
+ *   production sur Internet, pas sur celles du RIE. Le hook `after` l'écrit au journal.
  *
  * Colonne vide : une session ouverte avant la migration `0095_fournisseur_session`, par une réplique
  * d'avant elle pendant un déploiement progressif, ou par un chemin qui ne passe pas par
@@ -131,22 +137,49 @@ export function proconnectOrigin(
  * déconnexion fait alors comme avant : elle part chez ProConnect si la personne y a un compte. C'est
  * le choix le plus sûr. Partir à tort coûte un détour par ProConnect, qui ferme une session qui n'était
  * peut-être pas ouverte. Ne pas partir à tort laisse ouverte, sur un poste partagé, une session
- * ProConnect par laquelle la personne suivante entrerait sans mot de passe, ici ou dans tout autre
- * service de l'État. `Clear-Site-Data` n'atteint pas les cookies de ProConnect.
+ * ProConnect par laquelle la personne suivante entrerait sans mot de passe, ici ou dans un autre
+ * service branché sur ProConnect. `Clear-Site-Data` n'atteint pas les cookies de ProConnect.
  */
-export function followProviderLogout(input: {
+export type ProviderLogoutDecision =
+  | "follow"
+  | "unknown-session"
+  | "other-provider"
+  | "outside-proconnect";
+
+export function providerLogoutDecision(input: {
   session: ClosingSession | undefined;
   url: string;
   proconnectOrigin: string | undefined;
-}): boolean {
-  if (!input.proconnectOrigin || !input.session) return false;
+}): ProviderLogoutDecision {
+  if (!input.session) return "unknown-session";
+  const provider = input.session.signInProvider;
+  if (provider != null && provider !== PROCONNECT_PROVIDER_ID)
+    return "other-provider";
+  if (!input.proconnectOrigin) return "outside-proconnect";
   let origin: string;
   try {
     origin = new URL(input.url).origin;
   } catch {
-    return false;
+    return "outside-proconnect";
   }
-  if (origin !== input.proconnectOrigin) return false;
-  const provider = input.session.signInProvider;
-  return provider == null || provider === PROCONNECT_PROVIDER_ID;
+  return origin === input.proconnectOrigin ? "follow" : "outside-proconnect";
+}
+
+/** Suivre, ou non, l'adresse de déconnexion : `providerLogoutDecision` vaut `follow`. */
+export function followProviderLogout(
+  input: Parameters<typeof providerLogoutDecision>[0],
+): boolean {
+  return providerLogoutDecision(input) === "follow";
+}
+
+/**
+ * L'origine d'une adresse de déconnexion écartée, pour le journal : jamais l'adresse entière, qui
+ * porte l'id_token (`id_token_hint`).
+ */
+export function logoutAddressOrigin(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "(adresse illisible)";
+  }
 }

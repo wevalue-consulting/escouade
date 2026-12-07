@@ -793,6 +793,12 @@ personne y a un compte, comme avant. Un détour inutile par ProConnect vaut mieu
 ProConnect laissée ouverte sur un poste partagé. Ces sessions-là disparaissent à leur déconnexion, ou
 après une semaine sans usage.
 
+La déconnexion ne suit que des adresses de l'hôte de `PROCONNECT_DOMAIN`, où ProConnect publie son
+adresse de déconnexion sur Internet. Sur le RIE, ce n'est pas encore vérifié : après une première
+déconnexion ProConnect, si le journal du serveur porte une ligne `provider-logout-outside-proconnect`,
+la session ProConnect de l'agent n'a pas été fermée (voir le
+[guide du RSSI](rssi.md#les-jetons-de-connexion-et-la-déconnexion)).
+
 **Registre.** Chaque connexion par ProConnect est inscrite (`session.signed_in`) avec le SIRET de la
 structure de l'agent (`siret`) et son fournisseur d'identité (`idp_id`), tels que ProConnect les
 rend. Les scopes `siret` et `idp_id` sont demandés par défaut ; sans eux dans `PROCONNECT_SCOPES`,

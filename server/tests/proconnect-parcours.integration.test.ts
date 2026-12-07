@@ -820,6 +820,56 @@ describe("la déconnexion suit le fournisseur de la session (#324, point 1)", ()
     expect(answer.url ?? "").toStartWith(proconnect.endSessionEndpoint);
   });
 
+  test("une adresse de déconnexion publiée hors de l'hôte de ProConnect n'est pas suivie, et le journal le dit sans l'id_token", async () => {
+    /*
+     * Un ProConnect dont la découverte mettrait `end_session_endpoint` sur un autre hôte que
+     * `PROCONNECT_DOMAIN` (vérifié identique sur Internet, pas sur le RIE) : la session ProConnect
+     * n'y part pas, et l'exploitant le voit au journal. Better Auth lit la découverte à sa création.
+     */
+    const elsewhere = `https://deconnexion-${tag}.test`;
+    proconnect.publishEndSessionEndpoint(`${elsewhere}/session/end`);
+    let other: ReturnType<typeof createAuth>;
+    try {
+      other = createAuth(config, database, undefined, auditStore);
+      await other.$context;
+    } finally {
+      proconnect.publishEndSessionEndpoint();
+    }
+    const { jar, userId, idToken } = await signIn(
+      agent("adele", "11000000000027", "fi-adele"),
+      "proconnect",
+      other,
+    );
+    expect(await sessionProviders(userId)).toEqual(["proconnect"]);
+    const before = printed.length;
+    const response = await signOutResponse(jar, {}, other);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+    expect(await response.json()).toStrictEqual({ success: true });
+    const lines = printed.slice(before);
+    expect(
+      lines.filter(
+        (line) =>
+          line.includes("provider-logout-outside-proconnect") &&
+          line.includes(elsewhere) &&
+          line.includes(`https://${DOMAIN}`),
+      ),
+    ).toHaveLength(1);
+    expect(lines.filter((line) => line.includes(idToken))).toEqual([]);
+    expect(await sessionProviders(userId)).toEqual([]);
+  });
+
+  test("une session ouverte par un autre fournisseur ne laisse rien au journal : ce n'est pas une anomalie", async () => {
+    const { okta: byOkta } = await linkedToBoth("bruno", "11000000000028");
+    const before = printed.length;
+    expect(await signOut(byOkta.jar)).toStrictEqual({ success: true });
+    expect(
+      printed
+        .slice(before)
+        .filter((line) => line.includes("provider-logout-outside-proconnect")),
+    ).toEqual([]);
+  });
+
   test("/update-session ne change pas le fournisseur de la session", async () => {
     const { userId, okta: byOkta } = await linkedToBoth(
       "zoe",
