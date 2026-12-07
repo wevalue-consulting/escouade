@@ -16,8 +16,15 @@ import {
   CommandCard,
   codingOutcome,
 } from "../src/components/channels/coding-tool-cards";
+import { SubtaskStep } from "../src/components/channels/subtask-step";
 import { stepDetails } from "../src/components/channels/tool-activity";
+import { ActivityLog } from "../src/components/computer/activity-log";
 import { commandStatus } from "../src/components/computer/terminal-block";
+import {
+  activityFor,
+  conversationActivity,
+  recordActivity,
+} from "../src/lib/computers/activity";
 import { setLocale } from "../src/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
@@ -52,6 +59,7 @@ function line(name: string, result: string) {
 function step(
   name: string,
   result: string,
+  args: Record<string, unknown> = { command: "ls" },
 ): Extract<VisibleChatItem, { kind: "tool" }> {
   return {
     kind: "tool",
@@ -59,9 +67,30 @@ function step(
     toolCall: {
       id: "c1",
       type: "function",
-      function: { name, arguments: '{"command":"ls"}' },
+      function: { name, arguments: JSON.stringify(args) },
     },
     result,
+  };
+}
+
+/**
+ * Escouade (#454) : une sous-tâche ou une consultation, telle que le fil la dessine. `line` est sa
+ * ligne seule (le statut), `all` tout ce qu'elle montre, dépliée comprise.
+ */
+function subtaskLine(result: string, args: Record<string, unknown>) {
+  const { container } = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ul>
+        <SubtaskStep
+          active={false}
+          step={stepDetails(step("run_subagent", result, args))}
+        />
+      </ul>
+    </QueryClientProvider>,
+  );
+  return {
+    line: container.querySelector("summary")?.textContent ?? "",
+    all: container.textContent ?? "",
   };
 }
 
@@ -112,4 +141,97 @@ test("une commande d'ordinateur arrêtée en route n'est ni « non exécutée »
   ).toEqual({ state: "maybe-done" });
   // La phrase du collègue IA n'est pas celle de la personne.
   expect(COMPUTER_MAYBE_RUN).toStartWith("Maybe run: ");
+});
+
+/*
+ * Escouade (#454) : une sous-tâche (`run_subagent`) a pu écrire, et reçoit « Maybe run » quand elle
+ * reste sans réponse. Sa ligne la disait « Inachevé », en échec ; une consultation, « En échec », avec
+ * un bouton pour la refaire.
+ */
+test("une sous-tâche réparée dit « Peut-être fait » ou « Non exécuté », jamais « Inachevé »", () => {
+  const peutEtre = stepDetails(
+    step("run_subagent", MAYBE_RUN, { task: "Préparer la note" }),
+  );
+  expect(peutEtre.failed).toBe(false);
+  expect(peutEtre.unfinished).toBe("maybe-run");
+  expect(peutEtre.output).toStartWith("Peut-être exécuté.");
+
+  const faite = subtaskLine(MAYBE_RUN, { task: "Préparer la note" }).line;
+  expect(faite).toContain("Peut-être fait");
+  expect(faite).not.toContain("Inachevé");
+  const nonExecutee = subtaskLine(UNANSWERED, {
+    task: "Préparer la note",
+  }).line;
+  expect(nonExecutee).toContain("Non exécuté");
+  expect(nonExecutee).not.toContain("Inachevé");
+});
+
+test("une consultation réparée est « non terminée », pas « en échec »", () => {
+  const { line, all } = subtaskLine(MAYBE_RUN, {
+    task: "Les aides ouvertes",
+    colleague: "veille",
+  });
+  expect(line).toContain("Non terminé");
+  expect(line).not.toContain("En échec");
+  expect(all).toContain("Peut-être exécuté.");
+});
+
+/*
+ * Escouade (#454) : le panneau Activité de l'ordinateur lit la même réponse que la ligne du fil. Une
+ * action arrêtée en route y était comptée en échec (« Cela n'a pas fonctionné », en rouge), une
+ * commande y était dite terminée (« Code 0 »).
+ */
+test("le panneau Activité dit « peut-être fait » d'une action arrêtée en route", () => {
+  const stopped = JSON.stringify({
+    ok: false,
+    reason: COMPUTER_MAYBE_RUN,
+    stopped: true,
+    maybeRun: true,
+  });
+  const calls = conversationActivity([
+    {
+      id: "a1",
+      role: "assistant",
+      toolCalls: [
+        {
+          id: "clic-454",
+          type: "function",
+          function: { name: "computer_click", arguments: '{"ref":"e7"}' },
+        },
+        {
+          id: "cmd-454",
+          type: "function",
+          function: {
+            name: "computer_run_command",
+            arguments: '{"command":"rm -rf build"}',
+          },
+        },
+      ],
+    },
+    { id: "t1", role: "tool", toolCallId: "clic-454", content: stopped },
+    { id: "t2", role: "tool", toolCallId: "cmd-454", content: stopped },
+  ]);
+  const [clic, commande] = calls.map((call) => call.did);
+  expect(clic).toMatchObject({ kind: "browser", maybeDone: true });
+  expect(clic?.failed).toBeUndefined();
+  expect(clic?.output).toStartWith("Peut-être exécuté.");
+  expect(commande).toMatchObject({ kind: "command", maybeDone: true });
+
+  recordActivity("ordinateur-454", calls);
+  const text = render(<ActivityLog computerId="ordinateur-454" />).container
+    .textContent;
+  expect(text).toContain("peut-être fait");
+  expect(text).not.toContain("Cela n'a pas fonctionné");
+  expect(text).not.toContain("Code 0");
+  expect(text).not.toContain("Maybe run");
+});
+
+test("relue sans « peut-être », une entrée du panneau perd la marque", () => {
+  const did = { kind: "command", subject: "ls", output: "" } as const;
+  recordActivity("ordinateur-454-relu", [
+    { id: "relu-1", did: { ...did, maybeDone: true } },
+  ]);
+  expect(activityFor("ordinateur-454-relu")[0]?.maybeDone).toBe(true);
+  recordActivity("ordinateur-454-relu", [{ id: "relu-1", did }]);
+  expect(activityFor("ordinateur-454-relu")[0]?.maybeDone).toBeUndefined();
 });

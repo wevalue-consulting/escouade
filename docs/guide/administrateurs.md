@@ -1313,7 +1313,11 @@ réponse sont retirés, comme avant.
 peut-être fait » avec « Peut-être exécuté. Aucun résultat n'est revenu, mais l'action a pu avoir
 lieu : vérifiez avant de la refaire. », ou « …, non exécuté » avec sa raison. Avant, elle montrait
 la réponse écrite pour le collègue IA, en anglais, et se lisait comme faite. Une commande
-d'ordinateur arrêtée en route dit « Peut-être exécuté », jamais « Non exécuté ».
+d'ordinateur arrêtée en route dit « Peut-être exécuté », jamais « Non exécuté », dans la conversation
+comme dans le panneau **Activité** de l'ordinateur, où une page ouverte ou un clic arrêté en route
+dit « …, peut-être fait » au lieu de « Cela n'a pas fonctionné ». Une sous-tâche réparée dit
+« Peut-être fait » ou « Non exécuté » au lieu de « Inachevé » ; une consultation réparée est « Non
+terminé », l'état d'une consultation que le tour du chef a laissée, au lieu de « En échec ».
 
 Si l'action a lieu plus tard (une validation encore en attente, accordée après coup), son vrai
 résultat remplace « peut-être exécuté » dans la conversation. Le serveur reconnaît « peut-être

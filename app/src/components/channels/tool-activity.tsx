@@ -624,6 +624,13 @@ function subtaskDetails(
     : nomme && (result === null || refused)
       ? { id: nomme }
       : undefined;
+  /*
+   * Escouade (#454) : réparée au message suivant (« Maybe run: … », « Not run: … »), une sous-tâche
+   * n'a rien rendu, sans avoir échoué : peut-être faite, ou non exécutée, dans les mots de la personne.
+   */
+  const unfinished = refused ? undefined : unfinishedOf(answer);
+  const shown =
+    unfinished && answer !== undefined ? outcomeForPerson(answer) : output;
   return {
     id: step.id,
     kind: "subtask",
@@ -632,12 +639,14 @@ function subtaskDetails(
     pending: answer === undefined,
     failed:
       !refused &&
+      !unfinished &&
       answer !== undefined &&
       (result === null || "error" in result),
     refused,
+    ...(unfinished ? { unfinished } : {}),
     pages: 0,
     inputs: [],
-    ...(output ? { output } : {}),
+    ...(shown ? { output: shown } : {}),
     subtask: {
       toolCallId: step.toolCall.id,
       ...(task ? { task } : {}),
