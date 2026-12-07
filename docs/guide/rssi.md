@@ -1721,6 +1721,80 @@ protégés, et quiconque lit le volume les lit (`agent-computer/src/profiles.ts`
 - **Un collègue IA Isolé** (superviseur seulement) a son propre ordinateur, partagé par tous ceux qui
   peuvent l'utiliser : une connexion faite pour lui vaut pour eux tous.
 
+### L'accord de connexion
+
+**Disponible** (#225, spec 13 §3 à §5). Une personne peut permettre à un collègue IA de se connecter
+à un site avec l'un de ses identifiants enregistrés, sans lui redemander, quand personne ne regarde.
+La case du formulaire est décochée par défaut ; son libellé est construit à partir de ce que dit le
+serveur (le nom du collègue IA, lu en base, et l'origine exacte de la demande), et la raison écrite
+par le modèle est présentée comme ses mots (« <nom> écrit : … »). L'accord n'est créé que par le
+serveur, après une connexion **réussie** par le formulaire avec la case cochée ; une prise en main
+n'en crée ni n'en rétablit. Les conditions sont vérifiées côté serveur, pas seulement en cachant la
+case.
+
+**Ce qui est gardé.** Une ligne de `saved_login_grants` : l'identifiant enregistré (par son id), le
+collègue IA, la personne, la date de création, la dernière confirmation, la première et la dernière
+utilisation, l'empreinte du collègue IA à la dernière confirmation (SHA-256 de son type, son nom, sa
+configuration, son `override`, son titre, son rôle, sa visibilité et son isolation), et une
+suspension éventuelle avec sa raison. **Aucun secret** : le mot de passe reste chiffré dans
+`saved_logins`. L'accord est supprimé avec l'identifiant. `sign_in_requests.grant_id` dit quelle
+demande a été remplie par quel accord.
+
+**Les conditions du remplissage sans formulaire** (`decideGrant`, `server/src/passwords/service.ts`).
+Le serveur ne remplit que si toutes sont réunies ; sinon le formulaire s'ouvre comme avant :
+
+1. la demande vient du chemin sans navigateur (tâche programmée, responsabilité, reprise,
+   sous-agent), jamais de la conversation ouverte ;
+2. le collègue IA et la personne sont ceux de l'accord, et le site est exactement celui de
+   l'identifiant, en `https`, hors fournisseur d'identité connu (`server/src/passwords/grants.ts`,
+   plus le fournisseur de l'instance) ;
+3. un seul accord de cette personne à ce collègue IA pour ce site ;
+4. l'accord n'est pas suspendu, aucune autre demande du même collègue IA pour ce site n'est ouverte,
+   et l'accord a servi moins de trois fois dans les dernières 24 heures ;
+5. le navigateur n'est qu'à la personne : son siège sur un ordinateur à elle (superviseur), ou un
+   collègue IA isolé, privé, dont elle est propriétaire et qui n'est pas publié pour l'équipe.
+   **Jamais sur l'ordinateur partagé** (fournisseur `shared`), case comprise : question 14 de la
+   spec 13, tranchée par le pilotage et Yacine le 7 décembre 2026 ;
+6. « Password manager » et « Connexions sans redemander » ouvertes pour la personne ;
+7. le collègue IA n'est ni supprimé, ni externe, ni modifié depuis la dernière confirmation ; la
+   personne peut encore l'utiliser, utiliser son ordinateur, et n'est pas retirée de l'instance ;
+8. la conversation du tour ne contient aucun contenu extérieur hormis des pages du site de l'accord
+   (`hasOutsideContentBesidesPagesOf`) : ni courriel, ni fichier, ni réponse de sous-agent, ni relais,
+   ni page d'un autre site. Sans conversation jointe, l'accord ne sert pas ;
+9. l'accord a servi ou a été confirmé dans les 90 derniers jours.
+
+**Une seule tentative.** Le remplissage passe par le même chemin que la confirmation d'un identifiant
+enregistré, avec les trois refus de l'ordinateur. Un échec remet la demande au formulaire avec son
+message, notifié comme toute demande, et suspend l'accord. Une redemande du même site moins de dix
+minutes après une connexion par accord suspend aussi l'accord (une « réussite » qui n'a pas tenu). Un
+code de vérification demandé par le site renvoie au formulaire pour le code. Un accord suspendu
+reprend à la prochaine connexion réussie par le formulaire, case cochée. Juste avant le remplissage, l'accord
+est réservé par une écriture conditionnelle (`saved_login_grants.attempt_until`) : deux tours (deux
+routines, un parent et son sous-agent) ne tentent jamais ensemble avec le même accord, et un accord
+suspendu entre la décision et le remplissage n'est pas rempli (`grantNotUsed: attempt_in_progress`).
+Une réservation abandonnée par un serveur arrêté tombe au bout de deux minutes.
+
+**Ce que le modèle reçoit.** `signInToolResult` avec la méthode `granted`, jamais la vue de la
+demande (qui porte les noms d'utilisateur enregistrés pour le site). Ni le résultat de l'outil, ni le
+registre, ni les journaux du serveur ne portent le nom d'utilisateur ou le mot de passe ; les journaux
+de ces chemins ne disent que le nom d'une erreur.
+
+**L'avis.** À la première utilisation de chaque accord, une ligne est écrite dans la conversation de
+la tâche, au nom du collègue IA (« <collègue IA> s'est connecté pour vous à <site> avec votre accord.
+Vous pouvez le retirer dans Mots de passe. »), même sans canal de livraison, puis envoyée aux canaux
+et appareils de la personne s'il y en a. Rien ensuite : l'écran et le registre suffisent.
+
+**Le registre.** `password.grant_added` (avec `renewed` et `restoredFrom` pour une reconfirmation),
+`password.grant_removed`, `password.grant_suspended` avec sa raison (`failed`, `asked_again`,
+`bot_changed`, `browser_shared`, `idle_90_days`, `capability_closed`, `password_manager_closed`),
+`computer.sign_in_completed` et `_failed` avec la méthode `granted`, l'accord et l'initiateur du tour,
+et `grantNotUsed` sur `computer.sign_in_requested` quand un accord existe mais ne sert pas.
+
+**Le risque qui reste.** Une connexion par accord laisse, comme une connexion par le formulaire, une
+session dans le profil du collègue IA, que les autres collègues IA de la même personne peuvent lire
+sur son ordinateur ; l'accord rend ces sessions plus fréquentes et les tient fraîches. Retirer un
+accord ne déconnecte pas le collègue IA du site.
+
 Supprimer un identifiant enregistré ne déconnecte pas : la session reste dans le profil. Escouade ne
 la retire que par la réinitialisation d'un ordinateur (**Administration → Ordinateurs**) ou
 l'effacement des données du navigateur par la personne qui a la main ; rien ne déconnecte un seul

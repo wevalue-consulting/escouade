@@ -33,6 +33,7 @@ export const PERSONAL_CAPABILITIES: Record<Capability, boolean> = {
   localComputer: true,
   customRules: true,
   passwordManager: true,
+  savedLoginGrants: true,
   slackTeams: false,
   teamBots: false,
   ownerApps: true,

@@ -113,6 +113,8 @@ export function createSignInRoutes(
           password: field(body, "password", { required: true }) as string,
           // No `code`: one is asked for only after the site has the password. See `/:id/code`.
           save: body?.save === true,
+          // Escouade (#225) : la case de l'accord. Le serveur revérifie qu'elle est permise.
+          grant: body?.grant === true,
         },
       ),
     );
@@ -143,6 +145,7 @@ export function createSignInRoutes(
             required: true,
             max: 200,
           }) as string,
+          grant: body?.grant === true,
         },
       ),
     );
@@ -197,6 +200,16 @@ export function createPasswordRoutes(
   });
   routes.get("/", async (context) =>
     context.json(await service.logins(context.var.actor.id)),
+  );
+  /** Escouade (#225) : retirer un accord. Une suppression, que le contrôle des capacités laisse passer. */
+  routes.delete("/grants/:id", async (context) =>
+    context.json(
+      await service.deleteGrant(
+        context.var.actor.id,
+        context.req.param("id"),
+        actorOf(context),
+      ),
+    ),
   );
   routes.delete("/:id", async (context) =>
     context.json(

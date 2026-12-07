@@ -25,7 +25,7 @@ export type SignInRequest = {
   origin: string;
   reason: string | null;
   status: SignInStatus;
-  method: "typed" | "saved" | "takeover" | null;
+  method: "typed" | "saved" | "takeover" | "granted" | null;
   /** The last thing that happened, e.g. why a submitted login did not work. */
   outcome: string | null;
   /** The open chat's tool call that asked, so its card can find this request. */
@@ -36,7 +36,38 @@ export type SignInRequest = {
   resolvedAt: string | null;
   passwordManager: boolean;
   savedLogins: { id: string; username: string }[];
+  /**
+   * Escouade (#225) : le nom du collègue IA, lu par le serveur. La raison écrite par le modèle est
+   * présentée comme ses mots (« <nom> écrit : … »), jamais comme une consigne de l'écran.
+   */
+  botName?: string | null;
+  /**
+   * Escouade (#225) : la case de l'accord, quand le serveur l'accepterait. Le nom et l'origine
+   * viennent du serveur, jamais du modèle (`grantLabel`).
+   */
+  grantOffer?: { botName: string; origin: string } | null;
 };
+
+/**
+ * Escouade (#225, spec 13 §3) : le libellé de la case de l'accord, construit à partir du nom du
+ * collègue IA et de l'origine exacte que le serveur a donnés.
+ */
+export function grantLabel(offer: { botName: string; origin: string }): string {
+  return t(
+    `Laisser ${offer.botName} se connecter à ${offer.origin} avec cet identifiant, sans me redemander`,
+    `Let ${offer.botName} sign in to ${offer.origin} with this login without asking me again`,
+  );
+}
+
+/** Escouade (#225) : la raison écrite par le modèle, présentée comme les mots du collègue IA. */
+export function reasonInBotWords(
+  reason: string,
+  botName: string | null | undefined,
+): string {
+  return botName
+    ? t(`${botName} écrit : « ${reason} »`, `${botName} writes: "${reason}"`)
+    : t(`Le collègue IA écrit : « ${reason} »`, `The Bot writes: "${reason}"`);
+}
 
 export type SavedLogin = {
   id: string;

@@ -18,8 +18,13 @@ export type SignInStatus =
   | "cancelled"
   | "expired";
 
-/** How the person answered: typed credentials, a saved login they confirmed, or a takeover. */
-export type SignInMethod = "typed" | "saved" | "takeover";
+/**
+ * How the person answered: typed credentials, a saved login they confirmed, or a takeover.
+ *
+ * Escouade (#225) : `granted`, le serveur a rempli sans formulaire un identifiant enregistré, avec
+ * l'accord que la personne avait donné à ce collègue IA pour ce site.
+ */
+export type SignInMethod = "typed" | "saved" | "takeover" | "granted";
 
 export type SignInRequestRecord = {
   id: string;
@@ -39,17 +44,60 @@ export type SignInRequestRecord = {
   resolvedAt: Date | null;
   /** While `filling`: when the attempt is given up on as abandoned (a server that died mid-fill). */
   fillingUntil: Date | null;
+  /** Escouade (#225) : l'accord par lequel le serveur a tenté de remplir cette demande sans formulaire. */
+  grantId: string | null;
 };
 
 /** What a route may return about a request. No continuation, which carries the conversation. */
 export type SignInRequestView = Omit<
   SignInRequestRecord,
-  "continuation" | "ownerUserId"
+  "continuation" | "ownerUserId" | "grantId"
 > & {
   /** Saved logins for this site, by username. Offered only while the password manager is on. */
   savedLogins: { id: string; username: string }[];
   passwordManager: boolean;
+  /**
+   * Escouade (#225) : le nom du collègue IA, lu par le serveur, pour présenter la raison écrite par
+   * le modèle comme ses mots (« <nom> écrit : … »). Null quand le serveur ne le connaît pas.
+   */
+  botName: string | null;
+  /**
+   * Escouade (#225, spec 13 §3) : la case « Laisser <nom> se connecter à <origine> avec cet
+   * identifiant, sans me redemander ». Présente seulement quand le serveur accepterait l'accord :
+   * pas pour une origine `http`, un fournisseur d'identité connu, une capacité fermée, un collègue
+   * IA qui ne peut pas en recevoir, ni sur l'ordinateur partagé (question 14). Le nom et l'origine
+   * viennent du serveur, jamais du modèle.
+   */
+  grantOffer: { botName: string; origin: string } | null;
 };
+
+/** Escouade (#225) : un accord, tel que la table le garde. Aucun secret. */
+export type SavedLoginGrantRecord = {
+  id: string;
+  ownerUserId: string;
+  loginId: string;
+  botId: string;
+  botFingerprint: string;
+  createdAt: Date;
+  confirmedAt: Date;
+  firstUsedAt: Date | null;
+  lastUsedAt: Date | null;
+  suspendedAt: Date | null;
+  suspendedReason: string | null;
+  /** Une tentative en cours avec cet accord, jusqu'à ce moment. */
+  attemptUntil: Date | null;
+};
+
+/** Un accord avec le site de son identifiant. */
+export type SavedLoginGrantWithOrigin = SavedLoginGrantRecord & {
+  origin: string;
+};
+
+/** Un accord tel qu'une route le montre. */
+export type SavedLoginGrantView = Omit<
+  SavedLoginGrantWithOrigin,
+  "ownerUserId" | "botFingerprint" | "attemptUntil"
+>;
 
 export type SavedLoginRecord = {
   id: string;
@@ -79,6 +127,7 @@ export type PasswordStore = {
       | "createdAt"
       | "resolvedAt"
       | "fillingUntil"
+      | "grantId"
     >,
   ): Promise<SignInRequestRecord>;
   request(ownerUserId: string, id: string): Promise<SignInRequestRecord | null>;
@@ -110,6 +159,7 @@ export type PasswordStore = {
         | "controlRequestId"
         | "resolvedAt"
         | "fillingUntil"
+        | "grantId"
       >
     >,
   ): Promise<SignInRequestRecord | null>;
@@ -123,6 +173,66 @@ export type PasswordStore = {
   }): Promise<SavedLoginRecord>;
   touchLogin(ownerUserId: string, id: string): Promise<void>;
   deleteLogin(ownerUserId: string, id: string): Promise<boolean>;
+  /** Escouade (#225) : les accords de cette personne à ce collègue IA pour ce site exactement. */
+  grantsFor(
+    ownerUserId: string,
+    botId: string,
+    origin: string,
+  ): Promise<SavedLoginGrantWithOrigin[]>;
+  /** Tous les accords de cette personne, ou ceux d'un identifiant. */
+  grants(
+    ownerUserId: string,
+    loginId?: string,
+  ): Promise<SavedLoginGrantWithOrigin[]>;
+  /**
+   * Donne l'accord, ou le reconfirme : dernière confirmation à maintenant, empreinte du collègue IA
+   * à jour, suspension levée. Unique par identifiant et collègue IA.
+   */
+  confirmGrant(input: {
+    ownerUserId: string;
+    loginId: string;
+    botId: string;
+    botFingerprint: string;
+  }): Promise<{
+    grant: SavedLoginGrantRecord;
+    created: boolean;
+    wasSuspended: string | null;
+  }>;
+  /** Suspend un accord qui ne l'est pas. Null s'il l'était déjà, ou n'existe pas. */
+  suspendGrant(
+    ownerUserId: string,
+    id: string,
+    reason: string,
+  ): Promise<SavedLoginGrantRecord | null>;
+  /**
+   * Réserve l'accord pour une tentative, par une écriture conditionnelle : seulement s'il n'est pas
+   * suspendu et qu'aucune autre tentative n'est en cours (ou que la sienne a passé son bail).
+   * Faux sinon : le formulaire s'ouvre. Une seule tentative à la fois, et une suspension arrivée
+   * avant la réservation gagne.
+   */
+  reserveGrant(
+    ownerUserId: string,
+    id: string,
+    leaseMs: number,
+  ): Promise<boolean>;
+  /** Lève la réservation, la tentative finie. */
+  releaseGrant(ownerUserId: string, id: string): Promise<void>;
+  /** Note une connexion par l'accord. `first` : c'était la première, l'avis part (une fois). */
+  markGrantUsed(ownerUserId: string, id: string): Promise<{ first: boolean }>;
+  /** Les tentatives par cet accord depuis `since` (le plafond de la condition 4). */
+  grantAttemptsSince(grantId: string, since: Date): Promise<number>;
+  /** La fin de la dernière connexion réussie par cet accord (la redemande rapprochée). */
+  lastGrantedSignIn(grantId: string): Promise<Date | null>;
+  /** Les demandes encore ouvertes de ce collègue IA, pour cette personne et ce site. */
+  openRequestsFor(
+    ownerUserId: string,
+    botId: string,
+    origin: string,
+  ): Promise<number>;
+  deleteGrant(
+    ownerUserId: string,
+    id: string,
+  ): Promise<SavedLoginGrantWithOrigin | null>;
 };
 
 export class SignInRefusedError extends Error {

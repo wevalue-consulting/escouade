@@ -77,7 +77,7 @@ Non-objectifs :
   les applications (serveurs MCP), les agents externes branchés par adresse, les routines et les
   points de suivi, les notifications, la téléphonie, la dictée et la voix. La liste s'allonge à
   chaque version.
-- **Les interrupteurs de capacités** sont douze (`server/src/admin/capabilities.ts:20-33`). Aucun ne
+- **Les interrupteurs de capacités** sont treize (`server/src/admin/capabilities.ts:20-34`). Aucun ne
   coupe les applications MCP en général, les agents externes, les routines, les notifications, la
   téléphonie, la dictée ni la voix : `proactive` ne coupe que les points de suivi, `ownerApps` que le
   don de ses propres applications à ses collègues. Le contrôle HTTP des capacités les vérifie pour ce
@@ -151,7 +151,7 @@ toute entrée qu'aucun tableau ne classe. Une route, un outil ou une tâche dont
 besoin et qu'un tableau refuse se classe par une mise à jour de cette spec, pas dans le code seul.
 
 Le mode fixe aussi les interrupteurs de capacités par un profil, comme l'édition personnelle :
-`useBots` seul est ouvert, les onze autres sont coupés. Ce profil ne suffit pas (« Ce qui existe
+`useBots` seul est ouvert, les douze autres sont coupés, dont `savedLoginGrants` (les connexions sans redemander, spec 13). Ce profil ne suffit pas (« Ce qui existe
 déjà ») : c'est la liste blanche qui coupe.
 
 #### Les routes `/api`

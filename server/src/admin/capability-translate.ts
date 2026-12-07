@@ -55,6 +55,7 @@ import {
   type PreviewMember,
   previewCapabilityChanges,
 } from "./capability-changes";
+import { recordGrantSuspensions } from "../passwords/grants";
 import { type EnterpriseControls, enterpriseControls } from "./controls";
 
 /** What a change can name: the switches set now, and every group with how many people are in it. */
@@ -672,8 +673,13 @@ export function createCapabilityChangeRoutes(options: {
 
     const actor = context.var.actor;
     const before = await controls.store.capabilityRows();
-    await controls.store.setCapabilities(parsed.changes, actor.email);
+    const suspended = await controls.store.setCapabilities(
+      parsed.changes,
+      actor.email,
+    );
     await controls.refresh();
+    // Escouade (#225) : les accords de connexion suspendus par ces fermetures, chacun au registre.
+    await recordGrantSuspensions(controls.deps.auditStore, suspended, actor.id);
     // One id for the switches saved together, so the trail can put them back together.
     const batch = crypto.randomUUID();
     for (const change of parsed.changes)

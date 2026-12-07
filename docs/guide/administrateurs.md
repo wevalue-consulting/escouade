@@ -2289,6 +2289,50 @@ Supprimer un identifiant ne déconnecte pas le collègue IA. **Réinitialiser**,
 d'**Administration → Ordinateurs**, déconnecte de tout les collègues IA de cette ligne ; la personne
 peut aussi effacer les données du navigateur de son collègue IA quand elle a la main.
 
+### Connexions sans redemander
+
+**Disponible** (#225, spec 13). Quand une personne confirme un identifiant enregistré dans le
+formulaire, ou en saisit un qu'elle enregistre, une case lui propose : « Laisser <collègue IA> se
+connecter à <site> avec cet identifiant, sans me redemander ». Décochée par défaut. Cochée, et la
+connexion réussie, elle donne un **accord** : pour cet identifiant, ce collègue IA et cette personne.
+Ensuite, dans une tâche programmée, une responsabilité ou une reprise (le chemin sans navigateur), le
+serveur remplit lui-même l'identifiant, sans formulaire, et le tour continue. Dans la conversation
+ouverte, le formulaire s'ouvre comme avant.
+
+**La permission « Connexions sans redemander »** (**Administration → Permissions** ; capacité
+`savedLoginGrants`) est ouverte par défaut, comme les autres : elle n'autorise rien seule, chaque
+accord est un geste de la personne. Elle n'a d'effet que si « Password manager » est ouverte. Elle se
+règle pour l'organisation, un rôle ou un groupe, et se lit à chaque remplissage. **La fermer suspend
+les accords** des personnes pour qui elle se trouve fermée (de même pour « Password manager ») ; la
+rouvrir ne les rétablit pas : chaque accord reprend à la prochaine connexion par le formulaire, case
+cochée. Un changement de rôle ou de groupe est vu au remplissage suivant, qui suspend alors l'accord.
+
+**L'ordinateur partagé n'a pas d'accord.** Sur l'ordinateur partagé (`AGENT_COMPUTER_URL` sans
+`COMPUTER_SUPERVISOR_URL`, l'image tout-en-un comprise), toutes les personnes partagent un disque, et
+leurs sessions y sont à portée d'une commande de n'importe quel collègue IA. La case n'y apparaît
+pas, le serveur refuse l'accord, et un accord existant ne sert pas (question 14 de la spec 13,
+tranchée par le pilotage et Yacine le 7 décembre 2026). Il faut le superviseur, qui donne un
+ordinateur à chaque personne.
+
+**Pas d'accord non plus** pour un site en `http`, pour l'origine d'un fournisseur d'identité connu
+(Microsoft, Google, Apple, ProConnect, FranceConnect, Okta, Auth0…, et celui de l'instance), pour un
+agent externe, ni pour un collègue IA isolé que d'autres utilisent ou qui est publié pour l'équipe.
+
+**Ce qui suspend un accord** : un échec de la connexion par accord (une seule tentative, puis le
+formulaire), une redemande du même site moins de dix minutes après une connexion par accord, une
+modification du collègue IA (consignes, nom, rôle, visibilité, isolation), 90 jours sans usage ni
+confirmation, et la fermeture d'une des deux permissions. Au-delà de trois connexions par accord en
+24 heures, le formulaire s'ouvre, sans suspension.
+
+**Le registre** note l'accord donné (`password.grant_added`), retiré (`password.grant_removed`, aussi
+quand l'identifiant est supprimé), suspendu avec sa raison (`password.grant_suspended`), chaque
+connexion par accord (`computer.sign_in_completed` avec la méthode `granted`, l'accord et
+l'initiateur du tour), et, quand un accord existe mais ne sert pas, la condition qui manque
+(`grantNotUsed` sur `computer.sign_in_requested`). Retirer un accord ne déconnecte pas le collègue IA
+du site. L'écran **Mots de passe** qui montre et retire les accords vient avec #231 ; d'ici là, un
+accord se retire par `DELETE /api/passwords/grants/<id>`, ou en supprimant l'identifiant. Le détail
+est dans le guide du RSSI, [L'accord de connexion](rssi.md#laccord-de-connexion).
+
 ## Ordinateur des collègues IA
 
 **Disponible.** `docker compose up -d agent-computer` démarre l'ordinateur partagé (navigateur,

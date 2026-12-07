@@ -25,6 +25,7 @@ export const CAPABILITIES = [
   "localComputer",
   "customRules",
   "passwordManager",
+  "savedLoginGrants",
   "slackTeams",
   "teamBots",
   "ownerApps",
@@ -77,6 +78,13 @@ export const CAPABILITY_LABELS: Record<
     title: "Password manager",
     description: "People may save logins and hand sign-ins to a Bot's browser.",
   },
+  // Escouade (#225, spec 13 §5) : l'écran d'administration le dit en français par `t()`
+  // (`capabilityWords`, app/src/lib/enterprise/queries.ts) ; l'anglais reste pour les refus.
+  savedLoginGrants: {
+    title: "Sign-ins without asking again",
+    description:
+      "People may let a Bot sign in to a site with one of their saved logins, without asking them each time, when nobody is watching.",
+  },
   slackTeams: {
     title: "Add Bots to Slack and Teams",
     description: "People may connect a Bot to a Slack or Teams conversation.",
@@ -105,6 +113,10 @@ export const CAPABILITY_LABELS: Record<
 /**
  * What an untouched deployment allows.
  *
+ * Escouade (#225) : `savedLoginGrants` est ouverte, comme les douze autres (spec 13, question 1) :
+ * elle n'autorise rien seule, chaque accord est un geste de la personne pour un collègue IA et un
+ * site.
+ *
  * Everything the product already did stays on. Check-ins are on too: a Bot checking quietly and
  * reaching out only when something needs the person is the product, and an admin who wants it off
  * turns it off for everybody here (`proactive/engine.ts` asks before any model call).
@@ -117,6 +129,7 @@ export const DEFAULT_CAPABILITIES: Record<Capability, boolean> = {
   localComputer: true,
   customRules: true,
   passwordManager: true,
+  savedLoginGrants: true,
   slackTeams: true,
   teamBots: true,
   ownerApps: true,

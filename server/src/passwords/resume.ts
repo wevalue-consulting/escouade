@@ -168,3 +168,62 @@ export function createSignInNotifier(deps: {
     );
   };
 }
+
+/**
+ * Escouade (#225, spec 13 §3, question 12) : l'avis de la première utilisation d'un accord.
+ *
+ * « <collègue IA> s'est connecté pour vous à <site> avec votre accord. Vous pouvez le retirer dans
+ * Mots de passe. » Écrit dans la conversation de la tâche, que la personne voit dans l'application,
+ * même quand cette conversation n'a aucun canal de livraison (la spec 09 n'en garde aucun en v1) ;
+ * puis envoyé, comme la notification d'une demande, aux canaux et aux appareils de la personne
+ * quand il y en a. Une fois par accord : le service ne l'appelle qu'à la première utilisation.
+ * Aucun nom d'utilisateur, aucun mot de passe.
+ */
+export function createGrantNotice(deps: {
+  database: Database;
+  /** Une ligne dans la conversation, au nom du collègue IA (`channelStore.recordActivity`). */
+  recordNotice(input: {
+    ownerUserId: string;
+    channelId: string;
+    botId: string;
+    text: string;
+    messageId: string;
+  }): Promise<void>;
+  notify(
+    scope: DeliveryScope,
+    input: { id: string; text: string; kind: "reply" },
+  ): Promise<unknown>;
+}) {
+  return async (request: SignInRequestRecord, botName: string) => {
+    if (!request.threadId) return;
+    const channelId = await channelFor(
+      deps.database,
+      request.ownerUserId,
+      request.threadId,
+    );
+    if (!channelId) return;
+    const text = grantNoticeText(botName, request.origin);
+    const messageId = `sign-in-grant:${request.id}`;
+    await deps.recordNotice({
+      ownerUserId: request.ownerUserId,
+      channelId,
+      botId: request.botId,
+      text,
+      messageId,
+    });
+    await deps.notify(
+      {
+        ownerUserId: request.ownerUserId,
+        channelId,
+        agentId: request.botId,
+        threadId: request.threadId,
+      },
+      { id: messageId, kind: "reply", text },
+    );
+  };
+}
+
+/** La phrase de l'avis, telle que la spec 13 l'écrit. */
+export function grantNoticeText(botName: string, origin: string): string {
+  return `${botName} s'est connecté pour vous à ${origin} avec votre accord. Vous pouvez le retirer dans Mots de passe.`;
+}

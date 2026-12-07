@@ -36,6 +36,8 @@ export type SignInSubmission = {
   username?: string;
   password: string;
   save?: boolean;
+  /** Escouade (#225) : la case de l'accord ; demande aussi l'enregistrement. */
+  grant?: boolean;
 };
 
 export function submitSignInMutationOptions(queryClient: QueryClient) {
@@ -60,8 +62,11 @@ export function submitSignInCodeMutationOptions(queryClient: QueryClient) {
 /** Choosing a saved login in the form is the owner's confirmation to use it for this sign-in. */
 export function confirmSavedLoginMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (variables: { id: string; loginId: string }) =>
-      post(variables.id, "use-saved", { loginId: variables.loginId }),
+    mutationFn: (variables: { id: string; loginId: string; grant?: boolean }) =>
+      post(variables.id, "use-saved", {
+        loginId: variables.loginId,
+        ...(variables.grant ? { grant: true } : {}),
+      }),
     onSuccess: show(queryClient),
     onSettled: () => invalidate(queryClient),
   });
