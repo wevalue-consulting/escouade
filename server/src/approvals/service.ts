@@ -36,6 +36,7 @@ import {
   type ApprovalContinuation,
   type ApprovalConversationGrant,
   type ApprovalDecision,
+  ApprovalNotFoundError,
   type ApprovalPermit,
   type ApprovalPolicyOutcome,
   type ApprovalPreferences,
@@ -118,7 +119,35 @@ const executionAuthority = new AsyncLocalStorage<{
   approvalId: string;
   digest: string;
   owner: string;
+  /**
+   * Escouade (#409) : l'accord que cette demande a retenu (`actionRetenue`), vérifié par `resume`.
+   * La porte le reconnaît à son empreinte, comme celui de la demande reprise, et à rien d'autre.
+   */
+  retenue?: { approvalId: string; digest: string };
 }>();
+/**
+ * Escouade (#409) : l'action validée en cours d'exécution, s'il y en a une, telle que `resume` l'a
+ * reprise : son identifiant et son empreinte. Un contrôle qui demande un second accord au cours de
+ * cette exécution (le partage privé d'un relais) le nomme dans sa propre demande, qui prend alors sa
+ * propre clé : celle de l'appel est déjà prise par cet accord. `retenue` : l'accord que la demande
+ * reprise a retenu, quand `resume` l'a vérifié (`accordRetenu`).
+ */
+export function approvalBeingCarriedOut():
+  | {
+      approvalId: string;
+      digest: string;
+      retenue?: { approvalId: string; digest: string };
+    }
+  | undefined {
+  const authority = executionAuthority.getStore();
+  return authority
+    ? {
+        approvalId: authority.approvalId,
+        digest: authority.digest,
+        ...(authority.retenue ? { retenue: { ...authority.retenue } } : {}),
+      }
+    : undefined;
+}
 const validationProbe = new AsyncLocalStorage<{ action?: ApprovalAction }>();
 /**
  * Whether this call is an approved action's re-check, which only asks the gate what it would decide.
@@ -180,6 +209,37 @@ export function createApprovalService(
           action.policy.source === "personal_rule") &&
         ruleMatches(rule, action),
     );
+  }
+  /**
+   * Escouade (#409) : l'accord qu'une demande a retenu (`actionRetenue`), tel que sa reprise peut le
+   * porter, ou rien. Le partage privé d'un relais est demandé à l'exécution de l'accord du relais,
+   * qui s'arrête là sans rien envoyer ; la reprise du partage fait partir ce même relais. L'accord ne
+   * vaut que s'il est celui que la demande nomme, à la même empreinte, pour le même appel de la même
+   * conversation (même run, même appel), et s'il a été exécuté sans aboutir : consommé, avec une
+   * erreur pour réponse. La porte ne le reconnaît ensuite qu'à cette empreinte, celle de l'action
+   * qu'il a vue, recalculée sur l'appel repris.
+   */
+  async function accordRetenu(
+    owner: string,
+    action: ApprovalAction,
+    continuation: ApprovalContinuation,
+  ): Promise<{ approvalId: string; digest: string } | undefined> {
+    const retenue = action.actionRetenue;
+    if (!retenue) return undefined;
+    let accord: ApprovalRecord;
+    try {
+      accord = await store.get(owner, retenue.approvalId);
+    } catch (error) {
+      if (error instanceof ApprovalNotFoundError) return undefined;
+      throw error;
+    }
+    return accord.action.actionDigest === retenue.actionDigest &&
+      accord.action.runId === action.runId &&
+      accord.action.toolCallId === continuation.toolCallId &&
+      accord.consumedAt !== null &&
+      accord.result?.error !== undefined
+      ? { approvalId: accord.id, digest: accord.action.actionDigest }
+      : undefined;
   }
   /** Safety, rules, auto-review and the person's default, settled once per action and audited. */
   async function evaluate(
@@ -343,7 +403,9 @@ export function createApprovalService(
         const approved = approvalAction(candidate);
         if (
           authority.owner === approved.actorId &&
-          authority.digest === approved.actionDigest
+          (authority.digest === approved.actionDigest ||
+            // Escouade (#409) : l'accord retenu, pour l'action même qu'il a vue, à son empreinte.
+            authority.retenue?.digest === approved.actionDigest)
         )
           return;
       }
@@ -730,6 +792,7 @@ export function createApprovalService(
            */
           let current: ApprovalAction | undefined;
           let refusal: string | undefined;
+          let retenue: { approvalId: string; digest: string } | undefined;
           try {
             current = await dependencies.validate(request.action);
             if (
@@ -739,6 +802,16 @@ export function createApprovalService(
               throw new ApprovalRefusedError(
                 "The approved action or resolved target has changed.",
               );
+            /*
+             * Escouade (#409) : l'accord que cette demande a retenu, lu avant de la consommer. Une
+             * panne de la base ici se réessaie, la demande encore `approved` ; lue après, elle
+             * aurait laissé la demande consommée sans réponse, close au nouvel essai sans rien faire.
+             */
+            retenue = await accordRetenu(
+              ownerUserId,
+              request.action,
+              continuation,
+            );
             if (!(await store.consume(ownerUserId, id, current.actionDigest))) {
               // Still `approved`: an "Always allow" whose rule was revoked before it ran. Anything
               // else means another replica took the request, and it continues the conversation.
@@ -769,6 +842,7 @@ export function createApprovalService(
                     approvalId: id,
                     digest: approved.actionDigest,
                     owner: ownerUserId,
+                    ...(retenue ? { retenue } : {}),
                   },
                   // Escouade (#83) : l'action validée s'inscrit dans la chaîne de sa demande.
                   () =>
@@ -885,8 +959,13 @@ function publicApproval(request: ApprovalRecord) {
       effect: action.effect,
       scope: action.scope,
       threadId: action.threadId,
-      // The owner's own call id, so the conversation can draw this request where the action was.
-      toolCallId: action.toolCallId,
+      /*
+       * The owner's own call id, so the conversation can draw this request where the action was.
+       * Escouade (#409) : celui de l'appel de la conversation (`continuation`), qui est aussi la clé
+       * de la demande, sauf pour la carte d'un partage privé demandé à l'exécution d'un relais
+       * validé : sa clé est à part, sa carte reste sous l'appel du relais.
+       */
+      toolCallId: action.continuation?.toolCallId ?? action.toolCallId,
       args: approvalPreview(action.args),
       target: approvalPreview(action.target),
       // The account the card names: "send email from dana@work.example on Gmail".

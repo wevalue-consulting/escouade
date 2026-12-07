@@ -58,6 +58,21 @@ par la porte des validations et sa carte d'envoi ordinaire (« ONE ASK FOR ONE S
 fermée, règle plus stricte ou règles personnelles désactivées, voir
 [Répondre à une carte](#répondre-à-une-carte)).
 
+Un passage de relais au collègue IA d'une autre personne, validations activées, demande deux
+accords, chacun sur sa carte (#409) : celui de la personne qui l'envoie, à la porte des validations,
+puis celui du propriétaire de la conversation privée, au contrôle du partage. Le second n'est demandé
+qu'à l'exécution du premier (`resume`), sous le même appel : sa demande prend sa propre clé
+(`<toolCallId>#partage-prive`, `PRIVATE_SHARE_CALL_SUFFIX`), car celle de l'appel est prise par
+l'accord du relais, et nomme cet accord (`actionRetenue` : son identifiant et son empreinte). Avant,
+la reprise du relais retrouvait la demande du relais sous la clé de l'appel et levait « The
+approved action has changed. » : le relais ne partait jamais. À la reprise du partage, `resume`
+vérifie l'accord retenu (le même run, le même appel, la même empreinte, exécuté sans aboutir :
+consommé, avec une erreur pour réponse) et l'exécuteur refait ce même relais. La porte ne le laisse
+passer qu'à l'empreinte de l'accord retenu, recalculée sur l'appel repris ; le partage passe par sa
+propre demande, autorisée. Un accord retenu qui ne se vérifie pas n'est pas porté : le collègue IA
+est invité à renvoyer, et le relais lui est redemandé. La page reçoit l'appel de la conversation
+(`continuation.toolCallId`), pas la clé de la demande : la carte du partage s'affiche sous le relais.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/validation-sombre.svg">
   <img src="assets/validation-clair.svg" alt="La carte de validation et l'ordre de décision : catégories d'actions, règles, relecture automatique, vigilance renforcée." width="100%">

@@ -53,7 +53,11 @@ const MOTIFS: Readonly<Record<string, () => string>> = {
       "Plafond de profondeur atteint : ce relais serait allé plus loin que ce déploiement le permet.",
       "Depth limit reached: this handoff would have gone further than this deployment allows.",
     ),
-  // Écrit `fanout_cap` par le bureau, `fan_out_cap` par une conversation de groupe : le même plafond.
+  /*
+   * Le même plafond, sous deux noms : `fanout_cap`, écrit par le bureau des relais et, depuis #409,
+   * par une conversation de groupe ; `fan_out_cap`, écrit par une conversation de groupe avant #409.
+   * Les lignes déjà écrites gardent leur nom : la colonne lit les deux.
+   */
   fanout_cap: () => tropDeCollegues(),
   fan_out_cap: () => tropDeCollegues(),
   not_granted: () =>

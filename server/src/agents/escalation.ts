@@ -22,6 +22,7 @@ import { PUT_TO } from "@openbot/shared/handoff-markers";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { z } from "zod";
 import {
+  type AuditEventInput,
   type AuditInitiator,
   type AuditStore,
   recordAuditEvent,
@@ -139,6 +140,26 @@ const parameters = z.object({
         "in a sentence",
     ),
 });
+
+/**
+ * Escouade (#409) : la ligne d'une question que le partage privé a retenue (`agent.escalation_refused`),
+ * le pendant de `handoffRefusedRow` (`handoff.ts`) pour une question. Elle nomme le collègue IA, le
+ * run et le motif, jamais la question ni son pourquoi : ils viennent de la conversation privée que
+ * le propriétaire n'a pas laissée partir, et le registre se lit par d'autres que lui.
+ */
+export function escalationRefusedRow(
+  from: RunAssertion,
+  reason: string,
+): AuditEventInput {
+  return {
+    eventType: "agent.escalation_refused",
+    targetType: "agent",
+    targetId: from.botId,
+    ...(from.actorId ? { actorUserId: from.actorId } : {}),
+    ...(from.initiator ? { initiator: from.initiator } : {}),
+    payload: { bot: from.botId, run: from.runId, reason },
+  };
+}
 
 /**
  * The tool, for any run at all.

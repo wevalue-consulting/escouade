@@ -1356,6 +1356,23 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   n'écrivent rien : le partage qui attend la réponse du propriétaire, la même demande rejouée après
   sa réponse (sa ligne est déjà écrite), et un relais hors de toute conversation où le lui demander,
   comme à la porte des validations.
+  Validations activées, ce relais demande deux accords, sur deux cartes (#409) : celui de la
+  personne qui l'envoie, puis celui du propriétaire de la conversation privée. Le registre garde
+  deux décisions (`approval.person_decided`), une par demande, et le relais ne part qu'à la reprise
+  de la seconde (`agent.handoff_offered`). Aucun accord ne vaut pour un autre : celui du relais
+  n'autorise pas le partage, et celui du partage ne fait partir que le relais de ce même appel, à
+  l'empreinte que la personne a autorisée. Refusé à la carte du partage, il écrit
+  `private_share_denied`, comme ci-dessus.
+  Une question qu'un collègue IA pose (`ask_person`) et que d'autres personnes que le propriétaire
+  liraient, dans une conversation de groupe ou un canal partagé, passe par le même partage privé.
+  Retenue là, elle écrit `agent.escalation_refused` (#409), dans la vue « Refusés », avec les mêmes
+  motifs et dans les mêmes cas qu'un relais : `private_share_denied`, écrit avec la décision du
+  propriétaire, ou `private_share_not_shown_whole`. La ligne nomme le collègue IA et le run, jamais
+  la question ni son pourquoi. Un envoi par une application connectée, retenu par le partage privé,
+  écrit `mcp.call_rejected` avec `refusal: private_share_denied`, `private_share_not_shown_whole`,
+  ou `private_share_pending` quand le partage attendait encore la réponse du propriétaire : rien
+  n'est parti, et personne n'a rien refusé. La colonne « Décision » dit ces motifs en phrase sous
+  « Refusé », pour une question comme pour un envoi (#409).
 - **Le motif d'un refus de relais (#399).** La colonne « Décision » le dit en phrase sous
   « Refusé », dans la langue de l'interface. La ligne `agent.handoff_refused` le garde en code dans
   `reason`, que l'export et l'API rendent tel quel. Les motifs :
@@ -1367,8 +1384,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - `private_share_not_shown_whole` : refusé avant la carte du partage privé, qui n'aurait pas
     montré en entier ce qui serait parti ;
   - `depth_cap` : le relais irait plus loin que la profondeur permise (`BOT_HANDOFF_MAX_DEPTH`) ;
-  - `fanout_cap`, écrit par le bureau des relais, et `fan_out_cap`, écrit par une conversation de
-    groupe : le tour a déjà sollicité autant de collègues IA que permis (`BOT_HANDOFF_MAX_PER_RUN`) ;
+  - `fanout_cap` : le tour a déjà sollicité autant de collègues IA que permis
+    (`BOT_HANDOFF_MAX_PER_RUN`), au bureau des relais comme dans une conversation de groupe. Avant
+    #409, une conversation de groupe l'écrivait `fan_out_cap` : ses lignes gardent ce nom, que la
+    colonne lit aussi. Un filtre sur ce motif, dans l'export ou l'API, demande donc les deux ;
   - `not_granted` : l'administrateur n'a pas accordé ce collègue IA à celui qui passe le relais ;
   - `no_such_bot` : aucun collègue IA de ce nom que la personne puisse joindre, qu'il n'existe pas
     ou qu'elle ne le voie pas (la même réponse, pour ne pas laisser deviner les collègues IA

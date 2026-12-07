@@ -72,6 +72,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "agent.handoff_retried": "Hand work to another Bot",
   "agent.escalated": "Pass work to a person",
   "agent.escalation_failed": "Pass work to a person",
+  "agent.escalation_refused": "Pass work to a person",
   "mcp.tools_discovered": "Choose tools for a run",
   "mcp.call_succeeded": "Use an app",
   "mcp.call_rejected": "Use an app",
