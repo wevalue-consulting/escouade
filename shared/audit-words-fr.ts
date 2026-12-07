@@ -112,6 +112,9 @@ export const AUDIT_EVENT_WORDS_FR: Readonly<Record<string, string>> = {
   "app_access.approved": "Valider une demande d'application",
   "app_access.dismissed": "Écarter une demande d'application",
   "app_access.refused": "Demander une application",
+  // #561 : fermée sans validation, le collègue IA tenant déjà l'application demandée.
+  "app_access.satisfied":
+    "Clore une demande d'application déjà donnée au collègue IA",
   "app_access.owner_granted": "Partager une application",
   "app_access.owner_revoked": "Arrêter de partager une application",
   "plugin.grants_translated":
