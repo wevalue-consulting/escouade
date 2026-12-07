@@ -498,7 +498,9 @@ test("takes Bun from the same immutable release in both computer images", () => 
  * registre sans rien télécharger des couches :
  *   docker buildx imagetools inspect oven/bun:<version>-slim
  * (la ligne `Digest:`). Quand Bun monte, la nouvelle version s'ajoute ici, avec son empreinte lue
- * ainsi ; les anciennes peuvent rester.
+ * ainsi ; les anciennes restent (#440). Renommer la clé d'une entrée en gardant son empreinte
+ * donnerait l'ancien Bun sous le numéro du nouveau : le test « keeps the Bun digests already read »
+ * le fait échouer pour les entrées qu'il tient.
  */
 const BUN_SLIM_INDEX_DIGESTS: Record<string, string> = {
   "1.4.3":
@@ -538,6 +540,22 @@ test("takes the supervisor bench's Bun from the same release, by digest (#406)",
     (match) => match[1],
   );
   expect(sources).toEqual([`oven/bun:${bunVersion}-slim@${digest}`]);
+});
+
+/*
+ * Escouade (#440) : les entrées déjà lues restent dans `BUN_SLIM_INDEX_DIGESTS`, chacune avec son
+ * empreinte. À la montée de Bun, la retouche la plus naturelle serait de renommer la clé `"1.4.3"`
+ * en `"1.4.4"` en gardant l'empreinte : si `packageManager` et la fixture suivent, le test
+ * d'au-dessus passe encore, avec l'ancien Bun sous le numéro du nouveau. Ce test-ci échoue alors,
+ * puisque l'entrée `"1.4.3"` a disparu. Il échoue aussi si elle est retirée, ou si son empreinte
+ * change. Il ne tient que les entrées écrites ici : une version ajoutée à la table s'ajoute aussi
+ * ici, avec la même empreinte, pour qu'un renommage à la montée suivante échoue de même.
+ */
+test("keeps the Bun digests already read, each with its own (#440)", () => {
+  expect(BUN_SLIM_INDEX_DIGESTS).toMatchObject({
+    "1.4.3":
+      "sha256:14a223fa35747ec728bce300ef85888bc5f7958164d15bbba6a54b22b52a3288",
+  });
 });
 
 /**
