@@ -1318,9 +1318,7 @@ navigateur, c'est le serveur qui exécute l'ordinateur : une action d'ordinateur
 l'agent) est gardée de même, « peut-être exécutée », et se lit « …, peut-être fait » à l'écran, dans
 la conversation et dans le panneau **Activité**. Un regard (une capture ou une lecture de la page,
 la liste ou la lecture d'un fichier) n'a rien changé : il est retiré. Les autres appels sans réponse
-sont retirés, comme avant. Si une routine passe dans une conversation où une action d'ordinateur
-attend la validation de l'agent, cette action est relue « peut-être exécutée » le temps de la
-routine ; la décision de l'agent l'exécute ensuite comme avant, une fois.
+sont retirés, comme avant.
 
 **À l'écran (#454).** L'étape réparée dit à l'agent, dans sa langue, ce qu'on en sait : « …,
 peut-être fait » avec « Peut-être exécuté. Aucun résultat n'est revenu, mais l'action a pu avoir
