@@ -16,7 +16,9 @@ import {
   type ChannelPage,
   channelKeys,
 } from "@/lib/channels/queries";
+import { useConversation } from "@/lib/copilot/conversation";
 import {
+  actedAfterRequest,
   actedSinceLastRequest,
   lastRequestIndex,
   untilLastRequest,
@@ -51,6 +53,11 @@ type RunPlan =
   | { kind: "fails"; message: string }
   /** The Bot acts (a tool call, then its result), then the provider fails. */
   | { kind: "acts"; message: string; result: boolean }
+  /**
+   * The Bot acts on the server, which stores the call and its result, but this screen never sees
+   * them: the stream only says the provider failed (a network cut, a broken stream).
+   */
+  | { kind: "actsUnseen"; message: string }
   | { kind: "answers"; text: string }
   | { kind: "half"; text: string; message: string };
 
@@ -58,6 +65,8 @@ let originalFetch: typeof fetch;
 let plans: RunPlan[] = [];
 /** What each `/run` received, in order. */
 let runs: RunAgentInput[] = [];
+/** The thread the server has stored, or null when it cannot be read. */
+let stored: unknown[] | null = [];
 
 function sse(events: unknown[]) {
   return new NativeResponse(
@@ -76,6 +85,36 @@ function run(input: RunAgentInput): Response {
     runId: input.runId,
   };
   const messageId = `reply-${input.runId}`;
+  if (plan.kind === "actsUnseen") {
+    const toolCallId = `call-${input.runId}`;
+    stored = [
+      ...input.messages,
+      {
+        id: `acts-${input.runId}`,
+        role: "assistant",
+        toolCalls: [
+          {
+            id: toolCallId,
+            type: "function",
+            function: {
+              name: "add_records",
+              arguments: '{"table":"Dossiers"}',
+            },
+          },
+        ],
+      },
+      {
+        id: `result-${input.runId}`,
+        role: "tool",
+        toolCallId,
+        content: '{"added":1}',
+      },
+    ];
+    return sse([
+      started,
+      { type: "RUN_ERROR", message: plan.message, code: "agent_error" },
+    ]);
+  }
   if (plan.kind === "fails")
     return sse([
       started,
@@ -168,7 +207,9 @@ beforeAll(() => {
       if (url.pathname === "/api/voice/sessions")
         return NativeResponse.json({ sessions: [], nextCursor: null });
       if (/\/threads\/[^/]+\/messages$/.test(url.pathname))
-        return NativeResponse.json({ messages: [] });
+        return stored === null
+          ? NativeResponse.json({}, { status: 503 })
+          : NativeResponse.json({ messages: stored });
       return NativeResponse.json({}, { status: 404 });
     },
     {
@@ -183,6 +224,8 @@ afterEach(() => {
   queryClient.clear();
   plans = [];
   runs = [];
+  stored = [];
+  retryFromThread = undefined;
   network(true);
 });
 
@@ -198,6 +241,16 @@ afterAll(() => {
   globalThis.fetch = originalFetch;
   GlobalRegistrator.unregister();
 });
+
+/** `useConversation().retry`, as a component drawn in the thread reads it. */
+let retryFromThread: (() => void) | undefined;
+
+/** The card of the Bot's `add_records` call, drawn in the thread: it holds on to the retry. */
+function RecordsCard() {
+  retryFromThread = useConversation()?.retry;
+  return <span>Records card</span>;
+}
+const CARDS = [{ name: "add_records", render: RecordsCard }];
 
 function open() {
   queryClient.setQueryData<ChannelCache>(channelKeys.list(), {
@@ -221,7 +274,10 @@ function open() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
+      <CopilotKitProvider
+        renderToolCalls={CARDS}
+        runtimeUrl="http://localhost/api/copilotkit"
+      >
         <ChannelChat channel={channel} runtimeAgentId="retry-bot" />
       </CopilotKitProvider>
     </QueryClientProvider>,
@@ -303,6 +359,69 @@ for (const result of [true, false])
     expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(runs).toHaveLength(1);
   });
+
+test("a Retry the thread's own component asks for after the Bot acted sends nothing", async () => {
+  // The stored thread says nothing of the step here, so only the retry's own guard is at stake.
+  plans = [
+    { kind: "acts", message: PROVIDER_DOWN, result: true },
+    { kind: "answers", text: ANSWER },
+  ];
+  const view = open();
+  await send(view, "Add the file to the Grist table");
+  await view.findByText("Records card");
+  await view.findByTestId("transcript-stopped");
+  expect(retryFromThread).toBeDefined();
+  act(() => retryFromThread?.());
+  await settleReactWork();
+  expect(runs).toHaveLength(1);
+  expect(view.queryByText(ANSWER)).toBeNull();
+});
+
+test("Retry reads the stored thread first: when the server acted unseen, nothing is sent, and the step is shown", async () => {
+  plans = [
+    { kind: "actsUnseen", message: PROVIDER_DOWN },
+    { kind: "answers", text: ANSWER },
+  ];
+  const view = open();
+  await send(view, "Add the file to the Grist table");
+  // This screen saw only the failure, so it offers Retry.
+  const retry = await view.findByRole("button", { name: "Retry" });
+  expect(view.queryByText("Records card")).toBeNull();
+
+  act(() => retry.click());
+  await waitFor(() =>
+    expect(view.getByTestId("transcript-stopped").textContent).toBe(
+      "The Bot already acted during this turn, and Retry would do it again. What it did is now shown. Write to it to carry on.",
+    ),
+  );
+  await settleReactWork();
+  // No second run: it would have cut the stored step from the thread, then done it again.
+  expect(runs).toHaveLength(1);
+  expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+  // What the server did is on screen now.
+  expect(await view.findByText("Records card")).toBeTruthy();
+});
+
+test("Retry sends nothing when the stored thread cannot be read, and says why", async () => {
+  plans = [
+    { kind: "fails", message: PROVIDER_DOWN },
+    { kind: "answers", text: ANSWER },
+  ];
+  const view = open();
+  await send(view, "Draft the committee note");
+  const retry = await view.findByRole("button", { name: "Retry" });
+  stored = null;
+
+  act(() => retry.click());
+  await waitFor(() =>
+    expect(view.getByTestId("transcript-stopped").textContent).toBe(
+      "Couldn't check what the Bot already did, and Retry could do it again. Write to it to carry on.",
+    ),
+  );
+  await settleReactWork();
+  expect(runs).toHaveLength(1);
+  expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+});
 
 test("Retry replaces a half-written answer instead of carrying on after it", async () => {
   plans = [
@@ -392,6 +511,36 @@ test("what counts as having acted since the last request: a tool call or its res
   expect(actedSinceLastRequest([...earlier, request, call])).toBe(true);
   expect(actedSinceLastRequest([...earlier, request, call, result])).toBe(true);
   expect(actedSinceLastRequest([])).toBe(false);
+});
+
+test("what counts as having acted after a given request, in the stored thread", () => {
+  const thread: Message[] = [
+    { id: "u1", role: "user", content: "First" },
+    {
+      id: "a1",
+      role: "assistant",
+      toolCalls: [
+        {
+          id: "c1",
+          type: "function",
+          function: { name: "add_records", arguments: "{}" },
+        },
+      ],
+    },
+    { id: "u2", role: "user", content: "Second" },
+  ];
+  // An earlier turn's step is not after this request.
+  expect(actedAfterRequest(thread, "u2")).toBe(false);
+  expect(actedAfterRequest(thread, "u1")).toBe(true);
+  // A result alone counts: a result can be stored before its call (`repair-history.ts`).
+  const alone: Message[] = [
+    { id: "u3", role: "user", content: "Third" },
+    { id: "t9", role: "tool", toolCallId: "c9", content: "{}" },
+  ];
+  expect(actedAfterRequest(alone, "u3")).toBe(true);
+  expect(actedSinceLastRequest(alone)).toBe(true);
+  // A request the server never stored has nothing after it.
+  expect(actedAfterRequest(thread, "u9")).toBe(false);
 });
 
 test("what Retry runs again: the thread up to the person's last request", () => {

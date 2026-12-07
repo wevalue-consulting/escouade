@@ -77,6 +77,7 @@ import {
   withStoredAnswers,
 } from "@/lib/copilot/repair-history";
 import {
+  actedAfterRequest,
   actedSinceLastRequest,
   lastRequestIndex,
   untilLastRequest,
@@ -140,6 +141,16 @@ const SEND_WITHOUT_RUNTIME_AFTER_MS = 1500;
 const NOT_SENT = t(
   "Votre message n'a pas été envoyé. Réessayez.",
   "Your message wasn't sent. Try again.",
+);
+/** Escouade (#527) : « Réessayer » refusé, le fil enregistré montrant une action après la demande. */
+const RETRY_WOULD_REDO = t(
+  "Le collègue IA a déjà agi pendant ce tour, et Réessayer le referait. Ce qu'il a fait est maintenant affiché. Écrivez-lui pour continuer.",
+  "The Bot already acted during this turn, and Retry would do it again. What it did is now shown. Write to it to carry on.",
+);
+/** Escouade (#527) : « Réessayer » refusé, le fil enregistré n'ayant pas pu être relu. */
+const RETRY_UNCHECKED = t(
+  "Impossible de vérifier ce que le collègue IA a déjà fait, et Réessayer pourrait le refaire. Écrivez-lui pour continuer.",
+  "Couldn't check what the Bot already did, and Retry could do it again. Write to it to carry on.",
 );
 
 /**
@@ -1239,6 +1250,34 @@ export function ChannelChat({
      * relancer : rien ne part.
      */
     if (again) {
+      const request = target.messages[lastRequestIndex(target.messages)];
+      if (request === undefined) return "";
+      /*
+       * Escouade (#527, seconde revue de la PR 546) : LE FIL ENREGISTRÉ EST RELU JUSTE AVANT LA COUPE.
+       * La coupe se fait aussi en base (`regenerateCut`), et le serveur a pu agir sans que cet écran
+       * le voie : réseau coupé pendant le tour, flux cassé dont la relecture a échoué, étapes entrées
+       * entre le clic et ici (la jonction, l'archive vocale). Une action après la demande, et la
+       * relance l'effacerait, puis la referait. Une lecture impossible ne prouve rien : dans le doute,
+       * rien ne part. Dans les deux cas, la raison reste seule, sans bouton, et ce que le fil
+       * enregistré montre est mis à l'écran, par la même fusion qu'à l'ouverture.
+       */
+      const stored = await readThreadMessages(
+        channel.threadId,
+        runtimeAgentId,
+      ).catch(() => null);
+      if (stored?.availability !== "ready") {
+        setRunError({ reason: RETRY_UNCHECKED, retryable: false });
+        return "";
+      }
+      if (actedAfterRequest(stored.messages, request.id)) {
+        const shown = mergeStoredMessages(
+          withCurrentA2uiVersions(target.messages),
+          stored.messages,
+        );
+        if (shown !== target.messages) target.setMessages(shown);
+        setRunError({ reason: RETRY_WOULD_REDO, retryable: false });
+        return "";
+      }
       const kept = untilLastRequest(target.messages);
       if (kept === null) return "";
       if (kept !== target.messages)

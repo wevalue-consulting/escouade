@@ -55,11 +55,36 @@ export function actedSinceLastRequest(
 ): boolean {
   const index = lastRequestIndex(messages);
   if (index === -1) return false;
-  return messages
-    .slice(index + 1)
-    .some(
-      (message) =>
-        message.role === "tool" ||
-        (Array.isArray(message.toolCalls) && message.toolCalls.length > 0),
-    );
+  return messages.slice(index + 1).some(acts);
+}
+
+/**
+ * Escouade (#527, seconde revue de la PR 546) : le fil enregistré montre-t-il une action après cette
+ * demande, repérée par son id ? Le serveur a pu agir sans que l'écran le voie : réseau coupé pendant
+ * le tour, flux cassé, étapes arrivées entre le clic et la coupe. La copie de l'écran ne suffit donc
+ * pas : `ChannelChat` relit le fil enregistré juste avant de couper.
+ *
+ * Une demande absente du fil enregistré n'a rien derrière elle : le serveur n'a rien fait pour elle.
+ */
+export function actedAfterRequest(
+  messages: readonly {
+    id?: string;
+    role: string;
+    toolCalls?: readonly unknown[];
+  }[],
+  requestId: string,
+): boolean {
+  const index = messages.findIndex(
+    (message) => message.role === "user" && message.id === requestId,
+  );
+  if (index === -1) return false;
+  return messages.slice(index + 1).some(acts);
+}
+
+/** Un appel d'outil, ou son résultat. */
+function acts(message: { role: string; toolCalls?: readonly unknown[] }) {
+  return (
+    message.role === "tool" ||
+    (Array.isArray(message.toolCalls) && message.toolCalls.length > 0)
+  );
 }

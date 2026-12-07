@@ -151,6 +151,12 @@ repartirait de votre demande sans trace de ce qu'il a fait, et pourrait le refai
 écrire deux fois la même ligne. La raison reste seule : écrivez-lui la suite, il la reprend avec ce
 qu'il a déjà fait sous les yeux.
 
+Il a aussi pu agir sans que votre écran le voie, par exemple pendant une coupure du réseau. Avant de
+relancer, Réessayer relit donc la conversation enregistrée. S'il y trouve une action après votre
+demande, rien ne part : ce que le collègue IA a fait s'affiche, et la phrase sous votre message le
+dit. S'il ne peut pas la relire, rien ne part non plus. Dans les deux cas, écrivez-lui pour
+continuer.
+
 Réessayer ne sert à rien tant que la cause demeure : une clé refusée, un modèle indisponible, une
 conversation trop longue. La phrase dit alors quoi faire d'abord, par exemple choisir un autre
 modèle, puis réessayer. Si vous changez de modèle avant de réessayer, la nouvelle tentative part
@@ -173,9 +179,10 @@ page avant le retour du réseau perd le message. Plusieurs messages écrits hors
 en un seul message, dans l'ordre où vous les avez écrits.
 
 Si le réseau tombe pendant qu'un collègue IA répond, la conversation le dit sous votre message, et
-**Réessayer** relance la demande une fois le réseau revenu, sauf s'il avait déjà agi (voir plus
-haut). La réponse a pu continuer sur le serveur pendant la coupure : rechargez d'abord la page pour
-la voir, car Réessayer la remplacerait.
+**Réessayer** relance la demande une fois le réseau revenu. Le collègue IA a pu continuer sur le
+serveur pendant la coupure. S'il y a agi, Réessayer le voit dans la conversation enregistrée et ne
+relance rien (voir plus haut). S'il n'a fait qu'écrire une réponse, la relance la remplace par une
+nouvelle.
 
 ### Au chargement
 
