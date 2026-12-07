@@ -61,13 +61,11 @@ async function memberChannel() {
     .values({ id: userId, email: `${userId}@example.test` });
   createdUserIds.push(userId);
   const channelId = `${prefix}-channel-${randomUUID()}`;
-  await database
-    .insert(channels)
-    .values({
-      id: channelId,
-      name: "Documents",
-      description: "Documents joints.",
-    });
+  await database.insert(channels).values({
+    id: channelId,
+    name: "Documents",
+    description: "Documents joints.",
+  });
   createdChannelIds.push(channelId);
   await database.insert(channelMemberships).values({ channelId, userId });
   return { userId, channelId };
