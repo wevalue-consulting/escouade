@@ -240,8 +240,11 @@ describe("l'ordinateur « Isolé » d'un collègue IA publié (#605)", () => {
     const b = await person();
     const bot = await isolatedBot(a);
     const { gateway } = computerFor();
-    const own = { botId: bot, key: { kind: "bot", botId: bot } };
-    const hisOwn = { botId: bot, key: { kind: "person", personId: b.id } };
+    const own: ComputerSeat = { botId: bot, key: { kind: "bot", botId: bot } };
+    const hisOwn: ComputerSeat = {
+      botId: bot,
+      key: { kind: "person", personId: b.id },
+    };
 
     // Privé et non publié : l'ordinateur à lui est celui de A.
     expect(await gateway.seatFor(bot, a.id)).toEqual(own);
@@ -275,7 +278,7 @@ describe("l'ordinateur « Isolé » d'un collègue IA publié (#605)", () => {
     const b = await person();
     const bot = await isolatedBot(a, "public");
     const { gateway } = computerFor();
-    const own = { botId: bot, key: { kind: "bot", botId: bot } };
+    const own: ComputerSeat = { botId: bot, key: { kind: "bot", botId: bot } };
 
     expect(await gateway.seatFor(bot, b.id)).toEqual(own);
     // Publier un collègue IA public (pour qu'un administrateur l'épingle) ne change pas son ordinateur.
