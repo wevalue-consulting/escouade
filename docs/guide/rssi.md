@@ -1869,7 +1869,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     (**Administration → Personnes → Retirer**) supprime les sessions de la personne et met ses
     tâches programmées en pause ; chaque passage d'une tâche programmée, et la reprise d'une
     décision qu'elle avait prise, relit en base son retrait et son rôle, et ne part pas pour une
-    personne retirée, même par l'annuaire (#645). La procédure de l'exploitant associe les deux
+    personne retirée, même par l'annuaire (#645). Les runs de ses objectifs et de leurs
+    déclencheurs, ses réveils, la reprise de ses réponses, ses tours de groupe, ses sous-agents et
+    ses consultations font de même (#663). Seuls les relais entre collègues IA hors d'une
+    conversation de groupe (`message_bot`) ne relisent pas encore le retrait : un relais déjà en
+    file part encore tant que la personne a un rôle. La procédure de l'exploitant associe les deux
     gestes ([guide de l'administrateur](administrateurs.md#réserver-linstance-à-des-adresses--signin_allowed_emails)) ;
   - elle ne vaut pas mieux que l'adresse que rend le fournisseur d'identité. C'est pourquoi le
     serveur refuse de démarrer avec la liste et un locataire Microsoft qui ne nomme aucun annuaire

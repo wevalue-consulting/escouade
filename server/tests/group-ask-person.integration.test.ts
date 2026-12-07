@@ -136,6 +136,8 @@ const conversations = createGroupConversations({
     createdChannels.push(channel.id);
     return channel;
   },
+  // Escouade (#663) : personne n'est écartée ici.
+  ecart: async () => null,
 });
 
 /** The production rule for a saved question's conversation, for a group Bot's thread. */

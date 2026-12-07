@@ -264,6 +264,8 @@ function banc(
           },
         }
       : {}),
+    // Escouade (#663) : personne n'est écartée ici.
+    ecart: async () => null,
   });
   return {
     subagents,

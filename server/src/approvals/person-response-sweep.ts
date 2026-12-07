@@ -13,6 +13,11 @@ import { inscrireLArret } from "../agents/tour-arrete";
 import type { AuditStore } from "../audit";
 import type { ChannelStore } from "../channels/routes";
 import type { DeliveryScope } from "../delivery/types";
+import {
+  type EcartDeLaPersonne,
+  REPONSE_NON_VERIFIEE,
+  reponseNonRepriseParce,
+} from "../people/ecart";
 import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { ResponsibilityStore } from "../responsibilities/types";
 import { failureReason, plainFailure } from "../tasks/state";
@@ -173,6 +178,11 @@ export function createPersonResponseTick(deps: {
   busyRetry?: BusyRetry;
   /** Escouade (#603) : où s'écrit la ligne d'un tour arrêté (`agent.turn_stopped`). */
   auditStore: AuditStore;
+  /**
+   * Escouade (#663) : la personne qui a répondu est-elle écartée, lu en base avant chaque reprise
+   * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
+   */
+  ecart: EcartDeLaPersonne;
 }): () => Promise<void> {
   const {
     approvalQueue,
@@ -369,12 +379,75 @@ export function createPersonResponseTick(deps: {
       }),
     );
     const parsed = responsePayloadSchema.safeParse(item.payload);
-    if (parsed.success)
-      await say(
-        parsed.data,
-        { id: `person-response:${item.key}:failed`, text: CUT_OFF_LINE },
-        true,
-      ).catch(logged("person-response-notice-error"));
+    if (!parsed.success) return;
+    /*
+     * Escouade (#663, revue de la PR 676) : RIEN N'EST DIT AU NOM D'UNE PERSONNE ÉCARTÉE. L'avis
+     * s'écrit dans la conversation de la question, en son nom ; dans un groupe, dans l'aperçu que
+     * tous les membres lisent. Retirée, ou sans rôle : la réponse est rendue comme pour tout le
+     * monde, avec sa raison sur la ligne de la file, et rien n'est dit, comme pour la reprise coupée
+     * d'une validation (`resume-sweep.ts`). Une vérification qui n'a pas pu lire n'est pas une
+     * réponse : l'avis part comme avant.
+     */
+    let ecartee: Awaited<ReturnType<EcartDeLaPersonne>> = null;
+    try {
+      ecartee = await deps.ecart(parsed.data.ownerUserId);
+    } catch (error) {
+      logged("person-response-owner-unchecked")(error);
+    }
+    if (ecartee) return;
+    await say(
+      parsed.data,
+      { id: `person-response:${item.key}:failed`, text: CUT_OFF_LINE },
+      true,
+    ).catch(logged("person-response-notice-error"));
+  };
+
+  /*
+   * Escouade (#663) : LA RÉPONSE D'UNE PERSONNE ÉCARTÉE N'EST PAS REPRISE. Elle a répondu, puis son
+   * accès a été retiré, ou elle n'a plus de rôle, avant que la boucle passe. Le tour repris agirait
+   * en son nom : il ne part pas. La réponse est finie, sans essai compté, avec sa raison sur la
+   * ligne de la file, et rien n'est dit : ni dans la conversation, ni hors de l'écran, où les canaux
+   * de remise la refusent. Lu avant `authoriseQuestion`, qui lit le rôle par `actorFor` et lève sans
+   * rôle : la réponse aurait été lue en échec, et la personne prévenue.
+   *
+   * Une panne n'est pas une réponse : la réponse est rendue sans essai compté, sans rien dire, et
+   * la boucle la reprend plus tard, où la vérification relit.
+   *
+   * Vrai quand la réponse a été prise en charge : rien d'autre n'est à faire.
+   */
+  const ecarteeSansReprise = async (item: WorkItem): Promise<boolean> => {
+    const parsed = responsePayloadSchema.safeParse(item.payload);
+    // Illisible, la réponse prend le chemin d'avant, qui la refuse (`carryOn`).
+    if (!parsed.success) return false;
+    let ecartee: Awaited<ReturnType<EcartDeLaPersonne>>;
+    try {
+      ecartee = await deps.ecart(parsed.data.ownerUserId);
+    } catch (error) {
+      logged("person-response-owner-unchecked")(error);
+      if (
+        !(await approvalQueue.release({
+          ...ours(item),
+          delayMs: 60_000,
+          reason: REPONSE_NON_VERIFIEE,
+          uncounted: true,
+        }))
+      )
+        throw new Error(
+          "The question response lease was lost before it could wait.",
+        );
+      return true;
+    }
+    if (!ecartee) return false;
+    if (
+      !(await approvalQueue.finish({
+        ...ours(item),
+        reason: reponseNonRepriseParce(ecartee),
+      }))
+    )
+      throw new Error(
+        "The question response lease was lost before completion.",
+      );
+    return true;
   };
 
   return async () => {
@@ -394,6 +467,8 @@ export function createPersonResponseTick(deps: {
         await cutOff(item);
         return;
       }
+      // Escouade (#663) : une personne écartée, aucun tour en son nom.
+      if (await ecarteeSansReprise(item)) return;
       let carried: Awaited<ReturnType<typeof carryOn>>;
       try {
         carried = await carryOn(item);

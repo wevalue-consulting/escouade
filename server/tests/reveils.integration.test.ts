@@ -57,6 +57,8 @@ const boucle = createWakeUpRunner({
     lances.push(routineId);
     return { replyText: "Le build est passé." };
   },
+  // Escouade (#663) : personne n'est écartée ici.
+  ecart: async () => null,
 });
 
 let rang = 0;

@@ -24,6 +24,11 @@ import { recordAuditEvent } from "../audit";
 import type { AgentChannel } from "../channels/routes";
 import type { Database } from "../db/client";
 import { workItems } from "../db/schema/work";
+import {
+  type EcartDeLaPersonne,
+  passageIllisible,
+  passageSauteParce,
+} from "../people/ecart";
 import { REFUSAL_MARKER } from "../plugins/tools";
 import type { WorkQueue } from "../work/queue";
 import { BotPausedError } from "./lifecycle";
@@ -441,8 +446,14 @@ export function createWakeUpRunner(options: {
     input: { id: string; text: string; kind: "reply" },
   ) => Promise<void>;
   leaseMs?: number;
+  /**
+   * Escouade (#663) : la personne est-elle écartée, lu en base avant chaque réveil
+   * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
+   */
+  ecart: EcartDeLaPersonne;
 }) {
-  const { queue, store, owner, actorFor, channels, runTurn, notify } = options;
+  const { queue, store, owner, actorFor, channels, runTurn, notify, ecart } =
+    options;
   const leaseMs = options.leaseMs ?? 15 * 60_000;
   return {
     async sweep(): Promise<{ ran: string[]; skipped: string[] }> {
@@ -471,6 +482,36 @@ export function createWakeUpRunner(options: {
         try {
           if (!payload?.ownerUserId || !payload.agentId) {
             await done("skipped", "not a follow-up");
+            report.skipped.push(item.key);
+            continue;
+          }
+          /*
+           * Escouade (#663) : UNE PERSONNE ÉCARTÉE N'A PLUS DE RÉVEIL. Son accès retiré, ou plus
+           * aucun rôle : le réveil est sauté, avec sa raison, sans tour. Avant `actorFor`, qui lève
+           * sans rôle : plus bas, la vérification ne verrait jamais une personne sans rôle, et le
+           * réveil finissait « en échec ».
+           *
+           * Une vérification qui n'a pas pu lire (une panne de la base) ne laisse rien partir non
+           * plus : sauté, avec sa raison, comme le passage d'une tâche programmée. Un réveil ne se
+           * prend qu'une fois (`maxAttempts: 1`) : rendu, il ne serait jamais repris.
+           */
+          let ecartee: Awaited<ReturnType<EcartDeLaPersonne>>;
+          try {
+            ecartee = await ecart(payload.ownerUserId);
+          } catch (error) {
+            console.error(
+              JSON.stringify({
+                type: "follow-up-owner-unchecked",
+                followUpId: item.key,
+                reason: error instanceof Error ? error.message : String(error),
+              }),
+            );
+            await done("skipped", passageIllisible("follow-up"));
+            report.skipped.push(item.key);
+            continue;
+          }
+          if (ecartee) {
+            await done("skipped", passageSauteParce(ecartee, "follow-up"));
             report.skipped.push(item.key);
             continue;
           }

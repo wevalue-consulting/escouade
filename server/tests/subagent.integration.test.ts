@@ -277,6 +277,8 @@ const subagents = createSubagents({
       (action) => action.runId === runId,
       { resume: false },
     ),
+  // Escouade (#663) : personne n'est écartée ici.
+  ecart: async () => null,
 });
 const resolver = createActorAgentResolver({
   loadAgents: async () => [...roster.values()],

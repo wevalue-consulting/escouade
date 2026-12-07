@@ -330,6 +330,8 @@ describe("#457 : une reprise de validation coupée, hors d'une conversation dire
         return channel;
       },
       progressEveryMs: 0,
+      // Escouade (#663) : personne n'est écartée ici.
+      ecart: async () => null,
     });
     const channel = await conversations.create(owner.id, {
       agentIds: [ada, grace],
@@ -398,6 +400,8 @@ describe("#457 : une reprise de validation coupée, hors d'une conversation dire
     const threadId = `${prefix}-objectif-fil-${randomUUID()}`;
     const responsibilities = createResponsibilityStore(database, {
       resolveTarget: async () => ({ threadId }),
+      // Escouade (#663) : personne n'est écartée ici.
+      ecart: async () => null,
     });
     const goal = await responsibilities.create(owner.id, {
       agentId: botId,
@@ -490,6 +494,8 @@ describe("#512 : une reprise coupée ne laisse rien en attente, et ne parle que 
   ) {
     const responsibilities = createResponsibilityStore(database, {
       resolveTarget: async () => ({ threadId: conversation.threadId }),
+      // Escouade (#663) : personne n'est écartée ici.
+      ecart: async () => null,
     });
     const goal = await responsibilities.create(owner.id, {
       agentId: conversation.botId,

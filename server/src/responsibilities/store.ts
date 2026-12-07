@@ -9,6 +9,12 @@ import {
   responsibilityTriggers,
 } from "../db/schema/responsibilities";
 import { workItems } from "../db/schema/work";
+import {
+  type Ecart,
+  type EcartDeLaPersonne,
+  passageIllisible,
+  passageSauteParce,
+} from "../people/ecart";
 import { RESPONSIBILITY_RUN_KIND } from "./engine";
 import {
   type GoalRepeats,
@@ -33,8 +39,37 @@ export type ResponsibilityTargetResolver = (
 
 export function createResponsibilityStore(
   database: Database,
-  options: { resolveTarget: ResponsibilityTargetResolver },
+  options: {
+    resolveTarget: ResponsibilityTargetResolver;
+    /**
+     * Escouade (#663) : la personne est-elle écartée, lu en base au début de chaque run d'un
+     * objectif (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
+     */
+    ecart: EcartDeLaPersonne;
+  },
 ): ResponsibilityStore {
+  /*
+   * Escouade (#663) : la vérification d'un run, qui ne lève jamais. Une panne de la base n'est pas
+   * une réponse : elle n'est lue ni « écartée » ni « pas écartée », mais `illisible`, et le run est
+   * sauté sans tour, comme le passage d'une tâche programmée (`routines/runner.ts`).
+   */
+  async function ecartDuProprietaire(
+    ownerUserId: string,
+    runId: string,
+  ): Promise<Ecart | "illisible" | null> {
+    try {
+      return await options.ecart(ownerUserId);
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          type: "goal-owner-unchecked",
+          runId,
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      );
+      return "illisible";
+    }
+  }
   async function owned(
     connection: Connection,
     ownerUserId: string,
@@ -362,8 +397,20 @@ export function createResponsibilityStore(
         .from(responsibilities)
         .where(eq(responsibilities.id, reference.responsibilityId));
       if (!targetGoal) return null;
-      const target =
+      /*
+       * Escouade (#663) : UNE PERSONNE ÉCARTÉE N'A PLUS DE RUN D'OBJECTIF. Son accès retiré par un
+       * administrateur ou par l'annuaire, ou plus aucun rôle : le run est sauté, avec sa raison,
+       * sans tour. Lu ici, avant `resolveTarget`, qui lit le rôle par `actorFor` et lève sans rôle :
+       * plus bas, la vérification ne verrait jamais une personne sans rôle. Cela vaut pour tout ce
+       * qui lance un run : Exécuter maintenant, une tâche programmée qui le porte, un déclencheur
+       * (webhook, Slack, GitHub, courriel), et la reprise d'un run qui attendait.
+       */
+      const ecartee =
         targetGoal.status === "active"
+          ? await ecartDuProprietaire(targetGoal.ownerUserId, runId)
+          : null;
+      const target =
+        targetGoal.status === "active" && !ecartee
           ? await options.resolveTarget(
               targetGoal.ownerUserId,
               targetGoal.agentId,
@@ -371,7 +418,7 @@ export function createResponsibilityStore(
             )
           : null;
       const repeats =
-        targetGoal.status === "active"
+        targetGoal.status === "active" && !ecartee
           ? await repeatsOf(database, targetGoal)
           : null;
       return database.transaction(async (transaction) => {
@@ -407,6 +454,7 @@ export function createResponsibilityStore(
         if (run.status !== "queued") return null;
         if (
           goal.status !== "active" ||
+          ecartee ||
           !target ||
           target.threadId !== goal.threadId
         ) {
@@ -417,7 +465,11 @@ export function createResponsibilityStore(
               error:
                 goal.status !== "active"
                   ? `The goal is ${goal.status}.`
-                  : "Bot or conversation access changed.",
+                  : ecartee === "illisible"
+                    ? passageIllisible("goal")
+                    : ecartee
+                      ? passageSauteParce(ecartee, "goal")
+                      : "Bot or conversation access changed.",
               finishedAt: new Date(),
             })
             .where(eq(responsibilityRuns.id, runId));

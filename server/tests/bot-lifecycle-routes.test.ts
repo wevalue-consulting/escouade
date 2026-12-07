@@ -270,6 +270,8 @@ describe("follow-up runner", () => {
         return runTurn();
       },
       notify: async (_scope, input) => void notified.push(input.text),
+      // Escouade (#663) : personne n'est écartée ici.
+      ecart: async () => null,
     });
     return { wake, settled, said, notified, instructions };
   }

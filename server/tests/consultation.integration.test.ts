@@ -357,6 +357,8 @@ const subagents = createSubagents({
     }),
     limites,
   },
+  // Escouade (#663) : personne n'est écartée ici.
+  ecart: async () => null,
 });
 const consultationScope = createConsultationScope({ catalogue: plugins });
 const resolver = createActorAgentResolver({

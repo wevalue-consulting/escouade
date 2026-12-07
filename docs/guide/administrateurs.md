@@ -1307,7 +1307,11 @@ son accès (la session en cours se termine) et **Rétablir** le lui rend, **Arr�
 arrête ses ordinateurs en gardant leurs disques. Une adresse de `INITIAL_ADMIN_EMAILS` reste
 administratrice : l'écran ne la change pas. Chaque changement est inscrit au registre.
 
-**Ce que le retrait de l'accès arrête** (#645) :
+**Ce que le retrait de l'accès arrête** (#645, #663). Avant chaque tour que le serveur lance sans
+écran en son nom, il relit en base si la personne est retirée, ou si elle n'a plus de rôle. Cela
+vaut aussi quand l'annuaire retire l'accès par SCIM, et pour ce qui était prévu avant le retrait et
+n'avait pas encore commencé. Si la lecture échoue (une panne de la base), rien ne part non plus.
+Un tour déjà en cours au moment du retrait n'est pas interrompu : il va au bout. Le retrait arrête :
 
 - **ses sessions** : elles sont fermées, et sa connexion suivante est refusée ;
 - **ses tâches programmées** : elles sont mises en pause, comme si elle l'avait fait elle-même, et
@@ -1323,7 +1327,30 @@ administratrice : l'écran ne la change pas. Chaque changement est inscrit au re
 - **la reprise d'une décision qu'elle avait prise** : une demande de validation décidée avant le
   retrait, et pas encore reprise, n'est pas reprise. Ni l'action validée ni la suite de la
   conversation ne partent. La demande est close avec sa raison, et le passage de la tâche qui
-  l'attendait est sauté.
+  l'attendait est sauté. Une reprise coupée par un redémarrage (« Une reprise coupée », plus bas)
+  n'est jamais refaite, pour personne. Pour une personne écartée, le passage de la tâche qui
+  l'attendait est sauté lui aussi, au lieu de finir en échec : il ne compte pas dans les dix échecs,
+  et rien ne lui est dit ;
+- **chaque run de ses objectifs** : Exécuter maintenant, un déclencheur (webhook, Slack, GitHub,
+  courriel) ou la suite d'un run qui attendait. Le run est sauté, sans tour du modèle, avec sa
+  raison (« Its owner's access was removed, so the goal did not run. »). Ses objectifs ne sont pas
+  mis en pause : un déclencheur crée encore son run, qui est sauté ;
+- **ses réveils**, les suivis qu'un collègue IA a programmés pour revenir plus tard vers elle : le
+  réveil est sauté, sans tour, avec sa raison dans la liste des suivis (« Its owner's access was
+  removed, so the follow-up did not run. ») ;
+- **la reprise de ses réponses** : une réponse à la question d'un collègue IA, donnée avant le
+  retrait et pas encore reprise, ne l'est pas. Aucun tour ne part, et rien n'est dit, ni dans la
+  conversation, ni par Slack ou par téléphone. La raison reste sur la ligne de la file, pour
+  l'exploitant. Le run d'un objectif qui attendait cette réponse reste « en attente », comme pour
+  une question restée sans réponse. Une reprise de réponse coupée par un redémarrage n'est jamais
+  refaite, pour personne ; pour une personne écartée, l'avis de la coupure n'est pas écrit non
+  plus, ni dans sa conversation, ni dans l'aperçu d'un groupe ;
+- **ses tours de groupe** : son message déjà envoyé dans une conversation de groupe, ou la parole
+  qu'un collègue IA y passe à un autre en son nom. Aucun collègue IA ne répond, et rien n'est écrit
+  dans la conversation, que les autres membres lisent. La raison reste sur la ligne de la file. Les
+  messages des autres membres reçoivent leurs réponses ;
+- **ses sous-agents et ses consultations** : un tour en cours au moment du retrait ne lance plus de
+  sous-agent ni de consultation d'un collègue. Le collègue IA reçoit un refus à la place.
 
 **Rétablir** rend l'accès, mais ne remet pas les tâches programmées en marche : rien ne distingue
 celles que le retrait a arrêtées de celles que la personne avait déjà mises en pause, hors de la
@@ -1341,15 +1368,19 @@ was removed, so it did not carry on after it. ») : une fois l'accès rendu, ne 
 mises en pause, sa page ne les montre pas « En pause », et la ligne du registre de son retrait ne
 porte pas de `routinesPaused`. Chaque passage de ses tâches programmées est quand même sauté, sans
 tour du modèle et sans compter dans les dix échecs, et une décision qu'elle avait prise n'est pas
-reprise : ses tâches programmées n'agissent plus en son nom. **Retirer** ne se refait pas sur une
-ligne déjà retirée, et ne les met donc pas en pause. Ne passez pas par **Rétablir** pour y arriver :
-tant que l'accès est rendu, ses tâches programmées tournent de nouveau en son nom, et ses décisions
-sont reprises, même si son adresse est retirée de `SIGNIN_ALLOWED_EMAILS`.
+reprise : ses tâches programmées n'agissent plus en son nom, pas plus que ce que la liste ci-dessus
+arrête. **Retirer** ne se refait pas sur une ligne déjà retirée, et ne les met donc pas en pause. Ne
+passez pas par **Rétablir** pour y arriver : tant que l'accès est rendu, tout ce qui tourne en son
+nom repart, et ses décisions sont reprises, même si son adresse est retirée de
+`SIGNIN_ALLOWED_EMAILS`.
 
-Le retrait ne couvre pour l'instant que les tâches programmées et la reprise de ses décisions. Pour
-toute personne retirée, avant ou après cette version, ses objectifs et leurs déclencheurs, ses
-réveils, les réponses à ses questions et ses tours de groupe ne relisent pas encore le retrait :
-c'est l'issue #663.
+La même vérification couvre, pour toute personne retirée, avant ou après cette version : ses tâches
+programmées, la reprise de ses décisions, ses objectifs et leurs déclencheurs, ses réveils, la
+reprise de ses réponses, ses tours de groupe, ses sous-agents et ses consultations. Les tâches nées
+d'un point de suivi, les points de suivi eux-mêmes et les messages reçus par Slack, SMS ou
+téléphone la lisaient déjà, par les canaux de remise. Elle ne couvre pas encore les relais entre
+collègues IA hors d'une conversation de groupe (`message_bot`) : un relais déjà en file au moment
+du retrait part encore, tant que la personne a un rôle.
 
 ### Déclarer les services
 
@@ -1628,6 +1659,15 @@ coupée, et la personne l'apprend.
 Avant, une reprise coupée était refaite à l'essai suivant, même après que le tour avait pu agir ;
 coupée à son cinquième essai, puis de nouveau au sixième, ou laissée prise par une erreur, elle
 restait prise pour toujours, sans que personne soit prévenu.
+
+**Une reprise refusée par le déploiement** (#663). Avant l'action validée, la reprise vérifie que
+le déploiement laisse encore ce collègue IA tourner pour cette personne : capacité « Use Bots », et
+modèle dans la liste autorisée. Sinon, rien n'est fait : le refus est enregistré sur la demande,
+qui est close, et la conversation ne reprend pas. Une tâche programmée ou un objectif dont le run
+attendait la validation finit en échec, avec ce refus pour raison, comme un tour que la même
+vérification refuse au départ. La ligne d'un groupe qui l'attendait dit **I could not carry on
+after the decision on my request.** Avant, ce run et cette ligne restaient « en attente » pour
+toujours.
 
 Une reprise finie, ou arrêtée après ses cinq essais, quitte la file sept jours plus tard (journal
 `approval-resumes-purged`). Ce qu'elle a fait, décidé ou clos reste au registre. Une reprise encore

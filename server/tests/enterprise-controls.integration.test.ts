@@ -66,6 +66,8 @@ import {
   modelUsage,
   networkPolicies,
   revokedAccess,
+  routineRuns,
+  routines,
   scimGroups,
   sessions,
   ssoProviders,
@@ -1878,6 +1880,197 @@ describe("headless turns obey the same switches", () => {
         .delete(approvalRequests)
         .where(eq(approvalRequests.id, approvalId));
     }
+  });
+
+  /*
+   * Escouade (#663) : le même refus, quand une tâche programmée attendait la validation, et un groupe
+   * aussi. La reprise enregistre le refus sur la demande et la clôt, sans action ni suite : le
+   * passage de la routine restait `waiting` pour toujours, et la ligne du groupe aussi. Le passage
+   * finit en échec, avec le refus pour raison, comme un tour que la même vérification refuse à son
+   * admission ; la ligne du groupe prend la phrase neutre.
+   */
+  async function refusDUneRoutineEnAttente(options: {
+    /**
+     * Un autre réplica enregistre son résultat juste avant celui-ci : le refus n'est pas le sien.
+     * `clot` : il a aussi clos la demande.
+     */
+    autreReplica?: "enregistre" | "clot";
+  }) {
+    const cas = options.autreReplica ?? "seul";
+    const approvalId = `ent-approval-routine-${cas}-${suite}`;
+    const runId = `r-approval-routine-${suite}`;
+    const threadId = `thread-approval-routine-${suite}`;
+    const toolCallId = `call-approval-routine-${suite}`;
+    const routineId = `ent-routine-${cas}-${suite}`;
+    const routineRunId = `${routineId}-run`;
+    await database.insert(routines).values({
+      id: routineId,
+      ownerUserId: member.id,
+      agentId: bot,
+      channelId: `ent-channel-${suite}`,
+      instruction: "Envoyer le point du matin.",
+      cron: "0 8 * * *",
+      nextRunAt: new Date(Date.now() + 86_400_000),
+    });
+    await database.insert(routineRuns).values({
+      id: routineRunId,
+      routineId,
+      status: "waiting",
+      waiting: { kind: "approval", approvalId },
+      finishedAt: new Date(),
+    });
+    await database.insert(approvalRequests).values({
+      id: approvalId,
+      ownerUserId: member.id,
+      runId,
+      toolCallId,
+      actionDigest: "d",
+      status: "approved",
+      decision: "allow_once",
+      action: {
+        actorId: member.id,
+        botId: bot,
+        toolRef: "mail/send",
+        effect: "send",
+        scope: "once",
+        args: {},
+        runId,
+        threadId,
+        toolCallId,
+        actionDigest: "d",
+        continuation: {
+          runId,
+          threadId,
+          toolCallId,
+          toolName: "mail_send",
+          args: {},
+          messages: [],
+          state: {},
+          context: [],
+          forwardedProps: {},
+          initiator: { kind: "routine", id: routineId },
+        },
+      },
+    });
+    const finished: string[] = [];
+    const closed: { approvalId: string; text: string }[] = [];
+    const approvalQueue = {
+      claim: async () =>
+        finished.length === 0
+          ? [
+              {
+                kind: "approval.resume",
+                key: approvalId,
+                payload: { ownerUserId: member.id, approvalId },
+                attempts: 1,
+              },
+            ]
+          : [],
+      finish: async ({ key }: { key: string }) => {
+        finished.push(key);
+        return true;
+      },
+      release: async () => undefined,
+    } as unknown as WorkQueue;
+    const store = createApprovalStore(database);
+    const tick = createApprovalResumeTick({
+      approvalQueue,
+      approvalOwner: `ent-approval-routine-owner-${suite}`,
+      approvalService: createApprovalService(
+        options.autreReplica
+          ? {
+              ...store,
+              saveResult: async (owner, id) => {
+                await store.saveResult(owner, id, { content: "Envoyé." });
+                if (options.autreReplica === "clot")
+                  await store.finish(owner, id);
+                return false;
+              },
+            }
+          : store,
+      ),
+      executeApprovedAction: async () => {
+        throw new Error("A refused approval is never carried out.");
+      },
+      database,
+      auditStore,
+      responsibilityStore: {} as ResponsibilityStore,
+      groupConversations: {
+        continueWaiting: (_approvalId, run) => run(),
+        closeWaiting: async (id, text) => {
+          closed.push({ approvalId: id, text });
+          return true;
+        },
+      },
+      approvalContinuationRunner: async () => {
+        throw new Error("A refused approval is never carried on.");
+      },
+      channelStore: {} as ChannelStore,
+      actorFor: async () => {
+        throw new Error("A refused approval tells no channel.");
+      },
+      sourceForCoordinationRun: async () => null,
+      notify: async () => undefined,
+      // Escouade (#645) : personne n'est écartée ici.
+      ecart: async () => null,
+    });
+    await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+      value: { enabled: true, models: ["anthropic/claude-test"] },
+    });
+    try {
+      await tick();
+      expect(finished).toEqual([approvalId]);
+      const [passage] = await database
+        .select()
+        .from(routineRuns)
+        .where(eq(routineRuns.id, routineRunId));
+      return { passage, closed, approvalId };
+    } finally {
+      await put(asAdmin, "/api/admin/enterprise/settings/modelAllowlist", {
+        value: { enabled: false, models: [] },
+      });
+      await database
+        .delete(approvalRequests)
+        .where(eq(approvalRequests.id, approvalId));
+      await database.delete(routines).where(eq(routines.id, routineId));
+    }
+  }
+
+  test("the resume loop's refusal closes the routine run and the group line that waited on the approval", async () => {
+    const { passage, closed, approvalId } = await refusDUneRoutineEnAttente({});
+    expect(passage).toMatchObject({ status: "failed", waiting: null });
+    expect(passage?.error).toMatch(/isn't an allowed model/);
+    expect(closed).toEqual([
+      {
+        approvalId,
+        text: "I could not carry on after the decision on my request.",
+      },
+    ]);
+  });
+
+  /*
+   * Escouade (#663) : la reprise ne clôt la demande que si elle a pu enregistrer son refus. Un autre
+   * réplica a enregistré autre chose avant elle : c'est lui qui poursuit, et rien n'est clos ici.
+   */
+  test("a refusal another replica beat to the request closes nothing that waited on it", async () => {
+    const { passage, closed } = await refusDUneRoutineEnAttente({
+      autreReplica: "enregistre",
+    });
+    expect(passage).toMatchObject({ status: "waiting" });
+    expect(closed).toEqual([]);
+  });
+
+  /*
+   * Escouade (#663, revue de la PR 676) : l'autre réplica a aussi clos la demande. Elle est
+   * `completed`, mais son résultat n'est pas le refus : rien n'est clos ici non plus. La garde
+   * compare le résultat au refus, pas seulement l'état.
+   */
+  test("a request another replica completed with its own result closes nothing that waited on it", async () => {
+    const { passage, closed } = await refusDUneRoutineEnAttente({
+      autreReplica: "clot",
+    });
+    expect(passage).toMatchObject({ status: "waiting" });
+    expect(closed).toEqual([]);
   });
 
   /*

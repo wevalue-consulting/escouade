@@ -52,21 +52,86 @@ export function createEcartDeLaPersonne(deps: {
 }
 
 /**
+ * Escouade (#663) : ce qui tourne au nom de la personne, sans écran, et dont un passage peut être
+ * sauté : une tâche programmée (#645), le run d'un objectif, un réveil.
+ */
+export type Passage = "routine" | "goal" | "follow-up";
+
+const NOM_DU_PASSAGE: Record<Passage, string> = {
+  routine: "the routine",
+  goal: "the goal",
+  "follow-up": "the follow-up",
+};
+
+/**
  * Escouade (#645) : la raison d'un passage sauté, sur la ligne du passage (`routine_runs.error`),
  * que la page des tâches programmées montre. Le style de `BOT_PAUSED_REASON`.
+ *
+ * Escouade (#663) : la même phrase pour le run d'un objectif (`responsibility_runs.error`) et pour
+ * un réveil (son issue), chacun nommé.
  */
-export function passageSauteParce(ecart: Ecart): string {
+export function passageSauteParce(ecart: Ecart, passage: Passage): string {
+  const quoi = NOM_DU_PASSAGE[passage];
   return ecart === "person_removed"
-    ? "Its owner's access was removed, so the routine did not run."
-    : "Its owner has no role on this deployment any more, so the routine did not run.";
+    ? `Its owner's access was removed, so ${quoi} did not run.`
+    : `Its owner has no role on this deployment any more, so ${quoi} did not run.`;
 }
 
 /**
  * Escouade (#645) : la raison d'un passage que la vérification n'a pas pu lire (une panne de la
  * base). Sauté, sans tour : le passage suivant relit.
  */
-export const ECART_ILLISIBLE =
-  "Its owner's access could not be checked, so the routine did not run.";
+export function passageIllisible(passage: Passage): string {
+  return `Its owner's access could not be checked, so ${NOM_DU_PASSAGE[passage]} did not run.`;
+}
+
+/** Escouade (#645) : {@link passageIllisible} d'une tâche programmée. */
+export const ECART_ILLISIBLE = passageIllisible("routine");
+
+/**
+ * Escouade (#663) : la raison d'une réponse à une question que la boucle des réponses ne reprend
+ * pas, gardée sur sa ligne de file (`last_error`) pour l'exploitant. La personne ne la lit pas :
+ * elle n'a plus accès.
+ */
+export function reponseNonRepriseParce(ecart: Ecart): string {
+  return ecart === "person_removed"
+    ? "The access of the person who answered was removed, so the answer was not picked up."
+    : "The person who answered has no role on this deployment any more, so the answer was not picked up.";
+}
+
+/**
+ * Escouade (#663) : la raison d'une réponse que la vérification n'a pas pu lire. Rendue sans essai
+ * compté : la boucle la reprend plus tard, et relit.
+ */
+export const REPONSE_NON_VERIFIEE =
+  "The access of the person who answered could not be checked, so the answer was not picked up yet.";
+
+/**
+ * Escouade (#663) : la raison d'un tour de groupe qu'aucun collègue IA ne prend, gardée sur sa
+ * ligne de file (`last_error`) pour l'exploitant. Rien n'est écrit dans la conversation : tous ses
+ * membres la lisent, et n'ont pas à apprendre que l'accès d'une personne a été retiré.
+ */
+export function tourDeGroupeSauteParce(ecart: Ecart): string {
+  return ecart === "person_removed"
+    ? "The access of the person this turn runs for was removed, so no Bot answered."
+    : "The person this turn runs for has no role on this deployment any more, so no Bot answered.";
+}
+
+/**
+ * Escouade (#663) : ce que lit le modèle quand un sous-agent, ou une consultation, n'est pas lancé
+ * parce que la personne est écartée, ou que la vérification n'a pas pu lire. Après le marqueur de
+ * refus, comme les autres refus de l'outil (`agents/subagent.ts`).
+ */
+export function sousAgentRefuseParce(ecart: Ecart | "illisible"): string {
+  switch (ecart) {
+    case "person_removed":
+      return "No subagent was started: the access of the person you work for was removed. Stop here.";
+    case "no_role":
+      return "No subagent was started: the person you work for has no role on this deployment any more. Stop here.";
+    case "illisible":
+      return "No subagent was started: the access of the person you work for could not be checked. Stop here.";
+  }
+}
 
 /**
  * Escouade (#645, revue de la PR 662) : ce qu'est devenue l'action validée quand la suite s'arrête,
