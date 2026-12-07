@@ -5,6 +5,7 @@ import {
   COMPUTER_MAYBE_IN_FLIGHT,
   DECLINED_BY_PERSON,
   MAYBE_RUN,
+  MAYBE_STILL_RUNNING,
   NOT_RUN_WHILE_WAITING,
 } from "@openbot/shared/approval-outcomes";
 import {
@@ -712,6 +713,38 @@ describe("persistedInputMessages is the subtraction", () => {
     expect(
       request?.persistedInputMessages?.map((message) => message.id),
     ).toEqual([maybeRunAnswerId("call_run"), String(seeded.at(-1)?.id)]);
+  });
+
+  /*
+   * Escouade (#516) : un relais laissé sans réponse par le tour d'avant, arrêté par son délai. Le
+   * relais part même si le tour s'arrête pendant l'appel, et l'autre collègue IA répond plus tard :
+   * le collègue IA lit la consigne de ne pas le refaire dans ce tour, pas « vérifie avant ».
+   */
+  test("un relais laissé sans réponse porte la consigne de ne pas le refaire dans ce tour (#516)", async () => {
+    const { run, calls } = harness({
+      history: [
+        ...THREE_ROWS,
+        {
+          id: "m4",
+          role: "assistant",
+          toolCalls: [{ id: "call_relais", name: "message_bot", args: "{}" }],
+        },
+      ],
+    });
+
+    await run();
+
+    const [request] = calls.runs;
+    const seeded = request?.input.messages ?? [];
+    expect(seeded.map((message) => message.id).slice(3, 5)).toEqual([
+      "m4",
+      maybeRunAnswerId("call_relais"),
+    ]);
+    expect(seeded[4]).toMatchObject({
+      role: "tool",
+      toolCallId: "call_relais",
+      content: MAYBE_STILL_RUNNING,
+    });
   });
 
   test("an empty history persists everything", async () => {

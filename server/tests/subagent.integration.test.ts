@@ -834,7 +834,17 @@ describe("a Bot gives part of its work to a subagent", () => {
     const sub = [...threads.keys()].find((id) => id !== parentThread);
     parent?.abortRun();
     await turn;
+    /*
+     * Escouade (#516) : le tour du collègue IA a fini de s'arrêter, et l'appel que le sous-agent avait
+     * envoyé est encore en cours chez l'application : il va à son terme après le tour. C'est la mesure
+     * qui met `run_subagent` parmi les travaux qui peuvent continuer après l'arrêt du tour
+     * (`MAY_STILL_RUN`, `shared/unanswered-calls.ts`). Une écriture, une action d'ordinateur ou un
+     * relais en cours dans le sous-agent continuent de même.
+     */
+    expect(searching.now).toBe(1);
     slow.release();
+    await waitFor(() => searching.now === 0);
+    expect(searching.now).toBe(0);
     await Bun.sleep(100);
 
     expect(sub).toBeDefined();

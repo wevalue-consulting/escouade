@@ -213,6 +213,31 @@ test("Escouade (#454) : une action d'ordinateur relue par un tour sans navigateu
   );
 });
 
+/*
+ * Escouade (#516) : la même consigne pour un relais ou un sous-agent relu par un tour sans
+ * navigateur, dont le travail peut continuer après l'arrêt du tour. Une phrase à elle : « this
+ * computer action » serait faux d'un relais. La personne lit une consigne, pas une promesse.
+ */
+test("Escouade (#516) : un relais ou un sous-agent relu par un tour sans navigateur porte la consigne de ne pas le refaire", () => {
+  const { MAYBE_STILL_RUNNING, COMPUTER_MAYBE_IN_FLIGHT } = outcomes;
+  expect(MAYBE_STILL_RUNNING).toStartWith("Maybe run: ");
+  expect(outcomes.isMaybeRun(MAYBE_STILL_RUNNING)).toBe(true);
+  expect(MAYBE_STILL_RUNNING).toContain("may still be in progress");
+  expect(MAYBE_STILL_RUNNING).toContain("a handoff or a subagent");
+  expect(MAYBE_STILL_RUNNING).not.toContain("computer");
+  expect(MAYBE_STILL_RUNNING).toEndWith(
+    "Do not run it again in this turn; say in your answer that you do not know whether it happened.",
+  );
+  expect(MAYBE_STILL_RUNNING).not.toContain("before running it again");
+  expect(MAYBE_STILL_RUNNING).not.toBe(COMPUTER_MAYBE_IN_FLIGHT);
+  expect(outcomeForPerson(MAYBE_STILL_RUNNING, "fr")).toBe(
+    "Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu, et un relais ou un sous-agent peut continuer après l'arrêt du tour : le collègue IA a pour consigne de ne pas le refaire.",
+  );
+  expect(outcomeForPerson(MAYBE_STILL_RUNNING)).toBe(
+    "Maybe done, or still in progress. No result came back, and a handoff or a subagent can go on after the turn stopped: the Bot is told not to run it again.",
+  );
+});
+
 test("Escouade (#454) : un appel resté sans réponse se lit en français, raison comprise", () => {
   expect(outcomeForPerson(outcomes.UNANSWERED, "fr")).toBe(
     "Non exécuté : aucun résultat n'est revenu pour cet appel avant que la conversation ne continue.",

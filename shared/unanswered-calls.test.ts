@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import {
   COMPUTER_LOOKS,
   computerActionMayHaveRun,
+  MAY_STILL_RUN,
   mayHaveWritten,
   WRITES_OUTSIDE_APPS,
 } from "./unanswered-calls";
@@ -148,5 +149,38 @@ describe("Escouade (#454) : une action d'ordinateur sans réponse", () => {
   test("un outil qui n'est pas de l'ordinateur n'en relève pas", () => {
     expect(computerActionMayHaveRun("mcp__agenda__create_event")).toBe(false);
     expect(computerActionMayHaveRun("Bash")).toBe(false);
+  });
+});
+
+/**
+ * Escouade (#516) : les outils dont le travail peut continuer après l'arrêt du tour, écrits en toutes
+ * lettres. Chacun y est par une mesure : le relais part même si le tour s'arrête pendant l'appel
+ * (`server/tests/agent-handoff-tool.test.ts`), et l'appel qu'un sous-agent avait en cours va à son
+ * terme après le tour (`server/tests/subagent.integration.test.ts`). `host_run_command` n'y est pas :
+ * le courtier des dossiers du poste n'est pas branché (`server/tests/non-retenu.test.ts`).
+ */
+describe("Escouade (#516) : un travail qui peut continuer après l'arrêt du tour", () => {
+  const STILL_RUNNING = ["message_bot", "run_subagent"];
+
+  test("le relais et le sous-agent, et eux seuls", () => {
+    for (const name of STILL_RUNNING)
+      expect([name, MAY_STILL_RUN.has(name)]).toEqual([name, true]);
+    expect([...MAY_STILL_RUN].sort()).toEqual([...STILL_RUNNING].sort());
+  });
+
+  test("ce sont des écritures : sans réponse, ils sont gardés", () => {
+    for (const name of STILL_RUNNING)
+      expect([name, mayHaveWritten(name)]).toEqual([name, true]);
+  });
+
+  test("une commande du poste, une écriture d'application ou une action d'ordinateur n'en sont pas", () => {
+    for (const name of [
+      "host_run_command",
+      "host_write_file",
+      "mcp__agenda__create_event",
+      "computer_run_command",
+      "Bash",
+    ])
+      expect([name, MAY_STILL_RUN.has(name)]).toEqual([name, false]);
   });
 });

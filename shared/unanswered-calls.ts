@@ -24,6 +24,10 @@
  *   (`server/src/computer/headless-tools.ts`), et un tour arrêté par son délai ou par un Stop se
  *   démonte sans en rendre la réponse, alors que l'ordinateur a pu l'avoir reçue.
  *
+ * Dans un tour sans navigateur, une action d'ordinateur, un relais ou un sous-agent dont le travail
+ * peut continuer après l'arrêt du tour (`MAY_STILL_RUN`, #516) reçoivent une phrase à eux : la
+ * consigne de ne pas les refaire dans ce tour, au lieu de « vérifie avant de refaire ».
+ *
  * Tout autre appel garde « non exécuté » : une lecture refaite ne fait rien deux fois. Dans la
  * conversation ouverte dans le navigateur, une étape qu'il exécute lui-même (ordinateur, carte,
  * composant) et qu'il n'a jamais faite parce que le flux a cassé n'a pas eu lieu ; un Stop pendant
@@ -130,3 +134,25 @@ export const COMPUTER_LOOKS: ReadonlySet<string> = new Set([
 export function computerActionMayHaveRun(name: string): boolean {
   return name.startsWith(COMPUTER_TOOL_PREFIX) && !COMPUTER_LOOKS.has(name);
 }
+
+/**
+ * Escouade (#516) : les outils hors application dont le travail peut continuer après l'arrêt du tour
+ * qui les a appelés, mesuré outil par outil. Dans un tour sans navigateur, restés sans réponse, ils
+ * reçoivent la consigne de ne pas être refaits dans ce tour (`MAYBE_STILL_RUNNING`), comme une action
+ * d'ordinateur, et non « vérifie avant de refaire » : vérifier ne voit pas encore leur effet.
+ * - `message_bot`, le relais : l'outil n'écoute pas l'arrêt du tour. Coupé pendant l'appel, il part
+ *   quand même, après le tour (`server/tests/agent-handoff-tool.test.ts`), et l'autre collègue IA
+ *   répond plus tard, dans un message à part.
+ * - `run_subagent`, le sous-agent et la consultation : leur tour s'arrête avec celui qui les a
+ *   demandés, mais l'appel qu'il avait en cours va à son terme après lui
+ *   (`server/tests/subagent.integration.test.ts`) : une écriture chez une application, une action
+ *   d'ordinateur, un relais.
+ *
+ * `host_run_command` n'y est pas : le courtier des dossiers du poste n'est pas branché dans Escouade
+ * (`server/tests/non-retenu.test.ts`), et aucune commande du poste ne part de son serveur. Un outil
+ * ajouté ici l'est avec la mesure qui le montre.
+ */
+export const MAY_STILL_RUN: ReadonlySet<string> = new Set([
+  "message_bot",
+  "run_subagent",
+]);

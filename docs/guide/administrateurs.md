@@ -1471,10 +1471,12 @@ conversation. Au message suivant, le navigateur donne une réponse à chaque app
 c'est elle que lit le collègue IA (#423) :
 
 - **une écriture**, ou un outil que rien ne dit en lecture seule : « peut-être exécuté »
-  (`Maybe run`). Aucun résultat n'est revenu, mais l'action a pu avoir lieu : le collègue IA vérifie
-  avant de la refaire, ou dit qu'il ne sait pas si elle a été faite. Avant, il lisait « non
-  exécuté » (`Not run`, « relance-le si tu en as encore besoin ») et pouvait refaire une invitation,
-  un brouillon ou un dépôt qui avait eu lieu : deux invitations chez le fournisseur ;
+  (`Maybe run`). Aucun résultat n'est revenu, mais l'action a pu avoir lieu : le collègue IA a pour
+  consigne de vérifier avant de la refaire, ou de dire qu'il ne sait pas si elle a été faite. C'est
+  une consigne qu'il lit, pas un contrôle (#516, voir « Un contrôle par le code ? » plus bas).
+  Avant, il lisait « non exécuté » (`Not run`, « relance-le si tu en as encore besoin ») et pouvait
+  refaire une invitation, un brouillon ou un dépôt qui avait eu lieu : deux invitations chez le
+  fournisseur ;
 - **une lecture** : « non exécuté ». La refaire ne fait rien deux fois.
 
 Une lecture est un outil que la liste des outils du collègue IA marque comme tel, par la règle qui
@@ -1493,9 +1495,9 @@ parti.
 | Outil | Où il tourne | Sans réponse, le collègue IA lit |
 |---|---|---|
 | `Bash`, `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `Task`, `Agent`, `TaskCreate` | le harnais de code (Claude Code) | « peut-être exécuté » : une commande lancée, un fichier écrit, un sous-agent |
-| `host_write_file`, `host_run_command` | les dossiers partagés du poste | « peut-être exécuté » |
-| `message_bot` (le relais) | le serveur | « peut-être exécuté » : le travail a pu être remis |
-| `run_subagent` (sous-agent et consultation) | le serveur | « peut-être exécuté » : un sous-agent peut écrire, et le nom ne distingue pas une consultation |
+| `host_write_file`, `host_run_command` | les dossiers partagés du poste, dont le courtier n'est pas branché dans Escouade (#516) | « peut-être exécuté » |
+| `message_bot` (le relais) | le serveur | « peut-être exécuté » : le travail a pu être remis ; dans un tour sans navigateur, « peut-être exécuté, ou encore en cours », avec pour consigne de ne pas le refaire dans ce tour (#516, voir plus bas) |
+| `run_subagent` (sous-agent et consultation) | le serveur | « peut-être exécuté » : un sous-agent peut écrire, et le nom ne distingue pas une consultation ; dans un tour sans navigateur, comme le relais (#516) |
 | `ask_person` | le serveur | « peut-être exécuté » : la question a pu être posée |
 | `remember_personal_fact`, `save_observed_memory`, `forget_personal_memory`, `schedule_follow_up`, `cancel_follow_up` | le serveur | « peut-être exécuté » |
 | `create_goal`, `update_goal`, `report_goal_progress`, `run_goal`, `pause_goal`, `resume_goal`, `complete_goal` | le serveur (objectifs) | « peut-être exécuté » : un objectif terminé ne reprend jamais |
@@ -1508,10 +1510,10 @@ L'outil propre d'un collègue IA externe, que le produit ne connaît pas, garde 
 
 **Une action d'ordinateur arrêtée en route (#454).** Une action partie vers l'ordinateur quand
 l'agent appuie sur **Stop** (un clic, une saisie, une commande, un fichier écrit, une page ouverte)
-a pu avoir lieu : le collègue IA lit qu'elle a peut-être été faite et vérifie avant de la refaire.
-Avant, il lisait « Stopped. », comme si rien n'avait eu lieu. Une action demandée après le Stop ne
-part pas, et un regard (une capture ou une lecture de la page, la liste ou la lecture d'un fichier)
-arrêté en route n'a rien changé : ils restent « arrêtés ».
+a pu avoir lieu : le collègue IA lit qu'elle a peut-être été faite, avec pour consigne de vérifier
+avant de la refaire. Avant, il lisait « Stopped. », comme si rien n'avait eu lieu. Une action
+demandée après le Stop ne part pas, et un regard (une capture ou une lecture de la page, la liste ou
+la lecture d'un fichier) arrêté en route n'a rien changé : ils restent « arrêtés ».
 
 **Les tours sans navigateur (#454).** Une routine, une tâche ou une consultation relit la
 conversation enregistrée. Un appel que le tour d'avant a laissé sans réponse (arrêté par le Stop ou
@@ -1533,11 +1535,29 @@ pas un contrôle : rien n'empêche techniquement un nouvel appel identique. La p
 fois dans la conversation, et les tours sans navigateur suivants la relisent de même. Une limite :
 si l'agent rouvre la conversation dans le navigateur et écrit avant qu'un tour sans navigateur ne
 l'ait relue, le navigateur, qui ne distingue pas une étape exécutée par le serveur des siennes,
-répare l'action « non exécuté », comme avant : le collègue IA peut alors la refaire. À l'écran, dans
-la conversation et dans le panneau **Activité**, elle se lit « …, peut-être fait », avec
-« Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu pour cette action
-d'ordinateur : le collègue IA a pour consigne de ne pas la refaire. » Un regard (une capture ou une lecture de la page, la liste ou la lecture d'un fichier)
-n'a rien changé : il est retiré.
+répare l'action « non exécuté », comme avant : le collègue IA peut alors la refaire. Rien de ce que
+le navigateur relit de la conversation ne dit quel tour a exécuté une étape ; corriger ce cas
+demanderait que le tour arrêté réponde lui-même à ses appels en cours avant de rendre la
+conversation (#516, non fait). À l'écran, dans la conversation et dans le panneau **Activité**, elle
+se lit « …, peut-être fait », avec « Peut-être exécuté, ou encore en cours. Aucun résultat n'est
+revenu pour cette action d'ordinateur : le collègue IA a pour consigne de ne pas la refaire. » Un
+regard (une capture ou une lecture de la page, la liste ou la lecture d'un fichier) n'a rien
+changé : il est retiré.
+
+**Un relais ou un sous-agent dans un tour sans navigateur (#516).** Leur travail peut continuer
+après l'arrêt du tour qui les a demandés, comme une action d'ordinateur. Un relais (`message_bot`)
+n'écoute pas l'arrêt du tour : coupé pendant l'appel, il part quand même, après le tour, et l'autre
+collègue IA répond plus tard, dans un message à part. Un sous-agent ou une consultation
+(`run_subagent`) s'arrête avec le tour, mais l'appel que son propre tour avait en cours (une
+écriture chez une application, une action d'ordinateur, un relais) va à son terme après lui.
+Vérifier ne verrait pas encore leur effet. Restés sans réponse, ils reçoivent donc la même consigne
+que l'ordinateur : ne pas les refaire dans ce tour, et dire qu'il ne sait pas s'ils ont eu lieu. Ils
+se lisent « Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu, et un relais ou un
+sous-agent peut continuer après l'arrêt du tour : le collègue IA a pour consigne de ne pas le
+refaire. » C'est une consigne, pas un contrôle. Dans la conversation ouverte dans le navigateur, ils
+gardent « vérifiez avant de refaire » : la personne est là, et peut redemander l'action dans le même
+tour. Une commande des dossiers du poste (`host_run_command`) n'est pas concernée : leur courtier
+n'est pas branché dans Escouade, et aucune commande du poste ne part du serveur.
 
 **À l'écran (#454).** L'étape réparée dit à l'agent, dans sa langue, ce qu'on en sait : « …,
 peut-être fait » avec « Peut-être exécuté. Aucun résultat n'est revenu, mais l'action a pu avoir
@@ -1551,11 +1571,33 @@ peut-être fait ». Une sous-tâche réparée dit
 terminé », l'état d'une consultation que le tour du chef a laissée, au lieu de « En échec ».
 
 Si l'action a lieu plus tard (une validation encore en attente, accordée après coup), son vrai
-résultat remplace « peut-être exécuté » dans la conversation. Le serveur reconnaît « peut-être
-exécuté » à sa marque (`Maybe run: `), pas à sa phrase entière : une phrase réécrite dans une
-version suivante, ou celle que la v0.2.12 a écrite dans les conversations enregistrées, est
-remplacée de la même façon (#454). Pour savoir ce qu'un collègue IA arrêté a fait chez le
-fournisseur, le registre inscrit chaque appel d'application avec son résultat.
+résultat remplace « peut-être exécuté » dans la conversation. Une demande retirée pendant qu'elle
+attendait la personne (elle a coupé « demander avant les changements », ou une règle qu'elle a
+enregistrée l'autorise désormais) le remplace aussi : rien n'a été exécuté, et l'étape se lit « …,
+non exécuté », avec la raison du retrait. Avant, à égalité avec « peut-être exécuté », la réponse
+du retrait cédait au « peut-être » qu'un autre tour avait écrit pendant l'attente (#516). Le
+serveur reconnaît « peut-être exécuté » à sa marque (`Maybe run: `), pas à sa phrase entière : une
+phrase réécrite dans une version suivante, ou celle que la v0.2.12 a écrite dans les conversations
+enregistrées, est remplacée de la même façon (#454). Pour savoir ce qu'un collègue IA arrêté a
+fait chez le fournisseur, le registre inscrit chaque appel d'application avec son résultat.
+
+**Un contrôle par le code ? (#516).** « Vérifiez avant de la refaire » et « ne la refais pas dans
+ce tour » sont des consignes que lit le collègue IA : rien ne refuse un nouvel appel identique à une
+action « peut-être exécutée ». Les files de reprise, elles, tiennent par le code la règle « une
+action dont on ne sait pas si elle a eu lieu n'est jamais relancée d'office » : une demande validée
+porte un identifiant, consommé une seule fois, et une reprise coupée après l'exécution répond que
+son issue est inconnue, sans refaire l'action. Un appel nouveau, dans un tour, n'a pas
+d'identifiant de ce genre : on ne le reconnaîtrait qu'à son nom et à ses arguments. Un contrôle sur
+ce critère n'est pas retenu :
+
+- un appel identique est souvent voulu : faire défiler la page, appuyer sur Entrée, cliquer de
+  nouveau sur « Suivant » ;
+- une tâche est la demande d'une personne, exécutée sans navigateur : un contrôle y refuserait une
+  vraie seconde demande, comme il le ferait dans le navigateur ;
+- le serveur ne sait pas quand une action partie finit sur l'ordinateur, ni quand un relais a fini
+  chez l'autre collègue IA : il ne saurait pas quand lever le refus.
+
+Pour savoir ce qui s'est passé, vérifiez au registre, ou chez le fournisseur.
 
 ### Suivre une demande dans le registre
 
@@ -2391,11 +2433,12 @@ vérifie ce qu'a fait un collègue IA arrêté pendant une écriture.
 
 **Une écriture partie a pu avoir lieu même si la conversation dit « Non terminé ».** L'étape
 arrêtée dit « Non terminé » à l'écran. Au message suivant, le collègue IA lit, à la place de la
-réponse perdue, que l'action a peut-être eu lieu et qu'il vérifie avant de la refaire (« Maybe
-run », #423) ; une lecture arrêtée, elle, est dite non exécutée. L'étape le dit alors aussi à
-l'écran : « …, peut-être fait » ou « …, non exécuté » (#454). Il ne refait donc plus, sans
-vérifier, une invitation, un brouillon, un document, un dépôt, une écriture dans Grist ou un envoi
-de la messagerie qui a eu lieu. Détail :
+réponse perdue, que l'action a peut-être eu lieu, avec pour consigne de vérifier avant de la refaire
+(« Maybe run », #423) ; une lecture arrêtée, elle, est dite non exécutée. L'étape le dit alors aussi
+à l'écran : « …, peut-être fait » ou « …, non exécuté » (#454). Il n'est donc plus invité à refaire,
+sans vérifier, une invitation, un brouillon, un document, un dépôt, une écriture dans Grist ou un
+envoi de la messagerie qui a eu lieu. C'est une consigne qu'il lit, pas un contrôle : rien
+n'empêche techniquement un nouvel appel identique (#516). Détail :
 [Ce que le collègue IA lit d'un appel resté sans réponse](#ce-que-le-collègue-ia-lit-dun-appel-resté-sans-réponse).
 Pour savoir ce qui s'est passé, vérifiez au registre, ou chez le fournisseur.
 
