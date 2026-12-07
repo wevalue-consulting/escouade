@@ -636,3 +636,43 @@ export async function accountOfTool(
     ? [user.email]
     : null;
 }
+
+/** #569 : seul le titre du parent sort de cette lecture, jamais le contenu de la page. */
+export async function notionParentTitle(
+  connection: Connection & { signal?: AbortSignal },
+  id: string,
+): Promise<string | null> {
+  const timeout = AbortSignal.timeout(ACCOUNT_TIMEOUT_MS);
+  const signal = connection.signal
+    ? AbortSignal.any([connection.signal, timeout])
+    : timeout;
+  signal.throwIfAborted();
+  try {
+    const result = await withClient(
+      connection,
+      (client) =>
+        client.callTool(
+          { name: "notion-fetch", arguments: { id } },
+          undefined,
+          { signal },
+        ),
+      signal,
+    );
+    if (result.isError) return null;
+    const block = Array.isArray(result.content)
+      ? result.content.find((part) => part?.type === "text")
+      : undefined;
+    const value =
+      typeof block?.text === "string"
+        ? JSON.parse(block.text)
+        : result.structuredContent;
+    return typeof value?.title === "string" &&
+      value.title.trim() &&
+      value.title.length <= 240
+      ? value.title.trim()
+      : null;
+  } catch {
+    connection.signal?.throwIfAborted();
+    return null;
+  }
+}

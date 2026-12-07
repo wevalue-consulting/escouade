@@ -1014,6 +1014,13 @@ compte Notion connecté est bien le vôtre, à la même adresse que dans Escouad
 était restée connectée à Notion dans ce navigateur, la connexion est refusée ; déconnectez son
 compte, puis connectez de nouveau Notion avec le vôtre.
 
+Quand une création de page demande votre accord, lisez **Destination** avant de valider.
+La carte nomme la base ou la page parente avec votre compte Notion. Elle précise aussi si la page
+va dans votre mémoire Notion ou dans vos pages privées, hors de toute page. Si le nom reste
+inconnu, elle indique **Destination non vérifiée**. Refusez si vous ne pouvez pas vérifier le
+rangement. Le titre et le contenu des pages figurent dans les détails. Dans Slack et Teams, les
+limites de la carte s'appliquent aussi.
+
 ## Connexions
 
 **Disponible.** **Connexions** liste les applications que votre administrateur a activées et qui

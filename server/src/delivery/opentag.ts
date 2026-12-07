@@ -18,6 +18,7 @@
  * `/openbot/deliver`, because a managed Channel can only post inside a live delivery.
  */
 import { timingSafeEqual } from "node:crypto";
+import { NOTION_CREATE } from "@openbot/shared/notion-approval";
 import { approvalDetails } from "@openbot/shared/tool-name";
 import { z } from "zod";
 import { shownWhole } from "../approvals/types";
@@ -389,13 +390,22 @@ const CHAT_CARD_LABEL_CHARS = 60;
 const CHAT_CARD_VALUE_CHARS = 300;
 
 /** Approver-readable rows from an already-redacted approval preview. */
-export function approvalFields(preview: unknown) {
+export function approvalFields(
+  preview: unknown,
+  toolRef?: string,
+  destination?: unknown,
+) {
   if (!preview || typeof preview !== "object" || Array.isArray(preview))
     return preview === undefined
       ? []
       : [{ label: "Arguments", value: clip(JSON.stringify(preview)) }];
   // Labelled as the card in OpenBot labels them, without the page handles a click carries.
-  return approvalDetails(preview)
+  return approvalDetails(
+    preview,
+    toolRef === NOTION_CREATE ? "fr" : "en",
+    toolRef,
+    destination,
+  )
     .slice(0, CHAT_CARD_FIELDS)
     .map(({ label, value }) => ({
       label: clip(label, CHAT_CARD_LABEL_CHARS),
@@ -415,12 +425,21 @@ export function approvalFields(preview: unknown) {
  * Slack montre `<https://x|texte>` comme « texte »). Limite écrite dans le guide des
  * administrateurs.
  */
-export function shownWholeInChat(args: unknown): boolean {
+export function shownWholeInChat(
+  args: unknown,
+  toolRef?: string,
+  destination?: unknown,
+): boolean {
   if (!shownWhole(args)) return false;
   if (args === undefined) return true;
   if (!args || typeof args !== "object" || Array.isArray(args))
     return JSON.stringify(args).length <= CHAT_CARD_VALUE_CHARS;
-  const details = approvalDetails(args);
+  const details = approvalDetails(
+    args,
+    toolRef === NOTION_CREATE ? "fr" : "en",
+    toolRef,
+    destination,
+  );
   return (
     details.length <= CHAT_CARD_FIELDS &&
     details.every(

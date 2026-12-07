@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { z } from "zod";
+import type { NotionDestination } from "@openbot/shared/notion-approval";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
 import {
   failedRequest,
@@ -160,6 +161,8 @@ export {
 };
 
 export type ApprovalCandidate = {
+  /** #569 : le nom lu pour la carte reste hors de la cible envoyée au registre et au relecteur. */
+  notionDestination?: NotionDestination;
   actorId: string;
   botId: string;
   toolRef: string;
@@ -739,6 +742,9 @@ export function approvalAction(candidate: ApprovalCandidate): ApprovalAction {
         scope: candidate.scope,
         args: candidate.args,
         target: candidate.target,
+        ...(candidate.notionDestination
+          ? { notionDestination: candidate.notionDestination }
+          : {}),
         // Only where there is one, so a request opened before accounts were named keeps its digest.
         ...(candidate.account ? { account: candidate.account } : {}),
       }),

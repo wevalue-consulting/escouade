@@ -216,8 +216,8 @@ const MUTANTS: Mutant[] = [
   {
     name: "une carte sans réponse permanente ne montre plus ce qui sera créé",
     file: CARD,
-    from: "{...(!offersStandingRule(request.action)",
-    to: "{...(false",
+    from: "{...(!offersStandingRule(request.action) ||",
+    to: "{...(false ||",
     suite: CARD_SUITE,
     workspace: "app",
   },

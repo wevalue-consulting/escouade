@@ -1105,6 +1105,9 @@ function publicApproval(request: ApprovalRecord) {
         recognizedSend(action) ? WHOLE_TEXT_LIMITS : CARD_LIMITS,
       ),
       target: approvalPreview(action.target),
+      ...(action.notionDestination
+        ? { notionDestination: approvalPreview(action.notionDestination) }
+        : {}),
       // The account the card names: "send email from dana@work.example on Gmail".
       ...(action.account ? { account: action.account } : {}),
       ...(action.policy
