@@ -1,3 +1,4 @@
+import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AppVariables } from "../auth/guards";
@@ -69,7 +70,7 @@ export function createThreadRoutes(
     routes.get("/:threadId", requireUser, async (context) => {
       const threadId = context.req.param("threadId");
       if (!PLAUSIBLE_THREAD_ID.test(threadId)) {
-        return context.json({ error: "Not a thread id." }, 400);
+        return context.json(invalidRequest("Not a thread id."), 400);
       }
 
       try {
@@ -87,7 +88,10 @@ export function createThreadRoutes(
             note: "Could not determine whether the database still has this thread.",
           }),
         );
-        return context.json({ error: "Could not check thread status." }, 502);
+        return context.json(
+          personError("conversation.status_check_failed"),
+          502,
+        );
       }
     });
   }

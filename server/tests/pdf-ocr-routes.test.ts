@@ -7,6 +7,7 @@
  */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { readPersonMessage } from "@openbot/shared/person-messages";
 import { eq } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
@@ -216,9 +217,17 @@ describe("un PDF scanné joint, l'OCR posé", () => {
       );
 
       expect(response.status).toBe(refused.status);
-      const { error } = (await response.json()) as { error: string };
-      expect(error).toContain("« scan.pdf »");
-      expect(error).toContain(refused.says);
+      const body = (await response.json()) as {
+        error: string;
+        code: string;
+        params: unknown;
+      };
+      // Escouade (#196) : `error` est en anglais, comme pour tous les codes ; la phrase française
+      // est celle que l'interface lit au catalogue par le code.
+      expect(body.error).toContain('"scan.pdf"');
+      const french = readPersonMessage(body.code, body.params, "fr") ?? "";
+      expect(french).toContain("« scan.pdf »");
+      expect(french).toContain(refused.says);
       expect(await rowsIn(channelId)).toEqual([]);
     });
   }

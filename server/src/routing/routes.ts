@@ -1,3 +1,4 @@
+import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { AppVariables } from "../auth/guards";
@@ -28,12 +29,14 @@ export function createRoutingRoutes(
       skillSlugs?: unknown;
     } | null;
     const text = typeof body?.text === "string" ? body.text.trim() : "";
-    if (!text) return context.json({ error: "A message is required." }, 400);
+    if (!text)
+      return context.json(invalidRequest("A message is required."), 400);
     if (text.length > MAX_ROUTING_TEXT_LENGTH) {
+      // L'interface coupe le message à cette longueur avant de demander (`lib/channels/route.ts`).
       return context.json(
-        {
-          error: `A message of at most ${MAX_ROUTING_TEXT_LENGTH} characters is required.`,
-        },
+        invalidRequest(
+          `A message of at most ${MAX_ROUTING_TEXT_LENGTH} characters is required.`,
+        ),
         400,
       );
     }
@@ -51,7 +54,7 @@ export function createRoutingRoutes(
         ))
     )
       return context.json(
-        { error: "Skills must be an array of commands." },
+        invalidRequest("Skills must be an array of commands."),
         400,
       );
     const skillSlugs = body?.skillSlugs as string[] | undefined;
@@ -64,23 +67,22 @@ export function createRoutingRoutes(
     });
     const { result } = detail;
     if (result.kind === "none") {
+      // Escouade (#196) : un code du catalogue (`shared/person-messages.ts`), que l'interface dit
+      // dans sa langue ; `error` garde la phrase anglaise d'avant.
       return context.json(
-        {
-          error: agentId
-            ? "That Bot isn't one you can use."
+        personError(
+          agentId
+            ? "routing.agent_unavailable"
             : skillSlugs?.length
-              ? "No Bot offers all the selected skills. Choose different skills or a Bot with @."
-              : "No Bot is available.",
-        },
+              ? "routing.no_agent_for_skills"
+              : "routing.no_agent",
+        ),
         agentId ? 404 : 409,
       );
     }
     if (result.kind === "ambiguous") {
       return context.json(
-        {
-          error: "More than one Bot has that name.",
-          names: result.names,
-        },
+        { ...personError("routing.bot_name_ambiguous"), names: result.names },
         409,
       );
     }

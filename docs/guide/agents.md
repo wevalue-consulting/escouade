@@ -997,8 +997,19 @@ Les refus de la dictée et ceux d'une pièce jointe sont dans la langue de l'int
 dictée pas encore activée, sans parole détectée ou trop longue, un service de transcription occupé
 ou injoignable ; un SVG, un format ou un type de fichier que le serveur ne lit pas, une image ou un
 fichier trop gros, un PDF refusé (scanné, protégé, endommagé, trop gros…), la limite par message ou
-celle des fichiers en attente dans toutes vos conversations, un échec de l'envoi. Ils citent le nom
-du fichier et la limite en cause (« 8 Mo »).
+celle des fichiers en attente dans toutes vos conversations, un échec de l'envoi, un fichier refusé
+avant même d'être lu parce qu'il dépasse la plus grande limite (#196). Ils citent le nom du fichier
+et la limite en cause (« 8 Mo »). Dans l'interface en anglais, un PDF refusé l'est en anglais.
+
+Les refus des conversations et du choix du collègue IA sont aussi dans la langue de l'interface
+(#196) : une conversation introuvable, un renommage par une autre personne que celle qui l'a
+ouverte, un nom trop long, une conversation intégrée qu'on ne peut pas supprimer, un modèle ou un
+niveau de réflexion indisponible, un choix du modèle désactivé ; dans une conversation de groupe,
+une personne qui ne s'est pas encore connectée, un participant retiré par une autre personne que
+celle qui a ouvert le groupe, un collègue IA qui n'y participe pas. Quand un message nomme plusieurs
+collègues IA qui portent le même nom, vous lisez « Plusieurs collègues IA portent ce nom. »,
+suivi de leurs noms, pour en choisir un avec @. Une demande mal formée, que l'interface n'envoie pas
+d'elle-même, se lit « La demande n'a pas pu être traitée. Rechargez la page, puis réessayez. »
 
 Quand le fournisseur du modèle refuse un tour, la phrase sous la conversation est en français (#322),
 par exemple « Le fournisseur du modèle rencontre des difficultés en ce moment. Attendez quelques
@@ -1027,8 +1038,9 @@ exécution. Un outil qui s'est exécuté n'est jamais dit « non fait », même 
 
 Restent en anglais pour l'instant, dans l'interface en français :
 
-- les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits, et ceux de la dictée
-  et des pièces jointes : ceux des conversations, du routage et des collègues IA, par exemple ;
+- les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits, et ceux de la dictée,
+  des pièces jointes, des conversations et du choix du collègue IA : ceux de la création et de la
+  modification d'un collègue IA, par exemple ;
 - la demande d'une validation et sa raison dans l'activité du collègue IA (« Save a file todo.txt
   in share », « … asks you first. ») ; le titre d'une règle de validation (« Any action on Gmail »,
   « Save a file »), dans **Paramètres → Validations**, sur la page d'un collègue IA et dans
@@ -1054,8 +1066,9 @@ Le nom des actions d'une application reste celui que l'application leur donne, d
 langues.
 
 Dans l'interface en anglais, les messages que le serveur n'écrit qu'en français restent en
-français. Ce sont des messages écrits pour Escouade, par exemple ceux de l'apprentissage, du plafond de jetons ou d'une adresse externe, le motif d'une consultation refusée,
-les propositions de l'accueil, ou le refus de modifier un réglage fixé par la configuration.
+français. Ce sont des messages écrits pour Escouade, par exemple ceux de l'apprentissage, du
+plafond de jetons ou d'une adresse externe, le motif d'une consultation refusée, les propositions de
+l'accueil, ou le refus de modifier un réglage fixé par la configuration.
 
 Un collègue IA se présente sous le nom du produit, Escouade, et non plus sous celui d'OpenBot, le
 logiciel libre dont Escouade est issu.

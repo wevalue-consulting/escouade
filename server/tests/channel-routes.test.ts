@@ -311,6 +311,8 @@ describe("channel list limit", () => {
       expect(response.status).toBe(400);
       await expect(response.json()).resolves.toEqual({
         error: 'Query parameter "limit" must be a positive integer.',
+        code: "request.invalid",
+        params: {},
       });
       expect(calls.queries).toEqual([]);
     },
@@ -457,7 +459,11 @@ describe("channel routes", () => {
       });
 
       expect(response.status).toBe(400);
-      expect(await json(response)).toEqual({ error });
+      expect(await json(response)).toEqual({
+        error,
+        code: "request.invalid",
+        params: {},
+      });
       expect(store.calls).toEqual([]);
     },
   );
@@ -470,6 +476,8 @@ describe("channel routes", () => {
     expect(response.status).toBe(404);
     expect(await json(response)).toEqual({
       error: "Couldn't find that conversation.",
+      code: "conversation.not_found",
+      params: {},
     });
   });
 
@@ -479,16 +487,18 @@ describe("channel routes", () => {
       new AgentNotFoundError("agent-1"),
       404,
       "Couldn't find that Bot.",
+      "agent.not_found",
     ],
     [
       "get",
       new ChannelNotFoundError("channel-1"),
       404,
       "Couldn't find that conversation.",
+      "conversation.not_found",
     ],
   ] as const)(
     "maps known store errors from %s",
-    async (method, error, status, message) => {
+    async (method, error, status, message, code) => {
       const store = fakeStore({
         ...(method === "create"
           ? {
@@ -513,7 +523,11 @@ describe("channel routes", () => {
           : await app.request("http://openbot.test/channel-1");
 
       expect(response.status).toBe(status);
-      expect(await json(response)).toEqual({ error: message });
+      expect(await json(response)).toEqual({
+        error: message,
+        code,
+        params: {},
+      });
     },
   );
 
@@ -570,7 +584,11 @@ describe("channel routes", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(await json(response)).toEqual({ error });
+    expect(await json(response)).toEqual({
+      error,
+      code: "request.invalid",
+      params: {},
+    });
     expect(store.calls).toEqual([]);
   });
 
@@ -615,6 +633,8 @@ describe("channel routes", () => {
     expect(response.status).toBe(404);
     expect(await json(response)).toEqual({
       error: "Couldn't find that conversation.",
+      code: "conversation.not_found",
+      params: {},
     });
   });
 
@@ -656,6 +676,8 @@ describe("channel routes", () => {
     expect(response.status).toBe(409);
     expect(await json(response)).toEqual({
       error: "This conversation is built in and can't be deleted.",
+      code: "conversation.built_in",
+      params: {},
     });
   });
 
@@ -1071,6 +1093,8 @@ describe("channel store integration", () => {
     expect(response.status).toBe(404);
     expect(await json(response)).toEqual({
       error: "Couldn't find that conversation.",
+      code: "conversation.not_found",
+      params: {},
     });
   });
 
