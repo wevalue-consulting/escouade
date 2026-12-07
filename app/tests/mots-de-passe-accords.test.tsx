@@ -127,7 +127,7 @@ test("sous l'identifiant, l'accord : le collègue IA, sa dernière utilisation, 
     ),
   ).toBeTruthy();
   const button = tree.getByRole("button", {
-    name: "Retirer l'accord de Agent Démarches pour https://portail.exemple.fr",
+    name: "Retirer l'accord donné à Agent Démarches pour https://portail.exemple.fr",
   });
   const note = document.getElementById(
     button.getAttribute("aria-describedby") ?? "",
@@ -191,16 +191,18 @@ test("un accord suspendu dit sa raison et comment il reprend", async () => {
   ).toHaveLength(2);
 });
 
-test("capacités fermées : identifiants et accords restent à l'écran, pour les supprimer et les retirer", async () => {
+test("mots de passe enregistrés fermés : identifiants et accords restent à l'écran, pour les supprimer et les retirer", async () => {
+  // Ce que le serveur écrit vraiment : la fermeture de `passwordManager` suspend les accords avec
+  // `capability_closed` (`suspendGrantsOfClosedCapabilities`), et `savedLoginGrants` reste ouverte.
   const server = serving({
     passwordManager: false,
-    savedLoginGrants: false,
+    savedLoginGrants: true,
     logins: [LOGIN],
     grants: [
       {
         ...GRANT,
         suspendedAt: "2026-12-06T10:00:00Z",
-        suspendedReason: "password_manager_closed",
+        suspendedReason: "capability_closed",
       },
     ],
   });
@@ -211,6 +213,14 @@ test("capacités fermées : identifiants et accords restent à l'écran, pour le
       /L'administrateur a désactivé les mots de passe enregistrés\. .* Vous pouvez encore les supprimer et les retirer\./,
     ),
   ).toBeTruthy();
+  // La raison ne nomme pas l'autre capacité, et l'écran ne promet pas une reprise impossible.
+  expect(
+    tree.getByText(
+      /Suspendu le .* : l'administrateur a désactivé une fonction dont l'accord dépend\./,
+    ),
+  ).toBeTruthy();
+  expect(tree.queryByText(/connexions sans redemander/)).toBeNull();
+  expect(tree.queryByText(/Il reprend quand vous cochez la case/)).toBeNull();
   expect(tree.getByText(LOGIN.origin)).toBeTruthy();
   expect(
     tree.getByRole("button", {
@@ -218,7 +228,9 @@ test("capacités fermées : identifiants et accords restent à l'écran, pour le
     }),
   ).toBeTruthy();
   await user.click(
-    tree.getByRole("button", { name: /^Retirer l'accord de Agent Démarches/ }),
+    tree.getByRole("button", {
+      name: /^Retirer l'accord donné à Agent Démarches/,
+    }),
   );
   await waitFor(() =>
     expect(server.deleted).toEqual(["/api/passwords/grants/grant-1"]),
@@ -245,6 +257,54 @@ test("seule la capacité des accords fermée : l'écran le dit, et l'accord rest
     ),
   ).toBeTruthy();
   expect(
-    tree.getByRole("button", { name: /^Retirer l'accord de Agent Démarches/ }),
+    tree.getByRole("button", {
+      name: /^Retirer l'accord donné à Agent Démarches/,
+    }),
   ).toBeTruthy();
+  expect(tree.queryByText(/Il reprend quand vous cochez la case/)).toBeNull();
+});
+
+test("capacité fermée par un rôle ou un groupe, accord pas encore suspendu : l'écran le dit suspendu", async () => {
+  serving({
+    passwordManager: true,
+    savedLoginGrants: false,
+    logins: [LOGIN],
+    grants: [GRANT],
+  });
+  const tree = show();
+  expect(
+    await tree.findByText("Agent Démarches : accord suspendu"),
+  ).toBeTruthy();
+  expect(
+    tree.queryByText("Agent Démarches peut s'en servir sans vous redemander"),
+  ).toBeNull();
+  expect(tree.queryByText(/Il reprend quand vous cochez la case/)).toBeNull();
+});
+
+test("deux identifiants : chaque accord sous le sien", async () => {
+  const OTHER = {
+    ...LOGIN,
+    id: "login-2",
+    origin: "https://autre.exemple.fr",
+    username: "agent@autre.exemple.fr",
+  };
+  serving({
+    passwordManager: true,
+    savedLoginGrants: true,
+    logins: [LOGIN, OTHER],
+    grants: [GRANT],
+  });
+  const tree = show();
+  await tree.findByText(OTHER.origin);
+  const buttons = tree.getAllByRole("button", { name: /^Retirer l'accord/ });
+  expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+    "Retirer l'accord donné à Agent Démarches pour https://portail.exemple.fr",
+  ]);
+  // Le bouton est dans la ligne de son identifiant, pas dans celle de l'autre.
+  const row = (origin: string) =>
+    tree.getByText(origin).closest("[data-slot='item']");
+  expect(row(LOGIN.origin)?.contains(buttons[0] ?? null)).toBe(true);
+  expect(
+    row(OTHER.origin)?.querySelector("[aria-describedby]") ?? null,
+  ).toBeNull();
 });

@@ -115,10 +115,12 @@ export function suspensionReason(reason: string | null): string | null {
         "l'administrateur a désactivé les mots de passe enregistrés",
         "an admin turned off saved passwords",
       );
+    // Écrit par la fermeture de l'une ou l'autre capacité (`suspendGrantsOfClosedCapabilities`) :
+    // la phrase ne dit pas laquelle.
     case "capability_closed":
       return t(
-        "l'administrateur a désactivé les connexions sans redemander",
-        "an admin turned off signing in without asking",
+        "l'administrateur a désactivé une fonction dont l'accord dépend",
+        "an admin turned off a feature this permission depends on",
       );
     case "browser_shared":
       return t(

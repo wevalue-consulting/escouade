@@ -153,6 +153,10 @@ export function PasswordsPage() {
                             <GrantLine
                               key={grant.id}
                               grant={grant}
+                              closed={
+                                !logins.data.passwordManager ||
+                                logins.data.savedLoginGrants === false
+                              }
                               noteId={noteId}
                               pending={revoke.isPending}
                               onRevoke={() => revoke.mutate(grant.id)}
@@ -191,14 +195,22 @@ export function PasswordsPage() {
   );
 }
 
-/** Un accord : le collègue IA, sa dernière utilisation, sa suspension, et « Retirer ». */
+/**
+ * Un accord : le collègue IA, sa dernière utilisation, sa suspension, et « Retirer ».
+ *
+ * `closed` : une des deux capacités est fermée pour la personne. L'accord ne sert pas, même si le
+ * serveur ne l'a pas encore suspendu (un changement de rôle ou de groupe n'est vu qu'au remplissage),
+ * et la case ne sera pas proposée : l'écran ne promet donc pas de reprise.
+ */
 function GrantLine({
   grant,
+  closed,
   noteId,
   pending,
   onRevoke,
 }: {
   grant: SavedLoginGrant;
+  closed: boolean;
   noteId: string;
   pending: boolean;
   onRevoke: () => void;
@@ -209,7 +221,7 @@ function GrantLine({
     <li className="flex items-center justify-between gap-3">
       <div className="min-w-0 text-sm">
         <p className="font-medium">
-          {grant.suspendedAt
+          {grant.suspendedAt || closed
             ? t(`${name} : accord suspendu`, `${name}: permission suspended`)
             : t(
                 `${name} peut s'en servir sans vous redemander`,
@@ -234,7 +246,10 @@ function GrantLine({
                       `Suspendu le ${day(grant.suspendedAt)}.`,
                       `Suspended ${day(grant.suspendedAt)}.`,
                     )
-              } ${t(
+              }`
+            : null}
+          {grant.suspendedAt && !closed
+            ? ` ${t(
                 "Il reprend quand vous cochez la case à la prochaine connexion par le formulaire.",
                 "It resumes when you tick the box at the next sign-in through the form.",
               )}`
@@ -245,8 +260,8 @@ function GrantLine({
         size="sm"
         variant="outline"
         aria-label={t(
-          `Retirer l'accord de ${name} pour ${grant.origin}`,
-          `Remove ${name}'s permission for ${grant.origin}`,
+          `Retirer l'accord donné à ${name} pour ${grant.origin}`,
+          `Remove the permission given to ${name} for ${grant.origin}`,
         )}
         aria-describedby={noteId}
         disabled={pending}
