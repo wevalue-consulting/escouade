@@ -6,6 +6,11 @@ collègues IA, et peut embarquer sa propre base PostgreSQL.
 Kubernetes n'est pas pris en charge aujourd'hui. Escouade se déploie en un conteneur, seul ou avec sa
 base à côté, avec un seul serveur.
 
+**Un seul serveur par base.** Le serveur ne sait pas partager ses conversations avec un autre : un
+second serveur sur la même base refuse de démarrer (voir [Réplicas](#réplicas)). Plusieurs serveurs
+sur une base, c'est [#13](https://github.com/wevalue-consulting/escouade/issues/13), renvoyée à plus
+tard.
+
 > Le serveur ne dépend plus de CopilotKit Intelligence : les conversations sont dans la base du
 > déploiement, et le mode Intelligence est retiré du code (#31). Le chart Kubernetes d'OpenBot, qui
 > installait Intelligence, est retiré du dépôt (#105). Voir le
@@ -132,7 +137,9 @@ production) et vérifier l'accès à Albert depuis ce réseau.
 ## Migrations
 
 Avec `EMBEDDED_POSTGRES=on`, elles s'exécutent au démarrage. Avec une base externe, ce sont une étape
-de mise en production, pas de démarrage : deux réplicas qui démarrent ensemble se concurrenceraient.
+de mise en production, pas de démarrage : lancées par le serveur, deux démarrages rapprochés se
+concurrenceraient. Le script de migration ne prend pas le verrou d'instance (voir [Réplicas](#réplicas)) :
+il tourne à côté du serveur.
 
 ```sh
 docker run --rm --env-file .env --entrypoint sh escouade \
@@ -155,8 +162,45 @@ values ('<sha256 de server/drizzle/<tag>.sql>', <valeur "when" de meta/_journal.
 
 ## Réplicas
 
-L'instantané de page sur lequel un collègue IA résout ses cibles est en base : plusieurs réplicas
-peuvent fonctionner. Sans superviseur, chaque réplica utilise le navigateur de son propre conteneur.
+**Un seul réplica du serveur par base.** Le verrou d'une conversation et les conversations en mémoire
+sont dans le processus du serveur : deux serveurs sur la même base feraient tourner deux tours sur la
+même conversation, et un message écrit par l'un n'apparaîtrait chez l'autre qu'à son redémarrage.
+Plusieurs réplicas, c'est [#13](https://github.com/wevalue-consulting/escouade/issues/13), renvoyée à
+plus tard ; elle remplacera le verrou ci-dessous.
+
+**Le serveur le fait respecter.** Au démarrage, il prend dans PostgreSQL un verrou d'instance (un
+verrou consultatif de session, sur une connexion qu'il garde ouverte, nommée
+`escouade-verrou-instance` dans `pg_stat_activity`). Si un autre serveur le tient, il refuse de
+démarrer :
+
+```
+Un autre serveur Escouade tourne déjà sur cette base. Escouade ne prend en charge qu'un seul serveur par base (#13) : arrêtez l'autre, puis relancez celui-ci.
+```
+
+- **Mise à jour.** Arrêter l'ancien serveur avant de lancer le nouveau. Docker Compose le fait de
+  lui-même (`docker compose up -d` arrête l'ancien conteneur, puis crée le nouveau) : une mise à
+  jour passe sans rien changer. Une plateforme qui démarre le nouveau conteneur avant d'arrêter
+  l'ancien (déploiement « bleu-vert », mise à jour progressive) voit le nouveau refuser tant que
+  l'ancien tourne.
+- **Ce qui ne prend pas le verrou.** Les migrations (`scripts/migrate.ts`), le planificateur de
+  routines (`scripts/fire-routines.ts`, `worker/`) et le nettoyage des pièces jointes
+  (`scripts/cull-staged-attachments.ts`) tournent à côté du serveur, sur la même base.
+- **Un serveur arrêté brutalement.** Le verrou tombe avec sa connexion : tout de suite si le
+  processus s'arrête, même par `kill -9` ; au bout d'une minute environ si la machine ou le réseau
+  tombe sans fermer la connexion (le serveur pose sur elle une détection de connexion morte : 30 s
+  sans trafic, puis trois sondes à 10 s).
+- **Si PostgreSQL redémarre**, la connexion du verrou tombe, et le verrou avec elle. Le serveur
+  s'arrête alors de lui-même, en erreur (`verrou-instance-perdu` dans le journal) : aucun autre
+  serveur ne peut tourner à côté de lui. Relancé (`restart: unless-stopped` sous Compose), il
+  reprend le verrou, ou refuse si un autre l'a pris entre-temps. Il vérifie aussi toutes les 10 s
+  qu'il tient encore le verrou.
+- **Connexion directe, ou répartiteur en mode session.** Un verrou de session tient à sa connexion :
+  derrière un répartiteur de connexions en mode transaction (PgBouncer `pool_mode = transaction`),
+  il ne tient pas. Donner au serveur une connexion directe à PostgreSQL, ou un répartiteur en mode
+  session.
+
+L'instantané de page sur lequel un collègue IA résout ses cibles est en base. Sans superviseur, le
+serveur utilise le navigateur de son propre conteneur.
 
 ## Plateformes
 
@@ -164,7 +208,9 @@ peuvent fonctionner. Sans superviseur, chaque réplica utilise le navigateur de 
 - **Cloud de confiance ou hébergement qualifié SecNumCloud** : recommandé pour les données sensibles.
   Le choix de l'hébergeur relève de l'administration.
 - **Plateformes de conteneurs gérées** : prévoir au moins 2 Go de mémoire et un délai de requête long
-  (l'écran en direct maintient une connexion ouverte).
+  (l'écran en direct maintient une connexion ouverte). Fixer une seule instance du serveur, sans mise
+  à l'échelle automatique, et une mise à jour qui arrête l'ancienne instance avant de démarrer la
+  nouvelle (voir [Réplicas](#réplicas)) : une seconde instance refuserait de démarrer.
 
 ## Grist
 

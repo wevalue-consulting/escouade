@@ -126,6 +126,8 @@ export type RunningServer = {
   port: number;
   output: () => string;
   stop: () => Promise<void>;
+  /** Le code de sortie du processus, quand il sort de lui-même ou après `stop`. */
+  exited: Promise<number>;
 };
 
 /**
@@ -184,6 +186,7 @@ export async function startServer(options: {
   return {
     port,
     output: () => output,
+    exited: child.exited,
     stop: async () => {
       child.kill("SIGTERM");
       const killed = setTimeout(() => child.kill("SIGKILL"), 10_000);

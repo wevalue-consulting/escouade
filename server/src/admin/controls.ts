@@ -75,6 +75,12 @@ import {
 /** Action Recording keeps 90 days, as Grok Bot's does. */
 export const ACTION_RECORD_RETENTION_DAYS = 90;
 
+/**
+ * The session advisory lock one server holds while it stops inactive computers. A single `bigint`
+ * key; the instance lock (`verrou-instance.ts`, #198) is in the two-key space and cannot meet it.
+ */
+export const INACTIVE_COMPUTERS_LOCK = 4_192_011;
+
 type Snapshot = {
   rows: CapabilityRow[];
   admins: Set<string>;
@@ -662,7 +668,7 @@ export async function installEnterpriseControls(
     try {
       const [lock] = await lockConnection<
         { held: boolean }[]
-      >`select pg_try_advisory_lock(4192011) as held`;
+      >`select pg_try_advisory_lock(${INACTIVE_COMPUTERS_LOCK}) as held`;
       if (!lock?.held) return null;
       const tx = deps.database;
       const running = runningComputers(
