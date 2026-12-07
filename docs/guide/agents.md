@@ -987,8 +987,8 @@ donne : « Create event sur Microsoft 365 ». Les actions de **Tâches programm�
 produit, sont en français (#196) : la carte dit « Créer une tâche programmée », et non plus
 « Create routine sur Routines », comme l'étape dans la conversation et la règle enregistrée depuis
 la carte ; de même pour un objectif (« Clore un objectif ») ou un déclencheur. Une carte ouverte
-avant cette version garde sa raison en anglais. Sur une nouvelle conversation, le bouton caché qui ferme la liste des collègues IA
-s'annonce « Fermer la liste » à un lecteur d'écran.
+avant cette version garde sa raison en anglais. Sur une nouvelle conversation, le bouton caché qui
+ferme la liste des collègues IA s'annonce « Fermer la liste » à un lecteur d'écran.
 
 La même demande et sa raison sont aussi en français dans l'activité du collègue IA, section **En
 cours** (#470). Ce qu'une action enverrait, sous sa carte, l'est aussi : « Texte », « Chemin »,
@@ -1063,10 +1063,6 @@ Restent en anglais pour l'instant, dans l'interface en français :
 - les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits, et ceux de la dictée,
   des pièces jointes, des conversations, du choix du collègue IA, de la connexion et des validations :
   ceux de la création et de la modification d'un collègue IA, par exemple ;
-- la demande d'une validation et sa raison dans l'activité du collègue IA (« Save a file todo.txt
-  in share », « … asks you first. ») ; le titre d'une règle de validation (« Any action on Gmail »,
-  « Save a file »), dans **Paramètres → Validations**, sur la page d'un collègue IA et dans
-  **Administration → Validations** ;
 - sous une demande, sur sa carte comme dans **Vous attendent** : dans ce qui serait envoyé, « Yes »
   et « No » et l'intitulé de chaque ligne (« Title », « Content », « Path ») ; la raison que la
   relecture automatique écrit elle-même, et celle qu'elle donne quand elle n'a pas pu relire
