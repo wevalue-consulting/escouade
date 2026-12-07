@@ -11,7 +11,8 @@
  *    une relation déclarée externe n'est jamais suivie ;
  *  - macro : seules les parties XML d'un document sont décompressées, jamais `vbaProject.bin` ;
  *  - contenu non fiable : le texte d'un document joint arrive dans l'enveloppe ; le texte masqué
- *    n'est pas lu, qu'il le soit directement ou par un style ; un document chiffré est refusé ;
+ *    n'est pas lu, qu'il le soit directement ou par un style, et aux bornes de la résolution des
+ *    styles le passage est tenu pour masqué ; un document chiffré est refusé ;
  *  - la voie de la personne, à l'envoi, au tour et dans `read_file`, et les refus définitifs d'un
  *    connecteur.
  *
@@ -267,6 +268,30 @@ const MUTANTS: Mutant[] = [
     from: "  truncated: false,\n  definitive: true,\n});",
     to: "  truncated: false,\n});",
     suites: [GRAPH_SUITE],
+  },
+  {
+    name: "à la borne de la chaîne des styles, le passage est tenu pour visible",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: "  return queue.some((at) => !seen.has(at));",
+    to: "  return false;",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "au-delà de la borne des définitions d'un style, ses bases sont perdues et le passage lu",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: "  else style.hidden = true;\n",
+    to: "",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "au-delà de seize noms de classe, les suivants sont ignorés et le passage lu",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: "    if (classes.length > CLASS_NAMES_LIMIT) return true;",
+    to: "    classes.splice(CLASS_NAMES_LIMIT);",
+    suites: [OFFICE_TEXT_SUITE],
   },
 ];
 

@@ -452,7 +452,23 @@ type WordStyles = {
   hiddenByDefault: boolean;
 };
 
-/** Un style ou ses styles de base masquent-ils leur texte ? Chaîne bornée, boucles comprises. */
+/*
+ * LES BORNES DE LA RÉSOLUTION DES STYLES MASQUÉS. C'est le document qui choisit la longueur d'une
+ * chaîne de styles, le nombre de fois qu'il écrit un même style et le nombre de ses noms de classe :
+ * la lecture les borne. À chaque borne, le passage est tenu pour MASQUÉ, pour qu'en cas de doute le
+ * texte ne soit pas lu.
+ */
+/** Styles parcourus pour un passage : sa chaîne de styles de base, boucles comprises. */
+const STYLE_CHAIN_LIMIT = 64;
+/** Styles de base d'un même style, toutes ses définitions réunies (un style écrit plusieurs fois). */
+const STYLE_BASES_LIMIT = 8;
+/** Noms de style d'un `text:class-names` OpenDocument. */
+const CLASS_NAMES_LIMIT = 16;
+
+/**
+ * Un style ou ses styles de base masquent-ils leur texte ? Chaîne bornée, boucles comprises : arrêté
+ * à la borne avec des styles encore à voir, le passage est tenu pour masqué.
+ */
 function styleHides(
   styles: ReadonlyMap<string, HiddenStyle>,
   id: string | undefined,
@@ -460,7 +476,7 @@ function styleHides(
   if (id === undefined) return false;
   const seen = new Set<string>();
   const queue = [id];
-  while (queue.length > 0 && seen.size < 64) {
+  while (queue.length > 0 && seen.size < STYLE_CHAIN_LIMIT) {
     const at = queue.pop() ?? "";
     if (seen.has(at)) continue;
     seen.add(at);
@@ -469,7 +485,19 @@ function styleHides(
     if (style.hidden) return true;
     for (const base of style.bases) queue.push(base);
   }
-  return false;
+  return queue.some((at) => !seen.has(at));
+}
+
+/**
+ * Ajoute un style de base à un style (`w:basedOn`, `style:parent-style-name`). Au-delà de la borne,
+ * la base n'est pas gardée : le style est tenu pour masqué.
+ */
+function addStyleBase(
+  style: { hidden: boolean; bases: string[] },
+  base: string,
+): void {
+  if (style.bases.length < STYLE_BASES_LIMIT) style.bases.push(base);
+  else style.hidden = true;
 }
 
 /**
@@ -479,7 +507,9 @@ function styleHides(
  * (ECMA-376, 17.7.3) : Word la combine d'un niveau de style à l'autre au lieu de prendre la plus
  * proche. Ici, un passage est masqué dès que l'un de ses styles le masque, à quelque niveau que ce
  * soit ; seul `w:vanish w:val="0"` posé sur le passage lui-même le démasque. On peut ainsi masquer
- * un peu plus que Word (deux styles masqués qui s'annulent), jamais moins.
+ * un peu plus que Word (deux styles masqués qui s'annulent). Un style écrit deux fois garde le
+ * masquage et les bases des deux. Aux bornes de la résolution (voir {@link STYLE_CHAIN_LIMIT}), le
+ * passage est tenu pour masqué.
  */
 function readWordStyles(bytes: Uint8Array | null): WordStyles {
   const styles: WordStyles = {
@@ -540,8 +570,7 @@ function readWordStyles(bytes: Uint8Array | null): WordStyles {
       if (name === "w:basedOn") {
         const base = attributes["w:val"];
         current.basedOn ??= base;
-        if (base !== undefined && current.bases.length < 8)
-          current.bases.push(base);
+        if (base !== undefined) addStyleBase(current, base);
       } else if (name === "w:name") current.name = attributes["w:val"];
       else if (name === "w:outlineLvl")
         current.outline = intAttribute(attributes["w:val"]);
@@ -1243,7 +1272,8 @@ type ListStyles = Map<string, Map<number, boolean>>;
  * masquage que portent les styles de paragraphe et de texte (`text:display` autre que `true` dans
  * `style:text-properties`), avec leur style parent. `hiddenDefaults` : les sortes dont le style par
  * défaut masque son texte. Un nom écrit deux fois (dans `styles.xml` puis dans `content.xml`)
- * garde le masquage et les parents des deux : on masque plus, jamais moins.
+ * garde le masquage et les parents des deux. Aux bornes de la résolution (voir
+ * {@link STYLE_CHAIN_LIMIT}), le passage est tenu pour masqué.
  */
 type OdtStyles = {
   list: ListStyles;
@@ -1292,8 +1322,7 @@ function odtStylesHandler(styles: OdtStyles): XmlHandler {
         style = existing ?? { hidden: false, bases: [] };
         if (!existing) map.set(id, style);
         const parent = attributes["style:parent-style-name"];
-        if (parent !== undefined && style.bases.length < 8)
-          style.bases.push(parent);
+        if (parent !== undefined) addStyleBase(style, parent);
         return;
       }
       if (name === "style:default-style") {
@@ -1396,11 +1425,14 @@ class OdtReader implements XmlHandler {
         styleHides(styles.paragraph, attributes["text:cond-style-name"])
       );
     }
-    const names = [
-      attributes["text:style-name"],
-      ...(attributes["text:class-names"] ?? "").split(/\s+/).slice(0, 16),
-    ];
-    return names.some((style) => style && styleHides(styles.text, style));
+    const classes = (attributes["text:class-names"] ?? "")
+      .split(/\s+/)
+      .filter((style) => style !== "");
+    // Plus de noms que la borne : le passage est tenu pour masqué, sans les lire.
+    if (classes.length > CLASS_NAMES_LIMIT) return true;
+    return [attributes["text:style-name"], ...classes].some(
+      (style) => style && styleHides(styles.text, style),
+    );
   }
 
   private get sink(): Sink {

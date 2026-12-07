@@ -338,7 +338,7 @@ describe("le texte masqué par un style n'est pas lu non plus", () => {
     const styles = [
       '<w:style w:type="character" w:styleId="Cache"><w:name w:val="Cache"/><w:rPr><w:vanish/></w:rPr></w:style>',
       // Un style dérivé qui dit « non masqué » ne démasque pas : Word combine le masquage des styles
-      // au lieu de prendre le plus proche (propriété à bascule). On masque plus, jamais moins.
+      // au lieu de prendre le plus proche (propriété à bascule). On peut masquer plus que Word.
       '<w:style w:type="character" w:styleId="Derive"><w:name w:val="Derive"/><w:basedOn w:val="Cache"/><w:rPr><w:vanish w:val="0"/></w:rPr></w:style>',
       // L'ancienne mise en forme d'une modification suivie n'est pas celle du style.
       '<w:style w:type="character" w:styleId="Ancien"><w:name w:val="Ancien"/><w:rPr><w:b/><w:rPrChange w:id="1" w:author="A"><w:rPr><w:vanish/></w:rPr></w:rPrChange></w:rPr></w:style>',
@@ -406,6 +406,179 @@ describe("le texte masqué par un style n'est pas lu non plus", () => {
       ),
     );
     expect(text).toBe(`Lisible\n\n${HIDDEN_NOTE(2)}`);
+  });
+
+  test("Word, le style de caractère par défaut masqué : un passage sans style l'est, un passage d'un autre style se lit", async () => {
+    const text = await textOf(
+      docx(
+        `<w:p>${run("SECRET-O")}${run("Lisible", '<w:rStyle w:val="Gras"/>')}</w:p>`,
+        {
+          styles: [
+            '<w:style w:type="character" w:default="1" w:styleId="PoliceDefaut"><w:name w:val="Default Paragraph Font"/><w:rPr><w:vanish/></w:rPr></w:style>',
+            '<w:style w:type="character" w:styleId="Gras"><w:name w:val="Gras"/><w:rPr><w:b/></w:rPr></w:style>',
+          ].join(""),
+        },
+      ),
+    );
+    expect(text).toBe(`Lisible\n\n${HIDDEN_NOTE(1)}`);
+  });
+
+  test("Word, le style de tableau par défaut masqué : un tableau qui ne nomme aucun style l'est, avec ou sans w:tblPr", async () => {
+    const text = await textOf(
+      docx(
+        [
+          wp("Avant"),
+          `<w:tbl><w:tblGrid/><w:tr><w:tc>${wp("SECRET-P")}</w:tc></w:tr></w:tbl>`,
+          `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid/><w:tr><w:tc>${wp("SECRET-Q")}</w:tc></w:tr></w:tbl>`,
+          wp("Après"),
+        ].join(""),
+        {
+          styles:
+            '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:rPr><w:vanish/></w:rPr></w:style>',
+        },
+      ),
+    );
+    expect(text).not.toContain("SECRET");
+    expect(text).toContain("Avant");
+    expect(text).toContain("Après");
+    expect(text).toContain(HIDDEN_NOTE(2));
+  });
+
+  test("un style écrit deux fois garde le masquage des deux définitions, dans Word comme dans OpenDocument", async () => {
+    const word = await textOf(
+      docx(
+        `<w:p>${run("Visible")}${run("SECRET-R", '<w:rStyle w:val="X"/>')}</w:p>`,
+        {
+          styles: [
+            '<w:style w:type="character" w:styleId="X"><w:name w:val="X"/><w:rPr><w:vanish/></w:rPr></w:style>',
+            '<w:style w:type="character" w:styleId="X"><w:name w:val="X"/><w:rPr><w:b/></w:rPr></w:style>',
+          ].join(""),
+        },
+      ),
+    );
+    expect(word).toBe(`Visible\n\n${HIDDEN_NOTE(1)}`);
+    const odf = await textOf(
+      odt(
+        '<text:p>Visible<text:span text:style-name="X">SECRET-S</text:span></text:p>',
+        {
+          styles:
+            '<style:style style:name="X" style:family="text"><style:text-properties text:display="none"/></style:style>',
+          automaticStyles:
+            '<style:style style:name="X" style:family="text"><style:text-properties style:text-underline-style="solid"/></style:style>',
+        },
+      ),
+    );
+    expect(odf).toBe(`Visible\n\n${HIDDEN_NOTE(1)}`);
+  });
+});
+
+/*
+ * Les bornes de la résolution des styles. Le document choisit la longueur d'une chaîne de styles,
+ * le nombre de fois qu'il écrit un même style et le nombre de ses noms de classe : à chaque borne,
+ * le passage est tenu pour masqué, pour qu'en cas de doute le texte ne soit pas lu. Chaque document
+ * ne masque son texte qu'au-delà de la borne : sans la règle, il serait lu.
+ */
+describe("aux bornes de la résolution des styles, le passage est tenu pour masqué", () => {
+  const HIDDEN_ONE =
+    "[Ce document contient 1 passage en texte masqué, qui n'a pas été lu.]";
+  /** S0 masque son texte ; S1 à S64 en dérivent, chacun du précédent : 65 styles. */
+  const CHAIN = 65;
+
+  test("Word, une chaîne de 65 styles dont seul le premier masque", async () => {
+    const styles = Array.from({ length: CHAIN }, (_, i) =>
+      i === 0
+        ? '<w:style w:type="paragraph" w:styleId="S0"><w:name w:val="S0"/><w:rPr><w:vanish/></w:rPr></w:style>'
+        : `<w:style w:type="paragraph" w:styleId="S${i}"><w:name w:val="S${i}"/><w:basedOn w:val="S${i - 1}"/></w:style>`,
+    ).join("");
+    const text = await textOf(
+      docx(
+        [wp("Visible"), wp("SECRET", `<w:pStyle w:val="S${CHAIN - 1}"/>`)].join(
+          "",
+        ),
+        { styles },
+      ),
+    );
+    expect(text).toBe(`Visible\n\n${HIDDEN_ONE}`);
+  });
+
+  test("OpenDocument, une chaîne de 65 styles parents dont seul le premier masque", async () => {
+    const styles = Array.from({ length: CHAIN }, (_, i) =>
+      i === 0
+        ? '<style:style style:name="S0" style:family="text"><style:text-properties text:display="none"/></style:style>'
+        : `<style:style style:name="S${i}" style:family="text" style:parent-style-name="S${i - 1}"/>`,
+    ).join("");
+    const text = await textOf(
+      odt(
+        `<text:p>Visible<text:span text:style-name="S${CHAIN - 1}">SECRET</text:span></text:p>`,
+        { styles },
+      ),
+    );
+    expect(text).toBe(`Visible\n\n${HIDDEN_ONE}`);
+  });
+
+  test("Word, un style écrit dix fois, dont seule la neuvième définition dérive d'un style masqué", async () => {
+    const definitions = Array.from(
+      { length: 10 },
+      (_, i) =>
+        `<w:style w:type="character" w:styleId="X"><w:name w:val="X"/><w:basedOn w:val="${i === 8 ? "Cache" : "Simple"}"/></w:style>`,
+    );
+    const text = await textOf(
+      docx(
+        `<w:p><w:r><w:t xml:space="preserve">Visible</w:t></w:r><w:r><w:rPr><w:rStyle w:val="X"/></w:rPr><w:t>SECRET</w:t></w:r></w:p>`,
+        {
+          styles: [
+            '<w:style w:type="character" w:styleId="Cache"><w:name w:val="Cache"/><w:rPr><w:vanish/></w:rPr></w:style>',
+            '<w:style w:type="character" w:styleId="Simple"><w:name w:val="Simple"/><w:rPr><w:b/></w:rPr></w:style>',
+            ...definitions,
+          ].join(""),
+        },
+      ),
+    );
+    expect(text).toBe(`Visible\n\n${HIDDEN_ONE}`);
+  });
+
+  test("OpenDocument, un style écrit dix fois, dont seule la neuvième définition a un parent masqué", async () => {
+    const definitions = Array.from(
+      { length: 10 },
+      (_, i) =>
+        `<style:style style:name="X" style:family="text" style:parent-style-name="${i === 8 ? "Cache" : "Simple"}"/>`,
+    );
+    const text = await textOf(
+      odt(
+        '<text:p>Visible<text:span text:style-name="X">SECRET</text:span></text:p>',
+        {
+          styles: [
+            '<style:style style:name="Cache" style:family="text"><style:text-properties text:display="none"/></style:style>',
+            '<style:style style:name="Simple" style:family="text"><style:text-properties style:text-underline-style="solid"/></style:style>',
+          ].join(""),
+          automaticStyles: definitions.join(""),
+        },
+      ),
+    );
+    expect(text).toBe(`Visible\n\n${HIDDEN_ONE}`);
+  });
+
+  test("OpenDocument, un passage à 17 noms de classe, dont seul le dix-septième masque", async () => {
+    const classes = Array.from({ length: 17 }, (_, i) =>
+      i === 16 ? "Cache" : `C${i}`,
+    );
+    const text = await textOf(
+      odt(
+        `<text:p>Visible<text:span text:class-names="${classes.join(" ")}">SECRET</text:span><text:span text:class-names="${classes.slice(0, 16).join(" ")}">, lisible</text:span></text:p>`,
+        {
+          styles: [
+            '<style:style style:name="Cache" style:family="text"><style:text-properties text:display="none"/></style:style>',
+            ...classes
+              .slice(0, 16)
+              .map(
+                (name) =>
+                  `<style:style style:name="${name}" style:family="text"><style:text-properties style:text-underline-style="solid"/></style:style>`,
+              ),
+          ].join(""),
+        },
+      ),
+    );
+    expect(text).toBe(`Visible, lisible\n\n${HIDDEN_ONE}`);
   });
 });
 

@@ -1481,12 +1481,17 @@ fichier de Fichiers, `read_file_content` de Google Drive), est lu par un seul ch
   `w:docDefaults`. `w:vanish` est une propriété à bascule, que Word combine d'un style à l'autre :
   ici, un passage est masqué dès que l'un de ses styles le masque, et seul `w:vanish w:val="0"` posé
   sur le passage le démasque. On masque donc parfois plus que Word (deux styles masqués qui
-  s'annulent), jamais moins. Côté OpenDocument : `text:display="none"` (ou `condition`, jamais
-  évaluée) dans le style d'un passage, d'un lien ou d'un paragraphe, de leurs parents ou du style par
-  défaut, dans `styles.xml` comme dans `content.xml`, et une section masquée. Une condition de champ
-  n'est jamais évaluée : le passage est tenu pour masqué. Limite : un texte écrit en blanc, en très
-  petit ou hors de la page n'est pas masqué au sens du format, et il est lu. Un test par forme, et un
-  mutant par règle dans le banc `mutants-lecture-bureautique.ts`.
+  s'annulent). Côté OpenDocument : `text:display="none"` (ou `condition`, jamais évaluée) dans le
+  style d'un passage, d'un lien ou d'un paragraphe, de leurs parents, des noms de classe d'un passage
+  (`text:class-names`) ou du style par défaut, dans `styles.xml` comme dans `content.xml`, et une
+  section masquée. Un style écrit deux fois garde le masquage et les styles de base des deux. Une
+  condition de champ n'est jamais évaluée : le passage est tenu pour masqué. **Aux bornes de la
+  résolution des styles, le passage est tenu pour masqué**, pour qu'en cas de doute le texte ne soit
+  pas lu : au-delà de 64 styles parcourus pour un passage (sa chaîne de styles de base), de 8 styles
+  de base pour un même style (un style écrit plusieurs fois), ou de 16 noms de classe. Ces bornes sont
+  là parce que c'est le document qui choisit ces longueurs. Limite : un texte écrit en blanc, en très
+  petit ou hors de la page n'est pas masqué au sens du format, et il est lu. Un test par forme et par
+  borne, et un mutant par règle dans le banc `mutants-lecture-bureautique.ts`.
 - **Le type se lit dans le contenu.** Un fichier annoncé Word ou OpenDocument sans la signature d'une
   archive ZIP est refusé. Un `.docx` ou un `.odt` que le poste n'a pas typé (sans type,
   `application/octet-stream`, `application/zip`) est envoyé à la lecture s'il a cette signature : son
