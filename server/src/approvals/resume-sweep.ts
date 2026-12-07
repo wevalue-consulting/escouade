@@ -573,6 +573,33 @@ export function createApprovalResumeTick(deps: {
   };
 
   /*
+   * Escouade (#663) : LE REFUS DU DÉPLOIEMENT CLÔT CE QUI ATTENDAIT LA DEMANDE. Use Bots coupé, ou
+   * le modèle du collègue IA hors de la liste : la reprise enregistre le refus sur la demande et la
+   * clôt, sans action ni suite (`service.ts`, `resume`). Le passage d'une routine qui attendait
+   * restait `waiting` pour toujours, le run d'un objectif aussi, et la ligne d'un groupe. Ils sont
+   * clos ici, après la reprise : le passage et le run finissent en échec, avec le refus pour raison,
+   * comme le lanceur des routines finit un tour que la même vérification refuse à son admission.
+   * La ligne d'un groupe prend la phrase neutre, que tous les membres lisent.
+   *
+   * Seulement si c'est bien ce refus qui a clos la demande : la reprise ne clôt que si elle a pu
+   * l'enregistrer, et un autre réplica a pu enregistrer autre chose avant elle.
+   */
+  const fermerApresUnRefus = async (
+    ownerUserId: string,
+    approvalId: string,
+    refus: string,
+  ) => {
+    const request = await approvalService.store.get(ownerUserId, approvalId);
+    if (request.status !== "completed" || request.result?.error !== refus)
+      return;
+    await finirLesRunsEnAttente(approvalId, refus);
+    await groupConversations.closeWaiting(
+      approvalId,
+      RESUME_NOT_CARRIED_ON_GROUP_LINE,
+    );
+  };
+
+  /*
    * Escouade (#457) : UNE REPRISE COUPÉE QUI A PU AGIR N'EST JAMAIS REFAITE. Le serveur s'est arrêté
    * pendant la reprise (un redémarrage, une panne) : elle est restée prise, son bail passé. L'action
    * validée a pu être faite, ou le tour qui reprenait la conversation a pu agir (envoyer, écrire),
@@ -642,6 +669,30 @@ export function createApprovalResumeTick(deps: {
           error: words.reason,
         });
       await approvalService.store.finish(ownerUserId, approvalId);
+      /*
+       * Escouade (#663) : LA REPRISE COUPÉE D'UNE PERSONNE ÉCARTÉE NE COMPTE PAS D'ÉCHEC. Ce qui
+       * l'attendait est clos comme pour une décision qu'on ne reprend pas ({@link fermerCeQuiAttend}) :
+       * le passage de la routine est sauté, avec ce qu'est devenue l'action, lu sur la demande avant
+       * la raison de la coupure, et la règle des dix échecs ne le compte pas. Rien n'est dit : elle n'a
+       * plus accès. Une vérification qui n'a pas pu lire n'est pas une réponse : la reprise coupée
+       * finit comme avant, en échec, plutôt que de laisser la routine attendre pour toujours.
+       */
+      let ecartee: Ecart | null = null;
+      try {
+        ecartee = await deps.ecart(ownerUserId);
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            type: "approval-resume-cut-off-owner-unchecked",
+            error: error instanceof Error ? error.message : String(error),
+            timestamp: new Date().toISOString(),
+          }),
+        );
+      }
+      if (ecartee) {
+        await fermerCeQuiAttend(approvalId, ecartee, etatDeLAction(request));
+        return;
+      }
       /*
        * Escouade (#512) : dans un groupe, tous les membres lisent la ligne, et l'aperçu de la
        * conversation : la phrase sans « your ». Seul l'envoi hors de l'écran (`notify`), qui ne
@@ -805,17 +856,23 @@ export function createApprovalResumeTick(deps: {
       let abandon: ((reason: string) => Promise<void>) | undefined;
       try {
         const input = resumePayloadSchema.parse(item.payload);
+        // Escouade (#663) : le refus du déploiement, quand la reprise en a reçu un.
+        let refusDuDeploiement: string | undefined;
         const resumeDependencies: ApprovalResumeDependencies = {
           // Asked before the action runs: with Use Bots off, or the Bot's model off the allowlist,
           // nothing is carried out and the refusal is final rather than retried.
-          refusal: (action) =>
-            headlessTurnRefusal({
+          refusal: async (action) => {
+            const refus = await headlessTurnRefusal({
               ownerUserId: action.actorId,
               agentId: action.botId,
               threadId: action.threadId,
               // Escouade (#352) : le refus est écrit dans la chaîne gardée avec la demande.
               ...(action.chaine ? { chaine: action.chaine } : {}),
-            }),
+            });
+            // Escouade (#663) : noté, pour clore après la reprise ce qui attendait la demande.
+            if (refus) refusDuDeploiement = refus;
+            return refus;
+          },
           validate: (action) =>
             approvalService.validateReentry(action, () =>
               executeApprovedAction(action),
@@ -1079,6 +1136,12 @@ export function createApprovalResumeTick(deps: {
           input.approvalId,
           resumeDependencies,
         );
+        if (refusDuDeploiement !== undefined)
+          await fermerApresUnRefus(
+            input.ownerUserId,
+            input.approvalId,
+            refusDuDeploiement,
+          );
         if (
           !(await approvalQueue.finish({
             kind: item.kind,

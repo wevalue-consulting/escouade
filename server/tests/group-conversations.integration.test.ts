@@ -157,6 +157,8 @@ function service(options: {
       ? { listenForConsent: options.listenForConsent }
       : {}),
     ...(options.activity ? { activity: options.activity } : {}),
+    // Escouade (#663) : personne n'est écartée ici.
+    ecart: async () => null,
   });
   return { conversations, calls, audit };
 }

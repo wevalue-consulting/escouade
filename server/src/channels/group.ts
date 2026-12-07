@@ -51,6 +51,10 @@ import {
 } from "../db/schema/core";
 import { groupBotThreads, groupMessages } from "../db/schema/group";
 import { workItems } from "../db/schema/work";
+import {
+  type EcartDeLaPersonne,
+  tourDeGroupeSauteParce,
+} from "../people/ecart";
 import { leadingSkillCommand } from "../plugins/picked-skill";
 import type { CheckPrivateShare } from "../proactive/private-share";
 import type { WorkQueue } from "../work/queue";
@@ -699,6 +703,11 @@ export function createGroupConversations(deps: {
     ownerUserId: string,
     agentId: string,
   ) => () => { botId: string; serverId: string; message: string }[];
+  /**
+   * Escouade (#663) : la personne du tour est-elle écartée, lu en base avant chaque tour de groupe
+   * (`people/ecart.ts`). Exigé, pour que le câblage ne puisse pas l'oublier.
+   */
+  ecart: EcartDeLaPersonne;
 }) {
   /**
    * Whether a Bot's line may be shown to this group now. `allowed`, or held behind the owner's
@@ -1442,6 +1451,42 @@ export function createGroupConversations(deps: {
       });
       if (!item) return false;
       const turn = turnSchema.parse(item.payload);
+      /*
+       * Escouade (#663) : UNE PERSONNE ÉCARTÉE N'A PLUS DE TOUR DE GROUPE. Son message était en file,
+       * ou un collègue IA en a passé la parole à un autre (`relay`, au nom de la même personne),
+       * puis son accès a été retiré, ou elle n'a plus de rôle. Aucun collègue IA ne répond : le tour
+       * est fini, sans essai compté, avec sa raison sur la ligne de la file. Rien n'est écrit dans
+       * la conversation, que tous ses membres lisent. Avant la liste des collègues IA (`roster`),
+       * qui lit le rôle par `actorFor` et lève sans rôle : le tour aurait été rendu et retenté.
+       *
+       * Une panne n'est pas une réponse : le tour est rendu, comme pour toute autre erreur, et la
+       * prise suivante relit.
+       */
+      let ecartee: Awaited<ReturnType<EcartDeLaPersonne>>;
+      try {
+        ecartee = await deps.ecart(turn.ownerUserId);
+      } catch (error) {
+        await deps.queue.release({
+          kind: item.kind,
+          key: item.key,
+          owner: deps.owner,
+          delayMs: 10_000,
+          reason: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
+      if (ecartee) {
+        if (
+          !(await deps.queue.finish({
+            kind: item.kind,
+            key: item.key,
+            owner: deps.owner,
+            reason: tourDeGroupeSauteParce(ecartee),
+          }))
+        )
+          throw new Error("The group turn lease was lost.");
+        return true;
+      }
       try {
         await deps.busy?.(turn, true).catch(() => {});
         // One Bot after another, so each later Bot reads what the earlier ones said.

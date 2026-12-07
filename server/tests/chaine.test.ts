@@ -259,6 +259,8 @@ describe("une consultation porte la chaîne de la demande qui la lance", () => {
       },
       buildAgentFor: async () => new Silencieux(),
       withdrawApprovals: async () => undefined,
+      // Escouade (#663) : personne n'est écartée ici.
+      ecart: async () => null,
     });
     const outil = subagents.toolForRun({
       actorId: "personne-1",

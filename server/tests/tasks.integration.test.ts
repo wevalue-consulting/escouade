@@ -1941,6 +1941,8 @@ const answerTick = (
       toldElsewhere.push(input);
     },
     auditStore: createAuditStore(database),
+    // Escouade (#663) : personne n'est écartée ici.
+    ecart: async () => null,
     ...extra,
   });
 

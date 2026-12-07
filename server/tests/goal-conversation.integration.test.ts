@@ -88,6 +88,8 @@ const goalStore = createResponsibilityStore(database, {
       );
     return row ? { threadId: row.threadId } : null;
   },
+  // Escouade (#663) : personne n'est écartée ici.
+  ecart: async () => null,
 });
 const ingested: unknown[] = [];
 let routinesWereAdded = false;

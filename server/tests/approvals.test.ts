@@ -293,6 +293,8 @@ async function subagentApprovalFixture(turnTimeoutMs?: number) {
       );
       for (const row of pending) await store.decide(owner, row.id, "deny");
     },
+    // Escouade (#663) : personne n'est écartée ici.
+    ecart: async () => null,
   });
   return {
     store,

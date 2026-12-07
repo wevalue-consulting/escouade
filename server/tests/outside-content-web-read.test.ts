@@ -2175,6 +2175,8 @@ async function subagentTask(parentMessages: Message[] | undefined) {
       return child;
     },
     withdrawApprovals: async () => undefined,
+    // Escouade (#663) : personne n'est écartée ici.
+    ecart: async () => null,
   });
   const start = () =>
     subagents

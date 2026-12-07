@@ -26,19 +26,32 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { AbstractAgent, type BaseEvent, type Message } from "@ag-ui/client";
 import { OUTCOME_UNKNOWN } from "@openbot/shared/approval-outcomes";
 import { readConnectPrompt } from "@openbot/shared/connect-prompt";
 import { RECORDER_EXTENSION_ID } from "@openbot/shared/recorder-extension";
 import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, eq, inArray, isNotNull, like, sql } from "drizzle-orm";
+import { EMPTY, Observable } from "rxjs";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
+import { createSubagents } from "../src/agents/subagent";
+import {
+  createWakeUpRunner,
+  createWakeUpStore,
+  WAKE_UP_KIND,
+} from "../src/agents/wake-up";
 import { createApp } from "../src/app";
 import {
   type ApprovedActionDependencies,
   createApprovedActionExecutor,
 } from "../src/approvals/execute";
+import {
+  createPersonResponseTick,
+  type LanceurDesReprises,
+} from "../src/approvals/person-response-sweep";
+import { createQuestionAuthority } from "../src/approvals/question-authority";
 import {
   createApprovalResumeTick,
   RESUME_NOT_CARRIED_ON_GROUP_LINE,
@@ -54,6 +67,11 @@ import {
 import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
 import { createAuth } from "../src/auth";
 import { createRoleRepository } from "../src/auth/guards";
+import {
+  createGroupConversations,
+  createGroupStore,
+  GROUP_TURN_KIND,
+} from "../src/channels/group";
 import { createChannelStore } from "../src/channels/routes";
 import { createRunSources } from "../src/channels/run-source";
 import { createThreadIdentity } from "../src/channels/thread-identity";
@@ -67,6 +85,7 @@ import {
   channelMemberships,
   channels,
   credentials,
+  groupMessages,
   mcpServers,
   mcpTools,
   mcpUserCredentials,
@@ -89,6 +108,11 @@ import { createPeopleStore } from "../src/people/store";
 import { createPluginStore } from "../src/plugins/store";
 import { grantedTools, REFUSAL_MARKER } from "../src/plugins/tools";
 import { createRecorderExtension } from "../src/recorder/wiring";
+import {
+  createResponsibilityEngine,
+  RESPONSIBILITY_RUN_KIND,
+} from "../src/responsibilities/engine";
+import { createResponsibilityStore } from "../src/responsibilities/store";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
 import { createRoutineRunner } from "../src/routines/runner";
 import { createRoutineStore } from "../src/routines/store";
@@ -1697,5 +1721,851 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
         error: PAS_FAITE,
       });
     }, 30_000);
+
+    /*
+     * Escouade (#663) : un serveur arrêté pendant la suite, après l'action validée, laisse la reprise
+     * prise, son bail passé : elle est lue coupée, et jamais refaite. Puis l'accès de A est retiré.
+     * Avant, le passage de sa routine finissait en échec, compté dans les dix ; il est sauté, et dit
+     * que l'action a été faite. Celui de B finit en échec, comme avant.
+     */
+    test("#663 : la reprise coupée de A ne compte pas d'échec, son passage est sauté ; celle de B finit en échec, comme avant", async () => {
+      const a = await personne("a");
+      const b = await personne("b");
+      const attenteA = await enAttente(a);
+      const attenteB = await enAttente(b);
+      for (const [qui, attente] of [
+        [a, attenteA],
+        [b, attenteB],
+      ] as const) {
+        const [prise] = await queue.claim({
+          kind: "approval.resume",
+          owner: `${prefixe}-arrete`,
+          leaseMs: 60_000,
+          only: sql`"work_items"."key" = ${attente.requestId}`,
+        });
+        if (!prise) throw new Error("La reprise n'est pas en file.");
+        const demande = await approvals.get(qui.id, attente.requestId);
+        expect(
+          await approvals.consume(
+            qui.id,
+            attente.requestId,
+            demande.action.actionDigest,
+          ),
+        ).toBe(true);
+        await approvals.saveResult(qui.id, attente.requestId, {
+          content: "Envoyé.",
+        });
+        await database
+          .update(workItems)
+          .set({
+            leaseUntil: sql`now() - interval '1 second'`,
+            updatedAt: sql`now() - interval '1 second'`,
+            runAt: new Date("1980-01-01T00:00:00Z"),
+          })
+          .where(
+            and(
+              eq(workItems.kind, "approval.resume"),
+              eq(workItems.key, attente.requestId),
+            ),
+          );
+      }
+      expect((await acces(a.id, true)).status).toBe(200);
+
+      const { tick, actions, reprises, fermes } = boucle();
+      await jusquAuBout(tick, [attenteA.requestId, attenteB.requestId]);
+
+      // Coupée, jamais refaite : ni action ni tour, pour personne.
+      expect(actions).toEqual([]);
+      expect(reprises).toEqual([]);
+      expect(await passage(attenteA.routineRunId)).toMatchObject({
+        status: "skipped",
+        error: FAITE,
+        waiting: null,
+      });
+      expect(await routineStore.consecutiveFailures(a.routineId)).toBe(0);
+      expect(await passage(attenteB.routineRunId)).toMatchObject({
+        status: "failed",
+        waiting: null,
+      });
+      expect(await routineStore.consecutiveFailures(b.routineId)).toBe(1);
+      // La ligne d'un groupe qui attendait A prend la phrase neutre, pas celle de la coupure.
+      expect(
+        fermes.filter((ferme) => ferme.approvalId === attenteA.requestId),
+      ).toEqual([
+        {
+          approvalId: attenteA.requestId,
+          text: RESUME_NOT_CARRIED_ON_GROUP_LINE,
+        },
+      ]);
+    }, 30_000);
+  });
+});
+
+/*
+ * Escouade (#663, suite de #645) : chaque autre chemin sans écran qui agit au nom de la personne.
+ * Pour chacun, l'essai à deux comptes : A est écartée (accès retiré par la vraie route de
+ * l'administration, ou plus de rôle), et son passage suivant ne fait partir aucun tour ; celui de B
+ * part. Chaque chemin est branché comme dans `index.ts`, avec la vraie vérification
+ * (`createEcartDeLaPersonne`), la vraie file et les vrais magasins. Seuls les tours du modèle sont
+ * remplacés, par des fonctions qui notent pour qui ils partent.
+ *
+ * Le cas « sans rôle » de chaque chemin dit où est la vérification : `actorFor` lève sans rôle, et
+ * une vérification placée après lui ne verrait jamais cette personne.
+ */
+describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tours de groupe et sous-agents ne partent plus en son nom", () => {
+  const prefixe = `ecart663-${suite}`;
+  const ADMIN = {
+    id: `${prefixe}-admin`,
+    email: `${prefixe}-admin@example.test`,
+    name: "Administratrice",
+    image: null,
+  };
+  const personnes: string[] = [];
+  const collegues: string[] = [];
+  /** Les lignes de file que ce bloc a mises en file, par sorte, pour n'effacer qu'elles. */
+  const cles: { kind: string; key: string }[] = [];
+  /** Due avant tout ce qu'un autre fichier aurait laissé dans la même base. */
+  const AUTREFOIS = new Date("1980-01-01T00:00:00Z");
+
+  const auditStore = createAuditStore(database);
+  const roleRepository = createRoleRepository(database);
+  /** Comme `index.ts` : le rôle relu à chaque fois, et `SansRole` sans rôle. */
+  const actorFor = async (id: string): Promise<AgentActor> => {
+    const roles = await roleRepository.rolesForUser(id);
+    if (!roles.includes("admin") && !roles.includes("user"))
+      throw new SansRole("A routine requires an authorized owner.");
+    return { id, role: roles.includes("admin") ? "admin" : "user" };
+  };
+  const people = createPeopleStore(database, []);
+  const ecart = createEcartDeLaPersonne({ people, actorFor });
+  const threadIdentity = createThreadIdentity(`deploiement-${prefixe}`);
+  const channelStore = createChannelStore(database, profiles, threadIdentity);
+  const queue = createWorkQueue(database);
+  const { sourceForCoordinationRun } = createRunSources(database);
+
+  /** L'écran Personnes de l'administration, par la vraie route. */
+  const app = createApp(
+    loadConfig(testEnvironment()),
+    {
+      handler: () => new Response(null, { status: 204 }),
+      api: { getSession: async () => ({ user: ADMIN }) },
+    } as never,
+    { rolesForUser: async () => ["admin"] },
+    ...(Array.from({ length: 9 }) as never[]),
+    auditStore as never,
+    ...(Array.from({ length: 4 }) as never[]),
+    people as never,
+  );
+
+  /** Les deux façons d'être écartée, et le début de la raison que chacune laisse. */
+  const FACONS = [
+    {
+      facon: "accès retiré par l'administrateur",
+      cause: "Its owner's access was removed",
+      ecarter: async (id: string) => {
+        const reponse = await app.request(
+          `http://openbot.test/api/admin/people/${id}/access`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ revoked: true }),
+          },
+        );
+        expect(reponse.status).toBe(200);
+      },
+    },
+    {
+      facon: "plus de rôle",
+      cause: "Its owner has no role on this deployment any more",
+      ecarter: async (id: string) => {
+        await database.delete(userRoles).where(eq(userRoles.userId, id));
+      },
+    },
+  ] as const;
+
+  /** Une personne avec son rôle, son collègue IA et leur conversation. */
+  async function personne(nom: string) {
+    const id = `${prefixe}-${nom}-${randomUUID().slice(0, 8)}`;
+    await database
+      .insert(users)
+      .values({ id, email: `${id}@example.test`, name: nom });
+    await database.insert(userRoles).values({ userId: id, role: "user" });
+    personnes.push(id);
+    const owner: AgentActor = { id, role: "user" };
+    const collegue = await profiles.create(owner, {
+      name: `Veille ${nom}`,
+      title: "Veille",
+      roleDescription: "Fait le point du matin.",
+      visibility: "private",
+    });
+    collegues.push(collegue.id);
+    const conversation = await channelStore.direct(owner, collegue.id);
+    return { id, owner, botId: collegue.id, conversation };
+  }
+  type Personne = Awaited<ReturnType<typeof personne>>;
+
+  /** Ce qui est en file pour ce bloc, mis en tête de file. */
+  async function enTete(kind: string, key: string) {
+    cles.push({ kind, key });
+    await database
+      .update(workItems)
+      .set({ runAt: AUTREFOIS })
+      .where(and(eq(workItems.kind, kind), eq(workItems.key, key)));
+  }
+
+  async function ligneDeFile(kind: string, key: string) {
+    const [row] = await database
+      .select()
+      .from(workItems)
+      .where(and(eq(workItems.kind, kind), eq(workItems.key, key)));
+    return row;
+  }
+
+  /** Fait passer une boucle jusqu'à ce que ces lignes de file soient finies. */
+  async function jusquAuBout(
+    passe: () => Promise<unknown>,
+    kind: string,
+    keys: string[],
+  ) {
+    for (let essai = 0; essai < 20; essai += 1) {
+      const finies = await database
+        .select({ key: workItems.key })
+        .from(workItems)
+        .where(
+          and(
+            eq(workItems.kind, kind),
+            inArray(workItems.key, keys),
+            isNotNull(workItems.finishedAt),
+          ),
+        );
+      if (finies.length === keys.length) return;
+      await passe();
+    }
+    throw new Error(`les lignes ${kind} ne sont pas allées au bout`);
+  }
+
+  beforeAll(async () => {
+    await database.insert(users).values({
+      id: ADMIN.id,
+      email: ADMIN.email,
+      name: ADMIN.name,
+    });
+  });
+
+  afterAll(async () => {
+    for (const { kind, key } of cles)
+      await database
+        .delete(workItems)
+        .where(and(eq(workItems.kind, kind), eq(workItems.key, key)));
+    const leurs = await database
+      .select({ id: channelMemberships.channelId })
+      .from(channelMemberships)
+      .where(inArray(channelMemberships.userId, personnes));
+    if (leurs.length)
+      await database.delete(channels).where(
+        inArray(
+          channels.id,
+          leurs.map((row) => row.id),
+        ),
+      );
+    await database.delete(revokedAccess).where(
+      inArray(
+        revokedAccess.email,
+        personnes.map((id) => `${id}@example.test`),
+      ),
+    );
+    await database
+      .delete(users)
+      .where(inArray(users.id, [...personnes, ADMIN.id]));
+    if (collegues.length) {
+      await database
+        .delete(agentProfiles)
+        .where(inArray(agentProfiles.agentId, collegues));
+      await database.delete(agents).where(inArray(agents.id, collegues));
+    }
+  });
+
+  describe("les objectifs et leurs déclencheurs", () => {
+    /** Le vrai magasin des objectifs, avec la cible relue comme `index.ts` la relit. */
+    const objectifs = createResponsibilityStore(database, {
+      resolveTarget: async (ownerUserId, agentId, channelId) => {
+        const actor = await actorFor(ownerUserId);
+        const [collegue, conversation] = await Promise.all([
+          profiles.get(actor, agentId),
+          channelStore.get(actor, channelId),
+        ]);
+        return collegue &&
+          conversation?.active &&
+          conversation.agentIds.includes(agentId)
+          ? { threadId: conversation.threadId }
+          : null;
+      },
+      ecart,
+    });
+    let tours: string[] = [];
+    const moteur = createResponsibilityEngine({
+      store: objectifs,
+      queue,
+      runTurn: async (input) => {
+        tours.push(input.ownerUserId);
+        return { replyText: "Point fait." };
+      },
+    });
+
+    /** Un objectif de la personne, qu'un évènement GitHub `push` réveille aussi. */
+    async function objectif(qui: Personne) {
+      return objectifs.create(qui.id, {
+        agentId: qui.botId,
+        channelId: qui.conversation.id,
+        title: "Suivre les livraisons",
+        instruction: "Faire le point des livraisons.",
+        successCriteria: "Chaque livraison est signalée.",
+        subscriptions: [{ source: "github", eventType: "push" }],
+      });
+    }
+
+    async function run(runId: string) {
+      const [row] = await database
+        .select()
+        .from(responsibilityRuns)
+        .where(eq(responsibilityRuns.id, runId));
+      return row;
+    }
+
+    /** Les runs de A et de B, mis en file par `evenement`, puis passés par le vrai moteur. */
+    async function runsDe(
+      a: Personne,
+      b: Personne,
+      evenement: (qui: Personne, but: string) => Promise<string[]>,
+      avant: () => Promise<void>,
+    ) {
+      const butA = await objectif(a);
+      const butB = await objectif(b);
+      await avant();
+      const [runA] = await evenement(a, butA.id);
+      const [runB] = await evenement(b, butB.id);
+      if (!runA || !runB) throw new Error("aucun run en file");
+      await enTete(RESPONSIBILITY_RUN_KIND, runA);
+      await enTete(RESPONSIBILITY_RUN_KIND, runB);
+      tours = [];
+      await jusquAuBout(
+        () => moteur.dispatch({ owner: `${prefixe}-objectifs`, limit: 1 }),
+        RESPONSIBILITY_RUN_KIND,
+        [runA, runB],
+      );
+      return {
+        runA: await run(runA),
+        runB: await run(runB),
+        // Seulement les tours de ce bloc : la file peut porter ceux d'un autre fichier.
+        tours: tours.filter((id) => id === a.id || id === b.id),
+      };
+    }
+
+    /** Exécuter maintenant : un évènement manuel qui nomme l'objectif. */
+    const executerMaintenant = async (qui: Personne, but: string) =>
+      (
+        await moteur.ingest({
+          ownerUserId: qui.id,
+          responsibilityId: but,
+          source: "manual",
+          externalId: randomUUID(),
+          type: "requested",
+          payload: {},
+        })
+      ).runIds;
+    /** Un déclencheur : un évènement GitHub `push`, que l'abonnement de l'objectif reçoit. */
+    const declencheur = async (qui: Personne) =>
+      (
+        await moteur.ingest({
+          ownerUserId: qui.id,
+          source: "github",
+          externalId: randomUUID(),
+          type: "push",
+          payload: { ref: "refs/heads/main" },
+        })
+      ).runIds;
+
+    for (const { facon, cause, ecarter } of FACONS)
+      for (const [nom, evenement] of [
+        ["Exécuter maintenant", executerMaintenant],
+        ["un déclencheur", declencheur],
+      ] as const)
+        test(`essai à deux comptes, ${facon}, ${nom} : le run de A est sauté, sans tour ; celui de B part`, async () => {
+          const a = await personne("a");
+          const b = await personne("b");
+
+          const { runA, runB, tours } = await runsDe(a, b, evenement, () =>
+            ecarter(a.id),
+          );
+
+          expect(tours).toEqual([b.id]);
+          expect(runA).toMatchObject({
+            status: "skipped",
+            error: `${cause}, so the goal did not run.`,
+          });
+          expect(runA?.finishedAt).not.toBeNull();
+          expect(runB).toMatchObject({
+            status: "succeeded",
+            replyText: "Point fait.",
+          });
+        });
+
+    test("la vérification ne peut pas lire : le run est sauté, sans tour, avec sa raison", async () => {
+      const a = await personne("a");
+      const butA = await objectif(a);
+      const enPanne = createResponsibilityStore(database, {
+        resolveTarget: async () => {
+          throw new Error(
+            "La cible n'est pas lue quand la vérification lâche.",
+          );
+        },
+        ecart: async () => {
+          throw new Error("la base ne répond pas");
+        },
+      });
+      const [runId] = await executerMaintenant(a, butA.id);
+      if (!runId) throw new Error("aucun run en file");
+      cles.push({ kind: RESPONSIBILITY_RUN_KIND, key: runId });
+
+      expect(await enPanne.beginRun(runId)).toBeNull();
+      expect(await run(runId)).toMatchObject({
+        status: "skipped",
+        error:
+          "Its owner's access could not be checked, so the goal did not run.",
+      });
+    });
+  });
+
+  describe("les réveils", () => {
+    /** Un jour ancien pour le magasin : les réveils de ce bloc sont dus avant tous les autres. */
+    const autrefois = new Date(Date.UTC(1999, 0, 1));
+    const reveils = createWakeUpStore(database, { now: () => autrefois });
+    let tours: string[] = [];
+    const boucle = createWakeUpRunner({
+      queue,
+      store: reveils,
+      owner: `${prefixe}-reveils`,
+      actorFor,
+      channels: channelStore,
+      runTurn: async (input) => {
+        tours.push(input.ownerUserId);
+        return { replyText: "Le build est passé." };
+      },
+      ecart,
+    });
+
+    async function reveilDe(qui: Personne) {
+      const reveil = await reveils.schedule({
+        ownerUserId: qui.id,
+        agentId: qui.botId,
+        reason: "Revoir le build.",
+        dueAt: new Date(autrefois.getTime() + 5 * 60_000),
+      });
+      cles.push({ kind: WAKE_UP_KIND, key: reveil.id });
+      return reveil.id;
+    }
+
+    const issue = async (qui: Personne, id: string) =>
+      (await reveils.list(qui.id, qui.botId)).find((reveil) => reveil.id === id)
+        ?.outcome;
+
+    for (const { facon, cause, ecarter } of FACONS)
+      test(`essai à deux comptes, ${facon} : le réveil de A est sauté, sans tour ; celui de B part`, async () => {
+        const a = await personne("a");
+        const b = await personne("b");
+        const reveilA = await reveilDe(a);
+        const reveilB = await reveilDe(b);
+        await ecarter(a.id);
+
+        tours = [];
+        await jusquAuBout(() => boucle.sweep(), WAKE_UP_KIND, [
+          reveilA,
+          reveilB,
+        ]);
+
+        expect(tours.filter((id) => id === a.id || id === b.id)).toEqual([
+          b.id,
+        ]);
+        expect(await issue(a, reveilA)).toMatchObject({
+          status: "skipped",
+          detail: `${cause}, so the follow-up did not run.`,
+        });
+        expect(await issue(b, reveilB)).toMatchObject({ status: "succeeded" });
+      });
+
+    test("la vérification ne peut pas lire : le réveil est sauté, sans tour, avec sa raison", async () => {
+      const a = await personne("a");
+      const reveilA = await reveilDe(a);
+      const enPanne = createWakeUpRunner({
+        queue,
+        store: reveils,
+        owner: `${prefixe}-reveils`,
+        actorFor,
+        channels: channelStore,
+        runTurn: async () => {
+          throw new Error("Aucun tour quand la vérification lâche.");
+        },
+        ecart: async () => {
+          throw new Error("la base ne répond pas");
+        },
+      });
+
+      await jusquAuBout(() => enPanne.sweep(), WAKE_UP_KIND, [reveilA]);
+
+      expect(await issue(a, reveilA)).toMatchObject({
+        status: "skipped",
+        detail:
+          "Its owner's access could not be checked, so the follow-up did not run.",
+      });
+    });
+  });
+
+  describe("les réponses aux questions", () => {
+    /** Ce que la boucle a fait savoir hors de l'écran (Slack, téléphone), et à qui. */
+    let ditAilleurs: string[] = [];
+    let tours: string[] = [];
+    const reponses = createPersonResponseTick({
+      approvalQueue: queue,
+      personResponseOwner: `${prefixe}-reponses`,
+      // Comme `index.ts` : la conversation de la question, et le collègue IA relu pour la personne.
+      authoriseQuestion: createQuestionAuthority({
+        sourceForCoordinationRun,
+        botAvailable: async (actorId, botId) =>
+          Boolean(await profiles.get(await actorFor(actorId), botId)),
+      }),
+      approvalContinuationRunner: (async (input: { ownerUserId: string }) => {
+        tours.push(input.ownerUserId);
+        return { replyText: "Je note : vendredi." };
+      }) as unknown as LanceurDesReprises,
+      // Lu seulement pour la question d'un objectif, ce que ces questions ne sont jamais.
+      responsibilityStore: {} as ResponsibilityStore,
+      responsibilityAnswerTurn: () => {
+        throw new Error("Aucune question d'objectif ici.");
+      },
+      sourceForCoordinationRun,
+      channelStore,
+      actorFor,
+      notify: async (scope) => {
+        ditAilleurs.push(scope.ownerUserId);
+      },
+      auditStore,
+      ecart,
+    });
+
+    /** La réponse de la personne à la question qu'une tâche programmée lui a posée, en file. */
+    async function reponseDe(qui: Personne) {
+      const key = `${prefixe}-reponse-${randomUUID()}`;
+      await queue.offer({
+        kind: "person.response",
+        key,
+        payload: {
+          ownerUserId: qui.id,
+          question: {
+            actorId: qui.id,
+            botId: qui.botId,
+            threadId: qui.conversation.threadId,
+            runId: randomUUID(),
+            question: "Quelle date donner à Sam ?",
+            mode: "completed_question",
+            initiator: { kind: "routine", id: `${qui.id}-routine` },
+          },
+          response: "Vendredi.",
+        },
+      });
+      await enTete("person.response", key);
+      return key;
+    }
+
+    for (const { facon, ecarter } of FACONS)
+      test(`essai à deux comptes, ${facon} : la réponse de A n'est pas reprise, sans tour ni avis ; celle de B part`, async () => {
+        const a = await personne("a");
+        const b = await personne("b");
+        const reponseA = await reponseDe(a);
+        const reponseB = await reponseDe(b);
+        await ecarter(a.id);
+
+        tours = [];
+        ditAilleurs = [];
+        await jusquAuBout(reponses, "person.response", [reponseA, reponseB]);
+
+        expect(tours.filter((id) => id === a.id || id === b.id)).toEqual([
+          b.id,
+        ]);
+        // Rien n'est dit à A, nulle part ; B reçoit la réponse de son collègue IA.
+        expect(ditAilleurs.filter((id) => id === a.id)).toEqual([]);
+        expect(ditAilleurs.filter((id) => id === b.id)).toEqual([b.id]);
+        // Finie à son unique essai, sans échec : sa raison est sur la ligne, pour l'exploitant.
+        expect(await ligneDeFile("person.response", reponseA)).toMatchObject({
+          attempts: 1,
+          lastError:
+            facon === "plus de rôle"
+              ? "The person who answered has no role on this deployment any more, so the answer was not picked up."
+              : "The access of the person who answered was removed, so the answer was not picked up.",
+        });
+        expect(
+          (await ligneDeFile("person.response", reponseB))?.lastError,
+        ).toBeNull();
+      });
+
+    test("la vérification ne peut pas lire : rien n'est repris ni dit, et la réponse attend, sans essai compté", async () => {
+      const a = await personne("a");
+      const reponseA = await reponseDe(a);
+      const enPanne = createPersonResponseTick({
+        approvalQueue: queue,
+        personResponseOwner: `${prefixe}-reponses`,
+        authoriseQuestion: async () => undefined,
+        approvalContinuationRunner: (async () => {
+          throw new Error("Aucun tour quand la vérification lâche.");
+        }) as unknown as LanceurDesReprises,
+        responsibilityStore: {} as ResponsibilityStore,
+        responsibilityAnswerTurn: () => {
+          throw new Error("Aucune question d'objectif ici.");
+        },
+        sourceForCoordinationRun,
+        channelStore,
+        actorFor,
+        notify: async (scope) => {
+          ditAilleurs.push(scope.ownerUserId);
+        },
+        auditStore,
+        ecart: async () => {
+          throw new Error("la base ne répond pas");
+        },
+      });
+      ditAilleurs = [];
+
+      await enPanne();
+
+      expect(ditAilleurs).toEqual([]);
+      expect(await ligneDeFile("person.response", reponseA)).toMatchObject({
+        attempts: 0,
+        finishedAt: null,
+        claimedBy: null,
+        lastError:
+          "The access of the person who answered could not be checked, so the answer was not picked up yet.",
+      });
+    });
+  });
+
+  describe("les tours de groupe", () => {
+    let tours: string[] = [];
+    const groupes = createGroupConversations({
+      store: createGroupStore(database, () => threadIdentity.mint()),
+      queue,
+      owner: `${prefixe}-groupes`,
+      // Comme `index.ts` : les collègues IA du groupe que la personne peut encore utiliser.
+      roster: async (ownerUserId, channelId) => {
+        const actor = await actorFor(ownerUserId);
+        const conversation = await channelStore.get(actor, channelId);
+        if (!conversation || conversation.agentIds.length < 2) return null;
+        const bots = [];
+        for (const agentId of conversation.agentIds) {
+          const profil = await profiles.get(actor, agentId);
+          if (profil) bots.push({ id: agentId, name: profil.name });
+        }
+        return bots;
+      },
+      runTurn: async (input) => {
+        tours.push(input.ownerUserId);
+        return { replyText: "Voici ma part." };
+      },
+      caps: { maxDepth: 1, maxPerRun: 2 },
+      mayAddress: async () => true,
+      auditStore,
+      createChannel: async (ownerUserId, agentIds) =>
+        channelStore.create(await actorFor(ownerUserId), agentIds),
+      progressEveryMs: 0,
+      ecart,
+    });
+
+    /** Un groupe de la personne avec deux de ses collègues IA, et son message en file. */
+    async function messageDe(qui: Personne) {
+      const second = await profiles.create(qui.owner, {
+        name: "Rédaction",
+        title: "Rédaction",
+        roleDescription: "Rédige.",
+        visibility: "private",
+      });
+      collegues.push(second.id);
+      const groupe = await groupes.create(qui.id, {
+        agentIds: [qui.botId, second.id],
+      });
+      const id = `${prefixe}-message-${randomUUID()}`;
+      await groupes.send(qui.id, groupe.id, { id, text: "Le point ?" });
+      await enTete(GROUP_TURN_KIND, id);
+      return id;
+    }
+
+    const reponsesDesCollegues = (message: string) =>
+      database
+        .select({ id: groupMessages.id })
+        .from(groupMessages)
+        .where(like(groupMessages.id, `${message}:%`));
+
+    for (const { facon, ecarter } of FACONS)
+      test(`essai à deux comptes, ${facon} : aucun collègue IA ne répond au message de A ; ceux de B répondent`, async () => {
+        const a = await personne("a");
+        const b = await personne("b");
+        const messageA = await messageDe(a);
+        const messageB = await messageDe(b);
+        await ecarter(a.id);
+
+        tours = [];
+        await jusquAuBout(() => groupes.sweep(), GROUP_TURN_KIND, [
+          messageA,
+          messageB,
+        ]);
+
+        expect(tours.filter((id) => id === a.id || id === b.id)).toEqual([
+          b.id,
+          b.id,
+        ]);
+        // Rien dans la conversation de A, que ses membres lisent ; la raison est sur la ligne.
+        expect(await reponsesDesCollegues(messageA)).toEqual([]);
+        expect(await reponsesDesCollegues(messageB)).toHaveLength(2);
+        expect(await ligneDeFile(GROUP_TURN_KIND, messageA)).toMatchObject({
+          attempts: 1,
+          lastError:
+            facon === "plus de rôle"
+              ? "The person this turn runs for has no role on this deployment any more, so no Bot answered."
+              : "The access of the person this turn runs for was removed, so no Bot answered.",
+        });
+      });
+
+    test("la vérification ne peut pas lire : aucun collègue IA ne répond, et le tour est rendu pour être relu", async () => {
+      const a = await personne("a");
+      const messageA = await messageDe(a);
+      const enPanne = createGroupConversations({
+        store: createGroupStore(database, () => threadIdentity.mint()),
+        queue,
+        owner: `${prefixe}-groupes`,
+        roster: async () => {
+          throw new Error(
+            "La liste n'est pas lue quand la vérification lâche.",
+          );
+        },
+        runTurn: async () => {
+          throw new Error("Aucun tour quand la vérification lâche.");
+        },
+        caps: { maxDepth: 1, maxPerRun: 2 },
+        mayAddress: async () => true,
+        auditStore,
+        ecart: async () => {
+          throw new Error("la base ne répond pas");
+        },
+      });
+
+      await expect(enPanne.sweep()).rejects.toThrow("la base ne répond pas");
+
+      expect(await reponsesDesCollegues(messageA)).toEqual([]);
+      expect(await ligneDeFile(GROUP_TURN_KIND, messageA)).toMatchObject({
+        attempts: 1,
+        finishedAt: null,
+        claimedBy: null,
+        lastError: "la base ne répond pas",
+      });
+    });
+  });
+
+  describe("les sous-agents et les consultations", () => {
+    let tours: string[] = [];
+    class Silencieux extends AbstractAgent {
+      run() {
+        return EMPTY;
+      }
+    }
+    const sousAgents = createSubagents({
+      turn: {
+        // L'admission note pour qui le tour part.
+        admission: async (input) => {
+          tours.push(input.ownerUserId);
+          return input.signal ?? new AbortController().signal;
+        },
+        intelligence: {
+          getOrCreateThread: async () => undefined,
+          getThreadMessages: async () => ({ messages: [] }),
+          ɵacquireThreadLock: async () => undefined,
+          ɵrenewThreadLock: async () => undefined,
+          ɵcleanupThreadLock: async () => undefined,
+        } as never,
+        runner: {
+          run: (request: { agent: AbstractAgent }) =>
+            new Observable<BaseEvent>((subscriber) => {
+              request.agent.messages = [
+                ...request.agent.messages,
+                { id: randomUUID(), role: "assistant", content: "Trouvé." },
+              ] as Message[];
+              subscriber.complete();
+            }),
+          stop: async () => true,
+        } as never,
+      },
+      buildAgentFor: async () => new Silencieux(),
+      withdrawApprovals: async () => undefined,
+      ecart,
+    });
+
+    /** Le collègue IA de la personne lance un sous-agent, pendant un tour déjà admis. */
+    const lance = (qui: Personne) =>
+      sousAgents
+        .toolForRun({
+          actorId: qui.id,
+          botId: qui.botId,
+          threadId: qui.conversation.threadId,
+          initiator: PERSON_INITIATOR,
+        })
+        .execute({
+          task: "Lire les trois derniers comptes rendus.",
+          answer: "Les décisions prises.",
+        });
+
+    for (const { facon, ecarter } of FACONS)
+      test(`essai à deux comptes, ${facon} : le sous-agent de A est refusé, sans tour ; celui de B part`, async () => {
+        const a = await personne("a");
+        const b = await personne("b");
+        await ecarter(a.id);
+
+        tours = [];
+        const pourA = await lance(a);
+        const pourB = await lance(b);
+
+        expect(tours).toEqual([b.id]);
+        expect(pourA).toBe(
+          facon === "plus de rôle"
+            ? `${REFUSAL_MARKER} No subagent was started: the person you work for has no role on this deployment any more. Stop here.`
+            : `${REFUSAL_MARKER} No subagent was started: the access of the person you work for was removed. Stop here.`,
+        );
+        expect(JSON.parse(String(pourB))).toMatchObject({ answer: "Trouvé." });
+      });
+
+    test("la vérification ne peut pas lire : refusé, sans tour", async () => {
+      const a = await personne("a");
+      const enPanne = createSubagents({
+        turn: {
+          admission: async () => {
+            throw new Error("Aucun tour quand la vérification lâche.");
+          },
+          intelligence: {} as never,
+          runner: {} as never,
+        },
+        buildAgentFor: async () => new Silencieux(),
+        withdrawApprovals: async () => undefined,
+        ecart: async () => {
+          throw new Error("la base ne répond pas");
+        },
+      });
+      expect(
+        await enPanne
+          .toolForRun({
+            actorId: a.id,
+            botId: a.botId,
+            threadId: a.conversation.threadId,
+            initiator: PERSON_INITIATOR,
+          })
+          .execute({ task: "Lire.", answer: "Un résumé." }),
+      ).toBe(
+        `${REFUSAL_MARKER} No subagent was started: the access of the person you work for could not be checked. Stop here.`,
+      );
+    });
   });
 });

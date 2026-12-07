@@ -206,6 +206,8 @@ const subagents = createSubagents({
     );
   },
   withdrawApprovals: async () => SUBAGENT_HANDED_BACK,
+  // Escouade (#663) : personne n'est écartée ici.
+  ecart: async () => null,
 });
 const resolver = createActorAgentResolver({
   loadAgents: async () => roster,

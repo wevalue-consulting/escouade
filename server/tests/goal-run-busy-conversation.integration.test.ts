@@ -46,6 +46,8 @@ const store = createResponsibilityStore(database, {
       ? { threadId }
       : null;
   },
+  // Escouade (#663) : personne n'est écartée ici.
+  ecart: async () => null,
 });
 
 /** What the local platform raises while another run holds the conversation. */
