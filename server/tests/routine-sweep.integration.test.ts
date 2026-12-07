@@ -1164,6 +1164,8 @@ describe("consuming a claimed firing", () => {
       runTurn: async () => ({ replyText: "Three receipts are waiting." }),
       // Escouade (#603) : aucun tour arrêté ici, donc aucune ligne au registre.
       auditStore: { insert: async () => {} },
+      // Escouade (#645) : personne n'est écartée ici.
+      ecart: async () => null,
     });
     const heard: ChannelActivityEvent[] = [];
     const hub = createChannelEventHub();

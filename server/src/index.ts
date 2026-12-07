@@ -106,6 +106,7 @@ import { readAuditVocabulary } from "./audit-ask";
 import { startRetentionSweeps } from "./audit-retention";
 import { createAuth, sessionLifetimeMs } from "./auth";
 import { DEV_ACTOR, initializeDevActorUser } from "./auth/dev-actor";
+import { signInAllowedEmailsLine } from "./auth/email-domain";
 import { createEntra, withEntraBearer } from "./auth/entra";
 import type { AuthService } from "./auth/guards";
 import { createRoleRepository } from "./auth/guards";
@@ -231,6 +232,7 @@ import { createSignInService } from "./passwords/service";
 import { createPasswordStore } from "./passwords/store";
 import { createOnboardingStore } from "./people/onboarding";
 import { createProfileStore } from "./people/profile";
+import { createEcartDeLaPersonne } from "./people/ecart";
 import { createPeopleStore } from "./people/store";
 import { BROKERED_PROFILE } from "./plugins/access";
 import { UNFINISHED_REVOCATION_AFTER_MS } from "./plugins/account-check";
@@ -630,6 +632,14 @@ const betterAuth =
       )
     : undefined;
 /*
+ * Escouade (#645) : la liste d'adresses admises, dite au démarrage quand cette instance admet
+ * elle-même les personnes : posée, et combien d'entrées, ou absente. Jamais une adresse.
+ */
+if (betterAuth && config.auth)
+  console.info(
+    JSON.stringify(signInAllowedEmailsLine(config.auth.allowedEmails)),
+  );
+/*
  * Microsoft Entra on both sides: a person's app calling OpenBot with their Entra token, and a server
  * an admin marked as reached as the signed-in person called with a token Entra issues for them.
  * Built on Better Auth's sign-in, so only where Microsoft sign-in is what this deployment runs.
@@ -769,6 +779,15 @@ const actorFor = async (ownerUserId: string): Promise<AgentActor> => {
     role: roles.includes("admin") ? "admin" : "user",
   };
 };
+/*
+ * Escouade (#645) : la personne écartée (accès retiré, ou plus de rôle), lue en base avant chaque
+ * passage d'une tâche programmée et chaque reprise d'une décision. La même lecture que les canaux de
+ * remise : la personne, puis le rôle que lit `actorFor`.
+ */
+const ecartDeLaPersonne = createEcartDeLaPersonne({
+  people: peopleStore,
+  actorFor,
+});
 /*
  * A run's source conversation: a channel's own thread, or a Bot's thread in a group conversation.
  * Escouade (#512) : dans channels/run-source.ts, que les tests des reprises lisent aussi.
@@ -2167,6 +2186,8 @@ const routineRunner = createRoutineRunner({
   channelStore,
   // Escouade (#603) : la ligne d'une routine dont le tour a été arrêté.
   auditStore: bootAuditStore,
+  // Escouade (#645) : le passage d'une personne écartée est sauté, sans tour.
+  ecart: ecartDeLaPersonne,
   runTurn: createTurnRunner({
     prepareRunInput: prepareProductRunInput,
     onKnownStop: productTelemetry.stopKnown,
@@ -2589,6 +2610,8 @@ const approvalSweep = repeatApprovalResumes(
     actorFor,
     // Escouade (#457) : où dire qu'une reprise a été coupée, conversation directe ou de groupe.
     sourceForCoordinationRun,
+    // Escouade (#645) : la décision d'une personne écartée n'est pas reprise.
+    ecart: ecartDeLaPersonne,
     // Assigned further down, once delivery is wired.
     notify: (scope, input) => deliveryNotifications(scope, input),
     transcriptHolds: waitForReplyInTranscript({

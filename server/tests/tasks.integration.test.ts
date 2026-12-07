@@ -367,6 +367,8 @@ const resumeTick = (
   extra: Partial<Parameters<typeof createApprovalResumeTick>[0]> = {},
 ) =>
   createApprovalResumeTick({
+    // Escouade (#645) : personne n'est écartée ici.
+    ecart: async () => null,
     approvalQueue: queue,
     approvalOwner: `${prefix}-approval`,
     approvalService,
