@@ -413,7 +413,7 @@ describe("tenant YAML validation", () => {
 
   // A person's own OpenBot browser is a computer named `person-` and 32 hex digits, reached the way a Bot's is: a Bot
   // with that id would share its computer with the person whose browser it is.
-  test("rejects an agent whose id is the shape of a person's OpenBot browser, and keeps one that is not", () => {
+  test("rejects an agent whose id is the shape of a person's own browser, and keeps one that is not", () => {
     const withAgent = (id: string) =>
       validateTenantPackage({
         brand: "tenant: { id: fintech, product_name: Ledgerline }",
@@ -425,7 +425,7 @@ describe("tenant YAML validation", () => {
         themeCss: "",
       });
     expect(() => withAgent(`person-${"0a".repeat(16)}`)).toThrow(
-      /person's OpenBot browser/,
+      /person's own browser/,
     );
     expect(withAgent("person-helper").agents.map((agent) => agent.id)).toEqual([
       "person-helper",

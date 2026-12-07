@@ -131,6 +131,11 @@ const SERVER_WORDS_FR = new Map<string, string>([
     "That app doesn't connect this way.",
     "Cette application ne se connecte pas de cette façon.",
   ],
+  // Escouade (#494) : « Révoquer » sur la page Identifiants, déjà révoqué ailleurs (`credentials.ts`).
+  [
+    "Credential was not found or already revoked",
+    "Cet identifiant n'existe plus, ou il est déjà révoqué.",
+  ],
 ]);
 
 /** Une phrase du serveur dans la langue de l'interface : traduite si elle est connue. */

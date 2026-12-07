@@ -61,7 +61,9 @@ export const MESSAGE_PIEGE_LU = `ECONNRESET # Faux titre \\[x\\](piege) !\\[i\\]
 /**
  * Des messages qui portent une adresse, sous chacune des formes que la règle reconnaît : avec son
  * schéma, sans schéma (`//`), à barres inverses, en `www.`, en `https:` sans barres, coupée par un
- * invisible ou par une fin de ligne. Aucun n'est recopié.
+ * invisible ou par une fin de ligne. Depuis #476 : un nom d'hôte sans schéma suivi de son chemin,
+ * une adresse encodée en pourcentages, une adresse IPv4 avec son port et son chemin. Aucun n'est
+ * recopié.
  */
 export const MESSAGES_A_ADRESSE: readonly string[] = [
   `Unable to connect to ${ADRESSE_DE_RECONNEXION}`,
@@ -74,6 +76,12 @@ export const MESSAGES_A_ADRESSE: readonly string[] = [
   // Le trait d'union conditionnel et ZWJ, que `cleanText` garde : la règle les retire pour lire.
   `Unable to connect to /­/${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
   `Unable to connect to w‍ww.${HOTE_DU_FOURNISSEUR}/auth?prompt=none`,
+  // #476 : une adresse présignée écrite sans `https://`, qui part avec sa signature.
+  `fetch failed: ${HOTE_DU_FOURNISSEUR}/bucket/item?X-Amz-Signature=signature-de-l-adresse`,
+  // #476 : la même adresse de reconnexion, encodée en pourcentages comme dans un `redirect_uri`.
+  `invalid redirect_uri https%3A%2F%2F${HOTE_DU_FOURNISSEUR}%2Fauth%3Fstate%3Detat-de-reconnexion`,
+  // #476 : une adresse IPv4 avec son port et son chemin, sans schéma.
+  "Unable to connect to 10.0.0.5:8443/auth?prompt=none",
 ];
 
 /**

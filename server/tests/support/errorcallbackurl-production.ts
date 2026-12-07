@@ -56,6 +56,8 @@ console.log(
     nodeEnv: process.env.NODE_ENV,
     foreign: await ask("https://evil.example/vol"),
     trusted: await ask(`${APP}/sign`),
+    // Escouade (#510) : l'adresse que la page de connexion envoie quand elle a un handle.
+    trustedWithHandle: await ask(`${APP}/sign?flow_id=f%201%2F2`),
   }),
 );
 process.exit(0);

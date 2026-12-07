@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+
 import {
   ACCEPTED_PDF_MIME,
   MAX_PDF_BYTES,
   mediaTypeOf,
 } from "@openbot/shared/attachments";
+import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import {
   cleanText,
@@ -13,8 +15,8 @@ import {
   pdfFileRefusal,
   surUneLigne,
 } from "../documents/pdf-text";
-import { laSuiteDriveFor } from "./catalogue";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
+import { laSuiteDriveFor } from "./catalogue";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
 import { storageUrlAdmitted } from "./lasuite";
 import {
@@ -938,7 +940,7 @@ async function appeler(
     if (pdf && !connection.actorId) {
       return {
         ...refusal(
-          `Escouade n'a pas lu « ${inline} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
+          `${productName()} n'a pas lu « ${inline} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
         ),
         identifiers,
       };
@@ -1004,7 +1006,7 @@ async function appeler(
       } catch {
         return {
           ...refusal(
-            `Escouade n'a pas lu « ${inline} » : son téléchargement depuis Fichiers n'a pas abouti.`,
+            `${productName()} n'a pas lu « ${inline} » : son téléchargement depuis Fichiers n'a pas abouti.`,
           ),
           identifiers,
         };

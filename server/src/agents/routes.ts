@@ -10,10 +10,10 @@ import type { SharedUseStore } from "../plugins/shared-use-store";
 import { testAgentConnection } from "./connection-test";
 import { checkAgentEndpoint } from "./endpoint";
 import {
-  EXTERNAL_ENDPOINT_NOT_ADMIN,
   EXTERNAL_ENDPOINT_OWNER_NOT_ADMIN,
   type ExternalRefusalReason,
   endpointForRecord,
+  externalEndpointNotAdmin,
   isExternalEndpoint,
   mayChooseExternalEndpoint,
   mayRunExternalBot,
@@ -789,7 +789,7 @@ export function createAgentRoutes(
       {
         error:
           reason === "not_admin"
-            ? EXTERNAL_ENDPOINT_NOT_ADMIN
+            ? externalEndpointNotAdmin()
             : EXTERNAL_ENDPOINT_OWNER_NOT_ADMIN,
         refusal: "external_endpoint",
       },

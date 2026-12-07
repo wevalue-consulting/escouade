@@ -14,14 +14,17 @@ import {
   todayGuidance,
   workingGuidance,
 } from "@openbot/shared/bot-prompt";
+import { chaineDesProps } from "@openbot/shared/chaine";
 import {
   defaultModelFor,
   requiresResponsesApi,
 } from "@openbot/shared/model-providers";
-import { chaineDesProps } from "@openbot/shared/chaine";
 import { MODEL_TOOL_LIMIT } from "@openbot/shared/model-tool-limit";
 import { runTimeZone } from "@openbot/shared/person-time-zone";
-import { productName } from "@openbot/shared/product-name";
+import {
+  DEFAULT_PRODUCT_NAME,
+  productName,
+} from "@openbot/shared/product-name";
 import { checklistNotice } from "@openbot/shared/run-notices";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import {
@@ -2711,12 +2714,33 @@ function remoteAgentWithStandingRole(
   });
 }
 
-const RESERVED_MASTRA_CONTEXT_DESCRIPTIONS = new Set([
+/**
+ * Escouade (#193) : les descriptions du contexte que le serveur donne à un collègue IA Mastra, sans
+ * nom de produit. Exportées pour `server/tests/tool-selection.integration.test.ts`.
+ */
+export const MASTRA_CONTEXT = {
+  standingRole: "Standing role",
+  grantedTools: "Granted tools guidance",
+  botId: "Bot id",
+  deploymentTools: "Deployment tools",
+  runAssertion: "Signed run assertion",
+} as const;
+
+/**
+ * Les noms d'avant #193. Toujours réservés : une conversation ancienne qui les rejoue, ou un appelant
+ * qui les forge, ne les fait pas passer pour ceux du serveur.
+ */
+export const FORMER_MASTRA_CONTEXT_DESCRIPTIONS = [
   "OpenBot standing role",
   "OpenBot granted tools guidance",
   "OpenBot Bot id",
   "OpenBot deployment tools",
   "OpenBot signed run assertion",
+] as const;
+
+const RESERVED_MASTRA_CONTEXT_DESCRIPTIONS: ReadonlySet<string> = new Set([
+  ...Object.values(MASTRA_CONTEXT),
+  ...FORMER_MASTRA_CONTEXT_DESCRIPTIONS,
 ]);
 
 function callerMastraContext(context: AgentContext[]): AgentContext[] {
@@ -2740,29 +2764,29 @@ function mastraOpenBotContext({
 }): AgentContext[] {
   return [
     {
-      description: "OpenBot standing role",
+      description: MASTRA_CONTEXT.standingRole,
       value: standingMessage.content,
     },
     ...(holdingsMessage
       ? [
           {
-            description: "OpenBot granted tools guidance",
+            description: MASTRA_CONTEXT.grantedTools,
             value: holdingsMessage.content,
           },
         ]
       : []),
     {
-      description: "OpenBot Bot id",
+      description: MASTRA_CONTEXT.botId,
       value: botId,
     },
     {
-      description: "OpenBot deployment tools",
+      description: MASTRA_CONTEXT.deploymentTools,
       value: JSON.stringify(deploymentTools),
     },
     ...(runAssertion
       ? [
           {
-            description: "OpenBot signed run assertion",
+            description: MASTRA_CONTEXT.runAssertion,
             value: runAssertion,
           },
         ]
@@ -3216,7 +3240,9 @@ export function mountCopilotRuntime(
     telemetryProperties: {
       app_id: "openbot",
       ...options.productTelemetry?.deploymentProperties(),
-      ...(config.accessibility ? { accessibility_title: "OpenBot" } : {}),
+      ...(config.accessibility
+        ? { accessibility_title: DEFAULT_PRODUCT_NAME }
+        : {}),
       ...desktopTelemetryProperties(),
     },
     /*

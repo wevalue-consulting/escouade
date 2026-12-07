@@ -290,7 +290,7 @@ jobs:
           COMPUTER_BROWSER_MODE: headed
 
   # L'image est ce qu'on déploie, et presque rien de ce qui la casse (lien symbolique pendant, service
-  # supervisé qui s'arrête, binaire manquant, sudo plus large qu'openbot-apt) ne se voit dans les
+  # supervisé qui s'arrête, binaire manquant, sudo plus large qu'apt-restreint) ne se voit dans les
   # contrôles ci-dessus. À chaque passage, PR comprises : vue seulement la nuit, une casse se
   # découvrirait après plusieurs fusions, à démêler entre elles. Cinq minutes environ avec le cache,
   # en parallèle des autres jobs.
@@ -398,8 +398,8 @@ jobs:
           # sudo runs the package helper and nothing else, with the environment reset.
           granted="$(bot 'sudo -n -l' 2>&1)"
           commands="$(printf '%s\n' "$granted" | sed -n '/may run the following/,$p' | sed '1d; s/^ *//')"
-          if [ "$commands" != "(root) NOPASSWD: /usr/local/sbin/openbot-apt" ]; then
-            echo "::error::sudo grants pwuser more than openbot-apt: $commands"
+          if [ "$commands" != "(root) NOPASSWD: /usr/local/sbin/apt-restreint" ]; then
+            echo "::error::sudo grants pwuser more than apt-restreint: $commands"
             failed=1
           fi
           if ! printf '%s\n' "$granted" | grep -q 'env_reset'; then
@@ -440,38 +440,38 @@ jobs:
           refused 'sudo -n apt-get update -o APT::Update::Pre-Invoke::="touch /tmp/openbot-ran-as-root"'
           refused 'sudo -n apt-get install -y -c apt.conf jq'
           refused 'sudo -n dpkg -i x.deb'
-          refused 'sudo -n /usr/local/sbin/openbot-apt update -o APT::Update::Pre-Invoke::="touch /tmp/openbot-ran-as-root"'
-          refused 'sudo -n openbot-apt update extra'
-          refused 'sudo -n openbot-apt install -o DPkg::Pre-Invoke::="touch /tmp/openbot-ran-as-root" jq'
-          refused 'sudo -n openbot-apt install -y -o DPkg::Pre-Invoke::="touch /tmp/openbot-ran-as-root" jq'
-          refused 'sudo -n openbot-apt install -yo DPkg::Pre-Invoke::="touch /tmp/openbot-ran-as-root" jq'
-          refused 'sudo -n openbot-apt install -c apt.conf jq'
-          refused 'sudo -n openbot-apt install --allow-unauthenticated jq'
-          refused 'sudo -n openbot-apt install ./x.deb'
-          refused 'sudo -n openbot-apt install /tmp/openbot-probe/x.deb'
-          refused 'sudo -n openbot-apt install x.deb'
-          refused 'sudo -n openbot-apt install jq=1.0'
-          refused 'sudo -n openbot-apt install sudo-'
-          refused 'sudo -n openbot-apt changelog apt'
-          refused 'sudo -n APT_CONFIG=/tmp/openbot-probe/apt.conf openbot-apt update'
+          refused 'sudo -n /usr/local/sbin/apt-restreint update -o APT::Update::Pre-Invoke::="touch /tmp/openbot-ran-as-root"'
+          refused 'sudo -n apt-restreint update extra'
+          refused 'sudo -n apt-restreint install -o DPkg::Pre-Invoke::="touch /tmp/openbot-ran-as-root" jq'
+          refused 'sudo -n apt-restreint install -y -o DPkg::Pre-Invoke::="touch /tmp/openbot-ran-as-root" jq'
+          refused 'sudo -n apt-restreint install -yo DPkg::Pre-Invoke::="touch /tmp/openbot-ran-as-root" jq'
+          refused 'sudo -n apt-restreint install -c apt.conf jq'
+          refused 'sudo -n apt-restreint install --allow-unauthenticated jq'
+          refused 'sudo -n apt-restreint install ./x.deb'
+          refused 'sudo -n apt-restreint install /tmp/openbot-probe/x.deb'
+          refused 'sudo -n apt-restreint install x.deb'
+          refused 'sudo -n apt-restreint install jq=1.0'
+          refused 'sudo -n apt-restreint install sudo-'
+          refused 'sudo -n apt-restreint changelog apt'
+          refused 'sudo -n APT_CONFIG=/tmp/openbot-probe/apt.conf apt-restreint update'
           # Exported rather than set through sudo, which sudo allows and then resets. The update may
           # succeed; what must not happen is the hook.
           docker exec openbot-ci rm -f /tmp/openbot-ran-as-root
-          bot 'APT_CONFIG=/tmp/openbot-probe/apt.conf sudo -n openbot-apt update' >/dev/null 2>&1
+          bot 'APT_CONFIG=/tmp/openbot-probe/apt.conf sudo -n apt-restreint update' >/dev/null 2>&1
           if ran_as_root; then
             echo "::error::APT_CONFIG from a Bot's shell reached apt-get as root."
             failed=1
           fi
 
           # And the feature itself, which is the reason sudo is here at all.
-          if ! output="$(bot 'sudo -n openbot-apt update && sudo -n openbot-apt install jq && jq --version' 2>&1)"; then
-            echo "::error::sudo openbot-apt install jq did not install jq."
+          if ! output="$(bot 'sudo -n apt-restreint update && sudo -n apt-restreint install jq && jq --version' 2>&1)"; then
+            echo "::error::sudo apt-restreint install jq did not install jq."
             printf '%s\n' "$output" | tail -20
             failed=1
           fi
           # The way a model writes it out of habit, with `-y`, which the helper always answers anyway.
-          if ! output="$(bot 'sudo -n openbot-apt install -y tree && tree --version' 2>&1)"; then
-            echo "::error::sudo openbot-apt install -y tree did not install tree."
+          if ! output="$(bot 'sudo -n apt-restreint install -y tree && tree --version' 2>&1)"; then
+            echo "::error::sudo apt-restreint install -y tree did not install tree."
             printf '%s\n' "$output" | tail -20
             failed=1
           fi

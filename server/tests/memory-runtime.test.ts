@@ -93,9 +93,20 @@ test("disabled or deleted memory removes stale replayed context", async () => {
     description: "OpenBot personal memory",
     value: "deleted fact",
   });
+  // Escouade (#193) : le nom d'aujourd'hui, sans produit, est retiré comme l'ancien.
+  request.context.push({
+    description: "Personal memory",
+    value: "deleted fact",
+  });
   const next = await run(async () => "", request);
   expect(next?.messages).toHaveLength(1);
   expect(next?.context).toHaveLength(0);
+});
+test("personal memory travels under a description that names no product (#193)", async () => {
+  const request = await run(async () => "Morning preference from You");
+  expect(request?.context).toEqual([
+    { description: "Personal memory", value: "Morning preference from You" },
+  ]);
 });
 test("personal memory retains Automatic Learning catalog and tool authority", async () => {
   const request = input();

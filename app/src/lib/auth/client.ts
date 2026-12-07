@@ -21,6 +21,14 @@ export function providerName(provider: AuthProviderId): string {
 type SocialResult = { error?: { message?: string } | null };
 
 /**
+ * Escouade (#510) : l'adresse où un refus renvoie, posée seulement quand l'appelant en a une
+ * (`signPageUrlFor`, `lib/auth/resume.ts`). Absente, Better Auth prend l'adresse de la configuration.
+ */
+function refusalReturn(errorCallbackURL: string | undefined) {
+  return errorCallbackURL === undefined ? {} : { errorCallbackURL };
+}
+
+/**
  * Start sign-in with one provider.
  *
  * One call for all three, including Okta. Okta is served by the generic OAuth plugin rather than as
@@ -36,14 +44,20 @@ export async function signInWith(
   start: (input: {
     provider: string;
     callbackURL: string;
+    errorCallbackURL?: string;
   }) => Promise<SocialResult> = (input) =>
     authClient.signIn.social(input as never) as Promise<SocialResult>,
   // Where the browser returns to. Defaults to the origin, which is what every caller without
   // somewhere particular to resume has always got. Same origin as the app, so Better Auth's
   // trusted-origin check treats it as it treated the bare origin.
   callbackURL: string = window.location.origin,
+  errorCallbackURL?: string,
 ) {
-  const result = await start({ provider, callbackURL });
+  const result = await start({
+    provider,
+    callbackURL,
+    ...refusalReturn(errorCallbackURL),
+  });
 
   if (result.error) {
     // Naming the provider matters more with three buttons than it did with one: "Could not start
@@ -72,6 +86,7 @@ export async function signInWithEmailDomain(
   start: (input: {
     email: string;
     callbackURL: string;
+    errorCallbackURL?: string;
   }) => Promise<SocialResult> = (input) =>
     (
       authClient as unknown as {
@@ -79,8 +94,13 @@ export async function signInWithEmailDomain(
       }
     ).signIn.sso(input),
   callbackURL: string = window.location.origin,
+  errorCallbackURL?: string,
 ) {
-  const result = await start({ email, callbackURL });
+  const result = await start({
+    email,
+    callbackURL,
+    ...refusalReturn(errorCallbackURL),
+  });
 
   if (result.error) {
     throw new Error(

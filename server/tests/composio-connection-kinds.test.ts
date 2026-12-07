@@ -35,6 +35,7 @@ import {
 import type { ComposioActions } from "../src/plugins/composio";
 import { useComposioClient } from "../src/plugins/composio";
 import { connectionOf } from "../src/plugins/composio-vendor";
+import { ADRESSE_RETIREE } from "../src/plugins/markdown-link";
 import { createPluginRoutes } from "../src/plugins/routes";
 import type { AccountRef } from "../src/plugins/shared-accounts";
 import {
@@ -1943,12 +1944,13 @@ describe("what a brokered connection writes into the append-only trail", () => {
   }
 
   /**
-   * The cap every other quoted foreign string in `store.ts` is held to — `refreshTools`' two
-   * `lastError` writes, the failed undo's `revokeAccount` reason, and `callTool`'s two `failure`
-   * fields all keep 400 code units (the last two, and this row, cut between two characters since
-   * #381: `sentenceForTheTrail`). Spelled once here so the assertion and the sentence agree.
+   * Escouade (#472) : la borne de cette phrase dans la ligne. C'était 400 unités, celle des autres
+   * phrases d'un tiers que le magasin cite (`lastError`, la raison d'un `revokeAccount` défait, la
+   * `failure` d'un appel). C'est celle du détail d'une erreur (`messageDuReseau`, PR 377), comme la
+   * `failure` d'un appel qui lève (#460) ou d'un refus qu'un tiers rapporte (#472) : 300 unités,
+   * coupées entre deux caractères (`thirdPartySentenceForTheTrail`).
    */
-  const CAP = 400;
+  const CAP = 300;
 
   test("a vendor sentence no one bounded is capped before it becomes a row nothing can delete", async () => {
     /*
@@ -2009,12 +2011,13 @@ describe("what a brokered connection writes into the append-only trail", () => {
    * Escouade (revue de la PR 403, la coupe du point 3 de #381) : la phrase est coupée entre deux
    * caractères, jamais dans l'un d'eux. `slice(0, 400)` laissait seule la première moitié d'un emoji
    * à cheval sur la 400e unité, et Postgres refuse cette demi-paire dans le `payload` `jsonb`.
+   * Depuis #472, la coupe est à la 300e (`CAP`), et le piège y est mis.
    */
   test("a vendor sentence is cut between two characters, never through one, and its row is written (#381)", async () => {
     const marque = `Composio was not reachable (${randomUUID()}): `;
-    // Une demi-paire isolée dans la phrase, puis un emoji aux unités 399 et 400.
-    const sentence = `${marque}\uD800${"e".repeat(399 - marque.length - 1)}👍 and the rest of the body`;
-    expect(sentence.charCodeAt(399)).toBe(0xd83d);
+    // Une demi-paire isolée dans la phrase, puis un emoji aux unités 299 et 300.
+    const sentence = `${marque}\uD800${"e".repeat(CAP - 1 - marque.length - 1)}👍 and the rest of the body`;
+    expect(sentence.charCodeAt(CAP - 1)).toBe(0xd83d);
     expect(sentence.slice(0, CAP).isWellFormed()).toBe(false);
     useAnsweringClient({
       execute: async () => {
@@ -2039,9 +2042,53 @@ describe("what a brokered connection writes into the append-only trail", () => {
         ? [payload.unreachable]
         : [],
     );
-    // 399 unités : l'emoji part entier, la demi-paire isolée devient U+FFFD.
-    expect(kept).toEqual([sentence.slice(0, 399).replace("\uD800", "\uFFFD")]);
+    // 299 unités : l'emoji part entier, la demi-paire isolée devient U+FFFD.
+    expect(kept).toEqual([
+      sentence.slice(0, CAP - 1).replace("\uD800", "\uFFFD"),
+    ]);
     expect(kept[0]?.isWellFormed()).toBe(true);
+  });
+
+  /*
+   * Escouade (#472) : la phrase de Composio arrivait à la ligne bornée et bien formée, mais sur
+   * plusieurs lignes, son Markdown lu, et avec son adresse. Elle suit la règle du détail d'une
+   * erreur, l'adresse retirée avec ce qui la suit, la cause gardée.
+   */
+  test("a vendor sentence that carries an address keeps its cause on one line, escaped, without the address (#472)", async () => {
+    const marque = `Composio was not reachable (${randomUUID()}):`;
+    const sentence = `${marque}\r\n[voir](piege) Enable it by visiting https://console.exemple.test/apis?project=projet-de-l-adresse\r\nthen retry`;
+    useAnsweringClient({
+      execute: async () => {
+        throw new Error(sentence);
+      },
+    });
+
+    expect(
+      await store.connectBrokeredWithFields({
+        toolkit: APP.key.slug,
+        account: PERSON_ACCOUNT,
+        by: person,
+        values: { generic_api_key: "never-sent-anywhere" },
+      }),
+    ).toEqual({ connected: true, verified: false, probe: null });
+
+    const kept = (
+      await filedUnder("mcp.connection_verified", APP.key.slug)
+    ).flatMap((payload) =>
+      typeof payload.unreachable === "string" &&
+      payload.unreachable.startsWith(marque)
+        ? [payload.unreachable]
+        : [],
+    );
+    expect(kept).toEqual([
+      `${marque} \\[voir\\](piege) Enable it by visiting ${ADRESSE_RETIREE}`,
+    ]);
+    for (const morceau of [
+      "console.exemple.test",
+      "projet-de-l-adresse",
+      "then retry",
+    ])
+      expect(kept[0]).not.toContain(morceau);
   });
 
   test("the two writers of a brokered mcp.account_connected row agree on the keys it carries", async () => {

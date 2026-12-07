@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+
 import {
   ACCEPTED_PDF_MIME,
   MAX_PDF_BYTES,
   mediaTypeOf,
 } from "@openbot/shared/attachments";
+import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
-import { cutAtCodeUnits } from "../channels/text";
 import {
   ADRESSE_ILLISIBLE,
   adresseLue,
@@ -19,6 +20,7 @@ import {
 import { appsPage } from "../edition";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
+import { jsonWithin } from "./lasuite-docs";
 import {
   brouillonSansEchappement,
   champsSansEchappement,
@@ -28,6 +30,7 @@ import {
   markdownLinkDestination,
   markdownLinkText,
   markdownText,
+  messageDuReseau,
   reseauDit,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
@@ -85,8 +88,11 @@ const SLOT_STEP_MS = 30 * 60_000;
 /** Combien d'identifiants une ligne d'audit garde par liste. */
 const MAX_AUDITED_IDS = 50;
 
-/** Combien de caractères de la phrase d'erreur de Graph le modèle lit, comme avant #346. */
-const MAX_GRAPH_ERROR = 300;
+/**
+ * Escouade (#472) : le plus long corps d'un refus de Graph que le serveur lit, en caractères, comme
+ * pour Docs, Fichiers et Grist. Sa phrase est coupée à 300 caractères (`messageDuReseau`).
+ */
+const MAX_GRAPH_ERROR_BODY_CHARS = 20_000;
 
 const TOOLS: readonly McpTool[] = Object.freeze([
   {
@@ -502,19 +508,26 @@ async function graph(
      * La phrase de Microsoft, gardée : pour un 403 c'est elle qui nomme la permission qui manque.
      * Elle peut reprendre ce qu'un tiers a écrit (une adresse, une recherche) et part au modèle dans
      * l'enveloppe des contenus extérieurs : un champ d'une ligne, nettoyé (`surUneLigne`), borné à
-     * {@link MAX_GRAPH_ERROR} caractères entre deux caractères, et son Markdown échappé (#346).
+     * 300 caractères entre deux caractères, et son Markdown échappé (#346).
+     *
+     * Escouade (#472) : et sans adresse. Elle passe par la règle du détail d'une erreur
+     * (`messageDuReseau`, PR 377), comme le refus de Google Drive depuis #412 : une phrase qui porte
+     * une adresse n'est pas recopiée, et le refus garde son statut. Avant, l'adresse restait, au
+     * modèle comme au registre (`failure` de `mcp.call_failed`, qui garde ce texte borné à 400
+     * caractères, sans y repasser la règle : `reportedFailureForTheTrail`).
+     *
+     * Escouade (#472) : le corps est lu par morceaux et borné (`jsonWithin`, comme Docs, Fichiers et
+     * Grist) : `response.json()` le gardait en entier en mémoire, quelle qu'en soit la taille, pour
+     * n'en recopier que 300 caractères. Un corps plus long, coupé en route ou illisible ne dit que
+     * le statut.
      */
-    const body = (await response.json().catch(() => null)) as {
+    const lu = await jsonWithin(response, MAX_GRAPH_ERROR_BODY_CHARS);
+    const body = (lu.ok ? lu.value : null) as {
       error?: { code?: unknown; message?: unknown };
     } | null;
     const detail =
       typeof body?.error?.message === "string"
-        ? markdownText(
-            cutAtCodeUnits(
-              surUneLigne(body.error.message).trim(),
-              MAX_GRAPH_ERROR,
-            ),
-          )
+        ? messageDuReseau(body.error.message)
         : "";
     return {
       ok: false,
@@ -829,7 +842,7 @@ async function pdfResult(
     bytes = await readBytesAtMost(response, MAX_PDF_BYTES);
   } catch {
     return refusal(
-      `Escouade n'a pas lu « ${name} » : son téléchargement depuis Microsoft 365 n'a pas abouti.`,
+      `${productName()} n'a pas lu « ${name} » : son téléchargement depuis Microsoft 365 n'a pas abouti.`,
     );
   }
   if (bytes === null) return refusal(pdfFileRefusal("too-large", name));
@@ -1369,7 +1382,7 @@ async function appeler(
     if (pdf && !pdfReader(connection)) {
       return {
         ...refusal(
-          `Escouade n'a pas lu « ${inline} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
+          `${productName()} n'a pas lu « ${inline} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
         ),
         identifiers,
       };
@@ -1462,7 +1475,7 @@ async function appeler(
     } catch {
       return {
         ...refusal(
-          `Escouade n'a pas lu « ${inline} » : son téléchargement depuis Microsoft 365 n'a pas abouti.`,
+          `${productName()} n'a pas lu « ${inline} » : son téléchargement depuis Microsoft 365 n'a pas abouti.`,
         ),
         identifiers,
       };

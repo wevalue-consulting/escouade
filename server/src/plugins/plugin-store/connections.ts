@@ -26,6 +26,8 @@ import {
   replacedGrantKeptOnPurpose,
   replacedGrantLeftLive,
   revokeRefusedGrantAtVendor,
+  type DisconnectRevocation,
+  disconnectRevocation,
   sessionSiblingsOf,
 } from "../account-check";
 import {
@@ -60,7 +62,7 @@ import {
   type PendingAuthorization,
   PluginRefusedError,
   pendingAuthorizationFromRow,
-  sentenceForTheTrail,
+  thirdPartySentenceForTheTrail,
 } from "./model";
 
 /** OAuth clients and a person's connections, including every brokered (Composio) connection flow. */
@@ -94,7 +96,6 @@ export function connectionMethods(context: StoreContext) {
     vendorRevocationClaim,
     siblingsEndedBy,
     clearEndedSiblings,
-    revokeAtVendor,
     vendorRevocationPlan,
     revokeHeldTokenUnderLock,
     connectionTokenFor,
@@ -3089,6 +3090,12 @@ export function connectionMethods(context: StoreContext) {
        * emoji à cheval sur la 400e unité, que Postgres refuse en `jsonb` : la ligne ne s'écrivait
        * pas, et `connectBrokeredWithFields` levait (« invalid input syntax for type json »,
        * mesuré).
+       *
+       * Escouade (#472) : et c'est la phrase d'un tiers, celle de Composio, qui peut porter une
+       * adresse (`Enable it by visiting https://…`). Elle suit donc la règle du détail d'une erreur,
+       * comme l'échec qu'un outil distant rapporte : une ligne, 300 caractères, échappée, coupée
+       * avant sa première adresse (`thirdPartySentenceForTheTrail`). La coupe entre deux caractères
+       * reste vraie : `cutAtCodeUnits` ne laisse pas non plus de moitié d'emoji.
        */
       await recordAuditEvent(auditStore, {
         eventType: "mcp.connection_verified",
@@ -3100,7 +3107,7 @@ export function connectionMethods(context: StoreContext) {
           action: probe,
           verified,
           ...(probed.outcome === "unreachable"
-            ? { unreachable: sentenceForTheTrail(probed.sentence) }
+            ? { unreachable: thirdPartySentenceForTheTrail(probed.sentence) }
             : {}),
         },
       });
@@ -4012,6 +4019,16 @@ export function connectionMethods(context: StoreContext) {
      * La ligne qui désigne le jeton n'est pas effacée : la page de la personne lit un jeton révoqué
      * comme un accès retiré, et lui propose de reconnecter.
      *
+     * UN REGISTRE QUI ÉCHOUE NE DÉFAIT PAS LA RÉVOCATION (#494), comme pour la déconnexion par la
+     * personne depuis #464. Le coffre est déjà validé : le jeton EST révoqué, et répondre 500 ferait
+     * croire à l'administrateur qu'il ne l'est pas, puis un 404 au second clic. L'échec du registre
+     * est écrit au journal du serveur (`oauth-admin-revoke-not-recorded`, sans jeton ni adresse), et
+     * la réponse dit ce que le fournisseur a fait.
+     *
+     * Rend aussi le connecteur (`connector`, sa clé, son titre et son fournisseur) et ce que ce
+     * déploiement sait y révoquer (`disconnect`, en un mot), pour que la page Identifiants dise en
+     * clair ce qui s'est passé chez le fournisseur (#494).
+     *
      * `null` : ce n'est pas le jeton d'une personne pour un connecteur OAuth du catalogue (la
      * messagerie range aussi ses accès sous `mcp_user_token`), ou il est déjà révoqué. L'appelant
      * passe alors par la révocation du coffre, qui dit ce qu'elle a toujours dit.
@@ -4024,6 +4041,8 @@ export function connectionMethods(context: StoreContext) {
       revokedAt: Date;
       vendorRevocationRequested: boolean;
       revocationFailure?: string;
+      connector: { key: string; title: string; vendor: string };
+      disconnect: DisconnectRevocation | null;
     } | null> {
       const [row] = await database
         .select({
@@ -4035,11 +4054,13 @@ export function connectionMethods(context: StoreContext) {
         .from(credentialRows)
         .where(eq(credentialRows.id, input.credentialId))
         .limit(1);
+      const entry = row ? catalogueEntry(row.provider) : undefined;
       if (
         !row ||
+        !entry ||
         row.revokedAt ||
         row.kind !== "mcp_user_token" ||
-        catalogueEntry(row.provider)?.auth.kind !== "user-oauth"
+        entry.auth.kind !== "user-oauth"
       )
         return null;
 
@@ -4062,22 +4083,40 @@ export function connectionMethods(context: StoreContext) {
         revocation: outcome.revocation,
       })) ?? { vendorRevocationRequested: false as const };
 
-      await recordAuditEvent(auditStore, {
-        eventType: "credential.revoked",
-        targetType: "credential",
-        targetId: input.credentialId,
-        actorUserId: input.actorUserId,
-        payload: {
-          kind: row.kind,
-          server: row.provider,
-          owner: row.keyId,
-          ...revocation,
-        },
-      });
+      // Le registre, qui ne défait pas ce qui est fait (#494).
+      try {
+        await recordAuditEvent(auditStore, {
+          eventType: "credential.revoked",
+          targetType: "credential",
+          targetId: input.credentialId,
+          actorUserId: input.actorUserId,
+          payload: {
+            kind: row.kind,
+            server: row.provider,
+            owner: row.keyId,
+            ...revocation,
+          },
+        });
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            type: "oauth-admin-revoke-not-recorded",
+            credential: input.credentialId,
+            server: row.provider,
+            owner: row.keyId,
+            actor: input.actorUserId,
+            ...revocation,
+            note: "An administrator revoked a person's connector token and the audit trail could not record it. The token is revoked in the vault; this line is the only record of it.",
+            error: reasonWithoutStatement(error),
+          }),
+        );
+      }
       return {
         id: input.credentialId,
         revokedAt: outcome.revokedAt,
         ...revocation,
+        connector: { key: entry.key, title: entry.title, vendor: entry.vendor },
+        disconnect: disconnectRevocation(entry),
       };
     },
 
@@ -4114,10 +4153,20 @@ export function connectionMethods(context: StoreContext) {
      *
      * Escouade (#75, #341) : sauf pour les connecteurs dont Escouade connaît le point de révocation.
      * Le jeton de rafraîchissement de la personne y est révoqué chez le fournisseur avant que le
-     * coffre ne le révoque (`revokeAtVendor`, plus bas), et le registre dit si le fournisseur l'a
-     * accepté : Docs et Fichiers quand l'exploitant a écrit `LASUITE_OIDC_REVOCATION_URL` (RFC 7009),
-     * Google Drive et Notion à l'adresse du catalogue. Microsoft 365 n'en a pas : son jeton reste
-     * valable chez Microsoft jusqu'à ce que la personne retire son consentement.
+     * coffre ne le révoque (`revokeHeldTokenUnderLock`, plus bas), et le registre dit si le
+     * fournisseur l'a accepté : Docs et Fichiers quand l'exploitant a écrit
+     * `LASUITE_OIDC_REVOCATION_URL` (RFC 7009), Google Drive et Notion à l'adresse du catalogue.
+     * Microsoft 365 n'en a pas : son jeton reste valable chez Microsoft jusqu'à ce que la personne
+     * retire son consentement.
+     *
+     * Escouade (#494) : SOUS LE VERROU DE LA LIGNE DU COFFRE, celui que prend le rafraîchissement,
+     * comme la déconnexion par la personne depuis #464. Un rafraîchissement qui tombe pendant la
+     * révocation attend, puis trouve le jeton révoqué ; un rafraîchissement déjà en cours finit
+     * d'abord, et c'est le jeton qu'il vient d'écrire qui est révoqué. Avant, le jeton se lisait sans
+     * ce verrou : un rafraîchissement pouvait échanger R1 contre R2 pendant que R1 partait au
+     * fournisseur, et le registre disait « révoqué » de R2, resté valable. Chaque jeton a sa
+     * transaction, qui ne verrouille que sa ligne du coffre : les lignes de jonction sont effacées
+     * après, hors de tout verrou tenu, et rien ne peut s'y croiser avec un autre chemin.
      *
      * THE BROKERED HALF DOES END IT AT THE VENDOR, because there is no secret of ours to stop
      * holding: clearing the row alone would shut the gate this deployment owns and leave the
@@ -4161,16 +4210,25 @@ export function connectionMethods(context: StoreContext) {
         // legitimately do, and the second time should be quiet rather than an error.
         if (credential.revokedAt) continue;
         // Escouade (#75, #341) : chez le fournisseur d'abord, tant que le coffre le lit encore.
+        // Escouade (#494) : sous le verrou de la ligne, dans sa propre transaction.
+        const plan = await vendorRevocationPlan({
+          serverId: credential.provider,
+        });
+        const outcome = await database.transaction((transaction) =>
+          revokeHeldTokenUnderLock(transaction, {
+            credentialId: credential.id,
+            plan,
+          }),
+        );
+        // Révoqué entre la lecture et le verrou (la personne s'est déconnectée, un administrateur
+        // l'a révoqué) : comme un jeton déjà révoqué, rien à dire de plus.
+        if (!outcome.held) continue;
         // Escouade (#364) : un 200 de Notion ne dit révoqué que le jeton du client d'aujourd'hui.
         const revocation = await withdrawalRevocationAsSaid(database, {
           serverId: credential.provider,
           credentialId: credential.id,
-          revocation: await revokeAtVendor({
-            serverId: credential.provider,
-            credentialId: credential.id,
-          }),
+          revocation: outcome.revocation,
         });
-        await credentials.revoke(credential.id);
         retired += 1;
         await recordAuditEvent(auditStore, {
           eventType: "mcp.account_disconnected",

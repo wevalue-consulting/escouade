@@ -21,6 +21,7 @@ import type {
   RecorderConnectionStore,
   SealedOrganizationSession,
 } from "./connections";
+import { RECORDER_SENTENCES } from "./guard";
 import type { RecorderVariables } from "./variables";
 
 export type RecorderRouteDeps = {
@@ -141,7 +142,7 @@ export function createRecorderRoutes(deps: RecorderRouteDeps) {
         payload: { reason: "origin", origin: origin ?? null },
       });
       return context.json(
-        { error: "Only the OpenBot Recorder extension can finish connecting." },
+        { error: "Only the Recorder extension can finish connecting." },
         403,
       );
     }
@@ -189,8 +190,7 @@ export function createRecorderRoutes(deps: RecorderRouteDeps) {
       });
       return context.json(
         {
-          error:
-            "This connection code has expired or was already used. Choose Connect this browser in OpenBot again.",
+          error: RECORDER_SENTENCES.codeSpent(),
         },
         400,
       );
@@ -328,8 +328,7 @@ export function createRecorderRoutes(deps: RecorderRouteDeps) {
       ) {
         return context.json(
           {
-            error:
-              "This browser is no longer connected to OpenBot. Connect it again.",
+            error: RECORDER_SENTENCES.signedOut(),
             code: RECORDER_SIGNED_OUT,
             reason: "revoked",
           },

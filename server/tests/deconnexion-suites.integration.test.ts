@@ -33,6 +33,7 @@ import {
   pluginGrants,
   users,
 } from "../src/db/schema";
+import { catalogueEntry } from "../src/plugins/catalogue";
 import { createPluginRoutes } from "../src/plugins/routes";
 import { createPluginStore, type PluginStore } from "../src/plugins/store";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
@@ -78,8 +79,15 @@ const NOTION_CLIENT = { clientId: `notion-suite-${suite}`, clientSecret: "" };
 const BOT = `suite_bot_${suite}`;
 const TOOL = `search_${suite}`;
 const TOOL_REF = `notion/${TOOL}`;
-/** Une messagerie range aussi ses accès sous `mcp_user_token` : rien à révoquer chez personne. */
-const MAILBOX_PROVIDER = `messagerie-${suite}`;
+/**
+ * Une messagerie range aussi ses accès sous `mcp_user_token`, avec la clé `messagerie`
+ * (`plugins/messagerie-coffre.ts`) : une clé du catalogue, mais pas d'un connecteur OAuth. Une clé
+ * hors du catalogue est l'autre cas que la garde de `revokePersonTokenAsAdmin` écarte. Ni l'une ni
+ * l'autre n'a rien à révoquer chez un fournisseur (revue de la PR 513 : la clé inventée seule ne
+ * couvrait que la clause « absent du catalogue »).
+ */
+const MAILBOX_PROVIDER = "messagerie";
+const OFF_CATALOGUE_PROVIDER = `hors-catalogue-${suite}`;
 
 const realFetch = globalThis.fetch;
 
@@ -569,27 +577,45 @@ describe("#464, point 2 : un administrateur révoque au coffre le jeton d'une pe
     expect(JSON.stringify(rows)).not.toContain(NOTION_REVOKE);
   });
 
-  test("l'accès d'une messagerie, rangé sous le même genre, ne part chez personne", async () => {
-    const stored = await createCredentialStore(database).create({
-      kind: "mcp_user_token",
-      provider: MAILBOX_PROVIDER,
-      keyId: danId,
-      metadata: {},
-      ...(await sealCredential(ENCRYPTION_KEY, "mot-de-passe-imap")),
+  for (const [said, provider, inCatalogue] of [
+    [
+      "l'accès d'une messagerie, rangé sous le même genre, ne part chez personne",
+      MAILBOX_PROVIDER,
+      "person-vault",
+    ],
+    [
+      "un accès sous une clé hors du catalogue, rangé sous le même genre, ne part chez personne",
+      OFF_CATALOGUE_PROVIDER,
+      undefined,
+    ],
+  ] as const)
+    test(said, async () => {
+      // Ce que la garde voit : une clé du catalogue qui n'est pas OAuth, ou aucune entrée.
+      expect(catalogueEntry(provider)?.auth.kind).toBe(inCatalogue);
+      const stored = await createCredentialStore(database).create({
+        kind: "mcp_user_token",
+        provider,
+        keyId: danId,
+        metadata: {},
+        ...(await sealCredential(ENCRYPTION_KEY, "mot-de-passe-imap")),
+      });
+      const before = sent.length;
+
+      const response = await adminRevokes(stored.id);
+
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      // La révocation générique : ni demande au fournisseur, ni connecteur OAuth à nommer.
+      expect(body.vendorRevocation).toBeUndefined();
+      expect(body.connector).toBeUndefined();
+      expect(body.disconnect).toBeUndefined();
+      expect(sent).toHaveLength(before);
+      const rows = await revocationsOf(stored.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.payload).not.toHaveProperty("revocationFailure");
+      expect(outcomeOf(rows[0] as never)).toBe("allowed");
+      await database.delete(credentials).where(eq(credentials.id, stored.id));
     });
-    const before = sent.length;
-
-    const response = await adminRevokes(stored.id);
-
-    expect(response.status).toBe(200);
-    expect((await response.json()).vendorRevocation).toBeUndefined();
-    expect(sent).toHaveLength(before);
-    const rows = await revocationsOf(stored.id);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.payload).not.toHaveProperty("revocationFailure");
-    expect(outcomeOf(rows[0] as never)).toBe("allowed");
-    await database.delete(credentials).where(eq(credentials.id, stored.id));
-  });
 
   test("un second clic sur Révoquer répond 404, sans rien demander au fournisseur", async () => {
     await connect("google-drive", danId);

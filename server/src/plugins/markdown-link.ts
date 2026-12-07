@@ -118,17 +118,115 @@ export function citationMarkdown(nom: string): string {
   return `"${citation.slice(1, -1).replace(/[\\"[\]`<&]/g, "\\$&")}"`;
 }
 
+/** Une barre, `/` ou `\`, en clair ou encodée en pourcentages une fois ou plus (`%2F`, `%252F`). */
+const BARRE = String.raw`(?:[/\\]|%(?:25)*(?:2f|5c))`;
+
+/**
+ * Un nom d'hôte : au moins un point, et une dernière étiquette faite de lettres seules (`fr`,
+ * `test`) ou en punycode (`xn--…`). Une version (`v0.2.12`) ou une adresse IP n'en sont pas.
+ */
+const NOM_D_HOTE = String.raw`(?:[a-z0-9_-]+\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]+)`;
+
+/** Une adresse IPv4 : quatre nombres. */
+const IPV4 = String.raw`(?:\d{1,3}\.){3}\d{1,3}`;
+
+/**
+ * Un `?` ou un `#` qui ouvre une requête ou une ancre : suivi d'autre chose qu'un blanc, un point,
+ * une ponctuation de fin, un guillemet ou un second `?` (revue de la PR 491). Bun 1.4.3 recopie
+ * l'expression en cause, chaînage optionnel compris : `(evaluating 'response.data?.items.length')`
+ * n'est pas une adresse, ni `(did you mean config.json?)`. Le reste ouvre bien une requête ou une
+ * ancre, et reste reconnu : `?état=`, `?&sig=`, `?[sig]=`, `#/cb?code=` (la route d'une
+ * application), `#!/`. Une liste de ce qui ouvre (lettres, chiffres, `%`, `-`) laisserait fuir
+ * ceux-là.
+ */
+const OUVERTURE = String.raw`[?#][^\s.,;:)\]}'"?]`;
+
+/** Ce qui fait d'un hôte une adresse : un chemin (`/`), une requête (`?`) ou une ancre (`#`) qui suit. */
+const REQUETE = `(?:/|${OUVERTURE})`;
+
+/**
+ * Le nombre d'un bloc d'adresses (`10.0.0.0/8`) : un ou deux chiffres après la barre, puis
+ * seulement des ponctuations de fin (`.`, `,`, `)`…), et un blanc ou la fin du texte.
+ */
+const BLOC = String.raw`\d{1,2}[.,;:!?)\]}'"]*(?:\s|$)`;
+
+/**
+ * Le début d'un hôte écrit sans schéma : rien devant qui le continuerait (une lettre, un chiffre,
+ * `_`, `-`, un point), ni une barre, sans quoi un chemin de fichier (`/app/pdf.js/build`) serait
+ * une adresse. Un `@` ou un `:` devant comptent : `nom:secret@hote.fr/…` est une adresse.
+ */
+const DEBUT_D_HOTE = String.raw`(?<![\w.\-/\\])`;
+
 /**
  * Une valeur qui porte une adresse (#372, PR 377 ; partagée avec le message d'une erreur réseau
- * depuis #381) :
+ * depuis #381 ; élargie par #476). Lue comme le modèle la lit ({@link commeLu}), elle n'est pas
+ * recopiée : ni au modèle, ni au registre au-delà de la cause qui la précède
+ * ({@link messageDuReseau}), ni dans le détail d'une erreur de Docs ou de Fichiers
+ * (`laSuiteErrorDetail`).
+ *
+ * CE QUI FAIT UNE ADRESSE AU SENS DE CETTE RÈGLE (#476). Une forme en est une si elle porte une
+ * requête : un chemin, une requête ou une ancre, là où vivent la signature d'une adresse présignée,
+ * le `state` d'une reconnexion, le `code` d'une redirection. Ou si GFM en fait un lien qui ouvre une
+ * page d'un clic, dans la réponse du modèle qui la recopierait (`www.`) : l'interface n'en fait pas
+ * de lien dans le résultat d'un outil (#367, point 1), mais GFM en fait un dans une réponse. Un nom
+ * d'hôte seul, même avec son port, ne fait ni l'un ni l'autre : il nomme le service que le
+ * déploiement appelle, et dit d'où vient la panne (`getaddrinfo ENOTFOUND docs.exemple.fr`,
+ * `connect ECONNREFUSED 10.0.0.5:8443`). Il reste recopié.
+ *
+ * RECONNUES :
  * - deux barres (`//`, ou `\\` qu'un navigateur lit de même) suivies d'un hôte, avec ou sans schéma
  *   devant (`https://…`, `//hote/…`) ;
  * - un schéma `http:` ou `https:`, même sans barres (`https:hote/…`, qu'un navigateur complète) ;
  * - un nom en `www.`, dont GFM fait un lien après une espace, `*`, `_`, `~` ou `(` : seule une
- *   lettre ou un chiffre devant l'en empêche. `\b` ne suffisait pas, `_` étant un caractère de mot.
+ *   lettre ou un chiffre devant l'en empêche. `\b` ne suffisait pas, `_` étant un caractère de mot ;
+ * - les deux premières, encodées en pourcentages (#476) : `%2F%2F`, `%5C%5C`, `https%3A`, une fois
+ *   ou plus (`%252F`). `redirect_uri=https%3A%2F%2Fhote%2Fcb%3Fcode%3D…` porte la requête de
+ *   l'adresse en clair, et le modèle la décode sans peine. Un seul `%2F` (`a%2Fb`), ou `%20`, n'en
+ *   fait pas une ;
+ * - un nom d'hôte sans schéma, suivi d'un chemin, d'une requête ou d'une ancre, avec ou sans port
+ *   (#476) : `stockage.exemple.fr/depot/x?X-Amz-Signature=…`. GFM n'en fait pas de lien, mais il
+ *   porte la signature. Le nom commence un mot (voir {@link DEBUT_D_HOTE}), et un `?` ou un `#`
+ *   n'en fait une adresse que s'il ouvre une requête ou une ancre ({@link OUVERTURE}). Ce qui
+ *   échappe : un hôte séparé de son chemin par une fin de ligne (devenue un blanc, chacun est lu
+ *   seul), un chemin encodé (`hote.fr%2Fdepot`), un hôte sans point (`localhost:3000/…`) ;
+ * - une adresse IPv4 sans schéma, suivie d'un chemin, d'une requête ou d'une ancre, avec ou sans
+ *   port (#476) : `10.0.0.5:8443/chemin`. Sans port, un bloc d'adresses (`10.0.0.0/8`) n'en est pas
+ *   une ({@link BLOC}).
+ *
+ * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin ou
+ * de son ancre un nom de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4
+ * une version en quatre nombres suivie d'une barre. Ces messages-là sont tus à tort :
+ * `Cannot find module 'chart.js/auto'`, `index.html/…`, `README.md#installation`,
+ * `version 4.2.1.0/x64`.
+ *
+ * ÉCARTÉES, ET POURQUOI (#476) :
+ * - un courriel (`chef@ministere.test`). GFM en fait un lien `mailto:`, mais ce lien n'ouvre qu'un
+ *   brouillon, adressé à ce que la personne lit, et rien ne part sans elle. Dans le résultat d'un
+ *   outil, l'interface le montre en texte (#367, point 1), et le registre l'écrit en texte. Il ne
+ *   porte aucune requête. Le modèle lit déjà les courriels de tiers dans chaque résultat de la
+ *   messagerie et de Microsoft 365 : le taire ici ne fermerait rien. Et il nomme souvent le compte
+ *   en cause (la boîte non activée, le compte de service sans accès), donc la panne. Un `@` dans un
+ *   texte ordinaire (`bun@1.4.3`) reste de même. Une adresse qui porte un compte
+ *   (`nom@hote.fr/chemin`) est reconnue par son chemin ;
+ * - une adresse `data:` (`data:text/html;base64,…`). GFM n'en fait jamais de lien, et la
+ *   désinfection de Streamdown retire `data:` de tout lien et de toute image, même écrits avec leurs
+ *   crochets (`hast-util-sanitize` : `href` en `http`, `https`, `mailto`, `tel`… ; `src` en `http` et
+ *   `https`). Elle n'appelle aucun hôte et ne porte aucune signature : ce qu'elle contient est son
+ *   texte même, borné et échappé comme le reste. Et « data: » est un mot courant d'un message
+ *   d'erreur (`Invalid data: expected string`).
+ *
+ * Aucune forme ne passe un blanc : {@link messageDuReseau} en lit chaque morceau seul.
  */
-export const PORTE_UNE_ADRESSE =
-  /[/\\]{2}[^\s/\\]|(?<![a-z0-9])https?:|(?<![a-z0-9])www\./i;
+export const PORTE_UNE_ADRESSE = new RegExp(
+  [
+    String.raw`${BARRE}{2}[^\s/\\]`,
+    "(?<![a-z0-9])https?(?::|%(?:25)*3a)",
+    String.raw`(?<![a-z0-9])www\.`,
+    String.raw`${DEBUT_D_HOTE}${NOM_D_HOTE}(?::\d{1,5})?${REQUETE}`,
+    String.raw`${DEBUT_D_HOTE}${IPV4}(?::\d{1,5}${REQUETE}|/(?!${BLOC})|${OUVERTURE})`,
+  ].join("|"),
+  "i",
+);
 
 /**
  * Un texte tel que le modèle le lit (`surUneLigne`, donc `cleanText` : sans caractère de format ni
@@ -192,9 +290,12 @@ export function messageDuReseau(
   if (siAdresse === "taire") return "";
   /*
    * Chaque morceau entre deux blancs est lu seul, comme le message entier l'a été : une adresse ne
-   * passe pas un blanc (`[^\s/\\]` après les deux barres ; `https:` et `www.` sont au début d'un
-   * morceau ou suivent ce qui n'est ni lettre ni chiffre), et un invisible n'en est pas un (`cleanText`
-   * a retiré ceux que `\s` reconnaît). Le premier morceau qui en porte une est donc trouvé.
+   * passe pas un blanc (aucune forme de {@link PORTE_UNE_ADRESSE} n'en contient : `[^\s/\\]` après
+   * les deux barres, et pas de blanc après un `?` ou un `#`, {@link OUVERTURE} ; `https:`, `www.`
+   * et un hôte sans schéma sont au début d'un morceau ou suivent ce qui ne les continue pas ; la fin
+   * d'un morceau vaut le blanc qui suit un bloc d'adresses ou un `?` final), et un invisible n'en
+   * est pas un (`cleanText` a retiré ceux que `\s` reconnaît). Le premier morceau qui en porte une
+   * est donc trouvé.
    */
   const morceaux = dit.split(/(\s+)/);
   const premier = morceaux.findIndex((morceau) =>

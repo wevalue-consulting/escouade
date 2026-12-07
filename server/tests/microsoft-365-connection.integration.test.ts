@@ -565,6 +565,52 @@ describe("chacun sa boîte, avec son propre jeton", () => {
   });
 });
 
+/*
+ * Escouade (#472) : le refus que Microsoft 365 rapporte arrive au registre (`failure` de
+ * `mcp.call_failed`) tel que le modèle le lit. La phrase de Graph y suit la règle du détail d'une
+ * erreur à la source (`graph()`), et le registre ne la repasse pas : un connecteur d'Escouade a déjà
+ * échappé ce qu'il recopie (`reportedFailureForTheTrail`).
+ */
+describe("le refus que Microsoft 365 rapporte, au registre (#472)", () => {
+  const refusDeGraph = async (phrase: string) => {
+    fake.answerNotFoundWith(phrase);
+    const avant = (await trail()).length;
+    try {
+      const result = await call(aliceId, "read_mail", {
+        messageId: "AAMkInconnu=",
+      });
+      const failed = (await trail())
+        .slice(avant)
+        .filter((row) => row.eventType === "mcp.call_failed");
+      return { result, failed };
+    } finally {
+      fake.answerNotFoundWith(undefined);
+    }
+  };
+
+  test("une phrase qui porte une adresse : ni le modèle ni le registre ne la lisent", async () => {
+    const { result, failed } = await refusDeGraph(
+      "Access denied. Grant consent at https://consentement.exemple.test/adminconsent?client_id=client-de-l-adresse then retry.",
+    );
+    const dit = "Microsoft 365 refused this request (404).";
+    expect(result).toMatchObject({ isError: true, text: dit });
+    expect(failed.map((row) => row.payload)).toEqual([
+      expect.objectContaining({ failure: dit }),
+    ]);
+    expect(JSON.stringify(failed)).not.toContain("client-de-l-adresse");
+  });
+
+  test("une phrase sans adresse : le registre la garde telle que le modèle la lit, échappée une seule fois", async () => {
+    const { result, failed } = await refusDeGraph("Item [Budget] not found.");
+    const dit =
+      "Microsoft 365 refused this request (404): Item \\[Budget\\] not found.";
+    expect(result).toMatchObject({ isError: true, text: dit });
+    expect(failed.map((row) => row.payload)).toEqual([
+      expect.objectContaining({ failure: dit }),
+    ]);
+  });
+});
+
 describe("un Bot d'équipe ne prête jamais la boîte de son propriétaire", () => {
   test("un collègue passe par son propre compte, avec son accord, jamais par celui du propriétaire", async () => {
     // Alice crée le Bot, un administrateur lui donne Microsoft 365, Alice le publie à l'équipe.

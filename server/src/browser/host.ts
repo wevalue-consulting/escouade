@@ -89,7 +89,7 @@ export function botRecordRefusal(
  * elle-même d'enregistrer (`extension/src/shared/destination.ts`).
  */
 export const RECORDING_WITHOUT_DESTINATION =
-  "L'enregistrement d'une tâche n'est pas disponible : Escouade ne garde pas les enregistrements.";
+  "L'enregistrement d'une tâche n'est pas disponible : ce déploiement ne garde pas les enregistrements.";
 
 /**
  * Why Record in a Bot's browser is refused here, as `index.ts` hands it to the routes: where the Bots share one

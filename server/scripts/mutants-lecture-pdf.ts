@@ -189,8 +189,8 @@ const MUTANTS: Mutant[] = [
     name: "un téléchargement interrompu n'est pas marqué définitif",
     group: "relances",
     file: GRAPH,
-    from: `    return refusal(\n      \`Escouade n'a pas lu « \${name} » : son téléchargement`,
-    to: `    return failure(\n      \`Escouade n'a pas lu « \${name} » : son téléchargement`,
+    from: `    return refusal(\n      \`\${productName()} n'a pas lu « \${name} » : son téléchargement`,
+    to: `    return failure(\n      \`\${productName()} n'a pas lu « \${name} » : son téléchargement`,
     suites: [GRAPH_PDF_SUITE],
   },
   {
