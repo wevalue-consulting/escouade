@@ -65,14 +65,16 @@ test("les règles des têtes se lisent", () => {
 });
 
 test("tout mouvement des têtes attend prefers-reduced-motion: no-preference", () => {
-  for (const rule of faceRules) {
-    if (/\b(animation|transition)\s*:/.test(rule.body)) {
-      expect({ selector: rule.selector, at: rule.at }).toEqual({
-        selector: rule.selector,
-        at: [MOTION],
-      });
-    }
-  }
+  const moving = faceRules.filter((rule) =>
+    /\b(animation|transition)\s*:/.test(rule.body),
+  );
+  // Des règles qui bougent, sans quoi la suite ne prouverait rien.
+  expect(moving.length).toBeGreaterThan(5);
+  expect(
+    moving
+      .filter((rule) => rule.at.join("|") !== MOTION)
+      .map((rule) => ({ selector: rule.selector, at: rule.at })),
+  ).toEqual([]);
 });
 
 test("les poses des yeux restent sous mouvement réduit : l'état se lit sans animation", () => {
