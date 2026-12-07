@@ -2643,6 +2643,13 @@ describe("the upload route's body limit", () => {
     // never learns that the file was simply too big.
     const body = (await response.json()) as { error?: string };
     expect(body.error).toContain("8MB");
+    // Escouade (#196) : la phrase d'avant, mot pour mot, et un code que l'interface dit dans sa
+    // langue (« Ce fichier dépasse la limite de 8 Mo. »).
+    expect(body).toEqual({
+      error: "That upload is larger than the 8MB limit.",
+      code: "attachment.upload_too_large",
+      params: { limitBytes: MAX_IMAGE_BYTES },
+    });
     // Scoped to this test's own channel: a global row count would collide with the sweeper test,
     // which deletes across the whole shared database.
     const rows = await db

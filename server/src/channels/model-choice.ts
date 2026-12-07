@@ -18,6 +18,11 @@
  * shows, and the pick is kept for when it is offered again. An effort is only ever sent to a model
  * that takes it.
  */
+import {
+  invalidRequest,
+  type PersonError,
+  personError,
+} from "@openbot/shared/person-messages";
 import { and, eq } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import type { AppVariables } from "../auth/guards";
@@ -26,12 +31,23 @@ import type { Database } from "../db/client";
 import { channelThreads } from "../db/schema";
 import type { ModelCatalogueReader, RunChoice } from "../model-catalogue";
 
+/**
+ * A refused pick. Escouade (#196) : it carries a code of the catalogue (`shared/person-messages.ts`),
+ * and its message is that code's English sentence, the same as before.
+ */
 export class ModelChoiceError extends Error {
+  readonly body: PersonError;
   constructor(
-    message: string,
+    code:
+      | "conversation.not_found"
+      | "conversation.model_choice_off"
+      | "conversation.model_unavailable"
+      | "conversation.effort_unavailable",
     readonly status: 400 | 403 | 404,
   ) {
-    super(message);
+    const body = personError(code);
+    super(body.error);
+    this.body = body;
     this.name = "ModelChoiceError";
   }
 }
@@ -96,8 +112,7 @@ export function createModelChoices(deps: {
           ),
         )
         .limit(1);
-      if (!row)
-        throw new ModelChoiceError("Couldn't find that conversation.", 404);
+      if (!row) throw new ModelChoiceError("conversation.not_found", 404);
       return shown(row.saved);
     },
 
@@ -111,26 +126,17 @@ export function createModelChoices(deps: {
       picked: ConversationModel,
     ): Promise<ConversationModel> {
       if (!enabled())
-        throw new ModelChoiceError(
-          "Choosing a model is turned off. Ask an admin to turn it on.",
-          403,
-        );
+        throw new ModelChoiceError("conversation.model_choice_off", 403);
       const current = await catalogue.read();
       const nextModel =
         picked.model === null || picked.model === current.default
           ? null
           : picked.model;
       if (nextModel !== null && !(await catalogue.allows(nextModel)))
-        throw new ModelChoiceError(
-          "That model isn't available. Pick another one.",
-          400,
-        );
+        throw new ModelChoiceError("conversation.model_unavailable", 400);
       const efforts = await catalogue.effortsFor(nextModel ?? current.default);
       if (picked.effort !== null && !efforts.includes(picked.effort))
-        throw new ModelChoiceError(
-          "That model can't think at that level. Pick another one.",
-          400,
-        );
+        throw new ModelChoiceError("conversation.effort_unavailable", 400);
       const next: ConversationModel = {
         model: nextModel,
         effort: picked.effort,
@@ -152,7 +158,7 @@ export function createModelChoices(deps: {
         )
         .returning({ channelId: channelThreads.channelId });
       if (updated.length === 0)
-        throw new ModelChoiceError("Couldn't find that conversation.", 404);
+        throw new ModelChoiceError("conversation.not_found", 404);
       return next;
     },
 
@@ -206,11 +212,11 @@ export function createModelChoiceRoutes(
   routes.use("*", requireUser);
   routes.onError((error, context) => {
     if (error instanceof ModelChoiceError)
-      return context.json({ error: error.message }, error.status);
+      return context.json(error.body, error.status);
     console.error(
       JSON.stringify({ type: "model-choice-route-error", error: error.name }),
     );
-    return context.json({ error: "Couldn't save the model. Try again." }, 500);
+    return context.json(personError("conversation.model_save_failed"), 500);
   });
 
   routes.get("/:channelId/model", async (context) =>
@@ -228,12 +234,12 @@ export function createModelChoiceRoutes(
     const effort = body?.effort ?? null;
     if (picked !== null && (typeof picked !== "string" || !picked.trim()))
       return context.json(
-        { error: "Send a model id, or null for the default." },
+        invalidRequest("Send a model id, or null for the default."),
         400,
       );
     if (effort !== null && (typeof effort !== "string" || !effort.trim()))
       return context.json(
-        { error: "Send an effort, or null for the model's own." },
+        invalidRequest("Send an effort, or null for the model's own."),
         400,
       );
     return context.json(

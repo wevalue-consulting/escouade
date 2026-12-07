@@ -20,6 +20,12 @@
  */
 import { createHash } from "node:crypto";
 import type { Message } from "@ag-ui/client";
+import {
+  failedRequest,
+  invalidRequest,
+  type PersonError,
+  personError,
+} from "@openbot/shared/person-messages";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import { and, asc, desc, eq, isNull, min, sql } from "drizzle-orm";
@@ -126,15 +132,19 @@ const turnSchema = z.object({
 
 /** Not a member, not a group, or gone. One answer for all three, so membership cannot be probed. */
 export class GroupNotFoundError extends Error {
+  readonly body = personError("group.not_found");
   constructor() {
     super("That group conversation was not found.");
     this.name = "GroupNotFoundError";
   }
 }
-/** A request that can never succeed as sent. */
+/**
+ * A request that can never succeed as sent. Escouade (#196) : it carries the answer the route gives,
+ * a code of the catalogue (`shared/person-messages.ts`), and its message is that answer's `error`.
+ */
 export class GroupRefusedError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(readonly body: PersonError) {
+    super(body.error);
     this.name = "GroupRefusedError";
   }
 }
@@ -381,9 +391,7 @@ export function createGroupStore(
         .where(eq(sql`lower(${users.email})`, email.trim().toLowerCase()))
         .limit(1);
       if (!person)
-        throw new GroupRefusedError(
-          "Nobody with that email has signed in to this deployment yet.",
-        );
+        throw new GroupRefusedError(personError("group.person_unknown"));
       await database.transaction(async (tx) => {
         await tx
           .insert(channelMemberships)
@@ -428,7 +436,7 @@ export async function submitGroupTurn(tx: Transaction, turn: GroupTurn) {
         JSON.stringify(turn.agentIds)
     )
       throw new GroupRefusedError(
-        "This group message belongs to a different request.",
+        invalidRequest("This group message belongs to a different request."),
       );
     return;
   }
@@ -1046,9 +1054,11 @@ export function createGroupConversations(deps: {
         })
         .parse(input);
       if (new Set(body.agentIds).size !== body.agentIds.length)
-        throw new GroupRefusedError("Each Bot can be in a group once.");
+        throw new GroupRefusedError(
+          invalidRequest("Each Bot can be in a group once."),
+        );
       if (!deps.createChannel)
-        throw new GroupRefusedError("Groups cannot be created here.");
+        throw new GroupRefusedError(personError("group.unavailable"));
       const channel = await deps.createChannel(owner, body.agentIds);
       await deps.store.seedOrder(owner, channel.id, body.agentIds);
       return channel;
@@ -1067,13 +1077,9 @@ export function createGroupConversations(deps: {
       const people = await deps.store.people(channel);
       const creator = people[0]?.userId;
       if (userId !== owner && owner !== creator)
-        throw new GroupRefusedError(
-          "Only the person who started this group can take others out of it.",
-        );
+        throw new GroupRefusedError(personError("group.remove_not_owner"));
       if (userId === creator && people.length > 1)
-        throw new GroupRefusedError(
-          "The person who started this group cannot leave while others are in it.",
-        );
+        throw new GroupRefusedError(personError("group.owner_cannot_leave"));
       if (!people.some((person) => person.userId === userId))
         throw new GroupNotFoundError();
       await deps.store.removeMember(channel, userId);
@@ -1291,11 +1297,9 @@ export function createGroupConversations(deps: {
         .parse(input);
       const bots = await roster(owner, channel);
       if (!bots.length)
-        throw new GroupRefusedError(
-          "None of this conversation's Bots are available to you any more.",
-        );
+        throw new GroupRefusedError(personError("group.no_agent_available"));
       if (body.agentId && !bots.some((bot) => bot.id === body.agentId))
-        throw new GroupRefusedError("That Bot is not in this conversation.");
+        throw new GroupRefusedError(personError("group.agent_not_member"));
       // A chip addresses one Bot; `@Name`s in the text address those Bots in the order written;
       // otherwise every Bot answers, in the group's order.
       const named = mentionedPeers(body.text, bots, "");
@@ -1367,16 +1371,16 @@ export function createGroupRoutes(
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
   routes.use("*", requireUser);
-  routes.onError((error, context) =>
-    context.json(
-      { error: error.message },
-      error instanceof GroupNotFoundError
-        ? 404
-        : error instanceof GroupRefusedError || error instanceof z.ZodError
-          ? 400
-          : 500,
-    ),
-  );
+  // Escouade (#196) : chaque réponse porte un code du catalogue ; `error` garde la phrase d'avant.
+  routes.onError((error, context) => {
+    if (error instanceof GroupNotFoundError)
+      return context.json(error.body, 404);
+    if (error instanceof GroupRefusedError)
+      return context.json(error.body, 400);
+    if (error instanceof z.ZodError)
+      return context.json(invalidRequest(error.message), 400);
+    return context.json(failedRequest(error.message), 500);
+  });
   routes.post("/", async (context) =>
     context.json(
       {

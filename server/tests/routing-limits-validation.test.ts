@@ -63,6 +63,8 @@ describe("POST /api/route text cap", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
       error: "A message of at most 10000 characters is required.",
+      code: "request.invalid",
+      params: {},
     });
     expect(calls).toEqual([]);
   });

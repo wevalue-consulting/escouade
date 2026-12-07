@@ -55,7 +55,9 @@ import {
   type PersonError,
   type PersonMessageCode,
   personError,
+  personMessageText,
 } from "@openbot/shared/person-messages";
+import { productName } from "@openbot/shared/product-name";
 import PQueue from "p-queue";
 import { hasPdfSignature } from "../channels/attachment-mime";
 
@@ -754,7 +756,8 @@ const PDF_REFUSAL_CODE = {
 
 /**
  * La réponse d'erreur d'un PDF refusé à l'envoi : son code, le nom du fichier et la limite en
- * cause ; `error` garde la phrase française d'avant le catalogue, mot pour mot.
+ * cause. Escouade (#196) : `error` est la phrase anglaise du catalogue, comme pour tous les autres
+ * codes ; la phrase française d'avant reste au catalogue, que l'interface lit par le code.
  */
 export function pdfRefusalError(reason: PdfRefusal, name: string): PersonError {
   switch (reason) {
@@ -768,6 +771,11 @@ export function pdfRefusalError(reason: PdfRefusal, name: string): PersonError {
         name,
         limitSeconds: Math.round(PDF_LIMITS.timeoutMs / 1000),
       });
+    case "protected":
+      return personError(PDF_REFUSAL_CODE[reason], {
+        name,
+        product: productName(),
+      });
     default:
       return personError(PDF_REFUSAL_CODE[reason], { name });
   }
@@ -775,5 +783,6 @@ export function pdfRefusalError(reason: PdfRefusal, name: string): PersonError {
 
 /** La phrase dite à la personne qui joint le PDF, en français, nommant le fichier. */
 export function pdfRefusalMessage(reason: PdfRefusal, name: string): string {
-  return pdfRefusalError(reason, name).error;
+  const { code, params } = pdfRefusalError(reason, name);
+  return personMessageText(code, params as never, "fr");
 }

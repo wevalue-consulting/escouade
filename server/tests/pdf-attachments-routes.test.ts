@@ -7,6 +7,7 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { MAX_PDF_BYTES } from "@openbot/shared/attachments";
+import { readPersonMessage } from "@openbot/shared/person-messages";
 import { eq } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
@@ -295,8 +296,12 @@ describe("les PDF refusés à l'envoi, chacun avec sa phrase, et rien d'écrit e
         code: string;
         params: { name: string };
       };
-      expect(error).toContain(`« ${refused.name} »`);
-      expect(error).toContain(refused.says);
+      // Escouade (#196) : `error` est en anglais, comme pour tous les codes ; la phrase française
+      // est celle que l'interface lit au catalogue par le code.
+      expect(error).toContain(`"${refused.name}"`);
+      const french = readPersonMessage(code, params, "fr") ?? "";
+      expect(french).toContain(`« ${refused.name} »`);
+      expect(french).toContain(refused.says);
       // Escouade (#187) : le code du refus, que l'interface dit dans sa langue.
       expect(code).toStartWith("attachment.pdf_");
       expect(params.name).toBe(refused.name);
@@ -314,7 +319,8 @@ describe("les PDF refusés à l'envoi, chacun avec sa phrase, et rien d'écrit e
       "",
     );
     expect(response.status).toBe(415);
-    expect(((await response.json()) as { error: string }).error).toContain(
+    const body = (await response.json()) as { code: string; params: unknown };
+    expect(readPersonMessage(body.code, body.params, "fr")).toContain(
       "n'est pas un PDF",
     );
   });
@@ -340,7 +346,8 @@ describe("la voie de la personne, à l'envoi", () => {
           upload(bob.userId, bob.channelId, pdfFixtures.text(), "cahier.pdf"),
         ]);
         expect(hers.status).toBe(503);
-        expect(((await hers.json()) as { error: string }).error).toContain(
+        const body = (await hers.json()) as { code: string; params: unknown };
+        expect(readPersonMessage(body.code, body.params, "fr")).toContain(
           "Trop de PDF sont en cours de lecture",
         );
         expect(await rowsIn(alice.channelId)).toEqual([]);

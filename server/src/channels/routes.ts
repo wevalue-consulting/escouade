@@ -1,3 +1,4 @@
+import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { readFiring } from "@openbot/shared/routine-firing";
 import { isStarterTourAgent } from "@openbot/shared/starter-tour";
 import {
@@ -1271,7 +1272,9 @@ export const MAX_CHOSEN_TITLE_GRAPHEMES = MAX_TITLE_GRAPHEMES;
  */
 export function parseTitleInput(
   input: unknown,
-): { ok: true; title: string | null } | { ok: false; error: string } {
+):
+  | { ok: true; title: string | null }
+  | { ok: false; error: string; tooLong?: true } {
   if (!isChannelInputObject(input) || !("title" in input)) {
     return { ok: false, error: "Send the new name as title." };
   }
@@ -1290,6 +1293,7 @@ export function parseTitleInput(
     return {
       ok: false,
       error: `Keep the name to ${MAX_CHOSEN_TITLE_GRAPHEMES} characters or fewer.`,
+      tooLong: true,
     };
   }
   return { ok: true, title: line };
@@ -1476,7 +1480,7 @@ export function createChannelRoutes(
     const parsed = parseChannelInput(
       await context.req.json().catch(() => null),
     );
-    if (!parsed.ok) return context.json({ error: parsed.error }, 400);
+    if (!parsed.ok) return context.json(invalidRequest(parsed.error), 400);
 
     try {
       const channel = await store.create(
@@ -1522,7 +1526,7 @@ export function createChannelRoutes(
         url.searchParams.get("limit"),
         MAX_CHANNEL_PAGE,
       );
-      if (!parsed.ok) return context.json({ error: parsed.error }, 400);
+      if (!parsed.ok) return context.json(invalidRequest(parsed.error), 400);
       const page = await store.list(context.var.actor, {
         ...(url.searchParams.get("cursor")
           ? { cursor: url.searchParams.get("cursor") as string }
@@ -1551,12 +1555,12 @@ export function createChannelRoutes(
     const parsed = parseActivityInput(
       await context.req.json().catch(() => null),
     );
-    if (!parsed.ok) return context.json({ error: parsed.error }, 400);
+    if (!parsed.ok) return context.json(invalidRequest(parsed.error), 400);
     // A whitespace channel id would reach the store and answer 500 on some backends instead of
     // a 400 for a malformed call.
     const channelId = context.req.param("channelId");
     if (!channelId.trim()) {
-      return context.json({ error: "A channel id is required." }, 400);
+      return context.json(invalidRequest("A channel id is required."), 400);
     }
 
     try {
@@ -1572,10 +1576,10 @@ export function createChannelRoutes(
       busy?: unknown;
     } | null;
     if (typeof body?.busy !== "boolean") {
-      return context.json({ error: "busy must be true or false" }, 400);
+      return context.json(invalidRequest("busy must be true or false"), 400);
     }
     if (!context.req.param("channelId").trim()) {
-      return context.json({ error: "A channel id is required." }, 400);
+      return context.json(invalidRequest("A channel id is required."), 400);
     }
 
     try {
@@ -1593,11 +1597,14 @@ export function createChannelRoutes(
   routes.put("/:channelId/pin", requireUser, async (context) => {
     const body = await context.req.json().catch(() => null);
     if (!isChannelInputObject(body)) {
-      return context.json({ error: "Pin input must be a JSON object." }, 400);
+      return context.json(
+        invalidRequest("Pin input must be a JSON object."),
+        400,
+      );
     }
     const { pinned } = body as { pinned?: unknown };
     if (typeof pinned !== "boolean") {
-      return context.json({ error: "Pinned must be true or false." }, 400);
+      return context.json(invalidRequest("Pinned must be true or false."), 400);
     }
 
     try {
@@ -1614,7 +1621,15 @@ export function createChannelRoutes(
 
   routes.put("/:channelId/title", requireUser, async (context) => {
     const parsed = parseTitleInput(await context.req.json().catch(() => null));
-    if (!parsed.ok) return context.json({ error: parsed.error }, 400);
+    if (!parsed.ok)
+      return context.json(
+        parsed.tooLong
+          ? personError("conversation.title_too_long", {
+              limit: MAX_CHOSEN_TITLE_GRAPHEMES,
+            })
+          : invalidRequest(parsed.error),
+        400,
+      );
 
     try {
       const summary = await store.rename(
@@ -1660,7 +1675,7 @@ export function createChannelRoutes(
         context.req.param("channelId"),
       );
       if (!channel) {
-        return context.json({ error: "Couldn't find that conversation." }, 404);
+        return context.json(personError("conversation.not_found"), 404);
       }
       const work = await store.workIn(context.var.actor, [channel]);
       return context.json({
@@ -1720,27 +1735,19 @@ function channelSummaryDto(
 }
 
 function mapStoreError(context: Context, error: unknown): Response {
+  // Escouade (#196) : chaque refus porte un code du catalogue (`shared/person-messages.ts`) ;
+  // `error` garde la phrase anglaise d'avant.
   if (error instanceof AgentNotFoundError) {
-    return context.json({ error: "Couldn't find that Bot." }, 404);
+    return context.json(personError("agent.not_found"), 404);
   }
   if (error instanceof ChannelNotFoundError) {
-    return context.json({ error: "Couldn't find that conversation." }, 404);
+    return context.json(personError("conversation.not_found"), 404);
   }
   if (error instanceof ChannelNotOwnerError) {
-    return context.json(
-      {
-        error: "Only the person who started this conversation can rename it.",
-      },
-      403,
-    );
+    return context.json(personError("conversation.rename_not_owner"), 403);
   }
   if (error instanceof ChannelPackageOwnedError) {
-    return context.json(
-      {
-        error: "This conversation is built in and can't be deleted.",
-      },
-      409,
-    );
+    return context.json(personError("conversation.built_in"), 409);
   }
   throw error;
 }
