@@ -1,4 +1,5 @@
 import { t } from "@/lib/i18n";
+import { personMessage } from "@/lib/i18n/person-messages";
 import { serverWords } from "@/lib/i18n/server-words";
 /**
  * The one place the browser talks to the API server.
@@ -99,17 +100,21 @@ export async function client<T>(
      * The server's message is the useful one: it names the field or the permission that failed. The
      * fallback is only for the cases where it sent none, or sent something that is not JSON.
      */
-    const message = await response
-      .json()
-      .then((body: { error?: string }) => body.error)
-      .catch(() => undefined);
-    // Escouade : une phrase du serveur connue est montrée en français (`lib/i18n/server-words`).
+    const body: unknown = await response.json().catch(() => undefined);
+    const message =
+      typeof body === "object" && body !== null
+        ? (body as { error?: string }).error
+        : undefined;
+    // Escouade (#187) : un code connu est dit dans la langue de l'interface, par le catalogue
+    // (`lib/i18n/person-messages`). Sinon, une phrase du serveur connue est montrée en français
+    // (`lib/i18n/server-words`).
     throw new Error(
-      serverWords(
-        message ??
-          options.fallback ??
-          t("La requête a échoué.", "That request failed."),
-      ),
+      personMessage(body) ??
+        serverWords(
+          message ??
+            options.fallback ??
+            t("La requête a échoué.", "That request failed."),
+        ),
     );
   }
 

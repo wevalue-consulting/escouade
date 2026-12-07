@@ -1,6 +1,6 @@
 import { isOpenBotActor } from "@openbot/shared/openbot-actor";
 import { and, eq, sql } from "drizzle-orm";
-import type { ApprovalGate } from "../../approvals/types";
+import { type ApprovalGate, ApprovalRefusedError } from "../../approvals/types";
 import {
   type AuditInitiator,
   type AuditStore,
@@ -13,7 +13,11 @@ import type {
   CredentialStore,
 } from "../../credentials";
 import type { Database } from "../../db/client";
-import { isQueryFailure, withoutStatement } from "../../db/query-failure";
+import {
+  isQueryFailure,
+  reasonWithoutStatement,
+  withoutStatement,
+} from "../../db/query-failure";
 import { pendingAuthorizations } from "../../db/schema";
 import { cutAtCodeUnits } from "../../channels/text";
 import type { CheckPrivateShare } from "../../proactive/private-share";
@@ -30,6 +34,7 @@ import type {
   RecordedScheme,
 } from "../broker";
 import { type CatalogueEntry, resolveServerUrl } from "../catalogue";
+import { messageDuReseau } from "../markdown-link";
 import { type ListedTool, McpServerError } from "../mcp";
 import type { AccountMode } from "../shared-accounts";
 import type { SharedUseGate } from "../shared-use-store";
@@ -1007,7 +1012,9 @@ export const MAX_TRAIL_SENTENCE_CHARS = 400;
  * Escouade (#381, point 3) : une phrase d'un tiers telle qu'une ligne du registre la garde, bien
  * formée et coupée sans casser un caractère. Sert à la phrase d'un échec (`failure` de
  * `mcp.call_failed`, `calls.ts`) et, depuis la revue de la PR 403, à celle d'une vérification qui
- * n'a pas abouti (`unreachable` de `mcp.connection_verified`, `connections.ts`).
+ * n'a pas abouti (`unreachable` de `mcp.connection_verified`, `connections.ts`). Depuis #460, pour
+ * un appel qui lève, au refus et à la faute du déploiement seulement : le message d'un tiers suit
+ * {@link failureForTheTrail}.
  *
  * `slice(0, 400)` coupait en unités UTF-16 : un emoji à cheval sur la 400e laissait sa première
  * moitié seule. `JSON.stringify` l'écrit `\ud83d`, et Postgres refuse cette demi-paire dans une
@@ -1022,6 +1029,39 @@ export const MAX_TRAIL_SENTENCE_CHARS = 400;
  */
 export function sentenceForTheTrail(text: string): string {
   return cutAtCodeUnits(text.toWellFormed(), MAX_TRAIL_SENTENCE_CHARS);
+}
+
+/**
+ * Escouade (#460) : la phrase d'un appel qui a levé, telle que la ligne `mcp.call_failed` la garde
+ * (`failure`, `recordCallFailed` de `calls.ts`). Triée comme ce que le modèle en lit
+ * (`failedCall` de `tools.ts`).
+ *
+ * - Un refus (`PluginRefusedError`, `ApprovalRefusedError`) est une phrase d'Escouade, gardée
+ *   entière comme avant : le modèle la lit entière, et Admin → Audit lit dans celle d'une application
+ *   à connecter la marque `[connect-app]{…}` (`readConnectPrompt`), qu'un échappement casserait.
+ * - Une faute de ce déploiement (`isDeploymentFault`) aussi, sans sa requête (`withoutStatement`) :
+ *   le modèle n'en lit qu'une phrase fixe, et c'est ici que l'exploitant la retrouve.
+ * - Le reste est le message d'un tiers : un serveur MCP distant, un courtier, le runtime, ou une
+ *   phrase d'Escouade qui en recopie un (`TokenRefusedError`). Il arrivait brut au registre, borné à
+ *   400 caractères mais sur plusieurs lignes, son Markdown lu, et avec son adresse : depuis #412, le
+ *   modèle en lisait la version propre, et le registre, en ajout seul et exporté, restait le seul
+ *   endroit où l'adresse survivait. Il suit la règle du détail d'une erreur (PR 377,
+ *   `messageDuReseau`) : une ligne, 300 caractères, échappé. Son adresse est retirée avec ce qui la
+ *   suit, et non le message entier comme pour le modèle (`"couper"`) : la cause reste lisible.
+ *
+ * Les lignes écrites avant #460 gardent leur message brut : le registre est en ajout seul.
+ */
+export function failureForTheTrail(error: unknown): string {
+  if (
+    error instanceof PluginRefusedError ||
+    error instanceof ApprovalRefusedError ||
+    isDeploymentFault(error)
+  )
+    return sentenceForTheTrail(reasonWithoutStatement(error));
+  return (
+    messageDuReseau(error, "couper") ||
+    "the tool raised an error with no message"
+  );
 }
 
 /**

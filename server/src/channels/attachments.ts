@@ -8,6 +8,7 @@ import {
   mediaTypeOf,
   namesNoFormat,
 } from "@openbot/shared/attachments";
+import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import {
   and,
@@ -34,7 +35,7 @@ import {
   extractPdfText,
   type PdfRefusal,
   type PdfText,
-  pdfRefusalMessage,
+  pdfRefusalError,
 } from "../documents/pdf-text";
 import { sniffMimeType } from "./attachment-mime";
 import type { StoredAttachment } from "./attachment-parts";
@@ -64,10 +65,6 @@ const PDF_REFUSAL_STATUS: Record<PdfRefusal, 413 | 415 | 422 | 502 | 503> = {
 /** Un fichier qui se dit PDF, par son type annoncé ou par son nom. */
 function claimsToBePdf(claimedType: string, name: string): boolean {
   return mediaTypeOf(claimedType) === ACCEPTED_PDF_MIME || /\.pdf$/i.test(name);
-}
-
-function megabytes(bytes: number): string {
-  return `${(bytes / (1024 * 1024)).toFixed(0)}MB`;
 }
 
 const UUID_SHAPE =
@@ -722,7 +719,9 @@ function withinFilenameLimit(name: string): string {
  * dot in it, and the bytes not being valid UTF-8 is the rest of it.
  */
 function describeType(mimeType: string): string {
-  return namesNoFormat(mimeType) ? "" : ` (${mimeType})`;
+  // Escouade (#187) : le type seul, la parenthèse est écrite par le catalogue
+  // (`attachment.type_refused`, `shared/person-messages.ts`).
+  return namesNoFormat(mimeType) ? "" : mimeType;
 }
 
 /**
@@ -806,14 +805,11 @@ export function createChannelAttachmentRoutes(
       });
 
     if (!membership) {
-      return context.json(
-        { error: "Couldn't upload that file. Try again." },
-        503,
-      );
+      return context.json(personError("attachment.upload_failed"), 503);
     }
 
     if (membership.length === 0) {
-      return context.json({ error: "You're not in this conversation." }, 403);
+      return context.json(personError("conversation.not_member"), 403);
     }
 
     /*
@@ -827,14 +823,16 @@ export function createChannelAttachmentRoutes(
     const formData = await context.req.formData().catch(() => null);
     if (!formData) {
       return context.json(
-        { error: 'Send the file as multipart form data under a "file" field.' },
+        invalidRequest(
+          'Send the file as multipart form data under a "file" field.',
+        ),
         400,
       );
     }
     const file = formData.get("file");
     if (!(file instanceof File)) {
       return context.json(
-        { error: 'Attach a file under the "file" field.' },
+        invalidRequest('Attach a file under the "file" field.'),
         400,
       );
     }
@@ -848,45 +846,50 @@ export function createChannelAttachmentRoutes(
     const name = withinFilenameLimit(file.name);
 
     if (kind === "unsupported-image") {
-      const error =
+      return context.json(
         mimeType === "image/svg+xml"
-          ? `'${name}' can't be attached. SVG files aren't accepted.`
-          : `'${name}' can't be attached. ${productName()} can't read ${mimeType} images.`;
-      return context.json({ error }, 415);
+          ? personError("attachment.svg_refused", { name })
+          : personError("attachment.image_type_refused", {
+              name,
+              type: mimeType,
+              product: productName(),
+            }),
+        415,
+      );
     }
 
     if (kind === "unsupported") {
       // Fork Escouade : un fichier qui se dit PDF sans en avoir la signature (`%PDF-` au premier
-      // octet) est refusé ici, avec une phrase en français qui dit pourquoi.
+      // octet) est refusé ici, avec une phrase qui dit pourquoi.
       if (claimsToBePdf(file.type, name)) {
-        return context.json({ error: pdfRefusalMessage("not-pdf", name) }, 415);
+        return context.json(pdfRefusalError("not-pdf", name), 415);
       }
       return context.json(
-        {
-          error: `'${name}' isn't a file type ${productName()} can read${describeType(mimeType)}.`,
-        },
+        personError("attachment.type_refused", {
+          name,
+          type: describeType(mimeType),
+          product: productName(),
+        }),
         415,
       );
     }
 
     if (kind === "image" && bytes.byteLength > MAX_IMAGE_BYTES) {
       return context.json(
-        {
-          error: `'${name}' is larger than the ${megabytes(
-            MAX_IMAGE_BYTES,
-          )} limit for images.`,
-        },
+        personError("attachment.image_too_large", {
+          name,
+          limitBytes: MAX_IMAGE_BYTES,
+        }),
         413,
       );
     }
 
     if (kind === "text" && bytes.byteLength > MAX_FILE_BYTES) {
       return context.json(
-        {
-          error: `'${name}' is larger than the ${megabytes(
-            MAX_FILE_BYTES,
-          )} limit for files.`,
-        },
+        personError("attachment.file_too_large", {
+          name,
+          limitBytes: MAX_FILE_BYTES,
+        }),
         413,
       );
     }
@@ -901,7 +904,7 @@ export function createChannelAttachmentRoutes(
     if (kind === "pdf") {
       if (bytes.byteLength > MAX_PDF_BYTES) {
         return context.json(
-          { error: pdfRefusalMessage("too-large", name) },
+          pdfRefusalError("too-large", name),
           PDF_REFUSAL_STATUS["too-large"],
         );
       }
@@ -911,7 +914,7 @@ export function createChannelAttachmentRoutes(
       const read = await readAttachedPdf(bytes, extractPdfText, actor.id);
       if (!read.ok) {
         return context.json(
-          { error: pdfRefusalMessage(read.reason, name) },
+          pdfRefusalError(read.reason, name),
           PDF_REFUSAL_STATUS[read.reason],
         );
       }
@@ -1106,16 +1109,13 @@ export function createChannelAttachmentRoutes(
       });
 
     if ("unavailable" in outcome) {
-      return context.json(
-        { error: "Couldn't upload that file. Try again." },
-        503,
-      );
+      return context.json(personError("attachment.upload_failed"), 503);
     }
 
     // The same sentence and the same status as the check at the top of the handler, because from
     // the uploader's side it is the same refusal — it just became true later than that check ran.
     if ("forbidden" in outcome) {
-      return context.json({ error: "You're not in this conversation." }, 403);
+      return context.json(personError("conversation.not_member"), 403);
     }
 
     /*
@@ -1131,11 +1131,12 @@ export function createChannelAttachmentRoutes(
      * no longer be below the limit — the statement that refused is the statement that counted — so
      * the two can never contradict each other in the same sentence.
      */
-    if ("staged" in outcome) {
+    if ("staged" in outcome && outcome.staged !== undefined) {
       return context.json(
-        {
-          error: `You can attach ${MAX_ATTACHMENTS_PER_MESSAGE} files to a message, and ${outcome.staged} are already waiting to send.`,
-        },
+        personError("attachment.message_limit", {
+          limit: MAX_ATTACHMENTS_PER_MESSAGE,
+          staged: outcome.staged,
+        }),
         409,
       );
     }
@@ -1168,11 +1169,9 @@ export function createChannelAttachmentRoutes(
      * The count comes from the statement that refused, exactly as the cap's does, so the number and
      * the decision cannot contradict each other.
      */
-    if ("held" in outcome) {
+    if ("held" in outcome && outcome.held !== undefined) {
       return context.json(
-        {
-          error: `You have ${outcome.held} files waiting to send across your conversations, which is the limit. Send or remove some first. Files in a conversation you can't open anymore have to be cleared by an admin.`,
-        },
+        personError("attachment.held_limit", { held: outcome.held }),
         409,
       );
     }
@@ -1377,7 +1376,7 @@ type AttachmentContext = Context<{ Variables: AppVariables }>;
  * of information the uniform 404 exists to withhold.
  */
 function noSuchAttachment(context: AttachmentContext) {
-  return context.json({ error: "No such attachment." }, 404);
+  return context.json(personError("attachment.not_found"), 404);
 }
 
 /**
@@ -1394,10 +1393,7 @@ function noSuchAttachment(context: AttachmentContext) {
  * one thing the two are not allowed to do. There is now no second spelling to drift from.
  */
 function couldNotReadAttachment(context: AttachmentContext) {
-  return context.json(
-    { error: "Couldn't open that attachment. Try again." },
-    503,
-  );
+  return context.json(personError("attachment.read_failed"), 503);
 }
 
 /**
@@ -1780,12 +1776,7 @@ export function createAttachmentRoutes(
       });
 
     if (!removed) {
-      return context.json(
-        {
-          error: "Couldn't remove that attachment. Try again.",
-        },
-        503,
-      );
+      return context.json(personError("attachment.remove_failed"), 503);
     }
 
     if (removed.length > 0) {
@@ -1845,12 +1836,7 @@ export function createAttachmentRoutes(
       });
 
     if (!rows) {
-      return context.json(
-        {
-          error: "Couldn't remove that attachment. Try again.",
-        },
-        503,
-      );
+      return context.json(personError("attachment.remove_failed"), 503);
     }
 
     const row = rows[0];
@@ -1862,10 +1848,7 @@ export function createAttachmentRoutes(
     // out from under a message that already claims it would leave the message pointing at nothing.
     // A staged attachment has made no such promise yet, so only that one may still be withdrawn —
     // and the delete above is the only thing that decides whether it still is one.
-    return context.json(
-      { error: "This attachment is already part of a sent message." },
-      409,
-    );
+    return context.json(personError("attachment.already_sent"), 409);
   });
 
   return routes;

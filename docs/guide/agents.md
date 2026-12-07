@@ -386,9 +386,11 @@ Arcade, part tel que le collègue IA l'a écrit. Escouade ne connaît pas les ch
 il ne sait pas si l'un d'eux est du texte brut ou du Markdown (Slack et Notion lisent leur propre
 mise en forme, où une barre oblique peut compter), et il n'échappe pas lui-même ce qu'ils répondent.
 Retirer des barres y pourrait abîmer un texte voulu. Si le collègue IA reprend dans un tel envoi un
-sujet lu par un connecteur d'Escouade, `\[EXT\]` part avec ses barres. La carte de l'envoi, qui
-demande à chaque fois par défaut, le montre tel quel : refusez-la si le texte ne doit pas partir
-ainsi.
+sujet lu par un connecteur d'Escouade, `\[EXT\]` part avec ses barres. Un envoi qu'Escouade reconnaît
+(un message Slack) passe par la carte **Envoyer à d'autres personnes**, qui demande à chaque fois par
+défaut et le montre tel quel : refusez-la si le texte ne doit pas partir ainsi. Une page écrite dans
+Notion n'est pas forcément un envoi reconnu : selon vos règles de validation (un **Toujours ici**
+déjà donné, par exemple, ou des validations désactivées), elle peut partir sans carte.
 
 ## Reprendre la main
 
@@ -789,6 +791,13 @@ est titrée comme sa carte : « Cliquer », « Send email sur Gmail », « Toute
 ligne d'une tâche qui attend votre validation (« Waiting for your approval: … ») reste en anglais :
 elle sera traduite avec les autres lignes des tâches (#196).
 
+Les refus de la dictée et ceux d'une pièce jointe sont dans la langue de l'interface (#187) : une
+dictée pas encore activée, sans parole détectée ou trop longue, un service de transcription occupé
+ou injoignable ; un SVG, un format ou un type de fichier que le serveur ne lit pas, une image ou un
+fichier trop gros, un PDF refusé (scanné, protégé, endommagé, trop gros…), la limite par message ou
+celle des fichiers en attente dans toutes vos conversations, un échec de l'envoi. Ils citent le nom
+du fichier et la limite en cause (« 8 Mo »).
+
 Quand le fournisseur du modèle refuse un tour, la phrase sous la conversation est en français (#322),
 par exemple « Le fournisseur du modèle rencontre des difficultés en ce moment. Attendez quelques
 minutes, puis réessayez. » Il en va de même pour une clé refusée, un compte sans crédit, trop de
@@ -816,12 +825,8 @@ exécution. Un outil qui s'est exécuté n'est jamais dit « non fait », même 
 
 Restent en anglais pour l'instant, dans l'interface en français :
 
-- les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits ; parmi ceux qui
-  restent, les refus de la dictée, et ceux d'une pièce jointe que l'application n'a pas pu refuser
-  avant l'envoi : un fichier dont le navigateur ne donne pas le type, la limite des fichiers en
-  attente dans toutes vos conversations, la limite par message atteinte entre deux envois, un échec
-  de l'envoi. Les refus que l'application fait avant l'envoi (SVG, format, taille, nombre de
-  fichiers) et le refus d'un PDF sont en français ;
+- les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits, et ceux de la dictée
+  et des pièces jointes : ceux des conversations, du routage et des collègues IA, par exemple ;
 - la demande d'une validation et sa raison dans l'activité du collègue IA (« Save a file todo.txt
   in share », « … asks you first. ») ; le titre d'une règle de validation (« Any action on Gmail »,
   « Save a file »), dans **Paramètres → Validations**, sur la page d'un collègue IA et dans
@@ -847,8 +852,7 @@ Le nom des actions d'une application reste celui que l'application leur donne, d
 langues.
 
 Dans l'interface en anglais, les messages que le serveur n'écrit qu'en français restent en
-français. Ce sont des messages écrits pour Escouade, par exemple le refus d'un PDF joint, ceux de
-l'apprentissage, du plafond de jetons ou d'une adresse externe, le motif d'une consultation refusée,
+français. Ce sont des messages écrits pour Escouade, par exemple ceux de l'apprentissage, du plafond de jetons ou d'une adresse externe, le motif d'une consultation refusée,
 les propositions de l'accueil, ou le refus de modifier un réglage fixé par la configuration.
 
 Un collègue IA se présente sous le nom du produit, Escouade, et non plus sous celui d'OpenBot, le

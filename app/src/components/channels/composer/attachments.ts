@@ -7,6 +7,7 @@ import {
   MAX_IMAGE_BYTES,
 } from "@/lib/channels/attachments";
 import { t } from "@/lib/i18n";
+import { personMessage } from "@/lib/i18n/person-messages";
 
 /**
  * Uploads a picked file to this deployment and hands the composer a link to it, never the bytes.
@@ -121,6 +122,9 @@ function refusalIn(body: unknown): Error | undefined {
   if (typeof body !== "object" || body === null) {
     return undefined;
   }
+  // Escouade (#187) : le code du refus, dit dans la langue de l'interface (SVG, type, taille, PDF).
+  const known = personMessage(body);
+  if (known) return new Error(known);
   const { error } = body as { error?: unknown };
   if (typeof error !== "string" || error.trim().length === 0) {
     return undefined;

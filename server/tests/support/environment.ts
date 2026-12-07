@@ -13,6 +13,9 @@ export function testEnvironment(
   overrides: Record<string, string | undefined> = {},
 ): Record<string, string | undefined> {
   return {
+    // Escouade (#179) : la clé d'exemple ci-dessous n'est admise que dans la suite de tests, que
+    // `loadConfig` reconnaît à `NODE_ENV=test` dans l'environnement qu'on lui donne.
+    NODE_ENV: "test",
     DATABASE_URL: "postgres://openbot:openbot@localhost:5432/openbot",
     KEY_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     GOOGLE_OAUTH_CLIENT_ID: "google-client-id",

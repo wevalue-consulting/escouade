@@ -40,6 +40,7 @@ ligne.
 | Étapes de l'accueil (première connexion) | **Rien ne sort des étapes.** Trois étapes au plus (Bienvenue, le nom s'il n'est pas déjà connu, Vos collègues IA), servies par le déploiement. L'étape « Réserver une démonstration » de l'amont, qui intégrait le calendrier de réservation de l'éditeur d'origine (Calendly) pour une personne qui essayait le logiciel seule, est retirée. Vérifié par `app/tests/onboarding-route.test.tsx` : aucune adresse extérieure dans ce que les étapes dessinent, dans ce qu'elles demandent au réseau par `fetch`, ni dans le code de l'application qu'elles importent (hors commentaires ; les paquets npm ne sont pas lus). **Non couvert par ce test** : l'enveloppe de l'application, commune à toutes les pages et rendue aussi autour de l'accueil (`app/index.html`, `app/src/routes/__root.tsx`, `app/src/routes/_authed.tsx`), notamment le fournisseur CopilotKit. Le dialogue « OpenBot for Business » est retiré (#84). |
 | Serveurs MCP internes (pile d'essai Grist, `docker/mcp/`) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
 | Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (écran Connecteurs) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
+| Lectures en tâche de fond pour la mémoire (sources automatiques) | **Fermées par défaut.** Ouvertes par `OPENBOT_MEMORY_SOURCE_DEFAULTS=true` : chaque application qu'une personne connecte avec son compte devient une source de mémoire de ses collègues IA, lue en tâche de fond, à son nom. `server/src/sovereign-defaults.ts` écrit `OPENBOT_MEMORY_SOURCE_DEFAULTS=false` quand la variable est absente ou vide ; `true`, `1`, `false` et `0` sont les seules valeurs admises, toute autre refuse le démarrage. Fermées, elles n'arrêtent que les nouvelles sources : celles déjà adoptées restent, et une personne en ajoute une à la main. |
 | Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts` : jetons (`oauth2.googleapis.com/token`, `mcp.notion.com/token`) et révocation du jeton d'une personne, quand son consentement est refusé au compte d'une autre personne, quand elle se déconnecte elle-même, ou quand un administrateur la retire ou retire le connecteur (`oauth2.googleapis.com/revoke` ; chez Notion, son point de jetons). Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
 | Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Ce qu'un tiers a écrit (courriel, invitation, nom ou texte d'un fichier) arrive au modèle sans caractère invisible, et chaque champ d'une ligne sur une seule ligne (#328, plus bas). Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
 | Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité, son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
@@ -96,8 +97,13 @@ ligne.
   ni « Pour cette conversation », que le serveur refuse aussi. Une règle « Vous laisser la main » laisse l'action à la personne, plus strict encore. L'administrateur peut rouvrir une
   catégorie (**Administration → Validations**, « Les membres choisissent ») : chaque membre peut
   alors l'autoriser pour une conversation ou toujours. Il peut aussi la laisser à la personne.
-- **Secrets** : stockés chiffrés, jamais renvoyés par l'API, jamais montrés au modèle. Le registre
-  note qu'un secret a été demandé et sa longueur, pas sa valeur.
+- **Secrets** : stockés chiffrés par `KEY_ENCRYPTION_KEY`, que l'exploitant génère
+  (`openssl rand -base64 32`) ; jamais renvoyés par l'API, jamais montrés au modèle. Qui détient la
+  clé et la base lit le coffre. La clé signe aussi les assertions des relais entre collègues IA et
+  des exécutions validées. Escouade refuse de démarrer sans elle, et avec l'ancienne clé d'exemple
+  de `.env.example`, publiée dans le dépôt, partout et plus seulement sous `NODE_ENV=production`
+  (#179) ; `.env.example` la livre vide. Le registre note qu'un secret a été demandé et sa longueur,
+  pas sa valeur.
 - **Connexion à un site par le formulaire privé** : le nom d'utilisateur est un secret vis-à-vis du
   modèle, comme le mot de passe et le code (#223). L'ordinateur marque comme secrets les champs qu'il
   remplit, nom d'utilisateur compris : la page vue ensuite par le collègue IA dit que le champ est
@@ -519,15 +525,27 @@ ligne.
     - **Google Drive** recopiait la phrase de son refus (`error.message` du corps) telle quelle :
       sur plusieurs lignes, sans borne, son Markdown lu, et souvent avec l'adresse de la console.
       Elle passe par `messageDuReseau`. Ce que cela coûte : le 403 le plus courant, l'API Drive non
-      activée sur le projet, nomme l'API et donne l'adresse de la console dans la même phrase ; il
-      ne dit plus que `Google Drive refused this request (403).`, et le guide de Google Drive renvoie
-      à l'étape qui active l'API.
+      activée sur le projet, nomme l'API et donne l'adresse de la console dans la même phrase, qui
+      n'est donc pas recopiée.
+    - **Sa cause revient par le code court de Google** (#460, point 3). Google joint à son refus un
+      code : la `reason` d'un `ErrorInfo` (`SERVICE_DISABLED`), sinon celle de la première entrée de
+      `errors[]` (`accessNotConfigured`, `insufficientFilePermissions`). Il suit le statut :
+      `Google Drive refused this request (403, SERVICE_DISABLED).` Il n'est recopié que s'il a la
+      forme d'un code : une lettre, puis des lettres, des chiffres ou `_`, 63 caractères au plus. Il
+      ne peut alors porter ni adresse, ni Markdown, ni fin de ligne. Toute autre valeur est ignorée.
+      Les champs où Google remet l'adresse de la console (`extendedHelp`, `activationUrl`, les liens
+      d'aide) ne sont jamais lus.
+    - **Le corps d'un refus de Google Drive est lu borné** (#460, point 2), comme celui de Docs et de
+      Fichiers : 20 000 caractères au plus, lus par morceaux, et le reste n'est pas téléchargé. Un
+      corps plus long, ou coupé en route, ne donne que le statut. Avant, il était lu en entier, quelle
+      qu'en soit la taille, pour n'en garder que 300 caractères.
     - **« That tool could not be called »** recopiait au modèle le message brut d'une erreur que
       lève un outil : un serveur MCP distant, un courtier, le runtime. Il passe par la même règle,
       aux deux portes : celle des collègues IA du serveur (`server/src/plugins/tools.ts`) et celle
       des collègues IA distants (`/api/agent-tools/call`, `server/src/app.ts`, après
       `withoutStatement`). Un test vérifie que les deux disent la même phrase. Une erreur de ce
       déploiement (`isDeploymentFault`) reste une phrase fixe, et un refus garde sa phrase entière.
+      Ce que le registre garde de ces erreurs : voir « Le registre d'audit », plus bas (#460).
   - **Les adresses nues ne sont plus des liens dans le résultat d'un outil** (#367, point 1).
     L'interface lit le Markdown étendu (GFM, Streamdown), qui fait un lien d'une adresse
     `https://…`, `www.…` ou d'un courriel écrits en clair, dans un nom comme dans un corps de
@@ -1451,10 +1469,19 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   motifs et dans les mêmes cas qu'un relais : `private_share_denied`, écrit avec la décision du
   propriétaire, ou `private_share_not_shown_whole`. La ligne nomme le collègue IA et le run, jamais
   la question ni son pourquoi. Un envoi par une application connectée, retenu par le partage privé,
-  écrit `mcp.call_rejected` avec `refusal: private_share_denied`, `private_share_not_shown_whole`,
-  ou `private_share_pending` quand le partage attendait encore la réponse du propriétaire : rien
-  n'est parti, et personne n'a rien refusé. La colonne « Décision » dit ces motifs en phrase sous
-  « Refusé », pour une question comme pour un envoi (#409).
+  écrit `mcp.call_rejected` avec son motif dans `refusal`. `private_share_denied` est le seul refus
+  du propriétaire, à la carte du partage. Les autres motifs disent pourquoi rien n'est parti, sans
+  que personne ait refusé :
+  - `private_share_not_shown_whole` : la carte n'aurait pas montré le texte en entier ;
+  - `private_share_pending` : le partage attendait encore la réponse du propriétaire ;
+  - `private_share_no_run` (#441) : l'envoi ne venait d'aucun run où lui demander ;
+  - `private_share_withdrawn` (#441) : la demande a été retirée avant qu'il réponde ;
+  - `private_share_not_carried_out` (#441) : il l'avait autorisé une fois, mais son accord n'a pas
+    pu servir, par exemple parce que sa reprise a échoué (#458).
+
+  Avant #441, les trois derniers cas s'écrivaient `private_share_denied`, et la colonne les lisait
+  comme un refus du propriétaire : les lignes déjà écrites gardent ce code. La colonne « Décision »
+  dit ces motifs en phrase sous « Refusé », pour une question comme pour un envoi (#409).
   Un refus du propriétaire tient au rejeu (#432). Le même appel rejoué, au même contenu (par exemple
   par le rappel d'un collègue distant), ne part pas, avant comme après la reprise de sa demande,
   validations coupées comme activées, pour un relais comme pour une question. Seule une demande que
@@ -1529,7 +1556,39 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   celle du fournisseur, et aucune ligne ne restait (mesuré sur la base de test). La phrase est
   désormais rendue bien formée (une demi-paire isolée devient U+FFFD), puis coupée avant un
   caractère qu'elle casserait (vérifié contre Postgres par
-  `server/tests/plugin-store.integration.test.ts`).
+  `server/tests/plugin-store.integration.test.ts`). Depuis #460, cela vaut pour l'échec qu'un outil
+  rapporte ; une erreur qu'il lève suit la règle du point suivant. **L'échec rapporté n'est que
+  borné et bien formé** : le registre ne lui retire pas d'adresse. Celui d'un serveur MCP distant,
+  de Composio ou d'Arcade est le texte du tiers tel quel, adresse comprise. Deux connecteurs
+  d'Escouade, Microsoft 365 et Grist, y recopient la phrase du refus de leur fournisseur : mise sur
+  une ligne, bornée à 300 caractères et échappée, mais avec l'adresse qu'elle porte. Il en va de
+  même de la vérification d'une connexion Composio qui n'aboutit pas (`unreachable` de
+  `mcp.connection_verified`), qui garde le texte que rend le transport de Composio. Ces écritures
+  sont suivies par #472.
+- **Ce que le registre garde d'une erreur qu'un outil lève** (#460, point 1). Quand l'appel lève
+  (un serveur MCP distant, un courtier, le runtime, un jeton que le fournisseur refuse), la ligne
+  `mcp.call_failed` écrivait son message brut : borné à 400 caractères, mais sur plusieurs lignes,
+  son Markdown lu, et avec l'adresse qu'il portait. Depuis #412, le modèle en lisait la version
+  propre, et le registre restait le seul endroit où cette adresse survivait (une adresse présignée,
+  avec sa signature). Le message y suit désormais la règle du détail d'une erreur
+  (`failureForTheTrail`, `server/src/plugins/plugin-store/model.ts`, par `messageDuReseau`) :
+  - mis sur une ligne, sans caractère invisible, coupé à 300 caractères sans casser un caractère,
+    puis son Markdown échappé (`[x](y)` s'écrit `\[x\](y)`) ;
+  - sans adresse, lue comme dans le détail d'une erreur de Docs (deux barres suivies d'un hôte,
+    schéma, `www.`, même coupés par un invisible ou une fin de ligne). Le registre garde la cause :
+    ce qui précède l'adresse reste, et l'adresse est remplacée par `(address removed)`, avec tout ce
+    qui la suit. Une signature passée à la ligne après son adresse part donc avec elle.
+    `Unable to connect to https://hôte/f?sig=…` s'écrit `Unable to connect to (address removed)`.
+    Le modèle, lui, ne lit rien d'un message qui porte une adresse (règle de la PR 377) ;
+  - un message vide s'écrit `the tool raised an error with no message`.
+
+  Ne changent pas : un refus d'Escouade garde sa phrase entière (la marque d'une application à
+  connecter, que lit la colonne « Non connecté », en fait partie), et une faute de ce déploiement
+  (`isDeploymentFault`) aussi, sans sa requête : le modèle n'en lit qu'une phrase fixe, et c'est ici
+  que l'exploitant la retrouve. **Les lignes écrites avant #460 ne changent pas** : le registre est
+  en ajout seul, et elles gardent le message brut, adresse comprise, jusqu'à leur purge par la
+  durée de conservation (`AUDIT_RETENTION_DAYS`). Un export fait avant cette version les contient
+  aussi.
 - Le registre est en ajout seul dans la base : une contrainte empêche de modifier ou supprimer une
   ligne.
 - Export JSON ou CSV depuis **Admin → Audit**, avec les filtres de la liste.
@@ -1929,6 +1988,11 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   l'autoriser pour une conversation ou toujours. Toute autre valeur que « Demander à chaque fois
   (par défaut) » est une décision de l'administrateur, inscrite au registre.
 - Les domaines admis à la connexion (`SIGNIN_ALLOWED_EMAIL_DOMAINS`).
+- `KEY_ENCRYPTION_KEY` : générée pour ce déploiement, gardée hors de la base et de ses sauvegardes
+  (qui détient les deux lit le coffre), et copiée en lieu sûr (sans elle, le coffre est illisible).
+- `BETTER_AUTH_SECRET` : généré pour ce déploiement (`openssl rand -base64 32`), gardé comme
+  `KEY_ENCRYPTION_KEY` ; il signe les sessions et chiffre les jetons du fournisseur d'identité
+  (voir [Les jetons de connexion et la déconnexion](#les-jetons-de-connexion-et-la-déconnexion)).
 - La politique réseau des postes des collègues IA (sorties autorisées), décrite dans
   `docs/configuration.md` : par défaut une liste vide, aucun site joint. Dans **Administration →
   Ordinateurs → Réseau**, la ligne Organisation dit « Aucune politique : les ordinateurs des

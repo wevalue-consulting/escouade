@@ -19,6 +19,8 @@ const other = `recorder-single-${randomUUID()}-other`;
 const ORIGIN = `chrome-extension://${RECORDER_EXTENSION_ID}`;
 
 const config = loadConfig({
+  // La clé d'exemple n'est admise que dans la suite de tests (Escouade #179).
+  NODE_ENV: "test",
   DATABASE_URL: "postgres://openbot:openbot@127.0.0.1:5432/openbot",
   KEY_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
   OPENBOT_SINGLE_USER: "true",

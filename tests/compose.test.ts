@@ -875,3 +875,42 @@ test("the shared computer runs an init as its process 1, which reaps what a comm
   ).services["agent-computer"];
   expect(computer?.init).toBe(true);
 });
+
+/*
+ * Escouade (#198) : un seul serveur par base. Le serveur prend au démarrage un verrou d'instance
+ * dans Postgres et refuse de démarrer si un autre le tient (`server/src/verrou-instance.ts`). Une
+ * mise à jour par Compose passe sans rien changer : Compose arrête l'ancien conteneur avant de créer
+ * le nouveau. Ce test garde ce qui le permet : ni réplicas, ni `scale`, ni démarrage du nouveau avant
+ * l'arrêt de l'ancien, et un port de l'hôte fixe, qu'un second conteneur ne pourrait pas prendre.
+ * Ce service est l'image `server/Dockerfile`, sans s6 : un serveur refusé (code 78) ou qui perd son
+ * verrou (code 1) y est relancé par Docker (`restart: unless-stopped`). L'image tout-en-un, elle,
+ * arrête son conteneur sur le code 78 : `tests/s6-api-finish.test.ts`.
+ */
+test("runs one server, stopped before its replacement starts, so the instance lock never meets a second one (#198)", () => {
+  const server = (
+    parse(composeFile()) as {
+      services: Record<
+        string,
+        {
+          scale?: number;
+          ports?: string[];
+          deploy?: {
+            replicas?: number;
+            mode?: string;
+            update_config?: { order?: string };
+          };
+        }
+      >;
+    }
+  ).services.server;
+  expect(server).toBeDefined();
+  expect(server?.scale ?? 1).toBe(1);
+  expect(server?.deploy?.replicas ?? 1).toBe(1);
+  expect(server?.deploy?.mode ?? "replicated").toBe("replicated");
+  expect(server?.deploy?.update_config?.order ?? "stop-first").toBe(
+    "stop-first",
+  );
+  // Le texte du fichier, avant l'interpolation de Compose.
+  const fixedHostPort = ["127.0.0.1:$", "{SERVER_PORT:-3001}:3001"].join("");
+  expect(server?.ports ?? []).toContain(fixedHostPort);
+});

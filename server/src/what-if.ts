@@ -612,6 +612,22 @@ const REFUSALS: Record<
     layer: null,
     summary: "The owner didn't let it share private information.",
   },
+  // Escouade (#441) : personne n'a refusé ce partage privé.
+  private_share_no_run: {
+    layer: null,
+    summary:
+      "It would have shared private information, and nothing in that send could ask the owner.",
+  },
+  private_share_withdrawn: {
+    layer: null,
+    summary:
+      "It would have shared private information, and its request was withdrawn before the owner answered.",
+  },
+  private_share_not_carried_out: {
+    layer: null,
+    summary:
+      "It would have shared private information that the owner allowed, and the permission could not be used.",
+  },
   // Escouade (#217) : refusé avant la carte, qui ne l'aurait pas montré en entier.
   private_share_not_shown_whole: {
     layer: null,
