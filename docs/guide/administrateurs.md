@@ -1196,9 +1196,13 @@ administratrice : l'écran ne la change pas. Chaque changement est inscrit au re
 
 ### Déclarer les services
 
-Avant la mise à jour, déclarez les services dans l'environnement du serveur. Écrivez par exemple `OPENBOT_SERVICES=Finances,Ressources humaines`. Respectez le nom et la casse des groupes de votre annuaire. Les autres groupes conservent leur usage habituel. Pour un seul service qui rassemble toute l'instance, écrivez `OPENBOT_SERVICES=instance`. Sans choix explicite, le serveur à plusieurs personnes refuse de démarrer.
+Si vous avez configuré un fournisseur d'identité ou `OPENBOT_ORGANIZATION_AUTH_URL`, déclarez les services dans l'environnement du serveur avant la mise à jour. Cette condition vaut même si personne ne s'est encore connecté. Écrivez par exemple `OPENBOT_SERVICES=Finances,Ressources humaines`. Respectez le nom et la casse des groupes de votre annuaire. Les autres groupes conservent leur usage habituel. Pour un seul service qui rassemble toute l'instance, écrivez `OPENBOT_SERVICES=instance`.
 
-Dans **Administration → Personnes**, choisissez les services de la personne et cliquez sur **Enregistrer**. Les services sans membre connu sont signalés, y compris si une recherche filtre la liste. Une personne peut relever de plusieurs services. Avec SCIM, modifiez les groupes dans l'annuaire. L'écran les affiche en lecture seule. La personne retrouve ses services dans **Réglages → Général**. Le registre conserve l'origine et le détail de chaque changement d'appartenance.
+Sans déclaration, le serveur refuse de démarrer avec ce message.
+
+> Plusieurs personnes peuvent se connecter. Déclarez leurs services dans OPENBOT_SERVICES, séparés par des virgules, ou écrivez OPENBOT_SERVICES=instance si toute l'instance forme un seul service.
+
+Dans **Administration → Personnes**, choisissez les services de la personne et cliquez sur **Enregistrer**. Les services sans membre connu sont signalés, y compris si une recherche filtre la liste. Une personne peut relever de plusieurs services. Avec SCIM, modifiez les groupes dans l'annuaire. L'écran les affiche en lecture seule. La personne retrouve ses services dans **Paramètres → Général**. Le registre conserve l'origine et le détail de chaque changement d'appartenance.
 
 Le serveur relit l'appartenance avant chaque décision qui en dépend. Pour une personne sans service, le périmètre prévu comprend ses comptes personnels et les sources communes. La déclaration des services est la première étape du cloisonnement. Vérifiez les contrôles propres à chaque source avant l'ouverture à plusieurs services.
 
