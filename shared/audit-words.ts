@@ -97,6 +97,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "agent.dial_refused": "Reach a Bot",
   "agent.stream_stalled": "Reply",
   "agent.tool_limit_refused": "Start a reply",
+  "agent.turn_stopped": "Reply",
   "agent.handoff_offered": "Hand work to another Bot",
   "agent.handoff_refused": "Hand work to another Bot",
   "agent.handoff_delivered": "Hand work to another Bot",

@@ -9,6 +9,7 @@ import { maybeRunAnswerId } from "../src/history-sanitize";
 import {
   settle,
   type TurnEvidence,
+  TurnTimedOutError,
   turnInput,
   turnMessages,
 } from "../src/run-turn";
@@ -73,11 +74,13 @@ describe("settle", () => {
    */
   const failure = new Error("the model refused");
   const lost = new Error("lock lost");
+  const backstop = new TurnTimedOutError("could not be stopped");
   const ladder: [string, TurnEvidence, string][] = [
     [
-      "a failure that escaped the run outranks everything",
+      "the deadline's backstop, already a stop, outranks everything (#603)",
       evidence({
-        failed: { error: failure },
+        failed: { error: backstop },
+        stoppedBySomebody: true,
         heartbeatError: lost,
         stopped: true,
         waiting,
@@ -86,19 +89,42 @@ describe("settle", () => {
       "failed",
     ],
     [
-      "a lost lock outranks the deadline",
+      "a person's stop outranks a failure, the deadline and a lost lock: it is not retried (#603)",
       evidence({
+        stoppedBySomebody: true,
+        failed: { error: failure },
         heartbeatError: lost,
         stopped: true,
         waiting,
         added: [REPLY],
       }),
-      "lockLost",
+      "stopped",
     ],
     [
-      "the deadline outranks a waiting",
-      evidence({ stopped: true, waiting, added: [REPLY] }),
+      "the deadline outranks a failure the stop caused, and a lost lock (#603)",
+      evidence({
+        stopped: true,
+        failed: { error: failure },
+        heartbeatError: lost,
+        waiting,
+        added: [REPLY],
+      }),
       "timedOut",
+    ],
+    [
+      "a failure that escaped the run outranks a lost lock",
+      evidence({
+        failed: { error: failure },
+        heartbeatError: lost,
+        waiting,
+        added: [REPLY],
+      }),
+      "failed",
+    ],
+    [
+      "a lost lock outranks a waiting",
+      evidence({ heartbeatError: lost, waiting, added: [REPLY] }),
+      "lockLost",
     ],
     [
       "an announced waiting outranks a reply",

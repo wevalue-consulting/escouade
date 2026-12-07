@@ -108,6 +108,8 @@ test("every step that did not run says what happened, then the same two ways on"
   const notRun = [
     NO_ANSWER_CAME,
     outcomes.NOT_RUN_WHILE_WAITING,
+    // Escouade (#603) : une étape du pas que l'arrêt a trouvée pas encore lancée.
+    outcomes.NOT_RUN_AFTER_STOP,
     WITHDRAWN_APPROVALS_OFF,
     WITHDRAWN_RULE_ALLOWS,
   ];

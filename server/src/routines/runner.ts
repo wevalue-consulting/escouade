@@ -23,8 +23,10 @@
  */
 
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import type { TurnRunner } from "@openbot/toolkit/run-turn";
+import { isTurnStopped, type TurnRunner } from "@openbot/toolkit/run-turn";
 import { BOT_PAUSED_REASON, isBotPaused } from "../agents/lifecycle";
+import { inscrireLArret, routineArreteeParce } from "../agents/tour-arrete";
+import type { AuditStore } from "../audit";
 import { TourRefuseParLeBudget } from "../consommation/budget";
 import type { AgentActor } from "../agents/profile-types";
 import type { ChannelStore } from "../channels/routes";
@@ -63,8 +65,10 @@ export function createRoutineRunner(options: {
   routineStore: RoutineStore;
   channelStore: ChannelStore;
   runTurn: TurnRunner;
+  /** Escouade (#603) : où s'écrit la ligne d'un tour arrêté (`agent.turn_stopped`). */
+  auditStore: AuditStore;
 }): RoutineRunner {
-  const { routineStore, channelStore, runTurn } = options;
+  const { routineStore, channelStore, runTurn, auditStore } = options;
 
   async function runOnce(routineRunId: string): Promise<void> {
     const context = await routineStore.runContext(routineRunId);
@@ -185,6 +189,28 @@ export function createRoutineRunner(options: {
         // never trips the fatigue rule. The sentence naming the limit is on the run row.
         if (error instanceof TourRefuseParLeBudget) {
           await routineStore.finishRun(routineRunId, "skipped", error.message);
+          return;
+        }
+        /*
+         * Escouade (#603) : arrêtée par une personne ou par son délai, la routine n'a pas échoué.
+         * Sautée, comme un collègue IA en pause : rien n'est dit dans la conversation, la règle de
+         * fatigue ne la compte pas, et le registre dit l'arrêt. Une routine qui atteint son délai
+         * chaque nuit ne s'éteint donc plus d'elle-même : sa ligne du registre le montre.
+         */
+        if (isTurnStopped(error)) {
+          await routineStore.finishRun(
+            routineRunId,
+            "skipped",
+            routineArreteeParce(error),
+          );
+          await inscrireLArret(auditStore, {
+            error,
+            ownerUserId,
+            agentId,
+            threadId,
+            work: "routine",
+            ref: routineRunId,
+          });
           return;
         }
         const reason = reasonOf(error);

@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { TurnRunner } from "@openbot/toolkit/run-turn";
+import {
+  type TurnRunner,
+  TurnStoppedError,
+  TurnTimedOutError,
+} from "@openbot/toolkit/run-turn";
 import type { AgentActor } from "../src/agents/profile-types";
+import { type AuditEventInput, DEPLOYMENT_INITIATOR } from "../src/audit";
 import type {
   AgentChannel,
   ChannelActivity,
@@ -59,6 +64,8 @@ type Recorded = {
   turns: Parameters<TurnRunner>[0][];
   /** Each busy signal, with how many run rows had been closed when it was sent. */
   busy: { threadId: string; busy: boolean; finishedBefore: number }[];
+  /** Escouade (#603) : les lignes du registre. */
+  audit: AuditEventInput[];
 };
 
 function unreachable(method: string): never {
@@ -79,6 +86,7 @@ function harness(options: {
     enabled: [],
     turns: [],
     busy: [],
+    audit: [],
   };
 
   const routineStore: RoutineStore = {
@@ -161,7 +169,16 @@ function harness(options: {
 
   return {
     recorded,
-    runner: createRoutineRunner({ routineStore, channelStore, runTurn }),
+    runner: createRoutineRunner({
+      routineStore,
+      channelStore,
+      runTurn,
+      auditStore: {
+        async insert(event) {
+          recorded.audit.push(event);
+        },
+      },
+    }),
   };
 }
 
@@ -287,6 +304,75 @@ describe("createRoutineRunner", () => {
     expect(recorded.activity).toEqual([]);
   });
 
+  /*
+   * Escouade (#603) : arrêtée par une personne ou par son délai, une routine n'a pas échoué. Sautée,
+   * sans rien dire dans la conversation, et la règle de fatigue ne la compte pas : `failures: 10`
+   * l'éteindrait si elle était comptée. Le registre dit l'arrêt.
+   */
+  test("skips a firing whose turn a person stopped, says nothing and records the stop", async () => {
+    const { runner, recorded } = harness({
+      runTurn: async () => {
+        throw new TurnStoppedError("The turn was stopped.", "person");
+      },
+      failures: 10,
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(recorded.finished).toEqual([
+      {
+        runId: RUN_ID,
+        status: "skipped",
+        error: "The turn was stopped, so the routine did not finish.",
+      },
+    ]);
+    expect(recorded.enabled).toEqual([]);
+    expect(recorded.activity).toEqual([]);
+    expect(recorded.audit).toEqual([
+      {
+        eventType: "agent.turn_stopped",
+        targetType: "agent",
+        targetId: CONTEXT.agentId,
+        actorUserId: CONTEXT.ownerUserId,
+        payload: {
+          bot: CONTEXT.agentId,
+          stoppedBy: "person",
+          work: "routine",
+          thread: CHANNEL.threadId,
+          ref: RUN_ID,
+        },
+      },
+    ]);
+  });
+
+  test("skips a firing whose turn reached its time limit, recorded as the deployment's stop", async () => {
+    const { runner, recorded } = harness({
+      runTurn: async () => {
+        throw new TurnTimedOutError("The turn reached its time limit.");
+      },
+      failures: 10,
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(recorded.finished).toEqual([
+      {
+        runId: RUN_ID,
+        status: "skipped",
+        error:
+          "The turn reached its time limit and was stopped, so the routine did not finish.",
+      },
+    ]);
+    expect(recorded.enabled).toEqual([]);
+    expect(recorded.activity).toEqual([]);
+    expect(recorded.audit).toHaveLength(1);
+    expect(recorded.audit[0]).toMatchObject({
+      eventType: "agent.turn_stopped",
+      initiator: DEPLOYMENT_INITIATOR,
+      payload: { stoppedBy: "deadline", work: "routine", ref: RUN_ID },
+    });
+  });
+
   test("skips a firing whose channel is gone without running a turn", async () => {
     const { runner, recorded } = harness({ channel: null });
 
@@ -310,6 +396,7 @@ describe("createRoutineRunner", () => {
       enabled: [],
       turns: [],
       busy: [],
+      audit: [],
     });
   });
 

@@ -220,6 +220,16 @@ export const NOT_RUN_WHILE_WAITING = notRun(
 );
 
 /**
+ * Escouade (#603) : une étape demandée dans le même pas qu'une autre, que le tour n'a pas lancée
+ * parce qu'il a été arrêté (le Stop d'une personne, son délai, une pause) pendant que l'autre
+ * s'exécutait. Un constat : le middleware des outils du tour ne l'a jamais commencée
+ * (`HeadlessToolsMiddleware`).
+ */
+export const NOT_RUN_AFTER_STOP = notRun(
+  "the turn was stopped before this step ran.",
+);
+
+/**
  * A computer action asked for in the same step as one that failed before it, which was not run. The
  * page is no longer the one the Bot planned the rest of the step on, so it looks again first. See
  * `shared/tool-steps.ts`.
@@ -286,6 +296,13 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
     {
       en: "Not done. The Bot stopped to wait for you on another step.",
       fr: "Non fait. Le collègue IA s'est arrêté pour attendre votre réponse sur une autre étape.",
+    },
+  ],
+  [
+    NOT_RUN_AFTER_STOP,
+    {
+      en: "Not done. The turn was stopped before this step.",
+      fr: "Non fait. Le tour a été arrêté avant cette étape.",
     },
   ],
   [

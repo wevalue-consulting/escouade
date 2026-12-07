@@ -632,6 +632,8 @@ export type TurnOutcome =
   | { kind: "lockLost"; error: unknown }
   /** The deadline stopped the run; whatever it had said is half a sentence. */
   | { kind: "timedOut" }
+  /** Escouade (#603) : a person stopped the run (their Stop). Not a failure, never retried. */
+  | { kind: "stopped" }
   /** The turn is waiting on a person, with a durable request open. */
   | { kind: "suspended"; suspension: HeadlessToolSuspension }
   /** The turn stopped to ask a question with nobody there to answer it. */
@@ -647,6 +649,11 @@ export type TurnEvidence = {
   heartbeatError?: unknown;
   /** Whether the deadline stopped the run. */
   stopped: boolean;
+  /**
+   * Escouade (#603) : whether a person stopped the run, a stop the turn did not make itself (the
+   * runtime's stop route, handed to the runner). Absent is no.
+   */
+  stoppedBySomebody?: boolean;
   /** The waiting the run announced through its `openbot.headless.waiting` event. */
   waiting?: HeadlessToolSuspension;
   /** The messages this run added to the agent. */
@@ -666,12 +673,21 @@ export type TurnEvidence = {
  * person still has to answer. Then a bare interrupt, checked BEFORE the empty reply: a turn that
  * interrupted before saying anything has both conditions true at once, and "finished without saying
  * anything" would be a lie about a turn that in fact stopped to ask a question.
+ *
+ * Escouade (#603) : UN ARRÊT DEMANDÉ PASSE DEVANT UN ÉCHEC. Un tour qu'une personne ou son délai a
+ * arrêté finit « arrêté », même si l'arrêt l'a fait finir en erreur (un pas coupé avec les outils du
+ * tour finit par un RUN_ERROR) ou sans rien dire : rendu comme un échec, l'appelant le relançait, et
+ * le modèle rappelé refaisait ce que l'arrêt avait empêché. Seul le filet du délai passe devant :
+ * il est déjà un arrêt (`TurnTimedOutError`), avec son propre texte.
  */
 export function settle(evidence: TurnEvidence): TurnOutcome {
+  if (evidence.failed && isTurnStopped(evidence.failed.error))
+    return { kind: "failed", error: evidence.failed.error };
+  if (evidence.stoppedBySomebody) return { kind: "stopped" };
+  if (evidence.stopped) return { kind: "timedOut" };
   if (evidence.failed) return { kind: "failed", error: evidence.failed.error };
   if (evidence.heartbeatError !== undefined)
     return { kind: "lockLost", error: evidence.heartbeatError };
-  if (evidence.stopped) return { kind: "timedOut" };
   if (evidence.waiting)
     return { kind: "suspended", suspension: evidence.waiting };
 
@@ -722,13 +738,38 @@ export class EmptyTurnError extends Error {
 }
 
 /**
+ * Escouade (#603) : un tour arrêté, par une personne (son Stop) ou par son délai. UNE FIN VOULUE,
+ * PAS UN ÉCHEC. Aucun appelant ne le relance : un tour relancé rappelle le modèle, et l'action que
+ * l'arrêt a empêchée (un courriel, une écriture) partait au second run. La tâche, la reprise après
+ * validation, la réponse à une question et la routine le reconnaissent par cette classe
+ * ({@link isTurnStopped}), jamais par son texte, et l'inscrivent au registre (`agent.turn_stopped`).
+ */
+export class TurnStoppedError extends Error {
+  constructor(
+    message: string,
+    /** Qui a arrêté le tour : une personne, ou son délai. */
+    readonly stoppedBy: "person" | "deadline",
+  ) {
+    super(message);
+    this.name = "TurnStoppedError";
+  }
+}
+
+/** Escouade (#603) : vrai pour un tour arrêté, par une personne ou par son délai. */
+export function isTurnStopped(error: unknown): error is TurnStoppedError {
+  return error instanceof TurnStoppedError;
+}
+
+/**
  * Escouade (#82) : un tour arrêté par son délai, ou que l'arrêt n'a pas pu stopper à temps. Le
  * message reste celui d'avant ; la classe laisse un appelant le reconnaître sans lire le texte : une
  * consultation dépassée est rendue au chef d'équipe avec la phrase de la spec, pas comme une erreur.
+ *
+ * Escouade (#603) : un tour arrêté comme un autre ({@link TurnStoppedError}), que personne ne relance.
  */
-export class TurnTimedOutError extends Error {
+export class TurnTimedOutError extends TurnStoppedError {
   constructor(message: string) {
-    super(message);
+    super(message, "deadline");
     this.name = "TurnTimedOutError";
   }
 }
@@ -770,6 +811,8 @@ async function conclude(
       throw new TurnTimedOutError(
         `The routine's turn was stopped after ${Math.round(turnTimeoutMs / 1000)}s.`,
       );
+    case "stopped":
+      throw new TurnStoppedError("The turn was stopped.", "person");
     case "suspended":
       throw outcome.suspension;
     case "interrupted":
@@ -1044,15 +1087,21 @@ export function createTurnRunner(options: {
      * terminal qu'ils émettent, et sait lesquels ils exécutent. Le drapeau est mis en tête de
      * `stopTurn`, avant `abortRun`, et par l'observateur du runner pour le Stop d'une personne,
      * avant que le runner n'interrompe l'agent : il est vrai quand le flux de l'agent se ferme.
+     *
+     * Escouade (#603) : le même drapeau arrête le tour entre deux pas. Les outils du tour ne
+     * rappellent pas le modèle, et ne lancent plus d'appel, une fois l'arrêt demandé.
      */
+    const arretDemande = () => stoppingHere || stoppedBySomebody;
     agent.use(
       new AppelsEnCoursMiddleware({
-        arretDemande: () => stoppingHere || stoppedBySomebody,
+        arretDemande,
         horsAgent: new Set(headlessTools.map((tool) => tool.definition.name)),
       }),
     );
     if (headlessTools.length > 0)
-      agent.use(new HeadlessToolsMiddleware(headlessTools, initiator));
+      agent.use(
+        new HeadlessToolsMiddleware(headlessTools, initiator, arretDemande),
+      );
     if (signal?.aborted) throw new Error("The headless turn was cancelled.");
 
     let input = turnInput({
@@ -1132,6 +1181,14 @@ export function createTurnRunner(options: {
      */
     let stopPromise: Promise<boolean | undefined> | undefined;
     let cancelTurn: (() => void) | undefined;
+    /**
+     * Escouade (#603) : la fin du flux du runner, sa fin ou son erreur, qui ne rejette jamais. Le
+     * runner ne finit son flux qu'une fois le run clos (`finalizeRun` de `InMemoryAgentRunner`) :
+     * jusque-là, le run arrêté tourne encore, et la conversation n'est pas rendue.
+     */
+    let finDuRun: Promise<void> | undefined;
+    /** Escouade (#603) : vrai dès que {@link finDuRun} est arrivée. */
+    let runClos = false;
 
     /** Stop this exact run, both ends: the agent's own abort and the runner's stop flag. */
     const stopTurn = () => {
@@ -1242,6 +1299,11 @@ export function createTurnRunner(options: {
             },
           });
       });
+      // Avant la course ci-dessous : un run clos est su clos quand elle rend la main.
+      const clos = () => {
+        runClos = true;
+      };
+      finDuRun = completed.then(clos, clos);
 
       const timeout = new Promise<never>((_resolve, reject) => {
         deadline = setTimeout(() => {
@@ -1283,14 +1345,28 @@ export function createTurnRunner(options: {
        * for a reason no screen explains. `release` never rejects, because a cleanup that cannot be
        * reached must not replace the real failure with a second one — the TTL is the backstop for
        * that case.
+       *
+       * Escouade (#603) : RENDU QUAND LE RUN EST CLOS, PAS AVANT. Le filet du délai et l'annulation
+       * rendent la main à l'appelant sans attendre le run : un outil du tour peut encore s'exécuter.
+       * Le verrou, lui, et son battement, restent tenus jusqu'à la fin du flux du runner, puis sont
+       * rendus. Rendu plus tôt, il laissait croire la conversation libre : un tour suivant prenait le
+       * verrou, puis le runtime le refusait (`ThreadAlreadyRunningError`, tant que `stopRequested`),
+       * et l'appelant le comptait comme un échec au lieu d'attendre une conversation occupée
+       * (`ThreadBusyError`). L'arrêt empêche tout pas suivant (`HeadlessToolsMiddleware`) : le run
+       * se clôt dès que l'outil en cours a fini.
        */
-      lease.stopHeartbeat();
+      if (!finDuRun || runClos) lease.stopHeartbeat();
       if (cancelTurn) signal?.removeEventListener("abort", cancelTurn);
       if (signal?.aborted) await stopPromise;
       if (deadline !== undefined) clearTimeout(deadline);
       if (backstop !== undefined) clearTimeout(backstop);
       spoken.unsubscribe();
-      await lease.release();
+      const rendre = async () => {
+        lease.stopHeartbeat();
+        await lease.release();
+      };
+      if (finDuRun && !runClos) void finDuRun.then(rendre);
+      else await rendre();
     }
 
     // Decided and reported only now, after the lock is released, on every path.
@@ -1298,6 +1374,7 @@ export function createTurnRunner(options: {
       ...(failed ? { failed } : {}),
       heartbeatError,
       stopped,
+      stoppedBySomebody,
       ...(waiting ? { waiting } : {}),
       added: agent.messages.filter((message) => !before.has(message.id)),
       chunks,

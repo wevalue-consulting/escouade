@@ -1683,10 +1683,62 @@ Le tour arrêté ne répond pas :
 - **à une action d'ordinateur, ni à une autre étape qu'exécutent les outils du tour.** Ils ne la
   lancent qu'à la fin du pas du collègue IA : un pas coupé ne l'a pas lancée, et « non exécuté » est
   vrai. Une action déjà lancée n'est pas interrompue par l'arrêt : elle va à son terme, et son
-  résultat entre dans la conversation. Le collègue IA peut alors continuer d'agir après l'arrêt,
-  un défaut relevé à part (hors de #535) ;
+  résultat entre dans la conversation. Rien ne part après elle : voir le paragraphe suivant (#603) ;
 - **à une lecture** : la refaire ne fait rien deux fois ;
 - **dans un tour qui attend une validation** : la réponse de l'étape viendra de la reprise.
+
+**Un arrêt pendant qu'un outil du tour s'exécute (#603).** L'arrêt (le Stop de la personne, le délai
+du tour, une pause ou une annulation) peut tomber entre deux pas du collègue IA, pendant qu'un outil
+du tour s'exécute : une action d'ordinateur, par exemple. Cet outil va à son terme, et son résultat
+entre dans la conversation. Puis le tour s'arrête : le collègue IA n'est pas rappelé, et ce qu'il
+aurait fait au pas suivant (envoyer un courriel, écrire chez une application) ne part pas. Une étape
+demandée dans le même pas et pas encore lancée ne part pas non plus ; elle se lit « Non fait. Le tour
+a été arrêté avant cette étape. » Avant, l'arrêt n'atteignait que le pas en cours : l'outil fini, le
+collègue IA était rappelé et pouvait encore agir après le Stop, jusqu'à trente pas.
+
+La conversation reste tenue jusqu'à la vraie fin du tour, c'est-à-dire la fin de l'outil en cours.
+Au délai, la routine ou la tâche est dite arrêtée, comme avant, au plus tard au bout du délai et de
+sa marge de cinq secondes ; mais la conversation n'est rendue qu'à la fin de l'outil en cours. Avant, elle l'était tout de suite,
+pendant que le tour continuait. Tant qu'elle est tenue, un message de la personne, une routine ou une
+reprise sur cette conversation sont refusés comme pour une conversation occupée. Une reprise après
+validation qui trouve sa conversation occupée attend désormais sans compter d'essai, puis reprend la
+conversation une fois libre ; avant, elle était retentée toutes les 10 secondes et abandonnée au
+cinquième essai. Ses attentes doublent, de 5 secondes à une minute, douze fois au plus (neuf minutes
+environ) ; au-delà, ses essais comptent comme avant. L'action validée n'est jamais refaite.
+
+**Un tour arrêté n'est pas un échec, et rien ne le relance (#603).** Arrêté par le Stop de la
+personne ou par son délai, un tour sans navigateur finit « arrêté », une issue à part. Avant, il
+finissait comme un échec ordinaire, et l'appelant le relançait : le tour relancé refaisait ce que
+l'arrêt avait empêché, le courriel du pas suivant par exemple. Désormais :
+
+- **une tâche** : son tour n'est pas relancé (avant, il l'était au bout de 10 secondes). La tâche ne
+  se lit pas « en échec » mais « À relire », et la conversation ne dit pas « I couldn't finish
+  this ». Cela vaut aussi pour le délai : une tâche dont le tour atteint son délai n'est plus
+  relancée une seconde fois ;
+- **une reprise après validation** : l'action validée a été faite, une fois ; le tour qui reprenait
+  la conversation, arrêté, n'est pas retenté (avant, il l'était toutes les 10 secondes, jusqu'à cinq
+  fois), et la demande est close. Une routine qui attendait cette validation est « sautée » ;
+- **la réponse à une question** : la réponse est reprise et finie. Rien ne dit à la personne que sa
+  réponse n'a pas été prise en compte, ni dans la conversation, ni dans Slack ou par téléphone ;
+- **une routine** : son passage est « sauté », comme celui d'un collègue IA en pause, avec pour
+  raison « The turn was stopped, so the routine did not finish. » (« The turn reached its time limit
+  and was stopped, so the routine did not finish. » pour le délai). Rien n'est dit dans la
+  conversation, et la règle des dix échecs de suite ne le compte pas. Une routine qui atteint son
+  délai à chaque passage ne s'éteint donc plus d'elle-même : le registre le montre, à chaque passage.
+
+Chacun de ces arrêts écrit une ligne au registre (`agent.turn_stopped`) : « Répondre », non abouti,
+« Arrêté avant la fin ». Elle dit le collègue IA, qui a arrêté (la personne, ou le déploiement pour
+le délai), le travail (`task`, `approval_resume`, `question_response`, `routine`), la conversation,
+et l'identifiant du travail. Rien de ce que le tour disait ou faisait. Les autres tours sans
+navigateur (le tour d'un collègue IA dans une conversation de groupe, un message reçu par Slack ou
+par téléphone, le run d'un objectif, un point de suivi, une relance programmée) n'étaient pas
+relancés et ne le sont toujours pas ; un arrêt s'y lit encore comme un échec, sans cette ligne au
+registre. Un relais a son propre lanceur, que ce paragraphe ne touche pas : un relais qui atteint son
+délai est retenté une minute plus tard, comme avant.
+
+Un outil du tour qui ne finit jamais tient la conversation jusqu'au redémarrage du serveur : le tour
+arrêté attend la fin de l'outil en cours avant de la rendre. Une action d'ordinateur ne peut pas le
+faire : chaque appel à l'ordinateur a une limite de 45 secondes.
 
 Ce qui reste : un tour n'est enregistré qu'à sa fin, d'un seul bloc. Si le serveur s'arrête
 pendant le tour (un redémarrage, une panne), ses appels et leurs réponses sont perdus avec lui, et la

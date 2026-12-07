@@ -151,6 +151,15 @@ export const auditEventTypes = [
    */
   "agent.tool_limit_refused",
   /*
+   * Escouade (#603) : un tour sans navigateur arrêté, par une personne (son Stop) ou par son délai,
+   * et que personne ne relance : une tâche, une reprise après validation, la réponse à une question
+   * ou une routine. Cible `agent` (le collègue IA), sur la personne du tour ; sans initiateur pour
+   * le Stop d'une personne, le déploiement pour le délai. `payload` : `bot`, `stoppedBy` (`person`
+   * ou `deadline`), `work` (`task`, `approval_resume`, `question_response`, `routine`), `thread`,
+   * et `ref`, l'identifiant du travail. Rien de ce que le tour disait ou faisait.
+   */
+  "agent.turn_stopped",
+  /*
    * Which of a Bot's tools were put in front of the model for one run, and why those.
    *
    * Discovery, recorded as its own fact, because a run is now offered a subset of what the Bot holds

@@ -1,8 +1,9 @@
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isThreadBusy } from "@openbot/toolkit/lease";
-import type { TurnRunner } from "@openbot/toolkit/run-turn";
+import { isTurnStopped, type TurnRunner } from "@openbot/toolkit/run-turn";
 import type { AgentActor } from "../agents/profile-types";
-import { PERSON_INITIATOR } from "../audit";
+import { inscrireLArret } from "../agents/tour-arrete";
+import { type AuditStore, PERSON_INITIATOR } from "../audit";
 import type { ChannelStore } from "../channels/routes";
 import {
   ASK_LINE,
@@ -84,6 +85,8 @@ export function createTaskTurn(deps: {
   actorFor: (ownerUserId: string) => Promise<AgentActor>;
   /** The approval continuation runner, so a write the Bot tries is held for the person. */
   runTurn: TurnRunner;
+  /** Escouade (#603) : où s'écrit la ligne d'un tour arrêté (`agent.turn_stopped`). */
+  auditStore: AuditStore;
 }): TaskTurn {
   return async (scope, input) => {
     const actor = await deps.actorFor(scope.ownerUserId);
@@ -131,6 +134,23 @@ export function createTaskTurn(deps: {
         );
     } catch (error) {
       conversationTenue = isThreadBusy(error);
+      /*
+       * Escouade (#603) : ARRÊTÉ N'EST PAS ÉCHOUÉ. Un tour qu'une personne ou son délai a arrêté
+       * n'est pas relancé : relancé dix secondes plus tard, le modèle refaisait ce que l'arrêt avait
+       * empêché (le courriel du pas suivant). Il n'est pas levé, donc la file finit son élément ; la
+       * tâche ne se lit pas « échouée », et le registre dit l'arrêt.
+       */
+      if (isTurnStopped(error)) {
+        await inscrireLArret(deps.auditStore, {
+          error,
+          ownerUserId: scope.ownerUserId,
+          agentId: scope.agentId,
+          threadId: scope.threadId,
+          work: "task",
+          ref: input.runId,
+        });
+        return;
+      }
       if (!(error instanceof HeadlessToolSuspension)) {
         if (input.final && !(input.mayWait && isThreadBusy(error)))
           await record(

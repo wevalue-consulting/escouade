@@ -622,7 +622,12 @@ const tasks = createTaskRunner({
   queue,
   owner: `tasks-apps-${suite}-worker`,
   scopeFor,
-  runTask: createTaskTurn({ channels: channelStore, actorFor, runTurn }),
+  runTask: createTaskTurn({
+    channels: channelStore,
+    actorFor,
+    runTurn,
+    auditStore: createAuditStore(database),
+  }),
   retryMs: 0,
 });
 

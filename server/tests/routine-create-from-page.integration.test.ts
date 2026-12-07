@@ -122,6 +122,8 @@ function appFor(owner: AgentActor, runTurn: TurnRunner) {
         routineStore: store,
         channelStore,
         runTurn,
+        // Escouade (#603) : aucun tour arrêté ici, donc aucune ligne au registre.
+        auditStore: { insert: async () => {} },
       }),
     }),
   );
