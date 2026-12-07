@@ -474,12 +474,15 @@ export function createPrivateShareCheck(deps: {
      * appel rejoué (même run, même identifiant d'appel), avant la fenêtre d'« Autoriser une fois »
      * plus bas : deux appels identiques en attente ensemble, l'un autorisé, l'autre refusé, le refusé
      * rejoué ne part pas sur l'accord de l'autre. Au-delà des lignes que rend `list`, `open` plus bas
-     * retrouve la même demande et en lit la réponse de la même façon.
+     * retrouve la même demande et en lit la réponse de la même façon. Seulement à la même empreinte :
+     * rejoué avec un autre contenu ou un autre public (une personne ajoutée au groupe depuis), l'appel
+     * va à `open`, qui le refuse (« The approved action has changed. »), comme avant.
      */
     const own = records.find(
       (record) =>
         record.action.runId === action.runId &&
         record.action.toolCallId === action.toolCallId &&
+        record.action.actionDigest === action.actionDigest &&
         record.status !== "pending",
     );
     if (own) return answered(own);

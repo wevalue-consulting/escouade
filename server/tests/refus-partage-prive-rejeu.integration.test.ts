@@ -496,6 +496,51 @@ describe("#432 : seule une demande accordée vaut accord", () => {
       expect(await horsDeLaListe(input)).toEqual(attendu);
     });
 
+  test("autorisé une fois, puis le même appel rejoué pour un public élargi : refusé comme une autre action, jamais accordé", async () => {
+    const owner = PROPRIETAIRES.coupees;
+    const run = nouveauRun("coupees", `${prefix}-elargi`);
+    const continuation = appel(run, "relais");
+    const input: PrivateShareInput = {
+      ownerUserId: owner,
+      botId: run.botId,
+      audience: {
+        kind: "handoff",
+        id: other,
+        recipientUserIds: [other],
+        label: "Research",
+      },
+      content: ENVOIS.relais.args.task,
+      origin: { kind: "private_conversation" },
+      continuation,
+    };
+    const demandee = await check(input);
+    if (demandee.status !== "pending")
+      throw new Error("le partage n'a pas été demandé");
+    await service.decide(owner, demandee.approvalId, "allow_once");
+
+    // Une personne de plus lirait ce partage : ce n'est plus l'action que le propriétaire a vue.
+    const elargi: PrivateShareInput = {
+      ...input,
+      audience: {
+        ...input.audience,
+        recipientUserIds: [other, `${prefix}-arrivee`],
+      },
+    };
+    await expect(check(elargi)).rejects.toThrow(
+      "The approved action has changed.",
+    );
+    await expect(horsDeLaListe(elargi)).rejects.toThrow(
+      "The approved action has changed.",
+    );
+    // Témoin : le même appel, inchangé, est accordé.
+    const accorde: PrivateShareVerdict = {
+      status: "allowed",
+      reason: "You allowed this share.",
+    };
+    expect(await check(input)).toEqual(accorde);
+    expect(await horsDeLaListe(input)).toEqual(accorde);
+  });
+
   test("deux appels identiques en attente, l'un autorisé, l'autre refusé : le refusé rejoué ne part pas sur l'accord de l'autre", async () => {
     const owner = PROPRIETAIRES.coupees;
     const bot = `${prefix}-jumeaux`;
