@@ -1228,11 +1228,13 @@ describe("la suite d'un classeur, à partir d'une feuille et d'une cellule (#658
   });
 
   test("startSheet et startCell revérifiés : un rang entier, une cellule sans nom de feuille, dans les bornes d'une feuille", () => {
-    expect(sheetStartArgument({})).toEqual({ ok: true, start: undefined });
-    expect(sheetStartArgument({ startSheet: null, startCell: null })).toEqual({
-      ok: true,
-      start: undefined,
-    });
+    // Le départ est absent, pas seulement vide : `toStrictEqual` compare aussi la clé `start`.
+    for (const none of [{}, { startSheet: null, startCell: null }]) {
+      expect(sheetStartArgument(none)).toStrictEqual({
+        ok: true,
+        start: undefined,
+      });
+    }
     expect(sheetStartArgument({ startSheet: 2 })).toEqual({
       ok: true,
       start: { index: 2, cell: "A1" },
