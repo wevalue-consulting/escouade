@@ -506,7 +506,7 @@ describe("Escouade (#454) : une action d'ordinateur sans réponse", () => {
         call("c_write", "mcp__agenda__create_event"),
       ],
     });
-    // L'action d'ordinateur n'est pas refaite dans ce tour : le collègue IA dit qu'il ne sait pas.
+    // L'action d'ordinateur porte la consigne de ne pas la refaire dans ce tour, et de dire qu'on ne sait pas.
     expect(sanitized[2]).toMatchObject({
       role: "tool",
       toolCallId: "c_run",

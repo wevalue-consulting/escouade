@@ -126,10 +126,13 @@ export const COMPUTER_MAYBE_RUN = maybeRun(
  * conversation qu'il partage avec une routine. Dans ce second cas, vérifier ne voit pas encore son
  * effet, et « vérifie avant de la refaire » (`maybeRun`) la faisait refaire : deux exécutions.
  *
- * UNE ACTION DONT ON NE SAIT PAS SI ELLE A EU LIEU N'EST JAMAIS RELANCÉE D'OFFICE (la règle de #457
- * et #471). Pas de « vérifier avant de refaire » ici : ne pas la refaire dans ce tour, et dire qu'on
- * ne sait pas. D'où une phrase à part, hors de `maybeRun`, qui garde sa marque (`MAYBE_RUN_HEAD`) :
- * le serveur la tient pour provisoire (`resultRank`), l'écran pour « peut-être fait ».
+ * Une action dont on ne sait pas si elle a eu lieu n'est jamais relancée d'office : la règle de #457
+ * et #471. Pas de « vérifier avant de refaire » ici : la consigne est de ne pas la refaire dans ce
+ * tour, et de dire qu'on ne sait pas. CE N'EST QU'UNE CONSIGNE, LUE PAR LE MODÈLE : rien dans le code
+ * ne refuse un nouvel appel identique, là où les files de reprise tiennent la même règle par le code
+ * (`OUTCOME_UNKNOWN`). Ne pas écrire, ici ni à l'écran, que l'action « n'est pas refaite ». D'où une
+ * phrase à part, hors de `maybeRun`, qui garde sa marque (`MAYBE_RUN_HEAD`) : le serveur la tient
+ * pour provisoire (`resultRank`), l'écran pour « peut-être fait ».
  */
 export const COMPUTER_MAYBE_IN_FLIGHT = `${MAYBE_RUN_HEAD}this computer action got no result back, so it may have been done or may still be in progress. Do not run it again in this turn; say in your answer that you do not know whether it happened.`;
 
@@ -254,8 +257,8 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
   [
     COMPUTER_MAYBE_IN_FLIGHT,
     {
-      en: "Maybe done, or still in progress. No result came back for this computer action: the Bot does not run it again on its own.",
-      fr: "Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu pour cette action d'ordinateur : le collègue IA ne la refait pas de lui-même.",
+      en: "Maybe done, or still in progress. No result came back for this computer action: the Bot is told not to run it again.",
+      fr: "Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu pour cette action d'ordinateur : le collègue IA a pour consigne de ne pas la refaire.",
     },
   ],
   [NOT_DONE, { en: NOT_DONE, fr: "Non fait." }],

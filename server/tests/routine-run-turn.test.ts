@@ -703,7 +703,7 @@ describe("persistedInputMessages is the subtraction", () => {
     });
     // Le regard est retiré : l'action seule reste dans le message.
     expect((seeded[3] as { toolCalls?: unknown[] }).toolCalls).toHaveLength(1);
-    // Peut-être faite, ou encore en cours : la routine ne la refait pas dans ce tour.
+    // Peut-être faite, ou encore en cours : la consigne de ne pas la refaire dans ce tour.
     expect(seeded[4]).toMatchObject({
       role: "tool",
       toolCallId: "call_run",

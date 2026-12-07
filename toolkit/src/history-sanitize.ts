@@ -133,8 +133,9 @@ export function sanitizeSeededHistory(
     (serverRunsComputer && computerActionMayHaveRun(name));
   /*
    * Escouade (#454) : ce que le collègue IA en lit. Une action d'ordinateur est peut-être faite, ou
-   * encore en cours (le navigateur l'exécute peut-être encore) : elle n'est pas refaite dans ce tour
-   * (`COMPUTER_MAYBE_IN_FLIGHT`). Toute autre écriture : vérifier avant de refaire (`MAYBE_RUN`).
+   * encore en cours (l'ordinateur l'exécute peut-être encore) : il a pour consigne de ne pas la
+   * refaire dans ce tour, et de dire qu'il ne sait pas (`COMPUTER_MAYBE_IN_FLIGHT`). Une consigne,
+   * pas un contrôle. Toute autre écriture : vérifier avant de refaire (`MAYBE_RUN`).
    */
   const maybeRunAnswer = (name: string) =>
     serverRunsComputer && computerActionMayHaveRun(name)

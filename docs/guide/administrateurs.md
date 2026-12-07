@@ -1295,7 +1295,7 @@ parti.
 | `create_goal`, `update_goal`, `report_goal_progress`, `run_goal`, `pause_goal`, `resume_goal`, `complete_goal` | le serveur (objectifs) | « peut-être exécuté » : un objectif terminé ne reprend jamais |
 | `report_refusal` | le serveur, dans un tour sans navigateur | « peut-être exécuté » : le refus a pu être inscrit au registre |
 | `suggest_next_step`, `clear_next_step`, `form_memory` | le serveur (bilan proactif) | « peut-être exécuté » |
-| actions de l'ordinateur (`computer_*`, sauf les regards) | le serveur, dans un tour sans navigateur | « peut-être exécuté, ou encore en cours » : pas refaite dans ce tour, il dit qu'il ne sait pas (voir plus bas) |
+| actions de l'ordinateur (`computer_*`, sauf les regards) | le serveur, dans un tour sans navigateur | « peut-être exécuté, ou encore en cours », avec pour consigne de ne pas la refaire dans ce tour et de dire qu'il ne sait pas (voir plus bas) |
 | `Read`, `Grep`, `Glob`, `LS`, `WebFetch`, `WebSearch`, `TodoWrite`, `TaskUpdate`, `host_list_folders`, `host_list_files`, `host_read_file`, `recall_personal_memory`, `list_follow_ups`, `list_goals`, `search_tools`, `show_app_access`, `offer_check_in` | lecture, ou rien de laissé derrière | « non exécuté » |
 
 L'outil propre d'un collègue IA externe, que le produit ne connaît pas, garde « non exécuté ».
@@ -1320,17 +1320,17 @@ l'ordinateur. Une action restée sans réponse (un clic, une saisie, une page ou
 un fichier écrit, une demande faite à l'agent) a pu partir vers l'ordinateur avant que le tour ne
 s'arrête, par son délai ou par un Stop, et l'ordinateur l'exécute peut-être encore quand le tour
 suivant relit la conversation : vérifier ne verrait pas encore son effet, et la refaire la ferait
-deux fois. Elle est gardée, avec sa propre phrase : peut-être faite, ou encore en cours, à ne pas
-refaire dans ce tour. **Une routine ne refait donc pas d'elle-même une action d'ordinateur arrêtée
-par son délai : le collègue IA dit qu'il ne sait pas si elle a eu lieu.** La phrase est écrite une
-fois dans la conversation, et les tours sans navigateur suivants la relisent de même : aucun ne
-relance d'office une action dont on ne sait pas si elle a eu lieu. Une limite : si l'agent rouvre la
-conversation dans le navigateur et écrit avant qu'un tour sans navigateur ne l'ait relue, le
-navigateur, qui ne distingue pas une étape exécutée par le serveur des siennes, répare l'action
-« non exécuté », comme avant. À l'écran, dans la conversation et dans le panneau
-**Activité**, elle se lit « …, peut-être fait », avec « Peut-être exécuté, ou encore en cours. Aucun
-résultat n'est revenu pour cette action d'ordinateur : le collègue IA ne la refait pas de
-lui-même. » Un regard (une capture ou une lecture de la page, la liste ou la lecture d'un fichier)
+deux fois. Elle est gardée, avec sa propre phrase : peut-être faite, ou encore en cours. **Le
+collègue IA a pour consigne de ne pas refaire dans ce tour une action d'ordinateur arrêtée par le
+délai d'une routine, et de dire qu'il ne sait pas si elle a eu lieu.** C'est une consigne qu'il lit,
+pas un contrôle : rien n'empêche techniquement un nouvel appel identique. La phrase est écrite une
+fois dans la conversation, et les tours sans navigateur suivants la relisent de même. Une limite :
+si l'agent rouvre la conversation dans le navigateur et écrit avant qu'un tour sans navigateur ne
+l'ait relue, le navigateur, qui ne distingue pas une étape exécutée par le serveur des siennes,
+répare l'action « non exécuté », comme avant : le collègue IA peut alors la refaire. À l'écran, dans
+la conversation et dans le panneau **Activité**, elle se lit « …, peut-être fait », avec
+« Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu pour cette action
+d'ordinateur : le collègue IA a pour consigne de ne pas la refaire. » Un regard (une capture ou une lecture de la page, la liste ou la lecture d'un fichier)
 n'a rien changé : il est retiré.
 
 **À l'écran (#454).** L'étape réparée dit à l'agent, dans sa langue, ce qu'on en sait : « …,

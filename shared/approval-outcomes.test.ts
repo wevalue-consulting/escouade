@@ -192,10 +192,11 @@ test("Escouade (#454) : une action d'ordinateur arrêtée en route est peut-êtr
 /*
  * Escouade (#454) : dans un tour sans navigateur, une action d'ordinateur restée sans réponse est
  * peut-être faite, ou encore en cours (le navigateur l'exécute peut-être encore). Vérifier ne voit
- * pas encore son effet : elle n'est jamais relancée d'office (la règle de #457 et #471). Le collègue
- * IA ne la refait pas dans ce tour et dit qu'il ne sait pas.
+ * pas encore son effet. Le collègue IA a pour consigne de ne pas la refaire dans ce tour, et de dire
+ * qu'il ne sait pas : une consigne qu'il lit, pas un contrôle. La personne lit la même chose, sans
+ * qu'on lui promette que l'action ne sera pas refaite.
  */
-test("Escouade (#454) : une action d'ordinateur relue par un tour sans navigateur n'est pas refaite dans ce tour", () => {
+test("Escouade (#454) : une action d'ordinateur relue par un tour sans navigateur porte la consigne de ne pas la refaire", () => {
   const { COMPUTER_MAYBE_IN_FLIGHT } = outcomes;
   expect(COMPUTER_MAYBE_IN_FLIGHT).toStartWith("Maybe run: ");
   expect(outcomes.isMaybeRun(COMPUTER_MAYBE_IN_FLIGHT)).toBe(true);
@@ -205,10 +206,10 @@ test("Escouade (#454) : une action d'ordinateur relue par un tour sans navigateu
   );
   expect(COMPUTER_MAYBE_IN_FLIGHT).not.toContain("before running it again");
   expect(outcomeForPerson(COMPUTER_MAYBE_IN_FLIGHT, "fr")).toBe(
-    "Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu pour cette action d'ordinateur : le collègue IA ne la refait pas de lui-même.",
+    "Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu pour cette action d'ordinateur : le collègue IA a pour consigne de ne pas la refaire.",
   );
   expect(outcomeForPerson(COMPUTER_MAYBE_IN_FLIGHT)).toBe(
-    "Maybe done, or still in progress. No result came back for this computer action: the Bot does not run it again on its own.",
+    "Maybe done, or still in progress. No result came back for this computer action: the Bot is told not to run it again.",
   );
 });
 
