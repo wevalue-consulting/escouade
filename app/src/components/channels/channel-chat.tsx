@@ -76,6 +76,12 @@ import {
   unansweredToolCalls,
   withStoredAnswers,
 } from "@/lib/copilot/repair-history";
+import {
+  actedAfterRequest,
+  actedSinceLastRequest,
+  lastRequestIndex,
+  untilLastRequest,
+} from "@/lib/copilot/retry-request";
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
 import { followLastRun, stoppedReason } from "@/lib/copilot/stopped-turn";
 import {
@@ -136,6 +142,25 @@ const NOT_SENT = t(
   "Votre message n'a pas été envoyé. Réessayez.",
   "Your message wasn't sent. Try again.",
 );
+/** Escouade (#527) : « Réessayer » refusé, le fil enregistré montrant une action après la demande. */
+const RETRY_WOULD_REDO = t(
+  "Le collègue IA a déjà agi pendant ce tour, et Réessayer le referait. Ce qu'il a fait est maintenant affiché. Écrivez-lui pour continuer.",
+  "The Bot already acted during this turn, and Retry would do it again. What it did is now shown. Write to it to carry on.",
+);
+/** Escouade (#527) : « Réessayer » refusé, le fil enregistré n'ayant pas pu être relu. */
+const RETRY_UNCHECKED = t(
+  "Impossible de vérifier ce que le collègue IA a déjà fait, et Réessayer pourrait le refaire. Écrivez-lui pour continuer.",
+  "Couldn't check what the Bot already did, and Retry could do it again. Write to it to carry on.",
+);
+
+/**
+ * Escouade (#527) : pourquoi le dernier tour s'est arrêté sans réponse, et si « Réessayer » peut le
+ * relancer. Il le peut quand la demande de ce tour est restée dans le fil : un tour qui a échoué
+ * après être parti, ou que la jonction du fil rejoue en échec. Pas un message neuf qui n'a jamais
+ * quitté le navigateur (`NOT_SENT`) : il est retiré du fil et ses mots reviennent dans la zone de
+ * saisie, et la dernière demande du fil est alors une autre, déjà répondue.
+ */
+type TurnFailure = { reason: string; retryable: boolean };
 
 type ChannelActivitySignature = {
   agentId: string;
@@ -655,7 +680,7 @@ export function ChannelChat({
    * ends in a failed run (`followLastRun`), so the failure is still there after a reload. Cleared by
    * the next turn.
    */
-  const [runError, setRunError] = useState<string | null>(null);
+  const [runError, setRunError] = useState<TurnFailure | null>(null);
   // Mount reads and Bot refreshes share one ordering: only the newest read owns the notice.
   const historyReadVersion = useRef(0);
   useEffect(() => {
@@ -713,7 +738,8 @@ export function ChannelChat({
        */
       const failed = joined === "connected" ? lastRun.failure() : null;
       if (failed !== null && current && turnsRef.current === 0) {
-        setRunError((shown) => shown ?? failed);
+        // Its request is in the replayed thread, so it can be run again (#527).
+        setRunError((shown) => shown ?? { reason: failed, retryable: true });
       }
 
       try {
@@ -1167,6 +1193,12 @@ export function ChannelChat({
     trimmed: string,
     attachments: Attachment[],
     sent?: Message,
+    /**
+     * Escouade (#527) : « Réessayer ». Aucun message n'est ajouté : le fil est coupé après la
+     * dernière demande de la personne et le run repart de là (`lib/copilot/retry-request.ts`).
+     * Tout le reste du chemin est le même que pour un message envoyé.
+     */
+    again = false,
   ) => {
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
@@ -1211,6 +1243,46 @@ export function ChannelChat({
       })
       .finally(() => clearTimeout(voiceHistoryTimer));
     const target = agentRef.current;
+    /*
+     * Escouade (#527) : la relance repart de la dernière demande. Ce qui la suit (une réponse à moitié
+     * écrite, les étapes d'un tour qui a échoué ensuite) est retiré ici, avant la réparation des
+     * appels restés sans réponse plus bas, qui ne doit pas répondre à des appels qu'on retire. Rien à
+     * relancer : rien ne part.
+     */
+    if (again) {
+      const request = target.messages[lastRequestIndex(target.messages)];
+      if (request === undefined) return "";
+      /*
+       * Escouade (#527, seconde revue de la PR 546) : LE FIL ENREGISTRÉ EST RELU JUSTE AVANT LA COUPE.
+       * La coupe se fait aussi en base (`regenerateCut`), et le serveur a pu agir sans que cet écran
+       * le voie : réseau coupé pendant le tour, flux cassé dont la relecture a échoué, étapes entrées
+       * entre le clic et ici (la jonction, l'archive vocale). Une action après la demande, et la
+       * relance l'effacerait, puis la referait. Une lecture impossible ne prouve rien : dans le doute,
+       * rien ne part. Dans les deux cas, la raison reste seule, sans bouton, et ce que le fil
+       * enregistré montre est mis à l'écran, par la même fusion qu'à l'ouverture.
+       */
+      const stored = await readThreadMessages(
+        channel.threadId,
+        runtimeAgentId,
+      ).catch(() => null);
+      if (stored?.availability !== "ready") {
+        setRunError({ reason: RETRY_UNCHECKED, retryable: false });
+        return "";
+      }
+      if (actedAfterRequest(stored.messages, request.id)) {
+        const shown = mergeStoredMessages(
+          withCurrentA2uiVersions(target.messages),
+          stored.messages,
+        );
+        if (shown !== target.messages) target.setMessages(shown);
+        setRunError({ reason: RETRY_WOULD_REDO, retryable: false });
+        return "";
+      }
+      const kept = untilLastRequest(target.messages);
+      if (kept === null) return "";
+      if (kept !== target.messages)
+        target.setMessages([...kept] as typeof target.messages);
+    }
     /*
      * A call this screen holds no answer for is answered from the stored thread first, so the repair
      * further down only ever explains a call nothing answered. Before this message is added, so each
@@ -1266,14 +1338,17 @@ export function ChannelChat({
         ),
       );
 
-    target.addMessage(
-      sent ?? {
-        content: toMessageContent(trimmed, attachments),
-        id: newId(),
-        role: "user",
-      },
-    );
-    report(trimmed || describeAttachments(attachments), null);
+    // A retry sends no new words: the request is already in the thread, and already on the roster.
+    if (!again) {
+      target.addMessage(
+        sent ?? {
+          content: toMessageContent(trimmed, attachments),
+          id: newId(),
+          role: "user",
+        },
+      );
+      report(trimmed || describeAttachments(attachments), null);
+    }
 
     // Providers reject later turns if prior tool calls have no result; repair before sending.
     const repaired = repairUnansweredToolCalls(
@@ -1328,7 +1403,7 @@ export function ChannelChat({
             target.setMessages(answered as typeof target.messages);
           continue;
         }
-        setRunError(STREAM_BROKE);
+        setRunError({ reason: STREAM_BROKE, retryable: true });
         break;
       }
     } finally {
@@ -1342,7 +1417,8 @@ export function ChannelChat({
         target.messages.filter((message) => existingMessageIds.has(message.id)),
       );
       turnFailure.current = NOT_SENT;
-      setRunError(NOT_SENT);
+      // A retry's request is still in the thread, and can be tried again; a new message is back in the box.
+      setRunError({ reason: NOT_SENT, retryable: again });
     }
 
     /*
@@ -1397,7 +1473,16 @@ export function ChannelChat({
     // unlocks the button for exactly this case, so refusing it here would leave the button
     // enabled and inert.
     if (!trimmed && attachments.length === 0) return "";
+    return takeTurn(() => deliver(trimmed, attachments, sent));
+  };
 
+  /**
+   * The turn boundary every user turn goes through: `say`, and « Réessayer » (#527). Refuses while a
+   * turn is going, counts the turn from the moment it is entered, and tells the roster when the last
+   * one is over. Split out of `say` so a retry is the same turn on the same path, and never a second
+   * way of sending.
+   */
+  const takeTurn = async (work: () => Promise<string>) => {
     // Voice and typed requests share this turn boundary, including gaps between frontend tools.
     if (turnsRef.current > 0 || agentRef.current.isRunning) {
       throw new Error(
@@ -1414,7 +1499,7 @@ export function ChannelChat({
       void setChannelBusy({ channelId: channel.id, busy: true });
     }
     try {
-      const reply = await deliver(trimmed, attachments, sent);
+      const reply = await work();
       /*
        * The person left while this turn was running (holding control of the Bot's browser, say) and the turn went on
        * without this screen. The run-finished subscription that tells the roster what the Bot said went with it, so the
@@ -1457,7 +1542,8 @@ export function ChannelChat({
       // Both halves of one fact: the sentence the transcript shows, and the reason `deliver` throws
       // so the draft behind the turn is restored rather than counted as sent. See `turnFailure`.
       turnFailure.current = message;
-      setRunError(message);
+      // The run started, so the request it carried is in the thread for « Réessayer » (#527).
+      setRunError({ reason: message, retryable: true });
     };
     const subscription = agent.subscribe?.({
       // Both surfaces fall back to the same sentence, from the same place, so a person who uses
@@ -1627,6 +1713,45 @@ export function ChannelChat({
     void sayRef.current(text).catch(() => undefined);
   }, []);
 
+  /*
+   * Escouade (#527) : « Réessayer ». La dernière demande de la personne repart, sur le même chemin
+   * qu'un message envoyé (`takeTurn` puis `deliver`), sans être retapée ni ajoutée une seconde fois.
+   *
+   * Le tour est compté dès l'appel, avant toute attente : le bouton disparaît au premier clic, et un
+   * second clic, ou une relance venue d'ailleurs, trouve un tour en cours et ne part pas. Le modèle
+   * choisi pour la conversation est enregistré d'abord, comme avant un envoi : on réessaie souvent
+   * après avoir changé de modèle. L'échec est rapporté sous le fil, par `runError`, comme celui d'un
+   * message, et la promesse est avalée ici pour la raison que donne `askFromComponent`.
+   *
+   * Stable, pour le contexte de la conversation qui la porte jusqu'au fil (`ConversationProvider`).
+   */
+  const retryTurnRef = useRef<() => Promise<string>>(async () => "");
+  retryTurnRef.current = () =>
+    // Jamais après une action du collègue IA : elle serait coupée du fil, et refaite (#527).
+    actedSinceLastRequest(agent.messages)
+      ? Promise.resolve("")
+      : takeTurn(async () => {
+          await runModel.beforeSend();
+          return deliver("", [], undefined, true);
+        });
+  const retryLastRequest = useCallback(() => {
+    void retryTurnRef.current().catch(() => undefined);
+  }, []);
+  /*
+   * Offert sous l'échec quand sa demande est dans le fil, que rien ne tourne, et que la conversation
+   * peut encore répondre. Pas pendant une question du collègue IA : ce qu'envoie la personne y répond.
+   * Pas non plus quand le collègue IA a déjà agi depuis la demande (`actedSinceLastRequest`) : la
+   * relance couperait ses étapes du fil et pourrait refaire une action. La raison reste seule, comme
+   * avant, et la personne écrit la suite.
+   */
+  const retryOffered =
+    runError?.retryable === true &&
+    channel.active &&
+    !question &&
+    !(agent.isRunning || turnsInFlight > 0 || carryingOn) &&
+    lastRequestIndex(agent.messages) !== -1 &&
+    !actedSinceLastRequest(agent.messages);
+
   /**
    * Send the create-channel seed once. No waiting of its own: `say` owns that for every turn, and a
    * second copy of the ordering here was the one that could disagree with it.
@@ -1657,7 +1782,7 @@ export function ChannelChat({
       threadId={channel.threadId}
       labels={chatLabels()}
     >
-      <ConversationProvider ask={askFromComponent}>
+      <ConversationProvider ask={askFromComponent} retry={retryLastRequest}>
         <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
           <VoiceCallWidget
             call={call}
@@ -1882,7 +2007,9 @@ export function ChannelChat({
              * streaming says so, because the deployment's stall watchdog writes that sentence into the
              * run before closing it; see server/src/channels/stall-guard.ts.
              */
-            stopped={runError ?? undefined}
+            stopped={runError?.reason}
+            // Escouade (#527) : « Réessayer » sous l'échec, quand sa demande peut repartir.
+            onRetry={retryOffered ? retryLastRequest : undefined}
             /*
              * What the server says this conversation waits on: a Bot its Bot asked, a routine.
              * Hidden while this tab's own turn is going, which already shows itself and would

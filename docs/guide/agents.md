@@ -148,6 +148,61 @@ dit son nom, son rôle de chef d'équipe et son état, et annonce quand un coll�
 validation.
 « A fini » ne se garde pas : après un rechargement de la page, le collègue IA est au repos.
 
+### Quand le modèle ne répond pas
+
+**Disponible.** Quand le fournisseur du modèle est en panne, refuse la demande ou s'arrête en
+chemin, la raison s'affiche en rouge sous votre message, avec un bouton **Réessayer** (#527). Il
+relance votre dernière demande telle quelle : vous n'avez rien à retaper, et elle n'apparaît pas
+deux fois dans la conversation. Une réponse à moitié écrite est remplacée par la nouvelle. Le
+bouton se prend au clavier ; après le clic, le curseur revient dans la zone de saisie. Il reste
+là si la nouvelle tentative échoue aussi.
+
+**Réessayer n'est pas proposé quand le collègue IA a déjà agi** pendant ce tour : une page ouverte
+dans le navigateur, une écriture dans une application, une commande sur son ordinateur. La relance
+repartirait de votre demande sans trace de ce qu'il a fait, et pourrait le refaire, par exemple
+écrire deux fois la même ligne. La raison reste seule : écrivez-lui la suite, il la reprend avec ce
+qu'il a déjà fait sous les yeux.
+
+Il a aussi pu agir sans que votre écran le voie, par exemple pendant une coupure du réseau. Avant de
+relancer, Réessayer relit donc la conversation enregistrée. S'il y trouve une action après votre
+demande, rien ne part : ce que le collègue IA a fait s'affiche, et la phrase sous votre message le
+dit. S'il ne peut pas la relire, rien ne part non plus. Dans les deux cas, écrivez-lui pour
+continuer.
+
+Réessayer ne sert à rien tant que la cause demeure : une clé refusée, un modèle indisponible, une
+conversation trop longue. La phrase dit alors quoi faire d'abord, par exemple choisir un autre
+modèle, puis réessayer. Si vous changez de modèle avant de réessayer, la nouvelle tentative part
+avec le modèle choisi.
+
+Après l'échec d'un message envoyé depuis la zone de saisie, vos mots y reviennent aussi : vous
+pouvez les modifier et les renvoyer comme un nouveau message.
+
+### Hors ligne
+
+**Disponible.** Quand votre ordinateur n'a plus de réseau, un bandeau le dit au-dessus de la zone de
+saisie de la conversation : « Vous êtes hors ligne. Vos messages partiront au retour du réseau, si
+vous restez dans cette conversation. » Un lecteur d'écran l'annonce sans couper ce qu'il lit (#527).
+
+Un message écrit hors ligne n'est pas envoyé : il attend dans la conversation, pâli, marqué « En
+attente du réseau », et vous pouvez le retirer. Il part de lui-même au retour du réseau. Sur l'écran
+d'une nouvelle conversation, la conversation n'est créée qu'au retour du réseau, et votre premier
+message part avec elle. Dans les deux cas, ouvrir une autre conversation, fermer ou recharger la
+page avant le retour du réseau perd le message. Plusieurs messages écrits hors ligne partent ensemble,
+en un seul message, dans l'ordre où vous les avez écrits.
+
+Si le réseau tombe pendant qu'un collègue IA répond, la conversation le dit sous votre message, et
+**Réessayer** relance la demande une fois le réseau revenu. Le collègue IA a pu continuer sur le
+serveur pendant la coupure. S'il y a agi, Réessayer le voit dans la conversation enregistrée et ne
+relance rien (voir plus haut). S'il n'a fait qu'écrire une réponse, la relance la remplace par une
+nouvelle.
+
+### Au chargement
+
+Quand le serveur tarde à répondre à l'ouverture d'Escouade, la page affiche la forme de
+l'application, barre latérale et page en gris, au lieu d'un écran vide (#527). Elle ne paraît pas
+quand le serveur répond vite. Avec l'option « réduire les animations » du système, ces formes
+restent immobiles.
+
 ## Joindre un PDF
 
 **Disponible.** Le bouton **+** du champ de message (**Joindre un fichier**) accepte les PDF, en plus
