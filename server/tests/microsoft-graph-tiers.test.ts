@@ -735,6 +735,35 @@ describe("ce que Graph écrit lui-même et qui reprend un texte venu d'ailleurs 
     }
   });
 
+  /*
+   * Escouade (#519, point 2, revue de la PR 523) : le brouillon de réponse aussi (`createReply`),
+   * vers un message de la boîte d'eve. Sa réponse trop longue n'est pas lue : le brouillon est dit
+   * fait, sans lien ni identifiant, et le registre n'en écrit pas le destinataire, que Graph rend
+   * dans cette réponse.
+   */
+  test("#519 : un brouillon de réponse fait reste dit fait, même quand sa réponse est trop longue à lire", async () => {
+    const avant = fake.drafts.length;
+    try {
+      fake.padSuccessfulAnswersTo(2_000_001);
+      const reponse = await callTool(eve, "create_draft", {
+        replyToMessageId: "AAMkTiers-2=",
+        body: "Bien reçu.",
+      });
+      expect(reponse).toMatchObject({
+        isError: false,
+        text: "Reply draft saved in Drafts. It has not been sent: the person reviews and sends it from Outlook.",
+      });
+      expect(reponse.identifiers?.recipients).toEqual([]);
+    } finally {
+      fake.padSuccessfulAnswersTo(null);
+    }
+    expect(fake.drafts.length).toBe(avant + 1);
+    expect(fake.drafts.at(-1)).toMatchObject({
+      owner: "eve",
+      body: { comment: "Bien reçu." },
+    });
+  });
+
   test("#519 : une autre erreur qu'une réponse trop longue remonte, comme avant", async () => {
     // Une adresse de Graph qui ne s'analyse pas : `new URL` lève, avant toute requête.
     const casse = { ...chezAutre, url: "pas une adresse" };

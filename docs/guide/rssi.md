@@ -721,8 +721,10 @@ ligne.
       sert tout le monde. Une lecture dont la réponse passe la borne est refusée :
       `Microsoft 365 answered with more than 2000000 characters, which this deployment does not
       read.` Lue vide, une liste aurait dit qu'il n'y avait rien. Une écriture faite (un brouillon,
-      un événement) reste dite faite, sans le lien ni l'identifiant que sa réponse portait : la dire
-      en échec ferait recommencer le modèle, et créerait un second brouillon ou un second événement.
+      un brouillon de réponse, un événement) reste dite faite, sans le lien ni l'identifiant que sa
+      réponse portait, ni, pour un brouillon de réponse, le destinataire que le registre en écrit :
+      la dire en échec ferait recommencer le modèle, et créerait un second brouillon ou un second
+      événement.
       Un corps qui n'est pas du JSON, ou coupé en route, se lit comme une réponse vide, comme avant.
   - **Les adresses nues ne sont plus des liens dans le résultat d'un outil** (#367, point 1).
     L'interface lit le Markdown étendu (GFM, Streamdown), qui fait un lien d'une adresse
