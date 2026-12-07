@@ -39,8 +39,8 @@ export const ISOLATED_MAKING_PUBLIC = t(
  * reste le sien : toute autre personne prend le sien avec lui, jamais celui-là, qui porte ses sessions.
  */
 export const ISOLATED_PUBLISHED = t(
-  "Son ordinateur isolé reste le vôtre. Les personnes à qui vous le publiez n'y travaillent jamais, et les sites où vous vous êtes connecté dessus leur restent fermés.",
-  "Its isolated computer stays yours. The people you publish it to never work on it, and the sites you signed in to there stay closed to them.",
+  "Son ordinateur isolé reste le vôtre. Les personnes à qui vous le publiez n'y travaillent jamais. Elles n'ont pas accès aux sites auxquels vous vous êtes connecté sur cet ordinateur.",
+  "Its isolated computer stays yours. The people you publish it to never work on it. They can't reach the sites you signed in to on this computer.",
 );
 
 /** Why it cannot be ticked on this deployment. */

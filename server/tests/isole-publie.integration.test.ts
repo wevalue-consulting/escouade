@@ -11,28 +11,31 @@
  *
  * Ce qui est réel : la base, la publication (`createTeamBots`), le magasin des profils, la règle
  * d'accès à l'ordinateur (`canUseComputer`, celle des tours de `index.ts`), le verdict
- * (`runsIsolated`), le résolveur de sièges et la passerelle de l'ordinateur, avec sa politique et
- * son plancher de navigation. Seul l'ordinateur est simulé : un faux poste par clé d'ordinateur, qui
+ * (`runsIsolated`), le résolveur de sièges que `index.ts` branche (`deploymentComputerSeats`), la
+ * passerelle de l'ordinateur, avec sa politique et son plancher de navigation, et la vérification
+ * de l'accord de connexion. Seul l'ordinateur est simulé : un faux poste par clé d'ordinateur, qui
  * garde les sites où l'on s'y est connecté, comme le profil d'un navigateur garde ses cookies.
+ *
+ * Que `index.ts` appelle bien `deploymentComputerSeats` est lu dans sa source :
+ * `isole-publie-branchement.test.ts`.
  */
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { canUseComputer } from "../src/agents/computer-access";
-import { runsIsolated } from "../src/agents/isolation";
+import { deploymentComputerSeats, runsIsolated } from "../src/agents/isolation";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
 import type { AuditStore } from "../src/audit";
 import {
-  botOwnership,
   type ComputerSeat,
   computerKeyText,
-  createComputerSeatResolver,
 } from "../src/computer/computer-key";
 import { createComputerGateway } from "../src/computer/gateway";
 import type { ComputerProvider } from "../src/computer/provider";
 import { createDatabase } from "../src/db/client";
 import { agentProfiles, agents, users } from "../src/db/schema";
+import { createGrantBotCheck } from "../src/passwords/grants";
 import { createTeamBots } from "../src/team-bots/team-bots";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
@@ -74,16 +77,24 @@ async function person(role: AgentActor["role"] = "user"): Promise<AgentActor> {
   return { id, role };
 }
 
+/**
+ * Un collègue IA qui tourne dans ce déploiement, avec ses consignes (`built_in`), comme ceux que
+ * l'accord de connexion admet : un agent externe n'en reçoit pas.
+ */
+const localProfiles = createAgentProfileStore(database, undefined);
+
 async function isolatedBot(
   owner: AgentActor,
   visibility: "private" | "public" = "private",
+  runsHere = false,
 ) {
-  const profile = await profiles.create(owner, {
+  const profile = await (runsHere ? localProfiles : profiles).create(owner, {
     name: "Messagerie des finances",
     title: "Finances",
     roleDescription: "Lit et trie la boîte du service.",
     visibility,
     isolated: true,
+    ...(runsHere ? { systemPrompt: "Trie la boîte du service." } : {}),
   });
   createdAgents.push(profile.id);
   return profile.id;
@@ -147,12 +158,8 @@ function fakeComputers() {
 function computerFor() {
   const { provider, fetchImpl } = fakeComputers();
   const auditStore: AuditStore = { insert: async () => {} };
-  // Comme `index.ts` : le résolveur qui décide de l'ordinateur, branché sur la passerelle.
-  const seats = createComputerSeatResolver({
-    runsIsolated: (botId, personId) => runsIsolated(database, botId, personId),
-    bot: botOwnership(database),
-    canIsolate: provider.isolation === "per-person",
-  });
+  // Le résolveur de `index.ts` lui-même (`deploymentComputerSeats`), branché sur la passerelle.
+  const seats = deploymentComputerSeats(database, provider);
   const gateway = createComputerGateway({
     provider,
     auditStore,
@@ -289,5 +296,46 @@ describe("l'ordinateur « Isolé » d'un collègue IA publié (#605)", () => {
     });
     expect(await gateway.seatFor(bot, b.id)).toEqual(own);
     expect(await gateway.seatFor(bot, a.id)).toEqual(own);
+  });
+
+  /*
+   * La revue de la PR 612 (remarque 2) : sur un collègue IA « Isolé » publié, l'administrateur
+   * travaille sur son propre ordinateur, donc l'accord de connexion lui est permis. Il était refusé
+   * (`browser_shared`) quand son siège était l'ordinateur du propriétaire. Le propriétaire, lui,
+   * reste refusé tant que le collègue IA est publié (spec 13, condition 5), et un membre n'a pas
+   * d'ordinateur avec lui.
+   */
+  test("l'accord de connexion, publié : l'administrateur sur son ordinateur, oui ; le propriétaire, non ; un membre, non", async () => {
+    const a = await person();
+    const b = await person();
+    const administrateur = await person("admin");
+    const roles = new Map(
+      [a, b, administrateur].map((actor) => [actor.id, actor.role]),
+    );
+    const bot = await isolatedBot(a, "private", true);
+    const { gateway } = computerFor();
+    const verdict = createGrantBotCheck({
+      database,
+      perPersonComputer: true,
+      seatFor: (botId, personId) => gateway.seatFor(botId, personId),
+      actorFor: async (id) => ({ id, role: roles.get(id) ?? "user" }),
+      canUseBot: async (actor, botId) =>
+        (await profiles.get(actor, botId)) !== null,
+    });
+    await teamBots.publish(a, bot, {
+      audience: "team",
+      emails: [],
+      groups: [],
+    });
+
+    expect(await verdict(administrateur.id, bot)).toMatchObject({ ok: true });
+    expect(await verdict(a.id, bot)).toMatchObject({
+      ok: false,
+      reason: "browser_shared",
+    });
+    expect(await verdict(b.id, bot)).toMatchObject({
+      ok: false,
+      reason: "no_access",
+    });
   });
 });

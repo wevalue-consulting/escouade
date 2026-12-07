@@ -269,7 +269,7 @@ test("publishing an isolated private Bot says its computer stays its owner's", a
     .join(" ");
   expect(described).toContain("Publishing doesn't change its visibility.");
   expect(described).toContain(
-    "Its isolated computer stays yours. The people you publish it to never work on it, and the sites you signed in to there stay closed to them.",
+    "Its isolated computer stays yours. The people you publish it to never work on it. They can't reach the sites you signed in to on this computer.",
   );
 });
 
