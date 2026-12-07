@@ -1322,9 +1322,12 @@ s'arrête, par son délai ou par un Stop, et l'ordinateur l'exécute peut-être 
 suivant relit la conversation : vérifier ne verrait pas encore son effet, et la refaire la ferait
 deux fois. Elle est gardée, avec sa propre phrase : peut-être faite, ou encore en cours, à ne pas
 refaire dans ce tour. **Une routine ne refait donc pas d'elle-même une action d'ordinateur arrêtée
-par son délai : le collègue IA dit qu'il ne sait pas si elle a eu lieu.** La phrase reste écrite
-dans la conversation, et chaque tour suivant la relit de même : une action dont on ne sait pas si
-elle a eu lieu n'est jamais relancée d'office. À l'écran, dans la conversation et dans le panneau
+par son délai : le collègue IA dit qu'il ne sait pas si elle a eu lieu.** La phrase est écrite une
+fois dans la conversation, et les tours sans navigateur suivants la relisent de même : aucun ne
+relance d'office une action dont on ne sait pas si elle a eu lieu. Une limite : si l'agent rouvre la
+conversation dans le navigateur et écrit avant qu'un tour sans navigateur ne l'ait relue, le
+navigateur, qui ne distingue pas une étape exécutée par le serveur des siennes, répare l'action
+« non exécuté », comme avant. À l'écran, dans la conversation et dans le panneau
 **Activité**, elle se lit « …, peut-être fait », avec « Peut-être exécuté, ou encore en cours. Aucun
 résultat n'est revenu pour cette action d'ordinateur : le collègue IA ne la refait pas de
 lui-même. » Un regard (une capture ou une lecture de la page, la liste ou la lecture d'un fichier)
