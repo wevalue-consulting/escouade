@@ -5,7 +5,8 @@
 
 Statut : en revue. Écrite le 7 décembre 2026 ([#502](https://github.com/wevalue-consulting/escouade/issues/502)),
 puis relue le même jour par un agent qui ne l'avait pas écrite (3 bloquants, 9 points majeurs), et
-corrigée selon ce retour. Yacine, mainteneur, a posé le besoin : à gauche, il veut voir les collègues
+corrigée selon ce retour. La session de pilotage de Yacine l'a relue sur la PR #504 (2 bloquants,
+dans la règle du pointeur), et elle est corrigée selon ce retour. Yacine, mainteneur, a posé le besoin : à gauche, il veut voir les collègues
 IA avec qui il parle, pas des conversations, parce que « dans la vraie vie, on n'a pas des
 conversations différentes avec le même collègue ». L'issue parle d'un « fil » ; le glossaire de
 l'interface garde « conversation » et écarte « fil » (`docs/souverainete/glossaire-interface.md`),
@@ -25,7 +26,8 @@ Mots de cette spec :
 - **Sujet** (nom proposé) : une partie de cette conversation. C'est ce qu'on appelle aujourd'hui une
   conversation avec un seul collègue IA : un canal (`channels`) qui n'a que lui, avec son fil
   d'exécution. Le code garde ses noms ; l'écran change.
-- **Sujet en cours** : le sujet où la personne a écrit en dernier à ce collègue IA (§1). C'est là
+- **Sujet en cours** : le sujet où la personne a écrit en dernier à ce collègue IA, hors tâches
+  confiées (§1). C'est là
   qu'on écrit, et là que mène un clic sur le collègue IA.
 - **Conversation de groupe** : inchangée, une par groupe.
 - **Fil** : ici, comme dans la spec 14, le fil d'exécution d'une conversation (`thread`), pas le fil
@@ -267,13 +269,18 @@ Non-objectifs :
 
 - **Un pointeur, tenu par le serveur.** Le sujet en cours est celui où la personne a écrit en
   dernier à ce collègue IA. Le serveur le retient pour chaque personne et chaque collègue IA (nom
-  proposé : colonne `current_channel_id` de `agent_preferences`). Il le pose quand la personne
-  envoie un message dans un sujet, ou en crée un, et rien d'autre ne le déplace : ni une tâche
-  programmée, ni un relais, ni une relance, ni la reprise après une validation. L'heure du navigateur
-  n'y entre pas.
-- **Sans pointeur**, pour une conversation d'avant cette spec, le sujet en cours est la conversation
-  la plus récente de la personne avec ce collègue IA seul, hors tâches confiées et hors conversations
-  supprimées. Rien n'est repris en base.
+  proposé : colonne `current_channel_id` de `agent_preferences`), avec l'heure de son dernier message,
+  à l'horloge du serveur (nom proposé : `current_channel_at`). Il le pose quand la personne envoie un
+  message dans un sujet, ou en crée un, et rien d'autre ne le déplace : ni une tâche programmée, ni un
+  relais, ni une relance, ni la reprise après une validation. L'heure du navigateur n'y entre pas.
+- **Seulement sur un sujet.** Le pointeur ne se pose jamais sur la conversation d'une tâche confiée,
+  ni sur une conversation de groupe, même quand la personne y écrit.
+- **Un pointeur vers un sujet supprimé est ignoré.** Supprimer le sujet en cours, depuis la liste des
+  sujets, ramène donc au repli : ni l'adresse du collègue IA, ni `direct()` ne lisent une conversation
+  supprimée.
+- **Sans pointeur, ou quand il est ignoré**, le sujet en cours est la conversation la plus récente de
+  la personne avec ce collègue IA seul, hors tâches confiées et hors conversations supprimées. Pour
+  une conversation d'avant cette spec, rien n'est repris en base.
 - **Une seule fonction du serveur** calcule le sujet en cours. La barre de gauche, l'adresse du
   collègue IA et `direct()` la lisent. Une relance sans conversation arrive donc dans le sujet en
   cours.
@@ -382,6 +389,14 @@ Non-objectifs :
   proposé), replié, avec un lien vers ce sujet et **Retirer**. Retirer ôte le texte du résumé des
   tours suivants, mais pas la phrase du contenu extérieur : le collègue IA l'a déjà lu, et ses
   réponses peuvent en garder la trace.
+- **Le serveur ne se fie pas à l'onglet.** L'exécution part des messages que le navigateur renvoie
+  (`toolkit/src/copilotkit/agents.ts:308`). Au début de chaque exécution du sujet, le serveur y remplace
+  le message du résumé par sa version gardée, retirée ou non, et le remet s'il manque. Un onglet resté
+  ouvert ne renvoie donc pas le texte retiré, et aucun onglet n'ôte la phrase du contenu extérieur.
+- **Le rôle `user`** donne au résumé, aux yeux du modèle, la place d'un message de la personne.
+  L'en-tête le présente comme une donnée, et la phrase du contenu extérieur garde les validations :
+  une consigne glissée dans le sujet source, que le collègue IA a reprise dans ses propres mots, ne
+  déclenche aucune action vers un site pas encore ouvert sans carte (test de l'issue 3).
 - **Où il est gardé** : dans le fil du nouveau sujet, comme ses autres messages. Supprimer ce sujet le
   masque avec lui, et il reste en base comme le reste de la conversation. Supprimer le sujet source
   ne touche pas au résumé déjà écrit ; son lien dit que le sujet est supprimé. Le guide et
@@ -394,8 +409,10 @@ Non-objectifs :
 - Quand la personne écrit au collègue IA, le serveur dit dans quel sujet va son message (nom proposé :
   `POST /api/agents/:agentId/subject-for-message`). Il ouvre un nouveau sujet, avec le résumé, si l'une
   de ces conditions tient (question 5) :
-  - aucune exécution n'a fini dans le sujet en cours depuis 4 heures, à l'horloge du serveur
-    (`local_threads.updated_at`), le délai de l'apprentissage ;
+  - le dernier échange de la personne dans le sujet en cours date de plus de 4 heures, le délai de
+    l'apprentissage. Il se lit sur l'heure du pointeur (§1), à l'horloge du serveur, que l'issue 4 fait
+    aussi avancer quand un tour lancé par un message de la personne finit. Les tours du serveur ne la
+    font pas avancer : une tâche programmée qui poste dans le sujet en cours n'empêche pas la coupe ;
   - les messages gardés du sujet en cours dépassent un seuil de taille.
 - **Il ne coupe jamais** :
   - pendant un tour : le message va au sujet en cours, par la file de la spec 14 ;
@@ -459,11 +476,11 @@ Non-objectifs :
 
 | Risque | Mesure |
 |---|---|
-| Le clic n'ouvre pas le sujet attendu. | Une seule fonction du serveur et une seule règle : le sujet où la personne a écrit en dernier. La seconde ligne en montre le titre. Tests : une tâche programmée, un relais, une relance ou une reprise ne déplacent pas le sujet en cours ; une tâche confiée ne l'est jamais ; un sujet épinglé plus ancien ne l'est plus. |
+| Le clic n'ouvre pas le sujet attendu. | Une seule fonction du serveur et une seule règle : le sujet où la personne a écrit en dernier. La seconde ligne en montre le titre. Tests : une tâche programmée, un relais, une relance ou une reprise ne déplacent pas le sujet en cours ; le pointeur ne se pose ni sur une tâche confiée ni sur un groupe ; un pointeur vers un sujet supprimé est ignoré ; un sujet épinglé plus ancien n'est plus le sujet en cours. |
 | Une réponse attendue ailleurs passe inaperçue (tâche programmée, tâche confiée). | Le point des non-lus sur la ligne et sur **Sujets**. |
 | Avec les issues 1 et 2 seules, des sujets plus longs, et le refus « trop long ». | Le refus mène à Nouveau sujet. Les issues 3 et 4 coupent toutes seules. |
-| Plus de validations : une action vers un site pas encore ouvert est soumise jusqu'à la fin du sujet, et un sujet dure plus longtemps qu'une conversation d'aujourd'hui. À l'inverse, une coupe efface « Pour ce sujet » et les sites ouverts. | Le libellé « Pour ce sujet » dit sa portée. Le registre des validations dira au pilote si les sujets longs, ou les coupes, en demandent trop. |
-| Le résumé porte une consigne glissée dans un courriel ou une page. | Il ne lit que le texte de la personne et du collègue IA, il est remis comme une donnée, et il porte la phrase du contenu extérieur quand le sujet source en avait lu. Retirer n'ôte pas cette phrase. Tests sur les deux chemins de la règle (tour du serveur, navigation jointe par le navigateur), et revue de Clément. |
+| Plus de validations : une action vers un site pas encore ouvert est soumise jusqu'à la fin du sujet, et un sujet dure plus longtemps qu'une conversation d'aujourd'hui. Avec les issues 1 et 2 seules, sans la coupe, le sujet en cours dure des semaines, et l'accord « Pour ce sujet » et l'état « contenu extérieur lu » avec lui. À l'inverse, une coupe efface « Pour ce sujet » et les sites ouverts. | Le libellé « Pour ce sujet » dit sa portée, et Nouveau sujet remet à zéro. La portée en v1 se tranche avec les questions 1 et 11. Le registre des validations dira au pilote si les sujets longs, ou les coupes, en demandent trop. |
+| Le résumé porte une consigne glissée dans un courriel ou une page, avec l'autorité d'un message `user`. | Il ne lit que le texte de la personne et du collègue IA, il est remis comme une donnée, et il porte la phrase du contenu extérieur quand le sujet source en avait lu. Retirer n'ôte pas cette phrase, et le serveur la remet si un onglet l'a perdue. Test : une consigne reprise par le collègue IA dans ses mots ne déclenche aucune action sans carte. Tests sur les deux chemins de la règle (tour du serveur, navigation jointe par le navigateur), et revue de Clément. |
 | Une coupe laisse une question ou une validation sans réponse. | Pas de coupe tant qu'elle attend. Test. |
 | Le résumé se trompe, oublie, ou tarde. | Il se voit, se retire, le sujet précédent est à un clic ; 20 secondes au plus, puis le sujet commence sans lui. |
 | Une donnée personnelle de plus. | Le résumé est un message du sujet : masqué avec lui, gardé en base comme lui, décrit dans le guide et dans `rssi.md`. |
@@ -486,7 +503,9 @@ Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans
 
 1. **L'étape.** Proposition : issues 1 et 2 en v1, avant l'ouverture aux Valuers, parce que changer
    l'écran après qu'ils l'ont appris coûte plus ; elles vont alors au point 6 de `docs/v1.md`, et
-   l'ouverture les attend. Issues 3 à 5 au pilote administration. Yacine et Félix décident.
+   l'ouverture les attend. Issues 3 à 5 au pilote administration. Sans la coupe de l'issue 4, le
+   sujet en cours dure des semaines : la portée de « Pour ce sujet » et de l'état « contenu extérieur
+   lu » s'allonge d'autant (question 11). Yacine et Félix décident.
 2. **Les collègues IA de la barre.** Proposition : ceux avec qui la personne a au moins un sujet, et
    ceux qu'elle a épinglés ou qui lui sont assignés. Un collègue IA masqué n'y est pas, sauf message
    non lu. Pas tous ceux de l'instance : `/bots` les montre.
@@ -494,7 +513,8 @@ Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans
    l'issue 4, il suit la règle de la coupe, comme un message écrit dans la conversation.
 4. **Où mène le clic sur un collègue IA.** Proposition : toujours le sujet en cours. Un sujet non lu
    ailleurs se signale par le point de la ligne et de **Sujets**.
-5. **Les conditions de la coupe.** Proposition : 4 heures sans exécution finie dans le sujet, ou plus
+5. **Les conditions de la coupe.** Proposition : 4 heures depuis le dernier échange de la personne
+   dans le sujet (l'heure du pointeur), ou plus
    de 120 000 caractères de messages gardés. Le seuil de taille se règle par l'instance (nom proposé :
    `SUBJECT_MAX_CHARS`), sous la plus petite fenêtre de contexte de ses modèles.
 6. **Les épingles.** Proposition : une ligne est épinglée si le collègue IA l'est, lui est assigné, ou
@@ -510,7 +530,9 @@ Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans
     source en contenait, gardée jusqu'à la fin du nouveau sujet, même après Retirer. Clément relit
     (sécurité).
 11. **« Pour cette conversation ».** Proposition : la portée ne change pas, le fil, donc le sujet, et le
-    libellé devient « Pour ce sujet ». Clément relit (sécurité).
+    libellé devient « Pour ce sujet ». Avec les issues 1 et 2 seules en v1, ce sujet dure des semaines
+    au lieu d'une conversation : la portée change en pratique, et se tranche avec la question 1.
+    Clément relit (sécurité).
 12. **Les collègues IA externes.** Proposition : ni coupe automatique ni résumé ; Nouveau sujet
     seulement. Le résumé partirait chez leur éditeur.
 
@@ -526,8 +548,12 @@ Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans
 
 - **Issue 1, le sujet en cours.** Chaque point est vérifié par un test, et le guide et le glossaire
   sont à jour :
-  - le pointeur se pose quand la personne écrit dans un sujet ou en crée un, et ne bouge pas pour une
-    tâche programmée, un relais, une relance ou une reprise ;
+  - le pointeur se pose quand la personne écrit dans un sujet ou en crée un, avec l'heure du serveur,
+    et ne bouge pas pour une tâche programmée, un relais, une relance ou une reprise ;
+  - il ne se pose pas quand la personne écrit dans la conversation d'une tâche confiée ou dans un
+    groupe ;
+  - un pointeur vers un sujet supprimé est ignoré : l'adresse et `direct()` appliquent le repli, et
+    une relance n'arrive pas dans le sujet supprimé ;
   - sans pointeur, le sujet en cours est la conversation la plus récente avec ce collègue IA seul,
     hors tâches confiées et supprimées ; un sujet épinglé plus ancien ne passe plus avant ;
   - `direct()` et l'adresse du collègue IA lisent la même fonction ; une relance sans conversation
@@ -564,12 +590,17 @@ Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans
     reconnaît, sur un tour du serveur et sur une navigation jointe par le navigateur ; un sujet source
     sans contenu extérieur donne un résumé qu'elle ne reconnaît pas ;
   - Retirer ôte le texte des tours suivants, et la règle reconnaît toujours le sujet ;
+  - un historique renvoyé par un onglet avec le texte retiré, ou sans le message du résumé, part au
+    modèle avec la version gardée, phrase comprise ;
+  - une consigne glissée dans le sujet source, reprise par le collègue IA dans ses propres mots puis
+    dans le résumé, ne déclenche aucune action vers un site pas encore ouvert sans carte ;
   - le résumé d'un sujet qui a reçu un résumé marqué est marqué à son tour ;
   - sans réponse en 20 secondes, sans clé ou en erreur, le sujet commence sans résumé et le dit ;
   - l'appel compte dans la consommation de la personne.
 - **Issue 4, la coupe.** Chaque point est vérifié par un test, et le guide est à jour :
-  - un message après 4 heures sans exécution finie, à l'horloge du serveur, ouvre un nouveau sujet,
-    avec le résumé ;
+  - un message plus de 4 heures après le dernier échange de la personne, à l'horloge du serveur, ouvre
+    un nouveau sujet, avec le résumé ; une tâche programmée qui poste entre-temps dans le sujet n'y
+    change rien, et un tour lancé par la personne qui finit fait repartir le délai ;
   - un message dans un sujet au-dessus du seuil de taille aussi ;
   - pas de coupe pendant un tour, tant qu'une question ou une validation attend, pour un tour lancé
     par le serveur, ni pour un collègue IA externe ;
@@ -585,7 +616,7 @@ Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans
 Toutes dans `wevalue-consulting/escouade`, lot hors lot. Étape : question 1. L'ordre proposé est
 celui de la liste.
 
-1. **Le sujet en cours avec un collègue IA.** [#505](https://github.com/wevalue-consulting/escouade/issues/505). Pointeur, fonction du sujet en cours, `direct()`, adresse
+1. **Le sujet en cours avec un collègue IA.** [#505](https://github.com/wevalue-consulting/escouade/issues/505). Pointeur et son heure (ni tâche confiée, ni groupe, pointeur vers un sujet supprimé ignoré), fonction du sujet en cours, `direct()`, adresse
    du collègue IA, entrées qui y mènent, Nouveau sujet, liste des sujets, textes renommés, refus « trop
    long » et « trop volumineux » d'un sujet, guide, glossaire. Zone sensible : oui, migration
    `server/drizzle/` (le pointeur). Prérequis : aucun.
@@ -599,8 +630,8 @@ celui de la liste.
    `server/scripts/mutants-lecture-web.ts` si l'issue touche `server/src/approvals/outside-content.ts`
    ou `server/src/untrusted-content.ts`, et `server/scripts/mutants-jetons.ts` si elle touche
    l'enregistrement des jetons. Prérequis : #505.
-4. **Un nouveau sujet tout seul.** [#508](https://github.com/wevalue-consulting/escouade/issues/508). Route qui dit où va le message, conditions de la coupe, seuil de
-   taille, accord avec la file de la spec 14, avec les questions et les validations en attente,
+4. **Un nouveau sujet tout seul.** [#508](https://github.com/wevalue-consulting/escouade/issues/508). Route qui dit où va le message, conditions de la coupe, heure du
+   pointeur avancée à la fin d'un tour lancé par la personne, seuil de taille, accord avec la file de la spec 14, avec les questions et les validations en attente,
    séparation, guide. Zone sensible : non. Prérequis : #507.
 5. **Une conversation d'un seul tenant.** [#509](https://github.com/wevalue-consulting/escouade/issues/509). Sujets à la suite, lecture par sujet, séparations, guide.
    Zone sensible : non. Prérequis : #505.
