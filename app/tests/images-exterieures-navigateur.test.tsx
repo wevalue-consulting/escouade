@@ -168,6 +168,7 @@ const FONDS_DU_SDK = [
   ...[
     "boite",
     "carte",
+    "contournement-env",
     "echappe",
     "image-set",
     "lie",
@@ -199,6 +200,7 @@ async function survolerLeFond(page: Page, surface: string): Promise<void> {
     "image-set",
     "webkit",
     "commentaire",
+    "contournement-env",
     "lie",
   ])
     expect({

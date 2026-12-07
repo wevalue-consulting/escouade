@@ -29,12 +29,14 @@ import { type ComponentType, createElement, isValidElement } from "react";
  * valeur s'affiche en texte (`TEXTES` : `text`, `label`, `title`…). Un exemple de CSS dans un `Code`
  * ou un `Markdown` reste ainsi lisible. `app/tests/a2ui-css.test.tsx` dessine chaque composant du
  * catalogue avec une adresse dans chacune de ses propriétés, ces textes compris, et vérifie qu'aucune
- * n'arrive dans un style.
+ * n'arrive dans un style. Cette sonde ne survole rien : un style posé au survol (`hoverBackground`)
+ * n'est gardé que par le test du navigateur réel (`images-exterieures-navigateur.test.tsx`).
  *
  * CE QUI CHARGE. `url(`, `src(`, `image(`, `image-set(` (et `-webkit-image-set(`, qui charge aussi une
  * simple chaîne entre guillemets), `cross-fade(`, `element(` et `@import`, quelle que soit la casse,
- * avec les échappements CSS décodés (`u\72l(`) et les commentaires retirés (`u/**\/rl(`), dans les deux
- * ordres. Les couleurs, `rgb()`, `var()`, `color-mix()` et les dégradés passent.
+ * avec les échappements CSS décodés (`u\72l(`), et, en plus, les commentaires retirés (`u/**\/rl(`),
+ * dans les deux ordres, un `/*` entre guillemets n'en étant pas un. Les couleurs, `rgb()`, `var()`,
+ * `color-mix()` et les dégradés passent.
  */
 
 /** Les clés dont la valeur s'affiche en texte, jamais dans un style : elles gardent leur valeur. */
@@ -81,16 +83,58 @@ function sansEchappements(css: string): string {
   );
 }
 
-/** Retire les commentaires CSS, un commentaire ouvert et jamais fermé compris. */
+/**
+ * Retire les commentaires CSS comme le CSS les lit (CSS Syntax, § 4.3) : un `/*` dans une chaîne
+ * (`"/*"`) ou échappé (`\/*`) n'en ouvre pas ; une chaîne finit à son guillemet ou à une fin de ligne,
+ * et un guillemet ou une fin de ligne échappés ne la ferment pas ; un commentaire jamais fermé va
+ * jusqu'à la fin. Revue de la PR 475 : une expression qui ignorait les chaînes prenait le `"/*"` de
+ * `env(…, "/*") u\72l(…)` pour un commentaire jamais fermé, et effaçait le `url(` qui le suivait.
+ */
 function sansCommentaires(css: string): string {
-  return css.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, "");
+  let sortie = "";
+  let guillemet: string | undefined;
+  let i = 0;
+  while (i < css.length) {
+    const c = css[i] as string;
+    if (c === "\\") {
+      sortie += css.slice(i, i + 2);
+      i += 2;
+    } else if (guillemet) {
+      if (c === guillemet || c === "\n" || c === "\r" || c === "\f")
+        guillemet = undefined;
+      sortie += c;
+      i++;
+    } else if (c === '"' || c === "'") {
+      guillemet = c;
+      sortie += c;
+      i++;
+    } else if (c === "/" && css[i + 1] === "*") {
+      const fin = css.indexOf("*/", i + 2);
+      i = fin < 0 ? css.length : fin + 2;
+    } else {
+      sortie += c;
+      i++;
+    }
+  }
+  return sortie;
 }
 
-/** Vrai si la valeur, posée dans un style, ferait charger une adresse par le navigateur. */
+/**
+ * Vrai si la valeur, posée dans un style, ferait charger une adresse par le navigateur.
+ *
+ * Plusieurs lectures, et il suffit d'une : la valeur telle quelle ; ses échappements décodés, sans
+ * rien retirer ; puis, pour la règle des commentaires (`u/**\/rl(`), sans ses commentaires, avant et
+ * après le décodage. La lecture qui ne retire rien est toujours faite : une lecture qui retire (les
+ * commentaires) ne peut qu'ajouter un refus, jamais en cacher un. En CSS, un commentaire ne coupe
+ * pas un nom de fonction : un `url(` que le navigateur lirait est d'un seul tenant une fois les
+ * échappements décodés.
+ */
 export function chargeUneAdresse(valeur: string): boolean {
+  const decodee = sansEchappements(valeur);
   return [
     valeur,
-    sansCommentaires(sansEchappements(valeur)),
+    decodee,
+    sansCommentaires(decodee),
     sansEchappements(sansCommentaires(valeur)),
   ].some((forme) =>
     CHARGE.test(forme.toLowerCase().replace(/[\s\p{Cc}]+/gu, "")),

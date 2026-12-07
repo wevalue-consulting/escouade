@@ -60,6 +60,23 @@ test("ce qui charge une adresse en CSS est reconnu, quelle que soit la casse, é
     `@import "${SONDE}/a.css"`,
     `@\\69mport url(${SONDE}/a.css)`,
     `@IMPORT '${SONDE}/a.css'`,
+    // Revue de la PR 475 : un `/*` entre guillemets n'ouvre pas de commentaire, et ne cache rien.
+    `env(safe-area-inset-top, "/*") u\\72l(${SONDE}/a.png?d=secret)`,
+    `var(--a2ui-color-surface, "/*") u\\72l(${SONDE}/a.png)`,
+    `'/*' url(${SONDE}/a.png)`,
+    // Un guillemet ou une fin de ligne échappés ne ferment pas la chaîne.
+    `"a\\"/*" u\\72l(${SONDE}/a.png)`,
+    `"a\\\n/*" u\\72l(${SONDE}/a.png)`,
+    // Une chaîne ouverte et jamais fermée, avec ou sans `/*`.
+    `"/* u\\72l(${SONDE}/a.png)`,
+    `'jamais fermée url(${SONDE}/a.png)`,
+    // Un `/*` échappé n'ouvre pas de commentaire.
+    `\\/* u\\72l(${SONDE}/a.png)`,
+    // La règle des commentaires vaut aussi après une chaîne qui contient `/*`.
+    `"/*" u/**/rl(${SONDE}/a.png)`,
+    // La lecture qui ne retire rien est toujours faite : elle refuse même un `url(` dans un
+    // commentaire, sans dépendre du retrait des commentaires.
+    `/* u\\72l(${SONDE}/a.png) */`,
   ])
     expect([valeur, chargeUneAdresse(valeur)]).toEqual([valeur, true]);
 
@@ -73,6 +90,7 @@ test("ce qui charge une adresse en CSS est reconnu, quelle que soit la casse, é
     "oklch(70% 0.1 200)",
     "color-mix(in srgb, red 40%, blue)",
     "var(--a2ui-color-surface, #fff)",
+    'env(safe-area-inset-top, "/*")',
     "linear-gradient(90deg, #f00, #00f)",
     "radial-gradient(circle, white, black)",
     "calc(100% - 12px)",

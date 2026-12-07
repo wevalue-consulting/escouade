@@ -224,12 +224,12 @@ test("le texte suit la langue de l'interface", async () => {
 
 /**
  * Une propriété dont la valeur serait chargée par le navigateur : une adresse, une image, du HTML,
- * quelle que soit la casse (`url`, `posterUrl`, `coverImage`, `avatar`, `thumbnail`, `logo`,
- * `photo`…). Un lien (`href`) ne charge rien avant un clic ; une icône (`icon`) est un nom ou un
- * tracé. Un fond (`background`) est du CSS : `a2ui-css.test.tsx` le garde.
+ * quelle que soit la casse (`url`, `posterUrl`, `imageUri`, `coverImage`, `source`, `media`,
+ * `avatar`, `thumbnail`, `logo`, `photo`…). Un lien (`href`) ne charge rien avant un clic ; une icône
+ * (`icon`) est un nom ou un tracé. Un fond (`background`) est du CSS : `a2ui-css.test.tsx` le garde.
  */
 const CHARGE =
-  /(^|\.)\w*(url|src|srcset|image|images|poster|html|avatar|thumbnail|logo|cover|favicon|banner|photo|picture|preview)$/i;
+  /(^|\.)\w*(url|uri|src|srcset|source|sources|media|image|images|poster|html|avatar|thumbnail|logo|cover|favicon|banner|photo|picture|preview)$/i;
 
 /**
  * #463 : chaque propriété du catalogue qui porte une adresse, et ce qu'Escouade en fait : le

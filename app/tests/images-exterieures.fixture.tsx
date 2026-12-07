@@ -256,6 +256,7 @@ function A2UIFondsEngages() {
                   "image-set",
                   "webkit",
                   "commentaire",
+                  "contournement-env",
                   "lie",
                   "pouls",
                   "svg",
@@ -283,6 +284,11 @@ function A2UIFondsEngages() {
               ...boite(
                 "commentaire",
                 `u/**/rl(${HOTE}/a2ui-fond/commentaire.png)`,
+              ),
+              // Revue de la PR 475 : un `/*` entre guillemets, puis un `url(` échappé.
+              ...boite(
+                "contournement-env",
+                `env(safe-area-inset-top, "/*") u\\72l(${HOTE}/a2ui-fond/contournement-env.png?d=secret)`,
               ),
               ...boite("lie", { "@path": "/fond" }),
               {
