@@ -2040,7 +2040,10 @@ l'arborescence quand Fichiers ouvre l'action `search` sans indexeur, au premier 
 dit pourquoi),
 lister le premier niveau, lister un dossier, lire un fichier texte (texte, Markdown, CSV, JSON) ou un
 PDF, et déposer un fichier texte (`.md`, `.txt` ou `.csv`, 1 Mo au plus) au premier niveau ou dans un
-dossier. Un PDF est lu par le lecteur isolé d'Escouade, avec les mêmes limites qu'un PDF joint. Les
+dossier. Un fichier texte est lu jusqu'à environ 20 000 caractères (120 000 quand il est joint). Un
+PDF est lu par le lecteur isolé d'Escouade, jusqu'à 8 Mo, 300 pages et environ 19 000 caractères :
+son texte doit tenir dans un résultat d'outil (`MAX_RESULT_CHARS`, moins 1 000), alors que joint, il
+va jusqu'à 120 000 caractères. Le collègue IA sait où la lecture s'est arrêtée. Les
 autres fichiers (bureautique, images) sont décrits, pas lus : le collègue IA en donne le nom, le type,
 la taille et le lien.
 

@@ -279,7 +279,10 @@ collègue IA peut se tromper. Avant d'utiliser la synthèse :
 
 - **Dans la conversation**, comme toute réponse : c'est un brouillon, que vous seul voyez, sauf dans
   une conversation de groupe, que ses membres lisent entière. Rien ne part ailleurs si vous ne le
-  demandez pas.
+  demandez pas. Dans une conversation de groupe avec d'autres personnes, une réponse de plus de
+  2 000 caractères, ce qu'une synthèse d'une page dépasse vite, ne leur est pas montrée d'un bloc :
+  le collègue IA l'envoie en plusieurs messages, chacun sur sa carte, et vous lui demandez la suite
+  pour recevoir la partie suivante (voir « Valider ou refuser une action »).
 - **Dans Docs ou dans Fichiers**, si vous le demandez (« Crée cette synthèse dans Docs », « Dépose-la
   dans Fichiers ») : le collègue IA s'arrête sur une carte qui montre le titre et le contenu, et rien
   n'est créé avant **Autoriser une fois**. Au premier niveau, vous seul l'ouvrez jusqu'à ce que vous
@@ -857,9 +860,10 @@ déjà connecté une fois à Fichiers lui-même. Le collègue IA ne voit ensuite
 dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté est bien le vôtre.
 
 - **Lire** : il cherche vos fichiers et vos dossiers par leur nom, liste vos fichiers et le contenu
-  d'un dossier, et lit un fichier texte (texte, Markdown, CSV, JSON) ou un PDF, avec les mêmes limites
-  qu'un PDF joint, sans vous déranger ; d'un long PDF, il lit environ les 19 000 premiers caractères
-  et sait où il s'est arrêté (#576). Un document bureautique ou une image est décrit, pas lu : il
+  d'un dossier, et lit un fichier texte (texte, Markdown, CSV, JSON) jusqu'à environ 20 000
+  caractères (120 000 quand il est joint), ou un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
+  caractères (voir « Faire la synthèse d'un document »), sans vous déranger ; il sait où il s'est
+  arrêté. Un document bureautique ou une image est décrit, pas lu : il
   vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
   et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
   cherche par un index réservé au navigateur par exemple, le collègue IA ne cherche que dans les noms
@@ -907,9 +911,9 @@ fichiers, avec vos droits.
   sans les barres obliques qu'il lit devant certains signes, et perd les mêmes qu'un brouillon
   (#381) : la carte montre l'invitation telle qu'elle partira.
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
-  Il lit les fichiers texte (texte, CSV, Markdown, JSON) et les PDF, avec les mêmes limites qu'un PDF
-  joint (voir « Joindre un PDF ») ; d'un long PDF, il lit environ les 19 000 premiers caractères et
-  sait où il s'est arrêté. Pas encore Word, Excel ou PowerPoint.
+  Il lit un fichier texte (texte, CSV, Markdown, JSON) jusqu'à environ 20 000 caractères (120 000
+  quand il est joint), ou un PDF jusqu'à 8 Mo, 300 pages et environ 19 000 caractères (voir « Faire
+  la synthèse d'un document ») ; il sait où il s'est arrêté. Pas encore Word, Excel ou PowerPoint.
 
 Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
 avec Claire. »
