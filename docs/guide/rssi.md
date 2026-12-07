@@ -1557,11 +1557,18 @@ qui lui est propre :
     du format) comme dans OpenDocument (un format de nombre qui n'affiche rien, quel que soit le
     signe de la valeur), qu'une cellule OpenDocument le tienne de son style, de son style parent, ou
     du style par défaut de sa ligne ou de sa colonne.
+  - **La marque suit la référence**, avant la valeur (`Secret!B1 (feuille masquée) = …`) : une
+    ligne coupée par la place la garde (#647). Le commentaire d'une cellule d'une feuille masquée
+    porte la même marque dans la liste des commentaires.
   - **Ce qui est lu sans marque.** Le lecteur ne marque que ce que le format dit masqué. Une cellule
     écrite en blanc sur blanc, un format Excel qui n'affiche qu'un texte vide (`"";"";""`), une
     cellule placée très loin des autres (`XFD1048576`), ou le contenu d'une cellule couverte par une
-    fusion, sont lus sans « (masquée) ». C'est la limite d'un document (texte blanc ou minuscule) :
-    ce qui protège, c'est l'enveloppe, pas le tri.
+    fusion, sont lus sans « (masquée) ». De même pour le format `;;;` appliqué sous condition : une
+    mise en forme conditionnelle d'Excel, ou le `style:map` d'un style de cellule OpenDocument vers
+    un autre style. Le lecteur n'évalue aucune condition, et une mise en forme conditionnelle est
+    écrite après les cellules de la feuille, qu'il faudrait lire deux fois ; elle n'est donc pas
+    suivie (#647). C'est la limite d'un document (texte blanc ou minuscule) : ce qui protège, c'est
+    l'enveloppe, pas le tri.
   - Le texte masqué par un style dans une cellule OpenDocument, lui, n'est pas lu, comme dans un
     document.
 - **La note de coupe ne contient aucun nom de feuille.** Elle est hors de l'enveloppe ; un nom de

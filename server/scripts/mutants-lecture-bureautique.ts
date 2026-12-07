@@ -443,6 +443,49 @@ const MUTANTS: Mutant[] = [
     to: "",
     suites: [SHEETS_SUITE],
   },
+  {
+    name: "le commentaire Excel d'une cellule d'une feuille masquée perd la marque de sa feuille",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "            mark: cellMark(sheetHidden, false),",
+    to: "            mark: null,",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "le commentaire OpenDocument d'une cellule d'une feuille masquée perd la marque de sa feuille",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "          mark: cellMark(this.sheetHidden, false),",
+    to: "          mark: null,",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "la marque d'une cellule est en fin de ligne : une ligne coupée par la place la perd",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "  const parts = [`${markedReference(reference, mark)} = ${value}`];\n  if (formula !== null) parts.push(`(formule : ${formula})`);",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: "  const parts = [`${reference} = ${value}`];\n  if (formula !== null) parts.push(`(formule : ${formula})`);\n  if (mark !== null) parts.push(mark);",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une formule partagée recopiée ne dit pas que ses références relatives se décalent",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: " et recopiée ici : ses références relatives se décalent de ${origin.at} à ${at}`;",
+    to: " et recopiée ici`;",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "toutes les valeurs lues, la note dit que seuls les commentaires manquent, même quand ce sont les fusions",
+    group: "tableur",
+    file: OFFICE_TEXT,
+    from: "Toutes les valeurs ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.]`;",
+    to: "Toutes les valeurs ont été lues, mais la fin de leurs commentaires manque.]`;",
+    suites: [SHEETS_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: new Set([ROUTES_SUITE]) });

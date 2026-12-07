@@ -2045,22 +2045,30 @@ function cellMark(sheetHidden: boolean, hidden: boolean): CellMark {
   return sheetHidden ? "(feuille masquée)" : hidden ? "(masquée)" : null;
 }
 
-/** Une ligne de valeur : la cellule, la valeur, la formule, et ce qui la cache à l'écran. */
+/** Une référence de cellule suivie de sa marque, s'il y en a une. */
+function markedReference(reference: string, mark: CellMark): string {
+  return mark === null ? reference : `${reference} ${mark}`;
+}
+
+/**
+ * Une ligne de valeur : la cellule et ce qui la cache à l'écran, puis la valeur et la formule. La
+ * marque suit la référence, avant la valeur : une ligne coupée par la place la garde (#647).
+ */
 function cellLine(
   reference: string,
   value: string,
   formula: string | null,
   mark: CellMark,
 ): string {
-  const parts = [`${reference} = ${value}`];
+  const parts = [`${markedReference(reference, mark)} = ${value}`];
   if (formula !== null) parts.push(`(formule : ${formula})`);
-  if (mark !== null) parts.push(mark);
   return parts.join(" ");
 }
 
-/** Un commentaire d'une cellule, pour la liste qui suit les valeurs. */
+/** Un commentaire d'une cellule, pour la liste qui suit les valeurs, avec la marque de sa feuille. */
 type CellComment = {
   reference: string;
+  mark: CellMark;
   author: string;
   date: string;
   text: string;
@@ -2144,7 +2152,7 @@ class SheetOutput {
       position++;
       const by = byline(comment.author, dayOf(comment.date));
       this.writer.add({
-        text: `[commentaire ${position}] ${comment.reference}${by} : ${oneLineValue(comment.text)}`,
+        text: `[commentaire ${position}] ${markedReference(comment.reference, comment.mark)}${by} : ${oneLineValue(comment.text)}`,
         list: true,
       });
     }
@@ -2281,6 +2289,7 @@ function readXlsxComments(
   bytes: Uint8Array | null,
   sheet: string,
   output: SheetOutput,
+  sheetHidden: boolean,
 ): void {
   if (!bytes) return;
   const authors: string[] = [];
@@ -2309,6 +2318,7 @@ function readXlsxComments(
         if (cell) {
           output.comments.push({
             reference: `${sheet}!${columnName(cell.column)}${cell.row}`,
+            mark: cellMark(sheetHidden, false),
             author: sheetName(authors[comment.authorId] ?? ""),
             date: "",
             text: comment.text.join(""),
@@ -2480,7 +2490,7 @@ class XlsxSheetReader implements XmlHandler {
       }
       const origin = this.shared.get(si);
       if (origin)
-        return `=${oneLineValue(origin.formula, 1_000)}, écrite en ${origin.at} et recopiée ici`;
+        return `=${oneLineValue(origin.formula, 1_000)}, écrite en ${origin.at} et recopiée ici : ses références relatives se décalent de ${origin.at} à ${at}`;
       return "recopiée d'une autre cellule";
     }
     return written ? `=${oneLineValue(written, 1_000)}` : null;
@@ -2637,7 +2647,7 @@ function readXlsx(
       zip,
       entryName(zip, sheet.target) ?? sheet.target,
     ).find((relation) => relation.type === "comments");
-    readXlsxComments(partOf(comments?.target), reference, output);
+    readXlsxComments(partOf(comments?.target), reference, output, sheet.hidden);
     output.merges(reader.merges, reader.mergeCount);
   }
   output.writeComments();
@@ -3167,6 +3177,7 @@ class OdsReader implements XmlHandler {
       for (const comment of this.pendingComments) {
         this.output.comments.push({
           reference: `${this.sheetRef}!${columnName(column)}${row}`,
+          mark: cellMark(this.sheetHidden, false),
           ...comment,
         });
       }
