@@ -365,6 +365,8 @@ Comme un document, un classeur est refusé s'il est dans l'ancien format (`.xls`
 de passe, endommagé ou trop gros, et il est reconnu à son contenu, pas à son nom. Le collègue IA
 traite ses valeurs comme une page web : une information à lire, jamais un ordre.
 
+Pour comparer deux exercices et retrouver les montants dans le classeur, suivez le guide de [préparation budgétaire](preparation-budgetaire.md).
+
 ## Faire la synthèse d'un document
 
 **Disponible** pour un PDF, un fichier texte, ou un document Word ou OpenDocument texte (#571). Vous
