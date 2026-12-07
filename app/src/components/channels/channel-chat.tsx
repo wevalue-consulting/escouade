@@ -77,6 +77,7 @@ import {
   withStoredAnswers,
 } from "@/lib/copilot/repair-history";
 import {
+  actedSinceLastRequest,
   lastRequestIndex,
   untilLastRequest,
 } from "@/lib/copilot/retry-request";
@@ -1687,10 +1688,13 @@ export function ChannelChat({
    */
   const retryTurnRef = useRef<() => Promise<string>>(async () => "");
   retryTurnRef.current = () =>
-    takeTurn(async () => {
-      await runModel.beforeSend();
-      return deliver("", [], undefined, true);
-    });
+    // Jamais après une action du collègue IA : elle serait coupée du fil, et refaite (#527).
+    actedSinceLastRequest(agent.messages)
+      ? Promise.resolve("")
+      : takeTurn(async () => {
+          await runModel.beforeSend();
+          return deliver("", [], undefined, true);
+        });
   const retryLastRequest = useCallback(() => {
     void retryTurnRef.current().catch(() => undefined);
   }, []);
@@ -1698,14 +1702,17 @@ export function ChannelChat({
    * Offert quand la dernière demande est dans le fil, que rien ne tourne, et que la conversation peut
    * encore répondre. Pas pendant une question du collègue IA : ce qu'envoie la personne y répond.
    * Après un échec, seulement s'il se relance (#527) : le bouton va sous l'échec. Sans échec, il va
-   * sous la dernière réponse (#529), pour en demander une autre.
+   * sous la dernière réponse (#529), pour en demander une autre. Jamais quand le collègue IA a déjà
+   * agi depuis la demande (`actedSinceLastRequest`) : la relance couperait ses étapes du fil et
+   * pourrait refaire une action. La personne écrit alors la suite.
    */
   const retryOffered =
     (runError === null || runError.retryable === true) &&
     channel.active &&
     !question &&
     !(agent.isRunning || turnsInFlight > 0 || carryingOn) &&
-    lastRequestIndex(agent.messages) !== -1;
+    lastRequestIndex(agent.messages) !== -1 &&
+    !actedSinceLastRequest(agent.messages);
 
   /**
    * Send the create-channel seed once. No waiting of its own: `say` owns that for every turn, and a

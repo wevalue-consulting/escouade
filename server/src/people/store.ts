@@ -72,7 +72,14 @@ export type PeopleStore = {
   list: (query?: PeopleQuery) => Promise<PeoplePage>;
   setRole: (userId: string, role: OpenBotRole) => Promise<void>;
   revoke: (userId: string, revokedBy: string) => Promise<void>;
-  retireOwned: (userId: string, revokedBy: string) => Promise<void>;
+  /**
+   * Escouade (#522) : `notRecorded`, les inscriptions du retrait que le registre n'a pas pu faire.
+   * Le retrait est allé au bout ; l'administrateur doit le savoir.
+   */
+  retireOwned: (
+    userId: string,
+    revokedBy: string,
+  ) => Promise<{ notRecorded?: number }>;
   restore: (userId: string) => Promise<void>;
   find: (userId: string) => Promise<Person | undefined>;
   isRevoked: (email: string) => Promise<boolean>;
@@ -163,7 +170,7 @@ function normalize(email: string): string {
 export type OwnedCredentialRetirer = (
   userId: string,
   by: string,
-) => Promise<{ retired: number }>;
+) => Promise<{ retired: number; notRecorded?: number }>;
 
 export function createPeopleStore(
   database: Database,
@@ -326,7 +333,11 @@ export function createPeopleStore(
      * again.
      */
     async retireOwned(userId, revokedBy) {
-      await retireOwnedCredentials?.(userId, revokedBy);
+      const retirement = await retireOwnedCredentials?.(userId, revokedBy);
+      // Escouade (#522) : le registre qui a échoué pendant le retrait, dit à l'appelant.
+      return retirement?.notRecorded
+        ? { notRecorded: retirement.notRecorded }
+        : {};
     },
 
     async restore(userId) {

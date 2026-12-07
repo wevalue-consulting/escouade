@@ -17,10 +17,12 @@ import {
   channelKeys,
 } from "@/lib/channels/queries";
 import {
+  actedSinceLastRequest,
   lastRequestIndex,
   untilLastRequest,
 } from "@/lib/copilot/retry-request";
 import { queryClient } from "@/query-client";
+import { settleReactWork } from "./settle-react-work";
 
 /**
  * Escouade (#527) : une panne du modèle se relance d'un clic, sans retaper la demande.
@@ -47,6 +49,10 @@ const ANSWER = "Here is the note for the committee.";
 
 type RunPlan =
   | { kind: "fails"; message: string }
+  /** The Bot acts (a tool call, then its result), then the provider fails. */
+  | { kind: "acts"; message: string; result: boolean }
+  /** The Bot acts (a tool call, then its result), then answers. */
+  | { kind: "actsThenAnswers"; text: string }
   | { kind: "answers"; text: string }
   | { kind: "half"; text: string; message: string };
 
@@ -77,6 +83,57 @@ function run(input: RunAgentInput): Response {
       started,
       { type: "RUN_ERROR", message: plan.message, code: "agent_error" },
     ]);
+  if (plan.kind === "actsThenAnswers") {
+    const toolCallId = `call-${input.runId}`;
+    return sse([
+      started,
+      {
+        type: "TOOL_CALL_START",
+        toolCallId,
+        toolCallName: "add_records",
+        parentMessageId: `acts-${input.runId}`,
+      },
+      { type: "TOOL_CALL_ARGS", toolCallId, delta: '{"table":"Dossiers"}' },
+      { type: "TOOL_CALL_END", toolCallId },
+      {
+        type: "TOOL_CALL_RESULT",
+        messageId: `result-${input.runId}`,
+        toolCallId,
+        content: '{"added":1}',
+        role: "tool",
+      },
+      { type: "TEXT_MESSAGE_START", messageId, role: "assistant" },
+      { type: "TEXT_MESSAGE_CONTENT", messageId, delta: plan.text },
+      { type: "TEXT_MESSAGE_END", messageId },
+      { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
+    ]);
+  }
+  if (plan.kind === "acts") {
+    const toolCallId = `call-${input.runId}`;
+    return sse([
+      started,
+      {
+        type: "TOOL_CALL_START",
+        toolCallId,
+        toolCallName: "add_records",
+        parentMessageId: `acts-${input.runId}`,
+      },
+      { type: "TOOL_CALL_ARGS", toolCallId, delta: '{"table":"Dossiers"}' },
+      { type: "TOOL_CALL_END", toolCallId },
+      ...(plan.result
+        ? [
+            {
+              type: "TOOL_CALL_RESULT",
+              messageId: `result-${input.runId}`,
+              toolCallId,
+              content: '{"added":1}',
+              role: "tool",
+            },
+          ]
+        : []),
+      { type: "RUN_ERROR", message: plan.message, code: "agent_error" },
+    ]);
+  }
   if (plan.kind === "half")
     // The start of an answer, then the provider fails part way.
     return sse([
@@ -289,6 +346,30 @@ test("an answer offers Retry under it, which asks for another answer to the same
   ).toHaveLength(1);
 });
 
+test("an answer given after the Bot acted can be copied, and offers no Retry (#529, #527)", async () => {
+  plans = [{ kind: "actsThenAnswers", text: ANSWER }];
+  const view = open();
+  await send(view, "Add the file to the Grist table");
+  await view.findByText(ANSWER);
+  const actions = await view.findByRole("group", { name: "Answer actions" });
+  expect(within(actions).getByRole("button", { name: "Copy" })).toBeTruthy();
+  // Retrying would cut the step it took from the thread, and could make it write twice.
+  expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+for (const result of [true, false])
+  test(`no Retry once the Bot has acted in the failed turn (${result ? "a call and its result" : "a call whose result never came"})`, async () => {
+    plans = [{ kind: "acts", message: PROVIDER_DOWN, result }];
+    const view = open();
+    await send(view, "Add the file to the Grist table");
+    const stopped = await view.findByTestId("transcript-stopped");
+    expect(stopped.textContent).toBe(PROVIDER_DOWN);
+    // The reason stays, alone: retrying would cut the step from the thread and could write twice.
+    await settleReactWork();
+    expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(runs).toHaveLength(1);
+  });
+
 test("Retry replaces a half-written answer instead of carrying on after it", async () => {
   plans = [
     { kind: "half", text: "Here is the no", message: PROVIDER_DOWN },
@@ -344,6 +425,39 @@ test("Retry is not offered offline, where it would fail at once, and comes back 
   act(() => network(true));
   act(() => view.getByRole("button", { name: "Retry" }).click());
   expect(retried).toEqual(["u1"]);
+});
+
+test("what counts as having acted since the last request: a tool call or its result, after it", () => {
+  const request: Message = { id: "u2", role: "user", content: "Second" };
+  const call: Message = {
+    id: "a2",
+    role: "assistant",
+    toolCalls: [
+      {
+        id: "c1",
+        type: "function",
+        function: { name: "add_records", arguments: "{}" },
+      },
+    ],
+  };
+  const result: Message = {
+    id: "t1",
+    role: "tool",
+    toolCallId: "c1",
+    content: "{}",
+  };
+  const half: Message = { id: "a3", role: "assistant", content: "Half" };
+  const earlier: Message[] = [
+    { id: "u1", role: "user", content: "First" },
+    call,
+    result,
+  ];
+  // Steps of an earlier turn do not count: only what follows the last request.
+  expect(actedSinceLastRequest([...earlier, request])).toBe(false);
+  expect(actedSinceLastRequest([...earlier, request, half])).toBe(false);
+  expect(actedSinceLastRequest([...earlier, request, call])).toBe(true);
+  expect(actedSinceLastRequest([...earlier, request, call, result])).toBe(true);
+  expect(actedSinceLastRequest([])).toBe(false);
 });
 
 test("what Retry runs again: the thread up to the person's last request", () => {

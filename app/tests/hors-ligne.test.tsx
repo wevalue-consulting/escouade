@@ -3,7 +3,13 @@
 
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
 import { ConversationView } from "@/components/channels/conversation-view";
@@ -55,7 +61,7 @@ function network(online: boolean) {
 }
 
 const OFFLINE =
-  "You're offline. Your messages will be sent when you're back online, as long as this page stays open.";
+  "You're offline. Your messages will be sent when you're back online, as long as you stay in this conversation.";
 
 test("the offline notice appears in a polite status region while offline, and goes once back online", async () => {
   const view = render(<OfflineNotice />);
@@ -82,7 +88,7 @@ test("en français, le bandeau dit hors ligne, et le message en attente ce qu'il
     const view = render(<OfflineNotice />);
     act(() => network(false));
     expect(view.getByRole("status").textContent).toBe(
-      "Vous êtes hors ligne. Vos messages partiront au retour du réseau, si cette page reste ouverte.",
+      "Vous êtes hors ligne. Vos messages partiront au retour du réseau, si vous restez dans cette conversation.",
     );
     expect(waitingForNetwork()).toBe("En attente du réseau");
   } finally {
@@ -139,6 +145,44 @@ test("a message sent offline waits for the network instead of looking sent, and 
     expect(view.queryByText("Waiting for the network")).toBeNull(),
   );
   // Once: the queue is empty, and nothing sends it again.
+  await settleReactWork();
+  expect(sent).toHaveLength(1);
+});
+
+test("a message queued during a turn that ends offline waits for the network, then goes once", async () => {
+  const sent: ComposerDraft[] = [];
+  const conversation = (pending: boolean) => (
+    <ConversationView
+      messages={[]}
+      onSubmit={(draft) => {
+        sent.push(draft);
+      }}
+      pending={pending}
+      queueWhileBusy
+    />
+  );
+  // Typed while the Bot has the turn: it waits in the queue, as it always did.
+  const view = render(conversation(true));
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  const box = await view.findByRole("textbox", { name: "Message" });
+  await user.type(box, "Then draft the reply");
+  // While a turn runs the composer's button stops the Bot: the form is sent instead, as Enter does.
+  fireEvent.submit(view.container.querySelector("form") as HTMLFormElement);
+  await view.findByRole("button", {
+    name: "Remove queued message: Then draft the reply",
+  });
+
+  // The network drops, then the turn ends: the queue does not drain into a send that cannot go.
+  act(() => network(false));
+  view.rerender(conversation(false));
+  await settleReactWork();
+  expect(sent).toHaveLength(0);
+  expect(view.getByText("Waiting for the network")).toBeTruthy();
+
+  // Back online: it goes, once.
+  act(() => network(true));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]?.text).toBe("Then draft the reply");
   await settleReactWork();
   expect(sent).toHaveLength(1);
 });
