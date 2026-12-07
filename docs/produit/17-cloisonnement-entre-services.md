@@ -299,7 +299,8 @@ le collègue IA.
   - Une source de mémoire créée à la main sur un compte partagé de l'instance est acceptée
     (`server/src/memory/ingestion.ts:235-244`). Seules les sources créées d'office l'excluent
     (`:395-404`).
-- **L'apprentissage** ne lit que les conversations privées de la personne. Il ne propose qu'à elle
+- **L'apprentissage** ne lit que les conversations privées de la personne
+  (`server/src/apprentissage/store.ts:36-44`). Il ne propose qu'à elle
   (`server/src/db/schema/apprentissage.ts:90-92`). Son partage passe par H.
 
 #### G. Les conversations, les groupes et les pièces jointes
@@ -444,11 +445,11 @@ fait foi est à trancher (question 1).
 | b. Seulement sur une instance à services | Faible | La même chose, sur ces instances seulement ; deux comportements à tester | Oui |
 | c. Seulement si la publication tient dans les services du propriétaire | Moyen | Moins de cas ; la règle dépend de la publication, qui change | Oui |
 
-**Recommandation : (a), partout.** Toutes les entrées du catalogue d'Escouade, sauf Google Drive,
-sont déjà réservées au compte de la personne. G1 n'a alors qu'une phrase : « un collègue IA lit
-avec votre compte, jamais avec celui d'un autre ». Le refus de `calls.ts:228-251` devient la règle
-pour toute application. Google Drive prend `askerAccountOnly`. À trancher, parce que la spec retire
-une fonction de l'amont (question 8).
+**Recommandation : (a), partout.** Les entrées du catalogue d'Escouade qui lisent au compte d'une
+personne sont déjà réservées à ce compte, sauf Google Drive. G1 n'a alors qu'une phrase : « un
+collègue IA lit avec votre compte, jamais avec celui d'un autre ». Le refus de `calls.ts:228-251`
+devient la règle pour toute application. Google Drive prend `askerAccountOnly`. À trancher, parce
+que la spec retire une fonction de l'amont (question 8).
 
 Cette issue ne dépend pas de la notion de service. Elle peut partir tout de suite.
 
@@ -476,7 +477,7 @@ Cette issue ne dépend pas de la notion de service. Elle peut partir tout de sui
 - **Un serveur ajouté par adresse** au jeton du déploiement porte un service.
 - **Grist** suit au point 4.
 - **L'administrateur** n'a pas de passe-droit à cette porte, contrairement à `admits` des
-  applications partagées (`shared-use.ts:109-111`) (question 12).
+  applications partagées (`shared-use.ts:116`) (question 12).
 
 ### 4. Grist : une organisation et une clé par service (issue 4)
 
@@ -632,8 +633,9 @@ Chaque issue apporte son essai, dans un même fichier de tests d'intégration
 | Risque | Mesure |
 |---|---|
 | L'exploitant oublie de déclarer les services : tout le monde est d'un même service sans le savoir. | Le serveur refuse de démarrer sans `OPENBOT_SERVICES` ; `instance` se choisit en l'écrivant (question 3). |
+| Une instance déjà en service refuse de démarrer après la version qui exige `OPENBOT_SERVICES`. | Le journal des versions le dit ; l'exploitant pose `OPENBOT_SERVICES=instance` avant de passer à cette version, comme pour `OPENBOT_SHARED_COMPUTER` ; la phrase du refus dit quoi écrire. |
 | SCIM n'est pas branché chez le client ; `users.groups` reste vide. | L'administrateur saisit les services (option 1b) ; une personne sans service ne lit que ses comptes et les sources communes (question 7). |
-| Un nom de groupe mal tapé vise un groupe vide. | `OPENBOT_SERVICES` et le service d'une source se choisissent dans les groupes connus ; le démarrage refuse un service qui ne correspond à aucun groupe déclaré. |
+| Un nom de groupe mal tapé vise un groupe vide. | Le service d'une source ou d'un groupe se choisit dans la liste de `OPENBOT_SERVICES`, jamais en texte libre ; l'écran Personnes signale un service déclaré dont aucun membre n'est connu. |
 | Retirer le compte du propriétaire casse un usage existant. | Le pilotage relève les collègues IA d'équipe qui s'en servent sur chaque instance avant la version (question 8). |
 | Un collègue IA public du paquet perd Grist pour ceux qui ne sont pas du bon service. | C'est le but ; le refus dit quel service et quoi faire. |
 | Un agent de deux services porte d'un service à l'autre ce qu'il a lu. | C'est un agent habilité dans les deux. La règle vaut entre personnes, pas dans la tête d'une personne (question 5). |
