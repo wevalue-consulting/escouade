@@ -194,7 +194,11 @@ test("la ligne de l'activité reçoit ce que reçoit la carte, à côté de son 
       ...approvalAction({
         ...action(botId),
         account: "dana@travail.exemple",
-        target: { label: "Subventions", note: "x".repeat(5_000) },
+        target: {
+          label: "Subventions",
+          note: "x".repeat(5_000),
+          token: "valeur-de-test",
+        },
       }),
       policy: {
         behaviour: "ask",
@@ -219,23 +223,26 @@ test("la ligne de l'activité reçoit ce que reçoit la carte, à côté de son 
     kind: "approval",
     title: "Create label from dana@travail.exemple on Grist",
     detail: reason,
-    approval: {
-      action: {
-        toolRef: card.action.toolRef,
-        scope: card.action.scope,
-        target: card.action.target,
-        account: "dana@travail.exemple",
-      },
-      policy: {
-        reason,
-        reasonId: "kind_asks_every_time",
-        reasonMore: sites,
-        kind: "sending",
-      },
+  });
+  // La forme exacte du champ : rien de plus que ce qu'il faut pour écrire la ligne, ni les
+  // arguments, ni la reprise, ni qui l'a demandée.
+  expect(row?.approval).toEqual({
+    action: {
+      toolRef: card.action.toolRef,
+      scope: card.action.scope,
+      target: card.action.target,
+      account: "dana@travail.exemple",
+    },
+    policy: {
+      reason,
+      reasonId: "kind_asks_every_time",
+      reasonMore: sites,
+      kind: "sending",
     },
   });
-  // La cible passe par l'aperçu de la carte : rien de plus long que ce qu'elle montre.
-  expect(JSON.stringify(row?.approval?.action.target)).not.toContain(
-    "x".repeat(5_000),
-  );
+  // La cible passe par l'aperçu de la carte : rien de plus long que ce qu'elle montre, et une clé
+  // de secret masquée comme sur la carte.
+  const target = row?.approval?.action.target as Record<string, unknown>;
+  expect(JSON.stringify(target)).not.toContain("x".repeat(5_000));
+  expect(target.token).toBe("[private value]");
 });

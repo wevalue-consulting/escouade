@@ -98,7 +98,7 @@ async function drawn(items: ActivityItem[]) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  await view.findByText("En cours");
+  await view.findByText(/^(En cours|In progress)$/);
   return view;
 }
 
@@ -116,6 +116,26 @@ test("une validation en attente se lit en français, demande et raison", async (
   );
   expect(text).not.toContain("Click the link");
   expect(text).not.toContain(REASON);
+});
+
+/*
+ * En anglais aussi, la ligne s'écrit avec ce que le serveur joint, comme la carte : `title` n'est
+ * plus lu dès que le champ est là. Le titre du serveur est ici volontairement différent, pour que le
+ * test dise quel chemin a écrit la ligne.
+ */
+test("en anglais, la ligne s'écrit aussi avec ce que le serveur joint, mot pour mot", async () => {
+  setLocale("en");
+  try {
+    const view = await drawn([pending({ title: "Ancien titre du serveur" })]);
+    expect(
+      await view.findByText("Click the link “Python” on fr.wikipedia.org"),
+    ).toBeTruthy();
+    const text = view.container.textContent ?? "";
+    expect(text).toContain(REASON);
+    expect(text).not.toContain("Ancien titre du serveur");
+  } finally {
+    setLocale("fr");
+  }
 });
 
 test("d'un serveur plus ancien, sans ce qu'il joint, la ligne garde ce qu'elle disait", async () => {

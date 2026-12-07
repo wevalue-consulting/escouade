@@ -90,8 +90,9 @@ export type ActivityItem = {
   /**
    * Escouade (#470) : pour une validation, de quoi écrire sa ligne dans la langue de l'interface,
    * comme sa carte (#255, spec 11 §1) : l'action telle que la carte la reçoit (`publicApproval`), et
-   * sa raison avec son identifiant. Un champ d'affichage : rien n'y décide de la validation. `title`
-   * et `detail` gardent la phrase anglaise, pour l'interface anglaise et une application plus ancienne.
+   * sa raison avec son identifiant. Un champ d'affichage : rien n'y décide de la validation.
+   * L'interface, en français comme en anglais, écrit la ligne avec ce champ dès qu'il est là ;
+   * `title` et `detail` gardent la phrase anglaise d'avant, pour une application plus ancienne.
    */
   approval?: {
     action: {
