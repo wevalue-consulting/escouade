@@ -40,6 +40,8 @@ function appWith(
     revoke: async (kind: unknown, ref: unknown, agentId: unknown) => {
       calls.revokes?.push({ kind, ref, agentId });
     },
+    // Escouade (#561) : aucune demande d'accès en attente ici, rien à satisfaire après un don.
+    settleAppAccessRequests: async () => [],
     callTool: async (input: unknown) => {
       calls.toolCalls.push(input);
       return { ok: true };
