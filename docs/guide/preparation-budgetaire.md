@@ -21,23 +21,24 @@ Dans l'essai sur deux feuilles fictives de 1 200 lignes de données chacune, la 
 ## Consigne à copier pour la direction des finances
 
 ```text
-Rédige un brouillon de note budgétaire. Compare deux budgets au même
-stade et sur le même périmètre. Précise les exercices, l'unité, les dépenses ou les
-recettes. Présente le fonctionnement, puis l'investissement.
+Rédige un brouillon de note budgétaire. Compare deux budgets de même stade et
+périmètre. Précise les exercices, l'unité, les dépenses ou les recettes.
+Présente le fonctionnement, puis l'investissement.
 
 Pour chaque montant, écart et taux, cite le classeur, l'onglet et la cellule.
-Reprends les écarts du tableur (montant proposé moins montant précédent)
-et ses taux (écart divisé par le montant précédent). Sur une base nulle, cite l'écart
-en euros et écris « taux non calculable ». Cite le total du tableur. S'il manque,
-demande une copie recalculée.
+Reprends du tableur les écarts (proposé − précédent) et les taux
+(écart / précédent). Sur une base nulle, cite l'écart en euros et écris
+« taux non calculable ». Cite le total du tableur. S'il manque, demande une
+copie recalculée.
 
-Si une donnée manque, est illisible ou sans source, écris « à vérifier », y compris
-pour les totaux qui en dépendent. Si deux sources se contredisent, cite-les et
-demande laquelle fait foi. Cite le nom et la page du PDF. Marque toute cause,
-hypothèse ou orientation sans source « à vérifier ». Distingue hypothèses et
-arbitrages dans le rapport d'orientation.
+Si deux sources se contredisent, cite-les et demande laquelle fait foi. Cite le
+nom et la page du PDF. Une action passée ne suffit pas à expliquer une variation
+du nouvel exercice. Écris « à vérifier » pour toute donnée, cause, hypothèse ou
+orientation manquante, illisible ou sans source, et pour les totaux qui en
+dépendent. Demande la pièce qui manque. Distingue hypothèses et arbitrages dans
+le rapport d'orientation.
 
-Garde le brouillon ici pour relecture. Ne publie et ne transmets rien.
+Garde le brouillon ici. Ne publie et ne transmets rien.
 ```
 
 ## Essayer sur deux exercices fictifs
