@@ -51,7 +51,8 @@ const DEFAULT_TEAM: ApprovalTeamSettings = {
   enforceAutoReview: false,
   customRulesEnabled: true,
   hostCommandsCap: "allow",
-  // Every kind open: OpenBot opens things by default, and closing one is the admin's call.
+  // Escouade (#177) : aucune catégorie réglée. Chacune vaut alors « Demander à chaque fois », défaut
+  // lu par `closedKind` et par l'écran, jamais écrit ici : l'administrateur rouvre une catégorie.
   actionKinds: {},
 };
 
@@ -196,7 +197,8 @@ export function createApprovalStore(
           (decision === "allow_always" || decision === "allow_conversation") &&
           !offersStandingRule(request.action)
         )
-          // Escouade : une carte fermée vient d'un réglage de l'administrateur, d'une règle d'équipe qui
+          // Escouade : une carte fermée vient d'une catégorie sensible (fermée par défaut depuis #177,
+          // ou par l'administrateur), d'une règle d'équipe qui
           // demande (#132) ou « Agir si c'est déjà autorisé » (#158), d'une règle personnelle qui bat
           // ces réponses ou de règles personnelles désactivées (#169), d'une action qui demande à
           // chaque fois ou de la lecture web après un contenu tiers. La phrase ne nomme donc pas

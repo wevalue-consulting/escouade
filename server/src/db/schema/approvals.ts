@@ -59,8 +59,9 @@ export const approvalTeamSettings = pgTable(
       .notNull()
       .default("allow"),
     /**
-     * The kinds of action the admin closed: `ask` asks every time with Allow once and Deny only,
-     * `hand_off` leaves it to the person. A kind not named is open (see approvals/policy.ts).
+     * The kinds of action the admin set: `open` lets members answer for a conversation or always,
+     * `ask` asks every time with Allow once and Deny only, `hand_off` leaves it to the person. A kind
+     * not named asks every time (Escouade, #177 : `DEFAULT_ACTION_KIND_POLICY`, approvals/policy.ts).
      */
     actionKinds: jsonb("action_kinds")
       .$type<Partial<Record<ActionKind, ActionKindPolicy>>>()

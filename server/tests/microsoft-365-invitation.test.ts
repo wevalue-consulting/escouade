@@ -297,13 +297,28 @@ describe("la règle ne touche que l'invitation", () => {
       toolRef: "composio-googlecalendar/create_event",
       scope: "composio-googlecalendar",
     });
-    const outcome = await decideAction({
+    // Escouade (#177) : les envois demandent à chaque fois par défaut ; ouverts par
+    // l'administrateur, ils suivent les règles ordinaires.
+    const opened = await decideAction({
+      ...open,
+      actionKinds: { sending: "open" },
+      personal: [rule("allow", { toolRef: "composio-googlecalendar/*" })],
+      candidate: elsewhere,
+    });
+    expect(opened.behaviour).toBe("allow");
+    expect(alwaysAsks(elsewhere)).toBeUndefined();
+    // Par défaut, la phrase générique de la catégorie, pas celle de l'invitation.
+    const byDefault = await decideAction({
       ...open,
       personal: [rule("allow", { toolRef: "composio-googlecalendar/*" })],
       candidate: elsewhere,
     });
-    expect(outcome.behaviour).toBe("allow");
-    expect(alwaysAsks(elsewhere)).toBeUndefined();
+    expect(byDefault).toMatchObject({
+      behaviour: "ask",
+      closed: true,
+      kind: "sending",
+      reason: "Sending something to other people asks you every time.",
+    });
   });
 
   test("une référence sans connecteur ne correspond à rien", () => {

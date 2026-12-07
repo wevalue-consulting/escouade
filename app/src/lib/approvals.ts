@@ -104,7 +104,10 @@ export type ApprovalInboxData = {
     enforceAutoReview: boolean;
     customRulesEnabled: boolean;
     hostCommandsCap: HostCommandPolicy;
-    /** The kinds the admin closed. A kind not named is open. */
+    /**
+     * The kinds the admin set. A kind not named asks every time (Escouade, #177 :
+     * `DEFAULT_ACTION_KIND_POLICY`).
+     */
     actionKinds?: Partial<Record<ActionKind, ActionKindPolicy>>;
   };
   /** The member's command policy after the team cap. */

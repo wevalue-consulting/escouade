@@ -5,8 +5,10 @@ décidé dans cet ordre, dans `server/src/approvals/policy.ts` ; la première r�
 
 1. **Catégories d'actions.** Supprimer, envoyer à d'autres personnes, partager, publier, payer, modifier
    un mot de passe ou des paramètres de compte : ces actions demandent toujours, quel que soit le réglage
-   personnel. Par défaut, l'agent peut les autoriser une fois, pour la conversation ou toujours. Un
-   administrateur peut fermer une catégorie pour tous (voir [Ce qu'un administrateur peut fermer](#ce-quun-administrateur-peut-fermer)).
+   personnel. Par défaut (#177), elles demandent à chaque fois : l'agent ne peut les autoriser
+   qu'une fois. Un administrateur peut rouvrir une catégorie pour tous, ou la laisser à l'agent (voir
+   [Ce qu'un administrateur règle](#ce-quun-administrateur-règle)). Une règle qui confie l'action à
+   l'agent passe avant ce « Demander à chaque fois ».
 2. **Règles.** Celles de l'agent, celles de l'équipe et ce qui a été autorisé pour la
    conversation. La plus stricte l'emporte : une règle d'équipe qui demande prime sur toute
    autorisation personnelle.
@@ -77,10 +79,13 @@ autorisation de conversation porte la mention **AUTORISÉ pour cette conversatio
 « Pour cette conversation » et « Toujours ici » enregistrent une autorisation de l'agent. Quand une
 règle plus stricte la battrait, la carte est **fermée** : « Autoriser une fois » et « Refuser »
 uniquement, et le serveur refuse les deux autres réponses. Cas d'une carte fermée :
+- une action d'une catégorie (supprimer, envoyer, partager, publier, payer, identifiants,
+  paramètres de sécurité) que l'administrateur n'a pas rouverte : c'est le défaut (#177). Les cas
+  qui suivent ne comptent, pour une catégorie, que si l'administrateur l'a rouverte ;
 - une règle d'équipe ou une règle de l'agent qui vise l'action et qui demande ;
 - une règle d'équipe ou une règle de l'agent **Agir si c'est déjà autorisé**, quand l'agent n'a pas
   demandé l'action. Elle n'atteint ni la carte d'une catégorie, ni, pour une règle de l'agent sans
-  compte, l'action d'un compte nommé : ces cartes restent ordinaires ;
+  compte, l'action d'un compte nommé : ces cartes restent ordinaires (dans une catégorie rouverte) ;
 - **Permettre aux membres de définir des règles personnelles** désactivé : les autorisations de
   l'agent ne comptent plus, et toute carte que `decideAction` fait demander est fermée. La carte
   d'un partage d'information privée (`private-share.ts`), ouverte sans `decideAction`, est fermée de
@@ -95,10 +100,12 @@ l'inverse, une carte ouverte avant la règle ou le réglage garde ses quatre cho
 Teams, une carte fermée ne s'autorise que si elle montre toute l'action : une action plus longue que
 la carte (un long courriel, par exemple) se décide alors dans Escouade.
 
-Une autorisation n'ouvre une catégorie que si elle a été donnée sur la carte de cette catégorie.
-« Toujours ici » sur un clic ordinaire ne permet pas d'appuyer sur le bouton Envoyer ou Commander de
-ce site ; une règle saisie dans les paramètres, ou une règle d'équipe, n'ouvre pas non plus une
-catégorie. Une règle qui demande ou qui confie l'action à l'agent s'applique toujours.
+Une autorisation n'atteint une catégorie que si elle a été donnée sur la carte de cette catégorie,
+et seulement tant que l'administrateur la laisse rouverte. « Toujours ici » sur un clic ordinaire ne
+permet pas d'appuyer sur le bouton Envoyer ou Commander de ce site ; une règle saisie dans les
+paramètres, ou une règle d'équipe, n'atteint pas non plus une catégorie. Une règle qui demande ou qui
+confie l'action à l'agent s'applique toujours ; une règle qui confie l'action à l'agent passe même
+avant le « Demander à chaque fois » d'une catégorie, qu'il vienne du défaut ou de l'administrateur.
 
 ## Ce qui demande
 
@@ -120,15 +127,22 @@ Les termes sont reconnus en anglais et en français dans l'interface des sites ;
 s'appuie sur le nom de l'action, jamais sur son contenu. Un document qui dit « supprimer l'ancien
 brouillon » reste une modification ordinaire.
 
-## Ce qu'un administrateur peut fermer
+## Ce qu'un administrateur règle
 
 **Administration → Validations → Actions soumises à validation** règle chaque catégorie pour tous :
 
 | Réglage | Ce que voient les agents |
 |---|---|
-| **Les membres choisissent** (par défaut) | Autoriser une fois, Pour cette conversation, Toujours ici, Refuser. Règles personnelles désactivées, Autoriser une fois et Refuser uniquement (voir [Répondre à une carte](#répondre-à-une-carte)). |
-| **Demander à chaque fois** | Autoriser une fois et Refuser uniquement. Les autorisations antérieures pour cette catégorie cessent de s'appliquer. |
+| **Demander à chaque fois** (par défaut) | Autoriser une fois et Refuser uniquement. Les autorisations antérieures pour cette catégorie cessent de s'appliquer, sans être effacées. |
+| **Les membres choisissent** | La catégorie est rouverte : Autoriser une fois, Pour cette conversation, Toujours ici, Refuser. Les autorisations antérieures reprennent effet. Règles personnelles désactivées, Autoriser une fois et Refuser uniquement (voir [Répondre à une carte](#répondre-à-une-carte)). |
 | **Les membres le font eux-mêmes** | La carte indique que l'action revient à l'agent, avec **Je l'ai fait moi-même** et **Ne pas le faire**. Le collègue IA ne le fait jamais. |
+
+Le défaut est lu, jamais écrit (#177, spec 08) : une catégorie que l'administrateur a réglée garde
+son réglage. L'amont ouvrait les catégories par défaut, pour éviter la fatigue des validations dans
+Slack ; Escouade les ferme, comme le demandent le guide du RSSI et le guide d'usage de l'IA générative
+de la DINUM. Une règle « Vous laisser la main », d'équipe ou de l'agent, qui vise l'action garde
+son effet sous « Demander à chaque fois », par défaut comme choisi par l'administrateur : elle est
+plus stricte.
 
 Une règle d'équipe qui demande ou confie l'action à l'agent l'emporte aussi sur toute autorisation
 personnelle. Une règle d'équipe qui demande ouvre donc une carte fermée : Autoriser une fois et
@@ -136,11 +150,12 @@ Refuser uniquement, y compris quand c'est la relecture automatique qui demande. 
 **Agir si c'est déjà autorisé** fait de même quand l'agent n'a pas demandé l'action dans la
 conversation : elle aussi l'emporte sur toute autorisation de l'agent. Elle n'ouvre aucune catégorie
 d'actions : sur leur carte, elle ne décide de rien et ne ferme rien, et l'autorisation de l'agent y
-prend effet, sauf dans une catégorie fermée. Désactiver **Permettre aux membres de définir des règles
-personnelles** désactive aussi les autorisations de conversation. Chaque changement est consigné.
+prend effet, dans une catégorie rouverte seulement. Désactiver **Permettre aux membres de définir des
+règles personnelles** désactive aussi les autorisations de conversation. Chaque changement est
+consigné.
 
-Configuration recommandée pour une administration : **Demander à chaque fois** pour l'envoi, le partage
-et la publication ; **Les membres le font eux-mêmes** pour le paiement et les paramètres de compte.
+Le défaut convient à une administration. Un administrateur peut aller plus loin et régler **Les
+membres le font eux-mêmes** pour le paiement et les paramètres de compte.
 
 L'agent n'est sollicité qu'une fois : un collègue IA exécuté par Escouade sait qu'Escouade demande
 avant ces actions, et n'affiche donc pas sa propre carte (`askingGuidance()` dans `shared/bot-prompt.ts`).

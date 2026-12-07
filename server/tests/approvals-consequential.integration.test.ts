@@ -21,7 +21,10 @@ import { createAuditStore } from "../src/audit";
 import { createCredentialStore } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import { agents, mcpServers, mcpTools, pluginGrants } from "../src/db/schema";
-import { approvalRequests } from "../src/db/schema/approvals";
+import {
+  approvalRequests,
+  approvalTeamSettings,
+} from "../src/db/schema/approvals";
 import { users } from "../src/db/schema/core";
 import { workItems } from "../src/db/schema/work";
 import { type Edition, setEdition } from "../src/edition";
@@ -355,14 +358,19 @@ describe.each(EDITIONS)("the %s edition", (edition) => {
   let owner = "";
   beforeAll(async () => {
     owner = await person();
+    // Aucun réglage de l'équipe : le défaut s'applique (la ligne est partagée par toute la base).
+    await database
+      .delete(approvalTeamSettings)
+      .where(eq(approvalTeamSettings.id, "team"));
   });
 
   /*
-   * OPEN BY DEFAULT, reversing #998: each kind asks, and the card offers Allow once, Allow for this
-   * conversation and Always allow here. An admin can close a kind (approvals-open-by-default).
+   * Escouade (#177) : CLOSED BY DEFAULT. Each kind asks every time, and the card offers Allow once
+   * and Deny only. An admin can open a kind (approvals-open-by-default). This reverses upstream's
+   * reversal of its #998.
    */
   for (const [category, { kind, cases }] of Object.entries(CONSEQUENTIAL)) {
-    test(`${category} asks, whether by an app or a click, and offers every answer`, async () => {
+    test(`${category} asks every time, whether by an app or a click, with Allow once and Deny only`, async () => {
       setEdition(edition);
       expect(await store.enabled(owner)).toBe(false);
       for (const action of cases) {
@@ -372,9 +380,9 @@ describe.each(EDITIONS)("the %s edition", (edition) => {
           target: action.target,
           policy: request?.action.policy,
         }).toMatchObject({
-          policy: { behaviour: "ask", source: "safety", kind },
+          policy: { behaviour: "ask", source: "safety", kind, closed: true },
         });
-        expect(offersStandingRule(request?.action ?? {})).toBeTrue();
+        expect(offersStandingRule(request?.action ?? {})).toBeFalse();
       }
     });
   }
@@ -388,7 +396,7 @@ describe.each(EDITIONS)("the %s edition", (edition) => {
     expect(allowed?.action.policy).toMatchObject({
       behaviour: "ask",
       source: "safety",
-      reason: "Deleting something asks you first.",
+      reason: "Deleting something asks you every time.",
     });
     expect(
       (await service.decide(owner, allowed?.id ?? "", "allow_once")).status,
@@ -917,14 +925,15 @@ describe("a tool its app marks destructive, called through the app", () => {
     const [request] = (await store.list(owner)).filter(
       (row) => row.action.toolCallId === reset.toolCallId,
     );
+    // Escouade (#177) : comme toute suppression, elle demande à chaque fois par défaut.
     expect(request?.action.policy).toEqual({
       behaviour: "ask",
       source: "safety",
       kind: "deleting",
-      reason:
-        "The app marks this as deleting or overwriting something, so it asks you first.",
+      closed: true,
+      reason: "Deleting something asks you every time.",
     });
-    expect(offersStandingRule(request?.action ?? {})).toBeTrue();
+    expect(offersStandingRule(request?.action ?? {})).toBeFalse();
     expect(vendorCalls).toEqual([]);
 
     expect((await call("rename_workspace")).asked).toBeFalse();

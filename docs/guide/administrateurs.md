@@ -818,16 +818,35 @@ compte de test ProConnect.
 
 ## Décider ce qui demande une validation
 
-**Disponible.** Dans **Administration → Validations → Actions soumises à validation**, chaque type
-d'action sensible (envoyer, supprimer, partager, publier, payer, paramètres de sécurité et d'accès,
-mots de passe et identifiants) peut être :
+**Disponible.** Dans **Administration → Validations → Actions soumises à validation**, chaque
+catégorie d'action sensible (envoyer, supprimer, partager, publier, payer, paramètres de sécurité et
+d'accès, mots de passe et identifiants) peut être :
 
-- **Les membres choisissent** : chaque agent choisit (par défaut) ;
-- **Demander à chaque fois** : validation à chaque fois, sans autorisation durable ;
+- **Demander à chaque fois (par défaut)** : validation à chaque fois, sans autorisation durable. La
+  carte n'offre que **Autoriser une fois** et **Refuser** ; le serveur refuse « Pour cette
+  conversation » et « Toujours ici » ;
+- **Les membres choisissent** : la catégorie est rouverte ; chaque agent peut aussi autoriser
+  l'action pour une conversation, ou toujours ;
 - **Les membres le font eux-mêmes** : le collègue IA ne le fait jamais, l'agent le fait lui-même.
 
-Pour un déploiement dans l'administration, nous recommandons **Demander à chaque fois** pour l'envoi et le
-partage.
+Sans réglage, chaque catégorie vaut **Demander à chaque fois**. Ce défaut est lu, jamais écrit : une
+catégorie que vous avez réglée garde votre réglage, et vous la rouvrez par **Les membres
+choisissent**. Chaque changement est inscrit au registre (`approval.settings_changed`). Changer
+un mot de passe sur un site reste toujours confié à l'agent, quel que soit le réglage.
+
+**Les autorisations déjà données.** Un « Toujours ici » ou un « Pour cette conversation » donné pour
+une catégorie quand elle était ouverte cesse de s'appliquer tant qu'elle demande à chaque fois. Il
+n'est pas effacé : il reprend effet si vous rouvrez la catégorie. Prévenez les agents qui s'en
+servent avant de passer une catégorie sur **Demander à chaque fois**, ou avant de déployer une
+version d'Escouade qui en fait le défaut.
+
+**Une règle « Vous laisser la main ».** Une règle de l'équipe ou d'un agent qui laisse une
+action à l'agent garde son effet sur une action sensible : la carte ne propose pas de laisser faire
+le collègue IA, l'agent fait l'action lui-même. C'est vrai sous le défaut **et** quand vous avez
+choisi vous-même **Demander à chaque fois** : cette règle est plus stricte que « Demander », et un
+réglage choisi se lit comme le même réglage par défaut. À l'inverse, une règle **Autoriser**, même
+enregistrée depuis la carte de la catégorie, reste sans effet tant que la catégorie demande à chaque
+fois.
 
 Un type réglé sur **Demander à chaque fois** ouvre une carte fermée : **Autoriser une fois** et
 **Refuser** seulement. Depuis Slack ou Teams, une carte fermée n'arrive que si elle montre toute
@@ -874,9 +893,9 @@ Une règle de l'équipe **Agir si c'est déjà autorisé** laisse le collègue I
 demandé cette action dans la conversation, ce que vérifie le modèle du déploiement. Sinon, ou si le
 modèle ne peut pas le vérifier, elle ouvre aussi une **carte fermée**, pour la même raison : elle
 l'emporte sur les autorisations de l'agent. Elle ne change rien aux actions sensibles
-(supprimer, envoyer, partager, publier, payer…) : elle ne les autorise pas et ne ferme
-pas leur carte, où « Pour cette conversation » et « Toujours ici » prennent effet, sauf dans une
-catégorie que vous avez fermée.
+(supprimer, envoyer, partager, publier, payer…) : elle ne les autorise pas. Leur carte est déjà
+fermée par défaut ; dans une catégorie que vous avez rouverte (**Les membres choisissent**), cette
+règle ne la ferme pas, et « Pour cette conversation » et « Toujours ici » y prennent effet.
 
 Désactiver **Permettre aux membres de définir des règles personnelles** ferme aussi les cartes des
 agents : leurs autorisations durables ne comptent plus, donc ces cartes n'offrent que **Autoriser une
@@ -884,7 +903,8 @@ fois** et **Refuser**. Depuis une messagerie, une carte fermée n'arrive que si 
 l'action : une action plus longue se décide alors dans Escouade. Une exception : la carte d'une
 tâche, quand l'action aurait passé sans elle, s'autorise aussi depuis une messagerie. La carte qui
 demande avant de partager avec d'autres une information des conversations privées d'un agent est
-fermée de toute façon, réglage ou non.
+fermée de toute façon, réglage ou non. Les cartes des actions sensibles le sont aussi par défaut ;
+ce réglage ne compte pour elles que dans une catégorie que vous avez rouverte.
 
 ## Écrire des règles d'action
 
@@ -912,6 +932,11 @@ gèrent dans **Administration → Règles d'action**, ou dans `AGENT_COMPUTER_PO
 - Les règles `deny` passent d'abord : une seule vraie suffit à refuser.
 - Sans règle `allow` vraie, rien n'est permis.
 - Une règle mal écrite refuse au lieu d'ouvrir.
+- La politique livrée autorise tout (`allow: ["true"]`), tant que ni `AGENT_COMPUTER_POLICY` ni cet
+  écran ne l'ont remplacée : par défaut, ce sont les validations des actions sensibles, la Vigilance
+  renforcée et la politique réseau qui retiennent un collègue IA. Le moteur refuse ce qu'aucune
+  règle n'autorise ; c'est la politique livrée qui autorise tout, pour que le produit reste
+  utilisable sans réglage.
 - `"mode": "dry-run"` applique les règles sans bloquer et les inscrit au registre : utile pour
   tester une règle sur l'activité réelle avant de l'activer.
 

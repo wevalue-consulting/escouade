@@ -38,6 +38,7 @@ import {
   agents,
   approvalRequests,
   approvalTeamRules,
+  approvalTeamSettings,
   botTasks,
   channelAgents,
   channelMemberships,
@@ -674,6 +675,10 @@ describe("where a task stands", () => {
 
   test("a task asks before every change though Ask before making changes is off, its reads of the person's own app run freely, and in the person's own conversation the send asks as every send does", async () => {
     const { owner, botId, own, item } = await seed();
+    // Escouade (#177) : aucun réglage de l'équipe, l'envoi demande à chaque fois par défaut.
+    await database
+      .delete(approvalTeamSettings)
+      .where(eq(approvalTeamSettings.id, "team"));
     // The deployment's default: off, and the person never turned it on.
     expect(await approvalStore.enabled(owner.id)).toBe(false);
     const toSam = {
@@ -706,11 +711,13 @@ describe("where a task stands", () => {
           eq(approvalRequests.status, "pending"),
         ),
       );
+    // Escouade (#171, #177) : la carte de la tâche garde la fermeture de l'envoi, fermé par défaut.
     expect(waiting.map((request) => request.action.policy)).toEqual([
       {
         behaviour: "ask",
         source: "task",
         reason: "Tasks started from a check-in ask before every change.",
+        closed: true,
       },
     ]);
     expect(waiting[0]?.action).toMatchObject({
@@ -725,7 +732,16 @@ describe("where a task stands", () => {
     await expect(
       approvalService.decide(owner.id, waiting[0]?.id ?? "", "allow_always"),
     ).rejects.toThrow(
-      "Tasks started from a check-in ask before every change. Allow this once, or deny it.",
+      "This action is set to ask every time. Allow it once, or deny it.",
+    );
+    await expect(
+      approvalService.decide(
+        owner.id,
+        waiting[0]?.id ?? "",
+        "allow_conversation",
+      ),
+    ).rejects.toThrow(
+      "This action is set to ask every time. Allow it once, or deny it.",
     );
     expect(await approvalStore.rules(owner.id)).toEqual([]);
     expect(
@@ -761,6 +777,11 @@ describe("where a task stands", () => {
 
   test("with Ask before making changes on, a task's send still waits as the task's: no Always allow, and switching it off or saving an allow rule leaves it waiting", async () => {
     const { owner, item } = await seed();
+    // Escouade (#177) : l'envoi rouvert par l'administrateur, pour voir la carte de la tâche seule
+    // (fermé par défaut, voir le test précédent).
+    await approvalService.setTeamSettings(owner.id, {
+      actionKinds: { sending: "open" },
+    });
     // The deployment's default for a person who turned it on: their own switch already asks.
     await approvalService.setPreferences(owner.id, { enabled: true });
     const toSam = { to: "sam@example.test", body: "Friday works." };
@@ -811,6 +832,9 @@ describe("where a task stands", () => {
     });
     expect((await approvalStore.get(owner.id, id)).status).toBe("pending");
     expect(sent.length).toBe(sentBefore);
+    await database
+      .delete(approvalTeamSettings)
+      .where(eq(approvalTeamSettings.id, "team"));
   });
 
   test("the browser is told a task's conversation asks before every step, and nobody else's does", async () => {

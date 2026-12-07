@@ -18,8 +18,9 @@ Albert pour les modèles, ProConnect pour la connexion, La Suite numérique pour
 Escouade met à la disposition des agents publics des **collègues IA** qui recherchent, lisent,
 rédigent et mettent à jour leurs outils de travail. Chaque collègue IA dispose de son propre poste de
 travail isolé. Chaque action est soumise à une règle avant exécution et consignée dans un registre
-d'audit. Les actions sensibles (envoyer, partager, supprimer, publier, payer) attendent la validation
-de l'agent.
+d'audit. Les actions sensibles (envoyer, partager, supprimer, publier, payer, changer un identifiant
+ou un paramètre de sécurité) attendent la validation de l'agent, à chaque fois tant que
+l'administrateur n'a pas rouvert leur catégorie.
 
 Escouade est un **fork d'[OpenBot](https://github.com/CopilotKit/OpenBot)**, la plateforme open source
 d'agents IA publiée par CopilotKit. Il repart de la version **v1.0.3**, dernière version publiée avec
@@ -66,9 +67,12 @@ Le serveur conserve les conversations dans sa propre base et démarre sans aucun
   et elle reste au registre.
 - **La passerelle, seul point d'entrée.** Elle résout la cible, évalue la règle, écrit la ligne
   d'audit, et seulement ensuite agit. Aucune action n'existe sans son enregistrement.
-- **Des règles CEL, refus par défaut.** Les règles portent sur `tool.name`, `intent`, `bot.id`,
-  `actor.id`, `page.url`, `page.host`, `file.*`, `command`, `mcp.*` et `initiator.*`. Les refus
-  passent en premier, l'absence de règle n'autorise rien, une règle invalide refuse.
+- **Des règles CEL.** Les règles portent sur `tool.name`, `intent`, `bot.id`, `actor.id`,
+  `page.url`, `page.host`, `file.*`, `command`, `mcp.*` et `initiator.*`. Chaque action passe la
+  politique du déploiement avant de s'exécuter : le moteur refuse ce qu'aucune règle n'autorise, et
+  une règle cassée refuse. La politique livrée autorise tout (`allow: ["true"]`) : par défaut, ce
+  sont les validations des actions sensibles, la Vigilance renforcée et la politique réseau qui
+  retiennent un collègue IA.
 - **Voir ce qu'il fait.** L'écran montre ce que regarde le collègue IA ; la liste d'activité montre
   ce qu'il a lancé, lu et enregistré. Un fichier apparaît avec son chemin et sa taille, jamais son
   contenu.

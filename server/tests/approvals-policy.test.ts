@@ -184,7 +184,7 @@ describe("custom rules", () => {
 });
 
 describe("built-in safety requirements", () => {
-  test("credentials, security settings and payments ask, open by default; a credential typed on a website is the person's", async () => {
+  test("credentials, security settings and payments ask every time by default, and as the admin opened them; a credential typed on a website is the person's", async () => {
     // A password typed into a form: only the person has it, so no answer of theirs can stand in.
     const typed = candidate({
       toolRef: "computer_type",
@@ -210,10 +210,26 @@ describe("built-in safety requirements", () => {
     ] as const) {
       const action = candidate({ toolRef: "computer_type", args });
       expect(safetyRequirement(action)).toMatchObject({ id, behaviour: "ask" });
-      // A broad allow typed in Settings, or the team's, was written about something else.
+      // Escouade (#177) : by default it asks every time, whatever the person allowed.
       expect(
         await decideAction({
           ...base,
+          candidate: action,
+          personal: [rule("allow", { toolRef: "*", kind: id })],
+        }),
+      ).toMatchObject({
+        behaviour: "ask",
+        source: "safety",
+        kind: id,
+        closed: true,
+      });
+      const opened = { actionKinds: { [id]: "open" as const } };
+      // Opened by the admin: a broad allow typed in Settings, or the team's, was written about
+      // something else.
+      expect(
+        await decideAction({
+          ...base,
+          ...opened,
           candidate: action,
           team: [team("allow", { toolRef: "*" })],
           personal: [rule("allow", { toolRef: "*" })],
@@ -223,6 +239,7 @@ describe("built-in safety requirements", () => {
       expect(
         await decideAction({
           ...base,
+          ...opened,
           candidate: action,
           personal: [rule("allow", { toolRef: "*", kind: id })],
         }),
@@ -608,7 +625,41 @@ describe("the reviewer's safety classification", () => {
         safety: "payments",
         reason: "This submits a transfer.",
       }),
-    ).toMatchObject({ behaviour: "ask", source: "safety", kind: "payments" });
+    ).toMatchObject({
+      behaviour: "ask",
+      source: "safety",
+      kind: "payments",
+      closed: true,
+    });
+  });
+
+  test("Escouade (#177) : an allow saved from a payments card doesn't let a kind the keywords missed through, by default", async () => {
+    const reviewer = model({
+      verdict: "proceed",
+      preApproved: true,
+      safety: "payments",
+      reason: "This submits a transfer.",
+    });
+    const saved = {
+      ...base,
+      candidate: candidate({
+        toolRef: "mcp/bank/submit_form",
+        args: { form: "f1" },
+      }),
+      autoReview: true,
+      personal: [rule("allow", { toolRef: "*", kind: "payments" })],
+      model: reviewer,
+    };
+    expect(await decideAction(saved)).toMatchObject({
+      behaviour: "ask",
+      source: "safety",
+      kind: "payments",
+      closed: true,
+    });
+    // Opened by the admin, the same allow lets it through.
+    expect(
+      await decideAction({ ...saved, actionKinds: { payments: "open" } }),
+    ).toMatchObject({ behaviour: "allow", kind: "payments" });
   });
 
   test("hands off a kind the keywords missed, where the admin leaves that kind to the person", async () => {

@@ -34,7 +34,11 @@ import type { ComputerProvider } from "../src/computer/provider";
 import { loadConfig } from "../src/config";
 import { createCredentialStore } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
-import { approvalRules, auditEvents } from "../src/db/schema";
+import {
+  approvalRules,
+  approvalTeamSettings,
+  auditEvents,
+} from "../src/db/schema";
 import { PluginRefusedError } from "../src/plugins/plugin-store/model";
 import { createPluginStore } from "../src/plugins/store";
 import { createModelCompleter } from "../src/routing/model";
@@ -363,6 +367,10 @@ describe("asking what would happen", () => {
 
     const parsed = await (await askOf(app, recording.text)).json();
     expect(parsed.action).toEqual(action({}));
+    // Escouade (#177) : sans réglage de l'administrateur, l'envoi demande à chaque fois.
+    await database
+      .delete(approvalTeamSettings)
+      .where(eq(approvalTeamSettings.id, "team"));
     const { body } = await checkOf(app, parsed.action);
     expect(body.result.outcome).toBe("asks");
     expect(verdicts(body.result)).toEqual([
@@ -374,9 +382,26 @@ describe("asking what would happen", () => {
       ["approvals", "allows", "unreached"],
     ]);
     expect(layerOf(body.result, "boundaries").basis).toBe("Everything else");
-    expect(layerOf(body.result, "safety").summary).toBe(
-      "Built in: sending something to other people asks the person first. They can allow it once, for the conversation, or always.",
-    );
+    expect(layerOf(body.result, "safety")).toMatchObject({
+      summary:
+        "By default, sending something to other people asks every time, with Allow once and Deny only. The team can open it.",
+      basis: "Actions that ask first",
+    });
+    // Rouvert par l'administrateur (« Les membres choisissent ») : les trois réponses.
+    await approvals.policy?.setTeamSettings(ADMIN.id, {
+      actionKinds: { sending: "open" },
+    });
+    try {
+      const opened = (await checkOf(app, parsed.action)).body;
+      expect(opened.result.outcome).toBe("asks");
+      expect(layerOf(opened.result, "safety").summary).toBe(
+        "Built in: sending something to other people asks the person first. They can allow it once, for the conversation, or always.",
+      );
+    } finally {
+      await database
+        .delete(approvalTeamSettings)
+        .where(eq(approvalTeamSettings.id, "team"));
+    }
   });
 
   test("Escouade (#169) : règles personnelles désactivées, le même courriel ne peut plus être autorisé qu'une fois", async () => {
@@ -535,9 +560,10 @@ describe("asking what would happen", () => {
 
 describe("checking an action the admin set", () => {
   /*
-   * A kind of action is open by default, so what decides it is the gate's own answer: an admin who
-   * closed the kind, or an allow the person saved from its card. Read from the kind alone, both once
-   * showed "Built in: ... always asks" deciding, which was wrong both times.
+   * A kind of action asks every time by default (Escouade, #177), and what decides it is the gate's
+   * own answer: an admin who set the kind, an allow the person saved from its card once the admin
+   * opened it, or a rule that leaves it to the person. Read from the kind alone, these once showed
+   * "Built in: ... always asks" deciding, which was wrong each time.
    */
   test("a kind the team leaves to the person is handed off by that setting", async () => {
     const { app } = appFor({});
@@ -555,14 +581,17 @@ describe("checking an action the admin set", () => {
         basis: "Actions that ask first",
       });
     } finally {
-      await approvals.policy?.setTeamSettings(ADMIN.id, {
-        actionKinds: { sending: "open" },
-      });
+      await database
+        .delete(approvalTeamSettings)
+        .where(eq(approvalTeamSettings.id, "team"));
     }
   });
 
-  test("an allow the person saved for the kind lets it through, and the approvals layer says whose", async () => {
+  test("an allow the person saved for the kind lets it through once the team opened it, and the approvals layer says whose", async () => {
     const { app } = appFor({});
+    await approvals.policy?.setTeamSettings(ADMIN.id, {
+      actionKinds: { sending: "open" },
+    });
     // As "Always allow here" on a sending card saves it: the rule with the kind it was given for.
     const [rule] = await database
       .insert(approvalRules)
@@ -589,6 +618,48 @@ describe("checking an action the admin set", () => {
         verdict: "allows",
         summary: "A personal rule lets it run without asking.",
       });
+      // Escouade (#177) : sans réglage, la même autorisation reste sans effet.
+      await database
+        .delete(approvalTeamSettings)
+        .where(eq(approvalTeamSettings.id, "team"));
+      const byDefault = (await checkOf(app, action({}))).body;
+      expect(byDefault.result.outcome).toBe("asks");
+      expect(byDefault.result.decidedBy).toBe("safety");
+    } finally {
+      if (rule) await approvals.revoke(SAM.id, rule.id);
+      await database
+        .delete(approvalTeamSettings)
+        .where(eq(approvalTeamSettings.id, "team"));
+    }
+  });
+
+  test("Escouade (#177) : une règle « Vous laisser la main » passe avant le « Demander à chaque fois » par défaut", async () => {
+    const { app } = appFor({});
+    await database
+      .delete(approvalTeamSettings)
+      .where(eq(approvalTeamSettings.id, "team"));
+    const [rule] = await database
+      .insert(approvalRules)
+      .values({
+        id: crypto.randomUUID(),
+        ownerUserId: SAM.id,
+        botId: SALES_BOT.id,
+        toolRef: `${GMAIL}/send_email`,
+        effect: "write",
+        scope: "*",
+        behaviour: "hand_off",
+      })
+      .returning();
+    try {
+      const { body } = await checkOf(app, action({}));
+      expect(body.result.outcome).toBe("hands_off");
+      expect(body.result.decidedBy).toBe("approvals");
+      expect(layerOf(body.result, "safety")).toMatchObject({
+        verdict: "allows",
+        summary:
+          "By default, sending something to other people asks every time, with Allow once and Deny only. The team can open it. Here a rule that leaves it to the person comes first.",
+      });
+      expect(layerOf(body.result, "approvals").verdict).toBe("hands_off");
     } finally {
       if (rule) await approvals.revoke(SAM.id, rule.id);
     }

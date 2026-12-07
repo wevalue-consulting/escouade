@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
@@ -27,11 +34,18 @@ import { setEdition } from "../src/edition";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /**
- * OPEN BY DEFAULT, through the real gate, policy and store: sending, deleting, sharing, posting and
- * paying ask, and the person can answer Allow once, Allow for this conversation, or Always allow here.
- * An admin closes a kind for everybody. This reverses #998, which offered Allow once and Deny only.
+ * Les catégories d'actions sensibles, par la vraie porte, la vraie politique et le vrai store.
  *
- * The ask that started it: approving every message in a back-and-forth on Slack is tiring.
+ * Escouade (#177, spec 08 §3) : FERMÉES PAR DÉFAUT. Sans réglage de l'administrateur, supprimer,
+ * envoyer, partager, publier, payer, changer un identifiant ou un paramètre de sécurité demandent à
+ * chaque fois : la carte n'offre que « Autoriser une fois » et « Refuser », et le serveur refuse
+ * « Pour cette conversation » et « Toujours ici ». Une règle « Vous laisser la main » garde son
+ * effet. L'administrateur rouvre une catégorie (« Les membres choisissent ») : la personne peut alors
+ * répondre Allow once, Allow for this conversation ou Always allow here, comme l'amont l'offrait par
+ * défaut (il revenait sur son #998 pour éviter la fatigue des validations dans Slack).
+ *
+ * Le réglage de l'équipe est une ligne partagée par toute la base de test : chaque test le pose
+ * lui-même (`openKinds`, `defaultKinds`) au lieu de dépendre de l'ordre des fichiers.
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -139,6 +153,57 @@ async function verdicts(owner: string) {
 
 const thread = () => `${prefix}-thread-${randomUUID()}`;
 
+const KINDS = [
+  "deleting",
+  "sending",
+  "sharing",
+  "publishing",
+  "payments",
+  "credentials",
+  "security_settings",
+] as const;
+
+/** L'administrateur rouvre les sept catégories : « Les membres choisissent ». */
+async function openKinds() {
+  await service.setTeamSettings(admin, {
+    actionKinds: Object.fromEntries(KINDS.map((kind) => [kind, "open"])),
+  });
+}
+
+/** Aucun réglage de l'équipe : le défaut lu par `closedKind` s'applique. */
+async function defaultKinds() {
+  await database
+    .delete(approvalTeamSettings)
+    .where(eq(approvalTeamSettings.id, "team"));
+}
+
+/** Une action de chaque catégorie, telle qu'un connecteur la soumet à la porte. */
+const ONE_OF_EACH: Record<
+  (typeof KINDS)[number],
+  Omit<ApprovalCandidate, "actorId">
+> = {
+  deleting: tool("composio-slack", "SLACK_DELETE_A_MESSAGE", {
+    channel: "C0PROJECT",
+    ts: "1.2",
+  }),
+  sending: slackSend("Draft is up."),
+  sharing: tool("composio-googledrive", "GOOGLEDRIVE_SHARE_FILE", {
+    file_id: "f1",
+  }),
+  publishing: tool("composio-linkedin", "LINKEDIN_CREATE_POST", {
+    text: "Hello.",
+  }),
+  payments: tool("composio-stripe", "STRIPE_PAY_INVOICE", { invoice: "in_1" }),
+  credentials: tool("composio-github", "GITHUB_CREATE_API_KEY", {
+    name: "ci",
+  }),
+  security_settings: tool(
+    "composio-github",
+    "GITHUB_UPDATE_SECURITY_SETTINGS",
+    { repo: "escouade" },
+  ),
+};
+
 beforeAll(async () => {
   setEdition("team");
   await database.insert(users).values({ id: admin, email: `${admin}@x.test` });
@@ -182,7 +247,9 @@ afterAll(async () => {
   await database.$client.close();
 });
 
-describe("Allow for this conversation", () => {
+describe("Allow for this conversation, on a kind the admin opened", () => {
+  beforeEach(openKinds);
+
   test("later sends of the same tool in the same conversation run without a card, each on the audit trail", async () => {
     const owner = await person();
     const here = thread();
@@ -315,7 +382,9 @@ describe("Allow for this conversation", () => {
   });
 });
 
-describe("Always allow here, on a send", () => {
+describe("Always allow here, on a send the admin opened", () => {
+  beforeEach(openKinds);
+
   test("is offered, saved for sends of that tool, and honoured in any conversation, with audit rows", async () => {
     const owner = await person();
     const first = await gate(owner, thread(), slackSend("Draft is up."));
@@ -361,7 +430,9 @@ describe("Always allow here, on a send", () => {
   });
 });
 
-describe("an admin closes a kind", () => {
+describe("an admin closes a kind they opened", () => {
+  beforeEach(openKinds);
+
   test("sending set to ask every time asks over the person's answers, and offers Allow once and Deny only", async () => {
     const owner = await person();
     const here = thread();
@@ -429,7 +500,8 @@ describe("an admin closes a kind", () => {
   });
 });
 
-test("payments ask with every answer; a password typed on a website stays the person's", async () => {
+test("payments, opened by the admin, ask with every answer; a password typed on a website stays the person's", async () => {
+  await openKinds();
   const owner = await person();
   const paying = await gate(
     owner,
@@ -467,4 +539,217 @@ test("payments ask with every answer; a password typed on a website stays the pe
       .from(approvalConversationGrants)
       .where(eq(approvalConversationGrants.ownerUserId, owner)),
   ).toEqual([]);
+});
+
+describe("Escouade (#177) : sans réglage, chaque catégorie demande à chaque fois", () => {
+  beforeEach(defaultKinds);
+
+  for (const kind of KINDS)
+    test(`${kind} : carte fermée, et le serveur refuse « Pour cette conversation » et « Toujours ici »`, async () => {
+      const owner = await person();
+      const asked = await gate(owner, thread(), ONE_OF_EACH[kind]);
+      expect(asked?.action.policy).toMatchObject({
+        behaviour: "ask",
+        source: "safety",
+        kind,
+        closed: true,
+      });
+      // Pas « Your admin set this » : personne ne l'a réglé.
+      expect(asked?.action.policy?.reason).not.toContain("admin");
+      expect(offersStandingRule(asked?.action ?? {})).toBeFalse();
+      await expect(
+        service.decide(owner, asked?.id ?? "", "allow_conversation"),
+      ).rejects.toThrow("ask every time");
+      await expect(
+        service.decide(owner, asked?.id ?? "", "allow_always"),
+      ).rejects.toThrow("ask every time");
+      // Rien n'a été enregistré par ces refus.
+      expect(await store.rules(owner)).toEqual([]);
+      expect(
+        await database
+          .select()
+          .from(approvalConversationGrants)
+          .where(eq(approvalConversationGrants.ownerUserId, owner)),
+      ).toEqual([]);
+      expect(
+        (await service.decide(owner, asked?.id ?? "", "allow_once")).status,
+      ).toBe("approved");
+    });
+
+  test("le défaut est lu, jamais écrit : les réglages de l'équipe n'en gardent aucune trace", async () => {
+    expect((await store.policy?.teamSettings())?.actionKinds).toEqual({});
+    // Un réglage d'une autre catégorie n'écrit pas le défaut des autres.
+    await service.setTeamSettings(admin, {
+      actionKinds: { payments: "hand_off" },
+    });
+    expect((await store.policy?.teamSettings())?.actionKinds).toEqual({
+      payments: "hand_off",
+    });
+  });
+
+  test("un « Toujours ici » et un « Pour cette conversation » posés avant cessent de s'appliquer, et reprennent effet quand l'administrateur rouvre la catégorie", async () => {
+    const owner = await person();
+    const here = thread();
+    // Posés quand l'envoi était ouvert, comme le défaut de l'amont l'offrait.
+    await openKinds();
+    const first = await gate(owner, here, slackSend("Draft is up."));
+    await service.decide(owner, first?.id ?? "", "allow_conversation");
+    const other = await gate(owner, thread(), slackSend("Elsewhere."));
+    await service.decide(owner, other?.id ?? "", "allow_always");
+    expect(await gate(owner, here, slackSend("Open."))).toBeUndefined();
+    expect(await gate(owner, thread(), slackSend("Open."))).toBeUndefined();
+
+    // Le nouveau défaut : ni l'un ni l'autre ne laisse plus passer l'envoi.
+    await defaultKinds();
+    for (const where of [here, thread()]) {
+      const asked = await gate(owner, where, slackSend("Closed."));
+      expect(asked?.action.policy).toMatchObject({
+        behaviour: "ask",
+        source: "safety",
+        kind: "sending",
+        closed: true,
+      });
+    }
+    // Ils restent enregistrés, sans effet : rien n'est effacé.
+    expect(await store.rules(owner)).toEqual([
+      expect.objectContaining({ behaviour: "allow", kind: "sending" }),
+    ]);
+    expect((await service.inbox(owner)).conversationGrants).toHaveLength(1);
+
+    // L'administrateur rouvre l'envoi : les deux reprennent effet.
+    await service.setTeamSettings(admin, { actionKinds: { sending: "open" } });
+    expect(await gate(owner, here, slackSend("Open again."))).toBeUndefined();
+    expect(
+      await gate(owner, thread(), slackSend("Open again.")),
+    ).toBeUndefined();
+  });
+
+  test("une règle « Autoriser » qui n'est pas venue de la carte reste sans effet, d'équipe ou personnelle", async () => {
+    const owner = await person();
+    await service.createRule(owner, {
+      botId: "*",
+      toolRef: "composio-slack/*",
+      effect: "*",
+      scope: "*",
+      behaviour: "allow",
+    });
+    const rule = await service.createTeamRule(admin, {
+      botId: "*",
+      toolRef: "composio-slack/SLACK_SEND_MESSAGE",
+      effect: "*",
+      scope: "*",
+      behaviour: "allow",
+    });
+    teamRuleIds.push(rule.id);
+    try {
+      expect(
+        (await gate(owner, thread(), slackSend("Hi.")))?.action.policy,
+      ).toMatchObject({ behaviour: "ask", kind: "sending", closed: true });
+    } finally {
+      await service.revokeTeamRule(admin, rule.id);
+    }
+  });
+
+  test("un administrateur qui a choisi « Les membres choisissent » garde ce choix", async () => {
+    const owner = await person();
+    await service.setTeamSettings(admin, { actionKinds: { sending: "open" } });
+    // Un autre réglage, plus tard, ne le défait pas.
+    await service.setTeamSettings(admin, {
+      actionKinds: { deleting: "ask" },
+    });
+    expect((await store.policy?.teamSettings())?.actionKinds).toMatchObject({
+      sending: "open",
+      deleting: "ask",
+    });
+    const asked = await gate(owner, thread(), slackSend("Hi."));
+    expect(asked?.action.policy).toMatchObject({
+      behaviour: "ask",
+      source: "safety",
+      kind: "sending",
+      reason: "Sending something to other people asks you first.",
+    });
+    expect(offersStandingRule(asked?.action ?? {})).toBeTrue();
+    // Les catégories qu'il n'a pas réglées restent au défaut.
+    const sharing = await gate(owner, thread(), ONE_OF_EACH.sharing);
+    expect(sharing?.action.policy).toMatchObject({
+      kind: "sharing",
+      closed: true,
+    });
+  });
+
+  test("une règle personnelle « Vous laisser la main » garde son effet", async () => {
+    const owner = await person();
+    await service.createRule(owner, {
+      botId: "*",
+      toolRef: "composio-slack/SLACK_SEND_MESSAGE",
+      effect: "*",
+      scope: "*",
+      behaviour: "hand_off",
+    });
+    const handed = await gate(owner, thread(), slackSend("Yours."));
+    expect(handed?.action.policy).toMatchObject({
+      behaviour: "hand_off",
+      source: "personal_rule",
+      kind: "sending",
+    });
+    expect(offersStandingRule(handed?.action ?? {})).toBeFalse();
+  });
+
+  test("une règle d'équipe « Vous laisser la main » garde son effet", async () => {
+    const owner = await person();
+    const rule = await service.createTeamRule(admin, {
+      botId: "*",
+      toolRef: "composio-linkedin/*",
+      effect: "*",
+      scope: "*",
+      behaviour: "hand_off",
+    });
+    teamRuleIds.push(rule.id);
+    try {
+      expect(
+        (await gate(owner, thread(), ONE_OF_EACH.publishing))?.action.policy,
+      ).toMatchObject({
+        behaviour: "hand_off",
+        source: "team_rule",
+        kind: "publishing",
+      });
+    } finally {
+      await service.revokeTeamRule(admin, rule.id);
+    }
+  });
+
+  /*
+   * Tranché par #177 : la même préséance vaut quand l'administrateur a choisi lui-même « Demander à
+   * chaque fois ». La règle « Vous laisser la main » est plus stricte que « Demander », et un
+   * réglage choisi ne doit pas se lire autrement que le même réglage par défaut. C'est le cas de
+   * l'instance WeValue, qui règle ses catégories à l'écran (guide de l'administrateur).
+   */
+  test("la même règle garde son effet quand l'administrateur a choisi lui-même « Demander à chaque fois »", async () => {
+    const owner = await person();
+    await service.setTeamSettings(admin, { actionKinds: { sending: "ask" } });
+    await service.createRule(owner, {
+      botId: "*",
+      toolRef: "composio-slack/SLACK_SEND_MESSAGE",
+      effect: "*",
+      scope: "*",
+      behaviour: "hand_off",
+    });
+    expect(
+      (await gate(owner, thread(), slackSend("Yours.")))?.action.policy,
+    ).toMatchObject({
+      behaviour: "hand_off",
+      source: "personal_rule",
+      kind: "sending",
+    });
+    // Sans la règle, le réglage de l'administrateur demande, et le dit.
+    const somebody = await person();
+    expect(
+      (await gate(somebody, thread(), slackSend("Asked.")))?.action.policy,
+    ).toMatchObject({
+      behaviour: "ask",
+      closed: true,
+      reason:
+        "Sending something to other people asks you every time. Your admin set this.",
+    });
+  });
 });

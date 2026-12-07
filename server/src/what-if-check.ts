@@ -404,9 +404,10 @@ async function approvalLayers(
         )
       : undefined;
   /*
-   * A kind of action that asks (deleting, sending, sharing, posting, paying, account changes) is open
-   * by default: it asks unless an allow saved from that kind's card covers it, and an admin can close
-   * it to ask every time or to leave it to the person. So this layer is read from what the gate did.
+   * A kind of action that asks (deleting, sending, sharing, posting, paying, account changes) asks
+   * every time by default (Escouade, #177), with Allow once and Deny only. An admin can open it, so it
+   * asks unless an allow saved from that kind's card covers it, or leave it to the person. So this
+   * layer is read from what the gate did.
    */
   const kindLayer = (
     outcome: Awaited<ReturnType<typeof decideAction>>,
@@ -422,13 +423,27 @@ async function approvalLayers(
         `The team set ${words} to be left to the person.`,
         { page: "/admin/approvals", basis: "Actions that ask first" },
       );
-    if (closed)
-      return layer(
-        "safety",
-        "asks",
-        `The team set ${words} to ask every time, with Allow once and Deny only.`,
-        { page: "/admin/approvals", basis: "Actions that ask first" },
-      );
+    if (closed) {
+      const asksEveryTime =
+        actionKinds?.[id] === undefined
+          ? `By default, ${words} asks every time, with Allow once and Deny only. The team can open it.`
+          : `The team set ${words} to ask every time, with Allow once and Deny only.`;
+      /*
+       * Escouade (#177) : une règle qui laisse l'action à la personne passe avant ce « Demander » ;
+       * la couche des validations la nomme. Cette couche-ci ne décide alors de rien.
+       */
+      if (outcome.behaviour === "hand_off" && outcome.ruleId)
+        return layer(
+          "safety",
+          "allows",
+          `${asksEveryTime} Here a rule that leaves it to the person comes first.`,
+          { page: "/admin/approvals", basis: "Actions that ask first" },
+        );
+      return layer("safety", "asks", asksEveryTime, {
+        page: "/admin/approvals",
+        basis: "Actions that ask first",
+      });
+    }
     const asksFirst = safety?.reason.startsWith("The app marks")
       ? "the app marks this tool as deleting or overwriting something, so it asks the person first"
       : `${words} asks the person first`;
