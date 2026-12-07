@@ -8,6 +8,8 @@
  * importing the headless turn runner.
  */
 import type { Message, ToolCall } from "@ag-ui/client";
+import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
+import { mayHaveWritten } from "@openbot/shared/unanswered-calls";
 
 /** Whether a message said nothing at all — no text, no parts, nothing to show a person. */
 function isSilent(message: Message): boolean {
@@ -44,6 +46,15 @@ function isSilent(message: Message): boolean {
  * that never completed. The second one loses a fragment of an interrupted exchange; the first one
  * takes the conversation away.
  *
+ * Escouade (#454) : SAUF POUR UN APPEL QUI A PU ÉCRIRE. Après un Stop, ou le délai d'un tour, un
+ * appel déjà parti va à son terme (une écriture d'application, PR 417 ; une commande, un fichier
+ * écrit, un relais), mais sa réponse n'est pas gardée. Retiré, il ne laissait aucune trace au
+ * collègue IA, qui pouvait le refaire. Il est gardé, et répondu par `MAYBE_RUN` : rien n'est
+ * inventé, la réponse dit ce qu'on sait, qu'il a peut-être eu lieu, et demande de vérifier avant de
+ * le refaire. La règle est celle du navigateur (`shared/unanswered-calls.ts`) ; ici, aucune liste ne
+ * dit quels outils d'application ne font que lire, et tout appel d'application a pu écrire. Tout
+ * autre appel sans réponse est retiré, comme avant.
+ *
  * WHAT THIS DOES NOT DO. It does not DELETE anything from the platform. The thread still holds every
  * row and the person still sees the interrupted exchange in their channel. This is a read-side
  * filter on one turn's input and nothing more.
@@ -51,14 +62,19 @@ function isSilent(message: Message): boolean {
  * IDS ARE NEVER CHANGED, which is what keeps `persistedInputMessages`' id-subtraction in
  * `run-turn.ts` correct: a message this pass stripped a tool call from keeps its id and is still
  * subtracted out as historic, and a message it dropped was never a candidate to persist. So
- * sanitizing cannot turn a firing into one that re-persists the transcript.
+ * sanitizing cannot turn a firing into one that re-persists the transcript. Escouade (#454) : la
+ * réponse « peut-être exécuté » ajoutée est nouvelle, et un tour sans navigateur l'écrit donc dans
+ * le fil, une fois, comme le navigateur écrit sa réparation. Son identifiant est tiré de l'appel
+ * (`maybeRunAnswerId`) : le tour suivant la trouve en place et n'en ajoute pas d'autre, et une suite
+ * du serveur qui apporte le vrai résultat la remplace (`resultRank`, rang provisoire).
  *
  * The rules, in order:
  *  1. A tool call is ANSWERED if a later message carries it as `toolCallId` before the next user
  *     message, or if the caller says it is answered elsewhere. Later, not merely present: a result
  *     ahead of its call is not a pairing any provider accepts either. And before the next user
  *     message, because that is where the model API stops looking: see `boundaryAfter` below.
- *  2. An assistant message keeps only its answered calls. If that leaves it with no calls and
+ *  2. An assistant message keeps only its answered calls, and (#454) its unanswered calls that may
+ *     have written, each answered by `MAYBE_RUN` right after it. If that leaves it with no calls and
  *     nothing said, the message is dropped — an empty assistant husk is itself invalid for some
  *     providers, so stripping the call is not enough.
  *  3. A tool result survives only as THE answer to a surviving call: the first one after the call
@@ -79,6 +95,14 @@ function isSilent(message: Message): boolean {
  * call that the resume answers would turn a resumable interrupt into an orphaned result, which is
  * the same error seen from the other side.
  */
+/**
+ * Escouade (#454) : l'identifiant de la réponse « peut-être exécuté » d'un appel, tiré de l'appel :
+ * relu d'un fil qui la garde déjà, l'appel est répondu, et rien n'est ajouté deux fois.
+ */
+export function maybeRunAnswerId(toolCallId: string): string {
+  return `maybe-run:${toolCallId}`;
+}
+
 export function sanitizeSeededHistory(
   history: Message[],
   answeredElsewhere: ReadonlySet<string> = new Set(),
@@ -139,12 +163,41 @@ export function sanitizeSeededHistory(
   }
 
   const surviving = new Set<string>();
-  const kept: (Message | undefined)[] = history.map((message) => {
+  /** Escouade (#454) : les réponses « peut-être exécuté », par place du message qui a fait l'appel. */
+  const maybeRun = new Map<number, Message[]>();
+  const kept: (Message | undefined)[] = history.map((message, index) => {
     const { toolCalls } = message as { toolCalls?: ToolCall[] };
     if (toolCalls === undefined) return message;
 
+    /*
+     * Escouade (#454) : sans réponse, mais peut-être fait. Gardé, et répondu juste après, une fois
+     * par appel, à la première place qui le porte.
+     */
+    const maybeDone = toolCalls.filter(
+      (call) =>
+        !answeredElsewhere.has(call.id) &&
+        !answerAt.has(call.id) &&
+        callAt.get(call.id) === index &&
+        mayHaveWritten(call.function?.name ?? ""),
+    );
+    if (maybeDone.length > 0)
+      maybeRun.set(
+        index,
+        maybeDone.map(
+          (call) =>
+            ({
+              id: maybeRunAnswerId(call.id),
+              role: "tool",
+              toolCallId: call.id,
+              content: MAYBE_RUN,
+            }) as Message,
+        ),
+      );
     const answered = toolCalls.filter(
-      (call) => answeredElsewhere.has(call.id) || answerAt.has(call.id),
+      (call) =>
+        answeredElsewhere.has(call.id) ||
+        answerAt.has(call.id) ||
+        maybeDone.includes(call),
     );
     for (const call of answered) surviving.add(call.id);
 
@@ -170,10 +223,15 @@ export function sanitizeSeededHistory(
     return rest as Message;
   });
 
-  return kept.filter((message, index): message is Message => {
-    if (message === undefined) return false;
+  return kept.flatMap((message, index): Message[] => {
+    if (message === undefined) return [];
     const { toolCallId } = message as { toolCallId?: string };
-    if (toolCallId === undefined) return true;
-    return surviving.has(toolCallId) && answerAt.get(toolCallId) === index;
+    if (
+      toolCallId !== undefined &&
+      !(surviving.has(toolCallId) && answerAt.get(toolCallId) === index)
+    )
+      return [];
+    // Escouade (#454) : juste après le message qui a fait l'appel, avant toute parole suivante.
+    return [message, ...(maybeRun.get(index) ?? [])];
   });
 }

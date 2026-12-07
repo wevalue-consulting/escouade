@@ -3,12 +3,14 @@ import type { Message } from "@ag-ui/client";
 import { AbstractAgent, EventType } from "@ag-ui/client";
 import {
   DECLINED_BY_PERSON,
+  MAYBE_RUN,
   NOT_RUN_WHILE_WAITING,
 } from "@openbot/shared/approval-outcomes";
 import {
   HeadlessToolSuspension,
   OPENBOT_WAITING_METADATA,
 } from "@openbot/toolkit/headless-tools";
+import { maybeRunAnswerId } from "@openbot/toolkit/history-sanitize";
 import { ThreadLockLostError } from "@openbot/toolkit/lease";
 import type { TurnAdmission } from "@openbot/toolkit/ports";
 import {
@@ -618,6 +620,51 @@ describe("persistedInputMessages is the subtraction", () => {
     expect(request?.input.messages).toHaveLength(4);
     expect(request?.persistedInputMessages).toHaveLength(1);
     expect(request?.persistedInputMessages?.[0]?.content).toContain(
+      INSTRUCTION,
+    );
+  });
+
+  /*
+   * Escouade (#454) : un appel d'application que le tour d'avant a laissé sans réponse (arrêté par
+   * le Stop ou par son délai) a pu écrire. Le collègue IA le voit, répondu « peut-être exécuté »,
+   * au lieu de ne plus en voir aucune trace ; la réponse est écrite une fois dans le fil, sous un
+   * identifiant tiré de l'appel, avec le message de ce tour.
+   */
+  test("une écriture laissée sans réponse est vue « peut-être exécutée », et cette réponse est écrite une fois (#454)", async () => {
+    const { run, calls } = harness({
+      history: [
+        ...THREE_ROWS,
+        {
+          id: "m4",
+          role: "assistant",
+          toolCalls: [
+            {
+              id: "call_write",
+              name: "mcp__agenda__create_event",
+              args: "{}",
+            },
+          ],
+        },
+      ],
+    });
+
+    await run();
+
+    const [request] = calls.runs;
+    const seeded = request?.input.messages ?? [];
+    expect(seeded.map((message) => message.id).slice(3, 5)).toEqual([
+      "m4",
+      maybeRunAnswerId("call_write"),
+    ]);
+    expect(seeded[4]).toMatchObject({
+      role: "tool",
+      toolCallId: "call_write",
+      content: MAYBE_RUN,
+    });
+    expect(
+      request?.persistedInputMessages?.map((message) => message.id),
+    ).toEqual([maybeRunAnswerId("call_write"), seeded.at(-1)?.id]);
+    expect(request?.persistedInputMessages?.[1]?.content).toContain(
       INSTRUCTION,
     );
   });
