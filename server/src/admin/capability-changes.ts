@@ -306,6 +306,14 @@ export const CAPABILITY_ACTIVITY: Record<Capability, ActivityMapping | null> = {
     query: { eventType: "password.saved,computer.sign_in_completed" },
     counts: "logins saved or sign-ins handed to a Bot",
   },
+  // Escouade (#225) : les accords donnés, et les connexions faites par accord.
+  savedLoginGrants: {
+    query: { eventType: "password.grant_added,computer.sign_in_completed" },
+    keep: (event) =>
+      event.eventType === "password.grant_added" ||
+      event.payload.method === "granted",
+    counts: "sign-in permissions given to a Bot, or sign-ins made with one",
+  },
   slackTeams: {
     query: { eventType: "delivery.linked" },
     keep: (event) =>

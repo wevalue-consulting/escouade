@@ -147,7 +147,6 @@ server/tests/memory-runtime.test.ts: error TS2344: Type 'BaseEvent' does not sat
 server/tests/memory-store.integration.test.ts: error TS2769: No overload matches this call.
 server/tests/model-providers.test.ts: error TS2345: Argument of type '(input: URL | RequestInfo, init: RequestInit | BunFetchRequestInit | undefined) => Promise<Response>' is not assignable to parameter of type 'typeof fetch'.
 server/tests/model-providers.test.ts: error TS2769: No overload matches this call.
-server/tests/passwords-sign-in.test.ts: error TS2353: Object literal may only specify known properties, and 'code' does not exist in type '{ username?: string | undefined; password: string; save?: boolean | undefined; }'.
 server/tests/people-routes.test.ts: error TS2322: Type 'Response | Promise<Response>' is not assignable to type 'Promise<Response>'.
 server/tests/plan-model.test.ts: error TS2345: Argument of type '(id: string) => Promise<{ name: string; description: string; parameters: ZodObject<{ query: ZodString; }, $strip>; ref: { kind: string; serverId: string; toolName: string; }; execute: (args: unknown) => Promise<...>; }[]>' is not assignable to parameter of type 'LoadToolsForBot'.
 server/tests/plan-model.test.ts: error TS2769: No overload matches this call.

@@ -3,7 +3,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { PageShell } from "@/components/layout/page-shell";
 import { SignInForm } from "@/components/passwords/sign-in-form";
 import { t } from "@/lib/i18n";
-import { signInRequestQueryOptions } from "@/lib/passwords/queries";
+import {
+  reasonInBotWords,
+  signInRequestQueryOptions,
+} from "@/lib/passwords/queries";
 
 /**
  * The private sign-in form, on a page of its own.
@@ -30,7 +33,10 @@ function SignInPage() {
           : t("Se connecter", "Sign in")
       }
       description={
-        request.data?.reason ??
+        // Escouade (#225) : la raison du modèle, comme les mots du collègue IA, pas comme une consigne.
+        (request.data?.reason
+          ? reasonInBotWords(request.data.reason, request.data.botName)
+          : undefined) ??
         t(
           "Votre collègue IA doit se connecter pour continuer. Ce que vous saisissez ici va dans son navigateur, pas dans la conversation.",
           "Your Bot needs to sign in to continue. What you type here goes to its browser, not the conversation.",

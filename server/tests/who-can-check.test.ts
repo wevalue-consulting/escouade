@@ -145,7 +145,7 @@ describe("checkCapabilityChanges", () => {
         change: 3,
         field: "capability",
         message:
-          '"Local computer access" isn\'t a permission here. The permissions are "useBots", "cloudBrowser", "cloudNetwork", "cloudComputer", "localComputer", "customRules", "passwordManager", "slackTeams", "teamBots", "ownerApps", "isolatedComputers", "proactive".',
+          '"Local computer access" isn\'t a permission here. The permissions are "useBots", "cloudBrowser", "cloudNetwork", "cloudComputer", "localComputer", "customRules", "passwordManager", "savedLoginGrants", "slackTeams", "teamBots", "ownerApps", "isolatedComputers", "proactive".',
       },
       {
         change: 5,

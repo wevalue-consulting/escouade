@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import type { Message } from "@ag-ui/client";
+import { hasOutsideContentBesidesPagesOf } from "../approvals/outside-content";
+import {
+  type AuditInitiator,
+  type AuditStore,
+  recordAuditEvent,
+} from "../audit";
 import type { ActionActor, ComputerGateway } from "../computer/gateway";
 import type { SignInCodeResult, SignInFillResult } from "../computer/schema";
 import {
@@ -8,8 +14,19 @@ import {
   encryptSecret,
 } from "../credentials";
 import {
+  GRANT_DAILY_LIMIT,
+  GRANT_DAILY_WINDOW_MS,
+  GRANT_IDLE_LIMIT_MS,
+  GRANT_REASK_WINDOW_MS,
+  type GrantBotCheck,
+  type GrantRefusal,
+  isIdentityProviderOrigin,
+} from "./grants";
+import {
   originOf,
   type PasswordStore,
+  type SavedLoginGrantView,
+  type SavedLoginGrantWithOrigin,
   type SavedLoginView,
   type SignInMethod,
   SignInRefusedError,
@@ -32,6 +49,14 @@ import {
  *    saved login without that request from its owner;
  *  - takeover: the person takes the Bot's browser and signs in by hand;
  *  - cancel.
+ *
+ * Escouade (#225, spec 13 §3) : l'accord. Avec un identifiant enregistré confirmé, ou saisi puis
+ * enregistré, la personne peut cocher « Laisser <collègue IA> se connecter à <site> avec cet
+ * identifiant, sans me redemander ». Une connexion réussie par le formulaire, case cochée, crée
+ * l'accord (ou le reconfirme). Ensuite, sur le seul chemin sans navigateur (`headless-tools.ts`),
+ * `request` remplit lui-même cet identifiant, sans formulaire, si toutes les conditions de la spec
+ * sont réunies (`decideGrant`), et le tour continue. Une seule tentative : un échec rouvre le
+ * formulaire et suspend l'accord. Le modèle reçoit `signInToolResult`, jamais la vue de la demande.
  *
  * A verification code is never asked for up front. When the site, having taken the password, shows a
  * one-time-code field, the request moves to `code_required` and the form asks for the code the site
@@ -79,6 +104,23 @@ export type SignInServiceDependencies = {
   passwordManagerEnabled?: (ownerUserId: string) => Promise<boolean>;
   /** Tell the owner there is a sign-in waiting, on their delivery channels. */
   notify?: (request: SignInRequestRecord) => Promise<void>;
+  /**
+   * Escouade (#225) : l'accord de connexion. Absent (scripts, déploiement sans base), ni case ni
+   * remplissage sans formulaire : le formulaire s'ouvre comme avant.
+   */
+  grants?: {
+    /** La capacité `savedLoginGrants` pour cette personne, lue à chaque usage. */
+    enabled: (ownerUserId: string) => Promise<boolean>;
+    /** Le collègue IA, la personne et le navigateur (`grants.ts`, `createGrantBotCheck`). */
+    checkBot: GrantBotCheck;
+    /** L'origine du fournisseur d'identité de l'instance, en plus de la liste du code (question 9). */
+    identityProviderOrigins?: readonly string[];
+    /**
+     * L'avis de la première utilisation d'un accord, dans la conversation de la tâche et sur les
+     * canaux de la personne (`resume.ts`, `createGrantNotice`). Une fois par accord.
+     */
+    firstUse?: (request: SignInRequestRecord, botName: string) => Promise<void>;
+  };
   /** A request reached a final state. Resumes an unattended turn that was waiting on it. */
   onResolved?: (request: SignInRequestRecord) => Promise<void>;
   /** How long a request stays open. */
@@ -88,6 +130,15 @@ export type SignInServiceDependencies = {
    * fresh map by default; a test passes its own to see that nothing is left behind.
    */
   usernamesAwaitingCode?: Map<string, UsernameAwaitingCode>;
+};
+
+/**
+ * Escouade (#225) : la conversation d'un tour sans navigateur, telle que le modèle l'a sous les yeux
+ * (la continuation du tour), pour juger la condition 8 de l'accord.
+ */
+export type SignInConversation = {
+  messages: readonly Message[];
+  initiator?: AuditInitiator | undefined;
 };
 
 /** A username held in memory between the login a site took and the code it then asked for. */
@@ -146,7 +197,19 @@ const METHOD_WORDS: Record<SignInMethod, string> = {
   typed: "the person entered a login in a private form",
   saved: "the person confirmed one of their saved logins",
   takeover: "the person took over the browser and signed in themselves",
+  granted:
+    "the person had allowed you to use one of their saved logins on this site without asking them, so it was entered for you",
 };
+
+/** Escouade (#225) : ce que `decideGrant` répond. */
+type GrantDecision =
+  | { use: SavedLoginGrantWithOrigin; botName: string }
+  | { notUsed: GrantRefusal; grant: string };
+
+/** Escouade (#225) : ce que la case vérifie, et ce que la création revérifie. */
+type GrantOffer =
+  | { ok: true; botName: string; fingerprint: string }
+  | { ok: false; reason: GrantRefusal; botName?: string };
 
 /**
  * The ways a value can be written in a page's address or an error: as typed, and encoded for an
@@ -208,7 +271,14 @@ export function createSignInService(deps: SignInServiceDependencies) {
    */
   const awaitingCode =
     deps.usernamesAwaitingCode ?? new Map<string, UsernameAwaitingCode>();
+  /**
+   * Escouade (#225) : l'identifiant dont la personne a coché la case, par demande, pendant que le site
+   * attend son code. L'accord n'est donné qu'une fois la connexion finie. Oublié avec le nom
+   * d'utilisateur.
+   */
+  const grantAwaitingCode = new Map<string, string>();
   const forgetUsername = (id: string) => {
+    grantAwaitingCode.delete(id);
     const entry = awaitingCode.get(id);
     if (!entry) return;
     clearTimeout(entry.timer);
@@ -237,7 +307,10 @@ export function createSignInService(deps: SignInServiceDependencies) {
       | "computer.sign_in_failed"
       | "computer.sign_in_cancelled"
       | "password.saved"
-      | "password.deleted",
+      | "password.deleted"
+      | "password.grant_added"
+      | "password.grant_removed"
+      | "password.grant_suspended",
     actor: ActionActor,
     targetType: "computer" | "password",
     targetId: string,
@@ -332,8 +405,12 @@ export function createSignInService(deps: SignInServiceDependencies) {
     const {
       continuation: _continuation,
       ownerUserId: _owner,
+      grantId: _grant,
       ...rest
     } = request;
+    // La case n'a de sens que tant que la demande attend un identifiant.
+    const offer =
+      request.status === "pending" ? await grantOffer(request) : undefined;
     return {
       ...rest,
       passwordManager,
@@ -341,7 +418,237 @@ export function createSignInService(deps: SignInServiceDependencies) {
         id: login.id,
         username: login.username,
       })),
+      botName: offer?.botName ?? null,
+      grantOffer: offer?.ok
+        ? { botName: offer.botName, origin: request.origin }
+        : null,
     };
+  }
+
+  /**
+   * Escouade (#225, spec 13 §3 à §5) : la personne peut-elle donner un accord pour cette demande ?
+   * Vérifié côté serveur, pas seulement en cachant la case : pas d'origine `http`, pas de
+   * fournisseur d'identité connu, les deux capacités ouvertes, et un collègue IA qui peut en
+   * recevoir (ni agent externe, ni navigateur partagé, ni ordinateur partagé, question 14).
+   */
+  async function grantOffer(request: SignInRequestRecord): Promise<GrantOffer> {
+    const grants = deps.grants;
+    if (!grants) return { ok: false, reason: "unavailable" };
+    const verdict = await grants.checkBot(request.ownerUserId, request.botId);
+    const botName = verdict.botName;
+    const refuse = (reason: GrantRefusal): GrantOffer => ({
+      ok: false,
+      reason,
+      ...(botName ? { botName } : {}),
+    });
+    if (!request.origin.startsWith("https://")) return refuse("http");
+    if (
+      isIdentityProviderOrigin(request.origin, grants.identityProviderOrigins)
+    )
+      return refuse("identity_provider");
+    if (!(await managerOn(request.ownerUserId)))
+      return refuse("password_manager_closed");
+    if (!(await grants.enabled(request.ownerUserId)))
+      return refuse("capability_closed");
+    return verdict;
+  }
+
+  /** Suspend un accord, une fois, et le registre le note avec sa raison. */
+  async function suspendGrant(
+    actor: ActionActor,
+    grant: SavedLoginGrantWithOrigin,
+    reason: GrantRefusal | "failed",
+  ) {
+    const done = await store.suspendGrant(grant.ownerUserId, grant.id, reason);
+    if (!done) return;
+    await audit("password.grant_suspended", actor, "password", grant.id, {
+      grant: grant.id,
+      login: grant.loginId,
+      bot: grant.botId,
+      site: grant.origin,
+      reason,
+    });
+  }
+
+  /**
+   * Donne l'accord (ou le reconfirme) après une connexion réussie par le formulaire, case cochée.
+   * Les conditions sont revérifiées : l'empreinte gardée est celle du collègue IA à cet instant.
+   * Une prise en main ne passe jamais ici.
+   */
+  async function giveGrant(
+    actor: ActionActor,
+    request: SignInRequestRecord,
+    loginId: string,
+  ) {
+    try {
+      const offer = await grantOffer(request);
+      if (!offer.ok) return;
+      const { grant, created, wasSuspended } = await store.confirmGrant({
+        ownerUserId: request.ownerUserId,
+        loginId,
+        botId: request.botId,
+        botFingerprint: offer.fingerprint,
+      });
+      await audit("password.grant_added", actor, "password", grant.id, {
+        grant: grant.id,
+        login: loginId,
+        bot: request.botId,
+        site: request.origin,
+        request: request.id,
+        ...(created ? {} : { renewed: true }),
+        ...(wasSuspended ? { restoredFrom: wasSuspended } : {}),
+      });
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          type: "sign-in-grant-save-failed",
+          request: request.id,
+          error: error instanceof Error ? error.name : "UnknownError",
+        }),
+      );
+      throw new SignInRefusedError(
+        "You are signed in, but the Bot could not be allowed to sign in without asking. Tick the box again next time.",
+        409,
+      );
+    }
+  }
+
+  /**
+   * Escouade (#225, spec 13 §3) : l'accord peut-il servir pour cette demande ? Null s'il n'y a pas
+   * d'accord du tout ; sinon l'accord à utiliser, ou la première condition qui manque, que le
+   * registre note. Suspend l'accord quand la spec le veut : capacité fermée, 90 jours sans usage,
+   * collègue IA modifié ou devenu partagé, redemande dans les dix minutes.
+   */
+  async function decideGrant(input: {
+    ownerUserId: string;
+    botId: string;
+    origin: string;
+    actor: ActionActor;
+    unattended?: boolean;
+    conversation?: SignInConversation;
+  }): Promise<GrantDecision | null> {
+    const grants = deps.grants;
+    if (!grants) return null;
+    const { ownerUserId, botId, origin, actor } = input;
+    const found = await store.grantsFor(ownerUserId, botId, origin);
+    const grant = found[0];
+    if (!grant) return null;
+    const notUsed = (reason: GrantRefusal): GrantDecision => ({
+      notUsed: reason,
+      grant: grant.id,
+    });
+    const suspended = async (reason: GrantRefusal): Promise<GrantDecision> => {
+      await suspendGrant(actor, grant, reason);
+      return notUsed(reason);
+    };
+    // Question 3 : en v1, l'accord ne sert que sans navigateur.
+    if (!input.unattended) return notUsed("open_chat");
+    if (found.length > 1) return notUsed("two_grants");
+    if (!origin.startsWith("https://")) return notUsed("http");
+    if (isIdentityProviderOrigin(origin, grants.identityProviderOrigins))
+      return notUsed("identity_provider");
+    if (!(await managerOn(ownerUserId)))
+      return suspended("password_manager_closed");
+    if (!(await grants.enabled(ownerUserId)))
+      return suspended("capability_closed");
+    if (grant.suspendedAt) return notUsed("suspended");
+    const now = Date.now();
+    const lastActive = Math.max(
+      grant.confirmedAt.getTime(),
+      grant.lastUsedAt?.getTime() ?? 0,
+    );
+    if (now - lastActive > GRANT_IDLE_LIMIT_MS)
+      return suspended("idle_90_days");
+    const verdict = await grants.checkBot(ownerUserId, botId);
+    if (!verdict.ok)
+      return verdict.reason === "browser_shared"
+        ? suspended("browser_shared")
+        : notUsed(verdict.reason);
+    if (verdict.fingerprint !== grant.botFingerprint)
+      return suspended("bot_changed");
+    if ((await store.openRequestsFor(ownerUserId, botId, origin)) > 0)
+      return notUsed("open_request");
+    const last = await store.lastGrantedSignIn(grant.id);
+    if (last && now - last.getTime() < GRANT_REASK_WINDOW_MS)
+      return suspended("asked_again");
+    if (
+      (await store.grantAttemptsSince(
+        grant.id,
+        new Date(now - GRANT_DAILY_WINDOW_MS),
+      )) >= GRANT_DAILY_LIMIT
+    )
+      return notUsed("daily_limit");
+    if (!input.conversation) return notUsed("no_conversation");
+    // Condition 8 : toute la conversation, hormis les pages du site de l'accord.
+    if (
+      hasOutsideContentBesidesPagesOf(
+        {
+          messages: input.conversation.messages,
+          initiator: input.conversation.initiator ?? actor.initiator,
+        },
+        origin,
+      )
+    )
+      return notUsed("outside_content");
+    return { use: grant, botName: verdict.botName };
+  }
+
+  /**
+   * Escouade (#225) : la connexion par accord. Une seule tentative, par le même chemin que la
+   * confirmation d'un identifiant enregistré (`fill`), avec les trois refus de l'ordinateur. Un échec
+   * remet la demande au formulaire, avec son message, et suspend l'accord.
+   */
+  async function signInByGrant(
+    request: SignInRequestRecord,
+    grant: SavedLoginGrantWithOrigin,
+    botName: string,
+    actor: ActionActor,
+  ): Promise<SignInRequestRecord> {
+    const owner = request.ownerUserId;
+    const login = await store.login(owner, grant.loginId);
+    if (!login || login.origin !== request.origin) return request;
+    let done: SignInRequestRecord;
+    try {
+      const password = await decryptSecret(
+        deps.encryptionKey,
+        login.encryptedPassword,
+        savedLoginPlace(login.ownerUserId, login.origin, login.username),
+      );
+      done = await fill(
+        owner,
+        request.id,
+        actor,
+        { username: login.username, password },
+        "granted",
+        { loginId: login.id, grantId: grant.id },
+      );
+    } catch (error) {
+      if (!(error instanceof SignInRefusedError))
+        console.error(
+          JSON.stringify({
+            type: "sign-in-grant-failed",
+            request: request.id,
+            error: error instanceof Error ? error.name : "UnknownError",
+          }),
+        );
+      await suspendGrant(actor, grant, "failed");
+      return (await store.request(owner, request.id)) ?? request;
+    }
+    // Le site a pris le mot de passe : l'accord a servi, même si un code est encore demandé.
+    const { first } = await store.markGrantUsed(owner, grant.id);
+    if (first && deps.grants?.firstUse)
+      try {
+        await deps.grants.firstUse(done, botName);
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            type: "sign-in-grant-notice-failed",
+            request: request.id,
+            error: error instanceof Error ? error.name : "UnknownError",
+          }),
+        );
+      }
+    return done;
   }
 
   /**
@@ -374,6 +681,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
         site: origin,
         login: saved.id,
       });
+      return saved.id;
     } catch (error) {
       console.error(
         JSON.stringify({
@@ -418,6 +726,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
         409,
       );
     const secrets = [code, usernameAwaitingCode(id)];
+    const grantLogin = grantAwaitingCode.get(id);
     let result: SignInCodeResult | undefined;
     let failure: string | undefined;
     // Where a failure leaves the request: asking for the code again, unless the site fell back to
@@ -484,9 +793,13 @@ export function createSignInService(deps: SignInServiceDependencies) {
       request: id,
       site: done.origin,
       ...(done.method ? { method: done.method } : {}),
+      ...(done.grantId && done.method === "granted"
+        ? { grant: done.grantId }
+        : {}),
       verificationCode: true,
     });
     await resolved(done);
+    if (grantLogin) await giveGrant(actor, done, grantLogin);
     return done;
   }
 
@@ -501,8 +814,15 @@ export function createSignInService(deps: SignInServiceDependencies) {
     id: string,
     actor: ActionActor,
     credential: { username?: string; password: string },
-    method: "typed" | "saved",
-    extra: { loginId?: string; save?: boolean },
+    method: "typed" | "saved" | "granted",
+    extra: {
+      loginId?: string;
+      save?: boolean;
+      /** Escouade (#225) : l'accord par lequel le serveur remplit, sans formulaire. */
+      grantId?: string;
+      /** Escouade (#225) : la case est cochée ; l'accord est donné si la connexion réussit. */
+      grant?: boolean;
+    },
   ): Promise<SignInRequestRecord> {
     const request = await load(owner, id);
     if (request.status !== "pending")
@@ -524,6 +844,8 @@ export function createSignInService(deps: SignInServiceDependencies) {
     const claimed = await store.transition(owner, id, ["pending"], {
       status: "filling",
       fillingUntil: new Date(Date.now() + FILLING_LEASE_MS),
+      // Noté dès la tentative : le plafond compte les tentatives, réussies ou non.
+      ...(extra.grantId ? { grantId: extra.grantId } : {}),
     });
     if (!claimed)
       throw new SignInRefusedError(
@@ -571,11 +893,12 @@ export function createSignInService(deps: SignInServiceDependencies) {
         method,
         step: "login",
         ...(extra.loginId ? { savedLogin: extra.loginId } : {}),
+        ...(extra.grantId ? { grant: extra.grantId } : {}),
         failure,
       });
       throw new SignInRefusedError(failure, reopened ? 409 : 400);
     }
-    if (method === "saved" && extra.loginId)
+    if ((method === "saved" || method === "granted") && extra.loginId)
       await store.touchLogin(owner, extra.loginId);
     if (result?.codeRequested) {
       /*
@@ -606,11 +929,13 @@ export function createSignInService(deps: SignInServiceDependencies) {
           site: waiting.origin,
           method,
           ...(extra.loginId ? { savedLogin: extra.loginId } : {}),
+          ...(extra.grantId ? { grant: extra.grantId } : {}),
         },
       );
       // The password was accepted, so it is saved now, while it is still in hand. Never the code.
+      let savedId = extra.loginId;
       if (saving && credential.username)
-        await saveTyped(
+        savedId = await saveTyped(
           actor,
           owner,
           id,
@@ -619,6 +944,8 @@ export function createSignInService(deps: SignInServiceDependencies) {
           credential.password,
           "The site accepted the password, but the login could not be saved. Enter the code to finish, then save it again from Passwords.",
         );
+      // L'accord attend la fin de la connexion, après le code.
+      if (extra.grant && savedId) grantAwaitingCode.set(id, savedId);
       return waiting;
     }
     /*
@@ -643,10 +970,16 @@ export function createSignInService(deps: SignInServiceDependencies) {
       site: done.origin,
       method,
       ...(extra.loginId ? { savedLogin: extra.loginId } : {}),
+      ...(extra.grantId ? { grant: extra.grantId } : {}),
     });
-    await resolved(done);
+    /*
+     * Escouade (#225) : une connexion par accord n'a pas suspendu le tour, qui reçoit le résultat
+     * tout de suite (`headless-tools.ts`). Le reprendre ici le jouerait deux fois.
+     */
+    if (method !== "granted") await resolved(done);
+    let savedId = extra.loginId;
     if (saving && credential.username)
-      await saveTyped(
+      savedId = await saveTyped(
         actor,
         owner,
         id,
@@ -655,7 +988,39 @@ export function createSignInService(deps: SignInServiceDependencies) {
         credential.password,
         "You are signed in, but the login could not be saved. Save it again from Passwords.",
       );
+    if (extra.grant && savedId) await giveGrant(actor, done, savedId);
     return done;
+  }
+
+  /** Escouade (#225) : la case cochée alors que l'accord n'est pas permis est refusée avant toute saisie. */
+  async function refuseUnlessGrantable(owner: string, id: string) {
+    const request = await load(owner, id);
+    if (request.status !== "pending") return;
+    const offer = await grantOffer(request);
+    if (!offer.ok)
+      throw new SignInRefusedError(
+        "This Bot cannot be allowed to sign in to this site without asking.",
+        403,
+      );
+  }
+
+  /** Tell the owner the form is waiting, on their delivery channels, when the caller asked to. */
+  async function notifyOpen(
+    request: SignInRequestRecord,
+    notify: boolean | undefined,
+  ) {
+    if (!notify || !deps.notify) return;
+    try {
+      await deps.notify(request);
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          type: "sign-in-notify-failed",
+          request: request.id,
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    }
   }
 
   return {
@@ -671,8 +1036,24 @@ export function createSignInService(deps: SignInServiceDependencies) {
       continuation?: Record<string, unknown>;
       /** Send it to the owner's delivery channels. Unattended turns do; the open chat need not. */
       notify?: boolean;
+      /**
+       * Escouade (#225) : la demande vient du chemin sans navigateur (`headless-tools.ts`), le seul
+       * où l'accord peut servir (question 3). La route de la conversation ouverte ne le dit jamais.
+       */
+      unattended?: boolean;
+      /** La conversation que le modèle a sous les yeux, pour la condition 8. */
+      conversation?: SignInConversation;
     }): Promise<SignInRequestRecord> {
       const origin = originOf(input.site);
+      // Décidé avant d'ouvrir la demande : une autre demande ouverte pour ce site, c'est une autre.
+      const decision = await decideGrant({
+        ownerUserId: input.ownerUserId,
+        botId: input.botId,
+        origin,
+        actor: input.actor,
+        ...(input.unattended ? { unattended: true } : {}),
+        ...(input.conversation ? { conversation: input.conversation } : {}),
+      });
       const request = await store.createRequest({
         id: randomUUID(),
         ownerUserId: input.ownerUserId,
@@ -694,21 +1075,26 @@ export function createSignInService(deps: SignInServiceDependencies) {
           request: request.id,
           site: origin,
           ...(request.reason ? { reason: request.reason } : {}),
+          ...(decision && "use" in decision ? { grant: decision.use.id } : {}),
+          ...(decision && "notUsed" in decision
+            ? { grant: decision.grant, grantNotUsed: decision.notUsed }
+            : {}),
         },
       );
-      if (input.notify && deps.notify) {
-        try {
-          await deps.notify(request);
-        } catch (error) {
-          console.error(
-            JSON.stringify({
-              type: "sign-in-notify-failed",
-              request: request.id,
-              error: error instanceof Error ? error.message : String(error),
-            }),
-          );
-        }
+      if (decision && "use" in decision) {
+        const done = await signInByGrant(
+          request,
+          decision.use,
+          decision.botName,
+          input.actor,
+        );
+        // Connecté : le tour continue, rien à notifier (l'avis de première utilisation est parti).
+        if (done.status === "signed_in") return done;
+        // Un code demandé, ou un échec : le formulaire s'ouvre, notifié comme toute demande.
+        await notifyOpen(done, input.notify);
+        return done;
       }
+      await notifyOpen(request, input.notify);
       return request;
     },
 
@@ -796,13 +1182,23 @@ export function createSignInService(deps: SignInServiceDependencies) {
         username?: string;
         password: string;
         save?: boolean;
+        /** Escouade (#225) : la case de l'accord. Demande aussi l'enregistrement. */
+        grant?: boolean;
       },
     ) {
       if (!input.password)
         throw new SignInRefusedError("Enter the password for this site.");
+      if (input.grant === true) {
+        if (input.save !== true || !input.username)
+          throw new SignInRefusedError(
+            "Save the login, with its username, to let the Bot use it without asking.",
+          );
+        await refuseUnlessGrantable(owner, id);
+      }
       return view(
         await fill(owner, id, actor, input, "typed", {
           save: input.save === true,
+          ...(input.grant === true ? { grant: true } : {}),
         }),
       );
     },
@@ -827,7 +1223,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
       owner: string,
       id: string,
       actor: ActionActor,
-      input: { loginId: string },
+      input: { loginId: string; grant?: boolean },
     ) {
       if (!(await managerOn(owner)))
         throw new SignInRefusedError(
@@ -842,6 +1238,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
           "That saved login is not for this site.",
           404,
         );
+      if (input.grant === true) await refuseUnlessGrantable(owner, id);
       const password = await decryptSecret(
         deps.encryptionKey,
         login.encryptedPassword,
@@ -854,7 +1251,10 @@ export function createSignInService(deps: SignInServiceDependencies) {
           actor,
           { username: login.username, password },
           "saved",
-          { loginId: login.id },
+          {
+            loginId: login.id,
+            ...(input.grant === true ? { grant: true } : {}),
+          },
         ),
       );
     },
@@ -938,26 +1338,68 @@ export function createSignInService(deps: SignInServiceDependencies) {
 
     async logins(owner: string): Promise<{
       passwordManager: boolean;
+      /** Escouade (#225) : la capacité des accords pour cette personne. */
+      savedLoginGrants: boolean;
       logins: SavedLoginView[];
+      /** Escouade (#225) : les accords, montrés même capacité fermée, pour qu'on puisse les retirer. */
+      grants: SavedLoginGrantView[];
     }> {
       const passwordManager = await managerOn(owner);
       const rows = await store.logins(owner);
+      const grants = deps.grants ? await store.grants(owner) : [];
       return {
         passwordManager,
+        savedLoginGrants: deps.grants
+          ? await deps.grants.enabled(owner)
+          : false,
         logins: rows.map(
           ({ encryptedPassword: _secret, ownerUserId: _owner, ...rest }) =>
             rest,
+        ),
+        grants: grants.map(
+          ({ ownerUserId: _owner, botFingerprint: _print, ...rest }) => rest,
         ),
       };
     },
 
     async deleteLogin(owner: string, id: string, actor: ActionActor) {
       const login = await store.login(owner, id);
+      // Les accords partent avec l'identifiant (clé étrangère) : chacun est noté retiré.
+      const grants = login ? await store.grants(owner, id) : [];
       if (!login || !(await store.deleteLogin(owner, id)))
         throw new SignInRefusedError("There is no such saved login.", 404);
       await audit("password.deleted", actor, "password", id, {
         site: login.origin,
         login: id,
+      });
+      for (const grant of grants)
+        await audit("password.grant_removed", actor, "password", grant.id, {
+          grant: grant.id,
+          login: id,
+          bot: grant.botId,
+          site: grant.origin,
+          because: "login_deleted",
+        });
+      return { deleted: true };
+    },
+
+    /**
+     * Escouade (#225) : retirer un accord. Vaut pour les connexions suivantes : la session déjà
+     * ouverte reste dans le navigateur du collègue IA jusqu'à ce que le site y mette fin
+     * (question 8). Permis même capacité fermée : c'est une suppression.
+     */
+    async deleteGrant(owner: string, id: string, actor: ActionActor) {
+      const grant = await store.deleteGrant(owner, id);
+      if (!grant)
+        throw new SignInRefusedError(
+          "There is no such sign-in permission.",
+          404,
+        );
+      await audit("password.grant_removed", actor, "password", grant.id, {
+        grant: grant.id,
+        login: grant.loginId,
+        bot: grant.botId,
+        site: grant.origin,
       });
       return { deleted: true };
     },

@@ -473,6 +473,12 @@ export const auditEventTypes = [
   // A login saved to, or removed from, a person's Passwords. The site and username id, never the value.
   "password.saved",
   "password.deleted",
+  // Escouade (#225) : l'accord d'une personne pour qu'un collègue IA se connecte à un site sans lui
+  // redemander. Donné (ou reconfirmé), retiré, suspendu avec sa raison. Le site, l'identifiant par
+  // son id, le collègue IA ; jamais le nom d'utilisateur ni le mot de passe.
+  "password.grant_added",
+  "password.grant_removed",
+  "password.grant_suspended",
   // The computer itself being stopped or wiped. `reset` destroys every login the Bot had, which is
   // both the recovery path and the most consequential button on the admin page, so who pressed it and
   // when is exactly the sort of thing an investigator needs and nothing else records.

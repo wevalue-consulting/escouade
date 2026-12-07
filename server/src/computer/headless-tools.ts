@@ -12,6 +12,11 @@ import {
   ComputerStillStartingError,
   HumanHasControlError,
 } from "./gateway";
+import {
+  type SignInConversation,
+  signInToolResult,
+} from "../passwords/service";
+import type { SignInRequestRecord } from "../passwords/types";
 import { computerToolsRefusedOutright } from "./policy-withheld";
 import type { ControlState } from "./schema";
 
@@ -27,7 +32,11 @@ export type HeadlessSignInRequester = {
     toolCallId?: string;
     continuation?: Record<string, unknown>;
     notify?: boolean;
-  }): Promise<{ id: string; origin: string }>;
+    /** Escouade (#225) : le chemin sans navigateur, le seul où l'accord de connexion peut servir. */
+    unattended?: boolean;
+    /** La conversation que le modèle a sous les yeux, pour la condition 8 de l'accord. */
+    conversation?: SignInConversation;
+  }): Promise<SignInRequestRecord>;
 };
 
 /** Shared by the headless tool and the browser's registration, so both promise the same thing. */
@@ -296,7 +305,22 @@ export function createHeadlessComputerTools(options: {
                 }
               : {}),
             notify: true,
+            unattended: true,
+            ...(continuation
+              ? {
+                  conversation: {
+                    messages: continuation.messages,
+                    initiator: continuation.initiator ?? actor.initiator,
+                  },
+                }
+              : {}),
           });
+          /*
+           * Escouade (#225) : connecté par l'accord de la personne, sans formulaire. Le tour continue,
+           * et le modèle reçoit le résultat, jamais la vue de la demande (qui porte les noms
+           * d'utilisateur enregistrés pour le site).
+           */
+          if (request.status === "signed_in") return signInToolResult(request);
           throw new HeadlessToolSuspension(
             `Waiting for the person to sign in to ${request.origin} in a private form.`,
             {

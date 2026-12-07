@@ -6,11 +6,11 @@
 Statut : en revue. Écrite le 5 décembre 2026 ([#219](https://github.com/wevalue-consulting/escouade/issues/219)).
 Relue le même jour par un agent qui ne l'avait pas écrite, puis par la session de pilotage (PR #221,
 « à corriger »), et corrigée selon ce retour. Yacine a tranché les questions 1, 2, 3 et 6 ; le
-pilotage, les questions 7 à 13. La question 14 reste ouverte. Les références au code sont relues sur
+pilotage, les questions 7 à 13 ; le pilotage et Yacine, la question 14, le 7 décembre 2026. Les références au code sont relues sur
 `main` au commit `6569e85`.
 
 Étape : v1, l'accord compris (question 6), sauf le chemin de la conversation ouverte (issue 4c, plus
-tard). La question 14 dit si l'instance WeValue en profite en v1. Lot : hors lot.
+tard). Selon la question 14, l'instance WeValue n'en profite pas tant qu'elle reste sur l'ordinateur partagé. Lot : hors lot.
 
 « Mots de passe » désigne ici l'écran de Paramètres et ce qu'il garde. Le mot « coffre » est laissé
 aux clés et jetons du déploiement, comme dans `docs/guide/rssi.md` et la [spec 08](08-defauts-fermes.md).
@@ -279,7 +279,7 @@ passer pour une consigne de l'écran. La case est décochée par défaut. Elle n
 - pour l'origine d'un fournisseur d'identité connu (question 9) ;
 - si la personne ne peut pas donner d'accord (§5), ou si le collègue IA ne peut pas en recevoir
   (§4) ;
-- sur l'ordinateur partagé, si la question 14 est tranchée ainsi.
+- sur l'ordinateur partagé (question 14).
 
 La case peut être cochée depuis les deux chemins : la personne voit souvent le formulaire pendant
 une conversation ouverte. L'accord ne sert ensuite que sans navigateur (question 3).
@@ -400,7 +400,7 @@ collègue IA et ce site.
     (`computer-access.ts:18-28`). Un collègue IA isolé publié plus tard a ses accords suspendus.
   - Un collègue IA isolé que d'autres utilisent ne reçoit pas d'accord : chacun de ses utilisateurs
     agirait sur le site au nom de celle qui l'a donné, dans le seul navigateur de ce collègue IA.
-  - Sur l'ordinateur partagé, la question 14 décide.
+  - Sur l'ordinateur partagé, pas d'accord (question 14).
 - **Sous-agents et relais.** L'accord appartient au collègue IA dont le navigateur se connecte,
   c'est-à-dire celui du siège. Un sous-agent tourne avec le collègue IA de son parent, et sa demande
   passe par le chemin sans navigateur. Un relais reçu compte comme contenu extérieur : l'accord n'y
@@ -499,7 +499,7 @@ code (CLAUDE.md).
 | Un collègue IA isolé et partagé rendrait l'accord de l'un utilisable par tous. | Condition 5 : un collègue IA isolé ne reçoit d'accord que s'il est privé, à la personne, et non publié. Un test le vérifie. |
 | Celle qui publie un collègue IA change ses consignes pour qu'il se serve de l'identifiant d'une autre. | Toute modification du collègue IA suspend ses accords (§4). Pas d'accord pour un agent externe. |
 | Une fois connecté, la session reste dans le profil du collègue IA. Un autre collègue IA de la même personne, qui lance des commandes sur son ordinateur, peut la lire (`computer-key.ts:20-26`). | Rien de nouveau : c'est déjà vrai d'une connexion par le formulaire, et le guide du RSSI le dit. L'accord rend ces sessions plus fréquentes et les tient fraîches. |
-| Sur l'ordinateur partagé, ce disque est celui de toutes les personnes : le siège de la personne n'est pas une frontière. | Question 14, ouverte. Proposition du pilotage : pas d'accord sur ce fournisseur. |
+| Sur l'ordinateur partagé, ce disque est celui de toutes les personnes : le siège de la personne n'est pas une frontière. | Question 14, tranchée le 7 décembre 2026 : pas d'accord sur ce fournisseur. |
 | Le retrait laisse le collègue IA connecté au site. | Dit à l'écran et dans le guide (question 8). Une issue « Déconnecter ce collègue IA de ce site » viendra ensuite. |
 | La personne oublie ce qu'elle a permis. | L'avis à la première utilisation, l'écran avec la dernière utilisation et la suspension, le registre, et l'accord qui tombe après 90 jours sans usage. |
 | La base est volée. | Rien de nouveau : les mots de passe restent chiffrés sous `KEY_ENCRYPTION_KEY`, et la table des accords ne contient aucun secret. |
@@ -530,7 +530,7 @@ code (CLAUDE.md).
   Écartée : l'accord sert toujours, et seules les règles d'action protègent la suite.
 - **6. L'étape.** **Tranché le 5 décembre 2026 par Yacine** : tout en v1, pour que l'instance WeValue
   s'en serve dès maintenant. Les issues 1 à 3 d'abord, puis 4a, 4b et 4d, en fin de v1. L'issue 4c
-  est pour plus tard. La question 14 peut changer ce que la v1 apporte à l'instance WeValue.
+  est pour plus tard. La question 14, tranchée, prive l'instance WeValue de l'accord tant qu'elle reste sur l'ordinateur partagé.
 - **7. La durée d'un accord.** **Tranché par le pilotage le 5 décembre 2026** : il tombe après 90 jours
   sans usage ni confirmation. Il est alors suspendu, et reprend comme une suspension.
 - **8. Le retrait déconnecte-t-il ?** **Tranché par le pilotage le 5 décembre 2026** : pas en v1. On le
@@ -562,19 +562,16 @@ code (CLAUDE.md).
   gestionnaire se rouvre si une administration l'exige. Les codes attendent la messagerie du
   collègue IA (#5) et une règle d'accord du même type.
 
-### Ouverte
+### Tranchée ensuite
 
-- **14. L'ordinateur partagé par plusieurs personnes.** Sur le fournisseur `shared`, toutes les
-  personnes partagent un ordinateur, et les sessions sont sur son disque. L'accord multiplie ces
-  sessions et les tient fraîches, sans que personne regarde.
-  - Proposition du pilotage : pas d'accord sur ce fournisseur, case comprise, avec un test, en
-    renvoyant à la décision de la spec 08 sur `OPENBOT_SHARED_COMPUTER`.
-  - Conséquence : l'instance WeValue, qui tourne sur l'ordinateur partagé, n'aurait pas d'accord
-    tant qu'elle ne passe pas au superviseur, qui donne un ordinateur à chaque personne.
-  - Autre voie : permettre l'accord sur ce fournisseur, et le dire à l'administrateur et dans le
-    guide du RSSI.
-
-  À trancher par Félix et Yacine avant l'issue 4b.
+- **14. L'ordinateur partagé par plusieurs personnes.** **Tranché par le pilotage et Yacine le
+  7 décembre 2026 : pas d'accord sur l'ordinateur partagé** (fournisseur `shared`), case comprise,
+  avec un test, en renvoyant à la décision de la spec 08 sur `OPENBOT_SHARED_COMPUTER`. Sur ce
+  fournisseur, toutes les personnes partagent un ordinateur, et les sessions sont sur son disque ;
+  l'accord multiplierait ces sessions et les tiendrait fraîches, sans que personne regarde.
+  Conséquence : l'instance WeValue, qui tourne sur l'ordinateur partagé, n'a pas d'accord tant
+  qu'elle ne passe pas au superviseur, qui donne un ordinateur à chaque personne. Écartée : permettre
+  l'accord sur ce fournisseur, et le dire à l'administrateur et dans le guide du RSSI.
 
 ## Terminé quand
 
@@ -628,7 +625,7 @@ Issue 4b :
   - un accord suspendu, une autre demande ouverte pour le même site, ou le plafond atteint ;
   - un contenu extérieur au sens de la condition 8 ;
   - un accord sans usage ni confirmation depuis 90 jours ;
-  - sur l'ordinateur partagé, si la question 14 est tranchée ainsi ;
+  - sur l'ordinateur partagé (question 14) ;
   - un collègue IA supprimé, une personne qui n'y a plus accès, une personne retirée.
 - Un échec par accord fait une seule tentative, rouvre le formulaire et suspend l'accord. Une
   redemande dans les 10 minutes suspend aussi l'accord. Une connexion réussie par le formulaire,

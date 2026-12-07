@@ -45,6 +45,8 @@ describe("the personal edition's capabilities", () => {
 
   test.each([
     "passwordManager",
+    // Escouade (#225) : ouverte dans le profil personnel aussi (spec 13, question 1).
+    "savedLoginGrants",
     "proactive",
     "useBots",
     "cloudBrowser",

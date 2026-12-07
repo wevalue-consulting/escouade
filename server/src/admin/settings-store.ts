@@ -19,7 +19,11 @@ import {
   users,
 } from "../db/schema";
 import { currentEdition, PERSONAL_ENTERPRISE_SETTINGS } from "../edition";
-import type { CapabilityRow, Member } from "./capabilities";
+import {
+  GRANT_CAPABILITIES,
+  suspendGrantsOfClosedCapabilities,
+} from "../passwords/grants";
+import type { Capability, CapabilityRow, Member } from "./capabilities";
 
 export const ENTERPRISE_TOPIC = "enterprise_settings_changed";
 
@@ -190,6 +194,37 @@ async function writeCapability(
     });
 }
 
+/** Escouade (#225) : les accords de connexion suspendus par une écriture d'interrupteurs. */
+export type SuspendedGrants = { ownerUserId: string; grants: string[] }[];
+
+/**
+ * Escouade (#225, spec 13 §5) : fermer `savedLoginGrants` ou `passwordManager` suspend les accords
+ * des personnes pour qui l'une des deux se trouve fermée, dans la même transaction. La rouvrir ne
+ * les rétablit pas.
+ */
+async function suspendGrantsIfClosed(
+  tx: Pick<Database, "select" | "selectDistinct" | "update">,
+  written: readonly CapabilitySwitch[],
+): Promise<SuspendedGrants> {
+  if (
+    !written.some(
+      (row) =>
+        GRANT_CAPABILITIES.includes(row.capability as Capability) &&
+        row.allowed !== true,
+    )
+  )
+    return [];
+  const rows = await tx
+    .select({
+      scopeKind: capabilitySettings.scopeKind,
+      scopeId: capabilitySettings.scopeId,
+      capability: capabilitySettings.capability,
+      allowed: capabilitySettings.allowed,
+    })
+    .from(capabilitySettings);
+  return suspendGrantsOfClosedCapabilities(tx, rows);
+}
+
 export function createEnterpriseStore(database: Database) {
   return {
     async settings(): Promise<EnterpriseSettings> {
@@ -242,10 +277,15 @@ export function createEnterpriseStore(database: Database) {
     },
 
     /** `allowed: null` removes the row, returning that scope to whatever sits beneath it. */
-    async setCapability(row: CapabilitySwitch, by: string): Promise<void> {
-      await database.transaction(async (tx) => {
+    async setCapability(
+      row: CapabilitySwitch,
+      by: string,
+    ): Promise<SuspendedGrants> {
+      return database.transaction(async (tx) => {
         await writeCapability(tx, row, by);
+        const suspended = await suspendGrantsIfClosed(tx, [row]);
         await announce(tx);
+        return suspended;
       });
     },
 
@@ -257,10 +297,12 @@ export function createEnterpriseStore(database: Database) {
     async setCapabilities(
       rows: readonly CapabilitySwitch[],
       by: string,
-    ): Promise<void> {
-      await database.transaction(async (tx) => {
+    ): Promise<SuspendedGrants> {
+      return database.transaction(async (tx) => {
         for (const row of rows) await writeCapability(tx, row, by);
+        const suspended = await suspendGrantsIfClosed(tx, rows);
         await announce(tx);
+        return suspended;
       });
     },
 

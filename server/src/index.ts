@@ -230,7 +230,15 @@ import { offeredMemoryTools } from "./memory/tools";
 import { storedKeyWithoutAddressWarning } from "./model-address";
 import { reportModelAvailability } from "./model-availability-check";
 import { createModelCatalogue } from "./model-catalogue";
-import { createSignInNotifier, createSignInResumer } from "./passwords/resume";
+import {
+  createGrantBotCheck,
+  instanceIdentityProviderOrigins,
+} from "./passwords/grants";
+import {
+  createGrantNotice,
+  createSignInNotifier,
+  createSignInResumer,
+} from "./passwords/resume";
 import { createSignInService } from "./passwords/service";
 import { createPasswordStore } from "./passwords/store";
 import { createOnboardingStore } from "./people/onboarding";
@@ -1145,6 +1153,48 @@ const signInService = computerGateway
         )) ?? true,
       encryptionKey: config.keyEncryptionKey,
       auditStore: bootAuditStore,
+      /*
+       * Escouade (#225, spec 13 §3 à §5) : l'accord de connexion. La capacité est lue à chaque usage ;
+       * le collègue IA, la personne et l'ordinateur aussi. Sur l'ordinateur partagé (fournisseur
+       * `shared`), aucun accord (question 14, tranchée le 7 décembre 2026).
+       */
+      grants: {
+        enabled: async (ownerUserId) =>
+          (await enterpriseControls()?.capabilityFor(
+            ownerUserId,
+            "savedLoginGrants",
+          )) ?? true,
+        checkBot: createGrantBotCheck({
+          database,
+          perPersonComputer: computerProvider?.isolation === "per-person",
+          seatFor: (botId, personId) =>
+            computerGateway.seatFor(botId, personId),
+          actorFor,
+          canUseBot: async (actor, botId) =>
+            (await agentProfileStore.get(actor, botId)) !== null,
+        }),
+        identityProviderOrigins: instanceIdentityProviderOrigins(
+          config.auth ?? {},
+        ),
+        firstUse: createGrantNotice({
+          database,
+          recordNotice: async ({
+            ownerUserId,
+            channelId,
+            botId,
+            text,
+            messageId,
+          }) => {
+            await channelStore.recordActivity(
+              await actorFor(ownerUserId),
+              channelId,
+              { text, agentId: botId, at: new Date() },
+              { id: messageId },
+            );
+          },
+          notify: (scope, input) => deliveryNotifications(scope, input),
+        }),
+      },
       notify: createSignInNotifier({
         database,
         appUrl: config.appUrl,

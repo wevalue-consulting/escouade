@@ -1162,7 +1162,6 @@ describe("an unattended turn that needs a sign-in", () => {
     await context.service.submit("owner", requestId, actor, {
       username: USERNAME,
       password: PASSWORD,
-      code: CODE,
       save: true,
     });
     const done = context.resolved[0];

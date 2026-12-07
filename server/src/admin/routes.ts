@@ -29,6 +29,7 @@ import {
   DEFAULT_CAPABILITIES,
   isCapability,
 } from "./capabilities";
+import { recordGrantSuspensions } from "../passwords/grants";
 import { ACTION_RECORD_RETENTION_DAYS, enterpriseControls } from "./controls";
 import { parseMetricsDays, proactiveMetrics } from "./proactive-metrics";
 import { type EnterpriseSettings, fixedSettingKeys } from "./settings-store";
@@ -240,8 +241,17 @@ export function createEnterpriseAdminRoutes(
     if (input.scopeKind === "group" && !input.scopeId) {
       return context.json({ error: "Name the group." }, 400);
     }
-    await controls.store.setCapability(input, context.var.actor.email);
+    const suspended = await controls.store.setCapability(
+      input,
+      context.var.actor.email,
+    );
     await controls.refresh();
+    // Escouade (#225) : les accords de connexion suspendus par cette fermeture, chacun au registre.
+    await recordGrantSuspensions(
+      controls.deps.auditStore,
+      suspended,
+      context.var.actor.id,
+    );
     await recordAuditEvent(controls.deps.auditStore, {
       eventType: "capability.changed",
       targetType: "capability",

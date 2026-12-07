@@ -31,6 +31,7 @@ import {
 } from "@/lib/passwords/mutations";
 import {
   FINAL_SIGN_IN,
+  grantLabel,
   signInRequestQueryOptions,
 } from "@/lib/passwords/queries";
 import { queryClient } from "@/query-client";
@@ -77,6 +78,9 @@ export function SignInForm({
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [save, setSave] = useState(false);
+  // Escouade (#225) : la case de l'accord, décochée par défaut, une par réponse.
+  const [grantSaved, setGrantSaved] = useState(false);
+  const [grantTyped, setGrantTyped] = useState(false);
   const id = useId();
   /*
    * In a dialog the sections stack in its body's own 16px rhythm. The 48px a page puts above each
@@ -262,6 +266,19 @@ export function SignInForm({
             `Pick one to use it for this sign-in to ${data.origin}.`,
           )}
         >
+          {data.grantOffer ? (
+            <label
+              className="mt-4 flex items-center gap-2 text-sm"
+              htmlFor={`${id}-grant-saved`}
+            >
+              <Checkbox
+                id={`${id}-grant-saved`}
+                checked={grantSaved}
+                onCheckedChange={(checked) => setGrantSaved(checked === true)}
+              />
+              {grantLabel(data.grantOffer)}
+            </label>
+          ) : null}
           <PageRows>
             {data.savedLogins.map((login, index) => (
               <div key={login.id}>
@@ -282,6 +299,9 @@ export function SignInForm({
                         confirmSaved.mutate({
                           id: requestId,
                           loginId: login.id,
+                          ...(grantSaved && data.grantOffer
+                            ? { grant: true }
+                            : {}),
                         })
                       }
                     >
@@ -315,6 +335,9 @@ export function SignInForm({
                   ...(username ? { username } : {}),
                   password,
                   save,
+                  ...(save && username && grantTyped && data.grantOffer
+                    ? { grant: true }
+                    : {}),
                 },
               },
               {
@@ -363,6 +386,19 @@ export function SignInForm({
                 onCheckedChange={(checked) => setSave(checked === true)}
               />
               {t("Enregistrer dans les mots de passe", "Save to Passwords")}
+            </label>
+          ) : null}
+          {data.passwordManager && save && data.grantOffer ? (
+            <label
+              className="flex items-center gap-2 text-sm"
+              htmlFor={`${id}-grant-typed`}
+            >
+              <Checkbox
+                id={`${id}-grant-typed`}
+                checked={grantTyped}
+                onCheckedChange={(checked) => setGrantTyped(checked === true)}
+              />
+              {grantLabel(data.grantOffer)}
             </label>
           ) : null}
           {failure ? (
