@@ -15,6 +15,9 @@ const suite = randomUUID().slice(0, 8);
 const adminId = `offboarding-admin-${suite}`;
 const memberId = `offboarding-member-${suite}`;
 const memberEmail = `${memberId}@openbot.test`;
+/** #522 : une seconde personne, pour que son test tienne seul. */
+const unrecordedId = `offboarding-unrecorded-${suite}`;
+const unrecordedEmail = `${unrecordedId}@openbot.test`;
 
 const ADMIN = {
   id: adminId,
@@ -26,12 +29,17 @@ const ADMIN = {
 afterAll(async () => {
   await database
     .delete(revokedAccess)
-    .where(eq(revokedAccess.email, memberEmail));
+    .where(inArray(revokedAccess.email, [memberEmail, unrecordedEmail]));
   await database.delete(sessions).where(eq(sessions.userId, memberId));
-  await database.delete(users).where(inArray(users.id, [adminId, memberId]));
+  await database
+    .delete(users)
+    .where(inArray(users.id, [adminId, memberId, unrecordedId]));
 });
 
-function appFor(retire: () => Promise<{ retired: number }>) {
+function appFor(
+  retire: () => Promise<{ retired: number; notRecorded?: number }>,
+  member = memberId,
+) {
   const events: string[] = [];
   const store = createPeopleStore(database, [], retire);
   const auditStore = {
@@ -56,7 +64,7 @@ function appFor(retire: () => Promise<{ retired: number }>) {
   return {
     events,
     remove: () =>
-      app.request(`http://openbot.test/api/admin/people/${memberId}/access`, {
+      app.request(`http://openbot.test/api/admin/people/${member}/access`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ revoked: true }),
@@ -115,6 +123,44 @@ test("a broker that will not answer still leaves the removal on the trail, and a
 
   expect((await remove()).status).toBe(200);
   expect(attempts).toBe(2);
+  expect(events).toEqual(["person.access_revoked"]);
+});
+
+/*
+ * Escouade (#522) : le retrait des connecteurs est allé au bout, mais le registre a manqué une de
+ * ses lignes. La personne est retirée, la réponse le dit (200), et compte à part ce que le registre
+ * n'a pas pu inscrire : le magasin des personnes le rend à la route.
+ */
+test("a retirement the audit log could not fully record answers 200, and counts what it missed", async () => {
+  await database
+    .insert(users)
+    .values([
+      {
+        id: adminId,
+        email: ADMIN.email,
+        name: "An Administrator",
+        emailVerified: true,
+      },
+      {
+        id: unrecordedId,
+        email: unrecordedEmail,
+        name: "Another Member",
+        emailVerified: true,
+      },
+    ])
+    .onConflictDoNothing();
+
+  const { events, remove } = appFor(
+    async () => ({ retired: 2, notRecorded: 1 }),
+    unrecordedId,
+  );
+  const response = await remove();
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    person: { id: unrecordedId, revoked: true },
+    notRecorded: 1,
+  });
   expect(events).toEqual(["person.access_revoked"]);
 });
 
