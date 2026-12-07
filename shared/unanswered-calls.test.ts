@@ -154,9 +154,9 @@ describe("Escouade (#454) : une action d'ordinateur sans réponse", () => {
 
 /**
  * Escouade (#516) : les outils dont le travail peut continuer après l'arrêt du tour, écrits en toutes
- * lettres. Chacun y est par une mesure : le relais part même si le tour s'arrête pendant l'appel
- * (`server/tests/agent-handoff-tool.test.ts`), et l'appel qu'un sous-agent avait en cours va à son
- * terme après le tour (`server/tests/subagent.integration.test.ts`). `host_run_command` n'y est pas :
+ * lettres. Chacun y est par une mesure : le relais peut partir même si le tour s'arrête pendant
+ * l'appel (`server/tests/agent-handoff-tool.test.ts`), et l'appel qu'un sous-agent avait en cours
+ * peut aller à son terme après le tour (`server/tests/subagent.integration.test.ts`). `host_run_command` n'y est pas :
  * le courtier des dossiers du poste n'est pas branché (`server/tests/non-retenu.test.ts`).
  */
 describe("Escouade (#516) : un travail qui peut continuer après l'arrêt du tour", () => {

@@ -717,7 +717,7 @@ describe("persistedInputMessages is the subtraction", () => {
 
   /*
    * Escouade (#516) : un relais laissé sans réponse par le tour d'avant, arrêté par son délai. Le
-   * relais part même si le tour s'arrête pendant l'appel, et l'autre collègue IA répond plus tard :
+   * relais peut partir même si le tour s'arrête pendant l'appel, et l'autre collègue IA répond plus tard :
    * le collègue IA lit la consigne de ne pas le refaire dans ce tour, pas « vérifie avant ».
    */
   test("un relais laissé sans réponse porte la consigne de ne pas le refaire dans ce tour (#516)", async () => {

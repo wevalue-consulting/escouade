@@ -1546,10 +1546,11 @@ changé : il est retiré.
 
 **Un relais ou un sous-agent dans un tour sans navigateur (#516).** Leur travail peut continuer
 après l'arrêt du tour qui les a demandés, comme une action d'ordinateur. Un relais (`message_bot`)
-n'écoute pas l'arrêt du tour : coupé pendant l'appel, il part quand même, après le tour, et l'autre
-collègue IA répond plus tard, dans un message à part. Un sous-agent ou une consultation
-(`run_subagent`) s'arrête avec le tour, mais l'appel que son propre tour avait en cours (une
-écriture chez une application, une action d'ordinateur, un relais) va à son terme après lui.
+n'écoute pas l'arrêt du tour : coupé pendant l'appel, il peut partir quand même, après le tour,
+sauf si une validation ou le partage privé le retiennent, et l'autre collègue IA répond alors plus
+tard, dans un message à part. Un sous-agent ou une consultation (`run_subagent`) s'arrête avec le
+tour, mais l'appel que son propre tour avait en cours (une écriture chez une application, une
+action d'ordinateur, un relais) peut aller à son terme après lui.
 Vérifier ne verrait pas encore leur effet. Restés sans réponse, ils reçoivent donc la même consigne
 que l'ordinateur : ne pas les refaire dans ce tour, et dire qu'il ne sait pas s'ils ont eu lieu. Ils
 se lisent « Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu, et un relais ou un

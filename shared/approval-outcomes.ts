@@ -152,9 +152,10 @@ export const COMPUTER_MAYBE_IN_FLIGHT = `${MAYBE_RUN_HEAD}this computer action g
 /**
  * Escouade (#516) : la même consigne, dans un tour sans navigateur, pour un relais (`message_bot`)
  * ou un sous-agent (`run_subagent`) resté sans réponse (`MAY_STILL_RUN`, `shared/unanswered-calls.ts`).
- * Leur travail peut continuer après l'arrêt du tour qui les a demandés : le relais part même si le
- * tour s'arrête pendant l'appel, et l'autre collègue IA répond plus tard ; l'appel que le tour d'un
- * sous-agent avait en cours va à son terme après lui. Vérifier ne voit pas encore leur effet.
+ * Leur travail peut continuer après l'arrêt du tour qui les a demandés : le relais peut partir même
+ * si le tour s'arrête pendant l'appel, et l'autre collègue IA répond plus tard ; l'appel que le tour
+ * d'un sous-agent avait en cours peut aller à son terme après lui. Vérifier ne voit pas encore leur
+ * effet.
  *
  * Une phrase à elle, et non celle de l'ordinateur : « this computer action » serait faux d'un relais.
  * Même marque, même consigne, et comme pour l'ordinateur CE N'EST QU'UNE CONSIGNE, LUE PAR LE

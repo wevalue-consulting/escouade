@@ -140,11 +140,12 @@ export function computerActionMayHaveRun(name: string): boolean {
  * qui les a appelés, mesuré outil par outil. Dans un tour sans navigateur, restés sans réponse, ils
  * reçoivent la consigne de ne pas être refaits dans ce tour (`MAYBE_STILL_RUNNING`), comme une action
  * d'ordinateur, et non « vérifie avant de refaire » : vérifier ne voit pas encore leur effet.
- * - `message_bot`, le relais : l'outil n'écoute pas l'arrêt du tour. Coupé pendant l'appel, il part
- *   quand même, après le tour (`server/tests/agent-handoff-tool.test.ts`), et l'autre collègue IA
+ * - `message_bot`, le relais : l'outil n'écoute pas l'arrêt du tour. Coupé pendant l'appel, il peut
+ *   partir quand même, après le tour (`server/tests/agent-handoff-tool.test.ts`), sauf si une
+ *   validation, le partage privé ou le bureau des relais le retiennent ; parti, l'autre collègue IA
  *   répond plus tard, dans un message à part.
  * - `run_subagent`, le sous-agent et la consultation : leur tour s'arrête avec celui qui les a
- *   demandés, mais l'appel qu'il avait en cours va à son terme après lui
+ *   demandés, mais l'appel qu'il avait en cours peut aller à son terme après lui
  *   (`server/tests/subagent.integration.test.ts`) : une écriture chez une application, une action
  *   d'ordinateur, un relais.
  *

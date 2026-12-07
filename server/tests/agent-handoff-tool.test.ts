@@ -189,7 +189,8 @@ describe("what an accepted hop answers with", () => {
  *
  * Le tour qui s'arrête (son délai, un Stop) arrête son agent et donne le signal d'arrêt à ses outils ;
  * il n'attend pas qu'ils finissent, puis rend la conversation. Le relais n'écoute pas ce signal : coupé
- * pendant l'appel, il part après le tour, et sa réponse n'arrive jamais dans la conversation. Le tour
+ * pendant l'appel, il peut partir après le tour (ici, rien ne le retient : ni validation, ni partage
+ * privé, ni refus du bureau des relais), et sa réponse n'arrive jamais dans la conversation. Le tour
  * suivant le lit sans réponse alors que l'autre collègue IA travaille, ou va travailler, et répondra
  * plus tard : « vérifie avant de refaire » n'y verrait rien encore.
  */
