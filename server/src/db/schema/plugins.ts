@@ -1093,8 +1093,9 @@ export const sandboxedComponents = pgTable("sandboxed_components", {
  *
  * Escouade : `satisfied` (#561), une demande que personne n'a eu à valider parce que le collègue IA
  * tient déjà l'application qu'elle demande, donnée par une autre demande validée, par la page de
- * l'application ou par son propriétaire. `resolved_by` est la personne dont le don l'a satisfaite.
- * Voir `SATISFIED_BY` dans `plugins/app-access.ts` pour ce qui satisfait chaque sorte de demande.
+ * l'application ou par son propriétaire. `resolved_by` vaut alors `deployment` : la clôture est celle
+ * du système, et le registre cite le don qui l'a précédée (#597). Voir `SATISFIED_BY` dans
+ * `plugins/app-access.ts` pour ce qui satisfait chaque sorte de demande.
  */
 export const appAccessRequests = pgTable(
   "app_access_requests",

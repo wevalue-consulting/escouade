@@ -19,6 +19,7 @@ import {
 import type {
   AppAccessRequestRecord,
   AppDirectory,
+  SettleCause,
 } from "../plugin-store/app-access";
 import {
   CatalogueEntryUnknownError,
@@ -28,7 +29,7 @@ import {
 } from "../store";
 import { enableComposioApp } from "./composio-apps";
 import type { PluginRouteContext } from "./context";
-import { sharedGrantApproval } from "./grants";
+import { settleAfterGrant, sharedGrantApproval } from "./grants";
 
 type RouteContext = Context<{ Variables: AppVariables }>;
 
@@ -167,20 +168,21 @@ export function mountAppAccessRoutes({
 
   /**
    * Escouade (#561) : après un don à ce collègue IA, ferme `satisfied` les demandes en attente qu'il
-   * rend sans objet, et rend leurs identifiants. Rien pour une demande sans collègue IA.
+   * rend sans objet, et rend leurs identifiants. Rien pour une demande sans collègue IA. Après le
+   * don et à part (#597) : une clôture qui échoue ne change pas la réponse ; voir
+   * {@link settleAfterGrant}.
    */
   const settleRequests = async (
     agentId: string | null,
     context: RouteContext,
+    after: Omit<SettleCause, "by">,
   ): Promise<string[]> =>
     agentId
-      ? (
-          await store.settleAppAccessRequests({
-            agentId,
-            by: context.var.actor.id,
-            composioConfigured,
-          })
-        ).map((settled) => settled.id)
+      ? settleAfterGrant(store, {
+          agentId,
+          after: { ...after, by: context.var.actor.id },
+          composioConfigured,
+        })
       : [];
 
   /**
@@ -448,7 +450,12 @@ export function mountAppAccessRoutes({
      * sont satisfaites par ce don, et ne restent pas « en attente ». Après la validation seulement :
      * une validation qui n'aboutit pas ne ferme rien. Voir `settleAppAccessRequests`.
      */
-    const satisfied = await settleRequests(closed.agentId, context);
+    const satisfied = await settleRequests(closed.agentId, context, {
+      via: "approval",
+      app: closed.appKey,
+      refs: granted,
+      request: closed.id,
+    });
     return context.json({ request: closed, enabled, granted, satisfied });
   };
 
@@ -824,7 +831,11 @@ export function mountAppAccessRoutes({
     });
     await approveShared();
     // Escouade (#561) : les demandes des autres pour ce collègue IA et cette application.
-    await settleRequests(agentId, context);
+    await settleRequests(agentId, context, {
+      via: "owner_give",
+      app: access.key,
+      refs,
+    });
     return context.json({ granted: refs });
   });
 

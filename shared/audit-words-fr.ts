@@ -116,6 +116,9 @@ export const AUDIT_EVENT_WORDS_FR: Readonly<Record<string, string>> = {
   // #561 : fermée sans validation, le collègue IA tenant déjà l'application demandée.
   "app_access.satisfied":
     "Clore une demande d'application déjà donnée au collègue IA",
+  // #597 : la même clôture, en échec après le don ; le résultat de la ligne dit « Non abouti ».
+  "app_access.satisfy_failed":
+    "Clore les demandes d'une application déjà donnée au collègue IA",
   "app_access.owner_granted": "Partager une application",
   "app_access.owner_revoked": "Arrêter de partager une application",
   "plugin.grants_translated":

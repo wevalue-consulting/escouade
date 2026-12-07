@@ -10,7 +10,11 @@ import {
   or,
   type SQL,
 } from "drizzle-orm";
-import { type AuditEventInput, recordAuditEvent } from "../../audit";
+import {
+  type AuditEventInput,
+  DEPLOYMENT_INITIATOR,
+  recordAuditEvent,
+} from "../../audit";
 import {
   agentProfiles,
   agents,
@@ -53,7 +57,7 @@ import {
   offeredCatalogue,
 } from "../catalogue";
 import type { StoreContext } from "./context";
-import { iso } from "./model";
+import { DEPLOYMENT_ACTOR, iso } from "./model";
 
 /**
  * One app as this module resolves it before anybody's connection is asked about: which rows are
@@ -165,6 +169,32 @@ export type AppAccessRequestRecord = {
   createdAt: string;
   resolvedAt: string | null;
   resolvedBy: string | null;
+};
+
+/**
+ * Escouade (#597) : le don après lequel des demandes sont closes `satisfied`, tel que le registre le
+ * cite. La clôture est l'œuvre du système, pas de la personne qui a donné : ce don n'en est que la
+ * référence. Il peut porter sur une autre application que celle d'une demande close, quand une
+ * demande attendait encore alors que le collègue IA tenait déjà son application.
+ */
+export type SettleCause = {
+  /** La personne qui a fait le don. */
+  by: string;
+  /**
+   * Par où : la validation d'une demande, une action donnée seule, des actions enregistrées
+   * ensemble sur la page de l'application, le don du propriétaire du collègue IA.
+   */
+  via: "approval" | "grant" | "grants_changed" | "owner_give";
+  /**
+   * L'application donnée : la ligne nommée par la route pour un don fait depuis la page de
+   * l'application (`grant`, `grants_changed`), la clé de l'application pour une validation ou le don
+   * du propriétaire. Les deux ne diffèrent que pour une ligne en double de la même application.
+   */
+  app: string;
+  /** Les actions données, vides quand le collègue IA tenait déjà l'application. */
+  refs: string[];
+  /** La demande validée, pour `approval`. */
+  request?: string;
 };
 
 /**
@@ -492,6 +522,60 @@ export function appAccessMethods(context: StoreContext) {
   /** The server halves of a Bot's MCP grants. */
   async function grantedServerIds(agentId: string): Promise<Set<string>> {
     return new Set((await grantsByServer(agentId)).keys());
+  }
+
+  /**
+   * Escouade (#597) : ce qu'un collègue IA tient d'une application, rangé en lectures et en
+   * écritures, pour la ligne du registre d'une demande satisfaite. `rowIds` sont toutes les lignes
+   * de l'application. Une action se range comme la validation la range (`appTools`) ; une action
+   * dont l'outil n'est plus listé compte comme une écriture, comme pour {@link classifyTool}.
+   */
+  async function heldActions(
+    agentId: string,
+    rowIds: string[],
+  ): Promise<{ reads: string[]; writes: string[] }> {
+    const serverOf = (ref: string) =>
+      ref.slice(0, Math.max(ref.indexOf("/"), 0));
+    const refs = (
+      await database
+        .select({ ref: pluginGrants.ref })
+        .from(pluginGrants)
+        .where(
+          and(eq(pluginGrants.kind, "mcp"), eq(pluginGrants.agentId, agentId)),
+        )
+    )
+      .map((grant) => grant.ref)
+      .filter((ref) => rowIds.includes(serverOf(ref)))
+      .sort();
+    const tools =
+      refs.length > 0
+        ? await database
+            .select({
+              serverId: mcpTools.serverId,
+              name: mcpTools.name,
+              effect: mcpTools.effect,
+            })
+            .from(mcpTools)
+            .where(inArray(mcpTools.serverId, rowIds))
+        : [];
+    const listed = new Map(
+      tools.map((tool) => [`${tool.serverId}/${tool.name}`, tool]),
+    );
+    const reads: string[] = [];
+    const writes: string[] = [];
+    for (const ref of refs) {
+      const tool = listed.get(ref);
+      const read =
+        tool !== undefined &&
+        classifyTool(
+          catalogueEntry(tool.serverId),
+          tool.name,
+          true,
+          tool.effect,
+        ) === "read";
+      (read ? reads : writes).push(ref);
+    }
+    return { reads, writes };
   }
 
   /** Who owns a Bot that still stands: a person's id, or null for one nobody owns or none at all. */
@@ -1295,11 +1379,19 @@ export function appAccessMethods(context: StoreContext) {
      * mise à jour conditionnelle de toutes les autres (`status = 'pending'`) : une demande qu'un
      * administrateur est en train de valider est déjà `approved` et n'est pas touchée, et une
      * validation qui arrive après celle-ci trouve la demande répondue et perd, en 409.
+     *
+     * LA CLÔTURE EST CELLE DU SYSTÈME (#597). `resolved_by` vaut {@link DEPLOYMENT_ACTOR}, et la ligne
+     * du registre n'a pas d'acteur : elle est lancée par le déploiement. Le don qui l'a précédée y est
+     * cité (`after`, {@link SettleCause}), et ce que le collègue IA tient de l'application de la
+     * demande y est écrit (`held`, lectures et écritures). Avant, la personne qui venait de donner
+     * était l'acteur de chaque clôture, même pour une demande d'une autre application qu'elle n'avait
+     * pas donnée. `held` dit aussi un accord partiel : une seule écriture clôt une demande, et la
+     * ligne montre que les lectures n'y sont pas.
      */
     async settleAppAccessRequests(input: {
       agentId: string;
-      /** La personne dont le don satisfait les demandes : `resolved_by` et l'acteur du registre. */
-      by: string;
+      /** Le don après lequel les demandes sont closes : la référence que le registre cite. */
+      after: SettleCause;
       composioConfigured: boolean;
     }): Promise<AppAccessRequestRecord[]> {
       const pending = await database
@@ -1320,8 +1412,13 @@ export function appAccessMethods(context: StoreContext) {
       const granted = await grantedServerIds(input.agentId);
       const held = new Map<
         string,
-        { granted: boolean; unavailable: Unavailable | null } | null
+        {
+          granted: boolean;
+          unavailable: Unavailable | null;
+          rowIds: string[];
+        } | null
       >();
+      const actions = new Map<string, { reads: string[]; writes: string[] }>();
       const settled: AppAccessRequestRecord[] = [];
       for (const request of pending) {
         if (!held.has(request.appKey)) {
@@ -1339,33 +1436,45 @@ export function appAccessMethods(context: StoreContext) {
             : [];
           held.set(
             request.appKey,
-            described
+            described && candidate
               ? {
                   granted: described.access.granted,
                   unavailable: described.unavailable,
+                  rowIds: [candidate.key, ...candidate.rowIds],
                 }
               : null,
           );
         }
         const facts = held.get(request.appKey);
         if (!facts || !SATISFIED_BY[request.kind](facts)) continue;
+        /*
+         * Escouade (#597) : lu AVANT la fermeture. Une lecture qui échoue ici laisse la demande en
+         * attente ; lue après, elle laissait une demande close sans sa ligne au registre.
+         */
+        if (!actions.has(request.appKey))
+          actions.set(
+            request.appKey,
+            await heldActions(input.agentId, facts.rowIds),
+          );
         const closed = await closeRequest({
           id: request.id,
           status: "satisfied",
-          by: input.by,
+          by: DEPLOYMENT_ACTOR,
         });
         if (!closed) continue;
         await recordAuditEvent(auditStore, {
           eventType: "app_access.satisfied",
           targetType: "mcp_server",
           targetId: closed.appKey,
-          actorUserId: input.by,
+          initiator: DEPLOYMENT_INITIATOR,
           payload: {
             request: closed.id,
             app: closed.appKey,
             bot: closed.agentId,
             kind: closed.kind,
             requestedBy: closed.requestedBy,
+            after: input.after,
+            held: actions.get(request.appKey),
           },
         });
         settled.push(closed);
@@ -1384,6 +1493,7 @@ export function appAccessMethods(context: StoreContext) {
           | "app_access.approved"
           | "app_access.dismissed"
           | "app_access.refused"
+          | "app_access.satisfy_failed"
           | "app_access.owner_granted"
           | "app_access.owner_revoked"
           | "shared_use.owner_approved"
