@@ -250,7 +250,7 @@ body {
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   body {
     @apply bg-background text-foreground text-base;
@@ -424,6 +424,8 @@ body {
   padding: 0 1.25rem;
   background: var(--band);
   color: var(--band-foreground);
+  /* L'anneau de focus du lien d'accueil : --ring ne ferait que 2,5:1 sur le bleu nuit (#528). */
+  --ring: var(--band-foreground);
 }
 /* En sombre, le bandeau et la barre latérale sont presque du même bleu : un filet les sépare. */
 .dark .escouade-band {
@@ -478,8 +480,14 @@ body {
  * Couleurs forcées (contraste élevé de Windows) : le navigateur retire les fonds et les ombres. La
  * ligne choisie garderait seulement sa graisse ; elle prend un contour aux couleurs du système, sauf
  * quand le focus clavier dessine déjà le sien. Le bandeau, sur le fond du système, garde un filet.
+ * L'anneau de focus des composants est une ombre (`ring-*`), retirée ici, et `outline-none` retire
+ * leur contour : le focus clavier prend un contour à la couleur du texte du système (#528).
  */
 @media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
   [data-sidebar="menu-button"][data-active]:not([data-active="false"]):not(
     :focus-visible
   ) {
