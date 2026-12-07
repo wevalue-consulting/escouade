@@ -245,6 +245,8 @@ function build(
       // A single-user OpenBot is reached only from this machine: its window's own loopback address.
       OPENBOT_PUBLIC_URL: options.singleUser ? undefined : PUBLIC,
       AGENT_COMPUTER_URL: computerUrl,
+      // Escouade (#180) : à plusieurs personnes, l'ordinateur partagé doit être accepté.
+      OPENBOT_SHARED_COMPUTER: "true",
       COMPUTER_TOKEN,
       ...(browserUrl ? { OPENBOT_BROWSER_URL: browserUrl } : {}),
       ...(options.singleUser

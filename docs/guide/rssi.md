@@ -63,11 +63,34 @@ ligne.
   <img src="../assets/decision-clair.svg" alt="Décision d'une action : règles de refus, règles d'autorisation, catégorie sensible, validation de l'agent ; exécutée ou refusée, toujours inscrite au registre." width="100%">
 </picture>
 
-- **Isolation** : les collègues IA travaillent dans un conteneur (navigateur, fichiers, terminal) :
-  un par personne avec le superviseur, un seul pour toutes les personnes sur l'ordinateur partagé, et
-  un à lui pour un collègue IA Isolé (voir [Les mots de passe des sites](#les-mots-de-passe-des-sites),
-  « Le partage de l'ordinateur »). Sous Docker, l'exécution sous gVisor est possible (`COMPUTER_RUNTIME=runsc`).
-  Kubernetes n'est pas pris en charge aujourd'hui.
+- **Isolation** : les collègues IA travaillent sur un ordinateur (navigateur, fichiers, terminal),
+  fourni de l'une de deux façons (`server/src/config.ts`, `computerConfig`). Le superviseur l'emporte
+  quand les deux adresses sont posées (voir aussi [Les mots de passe des
+  sites](#les-mots-de-passe-des-sites), « Le partage de l'ordinateur ») :
+  - **avec le superviseur Docker** (`COMPUTER_SUPERVISOR_URL`), un ordinateur par personne, partagé
+    par tous ses collègues IA. Chacun y a son dossier et son profil de navigateur, sans frontière
+    entre eux : une commande lancée pour l'un lit les fichiers et les sessions des autres
+    (`server/src/computer/computer-key.ts`). Un collègue IA qui lit un contenu piégé peut donc, par
+    le terminal, lire ce que les autres collègues IA de la même personne ont sur son ordinateur, mais
+    pas ceux d'une autre personne ;
+  - **un collègue IA marqué « Isolé »** (superviseur seulement) a son propre ordinateur, partagé par
+    toutes les personnes qui l'utilisent, avec les comptes connectés dessus : une connexion faite par
+    l'une vaut pour toutes (`server/src/agents/isolation.ts`). Un collègue IA « Isolé » public met
+    donc ses comptes à la portée de tous ceux qui l'utilisent ;
+  - **l'ordinateur partagé** (`AGENT_COMPUTER_URL` sans superviseur, l'image tout-en-un) sert tous
+    les collègues IA de toutes les personnes : ce n'est pas une frontière de sécurité. Une commande
+    lancée pour l'une lit les fichiers et les sessions des autres. **Quand plusieurs personnes
+    peuvent se connecter** (un fournisseur d'identité ou une autorité d'organisation configurés, donc
+    sans `OPENBOT_SINGLE_USER`), **le serveur refuse de démarrer sur l'ordinateur partagé**, sauf
+    `OPENBOT_SHARED_COMPUTER=true`, qui accepte ce partage en connaissance de cause (#180). Le refus
+    dit : « Plusieurs personnes peuvent se connecter à ce déploiement, et leurs collègues IA
+    partageraient un seul ordinateur (AGENT_COMPUTER_URL) : une commande lancée pour l'une lirait
+    les fichiers et les sessions des autres. Donnez un ordinateur à chaque personne
+    (COMPUTER_SUPERVISOR_URL), ou écrivez OPENBOT_SHARED_COMPUTER=true pour accepter ce partage, puis
+    redémarrez Escouade. » Vérifié par `server/tests/ordinateur-partage-plusieurs.test.ts`.
+
+  gVisor (`COMPUTER_RUNTIME=runsc`, sous Docker) isole l'ordinateur de l'hôte, pas les collègues IA
+  entre eux. Kubernetes n'est pas pris en charge.
 - **Règles d'action** : chaque action passe la politique du déploiement (CEL) avant de s'exécuter.
   Le moteur refuse ce qu'aucune règle n'autorise, et une règle cassée refuse. La politique livrée
   autorise tout (`allow: ["true"]`) : par défaut, ce sont les validations des actions sensibles, la
@@ -1630,8 +1653,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   en ajout seul, et elles gardent le message brut, adresse comprise, jusqu'à leur purge par la
   durée de conservation (`AUDIT_RETENTION_DAYS`). Un export fait avant cette version les contient
   aussi.
-- Le registre est en ajout seul dans la base : une contrainte empêche de modifier ou supprimer une
-  ligne.
+- La base refuse toute modification d'une ligne du registre, et toute suppression, sauf celle des
+  lignes plus anciennes que la durée de conservation que déclare la purge (`AUDIT_RETENTION_DAYS` ;
+  non posée, conservation illimitée). Cette garantie ne tient pas contre le compte de base de données
+  de l'application, qui possède la table : il peut déclarer une autre durée dans sa session, ou
+  retirer le déclencheur (`server/drizzle/0007_audit_retention_window.sql`). La séparation des rôles
+  de base de données qui fermerait ce point est suivie dans #12.
 - Export JSON ou CSV depuis **Admin → Audit**, avec les filtres de la liste.
 
 ## Les mots de passe des sites
@@ -1717,7 +1744,10 @@ protégés, et quiconque lit le volume les lit (`agent-computer/src/profiles.ts`
 - **Sur l'ordinateur partagé** (fournisseur `shared` : `AGENT_COMPUTER_URL` sans
   `COMPUTER_SUPERVISOR_URL`), un seul ordinateur sert toutes les personnes, et aucun collègue IA ne
   peut y être isolé. Les sessions de toutes les personnes sont sur son disque, à portée d'une commande
-  de n'importe quel collègue IA. Un ordinateur par personne passe par le superviseur.
+  de n'importe quel collègue IA. Un ordinateur par personne passe par le superviseur. À plusieurs
+  personnes, le serveur refuse de démarrer sur l'ordinateur partagé sans
+  `OPENBOT_SHARED_COMPUTER=true` (voir [Ce qu'un collègue IA peut faire](#ce-quun-collègue-ia-peut-faire),
+  « Isolation »).
 - **Un collègue IA Isolé** (superviseur seulement) a son propre ordinateur, partagé par tous ceux qui
   peuvent l'utiliser : une connexion faite pour lui vaut pour eux tous.
 
@@ -2103,6 +2133,16 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   l'autoriser pour une conversation ou toujours. Toute autre valeur que « Demander à chaque fois
   (par défaut) » est une décision de l'administrateur, inscrite au registre.
 - Les domaines admis à la connexion (`SIGNIN_ALLOWED_EMAIL_DOMAINS`).
+- La façon de fournir les ordinateurs des collègues IA : `COMPUTER_SUPERVISOR_URL` (un ordinateur
+  par personne) ou `AGENT_COMPUTER_URL` seule (un ordinateur pour toutes les personnes). Si
+  `OPENBOT_SHARED_COMPUTER=true` est posée, le partage de l'ordinateur entre les personnes est une
+  décision du déploiement : elle doit être écrite et assumée (voir « Isolation »).
+- Les collègues IA « Isolé » publics : chacun partage son ordinateur, et les comptes connectés
+  dessus, entre toutes les personnes qui l'utilisent. Un administrateur peut retirer ce droit à
+  tous, ou le réserver à des groupes ou des rôles.
+- `AUDIT_RETENTION_DAYS` : la durée de conservation du registre, fixée selon la politique d'archivage
+  de l'organisation. Non posée, le registre est conservé sans limite ; posée, la purge supprime les
+  lignes plus anciennes.
 - `KEY_ENCRYPTION_KEY` : générée pour ce déploiement, gardée hors de la base et de ses sauvegardes
   (qui détient les deux lit le coffre), et copiée en lieu sûr (sans elle, le coffre est illisible).
 - `BETTER_AUTH_SECRET` : généré pour ce déploiement (`openssl rand -base64 32`), gardé comme

@@ -864,6 +864,7 @@ base reste la référence. Désactivé tant qu'aucun endpoint n'est défini.
 | `AGENT_COMPUTER_URL` | Adresse du poste partagé. Absente : les routes des postes ne sont pas montées. |
 | `COMPUTER_TOKEN` | Secret exigé par tout poste. Un poste créé pour une personne ou un collègue IA isolé reçoit un jeton dérivé, qui n'ouvre que lui. |
 | `COMPUTER_SUPERVISOR_URL` | Adresse du superviseur : un poste par personne. Absente : tous partagent `AGENT_COMPUTER_URL`. |
+| `OPENBOT_SHARED_COMPUTER` | `true`, et seulement cette valeur, accepte que plusieurs personnes partagent le poste de `AGENT_COMPUTER_URL`. Sans elle, un déploiement où plusieurs personnes peuvent se connecter (fournisseur d'identité ou `OPENBOT_ORGANIZATION_AUTH_URL`) refuse de démarrer sur ce poste sans `COMPUTER_SUPERVISOR_URL` (#180). Sans effet avec le superviseur ou pour une personne seule (`OPENBOT_SINGLE_USER=true`). Voir le [guide du RSSI](guide/rssi.md#ce-quun-collègue-ia-peut-faire). |
 | `SUPERVISOR_TOKEN` | Jeton exigé par le superviseur. |
 | `COMPUTER_RUNTIME` | `runsc` pour exécuter les postes sous gVisor. |
 | `COMPUTER_SANDBOX` | `on` active le bac à sable de Chromium lorsque l'hôte le permet. |

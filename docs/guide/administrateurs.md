@@ -854,6 +854,11 @@ INITIAL_ADMIN_EMAILS=<vos adresses d'administrateur>
 SIGNIN_ALLOWED_EMAIL_DOMAINS=<domaines de votre organisation, séparés par des virgules>
 ```
 
+Sur l'image tout-en-un, sans superviseur, plusieurs personnes partageraient alors un seul ordinateur :
+Escouade refuse de démarrer tant que vous n'avez pas donné un ordinateur à chaque personne
+(`COMPUTER_SUPERVISOR_URL`) ou accepté ce partage (`OPENBOT_SHARED_COMPUTER=true`). Voir
+[Ordinateur des collègues IA](#ordinateur-des-collègues-ia).
+
 Domaines ProConnect : `fca.integ01.dev-agentconnect.fr` (intégration, Internet),
 `fca.integ02.agentconnect.rie.gouv.fr` (intégration, RIE), `auth.agentconnect.gouv.fr` (production,
 Internet), `auth.agentconnect.rie.gouv.fr` (production, RIE).
@@ -1235,6 +1240,12 @@ Les pages d'apprentissage ne sont pas concernées.
 
 **Disponible.** **Administration → Registre** liste ce qui a été permis, refusé ou a échoué, avec pour chaque
 refus la règle en cause. Le registre s'exporte en JSON ou en CSV, avec les mêmes filtres que la liste.
+
+**Conservation.** `AUDIT_RETENTION_DAYS` fixe la durée de conservation du registre, en jours (au
+moins `1`) ; la purge supprime les lignes plus anciennes. Non posée, le registre est conservé sans
+limite. La base refuse toute autre modification ou suppression d'une ligne, sauf de la part du compte
+de base de données de l'application, qui possède la table (voir le
+[guide du RSSI](rssi.md#le-registre-daudit)).
 
 **Disponible.** Un passage de relais refusé dit son motif dans la colonne **Décision**, sous
 **Refusé** : un plafond atteint, un collègue IA non accordé, un refus de la personne à la carte de
@@ -2355,6 +2366,26 @@ posé à `on` ou `off` l'emporte.
 
 Ce n'est pas une frontière de sécurité : une commande lancée dans le terminal peut lire les autres
 dossiers. Pour séparer vraiment les personnes, donnez-leur un ordinateur chacune (superviseur).
+
+**Ordinateur partagé à plusieurs personnes : refusé sauf acceptation écrite** (#180). Quand plusieurs
+personnes peuvent se connecter (un fournisseur d'identité ou `OPENBOT_ORGANIZATION_AUTH_URL`
+configurés) et que les ordinateurs viennent de `AGENT_COMPUTER_URL` sans superviseur, Escouade refuse
+de démarrer et dit : « Plusieurs personnes peuvent se connecter à ce déploiement, et leurs collègues
+IA partageraient un seul ordinateur (AGENT_COMPUTER_URL) : une commande lancée pour l'une lirait les
+fichiers et les sessions des autres. Donnez un ordinateur à chaque personne
+(COMPUTER_SUPERVISOR_URL), ou écrivez OPENBOT_SHARED_COMPUTER=true pour accepter ce partage, puis
+redémarrez Escouade. » Deux issues :
+
+- donner un ordinateur à chaque personne : `COMPUTER_SUPERVISOR_URL` (la composition du dépôt le
+  pose déjà) ;
+- accepter le partage : `OPENBOT_SHARED_COMPUTER=true`, et seulement cette valeur, dans
+  l'environnement du serveur. Inscrivez ce choix dans les décisions de votre déploiement, et
+  envisagez de retirer le terminal aux collègues IA (`deny: intent == "run_command"`).
+
+Une personne seule (`OPENBOT_SINGLE_USER=true` sans fournisseur) n'est pas concernée.
+**Avant de passer à la version qui apporte ce refus**, un déploiement en image tout-en-un avec un
+fournisseur d'identité pose `OPENBOT_SHARED_COMPUTER=true` ou un superviseur : sinon il ne redémarre
+pas.
 
 ### Politique réseau des ordinateurs
 

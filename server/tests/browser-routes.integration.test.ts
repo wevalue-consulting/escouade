@@ -462,6 +462,8 @@ function build(
     // L'ancienne variable, que loadConfig ignore désormais.
     INTELLIGENCE_GATEWAY_WS_URL: OLD_GATEWAY,
     AGENT_COMPUTER_URL: `http://127.0.0.1:${COMPUTER_PORT}`,
+    // Escouade (#180) : à plusieurs personnes, l'ordinateur partagé doit être accepté.
+    OPENBOT_SHARED_COMPUTER: "true",
     COMPUTER_TOKEN,
     ...environment,
   };
