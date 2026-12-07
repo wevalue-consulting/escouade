@@ -132,8 +132,16 @@ type AgentArretable = ObservedAgent & { abortRun: () => void };
  * middleware du serveur exécute les outils accordés (`remoteAgentWithStandingRole`, copilot.ts), et
  * qu'une personne arrête depuis le navigateur.
  *
- * Rend une fonction à appeler au début de chaque run : elle rend l'arrêt de CE run, neuf, et un
- * arrêt d'un run d'avant ne compte pas pour lui.
+ * Rend une fonction à appeler au début de chaque run : elle rend l'arrêt de CE run, avec `fini`, à
+ * appeler à sa fin.
+ *
+ * L'ARRÊT D'UN RUN COURT DE LA FIN DU RUN D'AVANT À LA FIN DU SIEN (#665). Un arrêt demandé avant
+ * que le run ne commence compte pour lui : une pause tombée pendant que le tour se prépare, ou
+ * pendant que le runner le lance, avant que la chaîne de l'agent ne l'atteigne. Le remettre à zéro
+ * au début du run l'effaçait, et le run partait. Un arrêt du run d'avant, lui, ne compte pas : il
+ * est oublié à la fin de ce run (`fini`). Un arrêt qui tombe entre deux runs compte pour le
+ * suivant : dans le doute, rien ne part. Les deux chemins réels donnent de toute façon un agent
+ * neuf à chaque run (le clone du navigateur, l'agent du tour).
  *
  * DEUX ENTRÉES, ET LEUR ORDRE DIT QUI A ARRÊTÉ.
  * - `abortRun`, que tout arrêt finit par appeler : l'arrêt est demandé.
@@ -144,8 +152,11 @@ type AgentArretable = ObservedAgent & { abortRun: () => void };
  * trouve l'arrêt déjà demandé, et ce n'est pas celui d'une personne. La même règle que
  * `stoppingHere` dans run-turn.ts.
  */
-export function suivreLesArrets(agent: AgentArretable): () => ArretDuRun {
-  let courant = { demande: false, parUnePersonne: false };
+export function suivreLesArrets(
+  agent: AgentArretable,
+): () => ArretDuRun & { fini: () => void } {
+  const neuf = () => ({ demande: false, parUnePersonne: false });
+  let courant = neuf();
   observeDetachedRun(
     agent,
     () => courant.demande,
@@ -160,11 +171,13 @@ export function suivreLesArrets(agent: AgentArretable): () => ArretDuRun {
     return abortRun.call(this);
   };
   return () => {
-    const arret = { demande: false, parUnePersonne: false };
-    courant = arret;
+    const arret = courant;
     return {
       demande: () => arret.demande,
       parUnePersonne: () => arret.parUnePersonne,
+      fini: () => {
+        if (courant === arret) courant = neuf();
+      },
     };
   };
 }
