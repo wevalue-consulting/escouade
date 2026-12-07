@@ -123,6 +123,24 @@ des bulles s'allument quand il réfléchit, et il sourit quand il a fini. Un lec
 nom, son rôle de chef d'équipe et son état, et annonce quand un collègue IA attend votre validation.
 « A fini » ne se garde pas : après un rechargement de la page, le collègue IA est au repos.
 
+### Copier ou relancer une réponse
+
+**Disponible.** Sous chaque réponse terminée d'un collègue IA, un bouton **Copier** met la réponse
+dans le presse-papiers, en Markdown, telle qu'il l'a écrite : titres, listes, gras et blocs de code
+gardent leur marquage quand vous la collez dans un document (#529). « Copié » s'écrit à côté du
+bouton pendant deux secondes, et un lecteur d'écran l'annonce. Si le navigateur refuse la copie,
+« Échec de la copie » s'écrit à la place. Une réponse qui a lancé des recherches entre deux phrases
+se copie en entier, sans les étapes.
+
+Sous la dernière réponse, **Réessayer** demande une autre réponse à votre dernière demande : elle
+repart telle quelle, sans être retapée, et la nouvelle réponse remplace l'ancienne. Après le clic, le
+curseur revient dans la zone de saisie. Le bouton n'est pas là pendant que le collègue IA répond,
+hors ligne, ou quand un message attend son tour.
+
+Les boutons de la dernière réponse sont toujours visibles. Ceux des réponses plus anciennes paraissent
+quand la souris passe sur la réponse ou quand le clavier les atteint (touche Tab), pour ne pas
+charger la conversation. Sur un écran tactile, ils sont toujours visibles.
+
 ### Quand le modèle ne répond pas
 
 **Disponible.** Quand le fournisseur du modèle est en panne, refuse la demande ou s'arrête en

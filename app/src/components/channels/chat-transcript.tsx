@@ -114,6 +114,7 @@ import { useResultVisibility } from "@/lib/product-telemetry";
 import { readTeamBotConsent } from "@/lib/team-bots";
 import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
+import { AnswerActions, answersToCopy } from "./answer-actions";
 import { AppAccessCard } from "./app-access-card";
 import { ChannelAvatar } from "./avatar";
 import { isBrowserStep } from "./browser-activity";
@@ -184,8 +185,9 @@ type ChatTranscriptProps = {
    */
   stopped?: string;
   /**
-   * Escouade (#527) : relance la dernière demande de la personne. Dessiné en bouton « Réessayer »
-   * sous `stopped`, seulement quand l'appelant le passe.
+   * Escouade (#527, #529) : relance la dernière demande de la personne, seulement quand l'appelant le
+   * passe. Dessiné en bouton « Réessayer » à un seul endroit : sous `stopped` quand le tour a échoué,
+   * sinon sous la dernière réponse, si le dernier tour en a une (`AnswerActions`).
    */
   onRetry?: () => void;
   /**
@@ -889,6 +891,9 @@ function ResponsibilityFiring({
  */
 const TranscriptMessage = memo(function TranscriptMessage({
   commandLabels = "",
+  copyText,
+  lastAnswer = false,
+  onRetry,
   role,
   streaming = false,
   settled = true,
@@ -897,6 +902,15 @@ const TranscriptMessage = memo(function TranscriptMessage({
   messageId,
 }: {
   commandLabels?: string;
+  /**
+   * Escouade (#529) : posé sur la dernière ligne de texte d'une réponse, le Markdown de la réponse
+   * entière, que « Copier » met dans le presse-papiers (`answersToCopy`). Absent ailleurs.
+   */
+  copyText?: string | undefined;
+  /** Escouade (#529) : la dernière réponse du fil, dont les actions restent visibles. */
+  lastAnswer?: boolean;
+  /** Escouade (#529) : « Réessayer » sous cette réponse. Stable : la ligne reste mémoïsée. */
+  onRetry?: (() => void) | undefined;
   role: "user" | "assistant";
   threadId?: string;
   messageId: string;
@@ -945,6 +959,17 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * Bot saying something new. The id is what says whose it is; see `answerMessageId`.
    */
   const answerer = isUser ? null : answeredBy(messageId);
+  /*
+   * Escouade (#529) : une réponse n'a ses actions qu'une fois finie, et finie à l'écran : le tour est
+   * clos et le dévoilement progressif a rattrapé le texte. Un bouton sous une phrase encore en train
+   * de s'écrire copierait une réponse à moitié montrée.
+   */
+  const finished =
+    !isUser &&
+    copyText !== undefined &&
+    settled &&
+    !streaming &&
+    revealed.length >= text.length;
 
   return (
     <MessageRow
@@ -956,7 +981,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
           <ChannelAvatar participantIds={[answerer]} size={24} />
         </div>
       ) : null}
-      <MessageContent>
+      <MessageContent className={finished ? "group/answer" : undefined}>
         <Arriving>
           {answerer ? <AnswererName botId={answerer} /> : null}
           {/*
@@ -1024,6 +1049,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
               )}
             </BubbleContent>
           </Bubble>
+          {finished ? (
+            <AnswerActions
+              last={lastAnswer}
+              onRetry={onRetry}
+              text={copyText}
+            />
+          ) : null}
         </Arriving>
       </MessageContent>
     </MessageRow>
@@ -2320,6 +2352,17 @@ export function ChatTranscript({
   const lastBotWords = items.findLastIndex(
     (item) => item.kind === "text" && item.role === "assistant",
   );
+  /* Escouade (#529) : le Markdown de chaque réponse, sous sa dernière ligne de texte. */
+  const answers = answersToCopy(items);
+  /*
+   * Escouade (#529) : « Réessayer » sous la dernière réponse, si elle répond à la dernière demande et
+   * qu'aucun échec ne le porte déjà sous le fil. Passé par une référence, pour que la ligne garde une
+   * fonction stable et reste mémoïsée quand la vue redonne une nouvelle fonction à chaque rendu.
+   */
+  const retryRef = useRef(onRetry);
+  retryRef.current = onRetry;
+  const retryAnswer = useCallback(() => retryRef.current?.(), []);
+  const retryUnderAnswer = onRetry !== undefined && !stopped;
 
   /* One rule for both kinds of row — see `anchorRowIds`, which is where it is written down. */
   const anchorRows = anchorRowIds(items);
@@ -2589,6 +2632,13 @@ export function ChatTranscript({
           messageId={item.id}
           settled={!busy || index < turnStart}
           commandLabels={commandLabels}
+          copyText={answers.get(item.id)}
+          lastAnswer={index === lastBotWords && index >= turnStart}
+          onRetry={
+            retryUnderAnswer && index === lastBotWords && index >= turnStart
+              ? retryAnswer
+              : undefined
+          }
           role={item.role}
           streaming={
             busy && item.role === "assistant" && index === items.length - 1

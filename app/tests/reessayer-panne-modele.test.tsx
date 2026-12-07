@@ -7,7 +7,7 @@ import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationView } from "@/components/channels/conversation-view";
@@ -252,13 +252,41 @@ test("a model failure offers Retry, which runs the same request once, without re
   expect(retried?.role).toBe("user");
   expect(retried?.id).toBe(firstRequest?.id);
 
-  // The failure is over, and so is the button.
+  // The failure is over, and so is its button. Retry is now under the answer instead (#529).
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
-  expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+  const actions = await view.findByRole("group", { name: "Answer actions" });
+  expect(view.getAllByRole("button", { name: "Retry" })).toEqual([
+    within(actions).getByRole("button", { name: "Retry" }),
+  ]);
   // The caret went somewhere sensible: the composer, where the person carries on.
   expect(view.container.ownerDocument.activeElement).toBe(
     view.getByRole("textbox", { name: "Message" }),
   );
+});
+
+test("an answer offers Retry under it, which asks for another answer to the same request (#529)", async () => {
+  plans = [
+    { kind: "answers", text: ANSWER },
+    { kind: "answers", text: "A second take on the note." },
+  ];
+  const view = open();
+  await send(view, "Draft the committee note");
+  await view.findByText(ANSWER);
+  const actions = await view.findByRole("group", { name: "Answer actions" });
+  // No failure, so nothing under the transcript: the button belongs to the answer.
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+
+  act(() => within(actions).getByRole("button", { name: "Retry" }).click());
+  await view.findByText("A second take on the note.");
+  // The same request, sent again without the answer it replaces, once.
+  expect(runs).toHaveLength(2);
+  expect(runs[1]?.messages.map((message) => message.role)).toEqual(["user"]);
+  expect(requests(runs[1])).toEqual(["Draft the committee note"]);
+  await waitFor(() => expect(view.queryByText(ANSWER)).toBeNull());
+  // The new answer is the last one, with its own actions.
+  expect(
+    await view.findAllByRole("group", { name: "Answer actions" }),
+  ).toHaveLength(1);
 });
 
 test("Retry replaces a half-written answer instead of carrying on after it", async () => {

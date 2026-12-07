@@ -1695,11 +1695,13 @@ export function ChannelChat({
     void retryTurnRef.current().catch(() => undefined);
   }, []);
   /*
-   * Offert sous l'échec quand sa demande est dans le fil, que rien ne tourne, et que la conversation
-   * peut encore répondre. Pas pendant une question du collègue IA : ce qu'envoie la personne y répond.
+   * Offert quand la dernière demande est dans le fil, que rien ne tourne, et que la conversation peut
+   * encore répondre. Pas pendant une question du collègue IA : ce qu'envoie la personne y répond.
+   * Après un échec, seulement s'il se relance (#527) : le bouton va sous l'échec. Sans échec, il va
+   * sous la dernière réponse (#529), pour en demander une autre.
    */
   const retryOffered =
-    runError?.retryable === true &&
+    (runError === null || runError.retryable === true) &&
     channel.active &&
     !question &&
     !(agent.isRunning || turnsInFlight > 0 || carryingOn) &&
@@ -1961,7 +1963,7 @@ export function ChannelChat({
              * run before closing it; see server/src/channels/stall-guard.ts.
              */
             stopped={runError?.reason}
-            // Escouade (#527) : « Réessayer » sous l'échec, quand sa demande peut repartir.
+            // Escouade (#527, #529) : « Réessayer », sous l'échec ou sous la dernière réponse.
             onRetry={retryOffered ? retryLastRequest : undefined}
             /*
              * What the server says this conversation waits on: a Bot its Bot asked, a routine.
