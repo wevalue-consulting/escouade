@@ -17,11 +17,11 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [05](05-briques-publiques.md) | Grist et Docs, briques de La Suite numérique | v1 (Grist), pilote administration (Docs) | briques publiques |
 | [06](06-evaluation-modeles.md) | Évaluer les modèles sur nos cas d'usage | pilote administration | hors lot |
 | [07](07-visuels.md) | Les visages des collègues IA | v1 (états ; le béret retiré par la spec 16), pilote administration (dépôt d'un avatar) | hors lot |
-| [08](08-defauts-fermes.md) | Des défauts fermés | v1, avant l'homologation ; un réglage à l'écran de l'instance WeValue, et #112, avant l'ouverture aux Valuers. Parts v1 livrées | homologation |
+| [08](08-defauts-fermes.md) | Des défauts fermés | v1, avant l'homologation ; un réglage à l'écran de la première instance, et #112, avant l'ouverture aux Valuers. Parts v1 livrées | homologation |
 | [09](09-retirer-le-non-retenu.md) | Retirer ce qu'Escouade ne retient pas | v1 (masquer avant l'ouverture aux Valuers, fermer avant l'homologation : livrées), plus tard (retirer le code) | hors lot |
-| [10](10-une-seule-marque.md) | Une seule marque | v1 (logo d'Escouade, plus de lien vers l'amont : livrées), pilote administration (nom côté serveur, `/aide`), plus tard (Recorder, noms hérités) | hors lot |
+| [10](10-une-seule-marque.md) | Une seule marque | v1 (logo d'Escouade, plus de lien vers l'amont : livrées), pilote administration (nom côté serveur : livré ; `/aide`), plus tard (Recorder, noms hérités) | hors lot |
 | [11](11-un-seul-chemin-de-traduction.md) | Un seul chemin de traduction | v1 (skill de rédaction, textes en dur, erreurs de la dictée et des pièces jointes, registre : livrées), pilote administration (le reste) | hors lot |
-| [12](12-un-deploiement-qui-tient.md) | Un déploiement qui tient | v1 (conversation sortie de la mémoire : le test, puis la correction, livrés), pilote administration (réplica, chart) | hors lot ; nettoyage Intelligence (chart) |
+| [12](12-un-deploiement-qui-tient.md) | Un déploiement qui tient | v1 (conversation sortie de la mémoire : le test, puis la correction, livrés), pilote administration (réplica, chart : livrés) | hors lot ; nettoyage Intelligence (chart) |
 | [13](13-connexions-sans-redemander.md) | Des connexions sans redemander | v1 (guide, nom d'utilisateur masqué, demande échue fermée, puis l'accord sans navigateur : livrées), plus tard (l'accord dans la conversation ouverte) | hors lot |
 | [14](14-lui-parler-pendant-qu-il-travaille.md) | Lui parler pendant qu'il travaille | v1 (l'envoi en groupe, la réponse à une question pendant un autre tour, la file sur le serveur, le message remis entre deux pas, les réactions), plus tard (la remise en groupe, les collègues IA externes, la voix) ; Slack et Teams selon la question 7 | hors lot |
 | [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), confirmée par Félix le 7 décembre 2026 | hors lot |
@@ -39,16 +39,16 @@ Prérequis communs :
   marqueur de chef d'équipe), pour les specs 01, 02, 03 et 04.
 
 Les parts v1 des specs 01, 03 et 07 sont livrées, sauf la mesure de charge de la spec 01 (#128).
-La part Grist de la spec 05 est livrée dans le produit ; reste son installation sur l'instance WeValue.
+La part Grist de la spec 05 est livrée dans le produit ; reste son installation sur la première instance.
 La spec 04 vient en dernier. [`docs/v1.md`](../v1.md) les liste (points 9 à 12 et 14). Les specs 08
-à 12 viennent de l'analyse de cohérence du 5 décembre 2026. L'instance WeValue tourne depuis le
-4 décembre 2026, et elle est ouverte aux Valuers. Ce qui reste se place par rapport à deux jalons :
+à 12 viennent de l'analyse de cohérence du 5 décembre 2026. La première instance est installée et
+ouverte aux Valuers. Ce qui reste se place par rapport à deux jalons :
 
 - avant l'ouverture aux Valuers (point 6 de `docs/v1.md`) : l'ouverture est faite, et le réglage
-  à l'écran de l'instance, #112, #182, #184, #186, #188 et les trois issues de la spec 16 (#562,
+  à l'écran, #112, #182, #184, #186, #188 et les trois issues de la spec 16 (#562,
   #563, #564) sont livrés. Restent deux issues de la spec 15 (#505, #506) ;
-- avant l'homologation et l'ouverture du dépôt (point 13) : les parts v1 des specs 08 et 09 sont
-  livrées ; reste l'homologation (#12 : #549, #550, #551).
+- avant l'homologation (point 13) : les parts v1 des specs 08 et 09 sont livrées, et la sortie
+  réseau fermée (#550) ; reste l'homologation (#12 : #549, #551).
 
 Le rang de chaque issue est celui du Project, rangé par utilité (`CLAUDE.md`, « Le Project »).
 
@@ -75,11 +75,11 @@ livrée, le même jour.
 La spec 17 fait tenir l'exigence du 7 décembre 2026 : le produit empêche qu'un service lise les
 données d'un autre. Elle définit le service (un groupe de l'annuaire que l'exploitant déclare),
 relève ce qu'un collègue IA peut lire, source par source, et propose onze issues, dont une selon la
-question 17, chacune avec son essai à deux comptes de deux services. #601 et #605 en traitent déjà
+question 17, chacune avec son essai à deux comptes de deux services. #601 et #605 en ont traité
 deux cas à part : le compte du propriétaire d'un collègue IA d'équipe, et l'ordinateur « Isolé »
 d'un collègue IA publié. Le responsable du produit a retenu, le 7 décembre 2026, les
 recommandations de ses questions 1, 3, 8 à 12 et 17. Un point de la question 17 reste ouvert : qui
-administre l'instance du premier client. Ses autres issues seront créées après sa fusion.
+administre l'instance du premier client. Ses autres issues sont créées (#624 à #633).
 
 Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
 

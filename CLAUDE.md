@@ -65,7 +65,7 @@ Colonnes (champ Status) : À faire, En cours, PR ouverte, Fait.
 - D : le premier client, l'administration, l'homologation ;
 - E : les cas limites ou théoriques, que personne ne rencontre aujourd'hui.
 
-Seule exception : les trois issues de la spec 16 (#562 à #564), placées en tête par Yacine et confirmées par Félix le 7 décembre 2026. Le champ Étape dit le jalon (v1, pilote administration, plus tard), pas le rang. Le champ Lot renvoie aux « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md`. Le Project suit les issues ; `gh project item-add` renvoie l'item existant, on le relance pour retrouver `$ITEM`. Si `gh project` refuse, lancer `gh auth refresh -s project`.
+Exception : un bloc qu'un mainteneur place en tête, et que Félix confirme, y reste quel que soit son palier (ainsi les trois issues de la spec 16, le 7 décembre 2026). Le champ Étape dit le jalon (v1, pilote administration, plus tard), pas le rang. Le champ Lot renvoie aux « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md`. Le Project suit les issues ; `gh project item-add` renvoie l'item existant, on le relance pour retrouver `$ITEM`. Si `gh project` refuse, lancer `gh auth refresh -s project`.
 
 | Champ | id | Options |
 |---|---|---|
@@ -74,9 +74,9 @@ Seule exception : les trois issues de la spec 16 (#562 à #564), placées en tê
 | Lot | `PVTSSF_lADOD_eNUc4BufCCzhsjVb8` | Mémoire locale `982e1d5f`, Nettoyage Intelligence `e20ede3b`, Briques publiques `2aef454a`, Homologation `7f19e05a`, Hors lot `9a2dce43` |
 | Palier | `PVTSSF_lADOD_eNUc4BufCCzhs_nQA` | A `ad9e8b0e`, B `b38f7aa4`, C `78064340`, D `bdf7d8c5`, E `38ec35d6` |
 
-On prend la première issue libre de cette liste, qui suit l'ordre du Project. On saute une issue qui attend une autre issue, une PR ou une décision (son corps ou ses commentaires le disent), et on prend la suivante. Un agent ne change pas cet ordre de lui-même : il le demande à un humain.
+On prend la première issue libre de ce dépôt (les lignes `escouade#…`) dans cette liste, qui suit l'ordre du Project. On saute une issue qui attend une autre issue, une PR ou une décision (son corps ou ses commentaires le disent), et on prend la suivante. Un agent ne change pas cet ordre de lui-même : il le demande à un humain.
 
-Le Project suit aussi des issues du dépôt de l'instance et du site : la commande affiche le dépôt devant le numéro. Le Project dépasse 100 éléments, et GitHub n'en rend que 100 par page : la commande lit toutes les pages (`--paginate`). Une commande sans `--paginate` ni `after:$endCursor` ne montre que les 100 premiers éléments, et cache les issues ajoutées en dernier.
+Le Project suit aussi des issues du dépôt de l'instance et du site : la commande affiche le dépôt devant le numéro. Elles se prennent depuis leur dépôt, où le même numéro désigne une autre issue : les commandes de « Prendre une issue » ne valent que pour `escouade`. Le Project dépasse 100 éléments, et GitHub n'en rend que 100 par page : la commande lit toutes les pages (`--paginate`). Une commande sans `--paginate` ni `after:$endCursor` ne montre que les 100 premiers éléments, et cache les issues ajoutées en dernier.
 
 ```bash
 gh api graphql --paginate -f query='query($endCursor:String){organization(login:"wevalue-consulting"){projectV2(number:2){items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{content{... on Issue{number title repository{name}}} status: fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} etape: fieldValueByName(name:"Étape"){... on ProjectV2ItemFieldSingleSelectValue{name}} palier: fieldValueByName(name:"Palier"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' --jq '.data.organization.projectV2.items.nodes[] | select(.status.name=="À faire") | "\(.content.repository.name)#\(.content.number) [\(.palier.name) · \(.etape.name)] \(.content.title)"'
