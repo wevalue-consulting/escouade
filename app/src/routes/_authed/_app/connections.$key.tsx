@@ -5,9 +5,9 @@ import {
   IconPlugOff,
   IconUsers,
 } from "@tabler/icons-react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, useParams } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { IdentityConnectionPage } from "@/components/connections/identity-connection-page";
 import {
   PageEmpty,
@@ -21,17 +21,10 @@ import {
   NotConnected,
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
+import { DisconnectOwnAccountDialog } from "@/components/plugins/disconnect-own-account";
 import { GrantList } from "@/components/plugins/grant-list";
 import { RoutinesConnectionPage } from "@/components/routines/routines-connection-page";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -51,14 +44,7 @@ import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { intlLocale, t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
-import {
-  disconnectConfirmation,
-  disconnectOutcome,
-} from "@/lib/plugins/disconnect-words";
-import {
-  connectAccountMutationOptions,
-  disconnectConnectionMutationOptions,
-} from "@/lib/plugins/mutations";
+import { connectAccountMutationOptions } from "@/lib/plugins/mutations";
 import {
   brokeredProvenance,
   disconnectSiblingsNotice,
@@ -238,16 +224,11 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
    * dialogue, qui dit ce que le fournisseur révoque ; ce qu'elle a fait est dit ensuite sur la page,
    * gardé pour l'application où elle a eu lieu, puisque la ligne repasse aussitôt à « Connecter ».
    */
-  const queryClient = useQueryClient();
   const [asking, setAsking] = useState(false);
   const [disconnected, setDisconnected] = useState<{
     key: string;
     said: string;
   } | null>(null);
-  const disconnect = useMutation(
-    disconnectConnectionMutationOptions(queryClient),
-  );
-  const keepFocus = useRef<HTMLButtonElement>(null);
 
   const connect = useMutation({
     ...connectAccountMutationOptions(),
@@ -764,11 +745,9 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
                          * vault credential, delete the row — in that order.
                          */
                         setNotice(null);
-                        disconnect.reset();
                         setAsking(true);
                       }}
                       className="whitespace-nowrap"
-                      disabled={disconnect.isPending}
                       variant="destructive"
                     >
                       {t(
@@ -807,69 +786,20 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
       </PageSection>
 
       {/*
-       * Escouade (#75) : la confirmation, à côté du menu et non dedans, ouverte par son état. Elle dit
-       * ce que le fournisseur révoque, ou ce qui reste à faire chez lui, avant que la personne ne
-       * confirme. La sortie sûre (Annuler) prend le focus. Un refus du serveur est dit dans le
-       * dialogue, où la personne a demandé ; il reste ouvert tant que la demande est en cours.
+       * Escouade (#75, #464) : la confirmation, à côté du menu et non dedans, ouverte par son état ;
+       * la même que sur la page d'administration du connecteur.
        */}
-      <Dialog
-        onOpenChange={(open) => {
-          if (!disconnect.isPending) setAsking(open);
+      <DisconnectOwnAccountDialog
+        connector={{
+          key,
+          title: entry.title,
+          vendor: entry.vendor,
+          disconnect: entry.disconnect,
         }}
+        onDisconnected={(said) => setDisconnected({ key, said })}
+        onOpenChange={setAsking}
         open={asking}
-      >
-        <DialogContent initialFocus={keepFocus}>
-          <DialogHeader>
-            <DialogTitle>
-              {t(
-                `Déconnecter votre compte ${entry.title} ?`,
-                `Disconnect your ${entry.title} account?`,
-              )}
-            </DialogTitle>
-          </DialogHeader>
-          <DialogBody className="mt-4 text-sm">
-            <p>{disconnectConfirmation(entry, entry.disconnect)}</p>
-            {disconnect.error ? (
-              <p className="mt-2 text-destructive" role="alert">
-                {disconnect.error.message}
-              </p>
-            ) : null}
-          </DialogBody>
-          <DialogFooter className="mt-4">
-            <Button
-              disabled={disconnect.isPending}
-              onClick={() => setAsking(false)}
-              ref={keepFocus}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {t("Annuler", "Cancel")}
-            </Button>
-            <Button
-              disabled={disconnect.isPending}
-              onClick={() =>
-                disconnect.mutate(key, {
-                  onSuccess: (outcome) => {
-                    setDisconnected({
-                      key,
-                      said: disconnectOutcome(entry, outcome),
-                    });
-                    setAsking(false);
-                  },
-                })
-              }
-              size="sm"
-              type="button"
-              variant="destructive"
-            >
-              {disconnect.isPending
-                ? t("Déconnexion…", "Disconnecting…")
-                : t("Déconnecter", "Disconnect")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      />
 
       {connection ? (
         <PageSection

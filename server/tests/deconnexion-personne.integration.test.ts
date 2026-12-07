@@ -699,6 +699,8 @@ describe("ce que la route refuse, et ce qu'elle n'écrit pas", () => {
     expect(row?.payload).toMatchObject({
       reason: "self",
       vendorRevocationRequested: false,
+      // #464 : la raison pour laquelle rien n'a été demandé.
+      revocationSkipped: "vault_revoked",
     });
     expect(row?.payload).not.toHaveProperty("revocationFailure");
   });

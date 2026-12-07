@@ -1565,6 +1565,22 @@ export function createApp(
       }
 
       try {
+        /*
+         * Escouade (#464) : le jeton d'une personne pour un connecteur OAuth du catalogue est d'abord
+         * révoqué chez le fournisseur, borné et sans bloquer, puis au coffre, et le registre dit ce
+         * que le fournisseur a répondu. Tout autre identifiant passe par le coffre seul.
+         */
+        const personToken = await pluginStore?.revokePersonTokenAsAdmin({
+          credentialId: context.req.param("credentialId"),
+          actorUserId: context.var.actor.id,
+        });
+        if (personToken) {
+          const { id, revokedAt, ...vendorRevocation } = personToken;
+          return context.json({
+            credential: { id, revokedAt },
+            vendorRevocation,
+          });
+        }
         return context.json({
           credential: await credentialService.revoke(
             context.req.param("credentialId"),

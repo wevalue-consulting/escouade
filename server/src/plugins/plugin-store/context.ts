@@ -75,6 +75,26 @@ import {
   type Transaction,
 } from "./model";
 
+/**
+ * Escouade (#75, #341) : ce que le fournisseur a répondu à la révocation d'un jeton de personne, en
+ * un mot. `null` : rien n'a été demandé, faute de point de révocation.
+ */
+type VendorRevocation =
+  | { vendorRevocationRequested: true }
+  | {
+      vendorRevocationRequested: false;
+      revocationFailure: RevocationFailure | "no_client" | "unreadable";
+    }
+  | null;
+
+/** Escouade (#464) : où révoquer le jeton d'un connecteur, et avec quel client, avant de le lire. */
+type VendorRevocationPlan = {
+  revocationUrl: string;
+  /** Google : le jeton seul, sans indice ni client (`revokeTokenOnly`). */
+  tokenOnly: boolean;
+  client: OAuthClient | null;
+};
+
 /** What a person is told when Entra will not issue a token for them, in words they can act on. */
 function entraRefusal(reason: EntraRefusal, title: string): string {
   switch (reason) {
@@ -2336,28 +2356,12 @@ export function createStoreContext(options: PluginStoreOptions) {
     serverId: string;
     credentialId: string;
     client?: OAuthClient | null;
-  }): Promise<
-    | { vendorRevocationRequested: true }
-    | {
-        vendorRevocationRequested: false;
-        revocationFailure: RevocationFailure | "no_client" | "unreadable";
-      }
-    | null
-  > {
-    const entry = catalogueEntry(input.serverId);
-    if (!entry) return null;
-    const revocationUrl = grantRevocationUrl(entry);
-    if (!revocationUrl) return null;
-    const tokenOnly = revokesTokenOnly(entry);
-    let client: OAuthClient | null = null;
+  }): Promise<VendorRevocation> {
+    const plan = await vendorRevocationPlan(input);
+    if (plan === null) return null;
+    if ("failure" in plan) return plan.failure;
     let refreshToken: string;
     try {
-      if (!tokenOnly) {
-        client =
-          input.client === undefined
-            ? await storedOAuthClient(input.serverId)
-            : input.client;
-      }
       refreshToken = await decryptCredentialForUse(
         encryptionKey,
         credentials,
@@ -2369,20 +2373,77 @@ export function createStoreContext(options: PluginStoreOptions) {
         revocationFailure: "unreadable",
       };
     }
-    if (!tokenOnly && !client)
+    return await sendVendorRevocation(plan, refreshToken);
+  }
+
+  /**
+   * Escouade (#464) : la première moitié de {@link revokeAtVendor}, sans le jeton. Où révoquer, et
+   * avec quel client : lu AVANT qu'un appelant ne verrouille la ligne du coffre, comme le
+   * rafraîchissement lit son client avant sa transaction (le client est par connecteur, pas ce que
+   * le verrou protège, et le lire sous le verrou prendrait une seconde connexion du pool pendant que
+   * la première tient la ligne).
+   *
+   * `null` : rien à révoquer (pas d'entrée au catalogue, pas d'adresse). `failure` : un client qui ne
+   * se lit pas, dit comme {@link revokeAtVendor} le disait (`unreadable`).
+   */
+  async function vendorRevocationPlan(input: {
+    serverId: string;
+    client?: OAuthClient | null;
+  }): Promise<
+    | VendorRevocationPlan
+    | {
+        failure: {
+          vendorRevocationRequested: false;
+          revocationFailure: "unreadable";
+        };
+      }
+    | null
+  > {
+    const entry = catalogueEntry(input.serverId);
+    if (!entry) return null;
+    const revocationUrl = grantRevocationUrl(entry);
+    if (!revocationUrl) return null;
+    const tokenOnly = revokesTokenOnly(entry);
+    try {
+      const client = tokenOnly
+        ? null
+        : input.client === undefined
+          ? await storedOAuthClient(input.serverId)
+          : input.client;
+      return { revocationUrl, tokenOnly, client };
+    } catch {
+      return {
+        failure: {
+          vendorRevocationRequested: false,
+          revocationFailure: "unreadable",
+        },
+      };
+    }
+  }
+
+  /**
+   * Escouade (#464) : la seconde moitié de {@link revokeAtVendor}, l'appel lui-même, avec le jeton
+   * déjà lu. Sans le client qu'il faudrait, `no_client` ; sinon l'appel borné de
+   * `revokeTokenOverHttp` (10 s, sans redirection, seul un 200 compte). Ne lève pas.
+   */
+  async function sendVendorRevocation(
+    plan: VendorRevocationPlan,
+    refreshToken: string,
+  ): Promise<VendorRevocation> {
+    if (!plan.tokenOnly && !plan.client)
       return {
         vendorRevocationRequested: false,
         revocationFailure: "no_client",
       };
     const request = {
-      revocationUrl,
+      revocationUrl: plan.revocationUrl,
       token: refreshToken,
       tokenTypeHint: "refresh_token" as const,
     };
     const revoked = await revokeTokenOverHttp(
-      tokenOnly || !client
+      plan.tokenOnly || !plan.client
         ? { ...request, tokenOnly: true }
-        : { ...request, client },
+        : { ...request, client: plan.client },
     );
     return revoked.ok
       ? { vendorRevocationRequested: true }
@@ -2392,6 +2453,80 @@ export function createStoreContext(options: PluginStoreOptions) {
         };
   }
 
+  /**
+   * Escouade (#464) : révoquer chez le fournisseur le jeton d'une personne, puis au coffre, SOUS LE
+   * VERROU DE SA LIGNE, dans la transaction de l'appelant.
+   *
+   * LA COURSE QUE CECI FERME. Le rafraîchissement ({@link connectionTokenFor}) verrouille la ligne du
+   * coffre (`FOR UPDATE`), présente le jeton au fournisseur et, chez un fournisseur qui fait tourner
+   * ses jetons, écrit le nouveau à sa place. Une déconnexion qui lisait le jeton sans ce verrou
+   * pouvait le lire, laisser un rafraîchissement l'échanger et écrire le suivant, puis révoquer
+   * l'ancien : le registre disait « révoqué », et le jeton tourné restait valable chez le
+   * fournisseur. Sous le même verrou, le rafraîchissement attend la fin de la révocation, puis trouve
+   * la ligne révoquée et refuse sans rien présenter.
+   *
+   * Le verrou est tenu pendant l'appel au fournisseur, borné à 10 s, comme le rafraîchissement le
+   * tient pendant le sien : il n'arrête que les appels de cette personne à ce connecteur, qui
+   * échoueraient de toute façon une fois la déconnexion faite.
+   *
+   * La transaction ne touche que cette ligne : le jeton se lit et se déchiffre ici, jamais par une
+   * autre connexion du pool pendant que celle-ci tient le verrou (`db/client.ts`). `plan` vient de
+   * {@link vendorRevocationPlan}, lu avant. `withdrawalRevocationAsSaid`, qui relit le client du jour,
+   * vient après la transaction.
+   *
+   * `held: false` : la ligne n'existe pas, ou elle était déjà révoquée (par un `invalid_grant`, un
+   * administrateur, une autre déconnexion) ; rien n'est demandé au fournisseur ni écrit au coffre.
+   */
+  async function revokeHeldTokenUnderLock(
+    transaction: Transaction,
+    input: {
+      credentialId: string;
+      plan: Awaited<ReturnType<typeof vendorRevocationPlan>>;
+    },
+  ): Promise<
+    | { held: false }
+    | { held: true; revocation: VendorRevocation; revokedAt: Date }
+  > {
+    const [locked] = await transaction
+      .select({
+        encryptedValue: credentialRows.encryptedValue,
+        revokedAt: credentialRows.revokedAt,
+      })
+      .from(credentialRows)
+      .where(eq(credentialRows.id, input.credentialId))
+      .for("update");
+    if (!locked || locked.revokedAt) return { held: false };
+
+    const { plan } = input;
+    let revocation: VendorRevocation;
+    if (plan === null) {
+      revocation = null;
+    } else if ("failure" in plan) {
+      revocation = plan.failure;
+    } else {
+      let refreshToken: string | null = null;
+      try {
+        refreshToken = await decryptSecret(
+          encryptionKey,
+          locked.encryptedValue,
+          credentialPlace(input.credentialId),
+        );
+      } catch {
+        refreshToken = null;
+      }
+      revocation =
+        refreshToken === null
+          ? {
+              vendorRevocationRequested: false,
+              revocationFailure: "unreadable",
+            }
+          : await sendVendorRevocation(plan, refreshToken);
+    }
+    // Quoi qu'ait répondu le fournisseur : la révocation ne bloque jamais le retrait.
+    const revokedAt = await credentials.revoke(input.credentialId, transaction);
+    return { held: true, revocation, revokedAt };
+  }
+
   return {
     options,
     database,
@@ -2399,6 +2534,8 @@ export function createStoreContext(options: PluginStoreOptions) {
     credentials,
     encryptionKey,
     revokeAtVendor,
+    vendorRevocationPlan,
+    revokeHeldTokenUnderLock,
     injectedVendor,
     exchangeRefreshToken,
     registerClient,

@@ -107,6 +107,17 @@ export const AUDIT_EVENT_VARIANTS: ReadonlyMap<string, AuditEventVariant> =
         stringField: "revocationFailure",
       },
     ],
+    /*
+     * Escouade (#464) : le jeton d'une personne qu'un administrateur a révoqué au coffre, et que le
+     * fournisseur n'a pas révoqué (`revocationFailure`) : il peut y rester valable.
+     */
+    [
+      "credential.revoked:revocation_failed",
+      {
+        eventType: "credential.revoked",
+        stringField: "revocationFailure",
+      },
+    ],
     // Escouade (#364) : les anciennes actions sur un dossier, toutes, puis refusées, puis sans suite.
     [
       "configuration.changed:host_access",

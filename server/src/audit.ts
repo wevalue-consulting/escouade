@@ -77,6 +77,16 @@ export const auditEventTypes = [
    * only the successes were written.
    */
   "credential.rotation_refused",
+  /*
+   * A credential an administrator revoked in the vault (Credentials › Revoke).
+   *
+   * Escouade (#464) : quand c'est le jeton d'une personne pour un connecteur OAuth du catalogue
+   * (`mcp_user_token`), il est d'abord révoqué chez le fournisseur, avec la règle de la déconnexion
+   * (borné à 10 s, sans redirection, sans bloquer), et la ligne porte `kind`, `server`, `owner` (la
+   * personne) et ce que le fournisseur a répondu : `vendorRevocationRequested`, et `revocationFailure`
+   * en un mot sur un échec, que la page du registre dit « Non abouti »
+   * (`credential.revoked:revocation_failed`). Jamais le jeton ni l'adresse de révocation.
+   */
   "credential.revoked",
   /**
    * Which coworker an untagged message was routed to, and why.
@@ -357,6 +367,11 @@ export const auditEventTypes = [
    * propriétaire (`owner`). Le jeton est révoqué chez le fournisseur dans les mêmes cas, puis effacé
    * du coffre même quand la révocation échoue. Sans point de révocation (Microsoft 365, Docs et
    * Fichiers sans la variable), `false` sans `revocationFailure` : ce n'est pas un échec.
+   *
+   * Escouade (#464) : une connexion qui ne désignait plus qu'un jeton déjà révoqué au coffre (par un
+   * `invalid_grant`, ou par un administrateur dans Identifiants, qui a alors demandé lui-même la
+   * révocation chez le fournisseur, `credential.revoked`) est effacée sans rien demander : `false`,
+   * avec `revocationSkipped: "vault_revoked"`, ce qui en dit la raison.
    */
   "mcp.account_disconnected",
   /*

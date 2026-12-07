@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { createAuditStore, recordAuditEvent } from "../../audit";
 import { CredentialRefusedError } from "../../credentials";
 import type { Database } from "../../db/client";
+import { reasonWithoutStatement } from "../../db/query-failure";
 import {
   auditEvents,
   brokeredAccounts,
@@ -94,6 +95,8 @@ export function connectionMethods(context: StoreContext) {
     siblingsEndedBy,
     clearEndedSiblings,
     revokeAtVendor,
+    vendorRevocationPlan,
+    revokeHeldTokenUnderLock,
   } = context;
   return {
     /**
@@ -3733,27 +3736,37 @@ export function connectionMethods(context: StoreContext) {
      * (personne, connecteur). Le compte d'une autre personne au même connecteur n'est ni lu, ni
      * révoqué, ni effacé.
      *
-     * DANS CET ORDRE, comme au retrait d'une personne ({@link retireConnectionsFor}) :
-     * 1. Chez le fournisseur d'abord, tant que le coffre lit encore le jeton : {@link revokeAtVendor}
-     *    (l'adresse du catalogue ou de la configuration, sans redirection, 10 s au plus, seul un 200
-     *    compte), puis `withdrawalRevocationAsSaid` (#364 : un 200 de Notion ne dit révoqué que le
-     *    jeton du client d'aujourd'hui). Notion EST révoqué ici : la réserve de #364 ne vaut que pour
-     *    la reconnexion, où une nouvelle connexion est à garder (arbitrage du pilote). Microsoft 365,
-     *    ou Docs et Fichiers sans `LASUITE_OIDC_REVOCATION_URL` : rien ne part.
-     * 2. Puis le coffre, quoi qu'ait répondu le fournisseur : un échec, un délai dépassé, un
-     *    fournisseur injoignable, ou même une révocation qui lève, n'empêchent pas la déconnexion. Le
-     *    jeton révoqué au coffre et la ligne qui le désigne effacée, dans une seule transaction :
-     *    une ligne restée seule ferait dire « Connecté » à la page pour toujours.
-     * 3. Puis le registre : `mcp.account_disconnected`, la personne pour auteur (`actorUserId`,
+     * DANS CET ORDRE :
+     * 1. Où révoquer et avec quel client (`vendorRevocationPlan`), lu avant tout verrou.
+     * 2. Dans une transaction, pour chaque jeton vivant de la personne, SOUS LE VERROU DE SA LIGNE
+     *    (#464, `revokeHeldTokenUnderLock`) : le fournisseur d'abord, tant que le coffre lit encore
+     *    le jeton (l'adresse du catalogue ou de la configuration, sans redirection, 10 s au plus, seul
+     *    un 200 compte), puis le coffre, quoi qu'ait répondu le fournisseur ; puis la ligne qui le
+     *    désigne, effacée. Un rafraîchissement qui tombe pendant ce temps attend le verrou, puis
+     *    trouve le jeton révoqué : il ne peut plus en écrire un nouveau qui resterait valable chez le
+     *    fournisseur. Notion EST révoqué ici : la réserve de #364 ne vaut que pour la reconnexion, où
+     *    une nouvelle connexion est à garder (arbitrage du pilote). Microsoft 365, ou Docs et Fichiers
+     *    sans `LASUITE_OIDC_REVOCATION_URL` : rien ne part.
+     * 3. Après la transaction, `withdrawalRevocationAsSaid` (#364 : un 200 de Notion ne dit révoqué
+     *    que le jeton du client d'aujourd'hui), qui relit le client hors du verrou.
+     * 4. Puis le registre : `mcp.account_disconnected`, la personne pour auteur (`actorUserId`,
      *    `actor`) et pour propriétaire (`owner`), `reason: "self"`, et ce que le fournisseur a
      *    répondu (`vendorRevocationRequested`, `revocationFailure` en un mot). Jamais le jeton, le
      *    secret du client, ni l'adresse de révocation. Sans point de révocation, `false` et aucun mot
      *    d'échec : ce n'est pas un échec, et la ligne n'entre pas dans « Sans suite ».
      *
+     * UN REGISTRE QUI ÉCHOUE NE DÉFAIT PAS LA DÉCONNEXION (#464). Le coffre est déjà validé : le
+     * compte EST déconnecté, et répondre « impossible » ferait dire à la page le contraire de ce qui
+     * s'est passé, puis un 404 au second essai. L'échec du registre est écrit au journal du serveur
+     * (`oauth-disconnect-not-recorded`, sans jeton ni adresse), et la réponse dit ce que le
+     * fournisseur a fait.
+     *
      * Rend `disconnected: false` quand la personne n'a rien à ce connecteur, ou quand une autre
      * déconnexion de la même personne vient de passer : rien n'est écrit au registre. Une ligne qui
-     * désigne un jeton déjà révoqué au coffre est effacée, et inscrite, sans rien demander au
-     * fournisseur : Escouade ne détient plus de jeton à lui présenter.
+     * désigne un jeton déjà révoqué au coffre (par un `invalid_grant`, ou par un administrateur, qui a
+     * alors demandé lui-même la révocation chez le fournisseur, #464) est effacée, et inscrite avec
+     * `revocationSkipped: "vault_revoked"`, sans rien demander au fournisseur : Escouade ne détient
+     * plus de jeton à lui présenter.
      */
     async disconnectOwnConnection(input: {
       serverId: string;
@@ -3779,7 +3792,8 @@ export function connectionMethods(context: StoreContext) {
             isNull(credentialRows.revokedAt),
           ),
         )
-        .orderBy(asc(credentialRows.createdAt));
+        // Toujours le même ordre de verrous, d'une déconnexion à l'autre.
+        .orderBy(asc(credentialRows.id));
       const [pointer] = await database
         .select({ credentialId: mcpUserCredentials.credentialId })
         .from(mcpUserCredentials)
@@ -3792,41 +3806,23 @@ export function connectionMethods(context: StoreContext) {
         .limit(1);
       if (live.length === 0 && !pointer) return { disconnected: false };
 
-      // 1. Chez le fournisseur, jeton par jeton (il n'y en a qu'un d'ordinaire).
-      const asked: { id: string; revocation: WithdrawalRevocation }[] = [];
-      for (const credential of live) {
-        let revocation: WithdrawalRevocation;
-        try {
-          revocation = await withdrawalRevocationAsSaid(database, {
-            serverId: input.serverId,
-            credentialId: credential.id,
-            revocation: await revokeAtVendor({
-              serverId: input.serverId,
-              credentialId: credential.id,
-            }),
-          });
-        } catch {
-          // Ne bloque jamais : le jeton est effacé quand même, et le registre dit l'échec.
-          revocation = {
-            vendorRevocationRequested: false,
-            revocationFailure: "unreadable",
-          };
-        }
-        asked.push({ id: credential.id, revocation });
-      }
+      // 1. Où révoquer, et avec quel client : avant le verrou.
+      const plan =
+        live.length > 0
+          ? await vendorRevocationPlan({ serverId: input.serverId })
+          : null;
 
-      // 2. Le coffre et la ligne qui le désigne, ensemble.
-      const { revoked, pointerDeleted } = await database.transaction(
+      // 2. Chaque jeton sous le verrou de sa ligne, puis la ligne qui le désigne, ensemble.
+      const { held, pointerDeleted } = await database.transaction(
         async (transaction) => {
-          const revoked: typeof asked = [];
-          for (const credential of asked) {
-            try {
-              await credentials.revoke(credential.id, transaction);
-              revoked.push(credential);
-            } catch (error) {
-              // Une déconnexion concurrente l'a déjà révoqué : elle l'inscrit, pas celle-ci.
-              if (!(error instanceof CredentialRefusedError)) throw error;
-            }
+          const held: { id: string; revocation: WithdrawalRevocation }[] = [];
+          for (const credential of live) {
+            const outcome = await revokeHeldTokenUnderLock(transaction, {
+              credentialId: credential.id,
+              plan,
+            });
+            if (outcome.held)
+              held.push({ id: credential.id, revocation: outcome.revocation });
           }
           const deleted = await transaction
             .delete(mcpUserCredentials)
@@ -3837,40 +3833,65 @@ export function connectionMethods(context: StoreContext) {
               ),
             )
             .returning({ credentialId: mcpUserCredentials.credentialId });
-          return { revoked, pointerDeleted: deleted.length > 0 };
+          return { held, pointerDeleted: deleted.length > 0 };
         },
       );
 
-      /*
-       * 3. Le registre : une ligne par jeton que CETTE déconnexion a retiré, ou une seule pour une
-       * ligne qui ne désignait plus qu'un jeton déjà révoqué.
-       */
-      const rows: WithdrawalRevocation[] =
-        revoked.length > 0
-          ? revoked.map((credential) => credential.revocation)
-          : pointerDeleted
-            ? [null]
-            : [];
-      if (rows.length === 0) return { disconnected: false };
-      for (const revocation of rows) {
-        await recordAuditEvent(auditStore, {
-          eventType: "mcp.account_disconnected",
-          targetType: "mcp_server",
-          targetId: input.serverId,
-          actorUserId: input.userId,
-          payload: {
-            actor: input.userId,
-            server: input.serverId,
-            owner: input.userId,
-            // La personne elle-même, ni un administrateur ni un retrait (`BrokeredDisconnectReason`).
-            reason: "self",
-            ...(revocation ?? { vendorRevocationRequested: false }),
-          },
+      // 3. Hors du verrou : ce qu'un 200 dit vraiment (#364).
+      const rows: Record<string, unknown>[] = [];
+      for (const credential of held) {
+        rows.push({
+          ...((await withdrawalRevocationAsSaid(database, {
+            serverId: input.serverId,
+            credentialId: credential.id,
+            revocation: credential.revocation,
+          })) ?? { vendorRevocationRequested: false }),
         });
+      }
+      /*
+       * Une ligne qui ne désignait plus qu'un jeton déjà révoqué : effacée par CETTE déconnexion, et
+       * inscrite avec ce qui en dit la raison. Sans jeton à présenter, rien n'est demandé.
+       */
+      if (held.length === 0 && pointerDeleted)
+        rows.push({
+          vendorRevocationRequested: false,
+          revocationSkipped: "vault_revoked",
+        });
+      if (rows.length === 0) return { disconnected: false };
+
+      // 4. Le registre, qui ne défait pas ce qui est fait.
+      for (const revocation of rows) {
+        try {
+          await recordAuditEvent(auditStore, {
+            eventType: "mcp.account_disconnected",
+            targetType: "mcp_server",
+            targetId: input.serverId,
+            actorUserId: input.userId,
+            payload: {
+              actor: input.userId,
+              server: input.serverId,
+              owner: input.userId,
+              // La personne elle-même, ni un administrateur ni un retrait (`BrokeredDisconnectReason`).
+              reason: "self",
+              ...revocation,
+            },
+          });
+        } catch (error) {
+          console.error(
+            JSON.stringify({
+              type: "oauth-disconnect-not-recorded",
+              server: input.serverId,
+              owner: input.userId,
+              ...revocation,
+              note: "A person disconnected their own account and the audit trail could not record it. The token is revoked in the vault and the connection is gone; this line is the only record of it.",
+              error: reasonWithoutStatement(error),
+            }),
+          );
+        }
       }
       // Ce que la page dit à la personne : un échec l'emporte, puisque le jeton peut rester valable.
       for (const revocation of rows) {
-        if (revocation && !revocation.vendorRevocationRequested) {
+        if (typeof revocation.revocationFailure === "string") {
           return {
             disconnected: true,
             vendorRevocationRequested: false,
@@ -3881,8 +3902,96 @@ export function connectionMethods(context: StoreContext) {
       return {
         disconnected: true,
         vendorRevocationRequested: rows.some(
-          (revocation) => revocation?.vendorRevocationRequested === true,
+          (revocation) => revocation.vendorRevocationRequested === true,
         ),
+      };
+    },
+
+    /**
+     * Escouade (#464) : un administrateur révoque au coffre le jeton d'une personne pour un connecteur
+     * OAuth personnel du catalogue (Administration › Identifiants › Révoquer).
+     *
+     * LE FOURNISSEUR D'ABORD, avec la même règle que la déconnexion par la personne
+     * ({@link disconnectOwnConnection}) : sous le verrou de la ligne du coffre
+     * (`revokeHeldTokenUnderLock`), l'appel borné à 10 s, sans redirection ; puis le coffre, quoi
+     * qu'ait répondu le fournisseur. Avant #464, cette révocation ne regardait pas le genre du jeton
+     * et n'appelait personne : le jeton restait valable chez Google ou Notion, et la déconnexion qui
+     * suivait n'avait plus rien à lui présenter, puisque le coffre refuse de lire un jeton révoqué.
+     *
+     * Le registre : une seule ligne, `credential.revoked`, comme pour tout identifiant, avec
+     * l'administrateur pour auteur, et ici `server`, `owner` (la personne) et ce que le fournisseur a
+     * répondu (`vendorRevocationRequested`, `revocationFailure` en un mot). Un échec y est « Non
+     * abouti » (`credential.revoked:revocation_failed`). Jamais le jeton ni l'adresse.
+     *
+     * La ligne qui désigne le jeton n'est pas effacée : la page de la personne lit un jeton révoqué
+     * comme un accès retiré, et lui propose de reconnecter.
+     *
+     * `null` : ce n'est pas le jeton d'une personne pour un connecteur OAuth du catalogue (la
+     * messagerie range aussi ses accès sous `mcp_user_token`), ou il est déjà révoqué. L'appelant
+     * passe alors par la révocation du coffre, qui dit ce qu'elle a toujours dit.
+     */
+    async revokePersonTokenAsAdmin(input: {
+      credentialId: string;
+      actorUserId: string;
+    }): Promise<{
+      id: string;
+      revokedAt: Date;
+      vendorRevocationRequested: boolean;
+      revocationFailure?: string;
+    } | null> {
+      const [row] = await database
+        .select({
+          kind: credentialRows.kind,
+          provider: credentialRows.provider,
+          keyId: credentialRows.keyId,
+          revokedAt: credentialRows.revokedAt,
+        })
+        .from(credentialRows)
+        .where(eq(credentialRows.id, input.credentialId))
+        .limit(1);
+      if (
+        !row ||
+        row.revokedAt ||
+        row.kind !== "mcp_user_token" ||
+        catalogueEntry(row.provider)?.auth.kind !== "user-oauth"
+      )
+        return null;
+
+      const plan = await vendorRevocationPlan({ serverId: row.provider });
+      const outcome = await database.transaction((transaction) =>
+        revokeHeldTokenUnderLock(transaction, {
+          credentialId: input.credentialId,
+          plan,
+        }),
+      );
+      // Révoqué entre la lecture et le verrou : la réponse du coffre à un second clic.
+      if (!outcome.held)
+        throw new CredentialRefusedError(
+          "Credential was not found or already revoked",
+          404,
+        );
+      const revocation = (await withdrawalRevocationAsSaid(database, {
+        serverId: row.provider,
+        credentialId: input.credentialId,
+        revocation: outcome.revocation,
+      })) ?? { vendorRevocationRequested: false as const };
+
+      await recordAuditEvent(auditStore, {
+        eventType: "credential.revoked",
+        targetType: "credential",
+        targetId: input.credentialId,
+        actorUserId: input.actorUserId,
+        payload: {
+          kind: row.kind,
+          server: row.provider,
+          owner: row.keyId,
+          ...revocation,
+        },
+      });
+      return {
+        id: input.credentialId,
+        revokedAt: outcome.revokedAt,
+        ...revocation,
       };
     },
 

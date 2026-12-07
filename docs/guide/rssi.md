@@ -209,9 +209,9 @@ ligne.
     et la révocation n'en laisse aucune trace.
   - La révocation n'est pas essayée contre le vrai Google ni le vrai Notion dans ce dépôt : contre
     des fournisseurs simulés seulement.
-- **Quand Escouade cesse de détenir le jeton d'une personne (#75, #341)** : la personne se
-  déconnecte elle-même, un administrateur retire la personne d'Escouade, ou retire le connecteur.
-  Escouade révoque d'abord le jeton de
+- **Quand Escouade cesse de détenir le jeton d'une personne (#75, #341, #464)** : la personne se
+  déconnecte elle-même, un administrateur révoque son jeton dans **Identifiants**, la retire
+  d'Escouade, ou retire le connecteur. Escouade révoque d'abord le jeton de
   rafraîchissement chez le fournisseur, tant que le coffre le lit encore, puis l'efface du coffre.
   Le registre (`mcp.account_disconnected`) dit si le fournisseur l'a accepté
   (`vendorRevocationRequested`) et, sinon, pourquoi (`revocationFailure`) ; la page du registre dit
@@ -260,6 +260,34 @@ ligne.
     son consentement elle-même dans « Mes applications ». Après, la page dit si le fournisseur a
     confirmé, et sinon où couper l'accès. Un administrateur ne retire pas par cette route le compte
     d'une autre personne : il la retire d'Escouade, ou retire le connecteur.
+    **Sous le verrou de la ligne du coffre (#464).** Le rafraîchissement d'un jeton verrouille sa
+    ligne du coffre (`FOR UPDATE`) pendant l'échange chez le fournisseur et, chez un fournisseur qui
+    fait tourner ses jetons, y écrit le nouveau. La déconnexion lisait le jeton sans ce verrou : un
+    rafraîchissement tombé entre la lecture et la révocation pouvait écrire un nouveau jeton, et la
+    révocation partait avec l'ancien. Le registre disait « révoqué » ; le nouveau jeton, effacé du
+    coffre avec la ligne, pouvait rester valable chez le fournisseur. La déconnexion prend
+    maintenant le même verrou, lit le jeton sous lui, révoque, puis efface : un rafraîchissement
+    qui tombe pendant ce temps attend, puis trouve le jeton révoqué et ne présente rien (testé,
+    l'attente du verrou observée dans Postgres). Le verrou est tenu pendant l'appel au fournisseur,
+    10 secondes au plus, comme le rafraîchissement le tient pendant le sien ; il n'arrête que les
+    appels de cette personne à ce connecteur. **Limite** : le retrait d'une personne ou du
+    connecteur, et la reconnexion, lisent encore le jeton sans ce verrou ; la même course y reste
+    possible (relevé par #464, non traité).
+    **Un registre qui échoue (#464)** ne défait pas la déconnexion : le coffre est déjà validé, la
+    page dit ce qui s'est passé, et l'échec est écrit au journal du serveur
+    (`oauth-disconnect-not-recorded`, avec le connecteur, la personne et la réponse du fournisseur,
+    sans jeton ni adresse). Ce journal est alors la seule trace de la déconnexion.
+  - **Un administrateur révoque le jeton d'une personne dans Identifiants (#464)** : la ligne
+    `mcp_user_token` d'un connecteur OAuth du catalogue est d'abord révoquée chez le fournisseur,
+    sous le même verrou et avec la même règle (10 secondes au plus, sans redirection, un échec ne
+    bloque pas), puis au coffre. Avant #464, cette révocation n'appelait personne : le jeton restait
+    valable chez Google ou Notion, et la déconnexion qui suivait n'avait plus rien à lui présenter,
+    le coffre refusant de lire un jeton révoqué. Le registre écrit `credential.revoked` avec
+    l'administrateur pour auteur, `server`, `owner` et la réponse du fournisseur ; un échec y est
+    « Non abouti » (`credential.revoked:revocation_failed`, vue « Sans suite »). La déconnexion qui
+    suit efface la connexion sans rien demander et l'écrit (`revocationSkipped: vault_revoked`). Un
+    jeton révoqué au coffre avant #464 n'a pas été révoqué chez le fournisseur et ne peut plus
+    l'être par Escouade : seule la personne peut retirer l'accès chez le fournisseur.
 - **Quand une personne reconnecte un connecteur (#354)** : le nouveau jeton de rafraîchissement
   remplace l'ancien dans le coffre. Une fois le nouveau rangé, Escouade révoque l'ancien chez le
   fournisseur, sans que la personne attende, avec la même porte que le jeton refusé (10 secondes au

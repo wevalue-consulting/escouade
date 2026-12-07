@@ -152,6 +152,11 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
    */
   "mcp.account_disconnected:revocation_failed",
   /*
+   * Escouade (#464) : de même quand un administrateur révoque au coffre le jeton d'une personne pour
+   * un connecteur OAuth (Identifiants › Révoquer) et que le fournisseur n'a pas révoqué le sien.
+   */
+  "credential.revoked:revocation_failed",
+  /*
    * Escouade (#364) : une action sur un dossier de l'ordinateur de la personne, échouée ou arrêtée,
    * inscrite avant d'être celle d'un ordinateur (`configuration.changed`). Une variante, comme la
    * précédente : dite « Non abouti » sur sa ligne, elle manquait à la vue.

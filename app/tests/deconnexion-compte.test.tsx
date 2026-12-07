@@ -19,7 +19,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { locale, setLocale } from "@/lib/i18n";
@@ -37,6 +37,7 @@ import type {
 } from "@/lib/plugins/queries";
 import { PRODUCT } from "@/lib/product-name";
 import { Route as ConnectionRoute } from "@/routes/_authed/_app/connections.$key";
+import { Route as AdminPluginRoute } from "@/routes/_authed/admin/plugins/$key";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -47,6 +48,9 @@ import { settleReactWork } from "./settle-react-work";
  * Annuler qui n'envoie rien ; la demande `DELETE /api/plugins/connections/:id`, et elle seule ; ce
  * que la page dit après, y compris quand le fournisseur n'a pas confirmé la révocation ; un refus du
  * serveur dit dans le dialogue.
+ *
+ * #464 : la page d'administration du connecteur, où l'administrateur voit son propre compte
+ * (« Votre compte »), offre la même déconnexion, avec le même dialogue.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -383,5 +387,90 @@ describe("ce que la page dit, selon le fournisseur", () => {
     } finally {
       setLocale(before);
     }
+  });
+});
+
+/** La page d'administration du connecteur (`/admin/plugins/:key`), en édition d'équipe. */
+function drawAdmin(key: string) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  client.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    localEvaluation: false,
+    edition: "team",
+  });
+  const root = createRootRoute({ component: Outlet });
+  const authed = createRoute({
+    id: "/_authed",
+    getParentRoute: () => root,
+    component: Outlet,
+  });
+  const one = (
+    AdminPluginRoute as unknown as { update: (o: unknown) => unknown }
+  ).update({
+    id: "/admin/plugins/$key",
+    path: "/admin/plugins/$key",
+    getParentRoute: () => authed,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([authed.addChildren([one as never])]),
+    history: createMemoryHistory({
+      initialEntries: [`/admin/plugins/${key}`],
+    }),
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  return { view, user: userEvent.setup({ document }) };
+}
+
+describe("#464 : la page d'administration du connecteur, sur le compte de l'administrateur", () => {
+  test("« Déconnecter » demande la même confirmation, puis la page dit ce qui a été révoqué", async () => {
+    const { view, user } = drawAdmin("notion");
+    await user.click(await view.findByRole("button", { name: "Disconnect" }));
+    const dialog = await view.findByRole("dialog");
+
+    expect(writes).toEqual([]);
+    expect(dialog.textContent).toContain("Disconnect your Notion account?");
+    expect(dialog.textContent).toContain(
+      disconnectConfirmation({ title: "Notion", vendor: "Notion" }, "revoked"),
+    );
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Disconnect" }),
+    );
+
+    await waitFor(() =>
+      expect(writes).toEqual(["DELETE /api/plugins/connections/notion"]),
+    );
+    const said = await view.findByRole("status");
+    expect(said.textContent).toBe(
+      disconnectOutcome(
+        { title: "Notion", vendor: "Notion" },
+        { vendorRevocationRequested: true, disconnect: "revoked" },
+      ),
+    );
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  });
+
+  test("Annuler n'envoie rien", async () => {
+    const { view, user } = drawAdmin("notion");
+    await user.click(await view.findByRole("button", { name: "Disconnect" }));
+    const dialog = await view.findByRole("dialog");
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(writes).toEqual([]);
+  });
+
+  test("sans compte connecté, il n'y a rien à déconnecter", async () => {
+    connected = [];
+    const { view } = drawAdmin("notion");
+    await view.findByRole("button", { name: /^Connect/ });
+    expect(view.queryByRole("button", { name: "Disconnect" })).toBeNull();
   });
 });
