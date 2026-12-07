@@ -1245,6 +1245,10 @@ le serveur n'exécute pas les tâches programmées, l'écran le dit : « Les tâ
 s'exécutent pas. » Prévenez alors votre administrateur. Les messages du collègue IA sur ses échecs
 sont encore en anglais.
 
+Pour la direction des finances, voir
+[Suivre chaque mois l'exécution du budget](execution-budget.md) : une tâche programmée « le 5 de
+chaque mois » qui rend une note d'écarts sourcée (à l'essai, #578).
+
 ## Mémoire
 
 **Disponible.** **Capacités > Mémoire** montre ce que vos collègues IA retiennent de vous (**Vos

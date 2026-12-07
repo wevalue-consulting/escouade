@@ -1,0 +1,408 @@
+Exercice;Budget;Section;Chapitre;Article;Fonction;Libellé;Crédits ouverts;Engagé;Mandaté;Disponible
+2026;Budget principal;Fonctionnement;011;60611;020;Eau et assainissement;17660,00;15346,14;14099,81;2313,86
+2026;Budget principal;Fonctionnement;011;60611;211;Eau et assainissement;9360,00;7190,34;6702,30;2169,66
+2026;Budget principal;Fonctionnement;011;60611;212;Eau et assainissement;23250,00;15847,45;15356,87;7402,55
+2026;Budget principal;Fonctionnement;011;60611;281;Eau et assainissement;27660,00;23236,34;23127,56;4423,66
+2026;Budget principal;Fonctionnement;011;60611;313;Eau et assainissement;7520,00;6835,49;6447,88;684,51
+2026;Budget principal;Fonctionnement;011;60611;32;Eau et assainissement;7940,00;5137,53;4765,59;2802,47
+2026;Budget principal;Fonctionnement;011;60611;33;Eau et assainissement;19180,00;15697,11;14464,04;3482,89
+2026;Budget principal;Fonctionnement;011;60611;421;Eau et assainissement;26020,00;16547,31;14863,26;9472,69
+2026;Budget principal;Fonctionnement;011;60611;422;Eau et assainissement;20860,00;14476,13;13741,82;6383,87
+2026;Budget principal;Fonctionnement;011;60611;423;Eau et assainissement;13840,00;9327,15;9261,25;4512,85
+2026;Budget principal;Fonctionnement;011;60611;51;Eau et assainissement;16030,00;13792,91;13569,42;2237,09
+2026;Budget principal;Fonctionnement;011;60611;84;Eau et assainissement;27440,00;22870,12;22764,31;4569,88
+2026;Budget principal;Fonctionnement;011;60612;020;Énergie - Électricité;26910,00;19698,60;17553,09;7211,40
+2026;Budget principal;Fonctionnement;011;60612;211;Énergie - Électricité;5620,00;4800,29;4375,55;819,71
+2026;Budget principal;Fonctionnement;011;60612;212;Énergie - Électricité;3700,00;3970,65;3970,65;-270,65
+2026;Budget principal;Fonctionnement;011;60612;281;Énergie - Électricité;28110,00;19144,21;16920,21;8965,79
+2026;Budget principal;Fonctionnement;011;60612;311;Énergie - Électricité;14690,00;10245,29;9194,33;4444,71
+2026;Budget principal;Fonctionnement;011;60612;313;Énergie - Électricité;7350,00;6855,80;6301,51;494,20
+2026;Budget principal;Fonctionnement;011;60612;32;Énergie - Électricité;13770,00;11462,20;10522,56;2307,80
+2026;Budget principal;Fonctionnement;011;60612;33;Énergie - Électricité;18490,00;11163,69;10886,92;7326,31
+2026;Budget principal;Fonctionnement;011;60612;421;Énergie - Électricité;23690,00;20060,99;19623,72;3629,01
+2026;Budget principal;Fonctionnement;011;60612;422;Énergie - Électricité;25190,00;18758,78;18352,95;6431,22
+2026;Budget principal;Fonctionnement;011;60612;423;Énergie - Électricité;23880,00;16728,32;16241,79;7151,68
+2026;Budget principal;Fonctionnement;011;60612;84;Énergie - Électricité;18250,00;17235,47;16865,56;1014,53
+2026;Budget principal;Fonctionnement;011;60613;211;Chauffage urbain;9350,00;9159,43;8453,24;190,57
+2026;Budget principal;Fonctionnement;011;60613;212;Chauffage urbain;18080,00;13002,05;12086,29;5077,95
+2026;Budget principal;Fonctionnement;011;60613;32;Chauffage urbain;14970,00;10094,61;10006,71;4875,39
+2026;Budget principal;Fonctionnement;011;60621;020;Combustibles;17740,00;13066,17;12714,14;4673,83
+2026;Budget principal;Fonctionnement;011;60621;211;Combustibles;13370,00;9272,70;8744,70;4097,30
+2026;Budget principal;Fonctionnement;011;60621;212;Combustibles;26120,00;16488,18;15084,48;9631,82
+2026;Budget principal;Fonctionnement;011;60621;32;Combustibles;6560,00;5515,81;5302,05;1044,19
+2026;Budget principal;Fonctionnement;011;60621;422;Combustibles;6700,00;3790,42;3770,32;2909,58
+2026;Budget principal;Fonctionnement;011;60622;020;Carburants;10210,00;6626,23;6214,05;3583,77
+2026;Budget principal;Fonctionnement;011;60622;11;Carburants;6260,00;5222,91;4795,77;1037,09
+2026;Budget principal;Fonctionnement;011;60622;51;Carburants;17360,00;10495,40;9884,19;6864,60
+2026;Budget principal;Fonctionnement;011;60622;72;Carburants;15110,00;9205,48;8975,50;5904,52
+2026;Budget principal;Fonctionnement;011;60622;84;Carburants;28250,00;18189,92;16865,32;10060,08
+2026;Budget principal;Fonctionnement;011;60623;024;Alimentation;15590,00;14338,62;13888,66;1251,38
+2026;Budget principal;Fonctionnement;011;60623;281;Alimentation;21380,00;13074,15;12680,93;8305,85
+2026;Budget principal;Fonctionnement;011;60623;33;Alimentation;27560,00;23493,37;22470,32;4066,63
+2026;Budget principal;Fonctionnement;011;60623;421;Alimentation;26390,00;16428,57;15947,04;9961,43
+2026;Budget principal;Fonctionnement;011;60623;422;Alimentation;20960,00;19226,78;18735,08;1733,22
+2026;Budget principal;Fonctionnement;011;60623;423;Alimentation;3950,00;2883,18;2791,33;1066,82
+2026;Budget principal;Fonctionnement;011;60628;020;Autres fournitures non stockées;12920,00;7874,87;7241,95;5045,13
+2026;Budget principal;Fonctionnement;011;60628;211;Autres fournitures non stockées;24740,00;17631,58;17477,31;7108,42
+2026;Budget principal;Fonctionnement;011;60628;212;Autres fournitures non stockées;4030,00;2474,19;2316,18;1555,81
+2026;Budget principal;Fonctionnement;011;60628;32;Autres fournitures non stockées;8860,00;7835,24;7410,24;1024,76
+2026;Budget principal;Fonctionnement;011;60628;51;Autres fournitures non stockées;27630,00;23518,24;21567,51;4111,76
+2026;Budget principal;Fonctionnement;011;60628;84;Autres fournitures non stockées;21280,00;14611,92;13094,93;6668,08
+2026;Budget principal;Fonctionnement;011;60631;020;Fournitures d'entretien;27440,00;22417,25;21604,75;5022,75
+2026;Budget principal;Fonctionnement;011;60631;211;Fournitures d'entretien;18520,00;13849,08;13470,28;4670,92
+2026;Budget principal;Fonctionnement;011;60631;212;Fournitures d'entretien;20790,00;19267,24;18456,04;1522,76
+2026;Budget principal;Fonctionnement;011;60631;281;Fournitures d'entretien;21640,00;17797,43;16722,99;3842,57
+2026;Budget principal;Fonctionnement;011;60631;313;Fournitures d'entretien;21900,00;13973,01;12885,67;7926,99
+2026;Budget principal;Fonctionnement;011;60631;32;Fournitures d'entretien;22260,00;15085,00;13411,51;7175,00
+2026;Budget principal;Fonctionnement;011;60631;422;Fournitures d'entretien;8420,00;5513,36;5490,85;2906,64
+2026;Budget principal;Fonctionnement;011;60631;423;Fournitures d'entretien;10870,00;6366,68;6052,17;4503,32
+2026;Budget principal;Fonctionnement;011;60632;020;Fournitures de petit équipement;29020,00;20219,35;18594,45;8800,65
+2026;Budget principal;Fonctionnement;011;60632;11;Fournitures de petit équipement;9520,00;8070,47;7665,98;1449,53
+2026;Budget principal;Fonctionnement;011;60632;211;Fournitures de petit équipement;7900,00;4845,84;4627,57;3054,16
+2026;Budget principal;Fonctionnement;011;60632;212;Fournitures de petit équipement;20320,00;17694,92;16831,13;2625,08
+2026;Budget principal;Fonctionnement;011;60632;281;Fournitures de petit équipement;18320,00;17220,65;15997,98;1099,35
+2026;Budget principal;Fonctionnement;011;60632;311;Fournitures de petit équipement;19610,00;13017,63;12762,51;6592,37
+2026;Budget principal;Fonctionnement;011;60632;313;Fournitures de petit équipement;15370,00;10203,25;9819,00;5166,75
+2026;Budget principal;Fonctionnement;011;60632;32;Fournitures de petit équipement;14680,00;11893,83;10830,87;2786,17
+2026;Budget principal;Fonctionnement;011;60632;33;Fournitures de petit équipement;23810,00;16772,16;16458,37;7037,84
+2026;Budget principal;Fonctionnement;011;60632;422;Fournitures de petit équipement;11340,00;10234,61;9406,78;1105,39
+2026;Budget principal;Fonctionnement;011;60632;51;Fournitures de petit équipement;29620,00;28606,15;26250,97;1013,85
+2026;Budget principal;Fonctionnement;011;60632;84;Fournitures de petit équipement;28160,00;23994,95;22252,65;4165,05
+2026;Budget principal;Fonctionnement;011;60636;020;Vêtements de travail;18310,00;14574,02;13625,89;3735,98
+2026;Budget principal;Fonctionnement;011;60636;11;Vêtements de travail;13620,00;9130,60;8484,67;4489,40
+2026;Budget principal;Fonctionnement;011;60636;281;Vêtements de travail;10670,00;9449,02;8697,86;1220,98
+2026;Budget principal;Fonctionnement;011;60636;51;Vêtements de travail;8720,00;6643,80;6538,61;2076,20
+2026;Budget principal;Fonctionnement;011;60636;72;Vêtements de travail;7830,00;7321,96;7174,74;508,04
+2026;Budget principal;Fonctionnement;011;60636;84;Vêtements de travail;9920,00;7165,54;6466,27;2754,46
+2026;Budget principal;Fonctionnement;011;6064;020;Fournitures administratives;5930,00;4377,55;3921,24;1552,45
+2026;Budget principal;Fonctionnement;011;6064;023;Fournitures administratives;13120,00;9922,52;9735,07;3197,48
+2026;Budget principal;Fonctionnement;011;6064;11;Fournitures administratives;10960,00;7276,91;6769,37;3683,09
+2026;Budget principal;Fonctionnement;011;6064;211;Fournitures administratives;23020,00;18547,04;17697,18;4472,96
+2026;Budget principal;Fonctionnement;011;6064;212;Fournitures administratives;6330,00;3913,56;3632,77;2416,44
+2026;Budget principal;Fonctionnement;011;6064;313;Fournitures administratives;5210,00;3468,90;3187,60;1741,10
+2026;Budget principal;Fonctionnement;011;6064;33;Fournitures administratives;24970,00;17613,80;15657,85;7356,20
+2026;Budget principal;Fonctionnement;011;6064;421;Fournitures administratives;22500,00;22093,08;20534,35;406,92
+2026;Budget principal;Fonctionnement;011;6064;422;Fournitures administratives;22860,00;17028,81;15813,07;5831,19
+2026;Budget principal;Fonctionnement;011;6065;313;Livres, disques, cassettes (bibliothèques et médiathèques);11640,00;9072,39;8663,53;2567,61
+2026;Budget principal;Fonctionnement;011;6065;212;Livres, disques, cassettes (bibliothèques et médiathèques);13600,00;9354,60;8671,92;4245,40
+2026;Budget principal;Fonctionnement;011;6067;211;Fournitures scolaires;25810,00;18047,26;17564,55;7762,74
+2026;Budget principal;Fonctionnement;011;6067;212;Fournitures scolaires;11610,00;7837,23;6961,28;3772,77
+2026;Budget principal;Fonctionnement;011;6068;020;Autres matières et fournitures;11410,00;10818,72;10535,17;591,28
+2026;Budget principal;Fonctionnement;011;6068;51;Autres matières et fournitures;27310,00;18620,63;18519,87;8689,37
+2026;Budget principal;Fonctionnement;011;6068;84;Autres matières et fournitures;7970,00;5155,27;5094,13;2814,73
+2026;Budget principal;Fonctionnement;011;611;020;Contrats de prestations de services;4420,00;3456,79;3378,02;963,21
+2026;Budget principal;Fonctionnement;011;611;023;Contrats de prestations de services;10670,00;9357,00;9271,39;1313,00
+2026;Budget principal;Fonctionnement;011;611;024;Contrats de prestations de services;9540,00;5749,66;5491,98;3790,34
+2026;Budget principal;Fonctionnement;011;611;211;Contrats de prestations de services;9840,00;6236,55;5650,71;3603,45
+2026;Budget principal;Fonctionnement;011;611;212;Contrats de prestations de services;18660,00;16113,80;15328,75;2546,20
+2026;Budget principal;Fonctionnement;011;611;281;Contrats de prestations de services;28700,00;25958,51;25134,00;2741,49
+2026;Budget principal;Fonctionnement;011;611;311;Contrats de prestations de services;22690,00;14151,64;13122,10;8538,36
+2026;Budget principal;Fonctionnement;011;611;32;Contrats de prestations de services;26480,00;16341,73;15091,20;10138,27
+2026;Budget principal;Fonctionnement;011;611;33;Contrats de prestations de services;19150,00;12390,81;11408,26;6759,19
+2026;Budget principal;Fonctionnement;011;611;422;Contrats de prestations de services;12060,00;8101,89;7540,07;3958,11
+2026;Budget principal;Fonctionnement;011;611;423;Contrats de prestations de services;11160,00;8220,10;8042,48;2939,90
+2026;Budget principal;Fonctionnement;011;611;72;Contrats de prestations de services;15020,00;11708,94;11153,23;3311,06
+2026;Budget principal;Fonctionnement;011;6132;020;Locations immobilières;13720,00;12054,91;11344,05;1665,09
+2026;Budget principal;Fonctionnement;011;6132;311;Locations immobilières;25910,00;25145,47;23504,30;764,53
+2026;Budget principal;Fonctionnement;011;6132;33;Locations immobilières;20260,00;12582,93;12190,69;7677,07
+2026;Budget principal;Fonctionnement;011;6135;020;Locations mobilières;17100,00;15389,74;15292,14;1710,26
+2026;Budget principal;Fonctionnement;011;6135;024;Locations mobilières;14040,00;13854,29;12804,84;185,71
+2026;Budget principal;Fonctionnement;011;6135;211;Locations mobilières;5670,00;3931,87;3495,41;1738,13
+2026;Budget principal;Fonctionnement;011;6135;212;Locations mobilières;15870,00;11106,82;10786,07;4763,18
+2026;Budget principal;Fonctionnement;011;6135;311;Locations mobilières;4560,00;4230,04;4197,23;329,96
+2026;Budget principal;Fonctionnement;011;6135;32;Locations mobilières;24690,00;20034,73;19982,26;4655,27
+2026;Budget principal;Fonctionnement;011;6135;33;Locations mobilières;13770,00;8126,46;7875,97;5643,54
+2026;Budget principal;Fonctionnement;011;614;020;Charges locatives et de copropriété;23820,00;20885,08;20814,13;2934,92
+2026;Budget principal;Fonctionnement;011;614;313;Charges locatives et de copropriété;5960,00;3828,75;3669,41;2131,25
+2026;Budget principal;Fonctionnement;011;615221;020;Entretien et réparations bâtiments publics;8260,00;7373,26;7220,13;886,74
+2026;Budget principal;Fonctionnement;011;615221;026;Entretien et réparations bâtiments publics;20490,00;13594,62;13265,06;6895,38
+2026;Budget principal;Fonctionnement;011;615221;211;Entretien et réparations bâtiments publics;23960,00;15345,70;14568,04;8614,30
+2026;Budget principal;Fonctionnement;011;615221;212;Entretien et réparations bâtiments publics;10300,00;9393,42;9191,34;906,58
+2026;Budget principal;Fonctionnement;011;615221;281;Entretien et réparations bâtiments publics;27180,00;22967,29;20983,31;4212,71
+2026;Budget principal;Fonctionnement;011;615221;311;Entretien et réparations bâtiments publics;7830,00;4846,15;4472,87;2983,85
+2026;Budget principal;Fonctionnement;011;615221;313;Entretien et réparations bâtiments publics;16660,00;13724,35;12688,23;2935,65
+2026;Budget principal;Fonctionnement;011;615221;32;Entretien et réparations bâtiments publics;19860,00;14631,94;14558,69;5228,06
+2026;Budget principal;Fonctionnement;011;615221;33;Entretien et réparations bâtiments publics;22200,00;15064,91;14046,75;7135,09
+2026;Budget principal;Fonctionnement;011;615221;421;Entretien et réparations bâtiments publics;15650,00;9894,74;9570,48;5755,26
+2026;Budget principal;Fonctionnement;011;615221;422;Entretien et réparations bâtiments publics;6510,00;4490,87;4382,56;2019,13
+2026;Budget principal;Fonctionnement;011;615221;423;Entretien et réparations bâtiments publics;19900,00;14882,66;14053,07;5017,34
+2026;Budget principal;Fonctionnement;011;615231;84;Entretien et réparations voiries;5490,00;3853,78;3849,57;1636,22
+2026;Budget principal;Fonctionnement;011;615232;51;Entretien et réparations réseaux;26510,00;24527,05;22460,73;1982,95
+2026;Budget principal;Fonctionnement;011;615232;84;Entretien et réparations réseaux;22750,00;13083,66;12733,88;9666,34
+2026;Budget principal;Fonctionnement;011;61551;020;Entretien matériel roulant;23760,00;18155,48;16409,06;5604,52
+2026;Budget principal;Fonctionnement;011;61551;11;Entretien matériel roulant;8590,00;6605,18;6573,07;1984,82
+2026;Budget principal;Fonctionnement;011;61551;51;Entretien matériel roulant;14030,00;12041,27;10985,39;1988,73
+2026;Budget principal;Fonctionnement;011;61551;72;Entretien matériel roulant;7520,00;6906,30;6408,13;613,70
+2026;Budget principal;Fonctionnement;011;61551;84;Entretien matériel roulant;9290,00;7047,28;6395,61;2242,72
+2026;Budget principal;Fonctionnement;011;61558;020;Entretien autres biens mobiliers;25590,00;20464,56;20369,37;5125,44
+2026;Budget principal;Fonctionnement;011;61558;211;Entretien autres biens mobiliers;13560,00;7928,31;7526,33;5631,69
+2026;Budget principal;Fonctionnement;011;61558;212;Entretien autres biens mobiliers;18650,00;16285,02;16054,19;2364,98
+2026;Budget principal;Fonctionnement;011;61558;281;Entretien autres biens mobiliers;8780,00;5682,64;5096,67;3097,36
+2026;Budget principal;Fonctionnement;011;61558;313;Entretien autres biens mobiliers;10310,00;6866,54;6423,06;3443,46
+2026;Budget principal;Fonctionnement;011;61558;32;Entretien autres biens mobiliers;14310,00;9221,97;8490,88;5088,03
+2026;Budget principal;Fonctionnement;011;6156;020;Maintenance;25180,00;16373,21;14958,03;8806,79
+2026;Budget principal;Fonctionnement;011;6156;11;Maintenance;25400,00;22746,61;22307,33;2653,39
+2026;Budget principal;Fonctionnement;011;6156;211;Maintenance;28960,00;20763,34;20593,89;8196,66
+2026;Budget principal;Fonctionnement;011;6156;212;Maintenance;21760,00;17600,17;16367,11;4159,83
+2026;Budget principal;Fonctionnement;011;6156;281;Maintenance;12380,00;10653,56;9784,86;1726,44
+2026;Budget principal;Fonctionnement;011;6156;313;Maintenance;24030,00;19539,73;19124,04;4490,27
+2026;Budget principal;Fonctionnement;011;6156;32;Maintenance;4800,00;4386,80;4357,31;413,20
+2026;Budget principal;Fonctionnement;011;6156;422;Maintenance;17180,00;13365,67;12230,71;3814,33
+2026;Budget principal;Fonctionnement;011;6161;020;Primes d'assurance multirisques;8140,00;5341,46;4761,19;2798,54
+2026;Budget principal;Fonctionnement;011;6168;020;Autres primes d'assurance;9940,00;6548,45;6505,67;3391,55
+2026;Budget principal;Fonctionnement;011;6168;32;Autres primes d'assurance;13140,00;9190,89;8589,81;3949,11
+2026;Budget principal;Fonctionnement;011;6182;020;Documentation générale et technique;21680,00;17709,60;16209,71;3970,40
+2026;Budget principal;Fonctionnement;011;6182;313;Documentation générale et technique;16210,00;10318,35;9501,48;5891,65
+2026;Budget principal;Fonctionnement;011;6184;020;Versements à des organismes de formation;24250,00;23344,01;21804,24;905,99
+2026;Budget principal;Fonctionnement;011;6188;020;Autres frais divers;20750,00;17722,93;17194,38;3027,07
+2026;Budget principal;Fonctionnement;011;6188;33;Autres frais divers;24130,00;17419,17;16928,27;6710,83
+2026;Budget principal;Fonctionnement;011;6226;020;Honoraires;9310,00;5541,13;5210,77;3768,87
+2026;Budget principal;Fonctionnement;011;6227;020;Frais d'actes et de contentieux;4980,00;4065,33;4032,46;914,67
+2026;Budget principal;Fonctionnement;011;6231;020;Annonces et insertions;12250,00;8484,82;8363,94;3765,18
+2026;Budget principal;Fonctionnement;011;6231;023;Annonces et insertions;7500,00;6734,95;6583,32;765,05
+2026;Budget principal;Fonctionnement;011;6232;024;Fêtes et cérémonies;28510,00;26449,16;26178,50;2060,84
+2026;Budget principal;Fonctionnement;011;6232;33;Fêtes et cérémonies;3470,00;2138,54;1999,26;1331,46
+2026;Budget principal;Fonctionnement;011;6232;423;Fêtes et cérémonies;17500,00;15587,80;14581,94;1912,20
+2026;Budget principal;Fonctionnement;011;6236;023;Catalogues et imprimés;21440,00;19059,03;18814,54;2380,97
+2026;Budget principal;Fonctionnement;011;6236;311;Catalogues et imprimés;5600,00;5392,74;5006,69;207,26
+2026;Budget principal;Fonctionnement;011;6236;313;Catalogues et imprimés;7670,00;5946,56;5802,26;1723,44
+2026;Budget principal;Fonctionnement;011;6237;023;Publications;18940,00;14052,68;13727,90;4887,32
+2026;Budget principal;Fonctionnement;011;6247;211;Transports collectifs;24160,00;16097,04;14504,88;8062,96
+2026;Budget principal;Fonctionnement;011;6247;212;Transports collectifs;6140,00;5184,35;5043,77;955,65
+2026;Budget principal;Fonctionnement;011;6247;33;Transports collectifs;17140,00;13013,63;11840,51;4126,37
+2026;Budget principal;Fonctionnement;011;6247;423;Transports collectifs;14540,00;9319,47;8633,61;5220,53
+2026;Budget principal;Fonctionnement;011;6251;020;Voyages et déplacements;3370,00;2968,57;2967,95;401,43
+2026;Budget principal;Fonctionnement;011;6261;020;Frais d'affranchissement;26690,00;24752,82;23448,52;1937,18
+2026;Budget principal;Fonctionnement;011;6262;020;Frais de télécommunications;15140,00;13906,07;13805,67;1233,93
+2026;Budget principal;Fonctionnement;011;6262;11;Frais de télécommunications;6870,00;4225,23;3937,05;2644,77
+2026;Budget principal;Fonctionnement;011;6262;211;Frais de télécommunications;24180,00;18096,48;17686,95;6083,52
+2026;Budget principal;Fonctionnement;011;6262;212;Frais de télécommunications;16120,00;15196,79;14108,52;923,21
+2026;Budget principal;Fonctionnement;011;6262;313;Frais de télécommunications;11630,00;9034,14;8221,47;2595,86
+2026;Budget principal;Fonctionnement;011;6262;32;Frais de télécommunications;6890,00;5623,83;5169,46;1266,17
+2026;Budget principal;Fonctionnement;011;6262;422;Frais de télécommunications;20950,00;18825,59;18116,34;2124,41
+2026;Budget principal;Fonctionnement;011;627;020;Services bancaires et assimilés;18210,00;11702,11;11357,01;6507,89
+2026;Budget principal;Fonctionnement;011;6281;020;Concours divers (cotisations);18670,00;17163,62;15800,46;1506,38
+2026;Budget principal;Fonctionnement;011;6283;020;Frais de nettoyage des locaux;25810,00;23566,15;22452,80;2243,85
+2026;Budget principal;Fonctionnement;011;6283;211;Frais de nettoyage des locaux;17030,00;14731,84;14225,19;2298,16
+2026;Budget principal;Fonctionnement;011;6283;212;Frais de nettoyage des locaux;8920,00;6038,94;5556,61;2881,06
+2026;Budget principal;Fonctionnement;011;6283;281;Frais de nettoyage des locaux;11620,00;8208,92;7552,55;3411,08
+2026;Budget principal;Fonctionnement;011;6283;313;Frais de nettoyage des locaux;15210,00;12447,55;12004,42;2762,45
+2026;Budget principal;Fonctionnement;011;6283;32;Frais de nettoyage des locaux;6910,00;3976,13;3907,21;2933,87
+2026;Budget principal;Fonctionnement;011;6283;422;Frais de nettoyage des locaux;7390,00;6268,12;5950,20;1121,88
+2026;Budget principal;Fonctionnement;011;6288;020;Autres services extérieurs;25120,00;17884,74;17172,79;7235,26
+2026;Budget principal;Fonctionnement;011;6288;024;Autres services extérieurs;23640,00;19799,53;18521,05;3840,47
+2026;Budget principal;Fonctionnement;011;6288;311;Autres services extérieurs;29080,00;20689,70;18855,86;8390,30
+2026;Budget principal;Fonctionnement;011;6288;33;Autres services extérieurs;3850,00;3718,78;3514,33;131,22
+2026;Budget principal;Fonctionnement;011;63512;020;Taxes foncières;18530,00;16034,43;15025,49;2495,57
+2026;Budget principal;Fonctionnement;011;6355;020;Taxes et impôts sur les véhicules;14780,00;9192,26;8481,91;5587,74
+2026;Budget principal;Fonctionnement;012;6218;020;Autre personnel extérieur;16190,00;11483,72;11408,54;4706,28
+2026;Budget principal;Fonctionnement;012;6218;422;Autre personnel extérieur;26510,00;18309,83;18282,96;8200,17
+2026;Budget principal;Fonctionnement;012;6331;020;Versement de mobilité;35910,00;35910,00;35910,00;0,00
+2026;Budget principal;Fonctionnement;012;6332;020;Cotisations versées au FNAL;38370,00;27998,41;27640,50;10371,59
+2026;Budget principal;Fonctionnement;012;6336;020;Cotisations au CNFPT et au centre de gestion;45050,00;45050,00;45049,05;0,00
+2026;Budget principal;Fonctionnement;012;64111;020;Rémunération principale (titulaires);28560,00;28560,00;28559,92;0,00
+2026;Budget principal;Fonctionnement;012;64111;023;Rémunération principale (titulaires);49120,00;41361,76;41323,74;7758,24
+2026;Budget principal;Fonctionnement;012;64111;11;Rémunération principale (titulaires);52500,00;40295,48;40084,32;12204,52
+2026;Budget principal;Fonctionnement;012;64111;211;Rémunération principale (titulaires);16230,00;16230,00;16229,13;0,00
+2026;Budget principal;Fonctionnement;012;64111;212;Rémunération principale (titulaires);66130,00;48570,50;48132,32;17559,50
+2026;Budget principal;Fonctionnement;012;64111;281;Rémunération principale (titulaires);31560,00;31560,00;31559,78;0,00
+2026;Budget principal;Fonctionnement;012;64111;311;Rémunération principale (titulaires);97290,00;71831,30;71817,86;25458,70
+2026;Budget principal;Fonctionnement;012;64111;313;Rémunération principale (titulaires);68880,00;66311,77;66224,12;2568,23
+2026;Budget principal;Fonctionnement;012;64111;32;Rémunération principale (titulaires);29180,00;29180,00;29179,98;0,00
+2026;Budget principal;Fonctionnement;012;64111;33;Rémunération principale (titulaires);29560,00;29560,00;29559,25;0,00
+2026;Budget principal;Fonctionnement;012;64111;421;Rémunération principale (titulaires);76740,00;76740,00;76739,21;0,00
+2026;Budget principal;Fonctionnement;012;64111;422;Rémunération principale (titulaires);90070,00;82818,80;82013,54;7251,20
+2026;Budget principal;Fonctionnement;012;64111;423;Rémunération principale (titulaires);86880,00;65605,65;65169,51;21274,35
+2026;Budget principal;Fonctionnement;012;64111;51;Rémunération principale (titulaires);55870,00;55134,70;54742,37;735,30
+2026;Budget principal;Fonctionnement;012;64111;72;Rémunération principale (titulaires);64660,00;46903,30;46521,43;17756,70
+2026;Budget principal;Fonctionnement;012;64111;84;Rémunération principale (titulaires);48060,00;48060,00;47946,08;0,00
+2026;Budget principal;Fonctionnement;012;64112;020;NBI, supplément familial et indemnité de résidence;28110,00;28110,00;28109,40;0,00
+2026;Budget principal;Fonctionnement;012;64112;023;NBI, supplément familial et indemnité de résidence;48890,00;34498,41;34368,24;14391,59
+2026;Budget principal;Fonctionnement;012;64112;11;NBI, supplément familial et indemnité de résidence;48100,00;43396,87;43119,01;4703,13
+2026;Budget principal;Fonctionnement;012;64112;211;NBI, supplément familial et indemnité de résidence;47960,00;38416,24;38374,46;9543,76
+2026;Budget principal;Fonctionnement;012;64112;212;NBI, supplément familial et indemnité de résidence;12380,00;10441,45;10386,16;1938,55
+2026;Budget principal;Fonctionnement;012;64112;281;NBI, supplément familial et indemnité de résidence;54200,00;54200,00;54199,59;0,00
+2026;Budget principal;Fonctionnement;012;64112;311;NBI, supplément familial et indemnité de résidence;64690,00;51304,67;50715,01;13385,33
+2026;Budget principal;Fonctionnement;012;64112;313;NBI, supplément familial et indemnité de résidence;88950,00;69952,76;69485,85;18997,24
+2026;Budget principal;Fonctionnement;012;64112;32;NBI, supplément familial et indemnité de résidence;89410,00;63795,08;63557,15;25614,92
+2026;Budget principal;Fonctionnement;012;64112;33;NBI, supplément familial et indemnité de résidence;76450,00;76450,00;76449,56;0,00
+2026;Budget principal;Fonctionnement;012;64112;421;NBI, supplément familial et indemnité de résidence;74310,00;53948,87;53209,90;20361,13
+2026;Budget principal;Fonctionnement;012;64112;422;NBI, supplément familial et indemnité de résidence;72050,00;56563,47;56458,03;15486,53
+2026;Budget principal;Fonctionnement;012;64112;423;NBI, supplément familial et indemnité de résidence;35730,00;33845,43;33762,91;1884,57
+2026;Budget principal;Fonctionnement;012;64112;51;NBI, supplément familial et indemnité de résidence;63820,00;48685,25;48367,90;15134,75
+2026;Budget principal;Fonctionnement;012;64112;72;NBI, supplément familial et indemnité de résidence;64850,00;56714,07;56329,34;8135,93
+2026;Budget principal;Fonctionnement;012;64112;84;NBI, supplément familial et indemnité de résidence;42430,00;30813,40;30540,28;11616,60
+2026;Budget principal;Fonctionnement;012;64118;020;Autres indemnités (titulaires);21670,00;21670,00;21669,36;0,00
+2026;Budget principal;Fonctionnement;012;64118;023;Autres indemnités (titulaires);18720,00;17896,59;17805,02;823,41
+2026;Budget principal;Fonctionnement;012;64118;11;Autres indemnités (titulaires);59430,00;59430,00;59429,82;0,00
+2026;Budget principal;Fonctionnement;012;64118;211;Autres indemnités (titulaires);27050,00;27050,00;27049,58;0,00
+2026;Budget principal;Fonctionnement;012;64118;212;Autres indemnités (titulaires);31510,00;28129,28;28056,71;3380,72
+2026;Budget principal;Fonctionnement;012;64118;281;Autres indemnités (titulaires);40640,00;40640,00;40639,62;0,00
+2026;Budget principal;Fonctionnement;012;64118;311;Autres indemnités (titulaires);71000,00;63986,47;63848,29;7013,53
+2026;Budget principal;Fonctionnement;012;64118;313;Autres indemnités (titulaires);94140,00;81382,10;81067,32;12757,90
+2026;Budget principal;Fonctionnement;012;64118;32;Autres indemnités (titulaires);73400,00;60272,41;59784,71;13127,59
+2026;Budget principal;Fonctionnement;012;64118;33;Autres indemnités (titulaires);92310,00;92310,00;92309,56;0,00
+2026;Budget principal;Fonctionnement;012;64118;421;Autres indemnités (titulaires);61930,00;59411,03;59188,34;2518,97
+2026;Budget principal;Fonctionnement;012;64118;422;Autres indemnités (titulaires);95340,00;66396,03;65799,36;28943,97
+2026;Budget principal;Fonctionnement;012;64118;423;Autres indemnités (titulaires);65530,00;61083,22;60640,56;4446,78
+2026;Budget principal;Fonctionnement;012;64118;51;Autres indemnités (titulaires);90710,00;90710,00;90709,47;0,00
+2026;Budget principal;Fonctionnement;012;64118;72;Autres indemnités (titulaires);16610,00;14446,02;14405,73;2163,98
+2026;Budget principal;Fonctionnement;012;64118;84;Autres indemnités (titulaires);77880,00;74238,37;73959,28;3641,63
+2026;Budget principal;Fonctionnement;012;64131;020;Rémunérations (non titulaires);34120,00;33294,13;32981,38;825,87
+2026;Budget principal;Fonctionnement;012;64131;211;Rémunérations (non titulaires);60670,00;50256,49;49860,57;10413,51
+2026;Budget principal;Fonctionnement;012;64131;212;Rémunérations (non titulaires);80620,00;67132,65;67085,55;13487,35
+2026;Budget principal;Fonctionnement;012;64131;281;Rémunérations (non titulaires);96950,00;77505,54;76810,04;19444,46
+2026;Budget principal;Fonctionnement;012;64131;313;Rémunérations (non titulaires);46380,00;46380,00;46379,18;0,00
+2026;Budget principal;Fonctionnement;012;64131;32;Rémunérations (non titulaires);79970,00;79724,09;79643,95;245,91
+2026;Budget principal;Fonctionnement;012;64131;33;Rémunérations (non titulaires);17840,00;13545,05;13397,51;4294,95
+2026;Budget principal;Fonctionnement;012;64131;422;Rémunérations (non titulaires);54170,00;46089,81;45628,60;8080,19
+2026;Budget principal;Fonctionnement;012;64131;423;Rémunérations (non titulaires);26410,00;22365,14;22259,45;4044,86
+2026;Budget principal;Fonctionnement;012;64138;020;Autres indemnités (non titulaires);43290,00;43290,00;43289,99;0,00
+2026;Budget principal;Fonctionnement;012;64138;281;Autres indemnités (non titulaires);13810,00;12483,83;12467,33;1326,17
+2026;Budget principal;Fonctionnement;012;64138;33;Autres indemnités (non titulaires);72540,00;72540,00;72539,81;0,00
+2026;Budget principal;Fonctionnement;012;64138;422;Autres indemnités (non titulaires);91940,00;74151,27;73994,82;17788,73
+2026;Budget principal;Fonctionnement;012;64168;51;Autres emplois d'insertion;45010,00;34846,86;34755,41;10163,14
+2026;Budget principal;Fonctionnement;012;64168;84;Autres emplois d'insertion;29960,00;21381,27;21188,55;8578,73
+2026;Budget principal;Fonctionnement;012;6417;020;Rémunérations des apprentis;20470,00;17165,79;16979,22;3304,21
+2026;Budget principal;Fonctionnement;012;6417;51;Rémunérations des apprentis;74330,00;74330,00;74329,59;0,00
+2026;Budget principal;Fonctionnement;012;6451;020;Cotisations à l'URSSAF;78740,00;57012,78;56938,80;21727,22
+2026;Budget principal;Fonctionnement;012;6451;023;Cotisations à l'URSSAF;76900,00;74565,78;74175,45;2334,22
+2026;Budget principal;Fonctionnement;012;6451;11;Cotisations à l'URSSAF;43520,00;42211,48;42127,01;1308,52
+2026;Budget principal;Fonctionnement;012;6451;211;Cotisations à l'URSSAF;88330,00;78616,34;77966,61;9713,66
+2026;Budget principal;Fonctionnement;012;6451;212;Cotisations à l'URSSAF;33220,00;33220,00;33219,67;0,00
+2026;Budget principal;Fonctionnement;012;6451;281;Cotisations à l'URSSAF;89130,00;89130,00;89102,52;0,00
+2026;Budget principal;Fonctionnement;012;6451;311;Cotisations à l'URSSAF;39720,00;31155,66;30910,71;8564,34
+2026;Budget principal;Fonctionnement;012;6451;313;Cotisations à l'URSSAF;27260,00;25009,64;24964,30;2250,36
+2026;Budget principal;Fonctionnement;012;6451;32;Cotisations à l'URSSAF;64580,00;44173,77;44065,11;20406,23
+2026;Budget principal;Fonctionnement;012;6451;33;Cotisations à l'URSSAF;55940,00;46436,14;46222,46;9503,86
+2026;Budget principal;Fonctionnement;012;6451;421;Cotisations à l'URSSAF;71000,00;65342,84;65025,37;5657,16
+2026;Budget principal;Fonctionnement;012;6451;422;Cotisations à l'URSSAF;43140,00;42207,39;42010,33;932,61
+2026;Budget principal;Fonctionnement;012;6451;423;Cotisations à l'URSSAF;87010,00;62584,79;61855,90;24425,21
+2026;Budget principal;Fonctionnement;012;6451;51;Cotisations à l'URSSAF;62730,00;62730,00;62729,24;0,00
+2026;Budget principal;Fonctionnement;012;6451;72;Cotisations à l'URSSAF;65380,00;51392,89;51129,62;13987,11
+2026;Budget principal;Fonctionnement;012;6451;84;Cotisations à l'URSSAF;38280,00;38280,00;38279,87;0,00
+2026;Budget principal;Fonctionnement;012;6453;020;Cotisations aux caisses de retraite;80200,00;66233,98;65757,86;13966,02
+2026;Budget principal;Fonctionnement;012;6453;023;Cotisations aux caisses de retraite;48420,00;39274,48;39127,14;9145,52
+2026;Budget principal;Fonctionnement;012;6453;11;Cotisations aux caisses de retraite;37240,00;37240,00;37239,85;0,00
+2026;Budget principal;Fonctionnement;012;6453;211;Cotisations aux caisses de retraite;62080,00;47777,09;47264,47;14302,91
+2026;Budget principal;Fonctionnement;012;6453;212;Cotisations aux caisses de retraite;14990,00;14990,00;14989,45;0,00
+2026;Budget principal;Fonctionnement;012;6453;281;Cotisations aux caisses de retraite;93530,00;66813,84;66293,99;26716,16
+2026;Budget principal;Fonctionnement;012;6453;311;Cotisations aux caisses de retraite;20960,00;19655,59;19517,88;1304,41
+2026;Budget principal;Fonctionnement;012;6453;313;Cotisations aux caisses de retraite;85040,00;70508,41;70314,82;14531,59
+2026;Budget principal;Fonctionnement;012;6453;32;Cotisations aux caisses de retraite;62510,00;62510,00;62509,10;0,00
+2026;Budget principal;Fonctionnement;012;6453;33;Cotisations aux caisses de retraite;86420,00;65453,64;65224,11;20966,36
+2026;Budget principal;Fonctionnement;012;6453;421;Cotisations aux caisses de retraite;65020,00;64995,74;64557,89;24,26
+2026;Budget principal;Fonctionnement;012;6453;422;Cotisations aux caisses de retraite;97290,00;90760,23;90146,63;6529,77
+2026;Budget principal;Fonctionnement;012;6453;423;Cotisations aux caisses de retraite;47610,00;38247,96;37851,40;9362,04
+2026;Budget principal;Fonctionnement;012;6453;51;Cotisations aux caisses de retraite;26280,00;19398,89;19367,86;6881,11
+2026;Budget principal;Fonctionnement;012;6453;72;Cotisations aux caisses de retraite;51100,00;42027,29;41597,41;9072,71
+2026;Budget principal;Fonctionnement;012;6453;84;Cotisations aux caisses de retraite;36080,00;25091,86;24925,17;10988,14
+2026;Budget principal;Fonctionnement;012;6454;020;Cotisations à France Travail;30710,00;23621,94;23422,75;7088,06
+2026;Budget principal;Fonctionnement;012;6454;211;Cotisations à France Travail;96990,00;91505,15;91423,72;5484,85
+2026;Budget principal;Fonctionnement;012;6454;212;Cotisations à France Travail;79840,00;57668,91;57166,58;22171,09
+2026;Budget principal;Fonctionnement;012;6454;281;Cotisations à France Travail;62530,00;51832,71;51778,14;10697,29
+2026;Budget principal;Fonctionnement;012;6454;33;Cotisations à France Travail;88410,00;88410,00;88409,74;0,00
+2026;Budget principal;Fonctionnement;012;6454;422;Cotisations à France Travail;81310,00;81310,00;81309,24;0,00
+2026;Budget principal;Fonctionnement;012;6455;020;Cotisations pour assurance du personnel;94040,00;75925,95;75095,97;18114,05
+2026;Budget principal;Fonctionnement;012;6458;020;Cotisations aux autres organismes sociaux;61870,00;53330,06;52862,09;8539,94
+2026;Budget principal;Fonctionnement;012;6474;020;Versements aux autres œuvres sociales;79380,00;60357,50;59713,70;19022,50
+2026;Budget principal;Fonctionnement;012;6475;020;Médecine du travail, pharmacie;19030,00;14541,90;14412,34;4488,10
+2026;Budget principal;Fonctionnement;012;6488;020;Autres charges;84200,00;60502,40;59780,46;23697,60
+2026;Budget principal;Fonctionnement;014;739223;01;Fonds de péréquation des ressources communales et intercommunales;57130,00;39530,35;39530,35;17599,65
+2026;Budget principal;Fonctionnement;014;7391171;01;Dégrèvement de taxe foncière sur les propriétés non bâties en faveur des jeunes agriculteurs;37870,00;35000,29;35000,29;2869,71
+2026;Budget principal;Fonctionnement;65;6531;021;Indemnités des élus;19680,00;15225,93;15126,68;4454,07
+2026;Budget principal;Fonctionnement;65;6533;021;Cotisations de retraite des élus;109510,00;86174,95;81536,66;23335,05
+2026;Budget principal;Fonctionnement;65;6534;021;Cotisations de sécurité sociale des élus - part patronale;16820,00;14233,83;13892,68;2586,17
+2026;Budget principal;Fonctionnement;65;6535;021;Formation des élus;114870,00;106774,45;105962,91;8095,55
+2026;Budget principal;Fonctionnement;65;65548;020;Autres contributions;107580,00;107580,00;106848,32;0,00
+2026;Budget principal;Fonctionnement;65;65548;11;Autres contributions;39760,00;29984,87;29863,59;9775,13
+2026;Budget principal;Fonctionnement;65;65548;72;Autres contributions;77630,00;62860,67;62071,87;14769,33
+2026;Budget principal;Fonctionnement;65;6558;212;Autres contributions obligatoires;83300,00;83300,00;83299,80;0,00
+2026;Budget principal;Fonctionnement;65;657362;421;Subvention de fonctionnement au CCAS;60980,00;52625,23;50560,55;8354,77
+2026;Budget principal;Fonctionnement;65;6574;025;Subventions de fonctionnement aux associations et autres personnes de droit privé;56020,00;46894,76;45565,67;9125,24
+2026;Budget principal;Fonctionnement;65;6574;311;Subventions de fonctionnement aux associations et autres personnes de droit privé;66680,00;46590,04;43749,19;20089,96
+2026;Budget principal;Fonctionnement;65;6574;32;Subventions de fonctionnement aux associations et autres personnes de droit privé;15970,00;15970,00;15969,13;0,00
+2026;Budget principal;Fonctionnement;65;6574;33;Subventions de fonctionnement aux associations et autres personnes de droit privé;46910,00;32258,27;31357,26;14651,73
+2026;Budget principal;Fonctionnement;65;6574;421;Subventions de fonctionnement aux associations et autres personnes de droit privé;110730,00;108755,36;105698,48;1974,64
+2026;Budget principal;Fonctionnement;65;6574;423;Subventions de fonctionnement aux associations et autres personnes de droit privé;90120,00;83974,70;82051,59;6145,30
+2026;Budget principal;Fonctionnement;65;65811;020;Droits d'utilisation - informatique en nuage;103820,00;93722,69;89367,16;10097,31
+2026;Budget principal;Fonctionnement;65;6541;01;Créances admises en non-valeur;76590,00;76590,00;74274,38;0,00
+2026;Budget principal;Fonctionnement;65;6542;01;Créances éteintes;28290,00;28290,00;28289,37;0,00
+2026;Budget principal;Fonctionnement;65;65888;020;Autres charges diverses de gestion courante;14720,00;9734,76;9643,86;4985,24
+2026;Budget principal;Fonctionnement;66;66111;01;Intérêts réglés à l'échéance;56370,00;42797,56;42797,56;13572,44
+2026;Budget principal;Fonctionnement;66;66112;01;Intérêts - rattachement des ICNE;88680,00;67395,61;67395,61;21284,39
+2026;Budget principal;Fonctionnement;66;6688;01;Autres charges financières;64950,00;64586,55;64586,55;363,45
+2026;Budget principal;Fonctionnement;67;6714;212;Bourses et prix;7030,00;2503,12;2478,73;4526,88
+2026;Budget principal;Fonctionnement;67;6714;33;Bourses et prix;6750,00;2075,39;2025,00;4674,61
+2026;Budget principal;Fonctionnement;67;673;01;Titres annulés (sur exercices antérieurs);10260,00;3828,52;3776,24;6431,48
+2026;Budget principal;Fonctionnement;67;678;01;Autres charges spécifiques;10960,00;3687,45;3476,43;7272,55
+2026;Budget principal;Fonctionnement;68;6817;01;Dotations aux dépréciations des actifs circulants;20000,00;0,00;0,00;20000,00
+2026;Budget principal;Investissement;20;2031;020;Frais d'études;22770,00;10483,12;9213,80;12286,88
+2026;Budget principal;Investissement;20;2031;212;Frais d'études;16630,00;5969,05;5356,96;10660,95
+2026;Budget principal;Investissement;20;2031;32;Frais d'études;16480,00;6566,11;5035,91;9913,89
+2026;Budget principal;Investissement;20;2031;51;Frais d'études;25230,00;11593,06;9902,82;13636,94
+2026;Budget principal;Investissement;20;2031;84;Frais d'études;10160,00;5295,62;3893,29;4864,38
+2026;Budget principal;Investissement;20;2051;020;Concessions et droits similaires;41370,00;17361,05;12768,62;24008,95
+2026;Budget principal;Investissement;20;2051;313;Concessions et droits similaires;47360,00;25408,50;19174,06;21951,50
+2026;Budget principal;Investissement;204;2041582;84;Autres groupements - Bâtiments et installations;37260,00;25353,74;18215,65;11906,26
+2026;Budget principal;Investissement;204;20421;025;Personnes de droit privé - Biens mobiliers, matériel et études;38240,00;18188,96;15414,57;20051,04
+2026;Budget principal;Investissement;204;20422;51;Personnes de droit privé - Bâtiments et installations;44500,00;23730,63;20833,96;20769,37
+2026;Budget principal;Investissement;21;2111;51;Terrains nus;72330,00;10149,55;0,00;62180,45
+2026;Budget principal;Investissement;21;2128;026;Autres agencements et aménagements de terrains;73840,00;51715,31;37302,36;22124,69
+2026;Budget principal;Investissement;21;2128;32;Autres agencements et aménagements de terrains;13350,00;6484,47;5730,86;6865,53
+2026;Budget principal;Investissement;21;2128;51;Autres agencements et aménagements de terrains;37710,00;23704,54;14513,01;14005,46
+2026;Budget principal;Investissement;21;21311;020;Hôtel de ville;53950,00;25604,00;20630,43;28346,00
+2026;Budget principal;Investissement;21;21312;211;Bâtiments scolaires;32650,00;14558,79;10937,69;18091,21
+2026;Budget principal;Investissement;21;21312;212;Bâtiments scolaires;34690,00;21338,45;13211,49;13351,55
+2026;Budget principal;Investissement;21;21312;281;Bâtiments scolaires;29590,00;18901,82;11203,65;10688,18
+2026;Budget principal;Investissement;21;21316;026;Équipements du cimetière;42820,00;19666,61;18871,94;23153,39
+2026;Budget principal;Investissement;21;21318;311;Autres bâtiments publics;60110,00;39678,23;25818,13;20431,77
+2026;Budget principal;Investissement;21;21318;313;Autres bâtiments publics;22730,00;9225,31;8347,79;13504,69
+2026;Budget principal;Investissement;21;21318;32;Autres bâtiments publics;82820,00;38989,24;31634,38;43830,76
+2026;Budget principal;Investissement;21;21318;33;Autres bâtiments publics;79710,00;29829,06;24996,06;49880,94
+2026;Budget principal;Investissement;21;21318;422;Autres bâtiments publics;70320,00;42807,44;21833,34;27512,56
+2026;Budget principal;Investissement;21;21318;423;Autres bâtiments publics;60070,00;33546,29;26454,02;26523,71
+2026;Budget principal;Investissement;21;2151;84;Réseaux de voirie;44880,00;28569,37;15509,48;16310,63
+2026;Budget principal;Investissement;21;2152;84;Installations de voirie;37570,00;28860,50;18332,35;8709,50
+2026;Budget principal;Investissement;21;21534;84;Réseaux d'électrification;29580,00;15320,73;13596,42;14259,27
+2026;Budget principal;Investissement;21;21568;11;Autre matériel et outillage d'incendie et de défense civile;58700,00;38222,05;26818,13;20477,95
+2026;Budget principal;Investissement;21;2158;020;Autres installations, matériel et outillage techniques;85330,00;32969,10;30939,40;52360,90
+2026;Budget principal;Investissement;21;2158;51;Autres installations, matériel et outillage techniques;93550,00;50433,78;43733,96;43116,22
+2026;Budget principal;Investissement;21;2158;72;Autres installations, matériel et outillage techniques;55200,00;30746,66;20513,13;24453,34
+2026;Budget principal;Investissement;21;2158;84;Autres installations, matériel et outillage techniques;22320,00;14945,90;11060,49;7374,10
+2026;Budget principal;Investissement;21;2182;020;Matériel de transport;71460,00;44555,95;35064,46;26904,05
+2026;Budget principal;Investissement;21;2182;51;Matériel de transport;93560,00;68642,29;45446,95;24917,71
+2026;Budget principal;Investissement;21;2182;84;Matériel de transport;84950,00;57522,03;42105,12;27427,97
+2026;Budget principal;Investissement;21;2183;020;Matériel de bureau et matériel informatique;47070,00;31856,26;20590,36;15213,74
+2026;Budget principal;Investissement;21;2183;211;Matériel de bureau et matériel informatique;19310,00;13436,52;8682,01;5873,48
+2026;Budget principal;Investissement;21;2183;212;Matériel de bureau et matériel informatique;60740,00;36766,84;21839,19;23973,16
+2026;Budget principal;Investissement;21;2183;313;Matériel de bureau et matériel informatique;76010,00;35436,95;33078,08;40573,05
+2026;Budget principal;Investissement;21;2184;020;Mobilier;76410,00;40945,11;24545,45;35464,89
+2026;Budget principal;Investissement;21;2184;211;Mobilier;37180,00;20201,34;13718,45;16978,66
+2026;Budget principal;Investissement;21;2184;212;Mobilier;25100,00;15897,01;11214,77;9202,99
+2026;Budget principal;Investissement;21;2184;281;Mobilier;33790,00;18988,19;16981,59;14801,81
+2026;Budget principal;Investissement;21;2184;313;Mobilier;71480,00;37861,56;36097,49;33618,44
+2026;Budget principal;Investissement;21;2184;422;Mobilier;50240,00;27742,46;18285,38;22497,54
+2026;Budget principal;Investissement;21;2188;020;Autres immobilisations corporelles;53770,00;33126,52;27002,88;20643,48
+2026;Budget principal;Investissement;21;2188;211;Autres immobilisations corporelles;75530,00;55406,90;33691,54;20123,10
+2026;Budget principal;Investissement;21;2188;212;Autres immobilisations corporelles;62390,00;36391,49;29740,79;25998,51
+2026;Budget principal;Investissement;21;2188;281;Autres immobilisations corporelles;30030,00;15549,54;11471,73;14480,46
+2026;Budget principal;Investissement;21;2188;311;Autres immobilisations corporelles;77710,00;38662,99;33763,27;39047,01
+2026;Budget principal;Investissement;21;2188;32;Autres immobilisations corporelles;10950,00;6153,06;5514,40;4796,94
+2026;Budget principal;Investissement;21;2188;33;Autres immobilisations corporelles;17650,00;10104,04;6011,84;7545,96
+2026;Budget principal;Investissement;21;2188;422;Autres immobilisations corporelles;40760,00;15876,33;13374,92;24883,67
+2026;Budget principal;Investissement;21;2188;51;Autres immobilisations corporelles;40100,00;20538,84;20108,08;19561,16
+2026;Budget principal;Investissement;23;2312;32;Agencements et aménagements de terrains;108400,00;61798,69;34506,27;46601,31
+2026;Budget principal;Investissement;23;2312;51;Agencements et aménagements de terrains;195170,00;55485,77;49457,62;139684,23
+2026;Budget principal;Investissement;23;2313;020;Constructions;201280,00;70479,01;45263,40;130800,99
+2026;Budget principal;Investissement;23;2313;211;Constructions;208840,00;121739,36;47056,75;87100,64
+2026;Budget principal;Investissement;23;2313;212;Constructions;76590,00;28892,25;21068,33;47697,75
+2026;Budget principal;Investissement;23;2313;313;Constructions;218540,00;61057,70;48625,22;157482,30
+2026;Budget principal;Investissement;23;2313;32;Constructions;152730,00;71862,02;41372,20;80867,98
+2026;Budget principal;Investissement;23;2313;422;Constructions;198800,00;109396,23;55416,53;89403,77
+2026;Budget principal;Investissement;23;2315;51;Installations, matériel et outillage techniques;232560,00;129093,71;54425,29;103466,29
+2026;Budget principal;Investissement;23;2315;84;Installations, matériel et outillage techniques;266040,00;95361,78;84503,05;170678,22
+2026;Budget principal;Investissement;23;238;212;Avances versées sur commandes d'immobilisations corporelles;41040,00;20948,88;8732,60;20091,12
+2026;Budget principal;Investissement;16;1641;01;Emprunts en euros;91770,00;91769,18;91769,18;0,82
+2026;Budget principal;Investissement;16;165;01;Dépôts et cautionnements reçus;463630,00;322055,01;322055,01;141574,99
+2026;Budget principal;Investissement;16;16878;01;Autres organismes et particuliers;264600,00;264599,16;264599,16;0,84
