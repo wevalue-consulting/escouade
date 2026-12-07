@@ -131,7 +131,7 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   l'installation mais l'ouverture aux Valuers ; faits corrigés dans les cinq specs. Félix et Yacine
   tranchent le même jour cinq choix, chacun selon la recommandation du pilotage : avant l'ouverture
   aux Valuers, #182, #184, #186 et #188, et deux réglages à l'écran de l'instance (Félix revoit
-  ensuite le second : une instance qui fait de la veille garde « tout autoriser » sur le réseau, et #112 passe avant
+  ensuite le second : la première instance garde « tout autoriser » sur le réseau, et #112 passe avant
   l'ouverture aux Valuers) ; un ordinateur
   partagé par plusieurs personnes refuse de démarrer sans variable explicite ; les catégories
   sensibles passent à « Demander à chaque fois », mais une règle « L'agent le fait lui-même » garde

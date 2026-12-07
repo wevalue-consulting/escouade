@@ -599,14 +599,14 @@ du README).
 6. **Le réseau par défaut.** **Tranché le 5 décembre 2026 par Félix et Yacine** : une liste vide
    comme défaut du produit. Le guide donne une liste d'exemple, que l'administrateur recopie ; la
    liste vit en base (§2).
-   Revu par Félix le même jour, pour une instance qui fait de la veille : une liste
-   fermée couperait la Veille de toute source nouvelle. Une telle instance garde donc « tout autoriser », et
+   Revu par Félix le même jour, pour la première instance : une liste
+   fermée couperait sa Veille de toute source nouvelle. Cette instance garde donc « tout autoriser », et
    #112 passe avant l'ouverture aux Valuers : elle refuse les adresses privées et réservées, même
    sous « tout autoriser », et ferme l'adresse de SearXNG. Un administrateur
    y pose « Autoriser tout accès au réseau » avant la version qui porte #176.
    Écartées : une variable de l'exploitant en plus de la liste vide (par exemple
    `OPENBOT_NETWORK_ALLOWLIST`), pour relire tout changement en PR ; une liste de départ livrée (sites
-   publics de l'État) ; une liste fermée sur une telle instance dès l'ouverture aux Valuers.
+   publics de l'État) ; une liste fermée sur la première instance dès l'ouverture aux Valuers.
 7. **La clé d'exemple dans les tests.** **Tranché par le pilotage le 5 décembre 2026.** Refusée
    partout sauf sous `NODE_ENV=test`, que `bun test` pose quand elle manque : oui. L'issue vérifie que
    les tests qui lancent le serveur complet héritent de cette valeur, et leur donne sinon une clé
