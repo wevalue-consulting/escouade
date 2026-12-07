@@ -275,7 +275,7 @@ describe("lire, avec le jeton de la personne", () => {
 });
 
 describe("créer, au nom de la personne", () => {
-  test("avec un contenu : un fichier Markdown, dont Docs tire le titre", async () => {
+  test("avec un contenu : un fichier Markdown, puis le document renommé au titre voulu", async () => {
     const result = await callTool(
       alice(),
       "create_document",
@@ -296,15 +296,183 @@ describe("créer, au nom de la personne", () => {
       content: "# Compte rendu\n\nDécision : lancer le pilote.",
       parentId: null,
     });
+    // #637 : renommé aussitôt, sans le `.md` du fichier.
+    expect(fake.documents.get(String(made?.id))?.title).toBe(
+      "Compte rendu 2026-12",
+    );
     expect(result.text).toContain(
-      `Created [Compte rendu 2026-12.md](${fake.docsOrigin}/docs/${made?.id}/)`,
+      `Created [Compte rendu 2026-12](${fake.docsOrigin}/docs/${made?.id}/)`,
     );
     expect(result.text).toContain("at the top level");
     expect(result.identifiers).toEqual({ documentId: String(made?.id) });
-    expect(fake.requests.at(-1)).toMatchObject({
+    expect(fake.requests.at(-2)).toMatchObject({
       method: "POST",
       path: "/external_api/v1.0/documents/",
     });
+    expect(fake.requests.at(-1)).toMatchObject({
+      method: "PATCH",
+      path: `/external_api/v1.0/documents/${made?.id}/`,
+    });
+  });
+
+  /*
+   * Escouade (#637) : Docs v6.1.1 nomme un document créé avec son contenu d'après le fichier envoyé,
+   * `.md` compris, et ne laisse pas choisir un autre titre dans le même appel. Escouade le renomme
+   * aussitôt (`PATCH /documents/{id}/`, l'action `partial_update` de l'API externe).
+   */
+  test("#637 : « Compte rendu » donne un document titré « Compte rendu », sans « .md »", async () => {
+    const avant = fake.requests.length;
+    const result = await callTool(
+      alice(),
+      "create_document",
+      {
+        title: "Compte rendu",
+        content: "# Compte rendu\n\nDécision : lancer le pilote.",
+      },
+      ENVIRONMENT,
+    );
+    expect(result.isError).toBe(false);
+    const made = fake.created.at(-1);
+    const id = String(made?.id);
+    // Le piège est armé : Docs a d'abord nommé le document d'après le fichier.
+    expect(made).toMatchObject({
+      via: "multipart",
+      fileName: "Compte rendu.md",
+      title: "Compte rendu.md",
+    });
+    // Dans Docs, le document s'appelle « Compte rendu ».
+    expect(fake.documents.get(id)?.title).toBe("Compte rendu");
+    // La création, puis le renommage de ce document-là, au nom d'Alice, et rien d'autre.
+    expect(
+      fake.requests
+        .slice(avant)
+        .map((r) => `${r.method} ${r.path} ${r.owner} ${r.contentType}`),
+    ).toEqual([
+      expect.stringMatching(
+        /^POST \/external_api\/v1\.0\/documents\/ alice multipart\/form-data/,
+      ),
+      `PATCH /external_api/v1.0/documents/${id}/ alice application/json`,
+    ]);
+    // Le corps du renommage ne porte que le titre.
+    expect(fake.renamed.at(-1)).toEqual({
+      owner: "alice",
+      id,
+      title: "Compte rendu",
+      body: { title: "Compte rendu" },
+    });
+    expect(result.text).toContain(
+      `Created [Compte rendu](${fake.docsOrigin}/docs/${id}/)`,
+    );
+    expect(result.text).not.toContain(".md");
+    expect(result.identifiers).toEqual({ documentId: id });
+  });
+
+  test("#637 : si le renommage échoue, le document créé est rendu avec une note, sans doublon", async () => {
+    // Docs sans `partial_update` dans `EXTERNAL_API` : la configuration par défaut de Docs v6.1.1.
+    fake.setPartialUpdateOpen(false);
+    try {
+      const avant = {
+        created: fake.created.length,
+        requests: fake.requests.length,
+      };
+      const result = await callTool(
+        alice(),
+        "create_document",
+        { title: "Compte rendu", content: "- Go" },
+        ENVIRONMENT,
+      );
+      // Le document existe : ce n'est pas un échec.
+      expect(result.isError).toBe(false);
+      expect(fake.created.length).toBe(avant.created + 1);
+      const id = String(fake.created.at(-1)?.id);
+      // Une création, une tentative de renommage, et rien d'autre : aucune seconde création.
+      expect(fake.requests.slice(avant.requests).map((r) => r.method)).toEqual([
+        "POST",
+        "PATCH",
+      ]);
+      expect(fake.documents.get(id)?.title).toBe("Compte rendu.md");
+      // Le lien montre le titre que la personne verra dans Docs.
+      expect(result.text).toContain(
+        `Created [Compte rendu.md](${fake.docsOrigin}/docs/${id}/)`,
+      );
+      expect(result.text).toContain(`documentId: ${id}`);
+      // La note : pourquoi, que faire, et ne pas recréer.
+      expect(result.text).toContain("ends in .md");
+      expect(result.text).toContain("(403)");
+      expect(result.text).toContain("partial_update");
+      expect(result.text).toContain("rename it in Docs");
+      expect(result.text).toContain("Do not create it again");
+      // Rien qui pousse à recommencer la création.
+      expect(result.text).not.toContain("before trying again");
+      expect(result.identifiers).toEqual({ documentId: id });
+    } finally {
+      fake.setPartialUpdateOpen(true);
+    }
+  });
+
+  test("#637 : une réponse au renommage qui ne se lit pas ne fait pas recréer le document", async () => {
+    // Docs a renommé, mais sa réponse n'est pas du JSON : Escouade ne sait pas si c'est fait.
+    fake.setRenameAnswerUnreadable(true);
+    try {
+      const avant = {
+        created: fake.created.length,
+        requests: fake.requests.length,
+      };
+      const result = await callTool(
+        alice(),
+        "create_document",
+        { title: "Relevé", content: "- Go" },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(false);
+      expect(fake.created.length).toBe(avant.created + 1);
+      expect(fake.requests.slice(avant.requests).map((r) => r.method)).toEqual([
+        "POST",
+        "PATCH",
+      ]);
+      // Ni affirmé renommé, ni affirmé refusé : peut-être encore en `.md`.
+      expect(result.text).toContain("did not confirm");
+      expect(result.text).toContain("may still end in .md");
+      expect(result.text).not.toContain("refused");
+      expect(result.text).toContain("Do not create it again");
+      expect(result.text).not.toContain("before trying again");
+    } finally {
+      fake.setRenameAnswerUnreadable(false);
+    }
+  });
+
+  test("#637 : aucun renommage quand Docs a déjà écrit le titre voulu", async () => {
+    const avant = {
+      renamed: fake.renamed.length,
+      requests: fake.requests.length,
+    };
+    // Sans contenu : Docs écrit le titre envoyé.
+    expect(
+      (
+        await callTool(
+          alice(),
+          "create_document",
+          { title: "Brouillon sans contenu" },
+          ENVIRONMENT,
+        )
+      ).isError,
+    ).toBe(false);
+    // Un titre qui finit déjà par `.md` : le nom du fichier est le titre voulu.
+    const notes = await callTool(
+      alice(),
+      "create_document",
+      { title: "notes.md", content: "- Go" },
+      ENVIRONMENT,
+    );
+    expect(notes.isError).toBe(false);
+    expect(fake.documents.get(String(fake.created.at(-1)?.id))?.title).toBe(
+      "notes.md",
+    );
+    expect(fake.renamed.length).toBe(avant.renamed);
+    expect(fake.requests.slice(avant.requests).map((r) => r.method)).toEqual([
+      "POST",
+      "POST",
+    ]);
   });
 
   test("POINT 8 (#381) : un titre recopié d'un champ échappé perd, avant la carte, les barres obliques de l'échappement ; le contenu, du Markdown, ne change pas", async () => {
@@ -331,11 +499,15 @@ describe("créer, au nom de la personne", () => {
       ENVIRONMENT,
     );
     expect(result.isError).toBe(false);
-    // Docs écrit le titre que la carte a montré, et le contenu tel quel.
+    // Docs écrit le titre que la carte a montré, et le contenu tel quel. #637 : `.md` compris à la
+    // création, puis renommé au titre exact de la carte.
     expect(fake.created.at(-1)).toMatchObject({
       title: "Compte rendu [EXT] R&D.md",
       content: args.content,
     });
+    expect(fake.documents.get(String(fake.created.at(-1)?.id))?.title).toBe(
+      "Compte rendu [EXT] R&D",
+    );
     // Une paire `\\` n'est pas un échappement : elle reste, et Docs en fait deux tirets. La carte
     // le montre déjà (revue de la PR 403).
     const paire = await readBeforeApproval(
@@ -349,8 +521,8 @@ describe("créer, au nom de la personne", () => {
 
   /*
    * Revue de la PR 403 : la carte montre le titre exactement tel que Docs l'écrira, après
-   * `documentTitle` (une barre devient un tiret, les blancs sont resserrés), au `.md` près quand il
-   * y a un contenu.
+   * `documentTitle` (une barre devient un tiret, les blancs sont resserrés). #637 : avec un contenu
+   * aussi, une fois le document renommé.
    */
   test("POINT 8 (#381) : la carte montre le titre que Docs écrit (`Compte rendu 2026/12`)", async () => {
     const title = "  Compte rendu\t2026/12  ";
@@ -364,11 +536,15 @@ describe("créer, au nom de la personne", () => {
       args: { title: "Compte rendu 2026-12", content: "- Go" },
     });
     const montre = carte && "args" in carte ? carte.args : { title };
-    // Avec un contenu : le titre écrit est celui de la carte, suivi de `.md`.
+    // Avec un contenu : créé avec le titre de la carte suivi de `.md`, puis renommé (#637) au titre
+    // exact de la carte.
     expect(
       (await callTool(alice(), "create_document", montre, ENVIRONMENT)).isError,
     ).toBe(false);
     expect(fake.created.at(-1)?.title).toBe("Compte rendu 2026-12.md");
+    expect(fake.documents.get(String(fake.created.at(-1)?.id))?.title).toBe(
+      "Compte rendu 2026-12",
+    );
     // Sans contenu : le titre écrit est exactement celui de la carte.
     const vide = await readBeforeApproval(
       "create_document",
@@ -428,8 +604,19 @@ describe("créer, au nom de la personne", () => {
     expect(result.isError).toBe(false);
     const made = fake.created.at(-1);
     expect(made).toMatchObject({ owner: "alice", parentId: ALICE_NOTE });
-    expect(fake.requests.at(-1)?.path).toBe(
+    expect(fake.requests.at(-2)?.path).toBe(
       `/external_api/v1.0/documents/${ALICE_NOTE}/children/`,
+    );
+    // #637 : renommé aussi sous un parent, l'enfant, jamais le parent.
+    expect(fake.requests.at(-1)).toMatchObject({
+      method: "PATCH",
+      path: `/external_api/v1.0/documents/${made?.id}/`,
+    });
+    expect(fake.documents.get(String(made?.id))?.title).toBe(
+      "Relevé de décisions",
+    );
+    expect(fake.documents.get(ALICE_NOTE)?.title).toBe(
+      "Note de cadrage - Projet Pivot",
     );
     expect(result.identifiers).toEqual({
       documentId: String(made?.id),

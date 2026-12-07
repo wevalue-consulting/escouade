@@ -979,13 +979,16 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   parent par son titre (« Parent title ») et dit qui le voit (« Parent access ») : vérifiez-les avant
   d'autoriser. Un parent que vous ne pouvez pas ouvrir, ou sous lequel vous ne pouvez pas créer, n'est
   pas proposé. Dans Slack ou Teams, une création que la carte ne montrerait pas en entier n'y arrive
-  pas : un message vous renvoie à Escouade, où vous décidez. Créé avec un contenu, son titre finit par
-  `.md` : vous pouvez le renommer dans Docs. Un titre qu'il reprend d'un autre document s'écrit
+  pas : un message vous renvoie à Escouade, où vous décidez. Créé avec un contenu, le document porte
+  le titre que vous avez validé (#637). Si votre Docs ne permet pas de le renommer, son titre finit
+  par `.md` : le collègue IA vous le dit, et vous pouvez le renommer dans Docs. Un titre qu'il
+  reprend d'un autre document s'écrit
   sans les barres obliques qu'il lit devant certains signes (`Compte rendu [EXT] R&D`), et perd les
   mêmes qu'un brouillon (voir Microsoft 365, plus bas ; #381). Une barre `/` ou `\` y devient un
   tiret (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`). La carte montre le titre tel
-  qu'il s'écrira, sans le `.md`. Le contenu, écrit en Markdown, garde ses barres obliques.
-- **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document.
+  qu'il s'écrira. Le contenu, écrit en Markdown, garde ses barres obliques.
+- **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document. Il ne change que le
+  titre du document qu'il vient de créer, au moment de le créer.
 
 Exemple : « Lis la note de cadrage du projet Pivot et rédige le compte rendu de la réunion d'hier dans
 Docs. »

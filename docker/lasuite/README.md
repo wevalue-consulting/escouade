@@ -108,10 +108,12 @@ http sur localhost au lieu de https :
 - Serveur de ressources OIDC : `OIDC_RESOURCE_SERVER_ENABLED=True`, introspection par Keycloak
   (client `docs`), `OIDC_RS_AUDIENCE_CLAIM=client_id` et `OIDC_RS_ALLOWED_AUDIENCES=escouade` : Docs
   n'admet que les jetons délivrés au client d'Escouade.
-- `EXTERNAL_API` : les actions par défaut, plus `formatted_content` pour lire un document en Markdown.
+- `EXTERNAL_API` : les actions par défaut, plus `formatted_content` pour lire un document en Markdown
+  et `partial_update` pour renommer le document qu'Escouade vient de créer avec son contenu (#637).
   C'est un dictionnaire **Python** : `True`, pas `true`, sans quoi le backend ne démarre pas.
 - `CONVERSION_UPLOAD_ENABLED=true` : créer un document avec son contenu (Markdown converti par
-  `y-provider`). Docs nomme alors le document d'après le fichier : son titre finit par `.md`.
+  `y-provider`). Docs nomme alors le document d'après le fichier, `.md` compris ; Escouade le
+  renomme aussitôt au titre validé.
 - Keycloak : les personnes ont le rôle `default-roles-lasuite`, qui porte `offline_access`. Sans lui,
   Keycloak refuse le jeton hors ligne et la connexion d'Escouade échoue (« Offline tokens not allowed »).
 - MinIO : l'image `pgsty/silo`, la suite de MinIO que Docs recommande depuis que MinIO ne publie plus

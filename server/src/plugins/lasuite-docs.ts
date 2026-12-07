@@ -28,11 +28,14 @@ import type { McpCallResult, McpTool } from "./mcp";
  *
  * Côté Docs, l'exploitant de l'instance ouvre le serveur de ressources (`OIDC_RESOURCE_SERVER_ENABLED`),
  * admet ce déploiement (`OIDC_RS_ALLOWED_AUDIENCES`), ajoute `formatted_content` aux actions de
- * `EXTERNAL_API` pour la lecture, et `CONVERSION_UPLOAD_ENABLED` pour créer un document avec son
+ * `EXTERNAL_API` pour la lecture, `partial_update` pour que le document créé avec son contenu porte
+ * son titre sans `.md` (#637), et `CONVERSION_UPLOAD_ENABLED` pour créer un document avec son
  * contenu. Voir `docs/guide/administrateurs.md`.
  *
  * CE QUE CE MODULE NE FAIT PAS, ET C'EST VOULU :
- * - aucune modification, suppression, déplacement ni duplication d'un document existant ;
+ * - aucune modification, suppression, déplacement ni duplication d'un document existant. Escouade
+ *   (#637) : la seule modification est le titre du document que `create_document` vient de créer,
+ *   dans le même appel, à l'identifiant que Docs vient de rendre (voir {@link renameCreated}) ;
  * - aucun partage : ni accès, ni invitation, ni réglage du lien ;
  * - aucune requête libre : les chemins sont écrits ici, les identifiants venus du modèle sont des
  *   UUID vérifiés, et aucune adresse de page suivante n'est suivie ;
@@ -54,7 +57,8 @@ const PAGE_SIZE = 25;
 
 /**
  * Le plus long titre accepté : Docs en garde 255 caractères, et un document créé avec son contenu
- * prend pour titre le nom du fichier envoyé, extension `.md` comprise (voir {@link markdownFileName}).
+ * prend d'abord pour titre le nom du fichier envoyé, extension `.md` comprise (voir
+ * {@link markdownFileName}), avant d'être renommé (#637).
  */
 const MAX_TITLE_LENGTH = 252;
 
@@ -115,14 +119,14 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
   {
     name: "create_document",
-    description: `Create a new Docs document in the person's name, with a title and Markdown content, at the top level of their Docs or under a parent document. The person is always asked to approve this first, and reads the title and content on the approval card. At the top level, only the person can open the document until they share it in Docs. Under a parent, everybody who can open the parent can open it at once, so all of it must fit on the card: at most ${APPROVAL_PREVIEW_CHARS} characters of content and nothing that looks like a password, a key or a token; put a longer document at the top level. It cannot change, move, share or delete any document.`,
+    description: `Create a new Docs document in the person's name, with a title and Markdown content, at the top level of their Docs or under a parent document. The person is always asked to approve this first, and reads the title and content on the approval card. At the top level, only the person can open the document until they share it in Docs. Under a parent, everybody who can open the parent can open it at once, so all of it must fit on the card: at most ${APPROVAL_PREVIEW_CHARS} characters of content and nothing that looks like a password, a key or a token; put a longer document at the top level. It cannot change, move, share or delete any document, except to give the document it has just created its title.`,
     inputSchema: {
       type: "object",
       properties: {
         title: {
           type: "string",
           description:
-            "The document's title. With content, Docs names the document after the uploaded Markdown file, so its title ends in .md.",
+            "The document's title, as the person will read it in Docs.",
         },
         content: {
           type: "string",
@@ -370,19 +374,25 @@ async function errorDetail(response: Response): Promise<string> {
  * suivies, et une réponse 3xx est une erreur : le jeton ne part jamais ailleurs que chez Docs.
  *
  * Escouade (#379) : une lecture s'arrête avec le tour (`connection.signal`), corps compris. `write`,
- * la création d'un document : elle ne reçoit que son délai, et va à son terme une fois partie.
+ * la création d'un document et son renommage (#637) : elle ne reçoit que son délai, et va à son
+ * terme une fois partie.
+ *
+ * Escouade (#637) : un échec rendu par Docs (un statut HTTP) porte ce statut, pour que l'appelant
+ * distingue un refus d'une réponse qui n'est pas arrivée.
  */
 async function docs(
   connection: Connection,
   environment: Environment,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PATCH",
   path: string,
   options: {
     query?: Record<string, string>;
     body?: FormData | object;
     write?: true;
   } = {},
-): Promise<{ ok: true; body: unknown } | { ok: false; message: string }> {
+): Promise<
+  { ok: true; body: unknown } | { ok: false; message: string; status?: number }
+> {
   const configuration = laSuiteFor(environment);
   if (!configuration) {
     return {
@@ -450,6 +460,7 @@ async function docs(
     return {
       ok: false,
       message: refusalFor(response.status, await errorDetail(response)),
+      status: response.status,
     };
   }
   const parsed = await jsonWithin(response, MAX_DOCS_RESPONSE_CHARS);
@@ -589,10 +600,73 @@ export function documentTitle(value: unknown): string | null {
  * Docs v6.1.1 refuse un fichier dont l'extension n'est pas `.md` ou `.docx`
  * (`CONVERSION_FILE_EXTENSIONS_ALLOWED`) et donne au document le nom du fichier tel quel : le titre
  * d'un document créé avec son contenu finit donc par `.md`. Docs ne laisse pas, dans le même appel,
- * choisir un autre titre (`_apply_uploaded_file_conversion` écrase `title`).
+ * choisir un autre titre (`_apply_uploaded_file_conversion` écrase `title`) : Escouade (#637) le
+ * renomme ensuite ({@link renameCreated}).
  */
 export function markdownFileName(title: string): string {
   return /\.md$/i.test(title) ? title : `${title}.md`;
+}
+
+/**
+ * Escouade (#637) : donner au document que `create_document` vient de créer le titre que la carte a
+ * montré, quand Docs en a écrit un autre (le nom du fichier Markdown, `.md` compris).
+ *
+ * Docs v6.1.1 : `PATCH /external_api/v1.0/documents/{id}/`, l'action `partial_update` du
+ * `DocumentViewSet` (son `UpdateModelMixin`), que l'API externe n'ouvre pas par défaut :
+ * l'exploitant l'ajoute aux actions `documents` de `EXTERNAL_API` (`settings.py`), sinon Docs
+ * répond 403 (`ResourceServerClientPermission`). Il faut aussi pouvoir modifier le document
+ * (l'aptitude `partial_update`) : c'est le cas de qui vient de le créer, au premier niveau (il en
+ * est propriétaire) comme sous un parent (il y crée parce qu'il peut modifier le parent, et l'enfant
+ * en hérite). Dans le `DocumentSerializer`, `title` est le seul champ modifiable que ce corps porte.
+ *
+ * Ce que cet appel ne fait jamais : viser un autre document que celui que Docs vient de rendre
+ * (`id`, un UUID vérifié, jamais un argument du modèle), ni envoyer autre chose que le titre.
+ * Comme la création, il va à son terme une fois parti (`write`) : un arrêt du tour entre les deux
+ * laisserait le document mal nommé.
+ */
+async function renameCreated(
+  connection: Connection,
+  environment: Environment,
+  id: string,
+  title: string,
+): Promise<{ ok: true; title: string } | { ok: false; note: string }> {
+  const renamed = await docs(
+    connection,
+    environment,
+    "PATCH",
+    `/documents/${id}/`,
+    { body: { title }, write: true },
+  );
+  if (renamed.ok) {
+    const written = (renamed.body as { title?: unknown } | null)?.title;
+    return {
+      ok: true,
+      title:
+        typeof written === "string" && written.trim() !== "" ? written : title,
+    };
+  }
+  /*
+   * Le document existe : la note le dit, sans reprendre les phrases de `docs` faites pour une
+   * création (« list the recent documents before trying again »), qui pousseraient le modèle à le
+   * recréer. Un refus de Docs dit son statut et son détail ; une réponse qui n'est pas arrivée ne
+   * dit pas si le renommage a eu lieu.
+   */
+  const what =
+    renamed.status === undefined
+      ? "Docs did not confirm that it was renamed, so its title in Docs may still end in .md"
+      : "Docs refused to rename it, so its title in Docs ends in .md";
+  const why =
+    renamed.status === undefined
+      ? ""
+      : ` ${renamed.message}${
+          renamed.status === 403
+            ? " To name documents created with content without .md, the Docs administrator adds partial_update to the documents actions of EXTERNAL_API."
+            : ""
+        }`;
+  return {
+    ok: false,
+    note: `Note: the document was created, but ${what} (Docs names a document created with content after its Markdown file).${why} The person can rename it in Docs. Do not create it again: it already exists.`,
+  };
 }
 
 /** Les seules clés que `create_document` lit, dans l'ordre où la carte les montre. */
@@ -660,7 +734,8 @@ export async function readBeforeApproval(
    * obliques que le modèle a recopiées d'un champ échappé (`Compte rendu \[EXT\]`), avant la carte.
    * Puis tel que Docs l'écrira (`documentTitle`, revue de la PR 403) : une barre devient un tiret
    * (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`), les blancs sont resserrés. La carte
-   * montre donc le titre écrit, au `.md` près quand il y a un contenu (`markdownFileName`).
+   * montre donc le titre écrit ; avec un contenu, celui que le document porte une fois renommé
+   * (#637), et qui finit par `.md` si Docs refuse le renommage (`renameCreated`).
    * `documentTitle` est idempotente : `callTool`, qui la repasse, écrit ce titre-là. Un titre
    * qu'elle refuse (vide, trop long) reste tel quel, et `callTool` le refuse. Le contenu, lui, est
    * du Markdown, où `\[` se lit `[` : il ne change pas.
@@ -863,10 +938,12 @@ async function appeler(
 
     /*
      * Avec un contenu : un fichier Markdown, que Docs convertit (son service de conversion) et dont
-     * il prend le nom pour titre, `.md` compris. Sans contenu : un document vide, avec son titre.
+     * il prend le nom pour titre, `.md` compris, avant que le document soit renommé (#637). Sans
+     * contenu : un document vide, avec son titre.
      */
+    const withFile = content.trim() !== "";
     let body: FormData | object;
-    if (content.trim() !== "") {
+    if (withFile) {
       const form = new FormData();
       form.append(
         "file",
@@ -893,16 +970,28 @@ async function appeler(
     const id = documentIdSegment(created.id);
     if (!id) return failure("Docs answered without the new document's id.");
     const origin = laSuiteFor(environment)?.docsOrigin ?? "";
-    const createdTitle =
+    let createdTitle =
       typeof created.title === "string" && created.title.trim() !== ""
         ? created.title
         : title;
+    /*
+     * Escouade (#637) : Docs a nommé le document d'après le fichier (`.md` compris) ; il prend le
+     * titre que la carte a montré. Un renommage qui échoue laisse le document créé : le résultat le
+     * rend, avec une note, et n'est pas une erreur. Rien n'est recréé.
+     */
+    let note: string | null = null;
+    if (withFile && created.title !== title) {
+      const renamed = await renameCreated(connection, environment, id, title);
+      if (renamed.ok) createdTitle = renamed.title;
+      else note = renamed.note;
+    }
     return {
       ...asResult(
         [
           `Created [${linkText(createdTitle)}](${documentLink(origin, id)})`,
           `documentId: ${id}`,
           parentId ? `under: ${parentId}` : "at the top level",
+          ...(note ? [note] : []),
         ].join("\n"),
       ),
       identifiers: parentId ? { documentId: id, parentId } : { documentId: id },

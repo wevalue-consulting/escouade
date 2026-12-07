@@ -560,6 +560,21 @@ const MUTANTS: Mutant[] = [
     to: "      } catch (error) {\n        void error;",
     suite: INTEGRATION,
   },
+  // Escouade (#637) : le document créé avec son contenu porte le titre de la carte, sans `.md`.
+  {
+    name: "le document créé avec son contenu n'est plus renommé : son titre garde .md",
+    file: DOCS,
+    from: "    if (withFile && created.title !== title) {",
+    to: "    if (false) {",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "un renommage refusé fait passer pour un échec la création qui a eu lieu",
+    file: DOCS,
+    from: "      else note = renamed.note;",
+    to: "      else return failure(renamed.note);",
+    suite: TRANSPORT_SUITE,
+  },
 ];
 
 /**

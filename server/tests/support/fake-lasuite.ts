@@ -14,11 +14,16 @@
  *   premier niveau ; `?title=` filtre sur le titre, sans tenir compte de la casse ;
  * - créer avec un fichier : l'extension doit être `.md` ou `.docx`, et le titre du document est le
  *   nom du fichier, extension comprise ; sans fichier, le titre envoyé ;
- * - sous un parent, il faut pouvoir modifier le parent, et l'enfant hérite de ses accès.
+ * - sous un parent, il faut pouvoir modifier le parent, et l'enfant hérite de ses accès ;
+ * - Escouade (#637) : renommer (`PATCH /documents/{id}/`, l'action `partial_update`, que
+ *   l'exploitant ajoute à `EXTERNAL_API`) demande de pouvoir modifier le document ; le faux n'en
+ *   écrit que `title`, le seul champ que le connecteur envoie. Ouverte par défaut, comme dans la configuration que le guide décrit ; fermée
+ *   (`setPartialUpdateOpen(false)`), elle répond 403, comme Docs quand l'action manque à
+ *   `EXTERNAL_API` (`ResourceServerClientPermission`).
  *
  * Tout ce qui arrive est enregistré, y compris ce qui est refusé, pour vérifier ce qui n'a PAS été
- * appelé. Les chemins que le connecteur n'utilise jamais (partage, suppression, modification)
- * répondent 405 et sont gardés à part.
+ * appelé. Les chemins que le connecteur n'utilise jamais (partage, suppression, déplacement, toute
+ * autre modification qu'un renommage) répondent 405 et sont gardés à part.
  */
 
 export type FakeDocument = {
@@ -61,6 +66,15 @@ export type CreatedDocument = {
   fileName: string | null;
 };
 
+/** Escouade (#637) : un renommage que le faux a appliqué (`PATCH /documents/{id}/`). */
+export type RenamedDocument = {
+  owner: string;
+  id: string;
+  title: string;
+  /** Le corps reçu tel quel, pour vérifier qu'il ne porte que `title`. */
+  body: unknown;
+};
+
 const API = "/external_api/v1.0";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -75,6 +89,11 @@ export function startFakeLaSuite(input: {
   const requests: DocsRequest[] = [];
   const forbiddenRequests: DocsRequest[] = [];
   const created: CreatedDocument[] = [];
+  const renamed: RenamedDocument[] = [];
+  /** #637 : `partial_update` dans les actions de `EXTERNAL_API`. */
+  let partialUpdateOpen = true;
+  /** #637 : quand vrai, un renommage est appliqué mais reçoit une réponse qui n'est pas du JSON. */
+  let renameAnswerUnreadable = false;
   const tokenRequests: URLSearchParams[] = [];
   /** #75 : ce que le point de révocation a reçu (RFC 7009), refusé compris. */
   const revocationRequests: URLSearchParams[] = [];
@@ -332,6 +351,63 @@ export function startFakeLaSuite(input: {
         });
       }
 
+      /*
+       * Escouade (#637) : PATCH /documents/{id}/, l'action `partial_update` de Docs v6.1.1
+       * (`UpdateModelMixin` du `DocumentViewSet`). Fermée dans `EXTERNAL_API`, elle est refusée
+       * avant de lire le document (`ResourceServerClientPermission.has_permission`) ; ouverte, il
+       * faut pouvoir modifier le document (l'aptitude `partial_update`, `can_update`). Le faux
+       * n'écrit que `title`, le seul champ que le connecteur envoie ; le `DocumentSerializer` de
+       * Docs laisse aussi écrire `excerpt`, que le faux ne simule pas. Le reste y est en lecture seule.
+       */
+      if (
+        request.method === "PATCH" &&
+        segments.length === 2 &&
+        segments[0] === "documents" &&
+        UUID.test(segments[1] ?? "")
+      ) {
+        if (!partialUpdateOpen) {
+          return json(403, {
+            detail: "You do not have permission to perform this action.",
+          });
+        }
+        const document = documents.get(segments[1] ?? "");
+        if (!document) {
+          return json(404, { detail: "No Document matches the given query." });
+        }
+        if (!canEdit(document)) {
+          return json(403, {
+            detail: "You do not have permission to perform this action.",
+          });
+        }
+        const body = (await request.json().catch(() => null)) as {
+          title?: unknown;
+        } | null;
+        if (typeof body?.title === "string") {
+          if (body.title.length > 255) {
+            return json(400, {
+              title: ["Ensure this field has no more than 255 characters."],
+            });
+          }
+          document.title = body.title;
+        }
+        renamed.push({
+          owner,
+          id: document.id,
+          title: document.title,
+          body,
+        });
+        if (renameAnswerUnreadable) {
+          return new Response("<html>Bad gateway</html>", {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          });
+        }
+        return json(200, {
+          ...summary(document),
+          link_reach: document.linkReach ?? "restricted",
+        });
+      }
+
       // GET /documents/{id}/formatted-content/ et GET /documents/{id}/children/
       if (
         request.method === "GET" &&
@@ -442,6 +518,8 @@ export function startFakeLaSuite(input: {
     requests,
     forbiddenRequests,
     created,
+    /** #637 : les renommages appliqués, dans l'ordre. */
+    renamed,
     tokenRequests,
     revocationRequests,
     /** #75 : vrai tant que ce jeton de rafraîchissement renouvelle encore. */
@@ -455,6 +533,14 @@ export function startFakeLaSuite(input: {
     issueRefreshToken,
     setConversionUploadEnabled(enabled: boolean) {
       conversionUploadEnabled = enabled;
+    },
+    /** #637 : `partial_update` présente ou non dans les actions de `EXTERNAL_API`. */
+    setPartialUpdateOpen(open: boolean) {
+      partialUpdateOpen = open;
+    },
+    /** #637 : le renommage passe, mais sa réponse ne se lit pas (autre chose que du JSON). */
+    setRenameAnswerUnreadable(unreadable: boolean) {
+      renameAnswerUnreadable = unreadable;
     },
     redirectEverythingTo(origin: string | null) {
       redirectEverythingTo = origin;

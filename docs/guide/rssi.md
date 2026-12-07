@@ -872,9 +872,11 @@ ligne.
     Docs aussi : c'est du texte que Docs montre tel quel. Il est ensuite montré tel que Docs
     l'écrira (`documentTitle`, revue de la PR 403) : une barre `/` ou `\` y devient un tiret
     (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`), et les blancs sont resserrés. La carte
-    montre donc l'invitation telle que Graph la reçoit, et le titre tel que Docs l'écrit, au `.md`
-    près quand le document a un contenu (vérifié par des tests qui comparent la carte et ce que
-    reçoivent Graph et Docs).
+    montre donc l'invitation telle que Graph la reçoit, et le titre tel que Docs l'écrit (vérifié
+    par des tests qui comparent la carte et ce que reçoivent Graph et Docs). Depuis #637, un
+    document créé avec son contenu, que Docs nomme d'abord d'après son fichier (`.md` compris), est
+    renommé dans le même appel au titre de la carte ; si Docs refuse ce renommage, son titre garde
+    `.md`, et le collègue IA le dit.
 
     **Une seule règle pour ce que les connecteurs d'Escouade font partir chez un tiers, depuis
     #412** (point 4). Un envoi (`send_mail` de la messagerie) gardait ses barres obliques (choix de
@@ -2682,7 +2684,11 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
 - Pour Microsoft 365 : l'inscription Entra (locataire unique, permissions déléguées seules, pas de
   `Mail.Send`), la date d'expiration du secret, et `MICROSOFT_365_TENANT_ID`.
 - Pour Docs : côté Docs, `OIDC_RS_ALLOWED_AUDIENCES` limité au client d'Escouade, et
-  `document_access` et `document_invitation` fermés dans `EXTERNAL_API`.
+  `document_access` et `document_invitation` fermés dans `EXTERNAL_API`. `partial_update`, si elle
+  est ouverte (#637), permet au client admis de changer le titre et l'extrait (`excerpt`) de tout
+  document que la personne peut modifier, ni son contenu, ni ses accès, ni son lien (Docs v6.1.1,
+  `DocumentSerializer`) ; Escouade ne l'emploie que pour le titre du document qu'elle vient de
+  créer, dans le même appel validé.
 - Pour Grist :
   - `docker inspect` sur le conteneur de Grist : runtime `runc`, `CapDrop` à `ALL`, `CapAdd` réduit
     aux cinq capacités du démarrage, `no-new-privileges:true`, `GRIST_PERSONAL_ORGS=false` ; son
