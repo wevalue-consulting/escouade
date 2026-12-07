@@ -215,13 +215,6 @@ type TenantAgent = {
    */
   skills: string[];
   /**
-   * Escouade (#80) : le paquet déclare ce collègue chef d'équipe (`team_lead: true`).
-   *
-   * Écrit par la synchronisation dans `agents.configuration`, en `teamLead` et `teamLeadFromPackage`.
-   * Absent, la synchronisation laisse le marqueur qu'un administrateur a posé à l'écran.
-   */
-  teamLead?: boolean;
-  /**
    * Escouade (#80) : les collègues du même paquet que celui-ci peut solliciter (`can_ask`), ses
    * droits `bot`. Comme une compétence, un droit `bot` n'ouvre aucun compte : le collègue sollicité
    * n'agit qu'avec ses propres droits. Il peut donc se semer, contrairement à un droit d'application.
@@ -507,16 +500,21 @@ function parseAgents(
         `${source}: agent.id "${id}" is the shape of a person's own browser and cannot name a Bot`,
       );
     }
-    if (agent.team_lead !== undefined && typeof agent.team_lead !== "boolean") {
-      throw new Error(
-        `${source}: agent "${id}" team_lead must be true or false`,
-      );
-    }
-    // Escouade (#80) : un collègue distant garde chez lui ses consignes et ses outils, il ne peut
-    // pas être chef d'équipe. Refusé même quand son adresse est vide, l'erreur étant dans le fichier.
-    if (agent.team_lead === true && type !== "built_in") {
-      throw new Error(
-        `${source}: agent "${id}" is a remote agent and cannot be team_lead`,
+    /*
+     * Escouade (spec 16, question 9) : le marqueur de chef d'équipe n'existe plus. Un paquet qui
+     * déclare encore `team_lead` se charge : la clé est acceptée et ignorée, et une ligne JSON au
+     * journal le dit, comme pour une compétence écartée. Personne n'a à corriger son paquet pour
+     * démarrer ; les droits `bot` (`can_ask`) suffisent à consulter.
+     */
+    if (agent.team_lead !== undefined) {
+      console.warn(
+        JSON.stringify({
+          type: "package-field-ignored",
+          field: "team_lead",
+          agent: id,
+          reason:
+            "team leads are gone (spec 16): a Bot consults the Bots its can_ask lets it ask",
+        }),
       );
     }
     const canAsk =
@@ -584,7 +582,6 @@ function parseAgents(
           agent.skills === undefined || agent.skills === null
             ? []
             : stringArray(agent.skills, "agent.skills"),
-        ...(agent.team_lead === true ? { teamLead: true } : {}),
         ...(canAsk ? { canAsk } : {}),
         ...(starterSuggestions ? { starterSuggestions } : {}),
       },
@@ -1202,60 +1199,6 @@ function personalStarterSeed(
   return { agents, channels, picked };
 }
 
-/**
- * Escouade (#80) : la configuration qu'un collègue du paquet reçoit à sa création, avec le marqueur
- * de chef d'équipe quand le paquet le déclare. `teamLeadFromPackage` dit que le marqueur vient du
- * paquet ; seule la synchronisation l'écrit. Pour une ligne qui existe déjà, voir
- * `synchronizedConfiguration`.
- */
-function packageConfiguration(agent: TenantAgent): Record<string, unknown> {
-  return agent.teamLead
-    ? { ...agent.configuration, teamLead: true, teamLeadFromPackage: true }
-    : agent.configuration;
-}
-
-/**
- * Escouade (#80) : ce que la synchronisation garde de la configuration enregistrée quand le paquet
- * ne déclare pas le collègue chef d'équipe. Le paquet l'emporte sur ce qu'il déclare, l'écran
- * ajoute : un marqueur posé à l'écran reste, un marqueur que le paquet déclarait et ne déclare plus
- * est retiré. Lu dans la ligne existante d'un `ON CONFLICT DO UPDATE`, qui peut être une chaîne JSON
- * écrite par un ancien bureau.
- */
-const storedAgentConfiguration = sql`(case when jsonb_typeof(${agentTable.configuration}) = 'string'
-  then (${agentTable.configuration} #>> '{}')::jsonb
-  else ${agentTable.configuration}
-end)`;
-const keptTeamLead = sql`(case
-  when ${storedAgentConfiguration} -> 'teamLeadFromPackage' = 'true'::jsonb then '{}'::jsonb
-  when ${storedAgentConfiguration} -> 'teamLead' is null then '{}'::jsonb
-  else jsonb_build_object('teamLead', ${storedAgentConfiguration} -> 'teamLead')
-end)`;
-/**
- * Escouade (#80) : quand le paquet déclare le marqueur sur un collègue qu'un administrateur avait
- * déjà marqué à l'écran (`teamLead: true` sans `teamLeadFromPackage: true`), le crédit reste à
- * l'administrateur, comme pour un droit de `plugin_grants` : `teamLeadFromPackage` vaut `false`, et
- * le marqueur n'est pas retiré quand le paquet cesse de le déclarer.
- */
-const declaredTeamLead = sql`jsonb_build_object('teamLead', true, 'teamLeadFromPackage', (case
-  when ${storedAgentConfiguration} -> 'teamLead' = 'true'::jsonb
-    and coalesce(${storedAgentConfiguration} -> 'teamLeadFromPackage', 'false'::jsonb) <> 'true'::jsonb
-    then false
-  else true
-end))`;
-
-/**
- * Escouade (#80) : la configuration écrite sur la ligne existante d'un collègue du paquet. Le paquet
- * l'emporte sur ce qu'il déclare, l'écran ajoute. Un collègue distant ne garde aucun marqueur : il
- * ne peut pas être chef d'équipe en v1.
- */
-function synchronizedConfiguration(agent: TenantAgent) {
-  const declared = JSON.stringify(agent.configuration);
-  if (agent.type !== "built_in") return agent.configuration;
-  return agent.teamLead
-    ? sql`${declared}::text::jsonb || ${declaredTeamLead}`
-    : sql`${declared}::text::jsonb || ${keptTeamLead}`;
-}
-
 export async function synchronizeTenantPackage(
   database: Database,
   tenantPackage: LoadedTenantPackage,
@@ -1623,7 +1566,13 @@ export async function synchronizeTenantPackage(
 
     for (const agent of agents) {
       const updatedAt = new Date();
-      const configuration = packageConfiguration(agent);
+      /*
+       * Escouade (spec 16, question 10) : la configuration déclarée, à la création comme sur une
+       * ligne existante. Les clés `teamLead` et `teamLeadFromPackage` qu'une version d'avant y avait
+       * écrites disparaissent au démarrage suivant ; restées sur un collègue créé à l'écran ou sorti
+       * du paquet, plus rien ne les lit. Pas de migration.
+       */
+      const configuration = agent.configuration;
       const [canonicalAgent] = await transaction
         .insert(agentTable)
         .values({
@@ -1639,7 +1588,7 @@ export async function synchronizeTenantPackage(
           set: {
             name: agent.name,
             type: agent.type,
-            configuration: synchronizedConfiguration(agent),
+            configuration,
             packageId: deploymentPackage.id,
             updatedAt,
           },
@@ -1943,50 +1892,6 @@ export async function synchronizeTenantPackage(
      * est repris. Un droit qu'un administrateur a ajouté porte son identifiant et reste.
      */
     const seededIds = new Set(agents.map(({ id }) => id));
-    /*
-     * Escouade (#80) : un collègue que le paquet ne déclare plus (retiré ou renommé) garde sa ligne,
-     * mais pas le marqueur que le paquet lui avait donné. Pas en édition personnelle : ses collègues
-     * de départ sortent de la liste semée sans quitter le paquet.
-     */
-    if (!bundledPersonal) {
-      await transaction
-        .update(agentTable)
-        .set({
-          configuration: sql`${storedAgentConfiguration} - 'teamLead' - 'teamLeadFromPackage'`,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(agentTable.packageId, deploymentPackage.id),
-            seededIds.size > 0
-              ? notInArray(agentTable.id, [...seededIds])
-              : undefined,
-            sql`${storedAgentConfiguration} -> 'teamLeadFromPackage' = 'true'::jsonb`,
-          ),
-        );
-      /*
-       * Escouade (#81) : le même collègue sorti du paquet, quand le crédit du marqueur était à un
-       * administrateur (`teamLeadFromPackage: false`, voir `declaredTeamLead`). Le marqueur reste,
-       * puisque l'administrateur l'avait posé ; la mention du paquet part, puisque le paquet ne le
-       * déclare plus. Sans cela elle restait pour toujours, et l'écran (`agents/team-lead.ts`)
-       * disait que le paquet le redonnerait au démarrage suivant, ce qui n'est plus vrai.
-       */
-      await transaction
-        .update(agentTable)
-        .set({
-          configuration: sql`${storedAgentConfiguration} - 'teamLeadFromPackage'`,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(agentTable.packageId, deploymentPackage.id),
-            seededIds.size > 0
-              ? notInArray(agentTable.id, [...seededIds])
-              : undefined,
-            sql`${storedAgentConfiguration} -> 'teamLeadFromPackage' = 'false'::jsonb`,
-          ),
-        );
-    }
     if (!bundledPersonal || agents.length > 0) {
       await transaction.delete(pluginGrants).where(
         and(

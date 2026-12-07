@@ -154,7 +154,7 @@ const INITIATOR_MEANINGS: Record<WhatIfInitiator, string> = {
   responsibility: "a goal the Bot watches for",
   memory: "a follow-up the Bot set itself",
   // Escouade (#150).
-  consultation: "a team lead consulting the Bot, which may then only read",
+  consultation: "a Bot consulting it, which may then only read",
 };
 
 const INTENT_MEANINGS: Record<WhatIfIntent, string> = {

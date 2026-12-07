@@ -249,7 +249,15 @@ function deps(overrides: Partial<AccueilDeps> = {}) {
     },
   ];
   return {
+    // Spec 16 : « Chef d'équipe » vient en premier parce que le paquet le met en premier.
     paquet: [
+      {
+        id: "chef",
+        starterSuggestions: [
+          proposition("Découvrir l'équipe"),
+          proposition("Répartir une demande"),
+        ],
+      },
       {
         id: "docs",
         starterSuggestions: [
@@ -263,16 +271,8 @@ function deps(overrides: Partial<AccueilDeps> = {}) {
           proposition("Lire le suivi", ["grist/read_records"]),
         ],
       },
-      {
-        id: "chef",
-        starterSuggestions: [
-          proposition("Découvrir l'équipe"),
-          proposition("Répartir une demande"),
-        ],
-      },
     ],
     collegues: async () => [profil("chef"), profil("docs"), profil("grist")],
-    chefDEquipe: async (agentId: string) => agentId === "chef",
     serveurs: async () => serveurs,
     connexions: async () => new Set<string>(),
     ouverte: () => true,
@@ -285,7 +285,7 @@ const titres = (list: { agentId: string; title: string }[]) =>
   list.map(({ agentId, title }) => `${agentId}: ${title}`);
 
 describe("pour chaque personne : ce que le serveur retient", () => {
-  test("le chef d'équipe d'abord, puis l'ordre du paquet ; la première de chacun, puis les deuxièmes, trois au plus", async () => {
+  test("l'ordre du paquet ; la première de chacun, puis les deuxièmes, trois au plus", async () => {
     const accueil = await createAccueil(
       deps({
         connexions: async () => new Set(["lasuite-docs"]),
@@ -297,7 +297,7 @@ describe("pour chaque personne : ce que le serveur retient", () => {
       "docs",
       "grist",
     ]);
-    expect(accueil.collegues[0]?.teamLead).toBe(true);
+    expect(accueil.collegues[0]).not.toHaveProperty("teamLead");
     expect(accueil.cible).toBe("chef");
     // Grist n'est pas configuré sur ce déploiement : sa proposition n'est pas retenue.
     expect(titres(accueil.propositions)).toEqual([
@@ -314,6 +314,22 @@ describe("pour chaque personne : ce que le serveur retient", () => {
       "docs: Lire un document",
       "docs: Résumer un compte rendu",
     ]);
+  });
+
+  // Spec 16 (question 12) : plus de chef d'équipe remonté en tête ; l'ordre du paquet, seul.
+  test("un collègue qui consulte les autres ne passe pas devant l'ordre du paquet", async () => {
+    const base = deps();
+    const [chefDuPaquet, ...autres] = base.paquet;
+    const accueil = await createAccueil({
+      ...base,
+      paquet: [...autres, ...(chefDuPaquet ? [chefDuPaquet] : [])],
+    }).pour(PERSONNE);
+    expect(accueil.collegues.map(({ id }) => id)).toEqual([
+      "docs",
+      "grist",
+      "chef",
+    ]);
+    expect(accueil.cible).toBe("docs");
   });
 
   test("Docs demande le compte de la personne : sa lecture ne compte qu'une fois Docs connecté par elle", async () => {
@@ -504,10 +520,9 @@ describe("pour chaque personne : ce que le serveur retient", () => {
       deps({
         paquet: [{ id: "docs" }, { id: "grist" }],
         collegues: async () => [profil("docs"), profil("grist")],
-        chefDEquipe: async () => false,
       }),
     ).pour(PERSONNE);
-    // Sans chef d'équipe, le premier collègue du paquet.
+    // Le premier collègue du paquet.
     expect(accueil.cible).toBe("docs");
     expect(accueil.generales).toBe(true);
     expect(accueil.propositions).toEqual(
@@ -526,7 +541,6 @@ describe("pour chaque personne : ce que le serveur retient", () => {
       deps({
         paquet: [],
         collegues: async () => [profil("perso"), profil("integre", true)],
-        chefDEquipe: async () => false,
       }),
     ).pour(PERSONNE);
     expect(sansPaquet.collegues.map(({ id }) => id)).toEqual(["integre"]);
@@ -630,7 +644,6 @@ describe("sans application connectée : joindre un document à synthétiser (#57
     const accueil = await createAccueil({
       paquet: agents,
       collegues: async () => agents.map(({ id }) => profil(id)),
-      chefDEquipe: async () => false,
       serveurs: async () => [],
       connexions: async () => new Set<string>(),
     }).pour(PERSONNE);

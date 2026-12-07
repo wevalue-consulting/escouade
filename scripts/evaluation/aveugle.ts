@@ -6,7 +6,7 @@ import { generateur, melanger, tirer } from "./hasard";
  * La note humaine à l'aveugle (spec 06, « La note humaine, à l'aveugle ») : l'échantillon, la
  * neutralisation des livrables et la clé, gardée à part.
  *
- * LA NEUTRALISATION RETIRE, ELLE NE REMPLACE PAS. La consigne `team_lead` fait nommer le collègue d'où
+ * LA NEUTRALISATION RETIRE, ELLE NE REMPLACE PAS. La consigne `consultation` fait nommer le collègue d'où
  * vient chaque point ; le collègue seul ne nomme personne. Une marque à la place des noms trahirait
  * donc l'équipe. Sont retirés :
  * - un nom de spécialiste entre parenthèses ou entre crochets, avec ce qu'elles contiennent ;

@@ -45,7 +45,7 @@ La spec 04 vient en dernier. [`docs/v1.md`](../v1.md) les liste (points 9 à 12 
 jour-là ; ce qui reste se place par rapport à deux jalons :
 
 - avant l'ouverture aux Valuers (point 6 de `docs/v1.md`) : en premier, les trois issues de la
-  spec 16 (#562, #563, #564) ; puis un réglage à l'écran de l'instance, #112, quatre issues des
+  spec 16, dans l'ordre du Project : #563, #564 (fusionnée après #563), #562 ; puis un réglage à l'écran de l'instance, #112, quatre issues des
   specs 09, 10 et 11 (#182, #184, #186, #188), et deux de la spec 15 (#505, #506) ;
 - avant l'homologation et l'ouverture du dépôt (point 13) : la spec 08 et le reste des parts v1.
 
