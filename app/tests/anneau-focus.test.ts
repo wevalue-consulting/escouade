@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Glob } from "bun";
+import { compile } from "tailwindcss";
 
 /*
  * #528 : l'anneau de focus se voit, à 3:1 au moins sur la surface où il est dessiné, en clair et en
@@ -69,9 +71,13 @@ function sources() {
 }
 const SCAN_TIMEOUT = 30_000;
 
-/** Les classes d'un texte : séparées par des blancs, des guillemets ou un point-virgule (`@apply`). */
+/**
+ * Les classes d'un texte : séparées par des blancs, des guillemets, un point-virgule (`@apply`) ou une
+ * parenthèse d'appel (`cn(`). Une parenthèse collée à une classe en fait partie : la syntaxe de
+ * Tailwind 4 pour une variable, `ring-(--ring)/50`, est une seule classe.
+ */
 const classes = (text: string) =>
-  text.split(/[\s"'`;,()]+/).filter((name) => name.length > 0);
+  text.match(/[^\s"'`;,()]+(?:\([^()\s"'`;,]*\)[^\s"'`;,()]*)*/g) ?? [];
 
 /*
  * Un anneau ou un contour de focus à opacité réduite : `ring-ring/50` ou `outline-ring/50`, avec ou
@@ -80,8 +86,11 @@ const classes = (text: string) =>
  * autre état (`aria-invalid:ring-destructive/20`) et les filets (`ring-foreground/10`) n'en sont pas.
  */
 function reducedFocusRing(name: string) {
-  if (/^(?:.*:)?(?:ring|outline)-ring\/\d+$/.test(name)) return true;
-  const match = name.match(/^(.*):(ring|outline)-([a-z0-9-]+)\/\d+$/);
+  if (/^(?:.*:)?(?:ring|outline)-(?:ring|\(--ring\))\/\d+$/.test(name))
+    return true;
+  const match = name.match(
+    /^(.*):(ring|outline)-([a-z0-9-]+|\(--[\w-]+\))\/\d+$/,
+  );
   if (!match) return false;
   const [, variants = "", , color = ""] = match;
   return /focus/.test(variants) && !color.startsWith("offset");
@@ -99,6 +108,10 @@ describe("anneau de focus (#528)", () => {
       "dark:focus-visible:ring-destructive/40",
       "focus-visible:ring-openduet-accent/40",
       "focus-visible:outline-ring/30",
+      "focus-visible:ring-(--ring)/50",
+      "ring-(--ring)/50",
+      "has-[>input:focus-visible]:ring-(--ring)/50",
+      "focus-visible:ring-(--destructive)/20",
     ])
       expect([name, reducedFocusRing(name)]).toEqual([name, true]);
     for (const name of [
@@ -111,8 +124,16 @@ describe("anneau de focus (#528)", () => {
       "ring-primary/40",
       "focus-visible:border-destructive/40",
       "focus-visible:ring-offset-background/50",
+      "focus-visible:ring-(--ring)",
+      "aria-invalid:ring-(--destructive)/20",
     ])
       expect([name, reducedFocusRing(name)]).toEqual([name, false]);
+  });
+
+  test("une classe à parenthèses reste une seule classe, et un appel se coupe", () => {
+    expect(
+      classes('cn("focus-visible:ring-(--ring)/50 border", other)'),
+    ).toEqual(["cn", "focus-visible:ring-(--ring)/50", "border", "other"]);
   });
 
   test(
@@ -248,5 +269,192 @@ describe("anneau de focus (#528)", () => {
     expect(forced).toMatch(
       /^@media \(forced-colors: active\) \{\s*:focus-visible\s*\{\s*outline: 2px solid CanvasText;/,
     );
+  });
+});
+
+/*
+ * L'anneau dans une réponse de collègue IA (#528, revue de la PR 543). La feuille de CopilotKit,
+ * importée par `main.tsx` avant `styles.css`, redéfinit `--ring` en gris sous `[data-copilotkit]`,
+ * hors couche, et son bouton « Copier » dessine l'anneau à 50 %. `theme.css` reprend les deux. Le
+ * test lit la feuille de CopilotKit telle qu'elle est livrée, et la feuille de l'app compilée par
+ * Tailwind comme le fait sa construction, puis rejoue la cascade sur ces règles : la couche (une règle
+ * hors couche l'emporte sur une règle dans une couche), puis la spécificité, puis l'ordre.
+ */
+const APP = join(import.meta.dir, "..");
+
+/** Où `@import "<paquet>[/<fichier>]"` arrive, par l'export `style` du paquet, comme le lit Vite. */
+function packageStylesheet(id: string): string {
+  const parts = id.split("/");
+  const name = id.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const dir = [
+    join(APP, "node_modules", name ?? ""),
+    join(APP, "..", "node_modules", name ?? ""),
+  ].find(existsSync);
+  if (!dir) throw new Error(`no package for ${id}`);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const subpath = `.${id.slice((name ?? "").length)}`;
+  const entry = pkg.exports?.[subpath];
+  const file =
+    typeof entry === "string"
+      ? entry
+      : (entry?.style ?? entry?.default ?? pkg.main ?? "index.css");
+  return join(dir, file);
+}
+
+/** La feuille de l'app, construite par Tailwind sans classe d'utilité : ses règles écrites à la main. */
+async function appStylesheet(): Promise<string> {
+  const tailwind = dirname(Bun.resolveSync("tailwindcss/package.json", APP));
+  const entry = join(APP, "src", "styles.css");
+  const compiler = await compile(readFileSync(entry, "utf8"), {
+    base: dirname(entry),
+    loadStylesheet: async (id, base) => {
+      const path =
+        id === "tailwindcss"
+          ? join(tailwind, "index.css")
+          : id.startsWith(".")
+            ? join(base, id)
+            : packageStylesheet(id);
+      return { path, base: dirname(path), content: readFileSync(path, "utf8") };
+    },
+  });
+  return compiler.build([]);
+}
+
+type Rule = {
+  selector: string;
+  body: string;
+  layered: boolean;
+  order: number;
+};
+
+/** Les règles d'une feuille, chacune avec sa liste de sélecteurs et la couche qui l'enferme, ou non. */
+function rules(css: string, order: number): Rule[] {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const found: Rule[] = [];
+  const stack: string[] = [];
+  let start = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === "{") {
+      stack.push(
+        text.slice(start, index).trim().split(";").at(-1)?.trim() ?? "",
+      );
+      start = index + 1;
+    } else if (char === "}") {
+      const prelude = stack.pop() ?? "";
+      if (!prelude.startsWith("@"))
+        found.push({
+          selector: prelude,
+          body: text.slice(start, index),
+          layered: stack.some((at) => at.startsWith("@layer")),
+          order,
+        });
+      start = index + 1;
+    } else if (char === ";" && stack.length > 0 && text[start - 1] === "}") {
+      start = index + 1;
+    }
+  }
+  return found;
+}
+
+/** Spécificité d'un sélecteur simple : (identifiants, classes, attributs et pseudo-classes, éléments). */
+function specificity(selector: string): [number, number, number] {
+  const bare = selector.replace(/\\./g, "x");
+  const ids = (bare.match(/#[\w-]+/g) ?? []).length;
+  const classesAndAttributes = (
+    bare.match(/\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+(?:\([^)]*\))?/g) ?? []
+  ).length;
+  const elements = (
+    bare
+      .replace(/\[[^\]]*\]|\([^)]*\)/g, "")
+      .match(/(?:^|[\s>+~])[a-z][\w-]*/gi) ?? []
+  ).length;
+  return [ids, classesAndAttributes, elements];
+}
+
+/** La règle qui l'emporte, parmi celles qui posent la même propriété sur le même élément. */
+function winner(candidates: { rule: Rule; selector: string }[]) {
+  return [...candidates]
+    .sort((a, b) => {
+      if (a.rule.layered !== b.rule.layered) return a.rule.layered ? -1 : 1;
+      const [x, y] = [specificity(a.selector), specificity(b.selector)];
+      for (let index = 0; index < 3; index += 1)
+        if ((x[index] ?? 0) !== (y[index] ?? 0))
+          return (x[index] ?? 0) - (y[index] ?? 0);
+      return a.rule.order - b.rule.order;
+    })
+    .at(-1);
+}
+
+/** Les règles qui posent `property`, pour les sélecteurs qui satisfont `matches`. */
+function setting(
+  all: Rule[],
+  property: string,
+  matches: (selector: string) => boolean,
+) {
+  const pattern = new RegExp(
+    `(?:^|;)\\s*${property.replace(/[-]/g, "\\-")}\\s*:\\s*([^;]+)`,
+  );
+  return all.flatMap((rule) => {
+    const value = rule.body.match(pattern)?.[1]?.trim();
+    if (value === undefined) return [];
+    return rule.selector
+      .split(",")
+      .map((selector) => selector.trim())
+      .filter(matches)
+      .map((selector) => ({ rule, selector, value }));
+  });
+}
+
+describe("l'anneau de focus dans une réponse de collègue IA (#528)", () => {
+  let all: Rule[] = [];
+  const copilotkit = readFileSync(
+    Bun.resolveSync("@copilotkit/react-core/v2/styles.css", APP),
+    "utf8",
+  );
+
+  test(
+    "la feuille de CopilotKit pose bien un anneau gris et un anneau à 50 % : ce que l'app reprend",
+    async () => {
+      // Dans l'ordre de `main.tsx` : CopilotKit, puis la feuille de l'app.
+      all = [...rules(copilotkit, 0), ...rules(await appStylesheet(), 1)];
+      const grey = setting(all, "--ring", (selector) =>
+        /\[data-copilotkit\]/.test(selector),
+      ).filter(({ rule }) => rule.order === 0);
+      expect(grey.length).toBeGreaterThanOrEqual(2);
+      expect(
+        setting(all, "--tw-ring-color", (selector) =>
+          selector.includes("ring-ring\\/50"),
+        ).some(({ rule, value }) => rule.order === 0 && /50%/.test(value)),
+      ).toBe(true);
+    },
+    SCAN_TIMEOUT,
+  );
+
+  test("sous [data-copilotkit], en clair comme en sombre, --ring est celui d'Escouade", () => {
+    for (const theme of ["clair", "sombre"]) {
+      const applies = (selector: string) =>
+        /\[data-copilotkit\]/.test(selector) &&
+        (theme === "sombre" || !/\.dark/.test(selector));
+      const won = winner(setting(all, "--ring", applies));
+      // Hérité du parent : l'anneau d'Escouade, que `theme.css` résout dans chaque thème.
+      expect([
+        theme,
+        won?.rule.order,
+        won && setting([won.rule], "--ring", () => true)[0]?.value,
+      ]).toEqual([theme, 1, "inherit"]);
+    }
+  });
+
+  test("le bouton « Copier » d'une réponse dessine son anneau à pleine opacité", () => {
+    const won = winner(
+      setting(all, "--tw-ring-color", (selector) =>
+        selector.includes("ring-ring\\/50:focus-visible"),
+      ),
+    );
+    expect(won?.rule.order).toBe(1);
+    expect(
+      setting(won ? [won.rule] : [], "--tw-ring-color", () => true)[0]?.value,
+    ).toBe("var(--ring)");
   });
 });

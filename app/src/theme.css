@@ -477,6 +477,27 @@ body {
 }
 
 /*
+ * L'anneau d'Escouade dans une réponse de collègue IA (#528). La feuille de CopilotKit, importée avant
+ * celle-ci par `main.tsx`, redéfinit `--ring` en gris sous `[data-copilotkit]`, hors couche : la
+ * racine de chaque réponse, ses rendus d'outils et sa barre d'outils. L'anneau y tombait à 2,6:1 sur
+ * blanc. `inherit` y remet l'anneau d'Escouade, celui du parent, quel que soit le thème (clair,
+ * sombre, ou un autre jeu de jetons) : aucune couleur n'est recopiée ici. Hors couche comme la règle
+ * qu'elle remplace, et de spécificité (0,3,0), au-dessus de `.dark [data-copilotkit]` (0,2,0).
+ */
+:root [data-copilotkit][data-copilotkit] {
+  --ring: inherit;
+}
+
+/*
+ * Le bouton « Copier » de la barre d'outils d'une réponse est celui de CopilotKit, et dessine son
+ * anneau à 50 % (la classe ci-dessous, dans `@layer utilities`) : 1,5:1 sur blanc. Hors couche, cette
+ * règle le remet à pleine opacité.
+ */
+.cpk\:focus-visible\:ring-ring\/50:focus-visible {
+  --tw-ring-color: var(--ring);
+}
+
+/*
  * Couleurs forcées (contraste élevé de Windows) : le navigateur retire les fonds et les ombres. La
  * ligne choisie garderait seulement sa graisse ; elle prend un contour aux couleurs du système, sauf
  * quand le focus clavier dessine déjà le sien. Le bandeau, sur le fond du système, garde un filet.
