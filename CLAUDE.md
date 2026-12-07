@@ -26,13 +26,15 @@ Tests d'intégration : `TEST_DATABASE_URL=postgres://openbot:openbot@127.0.0.1:5
 
 ## Travail en équipe
 
-Félix, Yacine (mainteneur) et Clément (CI, sécurité) font travailler des agents dans ce dépôt en même temps. Personne ne relit le code : la CI et la revue d'agent sont les seuls garde-fous.
+Félix, Yacine (mainteneur) et Clément (CI, sécurité) font travailler des agents dans ce dépôt en même temps, de plusieurs familles (Claude, ChatGPT). Personne ne relit le code : la CI et la revue d'agent sont les seuls garde-fous.
+
+Chaque session travaille de son côté, sans attendre une autre : elle prend la première carte libre du Project, fait relire sa PR par un relecteur neuf, puis la fusionne elle-même par `bun scripts/equipe.ts fusionner <PR>` (« Fusionner »). La session de pilotage garde l'ordre du Project et les arbitrages, et la session principale de Félix les versions (« Versions »). Aucune ne fusionne plus les PR des autres.
 
 ### Une issue, une branche, un worktree, une PR
 
 - Tout travail part d'une issue du dépôt. S'il n'y en a pas, la créer et la ranger dans le Project avec son lot (commandes plus bas).
 - Une issue assignée = une branche = un worktree = une PR. Aucun commit direct sur `main`.
-- La branche poussée porte le numéro de l'issue : `<préfixe>/<numéro>-<sujet>`, par exemple `claude/13-verrou-postgres`. Depuis un worktree de l'app : `git push -u origin HEAD:claude/13-verrou-postgres`.
+- La branche poussée porte le numéro de l'issue : `<préfixe>/<numéro>-<sujet>`, par exemple `claude/13-verrou-postgres`. Depuis un worktree de l'app : `git push -u origin HEAD:claude/13-verrou-postgres`. Le préfixe dit la famille de l'agent qui écrit : `claude/` ou `chatgpt/`. Le script de fusion le lit pour vérifier une revue croisée.
 - Branches courtes : quelques jours au plus, rebasées sur `origin/main` avant la PR. Fusion en squash.
 - L'entrée du `CHANGELOG` va dans `changelog.d/<issue>.md`, jamais dans `CHANGELOG.md` (format : `changelog.d/README.md`).
 
@@ -51,7 +53,13 @@ gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVT
 gh issue view $N --json comments --jq '[.comments[] | select(.body | startswith("Prise par"))][0].body'
 ```
 
-La dernière commande relit l'issue : le premier « Prise par » gagne. Si ce n'est pas le sien, ou si une branche `*/<N>-*` existait déjà, la session laisse l'issue et en prend une autre. Elle ne retire son assignation que si la session gagnante tourne sous un autre compte.
+La dernière commande relit l'issue : le premier « Prise par » gagne. Si ce n'est pas le sien, ou si une branche `*/<N>-*` existait déjà, la session laisse l'issue et en prend une autre. Elle ne retire son assignation que si la session gagnante tourne sous un autre compte. Le « Prise par » nomme la session et sa famille, par exemple « Prise par la session equipe-678 (Claude), branche … ».
+
+Pour ne pas se gêner :
+- **Deux cartes en cours au plus par session.** Une PR qui attend sa CI ou sa revue compte encore.
+- **Les revues croisées d'abord.** Avant une nouvelle carte, une session relit les PR `revue-croisee` d'une autre famille que la sienne (« Revue d'agent »).
+- **Pas de recoupement.** Avant de coder, relire les PR ouvertes (`gh pr list`, puis `gh pr diff <PR> --name-only`). Un même fichier ne bloque pas si les passages sont disjoints. Un même sujet bloque : la session le dit sur l'issue, rend la carte et prend la suivante.
+- **Jamais une issue qu'un autre humain a prise**, même rendue, sauf accord écrit de cet humain.
 
 ### Le Project
 
@@ -100,28 +108,44 @@ gh pr create --title "<titre>" --body "Closes #$N ..."
 gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjVNc --single-select-option-id b447ef7b   # PR ouverte
 ```
 
+**Rendre une carte.** Une session rend sa carte quand elle la lâche, quand elle est bloquée, ou juste après avoir fusionné sa PR avec `Refs` (l'issue reste ouverte, et la carte ne passe pas à Fait toute seule) :
+- le statut repasse à « À faire » (option `f75ad846`), et la session retire son assignation ;
+- chacun de ses « Prise par » est modifié pour commencer par « Rendue », afin que la commande de « Prendre une issue » ne le lise plus : `gh api -X PATCH repos/wevalue-consulting/escouade/issues/comments/<id> -f body="Rendue (<raison>). <texte d'avant>"`. Le « Prise par » d'une autre session ne se modifie pas ;
+- un seul commentaire dit ce qui reste. Il commence par « Libérée : ». Si ce reste attend quelque chose, une ligne le dit : « Attend : Félix (<geste ou décision>) », « Attend : #<n> », « Attend : PR <n> ». Une carte qui attend est sautée (plus haut). Quand c'est Félix qui doit agir, la session ajoute le label `attend-felix` : sa session de pilotage en fait un point groupé.
+
+Une session bloquée ne réveille personne : elle n'envoie aucun message direct. Elle écrit la ligne « Attend », rend la carte et prend la suivante. Une carte qui reste « PR ouverte » sans PR ouverte ment.
+
 ### Fusionner
 
-`main` est protégé par un ruleset qui exige, sur la tête de la PR, deux checks par leur nom : `contrôles (format, lint, types, migrations, chart, build)` et `tests`, tous deux produits par le workflow `CI`. La session de pilotage le pose après la fusion de #218 ; d'ici là, rien n'empêche techniquement une fusion. Le ruleset ne lit ni les autres checks ni la revue d'agent, et il compte un check sauté comme réussi : les quatre règles qui suivent restent le verrou.
+`main` est protégé par un ruleset qui exige, sur la tête de la PR, deux checks par leur nom : `contrôles (format, lint, types, migrations, chart, build)` et `tests`, tous deux produits par le workflow `CI`. La session de pilotage le pose après la fusion de #218 ; d'ici là, rien n'empêche techniquement une fusion. Le ruleset ne lit ni les autres checks ni la revue d'agent, et il compte un check sauté comme réussi : les quatre règles qui suivent et le script de fusion restent le verrou.
 
-1. **Jamais au rouge.** On ne fusionne qu'une PR verte sur son commit de tête : la commande ci-dessous donne `"fusion": "oui"`, c'est-à-dire `checks` supérieur à 0, `pas_verts` vide, et `contrôles` et `tests` du workflow `CI` en SUCCESS sur la tête. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
+1. **Jamais au rouge.** On ne fusionne qu'une PR verte sur son commit de tête : au moins un check, aucun check pas vert (Vercel mis à part), et `contrôles` et `tests` du workflow `CI` en SUCCESS sur la tête. Un check rouge, en attente ou absent, une CI qui ne tourne pas : on ne fusionne pas, la PR attend. Un échec « connu » ou « sans rapport » est rouge comme les autres.
 2. **Jamais `--auto`.** Ni `gh pr merge --auto`, ni `--admin`. Sans protection de branche, `--auto` fusionne tout de suite, que la CI ait tourné ou non.
 3. **Jamais de test mis de côté pour passer au vert** : ni `skip`, ni `todo`, ni quarantaine. On corrige le code ou le test.
-4. **Seule la session de pilotage fusionne**, en squash, et rien d'autre ne pousse sur `main`. Chaque humain a la sienne : elle fusionne les PR des sessions qu'elle a lancées, après les avoir relues. La session qui a écrit le code ne fusionne jamais sa PR, même verte : elle en rend compte à sa session de pilotage et s'arrête.
+4. **La session qui a écrit la PR la fusionne elle-même, et seulement par `bun scripts/equipe.ts fusionner <PR>`**, en squash. Rien d'autre ne pousse sur `main`. Une session qui lance des agents est l'autrice de leurs PR. Le script ne fusionne que si :
+   - la dernière revue `## Revue d'agent` d'un membre du dépôt dit `Verdict : OK`, date d'après le dernier commit et nomme la tête ; aucune revue « à corriger » ne vise déjà cette tête (« Revue d'agent ») ;
+   - la règle 1 tient sur la tête ;
+   - la PR est ouverte, prête (pas en brouillon), vise `main` et n'est pas en conflit ;
+   - une PR qui touche une zone sensible porte le label `zone-sensible`, et son relecteur est d'une autre famille que l'auteur (préfixe de la branche). Le script reconnaît la zone aux fichiers, même sans le label.
+
+   Il fusionne avec `--match-head-commit` sur la tête vérifiée. Sinon il dit pourquoi, et rien ne bouge. Il ne juge qu'avec la copie de `origin/main` : lancé depuis une branche qui le change ou qui est en retard, il refuse et donne la commande qui lance celle de `main`. Une PR qui change le script est donc jugée par l'ancien.
 
 À chaque push d'une PR, quels que soient les fichiers touchés, le workflow `CI` fait tout tourner en parallèle : `contrôles`, la suite de tests en quatre parts (`tests (part 1 sur 4)` à `tests (part 4 sur 4)`), le navigateur réel, l'image, l'image de l'ordinateur (construite, jamais publiée) et le banc Docker du superviseur. Le job `tests` attend les quatre parts. Il ne passe que si elles ont toutes réussi et que leurs comptes réunis atteignent le plancher (`scripts/test-floor.ts`) : c'est lui que lisent la commande et le ruleset, pas les parts. Le résultat arrive une dizaine de minutes après le push. Un push plus récent sur la même PR annule le passage en cours.
 
-Quand la CI a fini, lire la tête, vérifier, et ne fusionner que sur `"fusion":"oui"`. La fusion est refusée si la tête n'est plus `$TETE`.
+Quand la CI a fini :
 
 ```bash
-PR=<PR>
-TETE=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
-VERIF=$(gh pr checks "$PR" --json name,state,workflow --jq '[.[] | select(.name | startswith("Vercel") | not)] | {checks: length, pas_verts: [.[] | select(.state | IN("SUCCESS","SKIPPED","NEUTRAL") | not) | .name], controles: any(.[]; .workflow == "CI" and (.name | startswith("contrôles")) and .state == "SUCCESS"), tests: any(.[]; .workflow == "CI" and .name == "tests" and .state == "SUCCESS")} | .fusion = (if .checks > 0 and .pas_verts == [] and .controles and .tests then "oui" else "non" end)')
-echo "tête $TETE : $VERIF"
-echo "$VERIF" | grep -q '"fusion":"oui"' && gh pr merge "$PR" --squash --delete-branch --match-head-commit "$TETE"
+bun scripts/equipe.ts verifier <PR>    # dit si la PR peut fusionner, et sinon pourquoi
+bun scripts/equipe.ts fusionner <PR>   # fusionne, seulement si verifier dit oui
 ```
 
-`gh pr checks` ne montre que les checks du commit de tête, et pour un même nom, workflow et événement, le plus récent seulement : un `tests` vert sur un commit plus ancien ne compte pas, la nouvelle tête a le sien. Une PR dont la tête date d'avant #218 n'a, du workflow `CI`, qu'un `tests` sauté (SKIPPED) : il ne compte pas, la commande répond « non », et la PR attend un push, par exemple son rebase sur `main`.
+La branche distante est supprimée à la fusion (réglage du dépôt). La session retire ensuite son worktree et sa branche locale.
+
+**La file de la CI.** Elle sature au-delà de huit passages à la fois. Avant chaque push, `bun scripts/equipe.ts ci-libre` : s'il répond « attendre », la session attend, et regroupe ses corrections en un seul push. Le passage de `main` après une fusion compte aussi.
+
+**L'ordre de fusion.** La première PR prête fusionne la première. Si une autre fusion la met en conflit, l'autrice fusionne `main` dans sa branche, sans rebase, attend la CI, puis demande une revue courte de la nouvelle tête au relecteur (un diff de la fusion suffit). Une revue ne vaut que pour la tête qu'elle nomme.
+
+`gh pr checks`, que lit le script, ne montre que les checks du commit de tête, et pour un même nom, workflow et événement, le plus récent seulement : un `tests` vert sur un commit plus ancien ne compte pas, la nouvelle tête a le sien. Une PR dont la tête date d'avant #218 n'a, du workflow `CI`, qu'un `tests` sauté (SKIPPED) : il ne compte pas, le script refuse, et la PR attend un push, par exemple son rebase sur `main`.
 
 `--match-head-commit` ferme la fenêtre entre la vérification et la fusion : un push arrivé entre les deux fait refuser la fusion au lieu de fusionner une tête que personne n'a testée. Un passage lancé par `gh workflow run ci.yml --ref <branche>` n'apparaît pas dans `gh pr checks` et ne compte pas.
 
@@ -135,20 +159,35 @@ Avant un tag, elle lance `bun scripts/changelog.ts`, qui assemble `changelog.d/`
 
 ### Zones sensibles
 
-Une PR qui touche l'une de ces zones porte le label `zone-sensible` et attend une revue d'agent explicite :
+Une PR qui touche l'une de ces zones porte le label `zone-sensible`. Sa revue est croisée (« Revue d'agent ») :
 
 - authentification : `server/src/auth/`, `server/src/identity/` ;
 - règles d'approbation : `server/src/approvals/` ;
 - sortie réseau : `server/src/sovereign-defaults.ts`, `server/src/computer/policy-network.ts`, `server/src/admin/network-*`, tout nouvel appel vers l'extérieur ;
 - `supervisor/` ;
 - migrations : `server/drizzle/` ;
-- `.github/`, et ce qui décide de son verdict ou le garde : `scripts/test-ci.ts`, `scripts/test-ci-aggregate.ts`, `scripts/test-floor.ts`, le script `test:ci` de `package.json`, `tests/ci-checks-exiges.test.ts`.
+- `.github/`, et ce qui décide de son verdict ou le garde : `scripts/test-ci.ts`, `scripts/test-ci-aggregate.ts`, `scripts/test-floor.ts`, le script `test:ci` de `package.json`, `tests/ci-checks-exiges.test.ts` ;
+- le verrou de la fusion : `scripts/equipe.ts`, `tests/equipe.test.ts`.
 
-La revue vient d'une session qui n'a pas écrit le code (par exemple `/code-review` ou `/security-review` sur la PR, dans une session neuve). Elle publie sur la PR un commentaire qui commence par `## Revue d'agent` et porte une ligne `Verdict : OK` ou `Verdict : à corriger`. On ne fusionne que si le dernier de ces commentaires dit OK et date d'après le dernier commit :
+### Revue d'agent
+
+Chaque PR est relue avant sa fusion, par un relecteur neuf qui n'a pas écrit le code : un sous-agent neuf, une session neuve ou une conversation neuve, par exemple `/code-review` ou `/security-review` sur la PR. L'autrice le lance avec un brief type : le numéro de la PR, « lis le `CLAUDE.md`, relis la PR, poste ta revue sur la PR ». Jamais ses propres conclusions : un relecteur à qui l'on donne son hypothèse la confirme.
+
+Une PR `zone-sensible` a une **revue croisée** : son relecteur est d'une autre famille que l'auteur (Claude pour une branche `chatgpt/`, ChatGPT pour une branche `claude/`). L'autrice pose le label `revue-croisee`. Une session de l'autre famille la prend avant une nouvelle carte : elle lance un relecteur neuf de sa famille et dit sur la PR « Revue prise par … ».
 
 ```bash
-gh pr view <PR> --json comments,commits --jq '{revue: ([.comments[] | select(.body | startswith("## Revue d"))] | last | {createdAt, body}), dernier_commit: (.commits | last | .committedDate)}'
+gh pr list --label revue-croisee --json number,headRefName,title --jq '.[] | select(.headRefName | startswith("chatgpt/")) | "\(.number) \(.title)"'   # pour une session Claude ; « claude/ » pour une session ChatGPT
 ```
+
+La revue est un commentaire sur la PR qui commence par `## Revue d'agent` et porte trois lignes :
+
+```
+Tête : <les 7 premiers caractères de la tête relue>
+Relecteur : Claude (sous-agent neuf) | ChatGPT (conversation neuve)
+Verdict : OK | à corriger
+```
+
+La ligne du verdict est seule sur sa ligne : `Verdict : OK` ou `Verdict : à corriger`. Le gabarit recopié tel quel, ou un « OK » au fil d'une phrase, ne vaut rien. Puis viennent les bloquants, les corrections et les points non bloquants. Seule compte la revue d'un membre du dépôt : il est public, et tout compte peut commenter. Un « à corriger » bloque la tête qu'il nomme : l'autrice corrige, pousse (sans forcer), attend la CI et demande une nouvelle revue de la nouvelle tête. Le dernier commentaire `## Revue d'agent` doit dire OK, nommer la tête et dater d'après le dernier commit. Un défaut trouvé hors du sujet de la PR devient une issue, pas une correction de plus.
 
 ### Migrations Drizzle
 
