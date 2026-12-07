@@ -2,7 +2,9 @@
 
 ## Se connecter
 
-**Disponible.** Ouvrez l'adresse d'Escouade donnée par votre DSI et cliquez sur **ProConnect**. Vous
+**Disponible en test** : connexion, déconnexion et registre ; bouton officiel et essai en
+intégration à venir ([#4](https://github.com/wevalue-consulting/escouade/issues/4)). Ouvrez
+l'adresse d'Escouade donnée par votre DSI et cliquez sur **S'identifier avec ProConnect**. Vous
 vous connectez avec votre identité professionnelle habituelle, sans nouveau compte ni nouveau mot de
 passe. La page de connexion porte le logo d'Escouade au-dessus de **Se connecter à** et du nom du
 produit.
@@ -536,8 +538,9 @@ une fois, à prendre la main ou à refuser.
 
 **Disponible.** Vos conversations sont conservées dans la base de données de votre administration,
 et seulement là ; elles restent après un redémarrage du serveur. Une conversation ancienne, que vous
-n'avez pas rouverte depuis longtemps, s'ouvre entière, comme une récente. Chaque conversation n'est
-visible que par vous. Son titre, proposé par le modèle, est en français. Rien de ce qu'elle
+n'avez pas rouverte depuis longtemps, s'ouvre entière, comme une récente. Une conversation n'est
+visible que par vous, sauf une conversation de groupe : chaque personne que vous y ajoutez la lit
+entière (voir [Conversation de groupe](#conversation-de-groupe)). Son titre, proposé par le modèle, est en français. Rien de ce qu'elle
 contient ne s'en efface quand vous écrivez : ni les interfaces que le collègue IA a dessinées, ni
 un message que l'écran ne sait pas afficher, ni les derniers tours qu'un autre onglet a ajoutés.
 Le résultat d'une étape non plus : seule une réponse provisoire, celle d'une étape encore en
@@ -569,6 +572,43 @@ indisponible), l'incident est journalisé et la conversation reste supprimée.
 
 Le registre d'activité garde ses entrées : ce qui a été fait reste tracé.
 
+## Conversation de groupe
+
+**Disponible.** Une conversation de groupe réunit plusieurs collègues IA et, si vous le voulez,
+d'autres personnes de votre administration.
+
+- **La créer.** **Nouvelle conversation** (le **+** en haut de la liste des conversations), puis
+  choisissez au moins deux collègues IA dans le champ **À :**, vingt au plus, et envoyez votre
+  message. Chaque collègue IA répond à son tour, dans l'ordre où vous les avez choisis. Commencez
+  votre message par `@Nom` pour ne vous adresser qu'à l'un d'eux. Un collègue IA peut passer la
+  parole à un autre en le nommant de même, dans les limites des passages de relais que fixe votre
+  administration.
+- **Ajouter une personne.** Le bouton en haut de la conversation dit combien de personnes y sont
+  (« 1 personne ») et ouvre **Personnes dans ce groupe**. Écrivez l'adresse électronique de la
+  personne, puis **Ajouter**. Seule une personne qui s'est déjà connectée à Escouade peut être
+  ajoutée ; sinon, le refus s'affiche sous le champ, en anglais pour l'instant. Toute personne du
+  groupe peut en ajouter une autre. La personne ajoutée lit **toute** la conversation, y compris
+  ce qui a été écrit avant son arrivée, et la retrouve dans sa liste.
+- **Retirer une personne.** Seule la personne qui a créé le groupe (« A créé ce groupe ») voit
+  **Retirer** en face des autres. La conversation quitte alors la liste de la personne retirée.
+- **Quitter.** Les autres personnes voient **Quitter** sur leur propre ligne. La personne qui a
+  créé le groupe ne peut pas le quitter tant que d'autres y sont.
+
+Un collègue IA répond à chaque message avec les accès de la personne qui l'a écrit : ses
+applications connectées et ses règles de validation. C'est à elle qu'il demande une validation, et
+la ligne du groupe dit « En attente de votre réponse. » chez elle. Un collègue IA que vous ne pouvez
+pas utiliser ne répond pas à vos messages.
+
+Ce qui vient de votre conversation privée ou de votre mémoire ne part pas au groupe sans votre
+accord : dès qu'une autre personne est dans le groupe, une réponse d'un collègue IA à votre message
+vous est soumise sur une carte avant que le groupe la lise, et une réponse de plus de 2 000
+caractères est refusée, à envoyer en plusieurs messages (voir
+[Valider ou refuser une action](#valider-ou-refuser-une-action)).
+L'apprentissage ne relit jamais une conversation de groupe.
+
+Toute personne du groupe peut supprimer la conversation : elle disparaît alors pour tous (voir
+[Supprimer une conversation](#supprimer-une-conversation)).
+
 ## Grist
 
 **Disponible en test.** Un collègue IA à qui l'administrateur a accordé les outils Grist lit les
@@ -587,9 +627,10 @@ colonnes, ni aux formules.
 **Disponible**, quand l'administrateur l'a ouverte. Un collègue IA comme Veille cherche des sources
 récentes sur le web public, ouvre celles qu'il retient et vous répond en citant leurs adresses.
 Exemple : « Fais-moi une veille de la semaine sur la commande publique et l'IA. » La recherche passe
-par le moteur du déploiement : les moteurs interrogés voient la requête, jamais votre nom. Dans la
-barre d'adresse de votre écran Navigateur, des mots qui ne sont pas une adresse lancent une recherche
-sur ce même moteur, ou sur Qwant s'il n'y en a pas.
+par le moteur du déploiement : les moteurs interrogés voient la requête, jamais votre nom. Quand
+vous avez pris la main sur le navigateur d'un collègue IA, des mots tapés dans sa barre d'adresse,
+qui ne sont pas une adresse, lancent une recherche sur Qwant, jamais sur le moteur du déploiement,
+et seulement si la politique réseau des ordinateurs, fermée par défaut, admet `qwant.com`.
 
 ## Docs
 
@@ -696,6 +737,23 @@ compte Notion connecté est bien le vôtre, à la même adresse que dans Escouad
 était restée connectée à Notion dans ce navigateur, la connexion est refusée ; déconnectez son
 compte, puis connectez de nouveau Notion avec le vôtre.
 
+## Connexions
+
+**Disponible.** **Connexions** liste les applications que votre administrateur a activées et qui
+passent par votre propre compte (Docs, Fichiers, Microsoft 365, Notion, Google Drive) ; tant qu'il
+n'en a activé aucune, l'écran le dit. Une application qui ne demande pas votre compte, comme Grist ou
+la recherche sur le web, n'y figure pas. Chaque ligne dit où vous en êtes :
+
+- **Connectée** : votre compte est connecté, et vos collègues IA utilisent l'application en votre
+  nom ;
+- **Non connectée**, avec **Connecter** : appuyez pour connecter votre compte. Vous passez par
+  l'écran de connexion de l'application, ou celui de votre administration pour Docs et Fichiers.
+
+Un collègue IA qui a besoin d'une application non connectée vous propose aussi de la connecter, sur
+une carte dans la conversation. Les identifiants de sites que vous enregistrez pour un collègue IA
+sont ailleurs, dans **Paramètres → Mots de passe** (voir
+[L'écran Mots de passe](#lécran-mots-de-passe)).
+
 ## Déconnecter un compte
 
 **Disponible.** Pour que les collègues IA n'utilisent plus votre compte Docs, Fichiers, Google
@@ -724,7 +782,7 @@ reconnecter, appuyez sur **Connecter** sur la même page.
 **Disponible en test**, quand votre administration l'a branchée (Zimbra, BlueMind, Exchange sur
 site) et que l'exploitant a posé votre accès dans le coffre d'Escouade. Le collègue IA ne voit jamais
 votre identifiant ni votre mot de passe, et n'ouvre votre boîte que quand vous lui parlez : une
-routine lancée sans vous ne l'ouvre pas.
+tâche programmée lancée sans vous ne l'ouvre pas.
 
 - **Lire** : il cherche dans un dossier, lit un message, rassemble les derniers messages pour vous
   les résumer. Un message lu par lui n'est pas marqué comme lu. Il nomme et numérote les pièces
@@ -786,6 +844,76 @@ un collègue IA devient une consigne que vous rappelez avec `/`.
   motif dans **Demandes de partage**. L'édition personnelle n'a pas de partage.
 - **Limites.** Cinq analyses par personne et par jour au plus ; l'administrateur peut changer ce
   nombre ou couper l'apprentissage pour tout le monde.
+
+## Tâches programmées
+
+**Disponible.** Un collègue IA peut faire une tâche pour vous à heure fixe, puis publier ce qu'il a
+fait dans une conversation. **Tâches programmées** les liste toutes, avec leur collègue IA, la
+conversation où elles publient et leur dernière exécution (**Exécutée**, **Échec**, **Sautée**).
+**Nouvelle tâche programmée** en crée une : le collègue IA, **Ce qu'il faut faire**, **Quand** et
+l'**Heure**, la conversation où il publie (**Publie dans**) et un **Nom**. Vous pouvez aussi la
+demander dans une conversation, par exemple « chaque jour ouvré à 9 h, envoie-moi… ».
+
+Une tâche programmée tourne sans vous, avec vos accès. Ses règles :
+
+- **toutes les 15 minutes au plus** : un calendrier plus serré est refusé ;
+- **20 tâches actives au plus** par personne : désactivez-en une, avec son interrupteur, avant d'en
+  activer une autre ;
+- **coupée après dix échecs de suite** : le collègue IA le dit dans la conversation où elle publie,
+  et vous la réactivez quand ce qui manquait est réparé. Au premier échec après une réussite, il le
+  dit aussi ; entre les deux, l'échec se lit dans l'**Historique** de la tâche.
+
+Une action qui demande votre validation attend votre réponse, comme dans une conversation. Une
+connexion à un site passe par un lien vers le formulaire privé (voir
+[Une connexion demandée pendant votre absence](#une-connexion-demandée-pendant-votre-absence)). Si
+le serveur n'exécute pas les tâches programmées, l'écran le dit : « Les tâches programmées ne
+s'exécutent pas. » Prévenez alors votre administrateur. Les messages du collègue IA sur ses échecs
+sont encore en anglais.
+
+## Mémoire
+
+**Disponible.** **Capacités > Mémoire** montre ce que vos collègues IA retiennent de vous (**Vos
+souvenirs**). **Mémoriser une information** en ajoute un : ce que vous ajoutez sert à tous vos
+collègues IA. Ce qu'un collègue IA a appris de lui-même reste à ce collègue IA. Chaque souvenir se
+**Modifie** ou s'**Oublie**. Personne d'autre que vous ne voit cette liste.
+
+Un collègue IA peut aussi apprendre des applications que vous avez connectées : sur sa page, la
+ligne **Mémoire**, section **Sources des applications**, dit de quelles applications il apprend :
+**Ajouter une source** en ajoute une, **Retirer** l'enlève. Par défaut, connecter une application
+n'en fait pas une source de mémoire : vous l'ajoutez vous-même. Votre administration peut changer
+ce défaut.
+
+## Notifications
+
+**Disponible.** **Paramètres → Notifications** porte vos **Points de suivi** : vos collègues IA
+consultent les applications qu'ils peuvent lire et vous préviennent quand quelque chose vous
+attend, au plus une fois par heure. Ils n'agissent jamais sans vous demander. Ce qu'ils signalent
+s'affiche sur l'écran **Collègues IA**, dans **Vous attendent**, sous « Issus des points de suivi ».
+L'interrupteur **Tous vos collègues IA** les active ou les coupe pour tous ; la fréquence de chacun
+se règle sur sa page, ligne **Mémoire**. Si votre administrateur les a coupés, la ligne dit
+« Désactivés par l'administrateur. »
+
+Escouade ne vous écrit nulle part ailleurs tant que votre administration n'a configuré aucun canal
+(Slack, Teams, SMS, téléphone) : la section **Où vont les nouvelles** n'apparaît qu'avec un canal.
+
+## Dicter un message
+
+**Disponible**, quand votre administrateur a ouvert la dictée. Sinon, le champ de message n'a pas de
+micro. Le micro (**Dicter un message**) marche de l'une de deux façons, selon ce que votre
+administration a choisi :
+
+- **Par le serveur** : vous parlez, Escouade enregistre, puis le service de transcription de votre
+  administration (Albert, par exemple) écrit le texte. **Arrêter et transcrire** l'ajoute à votre
+  brouillon, **Transcrire et envoyer** l'envoie aussitôt, et **Annuler la dictée** l'abandonne. Un
+  enregistrement s'arrête de lui-même au bout de deux minutes, et son texte va au brouillon.
+- **Par votre navigateur** : les mots s'écrivent dans le champ pendant que vous parlez, et
+  **Arrêter la dictée** termine. La reconnaissance se fait sur votre ordinateur, sans que votre voix
+  le quitte. Le micro n'apparaît que dans un navigateur qui le permet pour votre langue (aujourd'hui
+  Chrome 139 ou plus, Firefox 160 ou plus) ; la première fois, le navigateur télécharge la
+  reconnaissance de la langue.
+
+Le texte dicté s'ajoute à votre brouillon comme si vous l'aviez tapé, sauf avec **Transcrire et
+envoyer** : relisez-le avant de l'envoyer.
 
 ## Langue
 

@@ -36,17 +36,21 @@ Points d'attention à ce stade :
 
 - **L'interface est en français**, aux couleurs du site de présentation
   (escouade.wevalue.consulting) et avec les libellés des [maquettes](../maquettes/README.md). Les
-  libellés cités dans ce guide sont ceux de l'écran.
+  libellés cités dans ce guide sont ceux de l'écran. L'écran **Plugins** de l'administration
+  deviendra **Applications** (#197, glossaire de l'interface) ; les guides suivront avec lui.
   Quelques messages d'erreur venus du serveur sont encore en anglais.
 - **Les conversations sont conservées dans la base de l'administration** (`THREAD_STORE=postgres`,
   seul mode) : le serveur démarre sans aucun service CopilotKit, et le mode CopilotKit Intelligence
   est retiré du code.
-- **ProConnect** et le **thème DSFR** (réservé aux clients de l'État) sont en cours ; **Grist** est
-  branché en test, et s'installe en images figées ([`docs/grist.md`](../grist.md)) ; **Microsoft 365** (sans envoi de courriel), **Notion** et **Docs** sont branchés
-  en test, avec le compte de chaque personne ; la messagerie **IMAP et SMTP** est branchée en test,
-  avec l'accès de chaque personne dans le coffre et chaque envoi soumis à sa validation ; **Fichiers**
-  (La Suite) est branché en test, avec le compte de chaque personne et chaque dépôt soumis à sa
-  validation.
+- **ProConnect** est disponible en test : connexion, déconnexion et registre ; bouton officiel et
+  essai en intégration à venir (#4). Le **thème DSFR** (réservé aux clients de l'État) est en
+  cours (#3).
+- **Grist**, application d'Escouade, est branché en test, et s'installe en images figées
+  ([`docs/grist.md`](../grist.md)) ; **Microsoft 365** (sans envoi de courriel), **Notion** et
+  **Docs** sont branchés en test, avec le compte de chaque personne ; la messagerie **IMAP et
+  SMTP** est branchée en test, avec l'accès de chaque personne dans le coffre et chaque envoi soumis
+  à sa validation ; **Fichiers** (La Suite) est branché en test, avec le compte de chaque personne et
+  chaque dépôt soumis à sa validation. **Tchap** est prévu, pas livré.
 
 ## Règle de mise à jour
 

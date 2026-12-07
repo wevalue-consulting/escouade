@@ -28,10 +28,14 @@ l'ensemble du code serveur sous licence MIT, et lui ajoute ce qu'exige un déplo
 
 - **suppression de la télémétrie**, dans le code et sans paramètre permettant de la réactiver ;
 - **remplacement des briques propriétaires** (CopilotKit Intelligence) par des composants libres ;
-- **intégration d'Albert** comme fournisseur de modèles et de dictée par défaut ;
-- **intégration de ProConnect** comme fournisseur d'identité des agents ;
-- **intégration de La Suite numérique** (Docs, Grist, Fichiers, Tchap) et d'une messagerie hébergée
-  dans le déploiement.
+- **intégration d'Albert** comme fournisseur de modèles par défaut, et de dictée une fois ses
+  lignes `TRANSCRIPTION_*` activées dans le profil souverain ;
+- **intégration de ProConnect** comme fournisseur d'identité des agents, disponible en test :
+  connexion, déconnexion et registre ; bouton officiel « S'identifier avec ProConnect » et essai en
+  intégration à venir ([#4](https://github.com/wevalue-consulting/escouade/issues/4)) ;
+- **intégration de La Suite numérique** : Docs et Fichiers en test, avec le compte de chaque
+  personne, Grist en test comme application d'Escouade ; Tchap prévu ;
+- **une messagerie IMAP et SMTP** hébergée par l'administration, en test.
 
 ## Vue d'ensemble
 
@@ -48,14 +52,15 @@ collègues IA.
 
 | Lot | Contenu | État |
 |---|---|---|
-| 1 | Télémétrie supprimée, connexion ProConnect, profil Albert | **Livré** |
+| 1 | Télémétrie supprimée, connexion ProConnect, profil Albert | Fait ; ProConnect en test, bouton officiel et essai en intégration à venir (#4) |
 | 2 | Conversations conservées dans PostgreSQL, sans service CopilotKit | Fait |
-| 3 | Mémoire des collègues IA en local, recherche avec Albert | À venir |
-| 4 | Messagerie, Tchap, Docs, Grist, Fichiers | En cours : Grist (MCP interne) et Docs (compte de chaque personne) branchés en test |
-| 5 | Interface en français, dossier d'homologation type, réseau fermé par défaut | En cours : interface en français et thème des maquettes faits |
+| 3 | Mode CopilotKit Intelligence et Learning retirés du code, tables comprises | Fait (#30 à #32) |
+| Mémoire locale | Mémoire des collègues IA dans PostgreSQL seulement | Fait ; rappel vectoriel avec les embeddings d'Albert à venir (#8) |
+| Briques publiques | Grist, Docs, Fichiers, messagerie, Tchap | En test : Grist (application d'Escouade), Docs et Fichiers (compte de chaque personne), messagerie IMAP et SMTP ; Tchap prévu |
+| Homologation | Interface en français, défauts fermés, dossier d'homologation type | En cours : interface en français, thème des maquettes et défauts fermés de la [spec 08](docs/produit/08-defauts-fermes.md) faits ; dossier d'homologation, thème DSFR (#3) et bouton ProConnect officiel à venir |
 
-Le serveur conserve les conversations dans sa propre base et démarre sans aucun service CopilotKit
-(`THREAD_STORE=postgres`, par défaut). Le détail figure dans le
+Le serveur conserve les conversations et la mémoire dans sa propre base, et démarre sans aucun
+service CopilotKit (`THREAD_STORE=postgres`, seul mode). Le détail figure dans le
 [plan de retrait](docs/souverainete/plan-retrait-intelligence.md).
 
 ## Ce que fait Escouade
@@ -85,14 +90,16 @@ Le serveur conserve les conversations dans sa propre base et démarre sans aucun
   demande de l'aide ; l'agent prend le contrôle, puis le rend. Ces passages sont tracés.
 - **Aucun secret dans les conversations.** Le registre note qu'un secret a été demandé et sa longueur,
   jamais sa valeur. Les identifiants sont chiffrés au repos et jamais renvoyés par l'API.
-- **Tous les frameworks d'agents.** Tout agent qui parle le protocole ouvert AG-UI devient un
-  collègue IA : LangGraph, Mastra, CrewAI, Pydantic AI, Google ADK, Claude Agent SDK ou code maison.
-  La gouvernance s'applique au protocole, pas au framework.
+- **Des agents externes, reliés par un administrateur.** Tout agent qui parle le protocole ouvert
+  AG-UI peut devenir un collègue IA, si un administrateur le relie ; la gouvernance s'applique au
+  protocole, pas au framework. Le dépôt garde un emplacement de harnais facultatif (service
+  `agent-harness`, profil Compose `harness`), vide par défaut : il ne construit plus les images des
+  frameworks tiers d'OpenBot.
 - **Un registre lisible et exportable.** `/admin/audit` liste ce qui a été permis, refusé ou a échoué,
   avec la règle en cause, et l'exporte en JSON ou en CSV.
 - **Tâches programmées.** Un collègue IA peut exécuter une tâche à intervalle régulier, avec les accès
-  de la personne qui l'a créée. Un plancher de 15 minutes et un plafond de 20 routines actives limitent
-  les excès ; dix échecs de suite désactivent la routine.
+  de la personne qui l'a créée. Un plancher de 15 minutes et un plafond de 20 tâches actives par
+  personne limitent les excès ; dix échecs de suite désactivent la tâche.
 
 Le fonctionnement détaillé est décrit dans le [guide](docs/guide/README.md).
 
@@ -132,11 +139,12 @@ La configuration d'Albert et de ProConnect est détaillée dans le
 ## Configuration essentielle
 
 Le serveur refuse de démarrer sans `DATABASE_URL` et `KEY_ENCRYPTION_KEY`. Les conversations sont
-conservées dans la base (`THREAD_STORE=postgres`, par défaut, le seul mode). L'ancien mode
+conservées dans la base (`THREAD_STORE=postgres`, le seul mode). L'ancien mode
 CopilotKit Intelligence est retiré : `THREAD_STORE=intelligence` refuse de démarrer, et les
 variables `INTELLIGENCE_*` sont ignorées (le serveur les nomme au démarrage). Le paquet de
 déploiement par défaut est `examples/service-public` (`TENANT_PACKAGE_DIR`). Les serveurs MCP
 internes se déclarent dans `MCP_ALLOWED_HOSTS` ; voir [`docker/mcp/`](docker/mcp/README.md).
+Grist n'en est pas un : c'est une application d'Escouade, qui appelle l'API de Grist.
 Docs (La Suite) se branche par `LASUITE_DOCS_URL` et `LASUITE_OIDC_*`, avec le compte de chaque
 personne ; voir [`docker/lasuite/`](docker/lasuite/README.md). Grist se branche par
 `LASUITE_GRIST_*`, avec la clé d'un compte de service ; voir
@@ -202,8 +210,12 @@ le menu Démarrer).
 
 ## Ajouter un agent existant
 
-Tout point de terminaison AG-UI peut devenir un collègue IA, depuis `/bots` : nom, instructions,
-visibilité, adresse de l'agent et, si besoin, un en-tête d'autorisation stocké en écriture seule.
+Réservé aux administrateurs : les conversations avec un agent externe partent hors d'Escouade. Un
+administrateur relie un point de terminaison AG-UI à un collègue IA depuis `/bots`, avec
+**Connecter un agent externe** : nom, instructions, visibilité, adresse de l'agent et, si besoin, un
+en-tête d'autorisation stocké en écriture seule. Le collègue IA est à son nom ; il le partage pour
+que d'autres s'en servent (guide de l'administrateur,
+[Relier un collègue IA à un agent externe](docs/guide/administrateurs.md#relier-un-collègue-ia-à-un-agent-externe)).
 L'adresse est vérifiée comme une navigation, à l'enregistrement puis à chaque redirection. Une adresse
 privée est refusée sauf si elle figure dans `AGENT_ENDPOINT_ALLOWED_HOSTS` :
 
