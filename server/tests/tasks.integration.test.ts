@@ -9,7 +9,7 @@ import {
 } from "@ag-ui/client";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { ThreadBusyError } from "@openbot/toolkit/lease";
-import { createTurnRunner, type RunnerLike } from "@openbot/toolkit/run-turn";
+import type { RunnerLike } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { Observable } from "rxjs";
@@ -23,7 +23,10 @@ import {
   createDecisionWaits,
   DECISION_KIND,
 } from "../src/approvals/decision-waits";
-import { createPersonResponseTick } from "../src/approvals/person-response-sweep";
+import {
+  createPersonResponseTick,
+  lanceurDesReprises,
+} from "../src/approvals/person-response-sweep";
 import { createApprovalQuestions } from "../src/approvals/questions";
 import { waitForReplyInTranscript } from "../src/approvals/reply-in-transcript";
 import { createApprovalResumeTick } from "../src/approvals/resume-sweep";
@@ -247,7 +250,7 @@ const busyThreads = new Set<string>();
  */
 let everyThreadBusy = false;
 
-const runTurn = createTurnRunner({
+const runTurn = lanceurDesReprises({
   admission: serverTurnAdmission,
   intelligence: {
     getOrCreateThread: async () => undefined,

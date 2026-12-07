@@ -1,6 +1,6 @@
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isThreadBusy } from "@openbot/toolkit/lease";
-import type { TurnRunner } from "@openbot/toolkit/run-turn";
+import { createTurnRunner, type TurnRunner } from "@openbot/toolkit/run-turn";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import type { RunAssertion } from "../agents/callback-token";
@@ -56,8 +56,37 @@ const CUT_OFF_REASON =
  * `abortGraceMs`, 5 secondes) : après le tour, il ne reste que des écritures en base (la ligne de la
  * conversation, la boîte d'envoi). Un bail passé sur une réponse encore prise est donc celui d'un
  * serveur arrêté pendant la reprise, pas d'un tour encore en cours (`person-response-lease.test.ts`).
+ *
+ * Escouade (#457) : le minuteur d'un tour ne part qu'après ce qui le précède (l'admission, la
+ * conversation, son historique, la construction du collègue IA, ses outils, le verrou), que
+ * `turnTimeoutMs` ne borne pas. Le double de l'échéance laisse à ces étapes, des lectures en base
+ * ou en mémoire, une marge de près de cinq minutes. Et l'échéance est celle que le lanceur reçoit
+ * vraiment : la boucle n'accepte que des lanceurs faits par {@link lanceurDesReprises}, qui ne
+ * reçoit pas d'autre échéance que celle par défaut, et le test le vérifie sur le tour qu'il lance.
  */
 export const PERSON_RESPONSE_LEASE_MS = 10 * 60_000;
+
+/** Escouade (#457) : un lanceur fait par {@link lanceurDesReprises}, et par rien d'autre. */
+declare const echeanceParDefaut: unique symbol;
+export type LanceurDesReprises = TurnRunner & {
+  readonly [echeanceParDefaut]: true;
+};
+
+/**
+ * Escouade (#457) : le lanceur des tours que la boucle des réponses reprend, celui d'une question
+ * posée dans une conversation et celui d'une question d'objectif (`index.ts`). Ni échéance ni délai
+ * d'arrêt : ceux de `TURN_LIMITS`, que {@link PERSON_RESPONSE_LEASE_MS} double. Avant, rien ne
+ * tenait ce lien : un `turnTimeoutMs` passé un jour au lanceur dans `index.ts` aurait laissé un tour
+ * encore en cours dépasser le bail, et la personne aurait lu qu'il avait été coupé, puis sa réponse.
+ */
+export function lanceurDesReprises(
+  options: Omit<
+    Parameters<typeof createTurnRunner>[0],
+    "turnTimeoutMs" | "abortGraceMs"
+  >,
+): LanceurDesReprises {
+  return createTurnRunner(options) as LanceurDesReprises;
+}
 
 /**
  * Escouade (#435) : ce que la boucle prend. Une réponse à reprendre, sous son nombre d'essais ; ou
@@ -112,11 +141,16 @@ export function createPersonResponseTick(deps: {
   approvalQueue: WorkQueue;
   personResponseOwner: string;
   authoriseQuestion: (question: PersonQuestion) => Promise<unknown>;
-  approvalContinuationRunner: TurnRunner;
+  /** Escouade (#457) : fait par {@link lanceurDesReprises}, pour que le bail tienne. */
+  approvalContinuationRunner: LanceurDesReprises;
   responsibilityStore: ResponsibilityStore;
-  responsibilityAnswerTurn: NonNullable<
-    Parameters<typeof resumePersonQuestion>[0]["responsibilityTurn"]
-  >;
+  responsibilityAnswerTurn: (
+    ...input: Parameters<
+      NonNullable<
+        Parameters<typeof resumePersonQuestion>[0]["responsibilityTurn"]
+      >
+    >
+  ) => LanceurDesReprises;
   sourceForCoordinationRun: (
     run: RunAssertion,
   ) => Promise<{ channelId: string } | null | undefined>;
