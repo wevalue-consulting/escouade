@@ -137,6 +137,7 @@ import {
 import {
   createGroupConversations,
   createGroupStore,
+  type GroupBot,
   purgeSettledGroupTurns,
 } from "./channels/group";
 import { createModelChoices } from "./channels/model-choice";
@@ -2517,10 +2518,17 @@ const groupConversations = createGroupConversations({
     const actor = await actorFor(ownerUserId);
     const channel = await channelStore.get(actor, channelId);
     if (!channel || channel.agentIds.length < 2) return null;
-    const bots: { id: string; name: string }[] = [];
+    const bots: GroupBot[] = [];
     for (const agentId of channel.agentIds) {
       const profile = await agentProfileStore.get(actor, agentId);
-      if (profile) bots.push({ id: agentId, name: profile.name });
+      // Escouade (#560) : à qui il est, pour ce que garde au registre un relais vers lui.
+      if (profile)
+        bots.push({
+          id: agentId,
+          name: profile.name,
+          ownerUserId: profile.ownerUserId,
+          visibility: profile.visibility,
+        });
     }
     return bots;
   },

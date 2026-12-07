@@ -1696,6 +1696,32 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   le texte d'un courriel ni le contenu d'un fichier.
 - Les appels à Docs apparaissent avec la personne, l'outil et les identifiants des documents (lu,
   listés, créé, parent), jamais leur titre ni leur contenu.
+- **Les relais et les questions** (`message_bot`, `@Nom` dans un groupe, `ask_person`) : le
+  registre garde qui, quand, vers qui et l'accord, jamais le texte partagé avec une autre personne
+  (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas.
+  - Un relais vers le collègue IA d'une autre personne écrit `agent.handoff_offered` avec le
+    collègue IA qui l'envoie (`bot`, `from`), celui qui le reçoit (`to`), le run, la profondeur,
+    l'accord du partage privé qu'il a pris (`approval`), s'il en a pris un, et la longueur en
+    caractères du texte parti (`characters` : la tâche, les limites et l'attendu). Jamais la tâche.
+    De même dans le doute : vers un collègue IA sans propriétaire (celui du déploiement ou de son
+    paquet), ou public, même s'il est à la personne qui lance le tour.
+  - Seul un relais entre deux collègues IA de la même personne, le second privé, garde la tâche
+    (ses 500 premiers caractères), comme avant : rien n'y quitte cette personne. Un collègue IA
+    privé qu'elle a publié pour son équipe compte comme le sien : le relais tourne dans sa propre
+    conversation, que ses collègues ne lisent pas, et le partage privé ne le lui soumet pas.
+  - Dans une conversation de groupe, la ligne d'un relais par `@Nom` garde la réponse relayée
+    seulement quand le propriétaire du tour est seul dans le groupe et que le collègue IA qui la
+    reçoit est le sien et privé. Sinon, d'autres l'ont lue, ou le doute demeure : sa longueur seule.
+  - Une question que d'autres personnes que le propriétaire liraient, dans une conversation de
+    groupe ou un canal partagé, écrit `agent.escalated`, ou `agent.escalation_failed` quand personne
+    n'a été joint, avec le collègue IA, le run, qui a été joint (`reached`) ou pourquoi personne ne
+    l'a été (`reason`), l'accord pris, s'il y en a un, et la longueur de la question et de son
+    pourquoi (`characters`). Ni la question, ni son pourquoi, ni l'erreur levée par la route, avec
+    ou sans accord à usage unique : une règle « Agir sans demander », ou un canal dont les membres
+    lisent déjà la conversation, la laisse partir sans carte, vers les mêmes personnes. Une question
+    à la seule personne de la conversation garde la question et son pourquoi, comme avant.
+  - Le registre est en ajout seul : les lignes écrites avant #560 ne sont pas réécrites, et gardent
+    la tâche ou la question et son pourquoi.
 - Une connexion refusée parce que le fournisseur a rendu le compte d'une autre personne est
   inscrite (`mcp.account_refused`), avec la personne, le connecteur et la raison, jamais l'adresse
   de l'autre compte.
@@ -1822,9 +1848,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   n'apparaît pas ailleurs dans la conversation.
   Depuis #524, la ligne `agent.escalation_failed` d'une question tombée après avoir pris l'accord
   ne garde, elle aussi, que le motif `private_share_send_failed` et l'identifiant de l'accord : ni
-  la question, ni son pourquoi, ni l'erreur levée. Une question ordinaire dont la route tombe les
-  garde, comme avant. Un relais que le bureau refuse (`ok: false`, par exemple parce que le tour a
-  déjà sollicité autant de collègues IA que permis) après avoir pris l'accord est traité comme une
+  la question, ni son pourquoi, ni l'erreur levée. Une question que seul le propriétaire lit, dont
+  la route tombe, les garde, comme avant ; depuis #560, une question que d'autres liraient ne les
+  garde plus, accord pris ou non (voir plus haut). Un relais que le bureau refuse (`ok: false`, par
+  exemple parce que le tour a déjà sollicité autant de collègues IA que permis) après avoir pris
+  l'accord est traité comme une
   panne du bureau : la même ligne `agent.handoff_failed`, en plus de la ligne de refus que le
   bureau écrit avec son motif, et le même avis au propriétaire. L'accord n'est pas rendu, car un
   refus `duplicate` dit qu'un relais identique existe déjà. Le collègue IA ne lit plus que le
