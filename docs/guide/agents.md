@@ -1117,12 +1117,18 @@ compte Notion connecté est bien le vôtre, à la même adresse que dans Escouad
 était restée connectée à Notion dans ce navigateur, la connexion est refusée ; déconnectez son
 compte, puis connectez de nouveau Notion avec le vôtre.
 
-Quand une création de page demande votre accord, lisez **Destination** avant de valider.
-La carte nomme la base ou la page parente avec votre compte Notion. Elle précise aussi si la page
-va dans votre mémoire Notion ou dans vos pages privées, hors de toute page. Si le nom reste
-inconnu, elle indique **Destination non vérifiée**. Refusez si vous ne pouvez pas vérifier le
-rangement. Le titre et le contenu des pages figurent dans les détails. Dans Slack et Teams, les
-limites de la carte s'appliquent aussi.
+Quand une création, un déplacement ou une copie de page demande votre accord, lisez
+**Destination** avant de valider. Une page rangée ailleurs prend les accès de son nouvel
+emplacement : d'autres personnes peuvent alors la lire, ou ne plus la lire. La carte nomme la base
+ou la page parente avec votre compte Notion. Pour une création, elle précise aussi si la page va
+dans votre mémoire Notion ou dans vos pages privées, hors de toute page. Pour un déplacement vers vos
+pages privées, elle l'indique aussi. Une copie est rangée par Notion au même endroit que la page
+copiée : la carte nomme cette page. Si le nom reste inconnu, elle indique **Destination non
+vérifiée**, par exemple quand le collègue IA désigne la page par son adresse plutôt que par son
+identifiant. Refusez si vous ne pouvez pas vérifier le rangement. Le titre et le contenu des pages
+créées figurent dans les détails ; pour un déplacement, les identifiants des pages déplacées. Dans
+Slack et Teams, les limites de la carte s'appliquent aussi. Si la destination change entre votre
+accord et l'action, l'action est refusée.
 
 ## Connexions
 

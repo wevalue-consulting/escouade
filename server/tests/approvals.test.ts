@@ -996,3 +996,52 @@ test("la boîte des validations rend le rangement Notion et la reprise vérifie 
       .actionDigest,
   ).not.toBe(approvalAction(write).actionDigest);
 });
+
+/*
+ * #650 : la reprise d'un déplacement ou d'une copie de page Notion relit la destination. Si elle a
+ * changé depuis l'accord (une autre page, un autre titre), l'empreinte n'est plus la même : l'action
+ * est refusée, et rien ne part. La même destination passe.
+ */
+test.each([
+  [
+    "notion/notion-move-pages",
+    {
+      page_or_database_ids: ["0123456789abcdef0123456789abcdef"],
+      new_parent: { page_id: "fedcba98-7654-3210-abcd-0123456789ab" },
+    },
+    { kind: "page" as const, title: "Équipe" },
+    { kind: "page" as const, title: "Public" },
+  ],
+  [
+    "notion/notion-duplicate-page",
+    { page_id: "fedcba98-7654-3210-abcd-0123456789ab" },
+    { kind: "beside" as const, title: "Budget" },
+    { kind: "unknown" as const },
+  ],
+])(
+  "%s : une destination changée entre l'accord et la reprise est refusée",
+  async (toolRef, args, approved, changed) => {
+    const store = storeFixture();
+    const service = serviceModule.createApprovalService(store);
+    const write = {
+      ...candidate,
+      toolRef,
+      scope: "notion",
+      args,
+      target: null,
+      notionDestination: approved,
+    };
+    await expect(service.gate(write)).rejects.toMatchObject({
+      name: "HeadlessToolSuspension",
+    });
+    const [row] = await store.list("owner");
+    if (!row) throw new Error("missing request");
+    expect(row.action.notionDestination).toEqual(approved);
+    await service.decide("owner", row.id, "allow_once");
+    await expect(
+      service.gate({ ...write, notionDestination: changed }),
+    ).rejects.toThrow("The approved action has changed.");
+    const allowed = await service.gate(write);
+    expect(typeof allowed?.complete).toBe("function");
+  },
+);

@@ -1,5 +1,6 @@
 import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { connectAppRefusal } from "@openbot/shared/connect-prompt";
+import type { NotionDestination } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
 import { and, eq } from "drizzle-orm";
 import {
@@ -40,7 +41,7 @@ import {
 } from "../catalogue";
 import { VERSION_ARG } from "../composio";
 import { inspectToolArguments } from "../content-governance";
-import { notionDestination } from "../notion-destination";
+import { notionDestinationReader } from "../notion-destination";
 import { pendantLaSession, refusHorsSession } from "../pendant-la-session";
 import { shareTargetOf } from "../share-target";
 import { type AccountMode, filedUnderPerson } from "../shared-accounts";
@@ -752,9 +753,7 @@ export function callMethods(context: StoreContext) {
             ReturnType<NonNullable<VendorTransport["readBeforeApproval"]>>
           >
         | undefined;
-      let destination:
-        | Awaited<ReturnType<typeof notionDestination>>
-        | undefined;
+      let destination: NotionDestination | undefined;
       try {
         const openConnection = async () => {
           if (access.credential === "brokered")
@@ -777,12 +776,13 @@ export function callMethods(context: StoreContext) {
             ...(input.signal ? { signal: input.signal } : {}),
           };
         };
-        if (
-          options.approvalGate &&
-          entry?.key === "notion" &&
-          toolName === "notion-create-pages"
-        ) {
-          destination = await notionDestination(vendorArgs, openConnection);
+        // #569, #650 : créer, déplacer ou copier une page Notion lit sa destination pour la carte.
+        const readDestination =
+          options.approvalGate && entry?.key === "notion"
+            ? notionDestinationReader(toolName)
+            : undefined;
+        if (readDestination) {
+          destination = await readDestination(vendorArgs, openConnection);
         } else {
           shownRead = await transportFor(access.transport).readBeforeApproval?.(
             toolName,
