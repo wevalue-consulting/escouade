@@ -311,9 +311,10 @@ test("désactiver le réglage général retire ses cartes et conserve les dépô
     for (const action of [general.depot, autre, connecteur.depot, poste.depot])
       expect(await suspends(service.gate(action))).toBe(true);
     const [seulReglage] = await general.carte();
-    if (!seulReglage) throw new Error("La validation manque.");
-    expect(seulReglage.action.policy?.source).toBe("default");
-    expect(seulReglage.action.policy?.closed).toBeUndefined();
+    const decision = seulReglage?.action.policy;
+    if (!decision) throw new Error("La décision de validation manque.");
+    expect(decision.source).toBe("default");
+    expect(decision.closed).toBeUndefined();
     await service.setPreferences(owner, { enabled: false });
     expect((await general.carte())[0]?.status).toBe("denied");
     const demandes = await store.list(owner);
