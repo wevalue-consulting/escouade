@@ -56,10 +56,14 @@ test.skipIf(!requis && reglage !== "on")(
     const id = crypto.randomUUID().slice(0, 8);
     const projet = `banc-sortie-${id}`;
     const dossier = mkdtempSync(join(tmpdir(), "escouade-banc-sortie-"));
+    // Le port où le service « hote » écoute, dans l'espace réseau de l'hôte Docker : tiré au sort, pour
+    // ne rien heurter sur la machine.
+    const hotePort = 20_000 + Math.floor(Math.random() * 10_000);
     const env = {
       COMPUTER_NAMESPACE: projet,
       SORTIE_HOTES: "dehors",
       BANC_DEPOT: DEPOT,
+      BANC_HOTE_PORT: String(hotePort),
     };
     const compose = (args: string[]) =>
       docker(
@@ -98,6 +102,7 @@ test.skipIf(!requis && reglage !== "on")(
         "dehors",
         "ailleurs",
         "temoin",
+        "hote",
       ]);
       if (up.status !== 0) throw new Error(`${up.stdout}\n${up.stderr}`);
 
@@ -107,7 +112,7 @@ test.skipIf(!requis && reglage !== "on")(
       const [vu] = JSON.parse(inspect.stdout) as Array<{
         Internal: boolean;
         Options?: Record<string, string>;
-        IPAM: { Config?: Array<{ Gateway?: string }> };
+        IPAM: { Config?: Array<{ Gateway?: string; Subnet?: string }> };
       }>;
       expect(vu?.Internal).toBe(true);
       expect(vu?.Options?.["com.docker.network.bridge.gateway_mode_ipv4"]).toBe(
@@ -116,6 +121,20 @@ test.skipIf(!requis && reglage !== "on")(
       expect(
         (vu?.IPAM.Config ?? []).map((config) => config.Gateway ?? ""),
       ).toEqual([""]);
+
+      // L'hôte Docker : par l'adresse de passerelle du réseau des ordinateurs (la première du
+      // sous-réseau, que l'hôte prendrait sans `isolated`), et par celle du réseau qui sort.
+      const sousReseau = vu?.IPAM.Config?.[0]?.Subnet ?? "";
+      expect(sousReseau).toMatch(/^\d+\.\d+\.\d+\.0\/\d+$/);
+      const passerelleOrdinateurs = sousReseau.replace(/\.0\/\d+$/, ".1");
+      const defaut = docker([
+        "network",
+        "inspect",
+        "-f",
+        "{{range .IPAM.Config}}{{.Gateway}}{{end}}",
+        `${projet}_default`,
+      ]).stdout.trim();
+      expect(defaut).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
 
       const dehors = compose(["ps", "-q", "dehors"]).stdout.trim();
       const dehorsIp = docker([
@@ -126,12 +145,16 @@ test.skipIf(!requis && reglage !== "on")(
       ]).stdout.trim();
       expect(dehorsIp).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
 
-      const sonde = (service: string, role: string) => {
+      const sonde = (service: string, role: string, hoteIps: string[]) => {
         const run = compose([
           "exec",
           "-T",
           "-e",
           `DEHORS_IP=${dehorsIp}`,
+          "-e",
+          `HOTE_IPS=${hoteIps.join(",")}`,
+          "-e",
+          `HOTE_PORT=${hotePort}`,
           service,
           "bun",
           "tests/fixtures/sortie-banc-sondes.ts",
@@ -151,12 +174,23 @@ test.skipIf(!requis && reglage !== "on")(
       };
 
       // Le témoin : hors de la fermeture, « dehors » répond, par son nom comme par son adresse.
-      const temoin = sonde("temoin", "temoin");
+      // L'hôte aussi : son service répond par la passerelle du réseau qui sort.
+      const temoin = sonde("temoin", "temoin", [defaut]);
       expect(temoin.direct_nom).toBe("200:dehors");
       expect(temoin.direct_ip).toBe("joint");
       expect(temoin.resolution_dehors).toBe("resolu");
+      expect(temoin.hote_0).toBe("joint");
 
-      const poste = sonde("agent-computer", "ordinateur");
+      const poste = sonde("agent-computer", "ordinateur", [
+        passerelleOrdinateurs,
+        defaut,
+      ]);
+      // L'hôte Docker, ni par la passerelle du réseau interne, qu'`isolated` retire, ni par celle de
+      // l'autre réseau, vers lequel il n'y a pas de route.
+      expect(poste.hote_0).toBeDefined();
+      expect(poste.hote_0).not.toBe("joint");
+      expect(poste.hote_1).toBeDefined();
+      expect(poste.hote_1).not.toBe("joint");
       // Une connexion directe n'a nulle part où aller : ni par adresse, ni par nom, ni par le DNS.
       expect(poste.direct_ip).not.toBe("joint");
       expect(poste.direct_ip_http).toStartWith("echec:");

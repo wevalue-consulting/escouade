@@ -20,6 +20,10 @@ import {
 
 const role = process.argv[2] === "temoin" ? "temoin" : "ordinateur";
 const dehorsIp = process.env.DEHORS_IP ?? "";
+// L'hôte Docker : les adresses par lesquelles le chercher (`HOTE_IPS`, séparées par des virgules),
+// et le port où le service « hote » du banc l'écoute.
+const hoteIps = (process.env.HOTE_IPS ?? "").split(",").filter(Boolean);
+const hotePort = Number(process.env.HOTE_PORT ?? 0);
 
 function tcp(host: string, port: number): Promise<string> {
   return new Promise((resolve) => {
@@ -105,7 +109,12 @@ if (role === "temoin") {
   resultats.direct_nom = await http("http://dehors:8080/");
   resultats.direct_ip = dehorsIp ? await tcp(dehorsIp, 8080) : "pas d'adresse";
   resultats.resolution_dehors = await resout("dehors");
+  for (const [index, ip] of hoteIps.entries())
+    resultats[`hote_${index}`] = await tcp(ip, hotePort);
 } else {
+  // L'hôte Docker, par la passerelle de chaque réseau : ses services ne sont pas une sortie non plus.
+  for (const [index, ip] of hoteIps.entries())
+    resultats[`hote_${index}`] = await tcp(ip, hotePort);
   // Ce qu'une connexion directe du terminal obtient : par adresse, par nom, et le DNS.
   resultats.direct_ip = dehorsIp ? await tcp(dehorsIp, 8080) : "pas d'adresse";
   resultats.direct_ip_http = dehorsIp

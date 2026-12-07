@@ -56,3 +56,26 @@ services:
       - ${BANC_DEPOT:?BANC_DEPOT}:/depot:ro
     networks:
       - default
+
+  # L'hôte Docker lui-même : un service à l'écoute sur toutes ses adresses, dans l'espace réseau de
+  # l'hôte. Un réseau interne laisse joindre l'hôte par la passerelle du réseau, ses services compris ;
+  # `gateway_mode_ipv4: isolated` la retire. Le banc vérifie que l'ordinateur ne le joint pas.
+  hote:
+    image: oven/bun:1.4.3-slim
+    pull_policy: missing
+    network_mode: host
+    environment:
+      BANC_HOTE_PORT: ${BANC_HOTE_PORT:?BANC_HOTE_PORT}
+    command:
+      - bun
+      - -e
+      - "Bun.serve({ port: Number(process.env.BANC_HOTE_PORT), hostname: '0.0.0.0', fetch: () => new Response('hote') }); await new Promise(() => {});"
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "await fetch('http://127.0.0.1:' + process.env.BANC_HOTE_PORT)"
+      interval: 1s
+      timeout: 3s
+      retries: 20
