@@ -47,6 +47,45 @@ export const QUESTION_CLOSED =
   "of you, go on with what does not depend on it.";
 
 /**
+ * Escouade (#511, point 1) : un avis au propriétaire, dans la conversation de ce run, comme l'avis
+ * d'une reprise coupée (`approvals/resume-sweep.ts`) : une ligne de la conversation, puis Slack ou
+ * Teams si la conversation y est liée. Rien quand la conversation n'est plus là. Une seule fois par
+ * avis : la ligne et la notification portent son identifiant.
+ */
+export function noticeToOwner(deps: {
+  sourceForCoordinationRun: (
+    run: RunAssertion,
+  ) => Promise<{ channelId: string; botId: string } | null>;
+  channelStore: Pick<ChannelStore, "recordActivity">;
+  actorFor: (ownerUserId: string) => Promise<AgentActor>;
+  notify: (
+    scope: DeliveryScope,
+    input: { id: string; text: string; kind: "reply" },
+  ) => Promise<void>;
+}) {
+  return async (from: RunAssertion, notice: { id: string; text: string }) => {
+    const source = await deps.sourceForCoordinationRun(from);
+    if (!source) return;
+    await deps.channelStore.recordActivity(
+      await deps.actorFor(from.actorId),
+      source.channelId,
+      { text: notice.text, agentId: source.botId, at: new Date() },
+      { id: notice.id },
+    );
+    if (from.threadId)
+      await deps.notify(
+        {
+          ownerUserId: from.actorId,
+          channelId: source.channelId,
+          agentId: source.botId,
+          threadId: from.threadId,
+        },
+        { ...notice, kind: "reply" },
+      );
+  };
+}
+
+/**
  * Bots coordinating with each other and with people: handing work on, asking a person a question,
  * and the per-run tools a Bot is given for both.
  *
@@ -75,8 +114,8 @@ export function wireCoordination(deps: {
     input: {
       id: string;
       text: string;
-      kind: "question";
-      requestId: string;
+      kind: "question" | "reply";
+      requestId?: string;
     },
   ) => Promise<void>;
 }) {
@@ -146,6 +185,13 @@ export function wireCoordination(deps: {
             : { kind: "private_conversation" },
         };
       },
+      // Escouade (#511, point 1) : un envoi tombé après la prise de l'accord du propriétaire.
+      avertirLeProprietaire: noticeToOwner({
+        sourceForCoordinationRun,
+        channelStore,
+        actorFor,
+        notify: (scope, input) => deps.notify(scope, input),
+      }),
     },
     botsReachableFrom: (botId) => pluginStore.botsReachableFrom(botId),
     // The Bots it may ask, by name, for the tool's own schema: granted, and visible to the person.

@@ -608,6 +608,12 @@ const REFUSALS: Record<
     summary:
       "It would have shared private information, and was waiting for the owner.",
   },
+  // Escouade (#511, point 5) : le propriétaire a répondu ; l'envoi part à la reprise de son accord.
+  private_share_awaiting_resume: {
+    layer: null,
+    summary:
+      "It would have shared private information that the owner had already allowed, and that goes out when the permission is carried out, not from this call.",
+  },
   private_share_denied: {
     layer: null,
     summary: "The owner didn't let it share private information.",

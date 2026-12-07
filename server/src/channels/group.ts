@@ -95,6 +95,15 @@ export function purgeSettledGroupTurns(
   });
 }
 
+/**
+ * Escouade (#511, point 2) : ce que lisent les membres d'un groupe quand une réponse retenue pour
+ * l'accord du propriétaire ne sera plus montrée, son accord ayant déjà servi. Sa ligne attendait
+ * encore : la reprise qui a pris l'accord est tombée avant de la montrer. Une réponse identique a pu
+ * paraître par un autre message, sur le même accord : la phrase le laisse dire.
+ */
+export const GROUP_REPLY_NOT_SHOWN =
+  "Cette réponse n'a pas été montrée, et elle ne le sera pas : l'accord donné pour la partager avec le groupe a déjà servi. Si elle n'apparaît pas ailleurs dans la conversation, elle est perdue : vous pouvez la redemander.";
+
 export type GroupMessage = typeof groupMessages.$inferSelect;
 export type GroupBot = { id: string; name: string };
 
@@ -664,7 +673,7 @@ export function createGroupConversations(deps: {
     continuation?: ApprovalContinuation;
   }): Promise<
     | { status: "allowed" }
-    | { status: "denied"; message: string }
+    | { status: "denied"; message: string; sent?: true }
     | { status: "pending"; details: Record<string, unknown> }
   > {
     if (!deps.privateShare || !input.text) return { status: "allowed" };
@@ -696,8 +705,11 @@ export function createGroupConversations(deps: {
     if (verdict.status === "allowed") return { status: "allowed" };
     // Escouade (#458) : déjà parti sur cet accord à usage unique. La réponse n'est pas montrée une
     // seconde fois ; elle se lit comme les autres réponses retenues.
-    if (verdict.status === "denied" || verdict.status === "sent")
+    if (verdict.status === "denied")
       return { status: "denied", message: verdict.message };
+    // Escouade (#511, point 2) : marqué, pour la réponse retenue qui ne sera plus montrée.
+    if (verdict.status === "sent")
+      return { status: "denied", message: verdict.message, sent: true };
     return {
       status: "pending",
       details: {
@@ -1124,7 +1136,17 @@ export function createGroupConversations(deps: {
         });
         if (gate.status === "pending") return { replyText: "" };
         if (gate.status === "denied") {
-          await deps.store.finish(row.id, gate.message, "failed");
+          /*
+           * Escouade (#511, point 2) : l'accord de cette réponse a déjà servi, et la ligne attend
+           * encore : la reprise qui l'a pris est tombée avant de la montrer. Les membres lisaient le
+           * « peut-être partagé » du collègue IA, en anglais, suivi d'une consigne qui lui est
+           * destinée. Ils lisent qu'elle n'est pas montrée, et qu'on peut la redemander.
+           */
+          await deps.store.finish(
+            row.id,
+            gate.sent ? GROUP_REPLY_NOT_SHOWN : gate.message,
+            "failed",
+          );
           return { replyText: "" };
         }
         const { privateShare: _held, ...kept } = row.details;

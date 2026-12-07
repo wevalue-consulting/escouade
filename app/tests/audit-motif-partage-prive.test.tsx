@@ -106,6 +106,9 @@ const MOTIFS_EN_FRANCAIS: Record<string, string> = {
   // Rien n'est parti, et personne n'a rien refusé : la phrase ne lui prête pas de refus.
   private_share_pending:
     "Non envoyé : le partage d'une information privée attendait encore l'accord de l'agent.",
+  // Escouade (#511, point 5) : l'agent avait répondu ; la phrase ne dit pas qu'il est attendu.
+  private_share_awaiting_resume:
+    "Non envoyé d'ici : l'agent avait déjà autorisé ce partage d'une information privée, qui part à la reprise de son accord.",
   // Escouade (#441) : personne n'a refusé non plus. Aucune de ces phrases ne prête un refus.
   private_share_no_run:
     "Non envoyé : le partage d'une information privée demande l'accord de l'agent, et cet envoi ne venait d'aucun échange où le lui demander.",
