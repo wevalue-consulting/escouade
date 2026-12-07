@@ -3340,6 +3340,12 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     manquent : la liste des cellules fusionnées ou la note sur le texte masqué peuvent manquer aussi.
   - Le format `;;;` appliqué sous condition n'est pas suivi : le guide du RSSI le range dans « Ce qui
     est lu sans marque ».
+- **Pause : un tour du serveur mis en pause avant son démarrage ne part plus** (#665).
+  Une pause ou une annulation qui tombe pendant qu'un tour du serveur (routine, tâche) se prépare,
+  avant que son run ne commence, empêche ce run de partir : le collègue IA n'est pas appelé, et aucun
+  outil ne part. Avant, le run partait quand même : un collègue IA externe Mastra faisait son premier
+  pas, ses outils accordés étaient exécutés, et il pouvait encore agir au pas suivant. L'arrêt d'un
+  run n'est plus effacé à son début (`suivreLesArrets`), seulement à sa fin.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
