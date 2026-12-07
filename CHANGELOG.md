@@ -2838,6 +2838,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     (`status = 'pending'`) que les autres fermetures.
   - **Migration 0098** : la contrainte `app_access_requests_status_check` admet `satisfied`.
     Additive, aucune ligne réécrite.
+- **Tests : trois vérifications d'absence ne dépendent plus d'un identifiant tiré au hasard** (#568),
+  qui pouvait contenir le nombre cherché : sous-agent, passerelle de l'ordinateur, Recorder.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
