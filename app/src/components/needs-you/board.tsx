@@ -8,16 +8,31 @@ import { SuggestionRow } from "@/components/suggestions/suggestion-row";
 import { TaskBoardRow } from "@/components/tasks/task-row";
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { approvalInboxOptions } from "@/lib/approvals";
 import { plural, t } from "@/lib/i18n";
 import {
   type ProactiveSetting,
   proactiveSettingsQueryOptions,
 } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
+import { useSettledOnce } from "@/lib/use-settled-once";
 import { useNeedsYou } from "./needs-you";
 
 /** How many of one Bot's finds show before the rest open in place. */
 const FINDS_SHOWN = 3;
+
+/**
+ * Escouade (#530) : whether the board knows yet if it has anything to show: the approval inbox, the
+ * tasks and the check-ins' finds have all answered (or failed). Until then it draws nothing, and
+ * neither should whatever sits under it: the board arriving above a page already drawn pushed it
+ * down by a screen (the 0.181 layout shift measured on the Bots screen, 7 December 2026).
+ */
+export function useNeedsYouBoardSettled(agentId?: string): boolean {
+  const inbox = useQuery(approvalInboxOptions());
+  const list = useNeedsYou(agentId);
+  // Once known, it stays known: a failed read goes back to pending each time it is tried again.
+  return useSettledOnce(!inbox.isPending && !list.pending, agentId ?? "");
+}
 
 /**
  * Everything waiting on the person, in two halves, each grouped under the Bot it came from.

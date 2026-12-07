@@ -6,7 +6,6 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  Navigate,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -245,10 +244,10 @@ test("the company-account form gets the resume URL as its callbackURL", async ()
  * THE RETURN LEG HAS TO ACTUALLY ARRIVE.
  *
  * The verifier is an API path, not a route in this app's tree. A redirect the router is left to
- * handle inside the app therefore matches nothing, and `__root.tsx`'s `notFoundComponent` sends an
- * unknown address home — so somebody who was asked to sign in half-way through connecting an app
- * signs in and lands on the home screen, with the authorization they started left behind and
- * nothing said about it. Only a document navigation reaches the verifier at all, which is why this
+ * handle inside the app therefore matches nothing, and `__root.tsx`'s `notFoundComponent` answers an
+ * unknown address (it went home, and since #530 it says Page not found) — so somebody who was asked
+ * to sign in half-way through connecting an app signs in and lands on a page of the app, with the
+ * authorization they started left behind. Only a document navigation reaches the verifier at all, which is why this
  * asserts on WHERE THE BROWSER ENDS UP rather than on the shape of the thrown redirect.
  */
 test("a signed-in arrival with a handle lands on the verifier, not back on the home screen", async () => {
@@ -281,8 +280,8 @@ test("a signed-in arrival with a handle lands on the verifier, not back on the h
 
   const root = createRootRoute({
     component: () => <Outlet />,
-    // Mirrors app/src/routes/__root.tsx: an address this build does not know goes home.
-    notFoundComponent: () => <Navigate replace to="/" />,
+    // Mirrors app/src/routes/__root.tsx: an address this build does not know is answered in the app.
+    notFoundComponent: () => <p>Page not found</p>,
   });
   const home = createRoute({
     getParentRoute: () => root,
