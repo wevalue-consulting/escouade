@@ -145,6 +145,12 @@ export type HandoffDesk = {
     /** The Bot being addressed, as the model named it. */
     target: string;
     envelope: HandoffEnvelope;
+    /**
+     * Escouade (#560) : l'« Autoriser une fois » du partage privé que ce relais vient de prendre
+     * (`claimed`, `handoff-tool.ts`), pour que la ligne `agent.handoff_offered` le nomme, comme les
+     * lignes d'échec du même relais. Absent quand aucun accord n'a été pris.
+     */
+    privateShareApproval?: string;
   }) => Promise<HandoffOutcome>;
   /**
    * What the tool answers when the Bot it names is the one asking, or null for any other Bot.
@@ -167,6 +173,29 @@ export type HandoffDesk = {
  */
 export function selfRefusal(name: string): string {
   return `Nothing was sent: you are ${name}, so a request for ${name} is a request to you. Do the work yourself and answer the person.`;
+}
+
+/**
+ * Escouade (#560) : le collègue IA qui reçoit est, sans aucun doute, celui de la personne qui a
+ * lancé le tour : elle en est la propriétaire, et il est privé. Seul ce cas garde au registre le
+ * texte d'un relais (`agent.handoff_offered`, ici et dans `channels/group.ts`).
+ *
+ * Tout autre cas est un partage avec une autre personne, ou un doute, et la ligne ne garde alors
+ * que la longueur du texte : le collègue IA d'une autre personne ; un collègue IA sans
+ * propriétaire, celui du déploiement ou de son paquet ; un collègue IA public, ouvert à toute
+ * l'équipe, même s'il est à cette personne. Un collègue IA privé qu'elle a publié pour son équipe
+ * compte comme le sien : le relais tourne dans sa conversation à elle, que ses collègues ne lisent
+ * pas, et le partage privé ne le lui soumet pas non plus (`audienceFor`, coordination-wiring.ts).
+ */
+export function botOfTheSamePerson(
+  bot: { ownerUserId?: string | null; visibility?: string },
+  actorId: string,
+): boolean {
+  return (
+    actorId !== "" &&
+    bot.ownerUserId === actorId &&
+    bot.visibility === "private"
+  );
 }
 
 /**
@@ -312,7 +341,7 @@ export function createHandoffDesk(options: {
         return null;
       }
     },
-    async send({ from, target, envelope }) {
+    async send({ from, target, envelope, privateShareApproval }) {
       const task = envelope.task?.trim() ?? "";
       if (!task) {
         return refuse(
@@ -579,9 +608,23 @@ export function createHandoffDesk(options: {
           to: found.id,
           run: from.runId,
           depth: depth + 1,
-          // What was asked, so the trail says what one Bot sent another rather than merely that it
-          // did. The task is the Bot's own words about the work, not a person's private content.
-          task: task.slice(0, 500),
+          /*
+           * Escouade (#560) : ce qui a été demandé, seulement entre deux collègues IA de la même
+           * personne, pour que le registre dise ce qu'un collègue IA a confié à l'autre. Vers une
+           * autre personne, ou dans le doute (`botOfTheSamePerson`), la tâche résume ce que la
+           * première personne a confié à son collègue IA : un extrait de courrier, de dossier, de
+           * négociation. Le registre, lu par les administrateurs, n'en garde alors que la longueur
+           * en caractères du texte parti (tâche, limites et attendu, assemblés comme sur la carte du
+           * partage privé), et l'accord pris, comme les lignes d'échec du même relais.
+           */
+          ...(botOfTheSamePerson(found, from.actorId)
+            ? { task: task.slice(0, 500) }
+            : {
+                characters: [task, envelope.constraints, envelope.expecting]
+                  .filter(Boolean)
+                  .join("\n\n").length,
+              }),
+          ...(privateShareApproval ? { approval: privateShareApproval } : {}),
         },
       });
 
