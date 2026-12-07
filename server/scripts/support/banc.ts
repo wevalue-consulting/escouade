@@ -15,8 +15,16 @@
  *   ni une boucle synchrone ni une boucle de microtâches : un mutant qui en fait tourner une bloquait
  *   le banc sans fin. Au-delà de la borne, la suite est arrêtée avec son groupe, et le mutant compte
  *   comme tué : la suite n'a pas rendu la main, elle ne l'a donc pas laissé passer.
+ *
+ * Escouade (#495) : un mutant qui rend un fichier illisible ne dit rien des tests. Il n'est compté ni
+ * tué ni survivant : il est INVALIDE, et le banc échoue. Une erreur de syntaxe se voit avant toute
+ * suite, en analysant le fichier muté ({@link erreurDAnalyse}, appelée par
+ * {@link textesQuiNeSAppliquentPas}). Deux erreurs ne se voient qu'au chargement : une erreur d'import,
+ * et une expression régulière invalide, que l'analyseur de bun ne vérifie pas. Le banc les lit dans ce
+ * que bun écrit hors de tout test ({@link erreursDeChargement}).
  */
 import { readFileSync } from "node:fs";
+import { extname } from "node:path";
 
 /** Un mutant, tel que le contrôle des textes le lit. */
 export type TexteAMuter = {
@@ -28,6 +36,57 @@ export type TexteAMuter = {
   edits: readonly (readonly [from: string, to: string])[];
 };
 
+/** Escouade (#495) : le chargeur de bun d'un fichier de code, d'après son extension. */
+const CHARGEURS: Readonly<Record<string, "ts" | "tsx" | "jsx">> = {
+  ".ts": "ts",
+  ".mts": "ts",
+  ".cts": "ts",
+  ".tsx": "tsx",
+  ".js": "jsx",
+  ".mjs": "jsx",
+  ".cjs": "jsx",
+  ".jsx": "jsx",
+};
+
+const transpileurs = new Map<string, Bun.Transpiler>();
+
+/**
+ * Escouade (#495) : ce qui empêche bun d'analyser ce texte, dit en une phrase, ou rien.
+ *
+ * Le texte est analysé avec le chargeur de son extension (`.ts`, `.tsx`, `.js`…), par le même
+ * analyseur que celui de bun au chargement, sans être exécuté. Un fichier d'une autre extension
+ * (Markdown, SQL, texte) n'est pas analysé : la réponse est toujours rien. Cet analyseur ne vérifie
+ * pas les expressions régulières littérales : JavaScriptCore les refuse au chargement, et c'est
+ * {@link erreursDeChargement} qui les voit.
+ */
+export function erreurDAnalyse(
+  chemin: string,
+  texte: string,
+): string | undefined {
+  const chargeur = CHARGEURS[extname(chemin).toLowerCase()];
+  if (!chargeur) return undefined;
+  let transpileur = transpileurs.get(chargeur);
+  if (!transpileur) {
+    transpileur = new Bun.Transpiler({ loader: chargeur });
+    transpileurs.set(chargeur, transpileur);
+  }
+  try {
+    transpileur.transformSync(texte);
+    return undefined;
+  } catch (error) {
+    // Bun lève un `BuildMessage`, qui n'est pas une `Error` : son message et sa position.
+    const { message, position } = (error ?? {}) as {
+      message?: unknown;
+      position?: { line?: unknown; column?: unknown } | null;
+    };
+    const phrase =
+      typeof message === "string" && message ? message : String(error);
+    return typeof position?.line === "number"
+      ? `${phrase} (ligne ${position.line}, colonne ${position.column})`
+      : phrase;
+  }
+}
+
 /**
  * Ce qui empêche des mutants de s'appliquer, une phrase par problème, ou rien.
  *
@@ -35,6 +94,10 @@ export type TexteAMuter = {
  * fins de ligne d'une copie de travail en CRLF (Windows, `core.autocrlf`) sont prises en compte : le
  * texte y est cherché avec les mêmes. Le remplacement passe par une fonction, pour qu'un `$&` ou un
  * `$1` du texte de remplacement reste tel quel.
+ *
+ * Escouade (#495) : un mutant dont le fichier muté ne s'analyse plus est INVALIDE ({@link
+ * erreurDAnalyse}). Il n'est signalé que si le fichier d'origine, lui, s'analyse : un écart entre cet
+ * analyseur et le chargement réel ne fabrique pas de faux invalide.
  */
 export function textesQuiNeSAppliquentPas(
   mutants: readonly TexteAMuter[],
@@ -63,10 +126,66 @@ export function textesQuiNeSAppliquentPas(
       }
       mute = mute.replace(texte, () => to.replace(/\r?\n/g, eol));
     }
-    if (applique && mute === original)
+    if (!applique) continue;
+    if (mute === original) {
       problemes.push(`${mutant.nom} : le mutant ne change rien.`);
+      continue;
+    }
+    // Escouade (#495) : l'original n'est analysé que si le fichier muté ne s'analyse pas.
+    const erreur = erreurDAnalyse(mutant.chemin, mute);
+    if (
+      erreur !== undefined &&
+      erreurDAnalyse(mutant.chemin, original) === undefined
+    )
+      problemes.push(
+        `${mutant.nom} : INVALIDE, le fichier muté ne s'analyse plus : ${erreur}.`,
+      );
   }
   return problemes;
+}
+
+/**
+ * Les erreurs de chargement de bun 1.4.3, relevées le 7 décembre 2026 (#495) : celles d'import, puis
+ * l'expression régulière invalide.
+ */
+const ERREUR_DE_CHARGEMENT =
+  /^(?:SyntaxError: (?:Export named '.*' not found in module |Missing '.*' export in module |export '.*' not found in |Invalid regular expression)|error: Cannot find (?:module|package) ')/;
+
+/**
+ * Escouade (#495) : les erreurs de chargement que bun écrit hors de tout test, une ligne par erreur.
+ *
+ * Quand un fichier de test ne se charge pas, bun 1.4.3 n'en lance aucun test : il écrit l'erreur
+ * entre une ligne `# Unhandled error between tests` et une ligne de tirets, sans ligne `(fail)`
+ * nommée. N'en sont retenues que deux sortes d'erreurs, telles que bun les écrit :
+ * - une erreur d'import : module ou paquet introuvable, nom importé ou réexporté absent du module ;
+ * - une expression régulière invalide (`SyntaxError: Invalid regular expression`). L'analyseur de
+ *   bun ne vérifie pas une expression littérale, mais JavaScriptCore la refuse au chargement du
+ *   module, même dans le corps d'une fonction. Le même message vient d'un `new RegExp` exécuté au
+ *   chargement : le module ne se charge pas davantage.
+ *
+ * Sont laissées de côté :
+ * - une autre erreur de syntaxe, que {@link erreurDAnalyse} voit avant toute suite ;
+ * - une autre erreur levée au chargement par le code lui-même, ou dans un `describe` : le fichier se
+ *   lit, c'est son exécution qui échoue ;
+ * - toute erreur écrite par un test nommé, même une `SyntaxError` (`JSON.parse`) : ce test a échoué,
+ *   il a tué le mutant.
+ */
+export function erreursDeChargement(sortie: string): string[] {
+  const erreurs: string[] = [];
+  const lignes = sortie.split(/\r?\n/);
+  const tirets = (ligne: string | undefined) =>
+    /^-{3,}$/.test(ligne?.trim() ?? "");
+  for (let i = 0; i < lignes.length; i++) {
+    if (lignes[i]?.trim() !== "# Unhandled error between tests") continue;
+    if (!tirets(lignes[i + 1])) continue;
+    let j = i + 2;
+    for (; j < lignes.length && !tirets(lignes[j]); j++) {
+      const ligne = lignes[j]?.trim() ?? "";
+      if (ERREUR_DE_CHARGEMENT.test(ligne)) erreurs.push(ligne);
+    }
+    i = j;
+  }
+  return erreurs;
 }
 
 /**

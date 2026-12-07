@@ -6,13 +6,22 @@
  *
  * Chaque mutant remplace un texte dans un fichier, lance les suites qui doivent le tenir, puis remet
  * le fichier octet pour octet. Un mutant est tué quand au moins un test nommé de ces suites échoue
- * (une ligne `(fail)` de bun) : une erreur d'import ou un plantage hors d'un test ne compte pas, bien
- * que bun les compte dans « fail ».
+ * (une ligne `(fail)` de bun) : une erreur hors d'un test ne le tue jamais, bien que bun la compte
+ * dans « fail ». Depuis #495, un fichier qui ne se charge plus rend le mutant INVALIDE (plus bas) ;
+ * une autre erreur hors d'un test, un plantage du code muté au chargement par exemple, ne compte pas.
+ *
+ * Escouade (#495) : un mutant qui rend un fichier illisible n'est compté ni tué ni survivant : il est
+ * INVALIDE, et le passage échoue.
+ * - Une erreur de syntaxe que l'analyseur de bun voit arrête le banc avant toute suite, avec les
+ *   textes qui ne s'appliquent pas ({@link verifierLesTextes}).
+ * - Une erreur d'import, et une expression régulière invalide (que cet analyseur ne vérifie pas), se
+ *   lisent dans ce que bun écrit hors de tout test (`erreursDeChargement`, dans `banc.ts`). Elles
+ *   l'emportent sur un test en échec dans une autre suite.
  *
  * Le passage sort en erreur si une suite échoue sans mutant, si un texte à muter n'apparaît pas une
- * fois exactement, si un fichier n'est pas rendu tel quel, ou si un mutant survit. Sans
- * `TEST_DATABASE_URL`, les mutants que seule une suite d'intégration voit sont annoncés non mesurés,
- * et le passage sort en erreur.
+ * fois exactement, si un fichier n'est pas rendu tel quel, si un mutant est invalide ou s'il survit.
+ * Sans `TEST_DATABASE_URL`, les mutants que seule une suite d'intégration voit sont annoncés non
+ * mesurés, et le passage sort en erreur.
  *
  * Escouade (#354) : les textes de TOUS les mutants, mesurés ou non, sont vérifiés avant la première
  * suite ({@link verifierLesTextes}), et chaque suite a une borne ({@link lancerSuite}) : au-delà, elle
@@ -43,6 +52,7 @@ import { join } from "node:path";
 import {
   bancASec,
   borneDuLancement,
+  erreursDeChargement,
   ligneASec,
   type TexteAMuter,
   textesQuiNeSAppliquentPas,
@@ -172,13 +182,14 @@ export function lancerSuite(
 /**
  * Lance les suites ; `failedTests` compte les tests nommés en échec, `ok` dit si la commande a
  * réussi, et `failedSuites` nomme les suites où un test a échoué (bun écrit le nom du fichier
- * avant ses tests).
+ * avant ses tests). Escouade (#495) : `erreursDeChargement` dit les fichiers qui ne se chargent plus.
  */
 export async function runSuites(suites: string[]): Promise<{
   ok: boolean;
   failedTests: number;
   failedSuites: string[];
   borneAtteinte: boolean;
+  erreursDeChargement: string[];
 }> {
   const run = await lancerSuite(["test", ...suites]);
   let failedTests = 0;
@@ -200,6 +211,7 @@ export async function runSuites(suites: string[]): Promise<{
     failedTests,
     failedSuites: [...failedSuites],
     borneAtteinte: run.borneAtteinte,
+    erreursDeChargement: erreursDeChargement(run.sortie),
   };
 }
 
@@ -268,6 +280,16 @@ export function verifierLesTextes(mutants: readonly TexteAMuter[]): void {
   process.exit(1);
 }
 
+/** Escouade (#495) : ce que le passage dit d'un mutant mesuré. */
+type Verdict = "tué" | "survit" | "invalide";
+
+/** Sa colonne, de même largeur pour les trois. */
+const AFFICHE: Record<Verdict, string> = {
+  tué: "tué     ",
+  survit: "SURVIT  ",
+  invalide: "INVALIDE",
+};
+
 /**
  * Le passage entier : les numéros donnés en arguments (tous sinon), le compte des textes à muter,
  * les suites sans mutant, puis chaque mutant. Sort avec le code du passage.
@@ -315,7 +337,7 @@ export async function jouerLesMutants(
     }
   }
 
-  const results: { killed: boolean }[] = [];
+  const results: { verdict: Verdict }[] = [];
   for (const mutant of measured) {
     const path = join(ROOT, mutant.file);
     const original = readFileSync(path);
@@ -325,17 +347,29 @@ export async function jouerLesMutants(
       original.toString("utf8").replace(mutant.from, () => mutant.to),
       () => runSuites(mutant.suites),
     );
-    // Escouade (#354) : une suite arrêtée à sa borne n'a pas laissé passer le mutant.
-    const killed = run.failedTests > 0 || run.borneAtteinte;
-    results.push({ killed });
+    // Escouade (#495) : un fichier qui ne se charge plus ne dit rien des tests, même si l'un d'eux
+    // échoue dans une autre suite. Escouade (#354) : une suite arrêtée à sa borne n'a pas laissé
+    // passer le mutant.
+    const verdict: Verdict =
+      run.erreursDeChargement.length > 0
+        ? "invalide"
+        : run.failedTests > 0 || run.borneAtteinte
+          ? "tué"
+          : "survit";
+    results.push({ verdict });
     // Au fil de l'eau : une série interrompue garde ce qu'elle a déjà mesuré.
-    const par = run.borneAtteinte
-      ? " (délai)"
-      : run.failedSuites.length
-        ? ` (${run.failedTests} en échec : ${run.failedSuites.map((suite) => suite.split("/").at(-1)).join(", ")})`
-        : "";
+    const par =
+      verdict === "invalide"
+        ? ` (${run.erreursDeChargement[0]})`
+        : verdict === "survit"
+          ? ""
+          : run.borneAtteinte
+            ? " (délai)"
+            : run.failedSuites.length
+              ? ` (${run.failedTests} en échec : ${run.failedSuites.map((suite) => suite.split("/").at(-1)).join(", ")})`
+              : "";
     console.log(
-      `${killed ? "tué    " : "SURVIT "} ${String(mutant.n).padStart(2)}. [${mutant.group}] ${mutant.name}${killed ? par : ""}`,
+      `${AFFICHE[verdict]} ${String(mutant.n).padStart(2)}. [${mutant.group}] ${mutant.name}${par}`,
     );
     if (!readFileSync(path).equals(original)) {
       console.error(`${mutant.file} n'a pas été rendu tel quel.`);
@@ -351,9 +385,20 @@ export async function jouerLesMutants(
       `NON MESURÉ ${mutant.n}. ${mutant.name} (TEST_DATABASE_URL absent)`,
     );
   }
-  const survivors = results.filter((result) => !result.killed);
+  const compte = (verdict: Verdict) =>
+    results.filter((result) => result.verdict === verdict).length;
+  const tues = compte("tué");
+  const survivants = compte("survit");
+  // Escouade (#495) : un mutant invalide n'est compté ni tué ni survivant.
+  const invalides = compte("invalide");
   console.log(
-    `\n${results.length - survivors.length}/${results.length} mutants tués${unmeasured.length ? `, ${unmeasured.length} non mesurés` : ""}.`,
+    `\n${tues}/${tues + survivants} mutants tués${invalides ? `, ${invalides} invalide${invalides > 1 ? "s" : ""}` : ""}${unmeasured.length ? `, ${unmeasured.length} non mesurés` : ""}.`,
   );
-  process.exit(survivors.length === 0 && unmeasured.length === 0 ? 0 : 1);
+  if (invalides)
+    console.error(
+      "Un mutant INVALIDE rend un fichier illisible : il ne dit rien des tests, il est à réécrire.",
+    );
+  process.exit(
+    survivants === 0 && invalides === 0 && unmeasured.length === 0 ? 0 : 1,
+  );
 }
