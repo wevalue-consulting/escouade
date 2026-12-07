@@ -110,8 +110,7 @@ export const sessions = pgTable("sessions", {
    * (`proconnect`, `okta`, `google`, `microsoft`), `sso-oidc:<id>` ou `sso-saml:<id>` pour un
    * fournisseur d'entreprise enregistré. La déconnexion ne part chez ProConnect que pour `proconnect`.
    *
-   * Nullable, et vide sur une session ouverte avant cette colonne, ou par un chemin qui ne passe pas
-   * par la validation du profil (l'échange de code du bureau) : la déconnexion fait alors comme
+   * Nullable, et vide sur une session ouverte avant cette colonne : la déconnexion fait alors comme
    * avant, voir `providerLogoutDecision`. Nullable aussi pour un déploiement progressif : une
    * réplique d'avant cette colonne crée encore des sessions sans elle.
    */

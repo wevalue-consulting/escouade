@@ -758,7 +758,7 @@ export function createAuth(
             }
             /*
              * Escouade (#324) : le fournisseur de la connexion, retenu par `validateUserInfo` dans
-             * la même requête. Une session ouverte sans lui (échange de code du bureau) garde la
+             * la même requête. Une session ouverte par un chemin qui n'y passerait pas garderait la
              * colonne vide.
              */
             const signInProvider = signInProviderFor(context);

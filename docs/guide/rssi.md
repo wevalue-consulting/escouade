@@ -1549,9 +1549,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     ProConnect ne partiraient plus chez ProConnect, et le journal du serveur le dirait à chaque
     déconnexion (`provider-logout-outside-proconnect`, avec l'origine trouvée et l'origine attendue,
     jamais l'adresse entière ni l'id_token). À vérifier à l'ouverture d'une installation sur le RIE.
-  - **Colonne vide** : une session ouverte avant cette migration, par une réplique d'avant elle
-    pendant un déploiement progressif, ou par l'échange de code de l'application de bureau
-    (`/electron/token`). Sa déconnexion fait comme avant : chez ProConnect si la personne y a un
+  - **Colonne vide** : une session ouverte avant cette migration, ou par une réplique d'avant elle
+    pendant un déploiement progressif. Sa déconnexion fait comme avant : chez ProConnect si la personne y a un
     compte. C'est le choix le plus sûr quand on ne sait pas. Partir à tort coûte un détour par
     ProConnect, et la fermeture d'une session ProConnect peut-être déjà fermée. Ne pas partir à tort
     laisse, sur un poste partagé, une session ProConnect ouverte : la personne suivante entrerait

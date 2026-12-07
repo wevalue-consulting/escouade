@@ -131,10 +131,10 @@ export function proconnectOrigin(
  *   sur un autre hôte que sa découverte : vérifié sur les découvertes d'intégration et de
  *   production sur Internet, pas sur celles du RIE. Le hook `after` l'écrit au journal.
  *
- * Colonne vide : une session ouverte avant la migration `0095_fournisseur_session`, par une réplique
- * d'avant elle pendant un déploiement progressif, ou par un chemin qui ne passe pas par
- * `validateUserInfo` (l'échange de code de l'application de bureau, `/electron/token`). La
- * déconnexion fait alors comme avant : elle part chez ProConnect si la personne y a un compte. C'est
+ * Colonne vide : une session ouverte avant la migration `0095_fournisseur_session`, ou par une
+ * réplique d'avant elle pendant un déploiement progressif. Aucun chemin de connexion d'aujourd'hui
+ * n'ouvre de session sans passer par `validateUserInfo` : l'échange de code de l'application de
+ * bureau, qui le faisait, est retiré (#183). La déconnexion fait alors comme avant : elle part chez ProConnect si la personne y a un compte. C'est
  * le choix le plus sûr. Partir à tort coûte un détour par ProConnect, qui ferme une session qui n'était
  * peut-être pas ouverte. Ne pas partir à tort laisse ouverte, sur un poste partagé, une session
  * ProConnect par laquelle la personne suivante entrerait sans mot de passe, ici ou dans un autre
