@@ -4,7 +4,10 @@ import type { AppVariables } from "../auth/guards";
 import type { DeploymentConfig } from "../config";
 import type { CredentialStatusReader } from "../credentials";
 import type { Edition } from "../edition";
-import type { ModelCheckOutcome } from "../model-availability-check";
+import {
+  compatibleEndpoint,
+  type ModelCheckOutcome,
+} from "../model-availability-check";
 import type { BrokerProvider } from "../plugins/access";
 
 /**
@@ -20,8 +23,9 @@ import type { BrokerProvider } from "../plugins/access";
  *
  * PRESENCE AND VERDICTS, NEVER A VALUE. Every fact below is a yes, a no or a state word. A key is
  * "set" because the environment or the vault has one, and nothing here reads, masks, measures or
- * echoes what it is. The outbound read, one `GET /v1/models/<id>` at the provider, is the one the
- * server already makes at boot; "Check again" repeats it, at
+ * echoes what it is. The outbound read, one `GET /v1/models/<id>` at the provider, or behind an
+ * OpenAI-compatible endpoint such as Albert the catalogue's `GET <OPENAI_BASE_URL>/models` (#192),
+ * is the one the server already makes at boot; "Check again" repeats it, at
  * most once every {@link RECHECK_INTERVAL_MS}. A plain read repeats them too, under the same limit,
  * once an answer could not be had or is older than {@link ANSWER_KEPT_MS}, for the read after it. A
  * definite refusal is not asked again by a read: asking would hear the same refusal, and every
@@ -96,8 +100,24 @@ export type SetupRow = {
   ready: boolean;
   /** One sentence: what it gives you when ready, what happens without it when not. */
   detail: string;
+  /**
+   * Escouade (#192, spec 11) : la phrase de `detail` par son code et ses valeurs, pour que
+   * l'interface l'écrive dans sa langue (`app/src/lib/i18n/setup-words.ts`). `detail` reste la phrase
+   * anglaise, repli d'un client qui ne connaît pas le code. Absent pour une phrase sans code.
+   */
+  detailCode?: SetupDetailCode;
+  detailParams?: Record<string, string>;
   fix: SetupFix | null;
 };
+
+/** Escouade (#192) : les phrases de la ligne du modèle, par leur code. */
+export type SetupDetailCode =
+  | "setup.model.ready"
+  | "setup.model.no_key"
+  | "setup.model.refused_key"
+  | "setup.model.refused_model"
+  | "setup.model.not_checked"
+  | "setup.model.cannot_check";
 
 export type SetupChecklist = {
   /** `admin` for an admin or a local single-person install; `member` for everybody else. */
@@ -109,8 +129,9 @@ export type SetupChecklist = {
  * What the model provider said about the key in use now.
  *
  * `not_checked` when nobody has asked about this key (one added since the last check) or the
- * provider did not answer; `cannot_check` when the key sits behind a custom endpoint, which the
- * provider's own model lookup cannot vouch for.
+ * provider did not answer; `cannot_check` when nothing can be asked: a key behind a custom Anthropic
+ * endpoint. Escouade (#192) : un point d'accès compatible OpenAI (Albert) est vérifié par sa liste
+ * des modèles et n'est plus jamais `cannot_check`.
  */
 export type ModelVerdict =
   | "available"
@@ -131,6 +152,13 @@ export type SetupFacts = {
     verdict: ModelVerdict;
     /** The model the Bots run on, named when the key cannot use it. */
     model: string;
+    /**
+     * Escouade (#192) : l'hôte du point d'accès écrit dans `OPENAI_BASE_URL` (ou
+     * `ANTHROPIC_BASE_URL`) quand ce n'est pas l'API du fournisseur, par exemple
+     * `albert.api.etalab.gouv.fr`. Les textes de l'administrateur le nomment à la place du
+     * fournisseur. Absent ou null : le fournisseur lui-même.
+     */
+    endpoint?: string | null;
   };
   /** A Bot computer is configured. Absent, its routes are not mounted at all. */
   computer: boolean;
@@ -181,23 +209,31 @@ export function setupRows(
     readyDetail: string;
     gapDetail: string;
     fix: SetupFix | null;
-  }): SetupRow => ({
-    id: row.id,
-    scope: "deployment",
-    title: row.title,
-    required: row.required,
-    status: row.status,
-    ready: row.status === "ready",
-    detail:
-      row.status === "ready"
-        ? row.readyDetail
-        : admin
-          ? row.gapDetail
-          : row.status === "not_checked"
-            ? MEMBER_NOT_CHECKED
-            : "Your admin sets this up.",
-    fix: row.status === "ready" || !admin ? null : row.fix,
-  });
+    readyCode?: SetupDetailCode;
+    gapCode?: SetupDetailCode;
+    params?: Record<string, string>;
+  }): SetupRow => {
+    const code =
+      row.status === "ready" ? row.readyCode : admin ? row.gapCode : undefined;
+    return {
+      id: row.id,
+      scope: "deployment",
+      title: row.title,
+      required: row.required,
+      status: row.status,
+      ready: row.status === "ready",
+      detail:
+        row.status === "ready"
+          ? row.readyDetail
+          : admin
+            ? row.gapDetail
+            : row.status === "not_checked"
+              ? MEMBER_NOT_CHECKED
+              : "Your admin sets this up.",
+      ...(code ? { detailCode: code, detailParams: row.params ?? {} } : {}),
+      fix: row.status === "ready" || !admin ? null : row.fix,
+    };
+  };
 
   return [
     deployment({
@@ -298,13 +334,26 @@ function computerRow(status: SetupStatus, personal: boolean) {
   };
 }
 
-/** The model row, from where its key comes from and what the provider last said about that key. */
+/**
+ * The model row, from where its key comes from and what the provider last said about that key.
+ *
+ * Escouade (#192) : derrière un point d'accès compatible, les textes de l'administrateur nomment son
+ * hôte (`albert.api.etalab.gouv.fr`), jamais « OpenAI ». Chaque phrase porte son code, pour que
+ * l'interface l'écrive dans sa langue.
+ */
 function modelRow(
   model: SetupFacts["model"],
   product: string,
   personal: boolean,
 ) {
-  const provider = PROVIDER_NAME[model.provider];
+  const endpoint = model.endpoint || PROVIDER_NAME[model.provider];
+  // `host` seulement pour un point d'accès compatible : l'interface choisit sa phrase dessus.
+  const params: Record<string, string> = {
+    product,
+    endpoint,
+    model: model.model,
+    ...(model.endpoint ? { host: model.endpoint } : {}),
+  };
   const fix: SetupFix = {
     kind: "env",
     names: [KEY_NAME[model.provider]],
@@ -314,46 +363,59 @@ function modelRow(
       ? { label: "Keys", path: "/settings/credentials" }
       : { label: "Credentials", path: "/admin/credentials" },
   };
-  const readyDetail = `Lets ${product} answer you.`;
+  const ready = {
+    readyDetail: `Lets ${product} answer you.`,
+    readyCode: "setup.model.ready" as const,
+    params,
+  };
   if (model.source === null)
     return {
+      ...ready,
       status: "needs_setup" as const,
-      readyDetail,
       gapDetail: `Without a model key, ${product} can't answer.`,
+      gapCode: "setup.model.no_key" as const,
       fix,
     };
   // A subscription plan answers without a key of ours, so there is no key to ask about.
   if (model.source === "plan")
-    return { status: "ready" as const, readyDetail, gapDetail: "", fix };
+    return { ...ready, status: "ready" as const, gapDetail: "", fix };
   switch (model.verdict) {
     case "available":
-      return { status: "ready" as const, readyDetail, gapDetail: "", fix };
+      return { ...ready, status: "ready" as const, gapDetail: "", fix };
     case "refused_key":
       return {
+        ...ready,
         status: "needs_setup" as const,
-        readyDetail,
-        gapDetail: `${provider} refused the model key, so ${product} can't answer.`,
+        gapDetail: `${endpoint} refused the model key, so ${product} can't answer.`,
+        gapCode: "setup.model.refused_key" as const,
         fix,
       };
     case "refused_model":
       return {
+        ...ready,
         status: "needs_setup" as const,
-        readyDetail,
-        gapDetail: `The model key can't use ${model.model}, so ${product} can't answer.`,
+        gapDetail: model.endpoint
+          ? `${endpoint} doesn't offer ${model.model} to the model key, so ${product} can't answer.`
+          : `The model key can't use ${model.model}, so ${product} can't answer.`,
+        gapCode: "setup.model.refused_model" as const,
         fix,
       };
     case "cannot_check":
       return {
+        ...ready,
         status: "not_checked" as const,
-        readyDetail,
-        gapDetail: `The key is set. ${product} can't check a custom endpoint.`,
+        gapDetail: model.endpoint
+          ? `The key is set. ${product} can't check ${endpoint}.`
+          : `The key is set. ${product} can't check a custom endpoint.`,
+        gapCode: "setup.model.cannot_check" as const,
         fix: null,
       };
     case "not_checked":
       return {
+        ...ready,
         status: "not_checked" as const,
-        readyDetail,
-        gapDetail: `The key is set but hasn't been checked. Check again to ask ${provider}.`,
+        gapDetail: `The key is set but hasn't been checked. Check again to ask ${endpoint}.`,
+        gapCode: "setup.model.not_checked" as const,
         fix: null,
       };
   }
@@ -547,6 +609,7 @@ export function createSetupSources(input: {
           source: key.source,
           verdict: modelVerdict(check, key.stamp),
           model: input.model.defaultModel,
+          endpoint: compatibleEndpoint(input.model.provider, input.environment),
         },
         computer: input.computer,
         computerStatus,

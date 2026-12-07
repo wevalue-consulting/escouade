@@ -756,6 +756,19 @@ type Snapshot = {
   at: number;
 };
 
+/**
+ * Escouade (#192) : ce que la dernière lecture de la liste a entendu, pour la ligne du modèle de
+ * Paramètres > Configuration. Le statut seul, et les identifiants listés : jamais la clé ni la
+ * réponse brute. `status` vaut null quand rien n'a répondu (délai, redirection refusée, réseau, ou
+ * rien à demander).
+ */
+export type ListingRead = {
+  status: number | null;
+  ids: string[];
+  /** Le rang de la lecture depuis le démarrage, pour dire si elle a commencé après une demande. */
+  read: number;
+};
+
 export function createModelCatalogue(options: {
   model: RuntimeModel;
   /** The deployment's model key, resolved per read so a rotated credential is used next time. */
@@ -797,12 +810,20 @@ export function createModelCatalogue(options: {
   })();
 
   let snapshot: Snapshot | undefined;
+  let lastListing: ListingRead | undefined;
+  let listingReads = 0;
   let attemptedAt: number | undefined;
   let capabilities: { data: Capabilities; at: number } | undefined;
   let inFlight: Promise<void> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
 
   async function readListing(): Promise<Entry[] | null> {
+    listingReads += 1;
+    const read = listingReads;
+    const heard = (status: number | null, ids: string[] = []) => {
+      lastListing = { status, ids, read };
+    };
+    heard(null);
     try {
       const key =
         source === "chatgpt" || source === "claude"
@@ -827,6 +848,7 @@ export function createModelCatalogue(options: {
       });
       if (!response.ok) {
         await response.body?.cancel();
+        heard(response.status);
         log(
           JSON.stringify({
             type: "model-list-unreadable",
@@ -836,7 +858,12 @@ export function createModelCatalogue(options: {
         );
         return null;
       }
-      return parseListing(await response.json(), now());
+      const entries = parseListing(await response.json(), now());
+      heard(
+        response.status,
+        entries.map((entry) => entry.id),
+      );
+      return entries;
     } catch (error) {
       log(
         JSON.stringify({
@@ -1127,6 +1154,21 @@ export function createModelCatalogue(options: {
     choose,
     /** Read the listing and capability data again now. Resolves once both have been tried. */
     refresh,
+    /**
+     * Escouade (#192) : ce qu'a entendu une lecture de la liste commencée après cet appel. Une seule
+     * lecture à la fois : celle en cours, commencée avant, est attendue, puis une autre est lancée.
+     * Au démarrage, `reuse` reprend la lecture que `start()` vient de lancer, ou la dernière. La
+     * liste des modèles en profite comme d'un rafraîchissement ordinaire.
+     */
+    async listingAnswer(options?: {
+      reuse?: boolean;
+    }): Promise<ListingRead | undefined> {
+      const before = listingReads;
+      if (inFlight) await inFlight;
+      const fresh = (lastListing?.read ?? 0) > before;
+      if (!lastListing || (!options?.reuse && !fresh)) await refresh();
+      return lastListing;
+    },
     /** Whether a run may use this model: only ever one this catalogue would offer. */
     async allows(id: string): Promise<boolean> {
       const catalogue = await read();

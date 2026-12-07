@@ -380,6 +380,37 @@ n'a écrite :
 
 Le Bot de démonstration `agent-bot` refuse aussi de démarrer sans `OPENAI_BASE_URL`.
 
+### Vérifier Albert dans Paramètres > Configuration
+
+**Disponible** (#192). La ligne du modèle, la seule obligatoire de **Paramètres > Configuration**,
+vérifie qu'Albert accepte la clé et sert le modèle des collègues IA. Derrière Albert, ou tout point
+d'accès compatible avec l'API d'OpenAI (`OPENAI_BASE_URL` dont l'hôte n'est pas `api.openai.com`),
+elle lit la liste des modèles que le serveur demande déjà : `GET <OPENAI_BASE_URL>/models`, avec la clé
+du déploiement, au démarrage puis toutes les six heures. Aucune autre adresse n'est demandée, et
+aucune redirection n'est suivie.
+
+| La ligne dit | Ce qu'Albert a répondu | Que faire |
+|---|---|---|
+| **Prêt** | la liste contient le modèle (`BOT_MODEL`, ou `default_model` du paquet) | rien |
+| **À configurer** : « albert.api.etalab.gouv.fr a refusé la clé du modèle » | 401 ou 403 : la clé est fausse, expirée ou révoquée | remplacez la clé dans **Administration > Identifiants**, ou `OPENAI_API_KEY` puis redémarrez, puis **Vérifier à nouveau** |
+| **À configurer** : « albert.api.etalab.gouv.fr ne propose pas … à la clé du modèle » | la liste répond, sans le modèle : le compte n'y a pas accès, ou son nom est mal écrit | choisissez un modèle de la liste (`bash scripts/albert-models.sh`), ou une clé qui y a accès |
+| **Non vérifié** : « … Vérifiez à nouveau pour interroger albert.api.etalab.gouv.fr » | pas de réponse (délai, réseau, redirection) ou un autre statut | souvent passager : **Vérifier à nouveau** ; la ligne redemande aussi d'elle-même à la lecture suivante |
+
+Les textes nomment l'hôte écrit dans `OPENAI_BASE_URL`, jamais « OpenAI ». Une personne sans rôle
+d'administrateur lit seulement que c'est prêt, pas encore vérifié, ou que son administrateur s'en
+occupe.
+
+**Vérifier à nouveau** relit la liste chez Albert, à la même adresse et avec la même clé : une seule
+lecture à la fois, au plus une toutes les dix secondes. Une simple ouverture de la page relit la liste
+quand la dernière réponse manque ou a plus de cinq minutes ; un refus attend **Vérifier à nouveau**.
+Le verdict vaut pour la clé avec laquelle il a été obtenu : une clé ajoutée ou remplacée depuis est
+« Non vérifié » jusqu'à la lecture suivante.
+
+Derrière l'API d'OpenAI écrite en clair (`https://api.openai.com/v1`) ou celle d'Anthropic, la ligne
+interroge le modèle lui-même (`GET …/models/<modèle>`), comme avant. Derrière un point d'accès
+compatible avec Anthropic (`ANTHROPIC_BASE_URL` qui n'est pas `api.anthropic.com`), rien ne peut être
+demandé : la ligne reste « Non vérifié » et nomme l'hôte.
+
 ### Fixer la liste des modèles dans la configuration
 
 **Disponible.** En équipe, une personne ne choisit que parmi les modèles qu'un administrateur a

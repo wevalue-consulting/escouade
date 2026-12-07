@@ -12,6 +12,12 @@
  * serves no single-model lookup, so a 404 there would say nothing about the model; those are left
  * alone. No key configured yet is also left alone: an administrator may still be about to add one.
  * Never blocks start-up and never throws.
+ *
+ * Escouade (#192) : derrière un point d'accès compatible OpenAI (Albert), la réponse est celle de la
+ * liste des modèles que lit déjà le catalogue (`GET <OPENAI_BASE_URL>/models`, même clé, mêmes
+ * en-têtes, aucune redirection suivie) : 2xx qui liste le modèle, il est disponible ; 401 ou 403, la
+ * clé est refusée ; 2xx sans le modèle, le modèle est refusé ; le reste ne dit rien. Aucune autre
+ * adresse n'est demandée.
  */
 export type ModelCheckOutcome =
   | { kind: "available" }
@@ -24,6 +30,8 @@ export type ModelCheckOutcome =
           | "model-credential-rejected"
           | "model-check-unreadable";
         provider: "openai" | "anthropic";
+        /** Escouade (#192) : l'hôte du point d'accès compatible qui a répondu, quand ce n'est pas le fournisseur. */
+        endpoint?: string;
         model: string;
         status?: number;
         reason?: string;
@@ -111,6 +119,87 @@ function isProvidersOwn(provider: Provider, base: string): boolean {
   }
 }
 
+/** Ce qu'a entendu une lecture de la liste des modèles (voir `listingAnswer` du catalogue). */
+export type ListingAnswer = { status: number | null; ids: readonly string[] };
+
+/**
+ * Escouade (#192) : ce que la liste d'un point d'accès compatible dit du modèle et de la clé. Le
+ * point d'accès est nommé par son hôte, jamais « OpenAI ».
+ */
+export function listingOutcome(input: {
+  endpoint: string;
+  model: string;
+  answer: ListingAnswer | undefined;
+}): ModelCheckOutcome {
+  const { endpoint, model, answer } = input;
+  const status = answer?.status ?? null;
+  const base = { provider: "openai" as const, endpoint, model };
+  if (status !== null && status >= 200 && status < 300) {
+    if (answer?.ids.includes(model)) return { kind: "available" };
+    return {
+      kind: "warning",
+      line: {
+        type: "model-unavailable",
+        ...base,
+        status,
+        fix:
+          `${endpoint} does not list ${model} for the key this deployment uses, so every Bot turn on it will fail. ` +
+          `Use a key that has it, or change default_model in the tenant package's model.yaml.`,
+      },
+    };
+  }
+  if (status === 401 || status === 403) {
+    return {
+      kind: "warning",
+      line: {
+        type: "model-credential-rejected",
+        ...base,
+        status,
+        fix: `${endpoint} refused the model key (OPENAI_API_KEY or the model credential in Administration > Credentials), so every Bot turn will fail until it is replaced.`,
+      },
+    };
+  }
+  return {
+    kind: "warning",
+    line: {
+      type: "model-check-unreadable",
+      ...base,
+      ...(status !== null ? { status } : {}),
+      fix:
+        status === null
+          ? `${endpoint} did not answer the model list. This is often temporary.`
+          : `${endpoint} did not say whether ${model} is available (HTTP ${status}). This is often temporary.`,
+    },
+  };
+}
+
+/** L'hôte d'une adresse écrite, ou null quand elle ne se lit pas. */
+export function endpointHost(base: string | undefined): string | null {
+  const trimmed = base?.trim();
+  if (!trimmed) return null;
+  try {
+    return new URL(trimmed).host || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Escouade (#192) : l'hôte d'un point d'accès qui n'est pas l'API du fournisseur lui-même, celui que
+ * la ligne du modèle nomme. Null sans adresse écrite, ou quand l'adresse est celle du fournisseur.
+ */
+export function compatibleEndpoint(
+  provider: Provider,
+  environment: Record<string, string | undefined>,
+): string | null {
+  const host = endpointHost(
+    provider === "anthropic"
+      ? environment.ANTHROPIC_BASE_URL
+      : environment.OPENAI_BASE_URL,
+  );
+  return host && host !== PROVIDER_HOSTS[provider] ? host : null;
+}
+
 /** Ask once and log what was found. Resolves either way and never throws. */
 export async function reportModelAvailability(options: {
   provider: Provider;
@@ -120,6 +209,11 @@ export async function reportModelAvailability(options: {
   fetch?: typeof fetch;
   log?: (message: string) => void;
   timeoutMs?: number;
+  /**
+   * Escouade (#192) : la lecture de `<OPENAI_BASE_URL>/models` par le catalogue, pour un point
+   * d'accès compatible. Absente, un point d'accès compatible n'est pas vérifié (`skipped`).
+   */
+  listing?: () => Promise<ListingAnswer | undefined>;
 }): Promise<ModelCheckOutcome> {
   const environment = options.environment ?? process.env;
   const log = options.log ?? ((message: string) => console.warn(message));
@@ -131,6 +225,31 @@ export async function reportModelAvailability(options: {
       ? environment.ANTHROPIC_BASE_URL
       : environment.OPENAI_BASE_URL
   )?.trim();
+  // Escouade (#192) : un point d'accès compatible OpenAI répond par sa liste, lue par le catalogue à
+  // l'adresse écrite, et rien d'autre n'est demandé.
+  const compatible = customBase
+    ? compatibleEndpoint(provider, environment)
+    : null;
+  if (provider === "openai" && compatible && options.listing) {
+    let outcome: ModelCheckOutcome;
+    try {
+      const key = await options.apiKey();
+      if (!key) return { kind: "skipped" };
+      outcome = listingOutcome({
+        endpoint: compatible,
+        model,
+        answer: await options.listing(),
+      });
+    } catch {
+      outcome = listingOutcome({
+        endpoint: compatible,
+        model,
+        answer: undefined,
+      });
+    }
+    if (outcome.kind === "warning") log(JSON.stringify(outcome.line));
+    return outcome;
+  }
   // Escouade (#175) : jamais d'appel implicite à api.openai.com ni à api.anthropic.com (voir
   // `listingRequest` dans model-catalogue.ts). Le fournisseur en direct s'ouvre en écrivant son
   // adresse dans OPENAI_BASE_URL ou ANTHROPIC_BASE_URL ; sans adresse, rien n'est demandé.
