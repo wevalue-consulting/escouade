@@ -3346,6 +3346,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   outil ne part. Avant, le run partait quand même : un collègue IA externe Mastra faisait son premier
   pas, ses outils accordés étaient exécutés, et il pouvait encore agir au pas suivant. L'arrêt d'un
   run n'est plus effacé à son début (`suivreLesArrets`), seulement à sa fin.
+- La carte d'un déplacement ou d'une copie de page Notion indique aussi la destination avant votre
+  accord, dans Escouade, Slack et Teams. Une destination changée avant l'action la fait refuser (#650).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
