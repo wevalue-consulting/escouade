@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { AbstractAgent } from "@ag-ui/client";
+import {
+  getCurrentDBAdapterAsyncLocalStorage,
+  runWithTransaction,
+} from "@better-auth/core/context";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, like } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -15,8 +19,8 @@ import {
   recordHeadlessUsage,
 } from "../src/admin/controls";
 import { createEnterpriseGate } from "../src/admin/gate";
-import { fixSettings } from "../src/admin/settings-store";
 import { createEnterpriseAdminRoutes } from "../src/admin/routes";
+import { fixSettings } from "../src/admin/settings-store";
 import { createHandoffDelivery } from "../src/agents/handoff-delivery";
 import {
   BotPausedError,
@@ -27,9 +31,15 @@ import { serverTurnAdmission } from "../src/agents/turn-admission";
 import { createApprovalResumeTick } from "../src/approvals/resume-sweep";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
-import { addAuditTap, createAuditStore, recordAuditEvent } from "../src/audit";
+import {
+  type AuditTapEvent,
+  addAuditTap,
+  createAuditStore,
+  recordAuditEvent,
+} from "../src/audit";
 import { createAuth } from "../src/auth";
 import type { AppVariables } from "../src/auth/guards";
+import { scimOptions } from "../src/auth/scim";
 import { publicInternetRanges } from "../src/browser/egress";
 import {
   createModelChoiceRoutes,
@@ -2377,11 +2387,18 @@ describe("SCIM 2.0 through Better Auth", () => {
   const token = `scim-${suite}-${randomUUID()}`;
   let auth: ReturnType<typeof createAuth>;
   const scimEmail = `ent-scim-${suite}@acme.test`;
+  const serviceEvents: AuditTapEvent[] = [];
+  let stopWatching: () => void;
 
   beforeAll(() => {
+    stopWatching = addAuditTap((event) => {
+      if (event.eventType === "person.services_changed")
+        serviceEvents.push(event);
+    });
     process.env.SCIM_BEARER_TOKEN = token;
     auth = createAuth(
       {
+        services: [`engineering-${suite}`],
         auth: {
           baseUrl: "http://127.0.0.1:3000",
           secret: "x".repeat(40),
@@ -2399,6 +2416,7 @@ describe("SCIM 2.0 through Better Auth", () => {
     );
   });
   afterAll(() => {
+    stopWatching();
     delete process.env.SCIM_BEARER_TOKEN;
   });
 
@@ -2446,6 +2464,69 @@ describe("SCIM 2.0 through Better Auth", () => {
       .from(users)
       .where(eq(users.email, scimEmail));
     expect(grouped?.groups).toEqual([`engineering-${suite}`]);
+    const changes = () =>
+      database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "person.services_changed"),
+            eq(auditEvents.targetId, person.id),
+          ),
+        );
+    const [persisted] = await changes();
+    const forPerson = () =>
+      serviceEvents.filter((event) => event.targetId === person.id);
+    expect(persisted.payload).toEqual({
+      via: "SCIM",
+      avant: [],
+      apres: [`engineering-${suite}`],
+    });
+    expect(forPerson()).toEqual([
+      expect.objectContaining({
+        id: persisted.id,
+        createdAt: persisted.createdAt,
+        payload: persisted.payload,
+        initiatorKind: "deployment",
+      }),
+    ]);
+
+    // Si l'annuaire annule après avoir écrit les groupes, le registre et sa diffusion suivent.
+    const adapter = (await auth.$context).adapter;
+    const projection = scimOptions({
+      database,
+      initialAdminEmails: [],
+      services: [`engineering-${suite}`],
+    })?.projection;
+    if (!projection) throw new Error("Projection SCIM absente");
+    await expect(
+      runWithTransaction(adapter, async () => {
+        const scope = (await getCurrentDBAdapterAsyncLocalStorage()).getStore();
+        if (!scope?.isTransactionActive)
+          throw new Error("Transaction SCIM absente");
+        await projection.reconcileUser(
+          {
+            provisioningDomainId: suite,
+            userId: person.id,
+            active: true,
+            sources: [],
+            grants: [],
+          },
+          { database: scope.adapter },
+        );
+        throw new Error("Annulation de la transaction de test");
+      }),
+    ).rejects.toThrow("Annulation de la transaction de test");
+    expect(await changes()).toHaveLength(1);
+    expect(forPerson()).toHaveLength(1);
+    const ordinary = await scim("POST", "/Groups", {
+      schemas: ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+      displayName: `lecteurs-${suite}`,
+      members: [{ value: createdBody.id }],
+    });
+    expect(ordinary.status, await ordinary.clone().text()).toBe(201);
+    expect(forPerson()).toHaveLength(1);
+    expect(await changes()).toHaveLength(1);
 
     const deactivated = await scim("PATCH", `/Users/${createdBody.id}`, {
       schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
@@ -2467,5 +2548,5 @@ describe("SCIM 2.0 through Better Auth", () => {
       .from(revokedAccess)
       .where(eq(revokedAccess.email, scimEmail));
     expect(after).toEqual([]);
-  });
+  }, 30_000);
 });

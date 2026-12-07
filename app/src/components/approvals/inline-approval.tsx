@@ -1,4 +1,4 @@
-import { NOTION_CREATE } from "@openbot/shared/notion-approval";
+import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { offersStandingRule } from "@openbot/shared/standing-rule";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -240,7 +240,7 @@ export function InlineApproval({
               // l'action à la personne) montre ce qui partira, pour que « Autoriser une fois » se
               // donne en l'ayant lu, ici et pas seulement dans la liste d'attente.
               {...(!offersStandingRule(request.action) ||
-              request.action.toolRef === NOTION_CREATE
+              placesNotionPage(request.action.toolRef)
                 ? {
                     children: (
                       <ApprovalDetails

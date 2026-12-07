@@ -102,6 +102,7 @@ describe("la liste des modèles fixée au démarrage", () => {
       modelPort: model.port as number,
       extraEnv: {
         OPENBOT_SINGLE_USER: "false",
+        OPENBOT_SERVICES: "instance",
         OPENBOT_ORGANIZATION_AUTH_URL: `http://127.0.0.1:${authority.port}`,
         // #308 : `albert-distant`, sans fournisseur, le nom que donne la réponse d'un collègue IA distant.
         MODEL_ALLOWLIST: "openai/albert-test,albert-distant",

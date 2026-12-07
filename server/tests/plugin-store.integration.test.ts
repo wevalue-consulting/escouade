@@ -9073,3 +9073,68 @@ test("une création Notion soumet la destination avant toute écriture", async (
   ).rejects.toThrow("Arrêt à la carte");
   expect(proposed).toEqual({ destination: { kind: "memory" }, args });
 });
+
+/*
+ * #650 : un déplacement ou une copie de page Notion arrive à la porte avec la destination lue par
+ * le serveur, à côté des arguments d'origine, jamais avec celle que le modèle y aurait glissée.
+ * Ces deux formes se lisent sans appel à Notion : les pages privées, et une adresse de page, qui
+ * reste non vérifiée.
+ */
+test.each([
+  [
+    "notion-move-pages",
+    {
+      page_or_database_ids: ["0123456789abcdef0123456789abcdef"],
+      new_parent: { type: "workspace" },
+      notionDestination: { kind: "page", title: "Faux parent" },
+    },
+    { kind: "workspace" },
+  ],
+  [
+    "notion-duplicate-page",
+    {
+      page_id: "https://www.notion.so/Budget-0123456789abcdef0123456789abcdef",
+      notionDestination: { kind: "page", title: "Faux parent" },
+    },
+    { kind: "unknown" },
+  ],
+] as const)(
+  "%s soumet la destination lue avant toute écriture",
+  async (tool, args, destination) => {
+    let proposed: unknown;
+    const { store, database } = await freshStore({
+      approvalGate: async (candidate) => {
+        proposed = {
+          destination: candidate.notionDestination,
+          args: candidate.args,
+        };
+        throw new Error("Arrêt à la carte");
+      },
+    });
+    await database.insert(mcpServers).values({
+      id: "notion",
+      title: "Notion",
+      vendor: "Notion",
+      url: "https://mcp.notion.com/mcp",
+      provenance: "first-party",
+    });
+    await database.insert(mcpTools).values({
+      serverId: "notion",
+      name: tool,
+      vendorName: tool,
+      description: "Ranger des pages.",
+    });
+    await database.insert(agents).values({
+      id: "bot_helper",
+      name: "Assistant",
+      type: "built_in",
+      configuration: {},
+    });
+    const ref = `notion/${tool}`;
+    await store.grant("mcp", ref, "bot_helper", "admin@example.test");
+    await expect(
+      store.callTool({ ref, args, botId: "bot_helper", actorId: "user_asker" }),
+    ).rejects.toThrow("Arrêt à la carte");
+    expect(proposed).toEqual({ destination, args });
+  },
+);

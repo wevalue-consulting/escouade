@@ -34,6 +34,7 @@ import { intlLocale, plural, t } from "@/lib/i18n";
 import {
   setPersonAccessMutationOptions,
   setPersonRoleMutationOptions,
+  setPersonServicesMutationOptions,
 } from "@/lib/people/mutations";
 import { type Person, peopleListQueryOptions } from "@/lib/people/queries";
 import { queryClient } from "@/query-client";
@@ -95,6 +96,10 @@ function PeoplePage() {
 
   const people = useInfiniteQuery(peopleListQueryOptions(query));
   const rows = people.data?.pages.flatMap((page) => page.people) ?? [];
+  const directory = people.data?.pages[0]?.directory;
+  const setServices = useMutation(
+    setPersonServicesMutationOptions(queryClient),
+  );
   const currentUser = useQuery(currentUserQueryOptions());
   const setRole = useMutation(setPersonRoleMutationOptions(queryClient));
   const setAccess = useMutation(setPersonAccessMutationOptions(queryClient));
@@ -103,7 +108,8 @@ function PeoplePage() {
 
   // The server refuses these too. Disabling them here is so the screen does not offer something it
   // knows will be refused, not so the rule is enforced in the browser.
-  const failure = setRole.error ?? setAccess.error ?? terminate.error;
+  const failure =
+    setServices.error ?? setRole.error ?? setAccess.error ?? terminate.error;
 
   return (
     <PageShell
@@ -165,6 +171,12 @@ function PeoplePage() {
           value={search}
         />
 
+        {!!directory?.empty.length && (
+          <p>
+            {t("Services sans membre connu", "Services without known members")}{" "}
+            · {directory.empty.join(", ")}
+          </p>
+        )}
         {people.isPending ? null : people.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {t(
@@ -218,6 +230,72 @@ function PeoplePage() {
                         {person.name ? `${person.email} · ` : ""}
                         {describe(person)}
                       </ItemDescription>
+                      {directory && (
+                        <>
+                          <p>
+                            {person.services?.length
+                              ? person.services.join(", ")
+                              : t(
+                                  "Sans service. Périmètre prévu : comptes personnels et sources communes.",
+                                  "No service. Intended scope: personal accounts and common sources.",
+                                )}
+                          </p>
+                          {directory.scim ? (
+                            <small>
+                              {t(
+                                "Géré par l'annuaire",
+                                "Managed by the directory",
+                              )}
+                            </small>
+                          ) : (
+                            !isSelf && (
+                              <form
+                                key={JSON.stringify(person.services)}
+                                aria-label={t(
+                                  `Services de ${person.email}`,
+                                  `Services for ${person.email}`,
+                                )}
+                                onSubmit={(event) => {
+                                  event.preventDefault();
+                                  const selected = new FormData(
+                                    event.currentTarget,
+                                  )
+                                    .getAll("service")
+                                    .map(String);
+                                  setServices.mutate({
+                                    userId: person.id,
+                                    services: selected,
+                                  });
+                                }}
+                              >
+                                <fieldset disabled={setServices.isPending}>
+                                  <legend>{t("Services", "Services")}</legend>
+                                  {directory.services.map((name) => (
+                                    <label key={name} className="me-3">
+                                      <input
+                                        type="checkbox"
+                                        name="service"
+                                        value={name}
+                                        defaultChecked={person.services?.includes(
+                                          name,
+                                        )}
+                                      />{" "}
+                                      {name}
+                                    </label>
+                                  ))}
+                                  <Button
+                                    type="submit"
+                                    size="sm"
+                                    variant="outline"
+                                  >
+                                    {t("Enregistrer", "Save")}
+                                  </Button>
+                                </fieldset>
+                              </form>
+                            )
+                          )}
+                        </>
+                      )}
                     </ItemContent>
                     <ItemActions>
                       {/*

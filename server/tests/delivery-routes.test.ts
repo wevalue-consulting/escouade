@@ -1216,6 +1216,96 @@ test.each(["slack", "teams"] as const)(
 );
 
 /*
+ * #650 : déplacer ou copier une page Notion change qui peut la lire. La carte de Slack ou de Teams
+ * dit la destination lue par le serveur, en tête, et jamais celle que le modèle aurait glissée dans
+ * les arguments.
+ */
+test.each([
+  [
+    "slack",
+    "notion/notion-move-pages",
+    {
+      page_or_database_ids: ["0123456789abcdef0123456789abcdef"],
+      new_parent: { page_id: "7b57622a-4a40-44d2-8d26-a537e6db1500" },
+    },
+    { kind: "page", title: "Direction" },
+    "Sous la page « Direction »",
+  ],
+  [
+    "teams",
+    "notion/notion-move-pages",
+    {
+      page_or_database_ids: ["0123456789abcdef0123456789abcdef"],
+      new_parent: { type: "workspace" },
+    },
+    { kind: "workspace" },
+    "Dans vos pages privées, hors de toute page",
+  ],
+  [
+    "slack",
+    "notion/notion-duplicate-page",
+    { page_id: "7b57622a-4a40-44d2-8d26-a537e6db1500" },
+    { kind: "copy", title: "Budget" },
+    "Choisie par Notion pour la copie de la page « Budget »",
+  ],
+  [
+    "teams",
+    "notion/notion-duplicate-page",
+    { page_id: "7b57622a-4a40-44d2-8d26-a537e6db1500" },
+    { kind: "unknown" },
+    "Destination non vérifiée",
+  ],
+] as const)(
+  "la carte de %s affiche la destination de %s avant la validation",
+  async (transport, toolRef, args, notionDestination, words) => {
+    const binding = { ...bound, transport };
+    const f = fixture({
+      bound: binding,
+      action: {
+        toolRef,
+        scope: "notion",
+        args: {
+          ...args,
+          notionDestination: { kind: "page", title: "Faux parent" },
+        },
+        notionDestination,
+      },
+      converse: {
+        kind: "waiting",
+        binding,
+        inboxId: "in1",
+        replyText: "",
+        extras: { approvals: [APPROVAL], questions: [] },
+      },
+    });
+    const conversation =
+      transport === "teams"
+        ? { id: "discussion", kind: "personal" }
+        : { id: "D0123456789", kind: "im" };
+    const response = await run(f, {
+      context: [
+        sender(
+          `${transport}:${binding.realm}:${binding.identity}`,
+          conversation,
+        ),
+      ],
+      messages: [{ id: "m1", role: "user", content: "Range la page." }],
+    });
+    expect(response.status).toBe(200);
+    const card = response.events.find(
+      (event) => event.type === "CUSTOM" && event.name === "on_interrupt",
+    )?.value.__copilotkit_interrupt_value__;
+    expect(card?.action).toBe("confirm_write");
+    expect(card.args.fields[0]).toEqual({ label: "Destination", value: words });
+    expect(
+      card.args.fields.filter(
+        ({ label }: { label: string }) => label === "Destination",
+      ),
+    ).toHaveLength(1);
+  },
+);
+
+/*
  * FOUND IN THE 1.0 RC1 MAC PASS: a click waiting in Slack read "Research Bot: computer_click" over
  * "ref" and "snapshotId" fields, and denying it said "will not run computer_click". Both are said in
  * the words the approval card in OpenBot uses, and the click's page handles are left out.

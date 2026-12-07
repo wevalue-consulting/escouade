@@ -1,6 +1,6 @@
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
-import { NOTION_CREATE, notionApprovalDetails } from "./notion-approval";
+import { notionApprovalDetails, placesNotionPage } from "./notion-approval";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
 import {
@@ -361,7 +361,8 @@ export function approvalDetails(
   toolRef?: string,
   destination?: unknown,
 ): { label: string; value: string }[] {
-  if (toolRef === NOTION_CREATE)
+  // #569, #650 : créer, déplacer ou copier une page Notion dit d'abord où elle sera rangée.
+  if (placesNotionPage(toolRef))
     return notionApprovalDetails(args, destination, language === "fr");
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];
   const ownLabels =
