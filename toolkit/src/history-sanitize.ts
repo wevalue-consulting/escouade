@@ -128,6 +128,42 @@ function callName(call: ToolCall): string {
   return typeof name === "string" ? name : "";
 }
 
+/**
+ * Escouade (#454) : si un appel resté sans réponse a pu avoir un effet. Écrit une fois pour les
+ * trois endroits du serveur qui en répondent : la relecture d'un fil (`sanitizeSeededHistory`), le
+ * tour arrêté qui répond à ses appels en cours (`AppelsEnCoursMiddleware`, #535) et la reprise
+ * d'une étape demandée à côté d'une validation (`notRunBeside` de `run-turn.ts`, #535).
+ */
+export function unansweredCallMayHaveActed(
+  name: string,
+  { serverRunsComputer = false }: { serverRunsComputer?: boolean } = {},
+): boolean {
+  return (
+    mayHaveWritten(name) ||
+    (serverRunsComputer && computerActionMayHaveRun(name))
+  );
+}
+
+/**
+ * Escouade (#454) : ce que le collègue IA lit d'un appel resté sans réponse qui a pu agir. Une
+ * action d'ordinateur est peut-être faite, ou encore en cours (l'ordinateur l'exécute peut-être
+ * encore) : il a pour consigne de ne pas la refaire dans ce tour, et de dire qu'il ne sait pas
+ * (`COMPUTER_MAYBE_IN_FLIGHT`). Une consigne, pas un contrôle. Escouade (#516) : de même, dans un
+ * tour sans navigateur, un relais ou un sous-agent, dont le travail peut continuer après l'arrêt du
+ * tour (`MAY_STILL_RUN`, `MAYBE_STILL_RUNNING`). Toute autre écriture : vérifier avant de refaire
+ * (`MAYBE_RUN`).
+ */
+export function maybeRunAnswerFor(
+  name: string,
+  { serverRunsComputer = false }: { serverRunsComputer?: boolean } = {},
+): string {
+  return serverRunsComputer && computerActionMayHaveRun(name)
+    ? COMPUTER_MAYBE_IN_FLIGHT
+    : serverRunsComputer && MAY_STILL_RUN.has(name)
+      ? MAYBE_STILL_RUNNING
+      : MAYBE_RUN;
+}
+
 export function sanitizeSeededHistory(
   history: Message[],
   answeredElsewhere: ReadonlySet<string> = new Set(),
@@ -135,22 +171,10 @@ export function sanitizeSeededHistory(
 ): Message[] {
   /** Escouade (#454) : si un appel resté sans réponse a pu avoir un effet, dans ce tour. */
   const mayHaveActed = (name: string) =>
-    mayHaveWritten(name) ||
-    (serverRunsComputer && computerActionMayHaveRun(name));
-  /*
-   * Escouade (#454) : ce que le collègue IA en lit. Une action d'ordinateur est peut-être faite, ou
-   * encore en cours (l'ordinateur l'exécute peut-être encore) : il a pour consigne de ne pas la
-   * refaire dans ce tour, et de dire qu'il ne sait pas (`COMPUTER_MAYBE_IN_FLIGHT`). Une consigne,
-   * pas un contrôle. Escouade (#516) : de même, dans un tour sans navigateur, un relais ou un
-   * sous-agent, dont le travail peut continuer après l'arrêt du tour (`MAY_STILL_RUN`,
-   * `MAYBE_STILL_RUNNING`). Toute autre écriture : vérifier avant de refaire (`MAYBE_RUN`).
-   */
+    unansweredCallMayHaveActed(name, { serverRunsComputer });
+  /** Escouade (#454, #516) : ce que le collègue IA en lit (`maybeRunAnswerFor`). */
   const maybeRunAnswer = (name: string) =>
-    serverRunsComputer && computerActionMayHaveRun(name)
-      ? COMPUTER_MAYBE_IN_FLIGHT
-      : serverRunsComputer && MAY_STILL_RUN.has(name)
-        ? MAYBE_STILL_RUNNING
-        : MAYBE_RUN;
+    maybeRunAnswerFor(name, { serverRunsComputer });
   /*
    * Where a call's answer may still land: before the next thing a person said.
    *

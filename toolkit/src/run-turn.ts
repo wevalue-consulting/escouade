@@ -59,6 +59,7 @@ import { NOT_RUN_WHILE_WAITING } from "@openbot/shared/approval-outcomes";
 import { chaineDesProps, propsAvecChaine } from "@openbot/shared/chaine";
 import { NOT_SHOWN } from "@openbot/shared/component-markers";
 import { frameFiring } from "@openbot/shared/routine-firing";
+import { AppelsEnCoursMiddleware } from "./appels-en-cours";
 import type { ApprovalContinuation } from "./continuation";
 import {
   type HeadlessTool,
@@ -928,10 +929,13 @@ export function createTurnRunner(options: {
      * turn's own stop and is not reported as one.
      */
     let stoppingHere = false;
+    /** Escouade (#535) : un arrêt que le tour n'a pas fait lui-même, le Stop d'une personne. */
+    let stoppedBySomebody = false;
     observeDetachedRun(
       agent,
       () => stoppingHere,
       () => {
+        stoppedBySomebody = true;
         void options
           .onKnownStop?.(ownerUserId, runId, "cancelled")
           .catch(() => {
@@ -960,6 +964,19 @@ export function createTurnRunner(options: {
         initiator,
       })) ?? []),
     ];
+    /*
+     * Escouade (#535) : arrêté, le tour répond lui-même à ses appels en cours, dans son propre flux
+     * (`AppelsEnCoursMiddleware`). Posé avant les outils du tour, donc à l'extérieur : il voit le
+     * terminal qu'ils émettent, et sait lesquels ils exécutent. Le drapeau est mis en tête de
+     * `stopTurn`, avant `abortRun`, et par l'observateur du runner pour le Stop d'une personne,
+     * avant que le runner n'interrompe l'agent : il est vrai quand le flux de l'agent se ferme.
+     */
+    agent.use(
+      new AppelsEnCoursMiddleware({
+        arretDemande: () => stoppingHere || stoppedBySomebody,
+        horsAgent: new Set(headlessTools.map((tool) => tool.definition.name)),
+      }),
+    );
     if (headlessTools.length > 0)
       agent.use(new HeadlessToolsMiddleware(headlessTools, initiator));
     if (signal?.aborted) throw new Error("The headless turn was cancelled.");
