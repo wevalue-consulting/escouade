@@ -118,6 +118,26 @@ describe("chaque banc de mutants passe par le banc commun (#354, #364)", () => {
     });
   }
 
+  /**
+   * Escouade (#517, point 5) : `mutants-lasuite.ts` ignorait les numéros donnés en arguments et
+   * lançait tous ses mutants. Il lit les numéros par `numerosDemandes`, ne garde que ceux-là, et
+   * c'est cette sélection qu'il mesure.
+   */
+  test("mutants-lasuite.ts ne mesure que les numéros demandés (#517)", () => {
+    const texte = source("mutants-lasuite.ts");
+    expect({
+      litLesNumeros: texte.includes("numerosDemandes(process.argv.slice(2))"),
+      garde: /demandes\.includes\(mutant\.n\)/.test(texte),
+      mesureLaSelection: /const measured = choisis\.filter\(/.test(texte),
+      mesureTout: /const measured = MUTANTS\b/.test(texte),
+    }).toEqual({
+      litLesNumeros: true,
+      garde: true,
+      mesureLaSelection: true,
+      mesureTout: false,
+    });
+  });
+
   test("les dix bancs sans borne de la PR 349 et les huit bancs à spawnSync passent par le banc commun", () => {
     for (const nom of [...PASSES_PAR_354, ...PASSES_PAR_364])
       expect({ nom, commun: parLeBancCommun(source(nom)) }).toEqual({
