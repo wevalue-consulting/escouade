@@ -783,10 +783,15 @@ est fermée, celle de ProConnect reste ouverte. Toute déconnexion fait aussi ou
 cache et le stockage local d'Escouade (`Clear-Site-Data`), sauf en mode organisation
 (`OPENBOT_ORGANIZATION_AUTH_URL`), qui a sa propre déconnexion.
 
-Une limite, à lever par #324 : une personne dont le compte est lié à la fois à ProConnect et à un
-autre fournisseur (Microsoft Entra, Google, Okta, ou un fournisseur SSO enregistré : la même adresse,
-connue des deux) part chez ProConnect à la déconnexion, quel que soit le fournisseur qui a ouvert sa
-session. Better Auth ne retient pas par quel fournisseur une session a été ouverte.
+Seule une session ouverte par ProConnect part chez ProConnect à la déconnexion (#324). Chaque session
+retient le fournisseur qui l'a ouverte (colonne `sessions.sign_in_provider`). Une personne dont le
+compte est lié à la fois à ProConnect et à un autre fournisseur (Microsoft Entra, Google, Okta, ou un
+fournisseur SSO enregistré : la même adresse, connue des deux), connectée par cet autre fournisseur,
+ne ferme donc que sa session d'Escouade. Une session ouverte avant la migration
+`0095_fournisseur_session` n'a pas de fournisseur : sa déconnexion part chez ProConnect si la
+personne y a un compte, comme avant. Un détour inutile par ProConnect vaut mieux qu'une session
+ProConnect laissée ouverte sur un poste partagé. Ces sessions-là disparaissent à leur déconnexion, ou
+après une semaine sans usage.
 
 **Registre.** Chaque connexion par ProConnect est inscrite (`session.signed_in`) avec le SIRET de la
 structure de l'agent (`siret`) et son fournisseur d'identité (`idp_id`), tels que ProConnect les

@@ -1532,12 +1532,27 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   venue par un fournisseur SSO enregistré n'est pas envoyée chez lui non plus, même s'il publie une
   adresse de déconnexion : Better Auth ne la cherche que parmi les fournisseurs configurés, où les
   fournisseurs SSO ne sont pas. Un test le vérifie, avec et sans SCIM (#345).
+- **Seule une session ouverte par ProConnect part chez ProConnect** (#324). Better Auth 1.7.1 ne
+  retient pas le fournisseur d'une session : sa déconnexion suit la première adresse trouvée parmi les
+  comptes de la personne. Escouade l'écrit donc sur la session, à sa création (colonne
+  `sessions.sign_in_provider`, migration `0095_fournisseur_session`).
+  - Valeurs : `proconnect`, `okta`, `google`, `microsoft`, ou `sso-oidc:<id>` / `sso-saml:<id>` pour
+    un fournisseur SSO enregistré. Un fournisseur SSO enregistré sous le nom `proconnect` ne passe
+    donc pas pour ProConnect. Le champ ne vient jamais d'une requête : `/update-session` le refuse.
+  - L'adresse de déconnexion n'est suivie que si la session a été ouverte par ProConnect, et
+    seulement si elle est chez ProConnect (même origine que sa découverte). Sinon la réponse est
+    celle d'une déconnexion sans fournisseur : `{ success: true }`, sans `Location`. Une personne liée
+    à ProConnect et à Okta, connectée par Okta, ne part pas chez ProConnect : un test le vérifie.
+  - **Colonne vide** : une session ouverte avant cette migration, par une réplique d'avant elle
+    pendant un déploiement progressif, ou par l'échange de code de l'application de bureau
+    (`/electron/token`). Sa déconnexion fait comme avant : chez ProConnect si la personne y a un
+    compte. C'est le choix le plus sûr quand on ne sait pas. Partir à tort coûte un détour par
+    ProConnect, et la fermeture d'une session ProConnect peut-être déjà fermée. Ne pas partir à tort
+    laisse, sur un poste partagé, une session ProConnect ouverte : la personne suivante entrerait
+    sans mot de passe, ici ou dans un autre service branché sur ProConnect. `Clear-Site-Data`
+    n'atteint pas les cookies de ProConnect. Ces sessions disparaissent à leur déconnexion, ou après
+    une semaine sans usage.
 - **Limites de la déconnexion ProConnect.**
-  - Une personne dont le compte est aussi lié à ProConnect (la même adresse) part chez ProConnect
-    à la déconnexion, que sa session ait été ouverte par ProConnect, Microsoft Entra, Google, Okta ou
-    un fournisseur SSO enregistré : Better Auth 1.7.1 ne retient pas le fournisseur d'une session.
-    L'adresse et l'id_token sont alors ceux de ProConnect, jamais pris dans la requête. À lever par
-    #324 (le fournisseur enregistré sur la session, par une migration).
   - Better Auth garde un seul id_token par compte : celui de la dernière connexion. Une personne
     connectée par ProConnect dans deux navigateurs qui se déconnecte du premier envoie l'id_token du
     second (même `sub`, même client). **Non mesuré** : il faut un compte de test ProConnect en
