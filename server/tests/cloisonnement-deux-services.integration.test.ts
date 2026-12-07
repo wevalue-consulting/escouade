@@ -48,6 +48,23 @@ test("une instance à plusieurs personnes demande un choix explicite", () => {
   expect(() => declareServices("instance,Finances", false)).toThrow();
 });
 
+test("la saisie manuelle reste ouverte quand l'autorité d'organisation remplace le serveur SCIM local", () => {
+  const local = testEnvironment({
+    OPENBOT_SERVICES: "Finances",
+    SCIM_BEARER_TOKEN: crypto.randomUUID(),
+  });
+  expect(loadServerConfig(local).scimEnabled).toBe(true);
+  expect(
+    loadServerConfig({
+      ...local,
+      OPENBOT_ORGANIZATION_AUTH_URL: "https://autorite.example.test",
+    }).scimEnabled,
+  ).toBe(false);
+  expect(
+    loadServerConfig({ ...local, SCIM_BEARER_TOKEN: " " }).scimEnabled,
+  ).toBe(false);
+});
+
 test("le serveur à plusieurs personnes démarre seulement après la déclaration", async () => {
   const dedicated = await createBootDatabase();
   const env = testEnvironment();

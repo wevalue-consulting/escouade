@@ -591,11 +591,7 @@ const peopleStore = createPeopleStore(
       // Removing somebody ends their sessions, so it ends their browsers' Recorders too.
       recorders: () => signOutRecorders(userId, "person_removed"),
     }),
-  createServiceDirectory(
-    database,
-    config.services,
-    Boolean(process.env.SCIM_BEARER_TOKEN?.trim()),
-  ),
+  createServiceDirectory(database, config.services, config.scimEnabled),
 );
 const identityProviderStore = createIdentityProviderStore(database);
 /*

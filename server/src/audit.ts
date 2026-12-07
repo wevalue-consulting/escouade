@@ -1245,6 +1245,27 @@ export function addAuditTap(tap: AuditTap): () => void {
   return () => auditTaps.delete(tap);
 }
 
+/** Notifie les sorties du registre avec l'identité de la ligne effectivement inscrite. */
+export function notifyAuditTaps(row: AuditTapEvent) {
+  for (const tap of auditTaps) {
+    try {
+      const run = currentApprovalContext();
+      tap({
+        ...row,
+        ...(run ? { runId: run.runId, threadId: run.threadId } : {}),
+      });
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          type: "audit-tap-failed",
+          eventType: row.eventType,
+          error: String(error),
+        }),
+      );
+    }
+  }
+}
+
 export function createAuditStore(database: Database): AuditStore {
   return {
     insert: async ({ initiator, ...event }) => {
@@ -1260,24 +1281,7 @@ export function createAuditStore(database: Database): AuditStore {
         .insert(auditEvents)
         .values(row)
         .returning({ id: auditEvents.id, createdAt: auditEvents.createdAt });
-      for (const tap of auditTaps) {
-        try {
-          const run = currentApprovalContext();
-          tap({
-            ...row,
-            ...persisted,
-            ...(run ? { runId: run.runId, threadId: run.threadId } : {}),
-          });
-        } catch (error) {
-          console.error(
-            JSON.stringify({
-              type: "audit-tap-failed",
-              eventType: row.eventType,
-              error: String(error),
-            }),
-          );
-        }
-      }
+      notifyAuditTaps({ ...row, ...persisted });
     },
   };
 }

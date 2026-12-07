@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { AbstractAgent } from "@ag-ui/client";
+import {
+  getCurrentAdapter,
+  runWithTransaction,
+} from "@better-auth/core/context";
 import { createTurnRunner } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, like } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -27,9 +31,15 @@ import { serverTurnAdmission } from "../src/agents/turn-admission";
 import { createApprovalResumeTick } from "../src/approvals/resume-sweep";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
-import { addAuditTap, createAuditStore, recordAuditEvent } from "../src/audit";
+import {
+  type AuditTapEvent,
+  addAuditTap,
+  createAuditStore,
+  recordAuditEvent,
+} from "../src/audit";
 import { createAuth } from "../src/auth";
 import type { AppVariables } from "../src/auth/guards";
+import { scimOptions } from "../src/auth/scim";
 import { publicInternetRanges } from "../src/browser/egress";
 import {
   createModelChoiceRoutes,
@@ -2375,8 +2385,14 @@ describe("SCIM 2.0 through Better Auth", () => {
   const token = `scim-${suite}-${randomUUID()}`;
   let auth: ReturnType<typeof createAuth>;
   const scimEmail = `ent-scim-${suite}@acme.test`;
+  const serviceEvents: AuditTapEvent[] = [];
+  let stopWatching: () => void;
 
   beforeAll(() => {
+    stopWatching = addAuditTap((event) => {
+      if (event.eventType === "person.services_changed")
+        serviceEvents.push(event);
+    });
     process.env.SCIM_BEARER_TOKEN = token;
     auth = createAuth(
       {
@@ -2397,6 +2413,7 @@ describe("SCIM 2.0 through Better Auth", () => {
     );
   });
   afterAll(() => {
+    stopWatching();
     delete process.env.SCIM_BEARER_TOKEN;
   });
 
@@ -2454,15 +2471,55 @@ describe("SCIM 2.0 through Better Auth", () => {
             eq(auditEvents.targetId, person.id),
           ),
         );
-    expect((await changes()).map((entry) => entry.payload)).toEqual([
-      { via: "SCIM", avant: [], apres: [`engineering-${suite}`] },
+    const [persisted] = await changes();
+    const forPerson = () =>
+      serviceEvents.filter((event) => event.targetId === person.id);
+    expect(persisted.payload).toEqual({
+      via: "SCIM",
+      avant: [],
+      apres: [`engineering-${suite}`],
+    });
+    expect(forPerson()).toEqual([
+      expect.objectContaining({
+        id: persisted.id,
+        createdAt: persisted.createdAt,
+        payload: persisted.payload,
+        initiatorKind: "deployment",
+      }),
     ]);
+
+    // Si l'annuaire annule après avoir écrit les groupes, le registre et sa diffusion suivent.
+    const adapter = (await auth.$context).adapter;
+    const projection = scimOptions({
+      database,
+      initialAdminEmails: [],
+      services: [`engineering-${suite}`],
+    })?.projection;
+    if (!projection) throw new Error("Projection SCIM absente");
+    await expect(
+      runWithTransaction(adapter, async () => {
+        await projection.reconcileUser(
+          {
+            provisioningDomainId: suite,
+            userId: person.id,
+            active: true,
+            sources: [],
+            grants: [],
+          },
+          { database: await getCurrentAdapter(adapter) },
+        );
+        throw new Error("Annulation de la transaction de test");
+      }),
+    ).rejects.toThrow("Annulation de la transaction de test");
+    expect(await changes()).toHaveLength(1);
+    expect(forPerson()).toHaveLength(1);
     const ordinary = await scim("POST", "/Groups", {
       schemas: ["urn:ietf:params:scim:schemas:core:2.0:Group"],
       displayName: `lecteurs-${suite}`,
       members: [{ value: createdBody.id }],
     });
     expect(ordinary.status, await ordinary.clone().text()).toBe(201);
+    expect(forPerson()).toHaveLength(1);
     expect(await changes()).toHaveLength(1);
 
     const deactivated = await scim("PATCH", `/Users/${createdBody.id}`, {

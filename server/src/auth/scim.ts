@@ -16,10 +16,11 @@
  * `SCIM_BEARER_TOKEN_NEXT` is accepted alongside the current token for rotation. Off entirely when
  * `SCIM_BEARER_TOKEN` is unset.
  */
+import { queueAfterTransactionHook } from "@better-auth/core/context";
 import type { SCIMOptions } from "@better-auth/scim";
 import { eq } from "drizzle-orm";
 import { enterpriseControls } from "../admin/controls";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import { type AuditStore, notifyAuditTaps, recordAuditEvent } from "../audit";
 import type { Database } from "../db/client";
 import { revokedAccess, userRoles, users } from "../db/schema";
 import { declaredMembership } from "../identity/service-declaration";
@@ -32,6 +33,8 @@ export const scimAuditSchema = {
     auditEvent: {
       fields: {
         eventType: { type: "string" },
+        createdAt: { type: "date" },
+        initiatorKind: { type: "string" },
         targetType: { type: "string" },
         targetId: { type: "string" },
         payload: { type: "json" },
@@ -205,16 +208,22 @@ export function scimOptions(
             avant.length !== apres.length ||
             avant.some((name, i) => name !== apres[i])
           ) {
+            const event = {
+              id: crypto.randomUUID(),
+              createdAt: new Date(),
+              initiatorKind: "deployment",
+              eventType: "person.services_changed",
+              targetType: "person",
+              targetId: projected.userId,
+              payload: { via: "SCIM", avant, apres },
+            };
             await database.create({
               model: "auditEvent",
               forceAllowId: true,
-              data: {
-                id: crypto.randomUUID(),
-                eventType: "person.services_changed",
-                targetType: "person",
-                targetId: projected.userId,
-                payload: { via: "SCIM", avant, apres },
-              },
+              data: event,
+            });
+            await queueAfterTransactionHook(async () => {
+              notifyAuditTaps({ ...event, initiatorId: null });
             });
           }
         }

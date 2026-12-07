@@ -1990,6 +1990,11 @@ export function loadServerConfig(environment: Environment = process.env) {
   const config = loadConfig(environment);
   return {
     ...config,
+    scimEnabled: Boolean(
+      !config.organizationAuthUrl &&
+        config.auth &&
+        environment.SCIM_BEARER_TOKEN?.trim(),
+    ),
     services: declareServices(environment.OPENBOT_SERVICES, config.singleUser),
   };
 }
