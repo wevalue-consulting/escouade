@@ -552,12 +552,12 @@ test("what counts as having acted after a given request, in the stored thread", 
   expect(actedAfterRequest(alone, "u3")).toBe(true);
   expect(actedSinceLastRequest(alone)).toBe(true);
   // Only words after the request: a half-written answer, which Retry replaces.
-  expect(
-    actedAfterRequest(
-      [...thread, { id: "a2", role: "assistant", content: "Here is the no" }],
-      "u2",
-    ),
-  ).toBe(false);
+  const words: Message = {
+    id: "a2",
+    role: "assistant",
+    content: "Here is the no",
+  };
+  expect(actedAfterRequest([...thread, words], "u2")).toBe(false);
   // A request the stored thread does not hold yet has nothing after it there.
   expect(actedAfterRequest(thread, "u9")).toBe(false);
 });
