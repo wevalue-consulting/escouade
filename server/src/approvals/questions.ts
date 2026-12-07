@@ -35,6 +35,17 @@ const questionSchema = z.object({
 });
 export const personQuestionSchema = questionSchema;
 export type PersonQuestion = z.infer<typeof questionSchema>;
+/**
+ * Escouade (#410) : combien de fois la boucle des réponses (`person-response-sweep.ts`) reprend une
+ * réponse. Une fois : le tour repris peut avoir agi avant d'échouer, et le refaire referait ce qu'il
+ * a fait. Une conversation occupée ne compte pas d'essai : rien n'a tourné.
+ *
+ * LE MÊME NOMBRE PARTOUT. `tasks/state.ts` dit une tâche au travail tant que sa réponse est sous ce
+ * nombre, et la purge (`purge.ts`) retire une réponse arrêtée à ce nombre. L'état des tâches
+ * comptait jusqu'au plafond par défaut de la file (5) : une réponse arrêtée à son unique essai
+ * gardait sa tâche « au travail » pour toujours, et la purge ne la retirait jamais.
+ */
+export const PERSON_RESPONSE_ATTEMPTS = 1;
 export const questionConversationBot = (question: PersonQuestion) =>
   question.sourceBotId ?? question.botId;
 /**

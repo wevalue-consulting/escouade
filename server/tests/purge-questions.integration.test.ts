@@ -26,10 +26,13 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
 /**
  * Escouade (#397) : les questions posées à une personne, ses réponses et les cartes de décision
  * restaient en file pour toujours. Les questions et les réponses finies depuis plus de sept jours
- * partent ; ce qui se lit encore reste : la question qui attend, la réponse arrêtée (que l'état des
- * tâches lit), la question dont une réponse est restée sous sa clé (en file, dans le fil d'une
- * conversation directe, ou dans un groupe son message et son tour), et toute carte de décision (dont
- * la chaîne se lit encore). Les dates sont posées par la base, qui est l'horloge de la purge.
+ * partent ; ce qui se lit encore reste : la question qui attend, la question dont une réponse est
+ * restée sous sa clé (en file, dans le fil d'une conversation directe, ou dans un groupe son message
+ * et son tour), et toute carte de décision (dont la chaîne se lit encore). Les dates sont posées par
+ * la base, qui est l'horloge de la purge.
+ *
+ * Escouade (#410) : une réponse arrêtée à son unique essai n'est plus lue par l'état des tâches. Elle
+ * part sept jours après son dernier essai, comme une réponse finie.
  */
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const queue = createWorkQueue(database);
@@ -125,13 +128,21 @@ describe("les questions et les réponses finies quittent la file", () => {
     // Une question répondue, et sa réponse reprise : les deux partent au même passage.
     await poser("person.question", "repondue", finie);
     await poser("person.response", "repondue", { ...finie, attempts: 1 });
-    // Sa réponse s'est arrêtée à son unique essai : l'état des tâches la lit encore (« au travail »).
-    // Elle reste, et la question aussi, pour que sa clé ne se rouvre pas.
+    // Escouade (#410) : sa réponse s'est arrêtée à son unique essai, il y a plus de sept jours. Plus
+    // rien ne la lit (l'état des tâches compte le même nombre d'essais que la boucle) : elle part
+    // comme une réponse finie, et sa question avec elle.
     await poser("person.question", "arretee", finie);
     await poser("person.response", "arretee", {
       attempts: 1,
       finishedAt: null,
       updatedAt: ancien,
+    });
+    // Arrêtée il y a moins de sept jours : elle reste, et la question aussi.
+    await poser("person.question", "arreteeRecente", finie);
+    await poser("person.response", "arreteeRecente", {
+      attempts: 1,
+      finishedAt: null,
+      updatedAt: recent,
     });
     // Sa réponse attend encore la boucle : elle reste, et la question aussi.
     await poser("person.question", "attente", finie);
@@ -205,13 +216,13 @@ describe("les questions et les réponses finies quittent la file", () => {
     ]);
 
     const retirees = await purgeAnsweredQuestions(queue);
-    expect(retirees.questions).toBeGreaterThanOrEqual(2);
-    expect(retirees.responses).toBeGreaterThanOrEqual(1);
+    expect(retirees.questions).toBeGreaterThanOrEqual(3);
+    expect(retirees.responses).toBeGreaterThanOrEqual(2);
 
     expect(await restent()).toEqual(
       [
-        "person.question:arretee",
-        "person.response:arretee",
+        "person.question:arreteeRecente",
+        "person.response:arreteeRecente",
         "person.question:attente",
         "person.response:attente",
         "person.question:reponseRecente",
@@ -225,9 +236,9 @@ describe("les questions et les réponses finies quittent la file", () => {
     );
   });
 
-  test("une question dont la réponse est restée ne se rouvre pas : sa réponse ne se perdrait pas", async () => {
+  /** Une question posée, répondue, et dont la reprise de la réponse a échoué à son unique essai. */
+  async function reponseArretee(nom: string, depuis: SQL) {
     const questions = createApprovalQuestions(database, async () => undefined);
-    const nom = "reposee";
     expect(
       await queue.offer({
         kind: "person.question",
@@ -239,19 +250,26 @@ describe("les questions et les réponses finies quittent la file", () => {
       id: cle(nom),
       queued: true,
     });
-    // La reprise de la réponse a échoué à son unique essai, il y a plus de sept jours.
     await database
       .update(workItems)
-      .set({ finishedAt: ancien, updatedAt: ancien })
+      .set({ finishedAt: depuis, updatedAt: depuis })
       .where(
         and(eq(workItems.kind, "person.question"), eq(workItems.key, cle(nom))),
       );
     await database
       .update(workItems)
-      .set({ attempts: 1, lastError: "Échec du tour.", updatedAt: ancien })
+      .set({ attempts: 1, lastError: "Échec du tour.", updatedAt: depuis })
       .where(
         and(eq(workItems.kind, "person.response"), eq(workItems.key, cle(nom))),
       );
+    return questions;
+  }
+
+  test("une question dont la réponse est restée ne se rouvre pas : sa réponse ne se perdrait pas", async () => {
+    // Escouade (#410) : la reprise a échoué il y a moins de sept jours, la réponse arrêtée est encore
+    // en file.
+    const nom = "reposee";
+    const questions = await reponseArretee(nom, recent);
 
     await purgeAnsweredQuestions(queue);
 
@@ -268,6 +286,35 @@ describe("les questions et les réponses finies quittent la file", () => {
     await expect(
       questions.respond(qui, cle(nom), "Mercredi."),
     ).rejects.toBeInstanceOf(ApprovalRefusedError);
+  });
+
+  test("#410 : une réponse arrêtée depuis plus de sept jours part avec sa question, et la question reposée reçoit sa nouvelle réponse", async () => {
+    const nom = "reposeeAncienne";
+    const questions = await reponseArretee(nom, ancien);
+
+    await purgeAnsweredQuestions(queue);
+
+    // Rien n'est resté sous la clé : la question reposée se rouvre, et sa réponse s'écrit, donc sera
+    // reprise. Aucune ancienne réponse ne prend sa place.
+    expect(
+      await queue.offer({
+        kind: "person.question",
+        key: cle(nom),
+        payload: question(nom),
+      }),
+    ).toBe("queued");
+    expect(await questions.respond(qui, cle(nom), "Mercredi.")).toEqual({
+      id: cle(nom),
+      queued: true,
+    });
+    const [reponse] = await database
+      .select()
+      .from(workItems)
+      .where(
+        and(eq(workItems.kind, "person.response"), eq(workItems.key, cle(nom))),
+      );
+    expect(reponse).toMatchObject({ attempts: 0, finishedAt: null });
+    expect(reponse?.payload).toMatchObject({ response: "Mercredi." });
   });
 });
 
