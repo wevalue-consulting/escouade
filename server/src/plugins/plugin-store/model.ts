@@ -34,7 +34,7 @@ import type {
   RecordedScheme,
 } from "../broker";
 import { type CatalogueEntry, resolveServerUrl } from "../catalogue";
-import { messageDuReseau } from "../markdown-link";
+import { commeLu, messageDuReseau } from "../markdown-link";
 import { type ListedTool, McpServerError } from "../mcp";
 import type { AccountMode } from "../shared-accounts";
 import type { SharedUseGate } from "../shared-use-store";
@@ -1110,11 +1110,13 @@ const ECHEC_RAPPORTE_PAR_UN_TIERS: Record<TransportKind, boolean> = {
  * borné à 400 caractères et bien formé ({@link sentenceForTheTrail}), adresse comprise. Le texte
  * d'un connecteur d'Escouade le reste.
  *
- * Un échec sans texte s'écrit `the tool reported an error`, comme avant #472 (le repli était dans
- * `calls.ts`), et comme une levée sans message s'écrit `the tool raised an error with no message`
- * ({@link failureForTheTrail}) : Admin → Audit n'a pas de ligne vide à montrer. Pour un tiers, cela
- * comprend un texte que la règle vide, fait seulement de blancs, de fins de ligne ou d'invisibles
- * qu'elle retire (un serveur MCP qui ne répond que U+200B).
+ * Un échec dont la ligne ne montrerait rien s'écrit `the tool reported an error`, comme une levée
+ * sans message s'écrit `the tool raised an error with no message` ({@link failureForTheTrail}) :
+ * Admin → Audit n'a pas de ligne blanche à montrer. Avant #472, le repli (dans `calls.ts`) ne
+ * valait que pour un texte vide. Il vaut désormais pour tout ce que la ligne garderait sans rien
+ * à lire, quel que soit le transport : des blancs, des fins de ligne, des invisibles, ceux que
+ * `cleanText` garde compris (U+00AD, ZWNJ, ZWJ). Le test porte sur la phrase gardée, lue comme
+ * `commeLu` lit un texte, sans aucun ignorable (revue de la PR 492).
  *
  * Les lignes écrites avant #472 gardent leur texte : le registre est en ajout seul.
  */
@@ -1122,11 +1124,10 @@ export function reportedFailureForTheTrail(
   text: string,
   transport: TransportKind,
 ): string {
-  return (
-    (ECHEC_RAPPORTE_PAR_UN_TIERS[transport]
-      ? thirdPartySentenceForTheTrail(text)
-      : sentenceForTheTrail(text)) || "the tool reported an error"
-  );
+  const garde = ECHEC_RAPPORTE_PAR_UN_TIERS[transport]
+    ? thirdPartySentenceForTheTrail(text)
+    : sentenceForTheTrail(text);
+  return commeLu(garde).trim() === "" ? "the tool reported an error" : garde;
 }
 
 /**

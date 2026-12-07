@@ -237,22 +237,34 @@ describe("le registre d'un échec qu'un outil rapporte : la règle pour le texte
 
   /*
    * Revue de la PR 492 : le repli de `calls.ts` (`|| "the tool reported an error"`) s'était perdu
-   * en route, et Admin → Audit montrait une ligne vide.
+   * en route, et Admin → Audit montrait une ligne vide. Puis (seconde revue) : une ligne non vide
+   * qui ne montre rien, faite d'invisibles que la règle garde (U+00AD, ZWNJ, ZWJ) ou, pour un
+   * connecteur d'Escouade, de blancs.
    */
-  test("un échec rapporté sans texte s'écrit « the tool reported an error », jamais une ligne vide", () => {
+  test("un échec rapporté dont la ligne ne montrerait rien s'écrit « the tool reported an error », quel que soit le transport", () => {
+    const RIEN_A_LIRE = [
+      "",
+      "  ",
+      " \r\n\t ",
+      "\u200B",
+      "\u2028\u200B\uFEFF",
+      "\u2060",
+      // Ceux que `cleanText` garde, et la règle aussi.
+      "\u00AD",
+      "\u200C",
+      "\u200D",
+      "\u00AD \u200D\u200C ",
+    ];
     for (const transport of TRANSPORTS)
-      expect(reportedFailureForTheTrail("", transport)).toBe(
-        "the tool reported an error",
-      );
-    // Le texte d'un tiers que la règle vide : un invisible qu'elle retire, des blancs, des fins de
-    // ligne.
-    for (const transport of DES_TIERS)
-      for (const vide of ["\u200B", " \r\n\t ", "\u2028\u200B\uFEFF"])
-        expect(reportedFailureForTheTrail(vide, transport)).toBe(
+      for (const rien of RIEN_A_LIRE)
+        expect(reportedFailureForTheTrail(rien, transport)).toBe(
           "the tool reported an error",
         );
-    // Un texte d'Escouade fait de blancs reste tel quel, comme avant #472.
-    expect(reportedFailureForTheTrail("  ", "grist")).toBe("  ");
+    // Un texte qui a quelque chose à lire reste, ses invisibles compris.
+    for (const transport of TRANSPORTS)
+      expect(reportedFailureForTheTrail("Échec réel\u00AD", transport)).toBe(
+        "Échec réel\u00AD",
+      );
   });
 
   test("la phrase d'une vérification Composio : la même règle ; la phrase fixe d'Escouade reste entière", () => {
