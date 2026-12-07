@@ -598,10 +598,13 @@ Le plafond compte les jetons d'entrée et de sortie d'une personne, tous collèg
 24 heures glissantes. Une fois atteint, le tour suivant est refusé avant de partir, et la personne lit
 une phrase qui nomme le plafond et ce qu'elle a consommé. Un tour déjà lancé va au bout, même s'il
 franchit le plafond : rien n'est contrôlé pendant le tour. De même, ne sont pas coupés : la reprise
-d'un tour après une validation, le travail d'un sous-agent pour un tour en cours, la réponse d'un
-collègue IA interrogé par un relais quand elle revient dans la conversation, et l'avis qu'il n'a pas
-répondu. En revanche, le relais lui-même, qui lance le tour d'un autre collègue IA, est contrôlé :
-refusé, la personne en est prévenue dans sa conversation. Dans Slack ou Teams, la personne lit la
+d'un tour après une validation, le travail d'un sous-agent ou d'un collègue consulté pour un tour en
+cours, la réponse d'un collègue IA interrogé par un relais quand elle revient dans la conversation,
+et l'avis qu'il n'a pas répondu. En revanche, le relais lui-même, qui lance le tour d'un autre
+collègue IA, est contrôlé : refusé, la personne en est prévenue dans sa conversation. Dans un
+groupe, le tour d'un collègue IA qu'un autre interpelle (`@Nom`) est contrôlé de la même façon
+([#562](https://github.com/wevalue-consulting/escouade/issues/562)) : refusé, sa ligne du groupe
+montre la même phrase qu'un tour lancé par la personne. Dans Slack ou Teams, la personne lit la
 même phrase ; par SMS ou dans l'appli mobile, rien ne lui est encore renvoyé. Sans la variable, ou à
 `0`, il n'y a aucun plafond.
 

@@ -1010,6 +1010,12 @@ export function createGroupConversations(deps: {
           flush();
         },
         ownerUserId: turn.ownerUserId,
+        /*
+         * Escouade (#562, spec 16) : sans `continuing`. Un tour adressé par un collègue IA (`@Nom`)
+         * lance le tour d'un autre collègue, comme un relais vers l'avant : le budget de jetons le
+         * contrôle, et son refus finit la ligne comme celui d'un tour de profondeur 0. `subagent`
+         * reste le déclencheur de la télémétrie.
+         */
         telemetry: {
           trigger: turn.fromAgentId ? "subagent" : "human",
           surface: "web",

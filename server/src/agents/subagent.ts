@@ -422,6 +422,8 @@ export function createSubagents(options: {
           try {
             const { replyText } = await runTurn({
               ownerUserId: parent.actorId,
+              // Il poursuit le tour du collègue qui l'a lancé, déjà admis (#69, #562).
+              continuing: true,
               telemetry: {
                 trigger: "subagent",
                 surface: parent.surface,

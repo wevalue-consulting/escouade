@@ -117,6 +117,14 @@ export type TurnRunner = (input: {
    * ouvre une à son admission.
    */
   chain?: string;
+  /**
+   * Escouade (#562, spec 16) : ce tour poursuit un tour déjà admis, et le budget de jetons ne le
+   * coupe pas. Seule une consultation ou un sous-agent le dit, depuis le tour qui l'a lancé. Le
+   * déclencheur de la télémétrie ne le décide plus : un tour de groupe adressé par un collègue IA
+   * porte `subagent` pour la télémétrie, et il est un tour nouveau, contrôlé comme un relais vers
+   * l'avant.
+   */
+  continuing?: true;
   /** Trusted host context, never a browser-provided analytics claim. */
   telemetry?: {
     trigger: "human" | "routine" | "followup" | "subagent" | "unknown";
@@ -878,9 +886,13 @@ export function createTurnRunner(options: {
     if (!runId.trim())
       throw new Error("The headless turn needs a non-empty run id.");
     // A paused Bot or a refused capability throws here; a pause mid-turn aborts the returned signal.
-    // A continuation or a subagent's turn carries on a turn already admitted (#69).
+    /*
+     * A continuation, or a subagent's or a consultation's turn, carries on a turn already admitted
+     * (#69). Escouade (#562) : said by the host (`continuing`), no longer read from the telemetry
+     * trigger, which a Bot-addressed group turn also carries.
+     */
     const continuing =
-      continuation !== undefined || hostTurn.telemetry?.trigger === "subagent";
+      continuation !== undefined || hostTurn.continuing === true;
     // La chaîne portée : celle dont le tour hérite, ou celle de la validation qu'il reprend (#83).
     const carriedChain =
       hostTurn.chain ?? chaineDesProps(continuation?.snapshot.forwardedProps);

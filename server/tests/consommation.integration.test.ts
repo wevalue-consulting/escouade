@@ -378,7 +378,9 @@ describe("le budget par personne refuse le tour suivant, aux deux portes", () =>
   test("sans navigateur : un sous-agent ou une reprise poursuit le tour et n'est pas coupé", async () => {
     regles({ plafondJournalier: 1000, usageInconnu: "autoriser" });
     await consommer(agente.id, 1000, 0);
+    // Escouade (#562) : dit par l'hôte (`continuing`), comme `agents/subagent.ts` le passe.
     const sousAgent = tourSansNavigateur(integre, agente.id, {
+      continuing: true,
       telemetry: { trigger: "subagent" },
     });
     await expect(sousAgent.run()).resolves.toMatchObject({
@@ -394,6 +396,48 @@ describe("le budget par personne refuse le tour suivant, aux deux portes", () =>
     await expect(
       serverTurnAdmission({ ownerUserId: agente.id, agentId: integre }),
     ).rejects.toThrow(/plafond/);
+  });
+
+  /*
+   * Escouade (#562, spec 16) : un tour de groupe lancé par `@B` porte le déclencheur `subagent` pour
+   * la télémétrie, mais il lance le tour d'un autre collègue IA, comme un relais vers l'avant. Il
+   * passe le budget, avec le même refus qu'un tour de profondeur 0. La forme du tour est celle que
+   * `channels/group.ts` passe, sans `continuing` (`group-conversations.integration.test.ts`).
+   */
+  test("sans navigateur : le tour de B, lancé par @B dans un groupe, est refusé au bout du budget", async () => {
+    regles({ plafondJournalier: 1000, usageInconnu: "autoriser" });
+    await consommer(agente.id, 1000, 0);
+    const tourDeGroupe = tourSansNavigateur(integre, agente.id, {
+      depth: 1,
+      routineId: `group:cj-groupe-${suite}`,
+      telemetry: {
+        trigger: "subagent",
+        surface: "web",
+        rootTaskId: `group:cj-groupe-${suite}:m1`,
+      },
+      initiator: {
+        kind: "handoff",
+        id: `cj-a-${suite}`,
+        origin: { kind: "person" },
+      },
+    });
+    await expect(tourDeGroupe.run()).rejects.toThrow(refusPlafond(1000, 1000));
+    expect(tourDeGroupe.ran).toEqual([]);
+    // Le tour de profondeur 0 de la même personne : le même refus, mot pour mot.
+    const tourDeLaPersonne = tourSansNavigateur(integre, agente.id, {
+      routineId: `group:cj-groupe-${suite}`,
+      telemetry: { trigger: "human", surface: "web" },
+    });
+    await expect(tourDeLaPersonne.run()).rejects.toThrow(
+      refusPlafond(1000, 1000),
+    );
+    // Sous le plafond, le même tour de groupe passe.
+    await expect(
+      tourSansNavigateur(integre, collegue.id, {
+        depth: 1,
+        telemetry: { trigger: "subagent", surface: "web" },
+      }).run(),
+    ).resolves.toMatchObject({ replyText: "Fait." });
   });
 
   test("le plafond compte 24 heures glissantes", async () => {
