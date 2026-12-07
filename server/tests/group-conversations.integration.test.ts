@@ -4,6 +4,7 @@ import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import { eq, inArray, like } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
+import { refusPlafond } from "../src/consommation/budget";
 import type { AgentActor } from "../src/agents/profile-types";
 import type { AuditEventInput } from "../src/audit";
 import {
@@ -286,6 +287,78 @@ describe("group conversations in PostgreSQL", () => {
     });
     await drain(conversations);
     expect(calls).toHaveLength(3);
+  });
+
+  /*
+   * Escouade (#562, spec 16) : le tour de B lancé par `@B` est un tour nouveau, comme un relais vers
+   * l'avant. Il ne dit pas à la porte d'admission qu'il poursuit un tour admis (`continuing`), donc
+   * le budget de jetons le contrôle (`consommation.integration.test.ts`), et son refus finit sa ligne
+   * comme celui d'un tour de profondeur 0 : échouée, avec la phrase du refus.
+   */
+  test("Escouade (#562) : le tour de B lancé par @B passe le budget, et son refus se montre comme celui d'un tour de la personne", async () => {
+    const owner = await person();
+    const named = new Map([
+      [await bot(owner, "Ada"), "Ada"],
+      [await bot(owner, "Grace"), "Grace"],
+    ]);
+    const [ada = "", grace = ""] = [...named.keys()].sort();
+    const G = named.get(grace) ?? "";
+    const channel = await channelStore.create(owner, [ada, grace]);
+    createdChannels.push(channel.id);
+    const refus = refusPlafond(1000, 1000);
+    const { conversations, calls } = service({
+      replies: {
+        [ada]: () => `Draft ready. @${G} can you check the numbers?`,
+        [grace]: (input) => {
+          if (input.initiator?.kind === "handoff") throw new Error(refus);
+          return "I will review the draft.";
+        },
+      },
+    });
+    await conversations.send(owner.id, channel.id, {
+      id: `${prefix}-budget-1`,
+      text: "Plan the launch",
+    });
+    await drain(conversations);
+
+    expect(calls.map((call) => call.agentId)).toEqual([ada, grace, grace]);
+    expect(calls[2]?.initiator?.kind).toBe("handoff");
+    expect(calls[2]?.depth).toBe(1);
+    // Aucun tour du groupe ne se dit la suite d'un tour admis : le budget les contrôle tous.
+    expect(calls.map((call) => call.continuing)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    const { messages } = await conversations.list(owner.id, channel.id);
+    expect(messages.at(-1)).toMatchObject({
+      agentId: grace,
+      status: "failed",
+      text: refus,
+    });
+
+    // Le même refus sur le tour de la personne finit sa ligne de la même façon.
+    const seconde = await channelStore.create(owner, [ada, grace]);
+    createdChannels.push(seconde.id);
+    const personne = service({
+      replies: {
+        [ada]: () => {
+          throw new Error(refus);
+        },
+        [grace]: () => "I will review the draft.",
+      },
+    });
+    await personne.conversations.send(owner.id, seconde.id, {
+      id: `${prefix}-budget-2`,
+      text: "Plan the launch",
+    });
+    await drain(personne.conversations);
+    const lignes = (await personne.conversations.list(owner.id, seconde.id))
+      .messages;
+    expect(lignes.find((row) => row.agentId === ada)).toMatchObject({
+      status: "failed",
+      text: refus,
+    });
   });
 
   /*

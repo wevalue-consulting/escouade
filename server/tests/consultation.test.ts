@@ -202,6 +202,8 @@ function banc(
   } = {},
 ) {
   const construits: Construit[] = [];
+  // Escouade (#562) : ce que chaque tour lancé dit à la porte d'admission.
+  const admissions: Parameters<typeof serverTurnAdmission>[0][] = [];
   /** Ce que chaque tour lancé a reçu, ses `forwardedProps` compris. */
   const entrees: { forwardedProps?: unknown }[] = [];
   const outilsDOrdinateurDemandes: string[] = [];
@@ -216,7 +218,10 @@ function banc(
     options.equipe === undefined ? equipeFactice() : options.equipe;
   const subagents = createSubagents({
     turn: {
-      admission: serverTurnAdmission,
+      admission: (entree) => {
+        admissions.push(entree);
+        return serverTurnAdmission(entree);
+      },
       // biome-ignore lint/suspicious/noExplicitAny: faux structurels étroits, exprès.
       intelligence: intelligence as any,
       // biome-ignore lint/suspicious/noExplicitAny: faux structurels étroits, exprès.
@@ -258,6 +263,7 @@ function banc(
   return {
     subagents,
     construits,
+    admissions,
     entrees,
     outilsDOrdinateurDemandes,
     retires,
@@ -319,6 +325,20 @@ describe("ce qui se décide avant de lancer", () => {
       colleague: { id: "subventions", name: "Subventions" },
       answer: markUntrusted("Réponse de subventions.", "Subventions's answer"),
     });
+  });
+
+  /*
+   * Escouade (#562) : une consultation ou un sous-agent poursuit le tour qui l'a lancé, déjà admis ;
+   * il le dit à la porte d'admission, et le budget de jetons ne le coupe pas. Un tour de groupe
+   * adressé par un collègue IA, lui, ne le dit pas (`group-conversations.integration.test.ts`).
+   */
+  test("une consultation et un sous-agent disent à la porte qu'ils poursuivent un tour admis", async () => {
+    const { subagents, admissions } = banc();
+    const outil = subagents.toolForRun(PARENT);
+    await execute(outil, appel("subventions"));
+    await execute(outil, appel());
+    expect(admissions).toHaveLength(2);
+    expect(admissions.map((entree) => entree.continuing)).toEqual([true, true]);
   });
 
   test("nommer le chef lui-même, ou personne, lance un sous-agent comme avant", async () => {

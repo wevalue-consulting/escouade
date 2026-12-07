@@ -58,6 +58,8 @@ const INDEX = "server/src/index.ts";
 const STOPPED = "app/src/lib/copilot/stopped-turn.ts";
 const HANDOFF = "server/src/agents/handoff-delivery.ts";
 const ROUTER = "server/src/delivery/router.ts";
+const GROUP = "server/src/channels/group.ts";
+const SUBAGENT = "server/src/agents/subagent.ts";
 
 const UNIT = "tests/consommation.test.ts";
 const INTEGRATION = "tests/consommation.integration.test.ts";
@@ -67,7 +69,9 @@ const RESOLVER_TEST = "tests/agent-resolver.test.ts";
 const ROUTINES_TEST = "tests/routine-runner.test.ts";
 const TOOLKIT = "toolkit/tests/run-usage.test.ts";
 const APP = "tests/stopped-turn.test.ts";
-const INTEGRATION_SUITES = new Set([INTEGRATION]);
+const GROUP_TEST = "tests/group-conversations.integration.test.ts";
+const CONSULTATION_TEST = "tests/consultation.test.ts";
+const INTEGRATION_SUITES = new Set([INTEGRATION, GROUP_TEST]);
 
 const one = (from: string, to: string) => [[from, to]] as const;
 
@@ -129,7 +133,7 @@ const MUTANTS: Mutant[] = [
     name: "sans navigateur : une reprise ou un sous-agent est coupé (coureur)",
     file: RUN_TURN,
     edits: one(
-      'continuation !== undefined || hostTurn.telemetry?.trigger === "subagent";',
+      "continuation !== undefined || hostTurn.continuing === true;",
       "false;",
     ),
     suite: INTEGRATION,
@@ -450,6 +454,31 @@ const MUTANTS: Mutant[] = [
     file: ROUTES,
     edits: one("    if (denied) return denied;\n", ""),
     suite: INTEGRATION,
+  },
+  // --- Escouade (#562, spec 16) : le tour de groupe adressé par un collègue IA passe le budget.
+  {
+    name: "groupe : le tour de B lancé par @B passe sans budget, lu comme la suite d'un tour (coureur)",
+    file: RUN_TURN,
+    edits: one(
+      "continuation !== undefined || hostTurn.continuing === true;",
+      'continuation !== undefined || hostTurn.continuing === true || hostTurn.telemetry?.trigger === "subagent";',
+    ),
+    suite: INTEGRATION,
+  },
+  {
+    name: "groupe : le tour adressé par un collègue IA se dit la suite d'un tour admis",
+    file: GROUP,
+    edits: one(
+      '        telemetry: {\n          trigger: turn.fromAgentId ? "subagent" : "human",',
+      '        ...(turn.fromAgentId ? { continuing: true as const } : {}),\n        telemetry: {\n          trigger: turn.fromAgentId ? "subagent" : "human",',
+    ),
+    suite: GROUP_TEST,
+  },
+  {
+    name: "consultation : un sous-agent ou une consultation est coupé par le budget",
+    file: SUBAGENT,
+    edits: one("              continuing: true,\n", ""),
+    suite: CONSULTATION_TEST,
   },
 ];
 
