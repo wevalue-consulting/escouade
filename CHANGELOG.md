@@ -1791,8 +1791,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     prenait celle d'OpenAI ou d'Anthropic, et une clé Albert y partait avec les conversations. **Un
     essai rapide avec une seule clé OpenAI ne démarre plus** : écrire
     `OPENAI_BASE_URL=https://api.openai.com/v1`. Sans clé ni adresse, le serveur démarre comme
-    avant, et aucun appel au modèle ne part. L'instance WeValue, dont l'adresse est écrite, n'est
-    pas touchée.
+    avant, et aucun appel au modèle ne part. Une instance dont l'adresse est écrite n'est pas
+    touchée.
   - **Une clé de genre « Modèle » enregistrée dans Administration > Identifiants sans adresse est
     ignorée** : le démarrage l'avertit (journal `model-credential-without-address`), et chaque
     appel au modèle est refusé avec un texte qui dit la variable à écrire. Le démarrage ne refuse
@@ -2085,6 +2085,635 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **Une question close reposée par le même run est dite close dans chacun de ses cas** : répondue,
     écartée, ou fermée avec sa tâche marquée faite. Le guide des administrateurs dit où la personne
     lit l'avis d'une réponse non reprise : il n'est pas écrit dans le fil.
+- **Une personne déconnecte elle-même son compte d'un connecteur OAuth** (#75, #341) : Docs,
+  Fichiers, Google Drive, Notion et Microsoft 365. Sur la page de l'application, **Déconnecter
+  votre compte** remplace « La déconnexion n'est pas encore possible ici » ; une confirmation dit
+  d'abord ce que le fournisseur révoque, puis la page dit ce qu'il a fait. La route
+  `DELETE /api/plugins/connections/:id` ne retire que le compte de la personne connectée. Le jeton
+  est révoqué chez le fournisseur quand il le permet (Google, Notion, et Docs et Fichiers avec
+  `LASUITE_OIDC_REVOCATION_URL`), 10 secondes au plus, puis effacé du coffre même si la révocation
+  échoue. Notion est révoqué ici, à la différence de la reconnexion. Microsoft n'a rien à révoquer :
+  la personne retire son consentement dans « Mes applications ». Le registre inscrit
+  `mcp.account_disconnected` avec `reason: self` et la personne pour auteur, sans jeton ni adresse
+  de révocation ; un échec y est « Non abouti ». La liste des applications porte, par connecteur,
+  ce que sa déconnexion révoque (`disconnect`).
+- **Défauts fermés : sources de mémoire automatiques coupées par défaut** (#178, spec 08 §5).
+  - `server/src/sovereign-defaults.ts` écrit `OPENBOT_MEMORY_SOURCE_DEFAULTS=false` quand la
+    variable est absente ou vide : une application qu'une personne connecte avec son compte ne
+    devient plus d'elle-même une source de mémoire de ses collègues IA, lue en tâche de fond à son
+    nom. `true` ou `1` les rouvre.
+  - Seules `true`, `1`, `false` et `0` sont admises ; toute autre valeur refuse le démarrage
+    (`off` les laissait ouvertes sans le dire).
+  - Les sources déjà adoptées restent ; une personne en ajoute une à la main, comme avant. Rien ne
+    change sur une instance qui suit `.env.souverain.example`, qui les coupait déjà.
+  - Guide du RSSI : ligne des lectures en tâche de fond pour la mémoire. `docs/configuration.md`,
+    `.env.example` et `.env.souverain.example` disent la variable et ses valeurs.
+- **Défauts fermés : clé du coffre vérifiée, installation d'essai sans la ligne de commande de
+  CopilotKit** (#179, spec 08 §6 et §7).
+  - **L'ancienne clé d'exemple de `.env.example` refuse le démarrage partout**, et plus seulement
+    sous `NODE_ENV=production` : `scripts/start.sh` et le service `server` de
+    `docker-compose.yml`, qui ne posent pas `NODE_ENV`, démarraient avec un simple avertissement un
+    coffre chiffré par une clé publiée dans le dépôt. Seule la suite de tests (`NODE_ENV=test`) la
+    garde. **Une installation d'essai qui tournait avec cette clé doit en générer une**
+    (`openssl rand -base64 32`) : les clés et connexions déjà enregistrées deviennent illisibles.
+    L'image refusait déjà cette clé : une instance qui tourne sur l'image n'est pas touchée.
+  - Une clé absente refuse le démarrage, comme avant, avec un texte en français qui dit comment la
+    générer et de la garder hors de la machine.
+  - `.env.example` livre `KEY_ENCRYPTION_KEY=` vide, sans description du provisionnement de
+    Composio (Composio et Arcade, courtiers hors UE, non retenus : clés vides), et dit la télémétrie
+    produit « aucune, sans option ».
+  - **`scripts/start.sh` ne provisionne plus Composio** : il ne télécharge plus la ligne de commande
+    de CopilotKit depuis npm à chaque lancement. `scripts/setup-composio.ts`,
+    `scripts/copilotkit-cli.ts`, leurs tests et `bun run setup:composio` sont retirés. Un test
+    refuse `npx`, `copilotkit@` et `setup-composio` dans les scripts de `scripts/` et de
+    `package.json`.
+  - Guide d'installation : `bun install`, puis générer `KEY_ENCRYPTION_KEY`, et
+    `BETTER_AUTH_SECRET` avec ProConnect. Guide du RSSI : ce que chiffre et signe la clé, qui la
+    détient, et les deux secrets à vérifier soi-même.
+- **Ordinateur partagé refusé à plusieurs personnes, guide du RSSI tel que le code est** (#180,
+  spec 08 §8).
+  - **Action avant déploiement : une instance en image tout-en-un, sans superviseur, avec un
+    fournisseur d'identité, pose `OPENBOT_SHARED_COMPUTER=true` (ou `COMPUTER_SUPERVISOR_URL`)
+    avant de passer à cette version**, et inscrit ce choix dans ses propres décisions. Sans l'une
+    des deux, elle ne redémarre pas.
+  - Quand plusieurs personnes peuvent se connecter (un fournisseur d'identité ou
+    `OPENBOT_ORGANIZATION_AUTH_URL`, donc sans `OPENBOT_SINGLE_USER`) et que les ordinateurs
+    viennent de `AGENT_COMPUTER_URL` sans superviseur, le serveur refuse de démarrer : « Plusieurs
+    personnes peuvent se connecter à ce déploiement, et leurs collègues IA partageraient un seul
+    ordinateur (AGENT_COMPUTER_URL) : une commande lancée pour l'une lirait les fichiers et les
+    sessions des autres. Donnez un ordinateur à chaque personne (COMPUTER_SUPERVISOR_URL), ou
+    écrivez OPENBOT_SHARED_COMPUTER=true pour accepter ce partage, puis redémarrez Escouade. »
+    Seule la valeur `true` accepte le partage. Le superviseur, qui l'emporte, et une personne seule
+    ne sont pas concernés.
+  - Guide du RSSI : le paragraphe Isolation dit les façons réelles de fournir les ordinateurs (un
+    par personne avec le superviseur, sans frontière entre ses collègues IA ; un par collègue IA
+    « Isolé », partagé par ses utilisateurs ; un pour tous avec `AGENT_COMPUTER_URL`) et que gVisor
+    isole de l'hôte, pas les collègues IA entre eux. Le paragraphe Registre dit ce que la base
+    refuse, la purge de `AUDIT_RETENTION_DAYS`, et que cette garantie ne tient pas contre le compte
+    de base de données de l'application. « Ce qu'il faut vérifier soi-même » ajoute la façon de
+    fournir les ordinateurs, les collègues IA « Isolé » publics et `AUDIT_RETENTION_DAYS`.
+  - Le README et le guide des collègues IA ne promettent plus un poste isolé par collègue IA. Le
+    guide de l'administrateur (ordinateur, ProConnect, registre), `docs/configuration.md`,
+    `docs/deployment.md`, `.env.example` et `.env.souverain.example` disent la variable.
+- **Fonctions non retenues : `host-access` retiré du circuit, abonnements sans plantage,
+  `.env.example` nettoyé** (#181, spec 09 §1, trois points en v1).
+  - **Le courtier `host-access` n'est plus construit** : `/api/host-access` répond 404, et aucun
+    outil `host_*` (dont `host_list_folders`, offert jusqu'ici à chaque exécution) n'entre dans la
+    liste d'outils d'un collègue IA. Un rappel signé ou une validation en attente qui nomme un de
+    ces outils est refusé. Le code du courtier part avec celui du bureau.
+  - Administration → Ordinateurs lit ce 404 comme « pas de bureau » : la section « Dossiers de cet
+    ordinateur » reste masquée, sans erreur, et la page ne relance plus la route toutes les 2 s.
+  - **`CLAUDE_CODE_OAUTH_TOKEN` et `CHATGPT_AUTH_FILE` ne font plus tomber le serveur** : elles ne
+    sont plus lues, aucun abonnement n'est annoncé (« Abonnement ChatGPT », « Abonnement Claude »),
+    et le démarrage les nomme dans un avertissement (`subscription-variables-ignored`).
+    `docker-compose.yml` ne les transmet plus, ni `OPENBOT_DESKTOP_HOST_TOKEN`, et ne monte plus
+    `./.langchain` dans le harnais.
+  - `.env.example` ne propose plus les deux abonnements, et range Twilio (avec
+    `DELIVERY_PUBLIC_URL`, qui ne sert qu'à lui), Expo et Amazon SES sous « Non retenu par
+    Escouade ».
+  - Guides de l'administrateur (Écrans masqués) et du RSSI à jour.
+- **Langue : les refus de la dictée et des pièces jointes dans la langue de l'interface** (#187,
+  spec 11 §2).
+  - Une réponse d'erreur garde `error`, la phrase d'avant mot pour mot, et gagne `code`
+    (`domaine.raison`, par exemple `dictation.no_speech`, `attachment.svg_refused`) et `params`
+    (nom du fichier, limite en octets). Les deux textes de chaque code sont au catalogue,
+    `shared/person-messages.ts`, que l'application lit par `app/src/lib/i18n/person-messages.ts`.
+  - La dictée, l'envoi d'une pièce jointe et `client` lisent le code par la même fonction :
+    interface en français, une image, un SVG, un type, une taille, un PDF ou la dictée sont refusés
+    en français ; en anglais, en anglais, PDF compris. Sans code connu, rien ne change.
+  - Une erreur de saisie que l'interface empêche prend `request.invalid`. Un test lit
+    `server/src/dictation/routes.ts` et `server/src/channels/attachments.ts` et refuse un `{ error }`
+    sans code ; la liste des fichiers couverts s'étend avec #196.
+- **Guides alignés sur le code, avec une section sur les conversations de groupe** (#191). Le guide
+  de l'agent dit qu'une conversation de groupe se partage (la créer, ajouter et retirer une
+  personne, la quitter), a une section pour les tâches programmées, la mémoire, les connexions, les
+  notifications et la dictée, et ne parle plus d'un écran Navigateur masqué. Le guide de
+  l'administrateur écrit les chemins de menu avec les libellés de l'écran (Plugins, Personnes,
+  Autorisations, Registre, Fournisseurs) et gagne les sections Autorisations, l'écran Ordinateurs,
+  Points de suivi, Composants d'interface et Banc d'essai, Ce qui se passerait. Learning
+  (CopilotKit) est nommé comme service retiré, l'application de bureau n'est plus présentée comme en
+  service, et ProConnect a un seul statut dans le README et les guides. Le README, l'architecture
+  et le plan de retrait disent l'état réel : lot 3 et mémoire locale faits, Grist application
+  d'Escouade, agent externe réservé aux administrateurs.
+- **Nom du produit : le nom du paquet dans ce que disent le serveur, les ordinateurs et le modèle**
+  (#193, spec 10 §6).
+  - Les refus et erreurs qu'une personne lit citent le `product_name` du paquet, ou disent « ce
+    déploiement » : compte déjà relié, nom interne au réseau, navigateur à reconnecter, collègue IA
+    externe refusé, PDF non lu. Le conseil « Quit OpenBot, open it again » dit de redémarrer le
+    serveur.
+  - Journaux et messages de démarrage nomment le logiciel par `DEFAULT_PRODUCT_NAME` (« Escouade
+    server listening… »), comme le `realm` du filtre réseau de l'ordinateur.
+  - Le modèle ne lit plus de nom de produit dans les descriptions du contexte Mastra et de la
+    mémoire personnelle ; les anciens noms restent réservés.
+  - `openbot-apt` devient `apt-restreint` (script, règle `sudoers` de l'image, description de
+    l'outil, contrôle de l'image en CI).
+  - Le titre de la page et le manifeste suivent le paquet de construction de l'image, comme
+    `appConfig` : le `Dockerfile` prend `TENANT_PACKAGE_DIR` en argument de construction
+    (`../examples/service-public` par défaut).
+  - Le garde-fou `tests/no-openbot-in-user-copy.test.ts` refuse aussi « OpenBot » hors de
+    `app/src` et `extension/src`, avec ses exceptions motivées.
+  - **Avant déploiement**, sur une instance dont le paquet renomme le produit : construire l'image
+    avec `--build-arg TENANT_PACKAGE_DIR=../examples/<paquet>` (paquet dans le contexte de
+    construction), sinon l'interface garde « Escouade ». Une ligne de journal qui attendait
+    « OpenBot server listening » lit maintenant « Escouade server listening ».
+- **Langue : les refus des conversations et du routage dans la langue de l'interface** (#196,
+  première part, spec 11 §2 et §6).
+  - Toute réponse d'erreur de `server/src/channels/` (conversations, groupes, choix du modèle,
+    fils) et de `server/src/routing/` porte un code du catalogue (`shared/person-messages.ts`) ;
+    `error` garde la phrase anglaise d'avant, mot pour mot. Interface en français, « Plusieurs
+    collègues IA portent ce nom. » remplace « More than one Bot has that name. ».
+  - Le refus d'un envoi trop gros à la porte (`server/src/app.ts`) porte
+    `attachment.upload_too_large`. Une panne inattendue relayée prend `request.failed`.
+  - **Changement de contrat** : `error` d'un PDF refusé est désormais la phrase anglaise du
+    catalogue, comme pour tous les autres codes ; la phrase française reste au catalogue, que
+    l'interface lit par le code. Aucun client du dépôt ne lisait la phrase française.
+  - Le refus d'un PDF protégé nomme le produit (paramètre `product`) au lieu d'« Escouade » écrit en dur.
+  - Le test des codes couvre désormais des dossiers entiers (`src/dictation`, `src/channels`,
+    `src/routing`) ; un test fixe la phrase exacte de `error` pour chaque code qui porte des valeurs.
+- Déploiement : un seul serveur par base, dit et tenu (#198). Au démarrage, le serveur prend un
+  verrou d'instance dans Postgres (verrou consultatif de session, sur une connexion qu'il garde
+  ouverte) et refuse de démarrer si un autre serveur tourne déjà sur la même base : il sort avec
+  le code 78, sur lequel l'image tout-en-un arrête son conteneur (script `finish` du service s6
+  `api`) au lieu de le relancer en boucle. S'il perd ce verrou (Postgres redémarre, connexion
+  coupée, vérification sans réponse en 15 s), il vide en 5 s au plus les conversations en attente,
+  puis sort en erreur ; s6 (ou Docker sous Compose) le relance, et il reprend le verrou ou est
+  refusé. Les scripts et le planificateur de routines ne le prennent pas. `docs/deployment.md`,
+  `docs/architecture.md` et le guide de l'administrateur disent un seul réplica, renvoient à #13,
+  et demandent une connexion directe à Postgres ou un répartiteur en mode session.
+- **Connexion : une demande échue fermée, et le tour qui l'attendait repris** (#224, spec 13 §2) :
+  un balayage, chaque minute et sur chaque réplica, ferme les demandes de connexion échues que
+  personne n'a relues et reprend le tour qui les attendait avec le résultat « expired ». Une tâche
+  programmée dont personne n'ouvre le lien ne reste plus suspendue sans fin. La fermeture passe par
+  la transition conditionnelle depuis les états ouverts : deux balayages concurrents ne reprennent
+  jamais deux fois le même tour. Un sous-agent qui rend la main ferme sa demande de connexion
+  ouverte, comme ses validations, sans reprendre son tour ; le registre note
+  `computer.sign_in_cancelled` avec `withdrawn: true`.
+- **Connexion : l'accord, pour se connecter sans redemander** (#225, spec 13 §3 à §5) : une
+  personne qui confirme un identifiant enregistré, ou en enregistre un, peut cocher « Laisser
+  <collègue IA> se connecter à <site> avec cet identifiant, sans me redemander ». Ensuite, sans
+  navigateur (tâche programmée, responsabilité, reprise), le serveur remplit lui-même l'identifiant et
+  le tour continue, sous les neuf conditions de la spec, dont aucun contenu extérieur hormis les
+  pages du site. Une seule tentative : un échec, ou une redemande dans les dix minutes, rouvre le
+  formulaire et suspend l'accord ; trois connexions par accord en 24 heures au plus, 90 jours sans
+  usage au plus. Pas d'accord sur l'ordinateur partagé (question 14, tranchée le 7 décembre 2026),
+  sur un site `http`, sur un fournisseur d'identité connu ni pour un agent externe. Nouvelle
+  permission « Connexions sans redemander » (`savedLoginGrants`), ouverte par défaut, dont la
+  fermeture suspend les accords. Avis dans la conversation de la tâche à la première utilisation ;
+  registre `password.grant_added`, `_removed`, `_suspended`. Migration 0096 (`saved_login_grants`).
+- **Mots de passe : voir et retirer ses accords** (#231, spec 13 §6 et §7) : l'écran Paramètres →
+  Mots de passe montre, sous chaque identifiant, les collègues IA qui peuvent s'en servir sans
+  redemander, leur dernière utilisation, une suspension avec sa date et sa raison, et un bouton
+  « Retirer ». L'écran dit, sous les accords, que le retrait ne déconnecte pas le collègue IA du
+  site. Quand l'administrateur a fermé les mots de passe enregistrés ou les connexions sans
+  redemander, l'écran le dit et montre encore identifiants et accords, pour les supprimer et les
+  retirer. Nouvelle description de l'écran. Le serveur joint à chaque accord le nom du collègue IA
+  (nul s'il est supprimé). Guide des agents : l'accord, sa suspension, son retrait.
+- **Validations : la carte d'un envoi reconnu ne masque jamais un secret** (#232, point 2,
+  tranché le 7 décembre 2026) : un envoi par application connectée que la porte des validations
+  reconnaît (envoyer, partager, publier, changer un identifiant) et dont la carte masquerait ce
+  qui ressemble à un mot de passe, une clé ou un jeton est refusé avant elle, quelles que soient
+  les règles (`mcp.call_rejected` en `secret_hidden_on_card`) ; un texte long n'est plus coupé sur
+  leur carte dans Escouade, Slack et Teams gardant leur limite. Une règle « Agir sans demander »
+  ne laisse plus passer un partage privé qui contient un secret, dans le texte ou dans un autre
+  argument. Un secret glissé dans un destinataire ne reste plus dans la portée ni la cible du
+  registre, et le refus d'un argument imbriqué sur plus de quatre niveaux le dit au collègue IA.
+- **Langue : la carte de validation dit sa raison et sa demande en français** (#255, spec 11 §1) :
+  sous le titre d'une carte, et dans **Vous attendent**, la raison est écrite dans la langue de
+  l'interface, par exemple « Envoyer quelque chose à d'autres personnes vous est soumis à chaque
+  fois. Votre administrateur l'a réglé ainsi. » au lieu de « Sending something to other people asks
+  you every time. Your admin set this. ». Le serveur garde sa phrase anglaise, que lisent le
+  collègue IA, le registre, Slack et Teams, et pose à côté un identifiant de raison et la catégorie
+  de l'action ; l'interface écrit la phrase de l'identifiant. Douze raisons fixes en ont un : les
+  catégories d'actions sensibles (par défaut, réglées, ouvertes, laissées à la personne), le mot de
+  passe à saisir sur un site, l'outil marqué destructif, la catégorie reconnue par la relecture
+  automatique, les règles qui demandent, laissent la main ou n'autorisent que ce qui a été demandé,
+  la Vigilance renforcée et la tâche lancée depuis un point de suivi. Les sites qu'autoriser ouvrira
+  suivent la raison, comme avant. Le titre relie l'action à là où elle se fait en français
+  (« Enregistrer un fichier todo.txt dans share », « Cliquer sur le lien « Python » sur … »,
+  « Create event sur Microsoft 365 » : le nom de l'action d'une application reste le sien). Les
+  boutons cachés qui ferment une liste à choix, lus par un lecteur d'écran sur une nouvelle
+  conversation, s'appellent « Fermer la liste » et non plus « Dismiss ». Une carte ouverte avant
+  cette version garde sa raison en anglais.
+- **Images : une politique de sécurité du contenu en rapport seul, et les médias d'une interface
+  générée en texte** (#433, suites de la PR 400).
+  - **CSP en rapport seul.** Chaque page part avec `Content-Security-Policy-Report-Only: img-src
+    'self' data: blob:; media-src 'self' data: blob:` (`shared/csp.ts`), servie par le serveur en
+    production, par `app/serve.ts` et par Vite. Rien n'est bloqué : le navigateur écrit dans sa
+    console les images et les médias d'un autre hôte qu'elle aurait refusés. Aucune adresse de
+    rapport. Mesuré dans un vrai Chromium : elle relève le logo d'une application venu d'un autre
+    hôte, et plus rien du Markdown ni des composants médias des interfaces générées. Un fond
+    `url(…)` écrit par le modèle dans une interface générée (`background`, `hoverBackground`)
+    chargeait encore son adresse, qu'elle relevait : retiré par #463.
+  - **Interface générée (A2UI).** `Image`, `ImageGrid`, `CarouselMediaItem`, `Video` (YouTube
+    compris), `AudioPlayer` et `HtmlView` s'affichent en texte, comme une image du Markdown, et
+    `EntityCard` sans son image : le SDK de CopilotKit posait l'adresse écrite par le modèle dans la
+    page, et le navigateur la demandait dès l'affichage. L'option reste fermée par défaut
+    (`OPENBOT_GENERATIVE_UI`).
+  - **Logos et photo de profil** : gardés, avec leur raison dans le guide du RSSI (adresse donnée
+    par un courtier ou un fournisseur d'identité ouvert par l'exploitant, retrait prévu par #200).
+  - Vérifié par `server/tests/csp-rapport-seul.test.ts`, `app/tests/serve.test.ts`,
+    `app/tests/vite-csp.test.ts`, `app/tests/a2ui-medias.test.tsx` et
+    `app/tests/images-exterieures-navigateur.test.tsx`.
+- **Défauts fermés : aucune clé de modèle sans adresse dans les harnais** (#438, suite de #175).
+  - **`agent-langgraph` refuse de démarrer sans l'adresse du fournisseur choisi**, clé ou pas clé :
+    `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` ou `GOOGLE_GENERATIVE_AI_BASE_URL` selon
+    `BOT_PROVIDER`. Le message nomme la variable à écrire. Avant, avec `BOT_PROVIDER=google` et
+    `GOOGLE_API_KEY` seule, les conversations partaient vers l'adresse publique de Google ; de même
+    pour Anthropic et OpenAI.
+  - **Le serveur refuse de démarrer sur `GOOGLE_API_KEY` sans `GOOGLE_GENERATIVE_AI_BASE_URL`**,
+    comme pour OpenAI et Anthropic : Compose passe cette clé aux harnais, y compris au harnais
+    publié choisi, qui n'est pas construit depuis ce dépôt. Le serveur lit tout le `.env`, même
+    s'il ne se sert pas de cette clé : un `.env` qui la garde suffit à l'arrêter.
+  - **Exploitants, avant la mise à jour** :
+    - si le `.env` porte `GOOGLE_API_KEY` (pour le harnais publié ou reste d'un essai) sans
+      `GOOGLE_GENERATIVE_AI_BASE_URL`, retirer la clé ou écrire l'adresse, sinon le serveur ne
+      démarre plus ;
+    - avec `BOT_PROVIDER=anthropic` ou `BOT_PROVIDER=google`, écrire `ANTHROPIC_BASE_URL` ou
+      `GOOGLE_GENERATIVE_AI_BASE_URL`, sinon `agent-langgraph` ne démarre plus (il partait avant
+      chez le fournisseur).
+    - Une instance sur Albert (`BOT_PROVIDER=openai`, `OPENAI_BASE_URL` écrite) sans
+      `GOOGLE_API_KEY` n'est pas touchée.
+  - **Les exemples `examples/langgraph-bot`, `examples/mastra-bot` et `examples/pydantic-ai-bot`
+    refusent de démarrer sans `OPENAI_BASE_URL`.**
+  - `agent-bot` et `agent-langgraph` lisent la même règle (`shared/model-address.ts`). Guide du
+    RSSI à jour (ligne « Appels aux modèles »).
+- **Registre : un partage privé que personne n'a refusé n'est plus écrit « refusé »** (#441,
+  relevé par les revues de la PR 422). Un envoi par une application connectée, retenu par le
+  partage privé, écrivait `mcp.call_rejected` avec `private_share_denied` dans trois cas où
+  personne n'avait refusé. La colonne « Décision » disait pourtant « L'agent a refusé… ».
+  - **Trois motifs nouveaux**, chacun avec sa phrase dans la colonne :
+    - `private_share_no_run` : l'envoi ne venait d'aucun run où demander au propriétaire ;
+    - `private_share_withdrawn` : la demande a été retirée avant qu'il réponde ;
+    - `private_share_not_carried_out` : il l'avait autorisé une fois, mais son accord n'a pas pu
+      servir (#458).
+  - **`private_share_denied` ne dit plus que le refus du propriétaire**, à la carte du partage.
+  - **À savoir** : les lignes déjà écrites gardent leur code. Un filtre de l'export ou de l'API sur
+    `private_share_denied` ne compte plus ces cas, et rien n'a changé pour un relais ni une question.
+- **Après un Stop, ce qui a pu écrire est « peut-être exécuté » partout** (#454), suite de #423 :
+  les outils hors application qui écrivent (`Bash`, `Write`, `host_write_file`,
+  `host_run_command`, le relais `message_bot`, `run_subagent`, `ask_person`, la mémoire, les
+  points de suivi, les objectifs, dont `pause_goal`, `resume_goal` et `complete_goal`,
+  `report_refusal`, les outils du bilan proactif) reçoivent « Maybe run » au lieu de « Not run » ;
+  une action d'ordinateur partie au moment du Stop aussi, au lieu de « Stopped. » (une action
+  demandée après le Stop, ou un simple regard, reste arrêtée). Dans un tour sans navigateur
+  (routine, tâche, objectif, consultation), un appel qui a pu écrire, laissé sans réponse par le
+  tour d'avant, n'est plus retiré de la conversation : il est gardé avec « Maybe run », écrit une
+  fois. Une action d'ordinateur qui n'est pas un regard, que le serveur exécutait quand le tour
+  s'est arrêté, est gardée aussi, avec sa propre phrase : peut-être faite, ou encore en cours,
+  l'ordinateur pouvant l'exécuter encore. Le collègue IA a pour consigne de ne pas refaire dans
+  ce tour une action d'ordinateur arrêtée par le délai d'une routine, et de dire qu'il ne sait pas
+  si elle a eu lieu : une consigne qu'il lit, pas un contrôle, rien n'empêchant techniquement un
+  nouvel appel identique. Le serveur reconnaît « Maybe run » à sa marque,
+  pas à sa phrase : les réponses déjà enregistrées par la v0.2.12 restent provisoires. À l'écran,
+  l'étape réparée dit « …, peut-être fait » ou « …, non exécuté », avec la phrase de la personne
+  dans sa langue, au lieu de la réponse anglaise écrite pour le collègue IA ; une sous-tâche
+  réparée n'est plus « Inachevé », une consultation plus « En échec », et le panneau Activité de
+  l'ordinateur ne compte plus une action arrêtée en route comme un échec ni comme un refus.
+  Guide des administrateurs, « Ce que le collègue IA lit d'un appel resté sans réponse ».
+- **Files de reprise : une tâche attend sa conversation occupée, une reprise de validation coupée
+  après avoir pu agir n'est jamais refaite, et le bail des réponses tient par son câblage** (#457,
+  suites de la PR 447).
+  - **Une tâche dont la conversation est occupée attend.** Son tour, refusé avant que rien ne
+    tourne, est rendu sans compter de run et retenté après une attente qui double, comme une
+    réponse à une question et le run d'un objectif. Avant, il dépensait ses deux runs en dix
+    secondes et la tâche échouait sans avoir appelé le modèle. Au bout des attentes, la tâche dit
+    « the conversation was busy with another reply », comme avant.
+  - **Une reprise de validation coupée par un redémarrage après avoir pu agir n'est jamais
+    refaite.** Coupée pendant l'action validée, ou après l'enregistrement de son résultat, elle est
+    finie, sa demande close, et la personne l'apprend une fois, dans la conversation, directe ou de
+    groupe, et là où elle a pu décider. Dans un groupe, la ligne qui attendait la validation le dit
+    au lieu de rester « en attente ». Avant, elle était refaite à l'essai suivant, et, coupée à son
+    cinquième essai, elle restait prise pour toujours, sans avis.
+  - **Une reprise coupée sans avoir rien pu faire est refaite comme un premier essai**, sans avis :
+    une demande encore approuvée ou refusée, sans résultat, une demande déjà finie, ou la suite d'un
+    objectif, qui n'est qu'une écriture en base.
+  - **Le bail d'une réponse reprise tient par l'échéance que reçoit vraiment son tour.** La boucle
+    des réponses n'accepte que les lanceurs faits par `lanceurDesReprises`, qui ne reçoit pas
+    d'autre échéance que celle par défaut, et le test lit l'échéance d'un tour lancé par lui.
+- **Partage privé : un « Autoriser une fois » fait partir un envoi, une fois** (#458, relevé par la
+  PR 448). Validations coupées, un seul « Autoriser une fois » sur la carte du partage privé pouvait
+  faire partir deux envois : l'appel autorisé, rejoué avant la reprise de sa demande, partait, puis
+  la reprise disait de renvoyer, et le renvoi passait par la fenêtre de 30 minutes. Un appel
+  identique dont la carte attendait encore partait aussi sur l'accord d'un autre, et sa ligne de
+  refus disait ensuite « refusé » pour un contenu parti. Un refus plus récent ne fermait pas la
+  fenêtre.
+  - **L'accord sert une fois.** Il ne sert qu'après la reprise de sa demande, qui demande de
+    renvoyer. Le premier envoi qui l'utilise est inscrit sur la demande, sous verrou, et aucun autre
+    ne part sur cet accord. Avant la reprise, l'appel autorisé rejoué attend.
+  - **La fenêtre de 30 minutes reste, à usage unique.** Elle se ferme sur un refus plus récent du
+    même contenu dans la même conversation, ou sur une demande close sans accord. Un appel dont la
+    carte attend encore n'y passe pas : sa carte décide.
+  - **Un envoi parti n'est jamais lu comme un refus.** Rejoué après son départ, il ne repart pas :
+    le collègue IA lit qu'il est déjà parti, et le registre n'écrit aucune ligne de refus.
+  - **À savoir** : la personne voit davantage de cartes. Un second envoi identique dans les
+    30 minutes, un relais identique répété validations activées, et chaque réponse identique d'une
+    conversation de groupe demandent leur propre carte. « Pour cette conversation » et « Toujours
+    ici », réponses de cartes plus anciennes, valent toujours pour plusieurs envois. Le défaut est
+    présent dans toutes les versions publiées et n'a été vu qu'en test. Aucune migration : l'appel
+    qui utilise l'accord est inscrit dans l'action de la demande.
+- **Fournisseurs d'identité : une identité déjà tenue par un autre émetteur est refusée
+  clairement, et ne laisse personne sans compte** (#459).
+  - Un fournisseur retiré par **Administration → Fournisseurs d'identité** puis réenregistré sous
+    le même identifiant avec un autre émetteur garde les comptes de l'ancien. Quand le nouveau rend
+    une identité (`sub`, `NameID`) qu'un ancien compte porte, pour une autre adresse, la connexion
+    répondait 500 avec SCIM, et sans SCIM refusait sans le dire (`unable to create user`) en
+    laissant la personne créée sans compte. Elle est maintenant refusée avant l'écriture du compte,
+    par le code `account_issuer_conflict` et une phrase ; la personne créée par cette connexion est
+    retirée, et le refus est inscrit (`session.refused`, avec les deux émetteurs).
+  - Le retrait d'un fournisseur dit combien de comptes de personnes restent liés à son identifiant
+    (`linkedAccountsKept`, dans la réponse et dans `identity_provider.removed`). Il ne les supprime
+    toujours pas : c'est ce qui permet de réenregistrer le même fournisseur après un changement de
+    `KEY_ENCRYPTION_KEY`.
+  - Le guide de l'administrateur dit ce que coûte un changement d'émetteur : une personne qui
+    revient avec la même adresse est refusée (`account not linked`), que les anciens comptes soient
+    là ou non.
+- **Erreurs des outils : l'erreur que lève un outil écrite au registre sans son adresse, et le
+  refus de Google Drive borné, avec son code court** (#460, suites de la PR 452).
+  - **Le registre d'un appel qui lève** (`mcp.call_failed`) suit la règle du détail d'une erreur :
+    le message est mis sur une ligne, coupé à 300 caractères et échappé. L'adresse qu'il porte est
+    remplacée par `(address removed)`, avec tout ce qui la suit ; la cause qui la précède reste
+    lisible. Il était écrit brut, adresse comprise, quand le modèle en lisait déjà la version
+    propre. Un refus d'Escouade et une faute du déploiement gardent leur phrase.
+  - **Le refus de Google Drive** rend le code court que Google y joint, après le statut :
+    `(403, SERVICE_DISABLED)` pour l'API non activée, dont la phrase porte l'adresse de la console
+    et n'est pas recopiée. Seul un code qui en a la forme est recopié. Son corps est lu borné
+    (20 000 caractères), comme celui de Docs et de Fichiers ; il était lu en entier.
+  - **Guide des agents** : parmi les envois par une application connectée, seul un envoi reconnu
+    (un message Slack) passe par la carte qui demande à chaque fois. Une page écrite dans Notion
+    peut partir sans carte, selon les règles de validation.
+  - **À savoir** : les lignes du registre écrites avant cette version gardent le message brut,
+    adresse comprise (le registre est en ajout seul), jusqu'à leur purge. Un message d'erreur
+    au registre peut désormais finir par `(address removed)`. L'échec qu'un tiers rapporte au
+    lieu de lever (serveur MCP distant, Composio, Arcade), et la vérification d'une connexion
+    Composio qui n'aboutit pas, suivent la même règle depuis #472 (voir son entrée).
+- **Interface générée : un fond écrit `url(…)` par le modèle ne charge plus rien** (#463, suite de
+  #433). Le SDK de CopilotKit pose telles quelles dans le style plusieurs propriétés libres des
+  composants A2UI (`background`, `hoverBackground` au survol d'un `Pressable`, les couleurs d'un
+  `PulseIndicator`, la peinture d'un `Svg`…) : écrite `url(…)`, une valeur faisait demander
+  l'adresse par le navigateur dès l'affichage, chaîne de requête comprise (mesuré dans Chromium).
+  - Chaque composant du catalogue d'Escouade passe par une enveloppe (`a2ui-css.ts`) qui retire,
+    avant l'affichage, toute valeur qui chargerait une adresse en CSS (`url(`, `image-set(`,
+    `-webkit-image-set(`, `image(`, `cross-fade(`, `src(`, `element(`, `@import`), quelle que soit
+    la propriété ou la casse, échappements et commentaires CSS compris (un `/*` entre guillemets
+    n'en ouvre pas, et la valeur est toujours lue aussi sans rien en retirer), valeurs liées au
+    modèle de données comprises. Le texte affiché garde sa valeur. Les composants qu'un SDK plus
+    récent ajouterait passent aussi par l'enveloppe.
+  - La garde du manifeste lit maintenant chaque propriété qui porte une adresse (`…Url`, `…Image`,
+    `avatar`, `thumbnail`, `logo`, `cover`…) : une propriété nouvelle, même sur un composant déjà
+    traité, fait échouer les tests.
+  - Reste ouvert : le HTML de l'interface générée en HTML, que le même interrupteur
+    (`OPENBOT_GENERATIVE_UI`, fermé par défaut) ouvre.
+  - Vérifié par `app/tests/a2ui-css.test.tsx`, `app/tests/a2ui-medias.test.tsx` et, dans un vrai
+    Chromium, `app/tests/images-exterieures-navigateur.test.tsx`.
+- **Déconnexion d'un connecteur OAuth : les suites de #75** (#464). La déconnexion révoque le jeton
+  sous le verrou de sa ligne du coffre, celui que prend le rafraîchissement : un rafraîchissement
+  qui tombe pendant la révocation attend, puis trouve le jeton révoqué, et ne peut plus laisser un
+  jeton tourné valable chez le fournisseur. Un registre qui échoue ne fait plus dire « impossible »
+  à la page : la déconnexion est faite, et le journal du serveur dit l'échec
+  (`oauth-disconnect-not-recorded`). **Administration > Identifiants**, **Révoquer** sur le jeton
+  d'une personne pour un connecteur OAuth du catalogue le révoque d'abord chez le fournisseur, avec
+  la même règle (borné, sans bloquer) ; `credential.revoked` porte la réponse du fournisseur, et un
+  échec y est « Non abouti ». La déconnexion qui suit le dit (`revocationSkipped: vault_revoked`).
+  La page d'administration du connecteur offre **Déconnecter** sur le compte de l'administrateur,
+  avec la même confirmation. Après la déconnexion de Docs ou de Fichiers, l'autre connecteur de La
+  Suite est éprouvé au fournisseur d'identité : s'il est tombé avec, la page le dit et le montre à
+  reconnecter.
+- **Connexion : une personne refusée lit pourquoi, et l'administrateur voit ce qu'un retrait
+  laisse** (#469).
+  - Un refus au retour du fournisseur (ProConnect, ou un fournisseur SSO enregistré, OIDC comme
+    SAML) ramène la personne sur la page de connexion, avec son code (`/sign?error=<code>`), et la
+    page écrit une phrase en français : domaine non admis, accès retiré, connexion d'organisation
+    exigée, identité tenue par un autre émetteur, et les codes courants de la bibliothèque de
+    connexion. Un code inconnu donne une phrase générique ; la page n'écrit jamais le texte de
+    l'adresse. Avant, un refus de domaine ou d'accès retiré répondait 403 en JSON, et les autres
+    menaient en production à `/?error=…`, que rien ne lisait. L'adresse de la page vient de la
+    configuration, jamais de la requête.
+  - **Administration → Fournisseurs d'identité** dit, après un retrait, combien de comptes de
+    personnes restent liés à l'identifiant. Le nombre est compté avant le retrait ; si le comptage
+    échoue, rien n'est retiré.
+  - Le onzième fournisseur qu'un même administrateur enregistre est refusé avec une phrase qui dit
+    la limite (10, posée explicitement), au lieu de « Impossible de modifier ce fournisseur
+    d'identité ».
+  - Sans SCIM, la personne qu'une connexion refusée venait de créer n'est plus retirée quand une
+    autre connexion de la même adresse lui a rattaché un compte entre-temps, y compris un compte en
+    cours d'écriture : le retrait verrouille d'abord la personne, attend ce compte, puis ne retire
+    rien s'il a été validé. Avant, la personne partait, et ce compte avec elle. Un compte qui arrive
+    après le verrou échoue, et sa connexion est refusée sans rien perdre (revues des PR 462 et 484).
+- **Langue : l'activité, les règles et les lignes de détail des validations en français** (#470,
+  suite de #255) : dans l'activité d'un collègue IA, section **En cours**, une validation en attente
+  dit sa demande et sa raison comme sa carte (« Cliquer sur le lien « Python » sur
+  fr.wikipedia.org · Envoyer quelque chose à d'autres personnes vous est soumis à chaque fois. »).
+  Le serveur joint à la ligne ce que reçoit la carte, l'action, sa cible passée par le même
+  aperçu et l'identifiant de sa raison, sans changer son titre ni son détail anglais. Ce qu'une
+  action enverrait se lit « Texte », « Chemin », « Contenu », « Oui » et « Non » pour les outils
+  du produit ; l'argument d'une application garde le nom qu'elle lui donne. Le titre d'une règle
+  de validation prend les mots de la carte : « Cliquer », « Send email sur Gmail », « Toute action
+  sur Gmail ». Les cartes Slack et Teams restent en anglais. La ligne d'une tâche « Waiting for
+  your approval: … » reste en anglais, renvoyée à #196.
+- **Partage privé : ce que disent un accord déjà pris et un envoi peut-être parti** (#471, suites de
+  la PR 465 et de la PR 473). L'« Autoriser une fois » est inscrit au nom d'un appel avant que cet
+  appel envoie. Si le bureau des relais ou l'application tombait ensuite, rien n'était parti, mais
+  l'appel rejoué lisait « déjà parti ».
+  - **Le collègue IA lit « peut-être parti ».** Un envoi rejoué dont l'accord a déjà servi ne
+    repart jamais, et le collègue IA ne lit plus ni « déjà parti » ni « non envoyé » : il lit que
+    l'envoi a peut-être eu lieu, et qu'il doit le dire à la personne. « Déjà parti » reste pour le
+    seul relais que la reprise de l'accord a fait partir elle-même.
+  - **Par une application connectée**, cette réponse n'est plus marquée comme un refus dans la
+    conversation. Le registre n'en écrivait déjà aucun.
+  - **Un accord déjà donné n'est plus redemandé.** Dans le tour d'une personne, un envoi qu'elle a
+    autorisé, rejoué avant la reprise de son accord, ne lui fait plus dire qu'il attend sa
+    permission.
+  - **La carte d'un second envoi identique le dit.** Quand l'accord du même contenu a déjà servi à
+    un autre appel, par exemple l'appel d'origine rejoué avant le renvoi, la carte d'Escouade dit à
+    la personne que ce contenu a peut-être déjà été envoyé, et que l'autoriser le fera partir,
+    peut-être une seconde fois. La carte de Slack ou de Teams ne montre pas cet avertissement : ce
+    second envoi ne s'y autorise pas, et la messagerie renvoie vers Escouade.
+  - Tests ajoutés : la simulation des règles lit chaque motif du partage privé sous le sien, et un
+    accord inutilisable est essayé avec le vrai magasin des validations. Aucune migration.
+- **Erreurs des outils : l'échec qu'un outil rapporte écrit au registre sans son adresse, et le
+  refus de Microsoft 365 et de Grist sans adresse au modèle** (#472, suite de #460).
+  - **Le registre de l'échec qu'un tiers rapporte** (un serveur MCP distant, Composio, Arcade,
+    dans `mcp.call_failed`) suit la règle d'une erreur levée : une ligne, 300 caractères, échappé,
+    l'adresse remplacée par `(address removed)` avec tout ce qui la suit. La vérification d'une
+    connexion Composio qui n'aboutit pas (`unreachable` de `mcp.connection_verified`) aussi. Le
+    texte d'un connecteur d'Escouade n'y est pas échappé une seconde fois. Un échec rapporté
+    sans rien à lire (vide, blancs, invisibles) s'écrit `the tool reported an error`.
+  - **Le refus de Microsoft 365 et celui de Grist** passent la phrase de leur fournisseur par la
+    règle du détail d'une erreur, à la source, comme Google Drive : une phrase qui porte une
+    adresse n'est plus recopiée, ni au modèle ni au registre, et le refus ne dit que son statut.
+    Le corps du refus de Microsoft 365 est lu borné (20 000 caractères), comme celui de Google
+    Drive, de Docs, de Fichiers et de Grist.
+  - **À savoir** : les lignes du registre écrites avant cette version gardent leur texte,
+    adresse comprise, jusqu'à leur purge. La phrase d'un tiers y est désormais coupée à 300
+    caractères au lieu de 400. Pour un 403 de Microsoft 365, la phrase de Graph qui nomme la
+    permission manquante n'est plus recopiée si elle donne aussi une adresse.
+- **Règle des adresses : un hôte sans schéma suivi d'un chemin, et une adresse aux barres ou au
+  schéma encodés, ne sont plus recopiés** (#476, revue de la PR 468). La règle
+  (`PORTE_UNE_ADRESSE`) vaut pour le détail d'une erreur de Docs et de Fichiers, une panne du
+  réseau, le refus de Google Drive et l'erreur que lève un outil : un message qui porte une
+  adresse n'arrive pas au modèle, et le registre n'en garde que la cause qui la précède. Les
+  écritures que suit #472 ne changent pas.
+  - **Reconnues désormais** : un nom d'hôte ou une adresse IPv4 sans schéma suivis d'un chemin,
+    d'une requête ou d'une ancre, avec ou sans port (`stockage.exemple.fr/depot/x?X-Amz-Signature=…`,
+    `10.0.0.5:8443/chemin`), et les deux barres ou le schéma d'une adresse encodés en pourcentages,
+    une fois ou plus (`https%3A%2F%2F…`, `%2F%2F`, `%252F%252F`). Une adresse présignée écrite sans
+    `https://` partait avec sa signature.
+  - **Écartées, et recopiées** : un courriel (GFM en fait un lien `mailto:`, qui n'ouvre qu'un
+    brouillon ; il nomme souvent le compte en cause) et une adresse `data:` (elle n'appelle aucun
+    hôte, et l'interface ne la charge pas). Le commentaire de la règle et le guide du RSSI disent
+    pourquoi.
+  - **Restent recopiés** : un nom d'hôte seul ou avec son port, une adresse IP avec son port, un
+    bloc d'adresses (`10.0.0.0/8`), une version, une heure, un nom de fichier, et les messages de
+    Bun 1.4.3.
+  - **À savoir** : un nom de fichier ou de module suivi d'une barre ou d'un `#` (`chart.js/auto`,
+    `README.md#installation`) et une version en quatre nombres suivie d'une barre (`4.2.1.0/x64`)
+    se lisent désormais comme une adresse, et le message qui les porte n'est plus recopié. Un `?`
+    qui n'ouvre rien (le chaînage optionnel `data?.items` que Bun recopie, `config.json?)`) ne fait
+    pas une adresse. La règle ne voit toujours pas un hôte séparé de son chemin par une fin de
+    ligne, un chemin encodé sans schéma, un hôte sans point (`localhost:3000/…`) ni une adresse
+    IPv6 sans schéma (guide du RSSI).
+- **Langue : un fichier et son dossier partagé en français, intitulés d'arguments sans héritage**
+  (#493, suite de #470) : interface en français, une étape dans un dossier partagé de l'ordinateur
+  de la personne disait « todo.txt in share », dans la conversation comme dans le registre
+  (Paramètres > Activité, Administration > Registre). Elle dit « todo.txt dans share », et « dans
+  share » pour une commande sur tout le dossier ; l'interface anglaise ne change pas. Le garde-fou
+  des imports de l'interface couvre `inFolder`. Sous une carte de validation et sur les cartes
+  Slack et Teams, un argument nommé `constructor` avait pour intitulé le texte d'une fonction de
+  JavaScript : la table des sigles est lue sans ses propriétés héritées, et l'intitulé est tiré du
+  nom de l'argument (« Constructor »).
+- **Connecteurs OAuth : retrait sous verrou, page Identifiants** (#494). Le retrait d'une personne et
+  celui d'un connecteur révoquent chaque jeton sous le verrou de sa ligne du coffre, celui que prend
+  le rafraîchissement, comme la déconnexion depuis #464 : un rafraîchissement en cours finit
+  d'abord, et c'est le jeton qu'il vient d'écrire qui est révoqué chez le fournisseur, au lieu de
+  l'ancien. Plus aucun chemin ne lit le jeton à révoquer sans ce verrou. Un registre qui échoue
+  après une révocation par un administrateur ne fait plus répondre une erreur : la révocation est
+  faite, la page le dit, et le journal du serveur dit l'échec (`oauth-admin-revoke-not-recorded`).
+  **Administration > Identifiants**, **Révoquer** demande confirmation, puis dit en français ce qui
+  s'est passé chez le fournisseur pour le jeton d'une personne.
+- **Bancs de mutants : un mutant qui rend un fichier illisible est INVALIDE, et non plus « SURVIT »**
+  (#495, relevé par la PR 474). Il n'est compté ni tué ni survivant, et le banc échoue.
+  - **Erreur de syntaxe.** Le contrôle des textes, commun aux 22 bancs, analyse chaque fichier muté
+    (`.ts`, `.tsx`, `.js`…) avec l'analyseur de bun, sans l'exécuter. Un fichier muté qui ne
+    s'analyse plus, quand l'original s'analyse, arrête le banc avant toute suite. Le contrôle à sec
+    de la CI (`bancs-mutants-a-sec`) le voit donc dès la PR qui ajoute le mutant.
+  - **Fichier qui ne se charge plus** : erreur d'import (module, paquet ou nom importé absent), ou
+    expression régulière invalide, que l'analyseur de bun ne vérifie pas. Le banc commun
+    (`jouerLesMutants`) lit l'erreur dans ce que bun écrit hors de tout test, et affiche le mutant
+    `INVALIDE` avec elle. Ce verdict l'emporte sur un test en échec dans une autre suite. Une autre
+    erreur levée au chargement par le code muté lui-même ne compte toujours pas.
+  - Vérifié par `server/tests/banc-mutants-illisible.test.ts`, avec des mutants volontairement
+    illisibles (`fixtures/banc-mutants/illisible.ts`).
+- **Connexion : un refus lu une fois, une autorisation en cours gardée, une seule phrase** (#510).
+  - Le refus quitte l'adresse de la page de connexion une fois lu, sans rechargement : recharger la
+    page ou l'ouvrir depuis un favori ne fait plus relire un refus passé. Les autres paramètres de
+    l'adresse restent tels qu'ils étaient écrits.
+  - Une personne refusée au milieu d'une autorisation (avec un `flow_id`) revient sur la page de
+    connexion avec ce `flow_id`, et la reprend en se reconnectant. L'adresse de refus est construite
+    sur l'origine de la page et contrôlée par la bibliothèque de connexion ; une sonde lancée en
+    `NODE_ENV=production` vérifie qu'elle passe ce contrôle.
+  - Revenue du refus `sso_required`, la personne ne lit plus deux fois que la connexion
+    d'organisation est exigée : le bandeau s'efface tant que l'alerte, plus précise, est affichée.
+  - Le commentaire de `forgetUserCreatedByThisRequest` dit ce que ferait REPEATABLE READ (une erreur
+    40001, mesurée, et non une perte de compte), et le test de concurrence a un délai explicite.
+- **Partage privé : les suites de « peut-être parti »** (#511, suites de la PR 488 et de ses
+  revues). Aucun chemin ne relance un envoi dont l'accord a déjà servi.
+  - **Un envoi perdu après l'accord se dit.** Si le bureau des relais tombe juste après qu'un
+    relais a pris l'« Autoriser une fois », le registre écrit `agent.handoff_failed` (motif
+    `private_share_send_failed`, sans le contenu), et le collègue IA lit que le relais n'est
+    peut-être pas parti. Pour un relais comme pour une question dont la route tombe, le
+    propriétaire reçoit un avis dans la conversation, et dans Slack ou Teams si elle y est liée.
+  - **Une réponse de groupe perdue le dit en français.** Quand la reprise d'une réponse retenue
+    tombe avant de la montrer, les membres ne lisent plus le texte anglais écrit pour le collègue
+    IA : ils lisent qu'elle n'a pas été montrée, et qu'ils peuvent la redemander.
+  - **L'avertissement « peut-être déjà envoyé » se décide à la lecture.** La carte d'un partage
+    ouverte avant qu'un envoi identique parte avertit dès qu'il est parti, dans Escouade. Une carte
+    déjà dans Slack ou Teams ne s'y autorise plus : la messagerie renvoie vers Escouade, et la
+    refuser reste possible. Un relais parti par sa propre reprise (validations activées) fait
+    avertir aussi la carte d'un relais identique.
+  - **Le registre d'un rejeu déjà autorisé** écrit `private_share_awaiting_resume`, et non plus
+    `private_share_pending`, qui disait le propriétaire attendu alors qu'il avait répondu.
+  - **Le fil de la conversation** dessine un envoi « déjà parti » ou « peut-être parti » comme une
+    étape non exécutée, avec une phrase en français, et non plus comme un résultat d'outil.
+  - Aucune migration.
+- **Files de reprise : rien ne reste en attente, rien n'est perdu sans être dit, et une tâche qui
+  attend ne dérange plus sa conversation** (#512, suites de la PR 489).
+  - **Une routine ou un objectif dont la validation a été coupée après avoir pu agir** finit en
+    échec, avec sa raison, au lieu de rester « en attente » pour toujours, et la personne l'apprend.
+    L'action n'est jamais relancée.
+  - **La reprise d'un objectif coupée après la remise en file de son run** n'est plus lue comme
+    celle d'une conversation : ni avis de coupure, ni tour lancé à sa place. L'objectif se reconnaît
+    à son run qui attend la validation, ou à la marque que la reprise écrit dans sa ligne de la file
+    avant de le remettre en file. Une validation ouverte par le tour qui répond à la question d'un
+    objectif, qu'aucun run n'attend, reprend sa conversation comme toute autre.
+  - **Une reprise coupée de nouveau après son dernier essai, ou laissée prise par une erreur,** est
+    finie puis dite, au lieu de rester prise pour toujours sans avis. Si rien n'avait pu partir, la
+    phrase le dit, et la personne peut redemander. Un abandon qui échoue ne rend plus la reprise,
+    et la purge ne retire jamais une reprise encore prise.
+  - **Le bail d'une reprise est renouvelé tant qu'elle tourne**, une heure au plus : une action
+    validée plus longue que quinze minutes n'est plus prise pour coupée.
+  - **Une tâche qui attend sa conversation occupée** ne réécrit plus sa demande à chaque essai, et
+    n'éteint plus le point « au travail » de l'autre tour.
+  - **Dans un groupe**, l'avis d'une coupure ne parle plus de « your decision » aux autres membres.
+  - **Une tâche faite puis relancée** se rouvre quelle que soit l'avance de l'horloge du serveur sur
+    celle de la base : les deux heures comparées sont celles de la base.
+- **Tours interrompus : relais, sous-agents et demandes retirées** (#516), suite de #454 : dans
+  un tour sans navigateur, un relais (`message_bot`) ou un sous-agent (`run_subagent`) laissé
+  sans réponse par le tour d'avant reçoit la consigne de ne pas être refait dans ce tour, comme
+  une action d'ordinateur, au lieu de « vérifie avant de refaire » : mesuré, le relais peut
+  partir même si le tour s'arrête pendant l'appel, et l'appel qu'un sous-agent avait en cours peut
+  aller à son terme après le tour, si bien que vérifier ne voit pas encore leur effet. La
+  personne lit « Peut-être exécuté, ou encore en cours », suivi de la consigne que le collègue IA
+  a reçue : ne pas le refaire. Une demande retirée pendant qu'elle attendait la personne remplace désormais le « peut-être
+  exécuté » qu'un autre tour avait écrit pour le même appel : rien n'a été exécuté. Le guide dit
+  partout « a pour consigne de » là où il promettait que le collègue IA ne refait pas une action
+  sans vérifier, et explique pourquoi aucun contrôle par le code ne refuse un nouvel appel
+  identique. Écarté, avec sa raison dans le guide : une action d'ordinateur d'un tour sans
+  navigateur que le navigateur répare avant tout autre tour reste « non exécutée ». Guide des
+  administrateurs, « Ce que le collègue IA lit d'un appel resté sans réponse ».
+- **Bancs de mutants : les suites de la PR 500** (#517). Un mutant qui rend un fichier illisible est
+  INVALIDE dans les 22 bancs, et le contrôle à sec en voit davantage.
+  - **Compilation sans exécution.** L'analyse du fichier muté, faite avant toute suite et au contrôle
+    à sec de la CI, compile aussi le module avec JavaScriptCore (`SourceTextModule` de `node:vm`),
+    sans le lier ni l'exécuter. Elle voit donc une expression régulière littérale invalide, ou un
+    `delete` interdit en mode strict, que l'analyseur de bun laissait passer jusqu'au passage entier.
+    Les macros de bun y sont refusées : une macro s'exécutait pendant l'analyse, depuis #495. Sur les
+    1 371 fichiers `.ts` et `.tsx` de `server/src`, `server/scripts`, `app/src`, `shared`,
+    `toolkit/src` et `agent-computer/src`, un seul n'est pas vérifié, faute de se transpiler :
+    `app/src/skins/openduet/tab-bar.tsx`, que ne mute aucun banc.
+  - **Les douze bancs qui jugent eux-mêmes** passent par le juge commun (`jugerLeLancement`) et
+    comptent par `bilanDesMutants` : un fichier qui ne se charge plus (erreur d'import, expression
+    régulière construite au chargement) y rend le mutant INVALIDE, au lieu d'un faux « tué ».
+  - **`mutants-lecture-web.ts`** ne cherche plus `SyntaxError` ou `ReferenceError` dans la sortie,
+    une règle qui manquait une erreur d'analyse de bun et comptait invalide un vrai « tué ».
+  - **`mutants-lasuite.ts`** ne lance plus que les numéros donnés en arguments, affichés sur chaque
+    ligne.
+  - Vérifié par `server/tests/banc-mutants-illisible.test.ts` (un banc factice qui juge lui-même) et
+    `server/tests/bancs-mutants-structure.test.ts` (chaque banc qui lance ses suites passe par le
+    juge commun, et `mutants-lasuite.ts`, lancé avec un numéro, ne joue que lui).
+- **Erreurs des tiers : la cause d'un refus de Microsoft 365, et ce que disent encore les
+  routines, Composio et Google Drive** (#519, suites de #472).
+  - **Microsoft 365** : le code de Graph suit le statut du refus
+    (`Microsoft 365 refused this request (403, ErrorAccessDenied).`), même quand la phrase porte
+    une adresse et n'est pas recopiée. Il n'est recopié que s'il a la forme du code court de Google
+    Drive (une lettre, puis des lettres, des chiffres ou `_`, 63 caractères au plus). Le corps d'une
+    réponse réussie est lu borné, à 2 000 000 caractères, au lieu d'être lu en entier : une lecture
+    plus longue est refusée (lue vide, une liste aurait dit qu'il n'y avait rien), et une écriture
+    faite reste dite faite.
+  - **Routines, objectifs et déclencheurs** : le message d'une erreur inattendue suit la règle du
+    détail d'une erreur, sans la requête ni les valeurs d'une requête refusée par la base. S'il
+    porte une adresse ou s'il est vide, une phrase fixe le remplace.
+  - **Composio** : le refus d'une vérification montre à la personne la phrase de Composio par la
+    même règle que le registre, sans adresse ni ce qui la suit, et sans échappement Markdown.
+  - **Google Drive** : un échec de `read_file_content` ne recopie plus le nom d'un fichier, ni son
+    type, quand ils portent une adresse : le fichier y est nommé par son identifiant, et son type
+    par `binary`.
+  - **Registre** : un échec rapporté fait seulement de U+2800 s'écrit `the tool reported an error`,
+    comme un texte vide, quel que soit le transport ; fait seulement de caractères de contrôle,
+    aussi pour un connecteur d'Escouade (chez un tiers, la règle en a déjà fait U+FFFD, qui se
+    voit).
+  - **À savoir** : le code de Graph dit la sorte de refus, pas la permission qui manque, que seule
+    la phrase nommait. La phrase d'un tiers que lit la personne est coupée à 300 caractères.
+    Les lignes du registre écrites avant cette version ne changent pas.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

@@ -15,6 +15,7 @@ import {
   type ApprovalDecision,
   type ApprovalPolicyOutcome,
   type ApprovalRecord,
+  type ApprovalStore,
   approvalPreview,
   offersStandingRule,
 } from "../approvals/types";
@@ -80,6 +81,11 @@ export type PairedApprovals = {
      * décision, si un même partage privé a peut-être déjà été envoyé ({@link decidedNow}).
      */
     list?(ownerUserId: string): Promise<ApprovalRecord[]>;
+    /**
+     * Escouade (#524, point 4) : les accords du même contenu au-delà des 100 dernières demandes
+     * (`servedLike` de approvals/types.ts), pour la même lecture.
+     */
+    servedLike?: ApprovalStore["servedLike"];
   };
   decide(
     ownerUserId: string,
@@ -571,13 +577,19 @@ function notDecidedInChat(action: {
  * partage privé dont un même contenu a peut-être déjà été envoyé, et son `readReasonFirst`, se lisent
  * ici, au moment de la carte comme à celui de la décision, et non seulement tels que la demande les a
  * reçus à son ouverture : une carte déjà dans Slack ou Teams qui devient « à avertir » ne s'y autorise
- * plus.
+ * plus. Escouade (#524, point 4) : quel que soit le nombre de demandes ouvertes depuis l'envoi.
  */
 async function decidedNow<
   T extends Awaited<ReturnType<PairedApprovals["store"]["get"]>>,
 >(deps: OpenTagAgentDeps, ownerUserId: string, id: string, record: T) {
-  const others = (await deps.approvals?.store.list?.(ownerUserId)) ?? [];
-  return withUsedBeforeWarning({ ...record, id }, others);
+  const store = deps.approvals?.store;
+  const others = (await store?.list?.(ownerUserId)) ?? [];
+  return withUsedBeforeWarning(
+    store?.servedLike ? { servedLike: store.servedLike.bind(store) } : {},
+    ownerUserId,
+    { ...record, id },
+    others,
+  );
 }
 
 /**

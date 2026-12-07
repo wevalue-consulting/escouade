@@ -320,7 +320,12 @@ export function laSuiteErrorDetail(body: unknown): string {
     if (said === "") return;
     if (name !== null && nommeUneAdresse(name)) return;
     const part = name === null ? said : `${name}: ${said}`;
-    if (PORTE_UNE_ADRESSE.test(commeLu(part))) return;
+    /*
+     * La règle lit la partie telle qu'elle sera recopiée : sur une ligne, puis sans ses blancs de
+     * tête (revue de la PR 525). `commeLu` n'en lit que le début ; des blancs de tête, que le
+     * `trim` final retire, y cacheraient l'adresse qui les suit.
+     */
+    if (PORTE_UNE_ADRESSE.test(commeLu(surUneLigne(part).trim()))) return;
     parts.push(part);
   };
   const errors = (body as { errors?: unknown }).errors;

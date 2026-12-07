@@ -1388,11 +1388,21 @@ export function createApp(
       );
     }
 
-    if (revoked) {
-      await peopleStore.retireOwned(userId, context.var.actor.id);
-    }
+    /*
+     * Escouade (#522) : le retrait va au bout même quand le registre échoue sur l'un des accès, et
+     * la réponse le dit à part (`notRecorded`, un nombre) : la personne est retirée, ses accès
+     * aussi, et l'administrateur sait que le registre en a manqué. Le journal du serveur garde
+     * chacun (`connector-retire-not-recorded`).
+     */
+    const retirement = revoked
+      ? await peopleStore.retireOwned(userId, context.var.actor.id)
+      : undefined;
+    const notRecorded = retirement?.notRecorded;
 
-    return context.json({ person: await peopleStore.find(userId) });
+    return context.json({
+      person: await peopleStore.find(userId),
+      ...(notRecorded ? { notRecorded } : {}),
+    });
   });
 
   /*
@@ -1581,20 +1591,36 @@ export function createApp(
         });
         if (personToken) {
           // Escouade (#494) : et le connecteur, pour que la page Identifiants dise ce qui s'est passé.
-          const { id, revokedAt, connector, disconnect, ...vendorRevocation } =
-            personToken;
+          const {
+            id,
+            revokedAt,
+            connector,
+            disconnect,
+            notRecorded,
+            alsoEnded,
+            ...vendorRevocation
+          } = personToken;
           return context.json({
             credential: { id, revokedAt },
             vendorRevocation,
             connector,
             disconnect,
+            // Escouade (#522) : l'autre connecteur de La Suite tombé avec, et un registre en échec.
+            ...(alsoEnded ? { alsoEnded } : {}),
+            ...(notRecorded ? { notRecorded } : {}),
           });
         }
+        /*
+         * Escouade (#522) : révoqué, même quand le registre échoue ; l'échec est dit à part
+         * (`notRecorded`), comme pour le jeton d'une personne.
+         */
+        const { notRecorded, ...credential } = await credentialService.revoke(
+          context.req.param("credentialId"),
+          context.var.actor.id,
+        );
         return context.json({
-          credential: await credentialService.revoke(
-            context.req.param("credentialId"),
-            context.var.actor.id,
-          ),
+          credential,
+          ...(notRecorded ? { notRecorded } : {}),
         });
       } catch (error) {
         // Not found or already revoked: the second click on Revoke, answered as what it is.
@@ -2392,9 +2418,18 @@ export function createApp(
            * Escouade (#471) : un envoi déjà parti, ou peut-être parti, sur l'accord du propriétaire,
            * que le partage privé ne refait pas : sa phrase sans la marque de refus, comme à la porte
            * de `plugins/tools.ts`. Avant le refus, dont c'est une sous-classe.
+           *
+           * Escouade (#524, point 6) : et sans `isError`. Ni une panne ni un refus : rien n'a été
+           * appelé. Seul un harnais distant lit ce drapeau ici (une action validée s'exécute dans le
+           * serveur, `approvals/execute.ts`, pas par cette porte). Un harnais qui en fait un échec, comme
+           * celui du Claude Agent SDK (`{"error": true, "content": …}`, voir `flaggedFailure` dans
+           * `app/src/lib/plugins/tool-result.ts`), faisait lire à la personne une étape finie comme
+           * les autres, avec cette enveloppe et la phrase anglaise du collègue IA. Sans le drapeau, la
+           * phrase arrive seule, comme à la porte de `plugins/tools.ts`, et le fil la dit « non
+           * exécutée », en français (`notSentAgain`).
            */
           if (error instanceof PrivateShareSentError) {
-            return context.json({ text: error.message, isError: true });
+            return context.json({ text: error.message, isError: false });
           }
           if (error instanceof PluginRefusedError) {
             return context.json({

@@ -425,8 +425,17 @@ export function mountServerRoutes({
     const wasShared =
       shared !== undefined &&
       (await store.serverAddress(serverId))?.accountMode === "shared";
+    /*
+     * Escouade (#522) : ce que le registre n'a pas pu inscrire pendant le retrait, qui est allé au
+     * bout quand même. Dit à part dans la réponse (`notRecorded`, un nombre) ; le journal du serveur
+     * garde chaque inscription manquée (`connector-removal-not-recorded`).
+     */
+    let notRecorded: number | undefined;
     try {
-      await store.removeServer(serverId, actorEmail(context));
+      ({ notRecorded } = await store.removeServer(
+        serverId,
+        actorEmail(context),
+      ));
     } catch (error) {
       if (isDeploymentFault(error)) {
         return context.json({ error: deploymentFaultSentence(error) }, 409);
@@ -489,7 +498,7 @@ export function mountServerRoutes({
         );
       }
     }
-    return context.json({ ok: true });
+    return context.json({ ok: true, ...(notRecorded ? { notRecorded } : {}) });
   });
 
   /**

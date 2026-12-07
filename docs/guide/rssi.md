@@ -330,9 +330,48 @@ ligne.
     avec l'identifiant, le connecteur, la personne, l'administrateur et la réponse du fournisseur,
     sans jeton ni adresse). La page **Identifiants** demande confirmation avant **Révoquer**, puis
     dit en français ce qui s'est passé chez le fournisseur : accepté, non confirmé (« Non abouti »
-    au registre, avec où couper l'accès), ou sans révocation possible (#494). La révocation par un
-    administrateur n'éprouve pas l'autre connecteur de La Suite de la personne, comme le fait sa
-    propre déconnexion : la page dit seulement qu'il a pu tomber.
+    au registre, avec où couper l'accès), ou sans révocation possible (#494). Le registre en échec y
+    est dit à part : « Le registre n'a pas pu inscrire cette révocation : elle a bien eu lieu, et le
+    journal du serveur la garde » (#522). **La révocation par un administrateur éprouve l'autre
+    connecteur de La Suite de la personne (#522)**, comme sa propre déconnexion depuis #464, par le
+    même chemin et avec la même borne : après une révocation acceptée de Docs ou de Fichiers, et
+    seulement alors, un renouvellement au point de jetons du fournisseur d'identité, celui que
+    chaque appel contacte déjà (10 secondes au plus, `TOKEN_TIMEOUT_MS`). Sur `invalid_grant`, son
+    jeton est révoqué au coffre ; la page **Identifiants** nomme le connecteur tombé, et le
+    registre le porte (`sessionSiblingsEnded` sur `credential.revoked`). Sinon rien n'en est dit.
+    Un coffre illisible pendant l'épreuve ne change rien à la révocation, et le journal du serveur
+    l'écrit (`oauth-session-sibling-unchecked`, qui dit alors qu'un administrateur a révoqué).
+  - **Ce que l'administrateur voit quand le registre échoue (#522).** Règle : une révocation qui
+    a eu lieu se dit comme faite, même si son registre échoue ; le registre en échec se dit à part,
+    jamais en silence. Seule l'inscription au registre est rattrapée : une panne du coffre ou de sa
+    transaction remonte comme avant, puisqu'elle peut laisser un jeton valable.
+    - **Retrait d'une personne** (Personnes › Retirer) **et retrait d'un connecteur** : la boucle
+      va au bout. Avant #522, un registre qui échouait sur un accès arrêtait le retrait : les
+      jetons suivants restaient valables chez le fournisseur et au coffre, et seul un second retrait
+      finissait le travail, sans que rien ne le dise. Désormais chaque accès est révoqué ; la
+      réponse compte les lignes que le registre n'a pas pu inscrire (`notRecorded`), et la page
+      Personnes ou celle du connecteur l'affiche en alerte : « Le registre n'a pas pu inscrire N
+      étapes de ce retrait. Elles ont bien eu lieu, et le journal du serveur garde ce que le
+      registre n'a pas pu écrire. » Chaque ligne manquée est au journal du serveur
+      (`connector-retire-not-recorded` pour une personne, `connector-removal-not-recorded` pour un
+      connecteur), avec le genre de l'événement, sa cible et son contenu tel que le registre l'aurait
+      écrit, moins l'administrateur du retrait d'un connecteur, que le registre nomme par son
+      adresse : identifiants et mots d'une liste fermée, jamais un jeton ni une adresse. Rien n'est
+      redemandé au fournisseur. Le retrait par l'annuaire (SCIM) n'a pas d'administrateur à qui le
+      dire : seul le journal du serveur l'écrit. **Une réserve, pour le retrait d'un connecteur
+      seulement** : les applications sœurs qu'un courtier ferme avec lui, quand elles partagent une
+      connexion chez lui (le cas d'Arcade), sont inscrites par un autre chemin, que #522 n'a pas
+      changé. Un registre qui y échoue arrête encore le retrait, avant que le connecteur ne soit
+      retiré, et un second retrait le finit. Chez Composio, chaque application est sa propre
+      connexion : il n'y a pas d'application sœur, et la réserve ne joue pas.
+    - **Révocation d'un identifiant** (Identifiants › Révoquer) : le jeton d'une personne comme tout
+      autre identifiant (une clé de modèle, par exemple) répond comme révoqué, avec le registre en
+      échec dit à part. Avant #522, un identifiant qui n'est pas le jeton d'une personne faisait
+      répondre une erreur (500) alors qu'il était révoqué, puis un 404 au second clic. Le journal
+      du serveur écrit `credential-revoke-not-recorded` (l'identifiant et l'administrateur), ou
+      `oauth-admin-revoke-not-recorded` pour le jeton d'une personne.
+    - **Déconnexion par la personne** : inchangée depuis #464, la page dit ce qui s'est passé et le
+      journal du serveur garde l'échec (`oauth-disconnect-not-recorded`).
 - **Quand une personne reconnecte un connecteur (#354)** : le nouveau jeton de rafraîchissement
   remplace l'ancien dans le coffre. Une fois le nouveau rangé, Escouade révoque l'ancien chez le
   fournisseur, sans que la personne attende, avec la même porte que le jeton refusé (10 secondes au
@@ -589,7 +628,24 @@ ligne.
         rien. Le chaînage optionnel que Bun 1.4.3 recopie dans ses erreurs
         (`(evaluating 'response.data?.items.length')`) et une question
         (`(did you mean config.json?)`) restent donc recopiés ; `?état=`, `?&sig=`, `#/cb?code=`
-        et `#!/` restent des adresses.
+        et `#!/` restent des adresses. Depuis #514, un `?` ou un `#` suivi d'une clé et de sa
+        valeur en ouvre une, quoi que la clé commence (`?.sig=`, `#?code=`), et le chemin ou la
+        requête peuvent être encodés (`hôte%2Fdepot%3Fsig%3D…`) ;
+      - depuis #514, un nom d'hôte sans point, avec son port, suivi d'un chemin, d'une requête ou
+        d'une ancre : `minio:9000/bucket/x?X-Amz-Signature=…`, `localhost:3000/api?token=…`, la
+        forme d'une adresse présignée écrite avec le nom d'un service de Compose. Le port a deux
+        chiffres au moins, le nom commence par une lettre, et un chemin fait de chiffres seuls
+        (`retry:10/20`) n'en est pas un ;
+      - depuis #514, une adresse IPv6 entre crochets suivie d'un chemin, d'une requête ou d'une
+        ancre, avec ou sans port : `[fd00::1]:8443/chemin` ;
+      - depuis #514, un compte et son secret devant un hôte et son port, sans chemin :
+        `nom:secret@proxy.exemple.fr:3128`, l'adresse d'un mandataire avec son mot de passe, dont
+        GFM fait un lien `mailto:` vers `secret@proxy.exemple.fr` ;
+      - depuis #514, une requête ou une ancre qui porte une clé et sa valeur au début d'un mot, avec
+        ou sans le port et le chemin qui la précèdent (`/depot/x?X-Amz-Signature=…`, `?code=…`,
+        `redirect_uri=/cb?code=…`, `:9000/depot/x?…`, `9000/depot/x?…`) : la requête d'un hôte
+        passé à la ligne n'est plus recopiée, que la fin de ligne tombe avant le chemin, avant le
+        deux-points du port ou juste après.
     - Les deux se lisent sans aucun caractère ignorable par défaut d'Unicode, liants compris : un
       invisible glissé dans `refresh_url` ou entre deux barres n'y cache rien.
 
@@ -602,8 +658,11 @@ ligne.
     adresse porte une requête (un chemin, une requête ou une ancre, où vivent une signature, un
     `state`, un `code`), ou GFM en fait un lien qui ouvre une page d'un clic (`www.`).
     - Un nom d'hôte seul, ou une adresse IP, même avec son port (`getaddrinfo ENOTFOUND <hôte>`,
-      `connect ECONNREFUSED 10.0.0.5:8443`) : il nomme le service en panne. Un bloc d'adresses
+      `connect ECONNREFUSED 10.0.0.5:8443`, `connect ECONNREFUSED minio:9000`,
+      `connect ECONNREFUSED [fd00::1]:8443`) : il nomme le service en panne. Un bloc d'adresses
       (`10.0.0.0/8`) non plus.
+    - Une heure (`10:30:00`), un compte (`retry:1/3`), un `chemin:ligne:colonne` de pile d'appels
+      (`at foo (/app/src/x.ts:12:5)`), un indice ou une tranche (`items[0]`, `[1:2]`) (#514).
     - Une adresse de courriel. GFM en fait un lien `mailto:`, qui n'ouvre qu'un brouillon adressé à
       ce que la personne lit, et l'interface la montre en texte dans le résultat d'un outil. Elle ne
       porte aucune requête, et nomme souvent le compte en cause (une boîte non activée, un compte de
@@ -612,6 +671,11 @@ ligne.
     - Une adresse `data:`. Elle n'appelle aucun hôte, GFM n'en fait jamais de lien, et l'interface
       retire `data:` de tout lien et de toute image. « data: » est aussi un mot courant d'un message
       d'erreur.
+    - Un schéma sans `//` qui n'a ni hôte ni requête (#514) : `javascript:alert(1)`,
+      `file:/etc/passwd`. GFM n'en fait pas de lien, l'interface retire ces schémas de tout lien
+      écrit avec ses crochets, et `file:` nomme un chemin local, comme ceux qu'un message cite déjà.
+      `file://hôte/…` est reconnu par ses barres ; `ftp:hôte.fr/x` et
+      `mailto:chef@ministere.test?subject=…` le sont par leur chemin ou leur requête.
     - Un texte ordinaire qui porte un point, deux-points ou un `@` : une version (`v0.2.12`), une
       heure (`10:30`), un nom de fichier (`rapport.pdf`), un paquet (`bun@1.4.3`).
 
@@ -619,11 +683,30 @@ ligne.
     de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4 une version en
     quatre nombres suivie d'une barre. Ces messages sont tus à tort :
     `Cannot find module 'chart.js/auto'`, `index.html/…`, `README.md#installation`,
-    `version 4.2.1.0/x64`. Ce qu'elle ne voit pas : un hôte sans schéma séparé de son chemin par
-    une fin de ligne (chacun est lu seul, et aucun n'est une adresse), un hôte sans schéma dont le
-    chemin est encodé (`hôte%2Fdepot`), un hôte sans point avec son port et son chemin
-    (`localhost:3000/…`), une adresse IPv6 sans schéma, un compte et son mot de passe devant un
-    hôte sans chemin (`nom:secret@hôte:3128`).
+    `version 4.2.1.0/x64`. Sur le doute, rien ne sort : une ancre seule peut porter un secret
+    (`hôte#<jeton>`). Depuis #514, de même : `Error:500/Internal` (un mot, deux-points, un
+    nombre et une barre, comme un nom sans point avec son port et son chemin),
+    `ERROR:chef@ministere.test:25` (comme un compte, son secret, un hôte et son port), et la
+    requête qu'un message cite (`GET /v1.0/me/messages?$top=10 failed`, `Error #42=fatal`, ou
+    un nombre au début d'un mot qui se lit comme un port : `2026/12/x?ref=main`). La
+    cause qui précède reste au registre.
+
+    Ce qu'elle ne voit pas, et pourquoi :
+    - un hôte sans schéma séparé de son seul chemin, avec ou sans port, par une fin de ligne
+      (`hôte.fr` puis `/depot/x`, `minio` puis `:9000/x`) : chacun est lu seul, et un chemin absolu
+      seul ne se distingue pas d'un chemin de fichier qu'un message cite (`/app/src/x.ts`). Le
+      secret vit dans la requête, reconnue seule, port compris ;
+    - un compte et son mot de passe devant un hôte sans port ni chemin (`nom:secret@hôte.fr`),
+      qu'aucun signe ne distingue de `ERROR:chef@ministere.test` ;
+    - `ftp:hôte/x`, sans point ni port : GFM n'en fait pas de lien, l'interface retire `ftp:` de
+      tout lien écrit avec ses crochets, et un nom seul sans port ne se distingue pas de
+      `mot:mot/mot`.
+
+    Une entrée n'est lue que sur ses 20 000 premiers caractères (#514) : une adresse qui venait
+    après trois millions de caractères, le moteur de Bun cessait de la voir sans le dire. Les
+    textes qui suivent la règle n'en recopient que le début, 400 caractères au plus, sauf le nom et
+    le type d'un fichier Google Drive dans un refus, recopiés entiers : plus longs que ce que la
+    règle lit, ils sont tenus pour une adresse, et le refus nomme le fichier par son identifiant.
   - **Une panne du réseau suit la même règle** (#381, point 7). Quand Microsoft 365, Google Drive,
     Docs ou Fichiers (son API comme son stockage objet) ne répondent pas, le message dit `… could
     not be reached`, suivi de ce qu'en dit le runtime : connexion refusée ou coupée, nom
@@ -636,8 +719,9 @@ ligne.
     (`markdownText`). S'il porte une adresse, lue comme dans le détail
     d'une erreur de Docs (deux barres suivies d'un hôte, schéma, `www.`, même coupés par un
     invisible ou une fin de ligne ; depuis #476, les deux barres ou le schéma encodés en
-    pourcentages, et un nom d'hôte ou une adresse IPv4 sans schéma suivis d'un chemin), il n'est pas
-    recopié : le message s'arrête à `could not be
+    pourcentages, et un nom d'hôte ou une adresse IPv4 sans schéma suivis d'un chemin ; depuis
+    #514, un nom sans point avec son port et son chemin, une adresse IPv6, un compte et son secret
+    devant un hôte et son port, une requête seule, une suite encodée), il n'est pas recopié : le message s'arrête à `could not be
     reached.` ou `could not be downloaded.` L'adresse pré-signée d'un dépôt dans Fichiers porte sa
     signature, celle d'un téléchargement de SharePoint son `tempauth`. Un nom d'hôte seul
     (`getaddrinfo ENOTFOUND <hôte>`) n'est pas une adresse au sens de cette règle : il reste, et
@@ -1717,7 +1801,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   dans sa réponse (validations activées). Par une application connectée, cette réponse n'est pas
   marquée comme un refus dans la conversation. Depuis #511, le fil ne la dessine plus comme un
   résultat d'outil ordinaire : l'étape est « non exécutée », et la personne lit dans sa langue que
-  rien n'est parti cette fois-ci, et pourquoi. Dans le tour d'une personne, un envoi qu'elle a déjà
+  rien n'est parti cette fois-ci, et pourquoi. Depuis #524, la porte des collègues IA distants
+  (`/api/agent-tools/call`) la rend aussi sans `isError`, comme la porte du serveur : un harnais
+  qui fait de ce drapeau un échec, comme celui du Claude Agent SDK, l'enveloppait
+  (`{"error": true, "content": …}`), et le fil montrait une étape finie comme les autres, avec
+  cette enveloppe et la phrase anglaise. Une conversation déjà enregistrée garde son enveloppe, et
+  son étape se lit encore ainsi. Dans le tour d'une personne, un envoi qu'elle a déjà
   autorisé, rejoué avant la reprise, ne lui fait plus dire qu'il attend sa permission.
   Un relais ou une question qui tombe juste après avoir pris l'accord ne se perd plus sans trace
   (#511). Si le bureau des relais lève une erreur, le relais écrit `agent.handoff_failed`, motif
@@ -1731,6 +1820,25 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   (sa reprise est tombée avant de la montrer) ne montre plus aux membres le texte du collègue IA :
   ils lisent, en français, qu'elle n'a pas été montrée et qu'ils peuvent la redemander si elle
   n'apparaît pas ailleurs dans la conversation.
+  Depuis #524, la ligne `agent.escalation_failed` d'une question tombée après avoir pris l'accord
+  ne garde, elle aussi, que le motif `private_share_send_failed` et l'identifiant de l'accord : ni
+  la question, ni son pourquoi, ni l'erreur levée. Une question ordinaire dont la route tombe les
+  garde, comme avant. Un relais que le bureau refuse (`ok: false`, par exemple parce que le tour a
+  déjà sollicité autant de collègues IA que permis) après avoir pris l'accord est traité comme une
+  panne du bureau : la même ligne `agent.handoff_failed`, en plus de la ligne de refus que le
+  bureau écrit avec son motif, et le même avis au propriétaire. L'accord n'est pas rendu, car un
+  refus `duplicate` dit qu'un relais identique existe déjà. Le collègue IA ne lit plus que le
+  propriétaire est averti quand l'avis n'a pas pu partir (la conversation du run n'est plus là, ou
+  son écriture a échoué) : il lit qu'il doit le lui dire lui-même. Un avis écrit dans la
+  conversation compte comme parti, même si Slack ou Teams échoue ensuite. Dans une conversation de
+  groupe, une réponse que le propriétaire a refusé de partager se lit, pour les membres, en
+  français : le propriétaire du collègue IA a refusé de la partager avec le groupe. Avant, ils
+  lisaient la phrase anglaise écrite pour lui (« You declined sharing this with them »). Une
+  réponse close sans accord (retirée, ou dont l'accord n'a pas pu servir) se lit de même : l'accord
+  manquait. Seule la réponse refusée parce que la carte ne l'aurait pas montrée en entier garde sa
+  phrase : elle dit au collègue IA de l'envoyer en plusieurs messages, et il la relit au tour
+  suivant. Une réponse relayée dans le groupe dont l'accord a déjà servi se lit comme une réponse
+  retenue : elle n'a pas été montrée.
   Ce que la personne voit de plus : une carte pour un second envoi identique dans les 30 minutes,
   qui partait avant sur le même accord ; validations activées, une carte du partage pour un relais
   identique répété, qui partait avant sur l'accord du premier ; dans une conversation de groupe,
@@ -1745,8 +1853,14 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   #409). Une carte ouverte avant qu'un envoi identique parte, par exemple quand deux appels
   identiques attendent ensemble, avertit donc dès qu'il est parti. Cet avertissement n'a plus la
   limite des 30 minutes de la fenêtre : il vaut pour tout envoi identique déjà parti dans la même
-  conversation, parmi les 100 dernières demandes de la personne, quel que soit son âge, car un
-  contenu parti ne cesse pas de l'être. La carte de Slack ou de Teams ne
+  conversation, quel que soit son âge, car un contenu parti ne cesse pas de l'être. Depuis #524, il
+  vaut aussi quel que soit le nombre de demandes que la personne a reçues depuis : avant, il ne
+  lisait que ses 100 dernières demandes, et un envoi parti en sortait dès que ses collègues IA en
+  ouvraient 100 autres. Le serveur cherche les « Autoriser une fois » du même contenu, dans la
+  même conversation, par un index à part (`approval_requests_allow_once_idx`, migration 0097), et
+  en lit les 20 plus récents qui ont été repris. Pour qu'un envoi parti échappe à l'avertissement,
+  il faudrait, après lui, plus de 20 accords du même contenu qui n'ont rien fait partir (leur
+  reprise a échoué, ou aucun envoi ne les a pris). La carte de Slack ou de Teams ne
   montre pas la raison, d'où deux cas. Une demande qui avertit dès son ouverture n'arrive jamais
   en carte dans la messagerie : la messagerie envoie à la place un message qui renvoie vers
   Escouade, et aucune carte de la messagerie ne peut donc l'autoriser ni la refuser. Une carte déjà
@@ -1858,7 +1972,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - sans adresse, lue comme dans le détail d'une erreur de Docs (deux barres suivies d'un hôte,
     schéma, `www.`, même coupés par un invisible ou une fin de ligne ; depuis #476, les deux barres
     ou le schéma encodés en pourcentages, et un nom d'hôte ou une adresse IPv4 sans schéma suivis
-    d'un chemin). Le registre garde la cause :
+    d'un chemin ; depuis #514, un nom sans point avec son port et son chemin, une adresse IPv6, un
+    compte et son secret devant un hôte et son port, une requête seule, une suite encodée). Le
+    registre garde la cause :
     ce qui précède l'adresse reste, et l'adresse est remplacée par `(address removed)`, avec tout ce
     qui la suit. Une signature passée à la ligne après son adresse part donc avec elle.
     `Unable to connect to https://hôte/f?sig=…` s'écrit `Unable to connect to (address removed)`.

@@ -131,18 +131,58 @@ const NOM_D_HOTE = String.raw`(?:[a-z0-9_-]+\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]+)`;
 const IPV4 = String.raw`(?:\d{1,3}\.){3}\d{1,3}`;
 
 /**
- * Un `?` ou un `#` qui ouvre une requête ou une ancre : suivi d'autre chose qu'un blanc, un point,
- * une ponctuation de fin, un guillemet ou un second `?` (revue de la PR 491). Bun 1.4.3 recopie
- * l'expression en cause, chaînage optionnel compris : `(evaluating 'response.data?.items.length')`
- * n'est pas une adresse, ni `(did you mean config.json?)`. Le reste ouvre bien une requête ou une
- * ancre, et reste reconnu : `?état=`, `?&sig=`, `?[sig]=`, `#/cb?code=` (la route d'une
- * application), `#!/`. Une liste de ce qui ouvre (lettres, chiffres, `%`, `-`) laisserait fuir
- * ceux-là.
+ * Un nom d'hôte sans point (#514, point 1) : `localhost`, ou le nom d'un service de Compose
+ * (`minio`, `lasuite_minio`). Il commence par une lettre : une heure (`10:30:00`) n'en est pas un.
  */
-const OUVERTURE = String.raw`[?#][^\s.,;:)\]}'"?]`;
+const NOM_SANS_POINT = "[a-z][a-z0-9_-]*";
 
-/** Ce qui fait d'un hôte une adresse : un chemin (`/`), une requête (`?`) ou une ancre (`#`) qui suit. */
-const REQUETE = `(?:/|${OUVERTURE})`;
+/**
+ * Le port d'un nom d'hôte sans point : deux chiffres au moins. Un service n'écoute pas sur un port
+ * d'un chiffre, et `retry:1/3` ou `page:2/10` n'en ont pas.
+ */
+const PORT_A_DEUX_CHIFFRES = String.raw`:\d{2,5}`;
+
+/**
+ * Un compte ou une fraction après la barre (`retry:10/20`) : rien que des chiffres jusqu'à la fin du
+ * mot, au plus suivis d'une ponctuation de fin. Ce n'est pas un chemin.
+ */
+const FRACTION = String.raw`\d+[.,;:!?)\]}'"]*(?:\s|$)`;
+
+/**
+ * Une clé suivie de `=` après un `?` ou un `#` : la requête ou l'ancre qui porte une valeur (#514).
+ * La clé a 64 caractères au plus, ni blanc, ni `<`, `>` ou `!`, et le `=` n'est pas doublé : une
+ * comparaison (`a?.b==c`, `a?.b!==c`, `a?.b<=c`) ou un regard en arrière d'une expression régulière
+ * (`(?<=a)`) n'en sont pas. Aucune clé de requête réelle n'a ces caractères.
+ */
+const CLE_ET_VALEUR = String.raw`[?#][^\s=<>!]{1,64}=(?!=)`;
+
+/**
+ * Un `?` ou un `#` qui ouvre une requête ou une ancre.
+ * - Suivi d'autre chose qu'un blanc, un point, une ponctuation de fin, un guillemet ou un second `?`
+ *   (revue de la PR 491). Bun 1.4.3 recopie l'expression en cause, chaînage optionnel compris :
+ *   `(evaluating 'response.data?.items.length')` n'est pas une adresse, ni
+ *   `(did you mean config.json?)`. Le reste ouvre bien une requête ou une ancre, et reste reconnu :
+ *   `?état=`, `?&sig=`, `?[sig]=`, `#/cb?code=` (la route d'une application), `#!/`. Une liste de
+ *   ce qui ouvre (lettres, chiffres, `%`, `-`) laisserait fuir ceux-là. Une ancre seule en est une :
+ *   sur le doute, rien ne sort (`hote.fr#<jeton>`), et `README.md#installation` est tu à tort.
+ * - Suivi d'une clé et de `=` ({@link CLE_ET_VALEUR}), quoi que la clé commence (#514, ajout du
+ *   pilote) : `?.sig=`, `#?code=`, qu'un point ou un second `?` laissaient passer depuis la revue
+ *   de la PR 491. Le `?.` que Bun recopie n'a pas de `=` derrière lui.
+ */
+const OUVERTURE = String.raw`(?:[?#][^\s.,;:)\]}'"?]|${CLE_ET_VALEUR})`;
+
+/**
+ * Un chemin, une requête ou une ancre encodés en pourcentages, une fois ou plus (#514, point 5) :
+ * `%2F`, `%3F`, `%23`. `stockage.exemple.fr%2Fdepot%3FX-Amz-Signature%3D…` porte la requête de
+ * l'adresse en clair.
+ */
+const SUITE_ENCODEE = "%(?:25)*(?:2f|3f|23)";
+
+/**
+ * Ce qui fait d'un hôte une adresse : un chemin (`/`), une requête (`?`) ou une ancre (`#`) qui suit,
+ * en clair ou encodés.
+ */
+const REQUETE = `(?:/|${OUVERTURE}|${SUITE_ENCODEE})`;
 
 /**
  * Le nombre d'un bloc d'adresses (`10.0.0.0/8`) : un ou deux chiffres après la barre, puis
@@ -156,6 +196,26 @@ const BLOC = String.raw`\d{1,2}[.,;:!?)\]}'"]*(?:\s|$)`;
  * une adresse. Un `@` ou un `:` devant comptent : `nom:secret@hote.fr/…` est une adresse.
  */
 const DEBUT_D_HOTE = String.raw`(?<![\w.\-/\\])`;
+
+/**
+ * Une adresse IPv6 entre crochets (#514, point 2) : des chiffres hexadécimaux et au moins deux
+ * deux-points, 45 caractères au plus, puis une zone facultative (`%eth0`). `items[0]` ou `[a:b]`
+ * n'en sont pas, et `a[1:2:3]` non plus : le crochet commence un mot ({@link DEBUT_D_HOTE}).
+ */
+const IPV6 = String.raw`\[(?=[0-9a-f.]{0,45}:[0-9a-f.]{0,45}:)[0-9a-f:.]{2,45}(?:%[\w.~-]{1,32})?\]`;
+
+/**
+ * Le début d'un mot : le début du texte, un blanc, ou un guillemet, une parenthèse, un crochet ou
+ * une accolade ouvrants, une virgule, un point-virgule, `=`. Une forme qui n'a ni schéma ni hôte
+ * pour la marquer ne se lit qu'à partir de là : chaque caractère n'ouvre pas une lecture.
+ */
+const DEBUT_DE_MOT = String.raw`(?<![^\s"'(<\[{,;=])`;
+
+/**
+ * Un compte et son secret devant un hôte (#514, point 3) : `nom:secret@`. Le nom n'a pas de
+ * deux-points, le secret peut en avoir ; 64 et 128 caractères au plus.
+ */
+const COMPTE_ET_SECRET = String.raw`[^\s:@/\\]{1,64}:[^\s@/\\]{1,128}@`;
 
 /**
  * Une valeur qui porte une adresse (#372, PR 377 ; partagée avec le message d'une erreur réseau
@@ -186,20 +246,59 @@ const DEBUT_D_HOTE = String.raw`(?<![\w.\-/\\])`;
  * - un nom d'hôte sans schéma, suivi d'un chemin, d'une requête ou d'une ancre, avec ou sans port
  *   (#476) : `stockage.exemple.fr/depot/x?X-Amz-Signature=…`. GFM n'en fait pas de lien, mais il
  *   porte la signature. Le nom commence un mot (voir {@link DEBUT_D_HOTE}), et un `?` ou un `#`
- *   n'en fait une adresse que s'il ouvre une requête ou une ancre ({@link OUVERTURE}). Ce qui
- *   échappe : un hôte séparé de son chemin par une fin de ligne (devenue un blanc, chacun est lu
- *   seul), un chemin encodé (`hote.fr%2Fdepot`), un hôte sans point (`localhost:3000/…`) ;
+ *   n'en fait une adresse que s'il ouvre une requête ou une ancre ({@link OUVERTURE}). Depuis #514,
+ *   point 5, la suite peut être encodée ({@link SUITE_ENCODEE}) : `hote.fr%2Fdepot%3Fsig%3D…`. Ce
+ *   qui échappe : un hôte séparé de son seul chemin, avec ou sans port, par une fin de ligne
+ *   (devenue un blanc, chacun est lu seul : `hote.fr` puis `/depot/x`, `minio` puis `:9000/x`). Un
+ *   chemin absolu seul ne se distingue pas d'un chemin de fichier qu'un message cite et qui doit
+ *   rester (`/app/src/x.ts`), et le secret vit dans la requête, qui est reconnue seule, port
+ *   compris (voir plus bas) ;
  * - une adresse IPv4 sans schéma, suivie d'un chemin, d'une requête ou d'une ancre, avec ou sans
  *   port (#476) : `10.0.0.5:8443/chemin`. Sans port, un bloc d'adresses (`10.0.0.0/8`) n'en est pas
- *   une ({@link BLOC}).
+ *   une ({@link BLOC}) ;
+ * - un nom d'hôte sans point, avec son port, suivi d'un chemin, d'une requête ou d'une ancre
+ *   (#514, point 1) : `minio:9000/bucket/x?X-Amz-Signature=…`, `localhost:3000/api?token=…`. Une
+ *   adresse présignée écrite sans schéma, avec le nom d'un service de Compose, part avec sa
+ *   signature. Le port est obligatoire, sans quoi `and/or` serait une adresse, et il a deux chiffres
+ *   au moins ({@link PORT_A_DEUX_CHIFFRES}) ; le nom commence par une lettre ({@link NOM_SANS_POINT})
+ *   et un mot ({@link DEBUT_D_HOTE}) ; un chemin fait de chiffres seuls n'en est pas un
+ *   ({@link FRACTION}). Restent recopiés : le nom seul avec son port (`connect ECONNREFUSED
+ *   minio:9000`), une heure (`10:30:00`), `retry:1/3`, `retry:10/20`, un `chemin:ligne:colonne` de
+ *   pile d'appels (`at foo (/app/src/x.ts:12:5)`, `node:internal/process/task_queues:95:5`) ;
+ * - une adresse IPv6 entre crochets, suivie d'un chemin, d'une requête ou d'une ancre, avec ou sans
+ *   port (#514, point 2) : `[fd00::1]:8443/chemin`, `[fe80::1%eth0]/x` ({@link IPV6}). L'adresse
+ *   seule ou avec son port reste recopiée (`connect ECONNREFUSED [fd00::1]:8443`), comme un indice
+ *   (`items[0]`) ou une tranche (`[1:2]`) ;
+ * - un compte et son secret devant un hôte et son port, sans chemin (#514, point 3) :
+ *   `nom:secret@proxy.exemple.fr:3128`, l'adresse d'un mandataire avec son mot de passe. L'hôte a
+ *   un point ou non, ou c'est une adresse IP ; le compte commence un mot ({@link DEBUT_DE_MOT}),
+ *   et le port finit le sien. GFM fait de `secret@proxy.exemple.fr` un lien `mailto:` : le secret
+ *   s'affiche en lien. Restent recopiés : un courriel (voir plus bas), un dépôt git
+ *   (`git@github.com:org/repo.git`), un compte sans secret devant un hôte et son port. Ce qui
+ *   échappe : le compte et son secret devant un hôte sans port ni chemin (`nom:secret@hote.fr`),
+ *   qu'aucun signe ne distingue de `ERROR:chef@ministere.test` ;
+ * - une requête ou une ancre qui porte une clé et sa valeur, au début d'un mot, avec ou sans le
+ *   port et le chemin qui la précèdent (#514, point 4) : `/depot/x?X-Amz-Signature=…`, `?code=…`,
+ *   `#access_token=…`, `redirect_uri=/cb?code=…`, `:9000/depot/x?…`, `9000/depot/x?…`. Un hôte
+ *   séparé de son chemin, ou de son port, par une fin de ligne laissait passer sa requête : elle
+ *   est reconnue sans son hôte, que la fin de ligne tombe avant le chemin, avant le deux-points du
+ *   port ou juste après (revue de la PR 525). Le `?` ou le `#` est lu d'abord, puis ce qui le
+ *   précède jusqu'au début du mot, 2 048 caractères au plus : chaque `?` ne relit que son propre
+ *   chemin. Un nombre au début d'un mot, suivi d'une requête, se lit donc comme un port
+ *   (`2026/12/x?ref=main`, `n=1?k=2`) : le message est tu à tort.
  *
  * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin ou
  * de son ancre un nom de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4
  * une version en quatre nombres suivie d'une barre. Ces messages-là sont tus à tort :
  * `Cannot find module 'chart.js/auto'`, `index.html/…`, `README.md#installation`,
- * `version 4.2.1.0/x64`.
+ * `version 4.2.1.0/x64`. De même (#514) : rien ne distingue d'un nom sans point avec son port et son
+ * chemin un mot suivi de deux-points, d'un nombre et d'une barre (`Error:500/Internal`) ; ni d'un
+ * compte, d'un secret, d'un hôte et d'un port un mot suivi de deux-points, d'un courriel et d'un
+ * nombre (`ERROR:chef@ministere.test:25`) ; ni d'une requête qui suit son chemin la requête qu'un
+ * message cite (`GET /v1.0/me/messages?$top=10 failed`, `invalid option ?limit=10`,
+ * `Error #42=fatal`). La cause qui précède reste au registre.
  *
- * ÉCARTÉES, ET POURQUOI (#476) :
+ * ÉCARTÉES, ET POURQUOI (#476, #514) :
  * - un courriel (`chef@ministere.test`). GFM en fait un lien `mailto:`, mais ce lien n'ouvre qu'un
  *   brouillon, adressé à ce que la personne lit, et rien ne part sans elle. Dans le résultat d'un
  *   outil, l'interface le montre en texte (#367, point 1), et le registre l'écrit en texte. Il ne
@@ -213,7 +312,17 @@ const DEBUT_D_HOTE = String.raw`(?<![\w.\-/\\])`;
  *   crochets (`hast-util-sanitize` : `href` en `http`, `https`, `mailto`, `tel`… ; `src` en `http` et
  *   `https`). Elle n'appelle aucun hôte et ne porte aucune signature : ce qu'elle contient est son
  *   texte même, borné et échappé comme le reste. Et « data: » est un mot courant d'un message
- *   d'erreur (`Invalid data: expected string`).
+ *   d'erreur (`Invalid data: expected string`) ;
+ * - un schéma sans `//` autre que `http:` et `https:` (#514, point 6). `javascript:alert(1)` n'a ni
+ *   hôte ni requête, GFM n'en fait pas de lien, et la désinfection de Streamdown le retire de tout
+ *   lien écrit avec ses crochets ; c'est un texte, borné et échappé. `file:/etc/passwd` est un chemin
+ *   local, comme ceux qu'un message cite déjà (`/app/src/x.ts`), et `file://hote/…` est reconnu par
+ *   ses barres. `ftp:` et `mailto:` suivent la règle commune : `ftp:hote.exemple.fr/x` et
+ *   `mailto:chef@ministere.test?subject=…` sont reconnus par leur chemin ou leur requête ;
+ *   `ftp:hote/x`, sans point ni port, ne l'est pas : GFM n'en fait pas de lien, la désinfection de
+ *   Streamdown retire `ftp:` de tout lien écrit avec ses crochets, et un nom seul sans port ne se
+ *   distingue pas de `mot:mot/mot`. GFM ne fait d'un `mailto:` à paramètres que des liens vers ses
+ *   courriels, jamais vers ses paramètres.
  *
  * Aucune forme ne passe un blanc : {@link messageDuReseau} en lit chaque morceau seul.
  */
@@ -223,10 +332,21 @@ export const PORTE_UNE_ADRESSE = new RegExp(
     "(?<![a-z0-9])https?(?::|%(?:25)*3a)",
     String.raw`(?<![a-z0-9])www\.`,
     String.raw`${DEBUT_D_HOTE}${NOM_D_HOTE}(?::\d{1,5})?${REQUETE}`,
-    String.raw`${DEBUT_D_HOTE}${IPV4}(?::\d{1,5}${REQUETE}|/(?!${BLOC})|${OUVERTURE})`,
+    String.raw`${DEBUT_D_HOTE}${IPV4}(?::\d{1,5}${REQUETE}|/(?!${BLOC})|${OUVERTURE}|${SUITE_ENCODEE})`,
+    `${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE}|${SUITE_ENCODEE})`,
+    String.raw`${DEBUT_D_HOTE}${IPV6}(?::\d{1,5})?${REQUETE}`,
+    String.raw`${DEBUT_DE_MOT}${COMPTE_ET_SECRET}(?:${NOM_D_HOTE}|${IPV4}|${IPV6}|${NOM_SANS_POINT}):\d{1,5}(?!\w)`,
+    String.raw`(?=${CLE_ET_VALEUR})(?<=${DEBUT_DE_MOT}(?::?\d{1,5})?(?:/[^\s?#]{0,2048})?)[?#]`,
   ].join("|"),
   "i",
 );
+
+/**
+ * Combien d'unités d'un texte {@link commeLu} lit (#514, point 8) : bien plus que ce qu'un appelant
+ * recopie, bien moins que ce où le moteur renonce. Sur une entrée piège de cette taille, la règle
+ * répond en une à deux millisecondes.
+ */
+const MAX_LU = 20_000;
 
 /**
  * Un texte tel que le modèle le lit (`surUneLigne`, donc `cleanText` : sans caractère de format ni
@@ -236,9 +356,41 @@ export const PORTE_UNE_ADRESSE = new RegExp(
  * `cleanText` (`\p{Default_Ignorable_Code_Point}`), sans ses exceptions : rien d'invisible glissé
  * dans `https://` ou dans `refresh_url` n'y cache l'adresse. Ne sert qu'à reconnaître une
  * adresse : le texte rendu ne change pas.
+ *
+ * BORNÉ À {@link MAX_LU} UNITÉS (#514, point 8). Le moteur de Bun (JavaScriptCore) renonce sans le
+ * dire loin dans une très longue entrée : mesuré avec Bun 1.4.3, une adresse qui vient après trois
+ * millions de caractères n'est pas vue ({@link PORTE_UNE_ADRESSE} répond « pas d'adresse », sans
+ * lever d'erreur), alors qu'elle l'est après 2,6 millions.
+ *
+ * La coupe tombe après `surUneLigne`, avant de retirer les invisibles. Elle ne protège que si
+ * l'appelant tient deux conditions :
+ * - il passe le texte tel qu'il le recopiera, sur une ligne et sans ses blancs de tête. Un `trim`
+ *   fait après le test ferait remonter en tête une adresse que des blancs avaient poussée au-delà
+ *   de la coupe (revue de la PR 525) ;
+ * - il n'en recopie que le début, ou rien d'un texte que la règle n'a pas lu en entier
+ *   ({@link luEnEntier}). Le message d'une erreur réseau ({@link messageDuReseau}) teste la ligne
+ *   `trim`ée qu'il coupe à 300 unités. Le détail d'une erreur de Docs ou de Fichiers
+ *   (`laSuiteErrorDetail`) teste chaque partie sur une ligne et `trim`ée, et en garde 300 unités.
+ *   La phrase du registre que lit `reportedFailureForTheTrail` en a 400 au plus. Le nom et le type
+ *   d'un fichier Drive (`sansAdresse` de `google-drive-rest.ts`) sont recopiés entiers : un champ
+ *   plus long que la coupe y est tenu pour une adresse, et jamais recopié (revue de la PR 525).
+ *
+ * Un appelant qui recopie un texte entier sans le borner tient la même règle : sur le doute, rien ne
+ * sort. Les appelants se trouvent par `grep -rn "commeLu(" server/src`.
  */
 export function commeLu(texte: string): string {
-  return surUneLigne(texte).replace(/\p{Default_Ignorable_Code_Point}/gu, "");
+  return surUneLigne(texte)
+    .slice(0, MAX_LU)
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, "");
+}
+
+/**
+ * Escouade (#514, revue de la PR 525) : la règle lit-elle ce texte en entier ? Faux quand, sur une
+ * ligne, il passe {@link MAX_LU} unités : {@link commeLu} n'en lit que le début. Un appelant qui
+ * recopie le texte entier, sans le couper, le tient alors pour une adresse.
+ */
+export function luEnEntier(texte: string): boolean {
+  return surUneLigne(texte).length <= MAX_LU;
 }
 
 /** Combien de caractères du message d'une erreur réseau le modèle lit, comme le détail d'une erreur de Graph. */
@@ -292,8 +444,10 @@ export function messageDuReseau(
    * Chaque morceau entre deux blancs est lu seul, comme le message entier l'a été : une adresse ne
    * passe pas un blanc (aucune forme de {@link PORTE_UNE_ADRESSE} n'en contient : `[^\s/\\]` après
    * les deux barres, et pas de blanc après un `?` ou un `#`, {@link OUVERTURE} ; `https:`, `www.`
-   * et un hôte sans schéma sont au début d'un morceau ou suivent ce qui ne les continue pas ; la fin
-   * d'un morceau vaut le blanc qui suit un bloc d'adresses ou un `?` final), et un invisible n'en
+   * et un hôte sans schéma sont au début d'un morceau ou suivent ce qui ne les continue pas, et ce
+   * qui doit commencer un mot ({@link DEBUT_DE_MOT}) le commence au début d'un morceau comme après
+   * un blanc ; la fin d'un morceau vaut le blanc qui suit un bloc d'adresses, une fraction ou un `?`
+   * final), et un invisible n'en
    * est pas un (`cleanText` a retiré ceux que `\s` reconnaît). Le premier morceau qui en porte une
    * est donc trouvé.
    */

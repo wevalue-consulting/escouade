@@ -1,6 +1,7 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
+import { coordinationResultForPerson } from "@/lib/copilot/coordination-result";
 import { PUT_TO } from "@/lib/copilot/markers";
 import { t } from "@/lib/i18n";
 import { saidItWentAhead } from "@/lib/plugins/tool-result";
@@ -45,6 +46,11 @@ export function EscalationTool() {
     parameters,
     render: ({ parameters: given, result, status }) => {
       const running = status !== "complete" && result === undefined;
+      /*
+       * Escouade (#524, point 5) : la réponse n'est montrée que dite pour la personne, par exemple
+       * une question que le partage privé n'a pas reposée. Le reste est la consigne du modèle.
+       */
+      const said = coordinationResultForPerson(result, { keepUnknown: false });
       return (
         <ToolLine
           label={t("Vous a demandé", "Asked you")}
@@ -92,6 +98,7 @@ export function EscalationTool() {
                 ))}
               </ol>
             ) : null}
+            {said ? <p className="text-muted-foreground">{said}</p> : null}
           </div>
         </ToolLine>
       );

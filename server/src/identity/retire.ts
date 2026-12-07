@@ -147,15 +147,22 @@ export async function retireIdentityLinks(
  * not counted.
  */
 export async function retireOwnedAccounts(retirers: {
-  plugins: () => Promise<{ retired: number }>;
+  plugins: () => Promise<{ retired: number; notRecorded?: number }>;
   identities: () => Promise<number>;
   /** The person's browsers' Recorders, signed out with them. Absent where there is no Recorder. */
   recorders?: () => Promise<void>;
-}): Promise<{ retired: number }> {
+}): Promise<{ retired: number; notRecorded?: number }> {
   const failures: Array<{ part: string; error: unknown }> = [];
   let retired = 0;
+  /*
+   * Escouade (#522) : ce que le registre n'a pas pu inscrire pendant le retrait des connecteurs, qui
+   * est allé au bout quand même. Rendu à l'administrateur avec le reste.
+   */
+  let notRecorded = 0;
   try {
-    retired += (await retirers.plugins()).retired;
+    const plugins = await retirers.plugins();
+    retired += plugins.retired;
+    notRecorded += plugins.notRecorded ?? 0;
   } catch (error) {
     failures.push({ part: "plugins", error });
   }
@@ -179,7 +186,7 @@ export async function retireOwnedAccounts(retirers: {
         .map((failure) => `${failure.part}: ${messageOf(failure.error)}`)
         .join("; ")}`,
     );
-  return { retired };
+  return { retired, ...(notRecorded > 0 ? { notRecorded } : {}) };
 }
 
 const messageOf = (error: unknown) =>
