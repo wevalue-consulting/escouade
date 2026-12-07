@@ -5,4 +5,7 @@
 -- même contenu (`servedLike`, `src/approvals/store.ts`). Avant, il ne lisait que les 100 dernières
 -- demandes de la personne (`list`), et un envoi parti sortait de cette liste dès que ses collègues IA
 -- en ouvraient 100 autres. Partiel : seules les demandes autorisées une fois y entrent.
+--
+-- La construction bloque les écritures sur `approval_requests` le temps de lire ses lignes : 0,14 s pour
+-- 100 000 demandes (196 Mo) sur le poste de mesure.
 CREATE INDEX "approval_requests_allow_once_idx" ON "approval_requests" USING btree ("owner_user_id","action_digest") WHERE "approval_requests"."decision" = 'allow_once';
