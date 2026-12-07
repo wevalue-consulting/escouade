@@ -101,6 +101,10 @@ describe("SORTIE_HOTES, la liste de l'exploitant", () => {
     expect(egressDecision(policy, "site.fr", 443).allowed).toBe(true);
     expect(egressDecision(policy, "site.fr", 22).allowed).toBe(false);
     expect(egressDecision(policy, "exemple.com", 443).allowed).toBe(false);
+    // `*.` : les noms en dessous seulement.
+    const dessous = admis("*.gouv.fr").policy;
+    expect(egressDecision(dessous, "albert.gouv.fr", 443).allowed).toBe(true);
+    expect(egressDecision(dessous, "gouv.fr", 443).allowed).toBe(false);
     // Le refus de toujours tient même pour un nom admis.
     expect(egressDecision(policy, "169.254.169.254", 80).allowed).toBe(false);
   });
@@ -417,6 +421,27 @@ describe("le filtre du poste résout par le mandataire", () => {
       await connectThrough(filter.port, "searxng.test:8080", "veille"),
     ).toStartWith("HTTP/1.1 403");
     expect(sortie.tunnels).toEqual(["dehors.test:443"]);
+  });
+
+  test("le mandataire enchaîne vers le proxy de l'administration (EGRESS_PROXY_DEFAULT, egress.env)", async () => {
+    // Ici, le faux tient lieu du proxy de l'administration, en amont du mandataire.
+    const amont = await faux();
+    const demarre = await demarrerSortie(
+      {
+        SORTIE_HOTES: "dehors.test",
+        SORTIE_ECOUTE: "127.0.0.1",
+        EGRESS_PROXY_DEFAULT: amont.url,
+      },
+      { journal: () => undefined, port: 0 },
+    );
+    if (!demarre.ok) throw new Error(demarre.erreur);
+    expect(await connectThrough(demarre.port, "dehors.test:443")).toStartWith(
+      "HTTP/1.1 200",
+    );
+    expect(await connectThrough(demarre.port, "ailleurs.test:443")).toStartWith(
+      "HTTP/1.1 403",
+    );
+    expect(amont.tunnels).toEqual(["dehors.test:443"]);
   });
 
   test("sans SORTIE_URL, le poste ne demande rien au mandataire", async () => {
