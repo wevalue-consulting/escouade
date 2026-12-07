@@ -16,7 +16,7 @@ d'où le titre. Les références au code sont relues sur `main` au commit `22ba2
 Étape (question 1, tranchée le 7 décembre 2026) : v1, avant l'ouverture aux Valuers, pour la ligne
 par collègue IA et la reprise du sujet en cours (issues 1 et 2) ; pilote administration pour le
 résumé, la coupe automatique et la conversation d'un seul tenant (issues 3 à 5). Décision de
-Yacine, confiée à la session qui a écrit la spec, à confirmer par Félix.
+Yacine, confiée à la session qui a écrit la spec, confirmée par Félix le 7 décembre 2026.
 Lot : hors lot.
 
 Mots de cette spec :
@@ -506,7 +506,7 @@ Non-objectifs :
    le résumé et la coupe touchent à la règle du contenu extérieur, et le pilote dira, chiffres à
    l'appui, si les sujets longs demandent trop de validations. Sans la coupe de l'issue 4, le sujet
    en cours dure des semaines, et la portée de « Pour ce sujet » et de l'état « contenu extérieur
-   lu » avec lui (question 11). La règle est de décider à deux : à confirmer par Félix.
+   lu » avec lui (question 11). La règle est de décider à deux : Félix l'a confirmé le 7 décembre 2026.
 
 ### Proposées
 

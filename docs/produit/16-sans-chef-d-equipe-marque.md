@@ -11,7 +11,7 @@ consultation par le seul droit `bot`, garder un collègue IA « Chef d'équipe �
 passer ces issues en premier pour sortir le marqueur du code vite. Il avait aussi demandé de passer
 le plafond de profondeur à 2 ; il le garde à 1 le même jour (question 4). Il confie les questions 6
 à 17 à la session qui a écrit la spec, avec deux repères : ce qui est simple pour la personne, et
-Grok Bot, où les collègues IA se parlent sans rôle désigné. Décisions de Yacine, à confirmer par
+Grok Bot, où les collègues IA se parlent sans rôle désigné. Décisions de Yacine, confirmées le 7 décembre 2026 par
 Félix : une décision produit de Yacine seul n'est pas appliquée d'office
 (`PILOTAGE.md` du dépôt de l'instance WeValue). Les références au code sont relues sur `main` au
 commit `df46afb`.
@@ -351,8 +351,8 @@ L'écran cesse de lire et d'écrire le marqueur. Il passe avant l'issue 3, qui r
 
 Questions 1 à 5 : le 7 décembre 2026, par Yacine, mainteneur. Questions 6 à 17 : le même jour, par
 la session qui a écrit la spec, à qui Yacine les a confiées avec deux repères : ce qui est simple
-pour la personne, et Grok Bot, où les collègues IA se parlent sans rôle désigné. Toutes à confirmer
-par Félix.
+pour la personne, et Grok Bot, où les collègues IA se parlent sans rôle désigné. Toutes confirmées
+par Félix le 7 décembre 2026.
 
 1. **Le marqueur de chef d'équipe est retiré**, partout.
 2. **La consultation est autorisée par le seul droit `bot`.**
@@ -419,10 +419,9 @@ par Félix.
 
 ## Découpage en issues
 
-Les trois issues sont en v1, en tête de la liste (question 5), à confirmer par Félix. L'ordre du
-Project est #563 (issue 2), #564 (issue 3), #562 (issue 1). Les issues 1 et 2 peuvent démarrer tout
-de suite. L'issue 3 se développe en même temps, mais se fusionne après l'issue 2 : l'écran cesse
-d'écrire le marqueur avant que la route disparaisse.
+Les trois issues sont en v1, en tête de la liste (question 5), confirmées par Félix le 7 décembre 2026, et livrées
+le même jour. L'issue 3 s'est développée en même temps, mais s'est fusionnée après l'issue 2 : l'écran cesse d'écrire
+le marqueur avant que la route disparaisse.
 
 1. **Chaque tour de groupe adressé par un collègue IA compté au budget de jetons**
    ([#562](https://github.com/wevalue-consulting/escouade/issues/562)) (« Ce qu'on change », 4).

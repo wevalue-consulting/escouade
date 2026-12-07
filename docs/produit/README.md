@@ -17,15 +17,15 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [05](05-briques-publiques.md) | Grist et Docs, briques de La Suite numérique | v1 (Grist), pilote administration (Docs) | briques publiques |
 | [06](06-evaluation-modeles.md) | Évaluer les modèles sur nos cas d'usage | pilote administration | hors lot |
 | [07](07-visuels.md) | Les visages des collègues IA | v1 (états ; le béret retiré par la spec 16), pilote administration (dépôt d'un avatar) | hors lot |
-| [08](08-defauts-fermes.md) | Des défauts fermés | v1, avant l'homologation ; un réglage à l'écran de l'instance WeValue, et #112, avant l'ouverture aux Valuers | homologation |
-| [09](09-retirer-le-non-retenu.md) | Retirer ce qu'Escouade ne retient pas | v1 (masquer avant l'ouverture aux Valuers, fermer avant l'homologation), plus tard (retirer le code) | hors lot |
-| [10](10-une-seule-marque.md) | Une seule marque | v1 (logo d'Escouade, plus de lien vers l'amont), pilote administration (nom côté serveur, `/aide`), plus tard (Recorder, noms hérités) | hors lot |
-| [11](11-un-seul-chemin-de-traduction.md) | Un seul chemin de traduction | v1 (skill de rédaction, textes en dur, erreurs de la dictée et des pièces jointes, registre), pilote administration (le reste) | hors lot |
-| [12](12-un-deploiement-qui-tient.md) | Un déploiement qui tient | v1 proposée (conversation sortie de la mémoire : le test, puis la correction), pilote administration (réplica, chart) | hors lot ; nettoyage Intelligence (chart) |
-| [13](13-connexions-sans-redemander.md) | Des connexions sans redemander | v1 (guide, nom d'utilisateur masqué, demande échue fermée, puis l'accord sans navigateur), plus tard (l'accord dans la conversation ouverte) | hors lot |
+| [08](08-defauts-fermes.md) | Des défauts fermés | v1, avant l'homologation ; un réglage à l'écran de la première instance, et #112, avant l'ouverture aux Valuers. Parts v1 livrées | homologation |
+| [09](09-retirer-le-non-retenu.md) | Retirer ce qu'Escouade ne retient pas | v1 (masquer avant l'ouverture aux Valuers, fermer avant l'homologation : livrées), plus tard (retirer le code) | hors lot |
+| [10](10-une-seule-marque.md) | Une seule marque | v1 (logo d'Escouade, plus de lien vers l'amont : livrées), pilote administration (nom côté serveur : livré ; `/aide`), plus tard (Recorder, noms hérités) | hors lot |
+| [11](11-un-seul-chemin-de-traduction.md) | Un seul chemin de traduction | v1 (skill de rédaction, textes en dur, erreurs de la dictée et des pièces jointes, registre : livrées), pilote administration (le reste) | hors lot |
+| [12](12-un-deploiement-qui-tient.md) | Un déploiement qui tient | v1 (conversation sortie de la mémoire : le test, puis la correction, livrés), pilote administration (réplica, chart : livrés) | hors lot ; nettoyage Intelligence (chart) |
+| [13](13-connexions-sans-redemander.md) | Des connexions sans redemander | v1 (guide, nom d'utilisateur masqué, demande échue fermée, puis l'accord sans navigateur : livrées), plus tard (l'accord dans la conversation ouverte) | hors lot |
 | [14](14-lui-parler-pendant-qu-il-travaille.md) | Lui parler pendant qu'il travaille | v1 (l'envoi en groupe, la réponse à une question pendant un autre tour, la file sur le serveur, le message remis entre deux pas, les réactions), plus tard (la remise en groupe, les collègues IA externes, la voix) ; Slack et Teams selon la question 7 | hors lot |
-| [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), à confirmer par Félix | hors lot |
-| [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), à confirmer par Félix | hors lot |
+| [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), confirmée par Félix le 7 décembre 2026 | hors lot |
+| [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), confirmée par Félix et livrée le 7 décembre 2026 | hors lot |
 | [17](17-cloisonnement-entre-services.md) | Cloisonnement entre services | pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17, décidée le 7 décembre 2026) | homologation (proposé) |
 
 Prérequis communs :
@@ -39,23 +39,27 @@ Prérequis communs :
   marqueur de chef d'équipe), pour les specs 01, 02, 03 et 04.
 
 Les parts v1 des specs 01, 03 et 07 sont livrées, sauf la mesure de charge de la spec 01 (#128).
-La part Grist de la spec 05 est livrée dans le produit ; reste son installation sur l'instance WeValue.
+La part Grist de la spec 05 est livrée dans le produit ; reste son installation sur la première instance.
 La spec 04 vient en dernier. [`docs/v1.md`](../v1.md) les liste (points 9 à 12 et 14). Les specs 08
-à 12 viennent de l'analyse de cohérence du 5 décembre 2026. L'instance WeValue tourne depuis ce
-jour-là ; ce qui reste se place par rapport à deux jalons :
+à 12 viennent de l'analyse de cohérence du 5 décembre 2026. La première instance est installée et
+ouverte aux Valuers. Ce qui reste se place par rapport à deux jalons :
 
-- avant l'ouverture aux Valuers (point 6 de `docs/v1.md`) : en premier, les trois issues de la
-  spec 16, dans l'ordre du Project : #563, #564 (fusionnée après #563), #562 ; puis un réglage à l'écran de l'instance, #112, quatre issues des
-  specs 09, 10 et 11 (#182, #184, #186, #188), et deux de la spec 15 (#505, #506) ;
-- avant l'homologation et l'ouverture du dépôt (point 13) : la spec 08 et le reste des parts v1.
+- avant l'ouverture aux Valuers (point 6 de `docs/v1.md`) : l'ouverture est faite, et le réglage
+  à l'écran, #112, #182, #184, #186, #188 et les trois issues de la spec 16 (#562,
+  #563, #564) sont livrés. Restent deux issues de la spec 15 (#505, #506) ;
+- avant l'homologation (point 13) : les parts v1 des specs 08 et 09 sont livrées, et la sortie
+  réseau fermée (#550) ; reste l'homologation (#12 : #549, #551).
+
+Le rang de chaque issue est celui du Project, rangé par utilité (`CLAUDE.md`, « Le Project »).
 
 La spec 13 permet à un collègue IA de se connecter seul à un site, avec l'accord de la personne,
-pour qu'une tâche programmée ne s'arrête plus sur la connexion. Elle est en revue ; sa question 14
-(l'ordinateur partagé) attend Félix et Yacine.
+pour qu'une tâche programmée ne s'arrête plus sur la connexion. Elle est fusionnée. Sa question 14
+(l'ordinateur partagé) est tranchée le 7 décembre 2026 par Yacine et le pilotage : pas d'accord sur
+l'ordinateur partagé.
 
 La spec 14 permet de parler à un collègue IA pendant qu'il travaille : le message lui est remis
 entre deux pas, il en accuse réception par une réaction et peut répondre en cours de route. Yacine
-l'a décidée en v1 le 6 décembre 2026, Félix confirme ; elle est en revue.
+l'a décidée en v1 le 6 décembre 2026 ; elle est fusionnée, et Félix l'a confirmée le 7 décembre 2026.
 
 La spec 15 range la barre de gauche par collègue IA : une ligne par collègue IA, et un clic reprend
 le sujet en cours avec lui. Derrière, la conversation avec un collègue IA est faite de sujets, chacun
@@ -65,16 +69,17 @@ et 2 passent en v1, avant l'ouverture aux Valuers ; les issues 3 à 5, au pilote
 La spec 16 retire le marqueur de chef d'équipe : un collègue IA consulte ceux qu'il peut solliciter,
 par le seul droit `bot`, et « Chef d'équipe » devient un collègue IA ordinaire du paquet. Elle ferme
 aussi un trou du budget de jetons : un tour de groupe lancé par `@Nom` n'y est pas compté. Yacine
-l'a décidée en v1, en tête de la liste, le 7 décembre 2026 ; à confirmer par Félix.
+l'a décidée en v1, en tête de la liste, le 7 décembre 2026 ; Félix l'a confirmée, et elle est
+livrée, le même jour.
 
 La spec 17 fait tenir l'exigence du 7 décembre 2026 : le produit empêche qu'un service lise les
 données d'un autre. Elle définit le service (un groupe de l'annuaire que l'exploitant déclare),
 relève ce qu'un collègue IA peut lire, source par source, et propose onze issues, dont une selon la
-question 17, chacune avec son essai à deux comptes de deux services. #601 et #605 en traitent déjà
+question 17, chacune avec son essai à deux comptes de deux services. #601 et #605 en ont traité
 deux cas à part : le compte du propriétaire d'un collègue IA d'équipe, et l'ordinateur « Isolé »
 d'un collègue IA publié. Le responsable du produit a retenu, le 7 décembre 2026, les
 recommandations de ses questions 1, 3, 8 à 12 et 17. Un point de la question 17 reste ouvert : qui
-administre l'instance du premier client. Ses autres issues seront créées après sa fusion.
+administre l'instance du premier client. Ses autres issues sont créées (#624 à #633).
 
 Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
 
@@ -174,6 +179,8 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   corrigé après une seconde. Le même jour, le responsable du produit retient les recommandations
   de ses questions 1, 3, 8 à 12 et 17. Un point de la question 17 reste ouvert : qui administre
   l'instance du premier client.
+- 7 décembre 2026 : Félix confirme les specs 14, 15 et 16 et leurs étapes, question 11 de la spec 15
+  comprise. L'ordre du Project, rangé par utilité, fixe désormais le rang des issues (#588).
 
 ## Gabarit
 
@@ -241,11 +248,11 @@ Les mots de l'interface suivent le
 | Ordinateur du collègue IA | L'environnement isolé où un collègue IA lance un navigateur ou un shell. | `computer`, `agent-computer` |
 | Bac à sable public | L'instance de démonstration ouverte aux visiteurs du site (spec 04). Le mode bac à sable est le réglage qui la restreint. Jamais « bac à sable » seul, pour ne pas confondre avec l'ordinateur du collègue IA. | à créer |
 | Escouade | Ce fork. OpenBot est le projet d'origine (MIT). | `openbot` dans les noms |
-| Instance WeValue | Le déploiement d'Escouade utilisé par les Valuers ([#19](https://github.com/wevalue-consulting/escouade/issues/19)), configuré dans le dépôt privé `escouade-wevalue`, qui porte aussi la configuration du bac à sable public. Son fournisseur de modèles se décide dans #19. | |
+| Instance WeValue | Le déploiement d'Escouade utilisé par les Valuers ([#19](https://github.com/wevalue-consulting/escouade/issues/19)), configuré dans le dépôt privé `escouade-wevalue`, qui porte aussi la configuration du bac à sable public. Son fournisseur de modèles est choisi dans ce dépôt privé. | |
 | Albert | Le service de modèles de l'État, opéré par la DINUM (direction interministérielle du numérique). | |
 | La Suite numérique | Les outils collaboratifs de l'État : Docs, Fichiers, Tchap, Visio, Grist. | |
 | ProConnect | Le fournisseur d'identité des agents publics. | `PROCONNECT_*` |
 | Zone sensible | Une partie du code (authentification, validations, sortie réseau, migrations…) dont une PR attend une revue d'agent explicite, faite par une session qui n'a pas écrit le code. La liste est dans `CLAUDE.md`. | label `zone-sensible` |
 | Valuer | Un consultant de WeValue Consulting, utilisateur de l'instance WeValue. | |
-| Étape | La priorité dans le Project : v1 (instance WeValue, `docs/v1.md`), pilote administration (première administration cliente), plus tard. | champ Étape |
+| Étape | Le jalon dans le Project : v1 (instance WeValue, `docs/v1.md`), pilote administration (première administration cliente), plus tard. Le rang vient de l'ordre du Project, et le champ Palier dit pourquoi (`CLAUDE.md`, « Le Project »). | champ Étape |
 | Lot | Le chantier technique, d'après les « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md` ; « hors lot » sinon. Les numéros des lots diffèrent entre ce plan et le `README.md` du dépôt : on les nomme. Le catalogue (spec 02) est rangé en briques publiques parce que ses fiches travaillent dans ces briques. | champ Lot |
