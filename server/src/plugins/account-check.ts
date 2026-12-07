@@ -230,7 +230,8 @@ export function revokesTokenOnly(entry: CatalogueEntry): boolean {
  *   l'accès que ce compte avait donné à Escouade.
  * - `revoked_session` : le fournisseur d'identité de La Suite le révoque (Docs, Fichiers, avec
  *   `LASUITE_OIDC_REVOCATION_URL`). Chez Keycloak, cela retire le client de la session SSO du jeton :
- *   l'autre connecteur de La Suite, connecté depuis la même session, tombe avec.
+ *   l'autre connecteur de La Suite, connecté avec le même client depuis la même session, tombe avec
+ *   (vérifié sur Keycloak 26.1.3 ; avec deux clients, non vérifié). La page dit « peut ».
  * - `consent_page` : le fournisseur ne publie pas de point de révocation, et la personne retire son
  *   consentement chez lui (Microsoft Entra, « Mes applications »).
  * - `expires` : Escouade ne connaît pas de point de révocation (Docs et Fichiers sans la variable) :

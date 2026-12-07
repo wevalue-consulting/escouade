@@ -31,8 +31,8 @@ export function disconnectConfirmation(
       );
     case "revoked_session":
       return t(
-        `${PRODUCT} demande à votre fournisseur d’identité de révoquer son accès à votre compte ${title}, puis efface votre jeton. Les collègues IA ne pourront plus l’utiliser en votre nom. La révocation retire aussi les autres connexions à ${vendor} faites depuis la même session de connexion : si une autre tombe avec, reconnectez-la.`,
-        `${PRODUCT} asks your identity provider to revoke its access to your ${title} account, then deletes your token. Bots will no longer be able to use it as you. Revoking also ends any other ${vendor} connection made from the same sign-in session: if one stops working, connect it again.`,
+        `${PRODUCT} demande à votre fournisseur d’identité de révoquer son accès à votre compte ${title}, puis efface votre jeton. Les collègues IA ne pourront plus l’utiliser en votre nom. La révocation peut aussi retirer les autres connexions à ${vendor} faites depuis la même session de connexion : si une autre tombe avec, reconnectez-la.`,
+        `${PRODUCT} asks your identity provider to revoke its access to your ${title} account, then deletes your token. Bots will no longer be able to use it as you. Revoking may also end any other ${vendor} connection made from the same sign-in session: if one stops working, connect it again.`,
       );
     case "consent_page":
       return t(
