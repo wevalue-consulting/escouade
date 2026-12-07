@@ -31,6 +31,7 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { notSentAgain } from "@openbot/shared/approval-outcomes";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, eq } from "drizzle-orm";
 import { createApprovalStore } from "../src/approvals/store";
@@ -487,6 +488,8 @@ test("#471 : l'accord pris, puis l'application en panne avant l'envoi : rejoué,
   for (const _ of [1, 2]) {
     const texte = String(await jouer());
     expect(texte).toStartWith("This may already have been shared");
+    // Escouade (#511, point 6) : la phrase même que le fil reconnaît et dit à la personne.
+    expect(notSentAgain(texte)).toBe(true);
     expect(texte).not.toStartWith(REFUSAL_MARKER);
     expect(texte).not.toContain("already shared once");
   }
