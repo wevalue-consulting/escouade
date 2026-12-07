@@ -84,6 +84,10 @@ export const MESSAGES_A_ADRESSE: readonly string[] = [
   "Unable to connect to 10.0.0.5:8443/auth?prompt=none",
   // #514, point 1 : le nom d'un service de Compose, sans point, avec son port et son chemin.
   "Unable to connect to minio:9000/bucket/item?X-Amz-Signature=signature-de-l-adresse",
+  // #514, point 2 : une adresse IPv6 entre crochets, avec son port et son chemin.
+  "Unable to connect to [fd00::5]:8443/auth?prompt=none",
+  // #514, point 5 : un chemin et une requête encodés, sans schéma.
+  `fetch failed: ${HOTE_DU_FOURNISSEUR}%2Fbucket%2Fitem%3FX-Amz-Signature%3Dsignature-de-l-adresse`,
 ];
 
 /**
