@@ -860,6 +860,22 @@ const MUTANTS: Mutant[] = [
     to: "  return said;\n",
     suites: [DISCONNECT_APP_SUITE],
   },
+  {
+    name: "#464 (revue de la PR 474) : un coffre illisible à l'épreuve de l'autre connecteur fait échouer une déconnexion déjà faite",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: '      } catch (error) {\n        console.warn(\n          JSON.stringify({\n            type: "oauth-session-sibling-unchecked",\n',
+    to: '      } catch (error) {\n        throw error;\n        console.warn(\n          JSON.stringify({\n            type: "oauth-session-sibling-unchecked",\n',
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#464 (revue de la PR 474) : l'épreuve qui n'a pas pu lire le coffre ne laisse rien au journal",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: '        console.warn(\n          JSON.stringify({\n            type: "oauth-session-sibling-unchecked",\n',
+    to: '        [].push(\n          JSON.stringify({\n            type: "oauth-session-sibling-unchecked",\n',
+    suites: [DISCONNECT_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: NEEDS_DATABASE });

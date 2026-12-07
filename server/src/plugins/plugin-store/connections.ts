@@ -110,7 +110,12 @@ export function connectionMethods(context: StoreContext) {
    * `invalid_grant`, ce chemin révoque le jeton au coffre : la page lit alors l'accès retiré et
    * propose de reconnecter. Un connecteur qui répond reste connecté (son jeton a seulement tourné) ;
    * un fournisseur muet ou une autre erreur ne disent rien, et le connecteur reste affiché connecté.
-   * Ne lève jamais.
+   *
+   * NE LÈVE JAMAIS, et c'est ce qui compte ici : l'épreuve vient après la validation du coffre et
+   * avant le registre. Une erreur qui en sortirait ferait répondre « appuyez de nouveau » à une
+   * déconnexion déjà faite, et le registre ne l'inscrirait pas (#464, revue de la PR 474). Un coffre
+   * qui ne se lit pas vaut donc « rien n'est tombé », et le journal du serveur l'écrit
+   * (`oauth-session-sibling-unchecked`), sans jeton ni adresse.
    */
   async function sessionSiblingsEndedWith(input: {
     serverId: string;
@@ -118,32 +123,41 @@ export function connectionMethods(context: StoreContext) {
   }): Promise<string[]> {
     const ended: string[] = [];
     for (const sibling of sessionSiblingsOf(input.serverId)) {
-      const [held] = await database
-        .select({ credentialId: mcpUserCredentials.credentialId })
-        .from(mcpUserCredentials)
-        .innerJoin(
-          credentialRows,
-          eq(credentialRows.id, mcpUserCredentials.credentialId),
-        )
-        .where(
-          and(
-            eq(mcpUserCredentials.userId, input.userId),
-            eq(mcpUserCredentials.serverId, sibling),
-            isNull(credentialRows.revokedAt),
-          ),
-        )
-        .limit(1);
-      if (!held) continue;
       try {
-        const { row, entry, access } = await requireServer(sibling);
-        await connectionTokenFor(row, entry, input.userId, access);
-      } catch {
-        // Un refus est la réponse attendue ; elle se lit au coffre, ci-dessous.
-      }
-      try {
+        const [held] = await database
+          .select({ credentialId: mcpUserCredentials.credentialId })
+          .from(mcpUserCredentials)
+          .innerJoin(
+            credentialRows,
+            eq(credentialRows.id, mcpUserCredentials.credentialId),
+          )
+          .where(
+            and(
+              eq(mcpUserCredentials.userId, input.userId),
+              eq(mcpUserCredentials.serverId, sibling),
+              isNull(credentialRows.revokedAt),
+            ),
+          )
+          .limit(1);
+        if (!held) continue;
+        try {
+          const { row, entry, access } = await requireServer(sibling);
+          await connectionTokenFor(row, entry, input.userId, access);
+        } catch {
+          // Un refus est la réponse attendue ; elle se lit au coffre, ci-dessous.
+        }
         if (!(await credentials.isLive(held.credentialId))) ended.push(sibling);
-      } catch {
-        // Illisible : rien n'est dit de plus que ce qui est sûr.
+      } catch (error) {
+        console.warn(
+          JSON.stringify({
+            type: "oauth-session-sibling-unchecked",
+            server: input.serverId,
+            sibling,
+            owner: input.userId,
+            note: "A person disconnected a La Suite connector and the vault could not be read to check whether their other La Suite connector ended with it. The disconnection stands and is recorded; the other connector is left shown as connected until its next call.",
+            error: reasonWithoutStatement(error),
+          }),
+        );
       }
     }
     return ended;

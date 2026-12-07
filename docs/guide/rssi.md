@@ -398,7 +398,11 @@ ligne.
   celui que chaque appel du connecteur contacte déjà, avec la même borne. Sur `invalid_grant`, son
   jeton est révoqué au coffre, la page le dit retiré, la confirmation le nomme, et le registre de la
   déconnexion le porte (`sessionSiblingsEnded`). Sinon il reste connecté, son jeton ayant seulement
-  tourné. Aucune autre destination ; un fournisseur muet ne change rien à la déconnexion.
+  tourné. Aucune autre destination ; un fournisseur muet ne change rien à la déconnexion. Un coffre
+  qui ne se lit pas pendant l'épreuve non plus : la déconnexion reste faite et inscrite au registre,
+  l'autre connecteur reste affiché connecté jusqu'à son prochain appel, et le journal du serveur
+  l'écrit (`oauth-session-sibling-unchecked`, avec les deux connecteurs et la personne, sans jeton
+  ni adresse).
 
   Pour une reconnexion, ce sens-là ne serait pas sûr : c'est la connexion que la personne vient de
   refaire, ou celle qu'elle n'a pas touchée, qui tomberait. D'où la règle de #354 plus haut. Vérifié

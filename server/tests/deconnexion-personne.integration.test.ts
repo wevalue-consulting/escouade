@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -60,6 +60,7 @@ const hugoId = `deco_hugo_${suite}`;
 const ivyId = `deco_ivy_${suite}`;
 const julesId = `deco_jules_${suite}`;
 const kimId = `deco_kim_${suite}`;
+const lenaId = `deco_lena_${suite}`;
 const people = [
   aliceId,
   brunoId,
@@ -72,6 +73,7 @@ const people = [
   ivyId,
   julesId,
   kimId,
+  lenaId,
 ];
 const SERVERS = [
   "google-drive",
@@ -115,6 +117,9 @@ type Sent = {
 const sent: Sent[] = [];
 /** Comment Google et Notion répondent : un statut, ou une façon d'échouer. */
 let answer: number | (() => Promise<never>) = 200;
+
+/** Appelé quand le faux fournisseur d'identité a répondu à une révocation, s'il est posé. */
+let afterLaSuiteRevocation: (() => void) | null = null;
 
 /** Les jetons de rafraîchissement remis à chacun, tels que le coffre les détient. */
 const issued = new Map<string, string>();
@@ -316,7 +321,9 @@ beforeAll(async () => {
      * révocation, et son point de jetons, où #464 éprouve l'autre connecteur de La Suite.
      */
     if (url.startsWith(fake.revocationUrl) || url.startsWith(fake.tokenUrl)) {
-      return realFetch(input as string, init);
+      const response = await realFetch(input as string, init);
+      if (url.startsWith(fake.revocationUrl)) afterLaSuiteRevocation?.();
+      return response;
     }
     if (url !== GOOGLE_REVOKE && url !== NOTION_REVOKE) {
       throw new Error(`Appel inattendu vers ${url}`);
@@ -630,6 +637,69 @@ describe("#464, point 5 : Docs et Fichiers connectés depuis la même session", 
     });
     expect(fake.tokenRequests).toHaveLength(tokenRequests);
     expect(await liveVaultRows("lasuite-drive", kimId)).toHaveLength(1);
+  });
+
+  /*
+   * Revue de la PR 474 : l'épreuve vient après la validation du coffre et avant le registre. Une
+   * lecture du coffre qui y échoue ne doit ni faire répondre « appuyez de nouveau » à une déconnexion
+   * déjà faite, ni empêcher le registre de l'inscrire.
+   */
+  test("un coffre illisible à l'épreuve de Fichiers : la déconnexion de Docs tient, et le registre l'inscrit", async () => {
+    await connect("lasuite-docs", lenaId, "sso-lena");
+    await connect("lasuite-drive", lenaId, "sso-lena");
+    const select = database.select.bind(database);
+    let armed = false;
+    let refused = 0;
+    // La première lecture après la révocation acceptée, celle de l'épreuve, échoue ; une seule.
+    const reads = spyOn(database, "select").mockImplementation(((
+      ...args: Parameters<typeof select>
+    ) => {
+      if (armed) {
+        armed = false;
+        refused += 1;
+        throw new Error("le coffre ne répond pas");
+      }
+      return select(...args);
+    }) as never);
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    const errored = spyOn(console, "error").mockImplementation(() => {});
+    afterLaSuiteRevocation = () => {
+      armed = true;
+    };
+    let response: Response;
+    let logged: string;
+    try {
+      response = await disconnect(lenaId, "lasuite-docs");
+    } finally {
+      afterLaSuiteRevocation = null;
+      reads.mockRestore();
+      logged = JSON.stringify([...warned.mock.calls, ...errored.mock.calls]);
+      warned.mockRestore();
+      errored.mockRestore();
+    }
+
+    expect(refused).toBe(1);
+    expect(response.status).toBe(200);
+    // Rien n'est dit de Fichiers : l'épreuve n'a rien pu lire.
+    expect(await response.json()).toEqual({
+      vendorRevocationRequested: true,
+      disconnect: "revoked_session",
+    });
+    await expectNothingHeld("lasuite-docs", lenaId);
+    const [row] = await disconnectionsOf(lenaId, "lasuite-docs");
+    expect(row?.payload).toMatchObject({
+      reason: "self",
+      vendorRevocationRequested: true,
+    });
+    expect(row?.payload).not.toHaveProperty("sessionSiblingsEnded");
+    // Le journal dit que l'épreuve n'a pas eu lieu, sans jeton, secret ni adresse.
+    expect(logged).toContain("oauth-session-sibling-unchecked");
+    expect(logged).not.toContain("oauth-disconnect-failed");
+    expect(logged).not.toContain(tokenOf("lasuite-docs", lenaId));
+    expect(logged).not.toContain(tokenOf("lasuite-drive", lenaId));
+    expect(logged).not.toContain(DOCS_CLIENT.clientSecret);
+    expect(logged).not.toContain(fake.revocationUrl);
+    expect(logged).not.toContain("127.0.0.1");
   });
 });
 
