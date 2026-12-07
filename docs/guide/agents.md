@@ -1039,6 +1039,19 @@ dans la conversation comme dans **Paramètres**, section **Activité**, et dans 
 section **Registre** : « todo.txt dans share », et « dans share » pour une commande sur tout le
 dossier (#493).
 
+Le registre d'audit est en français (#189). Dans **Paramètres**, section **Activité**, et dans
+**Administration**, section **Registre**, la colonne **Action** dit à l'infinitif ce qui a été
+demandé : « Ouvrir une page », « Enregistrer un fichier », « Faire d'un collègue IA un chef
+d'équipe », « Choisir un collègue IA pour un message ». Ce qu'elle dit dessous de l'application ou
+des données en cause l'est aussi (« Send email sur Gmail », « l'activité de vos collègues IA »),
+comme les filtres par type (« Actions de l'ordinateur, autorisées », « Appels d'application,
+réussis ») et la raison d'un choix de collègue IA, sous sa décision (« Nommé par la personne qui
+demande »). Le rapport d'activité qu'un collègue IA affiche dans une conversation dit ce qui a été
+refusé avec les mêmes mots. L'export CSV garde les noms enregistrés (`computer.action_allowed`,
+`computer_write_file`), la recherche trouve encore une ligne par eux, et ils s'affichent au survol
+de l'action, sauf dans l'édition personnelle. Une ligne d'un type que le registre ne connaît plus
+garde son nom enregistré, découpé en mots anglais.
+
 Les refus de la dictée et ceux d'une pièce jointe sont dans la langue de l'interface (#187) : une
 dictée pas encore activée, sans parole détectée ou trop longue, un service de transcription occupé
 ou injoignable ; un SVG, un format ou un type de fichier que le serveur ne lit pas, une image ou un
@@ -1097,8 +1110,7 @@ Restent en anglais pour l'instant, dans l'interface en français :
   (« No reviewer model is configured, so this needs approval. ») ;
 - dans **Mémoire**, l'erreur de la dernière lecture d'une source, telle que le serveur l'écrit ;
 - la ligne d'une tâche qui vous attend (« Waiting for your approval: … », « This needs you: … ») ;
-- l'intitulé des actions dans le registre d'audit (colonne **Action** et filtres par type) et dans le
-  rapport d'activité qu'un collègue IA affiche dans une conversation ;
+- dans le registre d'audit, les filtres par action et par effet (« Open a page », « Reads ») ;
 - les exemples de la **Galerie de composants**, dans **Paramètres** comme dans **Administration >
   Composants d'interface** ;
 - les notifications envoyées hors de l'interface (téléphone, SMS, Slack, Teams) ;

@@ -844,7 +844,8 @@ export function describeFilters(
   // The kind of row first, in the words the Audit page's views use, so the reading starts there.
   if (filters.eventType)
     lines.push(
-      `Kind of row, any of: ${filters.eventType.map(auditTypeWords).join("; ")}`,
+      // In English, for the model: the type's words without a language (#189), never `map`'s index.
+      `Kind of row, any of: ${filters.eventType.map((type) => auditTypeWords(type)).join("; ")}`,
     );
   if (filters.bot)
     lines.push(`Bot: ${labels.bots[filters.bot] ?? filters.bot}`);
