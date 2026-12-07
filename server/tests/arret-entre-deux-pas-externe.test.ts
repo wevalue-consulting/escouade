@@ -217,7 +217,11 @@ beforeAll(() => {
     },
   });
   const adresse = `http://127.0.0.1:${collegues.port}`;
-  const collegue = (id: string, type: string, endpoint: string) => {
+  const collegue = (
+    id: string,
+    type: "remote_ag_ui" | "remote_mastra",
+    endpoint: string,
+  ) => {
     const registered = registeredAgentFromRow({
       id,
       name: id,
