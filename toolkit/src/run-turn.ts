@@ -55,7 +55,10 @@ import type {
   RunAgentInput,
 } from "@ag-ui/client";
 import { EventType } from "@ag-ui/client";
-import { NOT_RUN_WHILE_WAITING } from "@openbot/shared/approval-outcomes";
+import {
+  NOT_RUN_WHILE_WAITING,
+  notRun,
+} from "@openbot/shared/approval-outcomes";
 import { chaineDesProps, propsAvecChaine } from "@openbot/shared/chaine";
 import { NOT_SHOWN } from "@openbot/shared/component-markers";
 import { frameFiring } from "@openbot/shared/routine-firing";
@@ -68,7 +71,12 @@ import {
   type HeadlessWaiting,
   OPENBOT_WAITING_METADATA,
 } from "./headless-tools";
-import { sanitizeSeededHistory } from "./history-sanitize";
+import {
+  maybeRunAnswerFor,
+  maybeRunAnswerId,
+  sanitizeSeededHistory,
+  unansweredCallMayHaveActed,
+} from "./history-sanitize";
 import type { AuditInitiator } from "./initiator";
 import { keepLease } from "./lease";
 import { TURN_LIMITS } from "./limits";
@@ -344,8 +352,15 @@ export function turnMessages(input: {
   /** This turn's own message; ignored for a continuation. */
   turn: Message;
   continuation?: Parameters<TurnRunner>[0]["continuation"];
+  /**
+   * Escouade (#535) : the thread's history as the platform holds it, converted but NOT sanitized,
+   * where a continuation looks for what a step asked for beside the waiting one answered after the
+   * snapshot was taken (`notRunBeside`). Sanitized, a call nothing answered would already carry the
+   * filter's own guess.
+   */
+  stored?: readonly Message[];
 }): { messages: Message[]; persistedInputMessages: Message[] } {
-  const { seeded, historicIds, turn, continuation } = input;
+  const { seeded, historicIds, turn, continuation, stored = [] } = input;
   /*
    * A turn whose message the thread already holds is a retry of it, which a failed run that got as
    * far as persisting its input leaves behind: the message is there once, never sent twice.
@@ -360,7 +375,7 @@ export function turnMessages(input: {
             toolCallId: continuation.snapshot.toolCallId,
             ...continuation.result,
           },
-          ...notRunBeside(continuation),
+          ...notRunBeside(continuation, stored),
         ],
         new Set(),
         SERVER_RUNS_COMPUTER,
@@ -387,9 +402,28 @@ export function turnMessages(input: {
  * goes on, waited for them for ever: the person's decision reached it and it said nothing.
  *
  * A step that was answered before the turn stopped keeps its answer; only a step with none gets this.
+ *
+ * Escouade (#535, point 2) : SAUF UNE ÉTAPE QUI A PU AGIR. « Les étapes ne sont lancées qu'une à la
+ * fois, et jamais après celle qui attend » n'est vrai que du middleware des outils du tour pour ses
+ * propres outils (`HeadlessToolsMiddleware`, hors `concurrent`). Un collègue IA intégré exécute les
+ * appels d'un même pas en même temps : quand l'un s'arrête pour attendre la personne, la validation
+ * native laisse finir les autres (`suspend` attend `allSettled(run.pending)`), mais ne transmet plus
+ * leurs réponses, et l'instantané de la reprise, pris quand l'appel retenu a commencé, n'en a aucune.
+ * Une écriture à côté d'un envoi qui attend part donc, et lisait « Not run … Run it again »
+ * (`server/tests/tasks-connected-apps.integration.test.ts`). Et le middleware exécute encore ses
+ * actions d'ordinateur du même pas après une interruption native : leur réponse entre dans la
+ * conversation, pas dans l'instantané (`toolkit/tests/etape-a-cote-validation.test.ts`). Rien n'est
+ * relancé ici. Chaque étape restée sans réponse dans l'instantané reçoit, dans l'ordre :
+ * - la réponse que la conversation enregistrée garde pour elle, si ce n'en est pas une « Not run » ;
+ * - sinon « peut-être exécuté », si elle a pu écrire (`unansweredCallMayHaveActed`, sans les actions
+ *   d'ordinateur), avec la règle de texte et l'identifiant de la relecture du fil
+ *   (`maybeRunAnswerFor`, `maybeRunAnswerId`) ;
+ * - sinon « Not run » : une action d'ordinateur que le middleware n'a jamais lancée (le formulaire
+ *   d'un seul souffle, ci-dessus), ou un outil qui ne fait que lire.
  */
 function notRunBeside(
   continuation: NonNullable<Parameters<TurnRunner>[0]["continuation"]>,
+  stored: readonly Message[],
 ): Message[] {
   const { messages, toolCallId } = continuation.snapshot;
   const asked = messages.find(
@@ -403,16 +437,43 @@ function notRunBeside(
       message.role === "tool" ? [message.toolCallId] : [],
     ),
   );
+  /** Escouade (#535) : la réponse que la conversation garde pour chaque étape, la première. */
+  const kept = new Map<string, Message>();
+  for (const message of stored)
+    if (
+      message.role === "tool" &&
+      !kept.has(message.toolCallId) &&
+      !(
+        typeof message.content === "string" &&
+        message.content.startsWith(NOT_RUN_HEAD)
+      )
+    )
+      kept.set(message.toolCallId, message);
   return (asked.toolCalls ?? [])
     .filter((call) => call.id !== toolCallId && !answered.has(call.id))
-    .map((call) => ({
-      id: `${continuation.messageId}:${call.id}`,
-      role: "tool" as const,
-      toolCallId: call.id,
-      content: NOT_RUN_WHILE_WAITING,
-      error: NOT_RUN_WHILE_WAITING,
-    }));
+    .map((call): Message => {
+      const answer = kept.get(call.id);
+      if (answer) return answer;
+      const name = call.function.name;
+      if (unansweredCallMayHaveActed(name))
+        return {
+          id: maybeRunAnswerId(call.id),
+          role: "tool",
+          toolCallId: call.id,
+          content: maybeRunAnswerFor(name, SERVER_RUNS_COMPUTER),
+        };
+      return {
+        id: `${continuation.messageId}:${call.id}`,
+        role: "tool",
+        toolCallId: call.id,
+        content: NOT_RUN_WHILE_WAITING,
+        error: NOT_RUN_WHILE_WAITING,
+      };
+    });
 }
+
+/** Le début de chaque réponse « non exécuté » (`notRun` de `shared/approval-outcomes.ts`). */
+const NOT_RUN_HEAD = notRun("\u0000").split("\u0000")[0] ?? "Not run: ";
 
 /** The run's input: this run's id, the conversation, the tools it is offered, and any resume. */
 /**
@@ -878,8 +939,9 @@ export function createTurnRunner(options: {
       { messages: [] as ThreadHistoryMessage[] },
     );
 
+    const stored = history.messages.map(toAgentMessage);
     const seeded = sanitizeSeededHistory(
-      history.messages.map(toAgentMessage),
+      stored,
       new Set(),
       SERVER_RUNS_COMPUTER,
     );
@@ -899,7 +961,7 @@ export function createTurnRunner(options: {
       seeded,
       historicIds: new Set(history.messages.map((message) => message.id)),
       turn,
-      ...(continuation ? { continuation } : {}),
+      ...(continuation ? { continuation, stored } : {}),
     });
 
     /*
