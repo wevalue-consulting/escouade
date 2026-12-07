@@ -47,6 +47,10 @@ const GARDES_AU_REGISTRE = [
   `Open ${ADRESSE_RETIREE}`,
   `Unable to connect to ${ADRESSE_RETIREE}`,
   `Unable to connect to ${ADRESSE_RETIREE}`,
+  // #476 : sans schéma, encodée, en IPv4 avec son port.
+  `fetch failed: ${ADRESSE_RETIREE}`,
+  `invalid redirect_uri ${ADRESSE_RETIREE}`,
+  `Unable to connect to ${ADRESSE_RETIREE}`,
 ];
 
 /**
