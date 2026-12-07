@@ -5,6 +5,7 @@ import {
   belowFloor,
   MINIMUM_TESTS,
   parseShard,
+  RUN_BY_THEIR_OWN_JOB,
   type Shard,
   type ShardCount,
   shardCountFile,
@@ -69,12 +70,14 @@ if (shard) {
 }
 
 // `bun run test` rather than `bun test`, so the pretest hook fires and the generated application
-// config exists before route imports need it.
+// config exists before route imports need it. Escouade (#406) : sans les fichiers qu'un job à eux
+// lance (`RUN_BY_THEIR_OWN_JOB`).
 const proc = Bun.spawn(
   [
     "bun",
     "run",
     "test",
+    ...RUN_BY_THEIR_OWN_JOB.map((path) => `--path-ignore-patterns=${path}`),
     ...(shard ? [`--shard=${shard.index}/${shard.count}`] : []),
     ...timings,
   ],

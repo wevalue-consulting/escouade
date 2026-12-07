@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -8,10 +9,11 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   MINIMUM_TESTS,
   parseShard,
+  RUN_BY_THEIR_OWN_JOB,
   testsRan,
   totalOfShards,
 } from "./test-floor";
@@ -365,6 +367,59 @@ describe("scripts/test-ci.ts on a shard", () => {
     expect(result.exitCode).not.toBe(0);
     const written = await readdir(counts).catch(() => [] as string[]);
     expect(written.filter((name) => name.startsWith("shard-"))).toEqual([]);
+  });
+
+  test("leaves out the supervisor's Docker bench, which its own job runs, and nothing beside it (#406)", async () => {
+    // Le banc et un voisin de son dossier, chacun avec des tests qui passent : sans la règle, la
+    // part compterait six tests dans trois fichiers ; avec une règle trop large, deux dans un seul.
+    const project = await projectWithTests({ "a.test.ts": 2 });
+    for (const [path, tests] of [
+      ["supervisor/tests/docker.integration.test.ts", 1],
+      ["supervisor/tests/names.test.ts", 3],
+    ] as const) {
+      await mkdir(join(project, dirname(path)), { recursive: true });
+      const body = Array.from(
+        { length: tests },
+        (_, index) => `test("${path} ${index}", () => expect(1).toBe(1));`,
+      ).join("\n");
+      await writeFile(
+        join(project, path),
+        `import { expect, test } from "bun:test";\n${body}\n`,
+      );
+    }
+    const result = await run(
+      ["bun", join(import.meta.dir, "test-ci.ts")],
+      project,
+      cleanEnvironment({ TEST_SHARD: "1/1" }),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain("Ran 5 tests across 2 files.");
+    expect(result.stderr).toContain("5 tests ran in shard 1/1");
+  });
+
+  test("each file left out is in the repository, and a job of ci.yml runs it (#406)", () => {
+    const root = join(import.meta.dir, "..");
+    const ci = Bun.YAML.parse(
+      readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"),
+    ) as { jobs: Record<string, { steps?: Array<{ run?: string }> }> };
+    const runs = Object.values(ci.jobs).flatMap((job) =>
+      (job.steps ?? []).map((step) => step.run ?? ""),
+    );
+    expect(RUN_BY_THEIR_OWN_JOB.length).toBeGreaterThan(0);
+    for (const path of RUN_BY_THEIR_OWN_JOB) {
+      expect({ path, present: existsSync(join(root, path)) }).toEqual({
+        path,
+        present: true,
+      });
+      expect({
+        path,
+        run: runs.some((text) =>
+          new RegExp(
+            `\\bbun test\\b[^\\n]*${basename(path).replaceAll(".", "\\.")}`,
+          ).test(text),
+        ),
+      }).toEqual({ path, run: true });
+    }
   });
 
   test("a shard that is not one is refused before anything runs", async () => {

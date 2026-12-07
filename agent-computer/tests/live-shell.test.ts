@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, delimiter, join } from "node:path";
@@ -764,13 +770,76 @@ console.log(findBashOn(${JSON.stringify(reading)}, []));`,
   });
 });
 
-/** Escouade (#374) : vivant, et pas un zombie que son nouveau parent n'a pas encore ramassé. */
+/**
+ * Escouade (#374) : vivant, et pas un zombie que son nouveau parent n'a pas encore ramassé.
+ *
+ * Escouade (#406) : sous Linux, l'état se lit dans `/proc/<pid>/stat`, comme le fait l'ordinateur
+ * (`foregroundGroup` de live-shell.ts), et plus par `ps` : l'image `oven/bun` n'a pas `procps`, et
+ * ces tests y échouaient tous. Un fichier absent, c'est un processus parti. Sur un Mac, sans `/proc`,
+ * `ps` le dit, et il y est toujours.
+ */
 function alive(pid: number): boolean {
-  const state = Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)])
-    .stdout.toString()
-    .trim();
-  return state !== "" && !state.startsWith("Z");
+  let state: string;
+  if (existsSync("/proc/self/stat")) {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      // L'état suit le nom de la commande, entre parenthèses, qui peut porter des espaces.
+      state = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0] ?? "";
+    } catch {
+      state = "";
+    }
+  } else {
+    state = Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)])
+      .stdout.toString()
+      .trim();
+  }
+  return state !== "" && !state.startsWith("Z") && !state.startsWith("X");
 }
+
+/*
+ * Escouade (#406) : `alive` lui-même. S'il répondait « parti » à tort, les tests de la sonde, qui
+ * attendent `outlived: false`, passeraient sans rien vérifier. Un `sleep` vivant l'est ; un `sleep`
+ * fini dont le parent (un autre `sleep`, qui n'attend personne) ne ramasse pas la fin est un zombie,
+ * qui ne l'est pas ; et ce parent, une fois tué par son PID exact et ramassé, ne l'est plus.
+ */
+test("alive says a live process is, and a zombie or a gone one is not, without ps (#406)", async () => {
+  const parent = Bun.spawn(["sh", "-c", "sleep 1 & echo $!; exec sleep 30"], {
+    stdout: "pipe",
+  });
+  try {
+    const reader = parent.stdout.getReader();
+    const { value } = await reader.read();
+    reader.releaseLock();
+    const child = Number(new TextDecoder().decode(value).trim());
+    if (!Number.isInteger(child) || child <= 1)
+      throw new Error("no PID from the parent");
+    const said: Record<string, boolean> = { parent: alive(parent.pid) };
+    said.childRunning = alive(child);
+    // Fini, mais pas ramassé : `sleep 30` a pris la place de `sh` et n'attend pas ses enfants. Une
+    // seconde de vie, pour qu'il tourne encore quand on le lit, même sur un runner chargé.
+    const until = Date.now() + 10_000;
+    let zombie = false;
+    while (!zombie && Date.now() < until) {
+      await Bun.sleep(50);
+      try {
+        process.kill(child, 0);
+        zombie = !alive(child);
+      } catch {
+        break;
+      }
+    }
+    said.zombieSeen = zombie;
+    expect(said).toEqual({
+      parent: true,
+      childRunning: true,
+      zombieSeen: true,
+    });
+  } finally {
+    parent.kill("SIGKILL");
+    await parent.exited;
+  }
+  expect(alive(parent.pid)).toBe(false);
+}, 20_000);
 
 /**
  * Escouade (#374) : le processus qu'un remplaçant a lancé, et dont il a écrit le PID dans `file`,
@@ -1060,5 +1129,96 @@ describe("what a shell that fails to start leaves behind (#392)", () => {
     } finally {
       full.mockRestore();
     }
+  }, 20_000);
+});
+
+/**
+ * Escouade (#406) : suites de la PR 402. Un shell que `Bun.spawn` rend sans son terminal (ce que Bun
+ * 1.4.3 ne fait pas) n'aurait personne à qui parler, et rien ne l'arrêterait plus : `spawnShell` le
+ * tue avant de lever. Pour le voir, un espion sur `Bun.spawn` lance, à la place de ce shell et sans
+ * terminal, un vrai `sleep` qui ne finirait pas seul. Les autres lancements passent tels quels.
+ *
+ * L'autre garde de la PR 402, l'attente de la première invite posée après `Bun.spawn`, n'a pas de
+ * test : posée avant, elle restait dans la liste des attentes après un lancement en échec, une par
+ * essai. Mais c'est la résolution d'une promesse que plus personne n'attend : l'appeler ne fait rien,
+ * et la première invite du shell suivant vide la liste. Elle ne se verrait que dans le tas, par un
+ * compte d'objets après un ramasse-miettes, ce qui ferait un test fragile dans une suite déjà serrée
+ * sur ses délais.
+ */
+describe("a shell started without its terminal (#406)", () => {
+  test("is killed, and leaves no folder behind, and its error reaches the caller", async () => {
+    const temporary = join(root, "tmp");
+    mkdirSync(temporary);
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = temporary;
+    const bash = join(root, "bash-never-launched");
+    const spawn = Bun.spawn as (
+      command: string[],
+      options?: Record<string, unknown>,
+    ) => Bun.Subprocess;
+    const instead: Bun.Subprocess[] = [];
+    const spy = spyOn(Bun, "spawn").mockImplementation(((
+      command: string[],
+      options?: Record<string, unknown>,
+    ) => {
+      if (command[0] !== bash || !options?.terminal)
+        return spawn.call(Bun, command, options);
+      const child = spawn.call(Bun, ["sleep", "30"], {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+      instead.push(child);
+      return child;
+    }) as unknown as typeof Bun.spawn);
+    const live = createLiveShell({
+      cwd: root,
+      env: () => ({ PATH: process.env.PATH ?? "", LANG: "C.UTF-8" }),
+      bash,
+    });
+    let said: string;
+    try {
+      if ((Bun.spawn as unknown) !== spy)
+        throw new Error("the spy is not in place: nothing is tested");
+      if (tmpdir() !== temporary)
+        throw new Error("tmpdir() does not follow TMPDIR: nothing is counted");
+      try {
+        await live.run({ command: "true", deadline: Date.now() + 5_000 });
+        said = "a shell started";
+      } catch (error) {
+        said = (error as Error).message;
+      }
+    } finally {
+      spy.mockRestore();
+      live.dispose();
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    }
+    // Il a 2 s pour finir : le signal est parti, sa fin peut suivre de peu. S'il est encore là, il
+    // est tué ici par son PID exact, pour que le test ne laisse rien derrière lui.
+    const ended = await Promise.all(
+      instead.map(async (child) => {
+        const gone = await Promise.race([
+          child.exited.then(() => true),
+          Bun.sleep(2_000).then(() => false),
+        ]);
+        if (!gone) {
+          child.kill("SIGKILL");
+          await child.exited;
+        }
+        return { gone, signal: gone ? child.signalCode : null };
+      }),
+    );
+    expect({
+      said,
+      ended,
+      left: readdirSync(temporary).filter((name) =>
+        name.startsWith(".openbot-shell-"),
+      ),
+    }).toEqual({
+      said: "The shell's terminal could not be opened.",
+      ended: [{ gone: true, signal: "SIGKILL" }],
+      left: [],
+    });
   }, 20_000);
 });
