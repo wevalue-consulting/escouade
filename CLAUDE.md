@@ -65,7 +65,7 @@ Colonnes (champ Status) : À faire, En cours, PR ouverte, Fait.
 - D : le premier client, l'administration, l'homologation ;
 - E : les cas limites ou théoriques, que personne ne rencontre aujourd'hui.
 
-Dans un palier, les issues bloquées viennent après les autres. Le champ Étape dit le jalon (v1, pilote administration, plus tard), pas le rang. Le champ Lot renvoie aux « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md`. Le Project suit les issues ; `gh project item-add` renvoie l'item existant, on le relance pour retrouver `$ITEM`. Si `gh project` refuse, lancer `gh auth refresh -s project`.
+Seule exception : un bloc que le mainteneur a placé en tête du Project y reste tant que Félix n'a pas répondu (le 7 décembre 2026, les trois issues de la spec 16). Le champ Étape dit le jalon (v1, pilote administration, plus tard), pas le rang. Le champ Lot renvoie aux « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md`. Le Project suit les issues ; `gh project item-add` renvoie l'item existant, on le relance pour retrouver `$ITEM`. Si `gh project` refuse, lancer `gh auth refresh -s project`.
 
 | Champ | id | Options |
 |---|---|---|
