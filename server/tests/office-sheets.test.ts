@@ -336,6 +336,36 @@ describe("un classeur Excel", () => {
   });
 });
 
+describe("un classeur Excel au format strict (ISO/IEC 29500 Strict)", () => {
+  test("ses espaces de noms (purl.oclc.org) sont lus comme ceux du format de transition", async () => {
+    const STRICT = "http://purl.oclc.org/ooxml/spreadsheetml/main";
+    const STRICT_REL =
+      "http://purl.oclc.org/ooxml/officeDocument/relationships";
+    const book = zip([
+      {
+        name: "[Content_Types].xml",
+        data: '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>',
+      },
+      {
+        name: "xl/workbook.xml",
+        data: `<?xml version="1.0"?><workbook xmlns="${STRICT}" xmlns:r="${STRICT_REL}"><sheets><sheet name="Strict" sheetId="1" r:id="rId1"/><sheet name="Cachée" sheetId="2" state="hidden" r:id="rId2"/></sheets></workbook>`,
+      },
+      {
+        name: "xl/_rels/workbook.xml.rels",
+        data: `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${STRICT_REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${STRICT_REL}/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`,
+      },
+      {
+        name: "xl/worksheets/sheet1.xml",
+        data: `<?xml version="1.0"?><worksheet xmlns="${STRICT}"><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData></worksheet>`,
+      },
+      { name: "xl/worksheets/sheet2.xml", data: "x", raw: POISON },
+    ]);
+    expect(await textOf(book)).toBe(
+      "Feuilles masquées, non lues : « Cachée ».\n\n## Feuille 1 sur 1 : « Strict »\n\nStrict!A1 = 7",
+    );
+  });
+});
+
 describe("un classeur OpenDocument", () => {
   test("chaque valeur avec sa feuille et sa cellule, selon son type ; une formule jamais évaluée", async () => {
     const cell = (attributes: string, shown = "") =>
