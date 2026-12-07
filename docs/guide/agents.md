@@ -94,6 +94,11 @@ Rien n'est téléchargé d'ailleurs : c'est la même application, servie par vot
 Soyez précis sur le résultat attendu : le document à produire, le ton, la date limite, la personne
 concernée. Le collègue IA vous montre ce qu'il fait au fur et à mesure.
 
+**Votre message monte en haut de la conversation** dès son envoi, et la réponse s'écrit dessous, dans
+la place libre : vous lisez la question et la réponse ensemble, sans faire défiler. Ce qui précède,
+la présentation du collègue IA ou sa réponse d'avant, passe au-dessus en entier ; faites défiler
+vers le haut pour le relire (#530).
+
 **Ce qu'une étape a rapporté** (un courriel lu, une liste de fichiers, une ligne de tableau) peut
 porter ce qu'une autre personne a écrit. Une adresse écrite en clair (`https://…`, `www.…`, un
 courriel) s'y lit en texte, sans s'ouvrir d'un clic : rien ne dit qui l'a écrite (#367). Les liens
