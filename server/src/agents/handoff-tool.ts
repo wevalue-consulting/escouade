@@ -12,7 +12,10 @@
  * else confidently. Naming the parts costs the asking model a little effort and removes most of that.
  */
 
-import { HANDED_OVER } from "@openbot/shared/handoff-markers";
+import {
+  HANDED_OVER,
+  HANDOFF_MAYBE_LOST,
+} from "@openbot/shared/handoff-markers";
 import { productName } from "@openbot/shared/product-name";
 import type { GrantedTool } from "@openbot/toolkit/granted-tool";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -297,6 +300,26 @@ export function handoffTool(options: {
         claimed = permission.claimed;
         audienceLabel = audience.label;
       }
+      /**
+       * Escouade (#511, point 1 ; #524, points 2 et 3) : un relais tombé ou refusé après la prise de
+       * l'accord. La ligne au registre et l'avis au propriétaire ; vrai si l'avis est parti.
+       */
+      const lostClaim = (
+        gate: PrivateShareGate,
+        taken: { approvalId: string },
+      ) =>
+        lostAfterAccord(gate, {
+          from,
+          kind: "handoff",
+          approvalId: taken.approvalId,
+          ...(audienceLabel ? { label: audienceLabel } : {}),
+          ...(auditStore
+            ? {
+                auditStore,
+                row: handoffLostRow(from, parsed.data.bot, taken.approvalId),
+              }
+            : {}),
+        });
       let outcome: Awaited<ReturnType<HandoffDesk["send"]>>;
       try {
         outcome = await desk.send({
@@ -323,20 +346,18 @@ export function handoffTool(options: {
          * pris, l'erreur remonte comme avant.
          */
         if (!claimed || !privateShare) throw error;
-        await lostAfterAccord(privateShare, {
-          from,
-          kind: "handoff",
-          approvalId: claimed.approvalId,
-          ...(audienceLabel ? { label: audienceLabel } : {}),
-          ...(auditStore
-            ? {
-                auditStore,
-                row: handoffLostRow(from, parsed.data.bot, claimed.approvalId),
-              }
-            : {}),
-        });
-        return HANDOFF_LOST_AFTER_ACCORD;
+        // Escouade (#524, point 3) : « averti » seulement si l'avis est parti.
+        return handoffLostAfterAccord(await lostClaim(privateShare, claimed));
       }
+      /*
+       * Escouade (#524, point 2) : LE BUREAU REFUSE APRÈS LA PRISE DE L'ACCORD (`ok: false`). L'accord
+       * a servi à cet appel et ne servira plus, comme pour une panne du bureau : la même ligne au
+       * registre, le même avis au propriétaire. Le bureau a écrit sa propre ligne de refus
+       * (`agent.handoff_refused`, avec son motif) ; celle-ci nomme l'accord dépensé. L'accord n'est
+       * pas rendu : un refus `duplicate` dit qu'un relais identique existe déjà, parti ou en file.
+       */
+      if (!outcome.ok && claimed && privateShare)
+        return `${outcome.refusal} ${accordSpent(await lostClaim(privateShare, claimed))}`;
 
       /*
        * A refusal comes back as a sentence, not an exception.
@@ -374,20 +395,37 @@ export type PrivateShareGate = {
    * Escouade (#511, point 1) : l'avis au propriétaire d'un envoi tombé après la prise de son accord,
    * dans la conversation de ce run et, si elle y est liée, dans Slack ou Teams
    * (`noticeToOwner` dans ./coordination-wiring.ts). Absent, seule la ligne du registre le dit.
+   * Escouade (#524, point 3) : vrai si l'avis est parti, c'est-à-dire écrit dans la conversation.
    */
   avertirLeProprietaire?: (
     from: RunAssertion,
     notice: { id: string; text: string },
-  ) => Promise<void>;
+  ) => Promise<boolean>;
 };
 
 /**
  * Escouade (#511, point 1) : ce que lit le collègue IA quand le bureau des relais tombe après que son
  * relais a pris l'accord du propriétaire. Peut-être parti : le bureau a pu tomber avant comme après
- * avoir mis le relais en file.
+ * avoir mis le relais en file. Escouade (#524, point 3) : « The owner has been told » seulement si
+ * l'avis au propriétaire est parti ; sinon, le collègue IA le lui dit lui-même.
  */
-export const HANDOFF_LOST_AFTER_ACCORD =
-  "That handoff may not have been sent: the owner's permission for it was used, then sending it failed. It is not to be sent again on that permission. The owner has been told, and can ask for it again.";
+export function handoffLostAfterAccord(told: boolean): string {
+  return `${HANDOFF_MAYBE_LOST} the owner's permission for it was used, then sending it failed. It is not to be sent again on that permission. ${told ? OWNER_TOLD : OWNER_NOT_TOLD}`;
+}
+const OWNER_TOLD = "The owner has been told, and can ask for it again.";
+const OWNER_NOT_TOLD =
+  "The owner could not be told: tell them, so they can check and ask for it again.";
+/** Escouade (#511, point 1) : la phrase d'un relais perdu, quand l'avis au propriétaire est parti. */
+export const HANDOFF_LOST_AFTER_ACCORD = handoffLostAfterAccord(true);
+/** Escouade (#524, point 3) : la même, quand l'avis n'a pas pu partir. */
+export const HANDOFF_LOST_NOT_TOLD = handoffLostAfterAccord(false);
+/**
+ * Escouade (#524, point 2) : ce que le collègue IA lit après le refus du bureau, qui suit la prise de
+ * l'accord : l'accord a servi à cet appel, et rien ne repart dessus.
+ */
+export function accordSpent(told: boolean): string {
+  return `The owner's permission for this handoff was used by this call, so it is not to be sent again on that permission. ${told ? OWNER_TOLD : OWNER_NOT_TOLD}`;
+}
 
 /**
  * Escouade (#511, point 1) : l'avis au propriétaire, sans rien du contenu. `label` est le nom du
@@ -432,7 +470,8 @@ function handoffLostRow(
 /**
  * Escouade (#511, point 1) : un envoi tombé après la prise de l'accord. La ligne au registre, quand
  * l'appelant en a une à écrire, puis l'avis au propriétaire. Ni l'une ni l'autre ne fait tomber
- * l'outil : le collègue IA lit encore ce qu'il en est.
+ * l'outil : le collègue IA lit encore ce qu'il en est. Escouade (#524, point 3) : vrai si l'avis est
+ * parti ; faux sans avis branché, quand la conversation n'est plus là, ou quand l'avis a levé.
  */
 async function lostAfterAccord(
   gate: PrivateShareGate,
@@ -444,7 +483,7 @@ async function lostAfterAccord(
     auditStore?: AuditStore;
     row?: AuditEventInput;
   },
-) {
+): Promise<boolean> {
   if (input.auditStore && input.row)
     await recordAuditEvent(input.auditStore, input.row).catch((error) =>
       console.error(
@@ -455,10 +494,12 @@ async function lostAfterAccord(
       ),
     );
   try {
-    await gate.avertirLeProprietaire?.(input.from, {
-      id: `partage-perdu:${input.approvalId}:${input.from.runId}`,
-      text: lostAfterAccordNotice(input),
-    });
+    return (
+      (await gate.avertirLeProprietaire?.(input.from, {
+        id: `partage-perdu:${input.approvalId}:${input.from.runId}`,
+        text: lostAfterAccordNotice(input),
+      })) === true
+    );
   } catch (error) {
     console.error(
       JSON.stringify({
@@ -466,6 +507,7 @@ async function lostAfterAccord(
         error: error instanceof Error ? error.name : typeof error,
       }),
     );
+    return false;
   }
 }
 
@@ -729,6 +771,8 @@ export function createCoordinationTools(options: {
                 }
               },
               auditStore: options.auditStore,
+              // Escouade (#524, point 1) : la ligne d'une route tombée ne garde rien du contenu.
+              privateShareApproval: claimed.approvalId,
             }).execute(args);
             if (fell)
               await lostAfterAccord(gate, {

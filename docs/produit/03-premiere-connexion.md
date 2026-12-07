@@ -10,6 +10,10 @@ les deux revues Elephant-Goldfish, puis selon le retour de Félix sur la PR
 (§1), format et destination des propositions (§3), choix de la carte et bulle déjà vue (§4), outil
 de vérification d'accessibilité.
 
+Spec 16 (7 décembre 2026, décision de Yacine à confirmer par Félix) : l'accueil ne met plus de chef
+d'équipe en tête. Il suit l'ordre du paquet, et le paquet par défaut place « Chef d'équipe » en
+premier. Voir la [spec 16](16-sans-chef-d-equipe-marque.md).
+
 Étape : v1. Lot : hors lot.
 
 ## Pourquoi

@@ -53,6 +53,41 @@
 @source "../node_modules/@streamdown/code/dist/*.js";
 
 /*
+ * Escouade (#530) : UN SEUL CADRE AUTOUR D'UN TABLEAU, D'UN BLOC DE CODE OU D'UN DIAGRAMME.
+ *
+ * Streamdown pose une carte (bordure, fond gris, marge intérieure) autour d'un cadre bordé qui tient
+ * le tableau ou le code : deux cadres l'un dans l'autre, au milieu d'une réponse. Le cadre du contenu
+ * reste seul : la carte perd sa bordure, son fond et sa marge, et ses boutons (copier, télécharger,
+ * plein écran) restent au-dessus du cadre, à droite. Hors de toute couche, pour l'emporter sur les
+ * classes de Streamdown. Le tableau en plein écran garde sa mise en page.
+ */
+[data-streamdown="code-block"],
+[data-streamdown="mermaid-block"],
+[data-streamdown="table-wrapper"]:not(
+  [data-streamdown="table-fullscreen"] > *
+) {
+  border-width: 0;
+  border-radius: 0;
+  background-color: transparent;
+  padding: 0;
+}
+
+/* The language over a block, at the frame's own edge now that the card around it is gone. */
+[data-streamdown="code-block-header"] > span {
+  margin-inline-start: 0;
+}
+
+/*
+ * The code's buttons float over its first line while it scrolls past (`sticky`). Without the card
+ * they sit on the page: the page's own colour, so they are not a grey box of their own.
+ */
+[data-streamdown="code-block-actions"],
+[data-streamdown="mermaid-block-actions"] {
+  border-color: transparent;
+  background-color: color-mix(in oklab, var(--background) 85%, transparent);
+}
+
+/*
  * OpenBot Desktop on macOS has no separate title bar over this page: the window's buttons sit over
  * the top-left corner and the sidebar runs to the top edge, as in Mac apps with a sidebar. The
  * desktop marks the page (`data-desktop-titlebar`) and makes the sidebar's header the drag handle.

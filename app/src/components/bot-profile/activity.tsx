@@ -8,6 +8,7 @@ import {
   IconHelpCircle,
   IconHistory,
   IconListDetails,
+  IconMessage,
   IconTargetArrow,
 } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -18,7 +19,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -361,8 +362,55 @@ export function activitySummary(activity: BotActivity): string {
       );
 }
 
+/**
+ * Escouade (#530) : UN SEUL ÉTAT VIDE QUAND TOUT EST VIDE. La page empilait trois cartes pareilles,
+ * une icône et une phrase chacune (« Rien n'est en cours… », « Rien n'est programmé. », « Aucune
+ * tâche… »). Quand rien n'est en cours, programmé, à la demande ni terminé, elle dit une fois ce qui
+ * apparaîtra ici, et comment : écrire au collègue IA pour lui confier une première tâche.
+ */
+function NoActivityYet({
+  agentId,
+  agentName,
+}: {
+  agentId: string;
+  agentName?: string | undefined;
+}) {
+  return (
+    <PageEmpty
+      action={
+        // A link, since it goes somewhere: drawn as a button, read as a link. Through cn(), as
+        // Button does, so the outline's border wins over the base's transparent one.
+        <Link
+          className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
+          search={{ agent: agentId }}
+          to="/channel/new"
+        >
+          <IconMessage />
+          {agentName
+            ? t(`Écrire à ${agentName}`, `Message ${agentName}`)
+            : t("Lui écrire", "Message it")}
+        </Link>
+      }
+      icon={IconHistory}
+      title={t("Aucune activité pour l'instant", "No activity yet")}
+    >
+      {t(
+        "Les tâches que vous confiez à ce collègue IA, ses tâches programmées et ses objectifs s'affichent ici. Écrivez-lui pour lui confier une première tâche.",
+        "Tasks you give this Bot, its routines and its goals show up here. Message it to give it a first task.",
+      )}
+    </PageEmpty>
+  );
+}
+
 /** In progress, Scheduled and Completed, read from the ledgers the work already lives in. */
-export function BotActivitySections({ agentId }: { agentId: string }) {
+export function BotActivitySections({
+  agentId,
+  agentName,
+}: {
+  agentId: string;
+  /** Its name, for the button that opens a conversation with it when there is nothing yet. */
+  agentName?: string | undefined;
+}) {
   const activity = useQuery(botActivityQueryOptions(agentId));
   if (activity.isPending) return null;
   if (activity.error)
@@ -375,6 +423,19 @@ export function BotActivitySections({ agentId }: { agentId: string }) {
           )}
         </p>
       </PageSection>
+    );
+  const { inProgress, scheduled, onDemand, completed } = activity.data;
+  if (
+    inProgress.length === 0 &&
+    scheduled.length === 0 &&
+    !onDemand?.length &&
+    completed.length === 0
+  )
+    return (
+      <>
+        <NoActivityYet agentId={agentId} agentName={agentName} />
+        <BotActionsSection agentId={agentId} />
+      </>
     );
   return (
     <>

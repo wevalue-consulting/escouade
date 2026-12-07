@@ -963,6 +963,49 @@ describe("a name, a type or an owner written by somebody else writes no Markdown
     expect(type.text).not.toContain("depot.exemple.test");
   });
 
+  /*
+   * Escouade (#514, revue de la PR 525) : la règle ne lit que les 20 000 premières unités d'un
+   * texte (`commeLu`), et le nom est recopié entier. Un nom plus long, suivi d'une adresse signée,
+   * la faisait passer au modèle. Il est tenu pour une adresse : le texte nomme le fichier par son
+   * identifiant. Un nom juste sous la coupe, sans adresse, reste recopié.
+   */
+  test("#514 : a name longer than what the address rule reads is never quoted", async () => {
+    const adresse = " https://depot.exemple.test/f?X-Amz-Signature=jeton-525";
+    for (const name of [
+      `${"a".repeat(20_001)}${adresse}`,
+      `${"­".repeat(20_001)}${adresse}`,
+    ]) {
+      stubFetch({ id: "g9", name, mimeType: "application/x-zip" });
+      const binary = await callTool(connection, "read_file_content", {
+        fileId: "g9",
+      });
+      expect(binary).toMatchObject({
+        isError: true,
+        text: "g9 is a application/x-zip file, which this connector cannot read as text. Its metadata and link are available, and somebody can open it themselves.",
+      });
+
+      stubFetch({
+        id: "g10",
+        name,
+        mimeType: "application/vnd.google-apps.shortcut",
+      });
+      const shortcut = await callTool(connection, "read_file_content", {
+        fileId: "g10",
+      });
+      expect(shortcut).toMatchObject({
+        isError: true,
+        text: "g10 is a shortcut that does not name a file.",
+      });
+    }
+
+    const long = "a".repeat(19_990);
+    stubFetch({ id: "g11", name: long, mimeType: "application/x-zip" });
+    const binary = await callTool(connection, "read_file_content", {
+      fileId: "g11",
+    });
+    expect(binary.text).toStartWith(`${long} is a application/x-zip file,`);
+  });
+
   test("a text file read: its name, which opens the result, is escaped; its own text is not", async () => {
     globalThis.fetch = (async (input: string | URL) =>
       new URL(String(input)).searchParams.get("alt") === "media"

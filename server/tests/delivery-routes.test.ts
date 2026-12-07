@@ -63,9 +63,15 @@ function fixture(
     };
     /** Escouade (#511) : the person's other requests, as the store lists them. */
     others?: unknown[];
+    /**
+     * Escouade (#524, point 4) : the allow-once requests of the same content the store finds past
+     * the 100 it lists (`servedLike`). Absent, the store has no such lookup.
+     */
+    servedLike?: unknown[];
   } = {},
 ) {
   const calls: unknown[] = [];
+  const lookups: unknown[] = [];
   const decisions: unknown[] = [];
   const consumed: unknown[] = [];
   const twilio = createTwilioTransport({
@@ -185,6 +191,14 @@ function fixture(
           };
         },
         list: async () => (options.others ?? []) as never,
+        ...(options.servedLike
+          ? {
+              servedLike: async (...input) => {
+                lookups.push(input);
+                return options.servedLike as never;
+              },
+            }
+          : {}),
       },
       decide: async (...input) => {
         decisions.push(input);
@@ -197,7 +211,7 @@ function fixture(
       inbox: async () => ({ questions: [] }),
     },
   });
-  return { routes, calls, decisions, consumed };
+  return { routes, calls, decisions, consumed, lookups };
 }
 const sender = (
   user = "slack:T1:U1",
@@ -1072,8 +1086,13 @@ async function openedPrivateShare(
   return opened;
 }
 /** Cette demande, en attente dans la conversation liée à Slack. */
-function privateShareFixture(opened: ApprovalAction, others: unknown[] = []) {
+function privateShareFixture(
+  opened: ApprovalAction,
+  others: unknown[] = [],
+  servedLike?: unknown[],
+) {
   return fixture({
+    ...(servedLike ? { servedLike } : {}),
     ...(opened.policy ? { policy: opened.policy } : {}),
     action: {
       toolRef: opened.toolRef,
@@ -1600,4 +1619,57 @@ test("Escouade : une carte de partage privé déjà dans Slack, qui devient « �
       (await answer(ailleurs, { confirmed: true, by: "slack:T1:U1" })).events,
     ),
   ).toContain("Allowed once");
+});
+
+/*
+ * Escouade (#524, point 4) : l'envoi identique déjà parti n'est plus parmi les 100 dernières demandes
+ * de la personne (`list`), par exemple parce que ses collègues IA en ont ouvert 100 autres depuis. Sur
+ * `main`, la carte déjà dans Slack s'y autorisait de nouveau, sans avertissement. Le magasin retrouve
+ * l'accord par son index (`servedLike`), pour ce contenu, dans cette conversation, hors de la carte
+ * elle-même.
+ */
+test("Escouade : un envoi identique sorti des 100 dernières demandes fait encore avertir la carte dans Slack (#524, point 4)", async () => {
+  const content = "Le budget 2027 baisse de 12 %.";
+  const carte = await openedPrivateShare(content, {}, "appel-1");
+  const autre = await openedPrivateShare(content, {}, "appel-2");
+  const servi = {
+    id: "accord-servi",
+    ownerUserId: "owner",
+    status: "completed",
+    decision: "allow_once",
+    result: { content: PRIVATE_SHARE_SEND_AGAIN },
+    createdAt: new Date(),
+    decidedAt: new Date(),
+    action: {
+      ...autre,
+      accordUtilisePar: { runId: "run", toolCallId: "appel-2-renvoi" },
+    },
+  };
+
+  // Témoin : le magasin ne retrouve aucun accord qui a servi, la carte s'autorise d'ici.
+  const temoin = privateShareFixture(carte, [], [{ ...servi, action: autre }]);
+  expect(
+    said((await answer(temoin, { confirmed: true, by: "slack:T1:U1" })).events),
+  ).toContain("Allowed once");
+  expect(temoin.decisions).toEqual([["owner", APPROVAL, "allow_once"]]);
+
+  // `list` ne le rend plus, le magasin le retrouve : la carte ne s'autorise plus depuis Slack.
+  const f = privateShareFixture(carte, [], [servi]);
+  expect(
+    said((await answer(f, { confirmed: true, by: "slack:T1:U1" })).events),
+  ).toContain("avertissement");
+  expect(f.decisions).toEqual([]);
+  expect(f.lookups).toContainEqual([
+    "owner",
+    {
+      toolRef: carte.toolRef,
+      actionDigest: carte.actionDigest,
+      threadId: "canonical",
+      exceptId: APPROVAL,
+    },
+  ]);
+  // Envoyée maintenant, elle n'arrive plus en carte.
+  const demande = await asked(f);
+  expect(interruptOf(demande)).toBeUndefined();
+  expect(said(demande.events)).toContain("décidez dans Escouade");
 });

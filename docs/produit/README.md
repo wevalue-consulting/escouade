@@ -16,7 +16,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [04](04-bac-a-sable.md) | Un bac à sable public | v1 | hors lot |
 | [05](05-briques-publiques.md) | Grist et Docs, briques de La Suite numérique | v1 (Grist), pilote administration (Docs) | briques publiques |
 | [06](06-evaluation-modeles.md) | Évaluer les modèles sur nos cas d'usage | pilote administration | hors lot |
-| [07](07-visuels.md) | Les visages des collègues IA | v1 (béret, états), pilote administration (dépôt d'un avatar) | hors lot |
+| [07](07-visuels.md) | Les visages des collègues IA | v1 (états ; le béret retiré par la spec 16), pilote administration (dépôt d'un avatar) | hors lot |
 | [08](08-defauts-fermes.md) | Des défauts fermés | v1, avant l'homologation ; un réglage à l'écran de l'instance WeValue, et #112, avant l'ouverture aux Valuers | homologation |
 | [09](09-retirer-le-non-retenu.md) | Retirer ce qu'Escouade ne retient pas | v1 (masquer avant l'ouverture aux Valuers, fermer avant l'homologation), plus tard (retirer le code) | hors lot |
 | [10](10-une-seule-marque.md) | Une seule marque | v1 (logo d'Escouade, plus de lien vers l'amont), pilote administration (nom côté serveur, `/aide`), plus tard (Recorder, noms hérités) | hors lot |
@@ -25,6 +25,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [13](13-connexions-sans-redemander.md) | Des connexions sans redemander | v1 (guide, nom d'utilisateur masqué, demande échue fermée, puis l'accord sans navigateur), plus tard (l'accord dans la conversation ouverte) | hors lot |
 | [14](14-lui-parler-pendant-qu-il-travaille.md) | Lui parler pendant qu'il travaille | v1 (l'envoi en groupe, la réponse à une question pendant un autre tour, la file sur le serveur, le message remis entre deux pas, les réactions), plus tard (la remise en groupe, les collègues IA externes, la voix) ; Slack et Teams selon la question 7 | hors lot |
 | [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), à confirmer par Félix | hors lot |
+| [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), à confirmer par Félix | hors lot |
 
 Prérequis communs :
 
@@ -33,8 +34,8 @@ Prérequis communs :
   par chaîne (spec 01). Il est fait (point 8 de [`docs/v1.md`](../v1.md)). Il contrôle avant
   chaque tour, aux deux portes d'admission (spec 01, point 5), y compris pour un tour lancé depuis
   le navigateur ;
-- le format du paquet étendu au chef d'équipe et à ses droits `bot` (spec 01, issue 1), pour les
-  specs 01, 02, 03 et 04.
+- le format du paquet étendu aux droits `bot` (spec 01, issue 1 ; la spec 16 en retire le
+  marqueur de chef d'équipe), pour les specs 01, 02, 03 et 04.
 
 Les parts v1 des specs 01, 03 et 07 sont livrées, sauf la mesure de charge de la spec 01 (#128).
 La part Grist de la spec 05 est livrée dans le produit ; reste son installation sur l'instance WeValue.
@@ -42,9 +43,9 @@ La spec 04 vient en dernier. [`docs/v1.md`](../v1.md) les liste (points 9 à 12 
 à 12 viennent de l'analyse de cohérence du 5 décembre 2026. L'instance WeValue tourne depuis ce
 jour-là ; ce qui reste se place par rapport à deux jalons :
 
-- avant l'ouverture aux Valuers (point 6 de `docs/v1.md`) : un réglage à l'écran de l'instance,
-  #112, quatre issues des specs 09, 10 et 11 (#182, #184, #186, #188), et deux de la spec 15
-  (#505, #506) ;
+- avant l'ouverture aux Valuers (point 6 de `docs/v1.md`) : en premier, les trois issues de la
+  spec 16 (#562, #563, #564) ; puis un réglage à l'écran de l'instance, #112, quatre issues des
+  specs 09, 10 et 11 (#182, #184, #186, #188), et deux de la spec 15 (#505, #506) ;
 - avant l'homologation et l'ouverture du dépôt (point 13) : la spec 08 et le reste des parts v1.
 
 La spec 13 permet à un collègue IA de se connecter seul à un site, avec l'accord de la personne,
@@ -59,6 +60,11 @@ La spec 15 range la barre de gauche par collègue IA : une ligne par collègue I
 le sujet en cours avec lui. Derrière, la conversation avec un collègue IA est faite de sujets, chacun
 gardé comme une conversation d'aujourd'hui, avec un résumé porté d'un sujet au suivant. Ses issues 1
 et 2 passent en v1, avant l'ouverture aux Valuers ; les issues 3 à 5, au pilote administration.
+
+La spec 16 retire le marqueur de chef d'équipe : un collègue IA consulte ceux qu'il peut solliciter,
+par le seul droit `bot`, et « Chef d'équipe » devient un collègue IA ordinaire du paquet. Elle ferme
+aussi un trou du budget de jetons : un tour de groupe lancé par `@Nom` n'y est pas compté. Yacine
+l'a décidée en v1, en tête de la liste, le 7 décembre 2026 ; à confirmer par Félix.
 
 Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
 
@@ -144,6 +150,13 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   le choix de l'étape : #505 et #506 en v1, avant l'ouverture aux Valuers, #507 à #509 au pilote
   administration ([#526](https://github.com/wevalue-consulting/escouade/issues/526)). À confirmer
   par Félix.
+- 7 décembre 2026 : Yacine, mainteneur, trouve le marqueur de chef d'équipe difficile à gérer et
+  mal compris. Il décide de le retirer, d'autoriser la consultation par le seul droit `bot`, de
+  garder « Chef d'équipe » comme un collègue IA ordinaire, et de faire passer ces issues en premier.
+  Il garde le plafond de profondeur à 1. Spec 16 écrite le même jour
+  ([#554](https://github.com/wevalue-consulting/escouade/issues/554)), issues #562, #563 et #564.
+  Yacine confie les questions 6 à 17 à la session qui l'a écrite : ce qui est simple pour la
+  personne, et Grok Bot pour repère. À confirmer par Félix.
 
 ## Gabarit
 
@@ -176,12 +189,12 @@ Les mots de l'interface suivent le
 | Agent, la personne | La personne, agent public ou salarié, qui utilise Escouade. « La personne » est un synonyme, employé quand « agent » prête à confusion. Jamais un programme, sauf dans « sous-agent », « agent externe » et les noms du code (`agent`, `agent-computer`). | `user`, `person` |
 | Agent externe | Un programme d'un autre éditeur, branché par adresse, auquel Escouade passe des demandes. | |
 | Collègue IA | Un assistant configuré dans Escouade : rôle, consignes, outils, modèle. | `Bot`, `agent` |
-| Chef d'équipe | Un collègue IA marqué comme tel, seul autorisé à consulter les collègues de son équipe (spec 01). | à créer |
-| Spécialiste | Un collègue IA que consulte un chef d'équipe. | |
-| Équipe | Les collègues IA qu'un chef d'équipe peut consulter, c'est-à-dire ses droits `bot`. | droits `bot` (`botsReachableFrom`) |
+| Chef d'équipe | Le collègue IA du paquet par défaut qui répartit une demande entre les spécialistes et en fait la synthèse. Ce n'est plus un rôle marqué (spec 16). | `chef-equipe` (paquet) |
+| Spécialiste | Un collègue IA qu'un autre consulte. | |
+| Équipe | Les collègues IA qu'un collègue IA peut solliciter, c'est-à-dire ses droits `bot`. | droits `bot` (`botsReachableFrom`) |
 | Passage de relais | Un collègue IA en fait intervenir un autre, qui répond plus tard dans la conversation. | `message_bot`, `handoff` |
 | Sous-agent | Une nouvelle exécution d'un collègue IA, lancée par lui pour une partie de son travail ; il attend sa réponse. | `run_subagent` |
-| Consultation | Un appel de `run_subagent` qui lance l'exécution d'un autre collègue IA de l'équipe, au lieu d'une copie du demandeur (spec 01). | à créer |
+| Consultation | Un appel de `run_subagent` qui lance l'exécution d'un collègue IA que le demandeur peut solliciter, au lieu d'une copie de lui (specs 01 et 16). | `run_subagent`, paramètre `colleague` |
 | Fil | La trace, en lecture, de l'exécution d'un sous-agent ou d'une consultation. Ce n'est pas une conversation ; son libellé dans l'interface suivra le glossaire. Les specs 14 et 15 disent aussi « fil » pour le fil d'exécution d'une conversation, jamais à l'écran. | `thread` du sous-agent ; `thread` d'une conversation |
 | Chaîne | Tout ce qu'une demande de l'agent déclenche : consultations, relais, actions, validations. | à créer (spec 01) ; sans rapport avec le `rootTaskId` de la télémétrie |
 | Tour | Tout ce qu'un collègue IA fait pour répondre à un message, jusqu'à sa réponse. « Par réponse », dans le code, veut dire par tour. | `run`, `turn` |

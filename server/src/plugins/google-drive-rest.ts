@@ -7,6 +7,7 @@ import {
   markdownLine,
   markdownLinkText,
   markdownText,
+  luEnEntier,
   messageDuReseau,
   PORTE_UNE_ADRESSE,
   reseauDit,
@@ -195,9 +196,15 @@ export function codeCourt(valeur: unknown): string {
  * l'envoi. Un texte d'échec va au modèle et au registre (`failure` de `mcp.call_failed`, gardé tel
  * quel pour un connecteur d'Escouade) : le nom y passait échappé et sur une ligne, adresse comprise.
  * Le texte nomme alors le fichier par son identifiant, et le type par `binary`.
+ *
+ * Escouade (#514, revue de la PR 525) : la règle ne lit que le début d'un texte (`commeLu`), et le
+ * champ est recopié entier, sans borne jusqu'au modèle. Un champ plus long que ce qu'elle lit est
+ * donc tenu pour une adresse (`luEnEntier`) : sur le doute, rien ne sort.
  */
 function sansAdresse(champ: string): string {
-  return PORTE_UNE_ADRESSE.test(commeLu(champ)) ? "" : champ;
+  return luEnEntier(champ) && !PORTE_UNE_ADRESSE.test(commeLu(champ))
+    ? champ
+    : "";
 }
 
 /**

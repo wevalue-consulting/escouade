@@ -53,6 +53,7 @@ export function OnboardingFrame({
   intro,
   demo,
   demoFirst = false,
+  demoFromLg = false,
 }: {
   /** Every step's name, in order. */
   titles: string[];
@@ -87,6 +88,11 @@ export function OnboardingFrame({
   demo?: ReactNode;
   /** Below `lg`, the picture above the heading. */
   demoFirst?: boolean;
+  /**
+   * Escouade (#530) : below `lg`, no picture. For a step whose words and controls already fill a
+   * phone's screen, where the picture would only show cut off by the buttons.
+   */
+  demoFromLg?: boolean;
 }) {
   const total = titles.length;
   const shape =
@@ -159,6 +165,7 @@ export function OnboardingFrame({
           className={cn(
             "col-start-1 flex min-w-0 flex-col px-4 lg:sticky lg:top-0 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:my-0 lg:max-h-svh lg:overflow-y-auto lg:border-l lg:border-border lg:bg-muted/40 lg:px-10 lg:py-10",
             demoFirst ? "row-start-2 mb-6" : "row-start-3 mt-8",
+            demoFromLg && "max-lg:hidden",
           )}
           data-onboarding-demo=""
         >
@@ -403,9 +410,13 @@ export function StepDashes({ index, total }: { index: number; total: number }) {
 export const StepTitle = createContext<string | undefined>(undefined);
 
 /**
- * A step's heading and sentence, the way every step draws them: centred on a phone, flush left in
- * the desktop's right pane. `children` is the sentence; `after` is a control that belongs with it.
- * The heading is the step's own title from the list unless `title` says otherwise.
+ * A step's heading and sentence, the way every step draws them: flush left. `children` is the
+ * sentence; `after` is a control that belongs with it. The heading is the step's own title from the
+ * list unless `title` says otherwise.
+ *
+ * Escouade (#530) : UN SEUL ALIGNEMENT. Sur un téléphone, le titre et sa phrase étaient centrés, et ce
+ * qui les suit (le choix de la vigilance, le champ du nom, la liste des collègues IA) aligné à
+ * gauche : deux axes sur un même écran. Tout est aligné à gauche, comme sur un ordinateur.
  */
 export function StepIntro({
   title: given,
@@ -419,7 +430,10 @@ export function StepIntro({
   const named = useContext(StepTitle);
   const title = given ?? named;
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col items-center text-center lg:mx-0 lg:items-start lg:text-left">
+    <div
+      className="mx-auto flex w-full max-w-md flex-col items-start text-left lg:mx-0"
+      data-step-intro=""
+    >
       <h1 className="text-3xl font-semibold tracking-tight text-pretty [overflow-wrap:anywhere] focus:outline-none">
         {typeof title === "string" ? <BrandName>{title}</BrandName> : title}
       </h1>
