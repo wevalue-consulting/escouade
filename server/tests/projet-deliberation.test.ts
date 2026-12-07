@@ -43,9 +43,12 @@ test("la règle publiée refuse l'action du rédacteur et garde les droits de l'
   )[1];
   const rule = section?.match(/```text\n([^\n]+)\n```/)?.[1];
   if (!rule) throw new Error("Règle de brouillon absente du guide");
-  for (const id of ["projet-deliberation", "autre-collegue"]) {
+  const redacteur = "agent_00000000-0000-4000-8000-000000000001";
+  const autre = "agent_00000000-0000-4000-8000-000000000002";
+  const refus = rule.replace("agent_<uuid>", redacteur);
+  for (const id of [redacteur, autre]) {
     const decision = evaluateBoundaryRules(
-      { mode: "enforce", deny: [rule], allow: ["true"] },
+      { mode: "enforce", deny: [refus], allow: ["true"] },
       {
         tool: { name: "computer_click" },
         bot: { id },
@@ -54,6 +57,6 @@ test("la règle publiée refuse l'action du rédacteur et garde les droits de l'
         initiator: { kind: "person", id: "" },
       },
     );
-    expect(decision.forward).toBe(id !== "projet-deliberation");
+    expect(decision.forward).toBe(id !== redacteur);
   }
 });
