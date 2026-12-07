@@ -1168,7 +1168,12 @@ describe("handing work to another person's Bot checks private sharing first", ()
     const open = store.open;
     store.open = async (action) => {
       const row = await open(action);
-      if (decision) row.status = decision;
+      // Escouade (#432) : refusée comme le magasin la refuse, avec sa décision. Une demande close
+      // sans décision est un retrait, qui ne se dit pas comme un refus du propriétaire.
+      if (decision) {
+        row.status = decision;
+        row.decision = "deny";
+      }
       return row;
     };
     return handoffTool({

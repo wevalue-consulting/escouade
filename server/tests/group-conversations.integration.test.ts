@@ -637,7 +637,18 @@ describe("group conversations in PostgreSQL", () => {
       approvals: {
         open: async (action) => {
           opened.push(action);
-          return { id: `${prefix}-share`, status: decision } as never;
+          // Escouade (#432) : décidée comme le magasin la décide, avec sa réponse : seule une
+          // demande accordée vaut accord.
+          return {
+            id: `${prefix}-share`,
+            status: decision,
+            decision:
+              decision === "approved"
+                ? "allow_once"
+                : decision === "denied"
+                  ? "deny"
+                  : null,
+          } as never;
         },
         list: async () => [],
         rules: async () => [],
@@ -772,8 +783,13 @@ describe("group conversations in PostgreSQL", () => {
     let decision: "pending" | "approved" = "pending";
     const privateShare = createPrivateShareCheck({
       approvals: {
+        // Escouade (#432) : approuvée avec sa réponse, comme le magasin la décide.
         open: async () =>
-          ({ id: `${prefix}-held-relay`, status: decision }) as never,
+          ({
+            id: `${prefix}-held-relay`,
+            status: decision,
+            decision: decision === "approved" ? "allow_once" : null,
+          }) as never,
         list: async () => [],
         rules: async () => [],
       },

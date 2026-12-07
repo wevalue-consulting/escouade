@@ -274,6 +274,10 @@ describe("#409 : une question retenue par le partage privé est un refus au regi
     expect(continued).toEqual([
       { content: DECLINED_BY_PERSON, error: DECLINED_BY_PERSON },
     ]);
+    // Escouade (#432) : rejouée après la reprise, qui a clos la demande, la question reste refusée.
+    await expect(question(run, continuation)).resolves.toBe(
+      "That was not put to anybody: You declined sharing this with them. It was not sent.",
+    );
 
     const lignes = await refus(bot);
     expect(lignes.map((ligne) => ligne.payload)).toEqual([

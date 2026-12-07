@@ -21,6 +21,7 @@ import {
 import { productName } from "@openbot/shared/product-name";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { PERSON_INITIATOR } from "../audit";
+import { PRIVATE_SHARE_TOOL_REF } from "../proactive/private-share";
 import {
   decideAction,
   effectiveHostCommandPolicy,
@@ -240,6 +241,36 @@ export function createApprovalService(
       accord.result?.error !== undefined
       ? { approvalId: accord.id, digest: accord.action.actionDigest }
       : undefined;
+  }
+  /**
+   * Escouade (#432) : CE QU'EST DEVENU LE PARTAGE QU'UN ACCORD A RETENU, pour le rejeu de cet accord.
+   * Exécuté, l'accord d'un relais (#409) garde pour réponse l'attente du partage privé (« Waiting for
+   * permission… »), et la décision du propriétaire arrive ensuite sur la demande du partage. Rejoué
+   * tel quel, le relais disait encore attendre, après le refus du partage comme après son départ. La
+   * réponse du rejeu est donc celle du partage, quand il en a une : sa réponse enregistrée, ou son
+   * refus pas encore repris. En attente, ou autorisé et pas encore repris, l'attente reste vraie.
+   *
+   * Le partage est retrouvé comme sa reprise retrouve l'accord (`accordRetenu`), à l'envers : il
+   * nomme cet accord, à son empreinte, pour le même run et le même appel. Lecture seule : l'accord
+   * garde sa réponse. Au-delà des demandes que rend `list`, le rejeu garde l'attente, et rien ne part.
+   */
+  async function issueDuPartageRetenu(
+    accord: ApprovalRecord,
+  ): Promise<{ content: string; error?: string } | undefined> {
+    const partage = (await store.list(accord.ownerUserId)).find(
+      (record) =>
+        record.action.toolRef === PRIVATE_SHARE_TOOL_REF &&
+        record.action.actionRetenue?.approvalId === accord.id &&
+        record.action.actionRetenue.actionDigest ===
+          accord.action.actionDigest &&
+        record.action.runId === accord.action.runId &&
+        record.action.continuation?.toolCallId === accord.action.toolCallId,
+    );
+    if (!partage) return undefined;
+    if (partage.result) return partage.result;
+    if (partage.status === "denied")
+      return { content: DECLINED_BY_PERSON, error: DECLINED_BY_PERSON };
+    return undefined;
   }
   /** Safety, rules, auto-review and the person's default, settled once per action and audited. */
   async function evaluate(
@@ -525,13 +556,17 @@ export function createApprovalService(
       if (request.decision === "handled")
         return { replay: HANDLED_BY_PERSON, complete: async () => undefined };
       if (request.result) {
-        if (request.result.error)
-          throw new ApprovalAlreadyAnsweredError(request.result.error);
+        // Escouade (#432) : un accord exécuté sans aboutir répond, au rejeu, ce qu'est devenu le
+        // partage qu'il a retenu, s'il y en a un.
+        const result = request.result.error
+          ? ((await issueDuPartageRetenu(request)) ?? request.result)
+          : request.result;
+        if (result.error) throw new ApprovalAlreadyAnsweredError(result.error);
         let replay: unknown;
         try {
-          replay = JSON.parse(request.result.content);
+          replay = JSON.parse(result.content);
         } catch {
-          replay = request.result.content;
+          replay = result.content;
         }
         return { replay, complete: async () => undefined };
       }

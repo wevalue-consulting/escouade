@@ -1387,6 +1387,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   ou `private_share_pending` quand le partage attendait encore la réponse du propriétaire : rien
   n'est parti, et personne n'a rien refusé. La colonne « Décision » dit ces motifs en phrase sous
   « Refusé », pour une question comme pour un envoi (#409).
+  Un refus du propriétaire tient au rejeu (#432). Le même appel rejoué, au même contenu (par exemple
+  par le rappel d'un collègue distant), ne part pas, avant comme après la reprise de sa demande,
+  validations coupées comme activées, pour un relais comme pour une question. Seule une demande que
+  le propriétaire a autorisée vaut accord : refusée, ou close sans sa réponse (retirée), elle n'en
+  vaut jamais. Le collègue IA lit que le partage a été refusé, et non qu'il attend encore. La ligne
+  de refus reste celle écrite avec la décision : le rejeu n'en écrit pas d'autre.
 - **Le motif d'un refus de relais (#399).** La colonne « Décision » le dit en phrase sous
   « Refusé », dans la langue de l'interface. La ligne `agent.handoff_refused` le garde en code dans
   `reason`, que l'export et l'API rendent tel quel. Les motifs :

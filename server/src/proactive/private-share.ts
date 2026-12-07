@@ -60,6 +60,7 @@ import {
   APPROVAL_PREVIEW_CHARS,
   type ApprovalContinuation,
   type ApprovalPolicyOutcome,
+  type ApprovalRecord,
   type ApprovalStore,
   approvalAction,
   approvalPreview,
@@ -255,6 +256,34 @@ export function sharesWithOthers(input: PrivateShareInput) {
   );
 }
 
+/**
+ * Escouade (#432) : SEULE UNE DEMANDE ACCORDÉE VAUT ACCORD. Une demande close sans accord ne le vaut
+ * jamais : refusée par le propriétaire (`deny`, avant comme après sa reprise, qui la passe à
+ * `completed`), retirée sans décision (`null`, `withdrawPending`), ou toute autre réponse. Avant, toute
+ * demande qui n'était plus `pending` laissait partir le partage : refusée puis reprise, le même appel
+ * rejoué partait. La liste est explicite, pour qu'une réponse ajoutée plus tard ferme aussi.
+ */
+const ALLOWING_DECISIONS: ReadonlySet<string> = new Set([
+  "allow_once",
+  "allow_conversation",
+  "allow_always",
+]);
+function allows(record: ApprovalRecord): boolean {
+  return record.decision !== null && ALLOWING_DECISIONS.has(record.decision);
+}
+/** Escouade (#432) : la réponse d'une demande close, pour ce même appel rejoué. */
+function answered(record: ApprovalRecord): PrivateShareVerdict {
+  if (allows(record))
+    return { status: "allowed", reason: "You allowed this share." };
+  return {
+    status: "denied",
+    message:
+      record.decision === "deny"
+        ? "You declined sharing this with them. It was not sent."
+        : "This share was not allowed: its request was closed before anyone allowed it. It was not sent.",
+  };
+}
+
 export function createPrivateShareCheck(deps: {
   approvals: Pick<
     ApprovalStore,
@@ -439,27 +468,38 @@ export function createPrivateShareCheck(deps: {
         : {}),
     };
 
+    const records = await deps.approvals.list(input.ownerUserId);
+    /*
+     * Escouade (#432) : LA DEMANDE DE CET APPEL D'ABORD. Déjà répondue, sa réponse tient pour ce même
+     * appel rejoué (même run, même identifiant d'appel), avant la fenêtre d'« Autoriser une fois »
+     * plus bas : deux appels identiques en attente ensemble, l'un autorisé, l'autre refusé, le refusé
+     * rejoué ne part pas sur l'accord de l'autre. Au-delà des lignes que rend `list`, `open` plus bas
+     * retrouve la même demande et en lit la réponse de la même façon. Seulement à la même empreinte :
+     * rejoué avec un autre contenu ou un autre public (une personne ajoutée au groupe depuis), l'appel
+     * va à `open`, qui le refuse (« The approved action has changed. »), comme avant.
+     */
+    const own = records.find(
+      (record) =>
+        record.action.runId === action.runId &&
+        record.action.toolCallId === action.toolCallId &&
+        record.action.actionDigest === action.actionDigest &&
+        record.status !== "pending",
+    );
+    if (own) return answered(own);
+
     // The retry after an "allow once": same content, same audience, same conversation, recently.
-    const recent = (await deps.approvals.list(input.ownerUserId)).find(
+    const recent = records.find(
       (record) =>
         record.action.actionDigest === action.actionDigest &&
         record.action.threadId === action.threadId &&
-        (record.decision === "allow_once" ||
-          record.decision === "allow_conversation" ||
-          record.decision === "allow_always") &&
+        allows(record) &&
         record.decidedAt &&
         now().getTime() - record.decidedAt.getTime() < ONCE_WINDOW_MS,
     );
     if (recent) return { status: "allowed", reason: "You allowed this share." };
 
     const request = await deps.approvals.open(action);
-    if (request.status === "denied")
-      return {
-        status: "denied",
-        message: "You declined sharing this with them. It was not sent.",
-      };
-    if (request.status !== "pending")
-      return { status: "allowed", reason: "You allowed this share." };
+    if (request.status !== "pending") return answered(request);
     const message = `Waiting for permission to share private information with ${input.audience.label ?? scope}. Nothing was sent.`;
     return {
       status: "pending",
