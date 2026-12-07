@@ -377,8 +377,9 @@ async function errorDetail(response: Response): Promise<string> {
  * la création d'un document et son renommage (#637) : elle ne reçoit que son délai, et va à son
  * terme une fois partie.
  *
- * Escouade (#637) : un échec rendu par Docs (un statut HTTP) porte ce statut, pour que l'appelant
- * distingue un refus d'une réponse qui n'est pas arrivée.
+ * Escouade (#637) : un échec rendu par Docs (un statut HTTP) porte ce statut et le détail de Docs
+ * (`laSuiteErrorDetail`, déjà nettoyé), pour que l'appelant distingue un refus d'une réponse qui
+ * n'est pas arrivée, et dise le refus sans le conseil de `refusalFor`.
  */
 async function docs(
   connection: Connection,
@@ -391,7 +392,8 @@ async function docs(
     write?: true;
   } = {},
 ): Promise<
-  { ok: true; body: unknown } | { ok: false; message: string; status?: number }
+  | { ok: true; body: unknown }
+  | { ok: false; message: string; status?: number; detail?: string }
 > {
   const configuration = laSuiteFor(environment);
   if (!configuration) {
@@ -457,10 +459,12 @@ async function docs(
     };
   }
   if (!response.ok) {
+    const detail = await errorDetail(response);
     return {
       ok: false,
-      message: refusalFor(response.status, await errorDetail(response)),
+      message: refusalFor(response.status, detail),
       status: response.status,
+      detail,
     };
   }
   const parsed = await jsonWithin(response, MAX_DOCS_RESPONSE_CHARS);
@@ -645,28 +649,31 @@ async function renameCreated(
         typeof written === "string" && written.trim() !== "" ? written : title,
     };
   }
-  /*
-   * Le document existe : la note le dit, sans reprendre les phrases de `docs` faites pour une
-   * création (« list the recent documents before trying again »), qui pousseraient le modèle à le
-   * recréer. Un refus de Docs dit son statut et son détail ; une réponse qui n'est pas arrivée ne
-   * dit pas si le renommage a eu lieu.
-   */
+  return { ok: false, note: renameNote(renamed.status, renamed.detail) };
+}
+
+/**
+ * Escouade (#637, revue de la PR 644) : la note d'un renommage qui n'a pas abouti, juste pour chaque
+ * cas. Le document existe : la seule relance que le modèle pourrait tenter est une nouvelle
+ * création, donc un doublon. La note ne reprend donc aucun conseil de `refusalFor` ou de `docs`
+ * (« Try again in a moment », « list the recent documents before trying again »), ni la phrase du
+ * 404 (« no document with this id »), qui contredirait la création.
+ *
+ * - Pas de réponse lisible, ou un statut 5xx (souvent un mandataire : le renommage a pu avoir lieu)
+ *   : Docs n'a pas confirmé, le titre finit peut-être encore par `.md`.
+ * - 403 : refusé ; l'action `partial_update` est sans doute fermée, la note dit quoi ouvrir.
+ * - Tout autre statut 4xx : non renommé, avec le statut et le détail de Docs, sans conseil.
+ */
+function renameNote(status: number | undefined, detail = ""): string {
+  const said = detail.replace(/[.\s]+$/, "");
+  const answered = `${status}${said ? `: ${said}` : ""}`;
   const what =
-    renamed.status === undefined
-      ? "Docs did not confirm that it was renamed, so its title in Docs may still end in .md"
-      : "Docs refused to rename it, so its title in Docs ends in .md";
-  const why =
-    renamed.status === undefined
-      ? ""
-      : ` ${renamed.message}${
-          renamed.status === 403
-            ? " To name documents created with content without .md, the Docs administrator adds partial_update to the documents actions of EXTERNAL_API."
-            : ""
-        }`;
-  return {
-    ok: false,
-    note: `Note: the document was created, but ${what} (Docs names a document created with content after its Markdown file).${why} The person can rename it in Docs. Do not create it again: it already exists.`,
-  };
+    status === undefined || status >= 500
+      ? `Docs did not confirm that it was renamed${status === undefined ? "" : ` (it answered ${status})`}, so its title in Docs may still end in .md`
+      : status === 403
+        ? `Docs refused to rename it (403${said ? `: ${said}` : ""}), so its title in Docs ends in .md. This Docs instance probably does not open renaming to its external API: to name documents created with content without .md, the Docs administrator adds partial_update to the documents actions of EXTERNAL_API`
+        : `Docs did not rename it (it answered ${answered}), so its title in Docs ends in .md`;
+  return `Note: the document was created, but ${what}. Docs names a document created with content after its Markdown file. The person can rename it in Docs. Do not create it again: it already exists.`;
 }
 
 /** Les seules clés que `create_document` lit, dans l'ordre où la carte les montre. */
@@ -977,10 +984,11 @@ async function appeler(
     /*
      * Escouade (#637) : Docs a nommé le document d'après le fichier (`.md` compris) ; il prend le
      * titre que la carte a montré. Un renommage qui échoue laisse le document créé : le résultat le
-     * rend, avec une note, et n'est pas une erreur. Rien n'est recréé.
+     * rend, avec une note, et n'est pas une erreur. Rien n'est recréé. Revue de la PR 644 : jamais
+     * le parent, même si la réponse de Docs donne son identifiant pour celui du document créé.
      */
     let note: string | null = null;
-    if (withFile && created.title !== title) {
+    if (withFile && created.title !== title && id !== parentId) {
       const renamed = await renameCreated(connection, environment, id, title);
       if (renamed.ok) createdTitle = renamed.title;
       else note = renamed.note;

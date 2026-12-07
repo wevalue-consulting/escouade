@@ -94,6 +94,13 @@ export function startFakeLaSuite(input: {
   let partialUpdateOpen = true;
   /** #637 : quand vrai, un renommage est appliqué mais reçoit une réponse qui n'est pas du JSON. */
   let renameAnswerUnreadable = false;
+  /** Revue de la PR 644 : quand un statut est posé, chaque renommage est refusé par lui. */
+  let renameFailure: number | null = null;
+  /**
+   * Revue de la PR 644 : quand un identifiant est posé, la réponse à une création le donne à la
+   * place de celui du document créé (un Docs qui rendrait, par exemple, l'identifiant du parent).
+   */
+  let creationAnswerId: string | null = null;
   const tokenRequests: URLSearchParams[] = [];
   /** #75 : ce que le point de révocation a reçu (RFC 7009), refusé compris. */
   const revocationRequests: URLSearchParams[] = [];
@@ -300,7 +307,11 @@ export function startFakeLaSuite(input: {
           via,
           fileName,
         });
-        return json(201, { ...summary(document), id, title });
+        return json(201, {
+          ...summary(document),
+          id: creationAnswerId ?? id,
+          title,
+        });
       }
 
       /*
@@ -368,6 +379,15 @@ export function startFakeLaSuite(input: {
         if (!partialUpdateOpen) {
           return json(403, {
             detail: "You do not have permission to perform this action.",
+          });
+        }
+        if (renameFailure !== null) {
+          return json(renameFailure, {
+            detail:
+              {
+                404: "No Document matches the given query.",
+                429: "Request was throttled. Expected available in 5 seconds.",
+              }[renameFailure] ?? "Bad gateway.",
           });
         }
         const document = documents.get(segments[1] ?? "");
@@ -541,6 +561,14 @@ export function startFakeLaSuite(input: {
     /** #637 : le renommage passe, mais sa réponse ne se lit pas (autre chose que du JSON). */
     setRenameAnswerUnreadable(unreadable: boolean) {
       renameAnswerUnreadable = unreadable;
+    },
+    /** Revue de la PR 644 : chaque renommage refusé par ce statut, ou aucun (`null`). */
+    setRenameFailure(status: number | null) {
+      renameFailure = status;
+    },
+    /** Revue de la PR 644 : l'identifiant que rend une création, ou le vrai (`null`). */
+    setCreationAnswerId(id: string | null) {
+      creationAnswerId = id;
     },
     redirectEverythingTo(origin: string | null) {
       redirectEverythingTo = origin;

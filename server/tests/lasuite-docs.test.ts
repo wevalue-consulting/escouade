@@ -398,7 +398,7 @@ describe("créer, au nom de la personne", () => {
       expect(result.text).toContain(`documentId: ${id}`);
       // La note : pourquoi, que faire, et ne pas recréer.
       expect(result.text).toContain("ends in .md");
-      expect(result.text).toContain("(403)");
+      expect(result.text).toContain("refused to rename it (403");
       expect(result.text).toContain("partial_update");
       expect(result.text).toContain("rename it in Docs");
       expect(result.text).toContain("Do not create it again");
@@ -439,6 +439,105 @@ describe("créer, au nom de la personne", () => {
     } finally {
       fake.setRenameAnswerUnreadable(false);
     }
+  });
+
+  /*
+   * Revue de la PR 644 : la note d'un renommage qui n'a pas abouti est juste pour chaque statut. Le
+   * document existe ; la seule relance possible serait une nouvelle création, donc un doublon : aucune
+   * note ne pousse à relancer, et aucune ne se contredit.
+   */
+  const NOTES: {
+    statut: number;
+    dit: string[];
+    neDitPas: string[];
+  }[] = [
+    {
+      // Un 404 sur le document qu'on vient de créer : pas « no document with this id ».
+      statut: 404,
+      dit: [
+        "did not rename it (it answered 404: No Document matches the given query)",
+        "ends in .md",
+      ],
+      neDitPas: ["no document with this id", "may still"],
+    },
+    {
+      // Un 429 : rien qui invite à réessayer.
+      statut: 429,
+      dit: ["did not rename it (it answered 429", "ends in .md"],
+      neDitPas: ["Try again", "limiting requests", "may still"],
+    },
+    {
+      // Un 502 d'un mandataire ne prouve pas que le renommage n'a pas eu lieu.
+      statut: 502,
+      dit: [
+        "did not confirm that it was renamed (it answered 502)",
+        "may still end in .md",
+      ],
+      neDitPas: ["refused", "did not rename it"],
+    },
+  ];
+  for (const { statut, dit, neDitPas } of NOTES) {
+    test(`revue de la PR 644 : un renommage refusé par un ${statut}, une note juste, sans relance`, async () => {
+      fake.setRenameFailure(statut);
+      try {
+        const avant = {
+          created: fake.created.length,
+          requests: fake.requests.length,
+        };
+        const result = await callTool(
+          alice(),
+          "create_document",
+          { title: `Relevé ${statut}`, content: "- Go" },
+          ENVIRONMENT,
+        );
+        expect(result.isError).toBe(false);
+        expect(fake.created.length).toBe(avant.created + 1);
+        expect(
+          fake.requests.slice(avant.requests).map((r) => r.method),
+        ).toEqual(["POST", "PATCH"]);
+        for (const phrase of [
+          ...dit,
+          "The person can rename it in Docs",
+          "Do not create it again: it already exists",
+        ])
+          expect(result.text).toContain(phrase);
+        for (const phrase of [
+          ...neDitPas,
+          "before trying again",
+          "Try again",
+          "try again",
+        ])
+          expect(result.text).not.toContain(phrase);
+      } finally {
+        fake.setRenameFailure(null);
+      }
+    });
+  }
+
+  test("revue de la PR 644 : jamais le parent, même si Docs rend son identifiant pour le document créé", async () => {
+    const avant = {
+      renamed: fake.renamed.length,
+      requests: fake.requests.length,
+    };
+    const titreDuParent = fake.documents.get(ALICE_NOTE)?.title;
+    fake.setCreationAnswerId(ALICE_NOTE);
+    try {
+      const result = await callTool(
+        alice(),
+        "create_document",
+        { title: "Compte rendu", content: "- Go", parentId: ALICE_NOTE },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(false);
+    } finally {
+      fake.setCreationAnswerId(null);
+    }
+    // La création, et aucun `PATCH` : le parent garde son titre.
+    expect(fake.requests.slice(avant.requests).map((r) => r.method)).toEqual([
+      "POST",
+    ]);
+    expect(fake.renamed.length).toBe(avant.renamed);
+    expect(fake.documents.get(ALICE_NOTE)?.title).toBe(titreDuParent);
   });
 
   test("#637 : aucun renommage quand Docs a déjà écrit le titre voulu", async () => {

@@ -564,7 +564,7 @@ const MUTANTS: Mutant[] = [
   {
     name: "le document créé avec son contenu n'est plus renommé : son titre garde .md",
     file: DOCS,
-    from: "    if (withFile && created.title !== title) {",
+    from: "    if (withFile && created.title !== title && id !== parentId) {",
     to: "    if (false) {",
     suite: TRANSPORT_SUITE,
   },
@@ -574,6 +574,28 @@ const MUTANTS: Mutant[] = [
     from: "      else note = renamed.note;",
     to: "      else return failure(renamed.note);",
     suite: TRANSPORT_SUITE,
+  },
+  // Revue de la PR 644 : jamais le parent ; une note juste ; le Stop ne coupe pas le renommage.
+  {
+    name: "le parent est renommé quand Docs rend son identifiant pour le document créé",
+    file: DOCS,
+    from: " && id !== parentId) {",
+    to: ") {",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "un 5xx au renommage se dit refus, alors que le renommage a pu avoir lieu",
+    file: DOCS,
+    from: "status === undefined || status >= 500",
+    to: "status === undefined",
+    suite: TRANSPORT_SUITE,
+  },
+  {
+    name: "un Stop tombé pendant la création coupe le renommage",
+    file: DOCS,
+    from: "    { body: { title }, write: true },",
+    to: "    { body: { title } },",
+    suite: "tests/arret-des-connecteurs.test.ts",
   },
 ];
 
