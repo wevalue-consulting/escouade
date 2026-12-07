@@ -8,6 +8,10 @@ selon les arbitrages de Félix ([#68](https://github.com/wevalue-consulting/esco
 deux revues Elephant-Goldfish, puis le retour de la session de pilotage de Félix sur la PR
 [#72](https://github.com/wevalue-consulting/escouade/pull/72).
 
+Spec 16 (7 décembre 2026, décision de Yacine à confirmer par Félix) : la pastille du béret part avec
+le marqueur de chef d'équipe, et le texte alternatif ne dit plus le rôle. Les états restent. Voir la
+[spec 16](16-sans-chef-d-equipe-marque.md).
+
 Étape : v1 (béret et états, sur les têtes livrées), pilote administration (dépôt d'un avatar). Lot :
 hors lot.
 

@@ -1,11 +1,4 @@
 import {
-  appToolsWords,
-  auditActionWords,
-  auditChangeWords,
-  auditEventWords,
-  dataWords,
-} from "@openbot/shared/audit-words";
-import {
   type ConnectPrompt,
   readConnectPrompt,
 } from "@openbot/shared/connect-prompt";
@@ -25,6 +18,14 @@ import { motifDuRefusDeRelais } from "@/lib/audit/relais";
 import { silenceOf } from "@/lib/audit/silence";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
 import { intlLocale, t } from "@/lib/i18n";
+import {
+  appToolsWords,
+  auditActionWords,
+  auditChangeWords,
+  auditEventWords,
+  auditRoutingReasonWords,
+  dataWords,
+} from "@/lib/i18n/audit-words";
 import { outcomeForPerson } from "@/lib/i18n/server-words";
 import { inFolder } from "@/lib/i18n/tool-words";
 import { atStart } from "@/lib/manage-paths";
@@ -922,12 +923,15 @@ export function decisionDetails(
    * Why the conversation went where it went, which is the whole reason the row is written. Without
    * it a routing row says "Allowed" and names nobody, which is indistinguishable from a row that
    * failed to write.
+   *
+   * Escouade (#189) : la raison est enregistrée en anglais (« named by the person asking ») et se lit
+   * dans la langue de l'interface, ici comme dans Administration.
    */
   if (
     event.eventType === "channel.routed" &&
     typeof payload.reason === "string"
   )
-    lines.push(payload.reason);
+    lines.push(auditRoutingReasonWords(payload.reason));
   if (event.eventType === "bot.declined" && typeof payload.reason === "string")
     lines.push(
       t(

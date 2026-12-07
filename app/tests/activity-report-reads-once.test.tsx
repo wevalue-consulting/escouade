@@ -11,6 +11,7 @@ import {
 import { agentKeys } from "@/lib/agents/queries";
 import { makeGalleryRender } from "@/lib/copilot/gallery-tools";
 import { createGrantStore } from "@/lib/copilot/grant-store";
+import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -170,4 +171,32 @@ test("the refusals report says what was refused in words, and names the Bot", as
   expect(view.getByText("Personal Assistant")).toBeTruthy();
   expect(view.container.textContent).not.toContain("computer.action_refused");
   expect(reads).toHaveLength(1);
+});
+
+/*
+ * Escouade (#189) : interface en français, le rapport des refus dit ce qui a été refusé avec les
+ * mots de la colonne Action du registre, en français, comme le reste de la carte.
+ */
+test("the refusals report says what was refused in the interface's language", async () => {
+  setLocale("fr");
+  try {
+    const { view, inTurn } = drawCall("refusals");
+    view.rerender(
+      inTurn(
+        {
+          args: { report: "refusals", days: 7 },
+          status: "complete",
+          result: spec.confirmation ?? "",
+        },
+        false,
+      ),
+    );
+    await waitFor(() =>
+      expect(view.getByText("Utiliser l'ordinateur")).toBeTruthy(),
+    );
+    expect(view.container.textContent).not.toContain("Use the computer");
+    expect(reads).toHaveLength(1);
+  } finally {
+    setLocale("en");
+  }
 });

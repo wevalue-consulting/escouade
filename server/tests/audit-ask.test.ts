@@ -12,6 +12,7 @@ import type { AuditEventInput } from "../src/audit";
 import {
   type AskAnswer,
   type AuditVocabulary,
+  askPrompt,
   checkAskAnswer,
   describeFilters,
   readingPrompt,
@@ -615,4 +616,24 @@ test("the reading is given the kind of row in the Audit page's words, and no Bot
     // The rule's own name says "Bots"; nothing else may bring one in.
     expect(text.replaceAll(ruleName, "")).not.toMatch(/\bBots?\b/);
   }
+});
+
+/*
+ * Escouade (#189) : le registre se lit en français dans l'interface, mais la consigne d'une question
+ * au registre donne au modèle les mots anglais de chaque type, ceux des réponses enregistrées
+ * (`fixtures/audit-ask-recorded.json`) : la traduction ne passe pas dans la consigne.
+ */
+test("the model is given each event type in its English words, never the French ones", () => {
+  const prompt = askPrompt("What was blocked today?", vocabulary, asked);
+  expect(prompt).toContain(
+    "computer.action_allowed: Computer actions, allowed",
+  );
+  expect(prompt).toContain("bot.team_lead_marked: Make a Bot a team lead");
+  expect(prompt).toContain("channel.routed: Choose a Bot for a message");
+  for (const french of [
+    "Actions de l'ordinateur",
+    "Appels d'application",
+    "collègue IA",
+  ])
+    expect(prompt).not.toContain(french);
 });

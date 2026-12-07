@@ -70,6 +70,13 @@ const DIRECT_PROVIDER_REFUSAL =
 const DIRECT_PERSON_MESSAGES = /from\s*"@openbot\/shared\/person-messages"/;
 
 /**
+ * Escouade (#189) : les mots du registre d'audit (colonne Action, filtres par type, rapport
+ * d'activité), lus par `@/lib/i18n/audit-words` dans la langue de l'interface, jamais directement :
+ * pris dans `shared`, ils sont en anglais par défaut, et la colonne lisait « Save a file ».
+ */
+const DIRECT_AUDIT_WORDS = /from\s*"@openbot\/shared\/audit-words"/;
+
+/**
  * Un appel à `outcomeForPerson` avec un seul argument : aucune virgule hors des parenthèses
  * imbriquées (un niveau suffit pour `outcomeForPerson(text.trim())`).
  */
@@ -148,7 +155,37 @@ describe("le code de l'interface", () => {
     SCAN_TIMEOUT_MS,
   );
 
+  test(
+    "lit les mots du registre d'audit par leur version traduite",
+    () => {
+      const direct = files(SOURCE).filter(
+        (path) =>
+          !path.endsWith(join("lib", "i18n", "audit-words.ts")) &&
+          DIRECT_AUDIT_WORDS.test(readFileSync(path, "utf8")),
+      );
+      expect(direct).toEqual([]);
+    },
+    SCAN_TIMEOUT_MS,
+  );
+
   test("le motif reconnaît bien un import direct", () => {
+    // Escouade (#189) : les mots du registre d'audit.
+    expect(
+      DIRECT_AUDIT_WORDS.test(
+        'import {\n  appToolsWords,\n  auditEventWords,\n} from "@openbot/shared/audit-words";',
+      ),
+    ).toBe(true);
+    expect(
+      DIRECT_AUDIT_WORDS.test(
+        'import { auditEventWords } from "@/lib/i18n/audit-words";',
+      ),
+    ).toBe(false);
+    // Les mots français seuls ne sont pas un import de la version anglaise.
+    expect(
+      DIRECT_AUDIT_WORDS.test(
+        'import { AUDIT_EVENT_WORDS_FR } from "@openbot/shared/audit-words-fr";',
+      ),
+    ).toBe(false);
     expect(
       DIRECT_PERSON_MESSAGES.test(
         'import { readPersonMessage } from "@openbot/shared/person-messages";',
