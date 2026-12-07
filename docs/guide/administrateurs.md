@@ -1258,6 +1258,18 @@ closes, quel que soit leur nombre ; celles au-delà de 50 sont closes aux passag
 erreur passagère (base de données indisponible, délai dépassé) ne clôt rien : la reprise est
 retentée 10 secondes plus tard, derrière les décisions déjà dues, et cinq fois au plus.
 
+**Une reprise coupée** (#457). Le serveur s'arrête pendant une reprise (un redémarrage, une
+panne) : elle n'est jamais refaite, à quelque essai qu'elle soit. L'action validée a pu être faite,
+et le tour qui reprenait la conversation a pu agir, sans que rien ne dise jusqu'où : refaite, la
+reprise referait ce tour depuis le même endroit. Au premier passage de la boucle après la fin de son
+bail (quinze minutes après que la reprise a été prise), elle est finie, sa demande close (son
+résultat gardé s'il était enregistré), et le collègue IA le dit, dans la conversation et là où la
+personne a pu décider (Slack, téléphone) : **I was cut off partway through carrying on after your
+decision, so some of it may already be done: check before you ask me again.** Le journal écrit
+`approval-resume-cut-off`, et la ligne de la file garde la raison. Avec plusieurs réplicas, un seul
+le dit. Avant, une reprise coupée était refaite à l'essai suivant, et une reprise coupée à son
+cinquième essai restait prise pour toujours, sans que personne soit prévenu.
+
 Une reprise finie, ou arrêtée après ses cinq essais, quitte la file sept jours plus tard (journal
 `approval-resumes-purged`). Ce qu'elle a fait, décidé ou clos reste au registre.
 
@@ -1303,6 +1315,15 @@ d'un point de suivi qui n'a pas pu finir. Le refus est reconnu par son code (`TH
 erreur du point de suivi) garde devant le message, jamais par son texte. Depuis que ces refus sont
 écrits en français (#106), ils se lisaient **something went wrong during the run** ; un échec
 enregistré avant cette version se lit encore ainsi.
+
+**Une tâche dont la conversation est occupée** (#457). Le tour d'une tâche refusé parce qu'un autre
+tour tient sa conversation n'a rien fait tourner : il attend, sans compter de run, comme une réponse
+et le run d'un objectif (5 secondes, puis une attente qui double jusqu'à une minute, environ neuf
+minutes en tout). La tâche reste **Au travail**, et sa conversation ne dit aucun échec, même quand
+c'est son dernier run qui attend. Si la conversation reste occupée au-delà, le tour compte comme un
+échec : ses runs sont faits, puis le collègue IA dit **I couldn't finish this: the conversation was
+busy with another reply.** Avant, une tâche dépensait ses deux runs en dix secondes et échouait,
+sans que le modèle ait jamais été appelé.
 
 Une question close que le même tour repose à l'identique n'est pas rouverte, et rien n'est annoncé
 de nouveau à la personne : le collègue IA lit que la question est close, et qu'il ne doit pas dire
