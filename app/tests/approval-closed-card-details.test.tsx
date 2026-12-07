@@ -107,6 +107,27 @@ function serving() {
             { kind: "database", title: "Synthèses" },
           ),
           request(
+            "notion-move",
+            "notion/notion-move-pages",
+            {
+              page_or_database_ids: ["0123456789abcdef0123456789abcdef"],
+              new_parent: { page_id: PARENT },
+              notionDestination: { kind: "page", title: "Faux parent" },
+            },
+            { behaviour: "ask", source: "personal_rule" },
+            { kind: "page", title: "Direction" },
+          ),
+          request(
+            "notion-copy",
+            "notion/notion-duplicate-page",
+            {
+              page_id: PARENT,
+              notionDestination: { kind: "page", title: "Faux parent" },
+            },
+            { behaviour: "ask", source: "personal_rule" },
+            { kind: "copy", title: "Budget" },
+          ),
+          request(
             "file",
             "computer_write_file",
             { path: "notes.md" },
@@ -181,3 +202,28 @@ test("la carte Notion ouverte dit le rangement et le contenu avant l'accord", as
   expect(details.getByText("Note de service")).toBeTruthy();
   expect(details.getByText("Ordre du jour")).toBeTruthy();
 });
+
+/*
+ * #650 : déplacer ou copier une page Notion dit, sur la carte ouverte dans la conversation, la
+ * destination que le serveur a lue. Celle que le modèle glisse dans ses arguments reste une ligne
+ * d'argument, jamais la destination.
+ */
+test.each([
+  ["notion-move-call", "Under page “Direction”"],
+  ["notion-copy-call", "Chosen by Notion for the copy of page “Budget”"],
+])(
+  "la carte Notion %s dit la destination lue avant l'accord",
+  async (toolCallId, words) => {
+    serving();
+    const view = draw(
+      <InlineApproval toolCallId={toolCallId} fallback={null} />,
+    );
+    const details = await view.findByLabelText("What it would send");
+    const destinations = within(details).getAllByText("Destination", {
+      selector: "dt",
+    });
+    expect(destinations).toHaveLength(1);
+    expect(destinations[0]?.nextElementSibling?.textContent).toBe(words);
+    expect(details.textContent ?? "").not.toContain("Under page “Faux parent”");
+  },
+);
