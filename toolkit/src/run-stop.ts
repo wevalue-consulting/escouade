@@ -112,3 +112,59 @@ export function observeDetachedRun(
 export function signalRunnerStop(agent: object): void {
   (agent as ObservedAgent)[RUNNER_STOP]?.();
 }
+
+/**
+ * Escouade (#622) : l'arrêt du run en cours, tel que les outils qu'un middleware exécute lui-même
+ * le lisent entre deux pas (`HeadlessToolsMiddleware`, ses deux derniers arguments).
+ */
+export type ArretDuRun = {
+  /** Vrai dès qu'on a demandé l'arrêt de ce run : le Stop d'une personne, un délai, une pause, un verrou perdu. */
+  demande: () => boolean;
+  /** Vrai quand c'est une personne qui l'a demandé (son Stop), et non le tour lui-même. */
+  parUnePersonne: () => boolean;
+};
+
+type AgentArretable = ObservedAgent & { abortRun: () => void };
+
+/**
+ * Escouade (#622) : suivre les arrêts des runs d'un agent, pour un middleware posé sur l'agent
+ * lui-même, sans lanceur de tour qui les lui dise. Le cas : un collègue IA externe, dont le
+ * middleware du serveur exécute les outils accordés (`remoteAgentWithStandingRole`, copilot.ts), et
+ * qu'une personne arrête depuis le navigateur.
+ *
+ * Rend une fonction à appeler au début de chaque run : elle rend l'arrêt de CE run, neuf, et un
+ * arrêt d'un run d'avant ne compte pas pour lui.
+ *
+ * DEUX ENTRÉES, ET LEUR ORDRE DIT QUI A ARRÊTÉ.
+ * - `abortRun`, que tout arrêt finit par appeler : l'arrêt est demandé.
+ * - Le signal du runner (`signalRunnerStop`, lu par {@link observeDetachedRun}), qui part AVANT
+ *   l'`abortRun` du runner : la route d'arrêt du runtime, le Stop d'une personne.
+ * Un tour du serveur qui s'arrête lui-même (son délai, une pause, un verrou perdu) appelle
+ * `abortRun` avant de demander l'arrêt au runner (`stopTurn`, run-turn.ts) : le signal qui suit
+ * trouve l'arrêt déjà demandé, et ce n'est pas celui d'une personne. La même règle que
+ * `stoppingHere` dans run-turn.ts.
+ */
+export function suivreLesArrets(agent: AgentArretable): () => ArretDuRun {
+  let courant = { demande: false, parUnePersonne: false };
+  observeDetachedRun(
+    agent,
+    () => courant.demande,
+    () => {
+      courant.demande = true;
+      courant.parUnePersonne = true;
+    },
+  );
+  const abortRun = agent.abortRun;
+  agent.abortRun = function (this: unknown) {
+    courant.demande = true;
+    return abortRun.call(this);
+  };
+  return () => {
+    const arret = { demande: false, parUnePersonne: false };
+    courant = arret;
+    return {
+      demande: () => arret.demande,
+      parUnePersonne: () => arret.parUnePersonne,
+    };
+  };
+}

@@ -1770,6 +1770,19 @@ l'étape n'a pas été faite parce qu'elle a arrêté le tour, et qu'il ne la re
 redemande. Avant, l'arrêt n'atteignait que le pas en cours : l'outil fini, le collègue IA était
 rappelé et pouvait encore agir après le Stop, jusqu'à trente pas.
 
+**Un collègue IA externe arrêté depuis le navigateur (#622).** La même règle vaut quand la personne
+parle depuis le navigateur à un collègue IA externe (AG-UI ou Mastra), et que son Stop tombe pendant
+qu'un outil qui lui est accordé s'exécute sur le serveur : une lecture chez une application, par
+exemple. L'outil va à son terme, et son résultat entre dans la conversation. Une étape demandée dans
+le même pas et pas encore lancée ne part pas ; elle se lit « Non fait. Le tour a été arrêté avant
+cette étape. », et le collègue IA lit qu'il ne la refait que si la personne la redemande. Le
+collègue IA n'est pas rappelé pour le pas suivant, et le run finit arrêté. Avant, l'étape du même
+pas partait une fois l'outil fini (un courriel, une écriture), et un collègue IA Mastra était
+rappelé et pouvait encore agir. Un collègue IA AG-UI n'était pas rappelé, mais le run finissait sur
+une erreur (« The operation was aborted. ») au lieu d'un arrêt. Les outils accordés à un collègue
+IA externe suivent la même règle dans un tour du serveur (routine, tâche) : arrêté par lui-même (son
+délai, une pause), l'étape pas encore lancée y est dite non faite parce que le tour s'est arrêté.
+
 La conversation reste tenue jusqu'à la vraie fin du tour, c'est-à-dire la fin de l'outil en cours.
 Au délai, la routine ou la tâche est dite arrêtée, comme avant, au plus tard au bout du délai et de
 sa marge de cinq secondes ; mais la conversation n'est rendue qu'à la fin de l'outil en cours. Avant, elle l'était tout de suite,
