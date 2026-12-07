@@ -167,7 +167,7 @@ compréhension, conception, structure, style), relisent le document sans l'histo
 - 7 décembre 2026 : le responsable du produit pose une exigence : le produit empêche qu'un service
   lise les données d'un autre, il ne suffit pas de le déconseiller
   ([#575](https://github.com/wevalue-consulting/escouade/issues/575)). Spec 17 écrite le même jour,
-  sur le code de `main` au commit `1f6085b`. Proposée, non arbitrée.
+  sur le code de `main` au commit `8ccafcf`. Proposée, non arbitrée.
 
 ## Gabarit
 

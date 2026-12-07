@@ -8,7 +8,7 @@ Statut : proposée, non arbitrée. Écrite le 7 décembre 2026
 produit a posé l'exigence : **le produit empêche qu'un service lise les données d'un autre**. Il ne
 suffit pas de le déconseiller. La première administration cliente aura une instance dédiée, ouverte
 dans une semaine, et la propriété doit tenir avant cette ouverture. Les références au code sont
-relues sur `main` au commit `1f6085b`. Ce qui n'a pas pu être vérifié est marqué « non vérifié ».
+relues sur `main` au commit `8ccafcf`. Ce qui n'a pas pu être vérifié est marqué « non vérifié ».
 
 Étape : pilote administration, avant l'ouverture de l'instance dédiée à un client (question 17).
 Lot : homologation (proposé).
@@ -228,7 +228,7 @@ le collègue IA.
 - **Un droit par outil, pas par document.** L'administrateur accorde un outil à un collègue IA
   (`plugin_grants`). Accorder `read_records`, c'est ouvrir toute l'organisation.
 - **Fuite** : tout collègue IA qui a les outils Grist lit toute l'organisation, quelle que soit la
-  personne qui lui parle. Le guide le dit (`docs/guide/agents.md:691-694`).
+  personne qui lui parle. Le guide le dit (`docs/guide/agents.md:703-706`).
 
 #### D. Les collections Albert, et les serveurs au jeton du déploiement
 
@@ -339,7 +339,7 @@ le collègue IA.
     `server/src/plugins/plugin-store/skills.ts:66-90`).
 - **Les garde-fous.** Avant la demande, une relecture locale signale ce qui ressemble à une donnée
   de mission, mais « Elle ne bloque rien » (`server/src/apprentissage/relecture.ts:8-10`). La
-  personne coche une case, puis l'administrateur valide (`docs/guide/agents.md:915-920`).
+  personne coche une case, puis l'administrateur valide (`docs/guide/agents.md:927-932`).
 - **Fuite** : oui, par un texte qu'un administrateur a lu et validé.
 
 #### I. Le registre
@@ -844,7 +844,7 @@ Dans chaque essai, A est du service « Finances » et B du service « Ressources
    - Prérequis : issue 1, et l'ouverture faite (question 16).
    - Chemins sensibles : `server/drizzle/`, si le service se range dans une colonne.
    - Contenu : le service à la validation ; `listSkills` filtré ; l'accord limité aux collègues IA
-     qui servent ce service ; `docs/guide/agents.md:915-920`.
+     qui servent ce service ; `docs/guide/agents.md:927-932`.
    - Terminé quand le texte d'une compétence partagée n'est rendu qu'aux personnes de son service.
    - Essai : une compétence de A est partagée au service des finances. B ne lit son texte ni dans
      la page des applications ni dans le prompt d'aucun de ses collègues IA.
