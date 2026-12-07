@@ -65,6 +65,20 @@ function Tools() {
   return null;
 }
 
+/** Escouade (#454) : un regard sur la page, rendu seulement par le test qui l'arrête en route. */
+const snapshottedDirectly: unknown[] = [];
+function SnapshotTools() {
+  useFrontendTool({
+    name: "computer_snapshot",
+    description: "Snapshot",
+    handler: async (args: Record<string, unknown>) => {
+      snapshottedDirectly.push(args);
+      return { snapshotId: 4 };
+    },
+  });
+  return null;
+}
+
 test("a change goes to the server's gate even when nothing about approvals has loaded", async () => {
   const posted: { path: string; body?: unknown }[] = [];
   const originalFetch = global.fetch;
@@ -178,6 +192,8 @@ async function clickAgainstGate(
   answer: (path: string) => Promise<Response>,
   // Escouade (#454) : le signal du tour, que le Stop interrompt.
   signal?: AbortSignal,
+  // Escouade (#454) : un regard (`computer_snapshot`) au lieu d'un changement.
+  name: "computer_click" | "computer_snapshot" = "computer_click",
 ): Promise<unknown> {
   const originalFetch = global.fetch;
   global.fetch = Object.assign(
@@ -187,15 +203,15 @@ async function clickAgainstGate(
   try {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <Tools />
+        {name === "computer_click" ? <Tools /> : <SnapshotTools />}
       </QueryClientProvider>,
     );
-    const tool = registered.find((entry) => entry.name === "computer_click");
+    const tool = registered.find((entry) => entry.name === name);
     const toolCall = {
       id: "click-call",
       type: "function" as const,
       function: {
-        name: "computer_click",
+        name,
         arguments: '{"ref":"e7","snapshotId":3}',
       },
     };
@@ -325,6 +341,29 @@ test("un changement demandé après le Stop ne part pas vers la route des valida
   expect(
     sent.filter((path) => path.startsWith("/api/approvals/computer/")),
   ).toEqual([]);
+  expect(result).toEqual({ ok: false, reason: "Stopped.", stopped: true });
+});
+
+test("un regard arrêté en route vers la route des validations reste « Stopped. » (#454)", async () => {
+  const controller = new AbortController();
+  const sent: string[] = [];
+  const result = await clickAgainstGate(
+    async (path) => {
+      sent.push(path);
+      // Une conversation qui demande avant chaque étape : le regard passe par la route.
+      if (!path.startsWith("/api/approvals/computer/"))
+        return Response.json({ asksEveryStep: true });
+      controller.abort();
+      throw new DOMException("The operation was aborted.", "AbortError");
+    },
+    controller.signal,
+    "computer_snapshot",
+  );
+  expect(snapshottedDirectly).toEqual([]);
+  expect(
+    sent.filter((path) => path.startsWith("/api/approvals/computer/")),
+  ).toHaveLength(1);
+  // Un regard n'a rien changé : refait, il ne fait rien deux fois.
   expect(result).toEqual({ ok: false, reason: "Stopped.", stopped: true });
 });
 

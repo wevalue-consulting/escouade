@@ -103,6 +103,13 @@ export function maybeRunAnswerId(toolCallId: string): string {
   return `maybe-run:${toolCallId}`;
 }
 
+/** Escouade (#454) : le nom d'un appel, `function.name` ou, dans un fil relu, `name`. */
+function callName(call: ToolCall): string {
+  const name =
+    call.function?.name ?? (call as unknown as { name?: unknown }).name;
+  return typeof name === "string" ? name : "";
+}
+
 export function sanitizeSeededHistory(
   history: Message[],
   answeredElsewhere: ReadonlySet<string> = new Set(),
@@ -171,14 +178,15 @@ export function sanitizeSeededHistory(
 
     /*
      * Escouade (#454) : sans réponse, mais peut-être fait. Gardé, et répondu juste après, une fois
-     * par appel, à la première place qui le porte.
+     * par appel, à la première place qui le porte. Le nom se lit sous ses deux formes, comme le
+     * font les harnais (`callDetails`) : un fil relu peut porter `{ id, name, args }`.
      */
     const maybeDone = toolCalls.filter(
       (call) =>
         !answeredElsewhere.has(call.id) &&
         !answerAt.has(call.id) &&
         callAt.get(call.id) === index &&
-        mayHaveWritten(call.function?.name ?? ""),
+        mayHaveWritten(callName(call)),
     );
     if (maybeDone.length > 0)
       maybeRun.set(

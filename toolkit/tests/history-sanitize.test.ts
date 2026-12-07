@@ -422,4 +422,42 @@ describe("Escouade (#454) : un appel sans réponse qui a pu écrire", () => {
     ]);
     expect(sanitizeSeededHistory(rows)).toEqual(rows);
   });
+
+  test("un appel que le tour en cours va répondre garde son appel, sans réponse « peut-être exécuté »", () => {
+    const rows = history([
+      { id: "u1", role: "user", content: "Invite Ana." },
+      {
+        id: "a1",
+        role: "assistant",
+        toolCalls: [call("c_write", "mcp__agenda__create_event")],
+      },
+    ]);
+    const sanitized = sanitizeSeededHistory(rows, new Set(["c_write"]));
+
+    expect(sanitized).toEqual(rows);
+    expect(sanitized.map((message) => message.id)).not.toContain(
+      maybeRunAnswerId("c_write"),
+    );
+  });
+
+  test("une écriture relue sous la forme `{ id, name, args }` est gardée elle aussi", () => {
+    const flat = {
+      id: "c_write",
+      name: "mcp__agenda__create_event",
+      args: "{}",
+    } as unknown as ReturnType<typeof call>;
+    const sanitized = sanitizeSeededHistory(
+      history([
+        { id: "u1", role: "user", content: "Invite Ana." },
+        { id: "a1", role: "assistant", toolCalls: [flat] },
+      ]),
+    );
+
+    expect(sanitized.map((message) => message.id)).toEqual([
+      "u1",
+      "a1",
+      maybeRunAnswerId("c_write"),
+    ]);
+    expect(sanitized[1]).toMatchObject({ toolCalls: [flat] });
+  });
 });
