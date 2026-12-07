@@ -8,14 +8,16 @@ import { useOnline } from "@/lib/online";
 /**
  * Escouade (#527) : le bandeau « hors ligne », au-dessus de la zone de saisie d'une conversation.
  *
- * CE QU'IL DIT EST CE QUE FAIT L'APPLICATION, et seulement tant qu'on reste dans la conversation :
+ * CE QU'IL DIT EST CE QUE FAIT L'APPLICATION, tant que la page reste ouverte :
  * - dans une conversation, un message écrit hors ligne attend dans la file, marqué « En attente du
- *   réseau », et part au retour du réseau (`conversation-view.tsx`) ;
+ *   réseau », et part au retour du réseau (`conversation-view.tsx`). Si la personne ouvre une autre
+ *   conversation avant, la file est confiée à `composer/offline-outbox.ts`, et part de là dans sa
+ *   conversation (#555) ;
  * - sur l'écran d'une nouvelle conversation, la création de la conversation attend le réseau
  *   (TanStack Query met ses envois en pause hors ligne), puis le premier message part.
- * La file vit dans la vue de la conversation : ouvrir une autre conversation la démonte (`ChannelChat`
- * a pour clé l'id de la conversation), et fermer ou recharger l'onglet la perd aussi. D'où « si vous
- * restez dans cette conversation », plutôt que « si cette page reste ouverte », qui promettait trop.
+ * Fermer ou recharger l'onglet perd ce qui attend : rien n'est gardé côté serveur avant l'envoi. D'où
+ * « si cette page reste ouverte ». Avant #555, le bandeau disait « si vous restez dans cette
+ * conversation » : ouvrir une autre conversation perdait la file.
  *
  * ANNONCÉ POLIMENT. La région `status` est toujours dans la page, vide en ligne, pour qu'un lecteur
  * d'écran lise le bandeau quand il paraît : une région créée avec son texte n'est pas toujours lue.
@@ -32,8 +34,8 @@ export function OfflineNotice() {
         <p className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-foreground text-sm">
           <IconWifiOff aria-hidden className="size-4 shrink-0" />
           {t(
-            "Vous êtes hors ligne. Vos messages partiront au retour du réseau, si vous restez dans cette conversation.",
-            "You're offline. Your messages will be sent when you're back online, as long as you stay in this conversation.",
+            "Vous êtes hors ligne. Vos messages partiront au retour du réseau, si cette page reste ouverte.",
+            "You're offline. Your messages will be sent when you're back online, as long as this page stays open.",
           )}
         </p>
       )}

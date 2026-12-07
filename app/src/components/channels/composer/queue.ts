@@ -32,6 +32,12 @@ import type { ComposerDraft } from "./draft";
  * while a turn is in flight, so a reload finds no queue and shows none, which is better than a list
  * of messages quietly promising to run and never running.
  *
+ * Escouade (#555) : SAUF CE QUI ATTEND LE RÉSEAU. Un message écrit hors ligne n'attend pas un tour
+ * qui sera fini au retour de la personne : il attend le réseau, et il a été envoyé de son point de
+ * vue. La vue qui se démonte hors ligne confie donc sa file à `offline-outbox.ts`, qui l'envoie dans
+ * sa conversation au retour du réseau. Ce qui attend un tour, en ligne, reste perdu au changement de
+ * conversation, comme le dit ce paragraphe ; une page rechargée perd les deux.
+ *
  * A DRAIN THAT DOES NOT LAND PUTS EVERYTHING BACK. Settling is keyed on the turn ending, not on the
  * turn succeeding, and the same is true one level down: the send the drain starts can fail, and for
  * a while what that cost was the whole queue. The messages were gone — emptied to build the draft —
