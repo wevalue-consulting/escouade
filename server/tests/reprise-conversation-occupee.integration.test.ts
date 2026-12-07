@@ -180,6 +180,8 @@ describe("#603 : une reprise refusée par une conversation occupée", () => {
     };
     const tick = createApprovalResumeTick({
       recordDeadlineLine: async () => {},
+      // Escouade (#645) : personne n'est écartée ici.
+      ecart: async () => null,
       approvalQueue: queue,
       approvalOwner: `${prefix}-replica`,
       approvalService,
@@ -255,6 +257,8 @@ describe("#603 : une reprise refusée par une conversation occupée", () => {
     };
     const tick = createApprovalResumeTick({
       recordDeadlineLine: async () => {},
+      // Escouade (#645) : personne n'est écartée ici.
+      ecart: async () => null,
       approvalQueue: queue,
       approvalOwner: `${prefix}-replica`,
       approvalService,

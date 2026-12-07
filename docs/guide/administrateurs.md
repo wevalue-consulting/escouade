@@ -985,6 +985,13 @@ SIGNIN_ALLOWED_EMAILS=<adresses admises, séparées par des virgules, administra
   - aucun fournisseur d'identité n'est configuré (`OPENBOT_SINGLE_USER=true` par exemple) : personne
     ne se connecte, et la liste ne tiendrait rien.
 - **Chaque changement demande un redémarrage**, comme pour les domaines.
+- **Le démarrage le dit** (#645). Le journal du serveur écrit une ligne
+  `{"type":"signin-allowed-emails",…}` : `list` dit si une liste est posée, `entries` combien
+  d'adresses elle compte, doublons retirés. Jamais une adresse ni un domaine. Sans liste, la ligne
+  dit que toute adresse admise par le fournisseur d'identité et `SIGNIN_ALLOWED_EMAIL_DOMAINS` se
+  connecte : retirer la variable rouvre l'instance à tout le domaine, et la ligne le montre au
+  redémarrage. Elle n'est écrite que là où l'instance admet elle-même les personnes (pas en mode
+  organisation, ni sans fournisseur d'identité).
 
 **Retirer une personne de l'instance : deux gestes, toujours ensemble.**
 
@@ -992,7 +999,8 @@ SIGNIN_ALLOWED_EMAILS=<adresses admises, séparées par des virgules, administra
    puis redémarrez. Sa connexion suivante est refusée, son extension Recorder l'est dès sa requête
    suivante, et une application qui appelle Escouade avec son jeton Entra aussi.
 2. Dans **Administration → Personnes**, choisissez **Retirer** sur sa ligne. Le retrait ferme ses
-   sessions en cours (voir [Gérer les personnes](#gérer-les-personnes)).
+   sessions en cours et arrête ses tâches programmées (voir
+   [Gérer les personnes](#gérer-les-personnes)).
 
 Ce que la liste ne fait pas :
 
@@ -1195,6 +1203,29 @@ consignes** ; il est en français quand l'enregistrement le refuse. Les erreurs 
 (règles de l'ordinateur, liste d'adresses du réseau, capacités, actions d'une application) restent
 en anglais.
 
+### Consignes de la relecture automatique
+
+**Disponible.** **Administration → Validations → Consignes de la relecture automatique** : quelques
+phrases, à vous, que le relecteur automatique lit avec chaque action qu'il relit, après les règles de
+sécurité intégrées. **Vérifier les consignes** en fait relire le sens par le modèle du déploiement,
+sans rien enregistrer.
+
+**Sur les décisions récentes** rejoue le relecteur avec ces consignes sur les demandes que les agents
+ont tranchées le plus récemment : 25 par défaut, 50 au plus, un appel au modèle par demande. Le
+bouton dit combien avant de lancer quoi que ce soit, et rien n'est enregistré. Le banc montre :
+
+- combien de fois le relecteur aurait été d'accord avec l'agent, et les deux façons de ne pas
+  l'être : laisser passer ce que l'agent a refusé, ou demander ce qu'il a autorisé ;
+- pour chaque demande, comme une ligne du registre, qui l'a faite, le collègue IA, l'action et ce
+  qu'elle visait, ce que l'agent a répondu et ce que le relecteur aurait fait.
+
+**La raison du relecteur n'apparaît que sur vos propres demandes** (#621). Le relecteur lit les
+arguments d'une demande (la tâche d'un relais, le corps d'un courriel, le texte d'une page), et sa
+raison peut les citer. D'une demande d'une autre personne, le banc ne rend que la décision, comme le
+registre depuis #586 et #620, sauf pour un relais vers un collègue IA privé de la même personne, dont
+le registre garde la raison (#587). Le banc, lui, ne la rend jamais : la réponse de
+`POST /api/approvals/team/guidance/backtest` n'a alors pas de champ `reason`.
+
 ## Écrire des règles d'action
 
 **Disponible.** Chaque action d'un collègue IA passe une règle avant de s'exécuter :
@@ -1245,6 +1276,19 @@ l'exemple ci-dessus) laisse l'outil proposé, et le refus se fait à l'exécutio
 `computer_key` restent toujours proposés : leur intention dépend de la touche. Le refus à
 l'exécution reste la garantie dans tous les cas.
 
+### Limiter un collègue au brouillon de délibération
+
+Pour le [projet de délibération](projet-deliberation.md), créez un collègue intégré sans application, sans ordinateur et sans droit de consulter un autre collègue. Les pièces jointes au message suffisent.
+
+1. Dans **Collègues IA**, ouvrez la page du collègue. Dans l'adresse du navigateur, copiez l'identifiant après `/bots/`. Il commence par `agent_`, suivi d'un UUID.
+2. Dans **Administration → Règles d'action**, ajoutez la règle ci-dessous à la liste de refus de votre politique en mode `enforce`. Remplacez `agent_<uuid>` entre les guillemets par l'identifiant complet que vous venez de copier. Conservez les règles existantes.
+
+```text
+bot.id == "agent_<uuid>"
+```
+
+3. Avant de mettre ce collègue à disposition, ouvrez **Administration → Ce qui se passerait**. Dans **L'action**, choisissez ce collègue, puis **Son ordinateur** et une action, par exemple appuyer sur un bouton. Cliquez sur **Vérifier**. Dans **Ce qui se passe**, la ligne des règles d'action (« Boundaries ») doit indiquer **Refuse**. Si elle indique **Autorise**, vérifiez l'identifiant dans la règle. Vérifiez aussi les droits du profil. Le collègue doit pouvoir rendre le texte dans la conversation sans pouvoir déposer un acte ou le transmettre au contrôle de légalité.
+
 ## Gérer les personnes
 
 **Disponible.** **Administration → Personnes** liste les personnes qui se sont connectées. Sur la
@@ -1252,6 +1296,50 @@ ligne de chacune, l'interrupteur la nomme administratrice ou lui retire ce rôle
 son accès (la session en cours se termine) et **Rétablir** le lui rend, **Arrêter les ordinateurs**
 arrête ses ordinateurs en gardant leurs disques. Une adresse de `INITIAL_ADMIN_EMAILS` reste
 administratrice : l'écran ne la change pas. Chaque changement est inscrit au registre.
+
+**Ce que le retrait de l'accès arrête** (#645) :
+
+- **ses sessions** : elles sont fermées, et sa connexion suivante est refusée ;
+- **ses tâches programmées** : elles sont mises en pause, comme si elle l'avait fait elle-même, et
+  sa page des tâches programmées les montre « En pause ». La ligne du registre
+  (`person.access_revoked`) les nomme, par leurs identifiants (`routinesPaused`) ;
+- **chaque passage d'une tâche programmée en son nom** : avant chaque passage, le serveur relit en
+  base si la personne est retirée, ou si elle n'a plus de rôle. Si oui, le passage est sauté, sans
+  tour du modèle, avec sa raison sur la page des tâches programmées (« Its owner's access was
+  removed, so the routine did not run. »). Un passage sauté ne compte pas dans la règle des dix
+  échecs. Cela vaut aussi quand l'annuaire retire l'accès par SCIM, qui ne met pas les tâches en
+  pause, et pour un passage prévu avant le retrait qui n'avait pas encore commencé. Un tour déjà
+  en cours au moment du retrait n'est pas interrompu : il va au bout ;
+- **la reprise d'une décision qu'elle avait prise** : une demande de validation décidée avant le
+  retrait, et pas encore reprise, n'est pas reprise. Ni l'action validée ni la suite de la
+  conversation ne partent. La demande est close avec sa raison, et le passage de la tâche qui
+  l'attendait est sauté.
+
+**Rétablir** rend l'accès, mais ne remet pas les tâches programmées en marche : rien ne distingue
+celles que le retrait a arrêtées de celles que la personne avait déjà mises en pause, hors de la
+ligne du registre. La personne les réactive elle-même, depuis sa page des tâches programmées.
+
+Une demande de validation encore en attente au moment du retrait reste en attente : la personne
+retirée ne peut plus y répondre, et les canaux de remise (Slack, SMS, téléphone) ne lui écrivent
+plus.
+
+Quand la décision a été exécutée avant le retrait mais que la suite n'a pas pu partir, la raison
+sur la page des tâches programmées le dit (« The approved action was done, but its owner's access
+was removed, so it did not carry on after it. ») : une fois l'accès rendu, ne refaites pas l'action.
+
+**Une personne retirée avant cette version** (avant #645) : ses tâches programmées n'ont pas été
+mises en pause, sa page ne les montre pas « En pause », et la ligne du registre de son retrait ne
+porte pas de `routinesPaused`. Chaque passage de ses tâches programmées est quand même sauté, sans
+tour du modèle et sans compter dans les dix échecs, et une décision qu'elle avait prise n'est pas
+reprise : ses tâches programmées n'agissent plus en son nom. **Retirer** ne se refait pas sur une
+ligne déjà retirée, et ne les met donc pas en pause. Ne passez pas par **Rétablir** pour y arriver :
+tant que l'accès est rendu, ses tâches programmées tournent de nouveau en son nom, et ses décisions
+sont reprises, même si son adresse est retirée de `SIGNIN_ALLOWED_EMAILS`.
+
+Le retrait ne couvre pour l'instant que les tâches programmées et la reprise de ses décisions. Pour
+toute personne retirée, avant ou après cette version, ses objectifs et leurs déclencheurs, ses
+réveils, les réponses à ses questions et ses tours de groupe ne relisent pas encore le retrait :
+c'est l'issue #663.
 
 ## Autorisations
 
@@ -1760,6 +1848,19 @@ a été arrêté avant cette étape. » Quand c'est la personne qui a arrêté, 
 l'étape n'a pas été faite parce qu'elle a arrêté le tour, et qu'il ne la refait que si elle la
 redemande. Avant, l'arrêt n'atteignait que le pas en cours : l'outil fini, le collègue IA était
 rappelé et pouvait encore agir après le Stop, jusqu'à trente pas.
+
+**Un collègue IA externe arrêté depuis le navigateur (#622).** La même règle vaut quand la personne
+parle depuis le navigateur à un collègue IA externe (AG-UI ou Mastra), et que son Stop tombe pendant
+qu'un outil qui lui est accordé s'exécute sur le serveur : une lecture chez une application, par
+exemple. L'outil va à son terme, et son résultat entre dans la conversation. Une étape demandée dans
+le même pas et pas encore lancée ne part pas ; elle se lit « Non fait. Le tour a été arrêté avant
+cette étape. », et le collègue IA lit qu'il ne la refait que si la personne la redemande. Le
+collègue IA n'est pas rappelé pour le pas suivant, et le run finit arrêté. Avant, l'étape du même
+pas partait une fois l'outil fini (un courriel, une écriture), et un collègue IA Mastra était
+rappelé et pouvait encore agir. Un collègue IA AG-UI n'était pas rappelé, mais le run finissait sur
+une erreur (« The operation was aborted. ») au lieu d'un arrêt. Les outils accordés à un collègue
+IA externe suivent la même règle dans un tour du serveur (routine, tâche) : arrêté par lui-même (son
+délai, une pause), l'étape pas encore lancée y est dite non faite parce que le tour s'est arrêté.
 
 La conversation reste tenue jusqu'à la vraie fin du tour, c'est-à-dire la fin de l'outil en cours.
 Au délai, la routine ou la tâche est dite arrêtée, comme avant, au plus tard au bout du délai et de

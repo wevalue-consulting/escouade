@@ -12,6 +12,7 @@ import type {
   ChannelStore,
 } from "../src/channels/routes";
 import { TourRefuseParLeBudget } from "../src/consommation/budget";
+import type { Ecart } from "../src/people/ecart";
 import { createRoutineRunner } from "../src/routines/runner";
 import type {
   RoutineRunContext,
@@ -79,6 +80,12 @@ function harness(options: {
   runTurn?: TurnRunner;
   recordActivity?: () => Promise<void>;
   signalBusy?: () => Promise<void>;
+  /** Escouade (#645) : la réponse de la vérification de la personne. Aucune, par défaut. */
+  ecart?: Ecart | null;
+  /** Escouade (#645) : la vérification lève cette erreur (une panne de la base). */
+  ecartLeve?: Error;
+  /** Escouade (#645) : qui la vérification a lu, dans l'ordre. */
+  ecartsLus?: string[];
 }) {
   const recorded: Recorded = {
     finished: [],
@@ -177,6 +184,11 @@ function harness(options: {
         async insert(event) {
           recorded.audit.push(event);
         },
+      },
+      async ecart(userId) {
+        options.ecartsLus?.push(userId);
+        if (options.ecartLeve) throw options.ecartLeve;
+        return options.ecart ?? null;
       },
     }),
   };
@@ -565,6 +577,89 @@ describe("createRoutineRunner", () => {
 
     await runner.run(RUN_ID);
 
+    expect(recorded.turns).toHaveLength(1);
+    expect(recorded.finished).toEqual([{ runId: RUN_ID, status: "succeeded" }]);
+  });
+
+  /*
+   * Escouade (#645) : une personne écartée n'a plus de passage. Sauté, avec sa raison, avant tout
+   * le reste : ni tour, ni conversation lue, ni signal, ni ligne dans la conversation, et la règle
+   * des dix échecs ne le lit pas (`consecutiveFailures` vérifie qu'il n'est lu qu'après un échec).
+   */
+  test("#645 : skips the firing of an owner whose access was removed, before anything else", async () => {
+    const ecartsLus: string[] = [];
+    const { runner, recorded } = harness({
+      ecart: "person_removed",
+      ecartsLus,
+      // Ni la conversation ni la pause ne sont lues : la raison est celle du retrait.
+      channel: null,
+      context: { ...CONTEXT, enabled: false },
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(ecartsLus).toEqual([CONTEXT.ownerUserId]);
+    expect(recorded).toEqual({
+      finished: [
+        {
+          runId: RUN_ID,
+          status: "skipped",
+          error: "Its owner's access was removed, so the routine did not run.",
+        },
+      ],
+      activity: [],
+      enabled: [],
+      turns: [],
+      busy: [],
+      audit: [],
+    });
+  });
+
+  test("#645 : skips the firing of an owner who has no role any more", async () => {
+    const { runner, recorded } = harness({ ecart: "no_role" });
+
+    await runner.run(RUN_ID);
+
+    expect(recorded.turns).toEqual([]);
+    expect(recorded.activity).toEqual([]);
+    expect(recorded.finished).toEqual([
+      {
+        runId: RUN_ID,
+        status: "skipped",
+        error:
+          "Its owner has no role on this deployment any more, so the routine did not run.",
+      },
+    ]);
+  });
+
+  // Revue de la PR 662 : une panne n'est pas une réponse, et ne laisse rien partir non plus.
+  test("#645 : skips the firing when the owner cannot be checked, without a turn or a failure", async () => {
+    const { runner, recorded } = harness({
+      ecartLeve: new Error("the database is down"),
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(recorded.turns).toEqual([]);
+    expect(recorded.activity).toEqual([]);
+    expect(recorded.busy).toEqual([]);
+    expect(recorded.finished).toEqual([
+      {
+        runId: RUN_ID,
+        status: "skipped",
+        error:
+          "Its owner's access could not be checked, so the routine did not run.",
+      },
+    ]);
+  });
+
+  test("#645 : an owner who is not removed is asked about once, and the firing runs", async () => {
+    const ecartsLus: string[] = [];
+    const { runner, recorded } = harness({ ecartsLus });
+
+    await runner.run(RUN_ID);
+
+    expect(ecartsLus).toEqual([CONTEXT.ownerUserId]);
     expect(recorded.turns).toHaveLength(1);
     expect(recorded.finished).toEqual([{ runId: RUN_ID, status: "succeeded" }]);
   });

@@ -76,8 +76,9 @@ export function approvalWords(action: ApprovalAction): {
 export function approvalDetails(
   args: unknown,
   toolRef: string,
+  destination?: unknown,
 ): { label: string; value: string }[] {
-  return approvalDetailsIn(args, locale(), toolRef);
+  return approvalDetailsIn(args, locale(), toolRef, destination);
 }
 
 /**

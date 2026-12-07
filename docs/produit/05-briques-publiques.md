@@ -55,9 +55,9 @@ Non-objectifs :
   chaque démarrage, Grist sans connexion (une seule personne), pas de sauvegarde. L'écriture n'a été
   essayée qu'avec un petit modèle local (`qwen3:8b`), qui donnait le nom du document au lieu de son
   identifiant et devinait les colonnes (`docs/souverainete/plan-retrait-intelligence.md`).
-- **Grist en images figées, en revue** : la PR #117 (issue #87) livre `docker/grist/`, image
-  `grist-oss` épinglée par empreinte, connexion OIDC, gVisor, sauvegarde et restauration. Elle n'est
-  pas fusionnée.
+- **Grist en images figées** : la PR #117 (issue #87), fusionnée le 4 décembre 2026, livre
+  `docker/grist/`, image `grist-oss` épinglée par empreinte, connexion OIDC, gVisor, sauvegarde et
+  restauration.
 - **Le classement des outils** (`classifyTool`, `server/src/plugins/catalogue.ts:1039`) : tout outil
   d'un serveur ajouté par adresse est une écriture, faute d'entrée de catalogue revue qui nomme ses
   lectures. Ce que cela donne dépend de la Vigilance renforcée (`approval_preferences.enabled`,
@@ -264,7 +264,7 @@ d'accès que Docs accepte. Avant d'engager le pilote :
 
 | Risque | Mesure |
 |---|---|
-| Un collègue IA lit un document Grist qu'une personne ne devrait pas voir. | Espace réservé à Escouade ; organisation vérifiée à chaque appel ; règle écrite dans le guide RSSI. |
+| Un collègue IA lit un document Grist qu'une personne ne devrait pas voir. | Espace réservé à Escouade ; organisation vérifiée à chaque appel ; règle écrite dans le guide RSSI. Le 7 décembre 2026, Félix demande que le produit l'empêche entre services, et pas seulement qu'il le dise : [#575](https://github.com/wevalue-consulting/escouade/issues/575) et sa spec en décident le moyen. |
 | Le compte de service ouvre un document public d'une autre organisation, ou un document partagé directement avec lui. | Organisation vérifiée à chaque appel ; ces deux cas sont dans les tests. |
 | Une écriture Grist passe sans carte sur un déploiement sans Vigilance renforcée. | Écritures dans `alwaysAsk`, test avec la vigilance désactivée. |
 | Le registre de Grist ne dit pas qui a écrit. | Le registre d'Escouade fait foi : personne, collègue IA, document, validation. |
@@ -322,7 +322,7 @@ d'accès que Docs accepte. Avant d'engager le pilote :
 
 1. Grist en images figées : composition générique, connexion des personnes, sauvegarde, gVisor sans
    `REQUEST` ; guide RSSI (v1, dépôt `escouade`). Prérequis : aucun.
-   [#87](https://github.com/wevalue-consulting/escouade/issues/87), PR #117 en revue.
+   [#87](https://github.com/wevalue-consulting/escouade/issues/87), PR #117 fusionnée.
 2. Application Grist servie par Escouade : transport `grist`, entrée de catalogue revue avec ses
    écritures toujours soumises, configuration et refus, limites, organisation vérifiée à chaque
    appel, tests contre un faux Grist ; guide administrateurs (v1, dépôt `escouade`, zone sensible :

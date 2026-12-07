@@ -387,6 +387,8 @@ describe("#603 : un tour arrêté entre deux pas ne repart pas", () => {
     );
     await approvalService.decide(owner.id, request.id, "allow_once");
     const tick = createApprovalResumeTick({
+      // Escouade (#645) : personne n'est écartée ici.
+      ecart: async () => null,
       approvalQueue: queue,
       approvalOwner: `${prefix}-replica`,
       approvalService,
@@ -638,6 +640,8 @@ describe("#603 : la routine qui attendait une validation, quand la reprise est a
       throw arret;
     };
     const tick = createApprovalResumeTick({
+      // Escouade (#645) : personne n'est écartée ici.
+      ecart: async () => null,
       approvalQueue: queue,
       approvalOwner: `${prefix}-replica`,
       approvalService,

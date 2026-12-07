@@ -144,6 +144,8 @@ test("the runner fails closed: a paused routine's run is skipped without a turn"
     },
     // Escouade (#603) : aucun tour arrêté ici, donc aucune ligne au registre.
     auditStore: { insert: async () => {} },
+    // Escouade (#645) : personne n'est écartée ici.
+    ecart: async () => null,
   });
   await runner.run("routine_run_1");
   expect(turns).toBe(0);

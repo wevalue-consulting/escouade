@@ -373,6 +373,8 @@ const resumeTick = (
 ) =>
   createApprovalResumeTick({
     recordDeadlineLine: async () => {},
+    // Escouade (#645) : personne n'est écartée ici.
+    ecart: async () => null,
     approvalQueue: queue,
     approvalOwner: `${prefix}-approval`,
     approvalService,

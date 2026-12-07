@@ -1799,6 +1799,8 @@ describe("headless turns obey the same switches", () => {
     } as unknown as WorkQueue;
     const tick = createApprovalResumeTick({
       recordDeadlineLine: async () => {},
+      // Escouade (#645) : personne n'est écartée ici.
+      ecart: async () => null,
       approvalQueue,
       approvalOwner: `ent-approval-owner-${suite}`,
       approvalService: createApprovalService(createApprovalStore(database)),

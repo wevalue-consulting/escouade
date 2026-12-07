@@ -207,14 +207,20 @@ pouvez les modifier et les renvoyer comme un nouveau message.
 
 **Disponible.** Quand votre ordinateur n'a plus de réseau, un bandeau le dit au-dessus de la zone de
 saisie de la conversation : « Vous êtes hors ligne. Vos messages partiront au retour du réseau, si
-vous restez dans cette conversation. » Un lecteur d'écran l'annonce sans couper ce qu'il lit (#527).
+cette page reste ouverte. » Un lecteur d'écran l'annonce sans couper ce qu'il lit (#527).
 
 Un message écrit hors ligne n'est pas envoyé : il attend dans la conversation, pâli, marqué « En
-attente du réseau », et vous pouvez le retirer. Il part de lui-même au retour du réseau. Sur l'écran
-d'une nouvelle conversation, la conversation n'est créée qu'au retour du réseau, et votre premier
-message part avec elle. Dans les deux cas, ouvrir une autre conversation, fermer ou recharger la
-page avant le retour du réseau perd le message. Plusieurs messages écrits hors ligne partent ensemble,
-en un seul message, dans l'ordre où vous les avez écrits.
+attente du réseau », et vous pouvez le retirer. Il part de lui-même au retour du réseau, même si vous
+avez ouvert une autre conversation entre-temps : il part dans la sienne (#555). Si vous y revenez
+avant le retour du réseau, il vous y attend, et vous pouvez encore le retirer. Sur l'écran d'une
+nouvelle conversation, la conversation n'est créée qu'au retour du réseau, et votre premier message
+part avec elle. Fermer ou recharger la page, ou se déconnecter, avant le retour du réseau perd le
+message. Plusieurs messages écrits hors ligne partent ensemble, en un seul message, dans l'ordre où
+vous les avez écrits.
+
+Si l'envoi échoue au retour du réseau, par exemple parce que le serveur ne répond pas, il n'est pas
+retenté tout seul. Le message vous attend dans sa conversation, même si vous l'avez quittée pendant
+l'envoi : il part avec le prochain message que vous y envoyez, ou vous le retirez.
 
 Si le réseau tombe pendant qu'un collègue IA répond, la conversation le dit sous votre message, et
 **Réessayer** relance la demande une fois le réseau revenu. Le collègue IA a pu continuer sur le
@@ -273,6 +279,8 @@ Le collègue IA traite le texte d'un PDF comme une page web : une information à
 Une phrase du PDF qui lui demande d'agir n'a pas plus de poids qu'une phrase d'un site. Il en va de
 même, depuis #381, du texte d'un fichier texte joint (`.txt`, `.md`, `.csv`…) : une consigne que
 vous voulez voir suivie s'écrit dans votre message, pas dans le fichier.
+
+Pour le service des assemblées, voir [Préparer un projet de délibération](projet-deliberation.md).
 
 ## Joindre un document Word ou OpenDocument
 
@@ -340,8 +348,9 @@ sa feuille et sa cellule**, une par ligne, pour qu'il cite un chiffre et que vou
   nommé.
 - **Une ligne ou une colonne masquée est lue**, et chacune de ses cellules est dite « (masquée) » ;
   de même pour une cellule au format `;;;` (Excel ou OpenDocument), qui ne montre rien à l'écran. Une
-  cellule écrite en blanc, ou couverte par une fusion, est lue sans marque. Le texte masqué d'une
-  cellule OpenDocument, lui, n'est pas lu.
+  cellule écrite en blanc, couverte par une fusion, ou au format `;;;` appliqué sous condition (mise
+  en forme conditionnelle), est lue sans marque. Le texte masqué d'une cellule OpenDocument, lui,
+  n'est pas lu.
 - **Un lien vers un autre classeur n'est jamais suivi.** Le collègue IA est prévenu qu'il y en a ; la
   valeur qui en vient est celle que le classeur a gardée.
 - Les cellules fusionnées et les commentaires des cellules suivent les valeurs. Les dates sont
@@ -355,6 +364,8 @@ il peut vous le dire. Pour un grand classeur, joignez plutôt la feuille utile, 
 Comme un document, un classeur est refusé s'il est dans l'ancien format (`.xls`), protégé par un mot
 de passe, endommagé ou trop gros, et il est reconnu à son contenu, pas à son nom. Le collègue IA
 traite ses valeurs comme une page web : une information à lire, jamais un ordre.
+
+Pour comparer deux exercices et retrouver les montants dans le classeur, suivez le guide de [préparation budgétaire](preparation-budgetaire.md).
 
 ## Faire la synthèse d'un document
 
@@ -1114,6 +1125,13 @@ choisissez, sur l'écran de Notion, les pages que le collègue IA peut ouvrir. E
 compte Notion connecté est bien le vôtre, à la même adresse que dans Escouade : si une autre personne
 était restée connectée à Notion dans ce navigateur, la connexion est refusée ; déconnectez son
 compte, puis connectez de nouveau Notion avec le vôtre.
+
+Quand une création de page demande votre accord, lisez **Destination** avant de valider.
+La carte nomme la base ou la page parente avec votre compte Notion. Elle précise aussi si la page
+va dans votre mémoire Notion ou dans vos pages privées, hors de toute page. Si le nom reste
+inconnu, elle indique **Destination non vérifiée**. Refusez si vous ne pouvez pas vérifier le
+rangement. Le titre et le contenu des pages figurent dans les détails. Dans Slack et Teams, les
+limites de la carte s'appliquent aussi.
 
 ## Connexions
 

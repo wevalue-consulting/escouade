@@ -1542,7 +1542,11 @@ qui lui est propre :
   le fichier a enregistrée, suivie de la formule telle qu'écrite (`(formule : =SUM(B2:B3))`). Une
   formule sans valeur enregistrée est dite « valeur non enregistrée ». Une valeur fausse enregistrée
   par un fichier forgé est donc rendue telle quelle : c'est ce que le fichier dit, pas ce qu'il
-  vaut. Un test le vérifie (`=1+1` enregistré `5` est lu `5`).
+  vaut. Un test le vérifie (`=1+1` enregistré `5` est lu `5`). Une formule partagée d'Excel recopiée
+  dit d'abord la cellule où elle est écrite et de quelle cellule à quelle cellule ses références
+  relatives se décalent, puis le texte de cette cellule d'origine (`(formule : écrite en C2 et
+  recopiée ici, ses références relatives se décalent de C2 à C3 ; en C2 : =A2*2)`) : une ligne
+  coupée dans la formule ne la donne pas pour celle de la cellule (#647).
 - **Aucun lien n'est suivi.** Les parties d'un lien vers un autre classeur (`externalLink`) ne sont
   jamais ouvertes ; une feuille liée, une plage liée ou un lien DDE d'un `.ods` ne le sont pas non
   plus. Le texte dit combien de liens le classeur a, et que leurs valeurs sont celles qu'il a
@@ -1563,11 +1567,20 @@ qui lui est propre :
     du format) comme dans OpenDocument (un format de nombre qui n'affiche rien, quel que soit le
     signe de la valeur), qu'une cellule OpenDocument le tienne de son style, de son style parent, ou
     du style par défaut de sa ligne ou de sa colonne.
+  - **La marque suit la référence**, avant la valeur (`Secret!B1 (feuille masquée) = …`) : une
+    ligne coupée par la place la garde (#647). Le commentaire d'une cellule d'une feuille masquée
+    porte la même marque dans la liste des commentaires.
   - **Ce qui est lu sans marque.** Le lecteur ne marque que ce que le format dit masqué. Une cellule
     écrite en blanc sur blanc, un format Excel qui n'affiche qu'un texte vide (`"";"";""`), une
     cellule placée très loin des autres (`XFD1048576`), ou le contenu d'une cellule couverte par une
-    fusion, sont lus sans « (masquée) ». C'est la limite d'un document (texte blanc ou minuscule) :
-    ce qui protège, c'est l'enveloppe, pas le tri.
+    fusion, sont lus sans « (masquée) ». De même pour le format `;;;` appliqué sous condition (#647) :
+    le lecteur n'évalue aucune condition, et « (masquée) » serait faux quand elle ne tient pas. Dans
+    Excel, la mise en forme conditionnelle est de plus écrite après les cellules de la feuille, qu'il
+    faudrait lire deux fois ; dans OpenDocument, c'est le `style:map` d'un style de cellule vers un
+    autre style, ou l'extension `calcext:conditional-formats` de LibreOffice. Le commentaire d'une
+    cellule d'une ligne ou d'une colonne masquée, ou au format `;;;`, est lui aussi lu sans marque :
+    seule la feuille masquée marque ses commentaires. C'est la limite d'un document (texte blanc ou
+    minuscule) : ce qui protège, c'est l'enveloppe, pas le tri.
   - Le texte masqué par un style dans une cellule OpenDocument, lui, n'est pas lu, comme dans un
     document.
 - **La note de coupe ne contient aucun nom de feuille.** Elle est hors de l'enveloppe ; un nom de
@@ -1848,18 +1861,23 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   requête qui porte un jeton Microsoft Entra (et avant chaque jeton demandé à Entra au nom de la
   personne), et à chaque requête de l'extension Recorder. Chaque refus de connexion est inscrit au
   registre (`session.refused`). Correspondance exacte, sans joker. Chaque changement demande un
-  redémarrage ; vide ou absente, la variable ne pose aucune liste. Ce qu'elle ne fait pas :
+  redémarrage ; vide ou absente, la variable ne pose aucune liste. Au démarrage, une ligne du
+  journal dit si une liste est posée et combien d'adresses elle compte, jamais lesquelles (#645) :
+  une liste retirée, qui rouvre l'instance à tout le domaine, s'y voit. Ce qu'elle ne fait pas :
   - elle ne ferme pas une session ouverte avant le retrait d'une adresse : le contrôle ne joue qu'à
     l'ouverture d'une session, comme pour les domaines. Le retrait de l'accès par un administrateur
-    (**Administration → Personnes → Retirer**) supprime les sessions de la personne ; la procédure
-    de l'exploitant associe les deux gestes ([guide de l'administrateur](administrateurs.md#réserver-linstance-à-des-adresses--signin_allowed_emails)) ;
+    (**Administration → Personnes → Retirer**) supprime les sessions de la personne et met ses
+    tâches programmées en pause ; chaque passage d'une tâche programmée, et la reprise d'une
+    décision qu'elle avait prise, relit en base son retrait et son rôle, et ne part pas pour une
+    personne retirée, même par l'annuaire (#645). La procédure de l'exploitant associe les deux
+    gestes ([guide de l'administrateur](administrateurs.md#réserver-linstance-à-des-adresses--signin_allowed_emails)) ;
   - elle ne vaut pas mieux que l'adresse que rend le fournisseur d'identité. C'est pourquoi le
     serveur refuse de démarrer avec la liste et un locataire Microsoft qui ne nomme aucun annuaire
     (`common`, `organizations`, `consumers`), en mode organisation
     (`OPENBOT_ORGANIZATION_AUTH_URL`), où cette instance ne la lit pas, et sans fournisseur
     d'identité.
 
-  Vérifié par `server/tests/cloisonnement-adresses-admises.integration.test.ts` (l'essai à deux
+  Vérifié par `server/tests/cloisonnement-deux-services.integration.test.ts` (l'essai à deux
   comptes de deux services de la spec), `server/tests/entra-obo.integration.test.ts`,
   `server/tests/recorder-guard.test.ts` et `server/tests/config.test.ts`.
 - **Un refus garde l'autorisation en cours, sans ouvrir de redirection** (#510). Quand la page de

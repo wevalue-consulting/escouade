@@ -633,6 +633,8 @@ const tasks = createTaskRunner({
 
 const resumeApproval = createApprovalResumeTick({
   recordDeadlineLine: async () => {},
+  // Escouade (#645) : personne n'est écartée ici.
+  ecart: async () => null,
   approvalQueue: queue,
   approvalOwner: `tasks-apps-${suite}-approval`,
   approvalService,

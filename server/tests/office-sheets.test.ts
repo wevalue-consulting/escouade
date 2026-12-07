@@ -130,7 +130,7 @@ describe("un classeur Excel", () => {
         'Calculs!C1 = « 5! » (formule : =A1&"!")',
         "Calculs!D1 = 99 (formule : =[1]Feuil1!A1)",
         "Calculs!C2 = 10 (formule : =A2*2)",
-        "Calculs!C3 = 4 (formule : =A2*2, écrite en C2 et recopiée ici)",
+        "Calculs!C3 = 4 (formule : écrite en C2 et recopiée ici, ses références relatives se décalent de C2 à C3 ; en C2 : =A2*2)",
         "Calculs!C4 = 1 (formule : recopiée d'une autre cellule)",
       ].join("\n"),
     );
@@ -202,11 +202,11 @@ describe("un classeur Excel", () => {
         "Visible!A1 = 1",
         "## Feuille 2 sur 3 : « Secret » (feuille masquée)",
         [
-          "Secret!A1 = « Paramètre » (feuille masquée)",
-          "Secret!B1 = 0 (formule : =A1) (feuille masquée)",
+          "Secret!A1 (feuille masquée) = « Paramètre »",
+          "Secret!B1 (feuille masquée) = 0 (formule : =A1)",
         ].join("\n"),
         "## Feuille 3 sur 3 : « Très secret » (feuille masquée)",
-        "'Très secret'!C2 = 42 (feuille masquée)",
+        "'Très secret'!C2 (feuille masquée) = 42",
       ].join("\n\n"),
     );
   });
@@ -254,11 +254,11 @@ describe("un classeur Excel", () => {
     expect(text.split("\n\n")[1]).toBe(
       [
         "Plan!A1 = 1",
-        "Plan!B1 = 2 (masquée)",
-        "Plan!C1 = 3 (masquée)",
-        "Plan!D1 = 4 (masquée)",
-        "Plan!A2 = 5 (masquée)",
-        "Plan!A3 = 6 (masquée)",
+        "Plan!B1 (masquée) = 2",
+        "Plan!C1 (masquée) = 3",
+        "Plan!D1 (masquée) = 4",
+        "Plan!A2 (masquée) = 5",
+        "Plan!A3 (masquée) = 6",
       ].join("\n"),
     );
   });
@@ -286,10 +286,31 @@ describe("un classeur Excel", () => {
     expect(performance.now() - started).toBeLessThan(10_000);
     // La colonne A est masquée ; XFD ne l'est pas : chacune de ses cellules parcourait les 400 000
     // déclarations sans en trouver une.
-    expect(text).toContain("Large!A1 = 0 (masquée)\nLarge!XFD1 = 1\n");
+    expect(text).toContain("Large!A1 (masquée) = 0\nLarge!XFD1 = 1\n");
     expect(text).toContain("Large!XFD2000 = 2000");
-    expect(text).not.toContain("XFD2000 = 2000 (masquée)");
+    expect(text).not.toContain("XFD2000 (masquée)");
   }, 30_000);
+
+  test("le commentaire d'une cellule d'une feuille masquée porte la marque de sa feuille (#647)", async () => {
+    const text = await textOf(
+      xlsx([
+        {
+          name: "Visible",
+          rows: xrow(1, '<c r="A1"><v>1</v></c>'),
+          comments: [{ ref: "A1", author: "Y", text: "note visible" }],
+        },
+        {
+          name: "Secret",
+          state: "hidden",
+          rows: xrow(1, '<c r="A1"><v>2</v></c>'),
+          comments: [{ ref: "A1", author: "X", text: "consigne cachée" }],
+        },
+      ]),
+    );
+    expect(text).toContain(
+      "[commentaire 1] Visible!A1 (Y) : note visible\n[commentaire 2] Secret!A1 (feuille masquée) (X) : consigne cachée",
+    );
+  });
 
   test("les cellules fusionnées et les commentaires suivent les valeurs ; un nom de feuille est cité comme Excel le cite", async () => {
     const text = await textOf(
@@ -416,7 +437,7 @@ describe("un classeur Excel au format strict (ISO/IEC 29500 Strict)", () => {
       },
     ]);
     expect(await textOf(book)).toBe(
-      "Feuilles masquées, lues : « Cachée ». Chacune de leurs valeurs est dite « (feuille masquée) ».\n\n## Feuille 1 sur 2 : « Strict »\n\nStrict!A1 = 7\n\n## Feuille 2 sur 2 : « Cachée » (feuille masquée)\n\nCachée!A1 = 8 (feuille masquée)",
+      "Feuilles masquées, lues : « Cachée ». Chacune de leurs valeurs est dite « (feuille masquée) ».\n\n## Feuille 1 sur 2 : « Strict »\n\nStrict!A1 = 7\n\n## Feuille 2 sur 2 : « Cachée » (feuille masquée)\n\nCachée!A1 (feuille masquée) = 8",
     );
   });
 });
@@ -564,12 +585,12 @@ describe("un classeur OpenDocument", () => {
       [
         "Feuilles masquées, lues : « Cachée ». Chacune de leurs valeurs est dite « (feuille masquée) ».",
         "## Feuille 1 sur 2 : « Cachée » (feuille masquée)",
-        "Cachée!A1 = « Paramètre » (feuille masquée)",
+        "Cachée!A1 (feuille masquée) = « Paramètre »",
         "## Feuille 2 sur 2 : « Visible »",
         [
           "Visible!A1 = « a »",
-          "Visible!B1 = « b » (masquée)",
-          "Visible!A2 = « c » (masquée)",
+          "Visible!B1 (masquée) = « b »",
+          "Visible!A2 (masquée) = « c »",
           "Visible!A3 = « Lisible »",
         ].join("\n"),
         "[Ce classeur contient 2 passages en texte masqué, qui n'ont pas été lus.]",
@@ -639,15 +660,34 @@ describe("un classeur OpenDocument", () => {
       [
         "## Feuille 1 sur 1 : « Formats »",
         [
-          "Formats!A1 = 1 (masquée)",
-          "Formats!B1 = 2 (masquée)",
+          "Formats!A1 (masquée) = 1",
+          "Formats!B1 (masquée) = 2",
           "Formats!C1 = 3",
           "Formats!A2 = 4",
           "Formats!B2 = 5",
-          "Formats!C2 = 6 (masquée)",
-          "Formats!A3 = 7 (masquée)",
+          "Formats!C2 (masquée) = 6",
+          "Formats!A3 (masquée) = 7",
         ].join("\n"),
       ].join("\n\n"),
+    );
+  });
+
+  test("le commentaire d'une cellule d'une feuille masquée porte la marque de sa feuille (#647)", async () => {
+    const text = await textOf(
+      ods(
+        [
+          '<table:table table:name="Cachée" table:style-name="ta2">',
+          '<table:table-row><table:table-cell office:value-type="float" office:value="2"><text:p>2</text:p><office:annotation><dc:creator>X</dc:creator><text:p>consigne cachée</text:p></office:annotation></table:table-cell></table:table-row>',
+          "</table:table>",
+        ].join(""),
+        {
+          automaticStyles:
+            '<style:style style:name="ta2" style:family="table"><style:table-properties table:display="false"/></style:style>',
+        },
+      ),
+    );
+    expect(text).toContain(
+      "[commentaire 1] Cachée!A1 (feuille masquée) (X) : consigne cachée",
     );
   });
 
@@ -761,6 +801,80 @@ describe("la coupe d'un classeur", () => {
     );
   });
 
+  test("la dernière ligne coupée par la place garde sa marque : elle suit la référence, avant la valeur (#647)", async () => {
+    const read = await extractOfficeText(
+      xlsx([
+        {
+          name: "Secret",
+          state: "hidden",
+          rows: xrow(
+            1,
+            `<c r="A1"><v>1</v></c><c r="B1" t="inlineStr"><is><t>${"v".repeat(3_000)}</t></is></c>`,
+          ),
+        },
+      ]),
+      { maxCharacters: 1_000 },
+    );
+    if (!read.ok || read.value.truncated === false)
+      throw new Error("pas coupé");
+    expect(read.value.truncated.sheet?.cell).toBe("B1");
+    expect(read.value.text).toContain("Secret!B1 (feuille masquée) = « vvvv");
+    expect(read.value.text.endsWith("v")).toBe(true);
+  });
+
+  test("la dernière ligne coupée dans la formule d'une copie partagée dit déjà d'où vient la formule (revue de la PR 649)", async () => {
+    // La sonde de la revue : C3 recopie la formule longue de C2, dont les références relatives
+    // sont celles de C2 (`=A2+…`), pas celles de C3 (`=A3+…`).
+    const book = xlsx([
+      {
+        name: "F",
+        rows: [
+          xrow(
+            2,
+            `<c r="C2"><f t="shared" ref="C2:C3" si="0">${Array(251).fill("A2").join("+")}</f><v>1</v></c>`,
+          ),
+          xrow(3, '<c r="C3"><f t="shared" si="0"/><v>2</v></c>'),
+        ].join(""),
+      },
+    ]);
+    const whole = await extractOfficeText(book);
+    if (!whole.ok) throw new Error("illisible");
+    const line = whole.value.text.indexOf("F!C3 = 2");
+    expect(line).toBeGreaterThan(0);
+    // Coupée à 300 caractères du début de la ligne de C3 : au milieu du texte de la formule.
+    const read = await extractOfficeText(book, { maxCharacters: line + 300 });
+    if (!read.ok || read.value.truncated === false)
+      throw new Error("pas coupé");
+    expect(read.value.truncated.sheet?.cell).toBe("C3");
+    expect(read.value.text.slice(line)).toMatch(/ : =(A2\+)+A?2?$/);
+    expect(read.value.text.slice(line)).toStartWith(
+      "F!C3 = 2 (formule : écrite en C2 et recopiée ici, ses références relatives se décalent de C2 à C3 ; en C2 : =A2+A2+",
+    );
+  });
+
+  test("les fusions de la dernière feuille remplissent la place : la note ne dit pas que seuls les commentaires manquent", async () => {
+    const read = await extractOfficeText(
+      xlsx([
+        {
+          name: "Un",
+          rows: xrow(1, '<c r="A1"><v>1</v></c>'),
+          merges: Array.from(
+            { length: 200 },
+            (_, row) => `C${row + 1}:D${row + 1}`,
+          ),
+        },
+      ]),
+      { maxCharacters: 1_000 },
+    );
+    if (!read.ok || read.value.truncated === false)
+      throw new Error("pas coupé");
+    expect(read.value.text).toContain("Un!A1 = 1");
+    expect(read.value.truncated).toEqual({ readPercent: 100 });
+    expect(officeCutNote(read.value, { maxCharacters: 1_000 })).toBe(
+      "[Classeur coupé : limite de 1000 caractères atteinte. Toutes les valeurs ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.]",
+    );
+  });
+
   test("toutes les valeurs lues, les commentaires coupés : la note le dit", async () => {
     const read = await extractOfficeText(
       xlsx([
@@ -774,7 +888,7 @@ describe("la coupe d'un classeur", () => {
     );
     if (!read.ok) throw new Error("refusé");
     expect(officeCutNote(read.value, { maxCharacters: 1_000 })).toBe(
-      "[Classeur coupé : limite de 1000 caractères atteinte. Toutes les valeurs ont été lues, mais la fin de leurs commentaires manque.]",
+      "[Classeur coupé : limite de 1000 caractères atteinte. Toutes les valeurs ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.]",
     );
   });
 });

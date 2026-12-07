@@ -238,6 +238,8 @@ function resumeTick(deps: {
 }) {
   return createApprovalResumeTick({
     recordDeadlineLine: async () => {},
+    // Escouade (#645) : personne n'est écartée ici.
+    ecart: async () => null,
     approvalQueue: queue,
     approvalOwner: `${prefix}-replica`,
     approvalService,

@@ -99,6 +99,8 @@ const passage = () =>
     actorFor: async (id) => ({ id, role: "user" }),
     sourceForCoordinationRun: async () => null,
     notify: async () => undefined,
+    // Escouade (#645) : personne n'est écartée dans cette mesure.
+    ecart: async () => null,
   });
 
 /** Une personne qui refuse une demande : sa reprise est due au rang donné, devant les autres. */

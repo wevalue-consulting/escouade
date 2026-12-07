@@ -1374,8 +1374,14 @@ export function createApp(
     }
 
     if (person.revoked !== revoked) {
+      /*
+       * Escouade (#645) : le retrait met en pause les tâches programmées de la personne, et la
+       * ligne du registre les nomme (`routinesPaused`, leurs identifiants). Rendre l'accès ne les
+       * remet pas en marche : la personne le fait elle-même.
+       */
+      let payload: Record<string, unknown> = {};
       if (revoked) {
-        await peopleStore.revoke(userId, context.var.actor.id);
+        payload = await peopleStore.revoke(userId, context.var.actor.id);
       } else {
         await peopleStore.restore(userId);
       }
@@ -1384,7 +1390,7 @@ export function createApp(
         context,
         revoked ? "person.access_revoked" : "person.access_restored",
         person,
-        {},
+        payload,
       );
     }
 
