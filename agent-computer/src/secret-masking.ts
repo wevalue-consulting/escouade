@@ -14,6 +14,10 @@
  *  - a field a secret was typed into is marked, and drawn with `-webkit-text-security: disc`, so the
  *    live screencast shows dots for it even when it is not a password field.
  *
+ * The private sign-in marks the username it types as well as the password (`sign-in.ts`): who a
+ * person is on a site is not the model's to read either. The mark is an attribute in the page, so it
+ * goes when the page reloads; a username the site writes into a fresh page is not marked.
+ *
  * WHAT A PERSON TYPED WHILE THEY HELD THE WHEEL is kept from the Bot the same way. A person takes over
  * a Bot's browser so they can do a step themselves, often because it is something the Bot must not be
  * told (a telephone number, an account number, an answer to a security question), and the Bot's next

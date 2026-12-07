@@ -34,7 +34,9 @@ import {
 } from "../src/passwords/routes";
 import {
   createSignInService,
+  scrub,
   signInToolResult,
+  type UsernameAwaitingCode,
 } from "../src/passwords/service";
 import { createMemoryPasswordStore } from "../src/passwords/store";
 import { originOf, type SignInRequestRecord } from "../src/passwords/types";
@@ -52,6 +54,8 @@ import { legacyEnvelope, legacyOpen } from "./support/enveloppe-v1";
 const PASSWORD = "Tr0ub4dor&3-never-show-me";
 const USERNAME = "alice.private@example.test";
 const CODE = "918273";
+/** The username as a site writes it into an address: `%40` for `@`. */
+const USERNAME_ENCODED = encodeURIComponent(USERNAME);
 const KEY = Buffer.alloc(32, 7).toString("base64");
 
 function fakeGateway(
@@ -112,12 +116,14 @@ function setup(
     manager?: boolean;
     fill?: Partial<SignInFillResult>;
     code?: Partial<SignInCodeResult>[];
+    ttlMs?: number;
   } = {},
 ) {
   const store = createMemoryPasswordStore();
   const computer = fakeGateway(options.fill, options.code);
   const trail = audit();
   const resolved: SignInRequestRecord[] = [];
+  const held = new Map<string, UsernameAwaitingCode>();
   const service = createSignInService({
     store,
     gateway: computer.gateway,
@@ -125,8 +131,10 @@ function setup(
     auditStore: trail.store,
     passwordManagerEnabled: async () => options.manager ?? true,
     onResolved: async (request) => void resolved.push(request),
+    usernamesAwaitingCode: held,
+    ...(options.ttlMs ? { ttlMs: options.ttlMs } : {}),
   });
-  return { store, computer, trail, service, resolved };
+  return { store, computer, trail, service, resolved, held };
 }
 
 const actor = {
@@ -250,6 +258,180 @@ describe("a sign-in request answered with a typed login", () => {
       .catch((error: Error) => error.message);
     expectNoCredential(
       everything(failure, trail.rows, [...store.requests.values()]),
+    );
+  });
+});
+
+describe("the username, a secret from the model as much as the password", () => {
+  function expectNoUsername(text: string) {
+    expect(text).not.toContain(USERNAME);
+    expect(text.toLowerCase()).not.toContain(USERNAME_ENCODED.toLowerCase());
+  }
+
+  test("is hidden as typed and as written into an address, in any case", () => {
+    const name = "Jean Dupont+test@example.test";
+    const out = scrub(
+      [
+        name,
+        encodeURIComponent(name),
+        encodeURIComponent(name).toLowerCase(),
+        new URLSearchParams({ u: name }).toString(),
+        name.toUpperCase(),
+      ].join(" | "),
+      [name],
+    );
+    expect(out).not.toContain("Dupont");
+    expect(out.toLowerCase()).not.toContain("dupont");
+    expect(out.match(/\[hidden\]/g)).toHaveLength(5);
+    // The longest first, whatever secret it comes from: a name that holds the code is hidden whole.
+    expect(
+      scrub("at /u/user918273@x.test", ["918273", "user918273@x.test"]),
+    ).toBe("at /u/[hidden]");
+    // And without the spaces a person typed around it, as a site may write it back.
+    expect(scrub("hello jean.d", ["  jean.d "])).toBe("hello [hidden]");
+    // A value too short to be told apart from ordinary words is left alone, as before.
+    expect(scrub("a-b", ["ab"])).toBe("a-b");
+  });
+
+  test("never reaches the Bot in the address of the page a login reached", async () => {
+    const { service, resolved, trail, store } = setup({
+      fill: {
+        url: `https://example.com/home?user=${USERNAME_ENCODED}&raw=${USERNAME}`,
+      },
+    });
+    const request = await service.request({
+      ownerUserId: "owner",
+      botId: "bot",
+      site: "example.com",
+      actor,
+    });
+    const view = await service.submit("owner", request.id, actor, {
+      username: USERNAME,
+      password: PASSWORD,
+    });
+    expect(view.status).toBe("signed_in");
+    const toolResult = signInToolResult(resolved[0] as SignInRequestRecord);
+    // The address is still there, minus the username.
+    expect(toolResult.result).toContain(
+      "https://example.com/home?user=[hidden]",
+    );
+    expectNoUsername(
+      everything(toolResult, view.outcome, trail.rows, [
+        ...store.requests.values(),
+      ]),
+    );
+  });
+
+  test("never reaches the Bot in an error the computer words", async () => {
+    const { service, store, trail } = setup({
+      fill: {
+        error: `no account for ${USERNAME} at /login?u=${USERNAME_ENCODED}`,
+      },
+    });
+    const request = await service.request({
+      ownerUserId: "owner",
+      botId: "bot",
+      site: "example.com",
+      actor,
+    });
+    const failure = await service
+      .submit("owner", request.id, actor, {
+        username: USERNAME,
+        password: PASSWORD,
+      })
+      .catch((error: Error) => error.message);
+    expect(failure).toContain("no account for [hidden]");
+    expectNoUsername(
+      everything(failure, trail.rows, [...store.requests.values()]),
+    );
+  });
+
+  test("is held in memory for the code step only, and forgotten however that step ends", async () => {
+    async function waitingOnCode(ttlMs?: number) {
+      const context = setup({
+        fill: { codeRequested: true, url: "https://example.com/mfa" },
+        ...(ttlMs ? { ttlMs } : {}),
+      });
+      const request = await context.service.request({
+        ownerUserId: "owner",
+        botId: "bot",
+        site: "example.com",
+        actor,
+      });
+      await context.service.submit("owner", request.id, actor, {
+        username: USERNAME,
+        password: PASSWORD,
+      });
+      expect([...context.held.values()].map((e) => e.username)).toEqual([
+        USERNAME,
+      ]);
+      return { ...context, id: request.id };
+    }
+
+    const signedIn = await waitingOnCode();
+    await signedIn.service.submitCode("owner", signedIn.id, actor, {
+      code: CODE,
+    });
+    expect(signedIn.held.size).toBe(0);
+
+    const cancelled = await waitingOnCode();
+    await cancelled.service.cancel("owner", cancelled.id, actor);
+    expect(cancelled.held.size).toBe(0);
+
+    const takenOver = await waitingOnCode();
+    await takenOver.service.takeOver("owner", takenOver.id, actor);
+    expect(takenOver.held.size).toBe(0);
+
+    // Found expired when read.
+    const expired = await waitingOnCode();
+    const row = expired.store.requests.get(expired.id);
+    if (!row) throw new Error("missing");
+    row.expiresAt = new Date(Date.now() - 1_000);
+    expect((await expired.service.get("owner", expired.id)).status).toBe(
+      "expired",
+    );
+    expect(expired.held.size).toBe(0);
+
+    // And past its expiry even when nobody reads the request or enters a code again.
+    const forgotten = await waitingOnCode(50);
+    await Bun.sleep(120);
+    expect(forgotten.held.size).toBe(0);
+  });
+
+  test("is still hidden at the code step, in its error and in the page it reaches", async () => {
+    const context = setup({
+      fill: { codeRequested: true, url: "https://example.com/mfa" },
+      code: [
+        { error: `code refused for ${USERNAME_ENCODED}` },
+        { url: `https://example.com/welcome/${USERNAME_ENCODED}` },
+      ],
+    });
+    const request = await context.service.request({
+      ownerUserId: "owner",
+      botId: "bot",
+      site: "example.com",
+      actor,
+    });
+    await context.service.submit("owner", request.id, actor, {
+      username: USERNAME,
+      password: PASSWORD,
+    });
+    const refused = await context.service
+      .submitCode("owner", request.id, actor, { code: CODE })
+      .catch((error: Error) => error.message);
+    expect(refused).toContain("code refused for [hidden]");
+    const done = await context.service.submitCode("owner", request.id, actor, {
+      code: CODE,
+    });
+    expect(done.status).toBe("signed_in");
+    expect(done.outcome).toContain("https://example.com/welcome/[hidden]");
+    const toolResult = signInToolResult(
+      context.resolved[0] as SignInRequestRecord,
+    );
+    expectNoUsername(
+      everything(refused, done, toolResult, context.trail.rows, [
+        ...context.store.requests.values(),
+      ]),
     );
   });
 });
