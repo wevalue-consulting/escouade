@@ -252,6 +252,35 @@ describe("screenPickedFiles et les documents Word ou OpenDocument", () => {
     expect(result.rejected).toEqual([]);
   });
 
+  test("accepte un document que le poste n'a pas typé : aucun type, octet-stream ou archive ZIP", () => {
+    // Revue de la PR 595 : le serveur exige la signature ZIP, puis lit le document.
+    const untyped = [
+      file("note.docx", ""),
+      file("note.docx", "application/octet-stream"),
+      file("note.docx", "application/zip"),
+      file("compte-rendu.odt", "application/x-zip-compressed"),
+    ];
+    const result = screenPickedFiles(untyped, { alreadyStaged: 0 });
+    expect(result.accepted).toEqual(untyped);
+    expect(result.rejected).toEqual([]);
+    // Il garde la limite d'un document.
+    const big = screenPickedFiles(
+      [file("rapport.docx", "application/zip", MAX_OFFICE_BYTES + 1)],
+      { alreadyStaged: 0 },
+    );
+    expect(big.rejected[0]?.reason).toMatch(/document/);
+    // Une archive qui s'appelle .zip, ou un type qui nomme un autre format, reste refusée.
+    const others = screenPickedFiles(
+      [
+        file("archive.zip", "application/zip"),
+        file("note.docx", "application/x-msdownload"),
+      ],
+      { alreadyStaged: 0 },
+    );
+    expect(others.accepted).toEqual([]);
+    expect(others.rejected).toHaveLength(2);
+  });
+
   test("refuse un document trop gros, en nommant le document et la limite", () => {
     const big = file("rapport.docx", DOCX, MAX_OFFICE_BYTES + 1);
     const result = screenPickedFiles([big], { alreadyStaged: 0 });

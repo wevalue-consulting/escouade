@@ -1446,10 +1446,10 @@ fichier de Fichiers, `read_file_content` de Google Drive), est lu par un seul ch
   ce processus n'est pas isolé par le noyau.
 - **Des limites tenues par le serveur** : 8 Mo par fichier (vérifié avant de lancer le processus),
   20 secondes, 512 Mo de mémoire résidente (relevée toutes les 50 ms ; au-delà, le processus est tué),
-  une sortie bornée (au-delà, tué aussitôt), 120 000 caractères, et la même file que le PDF : deux
-  lectures à la fois, seize en attente, une voie par personne (huit lectures au plus), 32 derrière
-  les têtes de voie. Cette file est distincte de celle du PDF : au pire, deux PDF et deux documents
-  sont lus en même temps. Le serveur vérifie la réponse du processus contre ces limites avant de
+  une sortie bornée (au-delà, tué aussitôt), 120 000 caractères, et une file distincte de celle du
+  PDF, avec les mêmes réglages : deux lectures à la fois, seize en attente, une voie par personne
+  (huit lectures au plus), 32 derrière les têtes de voie. Au pire, deux PDF et deux documents sont
+  lus en même temps. Le serveur vérifie la réponse du processus contre ces limites avant de
   s'en servir.
 - **L'archive est lue sans bibliothèque ZIP.** Son répertoire est lu par `zip-archive.ts`, et chaque
   entrée décompressée par `node:zlib` avec `maxOutputLength` : zlib s'arrête lui-même à la borne,
@@ -1472,11 +1472,25 @@ fichier de Fichiers, `read_file_content` de Google Drive), est lu par un seul ch
   n'est jamais suivie, même vers une entrée de l'archive. Aucune adresse n'est demandée.
 - **Ce qui est lu, et comment.** Les titres, paragraphes, listes et tableaux, en Markdown ; les
   commentaires, les modifications suivies et les notes, marqués dans le texte et listés après lui,
-  jamais mêlés au texte ; le texte d'une zone de texte. Le texte masqué (`w:vanish`,
-  `text:hidden-text`) n'est pas lu, et le modèle est prévenu qu'il y en a : un passage masqué est
-  une façon d'écrire au modèle ce que la personne ne voit pas.
+  jamais mêlés au texte ; le texte d'une zone de texte.
+- **Le texte masqué n'est pas lu**, et le modèle est prévenu qu'il y en a : un passage masqué est une
+  façon d'écrire au modèle ce que la personne ne voit pas. Masqué sur le passage lui-même
+  (`w:vanish`, `text:hidden-text`, `text:hidden-paragraph`, `text:is-hidden`), ou par un style. Côté
+  Word : le style de caractère du passage, le style de son paragraphe, celui d'un tableau qui le
+  contient, leurs styles de base (`w:basedOn`), le style par défaut de chaque sorte, et
+  `w:docDefaults`. `w:vanish` est une propriété à bascule, que Word combine d'un style à l'autre :
+  ici, un passage est masqué dès que l'un de ses styles le masque, et seul `w:vanish w:val="0"` posé
+  sur le passage le démasque. On masque donc parfois plus que Word (deux styles masqués qui
+  s'annulent), jamais moins. Côté OpenDocument : `text:display="none"` (ou `condition`, jamais
+  évaluée) dans le style d'un passage, d'un lien ou d'un paragraphe, de leurs parents ou du style par
+  défaut, dans `styles.xml` comme dans `content.xml`, et une section masquée. Une condition de champ
+  n'est jamais évaluée : le passage est tenu pour masqué. Limite : un texte écrit en blanc, en très
+  petit ou hors de la page n'est pas masqué au sens du format, et il est lu. Un test par forme, et un
+  mutant par règle dans le banc `mutants-lecture-bureautique.ts`.
 - **Le type se lit dans le contenu.** Un fichier annoncé Word ou OpenDocument sans la signature d'une
-  archive ZIP est refusé. Le type rangé en base est celui que la lecture a trouvé dans l'archive
+  archive ZIP est refusé. Un `.docx` ou un `.odt` que le poste n'a pas typé (sans type,
+  `application/octet-stream`, `application/zip`) est envoyé à la lecture s'il a cette signature : son
+  nom le fait lire, jamais accepter. Le type rangé en base est celui que la lecture a trouvé dans l'archive
   (`[Content_Types].xml`, `mimetype`), pas celui du nom. L'ancien format binaire (`.doc`, `.xls`), et
   l'enveloppe d'un document Office chiffré, qui a la même signature, sont refusés sans lancer de
   processus, avec une phrase qui le dit.

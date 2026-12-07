@@ -170,6 +170,42 @@ describe("joindre un document Word ou OpenDocument", () => {
     ]);
   });
 
+  test("un document que le poste n'a pas typé (aucun type, octet-stream, archive ZIP) est lu d'après son contenu", async () => {
+    // Revue de la PR 595 : un poste sans association pour `.docx` (Windows sans Office) l'envoie ainsi.
+    for (const [name, bytes, stored] of [
+      ["note.docx", docx(wp("Sans type.")), DOCX_MIME],
+      ["note.odt", odt("<text:p>Sans type.</text:p>"), ODT_MIME],
+    ] as const) {
+      for (const type of [
+        "",
+        "application/octet-stream",
+        "application/zip",
+        "application/x-zip-compressed",
+      ]) {
+        const { userId, channelId } = await memberChannel();
+        const response = await upload(userId, channelId, bytes, name, type);
+        expect(response.status).toBe(201);
+        expect(((await response.json()) as { mimeType: string }).mimeType).toBe(
+          stored,
+        );
+      }
+    }
+    // Une archive ZIP qui s'appelle .zip reste une archive : refusée, sans lecture.
+    const { userId, channelId } = await memberChannel();
+    const archive = await upload(
+      userId,
+      channelId,
+      docx(wp("x")),
+      "archive.zip",
+      "application/zip",
+    );
+    expect(archive.status).toBe(415);
+    expect(((await archive.json()) as { code: string }).code).toBe(
+      "attachment.type_refused",
+    );
+    expect(await rowsIn(channelId)).toEqual([]);
+  });
+
   test("le cache chaud ne dispense pas du contrôle d'accès : un non-membre n'a pas le texte", async () => {
     const { userId, channelId } = await memberChannel();
     const response = await upload(
@@ -255,6 +291,24 @@ describe("les documents refusés à l'envoi, chacun avec sa phrase, et rien d'é
     {
       name: "archive.docx",
       bytes: () => zip([{ name: "a.txt", data: "b" }]),
+      status: 415,
+      code: "attachment.office_not_office",
+      says: "n'est pas un document Word (.docx)",
+    },
+    {
+      // Envoyée comme archive ZIP sous un nom de document : lue, et refusée par la lecture.
+      name: "archive-zip.docx",
+      bytes: () => zip([{ name: "a.txt", data: "b" }]),
+      type: "application/zip",
+      status: 415,
+      code: "attachment.office_not_office",
+      says: "n'est pas un document Word (.docx)",
+    },
+    {
+      // Sans type ni signature ZIP : refusée sans lecture, avec la même phrase, qui est juste.
+      name: "texte.odt",
+      bytes: () => new TextEncoder().encode("Je ne suis pas un document."),
+      type: "",
       status: 415,
       code: "attachment.office_not_office",
       says: "n'est pas un document Word (.docx)",

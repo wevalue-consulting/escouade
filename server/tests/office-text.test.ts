@@ -257,6 +257,159 @@ describe("un document OpenDocument texte", () => {
 });
 
 /*
+ * Revue de la PR 595 : le masquage qui vient d'un style. Un passage masqué par un style est aussi
+ * invisible à l'écran qu'un passage masqué directement, et c'est la forme que prend le plus souvent
+ * le texte masqué d'un vrai document. Une phrase écrite pour le modèle s'y cache aussi bien.
+ */
+describe("le texte masqué par un style n'est pas lu non plus", () => {
+  const HIDDEN_NOTE = (count: number) =>
+    count === 1
+      ? "[Ce document contient 1 passage en texte masqué, qui n'a pas été lu.]"
+      : `[Ce document contient ${count} passages en texte masqué, qui n'ont pas été lus.]`;
+  const run = (text: string, properties = "") =>
+    `<w:r>${properties ? `<w:rPr>${properties}</w:rPr>` : ""}<w:t xml:space="preserve">${text}</w:t></w:r>`;
+
+  test("Word, un style de caractère masqué, appliqué au passage", async () => {
+    const text = await textOf(
+      docx(
+        `<w:p>${run("Visible")}${run("SECRET-A", '<w:rStyle w:val="Cache"/>')}</w:p>`,
+        {
+          styles:
+            '<w:style w:type="character" w:styleId="Cache"><w:name w:val="Cache"/><w:rPr><w:vanish/></w:rPr></w:style>',
+        },
+      ),
+    );
+    expect(text).toBe(`Visible\n\n${HIDDEN_NOTE(1)}`);
+  });
+
+  test("Word, un style de paragraphe masqué, directement ou par son style de base", async () => {
+    const styles = [
+      '<w:style w:type="paragraph" w:styleId="Base"><w:name w:val="Base"/><w:rPr><w:vanish/></w:rPr></w:style>',
+      '<w:style w:type="paragraph" w:styleId="Derive"><w:name w:val="Derive"/><w:basedOn w:val="Base"/></w:style>',
+    ].join("");
+    const text = await textOf(
+      docx(
+        [
+          wp("Visible"),
+          wp("SECRET-B", '<w:pStyle w:val="Base"/>'),
+          wp("SECRET-C", '<w:pStyle w:val="Derive"/>'),
+        ].join(""),
+        { styles },
+      ),
+    );
+    expect(text).toBe(`Visible\n\n${HIDDEN_NOTE(2)}`);
+  });
+
+  test("Word, w:docDefaults masqué : tout le document l'est, sauf le passage démasqué lui-même", async () => {
+    const text = await textOf(
+      docx(
+        `${wp("SECRET-D")}<w:p>${run("Démasqué", '<w:vanish w:val="0"/>')}</w:p>`,
+        {
+          styles:
+            "<w:docDefaults><w:rPrDefault><w:rPr><w:vanish/></w:rPr></w:rPrDefault></w:docDefaults>",
+        },
+      ),
+    );
+    expect(text).toBe(`Démasqué\n\n${HIDDEN_NOTE(1)}`);
+  });
+
+  test("Word, le style de paragraphe par défaut et le style d'un tableau masqués", async () => {
+    const byDefault = await textOf(
+      docx(wp("SECRET-E"), {
+        styles:
+          '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:vanish/></w:rPr></w:style>',
+      }),
+    );
+    expect(byDefault).toBe(HIDDEN_NOTE(1));
+    const table = await textOf(
+      docx(
+        `${wp("Avant")}<w:tbl><w:tblPr><w:tblStyle w:val="TableCache"/></w:tblPr><w:tblGrid/><w:tr><w:tc>${wp("SECRET-F")}</w:tc></w:tr></w:tbl>`,
+        {
+          styles:
+            '<w:style w:type="table" w:styleId="TableCache"><w:name w:val="TableCache"/><w:rPr><w:vanish/></w:rPr></w:style>',
+        },
+      ),
+    );
+    expect(table).not.toContain("SECRET-F");
+    expect(table).toContain(HIDDEN_NOTE(1));
+  });
+
+  test("Word, ce qui lève le masquage et ce qui ne le lève pas", async () => {
+    const styles = [
+      '<w:style w:type="character" w:styleId="Cache"><w:name w:val="Cache"/><w:rPr><w:vanish/></w:rPr></w:style>',
+      // Un style dérivé qui dit « non masqué » ne démasque pas : Word combine le masquage des styles
+      // au lieu de prendre le plus proche (propriété à bascule). On masque plus, jamais moins.
+      '<w:style w:type="character" w:styleId="Derive"><w:name w:val="Derive"/><w:basedOn w:val="Cache"/><w:rPr><w:vanish w:val="0"/></w:rPr></w:style>',
+      // L'ancienne mise en forme d'une modification suivie n'est pas celle du style.
+      '<w:style w:type="character" w:styleId="Ancien"><w:name w:val="Ancien"/><w:rPr><w:b/><w:rPrChange w:id="1" w:author="A"><w:rPr><w:vanish/></w:rPr></w:rPrChange></w:rPr></w:style>',
+    ].join("");
+    const text = await textOf(
+      docx(
+        [
+          `<w:p>${run("Démasqué", '<w:rStyle w:val="Cache"/><w:vanish w:val="0"/>')}</w:p>`,
+          `<w:p>${run("SECRET-G", '<w:rStyle w:val="Derive"/>')}</w:p>`,
+          `<w:p>${run("Ancien", '<w:rStyle w:val="Ancien"/>')}</w:p>`,
+          // La marque de paragraphe masquée ne masque pas le texte du paragraphe, ni ce qui le suit.
+          "<w:p><w:pPr><w:rPr><w:vanish/></w:rPr></w:pPr><w:r><w:t>Marque</w:t></w:r></w:p>",
+          wp("Suite", '<w:pStyle w:val="Normal"/><w:rPr><w:b/></w:rPr>'),
+        ].join(""),
+        { styles },
+      ),
+    );
+    expect(text).toBe(
+      `Démasqué\n\nAncien\n\nMarque\n\nSuite\n\n${HIDDEN_NOTE(1)}`,
+    );
+  });
+
+  test('OpenDocument, text:display="none" dans le style d\'un passage, ou dans son style parent', async () => {
+    const text = await textOf(
+      odt(
+        '<text:p>Visible<text:span text:style-name="T1">SECRET-H</text:span><text:span text:style-name="T2">SECRET-I</text:span><text:span text:style-name="T3">, lisible</text:span></text:p>',
+        {
+          automaticStyles: [
+            '<style:style style:name="T1" style:family="text"><style:text-properties text:display="none"/></style:style>',
+            '<style:style style:name="T2" style:family="text" style:parent-style-name="Cache"/>',
+            '<style:style style:name="T3" style:family="text"><style:text-properties style:text-underline-style="solid"/></style:style>',
+          ].join(""),
+          styles:
+            '<style:style style:name="Cache" style:family="text"><style:text-properties text:display="condition" text:condition="none"/></style:style>',
+        },
+      ),
+    );
+    expect(text).toBe(`Visible, lisible\n\n${HIDDEN_NOTE(2)}`);
+  });
+
+  test("OpenDocument, un paragraphe masqué par son style, et le style de paragraphe par défaut", async () => {
+    const text = await textOf(
+      odt(
+        '<text:p>Visible</text:p><text:p text:style-name="P1">SECRET-J</text:p><text:h text:outline-level="1" text:style-name="P1">SECRET-K</text:h>',
+        {
+          automaticStyles:
+            '<style:style style:name="P1" style:family="paragraph"><style:text-properties text:display="none"/></style:style>',
+        },
+      ),
+    );
+    expect(text).toBe(`Visible\n\n${HIDDEN_NOTE(2)}`);
+    const byDefault = await textOf(
+      odt("<text:p>SECRET-L</text:p>", {
+        styles:
+          '<style:default-style style:family="paragraph"><style:text-properties text:display="none"/></style:default-style>',
+      }),
+    );
+    expect(byDefault).toBe(HIDDEN_NOTE(1));
+  });
+
+  test("OpenDocument, une section masquée, sans ou sous condition ; une section visible se lit", async () => {
+    const text = await textOf(
+      odt(
+        '<text:section text:name="S1" text:display="none"><text:p>SECRET-M</text:p></text:section><text:section text:name="S2" text:display="condition" text:condition="ooow:1"><text:p>SECRET-N</text:p></text:section><text:section text:name="S3"><text:p>Lisible</text:p></text:section>',
+      ),
+    );
+    expect(text).toBe(`Lisible\n\n${HIDDEN_NOTE(2)}`);
+  });
+});
+
+/*
  * Des fichiers écrits par un autre logiciel que nos fixtures : `textutil` de macOS (le moteur de
  * texte Cocoa), qui écrit du `.docx` et de l'`.odt`. Ils viennent d'une page HTML inventée (un titre,
  * un sous-titre, un paragraphe, deux listes, un tableau de deux colonnes), convertie par

@@ -5,6 +5,7 @@ import {
   MAX_IMAGE_BYTES,
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
+  mayBeUntypedOffice,
   mediaTypeOf,
   namesNoFormat,
 } from "@/lib/channels/attachments";
@@ -54,7 +55,11 @@ export function screenPickedFiles(
      * server gives the specific reason for the same file, so the two refusals disagreed.
      */
     const mediaType = mediaTypeOf(file.type);
-    const kind = classifyAttachment(file.type);
+    // Escouade (#571) : un `.docx` ou un `.odt` que le poste n'a pas typé part au serveur comme un
+    // document, avec sa limite de taille ; le serveur exige sa signature ZIP, puis le lit.
+    const kind = mayBeUntypedOffice(file.type, file.name)
+      ? "office"
+      : classifyAttachment(file.type);
 
     if (kind === "unsupported-image") {
       rejected.push(

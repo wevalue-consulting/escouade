@@ -19,8 +19,13 @@
  * (`vbaProject.bin`, `Basic/`), les modèles, les en-têtes et pieds de page, les tables des matières
  * et index (qui répètent le texte), et toute relation vers l'extérieur (`TargetMode="External"`,
  * `xlink:href`) : seules les parties nommées ici sont décompressées, et aucune adresse n'est suivie.
- * Le texte masqué (`w:vanish`, `text:hidden-text`) n'est pas lu, et la fin du texte dit combien de
- * passages l'étaient : ce qu'une personne ne voit pas à l'écran n'arrive pas au modèle.
+ * Le texte masqué n'est pas lu, et la fin du texte dit combien de passages l'étaient : ce qu'une
+ * personne ne voit pas à l'écran n'arrive pas au modèle. Masqué sur le passage lui-même
+ * (`w:vanish`, `text:hidden-text`, `text:hidden-paragraph`, `text:is-hidden`), ou par un style :
+ * côté Word, le style de caractère, de paragraphe ou de tableau, leurs styles de base, les styles
+ * par défaut et `w:docDefaults` ; côté OpenDocument, `text:display="none"` dans le style d'un
+ * paragraphe ou d'un passage, leurs parents et les styles par défaut, et une section masquée. Un
+ * texte écrit en blanc ou en très petit n'est pas masqué au sens du format : il est lu.
  */
 
 import { type Attributes, parseXml, type XmlHandler } from "./office-xml";
@@ -406,7 +411,7 @@ const WORD_SKIPPED: ReadonlySet<string> = new Set([
   "w:instrText",
   "w:delInstrText",
   "w:sectPr",
-  "w:tblPr",
+  "w:tblPrChange",
   "w:tblGrid",
   "w:trPr",
   "w:tblPrEx",
@@ -425,24 +430,119 @@ type WordStyle = {
   outline?: number;
   numId?: string;
   ilvl?: number;
+  /** Le style masque son texte : `w:vanish` dans ses propriétés de caractère. */
+  hidden: boolean;
+  /** Ses styles de base, ceux de ses homonymes compris (un identifiant écrit deux fois). */
+  bases: string[];
 };
 
-/** Les styles de paragraphe : de quoi reconnaître un titre et une liste. */
-function readWordStyles(bytes: Uint8Array | null): Map<string, WordStyle> {
-  const styles = new Map<string, WordStyle>();
+/** Un style masqué, et ses styles de base : de quoi savoir si un passage est masqué. */
+type HiddenStyle = { hidden: boolean; bases: readonly string[] };
+
+/**
+ * Les styles d'un document Word, par sorte : de quoi reconnaître un titre et une liste, et savoir
+ * quel texte un style masque. `defaults` : le style que prend un paragraphe, un passage ou un
+ * tableau qui n'en nomme aucun. `hiddenByDefault` : `w:docDefaults` masque tout le document.
+ */
+type WordStyles = {
+  paragraph: Map<string, WordStyle>;
+  character: Map<string, WordStyle>;
+  table: Map<string, WordStyle>;
+  defaults: { paragraph?: string; character?: string; table?: string };
+  hiddenByDefault: boolean;
+};
+
+/** Un style ou ses styles de base masquent-ils leur texte ? Chaîne bornée, boucles comprises. */
+function styleHides(
+  styles: ReadonlyMap<string, HiddenStyle>,
+  id: string | undefined,
+): boolean {
+  if (id === undefined) return false;
+  const seen = new Set<string>();
+  const queue = [id];
+  while (queue.length > 0 && seen.size < 64) {
+    const at = queue.pop() ?? "";
+    if (seen.has(at)) continue;
+    seen.add(at);
+    const style = styles.get(at);
+    if (!style) continue;
+    if (style.hidden) return true;
+    for (const base of style.bases) queue.push(base);
+  }
+  return false;
+}
+
+/**
+ * Les styles : de quoi reconnaître un titre et une liste, et le masquage qu'ils portent.
+ *
+ * LE MASQUAGE D'UN STYLE NE SE LÈVE PAS DANS UN AUTRE STYLE. `w:vanish` est une propriété à bascule
+ * (ECMA-376, 17.7.3) : Word la combine d'un niveau de style à l'autre au lieu de prendre la plus
+ * proche. Ici, un passage est masqué dès que l'un de ses styles le masque, à quelque niveau que ce
+ * soit ; seul `w:vanish w:val="0"` posé sur le passage lui-même le démasque. On peut ainsi masquer
+ * un peu plus que Word (deux styles masqués qui s'annulent), jamais moins.
+ */
+function readWordStyles(bytes: Uint8Array | null): WordStyles {
+  const styles: WordStyles = {
+    paragraph: new Map(),
+    character: new Map(),
+    table: new Map(),
+    defaults: {},
+    hiddenByDefault: false,
+  };
   if (!bytes) return styles;
   let current: WordStyle | null = null;
+  // Où l'on est : `w:vanish` ne compte que dans un `w:rPr` (pas celui de la marque de paragraphe,
+  // dans `w:pPr`), et jamais dans `w:rPrChange`, qui garde l'ancienne mise en forme d'une
+  // modification suivie. Des compteurs, pas un chemin : ils ne se perdent pas dans un XML profond.
+  const open = { rPr: 0, pPr: 0, change: 0, defaults: 0, rPrDefault: 0 };
+  const counted = new Map<string, keyof typeof open>([
+    ["w:rPr", "rPr"],
+    ["w:pPr", "pPr"],
+    ["w:rPrChange", "change"],
+    ["w:docDefaults", "defaults"],
+    ["w:rPrDefault", "rPrDefault"],
+  ]);
   parseXml(bytes, {
     open(name, attributes) {
+      const counter = counted.get(name);
+      if (counter) open[counter]++;
       if (name === "w:style") {
         const id = attributes["w:styleId"];
-        current = attributes["w:type"] === "paragraph" && id ? {} : null;
-        if (current && id) styles.set(id, current);
+        const type = attributes["w:type"] ?? "paragraph";
+        const map =
+          type === "paragraph"
+            ? styles.paragraph
+            : type === "character"
+              ? styles.character
+              : type === "table"
+                ? styles.table
+                : null;
+        current = null;
+        if (!map || !id) return;
+        const existing = map.get(id);
+        current = existing ?? { hidden: false, bases: [] };
+        if (!existing) map.set(id, current);
+        const isDefault = attributes["w:default"];
+        if (isDefault === "1" || isDefault === "true" || isDefault === "on")
+          styles.defaults[type as keyof WordStyles["defaults"]] ??= id;
+        return;
+      }
+      if (name === "w:vanish") {
+        const value = attributes["w:val"];
+        const on = value !== "0" && value !== "false" && value !== "off";
+        if (!on || open.rPr === 0 || open.pPr > 0 || open.change > 0) return;
+        if (current) current.hidden = true;
+        else if (open.defaults > 0 && open.rPrDefault > 0)
+          styles.hiddenByDefault = true;
         return;
       }
       if (!current) return;
-      if (name === "w:basedOn") current.basedOn = attributes["w:val"];
-      else if (name === "w:name") current.name = attributes["w:val"];
+      if (name === "w:basedOn") {
+        const base = attributes["w:val"];
+        current.basedOn ??= base;
+        if (base !== undefined && current.bases.length < 8)
+          current.bases.push(base);
+      } else if (name === "w:name") current.name = attributes["w:val"];
       else if (name === "w:outlineLvl")
         current.outline = intAttribute(attributes["w:val"]);
       else if (name === "w:numId") current.numId = attributes["w:val"];
@@ -450,6 +550,8 @@ function readWordStyles(bytes: Uint8Array | null): Map<string, WordStyle> {
         current.ilvl = intAttribute(attributes["w:val"]);
     },
     close(name) {
+      const counter = counted.get(name);
+      if (counter && open[counter] > 0) open[counter]--;
       if (name === "w:style") current = null;
     },
     text() {},
@@ -564,7 +666,19 @@ class WordReader implements XmlHandler {
   private inPPr = 0;
   private inRPr = 0;
   private inTcPr = 0;
-  private run: { hidden: boolean; counted: boolean } | null = null;
+  private inTblPr = 0;
+  /**
+   * Le passage en cours : son masquage direct (`w:vanish` sur lui, dans un sens ou dans l'autre), son
+   * style de caractère, et s'il est masqué, décidé à son premier texte (ses propriétés le précèdent).
+   */
+  private run: {
+    direct?: boolean;
+    style?: string;
+    hidden?: boolean;
+    counted: boolean;
+  } | null = null;
+  /** Le style de chaque tableau ouvert, du plus extérieur au plus intérieur. */
+  private readonly tableStyles: (string | undefined)[] = [];
   private inText = false;
   /** Les marques nées hors d'un paragraphe (un commentaire ouvert entre deux), pour le suivant. */
   private pending = "";
@@ -576,7 +690,7 @@ class WordReader implements XmlHandler {
 
   constructor(
     top: Sink,
-    private readonly styles: Map<string, WordStyle>,
+    private readonly styles: WordStyles,
     private readonly ordered: (numId: string, level: number) => boolean,
     private readonly annexes: Annexes,
     private readonly room: () => number,
@@ -610,7 +724,32 @@ class WordReader implements XmlHandler {
   }
 
   private inRunText(): boolean {
-    return this.run !== null && !this.run.hidden;
+    return this.run !== null && !this.runHidden();
+  }
+
+  /**
+   * Le passage en cours est-il masqué ? Par lui-même d'abord : `w:vanish` posé sur lui décide, dans
+   * un sens comme dans l'autre. Sinon, dès qu'un style le masque (voir {@link readWordStyles}) :
+   * son style de caractère, celui de son paragraphe, celui d'un tableau qui le contient, chacun avec
+   * ses styles de base ou le style par défaut de sa sorte, et `w:docDefaults`.
+   */
+  private runHidden(): boolean {
+    const run = this.run;
+    if (!run) return false;
+    if (run.hidden !== undefined) return run.hidden;
+    const { styles } = this;
+    run.hidden =
+      run.direct ??
+      (styles.hiddenByDefault ||
+        styleHides(styles.character, run.style ?? styles.defaults.character) ||
+        styleHides(
+          styles.paragraph,
+          this.paragraphs.at(-1)?.style ?? styles.defaults.paragraph,
+        ) ||
+        this.tableStyles.some((style) =>
+          styleHides(styles.table, style ?? styles.defaults.table),
+        ));
+    return run.hidden;
   }
 
   open(name: string, attributes: Attributes): void {
@@ -623,13 +762,18 @@ class WordReader implements XmlHandler {
       return;
     }
     if (this.inPPr > 0) {
+      // Les propriétés de la marque de paragraphe (`w:rPr`, avec ses `w:ins` et `w:del`, qui ne portent
+      // pas de texte) sont sautées en entier. Sautées AVANT de compter : `skip` rend lui-même leur
+      // fermeture, et les compter aussi laissait `inPPr` ouvert, ce qui perdait le paragraphe.
+      if (name === "w:rPr") {
+        this.skip = 1;
+        return;
+      }
       this.inPPr++;
       const paragraph = this.paragraphs.at(-1);
-      // Dans les propriétés du paragraphe : son style, sa liste, son niveau de plan. Rien d'autre,
-      // et surtout pas `w:ins` ou `w:del` de la marque de paragraphe, qui ne portent pas de texte.
+      // Dans les propriétés du paragraphe : son style, sa liste, son niveau de plan. Rien d'autre.
       if (!paragraph) return;
-      if (name === "w:rPr") this.skip = 1;
-      else if (name === "w:pStyle") paragraph.style = attributes["w:val"];
+      if (name === "w:pStyle") paragraph.style = attributes["w:val"];
       else if (name === "w:numId") paragraph.numId = attributes["w:val"];
       else if (name === "w:ilvl")
         paragraph.ilvl = intAttribute(attributes["w:val"]);
@@ -641,7 +785,8 @@ class WordReader implements XmlHandler {
       this.inRPr++;
       const value = attributes["w:val"];
       const off = value === "0" || value === "false" || value === "off";
-      if (name === "w:vanish" && this.run && !off) this.run.hidden = true;
+      if (name === "w:vanish" && this.run) this.run.direct = !off;
+      else if (name === "w:rStyle" && this.run) this.run.style = value;
       return;
     }
     if (this.inTcPr > 0) {
@@ -655,6 +800,12 @@ class WordReader implements XmlHandler {
         );
       else if (name === "w:vMerge")
         cell.continued = (attributes["w:val"] ?? "continue") === "continue";
+      return;
+    }
+    if (this.inTblPr > 0) {
+      this.inTblPr++;
+      if (name === "w:tblStyle" && this.tableStyles.length > 0)
+        this.tableStyles[this.tableStyles.length - 1] = attributes["w:val"];
       return;
     }
     switch (name) {
@@ -698,7 +849,7 @@ class WordReader implements XmlHandler {
         this.inPPr = 1;
         return;
       case "w:r":
-        this.run = { hidden: false, counted: false };
+        this.run = { counted: false };
         return;
       case "w:rPr":
         if (this.run) this.inRPr = 1;
@@ -760,6 +911,11 @@ class WordReader implements XmlHandler {
         return;
       case "w:tbl":
         this.tables.push(new Table(this.room));
+        this.tableStyles.push(undefined);
+        return;
+      case "w:tblPr":
+        if (this.tableStyles.length > 0) this.inTblPr = 1;
+        else this.skip = 1;
         return;
       case "w:tr": {
         const table = this.tables.at(-1);
@@ -782,7 +938,7 @@ class WordReader implements XmlHandler {
 
   text(text: string): void {
     if (this.skip > 0 || !this.inText || !this.run) return;
-    if (this.run.hidden) {
+    if (this.runHidden()) {
       if (!this.run.counted && text.trim() !== "") {
         this.run.counted = true;
         this.annexes.hidden++;
@@ -807,6 +963,10 @@ class WordReader implements XmlHandler {
     }
     if (this.inTcPr > 0) {
       this.inTcPr--;
+      return;
+    }
+    if (this.inTblPr > 0) {
+      this.inTblPr--;
       return;
     }
     switch (name) {
@@ -857,6 +1017,7 @@ class WordReader implements XmlHandler {
         return;
       case "w:tbl": {
         const table = this.tables.pop();
+        this.tableStyles.pop();
         if (!table) return;
         const text = table.render(this.cells.length > 0);
         if (text !== "") this.sink.add({ text, list: false });
@@ -873,9 +1034,9 @@ class WordReader implements XmlHandler {
     paragraph.heading =
       outline !== undefined && outline >= 0 && outline < 9
         ? Math.min(outline + 1, 6)
-        : styleHeading(this.styles, paragraph.style);
+        : styleHeading(this.styles.paragraph, paragraph.style);
     if (paragraph.heading > 0) return;
-    const fromStyle = styleNumbering(this.styles, paragraph.style);
+    const fromStyle = styleNumbering(this.styles.paragraph, paragraph.style);
     const numId = paragraph.numId ?? fromStyle.numId;
     if (numId === undefined || numId === "0") return;
     const raw = paragraph.ilvl ?? fromStyle.ilvl ?? 0;
@@ -1077,26 +1238,88 @@ const ODT_SKIPPED: ReadonlySet<string> = new Set([
 /** Les styles de liste : pour chaque style et chaque niveau (à partir de 1), numérotée ou non. */
 type ListStyles = Map<string, Map<number, boolean>>;
 
-function listStylesHandler(styles: ListStyles): XmlHandler {
-  let current: Map<number, boolean> | null = null;
+/**
+ * Les styles d'un document OpenDocument dont la lecture a besoin : les styles de liste, et le
+ * masquage que portent les styles de paragraphe et de texte (`text:display` autre que `true` dans
+ * `style:text-properties`), avec leur style parent. `hiddenDefaults` : les sortes dont le style par
+ * défaut masque son texte. Un nom écrit deux fois (dans `styles.xml` puis dans `content.xml`)
+ * garde le masquage et les parents des deux : on masque plus, jamais moins.
+ */
+type OdtStyles = {
+  list: ListStyles;
+  paragraph: Map<string, HiddenStyle & { bases: string[] }>;
+  text: Map<string, HiddenStyle & { bases: string[] }>;
+  hiddenDefaults: Set<string>;
+};
+
+function newOdtStyles(): OdtStyles {
+  return {
+    list: new Map(),
+    paragraph: new Map(),
+    text: new Map(),
+    hiddenDefaults: new Set(),
+  };
+}
+
+/** `text:display` masque le texte : `none`, ou `condition` (la condition n'est jamais évaluée). */
+function odfDisplayHides(value: string | undefined): boolean {
+  return value === "none" || value === "condition";
+}
+
+function odtStylesHandler(styles: OdtStyles): XmlHandler {
+  let list: Map<number, boolean> | null = null;
+  let style: (HiddenStyle & { hidden: boolean; bases: string[] }) | null = null;
+  let defaultFamily: string | null = null;
   return {
     open(name, attributes) {
       if (name === "text:list-style") {
-        current = new Map();
-        styles.set(attributes["style:name"] ?? "", current);
+        list = new Map();
+        styles.list.set(attributes["style:name"] ?? "", list);
         return;
       }
-      if (!current) return;
+      if (name === "style:style") {
+        const family = attributes["style:family"];
+        const map =
+          family === "paragraph"
+            ? styles.paragraph
+            : family === "text"
+              ? styles.text
+              : null;
+        const id = attributes["style:name"];
+        style = null;
+        if (!map || id === undefined) return;
+        const existing = map.get(id);
+        style = existing ?? { hidden: false, bases: [] };
+        if (!existing) map.set(id, style);
+        const parent = attributes["style:parent-style-name"];
+        if (parent !== undefined && style.bases.length < 8)
+          style.bases.push(parent);
+        return;
+      }
+      if (name === "style:default-style") {
+        defaultFamily = attributes["style:family"] ?? null;
+        return;
+      }
+      if (name === "style:text-properties" && list === null) {
+        if (!odfDisplayHides(attributes["text:display"])) return;
+        if (style) style.hidden = true;
+        else if (defaultFamily !== null)
+          styles.hiddenDefaults.add(defaultFamily);
+        return;
+      }
+      if (!list) return;
       const level = intAttribute(attributes["text:level"]) ?? 1;
-      if (name === "text:list-level-style-number") current.set(level, true);
+      if (name === "text:list-level-style-number") list.set(level, true);
       else if (
         name === "text:list-level-style-bullet" ||
         name === "text:list-level-style-image"
       )
-        current.set(level, false);
+        list.set(level, false);
     },
     close(name) {
-      if (name === "text:list-style") current = null;
+      if (name === "text:list-style") list = null;
+      else if (name === "style:style") style = null;
+      else if (name === "style:default-style") defaultFamily = null;
     },
     text() {},
   };
@@ -1135,7 +1358,7 @@ class OdtReader implements XmlHandler {
   private readonly rowRepeats: number[] = [];
   private readonly lists: { style: string; level: number; started: boolean }[] =
     [];
-  private styles: { handler: XmlHandler; depth: number } | null = null;
+  private styleSection: { handler: XmlHandler; depth: number } | null = null;
   private readonly regions = new Map<string, Region>();
   private region: RegionState | null = null;
   /** Les insertions ouvertes dans le corps : leur texte va à la modification, pas au corps. */
@@ -1154,9 +1377,30 @@ class OdtReader implements XmlHandler {
     top: Sink,
     private readonly annexes: Annexes,
     private readonly room: () => number,
-    private readonly listStyles: ListStyles,
+    private readonly styles: OdtStyles,
   ) {
     this.sinks = [top];
+  }
+
+  /**
+   * Un paragraphe ou un passage masqué par son style, ses styles parents ou le style par défaut :
+   * `text:display="none"` dans ses propriétés de texte, la forme que la norme donne au texte masqué.
+   */
+  private styleHides(name: string, attributes: Attributes): boolean {
+    const { styles } = this;
+    if (name === "text:p" || name === "text:h") {
+      return (
+        styles.hiddenDefaults.has("paragraph") ||
+        styles.hiddenDefaults.has("text") ||
+        styleHides(styles.paragraph, attributes["text:style-name"]) ||
+        styleHides(styles.paragraph, attributes["text:cond-style-name"])
+      );
+    }
+    const names = [
+      attributes["text:style-name"],
+      ...(attributes["text:class-names"] ?? "").split(/\s+/).slice(0, 16),
+    ];
+    return names.some((style) => style && styleHides(styles.text, style));
   }
 
   private get sink(): Sink {
@@ -1195,14 +1439,17 @@ class OdtReader implements XmlHandler {
       this.skip++;
       return;
     }
-    // Les styles automatiques de `content.xml`, avant le corps : seuls les styles de liste comptent.
-    if (this.styles) {
-      this.styles.depth++;
-      this.styles.handler.open(name, attributes);
+    // Les styles automatiques de `content.xml`, avant le corps : ceux des listes, et le masquage.
+    if (this.styleSection) {
+      this.styleSection.depth++;
+      this.styleSection.handler.open(name, attributes);
       return;
     }
     if (name === "office:automatic-styles" || name === "office:styles") {
-      this.styles = { handler: listStylesHandler(this.listStyles), depth: 1 };
+      this.styleSection = {
+        handler: odtStylesHandler(this.styles),
+        depth: 1,
+      };
       return;
     }
     if (name === "office:text") {
@@ -1244,9 +1491,25 @@ class OdtReader implements XmlHandler {
         this.annexes.hidden++;
         this.skip = 1;
         return;
+      case "text:section":
+        if (odfDisplayHides(attributes["text:display"])) {
+          this.annexes.hidden++;
+          this.skip = 1;
+        }
+        return;
+      case "text:span":
+      case "text:a":
+        if (this.styleHides(name, attributes)) {
+          this.annexes.hidden++;
+          this.skip = 1;
+        }
+        return;
       case "text:h":
       case "text:p": {
-        if (attributes["text:is-hidden"] === "true") {
+        if (
+          attributes["text:is-hidden"] === "true" ||
+          this.styleHides(name, attributes)
+        ) {
           this.annexes.hidden++;
           this.skip = 1;
           return;
@@ -1265,7 +1528,7 @@ class OdtReader implements XmlHandler {
         let shape: Paragraph["list"] = null;
         if (list && heading === 0) {
           const ordered =
-            this.listStyles.get(list.style)?.get(list.level + 1) ?? false;
+            this.styles.list.get(list.style)?.get(list.level + 1) ?? false;
           shape = { level: list.level, ordered, continuation: list.started };
           list.started = true;
         }
@@ -1415,7 +1678,7 @@ class OdtReader implements XmlHandler {
   }
 
   text(text: string): void {
-    if (this.skip > 0 || this.styles) return;
+    if (this.skip > 0 || this.styleSection) return;
     const state = this.region;
     if (state) {
       if (state.info > 0) {
@@ -1434,10 +1697,10 @@ class OdtReader implements XmlHandler {
       this.skip--;
       return;
     }
-    if (this.styles) {
-      this.styles.depth--;
-      if (this.styles.depth === 0) this.styles = null;
-      else this.styles.handler.close(name);
+    if (this.styleSection) {
+      this.styleSection.depth--;
+      if (this.styleSection.depth === 0) this.styleSection = null;
+      else this.styleSection.handler.close(name);
       return;
     }
     if (name === "office:text") {
@@ -1565,15 +1828,15 @@ function odtEncrypted(zip: ZipArchive): boolean {
 }
 
 function readOdt(zip: ZipArchive, writer: Writer): number | null {
-  const listStyles: ListStyles = new Map();
+  const styles = newOdtStyles();
   const stylesName = entryName(zip, "styles.xml");
   const stylesBytes = stylesName ? readXml(zip, stylesName) : null;
-  if (stylesBytes) parseXml(stylesBytes, listStylesHandler(listStyles));
+  if (stylesBytes) parseXml(stylesBytes, odtStylesHandler(styles));
   const contentName = entryName(zip, "content.xml");
   const content = contentName ? readXml(zip, contentName) : null;
   if (!content) throw new ZipRefusal("malformed");
   const annexes = new Annexes();
-  const reader = new OdtReader(writer, annexes, () => writer.room, listStyles);
+  const reader = new OdtReader(writer, annexes, () => writer.room, styles);
   const cut = readPart(content, reader, writer);
   if (cut !== null) return cut;
   reader.finish();

@@ -11,7 +11,7 @@
  *    une relation déclarée externe n'est jamais suivie ;
  *  - macro : seules les parties XML d'un document sont décompressées, jamais `vbaProject.bin` ;
  *  - contenu non fiable : le texte d'un document joint arrive dans l'enveloppe ; le texte masqué
- *    n'est pas lu ; un document chiffré est refusé ;
+ *    n'est pas lu, qu'il le soit directement ou par un style ; un document chiffré est refusé ;
  *  - la voie de la personne, à l'envoi, au tour et dans `read_file`, et les refus définitifs d'un
  *    connecteur.
  *
@@ -31,6 +31,7 @@ const ZIP = "server/src/documents/zip-archive.ts";
 const PARTS = "server/src/channels/attachment-parts.ts";
 const ROUTE = "server/src/channels/attachments.ts";
 const GRAPH = "server/src/plugins/microsoft-graph.ts";
+const MIME = "server/src/channels/attachment-mime.ts";
 
 const OFFICE_TEXT_SUITE = "server/tests/office-text.test.ts";
 const ZIP_SUITE = "server/tests/zip-archive.test.ts";
@@ -38,6 +39,7 @@ const ATTACHMENTS_SUITE = "server/tests/office-attachments.test.ts";
 const ROUTES_SUITE = "server/tests/office-attachments-routes.test.ts";
 const TURN_SUITE = "server/tests/office-turn-reader.test.ts";
 const GRAPH_SUITE = "server/tests/microsoft-graph-office.test.ts";
+const MIME_SUITE = "server/tests/attachment-mime.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -150,9 +152,73 @@ const MUTANTS: Mutant[] = [
     name: "le texte masqué d'un document Word est lu",
     group: "non-fiable",
     file: OFFICE_MARKDOWN,
-    from: '      if (name === "w:vanish" && this.run && !off) this.run.hidden = true;\n',
+    from: '      if (name === "w:vanish" && this.run) this.run.direct = !off;\n',
+    to: '      if (name === "w:vanish" && this.run) this.run.direct = false;\n',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "le masquage porté par un style Word (caractère, paragraphe, tableau) est ignoré",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: "        if (current) current.hidden = true;\n",
+    to: "        if (current) current.hidden = false;\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "le style de caractère d'un passage Word n'est pas lu : son masquage non plus",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: '      else if (name === "w:rStyle" && this.run) this.run.style = value;\n',
     to: "",
     suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "le masquage hérité d'un style de base Word est ignoré",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: "    for (const base of style.bases) queue.push(base);\n",
+    to: "",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "w:docDefaults masqué n'empêche pas de lire le document",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: "          styles.hiddenByDefault = true;\n",
+    to: "          styles.hiddenByDefault = false;\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: 'text:display="none" dans un style OpenDocument est ignoré',
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: "        if (style) style.hidden = true;\n",
+    to: "        if (style) style.hidden = false;\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "une section OpenDocument masquée est lue",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: '      case "text:section":\n        if (odfDisplayHides(attributes["text:display"])) {',
+    to: '      case "text:section":\n        if (false) {',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "les propriétés de la marque de paragraphe Word ouvrent un compteur qui ne se ferme pas",
+    group: "lecture",
+    file: OFFICE_MARKDOWN,
+    from: '      if (name === "w:rPr") {\n        this.skip = 1;\n        return;\n      }\n      this.inPPr++;',
+    to: '      this.inPPr++;\n      if (name === "w:rPr") {\n        this.skip = 1;\n        return;\n      }',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "un document que le poste n'a pas typé est refusé sans être lu",
+    group: "lecture",
+    file: MIME,
+    from: "  return mayBeUntypedOffice(claimed, name) && hasZipSignature(bytes);",
+    to: "  return false && hasZipSignature(bytes);",
+    suites: [MIME_SUITE],
   },
   {
     name: "un document OpenDocument chiffré n'est pas reconnu comme tel",

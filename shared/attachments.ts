@@ -222,6 +222,28 @@ export function namesNoFormat(mimeType: string): boolean {
   return !mediaType.includes("/") || MIME_NAMES_NOTHING.has(mediaType);
 }
 
+/** Escouade (#571) : les types d'une archive ZIP, qu'un poste donne aussi à un `.docx` ou un `.odt`. */
+const ZIP_MIME: ReadonlySet<string> = new Set([
+  "application/zip",
+  "application/x-zip",
+  "application/x-zip-compressed",
+]);
+
+/**
+ * Escouade (#571) : un document Word ou OpenDocument que le poste n'a pas su typer. Un poste qui
+ * n'associe aucun type à `.docx` ou `.odt` (Windows sans Office, par exemple) l'envoie sans type, avec
+ * un type qui ne dit rien, ou comme une simple archive ZIP. Son nom suffit alors à le faire LIRE, pas
+ * à le faire accepter : le serveur exige encore la signature ZIP, et c'est la lecture, dans un
+ * processus à part, qui dit si l'archive est un document et lequel. Un type qui nomme un autre format
+ * (`image/png`) n'est pas couvert : il est refusé comme ce qu'il dit être.
+ */
+export function mayBeUntypedOffice(mimeType: string, name: string): boolean {
+  return (
+    /\.(?:docx|odt)$/i.test(name) &&
+    (namesNoFormat(mimeType) || ZIP_MIME.has(mediaTypeOf(mimeType)))
+  );
+}
+
 export type AttachmentKind =
   | "image"
   | "text"

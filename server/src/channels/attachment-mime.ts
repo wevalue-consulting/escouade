@@ -3,10 +3,29 @@ import {
   ACCEPTED_OFFICE_MIME,
   ACCEPTED_PDF_MIME,
   ACCEPTED_TEXT_MIME,
+  mayBeUntypedOffice,
   mediaTypeOf,
   namesNoFormat,
 } from "@openbot/shared/attachments";
 import { hasZipSignature } from "../documents/zip-archive";
+
+/**
+ * Escouade (#571, revue de la PR 595) : un `.docx` ou un `.odt` que le poste n'a pas typé (sans type,
+ * `application/octet-stream`, `application/zip`), et qui a la signature ZIP, est envoyé à la lecture :
+ * elle décide d'après le contenu, et la route range le format trouvé. Sans cela, `sniffMimeType`
+ * écarte le type et le fichier serait refusé comme « pas un document Word », ce qui serait faux.
+ *
+ * Bun 1.4.3 remplace aujourd'hui, en lisant un envoi multipart, le type de la partie par celui qu'il
+ * déduit du nom du fichier : par la vraie route, un `.docx` sans type arrive donc déjà typé. Cette
+ * porte ne dépend pas de ce comportement, qui n'est écrit nulle part et peut changer.
+ */
+export function untypedOfficeUpload(
+  bytes: Uint8Array,
+  claimed: string,
+  name: string,
+): boolean {
+  return mayBeUntypedOffice(claimed, name) && hasZipSignature(bytes);
+}
 
 /**
  * The text claims this function will hand back under their own name.

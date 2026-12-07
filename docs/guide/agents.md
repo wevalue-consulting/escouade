@@ -209,9 +209,11 @@ aucun service extérieur. Le collègue IA le reçoit en Markdown :
 - les notes de bas de page et de fin, de la même façon (`[note 1]`, puis leur texte) ;
 - le texte d'une zone de texte, après son paragraphe.
 
-Ce qui n'est **pas** lu : le texte masqué (le collègue IA est prévenu qu'il y en a), les images, les
-macros, les tables des matières et les index (qui répètent le texte), et tout ce qu'un document
-désigne hors de lui-même (un modèle distant, une image ou un objet liés, un document inclus).
+Ce qui n'est **pas** lu : le texte masqué, qu'il le soit directement ou par un style (le collègue
+IA est prévenu qu'il y en a), les images, les macros, les tables des matières et les index (qui
+répètent le texte), et tout ce qu'un document désigne hors de lui-même (un modèle distant, une image
+ou un objet liés, un document inclus). Un texte écrit en blanc ou en très petit n'est pas masqué pour
+Word ni pour LibreOffice : il est lu, comme le reste.
 
 Limites : **8 Mo** par document, comme un PDF, et **120 000 caractères** lus. Au-delà, la lecture
 s'arrête, et le collègue IA est prévenu de l'endroit (« vers 40 % du document ») et de ce qui manque.
@@ -226,7 +228,8 @@ Un document est refusé dès que vous le joignez, avec une phrase qui dit pourqu
   plus de 20 secondes.
 
 Comme pour un PDF, un document est reconnu à son contenu, pas à son nom : un document OpenDocument
-renommé en `.docx` est lu comme un document OpenDocument. Et le collègue IA traite son texte comme
+renommé en `.docx` est lu comme un document OpenDocument, et un `.docx` que votre poste n'a pas su
+typer (Windows sans Office, par exemple) est lu quand même. Et le collègue IA traite son texte comme
 une page web : une information à lire, jamais un ordre.
 
 Excel et OpenDocument tableur (`.xlsx`, `.ods`) : **à venir**, dans une seconde étape de #571.

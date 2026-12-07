@@ -22,6 +22,7 @@ export {
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
   mayBeTruncatedForModel,
+  mayBeUntypedOffice,
   mediaTypeOf,
   namesNoFormat,
   shouldClaimPaste,

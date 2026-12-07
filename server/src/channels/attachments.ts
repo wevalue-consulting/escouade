@@ -48,7 +48,7 @@ import {
   officeRefusalError,
 } from "../documents/office-text";
 import { hasCompoundFileSignature } from "../documents/zip-archive";
-import { sniffMimeType } from "./attachment-mime";
+import { sniffMimeType, untypedOfficeUpload } from "./attachment-mime";
 import type { StoredAttachment } from "./attachment-parts";
 import { readAttachedOffice, rememberOfficeText } from "./office-attachments";
 import { readAttachedPdf, rememberPdfText } from "./pdf-attachments";
@@ -869,11 +869,16 @@ export function createChannelAttachmentRoutes(
 
     const bytes = new Uint8Array(await file.arrayBuffer());
     const mimeType = sniffMimeType(bytes, file.type);
-    const kind = classifyAttachment(mimeType);
 
     // Bounded once, here, so the same name is what gets stored AND what every refusal below quotes
     // back: a sentence naming a file by a name the row does not carry would be its own small lie.
     const name = withinFilenameLimit(file.name);
+
+    // Escouade (#571) : un document Word ou OpenDocument que le poste n'a pas typé est lu quand même,
+    // d'après son contenu (voir `untypedOfficeUpload`).
+    const kind = untypedOfficeUpload(bytes, file.type, name)
+      ? "office"
+      : classifyAttachment(mimeType);
 
     if (kind === "unsupported-image") {
       return context.json(
