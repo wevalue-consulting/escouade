@@ -29,8 +29,7 @@ Objectifs :
 
 Non-objectifs :
 
-- De nouvelles têtes : les 24 existantes suffisent pour la v1. *Levé le 2026-12-07 pour leur
-  dessin, pas pour leur nombre : voir « Révision du 2026-12-07 ».*
+- De nouvelles têtes : les 24 existantes suffisent pour la v1.
 - Un avatar déposé qui change d'expression.
 - Un nouveau signal côté serveur pour les états : la v1 assemble ceux qui existent (§2).
 
@@ -238,30 +237,3 @@ Toutes dans le dépôt `escouade`.
 2. Dépôt d'un avatar en PNG : table `agent_avatars` et sa migration, contrôle et nettoyage du
    fichier, origine séparée et liens signés (pilote administration, zone sensible : migration).
    Prérequis : issue 1. [#100](https://github.com/wevalue-consulting/escouade/issues/100).
-
-## Révision du 2026-12-07 : le dessin « Regard »
-
-Félix juge les 24 têtes « simples et moches » et veut plus de vie, au niveau du point d'OpenAI : une
-forme simple, dont tout le soin passe dans le mouvement. Sur trois directions maquettées (audit de
-forme du 7 décembre), il choisit « Regard ». Il indique que Yacine est d'accord.
-[#539](https://github.com/wevalue-consulting/escouade/issues/539).
-
-- **Le dessin.** Une pastille à deux yeux, sans bouche ni accessoire. Les accessoires décrits plus
-  haut, l'étoile de `tete-06` et les joues de `tete-15` compris, n'existent plus.
-- **L'identité.** Chaque `tete-NN` garde sa teinte et reçoit une silhouette : ronde, galet, carré
-  doux ou dôme. Les 24 couples sont distincts. Les teintes sont des jetons de la tête,
-  `--colleague-1` à `--colleague-8` avec leur accent, posés sur `.colleague-face`.
-- **Les états.** Ils se lisent aux yeux :
-  - au repos, rien ne bouge (avant, la tête clignait sans fin) ;
-  - « réfléchit » lève les yeux ;
-  - « au travail » les baisse et balaie ;
-  - « attend » les ouvre grand et sautille deux fois ;
-  - « a fini » les fait sourire.
-- **Les marqueurs.** Le marqueur garde sa forme, sa couleur et sa place. Le « ! » bat trois fois au
-  lieu de battre sans fin.
-- **Les mouvements.** Une animation qui dure le temps d'un tour s'arrête après quatre cycles sous
-  28 pixels (WCAG 2.2.2). Tout mouvement attend `prefers-reduced-motion: no-preference`. Les yeux
-  gardent la pose de l'état.
-- **Ce qui ne change pas.** Le béret, le texte alternatif, `ColleagueFace` et ses props, et l'avatar
-  déposé (#100). Le béret prend la couleur du texte, cerclée de celle du fond, pour se lire en
-  sombre.
