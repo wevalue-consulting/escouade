@@ -32,10 +32,15 @@ Le fichier Compose définit aussi `server` et `worker` à partir de l'image du s
 `openbot`, afin qu'un simple `docker compose up` ne démarre jamais un second serveur à côté de celui de
 `start.sh`. Il définit également des services SPIRE optionnels, que `start.sh` ne démarre pas.
 
-Plusieurs réplicas de l'API peuvent partager une base. Les changements se propagent par PostgreSQL
-`LISTEN`/`NOTIFY` : `channel_activity` (nouveau message ou nouveau nom d'une conversation),
-`action_policy_changed` (règles d'action enregistrées), `enterprise_settings_changed` (contrôles de
-l'organisation) et `openbot_work_offered` (travail mis en file). Une notification n'est jamais la
+Un seul serveur par base : le verrou d'une conversation et les conversations en mémoire sont dans son
+processus. Au démarrage, il prend un verrou d'instance dans PostgreSQL et refuse de démarrer si un
+autre serveur le tient (`server/src/verrou-instance.ts`, [Réplicas](deployment.md#réplicas)).
+Plusieurs réplicas, c'est [#13](https://github.com/wevalue-consulting/escouade/issues/13), renvoyée à
+plus tard. Les scripts et le planificateur de routines tournent à côté du serveur, sur la même base.
+
+Les changements se propagent par PostgreSQL `LISTEN`/`NOTIFY` : `channel_activity` (nouveau message
+ou nouveau nom d'une conversation), `action_policy_changed` (règles d'action enregistrées),
+`enterprise_settings_changed` (contrôles de l'organisation) et `openbot_work_offered` (travail mis en file). Une notification n'est jamais la
 référence : le récepteur relit la ligne ou la file, et une notification manquée est rattrapée à la
 reconnexion ou au passage suivant.
 

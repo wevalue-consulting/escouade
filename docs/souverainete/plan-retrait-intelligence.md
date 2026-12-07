@@ -72,7 +72,9 @@ processus.
 Limites connues :
 
 - Le verrou de thread est local au processus : un seul réplica serveur. Plusieurs réplicas
-  demanderont un verrou en base (advisory lock Postgres).
+  demanderont un verrou en base (advisory lock Postgres, #13). D'ici là, un verrou d'instance dans
+  Postgres fait refuser de démarrer un second serveur sur la même base (#198,
+  `server/src/verrou-instance.ts`).
 - Le store du runtime est relu entièrement au démarrage (borné par `maxThreads`, `maxBytes`).
 - Le code Intelligence restait présent pour `THREAD_STORE=intelligence` ; son retrait est le lot 3
   (voir plus bas).
