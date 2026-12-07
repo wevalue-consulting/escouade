@@ -497,9 +497,9 @@ test("une consultation arrêtée par son minuteur est un dépassement de délai,
     withdrawApprovals: async () => undefined,
     consultation: {
       equipes: {
-        marque: async () => true,
+        consulte: async () => true,
         equipe: async () => ({
-          chef: { id: "bot_lead", name: "Chef", marque: true },
+          chef: { id: "bot_lead", name: "Chef", integre: true },
           membres: [
             {
               id: "bot_helper",

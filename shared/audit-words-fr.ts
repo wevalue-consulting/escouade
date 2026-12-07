@@ -176,6 +176,7 @@ export const AUDIT_EVENT_WORDS_FR: Readonly<Record<string, string>> = {
   "bot.follow_up_scheduled": "Programmer une relance",
   "bot.follow_up_cancelled": "Annuler une relance",
   "bot.handoff_stopped": "Arrêter de passer le relais",
+  // Escouade (spec 16, question 11) : plus écrits depuis la spec 16 ; gardés pour l'historique.
   "bot.team_lead_marked": "Faire d'un collègue IA un chef d'équipe",
   "bot.team_lead_unmarked":
     "Retirer à un collègue IA son rôle de chef d'équipe",

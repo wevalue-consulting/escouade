@@ -21,11 +21,12 @@
  * No nesting: a subagent is built with no coordination at all, so it is offered neither this nor
  * `message_bot` nor `ask_person`, and its thread is no conversation a coordination callback accepts.
  *
- * Escouade (#82) : UN CHEF D'ÉQUIPE CONSULTE UN COLLÈGUE DE SON ÉQUIPE par le même outil, en le
- * nommant dans `colleague`. L'exécution lancée est alors celle de ce collègue, pas une copie du chef :
- * ses propres consignes et applications, pour la même personne, en lecture seule (initiateur
- * `consultation`, `agents/consultation.ts`), sans outil d'ordinateur ni coordination. Le marqueur, le
- * droit `bot`, la visibilité et la pause sont relus à chaque appel (`agents/equipe.ts`). Elle a son
+ * Escouade (#82, spec 16) : UN COLLÈGUE IA CONSULTE UN COLLÈGUE QU'IL PEUT SOLLICITER par le même
+ * outil, en le nommant dans `colleague`. L'exécution lancée est alors celle de ce collègue, pas une
+ * copie du demandeur : ses propres consignes et applications, pour la même personne, en lecture seule
+ * (initiateur `consultation`, `agents/consultation.ts`), sans outil d'ordinateur ni coordination. Le
+ * type du demandeur (intégré), le droit `bot`, la visibilité et la pause sont relus à chaque appel
+ * (`agents/equipe.ts`). Elle a son
  * propre délai, et sa réponse revient dans l'enveloppe de contenu non fiable. Nommer le chef
  * lui-même, ou personne, lance un sous-agent comme avant.
  */
@@ -80,15 +81,15 @@ const parameters = z.object({
       "What to hand back: a list, a figure, a short summary with its sources, a yes or no with the reason",
     ),
   /*
-   * Escouade (#82) : nommé dans le schéma pour tous les collègues, chefs ou non. Un champ inconnu est
+   * Escouade (#82, spec 16) : nommé dans le schéma pour tous les collègues. Un champ inconnu est
    * retiré par l'analyse : sans lui, un collègue qui nomme quelqu'un lancerait une copie de lui-même
-   * sans le savoir. Ici, il est refusé s'il n'est pas chef d'équipe.
+   * sans le savoir. Ici, il est refusé pour un collègue qu'il ne peut pas consulter.
    */
   colleague: z
     .string()
     .nullish()
     .describe(
-      "Chef d'équipe seulement : l'identifiant du collègue de ton équipe à consulter, tel que ta liste d'équipe le donne. C'est lui qui fait ce travail, avec ses propres outils, en lecture seule. Sans ce champ, c'est une copie de toi qui le fait.",
+      "L'identifiant d'un collègue IA que tu peux consulter, tel que tes consignes le donnent. C'est lui qui fait ce travail, avec ses propres outils, en lecture seule. Sans ce champ, c'est une copie de toi qui le fait.",
     ),
 });
 
@@ -221,8 +222,8 @@ export function createSubagents(options: {
   };
   perAnswer?: number;
   /**
-   * Escouade (#82) : la consultation d'un collègue de l'équipe. Absente, nommer un collègue est
-   * refusé comme pour un collègue qui n'est pas chef d'équipe.
+   * Escouade (#82) : la consultation d'un collègue. Absente, nommer un collègue est refusé comme
+   * pour un collègue qu'il ne peut pas consulter.
    */
   consultation?: {
     equipes: Equipes;
@@ -241,8 +242,8 @@ export function createSubagents(options: {
       /*
        * Escouade (#82) : ce qui se décide avant de lancer quoi que ce soit. Un refus, ou de quoi
        * lancer : le collègue consulté et son délai, ou rien pour un sous-agent. Relu à chaque appel,
-       * comme pour un passage de relais : le marqueur, le droit `bot`, le fait que la personne voit
-       * le collègue, qu'il est intégré et pas en pause. Puis le délai, compté d'ici.
+       * comme pour un passage de relais : le demandeur intégré, le droit `bot`, le fait que la
+       * personne voit le collègue, qu'il est intégré et pas en pause. Puis le délai, compté d'ici.
        */
       const decider = async (
         nomme: string,
@@ -264,7 +265,8 @@ export function createSubagents(options: {
         )
           return `${REFUSAL_MARKER} No subagent was started: this conversation has been deleted. Stop here.`;
         if (consulte === undefined) return {};
-        if (!consultation) return refuse(refus.pasChef(parent.botId));
+        if (!consultation)
+          return refuse(refus.horsEquipe(consulte, [], parent.botId));
         const verdict = verdictDeConsultation(
           await consultation.equipes.equipe(parent.actorId, parent.botId),
           consulte,
@@ -280,19 +282,22 @@ export function createSubagents(options: {
         return { collegue: verdict.collegue, delai };
       };
       return {
-        // Escouade (#82) : l'équipe que ce chef peut consulter, relue à chaque tour.
+        /*
+         * Escouade (#82, spec 16 question 7) : les collègues que celui-ci peut consulter, relus à
+         * chaque tour. La section du prompt va à tout collègue intégré qui a au moins un droit `bot`.
+         */
         equipe: async () => {
-          // Le marqueur d'abord : la plupart des collègues ne sont pas chefs d'équipe.
+          // Ses droits d'abord : la plupart des collègues n'en ont pas.
           if (
             !consultation ||
-            !(await consultation.equipes.marque(parent.botId))
+            !(await consultation.equipes.consulte(parent.botId))
           )
             return null;
           const equipe = await consultation.equipes.equipe(
             parent.actorId,
             parent.botId,
           );
-          return equipe.chef.marque ? consultables(equipe) : null;
+          return equipe.chef.integre ? consultables(equipe) : null;
         },
         name: SUBAGENT_TOOL,
         ref: `bot/${SUBAGENT_TOOL}`,

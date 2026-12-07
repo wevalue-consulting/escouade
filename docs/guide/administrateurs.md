@@ -196,39 +196,38 @@ le datacenter du ministère : voir [Déploiement](../deployment.md).
 
 ### Livrer une équipe dans le paquet
 
-Un collègue IA du paquet peut être déclaré chef d'équipe, avec la liste des collègues qu'il peut
-solliciter :
+Un collègue IA du paquet peut recevoir la liste des collègues qu'il peut solliciter :
 
 ```yaml
 - id: chef-equipe
   type: built-in
-  team_lead: true
   can_ask: [courrier, subventions, veille, knowledge]
 ```
 
-- `team_lead: true` marque le chef d'équipe. Seul un collègue intégré (`built-in`) peut l'être : un
-  collègue distant marqué ainsi fait refuser le paquet au démarrage, avec son identifiant.
 - `can_ask` donne ses droits `bot` : les collègues du même paquet qu'il peut solliciter. Un
   identifiant que le paquet ne déclare pas fait refuser le paquet, avec son nom. Un collègue distant
   laissé sans adresse sort simplement de la liste ; son propre `can_ask` est vérifié quand même.
   Un droit `bot` n'ouvre aucun compte : le collègue sollicité n'agit qu'avec ses propres droits.
+- Il n'y a plus de chef d'équipe à déclarer (spec 16,
+  [#564](https://github.com/wevalue-consulting/escouade/issues/564)) : un collègue intégré consulte
+  les collègues que ses droits `bot` lui ouvrent. Un paquet qui déclare encore `team_lead` se
+  charge : la clé est ignorée, et le journal le dit par une ligne JSON de type
+  `package-field-ignored`, avec l'identifiant du collègue
+  (`{"type":"package-field-ignored","field":"team_lead","agent":"chef-equipe",…}`). Retirez-la de
+  votre paquet.
 
-Le paquet par défaut livre `chef-equipe` (« Chef d'équipe », tête `tete-19`), qui a pour équipe
-Courrier, Subventions, Veille et Documentation. Ni l'Assistant général, ni les collègues distants
-(`risk-analyst`, `picked-harness`) n'en font partie. Il n'a ni application ni compétence. Ce qu'il
-fait de son équipe : [Une équipe de collègues IA](#une-équipe-de-collègues-ia).
+Le paquet par défaut livre `chef-equipe` (« Chef d'équipe », tête `tete-19`), en premier, qui peut
+solliciter Courrier, Subventions, Veille et Documentation. « Chef d'équipe » n'est plus qu'un nom :
+c'est le seul collègue du paquet par défaut qui a des droits `bot`. Ni l'Assistant général, ni les
+collègues distants (`risk-analyst`, `picked-harness`) n'en font partie. Il n'a ni application ni
+compétence. Ce qu'il fait des collègues qu'il peut solliciter :
+[Une équipe de collègues IA](#une-équipe-de-collègues-ia).
 
 **Ce que le paquet déclare, et ce que l'écran ajoute.** Le paquet l'emporte sur ce qu'il déclare,
 l'écran ajoute :
 - un droit `bot` que le paquet déclare revient à chaque démarrage, même retiré à la main ; un droit
   qu'il ne déclare plus est repris ;
-- un droit `bot` qu'un administrateur ajoute reste, même si le paquet ne le déclare pas ;
-- un chef d'équipe que le paquet déclare le redevient à chaque démarrage. Un collègue du paquet
-  marqué chef d'équipe par un administrateur le reste, même si le paquet le déclare ensuite puis
-  cesse de le déclarer : le marqueur reste alors à l'administrateur. Un collègue que le paquet
-  déclarait chef d'équipe et ne déclare plus, ou qu'il ne déclare plus du tout (retiré ou renommé),
-  cesse de l'être au démarrage suivant ;
-- un collègue que le paquet déclare distant n'est jamais chef d'équipe, même marqué à l'écran.
+- un droit `bot` qu'un administrateur ajoute reste, même si le paquet ne le déclare pas.
 
 **Les propositions de première tâche** (#84, spec 03 §3). Un collègue du paquet peut porter jusqu'à
 trois propositions, montrées dans la première conversation d'une personne :
@@ -254,58 +253,40 @@ trois propositions, montrées dans la première conversation d'une personne :
   `starter-suggestion-skipped`). Un outil intégré, sans entrée au catalogue, ne passe pas.
 - **Pour chaque personne**, une proposition n'est montrée que si chacun de ses outils est accordé au
   collègue et utilisable par elle : l'application est ouverte sur le déploiement, et connectée par
-  la personne si elle demande son propre compte. Trois au plus : la première de chaque collègue, le
-  chef d'équipe d'abord puis l'ordre du paquet, puis les deuxièmes. Sans aucune, trois tâches
+  la personne si elle demande son propre compte. Trois au plus : la première de chaque collègue,
+  dans l'ordre du paquet, puis les deuxièmes. Sans aucune, trois tâches
   générales sur un texte collé s'adressent au collègue qu'ouvre le bouton de Vos collègues IA.
 
-Le paquet par défaut en livre quatre : le chef d'équipe (présenter l'équipe), Courrier (Docs),
+Le paquet par défaut en livre quatre : Chef d'équipe (présenter l'équipe), Courrier (Docs),
 Subventions (Grist) et Veille (un texte collé).
 
-Le marqueur est enregistré dans la configuration du collègue (`teamLead`). `teamLeadFromPackage`
-vaut `true` quand il vient du paquet, `false` quand un administrateur l'avait posé avant que le
-paquet le déclare. Les droits du paquet sont marqués `tenant-package` dans `plugin_grants`,
-comme ses droits de compétence.
+Les droits du paquet sont marqués `tenant-package` dans `plugin_grants`, comme ses droits de
+compétence.
 
-### Marquer un chef d'équipe à l'écran
+**Le marqueur de chef d'équipe est retiré** (spec 16). Les clés `teamLead` et
+`teamLeadFromPackage` qu'une version précédente avait écrites dans la configuration d'un collègue
+du paquet disparaissent au démarrage suivant ; restées sur un collègue créé à l'écran ou sorti du
+paquet, elles ne sont plus lues. Il n'y a pas de migration. La route
+`PUT /api/agents/<identifiant>/team-lead` n'existe plus (404), ni `teamLead` dans la réponse de
+`GET /api/agents/<identifiant>/handoff`, ni `isTeamLead` dans celle de `GET /api/agents`. Les
+lignes `bot.team_lead_marked` (« Make a Bot a team lead ») et `bot.team_lead_unmarked` déjà au
+registre s'affichent toujours ; il ne s'en écrit plus.
 
-**Disponible, réservé aux administrateurs.** Sur la page d'un collègue IA, la section des collègues
-qu'il peut solliciter commence par la ligne **Chef d'équipe**, avec un interrupteur. Marqué, le
-collègue est chef d'équipe, et la section s'intitule **Son équipe**. Son équipe, c'est la liste de
-ses droits `bot`, réglés juste en dessous, collègue par collègue : il n'y a pas d'autre réglage.
+### Choisir à l'écran qui un collègue IA peut solliciter
 
-- **Relais et consultation.** Un droit `bot` permet à tout collègue IA de passer le relais. Seul un
-  chef d'équipe consulte en plus les collègues de son équipe, pour reprendre leurs réponses dans la
-  sienne. L'écran le dit sous les deux titres de la section. Ce que fait un chef d'équipe :
+**Disponible, réservé aux administrateurs.** Sur la page d'un collègue IA, la section **Collègues IA
+qu'il peut solliciter** règle ses droits `bot`, collègue par collègue : il n'y a pas d'autre réglage.
+
+- **Relais et consultation.** Un droit `bot` permet à un collègue IA de passer le relais. Un collègue
+  intégré consulte en plus ceux qu'il peut solliciter, pour reprendre leurs réponses dans la sienne :
   [Une équipe de collègues IA](#une-équipe-de-collègues-ia).
-- **Collègues intégrés seulement.** Seul un collègue intégré peut être chef d'équipe :
-  - un collègue `built-in` du paquet ;
-  - un collègue créé dans l'interface, sur un déploiement sans `MANAGED_AGENT_AG_UI_URL` ;
-  - la copie d'un collègue intégré.
-
-  Un collègue relié à une adresse n'a pas d'interrupteur, et sa ligne dit pourquoi. C'est aussi le
-  cas d'un collègue créé dans l'interface sur un déploiement à `MANAGED_AGENT_AG_UI_URL` : sa page
-  le dit « Intégré », mais il est enregistré relié à cette adresse, et seul un collègue que le
-  serveur fait tourner lui-même peut être chef d'équipe. Sa ligne dit qu'il a été créé dans
-  l'interface, et non par le paquet, et ne peut pas encore être chef d'équipe. Pour la même raison,
-  un chef d'équipe ne peut pas encore le consulter : la carte de la consultation le dit, par exemple
-  « Rédaction ne peut pas encore être consulté. » pour un collègue nommé Rédaction.
-- **Ce que le paquet déclare.** Le marqueur `team_lead` et les droits de `can_ask` que le paquet
-  pose à son nom s'affichent **Vient du paquet**, sans interrupteur. Ils reviennent à chaque
-  démarrage : pour les retirer, modifiez le paquet.
-  - Un marqueur ou un droit que vous aviez posé avant que le paquet le déclare reste à votre nom,
-    et garde son interrupteur. Si vous le retirez alors que le paquet le déclare toujours, le paquet
-    le redonne au démarrage suivant, à son nom cette fois. La ligne du marqueur le dit. Celle d'un
-    droit ne le dit pas : pour un droit, la base ne garde que qui l'a accordé.
-  - Si le paquet cesse de le déclarer (`team_lead` retiré du collègue, ou le collègue retiré du
-    paquet ou renommé), ce que vous aviez posé vous reste.
-- **Ce que vous posez à l'écran reste au redémarrage**, même sur un collègue du paquet. Un marqueur
-  ou un droit que vous retirez ne revient pas, sauf si le paquet le déclare.
-- **Registre.** Chaque marquage et chaque retrait est inscrit au registre, avec l'administrateur qui
-  l'a fait : `bot.team_lead_marked` (« Make a Bot a team lead ») et `bot.team_lead_unmarked`. Ce que
-  le paquet déclare n'y est pas inscrit : le paquet en est la trace.
-- **Par l'API.** `PUT /api/agents/<identifiant>/team-lead`, avec `{"teamLead": true}` ou `false`.
-  Le rôle d'administrateur est vérifié avant toute lecture. Un collègue distant, et un marqueur que
-  le paquet déclare, sont refusés en 409, avec le motif (`refusal` : `remote` ou `from_package`).
+- **Ce que le paquet déclare.** Les droits de `can_ask` que le paquet pose à son nom s'affichent
+  **Vient du paquet**, sans interrupteur. Ils reviennent à chaque démarrage : pour les retirer,
+  modifiez le paquet. Un droit que vous aviez posé avant que le paquet le déclare reste à votre nom
+  et garde son interrupteur ; si vous le retirez alors que le paquet le déclare toujours, le paquet
+  le redonne au démarrage suivant, à son nom cette fois.
+- **Ce que vous posez à l'écran reste au redémarrage**, même sur un collègue du paquet. Un droit que
+  vous retirez ne revient pas, sauf si le paquet le déclare.
 
 Le nom du produit est `product_name` dans `brand.yaml` (Escouade par défaut). L'interface l'affiche,
 les collègues IA se présentent sous ce nom quand on leur demande qui ils sont, et leurs consignes le
@@ -417,8 +398,8 @@ reste que dans les habillages de l'amont (OpenDots, OpenDuet, OpenFuse) ; ailleu
 figurait un collègue IA, c'est une tête de collègue IA (#184). Bienvenue, l'image de l'ordinateur et
 l'écran du nom montrent la tête `tete-06`, celle de l'Assistant général du paquet par défaut, même si
 votre paquet ne le livre pas : c'est un dessin, pas un collègue. L'image de l'équipe montre la tête
-(`avatar_seed`) de trois collègues IA partagés (des exemples, s'il y en a moins), le chef d'équipe en
-premier avec la pastille du béret. La fin de la création d'un collègue IA montre la tête qu'on lui a
+(`avatar_seed`) de trois collègues IA partagés (des exemples, s'il y en a moins), dans l'ordre du
+paquet. La fin de la création d'un collègue IA montre la tête qu'on lui a
 choisie.
 
 ## Brancher Albert
@@ -1255,28 +1236,37 @@ conteneurs.
 
 ## Une équipe de collègues IA
 
-**Disponible** ([#82](https://github.com/wevalue-consulting/escouade/issues/82)). Un chef d'équipe
-répartit une demande entre les collègues IA de son équipe. Il consulte chacun avec `run_subagent`,
-en le nommant dans `colleague`, et les consultations indépendantes tournent en même temps. Il reçoit
-les réponses dans le même tour, les vérifie et en fait la synthèse. Ses consignes de coordination
-s'ajoutent à son prompt dans une section `team_lead`, juste après son rôle, avec la liste de son
-équipe relue à chaque tour. Un chef d'équipe se déclare dans le paquet
-([Livrer une équipe dans le paquet](#livrer-une-équipe-dans-le-paquet)), ou se marque à l'écran
-([Marquer un chef d'équipe à l'écran](#marquer-un-chef-déquipe-à-lécran)).
+**Disponible** ([#82](https://github.com/wevalue-consulting/escouade/issues/82)). Un collègue IA
+intégré répartit une demande entre les collègues IA qu'il peut solliciter. Il consulte chacun avec
+`run_subagent`, en le nommant dans `colleague`, et les consultations indépendantes tournent en même
+temps. Il reçoit les réponses dans le même tour, les vérifie et en fait la synthèse. Il n'y a plus de
+chef d'équipe à marquer (spec 16) : le droit `bot` suffit. Ses droits se donnent dans le paquet
+([Livrer une équipe dans le paquet](#livrer-une-équipe-dans-le-paquet)) ou à l'écran
+([Choisir à l'écran qui un collègue IA peut solliciter](#choisir-à-lécran-qui-un-collègue-ia-peut-solliciter)).
 
-**Son équipe.** Les collègues IA que ses droits `bot` lui permettent de solliciter, s'ils sont
-intégrés, visibles de la personne et pas en pause. À chaque consultation, le serveur relit le
-marqueur, le droit `bot`, la visibilité et la pause : un droit retiré compte dès l'appel suivant,
-même au milieu d'un tour. Dans l'édition personnelle, l'équipe est l'ensemble des collègues de la
-personne. Un collègue distant n'est jamais consulté. Sans le marqueur, un collègue ne consulte
-personne : `run_subagent` reste pour lui le sous-agent habituel, une copie de lui-même. Quand
-personne de son équipe n'est consultable (tous en pause, distants, cachés ou sans droit `bot`), le
-chef d'équipe garde ses consignes de coordination, avec « Personne de ton équipe n'est consultable
-pour l'instant. » à la place de la liste.
+**Ses consignes.** Tout collègue intégré qui a au moins un droit `bot` reçoit des consignes de
+coordination dans une section `consultation` de son prompt, juste après son rôle : « Tu peux
+consulter ces collègues IA : », la liste relue à chaque tour, puis la méthode. Un collègue sans droit
+`bot` n'a pas cette section. Quand personne n'est consultable (tous en pause, distants, cachés), il
+garde la section, avec « Aucun des collègues IA que tu peux consulter n'est disponible pour
+l'instant. » à la place de la liste. Dans le paquet par défaut, seul Chef d'équipe a des droits
+`bot`, donc seul lui la lit.
+
+**Qui il peut consulter.** Les collègues IA que ses droits `bot` lui permettent de solliciter, s'ils
+sont intégrés, visibles de la personne et pas en pause. Le collègue qui consulte doit lui-même être
+intégré : un collègue distant ne consulte personne, même avec des droits `bot`. À chaque
+consultation, le serveur relit le droit `bot`, la visibilité, la pause et le genre du demandeur : un
+droit retiré compte dès l'appel suivant, même au milieu d'un tour. Dans l'édition personnelle, chaque
+collègue intégré peut consulter l'ensemble des collègues de la personne. Un collègue distant n'est
+jamais consulté. Sans droit `bot`, `run_subagent` reste le sous-agent habituel, une copie de
+lui-même ; s'il nomme quand même un collègue, la consultation est refusée : « Consultation refusée :
+« <identifiant> » ne fait pas partie des collègues IA que tu peux consulter. », suivi de la liste
+(« Tu peux consulter : … ») ou de la phrase vide. La carte dit à la personne : « Ce collègue IA ne
+fait pas partie de ceux que <Nom> peut consulter. »
 
 **Un spécialiste consulté ne fait que lire.** Il agit pour la même personne, avec ses propres
-consignes et ses propres applications, jamais avec celles du chef d'équipe. Il ne reçoit pas la
-conversation, seulement la tâche que le chef d'équipe lui écrit. Ne lui sont proposés que :
+consignes et ses propres applications, jamais avec celles du collègue qui le consulte. Il ne reçoit
+pas la conversation, seulement la tâche que ce collègue lui écrit. Ne lui sont proposés que :
 
 - les outils d'application que leur entrée revue nomme comme des lectures (`reviewedRead`), y
   compris sur une application à clé de service comme [Grist](#brancher-grist) ;
@@ -1290,7 +1280,7 @@ relais, ni consultation. Cette liste est appliquée deux fois : aux outils propo
 chaque exécution, puis à la porte de chaque appel, qui refuse tout autre appel avant la règle, le
 coffre et le fournisseur, et l'inscrit au registre (`mcp.call_rejected`, raison
 `consultation_not_a_read`). Une lecture qui demande une validation arrête le spécialiste, et sa
-demande est retirée : la personne ne reçoit pas de carte de validation, et le chef d'équipe lui dit
+demande est retirée : la personne ne reçoit pas de carte de validation, et le collègue qui consulte lui dit
 qu'il s'est arrêté. Une action que le spécialiste propose revient à la personne comme une
 proposition.
 
@@ -1300,13 +1290,13 @@ proposition.
 - 4 minutes par consultation, depuis son lancement (`consultationTimeoutMs`,
   `toolkit/src/limits.ts`). Un tour qui ne vient pas du navigateur a une échéance : une tâche
   programmée, ou un relais d'un autre collègue IA, coupé à 5 minutes. La consultation s'arrête
-  alors au plus tard 60 s avant, et elle est refusée s'il reste moins de 60 s. Le chef d'équipe dit
+  alors au plus tard 60 s avant, et elle est refusée s'il reste moins de 60 s. Le collègue qui consulte dit
   dans le même tour qui n'a pas répondu.
 - Un refus du fournisseur pour quota rend la consultation en échec.
 - Pas de plafond de consultations pour toute l'instance.
 
 **Au registre.** Les actions d'un spécialiste consulté portent le genre d'initiateur `consultation`
-(« Consulté par un collègue IA » à l'écran) et l'identifiant du tour du chef d'équipe. Elles
+(« Consulté par un collègue IA » à l'écran) et l'identifiant du tour du collègue qui consulte. Elles
 restent dans la chaîne de la demande ([Suivre une demande dans le registre](#suivre-une-demande-dans-le-registre)).
 L'essai d'une règle sur l'historique et « Ce qui se passerait » les rejouent comme une
 consultation, et non comme une action de la personne : une règle sur
@@ -1314,14 +1304,14 @@ consultation, et non comme une action de la personne : une règle sur
 « Ce qui se passerait » propose aussi « Another Bot consulting it » comme initiateur, mais ne rejoue
 pas la lecture seule d'une consultation : sa réponse le dit, parmi ce qu'elle ne vérifie pas.
 
-**Avant de donner une application à un chef d'équipe.** Celui du paquet par défaut n'en a aucune.
-Si vous lui en donnez, ses écritures suivent ses propres règles d'action, comme pour tout collègue
-IA. Mais un contenu piégé qu'un spécialiste a lu peut alors pousser une écriture par le chef
-d'équipe : gardez-lui des règles qui demandent une validation. La section **Son équipe** le
-rappelle sur la page de tout chef d'équipe qui a des applications : « Ce chef d'équipe a des
-applications. Un contenu piégé, lu par un collègue IA de son équipe, peut le pousser à écrire avec
-elles. Ses écritures suivent ses propres règles d'action : gardez-lui des règles qui demandent une
-validation. »
+**Avant de donner une application à un collègue qui en consulte d'autres.** Chef d'équipe, dans le
+paquet par défaut, n'en a aucune. Si vous en donnez à un collègue qui a des droits `bot`, ses
+écritures suivent ses propres règles d'action, comme pour tout collègue IA. Mais un contenu piégé
+qu'un collègue consulté a lu peut alors pousser une écriture : gardez-lui des règles qui demandent
+une validation. Sa page le rappelle, pour tout collègue qui a une application et un droit `bot` :
+« Ce collègue IA a des applications et peut consulter d'autres collègues IA. Si l'un d'eux lit un
+contenu piégé, sa réponse peut pousser ce collègue à agir avec ses applications. Gardez-lui des
+règles d'action qui demandent votre validation. »
 
 ## Écrans masqués
 

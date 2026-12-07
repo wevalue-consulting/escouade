@@ -189,8 +189,9 @@ vérification comme avant un pilote ou une série. Il vérifie aussi que la neut
 ### Le paquet d'essai : `evaluation/paquet-pari/`
 
 Un paquet de l'exploitant complet (`brand.yaml`, `model.yaml`, `agents.yaml` ou `agents/*.yaml`…).
-Il contient le collègue seul, et le chef avec `team_lead: true` et `can_ask: [<ids>]`. Les noms des
-spécialistes sont lus dans le paquet, pour la neutralisation.
+Il contient le collègue seul, et le chef avec `can_ask: [<ids>]` : depuis la spec 16, plus de
+`team_lead`, et `cas.ts` trouve les spécialistes par `can_ask` seul. Les noms des spécialistes sont
+lus dans le paquet, pour la neutralisation.
 
 ## Un passage
 
