@@ -388,26 +388,26 @@ test("passes the selected Anthropic provider and model into the picked harness",
   });
 });
 
-test("mounts the ChatGPT token store directory into the picked harness", () => {
+// Escouade (#181) : les abonnements ne sont pas retenus. Posées dans l'environnement, leurs
+// variables n'atteignent aucun conteneur, et le magasin de jetons ChatGPT n'est plus monté.
+test("hands no subscription credential to any container, and mounts no ChatGPT token store", () => {
   const config = runComposeConfig({
+    CLAUDE_CODE_OAUTH_TOKEN: "jeton-d-abonnement",
     CHATGPT_AUTH_FILE: "/root/.langchain/chatgpt-auth.json",
   });
 
-  expect(config.services["agent-harness"].environment).toMatchObject({
-    CHATGPT_AUTH_FILE: "/root/.langchain/chatgpt-auth.json",
-  });
-  expect(config.services["agent-harness"].volumes).toContainEqual(
-    expect.objectContaining({
-      type: "bind",
-      target: "/root/.langchain",
-    }),
-  );
-  expect(config.services["agent-harness"].volumes).not.toContainEqual(
-    expect.objectContaining({
-      type: "bind",
-      target: "/root/.langchain/chatgpt-auth.json",
-    }),
-  );
+  for (const [name, service] of Object.entries(config.services)) {
+    const environment = Object.keys(service.environment ?? {});
+    expect({
+      name,
+      abonnement: environment.includes("CLAUDE_CODE_OAUTH_TOKEN"),
+    }).toEqual({ name, abonnement: false });
+    expect({
+      name,
+      abonnement: environment.includes("CHATGPT_AUTH_FILE"),
+    }).toEqual({ name, abonnement: false });
+    expect(JSON.stringify(service.volumes ?? [])).not.toContain(".langchain");
+  }
 });
 
 test("enables pgvector before creating vector columns", () => {
@@ -773,7 +773,8 @@ test("puts the server beside the database and the Bots, and the worker beside th
   );
 });
 
-test("hands the desktop's host-access token to the server and nothing else", () => {
+// Escouade (#181) : le courtier `host-access` n'est plus construit ; son jeton ne va nulle part.
+test("hands the desktop's host-access token to no container", () => {
   const holders = Object.entries(composeServices())
     .filter(([, service]) =>
       Object.keys(service.environment ?? {}).includes(
@@ -782,7 +783,7 @@ test("hands the desktop's host-access token to the server and nothing else", () 
     )
     .map(([name]) => name);
 
-  expect(holders).toEqual(["server"]);
+  expect(holders).toEqual([]);
 });
 
 test("addresses the server's Bots and endpoints from inside the network", () => {

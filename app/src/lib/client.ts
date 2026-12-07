@@ -69,6 +69,36 @@ export function tryClient(
 }
 
 /**
+ * The error a failed response stands for, worded as `client` words it.
+ *
+ * The server's message is the useful one: it names the field or the permission that failed. The
+ * fallback is only for the cases where it sent none, or sent something that is not JSON. Exported
+ * for a `tryClient` caller for which one status is an answer and every other is a failure
+ * (Escouade #181 : `/api/host-access` en 404 veut dire « pas de bureau »).
+ */
+export async function failureOf(
+  response: Response,
+  fallback?: string,
+): Promise<Error> {
+  const body: unknown = await response.json().catch(() => undefined);
+  const message =
+    typeof body === "object" && body !== null
+      ? (body as { error?: string }).error
+      : undefined;
+  // Escouade (#187) : un code connu est dit dans la langue de l'interface, par le catalogue
+  // (`lib/i18n/person-messages`). Sinon, une phrase du serveur connue est montrée en français
+  // (`lib/i18n/server-words`).
+  return new Error(
+    personMessage(body) ??
+      serverWords(
+        message ??
+          fallback ??
+          t("La requête a échoué.", "That request failed."),
+      ),
+  );
+}
+
+/**
  * A request that throws when the server says no, carrying the server's own message.
  *
  * With a `key`, the JSON body is parsed and that key unwrapped, so a caller receives the payload
@@ -95,28 +125,7 @@ export async function client<T>(
 
   const response = await send(path, options);
 
-  if (!response.ok) {
-    /*
-     * The server's message is the useful one: it names the field or the permission that failed. The
-     * fallback is only for the cases where it sent none, or sent something that is not JSON.
-     */
-    const body: unknown = await response.json().catch(() => undefined);
-    const message =
-      typeof body === "object" && body !== null
-        ? (body as { error?: string }).error
-        : undefined;
-    // Escouade (#187) : un code connu est dit dans la langue de l'interface, par le catalogue
-    // (`lib/i18n/person-messages`). Sinon, une phrase du serveur connue est montrée en français
-    // (`lib/i18n/server-words`).
-    throw new Error(
-      personMessage(body) ??
-        serverWords(
-          message ??
-            options.fallback ??
-            t("La requête a échoué.", "That request failed."),
-        ),
-    );
-  }
+  if (!response.ok) throw await failureOf(response, options.fallback);
 
   if (key === undefined) return response;
 

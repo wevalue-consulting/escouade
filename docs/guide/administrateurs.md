@@ -1215,7 +1215,10 @@ Côté serveur, les dossiers de l'ordinateur ne sont plus servis du tout (#181) 
 ouvrait à l'application de bureau n'est plus construit, `/api/host-access` répond 404, et aucun outil
 `host_*` (« lister les dossiers de l'ordinateur », lire, écrire, lancer une commande) n'entre dans la
 liste d'outils d'un collègue IA. Une validation en attente qui nommait un de ces outils est refusée
-quand on l'autorise. `OPENBOT_DESKTOP_HOST_TOKEN` n'est plus lue.
+quand on l'autorise. `OPENBOT_DESKTOP_HOST_TOKEN` n'est plus lue, et `docker-compose.yml` ne la
+transmet plus. **Administration → Ordinateurs** lit ce 404 comme « pas de bureau » : la section
+**Dossiers de cet ordinateur** reste masquée, sans message d'erreur, et la page ne relance plus la
+route.
 
 Ceux des courtiers d'applications, de Slack et Teams, des SMS et des abonnements :
 

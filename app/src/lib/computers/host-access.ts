@@ -3,7 +3,7 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
-import { client } from "@/lib/client";
+import { client, failureOf, tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
 
 export type HostFolderGrant = {
@@ -55,17 +55,35 @@ function invalidateHostAccess(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: hostAccessKeys.all });
 }
 
+/**
+ * Escouade (#181) : le serveur ne monte plus `/api/host-access` (le courtier du bureau n'est plus
+ * construit), et la route répond 404. Ce 404 est une réponse, pas une panne : il se lit « pas de
+ * bureau », comme `desktop: false`, et l'écran masque la section au lieu d'afficher une erreur.
+ */
+export const NO_DESKTOP: HostAccessStatus = {
+  connected: false,
+  desktop: false,
+  grants: [],
+  pending: [],
+};
+
+const FALLBACK = t(
+  "Impossible de charger l'accès aux dossiers.",
+  "Folder access could not be loaded.",
+);
+
 export function hostAccessQueryOptions() {
   return queryOptions({
     queryKey: hostAccessKeys.status(),
-    refetchInterval: 2_000,
-    queryFn: (): Promise<HostAccessStatus> =>
-      client("/api/host-access", {
-        fallback: t(
-          "Impossible de charger l'accès aux dossiers.",
-          "Folder access could not be loaded.",
-        ),
-      }).then((response) => response.json()),
+    // Sans bureau, aucun hôte ne répondra jamais : plus de relance.
+    refetchInterval: (query) =>
+      query.state.data?.desktop === false ? false : 2_000,
+    queryFn: async (): Promise<HostAccessStatus> => {
+      const response = await tryClient("/api/host-access");
+      if (response.status === 404) return NO_DESKTOP;
+      if (!response.ok) throw await failureOf(response, FALLBACK);
+      return response.json();
+    },
   });
 }
 

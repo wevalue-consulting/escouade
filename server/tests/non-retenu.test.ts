@@ -7,6 +7,11 @@ import {
   planModelForEnvironment,
   subscriptionLeftovers,
 } from "../src/agents/plan-model";
+import {
+  type ApprovedActionDependencies,
+  createApprovedActionExecutor,
+} from "../src/approvals/execute";
+import { approvalAction } from "../src/approvals/types";
 import { runtimeModelForEnvironment } from "../src/copilot";
 import { modelSourceFor } from "../src/model-catalogue";
 
@@ -104,6 +109,54 @@ describe("index.ts ne branche plus le courtier `host-access`", () => {
   test("une approbation qui nomme un outil `host_*` ne trouve aucun outil", () => {
     expect(index).toContain("hostTools: () => [],");
   });
+
+  test("autorisée, une validation en attente sur `host_list_folders` est refusée, et rien ne part", async () => {
+    const appels: unknown[] = [];
+    // Les dépendances qu'`index.ts` donne à l'exécuteur, pour ce qui compte ici : aucun outil `host_*`.
+    const execute = createApprovedActionExecutor({
+      sourceFor: async () => ({ channelId: "canal" }),
+      gate: async () => undefined,
+      computerTools: async () => [],
+      hostTools: () => [],
+      callTool: async (input: unknown) => {
+        appels.push(input);
+        return { text: "parti", isError: false };
+      },
+      answer: (result: { text: string }) => result.text,
+      privateShareToolRef: "openbot/private_share",
+      refusalMarker: "REFUSED:",
+      personInitiator: { kind: "person", id: "" },
+      coordinationCall: async (input: unknown) => {
+        appels.push(input);
+        return null;
+      },
+      credentialActorFor: async () => "personne",
+    } as unknown as ApprovedActionDependencies);
+    const action = approvalAction({
+      actorId: "personne",
+      botId: "general",
+      toolRef: "host-access/list_folders",
+      effect: "read",
+      scope: "host-access",
+      args: {},
+      target: { serverId: "host-access", toolName: "list_folders" },
+      continuation: {
+        runId: "run",
+        threadId: "fil",
+        toolCallId: "appel",
+        toolName: "host_list_folders",
+        args: {},
+        messages: [],
+        state: {},
+        context: [],
+        forwardedProps: {},
+      },
+    });
+    await expect(execute(action)).rejects.toThrow(
+      "That host tool is no longer available.",
+    );
+    expect(appels).toEqual([]);
+  });
 });
 
 describe("`.env.example`", () => {
@@ -126,6 +179,7 @@ describe("`.env.example`", () => {
       "TWILIO_AUTH_TOKEN=",
       "TWILIO_VERIFY_SERVICE_SID=",
       "TWILIO_FROM_NUMBER=",
+      "DELIVERY_PUBLIC_URL=",
       "EXPO_PROJECT_ID=",
       "EXPO_ACCESS_TOKEN=",
       "OPENBOT_EXPO_PUSH=",

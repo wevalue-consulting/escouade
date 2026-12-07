@@ -2,8 +2,11 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mintRunAssertion } from "../src/agents/callback-token";
+import { REFUSAL_MARKER } from "../src/plugins/tools";
 import {
+  BOT,
   type BootDatabase,
   createBootDatabase,
   say,
@@ -126,4 +129,49 @@ describe("le serveur complet, avec une variable d'abonnement posée", () => {
     },
     180_000,
   );
+});
+
+describe("le serveur complet, devant un rappel signé qui nomme un outil `host_*`", () => {
+  test("le refuse : aucun courtier ne le sert", async () => {
+    const cle = randomBytes(32).toString("base64");
+    const serveur = await startServer({
+      databaseUrl: database.url,
+      modelPort: modele.port as number,
+      extraEnv: {
+        KEY_ENCRYPTION_KEY: cle,
+        AGENT_TOOL_TOKEN: "jeton-des-rappels-de-test",
+      },
+    });
+    try {
+      for (const name of ["host_list_folders", "host_read_file"]) {
+        const reponse = await fetch(
+          `http://127.0.0.1:${serveur.port}/api/agent-tools/call`,
+          {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-openbot-agent-token": "jeton-des-rappels-de-test",
+            },
+            body: JSON.stringify({
+              name,
+              args: { grantId: "grant-1", path: "notes.txt" },
+              run: mintRunAssertion(
+                { botId: BOT, actorId: "dev-local-user", runId: randomUUID() },
+                cle,
+              ),
+            }),
+          },
+        );
+        expect({ name, statut: reponse.status }).toEqual({ name, statut: 200 });
+        const corps = (await reponse.json()) as Record<string, unknown>;
+        expect({ name, ...corps } as Record<string, unknown>).toEqual({
+          name,
+          text: `${REFUSAL_MARKER} That host tool is not available in this deployment.`,
+          isError: true,
+        });
+      }
+    } finally {
+      await serveur.stop();
+    }
+  }, 180_000);
 });
