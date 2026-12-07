@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+
 # Guide du RSSI
 
 Cette page dit ce qu'Escouade garantit, comment le vérifier, et ce qui reste à livrer. Elle sert de

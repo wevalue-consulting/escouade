@@ -7,11 +7,11 @@ Statut : proposée le 5 décembre 2026 d'après l'analyse de cohérence de `main
 ([#170](https://github.com/wevalue-consulting/escouade/issues/170)), à relire par la session de
 pilotage de Félix.
 
-Étape : v1. L'instance WeValue est déjà installée : elle tourne sur l'image de ce dépôt
-depuis le 5 décembre 2026. Reste son ouverture aux Valuers
+Étape : v1. Une première instance est déjà installée : elle tourne sur l'image de ce dépôt.
+Reste son ouverture aux Valuers
 ([#19](https://github.com/wevalue-consulting/escouade/issues/19)). Avant cette ouverture, cette spec ne demande
 qu'un réglage à l'écran de l'instance, sans code (les catégories sensibles), et #112, qui durcit
-« tout autoriser » que l'instance garde (question 6) ; son code vient avant l'homologation
+« tout autoriser » pour une instance qui le garde (question 6) ; son code vient avant l'homologation
 (question 8). Lot : homologation.
 
 Relue par la session de pilotage le 5 décembre 2026 (PR #173). Les choix qu'elle laissait ouverts
@@ -44,11 +44,11 @@ présente comme fermés, ou qu'il ne dit pas :
 
 Un administrateur qui suit le guide d'installation (`cp .env.example .env`, puis
 `bash scripts/start.sh`, `docs/guide/administrateurs.md:31-45`) a tous ces défauts. Le profil
-souverain (`.env.souverain.example`) en ferme une partie, s'il est recopié. L'instance WeValue est
-déjà installée : avant son ouverture aux Valuers, elle règle à l'écran les catégories sensibles, et
-#112 durcit « tout autoriser », qu'elle garde (question 6) ; le code ferme le reste avant
-l'homologation (question 8). Chaque défaut qui change la touche donc à sa mise à jour : chaque issue dit ce
-que l'instance pose avant la version qui le porte.
+souverain (`.env.souverain.example`) en ferme une partie, s'il est recopié. Une instance déjà
+installée règle à l'écran les catégories sensibles avant son ouverture, et
+#112 durcit « tout autoriser » pour celle qui le garde (question 6) ; le code ferme le reste avant
+l'homologation (question 8). Chaque défaut qui change touche donc une instance installée à sa mise à jour : chaque issue dit ce
+qu'une instance pose avant la version qui le porte.
 
 Principe : ce que le guide du RSSI promet est le comportement par défaut, sans réglage. Ce qui
 s'ouvre s'ouvre par une variable que l'exploitant écrit, ou par un administrateur à l'écran. Là où le
@@ -314,7 +314,7 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
   d'aujourd'hui ; le guide de l'administrateur et le CHANGELOG le disent (question 6).
 - **Ce qui reste à #112** : durcir « tout autoriser » pour qui le choisit (adresses privées et
   réservées refusées, même résolues depuis un nom public) et fermer l'adresse de SearXNG. #112 passe
-  avant l'ouverture de l'instance WeValue aux Valuers, qui garde « tout autoriser » (question 6).
+  avant l'ouverture aux Valuers, pour une instance qui garde « tout autoriser » (question 6).
 
 ### 3. Les actions sensibles demandent à chaque fois
 
@@ -345,11 +345,11 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
   ci-dessous). Aujourd'hui, quand l'administrateur choisit lui-même « Demander à chaque fois », une
   règle « L'agent le fait lui-même » devient aussi « Demander ». L'issue tranche si la même préséance
   vaut dans ce cas, le dit dans le guide de l'administrateur et le montre par un test. C'est le cas
-  de l'instance WeValue, qui règle ses catégories à l'écran avant l'ouverture aux Valuers
+  de toute instance qui règle ses catégories à l'écran, ce qui précède l'ouverture aux Valuers
   (question 8).
 - **L'existant.** Les « Toujours ici » et « Pour cette conversation » déjà donnés pour une catégorie
   cessent de s'appliquer, comme aujourd'hui sous « Demander à chaque fois » ; ils reprennent effet si
-  l'administrateur rouvre la catégorie. Sur l'instance WeValue, ils cessent de s'appliquer dès que
+  l'administrateur rouvre la catégorie. Sur une instance déjà en service, ils cessent de s'appliquer dès que
   l'administrateur règle les catégories sur « Demander à chaque fois », avant l'ouverture aux Valuers
   (question 8) : les personnes qui s'en servent déjà en sont prévenues avant ce réglage.
 - **Les cartes hors de `closedKind`.** La carte d'une tâche garde `closed` depuis #171 (PR #172) :
@@ -390,8 +390,8 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
   proposent. Une ligne déjà en base reste affichée, ses appels et la relecture de ses outils sont
   refusés. L'administrateur lit : « Notion est fermé sur ce déploiement : l'exploitant ne l'a pas
   nommé dans OPENBOT_CATALOGUE_APPS. Rien n'a été envoyé. »
-- **Notion reste en v1** (#18) : l'instance WeValue s'en sert. Elle pose
-  `OPENBOT_CATALOGUE_APPS=notion` dans sa configuration (`escouade-wevalue`) avant la version qui
+- **Notion reste en v1** (#18) : une instance en service s'en sert. Elle pose
+  `OPENBOT_CATALOGUE_APPS=notion` dans sa configuration avant la version qui
   ferme Notion.
 - **Le paquet par défaut.** « Trouver un document », « Ce qui a changé récemment » et « Vérifier une
   affirmation dans une source » sont réécrites sur Docs (`lasuite-docs/search_documents`,
@@ -480,11 +480,11 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
   (COMPUTER_SUPERVISOR_URL), ou écrivez OPENBOT_SHARED_COMPUTER=true pour accepter ce partage, puis
   redémarrez Escouade. » Le chart Helm, dont c'était le mode par défaut, est retiré depuis le
   6 décembre 2026 (#105).
-- **L'instance WeValue est exactement ce cas.** Elle réunit les trois conditions : l'image
+- **Une instance déjà installée peut être exactement ce cas.** Elle réunit alors les trois conditions : l'image
   tout-en-un sans superviseur, un fournisseur d'identité configuré, et plusieurs personnes. Le refus
   l'empêcherait de démarrer à la mise à jour. Elle pose donc `OPENBOT_SHARED_COMPUTER=true` avant
   l'image qui apporte le refus, et inscrit ce choix dans ses propres décisions (question 5,
-  tranchée : (a)). Le partage y est déjà une décision consciente.
+  tranchée : (a)). Le partage y est alors une décision consciente.
 - **Registre** (`rssi.md:425-426`), réécrit : « La base refuse toute modification d'une ligne du
   registre, et toute suppression, sauf celle des lignes plus anciennes que la durée de conservation
   que déclare la purge (`AUDIT_RETENTION_DAYS` ; non posée, conservation illimitée). Cette garantie
@@ -496,7 +496,7 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
 
 1. **Corriger seulement les guides**, en disant les défauts ouverts. Écartée pour le modèle, le
    réseau, les catégories, les applications, la mémoire et la clé : un RSSI demande des défauts
-   fermés, et l'instance WeValue tourne sur l'image de ce dépôt. Retenue pour l'isolation et le
+   fermés, et les instances en service tournent sur l'image de ce dépôt. Retenue pour l'isolation et le
    registre, où le code ne change pas à un coût raisonnable.
 2. **Faire de `.env.example` le profil souverain.** Écartée : un défaut dans le code tient quel que
    soit le fichier de départ (image, composition, `.env` ancien).
@@ -524,16 +524,16 @@ une proposition ; l'issue le confirme ou le change. Les textes ci-dessous sont l
 
 | Risque | Mesure |
 |---|---|
-| Après la mise à jour, un collègue IA ne lit plus aucune page (Veille, lecture des résultats de recherche), sur toute instance déjà installée, l'instance WeValue comprise. | La politique réseau est en base (`network_policies`) et se règle à l'écran : ni une variable ni le paquet ne la posent. Une installation sans ligne dans cette table passe à « rien n'est joignable » ; c'est le cas de l'instance WeValue aujourd'hui. Avant la version qui porte #176, un administrateur de chaque instance pose sa liste, ou « Autoriser tout accès au réseau », dans Administration > Ordinateurs > Réseau ; l'instance WeValue pose « Autoriser tout accès au réseau » (question 6). Le guide de l'administrateur et le CHANGELOG le disent ; le refus dit où ajouter un site ; le guide donne une liste d'exemple. |
+| Après la mise à jour, un collègue IA ne lit plus aucune page (Veille, lecture des résultats de recherche), sur toute instance déjà installée. | La politique réseau est en base (`network_policies`) et se règle à l'écran : ni une variable ni le paquet ne la posent. Une installation sans ligne dans cette table passe à « rien n'est joignable » ; c'est le cas d'une instance qui n'a jamais réglé son réseau à l'écran. Avant la version qui porte #176, un administrateur de chaque instance pose sa liste, ou « Autoriser tout accès au réseau », dans Administration > Ordinateurs > Réseau ; une instance qui garde « tout autoriser » pour sa veille pose « Autoriser tout accès au réseau » (question 6). Le guide de l'administrateur et le CHANGELOG le disent ; le refus dit où ajouter un site ; le guide donne une liste d'exemple. |
 | La liste d'autorisation donne un faux sentiment de fermeture : une connexion directe du terminal la contourne. | Le guide du RSSI le dit dans la ligne du réseau ; la fermeture au niveau du réseau reste dans #12 et #112. |
-| Plus de cartes : une tâche programmée qui envoie attend une validation à chaque fois. | Voulu. L'administrateur rouvre une catégorie à l'écran. À mesurer après quelques semaines sur l'instance WeValue. |
-| Des « Toujours ici » donnés avant cessent de s'appliquer, y compris sur l'instance WeValue. | Réversible : ils reprennent effet si l'administrateur rouvre la catégorie. Sur l'instance WeValue, dit à ceux qui s'en servent avant le réglage à l'écran (question 8) ; ailleurs, dans la note de version et dans le CHANGELOG. |
+| Plus de cartes : une tâche programmée qui envoie attend une validation à chaque fois. | Voulu. L'administrateur rouvre une catégorie à l'écran. À mesurer après quelques semaines sur une instance en service. |
+| Des « Toujours ici » donnés avant cessent de s'appliquer, y compris sur une instance déjà en service. | Réversible : ils reprennent effet si l'administrateur rouvre la catégorie. Sur une instance qui règle ses catégories à l'écran, dit à ceux qui s'en servent avant ce réglage (question 8) ; ailleurs, dans la note de version et dans le CHANGELOG. |
 | Sous le nouveau défaut, une règle « L'agent le fait lui-même », d'équipe ou personnelle, deviendrait « Demander » sur une catégorie : la personne pourrait autoriser l'action une fois. Changer la préséance pourrait aussi laisser passer une règle « Autoriser ». | Question 1, tranchée : (b). La règle garde son effet, test à l'appui (§3, « La préséance ») ; le test d'un « Toujours ici » posé avant montre qu'une règle « Autoriser » reste sans effet, et un mutant le vérifie. |
 | La carte d'un partage privé reste ouverte sous le nouveau défaut : elle ne passe pas par `closedKind`. | #174 la ferme, et passe avant #177. Le « Terminé quand » de #177 vérifie cette carte. |
 | Un essai rapide avec une clé OpenAI ne démarre plus. | Le refus donne l'adresse à écrire, pour Albert comme pour OpenAI. |
-| Une installation d'essai sur la clé d'exemple ne démarre plus, et ses secrets chiffrés sont perdus en changeant de clé. | Le refus dit quoi faire ; les secrets (clés, connexions) se ressaisissent. Changer la clé d'une installation qui a déjà un coffre le rend illisible : le guide d'installation le dit. Une instance qui tourne sur l'image a déjà sa propre clé, car l'image refuse la clé d'exemple (`NODE_ENV=production`) : l'instance WeValue n'est pas touchée. |
-| Notion, déjà ajouté sur une instance, se ferme. | La ligne reste affichée, le refus nomme la variable. L'instance WeValue pose `OPENBOT_CATALOGUE_APPS=notion` avant la version qui ferme Notion. |
-| L'ordinateur partagé refuse de démarrer sur une instance à plusieurs personnes, l'instance WeValue comprise. | Question 5, tranchée : (a). L'instance WeValue pose `OPENBOT_SHARED_COMPUTER=true` avant l'image qui apporte le refus ; le refus dit la variable ; le CHANGELOG le dit. |
+| Une installation d'essai sur la clé d'exemple ne démarre plus, et ses secrets chiffrés sont perdus en changeant de clé. | Le refus dit quoi faire ; les secrets (clés, connexions) se ressaisissent. Changer la clé d'une installation qui a déjà un coffre le rend illisible : le guide d'installation le dit. Une instance qui tourne sur l'image a déjà sa propre clé, car l'image refuse la clé d'exemple (`NODE_ENV=production`) : une instance installée depuis l'image n'est pas touchée. |
+| Notion, déjà ajouté sur une instance, se ferme. | La ligne reste affichée, le refus nomme la variable. Une instance qui se sert de Notion pose `OPENBOT_CATALOGUE_APPS=notion` avant la version qui ferme Notion. |
+| L'ordinateur partagé refuse de démarrer sur une instance à plusieurs personnes déjà installée. | Question 5, tranchée : (a). Une telle instance pose `OPENBOT_SHARED_COMPUTER=true` avant l'image qui apporte le refus ; le refus dit la variable ; le CHANGELOG le dit. |
 | Une valeur mal écrite rouvre un défaut (`OPENBOT_MEMORY_SOURCE_DEFAULTS=off` vaut ouvert aujourd'hui). | Valeurs admises listées ; toute autre refuse le démarrage. |
 | Des tests supposent les anciens défauts (`allow_all`, `"open"`, clé d'exemple). | Mis à jour dans la PR qui change le défaut, jamais mis de côté (règle 3 de CLAUDE.md). Les tests de #169 règlent la catégorie de façon explicite, pour ne pas casser au changement de défaut. |
 | Le refus de l'ordinateur partagé bloquait le chart, dont c'était le mode par défaut. | Sans objet depuis le retrait du chart, le 6 décembre 2026 (#105). L'image tout-en-un reste concernée : `OPENBOT_SHARED_COMPUTER=true` l'accepte en connaissance de cause. |
@@ -583,41 +583,41 @@ du README).
    un collègue IA « Isolé » public.
 5. **L'ordinateur partagé à plusieurs personnes.** **Tranché le 5 décembre 2026 par Félix et
    Yacine** : (a). Le serveur refuse de démarrer sans `OPENBOT_SHARED_COMPUTER=true` (§8).
-   L'instance WeValue, qui réunit les trois conditions, pose cette variable avant l'image qui apporte
+   Une instance qui réunit les trois conditions pose cette variable avant l'image qui apporte
    le refus, et inscrit ce choix dans ses propres décisions. La composition du dépôt et `start.sh`
    utilisent déjà le superviseur, qui l'emporte ; reste concernée l'image tout-en-un (le chart
-   l'était aussi jusqu'à son retrait, le 6 décembre 2026, #105). Le partage est déjà une décision
-   consciente de l'instance, et c'est pour cette raison que le terminal y est coupé ; le refus
+   l'était aussi jusqu'à son retrait, le 6 décembre 2026, #105). Pour une telle instance, le partage est
+   une décision consciente, qui peut la conduire à couper le terminal ; le refus
    l'écrit noir sur blanc, et protège une administration qui n'aurait pas pris cette décision.
-   Écartées : (b), un avertissement au démarrage sans refus ; (c), passer l'instance au superviseur,
+   Écartées : (b), un avertissement au démarrage sans refus ; (c), passer une telle instance au superviseur,
    qui demande plus de mémoire et une socket Docker montée.
 6. **Le réseau par défaut.** **Tranché le 5 décembre 2026 par Félix et Yacine** : une liste vide
    comme défaut du produit. Le guide donne une liste d'exemple, que l'administrateur recopie ; la
    liste vit en base (§2).
-   Revu par Félix le même jour, pour l'instance WeValue : une liste
-   fermée couperait la Veille de toute source nouvelle. L'instance garde donc « tout autoriser », et
-   #112 passe avant son ouverture aux Valuers : elle refuse les adresses privées et réservées, même
+   Revu par Félix le même jour, pour une instance qui fait de la veille : une liste
+   fermée couperait la Veille de toute source nouvelle. Une telle instance garde donc « tout autoriser », et
+   #112 passe avant l'ouverture aux Valuers : elle refuse les adresses privées et réservées, même
    sous « tout autoriser », et ferme l'adresse de SearXNG. Un administrateur
    y pose « Autoriser tout accès au réseau » avant la version qui porte #176.
    Écartées : une variable de l'exploitant en plus de la liste vide (par exemple
    `OPENBOT_NETWORK_ALLOWLIST`), pour relire tout changement en PR ; une liste de départ livrée (sites
-   publics de l'État) ; une liste fermée sur l'instance WeValue dès l'ouverture aux Valuers.
+   publics de l'État) ; une liste fermée sur une telle instance dès l'ouverture aux Valuers.
 7. **La clé d'exemple dans les tests.** **Tranché par le pilotage le 5 décembre 2026.** Refusée
    partout sauf sous `NODE_ENV=test`, que `bun test` pose quand elle manque : oui. L'issue vérifie que
    les tests qui lancent le serveur complet héritent de cette valeur, et leur donne sinon une clé
    générée.
-8. **Ce qui précède l'ouverture de l'instance WeValue aux Valuers.** **Tranché le 5 décembre 2026
+8. **Ce qui précède l'ouverture aux Valuers.** **Tranché le 5 décembre 2026
    par Félix et Yacine** : (b). L'instance est installée ; il y a deux jalons : l'ouverture aux
    Valuers (#19), puis l'homologation et l'ouverture du dépôt.
    - Avant les Valuers : quatre issues, #182 (spec 09, les écrans en anglais et sans effet), #186 et
      #188 (spec 11, le skill de rédaction et les textes en dur, dont « Default » dans le sélecteur de
      modèle) et #184 (spec 10, le premier écran), plus un réglage à l'écran de l'instance, sans
-     code : les catégories sensibles sur « Demander à chaque fois ». Et #112 : l'instance garde
+     code : les catégories sensibles sur « Demander à chaque fois ». Et #112, pour une instance qui garde
      « tout autoriser » (question 6, revue par Félix).
    - Avant l'homologation : le reste de la spec 08, sauf la part de #178 qui passe au pilote
      (découpage, point 4), et #183.
 
-   Sur l'instance, plusieurs issues ne changent rien : #175, car son adresse de modèle est écrite ;
+   Sur une instance qui suit le profil souverain, plusieurs issues ne changent rien : #175, car son adresse de modèle est écrite ;
    #179, car l'image refuse déjà la clé d'exemple ; la part mémoire de #178. Ce qu'un Valuer voit ou
    risque se règle ainsi : « Toujours ici » sur un envoi, à l'écran ; un navigateur qui joint tout
    Internet reste voulu pour la Veille, et #112 lui ferme les adresses privées et SearXNG ; des écrans
@@ -717,7 +717,7 @@ Issue 6, le guide du RSSI :
   « ne tient pas contre le compte de base de données de l'application ». `AUDIT_RETENTION_DAYS` est
   dans « Ce qu'il faut vérifier soi-même ».
 - À plusieurs personnes, l'ordinateur partagé refuse le démarrage sans
-  `OPENBOT_SHARED_COMPUTER=true`, avec le texte prévu, test à l'appui ; l'instance WeValue a posé la
+  `OPENBOT_SHARED_COMPUTER=true`, avec le texte prévu, test à l'appui ; une instance déjà installée dans ce cas a posé la
   variable avant la version qui apporte le refus.
 
 ## Découpage en issues
@@ -729,7 +729,7 @@ séparés, l'export du registre et le dossier de sécurité. #12 est à « Plus 
 alors que cette spec en tire trois parts en v1 : à aligner.
 
 Aucune issue de cette spec ne retire de données ni n'ajoute de migration. Aucune ne précède
-l'ouverture aux Valuers : avant elle, l'instance règle à l'écran ses catégories sensibles et sa liste
+l'ouverture aux Valuers : avant elle, une instance règle à l'écran ses catégories sensibles et sa liste
 réseau (question 8). Toutes précèdent l'homologation, sauf la part de l'issue 4 qui passe au
 pilote.
 
@@ -738,7 +738,7 @@ pilote.
    `rssi.md`). [#175](https://github.com/wevalue-consulting/escouade/issues/175).
 2. Réseau de l'ordinateur des collègues IA fermé par défaut (§2). Zone sensible : oui,
    `server/src/computer/policy-network.ts` et `server/src/admin/network-*`. Prérequis : aucun
-   (question 6 tranchée : liste vide) ; indépendante de #112, qui durcit « tout autoriser ». Prérequis sur l'instance WeValue : « Autoriser
+   (question 6 tranchée : liste vide) ; indépendante de #112, qui durcit « tout autoriser ». Prérequis sur une instance qui garde « tout autoriser » : « Autoriser
    tout accès au réseau » posé à l'écran avant la version (question 6) ; #112 passe avant, dès
    l'ouverture aux Valuers. Reprend une part de #12, complète #112. [#176](https://github.com/wevalue-consulting/escouade/issues/176).
 3. Actions sensibles demandées à chaque fois par défaut, et politique d'action dite telle qu'elle
@@ -751,7 +751,7 @@ pilote.
    4. cette issue, qui réécrit en une fois les paragraphes de #132, #158, #171, #169 et #174.
 
    La PR #166 touche aussi `approvals/service.ts` et `administrateurs.md` : elle est fusionnée
-   avant, ou cette issue se rebase dessus. Sur l'instance WeValue, les catégories sont déjà
+   avant, ou cette issue se rebase dessus. Sur une instance où les catégories sont déjà
    réglées à l'écran sur « Demander à chaque fois » (question 8) : la version n'y change que ce que
    l'issue tranche pour une règle « L'agent le fait lui-même » sous ce réglage. Réduit #169, ne couvre pas #174. [#177](https://github.com/wevalue-consulting/escouade/issues/177).
 4. Google Drive et Notion ouverts par l'exploitant, paquet par défaut, sources de mémoire coupées
@@ -760,14 +760,14 @@ pilote.
    **Tranché le 5 décembre 2026 par Félix et Yacine** : l'issue est coupée en deux. La mémoire (§5)
    reste dans #178, en v1, avant l'homologation. La variable du catalogue et le paquet par défaut
    (§4) passent au pilote administration, puisque la question 3 les met hors v1 :
-   [#205](https://github.com/wevalue-consulting/escouade/issues/205). L'instance WeValue se sert de
-   Notion : elle pose `OPENBOT_CATALOGUE_APPS=notion` avant la version qui ferme Notion.
+   [#205](https://github.com/wevalue-consulting/escouade/issues/205). Une instance qui se sert de
+   Notion pose `OPENBOT_CATALOGUE_APPS=notion` avant la version qui ferme Notion.
    Écartée : une seule issue, toute en v1. [#178](https://github.com/wevalue-consulting/escouade/issues/178).
 5. Installation : clé du coffre vérifiée, `start.sh` sans ligne de commande de CopilotKit,
    `.env.example` (§6 et §7). Zone sensible : non. Prérequis : issue 1 (`.env.example`, `rssi.md`).
    Partage avec #181 les lignes Composio de `.env.example`. [#179](https://github.com/wevalue-consulting/escouade/issues/179).
 6. Guide du RSSI : isolation et registre, ordinateur partagé à plusieurs personnes (§8). Zone
-   sensible : non. Prérequis : l'instance WeValue a posé
+   sensible : non. Prérequis : une instance déjà installée dans ce cas a posé
    `OPENBOT_SHARED_COMPUTER=true` avant la version (question 5 tranchée : (a)). La protection du registre par des rôles séparés
    reste à #12. [#180](https://github.com/wevalue-consulting/escouade/issues/180).
 

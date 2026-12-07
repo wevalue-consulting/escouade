@@ -136,9 +136,9 @@ Non-objectifs :
 
 ### 1. Une instance à part
 
-Le bac à sable public a son adresse propre et n'est jamais l'instance WeValue : sa base, ses secrets
-et ses clés de modèle sont séparés. WeValue l'opère : sa configuration et son paquet vivent donc dans
-le dépôt privé `escouade-wevalue`. Le dépôt d'Escouade ne reçoit que le mode bac à sable, générique,
+Le bac à sable public a son adresse propre et n'est jamais l'instance de travail de son exploitant : sa base, ses secrets
+et ses clés de modèle sont séparés. L'éditeur l'opère : sa configuration et son paquet vivent donc dans
+le dépôt privé de l'exploitant. Le dépôt d'Escouade ne reçoit que le mode bac à sable, générique,
 décrit ci-dessous. Sa configuration change par un redéploiement, jamais depuis l'interface.
 
 ### 2. Le mode bac à sable : une liste blanche
@@ -274,7 +274,7 @@ l'exploitant ne croie pas actif un réglage que le mode coupe :
 
 ### 3. L'accès : un administrateur, des visiteurs
 
-Décision de Yacine, mainteneur, le 4 décembre 2026 : un administrateur de WeValue se connecte par
+Décision de Yacine, mainteneur, le 4 décembre 2026 : un administrateur de l'exploitant se connecte par
 ProConnect. Il est le seul nommé dans `INITIAL_ADMIN_EMAILS` et le seul admis par ProConnect ; il lit
 le registre et traite les abus. Les visiteurs entrent par un compte jetable anonyme, après une preuve
 de travail. Les trois refus de démarrage du code sont satisfaits, pas contournés.
@@ -282,7 +282,7 @@ de travail. Les trois refus de démarrage du code sont satisfaits, pas contourn�
 | Refus du code | En mode bac à sable |
 |---|---|
 | Better Auth sans fournisseur d'identité (`config.ts:1058-1064`) | ProConnect est configuré : le refus ne joue pas. |
-| Connexion sans adresse dans `INITIAL_ADMIN_EMAILS` (`config.ts:1084-1092`) | La variable nomme l'administrateur, ou les administrateurs, de WeValue. |
+| Connexion sans adresse dans `INITIAL_ADMIN_EMAILS` (`config.ts:1084-1092`) | La variable nomme l'administrateur, ou les administrateurs, de l'exploitant. |
 | Ni fournisseur ni `OPENBOT_SINGLE_USER` (`dev-actor.ts:84`) | Le fournisseur existe : le mode un seul administrateur n'est jamais pris. `OPENBOT_SINGLE_USER` posé fait en plus refuser le démarrage (point 2). |
 
 - En mode bac à sable, les deux crochets de Better Auth (`server/src/auth/index.ts:461` et `:522`)
@@ -535,7 +535,7 @@ Restent, chacun pour une durée écrite dans l'information RGPD :
   compte.
 - Des mentions légales et une information RGPD, sur le bac à sable public et sur le site : aucune
   donnée personnelle demandée, adresse IP gardée 7 jours pour limiter les abus, durée de chaque copie
-  (point 7). Leur texte, qui nomme l'exploitant, vit dans `escouade-wevalue` ; le mode n'en affiche
+  (point 7). Leur texte, qui nomme l'exploitant, vit dans son dépôt privé ; le mode n'en affiche
   que les liens, donnés par `PUBLIC_SANDBOX_LEGAL_URL` et `PUBLIC_SANDBOX_PRIVACY_URL`.
 
 ## Autres voies écartées
@@ -551,8 +551,8 @@ Restent, chacun pour une durée écrite dans l'information RGPD :
 4. **Des comptes nominatifs pour les visiteurs, par e-mail ou ProConnect.** Écartée : de la friction,
    des données personnelles à gérer, et ProConnect demande un compte professionnel rattaché à un
    SIRET, qu'un visiteur quelconque n'a pas. ProConnect ne sert qu'à l'administrateur.
-5. **Un espace de démonstration dans l'instance WeValue.** Écartée : des visiteurs anonymes à côté des
-   données réelles des Valuers.
+5. **Un espace de démonstration dans une instance de travail.** Écartée : des visiteurs anonymes à côté des
+   données réelles de ses utilisateurs.
 6. **Une purge seulement la nuit.** Écartée : un compte vivrait jusqu'à 48 heures.
 7. **Une liste des fonctions à couper.** Écartée : chaque version ajoute des fonctions qui sortent du
    déploiement, et une liste noire en oublie. Le mode est une liste blanche.
@@ -577,7 +577,7 @@ Restent, chacun pour une durée écrite dans l'information RGPD :
 
 | Risque | Mesure |
 |---|---|
-| Le serveur du bac à sable public sert de relais anonyme vers Internet. | Mode en liste blanche ; pas d'ordinateur du collègue IA, sortie réseau fermée en plus ; le serveur refuse de démarrer sinon. Sortie réseau limitée aussi au niveau de l'instance (`escouade-wevalue`). |
+| Le serveur du bac à sable public sert de relais anonyme vers Internet. | Mode en liste blanche ; pas d'ordinateur du collègue IA, sortie réseau fermée en plus ; le serveur refuse de démarrer sinon. Sortie réseau limitée aussi au niveau de l'instance (dépôt privé de l'exploitant). |
 | Un visiteur lit ou modifie les données d'un autre, ou y laisse un texte piégé. | Une copie des données par compte ; document pris dans `bac_a_sable_comptes`, jamais dans ce que demande le modèle ; aucun outil de liste ; clé d'un compte Grist limité à l'organisation Grist du bac à sable public. |
 | Une version future ajoute une route, un outil ou une tâche qui sort du déploiement. | Liste blanche aux trois points d'application, refus par défaut ; le test d'énumération échoue sur toute entrée non classée. |
 | Le chemin d'octroi du mode sert hors du bac à sable. | Il n'existe qu'en mode bac à sable ; refusé ailleurs, test à l'appui. |
@@ -598,7 +598,7 @@ Restent, chacun pour une durée écrite dans l'information RGPD :
 
 ## Questions ouvertes
 
-1. Ouvre-t-on avant ou après que l'instance WeValue a servi quelques semaines ? Proposition : après,
+1. Ouvre-t-on avant ou après que la première instance a servi quelques semaines ? Proposition : après,
    une fois le parcours de la spec 03 et le compteur de #69 en place.
 2. Albert ou Mistral ? Proposition : Albert si ses conditions d'utilisation permettent un bac à sable
    public ouvert par un prestataire ; Mistral sinon, après avoir cité, avec leur date, le lieu
@@ -611,7 +611,7 @@ Restent, chacun pour une durée écrite dans l'information RGPD :
 5. L'administrateur entre-t-il par ProConnect (point 3) ? Décision de Yacine, à confirmer par Félix :
    elle touche l'authentification, en zone sensible. ProConnect identifie les professionnels du
    public comme du privé, avec un compte rattaché au SIRET de leur organisation ; un consultant de
-   WeValue peut donc en avoir un. Reste à vérifier, avant #89, que le bac à sable public peut être
+   l'éditeur peut donc en avoir un. Reste à vérifier, avant #89, que le bac à sable public peut être
    déclaré comme fournisseur de service ProConnect, et à quelles conditions. Sinon, le point 3 est à
    reprendre avec un autre fournisseur pour l'administrateur.
 
@@ -685,7 +685,7 @@ Restent, chacun pour une durée écrite dans l'information RGPD :
    Prérequis : issues 2 et 4.
 7. Bac à sable public déployé : paquet, configuration, proxy de confiance, sortie réseau limitée au
    niveau de l'instance, mentions légales et information RGPD, plafond chez le fournisseur,
-   conditions d'Albert ou de Mistral vérifiées (v1, dépôt `escouade-wevalue`, [escouade-wevalue#37](https://github.com/wevalue-consulting/escouade-wevalue/issues/37)).
+   conditions d'Albert ou de Mistral vérifiées (v1, dépôt privé de l'exploitant).
    Prérequis : issues 1 à 6, spec 01 issues 1 à 3.
 8. Lien « Essayer » et information RGPD sur le site (v1, dépôt `escouade-site`,
    [escouade-site#9](https://github.com/wevalue-consulting/escouade-site/issues/9)). Prérequis : issue 7.

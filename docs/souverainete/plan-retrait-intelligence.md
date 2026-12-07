@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+
 # Fork souverain : état et plan de retrait de CopilotKit Intelligence
 
 Base : OpenBot v1.0.3 (13 novembre 2026), dernière version publiée avec le code complet du serveur
@@ -104,8 +107,8 @@ Limites connues :
 ## Fait (élagage, décembre 2026)
 
 L'amont OpenBot ne publie plus le code du serveur depuis la v1.1.0 : le fork ne suivra plus ses
-versions. Le dépôt ne garde que ce qui sert un déploiement pour une administration ou l'instance
-WeValue.
+versions. Le dépôt ne garde que ce qui sert un déploiement pour une administration ou la
+première instance.
 
 - **Retirés** : l'application de bureau (`desktop/`, Tauri), l'application mobile (`mobile/`, Expo),
   et 13 harnais de frameworks tiers que ni `docker-compose.yml`, ni les charts, ni le serveur ne
@@ -217,7 +220,7 @@ Décidé par Félix le 03/12 (#9), en trois lots :
 4. **Briques publiques** :
    - **Grist** : application d'Escouade (`server/src/plugins/grist.ts`), qui appelle l'API REST de
      Grist avec la clé d'un compte de service, sans serveur MCP (#88), en images figées (#87) ;
-     disponible en test. Reste Grist sur l'instance WeValue, dans le dépôt de l'instance.
+     disponible en test. Reste Grist sur la première instance, dans son dépôt privé.
    - **Docs** (#7) et **Fichiers** : connecteurs dans le déploiement, sans serveur MCP, avec le jeton
      de chaque personne (`lasuite-docs.ts`, `lasuite-drive.ts`) ; disponibles en test. Pile de test :
      `docker/lasuite/`.

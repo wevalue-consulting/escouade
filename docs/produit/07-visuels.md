@@ -169,7 +169,7 @@ Non-objectifs :
 5. **Dessiner le béret à la place de l'accessoire de la tête.** Écartée : il effacerait l'accessoire
    et ne marcherait pas sur une image déposée.
 6. **Le dépôt d'avatar en v1.** Écartée (décision du mainteneur, confirmée par Félix) : les 24 têtes
-   suffisent à l'instance WeValue, et le dépôt demande un stockage et une origine séparée. Il vient
+   suffisent à la première instance, et le dépôt demande un stockage et une origine séparée. Il vient
    avec le pilote, pour les administrations qui veulent leurs propres images.
 7. **Un signal d'état côté serveur** (étendre `working.ts` aux sous-agents, aux validations et à
    « a fini »). Écartée pour la v1 : le navigateur a déjà chacun de ces signaux, et une table

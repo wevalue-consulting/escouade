@@ -32,7 +32,7 @@ disposition, des libellés, des avatars et des états.
 
 Le DSFR est réservé aux sites et applications de l'État (ministères, administrations centrales,
 préfectures). Il ne peut pas être le thème par défaut : une collectivité, un opérateur ou une démo de
-WeValue n'y ont pas droit. D'où deux thèmes :
+l'éditeur n'y ont pas droit. D'où deux thèmes :
 
 1. **Thème Escouade, par défaut** : celui du site escouade-site. Police DM Sans (texte et titres),
    le fichier du site servi par le déploiement (`app/src/assets/fonts/dm-sans.woff2`), jamais depuis

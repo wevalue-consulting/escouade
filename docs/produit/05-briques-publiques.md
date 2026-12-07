@@ -8,7 +8,7 @@ selon les arbitrages de Félix ([#68](https://github.com/wevalue-consulting/esco
 deux revues Elephant-Goldfish, puis le retour de la session de pilotage de Félix sur la PR
 [#72](https://github.com/wevalue-consulting/escouade/pull/72).
 
-Étape : v1 pour Grist sur l'instance WeValue, pilote administration pour Docs. Lot : briques
+Étape : v1 pour Grist sur la première instance, pilote administration pour Docs. Lot : briques
 publiques.
 
 ## Pourquoi
@@ -21,7 +21,7 @@ sont les deux premiers.
 
 Objectifs :
 
-- Grist sur l'instance WeValue : un collègue IA lit un tableau sans demander et le met à jour après
+- Grist sur la première instance : un collègue IA lit un tableau sans demander et le met à jour après
   validation, que la Vigilance renforcée soit activée ou non.
 - Docs pour le pilote : un collègue IA lit et crée des documents avec le compte de la personne, en
   passant par ProConnect.
@@ -29,8 +29,8 @@ Objectifs :
 Non-objectifs :
 
 - Supprimer quoi que ce soit dans Grist ou Docs : aucun outil de suppression n'existe.
-- Docs sur l'instance WeValue : WeValue n'utilise pas ProConnect, et #64 décrit ce qu'il lui faudrait
-  (un fournisseur d'identité que Docs interroge). À reprendre dans une spec à part si WeValue le
+- Docs sur une instance sans ProConnect : #64 décrit ce qu'il lui faudrait
+  (un fournisseur d'identité que Docs interroge). À reprendre dans une spec à part si son exploitant le
   décide.
 - Fichiers, Tchap et Visio : une spec chacun, plus tard, dans cet ordre.
 
@@ -100,7 +100,7 @@ Non-objectifs :
 
 ## Ce qu'on ajoute
 
-### 1. Grist sur l'instance WeValue (v1)
+### 1. Grist sur la première instance (v1)
 
 - **Grist en images figées** (arbitrage de Félix,
   [#68](https://github.com/wevalue-consulting/escouade/issues/68)) : une composition générique dans le
@@ -192,9 +192,9 @@ Non-objectifs :
   date d'expiration, dont la clé est changée selon le guide RSSI (choix de #117). La règle est écrite
   dans le guide RSSI (`docs/guide/rssi.md`) : ne mettre dans cet espace que ce que tous les agents
   de l'instance peuvent voir par un collègue IA.
-- **Sur l'instance WeValue**, la composition tourne à côté d'Escouade, sur le réseau interne. Ce qui
+- **Sur une instance**, la composition tourne à côté d'Escouade, sur le réseau interne. Ce qui
   est propre à l'instance (adresses, secrets, nom de l'organisation réservée) vit dans le dépôt privé
-  `escouade-wevalue`. Un administrateur active l'application Grist et accorde ses outils, pas à pas
+  de l'exploitant. Un administrateur active l'application Grist et accorde ses outils, pas à pas
   selon le guide administrateurs, avec captures. Une restauration de sauvegarde est essayée une fois.
 - Le registre d'Escouade dit qui a demandé chaque écriture ; celui de Grist n'en voit que la clé de
   service.
@@ -275,7 +275,7 @@ d'accès que Docs accepte. Avant d'engager le pilote :
 
 ## Questions ouvertes
 
-1. Grist se connecte-t-il par le même fournisseur d'identité qu'Escouade sur l'instance WeValue ?
+1. Grist se connecte-t-il par le même fournisseur d'identité qu'Escouade sur la première instance ?
    Proposition : oui, pour que les Valuers n'aient pas un compte de plus.
 2. Les noms des trois variables. Proposition : `LASUITE_GRIST_URL`, `LASUITE_GRIST_API_KEY`,
    `LASUITE_GRIST_ORG`, préfixées comme celles de Docs, pour ne pas se confondre avec les variables
@@ -283,7 +283,7 @@ d'accès que Docs accepte. Avant d'engager le pilote :
 
 ## Terminé quand
 
-- Grist : sur l'instance WeValue, un collègue IA livré par le paquet de l'instance lit un tableau de
+- Grist : sur la première instance, un collègue IA livré par le paquet de l'instance lit un tableau de
   l'espace réservé sans demander et le met à jour après une carte de validation, démonstration
   enregistrée.
 - Vigilance renforcée désactivée, ajouter ou mettre à jour un enregistrement Grist affiche une carte
@@ -304,7 +304,7 @@ d'accès que Docs accepte. Avant d'engager le pilote :
   de suppression, test à l'appui.
 - La composition générique de Grist démarre sans téléchargement, avec une image figée, la connexion
   des personnes et gVisor, vérifiée par un essai écrit dans l'issue ; une restauration de sauvegarde a
-  été essayée sur l'instance WeValue, et le résultat est écrit dans son issue.
+  été essayée sur la première instance, et le résultat est écrit dans son issue.
 - Pages du guide `docs/guide/administrateurs.md` (brancher Grist) et `docs/guide/rssi.md` (la clé,
   l'espace réservé, la sauvegarde) à jour.
 - Docs (pilote) : sur l'environnement d'intégration de ProConnect, une personne connecte Docs, un
@@ -324,10 +324,10 @@ d'accès que Docs accepte. Avant d'engager le pilote :
    appel, tests contre un faux Grist ; guide administrateurs (v1, dépôt `escouade`, zone sensible :
    nouvel appel sortant). Prérequis : issue 1.
    [#88](https://github.com/wevalue-consulting/escouade/issues/88).
-3. Grist sur l'instance WeValue : organisation réservée, compte de service et sa clé, application
-   activée par un administrateur, restauration essayée (v1, dépôt `escouade-wevalue`). Prérequis :
-   issues 1 et 2, et l'instance WeValue installée
-   ([#19](https://github.com/wevalue-consulting/escouade/issues/19)). escouade-wevalue #36.
+3. Grist sur la première instance : organisation réservée, compte de service et sa clé, application
+   activée par un administrateur, restauration essayée (v1, dépôt privé de l'instance). Prérequis :
+   issues 1 et 2, et l'instance installée
+   ([#19](https://github.com/wevalue-consulting/escouade/issues/19)). Suivie dans le dépôt privé de l'instance.
 4. Docs avec ProConnect : vérification, repli, reconnexion quand le jeton d'accès expire, textes de
    refus (pilote administration, dépôt `escouade`). Prérequis : ProConnect
    ([#4](https://github.com/wevalue-consulting/escouade/issues/4)) ; #64 est fusionnée.

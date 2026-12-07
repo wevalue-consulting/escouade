@@ -13,7 +13,7 @@ le plafond de profondeur à 2 ; il le garde à 1 le même jour (question 4). Il 
 à 17 à la session qui a écrit la spec, avec deux repères : ce qui est simple pour la personne, et
 Grok Bot, où les collègues IA se parlent sans rôle désigné. Décisions de Yacine, à confirmer par
 Félix : une décision produit de Yacine seul n'est pas appliquée d'office
-(`PILOTAGE.md` du dépôt de l'instance WeValue). Les références au code sont relues sur `main` au
+(règle de pilotage de l'équipe, hors de ce dépôt). Les références au code sont relues sur `main` au
 commit `df46afb`.
 
 Étape (questions 1 à 5) : v1, en tête de la liste. Lot : hors lot.
@@ -96,7 +96,7 @@ Non-objectifs :
   (`examples/service-public/agents.yaml:134-135`). Il vient après les cinq collègues intégrés
   (`:128`). Le bouton de l'accueil vise le chef d'équipe, sinon le premier collègue du paquet
   (`propositions.ts:301`).
-- **Le paquet de l'instance WeValue** ne déclare ni `team_lead` ni `can_ask` (dépôt de l'instance,
+- **Un paquet d'instance** peut ne déclarer ni `team_lead` ni `can_ask` (il vit dans le dépôt privé de l'instance,
   `tenant/`).
 
 ### La consultation
@@ -304,7 +304,7 @@ L'écran cesse de lire et d'écrire le marqueur. Il passe avant l'issue 3, qui r
 - Dans cette PR : un renvoi vers cette spec en tête des specs 01, 02, 03, 07, 10 et 11, le README
   des specs (tableau, prérequis, jalon, historique, vocabulaire) et `docs/v1.md`.
 - Hors de ce dépôt, pour le pilotage : le paragraphe « Le différenciant d'Escouade » de
-  `PILOTAGE.md` (dépôt de l'instance), et le texte de #128, #138 et #152, qui disent « chef
+  ses notes, et le texte de #128, #138 et #152, qui disent « chef
   d'équipe » au sens du marqueur.
 
 ## Autres voies écartées
@@ -341,7 +341,7 @@ L'écran cesse de lire et d'écrire le marqueur. Il passe avant l'issue 3, qui r
 | Plus de collègues peuvent consulter : un contenu piégé lu par un collègue consulté atteint un collègue qui a des applications. | Les droits restent accordés par un administrateur ; la consultation reste en lecture seule, sa réponse dans l'enveloppe ; l'avertissement de #151 vaut pour tout collègue concerné ; la porte de chaque appel ne change pas. |
 | La section `consultation` allonge le prompt d'un collègue qui a des droits `bot` (environ 250 à 300 jetons, plus une ligne par collègue). | Seul un collègue qui a des droits la lit ; dans le paquet par défaut, seul `chef-equipe`. |
 | Une personne au bout de son budget voit des tours de groupe refusés qui passaient jusque-là. | C'est le but : le budget vaut pour tous ses tours. Le refus se montre comme celui d'un tour de profondeur 0. |
-| Un paquet client qui ne met pas son coordinateur en tête change la cible de l'accueil. | Le guide des administrateurs dit que l'ordre du paquet décide ; le paquet de l'instance WeValue n'a pas de chef d'équipe. |
+| Un paquet client qui ne met pas son coordinateur en tête change la cible de l'accueil. | Le guide des administrateurs dit que l'ordre du paquet décide ; un paquet peut n'avoir aucun chef d'équipe. |
 | Entre l'issue 2 et l'issue 3, un administrateur ne peut plus marquer ni démarquer. | Le chef du paquet reste marqué par le paquet et consulte ; l'issue 3 suit. |
 | Les lignes du registre déjà écrites deviennent illisibles. | Les deux types et leurs mots restent. |
 

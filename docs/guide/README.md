@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+
 # Guide d'Escouade
 
 Escouade donne à chaque agent public un collègue IA : il lit, cherche, rédige et remplit à sa place,
