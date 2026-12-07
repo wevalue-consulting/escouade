@@ -2,15 +2,15 @@
 // Copyright (c) 2026 WeValue Consulting
 
 import { createHash } from "node:crypto";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   type Capability,
   type CapabilityRow,
   resolveCapability,
 } from "../admin/capabilities";
 import { canUseComputer } from "../agents/computer-access";
-import { type AuditStore, recordAuditEvent } from "../audit";
 import type { AgentActor } from "../agents/profile-types";
+import { type AuditStore, recordAuditEvent } from "../audit";
 import type { ComputerSeat } from "../computer/computer-key";
 import type { Database } from "../db/client";
 import {
@@ -332,6 +332,34 @@ export function createGrantBotCheck(deps: {
         isolated: bot.isolated,
       }),
     };
+  };
+}
+
+/**
+ * Escouade (#231, spec 13 §6) : le nom de chaque collègue IA d'une liste d'accords, pour l'écran
+ * Mots de passe. Le titre du profil, sinon le nom, comme `createGrantBotCheck`. Un collègue IA
+ * supprimé (suppression douce) n'a pas de nom : l'écran le dit supprimé, et l'accord reste à retirer.
+ */
+export function createGrantBotNames(database: Database) {
+  return async (botIds: readonly string[]): Promise<Map<string, string>> => {
+    const names = new Map<string, string>();
+    if (botIds.length === 0) return names;
+    const rows = await database
+      .select({
+        id: agents.id,
+        name: agents.name,
+        title: agentProfiles.title,
+      })
+      .from(agents)
+      .innerJoin(agentProfiles, eq(agentProfiles.agentId, agents.id))
+      .where(
+        and(
+          inArray(agents.id, [...new Set(botIds)]),
+          isNull(agentProfiles.deletedAt),
+        ),
+      );
+    for (const row of rows) names.set(row.id, row.title || row.name);
+    return names;
   };
 }
 

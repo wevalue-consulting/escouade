@@ -3,6 +3,7 @@ import {
   CSP_RAPPORT_SEUL,
   CSP_RAPPORT_SEUL_EN_TETE,
 } from "@openbot/shared/csp";
+import { personError } from "@openbot/shared/person-messages";
 import type { WhatIfVocabulary } from "@openbot/shared/what-if";
 import type { Hono as HonoApp, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
@@ -1962,12 +1963,13 @@ export function createApp(
          * this gate rejects: none of them can be under the largest ceiling the route has.
          */
         onError: (context) =>
+          // Escouade (#196) : un code du catalogue (`shared/person-messages.ts`), qui écrit la limite
+          // comme les refus du handler (`megabytes`), et que le compositeur dit dans la langue de
+          // l'interface.
           context.json(
-            {
-              // The same rounding as `megabytes` in channels/attachments.ts, so the door and the
-              // handler name one limit in one voice.
-              error: `That upload is larger than the ${(MAX_IMAGE_BYTES / (1024 * 1024)).toFixed(0)}MB limit.`,
-            },
+            personError("attachment.upload_too_large", {
+              limitBytes: MAX_IMAGE_BYTES,
+            }),
             413,
           ),
       }),

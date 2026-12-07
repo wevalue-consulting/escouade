@@ -7,6 +7,10 @@ import {
   personMessageSamples,
 } from "@openbot/shared/person-messages";
 import { uploadToChannel } from "@/components/channels/composer/attachments";
+import {
+  CoworkerRoutingRefusedError,
+  routeMessage,
+} from "@/lib/channels/route";
 import { client } from "@/lib/client";
 import { transcribeRecording } from "@/lib/dictation/recording";
 import { setLocale } from "@/lib/i18n";
@@ -130,16 +134,41 @@ describe("un refus de pièce jointe", () => {
     });
   }
 
-  test("un PDF refusé garde sa phrase française dans error, et se lit en anglais dans l'interface en anglais", () => {
+  test("un PDF refusé : error en anglais (#196), français ou anglais selon l'interface", () => {
     const body = personError("attachment.pdf_too_large", {
       name: "gros.pdf",
       limitBytes: 8 * 1024 * 1024,
     });
-    expect(body.error).toStartWith("« gros.pdf » dépasse la limite de 8 Mo");
+    expect(body.error).toStartWith(
+      '"gros.pdf" is larger than the 8 MB limit for a PDF.',
+    );
+    setLocale("fr");
+    expect(personMessage(body)).toStartWith(
+      "« gros.pdf » dépasse la limite de 8 Mo pour un PDF.",
+    );
     setLocale("en");
     expect(personMessage(body)).toStartWith(
       '"gros.pdf" is larger than the 8 MB limit for a PDF.',
     );
+  });
+
+  test("un envoi refusé à la porte, avant toute lecture (#196)", async () => {
+    answer(
+      personError("attachment.upload_too_large", {
+        limitBytes: 8 * 1024 * 1024,
+      }),
+      413,
+    );
+    setLocale("fr");
+    await expect(
+      uploadToChannel("chan_1", "group_1")(new File(["x"], "f")),
+    ).rejects.toThrow(
+      "Ce fichier dépasse la limite de 8 Mo. Joignez un fichier plus petit.",
+    );
+    setLocale("en");
+    await expect(
+      uploadToChannel("chan_1", "group_1")(new File(["x"], "f")),
+    ).rejects.toThrow("That upload is larger than the 8MB limit.");
   });
 
   test("sans code, la phrase du serveur reste montrée", async () => {
@@ -191,4 +220,74 @@ test("client lit le code par la même fonction", async () => {
   await expect(client("/api/x")).rejects.toThrow(
     "Vous ne participez pas à cette conversation.",
   );
+});
+
+describe("les conversations et le routage (#196)", () => {
+  test("un nom porté par plusieurs collègues IA, en français puis en anglais", async () => {
+    // La réponse du serveur : le code, la phrase anglaise d'avant et les noms (`routing/routes.ts`).
+    answer(
+      {
+        ...personError("routing.bot_name_ambiguous"),
+        names: ["Analyste", "Juriste"],
+      },
+      409,
+    );
+    setLocale("fr");
+    const french = routeMessage("Analyste et Juriste, aidez-moi");
+    await expect(french).rejects.toBeInstanceOf(CoworkerRoutingRefusedError);
+    await expect(
+      routeMessage("Analyste et Juriste, aidez-moi"),
+    ).rejects.toThrow(
+      "Plusieurs collègues IA portent ce nom. Analyste, Juriste. Choisissez-en un avec @.",
+    );
+    setLocale("en");
+    await expect(
+      routeMessage("Analyste et Juriste, aidez-moi"),
+    ).rejects.toThrow(
+      "More than one Bot has that name. Analyste, Juriste. Choose one with @.",
+    );
+  });
+
+  // Interface en anglais, aucune phrase du serveur ne s'affiche en français ; en français, aucune
+  // en anglais.
+  for (const [body, status, fr, en] of [
+    [
+      personError("conversation.rename_not_owner"),
+      403,
+      "Seule la personne qui a ouvert cette conversation peut la renommer.",
+      "Only the person who started this conversation can rename it.",
+    ],
+    [
+      personError("conversation.built_in"),
+      409,
+      "Cette conversation est intégrée : elle ne peut pas être supprimée.",
+      "This conversation is built in and can't be deleted.",
+    ],
+    [
+      personError("conversation.title_too_long", { limit: 80 }),
+      400,
+      "Le nom d'une conversation compte au plus 80 caractères. Raccourcissez-le.",
+      "Keep the name to 80 characters or fewer.",
+    ],
+    [
+      personError("group.owner_cannot_leave"),
+      400,
+      "La personne qui a ouvert ce groupe ne peut pas le quitter tant que d'autres y participent.",
+      "The person who started this group cannot leave while others are in it.",
+    ],
+    [
+      personError("conversation.model_unavailable"),
+      400,
+      "Ce modèle n'est pas disponible. Choisissez-en un autre.",
+      "That model isn't available. Pick another one.",
+    ],
+  ] as const) {
+    test(`${body.code}, en français puis en anglais`, async () => {
+      answer(body, status);
+      setLocale("fr");
+      await expect(client("/api/x")).rejects.toThrow(fr);
+      setLocale("en");
+      await expect(client("/api/x")).rejects.toThrow(en);
+    });
+  }
 });

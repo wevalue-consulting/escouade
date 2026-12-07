@@ -15,8 +15,10 @@
  * l'interface empêche prend `request.invalid` ({@link invalidRequest}) ; seul ce qu'une personne
  * peut provoquer a un code propre.
  *
- * Périmètre de #187 : la dictée (`server/src/dictation/`) et les pièces jointes
- * (`server/src/channels/attachments.ts`). Le reste du serveur suit (#196).
+ * Périmètre : la dictée (`server/src/dictation/`) et les pièces jointes
+ * (`server/src/channels/attachments.ts`, #187) ; les conversations (`server/src/channels/`), le
+ * routage (`server/src/routing/`) et le refus d'un envoi trop gros à la porte (`server/src/app.ts`),
+ * première part de #196. Le reste du serveur suit (#196).
  * `server/tests/person-message-codes.test.ts` vérifie que chaque réponse d'erreur de ces fichiers
  * passe par ici ; `app/tests/person-messages.test.ts`, que chaque code a ses deux textes, et que le
  * français n'a aucun mot que le glossaire écarte.
@@ -31,11 +33,6 @@ type Entry<P> = {
   };
   fr: (params: P) => string;
   en: (params: P) => string;
-  /**
-   * La langue de `error`. Anglais par défaut ; français pour les refus d'un PDF, écrits pour
-   * Escouade en français avant ce catalogue, et dont `error` garde la phrase mot pour mot.
-   */
-  error?: "fr";
 };
 
 /** Une limite en octets, en mégaoctets entiers : « 8 Mo », « 8MB » (la phrase anglaise d'avant). */
@@ -66,7 +63,6 @@ const pdf = <P extends { name: string }>(
   params,
   fr: (p) => fr(`« ${p.name} »`, p),
   en: (p) => en(`"${p.name}"`, p),
-  error: "fr",
 });
 
 const NAME = { name: "string" } as const;
@@ -84,6 +80,142 @@ const CATALOGUE = {
     params: {},
     fr: () => "Vous ne participez pas à cette conversation.",
     en: () => "You're not in this conversation.",
+  } satisfies Entry<Record<never, never>>,
+
+  /**
+   * Une panne que la personne ne peut pas corriger (une exception inattendue relayée) : le code
+   * générique, et `error` garde la phrase d'origine ({@link failedRequest}).
+   */
+  "request.failed": {
+    params: {},
+    fr: () => "La demande a échoué. Réessayez dans un instant.",
+    en: () => "That request failed. Try again in a moment.",
+  } satisfies Entry<Record<never, never>>,
+
+  // Les conversations (`server/src/channels/`).
+  "conversation.not_found": {
+    params: {},
+    fr: () => "Cette conversation est introuvable.",
+    en: () => "Couldn't find that conversation.",
+  } satisfies Entry<Record<never, never>>,
+  "conversation.rename_not_owner": {
+    params: {},
+    fr: () =>
+      "Seule la personne qui a ouvert cette conversation peut la renommer.",
+    en: () => "Only the person who started this conversation can rename it.",
+  } satisfies Entry<Record<never, never>>,
+  "conversation.built_in": {
+    params: {},
+    fr: () =>
+      "Cette conversation est intégrée : elle ne peut pas être supprimée.",
+    en: () => "This conversation is built in and can't be deleted.",
+  } satisfies Entry<Record<never, never>>,
+  "conversation.title_too_long": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `Le nom d'une conversation compte au plus ${p.limit} caractères. Raccourcissez-le.`,
+    en: (p: { limit: number }) =>
+      `Keep the name to ${p.limit} characters or fewer.`,
+  } satisfies Entry<{ limit: number }>,
+  "conversation.status_check_failed": {
+    params: {},
+    fr: () =>
+      "Impossible de vérifier si cette conversation existe encore. Réessayez.",
+    en: () => "Could not check thread status.",
+  } satisfies Entry<Record<never, never>>,
+  "conversation.model_choice_off": {
+    params: {},
+    fr: () =>
+      "Le choix du modèle est désactivé. Demandez à un administrateur de l'activer.",
+    en: () => "Choosing a model is turned off. Ask an admin to turn it on.",
+  } satisfies Entry<Record<never, never>>,
+  "conversation.model_unavailable": {
+    params: {},
+    fr: () => "Ce modèle n'est pas disponible. Choisissez-en un autre.",
+    en: () => "That model isn't available. Pick another one.",
+  } satisfies Entry<Record<never, never>>,
+  "conversation.effort_unavailable": {
+    params: {},
+    fr: () =>
+      "Ce modèle ne propose pas ce niveau de réflexion. Choisissez-en un autre.",
+    en: () => "That model can't think at that level. Pick another one.",
+  } satisfies Entry<Record<never, never>>,
+  "conversation.model_save_failed": {
+    params: {},
+    fr: () => "Impossible d'enregistrer le modèle. Réessayez.",
+    en: () => "Couldn't save the model. Try again.",
+  } satisfies Entry<Record<never, never>>,
+  "agent.not_found": {
+    params: {},
+    fr: () => "Ce collègue IA est introuvable.",
+    en: () => "Couldn't find that Bot.",
+  } satisfies Entry<Record<never, never>>,
+
+  // Les conversations de groupe (`server/src/channels/group.ts`).
+  "group.not_found": {
+    params: {},
+    fr: () => "Cette conversation de groupe est introuvable.",
+    en: () => "That group conversation was not found.",
+  } satisfies Entry<Record<never, never>>,
+  "group.person_unknown": {
+    params: {},
+    fr: () =>
+      "Personne ne s'est encore connecté avec ce courriel. Vérifiez l'adresse, ou attendez que la personne se connecte une première fois.",
+    en: () => "Nobody with that email has signed in to this deployment yet.",
+  } satisfies Entry<Record<never, never>>,
+  "group.unavailable": {
+    params: {},
+    fr: () => "Les conversations de groupe ne sont pas disponibles ici.",
+    en: () => "Groups cannot be created here.",
+  } satisfies Entry<Record<never, never>>,
+  "group.remove_not_owner": {
+    params: {},
+    fr: () =>
+      "Seule la personne qui a ouvert ce groupe peut en retirer d'autres personnes.",
+    en: () =>
+      "Only the person who started this group can take others out of it.",
+  } satisfies Entry<Record<never, never>>,
+  "group.owner_cannot_leave": {
+    params: {},
+    fr: () =>
+      "La personne qui a ouvert ce groupe ne peut pas le quitter tant que d'autres y participent.",
+    en: () =>
+      "The person who started this group cannot leave while others are in it.",
+  } satisfies Entry<Record<never, never>>,
+  "group.no_agent_available": {
+    params: {},
+    fr: () =>
+      "Aucun des collègues IA de cette conversation ne vous est plus accessible.",
+    en: () => "None of this conversation's Bots are available to you any more.",
+  } satisfies Entry<Record<never, never>>,
+  "group.agent_not_member": {
+    params: {},
+    fr: () => "Ce collègue IA ne participe pas à cette conversation.",
+    en: () => "That Bot is not in this conversation.",
+  } satisfies Entry<Record<never, never>>,
+
+  // Le routage d'un message vers un collègue IA (`server/src/routing/`).
+  "routing.agent_unavailable": {
+    params: {},
+    fr: () => "Vous ne pouvez pas utiliser ce collègue IA.",
+    en: () => "That Bot isn't one you can use.",
+  } satisfies Entry<Record<never, never>>,
+  "routing.no_agent_for_skills": {
+    params: {},
+    fr: () =>
+      "Aucun collègue IA ne propose toutes les compétences choisies. Choisissez d'autres compétences, ou un collègue IA avec @.",
+    en: () =>
+      "No Bot offers all the selected skills. Choose different skills or a Bot with @.",
+  } satisfies Entry<Record<never, never>>,
+  "routing.no_agent": {
+    params: {},
+    fr: () => "Aucun collègue IA n'est disponible.",
+    en: () => "No Bot is available.",
+  } satisfies Entry<Record<never, never>>,
+  "routing.bot_name_ambiguous": {
+    params: {},
+    fr: () => "Plusieurs collègues IA portent ce nom.",
+    en: () => "More than one Bot has that name.",
   } satisfies Entry<Record<never, never>>,
 
   // La dictée (`server/src/dictation/`).
@@ -155,6 +287,17 @@ const CATALOGUE = {
     fr: () => "Impossible d'envoyer ce fichier. Réessayez.",
     en: () => "Couldn't upload that file. Try again.",
   } satisfies Entry<Record<never, never>>,
+  /**
+   * Le refus à la porte (`server/src/app.ts`), avant toute lecture de l'envoi : ni nom de fichier
+   * ni sorte, seulement la plus grande limite de la route.
+   */
+  "attachment.upload_too_large": {
+    params: { limitBytes: "number" },
+    fr: (p: { limitBytes: number }) =>
+      `Ce fichier dépasse la limite de ${mo(p.limitBytes)}. Joignez un fichier plus petit.`,
+    en: (p: { limitBytes: number }) =>
+      `That upload is larger than the ${megabytes(p.limitBytes)}MB limit.`,
+  } satisfies Entry<{ limitBytes: number }>,
   "attachment.svg_refused": {
     params: NAME,
     fr: (p: { name: string }) =>
@@ -194,7 +337,7 @@ const CATALOGUE = {
   "attachment.message_limit": {
     params: { limit: "number", staged: "number" },
     fr: (p: { limit: number; staged: number }) =>
-      `Vous pouvez joindre ${p.limit} fichiers à un message, et ${p.staged} ${p.staged < 2 ? "attend" : "attendent"} déjà d'être envoyés.`,
+      `Vous pouvez joindre ${p.limit} fichiers à un message, et ${p.staged} attendent déjà d'être envoyés.`,
     en: (p: { limit: number; staged: number }) =>
       `You can attach ${p.limit} files to a message, and ${p.staged} are already waiting to send.`,
   } satisfies Entry<{ limit: number; staged: number }>,
@@ -255,12 +398,12 @@ const CATALOGUE = {
       `${file} is protected by a password and can't be read. Save a copy without a password, then attach it.`,
     NAME,
   ),
-  "attachment.pdf_protected": pdf(
-    (file) =>
-      `${file} : l'auteur de ce PDF en a interdit la copie du texte, et Escouade respecte cette restriction. Demandez une version sans restriction.`,
+  "attachment.pdf_protected": pdf<{ name: string; product: string }>(
+    (file, p) =>
+      `${file} : l'auteur de ce PDF en a interdit la copie du texte, et ${p.product} respecte cette restriction. Demandez une version sans restriction.`,
     (file) =>
       `The author of ${file} doesn't allow copying its text, and this restriction is respected. Ask for a version without it.`,
-    NAME,
+    { name: "string", product: "string" },
   ),
   "attachment.pdf_malformed": pdf(
     (file) =>
@@ -376,10 +519,7 @@ export function readPersonMessage(
   return entry[locale](values);
 }
 
-/**
- * Le corps d'une réponse d'erreur : `error` pris au catalogue (en anglais, ou en français pour un
- * refus de PDF), le code et ses valeurs.
- */
+/** Le corps d'une réponse d'erreur : `error`, la phrase anglaise du catalogue, le code et ses valeurs. */
 export function personError<C extends PersonMessageCode>(
   code: C,
   ...params: keyof PersonMessageParams<C> extends never
@@ -389,7 +529,7 @@ export function personError<C extends PersonMessageCode>(
   const values = (params[0] ?? {}) as PersonMessageParams<C>;
   const entry = CATALOGUE[code] as Entry<PersonMessageParams<C>>;
   return {
-    error: entry[entry.error ?? "en"](values),
+    error: entry.en(values),
     code,
     params: values,
   };
@@ -401,6 +541,14 @@ export function personError<C extends PersonMessageCode>(
  */
 export function invalidRequest(error: string): PersonError<"request.invalid"> {
   return { error, code: "request.invalid", params: {} };
+}
+
+/**
+ * Une panne que la personne ne peut pas corriger (une exception inattendue, relayée) : le code
+ * générique `request.failed`, et `error` garde la phrase d'origine, pour un script ou les journaux.
+ */
+export function failedRequest(error: string): PersonError<"request.failed"> {
+  return { error, code: "request.failed", params: {} };
 }
 
 /** Le texte d'un code dans les deux langues, pour les tests du catalogue. */

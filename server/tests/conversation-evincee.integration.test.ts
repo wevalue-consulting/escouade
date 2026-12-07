@@ -18,7 +18,7 @@ import {
   type RunAgentInput,
 } from "@ag-ui/client";
 import { ɵGLOBAL_STORE, ɵINMEMORY_DEFAULTS } from "@copilotkit/runtime/v2";
-import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
+import { MAYBE_RUN, maybeRun } from "@openbot/shared/approval-outcomes";
 import { count, eq, inArray } from "drizzle-orm";
 import { lastValueFrom, of, toArray } from "rxjs";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
@@ -1024,6 +1024,37 @@ describe("keepHistory", () => {
         m("u3"),
       ]),
     ).toEqual([...base, m("u3")]);
+  });
+
+  /*
+   * #454 : « peut-être exécuté » est reconnu à sa marque (`MAYBE_RUN_HEAD`), pas à sa phrase. Une
+   * phrase réécrite un jour, ou celle d'une action d'ordinateur arrêtée en route, reste provisoire :
+   * le vrai résultat la remplace encore. Comparée au texte exact, elle devenait un vrai résultat
+   * (rang 2), que plus rien ne remplaçait.
+   */
+  test("une phrase « peut-être exécuté » réécrite cède encore au vrai résultat (#454)", () => {
+    const reecrite = maybeRun(
+      "the call left before the conversation moved on, and it may have reached the app.",
+    );
+    expect(reecrite).not.toBe(MAYBE_RUN);
+    const base = [m("u1"), caller("a", "x"), answer("pe", "x", reecrite)];
+    expect(
+      keepHistory(base, [m("u1"), caller("a", "x"), answer("r", "x", "Fait.")]),
+    ).toEqual([m("u1"), caller("a", "x"), answer("r", "x", "Fait.")]);
+  });
+
+  /*
+   * #454 : la phrase telle que la v0.2.12 l'a écrite en base (#423), copiée ici en toutes lettres et
+   * non importée : si `MAYBE_RUN` ou sa marque changent, les conversations déjà gardées la portent
+   * encore, et elle doit rester provisoire.
+   */
+  test("un « peut-être exécuté » écrit par la v0.2.12 cède encore au vrai résultat (#454)", () => {
+    const v0212 =
+      "Maybe run: no result came back for this call, but it may have been carried out, for instance if the turn was stopped after the call was sent. Check whether it happened before running it again, or say in your answer that you do not know whether it was done.";
+    const base = [m("u1"), caller("a", "x"), answer("pe", "x", v0212)];
+    expect(
+      keepHistory(base, [m("u1"), caller("a", "x"), answer("r", "x", "Fait.")]),
+    ).toEqual([m("u1"), caller("a", "x"), answer("r", "x", "Fait.")]);
   });
 
   test("un résultat dont l'appel est nouveau suit l'ordre de l'instantané (#259)", () => {

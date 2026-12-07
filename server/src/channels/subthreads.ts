@@ -28,8 +28,10 @@ import type { ChannelStore } from "./routes";
  *    résultat le nomme aussi. On les lit dans l'instantané des messages en base, en mémoire dans les
  *    messages et les événements du run en cours (un appel lancé par un tour qui n'a pas fini n'est
  *    encore que là), et dans les événements des runs passés en base (`local_thread_runs.events`) :
- *    un tour sans navigateur retire de l'instantané un appel resté sans résultat (tour arrêté par son
- *    délai, `sanitizeSeededHistory`), mais le run arrêté a écrit son `TOOL_CALL_START`.
+ *    un tour sans navigateur pouvait retirer de l'instantané un appel resté sans résultat (tour
+ *    arrêté par son délai, `sanitizeSeededHistory`), mais le run arrêté a écrit son
+ *    `TOOL_CALL_START`. Depuis #454, un `run_subagent` sans résultat y est gardé, répondu « peut-être
+ *    exécuté » ; les événements restent lus pour les instantanés écrits avant.
  * 2. Le lien que l'outil pose au lancement dans les `forwardedProps` du run du sous-agent
  *    ({@link SOUS_FIL_PROP} : le fil parent et l'appel), que le runtime garde dans le `RUN_STARTED`
  *    écrit en base. Il couvre un sous-agent fini dont le tour parent n'a jamais été écrit, par exemple

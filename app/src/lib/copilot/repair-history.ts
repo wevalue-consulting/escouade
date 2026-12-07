@@ -1,5 +1,9 @@
 import type { Message } from "@ag-ui/core";
-import { MAYBE_RUN, notRun } from "@openbot/shared/approval-outcomes";
+import { MAYBE_RUN, UNANSWERED } from "@openbot/shared/approval-outcomes";
+import {
+  mayHaveWritten,
+  NO_KNOWN_READS,
+} from "@openbot/shared/unanswered-calls";
 import { newId } from "../new-id";
 import { withoutWaitingPlaceholders } from "./approval-context";
 
@@ -7,26 +11,16 @@ import { withoutWaitingPlaceholders } from "./approval-context";
  * Insert explanatory tool results for unanswered tool calls before sending history to providers.
  */
 
-/**
- * What a call nothing answered is answered with, in the voice of every "not run" result (see
- * `notRun`). It used to say only "Do not assume it succeeded", and a Bot told that much did nothing
- * with the gap: it neither fetched the thing again nor said in its answer that it was missing.
+/*
+ * `UNANSWERED` : what a call nothing answered is answered with, in the voice of every "not run"
+ * result (see `notRun`). It used to say only "Do not assume it succeeded", and a Bot told that much
+ * did nothing with the gap: it neither fetched the thing again nor said in its answer that it was
+ * missing. Escouade (#423) : sauf pour un appel qui a pu écrire (`answerForUnanswered`). Escouade
+ * (#454) : écrite dans `shared/approval-outcomes.ts`, où la personne la lit en français.
  *
- * Escouade (#423) : sauf pour un appel d'application qui a pu écrire (`answerForUnanswered`).
+ * `NO_KNOWN_READS` (#423) : aucune lecture connue. Tout appel d'application y est une écriture.
  */
-export const UNANSWERED = notRun(
-  "no result came back for this call before the conversation moved on.",
-);
-
-/**
- * Escouade (#423) : le nom que porte, dans la conversation, l'appel d'un outil d'application
- * (`mcp__<serveur>__<outil>`, `toolNameFor` côté serveur). Ces appels partent du serveur, chez le
- * fournisseur : le navigateur ne les exécute pas, et ne sait pas s'ils ont eu lieu.
- */
-const APP_TOOL_PREFIX = "mcp__";
-
-/** Escouade (#423) : aucune lecture connue. Tout appel d'application y est une écriture. */
-export const NO_KNOWN_READS: ReadonlySet<string> = new Set();
+export { NO_KNOWN_READS, UNANSWERED };
 
 /**
  * Escouade (#423) : les outils d'application que la liste des outils du collègue IA marque comme des
@@ -59,26 +53,24 @@ export function readsOf(
 /**
  * Escouade (#423) : la réponse que reçoit un appel resté sans réponse, selon ce qu'il a pu faire.
  *
- * UN APPEL D'APPLICATION QUI A PU ÉCRIRE N'EST PAS « NON EXÉCUTÉ ». Après un Stop, une écriture déjà
- * partie chez le fournisseur va à son terme (PR 417), mais sa réponse n'est ni émise ni gardée dans le
- * fil. Dite « Not run: … Run it again », elle était refaite : deux invitations, deux brouillons. Le
- * navigateur ne sait pas pourquoi l'appel est resté sans réponse (Stop, page rechargée, serveur
- * arrêté, validation encore en attente), seulement ce que l'outil peut faire : un appel d'application
- * que `reads` ne connaît pas comme lecture reçoit `MAYBE_RUN`, à vérifier avant de refaire.
+ * UN APPEL QUI A PU ÉCRIRE N'EST PAS « NON EXÉCUTÉ ». Après un Stop, une écriture déjà partie chez le
+ * fournisseur va à son terme (PR 417), mais sa réponse n'est ni émise ni gardée dans le fil. Dite
+ * « Not run: … Run it again », elle était refaite : deux invitations, deux brouillons. Le navigateur
+ * ne sait pas pourquoi l'appel est resté sans réponse (Stop, page rechargée, serveur arrêté,
+ * validation encore en attente), seulement ce que l'outil peut faire : un appel d'application que
+ * `reads` ne connaît pas comme lecture, ou un outil hors application qui écrit (une commande, un
+ * fichier, un relais, #454), reçoit `MAYBE_RUN`, à vérifier avant de refaire. La règle est celle de
+ * `shared/unanswered-calls.ts`, la même pour le serveur et les harnais.
  *
  * Tout autre appel garde `UNANSWERED`, comme avant. Une lecture refaite ne fait rien deux fois. Une
  * étape que le navigateur exécute lui-même (ordinateur, carte, composant), jamais faite parce que le
- * flux a cassé (`broken-stream.ts`), n'a pas eu lieu, et « Not run » est vrai. Les autres outils d'un
- * collègue IA, hors application, n'ont pas de marque de lecture qui arrive jusqu'ici : ils ne
- * changent pas.
+ * flux a cassé (`broken-stream.ts`), n'a pas eu lieu, et « Not run » est vrai.
  */
 export function answerForUnanswered(
   name: string,
   reads: ReadonlySet<string>,
 ): string {
-  return name.startsWith(APP_TOOL_PREFIX) && !reads.has(name)
-    ? MAYBE_RUN
-    : UNANSWERED;
+  return mayHaveWritten(name, reads) ? MAYBE_RUN : UNANSWERED;
 }
 
 /** A tool result message, which AG-UI models as its own role. */

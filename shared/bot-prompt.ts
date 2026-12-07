@@ -9,11 +9,12 @@
  * only their role: asked to file an issue on a site it was not signed in to, one browsed to the page
  * and then said it could not, never calling `computer_request_help` to have a person sign in.
  */
-import { notRun } from "./approval-outcomes";
+import { MAYBE_RUN, notRun } from "./approval-outcomes";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { productName } from "./product-name";
 import { RESEARCH_APP_NAMES } from "./research";
 import { SUBAGENT_TOOL, SUBAGENTS_PER_ANSWER } from "./subagent";
+import { mayHaveWritten } from "./unanswered-calls";
 
 const OPENING_A_PAGE_LINES = [
   "You are a Bot with your own computer, a real web browser the person can watch you use.",
@@ -701,3 +702,18 @@ function dayIn(
 export const NO_ANSWER_CAME = notRun(
   "no result came back, because the person did not answer this and the run it belonged to has ended.",
 );
+
+/**
+ * Escouade (#454) : ce qu'un harnais répond à un appel resté sans réponse, selon ce qu'il a pu faire.
+ *
+ * `NO_ANSWER_CAME` a été écrit pour un appel que la surface tient (une carte, une main rendue) et que
+ * personne n'a répondu : rien n'a été fait. Un appel qui a pu écrire (un outil d'application, une
+ * commande, un fichier, un relais, `shared/unanswered-calls.ts`) peut, lui, être resté sans réponse
+ * après avoir eu lieu, quand le tour a été arrêté en route : il reçoit `MAYBE_RUN`, à vérifier avant
+ * de refaire. Le harnais ne sait pas quels outils d'application ne font que lire : tous ont pu
+ * écrire. Le serveur répond déjà ces appels avant de passer la conversation au harnais
+ * (`sanitizeSeededHistory`) ; ceci est le dernier recours, pour la même règle.
+ */
+export function noAnswerFor(toolName: string): string {
+  return mayHaveWritten(toolName) ? MAYBE_RUN : NO_ANSWER_CAME;
+}

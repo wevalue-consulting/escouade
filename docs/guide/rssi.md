@@ -560,7 +560,8 @@ ligne.
     ce qu'on lui donne : ce que Graph accepte réellement n'a pas été mesuré, et la règle tient
     quelle que soit la source. Un serveur IMAP réel (Dovecot) n'a pas été mesuré.
   - **Microsoft 365 en détail.** Le détail d'une erreur de Graph est mis sur une ligne, coupé à
-    300 caractères et échappé. Une adresse passée à `create_draft`, `find_free_slots` ou
+    300 caractères et échappé ; depuis #472, il n'est pas recopié s'il porte une adresse (voir plus
+    bas). Une adresse passée à `create_draft`, `find_free_slots` ou
     `create_event` qui porte un caractère invisible ou de contrôle est refusée avant Graph (#346
     point 3). Le registre d'une réponse écrit ses destinataires valides ou illisibles. Dans
     `find_free_slots`, une personne inconnue est nommée par l'adresse demandée, jamais par l'écho
@@ -625,6 +626,20 @@ ligne.
       `withoutStatement`). Un test vérifie que les deux disent la même phrase. Une erreur de ce
       déploiement (`isDeploymentFault`) reste une phrase fixe, et un refus garde sa phrase entière.
       Ce que le registre garde de ces erreurs : voir « Le registre d'audit », plus bas (#460).
+  - **Le refus de Microsoft 365 et celui de Grist aussi** (#472). Microsoft 365 recopie la phrase
+    de son refus (`error.message` du corps que rend Graph), Grist son détail (`error`). Tous deux
+    la mettaient sur une ligne, coupée à 300 caractères et échappée, mais avec l'adresse qu'elle
+    portait, au modèle comme au registre (`failure` de `mcp.call_failed`). Elle passe désormais par
+    `messageDuReseau`, comme celle de Google Drive : si elle porte une adresse, elle n'est pas
+    recopiée, et le refus ne dit que son statut (`Microsoft 365 refused this request (404).`,
+    `Grist a refusé la requête (400). Rien n'a été lu.`). Ce que cela coûte : pour un 403, c'est la
+    phrase de Graph qui nomme la permission qui manque, et elle n'est plus recopiée si elle donne
+    aussi une adresse. Le code de Graph (`error.code`) n'est pas lu. Le corps du refus de
+    Microsoft 365 est aussi lu borné, comme celui de Google Drive, de Docs, de Fichiers et de Grist :
+    20 000 caractères au plus, lus par morceaux, et le reste n'est pas téléchargé. Un corps plus
+    long, coupé en route ou illisible ne donne que le statut. Avant, il était lu en entier, quelle
+    qu'en soit la taille. Vérifié par `server/tests/microsoft-graph-tiers.test.ts` et
+    `server/tests/grist.test.ts`.
   - **Les adresses nues ne sont plus des liens dans le résultat d'un outil** (#367, point 1).
     L'interface lit le Markdown étendu (GFM, Streamdown), qui fait un lien d'une adresse
     `https://…`, `www.…` ou d'un courriel écrits en clair, dans un nom comme dans un corps de
@@ -740,7 +755,8 @@ ligne.
     reste. Le nom d'un document et celui d'un dossier, le libellé et le type d'une colonne sont mis
     sur une ligne et échappés comme les champs courts des autres connecteurs (le libellé est cité).
     Le détail d'une erreur de Grist suit la règle de celle de Graph : une ligne, 300 caractères,
-    échappée. Vérifié par `server/tests/grist.test.ts`.
+    échappée, et, depuis #472, pas recopiée si elle porte une adresse. Vérifié par
+    `server/tests/grist.test.ts`.
   - **Deux connecteurs ne suivent pas cette règle.**
     - **Notion** est un serveur MCP distant (`mcp.notion.com`) : Escouade n'écrit pas ses lignes, et
       ce qu'un tiers écrit dans une page arrive avec son Markdown. Ses adresses nues ne sont plus des
@@ -1663,15 +1679,37 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   celle du fournisseur, et aucune ligne ne restait (mesuré sur la base de test). La phrase est
   désormais rendue bien formée (une demi-paire isolée devient U+FFFD), puis coupée avant un
   caractère qu'elle casserait (vérifié contre Postgres par
-  `server/tests/plugin-store.integration.test.ts`). Depuis #460, cela vaut pour l'échec qu'un outil
-  rapporte ; une erreur qu'il lève suit la règle du point suivant. **L'échec rapporté n'est que
-  borné et bien formé** : le registre ne lui retire pas d'adresse. Celui d'un serveur MCP distant,
-  de Composio ou d'Arcade est le texte du tiers tel quel, adresse comprise. Deux connecteurs
-  d'Escouade, Microsoft 365 et Grist, y recopient la phrase du refus de leur fournisseur : mise sur
-  une ligne, bornée à 300 caractères et échappée, mais avec l'adresse qu'elle porte. Il en va de
-  même de la vérification d'une connexion Composio qui n'aboutit pas (`unreachable` de
-  `mcp.connection_verified`), qui garde le texte que rend le transport de Composio. Ces écritures
-  sont suivies par #472.
+  `server/tests/plugin-store.integration.test.ts`). Depuis #472, l'échec qu'un tiers rapporte suit
+  la règle du détail d'une erreur (le point suivant), comme, depuis #460, une erreur qu'un outil lève
+  (le point d'après). Dans cette ligne, la coupe à 400 caractères ne vaut plus que pour une phrase
+  d'Escouade : l'échec que rapporte un de ses connecteurs, un refus, une faute de ce déploiement.
+- **Ce que le registre garde de l'échec qu'un outil rapporte** (#472). Un outil peut aussi rendre
+  son échec sans lever (`isError`). La ligne `mcp.call_failed` en gardait le texte borné à 400
+  caractères et bien formé, mais sur plusieurs lignes, son Markdown lu, et avec l'adresse qu'il
+  portait. Le registre le traite désormais selon le transport (`reportedFailureForTheTrail`,
+  `server/src/plugins/plugin-store/model.ts`) :
+  - **le texte d'un tiers** (un serveur MCP distant, Composio, Arcade) suit la règle d'une erreur
+    levée, au point suivant : une ligne, 300 caractères, échappé, et l'adresse remplacée par
+    `(address removed)` avec tout ce qui la suit, la cause gardée. Le modèle, lui, lit la réponse
+    du tiers comme avant, dans l'enveloppe des contenus extérieurs ;
+  - **le texte d'un connecteur d'Escouade** (Google Drive, Microsoft 365, Docs, Fichiers, Grist,
+    SearXNG, la messagerie, les collections Albert, les routines) garde la coupe à 400 caractères,
+    sans repasser par la règle. Ceux qui recopient la phrase de leur fournisseur l'y passent à la
+    source, avant le modèle (Microsoft 365 et Grist depuis #472, voir plus haut) : la ligne la
+    garde telle que le modèle la lit, échappée une seule fois, jusqu'à 400 caractères ;
+  - **un échec rapporté qui n'a rien à lire** s'écrit `the tool reported an error`, quel que soit
+    le transport : un texte vide, comme avant #472, mais aussi un texte fait seulement de blancs,
+    de fins de ligne ou de caractères qu'Unicode dit ignorables, qui ne s'affichent pas (U+200B, le
+    trait d'union conditionnel, les liants U+200C et U+200D…). La ligne n'est donc jamais vide, ni
+    faite seulement de ces caractères.
+
+  La vérification d'une connexion Composio qui n'aboutit pas (`unreachable` de
+  `mcp.connection_verified`) garde la phrase de Composio par la même règle que le texte d'un tiers
+  (`thirdPartySentenceForTheTrail`). Ce que cela coûte, là comme pour l'échec que rapporte un
+  tiers : une phrase de plus de 300 caractères est coupée à 300 au lieu de 400, y compris celle
+  qu'Escouade écrit à la place d'une réponse de Composio qui ne se lit pas. **Les lignes écrites
+  avant #472 ne changent pas** : elles gardent leur texte, adresse comprise, jusqu'à leur purge
+  (`AUDIT_RETENTION_DAYS`). Un export fait avant cette version les contient aussi.
 - **Ce que le registre garde d'une erreur qu'un outil lève** (#460, point 1). Quand l'appel lève
   (un serveur MCP distant, un courtier, le runtime, un jeton que le fournisseur refuse), la ligne
   `mcp.call_failed` écrivait son message brut : borné à 400 caractères, mais sur plusieurs lignes,

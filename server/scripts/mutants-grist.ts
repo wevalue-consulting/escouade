@@ -487,11 +487,12 @@ const MUTANTS: Mutant[] = [
     suite: TRANSPORT_SUITE,
   },
   {
-    name: "le détail d'une erreur n'est pas coupé à 300 caractères",
+    name: "le détail d'une erreur ne suit plus la règle : ni coupé à 300 caractères, ni sans adresse",
     file: GRIST,
-    // #367, point 5 : le détail suit la règle de l'erreur de Graph ; la coupe est la même.
-    from: "? markdownText(cutAtCodeUnits(surUneLigne(said).trim(), 300))",
-    to: "? markdownText(surUneLigne(said).trim())",
+    // #367, point 5 : le détail suit la règle de l'erreur de Graph ; la coupe est la même. #472 :
+    // cette règle est celle du détail d'une erreur (`messageDuReseau`), qui retire aussi l'adresse.
+    from: '? messageDuReseau(said) : ""',
+    to: '? markdownText(surUneLigne(said).trim()) : ""',
     suite: TRANSPORT_SUITE,
   },
   {

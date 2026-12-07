@@ -67,8 +67,34 @@ export const HANDLED_BY_PERSON =
 export const OUTCOME_UNKNOWN =
   "This action was started but its outcome is unknown. It was not repeated. Check whether it happened before asking the person again.";
 /**
- * Escouade (#423) : ce que lit le collègue IA d'un appel d'application resté sans réponse qui a pu
- * écrire chez le fournisseur. L'app le donne à la place de « Not run » (`repairUnansweredToolCalls`).
+ * Escouade (#454) : la marque de toute réponse « peut-être exécuté ». NE JAMAIS LA CHANGER.
+ *
+ * Le serveur reconnaît une réponse provisoire à son début, pas à sa phrase entière (`resultRank`,
+ * `server/src/runtime/postgres-agent-runner.ts`) : une suite du serveur qui apporte le vrai résultat
+ * la remplace. Les « Maybe run » déjà écrits en base, dont ceux de la v0.2.12 (#423), commencent
+ * par cette marque. La phrase qui la suit peut être réécrite ; la marque, non : changée, elle ferait
+ * de chaque « peut-être exécuté » gardé un vrai résultat, que plus rien ne remplace.
+ */
+export const MAYBE_RUN_HEAD = "Maybe run: ";
+
+/**
+ * Escouade (#454) : une réponse « peut-être exécuté », dans la voix de `notRun` : ce qu'on sait,
+ * puis la même suite, vérifier avant de refaire. `why` est une phrase, avec son point.
+ */
+export function maybeRun(why: string): string {
+  return `${MAYBE_RUN_HEAD}${why} Check whether it happened before running it again, or say in your answer that you do not know whether it was done.`;
+}
+
+/** Escouade (#454) : si une réponse dit « peut-être exécuté », à sa marque. */
+export function isMaybeRun(text: string): boolean {
+  return text.trimStart().startsWith(MAYBE_RUN_HEAD);
+}
+
+/**
+ * Escouade (#423) : ce que lit le collègue IA d'un appel resté sans réponse qui a pu écrire : un
+ * appel d'application, ou un outil hors application qui écrit (#454, `shared/unanswered-calls.ts`).
+ * L'app le donne à la place de « Not run » (`repairUnansweredToolCalls`), le serveur aussi dans un
+ * tour sans navigateur (`sanitizeSeededHistory`), et les harnais (`NO_ANSWER_CAME`).
  *
  * Après un Stop, une écriture déjà partie (une invitation, un brouillon, un dépôt) va à son terme,
  * mais sa réponse n'arrive pas dans le fil (PR 417). Dite « Not run: … Run it again », elle était
@@ -77,10 +103,49 @@ export const OUTCOME_UNKNOWN =
  * sait, que l'action a pu avoir lieu, et demande de vérifier avant de la refaire.
  *
  * Provisoire comme « Not run » : un vrai résultat qu'une suite du serveur apporte la remplace
- * (`resultRank`, `server/src/runtime/postgres-agent-runner.ts`).
+ * (`resultRank`, `server/src/runtime/postgres-agent-runner.ts`), reconnu à sa marque
+ * (`MAYBE_RUN_HEAD`).
  */
-export const MAYBE_RUN =
-  "Maybe run: no result came back for this call, but it may have been carried out, for instance if the turn was stopped after the call was sent. Check whether it happened before running it again, or say in your answer that you do not know whether it was done.";
+export const MAYBE_RUN = maybeRun(
+  "no result came back for this call, but it may have been carried out, for instance if the turn was stopped after the call was sent.",
+);
+
+/**
+ * Escouade (#454) : ce que lit le collègue IA d'une action d'ordinateur arrêtée en route par le Stop.
+ * La demande était partie vers l'ordinateur : l'action a pu avoir lieu (un clic, une saisie, un
+ * fichier écrit), et « Stopped. » laissait croire qu'elle n'avait rien fait. Voir `callComputer`.
+ */
+export const COMPUTER_MAYBE_RUN = maybeRun(
+  "the turn was stopped while this action was on its way to the computer, so it may have been done.",
+);
+
+/**
+ * Escouade (#454) : ce que lit le collègue IA, dans un tour sans navigateur, d'une action d'ordinateur
+ * restée sans réponse : peut-être faite, ou encore en cours. Le serveur l'exécutait quand le tour
+ * d'avant s'est arrêté (son délai, un Stop), ou c'est le navigateur qui l'exécute encore, dans une
+ * conversation qu'il partage avec une routine. Dans ce second cas, vérifier ne voit pas encore son
+ * effet, et « vérifie avant de la refaire » (`maybeRun`) la faisait refaire : deux exécutions.
+ *
+ * Une action dont on ne sait pas si elle a eu lieu n'est jamais relancée d'office : la règle de #457
+ * et #471. Pas de « vérifier avant de refaire » ici : la consigne est de ne pas la refaire dans ce
+ * tour, et de dire qu'on ne sait pas. CE N'EST QU'UNE CONSIGNE, LUE PAR LE MODÈLE : rien dans le code
+ * ne refuse un nouvel appel identique, là où les files de reprise tiennent la même règle par le code
+ * (`OUTCOME_UNKNOWN`). Ne pas écrire, ici ni à l'écran, que l'action « n'est pas refaite ». D'où une
+ * phrase à part, hors de `maybeRun`, qui garde sa marque (`MAYBE_RUN_HEAD`) : le serveur la tient
+ * pour provisoire (`resultRank`), l'écran pour « peut-être fait ».
+ */
+export const COMPUTER_MAYBE_IN_FLIGHT = `${MAYBE_RUN_HEAD}this computer action got no result back, so it may have been done or may still be in progress. Do not run it again in this turn; say in your answer that you do not know whether it happened.`;
+
+/**
+ * What a call nothing answered is answered with, in the voice of every "not run" result (see
+ * `notRun`), when it cannot have written anything: a read, or a step the browser runs itself.
+ *
+ * Escouade (#454) : écrite ici, et plus dans `app/src/lib/copilot/repair-history.ts`, pour que la
+ * personne la lise en français (`WHY_FR`) et que le test des phrases pour la personne la parcoure.
+ */
+export const UNANSWERED = notRun(
+  "no result came back for this call before the conversation moved on.",
+);
 /** An approved step that was turned away by the check just before it ran, with no reason of its own. */
 export const NOT_DONE = "Not done.";
 /**
@@ -182,6 +247,20 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
       fr: "Peut-être exécuté. Aucun résultat n'est revenu, mais l'action a pu avoir lieu : vérifiez avant de la refaire.",
     },
   ],
+  [
+    COMPUTER_MAYBE_RUN,
+    {
+      en: "Maybe done. The turn was stopped while this action was on its way to the computer: check before doing it again.",
+      fr: "Peut-être exécuté. Le tour a été arrêté pendant que l'action partait vers l'ordinateur : vérifiez avant de la refaire.",
+    },
+  ],
+  [
+    COMPUTER_MAYBE_IN_FLIGHT,
+    {
+      en: "Maybe done, or still in progress. No result came back for this computer action: the Bot is told not to run it again.",
+      fr: "Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu pour cette action d'ordinateur : le collègue IA a pour consigne de ne pas la refaire.",
+    },
+  ],
   [NOT_DONE, { en: NOT_DONE, fr: "Non fait." }],
 ]);
 
@@ -218,7 +297,43 @@ const WHY_FR = new Map<string, string>([
     "the app it needs is no longer available.",
     "l'application dont elle a besoin n'est plus disponible.",
   ],
+  // Escouade (#454) : un appel resté sans réponse (`UNANSWERED`).
+  [
+    "no result came back for this call before the conversation moved on.",
+    "aucun résultat n'est revenu pour cet appel avant que la conversation ne continue.",
+  ],
+  // Escouade (#454) : les raisons d'un « Maybe run: <why> » (`MAYBE_RUN`, `COMPUTER_MAYBE_RUN`,
+  // `COMPUTER_MAYBE_IN_FLIGHT`).
+  [
+    "no result came back for this call, but it may have been carried out, for instance if the turn was stopped after the call was sent.",
+    "aucun résultat n'est revenu pour cet appel, mais l'action a pu avoir lieu, par exemple si le tour a été arrêté après son envoi.",
+  ],
+  [
+    "the turn was stopped while this action was on its way to the computer, so it may have been done.",
+    "le tour a été arrêté pendant que l'action partait vers l'ordinateur : elle a pu avoir lieu.",
+  ],
+  [
+    "this computer action got no result back, so it may have been done or may still be in progress.",
+    "cette action d'ordinateur n'a rendu aucun résultat : elle a peut-être eu lieu, ou elle est peut-être encore en cours.",
+  ],
 ]);
+
+/**
+ * Escouade (#454) : la première phrase d'un « Maybe run: <why> », pour la personne, reconnue à sa
+ * marque (`MAYBE_RUN_HEAD`) : une phrase réécrite depuis, ou gardée en base d'une version
+ * antérieure, se lit encore « Peut-être exécuté », jamais telle qu'écrite pour le collègue IA. Ce
+ * qui suit la première phrase (vérifier avant de refaire) est la suite du collègue IA, retirée.
+ */
+function maybeRunForPerson(text: string, language: OutcomeLanguage): string {
+  const end = firstSentenceEnd(text);
+  const first = end === -1 ? text : text.slice(0, end + 1);
+  const why = first.slice(MAYBE_RUN_HEAD.length).trim();
+  if (language === "fr")
+    return why === ""
+      ? "Peut-être exécuté."
+      : `Peut-être exécuté : ${WHY_FR.get(why) ?? why}`;
+  return why === "" ? "Maybe done." : `Maybe done: ${why}`;
+}
 
 /** Escouade : la première phrase d'un « Not done: » ou « Not run: », en français. */
 function notDoneForPerson(first: string): string {
@@ -250,6 +365,8 @@ export function outcomeForPerson(
 ): string {
   const known = FOR_PERSON.get(text.trim());
   if (known) return known[language];
+  // Escouade (#454) : un « peut-être exécuté » que la table ne connaît pas mot pour mot.
+  if (isMaybeRun(text)) return maybeRunForPerson(text.trim(), language);
   if (language === "fr") {
     const policy = policyRefusalForPerson(text);
     if (policy) return policy;

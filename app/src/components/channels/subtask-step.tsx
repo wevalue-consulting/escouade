@@ -213,6 +213,11 @@ function etatDeLaConsultation(
   const result = step.subtask?.result ?? null;
   if (running) return "en-cours";
   if (step.pending) return "non-terminee";
+  /*
+   * Escouade (#454) : réparée après un Stop (« Maybe run », « Not run »), elle n'a rien rendu : le
+   * tour du chef s'est arrêté avant, c'est l'état « non terminée », pas un échec.
+   */
+  if (step.unfinished) return "non-terminee";
   if (step.refused) return "refusee";
   if (result && "handedBack" in result) return "arretee";
   if (step.failed) return "en-echec";
@@ -508,6 +513,22 @@ function SubtaskStatus({
     return (
       <span className="shrink-0 text-muted-foreground">
         {t("Non terminé", "Not completed")}
+      </span>
+    );
+  /*
+   * Escouade (#454) : réparée après un Stop, une sous-tâche partie a peut-être travaillé, et pouvait
+   * écrire. « Inachevé » la disait en échec.
+   */
+  if (step.unfinished === "maybe-run")
+    return (
+      <span className="shrink-0 text-warning">
+        {t("Peut-être fait", "Maybe done")}
+      </span>
+    );
+  if (step.unfinished === "not-run")
+    return (
+      <span className="shrink-0 text-muted-foreground">
+        {t("Non exécuté", "Not run")}
       </span>
     );
   if (step.refused)

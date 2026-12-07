@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
-import { cutAtCodeUnits } from "../channels/text";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
 import { gristFor } from "./catalogue";
@@ -17,6 +16,7 @@ import {
   markdownCode,
   markdownLine,
   markdownText,
+  messageDuReseau,
 } from "./markdown-link";
 import type { McpCallResult, McpTool } from "./mcp";
 import { PluginRefusedError } from "./plugin-store/model";
@@ -326,15 +326,18 @@ type Call = {
  * colonne ou une valeur, et part au modèle et à l'écran : la règle de l'erreur de Graph (#346,
  * point 4 ; #367, point 5), sur une ligne et nettoyé (`surUneLigne`), coupé à 300 caractères entre
  * deux caractères, son Markdown échappé.
+ *
+ * Escouade (#472) : et sans adresse, par la règle du détail d'une erreur (`messageDuReseau`,
+ * PR 377) : un détail qui porte une adresse n'est pas recopié, et le refus garde son statut. Avant,
+ * l'adresse restait, au modèle comme au registre (`failure` de `mcp.call_failed`, qui garde ce
+ * texte borné à 400 caractères, sans y repasser la règle : `reportedFailureForTheTrail`).
  */
 async function errorDetail(response: Response): Promise<string> {
   const read = await jsonWithin(response, MAX_GRIST_ERROR_CHARS);
   const body = read.ok ? read.value : null;
   if (body === null || typeof body !== "object") return "";
   const said = (body as { error?: unknown }).error;
-  return typeof said === "string"
-    ? markdownText(cutAtCodeUnits(surUneLigne(said).trim(), 300))
-    : "";
+  return typeof said === "string" ? messageDuReseau(said) : "";
 }
 
 /**

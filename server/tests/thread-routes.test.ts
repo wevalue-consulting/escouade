@@ -91,10 +91,20 @@ describe("checking whether a remembered thread is still known upstream", () => {
       `http://openbot.local/threads/${identity.mint()}`,
     );
     expect(response.status).toBe(502);
-    const body = (await response.json()) as { error?: unknown };
+    const body = (await response.json()) as {
+      error?: unknown;
+      code?: unknown;
+      params?: unknown;
+    };
     expect(typeof body.error).toBe("string");
     expect(body.error).not.toContain("connection reset by peer");
     expect(body.error).not.toContain("10.0.4.7");
+    // Escouade (#196) : la phrase d'avant, et un code que l'interface dit dans sa langue.
+    expect(body).toEqual({
+      error: "Could not check thread status.",
+      code: "conversation.status_check_failed",
+      params: {},
+    });
   });
 
   test("is not registered at all when the deployment has no reader, and mint keeps working", async () => {

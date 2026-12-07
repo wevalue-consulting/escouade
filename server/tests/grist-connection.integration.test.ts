@@ -395,6 +395,62 @@ describe("lire, sans demander", () => {
   });
 });
 
+/*
+ * Escouade (#472) : le refus que Grist rapporte arrive au registre (`failure` de `mcp.call_failed`)
+ * tel que le modèle le lit. Le détail y suit la règle du détail d'une erreur à la source
+ * (`errorDetail`), et le registre ne la repasse pas : un connecteur d'Escouade a déjà échappé ce
+ * qu'il recopie (`reportedFailureForTheTrail`).
+ */
+describe("le refus que Grist rapporte, au registre (#472)", () => {
+  const refusDeGrist = async (said: string) => {
+    fake.answerFirst((request) =>
+      request.path === "/api/docs/Suivi1/tables/Dossiers/records"
+        ? new Response(JSON.stringify({ error: said }), {
+            status: 400,
+            headers: { "content-type": "application/json" },
+          })
+        : undefined,
+    );
+    const avant = (await trail()).length;
+    try {
+      const result = await callIn(
+        inConversation("read_records", {
+          docId: "Suivi1",
+          tableId: "Dossiers",
+        }),
+      );
+      const failed = (await trail())
+        .slice(avant)
+        .filter((row) => row.eventType === "mcp.call_failed");
+      return { result, failed };
+    } finally {
+      fake.answerFirst(null);
+    }
+  };
+
+  test("un détail qui porte une adresse : ni le modèle ni le registre ne la lisent", async () => {
+    const { result, failed } = await refusDeGrist(
+      "Invalid column. See https://grist.exemple.test/help?jeton=jeton-de-l-adresse",
+    );
+    const dit = "Grist a refusé la requête (400). Rien n'a été lu.";
+    expect(result).toMatchObject({ isError: true, text: dit });
+    expect(failed.map((row) => row.payload)).toEqual([
+      expect.objectContaining({ failure: dit }),
+    ]);
+    expect(JSON.stringify(failed)).not.toContain("jeton-de-l-adresse");
+  });
+
+  test("un détail sans adresse : le registre le garde tel que le modèle le lit, échappé une seule fois", async () => {
+    const { result, failed } = await refusDeGrist('Invalid column "[Nom]"');
+    const dit =
+      'Grist a refusé la requête (400) : Invalid column "\\[Nom\\]". Rien n\'a été lu.';
+    expect(result).toMatchObject({ isError: true, text: dit });
+    expect(failed.map((row) => row.payload)).toEqual([
+      expect.objectContaining({ failure: dit }),
+    ]);
+  });
+});
+
 describe("écrire passe par la personne, à chaque fois, Vigilance renforcée désactivée", () => {
   test("suspendue avec une carte fermée, écrite après « Autoriser une fois », colonne Passation comprise", async () => {
     const continuation = inConversation("add_records", PASSATION);

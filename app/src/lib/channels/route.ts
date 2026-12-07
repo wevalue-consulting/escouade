@@ -1,5 +1,6 @@
 import { tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
+import { personMessage } from "@/lib/i18n/person-messages";
 
 /**
  * Which coworker a message should go to.
@@ -67,10 +68,13 @@ export async function routeMessage(
       error?: unknown;
       names?: unknown;
     } | null;
+    // Escouade (#196) : un code connu est dit dans la langue de l'interface (« Plusieurs collègues
+    // IA portent ce nom. ») ; sinon la phrase du serveur, ou le repli.
     const message =
-      typeof body?.error === "string"
+      personMessage(body) ??
+      (typeof body?.error === "string"
         ? body.error
-        : t("Impossible de choisir un collègue IA.", "Couldn't pick a Bot.");
+        : t("Impossible de choisir un collègue IA.", "Couldn't pick a Bot."));
     if (
       response.status === 409 &&
       Array.isArray(body?.names) &&

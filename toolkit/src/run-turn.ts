@@ -317,6 +317,14 @@ export function drawnComponents(
 export { frameFiring };
 
 /**
+ * Escouade (#454) : dans un tour sans navigateur, c'est le serveur qui exécute les actions
+ * d'ordinateur (`server/src/computer/headless-tools.ts`). Arrêté par son délai ou par un Stop, le
+ * tour se démonte sans rendre la réponse d'une action que l'ordinateur a pu recevoir : relue, elle
+ * est « peut-être exécutée », pas retirée (`sanitizeSeededHistory`).
+ */
+const SERVER_RUNS_COMPUTER = { serverRunsComputer: true } as const;
+
+/**
  * What a turn is given, and what it may persist.
  *
  * `messages` is the conversation the run sees: the seeded history plus this turn's message, or, for a
@@ -342,16 +350,20 @@ export function turnMessages(input: {
    * far as persisting its input leaves behind: the message is there once, never sent twice.
    */
   const messages: Message[] = continuation
-    ? sanitizeSeededHistory([
-        ...continuation.snapshot.messages,
-        {
-          id: continuation.messageId,
-          role: "tool",
-          toolCallId: continuation.snapshot.toolCallId,
-          ...continuation.result,
-        },
-        ...notRunBeside(continuation),
-      ])
+    ? sanitizeSeededHistory(
+        [
+          ...continuation.snapshot.messages,
+          {
+            id: continuation.messageId,
+            role: "tool",
+            toolCallId: continuation.snapshot.toolCallId,
+            ...continuation.result,
+          },
+          ...notRunBeside(continuation),
+        ],
+        new Set(),
+        SERVER_RUNS_COMPUTER,
+      )
     : seeded.some((message) => message.id === turn.id)
       ? seeded
       : [...seeded, turn];
@@ -865,7 +877,11 @@ export function createTurnRunner(options: {
       { messages: [] as ThreadHistoryMessage[] },
     );
 
-    const seeded = sanitizeSeededHistory(history.messages.map(toAgentMessage));
+    const seeded = sanitizeSeededHistory(
+      history.messages.map(toAgentMessage),
+      new Set(),
+      SERVER_RUNS_COMPUTER,
+    );
     /*
      * This turn's own message — and the ONLY message that is framed. See {@link frameFiring} for the
      * firing it did nothing on. The seeded history above is untouched, which is what keeps a previous

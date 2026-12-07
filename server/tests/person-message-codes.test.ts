@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isPersonMessageCode } from "@openbot/shared/person-messages";
 import ts from "typescript";
@@ -17,13 +17,26 @@ import ts from "typescript";
  * calculé, le type de `personError` l'exige déjà.
  *
  * La liste des fichiers couverts grandit, elle ne rétrécit pas : le reste du serveur suit (#196).
+ * Un dossier couvre chacun de ses fichiers `.ts`, y compris ceux qu'on y ajoutera.
+ *
+ * Limite connue : seul un objet écrit sur place dans `.json(…)` est relevé. Un corps construit dans
+ * une variable, ou une réponse `new Response(JSON.stringify(…))`, échappe au test ; il n'y en a
+ * aucun aujourd'hui dans ces dossiers (#196, suite).
  */
-const COVERED = [
-  "src/dictation/routes.ts",
-  "src/channels/attachments.ts",
+const COVERED_DIRECTORIES = [
+  "src/dictation",
+  "src/channels",
+  "src/routing",
 ] as const;
 
 const SERVER = join(import.meta.dir, "..");
+
+const COVERED = COVERED_DIRECTORIES.flatMap((directory) =>
+  readdirSync(join(SERVER, directory), { recursive: true })
+    .map(String)
+    .filter((name) => name.endsWith(".ts"))
+    .map((name) => `${directory}/${name}`),
+).sort();
 
 function source(path: string): ts.SourceFile {
   return ts.createSourceFile(
@@ -83,7 +96,20 @@ function findings(path: string): { bare: string[]; unknown: string[] } {
   return { bare, unknown };
 }
 
-describe("les réponses d'erreur de la dictée et des pièces jointes", () => {
+describe("les réponses d'erreur des fichiers couverts", () => {
+  test("les fichiers couverts comprennent la dictée, les pièces jointes, les conversations et le routage", () => {
+    for (const path of [
+      "src/dictation/routes.ts",
+      "src/channels/attachments.ts",
+      "src/channels/routes.ts",
+      "src/channels/group.ts",
+      "src/channels/model-choice.ts",
+      "src/channels/thread-routes.ts",
+      "src/routing/routes.ts",
+    ])
+      expect(COVERED).toContain(path);
+  });
+
   for (const path of COVERED) {
     test(`${path} : chaque { error } porte un code du catalogue`, () => {
       const { bare, unknown } = findings(path);

@@ -4,6 +4,7 @@ import {
   DECLINED_BY_PERSON,
   declinedByPerson,
   doneByPerson,
+  isMaybeRun,
 } from "@openbot/shared/approval-outcomes";
 import type { DecisionToolName } from "@openbot/shared/decision-tools";
 import { useEffect } from "react";
@@ -71,6 +72,11 @@ export type ComputerActivity = {
   exitCode?: number;
   /** A browser step the computer could not carry out: the page would not load, the element was gone. */
   failed?: boolean;
+  /**
+   * Escouade (#454) : arrêtée par le Stop alors qu'elle partait vers l'ordinateur. Peut-être faite :
+   * ni un échec, ni une action qui a tourné.
+   */
+  maybeDone?: boolean;
   /** A boundary refused it, or it was not carried out. Drawn differently from a command that ran and failed. */
   refused?: boolean;
   /** Refused because the person declined it, so the line says declined rather than what it would have done. */
@@ -158,6 +164,7 @@ function sameDetails(entry: ComputerActivity, details: ActivityDetails) {
     entry.kind === details.kind &&
     entry.step === details.step &&
     entry.failed === details.failed &&
+    entry.maybeDone === details.maybeDone &&
     entry.subject === details.subject &&
     entry.output === details.output &&
     entry.exitCode === details.exitCode &&
@@ -435,10 +442,13 @@ export function browserDetails(
     ...(result.declined === true ? { declined: true } : {}),
     ...(result.doneByPerson === true ? { doneByPerson: true } : {}),
   };
+  // Escouade (#454) : peut-être faite, pas en échec (`stoppedComputerCall`).
+  const maybeDone = result.maybeRun === true;
   const failed =
     result.ok === false &&
     result.refused !== true &&
-    result.doneByPerson !== true;
+    result.doneByPerson !== true &&
+    !maybeDone;
   const page = textOf(result.url);
   const subject =
     step === "computer_navigate"
@@ -454,7 +464,10 @@ export function browserDetails(
             : (page ?? "");
   // A step that did not happen says why. One that did says nothing more, except the title of a page opened.
   const output =
-    failed || result.refused === true || result.doneByPerson === true
+    failed ||
+    maybeDone ||
+    result.refused === true ||
+    result.doneByPerson === true
       ? outputOf(result)
       : step === "computer_navigate"
         ? (textOf(result.title) ?? "")
@@ -465,6 +478,7 @@ export function browserDetails(
     subject,
     output,
     ...(failed ? { failed: true } : {}),
+    ...(maybeDone ? { maybeDone: true } : {}),
     ...notTheBot,
   };
 }
@@ -512,6 +526,11 @@ export function readOutcome(content: unknown): ToolOutcome | null {
   // done, and said in the person's words rather than the runtime's, which are for the model.
   const invalid = invalidToolCallForPerson(text);
   if (invalid) return { ok: false, reason: invalid.sentence };
+  /*
+   * Escouade (#454) : « Maybe run: … », la réponse qu'un tour sans navigateur écrit pour une action
+   * que le serveur exécutait quand le tour s'est arrêté. Peut-être faite : ni un refus, ni un échec.
+   */
+  if (isMaybeRun(text)) return { ok: false, maybeRun: true, reason: text };
   return text.startsWith("Error:")
     ? { ok: false, reason: text.slice("Error:".length).trim() }
     : { ok: false, refused: true, reason: text };
@@ -671,6 +690,8 @@ export function detailsOf(
     ...(result.refused === true ? { refused: true } : {}),
     ...(result.declined === true ? { declined: true } : {}),
     ...(result.doneByPerson === true ? { doneByPerson: true } : {}),
+    // Escouade (#454) : ou peut-être fait, arrêté par le Stop en route vers l'ordinateur.
+    ...(result.maybeRun === true ? { maybeDone: true } : {}),
   };
   const path = typeof args.path === "string" ? args.path : "";
   if (kind === "command")
