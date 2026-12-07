@@ -1928,9 +1928,9 @@ aucune lecture, donnez les lectures sur la page du collègue IA, sous l'applicat
 
 **Le don passe d'abord.** La clôture se fait après le don, à part. Si elle échoue, le don reste fait,
 répondu et inscrit (y compris la ligne `plugin.grants_changed` des actions enregistrées ensemble).
-Le registre inscrit alors `app_access.satisfy_failed`, « Non abouti », avec le nom de l'erreur, et
-les demandes restent en attente jusqu'au prochain don ou à la prochaine validation sur ce collègue
-IA.
+Le registre inscrit alors `app_access.satisfy_failed`, « Non abouti », avec le nom de l'erreur. Les
+demandes qu'elle n'a pas closes restent en attente jusqu'au prochain don ou à la prochaine validation
+sur ce collègue IA.
 
 ## Brancher Grist
 

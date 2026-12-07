@@ -2122,6 +2122,15 @@ describe("Escouade (#561) : les demandes qu'un don au collègue IA satisfait", (
       resolvedBy: "deployment",
     });
     expect(await heldBy(bot)).toEqual([`${CALENDAR}/WRITE`]);
+    // Escouade (#597) : la ligne des actions enregistrées d'abord, la clôture ensuite.
+    expect(
+      events
+        .map((event) => event.eventType)
+        .filter(
+          (type) =>
+            type === "plugin.grants_changed" || type === "app_access.satisfied",
+        ),
+    ).toEqual(["plugin.grants_changed", "app_access.satisfied"]);
   });
 
   test("même chose quand le propriétaire du collègue IA lui donne l'application", async () => {
@@ -2338,7 +2347,7 @@ describe("Escouade (#561) : les demandes qu'un don au collègue IA satisfait", (
       expect((await statusOf(asked.id))?.status).toBe("pending");
     });
 
-    test("la validation d'une demande : réponse 200, validation inscrite, pas de 409 ensuite", async () => {
+    test("la validation d'une demande : réponse 200 et validation inscrite, rien à recommencer", async () => {
       await seedCalendar();
       const first = await ask(CALENDAR, person);
       const second = await ask(CALENDAR, other);
@@ -2393,6 +2402,56 @@ describe("Escouade (#561) : les demandes qu'un don au collègue IA satisfait", (
         },
       });
       expect((await statusOf(asked.id))?.status).toBe("pending");
+    });
+
+    /**
+     * Ce que la clôture lit de la base, elle le lit avant de fermer une demande. Ici, la lecture des
+     * outils de l'application que fait `held` lève : la demande doit rester en attente, pas close
+     * sans sa ligne au registre. La base de la suite, derrière un proxy qui ne fait lever que cette
+     * lecture-là (les colonnes `serverId` et `effect` de `mcp_tools`, choisies ensemble).
+     */
+    test("une lecture qui échoue dans la clôture laisse la demande en attente, et le don répondu et inscrit", async () => {
+      await seedCalendar();
+      const asked = await ask(CALENDAR, person);
+      const breaking = new Proxy(database, {
+        get(target, key, receiver) {
+          if (key === "select")
+            return (fields?: Record<string, unknown>) => {
+              if (
+                fields?.serverId === mcpTools.serverId &&
+                fields?.effect === mcpTools.effect
+              )
+                throw new BaseTombee("ligne lue : secret-de-la-base");
+              return target.select(fields as never);
+            };
+          const value = Reflect.get(target, key, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      const response = await appAs(admin, "admin", {
+        database: breaking,
+      }).request(
+        "/api/plugins/grants",
+        post({ kind: "mcp", ref: `${CALENDAR}/READ`, agentId: bot }),
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ok: true });
+      expect(await heldBy(bot)).toEqual([`${CALENDAR}/READ`]);
+      expect(
+        eventsOf("configuration.changed").filter(
+          (event) => event.payload.change === "plugin_granted",
+        ),
+      ).toHaveLength(1);
+      expect(await statusOf(asked.id)).toEqual({
+        status: "pending",
+        resolvedBy: null,
+      });
+      expect(eventsOf("app_access.satisfied")).toEqual([]);
+      expectFailureRecorded({
+        via: "grant",
+        app: CALENDAR,
+        refs: [`${CALENDAR}/READ`],
+      });
     });
   });
 

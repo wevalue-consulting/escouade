@@ -185,7 +185,11 @@ export type SettleCause = {
    * ensemble sur la page de l'application, le don du propriétaire du collègue IA.
    */
   via: "approval" | "grant" | "grants_changed" | "owner_give";
-  /** L'application donnée. */
+  /**
+   * L'application donnée : la ligne nommée par la route pour un don fait depuis la page de
+   * l'application (`grant`, `grants_changed`), la clé de l'application pour une validation ou le don
+   * du propriétaire. Les deux ne diffèrent que pour une ligne en double de la même application.
+   */
   app: string;
   /** Les actions données, vides quand le collègue IA tenait déjà l'application. */
   refs: string[];
@@ -1443,17 +1447,21 @@ export function appAccessMethods(context: StoreContext) {
         }
         const facts = held.get(request.appKey);
         if (!facts || !SATISFIED_BY[request.kind](facts)) continue;
+        /*
+         * Escouade (#597) : lu AVANT la fermeture. Une lecture qui échoue ici laisse la demande en
+         * attente ; lue après, elle laissait une demande close sans sa ligne au registre.
+         */
+        if (!actions.has(request.appKey))
+          actions.set(
+            request.appKey,
+            await heldActions(input.agentId, facts.rowIds),
+          );
         const closed = await closeRequest({
           id: request.id,
           status: "satisfied",
           by: DEPLOYMENT_ACTOR,
         });
         if (!closed) continue;
-        if (!actions.has(request.appKey))
-          actions.set(
-            request.appKey,
-            await heldActions(input.agentId, facts.rowIds),
-          );
         await recordAuditEvent(auditStore, {
           eventType: "app_access.satisfied",
           targetType: "mcp_server",

@@ -73,8 +73,10 @@ export async function sharedGrantApproval(
  * qui échoue ne le défait pas et ne change pas la réponse : avant, elle répondait 500 pour un don
  * déjà fait, l'enregistrement groupé perdait sa ligne `plugin.grants_changed`, et l'administrateur
  * qui validait de nouveau une demande déjà validée recevait un 409. L'échec s'inscrit au registre
- * (`app_access.satisfy_failed`), et les demandes restent en attente : le prochain don ou la
- * prochaine validation sur ce collègue IA les reprend.
+ * (`app_access.satisfy_failed`), et les demandes qu'elle n'a pas closes restent en attente : le
+ * prochain don ou la prochaine validation sur ce collègue IA les reprend. Tout ce que la clôture lit
+ * l'est avant de fermer une demande ; seule l'inscription qui suit une fermeture peut encore échouer
+ * après elle (voir `settleAppAccessRequests`).
  *
  * LE NOM DE L'ERREUR SEUL, au registre comme au journal, jamais son message : celui d'une erreur de
  * la base peut porter des lignes. Une inscription qui échoue à son tour ne laisse qu'une ligne au

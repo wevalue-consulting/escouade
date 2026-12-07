@@ -443,8 +443,9 @@ export const auditEventTypes = [
   "app_access.satisfied",
   /*
    * Escouade (#597) : la clôture des demandes satisfaites a échoué après un don. Le don est fait,
-   * répondu et inscrit ; les demandes restent en attente, et le prochain don ou la prochaine
-   * validation sur ce collègue IA les reprend. Lancée par le déploiement, sans acteur. Cible
+   * répondu et inscrit ; les demandes qu'elle n'a pas closes restent en attente, et le prochain don
+   * ou la prochaine validation sur ce collègue IA les reprend. Une demande est close avant sa ligne
+   * `app_access.satisfied` : si cette inscription échoue, cette seule demande reste close sans elle. Lancée par le déploiement, sans acteur. Cible
    * l'application donnée ; charge `bot`, `after` (le don, comme `app_access.satisfied`) et `error`,
    * le nom de l'erreur seul, jamais son message, qui peut porter des lignes de la base.
    */
