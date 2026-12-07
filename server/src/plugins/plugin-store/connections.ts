@@ -1,6 +1,7 @@
 import { productName } from "@openbot/shared/product-name";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { createAuditStore, recordAuditEvent } from "../../audit";
+import { CredentialRefusedError } from "../../credentials";
 import type { Database } from "../../db/client";
 import {
   auditEvents,
@@ -45,7 +46,10 @@ import {
 } from "../deployment-clients";
 import { type AccountRef, filedUnderPerson } from "../shared-accounts";
 import type { StoreContext } from "./context";
-import { withdrawalRevocationAsSaid } from "./grant-client";
+import {
+  type WithdrawalRevocation,
+  withdrawalRevocationAsSaid,
+} from "./grant-client";
 import {
   attemptNamed,
   type BrokeredProbe,
@@ -3718,6 +3722,168 @@ export function connectionMethods(context: StoreContext) {
         })),
       );
       return { cleared };
+    },
+
+    /**
+     * Escouade (#75, #341) : une personne déconnecte elle-même son compte d'un connecteur OAuth
+     * personnel du catalogue (Docs, Fichiers, Google Drive, Notion, Microsoft 365).
+     *
+     * LA PERSONNE ET ELLE SEULE. `userId` est celui de la session, que la route lit et que rien dans
+     * la requête ne choisit ; chaque lecture et chaque écriture ci-dessous est bornée à la paire
+     * (personne, connecteur). Le compte d'une autre personne au même connecteur n'est ni lu, ni
+     * révoqué, ni effacé.
+     *
+     * DANS CET ORDRE, comme au retrait d'une personne ({@link retireConnectionsFor}) :
+     * 1. Chez le fournisseur d'abord, tant que le coffre lit encore le jeton : {@link revokeAtVendor}
+     *    (l'adresse du catalogue ou de la configuration, sans redirection, 10 s au plus, seul un 200
+     *    compte), puis `withdrawalRevocationAsSaid` (#364 : un 200 de Notion ne dit révoqué que le
+     *    jeton du client d'aujourd'hui). Notion EST révoqué ici : la réserve de #364 ne vaut que pour
+     *    la reconnexion, où une nouvelle connexion est à garder (arbitrage du pilote). Microsoft 365,
+     *    ou Docs et Fichiers sans `LASUITE_OIDC_REVOCATION_URL` : rien ne part.
+     * 2. Puis le coffre, quoi qu'ait répondu le fournisseur : un échec, un délai dépassé, un
+     *    fournisseur injoignable, ou même une révocation qui lève, n'empêchent pas la déconnexion. Le
+     *    jeton révoqué au coffre et la ligne qui le désigne effacée, dans une seule transaction :
+     *    une ligne restée seule ferait dire « Connecté » à la page pour toujours.
+     * 3. Puis le registre : `mcp.account_disconnected`, la personne pour auteur (`actorUserId`,
+     *    `actor`) et pour propriétaire (`owner`), `reason: "self"`, et ce que le fournisseur a
+     *    répondu (`vendorRevocationRequested`, `revocationFailure` en un mot). Jamais le jeton, le
+     *    secret du client, ni l'adresse de révocation. Sans point de révocation, `false` et aucun mot
+     *    d'échec : ce n'est pas un échec, et la ligne n'entre pas dans « Sans suite ».
+     *
+     * Rend `disconnected: false` quand la personne n'a rien à ce connecteur, ou quand une autre
+     * déconnexion de la même personne vient de passer : rien n'est écrit au registre. Une ligne qui
+     * désigne un jeton déjà révoqué au coffre est effacée, et inscrite, sans rien demander au
+     * fournisseur : Escouade ne détient plus de jeton à lui présenter.
+     */
+    async disconnectOwnConnection(input: {
+      serverId: string;
+      userId: string;
+    }): Promise<
+      | { disconnected: false }
+      | {
+          disconnected: true;
+          vendorRevocationRequested: boolean;
+          revocationFailure?: string;
+        }
+    > {
+      if (!input.userId || !input.serverId) return { disconnected: false };
+
+      const live = await database
+        .select({ id: credentialRows.id })
+        .from(credentialRows)
+        .where(
+          and(
+            eq(credentialRows.kind, "mcp_user_token"),
+            eq(credentialRows.provider, input.serverId),
+            eq(credentialRows.keyId, input.userId),
+            isNull(credentialRows.revokedAt),
+          ),
+        )
+        .orderBy(asc(credentialRows.createdAt));
+      const [pointer] = await database
+        .select({ credentialId: mcpUserCredentials.credentialId })
+        .from(mcpUserCredentials)
+        .where(
+          and(
+            eq(mcpUserCredentials.userId, input.userId),
+            eq(mcpUserCredentials.serverId, input.serverId),
+          ),
+        )
+        .limit(1);
+      if (live.length === 0 && !pointer) return { disconnected: false };
+
+      // 1. Chez le fournisseur, jeton par jeton (il n'y en a qu'un d'ordinaire).
+      const asked: { id: string; revocation: WithdrawalRevocation }[] = [];
+      for (const credential of live) {
+        let revocation: WithdrawalRevocation;
+        try {
+          revocation = await withdrawalRevocationAsSaid(database, {
+            serverId: input.serverId,
+            credentialId: credential.id,
+            revocation: await revokeAtVendor({
+              serverId: input.serverId,
+              credentialId: credential.id,
+            }),
+          });
+        } catch {
+          // Ne bloque jamais : le jeton est effacé quand même, et le registre dit l'échec.
+          revocation = {
+            vendorRevocationRequested: false,
+            revocationFailure: "unreadable",
+          };
+        }
+        asked.push({ id: credential.id, revocation });
+      }
+
+      // 2. Le coffre et la ligne qui le désigne, ensemble.
+      const { revoked, pointerDeleted } = await database.transaction(
+        async (transaction) => {
+          const revoked: typeof asked = [];
+          for (const credential of asked) {
+            try {
+              await credentials.revoke(credential.id, transaction);
+              revoked.push(credential);
+            } catch (error) {
+              // Une déconnexion concurrente l'a déjà révoqué : elle l'inscrit, pas celle-ci.
+              if (!(error instanceof CredentialRefusedError)) throw error;
+            }
+          }
+          const deleted = await transaction
+            .delete(mcpUserCredentials)
+            .where(
+              and(
+                eq(mcpUserCredentials.userId, input.userId),
+                eq(mcpUserCredentials.serverId, input.serverId),
+              ),
+            )
+            .returning({ credentialId: mcpUserCredentials.credentialId });
+          return { revoked, pointerDeleted: deleted.length > 0 };
+        },
+      );
+
+      /*
+       * 3. Le registre : une ligne par jeton que CETTE déconnexion a retiré, ou une seule pour une
+       * ligne qui ne désignait plus qu'un jeton déjà révoqué.
+       */
+      const rows: WithdrawalRevocation[] =
+        revoked.length > 0
+          ? revoked.map((credential) => credential.revocation)
+          : pointerDeleted
+            ? [null]
+            : [];
+      if (rows.length === 0) return { disconnected: false };
+      for (const revocation of rows) {
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.account_disconnected",
+          targetType: "mcp_server",
+          targetId: input.serverId,
+          actorUserId: input.userId,
+          payload: {
+            actor: input.userId,
+            server: input.serverId,
+            owner: input.userId,
+            // La personne elle-même, ni un administrateur ni un retrait (`BrokeredDisconnectReason`).
+            reason: "self",
+            ...(revocation ?? { vendorRevocationRequested: false }),
+          },
+        });
+      }
+      // Ce que la page dit à la personne : un échec l'emporte, puisque le jeton peut rester valable.
+      for (const revocation of rows) {
+        if (revocation && !revocation.vendorRevocationRequested) {
+          return {
+            disconnected: true,
+            vendorRevocationRequested: false,
+            revocationFailure: revocation.revocationFailure,
+          };
+        }
+      }
+      return {
+        disconnected: true,
+        vendorRevocationRequested: rows.some(
+          (revocation) => revocation?.vendorRevocationRequested === true,
+        ),
+      };
     },
 
     /**

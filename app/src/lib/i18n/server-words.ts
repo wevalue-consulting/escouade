@@ -118,6 +118,19 @@ const SERVER_WORDS_FR = new Map<string, string>([
     "That host tool is not available for this Bot right now.",
     "Cet outil n'est pas disponible pour ce collègue IA pour le moment.",
   ],
+  // Escouade (#75) : la déconnexion d'un compte (`server/src/plugins/route-groups/connections.ts`).
+  [
+    "That account isn't connected. Reload the page.",
+    "Ce compte n'est pas connecté. Rechargez la page.",
+  ],
+  [
+    "Couldn't disconnect this account. Press Disconnect again. It's safe to repeat. Ask an admin if it keeps happening.",
+    "Impossible de déconnecter ce compte. Appuyez de nouveau sur Déconnecter : vous pouvez recommencer sans risque. Prévenez l'administrateur si cela se reproduit.",
+  ],
+  [
+    "That app doesn't connect this way.",
+    "Cette application ne se connecte pas de cette façon.",
+  ],
 ]);
 
 /** Une phrase du serveur dans la langue de l'interface : traduite si elle est connue. */

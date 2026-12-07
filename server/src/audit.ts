@@ -351,6 +351,12 @@ export const auditEventTypes = [
    * du catalogue. Le champ est alors vrai sur un 200 du fournisseur. Un échec reste `false`, avec
    * `revocationFailure` (un mot : `status_503`, `timeout`, `no_client`…), jamais le jeton ni la
    * réponse, et la page du registre le dit « Non abouti » : le jeton reste valable chez le fournisseur.
+   *
+   * Escouade (#75) : une personne qui déconnecte elle-même un connecteur OAuth du catalogue écrit
+   * cette ligne avec `reason: "self"`, elle-même pour auteur (`actorUserId`, `actor`) et pour
+   * propriétaire (`owner`). Le jeton est révoqué chez le fournisseur dans les mêmes cas, puis effacé
+   * du coffre même quand la révocation échoue. Sans point de révocation (Microsoft 365, Docs et
+   * Fichiers sans la variable), `false` sans `revocationFailure` : ce n'est pas un échec.
    */
   "mcp.account_disconnected",
   /*

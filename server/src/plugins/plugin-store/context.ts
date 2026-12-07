@@ -2311,7 +2311,8 @@ export function createStoreContext(options: PluginStoreOptions) {
   /**
    * Escouade (#75, #341) : révoquer chez le fournisseur le jeton de rafraîchissement d'une personne,
    * avant que le coffre ne le révoque à son tour, quand Escouade cesse de le détenir : la personne
-   * retirée (`retireConnectionsFor`), le connecteur retiré (`removeServer`).
+   * retirée (`retireConnectionsFor`), le connecteur retiré (`removeServer`), la personne qui se
+   * déconnecte elle-même (`disconnectOwnConnection`, #75).
    *
    * Où, selon le connecteur ({@link grantRevocationUrl}) :
    * - Docs et Fichiers (#75, #76) : au point de révocation du fournisseur d'identité (RFC 7009),

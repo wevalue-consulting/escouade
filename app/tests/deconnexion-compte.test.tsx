@@ -1,0 +1,387 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { cleanup, render, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { deploymentKeys } from "@/lib/deployment/queries";
+import { locale, setLocale } from "@/lib/i18n";
+import { serverWords } from "@/lib/i18n/server-words";
+import {
+  disconnectConfirmation,
+  disconnectOutcome,
+} from "@/lib/plugins/disconnect-words";
+import type { OwnDisconnection } from "@/lib/plugins/mutations";
+import {
+  type CatalogueItem,
+  type DisconnectRevocation,
+  type PluginServer,
+  type PluginsPage,
+} from "@/lib/plugins/queries";
+import { PRODUCT } from "@/lib/product-name";
+import { Route as ConnectionRoute } from "@/routes/_authed/_app/connections.$key";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * #75 : la page d'un connecteur OAuth personnel (Notion, Google Drive, Microsoft 365, Docs) offre
+ * « Déconnecter », qui remplace « La déconnexion n'est pas encore possible ici ».
+ *
+ * Ce qui est vérifié : la confirmation avant tout envoi, et ce qu'elle dit selon le fournisseur ;
+ * Annuler qui n'envoie rien ; la demande `DELETE /api/plugins/connections/:id`, et elle seule ; ce
+ * que la page dit après, y compris quand le fournisseur n'a pas confirmé la révocation ; un refus du
+ * serveur dit dans le dialogue.
+ */
+
+beforeAll(() => GlobalRegistrator.register());
+afterEach(cleanup);
+afterAll(async () => {
+  await settleReactWork();
+  GlobalRegistrator.unregister();
+});
+
+function entry(
+  key: string,
+  title: string,
+  vendor: string,
+  disconnect: DisconnectRevocation,
+): CatalogueItem {
+  return {
+    key,
+    title,
+    vendor,
+    summary: `${title} for your Bots.`,
+    docsUrl: "",
+    auth: "user-oauth",
+    disconnect,
+    perInstance: false,
+    oneStep: false,
+  };
+}
+
+const CATALOGUE = [
+  entry("notion", "Notion", "Notion", "revoked"),
+  entry("microsoft-365", "Microsoft 365", "Microsoft", "consent_page"),
+  entry("lasuite-docs", "Docs", "La Suite numérique", "revoked_session"),
+];
+
+function server(key: string): PluginServer {
+  return {
+    id: key,
+    title: CATALOGUE.find((item) => item.key === key)?.title ?? key,
+    vendor: key,
+    url: `https://${key}.example/mcp`,
+    summary: "",
+    docsUrl: "",
+    provenance: "first-party",
+    hasCredential: true,
+    toolsRefreshedAt: null,
+    lastError: null,
+    addedBy: "me",
+    dynamicClient: false,
+    authScheme: null,
+    tools: [],
+    withdrawn: [],
+    accountMode: null,
+    sharedVendorConnected: false,
+    ownerGrants: "any",
+    ownerGrantsChosen: null,
+  } as unknown as PluginServer;
+}
+
+function page(): PluginsPage {
+  return {
+    catalogue: CATALOGUE,
+    servers: CATALOGUE.map((item) => server(item.key)),
+    skills: [],
+    botsMayCallBack: true,
+    redirectUri: null,
+    composioConfigured: false,
+    authorizesPerAction: false,
+  } as unknown as PluginsPage;
+}
+
+let connected: string[] = [];
+const writes: string[] = [];
+/** Ce que le serveur répond à la déconnexion. */
+let answer: { status: number; body: unknown } = {
+  status: 200,
+  body: { vendorRevocationRequested: true, disconnect: "revoked" },
+};
+
+const originalFetch = global.fetch;
+beforeEach(() => {
+  connected = ["notion"];
+  writes.length = 0;
+  answer = {
+    status: 200,
+    body: { vendorRevocationRequested: true, disconnect: "revoked" },
+  };
+  global.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const path = String(input).split("?")[0] ?? "";
+      if (init?.method && init.method !== "GET") {
+        writes.push(`${init.method} ${path}`);
+        if (answer.status === 200)
+          connected = connected.filter((id) => !path.endsWith(`/${id}`));
+        return Response.json(answer.body, { status: answer.status });
+      }
+      if (path === "/api/plugins") return Response.json(page());
+      if (path === "/api/plugins/connections")
+        return Response.json({
+          connections: connected.map((serverId) => ({
+            serverId,
+            scope: "",
+            connectedAt: "2026-12-01T10:00:00.000Z",
+            revoked: false,
+            holder: "person",
+          })),
+        });
+      return new Response(null, { status: 404 });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+});
+afterEach(() => {
+  global.fetch = originalFetch;
+});
+
+function draw(key: string) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  client.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    localEvaluation: false,
+    edition: "team",
+  });
+  const root = createRootRoute({ component: Outlet });
+  const authed = createRoute({
+    id: "/_authed",
+    getParentRoute: () => root,
+    component: Outlet,
+  });
+  const app = createRoute({
+    id: "/_app",
+    getParentRoute: () => authed,
+    component: Outlet,
+  });
+  const one = (
+    ConnectionRoute as unknown as { update: (o: unknown) => unknown }
+  ).update({
+    id: "/connections/$key",
+    path: "/connections/$key",
+    getParentRoute: () => app,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      authed.addChildren([app.addChildren([one as never])]),
+    ]),
+    history: createMemoryHistory({ initialEntries: [`/connections/${key}`] }),
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  return { view, user: userEvent.setup({ document }), client };
+}
+
+/** Ouvre le menu « Connecté » puis « Déconnecter votre compte … ». */
+async function askToDisconnect(
+  { view, user }: ReturnType<typeof draw>,
+  title: string,
+) {
+  await user.click(await view.findByRole("button", { name: /Connected/ }));
+  await user.click(
+    await view.findByRole("menuitem", {
+      name: `Disconnect your ${title} account`,
+    }),
+  );
+  return view.findByRole("dialog");
+}
+
+describe("Déconnecter un compte OAuth personnel", () => {
+  test("rien ne part avant la confirmation, et le dialogue dit ce que le fournisseur révoque", async () => {
+    const drawn = draw("notion");
+    const dialog = await askToDisconnect(drawn, "Notion");
+
+    expect(writes).toEqual([]);
+    expect(dialog.textContent).toContain("Disconnect your Notion account?");
+    expect(dialog.textContent).toContain(
+      disconnectConfirmation({ title: "Notion", vendor: "Notion" }, "revoked"),
+    );
+    // L'ancienne phrase a disparu de la page.
+    expect(drawn.view.container.textContent).not.toContain(
+      "You can't disconnect here yet",
+    );
+  });
+
+  test("Annuler n'envoie rien, et la connexion reste", async () => {
+    const drawn = draw("notion");
+    await askToDisconnect(drawn, "Notion");
+
+    await drawn.user.click(drawn.view.getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(drawn.view.queryByRole("dialog")).toBeNull());
+    expect(writes).toEqual([]);
+    expect(drawn.view.getByRole("button", { name: /Connected/ })).toBeTruthy();
+  });
+
+  test("Déconnecter envoie la déconnexion de ce connecteur, et la page dit ce qui a été révoqué", async () => {
+    const drawn = draw("notion");
+    await askToDisconnect(drawn, "Notion");
+
+    await drawn.user.click(
+      drawn.view.getByRole("button", { name: "Disconnect" }),
+    );
+
+    await waitFor(() =>
+      expect(writes).toEqual(["DELETE /api/plugins/connections/notion"]),
+    );
+    expect((await drawn.view.findByRole("status")).textContent).toBe(
+      `Notion account disconnected. Notion revoked ${PRODUCT}'s access.`,
+    );
+    // Relu : la ligne repasse à Connecter.
+    expect(
+      await drawn.view.findByRole("button", { name: "Connect" }),
+    ).toBeTruthy();
+  });
+
+  test("une révocation que le fournisseur n'a pas confirmée est dite, avec où couper l'accès", async () => {
+    answer = {
+      status: 200,
+      body: {
+        vendorRevocationRequested: false,
+        revocationFailure: "status_503",
+        disconnect: "revoked",
+      },
+    };
+    const drawn = draw("notion");
+    await askToDisconnect(drawn, "Notion");
+    await drawn.user.click(
+      drawn.view.getByRole("button", { name: "Disconnect" }),
+    );
+
+    const status = await drawn.view.findByRole("status");
+    expect(status.textContent).toContain("didn't confirm the revocation");
+    expect(status.textContent).toContain("may stay valid there");
+  });
+
+  test("Microsoft : le dialogue et la page renvoient à « Mes applications »", async () => {
+    connected = ["microsoft-365"];
+    answer = {
+      status: 200,
+      body: { vendorRevocationRequested: false, disconnect: "consent_page" },
+    };
+    const drawn = draw("microsoft-365");
+    const dialog = await askToDisconnect(drawn, "Microsoft 365");
+    expect(dialog.textContent).toContain('"My Apps"');
+
+    await drawn.user.click(
+      drawn.view.getByRole("button", { name: "Disconnect" }),
+    );
+
+    await waitFor(() =>
+      expect(writes).toEqual(["DELETE /api/plugins/connections/microsoft-365"]),
+    );
+    expect((await drawn.view.findByRole("status")).textContent).toContain(
+      '"My Apps"',
+    );
+  });
+
+  test("un refus du serveur est dit dans le dialogue, qui reste ouvert", async () => {
+    answer = {
+      status: 500,
+      body: {
+        error:
+          "Couldn't disconnect this account. Press Disconnect again. It's safe to repeat. Ask an admin if it keeps happening.",
+      },
+    };
+    const drawn = draw("notion");
+    const dialog = await askToDisconnect(drawn, "Notion");
+    await drawn.user.click(
+      drawn.view.getByRole("button", { name: "Disconnect" }),
+    );
+
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("Press Disconnect again"),
+    );
+    expect(drawn.view.getByRole("dialog")).toBeTruthy();
+    expect(drawn.view.queryByRole("status")).toBeNull();
+  });
+});
+
+describe("ce que la page dit, selon le fournisseur", () => {
+  const notion = { title: "Notion", vendor: "Notion" };
+  const docs = { title: "Docs", vendor: "La Suite numérique" };
+  const microsoft = { title: "Microsoft 365", vendor: "Microsoft" };
+
+  test("avant : une phrase par façon de révoquer, et aucune ne promet ce que le fournisseur ne fait pas", () => {
+    expect(disconnectConfirmation(notion, "revoked")).toContain(
+      "asks Notion to revoke",
+    );
+    expect(disconnectConfirmation(docs, "revoked_session")).toContain(
+      "same sign-in session",
+    );
+    const consent = disconnectConfirmation(microsoft, "consent_page");
+    expect(consent).toContain('"My Apps"');
+    expect(consent).not.toContain("revoke its access");
+    const expires = disconnectConfirmation(docs, "expires");
+    expect(expires).toContain("stays valid there until it expires");
+    expect(expires).not.toContain("revoke its access");
+    // Un serveur plus ancien, qui ne dit rien : la phrase ne promet aucune révocation.
+    expect(disconnectConfirmation(notion, undefined)).not.toContain("revoke");
+  });
+
+  test("après : un échec l'emporte sur le mot du fournisseur", () => {
+    const failed: OwnDisconnection = {
+      vendorRevocationRequested: false,
+      revocationFailure: "timeout",
+      disconnect: "consent_page",
+    };
+    expect(disconnectOutcome(microsoft, failed)).toContain(
+      "didn't confirm the revocation",
+    );
+    expect(
+      disconnectOutcome(docs, {
+        vendorRevocationRequested: false,
+        disconnect: "expires",
+      }),
+    ).toContain("stays valid until it expires");
+  });
+
+  test("en français, avec le vocabulaire de l'interface", () => {
+    const before = locale();
+    setLocale("fr");
+    try {
+      expect(disconnectConfirmation(notion, "revoked")).toBe(
+        `${PRODUCT} demande à Notion de révoquer son accès à votre compte Notion, puis efface votre jeton. Les collègues IA ne pourront plus l’utiliser en votre nom.`,
+      );
+      expect(disconnectConfirmation(microsoft, "consent_page")).toContain(
+        "« Mes applications »",
+      );
+      expect(
+        serverWords("That account isn't connected. Reload the page."),
+      ).toBe("Ce compte n'est pas connecté. Rechargez la page.");
+    } finally {
+      setLocale(before);
+    }
+  });
+});

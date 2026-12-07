@@ -1,7 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
-import { pluginKeys } from "./queries";
+import { type DisconnectRevocation, pluginKeys } from "./queries";
 import type { SharedUseApproval } from "./shared-use";
 
 /**
@@ -598,6 +598,52 @@ export function disconnectBrokeredMutationOptions(queryClient: QueryClient) {
           ),
         },
       );
+    },
+    onSettled: () => invalidatePlugins(queryClient),
+  });
+}
+
+/**
+ * Escouade (#75) : ce que la déconnexion d'un connecteur OAuth personnel a fait. `vendorRevocationRequested`
+ * vrai : le fournisseur a révoqué l'accès. Faux avec `revocationFailure` : il ne l'a pas confirmé, et
+ * l'accès peut y rester valable. Faux sans lui : il n'y avait rien à révoquer chez lui (`disconnect`
+ * dit pourquoi).
+ */
+export type OwnDisconnection = {
+  vendorRevocationRequested: boolean;
+  revocationFailure?: string;
+  disconnect?: DisconnectRevocation | null;
+};
+
+/**
+ * Escouade (#75) : déconnecter le compte de la personne d'un connecteur OAuth personnel du catalogue
+ * (Docs, Fichiers, Google Drive, Notion, Microsoft 365). Le serveur révoque le jeton chez le
+ * fournisseur quand il le permet, puis l'efface du coffre ; la personne est celle de la session.
+ *
+ * Pas `DELETE /servers/:id/connection`, qui finit un compte tenu par un courtier et refuse ces
+ * connecteurs. Relu sur `onSettled` comme toute écriture ici : un 500 peut suivre un jeton effacé.
+ */
+export function disconnectConnectionMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (serverId: string): Promise<OwnDisconnection> => {
+      const fallback = t(
+        "Impossible de déconnecter ce compte.",
+        "Couldn't disconnect that account.",
+      );
+      const response = await client(
+        `/api/plugins/connections/${encodeURIComponent(serverId)}`,
+        { method: "DELETE", fallback },
+      );
+      const body = (await response.json().catch(() => null)) as unknown;
+      if (
+        !body ||
+        typeof body !== "object" ||
+        typeof (body as OwnDisconnection).vendorRevocationRequested !==
+          "boolean"
+      ) {
+        throw new Error(fallback);
+      }
+      return body as OwnDisconnection;
     },
     onSettled: () => invalidatePlugins(queryClient),
   });

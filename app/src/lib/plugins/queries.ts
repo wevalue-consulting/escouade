@@ -166,6 +166,19 @@ export type PluginSkill = {
   tools: string[];
 };
 
+/**
+ * Escouade (#75) : ce que la déconnexion d'une personne fait chez le fournisseur d'un connecteur.
+ * `revoked` : il révoque le jeton (Google Drive, Notion). `revoked_session` : le fournisseur
+ * d'identité de La Suite le révoque, avec la session SSO d'où il vient. `consent_page` : rien à
+ * révoquer, la personne retire son consentement chez lui (Microsoft, « Mes applications »).
+ * `expires` : le déploiement ne connaît pas de point de révocation, le jeton expire à sa date.
+ */
+export type DisconnectRevocation =
+  | "revoked"
+  | "revoked_session"
+  | "consent_page"
+  | "expires";
+
 export type CatalogueItem = {
   key: string;
   title: string;
@@ -196,6 +209,12 @@ export type CatalogueItem = {
     | "person-vault"
     | "user-oauth"
     | "builtin";
+  /**
+   * Escouade (#75) : ce que la déconnexion d'une personne fait chez le fournisseur, pour que la page
+   * le dise avant qu'elle ne confirme (`disconnectRevocation`, `server/src/plugins/account-check.ts`).
+   * Présent pour une entrée `user-oauth` seulement ; absent d'un serveur plus ancien.
+   */
+  disconnect?: DisconnectRevocation;
   /** True for a vendor that gives every customer their own hostname. */
   perInstance: boolean;
   /**

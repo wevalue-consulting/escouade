@@ -195,7 +195,8 @@ export type RefusedGrantRevocation =
  * - Microsoft 365 : aucun, Microsoft Entra n'en publie pas.
  *
  * Lu pour le jeton d'un consentement refusé (#313), et quand Escouade cesse de détenir le jeton d'une
- * personne : la personne retirée, ou le connecteur retiré (#75, #341, `revokeAtVendor` du magasin).
+ * personne : la personne retirée, le connecteur retiré, ou la personne qui se déconnecte elle-même
+ * (#75, #341, `revokeAtVendor` du magasin).
  */
 export function grantRevocationUrl(
   entry: CatalogueEntry,
@@ -219,6 +220,44 @@ export function revokesTokenOnly(entry: CatalogueEntry): boolean {
   return (
     entry.auth.kind === "user-oauth" && entry.auth.revokeTokenOnly === true
   );
+}
+
+/**
+ * Escouade (#75) : ce que la déconnexion d'une personne fait chez le fournisseur de ce connecteur, en
+ * un mot, pour que la page le dise AVANT qu'elle ne confirme. Jamais l'adresse de révocation.
+ *
+ * - `revoked` : Escouade y révoque le jeton (Google Drive, Notion). Chez Google, cela retire tout
+ *   l'accès que ce compte avait donné à Escouade.
+ * - `revoked_session` : le fournisseur d'identité de La Suite le révoque (Docs, Fichiers, avec
+ *   `LASUITE_OIDC_REVOCATION_URL`). Chez Keycloak, cela retire le client de la session SSO du jeton :
+ *   l'autre connecteur de La Suite, connecté depuis la même session, tombe avec.
+ * - `consent_page` : le fournisseur ne publie pas de point de révocation, et la personne retire son
+ *   consentement chez lui (Microsoft Entra, « Mes applications »).
+ * - `expires` : Escouade ne connaît pas de point de révocation (Docs et Fichiers sans la variable) :
+ *   le jeton est effacé d'Escouade et reste valable chez le fournisseur jusqu'à son expiration.
+ *
+ * Null pour une entrée qu'une personne ne connecte pas elle-même. Lu à chaque requête : pour Docs et
+ * Fichiers, il dépend de l'environnement.
+ */
+export type DisconnectRevocation =
+  | "revoked"
+  | "revoked_session"
+  | "consent_page"
+  | "expires";
+
+export function disconnectRevocation(
+  entry: CatalogueEntry,
+  environment: Record<string, string | undefined> = process.env,
+): DisconnectRevocation | null {
+  if (entry.auth.kind !== "user-oauth") return null;
+  if (grantRevocationUrl(entry, environment)) {
+    return REVOCATION_REACH.get(entry.key) === "session"
+      ? "revoked_session"
+      : "revoked";
+  }
+  return entry.auth.directory === "microsoft-entra"
+    ? "consent_page"
+    : "expires";
 }
 
 /**
