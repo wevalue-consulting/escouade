@@ -2815,9 +2815,17 @@ d'avant, réduit à l'internet public (#112, plus bas).
 
 **La limite du terminal.** La liste est appliquée par le proxy de l'ordinateur. Une connexion
 directe du terminal (`curl --noproxy '*'`, une socket brute) ne passe pas par lui et contourne la
-liste, même vide. Pour fermer aussi le terminal, isolez l'ordinateur au niveau du réseau du
-déploiement (pare-feu, règle réseau) ou retirez le terminal (règle d'action
-`deny: intent == "run_command"`).
+liste, même vide. Dans la composition avec le serveur dedans (`docker compose --profile openbot`),
+le réseau des ordinateurs la ferme (#550). Ailleurs (installation d'essai, image tout-en-un), isolez
+l'ordinateur au niveau du réseau du déploiement (pare-feu, règle réseau) ou retirez le terminal (règle
+d'action `deny: intent == "run_command"`).
+
+**Le plafond de l'exploitant (#550).** Dans la composition avec le serveur dedans, les ordinateurs ne
+sortent que vers les hôtes que l'exploitant nomme dans `SORTIE_HOTES` (`.env`). Ce plafond ne se règle
+pas ici : un site admis sur cet écran mais absent de `SORTIE_HOTES` ne charge pas, et le journal du
+service `sortie` le dit (`docker compose logs sortie`). Si une page admise ne charge pas, demandez à
+l'exploitant d'ajouter son hôte. Voir [la configuration](../configuration.md), « Sortie réseau des
+ordinateurs, fermée par le réseau ».
 
 **Noms du réseau interne.** La navigation d'un collègue IA (adresse tapée ou lien suivi) refuse,
 avant de rien envoyer à son ordinateur, les adresses privées écrites en chiffres et les noms du réseau
