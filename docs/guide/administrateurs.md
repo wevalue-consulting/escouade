@@ -1783,6 +1783,13 @@ une erreur (« The operation was aborted. ») au lieu d'un arrêt. Les outils ac
 IA externe suivent la même règle dans un tour du serveur (routine, tâche) : arrêté par lui-même (son
 délai, une pause), l'étape pas encore lancée y est dite non faite parce que le tour s'est arrêté.
 
+**Une pause avant le démarrage du tour (#665).** Une pause ou une annulation peut tomber pendant
+qu'un tour du serveur (routine, tâche) se prépare, avant que le collègue IA n'ait commencé. Le tour
+ne démarre pas : le collègue IA n'est pas appelé, et aucun outil ne part. Avant, avec un collègue IA
+externe Mastra, le tour démarrait quand même : le collègue IA faisait son premier pas, les outils qui
+lui sont accordés étaient exécutés, et il pouvait encore agir au pas suivant. Un collègue IA externe
+AG-UI n'était pas atteint, mais sa requête était tentée.
+
 La conversation reste tenue jusqu'à la vraie fin du tour, c'est-à-dire la fin de l'outil en cours.
 Au délai, la routine ou la tâche est dite arrêtée, comme avant, au plus tard au bout du délai et de
 sa marge de cinq secondes ; mais la conversation n'est rendue qu'à la fin de l'outil en cours. Avant, elle l'était tout de suite,

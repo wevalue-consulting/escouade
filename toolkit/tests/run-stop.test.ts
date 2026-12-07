@@ -98,7 +98,27 @@ test("un run neuf ne lit pas l'arrêt du run d'avant", () => {
   const nouveauRun = suivreLesArrets(agent);
   const avant = nouveauRun();
   stopDuRunner();
+  avant.fini();
   const apres = nouveauRun();
   expect(avant.demande()).toBe(true);
   expect([apres.demande(), apres.parUnePersonne()]).toEqual([false, false]);
+});
+
+test("un arrêt demandé avant que le run ne commence compte pour lui (#665)", () => {
+  const { agent } = agentArretable();
+  const nouveauRun = suivreLesArrets(agent);
+  // `stopTurn` (run-turn.ts) : une pause pendant que le runner lance le run.
+  agent.abortRun();
+  const arret = nouveauRun();
+  expect([arret.demande(), arret.parUnePersonne()]).toEqual([true, false]);
+});
+
+test("un arrêt demandé entre deux runs compte pour le suivant, et un run fini une seconde fois n'efface rien (#665)", () => {
+  const { agent } = agentArretable();
+  const nouveauRun = suivreLesArrets(agent);
+  const premier = nouveauRun();
+  premier.fini();
+  agent.abortRun();
+  premier.fini();
+  expect(nouveauRun().demande()).toBe(true);
 });

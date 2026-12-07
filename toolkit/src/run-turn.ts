@@ -1249,6 +1249,19 @@ export function createTurnRunner(options: {
         if (signal?.aborted) cancelTurn();
       });
       const completed = new Promise<void>((resolve, reject) => {
+        /*
+         * Escouade (#665) : UN TOUR ANNULÉ AVANT LE LANCEMENT DE SON RUN NE LE LANCE PAS. Une pause
+         * tombée pendant que le tour se préparait (son verrou, `prepareRunInput`) l'a arrêté juste
+         * au-dessus (`cancelTurn`), quand le runner n'avait encore aucun run : `runner.stop` rend
+         * faux, et le runner n'en garde rien. Lancé quand même, le run partait : un collègue IA
+         * Mastra faisait ses pas et ses outils accordés, et le run se clôturait comme fini, pas
+         * comme arrêté. Aucun run n'est lancé : le tour rend son annulation, et son verrou tout de
+         * suite.
+         */
+        if (signal?.aborted) {
+          cancelled.catch(reject);
+          return;
+        }
         let terminal: Error | undefined;
         /*
          * A stop this turn makes (its cancel, a pause, the deadline) is recorded with Intelligence
