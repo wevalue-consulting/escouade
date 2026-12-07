@@ -15,8 +15,15 @@
  *   ni une boucle synchrone ni une boucle de microtâches : un mutant qui en fait tourner une bloquait
  *   le banc sans fin. Au-delà de la borne, la suite est arrêtée avec son groupe, et le mutant compte
  *   comme tué : la suite n'a pas rendu la main, elle ne l'a donc pas laissé passer.
+ *
+ * Escouade (#495) : un mutant qui rend un fichier illisible ne dit rien des tests. Il n'est compté ni
+ * tué ni survivant : il est INVALIDE, et le banc échoue. Une erreur de syntaxe se voit avant toute
+ * suite, en analysant le fichier muté ({@link erreurDAnalyse}, appelée par
+ * {@link textesQuiNeSAppliquentPas}). Une erreur d'import ne se voit qu'au chargement : le banc la lit
+ * dans ce que bun écrit hors de tout test ({@link erreursDImport}).
  */
 import { readFileSync } from "node:fs";
+import { extname } from "node:path";
 
 /** Un mutant, tel que le contrôle des textes le lit. */
 export type TexteAMuter = {
@@ -28,6 +35,55 @@ export type TexteAMuter = {
   edits: readonly (readonly [from: string, to: string])[];
 };
 
+/** Escouade (#495) : le chargeur de bun d'un fichier de code, d'après son extension. */
+const CHARGEURS: Readonly<Record<string, "ts" | "tsx" | "jsx">> = {
+  ".ts": "ts",
+  ".mts": "ts",
+  ".cts": "ts",
+  ".tsx": "tsx",
+  ".js": "jsx",
+  ".mjs": "jsx",
+  ".cjs": "jsx",
+  ".jsx": "jsx",
+};
+
+const transpileurs = new Map<string, Bun.Transpiler>();
+
+/**
+ * Escouade (#495) : ce qui empêche bun d'analyser ce texte, dit en une phrase, ou rien.
+ *
+ * Le texte est analysé avec le chargeur de son extension (`.ts`, `.tsx`, `.js`…), par le même
+ * analyseur que celui de bun au chargement, sans être exécuté. Un fichier d'une autre extension
+ * (Markdown, SQL, texte) n'est pas analysé : la réponse est toujours rien.
+ */
+export function erreurDAnalyse(
+  chemin: string,
+  texte: string,
+): string | undefined {
+  const chargeur = CHARGEURS[extname(chemin).toLowerCase()];
+  if (!chargeur) return undefined;
+  let transpileur = transpileurs.get(chargeur);
+  if (!transpileur) {
+    transpileur = new Bun.Transpiler({ loader: chargeur });
+    transpileurs.set(chargeur, transpileur);
+  }
+  try {
+    transpileur.transformSync(texte);
+    return undefined;
+  } catch (error) {
+    // Bun lève un `BuildMessage`, qui n'est pas une `Error` : son message et sa position.
+    const { message, position } = (error ?? {}) as {
+      message?: unknown;
+      position?: { line?: unknown; column?: unknown } | null;
+    };
+    const phrase =
+      typeof message === "string" && message ? message : String(error);
+    return typeof position?.line === "number"
+      ? `${phrase} (ligne ${position.line}, colonne ${position.column})`
+      : phrase;
+  }
+}
+
 /**
  * Ce qui empêche des mutants de s'appliquer, une phrase par problème, ou rien.
  *
@@ -35,6 +91,10 @@ export type TexteAMuter = {
  * fins de ligne d'une copie de travail en CRLF (Windows, `core.autocrlf`) sont prises en compte : le
  * texte y est cherché avec les mêmes. Le remplacement passe par une fonction, pour qu'un `$&` ou un
  * `$1` du texte de remplacement reste tel quel.
+ *
+ * Escouade (#495) : un mutant dont le fichier muté ne s'analyse plus est INVALIDE ({@link
+ * erreurDAnalyse}). Il n'est signalé que si le fichier d'origine, lui, s'analyse : un écart entre cet
+ * analyseur et le chargement réel ne fabrique pas de faux invalide.
  */
 export function textesQuiNeSAppliquentPas(
   mutants: readonly TexteAMuter[],
@@ -63,10 +123,57 @@ export function textesQuiNeSAppliquentPas(
       }
       mute = mute.replace(texte, () => to.replace(/\r?\n/g, eol));
     }
-    if (applique && mute === original)
+    if (!applique) continue;
+    if (mute === original) {
       problemes.push(`${mutant.nom} : le mutant ne change rien.`);
+      continue;
+    }
+    // Escouade (#495) : l'original n'est analysé que si le fichier muté ne s'analyse pas.
+    const erreur = erreurDAnalyse(mutant.chemin, mute);
+    if (
+      erreur !== undefined &&
+      erreurDAnalyse(mutant.chemin, original) === undefined
+    )
+      problemes.push(
+        `${mutant.nom} : INVALIDE, le fichier muté ne s'analyse plus : ${erreur}.`,
+      );
   }
   return problemes;
+}
+
+/** Les erreurs d'import de bun 1.4.3, relevées le 7 décembre 2026 (#495). */
+const ERREUR_D_IMPORT =
+  /^(?:SyntaxError: (?:Export named '.*' not found in module |Missing '.*' export in module |export '.*' not found in )|error: Cannot find (?:module|package) ')/;
+
+/**
+ * Escouade (#495) : les erreurs d'import que bun écrit hors de tout test, une ligne par erreur.
+ *
+ * Quand un fichier de test ne se charge pas, bun 1.4.3 n'en lance aucun test : il écrit l'erreur
+ * entre une ligne `# Unhandled error between tests` et une ligne de tirets, sans ligne `(fail)`
+ * nommée. N'en sont retenues que les erreurs d'import, telles que bun les écrit : module ou paquet
+ * introuvable, nom importé ou réexporté absent du module. Sont laissées de côté :
+ * - une erreur de syntaxe, que {@link erreurDAnalyse} voit avant toute suite ;
+ * - une erreur levée au chargement par le code lui-même, ou dans un `describe` : le fichier se lit,
+ *   c'est son exécution qui échoue ;
+ * - toute erreur écrite par un test nommé, même une `SyntaxError` (`JSON.parse`) : ce test a échoué,
+ *   il a tué le mutant.
+ */
+export function erreursDImport(sortie: string): string[] {
+  const erreurs: string[] = [];
+  const lignes = sortie.split(/\r?\n/);
+  const tirets = (ligne: string | undefined) =>
+    /^-{3,}$/.test(ligne?.trim() ?? "");
+  for (let i = 0; i < lignes.length; i++) {
+    if (lignes[i]?.trim() !== "# Unhandled error between tests") continue;
+    if (!tirets(lignes[i + 1])) continue;
+    let j = i + 2;
+    for (; j < lignes.length && !tirets(lignes[j]); j++) {
+      const ligne = lignes[j]?.trim() ?? "";
+      if (ERREUR_D_IMPORT.test(ligne)) erreurs.push(ligne);
+    }
+    i = j;
+  }
+  return erreurs;
 }
 
 /**
