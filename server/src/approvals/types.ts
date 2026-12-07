@@ -201,16 +201,17 @@ export type ApprovalCandidate = {
    * registre, lu par les administrateurs, ne garde alors de la décision de la porte aucune phrase
    * libre, ni celle du relecteur automatique, ni une raison bâtie sur les arguments : la ligne
    * `approval.evaluated` ne garde que la décision et ses champs codés (`outcomeAuRegistre` dans
-   * ./service.ts). La carte de la personne, elle, garde la raison entière. Hors de l'empreinte : ce
-   * n'est pas ce que la personne valide.
+   * ./raison-au-registre.ts), que le relecteur ait parlé ou non ; toute autre action relue, depuis
+   * #620, seulement quand il a parlé. La carte de la personne, elle, garde la raison entière. Hors
+   * de l'empreinte : ce n'est pas ce que la personne valide.
    */
   contenuPourAutrui?: true;
   /**
    * Escouade (#587) : le contraire, sans aucun doute : un relais vers un collègue IA privé de la même
    * personne (`botOfTheSamePerson`, la règle de #560). La ligne `approval.evaluated` garde la raison
-   * du relecteur et porte la marque `ownerOnly`. Sans elle, le lecteur du registre ne distingue pas
-   * cette ligne d'une ligne écrite avant #586, et en retire la raison (../audit-partage-prive.ts).
-   * Hors de l'empreinte, comme `contenuPourAutrui`.
+   * du relecteur, seule action relue à la garder depuis #620, et porte la marque `ownerOnly`. Sans
+   * elle, le lecteur du registre ne distingue pas cette ligne d'une ligne écrite avant #586, et en
+   * retire la raison (../audit-partage-prive.ts). Hors de l'empreinte, comme `contenuPourAutrui`.
    */
   ownerOnly?: true;
 };
