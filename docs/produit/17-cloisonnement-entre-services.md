@@ -24,8 +24,8 @@ Mots de cette spec :
 
 - **Service** : un ensemble d'agents d'une administration dont les données ne doivent pas atteindre
   un autre ensemble (une direction, un service, un bureau). Le code n'a pas ce mot (« Ce qui existe
-  déjà », 1). La spec propose de le définir comme un groupe de l'annuaire que l'exploitant déclare
-  comme service (question 1).
+  déjà », 1). La spec le définit comme un groupe de l'annuaire que l'exploitant déclare comme
+  service (question 1, décidée le 2026-12-07).
 - **Instance à services** : une instance où l'exploitant déclare au moins un groupe de l'annuaire
   comme service. Les règles de cette spec y valent par défaut. Une instance qui déclare n'avoir
   qu'un service, toute l'instance (`OPENBOT_SERVICES=instance`, question 3), n'en est pas une : elle
@@ -727,7 +727,7 @@ Chaque issue apporte son essai, dans un même fichier de tests d'intégration
 | Un agent de deux services porte d'un service à l'autre ce qu'il a lu. | C'est un agent habilité dans les deux. La règle vaut entre personnes, pas dans la tête d'une personne (question 5). |
 | L'ordinateur par personne coûte plus cher à héberger. | Pas d'ordinateur sur l'instance, si le client n'en a pas besoin (option 5b). |
 | L'administrateur ne peut plus vérifier qu'un collègue IA lit bien Grist d'un service dont il n'est pas. | Il se fait ajouter au service par l'annuaire, et le registre l'écrit ; ou il essaie depuis un compte de ce service. |
-| Une semaine ne suffit pas pour tout livrer. | Question 17 : l'instance n'ouvre qu'à un service, tenu par une liste d'adresses admises (issue 11), avec l'issue 2 (#601), #605, l'ordinateur réglé et un administrateur de ce service ; ou l'ouverture attend les issues 1 à 6 et 10. |
+| Une semaine ne suffit pas pour tout livrer. | Question 17 : l'instance n'ouvre qu'à un service, tenu par une liste d'adresses admises (issue 11), avec l'issue 2 (#601), #605 et l'ordinateur réglé ; un administrateur de ce service, ou sa lecture acceptée par écrit (point ouvert) ; ou l'ouverture attend les issues 1 à 6 et 10. |
 
 ## Questions
 
@@ -1008,8 +1008,9 @@ Dans chaque essai, A est du service « Finances » et B du service « Ressources
      IA public. B ne voit ni le nom ni une ligne de ce tableau, et la requête de B ne part jamais
      avec la clé des finances.
 5. **L'ordinateur sur une instance à services** (« Ce qu'on ajoute », 5).
-   - Prérequis : issue 1 pour le refus au démarrage ; question 10, tranchée le 2026-12-07. La
-     part sur le collègue IA « Isolé » et l'administrateur peut partir tout de suite. #605 corrige
+   - Prérequis : issue 1 ; question 10, tranchée le 2026-12-07. La part sur le collègue IA
+     « Isolé » et l'administrateur peut se coder tout de suite. Comme le reste de l'issue, elle ne
+     s'applique que sur une instance à services, donc avec l'issue 1 (question 17). #605 corrige
      avant elle le cas du collègue IA « Isolé » publié, sur toute instance ; cette issue en garde
      l'essai.
    - Chemins sensibles : aucun de la liste (`server/src/config.ts` pour le refus au démarrage,
@@ -1101,21 +1102,33 @@ Dans chaque essai, A est du service « Finances » et B du service « Ressources
       mémoire, une tâche programmée, une consultation et un relais. Il ne voit rien de A.
 11. **Une liste d'adresses admises à la connexion**, retenue par la question 17.
     - Prérequis : question 17, tranchée le 2026-12-07 en faveur de la liste.
-    - Chemins sensibles : `server/src/auth/`.
+    - Chemins sensibles : `server/src/auth/` ; `server/src/recorder/`, pour le garde de l'extension
+      Recorder.
     - Contenu : `SIGNIN_ALLOWED_EMAILS` (nom proposé), une liste d'adresses ; le message de refus ;
       la procédure de l'exploitant dans `docs/guide/administrateurs.md`. La liste se vérifie aux
-      trois endroits où l'on vérifie les domaines (`emailDomainAllowed`,
+      quatre endroits où l'on vérifie les domaines (`emailDomainAllowed`,
       `server/src/auth/email-domain.ts:87-98`) :
       - à la création d'un compte (`user.create.before`, `server/src/auth/index.ts:753`) ;
       - à chaque nouvelle session d'un compte qui existe déjà (`session.create.before`,
         `index.ts:803-848`, contrôle à `:820-835`). Le code le dit : le premier crochet ne joue
         que pour un compte neuf ;
-      - à chaque requête qui porte un jeton Entra (`server/src/auth/entra.ts:168-179`).
+      - à chaque requête qui porte un jeton Entra (`server/src/auth/entra.ts:168-179`) ;
+      - à chaque requête qui porte le jeton de l'extension Recorder
+        (`server/src/recorder/guard.ts:186-192`).
+    - Une session déjà ouverte. Retirer une adresse de la liste, puis redémarrer, ne ferme pas une
+      session ouverte avant : le contrôle ne joue qu'à la création d'une session. C'est déjà le cas
+      pour les domaines. Ce qui la ferme, c'est le retrait de l'accès par un administrateur
+      (`/api/admin/people/:userId/access`, `server/src/app.ts:1337`) : il supprime les sessions de
+      la personne (`server/src/people/store.ts:298-320`). La procédure de l'exploitant associe donc
+      les deux gestes.
     - Terminé quand une adresse hors de la liste ne se connecte pas, même du bon domaine, et qu'une
       personne retirée de la liste ne se reconnecte plus. Testé.
     - Essai : seule l'adresse de A est dans la liste.
       - B, du même domaine, se connecte par le même fournisseur d'identité : il est refusé, aucun
         compte n'est créé, et il ne voit rien de A.
-      - A se connecte, puis se déconnecte. A est retiré de la liste, et le serveur redémarre. Sa
-        connexion suivante est refusée, par le contrôle de `session.create.before`, et le registre
-        écrit `session.refused`.
+      - A se connecte et relie l'extension Recorder, puis se déconnecte. A est retiré de la liste,
+        et le serveur redémarre. Sa connexion suivante est refusée, par le contrôle de
+        `session.create.before`, et le registre écrit `session.refused`. Sa connexion Recorder est
+        refusée dès sa requête suivante.
+      - Une session de A ouverte avant le retrait reste ouverte après le redémarrage. Le retrait de
+        l'accès par un administrateur la ferme.
