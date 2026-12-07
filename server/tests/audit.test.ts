@@ -189,6 +189,8 @@ describe("admin audit API", () => {
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toEqual({
       error: "Only an admin can do this.",
+      code: "auth.admin_only",
+      params: {},
     });
   });
 });

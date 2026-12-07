@@ -6,6 +6,7 @@ import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
 import { t } from "@/lib/i18n";
 import { GalleryFrame } from "./frame";
 import { GalleryMarkdown } from "./markdown";
+import { euros } from "./nombres-francais";
 import { byPosition } from "./positions";
 
 /**
@@ -319,16 +320,22 @@ export const GALLERY: GalleryComponent[] = [
       // The whole interaction, because that is what this component is handed: it suspends a run,
       // so its arguments arrive wrapped in the state of the decision it is waiting on.
       status: "executing",
+      // Escouade (#197) : en français, un exemple d'administration (spec 11, question 2).
       args: {
-        title: "Refund this order?",
-        summary:
+        title: t("Rembourser ce trop-perçu ?", "Refund this order?"),
+        summary: t(
+          "La famille a payé deux fois la même facture de cantine, et le second prélèvement n'est pas encore passé.",
           "The customer was charged twice for the same order and the second charge has not settled.",
+        ),
         details: [
-          { label: "Amount", value: "$128.40" },
-          { label: "Customer", value: "Northwind Traders" },
-          { label: "Order", value: "2043" },
+          { label: t("Montant", "Amount"), value: t(euros(128.4), "$128.40") },
+          {
+            label: t("Usager", "Customer"),
+            value: t("Famille Dupont", "Northwind Traders"),
+          },
+          { label: t("Facture", "Order"), value: "2043" },
         ],
-        approveLabel: "Refund",
+        approveLabel: t("Rembourser", "Refund"),
       },
       respond: async () => {},
     },
@@ -348,18 +355,27 @@ export const GALLERY: GalleryComponent[] = [
     preview: {
       status: "executing",
       args: {
-        title: "Which environment should this go to?",
-        summary: "The build is green and nothing else is queued.",
+        title: t(
+          "À quel service transmettre ce courrier ?",
+          "Which environment should this go to?",
+        ),
+        summary: t(
+          "Le courrier porte sur un permis de construire, et aucun autre service n'est en copie.",
+          "The build is green and nothing else is queued.",
+        ),
         options: [
           {
             id: "staging",
-            label: "Staging",
-            description: "Safe, and reversible",
+            label: t("Urbanisme", "Staging"),
+            description: t(
+              "Instruit les permis de construire",
+              "Safe, and reversible",
+            ),
           },
           {
             id: "production",
-            label: "Production",
-            description: "Live customers",
+            label: t("Accueil", "Production"),
+            description: t("Répond sous huit jours", "Live customers"),
           },
         ],
       },

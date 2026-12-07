@@ -76,7 +76,7 @@ export function PluginToolPage({
   const tool = server?.tools.find((row) => row.name === toolName);
 
   const back = {
-    label: server?.title ?? t("Plugin", "Plugin"),
+    label: server?.title ?? t("Application", "Plugin"),
     linkProps: paths.plugin(key),
   };
 
@@ -96,7 +96,7 @@ export function PluginToolPage({
       <PageShell backButton={back} title={toolName}>
         <p className="mt-12 text-destructive text-sm" role="alert">
           {t(
-            "Impossible de charger les plugins. Rechargez la page.",
+            "Impossible de charger les applications. Rechargez la page.",
             "Couldn't load plugins. Reload the page.",
           )}
         </p>
@@ -109,7 +109,7 @@ export function PluginToolPage({
       <PageShell
         backButton={back}
         description={t(
-          "Ce connecteur n'a pas d'outil de ce nom.",
+          "Cette application n'a pas d'outil de ce nom.",
           "This connector has no tool with that name.",
         )}
         title={toolName}
@@ -123,7 +123,7 @@ export function PluginToolPage({
           title={
             server
               ? t("Outil introuvable", "Tool not found")
-              : t("Ce connecteur est désactivé", "This connector is off")
+              : t("Cette application est désactivée", "This connector is off")
           }
         >
           {server
@@ -195,7 +195,7 @@ export function PluginToolPage({
               <ItemTitle>{t("Effet", "Effect")}</ItemTitle>
               <ItemDescription>
                 {t(
-                  "Défini par le connecteur, pas par le nom de l'outil. Tout effet inconnu compte comme une écriture.",
+                  "Défini par l'application, pas par le nom de l'outil. Tout effet inconnu compte comme une écriture.",
                   "Set by the connector, not the tool's name. Anything unknown counts as a write.",
                 )}
               </ItemDescription>

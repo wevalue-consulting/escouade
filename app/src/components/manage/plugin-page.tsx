@@ -433,7 +433,7 @@ export function PluginPage({
       if (authorizationUrl === null) {
         setError(
           t(
-            `${PRODUCT} n'a reçu aucun lien de consentement : rien n'a été connecté. Réessayez, ou vérifiez la configuration de ce connecteur si le problème persiste.`,
+            `${PRODUCT} n'a reçu aucun lien de consentement : rien n'a été connecté. Réessayez, ou vérifiez la configuration de cette application si le problème persiste.`,
             `${PRODUCT} got no consent link back, so nothing was connected. Try again, or check this connector's setup if it keeps happening.`,
           ),
         );
@@ -633,7 +633,7 @@ export function PluginPage({
    * connected this". The personal screen had the identical gap; see its own note.
    */
   if (plugins.isPending || connections.isPending) {
-    return <PageShell title={t("Plugin", "Plugin")}>{null}</PageShell>;
+    return <PageShell title={t("Application", "Plugin")}>{null}</PageShell>;
   }
   /*
    * Gated on the plugin list having ARRIVED, the guard the per-Bot grant screen already keeps
@@ -656,7 +656,7 @@ export function PluginPage({
                 "Couldn't load your apps. Reload the page.",
               )
             : t(
-                "Impossible de charger les plugins. Rechargez la page.",
+                "Impossible de charger les applications. Rechargez la page.",
                 "Couldn't load plugins. Reload the page.",
               )}
         </p>
@@ -674,14 +674,14 @@ export function PluginPage({
                 "There is no app with that name.",
               )
             : t(
-                "Aucun plugin ne porte ce nom, ici ou dans le catalogue.",
+                "Aucune application ne porte ce nom, ici ou dans le catalogue.",
                 "There is no plugin with that name, here or in the catalogue.",
               )
         }
         title={
           personal
             ? t("Application inconnue", "Not an app")
-            : t("Plugin inconnu", "Not a plugin")
+            : t("Application inconnue", "Not a plugin")
         }
       >
         <PageEmpty
@@ -689,7 +689,7 @@ export function PluginPage({
           title={
             personal
               ? t("Application introuvable", "App not found")
-              : t("Plugin introuvable", "Plugin not found")
+              : t("Application introuvable", "Plugin not found")
           }
         >
           {t("Rien à configurer.", "Nothing to configure.")}
@@ -1320,7 +1320,7 @@ export function PluginPage({
                             `Connect your ${title} account so your Bots can use it.`,
                           )
                         : t(
-                            `Connectez votre propre compte pour essayer ce connecteur. ${reassurance}`,
+                            `Connectez votre propre compte pour essayer cette application. ${reassurance}`,
                             `Connect your own account to try this connector. ${reassurance}`,
                           )
                     }
@@ -1365,7 +1365,7 @@ export function PluginPage({
                                 `Connected. A Bot with these tools uses your ${title} as you. Everybody else connects their own.`,
                               )
                             : t(
-                                `Connectez votre propre compte pour essayer ce connecteur. ${reassurance}`,
+                                `Connectez votre propre compte pour essayer cette application. ${reassurance}`,
                                 `Connect your own account to try this connector. ${reassurance}`,
                               )}
                       </ItemDescription>

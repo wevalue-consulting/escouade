@@ -5,6 +5,8 @@ import { SUBAGENT_TOOL } from "./subagent";
 import {
   OWN_TOOL_ATTEMPTS_FR,
   ownToolWords,
+  ROUTINES_APP_FR,
+  ROUTINES_TOOLS_FR,
   type ToolLanguage,
 } from "./tool-name-fr";
 import { lowerFirst, nameInWords } from "./tool-name-words";
@@ -70,6 +72,28 @@ export function readToolName(
 const ROUTINES_APP = "routines";
 
 /**
+ * Escouade (#196) : une application par son nom, dans la langue de l'interface : celle du produit
+ * se dit « Tâches programmées » en français, comme la navigation la nomme. Les autres gardent le
+ * leur ({@link connectorName}).
+ */
+function appNameIn(app: string, language: ToolLanguage): string {
+  return app === ROUTINES_APP && language === "fr"
+    ? ROUTINES_APP_FR
+    : connectorName(app);
+}
+
+/** Escouade (#196) : une action de l'application Tâches programmées, en français, ou undefined. */
+function routinesActionFr(
+  server: string,
+  tool: string,
+  language: ToolLanguage,
+): string | undefined {
+  return server === ROUTINES_APP && language === "fr"
+    ? ROUTINES_TOOLS_FR.get(tool)
+    : undefined;
+}
+
+/**
  * One app's tool, from its server key and the tool's own name: what `readToolName` reads out of an
  * `mcp__server__tool` name, and what an approval is asked about as `server/tool`.
  */
@@ -78,6 +102,12 @@ export function appToolName(
   tool: string,
   language: ToolLanguage = "en",
 ): ToolName {
+  /*
+   * Escouade (#196) : les actions de l'application du produit, Tâches programmées, dans la langue de
+   * l'interface (`ROUTINES_TOOLS_FR`). Le nom de l'action d'une autre application reste le sien.
+   */
+  const routines = routinesActionFr(server, tool, language);
+  if (routines) return { label: routines };
   const broker = brokeredApp(server);
   /*
    * Research is named for what it did, not for who did it. `web_search_exa` would read "Web search
@@ -205,7 +235,13 @@ export function approvalPhrase(
   },
   language: ToolLanguage = "en",
 ): string {
-  const { action: words, place, joiner } = approvalParts(action, language);
+  const {
+    action: words,
+    place,
+    joiner,
+    placeSaid,
+  } = approvalParts(action, language);
+  if (placeSaid) return words;
   return joiner
     ? `${words} ${JOINERS[language][joiner]} ${place}`
     : `${words} ${place}`;
@@ -229,21 +265,37 @@ function approvalParts(
     account?: string;
   },
   language: ToolLanguage,
-): { action: string; place: string; joiner: "on" | "in" | "" } {
+): {
+  action: string;
+  place: string;
+  joiner: "on" | "in" | "";
+  /** Escouade (#196) : l'action dit déjà où elle se fait ; la phrase s'en tient à elle. */
+  placeSaid?: true;
+} {
   const slash = action.toolRef.indexOf("/");
   const app = action.toolRef.slice(0, slash);
   if (slash > 0 && app === action.scope) {
-    const { label } = appToolName(
-      app,
-      action.toolRef.slice(slash + 1),
-      language,
-    );
+    const tool = action.toolRef.slice(slash + 1);
+    const { label } = appToolName(app, tool, language);
     const words = lowerFirst(label);
+    /*
+     * Escouade (#196) : « créer une tâche programmée », et non « Create routine sur Routines ».
+     * L'action nomme déjà l'application du produit : la phrase ne la répète pas, et la ligne qui
+     * montre l'endroit à part la nomme comme la navigation, « Tâches programmées ». L'anglais ne
+     * change pas.
+     */
+    if (routinesActionFr(app, tool, language))
+      return {
+        action: words,
+        place: appNameIn(app, language),
+        joiner: "on",
+        placeSaid: true,
+      };
     return {
       action: action.account
         ? `${words} ${JOINERS[language].from} ${action.account}`
         : words,
-      place: connectorName(app),
+      place: appNameIn(app, language),
       joiner: "on",
     };
   }
@@ -422,14 +474,11 @@ export function ruleTitle(
     if (app.includes("*")) return { title: rule.toolRef, place: false };
     const named = rule.scope === "*" || rule.scope === app;
     if (tool === "*")
-      return { title: any.app(connectorName(app)), place: named };
+      return { title: any.app(appNameIn(app, language)), place: named };
     if (tool.includes("*")) return { title: rule.toolRef, place: false };
-    const { action, place } = approvalWords(
-      { toolRef: ref, scope: app },
-      language,
-    );
+    // Escouade (#196) : la phrase de la carte, « Créer une tâche programmée » comme « Send email sur Gmail ».
     return {
-      title: `${upper(action)} ${JOINERS[language].on} ${place}`,
+      title: upper(approvalPhrase({ toolRef: ref, scope: app }, language)),
       place: named,
     };
   }

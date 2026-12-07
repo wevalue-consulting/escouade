@@ -37,7 +37,7 @@ Points d'attention à ce stade :
 - **L'interface est en français**, aux couleurs du site de présentation
   (escouade.wevalue.consulting) et avec les libellés des [maquettes](../maquettes/README.md). Les
   libellés cités dans ce guide sont ceux de l'écran. L'écran **Plugins** de l'administration
-  deviendra **Applications** (#197, glossaire de l'interface) ; les guides suivront avec lui.
+  s'appelle **Applications** depuis #197 (glossaire de l'interface), et les guides le nomment ainsi.
   Quelques messages d'erreur venus du serveur sont encore en anglais.
 - **Les conversations sont conservées dans la base de l'administration** (`THREAD_STORE=postgres`,
   seul mode) : le serveur démarre sans aucun service CopilotKit, et le mode CopilotKit Intelligence

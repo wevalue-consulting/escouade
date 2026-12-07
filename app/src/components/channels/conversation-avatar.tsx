@@ -42,6 +42,10 @@ const NO_ROW: RowSignals = { working: false };
  *
  * La boîte des validations est relue par l'annonce (`ColleagueAnnouncer`), et la liste par la barre
  * latérale : pas de minuteur ni de requête ici (`enabled: false`).
+ *
+ * Escouade (#539) : c'est la seule tête qui bouge tant que le collègue IA travaille, parce qu'elle
+ * est l'indicateur d'état de la conversation ouverte (`data-colleague-live`, lu par `theme.css`).
+ * Ailleurs, le mouvement s'arrête au bout de 5 s au plus (WCAG 2.2.2).
  */
 export function ConversationAvatar({
   channelId,
@@ -86,5 +90,9 @@ export function ConversationAvatar({
     thinking: ours?.thinking ?? false,
     busy: row.busy,
   });
-  return <ChannelAvatar participantIds={agentIds} size={size} state={state} />;
+  return (
+    <div className="contents" data-colleague-live="">
+      <ChannelAvatar participantIds={agentIds} size={size} state={state} />
+    </div>
+  );
 }

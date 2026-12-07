@@ -127,13 +127,25 @@ Sa tête vous dit où il en est, dans la conversation comme dans la liste des co
 marqueur, en bas à droite de sa tête, le dit par sa forme :
 
 - trois points sur fond bleu : il travaille, ou il réfléchit ;
-- un rond orange marqué d'un « ! », qui bat : il attend votre validation ;
+- un rond orange marqué d'un « ! », qui bat trois fois : il attend votre validation ;
 - un rond vert marqué d'une coche : il a fini. Le marqueur reste 30 secondes, puis disparaît ;
 - pas de marqueur : il est au repos.
 
-Son visage suit aussi : il cligne des yeux au repos, ses yeux balaient l'écran quand il travaille,
-des bulles s'allument quand il réfléchit, et il sourit quand il a fini. Un lecteur d'écran dit son
-nom, son rôle de chef d'équipe et son état, et annonce quand un collègue IA attend votre validation.
+Son visage suit aussi. Sa tête est une pastille à deux yeux, et ses yeux disent ce qu'il fait :
+
+- au repos, rien ne bouge ;
+- quand il réfléchit, il lève les yeux et les promène ;
+- quand il travaille, il regarde son travail et le balaie ;
+- quand il attend votre validation, il sautille deux fois, les yeux grands ouverts ;
+- quand il a fini, ses yeux sourient.
+
+Il cligne des yeux quand vous le survolez et quand son état change. Partout, dans la liste des
+conversations comme ailleurs, ses mouvements s'arrêtent d'eux-mêmes au bout de 5 secondes au plus :
+ses yeux gardent la pose de l'état, et le marqueur son état. Seule sa tête en haut de la
+conversation ouverte bouge tant qu'il travaille ou réfléchit. Si votre système demande de réduire
+les animations, rien ne bouge : les yeux prennent seulement la pose de l'état. Un lecteur d'écran
+dit son nom, son rôle de chef d'équipe et son état, et annonce quand un collègue IA attend votre
+validation.
 « A fini » ne se garde pas : après un rechargement de la page, le collègue IA est au repos.
 
 ### Copier ou relancer une réponse
@@ -556,7 +568,7 @@ Le formulaire offre quatre réponses :
 | À l'écran | Ce qui se passe |
 |---|---|
 | **Utiliser un identifiant enregistré**, puis **Confirmer et se connecter** | Proposé seulement si vous avez enregistré un identifiant pour exactement ce site. L'ordinateur du collègue IA le tape dans la page. Le choisir ici est votre accord : un identifiant enregistré ne sert jamais sans lui. |
-| **Saisissez votre identifiant**, puis **Se connecter** | **Identifiant ou adresse e-mail** (facultatif) et **Mot de passe**. La case **Enregistrer dans les mots de passe** garde l'identifiant pour une prochaine fois (plus bas). Le mot de passe est effacé du formulaire dès son envoi. |
+| **Saisissez votre identifiant**, puis **Se connecter** | **Identifiant ou adresse de courriel** (facultatif) et **Mot de passe**. La case **Enregistrer dans les mots de passe** garde l'identifiant pour une prochaine fois (plus bas). Le mot de passe est effacé du formulaire dès son envoi. |
 | **Prendre la main pour se connecter** | Vous prenez le navigateur du collègue IA (**Ouvrir le navigateur du collègue IA**), vous vous connectez vous-même, puis vous choisissez **Je suis connecté**. **Annuler** ferme la demande. |
 | **Refuser** | La demande est close. Le collègue IA apprend que vous ne voulez pas vous connecter, et qu'il ne doit pas vous demander l'identifiant autrement. |
 
@@ -1097,9 +1109,12 @@ dans la conversation, la demande et sa raison sont en français (#255) : « Enre
 todo.txt dans share », « Cliquer sur le lien « Python » sur fr.wikipedia.org », et dessous, par
 exemple, « Envoyer quelque chose à d'autres personnes vous est soumis à chaque fois. Votre
 administrateur l'a réglé ainsi. » Le nom de l'action d'une application reste celui qu'elle lui
-donne : « Create event sur Microsoft 365 ». Une carte ouverte avant cette version garde sa raison en
-anglais. Sur une nouvelle conversation, le bouton caché qui ferme la liste des collègues IA
-s'annonce « Fermer la liste » à un lecteur d'écran.
+donne : « Create event sur Microsoft 365 ». Les actions de **Tâches programmées**, l'application du
+produit, sont en français (#196) : la carte dit « Créer une tâche programmée », et non plus
+« Create routine sur Routines », comme l'étape dans la conversation et la règle enregistrée depuis
+la carte ; de même pour un objectif (« Clore un objectif ») ou un déclencheur. Une carte ouverte
+avant cette version garde sa raison en anglais. Sur une nouvelle conversation, le bouton caché qui
+ferme la liste des collègues IA s'annonce « Fermer la liste » à un lecteur d'écran.
 
 La même demande et sa raison sont aussi en français dans l'activité du collègue IA, section **En
 cours** (#470). Ce qu'une action enverrait, sous sa carte, l'est aussi : « Texte », « Chemin »,
@@ -1113,6 +1128,19 @@ Une étape dans un dossier partagé de votre ordinateur nomme son fichier et son
 dans la conversation comme dans **Paramètres**, section **Activité**, et dans **Administration**,
 section **Registre** : « todo.txt dans share », et « dans share » pour une commande sur tout le
 dossier (#493).
+
+Le registre d'audit est en français (#189). Dans **Paramètres**, section **Activité**, et dans
+**Administration**, section **Registre**, la colonne **Action** dit à l'infinitif ce qui a été
+demandé : « Ouvrir une page », « Enregistrer un fichier », « Faire d'un collègue IA un chef
+d'équipe », « Choisir un collègue IA pour un message ». Ce qu'elle dit dessous de l'application ou
+des données en cause l'est aussi (« Send email sur Gmail », « l'activité de vos collègues IA »),
+comme les filtres par type (« Actions de l'ordinateur, autorisées », « Appels d'application,
+réussis ») et la raison d'un choix de collègue IA, sous sa décision (« Nommé par la personne qui
+demande »). Le rapport d'activité qu'un collègue IA affiche dans une conversation dit ce qui a été
+refusé avec les mêmes mots. L'export CSV garde les noms enregistrés (`computer.action_allowed`,
+`computer_write_file`), la recherche trouve encore une ligne par eux, et ils s'affichent au survol
+de l'action, sauf dans l'édition personnelle. Une ligne d'un type que le registre ne connaît plus
+garde son nom enregistré, découpé en mots anglais.
 
 Les refus de la dictée et ceux d'une pièce jointe sont dans la langue de l'interface (#187) : une
 dictée pas encore activée, sans parole détectée ou trop longue, un service de transcription occupé
@@ -1131,6 +1159,22 @@ celle qui a ouvert le groupe, un collègue IA qui n'y participe pas. Quand un me
 collègues IA qui portent le même nom, vous lisez « Plusieurs collègues IA portent ce nom. »,
 suivi de leurs noms, pour en choisir un avec @. Une demande mal formée, que l'interface n'envoie pas
 d'elle-même, se lit « La demande n'a pas pu être traitée. Rechargez la page, puis réessayez. »
+
+Les refus de la connexion, des comptes que vous connectez à une autre application et des
+validations sont aussi dans la langue de l'interface (#196) : une session terminée (« Connectez-vous
+pour continuer. »), un compte sans accès ou une action réservée à un administrateur, un type de
+compte qu'on ne peut pas connecter ici ; une demande de validation introuvable, à laquelle on a déjà
+répondu ou qui n'attend plus, une action qui vous est confiée, une question à laquelle vous avez déjà
+répondu, des règles personnelles désactivées par votre espace de travail. Une question dont le
+collègue IA ne vous est plus accessible, ou dont la conversation a été retirée, reste dans **Vous
+attendent** : y répondre dit pourquoi la réponse ne peut plus lui parvenir, et qu'il reste à
+l'écarter (la croix de sa ligne). Une réponse compte au plus 6 000 caractères ; au-delà, elle est
+refusée par une phrase qui donne la limite. Dans l'administration, les
+erreurs de l'assistant qui écrit des règles de validation à partir d'une phrase, et celles de la
+vérification des consignes de la relecture automatique, le sont aussi : une description vide ou trop
+longue, un déploiement sans clé de modèle, un modèle injoignable. Quand des règles ne correspondent à
+rien dans ce déploiement, la phrase qui le dit est en français, mais le détail du contrôle, règle par
+règle, reste en anglais.
 
 Quand le fournisseur du modèle refuse un tour, la phrase sous la conversation est en français (#322),
 par exemple « Le fournisseur du modèle rencontre des difficultés en ce moment. Attendez quelques
@@ -1157,31 +1201,36 @@ l'indication qu'il peut appartenir à un autre niveau, pour corriger son appel d
 exécution. Un outil qui s'est exécuté n'est jamais dit « non fait », même si son résultat ressemble
 à ce refus. Un agent externe reçoit ce que son propre moteur lui renvoie.
 
+Les mots de l'interface suivent le glossaire (#197). L'écran **Plugins** de l'administration
+s'appelle **Applications**, et ses textes disent « application » là où ils disaient « plugin » ou
+« connecteur ». « Courriel » remplace « e-mail » : **Identifiant ou adresse de courriel** dans le
+formulaire privé, le déclencheur **Courriel** d'une responsabilité. La **Galerie de composants**,
+dans **Paramètres** comme dans **Administration > Composants d'interface**, montre ses exemples en
+français : un dossier de subvention, des courriers, des montants en euros (« 4 280,00 € »). Une
+question en plusieurs parties dit « Question 1 sur 2 », à l'écran comme à un lecteur d'écran. Dans
+l'interface en anglais, l'écran garde son nom, **Plugins**, et la galerie ses exemples d'origine.
+
 Restent en anglais pour l'instant, dans l'interface en français :
 
 - les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits, et ceux de la dictée,
-  des pièces jointes, des conversations et du choix du collègue IA : ceux de la création et de la
-  modification d'un collègue IA, par exemple ;
-- la demande d'une validation et sa raison dans l'activité du collègue IA (« Save a file todo.txt
-  in share », « … asks you first. ») ; le titre d'une règle de validation (« Any action on Gmail »,
-  « Save a file »), dans **Paramètres → Validations**, sur la page d'un collègue IA et dans
-  **Administration → Validations** ;
+  des pièces jointes, des conversations, du choix du collègue IA, de la connexion et des validations :
+  ceux de la création et de la modification d'un collègue IA, par exemple ;
 - sous une demande, sur sa carte comme dans **Vous attendent** : dans ce qui serait envoyé, « Yes »
   et « No » et l'intitulé de chaque ligne (« Title », « Content », « Path ») ; la raison que la
   relecture automatique écrit elle-même, et celle qu'elle donne quand elle n'a pas pu relire
   (« No reviewer model is configured, so this needs approval. ») ;
 - dans **Mémoire**, l'erreur de la dernière lecture d'une source, telle que le serveur l'écrit ;
 - la ligne d'une tâche qui vous attend (« Waiting for your approval: … », « This needs you: … ») ;
-- l'intitulé des actions dans le registre d'audit (colonne **Action** et filtres par type) et dans le
-  rapport d'activité qu'un collègue IA affiche dans une conversation ;
-- les exemples de la **Galerie de composants**, dans **Paramètres** comme dans **Administration >
-  Composants d'interface** ;
+- dans le registre d'audit, les filtres par action et par effet (« Open a page », « Reads ») ;
 - les notifications envoyées hors de l'interface (téléphone, SMS, Slack, Teams) ;
 - dans l'administration : dans **Ce qui se passerait**, les titres, résumés, fondements et réserves
   des contrôles, les choix de ce qui lance l'action et du type d'action, l'indication de ce qu'il
   reste à choisir avant la vérification, et les messages d'échec que le serveur écrit ; ceux du
   serveur dans **Composants d'interface** ; la relecture d'une question au registre ; les erreurs
-  des assistants d'administration.
+  des autres assistants d'administration (règles de l'ordinateur, liste d'adresses du réseau,
+  capacités, actions d'une application) ; pour les règles de validation et les consignes de la
+  relecture automatique, le détail du contrôle des règles, le refus des consignes affiché après
+  **Vérifier les consignes**, et ce que le modèle écrit.
 
 Le nom des actions d'une application reste celui que l'application leur donne, dans les deux
 langues.
@@ -1206,6 +1255,10 @@ que vous avez ouverte (#530).
 **Paramètres**, section **Apparence**, ligne **Thème**, permet de garder le thème clair ou le thème
 sombre dans ce navigateur, quel que soit le système, puis d'y revenir avec **Système**. Le choix
 **Système** dit le thème que le système demande en ce moment.
+
+Au clavier, le bouton, le champ ou la ligne où vous êtes est entouré d'un anneau plein, bien visible
+en clair comme en sombre, y compris sur un champ signalé en erreur. En contraste élevé (couleurs
+forcées de Windows), il devient un contour aux couleurs de votre système.
 
 ## Ce que le collègue IA ne fait pas
 

@@ -107,7 +107,11 @@ export type AppAccessRequest = {
   appKey: string;
   appTitle: string;
   kind: AppAccessRequestKind;
-  status: "pending" | "approved" | "dismissed" | "cancelled";
+  /**
+   * `satisfied` (#561) : fermée sans validation, parce que le collègue IA tenait déjà l'application
+   * demandée. La boîte ne montre que les demandes en attente.
+   */
+  status: "pending" | "approved" | "dismissed" | "cancelled" | "satisfied";
   agentId: string | null;
   botName: string | null;
   requestedBy: string;

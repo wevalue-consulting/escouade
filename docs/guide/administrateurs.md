@@ -646,7 +646,7 @@ pas proposée.
    d'Albert (`POST /v1/collections`, puis `POST /v1/documents` ; voir
    <https://albert.api.etalab.gouv.fr/docs>). Escouade ne crée, ne modifie et ne supprime ni
    collection ni document.
-2. **Administration → Plugins → Collections Albert** : ajouter l'application. Escouade lit
+2. **Administration → Applications → Collections Albert** : ajouter l'application. Escouade lit
    alors la liste des collections du compte (`GET /v1/me`, `GET /v1/collections`) et fait un outil
    par collection : `search_collection_12` cherche dans la collection 12, et sa description reprend
    le nom et la description de la collection. Rien ne part chez Albert avant cet ajout. Seules les
@@ -1138,6 +1138,18 @@ demande avant de partager avec d'autres une information des conversations privé
 fermée de toute façon, réglage ou non. Les cartes des actions sensibles le sont aussi par défaut ;
 ce réglage ne compte pour elles que dans une catégorie que vous avez rouverte.
 
+Les erreurs de l'assistant qui écrit des règles de l'équipe à partir d'une phrase, et celles de la
+vérification des consignes de la relecture automatique, sont dans la langue de l'interface (#196) :
+description vide ou trop longue, déploiement sans clé de modèle (« Escouade a besoin d'une clé de
+modèle… Ajoutez-en une sur la page Identifiants »), modèle injoignable ou réponse illisible, pas
+d'historique sur lequel tester. Quand des règles ne correspondent à rien dans ce déploiement,
+l'enregistrement est refusé par une phrase en français, suivie du détail du contrôle, règle par
+règle, encore en anglais : le modèle lit le même détail pour corriger ce qu'il a écrit. Le refus de
+consignes qui n'en sont pas, ou qui désactiveraient la sécurité, reste en anglais sous **Vérifier les
+consignes** ; il est en français quand l'enregistrement le refuse. Les erreurs des autres assistants
+(règles de l'ordinateur, liste d'adresses du réseau, capacités, actions d'une application) restent
+en anglais.
+
 ## Écrire des règles d'action
 
 **Disponible.** Chaque action d'un collègue IA passe une règle avant de s'exécuter :
@@ -1340,7 +1352,7 @@ Ceux des courtiers d'applications, de Slack et Teams, des SMS et des abonnements
 | Écran | Ce qui le rouvre |
 |---|---|
 | **Paramètres → Configuration**, lignes « More apps » et « Slack and Teams » | `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` pour la première ; `OPENTAG_SHARED_SECRET` et `OPENTAG_URL` pour la seconde. Sans elles, ni ligne, ni pastille dans la barre latérale. Configurée, la ligne dit qu'elle est prête, sans lien. |
-| **Administration → Plugins → Plus d'applications**, et les répertoires des courtiers (`/admin/plugins/composio`, `/admin/plugins/arcade`, et leurs équivalents sous `/connections/browse/` dans l'édition personnelle) | Un courtier configuré (`COMPOSIO_API_KEY` ou `ARCADE_API_KEY`). Sans lui, une adresse tapée ramène à la liste. |
+| **Administration → Applications → Plus d'applications**, et les répertoires des courtiers (`/admin/plugins/composio`, `/admin/plugins/arcade`, et leurs équivalents sous `/connections/browse/` dans l'édition personnelle) | Un courtier configuré (`COMPOSIO_API_KEY` ou `ARCADE_API_KEY`). Sans lui, une adresse tapée ramène à la liste. |
 | **Fiche d'un collègue IA → Vous joindre**, et sa page | Slack et Teams (`OPENTAG_SHARED_SECRET`, `OPENTAG_URL`) ou les SMS (`TWILIO_*`). Les notifications sur téléphone ne comptent pas : la page ne les propose pas. Sans canal, une adresse tapée ramène à la fiche. |
 | **Paramètres → Notifications → Où vont les nouvelles** | Un canal : Slack et Teams, les SMS, ou les notifications sur téléphone (`EXPO_PROJECT_ID` et `OPENBOT_EXPO_PUSH`). Plus aucun lien ne renvoie à la documentation d'OpenTag. **Points de suivi** reste, et la description de la page ne promet plus de choisir où recevoir les nouvelles. |
 | **Administration → Autorisations → Add Bots to Slack and Teams** | Slack et Teams configurés. La valeur enregistrée reste en base ; l'écran ne la montre pas et ne la compte pas parmi les exceptions par rôle et par groupe. |
@@ -1625,13 +1637,10 @@ deux fois. Elle est gardée, avec sa propre phrase : peut-être faite, ou encore
 collègue IA a pour consigne de ne pas refaire dans ce tour une action d'ordinateur arrêtée par le
 délai d'une routine, et de dire qu'il ne sait pas si elle a eu lieu.** C'est une consigne qu'il lit,
 pas un contrôle : rien n'empêche techniquement un nouvel appel identique. La phrase est écrite une
-fois dans la conversation, et les tours sans navigateur suivants la relisent de même. Une limite :
-si l'agent rouvre la conversation dans le navigateur et écrit avant qu'un tour sans navigateur ne
-l'ait relue, le navigateur, qui ne distingue pas une étape exécutée par le serveur des siennes,
-répare l'action « non exécuté », comme avant : le collègue IA peut alors la refaire. Rien de ce que
-le navigateur relit de la conversation ne dit quel tour a exécuté une étape ; corriger ce cas
-demanderait que le tour arrêté réponde lui-même à ses appels en cours avant de rendre la
-conversation (#516, non fait). À l'écran, dans la conversation et dans le panneau **Activité**, elle
+fois dans la conversation, et les tours sans navigateur suivants la relisent de même. Ce que lit le
+navigateur quand l'agent rouvre la conversation avant qu'un tour sans navigateur ne l'ait relue :
+voir « Un tour sans navigateur arrêté répond à ses appels en cours » plus bas (#535). À l'écran,
+dans la conversation et dans le panneau **Activité**, elle
 se lit « …, peut-être fait », avec « Peut-être exécuté, ou encore en cours. Aucun résultat n'est
 revenu pour cette action d'ordinateur : le collègue IA a pour consigne de ne pas la refaire. » Un
 regard (une capture ou une lecture de la page, la liste ou la lecture d'un fichier) n'a rien
@@ -1652,6 +1661,63 @@ refaire. » C'est une consigne, pas un contrôle. Dans la conversation ouverte d
 gardent « vérifiez avant de refaire » : la personne est là, et peut redemander l'action dans le même
 tour. Une commande des dossiers du poste (`host_run_command`) n'est pas concernée : leur courtier
 n'est pas branché dans Escouade, et aucune commande du poste ne part du serveur.
+
+**La réponse d'un relais coupé, arrivée quand même (#535).** Le collègue IA lit, dans l'ordre : son
+appel, la réponse « peut-être exécuté, ou encore en cours » restée sur l'appel, avec sa consigne,
+puis, plus bas, la réponse de l'autre collègue IA. Celle-ci lui est présentée comme un message qui
+n'est ni de lui ni de la personne : le nom de l'autre collègue IA, le fait qu'elle répond au travail
+qui lui a été confié par le relais, puis son texte mot pour mot, entre les marques des données non
+fiables. La consigne ne change pas quand la réponse arrive, et la réponse ne la remplace pas : rien
+n'est relancé, et le collègue IA lit, sous la consigne, ce que l'autre dit de son travail.
+
+**Un tour sans navigateur arrêté répond à ses appels en cours (#535).** Une routine, une tâche ou
+une consultation s'arrête : par son délai, par le Stop de la personne, par une pause ou une
+annulation, ou parce qu'elle a perdu son verrou sur la conversation. Avant de rendre la
+conversation, le tour répond lui-même à chaque appel qu'il avait en cours et qui a pu agir :
+« peut-être exécuté » pour une écriture, « peut-être exécuté, ou encore en cours » pour un relais ou
+un sous-agent, avec les consignes décrites plus haut. Cette réponse part dans le flux du tour :
+l'onglet qui le suit en direct la reçoit, et elle est enregistrée avec le tour. Au message suivant,
+le navigateur la trouve dans la conversation enregistrée et ne répare plus l'appel. Avant, il le
+réparait comme une étape à lui, ou lisait la réponse que le runtime donne à un appel arrêté
+(« Run stopped by user ») : le collègue IA pouvait refaire une écriture ou un relais qui avait eu
+lieu. Une réponse déjà enregistrée pour l'appel n'est pas remplacée ; un vrai résultat arrivé plus
+tard la remplace.
+
+Le tour arrêté ne répond pas :
+
+- **à une action d'ordinateur, ni à une autre étape qu'exécutent les outils du tour.** Ils ne la
+  lancent qu'à la fin du pas du collègue IA : un pas coupé ne l'a pas lancée, et « non exécuté » est
+  vrai. Une action déjà lancée n'est pas interrompue par l'arrêt : elle va à son terme, et son
+  résultat entre dans la conversation. Le collègue IA peut alors continuer d'agir après l'arrêt,
+  un défaut relevé à part (hors de #535) ;
+- **à une lecture** : la refaire ne fait rien deux fois ;
+- **dans un tour qui attend une validation** : la réponse de l'étape viendra de la reprise.
+
+Ce qui reste : un tour n'est enregistré qu'à sa fin, d'un seul bloc. Si le serveur s'arrête
+pendant le tour (un redémarrage, une panne), ses appels et leurs réponses sont perdus avec lui, et la
+conversation enregistrée est celle d'avant le tour. Un onglet qui suivait le tour en direct garde
+ces appels dans sa copie et les répare au message suivant, comme les siens : « peut-être exécuté »
+pour une écriture, un relais ou un sous-agent, mais « non exécuté » pour une action d'ordinateur,
+qui a pu partir.
+
+**Une étape demandée en même temps qu'une étape qui attend une validation (#535).** Le collègue IA
+peut demander plusieurs étapes d'un coup. Quand l'une attend la personne, les autres ont pu
+s'exécuter quand même : une écriture qui ne demande pas de validation, ou une action d'ordinateur,
+que les outils du tour exécutent avant de s'arrêter. Leur réponse n'entre pas dans ce que le tour
+reprend, et la reprise leur répondait « non exécuté » : le collègue IA pouvait refaire une écriture
+qui avait eu lieu. À la reprise, chacune reçoit maintenant, sans que rien ne soit relancé :
+
+- la réponse que la conversation enregistrée garde pour elle, si elle en a une ;
+- sinon, pour une étape qui a pu écrire, « peut-être exécuté » (« peut-être exécuté, ou encore en
+  cours » pour un relais ou un sous-agent). Dans le doute, c'est « peut-être » : une écriture que
+  les outils du tour n'ont peut-être pas lancée est dite ainsi ;
+- sinon « non exécuté » : une lecture, ou une action d'ordinateur dont aucune réponse n'est
+  enregistrée, en général parce que le tour ne l'a pas lancée. Si elle était partie et que sa réponse
+  n'est pas encore enregistrée à la reprise (le tour arrêté par son délai pendant qu'elle
+  s'exécutait), elle est dite « non exécuté » quand même : un cas rare, qui reste.
+
+Une réponse « non exécuté » enregistrée pour une telle étape n'est pas reprise : c'était une
+supposition, pas un constat.
 
 **À l'écran (#454).** L'étape réparée dit à l'agent, dans sa langue, ce qu'on en sait : « …,
 peut-être fait » avec « Peut-être exécuté. Aucun résultat n'est revenu, mais l'action a pu avoir
@@ -1757,6 +1823,43 @@ Le serveur seul écrit la chaîne : il retire celle qu'un navigateur enverrait. 
 la chaîne d'une demande de validation que si cette demande est à la même personne et dans la même
 conversation. Le filtre lit le `payload` sans index propre, comme les autres filtres du registre.
 
+## Demandes d'accès aux applications
+
+**Disponible.** Quand un collègue IA a besoin d'une application qu'il ne peut pas utiliser
+(Microsoft 365, Notion…), la personne qui lui parle voit une carte avec **Demander l'accès**. Sa
+demande arrive dans la section **Demandes** de l'administration : en tête de la liste des
+applications pour toutes, et sur la page d'une application pour les siennes. Chaque ligne dit ce
+qui est demandé (activer l'application, la donner à un collègue IA, connecter le compte d'équipe),
+qui l'a demandé et quand.
+
+**Valider ne donne que les lectures.** **Valider** active l'application s'il le faut, puis donne au
+collègue IA ses actions en lecture seule, et rien qui envoie, écrit ou supprime. La ligne le dit
+avant le clic : « Valider ne donne à … que les actions en lecture seule de … ». Les écritures se
+donnent action par action sur la page du collègue IA, sous l'application : la ligne y renvoie. Une
+application sans action en lecture seule est refusée avec cette phrase, et la demande reste en
+attente.
+
+**Un don vaut pour toutes les personnes (#561).** Une application se donne au collègue IA, pas à
+une personne : un seul don vaut pour toutes celles qui lui parlent. Dès qu'un collègue IA reçoit une
+application, par la validation d'une demande, depuis la page de l'application ou par son
+propriétaire, les demandes en attente des autres personnes pour ce collègue IA et cette application
+passent « satisfaites ». Elles quittent la section **Demandes** et ses comptes, et la carte de
+chaque personne montre l'étape suivante (connecter son propre compte, ou rien si l'application est
+prête). Vous n'avez pas à les valider une à une.
+
+Ne satisfont pas une demande :
+
+- un don à un autre collègue IA, ou d'une autre application ;
+- tout don, pour une demande de compte d'équipe (« Connecter le compte … partagé ») : elle attend
+  que le compte soit connecté, et se valide à part ;
+- un don d'une application hors service (un courtier sans clé, un jeton manquant) : la demande reste
+  en attente, et la valider dit ce qui manque.
+
+Satisfaire une demande ne donne rien de plus : la demande est seulement fermée. Le registre inscrit
+`app_access.satisfied` pour chacune, avec la personne dont le don l'a satisfaite. Une demande restée
+en attente d'une version précédente, alors que le collègue IA tenait déjà l'application, part au
+prochain don ou à la prochaine validation qui touche ce collègue IA.
+
 ## Brancher Grist
 
 **Disponible en test.** Un collègue IA lit, ajoute et met à jour des enregistrements dans les
@@ -1798,7 +1901,7 @@ personne qui lui parle : n'y mettre que ce que tous les agents de l'instance peu
    MCP_ALLOWED_HOSTS=grist:8484
    ```
 
-3. **Administration → Plugins → Grist** : activer Grist. Tant qu'une variable manque ou ne vaut
+3. **Administration → Applications → Grist** : activer Grist. Tant qu'une variable manque ou ne vaut
    rien, l'activation est refusée avec une phrase qui nomme la variable en cause : « Grist n'est pas
    configuré : posez LASUITE_GRIST_URL, LASUITE_GRIST_API_KEY et LASUITE_GRIST_ORG dans la
    configuration du serveur, puis redémarrez Escouade. LASUITE_GRIST_ORG n'est pas posée. » Si une
@@ -1858,7 +1961,7 @@ par défaut ; nommez ceux que vous autorisez dans `.env` :
 MCP_ALLOWED_HOSTS=mcp.ministere.local
 ```
 
-Puis **Administration → Plugins**, ajout par adresse, et accordez les outils voulus sur la page
+Puis **Administration → Applications**, ajout par adresse, et accordez les outils voulus sur la page
 du collègue IA. Une pile de test locale est décrite dans
 [`docker/mcp/README.md`](../../docker/mcp/README.md). Docs et Grist ne passent pas par ce chemin.
 
@@ -1892,7 +1995,7 @@ LASUITE_OIDC_REVOCATION_URL=https://<fournisseur>/.../revoke
 # LASUITE_OIDC_SCOPES=openid
 ```
 
-4. **Administration → Plugins → Docs** : activer Docs, coller l'identifiant et le secret du
+4. **Administration → Applications → Docs** : activer Docs, coller l'identifiant et le secret du
    client. La page affiche l'URI de redirection exacte à déclarer.
 5. Accorder les outils voulus aux collègues IA : sur la même page, **Donner des outils…**.
 
@@ -2012,7 +2115,7 @@ LASUITE_OIDC_TOKEN_URL=https://<fournisseur>/.../token
 LASUITE_OIDC_REVOCATION_URL=https://<fournisseur>/.../revoke
 ```
 
-4. **Administration → Plugins → Fichiers** : activer Fichiers, coller l'identifiant et le secret du
+4. **Administration → Applications → Fichiers** : activer Fichiers, coller l'identifiant et le secret du
    client.
 5. Accorder les outils voulus aux collègues IA : sur la même page, **Donner des outils…**.
 
@@ -2118,7 +2221,7 @@ Pour Microsoft 365, vous posez trois choses :
    consentement d'administrateur** : la politique de Microsoft interdit aux utilisateurs de consentir
    eux-mêmes aux courriels, à l'agenda et aux fichiers.
 2. `MICROSOFT_365_TENANT_ID` dans `.env` : l'identifiant de l'annuaire ou un domaine vérifié.
-3. L'identifiant d'application et le secret dans **Administration → Plugins → Microsoft 365**.
+3. L'identifiant d'application et le secret dans **Administration → Applications → Microsoft 365**.
    Notez la date d'expiration du secret.
 
 Le pas à pas, le détail des permissions et les flux sortants sont dans
@@ -2184,7 +2287,7 @@ révoqué, il est dit révoqué, même quand le registre échoue (`credential-re
 journal du serveur). Avant #522, la page affichait alors une erreur.
 
 **La page Identifiants nomme ce que ses clés désignent (#522).** Une ligne rangée sous un connecteur
-montre son titre, celui de la page Connecteurs, au lieu de sa clé (`google-drive`) ; le jeton d'une
+montre son titre, celui de la page Applications, au lieu de sa clé (`google-drive`) ; le jeton d'une
 personne montre son nom, ou son adresse si elle n'en a pas, comme la page Personnes, au lieu de son
 identifiant. Rien d'autre n'est montré. Un connecteur retiré ou une personne effacée n'ont plus de
 nom à donner : la page garde alors la clé.
@@ -2310,7 +2413,7 @@ programme de préversion. Ouvert sur décision d'un administrateur, avec le comp
 3. Un client OAuth de type « Application Web », avec l'URI de redirection
    `<OPENBOT_PUBLIC_URL>/api/plugins/oauth/callback`, au caractère près.
 
-Puis, dans **Administration → Plugins → Google Drive** : activer Google Drive, coller l'identifiant
+Puis, dans **Administration → Applications → Google Drive** : activer Google Drive, coller l'identifiant
 et le secret du client, et accorder les outils voulus aux collègues IA (**Donner des outils…**). La
 page affiche l'URI de redirection exacte à déclarer.
 
@@ -2383,7 +2486,7 @@ d'application, si la messagerie en délivre).
    `smtp://` exigent STARTTLS (ports 143 et 587). Le clair n'est admis que pour un hôte nommé dans
    `MCP_ALLOWED_HOSTS`. Les domaines sont exacts : un sous-domaine s'écrit à part. Tant qu'une
    variable manque ou ne vaut rien, l'application n'est pas proposée et aucun appel ne part.
-2. **Administration → Plugins → Messagerie** : activer la messagerie, puis donner ses outils aux
+2. **Administration → Applications → Messagerie** : activer la messagerie, puis donner ses outils aux
    collègues IA voulus (**Donner des outils…**).
 3. **L'accès de chaque agent**, dans le coffre du déploiement, par l'exploitant, sur la machine du
    serveur. Le script lit deux lignes sur son entrée standard (l'identifiant, puis le mot de passe),
@@ -2522,7 +2625,7 @@ interne, sans port publié, et écrit son adresse dans `.env` :
 SEARXNG_URL=http://searxng:8080
 ```
 
-Puis **Administration → Plugins**, ajout de **SearXNG** (sans adresse ni clé), et accordez son
+Puis **Administration → Applications**, ajout de **SearXNG** (sans adresse ni clé), et accordez son
 outil `web_search` sur la page du collègue IA (Veille, par exemple), avec une compétence de recherche
 comme `research-public-web`. Le collègue IA cherche avec cet outil, puis ouvre les pages retenues
 avec son navigateur et cite leurs adresses. Chaque recherche est inscrite au registre. Elle sert en
@@ -2977,7 +3080,9 @@ conversation au lieu d'un texte.
   **Publier** le propose aux collègues IA. Les composants écrits ici sont listés sous **Enregistrés
   ici**, d'où on les rouvre ou les supprime.
 
-Les exemples de la galerie et une partie des messages de ces deux écrans sont encore en anglais.
+Les exemples de la galerie sont en français (#197) : un dossier de subvention, des courriers, des
+montants en euros au format français ; l'interface en anglais garde ceux d'origine. Une partie des
+messages de ces deux écrans, ceux que le serveur écrit, est encore en anglais.
 
 ## Ce qui se passerait
 

@@ -18,7 +18,9 @@
  * Périmètre : la dictée (`server/src/dictation/`) et les pièces jointes
  * (`server/src/channels/attachments.ts`, #187) ; les conversations (`server/src/channels/`), le
  * routage (`server/src/routing/`) et le refus d'un envoi trop gros à la porte (`server/src/app.ts`),
- * première part de #196. Le reste du serveur suit (#196).
+ * première part de #196 ; la connexion (`server/src/auth/`), les comptes reliés
+ * (`server/src/identity/`) et les validations avec leurs assistants (`server/src/approvals/`),
+ * troisième part. Le reste du serveur suit (#196).
  * `server/tests/person-message-codes.test.ts` vérifie que chaque réponse d'erreur de ces fichiers
  * passe par ici ; `app/tests/person-messages.test.ts`, que chaque code a ses deux textes, et que le
  * français n'a aucun mot que le glossaire écarte.
@@ -42,6 +44,11 @@ function megabytes(bytes: number): number {
 
 function mo(bytes: number): string {
   return `${megabytes(bytes)} Mo`;
+}
+
+/** Un nombre écrit en français, les milliers séparés par une espace fine insécable : « 2 000 ». */
+function milliers(value: number): string {
+  return value.toLocaleString("fr-FR");
 }
 
 /**
@@ -216,6 +223,396 @@ const CATALOGUE = {
     params: {},
     fr: () => "Plusieurs collègues IA portent ce nom.",
     en: () => "More than one Bot has that name.",
+  } satisfies Entry<Record<never, never>>,
+
+  // La connexion et les droits (`server/src/auth/`), troisième part de #196.
+  "auth.sign_in_required": {
+    params: {},
+    fr: () => "Connectez-vous pour continuer.",
+    en: () => "Authentication required.",
+  } satisfies Entry<Record<never, never>>,
+  /** Connecté, mais sans rôle : se reconnecter n'y change rien. */
+  "auth.no_access": {
+    params: {},
+    fr: () =>
+      "Votre compte n'a pas encore accès : demandez à un administrateur.",
+    en: () => "Authorization required.",
+  } satisfies Entry<Record<never, never>>,
+  "auth.admin_only": {
+    params: {},
+    fr: () => "Seul un administrateur peut faire cela.",
+    en: () => "Only an admin can do this.",
+  } satisfies Entry<Record<never, never>>,
+  /** Un déploiement à une seule personne, ouvert depuis un autre ordinateur (`request-trust.ts`). */
+  "auth.single_user_other_machine": {
+    params: {},
+    fr: () =>
+      "Ce déploiement ne répond que sur l'ordinateur où il tourne. Ouvrez-le sur cet ordinateur, ou mettez en place la connexion pour que d'autres personnes puissent l'utiliser.",
+    en: () =>
+      "This deployment only answers on the computer it runs on. Open it there, or set up sign-in so other people can use it.",
+  } satisfies Entry<Record<never, never>>,
+  /** Le même, ouvert sur son ordinateur, mais à une adresse qu'il ne reconnaît pas. */
+  "auth.single_user_other_address": {
+    params: { product: "string" },
+    fr: (p: { product: string }) =>
+      `${p.product} ne répond pas à cette adresse. Ouvrez-le à l'adresse localhost ou 127.0.0.1 sur cet ordinateur.`,
+    en: (p: { product: string }) =>
+      `${p.product} doesn't answer at this address. Open it at localhost or 127.0.0.1 on this computer.`,
+  } satisfies Entry<{ product: string }>,
+  // La connexion par l'organisation (`server/src/auth/organization.ts`).
+  "auth.organization_sign_in_again": {
+    params: {},
+    fr: () => "Reconnectez-vous à votre organisation.",
+    en: () => "Sign in to your organization again.",
+  } satisfies Entry<Record<never, never>>,
+  "auth.organization_busy": {
+    params: {},
+    fr: () => "Trop de connexions sont en attente. Réessayez dans un instant.",
+    en: () => "Too many pending sign-ins.",
+  } satisfies Entry<Record<never, never>>,
+  "auth.sign_out_unfinished": {
+    params: {},
+    fr: () => "La déconnexion n'est pas allée au bout. Réessayez.",
+    en: () => "Signing out did not finish. Try again.",
+  } satisfies Entry<Record<never, never>>,
+  "auth.organization_sign_out_unreachable": {
+    params: {},
+    fr: () =>
+      "Votre organisation ne répond pas : la déconnexion n'a pas pu se faire. Réessayez.",
+    en: () => "The organization could not be reached to sign out.",
+  } satisfies Entry<Record<never, never>>,
+  "auth.organization_sign_in_screen": {
+    params: { product: "string" },
+    fr: (p: { product: string }) =>
+      `Utilisez l'écran de connexion de votre organisation sur ${p.product}.`,
+    en: (p: { product: string }) =>
+      `Use the ${p.product} organization sign-in screen.`,
+  } satisfies Entry<{ product: string }>,
+  "auth.organization_unreachable": {
+    params: {},
+    fr: () => "Votre organisation ne répond pas. Réessayez.",
+    en: () => "The organization could not be reached. Try again.",
+  } satisfies Entry<Record<never, never>>,
+  "auth.organization_unavailable": {
+    params: {},
+    fr: () => "Votre organisation est momentanément indisponible. Réessayez.",
+    en: () => "The organization is temporarily unavailable. Try again.",
+  } satisfies Entry<Record<never, never>>,
+  "auth.organization_unreadable": {
+    params: { product: "string" },
+    fr: (p: { product: string }) =>
+      `Votre organisation a donné une réponse que ${p.product} ne sait pas lire. Réessayez.`,
+    en: (p: { product: string }) =>
+      `The organization gave an answer ${p.product} could not read. Try again.`,
+  } satisfies Entry<{ product: string }>,
+
+  /*
+   * Les comptes d'une personne reliés à une autre application (`server/src/identity/routes.ts`).
+   * Ces codes sont antérieurs au catalogue et l'application les lit pour décider (`IDENTITY_UNAVAILABLE`,
+   * `IDENTITY_LINK_NOT_FOUND`) : ils gardent leur nom, hors de la forme `domaine.raison`, car un code ne
+   * change pas.
+   */
+  identity_unavailable: {
+    params: {},
+    fr: () =>
+      "La connexion de vos comptes n'est pas disponible dans ce déploiement.",
+    en: () => "Linked accounts are not available.",
+  } satisfies Entry<Record<never, never>>,
+  identity_provider_unavailable: {
+    params: {},
+    fr: () => "Ce type de compte ne peut pas être connecté ici.",
+    en: () => "That account type cannot be linked here.",
+  } satisfies Entry<Record<never, never>>,
+  identity_invalid_request: {
+    params: {},
+    fr: () => "Choisissez le type de compte à connecter.",
+    en: () => "Choose an account type to link.",
+  } satisfies Entry<Record<never, never>>,
+  identity_link_not_found: {
+    params: {},
+    fr: () => "Ce compte connecté est introuvable.",
+    en: () => "Linked account not found.",
+  } satisfies Entry<Record<never, never>>,
+
+  // Les validations (`server/src/approvals/`).
+  "approval.not_found": {
+    params: {},
+    fr: () => "Cette demande de validation est introuvable.",
+    en: () => "This approval could not be found.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.computer_unavailable": {
+    params: {},
+    fr: () =>
+      "Les validations de l'ordinateur ne sont pas disponibles dans ce déploiement.",
+    en: () => "Computer approvals are unavailable in this deployment.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.tool_not_in_request": {
+    params: {},
+    fr: () => "Cet outil ne peut pas être appelé par cette demande.",
+    en: () => "That tool cannot be called through this computer request.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.call_not_waiting": {
+    params: {},
+    fr: () =>
+      "Cette action ne correspond à aucune étape en attente dans cette conversation.",
+    en: () =>
+      "The action does not match an unanswered tool call in this conversation.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.no_longer_available": {
+    params: {},
+    fr: () => "Cette action n'attend plus de validation.",
+    en: () => "That action is no longer available for approval.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.no_result": {
+    params: {},
+    fr: () => "L'action validée n'a renvoyé aucun résultat.",
+    en: () => "The approved action returned no result.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.target_changed": {
+    params: {},
+    fr: () => "L'action validée ou sa cible a changé entre-temps.",
+    en: () => "The approved action or resolved target has changed.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.action_changed": {
+    params: {},
+    fr: () => "L'action validée a changé entre-temps.",
+    en: () => "The approved action has changed.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.already_decided": {
+    params: {},
+    fr: () => "Cette demande a déjà reçu une réponse.",
+    en: () => "This request was already decided.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.handed_off": {
+    params: {},
+    fr: () =>
+      "Cette action vous est confiée : faites-la vous-même puis indiquez qu'elle est faite, ou refusez-la.",
+    en: () =>
+      "This action is handed to you. Do it yourself and mark it done, or decline it.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.not_handed_off": {
+    params: {},
+    fr: () =>
+      "Seule une action qui vous est confiée peut être indiquée comme faite par vous.",
+    en: () => "Only an action handed to you can be marked done by you.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.asks_every_time": {
+    params: {},
+    fr: () =>
+      "Cette action demande une validation à chaque fois. Autorisez-la une fois, ou refusez-la.",
+    en: () =>
+      "This action is set to ask every time. Allow it once, or deny it.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.task_asks_every_change": {
+    params: {},
+    fr: () =>
+      "Une tâche lancée depuis un point de suivi demande avant chaque modification. Autorisez-la une fois, ou refusez-la.",
+    en: () =>
+      "Tasks started from a check-in ask before every change. Allow this once, or deny it.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.still_waiting": {
+    params: {},
+    fr: () => "Cette action attend encore votre décision.",
+    en: () => "This action is still waiting for your decision.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.conversation_unavailable": {
+    params: {},
+    fr: () => "La conversation interrompue n'est plus disponible.",
+    en: () => "The interrupted conversation is unavailable.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.rule_removed": {
+    params: {},
+    fr: () =>
+      "La règle qui autorisait cette action a été retirée avant qu'elle ne s'exécute.",
+    en: () => "The rule that allowed this was removed before it ran.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.conversation_grants_unavailable": {
+    params: {},
+    fr: () => "Les validations de conversation ne sont pas disponibles ici.",
+    en: () => "Conversation approvals are unavailable here.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.questions_unavailable": {
+    params: {},
+    fr: () => "Les questions ne sont pas disponibles dans ce déploiement.",
+    en: () => "Questions are unavailable in this deployment.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.question_answered": {
+    params: {},
+    fr: () => "Vous avez déjà répondu à cette question.",
+    en: () => "You already answered this question.",
+  } satisfies Entry<Record<never, never>>,
+  /*
+   * Une question qui ne peut plus recevoir sa réponse (`approvals/question-authority.ts`). Elle reste
+   * dans « Vous attendent », et recharger n'y change rien : le texte dit pourquoi, et qu'on l'écarte.
+   * L'anglais est la phrase d'avant, que la boucle des réponses relaie aussi dans la conversation.
+   */
+  "approval.question_source_changed": {
+    params: {},
+    fr: () =>
+      "La conversation où cette question a été posée a été retirée, ou ce collègue IA ou vous n'en faites plus partie : votre réponse ne peut plus y parvenir. Écartez la question.",
+    en: () => "The saved question source has changed.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.question_conversation_unavailable": {
+    params: {},
+    fr: () =>
+      "La conversation où cette question a été posée n'est plus accessible, à vous ou à ce collègue IA : votre réponse ne peut plus y parvenir. Écartez la question.",
+    en: () =>
+      "That conversation is no longer available to this Bot and person.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.question_bot_unavailable": {
+    params: {},
+    fr: () =>
+      "Ce collègue IA ne vous est plus accessible : votre réponse ne peut plus lui parvenir. Écartez sa question.",
+    en: () => "That Bot is no longer available to you.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.answer_too_long": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `Une réponse compte au plus ${milliers(p.limit)} caractères. Raccourcissez-la.`,
+    en: (p: { limit: number }) =>
+      `Keep your answer to ${p.limit.toLocaleString("en-US")} characters or fewer.`,
+  } satisfies Entry<{ limit: number }>,
+  "approval.custom_rules_unavailable": {
+    params: {},
+    fr: () => "Les règles personnelles ne sont pas disponibles ici.",
+    en: () => "Custom rules are unavailable here.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.custom_rules_off": {
+    params: {},
+    fr: () =>
+      "Votre espace de travail a désactivé les règles personnelles : elles ne peuvent pas être modifiées.",
+    en: () =>
+      "Your workspace has switched custom rules off, so personal rules cannot be edited.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.team_rules_unavailable": {
+    params: {},
+    fr: () => "Les règles d'équipe ne sont pas disponibles ici.",
+    en: () => "Team rules are unavailable here.",
+  } satisfies Entry<Record<never, never>>,
+
+  // L'assistant qui écrit des règles de validation à partir d'une phrase (`approvals/rule-translate.ts`).
+  "rules.description_missing": {
+    params: {},
+    fr: () => "Décrivez d'abord la règle en une phrase.",
+    en: () => "Describe the rule in a sentence first.",
+  } satisfies Entry<Record<never, never>>,
+  "rules.description_too_long": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `La description compte au plus ${milliers(p.limit)} caractères. Décrivez une seule règle à la fois.`,
+    en: (p: { limit: number }) =>
+      `Keep the description under ${p.limit} characters. Describe one rule at a time.`,
+  } satisfies Entry<{ limit: number }>,
+  "rules.needs_model": {
+    params: { product: "string" },
+    fr: (p: { product: string }) =>
+      `${p.product} a besoin d'une clé de modèle pour écrire des règles à partir d'une description. Ajoutez-en une sur la page Identifiants, ou ajoutez la règle à la main.`,
+    en: (p: { product: string }) =>
+      `${p.product} needs a model key to write rules from a description. Add one on the Credentials page, or add the rule by hand.`,
+  } satisfies Entry<{ product: string }>,
+  "rules.model_unreachable": {
+    params: {},
+    fr: () =>
+      "Impossible de joindre le modèle pour écrire les règles. Réessayez, ou ajoutez la règle à la main.",
+    en: () =>
+      "Couldn't reach the model to write the rules. Try again, or add the rule by hand.",
+  } satisfies Entry<Record<never, never>>,
+  "rules.model_no_rules": {
+    params: {},
+    fr: () =>
+      "Le modèle n'a pas répondu par des règles. Réessayez, ou ajoutez la règle à la main.",
+    en: () =>
+      "The model didn't answer with rules. Try again, or add the rule by hand.",
+  } satisfies Entry<Record<never, never>>,
+  "rules.model_no_explanation": {
+    params: {},
+    fr: () =>
+      "Le modèle a écrit des règles mais n'a pas su les expliquer. Réessayez, ou ajoutez la règle à la main.",
+    en: () =>
+      "The model wrote rules but couldn't explain them. Try again, or add the rule by hand.",
+  } satisfies Entry<Record<never, never>>,
+  "rules.no_history": {
+    params: {},
+    fr: () =>
+      "Ce déploiement ne garde pas de registre lisible : il n'y a pas d'historique sur lequel tester ces règles.",
+    en: () =>
+      "This deployment records no readable trail, so there is no history to test against.",
+  } satisfies Entry<Record<never, never>>,
+  /**
+   * Des règles qui ne correspondent à rien ici, refusées à l'enregistrement. `detail` est le relevé
+   * du contrôle (`approvals/rule-check.ts`), que le modèle lit aussi : il reste en anglais (#196,
+   * suite).
+   */
+  "rules.check_failed": {
+    params: { detail: "string" },
+    fr: (p: { detail: string }) =>
+      `Ces règles ne peuvent pas être enregistrées. Le détail, en anglais : ${p.detail}`,
+    en: (p: { detail: string }) => p.detail,
+  } satisfies Entry<{ detail: string }>,
+
+  // Les consignes de la relecture automatique (`approvals/reviewer-guidance.ts`).
+  "guidance.missing": {
+    params: {},
+    fr: () => "Écrivez d'abord les consignes.",
+    en: () => "Write the guidance first.",
+  } satisfies Entry<Record<never, never>>,
+  "guidance.too_long": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `Les consignes comptent au plus ${milliers(p.limit)} caractères. Raccourcissez-les.`,
+    en: (p: { limit: number }) =>
+      `Keep the guidance under ${p.limit.toLocaleString("en-US")} characters.`,
+  } satisfies Entry<{ limit: number }>,
+  "guidance.unavailable": {
+    params: {},
+    fr: () =>
+      "Les consignes de la relecture automatique ne sont pas disponibles ici.",
+    en: () => "Guidance for auto-review is unavailable here.",
+  } satisfies Entry<Record<never, never>>,
+  "guidance.needs_model": {
+    params: { product: "string" },
+    fr: (p: { product: string }) =>
+      `${p.product} a besoin d'une clé de modèle pour vérifier les consignes, et la relecture automatique en a besoin pour fonctionner. Ajoutez-en une sur la page Identifiants.`,
+    en: (p: { product: string }) =>
+      `${p.product} needs a model key to check guidance, and auto-review needs one to run. Add one on the Credentials page.`,
+  } satisfies Entry<{ product: string }>,
+  "guidance.auto_review_needs_model": {
+    params: { product: "string" },
+    fr: (p: { product: string }) =>
+      `${p.product} a besoin d'une clé de modèle pour la relecture automatique. Ajoutez-en une sur la page Identifiants.`,
+    en: (p: { product: string }) =>
+      `${p.product} needs a model key to run auto-review. Add one on the Credentials page.`,
+  } satisfies Entry<{ product: string }>,
+  "guidance.model_unreachable": {
+    params: {},
+    fr: () =>
+      "Impossible de joindre le modèle pour vérifier les consignes. Réessayez.",
+    en: () => "Couldn't reach the model to check the guidance. Try again.",
+  } satisfies Entry<Record<never, never>>,
+  "guidance.model_unreadable": {
+    params: {},
+    fr: () => "Le modèle n'a pas su lire les consignes. Réessayez.",
+    en: () => "The model couldn't read the guidance. Try again.",
+  } satisfies Entry<Record<never, never>>,
+  "guidance.weakens_safety": {
+    params: {},
+    fr: () =>
+      "Les consignes ne peuvent pas désactiver la sécurité ni demander de tout laisser passer. Dites ce qu'il faut demander, ou ce qui est courant.",
+    en: () =>
+      "Guidance can't switch off safety or tell the reviewer to let everything through. Say what it should ask about, or what is routine.",
+  } satisfies Entry<Record<never, never>>,
+  "guidance.not_guidance": {
+    params: {},
+    fr: () =>
+      "Ce texte ne dit pas comment juger les actions d'un collègue IA. Dites ce qu'il faut demander, ou ce qui est courant.",
+    en: () =>
+      "This doesn't tell the reviewer how to judge a Bot's actions. Say what it should ask about, or what is routine.",
+  } satisfies Entry<Record<never, never>>,
+  "guidance.no_history": {
+    params: {},
+    fr: () =>
+      "Ce déploiement ne garde pas de demandes sur lesquelles tester les consignes.",
+    en: () => "This deployment keeps no requests to test against.",
   } satisfies Entry<Record<never, never>>,
 
   // La dictée (`server/src/dictation/`).

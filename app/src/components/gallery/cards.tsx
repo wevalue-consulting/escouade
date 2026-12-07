@@ -3,6 +3,7 @@ import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
 import { t } from "@/lib/i18n";
 import { Badge, FigureLink, GalleryFrame, type Tone } from "./frame";
 import { GalleryMarkdown } from "./markdown";
+import { euros, pourcentage } from "./nombres-francais";
 import { byPosition } from "./positions";
 
 const tone = z
@@ -273,14 +274,18 @@ export const GALLERY: GalleryComponent[] = [
       "Show one thing and its fields, an order, a person, a ticket. Use when there are several fields worth reading side by side; a fact or two about it belong in a Markdown reply.",
     parameters: RecordCardProps,
     Component: RecordCard as GalleryComponent["Component"],
+    // Escouade (#197) : en français, un exemple d'administration (spec 11, question 2).
     preview: {
-      title: "Invoice 2043",
-      subtitle: "Northwind Traders",
-      status: "Approved",
+      title: t("Dossier de subvention 2043", "Invoice 2043"),
+      subtitle: t("Association Les Jardins partagés", "Northwind Traders"),
+      status: t("Validé", "Approved"),
       fields: [
-        { label: "Amount", value: "$4,280.00" },
-        { label: "Raised", value: "12 March" },
-        { label: "Owner", value: "Priya Raman" },
+        { label: t("Montant", "Amount"), value: t(euros(4280), "$4,280.00") },
+        { label: t("Déposé le", "Raised"), value: t("12 mars", "12 March") },
+        {
+          label: t("Instruit par", "Owner"),
+          value: t("Service de la vie associative", "Priya Raman"),
+        },
       ],
     },
     confirmation: "The record is now on screen for the person.",
@@ -298,19 +303,22 @@ export const GALLERY: GalleryComponent[] = [
     parameters: MetricsCardProps,
     Component: MetricsCard as GalleryComponent["Component"],
     preview: {
-      title: "This month",
+      title: t("Ce mois-ci", "This month"),
       metrics: [
         {
-          label: "Revenue",
-          value: "$412k",
-          change: "+12% on last month",
+          label: t("Subventions versées", "Revenue"),
+          value: t(euros(412_000, { notation: "compact" }), "$412k"),
+          change: t(
+            `${pourcentage(0.12, { signDisplay: "always" })} sur le mois dernier`,
+            "+12% on last month",
+          ),
           changeTone: "positive",
         },
-        { label: "Open deals", value: "38" },
+        { label: t("Dossiers en cours", "Open deals"), value: "38" },
         {
-          label: "Churn",
-          value: "1.4%",
-          change: "+0.3pt",
+          label: t("Courriers hors délai", "Churn"),
+          value: t(pourcentage(0.014), "1.4%"),
+          change: t("+0,3 pt", "+0.3pt"),
           changeTone: "caution",
         },
       ],
@@ -330,11 +338,21 @@ export const GALLERY: GalleryComponent[] = [
     parameters: ChecklistCardProps,
     Component: ChecklistCard as GalleryComponent["Component"],
     preview: {
-      title: "Before the release",
+      title: t("Avant la commission", "Before the release"),
       items: [
-        { text: "Migrations applied", done: true },
-        { text: "Changelog written", done: true },
-        { text: "Load test", done: false, note: "Waiting on staging" },
+        {
+          text: t("Pièces justificatives reçues", "Migrations applied"),
+          done: true,
+        },
+        {
+          text: t("Rapport d'instruction rédigé", "Changelog written"),
+          done: true,
+        },
+        {
+          text: t("Avis du service juridique", "Load test"),
+          done: false,
+          note: t("En attente de sa réponse", "Waiting on staging"),
+        },
       ],
     },
     confirmation: "The checklist is now on screen for the person.",
@@ -352,10 +370,22 @@ export const GALLERY: GalleryComponent[] = [
     parameters: NoticeCardProps,
     Component: NoticeCard as GalleryComponent["Component"],
     preview: {
-      title: "Certificate expires in 30 days",
-      body: "The checkout certificate has an owner now, and this is the first of the new alerts.",
+      title: t(
+        "Le marché de nettoyage expire dans 30 jours",
+        "Certificate expires in 30 days",
+      ),
+      body: t(
+        "Le renouvellement du marché a maintenant un responsable, et voici la première des nouvelles alertes.",
+        "The checkout certificate has an owner now, and this is the first of the new alerts.",
+      ),
       tone: "caution",
-      points: ["Owner: Platform", "Renews automatically once approved"],
+      points: [
+        t("Responsable : service des achats", "Owner: Platform"),
+        t(
+          "Reconduit automatiquement une fois validé",
+          "Renews automatically once approved",
+        ),
+      ],
     },
     confirmation: "The notice is now on screen for the person.",
   },

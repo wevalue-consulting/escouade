@@ -158,6 +158,40 @@ export const OWN_TOOL_ATTEMPTS_FR: ReadonlyMap<string, string> = new Map([
   ["Check your folders", "Consulter vos dossiers"],
 ]);
 
+/**
+ * Escouade (#196) : l'application Tâches programmées, celle du produit (`ALWAYS_ON_APP` du serveur,
+ * `server/src/plugins/builtin-routines.ts`), par son nom dans l'interface en français, comme la
+ * navigation la nomme.
+ */
+export const ROUTINES_APP_FR = "Tâches programmées";
+
+/**
+ * Escouade (#196) : les actions de l'application Tâches programmées, à l'infinitif, comme une
+ * validation les demande. Une carte disait « Create routine sur Routines » : le nom de l'outil,
+ * `create_routine`, mis en mots par `humanise`. Le nom d'une action reste celui que l'application lui
+ * donne (spec 11, non-objectifs), mais cette application est celle du produit, et ses mots sont au
+ * glossaire (« tâche programmée »). Indexées par le nom de l'outil ; `server/tests/` vérifie que
+ * chaque outil que l'application sert y est.
+ */
+export const ROUTINES_TOOLS_FR: ReadonlyMap<string, string> = new Map([
+  ["create_routine", "Créer une tâche programmée"],
+  ["list_routines", "Lister les tâches programmées"],
+  ["update_routine", "Modifier une tâche programmée"],
+  ["delete_routine", "Supprimer une tâche programmée"],
+  ["create_goal", "Créer un objectif"],
+  ["list_goals", "Lister les objectifs"],
+  ["update_goal", "Modifier un objectif"],
+  ["run_goal", "Lancer un objectif"],
+  ["pause_goal", "Mettre en pause un objectif"],
+  ["resume_goal", "Reprendre un objectif"],
+  ["complete_goal", "Clore un objectif"],
+  ["create_trigger", "Ajouter un déclencheur"],
+  ["list_triggers", "Lister les déclencheurs"],
+  ["pause_trigger", "Mettre en pause un déclencheur"],
+  ["resume_trigger", "Reprendre un déclencheur"],
+  ["delete_trigger", "Supprimer un déclencheur"],
+]);
+
 /** Une phrase de `OWN_TOOLS` dans la langue demandée ; inconnue, elle reste en anglais. */
 export function ownToolWords(
   english: string,

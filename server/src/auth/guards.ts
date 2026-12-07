@@ -1,3 +1,4 @@
+import { personError } from "@openbot/shared/person-messages";
 import { eq } from "drizzle-orm";
 import type { Context, MiddlewareHandler } from "hono";
 import type { Database } from "../db/client";
@@ -63,7 +64,7 @@ export function createRequireUser(
     });
 
     if (!session) {
-      return context.json({ error: "Authentication required." }, 401);
+      return context.json(personError("auth.sign_in_required"), 401);
     }
 
     const roles = session.user.role
@@ -76,7 +77,7 @@ export function createRequireUser(
         : undefined;
 
     if (!role) {
-      return context.json({ error: "Authorization required." }, 403);
+      return context.json(personError("auth.no_access"), 403);
     }
 
     context.set("actor", {
@@ -92,7 +93,7 @@ export function createRequireUser(
 
 export function requireAdmin(context: Context<{ Variables: AppVariables }>) {
   if (context.var.actor.role !== "admin") {
-    return context.json({ error: "Only an admin can do this." }, 403);
+    return context.json(personError("auth.admin_only"), 403);
   }
 
   return undefined;

@@ -9,6 +9,10 @@ les deux revues Elephant-Goldfish, puis selon le retour de Félix sur la PR
 [#72](https://github.com/wevalue-consulting/escouade/pull/72) : format, destination et refus des
 règles d'action (§1), modèle de données et consignes en deux couches (§4).
 
+Spec 16 (7 décembre 2026, décision de Yacine à confirmer par Félix) : le format du paquet n'a plus
+de marqueur de chef d'équipe : `team_lead` est ignoré, `can_ask` reste. Voir la
+[spec 16](16-sans-chef-d-equipe-marque.md).
+
 Étape : pilote administration. Lot : briques publiques.
 
 ## Pourquoi

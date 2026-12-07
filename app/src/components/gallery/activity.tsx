@@ -1,4 +1,3 @@
-import { auditEventWords } from "@openbot/shared/audit-words";
 import { useContext, useEffect, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -8,6 +7,7 @@ import { useActiveBotId } from "@/lib/copilot/active-bot";
 import { useConversation } from "@/lib/copilot/conversation";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
 import { intlLocale, t } from "@/lib/i18n";
+import { auditEventWords } from "@/lib/i18n/audit-words";
 import { keyedLookup } from "@/lib/lookup";
 import { deProduit, PRODUCT } from "@/lib/product-name";
 import { FailedCard, UNREADABLE } from "./failed";

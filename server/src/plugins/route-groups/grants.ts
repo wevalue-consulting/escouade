@@ -96,6 +96,19 @@ export function mountGrantRoutes({
    * on it is a comment: before this, anything at all could be written into the grant table through
    * the ordinary endpoint, and one kind that was never meant to be settable this way already could.
    */
+  /**
+   * Escouade (#561) : après le don d'une action d'application à ce collègue IA, depuis la page de
+   * l'application ou par son propriétaire, les demandes d'accès en attente qu'il rend sans objet
+   * passent `satisfied` (`settleAppAccessRequests`). Le don d'une compétence ou d'un collègue IA n'en
+   * satisfait aucune : elles ne portent que sur des applications.
+   */
+  const settleRequests = (agentId: string, context: { var: AppVariables }) =>
+    store.settleAppAccessRequests({
+      agentId,
+      by: context.var.actor.id,
+      composioConfigured: Boolean(composio),
+    });
+
   const GRANT_KINDS = new Set<PluginKind>(["mcp", "skill", "bot"]);
   const asGrantKind = (value: unknown): PluginKind | null =>
     typeof value === "string" && GRANT_KINDS.has(value as PluginKind)
@@ -419,6 +432,7 @@ export function mountGrantRoutes({
         serverId: grantRef.split("/")[0] ?? "",
         ownerId: context.var.actor.id,
       });
+    if (kind === "mcp") await settleRequests(grantAgentId, context);
     return context.json({ ok: true });
   });
 
@@ -615,6 +629,7 @@ export function mountGrantRoutes({
           ownerId: context.var.actor.id,
         });
       for (const ref of remove) await store.revoke("mcp", ref, agentId, by);
+      if (add.length > 0) await settleRequests(agentId, context);
       await store.recordGrantsChanged({
         app,
         agentId,

@@ -236,7 +236,11 @@ test("signing out ends the person's Recorders first, and does not sign out when 
       throw new Error("the database is unavailable");
     });
     expect(refused.status).toBe(503);
-    expect(await refused.json()).toEqual({ error: SIGN_OUT_UNFINISHED });
+    expect(await refused.json()).toEqual({
+      error: SIGN_OUT_UNFINISHED,
+      code: "auth.sign_out_unfinished",
+      params: {},
+    });
     expect(refused.headers.get("set-cookie")).toBeNull();
     expect(happened).toEqual([]);
   } finally {

@@ -37,7 +37,7 @@ export function BrokerDirectoryPage({ provider }: { provider: Broker }) {
     return (
       <p className="m-4 text-destructive text-sm" role="alert">
         {t(
-          "Impossible de charger les paramètres des plugins. Rechargez la page.",
+          "Impossible de charger les paramètres des applications. Rechargez la page.",
           "Couldn't load the plugin settings. Reload the page.",
         )}
       </p>

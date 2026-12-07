@@ -15,6 +15,11 @@
  * answered (./rule-backtest.ts), and only the admin's own Save adds them, with the sentence. Nothing
  * here saves anything except that Save.
  */
+import {
+  invalidRequest,
+  type PersonError,
+  personError,
+} from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
@@ -49,7 +54,9 @@ import type { ApprovalService } from "./service";
 import {
   ApprovalRefusedError,
   type ApprovalRuleInput,
+  approvalErrorBody,
   RULE_BEHAVIOURS,
+  relayedRefusal,
 } from "./types";
 
 /** How the gate matches a rule, said once and given to the writer and the reader alike. */
@@ -253,8 +260,14 @@ export type ApprovalRuleTranslation = {
   warning: string | null;
 };
 
-const UNREACHABLE =
-  "Couldn't reach the model to write the rules. Try again, or add the rule by hand.";
+const UNREACHABLE = personError("rules.model_unreachable").error;
+
+/** Escouade (#196) : les échecs du modèle que la route relaie, avec leur code du catalogue. */
+const MODEL_FAILURES: readonly PersonError[] = [
+  personError("rules.model_unreachable"),
+  personError("rules.model_no_rules"),
+  personError("rules.model_no_explanation"),
+];
 
 /** A row as the writer answered it, kept as written so the check can say what is wrong with it. */
 function rowsOf(rules: z.infer<typeof ruleRow>[]): ApprovalRuleInput[] {
@@ -334,9 +347,7 @@ export async function translateApprovalRules(input: {
   }
 
   if (!written)
-    throw new PolicyTranslationError(
-      "The model didn't answer with rules. Try again, or add the rule by hand.",
-    );
+    throw new PolicyTranslationError(personError("rules.model_no_rules").error);
 
   if (!check.ok)
     return {
@@ -359,7 +370,7 @@ export async function translateApprovalRules(input: {
   );
   if (!reading.success)
     throw new PolicyTranslationError(
-      "The model wrote rules but couldn't explain them. Try again, or add the rule by hand.",
+      personError("rules.model_no_explanation").error,
     );
 
   return {
@@ -436,7 +447,7 @@ export function createApprovalRuleDraftRoutes(options: {
   // A store that refuses says why, as the rest of `/api/approvals` answers it.
   routes.onError((error, context) =>
     context.json(
-      { error: error.message },
+      approvalErrorBody(error),
       error instanceof ApprovalRefusedError ? 400 : 500,
     ),
   );
@@ -465,15 +476,10 @@ export function createApprovalRuleDraftRoutes(options: {
     } | null;
     const text = typeof body?.text === "string" ? body.text.trim() : "";
     if (!text)
-      return context.json(
-        { error: "Describe the rule in a sentence first." },
-        400,
-      );
+      return context.json(personError("rules.description_missing"), 400);
     if (text.length > TEXT_LIMIT)
       return context.json(
-        {
-          error: `Keep the description under ${TEXT_LIMIT} characters. Describe one rule at a time.`,
-        },
+        personError("rules.description_too_long", { limit: TEXT_LIMIT }),
         400,
       );
 
@@ -512,15 +518,13 @@ export function createApprovalRuleDraftRoutes(options: {
       if (error instanceof ModelNotConfiguredError) {
         await record({ outcome: "no_model" });
         return context.json(
-          {
-            error: `${productName()} needs a model key to write rules from a description. Add one on the Credentials page, or add the rule by hand.`,
-          },
+          personError("rules.needs_model", { product: productName() }),
           503,
         );
       }
       if (error instanceof PolicyTranslationError) {
         await record({ outcome: "model_failed", error: error.message });
-        return context.json({ error: error.message }, 502);
+        return context.json(relayedRefusal(error.message, MODEL_FAILURES), 502);
       }
       throw error;
     }
@@ -529,7 +533,7 @@ export function createApprovalRuleDraftRoutes(options: {
   routes.post("/backtest", options.requireUser, adminOnly, async (context) => {
     const body = await context.req.json().catch(() => null);
     const rows = await rowsFrom(body);
-    if ("error" in rows) return context.json({ error: rows.error }, 400);
+    if ("error" in rows) return context.json(invalidRequest(rows.error), 400);
     const rawLimit = (body as { limit?: unknown } | null)?.limit;
     let limit = BACKTEST_LIMIT;
     if (rawLimit !== undefined) {
@@ -540,22 +544,16 @@ export function createApprovalRuleDraftRoutes(options: {
         rawLimit > BACKTEST_MAX
       )
         return context.json(
-          {
-            error: `limit must be a whole number between 1 and ${BACKTEST_MAX}.`,
-          },
+          invalidRequest(
+            `limit must be a whole number between 1 and ${BACKTEST_MAX}.`,
+          ),
           400,
         );
       limit = rawLimit;
     }
     const recent = options.service.store.policy?.recentRequests;
     if (!options.auditReader || !recent)
-      return context.json(
-        {
-          error:
-            "This deployment records no readable trail, so there is no history to test against.",
-        },
-        501,
-      );
+      return context.json(personError("rules.no_history"), 501);
     const [vocabulary, evaluated, requests] = await Promise.all([
       options.vocabulary(),
       options.auditReader.list({ limit, eventType: "approval.evaluated" }),
@@ -571,16 +569,15 @@ export function createApprovalRuleDraftRoutes(options: {
   routes.post("/batch", options.requireUser, adminOnly, async (context) => {
     const body = await context.req.json().catch(() => null);
     const rows = await rowsFrom(body);
-    if ("error" in rows) return context.json({ error: rows.error }, 400);
+    if ("error" in rows) return context.json(invalidRequest(rows.error), 400);
     const authoring = authoringInput.safeParse(
       (body as { authoring?: unknown } | null)?.authoring ?? undefined,
     );
     if (!authoring.success)
       return context.json(
-        {
-          error:
-            'authoring must be { source: "english", text } with text of at most 2000 characters.',
-        },
+        invalidRequest(
+          'authoring must be { source: "english", text } with text of at most 2000 characters.',
+        ),
         400,
       );
     // The compile gate a save makes, as a boundary's does: a rule that matches nothing reads as
@@ -588,7 +585,10 @@ export function createApprovalRuleDraftRoutes(options: {
     const check = checkRuleRows(rows.rules, await options.vocabulary());
     if (!check.ok)
       return context.json(
-        { error: check.error, problems: check.problems },
+        {
+          ...personError("rules.check_failed", { detail: check.error }),
+          problems: check.problems,
+        },
         400,
       );
     const saved = await options.service.createTeamRules(

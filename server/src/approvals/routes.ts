@@ -1,7 +1,9 @@
+import { invalidRequest, personError } from "@openbot/shared/person-messages";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { enTeteDecode as runNommeDe, RUN_HEADER } from "../agents/chaine";
 import { type AppVariables, requireAdmin } from "../auth/guards";
+import { ANSWER_LIMIT } from "./questions";
 import type { ApprovalService } from "./service";
 import {
   ACTION_KIND_POLICIES,
@@ -9,6 +11,7 @@ import {
   APPROVAL_DECISIONS,
   ApprovalNotFoundError,
   ApprovalRefusedError,
+  approvalErrorBody,
   RULE_BEHAVIOURS,
 } from "./types";
 
@@ -49,9 +52,9 @@ export function createApprovalRoutes(
     // A body that is not JSON is the caller's mistake, as the delivery routes answer it, not a
     // 500 carrying the parser's message.
     error instanceof SyntaxError
-      ? context.json({ error: "Supply a valid request." }, 400)
+      ? context.json(invalidRequest("Supply a valid request."), 400)
       : context.json(
-          { error: error.message },
+          approvalErrorBody(error),
           error instanceof ApprovalNotFoundError
             ? 404
             : error instanceof ApprovalRefusedError ||
@@ -192,7 +195,7 @@ export function createApprovalRoutes(
   routes.post("/questions/:id/respond", async (context) => {
     const input = z
       .strictObject({
-        response: z.string().trim().min(1).max(6000),
+        response: z.string().trim().min(1),
         /*
          * Sent from the open conversation, which runs the answer as its own next turn when that is
          * where it belongs, live and stoppable, rather than waiting on a turn run out of its sight.
@@ -200,6 +203,15 @@ export function createApprovalRoutes(
         inConversation: z.boolean().optional(),
       })
       .parse(await context.req.json());
+    /*
+     * Escouade (#196) : la limite d'une réponse, que ni Vous attendent ni la conversation ne posent
+     * à la saisie. Toujours un 400, refusé avant toute lecture ; la personne lit la limite, et non
+     * « Rechargez la page », qui n'y changerait rien. `questions.ts` garde la même limite.
+     */
+    if (input.response.length > ANSWER_LIMIT)
+      throw new ApprovalRefusedError(
+        personError("approval.answer_too_long", { limit: ANSWER_LIMIT }),
+      );
     return context.json(
       await service.answerQuestion(
         context.var.actor.id,
