@@ -15,7 +15,6 @@ import {
   auditRoutineStore,
   enterpriseControls,
   guardDeliveryStore,
-  guardHostAccess,
   installEnterpriseControls,
   proactiveAdmin,
 } from "./admin/controls";
@@ -55,6 +54,7 @@ import {
   isBotPaused,
 } from "./agents/lifecycle";
 import { createBotReset } from "./agents/lifecycle-reset";
+import { subscriptionLeftovers } from "./agents/plan-model";
 import { createAgentProfileStore } from "./agents/profile-store";
 import type { AgentActor } from "./agents/profile-types";
 import { isUnattended, runModeOf } from "./agents/run-mode";
@@ -212,11 +212,6 @@ import type { DeliveryScope } from "./delivery/types";
 import { DeliveryRefusedError } from "./delivery/types";
 import { createPdfOcr } from "./documents/pdf-ocr";
 import { editionHasMemory, setEdition } from "./edition";
-import {
-  createHostAccessBroker,
-  HostAccessRefusedError,
-} from "./host-access/broker";
-import { hostAccessTools } from "./host-access/tools";
 import { startHttpServer } from "./http-server";
 import { githubCallbackRoutes } from "./identity/github-callback";
 import { retireIdentityLinks, retireOwnedAccounts } from "./identity/retire";
@@ -414,6 +409,20 @@ if (!verrouInstance) {
     }),
   );
   process.exit(CODE_SORTIE_SERVEUR_DEJA_LANCE);
+}
+// Escouade (#181) : les abonnements ChatGPT et Claude ne sont plus lus (`agents/plan-model.ts`).
+// Le dire au démarrage, par le nom des variables seulement.
+{
+  const abonnements = subscriptionLeftovers(process.env);
+  if (abonnements.length > 0)
+    console.warn(
+      JSON.stringify({
+        type: "subscription-variables-ignored",
+        variables: abonnements,
+        message:
+          "Ces variables d'abonnement ne sont plus lues : Escouade n'utilise pas les abonnements ChatGPT ou Claude, seulement la clé du fournisseur de modèles. Retirez-les de la configuration.",
+      }),
+    );
 }
 // Before anything resolves a capability or reads an enterprise setting. See edition.ts.
 setEdition(config.edition);
@@ -1701,15 +1710,15 @@ const modelChoices = createModelChoices({
   catalogue: modelCatalogue,
 });
 
-const hostAccessBroker = createHostAccessBroker(Date.now, {
-  approvalGate: approvalService.gate,
-  commandPolicy: (actorId) => approvalService.hostCommandPolicy(actorId),
-});
+/*
+ * Escouade (#181) : pas de courtier `host-access`. Il servait les dossiers de l'ordinateur à
+ * l'application de bureau d'OpenBot, qu'Escouade ne livre pas : il n'est plus construit, ses routes
+ * `/api/host-access` ne sont plus montées, et aucun outil `host_*` n'entre dans la liste d'un
+ * collègue IA. Le code part avec le bureau (spec 09, issue 4).
+ */
 
 // Tools run here, not in the browser. Each connector still executes through the plugin store, so the
-// grant, the policy and the audit row are exactly where they were. Host-folder tools are also
-// server-dispatched: the selected Bot and the signed-in owner are bound here, then the desktop worker
-// receives only opaque grant ids and relative paths.
+// grant, the policy and the audit row are exactly where they were.
 // Memory lives in OpenBot's own tables (`personal_memories`), and only there. See memory/store.ts.
 const personalMemoryStore = createMemoryStore(database);
 const recorderExtension = createRecorderExtension({
@@ -1902,13 +1911,6 @@ const loadToolsForActor =
       // A Team Bot reaches its owner's accounts, and a teammate's own only with their consent.
       credentialActorFor: teamBots.credentialActorFor(actorId, botId),
     })),
-    ...hostAccessTools({
-      broker: hostAccessBroker,
-      botId,
-      actorId,
-      auditStore: bootAuditStore,
-      initiator,
-    }),
   ];
 
 /** One person's standing instructions, for both the /api/settings routes and every run they start. */
@@ -2456,14 +2458,8 @@ const executeApprovedAction = createApprovedActionExecutor({
   sourceFor: sourceForCoordinationRun,
   gate: approvalService.gate,
   computerTools: approvalComputerTools,
-  hostTools: ({ actorId, botId, initiator }) =>
-    hostAccessTools({
-      broker: hostAccessBroker,
-      botId,
-      actorId,
-      initiator,
-      auditStore: bootAuditStore,
-    }),
+  // Escouade (#181) : aucun outil `host_*` ; une approbation qui en nomme un est refusée.
+  hostTools: () => [],
   callTool: (input) => pluginStore.callTool(input),
   credentialActorFor: (actorId, botId, ref) =>
     teamBots.credentialActorFor(actorId, botId)(ref),
@@ -3043,10 +3039,6 @@ guardDeliveryStore(
   bootAuditStore,
   (message) => new DeliveryRefusedError(message),
 );
-guardHostAccess(
-  hostAccessBroker,
-  (message) => new HostAccessRefusedError(message),
-);
 auditRoutineStore(routineStore, bootAuditStore);
 
 const identityGithubCallback =
@@ -3137,10 +3129,9 @@ const app = createApp(
   // The same database every other store here is built from, so a channel's staged and sent files
   // live behind the same connection as the messages that reference them.
   database,
-  // Native host-folder sessions are session-only: grants disappear with this server process and the
-  // desktop worker must authenticate with a fresh token for this run.
-  hostAccessBroker,
-  process.env.OPENBOT_DESKTOP_HOST_TOKEN,
+  // Escouade (#181) : ni courtier `host-access` ni jeton du bureau, donc pas de `/api/host-access`.
+  undefined,
+  undefined,
   async (input) => {
     const proactiveRefusal = await guardProactiveCallback(input, checkInScope);
     if (proactiveRefusal) return proactiveRefusal;
@@ -3156,7 +3147,7 @@ const app = createApp(
       const text = await followUp.execute(input.args);
       return { text, isError: text.startsWith(REFUSAL_MARKER) };
     }
-    const { name, args, botId, actorId, initiator } = input;
+    const { name, args, botId, actorId } = input;
     const memory = offeredMemoryTools(config.edition, {
       store: personalMemoryStore,
       ingestion: memoryIngestion,
@@ -3167,22 +3158,12 @@ const app = createApp(
       const text = await memory.execute(args);
       return { text, isError: text.startsWith(REFUSAL_MARKER) };
     }
+    // Escouade (#181) : plus d'outil `host_*` (pas de courtier `host-access`).
     if (!name.startsWith("host_")) return null;
-    const tool = hostAccessTools({
-      broker: hostAccessBroker,
-      botId,
-      actorId,
-      auditStore: bootAuditStore,
-      ...(initiator ? { initiator } : {}),
-    }).find((candidate) => candidate.name === name);
-    if (!tool) {
-      return {
-        text: `${REFUSAL_MARKER} That host tool is not available for this Bot right now.`,
-        isError: true,
-      };
-    }
-    const text = await tool.execute(args);
-    return { text, isError: text.startsWith(REFUSAL_MARKER) };
+    return {
+      text: `${REFUSAL_MARKER} That host tool is not available in this deployment.`,
+      isError: true,
+    };
   },
   // The app directory, behind the same client the plugin store and the transport already share.
   // Absent without a key, which leaves the routes reporting no broker rather than listing apps

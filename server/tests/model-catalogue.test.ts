@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { MiddlewareHandler } from "hono";
-import { planModelForEnvironment } from "../src/agents/plan-model";
 import type { AppVariables } from "../src/auth/guards";
 import {
   chatModelIds,
@@ -15,6 +14,7 @@ import {
   REFRESH_MS,
   reportModelRejected,
 } from "../src/model-catalogue";
+import { planDeTest } from "./support/plan";
 
 const KEY = "sk-proj-not-a-real-key-0123456789";
 
@@ -515,7 +515,8 @@ describe("the default and the thinking levels, from the providers' own data", ()
   }
 
   test("a Claude plan's models are listed with the plan's OAuth token, so there is a model to pick", async () => {
-    const plan = planModelForEnvironment(claudePlanEnvironment);
+    // Escouade (#181) : ces variables ne rendent plus de plan ; il est donné tel quel.
+    const plan = planDeTest("claude", "http://agent-harness:4206", MANAGED);
     const { fetcher, calls } = await anthropicForPlan();
     const lines: string[] = [];
     const catalogue = createModelCatalogue({
@@ -546,7 +547,7 @@ describe("the default and the thinking levels, from the providers' own data", ()
       ...claudePlanEnvironment,
       CLAUDE_CODE_OAUTH_TOKEN: MANAGED,
     };
-    const plan = planModelForEnvironment(environment);
+    const plan = planDeTest("claude", "http://agent-harness:4206", MANAGED);
     const { fetcher, calls } = await anthropicForPlan();
     const lines: string[] = [];
     const catalogue = createModelCatalogue({
@@ -1492,7 +1493,7 @@ describe("Escouade : aucun appel implicite à api.openai.com", () => {
 /*
  * Escouade (#182, spec 09) : les abonnements ChatGPT et Claude ne sont pas retenus. Administration >
  * Modèle ne nomme « Abonnement ChatGPT » ou « Abonnement Claude » que si le serveur annonce cette
- * source, ce qu'il ne fait que sur un plan. #181 retire le plan ; d'ici là, rien d'autre ne l'annonce.
+ * source, ce qu'il ne fait que sur un plan, et aucune variable n'en rend plus (#181).
  */
 describe("Escouade : un abonnement n'est annoncé que sur un plan", () => {
   test("sans plan, la source n'est jamais un abonnement, quel que soit le point d'accès", () => {

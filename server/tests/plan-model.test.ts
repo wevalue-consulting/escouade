@@ -6,7 +6,6 @@ import {
   PLAN_RUN_COMPLETED,
   PlanModel,
   planMessages,
-  planModelForEnvironment,
 } from "../src/agents/plan-model";
 import { SEARCH_TOOLS, TOOL_SEARCH_FLOOR } from "../src/agents/tool-search";
 import { buildAgents } from "../src/copilot";
@@ -312,40 +311,6 @@ test("the original built-in executes its granted tool and sends the actual match
   } finally {
     server.stop(true);
   }
-});
-
-test("plan selection requires the matching deployment-owned harness and does not reinterpret API keys", () => {
-  expect(
-    planModelForEnvironment({ OPENAI_API_KEY: "ordinary-key" }),
-  ).toBeUndefined();
-  const selected = {
-    CHATGPT_AUTH_FILE: "/owned/auth.json",
-    PICKED_HARNESS_SOURCE: "installed",
-    PICKED_HARNESS_IMAGE:
-      "ghcr.io/copilotkit/openbot/agent-langgraph-agui:0.0.13",
-    PICKED_HARNESS_URL: "http://127.0.0.1:9876/ag-ui",
-    MANAGED_AGENT_TOKEN: "owned",
-  };
-  expect(planModelForEnvironment(selected)?.provider).toBe("chatgpt");
-  expect(
-    planModelForEnvironment({
-      ...selected,
-      PICKED_HARNESS_IMAGE:
-        "ghcr.io/copilotkit/openbot-agent-langgraph-agui@sha256:6489cdcff5dc1b4f4d8fd34f0bd1b3e68019fd6c6249e8327097c16b5faac183",
-    })?.provider,
-  ).toBe("chatgpt");
-  expect(() =>
-    planModelForEnvironment({ ...selected, PICKED_HARNESS_SOURCE: "byo" }),
-  ).toThrow("installed");
-  expect(() =>
-    planModelForEnvironment({
-      ...selected,
-      PICKED_HARNESS_IMAGE: "unrelated:latest",
-    }),
-  ).toThrow("installed");
-  expect(() =>
-    planModelForEnvironment({ ...selected, MANAGED_AGENT_TOKEN: "" }),
-  ).toThrow("token");
 });
 
 test("model input preserves user images and exact parallel tool-result IDs", () => {

@@ -1211,6 +1211,12 @@ pas :
 - **Administration → Permissions → Local computer access** : elle ne revient que dans l'application
   de bureau.
 
+Côté serveur, les dossiers de l'ordinateur ne sont plus servis du tout (#181) : le courtier qui les
+ouvrait à l'application de bureau n'est plus construit, `/api/host-access` répond 404, et aucun outil
+`host_*` (« lister les dossiers de l'ordinateur », lire, écrire, lancer une commande) n'entre dans la
+liste d'outils d'un collègue IA. Une validation en attente qui nommait un de ces outils est refusée
+quand on l'autorise. `OPENBOT_DESKTOP_HOST_TOKEN` n'est plus lue.
+
 Ceux des courtiers d'applications, de Slack et Teams, des SMS et des abonnements :
 
 | Écran | Ce qui le rouvre |
@@ -1220,7 +1226,7 @@ Ceux des courtiers d'applications, de Slack et Teams, des SMS et des abonnements
 | **Fiche d'un collègue IA → Vous joindre**, et sa page | Slack et Teams (`OPENTAG_SHARED_SECRET`, `OPENTAG_URL`) ou les SMS (`TWILIO_*`). Les notifications sur téléphone ne comptent pas : la page ne les propose pas. Sans canal, une adresse tapée ramène à la fiche. |
 | **Paramètres → Notifications → Où vont les nouvelles** | Un canal : Slack et Teams, les SMS, ou les notifications sur téléphone (`EXPO_PROJECT_ID` et `OPENBOT_EXPO_PUSH`). Plus aucun lien ne renvoie à la documentation d'OpenTag. **Points de suivi** reste, et la description de la page ne promet plus de choisir où recevoir les nouvelles. |
 | **Administration → Permissions → Add Bots to Slack and Teams** | Slack et Teams configurés. La valeur enregistrée reste en base ; l'écran ne la montre pas et ne la compte pas parmi les exceptions par rôle et par groupe. |
-| **Administration → Modèle**, sources « Abonnement ChatGPT » et « Abonnement Claude » | Un abonnement configuré (`CLAUDE_CODE_OAUTH_TOKEN` ou `CHATGPT_AUTH_FILE`, avec l'image de son harnais), seul cas où le serveur les annonce. Escouade ne les retient pas : #181 retire cette voie, et rien ne les rouvrira. |
+| **Administration → Modèle**, sources « Abonnement ChatGPT » et « Abonnement Claude » | Rien. Le serveur ne les annonce plus (#181) : `CLAUDE_CODE_OAUTH_TOKEN` et `CHATGPT_AUTH_FILE` ne sont plus lues. Posées, elles ne font plus refuser le démarrage : le serveur démarre sur la clé de son fournisseur de modèles et les nomme dans un avertissement (`subscription-variables-ignored`) ; retirez-les de la configuration. |
 | **Paramètres → Apparence → Skin** (OpenDots, OpenDuet, OpenFuse) | Rien : les habillages sont masqués sans condition, puis retirés (#200). Un habillage gardé sur le compte se lit comme l'apparence standard, et une adresse `/s/…` propre à un habillage ramène à l'accueil. |
 | Écrans de l'édition personnelle (`/settings/credentials`, `/settings/computer`…) | `OPENBOT_EDITION=personal` seulement, comme avant. |
 

@@ -7,6 +7,7 @@ import {
   type ToolSelection,
 } from "../src/copilot";
 import { PICKED_SKILL_PROP } from "../src/plugins/picked-skill";
+import { planDeTest } from "./support/plan";
 
 /*
  * A skill picked for a built-in Bot on a Claude or ChatGPT plan reaches the model.
@@ -119,14 +120,14 @@ async function asked(
   message: string,
   forwardedProps?: Record<string, unknown>,
 ) {
-  const model = runtimeModelForEnvironment(
-    { provider: "openai", defaultModel: "gpt-5.6-terra" },
-    {
-      ...plans[plan],
-      PICKED_HARNESS_URL: harness.url.href,
-      MANAGED_AGENT_TOKEN: "deployment-harness-token",
-    },
-  );
+  // Escouade (#181) : ces variables ne rendent plus de plan ; il est donné tel quel (`support/plan.ts`).
+  const model = {
+    ...runtimeModelForEnvironment(
+      { provider: "openai", defaultModel: "gpt-5.6-terra" },
+      plans[plan],
+    ),
+    plan: planDeTest(plan, harness.url.href, "deployment-harness-token"),
+  };
   expect(model.plan?.provider).toBe(plan);
   const agents = await buildAgents(
     [assistant],

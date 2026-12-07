@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { RunAgentInput } from "@ag-ui/client";
 import { createChannelTitler } from "../src/channels/titler";
-import { runtimeModelForEnvironment } from "../src/copilot";
 import { resolveModelApiKey } from "../src/credentials";
 
 /** OpenAI reached as Escouade reaches it (#175): by its address, written. */
@@ -290,26 +289,25 @@ describe("a deployment signed in to a model plan instead of a key", () => {
         },
       });
       try {
-        // What the Desktop writes for the plan, read the way `server/src/index.ts` reads it.
-        const environment = {
-          ...(provider === "claude"
-            ? { CLAUDE_CODE_OAUTH_TOKEN: "synthetic-plan-token" }
-            : { CHATGPT_AUTH_FILE: "/synthetic/auth.json" }),
-          PICKED_HARNESS_IMAGE:
-            provider === "claude"
-              ? "openbot-agent-claude-sdk:test"
-              : "openbot-agent-langgraph-agui:test",
-          PICKED_HARNESS_URL: harness.url.origin,
-          MANAGED_AGENT_TOKEN: "owned-harness-token",
+        // Escouade (#181) : aucune variable ne rend plus de plan (`planModelForEnvironment`) ; le
+        // titreur sur un plan se vérifie avec le plan donné tel quel, jusqu'au retrait du module.
+        const environment = {};
+        const model = {
+          provider: "openai" as const,
+          defaultModel: "gpt-test",
+          plan: {
+            provider,
+            endpoint: new URL(
+              provider === "claude" ? "/model" : "/",
+              harness.url.origin,
+            ),
+            token: "owned-harness-token",
+          },
         };
-        const model = runtimeModelForEnvironment(
-          { provider: "openai", defaultModel: "gpt-test" },
-          environment,
-        );
         const title = createChannelTitler({
           provider: model.provider,
           model: model.defaultModel,
-          ...(model.plan ? { plan: model.plan } : {}),
+          plan: model.plan,
           environment,
           resolveApiKey: () =>
             resolveModelApiKey({

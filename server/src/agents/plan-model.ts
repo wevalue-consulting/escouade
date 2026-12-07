@@ -27,44 +27,28 @@ export type PlanModelConfig = {
 };
 export { PLAN_RUN_COMPLETED };
 
-/** A plan is an explicit desktop credential choice, not an API-key fallback. */
+/**
+ * Escouade (#181) : jamais de plan. Les abonnements ChatGPT et Claude passaient par le bureau
+ * d'OpenBot et par une image de harnais (`agent-claude-sdk`, `agent-langgraph-agui`) que ce dépôt
+ * ne construit plus : posées, `CLAUDE_CODE_OAUTH_TOKEN` et `CHATGPT_AUTH_FILE` faisaient lever
+ * cette fonction au chargement, et le serveur ne démarrait pas. Elles ne sont plus lues : le
+ * serveur démarre sur la clé de son fournisseur, et « Abonnement ChatGPT » ou « Abonnement
+ * Claude » n'est jamais annoncé. `subscriptionLeftovers` les nomme au démarrage. Le reste de ce
+ * module part avec le code du bureau (spec 09, issue 4).
+ */
 export function planModelForEnvironment(
-  environment: Record<string, string | undefined>,
+  _environment: Record<string, string | undefined>,
 ): PlanModelConfig | undefined {
-  const claude = !!environment.CLAUDE_CODE_OAUTH_TOKEN?.trim();
-  const chatgpt = !!environment.CHATGPT_AUTH_FILE?.trim();
-  if (!claude && !chatgpt) return undefined;
-  if (claude && chatgpt)
-    throw new Error("Choose one model plan for built-in Bots.");
-  const image = environment.PICKED_HARNESS_IMAGE?.trim() ?? "";
-  const harness = claude ? "agent-claude-sdk" : "agent-langgraph-agui";
-  if (
-    environment.PICKED_HARNESS_SOURCE?.trim() === "byo" ||
-    !new RegExp(`(?:^|/)(?:openbot-)?${harness}(?::|@|$)`).test(image)
-  ) {
-    throw new Error(
-      `The selected plan requires the installed ${harness} harness for built-in Bots.`,
-    );
-  }
-  const address = environment.PICKED_HARNESS_URL?.trim();
-  const token = environment.MANAGED_AGENT_TOKEN?.trim();
-  if (!address || !token)
-    throw new Error(
-      "The selected plan's owned harness endpoint and token are missing.",
-    );
-  const endpoint = new URL(address);
-  if (
-    !["http:", "https:"].includes(endpoint.protocol) ||
-    endpoint.username ||
-    endpoint.password
-  ) {
-    throw new Error(
-      "The selected plan's harness must have an HTTP endpoint without URL credentials.",
-    );
-  }
-  if (claude)
-    endpoint.pathname = `${endpoint.pathname.replace(/\/$/, "")}/model`;
-  return { provider: claude ? "claude" : "chatgpt", endpoint, token };
+  return undefined;
+}
+
+/** Les variables d'abonnement posées, qui ne sont plus lues (#181), pour l'avertissement de démarrage. */
+export function subscriptionLeftovers(
+  environment: Record<string, string | undefined>,
+): string[] {
+  return ["CLAUDE_CODE_OAUTH_TOKEN", "CHATGPT_AUTH_FILE"].filter(
+    (name) => !!environment[name]?.trim(),
+  );
 }
 
 const UNKNOWN_USAGE: GenerateResult["usage"] = {
