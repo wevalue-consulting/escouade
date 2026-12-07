@@ -17,7 +17,11 @@ import {
   EventType,
   type RunAgentInput,
 } from "@ag-ui/client";
-import { ɵGLOBAL_STORE, ɵINMEMORY_DEFAULTS } from "@copilotkit/runtime/v2";
+import {
+  ThreadAccessDeniedError,
+  ɵGLOBAL_STORE,
+  ɵINMEMORY_DEFAULTS,
+} from "@copilotkit/runtime/v2";
 import {
   MAYBE_RUN,
   maybeRun,
@@ -39,6 +43,7 @@ import {
   serverRunnerView,
 } from "../src/runtime/local-thread-platform";
 import {
+  cutsActions,
   evictionLine,
   keepHistory,
   PostgresAgentRunner,
@@ -60,6 +65,8 @@ import { testEnvironment } from "./support/environment";
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const runners: PostgresAgentRunner[] = [];
 let bot: ReturnType<typeof Bun.serve>;
+/** Le dernier message de chaque run que le Bot factice a reçu, dans l'ordre : ce qu'il a fait. */
+const heard: string[] = [];
 
 /** Un Bot AG-UI factice : il répond « Reçu : » suivi du dernier message. */
 beforeAll(() => {
@@ -70,9 +77,30 @@ beforeAll(() => {
       const input = (await request.json()) as RunAgentInput;
       const last = input.messages.at(-1);
       const said = last && typeof last.content === "string" ? last.content : "";
+      heard.push(said);
       const messageId = randomUUID();
+      const call = `call-${input.runId}`;
       const events = [
         { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
+        // « Agis » : le Bot appelle un outil, et en a le résultat avant de répondre (#599).
+        ...(said === "Agis"
+          ? [
+              {
+                type: "TOOL_CALL_START",
+                toolCallId: call,
+                toolCallName: "noter",
+                parentMessageId: `caller-${input.runId}`,
+              },
+              { type: "TOOL_CALL_ARGS", toolCallId: call, delta: "{}" },
+              { type: "TOOL_CALL_END", toolCallId: call },
+              {
+                type: "TOOL_CALL_RESULT",
+                messageId: `result-${input.runId}`,
+                toolCallId: call,
+                content: "Noté.",
+              },
+            ]
+          : []),
         // « Dessine » : le Bot dessine une interface, un message `activity` (#259).
         ...(said === "Dessine"
           ? [
@@ -824,6 +852,39 @@ describe("writtenHistory et regenerateCut (#259)", () => {
       writtenHistory(base, late, { ids: ["u1", "a1"], mayCut: false }),
     ).toEqual([...base, m("r", "assistant")]);
     expect(writtenHistory(base, late)).toEqual([...base, m("r", "assistant")]);
+  });
+
+  test("une coupe qui retirerait un appel d'outil ou son résultat retire une étape faite, pas une phrase (#599)", () => {
+    const caller = {
+      id: "c1",
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: "call-1",
+          type: "function",
+          function: { name: "noter", arguments: "{}" },
+        },
+      ],
+    };
+    const result = {
+      id: "r1",
+      role: "tool",
+      toolCallId: "call-1",
+      content: "Noté.",
+    };
+    const acted = [m("u1"), caller, result, m("a1", "assistant")];
+    // « Réessayer » repart de la demande : l'appel et son résultat seraient coupés.
+    expect(cutsActions(acted, browser("u1"))).toBe(true);
+    // Le résultat seul, sans son appel : une étape faite aussi.
+    expect(cutsActions([m("u1"), result], browser("u1"))).toBe(true);
+    // « Régénérer » la dernière phrase, après le résultat : les étapes restent.
+    expect(cutsActions(acted, browser("u1", "c1", "r1"))).toBe(false);
+    // Rien que des phrases après la demande.
+    expect(cutsActions(base, browser("u1", "a1", "u2"))).toBe(false);
+    // Un envoi, une reprise, un tour du serveur : rien n'est coupé, rien n'est refusé.
+    expect(cutsActions(acted, browser("u1", "u2"))).toBe(false);
+    expect(cutsActions(acted, { ids: ["u1"], mayCut: false })).toBe(false);
   });
 });
 
@@ -1980,5 +2041,118 @@ describe("un instantané qui omet des messages de la base ne les efface pas (#25
       after[5]?.id,
     ]);
     expect(after).toHaveLength(6);
+  }, 30_000);
+});
+
+describe("« Réessayer » et « Régénérer » après une action du collègue IA (#599)", () => {
+  /** Un tour où le Bot a appelé un outil et en a eu le résultat, écrit en base. */
+  async function actedTurn(handler: Handler, runner: PostgresAgentRunner) {
+    const threadId = `t-${randomUUID()}`;
+    await say(handler, threadId, "Agis");
+    await runner.flush();
+    const before = await stored(threadId);
+    expect(
+      before.map((message) => (message as { role?: unknown }).role),
+    ).toEqual(["user", "assistant", "tool", "assistant"]);
+    return { threadId, before, shown: await screen(handler, threadId) };
+  }
+
+  test("une relance qui couperait l'action est refusée avec son code : rien n'est coupé, et le Bot ne refait rien", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const { threadId, before, shown } = await actedTurn(
+      runtime.handler,
+      runner,
+    );
+    const heardBefore = heard.length;
+
+    // « Réessayer » : l'écran renvoie la conversation jusqu'à la demande, sans rien après.
+    const again = await runWith(runtime.handler, threadId, shown.slice(0, 1));
+    expect(again.status).toBe(200);
+    expect(again.body).toContain('"type":"RUN_ERROR"');
+    expect(again.body).toContain('"code":"conversation.retry_would_redo"');
+    expect(again.body).not.toContain("RUN_STARTED");
+    expect(heard).toHaveLength(heardBefore);
+
+    await runner.flush();
+    expect(await stored(threadId)).toEqual(before);
+    expect(await screen(runtime.handler, threadId)).toEqual(shown);
+  }, 30_000);
+
+  test("« Régénérer » la phrase qui suit l'action garde l'action, et le Bot répond de nouveau", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const { threadId, before } = await actedTurn(runtime.handler, runner);
+    const heardBefore = heard.length;
+
+    // La demande, l'appel et son résultat, dans la forme AG-UI que l'app renvoie (la route des
+    // messages sert les appels dans la sienne, que `thread-messages.ts` convertit).
+    const again = await runWith(runtime.handler, threadId, before.slice(0, 3));
+    expect(again.body).toContain("Reçu : Noté.");
+    expect(heard).toHaveLength(heardBefore + 1);
+    await runner.flush();
+    const after = await stored(threadId);
+    expect(after).toHaveLength(4);
+    expect(after.slice(0, 3)).toEqual(before.slice(0, 3));
+    expect(after[3]?.id).not.toBe(before[3]?.id);
+    expect(after[3]?.content).toBe("Reçu : Noté.");
+  }, 30_000);
+
+  test("pendant un run, une relance reçoit le refus du runtime, pas celui-ci", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const runtime = mount(runner, { id: `u-${randomUUID()}` });
+    const { threadId, before, shown } = await actedTurn(
+      runtime.handler,
+      runner,
+    );
+    const store = ɵGLOBAL_STORE.peek(threadId);
+    if (!store) throw new Error("La conversation n'est pas en mémoire.");
+    const heardBefore = heard.length;
+
+    // Un run tourne encore : le runtime le dit lui-même (`onConcurrentRun` vaut `throw`).
+    store.isRunning = true;
+    try {
+      const again = await runWith(runtime.handler, threadId, shown.slice(0, 1));
+      expect(again.body).not.toContain("retry_would_redo");
+      expect(again.body.toLowerCase()).toContain("already running");
+    } finally {
+      store.isRunning = false;
+    }
+    expect(heard).toHaveLength(heardBefore);
+    await runner.flush();
+    expect(await stored(threadId)).toEqual(before);
+  }, 30_000);
+
+  test("une autre personne qui relance ce tour reçoit le refus du runtime, qui ne dit rien de la conversation", async () => {
+    const runner = new PostgresAgentRunner({ database, maxThreads: 2 });
+    runners.push(runner);
+    const owner = mount(runner, { id: `u-${randomUUID()}` });
+    const { threadId, before, shown } = await actedTurn(owner.handler, runner);
+    const stranger = mount(runner, { id: `u-${randomUUID()}` });
+    const heardBefore = heard.length;
+
+    const again = await runWith(stranger.handler, threadId, shown.slice(0, 1));
+    expect(again.status).not.toBe(200);
+    expect(again.body).not.toContain("retry_would_redo");
+
+    // Le runner seul, sans la route : son propre contrôle refuse aussi, avant la garde.
+    const refused = await runAsIs(
+      runner.run.bind(runner) as never,
+      threadId,
+      shown.slice(0, 1),
+      {},
+      `u-${randomUUID()}`,
+    ).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(ThreadAccessDeniedError);
+
+    expect(heard).toHaveLength(heardBefore);
+    await runner.flush();
+    expect(await stored(threadId)).toEqual(before);
   }, 30_000);
 });

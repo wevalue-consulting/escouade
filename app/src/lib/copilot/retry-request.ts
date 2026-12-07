@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
+import { RETRY_WOULD_REDO_CODE } from "@/lib/i18n/person-messages";
+
 /**
  * Escouade (#527) : ce que relance « Réessayer » dans une conversation.
  *
@@ -68,8 +70,8 @@ export function actedSinceLastRequest(
  * cours : le fil enregistré ne montre que les runs finis. La relance part alors, et c'est le runtime
  * qui la refuse (« Thread already running »), car `onConcurrentRun` n'est pas réglé dans
  * `server/src/index.ts` et vaut `throw`. Ce refus protège ce cas : passer à `"supersede"` le
- * retirerait. Le run peut aussi finir entre cette relecture et l'arrivée de la relance ; seule une
- * garde du serveur, à l'acceptation du run, fermerait cette fenêtre.
+ * retirerait. Le run peut aussi finir entre cette relecture et l'arrivée de la relance : le serveur
+ * refuse alors la relance à son arrivée (#599, `refusedAsRedo`).
  */
 export function actedAfterRequest(
   messages: readonly {
@@ -84,6 +86,20 @@ export function actedAfterRequest(
   );
   if (index === -1) return false;
   return messages.slice(index + 1).some(acts);
+}
+
+/**
+ * Escouade (#599) : le serveur a-t-il refusé cette relance, parce qu'elle effacerait des étapes déjà
+ * faites et que le collègue IA les referait ? Il le dit par un RUN_ERROR qui porte ce code, au lieu de
+ * lancer le run (`PostgresAgentRunner.run`). C'est la même vérification que `actedAfterRequest`,
+ * faite à l'arrivée du run : elle voit aussi un run qui a fini entre la relecture et la relance.
+ */
+export function refusedAsRedo(event: unknown): boolean {
+  return (
+    typeof event === "object" &&
+    event !== null &&
+    (event as { code?: unknown }).code === RETRY_WOULD_REDO_CODE
+  );
 }
 
 /** Un appel d'outil, ou son résultat. */

@@ -152,6 +152,18 @@ const CATALOGUE = {
     fr: () => "Impossible d'enregistrer le modèle. Réessayez.",
     en: () => "Couldn't save the model. Try again.",
   } satisfies Entry<Record<never, never>>,
+  /**
+   * Escouade (#599) : une relance refusée par le serveur, parce qu'elle effacerait des étapes déjà
+   * faites et que le collègue IA les referait (`PostgresAgentRunner.run`). Arrive dans un RUN_ERROR,
+   * pas dans une réponse de route.
+   */
+  "conversation.retry_would_redo": {
+    params: {},
+    fr: () =>
+      "Le collègue IA a déjà agi pendant ce tour, et le relancer referait ce qu'il a fait. Écrivez-lui pour continuer.",
+    en: () =>
+      "The Bot already acted during this turn, and running it again would repeat what it did. Write to it to carry on.",
+  } satisfies Entry<Record<never, never>>,
   "agent.not_found": {
     params: {},
     fr: () => "Ce collègue IA est introuvable.",

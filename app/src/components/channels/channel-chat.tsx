@@ -81,10 +81,15 @@ import {
   actedAfterRequest,
   actedSinceLastRequest,
   lastRequestIndex,
+  refusedAsRedo,
   untilLastRequest,
 } from "@/lib/copilot/retry-request";
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
-import { followLastRun, stoppedReason } from "@/lib/copilot/stopped-turn";
+import {
+  followLastRun,
+  runErrorReason,
+  stoppedReason,
+} from "@/lib/copilot/stopped-turn";
 import {
   readThreadMessages,
   withCurrentA2uiVersions,
@@ -1015,6 +1020,8 @@ export function ChannelChat({
   const turnFailure = useRef<string | null>(null);
   /** A run of the turn going here failed because its stream reached this browser out of shape. */
   const streamBroke = useRef(false);
+  /** Escouade (#599) : le serveur a refusé la relance de ce tour, le collègue IA ayant déjà agi. */
+  const redoRefused = useRef(false);
   const assistantMessagesBeforeRun = useRef<Set<string>>(new Set());
   /** The reply this turn last told the roster about, so a later run of the turn says only what's new. */
   const reportedReply = useRef<string | null>(null);
@@ -1376,6 +1383,7 @@ export function ChannelChat({
       },
     });
     streamBroke.current = false;
+    redoRefused.current = false;
     setRunsInFlight((count) => count + 1);
     try {
       /*
@@ -1410,6 +1418,26 @@ export function ChannelChat({
     } finally {
       watching.unsubscribe();
       setRunsInFlight((count) => count - 1);
+    }
+    /*
+     * Escouade (#599) : la relance refusée par le serveur. Le collègue IA a agi après la demande, dans
+     * un run qui a fini entre la relecture plus haut et l'arrivée de la relance. Le serveur n'a rien
+     * coupé : ce que montre le fil enregistré revient à l'écran, par la même fusion qu'à l'ouverture,
+     * et la raison le dit. Un fil illisible garde la phrase du serveur, qui ne parle pas de l'écran.
+     */
+    if (redoRefused.current) {
+      const stored = await readThreadMessages(
+        channel.threadId,
+        runtimeAgentId,
+      ).catch(() => null);
+      if (stored?.availability === "ready") {
+        const shown = mergeStoredMessages(
+          withCurrentA2uiVersions(target.messages),
+          stored.messages,
+        );
+        if (shown !== target.messages) target.setMessages(shown);
+        setRunError({ reason: RETRY_WOULD_REDO, retryable: false });
+      }
     }
     if (!started && turnFailure.current === null && awaitingReply.current) {
       awaitingReply.current = false;
@@ -1537,19 +1565,25 @@ export function ChannelChat({
      * nine steps into a form) ended the turn with its steps on screen and nothing said. Only a
      * RUN_ERROR counts there: the Bot said it failed, where a Stop ends a run as finished, cancelled.
      */
-    const fail = (message: string, laterRun = false) => {
+    const fail = (message: string, laterRun = false, retryable = true) => {
       if (!awaitingReply.current && !(laterRun && turnsRef.current > 0)) return;
       awaitingReply.current = false;
       // Both halves of one fact: the sentence the transcript shows, and the reason `deliver` throws
       // so the draft behind the turn is restored rather than counted as sent. See `turnFailure`.
       turnFailure.current = message;
       // The run started, so the request it carried is in the thread for « Réessayer » (#527).
-      setRunError({ reason: message, retryable: true });
+      setRunError({ reason: message, retryable });
     };
     const subscription = agent.subscribe?.({
       // Both surfaces fall back to the same sentence, from the same place, so a person who uses
       // both is not told two different things about the same silence.
-      onRunErrorEvent: ({ event }) => fail(stoppedReason(event?.message), true),
+      onRunErrorEvent: ({ event }) => {
+        // Escouade (#599) : une relance que le serveur refuse ne se propose pas de nouveau, elle
+        // referait ce que le collègue IA a fait. `deliver` remet ses étapes à l'écran.
+        const redo = refusedAsRedo(event);
+        if (redo) redoRefused.current = true;
+        fail(runErrorReason(event), true, !redo);
+      },
       onRunFailed: ({ error }) => {
         /*
          * Not the Bot failing: the run's stream reached this browser out of shape, in any run of a

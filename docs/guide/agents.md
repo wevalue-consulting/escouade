@@ -190,6 +190,11 @@ demande, rien ne part : ce que le collègue IA a fait s'affiche, et la phrase so
 dit. S'il ne peut pas la relire, rien ne part non plus. Dans les deux cas, écrivez-lui pour
 continuer.
 
+Le serveur refait cette vérification à l'arrivée de la relance (#599) : il voit aussi une action
+terminée juste après la relecture. Il refuse alors la relance. Rien n'est retiré de la
+conversation, et le collègue IA ne refait rien. Ce qu'il a fait s'affiche, avec la même phrase, sans
+bouton **Réessayer**.
+
 Réessayer ne sert à rien tant que la cause demeure : une clé refusée, un modèle indisponible, une
 conversation trop longue. La phrase dit alors quoi faire d'abord, par exemple choisir un autre
 modèle, puis réessayer. Si vous changez de modèle avant de réessayer, la nouvelle tentative part

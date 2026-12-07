@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { setLocale } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
-import { stoppedReason } from "../src/lib/copilot/stopped-turn";
+import { runErrorReason, stoppedReason } from "../src/lib/copilot/stopped-turn";
 
 /**
  * What a person is told when a turn ends and no answer came.
@@ -143,5 +143,35 @@ describe("le refus du fournisseur, dans la langue de l'interface (#322)", () => 
     setLocale("en");
     expect(stoppedReason(DOWN)).toBe(DOWN);
     expect(stoppedReason(BILLING)).toBe(BILLING);
+  });
+});
+
+describe("la raison d'un RUN_ERROR qui porte un code du catalogue (#599)", () => {
+  afterEach(() => setLocale("en"));
+  const REFUSED = {
+    type: "RUN_ERROR",
+    message:
+      "The Bot already acted during this turn, and running it again would repeat what it did. Write to it to carry on.",
+    code: "conversation.retry_would_redo",
+  };
+
+  test("se dit dans la langue de l'interface, au catalogue", () => {
+    setLocale("fr");
+    expect(runErrorReason(REFUSED)).toBe(
+      "Le collègue IA a déjà agi pendant ce tour, et le relancer referait ce qu'il a fait. Écrivez-lui pour continuer.",
+    );
+    setLocale("en");
+    expect(runErrorReason(REFUSED)).toBe(REFUSED.message);
+  });
+
+  test("un code hors du catalogue garde la phrase de l'évènement, comme avant", () => {
+    setLocale("fr");
+    const stalled = {
+      type: "RUN_ERROR",
+      message: "Risk Analyst stopped responding.",
+      code: "AGENT_STREAM_STALLED",
+    };
+    expect(runErrorReason(stalled)).toBe(stoppedReason(stalled.message));
+    expect(runErrorReason(undefined)).toBe(stoppedReason(undefined));
   });
 });
