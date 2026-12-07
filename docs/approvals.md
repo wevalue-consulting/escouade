@@ -38,13 +38,18 @@ peut faire (une version courte et sans secret, ou partager elle-même). Dans une
 groupe (#232), où chaque réponse passe par ce contrôle dès qu'une autre personne y est
 (`shareGate`, `channels/group.ts`), le refus d'une réponse trop longue invite plutôt à l'envoyer en
 plusieurs messages plus courts : chacun ouvre sa carte et s'y montre en entier. Un secret masqué y
-garde le conseil ordinaire. Le registre garde une ligne
-`approval.evaluated` (`behaviour: "deny"`, `source: "safety"`, `kind: "sharing"`) avec la raison, le
-collègue IA et le public, jamais le texte ; pour un envoi par application connectée, la ligne
-`mcp.call_rejected` porte `refusal: "private_share_not_shown_whole"`. Le refus vient après les deux
-voies qui ne montrent rien à la personne (un public qui a déjà tout lu, une règle « Agir sans
-demander »), avant la carte d'une tâche (`gatedNext`), qui montre le même aperçu coupé et masqué, et
-avant un « Autoriser une fois » déjà donné. Contrepartie assumée : certains partages longs, ou qui
+garde le conseil ordinaire. Le registre garde une ligne `approval.evaluated` (`behaviour: "deny"`,
+`source: "safety"`, `kind: "sharing"`) avec la raison, le collègue IA et le public, jamais le texte ; pour un envoi par application connectée, la ligne
+`mcp.call_rejected` porte `refusal: "private_share_not_shown_whole"`. Quand la porte des
+validations voit ensuite l'appel (`gatedNext`, envoi par application connectée), le contrôle reçoit
+aussi tous ses arguments (`shownArgs`, #232) : la carte de la porte, celle d'une tâche comprise,
+montre l'aperçu de chacun, pas seulement du texte que lit `shareTargetOf`. Un argument qu'elle
+couperait ou masquerait (un secret dans `page_id`, un long texte dans `description`, un champ nommé
+`token`) fait refuser l'appel de la même façon, raison « un argument de l'appel, hors du texte
+partagé », comme `notShownWholeRefusal` le fait pour les arguments d'un appel toujours soumis. Le
+refus vient après les deux voies qui ne montrent rien à la personne (un public qui a déjà tout lu,
+une règle « Agir sans demander »), avant la carte d'une tâche (`gatedNext`), qui montre l'aperçu
+coupé et masqué de tous les arguments, et avant un « Autoriser une fois » déjà donné. Contrepartie assumée : certains partages longs, ou qui
 contiennent un secret, ne passent plus par cette voie. Un envoi par application que la politique
 reconnaît, dont un texte avec `password=…` (catégorie des identifiants), ne passe pas par ce
 contrôle : sa carte d'envoi garde l'aperçu ordinaire. Une règle personnelle « Agir sans demander »

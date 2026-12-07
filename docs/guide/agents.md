@@ -319,8 +319,10 @@ vous est demandé.
 La carte du partage montre toujours le texte en entier, tel qu'il partirait. Un partage qu'elle ne
 pourrait pas montrer en entier est refusé d'avance, sans carte : un texte de plus de 2 000
 caractères, ou qui contient ce qui ressemble à un mot de passe, une clé ou un jeton (`password=…`,
-`Bearer …`), qu'elle masquerait. Il en va de même dans une tâche, dont la carte montrerait le même
-aperçu coupé ou masqué. Rien n'est partagé. Le collègue IA vous dit pourquoi : vous pouvez lui demander une
+`Bearer …`), qu'elle masquerait. Il en va de même pour un partage par une application connectée,
+dans une tâche ou non : sa carte montre chaque élément de l'envoi, pas seulement le texte partagé
+(la page visée, une description, un titre…), et si l'un d'eux y serait coupé ou masqué, le partage
+est refusé d'avance de la même façon. Rien n'est partagé. Le collègue IA vous dit pourquoi : vous pouvez lui demander une
 version plus courte et sans secret, ou partager le texte vous-même. Le refus reste inscrit au
 registre, avec sa raison, mais jamais le texte. Certains partages longs, ou qui contiennent un
 secret, ne sont donc plus possibles par cette voie ; une règle **Agir sans demander** (voir plus haut)

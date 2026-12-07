@@ -4,7 +4,10 @@ import { z } from "zod";
 import type { ApprovalRecord } from "../src/approvals/types";
 import { repeatOf } from "../src/proactive/engine";
 import { pingText } from "../src/proactive/ping";
-import { createPrivateShareCheck } from "../src/proactive/private-share";
+import {
+  createPrivateShareCheck,
+  PRIVATE_SHARE_NOT_SHOWN_REASONS,
+} from "../src/proactive/private-share";
 import {
   guardProactiveCallback,
   proactiveInitiator,
@@ -792,6 +795,88 @@ describe("private information sharing check", () => {
     const verdict = await createPrivateShareCheck({
       approvals: { ...store, asksEveryChange: async () => true },
     })({ ...input, gatedNext: true });
+    expect(verdict.status).toBe("allowed");
+    expect(opened).toHaveLength(0);
+    expect(decisions).toHaveLength(0);
+  });
+
+  /*
+   * Escouade (#232) : la carte de la porte des validations, celle d'une tâche comprise, montre
+   * l'aperçu de tous les arguments de l'appel (`shownArgs`), pas seulement le texte partagé. Un
+   * argument qu'elle couperait ou masquerait fait refuser l'appel avant elle, comme le texte.
+   */
+  const shownArgsCases = [
+    {
+      name: "un secret dans un champ hors du texte",
+      args: { text: "Notes courtes.", page_id: "r-1 Bearer zz232secret" },
+      hidden: "zz232secret",
+    },
+    {
+      name: "un long texte dans un champ hors du texte",
+      args: {
+        text: "Notes courtes.",
+        description: `${"c".repeat(2000)}queue232`,
+      },
+      hidden: "queue232",
+    },
+    {
+      name: "un champ dont le nom fait masquer la valeur",
+      args: { text: "Notes courtes.", access_token: "zz232jeton" },
+      hidden: "zz232jeton",
+    },
+  ];
+  for (const share of shownArgsCases)
+    test(`Escouade : dans une tâche, ${share.name} est refusé avant la carte de la tâche`, async () => {
+      const { store, opened, decisions } = recorded();
+      const verdict = await createPrivateShareCheck({
+        approvals: { ...store, asksEveryChange: async () => true },
+      })({
+        ...input,
+        content: share.args.text,
+        gatedNext: true,
+        shownArgs: share.args,
+      });
+      expect(verdict).toMatchObject({
+        status: "denied",
+        refusal: "not_shown_whole",
+      });
+      expect(opened).toHaveLength(0);
+      if (verdict.status !== "denied") return;
+      expect(verdict.message).toStartWith("Refused before asking the person");
+      expect(verdict.message).toContain("every argument of this call");
+      expect(verdict.message).toContain("call the tool again");
+      expect(verdict.message).not.toContain(share.hidden);
+      expect(decisions).toHaveLength(1);
+      expect(decisions[0]).toMatchObject({
+        outcome: {
+          behaviour: "deny",
+          source: "safety",
+          kind: "sharing",
+          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS.arguments,
+        },
+        call: { runId: "run", toolCallId: "call" },
+      });
+      expect(JSON.stringify(decisions)).not.toContain(share.hidden);
+    });
+  test("Escouade : hors d'une tâche, un argument que la carte de la porte masquerait est refusé aussi", async () => {
+    const { store, opened, decisions } = recorded();
+    const args = { text: "Notes courtes.", page_id: "r-1 Bearer zz232secret" };
+    const verdict = await createPrivateShareCheck({
+      approvals: { ...store, asksEveryChange: async () => false },
+    })({ ...input, content: args.text, gatedNext: true, shownArgs: args });
+    expect(verdict).toMatchObject({
+      status: "denied",
+      refusal: "not_shown_whole",
+    });
+    expect(opened).toHaveLength(0);
+    expect(decisions).toHaveLength(1);
+  });
+  test("Escouade : des arguments que la carte montre en entier laissent l'envoi à la carte de la tâche", async () => {
+    const { store, opened, decisions } = recorded();
+    const args = { text: "Notes courtes.", page_id: "r-1" };
+    const verdict = await createPrivateShareCheck({
+      approvals: { ...store, asksEveryChange: async () => true },
+    })({ ...input, content: args.text, gatedNext: true, shownArgs: args });
     expect(verdict.status).toBe("allowed");
     expect(opened).toHaveLength(0);
     expect(decisions).toHaveLength(0);

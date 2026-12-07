@@ -9,8 +9,9 @@
  * carte fermée d'un partage d'information privée (#174), refusé avant la carte quand elle ne le
  * montrerait pas en entier (#217). Enfin, les catégories d'actions sensibles fermées par défaut, et la
  * règle « Vous laisser la main » qui passe avant ce « Demander » (#177, mutants 57 et suivants), et
- * le refus d'une réponse longue dans une conversation de groupe, qui invite à la découper (#232,
- * mutants 65 et suivants).
+ * le refus d'une réponse longue dans une conversation de groupe, qui invite à la découper, et d'un
+ * envoi dont un argument hors du texte serait coupé ou masqué sur la carte (#232, mutants 65 et
+ * suivants).
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-vigilance.ts 1 4     # seulement ces numéros
@@ -505,8 +506,8 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le registre garde le texte d'un partage privé refusé avant la carte",
     group: "refus",
     file: SHARE,
-    from: "          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[notShown],\n",
-    to: "          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[notShown] + input.content,\n",
+    from: "          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[refusedFor],\n",
+    to: "          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[refusedFor] + input.content,\n",
     suites: [SHARE_UNIT_SUITE, SHARE_SUITE],
   },
   // Revue de la PR 227 : l'ordre du refus face à la carte d'une tâche et à une règle « Agir sans demander ».
@@ -624,6 +625,31 @@ const MUTANTS: MutantDeVigilance[] = [
     from: '    why === "cut" && audience.kind === "group"\n',
     to: '    why === "cut"\n',
     suites: [SHARE_UNIT_SUITE],
+  },
+  // Un secret hors des champs de contenu (#232) : la carte de la porte montre tous les arguments.
+  {
+    name: "un argument hors du texte que la carte de la tâche masquerait l'atteint quand même",
+    group: "refus",
+    file: SHARE,
+    from: "      (input.gatedNext && input.shownArgs && !shownWhole(input.shownArgs)\n",
+    to: "      (false\n",
+    suites: [SHARE_UNIT_SUITE, TASK_APPS_SUITE],
+  },
+  {
+    name: "un argument hors du texte, masqué sur la carte, est consigné comme un secret dans le texte",
+    group: "refus",
+    file: SHARE,
+    from: '        ? "arguments"\n',
+    to: '        ? "masked"\n',
+    suites: [SHARE_UNIT_SUITE, TASK_APPS_SUITE],
+  },
+  {
+    name: "une application connectée ne donne plus au contrôle les arguments que la carte montre",
+    group: "refus",
+    file: "server/src/plugins/plugin-store/calls.ts",
+    from: "            ? { gatedNext: true as const, shownArgs: vendorArgs }\n",
+    to: "            ? { gatedNext: true as const }\n",
+    suites: [TASK_APPS_SUITE],
   },
 ];
 
