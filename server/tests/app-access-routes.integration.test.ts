@@ -2091,7 +2091,7 @@ describe("Escouade (#561) : les demandes qu'un don au collègue IA satisfait", (
         held: { reads: [`${CALENDAR}/READ`], writes: [] },
       },
     });
-    expect(row?.actorUserId).toBeUndefined();
+    expect(row).not.toHaveProperty("actorUserId");
   });
 
   test("même chose avec un don fait depuis la page de l'application, action par action", async () => {
@@ -2271,7 +2271,7 @@ describe("Escouade (#561) : les demandes qu'un don au collègue IA satisfait", (
         initiator: { kind: "deployment" },
         payload: { bot, after: { by: admin, ...after }, error: "BaseTombee" },
       });
-      expect(row?.actorUserId).toBeUndefined();
+      expect(row).not.toHaveProperty("actorUserId");
       expect(JSON.stringify(row)).not.toContain("secret-de-la-base");
     }
 
@@ -2448,7 +2448,7 @@ describe("Escouade (#561) : les demandes qu'un don au collègue IA satisfait", (
         held: { reads: [`${CALENDAR}/READ`], writes: [] },
       },
     });
-    expect(rows[0]?.actorUserId).toBeUndefined();
+    expect(rows[0]).not.toHaveProperty("actorUserId");
   });
 
   test("Escouade (#597) : un accord partiel le dit, une écriture seule ne donne aucune lecture", async () => {
