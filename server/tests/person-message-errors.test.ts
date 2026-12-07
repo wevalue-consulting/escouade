@@ -80,6 +80,67 @@ describe("la phrase exacte de error", () => {
     });
   }
 
+  // Les codes sans valeur de #196 : la phrase d'avant, recopiée des littéraux qu'ils remplacent.
+  const fixed = [
+    ["request.failed", "That request failed. Try again in a moment."],
+    ["conversation.not_found", "Couldn't find that conversation."],
+    [
+      "conversation.rename_not_owner",
+      "Only the person who started this conversation can rename it.",
+    ],
+    [
+      "conversation.built_in",
+      "This conversation is built in and can't be deleted.",
+    ],
+    ["conversation.status_check_failed", "Could not check thread status."],
+    [
+      "conversation.model_choice_off",
+      "Choosing a model is turned off. Ask an admin to turn it on.",
+    ],
+    [
+      "conversation.model_unavailable",
+      "That model isn't available. Pick another one.",
+    ],
+    [
+      "conversation.effort_unavailable",
+      "That model can't think at that level. Pick another one.",
+    ],
+    ["conversation.model_save_failed", "Couldn't save the model. Try again."],
+    ["agent.not_found", "Couldn't find that Bot."],
+    ["group.not_found", "That group conversation was not found."],
+    [
+      "group.person_unknown",
+      "Nobody with that email has signed in to this deployment yet.",
+    ],
+    ["group.unavailable", "Groups cannot be created here."],
+    [
+      "group.remove_not_owner",
+      "Only the person who started this group can take others out of it.",
+    ],
+    [
+      "group.owner_cannot_leave",
+      "The person who started this group cannot leave while others are in it.",
+    ],
+    [
+      "group.no_agent_available",
+      "None of this conversation's Bots are available to you any more.",
+    ],
+    ["group.agent_not_member", "That Bot is not in this conversation."],
+    ["routing.agent_unavailable", "That Bot isn't one you can use."],
+    [
+      "routing.no_agent_for_skills",
+      "No Bot offers all the selected skills. Choose different skills or a Bot with @.",
+    ],
+    ["routing.no_agent", "No Bot is available."],
+    ["routing.bot_name_ambiguous", "More than one Bot has that name."],
+  ] as const;
+
+  for (const [code, sentence] of fixed) {
+    test(code, () => {
+      expect(personError(code).error).toBe(sentence);
+    });
+  }
+
   test("un refus de PDF : error en anglais, la phrase française au catalogue", () => {
     const body = pdfRefusalError("encrypted", "secret.pdf");
     expect(body.error).toBe(

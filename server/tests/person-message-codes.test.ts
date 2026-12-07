@@ -18,6 +18,10 @@ import ts from "typescript";
  *
  * La liste des fichiers couverts grandit, elle ne rétrécit pas : le reste du serveur suit (#196).
  * Un dossier couvre chacun de ses fichiers `.ts`, y compris ceux qu'on y ajoutera.
+ *
+ * Limite connue : seul un objet écrit sur place dans `.json(…)` est relevé. Un corps construit dans
+ * une variable, ou une réponse `new Response(JSON.stringify(…))`, échappe au test ; il n'y en a
+ * aucun aujourd'hui dans ces dossiers (#196, suite).
  */
 const COVERED_DIRECTORIES = [
   "src/dictation",
