@@ -29,6 +29,7 @@ import {
   isDeploymentFault,
   PluginRefusedError,
   type PluginStore,
+  PrivateShareSentError,
 } from "./store";
 
 /**
@@ -621,6 +622,13 @@ export async function grantedTools(options: {
  * What a Bot is told about a call that did not come back with an answer: a refusal, or a failure.
  */
 function failedCall(error: unknown, botId: string): string {
+  /*
+   * Escouade (#471) : un envoi déjà parti, ou peut-être parti, sur l'accord du propriétaire, que le
+   * partage privé ne refait pas. Ni un refus ni une panne : sa phrase seule, sans la marque de refus,
+   * que la conversation dessinerait comme une limite qui tient. Avant le refus, dont c'est une
+   * sous-classe.
+   */
+  if (error instanceof PrivateShareSentError) return error.message;
   if (
     error instanceof PluginRefusedError ||
     error instanceof ApprovalRefusedError

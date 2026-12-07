@@ -41,6 +41,7 @@ export {
   OAuthClientReadError,
   PluginInvariantError,
   PluginRefusedError,
+  PrivateShareSentError,
   refFromToolName,
   SkillNotEditableError,
   TokenRefusedError,

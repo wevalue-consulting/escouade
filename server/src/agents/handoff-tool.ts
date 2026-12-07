@@ -417,6 +417,13 @@ async function sharePermission(
   }
   const initiator = continuation?.initiator;
   if (initiator && initiator.kind !== "person") throw verdict.suspension;
+  /*
+   * Escouade (#471) : la personne a déjà autorisé ce partage, rejoué avant la reprise de son accord.
+   * Le collègue IA ne lui dit pas qu'il attend sa permission, ne la lui redemande pas, et ne renvoie
+   * pas avant que la reprise le lui demande.
+   */
+  if (verdict.alreadyAllowed)
+    return `${input.refused} yet: ${verdict.message} The person has already allowed it: do not ask for their permission again, and do not send it again before you are told to.`;
   return `${input.refused} yet: ${verdict.message} Tell the person you are waiting for their permission on your page in ${productName()}.`;
 }
 

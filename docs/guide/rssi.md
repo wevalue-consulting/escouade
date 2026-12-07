@@ -1499,15 +1499,27 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   accord (retirée) ; à la même heure, le refus l'emporte. Un appel identique dont la carte attend
   encore sa réponse ne part pas sur l'accord d'un autre : c'est sa carte qui décide. Une reprise
   qui échoue ne laisse aucun accord utilisable. Rejoué après son départ, un envoi ne repart pas :
-  le collègue IA lit qu'il est déjà parti, dans un groupe la réponse n'est pas montrée une seconde
-  fois, et le registre n'écrit aucune ligne de refus, ni `private_share_denied` ni
-  `mcp.call_rejected`, pour un contenu parti. « Pour cette conversation » et « Toujours ici »,
-  réponses de cartes plus anciennes, valent toujours pour plusieurs envois.
+  dans un groupe la réponse n'est pas montrée une seconde fois, et le registre n'écrit aucune ligne
+  de refus, ni `private_share_denied` ni `mcp.call_rejected`, pour un contenu parti. « Pour cette
+  conversation » et « Toujours ici », réponses de cartes plus anciennes, valent toujours pour
+  plusieurs envois.
+  Ce que lit le collègue IA d'un envoi rejoué dont l'accord a servi (#471) : « peut-être parti ».
+  L'accord est inscrit au nom d'un appel avant que cet appel envoie, pour qu'aucun autre ne parte
+  dessus ; si le bureau des relais, la route d'une question ou l'application tombe ensuite, rien
+  n'est parti, et le contrôle ne peut pas le savoir. Le collègue IA ne lit donc ni « déjà parti »
+  ni « non envoyé », et rien ne repart sur cet accord : c'est à la personne de vérifier. Il ne lit
+  « déjà parti » que lorsque la reprise de l'accord a fait partir le relais elle-même et l'a rendu
+  dans sa réponse (validations activées). Par une application connectée, cette réponse n'est pas
+  marquée comme un refus dans la conversation. Dans le tour d'une personne, un envoi qu'elle a déjà
+  autorisé, rejoué avant la reprise, ne lui fait plus dire qu'il attend sa permission.
   Ce que la personne voit de plus : une carte pour un second envoi identique dans les 30 minutes,
   qui partait avant sur le même accord ; validations activées, une carte du partage pour un relais
   identique répété, qui partait avant sur l'accord du premier ; dans une conversation de groupe,
   une carte pour chaque réponse identique ; et un envoi autorisé, rejoué avant sa reprise, qui
-  attend sa reprise au lieu de partir.
+  attend sa reprise au lieu de partir. Quand l'accord de la fenêtre a déjà servi à un autre appel
+  du même contenu (par exemple l'appel d'origine, rejoué, l'a pris avant le renvoi que demandait la
+  reprise), la carte du second envoi le dit sous sa raison : ce contenu a peut-être déjà été
+  envoyé aux mêmes destinataires, et l'autoriser le fera partir, peut-être une seconde fois (#471).
 - **Le motif d'un refus de relais (#399).** La colonne « Décision » le dit en phrase sous
   « Refusé », dans la langue de l'interface. La ligne `agent.handoff_refused` le garde en code dans
   `reason`, que l'export et l'API rendent tel quel. Les motifs :

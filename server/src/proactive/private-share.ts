@@ -88,9 +88,31 @@ const ONCE_WINDOW_MS = 30 * 60_000;
  */
 export const PRIVATE_SHARE_SEND_AGAIN =
   "The person allowed this share. Send it again now, unchanged.";
-/** Escouade (#458) : un partage déjà parti sur son accord, que le rejeu ne refait pas. */
+/**
+ * Escouade (#458) : un partage déjà parti sur son accord, que le rejeu ne refait pas. Escouade (#471) :
+ * dit seulement quand le départ est sûr, c'est-à-dire quand la reprise de l'accord a fait partir le
+ * relais elle-même (#409) et l'a rendu dans sa réponse.
+ */
 const ALREADY_SENT =
   "This was already shared once, with the owner's permission. It was not sent again, and is not to be sent again.";
+/**
+ * Escouade (#471) : PEUT-ÊTRE PARTI. L'accord à usage unique est inscrit au nom d'un appel avant que
+ * cet appel envoie (`useOnce`), pour qu'aucun autre ne parte dessus ; ce qu'il est advenu de l'envoi
+ * ensuite, le contrôle ne le sait pas : le bureau des relais, la route d'une question ou
+ * l'application ont pu tomber avant, pendant ou après. Le collègue IA lit donc « peut-être », jamais
+ * « déjà parti » ni « non envoyé », et rien ne repart sur cet accord.
+ */
+const MAYBE_SENT =
+  "This may already have been shared: the owner's permission for it was already used once, and whether that send went out is not known here (it may have gone out, or failed on the way). It was not sent again, and is not to be sent again. Tell the person it may or may not have reached them, so they can check.";
+/**
+ * Escouade (#471) : ce que la carte d'un envoi identique dit en plus à la personne, quand l'« Autoriser
+ * une fois » d'un même contenu, aux mêmes destinataires, dans la même conversation, a déjà servi à un
+ * autre appel. Par exemple le renvoi que demande la reprise, quand l'appel d'origine, rejoué, a pris
+ * l'accord avant lui. Cet envoi est parti, ou peut-être parti : la carte le dit, pour que la personne ne
+ * l'autorise pas une seconde fois sans le savoir.
+ */
+export const PRIVATE_SHARE_USED_BEFORE =
+  "Ce même contenu a peut-être déjà été envoyé aux mêmes destinataires, dans cette conversation, sur un accord que vous avez donné. L'autoriser ici le fera partir, peut-être une seconde fois.";
 
 /**
  * Escouade (#174) : pourquoi la carte d'un partage privé demande, et qu'elle est fermée. Une
@@ -264,12 +286,18 @@ export type PrivateShareVerdict =
       approvalId: string;
       message: string;
       suspension: HeadlessToolSuspension;
+      /**
+       * Escouade (#471) : la personne a déjà autorisé ce partage, et il attend la reprise de son
+       * accord pour partir. Le collègue IA ne lui dit pas qu'il attend sa permission.
+       */
+      alreadyAllowed?: true;
     }
   | {
       /**
        * Escouade (#458) : déjà parti, une fois, sur l'accord du propriétaire, par cet appel ou par
        * un appel identique : rien ne repart. Ni un refus (le registre n'écrit jamais « refusé » pour
-       * un contenu parti), ni une attente.
+       * un contenu parti), ni une attente. Escouade (#471) : ou peut-être parti, quand l'accord a servi
+       * à un appel dont on ne sait pas si l'envoi a abouti ; le message le dit.
        */
       status: "sent";
       message: string;
@@ -582,6 +610,12 @@ export function createPrivateShareCheck(deps: {
       reason: "You allowed this share.",
     };
     const sent: PrivateShareVerdict = { status: "sent", message: ALREADY_SENT };
+    // Escouade (#471) : l'accord a servi à un appel, celui-ci ou un autre, sans que l'on sache si
+    // l'envoi a abouti.
+    const maybeSent: PrivateShareVerdict = {
+      status: "sent",
+      message: MAYBE_SENT,
+    };
     // Escouade (#458) : utilise, sous verrou, l'accord à usage unique de cette demande pour cet appel.
     // Sans la méthode du magasin, aucun accord à usage unique ne sert.
     const useOnce = async (record: ApprovalRecord) =>
@@ -614,6 +648,7 @@ export function createPrivateShareCheck(deps: {
             requestId: record.id,
             continuation: action.continuation,
           }),
+          alreadyAllowed: true,
         };
       }
       if (record.result.error !== undefined)
@@ -634,7 +669,8 @@ export function createPrivateShareCheck(deps: {
             "The permission for this share could not be used. Nothing was sent.",
           refusal: "not_carried_out",
         };
-      return sent;
+      // Escouade (#471) : utilisé par cet appel ou par un autre, et l'envoi a pu ne pas aboutir.
+      return maybeSent;
     };
 
     const own = records.find(
@@ -644,8 +680,8 @@ export function createPrivateShareCheck(deps: {
         record.action.actionDigest === action.actionDigest,
     );
     if (own && own.status !== "pending") return answered(own);
-    // Escouade (#458) : cet appel a déjà fait partir l'envoi qu'un accord permettait (le renvoi
-    // demandé, passé par la fenêtre) : rejoué, il ne repart pas.
+    // Escouade (#458) : cet appel a déjà utilisé l'accord qui permettait cet envoi (le renvoi
+    // demandé, passé par la fenêtre) : rejoué, il ne repart pas. Escouade (#471) : peut-être parti.
     if (
       records.some(
         (record) =>
@@ -653,7 +689,7 @@ export function createPrivateShareCheck(deps: {
           sameCall(record.action.accordUtilisePar, call),
       )
     )
-      return sent;
+      return maybeSent;
 
     /*
      * The retry after an "allow once": same content, same audience, same conversation, recently.
@@ -661,6 +697,8 @@ export function createPrivateShareCheck(deps: {
      * sur un accord qu'un refus, ou une demande close sans accord, plus récent a suivi ; et une fois
      * seulement par « Autoriser une fois ».
      */
+    /** Escouade (#471) : un accord de la fenêtre a déjà servi à un autre appel du même contenu. */
+    let usedBefore = false;
     if (!own) {
       const memes = records.filter(
         (record) =>
@@ -694,13 +732,30 @@ export function createPrivateShareCheck(deps: {
         if (!usableOnce(accord)) continue;
         const use = await useOnce(accord);
         if (use === "claimed") return allowed;
-        if (use === "same") return sent;
+        if (use === "same") return maybeSent;
+        if (use === "other") usedBefore = true;
       }
     }
 
-    const request = await deps.approvals.open(action);
+    /*
+     * Escouade (#471) : un même contenu déjà parti, ou peut-être parti, sur un accord de la fenêtre
+     * qui a servi à un autre appel : la carte de cet envoi le dit à la personne, dans sa raison, que
+     * la carte montre telle quelle. La raison n'entre pas dans l'empreinte, et la demande garde celle
+     * de son ouverture.
+     */
+    const request = await deps.approvals.open(
+      usedBefore
+        ? {
+            ...action,
+            policy: {
+              ...PRIVATE_SHARE_POLICY,
+              reason: `${PRIVATE_SHARE_POLICY.reason} ${PRIVATE_SHARE_USED_BEFORE}`,
+            },
+          }
+        : action,
+    );
     if (request.status !== "pending") return answered(request);
-    const message = `Waiting for permission to share private information with ${input.audience.label ?? scope}. Nothing was sent.`;
+    const message = `Waiting for permission to share private information with ${input.audience.label ?? scope}. Nothing was sent.${usedBefore ? " The same content may already have been shared with them once in this conversation, on an earlier permission, and the card tells the person so." : ""}`;
     return {
       status: "pending",
       approvalId: request.id,

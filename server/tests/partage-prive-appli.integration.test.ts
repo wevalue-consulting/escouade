@@ -13,8 +13,13 @@
  * sert plus qu'au refus du propriétaire. Aucun tour où lui demander, une demande retirée avant sa
  * réponse, un accord qui n'a pas pu servir : chacun a son motif, et personne n'y a refusé.
  *
- * Réels : le magasin des applications (`callTool`), le registre, et pour #441 le contrôle du partage
- * privé sur le vrai magasin des validations. Simulés : pour #458, le verdict du contrôle ; le
+ * Escouade (#471) : l'accord est pris au nom de l'appel avant l'envoi. Si l'application tombe ensuite,
+ * rien n'est parti, et le contrôle ne peut pas le savoir : rejoué, l'appel lit « peut-être parti »,
+ * sans repartir, et sans la marque de refus que la conversation dessinerait. La simulation des règles
+ * lit chaque motif sous le sien, et l'accord inutilisable est aussi essayé avec le vrai `useOnce`.
+ *
+ * Réels : le magasin des applications (`callTool`), le registre, et pour #441 et #471 le contrôle du
+ * partage privé sur le vrai magasin des validations. Simulés : pour #458, le verdict du contrôle ; le
  * transport vers l'application, qui compte ce qu'on lui confie.
  */
 import {
@@ -31,15 +36,27 @@ import { and, eq } from "drizzle-orm";
 import { createApprovalStore } from "../src/approvals/store";
 import {
   type ApprovalContinuation,
+  type ApprovalStore,
   withApprovalContext,
 } from "../src/approvals/types";
 import { createAuditStore } from "../src/audit";
 import { createDatabase } from "../src/db/client";
-import { agents, auditEvents, mcpServers, mcpTools } from "../src/db/schema";
+import {
+  agents,
+  approvalRequests,
+  auditEvents,
+  mcpServers,
+  mcpTools,
+} from "../src/db/schema";
 import { users } from "../src/db/schema/core";
 import type { ConnectedAppBroker } from "../src/plugins/broker";
 import { useComposioClient } from "../src/plugins/composio";
-import { createPluginStore, PluginRefusedError } from "../src/plugins/store";
+import {
+  createPluginStore,
+  PluginRefusedError,
+  PrivateShareSentError,
+} from "../src/plugins/store";
+import { grantedTools, REFUSAL_MARKER } from "../src/plugins/tools";
 import {
   type CheckPrivateShare,
   createPrivateShareCheck,
@@ -120,10 +137,8 @@ afterAll(async () => {
   await database.delete(users).where(eq(users.id, owner));
   await database.$client.close();
 });
-beforeEach(async () => {
-  await clean();
-  envoyes.length = 0;
-  verdicts.length = 0;
+/** Le transport vers l'application : il compte ce qu'on lui confie. */
+function applicationQuiRepond() {
   useComposioClient({
     listActions: async () => [],
     execute: async (input) => {
@@ -131,6 +146,12 @@ beforeEach(async () => {
       return { successful: true, data: {}, error: null } as never;
     },
   });
+}
+beforeEach(async () => {
+  await clean();
+  envoyes.length = 0;
+  verdicts.length = 0;
+  applicationQuiRepond();
   await database
     .insert(agents)
     .values({ id: bot, name: "Helper", type: "built_in", configuration: {} });
@@ -190,7 +211,10 @@ test("#458 : un envoi déjà parti sur l'accord du propriétaire ne repart pas, 
   const deja = "This was already shared once, with the owner's permission.";
   const avant = (await refusInscrits()).length;
   verdicts.push({ status: "sent", message: deja });
-  await expect(envoi(simule)).rejects.toThrow(deja);
+  // Escouade (#471) : ni un refus ni une panne, et dit comme tel aux deux portes des outils.
+  const leve = await envoi(simule).catch((error: unknown) => error);
+  expect(leve).toBeInstanceOf(PrivateShareSentError);
+  expect((leve as Error).message).toBe(deja);
   expect(envoyes).toHaveLength(1);
   expect((await refusInscrits()).length).toBe(avant);
 
@@ -212,6 +236,28 @@ test("#458 : un envoi déjà parti sur l'accord du propriétaire ne repart pas, 
 /** Ce que la simulation (`what-if.ts`) lit d'un refus du propriétaire. */
 const REFUS_DU_PROPRIETAIRE =
   "The owner didn't let it share private information.";
+/**
+ * Escouade (#471, point 5) : ce que la simulation lit de chaque motif, mot pour mot. Sans son entrée
+ * dans `what-if.ts`, une ligne se lisait « Every control let it through. » (`allowed`) pour un envoi
+ * qui n'était pas parti, et aucun test n'échouait.
+ */
+const LU_PAR_LA_SIMULATION: Record<string, string> = {
+  private_share_denied: REFUS_DU_PROPRIETAIRE,
+  private_share_no_run:
+    "It would have shared private information, and nothing in that send could ask the owner.",
+  private_share_withdrawn:
+    "It would have shared private information, and its request was withdrawn before the owner answered.",
+  private_share_not_carried_out:
+    "It would have shared private information that the owner allowed, and the permission could not be used.",
+};
+/** La simulation lit cette ligne comme un refus, sous le motif attendu, et rien d'autre. */
+function simulationLit(row: unknown, attendu: string) {
+  expect(recordedOf(row as never)).toEqual({
+    outcome: "refused",
+    layer: null,
+    summary: LU_PAR_LA_SIMULATION[attendu] as string,
+  });
+}
 
 /** Les lignes ajoutées depuis `avant`. */
 async function nouvellesDepuis(avant: { id: string }[]) {
@@ -245,6 +291,7 @@ test("#441 : hors de tout run où demander, le motif ne prête aucun refus au pr
   expect(recordedOf(nouvelles[0] as never).summary).not.toBe(
     REFUS_DU_PROPRIETAIRE,
   );
+  simulationLit(nouvelles[0], "private_share_no_run");
   expect(envoyes).toEqual([]);
 });
 
@@ -254,6 +301,36 @@ const sansUsageUnique = magasin(
     approvals: { ...validations, useOnce: undefined },
   }),
 );
+
+/**
+ * Escouade (#471, point 6) : le contrôle sur le vrai magasin des validations, son vrai `useOnce`
+ * compris, quand la demande, lue utilisable, cesse de servir avant le verrou (`avantLeVerrou`). En
+ * production, le vrai `useOnce` ne rend `unusable` que là : la demande a disparu, ou ne sert plus,
+ * sur la ligne qu'il verrouille.
+ */
+let avantLeVerrou: ((id: string) => Promise<unknown>) | null = null;
+const useOnceReel = validations.useOnce;
+if (!useOnceReel) throw new Error("le magasin des validations n'a pas useOnce");
+const verrouApresUnChangement = magasin(
+  createPrivateShareCheck({
+    approvals: {
+      ...validations,
+      useOnce: async (
+        ...args: Parameters<NonNullable<ApprovalStore["useOnce"]>>
+      ) => {
+        await avantLeVerrou?.(args[1]);
+        return useOnceReel(...args);
+      },
+    },
+  }),
+);
+/** L'accord donné, et sa reprise passée : la demande est utilisable une fois. */
+async function autoriseeEtReprise(id: string) {
+  await validations.decide(owner, id, "allow_once");
+  await validations.saveResult(owner, id, {
+    content: PRIVATE_SHARE_SEND_AGAIN,
+  });
+}
 
 /** Chaque fin de la carte du partage, et le motif que le même appel rejoué inscrit. */
 const FINS: {
@@ -297,11 +374,31 @@ const FINS: {
   {
     nom: "autorisée une fois, dont l'accord ne peut pas servir",
     store: sansUsageUnique,
+    fin: (_appel, id) => autoriseeEtReprise(id),
+    attendu: "private_share_not_carried_out",
+  },
+  {
+    nom: "autorisée une fois, dont l'accord cesse de servir avant le verrou (vrai magasin)",
+    store: verrouApresUnChangement,
     fin: async (_appel, id) => {
-      await validations.decide(owner, id, "allow_once");
-      await validations.saveResult(owner, id, {
-        content: PRIVATE_SHARE_SEND_AGAIN,
-      });
+      await autoriseeEtReprise(id);
+      avantLeVerrou = (demande) =>
+        database
+          .update(approvalRequests)
+          .set({ result: { content: "Une autre réponse." } })
+          .where(eq(approvalRequests.id, demande));
+    },
+    attendu: "private_share_not_carried_out",
+  },
+  {
+    nom: "autorisée une fois, dont la demande disparaît avant le verrou (vrai magasin)",
+    store: verrouApresUnChangement,
+    fin: async (_appel, id) => {
+      await autoriseeEtReprise(id);
+      avantLeVerrou = (demande) =>
+        database
+          .delete(approvalRequests)
+          .where(eq(approvalRequests.id, demande));
     },
     attendu: "private_share_not_carried_out",
   },
@@ -309,6 +406,7 @@ const FINS: {
 
 for (const { nom, store, fin, attendu } of FINS)
   test(`#441 : la carte du partage ${nom} : le même appel rejoué inscrit « ${attendu} »`, async () => {
+    avantLeVerrou = null;
     const appel = appelDansUnRun();
     // Le premier envoi ouvre la carte, et le run attend.
     await expect(
@@ -332,5 +430,66 @@ for (const { nom, store, fin, attendu } of FINS)
     if (attendu === "private_share_denied")
       expect(lu).toBe(REFUS_DU_PROPRIETAIRE);
     else expect(lu).not.toBe(REFUS_DU_PROPRIETAIRE);
+    // Escouade (#471, point 5) : un refus, sous son motif.
+    simulationLit(nouvelles[0], attendu);
     expect(envoyes).toEqual([]);
   });
+
+/*
+ * Escouade (#471, points 1 et 3). L'appel prend l'« Autoriser une fois » (`useOnce`), puis
+ * l'application tombe avant d'avoir rien envoyé. Sur `main`, l'appel rejoué lisait « already shared
+ * once », derrière la marque de refus (« Refused. ») que la conversation dessine comme une limite qui
+ * tient. Il lit « peut-être parti », sans la marque, ne repart pas, et le registre n'y lit aucun refus.
+ * Par la porte des outils d'un collègue IA qui tourne ici (`grantedTools`).
+ */
+test("#471 : l'accord pris, puis l'application en panne avant l'envoi : rejoué, l'envoi lit « peut-être parti » sans marque de refus, et ne repart pas", async () => {
+  const appel = appelDansUnRun();
+  const [outil, ...deTrop] = await grantedTools({
+    store: reel,
+    botId: bot,
+    actorId: owner,
+  });
+  expect(deTrop).toEqual([]);
+  if (!outil) throw new Error("l'outil n'est pas offert");
+  const jouer = () =>
+    withApprovalContext(appel, () =>
+      outil.execute({ channel: "C458", text: "Les notes privées." }),
+    );
+
+  // La carte s'ouvre ; la personne autorise une fois ; la reprise demande de renvoyer.
+  await expect(jouer()).rejects.toBeInstanceOf(HeadlessToolSuspension);
+  const [demande] = (await validations.list(owner)).filter(
+    (row) => row.action.runId === appel.runId,
+  );
+  if (!demande) throw new Error("la carte du partage ne s'est pas ouverte");
+  await autoriseeEtReprise(demande.id);
+
+  // L'appel prend l'accord, puis l'application tombe : rien ne part.
+  useComposioClient({
+    listActions: async () => [],
+    execute: async () => {
+      throw new Error("application en panne");
+    },
+  });
+  try {
+    const tombe = await jouer();
+    expect(String(tombe)).not.toContain("This may already have been shared");
+  } finally {
+    applicationQuiRepond();
+  }
+  expect(envoyes).toEqual([]);
+  expect(
+    (await validations.get(owner, demande.id)).action.accordUtilisePar,
+  ).toEqual({ runId: appel.runId, toolCallId: appel.toolCallId });
+
+  // Rejoué, l'application répondant de nouveau : « peut-être parti », sans la marque, et rien ne repart.
+  const avant = await refusInscrits();
+  for (const _ of [1, 2]) {
+    const texte = String(await jouer());
+    expect(texte).toStartWith("This may already have been shared");
+    expect(texte).not.toStartWith(REFUSAL_MARKER);
+    expect(texte).not.toContain("already shared once");
+  }
+  expect(envoyes).toEqual([]);
+  expect(await nouvellesDepuis(avant)).toEqual([]);
+});

@@ -31,6 +31,13 @@
  * rejoué, partait sur l'accord d'un autre ; et un refus plus récent ne fermait pas la fenêtre. Les
  * trois cas sont rejoués plus bas, validations coupées, avec ce que le registre en garde.
  *
+ * Escouade (#471) : ce que disent un accord déjà pris et un envoi déjà parti. L'accord est inscrit au
+ * nom de l'appel avant l'envoi : si le bureau ou la route tombe ensuite, rien ne part, et le contrôle
+ * ne peut pas le savoir. Rejoués, l'appel et le renvoi lisent donc « peut-être parti », jamais « déjà
+ * parti » ni « non envoyé », et rien ne repart. Dans le tour d'une personne, un appel déjà autorisé,
+ * rejoué avant la reprise, ne lui dit plus qu'il attend sa permission. Et la carte d'un envoi
+ * identique dont l'accord a servi à un autre appel le dit à la personne.
+ *
  * Réels : le magasin des validations, sa porte et sa reprise (`service.resume`, avec le re-contrôle
  * `validateReentry`), l'exécuteur des actions validées, le contrôle du partage privé, le registre,
  * et les outils de `createCoordinationTools`. Simulés : le bureau des relais et la route de la
@@ -66,8 +73,10 @@ import { workItems } from "../src/db/schema/work";
 import { REFUSAL_MARKER } from "../src/plugins/tools";
 import {
   createPrivateShareCheck,
+  PRIVATE_SHARE_POLICY,
   PRIVATE_SHARE_SEND_AGAIN,
   PRIVATE_SHARE_TOOL_REF,
+  PRIVATE_SHARE_USED_BEFORE,
   type PrivateShareInput,
   type PrivateShareVerdict,
 } from "../src/proactive/private-share";
@@ -94,8 +103,11 @@ const horsDeLaListe = createPrivateShareCheck({
 /** Ce que le bureau a reçu, et ce que la route a posé, par collègue IA. */
 const envoyes: { from: string; task: string }[] = [];
 const posees: string[] = [];
+/** Escouade (#471) : le bureau et la route tombent, sans rien envoyer ni poser, tant que c'est vrai. */
+const panne = { active: false };
 const desk: HandoffDesk = {
   send: async (input) => {
+    if (panne.active) throw new Error("bureau des relais en panne");
     envoyes.push({ from: input.from.botId, task: input.envelope.task });
     return { ok: true, to: "research", toName: "Research" };
   },
@@ -105,6 +117,7 @@ const coordination = createCoordinationTools({
   caps: { maxDepth: 2, maxPerRun: 3 },
   botsReachableFrom: async () => ["research"],
   route: async (input) => {
+    if (panne.active) throw new Error("route des questions en panne");
     posees.push(input.botId);
     return { reached: "the group" };
   },
@@ -386,7 +399,16 @@ for (const mode of ["coupees", "activees"] as const)
       });
   });
 
-type Attendu = "refus" | "close" | "accord" | "attente" | "deja" | "echec";
+type Attendu =
+  | "refus"
+  | "close"
+  | "accord"
+  | "attente"
+  | "deja"
+  | "peut-etre"
+  | "echec";
+/** Escouade (#471) : ce que lit le collègue IA quand on ne sait pas si l'envoi a abouti. */
+const PEUT_ETRE_PARTI = "This may already have been shared";
 /** Le verdict attendu du contrôle, pour une demande de cet appel. */
 function verdictAttendu(attendu: Attendu, approvalId: string) {
   switch (attendu) {
@@ -406,7 +428,16 @@ function verdictAttendu(attendu: Attendu, approvalId: string) {
     case "attente":
       return { status: "pending", approvalId };
     case "deja":
-      return { status: "sent" };
+      return {
+        status: "sent",
+        message:
+          "This was already shared once, with the owner's permission. It was not sent again, and is not to be sent again.",
+      };
+    case "peut-etre":
+      return {
+        status: "sent",
+        message: expect.stringMatching(new RegExp(`^${PEUT_ETRE_PARTI}`)),
+      };
     case "echec":
       return {
         status: "denied",
@@ -484,8 +515,9 @@ describe("#432 : seule une demande accordée vaut accord", () => {
       status: "completed",
       decision: "allow_once",
       result: { content: PRIVATE_SHARE_SEND_AGAIN },
-      // Escouade (#458) : le premier rejeu part, le suivant non.
-      attendu: ["accord", "deja"],
+      // Escouade (#458) : le premier rejeu part, le suivant non. Escouade (#471) : le suivant ne
+      // sait pas si le premier a abouti.
+      attendu: ["accord", "peut-etre"],
     },
     {
       nom: "autorisée une fois, envoyée par sa reprise même (#409)",
@@ -725,9 +757,13 @@ function memeFil(run: RunAssertion): RunAssertion {
   return { ...run, runId: randomUUID() };
 }
 
-/** Ce que le collègue IA lit d'un envoi déjà parti : ni un refus, ni une attente. */
-function litDejaParti(texte: string) {
-  expect(texte).toStartWith("This was already shared once");
+/**
+ * Ce que le collègue IA lit d'un envoi dont l'accord a déjà servi : ni un refus, ni une attente.
+ * Escouade (#471) : « peut-être parti », car l'accord est pris avant l'envoi, qui a pu ne pas aboutir.
+ */
+function litPeutEtreParti(texte: string) {
+  expect(texte).toStartWith(PEUT_ETRE_PARTI);
+  expect(texte).not.toContain("already shared once");
   expect(texte).not.toContain("declined");
   expect(texte).not.toContain("Waiting for permission");
 }
@@ -756,13 +792,14 @@ describe("#458 : validations coupées, un « Autoriser une fois » fait partir u
       expect(await jouer(repris, renvoi)).not.toStartWith("[suspendu] ");
       expect(partis(envoi, bot)).toHaveLength(1);
 
-      // Rejoués, l'appel d'origine comme le renvoi lisent qu'il est déjà parti, et rien ne repart.
+      // Rejoués, l'appel d'origine comme le renvoi lisent qu'il est peut-être parti (#471), et rien
+      // ne repart.
       for (const [tour, rejoue] of [
         [run, continuation],
         [repris, renvoi],
         [run, continuation],
       ] as const)
-        litDejaParti(await jouer(tour, rejoue));
+        litPeutEtreParti(await jouer(tour, rejoue));
       expect(partis(envoi, bot)).toHaveLength(1);
 
       // Un autre appel identique, l'accord utilisé : une carte, et rien ne part.
@@ -773,11 +810,11 @@ describe("#458 : validations coupées, un « Autoriser une fois » fait partir u
       // Rien n'a été refusé : aucune ligne de refus pour un contenu parti.
       expect(await lignesDeRefus(envoi, bot)).toEqual([]);
 
-      // Cet autre appel refusé ferme la fenêtre. Rejoué ensuite, le renvoi rend encore son départ,
-      // sans nouvelle carte : ce qu'il a envoyé est parti.
+      // Cet autre appel refusé ferme la fenêtre. Rejoué ensuite, le renvoi lit encore qu'il est
+      // peut-être parti, sans nouvelle carte : il a utilisé l'accord.
       const carte = await seule(owner, autre, PRIVATE_SHARE_TOOL_REF);
       await service.decide(owner, carte.id, "deny");
-      litDejaParti(await jouer(repris, renvoi));
+      litPeutEtreParti(await jouer(repris, renvoi));
       expect(partis(envoi, bot)).toHaveLength(1);
       expect(await demandesDe(owner, renvoi, PRIVATE_SHARE_TOOL_REF)).toEqual(
         [],
@@ -814,7 +851,7 @@ describe("#458 : validations coupées, un « Autoriser une fois » fait partir u
 
     // L'appel autorisé part, une fois.
     expect(await jouer(run, autorise)).toStartWith(HANDED_OVER);
-    litDejaParti(await jouer(run, autorise));
+    litPeutEtreParti(await jouer(run, autorise));
     expect(partis("relais", bot)).toHaveLength(1);
 
     // Refusé ensuite, l'appel en attente n'est pas parti : sa ligne de refus dit vrai.
@@ -891,5 +928,166 @@ describe("#458 : validations coupées, un « Autoriser une fois » fait partir u
     expect(await useOnce(owner, partage.id, gagnant as never, utilisable)).toBe(
       "same",
     );
+  });
+});
+
+describe("#471 : ce que disent un accord déjà pris et un envoi déjà parti", () => {
+  /*
+   * Point 1. L'accord est inscrit au nom du renvoi avant l'envoi (`useOnce`), puis le bureau des
+   * relais tombe, ou la route de la question : rien ne part. Sur `main`, le renvoi et l'appel
+   * d'origine, rejoués, lisaient « déjà parti ». Ils lisent « peut-être parti », et rien ne repart.
+   */
+  for (const envoi of ["relais", "question"] as const)
+    test(`${envoi} : l'accord pris, puis ${envoi === "relais" ? "le bureau des relais" : "la route de la question"} en panne avant l'envoi : rejoués, le renvoi et l'appel d'origine lisent « peut-être parti », et rien ne repart`, async () => {
+      const bot = `${prefix}-panne-${envoi}`;
+      const { owner, run, continuation, partage } = await jusquAuPartage(
+        "coupees",
+        envoi,
+        bot,
+      );
+      await service.decide(owner, partage.id, "allow_once");
+      expect(await reprendre(owner, partage.id)).toEqual([
+        { content: PRIVATE_SHARE_SEND_AGAIN },
+      ]);
+      const repris = memeFil(run);
+      const renvoi = appel(repris, envoi);
+
+      // Le renvoi prend l'accord, puis tombe avant d'avoir rien envoyé.
+      panne.active = true;
+      try {
+        const tombe = await jouer(repris, renvoi).catch((error: unknown) =>
+          String(error),
+        );
+        expect(tombe).not.toStartWith("[suspendu] ");
+      } finally {
+        panne.active = false;
+      }
+      expect(partis(envoi, bot)).toEqual([]);
+      expect(
+        (await store.get(owner, partage.id)).action.accordUtilisePar,
+      ).toEqual({ runId: repris.runId, toolCallId: renvoi.toolCallId });
+
+      // Rejoués, ni l'un ni l'autre ne lit « déjà parti », ni « non envoyé » : « peut-être parti ».
+      for (const [tour, rejoue] of [
+        [repris, renvoi],
+        [run, continuation],
+        [repris, renvoi],
+      ] as const) {
+        const texte = await jouer(tour, rejoue);
+        litPeutEtreParti(texte);
+        expect(texte).not.toContain("It was not sent.");
+        expect(texte).not.toContain("Nothing was sent.");
+      }
+      // Rien ne repart sur cet accord, et rien n'a été refusé.
+      expect(partis(envoi, bot)).toEqual([]);
+      expect(await lignesDeRefus(envoi, bot)).toEqual([]);
+
+      // Le même renvoi, quand la liste des demandes a été lue avant que l'accord soit inscrit à son
+      // nom (deux passages du même appel en même temps) : la fenêtre le retrouve sous verrou
+      // (`same`), et il lit de même « peut-être parti ».
+      if (envoi === "relais") {
+        const listeLueAvant = createPrivateShareCheck({
+          approvals: {
+            ...service.store,
+            list: async (proprietaire) =>
+              (await service.store.list(proprietaire)).map((demande) => {
+                const { accordUtilisePar: _inscrit, ...action } =
+                  demande.action;
+                return { ...demande, action };
+              }),
+          },
+        });
+        expect(
+          await listeLueAvant({
+            ownerUserId: owner,
+            botId: bot,
+            audience: {
+              kind: "handoff",
+              id: other,
+              recipientUserIds: [other],
+              label: "Research",
+            },
+            content: ENVOIS.relais.args.task,
+            origin: { kind: "private_conversation" },
+            continuation: renvoi,
+          }),
+        ).toMatchObject(verdictAttendu("peut-etre", partage.id));
+      }
+    });
+
+  /*
+   * Point 2. Dans le tour d'une personne, l'appel autorisé, rejoué avant la reprise de son accord,
+   * finissait par « Tell the person you are waiting for their permission… », alors qu'elle l'avait
+   * donnée.
+   */
+  for (const envoi of ["relais", "question"] as const)
+    test(`${envoi} : dans le tour d'une personne, autorisé puis rejoué avant la reprise, le collègue IA ne lui dit pas qu'il attend sa permission`, async () => {
+      const bot = `${prefix}-personne-${envoi}`;
+      const owner = PROPRIETAIRES.coupees;
+      const run: RunAssertion = {
+        ...nouveauRun("coupees", bot),
+        initiator: PERSON_INITIATOR,
+      };
+      const continuation = appel(run, envoi);
+      const enAttente = ENVOIS[envoi].refuse.replace(/: $/, " yet: ");
+
+      // Témoin : avant sa décision, la personne est attendue, et le collègue IA le lui dit.
+      const avant = await jouer(run, continuation);
+      expect(avant).toStartWith(enAttente);
+      expect(avant).toContain(
+        "Tell the person you are waiting for their permission",
+      );
+
+      const partage = await seule(owner, continuation, PRIVATE_SHARE_TOOL_REF);
+      await service.decide(owner, partage.id, "allow_once");
+      const apres = await jouer(run, continuation);
+      expect(apres).toStartWith(enAttente);
+      expect(apres).not.toContain("waiting for their permission");
+      expect(apres).toContain("The person has already allowed it");
+      expect(partis(envoi, bot)).toEqual([]);
+    });
+
+  /*
+   * Point 4. L'appel d'origine, rejoué après la reprise, prend l'accord avant le renvoi que la reprise
+   * demande. Le renvoi ouvre une carte, comme tout second envoi identique : sur `main`, rien sur elle
+   * ne disait que ce contenu était déjà parti.
+   */
+  test("le renvoi après un rejeu qui a pris l'accord : sa carte dit à la personne que ce contenu est peut-être déjà parti", async () => {
+    const bot = `${prefix}-carte-deja`;
+    const { owner, run, continuation, partage } = await jusquAuPartage(
+      "coupees",
+      "relais",
+      bot,
+    );
+    const raisonMontree = async (id: string) =>
+      (await service.inbox(owner)).requests.find((request) => request.id === id)
+        ?.action.policy?.reason;
+    // Témoin : la carte d'un premier envoi dit sa raison, sans rien de plus.
+    expect(await raisonMontree(partage.id)).toBe(PRIVATE_SHARE_POLICY.reason);
+
+    await service.decide(owner, partage.id, "allow_once");
+    await reprendre(owner, partage.id);
+    // L'appel d'origine, rejoué, prend l'accord avant le renvoi, et part.
+    expect(await jouer(run, continuation)).toStartWith(HANDED_OVER);
+    expect(partis("relais", bot)).toHaveLength(1);
+
+    // Le renvoi ouvre sa carte, qui le dit à la personne ; le collègue IA le lit aussi.
+    const repris = memeFil(run);
+    const renvoi = appel(repris, "relais");
+    const texte = await jouer(repris, renvoi);
+    expect(texte).toStartWith("[suspendu] ");
+    expect(texte).toContain(
+      "The same content may already have been shared with them once in this conversation",
+    );
+    const carte = await seule(owner, renvoi, PRIVATE_SHARE_TOOL_REF);
+    expect(await raisonMontree(carte.id)).toBe(
+      `${PRIVATE_SHARE_POLICY.reason} ${PRIVATE_SHARE_USED_BEFORE}`,
+    );
+    expect(PRIVATE_SHARE_USED_BEFORE).toContain("peut-être déjà été envoyé");
+    // La carte garde son empreinte : la raison n'en fait pas partie.
+    expect(carte.action.actionDigest).toBe(partage.action.actionDigest);
+    // Rejoué, le renvoi retrouve sa carte, et rien ne part.
+    expect(await jouer(repris, renvoi)).toStartWith("[suspendu] ");
+    expect(partis("relais", bot)).toHaveLength(1);
   });
 });
