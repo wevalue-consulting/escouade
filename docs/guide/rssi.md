@@ -1698,12 +1698,24 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   listés, créé, parent), jamais leur titre ni leur contenu.
 - **Les relais et les questions** (`message_bot`, `@Nom` dans un groupe, `ask_person`) : le
   registre garde qui, quand, vers qui et l'accord, jamais le texte partagé avec une autre personne
-  (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Deux réserves,
-  tant que leurs suites ne sont pas faites :
-  - avec la revue automatique des validations, la raison que le relecteur écrit dans
-    `approval.evaluated` (`outcome.reason`) peut reprendre la tâche d'un relais (#586) ;
-  - les lignes écrites avant #560 gardent leur texte : l'écran ne l'affiche pas, mais l'export
-    CSV et l'API (`GET /api/admin/audit-events`) le rendent encore (#587).
+  (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Une réserve, tant
+  que sa suite n'est pas faite : les lignes écrites avant #560 gardent leur texte. L'écran ne
+  l'affiche pas, mais l'export CSV et l'API (`GET /api/admin/audit-events`) le rendent encore
+  (#587).
+  - La décision de la porte des validations sur un relais (`approval.evaluated`) suit la même
+    règle (#586). Le relecteur automatique lit la tâche et écrit une raison libre, qui peut la
+    citer ; une raison de la porte peut aussi nommer le site d'une adresse de la tâche. Vers le
+    collègue IA d'une autre personne, ou dans le doute, la ligne ne garde que la décision et ses
+    champs codés : `behaviour`, `source`, `reasonId`, `ruleId`, `kind`, `closed`, et du relecteur
+    `verdict`, `preApproved`, `safety` et `failedClosed`. Ses deux raisons (`outcome.reason`,
+    `outcome.review.reason`) sont remplacées par une phrase fixe : « Raison non gardée au
+    registre : elle pourrait reprendre un texte privé destiné à une autre personne. ». La carte de
+    la personne qui lance le relais garde la raison entière. Le relecteur parle avec la relecture
+    automatique, et aussi sans elle, sous une règle « Agir si c'est déjà autorisé ». Un relais vers
+    un collègue IA privé de la même personne garde la raison, comme il garde la tâche. Une question
+    (`ask_person`) et un relais par `@Nom` ne passent pas par la porte : aucun relecteur ne les lit.
+    Les lignes `approval.evaluated` écrites avant #586 ne sont pas réécrites, et gardent la raison
+    du relecteur.
   - Un relais vers le collègue IA d'une autre personne écrit `agent.handoff_offered` avec le
     collègue IA qui l'envoie (`bot`, `from`), celui qui le reçoit (`to`), le run, la profondeur,
     l'accord du partage privé qu'il a pris (`approval`), s'il en a pris un, et la longueur en

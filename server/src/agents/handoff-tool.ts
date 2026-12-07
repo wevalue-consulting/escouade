@@ -202,6 +202,19 @@ export function handoffTool(options: {
       const self = await desk.addressesSelf?.(from, parsed.data.bot);
       if (self) return self;
       if (approvalGate) {
+        /*
+         * Escouade (#586) : la porte lit la tâche, et son relecteur automatique en écrit une raison
+         * libre. Vers une autre personne, ou dans le doute (comme `agent.handoff_offered`, #560), la
+         * ligne `approval.evaluated` n'en garde rien : seul un relais vers un collègue IA privé de la
+         * même personne garde sa raison. Un bureau qui ne sait pas le dire, ou qui lève, compte comme
+         * un doute.
+         */
+        const memePersonne = desk.memePersonne
+          ? await desk
+              .memePersonne(from, parsed.data.bot)
+              .then((meme) => meme === true)
+              .catch(() => false)
+          : false;
         try {
           const approval = await approvalGate({
             actorId: from.actorId,
@@ -211,6 +224,7 @@ export function handoffTool(options: {
             scope: parsed.data.bot,
             args: parsed.data,
             target: { bot: parsed.data.bot },
+            ...(memePersonne ? {} : { contenuPourAutrui: true }),
             continuation: currentApprovalContext(),
             /*
              * Escouade (#394) : refusé par la personne à la carte, le relais est un refus de relais

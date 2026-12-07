@@ -195,6 +195,16 @@ export type ApprovalCandidate = {
    * mailbox is never answered by an approval, a denial or a saved rule about another.
    */
   account?: string;
+  /**
+   * Escouade (#586) : les arguments portent un texte confié en privé qui part peut-être vers une
+   * autre personne : un relais vers le collègue IA d'une autre personne, ou dans le doute. Le
+   * registre, lu par les administrateurs, ne garde alors de la décision de la porte aucune phrase
+   * libre, ni celle du relecteur automatique, ni une raison bâtie sur les arguments : la ligne
+   * `approval.evaluated` ne garde que la décision et ses champs codés (`outcomeAuRegistre` dans
+   * ./service.ts). La carte de la personne, elle, garde la raison entière. Hors de l'empreinte : ce
+   * n'est pas ce que la personne valide.
+   */
+  contenuPourAutrui?: true;
 };
 export type ApprovalAction = ApprovalCandidate & {
   runId: string;

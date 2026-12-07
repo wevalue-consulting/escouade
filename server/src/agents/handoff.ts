@@ -163,6 +163,14 @@ export type HandoffDesk = {
     from: RunAssertion,
     target: string,
   ) => Promise<string | null>;
+  /**
+   * Escouade (#586) : le collègue IA nommé est-il, sans aucun doute, celui de la personne du tour,
+   * et privé (`botOfTheSamePerson`) ? Résolu comme `send` résout un nom, avant la porte des
+   * validations, pour que la ligne `approval.evaluated` d'un relais vers une autre personne ne garde
+   * aucune phrase libre (`contenuPourAutrui`). Faux dans le doute : un nom qui ne désigne personne ou
+   * plusieurs collègues IA, une lecture qui échoue. Absent, l'outil de relais compte le doute.
+   */
+  memePersonne?: (from: RunAssertion, target: string) => Promise<boolean>;
 };
 
 /**
@@ -339,6 +347,23 @@ export function createHandoffDesk(options: {
         return refusal;
       } catch {
         return null;
+      }
+    },
+    async memePersonne(from, target) {
+      // Le roster de la personne, comme `send` le lit. Toute lecture qui échoue est un doute.
+      try {
+        const actor = await actorFor(from.actorId);
+        if (!actor) return false;
+        const resolved = resolveAddressedBot(
+          await profiles.list(actor),
+          target,
+        );
+        return (
+          resolved.kind === "found" &&
+          botOfTheSamePerson(resolved.bot, from.actorId)
+        );
+      } catch {
+        return false;
       }
     },
     async send({ from, target, envelope, privateShareApproval }) {
