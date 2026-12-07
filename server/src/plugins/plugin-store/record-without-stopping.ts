@@ -24,15 +24,16 @@ import { reasonWithoutStatement } from "../../db/query-failure";
  * redemander au fournisseur ne dirait rien de plus.
  *
  * LE JOURNAL DU SERVEUR GARDE CE QUE LE REGISTRE N'A PAS PU GARDER : une ligne par inscription
- * manquée, avec le genre de l'événement, sa cible et son contenu tel que le registre l'aurait écrit
- * (passé par {@link redactAuditPayload}, le même filtre que le registre), et la raison de l'échec
- * sans la requête ni ses valeurs ({@link reasonWithoutStatement}). Ce contenu ne porte que des
- * identifiants et des mots d'une liste fermée : jamais un jeton, jamais une adresse.
+ * manquée, avec le genre de l'événement, sa cible et son contenu tel que le registre l'aurait écrit,
+ * moins les clés que l'appelant écarte (`leaveOut`), passé par {@link redactAuditPayload}, le même
+ * filtre que le registre, et la raison de l'échec sans la requête ni ses valeurs
+ * ({@link reasonWithoutStatement}).
  *
- * SAUF CE QUE L'APPELANT ÉCARTE (`leaveOut`), parce que le registre, lui, peut garder une adresse
- * que le journal ne doit pas garder. Le retrait d'un connecteur nomme son administrateur par son
- * adresse (`actor`, revue de la PR 541) : le registre la garde comme avant, et le journal ne
- * l'écrit pas. Les clés écartées le sont au premier niveau du contenu, avant le filtre.
+ * C'EST L'APPELANT QUI GARANTIT QUE CE CONTENU NE PORTE QU'IDENTIFIANTS ET MOTS D'UNE LISTE FERMÉE,
+ * jamais un jeton ni une adresse : le registre, lui, peut garder une adresse que le journal ne doit
+ * pas garder, et il l'écarte alors ici. Le retrait d'un connecteur nomme son administrateur par son
+ * adresse (`actor`, revue de la PR 541) : il écarte `actor`, le registre garde l'adresse comme
+ * avant, et le journal ne l'écrit pas. Les clés écartées le sont au premier niveau du contenu.
  *
  * Seul le registre est rattrapé. Une panne du coffre ou de sa transaction remonte comme avant : la
  * dire faite serait affirmer révoqué un jeton qui peut être encore valable.
