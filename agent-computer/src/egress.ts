@@ -23,6 +23,7 @@ import {
 } from "node:http";
 import { BlockList, connect, isIP, type Socket } from "node:net";
 import { isPersonBrowserId } from "../../shared/openbot-browser";
+import { DEFAULT_PRODUCT_NAME } from "../../shared/product-name";
 
 /** A proxy as Playwright wants it: credentials separated from the URL. */
 export type Egress = {
@@ -628,7 +629,7 @@ const REFUSALS = {
     person: (host: string) =>
       `This browser never opens ${host}: it is a cloud metadata or link-local address, not a website.`,
     anyone: (host: string) =>
-      `${host} is a cloud metadata or link-local address, which OpenBot never opens.`,
+      `${host} is a cloud metadata or link-local address, and is never opened here.`,
   },
   // Escouade (#112) : un service du déploiement lui-même (`refusedServices`), le SearXNG aujourd'hui.
   ownService: {
@@ -1075,8 +1076,16 @@ function refuse(socket: Socket, reason: string) {
  * the browser asks again on a fresh connection, which it does.
  * https://www.rfc-editor.org/rfc/rfc9110#name-407-proxy-authentication-re
  */
-const PROXY_CHALLENGE =
-  'HTTP/1.1 407 Proxy Authentication Required\r\nproxy-authenticate: Basic realm="OpenBot"\r\ncontent-type: text/plain\r\nconnection: close\r\ncontent-length: 0\r\n\r\n';
+/**
+ * Escouade (#193) : le `realm` du défi, au nom du logiciel (`DEFAULT_PRODUCT_NAME`), pas du produit
+ * d'un paquet : l'ordinateur ne lit pas le paquet. Chromium ne le montre pas, il répond avec les
+ * identifiants qu'il a reçus au lancement.
+ */
+export function proxyRealm(): string {
+  return `Basic realm="${DEFAULT_PRODUCT_NAME}"`;
+}
+
+const PROXY_CHALLENGE = `HTTP/1.1 407 Proxy Authentication Required\r\nproxy-authenticate: ${proxyRealm()}\r\ncontent-type: text/plain\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`;
 
 /**
  * The host a browser asks the filter for once as it starts, so that it holds the filter's credentials
@@ -1231,7 +1240,7 @@ export async function startEgressFilter(
     if (asks && !botId) {
       response
         .writeHead(407, {
-          "proxy-authenticate": 'Basic realm="OpenBot"',
+          "proxy-authenticate": proxyRealm(),
           "content-type": "text/plain",
           connection: "close",
         })

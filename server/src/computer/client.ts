@@ -1,4 +1,5 @@
 import type { HandoffRequest } from "@openbot/shared/computer-control";
+import { productName } from "@openbot/shared/product-name";
 import { egressDecision } from "../../../agent-computer/src/egress";
 import type { EgressPolicy } from "./policy-network";
 import type { NavigateResult } from "./schema";
@@ -211,8 +212,9 @@ export type ComputerTransportOptions = {
 };
 
 /** Escouade : le refus d'un nom interne, dit à la personne et au collègue IA (#63). */
-export const INTERNAL_NAME_REFUSAL =
-  "That name is inside OpenBot's own network, so the Bot can't open it. An admin can open it to Bots by listing it in a network allowlist.";
+export function internalNameRefusal(): string {
+  return `That name is inside ${productName()}'s own network, so the Bot can't open it. An admin can open it to Bots by listing it in a network allowlist.`;
+}
 
 /** Escouade : le refus du SearXNG du déploiement, dit à la personne et au collègue IA (#63). */
 export const SEARCH_SERVICE_REFUSAL =
@@ -505,7 +507,7 @@ export function createComputerTransport(
       throw new NavigationRefusedError(SEARCH_SERVICE_REFUSAL);
     }
     if (await internalNameRefused(botId, verdict.url)) {
-      throw new NavigationRefusedError(INTERNAL_NAME_REFUSAL);
+      throw new NavigationRefusedError(internalNameRefusal());
     }
     const citation = navigateOptions?.citation;
     return post<NavigateResult>(

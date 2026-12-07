@@ -103,7 +103,12 @@ COPY server server
 # du nom d'un service ; la lecture du paquet y mène. Il ne lui faut que Node et `shared/`.
 COPY agent-computer/src/egress.ts agent-computer/src/egress.ts
 COPY examples examples
-RUN bun run --cwd app build
+# Escouade (#193) : le paquet dont l'app prend son nom (`appConfig`, titre de la page, manifeste),
+# relatif à `server/` comme au démarrage. Une instance renommée construit son image avec son paquet,
+# placé dans le contexte de construction (`--build-arg TENANT_PACKAGE_DIR=../examples/<paquet>`) :
+# le paquet monté au démarrage ne change que ce que dit le serveur.
+ARG TENANT_PACKAGE_DIR=../examples/service-public
+RUN TENANT_PACKAGE_DIR="$TENANT_PACKAGE_DIR" bun run --cwd app build
 
 
 FROM base AS runtime
@@ -233,9 +238,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # /run/s6/container_environment, which holds BETTER_AUTH_SECRET, KEY_ENCRYPTION_KEY and the
 # database's password, and with those every credential, every session and the audit database.
 #
-# So sudo now runs `openbot-apt` and nothing else. It takes `update`, or `install` and package
-# names, and refuses any other argument; `docker/openbot-apt` says what it refuses and why. Root's,
-# in a directory that is root's, so the Bot cannot change what sudo runs. `sudo openbot-apt install
+# So sudo now runs `apt-restreint` and nothing else. It takes `update`, or `install` and package
+# names, and refuses any other argument; `docker/apt-restreint` says what it refuses and why. Root's,
+# in a directory that is root's, so the Bot cannot change what sudo runs. `sudo apt-restreint install
 # jq` is what the tool description tells a model to run here. `sudo apt-get` is refused.
 #
 # The environment stays sudo's to reset (`env_reset` in Ubuntu's /etc/sudoers) and the helper
@@ -247,13 +252,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # which is why per-Bot computers and gVisor are not optional extras next to this feature. Run the
 # image with `--security-opt no-new-privileges` where the platform allows and the Bots need not
 # install anything: it turns setuid off, sudo with it, so installing stops too.
-COPY docker/openbot-apt /usr/local/sbin/openbot-apt
+COPY docker/apt-restreint /usr/local/sbin/apt-restreint
 RUN apt-get update && apt-get install -y --no-install-recommends sudo \
   && rm -rf /var/lib/apt/lists/* \
-  && chown root:root /usr/local/sbin /usr/local/sbin/openbot-apt \
-  && chmod 0755 /usr/local/sbin /usr/local/sbin/openbot-apt \
+  && chown root:root /usr/local/sbin /usr/local/sbin/apt-restreint \
+  && chmod 0755 /usr/local/sbin /usr/local/sbin/apt-restreint \
   && printf '%s\n' \
-    'pwuser ALL=(root) NOPASSWD: /usr/local/sbin/openbot-apt' \
+    'pwuser ALL=(root) NOPASSWD: /usr/local/sbin/apt-restreint' \
     > /etc/sudoers.d/pwuser \
   && chmod 0440 /etc/sudoers.d/pwuser \
   && visudo -cf /etc/sudoers.d/pwuser

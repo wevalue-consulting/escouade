@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { productName } from "@openbot/shared/product-name";
 import {
   RECORDER_AUTHORITY_UNAVAILABLE,
   RECORDER_SIGNED_OUT,
@@ -56,6 +57,19 @@ export type RecorderRefusalSink = (refusal: {
   tokenDigest: string | null;
   userId?: string;
 }) => void;
+
+/**
+ * Escouade (#193) : ce que lit la personne dont le navigateur n'est plus relié, avec le nom du
+ * produit du paquet, lu à l'appel.
+ */
+export const RECORDER_SENTENCES = {
+  signedOut: () =>
+    `This browser is no longer connected to ${productName()}. Connect it again.`,
+  organizationEnded: () =>
+    `Your organization sign-in ended. Connect this browser to ${productName()} again.`,
+  codeSpent: () =>
+    `This connection code has expired or was already used. Choose Connect this browser in ${productName()} again.`,
+};
 
 export const RECORDER_BEARER = /^Bearer (obr_[A-Za-z0-9_-]{43})$/;
 
@@ -248,8 +262,8 @@ export function createRequireRecorder(
       {
         error:
           reason === "organization"
-            ? "Your organization sign-in ended. Connect this browser to OpenBot again."
-            : "This browser is no longer connected to OpenBot. Connect it again.",
+            ? RECORDER_SENTENCES.organizationEnded()
+            : RECORDER_SENTENCES.signedOut(),
         code: RECORDER_SIGNED_OUT,
         reason:
           reason === "removed"

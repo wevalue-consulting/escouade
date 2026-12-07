@@ -7,9 +7,9 @@ import { and, eq, inArray, like } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import {
-  EXTERNAL_ENDPOINT_NOT_ADMIN,
   EXTERNAL_ENDPOINT_OWNER_NOT_ADMIN,
   endpointForRecord,
+  externalEndpointNotAdmin,
   isExternalEndpoint,
   mayRunExternalBot,
   ownerRoleOf,
@@ -261,7 +261,7 @@ describe("un non-administrateur", () => {
     );
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({
-      error: EXTERNAL_ENDPOINT_NOT_ADMIN,
+      error: externalEndpointNotAdmin(),
       refusal: "external_endpoint",
     });
     const made = await database
@@ -313,7 +313,7 @@ describe("un non-administrateur", () => {
     );
     expect(response.status).toBe(403);
     expect(((await response.json()) as { error: string }).error).toBe(
-      EXTERNAL_ENDPOINT_NOT_ADMIN,
+      externalEndpointNotAdmin(),
     );
     expect(await storedEndpoint(bot.id)).toBe(managedEndpoint.toString());
     expect((await refusals(member.id, "update")).length).toBe(

@@ -89,7 +89,7 @@ describe("un seul serveur par base", () => {
     );
     expect(sortie).toContain('"type":"serveur-deja-lance"');
     expect(sortie).toContain(MESSAGE_SERVEUR_DEJA_LANCE);
-    expect(sortie).not.toContain("OpenBot server listening");
+    expect(sortie).not.toContain("Escouade server listening");
 
     expect(await capabilities(premier)).toBe(200);
 

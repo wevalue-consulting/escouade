@@ -44,6 +44,7 @@
  *    la remplisse seule ; les PDF qui attendent derrière la tête de leur voie ont leur propre
  *    plafond pour l'instance (`maxWaitingInLanes`, #350).
  */
+
 import { dirname, join } from "node:path";
 import { domainToASCII, domainToUnicode } from "node:url";
 import {
@@ -716,13 +717,14 @@ export function pdfCutNote(
  * rend avec `isError`, ce qui suffit au modèle pour ne pas répondre comme s'il avait lu le fichier.
  */
 export function pdfFileRefusal(reason: PdfRefusal, name: string): string {
-  const unread = `Escouade n'a pas lu « ${name} »`;
+  // Escouade (#193) : le nom du produit du paquet, lu à l'appel.
+  const unread = `${productName()} n'a pas lu « ${name} »`;
   const cause: Record<PdfRefusal, string> = {
     "too-large": `${unread} : il dépasse la limite de ${Math.round(PDF_LIMITS.maxBytes / (1024 * 1024))} Mo pour un PDF.`,
     "not-pdf": `${unread} : ce n'est pas un PDF, son contenu ne commence pas par l'en-tête d'un PDF.`,
     scanned: `${unread} : ce PDF ne contient que des images, sans texte (c'est souvent un document scanné), et la lecture du texte dans les images n'est pas disponible.`,
     encrypted: `${unread} : ce PDF est protégé par un mot de passe.`,
-    protected: `${unread} : l'auteur de ce PDF en a interdit la copie du texte, et Escouade respecte cette restriction.`,
+    protected: `${unread} : l'auteur de ce PDF en a interdit la copie du texte, et ${productName()} respecte cette restriction.`,
     malformed: `${unread} : ce PDF est endommagé ou mal formé.`,
     timeout: `${unread} : sa lecture a pris plus de ${Math.round(PDF_LIMITS.timeoutMs / 1000)} secondes et a été arrêtée.`,
     memory: `${unread} : sa lecture demandait trop de mémoire et a été arrêtée.`,

@@ -31,7 +31,7 @@ import { computerNavigationOptions } from "../src/computer/bot-navigation";
 import {
   type ComputerTransportOptions,
   createComputerTransport,
-  INTERNAL_NAME_REFUSAL,
+  internalNameRefusal,
   NavigationRefusedError,
   SEARCH_SERVICE_REFUSAL,
   type SeatAddress,
@@ -166,7 +166,7 @@ describe("la navigation d'un collègue IA vers un nom interne", () => {
           url,
           refused: error instanceof NavigationRefusedError,
         }).toEqual({ source, url, refused: true });
-        expect((error as Error).message).toBe(INTERNAL_NAME_REFUSAL);
+        expect((error as Error).message).toBe(internalNameRefusal());
       }
       expect({ source, sent: bot.sent }).toEqual({ source, sent: [] });
     }
@@ -238,7 +238,7 @@ describe("la navigation d'un collègue IA vers un nom interne", () => {
     ];
     for (const [policy, url] of refused) {
       const bot = navigation(async () => policy);
-      await expect(bot.navigate(url)).rejects.toThrow(INTERNAL_NAME_REFUSAL);
+      await expect(bot.navigate(url)).rejects.toThrow(internalNameRefusal());
       expect({ url, sent: bot.sent }).toEqual({ url, sent: [] });
     }
   });
@@ -507,7 +507,7 @@ describe("computerNavigationOptions, le branchement de index.ts", () => {
     expect(await options.networkPolicyFor("bot-1")).toBeUndefined();
     const bot = navigation(options.networkPolicyFor);
     await expect(bot.navigate("http://erp.internal:8080/")).rejects.toThrow(
-      INTERNAL_NAME_REFUSAL,
+      internalNameRefusal(),
     );
   });
 
@@ -624,7 +624,7 @@ describe("un lien suivi par un collègue IA vers un nom interne", () => {
 
   test("est refusé comme l'adresse tapée, sans que le poste ne l'ouvre", async () => {
     const { click, reached } = gatewayUnder(ALLOW_ALL);
-    await expect(click("e1")).rejects.toThrow(INTERNAL_NAME_REFUSAL);
+    await expect(click("e1")).rejects.toThrow(internalNameRefusal());
     expect(reached).toEqual([]);
   });
 

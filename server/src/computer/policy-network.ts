@@ -18,6 +18,7 @@
  * enterprise settings change. The computer consults the pushed policy on its next connection, so
  * nothing restarts, and refuses every connection until one has arrived.
  */
+import { DEFAULT_PRODUCT_NAME } from "@openbot/shared/product-name";
 import {
   DEFAULT_EGRESS_DESTINATIONS,
   type EgressPolicy,
@@ -393,10 +394,9 @@ export function deliverEgressPolicies(
       landed: "egress-policy-delivered",
     },
     {
-      waiting:
-        "A computer has not taken its network policy yet, which usually means it is still starting. OpenBot pushes again within seconds, and a computer refuses its network connections until its policy arrives.",
-      failed:
-        "Computers have still not taken their network policies. OpenBot keeps pushing every 30 seconds, and a computer refuses its network connections until its policy arrives.",
+      // Escouade (#193) : pour l'exploitant, le logiciel par sa constante (le paquet n'y change rien).
+      waiting: `A computer has not taken its network policy yet, which usually means it is still starting. ${DEFAULT_PRODUCT_NAME} pushes again within seconds, and a computer refuses its network connections until its policy arrives.`,
+      failed: `Computers have still not taken their network policies. ${DEFAULT_PRODUCT_NAME} keeps pushing every 30 seconds, and a computer refuses its network connections until its policy arrives.`,
     },
     clock,
   );

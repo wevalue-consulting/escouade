@@ -356,7 +356,24 @@ Le `product_name` du paquet est aussi le nom que citent :
   connexion d'organisation, requête venue d'un autre site ;
 - les refus Microsoft Entra (Microsoft 365), inutilisés avec ProConnect ;
 - le navigateur propre d'une personne (« Escouade browser » dans Paramètres > Navigateurs, et dans le
-  registre), et le fournisseur des Routines dans le catalogue des applications.
+  registre), et le fournisseur des Routines dans le catalogue des applications ;
+- les refus et erreurs du serveur qui disaient encore « OpenBot » ou « Escouade » en dur (#193) :
+  compte déjà relié à une autre personne, nom interne au réseau refusé par l'ordinateur d'un collègue
+  IA, navigateur à reconnecter, collègue IA externe refusé, PDF non lu, limite d'outils. Le conseil
+  « Quit OpenBot, open it again » de l'application de bureau devient « Restart <produit>'s server ».
+  Ceux qui ne citent pas de nom disent « ce déploiement » (tours non mesurés, enregistrement d'une
+  tâche).
+
+Ce que lit l'exploitant (journaux, messages de démarrage, refus de la configuration) nomme le
+logiciel, « Escouade », quel que soit le `product_name` : le paquet n'est pas toujours lu à ce
+moment. Le `realm` du filtre réseau de l'ordinateur (`Basic realm="Escouade"`) aussi.
+
+Ce que lit le modèle ne nomme plus de produit : les descriptions du contexte d'un collègue IA Mastra
+(« Standing role », « Bot id »…) et de la mémoire personnelle (« Personal memory »). Les anciens noms
+(« OpenBot standing role »…) restent réservés, pour qu'une conversation ancienne ne les réinjecte
+pas. La commande d'installation d'un paquet logiciel sur l'ordinateur s'appelle `apt-restreint`
+(`sudo apt-restreint install <paquet>`), au lieu d'`openbot-apt` : la règle `sudoers` de l'image ne
+donne que ce chemin.
 
 Une connexion de navigateur déjà enregistrée garde son ancien libellé « OpenBot browser » jusqu'à la
 prochaine ouverture de ce navigateur, qui la remplace.
@@ -365,20 +382,33 @@ Là où un nom de produit serait faux, le texte n'en dit aucun : « This deploym
 instance, « the personal edition » pour l'édition personnelle, et « on ne sait pas si elle a abouti »
 pour une action dont l'issue est inconnue.
 
-Restent sous le nom OpenBot, en anglais :
-- les textes restés dans l'interface pour l'application de bureau d'OpenBot, qu'Escouade ne livre
-  pas (retirée du dépôt, son reste de code part avec #199) : ses pages et messages (« Cet
-  ordinateur », modèle d'IA, données d'utilisation, mises à jour, fenêtres de validation,
-  autorisations de la dictée), masqués hors de cette application ;
-- l'extension Recorder, dans l'interface et dans les messages du serveur qui la concernent ;
-- l'application mobile, retirée (#21), que la page Notifications des réglages cite encore ;
-- l'offre d'hébergement de l'amont, dans l'édition personnelle.
+Restent sous le nom OpenBot, en anglais, chacun par décision :
+- l'application de bureau d'OpenBot (qu'Escouade ne livre pas), l'application mobile et l'édition
+  personnelle, dont le reste de code part avec #199 : les pages de l'application de bureau dans
+  l'interface (« Cet ordinateur », modèle d'IA, données d'utilisation, mises à jour, fenêtres de
+  validation, autorisations de la dictée), masquées hors de cette application, la page
+  Notifications des réglages, qui cite encore l'application mobile (retirée, #21), et l'offre
+  d'hébergement de l'amont dans l'édition personnelle ;
+- l'extension Recorder, son interface et ce qu'elle montre avant d'enregistrer, réécrits en français
+  au nom du produit avec #194. Les messages du serveur qui la concernent citent déjà le
+  `product_name`.
 
 En français, ces mêmes textes disent « Escouade », quel que soit le `product_name` : « l'application
 de bureau Escouade », « l'Enregistreur Escouade » ou « d'Escouade », « Hébergez Escouade ».
 
-Le titre de l'onglet et le nom de l'application installée (`app/index.html`,
-`app/public/manifest.webmanifest`) disent aussi « Escouade » : un paquet renommé ne les change pas.
+**L'interface suit le paquet de construction de l'image, pas celui monté au démarrage.** Le nom que
+montre l'interface, le titre de l'onglet et le nom de l'application installée (`app/index.html`,
+`app/public/manifest.webmanifest`) sont écrits à la construction, depuis le paquet donné à l'image
+(#193). Une instance renommée construit donc son image avec son paquet, placé dans le contexte de
+construction :
+
+```bash
+docker build --build-arg TENANT_PACKAGE_DIR=../examples/mon-paquet -t escouade .
+```
+
+Le chemin est relatif à `server/`, comme `TENANT_PACKAGE_DIR` au démarrage ; sans argument, c'est
+`examples/service-public`. Un paquet monté au démarrage ne change que ce que dit le serveur (refus,
+erreurs, consignes des collègues IA, notifications).
 
 Le logo d'Escouade (`app/src/components/layout/escouade-logo.tsx`) est le seul dessin de la marque :
 sur la page de connexion, dans le bandeau, dans l'accueil, sur l'entrée **Nouveau collègue IA** et

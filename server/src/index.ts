@@ -1,6 +1,9 @@
 import "./sovereign-defaults";
 import { computerGuidance } from "@openbot/shared/bot-prompt";
-import { setProductName } from "@openbot/shared/product-name";
+import {
+  DEFAULT_PRODUCT_NAME,
+  setProductName,
+} from "@openbot/shared/product-name";
 import { workOwner } from "@openbot/shared/work-owner";
 import {
   createTurnRunner,
@@ -378,8 +381,7 @@ const config = loadConfig();
       JSON.stringify({
         type: "intelligence-variables-ignored",
         variables: leftovers,
-        message:
-          "Ces variables de CopilotKit Intelligence ne sont plus lues : Escouade garde les conversations dans Postgres, où celles d'Intelligence ne sont pas. Retirez-les de la configuration.",
+        message: `Ces variables de CopilotKit Intelligence ne sont plus lues : ${DEFAULT_PRODUCT_NAME} garde les conversations dans Postgres, où celles d'Intelligence ne sont pas. Retirez-les de la configuration.`,
       }),
     );
 }
@@ -431,8 +433,7 @@ if (!verrouInstance) {
       JSON.stringify({
         type: "subscription-variables-ignored",
         variables: abonnements,
-        message:
-          "Ces variables d'abonnement ne sont plus lues : Escouade n'utilise pas les abonnements ChatGPT ou Claude, seulement la clé du fournisseur de modèles. Retirez-les de la configuration.",
+        message: `Ces variables d'abonnement ne sont plus lues : ${DEFAULT_PRODUCT_NAME} n'utilise pas les abonnements ChatGPT ou Claude, seulement la clé du fournisseur de modèles. Retirez-les de la configuration.`,
       }),
     );
 }
@@ -3483,4 +3484,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-console.info(`OpenBot server listening on http://127.0.0.1:${port}`);
+console.info(
+  `${DEFAULT_PRODUCT_NAME} server listening on http://127.0.0.1:${port}`,
+);

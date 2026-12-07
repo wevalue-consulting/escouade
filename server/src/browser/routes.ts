@@ -21,7 +21,10 @@ import {
   type RealBrowserRequest,
   realBrowserComputerPaths,
 } from "@openbot/shared/openbot-browser";
-import { productName } from "@openbot/shared/product-name";
+import {
+  DEFAULT_PRODUCT_NAME,
+  productName,
+} from "@openbot/shared/product-name";
 import {
   RECORDER_ACTIVITY_STALE_MS,
   type RecorderActivity,
@@ -263,11 +266,12 @@ export const SENTENCES = {
   get notSetUp() {
     return `Your browser can't open right now. Ask an admin to check ${productName()}'s setup.`;
   },
-  /** `notSetUp` where the person is the admin: nobody else to ask, and something they can do (OpenBot Desktop checks
-   * its setup again as it starts, the Recorder included). Never "read the logs": every sentence is for the
-   * person, as Desktop's own are. */
-  notSetUpSingleUser:
-    "Your browser can't open right now. Quit OpenBot, open it again, and try once more.",
+  /** `notSetUp` where the person is the admin: nobody else to ask, and something they can do (the server checks its
+   * setup again as it starts, the Recorder included). Never "read the logs": every sentence is for the person.
+   * Escouade (#193) : plus d'application de bureau à quitter, le conseil dit de redémarrer le serveur. */
+  get notSetUpSingleUser() {
+    return `Your browser can't open right now. Restart ${productName()}'s server, then try once more.`;
+  },
   tooMany:
     "Too many connection codes were asked for at once. Wait a few minutes and try again.",
   notConnected: "Your browser could not be connected. Try again.",
@@ -277,10 +281,11 @@ export const SENTENCES = {
   unclear: "Your browser opened but did not say how. Try again.",
   notAnswering:
     "Your browser isn't answering. If it doesn't come back soon, ask an admin for help.",
-  /** `notAnswering` where the person runs OpenBot themselves: quitting OpenBot stops its computer, and the browser on
-   * it, and opening it again starts both afresh. */
-  notAnsweringSingleUser:
-    "Your browser isn't answering. If it doesn't come back soon, quit OpenBot and open it again.",
+  /** `notAnswering` where the person runs the server themselves: restarting it starts its computer, and the browser
+   * on it, afresh. */
+  get notAnsweringSingleUser() {
+    return `Your browser isn't answering. If it doesn't come back soon, restart ${productName()}'s server.`;
+  },
   notWeb: "Only web addresses open here.",
   /** The profile is gone, and its row on the trail could not be written. */
   get clearedNotFinished() {
@@ -295,8 +300,7 @@ export const SENTENCES = {
  * OpenBot: it goes to the log, and the person is told their browser cannot open and who can see to it (`notSetUp`), as
  * for the computer's own setup failures. The fourth end-to-end run showed sentences like this one on the Browser page.
  */
-const NO_ADDRESS =
-  "This OpenBot has no address a person's browser can reach it at, so the Recorder in it cannot be connected. Set OPENBOT_PUBLIC_URL to this OpenBot's https address.";
+const NO_ADDRESS = `This ${DEFAULT_PRODUCT_NAME} server has no address a person's browser can reach it at, so the Recorder in it cannot be connected. Set OPENBOT_PUBLIC_URL to this server's https address.`;
 
 /** OpenBot did not get the computer's answer: 502 when nothing answered, 504 when it took too long to. */
 export class BrowserCallError extends Error {

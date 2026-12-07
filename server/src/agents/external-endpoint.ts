@@ -30,6 +30,8 @@
  * perd son rôle voit les siens refusés au lancement suivant. La personne qui parle au collègue IA
  * ne compte pas : un collègue IA externe publié par un administrateur sert à tout le monde.
  */
+import { productName } from "@openbot/shared/product-name";
+import { horsDu } from "./equipe";
 import { isManagedEndpoint } from "./managed-endpoint";
 
 /** Ce qui décide qu'un collègue IA externe peut partir : qui le détient, d'où il vient. */
@@ -99,9 +101,13 @@ export function endpointForRecord(endpoint: string): string {
 /** Pourquoi un refus, pour le registre (`bot.external_endpoint_refused`, `payload.reason`). */
 export type ExternalRefusalReason = "not_admin" | "owner_not_admin";
 
-/** Le refus qu'une personne lit quand elle n'est pas administrateur. */
-export const EXTERNAL_ENDPOINT_NOT_ADMIN =
-  "Seul un administrateur peut relier un collègue IA à une adresse externe : ses conversations partiraient hors d'Escouade. Créez un collègue IA sans adresse, ou demandez à un administrateur de le créer et de le partager.";
+/**
+ * Le refus qu'une personne lit quand elle n'est pas administrateur. Construit à l'appel, avec le nom
+ * du produit du paquet (#193).
+ */
+export function externalEndpointNotAdmin(): string {
+  return `Seul un administrateur peut relier un collègue IA à une adresse externe : ses conversations partiraient ${horsDu(productName())}. Créez un collègue IA sans adresse, ou demandez à un administrateur de le créer et de le partager.`;
+}
 
 /** Le refus qu'un administrateur lit quand le collègue IA appartient à quelqu'un d'autre. */
 export const EXTERNAL_ENDPOINT_OWNER_NOT_ADMIN =
@@ -109,5 +115,5 @@ export const EXTERNAL_ENDPOINT_OWNER_NOT_ADMIN =
 
 /** Ce que voit la personne qui lance un collègue IA externe refusé, à la place de sa réponse. */
 export function externalBotLaunchRefusal(name: string): string {
-  return `${name} ne peut pas être lancé : son adresse est externe et seul un collègue IA créé par un administrateur peut envoyer des conversations hors d'Escouade. Demandez à un administrateur de le recréer à son nom.`;
+  return `${name} ne peut pas être lancé : son adresse est externe et seul un collègue IA créé par un administrateur peut envoyer des conversations ${horsDu(productName())}. Demandez à un administrateur de le recréer à son nom.`;
 }
