@@ -54,7 +54,8 @@ import { markUntrusted } from "../src/untrusted-content";
 import { builtInTools } from "./support/built-in-tools";
 
 /*
- * Escouade (#82) : un chef d'équipe consulte un collègue de son équipe, en lecture seule. Ce fichier
+ * Escouade (#82) : un collègue IA consulte un collègue que ses droits `bot` lui ouvrent, en lecture
+ * seule (spec 16 : plus de chef d'équipe marqué). Ce fichier
  * tient chaque garantie à sa couche, sans base ni modèle : la décision de lancer (plafond, droits
  * relus à chaque appel, point de suivi, échéance), le tour lancé (collègue, initiateur, délai compté
  * depuis le lancement, ni outil d'ordinateur ni coordination), ce qui revient au chef (enveloppe,
@@ -122,25 +123,29 @@ const VEILLE: Coequipier = {
   enPause: false,
 };
 
-/** Une équipe qu'on change entre deux appels, et le compte de ses lectures. */
+/**
+ * Une équipe qu'on change entre deux appels, et le compte de ses lectures. `integre` : le demandeur
+ * est un collègue intégré (question 6 de la spec 16) ; `membres` : ceux que ses droits `bot` lui
+ * ouvrent et que la personne voit.
+ */
 function equipeFactice(
-  depart: { marque?: boolean; membres?: Coequipier[] } = {},
+  depart: { integre?: boolean; membres?: Coequipier[] } = {},
 ) {
   const etat = {
-    marque: depart.marque ?? true,
+    integre: depart.integre ?? true,
     membres: depart.membres ?? [SUBVENTIONS, VEILLE],
   };
-  const lectures = { marque: 0, equipe: 0 };
+  const lectures = { consulte: 0, equipe: 0 };
   const equipes: Equipes = {
-    marque: async () => {
-      lectures.marque += 1;
-      return etat.marque;
+    consulte: async () => {
+      lectures.consulte += 1;
+      return etat.integre && etat.membres.length > 0;
     },
     equipe: async (_actorId, chefId) => {
       lectures.equipe += 1;
       return {
-        chef: { id: chefId, name: "Chef d'équipe", marque: etat.marque },
-        membres: etat.marque ? etat.membres : [],
+        chef: { id: chefId, name: "Chef d'équipe", integre: etat.integre },
+        membres: etat.integre ? etat.membres : [],
       };
     },
   };
@@ -366,7 +371,7 @@ describe("ce qui se décide avant de lancer", () => {
     expect(equipe?.lectures.equipe).toBe(0);
   });
 
-  test("le marqueur, les droits et la pause sont relus à chaque appel", async () => {
+  test("le genre du demandeur, les droits et la pause sont relus à chaque appel", async () => {
     const equipe = equipeFactice();
     const { subagents, construits } = banc({ equipe });
     const outil = subagents.toolForRun(PARENT);
@@ -383,10 +388,10 @@ describe("ce qui se décide avant de lancer", () => {
     expect(await execute(outil, appel("subventions"))).toBe(
       refusEcrit(refus.enPause("Subventions")),
     );
-    // Le marqueur est retiré.
-    equipe.etat.marque = false;
+    // Le demandeur n'est plus un collègue intégré : plus personne à consulter.
+    equipe.etat.integre = false;
     expect(await execute(outil, appel("subventions"))).toBe(
-      refusEcrit(refus.pasChef("Chef d'équipe")),
+      refusEcrit(refus.horsEquipe("subventions", [], "Chef d'équipe")),
     );
     expect(equipe.lectures.equipe).toBe(4);
     expect(construits).toHaveLength(1);
@@ -405,11 +410,11 @@ describe("ce qui se décide avant de lancer", () => {
     expect(construits).toEqual([]);
   });
 
-  test("sans consultation câblée, nommer un collègue est refusé comme pour un collègue sans marqueur", async () => {
+  test("sans consultation câblée, nommer un collègue est refusé comme pour un collègue sans droit bot", async () => {
     const { subagents, construits } = banc({ equipe: null });
     expect(
       await execute(subagents.toolForRun(PARENT), appel("subventions")),
-    ).toBe(refusEcrit(refus.pasChef(CHEF)));
+    ).toBe(refusEcrit(refus.horsEquipe("subventions", [], CHEF)));
     expect(construits).toEqual([]);
   });
 
@@ -443,7 +448,7 @@ describe("ce qui se décide avant de lancer", () => {
       appel("inconnu"),
     );
     expect(texteDeLaPersonne(refusLu.slice(REFUSAL_MARKER.length).trim())).toBe(
-      "Ce collègue IA ne fait pas partie de l'équipe de Chef d'équipe.",
+      "Ce collègue IA ne fait pas partie de ceux que Chef d'équipe peut consulter.",
     );
   });
 });
@@ -801,8 +806,8 @@ describe("une consultation qui n'aboutit pas", () => {
   });
 });
 
-describe("l'équipe que lit chaque tour du chef", () => {
-  test("les collègues consultables, quand il porte le marqueur", async () => {
+describe("les collègues que lit chaque tour d'un collègue qui consulte", () => {
+  test("les collègues consultables, quand il a des droits bot", async () => {
     const equipe = equipeFactice({
       membres: [
         SUBVENTIONS,
@@ -815,11 +820,11 @@ describe("l'équipe que lit chaque tour du chef", () => {
     expect(await outil.equipe?.()).toEqual([SUBVENTIONS]);
   });
 
-  test("sans marqueur, aucune équipe, et l'équipe n'est pas lue", async () => {
-    const equipe = equipeFactice({ marque: false });
+  test("sans droit bot, aucune section, et l'équipe n'est pas lue", async () => {
+    const equipe = equipeFactice({ membres: [] });
     const { subagents } = banc({ equipe });
     expect(await subagents.toolForRun(PARENT).equipe?.()).toBeNull();
-    expect(equipe.lectures.marque).toBe(1);
+    expect(equipe.lectures.consulte).toBe(1);
     expect(equipe.lectures.equipe).toBe(0);
   });
 

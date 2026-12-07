@@ -22,9 +22,10 @@ import {
   type EquipesDeps,
   echecs,
   equipeDuChef,
+  estIntegre,
   estUnRefusPourQuota,
   horsDu,
-  porteLeMarqueur,
+  PERSONNE_N_EST_CONSULTABLE,
   refus,
   verdictDeConsultation,
 } from "../src/agents/equipe";
@@ -32,17 +33,20 @@ import {
   ModelRefusedError,
   refusalSentence,
 } from "../src/agents/provider-refusal";
-import { teamLeadOf } from "../src/agents/team-lead";
 import { billingMessage } from "../src/model-billing";
 import { isMarkedUntrusted, markUntrusted } from "../src/untrusted-content";
 
 /*
- * Escouade (#82) : l'équipe d'un chef d'équipe, ses consignes, ses refus, son délai.
+ * Escouade (#82) : les collègues qu'un collègue IA peut consulter, ses consignes, ses refus, son
+ * délai. Spec 16 (#564) : plus de chef d'équipe marqué ; un collègue intégré consulte ceux que ses
+ * droits `bot` lui ouvrent.
  *
- * LES TEXTES SONT LUS DANS LA SPEC. Les consignes `team_lead` et le tableau des refus et échecs sont
- * relus dans `docs/produit/01-equipe-de-collegues.md` au moment du test : un mot changé d'un côté ou
- * de l'autre fait échouer ce fichier. C'est la seule façon de tenir « à la lettre » sans recopier le
- * texte une seconde fois dans un test qui le validerait contre lui-même.
+ * LES TEXTES SONT LUS DANS LES SPECS. La méthode des consignes et le tableau des refus et échecs sont
+ * relus dans `docs/produit/01-equipe-de-collegues.md`, les trois premières lignes des consignes, la
+ * phrase vide et le refus hors de l'équipe dans `docs/produit/16-sans-chef-d-equipe-marque.md`, au
+ * moment du test : un mot changé d'un côté ou de l'autre fait échouer ce fichier. C'est la seule
+ * façon de tenir « à la lettre » sans recopier le texte une seconde fois dans un test qui le
+ * validerait contre lui-même.
  */
 
 const SPEC = readFileSync(
@@ -57,18 +61,69 @@ const SPEC = readFileSync(
   "utf8",
 );
 
-/** Le bloc `text` qui suit « Texte lu par le modèle : », sans l'indentation de la liste. */
-function consignesDeLaSpec(): string {
-  const debut = SPEC.indexOf("Texte lu par le modèle :");
-  const ouvre = SPEC.indexOf("```text\n", debut);
-  const ferme = SPEC.indexOf("```", ouvre + 8);
+const SPEC_16 = readFileSync(
+  join(
+    import.meta.dir,
+    "..",
+    "..",
+    "docs",
+    "produit",
+    "16-sans-chef-d-equipe-marque.md",
+  ),
+  "utf8",
+);
+
+/** Le bloc `text` qui suit `repere` dans `spec`, sans l'indentation de la liste. */
+function blocApres(spec: string, repere: string): string {
+  const debut = spec.indexOf(repere);
+  const ouvre = spec.indexOf("```text\n", debut);
+  const ferme = spec.indexOf("```", ouvre + 8);
   if (debut < 0 || ouvre < 0 || ferme < 0)
-    throw new Error("Le bloc des consignes n'est plus dans la spec.");
-  return SPEC.slice(ouvre + "```text\n".length, ferme)
+    throw new Error(`Le bloc après « ${repere} » n'est plus dans la spec.`);
+  return spec
+    .slice(ouvre + "```text\n".length, ferme)
     .split("\n")
     .map((ligne) => ligne.replace(/^ {2}/, ""))
     .join("\n")
     .trimEnd();
+}
+
+/*
+ * Les consignes de la section `consultation` : les trois premières lignes et la phrase « Quand… » de
+ * la spec 16, puis la méthode de la spec 01, que la spec 16 garde.
+ */
+const TETE_16 = "Quand une demande touche le domaine de l'un d'eux :";
+const TETE_01 =
+  "Quand une demande touche le domaine d'un collègue de ton équipe :";
+function consignesDeLaSpec(): string {
+  const tete = blocApres(SPEC_16, "La section du prompt");
+  const methode = blocApres(SPEC, "Texte lu par le modèle :");
+  const fin = tete.indexOf(TETE_16);
+  const suite = methode.indexOf(TETE_01);
+  if (fin < 0 || suite < 0)
+    throw new Error("Les consignes ont perdu leur phrase « Quand… ».");
+  return tete.slice(0, fin) + TETE_16 + methode.slice(suite + TETE_01.length);
+}
+
+/** La phrase vide de la spec 16, sur une seule ligne. */
+function phraseVideDeLaSpec(): string {
+  const trouvee = SPEC_16.match(/Sans collègue consultable : « ([^»]+) »/);
+  if (!trouvee?.[1])
+    throw new Error("La phrase vide n'est plus dans la spec 16.");
+  return trouvee[1].replace(/\s+/g, " ").trim();
+}
+
+/** Le refus hors de l'équipe de la spec 16 : ses deux textes, chacun sur une ligne. */
+function horsEquipeDeLaSpec(): DeuxTextes {
+  const bloc = blocApres(SPEC_16, "reformulé :").replace(
+    /\n(?!Personne)/g,
+    " ",
+  );
+  const modele = bloc.match(/^Modèle : (.+)$/m)?.[1];
+  const personne = bloc.match(/^Personne : (.+)$/m)?.[1];
+  if (!modele || !personne)
+    throw new Error("Le refus hors de l'équipe n'est plus dans la spec 16.");
+  return { modele, personne };
 }
 
 /** Les lignes du tableau des refus et échecs (§2) : cas, texte du modèle, texte de la personne. */
@@ -109,12 +164,12 @@ const SUBVENTIONS = membre({
 const VEILLE = membre({ id: "veille", name: "Veille", role: "" });
 const COURRIER = membre({ id: "courrier", name: "Courrier", enPause: true });
 const DISTANT = membre({ id: "risk-analyst", name: "Analyste", distant: true });
-const equipe = (marque: boolean, membres: Coequipier[]): Equipe => ({
-  chef: { ...CHEF, marque },
+const equipe = (membres: Coequipier[]): Equipe => ({
+  chef: { ...CHEF, integre: true },
   membres,
 });
 
-describe("les consignes du chef d'équipe", () => {
+describe("les consignes de la section consultation", () => {
   test("sont celles de la spec, mot pour mot, avec une ligne par collègue", () => {
     const attendu = consignesDeLaSpec().replace(
       "- <nom> (<identifiant>) : <rôle>\n[une ligne par collègue que tu peux consulter]",
@@ -125,24 +180,21 @@ describe("les consignes du chef d'équipe", () => {
     );
     // Le gabarit a bien été trouvé : sinon le test comparerait la spec à elle-même.
     expect(attendu).toContain("- Veille (veille)");
+    expect(attendu).toStartWith("Tu peux consulter ces collègues IA :\n");
+    expect(attendu).toContain("1. Découpe-la en questions");
+    expect(attendu).not.toContain("chef d'équipe");
     expect(consignesDuChef([SUBVENTIONS, VEILLE])).toBe(attendu);
   });
 
   /*
-   * Escouade (#150) : un chef d'équipe sans collègue consultable garde ses consignes, pour savoir
-   * qu'il l'est, avec la phrase de la spec à la place de la liste (décision de Félix).
+   * Escouade (#150) : un collègue sans collègue consultable garde ses consignes, avec la phrase de la
+   * spec à la place de la liste. Spec 16 : la phrase ne dit plus « chef d'équipe ».
    */
-  test("une équipe vide garde les consignes, avec la phrase de la spec à la place de la liste", () => {
-    const debut = SPEC.indexOf("deviennent alors une seule");
-    const ouvre = SPEC.indexOf("```text\n", debut);
-    const ferme = SPEC.indexOf("```", ouvre + 8);
-    expect(debut).toBeGreaterThan(-1);
-    const phrase = SPEC.slice(ouvre + "```text\n".length, ferme)
-      .replace(/^ {2}/, "")
-      .trim();
-    expect(phrase).toStartWith("Tu es chef d'équipe. Personne");
+  test("sans collègue consultable, les consignes gardent la méthode, avec la phrase de la spec à la place de la liste", () => {
+    const phrase = phraseVideDeLaSpec();
+    expect(phrase).toBe(PERSONNE_N_EST_CONSULTABLE);
     const attendu = consignesDeLaSpec().replace(
-      "Tu es chef d'équipe. Ton équipe :\n- <nom> (<identifiant>) : <rôle>\n[une ligne par collègue que tu peux consulter]",
+      "Tu peux consulter ces collègues IA :\n- <nom> (<identifiant>) : <rôle>\n[une ligne par collègue que tu peux consulter]",
       phrase,
     );
     // Le gabarit a bien été trouvé : sinon le test comparerait la spec à elle-même.
@@ -182,21 +234,26 @@ describe("les refus et les échecs", () => {
       personne: remplir(personne, valeurs),
     };
   };
-  /** Escouade (#150) : la cellule du refus hors équipe donne aussi le texte d'une équipe vide. */
-  const SANS_CONSULTABLE = " Si personne de l'équipe n'est consultable : ";
+  /*
+   * Spec 16 : le refus hors de l'équipe prend le texte de la spec 16 ; sans collègue consultable, la
+   * liste est remplacée par la phrase vide.
+   */
+  const LISTE = "<Nom> (<identifiant>), … .";
   const horsEquipe = () => {
-    const { modele, personne } = ligne("Le collègue n'est pas dans l'équipe");
-    const [avecEquipe, sansEquipe] = modele.split(SANS_CONSULTABLE);
-    if (!avecEquipe || !sansEquipe)
-      throw new Error("La cellule du refus hors équipe a perdu un cas.");
+    const { modele, personne } = horsEquipeDeLaSpec();
+    if (!modele.endsWith(LISTE))
+      throw new Error("Le refus hors de l'équipe a perdu sa liste.");
+    const tete = modele.slice(0, -LISTE.length);
+    const debut = remplir(tete, { identifiant: "inconnu" });
+    const pour = remplir(personne, { Nom: CHEF.name });
     return {
       avecEquipe: {
-        modele: remplir(sansMarque(avecEquipe), valeurs),
-        personne: remplir(personne, valeurs),
+        modele: `${debut}Subventions (subventions), Veille (veille).`,
+        personne: pour,
       },
       sansEquipe: {
-        modele: remplir(sansMarque(sansEquipe), valeurs),
-        personne: remplir(personne, valeurs),
+        modele: `${debut.replace(/Tu peux consulter : $/, "")}${phraseVideDeLaSpec()}`,
+        personne: pour,
       },
     };
   };
@@ -206,18 +263,16 @@ describe("les refus et les échecs", () => {
   });
 
   test("chaque refus donne au modèle et à la personne le texte de la spec", () => {
-    expect(refus.pasChef(CHEF.name)).toEqual(
-      attendu("Le demandeur n'est pas chef", true),
-    );
+    // Spec 16 : le refus « pas chef d'équipe » est parti avec le marqueur.
+    expect(refus).not.toHaveProperty("pasChef");
     expect(
       refus.horsEquipe("inconnu", [SUBVENTIONS, VEILLE], CHEF.name),
     ).toEqual(horsEquipe().avecEquipe);
-    // Escouade (#150) : et non plus « Ton équipe : aucun collègue. ».
     expect(refus.horsEquipe("inconnu", [], CHEF.name)).toEqual(
       horsEquipe().sansEquipe,
     );
     expect(refus.horsEquipe("inconnu", [], CHEF.name).modele).not.toContain(
-      "Ton équipe :",
+      "Tu peux consulter :",
     );
     expect(refus.enPause("Subventions")).toEqual(
       attendu("Le collègue est en pause", true),
@@ -343,12 +398,22 @@ describe("le nom du produit dans le refus d'un collègue distant", () => {
 });
 
 describe("le verdict d'une consultation", () => {
-  const complete = equipe(true, [COURRIER, DISTANT, SUBVENTIONS, VEILLE]);
+  const complete = equipe([COURRIER, DISTANT, SUBVENTIONS, VEILLE]);
 
-  test("un collègue qui n'est pas chef d'équipe ne consulte personne", () => {
-    expect(verdictDeConsultation(equipe(false, []), "subventions")).toEqual({
+  // Spec 16 : sans droit `bot`, ou pour un demandeur distant, l'équipe lue est vide.
+  test("un collègue qui ne peut consulter personne reçoit le refus hors de l'équipe", () => {
+    expect(verdictDeConsultation(equipe([]), "subventions")).toEqual({
       ok: false,
-      refus: refus.pasChef(CHEF.name),
+      refus: refus.horsEquipe("subventions", [], CHEF.name),
+    });
+    expect(
+      verdictDeConsultation(
+        { chef: { ...CHEF, integre: false }, membres: [] },
+        "subventions",
+      ),
+    ).toEqual({
+      ok: false,
+      refus: refus.horsEquipe("subventions", [], CHEF.name),
     });
   });
 
@@ -378,7 +443,7 @@ describe("le verdict d'une consultation", () => {
       distant: true,
       creeDansLInterface: true,
     });
-    const verdict = verdictDeConsultation(equipe(true, [cree]), "redaction");
+    const verdict = verdictDeConsultation(equipe([cree]), "redaction");
     expect(verdict).toEqual({
       ok: false,
       refus: refus.creeDansLInterface("Rédaction"),
@@ -408,9 +473,10 @@ describe("le verdict d'une consultation", () => {
     });
     // Un identifiant qui porte des majuscules se nomme aussi en minuscules.
     const ancien = membre({ id: "Veille-Presse", name: "Veille presse" });
-    expect(
-      verdictDeConsultation(equipe(true, [ancien]), "veille-presse"),
-    ).toEqual({ ok: true, collegue: ancien });
+    expect(verdictDeConsultation(equipe([ancien]), "veille-presse")).toEqual({
+      ok: true,
+      collegue: ancien,
+    });
   });
 
   test("l'identifiant cité dans le refus est coupé à 60 caractères", () => {
@@ -532,62 +598,27 @@ describe("un refus du fournisseur pour quota", () => {
   });
 });
 
-describe("le marqueur", () => {
-  test("seul un collègue intégré dont la configuration dit teamLead: true", () => {
+describe("le demandeur intégré", () => {
+  // Spec 16 (question 6) : le genre de sa ligne, et lui seul ; la configuration n'est plus lue.
+  test("seule une ligne de collègue intégré l'est, quelle que soit sa configuration", () => {
     expect(
-      porteLeMarqueur({
+      estIntegre({
         id: "a",
         type: "built_in",
         configuration: { teamLead: true },
       }),
     ).toBe(true);
+    expect(estIntegre({ id: "a", type: "built_in", configuration: null })).toBe(
+      true,
+    );
     expect(
-      porteLeMarqueur({
+      estIntegre({
         id: "a",
         type: "remote_ag_ui",
         configuration: { teamLead: true },
       }),
     ).toBe(false);
-    expect(
-      porteLeMarqueur({
-        id: "a",
-        type: "built_in",
-        configuration: { teamLead: "true" },
-      }),
-    ).toBe(false);
-    expect(
-      porteLeMarqueur({ id: "a", type: "built_in", configuration: null }),
-    ).toBe(false);
-    expect(porteLeMarqueur(undefined)).toBe(false);
-  });
-
-  /*
-   * Escouade (#150) : la lecture de l'écran (`teamLeadOf`, #81), pas une seconde copie. Une
-   * configuration qu'un ancien bureau a écrite en chaîne JSON porte le même marqueur pour l'écran et
-   * pour la consultation.
-   */
-  test("est celui que lit l'écran, configuration en chaîne JSON comprise", () => {
-    const lignes = [
-      { type: "built_in", configuration: JSON.stringify({ teamLead: true }) },
-      { type: "built_in", configuration: JSON.stringify({ teamLead: false }) },
-      { type: "built_in", configuration: "pas du JSON" },
-      {
-        type: "remote_ag_ui",
-        configuration: JSON.stringify({ teamLead: true }),
-      },
-      { type: "built_in", configuration: { teamLead: true } },
-    ];
-    for (const ligne of lignes)
-      expect(porteLeMarqueur({ id: "a", ...ligne })).toBe(
-        teamLeadOf(ligne.type, ligne.configuration).on,
-      );
-    expect(
-      porteLeMarqueur({
-        id: "a",
-        type: "built_in",
-        configuration: JSON.stringify({ teamLead: true }),
-      }),
-    ).toBe(true);
+    expect(estIntegre(undefined)).toBe(false);
   });
 });
 
@@ -607,8 +638,9 @@ describe("l'équipe, relue pour une personne", () => {
     ...over,
   });
   const lignes: Record<string, { type: string; configuration: unknown }> = {
-    chef: { type: "built_in", configuration: { teamLead: true } },
+    chef: { type: "built_in", configuration: {} },
     seul: { type: "built_in", configuration: {} },
+    "chef-distant": { type: "remote_ag_ui", configuration: {} },
     subventions: { type: "built_in", configuration: {} },
     veille: { type: "built_in", configuration: {} },
     cache: { type: "built_in", configuration: {} },
@@ -630,7 +662,7 @@ describe("l'équipe, relue pour une personne", () => {
       profil("sans-droit", "Sans droit"),
     ],
     atteignables: async (chefId) =>
-      chefId === "chef"
+      chefId === "chef" || chefId === "chef-distant"
         ? [
             "chef",
             "veille",
@@ -641,7 +673,9 @@ describe("l'équipe, relue pour une personne", () => {
             "pause",
             "invisible",
           ]
-        : ["veille"],
+        : chefId === "seul"
+          ? []
+          : ["veille"],
     enPause: async (_personne, id) => id === "pause",
     lignes: async (ids) =>
       ids.flatMap((id) => {
@@ -651,9 +685,9 @@ describe("l'équipe, relue pour une personne", () => {
     ...over,
   });
 
-  test("un chef d'équipe : ses droits bot que la personne voit, triés par nom", async () => {
+  test("un collègue intégré : ses droits bot que la personne voit, triés par nom", async () => {
     const lue = await createEquipes(deps()).equipe("personne", "chef");
-    expect(lue.chef).toEqual({ id: "chef", name: "Chef", marque: true });
+    expect(lue.chef).toEqual({ id: "chef", name: "Chef", integre: true });
     expect(lue.membres).toEqual([
       {
         id: "distant",
@@ -686,31 +720,62 @@ describe("l'équipe, relue pour une personne", () => {
     ]);
   });
 
-  test("un collègue sans marqueur n'a pas d'équipe, même avec des droits bot", async () => {
+  // Spec 16 : plus de marqueur. Un collègue intégré avec un droit `bot` consulte et lit la section.
+  test("un collègue intégré consulte dès qu'il a un droit bot, sans marqueur", async () => {
     const equipes = createEquipes(deps());
-    expect(await equipes.marque("seul")).toBe(false);
+    expect(await equipes.consulte("chef")).toBe(true);
+    // « sans-droit » a un droit vers Veille dans ces dépendances, et aucune configuration.
+    expect(await equipes.consulte("sans-droit")).toBe(true);
+    expect(
+      (await equipes.equipe("personne", "sans-droit")).membres.map((m) => m.id),
+    ).toEqual(["veille"]);
+  });
+
+  test("un collègue sans droit bot ne consulte personne", async () => {
+    const equipes = createEquipes(deps());
+    expect(await equipes.consulte("seul")).toBe(false);
     expect(await equipes.equipe("personne", "seul")).toEqual({
-      chef: { id: "seul", name: "seul", marque: false },
+      chef: { id: "seul", name: "seul", integre: true },
       membres: [],
     });
   });
 
-  test("le marqueur est relu à chaque fois", async () => {
-    let marque = true;
+  // Question 6 : le demandeur reste un collègue intégré, même avec des droits `bot`.
+  test("un demandeur distant ne consulte personne, même avec des droits bot", async () => {
+    const equipes = createEquipes(deps());
+    expect(await equipes.consulte("chef-distant")).toBe(false);
+    expect(await equipes.equipe("personne", "chef-distant")).toEqual({
+      chef: { id: "chef-distant", name: "chef-distant", integre: false },
+      membres: [],
+    });
+    // Et sa consultation est refusée comme hors de l'équipe.
+    expect(
+      verdictDeConsultation(
+        await equipes.equipe("personne", "chef-distant"),
+        "veille",
+      ),
+    ).toEqual({
+      ok: false,
+      refus: refus.horsEquipe("veille", [], "chef-distant"),
+    });
+  });
+
+  test("le genre du demandeur est relu à chaque fois", async () => {
+    let genre = "built_in";
     const equipes = createEquipes(
       deps({
         lignes: async (ids) =>
           ids.map((id) => ({
             id,
-            type: "built_in",
-            configuration: { teamLead: id === "chef" && marque },
+            type: id === "chef" ? genre : "built_in",
+            configuration: {},
           })),
       }),
     );
-    expect(await equipes.marque("chef")).toBe(true);
-    marque = false;
-    expect(await equipes.marque("chef")).toBe(false);
-    expect((await equipes.equipe("personne", "chef")).chef.marque).toBe(false);
+    expect(await equipes.consulte("chef")).toBe(true);
+    genre = "remote_ag_ui";
+    expect(await equipes.consulte("chef")).toBe(false);
+    expect((await equipes.equipe("personne", "chef")).chef.integre).toBe(false);
   });
 
   test("un droit retiré compte à la lecture suivante", async () => {
@@ -774,7 +839,7 @@ describe("l'équipe, relue pour une personne", () => {
         }),
       ).equipe("personne", "chef");
       expect(lue).toEqual({
-        chef: { id: "chef", name: "chef", marque: true },
+        chef: { id: "chef", name: "chef", integre: true },
         membres: [],
       });
     });
@@ -801,7 +866,7 @@ describe("l'équipe, relue pour une personne", () => {
       expect(lue.membres).toEqual([]);
     });
 
-    test("des lignes illisibles ne donnent pas le marqueur", async () => {
+    test("des lignes illisibles ne font pas un demandeur intégré", async () => {
       const equipes = createEquipes(
         deps({
           lignes: async () => {
@@ -809,10 +874,11 @@ describe("l'équipe, relue pour une personne", () => {
           },
         }),
       );
-      expect(await equipes.marque("chef")).toBe(false);
-      expect((await equipes.equipe("personne", "chef")).chef.marque).toBe(
-        false,
-      );
+      expect(await equipes.consulte("chef")).toBe(false);
+      expect(await equipes.equipe("personne", "chef")).toEqual({
+        chef: { id: "chef", name: "Chef", integre: false },
+        membres: [],
+      });
     });
 
     test("un genre illisible compte comme distant", async () => {
@@ -824,7 +890,7 @@ describe("l'équipe, relue pour une personne", () => {
                   {
                     id: "chef",
                     type: "built_in",
-                    configuration: { teamLead: true },
+                    configuration: {},
                   },
                 ]
               : [],
@@ -846,7 +912,7 @@ describe("l'équipe, relue pour une personne", () => {
   });
 });
 
-describe("l'équipe que lit un tour de chef d'équipe", () => {
+describe("l'équipe que lit un tour de collègue qui consulte", () => {
   const outil = (over: Partial<GrantedTool> & { equipe?: unknown } = {}) =>
     ({
       name: SUBAGENT_TOOL,

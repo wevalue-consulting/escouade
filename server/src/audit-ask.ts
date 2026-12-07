@@ -291,8 +291,7 @@ const INITIATORS: Record<string, string> = {
   routine: "a routine on a schedule, with nobody watching",
   handoff: "another Bot handing work on",
   // Escouade (#82)
-  consultation:
-    "a team lead consulting a colleague of its team, who only reads",
+  consultation: "a consulting Bot asking a colleague, who only reads",
   responsibility: "a responsibility the Bot watches for",
   memory: "a follow-up the Bot set itself",
   // Escouade (#118) : un accesseur, pour lire le nom du produit à l'appel et non à l'import.
@@ -310,7 +309,7 @@ const STARTERS: Record<string, string> = {
   routine: "a routine",
   handoff: "another Bot",
   // Escouade (#82)
-  consultation: "a team lead's consultation",
+  consultation: "a consulting Bot",
   responsibility: "a goal",
   memory: "a follow-up",
   get deployment() {

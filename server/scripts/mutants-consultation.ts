@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Mutants de la consultation (#82) : un chef d'équipe consulte un collègue de son équipe, en lecture
- * seule. Chaque garantie de la spec 01 (« Ce qu'on ajoute », 1 à 3) est cassée à son tour, et une
+ * Mutants de la consultation (#82) : un collègue IA consulte un collègue que ses droits `bot` lui
+ * ouvrent, en lecture seule (spec 16 : plus de chef d'équipe marqué). Chaque garantie de la spec 01 (« Ce qu'on ajoute », 1 à 3) est cassée à son tour, et une
  * suite doit le voir.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-consultation.ts         # depuis la racine
@@ -75,7 +75,6 @@ const NOUVELLE = "app/src/routes/_authed/_app/channel/new.tsx";
 const VUE = "app/src/components/channels/conversation-view.tsx";
 const REQUETES = "app/src/lib/agents/queries.ts";
 // Escouade (#150) : les six suites de la consultation, et trois relevées par les revues.
-const TEAM_LEAD = "server/src/agents/team-lead.ts";
 const TOOL_SEARCH = "server/src/agents/tool-search.ts";
 const CALL_POLICY = "server/src/plugins/plugin-store/call-policy.ts";
 const DRY_RUN = "server/src/computer/policy-dry-run.ts";
@@ -107,30 +106,31 @@ type Mutant = {
 };
 
 const MUTANTS: Mutant[] = [
-  // L'équipe : le marqueur, les droits, la visibilité, la pause, relus et échouant fermé.
-  // #150 : la consultation lit le marqueur par `teamLeadOf`, la lecture de l'écran.
+  // L'équipe : le demandeur intégré, les droits, la visibilité, la pause, relus et échouant fermé.
   {
-    name: "un collègue distant porte le marqueur",
-    group: "équipe",
-    file: TEAM_LEAD,
-    from: 'const markable = type === "built_in";',
-    to: "const markable = true;",
-    suites: [EQUIPE_TESTS],
-  },
-  {
-    name: "un marqueur qui n'est pas le booléen true compte",
-    group: "équipe",
-    file: TEAM_LEAD,
-    from: "stored?.teamLead !== true",
-    to: "!stored?.teamLead",
-    suites: [EQUIPE_TESTS],
-  },
-  {
-    name: "un collègue sans marqueur a une équipe",
+    // Spec 16 (#564) : à la place du marqueur, le droit `bot` lu au verdict.
+    name: "le droit bot n'est pas lu au verdict",
     group: "équipe",
     file: EQUIPE,
-    from: "      if (!estChef)\n",
+    from: "droits(chefId).then((ids) => new Set(ids))",
+    to: "droits(chefId).then(() => ({ has: (_id: string) => true }))",
+    suites: [EQUIPE_TESTS, CONSULTATION_TESTS, INTEGRATION],
+  },
+  {
+    // Spec 16 (question 6) : le demandeur reste un collègue intégré.
+    name: "la règle du demandeur intégré est retirée",
+    group: "équipe",
+    file: EQUIPE,
+    from: "      if (!integre)\n",
     to: "      if (false)\n",
+    suites: [EQUIPE_TESTS, INTEGRATION],
+  },
+  {
+    name: "un demandeur distant lit la section consultation",
+    group: "équipe",
+    file: EQUIPE,
+    from: "      return estIntegre(ligne) && permis.length > 0;",
+    to: "      return permis.length > 0;",
     suites: [EQUIPE_TESTS],
   },
   {
@@ -182,12 +182,12 @@ const MUTANTS: Mutant[] = [
     suites: [EQUIPE_TESTS],
   },
   {
-    name: "le verdict ne lit pas le marqueur",
+    name: "un collègue sans droit bot lit la section consultation",
     group: "équipe",
     file: EQUIPE,
-    from: "  if (!equipe.chef.marque)\n",
-    to: "  if (false)\n",
-    suites: [EQUIPE_TESTS, CONSULTATION_TESTS, INTEGRATION],
+    from: "      return estIntegre(ligne) && permis.length > 0;",
+    to: "      return estIntegre(ligne) && permis.length >= 0;",
+    suites: [EQUIPE_TESTS, INTEGRATION],
   },
   {
     name: "un collègue distant est consulté",
@@ -255,10 +255,10 @@ const MUTANTS: Mutant[] = [
     suites: [EQUIPE_TESTS, PROMPT_TESTS, INTEGRATION],
   },
   {
-    name: "la section team_lead n'est pas dans le prompt",
+    name: "la section consultation n'est pas dans le prompt",
     group: "équipe",
     file: COPILOT,
-    from: 'promptSection("team_lead", consignesDuChef(run.equipe))',
+    from: 'promptSection("consultation", consignesDuChef(run.equipe))',
     to: "[]",
     suites: [PROMPT_TESTS, INTEGRATION],
   },
@@ -279,10 +279,10 @@ const MUTANTS: Mutant[] = [
     suites: [INTEGRATION],
   },
   {
-    name: "l'équipe lue à chaque tour lit tout le monde avant le marqueur",
+    name: "l'équipe lue à chaque tour lit tout le monde avant de savoir s'il consulte",
     group: "équipe",
     file: SUBAGENT,
-    from: "!consultation ||\n            !(await consultation.equipes.marque(parent.botId))",
+    from: "!consultation ||\n            !(await consultation.equipes.consulte(parent.botId))",
     to: "!consultation",
     suites: [CONSULTATION_TESTS],
   },
@@ -290,8 +290,8 @@ const MUTANTS: Mutant[] = [
     name: "l'équipe lue à chaque tour compte les collègues en pause et distants",
     group: "équipe",
     file: SUBAGENT,
-    from: "return equipe.chef.marque ? consultables(equipe) : null;",
-    to: "return equipe.chef.marque ? equipe.membres : null;",
+    from: "return equipe.chef.integre ? consultables(equipe) : null;",
+    to: "return equipe.chef.integre ? equipe.membres : null;",
     suites: [CONSULTATION_TESTS, INTEGRATION],
   },
 
@@ -451,11 +451,11 @@ const MUTANTS: Mutant[] = [
     suites: [CONSULTATION_TESTS],
   },
   {
-    name: "sans consultation câblée, nommer un collègue lance une copie du chef",
+    name: "sans consultation câblée, nommer un collègue lance une copie du demandeur",
     group: "lancement",
     file: SUBAGENT,
-    from: "if (!consultation) return refuse(refus.pasChef(parent.botId));",
-    to: "if (!consultation) return {};",
+    from: "if (!consultation)\n          return refuse(refus.horsEquipe(consulte, [], parent.botId));",
+    to: "if (!consultation)\n          return {};",
     suites: [CONSULTATION_TESTS],
   },
   {
@@ -956,11 +956,11 @@ const MUTANTS: Mutant[] = [
     suites: [EQUIPE_TESTS],
   },
   {
-    name: "un chef sans collègue consultable lit une liste vide au lieu de la phrase de la spec",
+    name: "un collègue sans collègue consultable lit une liste vide au lieu de la phrase de la spec",
     group: "équipe",
     file: EQUIPE,
-    from: `      : [\`Tu es chef d'équipe. \${PERSONNE_N_EST_CONSULTABLE}\`];`,
-    to: '      : ["Tu es chef d\'équipe. Ton équipe :"];',
+    from: "      : [PERSONNE_N_EST_CONSULTABLE];",
+    to: '      : ["Tu peux consulter ces collègues IA :"];',
     suites: [EQUIPE_TESTS, PROMPT_TESTS],
   },
   {
@@ -969,14 +969,6 @@ const MUTANTS: Mutant[] = [
     file: EQUIPE,
     from: "    : PERSONNE_N_EST_CONSULTABLE;",
     to: '    : "Ton équipe : aucun collègue.";',
-    suites: [EQUIPE_TESTS],
-  },
-  {
-    name: "la consultation relit le marqueur par sa propre copie, sans la configuration en chaîne JSON",
-    group: "équipe",
-    file: EQUIPE,
-    from: "  return ligne !== undefined && teamLeadOf(ligne.type, ligne.configuration).on;",
-    to: '  return ligne?.type === "built_in" && (ligne.configuration as { teamLead?: unknown } | null)?.teamLead === true;',
     suites: [EQUIPE_TESTS],
   },
   {

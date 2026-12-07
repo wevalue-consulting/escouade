@@ -3076,16 +3076,14 @@ const identityGithubCallback =
     : undefined;
 
 /*
- * Escouade (#84) : l'accueil de chacun (spec 03 §2 et §3) : les collègues du paquet, le chef d'équipe
- * d'abord, et les propositions de première tâche retenues pour la personne, lues sans rien écrire
+ * Escouade (#84) : l'accueil de chacun (spec 03 §2 et §3) : les collègues du paquet, dans son ordre
+ * (spec 16), et les propositions de première tâche retenues pour la personne, lues sans rien écrire
  * (`accueil/propositions.ts`).
  */
 const userPreferencesStore = createUserPreferencesStore(database);
 const accueil = createAccueil({
   paquet: tenantPackage.agents,
   collegues: (actor) => agentProfileStore.list(actor),
-  chefDEquipe: async (agentId) =>
-    (await pluginStore.teamLeadOf(agentId))?.on === true,
   serveurs: () => pluginStore.listServers(),
   connexions: (userId) => pluginStore.ownConnections(userId),
 });

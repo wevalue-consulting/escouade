@@ -196,6 +196,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "bot.follow_up_scheduled": "Schedule a follow-up",
   "bot.follow_up_cancelled": "Cancel a follow-up",
   "bot.handoff_stopped": "Stop handing work on",
+  // Escouade (spec 16, question 11) : plus écrits depuis la spec 16 ; gardés pour l'historique.
   "bot.team_lead_marked": "Make a Bot a team lead",
   "bot.team_lead_unmarked": "Stop a Bot being a team lead",
   "component.granted": "Give a component to a Bot",

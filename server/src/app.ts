@@ -1850,11 +1850,8 @@ export function createApp(
                 pluginStore.botsReachableFrom(agentId),
               // The same answer the write path checks, read up front so the screen can say it once.
               canHandOn: (agentId) => pluginStore.agentCanHandOn(agentId),
-              // Escouade (#81) : le chef d'équipe et ce qui vient du paquet, pour la même section.
+              // Escouade (#81, spec 16) : ce qui vient du paquet, pour la même section.
               team: {
-                teamLeadOf: (agentId) => pluginStore.teamLeadOf(agentId),
-                setTeamLead: (agentId, on) =>
-                  pluginStore.setTeamLead(agentId, on),
                 packageBotGrants: (agentId) =>
                   pluginStore.packageBotGrants(agentId),
               },

@@ -5,10 +5,11 @@ import { type Coequipier, consignesDuChef } from "../src/agents/equipe";
 import { builtInAgentConfiguration } from "../src/copilot";
 
 /*
- * Escouade (#82) : la section `team_lead` du prompt d'un chef d'équipe. Juste après son rôle (ce
- * qu'il fait) et avant les consignes de la personne : elle dit comment il travaille avec son équipe
- * (spec 01, §1). La liste est celle du tour, lue avec son outil `run_subagent` ; le chemin réel, du
- * marqueur au prompt que reçoit le modèle, est dans `consultation.integration.test.ts`.
+ * Escouade (#82, spec 16) : la section `consultation` du prompt d'un collègue intégré qui a au moins
+ * un droit `bot` (question 7). Juste après son rôle (ce qu'il fait) et avant les consignes de la
+ * personne : elle dit qui il peut consulter et comment (spec 01, §1). La liste est celle du tour, lue
+ * avec son outil `run_subagent` ; le chemin réel, du droit `bot` au prompt que reçoit le modèle, est
+ * dans `consultation.integration.test.ts`. Le fichier garde son nom, celui que citent les bancs.
  */
 
 const chef = {
@@ -55,32 +56,39 @@ const promptWith = (equipe?: readonly Coequipier[]) => {
   return String((configuration as { prompt?: unknown }).prompt);
 };
 
-describe("la section team_lead", () => {
+describe("la section consultation", () => {
   test("se place juste après le rôle et avant les consignes de la personne", () => {
     const sections = sectionsOf(promptWith(EQUIPE));
     const role = sections.indexOf("role");
     expect(role).toBeGreaterThan(-1);
-    expect(sections[role + 1]).toBe("team_lead");
+    expect(sections[role + 1]).toBe("consultation");
+    expect(sections).not.toContain("team_lead");
     expect(sections[role + 2]).toBe("person_instructions");
   });
 
   test("porte les consignes de la spec, avec l'équipe du tour", () => {
-    expect(sectionOf(promptWith(EQUIPE), "team_lead")).toBe(
+    expect(sectionOf(promptWith(EQUIPE), "consultation")).toBe(
       consignesDuChef(EQUIPE),
     );
+    // Spec 16, §1 : les trois premières lignes, au mot près ; la méthode ne change pas.
+    expect(consignesDuChef(EQUIPE)).toStartWith(
+      "Tu peux consulter ces collègues IA :\n- Subventions (subventions) : Instruit les demandes de subvention.\n- Veille (veille)\n\nQuand une demande touche le domaine de l'un d'eux :\n1. Découpe-la en questions, une par collègue concerné.\n",
+    );
+    expect(consignesDuChef(EQUIPE)).not.toContain("chef d'équipe");
+    expect(consignesDuChef(EQUIPE)).not.toContain("ton équipe");
   });
 
-  test("une équipe vide garde la section : le chef sait qu'il est chef", () => {
-    expect(sectionOf(promptWith([]), "team_lead")).toBe(consignesDuChef([]));
+  test("sans collègue consultable, il garde la section : il sait qu'il peut consulter", () => {
+    expect(sectionOf(promptWith([]), "consultation")).toBe(consignesDuChef([]));
     // Escouade (#150) : et que personne n'est consultable, plutôt qu'une liste vide.
-    expect(sectionOf(promptWith([]), "team_lead")).toStartWith(
-      "Tu es chef d'équipe. Personne de ton équipe n'est consultable pour l'instant.",
+    expect(sectionOf(promptWith([]), "consultation")).toStartWith(
+      "Aucun des collègues IA que tu peux consulter n'est disponible pour l'instant.\n\nQuand une demande touche le domaine de l'un d'eux :",
     );
   });
 
-  test("un collègue qui n'est pas chef d'équipe n'a pas la section", () => {
+  test("un collègue qui ne peut consulter personne n'a pas la section", () => {
     const prompt = promptWith();
-    expect(sectionsOf(prompt)).not.toContain("team_lead");
-    expect(prompt).not.toContain("Tu es chef d'équipe");
+    expect(sectionsOf(prompt)).not.toContain("consultation");
+    expect(prompt).not.toContain("Tu peux consulter ces collègues IA");
   });
 });
