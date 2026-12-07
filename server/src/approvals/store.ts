@@ -331,6 +331,32 @@ export function createApprovalStore(
         return rows.length === 1;
       });
     },
+    // Escouade (#458) : l'accord à usage unique, utilisé par un seul appel. Voir `useOnce` (./types.ts).
+    async useOnce(owner, id, call, usable) {
+      return database.transaction(async (tx) => {
+        const [request] = await tx
+          .select()
+          .from(approvalRequests)
+          .where(owned(owner, id))
+          .for("update")
+          .limit(1);
+        if (!request || !usable(request)) return "unusable";
+        const by = request.action.accordUtilisePar;
+        if (by)
+          return by.runId === call.runId && by.toolCallId === call.toolCallId
+            ? "same"
+            : "other";
+        const action: ApprovalAction = {
+          ...request.action,
+          accordUtilisePar: { runId: call.runId, toolCallId: call.toolCallId },
+        };
+        await tx
+          .update(approvalRequests)
+          .set({ action })
+          .where(owned(owner, id));
+        return "claimed";
+      });
+    },
     async saveResult(owner, id, result) {
       const rows = await database
         .update(approvalRequests)

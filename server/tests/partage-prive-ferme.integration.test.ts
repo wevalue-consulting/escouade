@@ -19,6 +19,7 @@ import { setEdition } from "../src/edition";
 import {
   createPrivateShareCheck,
   PRIVATE_SHARE_EFFECT,
+  PRIVATE_SHARE_SEND_AGAIN,
   PRIVATE_SHARE_TOOL_REF,
   type PrivateShareInput,
 } from "../src/proactive/private-share";
@@ -162,7 +163,10 @@ test("la carte d'un partage privé est fermée, et le serveur n'en accepte que d
   expect((await service.decide(owner, card.id, "allow_once")).status).toBe(
     "approved",
   );
-  // La reprise du même partage, dans la même conversation, passe sans redemander.
+  // Escouade (#458) : la reprise de la demande rend au collègue IA la consigne de renvoyer, qui
+  // rend l'accord utilisable une fois (`approvals/execute.ts`).
+  await store.saveResult(owner, card.id, { content: PRIVATE_SHARE_SEND_AGAIN });
+  // Le renvoi du même partage, dans la même conversation, passe sans redemander.
   expect((await check(share(here, content))).status).toBe("allowed");
   // Un autre contenu vers le même public redemande, fermé aussi : rien de durable n'a été enregistré.
   const next = await check(share(here, `${content} Et les effectifs aussi.`));

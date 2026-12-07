@@ -197,6 +197,13 @@ export type ApprovalAction = ApprovalCandidate & {
    * l'empreinte : ce n'est pas ce que la personne valide sur cette carte.
    */
   actionRetenue?: { approvalId: string; actionDigest: string };
+  /**
+   * Escouade (#458) : l'appel qui a fait partir l'envoi qu'un « Autoriser une fois » permettait. Un
+   * accord à usage unique ne fait partir qu'un envoi : le premier appel qui l'utilise l'inscrit ici
+   * (`useOnce`), et l'accord ne sert plus à aucun autre. Hors de l'empreinte, et hors de la réponse
+   * (`result`), que la reprise rend telle quelle à la conversation.
+   */
+  accordUtilisePar?: { runId: string; toolCallId: string };
 };
 export type ApprovalRecord = {
   id: string;
@@ -435,6 +442,19 @@ export type ApprovalStore = {
    * where every change asks first. Absent where there are no tasks.
    */
   asksEveryChange?(ownerUserId: string, threadId: string): Promise<boolean>;
+  /**
+   * Escouade (#458) : utilise, une seule fois, l'accord de cette demande pour l'envoi de cet appel.
+   * Sous verrou : `usable` dit si l'accord peut encore servir, lu sur la ligne verrouillée ; le premier
+   * appel qui l'utilise est inscrit (`accordUtilisePar`). `same` : cet appel l'a déjà utilisé ;
+   * `other` : un autre appel ; `unusable` : il ne peut pas servir, ou la demande n'existe pas. Absente
+   * d'un magasin, aucun accord à usage unique ne sert : le contrôle redemande.
+   */
+  useOnce?(
+    ownerUserId: string,
+    id: string,
+    call: { runId: string; toolCallId: string },
+    usable: (record: ApprovalRecord) => boolean,
+  ): Promise<"claimed" | "same" | "other" | "unusable">;
   policy?: ApprovalPolicyStore;
 };
 /** Whether an approval may be answered with "Always allow here". Shared with the browser. */
