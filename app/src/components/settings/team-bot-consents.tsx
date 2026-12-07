@@ -13,8 +13,8 @@ import { t } from "@/lib/i18n";
 import { clearTeamBotConsentsMutationOptions } from "@/lib/team-bots";
 
 /**
- * A Bot someone shared with you uses its owner's connected apps unless you let it use yours on the
- * card it shows you. This forgets every one of those answers, so each such Bot asks again.
+ * A Bot someone shared with you never uses its owner's accounts (#601): it uses yours, once you let
+ * it on the card it shows you. This forgets every one of those answers, so each such Bot asks again.
  *
  * On Approvals rather than Connections because it is an answer to "may this Bot use my apps",
  * which is the question every other row on Approvals answers, not a connection of its own.
@@ -27,8 +27,8 @@ export function TeamBotConsents() {
   return (
     <PageSection
       description={t(
-        "Un collègue IA partagé avec vous utilise les applications de son propriétaire. Il n'utilise les vôtres que là où vous avez dit oui dans une conversation.",
-        "A Bot shared with you uses its owner's apps. It uses yours only where you said yes in a conversation.",
+        "Un collègue IA partagé avec vous n'utilise jamais les comptes de son propriétaire. Il n'utilise les vôtres que là où vous avez dit oui dans une conversation.",
+        "A Bot shared with you never uses its owner's accounts. It uses yours only where you said yes in a conversation.",
       )}
       title={t("Collègues IA partagés", "Shared Bots")}
     >

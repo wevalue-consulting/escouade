@@ -2402,6 +2402,23 @@ Les Google Docs, Sheets et Slides sont exportés en texte ; depuis #571, un docu
 OpenDocument texte déposé tel quel est téléchargé, puis lu par le même lecteur qu'une pièce jointe
 (voir le guide du RSSI, « Les documents Word et OpenDocument joints »).
 
+**Les droits.** Le collègue IA ne voit que ce que la personne qui lui parle peut ouvrir dans son
+Drive : c'est Google qui décide, avec son jeton. Un collègue IA d'équipe publié prend le compte de la
+personne qui lui parle, avec son accord, jamais celui de son propriétaire, même quand un
+administrateur lui a donné Google Drive et que son propriétaire a connecté le sien. Une personne qui
+n'a pas connecté son Drive est invitée à le faire ; rien ne part sur le compte d'un autre. Avant
+#601, ce collègue IA lisait le Drive de son propriétaire pour toute personne qui lui parlait, y
+compris par une tâche programmée ou une consultation. L'ajout par adresse est refusé sur tout
+`googleapis.com` (`www`, `content`, `drive` et les autres) : Google y sert la même API Drive.
+
+**« Autoriser une fois ».** Sur le collègue IA d'équipe d'un autre, l'accord d'une fois de la
+personne n'est dépensé que par l'appel qui part vraiment, après le don, les règles et sa validation.
+Un appel qu'une règle refuse, ou une écriture qui attend encore sa validation, le lui laisse ; une
+écriture qu'elle valide part sur cet accord (#601). La lecture faite avec le compte de la personne
+pour préparer la carte de validation (par exemple le document parent pour Docs, le dossier pour
+Fichiers) part sur cet accord sans le dépenser : elle fait partie de l'action. Si la personne refuse
+la validation, l'accord lui reste.
+
 **Ce qu'il faut.** Un projet Google Cloud de l'administration, où vous posez trois choses :
 
 1. L'API Google Drive activée (`drive.googleapis.com`), et elle seule.

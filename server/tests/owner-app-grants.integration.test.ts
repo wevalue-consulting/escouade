@@ -466,7 +466,12 @@ describe("a Team Bot whose owner gave it their own Gmail", () => {
     expect(await teamBots.credentialActorFor(owner, bot)(ref)).toBe(owner);
   });
 
-  test("the same Bot given Gmail by an admin uses the owner's account, as before", async () => {
+  /*
+   * Escouade (#601) : upstream, an administrator's grant put the call on the owner's account, for
+   * every teammate. It no longer does: the teammate's own, behind their consent, as for an owner's
+   * grant.
+   */
+  test("the same Bot given Gmail by an admin uses the teammate's own account too, never the owner's", async () => {
     const bot = await botOf(owner);
     await connect(owner);
     await connect(teammate);
@@ -476,12 +481,28 @@ describe("a Team Bot whose owner gave it their own Gmail", () => {
       emails: [],
       groups: [],
     });
-    expect(
-      await teamBots.credentialActorFor(teammate, bot)(`${GMAIL}/FETCH`),
-    ).toBe(owner);
+    const teammateCall = teamBots.credentialActorFor(teammate, bot);
+    const asked = await teammateCall(`${GMAIL}/FETCH`).catch(
+      (error: unknown) => error,
+    );
+    expect(asked).toBeInstanceOf(PluginRefusedError);
+    expect((asked as Error).message).toStartWith(TEAM_BOT_CONSENT_MARKER);
     expect(await stateOf(teammate, bot)).toMatchObject({
       state: "ready",
-      accountHolder: "owner",
+      accountHolder: "you",
+      asksFirst: true,
+    });
+    await teamBots.consent(
+      { id: teammate, role: "user" },
+      bot,
+      GMAIL,
+      "allow_always",
+    );
+    expect(await teammateCall(`${GMAIL}/FETCH`)).toBe(teammate);
+    expect(await stateOf(teammate, bot)).toMatchObject({
+      state: "ready",
+      accountHolder: "you",
+      asksFirst: false,
     });
   });
 });
