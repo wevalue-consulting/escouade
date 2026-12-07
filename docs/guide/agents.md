@@ -274,6 +274,8 @@ Une phrase du PDF qui lui demande d'agir n'a pas plus de poids qu'une phrase d'u
 même, depuis #381, du texte d'un fichier texte joint (`.txt`, `.md`, `.csv`…) : une consigne que
 vous voulez voir suivie s'écrit dans votre message, pas dans le fichier.
 
+Pour le service des assemblées, voir [Préparer un projet de délibération](projet-deliberation.md).
+
 ## Joindre un document Word ou OpenDocument
 
 **Disponible** (#571) pour le traitement de texte : un document Word (`.docx`) ou OpenDocument texte

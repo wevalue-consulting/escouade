@@ -1186,6 +1186,16 @@ l'exemple ci-dessus) laisse l'outil proposé, et le refus se fait à l'exécutio
 `computer_key` restent toujours proposés : leur intention dépend de la touche. Le refus à
 l'exécution reste la garantie dans tous les cas.
 
+### Limiter un collègue au brouillon de délibération
+
+Pour le [projet de délibération](projet-deliberation.md), créez un collègue intégré sans application, sans ordinateur et sans droit de consulter un autre collègue. Les pièces jointes au message suffisent. Avant de mettre ce collègue à disposition, ajoutez la règle suivante à la liste de refus de votre politique en mode `enforce`. Remplacez `projet-deliberation` par son identifiant exact. Conservez les règles existantes.
+
+```text
+bot.id == "projet-deliberation"
+```
+
+Cette règle refuse à ce collègue toute action qui passe par le moteur de règles. Vérifiez le refus sur son identifiant et vérifiez les droits de son profil. Il doit pouvoir rendre le texte dans la conversation sans pouvoir déposer un acte ou le transmettre au contrôle de légalité.
+
 ## Gérer les personnes
 
 **Disponible.** **Administration → Personnes** liste les personnes qui se sont connectées. Sur la
