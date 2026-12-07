@@ -242,7 +242,11 @@ test("the OpenAI key typed in setup chooses, read from where the desktop puts it
           reader: { readModelSecret: async () => null },
           provider: model.provider,
           keyId: "openai-api-key",
-          environment: desktop,
+          // Escouade (#175) : la clé ne sert qu'avec l'adresse écrite, celle du serveur.
+          environment: {
+            ...desktop,
+            OPENAI_BASE_URL: process.env.OPENAI_BASE_URL,
+          },
         }),
       ),
     });

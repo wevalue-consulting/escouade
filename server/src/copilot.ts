@@ -105,6 +105,7 @@ import {
   type LoadPersonalMemory,
   PersonalMemoryMiddleware,
 } from "./memory/tools";
+import { ModelAddressMissingError } from "./model-address";
 import { providerName } from "./model-billing";
 import { modelSourceFor, type RunChoice } from "./model-catalogue";
 import { pickedSkillGuidance } from "./plugins/picked-skill";
@@ -438,6 +439,12 @@ export type RuntimeModel = {
    * the default while the credential lists it; otherwise the middle of the provider's line is.
    */
   pinned?: boolean;
+  /**
+   * Escouade (#175) : pourquoi aucune clé n'a été rendue, quand une clé existe mais que l'adresse de
+   * son fournisseur n'est pas écrite. Présent, chaque tour d'un collègue IA intégré est refusé avec
+   * ce texte au lieu du « credential is not configured » générique.
+   */
+  keyRefusal?: string;
 };
 
 /** Optional desktop environment values may be present but blank; SDKs treat them as URLs. */
@@ -777,7 +784,8 @@ export function builtInAgentConfiguration(
       // biome-ignore lint/correctness/useYield: this agent must fail when iteration starts.
       factory: async function* () {
         throw new Error(
-          `Model credential is not configured for ${agent.name}. Add the package credential or set ${model.provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY"}.`,
+          model.keyRefusal ??
+            `Model credential is not configured for ${agent.name}. Add the package credential or set ${model.provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY"}.`,
         );
       },
     };
@@ -2834,15 +2842,29 @@ export async function resolveRuntimeAgents(
   // what that means, exactly as it would have from a roster that did not contain it.
   if (registered.length === 0) return {};
 
-  const apiKey = registered.some(
-    (agent) =>
-      agent.type === "built_in" || answersOwnRunsHere(agent, holdsTools),
-  )
-    ? await resolveModelApiKey()
-    : null;
+  /*
+   * Escouade (#175) : une clé sans l'adresse de son fournisseur n'est pas rendue. Le roster se
+   * construit quand même, pour les collègues IA distants, et chaque tour d'un collègue IA intégré
+   * est refusé avec le texte du refus (`keyRefusal`).
+   */
+  let apiKey: string | null = null;
+  let keyRefusal: string | undefined;
+  if (
+    registered.some(
+      (agent) =>
+        agent.type === "built_in" || answersOwnRunsHere(agent, holdsTools),
+    )
+  ) {
+    try {
+      apiKey = await resolveModelApiKey();
+    } catch (error) {
+      if (!(error instanceof ModelAddressMissingError)) throw error;
+      keyRefusal = error.message;
+    }
+  }
   return buildAgents(
     registered,
-    model,
+    keyRefusal ? { ...model, keyRefusal } : model,
     apiKey,
     stallGuard,
     loadTools,

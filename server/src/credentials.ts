@@ -4,6 +4,15 @@ import { type AuditStore, recordAuditEvent } from "./audit";
 import type { Database } from "./db/client";
 import { reasonWithoutStatement } from "./db/query-failure";
 import { type credentialKind, credentials } from "./db/schema";
+import {
+  environmentKeyRefusal,
+  MODEL_KEY_VARIABLE,
+  ModelAddressMissingError,
+  type ModelProvider,
+  modelAddress,
+  modelCredentialRefusal,
+  storedKeyRefusal,
+} from "./model-address";
 
 /**
  * Escouade (#357) : l'enveloppe d'une valeur chiffrée par `KEY_ENCRYPTION_KEY`.
@@ -400,6 +409,14 @@ export async function decryptCredentialForUse(
   );
 }
 
+/**
+ * The deployment's model key: the vault's, then the environment's, or `null` when there is none.
+ *
+ * Escouade (#175) : seconde barrière derrière le refus du démarrage. Sans l'adresse du fournisseur
+ * (`OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL`), aucune clé n'est rendue : une clé trouvée lève
+ * {@link ModelAddressMissingError}, dont le message est le refus qu'une personne lit, et chaque appel
+ * au modèle qui passe par ici est refusé avant de partir. Sans clé du tout, `null`, comme avant.
+ */
 export async function resolveModelApiKey(input: {
   encryptionKey: string;
   reader: ModelCredentialSecretReader;
@@ -407,11 +424,14 @@ export async function resolveModelApiKey(input: {
   keyId: string;
   environment: Record<string, string | undefined>;
 }) {
+  const addressed = Boolean(modelAddress(input.provider, input.environment));
   const stored = await input.reader.readModelSecret({
     provider: input.provider,
     keyId: input.keyId,
   });
   if (stored) {
+    if (!addressed)
+      throw new ModelAddressMissingError(storedKeyRefusal(input.provider));
     return decryptSecret(
       input.encryptionKey,
       stored.encryptedValue,
@@ -420,10 +440,11 @@ export async function resolveModelApiKey(input: {
   }
 
   const environmentKey =
-    input.environment[
-      input.provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY"
-    ]?.trim();
-  return environmentKey || null;
+    input.environment[MODEL_KEY_VARIABLE[input.provider]]?.trim();
+  if (!environmentKey) return null;
+  if (!addressed)
+    throw new ModelAddressMissingError(environmentKeyRefusal(input.provider));
+  return environmentKey;
 }
 
 /**
@@ -861,13 +882,37 @@ export function createCredentialAdminService(
   encryptionKey: string,
   store: CredentialStore & CredentialStatusReader,
   auditStore: AuditStore,
+  /**
+   * Escouade (#175) : le fournisseur du paquet et l'environnement où lire son adresse. Une clé de
+   * genre « Modèle » n'est enregistrée que si cette adresse est écrite : sans elle, la clé ne
+   * servirait jamais (`resolveModelApiKey`), et rien ne doit faire croire le contraire. OpenAI et
+   * `process.env` par défaut.
+   */
+  modelAddress: {
+    provider?: ModelProvider;
+    environment?: Record<string, string | undefined>;
+  } = {},
 ): CredentialAdminService {
   const service = { encryptionKey, store, auditStore };
+  const refuseModelWithoutAddress = (input: CredentialInput) => {
+    if (input.kind !== "model") return;
+    const refusal = modelCredentialRefusal(
+      modelAddress.provider ?? "openai",
+      modelAddress.environment ?? process.env,
+    );
+    if (refusal) throw new CredentialRefusedError(refusal, 409);
+  };
 
   return {
     list: store.list,
-    create: (input) => createCredential(service, input),
-    rotate: (input) => rotateCredential(service, input),
+    create: async (input) => {
+      refuseModelWithoutAddress(input);
+      return createCredential(service, input);
+    },
+    rotate: async (input) => {
+      refuseModelWithoutAddress(input);
+      return rotateCredential(service, input);
+    },
     revoke: (credentialId, actorUserId) =>
       revokeCredential(service, credentialId, actorUserId),
   };

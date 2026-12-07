@@ -7,7 +7,8 @@
  * have access to it", in front of whoever sent it. One read of the provider's own model endpoint at
  * boot moves that to the log, where the person who can fix it is looking.
  *
- * Only the providers' own APIs are asked. An OpenAI-compatible endpoint (`OPENAI_BASE_URL`) often
+ * Only the providers' own APIs are asked, and only when their address is written in
+ * `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL` (Escouade, #175). An OpenAI-compatible endpoint often
  * serves no single-model lookup, so a 404 there would say nothing about the model; those are left
  * alone. No key configured yet is also left alone: an administrator may still be about to add one.
  * Never blocks start-up and never throws.
@@ -32,12 +33,22 @@ export type ModelCheckOutcome =
 
 type Provider = "openai" | "anthropic";
 
-const ENDPOINTS: Record<Provider, (model: string) => string> = {
-  openai: (model) =>
-    `https://api.openai.com/v1/models/${encodeURIComponent(model)}`,
-  anthropic: (model) =>
-    `https://api.anthropic.com/v1/models/${encodeURIComponent(model)}`,
+/**
+ * Each provider's own host, to recognise a written base URL that names it. Escouade (#175) : never
+ * an address called by default. The lookup is asked under the base URL the operator wrote, and
+ * without one nothing is asked.
+ */
+const PROVIDER_HOSTS: Record<Provider, string> = {
+  openai: "api.openai.com",
+  anthropic: "api.anthropic.com",
 };
+
+/** The single-model lookup under a written base URL, which may or may not end in its version. */
+function modelEndpoint(base: string, model: string): string {
+  const root = base.trim().replace(/\/+$/, "");
+  const versioned = /\/v\d+$/.test(root) ? root : `${root}/v1`;
+  return `${versioned}/models/${encodeURIComponent(model)}`;
+}
 
 /** What a provider's answer to "may this key use this model" means for the deployment. */
 export function modelCheckOutcome(input: {
@@ -94,7 +105,7 @@ export function modelCheckOutcome(input: {
  */
 function isProvidersOwn(provider: Provider, base: string): boolean {
   try {
-    return new URL(ENDPOINTS[provider]("m")).host === new URL(base.trim()).host;
+    return PROVIDER_HOSTS[provider] === new URL(base.trim()).host;
   } catch {
     return false;
   }
@@ -115,15 +126,16 @@ export async function reportModelAvailability(options: {
   const request = options.fetch ?? fetch;
   const { provider, model } = options;
 
-  const customBase =
+  const customBase = (
     provider === "anthropic"
       ? environment.ANTHROPIC_BASE_URL
-      : environment.OPENAI_BASE_URL;
-  if (customBase?.trim() && !isProvidersOwn(provider, customBase))
+      : environment.OPENAI_BASE_URL
+  )?.trim();
+  // Escouade (#175) : jamais d'appel implicite à api.openai.com ni à api.anthropic.com (voir
+  // `listingRequest` dans model-catalogue.ts). Le fournisseur en direct s'ouvre en écrivant son
+  // adresse dans OPENAI_BASE_URL ou ANTHROPIC_BASE_URL ; sans adresse, rien n'est demandé.
+  if (!customBase || !isProvidersOwn(provider, customBase))
     return { kind: "skipped" };
-  // Escouade : jamais d'appel implicite à api.openai.com (voir `listingRequest` dans
-  // model-catalogue.ts). OpenAI en direct s'ouvre en écrivant son adresse dans OPENAI_BASE_URL.
-  if (provider === "openai" && !customBase?.trim()) return { kind: "skipped" };
 
   let outcome: ModelCheckOutcome;
   try {
@@ -133,7 +145,7 @@ export async function reportModelAvailability(options: {
       provider === "anthropic"
         ? { "x-api-key": key, "anthropic-version": "2023-06-01" }
         : { authorization: `Bearer ${key}` };
-    const response = await request(ENDPOINTS[provider](model), {
+    const response = await request(modelEndpoint(customBase, model), {
       headers,
       signal: AbortSignal.timeout(options.timeoutMs ?? 5_000),
     });

@@ -106,7 +106,7 @@ Albert est compatible avec l'API d'OpenAI. Escouade l'utilise par `OPENAI_BASE_U
 | `COPILOTKIT_OPENAI_API` | `chat` | API appelée : Chat Completions. |
 | `BOT_PROVIDER` | `openai` | Fournisseur des collègues IA à framework. |
 | `BOT_MODEL` | identifiant Albert | Modèle des collègues IA ; il doit accepter les appels d'outils. |
-| `ROUTER_MODEL` | non défini | Modèle qui choisit le collègue IA destinataire d'un message non adressé. Derrière `OPENAI_BASE_URL`, il prend par défaut le modèle des collègues IA. |
+| `ROUTER_MODEL` | non défini | Modèle qui choisit le collègue IA destinataire d'un message non adressé. Non défini, c'est le modèle des collègues IA : aucun modèle n'est deviné (#175). |
 | `MODEL_ALLOWLIST` | non défini | Liste des modèles qu'une équipe peut choisir, `<fournisseur>/<modèle>` séparés par des virgules. Posée, elle fixe la liste blanche au démarrage et l'écran d'administration ne peut plus la modifier. Absente : la liste se règle dans l'écran. Sans effet avec `OPENBOT_SINGLE_USER=true`. Voir le [guide des administrateurs](guide/administrateurs.md#fixer-la-liste-des-modèles-dans-la-configuration). |
 | `OPENAI_CONTAINER_BASE_URL` | non défini | Remplace `OPENAI_BASE_URL` dans les conteneurs seulement, s'ils atteignent l'endpoint par une autre route. |
 | `OPENBOT_MODEL_CAPABILITIES_URL` | `off` (fermé par défaut) | Source des niveaux de réflexion et des prix des modèles. `server/src/sovereign-defaults.ts` écrit `off` si la variable est absente ou vide : rien n'est lu. Pour l'ouvrir, nommer un miroir interne ou `https://models.dev/api.json` (appel sortant, lu au démarrage puis toutes les six heures). Sans elle, la liste des modèles reste celle du fournisseur, sans les niveaux de réflexion qu'il ne publie pas lui-même. |
@@ -125,17 +125,18 @@ l'environnement, puis la ligne du collègue IA dans ce fichier, puis le modèle 
 un administrateur dans **Admin → Providers** ; tant qu'aucun n'est autorisé, tous
 utilisent le modèle par défaut. La liste est relue au démarrage puis toutes les six heures.
 
-**Pas de liste implicite chez OpenAI.** La liste des modèles et la vérification du modèle au
-démarrage sont demandées à l'endpoint écrit dans `OPENAI_BASE_URL`, avec la clé. Sans cette
-variable, elles ne sont pas demandées à `api.openai.com`, et le sélecteur ne propose que le modèle
-configuré. Un déploiement sur OpenAI en direct l'écrit en toutes lettres :
-`OPENAI_BASE_URL=https://api.openai.com/v1`.
-
-**Limite connue.** Cela ne ferme que la liste et la vérification. Avec une clé posée sans
-`OPENAI_BASE_URL`, les conversations, les titres, le choix du destinataire et le résumé d'un appel
-vocal partent encore vers `api.openai.com`, l'adresse par défaut de la bibliothèque : écrire
-toujours `OPENAI_BASE_URL` (le profil souverain la pose sur Albert). Le refus au démarrage est prévu
-(voir le [guide du RSSI](guide/rssi.md), « À venir »).
+**Aucune adresse implicite** (#175). Une clé de modèle exige l'adresse de son fournisseur :
+`OPENAI_API_KEY` avec `OPENAI_BASE_URL`, `ANTHROPIC_API_KEY` avec `ANTHROPIC_BASE_URL`, une clé de
+genre « Modèle » enregistrée dans Administration → Identifiants avec l'adresse du fournisseur du
+paquet. Une clé posée par variable sans son adresse refuse le démarrage, et le message donne
+l'adresse à écrire. Une clé d'Identifiants sans adresse est ignorée (journal
+`model-credential-without-address`) et chaque appel au modèle est refusé ; l'écran refuse d'en
+enregistrer une. Les conversations, les titres, le choix du destinataire, l'apprentissage, le résumé
+d'un appel vocal, la liste des modèles et la vérification du modèle au démarrage partent tous à
+cette adresse, et nulle part sans elle. Un déploiement sur OpenAI ou Anthropic en direct l'écrit en
+toutes lettres : `OPENAI_BASE_URL=https://api.openai.com/v1`,
+`ANTHROPIC_BASE_URL=https://api.anthropic.com/v1`. Sans clé ni adresse, le serveur démarre et aucun
+appel au modèle ne part.
 
 Dans `model.yaml` du paquet de configuration :
 

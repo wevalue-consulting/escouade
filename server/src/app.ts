@@ -1487,10 +1487,18 @@ export function createApp(
       return context.json({ error: "Credential input is invalid." }, 400);
     }
 
-    return context.json(
-      { credential: await credentialService.create(input) },
-      201,
-    );
+    try {
+      return context.json(
+        { credential: await credentialService.create(input) },
+        201,
+      );
+    } catch (error) {
+      // Escouade (#175) : une clé de genre « Modèle » sans adresse écrite, dite comme telle.
+      if (error instanceof CredentialRefusedError) {
+        return context.json({ error: error.message }, error.status);
+      }
+      throw error;
+    }
   });
   app.post(
     "/api/admin/credentials/:credentialId/rotate",

@@ -106,13 +106,28 @@ describe("asking at boot", () => {
     expect(calls[0]?.headers.authorization).toBe(`Bearer ${KEY}`);
   });
 
-  test("asks Anthropic with its own headers", async () => {
+  test("Escouade (#175) : sans ANTHROPIC_BASE_URL, rien n'est demandé à Anthropic, même avec une clé", async () => {
+    const { fetcher, calls } = fakeFetch(200);
+    const outcome = await reportModelAvailability({
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      apiKey: async () => KEY,
+      environment: {},
+      fetch: fetcher,
+      log: () => {},
+    });
+    expect(outcome).toEqual({ kind: "skipped" });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("asks Anthropic with its own headers, at the address written", async () => {
     const { fetcher, calls } = fakeFetch(200);
     await reportModelAvailability({
       provider: "anthropic",
       model: "claude-sonnet-4-5",
       apiKey: async () => KEY,
-      environment: {},
+      // As `normalizeModelBaseUrls` leaves it: with its version.
+      environment: { ANTHROPIC_BASE_URL: "https://api.anthropic.com/v1" },
       fetch: fetcher,
       log: () => {},
     });

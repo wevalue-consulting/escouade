@@ -6,6 +6,7 @@ import { seal, unseal } from "../src/auth/signed-value";
 import { loadConfig } from "../src/config";
 import {
   createCredential,
+  createCredentialAdminService,
   createCredentialStore,
   credentialPlace,
   decryptCredentialForUse,
@@ -265,7 +266,10 @@ describe("model credential resolution", () => {
         },
         provider: "openai",
         keyId: "openai-api-key",
-        environment: { OPENAI_API_KEY: "environment-openai-key" },
+        environment: {
+          OPENAI_BASE_URL: "https://albert.test/v1",
+          OPENAI_API_KEY: "environment-openai-key",
+        },
       }),
     ).resolves.toBe("stored-openai-key");
   });
@@ -277,7 +281,10 @@ describe("model credential resolution", () => {
         reader: { readModelSecret: async () => null },
         provider: "openai",
         keyId: "openai-api-key",
-        environment: { OPENAI_API_KEY: " environment-openai-key " },
+        environment: {
+          OPENAI_BASE_URL: "https://albert.test/v1",
+          OPENAI_API_KEY: " environment-openai-key ",
+        },
       }),
     ).resolves.toBe("environment-openai-key");
   });
@@ -306,7 +313,10 @@ describe("model credential resolution", () => {
         },
         provider: "openai",
         keyId: "openai-api-key",
-        environment: { OPENAI_API_KEY: "environment-openai-key" },
+        environment: {
+          OPENAI_BASE_URL: "https://albert.test/v1",
+          OPENAI_API_KEY: "environment-openai-key",
+        },
       }),
     ).rejects.toThrow("Credential envelope is invalid");
   });
@@ -890,6 +900,90 @@ describe("admin credential API", () => {
     expect(calls).toEqual(["rotate:credential-old", "revoke:credential-new"]);
     expect(await rotate.text()).not.toContain("rotated-secret");
   });
+
+  /*
+   * Escouade (#175) : Administration > Identifiants refuse une clé de genre « Modèle » tant que
+   * l'adresse du fournisseur du paquet n'est pas écrite. Sans elle, la clé ne servirait jamais
+   * (`resolveModelApiKey`), et l'enregistrer ferait croire le contraire. Le coffre n'est pas touché.
+   */
+  test("refuses a model key while its provider's address is not written", async () => {
+    const reached: string[] = [];
+    const store = new Proxy(
+      {},
+      {
+        get: (_target, name) => async () => {
+          reached.push(String(name));
+          throw new Error("the vault was reached");
+        },
+      },
+    ) as Parameters<typeof createCredentialAdminService>[1];
+    const audit = {} as Parameters<typeof createCredentialAdminService>[2];
+    const refusalFor = (variable: string) =>
+      `Aucune adresse de modèle n'est écrite pour ce déploiement : la clé n'a pas été enregistrée. L'exploitant écrit ${variable} dans la configuration du serveur, puis redémarre Escouade.`;
+    const app = createApp(
+      config,
+      {
+        handler: () => new Response(null, { status: 204 }),
+        api: {
+          getSession: async () => ({
+            user: { id: "admin", email: "admin@openbot.test" },
+          }),
+        },
+      },
+      { rolesForUser: async () => ["admin"] },
+      undefined,
+      createCredentialAdminService(key, store, audit, {
+        provider: "openai",
+        environment: { OPENAI_BASE_URL: "  " },
+      }),
+    );
+    const body = JSON.stringify({
+      kind: "model",
+      provider: "Albert",
+      keyId: "openai-api-key",
+      metadata: {},
+      plaintext: "albert-secret-value",
+    });
+
+    for (const path of ["", "/credential-old/rotate"]) {
+      const response = await app.request(
+        `http://openbot.local/api/admin/credentials${path}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body,
+        },
+      );
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toEqual({
+        error: refusalFor("OPENAI_BASE_URL"),
+      });
+    }
+    expect(reached).toEqual([]);
+
+    // The provider is the package's: on Anthropic, its own variable is named.
+    await expect(
+      createCredentialAdminService(key, store, audit, {
+        provider: "anthropic",
+        environment: { OPENAI_BASE_URL: "https://albert.test/v1" },
+      }).create(JSON.parse(body)),
+    ).rejects.toThrow(refusalFor("ANTHROPIC_BASE_URL"));
+    expect(reached).toEqual([]);
+
+    // Written, the key goes to the vault; a connector never needed a model address.
+    await expect(
+      createCredentialAdminService(key, store, audit, {
+        provider: "openai",
+        environment: { OPENAI_BASE_URL: "https://albert.test/v1" },
+      }).create(JSON.parse(body)),
+    ).rejects.toThrow("the vault was reached");
+    await expect(
+      createCredentialAdminService(key, store, audit, {
+        provider: "openai",
+        environment: {},
+      }).create({ ...JSON.parse(body), kind: "connector" }),
+    ).rejects.toThrow("the vault was reached");
+  });
 });
 
 /**
@@ -999,7 +1093,7 @@ describe("Escouade (#357) : chaque enveloppe liée à sa place", () => {
           reader: createCredentialStore(database),
           provider: "openai",
           keyId,
-          environment: {},
+          environment: { OPENAI_BASE_URL: "https://albert.test/v1" },
         }),
       ).resolves.toBe(plain);
     });

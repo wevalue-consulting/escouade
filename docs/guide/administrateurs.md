@@ -364,6 +364,22 @@ Choisissez pour `BOT_MODEL` un modèle qui accepte les appels d'outils (function
 le collègue IA ne peut pas agir. La dictée passe aussi par Albert (`TRANSCRIPTION_*` dans le profil ;
 voir [Régler la dictée](#régler-la-dictée)).
 
+**Une clé de modèle exige son adresse** (#175). Escouade n'envoie rien à une adresse que personne
+n'a écrite :
+
+- `OPENAI_API_KEY` sans `OPENAI_BASE_URL`, ou `ANTHROPIC_API_KEY` sans `ANTHROPIC_BASE_URL`, refuse
+  le démarrage. Le message donne l'adresse à écrire : Albert, `https://albert.api.etalab.gouv.fr/v1` ;
+  OpenAI en direct, `https://api.openai.com/v1` ; Anthropic en direct, `https://api.anthropic.com/v1`.
+- Administration → Identifiants refuse d'enregistrer une clé de genre « Modèle » tant que l'adresse
+  du fournisseur du paquet n'est pas écrite. L'exploitant écrit `OPENAI_BASE_URL` (ou
+  `ANTHROPIC_BASE_URL`) dans la configuration du serveur, puis redémarre Escouade.
+- Une clé déjà enregistrée dans Identifiants, sans cette adresse, ne bloque pas le démarrage : elle
+  est ignorée, le journal du démarrage le dit (`model-credential-without-address`), et chaque
+  message à un collègue IA intégré reçoit ce refus. Écrivez l'adresse, ou retirez la clé.
+- Sans clé ni adresse, Escouade démarre, mais aucun collègue IA intégré ne répond.
+
+Le Bot de démonstration `agent-bot` refuse aussi de démarrer sans `OPENAI_BASE_URL`.
+
 ### Fixer la liste des modèles dans la configuration
 
 **Disponible.** En équipe, une personne ne choisit que parmi les modèles qu'un administrateur a

@@ -217,9 +217,11 @@ Décidé par Félix le 03/12 (#9), en trois lots :
 
 ## Points à vérifier
 
-- **Appels sortants au démarrage hors Intelligence** : sans `OPENAI_BASE_URL`, le serveur interroge
-  la liste des modèles d'OpenAI au démarrage (`model-catalogue.ts`, journal `model-list-unreadable`).
-  À couper ou à pointer vers Albert dans le profil souverain.
+- **Appels sortants au démarrage hors Intelligence** : fait. Sans `OPENAI_BASE_URL`, la liste des
+  modèles et la vérification du modèle ne partent plus chez OpenAI ; #175 le ferme aussi pour
+  Anthropic (`ANTHROPIC_BASE_URL`), retire toute adresse par défaut des titres, du routage, de
+  l'apprentissage et du résumé d'un appel vocal, et fait refuser le démarrage à une clé de modèle
+  posée sans son adresse (spec 08 §1).
 - **Petit modèle local** : `qwen3:8b` lit Grist correctement mais remplit mal les paramètres
   d'écriture (nom du document au lieu de son identifiant, colonnes devinées). Albert ou un modèle
   plus grand pour un usage réel.

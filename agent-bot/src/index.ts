@@ -7,7 +7,6 @@ import { listenPort } from "../../shared/listen-port";
 import {
   apiKeyOrPlaceholder,
   botSettings,
-  keyIsRequired,
   requiresResponsesApi,
 } from "../../shared/model-providers";
 import { toProviderMessages } from "./history";
@@ -73,13 +72,22 @@ if (requiresResponsesApi(MODEL)) {
 /**
  * Where that model is answered from.
  *
- * Unset, this is OpenAI. Set, it is any endpoint speaking the same `/v1/chat/completions` API: a
- * gateway in front of several providers, a proxy, or a model on hardware you control. Which is the
- * point of writing against that API by hand rather than against one company's URL.
+ * Any endpoint speaking the `/v1/chat/completions` API: Albert, a gateway in front of several
+ * providers, a proxy, a model on hardware you control, or OpenAI itself. Which is the point of
+ * writing against that API by hand rather than against one company's URL.
+ *
+ * Escouade (#175) : écrite, ou ce Bot refuse de démarrer. Sans elle, la bibliothèque d'OpenAI prenait
+ * `https://api.openai.com/v1`, et une clé Albert y partait avec les conversations.
  *
  * `BOT_MODEL` is sent verbatim, because an endpoint names its own catalogue.
  */
 const BASE_URL = process.env.OPENAI_BASE_URL?.trim() || undefined;
+if (!BASE_URL) {
+  console.error(
+    "OPENAI_BASE_URL n'est pas écrite : ce Bot n'envoie pas les conversations à une adresse que personne n'a écrite. Écrivez l'adresse du fournisseur dans OPENAI_BASE_URL (Albert : https://albert.api.etalab.gouv.fr/v1 ; OpenAI : https://api.openai.com/v1), puis redémarrez ce Bot.",
+  );
+  process.exit(1);
+}
 
 /**
  * The key that model is answered with, checked at startup rather than on the first conversation.
@@ -100,13 +108,22 @@ const API_KEY = process.env.OPENAI_API_KEY?.trim();
  * "OPENAI_API_KEY is not set" about a key their endpoint does not have. The two ends of one feature
  * disagreeing.
  *
- * The check still holds for plain OpenAI, which is the case it was written for.
+ * The check still holds for plain OpenAI, which is the case it was written for: Escouade (#175)
+ * always has an address here, so OpenAI is told apart by its own host.
  */
-if (!API_KEY && keyIsRequired("openai", BASE_URL)) {
+if (!API_KEY && isOpenAIsOwn(BASE_URL)) {
   console.error(
-    "OPENAI_API_KEY is not set, and no OPENAI_BASE_URL names an endpoint that needs no key. This Bot cannot answer without a model.",
+    "OPENAI_API_KEY is not set, and OPENAI_BASE_URL names OpenAI, which needs one. This Bot cannot answer without a model.",
   );
   process.exit(1);
+}
+
+function isOpenAIsOwn(url: string): boolean {
+  try {
+    return new URL(url).host === "api.openai.com";
+  } catch {
+    return false;
+  }
 }
 
 const openai = new OpenAI({

@@ -1,6 +1,7 @@
 import { PlanModel, type PlanModelConfig } from "../agents/plan-model";
 import { chatContentText } from "../chat-completions-content";
 import type { RuntimeModel } from "../copilot";
+import { requireModelAddress } from "../model-address";
 
 /**
  * One model call on the deployment's own model, for the router, the approval reviewer and the tool
@@ -277,12 +278,6 @@ async function askPlan(
   }
 }
 
-/** The small model each provider's router asks first when nothing names one. */
-const FAST_ROUTING_MODELS: Record<RuntimeModel["provider"], string> = {
-  anthropic: "claude-haiku-5-5",
-  openai: "gpt-6-luna",
-};
-
 /**
  * Which model picks a Bot for an untagged message, ahead of the deployment's own.
  *
@@ -290,21 +285,18 @@ const FAST_ROUTING_MODELS: Record<RuntimeModel["provider"], string> = {
  * the model the Bots answer on. On a reasoning model that one call was seconds of the wait, to pick
  * one name from a short list, which a small model does as well. `ROUTER_MODEL` names it outright.
  *
- * Nothing is guessed behind a gateway: `OPENAI_BASE_URL` / `ANTHROPIC_BASE_URL` may serve any set of
- * names, so there the router keeps the deployment's model unless `ROUTER_MODEL` says otherwise.
+ * Nothing is guessed: `OPENAI_BASE_URL` / `ANTHROPIC_BASE_URL` may serve any set of names, so the
+ * router keeps the deployment's model unless `ROUTER_MODEL` says otherwise.
+ *
+ * Escouade (#175) : le petit modèle deviné quand aucune adresse n'était écrite (`gpt-6-luna`,
+ * `claude-haiku-5-5`) est retiré. Sans adresse, aucun appel au modèle ne part : il n'y a plus rien
+ * à deviner.
  */
 export function routingModelFor(
-  model: RuntimeModel,
+  _model: RuntimeModel,
   environment: Record<string, string | undefined>,
 ): string | undefined {
-  const configured = environment.ROUTER_MODEL?.trim();
-  if (configured) return configured;
-  const gateway =
-    model.provider === "anthropic"
-      ? environment.ANTHROPIC_BASE_URL
-      : environment.OPENAI_BASE_URL;
-  if (gateway?.trim()) return undefined;
-  return FAST_ROUTING_MODELS[model.provider];
+  return environment.ROUTER_MODEL?.trim() || undefined;
 }
 
 /**
@@ -322,13 +314,15 @@ export function routingModelFor(
  * nothing anywhere said why. Tool selection reads through the same function and would have failed
  * the same way, offering the whole catalogue on the deployments most likely to have a big one.
  *
- * So the version segment is added only when the configured URL does not already end in one, and the
- * unset case keeps the public API's own `https://api.openai.com/v1`.
+ * So the version segment is added only when the configured URL does not already end in one.
+ *
+ * Escouade (#175) : plus d'adresse par défaut. Sans `OPENAI_BASE_URL`, l'appel est refusé
+ * (`ModelAddressMissingError`) au lieu de partir chez OpenAI.
  */
 export function chatCompletionsUrl(
   environment: Record<string, string | undefined>,
 ): string {
-  const base = (environment.OPENAI_BASE_URL?.trim() || "https://api.openai.com")
+  const base = requireModelAddress("openai", environment)
     // A trailing slash is the difference between `/v1` and `/v1/`, and no more than that.
     .replace(/\/+$/, "");
   return /\/v\d+$/.test(base)
@@ -336,12 +330,16 @@ export function chatCompletionsUrl(
     : `${base}/v1/chat/completions`;
 }
 
-/** Native Anthropic endpoint, accepting the same versioned base URL as the runtime. */
+/**
+ * Native Anthropic endpoint, accepting the same versioned base URL as the runtime. Escouade (#175) :
+ * sans `ANTHROPIC_BASE_URL`, l'appel est refusé au lieu de partir chez Anthropic.
+ */
 export function anthropicMessagesUrl(
   environment: Record<string, string | undefined>,
 ): string {
-  const base = (
-    environment.ANTHROPIC_BASE_URL?.trim() || "https://api.anthropic.com"
-  ).replace(/\/+$/, "");
+  const base = requireModelAddress("anthropic", environment).replace(
+    /\/+$/,
+    "",
+  );
   return /\/v\d+$/.test(base) ? `${base}/messages` : `${base}/v1/messages`;
 }
