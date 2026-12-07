@@ -14,6 +14,7 @@ import {
   OMITTED_STANDARD_COMPONENTS,
   OPENBOT_UI,
 } from "@/lib/copilot/a2ui";
+import { composantEnveloppe } from "@/lib/copilot/a2ui-css";
 import { MEDIAS_EN_TEXTE } from "@/lib/copilot/a2ui-medias";
 import { setLocale } from "@/lib/i18n";
 
@@ -221,8 +222,28 @@ test("le texte suit la langue de l'interface", async () => {
   }
 });
 
-/** Une propriété dont la valeur serait chargée par le navigateur : une adresse, une image, du HTML. Un lien (`href`) ne charge rien avant un clic. */
-const CHARGE = /(^|\.)(url|src|srcset|image|images|poster|html|\w+Url|\w+Src)$/;
+/**
+ * Une propriété dont la valeur serait chargée par le navigateur : une adresse, une image, du HTML,
+ * quelle que soit la casse (`url`, `posterUrl`, `coverImage`, `avatar`, `thumbnail`, `logo`,
+ * `photo`…). Un lien (`href`) ne charge rien avant un clic ; une icône (`icon`) est un nom ou un
+ * tracé. Un fond (`background`) est du CSS : `a2ui-css.test.tsx` le garde.
+ */
+const CHARGE =
+  /(^|\.)\w*(url|src|srcset|image|images|poster|html|avatar|thumbnail|logo|cover|favicon|banner|photo|picture|preview)$/i;
+
+/**
+ * #463 : chaque propriété du catalogue qui porte une adresse, et ce qu'Escouade en fait : le
+ * composant s'affiche en texte (`MEDIAS_EN_TEXTE`), ou la carte perd son image.
+ */
+const ADRESSES_TRAITEES: Record<string, string[]> = {
+  AudioPlayer: ["url"],
+  CarouselMediaItem: ["url"],
+  EntityCard: ["image"],
+  HtmlView: ["html"],
+  Image: ["url"],
+  ImageGrid: ["images", "images.[].url"],
+  Video: ["captions.[].url", "posterUrl", "url"],
+};
 
 /** Les clés d'un schéma JSON, en profondeur, chemins compris (`captions.[].url`). */
 function cles(schema: unknown, chemin = ""): string[] {
@@ -243,19 +264,27 @@ function cles(schema: unknown, chemin = ""): string[] {
   return trouvees;
 }
 
-test("chaque composant du catalogue dont une propriété porte une adresse est surchargé ou retiré : un composant nouveau du SDK ne passe pas sans être relu", () => {
+test("chaque propriété du catalogue qui porte une adresse est traitée : une propriété nouvelle, sur un composant nouveau ou déjà là, ne passe pas sans être relue (#463)", () => {
   const chargent = Object.entries(
     OPENBOT_UI.manifestComponents as Record<string, { props?: unknown }>,
-  )
-    .filter(([, composant]) =>
-      cles(composant.props).some((cle) => CHARGE.test(cle)),
-    )
-    .map(([nom]) => nom)
-    .sort();
-  expect(chargent).toEqual(Object.keys(MEDIAS_EN_TEXTE).sort());
-  // Et c'est bien la surcharge d'Escouade que le catalogue dessine.
+  ).flatMap(([nom, composant]) =>
+    [...new Set(cles(composant.props))]
+      .filter((cle) => CHARGE.test(cle))
+      .map((cle) => `${nom}.${cle}`),
+  );
+  expect(chargent.sort()).toEqual(
+    Object.entries(ADRESSES_TRAITEES)
+      .flatMap(([nom, proprietes]) => proprietes.map((cle) => `${nom}.${cle}`))
+      .sort(),
+  );
+  expect(Object.keys(ADRESSES_TRAITEES).sort()).toEqual(
+    Object.keys(MEDIAS_EN_TEXTE).sort(),
+  );
+  // Et c'est bien la surcharge d'Escouade que le catalogue dessine, sous l'enveloppe de #463.
   for (const [nom, surcharge] of Object.entries(MEDIAS_EN_TEXTE))
-    expect(OPENBOT_UI.components.get(nom)?.component).toBe(surcharge.component);
+    expect(composantEnveloppe(OPENBOT_UI.components.get(nom)?.component)).toBe(
+      surcharge.component as never,
+    );
   // Les quatre retirés le restent : ils chargeaient aussi une adresse (Google, maplibre-gl).
   for (const nom of OMITTED_STANDARD_COMPONENTS)
     expect(OPENBOT_UI.components.has(nom)).toBe(false);

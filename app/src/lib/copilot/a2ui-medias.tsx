@@ -33,13 +33,12 @@ import { t } from "@/lib/i18n";
  * qu'il écrit déjà continue de s'afficher, en texte.
  *
  * L'interface générée reste fermée par défaut (`OPENBOT_GENERATIVE_UI`). `app/tests/a2ui-medias.test.tsx`
- * vérifie qu'aucun composant du catalogue ne pose d'élément qui charge, et qu'un composant nouveau dont
- * une propriété porte une adresse ne passe pas sans être relu.
+ * vérifie qu'aucun composant du catalogue ne pose d'élément qui charge, et qu'une propriété nouvelle qui
+ * porte une adresse, sur un composant nouveau ou déjà là, ne passe pas sans être relue (#463).
  *
- * CE QUI RESTE, HORS DE CE FICHIER. La couleur de fond d'un conteneur (`background`, `hoverBackground`)
- * est une chaîne libre que le SDK pose telle quelle dans le style : écrite `url(…)` par le modèle, elle
- * fait charger une image par le CSS. Seule la politique de sécurité du contenu en rapport seul
- * (`shared/csp.ts`) la relève. Voir le guide du RSSI.
+ * LE CSS, À CÔTÉ. Un fond écrit `url(…)` par le modèle (`background`, `hoverBackground`…) chargerait
+ * une image par le CSS : `a2ui-css.ts` le retire de chaque composant du catalogue, ceux-ci compris
+ * (#463).
  */
 
 type Props<Name extends GenerativeUIComponentName<typeof standardUI>> =

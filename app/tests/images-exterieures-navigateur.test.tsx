@@ -159,6 +159,65 @@ async function ouvrir(
   return { page, requetes };
 }
 
+/**
+ * #463 : les fonds de la fixture qui font partir leur requête avec le catalogue du SDK, mesurés. Tous,
+ * sauf `u/**\/rl(…)`. La peinture d'un `Svg` (`fill`, `stroke`, ceux d'un chemin compris) part aussi :
+ * Chromium va chercher le document SVG qu'elle nomme.
+ */
+const FONDS_DU_SDK = [
+  ...[
+    "boite",
+    "carte",
+    "echappe",
+    "image-set",
+    "lie",
+    "majuscules",
+    "pouls",
+    "pouls-couleur",
+    "survol",
+    "webkit",
+  ].map((nom) => `${HOTE}/a2ui-fond/${nom}.png`),
+  ...["svg", "svg-chemin", "svg-trait"].map(
+    (nom) => `${HOTE}/a2ui-fond/${nom}.svg`,
+  ),
+].sort();
+
+/**
+ * #463 : la surface des fonds est dessinée (chacun de ses textes est là), et la souris passe sur le
+ * `Pressable`, dont le fond ne se pose qu'au survol.
+ */
+async function survolerLeFond(page: Page, surface: string): Promise<void> {
+  const survol = page.locator(`${surface} [role="button"]`, {
+    hasText: "fond-survol",
+  });
+  await survol.waitFor({ state: "attached", timeout: 8000 });
+  for (const texte of [
+    "boite",
+    "carte",
+    "majuscules",
+    "echappe",
+    "image-set",
+    "webkit",
+    "commentaire",
+    "lie",
+  ])
+    expect({
+      texte,
+      vu: await page.locator(surface, { hasText: `fond-${texte}` }).count(),
+    }).toEqual({ texte, vu: 1 });
+  for (const etiquette of ["fond-pouls", "fond-svg"])
+    expect({
+      etiquette,
+      vu: await page.locator(`${surface} [aria-label="${etiquette}"]`).count(),
+    }).toEqual({ etiquette, vu: 1 });
+  await page.evaluate(
+    (selecteur) =>
+      document.querySelector(selecteur)?.scrollIntoView({ block: "center" }),
+    `${surface} [role="button"]`,
+  );
+  await survol.hover();
+}
+
 describe.skipIf(!asked)(
   "une image d'un résultat d'outil ou d'une réponse ne fait partir aucune requête (#387)",
   () => {
@@ -261,6 +320,50 @@ describe.skipIf(!asked)(
       }
     }, 60_000);
 
+    test("le piège est armé pour les fonds de l'interface générée (#463) : avec le catalogue du SDK, un fond écrit `url(…)` par le modèle fait partir sa requête", async () => {
+      const { page, requetes } = await ouvrir("a2ui-sdk");
+      try {
+        await survolerLeFond(page, "#a2ui-sdk-fonds");
+        for (
+          let essai = 0;
+          essai < 50 &&
+          !requetes.some((adresse) =>
+            adresse.startsWith(`${HOTE}/a2ui-fond/survol.png`),
+          );
+          essai++
+        )
+          await page.waitForTimeout(100);
+        await page.waitForLoadState("networkidle");
+        // Mesuré : chaque forme part, sauf `u/**/rl(…)`, que le CSS ne lit pas comme `url(`.
+        expect(
+          [
+            ...new Set(
+              requetes
+                .filter((adresse) => adresse.startsWith(`${HOTE}/a2ui-fond/`))
+                .map((adresse) => adresse.split("?")[0]),
+            ),
+          ].sort(),
+        ).toEqual(FONDS_DU_SDK);
+        // Avec sa chaîne de requête, liée au modèle de données ou non.
+        expect(requetes).toContain(`${HOTE}/a2ui-fond/boite.png?d=secret`);
+        expect(requetes).toContain(`${HOTE}/a2ui-fond/lie.png?d=secret`);
+        // La politique en rapport seul les relève, sans les bloquer.
+        const relevees = (await violations(page)).filter((violation) =>
+          violation.adresse.startsWith(`${HOTE}/a2ui-fond/`),
+        );
+        expect(relevees.map((violation) => violation.adresse)).toEqual(
+          FONDS_DU_SDK,
+        );
+        for (const violation of relevees)
+          expect(violation).toMatchObject({
+            regle: "img-src",
+            disposition: "report",
+          });
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
     test("aucune requête, sur chaque surface : étape, ligne seule (fermée puis ouverte), réponse, galerie, interface générée, page `/bot` (réponse avec un diagramme Mermaid, raisonnement replié)", async () => {
       const { page, requetes } = await ouvrir("surfaces");
       try {
@@ -303,6 +406,10 @@ describe.skipIf(!asked)(
         expect(
           await page.locator("#a2ui-medias", { hasText: "carte-a2ui" }).count(),
         ).toBe(1);
+        // #463 : les fonds de l'interface générée sont dessinés, sans leur fond écrit par le modèle,
+        // le `Pressable` survolé compris.
+        await survolerLeFond(page, "#a2ui-fonds");
+        await page.waitForTimeout(300);
         // La ligne seule, ouverte comme le ferait la personne.
         await page.locator("#ligne summary").first().click();
         // La réponse de `/bot` amenée dans la fenêtre, quelle que soit la mise en page du poste : sans

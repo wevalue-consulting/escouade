@@ -4,12 +4,14 @@ import {
   type GenerativeUITheme,
   standardUI,
 } from "@copilotkit/react-core/v2/generative-ui";
+import type { ComponentType } from "react";
 import { SERIES_COLOURS } from "@/components/gallery/palette";
 import {
   A2UIBreakdown,
   BREAKDOWN_DESCRIPTION,
   breakdownProps,
 } from "./a2ui-breakdown";
+import { sansAdresseCss } from "./a2ui-css";
 import { A2UICode, A2UIMarkdown } from "./a2ui-markdown";
 import { MEDIAS_EN_TEXTE } from "./a2ui-medias";
 import { A2UITextField } from "./a2ui-text-field";
@@ -46,22 +48,50 @@ export const OMITTED_STANDARD_COMPONENTS = [
  * with a bar of how the total splits; see a2ui-breakdown.tsx.
  *
  * Escouade (#433) : `Image`, `ImageGrid`, `CarouselMediaItem`, `Video`, `AudioPlayer` and `HtmlView`
- * are drawn as text, and `EntityCard` without its image, so nothing in an interface loads an address
- * the model wrote; see a2ui-medias.tsx.
+ * are drawn as text, and `EntityCard` without its image; see a2ui-medias.tsx.
+ *
+ * Escouade (#463) : every component, the SDK's and OpenBot's, is wrapped by `sansAdresseCss`, which
+ * drops any value that would make the CSS load an address (a `background` written `url(…)`, for
+ * example) before the component draws; see a2ui-css.ts. The overrides are therefore built from the
+ * whole base, so a component a new SDK adds is wrapped too.
  */
+const BASE = standardUI.omit([...OMITTED_STANDARD_COMPONENTS]);
+
+/** The components OpenBot draws in place of the SDK's, under the SDK's names and props. */
+const SURCHARGES: Record<string, ComponentType<never>> = {
+  Code: A2UICode,
+  Markdown: A2UIMarkdown,
+  TextField: A2UITextField,
+  ...Object.fromEntries(
+    Object.entries(MEDIAS_EN_TEXTE).map(([nom, { component }]) => [
+      nom,
+      component as ComponentType<never>,
+    ]),
+  ),
+};
+for (const nom of Object.keys(SURCHARGES))
+  if (!BASE.components.has(nom))
+    throw new Error(
+      `A2UI : la surcharge ${nom} ne remplace aucun composant du SDK.`,
+    );
+
 export const OPENBOT_UI = createGenerativeUI({
   id: "openbot/ui@1",
-  extends: [standardUI.omit([...OMITTED_STANDARD_COMPONENTS])],
-  overrides: {
-    Code: { component: A2UICode },
-    Markdown: { component: A2UIMarkdown },
-    TextField: { component: A2UITextField },
-    ...MEDIAS_EN_TEXTE,
-  },
+  extends: [BASE],
+  overrides: Object.fromEntries(
+    [...BASE.components].map(([nom, definition]) => [
+      nom,
+      {
+        component: sansAdresseCss(
+          SURCHARGES[nom] ?? (definition.component as ComponentType<never>),
+        ),
+      },
+    ]),
+  ) as never,
   components: {
     Breakdown: {
       description: BREAKDOWN_DESCRIPTION,
-      component: A2UIBreakdown,
+      component: sansAdresseCss(A2UIBreakdown),
       props: breakdownProps,
       writable: ["items"],
     },
