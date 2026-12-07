@@ -232,7 +232,7 @@ import { createSignInService } from "./passwords/service";
 import { createPasswordStore } from "./passwords/store";
 import { createOnboardingStore } from "./people/onboarding";
 import { createProfileStore } from "./people/profile";
-import { createEcartDeLaPersonne } from "./people/ecart";
+import { createEcartDeLaPersonne, SansRole } from "./people/ecart";
 import { createPeopleStore } from "./people/store";
 import { BROKERED_PROFILE } from "./plugins/access";
 import { UNFINISHED_REVOCATION_AFTER_MS } from "./plugins/account-check";
@@ -772,7 +772,8 @@ const actorFor = async (ownerUserId: string): Promise<AgentActor> => {
   if (config.singleUser) return { id: ownerUserId, role: DEV_ACTOR.role };
   const roles = await roleRepository.rolesForUser(ownerUserId);
   if (!roles.includes("admin") && !roles.includes("user")) {
-    throw new Error("A routine requires an authorized owner.");
+    // Escouade (#645) : une classe à part, que la vérification de la personne distingue d'une panne.
+    throw new SansRole("A routine requires an authorized owner.");
   }
   return {
     id: ownerUserId,

@@ -30,7 +30,11 @@ import type { AuditStore } from "../audit";
 import { TourRefuseParLeBudget } from "../consommation/budget";
 import type { AgentActor } from "../agents/profile-types";
 import type { ChannelStore } from "../channels/routes";
-import { type EcartDeLaPersonne, passageSauteParce } from "../people/ecart";
+import {
+  ECART_ILLISIBLE,
+  type EcartDeLaPersonne,
+  passageSauteParce,
+} from "../people/ecart";
 import type { RoutineStore } from "./store";
 
 export type RoutineRunner = { run(routineRunId: string): Promise<void> };
@@ -92,8 +96,25 @@ export function createRoutineRunner(options: {
      * mettre la routine en pause. Avant le contrôle de la pause : le retrait par un administrateur
      * met aussi les routines en pause, et la raison doit dire le retrait. Sauté, pas en échec : la
      * règle des dix échecs ne le compte pas, la routine n'a pas failli.
+     *
+     * Une vérification qui n'a pas pu lire (une panne de la base) ne laisse rien partir non plus :
+     * sauté, avec sa raison, et le passage suivant relit (revue de la PR 662).
      */
-    const ecartee = await ecart(context.ownerUserId);
+    let ecartee: Awaited<ReturnType<EcartDeLaPersonne>>;
+    try {
+      ecartee = await ecart(context.ownerUserId);
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          type: "routine-owner-unchecked",
+          routineId: context.routineId,
+          routineRunId,
+          reason: reasonOf(error),
+        }),
+      );
+      await routineStore.finishRun(routineRunId, "skipped", ECART_ILLISIBLE);
+      return;
+    }
     if (ecartee) {
       await routineStore.finishRun(
         routineRunId,

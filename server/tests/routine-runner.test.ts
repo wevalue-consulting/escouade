@@ -82,6 +82,8 @@ function harness(options: {
   signalBusy?: () => Promise<void>;
   /** Escouade (#645) : la réponse de la vérification de la personne. Aucune, par défaut. */
   ecart?: Ecart | null;
+  /** Escouade (#645) : la vérification lève cette erreur (une panne de la base). */
+  ecartLeve?: Error;
   /** Escouade (#645) : qui la vérification a lu, dans l'ordre. */
   ecartsLus?: string[];
 }) {
@@ -185,6 +187,7 @@ function harness(options: {
       },
       async ecart(userId) {
         options.ecartsLus?.push(userId);
+        if (options.ecartLeve) throw options.ecartLeve;
         return options.ecart ?? null;
       },
     }),
@@ -625,6 +628,27 @@ describe("createRoutineRunner", () => {
         status: "skipped",
         error:
           "Its owner has no role on this deployment any more, so the routine did not run.",
+      },
+    ]);
+  });
+
+  // Revue de la PR 662 : une panne n'est pas une réponse, et ne laisse rien partir non plus.
+  test("#645 : skips the firing when the owner cannot be checked, without a turn or a failure", async () => {
+    const { runner, recorded } = harness({
+      ecartLeve: new Error("the database is down"),
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(recorded.turns).toEqual([]);
+    expect(recorded.activity).toEqual([]);
+    expect(recorded.busy).toEqual([]);
+    expect(recorded.finished).toEqual([
+      {
+        runId: RUN_ID,
+        status: "skipped",
+        error:
+          "Its owner's access could not be checked, so the routine did not run.",
       },
     ]);
   });

@@ -26,6 +26,7 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { OUTCOME_UNKNOWN } from "@openbot/shared/approval-outcomes";
 import { readConnectPrompt } from "@openbot/shared/connect-prompt";
 import { RECORDER_EXTENSION_ID } from "@openbot/shared/recorder-extension";
 import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
@@ -83,7 +84,7 @@ import {
   users,
   workItems,
 } from "../src/db/schema";
-import { createEcartDeLaPersonne } from "../src/people/ecart";
+import { createEcartDeLaPersonne, SansRole } from "../src/people/ecart";
 import { createPeopleStore } from "../src/people/store";
 import { createPluginStore } from "../src/plugins/store";
 import { grantedTools, REFUSAL_MARKER } from "../src/plugins/tools";
@@ -992,7 +993,7 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
   const actorFor = async (id: string): Promise<AgentActor> => {
     const roles = await roleRepository.rolesForUser(id);
     if (!roles.includes("admin") && !roles.includes("user"))
-      throw new Error("A routine requires an authorized owner.");
+      throw new SansRole("A routine requires an authorized owner.");
     return { id, role: roles.includes("admin") ? "admin" : "user" };
   };
   const people = createPeopleStore(database, []);
@@ -1100,6 +1101,13 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
   }
 
   const RETIRE = "Its owner's access was removed, so the routine did not run.";
+  /** Ce que dit ce qui attendait une décision, selon ce qu'est devenue l'action validée. */
+  const PAS_FAITE =
+    "The action was not done, and its owner's access was removed, so it did not carry on.";
+  const FAITE =
+    "The approved action was done, but its owner's access was removed, so it did not carry on after it.";
+  const PEUT_ETRE =
+    "The approved action may have been done, but its owner's access was removed, so it did not carry on after it. Check before doing it again.";
   const SANS_ROLE =
     "Its owner has no role on this deployment any more, so the routine did not run.";
 
@@ -1215,6 +1223,40 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
     expect(await routineStore.consecutiveFailures(a.routineId)).toBe(0);
   });
 
+  /*
+   * Revue de la PR 662 : une personne retirée avant cette version n'a pas eu ses tâches mises en
+   * pause. Ses passages sont sautés ; « Rétablir » puis « Retirer » repasse par `revoke`, qui les met
+   * en pause et l'inscrit au registre, comme le dit le guide de l'administrateur.
+   */
+  test("retirée avant cette version : Rétablir puis Retirer met ses tâches en pause et l'inscrit au registre", async () => {
+    const a = await personne("a");
+    // Le retrait d'avant #645 : la liste des accès retirés, sans pause.
+    await database
+      .insert(revokedAccess)
+      .values({ email: a.email, revokedBy: ADMIN.id });
+    expect(await enMarche(a.routineId)).toBe(true);
+    // « Retirer » ne se refait pas : la ligne est déjà retirée, rien n'est mis en pause.
+    expect((await acces(a.id, true)).status).toBe(200);
+    expect(await enMarche(a.routineId)).toBe(true);
+
+    expect((await acces(a.id, false)).status).toBe(200);
+    expect((await acces(a.id, true)).status).toBe(200);
+
+    expect(await enMarche(a.routineId)).toBe(false);
+    const lignes = await database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.eventType, "person.access_revoked"),
+          eq(auditEvents.targetId, a.id),
+        ),
+      );
+    expect(lignes.map((ligne) => ligne.payload)).toEqual([
+      { email: a.email, routinesPaused: [a.routineId] },
+    ]);
+  });
+
   test("sans rôle : le passage de A est sauté, sans tour", async () => {
     const a = await personne("a");
     const b = await personne("b");
@@ -1281,7 +1323,11 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
 
     /** La vraie boucle des reprises, avec une action et un tour qui notent pour qui ils partent. */
     function boucle(
-      options: { pendantLAction?: (actorId: string) => Promise<void> } = {},
+      options: {
+        pendantLAction?: (actorId: string) => Promise<void>;
+        /** La vérification, si ce n'est pas celle d'`index.ts`. */
+        ecart?: typeof ecart;
+      } = {},
     ) {
       const actions: string[] = [];
       const reprises: string[] = [];
@@ -1327,7 +1373,7 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
         sourceForCoordinationRun:
           createRunSources(database).sourceForCoordinationRun,
         notify: async () => undefined,
-        ecart,
+        ecart: options.ecart ?? ecart,
       });
       return { tick, actions, reprises, fermes };
     }
@@ -1366,7 +1412,7 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
       expect(reprises).toEqual([b.id]);
       expect(await passage(attenteA.routineRunId)).toMatchObject({
         status: "skipped",
-        error: RETIRE,
+        error: PAS_FAITE,
         waiting: null,
       });
       expect(await routineStore.consecutiveFailures(a.routineId)).toBe(0);
@@ -1402,15 +1448,15 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
       expect(reprises).toEqual([b.id]);
     }, 30_000);
 
-    test("l'objectif de A qui attendait une validation est sauté, sans être remis en file", async () => {
-      const a = await personne("a");
-      const objectifId = `${a.id}-objectif`;
+    /** Un objectif de cette personne, dont le run attend une demande d'envoi, décidée. */
+    async function objectifEnAttente(qui: Personne) {
+      const objectifId = `${qui.id}-objectif`;
       await database.insert(responsibilities).values({
         id: objectifId,
-        ownerUserId: a.id,
-        agentId: a.botId,
-        channelId: a.conversation.id,
-        threadId: a.conversation.threadId,
+        ownerUserId: qui.id,
+        agentId: qui.botId,
+        channelId: qui.conversation.id,
+        threadId: qui.conversation.threadId,
         title: "Le point du matin",
         instruction: "Envoyer le point du matin.",
         successCriteria: "Le point est envoyé.",
@@ -1418,7 +1464,7 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
       const evenementId = `${objectifId}-evenement`;
       await database.insert(responsibilityEvents).values({
         id: evenementId,
-        ownerUserId: a.id,
+        ownerUserId: qui.id,
         source: "manual",
         externalId: randomUUID(),
         type: "requested",
@@ -1426,15 +1472,15 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
       });
       const request = await approvals.open(
         approvalAction({
-          actorId: a.id,
-          botId: a.botId,
+          actorId: qui.id,
+          botId: qui.botId,
           toolRef: "mail/send",
           effect: "send",
           scope: "*",
           args: { objet: "Le point du matin" },
           continuation: {
             runId: randomUUID(),
-            threadId: a.conversation.threadId,
+            threadId: qui.conversation.threadId,
             toolCallId: randomUUID(),
             toolName: "mail_send",
             args: {},
@@ -1459,7 +1505,7 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
           response: null,
         },
       });
-      await approvalService.decide(a.id, request.id, "allow_once");
+      await approvalService.decide(qui.id, request.id, "allow_once");
       await database
         .update(workItems)
         .set({ runAt: new Date("1980-01-01T00:00:00Z") })
@@ -1469,11 +1515,17 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
             eq(workItems.key, request.id),
           ),
         );
+      return { requestId: request.id, runId };
+    }
+
+    test("l'objectif de A qui attendait une validation est sauté, sans être remis en file", async () => {
+      const a = await personne("a");
+      const { requestId, runId } = await objectifEnAttente(a);
       expect((await acces(a.id, true)).status).toBe(200);
 
       // `responsibilityStore` est vide : remettre l'objectif en file lèverait une erreur.
       const { tick, actions, reprises } = boucle();
-      await jusquAuBout(tick, [request.id]);
+      await jusquAuBout(tick, [requestId]);
 
       expect(actions).toEqual([]);
       expect(reprises).toEqual([]);
@@ -1483,8 +1535,7 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
         .where(eq(responsibilityRuns.id, runId));
       expect(run).toMatchObject({
         status: "skipped",
-        error:
-          "Not carried out: the access of the person it belongs to was removed.",
+        error: PAS_FAITE,
         waiting: null,
         continuation: null,
       });
@@ -1514,14 +1565,136 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
           text: RESUME_NOT_CARRIED_ON_GROUP_LINE,
         },
       ]);
+      // L'action est faite : la raison le dit, pour qu'elle ne soit pas refaite une fois l'accès
+      // rendu (revue de la PR 662).
       expect(await passage(attenteA.routineRunId)).toMatchObject({
         status: "skipped",
-        error: RETIRE,
+        error: FAITE,
         waiting: null,
       });
       expect(await approvals.get(a.id, attenteA.requestId)).toMatchObject({
         status: "completed",
         result: { content: "Envoyé." },
+      });
+    }, 30_000);
+
+    test("retirée pendant l'action validée d'un objectif : son run dit que l'action est faite", async () => {
+      const a = await personne("a");
+      const { requestId, runId } = await objectifEnAttente(a);
+
+      const { tick, actions, reprises } = boucle({
+        pendantLAction: async (actorId) => {
+          if (actorId === a.id)
+            await database
+              .insert(revokedAccess)
+              .values({ email: a.email, revokedBy: "scim:directory" });
+        },
+      });
+      await jusquAuBout(tick, [requestId]);
+
+      expect(actions).toEqual([a.id]);
+      expect(reprises).toEqual([]);
+      const [run] = await database
+        .select()
+        .from(responsibilityRuns)
+        .where(eq(responsibilityRuns.id, runId));
+      expect(run).toMatchObject({
+        status: "skipped",
+        error: FAITE,
+        waiting: null,
+        continuation: null,
+      });
+    }, 30_000);
+
+    test("une action commencée sans résultat enregistré : la demande porte le résultat inconnu, le passage le dit", async () => {
+      const a = await personne("a");
+      const attenteA = await enAttente(a);
+      // L'action a commencé (la demande est consommée), et son résultat n'a pas pu être enregistré.
+      const demande = await approvals.get(a.id, attenteA.requestId);
+      expect(
+        await approvals.consume(
+          a.id,
+          attenteA.requestId,
+          demande.action.actionDigest,
+        ),
+      ).toBeTruthy();
+      expect((await acces(a.id, true)).status).toBe(200);
+
+      const { tick, actions, reprises } = boucle();
+      await jusquAuBout(tick, [attenteA.requestId]);
+
+      expect(actions).toEqual([]);
+      expect(reprises).toEqual([]);
+      expect(await approvals.get(a.id, attenteA.requestId)).toMatchObject({
+        status: "completed",
+        result: { content: OUTCOME_UNKNOWN, error: OUTCOME_UNKNOWN },
+      });
+      expect(await passage(attenteA.routineRunId)).toMatchObject({
+        status: "skipped",
+        error: PEUT_ETRE,
+        waiting: null,
+      });
+    }, 30_000);
+
+    /*
+     * Revue de la PR 662 : une panne de la vérification n'est pas une réponse. Rien n'est clos : la
+     * reprise est rendue, la demande reste décidée, le passage attend encore ; le passage suivant
+     * relit.
+     */
+    test("la vérification ne peut pas lire : rien n'est clos, et la reprise est retentée", async () => {
+      const a = await personne("a");
+      const attenteA = await enAttente(a);
+      expect((await acces(a.id, true)).status).toBe(200);
+
+      const { tick, actions, reprises } = boucle({
+        ecart: async () => {
+          throw new Error("la base ne répond pas");
+        },
+      });
+      await tick();
+
+      expect(actions).toEqual([]);
+      expect(reprises).toEqual([]);
+      expect(await approvals.get(a.id, attenteA.requestId)).toMatchObject({
+        status: "approved",
+        result: null,
+      });
+      expect(await passage(attenteA.routineRunId)).toMatchObject({
+        status: "waiting",
+        waiting: { kind: "approval", approvalId: attenteA.requestId },
+      });
+      const [reprise] = await database
+        .select()
+        .from(workItems)
+        .where(
+          and(
+            eq(workItems.kind, "approval.resume"),
+            eq(workItems.key, attenteA.requestId),
+          ),
+        );
+      expect(reprise).toMatchObject({
+        attempts: 1,
+        finishedAt: null,
+        claimedBy: null,
+        lastError: "la base ne répond pas",
+      });
+
+      // La base revenue, la reprise suivante clôt pour de bon.
+      await database
+        .update(workItems)
+        .set({ runAt: new Date("1980-01-01T00:00:00Z") })
+        .where(
+          and(
+            eq(workItems.kind, "approval.resume"),
+            eq(workItems.key, attenteA.requestId),
+          ),
+        );
+      const suite = boucle();
+      await jusquAuBout(suite.tick, [attenteA.requestId]);
+      expect(suite.actions).toEqual([]);
+      expect(await passage(attenteA.routineRunId)).toMatchObject({
+        status: "skipped",
+        error: PAS_FAITE,
       });
     }, 30_000);
   });

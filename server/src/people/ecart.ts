@@ -14,11 +14,23 @@ import type { PeopleStore } from "./store";
  *
  * La même lecture que les réponses par les canaux de remise (`delivery/scope.ts`) :
  * - la personne, par `people.find`, qui lit `revoked_access` ; absente, elle est écartée aussi ;
- * - son rôle, par `actorFor`, celui que le tour lui-même lit (`index.ts`) : il lève une erreur
- *   quand la personne n'en a plus. Toute erreur compte comme « pas de rôle », comme dans
- *   l'accord de connexion (`passwords/grants.ts`) : la vérification échoue fermée.
+ * - son rôle, par `actorFor`, celui que le tour lui-même lit (`index.ts`) : il lève {@link SansRole}
+ *   quand la personne n'en a plus.
+ *
+ * UNE PANNE N'EST PAS UNE RÉPONSE (revue de la PR 662). Toute autre erreur, une base indisponible
+ * par exemple, remonte telle quelle : lue comme « pas de rôle », elle aurait clos pour de bon la
+ * décision d'une personne qui en a un. L'appelant échoue alors fermé, sans rien clore : le lanceur
+ * saute ce passage, la boucle des reprises rend la reprise et la retente.
  */
 export type Ecart = "person_removed" | "no_role";
+
+/**
+ * Escouade (#645) : ce que lève `actorFor` quand la personne n'a plus de rôle. Une classe à part,
+ * pour que la vérification ne prenne pas une autre erreur pour celle-là.
+ */
+export class SansRole extends Error {
+  override name = "SansRole";
+}
 
 export type EcartDeLaPersonne = (userId: string) => Promise<Ecart | null>;
 
@@ -31,8 +43,9 @@ export function createEcartDeLaPersonne(deps: {
     if (!person || person.revoked) return "person_removed";
     try {
       await deps.actorFor(userId);
-    } catch {
-      return "no_role";
+    } catch (error) {
+      if (error instanceof SansRole) return "no_role";
+      throw error;
     }
     return null;
   };
@@ -46,6 +59,49 @@ export function passageSauteParce(ecart: Ecart): string {
   return ecart === "person_removed"
     ? "Its owner's access was removed, so the routine did not run."
     : "Its owner has no role on this deployment any more, so the routine did not run.";
+}
+
+/**
+ * Escouade (#645) : la raison d'un passage que la vérification n'a pas pu lire (une panne de la
+ * base). Sauté, sans tour : le passage suivant relit.
+ */
+export const ECART_ILLISIBLE =
+  "Its owner's access could not be checked, so the routine did not run.";
+
+/**
+ * Escouade (#645, revue de la PR 662) : ce qu'est devenue l'action validée quand la suite s'arrête,
+ * lu sur la demande. `faite` : consommée, avec un résultat sans erreur. `peut-etre` : consommée sans
+ * résultat, ou avec une erreur (l'action a commencé). `pas-faite` : jamais consommée.
+ */
+export type EtatDeLAction = "faite" | "peut-etre" | "pas-faite";
+
+export function etatDeLAction(request: {
+  consumedAt: Date | null;
+  result?: { content: string; error?: string } | null;
+}): EtatDeLAction {
+  if (!request.consumedAt) return "pas-faite";
+  return request.result && !request.result.error ? "faite" : "peut-etre";
+}
+
+/**
+ * Escouade (#645, revue de la PR 662) : la raison du passage d'une routine, ou du run d'un
+ * objectif, qui attendait une décision et s'arrête parce que la personne est écartée. Elle dit ce
+ * qu'est devenue l'action : une action faite lue « pas faite » serait refaite, une fois l'accès
+ * rendu.
+ */
+export function suiteArreteeParce(ecart: Ecart, etat: EtatDeLAction): string {
+  const cause =
+    ecart === "person_removed"
+      ? "its owner's access was removed"
+      : "its owner has no role on this deployment any more";
+  switch (etat) {
+    case "faite":
+      return `The approved action was done, but ${cause}, so it did not carry on after it.`;
+    case "peut-etre":
+      return `The approved action may have been done, but ${cause}, so it did not carry on after it. Check before doing it again.`;
+    case "pas-faite":
+      return `The action was not done, and ${cause}, so it did not carry on.`;
+  }
 }
 
 /**

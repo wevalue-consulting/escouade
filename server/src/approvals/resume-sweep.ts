@@ -1,3 +1,4 @@
+import { OUTCOME_UNKNOWN } from "@openbot/shared/approval-outcomes";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isThreadBusy } from "@openbot/toolkit/lease";
 import {
@@ -30,8 +31,10 @@ import type { DeliveryScope } from "../delivery/types";
 import {
   type Ecart,
   type EcartDeLaPersonne,
-  passageSauteParce,
+  type EtatDeLAction,
+  etatDeLAction,
   repriseFermeeParce,
+  suiteArreteeParce,
 } from "../people/ecart";
 import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { ResponsibilityStore } from "../responsibilities/types";
@@ -490,13 +493,22 @@ export function createApprovalResumeTick(deps: {
    * routine n'a pas failli. Le run d'un objectif aussi, sans être remis en file. La ligne d'un groupe
    * qui l'attendait est close, avec une phrase qui ne dit pas pourquoi : tous les membres la lisent.
    * Rien n'est dit à la personne : elle n'a plus accès, et les canaux de remise la refusent.
+   *
+   * La raison dit ce qu'est devenue l'action validée (`etat`, lu sur la demande) : une action faite,
+   * lue « pas faite » sur la page des tâches, serait refaite une fois l'accès rendu (revue de la
+   * PR 662).
    */
-  const fermerCeQuiAttend = async (approvalId: string, ecart: Ecart) => {
+  const fermerCeQuiAttend = async (
+    approvalId: string,
+    ecart: Ecart,
+    etat: EtatDeLAction,
+  ) => {
+    const raison = suiteArreteeParce(ecart, etat);
     await database
       .update(routineRuns)
       .set({
         status: "skipped",
-        error: passageSauteParce(ecart),
+        error: raison,
         waiting: null,
         finishedAt: sql`now()`,
       })
@@ -510,7 +522,7 @@ export function createApprovalResumeTick(deps: {
       .update(responsibilityRuns)
       .set({
         status: "skipped",
-        error: repriseFermeeParce(ecart),
+        error: raison,
         waiting: null,
         continuation: null,
         finishedAt: sql`now()`,
@@ -534,6 +546,10 @@ export function createApprovalResumeTick(deps: {
    * La demande est close, avec la raison si rien n'était enregistré, puis ce qui l'attendait
    * ({@link fermerCeQuiAttend}). Toutes ces écritures se refont sans dommage : une erreur rend la
    * reprise, et le passage suivant les refait.
+   *
+   * Une demande consommée sans résultat (l'action a commencé, et son résultat n'a pas pu être
+   * enregistré) reçoit le résultat inconnu, comme dans `service.ts` : « pas faite » serait peut-être
+   * faux (revue de la PR 662).
    */
   const fermerPourLEcart = async (
     ownerUserId: string,
@@ -541,9 +557,11 @@ export function createApprovalResumeTick(deps: {
     ecart: Ecart,
   ) => {
     const request = await approvalService.store.get(ownerUserId, approvalId);
+    const etat = etatDeLAction(request);
     if (request.status !== "completed" && request.status !== "pending") {
       if (!request.result) {
-        const raison = repriseFermeeParce(ecart);
+        const raison =
+          etat === "pas-faite" ? repriseFermeeParce(ecart) : OUTCOME_UNKNOWN;
         await approvalService.store.saveResult(ownerUserId, approvalId, {
           content: raison,
           error: raison,
@@ -551,7 +569,7 @@ export function createApprovalResumeTick(deps: {
       }
       await approvalService.store.finish(ownerUserId, approvalId);
     }
-    await fermerCeQuiAttend(approvalId, ecart);
+    await fermerCeQuiAttend(approvalId, ecart, etat);
   };
 
   /*
@@ -813,11 +831,21 @@ export function createApprovalResumeTick(deps: {
              * Escouade (#645) : relu avant la suite, qui est un tour au nom de la personne. La
              * reprise l'a lu avant de commencer (plus bas), mais l'action validée a pu durer, et la
              * reprise abandonnée à son dernier essai (`abandon`) arrive ici sans passer par là.
-             * Écartée : aucun tour, rien n'est remis en file, ce qui attendait est clos.
+             * Écartée : aucun tour, rien n'est remis en file, ce qui attendait est clos, avec ce
+             * qu'est devenue l'action, lu sur la demande (son résultat y est déjà enregistré).
              */
             const ecartee = await deps.ecart(input.ownerUserId);
             if (ecartee) {
-              await fermerCeQuiAttend(approvalId, ecartee);
+              await fermerCeQuiAttend(
+                approvalId,
+                ecartee,
+                etatDeLAction(
+                  await approvalService.store.get(
+                    input.ownerUserId,
+                    approvalId,
+                  ),
+                ),
+              );
               return;
             }
             /*

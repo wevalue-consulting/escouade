@@ -1287,6 +1287,21 @@ Une demande de validation encore en attente au moment du retrait reste en attent
 retirée ne peut plus y répondre, et les canaux de remise (Slack, SMS, téléphone) ne lui écrivent
 plus.
 
+Quand la décision a été exécutée avant le retrait mais que la suite n'a pas pu partir, la raison
+sur la page des tâches programmées le dit (« The approved action was done, but its owner's access
+was removed, so it did not carry on after it. ») : une fois l'accès rendu, ne refaites pas l'action.
+
+**Une personne retirée avant cette version** (avant #645) : ses tâches programmées n'ont pas été
+mises en pause, sa page ne les montre pas « En pause », et la ligne du registre de son retrait ne
+porte pas de `routinesPaused`. Chaque passage est quand même sauté, sans tour du modèle et sans
+compter dans les dix échecs : rien ne part en son nom, et rien d'autre n'est nécessaire. **Retirer**
+ne se refait pas sur une ligne déjà retirée. Pour mettre ses tâches en pause et l'inscrire au
+registre, choisissez **Rétablir**, puis aussitôt **Retirer** : le second retrait les met en pause.
+Entre les deux gestes, son accès est rouvert : si l'instance pose `SIGNIN_ALLOWED_EMAILS`, retirez
+d'abord son adresse de la liste (puis redémarrez), pour que sa connexion reste refusée pendant ce
+temps ; sinon, faites les deux gestes à la suite. Ne le faites pas pour une personne retirée par l'annuaire (SCIM) : le second retrait serait celui d'un
+administrateur, que l'annuaire ne lève plus quand il la réactive.
+
 ## Autorisations
 
 **Disponible.** **Administration → Autorisations** (la page s'intitule encore « Permissions ») dit ce

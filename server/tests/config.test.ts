@@ -1718,7 +1718,15 @@ describe("Escouade (#645) : la ligne de démarrage de SIGNIN_ALLOWED_EMAILS", ()
       entries: 3,
     });
     expect(line).not.toContain("@");
-    for (const texte of [...ADRESSES, "alice", "bob", "martin", "finances"])
+    for (const texte of [
+      ...ADRESSES,
+      "admin",
+      "alice",
+      "bob",
+      "martin",
+      "openbot",
+      "finances",
+    ])
       expect(line.toLowerCase()).not.toContain(texte);
   });
 
