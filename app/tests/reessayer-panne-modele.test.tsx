@@ -136,6 +136,30 @@ function run(input: RunAgentInput): Response {
     ]);
   if (plan.kind === "actsThenAnswers") {
     const toolCallId = `call-${input.runId}`;
+    stored = [
+      ...input.messages,
+      {
+        id: `acts-${input.runId}`,
+        role: "assistant",
+        toolCalls: [
+          {
+            id: toolCallId,
+            type: "function",
+            function: {
+              name: "add_records",
+              arguments: '{"table":"Dossiers"}',
+            },
+          },
+        ],
+      },
+      {
+        id: `result-${input.runId}`,
+        role: "tool",
+        toolCallId,
+        content: '{"added":1}',
+      },
+      { id: messageId, role: "assistant", content: plan.text },
+    ];
     return sse([
       started,
       {
