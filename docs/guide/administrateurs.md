@@ -1332,7 +1332,9 @@ Un tour déjà en cours au moment du retrait n'est pas interrompu : il va au bou
   retrait et pas encore reprise, ne l'est pas. Aucun tour ne part, et rien n'est dit, ni dans la
   conversation, ni par Slack ou par téléphone. La raison reste sur la ligne de la file, pour
   l'exploitant. Le run d'un objectif qui attendait cette réponse reste « en attente », comme pour
-  une question restée sans réponse ;
+  une question restée sans réponse. Une reprise de réponse coupée par un redémarrage n'est jamais
+  refaite, pour personne ; pour une personne écartée, l'avis de la coupure n'est pas écrit non
+  plus, ni dans sa conversation, ni dans l'aperçu d'un groupe ;
 - **ses tours de groupe** : son message déjà envoyé dans une conversation de groupe, ou la parole
   qu'un collègue IA y passe à un autre en son nom. Aucun collègue IA ne répond, et rien n'est écrit
   dans la conversation, que les autres membres lisent. La raison reste sur la ligne de la file. Les

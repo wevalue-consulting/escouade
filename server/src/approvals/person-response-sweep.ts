@@ -379,12 +379,27 @@ export function createPersonResponseTick(deps: {
       }),
     );
     const parsed = responsePayloadSchema.safeParse(item.payload);
-    if (parsed.success)
-      await say(
-        parsed.data,
-        { id: `person-response:${item.key}:failed`, text: CUT_OFF_LINE },
-        true,
-      ).catch(logged("person-response-notice-error"));
+    if (!parsed.success) return;
+    /*
+     * Escouade (#663, revue de la PR 676) : RIEN N'EST DIT AU NOM D'UNE PERSONNE ÉCARTÉE. L'avis
+     * s'écrit dans la conversation de la question, en son nom ; dans un groupe, dans l'aperçu que
+     * tous les membres lisent. Retirée, ou sans rôle : la réponse est rendue comme pour tout le
+     * monde, avec sa raison sur la ligne de la file, et rien n'est dit, comme pour la reprise coupée
+     * d'une validation (`resume-sweep.ts`). Une vérification qui n'a pas pu lire n'est pas une
+     * réponse : l'avis part comme avant.
+     */
+    let ecartee: Awaited<ReturnType<EcartDeLaPersonne>> = null;
+    try {
+      ecartee = await deps.ecart(parsed.data.ownerUserId);
+    } catch (error) {
+      logged("person-response-owner-unchecked")(error);
+    }
+    if (ecartee) return;
+    await say(
+      parsed.data,
+      { id: `person-response:${item.key}:failed`, text: CUT_OFF_LINE },
+      true,
+    ).catch(logged("person-response-notice-error"));
   };
 
   /*

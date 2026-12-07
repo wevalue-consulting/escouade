@@ -2307,6 +2307,79 @@ describe("#663 : une personne écartée, ses objectifs, réveils, réponses, tou
         ).toBeNull();
       });
 
+    /**
+     * Ce que laisse un serveur arrêté pendant le tour repris : la réponse prise à son unique essai,
+     * jamais rendue, son bail passé. La boucle suivante la lit coupée (`cutOff`).
+     */
+    async function coupee(key: string) {
+      const [prise] = await queue.claim({
+        kind: "person.response",
+        owner: `${prefixe}-arrete`,
+        leaseMs: 60_000,
+        only: sql`"work_items"."key" = ${key}`,
+      });
+      if (!prise) throw new Error("La réponse n'est pas en file.");
+      await database
+        .update(workItems)
+        .set({ leaseUntil: sql`now() - interval '1 second'` })
+        .where(
+          and(eq(workItems.kind, "person.response"), eq(workItems.key, key)),
+        );
+    }
+
+    /** L'aperçu d'une conversation, tel que sa liste le montre. */
+    async function apercu(channelId: string) {
+      const [row] = await database
+        .select({
+          source: channels.lastMessageSourceId,
+          texte: channels.lastMessage,
+        })
+        .from(channels)
+        .where(eq(channels.id, channelId));
+      return row;
+    }
+
+    /*
+     * Revue de la PR 676 : la reprise coupée d'une réponse écrivait son avis dans la conversation
+     * avant toute vérification, au nom de la personne, et dans un groupe dans l'aperçu que tous les
+     * membres lisent.
+     */
+    for (const { facon, ecarter } of FACONS)
+      test(`essai à deux comptes, ${facon} : la reprise coupée de A ne dit rien, ni dans sa conversation ni ailleurs ; B lit l'avis de la coupure`, async () => {
+        const a = await personne("a");
+        const b = await personne("b");
+        const reponseA = await reponseDe(a);
+        const reponseB = await reponseDe(b);
+        await coupee(reponseA);
+        await coupee(reponseB);
+        await ecarter(a.id);
+        const avantA = await apercu(a.conversation.id);
+
+        tours = [];
+        ditAilleurs = [];
+        // Une prise chacune : la coupure est lue, jamais refaite.
+        await reponses();
+        await reponses();
+
+        expect(tours).toEqual([]);
+        expect(ditAilleurs.filter((id) => id === a.id || id === b.id)).toEqual([
+          b.id,
+        ]);
+        expect(await apercu(a.conversation.id)).toEqual(avantA);
+        expect(await apercu(b.conversation.id)).toMatchObject({
+          source: `person-response:${reponseB}:failed`,
+        });
+        // Rendues toutes les deux comme avant, avec la raison de la coupure, et plus jamais prises.
+        for (const cle of [reponseA, reponseB])
+          expect(await ligneDeFile("person.response", cle)).toMatchObject({
+            attempts: 2,
+            finishedAt: null,
+            claimedBy: null,
+            lastError:
+              "The resumed turn was cut off partway through, by a restart or a crash, and is never run again.",
+          });
+      });
+
     test("la vérification ne peut pas lire : rien n'est repris ni dit, et la réponse attend, sans essai compté", async () => {
       const a = await personne("a");
       const reponseA = await reponseDe(a);

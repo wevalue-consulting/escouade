@@ -1880,10 +1880,13 @@ describe("headless turns obey the same switches", () => {
    * admission ; la ligne du groupe prend la phrase neutre.
    */
   async function refusDUneRoutineEnAttente(options: {
-    /** Un autre réplica enregistre son résultat juste avant celui-ci : le refus n'est pas le sien. */
-    autreReplica?: boolean;
+    /**
+     * Un autre réplica enregistre son résultat juste avant celui-ci : le refus n'est pas le sien.
+     * `clot` : il a aussi clos la demande.
+     */
+    autreReplica?: "enregistre" | "clot";
   }) {
-    const cas = options.autreReplica ? "replica" : "seul";
+    const cas = options.autreReplica ?? "seul";
     const approvalId = `ent-approval-routine-${cas}-${suite}`;
     const runId = `r-approval-routine-${suite}`;
     const threadId = `thread-approval-routine-${suite}`;
@@ -1969,6 +1972,8 @@ describe("headless turns obey the same switches", () => {
               ...store,
               saveResult: async (owner, id) => {
                 await store.saveResult(owner, id, { content: "Envoyé." });
+                if (options.autreReplica === "clot")
+                  await store.finish(owner, id);
                 return false;
               },
             }
@@ -2039,7 +2044,20 @@ describe("headless turns obey the same switches", () => {
    */
   test("a refusal another replica beat to the request closes nothing that waited on it", async () => {
     const { passage, closed } = await refusDUneRoutineEnAttente({
-      autreReplica: true,
+      autreReplica: "enregistre",
+    });
+    expect(passage).toMatchObject({ status: "waiting" });
+    expect(closed).toEqual([]);
+  });
+
+  /*
+   * Escouade (#663, revue de la PR 676) : l'autre réplica a aussi clos la demande. Elle est
+   * `completed`, mais son résultat n'est pas le refus : rien n'est clos ici non plus. La garde
+   * compare le résultat au refus, pas seulement l'état.
+   */
+  test("a request another replica completed with its own result closes nothing that waited on it", async () => {
+    const { passage, closed } = await refusDUneRoutineEnAttente({
+      autreReplica: "clot",
     });
     expect(passage).toMatchObject({ status: "waiting" });
     expect(closed).toEqual([]);
