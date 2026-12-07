@@ -19,7 +19,12 @@ import {
 } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
-import { asResult, isTextual, readOpening } from "./google-drive-rest";
+import {
+  asResult,
+  codeCourt,
+  isTextual,
+  readOpening,
+} from "./google-drive-rest";
 import { jsonWithin } from "./lasuite-docs";
 import {
   brouillonSansEchappement,
@@ -520,6 +525,14 @@ async function graph(
      * Grist) : `response.json()` le gardait en entier en mémoire, quelle qu'en soit la taille, pour
      * n'en recopier que 300 caractères. Un corps plus long, coupé en route ou illisible ne dit que
      * le statut.
+     *
+     * Escouade (#519, point 1) : la cause revient par le code de Graph (`error.code` :
+     * `ErrorAccessDenied`, `Authorization_RequestDenied`, `itemNotFound`), après le statut, comme
+     * le code court de Google Drive depuis #460 : `(403, ErrorAccessDenied)`. Une phrase qui porte
+     * une adresse n'est pas recopiée, et sans lui le refus ne disait que son statut. Il n'est
+     * recopié que s'il a la forme d'un code (`codeCourt` : une lettre, puis des lettres, des
+     * chiffres ou `_`, 63 caractères au plus) : il ne peut alors porter ni adresse, ni Markdown, ni
+     * fin de ligne. Toute autre valeur est ignorée.
      */
     const lu = await jsonWithin(response, MAX_GRAPH_ERROR_BODY_CHARS);
     const body = (lu.ok ? lu.value : null) as {
@@ -529,19 +542,56 @@ async function graph(
       typeof body?.error?.message === "string"
         ? messageDuReseau(body.error.message)
         : "";
+    const code = codeCourt(body?.error?.code);
+    const statut = code ? `${response.status}, ${code}` : `${response.status}`;
     return {
       ok: false,
       message: detail
-        ? `Microsoft 365 refused this request (${response.status}): ${detail}`
-        : `Microsoft 365 refused this request (${response.status}).`,
+        ? `Microsoft 365 refused this request (${statut}): ${detail}`
+        : `Microsoft 365 refused this request (${statut}).`,
     };
   }
   return { ok: true, response };
 }
 
-/** Le JSON d'une réponse réussie, ou null quand ce n'en est pas. */
+/**
+ * Escouade (#519, point 2) : le plus long corps d'une réponse réussie de Graph que le serveur lit,
+ * en caractères, comme Docs et Grist (`MAX_DOCS_RESPONSE_CHARS`, `MAX_GRIST_RESPONSE_CHARS`).
+ */
+export const MAX_GRAPH_RESPONSE_CHARS = 2_000_000;
+
+/**
+ * Une réponse de lecture plus longue que {@link MAX_GRAPH_RESPONSE_CHARS} : levée par {@link json},
+ * rendue en refus par {@link callTool}. Jamais pour une écriture ({@link jsonApresEcriture}).
+ */
+class ReponseTropLongue extends Error {}
+
+/**
+ * Le JSON d'une réponse réussie d'une lecture, ou null quand ce n'en est pas.
+ *
+ * Escouade (#519, point 2) : lu par morceaux et borné (`jsonWithin`, comme le corps d'un refus
+ * depuis #472). `response.json()` gardait tout le corps en mémoire, quelle qu'en soit la taille,
+ * dans le processus qui sert tout le monde. Un corps qui n'est pas du JSON, ou coupé en route, donne
+ * null comme avant. Un corps trop long lève {@link ReponseTropLongue} au lieu de donner null : une
+ * liste lue comme vide dirait « aucun message » quand Graph en a trop dit.
+ */
 async function json<T>(response: Response): Promise<T | null> {
-  return (await response.json().catch(() => null)) as T | null;
+  const lu = await jsonWithin(response, MAX_GRAPH_RESPONSE_CHARS);
+  if (lu.ok) return lu.value as T | null;
+  if (lu.reason === "too_long") throw new ReponseTropLongue();
+  return null;
+}
+
+/**
+ * Le JSON de la réponse d'une écriture faite (un brouillon, un événement), ou null.
+ *
+ * Borné comme {@link json}, mais un corps trop long donne null et ne lève pas : l'écriture a eu lieu,
+ * et la réponse n'en donne que le lien et l'identifiant. La dire en échec ferait recommencer le
+ * modèle, et créerait un second brouillon ou un second événement.
+ */
+async function jsonApresEcriture<T>(response: Response): Promise<T | null> {
+  const lu = await jsonWithin(response, MAX_GRAPH_RESPONSE_CHARS);
+  return lu.ok ? (lu.value as T | null) : null;
 }
 
 type Recipient = { emailAddress?: { name?: string; address?: string } };
@@ -921,7 +971,15 @@ export async function callTool(
     connection.signal,
     "Microsoft 365",
     !ECRITURES.has(toolName),
-    () => appeler(connection, toolName, args),
+    () =>
+      appeler(connection, toolName, args).catch((error: unknown) => {
+        // Escouade (#519, point 2) : seulement une lecture trop longue. Tout le reste remonte.
+        if (error instanceof ReponseTropLongue)
+          return failure(
+            `Microsoft 365 answered with more than ${MAX_GRAPH_RESPONSE_CHARS} characters, which this deployment does not read.`,
+          );
+        throw error;
+      }),
   );
 }
 
@@ -1046,7 +1104,7 @@ async function appeler(
         },
       );
       if (!result.ok) return failure(result.message);
-      const draft = await json<Message>(result.response);
+      const draft = await jsonApresEcriture<Message>(result.response);
       const link = markdownAutolink(draft?.webLink);
       return {
         text: `Reply draft saved in Drafts${link ? `: ${link}` : ""}${draft?.id ? ` (id: ${draft.id})` : ""}. It has not been sent: the person reviews and sends it from Outlook.`,
@@ -1088,7 +1146,7 @@ async function appeler(
       write: true,
     });
     if (!result.ok) return failure(result.message);
-    const draft = await json<Message>(result.response);
+    const draft = await jsonApresEcriture<Message>(result.response);
     const link = markdownAutolink(draft?.webLink);
     return {
       text: `Draft saved in Drafts${link ? `: ${link}` : ""}${draft?.id ? ` (id: ${draft.id})` : ""}. It has not been sent: the person reviews and sends it from Outlook.`,
@@ -1252,7 +1310,7 @@ async function appeler(
       write: true,
     });
     if (!result.ok) return failure(result.message);
-    const event = await json<Event>(result.response);
+    const event = await jsonApresEcriture<Event>(result.response);
     const link = markdownAutolink(event?.webLink);
     return {
       text: `Event created${link ? `: ${link}` : ""}${event?.id ? ` (id: ${event.id})` : ""}.${people.list.length > 0 ? ` Outlook sent the invitation to ${people.list.length} ${people.list.length === 1 ? "person" : "people"}.` : ""}`,

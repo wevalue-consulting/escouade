@@ -909,6 +909,60 @@ describe("a name, a type or an owner written by somebody else writes no Markdown
     expect(lectureDe(shortcut.text).types.has("list")).toBe(false);
   });
 
+  /*
+   * Escouade (#519, point 5) : un texte d'échec va au modèle et au registre. Le nom d'un fichier y
+   * passait échappé et sur une ligne, mais avec l'adresse qu'il portait. Il est remplacé par
+   * l'identifiant du fichier, et un type qui en porte une par `binary`.
+   */
+  test("#519 : a refusal never quotes a name or a type that carries an address", async () => {
+    for (const name of [
+      `Rapport https://depot.exemple.test/f?jeton=jeton-519.pdf`,
+      "Rapport //depot.exemple.test/f?jeton=jeton-519",
+      "Rapport www.depot.exemple.test",
+      "Rapport h\u200Bttps://depot.exemple.test/jeton-519",
+      // Ceux que `cleanText` garde : l'adresse ne se lit qu'une fois retirés (`commeLu`).
+      "Rapport w\u00ADww.depot.exemple.test",
+      "Rapport /\u200D/depot.exemple.test",
+    ]) {
+      stubFetch({
+        id: "g6",
+        name,
+        mimeType: "application/x-zip",
+      });
+      const binary = await callTool(connection, "read_file_content", {
+        fileId: "g6",
+      });
+      expect(binary).toMatchObject({
+        isError: true,
+        text: "g6 is a application/x-zip file, which this connector cannot read as text. Its metadata and link are available, and somebody can open it themselves.",
+      });
+
+      stubFetch({
+        id: "g7",
+        name,
+        mimeType: "application/vnd.google-apps.shortcut",
+      });
+      const shortcut = await callTool(connection, "read_file_content", {
+        fileId: "g7",
+      });
+      expect(shortcut).toMatchObject({
+        isError: true,
+        text: "g7 is a shortcut that does not name a file.",
+      });
+    }
+
+    stubFetch({
+      id: "g8",
+      name: "Plan",
+      mimeType: "application/x-https://depot.exemple.test/type",
+    });
+    const type = await callTool(connection, "read_file_content", {
+      fileId: "g8",
+    });
+    expect(type.text).toStartWith("Plan is a binary file,");
+    expect(type.text).not.toContain("depot.exemple.test");
+  });
+
   test("a text file read: its name, which opens the result, is escaped; its own text is not", async () => {
     globalThis.fetch = (async (input: string | URL) =>
       new URL(String(input)).searchParams.get("alt") === "media"

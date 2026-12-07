@@ -4,9 +4,18 @@ import {
   callTool,
   listTools,
   type RoutineTools,
+  SANS_RAISON_CITABLE,
   useRoutineTools,
 } from "../src/plugins/builtin-routines";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
+import {
+  type GoalToolDeps,
+  useGoalTools,
+} from "../src/responsibilities/chat-tools";
+import {
+  type TriggerToolDeps,
+  useTriggerTools,
+} from "../src/responsibilities/trigger-tools";
 import {
   type Routine,
   RoutineNotFoundError,
@@ -693,7 +702,7 @@ describe("what the store said", () => {
     expect(result.text).toBe("There is no routine of yours with that id.");
   });
 
-  test("anything else is capped in code points and never escapes", async () => {
+  test("anything else is capped and never escapes", async () => {
     recordingTools({
       async listFor() {
         throw new Error(`${"é".repeat(600)}!`);
@@ -703,7 +712,125 @@ describe("what the store said", () => {
     const result = await callTool(CONNECTION, "list_routines", {});
 
     expect(result.isError).toBe(true);
-    expect(Array.from(result.text)).toHaveLength(400);
-    expect(result.text).toBe("é".repeat(400));
+    // Escouade (#519, point 3) : 300 caractères, la borne du détail d'une erreur (400 avant).
+    expect(result.text).toBe("é".repeat(300));
   });
+});
+
+/*
+ * Escouade (#519, point 3) : une erreur que les magasins n'ont pas écrite pour le modèle (un défaut,
+ * une base qui refuse) était recopiée brute, au modèle et au registre. Celle d'une requête refusée
+ * porte la requête et ses valeurs. Désormais : sans elles (`reasonWithoutStatement`), puis par la
+ * règle du détail d'une erreur (`messageDuReseau`). Vérifié aux trois portes : les routines, les
+ * déclencheurs et les objectifs.
+ */
+describe("une erreur inattendue, aux trois portes (#519, point 3)", () => {
+  /** Une requête que la base a refusée, comme drizzle la lève : la requête et ses valeurs à elle. */
+  const requeteRefusee = () =>
+    Object.assign(
+      new Error(
+        'Failed query: insert into "routines" ("instruction") values ($1)\nparams: consigne-secrete-519',
+      ),
+      {
+        query: 'insert into "routines" ("instruction") values ($1)',
+        params: ["consigne-secrete-519"],
+        cause: new Error(
+          'duplicate key value violates unique constraint "routines_pkey"',
+        ),
+      },
+    );
+
+  const PANNES: { nom: string; erreur: () => unknown; dit: string }[] = [
+    {
+      nom: "une requête refusée : la plainte de la base, sans la requête ni ses valeurs",
+      erreur: requeteRefusee,
+      dit: 'duplicate key value violates unique constraint "routines_pkey"',
+    },
+    {
+      nom: "un message sur plusieurs lignes, avec du Markdown : une ligne, échappée",
+      erreur: () => new Error("store failed:\r\n[voir](piege) `code`"),
+      dit: "store failed: \\[voir\\](piege) \\`code\\`",
+    },
+    {
+      nom: "un message qui porte une adresse : rien de lui",
+      erreur: () =>
+        new Error(
+          "connect ECONNREFUSED https://base.exemple.test:5432/routines?jeton=jeton-519",
+        ),
+      dit: SANS_RAISON_CITABLE,
+    },
+    {
+      nom: "un message vide",
+      erreur: () => new Error(" \r\n "),
+      dit: SANS_RAISON_CITABLE,
+    },
+  ];
+
+  /** Chaque porte, avec une dépendance qui lève l'erreur donnée. */
+  const PORTES: {
+    nom: string;
+    appel: (erreur: unknown) => Promise<{ text: string; isError: boolean }>;
+  }[] = [
+    {
+      nom: "les routines",
+      appel: async (erreur) => {
+        recordingTools({
+          async listFor() {
+            throw erreur;
+          },
+        });
+        return callTool(CONNECTION, "list_routines", {});
+      },
+    },
+    {
+      nom: "les déclencheurs",
+      appel: async (erreur) => {
+        useTriggerTools({
+          triggers: {
+            async listForAgent() {
+              throw erreur;
+            },
+          },
+        } as unknown as TriggerToolDeps);
+        try {
+          return await callTool(CONNECTION, "list_triggers", {});
+        } finally {
+          useTriggerTools(null);
+        }
+      },
+    },
+    {
+      nom: "les objectifs",
+      appel: async (erreur) => {
+        useGoalTools({
+          async conversationFor() {
+            throw erreur;
+          },
+        } as unknown as GoalToolDeps);
+        try {
+          return await callTool(CONNECTION, "create_goal", {
+            title: "Suivi",
+            instruction: "Relancer le dossier.",
+          });
+        } finally {
+          useGoalTools(null);
+        }
+      },
+    },
+  ];
+
+  for (const porte of PORTES)
+    for (const panne of PANNES)
+      test(`${porte.nom} : ${panne.nom}`, async () => {
+        const result = await porte.appel(panne.erreur());
+        expect(result).toMatchObject({ isError: true, text: panne.dit });
+        for (const morceau of [
+          "Failed query",
+          "insert into",
+          "consigne-secrete-519",
+          "base.exemple.test",
+          "jeton-519",
+        ])
+          expect(result.text).not.toContain(morceau);
+      });
 });

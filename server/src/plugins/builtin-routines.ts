@@ -1,6 +1,7 @@
 import { runTimeZone } from "@openbot/shared/person-time-zone";
 import { currentApprovalContext } from "@openbot/toolkit/continuation";
 import { cutAtCodeUnits } from "../channels/text";
+import { reasonWithoutStatement } from "../db/query-failure";
 import { appsPage } from "../edition";
 import {
   callGoalTool,
@@ -17,7 +18,6 @@ import {
   ResponsibilityRefusedError,
 } from "../responsibilities/types";
 import {
-  MAX_RUN_ERROR,
   type Routine,
   RoutineNotFoundError,
   type RoutinePatch,
@@ -25,6 +25,7 @@ import {
   type RoutineStore,
   type RoutineSummary,
 } from "../routines/store";
+import { messageDuReseau } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
 
 /**
@@ -301,6 +302,33 @@ const failure = (message: string): McpCallResult => ({
   truncated: false,
 });
 
+/**
+ * Escouade (#519, point 3) : ce que le modèle et le registre lisent d'une erreur que les magasins
+ * des routines, des objectifs et des déclencheurs n'ont pas écrite pour lui : un défaut, une base
+ * qui refuse, une panne. Le même texte arrive au modèle et à la ligne `mcp.call_failed`
+ * (`reportedFailureForTheTrail`, qui ne repasse pas la règle sur le texte d'un connecteur
+ * d'Escouade).
+ *
+ * Avant, le message brut était recopié, coupé à 400 caractères. Celui d'une requête refusée par la
+ * base porte la requête et ses valeurs (`Failed query: … params: …`, drizzle) : elles partaient au
+ * modèle et au registre. Désormais :
+ * - la requête et ses valeurs sont retirées (`reasonWithoutStatement`, la règle de
+ *   `/api/agent-tools/call` et de `deploymentFaultSentence`) : reste la plainte du pilote de la
+ *   base ;
+ * - le reste suit la règle du détail d'une erreur (`messageDuReseau`, PR 377) : une ligne, 300
+ *   caractères, échappé, et rien du message s'il porte une adresse ;
+ * - un message vide, ou qui porte une adresse, devient {@link SANS_RAISON_CITABLE}.
+ */
+function erreurInattendue(error: unknown): McpCallResult {
+  return failure(
+    messageDuReseau(reasonWithoutStatement(error)) || SANS_RAISON_CITABLE,
+  );
+}
+
+/** Escouade (#519, point 3) : une erreur inattendue dont rien ne peut être cité. */
+export const SANS_RAISON_CITABLE =
+  "This failed for a reason that cannot be quoted here. Check whether the change was made before trying again.";
+
 /** Success as a result, with the same visible cap the vendor transports use. */
 function asResult(text: string): McpCallResult {
   if (text.length <= MAX_RESULT_CHARS) {
@@ -534,8 +562,7 @@ export async function callTool(
         return failure(
           "There is no trigger or goal of yours with that id for me.",
         );
-      const message = error instanceof Error ? error.message : String(error);
-      return failure(Array.from(message).slice(0, MAX_RUN_ERROR).join(""));
+      return erreurInattendue(error);
     }
   }
   if (isGoalTool(toolName)) {
@@ -562,8 +589,7 @@ export async function callTool(
         return failure(error.message);
       if (error instanceof ResponsibilityNotFoundError)
         return failure("There is no goal of yours with that id for me.");
-      const message = error instanceof Error ? error.message : String(error);
-      return failure(Array.from(message).slice(0, MAX_RUN_ERROR).join(""));
+      return erreurInattendue(error);
     }
   }
   const tools = installed;
@@ -690,10 +716,8 @@ export async function callTool(
       return failure("There is no routine of yours with that id.");
     }
     // Anything else is a bug or a broken database, and it still has to come back as a sentence
-    // rather than as a thrown error mid-turn. Capped at the store's own refusal cap, in code
-    // points like the store caps a run's error, so a message carrying an emoji cannot be cut
-    // mid-surrogate-pair.
-    const message = error instanceof Error ? error.message : String(error);
-    return failure(Array.from(message).slice(0, MAX_RUN_ERROR).join(""));
+    // rather than as a thrown error mid-turn. Escouade (#519, point 3) : par la règle du détail
+    // d'une erreur, sans la requête ni ses valeurs (`erreurInattendue`).
+    return erreurInattendue(error);
   }
 }

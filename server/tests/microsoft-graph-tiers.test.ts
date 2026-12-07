@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, describe, expect, test } from "bun:test";
-import { callTool, readBeforeApproval } from "../src/plugins/microsoft-graph";
+import {
+  callTool,
+  MAX_GRAPH_RESPONSE_CHARS,
+  readBeforeApproval,
+} from "../src/plugins/microsoft-graph";
 import { vendorAnswer } from "../src/plugins/tools";
 import {
   HOTE_DU_FOURNISSEUR,
@@ -579,7 +583,9 @@ describe("ce que Graph écrit lui-même et qui reprend un texte venu d'ailleurs 
       messageId: "AAMkInconnu=",
     });
     expect(resultat.isError).toBe(true);
-    const prefixe = "Microsoft 365 refused this request (404): ";
+    // Le code de Graph suit le statut depuis #519.
+    const prefixe =
+      "Microsoft 365 refused this request (404, ErrorItemNotFound): ";
     expect(resultat.text.startsWith(prefixe)).toBe(true);
     const detail = resultat.text.slice(prefixe.length);
     expect(detail).not.toMatch(ETIQUETTES);
@@ -596,8 +602,8 @@ describe("ce que Graph écrit lui-même et qui reprend un texte venu d'ailleurs 
   /*
    * Escouade (#472) : la phrase de Graph suit la règle du détail d'une erreur (`messageDuReseau`,
    * PR 377), comme le refus de Google Drive depuis #412. Une phrase qui porte une adresse n'est pas
-   * recopiée : le refus garde son statut. Avant, l'adresse arrivait au modèle, et au registre
-   * (`failure` de `mcp.call_failed`), qui garde ce texte.
+   * recopiée : le refus garde son statut, et depuis #519 le code de Graph. Avant, l'adresse
+   * arrivait au modèle, et au registre (`failure` de `mcp.call_failed`), qui garde ce texte.
    */
   test("#472 : une phrase de Graph qui porte une adresse n'est pas recopiée, sous aucune forme, même après la 300e unité", async () => {
     try {
@@ -614,7 +620,7 @@ describe("ce que Graph écrit lui-même et qui reprend un texte venu d'ailleurs 
         });
         expect(resultat).toMatchObject({
           isError: true,
-          text: "Microsoft 365 refused this request (404).",
+          text: "Microsoft 365 refused this request (404, ErrorItemNotFound).",
         });
       }
     } finally {
@@ -636,11 +642,142 @@ describe("ce que Graph écrit lui-même et qui reprend un texte venu d'ailleurs 
     };
     try {
       expect(await lire(20_000)).toBe(
-        `Microsoft 365 refused this request (404): ${"é".repeat(300)}`,
+        `Microsoft 365 refused this request (404, ErrorItemNotFound): ${"é".repeat(300)}`,
       );
+      // Un corps qui n'est pas lu ne donne pas non plus son code.
       expect(await lire(20_001)).toBe(
         "Microsoft 365 refused this request (404).",
       );
+    } finally {
+      autre.answerNotFoundWith(undefined);
+    }
+  });
+
+  /*
+   * Escouade (#519, point 1) : quand la phrase de Graph porte une adresse, elle n'est pas recopiée
+   * (#472), et la personne ne lisait que le statut. Le code de Graph rend la cause, s'il a la forme
+   * d'un code court, comme celui de Google Drive depuis #460 (`codeCourt`).
+   */
+  test("#519 : le code de Graph suit le statut, et rend la cause d'une phrase qui porte une adresse", async () => {
+    const refus = async (phrase: string, code: unknown) => {
+      autre.answerNotFoundWith(phrase, code);
+      return (
+        await callTool(chezAutre, "read_mail", { messageId: "AAMkInconnu=" })
+      ).text;
+    };
+    const aAdresse = `Access denied. Grant consent at https://${HOTE_DU_FOURNISSEUR}/adminconsent?client_id=client-de-l-adresse then retry.`;
+    try {
+      for (const code of [
+        "ErrorAccessDenied",
+        "Authorization_RequestDenied",
+        "itemNotFound",
+        `E${"a".repeat(62)}`,
+      ])
+        expect(await refus(aAdresse, code)).toBe(
+          `Microsoft 365 refused this request (404, ${code}).`,
+        );
+      expect(await refus("Item not found.", "ErrorItemNotFound")).toBe(
+        "Microsoft 365 refused this request (404, ErrorItemNotFound): Item not found.",
+      );
+    } finally {
+      autre.answerNotFoundWith(undefined);
+    }
+  });
+
+  /*
+   * Escouade (#519, point 2) : le corps d'une réponse réussie était lu sans borne
+   * (`response.json()`). Il l'est à 2 000 000 caractères, comme Docs et Grist.
+   */
+  test("#519 : une lecture dont la réponse passe 2 000 000 caractères est refusée, et non lue vide", async () => {
+    try {
+      autre.padSuccessfulAnswersTo(2_000_000);
+      const lue = await callTool(chezAutre, "list_recent_mail", {});
+      expect(lue.isError).toBe(false);
+
+      autre.padSuccessfulAnswersTo(2_000_001);
+      const refusee = await callTool(chezAutre, "list_recent_mail", {});
+      expect(refusee).toMatchObject({
+        isError: true,
+        text: `Microsoft 365 answered with more than ${MAX_GRAPH_RESPONSE_CHARS} characters, which this deployment does not read.`,
+      });
+      expect(MAX_GRAPH_RESPONSE_CHARS).toBe(2_000_000);
+    } finally {
+      autre.padSuccessfulAnswersTo(null);
+    }
+  });
+
+  test("#519 : une écriture faite reste dite faite, même quand sa réponse est trop longue à lire", async () => {
+    try {
+      autre.padSuccessfulAnswersTo(2_000_001);
+      const brouillon = await callTool(chezAutre, "create_draft", {
+        to: ["directrice@example.test"],
+        subject: "Budget",
+        body: "Bien reçu.",
+      });
+      expect(brouillon.isError).toBe(false);
+      expect(brouillon.text).toBe(
+        "Draft saved in Drafts. It has not been sent: the person reviews and sends it from Outlook.",
+      );
+      expect(autre.drafts.at(-1)?.owner).toBe("eve");
+
+      const evenement = await callTool(chezAutre, "create_event", {
+        subject: "Point budget",
+        start: "2026-12-08T10:00:00+01:00",
+        end: "2026-12-08T10:30:00+01:00",
+      });
+      expect(evenement).toMatchObject({
+        isError: false,
+        text: "Event created.",
+      });
+      expect(autre.createdEvents.at(-1)?.owner).toBe("eve");
+    } finally {
+      autre.padSuccessfulAnswersTo(null);
+    }
+  });
+
+  test("#519 : une autre erreur qu'une réponse trop longue remonte, comme avant", async () => {
+    // Une adresse de Graph qui ne s'analyse pas : `new URL` lève, avant toute requête.
+    const casse = { ...chezAutre, url: "pas une adresse" };
+    await expect(callTool(casse, "list_recent_mail", {})).rejects.toThrow(
+      TypeError,
+    );
+    await expect(
+      callTool(casse, "create_draft", {
+        to: ["directrice@example.test"],
+        subject: "Budget",
+        body: "Bien reçu.",
+      }),
+    ).rejects.toThrow(TypeError);
+  });
+
+  test("#519 : un code qui n'a pas la forme d'un code n'est pas recopié, et le refus garde son statut", async () => {
+    const aAdresse = `See https://${HOTE_DU_FOURNISSEUR}/aide?jeton=jeton-de-l-adresse`;
+    try {
+      for (const code of [
+        `https://${HOTE_DU_FOURNISSEUR}/code`,
+        `E${"a".repeat(63)}`,
+        "Error AccessDenied",
+        "Error-Access",
+        "[x](y)",
+        "Error\nDenied",
+        "_Error",
+        "1Error",
+        "",
+        42,
+        null,
+        { code: "ErrorAccessDenied" },
+        ["ErrorAccessDenied"],
+        // Un code absent : `JSON.stringify` n'écrit pas une clé dont la valeur est un symbole.
+        Symbol("absent"),
+      ]) {
+        autre.answerNotFoundWith(aAdresse, code);
+        const texte = (
+          await callTool(chezAutre, "read_mail", {
+            messageId: "AAMkInconnu=",
+          })
+        ).text;
+        expect(texte).toBe("Microsoft 365 refused this request (404).");
+      }
     } finally {
       autre.answerNotFoundWith(undefined);
     }

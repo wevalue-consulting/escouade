@@ -560,10 +560,11 @@ ligne.
     ce qu'on lui donne : ce que Graph accepte réellement n'a pas été mesuré, et la règle tient
     quelle que soit la source. Un serveur IMAP réel (Dovecot) n'a pas été mesuré.
   - **Microsoft 365 en détail.** Le détail d'une erreur de Graph est mis sur une ligne, coupé à
-    300 caractères et échappé ; depuis #472, il n'est pas recopié s'il porte une adresse (voir plus
-    bas). Une adresse passée à `create_draft`, `find_free_slots` ou
-    `create_event` qui porte un caractère invisible ou de contrôle est refusée avant Graph (#346
-    point 3). Le registre d'une réponse écrit ses destinataires valides ou illisibles. Dans
+    300 caractères et échappé ; depuis #472, il n'est pas recopié s'il porte une adresse, et depuis
+    #519 le code de Graph suit le statut (voir plus bas). Une adresse passée à `create_draft`,
+    `find_free_slots` ou `create_event` qui porte un caractère invisible ou de contrôle est refusée
+    avant Graph (#346 point 3). Le registre d'une réponse écrit ses destinataires valides ou
+    illisibles. Dans
     `find_free_slots`, une personne inconnue est nommée par l'adresse demandée, jamais par l'écho
     que Graph en fait (point 5).
   - **Docs et Fichiers en détail** (#367 point 3, #372). Le détail d'une erreur de Docs ou de
@@ -661,6 +662,16 @@ ligne.
       Fichiers : 20 000 caractères au plus, lus par morceaux, et le reste n'est pas téléchargé. Un
       corps plus long, ou coupé en route, ne donne que le statut. Avant, il était lu en entier, quelle
       qu'en soit la taille, pour n'en garder que 300 caractères.
+    - **Le nom d'un fichier dans un échec de Google Drive** (#519, point 5). Deux textes d'échec de
+      `read_file_content` recopient le nom du fichier : celui d'un raccourci qui ne nomme aucun
+      fichier, et celui d'un fichier qui ne se lit pas comme texte, avec son type. Ils vont au
+      modèle et au registre (`failure` de `mcp.call_failed`, gardé tel quel pour un connecteur
+      d'Escouade). Le nom y passait sur une ligne et échappé, mais avec l'adresse qu'il portait :
+      qui dépose un fichier choisit son nom, et son type à l'envoi. Un nom ou un type qui porte une
+      adresse, lue comme dans le détail d'une erreur (`PORTE_UNE_ADRESSE`, sur `commeLu`), n'y est
+      plus recopié : le texte nomme le fichier par son identifiant, et son type par `binary`.
+      Ailleurs (une liste, une recherche, l'en-tête d'une lecture), le nom reste recopié comme
+      avant. Vérifié par `server/tests/google-drive-rest.test.ts`.
     - **« That tool could not be called »** recopiait au modèle le message brut d'une erreur que
       lève un outil : un serveur MCP distant, un courtier, le runtime. Il passe par la même règle,
       aux deux portes : celle des collègues IA du serveur (`server/src/plugins/tools.ts`) et celle
@@ -668,20 +679,51 @@ ligne.
       `withoutStatement`). Un test vérifie que les deux disent la même phrase. Une erreur de ce
       déploiement (`isDeploymentFault`) reste une phrase fixe, et un refus garde sa phrase entière.
       Ce que le registre garde de ces erreurs : voir « Le registre d'audit », plus bas (#460).
+    - **Une erreur inattendue des routines, des objectifs et des déclencheurs** (#519, point 3).
+      Les outils intégrés qui les gèrent (`server/src/plugins/builtin-routines.ts`) recopiaient au
+      modèle le message brut d'une erreur que leurs magasins n'ont pas écrite pour lui (un défaut,
+      une base qui refuse), coupé à 400 caractères, et le registre le gardait tel quel
+      (`mcp.call_failed`). Celui d'une requête que la base refuse porte la requête et ses valeurs
+      (`Failed query: … params: …`), donc ce que la personne a écrit. Elles en sont retirées
+      (`reasonWithoutStatement`, comme à `/api/agent-tools/call`) : reste la plainte de la base. Le
+      reste suit la règle du détail d'une erreur (`messageDuReseau`) : une ligne, 300 caractères,
+      échappé. S'il porte une adresse, ou s'il est vide, le modèle et le registre lisent une phrase
+      fixe : `This failed for a reason that cannot be quoted here. Check whether the change was
+      made before trying again.` Les refus que ces magasins écrivent pour le modèle (une routine
+      introuvable, une consigne refusée) gardent leur phrase entière. Vérifié aux trois portes par
+      `server/tests/builtin-routines.test.ts`.
   - **Le refus de Microsoft 365 et celui de Grist aussi** (#472). Microsoft 365 recopie la phrase
     de son refus (`error.message` du corps que rend Graph), Grist son détail (`error`). Tous deux
     la mettaient sur une ligne, coupée à 300 caractères et échappée, mais avec l'adresse qu'elle
     portait, au modèle comme au registre (`failure` de `mcp.call_failed`). Elle passe désormais par
     `messageDuReseau`, comme celle de Google Drive : si elle porte une adresse, elle n'est pas
-    recopiée, et le refus ne dit que son statut (`Microsoft 365 refused this request (404).`,
-    `Grist a refusé la requête (400). Rien n'a été lu.`). Ce que cela coûte : pour un 403, c'est la
-    phrase de Graph qui nomme la permission qui manque, et elle n'est plus recopiée si elle donne
-    aussi une adresse. Le code de Graph (`error.code`) n'est pas lu. Le corps du refus de
-    Microsoft 365 est aussi lu borné, comme celui de Google Drive, de Docs, de Fichiers et de Grist :
-    20 000 caractères au plus, lus par morceaux, et le reste n'est pas téléchargé. Un corps plus
-    long, coupé en route ou illisible ne donne que le statut. Avant, il était lu en entier, quelle
-    qu'en soit la taille. Vérifié par `server/tests/microsoft-graph-tiers.test.ts` et
-    `server/tests/grist.test.ts`.
+    recopiée. Le refus de Grist ne dit alors que son statut
+    (`Grist a refusé la requête (400). Rien n'a été lu.`), celui de Microsoft 365 son statut et,
+    depuis #519, le code de Graph (point suivant). Ce que cela coûte : pour un 403, c'est la phrase
+    de Graph qui nomme la permission qui manque, et elle n'est plus recopiée si elle donne aussi une
+    adresse. Le corps du refus de Microsoft 365 est aussi lu borné, comme celui de Google Drive, de
+    Docs, de Fichiers et de Grist : 20 000 caractères au plus, lus par morceaux, et le reste n'est
+    pas téléchargé. Un corps plus long, coupé en route ou illisible ne donne que le statut, sans
+    phrase ni code. Avant, il était lu en entier, quelle qu'en soit la taille. Vérifié par
+    `server/tests/microsoft-graph-tiers.test.ts` et `server/tests/grist.test.ts`.
+    - **La cause d'un refus de Microsoft 365 revient par le code de Graph** (#519, point 1), comme
+      celle de Google Drive par son code court. Graph joint à son refus un code (`error.code` :
+      `ErrorAccessDenied`, `Authorization_RequestDenied`, `itemNotFound`). Il suit le statut, que
+      la phrase soit recopiée ou non : `Microsoft 365 refused this request (403, ErrorAccessDenied).`
+      Il n'est recopié que s'il a la forme du code court de Google Drive (`codeCourt`,
+      `server/src/plugins/google-drive-rest.ts`) : une lettre, puis des lettres, des chiffres ou
+      `_`, 63 caractères au plus. Il ne peut alors porter ni adresse, ni Markdown, ni fin de ligne.
+      Toute autre valeur est ignorée, un trait d'union compris, et le refus ne dit que son statut.
+      Ce que le code ne rend pas : la permission qui manque, que seule la phrase nommait.
+    - **Le corps d'une réponse réussie de Graph est lu borné lui aussi** (#519, point 2) :
+      2 000 000 caractères au plus, lus par morceaux, comme une réponse de Docs ou de Grist. Avant,
+      il était lu en entier (`response.json()`), quelle qu'en soit la taille, dans le processus qui
+      sert tout le monde. Une lecture dont la réponse passe la borne est refusée :
+      `Microsoft 365 answered with more than 2000000 characters, which this deployment does not
+      read.` Lue vide, une liste aurait dit qu'il n'y avait rien. Une écriture faite (un brouillon,
+      un événement) reste dite faite, sans le lien ni l'identifiant que sa réponse portait : la dire
+      en échec ferait recommencer le modèle, et créerait un second brouillon ou un second événement.
+      Un corps qui n'est pas du JSON, ou coupé en route, se lit comme une réponse vide, comme avant.
   - **Les adresses nues ne sont plus des liens dans le résultat d'un outil** (#367, point 1).
     L'interface lit le Markdown étendu (GFM, Streamdown), qui fait un lien d'une adresse
     `https://…`, `www.…` ou d'un courriel écrits en clair, dans un nom comme dans un corps de
@@ -1746,19 +1788,33 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     SearXNG, la messagerie, les collections Albert, les routines) garde la coupe à 400 caractères,
     sans repasser par la règle. Ceux qui recopient la phrase de leur fournisseur l'y passent à la
     source, avant le modèle (Microsoft 365 et Grist depuis #472, voir plus haut) : la ligne la
-    garde telle que le modèle la lit, échappée une seule fois, jusqu'à 400 caractères ;
+    garde telle que le modèle la lit, échappée une seule fois, jusqu'à 400 caractères. Depuis #519,
+    les routines y passent aussi le message d'une erreur inattendue, et Google Drive n'y recopie
+    plus le nom d'un fichier qui porte une adresse (voir plus haut) ;
   - **un échec rapporté qui n'a rien à lire** s'écrit `the tool reported an error`, quel que soit
     le transport : un texte vide, comme avant #472, mais aussi un texte fait seulement de blancs,
     de fins de ligne ou de caractères qu'Unicode dit ignorables, qui ne s'affichent pas (U+200B, le
-    trait d'union conditionnel, les liants U+200C et U+200D…). La ligne n'est donc jamais vide, ni
-    faite seulement de ces caractères.
+    trait d'union conditionnel, les liants U+200C et U+200D…). Depuis #519 (point 6), aussi un
+    texte fait seulement de ceux-là, du motif braille vide (U+2800) et de caractères de contrôle
+    (catégorie Cc d'Unicode : U+0000 à U+001F, U+007F à U+009F) : ils ne s'affichent pas non plus,
+    sans être des blancs ni des ignorables. Dans le texte d'un tiers, la règle a déjà changé une
+    fin de ligne en espace, et tout autre caractère de contrôle que la tabulation en U+FFFD, qui se
+    voit : un texte fait de U+FFFD reste. Dans celui d'un connecteur d'Escouade, un caractère de
+    contrôle reste tel quel quand le texte a quelque chose à lire. La ligne n'est donc jamais vide,
+    ni faite seulement de ces caractères.
 
   La vérification d'une connexion Composio qui n'aboutit pas (`unreachable` de
   `mcp.connection_verified`) garde la phrase de Composio par la même règle que le texte d'un tiers
-  (`thirdPartySentenceForTheTrail`). Ce que cela coûte, là comme pour l'échec que rapporte un
-  tiers : une phrase de plus de 300 caractères est coupée à 300 au lieu de 400, y compris celle
-  qu'Escouade écrit à la place d'une réponse de Composio qui ne se lit pas. **Les lignes écrites
-  avant #472 ne changent pas** : elles gardent leur texte, adresse comprise, jusqu'à leur purge
+  (`thirdPartySentenceForTheTrail`). Depuis #519 (point 4), la personne la lit par la même règle,
+  dans le refus que l'écran lui montre à la connexion par une clé et à un Re-check
+  (`connectBrokeredWithFields`, `recheckBrokeredConnection`) : une ligne, 300 caractères,
+  l'adresse remplacée par `(address removed)` avec tout ce qui la suit, la cause gardée, mais sans
+  l'échappement Markdown, que l'écran ne lit pas (`thirdPartySentenceForAPerson`). Avant, elle la
+  lisait entière, adresse comprise. Ce que cela coûte, là comme pour l'échec que rapporte un
+  tiers : une phrase de plus de 300 caractères est coupée à 300 (le registre la coupait à 400, et
+  la personne la lisait entière), y compris celle qu'Escouade écrit à la place d'une réponse de
+  Composio qui ne se lit pas. **Les lignes écrites avant #472 ne changent pas** : elles
+  gardent leur texte, adresse comprise, jusqu'à leur purge
   (`AUDIT_RETENTION_DAYS`). Un export fait avant cette version les contient aussi.
 - **Ce que le registre garde d'une erreur qu'un outil lève** (#460, point 1). Quand l'appel lève
   (un serveur MCP distant, un courtier, le runtime, un jeton que le fournisseur refuse), la ligne
