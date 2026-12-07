@@ -184,9 +184,11 @@ export function ConversationView({
   );
   const queuedRef = useRef<readonly QueuedMessage[]>(queued);
   /**
-   * Escouade (#555) : la file tient un message garé hors ligne. Lu au démontage, plutôt que l'état du
-   * réseau à cet instant : le réseau peut revenir au moment même où la personne change de
-   * conversation, avant que la file n'ait pu partir, et le message serait alors lâché.
+   * Escouade (#555) : la file tient un message écrit hors ligne, qui n'est pas encore parti. Lu au
+   * démontage, en plus de l'état du réseau à cet instant : le réseau peut revenir au moment même où
+   * la personne change de conversation, avant que la file n'ait pu partir, et le message serait
+   * alors lâché. Il le reste après un envoi raté depuis `offline-outbox.ts` : quitter de nouveau la
+   * conversation ne le perd pas. Faux dès que la file est vide.
    */
   const waitsForNetwork = useRef(fromOutbox !== undefined);
 
@@ -326,10 +328,10 @@ export function ConversationView({
    * part au retour du réseau dans cette conversation, la personne l'ayant quittée ou non : la file,
    * ses fichiers compris, va à `composer/offline-outbox.ts`, avec la façon de l'envoyer, qui est le
    * chemin de cette vue (`start`, donc `onSubmit`), réuni en un seul message comme le fait la file.
-   * Une file retenue après un envoi raté (`heldBack`) y va aussi, retenue : elle revient à la
-   * personne quand elle rouvre la conversation, au lieu d'être perdue. Sur StrictMode, la file d'une
-   * vue rouverte n'est pas vide au faux démontage : elle repart là d'où elle venait, et l'effet
-   * suivant la reprend.
+   * Ce que la file tient d'écrit hors ligne y va aussi après un envoi raté, retenu (`heldBack`) : il
+   * revient à la personne quand elle rouvre la conversation. Un envoi raté en ligne, lui, reste lâché
+   * au démontage, comme avant. Sur StrictMode, la file d'une vue rouverte n'est pas vide au faux
+   * démontage : elle repart là d'où elle venait, et l'effet suivant la reprend.
    */
   useEffect(
     () => () => {
@@ -337,7 +339,7 @@ export function ConversationView({
       if (
         left.length > 0 &&
         channelId !== undefined &&
-        (waitsForNetwork.current || !isOnline() || heldBack.current)
+        (waitsForNetwork.current || !isOnline())
       ) {
         const sendLater: OutboxSend = async (messages) => {
           const next = reduceQueue(messages, { type: "settle" });
@@ -405,12 +407,20 @@ export function ConversationView({
    * Escouade (#555) : cette vue détient maintenant ce qu'elle a repris de `offline-outbox.ts`, et
    * reçoit ce que rendrait un envoi parti de là pendant qu'elle était fermée, s'il échoue.
    */
+  const restoreFromOutbox = useCallback(
+    (messages: readonly QueuedMessage[]) => {
+      if (messages.length === 0) return;
+      waitsForNetwork.current = true;
+      restoreFailedRun(messages);
+    },
+    [restoreFailedRun],
+  );
   useEffect(
     () =>
       channelId === undefined
         ? undefined
-        : attachConversation(channelId, restoreFailedRun),
-    [channelId, restoreFailedRun],
+        : attachConversation(channelId, restoreFromOutbox),
+    [channelId, restoreFromOutbox],
   );
 
   const start = async (draft: ComposerDraft) => {

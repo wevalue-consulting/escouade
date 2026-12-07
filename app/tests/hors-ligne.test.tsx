@@ -12,6 +12,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComposerDraft } from "@/components/channels/composer/draft";
+import { forgetOfflineOutbox } from "@/components/channels/composer/offline-outbox";
 import { ConversationView } from "@/components/channels/conversation-view";
 import {
   OfflineNotice,
@@ -43,6 +44,7 @@ beforeAll(() => {
 });
 afterEach(() => {
   cleanup();
+  forgetOfflineOutbox();
   network(true);
 });
 afterAll(async () => {

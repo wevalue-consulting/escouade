@@ -50,11 +50,12 @@ const waiting = new Map<string, Waiting>();
 const sending = new Set<string>();
 /** La vue ouverte de chaque conversation : ce qui doit lui revenir si un envoi d'ici échoue. */
 const open = new Map<string, (messages: readonly QueuedMessage[]) => void>();
-let listening = false;
-
+/**
+ * Écoute le retour du réseau sur la fenêtre d'aujourd'hui. Une même fonction n'est inscrite qu'une
+ * fois par fenêtre : la rappeler à chaque dépôt ne double rien.
+ */
 function listen() {
-  if (listening || typeof window === "undefined") return;
-  listening = true;
+  if (typeof window === "undefined") return;
   window.addEventListener("online", flush);
 }
 
@@ -88,8 +89,9 @@ function flush() {
 }
 
 /**
- * La vue d'une conversation se démonte avec des messages qui attendent le réseau, ou qu'un envoi
- * raté a retenus (`held`). Ils attendent ici, et partent au retour du réseau, sauf ceux retenus.
+ * La vue d'une conversation se démonte avec des messages écrits hors ligne, qui attendent le réseau
+ * ou qu'un envoi raté a retenus (`held`). Ils attendent ici, et partent au retour du réseau, sauf
+ * ceux retenus.
  */
 export function leaveOffline(
   channelId: string,
@@ -138,6 +140,8 @@ export function attachConversation(
 
 /** Pour les tests : oublie tout ce qui attend. */
 export function forgetOfflineOutbox(): void {
+  if (typeof window !== "undefined")
+    window.removeEventListener("online", flush);
   waiting.clear();
   sending.clear();
   open.clear();

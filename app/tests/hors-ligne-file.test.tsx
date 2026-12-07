@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import type { RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
@@ -63,6 +70,8 @@ let runs: RunAgentInput[] = [];
 let runsFail = false;
 /** Every `DELETE /api/attachments/:id`: a staged file given back. */
 let released: string[] = [];
+/** When set, `/run` answers only once it settles: a send still on its way. */
+let runGate: Promise<void> | undefined;
 
 function sse(events: unknown[]) {
   return new NativeResponse(
@@ -71,8 +80,9 @@ function sse(events: unknown[]) {
   );
 }
 
-function run(input: RunAgentInput): Response {
+async function run(input: RunAgentInput): Promise<Response> {
   runs.push(input);
+  await runGate;
   if (runsFail) return NativeResponse.json({}, { status: 503 });
   const messageId = `reply-${input.runId}`;
   return sse([
@@ -158,6 +168,8 @@ beforeAll(() => {
     },
   );
 });
+// What another test file left waiting must not be sent from here.
+beforeEach(() => forgetOfflineOutbox());
 afterEach(async () => {
   cleanup();
   await settleReactWork();
@@ -165,6 +177,7 @@ afterEach(async () => {
   forgetOfflineOutbox();
   runs = [];
   runsFail = false;
+  runGate = undefined;
   released = [];
   network(true);
 });
@@ -362,6 +375,41 @@ test("a send that fails once the network is back is not tried again on its own, 
   ).toBeTruthy();
   await settleReactWork();
   expect(runs).toHaveLength(1);
+});
+
+test("a send from the outbox that fails while A is open again still waits in A after the person leaves once more", async () => {
+  runsFail = true;
+  const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+  runGate = answered;
+  const view = open(A);
+  await sendOffline(view, "Draft the committee note");
+  view.rerender(screen(B));
+  await view.findByRole("textbox", { name: "Message" });
+
+  // The network is back and the send leaves from B; the person opens A before it answers.
+  act(() => network(true));
+  await waitFor(() => expect(runs).toHaveLength(1));
+  view.rerender(screen(A));
+  await view.findByRole("textbox", { name: "Message" });
+  await act(async () => answer());
+  expect(
+    await view.findByRole("button", {
+      name: "Remove queued message: Draft the committee note",
+    }),
+  ).toBeTruthy();
+
+  // Leaving A again does not lose it, and nothing sends it on its own.
+  view.rerender(screen(B));
+  await view.findByRole("textbox", { name: "Message" });
+  view.rerender(screen(A));
+  expect(
+    await view.findByRole("button", {
+      name: "Remove queued message: Draft the committee note",
+    }),
+  ).toBeTruthy();
+  await settleReactWork();
+  expect(runs).toHaveLength(1);
+  expect(released).toEqual([]);
 });
 
 test("a file parked offline rides with its message once the network is back, and is never given back on the way", async () => {
