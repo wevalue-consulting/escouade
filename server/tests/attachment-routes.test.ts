@@ -2641,7 +2641,11 @@ describe("the upload route's body limit", () => {
     expect(response.status).toBe(413);
     // The refusal has to be `{ error }` or the composer shows "Could not upload ..." and the person
     // never learns that the file was simply too big.
-    const body = (await response.json()) as { error?: string };
+    const body = (await response.json()) as {
+      error?: string;
+      code?: string;
+      params?: unknown;
+    };
     expect(body.error).toContain("8MB");
     // Escouade (#196) : la phrase d'avant, mot pour mot, et un code que l'interface dit dans sa
     // langue (« Ce fichier dépasse la limite de 8 Mo. »).

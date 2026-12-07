@@ -133,8 +133,10 @@ describe("les refus du routage portent un code", () => {
     const response = await post({ text: "Analyste, aide-moi" });
     expect(response.status).toBe(409);
     const body = (await response.json()) as {
+      error: string;
       code: string;
       params: unknown;
+      names: string[];
     };
     expect(body).toEqual({
       error: "More than one Bot has that name.",
