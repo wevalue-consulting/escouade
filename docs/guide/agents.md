@@ -386,9 +386,11 @@ Arcade, part tel que le collègue IA l'a écrit. Escouade ne connaît pas les ch
 il ne sait pas si l'un d'eux est du texte brut ou du Markdown (Slack et Notion lisent leur propre
 mise en forme, où une barre oblique peut compter), et il n'échappe pas lui-même ce qu'ils répondent.
 Retirer des barres y pourrait abîmer un texte voulu. Si le collègue IA reprend dans un tel envoi un
-sujet lu par un connecteur d'Escouade, `\[EXT\]` part avec ses barres. La carte de l'envoi, qui
-demande à chaque fois par défaut, le montre tel quel : refusez-la si le texte ne doit pas partir
-ainsi.
+sujet lu par un connecteur d'Escouade, `\[EXT\]` part avec ses barres. Un envoi qu'Escouade reconnaît
+(un message Slack) passe par la carte **Envoyer à d'autres personnes**, qui demande à chaque fois par
+défaut et le montre tel quel : refusez-la si le texte ne doit pas partir ainsi. Une page écrite dans
+Notion n'est pas forcément un envoi reconnu : selon vos règles de validation (un **Toujours ici**
+déjà donné, par exemple, ou des validations désactivées), elle peut partir sans carte.
 
 ## Reprendre la main
 

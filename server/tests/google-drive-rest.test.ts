@@ -1045,3 +1045,250 @@ describe("Google Drive refuse : sa phrase suit la règle du détail d'une erreur
     );
   });
 });
+
+/*
+ * Escouade (#460, point 2) : le corps d'un refus était lu en entier (`response.text()`), quelle qu'en
+ * soit la taille, pour n'en recopier que 300 caractères. Il est lu par morceaux et borné, comme celui
+ * d'un refus de Docs ou de Fichiers (20 000 caractères) ; au-delà, ou coupé en route, le refus garde
+ * son statut seul.
+ */
+describe("Google Drive refuse : son corps est lu borné (#460, point 2)", () => {
+  const encode = (texte: string) => new TextEncoder().encode(texte);
+
+  test("un corps de refus trop long n'est pas lu en entier : le refus garde son statut", async () => {
+    // Un vrai JSON de refus, qui se lirait « Quota exceeded. » s'il était lu jusqu'au bout.
+    const debut = encode(
+      '{"error":{"code":403,"message":"Quota exceeded.","errors":[{"reason":"rateLimitExceeded"}]},"pad":"',
+    );
+    const morceau = encode("x".repeat(64 * 1024));
+    const fin = encode('"}');
+    const morceaux = 256; // 16 Mo
+    let tires = 0;
+    globalThis.fetch = (async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            tires += 1;
+            if (tires === 1) controller.enqueue(debut);
+            else if (tires <= morceaux + 1) controller.enqueue(morceau);
+            else {
+              controller.enqueue(fin);
+              controller.close();
+            }
+          },
+        }),
+        { status: 403, headers: { "content-type": "application/json" } },
+      )) as unknown as typeof fetch;
+
+    const result = await callTool(connection, "search_files", { query: "x" });
+
+    expect(result).toMatchObject({ isError: true });
+    expect(result.text).toBe("Google Drive refused this request (403).");
+    // Lu jusqu'à la borne, pas au-delà : la suite n'est pas téléchargée.
+    expect(tires).toBeLessThan(morceaux / 16);
+  });
+
+  test("un corps entier mais plus long que la borne n'est pas lu, même arrivé d'un bloc", async () => {
+    stubFetch(
+      {},
+      {
+        status: 403,
+        text: JSON.stringify({
+          error: { code: 403, message: "Quota exceeded." },
+          pad: "x".repeat(30_000),
+        }),
+      },
+    );
+    const result = await callTool(connection, "search_files", { query: "x" });
+    expect(result.text).toBe("Google Drive refused this request (403).");
+  });
+
+  test("un corps coupé en route : le refus garde son statut, sans lever", async () => {
+    globalThis.fetch = (async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encode('{"error":{"message":"Quota'));
+            controller.error(new TypeError("The socket connection was closed"));
+          },
+        }),
+        { status: 403, headers: { "content-type": "application/json" } },
+      )) as unknown as typeof fetch;
+
+    const result = await callTool(connection, "search_files", { query: "x" });
+    expect(result).toEqual({
+      text: "Google Drive refused this request (403).",
+      isError: true,
+      truncated: false,
+    });
+  });
+});
+
+/*
+ * Escouade (#460, point 3) : depuis #412, le 403 de l'API non activée ne disait plus que son statut,
+ * parce que sa phrase porte l'adresse de la console. Le code court que Google joint au refus rend la
+ * cause, sans l'adresse : la `reason` d'un `ErrorInfo` (AIP-193), sinon celle de `errors[]` (le guide
+ * des erreurs de Drive). Il n'est recopié que s'il a la forme d'un code.
+ *
+ * Le corps de l'API non activée est reconstruit d'après la forme d'AIP-193 et de `errors[]`, pas
+ * mesuré : aucun projet Google n'est branché ici. Il porte l'adresse de la console partout où Google
+ * la met (la phrase, `extendedHelp`, `metadata.activationUrl`, les liens d'aide).
+ */
+describe("Google Drive refuse : le code court rend la cause, sans l'adresse (#460, point 3)", () => {
+  const CONSOLE =
+    "https://console.developers.google.com/apis/api/drive.googleapis.com/overview?project=123456789";
+  const PHRASE = `Google Drive API has not been used in project 123456789 before or it is disabled. Enable it by visiting ${CONSOLE} then retry.`;
+  const API_DESACTIVEE = {
+    error: {
+      code: 403,
+      message: PHRASE,
+      errors: [
+        {
+          message: PHRASE,
+          domain: "usageLimits",
+          reason: "accessNotConfigured",
+          extendedHelp: "https://console.developers.google.com",
+        },
+      ],
+      status: "PERMISSION_DENIED",
+      details: [
+        {
+          "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+          reason: "SERVICE_DISABLED",
+          domain: "googleapis.com",
+          metadata: {
+            service: "drive.googleapis.com",
+            consumer: "projects/123456789",
+            activationUrl: CONSOLE,
+          },
+        },
+        {
+          "@type": "type.googleapis.com/google.rpc.LocalizedMessage",
+          locale: "en-US",
+          message: PHRASE,
+        },
+        {
+          "@type": "type.googleapis.com/google.rpc.Help",
+          links: [
+            {
+              description: "Google developers console API activation",
+              url: CONSOLE,
+            },
+          ],
+        },
+      ],
+    },
+  };
+
+  const refuse = async (body: unknown, status = 403) => {
+    stubFetch({}, { status, text: JSON.stringify(body) });
+    return (await callTool(connection, "search_files", { query: "roadmap" }))
+      .text;
+  };
+
+  /** Un refus dont la phrase porte une adresse, et dont seuls les codes changent. */
+  const avecCodes = (
+    details: unknown[],
+    errors: unknown[] = [],
+  ): Record<string, unknown> => ({
+    error: { code: 403, message: PHRASE, errors, details },
+  });
+
+  test("l'API non activée : le statut et SERVICE_DISABLED, rien de l'adresse", async () => {
+    const text = await refuse(API_DESACTIVEE);
+    expect(text).toBe(
+      "Google Drive refused this request (403, SERVICE_DISABLED).",
+    );
+    for (const morceau of [
+      "//",
+      "console.developers",
+      "project=",
+      "activation",
+    ])
+      expect(text).not.toContain(morceau);
+  });
+
+  test("sans ErrorInfo, le code de errors[] ; la phrase sans adresse reste après lui", async () => {
+    const phrase =
+      "The user does not have sufficient permissions for file 1AbC.";
+    expect(
+      await refuse({
+        error: {
+          code: 403,
+          message: phrase,
+          errors: [
+            {
+              domain: "global",
+              reason: "insufficientFilePermissions",
+              message: phrase,
+            },
+          ],
+        },
+      }),
+    ).toBe(
+      `Google Drive refused this request (403, insufficientFilePermissions): ${phrase}`,
+    );
+    expect(
+      await refuse(
+        avecCodes([], [{ reason: "download_restricted_for_revision" }]),
+      ),
+    ).toBe(
+      "Google Drive refused this request (403, download_restricted_for_revision).",
+    );
+  });
+
+  test("une valeur qui n'a pas la forme d'un code n'est pas recopiée, et le code suivant est lu", async () => {
+    const pasDesCodes = [
+      "see https://evil.example.test/x",
+      "[x](https://evil.example.test)",
+      "SERVICE\nDISABLED",
+      "SERVICE.DISABLED",
+      "`SERVICE_DISABLED`",
+      "_SERVICE_DISABLED",
+      "1SERVICE_DISABLED",
+      `A${"B".repeat(63)}`,
+      "",
+      42,
+    ];
+    for (const reason of pasDesCodes) {
+      const errorInfo = {
+        "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+        reason,
+      };
+      // Seul : le refus garde son statut.
+      expect(await refuse(avecCodes([errorInfo]))).toBe(
+        "Google Drive refused this request (403).",
+      );
+      // Suivi d'un code de errors[] : c'est lui qui est lu.
+      expect(
+        await refuse(
+          avecCodes([errorInfo], [{ reason: "accessNotConfigured" }]),
+        ),
+      ).toBe("Google Drive refused this request (403, accessNotConfigured).");
+      // Seule la première entrée de errors[] compte.
+      expect(
+        await refuse(avecCodes([], [{ reason }, { reason: "notFound" }])),
+      ).toBe("Google Drive refused this request (403).");
+    }
+    // La raison d'un autre détail que l'ErrorInfo n'est pas un code d'erreur.
+    expect(
+      await refuse(
+        avecCodes([
+          {
+            "@type": "type.googleapis.com/google.rpc.Help",
+            reason: "NOT_A_CAUSE",
+          },
+        ]),
+      ),
+    ).toBe("Google Drive refused this request (403).");
+    // 63 caractères, la borne d'AIP-193 : recopié.
+    const long = `A${"B".repeat(62)}`;
+    expect(
+      await refuse(
+        avecCodes([
+          { "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: long },
+        ]),
+      ),
+    ).toBe(`Google Drive refused this request (403, ${long}).`);
+  });
+});

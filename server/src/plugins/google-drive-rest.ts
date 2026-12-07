@@ -168,6 +168,54 @@ export async function listTools(_connection: Connection): Promise<McpTool[]> {
 }
 
 /**
+ * La forme d'un code court de Google : une lettre, puis des lettres, des chiffres ou `_`, 63
+ * caractères au plus. Elle couvre les deux formes que Google écrit : la `reason` d'un `ErrorInfo`
+ * (`SERVICE_DISABLED` ; AIP-193 la veut en majuscules, `[A-Z][A-Z0-9_]+[A-Z0-9]`, 63 caractères au
+ * plus) et celle de `errors[]`, que documente le guide des erreurs de Drive (`accessNotConfigured`,
+ * `insufficientFilePermissions`, `download_restricted_for_revision`).
+ */
+const CODE_COURT = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
+
+/**
+ * Escouade (#460, point 3) : le code court qu'un refus de Google porte avec sa phrase, ou une chaîne
+ * vide. Celui d'un `ErrorInfo` (`error.details[]`, `@type` `type.googleapis.com/google.rpc.ErrorInfo`)
+ * d'abord, puis celui de la première entrée de `error.errors[]`.
+ *
+ * Il rend la cause que la phrase ne peut plus dire quand elle porte une adresse (#412) : pour l'API
+ * non activée, Google écrit `SERVICE_DISABLED` et `accessNotConfigured`, et met l'adresse de la
+ * console dans sa phrase, dans `extendedHelp`, dans `metadata.activationUrl` et dans les liens
+ * d'aide, qui ne sont jamais lus.
+ *
+ * LA RÈGLE DU DÉTAIL D'UNE ERREUR, PAR UNE VALEUR CONNUE : un code n'est recopié que s'il a la forme
+ * {@link CODE_COURT}. Il tient alors sur une ligne, en 63 caractères au plus, et ne peut porter aucun
+ * caractère que `markdownText` échapperait, ni rien de ce qui fait une adresse (`/`, `\`, `:`, `.`) :
+ * l'échapper ne changerait rien. Tout autre valeur (une phrase, une adresse, du Markdown) est
+ * ignorée, et le refus garde son statut seul.
+ */
+function codeCourtDuRefus(error: unknown): string {
+  if (!error || typeof error !== "object") return "";
+  const { details, errors } = error as { details?: unknown; errors?: unknown };
+  const candidats: unknown[] = [];
+  if (Array.isArray(details))
+    for (const detail of details)
+      if (
+        detail &&
+        typeof detail === "object" &&
+        (detail as { "@type"?: unknown })["@type"] ===
+          "type.googleapis.com/google.rpc.ErrorInfo"
+      )
+        candidats.push((detail as { reason?: unknown }).reason);
+  if (Array.isArray(errors) && errors[0] && typeof errors[0] === "object")
+    candidats.push((errors[0] as { reason?: unknown }).reason);
+  return (
+    candidats.find(
+      (candidat): candidat is string =>
+        typeof candidat === "string" && CODE_COURT.test(candidat),
+    ) ?? ""
+  );
+}
+
+/**
  * One request to Drive, with the caller's own token.
  *
  * `token` is never optional in practice here — Drive is `user-oauth`, so the store has already
@@ -221,24 +269,41 @@ async function request(
      * avec l'adresse de la console. Il suit la règle du détail d'une erreur (PR 377, par
      * `messageDuReseau`) : une ligne, 300 caractères, échappé, et pas recopié du tout s'il porte une
      * adresse. Ce que cela coûte : le 403 le plus courant, l'API Drive non activée sur le projet,
-     * nomme l'API et donne l'adresse de la console dans la même phrase ; il ne dit plus que son
-     * statut, et le guide de Google Drive renvoie à l'étape 1
-     * (`docs/amont-openbot/plugins/google-drive.md`).
+     * nomme l'API et donne l'adresse de la console dans la même phrase, qui n'est donc pas recopiée.
+     *
+     * Escouade (#460, point 3) : sa cause revient par le code court que Google joint au refus
+     * ({@link codeCourtDuRefus}), après le statut : `(403, SERVICE_DISABLED)`. Le guide de Google
+     * Drive dit à quelle étape il renvoie (`docs/amont-openbot/plugins/google-drive.md`).
+     *
+     * Escouade (#460, point 2) : le corps est lu par morceaux et borné, comme celui d'un refus de
+     * Docs ou de Fichiers (`jsonWithin`, 20 000 caractères) : `response.text()` gardait tout le corps
+     * en mémoire, quelle qu'en soit la taille, dans le processus qui sert tout le monde, pour n'en
+     * garder que 300 caractères. Par `readOpening`, de ce fichier, à la même borne
+     * (`MAX_RESULT_CHARS`) : `jsonWithin` vit dans `lasuite-docs.ts`, qui importe déjà ce fichier, et
+     * l'importer en retour ferait un cycle. Un corps plus long, coupé en route ou illisible ne dit
+     * que le statut.
      */
-    const body = await response.text().catch(() => "");
+    const lu = await readOpening(response).catch(() => null);
     let detail = "";
-    try {
-      const parsed = JSON.parse(body) as { error?: { message?: unknown } };
-      if (typeof parsed.error?.message === "string")
-        detail = messageDuReseau(parsed.error.message);
-    } catch {
-      // Not JSON. The status alone is still worth saying.
+    let code = "";
+    if (lu && !lu.cut) {
+      try {
+        const parsed = JSON.parse(lu.text) as {
+          error?: { message?: unknown };
+        } | null;
+        if (typeof parsed?.error?.message === "string")
+          detail = messageDuReseau(parsed.error.message);
+        code = codeCourtDuRefus(parsed?.error);
+      } catch {
+        // Not JSON. The status alone is still worth saying.
+      }
     }
+    const statut = code ? `${response.status}, ${code}` : `${response.status}`;
     return {
       ok: false,
       message: detail
-        ? `Google Drive refused this request (${response.status}): ${detail}`
-        : `Google Drive refused this request (${response.status}).`,
+        ? `Google Drive refused this request (${statut}): ${detail}`
+        : `Google Drive refused this request (${statut}).`,
     };
   }
 
