@@ -863,6 +863,79 @@ const CATALOGUE = {
       `${file} contains only images, and OCR found no text in them. Check that it is the right file, or attach the original version, exported to PDF from its application.`,
     NAME,
   ),
+
+  // Escouade (#571) : les refus d'un document Word ou OpenDocument joint, une raison de
+  // `OfficeRefusal` chacun (`server/src/documents/office-text.ts`).
+  "attachment.office_too_large": pdf<{ name: string; limitBytes: number }>(
+    (file, p) =>
+      `${file} dépasse la limite de ${mo(p.limitBytes)} pour un document. Retirez-en les images, ou enregistrez-le en PDF, puis joignez-le à nouveau.`,
+    (file, p) =>
+      `${file} is larger than the ${megabytes(p.limitBytes)} MB limit for a document. Remove its images, or save it as a PDF, then attach it again.`,
+    { name: "string", limitBytes: "number" },
+  ),
+  "attachment.office_not_office": pdf(
+    (file) =>
+      `${file} n'est pas un document Word (.docx) ni un document OpenDocument texte (.odt) lisible. Ouvrez-le et enregistrez-le dans l'un de ces formats, puis joignez-le à nouveau.`,
+    (file) =>
+      `${file} isn't a readable Word document (.docx) or OpenDocument text (.odt). Open it and save it in one of these formats, then attach it again.`,
+    NAME,
+  ),
+  "attachment.office_legacy": pdf(
+    (file) =>
+      `${file} est dans un ancien format de Word ou d'Excel (.doc, .xls), qui n'est pas lu, ou bien il est protégé par un mot de passe. Ouvrez-le et enregistrez-le en .docx ou en .odt, sans mot de passe, puis joignez-le à nouveau.`,
+    (file) =>
+      `${file} is in an old Word or Excel format (.doc, .xls), which isn't read, or it is protected by a password. Open it and save it as .docx or .odt, without a password, then attach it again.`,
+    NAME,
+  ),
+  "attachment.office_encrypted": pdf(
+    (file) =>
+      `${file} : ce document est protégé par un mot de passe et ne peut pas être lu. Enregistrez-en une copie sans mot de passe, puis joignez-la.`,
+    (file) =>
+      `${file} is protected by a password and can't be read. Save a copy without a password, then attach it.`,
+    NAME,
+  ),
+  "attachment.office_unzipped_too_large": pdf(
+    (file) =>
+      `${file} : une fois décompressé, ce document est trop volumineux pour être lu. Découpez-le en plusieurs fichiers, puis joignez-les.`,
+    (file) =>
+      `${file} is too large to read once uncompressed. Split it into several files, then attach them.`,
+    NAME,
+  ),
+  "attachment.office_malformed": pdf(
+    (file) =>
+      `${file} : ce document est endommagé ou mal formé, il n'a pas pu être lu. Ouvrez-le, enregistrez-le à nouveau, puis joignez-le.`,
+    (file) =>
+      `${file} is damaged or malformed and couldn't be read. Open it, save it again, then attach it.`,
+    NAME,
+  ),
+  "attachment.office_timeout": pdf<{ name: string; limitSeconds: number }>(
+    (file, p) =>
+      `${file} : la lecture de ce document a pris trop de temps (plus de ${p.limitSeconds} secondes) et a été arrêtée. Découpez-le en plusieurs fichiers, puis joignez-les.`,
+    (file, p) =>
+      `Reading ${file} took too long (more than ${p.limitSeconds} seconds) and was stopped. Split it into several files, then attach them.`,
+    { name: "string", limitSeconds: "number" },
+  ),
+  "attachment.office_memory": pdf(
+    (file) =>
+      `${file} : ce document demande trop de mémoire pour être lu, sa lecture a été arrêtée. Découpez-le en plusieurs fichiers, puis joignez-les.`,
+    (file) =>
+      `Reading ${file} needed too much memory and was stopped. Split it into several files, then attach them.`,
+    NAME,
+  ),
+  "attachment.office_busy": pdf(
+    (file) =>
+      `Trop de documents sont en cours de lecture. Réessayez de joindre ${file} dans un instant.`,
+    (file) =>
+      `Too many documents are being read. Try attaching ${file} again in a moment.`,
+    NAME,
+  ),
+  "attachment.office_failed": pdf(
+    (file) =>
+      `${file} n'a pas pu être lu. Réessayez ; si cela recommence, le document est sans doute endommagé.`,
+    (file) =>
+      `${file} couldn't be read. Try again; if it keeps happening, the document is probably damaged.`,
+    NAME,
+  ),
 } as const;
 
 export type PersonMessageCode = keyof typeof CATALOGUE;

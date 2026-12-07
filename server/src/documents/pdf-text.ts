@@ -201,8 +201,11 @@ function outputCeiling(limits: PdfLimits): number {
 const MEMORY_POLL_MS = 50;
 const VM_RSS = /^VmRSS:\s+(\d+)\s+kB/m;
 
-/** Mémoire résidente d'un processus, en octets, ou `null` si elle ne peut être lue. */
-async function residentBytes(pid: number): Promise<number | null> {
+/**
+ * Mémoire résidente d'un processus, en octets, ou `null` si elle ne peut être lue. Escouade (#571) :
+ * exportée pour le lecteur des documents de bureau (`office-text.ts`), qui tient le même plafond.
+ */
+export async function residentBytes(pid: number): Promise<number | null> {
   if (process.platform === "linux") {
     try {
       const status = await Bun.file(`/proc/${pid}/status`).text();

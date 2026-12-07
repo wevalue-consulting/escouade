@@ -52,8 +52,9 @@ let cachedCharacters = 0;
  * accolades ; l'identifiant vient de l'adresse écrite dans le message, donc de n'importe laquelle
  * de ces graphies. Sans forme canonique, chacune manquerait le cache et forcerait une relecture, de
  * quoi en chasser les textes des autres. Ce qui n'est pas un uuid reste tel quel : il ne se charge pas.
+ * Escouade (#571) : exportée pour le cache des documents de bureau (`office-attachments.ts`).
  */
-function cacheKey(attachmentId: string): string {
+export function cacheKey(attachmentId: string): string {
   const hex = attachmentId.toLowerCase().replace(/[{}-]/g, "");
   if (!/^[0-9a-f]{32}$/.test(hex)) return attachmentId;
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;

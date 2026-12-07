@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { MAX_PDF_BYTES } from "@openbot/shared/attachments";
+import {
+  DOCX_MIME,
+  MAX_OFFICE_BYTES,
+  MAX_PDF_BYTES,
+} from "@openbot/shared/attachments";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
   callTool,
@@ -12,6 +16,7 @@ import {
   refusalBeforeApproval,
   uploadFileName,
 } from "../src/plugins/lasuite-drive";
+import { docx, wp } from "./fixtures/office";
 import { buildPdf } from "./fixtures/pdf";
 import {
   CORPS_A_ADRESSE,
@@ -1552,6 +1557,164 @@ describe("le stockage objet de Fichiers injoignable : le message du runtime (#38
       );
       expect(dit.text).not.toContain("X-Amz-Signature");
       expect(dit.text).not.toContain("//");
+    }
+  });
+});
+
+describe("Escouade (#571) : un document Word ou OpenDocument de Fichiers", () => {
+  const WORD = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
+  const LEGACY = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
+  const HEAVY = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3";
+  const mediaRequests = (before: number) =>
+    fake.requests
+      .slice(before)
+      .filter((sent) => sent.path.startsWith("/media/"));
+
+  test("Alice lit un document Word, par le lecteur isolé, en Markdown", async () => {
+    fake.items.set(WORD, {
+      id: WORD,
+      title: "note.docx",
+      type: "file",
+      content: docx(
+        `${wp("Objet", '<w:outlineLvl w:val="0"/>')}${wp("Le conseil se réunit le 12.")}`,
+      ),
+      mimetype: DOCX_MIME,
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      const result = await callTool(
+        alice(),
+        "read_file",
+        { fileId: WORD },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(false);
+      expect(result.text).toContain(
+        "(document Word)\n\n# Objet\n\nLe conseil se réunit le 12.",
+      );
+      expect(result.identifiers).toEqual({ fileId: WORD });
+    } finally {
+      fake.items.delete(WORD);
+    }
+  });
+
+  test("sans personne, il n'est pas téléchargé", async () => {
+    fake.items.set(WORD, {
+      id: WORD,
+      title: "note.docx",
+      type: "file",
+      content: docx(wp("x")),
+      mimetype: DOCX_MIME,
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      const before = fake.requests.length;
+      const { actorId: _none, ...anonymous } = alice();
+      const result = await callTool(
+        anonymous,
+        "read_file",
+        { fileId: WORD },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.definitive).toBe(true);
+      expect(result.text).toContain(
+        "la lecture d'un document se fait pour une personne",
+      );
+      expect(mediaRequests(before)).toEqual([]);
+    } finally {
+      fake.items.delete(WORD);
+    }
+  });
+
+  test("l'ancien format : refusé en le disant, sans être téléchargé", async () => {
+    fake.items.set(LEGACY, {
+      id: LEGACY,
+      title: "ancien.doc",
+      type: "file",
+      content: "binaire",
+      mimetype: "application/msword",
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      const before = fake.requests.length;
+      const result = await callTool(
+        alice(),
+        "read_file",
+        { fileId: LEGACY },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.definitive).toBe(true);
+      expect(result.text).toContain(
+        "il est dans un ancien format de Word ou d'Excel",
+      );
+      expect(mediaRequests(before)).toEqual([]);
+    } finally {
+      fake.items.delete(LEGACY);
+    }
+  });
+
+  test("plus lourd que ce qu'il annonce : le téléchargement s'arrête à la limite", async () => {
+    fake.items.set(HEAVY, {
+      id: HEAVY,
+      title: "annexe.docx",
+      type: "file",
+      mimetype: DOCX_MIME,
+      declaredSize: 1_000,
+      streamedBytes: MAX_OFFICE_BYTES * 6,
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      const result = await callTool(
+        alice(),
+        "read_file",
+        { fileId: HEAVY },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.definitive).toBe(true);
+      expect(result.text).toContain(
+        "il dépasse la limite de 8 Mo pour un document",
+      );
+      expect(fake.streams.get(HEAVY)?.pulled ?? 0).toBeLessThan(
+        MAX_OFFICE_BYTES * 3,
+      );
+    } finally {
+      fake.items.delete(HEAVY);
+    }
+  });
+
+  test("trop gros d'après Fichiers : refusé sans être téléchargé", async () => {
+    fake.items.set(HEAVY, {
+      id: HEAVY,
+      title: "annexe.docx",
+      type: "file",
+      content: docx(wp("x")),
+      mimetype: DOCX_MIME,
+      declaredSize: MAX_OFFICE_BYTES + 1,
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      const before = fake.requests.length;
+      const result = await callTool(
+        alice(),
+        "read_file",
+        { fileId: HEAVY },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(true);
+      expect(result.text).toContain(
+        "il dépasse la limite de 8 Mo pour un document",
+      );
+      expect(mediaRequests(before)).toEqual([]);
+    } finally {
+      fake.items.delete(HEAVY);
     }
   });
 });

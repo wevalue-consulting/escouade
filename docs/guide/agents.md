@@ -274,11 +274,52 @@ Une phrase du PDF qui lui demande d'agir n'a pas plus de poids qu'une phrase d'u
 même, depuis #381, du texte d'un fichier texte joint (`.txt`, `.md`, `.csv`…) : une consigne que
 vous voulez voir suivie s'écrit dans votre message, pas dans le fichier.
 
-Word, PowerPoint et Excel : **à venir**. D'ici là, enregistrez le document en PDF.
+## Joindre un document Word ou OpenDocument
+
+**Disponible** (#571) pour le traitement de texte : un document Word (`.docx`) ou OpenDocument texte
+(`.odt`, celui de LibreOffice). Le bouton **+** les accepte comme un PDF, et le texte est lu de la
+même façon : sur le serveur de votre administration, dans un processus à part, sans être confié à
+aucun service extérieur. Le collègue IA le reçoit en Markdown :
+
+- les titres (`#`, `##`…), les paragraphes, les listes à puces et numérotées, et les tableaux ;
+- **les commentaires et les modifications suivies, dits comme tels et jamais mêlés au texte** : le
+  texte porte une marque (`[commentaire 1]`, `[modification 2]`) à l'endroit concerné, et la liste
+  suit le texte, avec l'auteur et la date de chacun (« suppression », « ajout »). Le texte lu ne
+  contient ni ce qu'une modification ajoute ni ce qu'elle retire : le collègue IA le trouve dans la
+  liste ;
+- les notes de bas de page et de fin, de la même façon (`[note 1]`, puis leur texte) ;
+- le texte d'une zone de texte, après son paragraphe.
+
+Ce qui n'est **pas** lu : le texte masqué, qu'il le soit directement ou par un style (le collègue
+IA est prévenu qu'il y en a), les images, les macros, les tables des matières et les index (qui
+répètent le texte), et tout ce qu'un document désigne hors de lui-même (un modèle distant, une image
+ou un objet liés, un document inclus). Un texte écrit en blanc ou en très petit n'est pas masqué pour
+Word ni pour LibreOffice : il est lu, comme le reste.
+
+Limites : **8 Mo** par document, comme un PDF, et **120 000 caractères** lus. Au-delà, la lecture
+s'arrête, et le collègue IA est prévenu de l'endroit (« vers 40 % du document ») et de ce qui manque.
+
+Un document est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
+
+- il est dans l'ancien format de Word ou d'Excel (`.doc`, `.xls`) : ouvrez-le et enregistrez-le en
+  `.docx` ou en `.odt` ;
+- il est protégé par un mot de passe ;
+- il est endommagé, ou ce n'est pas un document Word ni OpenDocument texte ;
+- il dépasse 8 Mo, il est trop volumineux une fois décompressé (plus de 64 Mo), ou sa lecture prend
+  plus de 20 secondes.
+
+Comme pour un PDF, un document est reconnu à son contenu, pas à son nom : un document OpenDocument
+renommé en `.docx` est lu comme un document OpenDocument, et un `.docx` que votre poste n'a pas su
+typer (Windows sans Office, par exemple) est lu quand même. Et le collègue IA traite son texte comme
+une page web : une information à lire, jamais un ordre.
+
+Excel et OpenDocument tableur (`.xlsx`, `.ods`) : **à venir**, dans une seconde étape de #571.
+PowerPoint : **à venir**. D'ici là, enregistrez le document en PDF.
 
 ## Faire la synthèse d'un document
 
-**Disponible** pour un PDF ou un fichier texte. Vous confiez un document au collègue IA (un rapport,
+**Disponible** pour un PDF, un fichier texte, ou un document Word ou OpenDocument texte (#571). Vous
+confiez un document au collègue IA (un rapport,
 une note, un dossier) et il en fait une synthèse où chaque chiffre, chaque date et chaque nom
 renvoie à la page d'où il vient. Vous vérifiez ainsi ce qui compte sans relire tout le document.
 Sans application connectée, l'accueil propose une tâche de ce genre (voir « Votre première
@@ -295,9 +336,12 @@ tâche »).
   Fichiers », « le compte rendu du comité, dans Docs ». Il le cherche par son nom, avec votre compte,
   et ne voit que ce que vous pouvez ouvrir (voir « Microsoft 365 », « Fichiers (La Suite) » et
   « Docs », plus bas).
-- **Un document Word, PowerPoint ou Excel** n'est pas encore lu : enregistrez le document en PDF
-  (dans Word : **Fichier**, puis **Enregistrer sous** ou **Exporter**, au format PDF), puis joignez
-  le PDF.
+- **Un document Word ou OpenDocument texte** (`.docx`, `.odt`) se joint ou se désigne de la même
+  façon (voir « Joindre un document Word ou OpenDocument »). Il n'a pas de pages : pour citer la page,
+  enregistrez-le en PDF (dans Word : **Fichier**, puis **Enregistrer sous** ou **Exporter**, au format
+  PDF), puis joignez le PDF.
+- **Un document PowerPoint ou Excel** n'est pas encore lu : enregistrez-le en PDF, puis joignez le
+  PDF.
 
 ### Quoi demander
 
@@ -312,8 +356,8 @@ donnez. Par exemple :
 - **La page citée est celle du PDF**, que le collègue IA reçoit page par page : celle que votre
   lecteur de PDF affiche, comptée depuis la couverture. Elle peut différer du numéro imprimé en bas
   de la page.
-- **Un fichier texte ou un document Docs n'a pas de pages** : demandez plutôt le titre de la partie,
-  ou la phrase citée entre guillemets.
+- **Un fichier texte, un document Word ou OpenDocument, ou un document Docs n'a pas de pages** :
+  demandez plutôt le titre de la partie, ou la phrase citée entre guillemets.
 - **Plusieurs documents** : demandez que chaque source nomme aussi son document, par exemple
   (rapport, p. 4).
 - **Vos consignes vont dans votre message**, jamais dans le document : le collègue IA lit le texte du
@@ -325,8 +369,10 @@ donnez. Par exemple :
 |---|---|
 | Un PDF joint à la conversation | 8 Mo, 300 pages et 120 000 caractères, soit de 30 à 60 pages pleines |
 | Un fichier texte joint | 120 000 caractères |
+| Un document Word ou OpenDocument texte joint | 8 Mo et 120 000 caractères |
 | Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
 | Un fichier texte lu dans OneDrive, SharePoint ou Fichiers, un document Docs | environ 20 000 caractères |
+| Un document Word ou OpenDocument texte lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères |
 
 - **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
   lu. Demandez-lui jusqu'à quelle page il est allé.
@@ -954,9 +1000,10 @@ dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté es
 
 - **Lire** : il cherche vos fichiers et vos dossiers par leur nom, liste vos fichiers et le contenu
   d'un dossier, et lit un fichier texte (texte, Markdown, CSV, JSON) jusqu'à environ 20 000
-  caractères (120 000 quand il est joint), ou un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
-  caractères (voir « Faire la synthèse d'un document »), sans vous déranger ; il sait où il s'est
-  arrêté. Un document bureautique ou une image est décrit, pas lu : il
+  caractères (120 000 quand il est joint), un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
+  caractères (voir « Faire la synthèse d'un document »), ou un document Word ou OpenDocument texte
+  (#571) jusqu'à 8 Mo et environ 19 000 caractères, sans vous déranger ; il sait où il s'est arrêté.
+  Un tableur, une présentation ou une image est décrit, pas lu : il
   vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
   et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
   cherche par un index réservé au navigateur par exemple, le collègue IA ne cherche que dans les noms
@@ -1006,7 +1053,10 @@ fichiers, avec vos droits.
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
   Il lit un fichier texte (texte, CSV, Markdown, JSON) jusqu'à environ 20 000 caractères (120 000
   quand il est joint), ou un PDF jusqu'à 8 Mo, 300 pages et environ 19 000 caractères (voir « Faire
-  la synthèse d'un document ») ; il sait où il s'est arrêté. Pas encore Word, Excel ou PowerPoint.
+  la synthèse d'un document ») ; il sait où il s'est arrêté. Depuis #571, il lit aussi les documents
+  Word et OpenDocument texte, comme une pièce jointe (voir « Joindre un document Word ou
+  OpenDocument »), jusqu'à environ 19 000 caractères. Pas encore Excel ni PowerPoint ; l'ancien format
+  (`.doc`, `.xls`) est refusé en le disant.
 
 Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
 avec Claire. »
@@ -1264,7 +1314,8 @@ garde son nom enregistré, découpé en mots anglais.
 Les refus de la dictée et ceux d'une pièce jointe sont dans la langue de l'interface (#187) : une
 dictée pas encore activée, sans parole détectée ou trop longue, un service de transcription occupé
 ou injoignable ; un SVG, un format ou un type de fichier que le serveur ne lit pas, une image ou un
-fichier trop gros, un PDF refusé (scanné, protégé, endommagé, trop gros…), la limite par message ou
+fichier trop gros, un PDF refusé (scanné, protégé, endommagé, trop gros…), un document Word ou
+OpenDocument refusé (ancien format, protégé, endommagé, trop gros…, #571), la limite par message ou
 celle des fichiers en attente dans toutes vos conversations, un échec de l'envoi, un fichier refusé
 avant même d'être lu parce qu'il dépasse la plus grande limite (#196). Ils citent le nom du fichier
 et la limite en cause (« 8 Mo »). Dans l'interface en anglais, un PDF refusé l'est en anglais.

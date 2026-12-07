@@ -2136,20 +2136,17 @@ et **Refuser**.
 **Ce que le collègue IA fait** : chercher des fichiers et des dossiers par leur nom (dans toute
 l'arborescence quand Fichiers ouvre l'action `search` sans indexeur, au premier niveau sinon, et il
 dit pourquoi),
-lister le premier niveau, lister un dossier, lire un fichier texte (texte, Markdown, CSV, JSON) ou un
-PDF, et déposer un fichier texte (`.md`, `.txt` ou `.csv`, 1 Mo au plus) au premier niveau ou dans un
-dossier. Un fichier texte est lu jusqu'à environ 20 000 caractères (120 000 quand il est joint). Un
-PDF est lu par le lecteur isolé d'Escouade, jusqu'à 8 Mo, 300 pages et environ 19 000 caractères :
-son texte doit tenir dans un résultat d'outil (`MAX_RESULT_CHARS`, moins 1 000), alors que joint, il
-va jusqu'à 120 000 caractères. Le collègue IA sait où la lecture s'est arrêtée. Les
-autres fichiers (bureautique, images) sont décrits, pas lus : le collègue IA en donne le nom, le type,
-la taille et le lien.
-
-**Les documents bureautiques ne sont pas lus, par décision** (6 décembre 2026, #327). Lire le texte
-d'un `.docx`, d'un `.odt` ou d'un `.xlsx` demanderait un lecteur de plus : un nouvel analyseur de
-fichiers venus de tiers, à isoler comme celui des PDF (voie de la personne, processus à part,
-limites de taille et de temps). Rien ne le demande encore. La question se rouvrira sur un besoin
-écrit ; d'ici là, la personne ouvre le document par son lien, ou l'enregistre en PDF.
+lister le premier niveau, lister un dossier, lire un fichier texte (texte, Markdown, CSV, JSON), un
+PDF ou un document Word ou OpenDocument texte, et déposer un fichier texte (`.md`, `.txt` ou `.csv`,
+1 Mo au plus) au premier niveau ou dans un dossier. Un fichier texte est lu jusqu'à environ 20 000
+caractères (120 000 quand il est joint). Un PDF est lu par le lecteur isolé d'Escouade, jusqu'à 8 Mo,
+300 pages et environ 19 000 caractères : son texte doit tenir dans un résultat d'outil
+(`MAX_RESULT_CHARS`, moins 1 000), alors que joint, il va jusqu'à 120 000 caractères. Un `.docx` ou un
+`.odt` est lu de la même façon, par le lecteur isolé des documents, jusqu'à 8 Mo et environ 19 000
+caractères (depuis #571, qui rouvre la décision du 6 décembre 2026 prise dans #327 : voir le guide du
+RSSI, « Les documents Word et OpenDocument joints »). Le collègue IA sait où la lecture s'est
+arrêtée. Les autres fichiers (tableurs, présentations, images) sont décrits, pas lus : le collègue IA
+en donne le nom, le type, la taille et le lien.
 
 **Ce qu'il ne fait pas** : modifier, renommer, déplacer, partager ou supprimer un fichier ; ces outils
 n'existent pas. Chaque dépôt est soumis à la personne à chaque fois, quelles que soient ses règles ou
@@ -2401,6 +2398,9 @@ Limites :
 lui parle, avec son compte Google et ses droits. Escouade appelle l'API REST de Drive
 (`www.googleapis.com/drive/v3`), pas le serveur MCP de Google, réservé aux projets inscrits à son
 programme de préversion. Ouvert sur décision d'un administrateur, avec le compte de chaque personne.
+Les Google Docs, Sheets et Slides sont exportés en texte ; depuis #571, un document Word ou
+OpenDocument texte déposé tel quel est téléchargé, puis lu par le même lecteur qu'une pièce jointe
+(voir le guide du RSSI, « Les documents Word et OpenDocument joints »).
 
 **Ce qu'il faut.** Un projet Google Cloud de l'administration, où vous posez trois choses :
 
@@ -2423,9 +2423,10 @@ de rafraîchissement, chiffré dans le coffre du déploiement et jamais montré 
 **Ce que le collègue IA lit** : chercher des fichiers par leur nom et leur texte (`search_files`),
 lister les plus récents (`list_recent_files`), lire la fiche d'un fichier (`get_file_metadata` :
 nom, type, taille, propriétaire, date, lien) et lire son texte (`read_file_content`). Un Google
-Docs, Sheets ou Slides est exporté en texte (en CSV pour Sheets) ; un fichier texte est lu tel quel.
-Un PDF, une image ou un document bureautique n'est pas lu : le collègue IA donne son nom, son type et
-son lien. Les drives partagés sont compris. Le registre inscrit chaque appel avec les identifiants
+Docs, Sheets ou Slides est exporté en texte (en CSV pour Sheets) ; un fichier texte est lu tel quel ;
+un document Word ou OpenDocument texte est lu par le lecteur isolé d'Escouade (depuis #571). Un PDF,
+une image, un tableur ou une présentation déposés tels quels ne sont pas lus : le collègue IA donne
+leur nom, leur type et leur lien. Les drives partagés sont compris. Le registre inscrit chaque appel avec les identifiants
 des fichiers, jamais leur contenu.
 **Ce qu'il ne fait pas** : créer, copier, modifier, partager ou supprimer un fichier.
 
@@ -2685,9 +2686,9 @@ Pour savoir ce qui s'est passé, vérifiez au registre, ou chez le fournisseur.
 
 | Application | L'appel le plus long | Ce que coupe le Stop |
 |---|---|---|
-| Microsoft 365 | `read_file` : le fichier, son contenu, le téléchargement chez SharePoint (30 s chacun), puis la lecture d'un PDF | Chaque requête, téléchargement compris. Pas un brouillon ni une invitation partis (`create_draft`, `create_event`). |
+| Microsoft 365 | `read_file` : le fichier, son contenu, le téléchargement chez SharePoint (30 s chacun), puis la lecture d'un PDF ou d'un document | Chaque requête, téléchargement compris. Pas un brouillon ni une invitation partis (`create_draft`, `create_event`). |
 | Docs | `create_document` sous un parent : la lecture du parent avant la carte, puis la création (30 s chacune) | Les lectures, celle du parent comprise. Pas une création partie. |
-| Fichiers | `upload_file` : la lecture du dossier avant la carte, puis trois étapes (réserver, envoyer au stockage objet, terminer), 30 s chacune ; `read_file` : l'élément, le téléchargement, puis la lecture d'un PDF | Les lectures, celle du dossier et le téléchargement compris. Pas un dépôt parti. |
+| Fichiers | `upload_file` : la lecture du dossier avant la carte, puis trois étapes (réserver, envoyer au stockage objet, terminer), 30 s chacune ; `read_file` : l'élément, le téléchargement, puis la lecture d'un PDF ou d'un document | Les lectures, celle du dossier et le téléchargement compris. Pas un dépôt parti. |
 | Google Drive | `read_file_content` : le fichier, sa cible s'il est un raccourci, son contenu (30 s chacun) | Tout : le connecteur ne fait que lire. |
 | Collections Albert | une recherche : le compte et la collection, la recherche, puis un document par passage (30 s par étape) | Tout : le connecteur ne fait que lire. |
 | Grist | `add_records`, `update_records` : l'organisation, le document, les tables, puis l'écriture (30 s chacun) | Les lectures, celles d'avant l'écriture comprises. Pas une écriture partie. |
@@ -2696,7 +2697,9 @@ Pour savoir ce qui s'est passé, vérifiez au registre, ou chez le fournisseur.
 **Ce que le Stop ne coupe pas encore.**
 
 - La lecture d'un PDF déjà téléchargé (Microsoft 365, Fichiers) : son attente dans la file des PDF,
-  puis 20 secondes au plus de lecture. Comme pour la messagerie, un PDF en lecture va à son terme.
+  puis 20 secondes au plus de lecture. Comme pour la messagerie, un PDF en lecture va à son terme. De
+  même pour un document Word ou OpenDocument déjà téléchargé (Microsoft 365, Fichiers, Google
+  Drive), dans sa propre file.
 - Les lectures de Grist avant la carte (l'organisation, le document, les tables, 30 s chacune) :
   elles vont à leur terme. Celles du moment d'écrire, elles, sont coupées.
 - Le renouvellement du jeton de la personne auprès de son fournisseur d'identité, avant l'appel.
