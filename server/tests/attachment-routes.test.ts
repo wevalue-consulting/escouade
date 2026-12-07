@@ -1336,11 +1336,9 @@ describe("POST /:channelId/attachments", () => {
     const svg = await upload(
       app,
       channelId,
-      new File(
-        [new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>")],
-        "x.svg",
-        { type: "image/svg+xml" },
-      ),
+      new File(["<svg xmlns='http://www.w3.org/2000/svg'/>"], "x.svg", {
+        type: "image/svg+xml",
+      }),
     );
     expect(await svg.json()).toEqual({
       error: "'x.svg' can't be attached. SVG files aren't accepted.",
@@ -2087,7 +2085,7 @@ describe("GET /:id", () => {
     expect(result.fetched.headers.get("Content-Type")).toContain(
       "application/json",
     );
-    expect((await result.fetched.json()) as { error: string }).toEqual({
+    expect((await result.fetched.json()) as unknown).toEqual({
       error: "Couldn't open that attachment. Try again.",
       code: "attachment.read_failed",
       params: {},
@@ -2232,7 +2230,7 @@ describe("DELETE /:id", () => {
     expect(response.status).toBe(409);
     expect(selected.flat()).not.toContain("attachedAt");
     // The 409 is still the one it was, said the one way it is said.
-    expect((await response.json()) as { error: string }).toEqual({
+    expect((await response.json()) as unknown).toEqual({
       error: "This attachment is already part of a sent message.",
       code: "attachment.already_sent",
       params: {},
