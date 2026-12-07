@@ -91,6 +91,35 @@ export function answerMessage(
 }
 
 /**
+ * Whether the Bot is still reading an answer this screen sent for the server to carry on: until the
+ * Bot says something after it. Either a message of its lands in the transcript after the answer, or
+ * the server writes one of its lines in this conversation (`botSpokeSince`), which the conversation
+ * list announces: its reply, what it now waits on, or that it couldn't pick the answer up.
+ *
+ * Escouade (#435) : that last line is not written in the transcript (`person-response-sweep.ts`).
+ * Watching the transcript alone, a tab left open said "reading your answer" until it was reloaded,
+ * even after the server had given up on the answer.
+ */
+export function stillReadingAnswer(input: {
+  messages: readonly Message[];
+  /** The answer's message, as `answerMessage` drew it. Null when nothing was sent from here. */
+  answerId: string | null;
+  /** The server wrote a line of the Bot's in this conversation since the answer was sent. */
+  botSpokeSince: boolean;
+}): boolean {
+  if (input.answerId === null || input.botSpokeSince) return false;
+  const at = input.messages.findIndex(
+    (message) => message.id === input.answerId,
+  );
+  return (
+    at !== -1 &&
+    !input.messages
+      .slice(at + 1)
+      .some((message) => message.role === "assistant")
+  );
+}
+
+/**
  * An answer as the person reads it: only what they wrote. The question it quotes is for the Bot,
  * and is already on screen right above it as the step where the Bot asked.
  */

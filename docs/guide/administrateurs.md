@@ -1157,16 +1157,46 @@ fait (#410).
 - La conversation est occupée par un autre tour : rien n'a tourné. La réponse attend, sans
   compter d'essai : 5 secondes, puis une attente qui double jusqu'à une minute, environ neuf
   minutes en tout, comme le run d'un objectif.
-- Le tour échoue, ou la conversation reste occupée au-delà : le collègue IA le dit dans la
-  conversation, et là où la personne a pu répondre (Slack, téléphone), avec la raison en mots
-  simples : **I couldn't pick up your answer (…), so please send it again.** L'erreur elle-même
-  reste sur la ligne de la file (`last_error`), et au journal (`person-response-error`). La tâche
-  de cette conversation n'est plus dite **Au travail**.
+- Le tour échoue, ou la conversation reste occupée au-delà : le collègue IA le dit, avec la raison
+  en mots simples : **I couldn't pick up your answer (…), so please send it again.** L'erreur
+  elle-même reste sur la ligne de la file (`last_error`), et au journal (`person-response-error`).
+  La tâche de cette conversation n'est plus dite **Au travail**.
+- Le serveur s'arrête pendant le tour repris (un redémarrage, une panne) : la reprise coupée n'est
+  jamais refaite, puisque le tour a pu agir avant d'être coupé et que rien ne dit s'il l'a fait. Au
+  premier passage de la boucle après la fin de son bail (dix minutes après que la réponse a été
+  prise), le collègue IA le dit : **I was cut off partway through picking up your answer, so some
+  of it may already be done: check before you send it again.** Le journal écrit
+  `person-response-cut-off`, et la ligne de la file garde la raison. Avec plusieurs réplicas, un
+  seul le dit. Une reprise coupée depuis plus de sept jours part avec la purge, sans avis (#435).
 
-Une question close (répondue ou écartée) que le même tour repose à l'identique n'est pas rouverte,
-et rien n'est annoncé de nouveau à la personne : le collègue IA lit que la question est close, et
-qu'il ne doit pas dire qu'elle attend sa réponse. Une question encore ouverte, reposée, attend
-toujours la personne, comme avant.
+**Où la personne lit ces avis** (#435). Ils ne sont pas écrits dans le fil de la conversation : ils
+en deviennent la dernière ligne, comme la ligne d'échec d'une tâche. La personne les lit :
+
+- dans la liste des conversations, en aperçu de la conversation ;
+- dans la liste des tâches, comme prochaine étape, quand la conversation est celle d'une tâche ;
+- en notification du navigateur, si l'application est hors de vue et que ce collègue IA la prévient
+  de chaque réponse ;
+- là où elle a pu répondre (Slack, téléphone), selon ses préférences de notification.
+
+Un onglet resté ouvert sur la conversation cesse alors d'afficher **… lit votre réponse…**. Le fil
+ne montre pas l'avis, même rechargé : il se termine sur la réponse de la personne.
+
+**Refus du verrou** (#435). Quand un tour est refusé parce qu'un autre tour tient la conversation,
+ou perd le verrou de la conversation en cours de route, la raison dite à la personne est **the
+conversation was busy with another reply** : pour une réponse comme ci-dessus, dans la ligne
+**I couldn't finish this: …** d'une tâche et sa raison dans la liste des tâches, et dans la raison
+d'un point de suivi qui n'a pas pu finir. Le refus est reconnu par son code (`THREAD_BUSY`,
+`THREAD_LOCK_LOST`, `THREAD_LOCK_LAPSED`), que la raison enregistrée (`last_error` de la file,
+erreur du point de suivi) garde devant le message, jamais par son texte. Depuis que ces refus sont
+écrits en français (#106), ils se lisaient **something went wrong during the run** ; un échec
+enregistré avant cette version se lit encore ainsi.
+
+Une question close que le même tour repose à l'identique n'est pas rouverte, et rien n'est annoncé
+de nouveau à la personne : le collègue IA lit que la question est close, et qu'il ne doit pas dire
+qu'elle attend sa réponse. Une question se ferme de trois façons, que ce texte nomme toutes
+(#435) : la personne y a répondu (dans la conversation, dans un groupe, ou par sa boîte), l'a
+écartée, ou a marqué faite la tâche dans laquelle elle a été posée. Une question encore ouverte,
+reposée, attend toujours la personne, comme avant.
 
 La même purge retire les questions qu'un collègue IA a posées à une personne, et leurs réponses,
 sept jours après qu'elles sont finies : répondues, écartées, ou closes avec leur tâche (journal

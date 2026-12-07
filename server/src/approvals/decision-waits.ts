@@ -34,7 +34,7 @@ import {
   isDecisionTool,
 } from "@openbot/shared/decision-tools";
 import { chaineDesProps } from "@openbot/shared/chaine";
-import { eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { channelThreads } from "../db/schema/core";
 import { workItems } from "../db/schema/work";
@@ -191,13 +191,41 @@ export function createDecisionWaits(database: Database) {
      * Written as finished even when nothing was saved yet: the answer can reach the server before
      * the run that asked has been saved (a card the browser answers on its own, such as a refusal),
      * and the finished row is what keeps that late save from opening a wait nobody can close.
+     *
+     * Escouade (#435) : les cartes déjà finies d'abord, lues et laissées. Le navigateur envoie à
+     * chaque run tout l'historique de la conversation, donc la réponse de chaque carte déjà
+     * répondue ; l'insertion qui suit les verrouillait toutes, même sans rien y écrire (le conflit
+     * d'un `on conflict do update` verrouille sa ligne, que sa condition la retienne ou non) : un
+     * enregistrement de WAL de 54 octets par carte et par run (mesure de #435). Une carte finie
+     * entre cette lecture et l'insertion est verrouillée comme avant, sans être réécrite.
      */
     async answered(threadId: string, toolCallIds: string[]): Promise<void> {
       if (toolCallIds.length === 0) return;
+      const finished = new Set(
+        (
+          await database
+            .select({ key: workItems.key })
+            .from(workItems)
+            .where(
+              and(
+                eq(workItems.kind, DECISION_KIND),
+                inArray(
+                  workItems.key,
+                  toolCallIds.map((toolCallId) => keyOf(threadId, toolCallId)),
+                ),
+                isNotNull(workItems.finishedAt),
+              ),
+            )
+        ).map((row) => row.key),
+      );
+      const open = toolCallIds.filter(
+        (toolCallId) => !finished.has(keyOf(threadId, toolCallId)),
+      );
+      if (open.length === 0) return;
       await database
         .insert(workItems)
         .values(
-          toolCallIds.map((toolCallId) => ({
+          open.map((toolCallId) => ({
             kind: DECISION_KIND,
             key: keyOf(threadId, toolCallId),
             payload: { threadId, toolCallId },
