@@ -189,6 +189,8 @@ function Entry({ entry }: { entry: ComputerActivity }) {
   const failed =
     entry.refused === true ||
     (typeof entry.exitCode === "number" && entry.exitCode !== 0);
+  // Escouade (#454) : un fichier écrit arrêté par le Stop en route, peut-être enregistré.
+  const maybeDone = entry.maybeDone === true;
 
   return (
     <li className="border-border/60 border-b py-2 last:border-b-0">
@@ -196,13 +198,22 @@ function Entry({ entry }: { entry: ComputerActivity }) {
         <Icon
           aria-hidden
           className={`size-3.5 shrink-0 translate-y-0.5 ${
-            failed ? "text-destructive" : "text-muted-foreground"
+            failed
+              ? "text-destructive"
+              : maybeDone
+                ? "text-warning"
+                : "text-muted-foreground"
           }`}
         />
         <span className="shrink-0 text-muted-foreground text-xs">
           {entry.declined === true
             ? t("Refusé", "Declined")
-            : LABELS[entry.kind]}
+            : maybeDone
+              ? t(
+                  `${LABELS[entry.kind]}, peut-être fait`,
+                  `${LABELS[entry.kind]}, maybe done`,
+                )
+              : LABELS[entry.kind]}
         </span>
         {/*
           The command wraps rather than truncating. In the transcript one line per call is what keeps

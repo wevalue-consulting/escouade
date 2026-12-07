@@ -226,6 +226,46 @@ test("le panneau Activité dit « peut-être fait » d'une action arrêtée en r
   expect(text).not.toContain("Maybe run");
 });
 
+test("le panneau Activité ne dit pas « Enregistré » d'un fichier écrit arrêté en route", () => {
+  const calls = conversationActivity([
+    {
+      id: "a2",
+      role: "assistant",
+      toolCalls: [
+        {
+          id: "ecrit-454",
+          type: "function",
+          function: {
+            name: "computer_write_file",
+            arguments: '{"path":"notes.md","contents":"brouillon"}',
+          },
+        },
+      ],
+    },
+    {
+      id: "t3",
+      role: "tool",
+      toolCallId: "ecrit-454",
+      content: JSON.stringify({
+        ok: false,
+        reason: COMPUTER_MAYBE_RUN,
+        stopped: true,
+        maybeRun: true,
+      }),
+    },
+  ]);
+  expect(calls[0]?.did).toMatchObject({
+    kind: "write_file",
+    subject: "notes.md",
+    maybeDone: true,
+  });
+  recordActivity("ordinateur-454-fichier", calls);
+  const text = render(<ActivityLog computerId="ordinateur-454-fichier" />)
+    .container.textContent;
+  expect(text).toContain("peut-être fait");
+  expect(text).toContain("Peut-être exécuté.");
+});
+
 test("relue sans « peut-être », une entrée du panneau perd la marque", () => {
   const did = { kind: "command", subject: "ls", output: "" } as const;
   recordActivity("ordinateur-454-relu", [

@@ -1315,7 +1315,8 @@ lieu : vérifiez avant de la refaire. », ou « …, non exécuté » avec sa ra
 la réponse écrite pour le collègue IA, en anglais, et se lisait comme faite. Une commande
 d'ordinateur arrêtée en route dit « Peut-être exécuté », jamais « Non exécuté », dans la conversation
 comme dans le panneau **Activité** de l'ordinateur, où une page ouverte ou un clic arrêté en route
-dit « …, peut-être fait » au lieu de « Cela n'a pas fonctionné ». Une sous-tâche réparée dit
+dit « …, peut-être fait » au lieu de « Cela n'a pas fonctionné », et un fichier écrit « Enregistré,
+peut-être fait ». Une sous-tâche réparée dit
 « Peut-être fait » ou « Non exécuté » au lieu de « Inachevé » ; une consultation réparée est « Non
 terminé », l'état d'une consultation que le tour du chef a laissée, au lieu de « En échec ».
 
