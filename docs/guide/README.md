@@ -12,7 +12,7 @@ l'administration, utilise les modèles d'Albert et la connexion ProConnect.
 </picture>
 
 Tout tourne dans l'infrastructure du ministère, sauf les deux services de l'État : Albert pour les
-modèles et ProConnect pour la connexion.
+modèles et ProConnect pour la connexion, et les sites qu'un administrateur ouvre aux collègues IA.
 
 ## Trois guides
 

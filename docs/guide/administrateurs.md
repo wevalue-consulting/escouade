@@ -1935,6 +1935,61 @@ posé à `on` ou `off` l'emporte.
 Ce n'est pas une frontière de sécurité : une commande lancée dans le terminal peut lire les autres
 dossiers. Pour séparer vraiment les personnes, donnez-leur un ordinateur chacune (superviseur).
 
+### Politique réseau des ordinateurs
+
+**Fermée par défaut** (#176). Sans politique d'organisation ni de groupe, l'ordinateur des collègues
+IA ne joint aucun site : sa politique est une liste d'autorisation vide (« Liste d'autorisation
+de l'équipe uniquement », sans règle). Il ne joint que ce que vous ajoutez. La navigation, la lecture des pages
+trouvées par la recherche, la recherche de la barre d'adresse de son navigateur (qui va chez Qwant)
+et les commandes du terminal qui passent par son proxy sont refusées tant que le site n'est pas
+admis. La recherche par SearXNG, faite par le serveur, ne change pas. La capacité « Cloud network
+access » désactivée coupe tout, comme avant.
+
+**Où la régler.** **Administration → Ordinateurs → Réseau**. La ligne **Organisation** porte la
+politique de tout le monde ; tant qu'elle n'est pas posée, elle dit « Aucune politique : les
+ordinateurs des collègues IA ne joignent aucun site. Ajoutez une liste d'autorisation pour
+l'organisation. » **Ajouter une politique de groupe** donne à un groupe de l'annuaire une politique
+qui remplace celle de l'organisation pour les collègues IA de ses membres, sauf si celle de
+l'organisation est verrouillée. La politique est en base (table `network_policies`) : aucune variable
+d'environnement ni le paquet de déploiement ne la posent. « Ce qui se passerait »
+(`/admin/what-if`) suit la même politique.
+
+**Ce que voit la personne.** Une navigation vers un site qui n'est pas admis est refusée par le
+serveur avant d'atteindre l'ordinateur, avec cette phrase : « <site> n'est pas sur la liste des sites
+autorisés de ce déploiement. Un administrateur peut l'ajouter dans Administration > Ordinateurs >
+Réseau. »
+
+**Une liste d'exemple.** Une règle par ligne ; un domaine couvre aussi les noms en dessous
+(`service-public.fr` admet `www.service-public.fr` et `annuaire.service-public.fr`). Pour des
+collègues IA qui lisent les sites publics de l'État, à recopier et à ajuster :
+
+```text
+service-public.fr
+legifrance.gouv.fr
+vie-publique.fr
+data.gouv.fr
+insee.fr
+economie.gouv.fr
+impots.gouv.fr
+boamp.fr
+```
+
+Une page charge parfois ses images ou ses scripts depuis un autre site : l'aperçu « Sur les pages
+récemment visitées », sous la liste, dit ce qu'elle aurait laissé passer ou refusé. Ajoutez
+`qwant.com` si la barre d'adresse du navigateur d'un collègue IA doit pouvoir chercher.
+
+**À la mise à jour.** Une instance déjà installée sans politique en base passe, à la mise à jour qui
+porte #176, à « rien n'est joignable » : ses collègues IA ne lisent plus aucune page (Veille, lecture
+des résultats de recherche) tant qu'aucun site n'est admis. Avant d'installer cette version, posez
+votre liste, ou « Autoriser tout accès au réseau » sur la ligne Organisation pour garder l'accès
+d'avant, réduit à l'internet public (#112, plus bas).
+
+**La limite du terminal.** La liste est appliquée par le proxy de l'ordinateur. Une connexion
+directe du terminal (`curl --noproxy '*'`, une socket brute) ne passe pas par lui et contourne la
+liste, même vide. Pour fermer aussi le terminal, isolez l'ordinateur au niveau du réseau du
+déploiement (pare-feu, règle réseau) ou retirez le terminal (règle d'action
+`deny: intent == "run_command"`).
+
 **Noms du réseau interne.** La navigation d'un collègue IA (adresse tapée ou lien suivi) refuse,
 avant de rien envoyer à son ordinateur, les adresses privées écrites en chiffres et les noms du réseau
 interne écrits tels quels : un nom d'un seul mot, comme un service Docker Compose
@@ -1949,7 +2004,7 @@ admet tout autre nom qui se résout dans la plage (`*.nip.io`, un nom d'intranet
 
 **« Autoriser tout accès au réseau » : l'internet public seulement** (#112, change le défaut de tous
 les déploiements). Ce contrôle juge l'adresse écrite, sans résolution DNS. Derrière lui, le filtre de
-l'ordinateur d'un collègue IA, sous « Autoriser tout accès au réseau » comme sans politique, n'admet
+l'ordinateur d'un collègue IA, sous « Autoriser tout accès au réseau », n'admet
 plus que l'internet public, la même ligne que le navigateur d'une personne dans le nuage : il résout
 chaque nom, refuse un nom dont une seule adresse est privée ou réservée (`172.18.0.4.nip.io`, un nom
 dont un tiers change la réponse, la boucle locale de l'ordinateur), et se connecte à l'adresse qu'il

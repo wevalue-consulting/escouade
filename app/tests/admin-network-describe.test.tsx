@@ -200,15 +200,15 @@ async function openOrganization() {
 }
 
 /*
- * Escouade (#333) : sans politique d'organisation, la ligne Organisation dit ce que le serveur
- * applique. Il pousse alors « tout autoriser » (`NO_NETWORK_POLICY`), réduit à l'internet public
- * pour un collègue IA (#112, `botEgressPolicy`). Elle parlait d'un cluster, celui du chart Helm,
- * retiré le 6 décembre 2026 (#105).
+ * Escouade (#333, #176) : sans politique d'organisation, la ligne Organisation dit ce que le serveur
+ * applique. Il pousse alors une liste d'autorisation vide (`NO_NETWORK_POLICY`, #176) : aucun site
+ * n'est joignable. Elle parlait d'un cluster, celui du chart Helm, retiré le 6 décembre 2026 (#105),
+ * puis de l'internet public, que le serveur poussait avant #176.
  */
-test("sans politique d'organisation, la ligne Organisation dit que les ordinateurs joignent l'internet public, en français et en anglais", async () => {
+test("sans politique d'organisation, la ligne Organisation dit que les ordinateurs ne joignent aucun site, en français et en anglais", async () => {
   const said = {
-    fr: "Aucune politique. Les ordinateurs des collègues IA peuvent joindre l'internet public",
-    en: "No policy. Bot computers can reach the public internet",
+    fr: "Aucune politique : les ordinateurs des collègues IA ne joignent aucun site. Ajoutez une liste d'autorisation pour l'organisation.",
+    en: "No policy: Bot computers can't reach any site. Add an allowlist for the organization.",
   } as const;
   try {
     for (const language of ["fr", "en"] as const) {
@@ -219,6 +219,9 @@ test("sans politique d'organisation, la ligne Organisation dit que les ordinateu
       const view = await showSection();
       expect(await view.findByText(said[language])).toBeTruthy();
       expect(view.container.textContent).not.toMatch(/cluster/i);
+      expect(view.container.textContent).not.toMatch(
+        /internet public|public internet/i,
+      );
       cleanup();
     }
   } finally {

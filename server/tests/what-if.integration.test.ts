@@ -736,6 +736,71 @@ describe("checking an action the admin set", () => {
     expect(allowed.outcome).toBe("allowed");
   });
 
+  /*
+   * Escouade (#176) : sans politique réseau en base, la liste est vide. « Ce qui se passerait » dit le
+   * refus que le serveur dit à la personne, et la même navigation est refusée par le serveur.
+   */
+  test("sans politique réseau, « Ce qui se passerait » refuse un site non admis avec le texte du refus du serveur", async () => {
+    const seeded = snapshot;
+    if (!seeded) throw new Error("The snapshot did not load.");
+    const refusal =
+      "www.linkedin.com n'est pas sur la liste des sites autorisés de ce déploiement. Un administrateur peut l'ajouter dans Administration > Ordinateurs > Réseau.";
+    snapshot = { ...seeded, network: [] };
+    try {
+      const { app } = appFor({});
+      const result = (
+        await checkOf(
+          app,
+          action({
+            bot: RESEARCH_BOT.id,
+            person: CASEY.id,
+            surface: "computer",
+            app: "",
+            tool: "",
+            intent: "navigate",
+            host: "www.linkedin.com",
+          }),
+        )
+      ).body.result;
+      expect(result.decidedBy).toBe("network");
+      expect(layerOf(result, "network")).toMatchObject({
+        verdict: "refuses",
+        summary: refusal,
+      });
+      // Un autre site que LinkedIn, pour que la ligne du registre ne soit pas celle que relit
+      // « why did this happen ».
+      await expect(
+        gateway.navigate(
+          personSeat(CASEY.id, RESEARCH_BOT.id),
+          { id: CASEY.id, userId: CASEY.id },
+          "https://www.legifrance.gouv.fr/",
+        ),
+      ).rejects.toThrow(
+        "www.legifrance.gouv.fr n'est pas sur la liste des sites autorisés de ce déploiement. Un administrateur peut l'ajouter dans Administration > Ordinateurs > Réseau.",
+      );
+    } finally {
+      snapshot = seeded;
+    }
+    // Admis par la liste de l'organisation, le site passe le réseau, et la frontière décide.
+    const { app } = appFor({});
+    const admitted = (
+      await checkOf(
+        app,
+        action({
+          bot: RESEARCH_BOT.id,
+          person: CASEY.id,
+          surface: "computer",
+          app: "",
+          tool: "",
+          intent: "navigate",
+          host: "www.linkedin.com",
+        }),
+      )
+    ).body.result;
+    expect(layerOf(admitted, "network").verdict).toBe("allows");
+    expect(admitted.decidedBy).toBe("boundaries");
+  });
+
   test("a tool the Bot was never given is refused by its grant first, though the allowlist would refuse it too", async () => {
     const { app } = appFor({});
     const { body } = await checkOf(

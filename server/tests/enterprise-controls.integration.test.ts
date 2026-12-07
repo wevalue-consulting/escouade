@@ -37,6 +37,7 @@ import {
 } from "../src/channels/model-choice";
 import type { ChannelStore } from "../src/channels/routes";
 import { computerKeyText } from "../src/computer/computer-key";
+import { pushEgressPolicies } from "../src/computer/policy-network";
 import type { ComputerProvider } from "../src/computer/provider";
 import type { DeploymentConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
@@ -2107,6 +2108,41 @@ describe("SSO required", () => {
 });
 
 describe("network policy", () => {
+  /*
+   * Escouade (#176) : sans politique en base, défaut fermé. L'ordinateur reçoit, à la livraison, une
+   * liste d'autorisation vide : il ne joint aucun site tant qu'un administrateur n'en ajoute pas.
+   */
+  test("sans politique en base, un ordinateur reçoit à la livraison une liste d'autorisation vide", async () => {
+    await controls.refresh();
+    const closed = {
+      mode: "allowlist_only" as const,
+      rules: [],
+      refusedServices: ["searxng"],
+    };
+    expect(await controls.policyForBot(bot)).toEqual(closed);
+    const delivered: unknown[] = [];
+    const report = await pushEgressPolicies({
+      provider: {
+        isolation: "isolated",
+        list: async () => [
+          {
+            key: { kind: "bot", botId: bot },
+            botId: bot,
+            status: "running",
+            url: "http://computer.test:4100",
+          },
+        ],
+      } as unknown as ComputerProvider,
+      policyForBot: (botId) => controls.policyForBot(botId),
+      fetchImpl: (async (_url: string, init: RequestInit) => {
+        delivered.push(JSON.parse(String(init.body)).policy);
+        return new Response(null, { status: 204 });
+      }) as unknown as typeof fetch,
+    });
+    expect(report).toEqual({ pushed: [bot], failed: [] });
+    expect(delivered).toEqual([closed]);
+  });
+
   test("malformed rules are refused; a saved policy is audited and resolved per owner", async () => {
     expect(
       (

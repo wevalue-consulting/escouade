@@ -5,7 +5,10 @@ import {
   resolveCapability,
 } from "../src/admin/capabilities";
 import { decideFromSnapshot } from "../src/admin/controls";
-import { DEFAULT_ENTERPRISE_SETTINGS } from "../src/admin/settings-store";
+import {
+  DEFAULT_ENTERPRISE_SETTINGS,
+  type NetworkPolicyRow,
+} from "../src/admin/settings-store";
 import { decideSignInMethod } from "../src/auth";
 import {
   evaluateActionPolicy,
@@ -14,6 +17,7 @@ import {
 } from "../src/computer/policy";
 import {
   effectiveNetworkPolicy,
+  egressDecision,
   pushEgressPolicies,
 } from "../src/computer/policy-network";
 import type { ComputerProvider } from "../src/computer/provider";
@@ -107,6 +111,17 @@ function context(overrides: Partial<PolicyContext> = {}): PolicyContext {
   };
 }
 
+/** An organization list that admits example.com, the site `context()` navigates to. */
+const admits: NetworkPolicyRow = {
+  scopeKind: "organization",
+  scopeId: "",
+  mode: "allowlist_only",
+  rules: [{ type: "domain", value: "example.com" }],
+  locked: false,
+  updatedBy: null,
+  updatedAt: "",
+};
+
 describe("the computer boundary overlay", () => {
   afterEach(() => setPolicyOverlay(null));
 
@@ -115,7 +130,50 @@ describe("the computer boundary overlay", () => {
   });
 
   test("nothing configured says nothing, so the boundary's own rules decide", () => {
-    expect(decideFromSnapshot(snapshot(), context())).toBeNull();
+    const click = context({
+      tool: { name: "computer_click" },
+      intent: "activate",
+    });
+    expect(decideFromSnapshot(snapshot(), click)).toBeNull();
+    // A site the organization's list admits is opened: the overlay leaves it to the boundary.
+    expect(decideFromSnapshot(snapshot({ network: [admits] }), context())).toBe(
+      null,
+    );
+  });
+
+  /*
+   * Escouade (#176) : sans politique réseau en base, la liste est vide. Une navigation est refusée par
+   * le serveur, avec la phrase qui dit où ajouter le site.
+   */
+  test("sans politique réseau, une navigation vers un site non admis est refusée, avec le texte prévu", () => {
+    const decision = decideFromSnapshot(snapshot(), context());
+    expect(decision).toMatchObject({
+      allowed: false,
+      forward: false,
+      matched: "network:none",
+    });
+    expect(decision?.reason).toBe(
+      "example.com n'est pas sur la liste des sites autorisés de ce déploiement. Un administrateur peut l'ajouter dans Administration > Ordinateurs > Réseau.",
+    );
+    // Un site que la liste de l'organisation n'admet pas reste refusé, avec la raison de la liste.
+    const other = context({
+      page: { url: "https://qwant.com/?q=x", host: "qwant.com" },
+    });
+    expect(
+      decideFromSnapshot(snapshot({ network: [admits] }), other),
+    ).toMatchObject({ forward: false, matched: "network:organization" });
+  });
+
+  test("sans politique réseau, une adresse de métadonnées garde sa raison : aucun administrateur ne l'ouvre", () => {
+    const metadata = context({
+      page: {
+        url: "http://169.254.169.254/latest/",
+        host: "169.254.169.254",
+      },
+    });
+    const decision = decideFromSnapshot(snapshot(), metadata);
+    expect(decision?.forward).toBe(false);
+    expect(decision?.reason).not.toContain("Administration > Ordinateurs");
   });
 
   test("browser, network, computer and Bots switches each refuse their actions", () => {
@@ -161,6 +219,7 @@ describe("the computer boundary overlay", () => {
         row("group", "eng", "cloudBrowser", true),
       ],
       groupsByUser: new Map([["person", ["eng"]]]),
+      network: [admits],
     });
     expect(decideFromSnapshot(current, context())).toBeNull();
     expect(
@@ -328,6 +387,32 @@ describe("network policy selection", () => {
     expect(
       effectiveNetworkPolicy([group], { groups: ["research"] }, false).mode,
     ).toBe("deny_all");
+  });
+
+  // Escouade (#176) : défaut fermé.
+  test("sans politique d'organisation ni de groupe, la politique est une liste d'autorisation vide", () => {
+    expect(effectiveNetworkPolicy([], { groups: [] }, true)).toEqual({
+      mode: "allowlist_only",
+      rules: [],
+      from: "none",
+    });
+    // Un groupe dont la personne n'est pas membre ne change rien.
+    expect(
+      effectiveNetworkPolicy([group], { groups: ["sales"] }, true),
+    ).toEqual({ mode: "allowlist_only", rules: [], from: "none" });
+    // La capacité « Cloud network access » désactivée donne toujours deny_all.
+    expect(effectiveNetworkPolicy([], { groups: [] }, false).mode).toBe(
+      "deny_all",
+    );
+    const none = effectiveNetworkPolicy([], { groups: [] }, true);
+    expect(egressDecision(none, "qwant.com", 443).allowed).toBe(false);
+    expect(egressDecision(none, "www.service-public.fr", 443).allowed).toBe(
+      false,
+    );
+    // Un site que l'organisation admet est joint, un autre non.
+    const listed = effectiveNetworkPolicy([organization], { groups: [] }, true);
+    expect(egressDecision(listed, "example.com", 443).allowed).toBe(true);
+    expect(egressDecision(listed, "qwant.com", 443).allowed).toBe(false);
   });
 
   test("the push goes to running computers only, never waking one", async () => {
