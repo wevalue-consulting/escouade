@@ -60,6 +60,14 @@ const MUTANTS: Mutant[] = [
     suites: [FILE],
   },
   {
+    name: "un message écrit hors ligne, rendu par un envoi raté de la vue elle-même, est lâché au départ",
+    group: "démontage",
+    file: VUE,
+    from: "      if (writtenOffline) waitsForNetwork.current = true;\n      restoreFailedRun(carried);\n    });\n  }, [",
+    to: "      restoreFailedRun(carried);\n    });\n  }, [",
+    suites: [FILE],
+  },
+  {
     name: "la vue qui se rouvre ne reprend pas ce qui attend",
     group: "reprise",
     file: VUE,

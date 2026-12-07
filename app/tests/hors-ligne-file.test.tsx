@@ -377,6 +377,34 @@ test("a send that fails once the network is back is not tried again on its own, 
   expect(runs).toHaveLength(1);
 });
 
+test("sent from A itself once the network is back, a failed send still waits in A after the person leaves", async () => {
+  runsFail = true;
+  const view = open(A);
+  await sendOffline(view, "Draft the committee note");
+
+  // The network comes back while the person is still in A: A's own queue sends it, and it fails.
+  act(() => network(true));
+  await waitFor(() => expect(runs).toHaveLength(1));
+  expect(
+    await view.findByRole("button", {
+      name: "Remove queued message: Draft the committee note",
+    }),
+  ).toBeTruthy();
+
+  // Leaving A does not lose it, and nothing sends it on its own.
+  view.rerender(screen(B));
+  await view.findByRole("textbox", { name: "Message" });
+  view.rerender(screen(A));
+  expect(
+    await view.findByRole("button", {
+      name: "Remove queued message: Draft the committee note",
+    }),
+  ).toBeTruthy();
+  await settleReactWork();
+  expect(runs).toHaveLength(1);
+  expect(released).toEqual([]);
+});
+
 test("a send from the outbox that fails while A is open again still waits in A after the person leaves once more", async () => {
   runsFail = true;
   const { promise: answered, resolve: answer } = Promise.withResolvers<void>();

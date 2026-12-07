@@ -441,6 +441,7 @@ export function ConversationView({
    */
   const submit = useCallback(
     (draft: ComposerDraft, whileBusy: boolean) => {
+      const writtenOffline = waitsForNetwork.current;
       const next = apply({
         busy: whileBusy,
         draft,
@@ -474,6 +475,8 @@ export function ConversationView({
       if (next.restoreIfRunFails.length > 0) {
         const carried = next.restoreIfRunFails;
         void started.catch(() => {
+          // Escouade (#555) : écrits hors ligne, ils le restent ; voir `waitsForNetwork`.
+          if (writtenOffline) waitsForNetwork.current = true;
           restoreFailedRun(carried);
         });
       }
@@ -523,6 +526,7 @@ export function ConversationView({
     if (disabled || heldBack.current || queuedRef.current.length === 0) {
       return;
     }
+    const writtenOffline = waitsForNetwork.current;
     const next = apply({ type: "settle" });
     if (!next.run) {
       return;
@@ -559,7 +563,12 @@ export function ConversationView({
        * everything a run carries from inside `start` would queue a second copy of the words that
        * are back in the box, so the decision belongs to the call sites — this one, and the join in
        * `submit`, which answers the same question from the same list.
+       *
+       * Escouade (#555) : CE QUI A ÉTÉ ÉCRIT HORS LIGNE LE RESTE. La file vidée pour cet envoi a remis
+       * `waitsForNetwork` à faux ; rendue, elle le reprend, et la personne qui quitte ensuite la
+       * conversation ne perd pas ces messages.
        */
+      if (writtenOffline) waitsForNetwork.current = true;
       restoreFailedRun(carried);
     });
   }, [apply, disabled, inFlight, online, restoreFailedRun]);
