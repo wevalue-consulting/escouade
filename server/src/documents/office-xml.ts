@@ -34,6 +34,11 @@ const NAMESPACES: Readonly<Record<string, string>> = {
   "http://schemas.openxmlformats.org/markup-compatibility/2006": "mc",
   "http://schemas.openxmlformats.org/package/2006/relationships": "pr",
   "http://schemas.openxmlformats.org/package/2006/content-types": "ct",
+  // Escouade (#571, tableur) : SpreadsheetML, et l'attribut `r:id` d'une feuille du classeur.
+  "http://schemas.openxmlformats.org/spreadsheetml/2006/main": "x",
+  "http://purl.oclc.org/ooxml/spreadsheetml/main": "x",
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships": "r",
+  "http://purl.oclc.org/ooxml/officeDocument/relationships": "r",
   // OpenDocument.
   "urn:oasis:names:tc:opendocument:xmlns:office:1.0": "office",
   "urn:oasis:names:tc:opendocument:xmlns:text:1.0": "text",
@@ -41,6 +46,8 @@ const NAMESPACES: Readonly<Record<string, string>> = {
   "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0": "draw",
   "urn:oasis:names:tc:opendocument:xmlns:style:1.0": "style",
   "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0": "manifest",
+  // Escouade (#571, tableur) : les formats de nombre d'un classeur (`;;;`, qui ne montre rien).
+  "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0": "number",
   "http://purl.org/dc/elements/1.1/": "dc",
   "http://www.w3.org/XML/1998/namespace": "xml",
 };

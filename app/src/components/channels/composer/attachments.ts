@@ -178,6 +178,9 @@ export const FILE_PICKER_ACCEPT = [
   ...ACCEPTED_OFFICE_MIME,
   ".docx",
   ".odt",
+  // Escouade (#571, tableur) : les classeurs Excel et OpenDocument, chaque valeur avec sa cellule.
+  ".xlsx",
+  ".ods",
   ".png",
   ".jpg",
   ".jpeg",

@@ -875,16 +875,16 @@ const CATALOGUE = {
   ),
   "attachment.office_not_office": pdf(
     (file) =>
-      `${file} n'est pas un document Word (.docx) ni un document OpenDocument texte (.odt) lisible. Ouvrez-le et enregistrez-le dans l'un de ces formats, puis joignez-le à nouveau.`,
+      `${file} n'est pas un document Word (.docx), un classeur Excel (.xlsx) ni un document ou un classeur OpenDocument (.odt, .ods) lisible. Ouvrez-le et enregistrez-le dans l'un de ces formats, puis joignez-le à nouveau.`,
     (file) =>
-      `${file} isn't a readable Word document (.docx) or OpenDocument text (.odt). Open it and save it in one of these formats, then attach it again.`,
+      `${file} isn't a readable Word document (.docx), Excel workbook (.xlsx), or OpenDocument document or spreadsheet (.odt, .ods). Open it and save it in one of these formats, then attach it again.`,
     NAME,
   ),
   "attachment.office_legacy": pdf(
     (file) =>
-      `${file} est dans un ancien format de Word ou d'Excel (.doc, .xls), qui n'est pas lu, ou bien il est protégé par un mot de passe. Ouvrez-le et enregistrez-le en .docx ou en .odt, sans mot de passe, puis joignez-le à nouveau.`,
+      `${file} est dans un ancien format de Word ou d'Excel (.doc, .xls), qui n'est pas lu, ou bien il est protégé par un mot de passe. Ouvrez-le et enregistrez-le en .docx ou en .odt (un classeur en .xlsx ou en .ods), sans mot de passe, puis joignez-le à nouveau.`,
     (file) =>
-      `${file} is in an old Word or Excel format (.doc, .xls), which isn't read, or it is protected by a password. Open it and save it as .docx or .odt, without a password, then attach it again.`,
+      `${file} is in an old Word or Excel format (.doc, .xls), which isn't read, or it is protected by a password. Open it and save it as .docx or .odt (a workbook as .xlsx or .ods), without a password, then attach it again.`,
     NAME,
   ),
   "attachment.office_encrypted": pdf(
