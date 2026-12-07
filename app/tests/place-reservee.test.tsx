@@ -20,6 +20,7 @@ import {
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { useBotPageSettled } from "@/components/bot-profile/profile";
+import { BotProfilePage } from "@/components/bot-profile/profile-page";
 import { BotSettingsRows } from "@/components/bot-profile/settings-rows";
 import { BotRoster } from "@/components/bots/bot-roster";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
@@ -27,6 +28,7 @@ import { authKeys } from "@/lib/auth/queries";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { deliveryKey } from "@/lib/delivery";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { sharedUseKeys } from "@/lib/plugins/shared-use";
 import { teamBotKeys } from "@/lib/team-bots";
 import { settleReactWork } from "./settle-react-work";
 
@@ -277,4 +279,119 @@ test("a settings row keeps a line for its answer while it loads, hidden from scr
   const line = row?.querySelector('[data-slot="item-description"]');
   expect(line?.textContent).toBe(" ");
   expect(line?.querySelector("[aria-hidden]")).not.toBeNull();
+});
+
+/** What the Bot's page decides, for someone who manages the Bot or not. */
+function SettledFor({
+  agentId,
+  canManage,
+}: {
+  agentId: string;
+  canManage: boolean;
+}) {
+  return <p>{useBotPageSettled(agentId, canManage) ? "settled" : "waiting"}</p>;
+}
+
+/** Everything a Bot's page reads to know its shape, answered. */
+function seedAll(agentId: string) {
+  seedAllButLifecycle(agentId);
+  queryClient.setQueryData(botLifecycleKeys.lifecycle(agentId), {
+    paused: false,
+    notify: "all",
+  });
+  queryClient.setQueryData(sharedUseKeys.bot(agentId), { apps: [] });
+}
+
+/*
+ * Each read the page waits on, held in turn while every other one has answered: the page waits for
+ * it alone. Without one of them in `useBotPageSettled`, its row would arrive after the rest and push
+ * them down, which is the shift this page was measured for.
+ */
+const HELD = [
+  {
+    name: "its activity",
+    key: botLifecycleKeys.activity("subventions"),
+    url: (url: string) => url.endsWith("/activity"),
+    answer: { inProgress: [], scheduled: [], completed: [] },
+    canManage: false,
+  },
+  {
+    name: "what it waits on you for (Needs you)",
+    key: ["approvals"],
+    url: (url: string) => url === "/api/approvals",
+    answer: { ...INBOX, requests: [] },
+    canManage: false,
+  },
+  {
+    name: "where you can be reached, for its settings rows",
+    key: deliveryKey,
+    url: (url: string) => url === "/api/delivery",
+    answer: { available: [], bindings: [] },
+    canManage: false,
+  },
+  {
+    name: "the shared apps it is refused, for someone who manages it",
+    key: sharedUseKeys.bot("subventions"),
+    url: (url: string) => url.startsWith("/api/approvals/shared-use/bot/"),
+    answer: { apps: [] },
+    canManage: true,
+  },
+] as const;
+
+for (const held of HELD)
+  test(`a Bot's page waits for ${held.name}, and draws once it has answered`, async () => {
+    const reply = deferred();
+    global.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (held.url(url)) return reply.promise;
+      if (url.startsWith("/api/channels"))
+        return Response.json({ channels: [], nextCursor: null });
+      return Response.json({}, { status: 404 });
+    }) as unknown as typeof fetch;
+    seedAll("subventions");
+    queryClient.removeQueries({ queryKey: held.key, exact: true });
+
+    const view = drawn(() => (
+      <SettledFor agentId="subventions" canManage={held.canManage} />
+    ));
+    expect(await view.findByText("waiting")).toBeTruthy();
+    // Still waiting once every other read has been asked again: it is this one it waits for.
+    await act(settleReactWork);
+    expect(view.getByText("waiting")).toBeTruthy();
+
+    await act(async () => {
+      reply.answer(Response.json(held.answer));
+    });
+    expect(await view.findByText("settled")).toBeTruthy();
+  });
+
+test("the Bot's page draws nothing under its title until its shape is known, then all of it at once", async () => {
+  const lifecycle = deferred();
+  const subventions = bot({ id: "subventions", name: "Subventions" });
+  global.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/lifecycle")) return lifecycle.promise;
+    if (url === "/api/agents/subventions")
+      return Response.json({ agent: subventions });
+    if (url.startsWith("/api/channels"))
+      return Response.json({ channels: [], nextCursor: null });
+    return Response.json({}, { status: 404 });
+  }) as unknown as typeof fetch;
+  seedAllButLifecycle("subventions");
+  queryClient.setQueryData(sharedUseKeys.bot("subventions"), { apps: [] });
+  queryClient.setQueryData(agentKeys.detail("subventions"), subventions);
+
+  const view = drawn(() => <BotProfilePage agentId="subventions" />);
+  // The title is there from the start.
+  expect(
+    await view.findByRole("heading", { name: "Subventions", level: 1 }),
+  ).toBeTruthy();
+  await act(settleReactWork);
+  // Nothing under it yet: not its settings, which would be pushed down by every row arriving later.
+  expect(view.queryByText("Goals")).toBeNull();
+
+  await act(async () => {
+    lifecycle.answer(Response.json({ paused: false, notify: "all" }));
+  });
+  expect(await view.findByText("Goals")).toBeTruthy();
 });
