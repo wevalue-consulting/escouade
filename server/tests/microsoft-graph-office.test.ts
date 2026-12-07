@@ -20,7 +20,9 @@ import {
 } from "@openbot/shared/attachments";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
 import { callTool } from "../src/plugins/microsoft-graph";
+import { vendorAnswer } from "../src/plugins/tools";
 import { withReadRetries } from "../src/plugins/transient";
+import { isMarkedUntrusted, markUntrusted } from "../src/untrusted-content";
 import { docx, ods, odt, wp, xlsx, xrow } from "./fixtures/office";
 import { type FakeFile, startFakeMicrosoft } from "./support/fake-microsoft";
 import { fillOfficeLane } from "./support/office-lane";
@@ -58,6 +60,50 @@ const LONG_BOOK = xlsx([
   },
   { name: "Annexe", rows: xrow(1, '<c r="A1"><v>1</v></c>') },
 ]);
+// Escouade (#658) : un classeur budgétaire fictif qui dépasse le plafond, comme celui de l'essai de
+// #579 : deux feuilles, une ligne d'en-têtes, puis 1 200 lignes de six champs. Chaque montant dit sa
+// feuille, sa ligne et sa colonne (2 007 003 : feuille 2, ligne 700, colonne C).
+const BUDGET_FIELDS = ["A", "B", "C", "D", "E", "F"];
+const budgetAmount = (sheet: number, row: number, column: number) =>
+  sheet * 1_000_000 + row * 10 + column;
+const budgetSheet = (name: string, sheet: number) => ({
+  name,
+  rows: [
+    xrow(
+      1,
+      ["Libellé", "Chapitre", "BP 2025", "BP 2026", "Écart", "Taux"]
+        .map(
+          (title, k) =>
+            `<c r="${BUDGET_FIELDS[k]}1" t="inlineStr"><is><t>${title}</t></is></c>`,
+        )
+        .join(""),
+    ),
+    ...Array.from({ length: 1_200 }, (_, at) => {
+      const row = at + 2;
+      return xrow(
+        row,
+        [
+          `<c r="A${row}" t="inlineStr"><is><t>Ligne ${row}</t></is></c>`,
+          ...BUDGET_FIELDS.slice(1).map(
+            (field, k) =>
+              `<c r="${field}${row}"><v>${budgetAmount(sheet, row, k + 2)}</v></c>`,
+          ),
+        ].join(""),
+      );
+    }),
+  ].join(""),
+});
+const BUDGET_BOOK = xlsx([
+  budgetSheet("Fonctionnement", 1),
+  budgetSheet("Investissement", 2),
+]);
+/** La ligne d'une cellule de données du classeur budgétaire, telle que le modèle la lit. */
+const budgetLine = (sheetName: string, sheet: number, cell: string) => {
+  const column = BUDGET_FIELDS.indexOf(cell.charAt(0)) + 1;
+  const row = Number(cell.slice(1));
+  return `${sheetName}!${cell} = ${column === 1 ? `« Ligne ${row} »` : budgetAmount(sheet, row, column)}`;
+};
+
 const LEGACY = new Uint8Array(1024);
 LEGACY.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
 
@@ -116,6 +162,23 @@ const fake = startFakeMicrosoft({
         file("01LONGXLSX", "grand-livre.xlsx", LONG_BOOK, {
           mimeType: XLSX_MIME,
         }),
+        file("01BUDGET", "maquette.xlsx", BUDGET_BOOK, {
+          mimeType: XLSX_MIME,
+        }),
+        file("01TEXTE", "notes.txt", "Rien à voir.", {
+          mimeType: "text/plain",
+        }),
+        // Escouade (#658) : un PDF, refusé avec startSheet avant d'être téléchargé.
+        file("01PDF", "rapport.pdf", "x", { mimeType: "application/pdf" }),
+        // Un document Word qui se dit classeur : son contenu le dément, il se lit depuis son début.
+        file(
+          "01FAUXCLASSEUR",
+          "maquette-word.xlsx",
+          docx(wp("Pas un classeur.")),
+          {
+            mimeType: XLSX_MIME,
+          },
+        ),
         file("01DOC", "ancien.doc", LEGACY, { mimeType: "application/msword" }),
         file("01FAUX", "faux.docx", "Je ne suis pas un document."),
         file("01LONG", "long.docx", LONG),
@@ -183,9 +246,134 @@ describe("read_file et les documents Word ou OpenDocument", () => {
     expect(result.text).toStartWith(
       "grand-livre.xlsx\n(classeur Excel)\n\n## Feuille 1 sur 2 : « Grand livre »\n\n'Grand livre'!A1 = 0",
     );
-    expect(result.text).toMatch(
-      /\n\n\[Classeur coupé : limite de 19000 caractères atteinte dans la feuille 1 sur 2, à la cellule [AB]\d+\. La suite de cette feuille et les feuilles suivantes n'ont pas été lues, ni les commentaires des cellules\.\]$/,
+    expect(result.text).not.toContain("[Classeur coupé");
+    expect(result.note).toMatch(
+      /^\[Classeur coupé : limite de 19000 caractères atteinte dans la feuille 1 sur 2, à la cellule ([AB]\d+)\. La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière\. La suite de cette feuille et les feuilles suivantes n'ont pas été lues, ni les commentaires des cellules\. Pour lire la suite : startSheet 1 et startCell \1, la lecture reprend à cette cellule, entière\.\]$/,
     );
+  });
+
+  test("un classeur budgétaire qui dépasse le plafond (#658) : la suite à la cellule de coupe, puis une cellule de la deuxième feuille, chaque valeur à son adresse d'origine", async () => {
+    const first = await read("01BUDGET");
+    expect(first.isError).toBe(false);
+    expect(first.truncated).toBe(true);
+    expect(first.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    const found = (first.note ?? "").match(
+      /^\[Classeur coupé : limite de 19000 caractères atteinte dans la feuille 1 sur 2, à la cellule ([A-F]\d+)\. La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière\..* Pour lire la suite : startSheet 1 et startCell \1, la lecture reprend à cette cellule, entière\.\]$/,
+    );
+    const cut = found?.[1];
+    if (!cut) throw new Error(`pas de cellule de coupe : ${first.note}`);
+    // La note est hors de l'enveloppe, après elle : le texte enveloppé ne la contient pas, et une
+    // cellule du classeur ne peut pas l'imiter.
+    expect(first.text).not.toContain("[Classeur");
+    const received = vendorAnswer(first);
+    const envelope = markUntrusted(first.text, "connector result");
+    expect(isMarkedUntrusted(envelope, "connector result")).toBe(true);
+    expect(received).toBe(`${envelope}\n\n${first.note}`);
+    // Avant la coupure : la dernière cellule entière, à son adresse et avec sa valeur.
+    const column = BUDGET_FIELDS.indexOf(cut.charAt(0));
+    const row = Number(cut.slice(1));
+    const before =
+      column === 0 ? `F${row - 1}` : `${BUDGET_FIELDS[column - 1]}${row}`;
+    expect(first.text).toContain(
+      `\n${budgetLine("Fonctionnement", 1, before)}\n`,
+    );
+    expect(first.text).not.toContain("Investissement");
+
+    // Après la coupure : la cellule de coupe, entière, ouvre la suite ; celle d'avant n'y est plus.
+    const next = await callTool(alice, "read_file", {
+      driveId: DRIVE,
+      itemId: "01BUDGET",
+      startSheet: 1,
+      startCell: cut,
+    });
+    expect(next.isError).toBe(false);
+    expect(next.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    expect(next.text).toStartWith(
+      `maquette.xlsx\n(classeur Excel)\n\n## Feuille 1 sur 2 : « Fonctionnement »\n\n${budgetLine("Fonctionnement", 1, cut)}\n`,
+    );
+    expect(next.text).not.toContain(`Fonctionnement!${before} =`);
+    expect(next.note).toStartWith(
+      `[Classeur lu à partir de la feuille 1 sur 2, cellule ${cut}, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : les lignes 1 à ${row - 1} de la feuille 1`,
+    );
+    expect(vendorAnswer(next)).toEndWith(`</untrusted_data>\n\n${next.note}`);
+
+    // La deuxième feuille : les cellules voulues, à leur adresse d'origine.
+    const second = await callTool(alice, "read_file", {
+      driveId: DRIVE,
+      itemId: "01BUDGET",
+      startSheet: 2,
+      startCell: "C700",
+    });
+    expect(second.isError).toBe(false);
+    expect(second.truncated).toBe(true);
+    expect(second.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    expect(second.text).toStartWith(
+      `maquette.xlsx\n(classeur Excel)\n\n## Feuille 2 sur 2 : « Investissement »\n\n${budgetLine("Investissement", 2, "C700")}\n${budgetLine("Investissement", 2, "D700")}\n`,
+    );
+    expect(second.text).toContain(
+      `\n${budgetLine("Investissement", 2, "B701")}\n`,
+    );
+    expect(second.text).not.toContain("Fonctionnement!");
+    expect(second.text).not.toContain("Investissement!B700 =");
+    expect(second.text).not.toContain("[Classeur");
+    expect(second.note).toMatch(
+      /^\[Classeur lu à partir de la feuille 2 sur 2, cellule C700, ligne par ligne\. Ce qui précède n'a pas été lu dans cet appel : la feuille 1, les lignes 1 à 699 de la feuille 2, les cellules à gauche de C700 sur sa ligne, ni leurs commentaires\. Classeur coupé : limite de 19000 caractères atteinte dans la feuille 2 sur 2, à la cellule ([A-F]\d+)\. La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière\. La suite n'a pas été lue, ni les commentaires des cellules\. Pour lire la suite : startSheet 2 et startCell \1, la lecture reprend à cette cellule, entière\.\]$/,
+    );
+  });
+
+  test("startSheet et startCell (#658) : un départ au-delà des feuilles est dit ; un texte, un PDF, un document Word ou OpenDocument, ou un départ illisible, sont refusés sans téléchargement", async () => {
+    const beyond = await callTool(alice, "read_file", {
+      driveId: DRIVE,
+      itemId: "01ODS",
+      startSheet: 3,
+    });
+    expect(beyond.isError).toBe(false);
+    expect(beyond.text).toBe("recettes.ods\n(classeur OpenDocument)");
+    expect(beyond.note).toBe(
+      "[Classeur lu à partir de la feuille 3, cellule A1 : il n'a qu'une feuille de valeurs. Aucune valeur n'a été lue.]",
+    );
+
+    // Un document Word qui se dit classeur : téléchargé sur la foi de son nom et de son type, puis
+    // lu depuis son début, ce que la note dit.
+    const disguised = await callTool(alice, "read_file", {
+      driveId: DRIVE,
+      itemId: "01FAUXCLASSEUR",
+      startSheet: 2,
+    });
+    expect(disguised.text).toBe(
+      "maquette-word.xlsx\n(document Word)\n\nPas un classeur.",
+    );
+    expect(disguised.note).toBe(
+      "[startSheet et startCell ne valent que pour un classeur : ce document a été lu depuis son début.]",
+    );
+
+    const before = fake.downloads.length;
+    for (const [itemId, name] of [
+      ["01TEXTE", "notes.txt"],
+      ["01PDF", "rapport.pdf"],
+      ["01DOCX", "note.docx"],
+      ["01ODT", "compte-rendu.odt"],
+    ]) {
+      const refused = await callTool(alice, "read_file", {
+        driveId: DRIVE,
+        itemId,
+        startSheet: 2,
+        startCell: "A1",
+      });
+      expect(refused.isError).toBe(true);
+      expect(refused.definitive).toBe(true);
+      expect(refused.text).toBe(
+        `Escouade n'a pas lu « ${name} » : startSheet et startCell ne valent que pour un classeur Excel ou OpenDocument (.xlsx, .ods), et ce fichier n'en est pas un : il se lit sans eux.`,
+      );
+    }
+    const wrong = await callTool(alice, "read_file", {
+      driveId: DRIVE,
+      itemId: "01BUDGET",
+      startCell: "Investissement!A1",
+    });
+    expect(wrong.isError).toBe(true);
+    expect(wrong.text).toContain("startSheet doit être le rang d'une feuille");
+    expect(fake.downloads.length).toBe(before);
   });
 
   test("l'ancien format : refusé en le disant, sans être téléchargé", async () => {
@@ -247,8 +435,10 @@ describe("read_file et les documents Word ou OpenDocument", () => {
     expect(result.text).toStartWith(
       "long.docx\n(document Word)\n\nParagraphe 0",
     );
-    expect(result.text).toMatch(
-      /\n\n\[Document coupé : limite de 19000 caractères atteinte vers \d+ % du document\. La suite n'a pas été lue, ni les commentaires, modifications suivies et notes qui suivent le texte\.\]$/,
+    // Escouade (#658) : la note d'un document, comme celle d'un classeur, est hors de l'enveloppe.
+    expect(result.text).not.toContain("[Document coupé");
+    expect(result.note).toMatch(
+      /^\[Document coupé : limite de 19000 caractères atteinte vers \d+ % du document\. La suite n'a pas été lue, ni les commentaires, modifications suivies et notes qui suivent le texte\.\]$/,
     );
   });
 

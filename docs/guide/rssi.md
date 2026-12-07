@@ -1585,9 +1585,36 @@ qui lui est propre :
     document.
 - **La note de coupe ne contient aucun nom de feuille.** Elle est hors de l'enveloppe ; un nom de
   feuille vient du fichier. Elle dit le rang de la feuille et la cellule où la lecture s'est arrêtée
-  (« dans la feuille 2 sur 3, à la cellule C340 »), et le serveur revérifie ces trois valeurs (des
-  entiers bornés, une référence de cellule) avant de l'écrire : un enfant qui y glisserait un nom est
-  refusé.
+  (« dans la feuille 2 sur 3, à la cellule C340 »), puis que la ligne de cette cellule, en fin de
+  texte, est coupée (#658) : un montant tronqué ne passe pas pour entier. Le serveur revérifie ces
+  trois valeurs (des entiers bornés, une référence de cellule) avant de l'écrire : un enfant qui y
+  glisserait un nom est refusé.
+- **La suite d'un grand classeur** (#658). `read_file` de Microsoft 365 et de Fichiers, et
+  `read_file_content` de Google Drive, acceptent `startSheet` (le rang de la feuille) et `startCell`
+  (une cellule, comme `C340`). Le fichier est téléchargé et relu en entier par le même processus,
+  avec les mêmes limites (8 Mo, 20 s, 512 Mo, environ 19 000 caractères) : seul change l'endroit où
+  l'écriture du texte commence. Ce qui précède le départ n'est pas écrit (feuilles d'avant, lignes
+  au-dessus, cellules à gauche, leurs commentaires) ; une feuille Excel d'avant le départ n'est pas
+  même ouverte. Chaque valeur garde son adresse d'origine, et les marques restent vraies : la feuille
+  de départ est lue depuis son début, colonnes masquées comprises. Le départ est revérifié par le
+  serveur (un rang entier de 1 à 100 000, une cellule dans `XFD1048576`) avant tout téléchargement,
+  et l'enfant n'en reçoit jamais d'autre ; le nombre de feuilles qu'il annonce en retour est lui aussi
+  revérifié.
+  - **La note d'un résultat d'outil est hors de l'enveloppe**, après elle, comme celle d'un fichier
+    texte depuis #651 : elle passe par `McpCallResult.note`, que `vendorAnswer` pose après
+    `<untrusted_data>`. Une cellule du classeur ne peut donc pas l'imiter. Elle ne contient que des
+    nombres, des rangs de feuille et des références de cellule revérifiés par le serveur, et le
+    plafond : ce qui n'a pas été lu avant le départ, où la lecture s'est arrêtée, et les valeurs de
+    `startSheet` et `startCell` qui en lisent la suite. Jamais un nom de feuille ni un contenu du
+    fichier. La note d'un document Word ou OpenDocument lu par un connecteur suit la même règle. Un
+    test vérifie ce que reçoit le modèle : l'enveloppe, puis la note.
+  - **Un fichier qui ne se dit pas classeur est refusé** avec ces paramètres, avant tout
+    téléchargement : un texte, un PDF, un document Word ou OpenDocument, un Google Sheets (qui
+    s'exporte en texte). C'est la règle de `startLine` (#651), qui est refusé hors d'un fichier texte.
+    Un fichier se dit classeur par son type annoncé ou son nom (`.xlsx`, `.ods`). S'il est en fait un
+    document, il est lu depuis son début, et la note le dit.
+  - Une pièce jointe ne se relit pas ainsi : sa lecture est celle de l'envoi, rejouée à chaque tour,
+    et sa note reste celle d'une pièce jointe, hors de l'enveloppe, sans reprise.
 - **Les répétitions d'OpenDocument** (une ligne ou une cellule répétée un million de fois) ne sont
   pas déroulées quand elles sont vides : une feuille de 1 048 576 lignes vides se lit en quelques
   millisecondes, et une cellule qui n'a qu'un commentaire, répétée sur toute la feuille, ne donne

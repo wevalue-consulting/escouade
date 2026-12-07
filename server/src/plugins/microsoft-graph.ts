@@ -21,10 +21,14 @@ import {
 import {
   officeToolResult,
   officeWithoutReader,
+  SHEET_START_PROPERTIES,
+  sheetStartArgument,
+  sheetStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
+  claimsToBeSpreadsheet,
   officeFileRefusal,
 } from "../documents/office-text";
 import { appsPage } from "../edition";
@@ -263,7 +267,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), and Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. Reads only.",
+      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), and Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. A long spreadsheet is read on from a sheet and cell with startSheet and startCell: a note after the result gives where reading stopped and the values that read on. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -274,6 +278,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
           description:
             "Text files only: the line to start reading at, 1 for the first. Default 1. Take it from the note of the previous call.",
         },
+        ...SHEET_START_PROPERTIES,
       },
       required: ["driveId", "itemId"],
     },
@@ -1435,6 +1440,9 @@ async function appeler(
         identifiers,
       };
     }
+    // Escouade (#658) : le départ d'un classeur, revérifié avant toute requête.
+    const asked = sheetStartArgument(args);
+    if (!asked.ok) return { ...failure(asked.message), identifiers };
     const metadata = await graph(
       connection,
       "GET",
@@ -1488,6 +1496,13 @@ async function appeler(
         identifiers,
       };
     }
+    // Escouade (#658) : un départ de classeur sur un fichier qui ne se dit pas classeur (texte, PDF,
+    // document Word ou OpenDocument) est refusé avant le téléchargement, comme `startLine` ailleurs.
+    if (
+      asked.start !== undefined &&
+      !(office && claimsToBeSpreadsheet(file.file.mimeType, name))
+    )
+      return { ...sheetStartRefusal(inline), identifiers };
     if (!pdf && !office && claimsToBeLegacyOffice(file.file.mimeType, name)) {
       return { ...refusal(officeFileRefusal("legacy", inline)), identifiers };
     }
@@ -1608,6 +1623,7 @@ async function appeler(
           name: inline,
           reader: pdfReader(connection) ?? "",
           source: "Microsoft 365",
+          start: asked.start,
         })),
         identifiers,
       };

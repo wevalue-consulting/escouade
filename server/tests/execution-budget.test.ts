@@ -275,8 +275,9 @@ describe("la coupe, mesurée sur read_file de Microsoft 365", () => {
     );
     const passent = Math.max(...entieres) - 1;
     expect(passent).toBe(61);
-    expect(result.text).toMatch(
-      /\[Classeur coupé : limite de 19000 caractères atteinte dans la feuille 1 sur 1, à la cellule [A-K]63\./,
+    // Escouade (#658) : la note, hors de l'enveloppe, comme celle d'un fichier texte.
+    expect(result.note).toMatch(
+      /^\[Classeur coupé : limite de 19000 caractères atteinte dans la feuille 1 sur 1, à la cellule [A-K]63\./,
     );
     expect(guide).toContain(`coupé plus tôt, après ${passent} lignes`);
   });

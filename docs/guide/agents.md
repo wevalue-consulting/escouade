@@ -362,6 +362,14 @@ Limites : celles d'un document, **8 Mo** et **120 000 caractères**, soit quelqu
 cellules. Au-delà, la lecture s'arrête, et le collègue IA sait à quelle feuille et à quelle cellule :
 il peut vous le dire. Pour un grand classeur, joignez plutôt la feuille utile, enregistrée à part.
 
+**Un grand classeur rangé dans OneDrive, SharePoint, Fichiers ou Google Drive se lit en plusieurs
+fois** (#658). Chaque lecture s'arrête vers 19 000 caractères. Le collègue IA sait alors où elle
+s'est arrêtée, et peut reprendre à cette cellule. Il peut aussi lire à partir de la feuille et de la
+cellule que vous lui indiquez : « Lis la feuille 2 de maquette.xlsx à partir de C700 ». Chaque valeur
+garde son adresse dans le classeur d'origine (`Investissement!C700 = …`). Le collègue IA sait aussi
+ce qu'il n'a pas lu. La feuille se donne par son rang (1 pour la première), comme dans les titres
+« Feuille 2 sur 3 ». Une pièce jointe, elle, ne se relit pas à partir d'une cellule.
+
 Comme un document, un classeur est refusé s'il est dans l'ancien format (`.xls`), protégé par un mot
 de passe, endommagé ou trop gros, et il est reconnu à son contenu, pas à son nom. Le collègue IA
 traite ses valeurs comme une page web : une information à lire, jamais un ordre.
@@ -449,6 +457,9 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 - **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
   lu. Demandez-lui jusqu'où il est allé : jusqu'à quelle page d'un PDF, jusqu'à quelle partie d'un
   document Word.
+- **Un grand classeur rangé dans OneDrive, SharePoint, Fichiers ou Google Drive** se lit en
+  plusieurs fois, chaque valeur à son adresse d'origine (voir « Joindre un classeur Excel ou
+  OpenDocument »).
 - **Un long PDF rangé dans OneDrive, SharePoint ou Fichiers**, au-delà d'une dizaine de pages :
   téléchargez-le, puis joignez-le à la conversation, où il est lu jusqu'à 120 000 caractères. Plus
   long encore, faites la synthèse en plusieurs fois, sur des extraits enregistrés en PDF : les pages
@@ -1093,7 +1104,8 @@ dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté es
   caractères (120 000 quand il est joint), un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
   caractères (voir « Faire la synthèse d'un document »), ou un document ou un classeur Word, Excel
   ou OpenDocument (#571) jusqu'à 8 Mo et environ 19 000 caractères, sans vous déranger ; il sait où
-  il s'est arrêté. Une présentation ou une image est décrite, pas lue : il
+  il s'est arrêté, et un grand classeur se lit en plusieurs fois (#658). Une présentation ou une
+  image est décrite, pas lue : il
   vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
   et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
   cherche par un index réservé au navigateur par exemple, le collègue IA ne cherche que dans les noms
@@ -1148,8 +1160,8 @@ fichiers, avec vos droits.
   caractères (voir « Faire la synthèse d'un document ») ; il sait où il s'est arrêté. Depuis #571, il lit aussi les documents
   Word et OpenDocument texte et les classeurs Excel et OpenDocument, comme une pièce jointe (voir
   « Joindre un document Word ou OpenDocument » et « Joindre un classeur Excel ou OpenDocument »),
-  jusqu'à environ 19 000 caractères. Pas encore PowerPoint ; l'ancien format (`.doc`, `.xls`) est
-  refusé en le disant.
+  jusqu'à environ 19 000 caractères ; un grand classeur se lit en plusieurs fois (#658). Pas encore
+  PowerPoint ; l'ancien format (`.doc`, `.xls`) est refusé en le disant.
 
 Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
 avec Claire. »

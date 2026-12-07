@@ -12,12 +12,15 @@
  * échouerait (« malformed »). C'est ainsi que les tests prouvent qu'une partie n'est jamais ouverte.
  */
 import { describe, expect, test } from "bun:test";
+import { sheetStartArgument } from "../src/documents/office-result";
 import {
+  createOfficeExtractor,
   extractOfficeText,
   type OfficeExtraction,
+  type OfficeText,
   officeCutNote,
 } from "../src/documents/office-text";
-import { ods, xlsx, xrow, zip } from "./fixtures/office";
+import { docx, ods, wp, xlsx, xrow, zip } from "./fixtures/office";
 
 const POISON = new Uint8Array([0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
 const REL =
@@ -769,7 +772,7 @@ describe("la coupe d'un classeur", () => {
     expect(read.value.text).not.toContain(`!A${row + 1} = `);
     const note = officeCutNote(read.value, { maxCharacters: 2_000 });
     expect(note).toBe(
-      `[Classeur coupé : limite de 2000 caractères atteinte dans la feuille 1 sur 2, à la cellule ${sheet?.cell}. La suite de cette feuille et les feuilles suivantes n'ont pas été lues, ni les commentaires des cellules.]`,
+      `[Classeur coupé : limite de 2000 caractères atteinte dans la feuille 1 sur 2, à la cellule ${sheet?.cell}. La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière. La suite de cette feuille et les feuilles suivantes n'ont pas été lues, ni les commentaires des cellules.]`,
     );
     expect(note).not.toContain("consignes");
   });
@@ -890,6 +893,378 @@ describe("la coupe d'un classeur", () => {
     expect(officeCutNote(read.value, { maxCharacters: 1_000 })).toBe(
       "[Classeur coupé : limite de 1000 caractères atteinte. Toutes les valeurs ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.]",
     );
+  });
+});
+
+describe("la suite d'un classeur, à partir d'une feuille et d'une cellule (#658)", () => {
+  // Un classeur budgétaire fictif : deux feuilles, une ligne d'en-têtes, puis six champs par ligne.
+  // Chaque montant dit sa feuille, sa ligne et sa colonne : 1 000 230 est en feuille 1, ligne 23,
+  // colonne C. Une valeur lue ailleurs qu'à son adresse se verrait.
+  const COLUMNS = ["A", "B", "C", "D", "E", "F"];
+  const amount = (sheet: number, row: number, column: number) =>
+    sheet * 1_000_000 + row * 10 + column;
+  const budgetSheet = (name: string, sheet: number, rows: number) => ({
+    name,
+    rows: [
+      xrow(
+        1,
+        COLUMNS.map(
+          (column) =>
+            `<c r="${column}1" t="inlineStr"><is><t>Champ ${column}</t></is></c>`,
+        ).join(""),
+      ),
+      ...Array.from({ length: rows }, (_, at) => {
+        const row = at + 2;
+        return xrow(
+          row,
+          [
+            `<c r="A${row}" t="inlineStr"><is><t>Ligne ${row}</t></is></c>`,
+            ...COLUMNS.slice(1).map(
+              (column, k) =>
+                `<c r="${column}${row}"><v>${amount(sheet, row, k + 2)}</v></c>`,
+            ),
+          ].join(""),
+        );
+      }),
+    ].join(""),
+  });
+  const BUDGET = xlsx([
+    budgetSheet("Fonctionnement", 1, 300),
+    budgetSheet("Investissement", 2, 300),
+  ]);
+  /** La valeur rendue d'une cellule du classeur fictif. */
+  const renderedValue = (sheet: number, cell: string): string => {
+    const column = COLUMNS.indexOf(cell.charAt(0)) + 1;
+    const row = Number(cell.slice(1));
+    if (row === 1) return `« Champ ${cell.charAt(0)} »`;
+    return column === 1
+      ? `« Ligne ${row} »`
+      : String(amount(sheet, row, column));
+  };
+  /** La cellule qui précède `cell` dans l'ordre de lecture (ligne par ligne). */
+  const previousOf = (cell: string): string => {
+    const column = COLUMNS.indexOf(cell.charAt(0));
+    const row = Number(cell.slice(1));
+    return column === 0 ? `F${row - 1}` : `${COLUMNS[column - 1]}${row}`;
+  };
+  const readOk = async (
+    bytes: Uint8Array,
+    options: Parameters<typeof extractOfficeText>[1],
+  ): Promise<OfficeText> => {
+    const read = await extractOfficeText(bytes, options);
+    if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+    return read.value;
+  };
+
+  test("la suite reprend à la cellule de coupe, entière et à son adresse ; la deuxième feuille se lit à partir d'une cellule ; chaque lecture reste bornée", async () => {
+    const first = await readOk(BUDGET, { maxCharacters: 4_000 });
+    if (first.truncated === false) throw new Error("pas coupé");
+    const stop = first.truncated.sheet;
+    if (!stop) throw new Error("pas de cellule de coupe");
+    expect(stop).toMatchObject({ index: 1, count: 2 });
+    // Avant la coupure : la cellule d'avant est entière, à son adresse, avec sa valeur.
+    const before = previousOf(stop.cell);
+    const whole = `\nFonctionnement!${before} = ${renderedValue(1, before)}\n`;
+    expect(first.text).toContain(whole);
+    // La cellule de coupe est la dernière commencée : son début seulement, peut-être sans son adresse.
+    const cutLine = first.text.slice(first.text.indexOf(whole) + whole.length);
+    expect(
+      `Fonctionnement!${stop.cell} = ${renderedValue(1, stop.cell)}`,
+    ).toStartWith(cutLine);
+    expect(first.text.length).toBe(4_000);
+
+    // Après la coupure : la suite commence à la cellule de coupe, entière, et rien d'avant.
+    const next = await readOk(BUDGET, {
+      maxCharacters: 4_000,
+      start: { index: 1, cell: stop.cell },
+    });
+    expect(next.text).toStartWith(
+      `## Feuille 1 sur 2 : « Fonctionnement »\n\nFonctionnement!${stop.cell} = ${renderedValue(1, stop.cell)}\n`,
+    );
+    expect(next.text).not.toContain(`Fonctionnement!${before} =`);
+    expect(next.text.length).toBeLessThanOrEqual(4_000);
+    if (next.truncated === false || !next.truncated.sheet)
+      throw new Error("la suite n'est pas coupée");
+    const row = Number(stop.cell.slice(1));
+    const left =
+      stop.cell.charAt(0) === "A"
+        ? ""
+        : `, les cellules à gauche de ${stop.cell} sur sa ligne`;
+    expect(officeCutNote(next, { maxCharacters: 4_000 })).toBe(
+      `[Classeur lu à partir de la feuille 1 sur 2, cellule ${stop.cell}, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : les lignes 1 à ${row - 1} de la feuille 1${left}, ni leurs commentaires. Classeur coupé : limite de 4000 caractères atteinte dans la feuille 1 sur 2, à la cellule ${next.truncated.sheet.cell}. La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière. La suite de cette feuille et les feuilles suivantes n'ont pas été lues, ni les commentaires des cellules.]`,
+    );
+
+    // La deuxième feuille, à partir de la cellule voulue : les adresses sont celles du classeur.
+    const second = await readOk(BUDGET, {
+      maxCharacters: 4_000,
+      start: { index: 2, cell: "C290" },
+    });
+    expect(second.text).toStartWith(
+      `## Feuille 2 sur 2 : « Investissement »\n\nInvestissement!C290 = ${renderedValue(2, "C290")}\nInvestissement!D290 = ${renderedValue(2, "D290")}\n`,
+    );
+    expect(second.text).toContain(
+      `\nInvestissement!A291 = « Ligne 291 »\nInvestissement!B291 = ${renderedValue(2, "B291")}\n`,
+    );
+    expect(second.text).toEndWith(
+      `\nInvestissement!F301 = ${renderedValue(2, "F301")}`,
+    );
+    expect(second.text).not.toContain("Fonctionnement");
+    expect(second.text).not.toContain("Investissement!B290 =");
+    expect(second.text).not.toContain("Investissement!F289 =");
+    expect(second.truncated).toBe(false);
+    expect(second.start).toEqual({ index: 2, cell: "C290", count: 2 });
+    expect(officeCutNote(second, { maxCharacters: 4_000 })).toBe(
+      "[Classeur lu à partir de la feuille 2 sur 2, cellule C290, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : la feuille 1, les lignes 1 à 289 de la feuille 2, les cellules à gauche de C290 sur sa ligne, ni leurs commentaires. Tout ce qui suit a été lu.]",
+    );
+  });
+
+  test("les marques des valeurs cachées restent vraies dans la suite : colonne déclarée en tête, ligne, format « ;;; », feuille masquée", async () => {
+    const book = xlsx(
+      [
+        {
+          name: "Plan",
+          // La colonne B est masquée avant toute ligne, bien avant le départ.
+          cols: '<col min="2" max="2" hidden="1"/>',
+          rows: [1, 2, 3, 4, 5]
+            .map((row) =>
+              xrow(
+                row,
+                `<c r="A${row}"><v>${row}</v></c><c r="B${row}"><v>${row * 10}</v></c><c r="C${row}"${row === 5 ? ' s="6"' : ""}><v>${row * 100}</v></c>`,
+                row === 4 ? 'hidden="1"' : "",
+              ),
+            )
+            .join(""),
+        },
+        {
+          name: "Secret",
+          state: "hidden",
+          rows: xrow(1, '<c r="A1"><v>1</v></c>'),
+        },
+      ],
+      { styles: XLSX_STYLES },
+    );
+    const read = await readOk(book, { start: { index: 1, cell: "B3" } });
+    expect(read.text).toBe(
+      [
+        "Feuilles masquées, lues : « Secret ». Chacune de leurs valeurs est dite « (feuille masquée) ».",
+        "## Feuille 1 sur 2 : « Plan »",
+        [
+          "Plan!B3 (masquée) = 30",
+          "Plan!C3 = 300",
+          "Plan!A4 (masquée) = 4",
+          "Plan!B4 (masquée) = 40",
+          "Plan!C4 (masquée) = 400",
+          "Plan!A5 = 5",
+          "Plan!B5 (masquée) = 50",
+          "Plan!C5 (masquée) = 500",
+        ].join("\n"),
+        "## Feuille 2 sur 2 : « Secret » (feuille masquée)",
+        "Secret!A1 (feuille masquée) = 1",
+      ].join("\n\n"),
+    );
+    const hidden = await readOk(book, { start: { index: 2, cell: "A1" } });
+    expect(hidden.text).toEndWith(
+      "## Feuille 2 sur 2 : « Secret » (feuille masquée)\n\nSecret!A1 (feuille masquée) = 1",
+    );
+  });
+
+  test("les commentaires et les fusions : ceux d'avant le départ ne sont pas donnés, ceux d'après le sont", async () => {
+    const book = xlsx([
+      {
+        name: "Un",
+        rows: [1, 2, 3, 4, 5]
+          .map((row) => xrow(row, `<c r="A${row}"><v>${row}</v></c>`))
+          .join(""),
+        merges: ["C1:D1"],
+        comments: [
+          { ref: "A1", author: "X", text: "avant le départ" },
+          { ref: "A5", author: "X", text: "après le départ" },
+        ],
+      },
+      {
+        name: "Deux",
+        rows: xrow(1, '<c r="A1"><v>6</v></c>'),
+        comments: [{ ref: "A1", author: "Y", text: "deuxième feuille" }],
+      },
+    ]);
+    const fromRow = await readOk(book, { start: { index: 1, cell: "A3" } });
+    expect(fromRow.text).not.toContain("avant le départ");
+    expect(fromRow.text).toContain(
+      "Cellules fusionnées (la valeur est dans la première) : C1:D1.",
+    );
+    expect(fromRow.text).toEndWith(
+      "Commentaires du classeur :\n\n[commentaire 1] Un!A5 (X) : après le départ\n[commentaire 2] Deux!A1 (Y) : deuxième feuille",
+    );
+    const startSheet = await readOk(book, { start: { index: 2, cell: "A1" } });
+    expect(startSheet.text).toBe(
+      [
+        "## Feuille 2 sur 2 : « Deux »",
+        "Deux!A1 = 6",
+        "Commentaires du classeur :",
+        "[commentaire 1] Deux!A1 (Y) : deuxième feuille",
+      ].join("\n\n"),
+    );
+  });
+
+  test("une feuille d'avant le départ n'est pas même ouverte", async () => {
+    const book = xlsx([
+      { name: "Lourde", rows: "", raw: POISON },
+      { name: "Utile", rows: xrow(1, '<c r="A1"><v>7</v></c>') },
+    ]);
+    // Ouverte, la feuille empoisonnée fait échouer la lecture : c'est ce qui prouve qu'elle ne l'est pas.
+    expect(refusal(await extractOfficeText(book))).toBe("malformed");
+    const read = await readOk(book, { start: { index: 2, cell: "A1" } });
+    expect(read.text).toBe("## Feuille 2 sur 2 : « Utile »\n\nUtile!A1 = 7");
+  });
+
+  test("un classeur OpenDocument : la suite à sa cellule, ligne répétée comprise, ses marques, ses commentaires et ses fusions", async () => {
+    const string = (text: string, note = "") =>
+      `<table:table-cell office:value-type="string"><text:p>${text}</text:p>${note}</table:table-cell>`;
+    const note = (text: string) =>
+      `<office:annotation><dc:creator>Z</dc:creator><text:p>${text}</text:p></office:annotation>`;
+    const book = ods(
+      [
+        '<table:table table:name="Recettes">',
+        // La colonne B est masquée avant toute ligne, bien avant le départ.
+        '<table:table-column/><table:table-column table:visibility="collapse"/>',
+        // A1:B1 fusionnées : la liste suit la feuille de départ, jamais une feuille sautée.
+        `<table:table-row><table:table-cell table:number-columns-spanned="2" office:value-type="string"><text:p>a1</text:p>${note("avant le départ")}</table:table-cell><table:covered-table-cell/></table:table-row>`,
+        `<table:table-row table:number-rows-repeated="4">${string("répété")}${string("caché")}</table:table-row>`,
+        `<table:table-row table:visibility="collapse">${string("a6", note("après le départ"))}</table:table-row>`,
+        "</table:table>",
+        '<table:table table:name="Dépenses">',
+        `<table:table-row>${string("d1")}</table:table-row>`,
+        "</table:table>",
+      ].join(""),
+    );
+    const read = await readOk(book, { start: { index: 1, cell: "B4" } });
+    expect(read.text).toBe(
+      [
+        "## Feuille 1 sur 2 : « Recettes »",
+        [
+          "Recettes!B4 (masquée) = « caché »",
+          "Recettes!A5 = « répété »",
+          "Recettes!B5 (masquée) = « caché »",
+          "Recettes!A6 (masquée) = « a6 »",
+        ].join("\n"),
+        "Cellules fusionnées (la valeur est dans la première) : A1:B1.",
+        "## Feuille 2 sur 2 : « Dépenses »",
+        "Dépenses!A1 = « d1 »",
+        "Commentaires du classeur :",
+        "[commentaire 1] Recettes!A6 (Z) : après le départ",
+      ].join("\n\n"),
+    );
+    const second = await readOk(book, { start: { index: 2, cell: "A1" } });
+    expect(second.text).toBe(
+      "## Feuille 2 sur 2 : « Dépenses »\n\nDépenses!A1 = « d1 »",
+    );
+  });
+
+  test(
+    "un classeur OpenDocument : une ligne pleine répétée sur toute une feuille d'avant le départ ne fait pas tourner la lecture",
+    async () => {
+      const extract = createOfficeExtractor({ timeoutMs: 5_000 });
+      const book = ods(
+        [
+          '<table:table table:name="Pleine">',
+          '<table:table-row table:number-rows-repeated="1048576"><table:table-cell table:number-columns-repeated="16384" office:value-type="float" office:value="1"><text:p>1</text:p></table:table-cell></table:table-row>',
+          "</table:table>",
+          '<table:table table:name="Suite">',
+          '<table:table-row table:number-rows-repeated="1048575"><table:table-cell table:number-columns-repeated="16384" office:value-type="float" office:value="2"><text:p>2</text:p></table:table-cell></table:table-row>',
+          '<table:table-row><table:table-cell office:value-type="float" office:value="3"><text:p>3</text:p></table:table-cell></table:table-row>',
+          "</table:table>",
+        ].join(""),
+      );
+      const started = performance.now();
+      const read = await extract(book, {
+        start: { index: 2, cell: "A1048576" },
+      });
+      if (!read.ok) throw new Error(`refusé : ${read.reason}`);
+      expect(performance.now() - started).toBeLessThan(3_000);
+      expect(read.value.text).toBe(
+        "## Feuille 2 sur 2 : « Suite »\n\nSuite!A1048576 = 3",
+      );
+    },
+    { timeout: 10_000 },
+  );
+
+  test("un départ au-delà de la dernière feuille : rien n'est lu, et la note le dit", async () => {
+    const read = await readOk(BUDGET, { start: { index: 5, cell: "A1" } });
+    expect(read.text).toBe("");
+    expect(read.start).toEqual({ index: 5, cell: "A1", count: 2 });
+    expect(officeCutNote(read)).toBe(
+      "[Classeur lu à partir de la feuille 5, cellule A1 : il n'a que 2 feuilles de valeurs. Aucune valeur n'a été lue.]",
+    );
+  });
+
+  test("un départ en A1 de la première feuille est une lecture depuis le début ; un document se lit toujours depuis son début", async () => {
+    const whole = await readOk(BUDGET, { maxCharacters: 4_000 });
+    const fromStart = await readOk(BUDGET, {
+      maxCharacters: 4_000,
+      start: { index: 1, cell: "A1" },
+    });
+    expect(fromStart.text).toBe(whole.text);
+    expect(officeCutNote(fromStart, { maxCharacters: 4_000 })).toBe(
+      officeCutNote(whole, { maxCharacters: 4_000 }),
+    );
+    const document = await readOk(docx(wp("Le conseil se réunit.")), {
+      start: { index: 2, cell: "C3" },
+    });
+    expect(document.text).toBe("Le conseil se réunit.");
+    expect(document.start).toBeUndefined();
+  });
+
+  test("une coupe dans la suite donne de quoi lire la suite d'après, quand l'outil le sait", async () => {
+    const next = await readOk(BUDGET, {
+      maxCharacters: 4_000,
+      start: { index: 2, cell: "A1" },
+    });
+    if (next.truncated === false || !next.truncated.sheet)
+      throw new Error("pas coupé");
+    const { cell } = next.truncated.sheet;
+    expect(officeCutNote(next, { maxCharacters: 4_000, resumable: true })).toBe(
+      `[Classeur lu à partir de la feuille 2 sur 2, cellule A1, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : la feuille 1, ni leurs commentaires. Classeur coupé : limite de 4000 caractères atteinte dans la feuille 2 sur 2, à la cellule ${cell}. La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière. La suite n'a pas été lue, ni les commentaires des cellules. Pour lire la suite : startSheet 2 et startCell ${cell}, la lecture reprend à cette cellule, entière.]`,
+    );
+  });
+
+  test("startSheet et startCell revérifiés : un rang entier, une cellule sans nom de feuille, dans les bornes d'une feuille", () => {
+    // Le départ est absent, pas seulement vide : `toStrictEqual` compare aussi la clé `start`.
+    for (const none of [{}, { startSheet: null, startCell: null }]) {
+      expect(sheetStartArgument(none)).toStrictEqual({
+        ok: true,
+        start: undefined,
+      });
+    }
+    expect(sheetStartArgument({ startSheet: 2 })).toEqual({
+      ok: true,
+      start: { index: 2, cell: "A1" },
+    });
+    expect(
+      sheetStartArgument({ startSheet: "2", startCell: " e519 " }),
+    ).toEqual({
+      ok: true,
+      start: { index: 2, cell: "E519" },
+    });
+    expect(sheetStartArgument({ startCell: "XFD1048576" })).toEqual({
+      ok: true,
+      start: { index: 1, cell: "XFD1048576" },
+    });
+    for (const wrong of [
+      { startSheet: 0 },
+      { startSheet: 1.5 },
+      { startSheet: -1 },
+      { startSheet: 100_001 },
+      { startSheet: "Investissement" },
+      { startCell: "Investissement!A1" },
+      { startCell: "A0" },
+      { startCell: "XFE1" },
+      { startCell: "A1048577" },
+      { startCell: "A1:B2" },
+      { startCell: 12 },
+    ]) {
+      const asked = sheetStartArgument(wrong);
+      expect({ wrong, ok: asked.ok }).toEqual({ wrong, ok: false });
+    }
   });
 });
 

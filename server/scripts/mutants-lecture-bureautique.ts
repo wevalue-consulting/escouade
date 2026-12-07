@@ -19,7 +19,12 @@
  *  - le tableur : une feuille masquée lue et dite masquée, une feuille de macros ou un graphique
  *    jamais ouverts, les liens vers d'autres fichiers dits, une cellule masquée dite (ligne,
  *    colonne, format `;;;`), une cellule couverte qui ne décale rien, la note de coupe sans nom de
- *    feuille (revérifiée par le serveur) et qui ne dit jamais « tout lu » à tort.
+ *    feuille (revérifiée par le serveur) et qui ne dit jamais « tout lu » à tort ;
+ *  - la suite d'un classeur (#658) : rien d'avant le départ n'est écrit (valeurs, titres, commentaires,
+ *    fusions), une feuille d'avant n'est pas ouverte, une ligne répétée d'avant ne fait pas tourner la
+ *    lecture, le départ et le compte des feuilles revérifiés par le serveur, la note qui dit ce qui
+ *    précède le départ et comment lire la suite, et les trois connecteurs qui passent le départ ou
+ *    refusent un fichier qui n'est pas un classeur.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -38,6 +43,8 @@ const PARTS = "server/src/channels/attachment-parts.ts";
 const ROUTE = "server/src/channels/attachments.ts";
 const GRAPH = "server/src/plugins/microsoft-graph.ts";
 const MIME = "server/src/channels/attachment-mime.ts";
+const LASUITE_DRIVE = "server/src/plugins/lasuite-drive.ts";
+const GOOGLE_DRIVE = "server/src/plugins/google-drive-rest.ts";
 
 const OFFICE_TEXT_SUITE = "server/tests/office-text.test.ts";
 const ZIP_SUITE = "server/tests/zip-archive.test.ts";
@@ -47,6 +54,8 @@ const TURN_SUITE = "server/tests/office-turn-reader.test.ts";
 const GRAPH_SUITE = "server/tests/microsoft-graph-office.test.ts";
 const MIME_SUITE = "server/tests/attachment-mime.test.ts";
 const SHEETS_SUITE = "server/tests/office-sheets.test.ts";
+const LASUITE_DRIVE_SUITE = "server/tests/lasuite-drive.test.ts";
+const GOOGLE_DRIVE_SUITE = "server/tests/google-drive-rest.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -423,7 +432,7 @@ const MUTANTS: Mutant[] = [
     name: "la place manque entre deux feuilles Excel : la note dit pourtant que toutes les valeurs ont été lues",
     group: "tableur",
     file: OFFICE_MARKDOWN,
-    from: "    if (writer.full)\n      return { cut: sheetPercent(done + 1, output.count, 0), stop: null };",
+    from: "    if (writer.full)\n      return {\n        cut: sheetPercent(done + 1, output.count, 0),\n        stop: null,\n        count,\n      };",
     to: "    if (writer.full) break;",
     suites: [SHEETS_SUITE],
   },
@@ -483,8 +492,8 @@ const MUTANTS: Mutant[] = [
     name: "toutes les valeurs lues, la note dit que seuls les commentaires manquent, même quand ce sont les fusions",
     group: "tableur",
     file: OFFICE_TEXT,
-    from: "Toutes les valeurs ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.]`;",
-    to: "Toutes les valeurs ont été lues, mais la fin de leurs commentaires manque.]`;",
+    from: "Toutes les valeurs ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.`;",
+    to: "Toutes les valeurs ont été lues, mais la fin de leurs commentaires manque.`;",
     suites: [SHEETS_SUITE],
   },
   {
@@ -496,6 +505,177 @@ const MUTANTS: Mutant[] = [
     // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
     to: "        return `=${oneLineValue(origin.formula, 1_000)}, écrite en ${origin.at} et recopiée ici : ses références relatives se décalent de ${origin.at} à ${at}`;",
     suites: [SHEETS_SUITE],
+  },
+  {
+    name: "la suite d'un classeur écrit aussi les cellules qui précèdent son départ",
+    group: "suite",
+    file: OFFICE_MARKDOWN,
+    from: "    if (this.writer.full || this.before(column, row)) return;",
+    to: "    if (this.writer.full) return;",
+    suites: [SHEETS_SUITE, GRAPH_SUITE],
+  },
+  {
+    name: "le titre d'une feuille d'avant le départ est écrit",
+    group: "suite",
+    file: OFFICE_MARKDOWN,
+    from: "    this.index++;\n    if (this.skipping) return;\n",
+    to: "    this.index++;\n",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une feuille Excel d'avant le départ est ouverte et lue",
+    group: "suite",
+    file: OFFICE_MARKDOWN,
+    from: "    if (output.skipping) continue;\n",
+    to: "",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "les lignes OpenDocument d'avant le départ sont parcourues : une ligne pleine répétée mène la lecture au délai",
+    group: "suite",
+    file: OFFICE_MARKDOWN,
+    from: "      let row = Math.max(top + 1, this.output.firstRow);",
+    to: "      let row = top + 1;",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "les commentaires des cellules d'avant le départ sont donnés",
+    group: "suite",
+    file: OFFICE_MARKDOWN,
+    from: "    if (!this.before(column, row)) this.comments.push(comment);",
+    to: "    this.comments.push(comment);",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "les cellules fusionnées d'une feuille d'avant le départ sont listées",
+    group: "suite",
+    file: OFFICE_MARKDOWN,
+    from: "    if (total === 0 || this.skipping) return;",
+    to: "    if (total === 0) return;",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "le serveur passe à l'enfant un départ qu'il n'a pas revérifié",
+    group: "suite",
+    file: OFFICE_TEXT,
+    from: '      start = sheetStart(options.start.index, options.start.cell);\n      if (start === null) return { ok: false, reason: "failed" };',
+    to: "      start = options.start;",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "le serveur croit le compte de feuilles que l'enfant annonce, et le répète hors de l'enveloppe",
+    group: "suite",
+    file: OFFICE_TEXT,
+    from: '      sheets > MAX_SHEETS\n    )\n      return { ok: false, reason: "failed" };\n    value.start = { ...start, count: sheets };',
+    to: "      sheets > MAX_SHEETS\n    ) {\n    }\n    value.start = { ...start, count: sheets as number };",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "la note d'une lecture partie d'une cellule ne dit pas ce qui précède le départ",
+    group: "suite",
+    file: OFFICE_TEXT,
+    from: "    const from = read.start ? startSentence(read.start) : null;",
+    to: "    const from = null;",
+    suites: [SHEETS_SUITE, GRAPH_SUITE],
+  },
+  {
+    name: "un départ au-delà de la dernière feuille : la note dit aussi que tout ce qui suit a été lu",
+    group: "suite",
+    file: OFFICE_TEXT,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: "    if (read.start && read.start.index > read.start.count) return `[${from}]`;\n",
+    to: "",
+    suites: [SHEETS_SUITE, GRAPH_SUITE],
+  },
+  {
+    name: "la note d'un outil coupé ne dit pas comment en lire la suite",
+    group: "suite",
+    file: OFFICE_TEXT,
+    from: "    sheet && limits.resumable\n",
+    to: "    false\n",
+    suites: [SHEETS_SUITE, GRAPH_SUITE],
+  },
+  {
+    name: "un connecteur ne passe pas le départ au lecteur : il relit toujours le classeur depuis le début",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "    ...(start === undefined ? {} : { start }),\n",
+    to: "",
+    suites: [GRAPH_SUITE, LASUITE_DRIVE_SUITE, GOOGLE_DRIVE_SUITE],
+  },
+  {
+    name: "startSheet et startCell illisibles sont admis tels quels",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: "  const start = sheetStart(index, cell);",
+    to: "  const start = { index: Number(index) || 1, cell: String(cell) };",
+    suites: [SHEETS_SUITE, GRAPH_SUITE],
+  },
+  {
+    name: "un document lu malgré un départ ne dit pas qu'il l'a été depuis son début",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: '      ? "[startSheet et startCell ne valent que pour un classeur : ce document a été lu depuis son début.]"',
+    to: '      ? ""',
+    suites: [GRAPH_SUITE],
+  },
+  {
+    name: "un classeur sans valeur après le départ est dit sans texte, et la note est perdue",
+    group: "suite",
+    file: OFFICE_RESULT,
+    from: '      : note === ""\n        ? "Ce document ne contient aucun texte."\n        : "";',
+    to: '      : "Ce document ne contient aucun texte.";',
+    suites: [GRAPH_SUITE],
+  },
+  {
+    name: "Microsoft 365 télécharge un fichier qui ne se dit pas classeur malgré startSheet",
+    group: "suite",
+    file: GRAPH,
+    from: "    if (\n      asked.start !== undefined &&\n      !(office && claimsToBeSpreadsheet(file.file.mimeType, name))\n    )\n      return { ...sheetStartRefusal(inline), identifiers };\n",
+    to: "",
+    suites: [GRAPH_SUITE],
+  },
+  {
+    name: "Fichiers télécharge un fichier qui ne se dit pas classeur malgré startSheet",
+    group: "suite",
+    file: LASUITE_DRIVE,
+    from: "    if (\n      asked.start !== undefined &&\n      !(office && claimsToBeSpreadsheet(mimeType, name))\n    )\n      return { ...sheetStartRefusal(inline), identifiers };\n",
+    to: "",
+    suites: [LASUITE_DRIVE_SUITE],
+  },
+  {
+    name: "Google Drive télécharge ou exporte un fichier qui ne se dit pas classeur malgré startSheet",
+    group: "suite",
+    file: GOOGLE_DRIVE,
+    from: '    if (\n      asked.start !== undefined &&\n      !(office && claimsToBeSpreadsheet(file.mimeType, file.name ?? ""))\n    )\n      return sheetStartRefusal(shownName);\n',
+    to: "",
+    suites: [GOOGLE_DRIVE_SUITE],
+  },
+  {
+    name: "la note ne dit pas que la ligne de la cellule de coupe est coupée : un montant tronqué passe pour entier",
+    group: "suite",
+    file: OFFICE_TEXT,
+    from: ". La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière`",
+    to: "`",
+    suites: [SHEETS_SUITE, GRAPH_SUITE],
+  },
+  {
+    name: "un document Word ou OpenDocument passe pour un classeur : il est téléchargé malgré startSheet, au lieu d'être refusé",
+    group: "suite",
+    file: OFFICE_TEXT,
+    from: "    type === XLSX_MIME || type === ODS_MIME || /\\.(?:xlsx|ods)$/i.test(name)",
+    to: "    claimsToBeOffice(claimedType, name)",
+    suites: [GRAPH_SUITE, LASUITE_DRIVE_SUITE, GOOGLE_DRIVE_SUITE],
+  },
+  {
+    name: "la note d'un classeur lu par un connecteur retombe dans l'enveloppe, où une cellule peut l'imiter",
+    group: "suite",
+    file: OFFICE_RESULT,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: '    text: [`${head}\\n(${label})`, body]\n      .filter((part) => part !== "")\n      .join("\\n\\n"),\n    isError: false,\n    truncated: read.value.truncated !== false,\n    ...(note === "" ? {} : { note }),',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: '    text: [`${head}\\n(${label})`, body, note]\n      .filter((part) => part !== "")\n      .join("\\n\\n"),\n    isError: false,\n    truncated: read.value.truncated !== false,',
+    suites: [GRAPH_SUITE],
   },
 ];
 
