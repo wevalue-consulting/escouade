@@ -683,34 +683,81 @@ export function shownWhole(args: unknown): boolean {
   return isDeepStrictEqual(approvalPreview(args), args);
 }
 
-export function approvalPreview(args: unknown, depth = 0): unknown {
-  if (depth > 4) return "…";
+/**
+ * Escouade (#232) : ce que l'aperçu des validations coupe. Sur une carte ordinaire, tout
+ * ({@link CARD_LIMITS}) : un texte au-delà de {@link APPROVAL_PREVIEW_CHARS}, plus de vingt champs ou
+ * éléments, plus de quatre niveaux d'imbrication. La carte d'un envoi reconnu montre ses textes en
+ * entier dans Escouade ({@link WHOLE_TEXT_LIMITS}, `publicApproval` dans service.ts). Le masquage des
+ * secrets, lui, vaut toujours.
+ */
+export type ApprovalPreviewLimits = {
+  /** Coupe un texte plus long que {@link APPROVAL_PREVIEW_CHARS}. */
+  cutText: boolean;
+  /** Vingt champs ou éléments au plus, quatre niveaux d'imbrication au plus. */
+  bounded: boolean;
+};
+export const CARD_LIMITS: ApprovalPreviewLimits = {
+  cutText: true,
+  bounded: true,
+};
+export const WHOLE_TEXT_LIMITS: ApprovalPreviewLimits = {
+  cutText: false,
+  bounded: true,
+};
+const MASK_ONLY: ApprovalPreviewLimits = { cutText: false, bounded: false };
+/** Même sans limite, l'aperçu s'arrête là : ce qui est plus profond compte comme caché. */
+const DEEPEST = 64;
+
+export function approvalPreview(
+  args: unknown,
+  depth = 0,
+  limits: ApprovalPreviewLimits = CARD_LIMITS,
+): unknown {
+  if ((limits.bounded && depth > 4) || depth > DEEPEST) return "…";
   if (Array.isArray(args))
-    return args.slice(0, 20).map((value) => approvalPreview(value, depth + 1));
-  if (args && typeof args === "object")
-    return Object.fromEntries(
-      Object.entries(args)
-        .slice(0, 20)
-        .map(([key, value]) => [
-          key,
-          // Secrets by name. Not `text` or `content`: what is typed, written or sent is exactly
-          // what the person is approving, and hiding it let a Bot get "Allow once" on a payload
-          // nobody could see. Secret-looking values inside it are still masked below.
-          /pass|secret|token|authorization|cookie|credential/i.test(key)
-            ? "[private value]"
-            : approvalPreview(value, depth + 1),
-        ]),
+    return (limits.bounded ? args.slice(0, 20) : args).map((value) =>
+      approvalPreview(value, depth + 1, limits),
     );
+  if (args && typeof args === "object") {
+    const entries = Object.entries(args);
+    return Object.fromEntries(
+      (limits.bounded ? entries.slice(0, 20) : entries).map(([key, value]) => [
+        key,
+        // Secrets by name. Not `text` or `content`: what is typed, written or sent is exactly
+        // what the person is approving, and hiding it let a Bot get "Allow once" on a payload
+        // nobody could see. Secret-looking values inside it are still masked below.
+        /pass|secret|token|authorization|cookie|credential/i.test(key)
+          ? "[private value]"
+          : approvalPreview(value, depth + 1, limits),
+      ]),
+    );
+  }
   if (typeof args === "string")
-    return (
-      args.length > APPROVAL_PREVIEW_CHARS
+    return maskSecretsInText(
+      limits.cutText && args.length > APPROVAL_PREVIEW_CHARS
         ? `${cutAtCodeUnits(args, APPROVAL_PREVIEW_CHARS - 1)}…`
-        : args
-    )
-      .replace(
-        /((?:password|token|secret|api[_-]?key)\s*[=:]\s*)[^\s;]+/gi,
-        "$1[private value]",
-      )
-      .replace(/Bearer\s+\S+/gi, "Bearer [private value]");
+        : args,
+    );
   return args;
+}
+
+/** Ce que l'aperçu masque dans un texte : `password=…`, `token: …`, `api_key=…`, `Bearer …`. */
+export function maskSecretsInText(text: string): string {
+  return text
+    .replace(
+      /((?:password|token|secret|api[_-]?key)\s*[=:]\s*)[^\s;]+/gi,
+      "$1[private value]",
+    )
+    .replace(/Bearer\s+\S+/gi, "Bearer [private value]");
+}
+
+/**
+ * Escouade (#232) : vrai quand l'aperçu des validations masquerait une partie de ces arguments, où
+ * qu'elle soit : une valeur qui ressemble à un mot de passe, une clé ou un jeton, ou un champ nommé
+ * comme tel. Ni la longueur, ni le nombre de champs, ni l'imbrication ne comptent ici : seul le
+ * masquage. Une carte qui masquerait ne s'ouvre pas, car « Autoriser une fois » enverrait en clair
+ * ce qu'elle cachait.
+ */
+export function hidesSecret(args: unknown): boolean {
+  return !isDeepStrictEqual(approvalPreview(args, 0, MASK_ONLY), args);
 }

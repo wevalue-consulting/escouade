@@ -992,8 +992,13 @@ Un type réglé sur **Demander à chaque fois** ouvre une carte fermée : **Auto
 **Refuser** seulement. Depuis Slack ou Teams, une carte fermée n'arrive que si elle montre toute
 l'action, soit dix lignes de 300 caractères au plus. Un courriel plus long, d'un envoi ainsi réglé,
 n'arrive donc pas en carte dans la messagerie : un message renvoie l'agent à Escouade, où il
-décide ; sa carte en montre davantage, mais coupe aussi un texte au-delà de 2 000 caractères. C'est voulu, et la règle vaut pour toute carte fermée, pas seulement pour Docs ou pour
-une invitation : sinon l'agent autoriserait depuis sa messagerie un courriel coupé, qu'il n'a pas lu.
+décide ; la carte d'un envoi, d'un partage, d'une publication ou d'un changement d'identifiant y
+montre le texte en entier, même au-delà de 2 000 caractères (#232). C'est voulu, et la règle vaut
+pour toute carte fermée, pas seulement pour Docs ou pour une invitation : sinon l'agent
+autoriserait depuis sa messagerie un courriel coupé, qu'il n'a pas lu. Pour ces mêmes catégories, un
+envoi dont la carte devrait masquer ce qui ressemble à un mot de passe, une clé ou un jeton est
+refusé avant elle, quel que soit le réglage (`mcp.call_rejected`, `refusal: secret_hidden_on_card`) :
+**Autoriser une fois** l'enverrait en clair.
 
 ### Vigilance renforcée par défaut
 

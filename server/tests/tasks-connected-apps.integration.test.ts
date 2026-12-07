@@ -1213,4 +1213,190 @@ describe("a task works with the apps the person connected", () => {
     ]);
     expect(JSON.stringify([...rows, ...rejected])).not.toContain("zz232secret");
   });
+
+  /*
+   * Escouade (#232, point 2, tranché le 7 décembre 2026) : un envoi que la porte des validations
+   * reconnaît (ici un commentaire Notion) ne s'ouvre jamais sur une carte qui masquerait un secret.
+   * Il est refusé avant elle : rien n'est envoyé, aucune carte ne s'ouvre, le registre garde la
+   * raison et jamais le secret. Avant, `password=…` ouvrait la carte de la porte, qui le masquait, et
+   * « Autoriser une fois » l'envoyait en clair.
+   */
+  test("Escouade : in a task, a recognised send whose card would hide a secret is refused before any card", async () => {
+    const { owner, botId, item } = await seed("Reply to Sam with the access");
+    script = (request) => {
+      const answered = answeredSinceAsk(request);
+      if (answered > 1) return { content: "I could not post it." };
+      return {
+        toolCalls: [
+          {
+            name: modelName(NOTION, COMMENT),
+            arguments: JSON.stringify({
+              page_id: "r-1",
+              text:
+                answered === 0
+                  ? "Access: password=zz232hunter"
+                  : "The key is token: zz232jeton",
+            }),
+          },
+        ],
+      };
+    };
+    const task = await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).not.toBe(
+      "needs_input",
+    );
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, COMMENT)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual([
+      "secret_hidden_on_card",
+      "secret_hidden_on_card",
+    ]);
+    const written = JSON.stringify(rejected);
+    expect(written).not.toContain("zz232hunter");
+    expect(written).not.toContain("zz232jeton");
+  });
+
+  /*
+   * Escouade (#232, point 2) : un texte long n'est pas refusé. La carte d'un envoi reconnu le montre
+   * en entier dans Escouade, sans la coupe à 2 000 caractères.
+   */
+  test("Escouade : in a task, a long recognised send opens the task's card, which shows all of it", async () => {
+    const { owner, item } = await seed("Reply to Sam with the minutes");
+    const long = `Minutes. ${"Les effectifs passent de 40 à 32. ".repeat(90)}Fin 232.`;
+    expect(long.length).toBeGreaterThan(2000);
+    script = (request) =>
+      answeredSinceAsk(request) === 0
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, COMMENT),
+                arguments: JSON.stringify({ page_id: "r-1", text: long }),
+              },
+            ],
+          }
+        : { content: "Posted." };
+    const task = await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect((await taskStore.get(owner.id, task.id)).status).toBe("needs_input");
+    const inbox = await approvalService.inbox(owner.id);
+    const card = inbox.requests.find(
+      (request) => request.action.toolRef === ref(NOTION, COMMENT),
+    );
+    expect(card?.action.args).toEqual({ page_id: "r-1", text: long });
+  });
+
+  /*
+   * Escouade (#232, revue de la PR 451) : la porte classe l'appel sur tout ce qu'elle reçoit, dont
+   * l'adresse du serveur (`target.url`). Une adresse qui contient `credentials` lui fait juger une
+   * écriture comme un identifiant, et sa carte masquerait le secret. Le refus avant la carte classe
+   * l'appel sur le même candidat que la porte : il refuse donc aussi cet envoi, sous son propre code,
+   * avant le contrôle du partage privé.
+   */
+  test("Escouade : in a task, a write the gate reads as a sign-in change because of the server's address is refused when its card would hide a secret", async () => {
+    const { owner, botId, item } = await seed(
+      "Post the access in the page chat",
+    );
+    await database
+      .update(mcpServers)
+      .set({ url: "https://mcp.notion.com/credentials/mcp" })
+      .where(eq(mcpServers.id, NOTION));
+    try {
+      script = (request) =>
+        answeredSinceAsk(request) === 0
+          ? {
+              toolCalls: [
+                {
+                  name: modelName(NOTION, CHAT_POST),
+                  arguments: JSON.stringify({
+                    page_id: "r-1",
+                    text: "Access: token: zz451jeton",
+                  }),
+                },
+              ],
+            }
+          : { content: "I could not post it." };
+      await start(owner, item.id);
+    } finally {
+      await database
+        .update(mcpServers)
+        .set({ url: "https://mcp.notion.com/mcp" })
+        .where(eq(mcpServers.id, NOTION));
+    }
+
+    expect(callsOf(CHAT_POST)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, CHAT_POST)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual([
+      "secret_hidden_on_card",
+    ]);
+    expect(JSON.stringify(rejected)).not.toContain("zz451jeton");
+  });
+
+  /*
+   * Escouade (#232, revue de la PR 451, remarque 2) : un secret que l'aperçu ne repère que par le nom
+   * de son champ. `passcode_hint` n'est pas sur la liste des champs que l'inspection des arguments
+   * refuse d'emblée (`token` et `password` y sont : ils sont refusés plus tôt, en
+   * `sensitive_tool_arguments`), mais la carte masquerait sa valeur, parce que son nom contient
+   * `pass`. L'envoi reconnu est refusé avant la carte.
+   */
+  test("Escouade : in a task, a recognised send with a field the card hides by its name is refused before any card", async () => {
+    const { owner, botId, item } = await seed("Reply to Sam with the hint");
+    script = (request) =>
+      answeredSinceAsk(request) === 0
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, COMMENT),
+                arguments: JSON.stringify({
+                  page_id: "r-1",
+                  text: "Here is the hint.",
+                  passcode_hint: "zz451indice",
+                }),
+              },
+            ],
+          }
+        : { content: "I could not post it." };
+    await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, COMMENT)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual([
+      "secret_hidden_on_card",
+    ]);
+    expect(JSON.stringify(rejected)).not.toContain("zz451indice");
+  });
 });

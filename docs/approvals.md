@@ -39,22 +39,29 @@ groupe (#232), où chaque réponse passe par ce contrôle dès qu'une autre pers
 (`shareGate`, `channels/group.ts`), le refus d'une réponse trop longue invite plutôt à l'envoyer en
 plusieurs messages plus courts : chacun ouvre sa carte et s'y montre en entier. Un secret masqué y
 garde le conseil ordinaire. Le registre garde une ligne `approval.evaluated` (`behaviour: "deny"`,
-`source: "safety"`, `kind: "sharing"`) avec la raison, le collègue IA et le public, jamais le texte ; pour un envoi par application connectée, la ligne
+`source: "safety"`, `kind: "sharing"`) avec la raison, le collègue IA et le public, jamais le texte ; la
+portée et la cible passent par le masquage de l'aperçu (#232), car un public bâti sur les
+destinataires d'un appel peut porter un secret ; pour un envoi par application connectée, la ligne
 `mcp.call_rejected` porte `refusal: "private_share_not_shown_whole"`. Quand la porte des
 validations voit ensuite l'appel (`gatedNext`, envoi par application connectée), le contrôle reçoit
 aussi tous ses arguments (`shownArgs`, #232) : la carte de la porte, celle d'une tâche comprise,
 montre l'aperçu de chacun, pas seulement du texte que lit `shareTargetOf`. Un argument qu'elle
 couperait ou masquerait (un secret dans `page_id`, un long texte dans `description`, un champ nommé
-`token`) fait refuser l'appel de la même façon, raison « un argument de l'appel, hors du texte
+`token`, ou ce qui est imbriqué sur plus de quatre niveaux, comme des `blocks` riches de Slack) fait
+refuser l'appel de la même façon, et le message au collègue IA nomme chacun de ces cas, raison « un argument de l'appel, hors du texte
 partagé », comme `notShownWholeRefusal` le fait pour les arguments d'un appel toujours soumis. Le
 refus vient après les deux voies qui ne montrent rien à la personne (un public qui a déjà tout lu,
 une règle « Agir sans demander »), avant la carte d'une tâche (`gatedNext`), qui montre l'aperçu
 coupé et masqué de tous les arguments, et avant un « Autoriser une fois » déjà donné. Contrepartie assumée : certains partages longs, ou qui
 contiennent un secret, ne passent plus par cette voie. Un envoi par application que la politique
 reconnaît, dont un texte avec `password=…` (catégorie des identifiants), ne passe pas par ce
-contrôle : sa carte d'envoi garde l'aperçu ordinaire. Une règle personnelle « Agir sans demander »
-(`behaviour: "allow"`) écrite pour ce collègue IA et exactement ce public laisse passer le partage
-sans carte, secret compris, si aucune règle plus stricte
+contrôle : il suit la carte de la porte des validations (voir
+[La carte d'un envoi reconnu](#la-carte-dun-envoi-reconnu)). Une règle personnelle « Agir sans
+demander » (`behaviour: "allow"`) écrite pour ce collègue IA et exactement ce public laisse passer
+le partage sans carte, texte long compris, mais jamais un secret (#232) : un texte, ou un argument
+d'un appel avec `gatedNext`, que l'aperçu masquerait est refusé avant toute règle, car la carte de
+la porte, celle d'une tâche comprise, s'ouvrirait ensuite et le masquerait. Elle le laisse passer
+si aucune règle plus stricte
 ne vise ce partage, par exemple une règle « toujours » enregistrée avant cette fermeture. Plus stricte
 se lit comme partout (`strictestRule`) : une règle d'équipe ou personnelle « Demander avant d'agir »,
 « Vous laisser la main » ou « Agir si c'est déjà autorisé », globs compris, ou une seconde ligne
@@ -86,6 +93,35 @@ est invité à renvoyer, et le relais lui est redemandé. La page reçoit l'appe
   <source media="(prefers-color-scheme: dark)" srcset="assets/validation-sombre.svg">
   <img src="assets/validation-clair.svg" alt="La carte de validation et l'ordre de décision : catégories d'actions, règles, relecture automatique, vigilance renforcée." width="100%">
 </picture>
+
+## La carte d'un envoi reconnu
+
+Tranché le 7 décembre 2026 (#232, point 2, option b). Un envoi par application connectée que la
+porte des validations reconnaît (`recognizedSend`, `policy.ts` : envoyer, partager, publier, ou un
+identifiant) suit sa carte, qui demande à chaque fois par défaut (#177). Deux règles valent pour
+elle :
+
+- **Un secret n'y est jamais masqué.** Si l'aperçu masquait une partie de l'appel (`hidesSecret`,
+  `types.ts` : une valeur `password=…`, `token: …`, `secret=…`, `api_key=…` ou `Bearer …`, ou
+  toute clé dont le nom contient `pass`, `secret`, `token`, `authorization`, `cookie` ou
+  `credential`, à toute longueur et à toute profondeur), l'appel est refusé avant la carte
+  (`plugins/plugin-store/calls.ts`), quelle que soit la règle qui s'appliquerait, sur le contrat de
+  `notShownWholeRefusal` : « Autoriser une fois » enverrait en clair ce que la carte cachait. Cela
+  vaut aussi pour la catégorie des identifiants. Le refus classe l'appel sur le même candidat que la
+  porte et sa carte (`gateCandidate` : outil, portée, application d'un courtier, adresse du serveur,
+  marque « destructive », compte) : une écriture que la porte jugerait comme un identifiant, par
+  exemple à cause de l'adresse du serveur, est refusée de la même façon. Contrepartie : une clé comme
+  `passengers` ou `max_tokens` fait aussi refuser l'envoi. Le registre garde une ligne `mcp.call_rejected`
+  avec `refusal: "secret_hidden_on_card"`, jamais la valeur.
+- **Un texte long y est montré en entier** dans Escouade : l'aperçu de cette carte ne coupe pas les
+  textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`) ; il garde vingt champs et
+  quatre niveaux au plus. Slack et Teams gardent leur limite (`shownWholeInChat`) : une carte
+  fermée qu'ils ne montrent pas en entier ne s'y autorise pas, et un message renvoie à Escouade.
+
+Avec le défaut de #177 : sous « Demander à chaque fois », la carte n'offre qu'« Autoriser une fois »
+et « Refuser », et un envoi long y est montré en entier ; un envoi qui cache un secret ne l'atteint
+jamais. Sous une catégorie rouverte ou laissée à l'agent, l'envoi peut partir sans carte : un secret
+est refusé tout de même, puisque le refus vient avant la porte.
 
 ## Répondre à une carte
 

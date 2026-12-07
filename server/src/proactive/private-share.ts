@@ -48,6 +48,12 @@
  * Dans une conversation de groupe, une réponse trop longue n'est pas à raccourcir : le refus invite
  * à l'envoyer en plusieurs messages plus courts, chacun montré en entier sur sa carte.
  *
+ * Escouade (#232, point 2, tranché le 7 décembre 2026) : UN SECRET EST REFUSÉ AVANT TOUTE RÈGLE. Un
+ * texte, ou un argument d'un appel avec `gatedNext`, que l'aperçu masquerait est refusé avant même
+ * une règle « Agir sans demander » : la carte de la porte s'ouvrirait ensuite et le masquerait. Une
+ * telle règle ne laisse plus passer qu'un texte long. Au registre, la portée et la cible passent par
+ * le masquage de l'aperçu (`maskSecretsInText`).
+ *
  * OUTCOMES. `allowed`; `denied` (the person said no); or `pending`, where the caller must not send
  * and either throws the returned suspension (headless turns wait and resume on the decision) or
  * answers the model with the message.
@@ -65,6 +71,8 @@ import {
   approvalAction,
   approvalPreview,
   currentApprovalContext,
+  hidesSecret,
+  maskSecretsInText,
   shownWhole,
 } from "../approvals/types";
 
@@ -101,15 +109,16 @@ export const PRIVATE_SHARE_POLICY = {
 
 /**
  * Escouade (#217) : pourquoi la carte d'un partage privé ne montrerait pas ce texte en entier, ou
- * `null` quand elle le montrerait tel quel. `cut` : plus long que l'aperçu des validations
- * (`APPROVAL_PREVIEW_CHARS`). `masked` : l'aperçu remplace une partie du texte, ce qui ressemble à un
- * mot de passe, une clé ou un jeton (`password=…`, `Bearer …`).
+ * `null` quand elle le montrerait tel quel. `masked` : l'aperçu remplace une partie du texte, ce qui
+ * ressemble à un mot de passe, une clé ou un jeton (`password=…`, `Bearer …`), où qu'il soit, même
+ * au-delà de la coupe (#232). `cut` : plus long que l'aperçu des validations
+ * (`APPROVAL_PREVIEW_CHARS`).
  */
 export function privateShareNotShownWhole(
   content: string,
 ): "cut" | "masked" | null {
+  if (hidesSecret(content)) return "masked";
   if (content.length > APPROVAL_PREVIEW_CHARS) return "cut";
-  if (approvalPreview(content) !== content) return "masked";
   return null;
 }
 
@@ -147,12 +156,12 @@ function notShownWholeMessage(
       ? `it is longer than the ${APPROVAL_PREVIEW_CHARS} characters the approval card shows`
       : why === "masked"
         ? "it contains something that looks like a password, a key or a token (such as password=… or Bearer …), which the approval card hides"
-        : `the approval card shows every argument of this call, and one of them, besides the text being shared, would be cut or hidden there (a text longer than ${APPROVAL_PREVIEW_CHARS} characters, more than 20 fields or list entries, or something that looks like a password, a key or a token)`;
+        : `the approval card shows every argument of this call, and one of them, besides the text being shared, would be cut or hidden there (a text longer than ${APPROVAL_PREVIEW_CHARS} characters, more than 20 fields or list entries, anything nested more than 4 levels deep, or something that looks like a password, a key or a token)`;
   const instead =
     why === "cut" && audience.kind === "group"
       ? `In a group conversation, do not shorten it: send it as several shorter messages instead, one part after another, each of ${APPROVAL_PREVIEW_CHARS} characters or fewer and without any password, key or token. Each message is put to the person on its own card and shown whole there, so nothing is lost. Tell the person why.`
       : why === "arguments"
-        ? `To share it this way, call the tool again with arguments the card can show whole: leave any password, key or token out of every argument, and keep each text to ${APPROVAL_PREVIEW_CHARS} characters or fewer. Tell the person why, and that they can share it themselves if they want to.`
+        ? `To share it this way, call the tool again with arguments the card can show whole: leave any password, key or token out of every argument, keep each text to ${APPROVAL_PREVIEW_CHARS} characters or fewer, and nest nothing more than 4 levels deep. Tell the person why, and that they can share it themselves if they want to.`
         : `To share it this way, write a version of ${APPROVAL_PREVIEW_CHARS} characters or fewer that leaves out any password, key or token, and send that instead. Tell the person why, and that they can share the full text themselves if they want to.`;
   return `Refused before asking the person: sharing private information with ${audience.label ?? scope} needs the person to read all of it on the approval card, and ${because}. Nothing was sent and no card was shown. ${instead}`;
 }
@@ -364,6 +373,72 @@ export function createPrivateShareCheck(deps: {
     }
     const scope = audienceScope(input.audience);
     /*
+     * Le refus avant la carte, avec sa ligne au registre : la raison, le public et l'appel, jamais le
+     * texte. Escouade (#232) : le public passe par le masquage de l'aperçu, car il est bâti sur les
+     * destinataires d'un appel, et un secret glissé dans un destinataire n'a pas à rester au registre.
+     */
+    const refuseNotShown = async (
+      why: NotShownWhy,
+      continuation: ApprovalContinuation | undefined,
+    ): Promise<PrivateShareVerdict> => {
+      await deps.approvals.policy?.recordDecision({
+        ownerUserId: input.ownerUserId,
+        botId: input.botId,
+        toolRef: PRIVATE_SHARE_TOOL_REF,
+        effect: PRIVATE_SHARE_EFFECT,
+        scope: maskSecretsInText(scope),
+        outcome: {
+          behaviour: "deny",
+          source: "safety",
+          kind: "sharing",
+          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[why],
+        },
+        target: {
+          kind: input.audience.kind,
+          id: maskSecretsInText(input.audience.id),
+        },
+        ...(continuation?.initiator
+          ? { initiator: continuation.initiator }
+          : {}),
+        ...(continuation?.runId && continuation.toolCallId
+          ? {
+              call: {
+                runId: continuation.runId,
+                toolCallId: continuation.toolCallId,
+              },
+            }
+          : {}),
+      });
+      return {
+        status: "denied",
+        message: notShownWholeMessage(
+          why,
+          input.audience,
+          maskSecretsInText(scope),
+        ),
+        refusal: "not_shown_whole",
+      };
+    };
+    /*
+     * Escouade (#232, point 2, tranché le 7 décembre 2026) : un secret que la carte masquerait est
+     * refusé avant toute règle, même une règle « Agir sans demander » exacte. Dans le texte, ou, quand
+     * la porte des validations voit l'appel ensuite (`gatedNext`), dans un autre argument : sa carte,
+     * celle d'une tâche comprise, s'ouvrirait après la règle et le masquerait, et « Autoriser une
+     * fois » l'enverrait en clair. Seul un texte long reste laissé à une telle règle, qui ne cache
+     * aucun secret.
+     */
+    const hidden: NotShownWhy | null =
+      privateShareNotShownWhole(input.content) === "masked"
+        ? "masked"
+        : input.gatedNext && input.shownArgs && hidesSecret(input.shownArgs)
+          ? "arguments"
+          : null;
+    if (hidden)
+      return refuseNotShown(
+        hidden,
+        input.continuation ?? currentApprovalContext(),
+      );
+    /*
      * Escouade (#174) : une règle personnelle « Agir sans demander » (`allow`) écrite pour ce collègue
      * IA et exactement ce public laisse passer le partage, et elle seule : l'égalité exacte, jamais un
      * glob, car une règle `allow` en `*` laisserait passer tout partage. Encore faut-il qu'aucune
@@ -437,38 +512,7 @@ export function createPrivateShareCheck(deps: {
       (input.gatedNext && input.shownArgs && !shownWhole(input.shownArgs)
         ? "arguments"
         : null);
-    if (refusedFor) {
-      await deps.approvals.policy?.recordDecision({
-        ownerUserId: input.ownerUserId,
-        botId: input.botId,
-        toolRef: PRIVATE_SHARE_TOOL_REF,
-        effect: PRIVATE_SHARE_EFFECT,
-        scope,
-        outcome: {
-          behaviour: "deny",
-          source: "safety",
-          kind: "sharing",
-          reason: PRIVATE_SHARE_NOT_SHOWN_REASONS[refusedFor],
-        },
-        target: { kind: input.audience.kind, id: input.audience.id },
-        ...(continuation.initiator
-          ? { initiator: continuation.initiator }
-          : {}),
-        ...(continuation.runId && continuation.toolCallId
-          ? {
-              call: {
-                runId: continuation.runId,
-                toolCallId: continuation.toolCallId,
-              },
-            }
-          : {}),
-      });
-      return {
-        status: "denied",
-        message: notShownWholeMessage(refusedFor, input.audience, scope),
-        refusal: "not_shown_whole",
-      };
-    }
+    if (refusedFor) return refuseNotShown(refusedFor, continuation);
     /*
      * ONE ASK FOR ONE SEND IN A TASK. A task started from a check-in asks before every send, with
      * the send's own content on the card (`TASK_ASKS` in approvals/service.ts), so the person's

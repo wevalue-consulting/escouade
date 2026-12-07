@@ -612,8 +612,8 @@ describe("private information sharing check", () => {
    * ce que la personne peut faire ; le registre garde la raison, jamais le texte. Un texte court et
    * sans secret ouvre toujours la carte fermée.
    */
-  function recorded() {
-    const { store, opened } = approvals("pending");
+  function recorded(rules: unknown[] = []) {
+    const { store, opened } = approvals("pending", rules);
     const decisions: Record<string, unknown>[] = [];
     return {
       opened,
@@ -884,17 +884,134 @@ describe("private information sharing check", () => {
 
   /*
    * Escouade (#217) : une règle « Agir sans demander » exacte pour ce public est une délégation
-   * explicite, que la personne retire dans Paramètres : elle laisse passer le partage sans carte,
-   * secret compris, puisqu'aucune carte ne le lui montrerait. Ce test fixe l'ordre documenté.
+   * explicite, que la personne retire dans Paramètres : elle laisse passer sans carte un texte long,
+   * qu'aucune carte ne lui montrerait.
+   *
+   * Escouade (#232, point 2, tranché le 7 décembre 2026) : mais plus un secret. Un secret que la carte
+   * masquerait est refusé avant toute règle, dans le texte comme dans un autre argument d'un appel
+   * que la porte des validations voit ensuite, dont la carte s'ouvrirait après la règle et le
+   * masquerait (revue de la PR 434, remarque 3).
    */
-  test("Escouade : une règle « Agir sans demander » exacte laisse passer un texte qui contient un secret, sans carte ni refus", async () => {
-    const { store, opened } = approvals("pending", [rule("allow")]);
+  test("Escouade : une règle « Agir sans demander » exacte laisse passer un texte long, sans carte ni refus", async () => {
+    const { store, opened, decisions } = recorded([rule("allow")]);
+    const verdict = await createPrivateShareCheck({ approvals: store })({
+      ...input,
+      content: "a".repeat(2500),
+    });
+    expect(verdict.status).toBe("allowed");
+    expect(opened).toHaveLength(0);
+    expect(decisions).toHaveLength(0);
+  });
+  test("Escouade : même sous une règle « Agir sans demander » exacte, un texte qui contient un secret est refusé avant la carte", async () => {
+    const { store, opened, decisions } = recorded([rule("allow")]);
     const verdict = await createPrivateShareCheck({ approvals: store })({
       ...input,
       content: "Accès au tableau de bord : password=hunter2",
     });
+    expect(verdict).toMatchObject({
+      status: "denied",
+      refusal: "not_shown_whole",
+    });
+    expect(opened).toHaveLength(0);
+    expect(decisions).toHaveLength(1);
+    expect(decisions[0]).toMatchObject({
+      outcome: { reason: PRIVATE_SHARE_NOT_SHOWN_REASONS.masked },
+    });
+    expect(JSON.stringify(decisions)).not.toContain("hunter2");
+  });
+  test("Escouade : même sous une règle « Agir sans demander » exacte, un secret dans un autre argument d'une tâche est refusé avant la carte de la tâche", async () => {
+    const { store, opened, decisions } = recorded([rule("allow")]);
+    const args = { text: "Notes courtes.", page_id: "r-1 Bearer zz232secret" };
+    const verdict = await createPrivateShareCheck({
+      approvals: { ...store, asksEveryChange: async () => true },
+    })({ ...input, content: args.text, gatedNext: true, shownArgs: args });
+    expect(verdict).toMatchObject({
+      status: "denied",
+      refusal: "not_shown_whole",
+    });
+    expect(opened).toHaveLength(0);
+    expect(decisions[0]).toMatchObject({
+      outcome: { reason: PRIVATE_SHARE_NOT_SHOWN_REASONS.arguments },
+    });
+    expect(JSON.stringify(decisions)).not.toContain("zz232secret");
+  });
+  test("Escouade : sous une règle « Agir sans demander » exacte, un argument seulement long reste laissé à la règle", async () => {
+    const { store, opened, decisions } = recorded([rule("allow")]);
+    const args = { text: "Notes courtes.", description: "c".repeat(2500) };
+    const verdict = await createPrivateShareCheck({
+      approvals: { ...store, asksEveryChange: async () => true },
+    })({ ...input, content: args.text, gatedNext: true, shownArgs: args });
     expect(verdict.status).toBe("allowed");
     expect(opened).toHaveLength(0);
+    expect(decisions).toHaveLength(0);
+  });
+
+  /*
+   * Escouade (#232, revue de la PR 434, remarque 2) : le public est bâti sur les destinataires d'un
+   * appel. Un secret glissé dans un destinataire fait refuser l'appel, et le registre ne le garde ni
+   * dans la portée ni dans la cible.
+   */
+  test("Escouade : un secret dans un destinataire ne reste ni dans la portée ni dans la cible du registre", async () => {
+    const { store, opened, decisions } = recorded();
+    const args = { channel: "C1 Bearer zz232secret", text: "Bonjour." };
+    const verdict = await createPrivateShareCheck({ approvals: store })({
+      ...input,
+      audience: {
+        kind: "external",
+        id: args.channel,
+        recipientUserIds: [],
+      },
+      content: args.text,
+      gatedNext: true,
+      shownArgs: args,
+    });
+    expect(verdict.status).toBe("denied");
+    expect(opened).toHaveLength(0);
+    expect(decisions).toHaveLength(1);
+    expect(decisions[0]).toMatchObject({
+      scope: "external:C1 Bearer [private value]",
+      target: { kind: "external", id: "C1 Bearer [private value]" },
+    });
+    expect(JSON.stringify(decisions)).not.toContain("zz232secret");
+    if (verdict.status === "denied")
+      expect(verdict.message).not.toContain("zz232secret");
+  });
+
+  /*
+   * Escouade (#232) : un secret placé au-delà des 2 000 caractères que la carte montre est nommé comme
+   * un secret, et non comme un simple texte trop long : le découper ne le montrerait pas mieux.
+   */
+  test("Escouade : un secret au-delà de la coupe est refusé comme un secret", async () => {
+    const { store, decisions } = recorded();
+    const verdict = await createPrivateShareCheck({ approvals: store })({
+      ...input,
+      content: `${"a".repeat(2100)} password=zz232tail`,
+    });
+    expect(verdict.status).toBe("denied");
+    expect(decisions[0]).toMatchObject({
+      outcome: { reason: PRIVATE_SHARE_NOT_SHOWN_REASONS.masked },
+    });
+  });
+
+  /*
+   * Escouade (#232, revue de la PR 434, remarque 1) : la carte n'affiche rien au-delà de quatre
+   * niveaux d'imbrication. Un appel ainsi imbriqué est refusé, et le message le nomme, pour que le
+   * collègue IA sache quoi corriger.
+   */
+  test("Escouade : dans une tâche, un argument imbriqué sur plus de quatre niveaux est refusé, et le message le dit", async () => {
+    const { store, opened } = recorded();
+    const args = {
+      text: "Notes courtes.",
+      blocks: [{ elements: [{ elements: [{ text: "profond" }] }] }],
+    };
+    const verdict = await createPrivateShareCheck({
+      approvals: { ...store, asksEveryChange: async () => true },
+    })({ ...input, content: args.text, gatedNext: true, shownArgs: args });
+    expect(verdict.status).toBe("denied");
+    expect(opened).toHaveLength(0);
+    if (verdict.status !== "denied") return;
+    expect(verdict.message).toContain("nested more than 4 levels deep");
+    expect(verdict.message).toContain("nest nothing more than 4 levels deep");
   });
 
   /*
