@@ -306,8 +306,15 @@ describe.skipIf(!asked)(
         // La ligne seule, ouverte comme le ferait la personne.
         await page.locator("#ligne summary").first().click();
         // La réponse de `/bot` amenée dans la fenêtre, quelle que soit la mise en page du poste : sans
-        // fil de conversation, elle n'envoie rien quand elle est vue (voir la fixture).
-        await page.locator("#bot pre").scrollIntoViewIfNeeded();
+        // fil de conversation, elle n'envoie rien quand elle est vue (voir la fixture). Le bloc est relu
+        // au moment du défilement : il peut être redessiné entre-temps, et `scrollIntoViewIfNeeded`
+        // échouait alors sur un élément détaché (1 passage sur 6, après l'ajout de l'interface générée).
+        await page.locator("#bot pre").waitFor({ state: "attached" });
+        await page.evaluate(() =>
+          document
+            .querySelector("#bot pre")
+            ?.scrollIntoView({ block: "center" }),
+        );
         await page.evaluate(
           () =>
             new Promise((fini) =>
