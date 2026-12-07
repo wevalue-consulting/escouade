@@ -418,6 +418,14 @@ const MUTANTS: Mutant[] = [
     to: "            : {};",
     suites: [SHEETS_SUITE],
   },
+  {
+    name: "la place manque entre deux feuilles Excel : la note dit pourtant que toutes les valeurs ont été lues",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "    if (writer.full)\n      return { cut: sheetPercent(done + 1, output.count, 0), stop: null };",
+    to: "    if (writer.full) break;",
+    suites: [SHEETS_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: new Set([ROUTES_SUITE]) });

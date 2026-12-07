@@ -628,6 +628,33 @@ describe("la coupe d'un classeur", () => {
     expect(note).not.toContain("consignes");
   });
 
+  test("la liste des fusions d'une feuille remplit la place : la feuille suivante n'est pas lue, et la note ne dit pas que tout l'a été", async () => {
+    const read = await extractOfficeText(
+      xlsx([
+        {
+          name: "Un",
+          rows: Array.from({ length: 60 }, (_, row) =>
+            xrow(row + 1, `<c r="A${row + 1}"><v>${row + 1}</v></c>`),
+          ).join(""),
+          merges: Array.from(
+            { length: 200 },
+            (_, row) => `C${row + 1}:D${row + 1}`,
+          ),
+        },
+        { name: "Deux", rows: xrow(1, '<c r="A1"><v>2</v></c>') },
+      ]),
+      { maxCharacters: 2_000 },
+    );
+    if (!read.ok || read.value.truncated === false)
+      throw new Error("pas coupé");
+    expect(read.value.text).toContain("Un!A60 = 60");
+    expect(read.value.text).not.toContain("Deux");
+    expect(read.value.truncated).toEqual({ readPercent: 50 });
+    expect(officeCutNote(read.value, { maxCharacters: 2_000 })).toBe(
+      "[Classeur coupé : limite de 2000 caractères atteinte vers 50 % du classeur. La suite n'a pas été lue, ni les commentaires des cellules.]",
+    );
+  });
+
   test("toutes les valeurs lues, les commentaires coupés : la note le dit", async () => {
     const read = await extractOfficeText(
       xlsx([

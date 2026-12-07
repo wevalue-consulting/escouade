@@ -2536,8 +2536,11 @@ function readXlsx(
   const strings = richTexts(partOf(firstOfType("sharedStrings")), "x:si");
   const styles = readXlsxStyles(partOf(firstOfType("styles")));
 
-  for (const sheet of visible) {
-    if (writer.full) break;
+  for (const [done, sheet] of visible.entries()) {
+    // La place a manqué entre deux feuilles (fusions, feuille illisible, en-tête) : les suivantes ne
+    // sont pas lues, et la part rendue le dit (jamais « toutes les valeurs ont été lues »).
+    if (writer.full)
+      return { cut: sheetPercent(done + 1, output.count, 0), stop: null };
     output.sheet(sheet.name);
     const bytes = partOf(sheet.target);
     if (!bytes) {
