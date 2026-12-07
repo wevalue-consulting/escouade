@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { and, eq, sql } from "drizzle-orm";
+import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
+import { and, eq, notExists, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { accounts, users } from "../db/schema";
 
@@ -31,7 +32,8 @@ import { accounts, users } from "../db/schema";
  * migration, qui n'est pas faite ici (#459, voir la PR).
  */
 
-export const ACCOUNT_ISSUER_CONFLICT = "account_issuer_conflict";
+export const ACCOUNT_ISSUER_CONFLICT =
+  SIGN_IN_REFUSAL_CODES.accountIssuerConflict;
 
 /** Ce que lit la personne. En anglais, comme les autres refus de la connexion (`SSO_REQUIRED_MESSAGE`). */
 export const ACCOUNT_ISSUER_CONFLICT_MESSAGE =
@@ -112,6 +114,14 @@ export async function refusedEmail(
  * une personne déjà là avant la requête ne peut pas la porter. Rend vrai si une ligne est partie ;
  * faux s'il n'y avait personne à retirer (personne déjà là, ou, avec SCIM, ligne encore dans la
  * transaction de la connexion, que l'annulation retire).
+ *
+ * Escouade (#469, revue de la PR 462) : et seulement si elle n'a encore aucun compte. Sans SCIM,
+ * entre la création de cette personne et ce refus, une autre connexion par un fournisseur social,
+ * de la même adresse attestée, a pu se rattacher à elle : elle lui a écrit un compte, et la
+ * personne n'est plus une ligne laissée sans compte. Elle reste alors, avec ce compte. Une fenêtre
+ * demeure, de l'ordre de la microseconde : un compte écrit entre la lecture de la requête et le
+ * verrou qu'elle pose sur la ligne. Un compte qui arrive après le verrou attend, puis échoue (la
+ * personne n'existe plus), et cette autre connexion est refusée sans rien perdre.
  */
 export async function forgetUserCreatedByThisRequest(
   database: Database,
@@ -123,7 +133,18 @@ export async function forgetUserCreatedByThisRequest(
   if (!email) return false;
   const removed = await database
     .delete(users)
-    .where(and(eq(users.id, userId), eq(users.email, email)))
+    .where(
+      and(
+        eq(users.id, userId),
+        eq(users.email, email),
+        notExists(
+          database
+            .select({ id: accounts.id })
+            .from(accounts)
+            .where(eq(accounts.userId, userId)),
+        ),
+      ),
+    )
     .returning({ id: users.id });
   return removed.length > 0;
 }

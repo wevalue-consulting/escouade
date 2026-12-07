@@ -2,6 +2,8 @@ import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { scim } from "@better-auth/scim";
 import { sso } from "@better-auth/sso";
 import { productName } from "@openbot/shared/product-name";
+import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
+import { SSO_PROVIDERS_LIMIT } from "@openbot/shared/sso-providers-limit";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { genericOAuth, okta } from "better-auth/plugins";
@@ -135,6 +137,30 @@ async function record(
       }),
     );
   }
+}
+
+/*
+ * Escouade (#469) : les deux refus que les hooks de la connexion lèvent, chacun avec son code.
+ *
+ * Pendant le retour d'un fournisseur (`/callback/<id>`, `/sso/callback/<id>`, l'ACS SAML), Better
+ * Auth et le plugin SSO ne renvoient vers la page de connexion qu'une erreur qui porte un code
+ * (`redirectOnError(e.body.code, …)`). Sans code, l'erreur sortait telle quelle : la personne
+ * recevait un 403 en JSON au lieu de la page de connexion. Le code va dans l'adresse
+ * (`/sign?error=<code>`), et la page écrit sa phrase (`shared/sign-in-refusals.ts`). Le message
+ * reste pour les routes qui répondent en JSON.
+ */
+function domainRefusal(): APIError {
+  return new APIError("FORBIDDEN", {
+    code: SIGN_IN_REFUSAL_CODES.emailDomainNotAdmitted,
+    message: domainRefusalMessage(),
+  });
+}
+
+function accessRemovedRefusal(): APIError {
+  return new APIError("FORBIDDEN", {
+    code: SIGN_IN_REFUSAL_CODES.accessRemoved,
+    message: `Your access to ${productName()} has been removed.`,
+  });
 }
 
 export async function stampSignIn(
@@ -320,6 +346,11 @@ export function createAuth(
      * reads as a broken deployment rather than a first sign-in.
      */
     sso({
+      /*
+       * Escouade (#469) : le nombre par défaut du plugin, posé ici pour que l'écran d'administration,
+       * qui le dit quand le plugin refuse, dise le bon (`shared/sso-providers-limit.ts`).
+       */
+      providersLimit: SSO_PROVIDERS_LIMIT,
       provisionUser: async ({ user }) => {
         await seedRole(
           database,
@@ -580,7 +611,7 @@ export function createAuth(
           },
         });
         return {
-          error: "sso_required",
+          error: SIGN_IN_REFUSAL_CODES.ssoRequired,
           errorDescription: SSO_REQUIRED_MESSAGE,
         };
       },
@@ -600,6 +631,19 @@ export function createAuth(
       },
     },
     baseURL: authConfig.baseUrl,
+    /*
+     * Escouade (#469) : un refus pendant le retour d'un fournisseur revient à la page de connexion
+     * de l'application, avec son code (`/sign?error=<code>`), et non plus à la page d'erreur de
+     * Better Auth : en production (`NODE_ENV=production`), celle-ci renvoyait à `/?error=…`, que rien
+     * ne lisait, et la personne revoyait la page de connexion sans un mot.
+     *
+     * L'adresse vient de la configuration (`appUrl`), jamais de la requête : ce réglage n'ouvre
+     * aucune redirection. Une adresse d'erreur envoyée par le navigateur (`errorCallbackURL`) reste
+     * contrôlée par Better Auth contre `trustedOrigins`, comme avant.
+     */
+    ...(config.appUrl
+      ? { onAPIError: { errorURL: `${config.appUrl}/sign` } }
+      : {}),
     secret: authConfig.secret,
     trustedOrigins: [...authConfig.trustedOrigins],
     /*
@@ -716,9 +760,7 @@ export function createAuth(
                   reason: "email domain not admitted by this deployment",
                 },
               });
-              throw new APIError("FORBIDDEN", {
-                message: domainRefusalMessage(),
-              });
+              throw domainRefusal();
             }
             if (await isRevoked?.(user.email)) {
               // The row a removed person coming back produces. Nothing else records the attempt:
@@ -731,9 +773,7 @@ export function createAuth(
                   reason: "access removed by an administrator",
                 },
               });
-              throw new APIError("FORBIDDEN", {
-                message: `Your access to ${productName()} has been removed.`,
-              });
+              throw accessRemovedRefusal();
             }
             /*
              * Escouade (#459) : cette requête crée cette personne. Si son compte est ensuite refusé
@@ -791,9 +831,7 @@ export function createAuth(
                   reason: "email domain not admitted by this deployment",
                 },
               });
-              throw new APIError("FORBIDDEN", {
-                message: domainRefusalMessage(),
-              });
+              throw domainRefusal();
             }
             if (user && (await isRevoked?.(user.email))) {
               await record(auditStore, {
@@ -806,9 +844,7 @@ export function createAuth(
                   reason: "access removed by an administrator",
                 },
               });
-              throw new APIError("FORBIDDEN", {
-                message: `Your access to ${productName()} has been removed.`,
-              });
+              throw accessRemovedRefusal();
             }
             /*
              * Escouade (#324) : le fournisseur de la connexion, retenu par `validateUserInfo` dans

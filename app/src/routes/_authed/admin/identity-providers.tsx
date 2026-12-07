@@ -44,6 +44,32 @@ export const Route = createFileRoute("/_authed/admin/identity-providers")({
   component: IdentityProvidersPage,
 });
 
+/**
+ * Escouade (#469) : ce qu'un retrait laisse. Les comptes des personnes restent liés à l'identifiant
+ * (#459) : réenregistré sous cet identifiant avec le même émetteur, le fournisseur les retrouve.
+ */
+function removalNotice(providerId: string, kept: number | undefined): string {
+  const removed = t(
+    `Fournisseur « ${providerId} » retiré.`,
+    `Removed “${providerId}”.`,
+  );
+  if (kept === undefined) return removed;
+  if (kept === 0)
+    return `${removed} ${t(
+      "Aucun compte de personne n'y était lié.",
+      "No one's account was linked to it.",
+    )}`;
+  if (kept === 1)
+    return `${removed} ${t(
+      "1 compte de personne reste lié à cet identifiant : réenregistré sous cet identifiant avec le même émetteur, le fournisseur le retrouvera.",
+      "1 person's account stays linked to that identifier: registered again under it with the same issuer, the provider will find it.",
+    )}`;
+  return `${removed} ${t(
+    `${kept} comptes de personnes restent liés à cet identifiant : réenregistré sous cet identifiant avec le même émetteur, le fournisseur les retrouvera.`,
+    `${kept} people's accounts stay linked to that identifier: registered again under it with the same issuer, the provider will find them.`,
+  )}`;
+}
+
 const EMPTY = {
   protocol: "saml" as "saml" | "oidc",
   providerId: "",
@@ -70,6 +96,11 @@ function IdentityProvidersPage() {
   // A removal failure belongs on the page: there is no dialog to put it in. A registration failure
   // is shown inside the dialog instead, where the person who caused it is looking.
   const failure = remove.error;
+  // Escouade (#469) : ce que le dernier retrait a laissé, lu dans la réponse (#459).
+  const removal =
+    remove.isSuccess && remove.variables !== undefined
+      ? removalNotice(remove.variables, remove.data)
+      : null;
 
   function submit(submission: React.FormEvent) {
     submission.preventDefault();
@@ -125,6 +156,17 @@ function IdentityProvidersPage() {
             {failure.message}
           </p>
         ) : null}
+        {/*
+         * Escouade (#469) : toujours là, vide tant qu'aucun retrait n'a abouti. Une région `status`
+         * posée en même temps que son texte n'est souvent pas lue par les lecteurs d'écran : seul son
+         * contenu change (Modern Web Guidance, « Live regions »).
+         */}
+        <p
+          className={removal ? "mt-4 text-muted-foreground text-sm" : undefined}
+          role="status"
+        >
+          {removal}
+        </p>
         {providers.isPending ? null : providers.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {t(

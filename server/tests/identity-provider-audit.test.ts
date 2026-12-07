@@ -156,7 +156,7 @@ describe("the trail says how an identity provider came to exist", () => {
 });
 
 describe("Escouade (#459) : removing a provider through the admin screen says what it keeps", () => {
-  function appWithProviders(linked: number) {
+  function appWithProviders(linked: number | (() => Promise<number>)) {
     const rows: AuditEventInput[] = [];
     const removed: string[] = [];
     const providers: IdentityProviderStore = {
@@ -165,7 +165,8 @@ describe("Escouade (#459) : removing a provider through the admin screen says wh
         removed.push(providerId);
         return true;
       },
-      linkedAccounts: async () => linked,
+      linkedAccounts: async () =>
+        typeof linked === "number" ? linked : linked(),
     };
     const hono = createApp(
       loadConfig(testEnvironment()),
@@ -206,5 +207,21 @@ describe("Escouade (#459) : removing a provider through the admin screen says wh
       actorUserId: ADMIN.id,
       payload: { removedBy: ADMIN.email, linkedAccountsKept: 3 },
     });
+  });
+
+  test("Escouade (#469, revue de la PR 462) : compte avant de retirer, et un comptage qui échoue ne retire rien et n'inscrit rien", async () => {
+    const { rows, removed, hono } = appWithProviders(async () => {
+      throw new Error("comptage impossible");
+    });
+    const response = await hono.request("/api/admin/identity-providers/acme", {
+      method: "DELETE",
+    });
+    expect(response.status).toBe(500);
+    // Le fournisseur est encore là : l'administrateur peut recommencer, et le registre ne manque
+    // aucun retrait.
+    expect(removed).toEqual([]);
+    expect(
+      rows.filter((row) => row.eventType === "identity_provider.removed"),
+    ).toEqual([]);
   });
 });

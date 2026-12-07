@@ -922,17 +922,49 @@ Un client d'intégration ne sert pas en production, ni l'inverse : chaque enviro
 **À venir** : le bouton officiel ProConnect, et l'essai de bout en bout en intégration avec un
 compte de test ProConnect.
 
+## Ce que lit une personne refusée à la connexion
+
+**Disponible** (#469). Un refus au retour du fournisseur (ProConnect, ou un fournisseur SSO
+enregistré, OIDC comme SAML) ramène la personne sur la page de connexion d'Escouade, avec un code
+dans l'adresse (`/sign?error=<code>`). La page écrit la phrase de ce code, dans la langue de
+l'interface :
+
+| Code | Ce qui est refusé |
+|---|---|
+| `email_domain_not_admitted` | une adresse hors des domaines de `SIGNIN_ALLOWED_EMAIL_DOMAINS` |
+| `access_removed` | une personne dont un administrateur a retiré l'accès |
+| `sso_required` | une connexion par un autre fournisseur, quand la connexion d'organisation est exigée |
+| `account_issuer_conflict` | une identité qu'un compte d'un autre émetteur tient déjà (voir plus bas) |
+
+Les codes de la bibliothèque de connexion qu'une personne peut rencontrer ont aussi leur phrase :
+adresse déjà inscrite par un autre moyen de connexion (`account_not_linked`), compte qui n'a pas pu
+être créé, connexion expirée ou commencée dans un autre onglet, connexion annulée chez le
+fournisseur. Un autre code donne une phrase générique. La page n'écrit jamais le texte de l'adresse
+(ni `error` ni `error_description`) : n'importe qui peut fabriquer un lien vers `/sign?error=…`.
+
+L'adresse de la page de connexion vient de la configuration (`OPENBOT_APP_URL`, à défaut la première
+adresse de `TRUSTED_ORIGINS`), comme l'adresse de retour de la déconnexion ProConnect : jamais de la
+requête. Avant #469, un refus de domaine ou d'accès retiré répondait 403 en JSON, et les autres
+codes menaient à la page d'erreur de la bibliothèque, qui renvoie en production à `/?error=…` sans
+rien en dire. Chaque refus reste inscrit au registre (`session.refused`), comme avant.
+
 ## Retirer ou réenregistrer un fournisseur d'identité
 
 **Disponible.** **Administration → Fournisseurs d'identité** liste les fournisseurs SAML ou OIDC
 enregistrés, et **Retirer** en retire un, quel que soit l'administrateur qui l'a enregistré
 (`DELETE /api/admin/identity-providers/<identifiant>`).
 
+Un même administrateur enregistre au plus 10 fournisseurs (la limite du plugin SSO, posée
+explicitement par Escouade). Au-delà, l'écran le dit, et propose d'en retirer un qu'il a enregistré
+ou de faire ajouter le nouveau par un autre administrateur (#469).
+
 **Ce que coupe le retrait** : la connexion par ce fournisseur, et rien d'autre (#459).
 
-- Les comptes des personnes liés à son identifiant (table `accounts`) restent. La réponse dit
-  combien (`linkedAccountsKept`), et la ligne du registre aussi (`identity_provider.removed`). Les
-  personnes restent, avec leurs conversations.
+- Les comptes des personnes liés à son identifiant (table `accounts`) restent. L'écran dit combien
+  sous la liste dès que le retrait a abouti (#469) ; la réponse le porte aussi
+  (`linkedAccountsKept`), et la ligne du registre (`identity_provider.removed`). Le nombre est
+  compté avant le retrait, qui ne touche pas aux comptes : c'est celui qui reste. Si le comptage
+  échoue, rien n'est retiré. Les personnes restent, avec leurs conversations.
 - Les sessions déjà ouvertes par ce fournisseur restent ouvertes, jusqu'à leur déconnexion ou une
   semaine sans usage.
 
