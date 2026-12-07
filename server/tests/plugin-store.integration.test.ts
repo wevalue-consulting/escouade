@@ -9043,31 +9043,25 @@ test("une création Notion soumet la destination avant toute écriture", async (
     },
   });
   const tool = "notion-create-pages";
-  await database
-    .insert(mcpServers)
-    .values({
-      id: "notion",
-      title: "Notion",
-      vendor: "Notion",
-      url: "https://mcp.notion.com/mcp",
-      provenance: "first-party",
-    });
-  await database
-    .insert(mcpTools)
-    .values({
-      serverId: "notion",
-      name: tool,
-      vendorName: tool,
-      description: "Créer des pages.",
-    });
-  await database
-    .insert(agents)
-    .values({
-      id: "bot_helper",
-      name: "Assistant",
-      type: "built_in",
-      configuration: {},
-    });
+  await database.insert(mcpServers).values({
+    id: "notion",
+    title: "Notion",
+    vendor: "Notion",
+    url: "https://mcp.notion.com/mcp",
+    provenance: "first-party",
+  });
+  await database.insert(mcpTools).values({
+    serverId: "notion",
+    name: tool,
+    vendorName: tool,
+    description: "Créer des pages.",
+  });
+  await database.insert(agents).values({
+    id: "bot_helper",
+    name: "Assistant",
+    type: "built_in",
+    configuration: {},
+  });
   const ref = `notion/${tool}`;
   await store.grant("mcp", ref, "bot_helper", "admin@example.test");
   const args = {
