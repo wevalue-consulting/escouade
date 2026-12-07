@@ -70,10 +70,10 @@ l'a décidée en v1, en tête de la liste, le 7 décembre 2026 ; à confirmer pa
 La spec 17 fait tenir l'exigence du 7 décembre 2026 : le produit empêche qu'un service lise les
 données d'un autre. Elle définit le service (un groupe de l'annuaire que l'exploitant déclare),
 relève ce qu'un collègue IA peut lire, source par source, et propose onze issues, dont une selon la
-question 17, chacune avec son essai à deux comptes de deux services. #605 en traite déjà un cas à
-part, l'ordinateur « Isolé » d'un collègue IA publié. Elle est proposée, non arbitrée : ses
-questions 1, 3, 8 à 12 et 17 attendent le responsable du produit, et ses issues seront créées après
-l'arbitrage.
+question 17, chacune avec son essai à deux comptes de deux services. #601 et #605 en traitent déjà
+deux cas à part : le compte du propriétaire d'un collègue IA d'équipe, et l'ordinateur « Isolé »
+d'un collègue IA publié. Elle est proposée, non arbitrée : ses questions 1, 3, 8 à 12 et 17
+attendent le responsable du produit, et ses autres issues seront créées après l'arbitrage.
 
 Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
 
@@ -169,8 +169,8 @@ compréhension, conception, structure, style), relisent le document sans l'histo
 - 7 décembre 2026 : le responsable du produit pose une exigence : le produit empêche qu'un service
   lise les données d'un autre, il ne suffit pas de le déconseiller
   ([#575](https://github.com/wevalue-consulting/escouade/issues/575)). Spec 17 écrite le même jour,
-  sur le code de `main`, relu au commit `17021b1` après une revue d'agent « à corriger ».
-  Proposée, non arbitrée.
+  sur le code de `main`, relu au commit `17021b1` après une revue d'agent « à corriger », puis
+  corrigé après une seconde. Proposée, non arbitrée.
 
 ## Gabarit
 
@@ -229,7 +229,7 @@ Les mots de l'interface suivent le
 | Application | Un service branché dans Administration > Applications, qui donne des outils. | `plugin`, `connector`, serveur MCP |
 | Administration | « Administration > … » désigne le menu de l'administrateur dans l'interface ; « une administration », un organisme public client. | |
 | Service | Un ensemble d'agents d'une administration dont les données ne doivent pas atteindre un autre ensemble : une direction, un service, un bureau. La spec 17 propose un groupe de l'annuaire que l'exploitant déclare comme service. | `users.groups` ; `OPENBOT_SERVICES` (proposé) |
-| Instance à services | Une instance où au moins un service est déclaré ; les règles de la spec 17 y valent par défaut. | |
+| Instance à services | Une instance où l'exploitant déclare au moins un groupe de l'annuaire comme service. Les règles de la spec 17 y valent par défaut. Une instance qui déclare n'avoir qu'un service, toute l'instance (`OPENBOT_SERVICES=instance`), n'en est pas une : elle garde le comportement d'aujourd'hui, sauf ce qui vaut sur toute instance. Cela fait deux règles : jamais le compte d'un autre (#601, si la question 8 de la spec 17 le retient) ; un collègue IA « Isolé » publié ne travaille plus, pour les autres, dans les sessions de son propriétaire (#605). | `OPENBOT_SERVICES` (proposé) |
 | Brique | Un service numérique de l'État qu'on branche comme application : Grist, Docs, plus tard Fichiers, Tchap, Visio. | |
 | Compétence | Des consignes réutilisables, avec les outils qu'elles demandent. | `skill` |
 | Brancher, connecter | Un administrateur branche une application sur l'instance ; une personne y connecte son propre compte. | |
