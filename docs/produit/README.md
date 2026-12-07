@@ -137,8 +137,9 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   ([#419](https://github.com/wevalue-consulting/escouade/issues/419)).
 - 7 décembre 2026 : Yacine, mainteneur, demande une barre de gauche qui montre les collègues IA avec
   qui on parle, pas des conversations. Spec 15 écrite le même jour
-  ([#502](https://github.com/wevalue-consulting/escouade/issues/502)), avec une étape proposée, à
-  décider par Félix et Yacine.
+  ([#502](https://github.com/wevalue-consulting/escouade/issues/502)), relue par un agent qui ne
+  l'avait pas écrite (3 bloquants, 9 points majeurs), et corrigée. Son étape est proposée, à décider
+  par Félix et Yacine.
 
 ## Gabarit
 
@@ -177,7 +178,7 @@ Les mots de l'interface suivent le
 | Passage de relais | Un collègue IA en fait intervenir un autre, qui répond plus tard dans la conversation. | `message_bot`, `handoff` |
 | Sous-agent | Une nouvelle exécution d'un collègue IA, lancée par lui pour une partie de son travail ; il attend sa réponse. | `run_subagent` |
 | Consultation | Un appel de `run_subagent` qui lance l'exécution d'un autre collègue IA de l'équipe, au lieu d'une copie du demandeur (spec 01). | à créer |
-| Fil | La trace, en lecture, de l'exécution d'un sous-agent ou d'une consultation. Ce n'est pas une conversation ; son libellé dans l'interface suivra le glossaire. | `thread` du sous-agent |
+| Fil | La trace, en lecture, de l'exécution d'un sous-agent ou d'une consultation. Ce n'est pas une conversation ; son libellé dans l'interface suivra le glossaire. Les specs 14 et 15 disent aussi « fil » pour le fil d'exécution d'une conversation, jamais à l'écran. | `thread` du sous-agent ; `thread` d'une conversation |
 | Chaîne | Tout ce qu'une demande de l'agent déclenche : consultations, relais, actions, validations. | à créer (spec 01) ; sans rapport avec le `rootTaskId` de la télémétrie |
 | Tour | Tout ce qu'un collègue IA fait pour répondre à un message, jusqu'à sa réponse. « Par réponse », dans le code, veut dire par tour. | `run`, `turn` |
 | Pas | Un appel au modèle dans un tour, avec les outils qu'il demande ; un tour en compte plusieurs. | `step` |
@@ -193,7 +194,7 @@ Les mots de l'interface suivent le
 | Message en attente | Un message que la personne envoie pendant qu'un collègue IA travaille. Il lui est remis entre deux pas, ou part dans le tour suivant (spec 14). | file de `app/src/components/channels/composer/queue.ts` ; `queued_messages` (à créer) |
 | Réaction | Un émoji posé sur un message : 👀 par Escouade quand le collègue IA a lu le message, ou une réaction d'une liste fixe par le collègue IA (spec 14). | `message_reactions` (à créer) |
 | Conversation avec un collègue IA | Tout ce qu'une personne et un collègue IA se sont dit, seuls tous les deux. Une par personne et par collègue IA ; elle est faite de sujets (spec 15). | |
-| Sujet | Une partie de la conversation avec un collègue IA : ce qu'on appelait une conversation avec un seul collègue IA (spec 15). Le sujet en cours est le plus récent, hors tâches. | `channels` d'un seul collègue IA |
+| Sujet | Une partie de la conversation avec un collègue IA : ce qu'on appelait une conversation avec un seul collègue IA (spec 15). Le sujet en cours est celui où la personne a écrit en dernier à ce collègue IA. | `channels` d'un seul collègue IA |
 | Application | Un service branché dans Administration > Applications, qui donne des outils. | `plugin`, `connector`, serveur MCP |
 | Administration | « Administration > … » désigne le menu de l'administrateur dans l'interface ; « une administration », un organisme public client. | |
 | Brique | Un service numérique de l'État qu'on branche comme application : Grist, Docs, plus tard Fichiers, Tchap, Visio. | |
