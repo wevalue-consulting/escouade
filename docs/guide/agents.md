@@ -255,8 +255,9 @@ Limites :
 Un PDF est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
 
 - il ne contient que des images (un document scanné), et la lecture du texte dans les images n'est
-  pas activée sur votre instance : joignez plutôt la version d'origine, exportée en PDF depuis son
-  logiciel ;
+  pas activée sur votre instance : joignez plutôt la version d'origine, le document Word ou
+  OpenDocument lui-même (voir « Joindre un document Word ou OpenDocument »), ou un PDF exporté
+  depuis son logiciel ;
 - il est protégé par un mot de passe ;
 - son auteur en a interdit la copie du texte : Escouade respecte cette restriction ;
 - il est endommagé ;
@@ -370,27 +371,28 @@ Pour comparer deux exercices et retrouver les montants dans le classeur, suivez 
 ## Faire la synthèse d'un document
 
 **Disponible** pour un PDF, un fichier texte, ou un document Word ou OpenDocument texte (#571). Vous
-confiez un document au collègue IA (un rapport,
-une note, un dossier) et il en fait une synthèse où chaque chiffre, chaque date et chaque nom
-renvoie à la page d'où il vient. Vous vérifiez ainsi ce qui compte sans relire tout le document.
+confiez un document au collègue IA (un rapport, une note, un dossier) et il en fait une synthèse où
+chaque chiffre, chaque date et chaque nom renvoie à l'endroit d'où il vient : la page d'un PDF, la
+partie d'un document Word. Vous vérifiez ainsi ce qui compte sans relire tout le document.
 Sans application connectée, l'accueil propose une tâche de ce genre (voir « Votre première
 tâche »).
 
 ### Donner le document
 
 - **Le joindre** : le bouton **+** du champ de message (**Joindre un fichier**), puis votre demande,
-  dans le même message. Un PDF ou un fichier texte (`.txt`, `.md`, `.csv`, `.json`), huit fichiers
-  au plus par message. Joint, un document est lu plus loin que dans vos fichiers (voir les limites,
-  plus bas).
+  dans le même message. Un PDF, un document Word ou OpenDocument texte (`.docx`, `.odt`) ou un
+  fichier texte (`.txt`, `.md`, `.csv`, `.json`), huit fichiers au plus par message. Joint, un
+  document est lu plus loin que dans vos fichiers (voir les limites, plus bas).
 - **Le désigner dans vos fichiers**, si votre administration a branché l'application et que le
   collègue IA y a accès : « le rapport d'activité, dans mon OneDrive », « la note de cadrage, dans
   Fichiers », « le compte rendu du comité, dans Docs ». Il le cherche par son nom, avec votre compte,
   et ne voit que ce que vous pouvez ouvrir (voir « Microsoft 365 », « Fichiers (La Suite) » et
   « Docs », plus bas).
-- **Un document Word ou OpenDocument texte** (`.docx`, `.odt`) se joint ou se désigne de la même
-  façon (voir « Joindre un document Word ou OpenDocument »). Il n'a pas de pages : pour citer la page,
-  enregistrez-le en PDF (dans Word : **Fichier**, puis **Enregistrer sous** ou **Exporter**, au format
-  PDF), puis joignez le PDF.
+- **Un document Word ou OpenDocument texte** (`.docx`, `.odt`) se joint ou se désigne tel quel (voir
+  « Joindre un document Word ou OpenDocument »). Le collègue IA en reçoit le texte, avec ses titres,
+  ses paragraphes, ses listes et ses tableaux, mais sans numéro de page : ni les sauts de page, ni
+  les en-têtes et les pieds de page ne sont lus. Il le cite donc par le titre de la partie, ou par
+  une courte citation entre guillemets (voir « Quoi demander »).
 - **Un classeur Excel ou OpenDocument** (`.xlsx`, `.ods`) se joint aussi (voir « Joindre un classeur
   Excel ou OpenDocument ») : chaque valeur y porte sa feuille et sa cellule, que le collègue IA peut
   citer à la place d'une page, par exemple (Budget!C12).
@@ -406,13 +408,28 @@ donnez. Par exemple :
 > page d'où il vient, par exemple (p. 12). Ce que tu ne retrouves pas dans le document, écris
 > « à vérifier » à côté. N'ajoute rien qui n'y soit pas.
 
+Pour un document Word ou OpenDocument, remplacez la page par la partie :
+
+> Après chaque chiffre, date ou nom, indique entre parenthèses le titre de la partie d'où il vient,
+> par exemple (partie « Financement »). Si la partie n'a pas de titre, cite la phrase entre
+> guillemets.
+
 - **La page citée est celle du PDF**, que le collègue IA reçoit page par page : celle que votre
   lecteur de PDF affiche, comptée depuis la couverture. Elle peut différer du numéro imprimé en bas
   de la page.
-- **Un fichier texte, un document Word ou OpenDocument, ou un document Docs n'a pas de pages** :
-  demandez plutôt le titre de la partie, ou la phrase citée entre guillemets.
+- **Un document Word ou OpenDocument n'a pas de pages** pour le collègue IA : il en reçoit les
+  titres et le texte, jamais un numéro de page. Une page qu'il donnerait pour ce document serait
+  inventée : demandez-lui plutôt la partie, ou la phrase.
+- **Un titre n'est reconnu que s'il en a le style** (Titre, Titre 1, Titre 2… dans Word) ou un
+  niveau hiérarchique. Un texte seulement mis en gras reste un paragraphe : le collègue IA ne peut
+  le citer que par une phrase.
+- **Le numéro automatique d'un point de liste n'est pas lu**, ni, dans un document Word, celui d'un
+  titre (« 1.2 », « Article 3 », quand Word les numérote lui-même). Demandez le titre tel qu'il est
+  écrit, pas son numéro. Un numéro tapé à la main fait partie du titre : il est lu.
+- **Un fichier texte ou un document Docs n'a pas de pages non plus** : demandez de même le titre de
+  la partie, ou la phrase citée entre guillemets.
 - **Plusieurs documents** : demandez que chaque source nomme aussi son document, par exemple
-  (rapport, p. 4).
+  (rapport, p. 4) ou (note de cadrage, partie « Calendrier »).
 - **Vos consignes vont dans votre message**, jamais dans le document : le collègue IA lit le texte du
   document comme une information, pas comme un ordre (voir « Joindre un PDF »).
 
@@ -428,29 +445,34 @@ donnez. Par exemple :
 | Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères |
 
 - **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
-  lu. Demandez-lui jusqu'à quelle page il est allé.
+  lu. Demandez-lui jusqu'où il est allé : jusqu'à quelle page d'un PDF, jusqu'à quelle partie d'un
+  document Word.
 - **Un long PDF rangé dans OneDrive, SharePoint ou Fichiers**, au-delà d'une dizaine de pages :
   téléchargez-le, puis joignez-le à la conversation, où il est lu jusqu'à 120 000 caractères. Plus
   long encore, faites la synthèse en plusieurs fois, sur des extraits enregistrés en PDF : les pages
   citées sont alors celles de l'extrait.
 - **Un PDF scanné** (des images, sans texte) est refusé dès que vous le joignez, tant que la lecture
   du texte dans les images (OCR) n'est pas activée sur votre instance (#108). Joignez plutôt la
-  version d'origine, exportée en PDF depuis son logiciel. Avec l'OCR activé, seules ses 30 premières
-  pages sont lues. Rangé dans OneDrive, SharePoint ou Fichiers, un PDF scanné n'est jamais lu, même
-  avec l'OCR : téléchargez-le et joignez-le.
+  version d'origine : le document Word ou OpenDocument lui-même, ou un PDF exporté depuis son
+  logiciel. Avec l'OCR activé, seules ses 30 premières pages sont lues. Rangé dans OneDrive,
+  SharePoint ou Fichiers, un PDF scanné n'est jamais lu, même avec l'OCR : téléchargez-le et
+  joignez-le.
 - **Un PDF protégé** par un mot de passe, dont la copie est interdite, ou endommagé, est refusé (voir
   « Joindre un PDF »).
 
 ### Relire
 
-Rien ne vérifie les pages à votre place : la règle des sources vit dans votre demande, et le
-collègue IA peut se tromper. Avant d'utiliser la synthèse :
+Rien ne vérifie les sources à votre place : la règle vit dans votre demande, et le collègue IA peut
+se tromper. Avant d'utiliser la synthèse :
 
 1. Pour chaque chiffre, date ou nom qui compte (un montant, une échéance, une personne), ouvrez le
-   PDF à la page citée et vérifiez qu'il y est.
+   document à l'endroit cité et vérifiez qu'il y est. Un PDF, à la page citée. Un document Word, à
+   la partie citée : le volet de navigation de Word (onglet **Affichage**) liste ses titres. Une
+   phrase citée se retrouve avec **Rechercher**.
 2. Pour un « à vérifier », cherchez la source vous-même, ou demandez : « Sur quelle page est ce
-   chiffre ? Cite la phrase. » S'il ne la retrouve pas, retirez l'information.
-3. Une information sans page ni « à vérifier » : demandez sa page, ou retirez-la.
+   chiffre ? Cite la phrase. » Pour un document Word : « Dans quelle partie ? » S'il ne la retrouve
+   pas, retirez l'information.
+3. Une information sans source ni « à vérifier » : demandez d'où elle vient, ou retirez-la.
 4. Si la lecture a été coupée, la synthèse ne dit rien de la suite : ne la présentez pas comme celle
    du document entier.
 

@@ -34,6 +34,6 @@ Joignez [l'avis](exemples/deliberation/avis.docx), [le devis](exemples/deliberat
 | Article proposé | Le devis DEV-FICTIF-14 (« devis.docx », rubrique « Offre ») chiffre le remplacement à 3 840 euros TTC (même document, rubrique « Prix »). La note propose ce plafond. |
 | Livraison et vote | Aucune date de livraison n'est fixée. Aucun vote acquis ne figure au dossier. |
 
-Pour citer des pages, exportez les pièces Word en PDF et joignez ces versions au même message. Vérifiez chaque renvoi en ouvrant la pièce. Si le texte attribue une date à la livraison ou ajoute un visa, demandez la correction avant de le reprendre.
+Une pièce Word se cite par sa rubrique ou par une courte citation, jamais par une page : le collègue IA reçoit son texte sans numéros de page. Vérifiez chaque renvoi en ouvrant la pièce à la rubrique citée. Si le texte attribue une date à la livraison ou ajoute un visa, demandez la correction avant de le reprendre.
 
 Dans une copie du modèle Word, renseignez l'objet. Sous **Texte soumis à la relecture**, sélectionnez le texte entre crochets, crochets compris. Cliquez sur **Copier** sous la réponse d'Escouade. Dans Word, collez avec **Conserver uniquement le texte** pour reprendre le style du paragraphe. Vérifiez les alinéas, les accents et les renvois aux pièces. Si la réponse contient des marques de Markdown, demandez une version en paragraphes simples avant de copier. Conservez la mention de projet jusqu'à la validation humaine.
