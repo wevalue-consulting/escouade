@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { loadConfig } from "../src/config";
 
 const baseEnvironment = {
+  // La clé d'exemple n'est admise que dans la suite de tests (Escouade #179).
+  NODE_ENV: "test",
   DATABASE_URL: "postgres://openbot:openbot@localhost:5432/openbot",
   KEY_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
   GOOGLE_OAUTH_CLIENT_ID: "google-client-id",
