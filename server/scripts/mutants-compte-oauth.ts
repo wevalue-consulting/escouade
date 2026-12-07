@@ -12,6 +12,9 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
  * l'ancien jeton révoqué quand cela ne coupe pas la nouvelle connexion, sans retenir la personne.
  * #75 : la personne qui se déconnecte elle-même, son seul compte, révoqué chez le fournisseur quand
  * il le permet, effacé du coffre quoi qu'il réponde, et inscrit au registre avec elle pour auteur.
+ * #464 : un registre qui échoue ne défait pas la déconnexion ; la révocation sous le verrou du
+ * rafraîchissement ; la révocation par un administrateur dans Identifiants, d'abord chez le
+ * fournisseur ; la déconnexion depuis la page d'administration du connecteur.
  *
  * `TEST_DATABASE_URL=… bun server/scripts/mutants-compte-oauth.ts` depuis la racine (des numéros en
  * arguments pour n'en jouer que certains).
@@ -30,12 +33,14 @@ const RECONNECT_SUITE =
 const DISCONNECT_SUITE =
   "server/tests/deconnexion-personne.integration.test.ts";
 const DISCONNECT_APP_SUITE = "app/tests/deconnexion-compte.test.tsx";
+const SUITES_SUITE = "server/tests/deconnexion-suites.integration.test.ts";
 
 const NEEDS_DATABASE = new Set([
   STORE_SUITE,
   REMOVAL_SUITE,
   RECONNECT_SUITE,
   DISCONNECT_SUITE,
+  SUITES_SUITE,
 ]);
 
 const CHECK = "server/src/plugins/account-check.ts";
@@ -55,8 +60,11 @@ const CELLS = "app/src/components/audit/audit-cells.tsx";
 const GUIDE = "docs/guide/administrateurs.md";
 const ROUTES = "server/src/plugins/route-groups/connections.ts";
 const LISTING = "server/src/plugins/route-groups/servers.ts";
-const PAGE = "app/src/routes/_authed/_app/connections.$key.tsx";
 const WORDS = "app/src/lib/plugins/disconnect-words.ts";
+const DIALOG = "app/src/components/plugins/disconnect-own-account.tsx";
+const PLUGIN_PAGE = "app/src/components/manage/plugin-page.tsx";
+const APP = "server/src/app.ts";
+const FILTERS = "shared/audit-filters.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -356,8 +364,8 @@ const MUTANTS: Mutant[] = [
     name: "#341 : un client Google illisible empêche la révocation du jeton Google",
     group: "retrait",
     file: CONTEXT,
-    from: "      if (!tokenOnly) {",
-    to: "      if (true) {",
+    from: "      const client = tokenOnly\n        ? null\n",
+    to: "      const client = false\n        ? null\n",
     suites: [REMOVAL_SUITE],
   },
   {
@@ -591,80 +599,80 @@ const MUTANTS: Mutant[] = [
     name: "#75 : le coffre est lu pour toutes les personnes du connecteur",
     group: "déconnexion",
     file: STORE,
-    from: "            eq(credentialRows.provider, input.serverId),\n            eq(credentialRows.keyId, input.userId),\n",
-    to: "            eq(credentialRows.provider, input.serverId),\n",
+    from: "            eq(credentialRows.provider, input.serverId),\n            eq(credentialRows.keyId, input.userId),\n            isNull(credentialRows.revokedAt),\n          ),\n        )\n        // Toujours le même ordre",
+    to: "            eq(credentialRows.provider, input.serverId),\n            isNull(credentialRows.revokedAt),\n          ),\n        )\n        // Toujours le même ordre",
     suites: [DISCONNECT_SUITE],
   },
   {
     name: "#75 : la connexion effacée est celle de toutes les personnes du connecteur",
     group: "déconnexion",
     file: STORE,
-    from: "              and(\n                eq(mcpUserCredentials.userId, input.userId),\n                eq(mcpUserCredentials.serverId, input.serverId),\n              ),\n            )\n            .returning(",
-    to: "              and(\n                eq(mcpUserCredentials.serverId, input.serverId),\n              ),\n            )\n            .returning(",
+    from: "              and(\n                eq(mcpUserCredentials.userId, input.userId),\n                eq(mcpUserCredentials.serverId, input.serverId),\n              ),\n            )\n            .returning({ credentialId: mcpUserCredentials.credentialId });\n          return { held,",
+    to: "              and(\n                eq(mcpUserCredentials.serverId, input.serverId),\n              ),\n            )\n            .returning({ credentialId: mcpUserCredentials.credentialId });\n          return { held,",
     suites: [DISCONNECT_SUITE],
   },
   {
     name: "#75 : la connexion effacée est chacune de celles de la personne",
     group: "déconnexion",
     file: STORE,
-    from: "              and(\n                eq(mcpUserCredentials.userId, input.userId),\n                eq(mcpUserCredentials.serverId, input.serverId),\n              ),\n            )\n            .returning(",
-    to: "              and(\n                eq(mcpUserCredentials.userId, input.userId),\n              ),\n            )\n            .returning(",
+    from: "              and(\n                eq(mcpUserCredentials.userId, input.userId),\n                eq(mcpUserCredentials.serverId, input.serverId),\n              ),\n            )\n            .returning({ credentialId: mcpUserCredentials.credentialId });\n          return { held,",
+    to: "              and(\n                eq(mcpUserCredentials.userId, input.userId),\n              ),\n            )\n            .returning({ credentialId: mcpUserCredentials.credentialId });\n          return { held,",
     suites: [DISCONNECT_SUITE],
   },
   {
     name: "#75 : une révocation qui échoue empêche la déconnexion",
     group: "déconnexion",
     file: STORE,
-    from: "        asked.push({ id: credential.id, revocation });\n",
-    to: '        if (revocation && !revocation.vendorRevocationRequested)\n          throw new Error("révocation non aboutie");\n        asked.push({ id: credential.id, revocation });\n',
+    from: "            if (outcome.held)\n              held.push({ id: credential.id, revocation: outcome.revocation });\n",
+    to: '            if (outcome.held && outcome.revocation?.vendorRevocationRequested === false)\n              throw new Error("révocation non aboutie");\n            if (outcome.held)\n              held.push({ id: credential.id, revocation: outcome.revocation });\n',
     suites: [DISCONNECT_SUITE],
   },
   {
-    name: "#75 : le coffre est effacé avant la révocation, qui ne lit plus le jeton",
+    name: "#75 : le coffre est révoqué avant le verrou, et plus rien n'est demandé au fournisseur",
     group: "déconnexion",
     file: STORE,
-    from: "      for (const credential of live) {\n        let revocation: WithdrawalRevocation;\n",
-    to: "      for (const credential of live) {\n        await credentials.revoke(credential.id);\n        let revocation: WithdrawalRevocation;\n",
+    from: "      // 2. Chaque jeton sous le verrou de sa ligne, puis la ligne qui le désigne, ensemble.\n",
+    to: "      for (const credential of live) await credentials.revoke(credential.id);\n",
     suites: [DISCONNECT_SUITE],
   },
   {
     name: "#75 : Notion n'est pas révoqué à la déconnexion, comme à la reconnexion",
     group: "déconnexion",
     file: STORE,
-    from: "            revocation: await revokeAtVendor({\n              serverId: input.serverId,\n",
-    to: '            revocation: input.serverId === "notion" ? null : await revokeAtVendor({\n              serverId: input.serverId,\n',
+    from: "      const plan =\n        live.length > 0\n          ? await vendorRevocationPlan({ serverId: input.serverId })\n",
+    to: '      const plan =\n        live.length > 0 && input.serverId !== "notion"\n          ? await vendorRevocationPlan({ serverId: input.serverId })\n',
     suites: [DISCONNECT_SUITE],
   },
   {
     name: "#75 : une connexion qui ne désigne plus qu'un jeton révoqué n'est pas inscrite",
     group: "déconnexion",
     file: STORE,
-    from: "          : pointerDeleted\n            ? [null]\n            : [];",
-    to: "          : [];",
+    from: "      if (held.length === 0 && pointerDeleted)\n        rows.push({",
+    to: "      if (held.length === 0 && pointerDeleted && rows.length > 0)\n        rows.push({",
     suites: [DISCONNECT_SUITE],
   },
   {
     name: "#75 : le registre n'a pas la personne pour auteur",
     group: "déconnexion",
     file: STORE,
-    from: "          targetId: input.serverId,\n          actorUserId: input.userId,\n",
-    to: "          targetId: input.serverId,\n",
+    from: '            eventType: "mcp.account_disconnected",\n            targetType: "mcp_server",\n            targetId: input.serverId,\n            actorUserId: input.userId,\n',
+    to: '            eventType: "mcp.account_disconnected",\n            targetType: "mcp_server",\n            targetId: input.serverId,\n',
     suites: [DISCONNECT_SUITE],
   },
   {
     name: "#75 : le registre dit un retrait par un administrateur",
     group: "déconnexion",
     file: STORE,
-    from: '            reason: "self",\n            ...(revocation ?? { vendorRevocationRequested: false }),',
-    to: '            reason: "person_removed",\n            ...(revocation ?? { vendorRevocationRequested: false }),',
+    from: '              reason: "self",\n              ...revocation,\n',
+    to: '              reason: "person_removed",\n              ...revocation,\n',
     suites: [DISCONNECT_SUITE],
   },
   {
     name: "#75 : un fournisseur sans point de révocation est inscrit comme un échec",
     group: "déconnexion",
     file: STORE,
-    from: '            reason: "self",\n            ...(revocation ?? { vendorRevocationRequested: false }),',
-    to: '            reason: "self",\n            ...(revocation ?? {\n              vendorRevocationRequested: false,\n              revocationFailure: "no_revocation_url",\n            }),',
+    from: "          })) ?? { vendorRevocationRequested: false }),\n        });\n      }\n",
+    to: '          })) ?? {\n            vendorRevocationRequested: false,\n            revocationFailure: "no_revocation_url",\n          }),\n        });\n      }\n',
     suites: [DISCONNECT_SUITE],
   },
   {
@@ -710,9 +718,9 @@ const MUTANTS: Mutant[] = [
   {
     name: "#75 : la page déconnecte sans demander confirmation",
     group: "déconnexion",
-    file: PAGE,
-    from: "                        disconnect.reset();\n                        setAsking(true);\n",
-    to: "                        disconnect.mutate(key);\n",
+    file: DIALOG,
+    from: "  const keepFocus = useRef<HTMLButtonElement>(null);\n",
+    to: "  const keepFocus = useRef<HTMLButtonElement>(null);\n  if (open && disconnect.isIdle) disconnect.mutate(connector.key);\n",
     suites: [DISCONNECT_APP_SUITE],
   },
   {
@@ -730,6 +738,143 @@ const MUTANTS: Mutant[] = [
     from: "  if (outcome.vendorRevocationRequested) {",
     to: "  if (outcome.vendorRevocationRequested || outcome.revocationFailure) {",
     suites: [DISCONNECT_APP_SUITE],
+  },
+  // #464 : les suites de la PR 455, relevées par sa revue.
+  {
+    name: "#464 : un registre qui échoue fait répondre « impossible » après la déconnexion",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: '        } catch (error) {\n          console.error(\n            JSON.stringify({\n              type: "oauth-disconnect-not-recorded",',
+    to: '        } catch (error) {\n          if (error) throw error;\n          console.error(\n            JSON.stringify({\n              type: "oauth-disconnect-not-recorded",',
+    suites: [SUITES_SUITE],
+  },
+  {
+    name: "#464 : un registre qui échoue n'est écrit nulle part",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: '          console.error(\n            JSON.stringify({\n              type: "oauth-disconnect-not-recorded",',
+    to: '          [].push(\n            JSON.stringify({\n              type: "oauth-disconnect-not-recorded",',
+    suites: [SUITES_SUITE],
+  },
+  {
+    name: "#464 : la déconnexion lit et révoque le jeton sans le verrou du rafraîchissement",
+    group: "suites de la déconnexion",
+    file: CONTEXT,
+    from: '      .where(eq(credentialRows.id, input.credentialId))\n      .for("update");\n',
+    to: "      .where(eq(credentialRows.id, input.credentialId));\n",
+    suites: [SUITES_SUITE],
+  },
+  {
+    name: "#464 : la révocation par un administrateur n'appelle pas le fournisseur",
+    group: "suites de la déconnexion",
+    file: APP,
+    from: "        const personToken = await pluginStore?.revokePersonTokenAsAdmin({",
+    to: "        const personToken = undefined && await pluginStore?.revokePersonTokenAsAdmin({",
+    suites: [SUITES_SUITE],
+  },
+  {
+    name: "#464 : le registre de la révocation par un administrateur tait la réponse du fournisseur",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: "          owner: row.keyId,\n          ...revocation,\n",
+    to: "          owner: row.keyId,\n",
+    suites: [SUITES_SUITE],
+  },
+  {
+    name: "#464 : l'accès d'une messagerie passe par la révocation des connecteurs OAuth",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: '        row.kind !== "mcp_user_token" ||\n        catalogueEntry(row.provider)?.auth.kind !== "user-oauth"\n',
+    to: '        row.kind !== "mcp_user_token"\n',
+    suites: [SUITES_SUITE],
+  },
+  {
+    name: "#464 : une révocation par un administrateur que le fournisseur a refusée est dite « Autorisé »",
+    group: "suites de la déconnexion",
+    file: FILTERS,
+    from: '      "credential.revoked:revocation_failed",\n      {\n        eventType: "credential.revoked",\n',
+    to: '      "credential.revoked:revocation_failed",\n      {\n        eventType: "credential.revoked_elsewhere",\n',
+    suites: [SUITES_SUITE],
+  },
+  {
+    name: "#464 : la déconnexion qui suit une révocation au coffre ne dit pas pourquoi rien n'est parti",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: '          vendorRevocationRequested: false,\n          revocationSkipped: "vault_revoked",\n',
+    to: "          vendorRevocationRequested: false,\n",
+    suites: [SUITES_SUITE, DISCONNECT_SUITE],
+  },
+  {
+    name: "#464 : sur la page d'administration du connecteur, « Déconnecter » n'ouvre rien",
+    group: "suites de la déconnexion",
+    file: PLUGIN_PAGE,
+    from: "                                setAskingDisconnect(true);\n",
+    to: "",
+    suites: [DISCONNECT_APP_SUITE],
+  },
+  {
+    name: "#464 : la page d'administration ne dit pas ce que la déconnexion a fait",
+    group: "suites de la déconnexion",
+    file: PLUGIN_PAGE,
+    from: "          onDisconnected={setDisconnectedSaid}\n",
+    to: "          onDisconnected={() => {}}\n",
+    suites: [DISCONNECT_APP_SUITE],
+  },
+  {
+    name: "#464 : l'autre connecteur de La Suite n'est pas éprouvé après la révocation",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: "        ? await sessionSiblingsEndedWith(input)\n        : [];\n",
+    to: "        ? []\n        : [];\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#464 : l'autre connecteur de La Suite est éprouvé même quand la révocation a échoué",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: "      const sessionSiblingsEnded = rows.some(\n        (revocation) => revocation.vendorRevocationRequested === true,\n",
+    to: "      const sessionSiblingsEnded = rows.some(\n        (revocation) => revocation !== null,\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#464 : un connecteur de La Suite qui répond encore est dit tombé",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: "        if (!(await credentials.isLive(held.credentialId))) ended.push(sibling);\n",
+    to: "        ended.push(sibling);\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#464 : la route tait l'autre connecteur de La Suite tombé avec",
+    group: "suites de la déconnexion",
+    file: ROUTES,
+    from: "        ...(outcome.sessionSiblingsEnded\n",
+    to: "        ...(false && outcome.sessionSiblingsEnded\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#464 : la page tait l'autre connecteur de La Suite tombé avec",
+    group: "suites de la déconnexion",
+    file: WORDS,
+    from: "  if (ended.length === 0) return said;\n",
+    to: "  return said;\n",
+    suites: [DISCONNECT_APP_SUITE],
+  },
+  {
+    name: "#464 (revue de la PR 474) : un coffre illisible à l'épreuve de l'autre connecteur fait échouer une déconnexion déjà faite",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: '      } catch (error) {\n        console.warn(\n          JSON.stringify({\n            type: "oauth-session-sibling-unchecked",\n',
+    to: '      } catch (error) {\n        throw error;\n        console.warn(\n          JSON.stringify({\n            type: "oauth-session-sibling-unchecked",\n',
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#464 (revue de la PR 474) : l'épreuve qui n'a pas pu lire le coffre ne laisse rien au journal",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: '        console.warn(\n          JSON.stringify({\n            type: "oauth-session-sibling-unchecked",\n',
+    to: '        [].push(\n          JSON.stringify({\n            type: "oauth-session-sibling-unchecked",\n',
+    suites: [DISCONNECT_SUITE],
   },
 ];
 

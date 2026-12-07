@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -57,6 +57,10 @@ const emmaId = `deco_emma_${suite}`;
 const fannyId = `deco_fanny_${suite}`;
 const ginaId = `deco_gina_${suite}`;
 const hugoId = `deco_hugo_${suite}`;
+const ivyId = `deco_ivy_${suite}`;
+const julesId = `deco_jules_${suite}`;
+const kimId = `deco_kim_${suite}`;
+const lenaId = `deco_lena_${suite}`;
 const people = [
   aliceId,
   brunoId,
@@ -66,6 +70,10 @@ const people = [
   fannyId,
   ginaId,
   hugoId,
+  ivyId,
+  julesId,
+  kimId,
+  lenaId,
 ];
 const SERVERS = [
   "google-drive",
@@ -110,12 +118,16 @@ const sent: Sent[] = [];
 /** Comment Google et Notion répondent : un statut, ou une façon d'échouer. */
 let answer: number | (() => Promise<never>) = 200;
 
+/** Appelé quand le faux fournisseur d'identité a répondu à une révocation, s'il est posé. */
+let afterLaSuiteRevocation: (() => void) | null = null;
+
 /** Les jetons de rafraîchissement remis à chacun, tels que le coffre les détient. */
 const issued = new Map<string, string>();
 
-async function connect(serverId: string, userId: string) {
+/** `session` : la session SSO du faux fournisseur d'identité où Docs ou Fichiers a été connecté. */
+async function connect(serverId: string, userId: string, session?: string) {
   const refreshToken = LA_SUITE.includes(serverId)
-    ? fake.issueRefreshToken(userId)
+    ? fake.issueRefreshToken(userId, session)
     : `rt-${serverId}-${userId}`;
   issued.set(`${serverId}/${userId}`, refreshToken);
   await store.recordConnection({
@@ -304,9 +316,14 @@ beforeAll(async () => {
 
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
-    // Le faux fournisseur d'identité de Docs est un vrai serveur, sur ce poste.
-    if (url.startsWith(fake.revocationUrl)) {
-      return realFetch(input as string, init);
+    /*
+     * Le faux fournisseur d'identité de Docs est un vrai serveur, sur ce poste : son point de
+     * révocation, et son point de jetons, où #464 éprouve l'autre connecteur de La Suite.
+     */
+    if (url.startsWith(fake.revocationUrl) || url.startsWith(fake.tokenUrl)) {
+      const response = await realFetch(input as string, init);
+      if (url.startsWith(fake.revocationUrl)) afterLaSuiteRevocation?.();
+      return response;
     }
     if (url !== GOOGLE_REVOKE && url !== NOTION_REVOKE) {
       throw new Error(`Appel inattendu vers ${url}`);
@@ -554,6 +571,138 @@ describe("ce que chaque fournisseur reçoit", () => {
   });
 });
 
+describe("#464, point 5 : Docs et Fichiers connectés depuis la même session", () => {
+  test("la déconnexion de Docs fait tomber Fichiers chez Keycloak : Escouade le voit, et le dit", async () => {
+    await connect("lasuite-docs", ivyId, "sso-ivy");
+    await connect("lasuite-drive", ivyId, "sso-ivy");
+
+    const response = await disconnect(ivyId, "lasuite-docs");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      vendorRevocationRequested: true,
+      disconnect: "revoked_session",
+      alsoEnded: [{ key: "lasuite-drive", title: "Fichiers" }],
+    });
+    // Le faux fournisseur a retiré la session : Fichiers ne se renouvelle plus.
+    expect(fake.refreshTokenLive(tokenOf("lasuite-drive", ivyId))).toBe(false);
+    // Fichiers n'est plus affiché connecté : son jeton est révoqué au coffre, sa ligne dit retiré.
+    expect(await liveVaultRows("lasuite-drive", ivyId)).toEqual([]);
+    const listed = await store.connectionsFor(ivyId);
+    expect(
+      listed.find((connection) => connection.serverId === "lasuite-drive"),
+    ).toMatchObject({ revoked: true });
+    const [row] = await disconnectionsOf(ivyId, "lasuite-docs");
+    expect(row?.payload).toMatchObject({
+      reason: "self",
+      vendorRevocationRequested: true,
+      sessionSiblingsEnded: ["lasuite-drive"],
+    });
+  });
+
+  test("depuis deux sessions, Fichiers reste connecté, et rien n'est dit de plus", async () => {
+    await connect("lasuite-docs", julesId, "sso-jules-1");
+    await connect("lasuite-drive", julesId, "sso-jules-2");
+
+    const response = await disconnect(julesId, "lasuite-docs");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      vendorRevocationRequested: true,
+      disconnect: "revoked_session",
+    });
+    // Éprouvé, il a répondu : son jeton a tourné, et la connexion tient.
+    expect(await liveVaultRows("lasuite-drive", julesId)).toHaveLength(1);
+    const [row] = await disconnectionsOf(julesId, "lasuite-docs");
+    expect(row?.payload).not.toHaveProperty("sessionSiblingsEnded");
+  });
+
+  test("sans révocation acceptée, Fichiers n'est pas éprouvé", async () => {
+    await connect("lasuite-docs", kimId, "sso-kim");
+    await connect("lasuite-drive", kimId, "sso-kim");
+    const tokenRequests = fake.tokenRequests.length;
+    fake.failRevocationWith(503);
+    let response: Response;
+    try {
+      response = await disconnect(kimId, "lasuite-docs");
+    } finally {
+      fake.failRevocationWith(null);
+    }
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      vendorRevocationRequested: false,
+      revocationFailure: "status_503",
+      disconnect: "revoked_session",
+    });
+    expect(fake.tokenRequests).toHaveLength(tokenRequests);
+    expect(await liveVaultRows("lasuite-drive", kimId)).toHaveLength(1);
+  });
+
+  /*
+   * Revue de la PR 474 : l'épreuve vient après la validation du coffre et avant le registre. Une
+   * lecture du coffre qui y échoue ne doit ni faire répondre « appuyez de nouveau » à une déconnexion
+   * déjà faite, ni empêcher le registre de l'inscrire.
+   */
+  test("un coffre illisible à l'épreuve de Fichiers : la déconnexion de Docs tient, et le registre l'inscrit", async () => {
+    await connect("lasuite-docs", lenaId, "sso-lena");
+    await connect("lasuite-drive", lenaId, "sso-lena");
+    const select = database.select.bind(database);
+    let armed = false;
+    let refused = 0;
+    // La première lecture après la révocation acceptée, celle de l'épreuve, échoue ; une seule.
+    const reads = spyOn(database, "select").mockImplementation(((
+      ...args: Parameters<typeof select>
+    ) => {
+      if (armed) {
+        armed = false;
+        refused += 1;
+        throw new Error("le coffre ne répond pas");
+      }
+      return select(...args);
+    }) as never);
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    const errored = spyOn(console, "error").mockImplementation(() => {});
+    afterLaSuiteRevocation = () => {
+      armed = true;
+    };
+    let response: Response;
+    let logged: string;
+    try {
+      response = await disconnect(lenaId, "lasuite-docs");
+    } finally {
+      afterLaSuiteRevocation = null;
+      reads.mockRestore();
+      logged = JSON.stringify([...warned.mock.calls, ...errored.mock.calls]);
+      warned.mockRestore();
+      errored.mockRestore();
+    }
+
+    expect(refused).toBe(1);
+    expect(response.status).toBe(200);
+    // Rien n'est dit de Fichiers : l'épreuve n'a rien pu lire.
+    expect(await response.json()).toEqual({
+      vendorRevocationRequested: true,
+      disconnect: "revoked_session",
+    });
+    await expectNothingHeld("lasuite-docs", lenaId);
+    const [row] = await disconnectionsOf(lenaId, "lasuite-docs");
+    expect(row?.payload).toMatchObject({
+      reason: "self",
+      vendorRevocationRequested: true,
+    });
+    expect(row?.payload).not.toHaveProperty("sessionSiblingsEnded");
+    // Le journal dit que l'épreuve n'a pas eu lieu, sans jeton, secret ni adresse.
+    expect(logged).toContain("oauth-session-sibling-unchecked");
+    expect(logged).not.toContain("oauth-disconnect-failed");
+    expect(logged).not.toContain(tokenOf("lasuite-docs", lenaId));
+    expect(logged).not.toContain(tokenOf("lasuite-drive", lenaId));
+    expect(logged).not.toContain(DOCS_CLIENT.clientSecret);
+    expect(logged).not.toContain(fake.revocationUrl);
+    expect(logged).not.toContain("127.0.0.1");
+  });
+});
+
 describe("la révocation ne bloque jamais la déconnexion", () => {
   /** Déconnecte `userId` de `serverId` pendant que le fournisseur répond `failure`. */
   async function disconnectWhile(
@@ -699,6 +848,8 @@ describe("ce que la route refuse, et ce qu'elle n'écrit pas", () => {
     expect(row?.payload).toMatchObject({
       reason: "self",
       vendorRevocationRequested: false,
+      // #464 : la raison pour laquelle rien n'a été demandé.
+      revocationSkipped: "vault_revoked",
     });
     expect(row?.payload).not.toHaveProperty("revocationFailure");
   });

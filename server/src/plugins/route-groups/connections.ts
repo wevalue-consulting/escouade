@@ -1729,6 +1729,18 @@ export function mountConnectionRoutes({
           ? { revocationFailure: outcome.revocationFailure }
           : {}),
         disconnect: disconnectRevocation(entry),
+        /*
+         * Escouade (#464) : l'autre connecteur de La Suite que la révocation a fait tomber chez
+         * Keycloak, nommé pour que la page le dise. Son titre, jamais une adresse.
+         */
+        ...(outcome.sessionSiblingsEnded
+          ? {
+              alsoEnded: outcome.sessionSiblingsEnded.map((key) => ({
+                key,
+                title: catalogueEntry(key)?.title ?? key,
+              })),
+            }
+          : {}),
       });
     } catch (error) {
       /*

@@ -23,6 +23,7 @@ import {
   NotConnected,
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
+import { DisconnectOwnAccountDialog } from "@/components/plugins/disconnect-own-account";
 import { SkippedToolsNotice } from "@/components/plugins/skipped-tools-notice";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -316,6 +317,13 @@ export function PluginPage({
   const connectionsUnreadable = connections.error !== null;
 
   const [error, setError] = useState<string | null>(null);
+  /*
+   * Escouade (#464) : la déconnexion de son propre compte, sur la ligne « Votre compte » d'un
+   * connecteur OAuth personnel. Ce qu'elle a fait est dit en haut de la page, la ligne repassant
+   * aussitôt à « Connecter ».
+   */
+  const [askingDisconnect, setAskingDisconnect] = useState(false);
+  const [disconnectedSaid, setDisconnectedSaid] = useState<string | null>(null);
   const [dialog, setDialog] = useState<OpenDialog>(null);
   /** Which way the mode-switch confirmation is asking, or null while it is closed. */
   const [modeTarget, setModeTarget] = useState<"personal" | "shared" | null>(
@@ -695,6 +703,26 @@ export function PluginPage({
         <p className="break-words text-destructive text-sm" role="alert">
           {error}
         </p>
+      ) : null}
+
+      {/* Escouade (#464) : ce que la déconnexion a fait, et ce qui reste à faire chez le fournisseur. */}
+      {disconnectedSaid ? (
+        <p className="break-words text-sm" role="status">
+          {disconnectedSaid}
+        </p>
+      ) : null}
+      {entry && auth === "user-oauth" ? (
+        <DisconnectOwnAccountDialog
+          connector={{
+            key,
+            title: entry.title,
+            vendor: entry.vendor,
+            disconnect: entry.disconnect,
+          }}
+          onDisconnected={setDisconnectedSaid}
+          onOpenChange={setAskingDisconnect}
+          open={askingDisconnect}
+        />
       ) : null}
 
       {/*
@@ -1326,6 +1354,24 @@ export function PluginPage({
                           <span className="text-muted-foreground text-xs">
                             {t("Connecté", "Connected")}
                           </span>
+                          {/*
+                           * Escouade (#464) : la même déconnexion que sur la page de l'application,
+                           * confirmée par le même dialogue. Seul le compte de qui la demande part.
+                           */}
+                          {entry ? (
+                            <Button
+                              onClick={() => {
+                                setError(null);
+                                setDisconnectedSaid(null);
+                                setAskingDisconnect(true);
+                              }}
+                              size="sm"
+                              type="button"
+                              variant="outline"
+                            >
+                              {t("Déconnecter", "Disconnect")}
+                            </Button>
+                          ) : null}
                         </>
                       ) : (
                         <>
@@ -1335,6 +1381,7 @@ export function PluginPage({
                             disabled={connectSelf.isPending}
                             onClick={() => {
                               setError(null);
+                              setDisconnectedSaid(null);
                               connectSelf.mutate(key);
                             }}
                             size="sm"

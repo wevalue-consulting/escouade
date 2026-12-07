@@ -410,8 +410,9 @@ poser pour cela. Toute la lecture, poignée de main MCP comprise, tient en 15 se
 Flux sortants du serveur : `mcp.notion.com` seulement. Le serveur MCP (`/mcp`), l'enregistrement du
 client (`/register`) et le point de jetons (`/token`), qui sert aussi à révoquer le jeton d'une
 personne : celui d'un consentement refusé au compte d'une autre personne (#313), celui d'une
-personne qui se déconnecte elle-même (#75), et celui de chaque personne concernée quand un
-administrateur la retire d'Escouade ou retire le connecteur (#341). Une reconnexion n'y envoie rien (#354, arbitrage du pilote) : que révoquer l'ancien jeton ne coupe pas
+personne qui se déconnecte elle-même (#75), celui qu'un administrateur révoque dans
+**Identifiants** (#464), et celui de chaque personne concernée quand un administrateur la retire
+d'Escouade ou retire le connecteur (#341). Une reconnexion n'y envoie rien (#354, arbitrage du pilote) : que révoquer l'ancien jeton ne coupe pas
 la nouvelle connexion n'est pas vérifié contre le vrai Notion (`mcp.replaced_grant_kept`,
 `reach_unverified`). La
 description du serveur d'autorisation de Notion (`/.well-known/oauth-authorization-server`) publie
@@ -440,8 +441,9 @@ Flux sortants du serveur, tous par le même `fetch` du processus serveur, et ver
 - `oauth2.googleapis.com/revoke` : la révocation du jeton d'une personne, un `POST` du jeton seul,
   comme Google le documente, sans le secret du client. Celui d'un consentement refusé au compte
   d'une autre personne (#313 ; un compte que Google ne dit pas n'est pas révoqué, #341), celui d'une
-  personne qui se déconnecte elle-même (#75), et celui de chaque personne concernée quand un
-  administrateur la retire d'Escouade ou retire le connecteur (#341), avant de l'effacer du coffre.
+  personne qui se déconnecte elle-même (#75), celui qu'un administrateur révoque dans
+  **Identifiants** (#464), et celui de chaque personne concernée quand un administrateur la retire
+  d'Escouade ou retire le connecteur (#341), avant de l'effacer du coffre.
   Un échec ne bloque ni le retrait ni la déconnexion et va au registre
   (`mcp.account_disconnected`, `revocationFailure`) ; les révocations d'un retrait partent l'une
   après l'autre, 10 secondes au plus chacune. Même hôte que le point de jetons : un pare-feu qui
@@ -479,7 +481,7 @@ jamais complétée ni devinée.
 | `LASUITE_OIDC_AUTHORIZATION_URL` | Le point d'autorisation du fournisseur d'identité, où la personne consent. |
 | `LASUITE_OIDC_TOKEN_URL` | Son point de jetons, où Escouade échange le code puis renouvelle le jeton. |
 | `LASUITE_OIDC_SCOPES` | Facultatif. Les scopes demandés, séparés par des espaces ; `openid` est obligatoire. Par défaut `openid offline_access`. Avec ProConnect, qui ne connaît pas `offline_access` : `openid`. |
-| `LASUITE_OIDC_REVOCATION_URL` | Facultatif. Le point de révocation du même fournisseur (RFC 7009), sur l'hôte de `LASUITE_OIDC_TOKEN_URL`. Posée, Escouade y révoque le jeton de rafraîchissement d'une personne quand il cesse de le détenir : personne qui se déconnecte elle-même (#75), personne retirée d'Escouade, connecteur Docs retiré, ou consentement refusé au retour parce que le compte rendu n'est pas le sien (#313) ; et l'ancien jeton d'une reconnexion, quand cela ne coupe aucune connexion de la personne (#354). Keycloak : `…/protocol/openid-connect/revoke`. ProConnect : `https://auth.agentconnect.gouv.fr/api/v2/token/revocation` (publiée dans sa configuration OpenID le 06/12/2026). |
+| `LASUITE_OIDC_REVOCATION_URL` | Facultatif. Le point de révocation du même fournisseur (RFC 7009), sur l'hôte de `LASUITE_OIDC_TOKEN_URL`. Posée, Escouade y révoque le jeton de rafraîchissement d'une personne quand il cesse de le détenir : personne qui se déconnecte elle-même (#75), jeton révoqué par un administrateur dans **Identifiants** (#464), personne retirée d'Escouade, connecteur Docs retiré, ou consentement refusé au retour parce que le compte rendu n'est pas le sien (#313) ; et l'ancien jeton d'une reconnexion, quand cela ne coupe aucune connexion de la personne (#354). Keycloak : `…/protocol/openid-connect/revoke`. ProConnect : `https://auth.agentconnect.gouv.fr/api/v2/token/revocation` (publiée dans sa configuration OpenID le 06/12/2026). |
 
 Les adresses sont en https, sans identifiant, paramètre ni fragment. Une adresse en http n'est
 admise que si son hôte est nommé dans `MCP_ALLOWED_HOSTS` (une pile de test, un réseau interne).
@@ -712,7 +714,8 @@ pour le connecteur est ignorée : chaque appel part vers celle de la configurati
 
 Le jeton Fichiers d'une personne est effacé et, avec `LASUITE_OIDC_REVOCATION_URL`, révoqué chez le
 fournisseur d'identité dans les mêmes cas que celui de Docs : personne qui se déconnecte elle-même
-(#75), personne retirée d'Escouade, ou connecteur Fichiers retiré. Le jeton
+(#75), jeton révoqué par un administrateur dans **Identifiants** (#464), personne retirée
+d'Escouade, ou connecteur Fichiers retiré. Le jeton
 d'un consentement refusé au compte d'une autre personne (#313) est révoqué de même, sans être
 attendu, en parallèle de la redirection ; celui d'un compte inconnu ne l'est pas (#341). L'ancien
 jeton d'une reconnexion suit la règle de Docs (#354) : jamais révoqué quand cela ferait tomber la

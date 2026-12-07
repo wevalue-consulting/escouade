@@ -613,6 +613,11 @@ export type OwnDisconnection = {
   vendorRevocationRequested: boolean;
   revocationFailure?: string;
   disconnect?: DisconnectRevocation | null;
+  /**
+   * Escouade (#464) : l'autre connecteur de La Suite que la révocation a fait tomber chez le
+   * fournisseur d'identité (Fichiers quand on déconnecte Docs, et l'inverse).
+   */
+  alsoEnded?: { key: string; title: string }[];
 };
 
 /**

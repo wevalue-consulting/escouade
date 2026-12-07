@@ -41,10 +41,10 @@ ligne.
 | Serveurs MCP internes (pile d'essai Grist, `docker/mcp/`) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
 | Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (écran Connecteurs) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
 | Lectures en tâche de fond pour la mémoire (sources automatiques) | **Fermées par défaut.** Ouvertes par `OPENBOT_MEMORY_SOURCE_DEFAULTS=true` : chaque application qu'une personne connecte avec son compte devient une source de mémoire de ses collègues IA, lue en tâche de fond, à son nom. `server/src/sovereign-defaults.ts` écrit `OPENBOT_MEMORY_SOURCE_DEFAULTS=false` quand la variable est absente ou vide ; `true`, `1`, `false` et `0` sont les seules valeurs admises, toute autre refuse le démarrage. Fermées, elles n'arrêtent que les nouvelles sources : celles déjà adoptées restent, et une personne en ajoute une à la main. |
-| Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts` : jetons (`oauth2.googleapis.com/token`, `mcp.notion.com/token`) et révocation du jeton d'une personne, quand son consentement est refusé au compte d'une autre personne, quand elle se déconnecte elle-même, ou quand un administrateur la retire ou retire le connecteur (`oauth2.googleapis.com/revoke` ; chez Notion, son point de jetons). Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
+| Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts` : jetons (`oauth2.googleapis.com/token`, `mcp.notion.com/token`) et révocation du jeton d'une personne, quand son consentement est refusé au compte d'une autre personne, quand elle se déconnecte elle-même, quand un administrateur révoque son jeton dans **Identifiants** (#464), ou quand un administrateur la retire ou retire le connecteur (`oauth2.googleapis.com/revoke` ; chez Notion, son point de jetons). Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
 | Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Ce qu'un tiers a écrit (courriel, invitation, nom ou texte d'un fichier) arrive au modèle sans caractère invisible, et chaque champ d'une ligne sur une seule ligne (#328, plus bas). Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
-| Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité, son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
-| Fichiers (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DRIVE_URL` et les deux `LASUITE_OIDC_*` requises (mêmes règles d'adresse que Docs) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Fichiers**). Puis, avec le compte de chaque personne, vers le fournisseur d'identité (jetons, révocation si écrite), l'API externe de Fichiers (`/external_api/v1.0`) et la route d'un fichier chez Fichiers (`/media/item/<id>/…`, l'adresse que Fichiers donne pour ce fichier, vérifiée avant l'appel) : le jeton ne part que là. Un dépôt envoie le contenu au stockage objet de Fichiers, à l'adresse pré-signée que Fichiers rend, **sans** le jeton, et seulement si elle est sur `LASUITE_DRIVE_STORAGE_URL` (même origine, chemin du seau) ; sans cette variable, le dépôt est fermé. Aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#fichiers-la-suite-numérique--le-compte-de-chaque-personne). |
+| Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité (aussi, après la déconnexion de Fichiers par la personne, pour éprouver sa connexion Docs, #464), son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
+| Fichiers (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DRIVE_URL` et les deux `LASUITE_OIDC_*` requises (mêmes règles d'adresse que Docs) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Fichiers**). Puis, avec le compte de chaque personne, vers le fournisseur d'identité (jetons, révocation si écrite ; le point de jetons aussi après la déconnexion de Docs par la personne, pour éprouver sa connexion Fichiers, #464), l'API externe de Fichiers (`/external_api/v1.0`) et la route d'un fichier chez Fichiers (`/media/item/<id>/…`, l'adresse que Fichiers donne pour ce fichier, vérifiée avant l'appel) : le jeton ne part que là. Un dépôt envoie le contenu au stockage objet de Fichiers, à l'adresse pré-signée que Fichiers rend, **sans** le jeton, et seulement si elle est sur `LASUITE_DRIVE_STORAGE_URL` (même origine, chemin du seau) ; sans cette variable, le dépôt est fermé. Aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#fichiers-la-suite-numérique--le-compte-de-chaque-personne). |
 | Grist (composition `docker/grist/`, application Grist d'Escouade) | **Fermé par défaut côté Escouade.** L'application Grist n'appelle Grist que quand l'exploitant écrit `LASUITE_GRIST_URL`, `LASUITE_GRIST_API_KEY` et `LASUITE_GRIST_ORG` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec la clé du compte de service, vers l'API de Grist à cette adresse (`/api`), et nulle part ailleurs : aucune redirection n'est suivie. Ce qui part : identifiants de documents, de tables et de colonnes, filtres, valeurs écrites. Le serveur Grist appelle le fournisseur d'identité de `GRIST_OIDC_IDP_ISSUER` (découverte, jetons, profil). `REQUEST`, webhooks, télémétrie, vérification automatique des versions, liste de widgets et passage à l'édition complète sont coupés en dur (`tests/grist-compose.test.ts`). **Limites** : rien ne filtre ses sorties sur le réseau (réseau Docker `grist`, où le serveur d'Escouade est le seul autre conteneur) ; le bouton « Vérifier maintenant » du panneau d'administration envoie l'identifiant de l'installation et sa version à Grist Labs. Les formules n'ont pas de réseau, tant que leur bac à sable tient. La copie des sauvegardes part du conteneur `sauvegarde`, vers le S3 de `SAUVEGARDE_S3_BUCKET` s'il est écrit : chiffrée par age si `SAUVEGARDE_AGE_DESTINATAIRES` l'est, en clair sinon. Voir [Grist](#grist). |
 | Messagerie de l'organisation (IMAP et SMTP) | **Fermée par défaut.** Ouverte seulement quand l'exploitant écrit `MESSAGERIE_IMAP_URL`, `MESSAGERIE_SMTP_URL` et `MESSAGERIE_DOMAINES` (chiffrement exigé : TLS, ou STARTTLS obligatoire ; le clair seulement pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec l'accès de la personne de la session, vers ces deux serveurs, et nulle part ailleurs. L'accès de chaque agent (identifiant et mot de passe) est dans le coffre du déploiement, chiffré par `KEY_ENCRYPTION_KEY`, posé par l'exploitant (`server/scripts/messagerie-acces.ts`, sur l'entrée standard), jamais montré au modèle ni écrit au registre. Chaque envoi est soumis à l'agent à chaque fois (carte fermée), et refusé avant la carte si un destinataire est hors de `MESSAGERIE_DOMAINES` ou si son adresse route ailleurs (`%`, `!`) ; un brouillon suit la même règle ; ni transfert, ni copie cachée, ni pièce jointe envoyée ; rien n'est déplacé vers la corbeille ni vers une boîte d'envoi, et aucun brouillon n'est déplacé. Une pièce jointe reçue, PDF ou texte, est lue dans le conteneur et ne part nulle part, OCR compris, même ouvert (voir [Les PDF joints](#les-pdf-joints)). Une routine ou une responsabilité lancée sans l'agent n'ouvre pas sa boîte. Le registre garde le dossier, l'uid, le Message-ID, le nom d'une pièce jointe lue et les destinataires, jamais un sujet, un texte ni le contenu d'une pièce jointe. Ce qu'un expéditeur ou un tiers a pu écrire arrive au modèle et au registre sans caractère invisible, et chaque champ d'en-tête sur une seule ligne. Cela vaut pour le sujet, les noms et les adresses (le nom entre guillemets, dans `search_mail` comme dans `read_mail`), le Message-ID (borné à 998 octets), le nom d'une pièce jointe et les noms de dossiers (bornés à 200 caractères) ; voir [Les PDF joints](#les-pdf-joints) (#298, #310, #335). Hors des noms de dossiers, ces champs ont leur Markdown échappé, et une adresse n'arrive que valide, entre `<…>`, sinon elle est dite illisible (#346, #358, voir [Ce qu'un collègue IA peut faire](#ce-quun-collègue-ia-peut-faire)). Vérifié contre une messagerie de test par `server/tests/messagerie.integration.test.ts`. Voir la [configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne). |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. Ouvert, un courtier échappe aux garanties des connecteurs Microsoft 365 et Notion de cette page : il pourrait proposer Outlook avec envoi, ou Notion par un compte partagé. |
@@ -215,9 +215,9 @@ ligne.
     et la révocation n'en laisse aucune trace.
   - La révocation n'est pas essayée contre le vrai Google ni le vrai Notion dans ce dépôt : contre
     des fournisseurs simulés seulement.
-- **Quand Escouade cesse de détenir le jeton d'une personne (#75, #341)** : la personne se
-  déconnecte elle-même, un administrateur retire la personne d'Escouade, ou retire le connecteur.
-  Escouade révoque d'abord le jeton de
+- **Quand Escouade cesse de détenir le jeton d'une personne (#75, #341, #464)** : la personne se
+  déconnecte elle-même, un administrateur révoque son jeton dans **Identifiants**, la retire
+  d'Escouade, ou retire le connecteur. Escouade révoque d'abord le jeton de
   rafraîchissement chez le fournisseur, tant que le coffre le lit encore, puis l'efface du coffre.
   Le registre (`mcp.account_disconnected`) dit si le fournisseur l'a accepté
   (`vendorRevocationRequested`) et, sinon, pourquoi (`revocationFailure`) ; la page du registre dit
@@ -266,6 +266,35 @@ ligne.
     son consentement elle-même dans « Mes applications ». Après, la page dit si le fournisseur a
     confirmé, et sinon où couper l'accès. Un administrateur ne retire pas par cette route le compte
     d'une autre personne : il la retire d'Escouade, ou retire le connecteur.
+    **Sous le verrou de la ligne du coffre (#464).** Le rafraîchissement d'un jeton verrouille sa
+    ligne du coffre (`FOR UPDATE`) pendant l'échange chez le fournisseur et, chez un fournisseur qui
+    fait tourner ses jetons, y écrit le nouveau. La déconnexion lisait le jeton sans ce verrou : un
+    rafraîchissement tombé entre la lecture et la révocation pouvait écrire un nouveau jeton, et la
+    révocation partait avec l'ancien. Le registre disait « révoqué » ; le nouveau jeton, effacé du
+    coffre avec la ligne, pouvait rester valable chez le fournisseur. La déconnexion prend
+    maintenant le même verrou, lit le jeton sous lui, révoque, puis efface : un rafraîchissement
+    qui tombe pendant ce temps attend, puis trouve le jeton révoqué et ne présente rien (testé,
+    l'attente du verrou observée dans Postgres). Le verrou est tenu pendant l'appel au fournisseur,
+    10 secondes au plus, comme le rafraîchissement le tient pendant le sien ; il n'arrête que les
+    appels de cette personne à ce connecteur. **Limite** : le retrait d'une personne ou du
+    connecteur lit encore le jeton sans ce verrou ; la même course y reste possible (relevé par
+    #464, non traité). La reconnexion n'y est pas exposée : elle lit l'ancien jeton sur la ligne que
+    `credentials.rotate` tient verrouillée.
+    **Un registre qui échoue (#464)** ne défait pas la déconnexion : le coffre est déjà validé, la
+    page dit ce qui s'est passé, et l'échec est écrit au journal du serveur
+    (`oauth-disconnect-not-recorded`, avec le connecteur, la personne et la réponse du fournisseur,
+    sans jeton ni adresse). Ce journal est alors la seule trace de la déconnexion.
+  - **Un administrateur révoque le jeton d'une personne dans Identifiants (#464)** : la ligne
+    `mcp_user_token` d'un connecteur OAuth du catalogue est d'abord révoquée chez le fournisseur,
+    sous le même verrou et avec la même règle (10 secondes au plus, sans redirection, un échec ne
+    bloque pas), puis au coffre. Avant #464, cette révocation n'appelait personne : le jeton restait
+    valable chez Google ou Notion, et la déconnexion qui suivait n'avait plus rien à lui présenter,
+    le coffre refusant de lire un jeton révoqué. Le registre écrit `credential.revoked` avec
+    l'administrateur pour auteur, `server`, `owner` et la réponse du fournisseur ; un échec y est
+    « Non abouti » (`credential.revoked:revocation_failed`, vue « Sans suite »). La déconnexion qui
+    suit efface la connexion sans rien demander et l'écrit (`revocationSkipped: vault_revoked`). Un
+    jeton révoqué au coffre avant #464 n'a pas été révoqué chez le fournisseur et ne peut plus
+    l'être par Escouade : seule la personne peut retirer l'accès chez le fournisseur.
 - **Quand une personne reconnecte un connecteur (#354)** : le nouveau jeton de rafraîchissement
   remplace l'ancien dans le coffre. Une fois le nouveau rangé, Escouade révoque l'ancien chez le
   fournisseur, sans que la personne attende, avec la même porte que le jeton refusé (10 secondes au
@@ -368,6 +397,18 @@ ligne.
   C'est le sens sûr, un accès retiré, mais la personne doit se reconnecter. Ce n'est pas l'effet
   « tout le projet » de Google : seules les connexions de la même session SSO tombent. Non vérifié
   sur ProConnect, ni sur une autre version de Keycloak.
+
+  **Après la déconnexion de Docs ou de Fichiers par la personne (#464)**, et seulement si le
+  fournisseur d'identité a accepté la révocation, Escouade éprouve l'autre connecteur de La Suite de
+  cette personne s'il est connecté : un renouvellement au point de jetons du fournisseur d'identité,
+  celui que chaque appel du connecteur contacte déjà, avec la même borne. Sur `invalid_grant`, son
+  jeton est révoqué au coffre, la page le dit retiré, la confirmation le nomme, et le registre de la
+  déconnexion le porte (`sessionSiblingsEnded`). Sinon il reste connecté, son jeton ayant seulement
+  tourné. Aucune autre destination ; un fournisseur muet ne change rien à la déconnexion. Un coffre
+  qui ne se lit pas pendant l'épreuve non plus : la déconnexion reste faite et inscrite au registre,
+  l'autre connecteur reste affiché connecté jusqu'à son prochain appel, et le journal du serveur
+  l'écrit (`oauth-session-sibling-unchecked`, avec les deux connecteurs et la personne, sans jeton
+  ni adresse).
 
   Pour une reconnexion, ce sens-là ne serait pas sûr : c'est la connexion que la personne vient de
   refaire, ou celle qu'elle n'a pas touchée, qui tomberait. D'où la règle de #354 plus haut. Vérifié
@@ -696,8 +737,8 @@ ligne.
   Escouade. Le rendu d'OpenTag n'est pas vérifié par Escouade (limite écrite dans le guide des
   administrateurs). Au premier niveau, Docs crée le document en accès restreint. Docs vérifie chaque jeton auprès du fournisseur d'identité (introspection) et n'admet que
   le client d'Escouade (`OIDC_RS_ALLOWED_AUDIENCES`) : l'exploitant de Docs garde la main sur l'accès.
-  Quand Escouade cesse de détenir le jeton Docs d'une personne (elle se déconnecte, elle est
-  retirée, ou le connecteur l'est), il le révoque d'abord chez le fournisseur d'identité si
+  Quand Escouade cesse de détenir le jeton Docs d'une personne (elle se déconnecte, un
+  administrateur le révoque dans Identifiants, elle est retirée, ou le connecteur l'est), il le révoque d'abord chez le fournisseur d'identité si
   l'exploitant a écrit
   `LASUITE_OIDC_REVOCATION_URL` (RFC 7009) ; le registre dit si le fournisseur l'a accepté
   (`vendorRevocationRequested`) et, sinon, pourquoi (`revocationFailure`). Sans cette variable, le

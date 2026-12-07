@@ -369,6 +369,9 @@ const TYPE_WORDS: Record<string, string> = {
   // Escouade (#354) : une variante (`shared/audit-filters.ts`), demandée comme un type.
   "mcp.account_disconnected:revocation_failed":
     "Disconnect an account, not revoked at the vendor",
+  // Escouade (#464) : le jeton d'une personne révoqué par un administrateur, pas chez le fournisseur.
+  "credential.revoked:revocation_failed":
+    "Remove a credential, not revoked at the vendor",
 };
 
 /** One event type as a filter names it: a kind of row, then how it ended where that matters. */

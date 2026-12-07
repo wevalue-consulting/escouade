@@ -696,8 +696,8 @@ validiez. Vous ne déconnectez que votre propre compte : ceux de vos collègues 
   votre jeton. Chez Google, cela retire tout l'accès que votre compte avait donné à Escouade.
 - **Docs et Fichiers** : de même chez votre fournisseur d'identité, si votre administration l'a
   prévu. La révocation peut aussi couper l'autre (Fichiers quand vous déconnectez Docs, et
-  l'inverse) si vous les avez connectés au même moment : connectez-le de nouveau si un collègue IA
-  vous le demande. Sinon, votre jeton est effacé d'Escouade et reste valable chez le fournisseur
+  l'inverse) si vous les avez connectés depuis la même session de connexion. Escouade le vérifie
+  aussitôt : s'il est tombé, la page vous le dit, et il apparaît à reconnecter. Sinon, votre jeton est effacé d'Escouade et reste valable chez le fournisseur
   jusqu'à son expiration : la confirmation le dit.
 - **Microsoft 365** : Microsoft ne permet pas à Escouade de révoquer votre consentement. Escouade
   efface votre jeton ; pour retirer aussi votre consentement, ouvrez « Mes applications » dans

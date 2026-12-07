@@ -1626,8 +1626,9 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
   `LASUITE_OIDC_REVOCATION_URL`, il est d'abord révoqué chez le fournisseur d'identité, sinon il y
   expire à sa date. Un échec de révocation n'empêche pas l'effacement et est inscrit au registre.
   Chez Keycloak, la révocation retire aussi la connexion Fichiers de la personne si elle vient de la
-  même session SSO, avec le même client : la confirmation dit que cela peut arriver, et la personne
-  la refait si besoin. Les révocations
+  même session SSO, avec le même client : la confirmation dit que cela peut arriver. Quand la
+  personne se déconnecte elle-même, Escouade éprouve aussitôt l'autre connexion (un renouvellement
+  au fournisseur d'identité) : si elle est tombée, la page le dit et la montre à reconnecter (#464). Les révocations
   d'un retrait partent l'une après l'autre, 10 secondes au plus chacune : si le fournisseur ne
   répond pas, retirer Docs pour N personnes peut prendre jusqu'à N × 10 secondes.
 - Une reconnexion par-dessus une connexion encore valide (#354) : une fois le nouveau jeton rangé,
@@ -1820,7 +1821,23 @@ ici). Microsoft 365 n'a rien à révoquer : la confirmation envoie la personne r
 consentement dans « Mes applications » de son compte Microsoft. Le jeton est effacé du coffre même
 si la révocation échoue, et le registre écrit `mcp.account_disconnected` avec `reason: self` et la
 personne pour auteur. Elle ne retire que son propre compte : un administrateur qui veut couper
-celui d'une autre personne la retire d'Escouade, ou retire le connecteur.
+celui d'une autre personne la retire d'Escouade, ou retire le connecteur. Un administrateur
+déconnecte aussi son propre compte depuis la page d'administration du connecteur (**Votre compte**,
+**Déconnecter**), avec la même confirmation (#464). Si le registre ne peut pas écrire la ligne, la
+déconnexion reste faite et la page le dit ; l'échec est écrit au journal du serveur
+(`oauth-disconnect-not-recorded`, sans jeton ni adresse), seule trace de cette déconnexion (#464).
+
+**Un administrateur révoque le jeton d'une personne dans Identifiants (#464).** **Administration >
+Identifiants**, **Révoquer** sur une ligne `mcp_user_token` d'un connecteur OAuth du catalogue :
+Escouade révoque d'abord le jeton chez le fournisseur, avec la règle de la déconnexion (10 secondes
+au plus, sans redirection, sans bloquer), puis au coffre. Le registre écrit `credential.revoked`,
+avec l'administrateur pour auteur, la personne (`owner`), le connecteur (`server`) et ce que le
+fournisseur a répondu ; un échec y est « Non abouti », dans la vue « Sans suite ». La connexion de
+la personne reste inscrite : sa page lui dit que l'accès a été retiré et lui propose de se
+reconnecter. Si elle se déconnecte ensuite, rien ne repart chez le fournisseur, et le registre le
+dit (`revocationSkipped: vault_revoked`). Microsoft 365 et Docs ou Fichiers sans
+`LASUITE_OIDC_REVOCATION_URL` n'ont rien à révoquer ; l'accès d'une messagerie, rangé sous le même
+genre, ne part chez personne.
 
 **Une reconnexion (#354).** Le nouveau jeton remplace l'ancien dans le coffre, mais Escouade ne
 révoque pas l'ancien chez Notion, par arbitrage du pilote. Que cette révocation ne retire pas aussi

@@ -95,10 +95,17 @@ export function startFakeLaSuite(input: {
     accessTokens.set(token, owner);
     return token;
   };
-  const issueRefreshToken = (owner: string) => {
+  /**
+   * #464 : la session SSO de chaque jeton, quand le test en pose une. Keycloak retire, avec le jeton
+   * hors ligne qu'on révoque, la session de ce client : les autres jetons de la même session tombent
+   * avec (vérifié sur Keycloak 26.1.3 avec un même client).
+   */
+  const sessions = new Map<string, string>();
+  const issueRefreshToken = (owner: string, session?: string) => {
     minted += 1;
     const token = `refresh-${owner}-${minted}`;
     refreshTokens.set(token, owner);
+    if (session !== undefined) sessions.set(token, session);
     return token;
   };
 
@@ -384,7 +391,12 @@ export function startFakeLaSuite(input: {
           return json(failRevocationWith, { error: "temporarily_unavailable" });
         if (request.method !== "POST" || !form.get("client_id"))
           return json(401, { error: "invalid_client" });
-        refreshTokens.delete(form.get("token") ?? "");
+        const revoked = form.get("token") ?? "";
+        const session = sessions.get(revoked);
+        refreshTokens.delete(revoked);
+        if (session !== undefined)
+          for (const [token, of] of sessions)
+            if (of === session) refreshTokens.delete(token);
         return new Response(null, { status: 200 });
       }
       tokenRequests.push(form);
@@ -394,13 +406,13 @@ export function startFakeLaSuite(input: {
       const presented = form.get("refresh_token") ?? "";
       const owner = refreshTokens.get(presented);
       if (!owner) return json(400, { error: "invalid_grant" });
-      // Rotation : le jeton présenté ne servira plus.
+      // Rotation : le jeton présenté ne servira plus. Le suivant reste dans la même session.
       refreshTokens.delete(presented);
       return json(200, {
         token_type: "Bearer",
         expires_in: 300,
         access_token: issueAccessToken(owner),
-        refresh_token: issueRefreshToken(owner),
+        refresh_token: issueRefreshToken(owner, sessions.get(presented)),
         scope: "openid offline_access",
       });
     },
