@@ -135,6 +135,15 @@ test("le retrait dit le singulier, et l'absence de compte", async () => {
   );
 });
 
+/**
+ * La fonction d'une mutation, exigée : un `?.` sur une fonction absente rendrait `undefined`, et un
+ * test qui attend `undefined` passerait sans rien avoir appelé (`server/tests/assertion-shape.test.ts`).
+ */
+function required<T>(run: T | undefined): T {
+  if (run === undefined) throw new Error("la mutation n'a pas de fonction");
+  return run;
+}
+
 test("une réponse sans nombre dit le retrait sans échouer : le fournisseur est déjà retiré", async () => {
   expect(await removeAcme("trois")).toBe("Removed “acme”.");
   const mutation = deleteIdentityProviderMutationOptions(new QueryClient());
@@ -142,9 +151,8 @@ test("une réponse sans nombre dit le retrait sans échouer : le fournisseur est
     "DELETE /api/admin/identity-providers/acme": () =>
       new Response(null, { status: 204 }),
   };
-  expect(
-    await mutation.mutationFn?.("acme", undefined as never),
-  ).toBeUndefined();
+  const remove = required(mutation.mutationFn);
+  expect(await remove("acme", undefined as never)).toBeUndefined();
 });
 
 const INPUT = {
@@ -160,7 +168,7 @@ async function registerRefusedWith(answer: () => Response) {
   answers = { "POST /api/auth/sso/register": answer };
   const mutation = registerIdentityProviderMutationOptions(new QueryClient());
   try {
-    await mutation.mutationFn?.(INPUT, undefined as never);
+    await required(mutation.mutationFn)(INPUT, undefined as never);
   } catch (refusal) {
     return (refusal as Error).message;
   }
@@ -198,8 +206,13 @@ test("un enregistrement accepté invalide la liste, comme avant", async () => {
   const client = new QueryClient();
   client.setQueryData(identityProviderKeys.list(), []);
   const mutation = registerIdentityProviderMutationOptions(client);
-  await mutation.mutationFn?.(INPUT, undefined as never);
-  await mutation.onSuccess?.(undefined, INPUT, undefined, undefined as never);
+  await required(mutation.mutationFn)(INPUT, undefined as never);
+  await required(mutation.onSuccess)(
+    undefined,
+    INPUT,
+    undefined,
+    undefined as never,
+  );
   expect(client.getQueryState(identityProviderKeys.list())?.isInvalidated).toBe(
     true,
   );
