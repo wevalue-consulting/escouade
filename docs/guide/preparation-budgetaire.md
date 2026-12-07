@@ -46,4 +46,8 @@ Les écarts en euros figurent en colonne E et les taux en colonne F sur chaque l
 
 Le total des dépenses d'investissement de 2026 reste **à vérifier**. Le total des équipements couvre une partie de la section. Le rapport `rapport-2025.pdf` situe le regroupement des tournées de collecte page 1 et la réception de la toiture de la médiathèque page 2. La cause de l'évolution des dépenses de 2026 reste **à vérifier**. Pour le rapport d'orientation, demandez les hypothèses de recettes et de financement, la programmation des investissements et les décisions d'arbitrage.
 
+### Extrait de note à comparer avec la réponse
+
+> **Projet pour relecture par la direction des finances.** Les dépenses de fonctionnement proposées passent de 500 000 € en 2025 à 520 000 € en 2026 (`maquette.xlsx`, `Fonctionnement!C11` et `D11`). La hausse atteint 20 000 €, soit 4 % (`Fonctionnement!E11` et `F11`). Le rapport précédent mentionne le regroupement des tournées de collecte le mercredi (`rapport-2025.pdf`, p. 1). La pièce expliquant la hausse de 2026 reste à demander. Le montant proposé pour le remboursement du capital manque (`Investissement!D10`). Le total de l'investissement reste à vérifier.
+
 Avant de reprendre la note, ouvrez les deux fichiers et contrôlez les adresses dans le classeur d'origine, y compris les lignes dont le montant baisse ou manque. **Copier** place la réponse dans le presse-papiers en Markdown. Après collage dans votre modèle Word, relisez les signes, les unités et les références aux cellules et aux pages.
