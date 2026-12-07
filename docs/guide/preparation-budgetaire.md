@@ -3,11 +3,13 @@
 
 # Préparer une note budgétaire
 
-La direction des finances peut préparer un brouillon dans une conversation avec son collègue IA. Pour la **note de présentation**, comparez deux budgets établis au même stade et expliquez les principaux écarts documentés. Pour le **rapport d'orientation**, distinguez aussi les hypothèses, les orientations envisagées et les décisions qui restent à prendre. L'agent relit les chiffres puis reprend le texte dans le modèle de sa collectivité.
+**À l'essai.** La lecture des pièces fictives et les écarts du tableur ont été vérifiés. La rédaction du brouillon par GLM 5.4 reste à essayer de bout en bout (#579).
+
+Pour la **note de présentation**, comparez deux budgets établis au même stade et expliquez les principaux écarts documentés. Pour le **rapport d'orientation**, distinguez aussi les hypothèses, les orientations envisagées et les décisions qui restent à prendre. L'agent relit les chiffres puis reprend le texte dans le modèle de sa collectivité.
 
 ## Préparer le collègue et les pièces
 
-1. Dans **Collègues IA**, créez « Préparation budgétaire ». Sur sa page, ouvrez **Consignes** et reprenez le texte ci-dessous. Le travail sur pièces jointes tient dans la conversation.
+1. Dans **Collègues IA**, créez « Préparation budgétaire » et collez la [consigne pour la direction des finances](#consigne-à-copier-pour-la-direction-des-finances) dans le champ **Consignes** du dialogue de création. Pour la modifier ensuite, ouvrez **Ce qu'il fait** sur la page du collègue.
 2. Pour l'essai, utilisez les deux pièces fictives ci-dessous. Pour des données de travail, faites d'abord confirmer par l'administrateur que le cloisonnement entre services a été vérifié sur l'instance (#575). Si le collègue doit être partagé, dans **Publier**, choisissez **Des personnes ou des groupes précis**, puis le seul groupe de la direction des finances. Gardez les tableaux hors de l'espace Grist commun.
 3. Avec **+**, joignez la maquette des deux exercices et le rapport précédent. Ajoutez les exports du logiciel de finances si vous voulez les rapprocher de la maquette. Indiquez le budget concerné, les exercices, le stade (par exemple deux budgets primitifs) et l'unité. Recalculez puis enregistrez le classeur avant de le joindre. Escouade lit la valeur enregistrée de chaque formule.
 4. Si la lecture s'arrête, relevez la **feuille et la cellule d'arrêt**. Fournissez une copie limitée aux lignes utiles, avec leurs en-têtes et les totaux de contrôle. Précisez les références d'origine si les cellules ont changé d'adresse. Attendez la lecture de toutes les lignes nécessaires avant de demander un total.
@@ -16,17 +18,27 @@ Dans l'essai sur deux feuilles fictives de 1 200 lignes de données chacune, la 
 
 **Qui fait le calcul ?** Le tableur calcule les écarts. Si votre export contient seulement les deux montants, ajoutez les écarts dans une copie de travail sur votre poste. Par exemple, avec les montants en C7 et D7, la différence vaut `=D7-C7` et le taux vaut `=(D7-C7)/C7`, affiché au format pourcentage. Vérifiez d'abord que les deux cellules contiennent un montant et que le dénominateur est non nul pour le taux. Enregistrez la copie recalculée et joignez-la avec les références aux cellules sources. Le collègue peut alors citer le calcul enregistré et ses deux entrées.
 
-## Consignes à donner au collègue IA
+## Consigne à copier pour la direction des finances
 
-> Prépare un brouillon pour la direction des finances. Commence par identifier les pièces reçues, les exercices, le stade budgétaire, la section, le sens (dépenses ou recettes) et l'unité. Si les périmètres diffèrent, demande une précision avant de comparer.
->
-> Présente le fonctionnement, puis l'investissement. Pour chaque évolution retenue, donne le montant précédent et le montant proposé. Cite le nom du classeur, l'onglet et la cellule pour chaque montant. Cite aussi la cellule de l'écart en euros et celle du taux. Vérifie que le tableur utilise nouveau moins ancien, puis divise l'écart par l'ancien montant pour le taux. Arrondis seulement à l'affichage. Si les cellules de calcul manquent, demande une copie recalculée. Vérifie les totaux sans additionner un sous-total à ses lignes de détail.
->
-> Sur une base nulle, donne l'écart en euros et écris « taux non calculable ». Pour une cellule vide, une formule sans valeur enregistrée ou une valeur hors de la partie lue, écris « à vérifier » et demande la pièce ou la cellule qui manque. Applique aussi cette réserve à tout total qui en dépend. Si deux sources se contredisent, cite-les et demande laquelle fait foi.
->
-> Cite le rapport précédent par nom et page quand il étaye une explication. Une action passée ne suffit pas à expliquer une variation du nouvel exercice. Si aucune pièce ne donne la cause, l'hypothèse ou l'orientation, écris « à vérifier » et demande la pièce qui permettrait de conclure. Pour le rapport d'orientation, réserve un paragraphe aux hypothèses documentées et un autre aux arbitrages à instruire.
->
-> Termine par les vérifications à faire avant la reprise dans le modèle de la collectivité. Laisse la note dans cette conversation pour relecture. Ne publie et ne transmets rien.
+```text
+Rédige un brouillon de note budgétaire. Compare deux budgets au même
+stade et sur le même périmètre. Précise les exercices, l'unité, les dépenses ou les
+recettes. Présente le fonctionnement, puis l'investissement.
+
+Pour chaque montant, écart et taux, cite le classeur, l'onglet et la cellule.
+Reprends les écarts du tableur (montant proposé moins montant précédent)
+et ses taux (écart divisé par le montant précédent). Sur une base nulle, cite l'écart
+en euros et écris « taux non calculable ». Cite le total du tableur. S'il manque,
+demande une copie recalculée.
+
+Si une donnée manque, est illisible ou sans source, écris « à vérifier », y compris
+pour les totaux qui en dépendent. Si deux sources se contredisent, cite-les et
+demande laquelle fait foi. Cite le nom et la page du PDF. Marque toute cause,
+hypothèse ou orientation sans source « à vérifier ». Distingue hypothèses et
+arbitrages dans le rapport d'orientation.
+
+Garde le brouillon ici pour relecture. Ne publie et ne transmets rien.
+```
 
 ## Essayer sur deux exercices fictifs
 
@@ -47,6 +59,8 @@ Les écarts en euros figurent en colonne E et les taux en colonne F sur chaque l
 Le total des dépenses d'investissement de 2026 reste **à vérifier**. Le total des équipements couvre une partie de la section. Le rapport `rapport-2025.pdf` situe le regroupement des tournées de collecte page 1 et la réception de la toiture de la médiathèque page 2. La cause de l'évolution des dépenses de 2026 reste **à vérifier**. Pour le rapport d'orientation, demandez les hypothèses de recettes et de financement, la programmation des investissements et les décisions d'arbitrage.
 
 ### Extrait de note à comparer avec la réponse
+
+Cet extrait a été rédigé à la main à partir de la maquette et du rapport fictifs. Il sert de point de comparaison pour l'essai avec GLM 5.4.
 
 > **Projet pour relecture par la direction des finances.** Les dépenses de fonctionnement proposées passent de 500 000 € en 2025 à 520 000 € en 2026 (`maquette.xlsx`, `Fonctionnement!C11` et `D11`). La hausse atteint 20 000 €, soit 4 % (`Fonctionnement!E11` et `F11`). Le rapport précédent mentionne le regroupement des tournées de collecte le mercredi (`rapport-2025.pdf`, p. 1). La pièce expliquant la hausse de 2026 reste à demander. Le montant proposé pour le remboursement du capital manque (`Investissement!D10`). Le total de l'investissement reste à vérifier.
 
