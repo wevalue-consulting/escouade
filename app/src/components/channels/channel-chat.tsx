@@ -64,12 +64,13 @@ import {
   observeApprovalAgent,
   whileObserved,
 } from "@/lib/copilot/approval-context";
-import { offerItsOwnTools } from "@/lib/copilot/bot-offer";
+import { appReadsFor, offerItsOwnTools } from "@/lib/copilot/bot-offer";
 import { isBrokenStream, STREAM_BROKE } from "@/lib/copilot/broken-stream";
 import { chatLabels } from "@/lib/copilot/chat-labels";
 import { ConversationProvider } from "@/lib/copilot/conversation";
 import { afterMs, joinWithin } from "@/lib/copilot/join-thread";
 import {
+  NO_KNOWN_READS,
   repairUnansweredToolCalls,
   unansweredToolCalls,
   withStoredAnswers,
@@ -1205,12 +1206,18 @@ export function ChannelChat({
      * A call this screen holds no answer for is answered from the stored thread first, so the repair
      * further down only ever explains a call nothing answered. Before this message is added, so each
      * answer goes in beside its call rather than after the person's words. See `withStoredAnswers`.
+     *
+     * Escouade (#423) : et, en même temps, ce que ce collègue IA sait ne faire que lire. La réparation
+     * dit d'un appel d'application resté sans réponse qu'il a peut-être eu lieu, sauf d'une lecture
+     * (`answerForUnanswered`) : après un Stop, une écriture partie a pu aboutir chez le fournisseur.
      */
+    let reads = NO_KNOWN_READS;
     if (unansweredToolCalls(target.messages).size > 0) {
-      const stored = await readThreadMessages(
-        channel.threadId,
-        runtimeAgentId,
-      ).catch(() => null);
+      const [stored, known] = await Promise.all([
+        readThreadMessages(channel.threadId, runtimeAgentId).catch(() => null),
+        appReadsFor(queries, runtimeAgentId),
+      ]);
+      reads = known;
       if (stored?.availability === "ready") {
         const answered = withStoredAnswers(target.messages, stored.messages);
         if (answered !== target.messages) target.setMessages(answered);
@@ -1260,7 +1267,11 @@ export function ChannelChat({
     report(trimmed || describeAttachments(attachments), null);
 
     // Providers reject later turns if prior tool calls have no result; repair before sending.
-    const repaired = repairUnansweredToolCalls(target.messages);
+    const repaired = repairUnansweredToolCalls(
+      target.messages,
+      undefined,
+      reads,
+    );
     if (repaired !== target.messages) {
       target.setMessages(repaired as typeof target.messages);
     }

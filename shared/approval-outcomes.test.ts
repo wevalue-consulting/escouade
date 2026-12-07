@@ -122,3 +122,20 @@ test("every step that did not run says what happened, then the same two ways on"
     expect(outcomeForPerson(sentence ?? "")).not.toContain("Run it again");
   }
 });
+
+test("Escouade (#423) : une action peut-être faite le dit, sans dire au collègue IA quoi faire", () => {
+  const { MAYBE_RUN } = outcomes;
+  // Le collègue IA lit qu'elle a pu avoir lieu, et qu'il vérifie avant de la refaire.
+  expect(MAYBE_RUN.startsWith("Not run")).toBe(false);
+  expect(MAYBE_RUN).toContain("may have been carried out");
+  expect(MAYBE_RUN).toContain(
+    "Check whether it happened before running it again",
+  );
+  // La personne lit la même chose, dans ses mots et dans sa langue.
+  expect(outcomeForPerson(MAYBE_RUN)).toBe(
+    "Maybe done. No result came back, but it may have happened: check before doing it again.",
+  );
+  expect(outcomeForPerson(MAYBE_RUN, "fr")).toBe(
+    "Peut-être exécuté. Aucun résultat n'est revenu, mais l'action a pu avoir lieu : vérifiez avant de la refaire.",
+  );
+});

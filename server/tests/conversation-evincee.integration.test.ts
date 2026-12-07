@@ -18,6 +18,7 @@ import {
   type RunAgentInput,
 } from "@ag-ui/client";
 import { ɵGLOBAL_STORE, ɵINMEMORY_DEFAULTS } from "@copilotkit/runtime/v2";
+import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
 import { count, eq, inArray } from "drizzle-orm";
 import { lastValueFrom, of, toArray } from "rxjs";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
@@ -977,6 +978,49 @@ describe("keepHistory", () => {
         m("u1"),
         caller("a", "x"),
         answer("p", "x", forwarded),
+        m("u3"),
+      ]),
+    ).toEqual([...base, m("u3")]);
+  });
+
+  /*
+   * #423 : l'app répond « peut-être exécuté » à un appel d'application resté sans résultat qui a pu
+   * écrire (une validation encore en attente quand la personne a écrit autre chose, par exemple).
+   * Accordée plus tard, l'action part, et la suite du serveur apporte son vrai résultat : il doit
+   * remplacer « peut-être exécuté », comme il remplace « non exécuté ».
+   */
+  test("« peut-être exécuté » cède au vrai résultat, pas à une attente (#423)", () => {
+    const base = [
+      m("u1"),
+      caller("a", "x"),
+      answer("pe", "x", MAYBE_RUN),
+      m("u2"),
+    ];
+    expect(
+      keepHistory(base, [m("u1"), caller("a", "x"), answer("r", "x", "Fait.")]),
+    ).toEqual([m("u1"), caller("a", "x"), answer("r", "x", "Fait."), m("u2")]);
+    expect(
+      keepHistory(base, [
+        m("u1"),
+        caller("a", "x"),
+        answer("p", "x", forwarded),
+        m("u3"),
+      ]),
+    ).toEqual([...base, m("u3")]);
+  });
+
+  test("un vrai résultat ne cède pas à « peut-être exécuté » (#423)", () => {
+    const base = [
+      m("u1"),
+      caller("a", "x"),
+      answer("vrai", "x", "Invitation créée."),
+      m("u2"),
+    ];
+    expect(
+      keepHistory(base, [
+        m("u1"),
+        caller("a", "x"),
+        answer("pe", "x", MAYBE_RUN),
         m("u3"),
       ]),
     ).toEqual([...base, m("u3")]);

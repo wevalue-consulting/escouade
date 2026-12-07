@@ -320,6 +320,11 @@ export type GrantedPlugins = {
     toolName: string;
     description: string;
     inputSchema: Record<string, unknown>;
+    /**
+     * Escouade (#423) : l'outil ne fait que lire, par la règle avec laquelle le serveur décide de la
+     * carte de validation (`classifyTool`). Absent vaut écriture.
+     */
+    read?: boolean;
   }[];
   skills: {
     slug: string;
