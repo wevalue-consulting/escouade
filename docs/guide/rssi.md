@@ -1698,7 +1698,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   listés, créé, parent), jamais leur titre ni leur contenu.
 - **Les relais et les questions** (`message_bot`, `@Nom` dans un groupe, `ask_person`) : le
   registre garde qui, quand, vers qui et l'accord, jamais le texte partagé avec une autre personne
-  (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas.
+  (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Deux réserves,
+  tant que leurs suites ne sont pas faites :
+  - avec la revue automatique des validations, la raison que le relecteur écrit dans
+    `approval.evaluated` (`outcome.reason`) peut reprendre la tâche d'un relais (#586) ;
+  - les lignes écrites avant #560 gardent leur texte : l'écran ne l'affiche pas, mais l'export
+    CSV et l'API (`GET /api/admin/audit-events`) le rendent encore (#587).
   - Un relais vers le collègue IA d'une autre personne écrit `agent.handoff_offered` avec le
     collègue IA qui l'envoie (`bot`, `from`), celui qui le reçoit (`to`), le run, la profondeur,
     l'accord du partage privé qu'il a pris (`approval`), s'il en a pris un, et la longueur en
@@ -1721,7 +1726,7 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     lisent déjà la conversation, la laisse partir sans carte, vers les mêmes personnes. Une question
     à la seule personne de la conversation garde la question et son pourquoi, comme avant.
   - Le registre est en ajout seul : les lignes écrites avant #560 ne sont pas réécrites, et gardent
-    la tâche ou la question et son pourquoi.
+    la tâche ou la question et son pourquoi, lisibles à l'export et par l'API jusqu'à #587.
 - Une connexion refusée parce que le fournisseur a rendu le compte d'une autre personne est
   inscrite (`mcp.account_refused`), avec la personne, le connecteur et la raison, jamais l'adresse
   de l'autre compte.
