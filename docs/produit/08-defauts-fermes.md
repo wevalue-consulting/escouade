@@ -7,6 +7,10 @@ Statut : proposée le 5 décembre 2026 d'après l'analyse de cohérence de `main
 ([#170](https://github.com/wevalue-consulting/escouade/issues/170)), à relire par la session de
 pilotage de Félix.
 
+Spec 17 (7 décembre 2026, proposée, non arbitrée) : sur une instance à services, elle propose de
+refuser l'ordinateur partagé même avec `OPENBOT_SHARED_COMPUTER=true`, ce qui revoit la question 5
+pour ces instances (questions 10 et 15). Voir la [spec 17](17-cloisonnement-entre-services.md).
+
 Étape : v1. L'instance WeValue est déjà installée : elle tourne sur l'image de ce dépôt
 depuis le 5 décembre 2026. Reste son ouverture aux Valuers
 ([#19](https://github.com/wevalue-consulting/escouade/issues/19)). Avant cette ouverture, cette spec ne demande

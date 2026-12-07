@@ -511,7 +511,8 @@ Coût pour l'exploitant : une organisation et un compte de service par service. 
 | c. L'acceptation écrite d'aujourd'hui | Nul | Rien, mais G2 ne tient pas | Oui |
 
 **Recommandation : (a) si le client a besoin de l'ordinateur, sinon (b).** Le choix d'hébergement
-est à trancher (question 10).
+est à trancher (question 10). Il revoit, pour une instance à services, la décision de la spec 08
+(question 5) qui accepte l'ordinateur partagé par écrit.
 
 **Le collègue IA « Isolé ».** Sur une instance à services, un collègue IA « Isolé » public ou publié
 n'est plus isolé, et il tourne sur l'ordinateur de chaque personne.
@@ -659,7 +660,8 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
    décision de la source (non-objectif). Proposé.
 3. **Ce qui allume les règles.** Elles valent dès qu'un service est déclaré. Une instance à
    plusieurs personnes refuse de démarrer sans `OPENBOT_SERVICES`, et `OPENBOT_SERVICES=instance`
-   déclare un seul service. Proposé.
+   déclare un seul service. **À trancher par le responsable du produit** : à la mise à jour, toute
+   instance déjà en service, à plusieurs personnes, doit poser la variable avant de redémarrer.
 4. **Un collègue IA publié à plusieurs services ?** (#575, question 3) Permis. Il lit, pour chaque
    personne, les sources de ses services, et seulement elles (point 3). Proposé.
 5. **Un agent de deux services ?** (#575, question 4) Il lit les sources de ses deux services, dans
@@ -675,11 +677,15 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
    IA d'équipe sur la boîte ou le Drive de son propriétaire.
 9. **Grist : une organisation et une clé par service ?** Oui (option 4a). Une organisation
    « commune » reste possible, déclarée comme telle. **À trancher par le responsable du produit** :
-   coût d'exploitation, une organisation et un compte de service par service.
+   coût d'exploitation, une organisation et un compte de service par service. La spec 05 a retenu
+   une seule organisation réservée à Escouade (« Espace Grist », `05-briques-publiques.md:43-44`) :
+   cette question la revoit.
 10. **L'ordinateur sur une instance à services ?** Le superviseur, ou pas d'ordinateur ;
     l'ordinateur partagé est refusé, variable ou pas (point 5). **À trancher par le responsable du
     produit** : coût d'hébergement d'un conteneur par personne, ou perte du navigateur et du
-    terminal.
+    terminal. La spec 08 (question 5, tranchée le 5 décembre 2026) accepte l'ordinateur partagé par
+    écrit, avec `OPENBOT_SHARED_COMPUTER=true` : cette question la revoit pour une instance à
+    services.
 11. **Les groupes entre services ?** Non : un groupe appartient à un service (option 6a). **À
     trancher par le responsable du produit** : cela retire le travail en groupe entre services.
 12. **L'administrateur voit-il les données de tous les services ?** (#575, question 5) Non. Il lit
