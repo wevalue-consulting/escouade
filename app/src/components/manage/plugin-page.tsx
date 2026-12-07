@@ -25,6 +25,10 @@ import {
 } from "@/components/plugins/brokered-account-row";
 import { DisconnectOwnAccountDialog } from "@/components/plugins/disconnect-own-account";
 import { SkippedToolsNotice } from "@/components/plugins/skipped-tools-notice";
+import {
+  SourceServices,
+  useSourceServiceChanges,
+} from "@/components/plugins/source-services";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -257,8 +261,10 @@ function ConnectionStateUnreadable() {
 export function PluginPage({
   pluginKey: key,
   startConnect = false,
+  administration = false,
 }: {
   pluginKey: string;
+  administration?: boolean;
   /** Open the key form on arrival, for an app Browse apps just added that takes a key. */
   startConnect?: boolean;
 }) {
@@ -268,6 +274,7 @@ export function PluginPage({
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
   // Routines is on for every Bot in every edition and has no off switch. See personal-defaults.ts.
   const alwaysOn = key === ALWAYS_ON_APP;
+  const sourceChanges = useSourceServiceChanges();
   const queryClient = useQueryClient();
   const plugins = useQuery(pluginsPageQueryOptions());
   const provider = pluginsProvider(plugins.data);
@@ -755,6 +762,10 @@ export function PluginPage({
        * No section heading. This is one decision, and a heading over a single row that repeats the
        * row's own title tells a reader nothing they cannot already see.
        */}
+      {administration && server ? (
+        <SourceServices serverId={server.id} toolNames={[null]} />
+      ) : null}
+
       <PageSection>
         <PageRows className="mt-0">
           {/*
@@ -1976,6 +1987,15 @@ export function PluginPage({
                   ))}
                 </div>
               </fieldset>
+              {administration && server && selectedRefs.size > 0 ? (
+                <SourceServices
+                  changed={sourceChanges.changed}
+                  serverId={server.id}
+                  toolNames={server.tools
+                    .filter((one) => selectedRefs.has(one.ref))
+                    .map((one) => one.name)}
+                />
+              ) : null}
               <div className="max-h-64 space-y-5 overflow-y-auto">
                 {reads.length > 0 ? (
                   <fieldset
@@ -2108,7 +2128,8 @@ export function PluginPage({
                 disabled={
                   granting !== null ||
                   selectedBots.size === 0 ||
-                  selectedRefs.size === 0
+                  selectedRefs.size === 0 ||
+                  sourceChanges.pending.size > 0
                 }
                 onClick={() => void grantSelected()}
                 size="sm"

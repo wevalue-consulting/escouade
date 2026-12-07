@@ -16,7 +16,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import {
   type PluginServer,
   type PluginsPage,
@@ -208,7 +208,7 @@ afterEach(() => {
   restoreRouteState(BotAppRoute, botAppRouteSnapshot);
 });
 
-function renderScreen(queryClient: QueryClient) {
+function renderScreen(queryClient: QueryClient, appKey = APP_KEY) {
   const rootRoute = createRootRoute({ component: Outlet });
   const authedRoute = createRoute({
     id: "/_authed",
@@ -249,7 +249,7 @@ function renderScreen(queryClient: QueryClient) {
   const router = createRouter({
     routeTree: tree,
     history: createMemoryHistory({
-      initialEntries: [`/admin/plugins/${APP_KEY}/bots/${BOT_ID}`],
+      initialEntries: [`/admin/plugins/${appKey}/bots/${BOT_ID}`],
     }),
   });
   return render(
@@ -414,4 +414,56 @@ test("an action the vendor calls destructive is marked, and a write it says noth
   // not a claim that nothing is lost — so nothing at all goes beside this switch. A word here, of
   // any colour, would be the page vouching for an action on evidence it does not have.
   expect(rowActions(view, "post_message").textContent).toBe("");
+});
+
+test("accorder une collection attend l'enregistrement du service choisi sur la page du collègue IA", async () => {
+  const name = "search_collection_17";
+  const confirmed = (scope: unknown) =>
+    Response.json({
+      services: ["Finances"],
+      sources: [{ toolName: name, scope }],
+    });
+  let finish: (value: Response) => void = () => {};
+  const writes: unknown[] = [];
+  global.fetch = Object.assign(
+    async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (String(path) !== "/api/plugins/servers/albert/source-services")
+        return new Response(null, { status: 500 });
+      if (init?.method !== "PUT") return confirmed(null);
+      writes.push(JSON.parse(String(init.body)));
+      return new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const qc = stalePluginsClient(
+    pluginsPage({
+      servers: [
+        server({
+          id: "albert",
+          tools: [tool({ name, serverId: "albert", ref: `albert/${name}` })],
+        }),
+      ],
+    }),
+  );
+  const view = renderScreen(qc, "albert");
+  const field = await view.findByRole("combobox", {
+    name: "Service for Albert collection 17",
+  });
+  const grant = view.getByRole("switch", {
+    name: `Let ${BOT_ID} call ${name}`,
+  });
+  expect(grant.hasAttribute("data-disabled")).toBe(false);
+  fireEvent.change(field, { target: { value: "service:Finances" } });
+  await waitFor(() => expect(grant.hasAttribute("data-disabled")).toBe(true));
+  fireEvent.click(view.getByRole("button", { name: "Save service" }));
+  await waitFor(() =>
+    expect(writes).toEqual([
+      { toolName: name, scope: { kind: "service", name: "Finances" } },
+    ]),
+  );
+  expect(grant.hasAttribute("data-disabled")).toBe(true);
+  finish(confirmed({ kind: "service", name: "Finances" }));
+  await waitFor(() => expect(grant.hasAttribute("data-disabled")).toBe(false));
 });

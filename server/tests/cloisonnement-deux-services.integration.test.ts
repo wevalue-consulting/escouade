@@ -29,8 +29,10 @@ import { OUTCOME_UNKNOWN } from "@openbot/shared/approval-outcomes";
 import { readConnectPrompt } from "@openbot/shared/connect-prompt";
 import { RECORDER_EXTENSION_ID } from "@openbot/shared/recorder-extension";
 import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
+import type { AuditInitiator } from "@openbot/toolkit/initiator";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, eq, inArray, isNotNull, like, sql } from "drizzle-orm";
+import { consultationInitiator } from "../src/agents/consultation";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
 import { createApp } from "../src/app";
@@ -85,6 +87,8 @@ import {
 } from "../src/db/schema";
 import { declareServices } from "../src/identity/service-declaration";
 import { createServiceDirectory } from "../src/identity/services";
+import { createMemoryIngestion } from "../src/memory/ingestion";
+import { createMemoryStore } from "../src/memory/store";
 import { createEcartDeLaPersonne, SansRole } from "../src/people/ecart";
 import { createPeopleStore } from "../src/people/store";
 import { createPluginStore } from "../src/plugins/store";
@@ -401,6 +405,261 @@ afterAll(async () => {
   await database.delete(agents).where(eq(agents.id, bot));
   await database.delete(users).where(inArray(users.id, [financesA, rhB]));
   await database.$client.close();
+});
+
+describe("#625 : une collection Albert appartient à un service", () => {
+  const outil = "search_collection_12";
+  const ref = `albert/${outil}`;
+  const admin = `sources-admin-${suite}`;
+  const refus =
+    "Collections Albert appartient au service Finances, dont vous ne faites pas partie : rien n'a été lu.";
+  const passage = "Résultat fictif de la collection.";
+  const appels: string[] = [];
+  const registre = createAuditStore(database);
+  const magasin = createPluginStore({
+    database,
+    auditStore: registre,
+    credentials: createCredentialStore(database),
+    encryptionKey: KEY,
+    brokerProvider: "composio",
+    policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
+    declaredSourceServices: directory.declared,
+    sourceServicesOf: (personne) => directory.servicesOf(personne),
+    // Le transport fictif ne possède aucun document et ne contacte aucun serveur.
+    callVendor: async (connexion, nom) => {
+      appels.push(nom);
+      expect(connexion.sourceService).toEqual({
+        kind: "service",
+        name: "Finances",
+      });
+      return { text: passage, isError: false };
+    },
+  });
+  const taches = createRoutineStore(database);
+  const fils = createChannelStore(
+    database,
+    profiles,
+    createThreadIdentity(`source-${suite}`),
+  );
+  let collegue: string;
+  let applicationCreee = false;
+  const anciennesVariables = new Map<string, string | undefined>();
+  const lire = (
+    personne: string,
+    initiator: AuditInitiator,
+    botId = collegue,
+  ) =>
+    magasin.callTool({
+      actorId: personne,
+      botId,
+      ref,
+      args: { query: "essai" },
+      initiator,
+    });
+  const runner = createRoutineRunner({
+    routineStore: taches,
+    channelStore: fils,
+    auditStore: registre,
+    ecart: async () => null,
+    runTurn: async ({ ownerUserId, routineId, agentId }) => ({
+      replyText: (
+        await lire(ownerUserId, { kind: "routine", id: routineId }, agentId)
+      ).text,
+    }),
+  });
+  async function programmer(personne: string) {
+    const id = `source-tache-${suite}-${personne}`;
+    const fil = await fils.direct(
+      { id: personne, role: personne === admin ? "admin" : "user" },
+      collegue,
+    );
+    await database.insert(routines).values({
+      id,
+      ownerUserId: personne,
+      agentId: collegue,
+      channelId: fil.id,
+      instruction: "Lire la collection fictive.",
+      cron: "0 8 * * *",
+      nextRunAt: new Date(),
+    });
+    return id;
+  }
+  async function declencher(id: string) {
+    const { runId } = await taches.insertRun(id);
+    await runner.run(runId);
+    const [resultat] = await database
+      .select({ status: routineRuns.status, error: routineRuns.error })
+      .from(routineRuns)
+      .where(eq(routineRuns.id, runId));
+    return resultat;
+  }
+  beforeAll(async () => {
+    for (const [nom, valeur] of Object.entries({
+      OPENAI_BASE_URL: "https://albert.example.test/v1",
+      OPENAI_API_KEY: randomUUID(),
+    })) {
+      anciennesVariables.set(nom, process.env[nom]);
+      process.env[nom] = valeur;
+    }
+    await database.insert(users).values({
+      id: admin,
+      name: "Administration",
+      email: `${admin}@example.test`,
+      groups: ["Ressources humaines"],
+    });
+    await database.insert(userRoles).values({ userId: admin, role: "admin" });
+    const profil = await profiles.create(
+      { id: admin, role: "admin" },
+      {
+        name: `Documentation ${suite}`,
+        title: "Documentation",
+        roleDescription: "Cherche dans une collection.",
+        visibility: "public",
+      },
+    );
+    collegue = profil.id;
+    await database.insert(mcpServers).values({
+      id: "albert",
+      title: "Collections Albert",
+      vendor: "Albert (DINUM)",
+      url: "builtin://albert/",
+      provenance: "first-party",
+    });
+    applicationCreee = true;
+    await database.insert(mcpTools).values({
+      serverId: "albert",
+      name: outil,
+      vendorName: outil,
+      description: "Recherche fictive",
+      inputSchema: { type: "object" },
+      effect: "read",
+    });
+    await magasin.grant("mcp", ref, collegue, admin);
+  });
+  afterAll(async () => {
+    for (const [nom, valeur] of anciennesVariables) {
+      if (valeur === undefined) delete process.env[nom];
+      else process.env[nom] = valeur;
+    }
+    if (collegue) {
+      await database.delete(routines).where(eq(routines.agentId, collegue));
+      await database
+        .delete(pluginGrants)
+        .where(eq(pluginGrants.agentId, collegue));
+      await database
+        .delete(agentProfiles)
+        .where(eq(agentProfiles.agentId, collegue));
+      await database.delete(agents).where(eq(agents.id, collegue));
+    }
+    if (applicationCreee)
+      await database.delete(mcpServers).where(eq(mcpServers.id, "albert"));
+    await database.delete(users).where(eq(users.id, admin));
+  });
+  test("la porte relit les services pour une conversation, une consultation et chaque passage de la tâche", async () => {
+    expect(
+      await profiles.get({ id: rhB, role: "user" }, collegue),
+    ).not.toBeNull();
+    await expect(lire(financesA, PERSON_INITIATOR)).rejects.toThrow(
+      "aucun service déclaré",
+    );
+    expect(appels).toEqual([]);
+    await magasin.setSourceServiceScope("albert", outil, {
+      kind: "service",
+      name: "Finances",
+    });
+    await expect(lire(financesA, PERSON_INITIATOR)).resolves.toMatchObject({
+      text: passage,
+      isError: false,
+    });
+    expect(appels).toEqual([outil]);
+    appels.length = 0;
+    for (const personne of [rhB, admin]) {
+      await expect(lire(personne, PERSON_INITIATOR)).rejects.toThrow(refus);
+      await expect(
+        lire(personne, consultationInitiator(randomUUID(), PERSON_INITIATOR)),
+      ).rejects.toThrow(refus);
+      expect(await declencher(await programmer(personne))).toMatchObject({
+        status: "failed",
+        error: refus,
+      });
+      const rejets = await database
+        .select({ origine: auditEvents.initiatorKind })
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref),
+            sql`${auditEvents.payload} ->> 'refusal' = 'other_service'`,
+            sql`${auditEvents.payload} ->> 'actor' = ${personne}`,
+          ),
+        );
+      expect(rejets.map((r) => r.origine).sort()).toEqual([
+        "consultation",
+        "person",
+        "routine",
+      ]);
+    }
+    expect(appels).toEqual([]);
+    const quotidienne = await programmer(financesA);
+    expect(await declencher(quotidienne)).toMatchObject({
+      status: "succeeded",
+    });
+    expect(appels).toEqual([outil]);
+    try {
+      expect(
+        await directory.setByAdmin(financesA, admin, ["Ressources humaines"]),
+      ).toBe("ok");
+      expect(await declencher(quotidienne)).toMatchObject({
+        status: "failed",
+        error: refus,
+      });
+      expect(appels).toEqual([outil]);
+    } finally {
+      await directory.setByAdmin(financesA, admin, ["Finances"]);
+    }
+  });
+  test("une source de mémoire vérifie le service à la création, au rappel et à la synchronisation", async () => {
+    const memoires = createMemoryStore(database);
+    const ingestion = createMemoryIngestion({
+      store: memoires,
+      plugins: magasin,
+      canUseBot: async (id, botId) =>
+        (await profiles.get({ id, role: "user" }, botId)) !== null,
+    });
+    const saisie = {
+      agentId: collegue,
+      toolRef: ref,
+      title: "Collection fictive",
+      args: { query: "essai" },
+    };
+    await magasin.setSourceServiceScope("albert", outil, {
+      kind: "service",
+      name: "Finances",
+    });
+    appels.length = 0;
+    await expect(ingestion.createSource(rhB, saisie)).rejects.toThrow(refus);
+    expect(appels).toEqual([]);
+    const { source } = await ingestion.createSource(financesA, saisie);
+    try {
+      expect(
+        (await ingestion.recall(financesA, collegue)).map(
+          (row) => row.sourceId,
+        ),
+      ).toContain(source.id);
+      expect(appels).toEqual([outil]);
+      await directory.setByAdmin(financesA, admin, ["Ressources humaines"]);
+      expect(
+        (await ingestion.recall(financesA, collegue)).map(
+          (row) => row.sourceId,
+        ),
+      ).not.toContain(source.id);
+      await expect(ingestion.sync(financesA, source.id)).rejects.toThrow(refus);
+      expect(appels).toEqual([outil]);
+    } finally {
+      await directory.setByAdmin(financesA, admin, ["Finances"]);
+      await memoires.removeSource(financesA, source.id);
+    }
+  });
 });
 
 test("une instance à plusieurs personnes demande un choix explicite et le guide cite le refus", async () => {

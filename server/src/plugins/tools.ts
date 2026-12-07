@@ -519,7 +519,10 @@ function researchGuidance(providers: ResearchProvider[]): string[] {
  */
 export async function grantedTools(
   options: {
-    store: PluginStore;
+    store: Pick<
+      PluginStore,
+      "listForAgent" | "accountChoicesForServers" | "callTool"
+    >;
     botId: string;
     actorId: string;
     initiator?: AuditInitiator;
@@ -631,7 +634,11 @@ export async function grantedTools(
             // Escouade (#317) : le Stop du tour arrive jusqu'au transport, qui sait s'en servir.
             ...(execution?.signal ? { signal: execution.signal } : {}),
           });
-          return { text: vendorAnswer(result), reusable: !result.isError };
+          // Le périmètre d'une source peut changer pendant ce même tour.
+          return {
+            text: vendorAnswer(result),
+            reusable: !result.isError && !result.recheckSourceService,
+          };
         } catch (error) {
           if (error instanceof HeadlessToolSuspension) throw error;
           return { text: failedCall(error, botId), reusable: false };

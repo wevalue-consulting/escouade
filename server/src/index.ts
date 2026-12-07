@@ -565,6 +565,11 @@ await synchronizeTenantPackage(database, tenantPackage);
  * holds it. It needs the administrator list too, so it can tell the screen which people the
  * deployment's configuration has already decided about.
  */
+const serviceDirectory = createServiceDirectory(
+  database,
+  config.services,
+  config.scimEnabled,
+);
 const peopleStore = createPeopleStore(
   database,
   config.auth?.initialAdminEmails ?? [],
@@ -594,7 +599,7 @@ const peopleStore = createPeopleStore(
       // Removing somebody ends their sessions, so it ends their browsers' Recorders too.
       recorders: () => signOutRecorders(userId, "person_removed"),
     }),
-  createServiceDirectory(database, config.services, config.scimEnabled),
+  serviceDirectory,
 );
 const identityProviderStore = createIdentityProviderStore(database);
 /*
@@ -1272,6 +1277,8 @@ await ensureSingleUserIdentity(database, {
 // is given to every Bot. See personal-defaults.ts.
 const pluginStore = withPersonalDefaults(
   createPluginStore({
+    sourceServicesOf: serviceDirectory.servicesOf,
+    declaredSourceServices: config.services,
     prepareComputerFile: preparerDepotSurOrdinateur({
       gateway: computerGateway,
       isolation: computerProvider?.isolation,

@@ -43,6 +43,8 @@ import { VERSION_ARG } from "../composio";
 import { inspectToolArguments } from "../content-governance";
 import { notionDestinationReader } from "../notion-destination";
 import { pendantLaSession, refusHorsSession } from "../pendant-la-session";
+import { decideSourceService } from "../source-service";
+import { readSourceServiceScope } from "./source-scopes";
 import { shareTargetOf } from "../share-target";
 import { type AccountMode, filedUnderPerson } from "../shared-accounts";
 import { withReadRetries } from "../transient";
@@ -70,6 +72,9 @@ import {
  */
 const EARLY_TOKEN_MAX_AGE_MS = 60_000;
 
+/** Le refus est déjà consigné avant de lever, y compris pendant une nouvelle tentative de lecture. */
+class OtherServiceError extends PluginRefusedError {}
+
 /**
  * Escouade (#441) : le motif de `mcp.call_rejected` pour un partage privé que le propriétaire n'a
  * pas refusé. `private_share_denied` reste à son seul refus : la colonne « Décision » le lit « L'agent
@@ -96,7 +101,39 @@ export function callMethods(context: StoreContext) {
     personAccountOf,
   } = context;
   const accounts = accountBook(context);
+  const scopeFor = (
+    { row, app, access }: Awaited<ReturnType<typeof requireServer>>,
+    toolName: string,
+    actorId: string,
+  ) =>
+    decideSourceService(
+      {
+        declared: options.declaredSourceServices ?? [],
+        servicesOf: options.sourceServicesOf ?? (async () => []),
+      },
+      (serverId, tool) => readSourceServiceScope(database, serverId, tool),
+      {
+        serverId: app?.id ?? row.id,
+        title: row.title,
+        toolName,
+        actorId,
+        access,
+        accountMode: app ? app.accountMode : row.accountMode,
+        authScheme: app ? app.authScheme : row.authScheme,
+      },
+    );
   return {
+    async decideSourceService(input: {
+      serverId: string;
+      toolName: string;
+      actorId: string;
+    }) {
+      return scopeFor(
+        await requireServer(input.serverId),
+        input.toolName,
+        input.actorId,
+      );
+    },
     /**
      * May this Bot use this plugin?
      *
@@ -174,7 +211,12 @@ export function callMethods(context: StoreContext) {
        * registre.
        */
       signal?: AbortSignal;
-    }): Promise<{ text: string; isError: boolean; note?: string }> {
+    }): Promise<{
+      text: string;
+      isError: boolean;
+      note?: string;
+      recheckSourceService?: true;
+    }> {
       const [serverId, ...rest] = input.ref.split("/");
       const toolName = rest.join("/");
       if (!serverId || !toolName) {
@@ -211,7 +253,8 @@ export function callMethods(context: StoreContext) {
         throw new PluginRefusedError(decision.reason, null);
       }
 
-      const { row, entry, access, app } = await requireServer(serverId);
+      const server = await requireServer(serverId);
+      const { row, entry, access, app } = server;
 
       /*
        * Escouade : un connecteur dont l'entrée n'est plus offerte n'appelle pas son fournisseur.
@@ -264,6 +307,27 @@ export function callMethods(context: StoreContext) {
         });
         throw new PluginRefusedError(reason, null);
       }
+
+      const verifyService = async () => {
+        const verdict = await scopeFor(server, toolName, input.actorId);
+        if (verdict.allowed) return verdict.scope;
+        await recordAuditEvent(auditStore, {
+          eventType: "mcp.call_rejected",
+          targetType: "mcp_tool",
+          targetId: input.ref,
+          ...(input.initiator ? { initiator: input.initiator } : {}),
+          payload: {
+            actor: auditActor,
+            bot: input.botId,
+            server: serverId,
+            tool: toolName,
+            refusal: "other_service",
+            reason: verdict.reason,
+          },
+        });
+        throw new OtherServiceError(verdict.reason, null);
+      };
+      const sourceService = await verifyService();
 
       const advertised = await database
         .select({
@@ -702,8 +766,9 @@ export function callMethods(context: StoreContext) {
       await refuseNotShown(vendorArgs);
 
       /** The `mcp.call_failed` row of a call that raised, written by both places that can raise. */
-      const recordCallFailed = (error: unknown) =>
-        recordAuditEvent(auditStore, {
+      const recordCallFailed = async (error: unknown) => {
+        if (error instanceof OtherServiceError) return;
+        await recordAuditEvent(auditStore, {
           eventType: "mcp.call_failed",
           targetType: "mcp_tool",
           targetId: input.ref,
@@ -726,6 +791,7 @@ export function callMethods(context: StoreContext) {
             failure: failureForTheTrail(error),
           },
         });
+      };
 
       /*
        * Escouade (#73) : ce que la carte doit montrer et que seul le fournisseur sait, lu avec le
@@ -761,6 +827,7 @@ export function callMethods(context: StoreContext) {
               `${row.title} can't be read before the approval card with a brokered account, so nothing was done.`,
               null,
             );
+          const currentService = sourceService ? await verifyService() : null;
           const opened = await connectionTokenFor(
             row,
             entry,
@@ -772,6 +839,7 @@ export function callMethods(context: StoreContext) {
           return {
             url: effectiveUrl(row, entry),
             ...(opened.token ? { token: opened.token } : {}),
+            ...(currentService ? { sourceService: currentService } : {}),
             // Escouade (#379) : l'arrêt du tour coupe aussi la lecture d'avant la carte.
             ...(input.signal ? { signal: input.signal } : {}),
           };
@@ -1062,12 +1130,19 @@ export function callMethods(context: StoreContext) {
             );
           throw error;
         });
-      if (approval && "replay" in approval)
-        return approval.replay as {
+      // La carte a pu rester ouverte pendant un changement de service. Un résultat
+      // déjà exécuté est lui aussi une lecture pour la personne qui le reçoit.
+      if (approval && sourceService) await verifyService();
+      if (approval && "replay" in approval) {
+        const answer = approval.replay as {
           text: string;
           isError: boolean;
           note?: string;
         };
+        return sourceService
+          ? { ...answer, recheckSourceService: true }
+          : answer;
+      }
 
       /*
        * Escouade (#601) : la porte est passée, l'appel part. C'est seulement ici que l'accord
@@ -1146,12 +1221,15 @@ export function callMethods(context: StoreContext) {
               initiator: input.initiator,
             })
           : undefined;
-        const callVendor = () =>
-          vendor(
+        const callVendor = async () => {
+          // Une nouvelle tentative réseau peut suivre un changement de service.
+          const currentService = sourceService ? await verifyService() : null;
+          return vendor(
             {
               url: effectiveUrl(row, entry),
               token,
               tokenHeader: tokenHeaderFor(entry),
+              ...(currentService ? { sourceService: currentService } : {}),
               ...(saveFileToComputer ? { saveFileToComputer } : {}),
               actorId: runsAs ?? input.credentialActorId ?? input.actorId,
               ...(pinned?.accountId && runsAs !== undefined
@@ -1177,6 +1255,7 @@ export function callMethods(context: StoreContext) {
             advertised[0]?.vendorName ?? toolName,
             vendorArgs,
           );
+        };
         /*
          * Escouade (#350) : le signal de l'appel, que le bouton Stop fait tomber avec le tour. Une
          * lecture arrêtée n'est pas relancée.
@@ -1233,7 +1312,11 @@ export function callMethods(context: StoreContext) {
          * The one answer that leaves this block without returning: see below the catch. Thrown
          * from in here, the catch would write a second `mcp.call_failed` row about the same call.
          */
-        if (!result.accountGone && !result.actionNotAllowed) return answer;
+        if (!result.accountGone && !result.actionNotAllowed) {
+          return sourceService
+            ? { ...answer, recheckSourceService: true }
+            : answer;
+        }
         refused = result.accountGone ? "account" : "action";
         reachedVendorAs = runsAs;
       } catch (error) {

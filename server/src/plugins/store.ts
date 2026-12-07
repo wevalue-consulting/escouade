@@ -8,6 +8,7 @@ import { grantMethods } from "./plugin-store/grants";
 import type { PluginStoreOptions } from "./plugin-store/model";
 import { serverMethods } from "./plugin-store/servers";
 import { skillMethods } from "./plugin-store/skills";
+import { sourceScopeMethods } from "./plugin-store/source-scopes";
 
 export type { CatalogueEntry } from "./catalogue";
 export type { BrokeredAccountRecord } from "./plugin-store/accounts";
@@ -55,6 +56,7 @@ export function createPluginStore(options: PluginStoreOptions) {
   // `this`, which is the whole store when a method is called on it.
   return {
     ...serverMethods(context),
+    ...sourceScopeMethods(context),
     ...skillMethods(context),
     ...grantMethods(context),
     ...connectionMethods(context),

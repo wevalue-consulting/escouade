@@ -555,7 +555,8 @@ propre fil.
 **Ce qu'un spécialiste consulté peut faire.** Lire, pour vous, avec ses propres applications : les
 lectures de ses applications, votre mémoire, la recherche parmi ses outils. Il n'écrit rien,
 n'envoie rien, n'utilise pas son ordinateur, ne cherche pas sur le web et ne consulte personne.
-Une action qu'il juge utile, il la propose : le collègue qui l'a consulté vous la rend comme une
+Une source réservée à un service reste accessible aux seules personnes de ce service, y compris
+quand un collègue IA en consulte un autre. Une action qu'il juge utile, il la propose : le collègue qui l'a consulté vous la rend comme une
 proposition, jamais comme une action faite.
 
 **Demander à un spécialiste.** Pour lui faire faire ce qu'il propose, appuyez sur le bouton à son
@@ -1303,7 +1304,11 @@ conversation où elles publient et leur dernière exécution (**Exécutée**, **
 l'**Heure**, la conversation où il publie (**Publie dans**) et un **Nom**. Vous pouvez aussi la
 demander dans une conversation, par exemple « chaque jour ouvré à 9 h, envoie-moi… ».
 
-Une tâche programmée tourne sans vous, avec vos accès. Ses règles :
+Une tâche programmée tourne sans vous, avec vos accès. Si une source est réservée à un service,
+Escouade vérifie votre appartenance au moment de la lecture. Après un changement de service,
+votre prochaine tâche utilise vos nouveaux droits.
+
+Règles de programmation :
 
 - **toutes les 15 minutes au plus** : un calendrier plus serré est refusé ;
 - **20 tâches actives au plus** par personne : désactivez-en une, avec son interrupteur, avant d'en
@@ -1335,6 +1340,9 @@ ligne **Mémoire**, section **Sources des applications**, dit de quelles applica
 **Ajouter une source** en ajoute une, **Retirer** l'enlève. Par défaut, connecter une application
 n'en fait pas une source de mémoire : vous l'ajoutez vous-même. Votre administration peut changer
 ce défaut.
+
+Si la source utilise un compte partagé, votre service doit pouvoir la lire. Escouade vérifie ce
+droit à l'ajout, à chaque synchronisation et avant de rappeler un souvenir issu de cette source.
 
 ## Notifications
 
