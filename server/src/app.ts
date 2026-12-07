@@ -1579,10 +1579,14 @@ export function createApp(
           actorUserId: context.var.actor.id,
         });
         if (personToken) {
-          const { id, revokedAt, ...vendorRevocation } = personToken;
+          // Escouade (#494) : et le connecteur, pour que la page Identifiants dise ce qui s'est passé.
+          const { id, revokedAt, connector, disconnect, ...vendorRevocation } =
+            personToken;
           return context.json({
             credential: { id, revokedAt },
             vendorRevocation,
+            connector,
+            disconnect,
           });
         }
         return context.json({

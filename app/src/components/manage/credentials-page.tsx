@@ -1,6 +1,7 @@
 import { IconKey, IconPlus } from "@tabler/icons-react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -8,6 +9,7 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
+import { RevokeCredentialDialog } from "@/components/manage/revoke-credential-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -17,8 +19,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { revokeCredentialMutationOptions } from "@/lib/credentials/mutations";
-import { credentialListQueryOptions } from "@/lib/credentials/queries";
+import {
+  type CredentialStatus,
+  credentialListQueryOptions,
+} from "@/lib/credentials/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
@@ -28,11 +32,16 @@ export function CredentialsPage() {
   // Called Keys in the personal edition, which links here from Connections too.
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
-  const queryClient = useQueryClient();
   const credentials = useQuery(credentialListQueryOptions());
-  const revokeCredential = useMutation(
-    revokeCredentialMutationOptions(queryClient),
-  );
+  /*
+   * Escouade (#494) : « Révoquer » demande confirmation, puis la page dit ce qui s'est passé, chez
+   * le fournisseur pour le jeton d'une personne (`revoke-words.ts`). Avant, un clic révoquait sans
+   * rien demander ni rien dire.
+   */
+  const [asking, setAsking] = useState<CredentialStatus | null>(null);
+  // À part, pour que le dialogue garde son texte pendant qu'il se ferme.
+  const [askingOpen, setAskingOpen] = useState(false);
+  const [revokedSaid, setRevokedSaid] = useState<string | null>(null);
 
   return (
     <PageShell
@@ -61,6 +70,11 @@ export function CredentialsPage() {
       title={paths.credentialsLabel}
     >
       <PageSection title={t("Identifiants enregistrés", "Saved credentials")}>
+        {revokedSaid ? (
+          <p className="mt-4 text-sm" role="status">
+            {revokedSaid}
+          </p>
+        ) : null}
         {credentials.isPending ? null : credentials.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {t(
@@ -106,11 +120,12 @@ export function CredentialsPage() {
                   </ItemContent>
                   <ItemActions>
                     <Button
-                      disabled={
-                        Boolean(credential.revokedAt) ||
-                        revokeCredential.isPending
-                      }
-                      onClick={() => revokeCredential.mutate(credential.id)}
+                      disabled={Boolean(credential.revokedAt)}
+                      onClick={() => {
+                        setRevokedSaid(null);
+                        setAsking(credential);
+                        setAskingOpen(true);
+                      }}
                       size="sm"
                       variant="outline"
                     >
@@ -124,6 +139,12 @@ export function CredentialsPage() {
           </PageRows>
         )}
       </PageSection>
+      <RevokeCredentialDialog
+        credential={asking}
+        onOpenChange={setAskingOpen}
+        onRevoked={setRevokedSaid}
+        open={askingOpen}
+      />
     </PageShell>
   );
 }

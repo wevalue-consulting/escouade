@@ -435,22 +435,25 @@ const MUTANTS: Mutant[] = [
     file: CONNECTIONS,
     // #364 : l'appel au fournisseur est dans `withdrawalRevocationAsSaid`, un cran plus loin ; le
     // texte d'avant s'appliquait encore, mais à l'appel qui l'enveloppe.
-    from: "            serverId: credential.provider,\n            credentialId: credential.id,\n          }),",
-    to: '            serverId: "",\n            credentialId: credential.id,\n          }),',
+    // #494 : où révoquer se lit avant le verrou (`vendorRevocationPlan`).
+    from: "        const plan = await vendorRevocationPlan({\n          serverId: credential.provider,\n",
+    to: '        const plan = await vendorRevocationPlan({\n          serverId: "",\n',
     suite: REVOCATION_SUITE,
   },
   {
     name: "le connecteur retiré laisse les jetons des personnes chez le fournisseur",
     file: SERVERS,
     // #364 : de même, l'appel à `revokeAtVendor` et non celui qui l'enveloppe.
-    from: "            serverId,\n            credentialId: grant.id,\n            client: clientForRevocation,",
-    to: '            serverId: "",\n            credentialId: grant.id,\n            client: clientForRevocation,',
+    // #494 : de même, `vendorRevocationPlan`, une fois pour toutes les personnes.
+    from: "      const plan = await vendorRevocationPlan({\n        serverId,\n        client: clientForRevocation,",
+    to: '      const plan = await vendorRevocationPlan({\n        serverId: "",\n        client: clientForRevocation,',
     suite: REVOCATION_SUITE,
   },
   {
     name: "le client est lu après que le retrait du connecteur l'a révoqué",
     file: SERVERS,
-    from: "            client: clientForRevocation,\n",
+    // #494 : passé à `vendorRevocationPlan`, un cran moins indenté.
+    from: "        client: clientForRevocation,\n",
     to: "",
     suite: REVOCATION_SUITE,
   },

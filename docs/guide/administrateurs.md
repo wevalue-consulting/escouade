@@ -1958,6 +1958,23 @@ dit (`revocationSkipped: vault_revoked`). Microsoft 365 et Docs ou Fichiers sans
 `LASUITE_OIDC_REVOCATION_URL` n'ont rien à révoquer ; l'accès d'une messagerie, rangé sous le même
 genre, ne part chez personne.
 
+**La page Identifiants demande confirmation (#494).** **Révoquer** ouvre une confirmation qui dit ce
+que la révocation fera ; **Annuler** n'envoie rien, et la révocation ne s'annule pas. Après, la
+page dit en français ce qui s'est passé : pour le jeton d'une personne, si le fournisseur a révoqué
+l'accès, s'il ne l'a pas confirmé (la ligne est alors « Non abouti » au registre, et la page dit où
+la personne peut couper l'accès), ou s'il n'y a rien à révoquer chez lui (Microsoft 365 : la
+personne retire son consentement dans « Mes applications » ; Docs ou Fichiers sans la variable : le
+jeton y reste valable jusqu'à son expiration). Pour Docs et Fichiers, la page prévient que l'autre
+connexion de La Suite de la personne, faite depuis la même session, a pu tomber avec. Si le
+registre ne peut pas écrire la ligne, la révocation reste faite et la page le dit ; l'échec est
+écrit au journal du serveur (`oauth-admin-revoke-not-recorded`, sans jeton ni adresse), seule
+trace de cette révocation.
+
+**Retirer une personne ou un connecteur pendant qu'un collègue IA s'en sert (#494).** Le retrait
+révoque chaque jeton sous le verrou que prend son renouvellement : un renouvellement en cours finit
+d'abord, et c'est le jeton qu'il vient d'obtenir qui est révoqué chez le fournisseur. Le retrait
+peut donc attendre ce renouvellement, 10 secondes au plus par jeton.
+
 **Une reconnexion (#354).** Le nouveau jeton remplace l'ancien dans le coffre, mais Escouade ne
 révoque pas l'ancien chez Notion, par arbitrage du pilote. Que cette révocation ne retire pas aussi
 la nouvelle connexion est déduit de la façon dont le serveur d'autorisation de Notion se présente,

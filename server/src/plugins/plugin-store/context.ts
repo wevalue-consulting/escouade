@@ -2329,10 +2329,13 @@ export function createStoreContext(options: PluginStoreOptions) {
   }
 
   /**
-   * Escouade (#75, #341) : révoquer chez le fournisseur le jeton de rafraîchissement d'une personne,
-   * avant que le coffre ne le révoque à son tour, quand Escouade cesse de le détenir : la personne
-   * retirée (`retireConnectionsFor`), le connecteur retiré (`removeServer`), la personne qui se
-   * déconnecte elle-même (`disconnectOwnConnection`, #75).
+   * Escouade (#75, #341) : où révoquer chez le fournisseur le jeton de rafraîchissement d'une
+   * personne, et avec quel client, quand Escouade cesse de le détenir : la personne qui se déconnecte
+   * elle-même (`disconnectOwnConnection`, #75), le jeton qu'un administrateur révoque dans
+   * Identifiants (`revokePersonTokenAsAdmin`, #464), la personne retirée (`retireConnectionsFor`), le
+   * connecteur retiré (`removeServer`). La révocation elle-même se fait sous le verrou de la ligne du
+   * coffre ({@link revokeHeldTokenUnderLock}) : pour ces quatre chemins depuis #494, et il n'en reste
+   * aucun qui lise le jeton sans ce verrou.
    *
    * Où, selon le connecteur ({@link grantRevocationUrl}) :
    * - Docs et Fichiers (#75, #76) : au point de révocation du fournisseur d'identité (RFC 7009),
@@ -2348,43 +2351,16 @@ export function createStoreContext(options: PluginStoreOptions) {
    * `client` est le client OAuth du connecteur, lu par l'appelant AVANT qu'il ne le révoque lui-même
    * (`removeServer` révoque le client avant les jetons des personnes) ; absent, il est lu ici.
    *
-   * Ne lève jamais : un échec ne bloque pas le retrait, il est rendu pour le registre
-   * (`revocationFailure`), en un mot, sans le jeton, le secret ni la réponse du fournisseur. Les
-   * révocations se font l'une après l'autre : un fournisseur muet coûte 10 s par personne.
-   */
-  async function revokeAtVendor(input: {
-    serverId: string;
-    credentialId: string;
-    client?: OAuthClient | null;
-  }): Promise<VendorRevocation> {
-    const plan = await vendorRevocationPlan(input);
-    if (plan === null) return null;
-    if ("failure" in plan) return plan.failure;
-    let refreshToken: string;
-    try {
-      refreshToken = await decryptCredentialForUse(
-        encryptionKey,
-        credentials,
-        input.credentialId,
-      );
-    } catch {
-      return {
-        vendorRevocationRequested: false,
-        revocationFailure: "unreadable",
-      };
-    }
-    return await sendVendorRevocation(plan, refreshToken);
-  }
-
-  /**
-   * Escouade (#464) : la première moitié de {@link revokeAtVendor}, sans le jeton. Où révoquer, et
-   * avec quel client : lu AVANT qu'un appelant ne verrouille la ligne du coffre, comme le
+   * Escouade (#464) : lu AVANT qu'un appelant ne verrouille la ligne du coffre, comme le
    * rafraîchissement lit son client avant sa transaction (le client est par connecteur, pas ce que
    * le verrou protège, et le lire sous le verrou prendrait une seconde connexion du pool pendant que
    * la première tient la ligne).
    *
    * `null` : rien à révoquer (pas d'entrée au catalogue, pas d'adresse). `failure` : un client qui ne
-   * se lit pas, dit comme {@link revokeAtVendor} le disait (`unreadable`).
+   * se lit pas (`unreadable`). Ne lève jamais : un échec ne bloque pas le retrait, il est rendu pour
+   * le registre (`revocationFailure`), en un mot, sans le jeton, le secret ni la réponse du
+   * fournisseur. Les révocations se font l'une après l'autre : un fournisseur muet coûte 10 s par
+   * personne.
    */
   async function vendorRevocationPlan(input: {
     serverId: string;
@@ -2422,8 +2398,9 @@ export function createStoreContext(options: PluginStoreOptions) {
   }
 
   /**
-   * Escouade (#464) : la seconde moitié de {@link revokeAtVendor}, l'appel lui-même, avec le jeton
-   * déjà lu. Sans le client qu'il faudrait, `no_client` ; sinon l'appel borné de
+   * Escouade (#464) : la seconde moitié de la révocation chez le fournisseur, après
+   * {@link vendorRevocationPlan} : l'appel lui-même, avec le jeton déjà lu sous le verrou
+   * ({@link revokeHeldTokenUnderLock}). Sans le client qu'il faudrait, `no_client` ; sinon l'appel borné de
    * `revokeTokenOverHttp` (10 s, sans redirection, seul un 200 compte). Ne lève pas.
    */
   async function sendVendorRevocation(
@@ -2533,7 +2510,6 @@ export function createStoreContext(options: PluginStoreOptions) {
     auditStore,
     credentials,
     encryptionKey,
-    revokeAtVendor,
     vendorRevocationPlan,
     revokeHeldTokenUnderLock,
     injectedVendor,

@@ -34,6 +34,8 @@ const DISCONNECT_SUITE =
   "server/tests/deconnexion-personne.integration.test.ts";
 const DISCONNECT_APP_SUITE = "app/tests/deconnexion-compte.test.tsx";
 const SUITES_SUITE = "server/tests/deconnexion-suites.integration.test.ts";
+const RETRAIT_SUITE = "server/tests/retrait-sous-verrou.integration.test.ts";
+const IDENTIFIANTS_APP_SUITE = "app/tests/identifiants-revoquer.test.tsx";
 
 const NEEDS_DATABASE = new Set([
   STORE_SUITE,
@@ -41,6 +43,7 @@ const NEEDS_DATABASE = new Set([
   RECONNECT_SUITE,
   DISCONNECT_SUITE,
   SUITES_SUITE,
+  RETRAIT_SUITE,
 ]);
 
 const CHECK = "server/src/plugins/account-check.ts";
@@ -65,6 +68,9 @@ const DIALOG = "app/src/components/plugins/disconnect-own-account.tsx";
 const PLUGIN_PAGE = "app/src/components/manage/plugin-page.tsx";
 const APP = "server/src/app.ts";
 const FILTERS = "shared/audit-filters.ts";
+const CREDENTIALS_PAGE = "app/src/components/manage/credentials-page.tsx";
+const REVOKE_WORDS = "app/src/lib/credentials/revoke-words.ts";
+const SERVER_WORDS = "app/src/lib/i18n/server-words.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -381,8 +387,9 @@ const MUTANTS: Mutant[] = [
     group: "retrait",
     file: SERVERS,
     // #364 : la réponse du fournisseur passe par `withdrawalRevocationAsSaid`.
-    from: "            client: clientForRevocation,\n          }),\n        });\n",
-    to: '            client: clientForRevocation,\n          }),\n        });\n        if (revocation?.revocationFailure) throw new Error("révocation refusée");\n',
+    // #494 : qui lit ce que la révocation sous le verrou a rendu (`outcome.revocation`).
+    from: "          revocation: outcome.revocation,\n        });\n",
+    to: '          revocation: outcome.revocation,\n        });\n        if (revocation?.revocationFailure) throw new Error("révocation refusée");\n',
     suites: [REMOVAL_SUITE],
   },
   // #341, point 4 : l'affichage du registre.
@@ -776,16 +783,18 @@ const MUTANTS: Mutant[] = [
     name: "#464 : le registre de la révocation par un administrateur tait la réponse du fournisseur",
     group: "suites de la déconnexion",
     file: STORE,
-    from: "          owner: row.keyId,\n          ...revocation,\n",
-    to: "          owner: row.keyId,\n",
+    // #494 : le registre est dans un `try`, un cran plus loin.
+    from: "            owner: row.keyId,\n            ...revocation,\n",
+    to: "            owner: row.keyId,\n",
     suites: [SUITES_SUITE],
   },
   {
     name: "#464 : l'accès d'une messagerie passe par la révocation des connecteurs OAuth",
     group: "suites de la déconnexion",
     file: STORE,
-    from: '        row.kind !== "mcp_user_token" ||\n        catalogueEntry(row.provider)?.auth.kind !== "user-oauth"\n',
-    to: '        row.kind !== "mcp_user_token"\n',
+    // #494 : l'entrée du catalogue est lue avant, pour nommer le connecteur à la page Identifiants.
+    from: '        !entry ||\n        row.revokedAt ||\n        row.kind !== "mcp_user_token" ||\n        entry.auth.kind !== "user-oauth"\n',
+    to: '        row.revokedAt ||\n        row.kind !== "mcp_user_token"\n',
     suites: [SUITES_SUITE],
   },
   {
@@ -875,6 +884,79 @@ const MUTANTS: Mutant[] = [
     from: '        console.warn(\n          JSON.stringify({\n            type: "oauth-session-sibling-unchecked",\n',
     to: '        [].push(\n          JSON.stringify({\n            type: "oauth-session-sibling-unchecked",\n',
     suites: [DISCONNECT_SUITE],
+  },
+  // #494 : les suites de la PR 474. Ajoutés à la fin, pour ne pas renuméroter ceux d'avant.
+  {
+    name: "#494 : le retrait d'une personne ou du connecteur lit le jeton sans le verrou du rafraîchissement",
+    group: "suites de la PR 474",
+    file: CONTEXT,
+    from: '      .where(eq(credentialRows.id, input.credentialId))\n      .for("update");\n',
+    to: "      .where(eq(credentialRows.id, input.credentialId));\n",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#494 : le retrait d'une personne inscrit encore un jeton qu'une déconnexion vient de révoquer",
+    group: "suites de la PR 474",
+    file: STORE,
+    from: "        if (!outcome.held) continue;\n",
+    to: "",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#494 : un registre qui échoue fait répondre 500 à une révocation par un administrateur déjà faite",
+    group: "suites de la PR 474",
+    file: STORE,
+    from: '      } catch (error) {\n        console.error(\n          JSON.stringify({\n            type: "oauth-admin-revoke-not-recorded",\n',
+    to: '      } catch (error) {\n        throw error;\n        console.error(\n          JSON.stringify({\n            type: "oauth-admin-revoke-not-recorded",\n',
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#494 : l'échec du registre d'une révocation par un administrateur n'est écrit nulle part",
+    group: "suites de la PR 474",
+    file: STORE,
+    from: '        console.error(\n          JSON.stringify({\n            type: "oauth-admin-revoke-not-recorded",\n',
+    to: '        [].push(\n          JSON.stringify({\n            type: "oauth-admin-revoke-not-recorded",\n',
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#494 : la route ne nomme pas le connecteur à la page Identifiants",
+    group: "suites de la PR 474",
+    file: APP,
+    from: "            connector,\n            disconnect,\n",
+    to: "",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "#494 : « Révoquer » sur la page Identifiants n'ouvre pas la confirmation",
+    group: "suites de la PR 474",
+    file: CREDENTIALS_PAGE,
+    from: "                        setAskingOpen(true);\n",
+    to: "",
+    suites: [IDENTIFIANTS_APP_SUITE],
+  },
+  {
+    name: "#494 : la page Identifiants tait ce que la révocation a fait",
+    group: "suites de la PR 474",
+    file: CREDENTIALS_PAGE,
+    from: "        onRevoked={setRevokedSaid}\n",
+    to: "        onRevoked={() => {}}\n",
+    suites: [IDENTIFIANTS_APP_SUITE],
+  },
+  {
+    name: "#494 : un fournisseur qui n'a pas confirmé la révocation est dit l'avoir faite",
+    group: "suites de la PR 474",
+    file: REVOKE_WORDS,
+    from: "  if (vendorRevocation.revocationFailure) {\n",
+    to: "  if (false) {\n",
+    suites: [IDENTIFIANTS_APP_SUITE],
+  },
+  {
+    name: "#494 : le refus d'un second clic sur « Révoquer » reste en anglais",
+    group: "suites de la PR 474",
+    file: SERVER_WORDS,
+    from: '    "Cet identifiant n\'existe plus, ou il est déjà révoqué.",\n',
+    to: '    "Credential was not found or already revoked",\n',
+    suites: [IDENTIFIANTS_APP_SUITE],
   },
 ];
 

@@ -116,6 +116,17 @@ const store = createPluginStore({
     updateSecret: async () => {
       throw new Error("this suite writes credentials directly");
     },
+    // Escouade (#494) : le reste du coffre, bruyant de même. Absents, ils laissaient ce double hors
+    // de son type (`typecheck-baseline.txt`) ; un appel lève, comme il levait déjà.
+    rotate: async () => {
+      throw new Error("this suite writes credentials directly");
+    },
+    isLive: async () => {
+      throw new Error("this suite does not ask whether a credential is live");
+    },
+    findLiveByKey: async () => {
+      throw new Error("this suite does not look credentials up by key");
+    },
     /*
      * A real revocation, against this suite's own rows.
      *
@@ -125,9 +136,13 @@ const store = createPluginStore({
      * assertion is that the vault row comes back revoked, which a stub cannot show.
      *
      * `create` still throws, because connections are still written directly.
+     *
+     * Escouade (#494) : sur la transaction de l'appelant quand il en passe une, comme le vrai coffre.
+     * Le retrait révoque chaque jeton sous le verrou de sa ligne : écrire par une autre connexion
+     * attendrait ce verrou, que la transaction ne rend qu'après.
      */
-    revoke: async (id) => {
-      const [row] = await database
+    revoke: async (id, executor = database) => {
+      const [row] = await executor
         .update(credentials)
         .set({ revokedAt: new Date() })
         .where(eq(credentials.id, id))

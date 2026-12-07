@@ -2,6 +2,7 @@ import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 import { credentialKeys } from "./queries";
+import type { CredentialRevocation } from "./revoke-words";
 
 export type CredentialInput = {
   kind: "model" | "connector";
@@ -27,16 +28,27 @@ export function createCredentialMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/**
+ * Escouade (#494) : la réponse est lue, pour que la page dise ce que le fournisseur a fait du jeton
+ * d'une personne (`revoke-words.ts`), au lieu de la laisser au seul registre.
+ */
 export function revokeCredentialMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (credentialId: string) =>
-      client(`/api/admin/credentials/${credentialId}/revoke`, {
-        method: "POST",
-        fallback: t(
-          "L'opération sur l'identifiant a échoué",
-          "Credential operation failed",
-        ),
-      }),
+    mutationFn: async (credentialId: string): Promise<CredentialRevocation> => {
+      const fallback = t(
+        "L'opération sur l'identifiant a échoué",
+        "Credential operation failed",
+      );
+      const response = await client(
+        `/api/admin/credentials/${credentialId}/revoke`,
+        { method: "POST", fallback },
+      );
+      const body = (await response.json().catch(() => null)) as unknown;
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        throw new Error(fallback);
+      }
+      return body as CredentialRevocation;
+    },
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: credentialKeys.all }),
   });
