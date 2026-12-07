@@ -60,7 +60,11 @@ export async function readLines(
 ): Promise<TextLines> {
   const { startLine } = options;
   const maxCharacters = Math.max(0, options.maxCharacters);
-  if (!response.body) return linesAtEnd("", startLine, 0);
+  // Sans corps, le fichier est vide : rien à lire, et aucune ligne après la première.
+  if (!response.body)
+    return startLine > 1
+      ? { kind: "beyond", lines: 0 }
+      : linesAtEnd("", startLine, 0);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   /** La ligne où en est la lecture. */

@@ -149,6 +149,10 @@ describe("readLines : des lignes entières, depuis une ligne donnée", () => {
     expect(await apres(["a\nb"], 3)).toEqual({ kind: "beyond", lines: 2 });
     expect(await apres(["a\n", "b"], 7)).toEqual({ kind: "beyond", lines: 2 });
     expect(await apres([], 2)).toEqual({ kind: "beyond", lines: 0 });
+    // Une réponse sans corps est un fichier vide, comme un corps vide.
+    expect(
+      await readLines(new Response(null), { startLine: 2, maxCharacters: 100 }),
+    ).toEqual({ kind: "beyond", lines: 0 });
     // Une ligne vide à la fin est une ligne.
     expect(await apres(["a\n\n"], 2)).toMatchObject({
       kind: "lines",
@@ -158,6 +162,9 @@ describe("readLines : des lignes entières, depuis une ligne donnée", () => {
   });
 
   test("un fichier vide, lu depuis sa première ligne : rien, sans ligne", async () => {
+    expect(
+      await readLines(new Response(null), { startLine: 1, maxCharacters: 100 }),
+    ).toEqual(await lignes([], 1, 100));
     expect(await lignes([], 1, 100)).toEqual({
       kind: "lines",
       text: "",
