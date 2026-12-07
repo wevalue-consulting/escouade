@@ -132,11 +132,11 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   enjeu de sécurité vont à une issue à part. Leurs questions portent des propositions, à valider
   par Félix et Yacine. Yacine, mainteneur, propose que l'orbe d'OpenBot soit remplacée par le
   logo d'Escouade (spec 10) ; la règle est de décider à deux. Relecture du pilotage
-  sur la PR #173, le même jour : l'instance WeValue est installée, donc le jalon n'est plus
+  sur la PR #173, le même jour : la première instance est installée, donc le jalon n'est plus
   l'installation mais l'ouverture aux Valuers ; faits corrigés dans les cinq specs. Félix et Yacine
   tranchent le même jour cinq choix, chacun selon la recommandation du pilotage : avant l'ouverture
   aux Valuers, #182, #184, #186 et #188, et deux réglages à l'écran de l'instance (Félix revoit
-  ensuite le second : l'instance garde « tout autoriser » sur le réseau, et #112 passe avant
+  ensuite le second : la première instance garde « tout autoriser » sur le réseau, et #112 passe avant
   l'ouverture aux Valuers) ; un ordinateur
   partagé par plusieurs personnes refuse de démarrer sans variable explicite ; les catégories
   sensibles passent à « Demander à chaque fois », mais une règle « L'agent le fait lui-même » garde

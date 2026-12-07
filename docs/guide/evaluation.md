@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+
 # Évaluation : mesurer le pari du chef d'équipe
 
 Cette page s'adresse à l'équipe produit. Elle décrit le lanceur réduit de l'évaluation (#92), écrit

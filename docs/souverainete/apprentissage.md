@@ -54,8 +54,8 @@ la livraison par personne, et la demande de partage tranchée par un admin.
 - **Visibilité** (`plugin-store/skills.ts`, `listSkills`) : un admin voit **toutes** les compétences,
   celles des autres comprises.
 
-**Conséquence pour l'instance WeValue.** Les Valuers travaillent avec les trois collègues IA de
-l'instance (Assistant général, Rédaction, Veille), qui n'ont pas de propriétaire. Une compétence
+**Conséquence pour une instance dont les collègues IA n'ont pas de propriétaire.** Les personnes y travaillent avec les collègues IA de
+l'instance (par exemple Assistant général, Rédaction, Veille), qui n'ont pas de propriétaire. Une compétence
 personnelle acceptée n'y servirait donc nulle part. Voir la section 8.
 
 ## 3. Le parcours
@@ -193,7 +193,7 @@ démarrage ; `0` suspend les analyses.
 
 ### Coût en jetons
 
-Référence : le banc du 2026-12-04 sur OpenRouter (`escouade-wevalue/bench/resultats/2026-12-04.md`).
+Référence : un banc du 2026-12-04 sur OpenRouter, dont les résultats ne sont pas dans ce dépôt.
 Un appel de conversation à Mistral Large 4 coûte en moyenne **0,0032 $**, pour 18 592 jetons
 d'entrée dont **86 % lus en cache**. Ces 0,0032 $ se retrouvent avec les tarifs du fournisseur
 (0,70 $ par million de jetons en entrée, 0,07 $ lus en cache, 2,10 $ en sortie) : 0,0011 $ pour la
@@ -217,14 +217,14 @@ Les jetons d'entrée, de sortie et lus en cache de chaque analyse sont notés da
 l'instance, pas seulement sur ce calcul.
 
 - **Par personne**, au plafond (5 par jour) : 0,04 $ par jour, 0,81 $ par mois de 20 jours ouvrés.
-  Pour comparer, le banc donne 1,03 $ par mois à un Valuer moyen.
-- **Usage probable**, 2 analyses par Valuer et par jour ouvré : 10 Valuers × 2 × 20 × 0,0067 $
+  Pour comparer, le banc donne 1,03 $ par mois à une personne moyenne.
+- **Usage probable**, 2 analyses par personne et par jour ouvré : 10 personnes × 2 × 20 × 0,0067 $
   ≈ **2,70 $ par mois**.
 - **Au pire**, au plafond de l'instance (50 par jour) : 50 × 20 × 0,0081 $ ≈ **8,10 $ par mois**.
 
-**La clé OpenRouter de l'instance a une limite de 50 $ par mois, commune avec les conversations.**
+**La clé du fournisseur peut avoir une limite par mois, commune avec les conversations, par exemple 50 $.**
 Si l'apprentissage l'épuisait, les collègues IA cesseraient de répondre. Le plafond de l'instance
-borne l'apprentissage à environ 16 % de cette limite. Les deux plafonds se règlent par variable
+borne l'apprentissage à environ 16 % d'une limite de 50 $. Les deux plafonds se règlent par variable
 d'environnement (tableau des limites).
 
 ## 5. L'appel au modèle
@@ -232,8 +232,9 @@ d'environnement (tableau des limites).
 **Même chemin que le titreur** (`channels/titler.ts`) : même fournisseur (`runtimeModel.provider`),
 même modèle (`runtimeModel.defaultModel`), même clé (`resolveRuntimeModelApiKey`), même adresse
 (`chatCompletionsUrl` ou `anthropicMessagesUrl`). Aucun hôte nouveau, aucune bibliothèque nouvelle.
-La garantie « sans rétention » est celle de la clé OpenRouter, qui n'accepte que des fournisseurs
-sans rétention. Le `fetch` est injectable, pour que les tests vérifient qu'il n'y a pas d'autre appel.
+La garantie « sans rétention » est celle du fournisseur et de sa clé : Escouade n'en ajoute pas.
+Une clé OpenRouter, par exemple, peut n'accepter que des fournisseurs sans rétention. Le `fetch`
+est injectable, pour que les tests vérifient qu'il n'y a pas d'autre appel.
 Les forfaits Claude ou ChatGPT (`plan`), venus de l'application de bureau retirée, ne sont pas
 pris en charge : sans clé, aucune analyse.
 
@@ -393,7 +394,7 @@ l'extrait d'un livrable) vers les autres Valuers. Six barrières, dans l'ordre d
    - les montants, les nombres de 5 chiffres ou plus, les dates ;
    - les noms et adresses des personnes de l'instance (table `users`) ;
    - les termes sensibles listés par l'instance (`APPRENTISSAGE_TERMES_SENSIBLES`, facultatif). Pour
-     WeValue, la liste des clients vit dans `escouade-wevalue`, jamais dans ce dépôt.
+     une instance, la liste des clients vit dans son dépôt privé, jamais dans ce dépôt.
 
    La commande est relue avec le texte, ses tirets lus comme des espaces : elle se lit avec la
    demande, et se tape après `/` chez tous ceux qui reçoivent la compétence.
@@ -420,7 +421,7 @@ l'apprentissage, ces totaux sont les siens.
 ## 8. Livraison d'une compétence acceptée : décision à prendre
 
 Le menu `/` et les consignes du run ne lisent que les compétences accordées au Bot. Une personne ne
-peut accorder sa compétence qu'à un Bot qu'elle possède. Les Valuers n'utilisent que les trois
+peut accorder sa compétence qu'à un Bot qu'elle possède. Les personnes d'une instance peuvent n'utiliser que les
 collègues de l'instance. Deux options :
 
 - **A, recommandée : livraison par personne.** Une compétence apprise acceptée sert à sa
@@ -439,7 +440,7 @@ collègues de l'instance. Deux options :
   serveur.
 - **B : règle actuelle.** La compétence acceptée ne sert que sur les Bots de la personne. Pour les
   collègues de l'instance, il faut le partage. Aucun changement dans `copilot.ts`, mais la plupart des
-  acceptations ne serviraient à rien sur l'instance WeValue.
+  acceptations ne serviraient à rien sur une instance dont les collègues n'ont pas de propriétaire.
 
 `copilot.ts` et `index.ts` sont deux fichiers que le lot B réécrit en grande partie (section 13).
 
@@ -610,7 +611,7 @@ Rien n'est supprimé par cette PR : le lot B (#31) et #32 s'en chargent. Pour m�
   `recorder/trajectory-gate.ts`, `scripts/setup-learning.ts` et `self-hosted-learning.ts`, les types
   d'audit `learning.*`, une trentaine de tests ;
 - **#32** : les tables `learning_*` et la migration qui les supprime ;
-- **dans `escouade-wevalue`** : `OPENBOT_LEARNING_AUTO_ASSIGN=false` (`config/escouade.env:11`), qui
+- **dans la configuration d'une instance** : `OPENBOT_LEARNING_AUTO_ASSIGN=false`, qui
   ne sert plus après B.
 
 Ce qui ne revient pas : les conteneurs, les modes de partage fermé, ouvert et au choix (remplacés par
@@ -651,7 +652,7 @@ La conception est approuvée. Réponses aux questions posées :
    `copilot.ts` n'est pas touché avant. Le câblage commun (`index.ts`, `app.ts`, `copilot.ts`, menu
    `/`) se fait en dernier, rebasé sur B fusionné.
 2. **Livraison par personne (8 A)** : c'est le sens de « par personne ». L'option B rendrait les
-   compétences apprises inertes sur l'instance WeValue.
+   compétences apprises inertes sur une instance dont les collègues n'ont pas de propriétaire.
 3. **Interrupteur coupé par défaut.**
 4. **Dans les pages Compétences existantes (11 A)**, sans route nouvelle.
 5. **Deux pushes** : un brouillon avec la migration seule et le label `migration`, puis le push final.

@@ -36,7 +36,7 @@ Rien ne dit non plus à la personne que son message a été lu. En conversation 
 pas écrire tant qu'un collègue IA travaille. Sur Slack ou Teams, un message envoyé pendant un tour
 échoue, avec une erreur en anglais.
 
-L'instance WeValue, puis une administration, doivent pouvoir travailler avec un collègue IA comme
+La première instance, puis une administration, doivent pouvoir travailler avec un collègue IA comme
 avec un collègue : lui parler pendant qu'il fait, et voir qu'il a entendu.
 
 ## Objectifs et non-objectifs
@@ -445,7 +445,7 @@ Chacune se tranche avec sa proposition, sauf avis contraire d'un mainteneur dans
 6. **Les conversations de groupe.** Proposition : en v1, l'envoi pendant le travail, et le message
    attend la fin du tour. La remise entre deux pas vient plus tard. Elle demande de décider qui peut
    orienter le tour qu'un autre membre a lancé, et à quel collègue IA va le message.
-7. **Slack et Teams.** Proposition : v1 si l'instance WeValue reçoit des messages par Slack ou Teams,
+7. **Slack et Teams.** Proposition : v1 si la première instance reçoit des messages par Slack ou Teams,
    pilote administration sinon. Yacine dit dans #418 ce qu'il en est.
 8. **Les limites de la file.** Proposition : 10 messages en attente au plus par fil, et la longueur
    d'un message ordinaire.

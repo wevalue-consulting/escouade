@@ -9,7 +9,7 @@ pilotage de Félix.
 
 Étape : v1 pour ce qui se voit et ce qui s'ouvre (écrans, réglages, variables), plus tard pour le
 retrait du code. Lot : hors lot, suite de l'élagage
-[#14](https://github.com/wevalue-consulting/escouade/issues/14) (fermée). L'instance WeValue est déjà
+[#14](https://github.com/wevalue-consulting/escouade/issues/14) (fermée). La première instance est déjà
 installée. Avant son ouverture aux Valuers
 ([#19](https://github.com/wevalue-consulting/escouade/issues/19)) : l'issue 2, les écrans. Avant
 l'homologation : l'issue 1, réduite à trois points, et l'issue 3 (question 6). La porte unique passe
@@ -407,7 +407,7 @@ Règles communes :
 
 | Risque | Mesure |
 |---|---|
-| Un déploiement qui se servait de Composio ou d'OpenTag le perd quand la porte arrive (pilote) ou quand son code part (#200). | En v1, rien ne change pour lui : les écrans suivent les signaux « configuré ». Ensuite, le démarrage nomme les variables ignorées et la clé qui les rouvre ; la note de version le dit. L'instance WeValue tourne déjà : après la mise à jour, son exploitant lit le journal de démarrage, qui nomme toute variable ignorée. |
+| Un déploiement qui se servait de Composio ou d'OpenTag le perd quand la porte arrive (pilote) ou quand son code part (#200). | En v1, rien ne change pour lui : les écrans suivent les signaux « configuré ». Ensuite, le démarrage nomme les variables ignorées et la clé qui les rouvre ; la note de version le dit. Sur une instance qui tourne déjà, son exploitant lit après la mise à jour le journal de démarrage, qui nomme toute variable ignorée. |
 | La porte oublie une variable, et une fonction reste ouverte. | Au pilote, avec la porte : une liste de fichiers par fonction ; un test y cherche les lectures de variables (`process.env.X`, `environment.X`, `optional(environment, "X")`) et compare ce qu'il trouve à la table. Un test démarre le serveur complet avec toutes ces variables posées et vérifie qu'aucune connexion ne sort de la boucle locale, sur le modèle de `server/tests/egress-copilotkit.integration.test.ts`. |
 | Des tests démarrent le serveur avec une fonction non retenue. | Au pilote, avec la porte. La plupart des tests passent leur environnement à `loadConfig` et n'importent pas `sovereign-defaults.ts`. L'issue relève ceux qui démarrent le serveur complet ; ils posent la clé, seul usage admis. |
 | Un ancien lien mène à un écran masqué. | Chaque route masquée ramène à l'écran parent, comme pour #71. |
@@ -450,7 +450,7 @@ sa proposition, sauf avis contraire d'un mainteneur (règle du README).
    chaque variable est couverte, un test de sortie réseau), et le guide du RSSI dit déjà vrai sans
    elle (`rssi.md:34`, `:45-48`).
    Écartées : toute la porte en v1 ; rien de l'issue 1 en v1.
-6. **Ce qui précède l'ouverture de l'instance WeValue aux Valuers.** **Tranché le 5 décembre 2026
+6. **Ce qui précède l'ouverture aux Valuers.** **Tranché le 5 décembre 2026
    par Félix et Yacine** : (b), comme la question 8 de la spec 08. L'issue 2 (les écrans en anglais
    et sans effet) passe avant les Valuers ; l'issue 1, réduite à ses trois points v1, et l'issue 3
    passent avant l'homologation. Un Valuer voit les écrans ; il ne voit ni la porte ni

@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+
 # Brief de développement : prochaines tâches
 
 À lire après `CLAUDE.md`, `FORK.md` et `docs/souverainete/plan-retrait-intelligence.md`.
@@ -63,7 +66,7 @@ Le code de connexion existe (`server/src/auth/proconnect.ts`, 6 tests). Reste :
 ## Tâche 3 : thème DSFR de l'application (pour les clients de l'État uniquement)
 
 Variable `OPENBOT_THEME=dsfr`, désactivée par défaut. Uniquement pour un déploiement chez une entité
-autorisée à utiliser le DSFR ; ne jamais l'activer sur une démo ou un site de WeValue. Charger le DSFR
+autorisée à utiliser le DSFR ; ne jamais l'activer sur une démo ou un site de l'éditeur. Charger le DSFR
 depuis les fichiers du déploiement, jamais depuis un CDN.
 
 Référence visuelle : [`docs/maquettes/`](../maquettes/README.md). Les maquettes fixent la disposition,

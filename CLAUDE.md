@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+
 # Escouade (nom de code)
 
 Fork souverain d'OpenBot v1.0.3 (MIT, CopilotKit) pour les agents publics.

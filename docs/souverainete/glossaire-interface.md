@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<!-- Copyright (c) 2026 WeValue Consulting -->
+
 # Glossaire de l'interface (français)
 
 L'interface d'Escouade est en français. Ce glossaire complète les libellés des maquettes

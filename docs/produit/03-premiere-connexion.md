@@ -108,12 +108,12 @@ Non-objectifs :
   « Passer » n'écrit rien.
 - **Valeurs livrées** :
   - le profil `.env.souverain.example` d'une administration : `true` ;
-  - l'instance WeValue (dépôt `escouade-wevalue`) : `true` d'abord, puis `false` une fois
+  - la première instance : `true` d'abord, puis `false` une fois
     [#88](https://github.com/wevalue-consulting/escouade/issues/88) livrée. Aucune entrée Grist
     n'existe sur `main` : c'est #88 qui la crée et y marque les écritures `alwaysAsk` (spec 05 §1 ;
     `server/src/plugins/catalogue.ts:211` est le champ du type). Avant #88, une écriture Grist
     passerait sans carte ; après, elle demandera toujours une validation, même vigilance
-    désactivée. `false` ne se pose dans `escouade-wevalue` qu'après #88.
+    désactivée. `false` ne s'y pose qu'après #88.
 - La personne peut toujours changer l'interrupteur, sur Bienvenue ou dans les Paramètres.
 
 ### 2. Vos collègues IA

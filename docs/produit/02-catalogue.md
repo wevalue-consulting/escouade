@@ -218,8 +218,8 @@ Les deux fiches Grist lisent l'espace unique de l'instance : elles attendent, po
 cloisonnement entre services ([#575](https://github.com/wevalue-consulting/escouade/issues/575)).
 
 Une fiche « à venir » n'apparaît pas dans le catalogue livré tant que son application ne fonctionne pas
-sur une instance réelle : l'instance WeValue, ou celle d'une administration pilote pour une
-application que l'instance WeValue n'a pas (Docs, qui demande ProConnect, spec 05).
+sur une instance réelle : la première instance, ou celle d'une administration pilote pour une
+application qui demande ProConnect (Docs, spec 05).
 
 ## Autres voies écartées
 
@@ -255,7 +255,7 @@ application que l'instance WeValue n'a pas (Docs, qui demande ProConnect, spec 0
 
 ## Questions ouvertes
 
-1. Qui écrit les fiches ? Proposition : WeValue pour le catalogue livré. Dans l'ordre : la fiche est
+1. Qui écrit les fiches ? Proposition : l'éditeur pour le catalogue livré. Dans l'ordre : la fiche est
    écrite, ses cas d'évaluation en sont tirés (spec 06), elle est essayée sur une instance réelle, et
    elle entre au catalogue livré quand ses cas passent.
 2. Des fiches par métier (RH, marchés, juridique) dès le pilote, ou par application ? Proposition : par

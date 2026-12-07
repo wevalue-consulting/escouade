@@ -524,7 +524,7 @@ tard (question 6), après le nom définitif, la méthode proposée :
    pilote, où elles servent : les administrateurs d'une administration n'ont pas le dépôt. Écarté :
    servir `/aide/<page>` dès la v1. Raisons :
    - la liste de Configuration n'est ouverte qu'aux administrateurs
-     (`app/src/routes/_authed/settings/setup.tsx:11-15`), soit Félix et Yacine chez WeValue ; un
+     (`app/src/routes/_authed/settings/setup.tsx:11-15`), soit Félix et Yacine sur la première instance ; un
      Valuer ne voit qu'un lien, « Documentation » de l'application Routines ;
    - `/aide` en v1 ferait du guide une entrée de la construction de l'app et du test des liens : la
      voie « PR de documentation seule » de `CLAUDE.md` ne vaudrait plus pour lui, `paths-ignore:

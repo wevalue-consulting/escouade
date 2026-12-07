@@ -529,7 +529,7 @@ conversation.
 | Un spécialiste distant échappe à la lecture seule et au compteur. | Consultation réservée aux collègues intégrés en v1. |
 | Une consultation lente bloque le tour du chef d'équipe, ou le tour du chef s'arrête avant d'avoir pu le dire. | Chaque consultation a son délai de 4 minutes, et s'arrête au moins 60 s avant l'échéance d'un tour du chef qui en a une. |
 | Un redémarrage coupe une demande en cours. | Comme tout tour aujourd'hui : l'agent relance sa demande. Rien n'est écrit pendant une consultation. Accepté en v1. |
-| La charge d'un serveur : des tours de modèle en parallèle pour une seule demande. | Bornée par le plafond de cinq par tour. Mesurée sur l'instance WeValue (issue 3c). |
+| La charge d'un serveur : des tours de modèle en parallèle pour une seule demande. | Bornée par le plafond de cinq par tour. Mesurée sur la première instance (issue 3c). |
 | La chaîne se coupe à une reprise, un relais ou une relance, et le registre perd les validations. | L'admission ne crée l'identifiant que si le tour n'en porte pas. Il est gardé avec la demande de validation. Test sur chacun de ces cas. Les mutants de `server/scripts/mutants-chaine.ts` coupent chaque maillon, et un test le voit (#207). |
 
 ## Questions ouvertes
@@ -597,7 +597,7 @@ conversation.
   relais, actions et validations de la demande, que la télémétrie produit soit coupée ou non, test à
   l'appui.
 - Un suivi programmé pendant une demande ouvre sa propre chaîne quand il tourne, test à l'appui.
-- La charge d'une demande à cinq consultations est mesurée sur l'instance WeValue, et le résultat est
+- La charge d'une demande à cinq consultations est mesurée sur la première instance, et le résultat est
   écrit dans l'issue 3c.
 - Pages du guide `docs/guide/agents.md` (ce que voit l'agent) et `docs/guide/administrateurs.md`
   (créer une équipe) à jour.
@@ -619,7 +619,7 @@ Toutes dans le dépôt `escouade`.
      `server/src/approvals/`). Prérequis : issue 2.
    - 3b. Côté interface : carte au nom du spécialiste, bouton « Demander à » et ses textes, message
      d'attente (v1, [#127](https://github.com/wevalue-consulting/escouade/issues/127)). Prérequis : 3a.
-   - 3c. Mesure de charge d'une demande à cinq consultations sur l'instance WeValue, seuil d'arrêt
+   - 3c. Mesure de charge d'une demande à cinq consultations sur la première instance, seuil d'arrêt
      (v1, [#128](https://github.com/wevalue-consulting/escouade/issues/128)). Prérequis : 3a et [#19](https://github.com/wevalue-consulting/escouade/issues/19).
 4. Chaîne : identifiant créé aux deux portes d'admission s'il manque, hérité par les sous-agents,
    les relais, les reprises et les relances, écrit dans le `payload` du registre, registre filtré

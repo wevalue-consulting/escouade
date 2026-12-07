@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: EUPL-1.2
+# Copyright (c) 2026 WeValue Consulting
+#
 tenant:
   # Garder « openbot » : les collègues IA, les conversations et le nom du déploiement en dépendent.
   id: openbot
