@@ -820,6 +820,46 @@ const MUTANTS: Mutant[] = [
     to: "          onDisconnected={() => {}}\n",
     suites: [DISCONNECT_APP_SUITE],
   },
+  {
+    name: "#464 : l'autre connecteur de La Suite n'est pas éprouvé après la révocation",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: "        ? await sessionSiblingsEndedWith(input)\n        : [];\n",
+    to: "        ? []\n        : [];\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#464 : l'autre connecteur de La Suite est éprouvé même quand la révocation a échoué",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: "      const sessionSiblingsEnded = rows.some(\n        (revocation) => revocation.vendorRevocationRequested === true,\n",
+    to: "      const sessionSiblingsEnded = rows.some(\n        (revocation) => revocation !== null,\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#464 : un connecteur de La Suite qui répond encore est dit tombé",
+    group: "suites de la déconnexion",
+    file: STORE,
+    from: "        if (!(await credentials.isLive(held.credentialId))) ended.push(sibling);\n",
+    to: "        ended.push(sibling);\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#464 : la route tait l'autre connecteur de La Suite tombé avec",
+    group: "suites de la déconnexion",
+    file: ROUTES,
+    from: "        ...(outcome.sessionSiblingsEnded\n",
+    to: "        ...(false && outcome.sessionSiblingsEnded\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#464 : la page tait l'autre connecteur de La Suite tombé avec",
+    group: "suites de la déconnexion",
+    file: WORDS,
+    from: "  if (ended.length === 0) return said;\n",
+    to: "  return said;\n",
+    suites: [DISCONNECT_APP_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: NEEDS_DATABASE });

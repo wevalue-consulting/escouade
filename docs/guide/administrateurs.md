@@ -1573,8 +1573,9 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
   `LASUITE_OIDC_REVOCATION_URL`, il est d'abord révoqué chez le fournisseur d'identité, sinon il y
   expire à sa date. Un échec de révocation n'empêche pas l'effacement et est inscrit au registre.
   Chez Keycloak, la révocation retire aussi la connexion Fichiers de la personne si elle vient de la
-  même session SSO, avec le même client : la confirmation dit que cela peut arriver, et la personne
-  la refait si besoin. Les révocations
+  même session SSO, avec le même client : la confirmation dit que cela peut arriver. Quand la
+  personne se déconnecte elle-même, Escouade éprouve aussitôt l'autre connexion (un renouvellement
+  au fournisseur d'identité) : si elle est tombée, la page le dit et la montre à reconnecter (#464). Les révocations
   d'un retrait partent l'une après l'autre, 10 secondes au plus chacune : si le fournisseur ne
   répond pas, retirer Docs pour N personnes peut prendre jusqu'à N × 10 secondes.
 - Une reconnexion par-dessus une connexion encore valide (#354) : une fois le nouveau jeton rangé,

@@ -57,6 +57,9 @@ const emmaId = `deco_emma_${suite}`;
 const fannyId = `deco_fanny_${suite}`;
 const ginaId = `deco_gina_${suite}`;
 const hugoId = `deco_hugo_${suite}`;
+const ivyId = `deco_ivy_${suite}`;
+const julesId = `deco_jules_${suite}`;
+const kimId = `deco_kim_${suite}`;
 const people = [
   aliceId,
   brunoId,
@@ -66,6 +69,9 @@ const people = [
   fannyId,
   ginaId,
   hugoId,
+  ivyId,
+  julesId,
+  kimId,
 ];
 const SERVERS = [
   "google-drive",
@@ -113,9 +119,10 @@ let answer: number | (() => Promise<never>) = 200;
 /** Les jetons de rafraîchissement remis à chacun, tels que le coffre les détient. */
 const issued = new Map<string, string>();
 
-async function connect(serverId: string, userId: string) {
+/** `session` : la session SSO du faux fournisseur d'identité où Docs ou Fichiers a été connecté. */
+async function connect(serverId: string, userId: string, session?: string) {
   const refreshToken = LA_SUITE.includes(serverId)
-    ? fake.issueRefreshToken(userId)
+    ? fake.issueRefreshToken(userId, session)
     : `rt-${serverId}-${userId}`;
   issued.set(`${serverId}/${userId}`, refreshToken);
   await store.recordConnection({
@@ -304,8 +311,11 @@ beforeAll(async () => {
 
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
-    // Le faux fournisseur d'identité de Docs est un vrai serveur, sur ce poste.
-    if (url.startsWith(fake.revocationUrl)) {
+    /*
+     * Le faux fournisseur d'identité de Docs est un vrai serveur, sur ce poste : son point de
+     * révocation, et son point de jetons, où #464 éprouve l'autre connecteur de La Suite.
+     */
+    if (url.startsWith(fake.revocationUrl) || url.startsWith(fake.tokenUrl)) {
       return realFetch(input as string, init);
     }
     if (url !== GOOGLE_REVOKE && url !== NOTION_REVOKE) {
@@ -551,6 +561,75 @@ describe("ce que chaque fournisseur reçoit", () => {
     const [row] = await disconnectionsOf(emmaId, "lasuite-docs");
     expect(row?.payload).toMatchObject({ vendorRevocationRequested: false });
     expect(row?.payload).not.toHaveProperty("revocationFailure");
+  });
+});
+
+describe("#464, point 5 : Docs et Fichiers connectés depuis la même session", () => {
+  test("la déconnexion de Docs fait tomber Fichiers chez Keycloak : Escouade le voit, et le dit", async () => {
+    await connect("lasuite-docs", ivyId, "sso-ivy");
+    await connect("lasuite-drive", ivyId, "sso-ivy");
+
+    const response = await disconnect(ivyId, "lasuite-docs");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      vendorRevocationRequested: true,
+      disconnect: "revoked_session",
+      alsoEnded: [{ key: "lasuite-drive", title: "Fichiers" }],
+    });
+    // Le faux fournisseur a retiré la session : Fichiers ne se renouvelle plus.
+    expect(fake.refreshTokenLive(tokenOf("lasuite-drive", ivyId))).toBe(false);
+    // Fichiers n'est plus affiché connecté : son jeton est révoqué au coffre, sa ligne dit retiré.
+    expect(await liveVaultRows("lasuite-drive", ivyId)).toEqual([]);
+    const listed = await store.connectionsFor(ivyId);
+    expect(
+      listed.find((connection) => connection.serverId === "lasuite-drive"),
+    ).toMatchObject({ revoked: true });
+    const [row] = await disconnectionsOf(ivyId, "lasuite-docs");
+    expect(row?.payload).toMatchObject({
+      reason: "self",
+      vendorRevocationRequested: true,
+      sessionSiblingsEnded: ["lasuite-drive"],
+    });
+  });
+
+  test("depuis deux sessions, Fichiers reste connecté, et rien n'est dit de plus", async () => {
+    await connect("lasuite-docs", julesId, "sso-jules-1");
+    await connect("lasuite-drive", julesId, "sso-jules-2");
+
+    const response = await disconnect(julesId, "lasuite-docs");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      vendorRevocationRequested: true,
+      disconnect: "revoked_session",
+    });
+    // Éprouvé, il a répondu : son jeton a tourné, et la connexion tient.
+    expect(await liveVaultRows("lasuite-drive", julesId)).toHaveLength(1);
+    const [row] = await disconnectionsOf(julesId, "lasuite-docs");
+    expect(row?.payload).not.toHaveProperty("sessionSiblingsEnded");
+  });
+
+  test("sans révocation acceptée, Fichiers n'est pas éprouvé", async () => {
+    await connect("lasuite-docs", kimId, "sso-kim");
+    await connect("lasuite-drive", kimId, "sso-kim");
+    const tokenRequests = fake.tokenRequests.length;
+    fake.failRevocationWith(503);
+    let response: Response;
+    try {
+      response = await disconnect(kimId, "lasuite-docs");
+    } finally {
+      fake.failRevocationWith(null);
+    }
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      vendorRevocationRequested: false,
+      revocationFailure: "status_503",
+      disconnect: "revoked_session",
+    });
+    expect(fake.tokenRequests).toHaveLength(tokenRequests);
+    expect(await liveVaultRows("lasuite-drive", kimId)).toHaveLength(1);
   });
 });
 

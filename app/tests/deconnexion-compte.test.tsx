@@ -354,6 +354,25 @@ describe("ce que la page dit, selon le fournisseur", () => {
     expect(disconnectConfirmation(notion, undefined)).not.toContain("revoke");
   });
 
+  test("#464 : après, l'autre connecteur de La Suite tombé avec est nommé, et lui seul", () => {
+    const docs = { title: "Docs", vendor: "La Suite numérique" };
+    const revoked = {
+      vendorRevocationRequested: true,
+      disconnect: "revoked_session" as const,
+    };
+    const alone = disconnectOutcome(docs, revoked);
+    const withFiles = disconnectOutcome(docs, {
+      ...revoked,
+      alsoEnded: [{ key: "lasuite-drive", title: "Fichiers" }],
+    });
+
+    expect(withFiles.startsWith(alone)).toBe(true);
+    expect(withFiles).toContain(
+      "Your Fichiers connection ended with it: connect it again if a Bot needs it.",
+    );
+    expect(alone).not.toContain("Fichiers");
+  });
+
   test("après : un échec l'emporte sur le mot du fournisseur", () => {
     const failed: OwnDisconnection = {
       vendorRevocationRequested: false,

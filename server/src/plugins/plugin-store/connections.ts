@@ -97,7 +97,58 @@ export function connectionMethods(context: StoreContext) {
     revokeAtVendor,
     vendorRevocationPlan,
     revokeHeldTokenUnderLock,
+    connectionTokenFor,
   } = context;
+
+  /**
+   * Escouade (#464, point 5) : les connecteurs de La Suite de cette personne que la révocation de
+   * `serverId` vient de faire tomber chez Keycloak ({@link sessionSiblingsOf} : Fichiers pour Docs,
+   * Docs pour Fichiers).
+   *
+   * Éprouvés comme un appel les éprouverait, par `connectionTokenFor` : un rafraîchissement au point
+   * de jetons du fournisseur d'identité, celui que chaque appel contacte déjà, borné de même. Sur
+   * `invalid_grant`, ce chemin révoque le jeton au coffre : la page lit alors l'accès retiré et
+   * propose de reconnecter. Un connecteur qui répond reste connecté (son jeton a seulement tourné) ;
+   * un fournisseur muet ou une autre erreur ne disent rien, et le connecteur reste affiché connecté.
+   * Ne lève jamais.
+   */
+  async function sessionSiblingsEndedWith(input: {
+    serverId: string;
+    userId: string;
+  }): Promise<string[]> {
+    const ended: string[] = [];
+    for (const sibling of sessionSiblingsOf(input.serverId)) {
+      const [held] = await database
+        .select({ credentialId: mcpUserCredentials.credentialId })
+        .from(mcpUserCredentials)
+        .innerJoin(
+          credentialRows,
+          eq(credentialRows.id, mcpUserCredentials.credentialId),
+        )
+        .where(
+          and(
+            eq(mcpUserCredentials.userId, input.userId),
+            eq(mcpUserCredentials.serverId, sibling),
+            isNull(credentialRows.revokedAt),
+          ),
+        )
+        .limit(1);
+      if (!held) continue;
+      try {
+        const { row, entry, access } = await requireServer(sibling);
+        await connectionTokenFor(row, entry, input.userId, access);
+      } catch {
+        // Un refus est la réponse attendue ; elle se lit au coffre, ci-dessous.
+      }
+      try {
+        if (!(await credentials.isLive(held.credentialId))) ended.push(sibling);
+      } catch {
+        // Illisible : rien n'est dit de plus que ce qui est sûr.
+      }
+    }
+    return ended;
+  }
+
   return {
     /**
      * Register the deployment's OAuth client for a `user-oauth` server.
@@ -3777,6 +3828,8 @@ export function connectionMethods(context: StoreContext) {
           disconnected: true;
           vendorRevocationRequested: boolean;
           revocationFailure?: string;
+          /** #464 : l'autre connecteur de La Suite que la révocation a fait tomber, s'il y en a un. */
+          sessionSiblingsEnded?: string[];
         }
     > {
       if (!input.userId || !input.serverId) return { disconnected: false };
@@ -3859,6 +3912,24 @@ export function connectionMethods(context: StoreContext) {
         });
       if (rows.length === 0) return { disconnected: false };
 
+      /*
+       * 3 bis (#464, point 5). Docs et Fichiers : chez Keycloak, la révocation retire la session de
+       * ce client, et l'autre connecteur de La Suite connecté depuis la même session tombe avec. Sans
+       * le savoir, Escouade l'afficherait connecté jusqu'au prochain appel. Après une révocation
+       * acceptée, et seulement alors, il est éprouvé comme le ferait un appel : un rafraîchissement
+       * chez le fournisseur d'identité (`connectionTokenFor`), qui, sur `invalid_grant`, révoque son
+       * jeton au coffre ; la page le dit alors retiré. Ce qu'il trouve ne change pas la déconnexion.
+       */
+      const sessionSiblingsEnded = rows.some(
+        (revocation) => revocation.vendorRevocationRequested === true,
+      )
+        ? await sessionSiblingsEndedWith(input)
+        : [];
+      if (sessionSiblingsEnded.length > 0)
+        for (const revocation of rows)
+          if (revocation.vendorRevocationRequested === true)
+            revocation.sessionSiblingsEnded = sessionSiblingsEnded;
+
       // 4. Le registre, qui ne défait pas ce qui est fait.
       for (const revocation of rows) {
         try {
@@ -3904,6 +3975,7 @@ export function connectionMethods(context: StoreContext) {
         vendorRevocationRequested: rows.some(
           (revocation) => revocation.vendorRevocationRequested === true,
         ),
+        ...(sessionSiblingsEnded.length > 0 ? { sessionSiblingsEnded } : {}),
       };
     },
 

@@ -391,6 +391,14 @@ ligne.
   « tout le projet » de Google : seules les connexions de la même session SSO tombent. Non vérifié
   sur ProConnect, ni sur une autre version de Keycloak.
 
+  **Après la déconnexion de Docs ou de Fichiers par la personne (#464)**, et seulement si le
+  fournisseur d'identité a accepté la révocation, Escouade éprouve l'autre connecteur de La Suite de
+  cette personne s'il est connecté : un renouvellement au point de jetons du fournisseur d'identité,
+  celui que chaque appel du connecteur contacte déjà, avec la même borne. Sur `invalid_grant`, son
+  jeton est révoqué au coffre, la page le dit retiré, la confirmation le nomme, et le registre de la
+  déconnexion le porte (`sessionSiblingsEnded`). Sinon il reste connecté, son jeton ayant seulement
+  tourné. Aucune autre destination ; un fournisseur muet ne change rien à la déconnexion.
+
   Pour une reconnexion, ce sens-là ne serait pas sûr : c'est la connexion que la personne vient de
   refaire, ou celle qu'elle n'a pas touchée, qui tomberait. D'où la règle de #354 plus haut. Vérifié
   le 2026-12-06 sur un Keycloak 26.1.3 jetable : deux jetons hors ligne de la même session SSO

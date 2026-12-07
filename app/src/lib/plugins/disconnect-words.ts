@@ -67,6 +67,23 @@ export function disconnectOutcome(
   connector: Connector,
   outcome: OwnDisconnection,
 ): string {
+  const said = disconnectOutcomeAlone(connector, outcome);
+  /*
+   * Escouade (#464) : l'autre connecteur de La Suite tombé avec, chez le fournisseur d'identité. Sa
+   * page le dit retiré ; celle-ci dit pourquoi.
+   */
+  const ended = (outcome.alsoEnded ?? []).map((sibling) => sibling.title);
+  if (ended.length === 0) return said;
+  return `${said} ${t(
+    `Votre connexion ${ended.join(", ")} est tombée avec : reconnectez-la si un collègue IA en a besoin.`,
+    `Your ${ended.join(", ")} connection ended with it: connect it again if a Bot needs it.`,
+  )}`;
+}
+
+function disconnectOutcomeAlone(
+  connector: Connector,
+  outcome: OwnDisconnection,
+): string {
   const { title } = connector;
   if (outcome.vendorRevocationRequested) {
     return t(
