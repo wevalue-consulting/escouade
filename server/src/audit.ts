@@ -28,6 +28,7 @@ import {
   ruleCondition,
   toolCondition,
 } from "./audit-filters";
+import { withoutPrivateShareText } from "./audit-partage-prive";
 import type { Database } from "./db/client";
 import { auditEvents } from "./db/schema";
 import { parsePageLimit } from "./paging";
@@ -1503,11 +1504,15 @@ export function createAuditReader(database: Database): AuditReader {
       const last = page.at(-1);
 
       return {
-        events: page.map(({ cursorCreatedAt: _cursorOnly, ...event }) => ({
-          ...event,
-          createdAt: event.createdAt.toISOString(),
-          payload: event.payload as Record<string, unknown>,
-        })),
+        // Escouade (#587) : le texte d'un partage privé que la règle de #560 ne garde pas, retiré.
+        events: await withoutPrivateShareText(
+          database,
+          page.map(({ cursorCreatedAt: _cursorOnly, ...event }) => ({
+            ...event,
+            createdAt: event.createdAt.toISOString(),
+            payload: event.payload as Record<string, unknown>,
+          })),
+        ),
         nextCursor:
           hasNextPage && last
             ? encodeCursor({

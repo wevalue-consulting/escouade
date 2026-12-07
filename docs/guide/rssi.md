@@ -1702,10 +1702,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   listés, créé, parent), jamais leur titre ni leur contenu.
 - **Les relais et les questions** (`message_bot`, `@Nom` dans un groupe, `ask_person`) : le
   registre garde qui, quand, vers qui et l'accord, jamais le texte partagé avec une autre personne
-  (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Une réserve, tant
-  que sa suite n'est pas faite : les lignes écrites avant #560 gardent leur texte. L'écran ne
-  l'affiche pas, mais l'export CSV et l'API (`GET /api/admin/audit-events`) le rendent encore
-  (#587).
+  (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Les lignes
+  écrites avant #560 gardent leur texte en base, mais l'API et l'export CSV ne le rendent plus
+  depuis #587 (dernière puce).
   - La décision de la porte des validations sur un relais (`approval.evaluated`) suit la même
     règle (#586). Le relecteur automatique lit la tâche et écrit une raison libre, qui peut la
     citer ; une raison de la porte peut aussi nommer le site d'une adresse de la tâche. Vers le
@@ -1743,8 +1742,26 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     demander », ou un canal dont les membres lisent déjà la conversation, la laisse partir sans
     carte, vers les mêmes personnes. Une question à la seule personne de la conversation garde la
     question et son pourquoi, comme avant, jamais ses décisions.
-  - Le registre est en ajout seul : les lignes écrites avant #560 ne sont pas réécrites, et gardent
-    la tâche ou la question et son pourquoi, lisibles à l'export et par l'API jusqu'à #587.
+  - Le relais de groupe qui garde la réponse relayée, et la question qui garde son texte, le
+    disent : `ownerOnly: true` (#587).
+  - **Les lignes écrites avant #560** (#587). Le registre est en ajout seul : elles ne sont ni
+    réécrites ni effacées, et gardent en base la tâche, la réponse relayée ou la question et son
+    pourquoi. Une purge serait une décision de rétention, que seul le responsable du produit
+    prend : elle n'est pas faite. Ces textes sont retirés à la lecture, par le lecteur du registre,
+    qui sert l'API (`GET /api/admin/audit-events`), son export CSV et l'écran. La ligne dit alors
+    quels champs elle a perdus (`withheld`). La règle est celle de #560 :
+    - un relais par `message_bot` garde la tâche si le collègue IA qui l'a reçue (`to`) est,
+      aujourd'hui, privé et à la personne de la ligne. Sinon, ou si son profil ne se lit pas, la
+      tâche est retirée ;
+    - un relais de groupe et une question gardent leur texte seulement avec `ownerOnly`. Qui était
+      dans le groupe, ou lisait la conversation, ce jour-là ne se retrouve pas après coup. Sans la
+      marque, sont retirés la réponse relayée (`task`), ou la question, son pourquoi, qui a été
+      joint et l'erreur levée par la route (`question`, `why`, `reached`, `failure`). Les lignes
+      écrites entre #560 et #587 n'ont pas la marque, et perdent aussi leur texte à la lecture ;
+    - une ligne sans texte (`characters`) passe telle quelle.
+
+    Les branchements (OTel, SIEM) avaient reçu ces lignes entières, à leur écriture : #587 n'y
+    change rien.
 - Une connexion refusée parce que le fournisseur a rendu le compte d'une autre personne est
   inscrite (`mcp.account_refused`), avec la personne, le connecteur et la raison, jamais l'adresse
   de l'autre compte.
