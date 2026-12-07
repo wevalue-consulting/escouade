@@ -145,10 +145,19 @@ export function callMethods(context: StoreContext) {
       actorId: string;
       initiator?: AuditInitiator;
       /**
-       * Whose connected account the call goes out on, when that is not the asker's: a Team Bot
-       * reaching its owner's account (team-bots/team-bots.ts). Every gate is still the asker's.
+       * Whose connected account the call goes out on, as `credentialActorFor` (team-bots/team-bots.ts)
+       * decided it. Escouade (#601) : always the asker; a call that names anybody else is refused
+       * below (`another_persons_account`). Every gate is the asker's.
        */
       credentialActorId?: string;
+      /**
+       * Escouade (#601) : what must happen as the call goes out, once the grant, the rules and the
+       * person's validation have let it through, and before anything reaches the vendor: spending
+       * the asker's one-time consent on somebody else's Team Bot (`spendOneTimeConsent`,
+       * team-bots/team-bots.ts). A throw stops the call there, with nothing sent. Not run for a call
+       * stopped earlier, nor for one answered from an earlier run (`replay`).
+       */
+      beforeVendorCall?: () => Promise<void>;
       /**
        * The thread of the run making the call. A Bot running here is in a run already, and its
        * thread is read from that run when this is absent; a Bot running its own loop says it
@@ -225,10 +234,14 @@ export function callMethods(context: StoreContext) {
         throw new PluginRefusedError(closed, null);
       }
 
-      // Escouade : un connecteur réservé au compte de la personne qui demande ne part jamais sur
-      // celui d'un autre, quel que soit le chemin qui l'a nommé (`askerAccountOnly`, catalogue.ts).
+      /*
+       * Escouade : un appel ne part jamais sur le compte d'une autre personne que celle qui demande,
+       * quel que soit le chemin qui l'a nommé. D'abord réservé aux connecteurs `askerAccountOnly`
+       * (catalogue.ts), le refus vaut pour toute application depuis #601 (spec 17, question 8) :
+       * `credentialActorFor` ne rend plus que la personne qui demande, et ce verrou tient la règle
+       * si un chemin venait à en nommer une autre.
+       */
       if (
-        entry?.askerAccountOnly &&
         input.credentialActorId !== undefined &&
         input.credentialActorId !== input.actorId
       ) {
@@ -1030,6 +1043,13 @@ export function callMethods(context: StoreContext) {
         });
       if (approval && "replay" in approval)
         return approval.replay as { text: string; isError: boolean };
+
+      /*
+       * Escouade (#601) : la porte est passée, l'appel part. C'est seulement ici que l'accord
+       * « Autoriser une fois » de la personne est dépensé : un appel qu'un don, une règle ou une
+       * validation arrête plus haut le lui laisse, et une écriture validée part encore dessus.
+       */
+      await input.beforeVendorCall?.();
 
       /*
        * Attempt first, record second.

@@ -637,6 +637,7 @@ const resumeApproval = createApprovalResumeTick({
     hostTools: () => [],
     callTool: (input) => plugins.callTool(input),
     credentialActorFor: async (actorId) => actorId,
+    spendOneTimeConsent: async () => {},
     coordinationCall: async () => null,
     answer: vendorAnswer,
     privateShareToolRef: PRIVATE_SHARE_TOOL_REF,

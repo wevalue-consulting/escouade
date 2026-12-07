@@ -117,6 +117,7 @@ const execute = createApprovedActionExecutor({
     throw new Error("un relais n'est pas un appel d'application");
   },
   credentialActorFor: async (actorId) => actorId,
+  spendOneTimeConsent: async () => {},
   coordinationCall: (input) => coordination.call(input),
   answer: (result) => result.text,
   privateShareToolRef: PRIVATE_SHARE_TOOL_REF,

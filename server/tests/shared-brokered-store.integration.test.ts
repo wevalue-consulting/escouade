@@ -170,7 +170,14 @@ describe("a shared app", () => {
     expect(sentAs).toEqual([VENDOR_ID]);
   });
 
-  test("ignores a Team Bot's owner as the credential actor", async () => {
+  /*
+   * Escouade (#601) : un appel qui nomme le compte d'une autre personne est refusé pour toute
+   * application, plus seulement pour Microsoft 365, Notion, Docs, Fichiers et la Messagerie. Une
+   * application partagée n'irait pas sur ce compte, mais le verrou ne fait pas d'exception : aucun
+   * chemin ne doit plus nommer quelqu'un d'autre que la personne qui demande. Upstream, the shared
+   * account answered here whoever was named.
+   */
+  test("a call that names another person's account is refused, even for a Shared app", async () => {
     const store = freshStore();
     await seedShared(store, true);
     const sentAs: string[] = [];
@@ -181,12 +188,43 @@ describe("a shared app", () => {
         return { successful: true, data: {}, error: null } as never;
       },
     });
+    const said = await store
+      .callTool({
+        ref: `${app}/GITHUB_LIST_ISSUES`,
+        args: {},
+        botId: bot,
+        actorId: asker,
+        credentialActorId: "the-owner",
+      })
+      .then(
+        () => "called",
+        (error: Error) => error.message,
+      );
+    expect(said).toBe(
+      "Team GitHub only works with your own account, so nothing was done.",
+    );
+    expect(sentAs).toEqual([]);
+    const refused = await database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.eventType, "mcp.call_rejected"),
+          eq(auditEvents.targetId, `${app}/GITHUB_LIST_ISSUES`),
+        ),
+      );
+    expect(
+      refused
+        .map((row) => row.payload as { refusal?: string; actor?: string })
+        .filter((payload) => payload.refusal === "another_persons_account"),
+    ).toEqual([expect.objectContaining({ actor: asker })]);
+    // The asker's own call, unnamed or naming themselves, still goes out on the shared account.
     await store.callTool({
       ref: `${app}/GITHUB_LIST_ISSUES`,
       args: {},
       botId: bot,
       actorId: asker,
-      credentialActorId: "the-owner",
+      credentialActorId: asker,
     });
     expect(sentAs).toEqual([VENDOR_ID]);
   });

@@ -16,9 +16,10 @@ import type { PluginStore } from "./store";
  *   app; that stays the administrator's.
  * - WHICH BOTS. Only one the person owns. A Bot nobody owns — a package's public Bot — reaches
  *   everybody on behalf of nobody, and stays an administrator's to equip.
- * - WHOSE ACCOUNT. The grant is marked `granted_as = owner`, and a call made under it always uses
- *   the asking person's own account, even on the owner's published Team Bot. See
- *   `credentialActorFor`. Publishing a Bot must not hand teammates the owner's mailbox.
+ * - WHOSE ACCOUNT. A call made under the grant always uses the asking person's own account, even on
+ *   the owner's published Team Bot. See `credentialActorFor`. Publishing a Bot must not hand
+ *   teammates the owner's mailbox. Escouade (#601) : that is true of an administrator's grant too
+ *   now; the grant is still marked `granted_as = owner`, for who may take it back.
  *
  * A SHARED APP IS THE ONE EXCEPTION TO "WHOSE ACCOUNT", and the two rules do not meet. A Shared app
  * runs on the deployment's one team account whoever the credential actor is (`accountFor` never
