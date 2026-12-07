@@ -2654,6 +2654,14 @@ const ODS_CELL_SKIPPED: ReadonlySet<string> = new Set([
   "text:note",
 ]);
 
+/** D'une cellule couverte (`table:covered-table-cell`), le seul attribut lu : ses copies. */
+function coveredCellAttributes(attributes: Attributes): Attributes {
+  const repeat = attributes["table:number-columns-repeated"];
+  return repeat === undefined
+    ? {}
+    : { "table:number-columns-repeated": repeat };
+}
+
 type OdsCell = {
   repeat: number;
   empty: boolean;
@@ -2776,7 +2784,12 @@ class OdsReader implements XmlHandler {
         return;
       case "table:table-cell":
       case "table:covered-table-cell":
-        this.cellAttributes = name === "table:table-cell" ? attributes : {};
+        // D'une cellule couverte par une fusion, seul compte le nombre de ses copies : LibreOffice
+        // écrit ainsi toute fusion de trois colonnes ou plus, et l'ignorer décalerait la suite.
+        this.cellAttributes =
+          name === "table:table-cell"
+            ? attributes
+            : coveredCellAttributes(attributes);
         this.paragraphs = [];
         this.pendingComments = [];
         this.recordMerge(attributes);

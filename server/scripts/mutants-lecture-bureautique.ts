@@ -402,6 +402,22 @@ const MUTANTS: Mutant[] = [
     to: "    false",
     suites: [OFFICE_TEXT_SUITE],
   },
+  {
+    name: "les copies d'une cellule OpenDocument comptent pour une : commentaires et fusions décalés",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "    this.column += repeat;\n  }",
+    to: "    this.column += 1;\n  }",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "les copies d'une cellule couverte par une fusion sont ignorées : la suite de la ligne est décalée",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "            : coveredCellAttributes(attributes);",
+    to: "            : {};",
+    suites: [SHEETS_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: new Set([ROUTES_SUITE]) });

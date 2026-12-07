@@ -545,6 +545,41 @@ describe("un classeur OpenDocument", () => {
     );
   });
 
+  test("une fusion de trois colonnes (cellules couvertes répétées) ne décale pas la suite ; une fusion et un commentaire après une cellule répétée sont à leur cellule", async () => {
+    const float = (value: number, extra = "") =>
+      `<table:table-cell${extra} office:value-type="float" office:value="${value}"><text:p>${value}</text:p></table:table-cell>`;
+    const text = await textOf(
+      ods(
+        [
+          '<table:table table:name="Fusions">',
+          // A1:C2 fusionnées, écrites comme LibreOffice les écrit : les cellules couvertes répétées.
+          `<table:table-row><table:table-cell table:number-columns-spanned="3" table:number-rows-spanned="2" office:value-type="string"><text:p>Titre</text:p></table:table-cell><table:covered-table-cell table:number-columns-repeated="2"/>${float(42)}</table:table-row>`,
+          `<table:table-row><table:covered-table-cell table:number-columns-repeated="3"/>${float(43)}</table:table-row>`,
+          `<table:table-row>${float(7, ' table:number-columns-repeated="3"')}<table:table-cell table:number-columns-spanned="2" office:value-type="string"><text:p>Note</text:p><office:annotation><dc:creator>Agent</dc:creator><text:p>À vérifier</text:p></office:annotation></table:table-cell><table:covered-table-cell/>${float(9)}</table:table-row>`,
+          "</table:table>",
+        ].join(""),
+      ),
+    );
+    expect(text).toBe(
+      [
+        "## Feuille 1 sur 1 : « Fusions »",
+        [
+          "Fusions!A1 = « Titre »",
+          "Fusions!D1 = 42",
+          "Fusions!D2 = 43",
+          "Fusions!A3 = 7",
+          "Fusions!B3 = 7",
+          "Fusions!C3 = 7",
+          "Fusions!D3 = « Note »",
+          "Fusions!F3 = 9",
+        ].join("\n"),
+        "Cellules fusionnées (la valeur est dans la première) : A1:C2, D3:E3.",
+        "Commentaires du classeur :",
+        "[commentaire 1] Fusions!D3 (Agent) : À vérifier",
+      ].join("\n\n"),
+    );
+  });
+
   test("un classeur OpenDocument protégé par un mot de passe : chiffré", async () => {
     const read = await extractOfficeText(
       ods("<table:table/>", {
