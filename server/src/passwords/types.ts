@@ -18,8 +18,13 @@ export type SignInStatus =
   | "cancelled"
   | "expired";
 
-/** How the person answered: typed credentials, a saved login they confirmed, or a takeover. */
-export type SignInMethod = "typed" | "saved" | "takeover";
+/**
+ * How the person answered: typed credentials, a saved login they confirmed, or a takeover.
+ *
+ * Escouade (#225) : `granted`, le serveur a rempli sans formulaire un identifiant enregistré, avec
+ * l'accord que la personne avait donné à ce collègue IA pour ce site.
+ */
+export type SignInMethod = "typed" | "saved" | "takeover" | "granted";
 
 export type SignInRequestRecord = {
   id: string;
