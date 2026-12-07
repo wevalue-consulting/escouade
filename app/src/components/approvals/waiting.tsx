@@ -1,5 +1,5 @@
 import { offersStandingRule } from "@openbot/shared/standing-rule";
-import { approvalDetails, approvalWords } from "@openbot/shared/tool-name";
+import { approvalDetails } from "@openbot/shared/tool-name";
 import {
   IconDots,
   IconHandStop,
@@ -54,6 +54,8 @@ import {
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
 import { t } from "@/lib/i18n";
+import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
+import { approvalWords } from "@/lib/i18n/tool-words";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -196,7 +198,7 @@ function RequestRow({
             {request.action.policy.behaviour === "hand_off"
               ? t("Confié à vous : ", "Handed to you: ")
               : ""}
-            {request.action.policy.reason}
+            {approvalReasonForPerson(request.action.policy)}
           </p>
         ) : null}
         <ApprovalDetails args={request.action.args} className="mt-1" />
@@ -585,7 +587,7 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
         request.action.policy ? (
           <span key="why">
             {handOff ? t("Confié à vous : ", "Handed to you: ") : ""}
-            {request.action.policy.reason}
+            {approvalReasonForPerson(request.action.policy)}
           </span>
         ) : null,
         decision.error ? (

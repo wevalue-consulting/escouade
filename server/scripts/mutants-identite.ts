@@ -206,8 +206,9 @@ const MUTANTS: Mutant[] = [
     name: "le garde-fou laisse importer appToolName en anglais",
     group: "#115",
     file: GUARD,
-    from: "ownToolAttempt|appToolName)",
-    to: "ownToolAttempt)",
+    // Escouade (#255) : le motif nomme aussi `approvalPhrase` et `approvalWords`, après `appToolName`.
+    from: "ownToolAttempt|appToolName|approvalPhrase",
+    to: "ownToolAttempt|approvalPhrase",
     suites: [GUARD],
   },
   // #24 : le chemin français, qui n'avait que des tests en anglais.

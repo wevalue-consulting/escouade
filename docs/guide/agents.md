@@ -772,6 +772,15 @@ demande d'aide sur l'ordinateur d'un collègue IA qui n'aboutit pas est en fran�
 la demande comme dans le bandeau **Reprendre la tâche** quand la reprise échoue. **Paramètres**,
 section **Apparence**, ligne **Langue**, permet de passer en anglais.
 
+Sur une carte de validation, dans **Vous attendent** et sur la ligne de ce que vous avez autorisé
+dans la conversation, la demande et sa raison sont en français (#255) : « Enregistrer un fichier
+todo.txt dans share », « Cliquer sur le lien « Python » sur fr.wikipedia.org », et dessous, par
+exemple, « Envoyer quelque chose à d'autres personnes vous est soumis à chaque fois. Votre
+administrateur l'a réglé ainsi. » Le nom de l'action d'une application reste celui qu'elle lui
+donne : « Create event sur Microsoft 365 ». Une carte ouverte avant cette version garde sa raison en
+anglais. Sur une nouvelle conversation, le bouton caché qui ferme la liste des collègues IA
+s'annonce « Fermer la liste » à un lecteur d'écran.
+
 Quand le fournisseur du modèle refuse un tour, la phrase sous la conversation est en français (#322),
 par exemple « Le fournisseur du modèle rencontre des difficultés en ce moment. Attendez quelques
 minutes, puis réessayez. » Il en va de même pour une clé refusée, un compte sans crédit, trop de
@@ -805,18 +814,14 @@ Restent en anglais pour l'instant, dans l'interface en français :
   attente dans toutes vos conversations, la limite par message atteinte entre deux envois, un échec
   de l'envoi. Les refus que l'application fait avant l'envoi (SVG, format, taille, nombre de
   fichiers) et le refus d'un PDF sont en français ;
-- sur une carte de validation, la demande quand elle porte sur une page, un fichier, un dossier ou
-  une commande (« Save a file todo.txt in share », « Click the link “Python” on en.wikipedia.org »),
-  et les mots qui relient l'action d'une application à son nom et, si vous y avez plusieurs
-  comptes, au compte (« … on Gmail », « … from … on Gmail ») ; la même demande dans
-  **Vous attendent**, sur la ligne de ce que vous avez autorisé dans la conversation (sauf quand
-  elle nomme un type d'action sur un site : « Envoyer à d'autres personnes sur … ») et dans
-  l'activité du collègue IA ; le titre d'une règle de validation (« Any action on Gmail »,
+- la demande d'une validation et sa raison dans l'activité du collègue IA (« Save a file todo.txt
+  in share », « … asks you first. ») ; le titre d'une règle de validation (« Any action on Gmail »,
   « Save a file »), dans **Paramètres → Validations**, sur la page d'un collègue IA et dans
   **Administration → Validations** ;
 - sous une demande, sur sa carte comme dans **Vous attendent** : dans ce qui serait envoyé, « Yes »
-  et « No » et l'intitulé de chaque ligne (« Title », « Content », « Path »), et la raison (« … asks
-  you first. »), parfois suivie d'une raison en français, que l'activité du collègue IA reprend ;
+  et « No » et l'intitulé de chaque ligne (« Title », « Content », « Path ») ; la raison que la
+  relecture automatique écrit elle-même, et celle qu'elle donne quand elle n'a pas pu relire
+  (« No reviewer model is configured, so this needs approval. ») ;
 - dans **Mémoire**, l'erreur de la dernière lecture d'une source, telle que le serveur l'écrit ;
 - la ligne d'une tâche qui vous attend (« Waiting for your approval: … », « This needs you: … ») ;
 - l'intitulé des actions dans le registre d'audit (colonne **Action** et filtres par type) et dans le

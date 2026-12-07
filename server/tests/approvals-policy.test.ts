@@ -306,6 +306,7 @@ describe("built-in safety requirements", () => {
         asked: {
           id: "deleting",
           reason: "Deleting something asks you first.",
+          reasonId: "kind_asks_first",
           behaviour: "ask",
         },
       });
@@ -332,6 +333,7 @@ describe("built-in safety requirements", () => {
       id: "deleting",
       reason:
         "The app marks this as deleting or overwriting something, so it asks you first.",
+      reasonId: "app_marks_destructive",
       behaviour: "ask",
     });
     // An allow typed in Settings, the person's or the team's, doesn't answer it.

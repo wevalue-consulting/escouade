@@ -735,6 +735,7 @@ describe("where a task stands", () => {
         behaviour: "ask",
         source: "task",
         reason: "Tasks started from a check-in ask before every change.",
+        reasonId: "task_asks",
         closed: true,
       },
     ]);
@@ -827,6 +828,7 @@ describe("where a task stands", () => {
         behaviour: "ask",
         source: "task",
         reason: "Tasks started from a check-in ask before every change.",
+        reasonId: "task_asks",
       },
     ]);
     const id = waiting[0]?.id ?? "";

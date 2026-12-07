@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
+import type { ActionKind } from "@/lib/approvals";
+import { locale } from "./index";
+
+/**
+ * Escouade (#255, spec 11 §1) : la raison qu'une carte de validation montre sous son titre, dans la
+ * langue de l'interface.
+ *
+ * Le serveur écrit la raison en anglais (`reason`), que lisent le modèle, le registre, Slack et Teams,
+ * et qui ne change pas ; il pose à côté son identifiant (`reasonId`, `shared/approval-reasons.ts`) et
+ * la catégorie de l'action (`kind`). En français, la carte écrit le texte de l'identifiant, comme la
+ * carte d'aide de l'ordinateur (`handoff-words.ts`, #188). Le type exige un texte pour chaque
+ * identifiant.
+ */
+
+/** Une catégorie d'action, en sujet d'une phrase : « Supprimer quelque chose vous est soumis… ». */
+const CATEGORIES_FR: Readonly<Record<ActionKind, string>> = {
+  deleting: "Supprimer quelque chose",
+  sending: "Envoyer quelque chose à d'autres personnes",
+  sharing: "Partager quelque chose avec d'autres personnes",
+  publishing: "Publier ou diffuser quelque chose",
+  payments: "Payer, acheter ou déplacer de l'argent",
+  credentials: "Changer un mot de passe ou un autre identifiant de connexion",
+  security_settings:
+    "Changer des paramètres de sécurité, de partage ou d'accès",
+};
+
+const minuscule = (phrase: string) =>
+  phrase.charAt(0).toLowerCase() + phrase.slice(1);
+
+/** Le texte de chaque identifiant : une phrase, ou une phrase qui nomme la catégorie. */
+const RAISONS_FR: Readonly<
+  Record<ApprovalReasonId, string | ((categorie: string) => string)>
+> = {
+  kind_asks_first: (categorie) => `${categorie} vous est soumis d'abord.`,
+  kind_asks_every_time: (categorie) =>
+    `${categorie} vous est soumis à chaque fois.`,
+  kind_asks_every_time_set: (categorie) =>
+    `${categorie} vous est soumis à chaque fois. Votre administrateur l'a réglé ainsi.`,
+  kind_yours_set: (categorie) =>
+    `${categorie} : c'est à vous de le faire. Votre administrateur l'a réglé ainsi.`,
+  credential_typed:
+    "Changer un mot de passe ou un autre identifiant de connexion sur un site demande de le saisir : c'est à vous de le faire.",
+  app_marks_destructive:
+    "L'application indique que cette action supprime ou remplace quelque chose : elle vous est soumise d'abord.",
+  reviewer_found_kind: (categorie) =>
+    `La relecture automatique a reconnu que cette action revient à ${minuscule(categorie)} : elle vous est soumise d'abord.`,
+  rule_hands_off: "Une règle vous laisse la main pour ce type d'action.",
+  rule_asks: "Une règle demande votre validation avant ce type d'action.",
+  rule_needs_request:
+    "Une règle n'autorise cette action que si vous l'avez demandée vous-même, et ce n'est pas le cas ici.",
+  review_changes:
+    "Vigilance renforcée : vous avez demandé à valider chaque modification avant qu'elle soit faite.",
+  task_asks:
+    "Une tâche lancée depuis un point de suivi demande votre validation avant chaque modification.",
+};
+
+const estUneRaison = (id: unknown): id is ApprovalReasonId =>
+  typeof id === "string" && Object.hasOwn(RAISONS_FR, id);
+
+const estUneCategorie = (kind: unknown): kind is ActionKind =>
+  typeof kind === "string" && Object.hasOwn(CATEGORIES_FR, kind);
+
+/**
+ * La raison d'une carte, dans la langue de l'interface.
+ *
+ * En anglais, `reason` tel que le serveur l'écrit, comme avant. En français, le texte de son
+ * identifiant, suivi de ce que le serveur y a ajouté (`reasonMore` : les sites qu'autoriser ouvrira,
+ * déjà en français). Sans identifiant connu (une carte enregistrée avant #255, une raison écrite par
+ * la relecture automatique, ou déjà en français), ou sans la catégorie que la phrase nomme : `reason`
+ * tel quel, pour ne jamais rien cacher de ce que la personne doit lire avant de valider.
+ */
+export function approvalReasonForPerson(policy: {
+  reason: string;
+  reasonId?: unknown;
+  reasonMore?: unknown;
+  kind?: unknown;
+}): string {
+  if (locale() !== "fr" || !estUneRaison(policy.reasonId)) return policy.reason;
+  const texte = RAISONS_FR[policy.reasonId];
+  let phrase: string;
+  if (typeof texte === "string") phrase = texte;
+  else if (estUneCategorie(policy.kind))
+    phrase = texte(CATEGORIES_FR[policy.kind]);
+  else return policy.reason;
+  return typeof policy.reasonMore === "string" && policy.reasonMore
+    ? `${phrase} ${policy.reasonMore}`
+    : phrase;
+}

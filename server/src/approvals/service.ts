@@ -534,6 +534,7 @@ export function createApprovalService(
               behaviour: "ask",
               source: "task",
               reason: TASK_ASKS,
+              reasonId: "task_asks",
               ...(evaluated?.review ? { review: evaluated.review } : {}),
               ...(evaluated?.closed ? { closed: true } : {}),
             }
@@ -1011,6 +1012,16 @@ function publicApproval(request: ApprovalRecord) {
               behaviour: action.policy.behaviour,
               source: action.policy.source,
               reason: action.policy.reason,
+              /*
+               * Escouade (#255) : de quoi écrire la raison dans la langue de l'interface. La carte
+               * française dit le texte de l'identifiant, puis ce qui le suit (`reasonMore`).
+               */
+              ...(action.policy.reasonId
+                ? { reasonId: action.policy.reasonId }
+                : {}),
+              ...(action.policy.reasonMore
+                ? { reasonMore: action.policy.reasonMore }
+                : {}),
               ...(action.policy.kind ? { kind: action.policy.kind } : {}),
               ...(action.policy.closed ? { closed: true } : {}),
             },
