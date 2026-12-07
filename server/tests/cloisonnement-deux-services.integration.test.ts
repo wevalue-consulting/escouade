@@ -57,6 +57,7 @@ import { createAuth } from "../src/auth";
 import { createRoleRepository } from "../src/auth/guards";
 import { createChannelStore } from "../src/channels/routes";
 import { createRunSources } from "../src/channels/run-source";
+import { CHANNEL_SUMMARY_KIND } from "../src/channels/summary";
 import { createThreadIdentity } from "../src/channels/thread-identity";
 import { loadConfig, loadServerConfig } from "../src/config";
 import { createCredentialStore, sealCredential } from "../src/credentials";
@@ -441,6 +442,7 @@ describe("#625 : une collection Albert appartient à un service", () => {
     profiles,
     createThreadIdentity(`source-${suite}`),
   );
+  const filsCrees: string[] = [];
   let collegue: string;
   let applicationCreee = false;
   const anciennesVariables = new Map<string, string | undefined>();
@@ -473,6 +475,7 @@ describe("#625 : une collection Albert appartient à un service", () => {
       { id: personne, role: personne === admin ? "admin" : "user" },
       collegue,
     );
+    filsCrees.push(fil.id);
     await database.insert(routines).values({
       id,
       ownerUserId: personne,
@@ -540,6 +543,17 @@ describe("#625 : une collection Albert appartient à un service", () => {
     for (const [nom, valeur] of anciennesVariables) {
       if (valeur === undefined) delete process.env[nom];
       else process.env[nom] = valeur;
+    }
+    if (filsCrees.length) {
+      await database
+        .delete(workItems)
+        .where(
+          and(
+            eq(workItems.kind, CHANNEL_SUMMARY_KIND),
+            inArray(workItems.key, filsCrees),
+          ),
+        );
+      await database.delete(channels).where(inArray(channels.id, filsCrees));
     }
     if (collegue) {
       await database.delete(routines).where(eq(routines.agentId, collegue));

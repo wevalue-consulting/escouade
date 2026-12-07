@@ -501,6 +501,11 @@ export function PluginPage({
    * per the rules of hooks; what changes is which row feeds it.
    */
   const shared = server?.accountMode === "shared";
+  const sourceDeLInstance =
+    auth === "deployment-bearer" ||
+    auth === "deployment-config" ||
+    (auth === "brokered" && shared && server?.authScheme !== "NO_AUTH");
+
   const sharedConnection = (connections.data?.connections ?? []).find(
     (row) => row.serverId === key && row.holder === "deployment",
   );
@@ -762,7 +767,7 @@ export function PluginPage({
        * No section heading. This is one decision, and a heading over a single row that repeats the
        * row's own title tells a reader nothing they cannot already see.
        */}
-      {administration && server ? (
+      {administration && server && sourceDeLInstance ? (
         <SourceServices serverId={server.id} toolNames={[null]} />
       ) : null}
 

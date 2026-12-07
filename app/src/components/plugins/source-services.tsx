@@ -2,13 +2,38 @@
 // Copyright (c) 2026 WeValue Consulting
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useState } from "react";
+import { z } from "zod";
 import { Button } from "@/components/ui/button";
-import { client } from "@/lib/client";
+import { type ClientOptions, client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 
-type Scope = { kind: "common" } | { kind: "service"; name: string } | null;
-type Source = { toolName: string | null; scope: Scope };
-type Declarations = { services: string[]; sources: Source[] };
+const scopeSchema = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("common") }),
+    z.object({ kind: z.literal("service"), name: z.string() }),
+  ])
+  .nullable();
+const declarationsSchema = z.object({
+  services: z.array(z.string()),
+  sources: z.array(
+    z.object({ toolName: z.string().nullable(), scope: scopeSchema }),
+  ),
+});
+type Declarations = z.infer<typeof declarationsSchema>;
+type Source = Declarations["sources"][number];
+type Scope = Source["scope"];
+
+async function readDeclarations(
+  serverId: string,
+  options: ClientOptions & { fallback: string },
+): Promise<Declarations> {
+  const response = await client(endpoint(serverId), options);
+  const parsed = declarationsSchema.safeParse(
+    await response.json().catch(() => null),
+  );
+  if (!parsed.success) throw new Error(options.fallback);
+  return parsed.data;
+}
 
 const keyFor = (id: string) => ["plugins", "source-services", id] as const;
 const endpoint = (id: string) =>
@@ -50,17 +75,23 @@ function SourceField({
   const saved = choice(source.scope);
   const value = draft ?? saved;
   const mutation = useMutation({
-    mutationFn: async (scope: Scope): Promise<Declarations> =>
-      (
-        await client(endpoint(serverId), {
-          method: "PUT",
-          body: { toolName: source.toolName, scope },
-          fallback: t(
-            "Impossible d'enregistrer le service de la source.",
-            "Couldn't save the service for this source.",
-          ),
-        })
-      ).json(),
+    mutationFn: async (scope: Scope) => {
+      const fallback = t(
+        "Impossible d'enregistrer le service de la source.",
+        "Couldn't save the service for this source.",
+      );
+      const updated = await readDeclarations(serverId, {
+        method: "PUT",
+        body: { toolName: source.toolName, scope },
+        fallback,
+      });
+      const confirmed = updated.sources.find(
+        (one) => one.toolName === source.toolName,
+      );
+      if (!confirmed || choice(confirmed.scope) !== choice(scope))
+        throw new Error(fallback);
+      return updated;
+    },
     onSuccess: (updated) => {
       // Deux collections peuvent être enregistrées en même temps. Chaque réponse confirme sa ligne.
       cache.setQueryData<Declarations>(keyFor(serverId), (previous) =>
@@ -182,19 +213,25 @@ export function SourceServices({
   toolNames?: readonly (string | null)[];
   changed?: Change;
 }) {
+  // Dans les écrans de droits, seules les collections Albert ont une déclaration par outil.
+  const possible =
+    !toolNames ||
+    toolNames.some(
+      (name) => name === null || name.startsWith("search_collection_"),
+    );
   const declarations = useQuery({
     queryKey: keyFor(serverId),
-    queryFn: async ({ signal }): Promise<Declarations> =>
-      (
-        await client(endpoint(serverId), {
-          signal,
-          fallback: t(
-            "Impossible de charger les services de la source.",
-            "Couldn't load the services for this source.",
-          ),
-        })
-      ).json(),
+    enabled: possible,
+    queryFn: ({ signal }) =>
+      readDeclarations(serverId, {
+        signal,
+        fallback: t(
+          "Impossible de charger les services de la source.",
+          "Couldn't load the services for this source.",
+        ),
+      }),
   });
+  if (!possible) return null;
   if (declarations.isError)
     return (
       <p role="alert" className="text-destructive text-sm">

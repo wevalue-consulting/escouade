@@ -313,6 +313,7 @@ type Deployment = {
 };
 
 type Server = {
+  sourceReads: number;
   /** How many DELETEs reached the connection endpoint. */
   deletes: number;
   /**
@@ -380,6 +381,7 @@ function installDeployment(deployment: Deployment): Server {
   let held: Promise<void> | null = null;
 
   const server: Server = {
+    sourceReads: 0,
     deletes: 0,
     publish: (fields) => {
       state.fields = fields;
@@ -416,6 +418,7 @@ function installDeployment(deployment: Deployment): Server {
      * route for both presses and forks on the row rather than on the query.
      */
     const path = requested.split("?")[0] ?? requested;
+    if (path.endsWith("/source-services")) server.sourceReads += 1;
     const method = init?.method ?? "GET";
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), {
@@ -903,6 +906,7 @@ test("the connector's admin page draws the same row, and its disconnect clears t
   expect(view.queryByText("Connected")).toBeNull();
   expect(view.queryByRole("button", { name: "Disconnect" })).toBeNull();
   expect(server.deletes).toBe(1);
+  expect(server.sourceReads).toBe(0);
 });
 
 test("the admin page says the key is missing too, rather than offering an action", async () => {

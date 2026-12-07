@@ -114,6 +114,16 @@ test("une instance sans liste de services garde son écran ordinaire", async () 
   expect(view.queryByText("Sans service")).toBeNull();
 });
 
+test("les droits ordinaires d'une application ne chargent aucun périmètre de collection", () => {
+  const { calls, view } = ecran(
+    () => new Response(null, { status: 500 }),
+    ["list_channels"],
+  );
+  expect(calls).toEqual([]);
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.queryByRole("combobox")).toBeNull();
+});
+
 test("la déclaration accompagne la collection accordée et conserve son identifiant au serveur", async () => {
   const cible = "search_collection_17";
   const autres = { toolName: "search_collection_3", scope: { kind: "common" } };
@@ -187,3 +197,43 @@ test("un enregistrement refusé conserve le choix à reprendre et signale son é
     ).disabled,
   ).toBe(false);
 });
+
+test("une réponse de lecture incomplète laisse une alerte et permet de recharger les services", async () => {
+  let response: unknown = { catalogue: [], servers: [] };
+  const { view } = ecran(() => Response.json(response));
+  expect((await view.findByRole("alert")).textContent).toContain(
+    "Impossible de charger",
+  );
+  expect(view.queryByRole("combobox")).toBeNull();
+  response = declaration({ kind: "service", name: "Finances" });
+  fireEvent.click(view.getByRole("button", { name: "Réessayer" }));
+  const select = (await view.findByRole("combobox")) as HTMLSelectElement;
+  expect(select.value).toBe("service:Finances");
+});
+
+test.each([
+  {
+    services: ["Finances"],
+    sources: [{ toolName: null, scope: { kind: "service" } }],
+  },
+  { services: ["Finances"], sources: [] },
+])(
+  "une réponse sans confirmation du choix conserve le changement à enregistrer",
+  async (incomplete) => {
+    const { view } = ecran((init) =>
+      Response.json(init?.method === "PUT" ? incomplete : declaration(null)),
+    );
+    const select = (await view.findByRole("combobox")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "service:Finances" } });
+    fireEvent.click(
+      view.getByRole("button", { name: "Enregistrer le service" }),
+    );
+    expect((await view.findByRole("alert")).textContent).toContain(
+      "Impossible d'enregistrer",
+    );
+    expect(view.getByRole("status").textContent).toContain(
+      "n'est pas enregistré",
+    );
+    expect(select.value).toBe("service:Finances");
+  },
+);
