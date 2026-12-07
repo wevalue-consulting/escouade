@@ -1,6 +1,7 @@
 import { cutAtCodeUnits } from "../channels/text";
 import { surUneLigne } from "../documents/pdf-text";
 import { appsPage } from "../edition";
+import { avecArret, delaiOuArret } from "./arret-des-appels";
 import {
   markdownLine,
   markdownLinkText,
@@ -140,7 +141,11 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
 ]);
 
-type Connection = { url: string; token?: string };
+/**
+ * `signal` : Escouade (#379), l'arrêt du tour. Chaque requête s'arrête avec lui, corps compris :
+ * tout ici est une lecture (`arret-des-appels.ts`).
+ */
+type Connection = { url: string; token?: string; signal?: AbortSignal };
 
 /**
  * No credential is needed to know what this adapter can do, because the answer is in this file.
@@ -193,7 +198,7 @@ async function request(
     response = await fetch(url, {
       headers: { authorization: `Bearer ${connection.token}` },
       redirect,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
     });
   } catch (error) {
     return {
@@ -443,8 +448,21 @@ const failure = (message: string): McpCallResult => ({
  * dispatches and formats, and nothing else — an unknown tool is refused here rather than guessed at,
  * because a tool name that reaches this point and is not in {@link TOOLS} means the stored tool list
  * and this code have diverged, which is a bug to surface rather than to absorb.
+ *
+ * Escouade (#379) : arrêté avec le tour, l'appel ne part pas, et une lecture en cours est coupée
+ * (`arret-des-appels.ts`). Tout est lecture ici.
  */
 export async function callTool(
+  connection: Connection,
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<McpCallResult> {
+  return await avecArret(connection.signal, "Google Drive", true, () =>
+    appeler(connection, toolName, args),
+  );
+}
+
+async function appeler(
   connection: Connection,
   toolName: string,
   args: Record<string, unknown>,

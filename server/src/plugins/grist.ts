@@ -3,6 +3,7 @@
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import { cutAtCodeUnits } from "../channels/text";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
+import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
 import { gristFor } from "./catalogue";
 import {
   inspectToolArguments,
@@ -232,7 +233,11 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
 ]);
 
-type Connection = { url: string; token?: string };
+/**
+ * `signal` : Escouade (#379), l'arrêt du tour. Il coupe chaque lecture, celles d'avant une écriture
+ * comprises, jamais l'écriture une fois partie (`write`, voir `grist`) : voir `arret-des-appels.ts`.
+ */
+type Connection = { url: string; token?: string; signal?: AbortSignal };
 type Environment = Record<string, string | undefined>;
 type Cell = string | number | boolean | null;
 
@@ -312,6 +317,8 @@ type Call = {
   timeoutMs: number;
   /** Ce qui n'a pas eu lieu si Grist ne répond pas : « Rien n'a été lu. », « Rien n'a été écrit. » */
   nothing: string;
+  /** Escouade (#379) : l'arrêt du tour, qui coupe les lectures de cet appel (voir `grist`). */
+  arret?: AbortSignal;
 };
 
 /**
@@ -339,6 +346,9 @@ async function errorDetail(response: Response): Promise<string> {
  *
  * `write` : la requête qui écrit. Si Grist ne répond pas à celle-là, rien ne dit que l'écriture n'a
  * pas eu lieu, et le refus le dit (spec 05).
+ *
+ * Escouade (#379) : une lecture s'arrête avec le tour (`call.arret`), corps compris, et le dit.
+ * L'écriture ne reçoit que son délai : une fois partie, elle va à son terme.
  */
 async function grist(
   call: Call,
@@ -369,9 +379,13 @@ async function grist(
         ? { body: JSON.stringify(options.body) }
         : {}),
       redirect: "manual",
-      signal: AbortSignal.timeout(call.timeoutMs),
+      signal: options.write
+        ? AbortSignal.timeout(call.timeoutMs)
+        : delaiOuArret(call.timeoutMs, call.arret),
     });
   } catch (error) {
+    if (!options.write && call.arret?.aborted)
+      return fail(phraseAppelArrete("Grist"));
     if (error instanceof Error && error.name === "TimeoutError") {
       return refuse(
         options.write
@@ -392,6 +406,8 @@ async function grist(
     return { status: response.status, body: await errorDetail(response) };
   }
   const parsed = await jsonWithin(response, MAX_GRIST_RESPONSE_CHARS);
+  if (!parsed.ok && !options.write && call.arret?.aborted)
+    return fail(phraseAppelArrete("Grist"));
   if (!parsed.ok) {
     return fail(
       {
@@ -706,17 +722,23 @@ function recordsOf(plan: WritePlan) {
  * d'écrire : la forme ({@link writePlan}), le document dans l'espace, la table, et des colonnes de
  * données seulement. Une colonne peut devenir une formule pendant que la carte attend : d'où la
  * seconde fois. Rend l'écriture, avec l'identifiant que Grist donne au document.
+ *
+ * `arret` : l'arrêt du tour, au moment d'écrire (#379) ; ces lectures-là sont coupées, et rien n'est
+ * écrit. Absent avant la carte (`refusalBeforeApproval`), que l'interface des transports appelle
+ * sans lui.
  */
 async function checkedWrite(
   configuration: GristConfiguration,
   toolName: "add_records" | "update_records",
   args: Record<string, unknown>,
   timeoutMs: number,
+  arret?: AbortSignal,
 ): Promise<WritePlan> {
   const plan = writePlan(toolName, args);
   const call: Call = {
     configuration,
     timeoutMs,
+    ...(arret ? { arret } : {}),
     nothing: "Rien n'a été écrit.",
   };
   const docId = await documentInSpace(call, plan.docId);
@@ -820,8 +842,14 @@ const champ = (value: unknown): string =>
 async function listDocuments(
   configuration: GristConfiguration,
   timeoutMs: number,
+  arret?: AbortSignal,
 ): Promise<McpCallResult> {
-  const call: Call = { configuration, timeoutMs, nothing: "Rien n'a été lu." };
+  const call: Call = {
+    configuration,
+    timeoutMs,
+    nothing: "Rien n'a été lu.",
+    arret,
+  };
   const answer = await grist(
     call,
     "GET",
@@ -885,8 +913,14 @@ async function listTables(
   configuration: GristConfiguration,
   args: Record<string, unknown>,
   timeoutMs: number,
+  arret?: AbortSignal,
 ): Promise<McpCallResult> {
-  const call: Call = { configuration, timeoutMs, nothing: "Rien n'a été lu." };
+  const call: Call = {
+    configuration,
+    timeoutMs,
+    nothing: "Rien n'a été lu.",
+    arret,
+  };
   const requested = docIdOrRefuse(args, call.nothing);
   const docId = await documentInSpace(call, requested);
   const tables = await tablesOf(call, docId);
@@ -968,8 +1002,14 @@ async function readRecords(
   configuration: GristConfiguration,
   args: Record<string, unknown>,
   timeoutMs: number,
+  arret?: AbortSignal,
 ): Promise<McpCallResult> {
-  const call: Call = { configuration, timeoutMs, nothing: "Rien n'a été lu." };
+  const call: Call = {
+    configuration,
+    timeoutMs,
+    nothing: "Rien n'a été lu.",
+    arret,
+  };
   const requested = docIdOrRefuse(args, call.nothing);
   const tableId = tableIdOrRefuse(args, call.nothing);
   const filter = filterOf(args.filter);
@@ -1024,13 +1064,28 @@ async function writeRecords(
   toolName: "add_records" | "update_records",
   args: Record<string, unknown>,
   timeoutMs: number,
+  arret?: AbortSignal,
 ): Promise<McpCallResult> {
-  const plan = await checkedWrite(configuration, toolName, args, timeoutMs);
+  const plan = await checkedWrite(
+    configuration,
+    toolName,
+    args,
+    timeoutMs,
+    arret,
+  );
+  /*
+   * Escouade (#379) : les lectures ci-dessus s'arrêtent avec le tour, et rien n'est alors écrit.
+   * Entre la dernière et l'écriture, rien n'attend : l'arrêt tombe avant (la lecture est coupée) ou
+   * après (l'écriture est partie). Partie, elle ne reçoit que son délai (`write`, qui seul en
+   * décide, comme pour les autres connecteurs) et va à son terme : coupée en route, on ne saurait
+   * plus si elle a eu lieu.
+   */
   const call: Call = {
     configuration,
     timeoutMs,
     nothing:
       "Rien ne dit que l'écriture a eu lieu : relis les enregistrements avant de réessayer.",
+    arret,
   };
   const records = recordsOf(plan);
   const path = `/docs/${encodeURIComponent(plan.docId)}/tables/${encodeURIComponent(plan.tableId)}/records`;
@@ -1073,6 +1128,11 @@ async function writeRecords(
   };
 }
 
+/**
+ * Un appel d'outil. Escouade (#379) : arrêté avec le tour, il ne part pas ; une lecture en cours est
+ * coupée, celles d'avant une écriture comprises, et l'écriture partie va à son terme
+ * (`arret-des-appels.ts`). Un refus reste un refus.
+ */
 export async function callTool(
   connection: Connection,
   toolName: string,
@@ -1080,17 +1140,40 @@ export async function callTool(
   environment: Environment = process.env,
   timeoutMs: number = GRIST_TIMEOUT_MS,
 ): Promise<McpCallResult> {
+  return await avecArret(
+    connection.signal,
+    "Grist",
+    !isWrite(toolName),
+    () => appeler(connection, toolName, args, environment, timeoutMs),
+    (error) => error instanceof PluginRefusedError,
+  );
+}
+
+async function appeler(
+  connection: Connection,
+  toolName: string,
+  args: Record<string, unknown>,
+  environment: Environment,
+  timeoutMs: number,
+): Promise<McpCallResult> {
+  const arret = connection.signal;
   try {
     // `connection.token` n'est jamais lu : la clé est celle de la configuration, et d'elle seule.
     const configuration = configurationFor(connection, environment);
     if (toolName === "list_documents")
-      return await listDocuments(configuration, timeoutMs);
+      return await listDocuments(configuration, timeoutMs, arret);
     if (toolName === "list_tables")
-      return await listTables(configuration, args, timeoutMs);
+      return await listTables(configuration, args, timeoutMs, arret);
     if (toolName === "read_records")
-      return await readRecords(configuration, args, timeoutMs);
+      return await readRecords(configuration, args, timeoutMs, arret);
     if (isWrite(toolName))
-      return await writeRecords(configuration, toolName, args, timeoutMs);
+      return await writeRecords(
+        configuration,
+        toolName,
+        args,
+        timeoutMs,
+        arret,
+      );
     return {
       text: `Grist has no tool called ${toolName}.`,
       isError: true,

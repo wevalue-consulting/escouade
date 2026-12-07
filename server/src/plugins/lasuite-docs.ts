@@ -4,6 +4,7 @@ import { APPROVAL_PREVIEW_CHARS, shownWhole } from "../approvals/types";
 import { cutAtCodeUnits } from "../channels/text";
 import { cleanText, surUneLigne } from "../documents/pdf-text";
 import { laSuiteFor } from "./catalogue";
+import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
 import { asResult } from "./google-drive-rest";
 import {
   commeLu,
@@ -139,7 +140,11 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   },
 ]);
 
-type Connection = { url: string; token?: string };
+/**
+ * `signal` : Escouade (#379), l'arrêt du tour. Il coupe chaque lecture, celle d'avant la carte
+ * comprise, jamais la création (`write`, voir `docs`) : voir `arret-des-appels.ts`.
+ */
+type Connection = { url: string; token?: string; signal?: AbortSignal };
 type Environment = Record<string, string | undefined>;
 
 /** La liste est ce fichier : nul besoin d'un jeton pour la connaître. */
@@ -358,13 +363,20 @@ async function errorDetail(response: Response): Promise<string> {
  * L'adresse de la connexion doit être celle de la configuration La Suite : une autre, venue d'une
  * ligne de la base ou d'un appelant, est refusée avant le réseau. Les redirections ne sont pas
  * suivies, et une réponse 3xx est une erreur : le jeton ne part jamais ailleurs que chez Docs.
+ *
+ * Escouade (#379) : une lecture s'arrête avec le tour (`connection.signal`), corps compris. `write`,
+ * la création d'un document : elle ne reçoit que son délai, et va à son terme une fois partie.
  */
 async function docs(
   connection: Connection,
   environment: Environment,
   method: "GET" | "POST",
   path: string,
-  options: { query?: Record<string, string>; body?: FormData | object } = {},
+  options: {
+    query?: Record<string, string>;
+    body?: FormData | object;
+    write?: true;
+  } = {},
 ): Promise<{ ok: true; body: unknown } | { ok: false; message: string }> {
   const configuration = laSuiteFor(environment);
   if (!configuration) {
@@ -408,7 +420,9 @@ async function docs(
       headers,
       ...(body !== undefined ? { body } : {}),
       redirect: "manual",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: options.write
+        ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        : delaiOuArret(REQUEST_TIMEOUT_MS, connection.signal),
     });
   } catch (error) {
     return {
@@ -662,12 +676,17 @@ export async function readBeforeApproval(
       refusal:
         "parentId must be the documentId of an existing document, from a search or a list. Nothing was asked or created.",
     };
+  // Escouade (#379) : la connexion porte l'arrêt du tour (`plugin-store/calls.ts`), qui coupe la
+  // lecture du parent ; arrêté, l'appel n'est soumis à personne, et rien n'est créé.
+  const ouverte = await connection();
   const read = await docs(
-    await connection(),
+    ouverte,
     environment,
     "GET",
     `/documents/${parentId}/`,
   );
+  if (!read.ok && ouverte.signal?.aborted)
+    return { refusal: phraseAppelArrete("Docs") };
   if (!read.ok)
     return {
       refusal: `The parent document could not be read with the person's account, so nothing was asked or created: ${read.message} Check the parentId with a search or a list, or create the document at the top level.`,
@@ -697,11 +716,29 @@ export async function readBeforeApproval(
   return { args: shown };
 }
 
+/**
+ * Un appel d'outil. Escouade (#379) : arrêté avec le tour, il ne part pas, et une lecture en cours
+ * est coupée (`arret-des-appels.ts`). La création, une fois partie, va à son terme.
+ */
 export async function callTool(
   connection: Connection,
   toolName: string,
   args: Record<string, unknown>,
   environment: Environment = process.env,
+): Promise<McpCallResult> {
+  return await avecArret(
+    connection.signal,
+    "Docs",
+    toolName !== "create_document",
+    () => appeler(connection, toolName, args, environment),
+  );
+}
+
+async function appeler(
+  connection: Connection,
+  toolName: string,
+  args: Record<string, unknown>,
+  environment: Environment,
 ): Promise<McpCallResult> {
   if (toolName === "search_documents") {
     const query = text(args.query)?.trim();
@@ -835,7 +872,10 @@ export async function callTool(
       body = { title };
     }
     const path = parentId ? `/documents/${parentId}/children/` : "/documents/";
-    const result = await docs(connection, environment, "POST", path, { body });
+    const result = await docs(connection, environment, "POST", path, {
+      body,
+      write: true,
+    });
     if (!result.ok) {
       if (result.message.includes("file upload is not allowed")) {
         return failure(

@@ -136,8 +136,12 @@ export type VendorTransport = {
       accountId?: string;
       /**
        * Escouade (#317) : le signal d'abandon de l'appel, celui du tour qui le fait (le bouton Stop
-       * l'abaisse). Lu par la messagerie seule : une demande qui attend sa place sort de la file, une
-       * lecture de message en cours ferme sa connexion. Absent, l'appel va à son terme, comme avant.
+       * l'abaisse). Lu par la messagerie : une demande qui attend sa place sort de la file, une
+       * lecture de message en cours ferme sa connexion. Escouade (#379) : lu aussi par Microsoft 365,
+       * Docs, Fichiers, Google Drive, les collections Albert, Grist et SearXNG
+       * (`arret-des-appels.ts`) : un appel arrêté ne part pas, une lecture en cours est coupée, une
+       * écriture partie va à son terme. Absent, l'appel va à son terme, comme avant. Les autres
+       * transports (MCP, Composio, Arcade, Routines) ne le lisent pas.
        */
       signal?: AbortSignal;
     },
@@ -187,12 +191,18 @@ export type VendorTransport = {
    * d'un dépôt (`lasuite-drive.ts`).
    *
    * `connection` n'est ouverte qu'à la demande : un outil sans lecture ne coûte ni jeton ni réseau.
-   * Le refus est consigné au registre en `before_approval_read`.
+   * Le refus est consigné au registre en `before_approval_read`. Escouade (#379) : elle porte
+   * l'arrêt du tour (`signal`), qui coupe cette lecture ; l'appel arrêté est alors refusé, sans
+   * carte.
    */
   readBeforeApproval?(
     toolName: string,
     args: Record<string, unknown>,
-    connection: () => Promise<{ url: string; token?: string }>,
+    connection: () => Promise<{
+      url: string;
+      token?: string;
+      signal?: AbortSignal;
+    }>,
   ): Promise<{ args: Record<string, unknown> } | { refusal: string } | null>;
 };
 

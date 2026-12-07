@@ -19,6 +19,10 @@
  *
  * Sans `TEST_DATABASE_URL`, les mutants que seules les suites d'intégration voient sont annoncés non
  * mesurés et le script sort en erreur.
+ *
+ * Escouade (#379) : le transport lit l'arrêt du tour sur la connexion, qui s'appelle donc
+ * `connection` et non plus `_connection` ; les mutants qui y prennent l'adresse, la personne ou le
+ * jeton la nomment ainsi.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -117,7 +121,7 @@ const MUTANTS: Mutant[] = [
     file: TRANSPORT,
     edits: one(
       "response = await fetch(endpoint, {",
-      "response = await fetch(_connection.url, {",
+      "response = await fetch(connection.url, {",
     ),
     suite: UNIT,
   },
@@ -126,7 +130,7 @@ const MUTANTS: Mutant[] = [
     file: TRANSPORT,
     edits: one(
       "response = await fetch(endpoint, {",
-      "response = await fetch(_connection.url, {",
+      "response = await fetch(connection.url, {",
     ),
     suite: INTEGRATION,
   },
@@ -191,7 +195,7 @@ const MUTANTS: Mutant[] = [
     file: TRANSPORT,
     edits: one(
       'const form = new URLSearchParams({ q: query, format: "json", pageno: "1" });',
-      'const form = new URLSearchParams({ q: query, format: "json", pageno: "1", user: String(_connection.actorId) });',
+      'const form = new URLSearchParams({ q: query, format: "json", pageno: "1", user: String(connection.actorId) });',
     ),
     suite: UNIT,
   },
@@ -200,7 +204,7 @@ const MUTANTS: Mutant[] = [
     file: TRANSPORT,
     edits: one(
       'const form = new URLSearchParams({ q: query, format: "json", pageno: "1" });',
-      'const form = new URLSearchParams({ q: query, format: "json", pageno: "1", user: String(_connection.actorId) });',
+      'const form = new URLSearchParams({ q: query, format: "json", pageno: "1", user: String(connection.actorId) });',
     ),
     suite: INTEGRATION,
   },
@@ -267,7 +271,7 @@ const MUTANTS: Mutant[] = [
     edits: one(
       'accept: "application/json",',
       // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-      'accept: "application/json", authorization: `Bearer ${_connection.token}`,',
+      'accept: "application/json", authorization: `Bearer ${connection.token}`,',
     ),
     suite: UNIT,
   },
