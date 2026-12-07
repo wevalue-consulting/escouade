@@ -293,6 +293,38 @@ const MUTANTS: Mutant[] = [
     to: "    classes.splice(CLASS_NAMES_LIMIT);",
     suites: [OFFICE_TEXT_SUITE],
   },
+  {
+    name: "les noms de classe d'un passage OpenDocument (text:class-names) sont ignorés",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: '[attributes["text:style-name"], ...classes].some(',
+    to: '[attributes["text:style-name"]].some(',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "le style d'un lien OpenDocument (text:a) est ignoré",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: 'case "text:a":\n        if (this.styleHides(name, attributes)) {',
+    to: 'case "text:a":\n        if (name !== "text:a" && this.styleHides(name, attributes)) {',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "le style conditionnel d'un paragraphe OpenDocument (text:cond-style-name) est ignoré",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: 'styleHides(styles.paragraph, attributes["text:cond-style-name"])',
+    to: "false",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "le style par défaut de la sorte text d'un document OpenDocument est ignoré",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: 'styles.hiddenDefaults.has("text") ||',
+    to: "false ||",
+    suites: [OFFICE_TEXT_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: new Set([ROUTES_SUITE]) });

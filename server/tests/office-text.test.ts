@@ -408,6 +408,56 @@ describe("le texte masqué par un style n'est pas lu non plus", () => {
     expect(text).toBe(`Lisible\n\n${HIDDEN_NOTE(2)}`);
   });
 
+  /** Un style de texte qui masque, et un autre qui ne masque pas : de quoi écrire un passage visible. */
+  const ODT_TEXT_STYLES = [
+    '<style:style style:name="Cache" style:family="text"><style:text-properties text:display="none"/></style:style>',
+    '<style:style style:name="Souligne" style:family="text"><style:text-properties style:text-underline-style="solid"/></style:style>',
+  ].join("");
+
+  test("OpenDocument, un passage dont l'un des noms de classe (text:class-names) masque", async () => {
+    const text = await textOf(
+      odt(
+        '<text:p>Visible<text:span text:class-names="Souligne Cache">SECRET-T</text:span><text:span text:class-names="Souligne">, lisible</text:span></text:p>',
+        { styles: ODT_TEXT_STYLES },
+      ),
+    );
+    expect(text).toBe(`Visible, lisible\n\n${HIDDEN_NOTE(1)}`);
+  });
+
+  test("OpenDocument, un lien (text:a) masqué par son style", async () => {
+    const text = await textOf(
+      odt(
+        '<text:p>Visible<text:a xlink:href="https://exemple.invalid/a" text:style-name="Cache">SECRET-U</text:a><text:a xlink:href="https://exemple.invalid/b" text:style-name="Souligne">, lien lisible</text:a></text:p>',
+        { styles: ODT_TEXT_STYLES },
+      ),
+    );
+    expect(text).toBe(`Visible, lien lisible\n\n${HIDDEN_NOTE(1)}`);
+  });
+
+  test("OpenDocument, un paragraphe que seul son style conditionnel (text:cond-style-name) masque", async () => {
+    const text = await textOf(
+      odt(
+        '<text:p text:style-name="Simple">Visible</text:p><text:p text:style-name="Simple" text:cond-style-name="P1">SECRET-V</text:p><text:p text:style-name="Simple" text:cond-style-name="Simple">Lisible</text:p>',
+        {
+          automaticStyles:
+            '<style:style style:name="P1" style:family="paragraph"><style:text-properties text:display="none"/></style:style>',
+          styles:
+            '<style:style style:name="Simple" style:family="paragraph"><style:text-properties style:text-underline-style="solid"/></style:style>',
+        },
+      ),
+    );
+    expect(text).toBe(`Visible\n\nLisible\n\n${HIDDEN_NOTE(1)}`);
+  });
+
+  test("OpenDocument, le style par défaut de la sorte text masqué ; non masqué, le même document se lit", async () => {
+    const document = (display: string) =>
+      odt("<text:p>Texte du document</text:p>", {
+        styles: `<style:default-style style:family="text"><style:text-properties text:display="${display}"/></style:default-style>`,
+      });
+    expect(await textOf(document("none"))).toBe(HIDDEN_NOTE(1));
+    expect(await textOf(document("true"))).toBe("Texte du document");
+  });
+
   test("Word, le style de caractère par défaut masqué : un passage sans style l'est, un passage d'un autre style se lit", async () => {
     const text = await textOf(
       docx(
