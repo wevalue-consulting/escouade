@@ -25,7 +25,7 @@ function RoutinesPage() {
     <PageShell
       action={<NewRoutineButton />}
       description={t(
-        "Les collègues IA travaillent pour vous selon un calendrier et publient ce qu’ils ont fait. Programmez une tâche ici, ou demandez à un collègue IA par exemple « chaque jour de semaine à 9 h, envoie-moi… ».",
+        "Les collègues IA travaillent pour vous selon un calendrier et publient ce qu'ils ont fait. Programmez une tâche ici, ou demandez à un collègue IA par exemple « chaque jour de semaine à 9 h, envoie-moi… ».",
         "Bots do work for you on a schedule and post what they did. Set one up here, or ask a Bot something like “every weekday at 9, send me…”.",
       )}
       title={t("Tâches programmées", "Routines")}

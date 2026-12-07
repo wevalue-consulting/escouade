@@ -93,10 +93,10 @@ function DescribeTeamRulesPage() {
     <PageShell
       backButton={BACK}
       description={t(
-        "Dites ce que les collègues IA doivent faire avant une action, et votre modèle écrit les règles de l’équipe. Rien ne change tant que vous ne les enregistrez pas.",
+        "Dites ce que les collègues IA doivent faire avant une action, et votre modèle écrit les règles de l'équipe. Rien ne change tant que vous ne les enregistrez pas.",
         "Say what Bots should do before an action, and your model writes the team rules. Nothing changes until you save them.",
       )}
-      title={t("Décrire les règles de l’équipe", "Describe team rules")}
+      title={t("Décrire les règles de l'équipe", "Describe team rules")}
     >
       <form
         noValidate
@@ -132,7 +132,7 @@ function DescribeTeamRulesPage() {
               id="team-rules-english"
               label={t("Décrire les règles", "Describe the rules")}
               placeholder={t(
-                "Demander avant qu’un collègue IA envoie un courriel depuis Gmail",
+                "Demander avant qu'un collègue IA envoie un courriel depuis Gmail",
                 "Ask before any Bot sends email from Gmail",
               )}
               write={async (described) => {

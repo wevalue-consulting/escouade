@@ -139,14 +139,14 @@ function IdentityProvidersPage() {
         </Button>
       }
       description={t(
-        "Configurez le fournisseur SAML ou OpenID Connect de votre organisation. Le domaine de l’adresse décide du fournisseur par lequel chaque agent se connecte.",
+        "Configurez le fournisseur SAML ou OpenID Connect de votre organisation. Le domaine de l'adresse décide du fournisseur par lequel chaque agent se connecte.",
         "Configure your company’s SAML or OpenID Connect provider. Email domains determine which provider people use to sign in.",
       )}
-      title={t("Fournisseurs d’identité", "Identity providers")}
+      title={t("Fournisseurs d'identité", "Identity providers")}
     >
       <PageSection
         description={t(
-          "Google, Microsoft et Okta se règlent dans l’environnement. Ils n’apparaissent pas ici.",
+          "Google, Microsoft et Okta se règlent dans l'environnement. Ils n'apparaissent pas ici.",
           "Google, Microsoft and Okta are set in the environment. They don't show here.",
         )}
         title={t("Enregistrés", "Registered")}
@@ -170,7 +170,7 @@ function IdentityProvidersPage() {
         {providers.isPending ? null : providers.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {t(
-              "Impossible de charger les fournisseurs d’identité. Rechargez la page.",
+              "Impossible de charger les fournisseurs d'identité. Rechargez la page.",
               "Couldn't load identity providers. Reload the page.",
             )}
           </p>
@@ -183,12 +183,12 @@ function IdentityProvidersPage() {
             }
             icon={IconBuildingBank}
             title={t(
-              "Aucun fournisseur d’identité pour l’instant",
+              "Aucun fournisseur d'identité pour l'instant",
               "No identity providers yet",
             )}
           >
             {t(
-              "Utilisez les métadonnées fournies par l’équipe chargée des identités.",
+              "Utilisez les métadonnées fournies par l'équipe chargée des identités.",
               "Use the metadata from your identity team.",
             )}
           </PageEmpty>
@@ -232,7 +232,7 @@ function IdentityProvidersPage() {
           <DialogHeader>
             <DialogTitle>
               {t(
-                "Ajouter un fournisseur d’identité",
+                "Ajouter un fournisseur d'identité",
                 "Add an identity provider",
               )}
             </DialogTitle>
@@ -340,7 +340,7 @@ function IdentityProvidersPage() {
                     />
                     <p className="text-muted-foreground text-xs">
                       {t(
-                        "Le fichier fourni par l’équipe chargée des identités. Il contient le certificat de signature.",
+                        "Le fichier fourni par l'équipe chargée des identités. Il contient le certificat de signature.",
                         "The file from your identity team. It includes the signing certificate.",
                       )}
                     </p>

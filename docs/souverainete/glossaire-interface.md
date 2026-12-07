@@ -20,7 +20,9 @@ la dictée et les pièces jointes ; le reste du serveur suit (#196). Spec 11, §
 Registre : administration française, sobre et direct. Vouvoiement. Casse de phrase pour les titres
 et les boutons (« Nouveau collègue IA », pas « Nouveau Collègue IA »). Guillemets « » avec espaces.
 Espace simple avant « : », « ? », « ! » et « ; ». Apostrophe droite ('), jamais l'apostrophe courbe
-(’). Pas de tiret cadratin dans l'interface.
+(’) : `bun scripts/apostrophe-droite.ts` la remplace côté français, et
+`app/tests/glossaire-cote-francais.test.ts` le vérifie (#197). Pas de tiret cadratin dans
+l'interface.
 Dates, heures et nombres : `fr-FR` en français, par `intlLocale()`
 (`toLocaleDateString(intlLocale())`, `Intl.DateTimeFormat(intlLocale())`), jamais une langue écrite
 en dur.

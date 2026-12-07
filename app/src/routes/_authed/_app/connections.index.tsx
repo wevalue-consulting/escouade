@@ -138,98 +138,98 @@ export const AUTHORIZATION_NOTICES: ReadonlyMap<string, string> = new Map([
   [
     "no-broker",
     t(
-      "La connexion des applications n’est pas encore configurée : rien n’a été enregistré. Demandez à l’administrateur de la configurer.",
+      "La connexion des applications n'est pas encore configurée : rien n'a été enregistré. Demandez à l'administrateur de la configurer.",
       "Connecting apps isn't set up yet, so nothing was recorded. Ask an admin to set it up.",
     ),
   ],
   [
     "not-supported",
     t(
-      "Ici, une application se connecte une seule fois, avec Connecter sur sa page. Elle ne s’autorise pas action par action.",
+      "Ici, une application se connecte une seule fois, avec Connecter sur sa page. Elle ne s'autorise pas action par action.",
       "Apps here connect once, with Connect on the app's page. They aren't authorized one action at a time.",
     ),
   ],
   [
     "missing-handle",
     t(
-      "Ce lien n’indique pas quelle autorisation il termine : rien n’a été fait. Recommencez depuis la page de l’application.",
+      "Ce lien n'indique pas quelle autorisation il termine : rien n'a été fait. Recommencez depuis la page de l'application.",
       "That link doesn't say which authorization it finishes, so nothing was done. Start again from the app's page.",
     ),
   ],
   [
     "no-attempt",
     t(
-      "Aucune autorisation n’est en cours pour vous. Elle a peut-être expiré, ou commencé dans une autre session. Recommencez depuis la page de l’application.",
+      "Aucune autorisation n'est en cours pour vous. Elle a peut-être expiré, ou commencé dans une autre session. Recommencez depuis la page de l'application.",
       "There's no authorization in progress for you to finish. It may have expired, or started in another session. Start again from the app's page.",
     ),
   ],
   [
     "vendor-unavailable",
     t(
-      `L’application n’a pas répondu quand ${PRODUCT} a voulu terminer cette autorisation : rien n’a été enregistré. Réessayez le lien dans un instant.`,
+      `L'application n'a pas répondu quand ${PRODUCT} a voulu terminer cette autorisation : rien n'a été enregistré. Réessayez le lien dans un instant.`,
       `The app didn't answer when ${PRODUCT} tried to finish that authorization, so nothing was recorded. Try the link again in a moment.`,
     ),
   ],
   [
     "not-your-authorization",
     t(
-      "Ce lien ne correspond pas à l’autorisation que vous avez en cours : rien n’a été enregistré. Terminez-la dans l’onglet où vous l’avez commencée, ou recommencez depuis la page de l’application.",
+      "Ce lien ne correspond pas à l'autorisation que vous avez en cours : rien n'a été enregistré. Terminez-la dans l'onglet où vous l'avez commencée, ou recommencez depuis la page de l'application.",
       "That link doesn't match the authorization you have in progress, so nothing was recorded. Finish it in the tab you started it in, or start again from the app's page.",
     ),
   ],
   [
     "not-finished",
     t(
-      "Cette autorisation n’est pas encore terminée : rien n’a été enregistré. Terminez-la dans l’application, puis rouvrez le lien.",
+      "Cette autorisation n'est pas encore terminée : rien n'a été enregistré. Terminez-la dans l'application, puis rouvrez le lien.",
       "That authorization hasn't finished yet, so nothing was recorded. Finish it at the app, then open the link again.",
     ),
   ],
   [
     "authorization-failed",
     t(
-      "L’application n’a pas terminé cette autorisation : rien n’a été enregistré. Recommencez depuis la page de l’application.",
+      "L'application n'a pas terminé cette autorisation : rien n'a été enregistré. Recommencez depuis la page de l'application.",
       "The app didn't complete that authorization, so nothing was recorded. Start again from the app's page.",
     ),
   ],
   [
     "context-changed",
     t(
-      "Le compte de cette application a changé pendant l’autorisation : rien n’a été enregistré. L’accès donné à l’ancien compte a été retiré. Recommencez depuis la page de l’application.",
+      "Le compte de cette application a changé pendant l'autorisation : rien n'a été enregistré. L'accès donné à l'ancien compte a été retiré. Recommencez depuis la page de l'application.",
       "That app's account changed while the authorization was open, so nothing was recorded. Access given to the old account was removed. Start again from the app's page.",
     ),
   ],
   [
     "name-changed",
     t(
-      `Cette autorisation a commencé avant une mise à jour qui a changé la façon dont ${PRODUCT} vous connecte à l’application : rien n’a été enregistré. Appuyez sur Connecter sur la page de l’application pour recommencer.`,
+      `Cette autorisation a commencé avant une mise à jour qui a changé la façon dont ${PRODUCT} vous connecte à l'application : rien n'a été enregistré. Appuyez sur Connecter sur la page de l'application pour recommencer.`,
       `That authorization was started before an update changed how ${PRODUCT} signs you in to the app, so nothing was recorded. Press Connect on the app's page to start again.`,
     ),
   ],
   [
     "not-permitted",
     t(
-      "Vous ne pouvez plus connecter le compte de cette application : rien n’a été enregistré. Votre accès ou la configuration de l’application a changé pendant l’autorisation. Demandez à l’administrateur si vous pensiez pouvoir la terminer.",
+      "Vous ne pouvez plus connecter le compte de cette application : rien n'a été enregistré. Votre accès ou la configuration de l'application a changé pendant l'autorisation. Demandez à l'administrateur si vous pensiez pouvoir la terminer.",
       "You can't connect that app's account anymore, so nothing was recorded. Your access or the app's setup changed while the authorization was open. Ask an admin if you expected to finish it.",
     ),
   ],
   [
     "cancelled",
     t(
-      "Cette autorisation a été annulée pendant qu’elle se terminait : rien n’a été enregistré. L’accès qu’elle donnait a été retiré.",
+      "Cette autorisation a été annulée pendant qu'elle se terminait : rien n'a été enregistré. L'accès qu'elle donnait a été retiré.",
       "That authorization was cancelled while it was being finished, so nothing was recorded. The access it gave was removed.",
     ),
   ],
   [
     "cancelled-left-live",
     t(
-      "Cette autorisation a été annulée pendant qu’elle se terminait : rien n’a été enregistré. L’accès qu’elle donnait n’a pas pu être retiré, l’application peut donc encore permettre l’action annulée. Pour le retirer, déconnectez l’application depuis sa page, puis reconnectez-la en n’autorisant que ce que vous voulez.",
+      "Cette autorisation a été annulée pendant qu'elle se terminait : rien n'a été enregistré. L'accès qu'elle donnait n'a pas pu être retiré, l'application peut donc encore permettre l'action annulée. Pour le retirer, déconnectez l'application depuis sa page, puis reconnectez-la en n'autorisant que ce que vous voulez.",
       "That authorization was cancelled while it was being finished, so nothing was recorded. The access it gave couldn't be removed, so the app may still allow the action you cancelled. To remove it, disconnect the app from its page, then connect again and authorize only what you want.",
     ),
   ],
   [
     "not-recorded",
     t(
-      "Impossible d’enregistrer cette autorisation : rien n’a été sauvegardé. Recommencez depuis la page de l’application, ou prévenez l’administrateur si cela se reproduit.",
+      "Impossible d'enregistrer cette autorisation : rien n'a été sauvegardé. Recommencez depuis la page de l'application, ou prévenez l'administrateur si cela se reproduit.",
       "Couldn't record that authorization, so nothing was saved. Start again from the app's page, or ask an admin if it keeps happening.",
     ),
   ],
@@ -245,21 +245,21 @@ export const PERSONAL_AUTHORIZATION_NOTICES: ReadonlyMap<string, string> =
     [
       "no-broker",
       t(
-        "La connexion des applications n’est pas encore configurée : rien n’a été enregistré. Configurez-la dans Paramètres, rubrique Configuration.",
+        "La connexion des applications n'est pas encore configurée : rien n'a été enregistré. Configurez-la dans Paramètres, rubrique Configuration.",
         "Connecting apps isn't set up yet, so nothing was recorded. Set it up in Settings under Setup.",
       ),
     ],
     [
       "not-permitted",
       t(
-        "Vous ne pouvez plus connecter le compte de cette application : rien n’a été enregistré. La configuration de l’application a changé pendant l’autorisation. Recommencez depuis la page de l’application.",
+        "Vous ne pouvez plus connecter le compte de cette application : rien n'a été enregistré. La configuration de l'application a changé pendant l'autorisation. Recommencez depuis la page de l'application.",
         "You can't connect that app's account anymore, so nothing was recorded. The app's setup changed while the authorization was open. Start again from the app's page.",
       ),
     ],
     [
       "not-recorded",
       t(
-        `Impossible d’enregistrer cette autorisation : rien n’a été sauvegardé. Recommencez depuis la page de l’application, ou consultez les journaux ${deProduit()} si cela se reproduit.`,
+        `Impossible d'enregistrer cette autorisation : rien n'a été sauvegardé. Recommencez depuis la page de l'application, ou consultez les journaux ${deProduit()} si cela se reproduit.`,
         `Couldn't record that authorization, so nothing was saved. Start again from the app's page, or check ${PRODUCT}'s logs if it keeps happening.`,
       ),
     ],
@@ -294,7 +294,7 @@ const OTHER_ACCOUNT_NOTICES: ReadonlyMap<string, () => string> = new Map([
     "other-account-google",
     () =>
       t(
-        `Ce compte Google n’est pas à votre adresse dans ${PRODUCT} : rien n’a été enregistré. Soit une autre personne est restée connectée à Google dans ce navigateur : déconnectez son compte chez Google, puis connectez de nouveau l’application. Soit c’est votre compte Google, mais à une autre adresse (un compte personnel, ou un compte dont votre adresse n’est qu’un alias) : connectez le compte Google qui porte votre adresse dans ${PRODUCT}, ou demandez à l’administrateur.`,
+        `Ce compte Google n'est pas à votre adresse dans ${PRODUCT} : rien n'a été enregistré. Soit une autre personne est restée connectée à Google dans ce navigateur : déconnectez son compte chez Google, puis connectez de nouveau l'application. Soit c'est votre compte Google, mais à une autre adresse (un compte personnel, ou un compte dont votre adresse n'est qu'un alias) : connectez le compte Google qui porte votre adresse dans ${PRODUCT}, ou demandez à l'administrateur.`,
         `That Google account isn't at your ${PRODUCT} address, so nothing was saved. Either someone else is still signed in to Google in this browser: sign their account out at Google, then connect the app again. Or it's your own Google account under another address (a personal account, or one your address is only an alias of): connect the Google account at your ${PRODUCT} address, or ask an admin.`,
       ),
   ],
@@ -302,7 +302,7 @@ const OTHER_ACCOUNT_NOTICES: ReadonlyMap<string, () => string> = new Map([
     "other-account-notion",
     () =>
       t(
-        `Ce compte Notion n’est pas à votre adresse dans ${PRODUCT} : rien n’a été enregistré. Soit une autre personne est restée connectée à Notion dans ce navigateur : déconnectez son compte chez Notion, puis connectez de nouveau l’application. Soit c’est votre compte Notion, mais à une autre adresse (un compte personnel, par exemple) : connectez le compte Notion qui porte votre adresse dans ${PRODUCT}, ou demandez à l’administrateur.`,
+        `Ce compte Notion n'est pas à votre adresse dans ${PRODUCT} : rien n'a été enregistré. Soit une autre personne est restée connectée à Notion dans ce navigateur : déconnectez son compte chez Notion, puis connectez de nouveau l'application. Soit c'est votre compte Notion, mais à une autre adresse (un compte personnel, par exemple) : connectez le compte Notion qui porte votre adresse dans ${PRODUCT}, ou demandez à l'administrateur.`,
         `That Notion account isn't at your ${PRODUCT} address, so nothing was saved. Either someone else is still signed in to Notion in this browser: sign their account out at Notion, then connect the app again. Or it's your own Notion account under another address (a personal account, for instance): connect the Notion account at your ${PRODUCT} address, or ask an admin.`,
       ),
   ],
@@ -310,7 +310,7 @@ const OTHER_ACCOUNT_NOTICES: ReadonlyMap<string, () => string> = new Map([
     "other-account-identity-provider",
     () =>
       t(
-        `Le compte rendu par votre fournisseur d’identité n’est pas à votre adresse dans ${PRODUCT} : rien n’a été enregistré. Soit une autre personne est restée connectée à ce fournisseur (ProConnect, par exemple) dans ce navigateur : déconnectez son compte, puis connectez de nouveau l’application. Soit c’est votre compte, mais à une autre adresse : demandez à l’administrateur.`,
+        `Le compte rendu par votre fournisseur d'identité n'est pas à votre adresse dans ${PRODUCT} : rien n'a été enregistré. Soit une autre personne est restée connectée à ce fournisseur (ProConnect, par exemple) dans ce navigateur : déconnectez son compte, puis connectez de nouveau l'application. Soit c'est votre compte, mais à une autre adresse : demandez à l'administrateur.`,
         `The account your identity provider returned isn't at your ${PRODUCT} address, so nothing was saved. Either someone else is still signed in to that provider (ProConnect, for instance) in this browser: sign their account out, then connect the app again. Or it's your own account under another address: ask an admin.`,
       ),
   ],
@@ -318,7 +318,7 @@ const OTHER_ACCOUNT_NOTICES: ReadonlyMap<string, () => string> = new Map([
     "other-account",
     () =>
       t(
-        `Ce compte n’est pas à votre adresse dans ${PRODUCT} : rien n’a été enregistré. Soit une autre personne est restée connectée chez le fournisseur de l’application dans ce navigateur : déconnectez son compte, puis connectez de nouveau l’application. Soit c’est votre compte, mais à une autre adresse (un alias, un compte personnel) : connectez celui qui porte votre adresse dans ${PRODUCT}, ou demandez à l’administrateur.`,
+        `Ce compte n'est pas à votre adresse dans ${PRODUCT} : rien n'a été enregistré. Soit une autre personne est restée connectée chez le fournisseur de l'application dans ce navigateur : déconnectez son compte, puis connectez de nouveau l'application. Soit c'est votre compte, mais à une autre adresse (un alias, un compte personnel) : connectez celui qui porte votre adresse dans ${PRODUCT}, ou demandez à l'administrateur.`,
         `That account isn't at your ${PRODUCT} address, so nothing was saved. Either someone else is still signed in at the app's provider in this browser: sign their account out, then connect the app again. Or it's your own account under another address (an alias, a personal account): connect the one at your ${PRODUCT} address, or ask an admin.`,
       ),
   ],
@@ -537,7 +537,7 @@ function RouteComponent() {
       {arrival.outcome === "failed" ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {t(
-            "Impossible de connecter ce compte. Rien n’a été enregistré. Réessayez.",
+            "Impossible de connecter ce compte. Rien n'a été enregistré. Réessayez.",
             "Couldn't connect that account. Nothing was saved. Try again.",
           )}
         </p>
@@ -592,17 +592,17 @@ function RouteComponent() {
         {loading ? null : plugins.error || connections.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {t(
-              "Impossible de charger vos connexions. Rechargez la page, ou prévenez l’administrateur si cela se reproduit.",
+              "Impossible de charger vos connexions. Rechargez la page, ou prévenez l'administrateur si cela se reproduit.",
               "Couldn't load your connections. Reload the page, or ask an admin if it keeps happening.",
             )}
           </p>
         ) : rows.length === 0 ? (
           <PageEmpty
             icon={IconPlug}
-            title={t("Aucune application pour l’instant", "No apps yet")}
+            title={t("Aucune application pour l'instant", "No apps yet")}
           >
             {t(
-              "Les applications apparaissent ici une fois activées par l’administrateur.",
+              "Les applications apparaissent ici une fois activées par l'administrateur.",
               "Apps show up here once an admin turns them on.",
             )}
           </PageEmpty>
@@ -749,7 +749,7 @@ function RouteComponent() {
                 <ItemTitle>{t("Clés", "Keys")}</ItemTitle>
                 <ItemDescription>
                   {t(
-                    "Les clés d’API et jetons utilisés par vos applications et vos modèles.",
+                    "Les clés d'API et jetons utilisés par vos applications et vos modèles.",
                     "API keys and tokens your apps and models use.",
                   )}
                 </ItemDescription>
@@ -853,7 +853,7 @@ function ConnectionStateLabel({
   if (state === "team") {
     return (
       <span className="text-xs text-muted-foreground">
-        {t("Compte d’équipe", "Team account")}
+        {t("Compte d'équipe", "Team account")}
       </span>
     );
   }

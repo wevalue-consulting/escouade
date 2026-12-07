@@ -1297,6 +1297,8 @@ dans **Paramètres** comme dans **Administration > Composants d'interface**, mon
 français : un dossier de subvention, des courriers, des montants en euros (« 4 280,00 € »). Une
 question en plusieurs parties dit « Question 1 sur 2 », à l'écran comme à un lecteur d'écran. Dans
 l'interface en anglais, l'écran garde son nom, **Plugins**, et la galerie ses exemples d'origine.
+Le texte français n'a plus qu'une apostrophe, la droite ('), celle des maquettes ; certains écrans
+écrivaient encore « l’application », avec l'apostrophe courbe.
 
 Restent en anglais pour l'instant, dans l'interface en français :
 

@@ -73,7 +73,8 @@ Ceux du glossaire :
   IA » ;
 - guillemets « » avec une espace à l'intérieur ;
 - une espace avant « : », « ? », « ! » et « ; » ;
-- l'apostrophe droite ('), jamais l'apostrophe courbe ;
+- l'apostrophe droite ('), jamais l'apostrophe courbe : `bun scripts/apostrophe-droite.ts` remplace
+  celles qui restent côté français ;
 - pas de tiret cadratin ;
 - dates, heures et nombres dans la langue de l'interface : `intlLocale()`, jamais `"en-US"` ni
   `"fr-FR"` écrit en dur.

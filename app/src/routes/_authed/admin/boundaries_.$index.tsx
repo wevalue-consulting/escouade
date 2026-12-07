@@ -82,7 +82,7 @@ function RulePage() {
       <PageShell backButton={BACK} title={t("Règle", "Rule")}>
         <p className="text-muted-foreground text-sm">
           {t(
-            "Cette règle n’est plus en place. Elle a peut-être été retirée.",
+            "Cette règle n'est plus en place. Elle a peut-être été retirée.",
             "This rule isn't in place anymore. It may have been removed.",
           )}
         </p>
@@ -129,7 +129,7 @@ function RuleDetail({ policy, rule }: { policy: ActionPolicy; rule: string }) {
 
       <PageSection
         description={t(
-          "Écrite en CEL. Elle est vérifiée avant chaque action d’un collègue IA.",
+          "Écrite en CEL. Elle est vérifiée avant chaque action d'un collègue IA.",
           "Written in CEL. It is checked before every action a Bot takes.",
         )}
         title={t("Règle", "Rule")}
@@ -145,7 +145,7 @@ function RuleDetail({ policy, rule }: { policy: ActionPolicy; rule: string }) {
         ) : reach.data.scanned === 0 ? (
           <p className="mt-4 text-muted-foreground text-sm">
             {t(
-              "Aucune action enregistrée pour l’instant. Ce que cette règle arrête s’affichera ici dès que les collègues IA auront agi.",
+              "Aucune action enregistrée pour l'instant. Ce que cette règle arrête s'affichera ici dès que les collègues IA auront agi.",
               "No recorded actions yet. What this rule stops will show here once Bots have acted.",
             )}
           </p>
@@ -154,7 +154,7 @@ function RuleDetail({ policy, rule }: { policy: ActionPolicy; rule: string }) {
             <p className="mt-4 text-muted-foreground text-sm">
               {reach.data.wouldAllow === 0
                 ? t(
-                    `Elle n’a arrêté aucune des ${reach.data.scanned} dernières actions enregistrées.`,
+                    `Elle n'a arrêté aucune des ${reach.data.scanned} dernières actions enregistrées.`,
                     `It stopped none of the last ${reach.data.scanned} recorded actions.`,
                   )
                 : t(

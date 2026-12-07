@@ -101,7 +101,7 @@ export function landedActionFrom(action: string | undefined): string | null {
 /** What the landing says about the action somebody has just come back from authorizing. */
 export function landedActionNotice(action: string): string {
   return t(
-    `Vous venez d’autoriser ${action}.`,
+    `Vous venez d'autoriser ${action}.`,
     `You just authorized ${action}.`,
   );
 }
@@ -255,7 +255,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
       if (authorizationUrl === null) {
         setNotice(
           t(
-            "Impossible de lancer la connexion : rien n’a été connecté. Réessayez, ou prévenez l’administrateur si cela se reproduit.",
+            "Impossible de lancer la connexion : rien n'a été connecté. Réessayez, ou prévenez l'administrateur si cela se reproduit.",
             "Couldn't start connecting, so nothing was connected. Try again, or ask an admin if it keeps happening.",
           ),
         );
@@ -396,7 +396,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
       <PageShell backButton={back} title={server?.title ?? key}>
         <p className="mt-12 text-destructive text-sm" role="alert">
           {t(
-            "Impossible de charger cette connexion. Rechargez la page, ou prévenez l’administrateur si cela se reproduit.",
+            "Impossible de charger cette connexion. Rechargez la page, ou prévenez l'administrateur si cela se reproduit.",
             "Couldn't load this connection. Reload the page, or ask an admin if it keeps happening.",
           )}
         </p>
@@ -414,7 +414,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
       <PageShell backButton={back} title={key}>
         <p className="mt-12 text-destructive text-sm" role="alert">
           {t(
-            "Impossible de charger cette application. Rechargez la page, ou prévenez l’administrateur si cela se reproduit.",
+            "Impossible de charger cette application. Rechargez la page, ou prévenez l'administrateur si cela se reproduit.",
             "Couldn't load this app. Reload the page, or ask an admin if it keeps happening.",
           )}
         </p>
@@ -437,7 +437,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
           title={t("Pas encore configurée", "Not set up yet")}
         >
           {t(
-            `L’administrateur doit activer ${server.title} avant que quiconque puisse la connecter.`,
+            `L'administrateur doit activer ${server.title} avant que quiconque puisse la connecter.`,
             `An admin has to turn on ${server.title} before anyone can connect it.`,
           )}
         </PageEmpty>
@@ -479,10 +479,10 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
           <PageRows className="mt-0">
             <Item size="sm">
               <ItemContent>
-                <ItemTitle>{t("Compte d’équipe", "Team account")}</ItemTitle>
+                <ItemTitle>{t("Compte d'équipe", "Team account")}</ItemTitle>
                 <ItemDescription>
                   {t(
-                    "Partagé par votre organisation. Les collègues IA agissent avec le compte d’équipe.",
+                    "Partagé par votre organisation. Les collègues IA agissent avec le compte d'équipe.",
                     "Shared by your organisation. Bots act as the team account.",
                   )}
                 </ItemDescription>
@@ -534,7 +534,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
           title={t("Compte partagé uniquement", "Shared account only")}
         >
           {t(
-            `L’administrateur connecte ${server.title} une fois comme compte partagé et le confie aux collègues IA.`,
+            `L'administrateur connecte ${server.title} une fois comme compte partagé et le confie aux collègues IA.`,
             `An admin connects ${server.title} once as a shared account and gives it to Bots.`,
           )}
         </PageEmpty>
@@ -546,7 +546,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
     /* Bound once because the row below is told it twice — once inside the whole disconnected
        sentence and once on its own — and two copies of it would drift. */
     const reassurance = t(
-      "Aucun collègue IA ne peut l’utiliser en votre nom.",
+      "Aucun collègue IA ne peut l'utiliser en votre nom.",
       "No Bot can use this as you.",
     );
     /* Where the next step is. Connect asks for the whole app on every broker. Where the broker also
@@ -554,11 +554,11 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
        sentence names both. */
     const trip = perActionGrants
       ? t(
-          `La connexion vous emmène sur ${server.title} pour valider l’accès. Vous pouvez aussi n’autoriser que les actions voulues ci-dessous.`,
+          `La connexion vous emmène sur ${server.title} pour valider l'accès. Vous pouvez aussi n'autoriser que les actions voulues ci-dessous.`,
           `Connecting takes you to ${server.title} to approve access. You can also authorize only the actions you want below.`,
         )
       : t(
-          `La connexion vous emmène sur ${server.title} pour valider l’accès.`,
+          `La connexion vous emmène sur ${server.title} pour valider l'accès.`,
           `Connecting takes you to ${server.title} to approve access.`,
         );
 
@@ -566,7 +566,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
       <PageShell
         backButton={back}
         description={t(
-          "Les collègues IA l’utilisent en votre nom et ne voient que ce que vous pouvez voir.",
+          "Les collègues IA l'utilisent en votre nom et ne voient que ce que vous pouvez voir.",
           "Bots use this as you, and see only what you can see.",
         )}
         title={server.title}
@@ -656,7 +656,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
                 "Bots use one shared account for this app, the same for everybody.",
               )
             : t(
-                `${PRODUCT} n’a aucune application de ce nom.`,
+                `${PRODUCT} n'a aucune application de ce nom.`,
                 `${PRODUCT} has no app by that name.`,
               )}
         </PageEmpty>
@@ -694,16 +694,16 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
               <ItemDescription>
                 {!enabled
                   ? t(
-                      "Pas encore disponible. L’administrateur doit d’abord l’activer.",
+                      "Pas encore disponible. L'administrateur doit d'abord l'activer.",
                       "Not available yet. An admin has to turn this on first.",
                     )
                   : connection
                     ? t(
-                        "Les collègues IA que vous autorisez l’utilisent en votre nom et ne voient que ce que vous pouvez voir.",
+                        "Les collègues IA que vous autorisez l'utilisent en votre nom et ne voient que ce que vous pouvez voir.",
                         "Bots you allow use this as you, and see only what you can see.",
                       )
                     : t(
-                        `Aucun collègue IA ne peut l’utiliser en votre nom. La connexion vous emmène sur ${entry.vendor} pour valider l’accès.`,
+                        `Aucun collègue IA ne peut l'utiliser en votre nom. La connexion vous emmène sur ${entry.vendor} pour valider l'accès.`,
                         `No Bot can use this as you. Connecting takes you to ${entry.vendor} to approve access.`,
                       )}
               </ItemDescription>
@@ -816,7 +816,7 @@ function AppConnectionPage({ startConnect }: { startConnect: boolean }) {
                 <ItemDescription className="line-clamp-none">
                   {connection.scope ||
                     t(
-                      `${entry.vendor} ne l’a pas précisé.`,
+                      `${entry.vendor} ne l'a pas précisé.`,
                       `${entry.vendor} didn't say.`,
                     )}
                 </ItemDescription>

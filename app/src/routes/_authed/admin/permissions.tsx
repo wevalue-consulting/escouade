@@ -12,7 +12,7 @@ export function PermissionsPage() {
   return (
     <PageShell
       description={t(
-        "Chaque interrupteur s’applique à tout le monde. Un rôle peut le remplacer, et un groupe de l’annuaire peut recevoir une permission que l’organisation a désactivée. Chaque modification apparaît dans le registre.",
+        "Chaque interrupteur s'applique à tout le monde. Un rôle peut le remplacer, et un groupe de l'annuaire peut recevoir une permission que l'organisation a désactivée. Chaque modification apparaît dans le registre.",
         "Each switch applies to everybody. A role can override it, and a directory group can get a permission the organization has off. All changes appear in Audit.",
       )}
       title={t("Permissions", "Permissions")}
