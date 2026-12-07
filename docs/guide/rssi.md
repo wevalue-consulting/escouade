@@ -1776,7 +1776,8 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   vérifiée à la création d'un compte, à chaque nouvelle session d'un compte existant, à chaque
   requête qui porte un jeton Microsoft Entra (et avant chaque jeton demandé à Entra au nom de la
   personne), et à chaque requête de l'extension Recorder. Chaque refus de connexion est inscrit au
-  registre (`session.refused`). Correspondance exacte, sans joker. Ce qu'elle ne fait pas :
+  registre (`session.refused`). Correspondance exacte, sans joker. Chaque changement demande un
+  redémarrage ; vide ou absente, la variable ne pose aucune liste. Ce qu'elle ne fait pas :
   - elle ne ferme pas une session ouverte avant le retrait d'une adresse : le contrôle ne joue qu'à
     l'ouverture d'une session, comme pour les domaines. Le retrait de l'accès par un administrateur
     (**Administration → Personnes → Retirer**) supprime les sessions de la personne ; la procédure
@@ -1785,11 +1786,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     serveur refuse de démarrer avec la liste et un locataire Microsoft qui ne nomme aucun annuaire
     (`common`, `organizations`, `consumers`), en mode organisation
     (`OPENBOT_ORGANIZATION_AUTH_URL`), où cette instance ne la lit pas, et sans fournisseur
-    d'identité ;
-  - elle demande un redémarrage à chaque changement ; vide ou absente, il n'y a pas de liste.
-  - Vérifié par `server/tests/cloisonnement-adresses-admises.integration.test.ts` (l'essai à deux
-    comptes de deux services de la spec), `server/tests/entra-obo.integration.test.ts`,
-    `server/tests/recorder-guard.test.ts` et `server/tests/config.test.ts`.
+    d'identité.
+
+  Vérifié par `server/tests/cloisonnement-adresses-admises.integration.test.ts` (l'essai à deux
+  comptes de deux services de la spec), `server/tests/entra-obo.integration.test.ts`,
+  `server/tests/recorder-guard.test.ts` et `server/tests/config.test.ts`.
 - **Un refus garde l'autorisation en cours, sans ouvrir de redirection** (#510). Quand la page de
   connexion porte un `flow_id`, elle envoie au fournisseur une adresse de refus construite sur sa
   propre origine, `/sign?flow_id=<valeur encodée>`, jamais lue dans la requête ; un handle vide ou

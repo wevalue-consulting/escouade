@@ -1026,23 +1026,32 @@ function signInAllowedEmails(
   environment: Environment,
   context: {
     allowedEmailDomains: readonly string[];
-    initialAdminEmails: readonly string[];
     tenantId: string | undefined;
   },
 ): string[] {
-  const named = commaSeparated(environment, "SIGNIN_ALLOWED_EMAILS");
+  const named = writtenEntries(environment, "SIGNIN_ALLOWED_EMAILS");
   if (named.length === 0) return [];
 
   /*
    * Une entrée qui n'est pas une adresse, un domaine écrit là par erreur par exemple, ne laisse
-   * entrer personne et ne dit rien : refusée.
+   * entrer personne et ne dit rien : refusée. Une adresse hors des domaines admis ne se
+   * connecterait jamais, puisque les deux listes se cumulent : refusée aussi.
+   *
+   * Les deux contrôles jouent avant le retrait des doublons, pour que le rang soit celui de
+   * l'entrée écrite. Après, `a@exemple.fr, A@exemple.fr, b@ailleurs.fr` ferait citer l'entrée 2
+   * pour la 3.
    */
   const allowedEmails: string[] = [];
-  named.forEach((entry, index) => {
+  named.forEach(({ entry, rank }) => {
     const address = normalizeEmailAddress(entry);
     if (!address) {
       throw new Error(
-        `SIGNIN_ALLOWED_EMAILS entry ${index + 1} is not an email address. Write it as alice@example.com,bob@example.com; domains go in SIGNIN_ALLOWED_EMAIL_DOMAINS`,
+        `SIGNIN_ALLOWED_EMAILS entry ${rank} is not an email address. Write it as alice@example.com,bob@example.com; domains go in SIGNIN_ALLOWED_EMAIL_DOMAINS`,
+      );
+    }
+    if (!emailDomainAllowed(address, context.allowedEmailDomains)) {
+      throw new Error(
+        `SIGNIN_ALLOWED_EMAILS entry ${rank} is at a domain SIGNIN_ALLOWED_EMAIL_DOMAINS does not admit, so it could never sign in. Add its domain, or remove the address`,
       );
     }
     if (!allowedEmails.includes(address)) allowedEmails.push(address);
@@ -1060,31 +1069,38 @@ function signInAllowedEmails(
   }
 
   /*
-   * Une adresse hors des domaines admis ne se connecterait jamais : les deux listes se cumulent.
-   */
-  allowedEmails.forEach((address, index) => {
-    if (!emailDomainAllowed(address, context.allowedEmailDomains)) {
-      throw new Error(
-        `SIGNIN_ALLOWED_EMAILS entry ${index + 1} is at a domain SIGNIN_ALLOWED_EMAIL_DOMAINS does not admit, so it could never sign in. Add its domain, or remove the address`,
-      );
-    }
-  });
-
-  /*
    * Un administrateur hors de la liste ne se connecterait plus, et rien d'autre ne donne le rôle :
    * l'instance resterait sans administrateur. La procédure de retrait le rappelle : retirer une
    * personne de la liste, c'est aussi la retirer de `INITIAL_ADMIN_EMAILS` si elle y est.
    */
-  context.initialAdminEmails.forEach((admin, index) => {
-    const address = normalizeEmailAddress(admin);
-    if (!address || !allowedEmails.includes(address)) {
-      throw new Error(
-        `INITIAL_ADMIN_EMAILS entry ${index + 1} is not in SIGNIN_ALLOWED_EMAILS, so that administrator could never sign in. Add the address to SIGNIN_ALLOWED_EMAILS, or remove it from INITIAL_ADMIN_EMAILS`,
-      );
-    }
-  });
+  writtenEntries(environment, "INITIAL_ADMIN_EMAILS").forEach(
+    ({ entry, rank }) => {
+      const address = normalizeEmailAddress(entry);
+      if (!address || !allowedEmails.includes(address)) {
+        throw new Error(
+          `INITIAL_ADMIN_EMAILS entry ${rank} is not in SIGNIN_ALLOWED_EMAILS, so that administrator could never sign in. Add the address to SIGNIN_ALLOWED_EMAILS, or remove it from INITIAL_ADMIN_EMAILS`,
+        );
+      }
+    },
+  );
 
   return allowedEmails;
+}
+
+/**
+ * Escouade (#633) : les entrées non vides d'une liste à virgules, chacune avec son rang tel que
+ * l'exploitant l'a écrit. Une entrée vide ne se garde pas, mais elle compte : dans `a,,b`, `b` est
+ * l'entrée 3, celle qu'on trouve en comptant les virgules. `commaSeparated` les retire avant de
+ * compter.
+ */
+function writtenEntries(
+  environment: Environment,
+  name: string,
+): { entry: string; rank: number }[] {
+  return (optional(environment, name) ?? "")
+    .split(",")
+    .map((value, index) => ({ entry: value.trim(), rank: index + 1 }))
+    .filter(({ entry }) => entry !== "");
 }
 
 /**
@@ -1194,7 +1210,6 @@ function authConfig(
 
   const allowedEmails = signInAllowedEmails(environment, {
     allowedEmailDomains,
-    initialAdminEmails,
     tenantId: microsoft?.tenantId,
   });
 

@@ -650,6 +650,57 @@ describe("deployment configuration", () => {
       );
     });
 
+    /*
+     * Le rang est celui de l'entrée telle que l'exploitant l'a écrite : un doublon placé avant
+     * l'entrée fautive, qui ne diffère que par la casse, ne décale pas le compte.
+     */
+    test("donne le rang écrit d'une adresse hors des domaines, après un doublon", () => {
+      let message = "";
+      try {
+        loadConfig({
+          ...baseEnvironment,
+          SIGNIN_ALLOWED_EMAIL_DOMAINS: "openbot.test",
+          SIGNIN_ALLOWED_EMAILS:
+            "admin@openbot.test, Admin@OpenBot.test, zoe@ailleurs.test",
+        });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toContain(
+        "SIGNIN_ALLOWED_EMAILS entry 3 is at a domain SIGNIN_ALLOWED_EMAIL_DOMAINS does not admit",
+      );
+      expect(message).not.toContain("zoe@ailleurs.test");
+    });
+
+    /*
+     * Une entrée vide ne se garde pas, mais elle compte dans le rang : c'est celui qu'on trouve en
+     * comptant les virgules de la variable.
+     */
+    test("compte les entrées vides dans le rang des messages", () => {
+      expect(() =>
+        loadConfig({
+          ...baseEnvironment,
+          SIGNIN_ALLOWED_EMAILS: "admin@openbot.test,,pas-une-adresse",
+        }),
+      ).toThrow("SIGNIN_ALLOWED_EMAILS entry 3 is not an email address");
+      expect(() =>
+        loadConfig({
+          ...baseEnvironment,
+          SIGNIN_ALLOWED_EMAIL_DOMAINS: "openbot.test",
+          SIGNIN_ALLOWED_EMAILS: " , admin@openbot.test, zoe@ailleurs.test",
+        }),
+      ).toThrow(
+        "SIGNIN_ALLOWED_EMAILS entry 3 is at a domain SIGNIN_ALLOWED_EMAIL_DOMAINS does not admit",
+      );
+      expect(() =>
+        loadConfig({
+          ...baseEnvironment,
+          INITIAL_ADMIN_EMAILS: "admin@openbot.test, , chef@openbot.test",
+          SIGNIN_ALLOWED_EMAILS: "admin@openbot.test",
+        }),
+      ).toThrow("INITIAL_ADMIN_EMAILS entry 3 is not in SIGNIN_ALLOWED_EMAILS");
+    });
+
     test.each(["common", "organizations", "consumers", " Common "])(
       "refuse de démarrer avec le locataire Microsoft %p, qui ne nomme aucun annuaire",
       (tenantId) => {
