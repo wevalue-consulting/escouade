@@ -7,13 +7,15 @@
  * Le banc commun comptait « SURVIT » un mutant qui cassait l'analyse du fichier testé (une première
  * version du mutant 84 de la PR 474) : aucun test nommé n'échouait, puisque aucun ne se lançait. Ce
  * « SURVIT » faisait chercher un trou dans les tests qui n'existait pas. Deux cas :
- * - **une erreur de syntaxe** que l'analyseur de bun voit se voit avant toute suite, en analysant le
- *   fichier muté (`erreurDAnalyse`, par `textesQuiNeSAppliquentPas`) : le banc s'arrête, au contrôle
- *   à sec de la CI comme au passage entier ;
- * - **une erreur d'import** (module ou nom absent), ou **une expression régulière invalide**, que cet
- *   analyseur ne vérifie pas, ne se voit qu'au chargement : le banc la lit dans ce que bun écrit hors
- *   de tout test (`erreursDeChargement`), et le mutant est INVALIDE même si un test d'une autre suite
- *   le tue.
+ * - **une erreur de syntaxe** se voit avant toute suite, en analysant le fichier muté
+ *   (`erreurDAnalyse`, par `textesQuiNeSAppliquentPas`) : le banc s'arrête, au contrôle à sec de la
+ *   CI comme au passage entier. Depuis #517, l'analyse compile aussi le module avec JavaScriptCore,
+ *   sans l'exécuter : une expression régulière littérale invalide ou un `delete` interdit en mode
+ *   strict, que l'analyseur de bun laisse passer, y sont vus ;
+ * - **une erreur d'import** (module ou nom absent), ou **une expression régulière invalide construite
+ *   au chargement** (`new RegExp`), ne se voit qu'au chargement : le banc la lit dans ce que bun écrit
+ *   hors de tout test (`erreursDeChargement`), et le mutant est INVALIDE même si un test d'une autre
+ *   suite le tue.
  *
  * Les cas de bout en bout lancent le pilote `fixtures/banc-mutants/illisible.ts` au lieu d'importer le
  * banc, qui pose ses écouteurs de signaux à l'import.
@@ -31,6 +33,7 @@ import { join } from "node:path";
 import {
   erreurDAnalyse,
   erreursDeChargement,
+  numerosDemandes,
   textesQuiNeSAppliquentPas,
 } from "../scripts/support/banc";
 
@@ -44,6 +47,7 @@ const CIBLE = [
   'import { un } from "./voisin.ts";',
   "export const valeur = un;",
   "export const lettres = (texte: string) => /^[a-z]+$/.test(texte);",
+  'export const chiffres = new RegExp("^[0-9]+$");',
   "",
 ].join("\n");
 
@@ -78,6 +82,7 @@ function cibleEtMarque(): { cible: string; marque: string } {
 
 async function piloter(
   env: Record<string, string>,
+  pilote = PILOTE,
 ): Promise<{ code: number | null; sortie: string; erreurs: string }> {
   const environnement: Record<string, string | undefined> = {
     ...process.env,
@@ -86,7 +91,7 @@ async function piloter(
   // Sans base, et au contrôle à sec seulement quand le test le demande.
   delete environnement.TEST_DATABASE_URL;
   if (env.BANC_A_SEC === undefined) delete environnement.BANC_A_SEC;
-  const enfant = Bun.spawn([process.execPath, PILOTE], {
+  const enfant = Bun.spawn([process.execPath, pilote], {
     env: environnement,
     stdin: "ignore",
     stdout: "pipe",
@@ -142,6 +147,52 @@ describe("un mutant dont le fichier ne s'analyse plus est INVALIDE, avant toute 
     ).toEqual([]);
   });
 
+  test("la compilation par JavaScriptCore voit ce que l'analyseur de bun laisse passer (#517)", () => {
+    const ts = fichier(
+      "module.ts",
+      "let a = 1;\nexport const lettres = (texte: string) => /^[a-z]+$/.test(texte);\n",
+    );
+    expect(
+      textesQuiNeSAppliquentPas([
+        { nom: "regex", chemin: ts, edits: [["/^[a-z]+$/", "/^([a-z]+$/"]] },
+        {
+          nom: "delete",
+          chemin: ts,
+          edits: [
+            ["let a = 1;", "let a = 1;\nexport function f() {\n  delete a;\n}"],
+          ],
+        },
+      ]),
+    ).toEqual([
+      "regex : INVALIDE, le fichier muté ne s'analyse plus : SyntaxError: Invalid regular expression: missing ) (à la compilation du module).",
+      expect.stringMatching(
+        /^delete : INVALIDE, le fichier muté ne s'analyse plus : SyntaxError: Cannot delete unqualified property 'a' in strict mode\. \(à la compilation du module\)\.$/,
+      ),
+    ]);
+  });
+
+  test("l'analyse n'exécute rien du fichier, pas même ses imports (#517)", () => {
+    const dossier = dossierDeTest();
+    const marque = join(dossier, "marque.txt");
+    // Exécuté, ce module écrirait la marque, puis lèverait ; son import suivi échouerait.
+    const texte = [
+      'import { writeFileSync } from "node:fs";',
+      'import { absent } from "./nexiste-pas.ts";',
+      `writeFileSync(${JSON.stringify(marque)}, "exécuté");`,
+      'throw new Error("exécuté");',
+      "export const lu = absent;",
+      "",
+    ].join("\n");
+    expect(erreurDAnalyse(join(dossier, "module.ts"), texte)).toBeUndefined();
+    expect(
+      erreurDAnalyse(
+        join(dossier, "module.ts"),
+        `${texte}export const f = () => /^([a-z]+$/;\n`,
+      ),
+    ).toStartWith("SyntaxError: Invalid regular expression");
+    expect(existsSync(marque)).toBe(false);
+  });
+
   test("une copie en CRLF s'analyse comme une copie en LF", () => {
     const crlf = fichier(
       "crlf.ts",
@@ -171,7 +222,16 @@ describe("un mutant dont le fichier ne s'analyse plus est INVALIDE, avant toute 
     expect(banc.erreurs).toMatch(
       /2\. le fichier ne s'analyse plus : INVALIDE, le fichier muté ne s'analyse plus : /,
     );
-    expect(banc.erreurs).toContain("banc arrêté avant toute suite");
+    // #517 : vus en compilant le module, sans l'exécuter.
+    expect(banc.erreurs).toContain(
+      "3. l'expression régulière littérale ne se compile plus : INVALIDE, le fichier muté ne s'analyse plus : SyntaxError: Invalid regular expression: missing ) (à la compilation du module).",
+    );
+    expect(banc.erreurs).toContain(
+      "4. un delete interdit en mode strict : INVALIDE, le fichier muté ne s'analyse plus : SyntaxError: Cannot delete unqualified property 'valeur' in strict mode.",
+    );
+    expect(banc.erreurs).toContain(
+      "3 mutants ne s'appliquent pas : banc arrêté avant toute suite",
+    );
     // Ni tué ni survivant : aucune suite ne s'est lancée, pas même sans mutant.
     expect(banc.sortie).not.toMatch(/tué|SURVIT/);
     expect(existsSync(marque)).toBe(false);
@@ -193,12 +253,19 @@ describe("un mutant dont le fichier ne s'analyse plus est INVALIDE, avant toute 
     expect(banc.erreurs).toContain(
       "2. le fichier ne s'analyse plus : INVALIDE, le fichier muté ne s'analyse plus : ",
     );
+    // #517 : le contrôle à sec voit aussi ce que seule la compilation voit.
+    expect(banc.erreurs).toContain(
+      "3. l'expression régulière littérale ne se compile plus : INVALIDE",
+    );
+    expect(banc.erreurs).toContain(
+      "4. un delete interdit en mode strict : INVALIDE",
+    );
     expect(existsSync(marque)).toBe(false);
   }, 60_000);
 });
 
 describe("un mutant dont la cible ne se charge plus est INVALIDE (#495)", () => {
-  test("module absent, nom absent, expression régulière invalide : INVALIDE, ni tués ni survivants, et le banc échoue", async () => {
+  test("module absent, nom absent, expression régulière invalide construite au chargement : INVALIDE, ni tués ni survivants, et le banc échoue", async () => {
     const { cible, marque } = cibleEtMarque();
 
     const banc = await piloter({
@@ -215,9 +282,9 @@ describe("un mutant dont la cible ne se charge plus est INVALIDE (#495)", () => 
     expect(banc.sortie).toMatch(
       /^INVALIDE +2\. \[import\] le nom importé n'existe plus \(SyntaxError: Export named 'deux' not found in module '.+voisin\.ts'\.\)$/m,
     );
-    // L'analyse du fichier muté l'a laissé passer ; son chargement, non.
+    // Le module se compile : c'est `new RegExp`, exécuté au chargement, qui lève.
     expect(banc.sortie).toMatch(
-      /^INVALIDE +3\. \[expression\] l'expression régulière ne se compile plus \(SyntaxError: Invalid regular expression: .+\)$/m,
+      /^INVALIDE +3\. \[expression\] l'expression régulière construite au chargement ne se compile plus \(SyntaxError: Invalid regular expression: .+\)$/m,
     );
     // Un mutant qui se charge reste jugé par ses tests.
     expect(banc.sortie).toMatch(/^tué +4\. \[valeur\] la valeur lue change$/m);
@@ -252,6 +319,36 @@ function horsDesTests(...lignes: string[]): string {
     " 1 error",
   ].join("\n");
 }
+
+describe("un banc qui juge lui-même passe par le juge commun (#517)", () => {
+  test("une cible qui ne se charge plus : INVALIDE, et non tué sur le seul code de sortie", async () => {
+    const { cible, marque } = cibleEtMarque();
+
+    const banc = await piloter(
+      { BANC_CIBLE: cible, BANC_MARQUE: marque },
+      join(import.meta.dir, "fixtures", "banc-mutants", "juge-lui-meme.ts"),
+    );
+
+    expect(banc.code).toBe(1);
+    expect(banc.sortie).toMatch(
+      /^INVALIDE le module importé n'existe plus \(error: Cannot find module '\.\/voisin-absent\.ts' from '.+cible\.ts'\)$/m,
+    );
+    expect(banc.sortie).toMatch(/^tué +la valeur lue change$/m);
+    expect(banc.sortie).toContain("\n1/1 mutants tués, 1 invalide.\n");
+    expect(banc.erreurs).toContain(
+      "Un mutant INVALIDE rend un fichier illisible",
+    );
+    // Une fois sans mutant, une fois par mutant.
+    expect(readFileSync(marque, "utf8")).toBe("lancée\n".repeat(3));
+    expect(readFileSync(cible, "utf8")).toBe(CIBLE);
+  }, 60_000);
+
+  test("les numéros demandés : les entiers strictement positifs, dans leur ordre", () => {
+    expect(numerosDemandes([])).toEqual([]);
+    expect(numerosDemandes(["3", "7"])).toEqual([3, 7]);
+    expect(numerosDemandes(["0", "-1", "deux", "2.5", "", "4"])).toEqual([4]);
+  });
+});
 
 describe("les erreurs de chargement se lisent hors de tout test, et seulement là (#495)", () => {
   test("module, paquet, nom importé, défaut ou nom réexporté absents, expression régulière invalide", () => {

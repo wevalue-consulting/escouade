@@ -19,12 +19,15 @@
  * Escouade (#495) : un mutant qui rend un fichier illisible ne dit rien des tests. Il n'est compté ni
  * tué ni survivant : il est INVALIDE, et le banc échoue. Une erreur de syntaxe se voit avant toute
  * suite, en analysant le fichier muté ({@link erreurDAnalyse}, appelée par
- * {@link textesQuiNeSAppliquentPas}). Deux erreurs ne se voient qu'au chargement : une erreur d'import,
- * et une expression régulière invalide, que l'analyseur de bun ne vérifie pas. Le banc les lit dans ce
- * que bun écrit hors de tout test ({@link erreursDeChargement}).
+ * {@link textesQuiNeSAppliquentPas}). Escouade (#517) : cette analyse compile aussi le module avec
+ * JavaScriptCore, sans l'exécuter, et voit donc une expression régulière littérale invalide ou un
+ * `delete` interdit en mode strict, au contrôle à sec comme au passage entier. Une erreur d'import ne
+ * se voit qu'au chargement : le banc la lit dans ce que bun écrit hors de tout test
+ * ({@link erreursDeChargement}).
  */
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
+import { SourceTextModule } from "node:vm";
 
 /** Un mutant, tel que le contrôle des textes le lit. */
 export type TexteAMuter = {
@@ -55,9 +58,13 @@ const transpileurs = new Map<string, Bun.Transpiler>();
  *
  * Le texte est analysé avec le chargeur de son extension (`.ts`, `.tsx`, `.js`…), par le même
  * analyseur que celui de bun au chargement, sans être exécuté. Un fichier d'une autre extension
- * (Markdown, SQL, texte) n'est pas analysé : la réponse est toujours rien. Cet analyseur ne vérifie
- * pas les expressions régulières littérales : JavaScriptCore les refuse au chargement, et c'est
- * {@link erreursDeChargement} qui les voit.
+ * (Markdown, SQL, texte) n'est pas analysé : la réponse est toujours rien.
+ *
+ * Escouade (#517) : cet analyseur ne vérifie ni les expressions régulières littérales ni les règles
+ * du mode strict, que JavaScriptCore applique en compilant le module. Le JavaScript qu'il rend est
+ * donc compilé à son tour (`SourceTextModule` de `node:vm`) : JavaScriptCore l'analyse sans le lier ni
+ * l'exécuter. Aucune ligne du fichier ne tourne, aucun import n'est suivi : une erreur d'import ne se
+ * voit qu'au chargement ({@link erreursDeChargement}).
  */
 export function erreurDAnalyse(
   chemin: string,
@@ -70,9 +77,9 @@ export function erreurDAnalyse(
     transpileur = new Bun.Transpiler({ loader: chargeur });
     transpileurs.set(chargeur, transpileur);
   }
+  let javascript: string;
   try {
-    transpileur.transformSync(texte);
-    return undefined;
+    javascript = transpileur.transformSync(texte);
   } catch (error) {
     // Bun lève un `BuildMessage`, qui n'est pas une `Error` : son message et sa position.
     const { message, position } = (error ?? {}) as {
@@ -84,6 +91,13 @@ export function erreurDAnalyse(
     return typeof position?.line === "number"
       ? `${phrase} (ligne ${position.line}, colonne ${position.column})`
       : phrase;
+  }
+  try {
+    // Compilé seulement : ni lié, ni évalué.
+    new SourceTextModule(javascript);
+    return undefined;
+  } catch (error) {
+    return `${String(error)} (à la compilation du module)`;
   }
 }
 
@@ -158,13 +172,13 @@ const ERREUR_DE_CHARGEMENT =
  * entre une ligne `# Unhandled error between tests` et une ligne de tirets, sans ligne `(fail)`
  * nommée. N'en sont retenues que deux sortes d'erreurs, telles que bun les écrit :
  * - une erreur d'import : module ou paquet introuvable, nom importé ou réexporté absent du module ;
- * - une expression régulière invalide (`SyntaxError: Invalid regular expression`). L'analyseur de
- *   bun ne vérifie pas une expression littérale, mais JavaScriptCore la refuse au chargement du
- *   module, même dans le corps d'une fonction. Le même message vient d'un `new RegExp` exécuté au
- *   chargement : le module ne se charge pas davantage.
+ * - une expression régulière invalide (`SyntaxError: Invalid regular expression`). Depuis #517,
+ *   {@link erreurDAnalyse} voit une expression littérale avant toute suite ; reste celle d'un
+ *   `new RegExp` exécuté au chargement : le module ne se charge pas davantage.
  *
  * Sont laissées de côté :
- * - une autre erreur de syntaxe, que {@link erreurDAnalyse} voit avant toute suite ;
+ * - une autre erreur de syntaxe : {@link erreurDAnalyse} voit avant toute suite celles de
+ *   l'analyseur de bun et celles de la compilation par JavaScriptCore ;
  * - une autre erreur levée au chargement par le code lui-même, ou dans un `describe` : le fichier se
  *   lit, c'est son exécution qui échoue ;
  * - toute erreur écrite par un test nommé, même une `SyntaxError` (`JSON.parse`) : ce test a échoué,
@@ -186,6 +200,17 @@ export function erreursDeChargement(sortie: string): string[] {
     i = j;
   }
   return erreurs;
+}
+
+/**
+ * Escouade (#517) : les numéros de mutants donnés en arguments, dans leur ordre : les entiers
+ * strictement positifs, le reste ignoré. Un mutant a pour numéro sa place dans son banc, à partir de 1.
+ * Aucun numéro : tous les mutants.
+ */
+export function numerosDemandes(argumentsDuBanc: readonly string[]): number[] {
+  return argumentsDuBanc
+    .map(Number)
+    .filter((numero) => Number.isInteger(numero) && numero > 0);
 }
 
 /**

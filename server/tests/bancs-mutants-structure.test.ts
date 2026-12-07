@@ -81,6 +81,43 @@ describe("chaque banc de mutants passe par le banc commun (#354, #364)", () => {
     });
   }
 
+  /*
+   * Escouade (#517) : un banc qui lance ses suites lui-même (`lancerSuite`) les juge par le juge
+   * commun (`jugerLeLancement`), qui dit INVALIDE un mutant dont un fichier ne se charge plus, et
+   * compte ses verdicts par `bilanDesMutants`. Juger sur le seul code de sortie comptait ce mutant
+   * tué ; chercher un mot dans la sortie le comptait invalide à tort, ou le manquait.
+   */
+  const QUI_JUGENT = BANCS.filter((nom) =>
+    source(nom).includes("lancerSuite("),
+  );
+
+  test("les douze bancs qui jugent eux-mêmes se lisent (#517)", () => {
+    expect(QUI_JUGENT.length).toBeGreaterThanOrEqual(12);
+    expect(QUI_JUGENT).toContain("mutants-lecture-web.ts");
+    expect(QUI_JUGENT).toContain("mutants-lasuite.ts");
+  });
+
+  for (const nom of QUI_JUGENT) {
+    test(`${nom} : ses verdicts par le juge commun (#517)`, () => {
+      const texte = source(nom);
+      // Des booléens nommés : un échec dit lequel, sans recopier tout le banc.
+      expect({
+        nom,
+        juge: texte.includes("jugerLeLancement("),
+        bilan: texte.includes("bilanDesMutants("),
+        // Ni le seul code de sortie, ni un mot cherché dans la sortie.
+        codeDeSortieSeul: /return run\.ok\b|passed: run\.ok\b/.test(texte),
+        motDansLaSortie: /\.test\(run\.sortie\)/.test(texte),
+      }).toEqual({
+        nom,
+        juge: true,
+        bilan: true,
+        codeDeSortieSeul: false,
+        motDansLaSortie: false,
+      });
+    });
+  }
+
   test("les dix bancs sans borne de la PR 349 et les huit bancs à spawnSync passent par le banc commun", () => {
     for (const nom of [...PASSES_PAR_354, ...PASSES_PAR_364])
       expect({ nom, commun: parLeBancCommun(source(nom)) }).toEqual({

@@ -9,11 +9,15 @@
  * action fermée ne l'autorise pas.
  *
  *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-lasuite.ts
+ *   cd server && TEST_DATABASE_URL=... bun scripts/mutants-lasuite.ts 3 7    # seulement ces numéros
  *
  * Chaque mutant modifie une ligne de la règle, lance la suite qui doit la tenir, puis remet le fichier
  * tel qu'il était. Un mutant est tué quand la suite échoue. Le script sort en erreur si une suite
  * échoue sans mutant, ou si un mutant survit. Sans `TEST_DATABASE_URL`, les mutants que seule la
  * suite d'intégration voit sont annoncés non mesurés et le script sort en erreur.
+ *
+ * Escouade (#517) : un mutant a pour numéro sa place dans la liste, à partir de 1, affiché sur sa
+ * ligne. Le script lançait tous ses mutants, quels que soient les numéros donnés.
  *
  * Même forme que `mutants-invitation.ts`. Une copie de travail aux fins de ligne CRLF (Windows,
  * `core.autocrlf`) est prise en compte : le texte à muter y est cherché avec les mêmes fins de ligne.
@@ -22,7 +26,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   avecLeFichierMute,
+  bilanDesMutants,
+  type Jugement,
+  jugerLeLancement,
   lancerSuite,
+  ligneDuJugement,
+  numerosDemandes,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -553,12 +562,16 @@ const MUTANTS: Mutant[] = [
   },
 ];
 
-/** Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. */
-async function runSuite(suite: string, workspace?: "app"): Promise<boolean> {
+/**
+ * Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. Escouade
+ * (#517) : jugé par le juge commun (`jugerLeLancement`) : un fichier qui ne se charge plus rend le
+ * mutant INVALIDE, ni tué ni survivant.
+ */
+async function runSuite(suite: string, workspace?: "app"): Promise<Jugement> {
   const run = await lancerSuite(["test", suite], {
     cwd: workspace === "app" ? APP : SERVER,
   });
-  return run.ok;
+  return jugerLeLancement(run);
 }
 
 // Escouade (#354) : chaque texte de chaque mutant, mesuré ou non, avant la première suite.
@@ -570,8 +583,14 @@ verifierLesTextes(
   })),
 );
 
+// Escouade (#517) : les numéros donnés en arguments, tous sinon, comme dans le banc commun.
+const demandes = numerosDemandes(process.argv.slice(2));
+const choisis = MUTANTS.map((mutant, index) => ({
+  ...mutant,
+  n: index + 1,
+})).filter((mutant) => demandes.length === 0 || demandes.includes(mutant.n));
 const database = Boolean(process.env.TEST_DATABASE_URL?.trim());
-const measured = MUTANTS.filter(
+const measured = choisis.filter(
   (mutant) =>
     database ||
     (mutant.suite !== INTEGRATION && mutant.suite !== REVOCATION_SUITE),
@@ -583,13 +602,13 @@ const suites = new Map(
   ]),
 );
 for (const { suite, workspace } of suites.values()) {
-  if (!(await runSuite(suite, workspace))) {
+  if ((await runSuite(suite, workspace)).verdict !== "survit") {
     console.error(`${suite} échoue sans mutant : rien à mesurer.`);
     process.exit(1);
   }
 }
 
-const results: { name: string; killed: boolean }[] = [];
+const results: { n: number; name: string; jugement: Jugement }[] = [];
 for (const mutant of measured) {
   const path = join(mutant.workspace === "app" ? APP : SERVER, mutant.file);
   const original = readFileSync(path, "utf8");
@@ -603,24 +622,27 @@ for (const mutant of measured) {
     );
     process.exit(1);
   }
-  const passed = await avecLeFichierMute(
+  const jugement = await avecLeFichierMute(
     path,
     original,
     original.replace(from, () => to),
     () => runSuite(mutant.suite, mutant.workspace),
   );
-  results.push({ name: mutant.name, killed: !passed });
+  results.push({ n: mutant.n, name: mutant.name, jugement });
 }
 
-for (const { name, killed } of results) {
-  console.log(`${killed ? "tué    " : "SURVIT "} ${name}`);
+for (const { n, name, jugement } of results) {
+  console.log(ligneDuJugement(jugement, `${String(n).padStart(2)}. ${name}`));
 }
-const unmeasured = MUTANTS.filter((mutant) => !measured.includes(mutant));
+const unmeasured = choisis.filter((mutant) => !measured.includes(mutant));
 for (const mutant of unmeasured) {
-  console.log(`NON MESURÉ ${mutant.name} (TEST_DATABASE_URL absent)`);
+  console.log(
+    `NON MESURÉ ${mutant.n}. ${mutant.name} (TEST_DATABASE_URL absent)`,
+  );
 }
-const survivors = results.filter((result) => !result.killed);
-console.log(
-  `\n${results.length - survivors.length}/${results.length} mutants tués${unmeasured.length ? `, ${unmeasured.length} non mesurés` : ""}.`,
+process.exit(
+  bilanDesMutants(
+    results.map((result) => result.jugement.verdict),
+    unmeasured.length,
+  ),
 );
-process.exit(survivors.length === 0 && unmeasured.length === 0 ? 0 : 1);

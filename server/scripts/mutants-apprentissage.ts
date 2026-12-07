@@ -27,7 +27,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   avecLesFichiersMutes,
+  bilanDesMutants,
+  type Jugement,
+  jugerLeLancement,
   lancerSuite,
+  ligneDuJugement,
+  type Verdict,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -1285,37 +1290,41 @@ const SANS_LE_TEST_DES_ANCRES = "^(?!.*--ancres)";
  * dépasse est arrêtée avec son groupe de processus, et n'a pas passé : le mutant compte comme tué.
  * L'ancien `spawnSync` avec `timeout` comptait déjà ainsi, mais laissait les petits-enfants de la
  * suite tourner.
+ *
+ * Escouade (#517) : jugé par le juge commun (`jugerLeLancement`) : un fichier qui ne se charge plus
+ * rend le mutant INVALIDE, ni tué ni survivant. La première suite qui ne passe pas décide, comme
+ * avant ; les suivantes ne sont pas lancées.
  */
-async function suitesPassent(): Promise<boolean> {
+async function juger(): Promise<Jugement> {
   for (const { dossier, fichiers } of SUITES) {
     const run = await lancerSuite(
       ["test", "-t", SANS_LE_TEST_DES_ANCRES, ...fichiers],
       { cwd: dossier },
     );
-    if (!run.ok) return false;
+    const jugement = jugerLeLancement(run);
+    if (jugement.verdict !== "survit") return jugement;
   }
-  return true;
+  return { verdict: "survit" };
 }
 
-if (!(await suitesPassent())) {
+if ((await juger()).verdict !== "survit") {
   console.error("Les suites échouent sans mutant : rien à mesurer.");
   process.exit(1);
 }
 
-let survivants = 0;
+const verdicts: Verdict[] = [];
 for (const mutant of MUTANTS) {
   const mute = muter(mutant) as Map<string, string>;
   // Tous les fichiers du mutant, rendus ensemble, même sur un signal.
-  const tue = !(await avecLesFichiersMutes(
+  const jugement = await avecLesFichiersMutes(
     [...mute].map(([file, contenu]) => ({
       chemin: join(SERVER, file),
       original: lire(file),
       mute: contenu,
     })),
-    () => suitesPassent(),
-  ));
-  if (!tue) survivants += 1;
-  console.log(`${tue ? "tué    " : "SURVIT "} ${mutant.name}`);
+    () => juger(),
+  );
+  verdicts.push(jugement.verdict);
+  console.log(ligneDuJugement(jugement, mutant.name));
 }
-console.log(`\n${MUTANTS.length - survivants}/${MUTANTS.length} mutants tués.`);
-process.exit(survivants === 0 ? 0 : 1);
+process.exit(bilanDesMutants(verdicts));
