@@ -333,6 +333,11 @@ const tasks = createTaskRunner({
   scopeFor,
   runTask: createTaskTurn({ channels: channelStore, actorFor, runTurn }),
   retryMs: 0,
+  /*
+   * Escouade (#457) : une attente de la conversation occupée, assez longue pour que sa minuterie ne
+   * parte jamais pendant le fichier. Un test la rend due lui-même, puis passe le balayage.
+   */
+  busyRetry: { firstMs: 10 * 60_000, maxMs: 10 * 60_000, tries: 1 },
 });
 
 /** The approval resume loop, as index.ts builds it, with whatever a test adds or swaps in. */
@@ -458,6 +463,34 @@ async function conversation(channelId: string) {
     .from(channels)
     .where(eq(channels.id, channelId));
   return row;
+}
+
+/** Escouade (#457) : le tour d'une tâche, tel que la file le garde. */
+async function taskTurn(taskId: string) {
+  const [row] = await database
+    .select()
+    .from(workItems)
+    .where(
+      and(
+        eq(workItems.kind, PROACTIVE_TASK_KIND),
+        sql`${workItems.payload}->>'taskId' = ${taskId}`,
+      ),
+    );
+  if (!row) throw new Error("The task's turn is not on the queue.");
+  return row;
+}
+
+/** Escouade (#457) : le tour d'une tâche qui attend, rendu dû tout de suite. */
+async function dueNow(taskId: string) {
+  await database
+    .update(workItems)
+    .set({ runAt: sql`now()` })
+    .where(
+      and(
+        eq(workItems.kind, PROACTIVE_TASK_KIND),
+        sql`${workItems.payload}->>'taskId' = ${taskId}`,
+      ),
+    );
 }
 
 afterAll(async () => {
@@ -1118,8 +1151,12 @@ describe("where a task stands", () => {
    * Escouade (#435) : #106 a écrit les refus du verrou en français, et `plainFailure` ne les
    * reconnaissait que par leur texte (« lock ») : une tâche refusée ainsi disait « something went
    * wrong during the run », dans la liste comme dans sa conversation. Ils sont reconnus par leur code.
+   *
+   * Escouade (#457) : et une conversation occupée ne dépense plus les runs de la tâche. Elle les
+   * dépensait en dix secondes, sans que le modèle ait jamais été appelé ; elle attend maintenant,
+   * comme la réponse à une question et le run d'un objectif, puis le dit si elle reste occupée.
    */
-  test("une tâche dont la conversation reste occupée dit pourquoi, par le code du refus du verrou", async () => {
+  test("une tâche dont la conversation reste occupée attend sans compter de run, puis dit pourquoi, par le code du refus du verrou", async () => {
     const { owner, item } = await seed();
     everyThreadBusy = true;
     try {
@@ -1128,7 +1165,31 @@ describe("where a task stands", () => {
       const task = await start(owner, item.id);
       await tasks.idle();
 
-      // Refusée deux fois avant que rien ne tourne : le modèle n'a jamais été appelé.
+      // Refusée avant que rien ne tourne : le modèle n'a pas été appelé, et aucun run n'est compté.
+      expect(asked.length - from).toBe(0);
+      const waiting = await taskTurn(task.id);
+      expect(waiting).toMatchObject({
+        attempts: 0,
+        finishedAt: null,
+        claimedBy: null,
+      });
+      expect(waiting.payload).toMatchObject({ busyRetries: 1 });
+      expect(waiting.runAt.getTime()).toBeGreaterThan(Date.now() + 60_000);
+      // La tâche travaille encore, et sa conversation ne dit aucun échec.
+      expect(await taskStore.get(owner.id, task.id)).toMatchObject({
+        status: "working",
+        failure: null,
+      });
+      expect((await conversation(task.channelId))?.lastMessage).not.toContain(
+        "I couldn't finish this",
+      );
+
+      // Toujours occupée au bout de ses attentes : ses deux runs, puis l'échec, dit. Le balayage
+      // rend l'erreur du tour, pour que l'appelant la note.
+      await dueNow(task.id);
+      await tasks.sweep().catch(() => undefined);
+      await tasks.idle();
+
       expect(asked.length - from).toBe(0);
       expect(await taskStore.get(owner.id, task.id)).toMatchObject({
         status: "failed",
@@ -1139,19 +1200,88 @@ describe("where a task stands", () => {
           "I couldn't finish this: the conversation was busy with another reply.",
       });
       // L'exploitant garde le message, précédé du code qui l'a fait reconnaître.
-      const [turn] = await database
-        .select({ lastError: workItems.lastError })
-        .from(workItems)
-        .where(
-          and(
-            eq(workItems.kind, PROACTIVE_TASK_KIND),
-            sql`${workItems.payload}->>'taskId' = ${task.id}`,
-          ),
-        );
-      expect(turn?.lastError).toStartWith("THREAD_BUSY: ");
+      const turn = await taskTurn(task.id);
+      expect(turn.attempts).toBe(2);
+      expect(turn.lastError).toStartWith("THREAD_BUSY: ");
     } finally {
       everyThreadBusy = false;
     }
+  });
+
+  test("une tâche dont la conversation est occupée attend qu'elle se libère, puis tourne avec ses deux runs entiers", async () => {
+    const { owner, item } = await seed();
+    script = (input) => reply(input, "The reply to Sam is drafted.");
+    everyThreadBusy = true;
+    const from = asked.length;
+    let task: Awaited<ReturnType<typeof start>>;
+    try {
+      task = await start(owner, item.id);
+      await tasks.idle();
+      expect(asked.length - from).toBe(0);
+      expect((await taskStore.get(owner.id, task.id)).status).toBe("working");
+    } finally {
+      everyThreadBusy = false;
+    }
+
+    // La conversation libre, le tour attendu tourne, à son premier run.
+    await dueNow(task.id);
+    await tasks.sweep();
+    await tasks.idle();
+
+    expect(asked.length - from).toBe(1);
+    expect(await taskStore.get(owner.id, task.id)).toMatchObject({
+      status: "ready_for_review",
+      failure: null,
+      next: "The reply to Sam is drafted.",
+    });
+    expect(await taskTurn(task.id)).toMatchObject({
+      attempts: 1,
+      finishedAt: expect.any(Date),
+    });
+  });
+
+  test("un dernier run qui trouve la conversation occupée attend aussi, sans dire qu'il n'a pas pu finir", async () => {
+    const { owner, item } = await seed();
+    // Le premier run échoue, et pendant ce temps un autre tour prend la conversation.
+    script = (input) => {
+      everyThreadBusy = true;
+      return providerDown(input);
+    };
+    const from = asked.length;
+    let task: Awaited<ReturnType<typeof start>>;
+    try {
+      task = await start(owner, item.id);
+      await tasks.idle();
+
+      // Le second run, le dernier, est refusé : il attend, son run rendu, sans échec dit.
+      expect(asked.length - from).toBe(1);
+      expect(await taskTurn(task.id)).toMatchObject({
+        attempts: 1,
+        claimedBy: null,
+        payload: expect.objectContaining({ busyRetries: 1 }),
+      });
+      expect(await taskStore.get(owner.id, task.id)).toMatchObject({
+        status: "working",
+        failure: null,
+      });
+      expect((await conversation(task.channelId))?.lastMessage).not.toContain(
+        "I couldn't finish this",
+      );
+    } finally {
+      everyThreadBusy = false;
+    }
+
+    // La conversation libre, son dernier run tourne.
+    script = (input) => reply(input, "The reply to Sam is drafted.");
+    await dueNow(task.id);
+    await tasks.sweep();
+    await tasks.idle();
+
+    expect(asked.length - from).toBe(2);
+    expect(await taskStore.get(owner.id, task.id)).toMatchObject({
+      status: "ready_for_review",
+      next: "The reply to Sam is drafted.",
+    });
   });
 
   test("marked done reads resolved, and a turn accepted after it reopens it", async () => {

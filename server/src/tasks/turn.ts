@@ -1,4 +1,5 @@
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { isThreadBusy } from "@openbot/toolkit/lease";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import type { AgentActor } from "../agents/profile-types";
 import { PERSON_INITIATOR } from "../audit";
@@ -32,6 +33,11 @@ export type TaskTurnInput = {
   text: string;
   signal: AbortSignal;
   final: boolean;
+  /**
+   * Escouade (#457) : une conversation occupée n'est pas encore un échec. Le tour attendra qu'elle
+   * se libère (`tasks/runner.ts`) : même à son dernier run, il ne dit pas qu'il n'a pas pu finir.
+   */
+  mayWait?: boolean;
   /** Which run of the turn this is, counting from 1. A retry shares its first run's ask. */
   attempt?: number;
 };
@@ -113,7 +119,7 @@ export function createTaskTurn(deps: {
         );
     } catch (error) {
       if (!(error instanceof HeadlessToolSuspension)) {
-        if (input.final)
+        if (input.final && !(input.mayWait && isThreadBusy(error)))
           await record(
             `I couldn't finish this: ${plainFailure(failureReason(error))}.`,
             scope.agentId,
