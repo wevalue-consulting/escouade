@@ -24,6 +24,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [12](12-un-deploiement-qui-tient.md) | Un déploiement qui tient | v1 proposée (conversation sortie de la mémoire : le test, puis la correction), pilote administration (réplica, chart) | hors lot ; nettoyage Intelligence (chart) |
 | [13](13-connexions-sans-redemander.md) | Des connexions sans redemander | v1 (guide, nom d'utilisateur masqué, demande échue fermée, puis l'accord sans navigateur), plus tard (l'accord dans la conversation ouverte) | hors lot |
 | [14](14-lui-parler-pendant-qu-il-travaille.md) | Lui parler pendant qu'il travaille | v1 (l'envoi en groupe, la réponse à une question pendant un autre tour, la file sur le serveur, le message remis entre deux pas, les réactions), plus tard (la remise en groupe, les collègues IA externes, la voix) ; Slack et Teams selon la question 7 | hors lot |
+| [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | proposée : v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant) ; Yacine et Félix décident | hors lot |
 
 Prérequis communs :
 
@@ -52,6 +53,11 @@ pour qu'une tâche programmée ne s'arrête plus sur la connexion. Elle est en r
 La spec 14 permet de parler à un collègue IA pendant qu'il travaille : le message lui est remis
 entre deux pas, il en accuse réception par une réaction et peut répondre en cours de route. Yacine
 l'a décidée en v1 le 6 décembre 2026, Félix confirme ; elle est en revue.
+
+La spec 15 range la barre de gauche par collègue IA : une ligne par collègue IA, et un clic reprend
+le sujet en cours avec lui. Derrière, la conversation avec un collègue IA est faite de sujets, chacun
+gardé comme une conversation d'aujourd'hui, avec un résumé porté d'un sujet au suivant. Son étape
+attend Félix et Yacine ; elle est en revue.
 
 Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
 
@@ -129,6 +135,10 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   l'avait pas écrite (2 bloquants, 9 points majeurs), et corrigée. L'apprentissage d'une tâche
   en la montrant dans un navigateur passe à plus tard
   ([#419](https://github.com/wevalue-consulting/escouade/issues/419)).
+- 7 décembre 2026 : Yacine, mainteneur, demande une barre de gauche qui montre les collègues IA avec
+  qui on parle, pas des conversations. Spec 15 écrite le même jour
+  ([#502](https://github.com/wevalue-consulting/escouade/issues/502)), avec une étape proposée, à
+  décider par Félix et Yacine.
 
 ## Gabarit
 
@@ -182,6 +192,8 @@ Les mots de l'interface suivent le
 | Accord | La permission qu'une personne donne à un collègue IA de se connecter à un site avec l'un de ses identifiants enregistrés, sans formulaire (spec 13). Ce n'est pas un droit : la personne le donne, pour elle seule. | `saved_login_grants` (à créer) |
 | Message en attente | Un message que la personne envoie pendant qu'un collègue IA travaille. Il lui est remis entre deux pas, ou part dans le tour suivant (spec 14). | file de `app/src/components/channels/composer/queue.ts` ; `queued_messages` (à créer) |
 | Réaction | Un émoji posé sur un message : 👀 par Escouade quand le collègue IA a lu le message, ou une réaction d'une liste fixe par le collègue IA (spec 14). | `message_reactions` (à créer) |
+| Conversation avec un collègue IA | Tout ce qu'une personne et un collègue IA se sont dit, seuls tous les deux. Une par personne et par collègue IA ; elle est faite de sujets (spec 15). | |
+| Sujet | Une partie de la conversation avec un collègue IA : ce qu'on appelait une conversation avec un seul collègue IA (spec 15). Le sujet en cours est le plus récent, hors tâches. | `channels` d'un seul collègue IA |
 | Application | Un service branché dans Administration > Applications, qui donne des outils. | `plugin`, `connector`, serveur MCP |
 | Administration | « Administration > … » désigne le menu de l'administrateur dans l'interface ; « une administration », un organisme public client. | |
 | Brique | Un service numérique de l'État qu'on branche comme application : Grist, Docs, plus tard Fichiers, Tchap, Visio. | |
