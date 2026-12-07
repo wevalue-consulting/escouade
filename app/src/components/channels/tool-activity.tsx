@@ -498,12 +498,12 @@ function detailsOf(step: ToolItem, folders: FolderNames): StepDetails {
       : unfinished && answer
         ? { output: outcomeForPerson(answer) }
         : body && !own && folderStepBody(name, body)
-        ? {
-            output: unoffered
-              ? UNOFFERED_TOOL_SENTENCE
-              : (folderStepBody(name, body) ?? ""),
-          }
-        : {}),
+          ? {
+              output: unoffered
+                ? UNOFFERED_TOOL_SENTENCE
+                : (folderStepBody(name, body) ?? ""),
+            }
+          : {}),
   };
   // A folder step names its file and folder ("todo.txt in share"), never a grant id.
   const folderSubject = folderStepSubject(name, args, folders);

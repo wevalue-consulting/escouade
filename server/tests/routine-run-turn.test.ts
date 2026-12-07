@@ -663,7 +663,7 @@ describe("persistedInputMessages is the subtraction", () => {
     });
     expect(
       request?.persistedInputMessages?.map((message) => message.id),
-    ).toEqual([maybeRunAnswerId("call_write"), seeded.at(-1)?.id]);
+    ).toEqual([maybeRunAnswerId("call_write"), String(seeded.at(-1)?.id)]);
     expect(request?.persistedInputMessages?.[1]?.content).toContain(
       INSTRUCTION,
     );

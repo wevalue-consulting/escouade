@@ -242,7 +242,9 @@ export function toolResultFailed(result: string | undefined): boolean {
  */
 export type Unfinished = "not-run" | "maybe-run";
 
-export function unfinishedOf(answer: string | undefined): Unfinished | undefined {
+export function unfinishedOf(
+  answer: string | undefined,
+): Unfinished | undefined {
   if (answer === undefined) return undefined;
   if (isMaybeRun(answer)) return "maybe-run";
   return answer.trimStart().startsWith("Not run:") ? "not-run" : undefined;

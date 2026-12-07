@@ -5,10 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { ComputerView } from "@/components/computer/computer-view";
-import {
-  failedComputerCall,
-  stoppedComputerCall,
-} from "@/lib/computers/call";
+import { failedComputerCall, stoppedComputerCall } from "@/lib/computers/call";
 import { WAITING_FOR_PERSON } from "@/lib/copilot/approval-context";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 

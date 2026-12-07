@@ -11,18 +11,16 @@ import { withoutWaitingPlaceholders } from "./approval-context";
  * Insert explanatory tool results for unanswered tool calls before sending history to providers.
  */
 
-/**
- * What a call nothing answered is answered with, in the voice of every "not run" result (see
- * `notRun`). It used to say only "Do not assume it succeeded", and a Bot told that much did nothing
- * with the gap: it neither fetched the thing again nor said in its answer that it was missing.
+/*
+ * `UNANSWERED` : what a call nothing answered is answered with, in the voice of every "not run"
+ * result (see `notRun`). It used to say only "Do not assume it succeeded", and a Bot told that much
+ * did nothing with the gap: it neither fetched the thing again nor said in its answer that it was
+ * missing. Escouade (#423) : sauf pour un appel qui a pu écrire (`answerForUnanswered`). Escouade
+ * (#454) : écrite dans `shared/approval-outcomes.ts`, où la personne la lit en français.
  *
- * Escouade (#423) : sauf pour un appel qui a pu écrire (`answerForUnanswered`). Escouade (#454) :
- * écrite dans `shared/approval-outcomes.ts`, où la personne la lit en français.
+ * `NO_KNOWN_READS` (#423) : aucune lecture connue. Tout appel d'application y est une écriture.
  */
-export { UNANSWERED };
-
-/** Escouade (#423) : aucune lecture connue. Tout appel d'application y est une écriture. */
-export { NO_KNOWN_READS };
+export { NO_KNOWN_READS, UNANSWERED };
 
 /**
  * Escouade (#423) : les outils d'application que la liste des outils du collègue IA marque comme des

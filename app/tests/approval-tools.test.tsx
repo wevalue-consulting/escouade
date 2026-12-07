@@ -322,7 +322,9 @@ test("un changement demandé après le Stop ne part pas vers la route des valida
     sent.push(path);
     return Response.json({ asksEveryStep: false });
   }, controller.signal);
-  expect(sent.filter((path) => path.startsWith("/api/approvals/computer/"))).toEqual([]);
+  expect(
+    sent.filter((path) => path.startsWith("/api/approvals/computer/")),
+  ).toEqual([]);
   expect(result).toEqual({ ok: false, reason: "Stopped.", stopped: true });
 });
 
