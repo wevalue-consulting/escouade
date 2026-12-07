@@ -545,6 +545,14 @@ export type McpCallResult = {
    * remplissent.
    */
   identifiers?: Readonly<Record<string, string | readonly string[]>>;
+  /**
+   * Escouade (#651) : ce que le connecteur dit de sa propre lecture (où elle s'arrête, l'appel qui
+   * lit la suite), posé par `vendorAnswer` (`./tools.ts`) APRÈS l'enveloppe des contenus
+   * extérieurs, et non dedans : il vient de nous, pas du tiers. Il n'y met donc rien que le tiers
+   * écrive (ni nom de fichier, ni texte lu) : des nombres, et des arguments déjà vérifiés. Seul
+   * `read_file` de Microsoft 365 le pose, sur un fichier texte (`./text-lines.ts`).
+   */
+  note?: string;
 };
 
 /**

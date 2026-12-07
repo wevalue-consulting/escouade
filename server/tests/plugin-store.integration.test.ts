@@ -68,6 +68,7 @@ import {
   unlistedAdvertisedTools,
 } from "../src/plugins/store";
 import { grantedTools, REFUSAL_MARKER } from "../src/plugins/tools";
+import { markUntrusted } from "../src/untrusted-content";
 import fileActions from "./fixtures/composio-file-actions.json";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { legacyEnvelope } from "./support/enveloppe-v1";
@@ -9138,3 +9139,51 @@ test.each([
     expect(proposed).toEqual({ destination, args });
   },
 );
+
+/*
+ * Escouade (#651) : la note d'un connecteur sur sa propre lecture (`McpCallResult.note`, posée par
+ * `read_file` de Microsoft 365 sur un long fichier texte) traverse le magasin et arrive au modèle
+ * après l'enveloppe des contenus extérieurs, hors d'elle. Le magasin refaisait le résultat avec le
+ * texte et `isError` seulement : sans la reporter, il la perdrait.
+ */
+describe("la note du connecteur, hors de l'enveloppe (#651)", () => {
+  const NOTE =
+    '[truncated: lines 1 to 181 were read, each one whole, up to character 19933 of the file, which goes on. To read the rest, call read_file with {"driveId":"b!d","itemId":"01D","startLine":182}.]';
+  const TEXTE = "export.csv\n\nExercice;Section\n2026;Fonctionnement";
+
+  const lireAvec = async (note: string | undefined) => {
+    const { store, database } = await freshStore({
+      callVendor: async () => ({
+        text: TEXTE,
+        isError: false,
+        ...(note === undefined ? {} : { note }),
+      }),
+    });
+    await seedComposioGmail(database, store);
+    const direct = await store.callTool({
+      ref: "gmail/GMAIL_FETCH_EMAILS",
+      args: {},
+      botId: "bot_helper",
+      actorId: "user_asker",
+    });
+    const [tool] = await grantedTools({
+      store,
+      botId: "bot_helper",
+      actorId: "user_asker",
+    });
+    if (!tool) throw new Error("the Bot was offered no tool to call");
+    return { direct, recu: await tool.execute({}) };
+  };
+
+  test("le magasin la rend avec le résultat, et le modèle la lit après l'enveloppe", async () => {
+    const { direct, recu } = await lireAvec(NOTE);
+    expect(direct).toEqual({ text: TEXTE, isError: false, note: NOTE });
+    expect(recu).toBe(`${markUntrusted(TEXTE, "connector result")}\n\n${NOTE}`);
+  });
+
+  test("sans note, le résultat et ce que lit le modèle ne changent pas", async () => {
+    const { direct, recu } = await lireAvec(undefined);
+    expect(direct).toEqual({ text: TEXTE, isError: false });
+    expect(recu).toBe(markUntrusted(TEXTE, "connector result"));
+  });
+});
