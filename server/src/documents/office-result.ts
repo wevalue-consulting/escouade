@@ -16,20 +16,89 @@
  * Un refus devient une phrase en français pour le modèle (`officeFileRefusal`), rendue avec
  * `isError`, comme pour un PDF. Le résultat entier, en-tête compris, passe ensuite dans l'enveloppe
  * des contenus non fiables (`plugins/tools.ts`), comme tout résultat de connecteur.
+ *
+ * LA SUITE D'UN CLASSEUR (#658). Un grand classeur ne tient pas dans un résultat d'outil : la note
+ * de coupe dit la feuille (par son rang) et la cellule où la lecture s'arrête. Les trois connecteurs
+ * acceptent alors `startSheet` et `startCell` (`SHEET_START_PROPERTIES`), qui font relire le même
+ * fichier à partir de cette cellule, avec le même plafond : chaque valeur garde son adresse
+ * d'origine, et la note dit ce qui précède le départ et n'a pas été lu. C'est la forme la plus
+ * simple qui tienne : ni nouvel outil, ni état gardé entre deux appels, ni plage à interpréter.
+ * Chaque appel télécharge et relit le fichier ; il reste borné comme le premier (8 Mo, 20 s, environ
+ * 19 000 caractères).
  */
 import { MAX_OFFICE_BYTES } from "@openbot/shared/attachments";
 import { productName } from "@openbot/shared/product-name";
 import { MAX_RESULT_CHARS, type McpCallResult } from "../plugins/mcp";
 import {
   extractOfficeText,
+  isSpreadsheet,
   OFFICE_FORMAT_LABEL,
   type OfficeExtractor,
   officeCutNote,
   officeFileRefusal,
+  type SheetStartRequest,
+  sheetStart,
 } from "./office-text";
 
 /** Caractères lus au plus pour un résultat d'outil : la place d'un résultat, moins l'en-tête et la note. */
 export const OFFICE_RESULT_CHARACTERS = MAX_RESULT_CHARS - 1_000;
+
+/**
+ * Escouade (#658) : les deux paramètres d'un outil de lecture qui font lire un classeur à partir d'une
+ * feuille et d'une cellule. Les mêmes pour `read_file` de Microsoft 365, `read_file` de Fichiers et
+ * `read_file_content` de Google Drive.
+ */
+export const SHEET_START_PROPERTIES = {
+  startSheet: {
+    type: "integer",
+    description:
+      "Excel or OpenDocument spreadsheets only: the sheet to start reading from, by its rank among the sheets of values (1 for the first), as in the « Feuille 2 sur 3 » headings and the cut note. Defaults to 1.",
+  },
+  startCell: {
+    type: "string",
+    description:
+      "Excel or OpenDocument spreadsheets only: the cell of that sheet to start reading from, like B85, without a sheet name. Reading goes on from that cell to the end of its row, then the rows below, then the next sheets, within the same limit; every value keeps its own sheet and cell. Defaults to A1. After a cut, give the sheet and cell that the cut note names.",
+  },
+} as const;
+
+/**
+ * Les paramètres `startSheet` et `startCell` d'un appel, revérifiés : aucun des deux, un départ, ou la
+ * phrase qui dit au modèle ce qui ne va pas. Un rang écrit en chiffres (`"2"`) est admis ; l'autre
+ * paramètre prend sa valeur par défaut (feuille 1, cellule A1).
+ */
+export function sheetStartArgument(
+  args: Record<string, unknown>,
+):
+  | { ok: true; start: SheetStartRequest | undefined }
+  | { ok: false; message: string } {
+  const { startSheet, startCell } = args;
+  if (
+    (startSheet === undefined || startSheet === null) &&
+    (startCell === undefined || startCell === null)
+  )
+    return { ok: true, start: undefined };
+  const index =
+    startSheet === undefined || startSheet === null
+      ? 1
+      : typeof startSheet === "string" && /^\d{1,6}$/.test(startSheet.trim())
+        ? Number(startSheet.trim())
+        : startSheet;
+  const cell =
+    startCell === undefined || startCell === null
+      ? "A1"
+      : typeof startCell === "string"
+        ? startCell.trim().toUpperCase()
+        : startCell;
+  const start = sheetStart(index, cell);
+  if (start === null) {
+    return {
+      ok: false,
+      message:
+        "startSheet doit être le rang d'une feuille, un entier à partir de 1 (celui des titres « Feuille 2 sur 3 » et de la note de coupe), et startCell une cellule de cette feuille, comme B85, sans nom de feuille.",
+    };
+  }
+  return { ok: true, start };
+}
 
 /**
  * Un refus que les relances ne rejouent jamais (`definitive`, voir `plugins/transient.ts`), comme
@@ -42,6 +111,16 @@ const refusal = (text: string): McpCallResult => ({
   truncated: false,
   definitive: true,
 });
+
+/**
+ * Le refus d'un départ (`startSheet`, `startCell`) pour un fichier qui n'est pas un classeur : rien
+ * n'est téléchargé, et le modèle sait comment relire le fichier.
+ */
+export function sheetStartRefusal(name: string): McpCallResult {
+  return refusal(
+    `${productName()} n'a pas lu « ${name} » : startSheet et startCell ne valent que pour un classeur Excel ou OpenDocument (.xlsx, .ods), et ce fichier n'en est pas un : il se lit sans eux.`,
+  );
+}
 
 /**
  * Les octets d'un téléchargement, ou `null` dès qu'ils dépassent `maxBytes` : la suite n'est pas
@@ -90,9 +169,11 @@ export async function officeToolResult(input: {
   name: string;
   reader: string;
   source: string;
+  /** Escouade (#658) : le départ d'un classeur, déjà revérifié par `sheetStartArgument`. */
+  start?: SheetStartRequest;
   extract?: OfficeExtractor;
 }): Promise<McpCallResult> {
-  const { response, head, name, reader, source } = input;
+  const { response, head, name, reader, source, start } = input;
   let bytes: Uint8Array | null;
   try {
     bytes = await readBytesAtMost(response, MAX_OFFICE_BYTES);
@@ -105,21 +186,30 @@ export async function officeToolResult(input: {
   const read = await (input.extract ?? extractOfficeText)(bytes, {
     maxCharacters: OFFICE_RESULT_CHARACTERS,
     reader,
+    ...(start === undefined ? {} : { start }),
   });
   if (!read.ok) return refusal(officeFileRefusal(read.reason, name));
   const label = OFFICE_FORMAT_LABEL[read.value.format];
-  if (read.value.text.trim() === "") {
-    return {
-      text: `${head}\n(${label})\n\nCe document ne contient aucun texte.`,
-      isError: false,
-      truncated: false,
-    };
-  }
+  // Un document se lit toujours depuis son début : un départ demandé pour lui est dit ignoré.
+  const ignored =
+    start !== undefined && !isSpreadsheet(read.value.format)
+      ? "[startSheet et startCell ne valent que pour un classeur : ce document a été lu depuis son début.]"
+      : "";
   const note = officeCutNote(read.value, {
     maxCharacters: OFFICE_RESULT_CHARACTERS,
+    resumable: true,
   });
+  // Vide : aucun texte, ou aucune valeur après le départ, que la note dit alors.
+  const body =
+    read.value.text.trim() !== ""
+      ? read.value.text
+      : note === ""
+        ? "Ce document ne contient aucun texte."
+        : "";
   return {
-    text: `${head}\n(${label})\n\n${read.value.text}${note ? `\n\n${note}` : ""}`,
+    text: [`${head}\n(${label})`, body, note, ignored]
+      .filter((part) => part !== "")
+      .join("\n\n"),
     isError: false,
     truncated: read.value.truncated !== false,
   };

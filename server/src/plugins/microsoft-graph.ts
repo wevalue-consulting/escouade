@@ -21,6 +21,9 @@ import {
 import {
   officeToolResult,
   officeWithoutReader,
+  SHEET_START_PROPERTIES,
+  sheetStartArgument,
+  sheetStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
@@ -262,12 +265,13 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), and Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated); for other formats, the name and link are returned. Reads only.",
+      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), and Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated; a long one is read on from a sheet and cell with startSheet and startCell); for other formats, the name and link are returned. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
         driveId: { type: "string", description: "The file's driveId." },
         itemId: { type: "string", description: "The file's itemId." },
+        ...SHEET_START_PROPERTIES,
       },
       required: ["driveId", "itemId"],
     },
@@ -1396,6 +1400,9 @@ async function appeler(
     const identifiers = {
       file: `${String(args.driveId)}/${String(args.itemId)}`,
     };
+    // Escouade (#658) : le départ d'un classeur, revérifié avant toute requête.
+    const asked = sheetStartArgument(args);
+    if (!asked.ok) return { ...failure(asked.message), identifiers };
     const metadata = await graph(
       connection,
       "GET",
@@ -1440,6 +1447,8 @@ async function appeler(
      * portes. L'ancien format binaire (`.doc`, `.xls`) est refusé avant, en le disant.
      */
     const office = !pdf && claimsToBeOffice(file.file.mimeType, name);
+    if (asked.start !== undefined && !office)
+      return { ...sheetStartRefusal(inline), identifiers };
     if (!pdf && !office && claimsToBeLegacyOffice(file.file.mimeType, name)) {
       return { ...refusal(officeFileRefusal("legacy", inline)), identifiers };
     }
@@ -1560,6 +1569,7 @@ async function appeler(
           name: inline,
           reader: pdfReader(connection) ?? "",
           source: "Microsoft 365",
+          start: asked.start,
         })),
         identifiers,
       };

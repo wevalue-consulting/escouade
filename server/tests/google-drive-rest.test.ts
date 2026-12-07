@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { accessFor } from "../src/plugins/access";
 import { catalogueEntry } from "../src/plugins/catalogue";
 import { callTool, listTools } from "../src/plugins/google-drive-rest";
-import { docx, wp } from "./fixtures/office";
+import { docx, wp, xlsx, xrow } from "./fixtures/office";
 import {
   MAX_RESULT_CHARS,
   type McpTool,
@@ -1463,6 +1463,48 @@ describe("Escouade (#571) : un document Word ou OpenDocument de Drive", () => {
     expect(result.definitive).toBe(true);
     expect(result.text).toContain(
       "il est dans un ancien format de Word ou d'Excel",
+    );
+    expect(calls).toHaveLength(1);
+  });
+
+  test("Escouade (#658) : un classeur se lit à partir d'une feuille et d'une cellule ; un Google Sheets, qui s'exporte en texte, est refusé sans téléchargement", async () => {
+    stubDrive(
+      {
+        id: "w5",
+        name: "maquette.xlsx",
+        mimeType:
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      },
+      xlsx([
+        { name: "Un", rows: xrow(1, '<c r="A1"><v>1</v></c>') },
+        { name: "Deux", rows: xrow(1, '<c r="A1"><v>2</v></c>') },
+      ]),
+    );
+    const result = await callTool(forAlice, "read_file_content", {
+      fileId: "w5",
+      startSheet: 2,
+    });
+    expect(result.isError).toBe(false);
+    expect(result.text).toEndWith(
+      "(classeur Excel)\n\n## Feuille 2 sur 2 : « Deux »\n\nDeux!A1 = 2\n\n[Classeur lu à partir de la feuille 2 sur 2, cellule A1, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : la feuille 1, ni leurs commentaires. Tout ce qui suit a été lu.]",
+    );
+
+    const calls = stubDrive(
+      {
+        id: "w6",
+        name: "Budget",
+        mimeType: "application/vnd.google-apps.spreadsheet",
+      },
+      new Uint8Array(0),
+    );
+    const refused = await callTool(forAlice, "read_file_content", {
+      fileId: "w6",
+      startSheet: 2,
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.definitive).toBe(true);
+    expect(refused.text).toContain(
+      "startSheet et startCell ne valent que pour un classeur Excel ou OpenDocument",
     );
     expect(calls).toHaveLength(1);
   });

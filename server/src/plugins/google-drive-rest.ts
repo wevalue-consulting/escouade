@@ -2,6 +2,9 @@ import { cutAtCodeUnits } from "../channels/text";
 import {
   officeToolResult,
   officeWithoutReader,
+  SHEET_START_PROPERTIES,
+  sheetStartArgument,
+  sheetStartRefusal,
 } from "../documents/office-result";
 import {
   claimsToBeLegacyOffice,
@@ -143,11 +146,12 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file_content",
     description:
-      "Read the text of one file in your Google Drive, by its id. Google Docs, Sheets and Slides are exported as text; Word and OpenDocument text documents are read as Markdown, and Excel and OpenDocument spreadsheets value by value, each with its sheet and cell.",
+      "Read the text of one file in your Google Drive, by its id. Google Docs, Sheets and Slides are exported as text; Word and OpenDocument text documents are read as Markdown, and Excel and OpenDocument spreadsheets value by value, each with its sheet and cell (a long one is read on from a sheet and cell with startSheet and startCell).",
     inputSchema: {
       type: "object",
       properties: {
         fileId: { type: "string", description: "The file's Drive id." },
+        ...SHEET_START_PROPERTIES,
       },
       required: ["fileId"],
     },
@@ -638,6 +642,9 @@ async function appeler(
   if (toolName === "read_file_content") {
     const fileId = stringArg("fileId");
     if (!fileId) return failure("A file id is needed to read a file.");
+    // Escouade (#658) : le départ d'un classeur, revérifié avant toute requête.
+    const asked = sheetStartArgument(args);
+    if (!asked.ok) return failure(asked.message);
 
     /*
      * The type is looked up first, because how a file is read depends on what it is. A Doc has no
@@ -705,6 +712,9 @@ async function appeler(
     const office =
       !exportAs && claimsToBeOffice(file.mimeType, file.name ?? "");
     const shownName = markdownText(sansAdresse(oneLine(file.name)) || fileId);
+    // Un Google Sheets s'exporte en texte : ses feuilles n'ont pas de rang à donner.
+    if (asked.start !== undefined && !office)
+      return sheetStartRefusal(shownName);
     if (
       !exportAs &&
       !office &&
@@ -744,6 +754,7 @@ async function appeler(
         name: shownName,
         reader: connection.actorId ?? "",
         source: "Google Drive",
+        start: asked.start,
       });
     }
 

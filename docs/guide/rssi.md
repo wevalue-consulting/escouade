@@ -1588,6 +1588,21 @@ qui lui est propre :
   (« dans la feuille 2 sur 3, à la cellule C340 »), et le serveur revérifie ces trois valeurs (des
   entiers bornés, une référence de cellule) avant de l'écrire : un enfant qui y glisserait un nom est
   refusé.
+- **La suite d'un grand classeur** (#658). `read_file` de Microsoft 365 et de Fichiers, et
+  `read_file_content` de Google Drive, acceptent `startSheet` (le rang de la feuille) et `startCell`
+  (une cellule, comme `C340`). Le fichier est téléchargé et relu en entier par le même processus,
+  avec les mêmes limites (8 Mo, 20 s, 512 Mo, environ 19 000 caractères) : seul change l'endroit où
+  l'écriture du texte commence. Ce qui précède le départ n'est pas écrit (feuilles d'avant, lignes
+  au-dessus, cellules à gauche, leurs commentaires) ; une feuille Excel d'avant le départ n'est pas
+  même ouverte. Chaque valeur garde son adresse d'origine, et les marques restent vraies : la feuille
+  de départ est lue depuis son début, colonnes masquées comprises. Le départ est revérifié par le
+  serveur (un rang entier de 1 à 100 000, une cellule dans `XFD1048576`) avant tout téléchargement,
+  et l'enfant n'en reçoit jamais d'autre ; le nombre de feuilles qu'il annonce en retour est lui aussi
+  revérifié. La note, hors de l'enveloppe, ne contient que des rangs et des références de cellule :
+  ce qui n'a pas été lu avant le départ, où la lecture s'est arrêtée, et les valeurs de `startSheet`
+  et `startCell` qui en lisent la suite. Un fichier qui n'est pas un classeur est refusé avec ces
+  paramètres, avant tout téléchargement. Une pièce jointe ne se relit pas ainsi : sa lecture est
+  celle de l'envoi, rejouée à chaque tour.
 - **Les répétitions d'OpenDocument** (une ligne ou une cellule répétée un million de fois) ne sont
   pas déroulées quand elles sont vides : une feuille de 1 048 576 lignes vides se lit en quelques
   millisecondes, et une cellule qui n'a qu'un commentaire, répétée sur toute la feuille, ne donne

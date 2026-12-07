@@ -5,6 +5,7 @@ import {
   DOCX_MIME,
   MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
+  XLSX_MIME,
 } from "@openbot/shared/attachments";
 import { APPROVAL_PREVIEW_CHARS } from "../src/approvals/types";
 import {
@@ -16,7 +17,7 @@ import {
   refusalBeforeApproval,
   uploadFileName,
 } from "../src/plugins/lasuite-drive";
-import { docx, wp } from "./fixtures/office";
+import { docx, wp, xlsx, xrow } from "./fixtures/office";
 import { buildPdf } from "./fixtures/pdf";
 import {
   CORPS_A_ADRESSE,
@@ -1717,6 +1718,63 @@ describe("Escouade (#571) : un document Word ou OpenDocument de Fichiers", () =>
       expect(mediaRequests(before)).toEqual([]);
     } finally {
       fake.items.delete(HEAVY);
+    }
+  });
+
+  test("Escouade (#658) : un classeur se lit à partir d'une feuille et d'une cellule ; un fichier qui n'en est pas un est refusé sans téléchargement", async () => {
+    const BOOK = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4";
+    const TEXT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5";
+    fake.items.set(BOOK, {
+      id: BOOK,
+      title: "maquette.xlsx",
+      type: "file",
+      content: xlsx([
+        { name: "Un", rows: xrow(1, '<c r="A1"><v>1</v></c>') },
+        {
+          name: "Deux",
+          rows: xrow(1, '<c r="A1"><v>2</v></c><c r="B1"><v>3</v></c>'),
+        },
+      ]),
+      mimetype: XLSX_MIME,
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    fake.items.set(TEXT, {
+      id: TEXT,
+      title: "notes.txt",
+      type: "file",
+      content: "Rien à voir.",
+      mimetype: "text/plain",
+      readers: ["alice"],
+      editors: ["alice"],
+    });
+    try {
+      const result = await callTool(
+        alice(),
+        "read_file",
+        { fileId: BOOK, startSheet: 2, startCell: "B1" },
+        ENVIRONMENT,
+      );
+      expect(result.isError).toBe(false);
+      expect(result.text).toEndWith(
+        "(classeur Excel)\n\n## Feuille 2 sur 2 : « Deux »\n\nDeux!B1 = 3\n\n[Classeur lu à partir de la feuille 2 sur 2, cellule B1, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : la feuille 1, les cellules à gauche de B1 sur sa ligne, ni leurs commentaires. Tout ce qui suit a été lu.]",
+      );
+      const before = fake.requests.length;
+      const refused = await callTool(
+        alice(),
+        "read_file",
+        { fileId: TEXT, startSheet: 2 },
+        ENVIRONMENT,
+      );
+      expect(refused.isError).toBe(true);
+      expect(refused.definitive).toBe(true);
+      expect(refused.text).toContain(
+        "startSheet et startCell ne valent que pour un classeur Excel ou OpenDocument",
+      );
+      expect(mediaRequests(before)).toEqual([]);
+    } finally {
+      fake.items.delete(BOOK);
+      fake.items.delete(TEXT);
     }
   });
 });

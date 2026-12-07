@@ -89,6 +89,51 @@ export function isSpreadsheet(format: OfficeFormat): boolean {
 /** Où la lecture d'un classeur s'est arrêtée : la feuille (rang sur le nombre) et la cellule. */
 export type OfficeSheetStop = { index: number; count: number; cell: string };
 
+/**
+ * Escouade (#658) : où commencer la lecture d'un classeur, pour en lire la suite. La feuille par son
+ * rang parmi les feuilles de valeurs (celui des titres « Feuille 2 sur 3 » et de la note de coupe),
+ * jamais par son nom, que le fichier choisit ; la cellule par sa référence (`C340`).
+ */
+export type SheetStartRequest = { index: number; cell: string };
+
+/** Feuilles d'un classeur au plus, pour un rang comme pour un compte venus de l'enfant. */
+const MAX_SHEETS = 100_000;
+
+/** Une référence de cellule : ses lettres de colonne et son numéro de ligne, ou null. */
+function cellParts(cell: string): { letters: string; row: number } | null {
+  const found = cell.match(/^([A-Z]{1,3})([1-9][0-9]{0,6})$/);
+  if (!found) return null;
+  const letters = found[1] ?? "";
+  const row = Number(found[2]);
+  let column = 0;
+  for (const letter of letters)
+    column = column * 26 + letter.charCodeAt(0) - 64;
+  // XFD1048576 : la dernière cellule d'une feuille, dans Excel comme dans LibreOffice.
+  if (column > 16_384 || row > 1_048_576) return null;
+  return { letters, row };
+}
+
+/**
+ * Le départ d'une lecture, revérifié : un rang entier de 1 à 100 000 et une référence de cellule
+ * dans les bornes d'une feuille, rien d'autre. Null sinon. La note de coupe le répète hors de
+ * l'enveloppe des contenus non fiables.
+ */
+export function sheetStart(
+  index: unknown,
+  cell: unknown,
+): SheetStartRequest | null {
+  if (
+    typeof index !== "number" ||
+    !Number.isInteger(index) ||
+    index < 1 ||
+    index > MAX_SHEETS ||
+    typeof cell !== "string" ||
+    cellParts(cell) === null
+  )
+    return null;
+  return { index, cell };
+}
+
 /** Les limites de lecture d'un document, écrites une fois. */
 export type OfficeReaderLimits = {
   /** Taille du fichier. La même que celle d'un PDF joint. */
@@ -149,6 +194,11 @@ export type OfficeText = {
    * manquent), et, pour un classeur, la feuille et la cellule où la lecture s'est arrêtée.
    */
   truncated: false | { readPercent: number; sheet?: OfficeSheetStop };
+  /**
+   * Escouade (#658) : le départ demandé pour un classeur, avec le nombre de ses feuilles de valeurs.
+   * Absent si la lecture part du début, ou si le fichier est un document.
+   */
+  start?: SheetStartRequest & { count: number };
 };
 
 export type OfficeRefusal =
@@ -213,6 +263,7 @@ function sheetStop(value: unknown): OfficeSheetStop | null {
 function childAnswer(
   answer: unknown,
   limits: OfficeReaderLimits,
+  start: SheetStartRequest | null,
 ): OfficeExtraction {
   if (typeof answer !== "object" || answer === null)
     return { ok: false, reason: "failed" };
@@ -251,14 +302,24 @@ function childAnswer(
       cut.sheet = stop;
     }
   }
-  return {
-    ok: true,
-    value: {
-      text: cleanText(text),
-      format: format as OfficeFormat,
-      truncated: cut,
-    },
+  const value: OfficeText = {
+    text: cleanText(text),
+    format: format as OfficeFormat,
+    truncated: cut,
   };
+  // Le départ d'un classeur : le compte de ses feuilles, que la note répète, est un entier borné.
+  if (start !== null && isSpreadsheet(value.format)) {
+    const { sheets } = reply;
+    if (
+      typeof sheets !== "number" ||
+      !Number.isInteger(sheets) ||
+      sheets < 0 ||
+      sheets > MAX_SHEETS
+    )
+      return { ok: false, reason: "failed" };
+    value.start = { ...start, count: sheets };
+  }
+  return { ok: true, value };
 }
 
 /**
@@ -270,6 +331,7 @@ async function runChild(
   bytes: Uint8Array,
   limits: OfficeReaderLimits,
   childScript: string,
+  start: SheetStartRequest | null,
 ): Promise<OfficeExtraction> {
   const child = Bun.spawn(
     [
@@ -283,6 +345,7 @@ async function runChild(
         maxEntries: limits.maxEntries,
         maxEntryBytes: limits.maxEntryBytes,
         maxTotalBytes: limits.maxTotalBytes,
+        ...(start === null ? {} : { start }),
       }),
     ],
     {
@@ -341,6 +404,7 @@ async function runChild(
     return childAnswer(
       JSON.parse(Buffer.concat(chunks).toString("utf8")),
       limits,
+      start,
     );
   } catch {
     return { ok: false, reason: "failed" };
@@ -350,9 +414,14 @@ async function runChild(
 /**
  * Ce qu'un appelant peut resserrer pour un seul appel, jamais élargir : moins de caractères, pour
  * qu'un connecteur tienne dans un résultat d'outil. `reader` nomme la voie de la personne pour qui
- * on lit (son identifiant), comme pour le PDF.
+ * on lit (son identifiant), comme pour le PDF. `start` (#658) fait lire un classeur à partir d'une
+ * feuille et d'une cellule, avec le même plafond : il ne change que l'endroit où la lecture commence.
  */
-export type OfficeReadOptions = { maxCharacters?: number; reader?: string };
+export type OfficeReadOptions = {
+  maxCharacters?: number;
+  reader?: string;
+  start?: SheetStartRequest;
+};
 
 export type OfficeExtractor = (
   bytes: Uint8Array,
@@ -376,13 +445,14 @@ export function createOfficeExtractor(
   const enqueue = async (
     bytes: Uint8Array,
     call: OfficeReaderLimits,
+    start: SheetStartRequest | null,
   ): Promise<OfficeExtraction> => {
     if (queue.size >= limits.maxWaiting) return { ok: false, reason: "busy" };
     // Toute erreur devient « failed » : un enfant qui ne se lance pas ne fait ni échouer le tour
     // qui relit un document de l'historique, ni répondre 500 à l'envoi.
     const outcome = await queue.add(async (): Promise<OfficeExtraction> => {
       try {
-        return await runChild(bytes, call, childScript);
+        return await runChild(bytes, call, childScript, start);
       } catch {
         return { ok: false, reason: "failed" };
       }
@@ -399,6 +469,12 @@ export function createOfficeExtractor(
           ? Math.min(limits.maxCharacters, asked)
           : limits.maxCharacters,
     };
+    // Le départ est revérifié ici, seule porte : l'enfant n'en reçoit jamais d'autre.
+    let start: SheetStartRequest | null = null;
+    if (options.start !== undefined) {
+      start = sheetStart(options.start.index, options.start.cell);
+      if (start === null) return { ok: false, reason: "failed" };
+    }
     // Avant tout processus, et dans cet ordre : la taille, puis la signature. L'ancien format
     // binaire (et l'enveloppe d'un document Office chiffré) se reconnaît à ses premiers octets : il
     // est refusé ici, avec sa raison, sans rien lancer.
@@ -408,7 +484,7 @@ export function createOfficeExtractor(
     if (!hasZipSignature(bytes)) return { ok: false, reason: "not-office" };
 
     const reader = options.reader;
-    if (reader === undefined) return enqueue(bytes, call);
+    if (reader === undefined) return enqueue(bytes, call, start);
     const lane = lanes.get(reader) ?? { pending: 0, tail: Promise.resolve() };
     if (lane.pending >= limits.maxPerReader)
       return { ok: false, reason: "busy" };
@@ -420,7 +496,7 @@ export function createOfficeExtractor(
     if (behind) waitingInLanes++;
     const turn = lane.tail.then(() => {
       if (behind) waitingInLanes--;
-      return enqueue(bytes, call);
+      return enqueue(bytes, call, start);
     });
     lane.tail = turn.catch(() => undefined);
     try {
@@ -470,28 +546,89 @@ export function claimsToBeLegacyOffice(
 }
 
 /**
+ * Escouade (#658) : ce qu'une lecture partie d'une feuille et d'une cellule n'a pas lu, avant son
+ * départ. Null quand elle part du début (feuille 1, A1) : rien n'a été sauté.
+ */
+function startSentence(
+  start: SheetStartRequest & { count: number },
+): string | null {
+  const { index, cell, count } = start;
+  if (index > count) {
+    const has =
+      count === 0
+        ? "il n'a aucune feuille de valeurs"
+        : count === 1
+          ? "il n'a qu'une feuille de valeurs"
+          : `il n'a que ${count} feuilles de valeurs`;
+    return `Classeur lu à partir de la feuille ${index}, cellule ${cell} : ${has}. Aucune valeur n'a été lue.`;
+  }
+  const at = cellParts(cell);
+  const skipped: string[] = [];
+  if (index === 2) skipped.push("la feuille 1");
+  else if (index > 2) skipped.push(`les feuilles 1 à ${index - 1}`);
+  if (at !== null && at.row === 2)
+    skipped.push(`la ligne 1 de la feuille ${index}`);
+  else if (at !== null && at.row > 2)
+    skipped.push(`les lignes 1 à ${at.row - 1} de la feuille ${index}`);
+  if (at !== null && at.letters !== "A")
+    skipped.push(`les cellules à gauche de ${cell} sur sa ligne`);
+  if (skipped.length === 0) return null;
+  return `Classeur lu à partir de la feuille ${index} sur ${count}, cellule ${cell}, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : ${skipped.join(", ")}, ni leurs commentaires.`;
+}
+
+/** Ce que dit la note d'un classeur coupé, sans ses crochets. */
+function sheetCutSentence(
+  truncated: Exclude<OfficeText["truncated"], false>,
+  limits: OfficeCutNoteOptions,
+): string {
+  const { readPercent, sheet } = truncated;
+  if (readPercent >= 100) {
+    return `Classeur coupé : limite de ${limits.maxCharacters} caractères atteinte. Toutes les valeurs ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.`;
+  }
+  const where = sheet
+    ? `dans la feuille ${sheet.index} sur ${sheet.count}, à la cellule ${sheet.cell}`
+    : `vers ${readPercent} % du classeur`;
+  const rest =
+    sheet && sheet.index < sheet.count
+      ? "La suite de cette feuille et les feuilles suivantes n'ont pas été lues"
+      : "La suite n'a pas été lue";
+  // Un outil qui sait lire la suite (#658) : la cellule de coupe est la dernière commencée, et la
+  // lecture suivante la reprend entière.
+  const resume =
+    sheet && limits.resumable
+      ? ` Pour lire la suite : startSheet ${sheet.index} et startCell ${sheet.cell}, la lecture reprend à cette cellule, entière.`
+      : "";
+  return `Classeur coupé : limite de ${limits.maxCharacters} caractères atteinte ${where}. ${rest}, ni les commentaires des cellules.${resume}`;
+}
+
+/**
+ * Les réglages de la note : le plafond de la lecture, et, pour un outil qui accepte `startSheet` et
+ * `startCell` (#658), la façon d'en lire la suite. Une pièce jointe n'en a pas : sa note ne la dit pas.
+ */
+export type OfficeCutNoteOptions = Pick<OfficeReaderLimits, "maxCharacters"> & {
+  resumable?: boolean;
+};
+
+/**
  * La note de coupe, ajoutée par l'appelant APRÈS l'enveloppe des contenus non fiables : elle vient
- * de nous, pas du document. Vide si tout a été lu.
+ * de nous, pas du document. Vide si tout a été lu depuis le début. Pour un classeur lu à partir d'une
+ * feuille et d'une cellule (#658), elle dit aussi ce qui précède ce départ et n'a pas été lu.
  */
 export function officeCutNote(
   read: OfficeText,
-  limits: Pick<OfficeReaderLimits, "maxCharacters"> = OFFICE_LIMITS,
+  limits: OfficeCutNoteOptions = OFFICE_LIMITS,
 ): string {
-  if (read.truncated === false) return "";
-  const { readPercent, sheet } = read.truncated;
   if (isSpreadsheet(read.format)) {
-    if (readPercent >= 100) {
-      return `[Classeur coupé : limite de ${limits.maxCharacters} caractères atteinte. Toutes les valeurs ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.]`;
-    }
-    const where = sheet
-      ? `dans la feuille ${sheet.index} sur ${sheet.count}, à la cellule ${sheet.cell}`
-      : `vers ${readPercent} % du classeur`;
-    const rest =
-      sheet && sheet.index < sheet.count
-        ? "La suite de cette feuille et les feuilles suivantes n'ont pas été lues"
-        : "La suite n'a pas été lue";
-    return `[Classeur coupé : limite de ${limits.maxCharacters} caractères atteinte ${where}. ${rest}, ni les commentaires des cellules.]`;
+    const from = read.start ? startSentence(read.start) : null;
+    // Un départ au-delà de la dernière feuille : rien n'a été lu, et c'est tout ce qu'il y a à dire.
+    if (read.start && read.start.index > read.start.count) return `[${from}]`;
+    if (read.truncated === false)
+      return from === null ? "" : `[${from} Tout ce qui suit a été lu.]`;
+    const cut = sheetCutSentence(read.truncated, limits);
+    return `[${from === null ? "" : `${from} `}${cut}]`;
   }
+  if (read.truncated === false) return "";
+  const { readPercent } = read.truncated;
   if (readPercent >= 100) {
     return `[Document coupé : limite de ${limits.maxCharacters} caractères atteinte. Le texte a été lu en entier, mais la fin de ses commentaires, modifications suivies ou notes manque.]`;
   }
