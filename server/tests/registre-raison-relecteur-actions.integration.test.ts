@@ -38,6 +38,7 @@ import {
 } from "../src/approvals/types";
 import {
   type AuditEvent,
+  type AuditEventInput,
   createAuditReader,
   createAuditStore,
   recordAuditEvent,
@@ -259,7 +260,10 @@ beforeAll(async () => {
   await store.policy?.setPreferences(SANS_RELECTURE, { enabled: true });
 
   // Des lignes écrites avant #620, telles que la porte les écrivait.
-  const ligne = (runId: string, outcome: Record<string, unknown>) => ({
+  const ligne = (
+    runId: string,
+    outcome: Record<string, unknown>,
+  ): AuditEventInput => ({
     eventType: "approval.evaluated",
     targetType: "approval",
     targetId: TOOL,
