@@ -46,12 +46,32 @@ export function notRun(why: string): string {
   return `Not run: ${why} Run it again if you still need it, or say in your answer that you could not get it.`;
 }
 
+/*
+ * Escouade (#516) : ces deux phrases sont reconnues EN TOUTES LETTRES (`withdrawnBeforeRunning`,
+ * `resultRank`). Reformuler l'une d'elles fait retomber les retraits déjà écrits en base au rang 1,
+ * comme avant #516 : un « peut-être exécuté » écrit pendant l'attente ne leur céderait plus. Pour en
+ * changer le texte, garder l'ancienne phrase dans `withdrawnBeforeRunning`, comme `MAYBE_RUN_HEAD`
+ * garde sa marque.
+ */
 export const WITHDRAWN_APPROVALS_OFF = notRun(
   "this request was withdrawn because the person switched off asking before changes.",
 );
 export const WITHDRAWN_RULE_ALLOWS = notRun(
   "this request was withdrawn because a rule the person saved now allows it without asking.",
 );
+/**
+ * Escouade (#516) : la réponse d'une demande retirée pendant qu'elle attendait la personne.
+ *
+ * Le retrait ne prend qu'une demande encore en attente, dans la transaction qui change son état
+ * (`withdrawPending`, `server/src/approvals/store.ts`), puis la conversation reprend avec cette
+ * phrase pour résultat, sans rien exécuter : l'action n'a pas eu lieu. Ce n'est pas une supposition,
+ * comme le « non exécuté » qu'on donne à un appel resté sans réponse, mais ce qui s'est passé. La
+ * réponse vaut donc un vrai résultat (`resultRank`, `server/src/runtime/postgres-agent-runner.ts`),
+ * et remplace un « peut-être exécuté » qu'un autre tour a écrit entre-temps pour le même appel.
+ */
+export function withdrawnBeforeRunning(text: string): boolean {
+  return text === WITHDRAWN_APPROVALS_OFF || text === WITHDRAWN_RULE_ALLOWS;
+}
 /**
  * What a hand-off answers the Bot with once the person has done it themselves.
  *
@@ -159,6 +179,20 @@ export const COMPUTER_MAYBE_RUN = maybeRun(
  * pour provisoire (`resultRank`), l'écran pour « peut-être fait ».
  */
 export const COMPUTER_MAYBE_IN_FLIGHT = `${MAYBE_RUN_HEAD}this computer action got no result back, so it may have been done or may still be in progress. Do not run it again in this turn; say in your answer that you do not know whether it happened.`;
+
+/**
+ * Escouade (#516) : la même consigne, dans un tour sans navigateur, pour un relais (`message_bot`)
+ * ou un sous-agent (`run_subagent`) resté sans réponse (`MAY_STILL_RUN`, `shared/unanswered-calls.ts`).
+ * Leur travail peut continuer après l'arrêt du tour qui les a demandés : le relais peut partir même
+ * si le tour s'arrête pendant l'appel, et l'autre collègue IA répond plus tard ; l'appel que le tour
+ * d'un sous-agent avait en cours peut aller à son terme après lui. Vérifier ne voit pas encore leur
+ * effet.
+ *
+ * Une phrase à elle, et non celle de l'ordinateur : « this computer action » serait faux d'un relais.
+ * Même marque, même consigne, et comme pour l'ordinateur CE N'EST QU'UNE CONSIGNE, LUE PAR LE
+ * MODÈLE : rien dans le code ne refuse un nouvel appel identique.
+ */
+export const MAYBE_STILL_RUNNING = `${MAYBE_RUN_HEAD}no result came back for this call, and its work may have been done or may still be in progress: a handoff or a subagent can go on after the turn that asked for it stopped. Do not run it again in this turn; say in your answer that you do not know whether it happened.`;
 
 /**
  * What a call nothing answered is answered with, in the voice of every "not run" result (see
@@ -285,6 +319,13 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
       fr: "Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu pour cette action d'ordinateur : le collègue IA a pour consigne de ne pas la refaire.",
     },
   ],
+  [
+    MAYBE_STILL_RUNNING,
+    {
+      en: "Maybe done, or still in progress. No result came back, and a handoff or a subagent can go on after the turn stopped: the Bot is told not to run it again.",
+      fr: "Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu, et un relais ou un sous-agent peut continuer après l'arrêt du tour : le collègue IA a pour consigne de ne pas le refaire.",
+    },
+  ],
   // Escouade (#511, point 6) : rien n'est parti de cette étape, et la personne lit pourquoi.
   [
     PRIVATE_SHARE_ALREADY_SENT,
@@ -341,8 +382,8 @@ const WHY_FR = new Map<string, string>([
     "no result came back for this call before the conversation moved on.",
     "aucun résultat n'est revenu pour cet appel avant que la conversation ne continue.",
   ],
-  // Escouade (#454) : les raisons d'un « Maybe run: <why> » (`MAYBE_RUN`, `COMPUTER_MAYBE_RUN`,
-  // `COMPUTER_MAYBE_IN_FLIGHT`).
+  // Escouade (#454, #516) : les raisons d'un « Maybe run: <why> » (`MAYBE_RUN`, `COMPUTER_MAYBE_RUN`,
+  // `COMPUTER_MAYBE_IN_FLIGHT`, `MAYBE_STILL_RUNNING`).
   [
     "no result came back for this call, but it may have been carried out, for instance if the turn was stopped after the call was sent.",
     "aucun résultat n'est revenu pour cet appel, mais l'action a pu avoir lieu, par exemple si le tour a été arrêté après son envoi.",
@@ -354,6 +395,10 @@ const WHY_FR = new Map<string, string>([
   [
     "this computer action got no result back, so it may have been done or may still be in progress.",
     "cette action d'ordinateur n'a rendu aucun résultat : elle a peut-être eu lieu, ou elle est peut-être encore en cours.",
+  ],
+  [
+    "no result came back for this call, and its work may have been done or may still be in progress: a handoff or a subagent can go on after the turn that asked for it stopped.",
+    "aucun résultat n'est revenu pour cet appel, et son travail a peut-être eu lieu, ou est peut-être encore en cours : un relais ou un sous-agent peut continuer après l'arrêt du tour qui l'a demandé.",
   ],
 ]);
 

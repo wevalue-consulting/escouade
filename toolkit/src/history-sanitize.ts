@@ -11,9 +11,11 @@ import type { Message, ToolCall } from "@ag-ui/client";
 import {
   COMPUTER_MAYBE_IN_FLIGHT,
   MAYBE_RUN,
+  MAYBE_STILL_RUNNING,
 } from "@openbot/shared/approval-outcomes";
 import {
   computerActionMayHaveRun,
+  MAY_STILL_RUN,
   mayHaveWritten,
 } from "@openbot/shared/unanswered-calls";
 
@@ -106,6 +108,10 @@ function isSilent(message: Message): boolean {
  * n'est pas un regard, a pu avoir lieu (`computerActionMayHaveRun`) : elle est gardée et répondue
  * « peut-être exécuté », comme une écriture. Sur les chemins du navigateur, c'est lui qui exécute
  * l'ordinateur et qui répare ses étapes avant d'envoyer la conversation : l'option n'y est pas.
+ * Escouade (#516) : malgré son nom, l'option dit un tour sans navigateur, où personne n'est là pour
+ * redemander l'action dans le même tour. Elle y donne aussi la consigne de ne pas refaire dans ce
+ * tour un relais ou un sous-agent resté sans réponse (`MAY_STILL_RUN`) ; dans le navigateur, la
+ * personne est là et peut le redemander, et ils gardent « vérifie avant de refaire ».
  */
 /**
  * Escouade (#454) : l'identifiant de la réponse « peut-être exécuté » d'un appel, tiré de l'appel :
@@ -135,12 +141,16 @@ export function sanitizeSeededHistory(
    * Escouade (#454) : ce que le collègue IA en lit. Une action d'ordinateur est peut-être faite, ou
    * encore en cours (l'ordinateur l'exécute peut-être encore) : il a pour consigne de ne pas la
    * refaire dans ce tour, et de dire qu'il ne sait pas (`COMPUTER_MAYBE_IN_FLIGHT`). Une consigne,
-   * pas un contrôle. Toute autre écriture : vérifier avant de refaire (`MAYBE_RUN`).
+   * pas un contrôle. Escouade (#516) : de même, dans un tour sans navigateur, un relais ou un
+   * sous-agent, dont le travail peut continuer après l'arrêt du tour (`MAY_STILL_RUN`,
+   * `MAYBE_STILL_RUNNING`). Toute autre écriture : vérifier avant de refaire (`MAYBE_RUN`).
    */
   const maybeRunAnswer = (name: string) =>
     serverRunsComputer && computerActionMayHaveRun(name)
       ? COMPUTER_MAYBE_IN_FLIGHT
-      : MAYBE_RUN;
+      : serverRunsComputer && MAY_STILL_RUN.has(name)
+        ? MAYBE_STILL_RUNNING
+        : MAYBE_RUN;
   /*
    * Where a call's answer may still land: before the next thing a person said.
    *

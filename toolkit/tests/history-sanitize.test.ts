@@ -3,6 +3,7 @@ import type { Message } from "@ag-ui/client";
 import {
   COMPUTER_MAYBE_IN_FLIGHT,
   MAYBE_RUN,
+  MAYBE_STILL_RUNNING,
 } from "@openbot/shared/approval-outcomes";
 import {
   maybeRunAnswerId,
@@ -532,5 +533,73 @@ describe("Escouade (#454) : une action d'ordinateur sans réponse", () => {
     expect(sanitized[1]).toMatchObject({
       toolCalls: [call("c_write", "mcp__agenda__create_event")],
     });
+  });
+});
+
+/*
+ * Escouade (#516) : un relais ou un sous-agent resté sans réponse. Leur travail peut continuer après
+ * l'arrêt du tour (`MAY_STILL_RUN`) : dans un tour sans navigateur, ils portent la consigne de ne pas
+ * être refaits dans ce tour, comme une action d'ordinateur. Dans le navigateur, la personne est là :
+ * ils gardent « vérifie avant de refaire ».
+ */
+describe("Escouade (#516) : un relais ou un sous-agent sans réponse", () => {
+  const rows = () =>
+    history([
+      { id: "u1", role: "user", content: "Demande les chiffres." },
+      {
+        id: "a1",
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          call("c_relais", "message_bot"),
+          call("c_sous", "run_subagent"),
+          call("c_write", "mcp__agenda__create_event"),
+        ],
+      },
+      { id: "u2", role: "user", content: "Alors ?" },
+    ]);
+
+  test("dans un tour sans navigateur, ils portent la consigne de ne pas les refaire ; une écriture d'application se vérifie", () => {
+    const sanitized = sanitizeSeededHistory(rows(), new Set(), {
+      serverRunsComputer: true,
+    });
+
+    expect(sanitized.map((message) => message.id)).toEqual([
+      "u1",
+      "a1",
+      maybeRunAnswerId("c_relais"),
+      maybeRunAnswerId("c_sous"),
+      maybeRunAnswerId("c_write"),
+      "u2",
+    ]);
+    expect(sanitized[2]).toMatchObject({
+      toolCallId: "c_relais",
+      content: MAYBE_STILL_RUNNING,
+    });
+    expect(sanitized[3]).toMatchObject({
+      toolCallId: "c_sous",
+      content: MAYBE_STILL_RUNNING,
+    });
+    expect(sanitized[4]).toMatchObject({
+      toolCallId: "c_write",
+      content: MAYBE_RUN,
+    });
+  });
+
+  test("sur les chemins du navigateur, ils gardent « vérifie avant de refaire »", () => {
+    const sanitized = sanitizeSeededHistory(rows());
+
+    expect(
+      sanitized
+        .filter((message) => message.role === "tool")
+        .map((message) => [
+          (message as { toolCallId: string }).toolCallId,
+          message.content,
+        ]),
+    ).toEqual([
+      ["c_relais", MAYBE_RUN],
+      ["c_sous", MAYBE_RUN],
+      ["c_write", MAYBE_RUN],
+    ]);
   });
 });

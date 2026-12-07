@@ -1133,6 +1133,12 @@ const ECHEC_RAPPORTE_PAR_UN_TIERS: Record<TransportKind, boolean> = {
  * `cleanText` garde compris (U+00AD, ZWNJ, ZWJ). Le test porte sur la phrase gardée, lue comme
  * `commeLu` lit un texte, sans aucun ignorable (revue de la PR 492).
  *
+ * Escouade (#519, point 6) : et sans {@link RIEN_A_VOIR}, deux sortes de caractères qui ne sont ni
+ * des blancs ni des ignorables, et ne montrent pourtant rien : le motif braille vide (U+2800), et
+ * un caractère de contrôle. Dans le texte d'un tiers, la règle en a déjà fait U+FFFD, qui se voit,
+ * sauf une fin de ligne (une espace) et la tabulation. Dans celui d'un connecteur d'Escouade, il
+ * reste tel quel (`sentenceForTheTrail`).
+ *
  * Les lignes écrites avant #472 gardent leur texte : le registre est en ajout seul.
  */
 export function reportedFailureForTheTrail(
@@ -1142,8 +1148,16 @@ export function reportedFailureForTheTrail(
   const garde = ECHEC_RAPPORTE_PAR_UN_TIERS[transport]
     ? thirdPartySentenceForTheTrail(text)
     : sentenceForTheTrail(text);
-  return commeLu(garde).trim() === "" ? "the tool reported an error" : garde;
+  return commeLu(garde.replace(RIEN_A_VOIR, "")).trim() === ""
+    ? "the tool reported an error"
+    : garde;
 }
+
+/**
+ * Escouade (#519, point 6) : ce qui ne montre rien sans être un blanc ni un ignorable d'Unicode :
+ * un caractère de contrôle (`\p{Cc}`) et le motif braille vide (U+2800).
+ */
+const RIEN_A_VOIR = /[\p{Cc}\u2800]/gu;
 
 /**
  * Escouade (#472) : la phrase d'un tiers qu'une ligne du registre garde, par la règle du détail
@@ -1154,6 +1168,26 @@ export function reportedFailureForTheTrail(
  */
 export function thirdPartySentenceForTheTrail(text: string): string {
   return messageDuReseau(text, "couper");
+}
+
+/** Ce que `markdownText` échappe, précédé de sa barre oblique (`DANS_LA_LIGNE` de `markdown-link.ts`). */
+const ECHAPPE = /\\([\\[\]`<&])/g;
+
+/**
+ * Escouade (#519, point 4) : la phrase d'un tiers telle qu'une personne la lit dans un refus que
+ * l'écran montre en texte, sans Markdown : celui d'une vérification Composio
+ * (`connectBrokeredWithFields`, `recheckBrokeredConnection`), dans le bandeau de la page de la
+ * connexion (`connections.$key.tsx`) ou de l'administration (`plugin-page.tsx`).
+ *
+ * La même règle que le registre ({@link thirdPartySentenceForTheTrail}) : une ligne, 300 caractères,
+ * l'adresse remplacée par `(address removed)` avec tout ce qui la suit, la cause gardée. Avant, la
+ * personne lisait la phrase entière, adresse comprise. Mais sans l'échappement : l'écran ne lit pas
+ * de Markdown, et `\[` s'y verrait. L'échappement de `markdownText` est défait exactement
+ * ({@link ECHAPPE}) : chaque caractère échappé l'a été par une barre oblique qui le précède, et
+ * une barre oblique du texte l'a été en deux.
+ */
+export function thirdPartySentenceForAPerson(text: string): string {
+  return messageDuReseau(text, "couper").replace(ECHAPPE, "$1");
 }
 
 /**
