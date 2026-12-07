@@ -1907,8 +1907,10 @@ const loadToolsForActor =
       botId,
       actorId,
       initiator,
-      // A Team Bot reaches its owner's accounts, and a teammate's own only with their consent.
+      // Le compte de la personne qui demande, jamais celui du propriétaire (#601) ; sur le collègue IA
+      // d'équipe d'un autre, avec son accord, dépensé quand l'appel part.
       credentialActorFor: teamBots.credentialActorFor(actorId, botId),
+      spendOneTimeConsent: teamBots.spendOneTimeConsent(actorId, botId),
     })),
   ];
 
@@ -2463,6 +2465,8 @@ const executeApprovedAction = createApprovedActionExecutor({
   callTool: (input) => pluginStore.callTool(input),
   credentialActorFor: (actorId, botId, ref) =>
     teamBots.credentialActorFor(actorId, botId)(ref),
+  spendOneTimeConsent: (actorId, botId, ref) =>
+    teamBots.spendOneTimeConsent(actorId, botId)(ref),
   coordinationCall: (input) => coordination.call(input),
   readRun: (value) => readApprovedRunAssertion(value, config.keyEncryptionKey),
   answer: vendorAnswer,

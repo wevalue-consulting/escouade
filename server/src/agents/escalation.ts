@@ -378,6 +378,13 @@ export function escalationTool(options: {
                     // sentence the Bot was given; this is what actually went wrong, which is the
                     // pair `store.ts` keeps too.
                     ...(thrown ? { failure: thrown } : {}),
+                    /*
+                     * Escouade (#587) : la règle de #560 garde ici la question, que seule la
+                     * personne de la conversation lit, et la ligne le dit. Qui lisait la question
+                     * ne se retrouve pas après coup : à la lecture, une question sans cette marque
+                     * est retirée (`audit-partage-prive.ts`).
+                     */
+                    ownerOnly: true,
                   },
         });
       }

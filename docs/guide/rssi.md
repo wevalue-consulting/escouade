@@ -149,13 +149,25 @@ ligne.
   de la demande, même si personne ne la rouvre. Si le code arrive après un redémarrage ou sur une
   autre instance, seul le code est nettoyé à ce pas. Le reste du parcours : voir
   [Les mots de passe des sites](#les-mots-de-passe-des-sites).
-- **Comptes personnels (Microsoft 365, Notion, Docs)** : chaque appel part avec le jeton de la personne qui
-  demande, jamais celui d'une autre. Un collègue IA d'équipe publié ne prête jamais le compte de son
-  propriétaire : il prend celui de la personne qui lui parle, avec son accord. Un appel qui nommerait
-  le compte d'une autre personne est refusé avant tout échange de jeton et inscrit au registre
-  (`refusal: "another_persons_account"`). Une connexion ne se termine que dans le navigateur qui l'a
-  commencée (cookie lié à l'état) : un lien de consentement transmis à une autre personne ne range
-  jamais son compte sous le nom de la première.
+- **Comptes personnels (Microsoft 365, Notion, Docs, Fichiers, Google Drive, la messagerie, et toute
+  application au compte de chacun)** : chaque appel part avec le jeton de la personne qui demande,
+  jamais celui d'une autre. Un collègue IA d'équipe publié ne prête jamais le compte de son
+  propriétaire : il prend celui de la personne qui lui parle, avec son accord, quelle que soit
+  l'application et que l'administrateur ou le propriétaire la lui ait donnée (#601). Avant #601, un
+  don d'administrateur faisait partir l'appel sur le compte du propriétaire là où il l'avait
+  connecté : Google Drive, un serveur ajouté par adresse au compte de chacun ou une application par
+  courtier se lisaient alors avec son compte, pour toute personne qui parlait au collègue IA. Un appel
+  qui nommerait le compte d'une autre personne est refusé, pour toute application, avant tout échange
+  de jeton et inscrit au registre (`refusal: "another_persons_account"`). L'accord « Autoriser une
+  fois » de la personne n'est dépensé que par l'appel qui part, après le don, les règles et la
+  validation : un appel refusé ne le consomme pas. Cet appel n'est pas pour autant le premier échange
+  avec le fournisseur. La lecture faite avec le compte de la personne pour préparer la carte de
+  validation (par exemple le document parent pour Docs, le dossier pour Fichiers) part sur cet accord
+  sans le dépenser : elle fait partie de l'action. Si la personne refuse la validation, l'accord lui
+  reste. L'ajout par adresse est refusé sur tout `googleapis.com`, pas seulement
+  `www.googleapis.com`, où Google sert la même API Drive. Une connexion ne se termine que dans le
+  navigateur qui l'a commencée (cookie lié à l'état) : un lien de consentement transmis à une autre
+  personne ne range jamais son compte sous le nom de la première.
 - **Le compte rendu au retour d'un consentement (#74)** : pour Docs, Fichiers (#76), Google Drive et
   Notion, Escouade demande au fournisseur, avec le jeton d'accès que l'échange du code vient de
   rendre, à qui est ce compte, et compare son adresse à celle de la personne d'Escouade (sans tenir
@@ -1434,10 +1446,11 @@ plus haut) : `messagerie.integration.test.ts`.
 
 ## Les documents Word et OpenDocument joints
 
-Depuis #571, un document de traitement de texte, Word (`.docx`) ou OpenDocument texte (`.odt`),
-joint à une conversation ou lu par un connecteur (`read_file` de Microsoft 365, la lecture d'un
-fichier de Fichiers, `read_file_content` de Google Drive), est lu par un seul chemin :
-`server/src/documents/office-text.ts`. Il suit l'enveloppe du PDF, point par point.
+Depuis #571, un document de traitement de texte, Word (`.docx`) ou OpenDocument texte (`.odt`), et un
+classeur, Excel (`.xlsx`) ou OpenDocument (`.ods`), joint à une conversation ou lu par un connecteur
+(`read_file` de Microsoft 365, la lecture d'un fichier de Fichiers, `read_file_content` de Google
+Drive), est lu par un seul chemin : `server/src/documents/office-text.ts`. Il suit l'enveloppe du
+PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « Les classeurs ».
 
 - **Un processus à part, sans secret ni réseau.** Chaque lecture lance un processus Bun distinct
   (`office-text-child.ts`), sans aucune variable du serveur : sa seule variable est `DO_NOT_TRACK=1`.
@@ -1512,13 +1525,65 @@ fichier de Fichiers, `read_file_content` de Google Drive), est lu par un seul ch
 - **Un refus est définitif** pour les relances des connecteurs (`definitive`) : un document dont le
   nom dit « timeout » n'est pas relu trois fois.
 
+### Les classeurs
+
+Un classeur passe par le même processus, les mêmes limites et la même enveloppe qu'un document. Ce
+qui lui est propre :
+
+- **Chaque valeur avec sa feuille et sa cellule**, une par ligne (`'Budget 2027'!C12 = 45000`), le nom
+  de la feuille cité comme Excel le cite. Les cellules fusionnées et les commentaires suivent.
+- **Aucune formule n'est évaluée.** Rien dans le lecteur ne calcule : la valeur rendue est celle que
+  le fichier a enregistrée, suivie de la formule telle qu'écrite (`(formule : =SUM(B2:B3))`). Une
+  formule sans valeur enregistrée est dite « valeur non enregistrée ». Une valeur fausse enregistrée
+  par un fichier forgé est donc rendue telle quelle : c'est ce que le fichier dit, pas ce qu'il
+  vaut. Un test le vérifie (`=1+1` enregistré `5` est lu `5`).
+- **Aucun lien n'est suivi.** Les parties d'un lien vers un autre classeur (`externalLink`) ne sont
+  jamais ouvertes ; une feuille liée, une plage liée ou un lien DDE d'un `.ods` ne le sont pas non
+  plus. Le texte dit combien de liens le classeur a, et que leurs valeurs sont celles qu'il a
+  gardées. Le test du serveur local vaut aussi pour les classeurs : aucune requête n'arrive.
+- **Ce qui est masqué à l'écran est lu, et dit comme tel.** Une feuille de calcul range souvent dans
+  une feuille, une ligne ou une colonne masquée les valeurs intermédiaires de ses formules, ses
+  tables de correspondance et ses paramètres : les taire rendrait les formules incompréhensibles. Le
+  modèle sait que ces valeurs ne se voient pas à l'écran, et elles arrivent, comme le reste, dans
+  l'enveloppe des contenus non fiables.
+  - **Une feuille masquée est lue** (décision du pilote), à son rang dans le classeur : son titre et
+    chacune de ses valeurs sont dits « (feuille masquée) », et l'en-tête du texte la nomme. Excel
+    `state="hidden"` et `"veryHidden"` sont traités de la même façon ; OpenDocument : style de table
+    `table:display="false"`. Un graphique, une feuille de macros Excel 4 ou une feuille de dialogue,
+    masqués ou non, ne sont jamais ouverts, et sont nommés. La macro d'un classeur `.xlsm`
+    (`vbaProject.bin`) n'est jamais décompressée.
+  - **Une ligne ou une colonne masquée (ou de taille nulle), et une cellule au format `;;;`**, sont
+    lues, et chaque cellule y est dite « (masquée) ». Le format `;;;` est reconnu dans Excel (le code
+    du format) comme dans OpenDocument (un format de nombre qui n'affiche rien, quel que soit le
+    signe de la valeur), qu'une cellule OpenDocument le tienne de son style, de son style parent, ou
+    du style par défaut de sa ligne ou de sa colonne.
+  - **Ce qui est lu sans marque.** Le lecteur ne marque que ce que le format dit masqué. Une cellule
+    écrite en blanc sur blanc, un format Excel qui n'affiche qu'un texte vide (`"";"";""`), une
+    cellule placée très loin des autres (`XFD1048576`), ou le contenu d'une cellule couverte par une
+    fusion, sont lus sans « (masquée) ». C'est la limite d'un document (texte blanc ou minuscule) :
+    ce qui protège, c'est l'enveloppe, pas le tri.
+  - Le texte masqué par un style dans une cellule OpenDocument, lui, n'est pas lu, comme dans un
+    document.
+- **La note de coupe ne contient aucun nom de feuille.** Elle est hors de l'enveloppe ; un nom de
+  feuille vient du fichier. Elle dit le rang de la feuille et la cellule où la lecture s'est arrêtée
+  (« dans la feuille 2 sur 3, à la cellule C340 »), et le serveur revérifie ces trois valeurs (des
+  entiers bornés, une référence de cellule) avant de l'écrire : un enfant qui y glisserait un nom est
+  refusé.
+- **Les répétitions d'OpenDocument** (une ligne ou une cellule répétée un million de fois) ne sont
+  pas déroulées quand elles sont vides : une feuille de 1 048 576 lignes vides se lit en quelques
+  millisecondes, et une cellule qui n'a qu'un commentaire, répétée sur toute la feuille, ne donne
+  qu'un commentaire. Les colonnes masquées d'une feuille sont réunies, avant ses lignes, en un
+  drapeau par colonne : 400 000 colonnes masquées ne ralentissent plus la lecture de chaque cellule
+  (elles menaient au délai de 20 secondes).
+
 Les tests : `server/tests/office-text.test.ts` et `zip-archive.test.ts` (rendu, refus, limites,
-isolement), `office-attachments.test.ts`, `office-attachments-routes.test.ts`,
-`office-turn-reader.test.ts`, `microsoft-graph-office.test.ts`, et les suites de Fichiers et de
-Google Drive. Les documents de test sont construits en clair par `server/tests/fixtures/office.ts`,
-selon les normes (ECMA-376, OASIS ODF 1.3) ; deux autres, écrits par `textutil` de macOS, sont dans
-`server/tests/fixtures/office/`. Les mutants des gardes (taille, temps, mémoire, sortie, réseau,
-macro, enveloppe, voie) : `server/scripts/mutants-lecture-bureautique.ts`.
+isolement), `office-sheets.test.ts` (les classeurs), `office-attachments.test.ts`,
+`office-attachments-routes.test.ts`, `office-turn-reader.test.ts`, `microsoft-graph-office.test.ts`,
+et les suites de Fichiers et de Google Drive. Les documents de test sont construits en clair par
+`server/tests/fixtures/office.ts`, selon les normes (ECMA-376, OASIS ODF 1.3) ; deux autres, écrits
+par `textutil` de macOS, sont dans `server/tests/fixtures/office/`. Les mutants des gardes (taille,
+temps, mémoire, sortie, réseau, macro, enveloppe, voie, texte masqué, tableur) :
+`server/scripts/mutants-lecture-bureautique.ts`.
 
 ## Grist
 
@@ -1791,10 +1856,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   listés, créé, parent), jamais leur titre ni leur contenu.
 - **Les relais et les questions** (`message_bot`, `@Nom` dans un groupe, `ask_person`) : le
   registre garde qui, quand, vers qui et l'accord, jamais le texte partagé avec une autre personne
-  (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Une réserve, tant
-  que sa suite n'est pas faite : les lignes écrites avant #560 gardent leur texte. L'écran ne
-  l'affiche pas, mais l'export CSV et l'API (`GET /api/admin/audit-events`) le rendent encore
-  (#587).
+  (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Les lignes
+  écrites avant #560 gardent leur texte en base, mais l'API et l'export CSV ne le rendent plus
+  depuis #587 (dernière puce).
   - La décision de la porte des validations sur un relais (`approval.evaluated`) suit la même
     règle (#586). Le relecteur automatique lit la tâche et écrit une raison libre, qui peut la
     citer ; une raison de la porte peut aussi nommer le site d'une adresse de la tâche. Vers le
@@ -1805,10 +1869,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     registre : elle pourrait reprendre un texte privé destiné à une autre personne. ». La carte de
     la personne qui lance le relais garde la raison entière. Le relecteur parle avec la relecture
     automatique, et aussi sans elle, sous une règle « Agir si c'est déjà autorisé ». Un relais vers
-    un collègue IA privé de la même personne garde la raison, comme il garde la tâche. Une question
-    (`ask_person`) et un relais par `@Nom` ne passent pas par la porte : aucun relecteur ne les lit.
-    Les lignes `approval.evaluated` écrites avant #586 ne sont pas réécrites, et gardent la raison
-    du relecteur.
+    un collègue IA privé de la même personne garde la raison, comme il garde la tâche, et sa ligne
+    le dit : `ownerOnly: true` (#587). Une question (`ask_person`) et un relais par `@Nom` ne
+    passent pas par la porte : aucun relecteur ne les lit. Les lignes `approval.evaluated` écrites
+    avant #586 ne sont pas réécrites : elles gardent en base la raison du relecteur, que le lecteur
+    du registre retire depuis #587 (dernière puce).
   - Un relais vers le collègue IA d'une autre personne écrit `agent.handoff_offered` avec le
     collègue IA qui l'envoie (`bot`, `from`), celui qui le reçoit (`to`), le run, la profondeur,
     l'accord du partage privé qu'il a pris (`approval`), s'il en a pris un, et la longueur en
@@ -1832,8 +1897,34 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     demander », ou un canal dont les membres lisent déjà la conversation, la laisse partir sans
     carte, vers les mêmes personnes. Une question à la seule personne de la conversation garde la
     question et son pourquoi, comme avant, jamais ses décisions.
-  - Le registre est en ajout seul : les lignes écrites avant #560 ne sont pas réécrites, et gardent
-    la tâche ou la question et son pourquoi, lisibles à l'export et par l'API jusqu'à #587.
+  - Le relais de groupe qui garde la réponse relayée, et la question qui garde son texte, le
+    disent : `ownerOnly: true` (#587).
+  - **Les lignes écrites avant #560** (#587). Le registre est en ajout seul : elles ne sont ni
+    réécrites ni effacées, et gardent en base la tâche, la réponse relayée ou la question et son
+    pourquoi. Une purge serait une décision de rétention, que seul le responsable du produit
+    prend : elle n'est pas faite. Ces textes sont retirés à la lecture, par le lecteur du registre,
+    qui sert l'API (`GET /api/admin/audit-events`), son export CSV et l'écran. La ligne dit alors
+    quels champs elle a perdus (`withheld`). La règle est celle de #560 :
+    - un relais par `message_bot` garde la tâche si le collègue IA qui l'a reçue (`to`) est,
+      aujourd'hui, privé et à la personne de la ligne. Sinon, ou si son profil ne se lit pas, la
+      tâche est retirée ;
+    - un relais de groupe et une question gardent leur texte seulement avec `ownerOnly`. Qui était
+      dans le groupe, ou lisait la conversation, ce jour-là ne se retrouve pas après coup. Sans la
+      marque, sont retirés la réponse relayée (`task`), ou la question, son pourquoi, qui a été
+      joint et l'erreur levée par la route (`question`, `why`, `reached`, `failure`). Les lignes
+      écrites entre #560 et #587 n'ont pas la marque, et perdent aussi leur texte à la lecture ;
+    - la décision de la porte sur un relais (`approval.evaluated` de `bot/message_bot`) garde la
+      raison du relecteur seulement avec `ownerOnly`. Le destinataire ne se relit pas après coup :
+      la ligne n'a que le nom que le modèle a écrit (`scope`), et l'annuaire de la personne ce
+      jour-là ne se retrouve pas. Sans la marque, la décision se lit comme la porte l'écrit depuis
+      #586 : ses champs codés, la phrase fixe à la place de ses raisons, sans `reasonMore`. Restent
+      aussi les phrases fixes que la porte écrit sans rien lire de la tâche, comme le refus d'un
+      relais que la personne avait déjà refusé. Les relais vers la même personne écrits entre #586
+      et #587 n'ont pas la marque, et perdent aussi leur raison à la lecture ;
+    - une ligne sans texte (`characters`, ou une décision déjà sans phrase) passe telle quelle.
+
+    Les branchements (OTel, SIEM) avaient reçu ces lignes entières, à leur écriture : #587 n'y
+    change rien.
 - Une connexion refusée parce que le fournisseur a rendu le compte d'une autre personne est
   inscrite (`mcp.account_refused`), avec la personne, le connecteur et la raison, jamais l'adresse
   de l'autre compte.
@@ -2752,9 +2843,9 @@ le serveur complet, n'est pas rejoué par mutant.
   et SMTP (disponible en test) : envoi soumis à validation, refus de tout destinataire extérieur à
   l'organisation. Aujourd'hui, Microsoft 365 est disponible en test, sans envoi. Un écran où l'agent
   pose lui-même l'accès à sa messagerie, aujourd'hui posé par l'exploitant.
-- Lecture des tableurs et des présentations (Excel, PowerPoint, OpenDocument), joints ou depuis
-  OneDrive, SharePoint, Fichiers et Google Drive : aujourd'hui, les fichiers texte, les PDF et, depuis
-  #571, les documents Word et OpenDocument texte sont lus.
+- Lecture des présentations (PowerPoint, OpenDocument), jointes ou depuis OneDrive, SharePoint,
+  Fichiers et Google Drive : aujourd'hui, les fichiers texte, les PDF et, depuis #571, les documents
+  et les classeurs Word, Excel et OpenDocument sont lus.
 - Lecture des PDF isolée par le noyau (espace de noms, utilisateur distinct ou conteneur à part), au
   lieu d'un processus du même utilisateur dans le même conteneur.
 - Dossier d'homologation type, avec la matrice des flux (#551). Registre d'audit protégé contre le

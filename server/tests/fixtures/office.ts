@@ -246,6 +246,7 @@ const ODF_NS = [
   'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"',
   'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"',
   'xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"',
+  'xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0"',
   'xmlns:dc="http://purl.org/dc/elements/1.1/"',
   'xmlns:xlink="http://www.w3.org/1999/xlink"',
   'xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"',
@@ -292,3 +293,189 @@ export function odt(body: string, parts: OdtParts = {}): Uint8Array {
 export const ODT_LIST_STYLES = `
 <text:list-style style:name="L1"><text:list-level-style-number text:level="1" style:num-format="1"/><text:list-level-style-bullet text:level="2" text:bullet-char="•"/></text:list-style>
 <text:list-style style:name="L2"><text:list-level-style-bullet text:level="1" text:bullet-char="•"/></text:list-style>`;
+
+// ---------------------------------------------------------------------------------------------
+// Escouade (#571, tableur) : les classeurs Excel et OpenDocument.
+// ---------------------------------------------------------------------------------------------
+
+const X = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const XLSX_MAIN =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
+
+/** Une feuille d'un classeur Excel : son nom, ses lignes (`x:row`), et ce qui l'accompagne. */
+export type XlsxSheet = {
+  name: string;
+  /** Le contenu de `sheetData`, tel quel. */
+  rows?: string;
+  state?: "hidden" | "veryHidden";
+  /** Le contenu de `cols`, tel quel. */
+  cols?: string;
+  merges?: string[];
+  comments?: Array<{ ref: string; author: string; text: string }>;
+  /** Une autre sorte de feuille, désignée par ce type de relation, et dont la partie est `raw`. */
+  kind?: { type: string; raw: Uint8Array };
+  /** Les octets compressés de la feuille, à la place de son XML. */
+  raw?: Uint8Array;
+};
+
+export type XlsxParts = {
+  /** Les chaînes partagées, dans l'ordre (`t="s"` renvoie à leur rang). */
+  strings?: string[];
+  /** Le contenu de `styleSheet`, tel quel. */
+  styles?: string;
+  date1904?: boolean;
+  /** Des liens vers d'autres classeurs : leur partie (jamais lue) et leur cible externe. */
+  externalLinks?: Array<{ raw: Uint8Array; target: string }>;
+  files?: ZipFile[];
+  overrides?: string;
+  mainType?: string;
+  relationships?: string;
+};
+
+const xmlEscape = (text: string) =>
+  text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll('"', "&quot;");
+
+/** Un classeur Excel, feuille par feuille. */
+export function xlsx(
+  sheets: readonly XlsxSheet[],
+  parts: XlsxParts = {},
+): Uint8Array {
+  const files: ZipFile[] = [];
+  const bookRels: string[] = [];
+  const sheetEntries: string[] = [];
+  for (const [position, sheet] of sheets.entries()) {
+    const n = position + 1;
+    const id = `rIdS${n}`;
+    const state = sheet.state ? ` state="${sheet.state}"` : "";
+    sheetEntries.push(
+      `<sheet name="${xmlEscape(sheet.name)}" sheetId="${n}"${state} r:id="${id}"/>`,
+    );
+    if (sheet.kind) {
+      bookRels.push(
+        `<Relationship Id="${id}" Type="${sheet.kind.type}" Target="other/sheet${n}.xml"/>`,
+      );
+      files.push({
+        name: `xl/other/sheet${n}.xml`,
+        data: "x",
+        raw: sheet.kind.raw,
+      });
+      continue;
+    }
+    bookRels.push(
+      `<Relationship Id="${id}" Type="${REL}/worksheet" Target="worksheets/sheet${n}.xml"/>`,
+    );
+    const cols = sheet.cols ? `<cols>${sheet.cols}</cols>` : "";
+    const merges = sheet.merges?.length
+      ? `<mergeCells count="${sheet.merges.length}">${sheet.merges.map((ref) => `<mergeCell ref="${ref}"/>`).join("")}</mergeCells>`
+      : "";
+    files.push({
+      name: `xl/worksheets/sheet${n}.xml`,
+      data: `${xmlHead}<worksheet xmlns="${X}" xmlns:r="${R}">${cols}<sheetData>${sheet.rows ?? ""}</sheetData>${merges}</worksheet>`,
+      ...(sheet.raw ? { raw: sheet.raw } : {}),
+    });
+    if (sheet.comments?.length) {
+      const authors = [
+        ...new Set(sheet.comments.map((comment) => comment.author)),
+      ];
+      files.push({
+        name: `xl/comments${n}.xml`,
+        data: `${xmlHead}<comments xmlns="${X}"><authors>${authors.map((author) => `<author>${xmlEscape(author)}</author>`).join("")}</authors><commentList>${sheet.comments.map((comment) => `<comment ref="${comment.ref}" authorId="${authors.indexOf(comment.author)}"><text><r><t>${xmlEscape(comment.text)}</t></r></text></comment>`).join("")}</commentList></comments>`,
+      });
+      files.push({
+        name: `xl/worksheets/_rels/sheet${n}.xml.rels`,
+        data: `${xmlHead}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdC" Type="${REL}/comments" Target="../comments${n}.xml"/></Relationships>`,
+      });
+    }
+  }
+  if (parts.strings) {
+    bookRels.push(
+      `<Relationship Id="rIdStrings" Type="${REL}/sharedStrings" Target="sharedStrings.xml"/>`,
+    );
+    files.push({
+      name: "xl/sharedStrings.xml",
+      data: `${xmlHead}<sst xmlns="${X}" count="${parts.strings.length}">${parts.strings.map((text) => `<si><t xml:space="preserve">${xmlEscape(text)}</t></si>`).join("")}</sst>`,
+    });
+  }
+  if (parts.styles) {
+    bookRels.push(
+      `<Relationship Id="rIdStyles" Type="${REL}/styles" Target="styles.xml"/>`,
+    );
+    files.push({
+      name: "xl/styles.xml",
+      data: `${xmlHead}<styleSheet xmlns="${X}">${parts.styles}</styleSheet>`,
+    });
+  }
+  const externals: string[] = [];
+  for (const [position, link] of (parts.externalLinks ?? []).entries()) {
+    const n = position + 1;
+    bookRels.push(
+      `<Relationship Id="rIdX${n}" Type="${REL}/externalLink" Target="externalLinks/externalLink${n}.xml"/>`,
+    );
+    files.push({
+      name: `xl/externalLinks/externalLink${n}.xml`,
+      data: "x",
+      raw: link.raw,
+    });
+    files.push({
+      name: `xl/externalLinks/_rels/externalLink${n}.xml.rels`,
+      data: `${xmlHead}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/externalLinkPath" Target="${xmlEscape(link.target)}" TargetMode="External"/></Relationships>`,
+    });
+    externals.push(`<externalReference r:id="rIdX${n}"/>`);
+  }
+  const workbookPr = parts.date1904 ? '<workbookPr date1904="1"/>' : "";
+  const references = externals.length
+    ? `<externalReferences>${externals.join("")}</externalReferences>`
+    : "";
+  return zip([
+    {
+      name: "[Content_Types].xml",
+      data: `${xmlHead}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${parts.mainType ?? XLSX_MAIN}"/>${parts.overrides ?? ""}</Types>`,
+    },
+    {
+      name: "_rels/.rels",
+      data: `${xmlHead}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    },
+    {
+      name: "xl/workbook.xml",
+      data: `${xmlHead}<workbook xmlns="${X}" xmlns:r="${R}">${workbookPr}<sheets>${sheetEntries.join("")}</sheets>${references}</workbook>`,
+    },
+    {
+      name: "xl/_rels/workbook.xml.rels",
+      data: `${xmlHead}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${bookRels.join("")}${parts.relationships ?? ""}</Relationships>`,
+    },
+    ...files,
+    ...(parts.files ?? []),
+  ]);
+}
+
+/** Une ligne Excel : `cells` est le contenu de `x:row`. */
+export const xrow = (r: number, cells: string, attributes = ""): string =>
+  `<row r="${r}"${attributes ? ` ${attributes}` : ""}>${cells}</row>`;
+
+export type OdsParts = {
+  automaticStyles?: string;
+  manifest?: string;
+  files?: ZipFile[];
+  mimetype?: string;
+};
+
+/** Un classeur OpenDocument, dont `body` est le contenu de `office:spreadsheet`. */
+export function ods(body: string, parts: OdsParts = {}): Uint8Array {
+  const mimetype =
+    parts.mimetype ?? "application/vnd.oasis.opendocument.spreadsheet";
+  return zip([
+    { name: "mimetype", data: mimetype, method: 0 },
+    {
+      name: "META-INF/manifest.xml",
+      data: `${xmlHead}<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:media-type="${mimetype}"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>${parts.manifest ?? ""}</manifest:manifest>`,
+    },
+    {
+      name: "content.xml",
+      data: `${xmlHead}<office:document-content ${ODF_NS} office:version="1.3"><office:automatic-styles>${parts.automaticStyles ?? ""}</office:automatic-styles><office:body><office:spreadsheet>${body}</office:spreadsheet></office:body></office:document-content>`,
+    },
+    ...(parts.files ?? []),
+  ]);
+}

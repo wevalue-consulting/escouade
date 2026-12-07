@@ -143,7 +143,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file_content",
     description:
-      "Read the text of one file in your Google Drive, by its id. Google Docs, Sheets and Slides are exported as text; Word and OpenDocument text documents are read as Markdown.",
+      "Read the text of one file in your Google Drive, by its id. Google Docs, Sheets and Slides are exported as text; Word and OpenDocument text documents are read as Markdown, and Excel and OpenDocument spreadsheets value by value, each with its sheet and cell.",
     inputSchema: {
       type: "object",
       properties: {

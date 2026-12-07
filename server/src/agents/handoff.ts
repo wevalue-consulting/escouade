@@ -25,6 +25,7 @@ import type { WorkQueue } from "../work/queue";
 import type { RunAssertion } from "./callback-token";
 import { chaineCourante } from "./chaine";
 import { isBotPaused } from "./lifecycle";
+import { botOfTheSamePerson } from "./meme-personne";
 import type { AgentProfileStore } from "./profile-store";
 import type { AgentActor, AgentProfile } from "./profile-types";
 
@@ -184,27 +185,10 @@ export function selfRefusal(name: string): string {
 }
 
 /**
- * Escouade (#560) : le collègue IA qui reçoit est, sans aucun doute, celui de la personne qui a
- * lancé le tour : elle en est la propriétaire, et il est privé. Seul ce cas garde au registre le
- * texte d'un relais (`agent.handoff_offered`, ici et dans `channels/group.ts`).
- *
- * Tout autre cas est un partage avec une autre personne, ou un doute, et la ligne ne garde alors
- * que la longueur du texte : le collègue IA d'une autre personne ; un collègue IA sans
- * propriétaire, celui du déploiement ou de son paquet ; un collègue IA public, ouvert à toute
- * l'équipe, même s'il est à cette personne. Un collègue IA privé qu'elle a publié pour son équipe
- * compte comme le sien : le relais tourne dans sa conversation à elle, que ses collègues ne lisent
- * pas, et le partage privé ne le lui soumet pas non plus (`audienceFor`, coordination-wiring.ts).
+ * Escouade (#560, #587) : la règle de la même personne, dans un module à part (`meme-personne.ts`),
+ * que le lecteur du registre lit aussi. Réexportée ici pour ceux qui la prenaient au bureau.
  */
-export function botOfTheSamePerson(
-  bot: { ownerUserId?: string | null; visibility?: string },
-  actorId: string,
-): boolean {
-  return (
-    actorId !== "" &&
-    bot.ownerUserId === actorId &&
-    bot.visibility === "private"
-  );
-}
+export { botOfTheSamePerson };
 
 /**
  * The row a refused hop leaves on the trail, whoever refused it.

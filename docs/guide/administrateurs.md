@@ -2137,16 +2137,16 @@ et **Refuser**.
 l'arborescence quand Fichiers ouvre l'action `search` sans indexeur, au premier niveau sinon, et il
 dit pourquoi),
 lister le premier niveau, lister un dossier, lire un fichier texte (texte, Markdown, CSV, JSON), un
-PDF ou un document Word ou OpenDocument texte, et déposer un fichier texte (`.md`, `.txt` ou `.csv`,
+PDF, un document ou un classeur Word, Excel ou OpenDocument, et déposer un fichier texte (`.md`, `.txt` ou `.csv`,
 1 Mo au plus) au premier niveau ou dans un dossier. Un fichier texte est lu jusqu'à environ 20 000
 caractères (120 000 quand il est joint). Un PDF est lu par le lecteur isolé d'Escouade, jusqu'à 8 Mo,
 300 pages et environ 19 000 caractères : son texte doit tenir dans un résultat d'outil
-(`MAX_RESULT_CHARS`, moins 1 000), alors que joint, il va jusqu'à 120 000 caractères. Un `.docx` ou un
-`.odt` est lu de la même façon, par le lecteur isolé des documents, jusqu'à 8 Mo et environ 19 000
+(`MAX_RESULT_CHARS`, moins 1 000), alors que joint, il va jusqu'à 120 000 caractères. Un `.docx`, un
+`.odt`, un `.xlsx` ou un `.ods` est lu de la même façon, par le lecteur isolé des documents, jusqu'à 8 Mo et environ 19 000
 caractères (depuis #571, qui rouvre la décision du 6 décembre 2026 prise dans #327 : voir le guide du
 RSSI, « Les documents Word et OpenDocument joints »). Le collègue IA sait où la lecture s'est
-arrêtée. Les autres fichiers (tableurs, présentations, images) sont décrits, pas lus : le collègue IA
-en donne le nom, le type, la taille et le lien.
+arrêtée. Les autres fichiers (présentations, images) sont décrits, pas lus : le collègue IA en donne
+le nom, le type, la taille et le lien.
 
 **Ce qu'il ne fait pas** : modifier, renommer, déplacer, partager ou supprimer un fichier ; ces outils
 n'existent pas. Chaque dépôt est soumis à la personne à chaque fois, quelles que soient ses règles ou
@@ -2398,9 +2398,26 @@ Limites :
 lui parle, avec son compte Google et ses droits. Escouade appelle l'API REST de Drive
 (`www.googleapis.com/drive/v3`), pas le serveur MCP de Google, réservé aux projets inscrits à son
 programme de préversion. Ouvert sur décision d'un administrateur, avec le compte de chaque personne.
-Les Google Docs, Sheets et Slides sont exportés en texte ; depuis #571, un document Word ou
-OpenDocument texte déposé tel quel est téléchargé, puis lu par le même lecteur qu'une pièce jointe
-(voir le guide du RSSI, « Les documents Word et OpenDocument joints »).
+Les Google Docs, Sheets et Slides sont exportés en texte ; depuis #571, un document ou un classeur
+Word, Excel ou OpenDocument déposé tel quel est téléchargé, puis lu par le même lecteur qu'une pièce
+jointe (voir le guide du RSSI, « Les documents Word et OpenDocument joints »).
+
+**Les droits.** Le collègue IA ne voit que ce que la personne qui lui parle peut ouvrir dans son
+Drive : c'est Google qui décide, avec son jeton. Un collègue IA d'équipe publié prend le compte de la
+personne qui lui parle, avec son accord, jamais celui de son propriétaire, même quand un
+administrateur lui a donné Google Drive et que son propriétaire a connecté le sien. Une personne qui
+n'a pas connecté son Drive est invitée à le faire ; rien ne part sur le compte d'un autre. Avant
+#601, ce collègue IA lisait le Drive de son propriétaire pour toute personne qui lui parlait, y
+compris par une tâche programmée ou une consultation. L'ajout par adresse est refusé sur tout
+`googleapis.com` (`www`, `content`, `drive` et les autres) : Google y sert la même API Drive.
+
+**« Autoriser une fois ».** Sur le collègue IA d'équipe d'un autre, l'accord d'une fois de la
+personne n'est dépensé que par l'appel qui part vraiment, après le don, les règles et sa validation.
+Un appel qu'une règle refuse, ou une écriture qui attend encore sa validation, le lui laisse ; une
+écriture qu'elle valide part sur cet accord (#601). La lecture faite avec le compte de la personne
+pour préparer la carte de validation (par exemple le document parent pour Docs, le dossier pour
+Fichiers) part sur cet accord sans le dépenser : elle fait partie de l'action. Si la personne refuse
+la validation, l'accord lui reste.
 
 **Ce qu'il faut.** Un projet Google Cloud de l'administration, où vous posez trois choses :
 
@@ -2424,8 +2441,8 @@ de rafraîchissement, chiffré dans le coffre du déploiement et jamais montré 
 lister les plus récents (`list_recent_files`), lire la fiche d'un fichier (`get_file_metadata` :
 nom, type, taille, propriétaire, date, lien) et lire son texte (`read_file_content`). Un Google
 Docs, Sheets ou Slides est exporté en texte (en CSV pour Sheets) ; un fichier texte est lu tel quel ;
-un document Word ou OpenDocument texte est lu par le lecteur isolé d'Escouade (depuis #571). Un PDF,
-une image, un tableur ou une présentation déposés tels quels ne sont pas lus : le collègue IA donne
+un document ou un classeur Word, Excel ou OpenDocument est lu par le lecteur isolé d'Escouade
+(depuis #571). Un PDF, une image ou une présentation déposés tels quels ne sont pas lus : le collègue IA donne
 leur nom, leur type et leur lien. Les drives partagés sont compris. Le registre inscrit chaque appel avec les identifiants
 des fichiers, jamais leur contenu.
 **Ce qu'il ne fait pas** : créer, copier, modifier, partager ou supprimer un fichier.
