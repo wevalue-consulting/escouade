@@ -369,8 +369,9 @@ export const auditEventTypes = [
    * Fichiers sans la variable), `false` sans `revocationFailure` : ce n'est pas un échec.
    *
    * Escouade (#464) : une connexion qui ne désignait plus qu'un jeton déjà révoqué au coffre (par un
-   * `invalid_grant`, ou par un administrateur dans Identifiants, qui a alors demandé lui-même la
-   * révocation chez le fournisseur, `credential.revoked`) est effacée sans rien demander : `false`,
+   * `invalid_grant`, ou par un administrateur dans Identifiants, qui depuis #464 a alors demandé
+   * lui-même la révocation chez le fournisseur, `credential.revoked`) est effacée sans rien
+   * demander : `false`,
    * avec `revocationSkipped: "vault_revoked"`, ce qui en dit la raison.
    */
   "mcp.account_disconnected",

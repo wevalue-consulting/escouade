@@ -3814,8 +3814,8 @@ export function connectionMethods(context: StoreContext) {
      *
      * Rend `disconnected: false` quand la personne n'a rien à ce connecteur, ou quand une autre
      * déconnexion de la même personne vient de passer : rien n'est écrit au registre. Une ligne qui
-     * désigne un jeton déjà révoqué au coffre (par un `invalid_grant`, ou par un administrateur, qui a
-     * alors demandé lui-même la révocation chez le fournisseur, #464) est effacée, et inscrite avec
+     * désigne un jeton déjà révoqué au coffre (par un `invalid_grant`, ou par un administrateur, qui
+     * depuis #464 a alors demandé lui-même la révocation chez le fournisseur) est effacée, et inscrite avec
      * `revocationSkipped: "vault_revoked"`, sans rien demander au fournisseur : Escouade ne détient
      * plus de jeton à lui présenter.
      */

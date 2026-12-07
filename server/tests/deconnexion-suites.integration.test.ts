@@ -172,7 +172,9 @@ async function disconnect(
 /** L'application entière, un administrateur connecté : la route d'Identifiants › Révoquer. */
 function adminApp() {
   // `createApp` prend ses magasins par position : `credentialService` au 5e, `pluginStore` au 15e.
-  const args: never[] = Array.from({ length: 15 }) as never[];
+  const args = Array.from({ length: 15 }) as unknown as Parameters<
+    typeof createApp
+  >;
   args[0] = loadConfig(testEnvironment()) as never;
   args[1] = {
     handler: () => new Response(null, { status: 204 }),
