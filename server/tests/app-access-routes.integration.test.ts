@@ -160,6 +160,15 @@ const enabled: string[] = [];
  */
 let beforeGrant: (() => Promise<void>) | null = null;
 
+/**
+ * Escouade (#597) : quand elle est posée, la clôture des demandes satisfaites lève cette erreur,
+ * comme une base qui tombe entre le don et la clôture. Remise à rien après chaque test.
+ */
+let settleFails: Error | null = null;
+afterEach(() => {
+  settleFails = null;
+});
+
 function storeFor(db = database): PluginStore {
   const real = createPluginStore({
     brokerProvider: "composio",
@@ -176,6 +185,10 @@ function storeFor(db = database): PluginStore {
     async grant(...args) {
       await beforeGrant?.();
       return real.grant(...args);
+    },
+    async settleAppAccessRequests(...args) {
+      if (settleFails) throw settleFails;
+      return real.settleAppAccessRequests(...args);
     },
     async addBrokeredApp(input) {
       enabled.push(input.slug);
@@ -2032,9 +2045,10 @@ describe("Escouade (#561) : les demandes qu'un don au collègue IA satisfait", (
       status: "approved",
       resolvedBy: admin,
     });
+    // Escouade (#597) : close par le système, pas par l'administrateur, qui n'a validé que la première.
     expect(await statusOf(second.id)).toEqual({
       status: "satisfied",
-      resolvedBy: admin,
+      resolvedBy: "deployment",
     });
     // La boîte ne la montre plus, ni dans la liste ni dans les comptes.
     const after = await inbox();
@@ -2056,17 +2070,28 @@ describe("Escouade (#561) : les demandes qu'un don au collègue IA satisfait", (
     // Rien de plus que ce que la validation donne : la lecture, pas l'écriture.
     expect(await heldBy(bot)).toEqual([`${CALENDAR}/READ`]);
     expect(eventsOf("app_access.satisfied")).toHaveLength(1);
-    expect(eventsOf("app_access.satisfied")[0]).toMatchObject({
+    const [row] = eventsOf("app_access.satisfied");
+    expect(row).toMatchObject({
       targetId: CALENDAR,
-      actorUserId: admin,
+      initiator: { kind: "deployment" },
       payload: {
         request: second.id,
         app: CALENDAR,
         bot,
         kind: "grant",
         requestedBy: other,
+        // La référence du don : la validation de la première demande, et ce qu'elle a donné.
+        after: {
+          by: admin,
+          via: "approval",
+          app: CALENDAR,
+          refs: [`${CALENDAR}/READ`],
+          request: first.id,
+        },
+        held: { reads: [`${CALENDAR}/READ`], writes: [] },
       },
     });
+    expect(row?.actorUserId).toBeUndefined();
   });
 
   test("même chose avec un don fait depuis la page de l'application, action par action", async () => {
@@ -2094,7 +2119,7 @@ describe("Escouade (#561) : les demandes qu'un don au collègue IA satisfait", (
     expect(response.status).toBe(200);
     expect(await statusOf(first.id)).toEqual({
       status: "satisfied",
-      resolvedBy: admin,
+      resolvedBy: "deployment",
     });
     expect(await heldBy(bot)).toEqual([`${CALENDAR}/WRITE`]);
   });
@@ -2109,7 +2134,7 @@ describe("Escouade (#561) : les demandes qu'un don au collègue IA satisfait", (
     expect(response.status).toBe(200);
     expect(await statusOf(asked.id)).toEqual({
       status: "satisfied",
-      resolvedBy: maker,
+      resolvedBy: "deployment",
     });
     expect(await heldBy(bot)).toEqual([`${CALENDAR}/READ`]);
   });
@@ -2221,6 +2246,225 @@ describe("Escouade (#561) : les demandes qu'un don au collègue IA satisfait", (
       satisfied: [second],
     });
     expect((await inbox()).requests).toEqual([]);
+  });
+
+  /**
+   * Escouade (#597) : la clôture se fait après le don, à part. Une clôture qui échoue laisse le don
+   * répondu en succès et inscrit au registre ; son échec s'inscrit aussi, par son nom seul, et les
+   * demandes restent en attente pour le don suivant.
+   */
+  describe("Escouade (#597) : une clôture qui échoue n'annule pas le don", () => {
+    /** Une erreur de la base, dont le message porte ce qu'aucun registre ne doit garder. */
+    class BaseTombee extends Error {
+      override name = "BaseTombee";
+    }
+    const fail = () => {
+      settleFails = new BaseTombee("ligne lue : secret-de-la-base");
+    };
+    const failedRows = () => eventsOf("app_access.satisfy_failed");
+
+    function expectFailureRecorded(after: Record<string, unknown>) {
+      expect(failedRows()).toHaveLength(1);
+      const [row] = failedRows();
+      expect(row).toMatchObject({
+        targetId: CALENDAR,
+        initiator: { kind: "deployment" },
+        payload: { bot, after: { by: admin, ...after }, error: "BaseTombee" },
+      });
+      expect(row?.actorUserId).toBeUndefined();
+      expect(JSON.stringify(row)).not.toContain("secret-de-la-base");
+    }
+
+    test("actions enregistrées ensemble : réponse 200, ligne plugin.grants_changed, échec inscrit", async () => {
+      await seedCalendar();
+      const asked = await ask(CALENDAR, person);
+      fail();
+      const response = await appAs(admin, "admin").request(
+        `/api/plugins/for/${bot}/apps/${CALENDAR}/grants`,
+        post({ add: [`${CALENDAR}/WRITE`], remove: [] }),
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        ok: true,
+        added: [`${CALENDAR}/WRITE`],
+        removed: [],
+      });
+      expect(await heldBy(bot)).toEqual([`${CALENDAR}/WRITE`]);
+      expect(eventsOf("plugin.grants_changed")).toHaveLength(1);
+      expect(eventsOf("plugin.grants_changed")[0]).toMatchObject({
+        targetId: CALENDAR,
+        actorUserId: admin,
+        payload: { bot, added: [`${CALENDAR}/WRITE`], removed: [] },
+      });
+      expectFailureRecorded({
+        via: "grants_changed",
+        app: CALENDAR,
+        refs: [`${CALENDAR}/WRITE`],
+      });
+      expect((await statusOf(asked.id))?.status).toBe("pending");
+      expect(eventsOf("app_access.satisfied")).toEqual([]);
+
+      // Le don suivant reprend la demande restée en attente.
+      settleFails = null;
+      const next = await appAs(admin, "admin").request(
+        "/api/plugins/grants",
+        post({ kind: "mcp", ref: `${CALENDAR}/READ`, agentId: bot }),
+      );
+      expect(next.status).toBe(200);
+      expect((await statusOf(asked.id))?.status).toBe("satisfied");
+    });
+
+    test("une action donnée seule : réponse 200, don inscrit, échec inscrit", async () => {
+      await seedCalendar();
+      const asked = await ask(CALENDAR, person);
+      fail();
+      const response = await appAs(admin, "admin").request(
+        "/api/plugins/grants",
+        post({ kind: "mcp", ref: `${CALENDAR}/READ`, agentId: bot }),
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ok: true });
+      expect(await heldBy(bot)).toEqual([`${CALENDAR}/READ`]);
+      expect(
+        eventsOf("configuration.changed").filter(
+          (event) => event.payload.change === "plugin_granted",
+        ),
+      ).toHaveLength(1);
+      expectFailureRecorded({
+        via: "grant",
+        app: CALENDAR,
+        refs: [`${CALENDAR}/READ`],
+      });
+      expect((await statusOf(asked.id))?.status).toBe("pending");
+    });
+
+    test("la validation d'une demande : réponse 200, validation inscrite, pas de 409 ensuite", async () => {
+      await seedCalendar();
+      const first = await ask(CALENDAR, person);
+      const second = await ask(CALENDAR, other);
+      fail();
+      const response = await appAs(admin, "admin").request(
+        `/api/plugins/access-requests/${first.id}/approve`,
+        { method: "POST" },
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        request: { id: first.id, status: "approved" },
+        granted: [`${CALENDAR}/READ`],
+        satisfied: [],
+      });
+      expect(eventsOf("app_access.approved")).toHaveLength(1);
+      expectFailureRecorded({
+        via: "approval",
+        app: CALENDAR,
+        refs: [`${CALENDAR}/READ`],
+        request: first.id,
+      });
+      expect((await statusOf(first.id))?.status).toBe("approved");
+      expect((await statusOf(second.id))?.status).toBe("pending");
+    });
+
+    test("le don du propriétaire : réponse 200, don inscrit, échec inscrit", async () => {
+      await seedCalendar();
+      const asked = await ask(CALENDAR, person);
+      fail();
+      const response = await appAs(maker).request(
+        `/api/plugins/for/${bot}/apps/${CALENDAR}/give`,
+        { method: "POST" },
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        granted: [`${CALENDAR}/READ`],
+      });
+      expect(eventsOf("app_access.owner_granted")).toHaveLength(1);
+      expect(failedRows()).toHaveLength(1);
+      expect(failedRows()[0]).toMatchObject({
+        targetId: CALENDAR,
+        initiator: { kind: "deployment" },
+        payload: {
+          bot,
+          after: {
+            by: maker,
+            via: "owner_give",
+            app: CALENDAR,
+            refs: [`${CALENDAR}/READ`],
+          },
+          error: "BaseTombee",
+        },
+      });
+      expect((await statusOf(asked.id))?.status).toBe("pending");
+    });
+  });
+
+  test("Escouade (#597) : la clôture d'une demande d'une autre application est celle du système, avec la référence du don", async () => {
+    // Le collègue IA tient déjà l'agenda, et une demande d'avant #561 l'attend encore.
+    await seedApp({
+      key: CALENDAR,
+      title: "Google Calendar",
+      tools: ["READ"],
+      effects: { READ: "read" },
+    });
+    const old = randomUUID();
+    await database.insert(appAccessRequests).values({
+      id: old,
+      requestedBy: person,
+      agentId: bot,
+      appKey: CALENDAR,
+      appTitle: "Google Calendar",
+      kind: "grant",
+    });
+    // L'administrateur donne une autre application, et rien de l'agenda.
+    await seedApp({
+      key: LINEAR,
+      title: "Linear",
+      tools: ["LIST"],
+      effects: { LIST: "read" },
+      grant: false,
+    });
+    const response = await appAs(admin, "admin").request(
+      "/api/plugins/grants",
+      post({ kind: "mcp", ref: `${LINEAR}/LIST`, agentId: bot }),
+    );
+    expect(response.status).toBe(200);
+    expect(await statusOf(old)).toEqual({
+      status: "satisfied",
+      resolvedBy: "deployment",
+    });
+    const rows = eventsOf("app_access.satisfied");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      targetId: CALENDAR,
+      initiator: { kind: "deployment" },
+      payload: {
+        request: old,
+        app: CALENDAR,
+        after: {
+          by: admin,
+          via: "grant",
+          app: LINEAR,
+          refs: [`${LINEAR}/LIST`],
+        },
+        // Ce qui rend la demande sans objet : l'agenda que le collègue IA tenait déjà.
+        held: { reads: [`${CALENDAR}/READ`], writes: [] },
+      },
+    });
+    expect(rows[0]?.actorUserId).toBeUndefined();
+  });
+
+  test("Escouade (#597) : un accord partiel le dit, une écriture seule ne donne aucune lecture", async () => {
+    await seedCalendar();
+    const asked = await ask(CALENDAR, person);
+    const response = await appAs(admin, "admin").request(
+      `/api/plugins/for/${bot}/apps/${CALENDAR}/grants`,
+      post({ add: [`${CALENDAR}/WRITE`], remove: [] }),
+    );
+    expect(response.status).toBe(200);
+    expect((await statusOf(asked.id))?.status).toBe("satisfied");
+    expect(eventsOf("app_access.satisfied")[0]?.payload).toMatchObject({
+      request: asked.id,
+      after: { via: "grants_changed", refs: [`${CALENDAR}/WRITE`] },
+      held: { reads: [], writes: [`${CALENDAR}/WRITE`] },
+    });
   });
 });
 

@@ -168,6 +168,11 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
    * repris, et la décision pouvait être un refus : lue par défaut, la ligne disait « Autorisé ».
    */
   "approval.resume_closed",
+  /*
+   * Escouade (#597) : la clôture des demandes qu'un don rend sans objet, en échec. Le don tient ; les
+   * demandes, elles, sont restées en attente.
+   */
+  "app_access.satisfy_failed",
 ] as const;
 
 /**

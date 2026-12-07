@@ -1889,9 +1889,9 @@ qui l'a demandé et quand.
 **Valider ne donne que les lectures.** **Valider** active l'application s'il le faut, puis donne au
 collègue IA ses actions en lecture seule, et rien qui envoie, écrit ou supprime. La ligne le dit
 avant le clic : « Valider ne donne à … que les actions en lecture seule de … ». Les écritures se
-donnent action par action sur la page du collègue IA, sous l'application : la ligne y renvoie. Une
-application sans action en lecture seule est refusée avec cette phrase, et la demande reste en
-attente.
+donnent action par action sur la page du collègue IA, sous l'application : la ligne y renvoie. Pour
+une application sans action en lecture seule, la validation est refusée et le dit ; la demande reste
+en attente.
 
 **Un don vaut pour toutes les personnes (#561).** Une application se donne au collègue IA, pas à
 une personne : un seul don vaut pour toutes celles qui lui parlent. Dès qu'un collègue IA reçoit une
@@ -1909,10 +1909,28 @@ Ne satisfont pas une demande :
 - un don d'une application hors service (un courtier sans clé, un jeton manquant) : la demande reste
   en attente, et la valider dit ce qui manque.
 
-Satisfaire une demande ne donne rien de plus : la demande est seulement fermée. Le registre inscrit
-`app_access.satisfied` pour chacune, avec la personne dont le don l'a satisfaite. Une demande restée
+Satisfaire une demande ne donne rien de plus : la demande est seulement fermée. Une demande restée
 en attente d'une version précédente, alors que le collègue IA tenait déjà l'application, part au
-prochain don ou à la prochaine validation qui touche ce collègue IA.
+prochain don ou à la prochaine validation qui touche ce collègue IA, même d'une autre application.
+
+**Ce que dit le registre (#597).** La clôture est faite par le système, pas par la personne qui a
+donné : la ligne `app_access.satisfied` est lancée par « ce déploiement », sans acteur, et la demande
+porte `deployment` comme auteur de sa réponse. Elle cite le don qui l'a précédée (`after` : qui l'a
+fait, par où, quelle application, quelles actions, et la demande validée s'il y en a une). Ce don
+peut porter sur une autre application, dans le cas de la demande d'une version précédente. La ligne
+dit aussi ce que le collègue IA tient de l'application demandée (`held`), en lectures et en
+écritures.
+
+**Un accord partiel ferme la demande.** Une seule action donnée suffit, même une écriture : valider
+la demande ne donnerait rien de plus, car la validation ne complète pas une application déjà
+donnée. La personne ne peut plus redemander, puisque l'application est donnée. Quand `held` n'a
+aucune lecture, donnez les lectures sur la page du collègue IA, sous l'application.
+
+**Le don passe d'abord.** La clôture se fait après le don, à part. Si elle échoue, le don reste fait,
+répondu et inscrit (y compris la ligne `plugin.grants_changed` des actions enregistrées ensemble).
+Le registre inscrit alors `app_access.satisfy_failed`, « Non abouti », avec le nom de l'erreur, et
+les demandes restent en attente jusqu'au prochain don ou à la prochaine validation sur ce collègue
+IA.
 
 ## Brancher Grist
 

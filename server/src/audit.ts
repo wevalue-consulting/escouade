@@ -433,11 +433,22 @@ export const auditEventTypes = [
    * Escouade (#561) : une demande en attente fermée sans qu'on la valide, parce que le collègue IA
    * qu'elle nomme tenait déjà l'application qu'elle demande, donnée pour la demande d'une autre
    * personne, depuis la page de l'application ou par son propriétaire (`SATISFIED_BY`,
-   * `plugins/app-access.ts`). Rien n'est donné par cette ligne : le don a la sienne. L'acteur est la
-   * personne dont le don a satisfait la demande. Cible la clé de l'application ; charge `request`,
-   * `app`, `bot`, `kind` et `requestedBy`.
+   * `plugins/app-access.ts`). Rien n'est donné par cette ligne : le don a la sienne. Escouade
+   * (#597) : la clôture est celle du déploiement (`initiator` `deployment`, sans acteur), et le don
+   * qui l'a précédée est cité dans `after` (`SettleCause` : qui, par où, quelle application, quelles
+   * actions, quelle demande validée). Cible la clé de l'application ; charge `request`, `app`,
+   * `bot`, `kind`, `requestedBy`, `after`, et `held`, les lectures et les écritures que le collègue
+   * IA tient de l'application de la demande.
    */
   "app_access.satisfied",
+  /*
+   * Escouade (#597) : la clôture des demandes satisfaites a échoué après un don. Le don est fait,
+   * répondu et inscrit ; les demandes restent en attente, et le prochain don ou la prochaine
+   * validation sur ce collègue IA les reprend. Lancée par le déploiement, sans acteur. Cible
+   * l'application donnée ; charge `bot`, `after` (le don, comme `app_access.satisfied`) et `error`,
+   * le nom de l'erreur seul, jamais son message, qui peut porter des lignes de la base.
+   */
+  "app_access.satisfy_failed",
   /*
    * A Bot's owner giving one of their own apps to their own Bot, or taking it back, without an
    * administrator (`plugins/owner-grants.ts`). Target the app key; payload `app`, `bot`, and the

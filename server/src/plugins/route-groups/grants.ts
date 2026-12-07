@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEPLOYMENT_INITIATOR } from "../../audit";
 import type { AppVariables } from "../../auth/guards";
 import { currentEdition } from "../../edition";
 import { approveOwnersSharedUse, ownerGrantRefusal } from "../owner-grants";
@@ -8,12 +9,13 @@ import {
   EVERY_BOT_REFUSAL,
   isAlwaysOn,
 } from "../personal-defaults";
+import type { SettleCause } from "../plugin-store/app-access";
 import {
   asSharedUseApproval,
   exposureOf,
   type SharedUseApproval,
 } from "../shared-use";
-import type { PluginKind } from "../store";
+import type { PluginKind, PluginStore } from "../store";
 import type { PluginRouteContext } from "./context";
 
 /**
@@ -62,6 +64,55 @@ export async function sharedGrantApproval(
 }
 
 /**
+ * Escouade (#597) : après un don d'application à ce collègue IA, ferme `satisfied` les demandes en
+ * attente qu'il rend sans objet (`settleAppAccessRequests`), et rend leurs identifiants. Les quatre
+ * routes qui donnent une application l'appellent : la validation d'une demande, une action donnée
+ * seule, les actions enregistrées ensemble, le don du propriétaire.
+ *
+ * APRÈS LE DON, ET À PART. Le don est écrit, et inscrit au registre, avant cet appel. Une clôture
+ * qui échoue ne le défait pas et ne change pas la réponse : avant, elle répondait 500 pour un don
+ * déjà fait, l'enregistrement groupé perdait sa ligne `plugin.grants_changed`, et l'administrateur
+ * qui validait de nouveau une demande déjà validée recevait un 409. L'échec s'inscrit au registre
+ * (`app_access.satisfy_failed`), et les demandes restent en attente : le prochain don ou la
+ * prochaine validation sur ce collègue IA les reprend.
+ *
+ * LE NOM DE L'ERREUR SEUL, au registre comme au journal, jamais son message : celui d'une erreur de
+ * la base peut porter des lignes. Une inscription qui échoue à son tour ne laisse qu'une ligne au
+ * journal ; la réponse reste celle du don.
+ */
+export async function settleAfterGrant(
+  store: Pick<PluginStore, "settleAppAccessRequests" | "recordAppAccessEvent">,
+  input: { agentId: string; after: SettleCause; composioConfigured: boolean },
+): Promise<string[]> {
+  try {
+    return (await store.settleAppAccessRequests(input)).map(
+      (settled) => settled.id,
+    );
+  } catch (error) {
+    const name = error instanceof Error ? error.name : typeof error;
+    console.warn(
+      JSON.stringify({ type: "demandes-satisfaites-en-echec", erreur: name }),
+    );
+    try {
+      await store.recordAppAccessEvent({
+        eventType: "app_access.satisfy_failed",
+        targetId: input.after.app,
+        initiator: DEPLOYMENT_INITIATOR,
+        payload: { bot: input.agentId, after: input.after, error: name },
+      });
+    } catch (again) {
+      console.warn(
+        JSON.stringify({
+          type: "demandes-satisfaites-en-echec-non-inscrit",
+          erreur: again instanceof Error ? again.name : typeof again,
+        }),
+      );
+    }
+    return [];
+  }
+}
+
+/**
  * Granting and revoking a server, skill or Bot, and what a Bot holds.
  *
  * Aucune route n'appelle ici un outil au nom d'un collègue IA. `POST /api/plugins/call`, que le
@@ -90,25 +141,30 @@ export function mountGrantRoutes({
    */
 
   /**
+   * Escouade (#561) : après le don d'une action d'application à ce collègue IA, depuis la page de
+   * l'application ou par son propriétaire, les demandes d'accès en attente qu'il rend sans objet
+   * passent `satisfied` (`settleAppAccessRequests`). Le don d'une compétence ou d'un collègue IA n'en
+   * satisfait aucune : elles ne portent que sur des applications. Après le don et à part (#597) :
+   * voir {@link settleAfterGrant}.
+   */
+  const settleRequests = (
+    agentId: string,
+    context: { var: AppVariables },
+    after: Omit<SettleCause, "by">,
+  ) =>
+    settleAfterGrant(store, {
+      agentId,
+      after: { ...after, by: context.var.actor.id },
+      composioConfigured: Boolean(composio),
+    });
+
+  /**
    * The kinds of grant this API will act on.
    *
    * CHECKED AT RUNTIME, not only in the types. `kind` arrives in a JSON body, so a type annotation
    * on it is a comment: before this, anything at all could be written into the grant table through
    * the ordinary endpoint, and one kind that was never meant to be settable this way already could.
    */
-  /**
-   * Escouade (#561) : après le don d'une action d'application à ce collègue IA, depuis la page de
-   * l'application ou par son propriétaire, les demandes d'accès en attente qu'il rend sans objet
-   * passent `satisfied` (`settleAppAccessRequests`). Le don d'une compétence ou d'un collègue IA n'en
-   * satisfait aucune : elles ne portent que sur des applications.
-   */
-  const settleRequests = (agentId: string, context: { var: AppVariables }) =>
-    store.settleAppAccessRequests({
-      agentId,
-      by: context.var.actor.id,
-      composioConfigured: Boolean(composio),
-    });
-
   const GRANT_KINDS = new Set<PluginKind>(["mcp", "skill", "bot"]);
   const asGrantKind = (value: unknown): PluginKind | null =>
     typeof value === "string" && GRANT_KINDS.has(value as PluginKind)
@@ -432,7 +488,12 @@ export function mountGrantRoutes({
         serverId: grantRef.split("/")[0] ?? "",
         ownerId: context.var.actor.id,
       });
-    if (kind === "mcp") await settleRequests(grantAgentId, context);
+    if (kind === "mcp")
+      await settleRequests(grantAgentId, context, {
+        via: "grant",
+        app: grantRef.split("/")[0] ?? "",
+        refs: [grantRef],
+      });
     return context.json({ ok: true });
   });
 
@@ -629,7 +690,6 @@ export function mountGrantRoutes({
           ownerId: context.var.actor.id,
         });
       for (const ref of remove) await store.revoke("mcp", ref, agentId, by);
-      if (add.length > 0) await settleRequests(agentId, context);
       await store.recordGrantsChanged({
         app,
         agentId,
@@ -639,6 +699,16 @@ export function mountGrantRoutes({
         removed: remove,
         ...(parsed.data.authoring ? { authoring: parsed.data.authoring } : {}),
       });
+      /*
+       * Escouade (#597) : après la ligne `plugin.grants_changed`, jamais avant. La clôture qui échoue
+       * ne l'empêche plus d'être écrite, et la réponse reste celle des actions enregistrées.
+       */
+      if (add.length > 0)
+        await settleRequests(agentId, context, {
+          via: "grants_changed",
+          app,
+          refs: add,
+        });
       return context.json({ ok: true, added: add, removed: remove });
     },
   );
