@@ -11,7 +11,6 @@ import {
   graphIdSegment,
   listTools,
 } from "../src/plugins/microsoft-graph";
-import { startFakeMicrosoft } from "./support/fake-microsoft";
 import {
   CONNEXION_COUPEE,
   CONNEXION_COUPEE_LUE,
@@ -22,6 +21,7 @@ import {
   MESSAGES_A_ADRESSE,
   piegeAvecAdresse,
 } from "./support/erreurs-reseau";
+import { startFakeMicrosoft } from "./support/fake-microsoft";
 
 /**
  * Le serveur d'outils Microsoft 365, contre un faux Graph.
@@ -141,6 +141,7 @@ describe("ce que le connecteur propose", () => {
         "list_recent_mail",
         "read_file",
         "read_mail",
+        "save_file_to_computer",
         "search_files",
         "search_mail",
       ].sort(),
@@ -163,7 +164,11 @@ describe("ce que le connecteur propose", () => {
       ...(entry?.writeTools ?? []),
     ].sort();
     expect(declared).toEqual([...names].sort());
-    expect(entry?.writeTools).toEqual(["create_draft", "create_event"]);
+    expect(entry?.writeTools).toEqual([
+      "create_draft",
+      "create_event",
+      "save_file_to_computer",
+    ]);
   });
 
   test("le connecteur ne demande pas le droit d'envoyer", () => {

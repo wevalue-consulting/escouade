@@ -7,7 +7,11 @@ import {
   HANDLED_BY_PERSON,
 } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
-import type { ApprovalCandidate } from "../src/approvals/types";
+import type {
+  ApprovalAction,
+  ApprovalCandidate,
+  RuleBehaviour,
+} from "../src/approvals/types";
 import { createDatabase } from "../src/db/client";
 import {
   approvalTeamRules,
@@ -186,6 +190,172 @@ test("'Always allow here' saves a personal allow rule that the gate then honours
     ),
   ).resolves.toBeUndefined();
   await store.setEnabled(owner, false);
+});
+
+const outilDepot = "microsoft-365/save_file_to_computer";
+const idsSource = { driveId: "lecteur-test", itemId: "fichier-test" };
+
+async function depotAvecRegles(
+  connecteur?: RuleBehaviour,
+  poste?: RuleBehaviour,
+) {
+  const contexte = candidate().continuation;
+  if (!contexte) throw new Error("Conversation de test absente.");
+  const depot = candidate({
+    botId: `${prefix}-${randomUUID()}`,
+    toolRef: outilDepot,
+    scope: "microsoft-365",
+    effect: "write",
+    args: idsSource,
+    writesToComputer: true,
+    continuation: { ...contexte, toolName: outilDepot, args: idsSource },
+  });
+  const regle = (toolRef: string, scope: string, behaviour: RuleBehaviour) => ({
+    botId: depot.botId,
+    toolRef,
+    scope,
+    behaviour,
+    effect: "write",
+  });
+  if (connecteur)
+    await service.createRule(
+      owner,
+      regle(outilDepot, "microsoft-365", connecteur),
+    );
+  if (poste)
+    await service.createRule(
+      owner,
+      regle("computer_write_file", "workspace", poste),
+    );
+  const carte = async () =>
+    (await service.inbox(owner)).requests.filter(
+      (request) => request.action.botId === depot.botId,
+    );
+  return { depot, carte };
+}
+
+test.each([
+  ["allow", "allow", "allow"],
+  ["ask", "allow", "ask"],
+  ["allow", "ask", "ask"],
+  ["ask", "hand_off", "hand_off"],
+  ["hand_off", "ask", "hand_off"],
+] as const)(
+  "dépôt avec les règles %s du connecteur et %s du poste",
+  async (connecteur, poste, attendu) => {
+    const { depot, carte } = await depotAvecRegles(connecteur, poste);
+    if (attendu === "allow") {
+      await expect(service.gate(depot)).resolves.toBeUndefined();
+      expect(await carte()).toBeEmpty();
+      return;
+    }
+    expect(await suspends(service.gate(depot))).toBe(true);
+    const cartes = await carte();
+    expect(cartes).toHaveLength(1);
+    const demande = cartes[0];
+    if (!demande) throw new Error("La validation manque.");
+    expect(demande.action.toolRef).toBe(outilDepot);
+    expect(demande.action.args).toEqual(idsSource);
+    expect(demande.action.policy?.behaviour).toBe(attendu);
+    if (attendu === "hand_off")
+      await expect(
+        service.decide(owner, demande.id, "allow_once"),
+      ).rejects.toThrow();
+    if (poste !== "allow") {
+      await expect(
+        service.decide(owner, demande.id, "allow_always"),
+      ).rejects.toThrow();
+      await expect(
+        service.decide(owner, demande.id, "allow_conversation"),
+      ).rejects.toThrow();
+    }
+    await service.decide(owner, demande.id, "deny");
+    const suite = depot.continuation;
+    if (!suite) throw new Error("Conversation de test absente.");
+    await expect(
+      service.gate({
+        ...depot,
+        continuation: { ...suite, toolCallId: randomUUID() },
+      }),
+    ).rejects.toThrow("declined");
+    expect(await carte()).toHaveLength(1);
+  },
+);
+
+test("une autorisation du connecteur laisse la carte fermée exigée par le poste en attente", async () => {
+  const { depot, carte } = await depotAvecRegles("ask", "ask");
+  expect(await suspends(service.gate(depot))).toBe(true);
+  const [demande] = await carte();
+  if (!demande) throw new Error("La validation manque.");
+  expect(demande.action.policy?.closed).toBe(true);
+  await service.createRule(owner, {
+    botId: depot.botId,
+    toolRef: outilDepot,
+    effect: "write",
+    scope: "microsoft-365",
+    behaviour: "allow",
+  });
+  expect((await store.get(owner, demande.id)).status).toBe("pending");
+});
+
+test("désactiver le réglage général retire ses cartes et conserve les dépôts qui demandent par une règle", async () => {
+  await service.setPreferences(owner, { enabled: true });
+  try {
+    const general = await depotAvecRegles();
+    const autre = candidate({
+      toolRef: "mcp/drive/nommer_un_dossier",
+      scope: "drive",
+    });
+    const connecteur = await depotAvecRegles("ask");
+    const poste = await depotAvecRegles(undefined, "ask");
+    for (const action of [general.depot, autre, connecteur.depot, poste.depot])
+      expect(await suspends(service.gate(action))).toBe(true);
+    const [seulReglage] = await general.carte();
+    const decision = seulReglage?.action.policy;
+    if (!decision) throw new Error("La décision de validation manque.");
+    expect(decision.source).toBe("default");
+    expect(decision.closed).toBeUndefined();
+    await service.setPreferences(owner, { enabled: false });
+    expect((await general.carte())[0]?.status).toBe("denied");
+    const demandes = await store.list(owner);
+    expect(
+      demandes.find(
+        (demande) =>
+          demande.action.toolCallId === autre.continuation?.toolCallId,
+      )?.status,
+    ).toBe("denied");
+    expect((await connecteur.carte())[0]?.status).toBe("pending");
+    expect((await poste.carte())[0]?.status).toBe("pending");
+  } finally {
+    await service.setPreferences(owner, { enabled: false });
+  }
+});
+
+test("l'accord demandé par le poste reprend le fichier du connecteur une seule fois", async () => {
+  const { depot, carte } = await depotAvecRegles("allow", "ask");
+  expect(await suspends(service.gate(depot))).toBe(true);
+  const [demande] = await carte();
+  if (!demande) throw new Error("La validation manque.");
+  expect(demande.action.policy?.closed).toBe(true);
+  await service.decide(owner, demande.id, "allow_once");
+  const depots: unknown[] = [];
+  const execute = async (action: ApprovalAction) => {
+    expect(action.toolRef).toBe(outilDepot);
+    await service.gate(depot);
+    depots.push(action.args);
+    return { path: "import-exemple.csv", size: 2, sha256: "a".repeat(64) };
+  };
+  const suite = {
+    execute,
+    validate: (action: ApprovalAction) =>
+      service.validateReentry(action, () => execute(action)),
+    continue: async () => {},
+  };
+  await service.resume(owner, demande.id, suite);
+  await service.resume(owner, demande.id, suite);
+  expect(depots).toEqual([idsSource]);
+  expect(await carte()).toHaveLength(1);
+  expect((await store.get(owner, demande.id)).status).toBe("completed");
 });
 
 test("every non-trivial verdict is on the audit trail with its initiator", async () => {

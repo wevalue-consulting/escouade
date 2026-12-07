@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { contentDisposition, downloadHeaders } from "./file-download";
+import {
+  contentDisposition,
+  downloadHeaders,
+  readBytesAtMost,
+} from "./file-download";
 
 describe("workspace download headers", () => {
   test("declares an opaque attachment and its exact byte length", () => {
@@ -28,5 +32,44 @@ describe("workspace download headers", () => {
 
     expect(headers.get("content-disposition")).not.toMatch(/[\r\n]/);
     expect(headers.get("x-injected")).toBeNull();
+  });
+});
+
+describe("lire les octets dans la limite du transfert", () => {
+  test("accepte un corps vide et plusieurs blocs jusqu'à la limite exacte", async () => {
+    expect(await readBytesAtMost(new Response(null), 0)).toEqual(
+      new Uint8Array(),
+    );
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(Uint8Array.of(0, 0xff));
+        controller.enqueue(Uint8Array.of(0x80));
+        controller.close();
+      },
+    });
+    expect(await readBytesAtMost({ body }, 3)).toEqual(
+      Uint8Array.of(0, 0xff, 0x80),
+    );
+  });
+
+  test("arrête la source au bloc qui dépasse la limite des octets reçus", async () => {
+    let blocs = 0;
+    let arrete = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          blocs++;
+          controller.enqueue(Uint8Array.of(1, 2));
+          if (blocs === 4) controller.close();
+        },
+        cancel() {
+          arrete = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    expect(await readBytesAtMost({ body }, 3)).toBeNull();
+    expect(blocs).toBe(2);
+    expect(arrete).toBe(true);
   });
 });

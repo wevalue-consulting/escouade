@@ -3,7 +3,7 @@ import { setDefaultAutoSelectFamily } from "node:net";
 import { join } from "node:path";
 import { type ServerWebSocket, serve } from "bun";
 import type { ConsoleMessage, Page } from "playwright";
-import { downloadHeaders } from "../../shared/file-download";
+import { downloadHeaders, readBytesAtMost } from "../../shared/file-download";
 import {
   isPersonBrowserId,
   RECORDER_DIR_ENV,
@@ -95,6 +95,7 @@ import {
 import { startVirtualDisplay } from "./virtual-display";
 import { applyWebBotAuthPush } from "./web-bot-auth";
 import {
+  DEFAULT_WORKSPACE_LIMITS,
   WorkspaceFileError,
   WorkspaceFileNotFoundError,
   WorkspaceFileTooLargeError,
@@ -1875,6 +1876,46 @@ serve<StreamData & TerminalSocketData>({
       }
 
       if (url.pathname === "/files/write" && request.method === "POST") {
+        if (
+          request.headers.get("content-type") === "application/octet-stream"
+        ) {
+          const length = request.headers.get("content-length");
+          if (length === null || !/^\d+$/.test(length))
+            return json({ error: "La taille du fichier est requise." }, 411);
+          if (Number(length) > DEFAULT_WORKSPACE_LIMITS.writeBytes)
+            return json(
+              { error: "Le fichier dépasse la limite du poste." },
+              413,
+            );
+          try {
+            const bytes = await readBytesAtMost(
+              request,
+              DEFAULT_WORKSPACE_LIMITS.writeBytes,
+            );
+            if (bytes === null)
+              return json(
+                { error: "Le fichier dépasse la limite du poste." },
+                413,
+              );
+            if (bytes.byteLength !== Number(length))
+              return json(
+                { error: "Le transfert du fichier est incomplet." },
+                400,
+              );
+            const { files } = await workspaces.for(botId);
+            return json(
+              await files.writeImport(
+                url.searchParams.get("path") ?? "",
+                bytes,
+              ),
+            );
+          } catch (error) {
+            return json(
+              { error: "Le fichier n'a pas pu être enregistré." },
+              fileStatus(error),
+            );
+          }
+        }
         const body = (await request.json().catch(() => null)) as {
           path?: unknown;
           contents?: unknown;

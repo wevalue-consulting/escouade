@@ -12,11 +12,16 @@ import { surUneLigne } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
 import {
+  MAX_COMPUTER_FILE_BYTES,
+  type SaveFileToComputer,
+  saveDownloadedFile,
+} from "./fichier-ordinateur";
+import {
   commeLu,
+  luEnEntier,
   markdownLine,
   markdownLinkText,
   markdownText,
-  luEnEntier,
   messageDuReseau,
   PORTE_UNE_ADRESSE,
   reseauDit,
@@ -152,6 +157,18 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       required: ["fileId"],
     },
   },
+  {
+    name: "save_file_to_computer",
+    description:
+      "Copie le fichier original sur l'ordinateur du collègue IA. Rend le chemin, la taille et l'empreinte SHA-256.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        fileId: { type: "string", description: "Identifiant du fichier." },
+      },
+      required: ["fileId"],
+    },
+  },
 ]);
 
 /**
@@ -165,6 +182,7 @@ type Connection = {
   url: string;
   token?: string;
   actorId?: string;
+  saveFileToComputer?: SaveFileToComputer;
   signal?: AbortSignal;
 };
 
@@ -574,8 +592,11 @@ export async function callTool(
   toolName: string,
   args: Record<string, unknown>,
 ): Promise<McpCallResult> {
-  return await avecArret(connection.signal, "Google Drive", true, () =>
-    appeler(connection, toolName, args),
+  return await avecArret(
+    connection.signal,
+    "Google Drive",
+    toolName !== "save_file_to_computer",
+    () => appeler(connection, toolName, args),
   );
 }
 
@@ -635,22 +656,40 @@ async function appeler(
     );
   }
 
-  if (toolName === "read_file_content") {
+  const copier = toolName === "save_file_to_computer";
+  if (toolName === "read_file_content" || copier) {
+    if (copier && (!connection.actorId || !connection.saveFileToComputer)) {
+      return {
+        ...failure(
+          "La copie demande le compte de la personne et un ordinateur autorisé.",
+        ),
+        definitive: true,
+      };
+    }
     const fileId = stringArg("fileId");
-    if (!fileId) return failure("A file id is needed to read a file.");
+    if (!fileId)
+      return failure(
+        copier
+          ? "Indiquez l'identifiant du fichier à copier."
+          : "A file id is needed to read a file.",
+      );
 
     /*
      * The type is looked up first, because how a file is read depends on what it is. A Doc has no
      * bytes and must be exported; anything else is downloaded. Asking Drive rather than guessing from
      * the name means a mislabelled file still reads correctly.
      */
+    // La copie ne suit aucune redirection, ni pour les métadonnées ni pour l'original.
+    const redirect = copier ? "manual" : "follow";
     const metadata = await request(
       connection,
       `/files/${encodeURIComponent(fileId)}`,
       {
         ...SHARED_DRIVES,
-        fields: "id,name,mimeType,shortcutDetails(targetId,targetMimeType)",
+        fields:
+          "id,name,mimeType,size,shortcutDetails(targetId,targetMimeType)",
       },
+      redirect,
     );
     if (!metadata.ok) return failure(metadata.message);
     let file = (await metadata.response.json()) as DriveFile;
@@ -675,11 +714,42 @@ async function appeler(
       const target = await request(
         connection,
         `/files/${encodeURIComponent(targetId)}`,
-        { ...SHARED_DRIVES, fields: "id,name,mimeType" },
+        { ...SHARED_DRIVES, fields: "id,name,mimeType,size" },
+        redirect,
       );
       if (!target.ok) return failure(target.message);
       file = (await target.response.json()) as DriveFile;
       readId = targetId;
+    }
+
+    const download = () =>
+      request(
+        connection,
+        `/files/${encodeURIComponent(readId)}`,
+        { ...SHARED_DRIVES, alt: "media" },
+        redirect,
+      );
+    if (copier) {
+      // Un document natif s'exporte dans un autre format. Il n'a pas d'original à copier.
+      if (file.mimeType?.startsWith("application/vnd.google-apps."))
+        return {
+          ...failure(
+            "Cet élément Google Drive n'a pas de fichier original à copier.",
+          ),
+          definitive: true,
+        };
+      if (Number(file.size) > MAX_COMPUTER_FILE_BYTES)
+        return {
+          ...failure("Le fichier dépasse la taille maximale de copie."),
+          definitive: true,
+        };
+      const content = await download();
+      if (!content.ok) return failure(content.message);
+      return saveDownloadedFile(
+        connection,
+        file.name || readId,
+        content.response,
+      );
     }
 
     const exportAs = file.mimeType ? EXPORTABLE.get(file.mimeType) : undefined;
@@ -731,10 +801,7 @@ async function appeler(
           `/files/${encodeURIComponent(readId)}/export`,
           { mimeType: exportAs },
         )
-      : await request(connection, `/files/${encodeURIComponent(readId)}`, {
-          ...SHARED_DRIVES,
-          alt: "media",
-        });
+      : await download();
     if (!content.ok) return failure(content.message);
 
     if (office) {

@@ -10,15 +10,6 @@ import {
 import { productName } from "@openbot/shared/product-name";
 import { APPROVAL_PREVIEW_CHARS } from "../approvals/types";
 import {
-  ADRESSE_ILLISIBLE,
-  adresseLue,
-  cleanText,
-  extractPdfText,
-  pdfCutNote,
-  pdfFileRefusal,
-  surUneLigne,
-} from "../documents/pdf-text";
-import {
   officeToolResult,
   officeWithoutReader,
 } from "../documents/office-result";
@@ -27,8 +18,22 @@ import {
   claimsToBeOffice,
   officeFileRefusal,
 } from "../documents/office-text";
+import {
+  ADRESSE_ILLISIBLE,
+  adresseLue,
+  cleanText,
+  extractPdfText,
+  pdfCutNote,
+  pdfFileRefusal,
+  surUneLigne,
+} from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
+import {
+  MAX_COMPUTER_FILE_BYTES,
+  type SaveFileToComputer,
+  saveDownloadedFile,
+} from "./fichier-ordinateur";
 import { asResult, codeCourt, isTextual } from "./google-drive-rest";
 import { jsonWithin } from "./lasuite-docs";
 import {
@@ -278,11 +283,24 @@ const TOOLS: readonly McpTool[] = Object.freeze([
       required: ["driveId", "itemId"],
     },
   },
+  {
+    name: "save_file_to_computer",
+    description:
+      "Save the original bytes of a OneDrive or SharePoint file to your computer. Use the driveId and itemId from search_files. Returns the path, size in bytes and SHA-256 digest.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        driveId: { type: "string", description: "The file's driveId." },
+        itemId: { type: "string", description: "The file's itemId." },
+      },
+      required: ["driveId", "itemId"],
+    },
+  },
 ]);
 
 /**
  * `actorId` : la personne pour qui l'appel est fait, que le transport passe à chaque connecteur
- * (`plugin-store/calls.ts`). Seule la lecture des PDF s'en sert, pour nommer sa voie (`pdfReader`).
+ * (`plugin-store/calls.ts`). Il nomme la voie de lecture des documents et la personne qui dépose le fichier.
  *
  * `signal` : l'arrêt du tour (#379). Il coupe chaque requête de lecture, jamais celle qui écrit
  * (`write`, voir `graph`) : voir `arret-des-appels.ts`.
@@ -291,6 +309,7 @@ type Connection = {
   url: string;
   token?: string;
   actorId?: string;
+  saveFileToComputer?: SaveFileToComputer;
   signal?: AbortSignal;
 };
 
@@ -991,6 +1010,7 @@ export async function readBeforeApproval(
 const ECRITURES: ReadonlySet<string> = new Set([
   "create_draft",
   "create_event",
+  "save_file_to_computer",
 ]);
 
 /**
@@ -1410,23 +1430,34 @@ async function appeler(
     };
   }
 
-  if (toolName === "read_file") {
+  if (toolName === "read_file" || toolName === "save_file_to_computer") {
     const drive = graphIdSegment(args.driveId);
     const item = graphIdSegment(args.itemId);
     if (!drive || !item) {
       return failure(
-        "read_file needs the driveId and itemId that search_files returned.",
+        `${toolName} needs the driveId and itemId that search_files returned.`,
       );
     }
     const identifiers = {
       file: `${String(args.driveId)}/${String(args.itemId)}`,
     };
+    if (
+      toolName === "save_file_to_computer" &&
+      (!connection.actorId?.trim() || !connection.saveFileToComputer)
+    )
+      return {
+        ...refusal(
+          "Saving a file requires the person's connection and an available computer.",
+        ),
+        identifiers,
+      };
     /*
      * Escouade (#651) : la ligne de départ d'un fichier texte, vérifiée avant toute requête. Elle
      * ne choisit que l'endroit où la lecture commence DANS le fichier demandé : elle n'entre dans
      * aucune adresse, et chaque appel garde le même plafond (`readLines`).
      */
-    const startLine = startLineOf(args.startLine);
+    const startLine =
+      toolName === "read_file" ? startLineOf(args.startLine) : 1;
     if (startLine === null) {
       return {
         ...failure(
@@ -1465,6 +1496,8 @@ async function appeler(
     const inline = markdownText(name);
     const atLineStart = markdownLine(name);
     if (!file?.file) {
+      if (toolName === "save_file_to_computer")
+        return { ...refusal("This item is not a file."), identifiers };
       return {
         ...refusal(
           `${atLineStart} is a folder or not a file, so it has no text to read.`,
@@ -1472,6 +1505,15 @@ async function appeler(
         identifiers,
       };
     }
+    if (
+      toolName === "save_file_to_computer" &&
+      typeof file.size === "number" &&
+      file.size > MAX_COMPUTER_FILE_BYTES
+    )
+      return {
+        ...refusal("This file exceeds the computer's file size limit."),
+        identifiers,
+      };
     const pdf = looksLikePdf(file.file.mimeType, name);
     /*
      * Escouade (#571) : un document Word ou OpenDocument se lit comme une pièce jointe, par le même
@@ -1488,10 +1530,20 @@ async function appeler(
         identifiers,
       };
     }
-    if (!pdf && !office && claimsToBeLegacyOffice(file.file.mimeType, name)) {
+    if (
+      toolName === "read_file" &&
+      !pdf &&
+      !office &&
+      claimsToBeLegacyOffice(file.file.mimeType, name)
+    ) {
       return { ...refusal(officeFileRefusal("legacy", inline)), identifiers };
     }
-    if (!pdf && !office && !isTextual(file.file.mimeType)) {
+    if (
+      toolName === "read_file" &&
+      !pdf &&
+      !office &&
+      !isTextual(file.file.mimeType)
+    ) {
       // Entre `<…>` : l'interface ne fait pas de lien d'une adresse nue (#367, point 1).
       const link = markdownAutolink(file.webUrl);
       // Le type, que Graph déduit du nom donné par qui a déposé le fichier : écrit comme le nom.
@@ -1594,6 +1646,11 @@ async function appeler(
         };
       }
     }
+    if (toolName === "save_file_to_computer")
+      return {
+        ...(await saveDownloadedFile(connection, name, response)),
+        identifiers,
+      };
     if (pdf) {
       return {
         ...(await pdfResult(name, response, pdfReader(connection))),

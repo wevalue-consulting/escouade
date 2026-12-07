@@ -20,12 +20,14 @@
  * The refs are opaque to the caller precisely so that the server holds the mapping.
  */
 
+import { createHash } from "node:crypto";
 import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import type {
   ControlRequestInput,
   RequestHelpInput,
   RequestHelpSource,
 } from "@openbot/shared/computer-control";
+import { MAX_COMPUTER_FILE_BYTES } from "@openbot/shared/file-download";
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import {
@@ -295,6 +297,13 @@ export interface ComputerGateway {
     actor: ActionActor,
     input: WriteFileInput,
   ): Promise<WriteFileResult>;
+  /** Interne au connecteur, après validation de la source et de computer_write_file dans workspace. */
+  saveFileToComputer(
+    seat: ComputerSeat,
+    actor: ActionActor,
+    name: string,
+    bytes: Uint8Array,
+  ): Promise<{ path: string; size: number; sha256: string }>;
   control(seat: ComputerSeat, requestId?: string): Promise<ControlState>;
   /** `source` is `manual` for a person taking the wheel themselves; the Bot's own requests are `model`. */
   requestHelp(
@@ -702,6 +711,7 @@ export function createComputerGateway(
       signal?: AbortSignal;
     },
     run: (address?: string) => Promise<T>,
+    validation?: "déjà vérifiée par le connecteur",
   ): Promise<T> {
     const { ref, filePath, snapshotId } = subject;
     // Loaded from the store, not this process's memory: the snapshot these refs belong to was very
@@ -848,28 +858,29 @@ export function createComputerGateway(
         );
       }
       const continuation = currentApprovalContext();
-      approval = await options.approvalGate?.({
-        actorId: actor.id,
-        botId: seat.botId,
-        toolRef: toolName,
-        effect: approvalEffectOf(intent),
-        scope: approvalScopeOf({
-          filePath,
-          command: subject.command,
-          pageUrl,
-        }),
-        args: continuation?.args ?? { ...subject, signal: undefined },
-        target: {
-          pageUrl,
-          ...(element ? { element, snapshotId } : {}),
-          ...(filePath ? { filePath } : {}),
-        },
-        continuation,
-        declined: auditRow({
-          ...subjectOf,
-          refusal: { kind: "person_declined", reason: DECLINED_BY_PERSON },
-        }),
-      });
+      if (!validation)
+        approval = await options.approvalGate?.({
+          actorId: actor.id,
+          botId: seat.botId,
+          toolRef: toolName,
+          effect: approvalEffectOf(intent),
+          scope: approvalScopeOf({
+            filePath,
+            command: subject.command,
+            pageUrl,
+          }),
+          args: continuation?.args ?? { ...subject, signal: undefined },
+          target: {
+            pageUrl,
+            ...(element ? { element, snapshotId } : {}),
+            ...(filePath ? { filePath } : {}),
+          },
+          continuation,
+          declined: auditRow({
+            ...subjectOf,
+            refusal: { kind: "person_declined", reason: DECLINED_BY_PERSON },
+          }),
+        });
     } catch (error) {
       // Waiting for the person, or the re-check before an approved action runs: nothing was attempted
       // and nothing was refused, so there is nothing to record yet.
@@ -1611,6 +1622,42 @@ export function createComputerGateway(
       ).then((result) =>
         // What a command prints can be anything it fetched, so the output is marked.
         withUntrustedNotice(result, "command output", ["stdout", "stderr"]),
+      );
+    },
+
+    async saveFileToComputer(seat, actor, name, bytes) {
+      if (bytes.byteLength > MAX_COMPUTER_FILE_BYTES)
+        throw new Error("Le fichier dépasse la limite du poste.");
+      const extension = /\.([a-z0-9]{1,10})$/i.exec(name)?.[1]?.toLowerCase();
+      const path = `import-${crypto.randomUUID()}${extension ? `.${extension}` : ""}`;
+      const expected = createHash("sha256").update(bytes).digest("hex");
+      return govern(
+        "computer_write_file",
+        seat,
+        actor,
+        { filePath: path },
+        async () => {
+          const receipt = await transport.call<{
+            size: number;
+            sha256: string;
+          }>(
+            at(seat, await locate(seat)),
+            addressOf(seat),
+            `/files/write?path=${path}`,
+            {
+              method: "POST",
+              headers: {
+                "content-type": "application/octet-stream",
+                "content-length": String(bytes.byteLength),
+              },
+              body: new Blob([Buffer.from(bytes)]),
+            },
+          );
+          if (receipt?.size !== bytes.byteLength || receipt.sha256 !== expected)
+            throw new Error("Le poste n'a pas confirmé les octets du fichier.");
+          return { path, size: receipt.size, sha256: expected };
+        },
+        "déjà vérifiée par le connecteur",
       );
     },
 

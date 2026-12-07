@@ -16,7 +16,8 @@ Microsoft 365 et le vrai modèle (#578). Faites d'abord l'essai avec les fichier
 
 - **Microsoft 365**, branché par votre administration, et votre compte connecté (voir
   [Microsoft 365](agents.md#microsoft-365--courriels-agenda-fichiers)). Une tâche programmée tourne
-  sans vous : connectez votre compte avant, dans une conversation avec le collègue IA.
+  sans vous. Connectez votre compte dans une conversation avec le collègue IA. Vérifiez que
+  celui-ci peut chercher le fichier et utiliser l'outil `save_file_to_computer` de Microsoft 365.
 - **Un collègue IA qui a un ordinateur** (voir [Voir ce qu'il fait](agents.md#voir-ce-quil-fait)).
   Sans ordinateur, il ne peut pas lancer le calcul. La consigne lui demande alors de ne pas rendre
   la note et de vous le dire.
@@ -46,19 +47,13 @@ montants ont une virgule décimale, deux décimales, aucun séparateur de millie
 (`3180000,00`). Le calcul refuse un autre format : réglez l'export de votre logiciel, ou
 enregistrez-le à nouveau dans ce format. Les données sont fictives.
 
-**Enregistrez en UTF-8.** Certains logiciels exportent en Windows-1252 (« ANSI »). Le collègue IA
-lit alors les montants, mais chaque lettre accentuée devient `�` (#654).
+**Enregistrez en UTF-8.** Certains logiciels exportent en Windows-1252 (« ANSI »). Le script lit le CSV en UTF-8.
+Convertissez l'export en UTF-8 dans votre logiciel avant de le déposer.
 
-**L'export au chapitre, pas au détail.** Un fichier texte lu dans OneDrive se lit par tranches
-d'environ 20 000 caractères, en lignes entières. Chaque lecture dit au collègue IA la dernière ligne
-lue et comment lire la suite. L'export détaillé d'exemple, par article et par fonction
-([execution-detaillee-2026-11.csv](exemples/execution-budget/execution-detaillee-2026-11.csv),
-407 lignes), se lit entier en trois appels : les lignes 1 à 181, puis 182 à 348, puis 349 à 408 (la
-ligne 1 est celle des en-têtes). La consigne, elle, lit chaque fichier en une seule fois, et
-s'arrête si la lecture est coupée : d'où l'export au chapitre. Le même exemple, converti en classeur
-Excel, est coupé plus tôt, après 61 lignes : chaque valeur y porte sa cellule (#658). L'export au
-chapitre et le budget voté d'exemple passent entiers. Pour regarder le détail une fois, joignez
-l'export détaillé à un message : joint, un fichier texte est lu jusqu'à 120 000 caractères.
+**Choisissez l'export au chapitre.** Le script compare un budget et une exécution qui ont une
+ligne par chapitre. Un export détaillé par article et par fonction a une autre structure.
+Le dépôt conserve les octets du CSV, dans la limite de 1 000 000 octets par fichier. Il renvoie
+son chemin sur l'ordinateur, sa taille et son empreinte SHA-256.
 
 ## Installer le calcul sur son ordinateur
 
@@ -166,9 +161,8 @@ Le script lit les deux fichiers. Il refuse de calculer, et écrit « CONTRÔLE �
 Sinon, il écrit une ligne par chapitre : voté, ouverts, ouverts - voté, mandaté, reste à mandater et
 taux de mandatement.
 
-Ces contrôles ont une raison. Aucun outil ne copie un fichier de OneDrive sur l'ordinateur du
-collègue IA : il y recopie le texte qu'il a lu. Un montant mal recopié change la somme de sa
-section, et le contrôle l'arrête. Une ligne perdue, chapitre ou `Total`, l'arrête aussi.
+Ces contrôles portent sur les fichiers d'origine. Une ligne de chapitre absente ou un écart
+avec le total du logiciel de finances arrête le calcul.
 
 ## Créer la tâche programmée
 
@@ -183,20 +177,19 @@ Dans **Tâches programmées**, cliquez sur **Nouvelle tâche programmée** :
 Adaptez le nom du dossier et l'exercice. La consigne tient dans les 2 000 caractères de **Ce qu'il
 faut faire**.
 
-> Lis dans mon OneDrive, dossier « Suivi budgétaire », le budget voté budget-vote-2026.csv, puis le
-> plus récent des exports nommés execution-chapitres-AAAA-MM.csv. Si une lecture finit par
-> « [truncated », arrête-toi : dis quel fichier est trop long.
+> Cherche dans mon OneDrive, dossier « Suivi budgétaire », le budget voté budget-vote-2026.csv et
+> le plus récent des exports nommés execution-chapitres-AAAA-MM.csv. Dépose chaque original avec
+> save_file_to_computer. Garde son nom et le chemin rendu. Si un dépôt échoue, dis quel fichier
+> manque et arrête le calcul.
 >
-> Ne calcule aucun montant de tête. Enregistre sur ton ordinateur le texte lu de chaque fichier, tel
-> quel, sous le même nom. Lance ensuite bun ecarts-budget.mjs, suivi du nom du budget voté puis de
-> celui de l'export. Si tu ne peux pas lancer la commande, ne rédige pas de note : dis-le, avec la
-> raison. Si la commande échoue ou écrit « CONTRÔLE ÉCHOUÉ », ne rédige pas de note : recopie son
-> message. Efface ensuite les deux copies, jamais le script.
+> Lance bun ecarts-budget.mjs avec le chemin du budget voté puis celui de l'export. Si tu ne peux
+> pas lancer la commande, ne rédige pas de note : dis-le, avec la raison. Si la commande échoue ou
+> écrit « CONTRÔLE ÉCHOUÉ », rapporte son message. Efface ensuite les deux fichiers déposés.
 >
 > Rédige une note d'une page sur l'exécution à la fin du mois de l'export. D'abord les chapitres
 > dont « ouverts - voté » n'est pas nul. Puis, pour chaque section, les chapitres au taux de
 > mandatement le plus bas et le plus haut. Reprends chaque montant et chaque taux tels que la
-> commande les écrit. Après chacun, donne sa source entre parenthèses : le fichier, la section et le
+> commande les écrit. Après chacun, donne sa source entre parenthèses : le nom du fichier dans OneDrive, la section et le
 > chapitre. Pour un écart au budget voté, cite les deux fichiers. Un chiffre sans source s'écrit
 > « à vérifier ». Ne donne aucune cause d'écart que les fichiers ne donnent pas : écris « cause à
 > vérifier ».
@@ -242,18 +235,15 @@ mandatement le plus bas et le plus haut de chaque section.
   et le vrai modèle (#578).
 - **Ce que le modèle fait de la consigne.** Les tests du produit vérifient les fichiers d'exemple,
   le script et la longueur de la consigne. Seul l'essai montre si la note suit la consigne.
-- **La recopie.** Le collègue IA recopie sur son ordinateur ce qu'il a lu. Le contrôle des totaux
-  arrête une recopie qui change une somme. Il ne voit pas deux erreurs qui se compensent dans une
-  même colonne, par exemple deux montants échangés entre deux chapitres. D'où la relecture à la
-  source (#652).
-- **La taille.** La consigne lit chaque fichier en une seule fois, soit 20 000 caractères environ.
-  Un export plus long l'arrête, même si sa suite se lit en d'autres lectures (#651).
-- **Excel.** Un classeur se lit avec sa feuille et sa cellule, mais l'export détaillé d'exemple,
-  converti en classeur, est coupé après 61 lignes. L'essai reste à faire sur un export Excel (#653).
-- **Le type du fichier.** Un `.csv` que OneDrive annoncerait comme `application/vnd.ms-excel` est
-  refusé comme un ancien `.xls`. À vérifier pendant l'essai (#654).
-- **L'ordinateur partagé.** Sur un poste que se partagent plusieurs collègues IA, les copies sont
-  lisibles par les autres jusqu'à leur effacement (voir
-  [Voir ce qu'il fait](agents.md#voir-ce-quil-fait)). La consigne les fait effacer après le calcul.
+- **La lecture dans la conversation.** Avec `read_file`, l'export détaillé d'exemple
+  ([exécution détaillée](exemples/execution-budget/execution-detaillee-2026-11.csv),
+  407 lignes), se lit entier en trois appels. Le collègue lit les lignes 1 à 181, puis 182 à 348, puis 349 à 408.
+  La ligne 1 contient les en-têtes (#651). Le même export converti en classeur est coupé plus tôt, après 61 lignes (#658).
+  L'essai budgétaire sur un fichier Excel reste à faire (#653). Sur l'export
+  d'essai en Windows-1252, chaque lettre accentuée devient `�`. Un CSV annoncé comme
+  `application/vnd.ms-excel` peut aussi être refusé par cette lecture (#654). Le dépôt sur
+  l'ordinateur conserve les octets du CSV.
+- **Le poste de destination.** Sur une instance à plusieurs personnes, le dépôt demande
+  l'ordinateur de la personne. Un ordinateur partagé ou un siège réservé au collègue IA est refusé.
 - **Le cloisonnement entre services** (#575) : les données budgétaires d'un service ne doivent pas
   être lues pour un autre. Gardez les deux fichiers dans votre OneDrive, pas dans un espace commun.

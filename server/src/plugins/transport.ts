@@ -3,6 +3,7 @@ import * as arcade from "./arcade";
 import * as builtinRoutines from "./builtin-routines";
 import * as composio from "./composio";
 import type { ToolArgumentInspection } from "./content-governance";
+import type { SaveFileToComputer } from "./fichier-ordinateur";
 import * as driveRest from "./google-drive-rest";
 import * as grist from "./grist";
 import * as laSuiteDocs from "./lasuite-docs";
@@ -101,6 +102,7 @@ export type VendorTransport = {
   }): Promise<ListedTool[]>;
   callTool(
     connection: {
+      saveFileToComputer?: SaveFileToComputer;
       url: string;
       token?: string;
       tokenHeader?: string;

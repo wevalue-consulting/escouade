@@ -73,6 +73,43 @@ afterAll(async () => {
 });
 
 describe.skipIf(!asked)("the computer file download endpoint", () => {
+  test("le dépôt interne publie les octets que le téléchargement restitue", async () => {
+    const path = `import-${crypto.randomUUID()}.csv`;
+    const bytes = Uint8Array.of(0, 255, 13, 10, 128);
+    const response = await fetch(`${base}/files/write?path=${path}`, {
+      method: "POST",
+      headers: {
+        "x-openbot-bot-id": BOT,
+        "x-openbot-computer-token": TOKEN,
+        "content-type": "application/octet-stream",
+      },
+      body: bytes,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      size: 5,
+      sha256:
+        "672098eecaca353d3dee05da38b00e81d3dede461ea74c33d9d3cea60ae9a500",
+    });
+    const saved = await api(`/files/download?path=${path}`);
+    expect(new Uint8Array(await saved.arrayBuffer())).toEqual(bytes);
+  });
+
+  test("un dépôt au-dessus de la limite ne laisse aucun fichier", async () => {
+    const path = `import-${crypto.randomUUID()}.bin`;
+    const response = await fetch(`${base}/files/write?path=${path}`, {
+      method: "POST",
+      headers: {
+        "x-openbot-bot-id": BOT,
+        "x-openbot-computer-token": TOKEN,
+        "content-type": "application/octet-stream",
+      },
+      body: new Uint8Array(DEFAULT_WORKSPACE_LIMITS.writeBytes + 1),
+    });
+    expect(response.status).toBe(413);
+    expect((await api(`/files/download?path=${path}`)).status).toBe(404);
+  });
+
   test("streams binary bytes and safe attachment headers", async () => {
     const payload = Buffer.alloc(70_000);
     for (let index = 0; index < payload.length; index += 1) {

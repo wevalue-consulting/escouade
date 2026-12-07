@@ -836,7 +836,14 @@ export function callMethods(context: StoreContext) {
        * l'application d'un courtier et la marque « destructive », et un refus qui classait l'appel
        * sur moins que la porte laissait passer à sa carte un secret qu'elle masquait.
        */
+      const depotSurOrdinateur =
+        toolName === "save_file_to_computer" &&
+        access.ownCredential &&
+        (access.transport === "microsoft-graph" ||
+          access.transport === "lasuite-drive" ||
+          access.transport === "google-drive-rest");
       const gateCandidate = {
+        ...(depotSurOrdinateur ? { writesToComputer: true as const } : {}),
         actorId: input.actorId,
         botId: input.botId,
         toolRef: gateApp ? `${gateApp.id}/${toolName}` : input.ref,
@@ -1132,12 +1139,20 @@ export function callMethods(context: StoreContext) {
          * the whole call, so the grant, the policy and the approval above are settled once, and the
          * trail gets one row for what finally happened. See `../transient`.
          */
+        const saveFileToComputer = depotSurOrdinateur
+          ? await options.prepareComputerFile?.({
+              actorId: input.actorId,
+              botId: input.botId,
+              initiator: input.initiator,
+            })
+          : undefined;
         const callVendor = () =>
           vendor(
             {
               url: effectiveUrl(row, entry),
               token,
               tokenHeader: tokenHeaderFor(entry),
+              ...(saveFileToComputer ? { saveFileToComputer } : {}),
               actorId: runsAs ?? input.credentialActorId ?? input.actorId,
               ...(pinned?.accountId && runsAs !== undefined
                 ? { accountId: pinned.accountId }
