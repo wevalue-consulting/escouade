@@ -826,7 +826,7 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
       retirer l'accès après coup (`/api/admin/people/:userId/access`, `server/src/app.ts:1337`).
     - `OPENBOT_SERVICES` n'existe qu'après l'issue 1.
 
-    Pourquoi l'issue 2 et #605, avec un seul service. Elles ne ferment pas une fuite entre deux
+    Pourquoi l'issue 2 et #605, avec un seul service. Elles ne servent pas d'abord à séparer deux
     services. Elles ferment deux fuites d'une personne à une autre dans le service, et vers
     l'administrateur :
     - sans l'issue 2, qui parle au collègue IA d'équipe d'une autre personne lit le Drive de
@@ -848,9 +848,9 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
     - Le coût est celui de la question 10 : un conteneur par personne et la socket Docker, ou la
       perte du navigateur et du terminal.
     - Reste, avec le superviseur, un collègue IA « Isolé » public : tous ses utilisateurs partagent
-      son ordinateur (E), et #605 ne vise que le collègue IA publié. L'issue 5 le ferme. D'ici là,
-      l'administrateur peut retirer pour tous l'interrupteur des collègues IA isolés
-      (`isolation.ts:11-14`). Ce n'est qu'un réglage : il peut le rendre.
+      son ordinateur (E), et #605 ne vise que le collègue IA publié. L'issue 5 le ferme, une fois
+      l'issue 1 livrée. D'ici là, l'administrateur peut retirer pour tous l'interrupteur des
+      collègues IA isolés (`isolation.ts:11-14`). Ce n'est qu'un réglage : il peut le rendre.
 
     Qui administre. Dans la voie (b), l'administrateur d'Escouade est une personne du service.
     C'est pourtant souvent la direction du numérique du client qui administre (question 12). Elle
@@ -867,6 +867,10 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
     - au registre, la raison du relecteur automatique, jusqu'à #586, et le texte d'un relais vers
       un collègue IA privé de la personne du tour, jusqu'à l'issue 9. Les lignes d'avant #560
       aussi, si l'instance en a, jusqu'à #587.
+
+    Les issues 3, 4, 5 et 9 ne valent que sur une instance à services. Sur cette instance, elles ne
+    ferment donc ces lectures qu'avec l'issue 1, à l'ouverture aux autres services. Pendant la voie
+    (b), seules l'issue 2, #586 et #587 en ferment une.
 
     Une semaine ne suffit pas à fermer cette lecture. Si la direction du numérique administre, sa
     lecture s'accepte donc par écrit, comme une consigne de la voie (c).
@@ -905,11 +909,11 @@ du README des specs). Les huit questions de #575 y sont toutes, avec leur numér
    Testé.
 7. Un fait observé dans un service n'est plus rendu après un changement de service. Testé.
 8. Une compétence partagée l'est à un service. Testé.
-9. Sur une instance à services, le registre ne rend plus de texte, quelle que soit la date de la
-   ligne : ni d'un relais, même vers un collègue IA privé de la personne du tour, ni d'une ligne
-   d'avant #560 (#587), ni de la raison du relecteur automatique (#586). L'administrateur ne lit
-   pas les consignes de la compétence personnelle d'une autre personne. Les fonctions des
-   composants ne comptent que ce que la personne peut joindre. Testé.
+9. Sur une instance à services, le registre ne rend plus le texte d'un relais, même vers un
+   collègue IA privé de la personne du tour, quelle que soit la date de la ligne. Il ne rend ni le
+   texte d'une ligne d'avant #560 (#587), ni la raison du relecteur automatique (#586).
+   L'administrateur ne lit pas les consignes de la compétence personnelle d'une autre personne.
+   Les fonctions des composants ne comptent que ce que la personne peut joindre. Testé.
 10. Si la question 17 retient la liste d'adresses, une adresse qui n'y est pas ne se connecte pas,
     et une personne retirée de la liste ne se reconnecte plus. Testé.
 11. L'essai à deux comptes de deux services passe dans la CI, et la démonstration est faite sur
