@@ -10,6 +10,8 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
  * le jeton racheté que le retour ne range pas, la révocation au retrait (Google Drive, Notion),
  * l'affichage du registre et les échecs de la révocation jusqu'au registre. #354 : à une reconnexion,
  * l'ancien jeton révoqué quand cela ne coupe pas la nouvelle connexion, sans retenir la personne.
+ * #75 : la personne qui se déconnecte elle-même, son seul compte, révoqué chez le fournisseur quand
+ * il le permet, effacé du coffre quoi qu'il réponde, et inscrit au registre avec elle pour auteur.
  *
  * `TEST_DATABASE_URL=… bun server/scripts/mutants-compte-oauth.ts` depuis la racine (des numéros en
  * arguments pour n'en jouer que certains).
@@ -25,8 +27,16 @@ const REMOVAL_SUITE =
 
 const RECONNECT_SUITE =
   "server/tests/reconnexion-revocation.integration.test.ts";
+const DISCONNECT_SUITE =
+  "server/tests/deconnexion-personne.integration.test.ts";
+const DISCONNECT_APP_SUITE = "app/tests/deconnexion-compte.test.tsx";
 
-const NEEDS_DATABASE = new Set([STORE_SUITE, REMOVAL_SUITE, RECONNECT_SUITE]);
+const NEEDS_DATABASE = new Set([
+  STORE_SUITE,
+  REMOVAL_SUITE,
+  RECONNECT_SUITE,
+  DISCONNECT_SUITE,
+]);
 
 const CHECK = "server/src/plugins/account-check.ts";
 const CALLBACK = "server/src/plugins/route-groups/oauth-callback.ts";
@@ -43,6 +53,10 @@ const SCREEN = "app/src/routes/_authed/_app/connections.index.tsx";
 const OUTCOME = "app/src/lib/audit/outcome.ts";
 const CELLS = "app/src/components/audit/audit-cells.tsx";
 const GUIDE = "docs/guide/administrateurs.md";
+const ROUTES = "server/src/plugins/route-groups/connections.ts";
+const LISTING = "server/src/plugins/route-groups/servers.ts";
+const PAGE = "app/src/routes/_authed/_app/connections.$key.tsx";
+const WORDS = "app/src/lib/plugins/disconnect-words.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -563,6 +577,159 @@ const MUTANTS: Mutant[] = [
     from: '  "mcp.replaced_grant_kept": t(\n    "Laissé en place (voulu)",\n    "Left in place on purpose",\n  ),\n',
     to: "",
     suites: [OUTCOME_SUITE],
+  },
+  // #75 : la personne qui se déconnecte elle-même d'un connecteur OAuth personnel.
+  {
+    name: "#75 : la route prend dans la requête la personne dont elle retire le compte",
+    group: "déconnexion",
+    file: ROUTES,
+    from: "        serverId,\n        userId: context.var.actor.id,\n      });",
+    to: '        serverId,\n        userId: context.req.query("userId") ?? context.var.actor.id,\n      });',
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : le coffre est lu pour toutes les personnes du connecteur",
+    group: "déconnexion",
+    file: STORE,
+    from: "            eq(credentialRows.provider, input.serverId),\n            eq(credentialRows.keyId, input.userId),\n",
+    to: "            eq(credentialRows.provider, input.serverId),\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : la connexion effacée est celle de toutes les personnes du connecteur",
+    group: "déconnexion",
+    file: STORE,
+    from: "              and(\n                eq(mcpUserCredentials.userId, input.userId),\n                eq(mcpUserCredentials.serverId, input.serverId),\n              ),\n            )\n            .returning(",
+    to: "              and(\n                eq(mcpUserCredentials.serverId, input.serverId),\n              ),\n            )\n            .returning(",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : la connexion effacée est chacune de celles de la personne",
+    group: "déconnexion",
+    file: STORE,
+    from: "              and(\n                eq(mcpUserCredentials.userId, input.userId),\n                eq(mcpUserCredentials.serverId, input.serverId),\n              ),\n            )\n            .returning(",
+    to: "              and(\n                eq(mcpUserCredentials.userId, input.userId),\n              ),\n            )\n            .returning(",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : une révocation qui échoue empêche la déconnexion",
+    group: "déconnexion",
+    file: STORE,
+    from: "        asked.push({ id: credential.id, revocation });\n",
+    to: '        if (revocation && !revocation.vendorRevocationRequested)\n          throw new Error("révocation non aboutie");\n        asked.push({ id: credential.id, revocation });\n',
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : le coffre est effacé avant la révocation, qui ne lit plus le jeton",
+    group: "déconnexion",
+    file: STORE,
+    from: "      for (const credential of live) {\n        let revocation: WithdrawalRevocation;\n",
+    to: "      for (const credential of live) {\n        await credentials.revoke(credential.id);\n        let revocation: WithdrawalRevocation;\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : Notion n'est pas révoqué à la déconnexion, comme à la reconnexion",
+    group: "déconnexion",
+    file: STORE,
+    from: "            revocation: await revokeAtVendor({\n              serverId: input.serverId,\n",
+    to: '            revocation: input.serverId === "notion" ? null : await revokeAtVendor({\n              serverId: input.serverId,\n',
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : une connexion qui ne désigne plus qu'un jeton révoqué n'est pas inscrite",
+    group: "déconnexion",
+    file: STORE,
+    from: "          : pointerDeleted\n            ? [null]\n            : [];",
+    to: "          : [];",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : le registre n'a pas la personne pour auteur",
+    group: "déconnexion",
+    file: STORE,
+    from: "          targetId: input.serverId,\n          actorUserId: input.userId,\n",
+    to: "          targetId: input.serverId,\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : le registre dit un retrait par un administrateur",
+    group: "déconnexion",
+    file: STORE,
+    from: '            reason: "self",\n            ...(revocation ?? { vendorRevocationRequested: false }),',
+    to: '            reason: "person_removed",\n            ...(revocation ?? { vendorRevocationRequested: false }),',
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : un fournisseur sans point de révocation est inscrit comme un échec",
+    group: "déconnexion",
+    file: STORE,
+    from: '            reason: "self",\n            ...(revocation ?? { vendorRevocationRequested: false }),',
+    to: '            reason: "self",\n            ...(revocation ?? {\n              vendorRevocationRequested: false,\n              revocationFailure: "no_revocation_url",\n            }),',
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : l'appel de révocation n'est pas borné dans le temps",
+    group: "déconnexion",
+    file: MODEL,
+    from: '      redirect: "manual",\n      signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),\n',
+    to: '      redirect: "manual",\n',
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : la route ne dit pas ce que le fournisseur révoque",
+    group: "déconnexion",
+    file: ROUTES,
+    from: "        disconnect: disconnectRevocation(entry),\n",
+    to: "        disconnect: null,\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : la liste des applications ne dit pas ce que la déconnexion révoque",
+    group: "déconnexion",
+    file: LISTING,
+    from: "          ? { disconnect: disconnectRevocation(entry) }\n",
+    to: "          ? {}\n",
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : Docs et Fichiers ne disent pas la session SSO que la révocation retire",
+    group: "déconnexion",
+    file: CHECK,
+    from: '      ? "revoked_session"\n      : "revoked";',
+    to: '      ? "revoked"\n      : "revoked";',
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : Microsoft n'envoie pas la personne à « Mes applications »",
+    group: "déconnexion",
+    file: CHECK,
+    from: '  return entry.auth.directory === "microsoft-entra"\n    ? "consent_page"',
+    to: '  return false\n    ? "consent_page"',
+    suites: [DISCONNECT_SUITE],
+  },
+  {
+    name: "#75 : la page déconnecte sans demander confirmation",
+    group: "déconnexion",
+    file: PAGE,
+    from: "                        disconnect.reset();\n                        setAsking(true);\n",
+    to: "                        disconnect.mutate(key);\n",
+    suites: [DISCONNECT_APP_SUITE],
+  },
+  {
+    name: "#75 : la confirmation promet chez Microsoft une révocation qu'il n'offre pas",
+    group: "déconnexion",
+    file: WORDS,
+    from: '    case "revoked":\n      return t(',
+    to: '    case "revoked":\n    case "consent_page":\n      return t(',
+    suites: [DISCONNECT_APP_SUITE],
+  },
+  {
+    name: "#75 : une révocation non aboutie est dite faite",
+    group: "déconnexion",
+    file: WORDS,
+    from: "  if (outcome.vendorRevocationRequested) {",
+    to: "  if (outcome.vendorRevocationRequested || outcome.revocationFailure) {",
+    suites: [DISCONNECT_APP_SUITE],
   },
 ];
 

@@ -22,7 +22,7 @@ import { TEST_POOL, testDatabaseUrl } from "./support/database";
  *
  * Avant, `revokeUrl` de ces deux entrées n'était lu que pour un consentement refusé : retirer une
  * personne ou le connecteur effaçait leurs jetons du coffre et les laissait valables chez Google et
- * chez Notion. Une personne ne peut pas encore se déconnecter elle-même (#75, après la PR 241).
+ * chez Notion. La personne qui se déconnecte elle-même (#75) : `deconnexion-personne.integration.test.ts`.
  *
  * Ce qui est réel : le magasin, le coffre chiffré, le registre, l'appel de révocation jusqu'à
  * `fetch`. Ce qui est simulé : les fournisseurs, par `fetch`, qui note chaque demande et répond ce
