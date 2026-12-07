@@ -46,6 +46,8 @@ const NAMESPACES: Readonly<Record<string, string>> = {
   "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0": "draw",
   "urn:oasis:names:tc:opendocument:xmlns:style:1.0": "style",
   "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0": "manifest",
+  // Escouade (#571, tableur) : les formats de nombre d'un classeur (`;;;`, qui ne montre rien).
+  "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0": "number",
   "http://purl.org/dc/elements/1.1/": "dc",
   "http://www.w3.org/XML/1998/namespace": "xml",
 };

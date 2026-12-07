@@ -1912,9 +1912,11 @@ function readOdt(zip: ZipArchive, writer: Writer): number | null {
 //
 // CHAQUE VALEUR AVEC SA FEUILLE ET SA CELLULE, une par ligne (`Budget!C12 = 45000`), pour qu'un
 // chiffre se cite et se retrouve. Une formule n'est JAMAIS évaluée : la valeur rendue est celle que
-// le fichier a enregistrée, suivie de la formule telle qu'écrite. Une feuille masquée n'est pas
-// lue, et le texte dit qu'elle existe ; une cellule d'une ligne ou d'une colonne masquée est lue et
-// dite masquée. Les cellules fusionnées sont listées après les valeurs de leur feuille. Un lien
+// le fichier a enregistrée, suivie de la formule telle qu'écrite. CE QUI EST MASQUÉ À L'ÉCRAN EST LU
+// ET DIT : une feuille masquée est lue, chacune de ses valeurs dite « (feuille masquée) » ; une
+// cellule d'une ligne ou d'une colonne masquée, ou d'un format qui ne montre rien (`;;;`), est lue
+// et dite « (masquée) ». Des formules s'appuient sur ces valeurs, et tout arrive dans l'enveloppe des
+// contenus non fiables. Les cellules fusionnées sont listées après les valeurs de leur feuille. Un lien
 // vers un autre classeur n'est jamais suivi : le texte dit qu'il y en a. Une feuille de macros
 // (Excel 4) ou de dialogue n'est jamais ouverte.
 // ---------------------------------------------------------------------------------------------
@@ -2032,16 +2034,27 @@ const BUILTIN_DATES: ReadonlySet<number> = new Set([
 ]);
 const BUILTIN_PERCENTS: ReadonlySet<number> = new Set([9, 10]);
 
-/** Une ligne de valeur : la cellule, la valeur, la formule, et ce qui la rend particulière. */
+/**
+ * Ce qui cache une cellule à l'écran : sa feuille masquée, ou sa ligne, sa colonne ou son format
+ * (`;;;`). La feuille l'emporte : toute valeur d'une feuille masquée est dite comme telle.
+ */
+type CellMark = "(feuille masquée)" | "(masquée)" | null;
+
+/** La marque d'une cellule : sa feuille masquée d'abord, puis ce qui la cache dans sa feuille. */
+function cellMark(sheetHidden: boolean, hidden: boolean): CellMark {
+  return sheetHidden ? "(feuille masquée)" : hidden ? "(masquée)" : null;
+}
+
+/** Une ligne de valeur : la cellule, la valeur, la formule, et ce qui la cache à l'écran. */
 function cellLine(
   reference: string,
   value: string,
   formula: string | null,
-  hidden: boolean,
+  mark: CellMark,
 ): string {
   const parts = [`${reference} = ${value}`];
   if (formula !== null) parts.push(`(formule : ${formula})`);
-  if (hidden) parts.push("(masquée)");
+  if (mark !== null) parts.push(mark);
   return parts.join(" ");
 }
 
@@ -2072,9 +2085,11 @@ class SheetOutput {
     this.writer.add({ text, list: false });
   }
 
-  sheet(name: string): void {
+  sheet(name: string, hidden: boolean): void {
     this.index++;
-    this.block(`## Feuille ${this.index} sur ${this.count} : « ${name} »`);
+    this.block(
+      `## Feuille ${this.index} sur ${this.count} : « ${name} »${hidden ? " (feuille masquée)" : ""}`,
+    );
   }
 
   cell(column: number, row: number, line: string): void {
@@ -2104,7 +2119,7 @@ class SheetOutput {
     const lines: string[] = [];
     if (hidden.length > 0) {
       lines.push(
-        `Feuilles masquées, non lues : ${hidden.map((name) => `« ${name} »`).join(", ")}.`,
+        `Feuilles masquées, lues : ${hidden.map((name) => `« ${name} »`).join(", ")}. Chacune de leurs valeurs est dite « (feuille masquée) ».`,
       );
     }
     if (unread.length > 0) {
@@ -2296,6 +2311,7 @@ class XlsxSheetReader implements XmlHandler {
     private readonly strings: string[],
     private readonly styles: CellFormat[],
     private readonly date1904: boolean,
+    private readonly sheetHidden: boolean,
   ) {}
 
   open(name: string, attributes: Attributes): void {
@@ -2475,7 +2491,10 @@ class XlsxSheetReader implements XmlHandler {
         `${this.reference}!${columnName(cell.column)}${this.row}`,
         value ?? "valeur non enregistrée",
         formula,
-        this.hidden(cell.column) || kind === "hidden",
+        cellMark(
+          this.sheetHidden,
+          this.hidden(cell.column) || kind === "hidden",
+        ),
       ),
     );
   }
@@ -2517,31 +2536,38 @@ function readXlsx(
     }),
   );
 
+  // Une feuille de valeurs est lue, masquée ou non (`hidden`, `veryHidden`), dans l'ordre du
+  // classeur ; masquée, elle est dite comme telle. Graphique, macros, dialogue : jamais ouverts.
   const hidden: string[] = [];
   const unread: string[] = [];
-  const visible: Array<{ name: string; target: string }> = [];
+  const readable: Array<{ name: string; target: string; hidden: boolean }> = [];
   for (const sheet of sheets) {
-    if (sheet.state === "hidden" || sheet.state === "veryHidden") {
-      hidden.push(sheet.name);
+    const relation = byId.get(sheet.id);
+    if (relation?.type !== "worksheet") {
+      unread.push(sheet.name);
       continue;
     }
-    const relation = byId.get(sheet.id);
-    if (relation?.type === "worksheet")
-      visible.push({ name: sheet.name, target: relation.target });
-    else unread.push(sheet.name);
+    const hiddenSheet =
+      sheet.state === "hidden" || sheet.state === "veryHidden";
+    if (hiddenSheet) hidden.push(sheet.name);
+    readable.push({
+      name: sheet.name,
+      target: relation.target,
+      hidden: hiddenSheet,
+    });
   }
 
-  const output = new SheetOutput(writer, visible.length);
+  const output = new SheetOutput(writer, readable.length);
   output.preamble(hidden, unread, links);
   const strings = richTexts(partOf(firstOfType("sharedStrings")), "x:si");
   const styles = readXlsxStyles(partOf(firstOfType("styles")));
 
-  for (const [done, sheet] of visible.entries()) {
+  for (const [done, sheet] of readable.entries()) {
     // La place a manqué entre deux feuilles (fusions, feuille illisible, en-tête) : les suivantes ne
     // sont pas lues, et la part rendue le dit (jamais « toutes les valeurs ont été lues »).
     if (writer.full)
       return { cut: sheetPercent(done + 1, output.count, 0), stop: null };
-    output.sheet(sheet.name);
+    output.sheet(sheet.name, sheet.hidden);
     const bytes = partOf(sheet.target);
     if (!bytes) {
       output.block("(feuille illisible : sa partie manque dans le fichier)");
@@ -2554,6 +2580,7 @@ function readXlsx(
       strings,
       styles,
       date1904,
+      sheet.hidden,
     );
     const cut = readPart(bytes, reader, writer);
     if (cut !== null) {
@@ -2588,6 +2615,119 @@ const ODS_LINKS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Les formats de nombre d'un classeur OpenDocument, pour reconnaître celui qui ne montre rien
+ * (`;;;`, comme dans Excel) : un style de données qui n'a rien à afficher, et dont chaque style
+ * appliqué sous condition (`style:map`) n'a rien à afficher non plus. Et les styles de cellule, qui
+ * renvoient à un style de données, directement ou par leur parent.
+ */
+type OdsFormats = {
+  data: Map<string, { shows: boolean; maps: string[] }>;
+  cells: Map<string, { data?: string; parent?: string }>;
+};
+
+/** Les sortes de styles de données (formats de nombre) d'OpenDocument. */
+const ODS_DATA_STYLES: ReadonlySet<string> = new Set([
+  "number:number-style",
+  "number:currency-style",
+  "number:percentage-style",
+  "number:date-style",
+  "number:time-style",
+  "number:boolean-style",
+  "number:text-style",
+]);
+
+/** Lit les formats de nombre et les styles de cellule d'une partie (`styles.xml`, `content.xml`). */
+function odsFormatsHandler(formats: OdsFormats): XmlHandler {
+  let data: { shows: boolean; maps: string[] } | null = null;
+  let inText = false;
+  return {
+    open(name, attributes) {
+      if (ODS_DATA_STYLES.has(name)) {
+        const id = attributes["style:name"];
+        data = id === undefined ? null : (formats.data.get(id) ?? null);
+        if (id !== undefined && data === null) {
+          data = { shows: false, maps: [] };
+          formats.data.set(id, data);
+        }
+        return;
+      }
+      if (
+        name === "style:style" &&
+        attributes["style:family"] === "table-cell"
+      ) {
+        const id = attributes["style:name"];
+        if (id !== undefined) {
+          formats.cells.set(id, {
+            data: attributes["style:data-style-name"],
+            parent: attributes["style:parent-style-name"],
+          });
+        }
+        return;
+      }
+      if (!data) return;
+      // Au-delà de huit conditions, les suivantes sont ignorées : le format peut alors être tenu
+      // pour vide à tort, et la cellule dite masquée de trop, jamais de moins.
+      if (name === "style:map") {
+        const target = attributes["style:apply-style-name"];
+        if (target !== undefined && data.maps.length < 8)
+          data.maps.push(target);
+      } else if (name === "number:text") inText = true;
+      else if (name.startsWith("number:")) data.shows = true;
+    },
+    close(name) {
+      if (ODS_DATA_STYLES.has(name)) data = null;
+      else if (name === "number:text") inText = false;
+    },
+    text(text) {
+      if (data && inText && text.trim() !== "") data.shows = true;
+    },
+  };
+}
+
+/** Deux lecteurs d'une même partie, l'un après l'autre à chaque élément. */
+function bothHandlers(first: XmlHandler, second: XmlHandler): XmlHandler {
+  return {
+    open(name, attributes) {
+      first.open(name, attributes);
+      second.open(name, attributes);
+    },
+    close(name) {
+      first.close(name);
+      second.close(name);
+    },
+    text(text) {
+      first.text(text);
+      second.text(text);
+    },
+  };
+}
+
+/**
+ * Le style de cellule `name` a-t-il un format qui ne montre rien ? Chaîne de parents bornée : à la
+ * borne, oui, comme pour les styles du texte (la cellule est dite masquée de trop, jamais de moins).
+ */
+function odsFormatHides(
+  formats: OdsFormats,
+  name: string | undefined,
+): boolean {
+  let at = name;
+  for (let hops = 0; at !== undefined; hops++) {
+    if (hops >= 16) return true;
+    const style = formats.cells.get(at);
+    if (!style) return false;
+    if (style.data !== undefined) {
+      const data = formats.data.get(style.data);
+      if (!data || data.shows) return false;
+      return data.maps.every(
+        (target) => formats.data.get(target)?.shows === false,
+      );
+    }
+    at = style.parent;
+  }
+  return false;
+}
+
+/**
  * Le premier passage sur un classeur OpenDocument : ses feuilles, celles qu'un style masque, ses
  * liens vers d'autres fichiers (comptés, jamais suivis), et les styles de texte de `content.xml`
  * (le masquage d'un passage, versé dans `styles`).
@@ -2595,10 +2735,14 @@ const ODS_LINKS: ReadonlySet<string> = new Set([
 function odsSheets(
   content: Uint8Array,
   styles: OdtStyles,
+  formats: OdsFormats,
 ): { names: string[]; hidden: Set<number>; links: number } {
   const hiddenStyles = new Set<string>();
   const tables: Array<{ name: string; style: string }> = [];
-  const textStyles = odtStylesHandler(styles);
+  const textStyles = bothHandlers(
+    odtStylesHandler(styles),
+    odsFormatsHandler(formats),
+  );
   let inStyles = 0;
   let links = 0;
   let style: string | null = null;
@@ -2631,7 +2775,9 @@ function odsSheets(
       if (name === "style:style") style = null;
       else if (name === "table:table") depth--;
     },
-    text() {},
+    text(text) {
+      if (inStyles > 0) textStyles.text(text);
+    },
   });
   const hidden = new Set<number>();
   for (const [position, table] of tables.entries()) {
@@ -2668,20 +2814,30 @@ function coveredCellAttributes(attributes: Attributes): Attributes {
 type OdsCell = {
   repeat: number;
   empty: boolean;
-  line: (reference: string, hidden: boolean) => string;
+  /** Son propre style a-t-il un format qui ne montre rien ? `undefined` : elle n'a pas de style. */
+  format: boolean | undefined;
+  line: (reference: string, mark: CellMark) => string;
 };
 
-/** Les feuilles d'un classeur OpenDocument, cellule par cellule ; les feuilles masquées sautées. */
+/**
+ * Les feuilles d'un classeur OpenDocument, cellule par cellule ; une feuille masquée est lue, et
+ * chacune de ses valeurs dite « (feuille masquée) ».
+ */
 class OdsReader implements XmlHandler {
   private table = -1;
   private depth = 0;
-  private skipTable = false;
+  private sheetHidden = false;
   private sheetRef = "";
   private row = 0;
   private column = 0;
   private rowRepeat = 1;
   private rowHidden = false;
   private hiddenColumns: Array<[number, number]> = [];
+  /** Les colonnes dont le style par défaut des cellules ne montre rien (`;;;`). */
+  private formatColumns: Array<[number, number]> = [];
+  /** Le style par défaut des cellules de la ligne ne montre rien. */
+  private rowFormat = false;
+  private readonly formatMemo = new Map<string, boolean>();
   private columnCursor = 0;
   private cells: OdsCell[] = [];
   private cellAttributes: Attributes | null = null;
@@ -2709,26 +2865,38 @@ class OdsReader implements XmlHandler {
     private readonly hidden: Set<number>,
     private readonly names: string[],
     private readonly styles: OdtStyles,
+    private readonly formats: OdsFormats,
   ) {}
+
+  /** Le style de cellule `name` ne montre rien (`;;;`) ? Une fois par style. */
+  private formatHides(name: string | undefined): boolean {
+    if (name === undefined) return false;
+    let hides = this.formatMemo.get(name);
+    if (hides === undefined) {
+      hides = odsFormatHides(this.formats, name);
+      this.formatMemo.set(name, hides);
+    }
+    return hides;
+  }
 
   open(name: string, attributes: Attributes): void {
     if (name === "table:table") {
       this.depth++;
       if (this.depth > 1) return;
       this.table++;
-      this.skipTable = this.hidden.has(this.table);
-      if (this.skipTable) return;
+      this.sheetHidden = this.hidden.has(this.table);
       const sheet = this.names[this.table] ?? "sans nom";
       this.sheetRef = sheetReference(sheet);
       this.row = 0;
       this.hiddenColumns = [];
+      this.formatColumns = [];
       this.columnCursor = 0;
       this.merges = [];
       this.mergeCount = 0;
-      this.output.sheet(sheet);
+      this.output.sheet(sheet, this.sheetHidden);
       return;
     }
-    if (this.depth !== 1 || this.skipTable) return;
+    if (this.depth !== 1) return;
     if (this.skip > 0) {
       this.skip++;
       return;
@@ -2769,6 +2937,8 @@ class OdsReader implements XmlHandler {
           attributes["table:visibility"] === "filter"
         )
           this.hiddenColumns.push([first, this.columnCursor]);
+        if (this.formatHides(attributes["table:default-cell-style-name"]))
+          this.formatColumns.push([first, this.columnCursor]);
         return;
       }
       case "table:table-row":
@@ -2782,6 +2952,9 @@ class OdsReader implements XmlHandler {
         this.rowHidden =
           attributes["table:visibility"] === "collapse" ||
           attributes["table:visibility"] === "filter";
+        this.rowFormat = this.formatHides(
+          attributes["table:default-cell-style-name"],
+        );
         this.column = 0;
         this.cells = [];
         return;
@@ -2830,11 +3003,10 @@ class OdsReader implements XmlHandler {
   close(name: string): void {
     if (name === "table:table") {
       this.depth--;
-      if (this.depth === 0 && !this.skipTable)
-        this.output.merges(this.merges, this.mergeCount);
+      if (this.depth === 0) this.output.merges(this.merges, this.mergeCount);
       return;
     }
-    if (this.depth !== 1 || this.skipTable) return;
+    if (this.depth !== 1) return;
     if (this.skip > 0) {
       this.skip--;
       return;
@@ -2868,7 +3040,7 @@ class OdsReader implements XmlHandler {
   }
 
   text(text: string): void {
-    if (this.depth !== 1 || this.skipTable || this.skip > 0) return;
+    if (this.depth !== 1 || this.skip > 0) return;
     if (this.annotation) {
       if (this.annotation.field === "author") this.annotation.author.push(text);
       else if (this.annotation.field === "date")
@@ -2954,11 +3126,13 @@ class OdsReader implements XmlHandler {
       }
     }
     this.pendingComments = [];
+    const style = attributes["table:style-name"];
     this.cells.push({
       repeat,
       empty: value === null && formula === null,
-      line: (reference, hidden) =>
-        cellLine(reference, value ?? "valeur non enregistrée", formula, hidden),
+      format: style === undefined ? undefined : this.formatHides(style),
+      line: (reference, mark) =>
+        cellLine(reference, value ?? "valeur non enregistrée", formula, mark),
     });
     this.column += repeat;
   }
@@ -2978,12 +3152,22 @@ class OdsReader implements XmlHandler {
           column++;
           if (this.output.full || column > SHEET_MAX_COLUMNS) return;
           const reference = `${this.sheetRef}!${columnName(column)}${row}`;
+          // Le format : celui de la cellule, sinon le style par défaut de sa ligne ou de sa colonne.
           const hidden =
             this.rowHidden ||
             this.hiddenColumns.some(
               ([min, max]) => column >= min && column <= max,
-            );
-          this.output.cell(column, row, cell.line(reference, hidden));
+            ) ||
+            (cell.format ??
+              (this.rowFormat ||
+                this.formatColumns.some(
+                  ([min, max]) => column >= min && column <= max,
+                )));
+          this.output.cell(
+            column,
+            row,
+            cell.line(reference, cellMark(this.sheetHidden, hidden)),
+          );
         }
       }
     }
@@ -2992,20 +3176,26 @@ class OdsReader implements XmlHandler {
 
 function readOds(zip: ZipArchive, writer: Writer): SheetsResult {
   const styles = newOdtStyles();
+  const formats: OdsFormats = { data: new Map(), cells: new Map() };
   const stylesName = entryName(zip, "styles.xml");
   const stylesBytes = stylesName ? readXml(zip, stylesName) : null;
-  if (stylesBytes) parseXml(stylesBytes, odtStylesHandler(styles));
+  if (stylesBytes) {
+    parseXml(
+      stylesBytes,
+      bothHandlers(odtStylesHandler(styles), odsFormatsHandler(formats)),
+    );
+  }
   const contentName = entryName(zip, "content.xml");
   const content = contentName ? readXml(zip, contentName) : null;
   if (!content) throw new ZipRefusal("malformed");
-  const { names, hidden, links } = odsSheets(content, styles);
-  const output = new SheetOutput(writer, names.length - hidden.size);
+  const { names, hidden, links } = odsSheets(content, styles, formats);
+  const output = new SheetOutput(writer, names.length);
   output.preamble(
     names.filter((_, position) => hidden.has(position)),
     [],
     links,
   );
-  const reader = new OdsReader(output, hidden, names, styles);
+  const reader = new OdsReader(output, hidden, names, styles, formats);
   const cut = readPart(content, reader, writer);
   if (cut !== null) return { cut: Math.min(cut, 99), stop: output.stop };
   output.writeComments();

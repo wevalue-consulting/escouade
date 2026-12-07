@@ -16,9 +16,10 @@
  *    styles le passage est tenu pour masqué ; un document chiffré est refusé ;
  *  - la voie de la personne, à l'envoi, au tour et dans `read_file`, et les refus définitifs d'un
  *    connecteur ;
- *  - le tableur : une feuille masquée jamais ouverte, une feuille de macros ou un graphique jamais
- *    ouverts, les liens vers d'autres fichiers dits, une cellule masquée dite, la note de coupe sans
- *    nom de feuille (revérifiée par le serveur).
+ *  - le tableur : une feuille masquée lue et dite masquée, une feuille de macros ou un graphique
+ *    jamais ouverts, les liens vers d'autres fichiers dits, une cellule masquée dite (ligne,
+ *    colonne, format `;;;`), une cellule couverte qui ne décale rien, la note de coupe sans nom de
+ *    feuille (revérifiée par le serveur) et qui ne dit jamais « tout lu » à tort.
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -331,15 +332,15 @@ const MUTANTS: Mutant[] = [
     suites: [OFFICE_TEXT_SUITE],
   },
   {
-    name: "une feuille Excel masquée est ouverte et lue",
+    name: "une feuille Excel masquée (hidden, veryHidden) est lue sans être dite masquée",
     group: "tableur",
     file: OFFICE_MARKDOWN,
-    from: '    if (sheet.state === "hidden" || sheet.state === "veryHidden") {',
-    to: "    if (false) {",
+    from: '    const hiddenSheet =\n      sheet.state === "hidden" || sheet.state === "veryHidden";',
+    to: "    const hiddenSheet = false;",
     suites: [SHEETS_SUITE],
   },
   {
-    name: "une feuille OpenDocument masquée par son style est lue",
+    name: "une feuille OpenDocument masquée par son style est lue sans être dite masquée",
     group: "tableur",
     file: OFFICE_MARKDOWN,
     from: "    if (hiddenStyles.has(table.style)) hidden.add(position);\n",
@@ -350,8 +351,8 @@ const MUTANTS: Mutant[] = [
     name: "un graphique, une feuille de macros ou de dialogue est ouvert comme une feuille de valeurs",
     group: "tableur",
     file: OFFICE_MARKDOWN,
-    from: '    if (relation?.type === "worksheet")',
-    to: "    if (relation)",
+    from: '    if (relation?.type !== "worksheet") {',
+    to: "    if (false) {",
     suites: [SHEETS_SUITE],
   },
   {
@@ -424,6 +425,22 @@ const MUTANTS: Mutant[] = [
     file: OFFICE_MARKDOWN,
     from: "    if (writer.full)\n      return { cut: sheetPercent(done + 1, output.count, 0), stop: null };",
     to: "    if (writer.full) break;",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "le format « ;;; » d'un classeur OpenDocument n'est pas reconnu : la cellule n'est pas dite masquée",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "      if (!data || data.shows) return false;",
+    to: "      return false;",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "le format par défaut d'une colonne OpenDocument est ignoré : ses cellules « ;;; » ne sont pas dites masquées",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: '        if (this.formatHides(attributes["table:default-cell-style-name"]))\n          this.formatColumns.push([first, this.columnCursor]);\n',
+    to: "",
     suites: [SHEETS_SUITE],
   },
 ];

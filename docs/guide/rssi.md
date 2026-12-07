@@ -1529,17 +1529,29 @@ qui lui est propre :
   jamais ouvertes ; une feuille liée, une plage liée ou un lien DDE d'un `.ods` ne le sont pas non
   plus. Le texte dit combien de liens le classeur a, et que leurs valeurs sont celles qu'il a
   gardées. Le test du serveur local vaut aussi pour les classeurs : aucune requête n'arrive.
-- **Une feuille masquée n'est pas lue** (`state="hidden"` ou `"veryHidden"` d'Excel, style de table
-  `table:display="false"` d'OpenDocument) : sa partie n'est jamais décompressée, et le texte la nomme,
-  pour que le modèle sache qu'elle existe. Un graphique, une feuille de macros Excel 4 ou une feuille
-  de dialogue ne sont jamais ouverts, et sont nommés. La macro d'un classeur `.xlsm`
-  (`vbaProject.bin`) n'est jamais décompressée.
-- **Une ligne ou une colonne masquée (ou de taille nulle), et une cellule au format `;;;`, sont
-  lues**, et chaque cellule y est dite « (masquée) ». Choix fait parce qu'une feuille de calcul y
-  range souvent les valeurs intermédiaires de ses formules : les taire rendrait les formules
-  incompréhensibles. Le modèle sait qu'elles ne se voient pas à l'écran, et ce texte arrive, comme le
-  reste, dans l'enveloppe des contenus non fiables. Le texte masqué par un style dans une cellule
-  OpenDocument, lui, n'est pas lu, comme dans un document.
+- **Ce qui est masqué à l'écran est lu, et dit comme tel.** Une feuille de calcul range souvent dans
+  une feuille, une ligne ou une colonne masquée les valeurs intermédiaires de ses formules, ses
+  tables de correspondance et ses paramètres : les taire rendrait les formules incompréhensibles. Le
+  modèle sait que ces valeurs ne se voient pas à l'écran, et elles arrivent, comme le reste, dans
+  l'enveloppe des contenus non fiables.
+  - **Une feuille masquée est lue** (décision du pilote), à son rang dans le classeur : son titre et
+    chacune de ses valeurs sont dits « (feuille masquée) », et l'en-tête du texte la nomme. Excel
+    `state="hidden"` et `"veryHidden"` sont traités de la même façon ; OpenDocument : style de table
+    `table:display="false"`. Un graphique, une feuille de macros Excel 4 ou une feuille de dialogue,
+    masqués ou non, ne sont jamais ouverts, et sont nommés. La macro d'un classeur `.xlsm`
+    (`vbaProject.bin`) n'est jamais décompressée.
+  - **Une ligne ou une colonne masquée (ou de taille nulle), et une cellule au format `;;;`**, sont
+    lues, et chaque cellule y est dite « (masquée) ». Le format `;;;` est reconnu dans Excel (le code
+    du format) comme dans OpenDocument (un format de nombre qui n'affiche rien, quel que soit le
+    signe de la valeur), qu'une cellule OpenDocument le tienne de son style, de son style parent, ou
+    du style par défaut de sa ligne ou de sa colonne.
+  - **Ce qui est lu sans marque.** Le lecteur ne marque que ce que le format dit masqué. Une cellule
+    écrite en blanc sur blanc, un format Excel qui n'affiche qu'un texte vide (`"";"";""`), une
+    cellule placée très loin des autres (`XFD1048576`), ou le contenu d'une cellule couverte par une
+    fusion, sont lus sans « (masquée) ». C'est la limite d'un document (texte blanc ou minuscule) :
+    ce qui protège, c'est l'enveloppe, pas le tri.
+  - Le texte masqué par un style dans une cellule OpenDocument, lui, n'est pas lu, comme dans un
+    document.
 - **La note de coupe ne contient aucun nom de feuille.** Elle est hors de l'enveloppe ; un nom de
   feuille vient du fichier. Elle dit le rang de la feuille et la cellule où la lecture s'est arrêtée
   (« dans la feuille 2 sur 3, à la cellule C340 »), et le serveur revérifie ces trois valeurs (des

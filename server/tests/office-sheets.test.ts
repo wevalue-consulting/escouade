@@ -3,8 +3,9 @@
 /**
  * Escouade (#571, tableur) : la lecture d'un classeur Excel (`.xlsx`) ou OpenDocument (`.ods`), par le
  * vrai processus enfant. Chaque valeur avec sa feuille et sa cellule ; une formule jamais évaluée (la
- * valeur rendue est celle que le fichier a enregistrée) ; une feuille masquée jamais lue, et dite ;
- * un lien vers un autre fichier jamais suivi, et dit ; une feuille de macros jamais ouverte.
+ * valeur rendue est celle que le fichier a enregistrée) ; ce qui est masqué à l'écran (feuille,
+ * ligne, colonne, format `;;;`) lu et dit comme tel ; un lien vers un autre fichier jamais suivi, et
+ * dit ; une feuille de macros jamais ouverte.
  *
  * Les classeurs viennent de `fixtures/office.ts`, qui les construit en clair, sans donnée réelle. Une
  * partie dont les octets sont `POISON` ne se décompresse pas : si le lecteur l'ouvrait, la lecture
@@ -171,19 +172,42 @@ describe("un classeur Excel", () => {
     expect(await textOf(book(true))).toContain("Dates!A1 = 2031-03-02");
   });
 
-  test("une feuille masquée n'est jamais ouverte, et le modèle est prévenu qu'elle existe", async () => {
+  test("une feuille masquée (hidden, veryHidden) est lue à son rang, et chacune de ses valeurs dite « (feuille masquée) »", async () => {
     const text = await textOf(
       xlsx(
         [
           { name: "Visible", rows: xrow(1, '<c r="A1"><v>1</v></c>') },
-          { name: "Secret", state: "hidden", raw: POISON },
-          { name: "Très secret", state: "veryHidden", raw: POISON },
+          {
+            name: "Secret",
+            state: "hidden",
+            rows: xrow(
+              1,
+              '<c r="A1" t="s"><v>0</v></c><c r="B1"><f>A1</f><v>0</v></c>',
+              'hidden="1"',
+            ),
+          },
+          {
+            name: "Très secret",
+            state: "veryHidden",
+            rows: xrow(2, '<c r="C2"><v>42</v></c>'),
+          },
         ],
-        { strings: ["Ne pas lire"] },
+        { strings: ["Paramètre"] },
       ),
     );
     expect(text).toBe(
-      "Feuilles masquées, non lues : « Secret », « Très secret ».\n\n## Feuille 1 sur 1 : « Visible »\n\nVisible!A1 = 1",
+      [
+        "Feuilles masquées, lues : « Secret », « Très secret ». Chacune de leurs valeurs est dite « (feuille masquée) ».",
+        "## Feuille 1 sur 3 : « Visible »",
+        "Visible!A1 = 1",
+        "## Feuille 2 sur 3 : « Secret » (feuille masquée)",
+        [
+          "Secret!A1 = « Paramètre » (feuille masquée)",
+          "Secret!B1 = 0 (formule : =A1) (feuille masquée)",
+        ].join("\n"),
+        "## Feuille 3 sur 3 : « Très secret » (feuille masquée)",
+        "'Très secret'!C2 = 42 (feuille masquée)",
+      ].join("\n\n"),
     );
   });
 
@@ -358,10 +382,13 @@ describe("un classeur Excel au format strict (ISO/IEC 29500 Strict)", () => {
         name: "xl/worksheets/sheet1.xml",
         data: `<?xml version="1.0"?><worksheet xmlns="${STRICT}"><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData></worksheet>`,
       },
-      { name: "xl/worksheets/sheet2.xml", data: "x", raw: POISON },
+      {
+        name: "xl/worksheets/sheet2.xml",
+        data: `<?xml version="1.0"?><worksheet xmlns="${STRICT}"><sheetData><row r="1"><c r="A1"><v>8</v></c></row></sheetData></worksheet>`,
+      },
     ]);
     expect(await textOf(book)).toBe(
-      "Feuilles masquées, non lues : « Cachée ».\n\n## Feuille 1 sur 1 : « Strict »\n\nStrict!A1 = 7",
+      "Feuilles masquées, lues : « Cachée ». Chacune de leurs valeurs est dite « (feuille masquée) ».\n\n## Feuille 1 sur 2 : « Strict »\n\nStrict!A1 = 7\n\n## Feuille 2 sur 2 : « Cachée » (feuille masquée)\n\nCachée!A1 = 8 (feuille masquée)",
     );
   });
 });
@@ -479,14 +506,14 @@ describe("un classeur OpenDocument", () => {
     );
   });
 
-  test("une feuille masquée n'est pas lue et elle est dite ; une ligne ou une colonne masquée est lue et dite masquée ; le texte masqué d'une cellule n'est pas lu", async () => {
+  test("une feuille masquée est lue et dite ; une ligne ou une colonne masquée est lue et dite masquée ; le texte masqué d'une cellule n'est pas lu", async () => {
     const string = (text: string) =>
       `<table:table-cell office:value-type="string"><text:p>${text}</text:p></table:table-cell>`;
     const text = await textOf(
       ods(
         [
           '<table:table table:name="Cachée" table:style-name="ta2">',
-          `<table:table-row>${string("SECRET-FEUILLE")}</table:table-row>`,
+          `<table:table-row>${string("Paramètre")}</table:table-row>`,
           "</table:table>",
           '<table:table table:name="Visible">',
           '<table:table-column/><table:table-column table:visibility="collapse"/>',
@@ -507,8 +534,10 @@ describe("un classeur OpenDocument", () => {
     expect(text).not.toContain("SECRET");
     expect(text).toBe(
       [
-        "Feuilles masquées, non lues : « Cachée ».",
-        "## Feuille 1 sur 1 : « Visible »",
+        "Feuilles masquées, lues : « Cachée ». Chacune de leurs valeurs est dite « (feuille masquée) ».",
+        "## Feuille 1 sur 2 : « Cachée » (feuille masquée)",
+        "Cachée!A1 = « Paramètre » (feuille masquée)",
+        "## Feuille 2 sur 2 : « Visible »",
         [
           "Visible!A1 = « a »",
           "Visible!B1 = « b » (masquée)",
@@ -541,6 +570,55 @@ describe("un classeur OpenDocument", () => {
         "Cellules fusionnées (la valeur est dans la première) : A1:B2.",
         "Commentaires du classeur :",
         "[commentaire 1] Synthèse!A1 (Relecteur, 2026-12-03) : À revoir",
+      ].join("\n\n"),
+    );
+  });
+
+  test("le format « ;;; », qui ne montre rien : celui de la cellule, de son style parent, de sa ligne ou de sa colonne ; lu, et dit masqué", async () => {
+    const float = (value: number, style = "") =>
+      `<table:table-cell${style ? ` table:style-name="${style}"` : ""} office:value-type="float" office:value="${value}"><text:p>${value}</text:p></table:table-cell>`;
+    const text = await textOf(
+      ods(
+        [
+          '<table:table table:name="Formats">',
+          '<table:table-column table:default-cell-style-name="Default"/><table:table-column table:default-cell-style-name="ce1"/>',
+          `<table:table-row>${float(1, "ce1")}${float(2)}${float(3, "ce2")}</table:table-row>`,
+          `<table:table-row>${float(4, "ce3")}${float(5, "ce2")}${float(6, "ce4")}</table:table-row>`,
+          `<table:table-row table:default-cell-style-name="ce1">${float(7)}</table:table-row>`,
+          "</table:table>",
+        ].join(""),
+        {
+          automaticStyles: [
+            // « ;;; » tel que LibreOffice l'enregistre : un style de texte vide, et trois styles de
+            // nombre vides qu'il applique selon le signe.
+            '<number:number-style style:name="N100P0" style:volatile="true"/>',
+            '<number:number-style style:name="N100P1" style:volatile="true"/>',
+            '<number:number-style style:name="N100P2" style:volatile="true"/>',
+            '<number:text-style style:name="N100"><style:map style:condition="value()&gt;0" style:apply-style-name="N100P0"/><style:map style:condition="value()&lt;0" style:apply-style-name="N100P1"/><style:map style:condition="value()=0" style:apply-style-name="N100P2"/></number:text-style>',
+            // « 0.00 » montre le nombre ; « 0;;; » le montre s'il est positif : ni l'un ni l'autre ne cache.
+            '<number:number-style style:name="N2"><number:number number:decimal-places="2" number:min-integer-digits="1"/></number:number-style>',
+            '<number:number-style style:name="N3P0" style:volatile="true"><number:number number:min-integer-digits="1"/></number:number-style>',
+            '<number:text-style style:name="N3"><style:map style:condition="value()&gt;=0" style:apply-style-name="N3P0"/></number:text-style>',
+            '<style:style style:name="ce1" style:family="table-cell" style:parent-style-name="Default" style:data-style-name="N100"/>',
+            '<style:style style:name="ce2" style:family="table-cell" style:parent-style-name="Default" style:data-style-name="N2"/>',
+            '<style:style style:name="ce3" style:family="table-cell" style:data-style-name="N3"/>',
+            '<style:style style:name="ce4" style:family="table-cell" style:parent-style-name="ce1"/>',
+          ].join(""),
+        },
+      ),
+    );
+    expect(text).toBe(
+      [
+        "## Feuille 1 sur 1 : « Formats »",
+        [
+          "Formats!A1 = 1 (masquée)",
+          "Formats!B1 = 2 (masquée)",
+          "Formats!C1 = 3",
+          "Formats!A2 = 4",
+          "Formats!B2 = 5",
+          "Formats!C2 = 6 (masquée)",
+          "Formats!A3 = 7 (masquée)",
+        ].join("\n"),
       ].join("\n\n"),
     );
   });

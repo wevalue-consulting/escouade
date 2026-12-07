@@ -168,7 +168,7 @@ describe("read_file et les documents Word ou OpenDocument", () => {
 
   test("un classeur Excel ou OpenDocument : chaque valeur avec sa feuille et sa cellule, la formule jamais recalculée", async () => {
     expect((await read("01XLSX")).text).toBe(
-      "budget.xlsx\n(classeur Excel)\n\nFeuilles masquées, non lues : « Brouillon ».\n\n## Feuille 1 sur 1 : « Budget »\n\nBudget!A1 = « Voirie »\nBudget!B1 = 12000 (formule : =1+1)",
+      "budget.xlsx\n(classeur Excel)\n\nFeuilles masquées, lues : « Brouillon ». Chacune de leurs valeurs est dite « (feuille masquée) ».\n\n## Feuille 1 sur 2 : « Budget »\n\nBudget!A1 = « Voirie »\nBudget!B1 = 12000 (formule : =1+1)\n\n## Feuille 2 sur 2 : « Brouillon » (feuille masquée)\n\nBrouillon!A1 = 0 (feuille masquée)",
     );
     expect((await read("01ODS")).text).toBe(
       "recettes.ods\n(classeur OpenDocument)\n\n## Feuille 1 sur 1 : « Recettes »\n\nRecettes!A1 = 42",

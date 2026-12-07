@@ -335,11 +335,12 @@ sa feuille et sa cellule**, une par ligne, pour qu'il cite un chiffre et que vou
   dernière fois qu'il a été calculé, suivie de la formule telle qu'elle est écrite. Une formule sans
   valeur enregistrée est dite « valeur non enregistrée » : ouvrez le classeur, laissez-le se
   recalculer, enregistrez-le, puis joignez-le à nouveau.
-- **Une feuille masquée n'est pas lue.** Le collègue IA est prévenu qu'elle existe, par son nom : si
-  vous voulez qu'il la lise, affichez-la, enregistrez le classeur et joignez-le à nouveau. Un
-  graphique ou une feuille de macros n'est pas lu non plus, et il est nommé.
+- **Une feuille masquée est lue**, et chacune de ses valeurs est dite « (feuille masquée) » : des
+  formules s'appuient souvent sur elle. Un graphique ou une feuille de macros n'est pas lu, et il est
+  nommé.
 - **Une ligne ou une colonne masquée est lue**, et chacune de ses cellules est dite « (masquée) » ;
-  de même pour une cellule au format `;;;`, qui ne montre rien à l'écran. Le texte masqué d'une
+  de même pour une cellule au format `;;;` (Excel ou OpenDocument), qui ne montre rien à l'écran. Une
+  cellule écrite en blanc, ou couverte par une fusion, est lue sans marque. Le texte masqué d'une
   cellule OpenDocument, lui, n'est pas lu.
 - **Un lien vers un autre classeur n'est jamais suivi.** Le collègue IA est prévenu qu'il y en a ; la
   valeur qui en vient est celle que le classeur a gardée.
