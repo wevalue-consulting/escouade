@@ -1,6 +1,7 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
+import { coordinationResultForPerson } from "@/lib/copilot/coordination-result";
 import { HANDED_OVER } from "@/lib/copilot/markers";
 import { t } from "@/lib/i18n";
 import { saidItWentAhead } from "@/lib/plugins/tool-result";
@@ -43,6 +44,8 @@ export function HandoffTool() {
     render: ({ parameters: given, result, status }) => {
       const asked = given?.bot?.trim();
       const running = status !== "complete" && result === undefined;
+      // Escouade (#524, point 5) : la réponse dite à la personne, jamais la consigne du modèle en anglais.
+      const said = coordinationResultForPerson(result, { keepUnknown: true });
       return (
         <ToolLine
           label={
@@ -73,9 +76,7 @@ export function HandoffTool() {
                 {given.expecting}
               </p>
             ) : null}
-            {typeof result === "string" ? (
-              <p className="text-muted-foreground">{result}</p>
-            ) : null}
+            {said ? <p className="text-muted-foreground">{said}</p> : null}
           </div>
         </ToolLine>
       );

@@ -4,6 +4,7 @@ import {
   markdownComponents,
   markdownPlugins,
   markdownRehypePlugins,
+  markdownTranslations,
   replyRemarkPlugins,
 } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
@@ -51,6 +52,7 @@ export function GalleryMarkdown({
       plugins={markdownPlugins}
       rehypePlugins={markdownRehypePlugins}
       remarkPlugins={replyRemarkPlugins}
+      translations={markdownTranslations()}
     >
       {children}
     </Streamdown>

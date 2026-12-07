@@ -31,7 +31,10 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { notSentAgain } from "@openbot/shared/approval-outcomes";
+import {
+  notSentAgain,
+  PRIVATE_SHARE_ALREADY_SENT,
+} from "@openbot/shared/approval-outcomes";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, eq } from "drizzle-orm";
 import { createApprovalStore } from "../src/approvals/store";
@@ -209,7 +212,7 @@ test("#458 : un envoi déjà parti sur l'accord du propriétaire ne repart pas, 
   expect((await envoi(simule)).isError).toBe(false);
   expect(envoyes).toHaveLength(1);
 
-  const deja = "This was already shared once, with the owner's permission.";
+  const deja = PRIVATE_SHARE_ALREADY_SENT;
   const avant = (await refusInscrits()).length;
   verdicts.push({ status: "sent", message: deja });
   // Escouade (#471) : ni un refus ni une panne, et dit comme tel aux deux portes des outils.

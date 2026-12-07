@@ -63,6 +63,25 @@ type Row = {
 };
 
 /**
+ * Escouade (#530) : whether this card knows which rows it has. That depends on the edition, on who
+ * is looking, on whether this Bot is published and on whether a channel can reach the person; a row
+ * that appeared late pushed the ones under it down. The Bot's page reads it, and draws nothing under
+ * the Bot until its shape is known (`useBotPageSettled`).
+ */
+export function useBotSettingsRowsSettled(): boolean {
+  const me = useQuery(currentUserQueryOptions());
+  const teamBots = useQuery(teamBotsQueryOptions());
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  const reach = useQuery(deliveryQueryOptions());
+  return (
+    !me.isPending &&
+    !teamBots.isPending &&
+    !capabilities.isPending &&
+    !reach.isPending
+  );
+}
+
+/**
  * One row per area of this Bot's configuration, each stating its current answer and opening the page
  * that changes it. Sharing is for its owner, administrators, and anyone it is published to.
  */
@@ -247,7 +266,13 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
               </ItemMedia>
               <ItemContent>
                 <ItemTitle>{title}</ItemTitle>
-                <ItemDescription>{summary}</ItemDescription>
+                {/*
+                 * Escouade (#530) : the line is held while its answer loads, so the row keeps its
+                 * height when the words arrive and the rows under it stay where they are.
+                 */}
+                <ItemDescription>
+                  {summary || <span aria-hidden>{"\u00a0"}</span>}
+                </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <IconChevronRight className="size-4 text-muted-foreground" />

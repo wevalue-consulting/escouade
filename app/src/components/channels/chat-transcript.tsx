@@ -91,6 +91,7 @@ import {
   markdownComponents,
   markdownPlugins,
   markdownRehypePlugins,
+  markdownTranslations,
   replyRemarkPlugins,
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
@@ -1042,6 +1043,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                     plugins={markdownPlugins}
                     rehypePlugins={markdownRehypePlugins}
                     remarkPlugins={replyRemarkPlugins}
+                    translations={markdownTranslations()}
                   >
                     {revealed}
                   </Streamdown>
@@ -1997,6 +1999,7 @@ export function ServerToolLine({
           plugins={markdownPlugins}
           rehypePlugins={markdownRehypePlugins}
           remarkPlugins={toolResultRemarkPlugins}
+          translations={markdownTranslations()}
         >
           {forDisplay(shown)}
         </Streamdown>
@@ -2070,7 +2073,7 @@ function turnOf(item: TranscriptItem): string {
  * PERSON SENT, and only that one.
  *
  * The scroller reads `data-scroll-anchor` off the rows appended in one go, takes the first it finds
- * and scrolls it to the top with a peek of the answer above it — but finding MORE THAN ONE among
+ * and scrolls it to the top (Escouade, #530 : without a peek of the answer above it) — but finding MORE THAN ONE among
  * that same batch it gives up on the ambiguity and jumps to the end instead. One turn is very often
  * several rows: a caption and its screenshot, or three files pasted together, all arrive at once.
  * So "every row a person sent" is not the rule; "the first row of every turn a person sent" is, and
@@ -2681,9 +2684,17 @@ export function ChatTranscript({
       ) : null}
       <FolderNamesContext.Provider value={folders}>
         <LateRenderersContext.Provider value={renderersVersion}>
+          {/*
+           * Escouade (#530, point 1) : le message envoyé monte en haut de la zone visible, et la
+           * réponse s'écrit dessous. Il se pose à 24 px du bord : le primitif aligne sous la marge
+           * haute du contenu (`py-6`), la même qu'au-dessus de la carte de présentation à l'ouverture.
+           * Rien du tour d'avant ne dépasse au-dessus : le primitif en laissait 48 px
+           * (`scrollPreviousItemPeek`), qui coupaient la carte de présentation d'une conversation
+           * neuve à mi-hauteur (audit de forme du 7 décembre, F4).
+           */}
           <MessageScrollerProvider
             autoScroll={follow.following}
-            scrollPreviousItemPeek={48}
+            scrollPreviousItemPeek={0}
           >
             <MessageScroller className="@container">
               <MessageScrollerViewport
@@ -2728,8 +2739,8 @@ export function ChatTranscript({
                    * very end of that list. Put this block after `items.map` and every appended row lands
                    * one slot short of the end, the scan finds this div instead, returns null, and the
                    * caller falls through to its follow-the-bottom branch — so a new turn stops aligning
-                   * to the top of the viewport with a peek of the previous one, silently, with no test
-                   * failing.
+                   * to the top of the viewport, silently. Escouade (#530) : `transcript-envoi-haut.test.tsx`
+                   * now fails when it does, in a real Chromium.
                    *
                    * OLDER PAGES GO BEFORE THIS BLOCK, AND THAT IS THE SAME MECHANISM USED ON PURPOSE.
                    * When the reader nears the top, the page before is drawn (`useTranscriptPages`). Drawn

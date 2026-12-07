@@ -121,7 +121,8 @@ export function NameFace({
 }) {
   return (
     <span
-      className="flex justify-center pt-(--face-room) lg:py-(--face-room)"
+      // Escouade (#530) : flush left above the heading on a phone, as the words are; centred in its pane.
+      className="flex justify-start pt-(--face-room) lg:justify-center lg:py-(--face-room)"
       data-onboarding-finish={finished ? "" : undefined}
       style={
         {

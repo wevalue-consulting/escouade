@@ -17,7 +17,10 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
-import { NeedsYouBoard } from "@/components/needs-you/board";
+import {
+  NeedsYouBoard,
+  useNeedsYouBoardSettled,
+} from "@/components/needs-you/board";
 import { DoneTasks, useNeedsYou } from "@/components/needs-you/needs-you";
 import { Button } from "@/components/ui/button";
 import {
@@ -58,9 +61,16 @@ export function BotRoster() {
   const hidden = useQuery(agentListQueryOptions(true));
   const attention = useQuery(botAttentionQueryOptions());
   const list = useNeedsYou();
+  const boardSettled = useNeedsYouBoardSettled();
   const byId = new Map((attention.data ?? []).map((bot) => [bot.agentId, bot]));
 
-  if (agents.isPending) return null;
+  /*
+   * Escouade (#530) : NOT BEFORE THE BOARD KNOWS. The roster was drawn as soon as the Bots arrived,
+   * and Needs you, a moment later, landed above it and pushed it down by most of a screen: a layout
+   * shift of 0.181 on a laptop, over the 0.1 limit. Now the page draws its lists once the board knows
+   * whether it has anything; they arrive together, under the title, and nothing moves.
+   */
+  if (agents.isPending || !boardSettled) return null;
   // Only when nothing ever loaded: a failed background refetch keeps the roster it had.
   if (agents.data === undefined) {
     return (
