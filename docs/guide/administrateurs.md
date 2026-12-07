@@ -1245,6 +1245,19 @@ l'exemple ci-dessus) laisse l'outil proposé, et le refus se fait à l'exécutio
 `computer_key` restent toujours proposés : leur intention dépend de la touche. Le refus à
 l'exécution reste la garantie dans tous les cas.
 
+### Limiter un collègue au brouillon de délibération
+
+Pour le [projet de délibération](projet-deliberation.md), créez un collègue intégré sans application, sans ordinateur et sans droit de consulter un autre collègue. Les pièces jointes au message suffisent.
+
+1. Dans **Collègues IA**, ouvrez la page du collègue. Dans l'adresse du navigateur, copiez l'identifiant après `/bots/`. Il commence par `agent_`, suivi d'un UUID.
+2. Dans **Administration → Règles d'action**, ajoutez la règle ci-dessous à la liste de refus de votre politique en mode `enforce`. Remplacez `agent_<uuid>` entre les guillemets par l'identifiant complet que vous venez de copier. Conservez les règles existantes.
+
+```text
+bot.id == "agent_<uuid>"
+```
+
+3. Avant de mettre ce collègue à disposition, ouvrez **Administration → Ce qui se passerait**. Dans **L'action**, choisissez ce collègue, puis **Son ordinateur** et une action, par exemple appuyer sur un bouton. Cliquez sur **Vérifier**. Dans **Ce qui se passe**, la ligne des règles d'action (« Boundaries ») doit indiquer **Refuse**. Si elle indique **Autorise**, vérifiez l'identifiant dans la règle. Vérifiez aussi les droits du profil. Le collègue doit pouvoir rendre le texte dans la conversation sans pouvoir déposer un acte ou le transmettre au contrôle de légalité.
+
 ## Gérer les personnes
 
 **Disponible.** **Administration → Personnes** liste les personnes qui se sont connectées. Sur la
