@@ -131,6 +131,24 @@ const NOM_D_HOTE = String.raw`(?:[a-z0-9_-]+\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]+)`;
 const IPV4 = String.raw`(?:\d{1,3}\.){3}\d{1,3}`;
 
 /**
+ * Un nom d'hôte sans point (#514, point 1) : `localhost`, ou le nom d'un service de Compose
+ * (`minio`, `lasuite_minio`). Il commence par une lettre : une heure (`10:30:00`) n'en est pas un.
+ */
+const NOM_SANS_POINT = "[a-z][a-z0-9_-]*";
+
+/**
+ * Le port d'un nom d'hôte sans point : deux chiffres au moins. Un service n'écoute pas sur un port
+ * d'un chiffre, et `retry:1/3` ou `page:2/10` n'en ont pas.
+ */
+const PORT_A_DEUX_CHIFFRES = String.raw`:\d{2,5}`;
+
+/**
+ * Un compte ou une fraction après la barre (`retry:10/20`) : rien que des chiffres jusqu'à la fin du
+ * mot, au plus suivis d'une ponctuation de fin. Ce n'est pas un chemin.
+ */
+const FRACTION = String.raw`\d+[.,;:!?)\]}'"]*(?:\s|$)`;
+
+/**
  * Un `?` ou un `#` qui ouvre une requête ou une ancre : suivi d'autre chose qu'un blanc, un point,
  * une ponctuation de fin, un guillemet ou un second `?` (revue de la PR 491). Bun 1.4.3 recopie
  * l'expression en cause, chaînage optionnel compris : `(evaluating 'response.data?.items.length')`
@@ -188,16 +206,26 @@ const DEBUT_D_HOTE = String.raw`(?<![\w.\-/\\])`;
  *   porte la signature. Le nom commence un mot (voir {@link DEBUT_D_HOTE}), et un `?` ou un `#`
  *   n'en fait une adresse que s'il ouvre une requête ou une ancre ({@link OUVERTURE}). Ce qui
  *   échappe : un hôte séparé de son chemin par une fin de ligne (devenue un blanc, chacun est lu
- *   seul), un chemin encodé (`hote.fr%2Fdepot`), un hôte sans point (`localhost:3000/…`) ;
+ *   seul), un chemin encodé (`hote.fr%2Fdepot`) ;
  * - une adresse IPv4 sans schéma, suivie d'un chemin, d'une requête ou d'une ancre, avec ou sans
  *   port (#476) : `10.0.0.5:8443/chemin`. Sans port, un bloc d'adresses (`10.0.0.0/8`) n'en est pas
- *   une ({@link BLOC}).
+ *   une ({@link BLOC}) ;
+ * - un nom d'hôte sans point, avec son port, suivi d'un chemin, d'une requête ou d'une ancre
+ *   (#514, point 1) : `minio:9000/bucket/x?X-Amz-Signature=…`, `localhost:3000/api?token=…`. Une
+ *   adresse présignée écrite sans schéma, avec le nom d'un service de Compose, part avec sa
+ *   signature. Le port est obligatoire, sans quoi `and/or` serait une adresse, et il a deux chiffres
+ *   au moins ({@link PORT_A_DEUX_CHIFFRES}) ; le nom commence par une lettre ({@link NOM_SANS_POINT})
+ *   et un mot ({@link DEBUT_D_HOTE}) ; un chemin fait de chiffres seuls n'en est pas un
+ *   ({@link FRACTION}). Restent recopiés : le nom seul avec son port (`connect ECONNREFUSED
+ *   minio:9000`), une heure (`10:30:00`), `retry:1/3`, `retry:10/20`, un `chemin:ligne:colonne` de
+ *   pile d'appels (`at foo (/app/src/x.ts:12:5)`, `node:internal/process/task_queues:95:5`).
  *
  * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin ou
  * de son ancre un nom de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4
  * une version en quatre nombres suivie d'une barre. Ces messages-là sont tus à tort :
  * `Cannot find module 'chart.js/auto'`, `index.html/…`, `README.md#installation`,
- * `version 4.2.1.0/x64`.
+ * `version 4.2.1.0/x64`. De même, rien ne distingue d'un nom sans point avec son port et son chemin
+ * un mot suivi de deux-points, d'un nombre et d'une barre (#514) : `Error:500/Internal`.
  *
  * ÉCARTÉES, ET POURQUOI (#476) :
  * - un courriel (`chef@ministere.test`). GFM en fait un lien `mailto:`, mais ce lien n'ouvre qu'un
@@ -224,6 +252,7 @@ export const PORTE_UNE_ADRESSE = new RegExp(
     String.raw`(?<![a-z0-9])www\.`,
     String.raw`${DEBUT_D_HOTE}${NOM_D_HOTE}(?::\d{1,5})?${REQUETE}`,
     String.raw`${DEBUT_D_HOTE}${IPV4}(?::\d{1,5}${REQUETE}|/(?!${BLOC})|${OUVERTURE})`,
+    String.raw`${DEBUT_D_HOTE}${NOM_SANS_POINT}${PORT_A_DEUX_CHIFFRES}(?:/(?!${FRACTION})|${OUVERTURE})`,
   ].join("|"),
   "i",
 );

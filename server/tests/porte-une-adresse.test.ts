@@ -250,6 +250,59 @@ describe("le détail d'une erreur de Docs ou de Fichiers suit la même règle (#
   });
 });
 
+describe("un nom d'hôte sans point, avec son port, suivi d'un chemin, d'une requête ou d'une ancre : reconnu (#514, point 1)", () => {
+  test("le piège est armé : GFM n'en fait pas de lien, mais l'adresse porte sa signature", () => {
+    expect(liensLitteraux(`- minio:9000/bucket/x?${SIGNATURE}`)).toEqual([]);
+  });
+
+  test("le message n'est pas recopié au modèle, et le registre n'en garde que la cause", () => {
+    // Le nom d'un service de Compose, comme le stockage objet d'une pile de développement.
+    nonRecopie("fetch failed:", `minio:9000/bucket/x?${SIGNATURE}`);
+    nonRecopie(
+      "Unable to connect to",
+      `lasuite_minio:9000/drive/item?${SIGNATURE}`,
+    );
+    nonRecopie("Unable to connect to", "localhost:3000/api?token=jeton");
+    nonRecopie("Unable to connect to", "localhost:3000/api/files");
+    // Une clé d'objet qui commence par une date : un chemin de chiffres, suivi d'autre chose.
+    nonRecopie("fetch failed:", `minio:9000/2026/12/x?${SIGNATURE}`);
+    nonRecopie("redirected to", "localhost:8080?state=etat-de-reconnexion");
+    nonRecopie("redirected to", "localhost:8080#access_token=jeton");
+    // Après un compte, ou collé à un deux-points.
+    nonRecopie("proxy refused", `nom@minio:9000/bucket/x?${SIGNATURE}`);
+    nonRecopie("fetch failed:", `upstream=minio:9000/bucket/x?${SIGNATURE}`);
+  });
+
+  test("ce qui reste : le nom seul avec son port, une heure, un compte, une pile d'appels", () => {
+    for (const message of [
+      "connect ECONNREFUSED minio:9000",
+      "connect ECONNREFUSED localhost:5432.",
+      "meeting moved to 10:30:00",
+      "slot 10:30:00/11:30:00 is taken",
+      "retry:1/3 failed",
+      "retry:10/20 failed",
+      "page:2/10",
+      "redis:6379/0 is unreachable",
+      "at foo (/app/src/x.ts:12:5)",
+      "at processTicksAndRejections (node:internal/process/task_queues:95:5)",
+      "at <anonymous> (index:12:5)",
+      "at Foo.bar (Foo.java:42)",
+    ])
+      recopie(message);
+  });
+
+  test("les voisins relevés par la revue de la PR 491 restent recopiés", () => {
+    for (const message of [
+      "connect ECONNREFUSED 127.0.0.1:5432",
+      "Connect Timeout Error (attempted address: graph.microsoft.com:443, timeout: 10000ms)",
+      "Item not found: root:/Documents/Rapport.docx:",
+      "Invalid $orderby=receivedDateTime/desc",
+      "Quota 1.5/2 Go, 2.5MB/s",
+    ])
+      recopie(message);
+  });
+});
+
 describe("une valeur longue sans adresse se lit vite (#476)", () => {
   test("des milliers d'étiquettes, de nombres ou de pourcentages, sans retour en arrière qui s'emballe", () => {
     for (const texte of [

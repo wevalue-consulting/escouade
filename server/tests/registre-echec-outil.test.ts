@@ -54,6 +54,8 @@ const GARDES_AU_REGISTRE = [
   `fetch failed: ${ADRESSE_RETIREE}`,
   `invalid redirect_uri ${ADRESSE_RETIREE}`,
   `Unable to connect to ${ADRESSE_RETIREE}`,
+  // #514 : un nom sans point avec son port.
+  `Unable to connect to ${ADRESSE_RETIREE}`,
 ];
 
 /**
