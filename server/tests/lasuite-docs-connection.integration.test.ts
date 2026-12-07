@@ -574,6 +574,13 @@ describe("créer un document passe par la personne, à chaque fois", () => {
       content: REPORT.content,
       parentId: null,
     });
+    // #637 : renommé dans le même appel validé, au titre que la carte a montré.
+    expect(fake.documents.get(String(fake.created[0]?.id))?.title).toBe(
+      "Compte rendu Pivot",
+    );
+    expect(fake.renamed).toEqual([
+      expect.objectContaining({ owner: "alice", id: fake.created[0]?.id }),
+    ]);
     const audited = (await trail()).filter(
       (row) =>
         row.eventType === "mcp.call_succeeded" &&
@@ -739,6 +746,8 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
     /*
      * La reprise vérifie l'appel (une lecture), puis l'exécute (une lecture, puis la création). Le
      * jeton ouvert pour la seconde lecture sert aussi à la création : deux échanges, pas trois.
+     * #637 : la création se termine par le renommage du document créé, jamais du parent, avec le
+     * même jeton.
      */
     expect(fake.tokenRequests.length).toBe(resumeFrom.idp + 2);
     expect(
@@ -749,6 +758,7 @@ describe("sous un parent, la carte montre son titre et qui le voit", () => {
       `GET /external_api/v1.0/documents/${SHARED_PARENT}/`,
       `GET /external_api/v1.0/documents/${SHARED_PARENT}/`,
       `POST /external_api/v1.0/documents/${SHARED_PARENT}/children/`,
+      `PATCH /external_api/v1.0/documents/${fake.created[1]?.id}/`,
     ]);
     // Le titre du parent n'entre pas au registre.
     for (const row of await trail())
