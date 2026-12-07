@@ -1195,6 +1195,29 @@ consignes** ; il est en français quand l'enregistrement le refuse. Les erreurs 
 (règles de l'ordinateur, liste d'adresses du réseau, capacités, actions d'une application) restent
 en anglais.
 
+### Consignes de la relecture automatique
+
+**Disponible.** **Administration → Validations → Consignes de la relecture automatique** : quelques
+phrases, à vous, que le relecteur automatique lit avec chaque action qu'il relit, après les règles de
+sécurité intégrées. **Vérifier les consignes** en fait relire le sens par le modèle du déploiement,
+sans rien enregistrer.
+
+**Sur les décisions récentes** rejoue le relecteur avec ces consignes sur les demandes que les agents
+ont tranchées le plus récemment : 25 par défaut, 50 au plus, un appel au modèle par demande. Le
+bouton dit combien avant de lancer quoi que ce soit, et rien n'est enregistré. Le banc montre :
+
+- combien de fois le relecteur aurait été d'accord avec l'agent, et les deux façons de ne pas
+  l'être : laisser passer ce que l'agent a refusé, ou demander ce qu'il a autorisé ;
+- pour chaque demande, comme une ligne du registre, qui l'a faite, le collègue IA, l'action et ce
+  qu'elle visait, ce que l'agent a répondu et ce que le relecteur aurait fait.
+
+**La raison du relecteur n'apparaît que sur vos propres demandes** (#621). Le relecteur lit les
+arguments d'une demande (la tâche d'un relais, le corps d'un courriel, le texte d'une page), et sa
+raison peut les citer. D'une demande d'une autre personne, le banc ne rend que la décision, comme le
+registre depuis #586 et #620, sauf pour un relais vers un collègue IA privé de la même personne, dont
+le registre garde la raison (#587). Le banc, lui, ne la rend jamais : la réponse de
+`POST /api/approvals/team/guidance/backtest` n'a alors pas de champ `reason`.
+
 ## Écrire des règles d'action
 
 **Disponible.** Chaque action d'un collègue IA passe une règle avant de s'exécuter :
