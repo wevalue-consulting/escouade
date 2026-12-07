@@ -62,6 +62,11 @@ test("the offline notice appears in a polite status region while offline, and go
   // The region is there before anything is said in it, so a screen reader hears it when it fills.
   const region = view.getByRole("status");
   expect(region.textContent).toBe("");
+  // And it is not hidden while empty: a hidden region is out of the accessibility tree, and would
+  // come back into it already filled, which a screen reader may not read.
+  expect(region.className).not.toMatch(/hidden/);
+  expect(region.hidden).toBe(false);
+  expect(region.getAttribute("aria-hidden")).toBeNull();
 
   act(() => network(false));
   expect(region.textContent).toBe(OFFLINE);

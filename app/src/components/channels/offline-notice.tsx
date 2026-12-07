@@ -17,13 +17,15 @@ import { useOnline } from "@/lib/online";
  *
  * ANNONCÉ POLIMENT. La région `status` est toujours dans la page, vide en ligne, pour qu'un lecteur
  * d'écran lise le bandeau quand il paraît : une région créée avec son texte n'est pas toujours lue.
- * Rien ne se perd hors ligne, d'où `status` et non `alert`. Une seule région par écran : le bandeau
- * n'est posé qu'ici, une fois par conversation.
+ * JAMAIS MASQUÉE QUAND ELLE EST VIDE : `display: none` la sortirait de l'arbre d'accessibilité, et
+ * elle y entrerait déjà remplie, ce qui revient au même. Vide, elle ne mesure rien : la marge est
+ * sur le paragraphe. Rien ne se perd hors ligne, d'où `status` et non `alert`. Une seule région par
+ * écran : le bandeau n'est posé qu'ici, une fois par conversation.
  */
 export function OfflineNotice() {
   const online = useOnline();
   return (
-    <div className="empty:hidden" data-slot="offline-notice" role="status">
+    <div data-slot="offline-notice" role="status">
       {online ? null : (
         <p className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-foreground text-sm">
           <IconWifiOff aria-hidden className="size-4 shrink-0" />

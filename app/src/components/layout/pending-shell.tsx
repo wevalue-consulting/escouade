@@ -27,8 +27,9 @@ import { useActiveSkin } from "@/skins/registry";
  * latérale d'un écran étroit est un tiroir fermé, comme dans l'application.
  *
  * UNE SEULE ANNONCE, sans région live : une barre de progression sans valeur, nommée, que trouve un
- * lecteur d'écran ; les squelettes lui sont cachés. Ils ne scintillent que si la personne n'a pas
- * demandé moins de mouvement (`motion-safe`).
+ * lecteur d'écran ; les squelettes lui sont cachés. Pas d'`aria-busy` autour d'elle : certains
+ * lecteurs d'écran sautent ce qui est occupé, elle avec. Les squelettes ne scintillent que si la
+ * personne n'a pas demandé moins de mouvement (`motion-safe`).
  */
 
 /** Le délai avant la coquille : une garde plus rapide n'affiche rien. */
@@ -184,7 +185,6 @@ export function PendingShell() {
   if (!frame) {
     return (
       <div
-        aria-busy="true"
         className="flex min-h-svh w-full flex-col bg-background"
         data-pending-shell=""
       >
@@ -205,7 +205,6 @@ export function PendingShell() {
       </Sidebar>
       {/* Its own `data-slot` stays: `theme.css` lays the page against the sidebar by it. */}
       <SidebarInset
-        aria-busy="true"
         className="min-h-0 min-w-0 overflow-hidden"
         data-pending-shell=""
       >

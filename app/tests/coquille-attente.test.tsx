@@ -122,6 +122,9 @@ test("a slow guard shows the shell, sidebar and page in skeletons, then the page
   // One thing for a screen reader: a named progress bar, not a live region.
   const loading = view.getByLabelText(LOADING);
   expect(loading.tagName).toBe("PROGRESS");
+  // Not inside anything marked busy, which some screen readers skip, the progress bar with it.
+  expect(loading.closest("[aria-busy=true]")).toBeNull();
+  expect(loading.closest("[aria-hidden=true]")).toBeNull();
   const frame = view.container.querySelector<HTMLElement>(
     "[data-slot=sidebar-wrapper]",
   );
