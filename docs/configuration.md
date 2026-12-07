@@ -259,6 +259,7 @@ sont décrits dans le [guide de l'administrateur](guide/administrateurs.md).
 | `TRUSTED_ORIGINS` | Origines de l'application acceptées par l'API, séparées par des virgules, plus chaque hôte du document de découverte d'un fournisseur OIDC enregistré. |
 | `INITIAL_ADMIN_EMAILS` | Administrateurs initiaux, séparés par des virgules. **Obligatoire** avec tout fournisseur. |
 | `SIGNIN_ALLOWED_EMAIL_DOMAINS` | Domaines de messagerie admis à la connexion. Correspondance exacte, sans joker : `interieur.gouv.fr` n'admet pas `sg.interieur.gouv.fr`. |
+| `SIGNIN_ALLOWED_EMAILS` | Adresses admises à la connexion, séparées par des virgules, en plus des domaines (#633) : pour une instance qui n'ouvre qu'à un service. Correspondance exacte. Vide : pas de liste. Refusée au démarrage avec une entrée qui n'est pas une adresse, une adresse hors des domaines admis, un administrateur de `INITIAL_ADMIN_EMAILS` absent de la liste, un locataire Microsoft `common`, `organizations` ou `consumers`, `OPENBOT_ORGANIZATION_AUTH_URL`, ou aucun fournisseur d'identité. Retirer une adresse ne ferme pas une session ouverte : voir le [guide de l'administrateur](guide/administrateurs.md#réserver-linstance-à-des-adresses--signin_allowed_emails). |
 | `OPENBOT_PUBLIC_URL` | Adresse publique de l'API. Par défaut `BETTER_AUTH_URL`. |
 | `OPENBOT_APP_URL` | Adresse de l'application. Par défaut la première de `TRUSTED_ORIGINS`. |
 

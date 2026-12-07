@@ -946,6 +946,64 @@ Un client d'intégration ne sert pas en production, ni l'inverse : chaque enviro
 **À venir** : le bouton officiel ProConnect, et l'essai de bout en bout en intégration avec un
 compte de test ProConnect.
 
+## Réserver l'instance à des adresses : `SIGNIN_ALLOWED_EMAILS`
+
+**Disponible** (#633, [spec 17](../produit/17-cloisonnement-entre-services.md), question 17).
+`SIGNIN_ALLOWED_EMAIL_DOMAINS` admet un domaine entier : tout agent du domaine qui se connecte
+reçoit un compte, et ProConnect ne filtre ni par SIRET ni par groupe. Pour une instance qui n'ouvre
+qu'à un service, posez en plus la liste des adresses admises :
+
+```bash
+SIGNIN_ALLOWED_EMAIL_DOMAINS=<domaine de votre organisation>
+SIGNIN_ALLOWED_EMAILS=<adresses admises, séparées par des virgules, administrateurs compris>
+```
+
+- **Ce qu'elle fait.** Une adresse hors de la liste ne se connecte pas, même d'un domaine admis :
+  aucun compte n'est créé, la personne revient à la page de connexion avec le code
+  `email_address_not_admitted`, et le registre écrit `session.refused` (raison
+  `email address not admitted by this deployment`). La liste est vérifiée aux quatre endroits où
+  l'on vérifie les domaines : la création d'un compte, chaque nouvelle connexion d'un compte qui
+  existe déjà, chaque requête qui porte un jeton Microsoft Entra (et chaque jeton qu'Escouade
+  demande à Entra au nom de la personne), et chaque requête de l'extension Recorder. Les deux
+  listes se cumulent : une connexion doit passer l'une et l'autre. Un compte que l'annuaire pousse
+  par SCIM pour une adresse hors de la liste est refusé de même : l'annuaire reçoit un refus pour
+  chacune.
+- **Comment l'écrire.** Correspondance exacte, sans joker, majuscules ignorées :
+  `alice+essai@ministere.fr` n'est pas `alice@ministere.fr`. Absente ou vide, la variable ne pose
+  aucune liste, et tout le domaine est admis.
+- **Les refus au démarrage.** Escouade refuse de démarrer, sans écrire d'adresse dans le journal
+  (il donne le rang de l'entrée), quand :
+  - une entrée n'est pas une adresse (un domaine va dans `SIGNIN_ALLOWED_EMAIL_DOMAINS`) ;
+  - une adresse est hors des domaines de `SIGNIN_ALLOWED_EMAIL_DOMAINS` : elle ne se connecterait
+    jamais ;
+  - une adresse de `INITIAL_ADMIN_EMAILS` n'est pas dans la liste : cet administrateur ne pourrait
+    plus se connecter ;
+  - `MICROSOFT_OAUTH_TENANT_ID` vaut `common`, `organizations` ou `consumers` : l'adresse comparée
+    serait celle qu'écrit l'annuaire de la personne, et n'importe qui peut en créer un ;
+  - `OPENBOT_ORGANIZATION_AUTH_URL` est posée : c'est le serveur de connexion de l'organisation qui
+    admet les personnes, et cette liste ne l'atteint pas. Posez-la sur ce serveur ;
+  - aucun fournisseur d'identité n'est configuré (`OPENBOT_SINGLE_USER=true` par exemple) : personne
+    ne se connecte, et la liste ne tiendrait rien.
+- **Chaque changement demande un redémarrage**, comme pour les domaines.
+
+**Retirer une personne de l'instance : deux gestes, toujours ensemble.**
+
+1. Retirez son adresse de `SIGNIN_ALLOWED_EMAILS`, et de `INITIAL_ADMIN_EMAILS` si elle y figure,
+   puis redémarrez. Sa connexion suivante est refusée, son extension Recorder l'est dès sa requête
+   suivante, et une application qui appelle Escouade avec son jeton Entra aussi.
+2. Dans **Administration → Personnes**, choisissez **Retirer** sur sa ligne. Le retrait ferme ses
+   sessions en cours (voir [Gérer les personnes](#gérer-les-personnes)).
+
+Ce que la liste ne fait pas :
+
+- **Elle ne ferme pas une session déjà ouverte.** Elle ne joue qu'à l'ouverture d'une session,
+  comme la liste des domaines : une session ouverte avant le retrait reste ouverte après le
+  redémarrage, jusqu'au second geste. C'est lui qui la ferme.
+- **Elle ne vaut pas mieux que l'adresse que rend le fournisseur d'identité.** Escouade compare
+  l'adresse qu'il reçoit ; un fournisseur SAML ou OIDC enregistré par un administrateur la décide.
+- **Elle ne dit pas qui est de quel service.** Elle admet ou refuse une adresse ; la notion de
+  service arrive avec l'issue 1 de la spec 17.
+
 ## Ce que lit une personne refusée à la connexion
 
 **Disponible** (#469). Un refus au retour du fournisseur (ProConnect, ou un fournisseur SSO
@@ -956,6 +1014,7 @@ l'interface :
 | Code | Ce qui est refusé |
 |---|---|
 | `email_domain_not_admitted` | une adresse hors des domaines de `SIGNIN_ALLOWED_EMAIL_DOMAINS` |
+| `email_address_not_admitted` | une adresse hors de la liste de `SIGNIN_ALLOWED_EMAILS` (#633), même d'un domaine admis |
 | `access_removed` | une personne dont un administrateur a retiré l'accès |
 | `sso_required` | une connexion par un autre fournisseur, quand la connexion d'organisation est exigée |
 | `account_issuer_conflict` | une identité qu'un compte d'un autre émetteur tient déjà (voir plus bas) |

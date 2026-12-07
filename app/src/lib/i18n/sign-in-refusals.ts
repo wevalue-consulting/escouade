@@ -43,6 +43,11 @@ const ESCOUADE: Readonly<Record<SignInRefusalCode, () => string>> = {
       `${product()} n'accepte pas le domaine de cette adresse. Connectez-vous avec l'adresse de votre organisation, ou demandez à votre administrateur d'ajouter votre domaine.`,
       `${product()} doesn't accept that email domain. Sign in with your work account, or ask your admin to add your domain.`,
     ),
+  email_address_not_admitted: () =>
+    t(
+      `${product()} n'accepte pas cette adresse. Demandez à votre administrateur de l'ajouter si vous devez y avoir accès.`,
+      `${product()} doesn't accept that email address. Ask your admin to add it if you need access.`,
+    ),
   access_removed: () =>
     t(
       `Votre accès à ${product()} a été retiré par un administrateur. Adressez-vous à lui si vous pensez que c'est une erreur.`,
