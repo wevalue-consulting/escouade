@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
+import { isThreadBusy } from "@openbot/toolkit/lease";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { AgentActor } from "../agents/profile-types";
@@ -7,6 +8,7 @@ import type { ChannelStore } from "../channels/routes";
 import type { Database } from "../db/client";
 import { proactiveSuggestions } from "../db/schema";
 import type { TaskService } from "../proactive/contracts";
+import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { WorkQueue } from "../work/queue";
 import { failureReason, PROACTIVE_TASK_KIND, TASK_RUNS } from "./state";
 import { itemAsk, TaskRefusedError, type TaskStore, whyOf } from "./store";
@@ -101,8 +103,14 @@ export function createTaskRunner(deps: {
   runTask: TaskTurn;
   /** How long a turn that threw waits for its retry. Tests pass 0. */
   retryMs?: number;
+  /**
+   * Escouade (#457) : combien de temps un tour attend une conversation qu'un autre tour tient, comme
+   * le run d'un objectif et la réponse à une question. `BUSY_RETRY` sauf en test.
+   */
+  busyRetry?: BusyRetry;
 }) {
   const retryMs = deps.retryMs ?? TASK_RETRY_MS;
+  const busyRetry = deps.busyRetry ?? BUSY_RETRY;
 
   /**
    * The task an item becomes: a new conversation with the item's Bot and the row that names it,
@@ -197,6 +205,7 @@ export function createTaskRunner(deps: {
     signal: AbortSignal,
     attempt: number,
     workKey: string,
+    mayWait: boolean,
   ) {
     const work = turnSchema.parse(payload);
     /*
@@ -265,6 +274,7 @@ export function createTaskRunner(deps: {
         }),
       signal,
       final: attempt >= TASK_RUNS,
+      ...(mayWait ? { mayWait } : {}),
       attempt,
     });
   }
@@ -297,10 +307,48 @@ export function createTaskRunner(deps: {
       );
     }, TASK_LEASE_MS / 3);
     renew.unref?.();
+    const waited = Number(item.payload.busyRetries ?? 0);
+    const busyTries = Number.isFinite(waited) ? waited : 0;
+    const mayWait = busyTries < busyRetry.tries;
     try {
-      await runTurn(item.payload, controller.signal, item.attempts, item.key);
+      await runTurn(
+        item.payload,
+        controller.signal,
+        item.attempts,
+        item.key,
+        mayWait,
+      );
       await deps.queue.finish(held);
     } catch (error) {
+      /*
+       * Escouade (#457) : UNE CONVERSATION OCCUPÉE N'EST PAS UN ESSAI. Un autre tour tenait la
+       * conversation de la tâche : le verrou est refusé avant que rien ne tourne, donc rien n'a
+       * tourné. Le tour est rendu sans essai compté, après une attente qui double, comme le run d'un
+       * objectif (`responsibilities/engine.ts`) et la réponse à une question
+       * (`approvals/person-response-sweep.ts`). Avant, il dépensait ses deux runs en dix secondes
+       * et la tâche échouait sans avoir jamais appelé le modèle. Au bout de ses attentes, il compte
+       * comme un échec, dit à la personne à son dernier run (`tasks/turn.ts`).
+       *
+       * Relancé par une minuterie détachée, pas suivie par `idle` : une attente va jusqu'à une
+       * minute, et le balayage (toutes les minutes) la reprend de toute façon.
+       */
+      if (isThreadBusy(error) && mayWait && !controller.signal.aborted) {
+        const delayMs = Math.min(
+          busyRetry.firstMs * 2 ** busyTries,
+          busyRetry.maxMs,
+        );
+        if (
+          await deps.queue.release({
+            ...held,
+            delayMs,
+            reason: failureReason(error),
+            uncounted: true,
+            payload: { busyRetries: busyTries + 1 },
+          })
+        )
+          setTimeout(startSoon, delayMs).unref?.();
+        return true;
+      }
       const released = await deps.queue.release({
         ...held,
         delayMs: retryMs,

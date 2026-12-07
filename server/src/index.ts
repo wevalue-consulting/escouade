@@ -75,7 +75,10 @@ import { cablerApprentissage, demarrerBalayage } from "./apprentissage/cablage";
 import { lireChaineDeReprise } from "./approvals/chaine-reprise";
 import { createDecisionWaits } from "./approvals/decision-waits";
 import { createApprovedActionExecutor } from "./approvals/execute";
-import { createPersonResponseTick } from "./approvals/person-response-sweep";
+import {
+  createPersonResponseTick,
+  lanceurDesReprises,
+} from "./approvals/person-response-sweep";
 import { repeatApprovalPurges } from "./approvals/purge";
 import {
   type PersonQuestion,
@@ -2451,7 +2454,8 @@ const responsibilityAnswerTurn = ({
     channelId: responsibility.channelId,
     ...(responsibilityRunId ? { responsibilityRunId } : {}),
   });
-  return createTurnRunner({
+  // Escouade (#457) : un tour que la boucle des réponses reprend, sous son bail.
+  return lanceurDesReprises({
     prepareRunInput: prepareProductRunInput,
     onKnownStop: productTelemetry.stopKnown,
     admission: serverTurnAdmission,
@@ -2520,7 +2524,8 @@ const executeApprovedAction = createApprovedActionExecutor({
   refusalMarker: REFUSAL_MARKER,
   personInitiator: PERSON_INITIATOR,
 });
-const approvalContinuationRunner = createTurnRunner({
+// Escouade (#457) : repris aussi par la boucle des réponses, sous son bail.
+const approvalContinuationRunner = lanceurDesReprises({
   prepareRunInput: prepareProductRunInput,
   onKnownStop: productTelemetry.stopKnown,
   admission: serverTurnAdmission,
@@ -2623,6 +2628,8 @@ const approvalSweep = repeatApprovalResumes(
     approvalContinuationRunner,
     channelStore,
     actorFor,
+    // Escouade (#457) : où dire qu'une reprise a été coupée, conversation directe ou de groupe.
+    sourceForCoordinationRun,
     // Assigned further down, once delivery is wired.
     notify: (scope, input) => deliveryNotifications(scope, input),
     transcriptHolds: waitForReplyInTranscript({

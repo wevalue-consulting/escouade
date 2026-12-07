@@ -3,7 +3,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import {
   createApprovalResumeTick,
   ORPHAN_RESUMES_PER_PASS,
@@ -109,11 +110,15 @@ function passage(
     auditStore: overrides.auditStore ?? auditStore,
     // Lu seulement pour une responsabilité en attente, ce que ces demandes ne sont pas.
     responsibilityStore: {} as ResponsibilityStore,
-    groupConversations: { continueWaiting: (_approvalId, run) => run() },
+    groupConversations: {
+      continueWaiting: (_approvalId, run) => run(),
+      closeWaiting: async () => false,
+    },
     approvalContinuationRunner: runner,
     // Aucune de ces conversations n'a de canal : rien n'y est écrit, la reprise rend une réponse vide.
     channelStore: {} as ChannelStore,
     actorFor: async (id) => ({ id, role: "user" }),
+    sourceForCoordinationRun: async () => null,
     notify: async () => undefined,
   });
 }
@@ -275,10 +280,18 @@ describe("une reprise dont la demande n'existe plus", () => {
     // Une file qui ne rend que des reprises sans demande, sans fin : la borne arrête le passage.
     let prises = 0;
     const filtrees: boolean[] = [];
+    /*
+     * Escouade (#457) : chaque prise a maintenant sa condition (`TO_CARRY_ON`, les reprises coupées
+     * comprises). Celle des demandes qui existent se reconnaît à la table qu'elle lit.
+     */
+    const dialecte = new PgDialect();
     const sansFin = {
-      claim: async (input: { only?: unknown }) => {
+      claim: async (input: { only?: SQL }) => {
         prises += 1;
-        filtrees.push(input.only !== undefined);
+        filtrees.push(
+          input.only !== undefined &&
+            dialecte.sqlToQuery(input.only).sql.includes('"approval_requests"'),
+        );
         return [
           {
             kind: "approval.resume",

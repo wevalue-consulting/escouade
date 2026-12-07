@@ -1079,6 +1079,18 @@ export function createGroupConversations(deps: {
       await deps.store.removeMember(channel, userId);
     },
     /**
+     * Escouade (#457) : la reprise d'une validation qui avait arrêté le tour d'un groupe a été coupée
+     * par un redémarrage, et n'est jamais refaite (`approvals/resume-sweep.ts`). La ligne du groupe
+     * qui l'attendait est close avec ce que dit le collègue IA, au lieu de rester « en attente » pour
+     * toujours. Rien quand cette validation n'est pas celle d'un tour de groupe.
+     */
+    async closeWaiting(approvalId: string, text: string): Promise<boolean> {
+      const row = await deps.store.waitingFor(approvalId);
+      if (!row?.agentId) return false;
+      await deps.store.finish(row.id, text, "failed");
+      return true;
+    },
+    /**
      * An approval that paused a group turn was decided: run the continuation, then write what the Bot
      * said into the transcript row that was waiting. Not a group turn's approval: just runs it.
      */

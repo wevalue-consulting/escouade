@@ -88,11 +88,15 @@ const passage = () =>
     auditStore: createAuditStore(database),
     // Lu seulement pour une responsabilité en attente, ce que ces demandes ne sont pas.
     responsibilityStore: {} as ResponsibilityStore,
-    groupConversations: { continueWaiting: (_demande, tour) => tour() },
+    groupConversations: {
+      continueWaiting: (_demande, tour) => tour(),
+      closeWaiting: async () => false,
+    },
     approvalContinuationRunner: runner,
     // Aucune de ces conversations n'a de canal : rien n'y est écrit.
     channelStore: {} as ChannelStore,
     actorFor: async (id) => ({ id, role: "user" }),
+    sourceForCoordinationRun: async () => null,
     notify: async () => undefined,
   });
 
