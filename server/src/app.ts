@@ -2392,9 +2392,18 @@ export function createApp(
            * Escouade (#471) : un envoi déjà parti, ou peut-être parti, sur l'accord du propriétaire,
            * que le partage privé ne refait pas : sa phrase sans la marque de refus, comme à la porte
            * de `plugins/tools.ts`. Avant le refus, dont c'est une sous-classe.
+           *
+           * Escouade (#524, point 6) : et sans `isError`. Ni une panne ni un refus : rien n'a été
+           * appelé. Seul un harnais distant lit ce drapeau ici (une action validée s'exécute dans le
+           * serveur, `approvals/execute.ts`, pas par cette porte). Un harnais qui en fait un échec, comme
+           * celui du Claude Agent SDK (`{"error": true, "content": …}`, voir `flaggedFailure` dans
+           * `app/src/lib/plugins/tool-result.ts`), faisait lire à la personne une étape finie comme
+           * les autres, avec cette enveloppe et la phrase anglaise du collègue IA. Sans le drapeau, la
+           * phrase arrive seule, comme à la porte de `plugins/tools.ts`, et le fil la dit « non
+           * exécutée », en français (`notSentAgain`).
            */
           if (error instanceof PrivateShareSentError) {
-            return context.json({ text: error.message, isError: true });
+            return context.json({ text: error.message, isError: false });
           }
           if (error instanceof PluginRefusedError) {
             return context.json({

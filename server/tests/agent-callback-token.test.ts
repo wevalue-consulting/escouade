@@ -444,7 +444,11 @@ describe("the tool-call route a callback token guards", () => {
   }
 
   /** What the model is handed, as the route builds it. */
-  async function toolResult(thrown: unknown): Promise<string> {
+  async function toolResult(
+    thrown: unknown,
+    /** Escouade (#524, point 6) : `isError` attendu ; faux seulement pour `PrivateShareSentError`. */
+    isError = true,
+  ): Promise<string> {
     const response = await appWhoseToolThrows(thrown).request(
       "http://openbot.local/api/agent-tools/call",
       {
@@ -465,7 +469,7 @@ describe("the tool-call route a callback token guards", () => {
     );
     expect(response.status).toBe(200);
     const body = (await response.json()) as { text: string; isError: boolean };
-    expect(body.isError).toBe(true);
+    expect(body.isError).toBe(isError);
     return body.text;
   }
 
@@ -615,8 +619,13 @@ describe("the tool-call route a callback token guards", () => {
       botId: "knowledge",
       actorId: "usr_7",
     });
+    /*
+     * Escouade (#524, point 6) : ni une panne non plus. La porte distante rend la phrase sans
+     * `isError`, comme la porte du serveur la rend seule : un harnais qui fait de ce drapeau un échec
+     * l'enveloppait, et le fil la dessinait comme une étape finie, en anglais.
+     */
     const doors = {
-      callback: await toolResult(thrown),
+      callback: await toolResult(thrown, false),
       inProcess: await tool?.execute({}),
     };
     expect(doors).toEqual({ callback: phrase, inProcess: phrase });

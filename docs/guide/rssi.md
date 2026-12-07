@@ -1717,7 +1717,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   dans sa réponse (validations activées). Par une application connectée, cette réponse n'est pas
   marquée comme un refus dans la conversation. Depuis #511, le fil ne la dessine plus comme un
   résultat d'outil ordinaire : l'étape est « non exécutée », et la personne lit dans sa langue que
-  rien n'est parti cette fois-ci, et pourquoi. Dans le tour d'une personne, un envoi qu'elle a déjà
+  rien n'est parti cette fois-ci, et pourquoi. Depuis #524, la porte des collègues IA distants
+  (`/api/agent-tools/call`) la rend aussi sans `isError`, comme la porte du serveur : un harnais
+  qui fait de ce drapeau un échec, comme celui du Claude Agent SDK, l'enveloppait
+  (`{"error": true, "content": …}`), et le fil montrait une étape finie comme les autres, avec
+  cette enveloppe et la phrase anglaise. Une conversation déjà enregistrée garde son enveloppe, et
+  son étape se lit encore ainsi. Dans le tour d'une personne, un envoi qu'elle a déjà
   autorisé, rejoué avant la reprise, ne lui fait plus dire qu'il attend sa permission.
   Un relais ou une question qui tombe juste après avoir pris l'accord ne se perd plus sans trace
   (#511). Si le bureau des relais lève une erreur, le relais écrit `agent.handoff_failed`, motif
