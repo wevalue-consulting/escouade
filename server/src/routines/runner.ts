@@ -23,8 +23,10 @@
  */
 
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import type { TurnRunner } from "@openbot/toolkit/run-turn";
+import { isTurnStopped, type TurnRunner } from "@openbot/toolkit/run-turn";
 import { BOT_PAUSED_REASON, isBotPaused } from "../agents/lifecycle";
+import { inscrireLArret, routineArreteeParce } from "../agents/tour-arrete";
+import type { AuditStore } from "../audit";
 import { TourRefuseParLeBudget } from "../consommation/budget";
 import type { AgentActor } from "../agents/profile-types";
 import type { ChannelStore } from "../channels/routes";
@@ -63,8 +65,10 @@ export function createRoutineRunner(options: {
   routineStore: RoutineStore;
   channelStore: ChannelStore;
   runTurn: TurnRunner;
+  /** Escouade (#603) : où s'écrit la ligne d'un tour arrêté (`agent.turn_stopped`). */
+  auditStore: AuditStore;
 }): RoutineRunner {
-  const { routineStore, channelStore, runTurn } = options;
+  const { routineStore, channelStore, runTurn, auditStore } = options;
 
   async function runOnce(routineRunId: string): Promise<void> {
     const context = await routineStore.runContext(routineRunId);
@@ -187,7 +191,37 @@ export function createRoutineRunner(options: {
           await routineStore.finishRun(routineRunId, "skipped", error.message);
           return;
         }
-        const reason = reasonOf(error);
+        /*
+         * Escouade (#603) : un tour arrêté n'est jamais relancé, et le registre dit l'arrêt.
+         *
+         * - Arrêtée par une personne (son Stop) : la routine n'a pas échoué. Sautée, comme un
+         *   collègue IA en pause : rien n'est dit dans la conversation, et la règle de fatigue ne la
+         *   compte pas. Il faut une personne à chaque fois : aucune dépense sans fin.
+         * - Arrêtée par son délai : un échec pour la règle de fatigue, comme avant #603. Le tour a
+         *   tourné, tout son délai, et il le refera à chaque passage : c'est la dépense que la règle
+         *   arrête. Le premier échec est dit, le dixième l'éteint.
+         */
+        if (isTurnStopped(error)) {
+          await inscrireLArret(auditStore, {
+            error,
+            ownerUserId,
+            agentId,
+            threadId,
+            work: "routine",
+            ref: routineRunId,
+          });
+          if (error.stoppedBy !== "deadline") {
+            await routineStore.finishRun(
+              routineRunId,
+              "skipped",
+              routineArreteeParce(error),
+            );
+            return;
+          }
+        }
+        const reason = isTurnStopped(error)
+          ? routineArreteeParce(error)
+          : reasonOf(error);
         await routineStore.finishRun(routineRunId, "failed", reason);
 
         /*
