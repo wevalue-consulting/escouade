@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Escouade (#571) : les mutants des gardes de la lecture des documents Word et OpenDocument. Un
+ * Escouade (#571) : les mutants des gardes de la lecture des documents et des classeurs Word, Excel et
+ * OpenDocument. Un
  * mutant par garde, comme le demande l'issue (taille, temps, réseau, macro), et ceux des autres
  * bornes que le lecteur tient :
  *  - taille : le fichier trop gros est refusé avant tout processus ; une entrée qui annonce plus que
@@ -14,7 +15,10 @@
  *    n'est pas lu, qu'il le soit directement ou par un style, et aux bornes de la résolution des
  *    styles le passage est tenu pour masqué ; un document chiffré est refusé ;
  *  - la voie de la personne, à l'envoi, au tour et dans `read_file`, et les refus définitifs d'un
- *    connecteur.
+ *    connecteur ;
+ *  - le tableur : une feuille masquée jamais ouverte, une feuille de macros ou un graphique jamais
+ *    ouverts, les liens vers d'autres fichiers dits, une cellule masquée dite, la note de coupe sans
+ *    nom de feuille (revérifiée par le serveur).
  *
  *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
  *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
@@ -41,6 +45,7 @@ const ROUTES_SUITE = "server/tests/office-attachments-routes.test.ts";
 const TURN_SUITE = "server/tests/office-turn-reader.test.ts";
 const GRAPH_SUITE = "server/tests/microsoft-graph-office.test.ts";
 const MIME_SUITE = "server/tests/attachment-mime.test.ts";
+const SHEETS_SUITE = "server/tests/office-sheets.test.ts";
 
 const MUTANTS: Mutant[] = [
   {
@@ -323,6 +328,78 @@ const MUTANTS: Mutant[] = [
     file: OFFICE_MARKDOWN,
     from: 'styles.hiddenDefaults.has("text") ||',
     to: "false ||",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "une feuille Excel masquée est ouverte et lue",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: '    if (sheet.state === "hidden" || sheet.state === "veryHidden") {',
+    to: "    if (false) {",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une feuille OpenDocument masquée par son style est lue",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "    if (hiddenStyles.has(table.style)) hidden.add(position);\n",
+    to: "",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "un graphique, une feuille de macros ou de dialogue est ouvert comme une feuille de valeurs",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: '    if (relation?.type === "worksheet")',
+    to: "    if (relation)",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "les liens d'un classeur Excel vers d'autres fichiers ne sont pas dits",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: '      } else if (name === "x:externalReference") links++;',
+    to: '      } else if (name === "x:externalReference") links += 0;',
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "les liens d'un classeur OpenDocument vers d'autres fichiers ne sont pas dits",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "      if (ODS_LINKS.has(name)) links++;\n",
+    to: "",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "une cellule d'une ligne ou d'une colonne masquée, ou au format « ;;; », n'est pas dite masquée",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: '        this.hidden(cell.column) || kind === "hidden",',
+    to: "        false,",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "le format « ;;; », qui ne montre rien, n'est pas reconnu",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: '  if (/^\\s*;\\s*;\\s*;\\s*$/.test(code)) return "hidden";\n',
+    to: "",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "le texte masqué par un style dans une cellule OpenDocument est lu",
+    group: "tableur",
+    file: OFFICE_MARKDOWN,
+    from: "        if (odfStyleHides(this.styles, name, attributes)) {\n          this.hiddenText++;",
+    to: "        if (false) {\n          this.hiddenText++;",
+    suites: [SHEETS_SUITE],
+  },
+  {
+    name: "le serveur croit la cellule de coupe que l'enfant annonce, nom de feuille compris",
+    group: "tableur",
+    file: OFFICE_TEXT,
+    from: "    !/^[A-Z]{1,3}[1-9][0-9]{0,6}$/.test(cell)",
+    to: "    false",
     suites: [OFFICE_TEXT_SUITE],
   },
 ];

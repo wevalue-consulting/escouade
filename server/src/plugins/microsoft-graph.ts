@@ -262,7 +262,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), and Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text); for other formats, the name and link are returned. Reads only.",
+      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), and Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated); for other formats, the name and link are returned. Reads only.",
     inputSchema: {
       type: "object",
       properties: {

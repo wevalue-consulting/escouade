@@ -106,8 +106,8 @@ export function screenPickedFiles(
         reject(
           file,
           t(
-            `« ${file.name} » est dans un ancien format de Word ou d'Excel (.doc, .xls), qui n'est pas lu. Enregistrez-le en .docx ou en .odt, puis joignez-le à nouveau.`,
-            `'${file.name}' is in an old Word or Excel format (.doc, .xls), which isn't read. Save it as .docx or .odt, then attach it again.`,
+            `« ${file.name} » est dans un ancien format de Word ou d'Excel (.doc, .xls), qui n'est pas lu. Enregistrez-le en .docx ou en .odt (un classeur en .xlsx ou en .ods), puis joignez-le à nouveau.`,
+            `'${file.name}' is in an old Word or Excel format (.doc, .xls), which isn't read. Save it as .docx or .odt (a workbook as .xlsx or .ods), then attach it again.`,
           ),
         ),
       );

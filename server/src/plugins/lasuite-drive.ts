@@ -161,7 +161,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read one Drive file by its fileId: its name, type, size and dates, and its text when it is a text file (plain text, Markdown, CSV, JSON…), a PDF, or a Word or OpenDocument text document. Other files (spreadsheets, presentations, images) are described, not read. Reads only.",
+      "Read one Drive file by its fileId: its name, type, size and dates, and its text when it is a text file (plain text, Markdown, CSV, JSON…), a PDF, a Word or OpenDocument text document, or an Excel or OpenDocument spreadsheet (each value with its sheet and cell). Other files (presentations, images) are described, not read. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
