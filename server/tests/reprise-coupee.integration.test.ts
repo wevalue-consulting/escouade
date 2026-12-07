@@ -237,6 +237,7 @@ function resumeTick(deps: {
   responsibilityStore?: ResponsibilityStore;
 }) {
   return createApprovalResumeTick({
+    recordDeadlineLine: async () => {},
     // Escouade (#645) : personne n'est écartée ici.
     ecart: async () => null,
     approvalQueue: queue,

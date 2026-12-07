@@ -102,6 +102,7 @@ function passage(
   } = {},
 ) {
   return createApprovalResumeTick({
+    recordDeadlineLine: async () => {},
     // Escouade (#645) : personne n'est écartée ici.
     ecart: async () => null,
     approvalQueue: overrides.approvalQueue ?? queue,

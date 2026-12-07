@@ -1526,6 +1526,11 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
       /** Les lignes de groupe closes, comme `groupConversations` les reçoit. */
       const fermes: { approvalId: string; text: string }[] = [];
       const tick = createApprovalResumeTick({
+        recordDeadlineLine: async () => {
+          throw new Error(
+            "Cette reprise ne doit pas produire d'avis de délai.",
+          );
+        },
         approvalQueue: queue,
         approvalOwner: `${prefixe}-replica`,
         approvalService,

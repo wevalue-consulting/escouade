@@ -22,7 +22,9 @@ import type { GroupConversations } from "../channels/group";
 import type { ChannelStore } from "../channels/routes";
 import type { Database } from "../db/client";
 import {
+  approvalRequests,
   channelThreads,
+  groupMessages,
   responsibilityRuns,
   routineRuns,
   workItems,
@@ -38,6 +40,8 @@ import {
 } from "../people/ecart";
 import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { ResponsibilityStore } from "../responsibilities/types";
+import { ThreadNotFoundError } from "../runtime/local-thread-platform";
+import type { DeadlineLine } from "../runtime/postgres-agent-runner";
 import { type Repeating, repeatAfterEach } from "../work/loop";
 import {
   DEFAULT_MAX_ATTEMPTS,
@@ -45,7 +49,7 @@ import {
   type WorkQueue,
 } from "../work/queue";
 import type { ApprovalResumeDependencies, ApprovalService } from "./service";
-import { ApprovalNotFoundError } from "./types";
+import { ApprovalNotFoundError, type ApprovalRecord } from "./types";
 
 /**
  * Escouade (#375) : combien de reprises sans demande un même passage clôt au plus. Une telle reprise
@@ -181,7 +185,9 @@ export const RESUME_RENEWAL_MAX_MS = 60 * 60_000;
  * coupée, quel que soit son essai : prise et jamais rendue (`claimed_by` encore posé), son bail
  * passé. Sans la seconde moitié, une reprise coupée à son cinquième essai n'était plus jamais prise,
  * et personne n'était prévenu. Une reprise rendue après un échec n'a plus de `claimed_by` : elle
- * reste sous la règle de ses cinq essais.
+ * reste sous la règle de ses cinq essais. Après le délai, seul son avis peut rester dû : une
+ * panne d'historique à la sixième prise le rend au compteur cinq. Il reste à annoncer pendant la
+ * durée de conservation, comptée depuis le délai lui-même.
  *
  * Escouade (#512) : c'est la seule borne des essais. La prise n'en ajoute pas d'autre (`claim` sans
  * `maxAttempts`) : une reprise coupée de nouveau, ou laissée prise par une erreur, est toujours
@@ -191,7 +197,30 @@ export const RESUME_RENEWAL_MAX_MS = 60 * 60_000;
 const TO_CARRY_ON = sql`(
   "work_items"."attempts" < ${DEFAULT_MAX_ATTEMPTS}
   or "work_items"."claimed_by" is not null
+  or ("work_items"."payload"->'avisDelai'->>'at')::timestamptz
+    > now() - make_interval(secs => ${RESUME_RETENTION_MS / 1000})
 )`;
+
+/** Avis restant à inscrire après la clôture définitive du tour. */
+const avisDelaiSchema = z.object({
+  ownerUserId: z.string(),
+  agentId: z.string(),
+  threadId: z.string(),
+  runId: z.string(),
+  enGroupe: z.boolean(),
+  at: z.string().datetime(),
+  text: z.string(),
+});
+type AvisDelai = z.infer<typeof avisDelaiSchema>;
+
+function bilanDeValidation(request: ApprovalRecord): string {
+  if (request.decision === "deny") return "L'action a été refusée.";
+  if (request.status !== "consumed") return "La décision est enregistrée.";
+  if (!request.result || request.result.error === OUTCOME_UNKNOWN)
+    return "Le résultat de l'action validée est inconnu.";
+  if (request.result.error !== undefined) return "L'action validée a échoué.";
+  return "Le résultat de l'action validée a été enregistré.";
+}
 
 /** What a resume carries: the request to carry on, and whose it is. */
 const resumePayloadSchema = z.object({
@@ -244,6 +273,7 @@ export function purgeSettledResumes(
  * after this loop is created: the loop reads it when it runs, never when it is built.
  */
 export function createApprovalResumeTick(deps: {
+  recordDeadlineLine: (line: DeadlineLine) => Promise<void>;
   approvalQueue: WorkQueue;
   approvalOwner: string;
   approvalService: ApprovalService;
@@ -753,6 +783,137 @@ export function createApprovalResumeTick(deps: {
     };
   };
 
+  const cloreAuDelai = async (
+    item: WorkItem,
+    request: ApprovalRecord,
+    threadId: string,
+    error: TurnStoppedError,
+    ligneDeGroupe: string | undefined,
+  ): Promise<AvisDelai> => {
+    return database.transaction(async (tx) => {
+      const [routine] = await tx
+        .update(routineRuns)
+        .set({
+          status: "failed",
+          error: routineArreteeParce(error),
+          finishedAt: new Date(),
+          waiting: null,
+        })
+        .where(
+          and(
+            eq(routineRuns.status, "waiting"),
+            sql`${routineRuns.waiting}->>'approvalId' = ${request.id}`,
+          ),
+        )
+        .returning({ id: routineRuns.id });
+      const decision = bilanDeValidation(request);
+      const suite = routine
+        ? "La tâche programmée a atteint son délai avant la fin."
+        : "Le délai a été atteint avant la fin du travail.";
+      const avis: AvisDelai = {
+        ownerUserId: request.ownerUserId,
+        agentId: request.action.botId,
+        threadId: threadId,
+        runId: request.action.runId,
+        enGroupe: ligneDeGroupe !== undefined,
+        at: new Date().toISOString(),
+        text: `${decision} ${suite} Les étapes déjà effectuées ne seront pas répétées.`,
+      };
+      const [prise] = await tx
+        .update(workItems)
+        .set({
+          payload: sql`${workItems.payload} || ${JSON.stringify({ avisDelai: avis })}::text::jsonb`,
+        })
+        .where(
+          and(
+            eq(workItems.kind, item.kind),
+            eq(workItems.key, item.key),
+            eq(workItems.claimedBy, approvalOwner),
+            isNull(workItems.finishedAt),
+          ),
+        )
+        .returning({ key: workItems.key });
+      if (!prise)
+        throw new Error("The approval work lease was lost before completion.");
+      await tx
+        .update(approvalRequests)
+        .set({ status: "completed", completedAt: sql`now()` })
+        .where(
+          and(
+            eq(approvalRequests.ownerUserId, request.ownerUserId),
+            eq(approvalRequests.id, request.id),
+          ),
+        );
+      if (ligneDeGroupe !== undefined)
+        await tx
+          .update(groupMessages)
+          .set({ status: "failed", text: avis.text, details: {} })
+          .where(eq(groupMessages.id, ligneDeGroupe));
+      return avis;
+    });
+  };
+
+  const annoncerLeDelai = async (item: WorkItem, avis: AvisDelai) => {
+    let raison: string | undefined;
+    try {
+      const { ownerUserId, agentId, threadId, runId, enGroupe, text } = avis;
+      const id = `approval:${item.key}:deadline`;
+      if (!enGroupe)
+        await deps.recordDeadlineLine({
+          ownerUserId,
+          threadId,
+          agentId,
+          id,
+          text,
+        });
+      const source = await deps.sourceForCoordinationRun({
+        actorId: ownerUserId,
+        botId: agentId,
+        runId,
+        threadId,
+        depth: 0,
+      });
+      if (source)
+        await channelStore.recordActivity(
+          await actorFor(ownerUserId),
+          source.channelId,
+          { text, agentId, at: new Date(avis.at) },
+          { id },
+        );
+    } catch (error) {
+      if (error instanceof ThreadNotFoundError) {
+        raison =
+          "La conversation est introuvable. L'avis de délai est abandonné.";
+      } else {
+        // La demande est close. La file peut réessayer l'avis avec le même identifiant.
+        await approvalQueue.release({
+          kind: item.kind,
+          key: item.key,
+          owner: approvalOwner,
+          delayMs: 10_000,
+          reason: "The deadline notice could not be recorded.",
+        });
+        throw error;
+      }
+    }
+    if (
+      !(await approvalQueue.finish({
+        kind: item.kind,
+        key: item.key,
+        owner: approvalOwner,
+        reason: raison,
+      }))
+    )
+      throw new Error("The approval work lease was lost before completion.");
+    if (raison)
+      console.warn(
+        JSON.stringify({
+          type: "approval-deadline-thread-gone",
+          timestamp: new Date().toISOString(),
+        }),
+      );
+  };
+
   /**
    * One decided approval off the queue. `orphan` when its request was gone and the item was closed,
    * which costs the pass nothing (Escouade, #375); `done` for anything else, including nothing due
@@ -792,6 +953,14 @@ export function createApprovalResumeTick(deps: {
        * erreur de base dans `peutAvoirAgi` la laisse prise : elle revient, coupée, à la prise
        * suivante, et finit au plus tard à son dernier recours.
        */
+      // Le tour est déjà clos. Même après un redémarrage, seul son avis peut être repris.
+      if (item.payload.avisDelai) {
+        await annoncerLeDelai(
+          item,
+          avisDelaiSchema.parse(item.payload.avisDelai),
+        );
+        return "done";
+      }
       if (item.cutOff && item.attempts > LAST_RESORT_AFTER) {
         await cutOff(item, { lastResort: true });
         return "done";
@@ -803,6 +972,7 @@ export function createApprovalResumeTick(deps: {
       lacherLeBail = tenirLeBail(item);
       // Set once the item is understood, so its last failed try can still tell the Bot.
       let abandon: ((reason: string) => Promise<void>) | undefined;
+      let delaiAtteint = false;
       try {
         const input = resumePayloadSchema.parse(item.payload);
         const resumeDependencies: ApprovalResumeDependencies = {
@@ -888,6 +1058,7 @@ export function createApprovalResumeTick(deps: {
              * registre dit l'arrêt.
              */
             let arrete: TurnStoppedError | undefined;
+            let ligneDeGroupe: string | undefined;
             let outcome: { replyText: string };
             try {
               // A group turn's approval also writes the resumed reply into the shared transcript.
@@ -907,6 +1078,9 @@ export function createApprovalResumeTick(deps: {
                       ? { chain: request.action.chaine }
                       : {}),
                   }),
+                (id) => {
+                  ligneDeGroupe = id;
+                },
               );
             } catch (error) {
               if (isTurnStopped(error)) {
@@ -919,6 +1093,20 @@ export function createApprovalResumeTick(deps: {
                   work: "approval_resume",
                   ref: approvalId,
                 });
+                if (error.stoppedBy === "deadline") {
+                  // L'avis, la demande close et le passage en échec sont indissociables.
+                  // Une panne de l'historique ou de l'aperçu ne remet jamais le modèle en file.
+                  delaiAtteint = true;
+                  const avis = await cloreAuDelai(
+                    item,
+                    request,
+                    snapshot.threadId,
+                    error,
+                    ligneDeGroupe,
+                  );
+                  await annoncerLeDelai(item, avis);
+                  return;
+                }
                 outcome = { replyText: "" };
               } else {
                 if (!(error instanceof HeadlessToolSuspension)) throw error;
@@ -997,21 +1185,11 @@ export function createApprovalResumeTick(deps: {
                   );
               return;
             }
-            /*
-             * Escouade (#603) : une routine dont le tour repris a été arrêté n'a pas réussi. Arrêté
-             * par une personne : sautée, que la règle des dix échecs ne compte pas. Arrêté par son
-             * délai : en échec, compté dans la série, comme dans le lanceur des routines
-             * (`routines/runner.ts`). Comme pour tout échec d'une reprise, la règle elle-même (la
-             * première ligne, l'extinction) ne passe que par ce lanceur, au prochain passage.
-             */
+            // Le délai a déjà clos la tâche programmée. Un Stop volontaire reste un passage sauté.
             await database
               .update(routineRuns)
               .set({
-                status: arrete
-                  ? arrete.stoppedBy === "deadline"
-                    ? "failed"
-                    : "skipped"
-                  : "succeeded",
+                status: arrete ? "skipped" : "succeeded",
                 finishedAt: new Date(),
                 error: arrete ? routineArreteeParce(arrete) : null,
                 waiting: null,
@@ -1080,6 +1258,7 @@ export function createApprovalResumeTick(deps: {
           resumeDependencies,
         );
         if (
+          !delaiAtteint &&
           !(await approvalQueue.finish({
             kind: item.kind,
             key: item.key,
@@ -1091,6 +1270,9 @@ export function createApprovalResumeTick(deps: {
           );
         return "done";
       } catch (error) {
+        // L'avis marqué se réessaie seul. Si la transaction a échoué avant la marque,
+        // conserver le bail pour que la prise suivante traite cette reprise comme une coupure.
+        if (delaiAtteint) throw error;
         const reason = error instanceof Error ? error.message : String(error);
         /*
          * Escouade (#603) : UNE CONVERSATION OCCUPÉE N'EST PAS UN ESSAI. Le tour repris prend le

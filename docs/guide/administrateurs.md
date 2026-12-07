@@ -1658,17 +1658,21 @@ fait (#410).
   `person-response-cut-off`, et la ligne de la file garde la raison. Avec plusieurs réplicas, un
   seul le dit. Une reprise coupée depuis plus de sept jours part avec la purge, sans avis (#435).
 
-**Où la personne lit ces avis** (#435). Ils ne sont pas écrits dans le fil de la conversation : ils
-en deviennent la dernière ligne, comme la ligne d'échec d'une tâche. La personne les lit :
+**Après un refus ou une coupure** (#435), la personne peut lire l'avis aux endroits suivants.
 
-- dans la liste des conversations, en aperçu de la conversation ;
-- dans la liste des tâches, comme prochaine étape, quand la conversation est celle d'une tâche ;
-- en notification du navigateur, si l'application est hors de vue et que ce collègue IA la prévient
-  de chaque réponse ;
-- là où elle a pu répondre (Slack, téléphone), selon ses préférences de notification.
+- Dans la liste des conversations, en aperçu de la conversation.
+- Dans la liste des tâches, comme prochaine étape, quand la conversation est celle d'une tâche.
+- En notification du navigateur, si l'application est hors de vue et que ce collègue IA la prévient
+  de chaque réponse.
+- Là où elle a pu répondre (Slack, téléphone), selon ses préférences de notification.
 
-Un onglet resté ouvert sur la conversation cesse alors d'afficher **… lit votre réponse…**. Le fil
-ne montre pas l'avis, même rechargé : il se termine sur la réponse de la personne.
+Après un refus ou une coupure, un onglet resté ouvert cesse d'afficher **… lit votre réponse…**.
+Même après rechargement, le fil se termine sur la réponse de la personne.
+
+**Quand la reprise dépasse son délai** (#656), l'avis s'écrit dans le fil de la conversation et
+reste visible après rechargement. Il met aussi à jour l'aperçu de la conversation. Aucun avis de
+délai n'est envoyé dans Slack ou par téléphone. Si la conversation a été effacée, le serveur
+abandonne l'avis dès la première tentative de remise et le signale au journal.
 
 **Refus du verrou** (#435). Quand un tour est refusé parce qu'un autre tour tient la conversation,
 ou perd le verrou de la conversation en cours de route, la raison dite à la personne est **the
@@ -1910,15 +1914,16 @@ routine en reste un pour la règle des dix échecs de suite. Désormais :
   se lit pas « en échec » mais « À relire ». Arrêtée par la personne, sa conversation ne dit rien de
   plus. Arrêtée par son délai, elle n'est plus relancée une seconde fois, et la conversation dit
   « I couldn't finish this: the run took longer than N minutes. », comme avant au second essai ;
-- **une reprise après validation** : l'action validée a été faite, une fois ; le tour qui reprenait
-  la conversation, arrêté, n'est pas retenté (avant, il l'était toutes les 10 secondes, jusqu'à cinq
-  fois), et la demande est close. Une routine qui attendait cette validation est « sautée » si la
-  personne a arrêté le tour, et « en échec » s'il a atteint son délai : ce passage compte alors dans
-  les dix échecs de suite, comme ci-dessous. Mais la règle n'agit pas à ce passage, comme pour tout
-  échec d'une reprise : ni la ligne « This routine failed », ni l'extinction. Rien n'est dit dans la
-  conversation, et la routine ne s'éteint qu'à un passage suivant qui échoue ;
-- **la réponse à une question** : la réponse est reprise et finie. Rien ne dit à la personne que sa
-  réponse n'a pas été prise en compte, ni dans la conversation, ni dans Slack ou par téléphone ;
+- **une reprise après validation** : la décision est enregistrée. Si le délai expire pendant la
+  suite, l'avis rappelle le résultat de l'action. Il indique si elle a échoué ou si son résultat
+  est inconnu. La demande est close et la suite ne repart pas ;
+- **une tâche programmée qui attendait la validation** : si la reprise dépasse son délai, son avis
+  indique que ce passage est resté inachevé. Le passage est en échec et compte dans les dix échecs
+  de suite. La règle qui peut désactiver la tâche s'applique au passage suivant qui échoue. Si la
+  personne arrête elle-même la reprise, le passage est sauté ;
+- **la réponse à une question** : au dépassement du délai, la conversation indique que le collègue IA
+  a reçu la réponse et que certaines actions ont pu aboutir. La réponse reste enregistrée et le
+  tour ne repart pas. Aucun avis de délai n'est envoyé dans Slack ou par téléphone ;
 - **une routine** : arrêtée par la personne, son passage est « sauté », comme celui d'un collègue IA
   en pause, avec pour raison « The turn was stopped, so the routine did not finish. ». Rien n'est
   dit dans la conversation, et la règle des dix échecs de suite ne le compte pas. Arrêtée par son

@@ -179,6 +179,7 @@ describe("#603 : une reprise refusée par une conversation occupée", () => {
       return { replyText: "Repris." };
     };
     const tick = createApprovalResumeTick({
+      recordDeadlineLine: async () => {},
       // Escouade (#645) : personne n'est écartée ici.
       ecart: async () => null,
       approvalQueue: queue,
@@ -255,6 +256,7 @@ describe("#603 : une reprise refusée par une conversation occupée", () => {
       throw new ThreadBusyError(input.threadId);
     };
     const tick = createApprovalResumeTick({
+      recordDeadlineLine: async () => {},
       // Escouade (#645) : personne n'est écartée ici.
       ecart: async () => null,
       approvalQueue: queue,
