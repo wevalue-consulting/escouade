@@ -1757,6 +1757,43 @@ Le serveur seul écrit la chaîne : il retire celle qu'un navigateur enverrait. 
 la chaîne d'une demande de validation que si cette demande est à la même personne et dans la même
 conversation. Le filtre lit le `payload` sans index propre, comme les autres filtres du registre.
 
+## Demandes d'accès aux applications
+
+**Disponible.** Quand un collègue IA a besoin d'une application qu'il ne peut pas utiliser
+(Microsoft 365, Notion…), la personne qui lui parle voit une carte avec **Demander l'accès**. Sa
+demande arrive dans la section **Demandes** de l'administration : en tête de la liste des
+applications pour toutes, et sur la page d'une application pour les siennes. Chaque ligne dit ce
+qui est demandé (activer l'application, la donner à un collègue IA, connecter le compte d'équipe),
+qui l'a demandé et quand.
+
+**Valider ne donne que les lectures.** **Valider** active l'application s'il le faut, puis donne au
+collègue IA ses actions en lecture seule, et rien qui envoie, écrit ou supprime. La ligne le dit
+avant le clic : « Valider ne donne à … que les actions en lecture seule de … ». Les écritures se
+donnent action par action sur la page du collègue IA, sous l'application : la ligne y renvoie. Une
+application sans action en lecture seule est refusée avec cette phrase, et la demande reste en
+attente.
+
+**Un don vaut pour toutes les personnes (#561).** Une application se donne au collègue IA, pas à
+une personne : un seul don vaut pour toutes celles qui lui parlent. Dès qu'un collègue IA reçoit une
+application, par la validation d'une demande, depuis la page de l'application ou par son
+propriétaire, les demandes en attente des autres personnes pour ce collègue IA et cette application
+passent « satisfaites ». Elles quittent la section **Demandes** et ses comptes, et la carte de
+chaque personne montre l'étape suivante (connecter son propre compte, ou rien si l'application est
+prête). Vous n'avez pas à les valider une à une.
+
+Ne satisfont pas une demande :
+
+- un don à un autre collègue IA, ou d'une autre application ;
+- tout don, pour une demande de compte d'équipe (« Connecter le compte … partagé ») : elle attend
+  que le compte soit connecté, et se valide à part ;
+- un don d'une application hors service (un courtier sans clé, un jeton manquant) : la demande reste
+  en attente, et la valider dit ce qui manque.
+
+Satisfaire une demande ne donne rien de plus : la demande est seulement fermée. Le registre inscrit
+`app_access.satisfied` pour chacune, avec la personne dont le don l'a satisfaite. Une demande restée
+en attente d'une version précédente, alors que le collègue IA tenait déjà l'application, part au
+prochain don ou à la prochaine validation qui touche ce collègue IA.
+
 ## Brancher Grist
 
 **Disponible en test.** Un collègue IA lit, ajoute et met à jour des enregistrements dans les

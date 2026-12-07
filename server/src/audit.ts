@@ -429,6 +429,15 @@ export const auditEventTypes = [
   "app_access.dismissed",
   "app_access.refused",
   /*
+   * Escouade (#561) : une demande en attente fermée sans qu'on la valide, parce que le collègue IA
+   * qu'elle nomme tenait déjà l'application qu'elle demande, donnée pour la demande d'une autre
+   * personne, depuis la page de l'application ou par son propriétaire (`SATISFIED_BY`,
+   * `plugins/app-access.ts`). Rien n'est donné par cette ligne : le don a la sienne. L'acteur est la
+   * personne dont le don a satisfait la demande. Cible la clé de l'application ; charge `request`,
+   * `app`, `bot`, `kind` et `requestedBy`.
+   */
+  "app_access.satisfied",
+  /*
    * A Bot's owner giving one of their own apps to their own Bot, or taking it back, without an
    * administrator (`plugins/owner-grants.ts`). Target the app key; payload `app`, `bot`, and the
    * refs given or taken. Each ref also has its own `plugin_granted` / `plugin_revoked` row marked
