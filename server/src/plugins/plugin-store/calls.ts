@@ -26,6 +26,7 @@ import {
   vendorNameOf,
 } from "../../db/schema";
 import { isProactiveInitiator } from "../../proactive/initiator";
+import type { PrivateShareDenial } from "../../proactive/private-share";
 import { accountArgumentFor } from "../account-argument";
 import {
   classifyTool,
@@ -61,6 +62,18 @@ import {
  * repris pour l'appel lui-même. Un jeton d'accès de Keycloak vit cinq minutes par défaut.
  */
 const EARLY_TOKEN_MAX_AGE_MS = 60_000;
+
+/**
+ * Escouade (#441) : le motif de `mcp.call_rejected` pour un partage privé que le propriétaire n'a
+ * pas refusé. `private_share_denied` reste à son seul refus : la colonne « Décision » le lit « L'agent
+ * a refusé… » (`app/src/lib/audit/partage-prive.ts`), et ne le dit plus quand personne n'a refusé.
+ */
+const PRIVATE_SHARE_DENIALS: Readonly<Record<PrivateShareDenial, string>> = {
+  not_shown_whole: "private_share_not_shown_whole",
+  no_run: "private_share_no_run",
+  withdrawn: "private_share_withdrawn",
+  not_carried_out: "private_share_not_carried_out",
+};
 
 /** Deciding whether a Bot may call a tool, and calling it. */
 export function callMethods(context: StoreContext) {
@@ -813,7 +826,7 @@ export function callMethods(context: StoreContext) {
         /*
          * Escouade (#458) : déjà parti, une fois, sur l'accord du propriétaire. Rien ne repart, et ce
          * n'est pas un refus : aucune ligne `mcp.call_rejected`, que la colonne lirait « refusé »
-         * pour un contenu parti. Les motifs ci-dessous sont l'affaire de #441.
+         * pour un contenu parti.
          */
         if (shareVerdict.status === "sent")
           throw new PluginRefusedError(shareVerdict.message, null);
@@ -826,13 +839,14 @@ export function callMethods(context: StoreContext) {
             payload: {
               ...decided,
               decision: { ...decided.decision, carriedOut: false },
-              // Escouade (#217) : un partage que sa carte ne montrerait pas en entier, refusé avant
-              // elle, comme `not_shown_whole` plus haut, et non par la personne.
+              // Escouade (#217, #441) : `private_share_denied` pour le seul refus du propriétaire ; les
+              // autres refus disent leur raison (`PRIVATE_SHARE_DENIALS`), sans prêter de refus à
+              // personne.
               refusal:
                 shareVerdict.status === "pending"
                   ? "private_share_pending"
-                  : shareVerdict.refusal === "not_shown_whole"
-                    ? "private_share_not_shown_whole"
+                  : shareVerdict.refusal
+                    ? PRIVATE_SHARE_DENIALS[shareVerdict.refusal]
                     : "private_share_denied",
             },
           });
