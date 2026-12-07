@@ -189,7 +189,7 @@ const CODE_COURT = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
  * LA RÈGLE DU DÉTAIL D'UNE ERREUR, PAR UNE VALEUR CONNUE : un code n'est recopié que s'il a la forme
  * {@link CODE_COURT}. Il tient alors sur une ligne, en 63 caractères au plus, et ne peut porter aucun
  * caractère que `markdownText` échapperait, ni rien de ce qui fait une adresse (`/`, `\`, `:`, `.`) :
- * l'échapper ne changerait rien. Tout autre valeur (une phrase, une adresse, du Markdown) est
+ * l'échapper ne changerait rien. Toute autre valeur (une phrase, une adresse, du Markdown) est
  * ignorée, et le refus garde son statut seul.
  */
 function codeCourtDuRefus(error: unknown): string {
