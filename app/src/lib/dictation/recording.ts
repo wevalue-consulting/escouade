@@ -5,6 +5,7 @@ import {
   MAX_DICTATION_BYTES,
 } from "@openbot/shared/dictation";
 import { t } from "@/lib/i18n";
+import { personMessage } from "@/lib/i18n/person-messages";
 
 export interface Recording {
   /** Shared with the visualizer; the recorder owns this stream's lifetime. */
@@ -167,16 +168,18 @@ export async function transcribeRecording(
   });
   const result: unknown = await response.json().catch(() => null);
   if (!response.ok) {
+    // Escouade (#187) : le code du refus, dit dans la langue de l'interface ; sinon, comme avant.
     throw new Error(
-      result &&
+      personMessage(result) ??
+        (result &&
         typeof result === "object" &&
         "error" in result &&
         typeof result.error === "string"
-        ? result.error
-        : t(
-            "La transcription a échoué. Réessayez.",
-            "Transcription failed. Please retry.",
-          ),
+          ? result.error
+          : t(
+              "La transcription a échoué. Réessayez.",
+              "Transcription failed. Please retry.",
+            )),
     );
   }
   if (

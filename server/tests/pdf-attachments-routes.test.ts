@@ -290,9 +290,16 @@ describe("les PDF refusés à l'envoi, chacun avec sa phrase, et rien d'écrit e
       );
 
       expect(response.status).toBe(refused.status);
-      const { error } = (await response.json()) as { error: string };
+      const { error, code, params } = (await response.json()) as {
+        error: string;
+        code: string;
+        params: { name: string };
+      };
       expect(error).toContain(`« ${refused.name} »`);
       expect(error).toContain(refused.says);
+      // Escouade (#187) : le code du refus, que l'interface dit dans sa langue.
+      expect(code).toStartWith("attachment.pdf_");
+      expect(params.name).toBe(refused.name);
       expect(await rowsIn(channelId)).toEqual([]);
     });
   }

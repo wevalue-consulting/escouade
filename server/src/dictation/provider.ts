@@ -1,11 +1,29 @@
+import {
+  type PersonMessageCode,
+  personMessageText,
+} from "@openbot/shared/person-messages";
 import type { TranscriptionConfig } from "./config";
 
 export interface TranscriptionProvider {
   transcribe(file: File, signal: AbortSignal): Promise<string>;
 }
 
-/** A safe, actionable message; upstream response bodies can contain deployment secrets. */
-export class TranscriptionError extends Error {}
+type TranscriptionErrorCode = Extract<
+  PersonMessageCode,
+  "dictation.service_busy" | "dictation.failed" | "dictation.invalid_response"
+>;
+
+/**
+ * A safe, actionable message; upstream response bodies can contain deployment secrets.
+ *
+ * Escouade (#187) : l'erreur porte son code du catalogue (`shared/person-messages.ts`), que la route
+ * relaie ; le message reste la phrase anglaise de ce code.
+ */
+export class TranscriptionError extends Error {
+  constructor(readonly code: TranscriptionErrorCode) {
+    super(personMessageText(code, {}, "en"));
+  }
+}
 
 type Transport = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -36,8 +54,8 @@ export function createTranscriptionProvider(
           if (!response.ok) {
             throw new TranscriptionError(
               response.status === 429
-                ? "The transcription service is busy. Please retry shortly."
-                : "Couldn't process this recording. Try again, or ask an admin if it keeps happening.",
+                ? "dictation.service_busy"
+                : "dictation.failed",
             );
           }
           const result: unknown = await response.json().catch(() => null);
@@ -47,9 +65,7 @@ export function createTranscriptionProvider(
             !("text" in result) ||
             typeof result.text !== "string"
           ) {
-            throw new TranscriptionError(
-              "The transcription service returned an invalid response. Please retry.",
-            );
+            throw new TranscriptionError("dictation.invalid_response");
           }
           return result.text.trim();
         },
