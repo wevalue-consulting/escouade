@@ -102,11 +102,16 @@ identifiant) suit sa carte, qui demande à chaque fois par défaut (#177). Deux 
 elle :
 
 - **Un secret n'y est jamais masqué.** Si l'aperçu masquait une partie de l'appel (`hidesSecret`,
-  `types.ts` : `password=…`, `token: …`, `api_key=…`, `Bearer …`, un champ nommé comme un secret,
-  à toute longueur et à toute profondeur), l'appel est refusé avant la carte
+  `types.ts` : une valeur `password=…`, `token: …`, `secret=…`, `api_key=…` ou `Bearer …`, ou
+  toute clé dont le nom contient `pass`, `secret`, `token`, `authorization`, `cookie` ou
+  `credential`, à toute longueur et à toute profondeur), l'appel est refusé avant la carte
   (`plugins/plugin-store/calls.ts`), quelle que soit la règle qui s'appliquerait, sur le contrat de
   `notShownWholeRefusal` : « Autoriser une fois » enverrait en clair ce que la carte cachait. Cela
-  vaut aussi pour la catégorie des identifiants. Le registre garde une ligne `mcp.call_rejected`
+  vaut aussi pour la catégorie des identifiants. Le refus classe l'appel sur le même candidat que la
+  porte et sa carte (`gateCandidate` : outil, portée, application d'un courtier, adresse du serveur,
+  marque « destructive », compte) : une écriture que la porte jugerait comme un identifiant, par
+  exemple à cause de l'adresse du serveur, est refusée de la même façon. Contrepartie : une clé comme
+  `passengers` ou `max_tokens` fait aussi refuser l'envoi. Le registre garde une ligne `mcp.call_rejected`
   avec `refusal: "secret_hidden_on_card"`, jamais la valeur.
 - **Un texte long y est montré en entier** dans Escouade : l'aperçu de cette carte ne coupe pas les
   textes (`WHOLE_TEXT_LIMITS`, `publicApproval` dans `service.ts`) ; il garde vingt champs et

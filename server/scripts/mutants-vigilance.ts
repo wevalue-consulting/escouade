@@ -754,6 +754,23 @@ const MUTANTS: MutantDeVigilance[] = [
     to: "",
     suites: [SHARE_UNIT_SUITE],
   },
+  // Revue de la PR 451 : le refus classe l'appel sur le candidat de la porte, et lit le nom des champs.
+  {
+    name: "le refus avant la carte classe l'appel sans l'adresse du serveur que la porte lit",
+    group: "refus",
+    file: CALLS,
+    from: "        recognizedSend(gateCandidate) &&\n",
+    to: "        recognizedSend({ ...gateCandidate, target: undefined }) &&\n",
+    suites: [TASK_APPS_SUITE],
+  },
+  {
+    name: "le refus avant la carte ne voit plus un secret repéré par le nom de son champ",
+    group: "refus",
+    file: CALLS,
+    from: "        hidesSecret(vendorArgs)\n",
+    to: "        hidesSecret(JSON.stringify(vendorArgs))\n",
+    suites: [TASK_APPS_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: NEEDS_DATABASE });

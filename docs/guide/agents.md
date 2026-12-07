@@ -317,7 +317,8 @@ ici** sur cette carte vaut pour tous les envois de cet outil, extraits de mémoi
 Dans Escouade, cette carte montre le texte de l'envoi en entier, même au-delà de 2 000 caractères.
 Depuis Slack ou Teams, elle garde sa limite : un envoi qu'elle n'y montrerait pas en entier se
 décide dans Escouade. Un envoi dont la carte devrait masquer ce qui ressemble à un mot de passe, une
-clé ou un jeton (`password=…`, `token: …`, `Bearer …`, ou un champ nommé ainsi) est refusé d'avance,
+clé ou un jeton (`password=…`, `token: …`, `Bearer …`, ou un champ dont le nom contient `pass`,
+`secret` ou `token`) est refusé d'avance,
 sans carte, quelles que soient vos règles : **Autoriser une fois** l'aurait envoyé en clair sans que
 vous l'ayez lu. Il en va de même pour un changement de mot de passe ou d'identifiant. Rien n'est
 envoyé ; le collègue IA vous dit pourquoi, et vous pouvez le faire vous-même.

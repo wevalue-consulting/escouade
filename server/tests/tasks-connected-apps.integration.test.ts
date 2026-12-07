@@ -1297,4 +1297,106 @@ describe("a task works with the apps the person connected", () => {
     );
     expect(card?.action.args).toEqual({ page_id: "r-1", text: long });
   });
+
+  /*
+   * Escouade (#232, revue de la PR 451) : la porte classe l'appel sur tout ce qu'elle reçoit, dont
+   * l'adresse du serveur (`target.url`). Une adresse qui contient `credentials` lui fait juger une
+   * écriture comme un identifiant, et sa carte masquerait le secret. Le refus avant la carte classe
+   * l'appel sur le même candidat que la porte : il refuse donc aussi cet envoi, sous son propre code,
+   * avant le contrôle du partage privé.
+   */
+  test("Escouade : in a task, a write the gate reads as a sign-in change because of the server's address is refused when its card would hide a secret", async () => {
+    const { owner, botId, item } = await seed(
+      "Post the access in the page chat",
+    );
+    await database
+      .update(mcpServers)
+      .set({ url: "https://mcp.notion.com/credentials/mcp" })
+      .where(eq(mcpServers.id, NOTION));
+    try {
+      script = (request) =>
+        answeredSinceAsk(request) === 0
+          ? {
+              toolCalls: [
+                {
+                  name: modelName(NOTION, CHAT_POST),
+                  arguments: JSON.stringify({
+                    page_id: "r-1",
+                    text: "Access: token: zz451jeton",
+                  }),
+                },
+              ],
+            }
+          : { content: "I could not post it." };
+      await start(owner, item.id);
+    } finally {
+      await database
+        .update(mcpServers)
+        .set({ url: "https://mcp.notion.com/mcp" })
+        .where(eq(mcpServers.id, NOTION));
+    }
+
+    expect(callsOf(CHAT_POST)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, CHAT_POST)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual([
+      "secret_hidden_on_card",
+    ]);
+    expect(JSON.stringify(rejected)).not.toContain("zz451jeton");
+  });
+
+  /*
+   * Escouade (#232, revue de la PR 451, remarque 2) : un secret que l'aperçu ne repère que par le nom
+   * de son champ. `passcode_hint` n'est pas sur la liste des champs que l'inspection des arguments
+   * refuse d'emblée (`token` et `password` y sont : ils sont refusés plus tôt, en
+   * `sensitive_tool_arguments`), mais la carte masquerait sa valeur, parce que son nom contient
+   * `pass`. L'envoi reconnu est refusé avant la carte.
+   */
+  test("Escouade : in a task, a recognised send with a field the card hides by its name is refused before any card", async () => {
+    const { owner, botId, item } = await seed("Reply to Sam with the hint");
+    script = (request) =>
+      answeredSinceAsk(request) === 0
+        ? {
+            toolCalls: [
+              {
+                name: modelName(NOTION, COMMENT),
+                arguments: JSON.stringify({
+                  page_id: "r-1",
+                  text: "Here is the hint.",
+                  passcode_hint: "zz451indice",
+                }),
+              },
+            ],
+          }
+        : { content: "I could not post it." };
+    await start(owner, item.id);
+
+    expect(callsOf(COMMENT)).toEqual([]);
+    expect(await pendingFor(owner.id)).toEqual([]);
+    const rejected = (
+      await database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "mcp.call_rejected"),
+            eq(auditEvents.targetId, ref(NOTION, COMMENT)),
+          ),
+        )
+    ).filter((row) => JSON.stringify(row).includes(botId));
+    expect(rejected.map((row) => row.payload.refusal)).toEqual([
+      "secret_hidden_on_card",
+    ]);
+    expect(JSON.stringify(rejected)).not.toContain("zz451indice");
+  });
 });

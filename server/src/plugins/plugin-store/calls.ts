@@ -793,16 +793,42 @@ export function callMethods(context: StoreContext) {
        * avant elle, quelle que soit la règle qui s'appliquerait, comme `notShownWholeRefusal` plus
        * haut. Un texte long n'est pas refusé : la carte le montre en entier dans Escouade.
        */
+      /*
+       * THE APPROVAL GATE IS ASKED UNDER THE APP'S ID TOO, for a brokered row whose app has an
+       * answering row. Rules are written against the app — the Shared default is `${appId}/*`
+       * scoped to the app's id — so a write granted through a duplicate row has to be judged as
+       * the app's, or it matches no rule and walks past the ask an administrator set. `target`
+       * still names the dialled row, which is what the call itself goes to; every other row is
+       * asked about exactly as before.
+       */
+      const gateApp = access.credential === "brokered" ? app : null;
+      /*
+       * Escouade (#232, revue de la PR 451) : l'action telle que la porte la juge et que sa carte la
+       * reclasse (`recognizedSend` dans `publicApproval`), bâtie une seule fois. Le refus ci-dessous
+       * et la porte reçoivent le même objet : la catégorie lit aussi l'adresse du serveur, l'id de
+       * l'application d'un courtier et la marque « destructive », et un refus qui classait l'appel
+       * sur moins que la porte laissait passer à sa carte un secret qu'elle masquait.
+       */
+      const gateCandidate = {
+        actorId: input.actorId,
+        botId: input.botId,
+        toolRef: gateApp ? `${gateApp.id}/${toolName}` : input.ref,
+        effect,
+        scope: gateApp ? gateApp.id : serverId,
+        args: vendorArgs,
+        target: { serverId, toolName, url: row.url, effect },
+        /*
+         * WHICH MAILBOX, where the person holds more than one. It is part of what the gate
+         * compares and stores, so an approval, a denial or "Always allow here" for one account
+         * never answers for another, and the card says which account it is asking about.
+         */
+        ...(pinned && pinned.among > 1 ? { account: pinned.label } : {}),
+        // The app marked this tool destructive when it was listed: it asks as deleting does.
+        ...(advertised[0]?.destructive ? { destructive: true as const } : {}),
+      };
       if (
         options.approvalGate &&
-        recognizedSend({
-          actorId: input.actorId,
-          botId: input.botId,
-          toolRef: input.ref,
-          effect,
-          scope: serverId,
-          args: vendorArgs,
-        }) &&
+        recognizedSend(gateCandidate) &&
         hidesSecret(vendorArgs)
       ) {
         await recordAuditEvent(auditStore, {
@@ -947,15 +973,6 @@ export function callMethods(context: StoreContext) {
         }
       }
 
-      /*
-       * THE APPROVAL GATE IS ASKED UNDER THE APP'S ID TOO, for a brokered row whose app has an
-       * answering row. Rules are written against the app — the Shared default is `${appId}/*`
-       * scoped to the app's id — so a write granted through a duplicate row has to be judged as
-       * the app's, or it matches no rule and walks past the ask an administrator set. `target`
-       * still names the dialled row, which is what the call itself goes to; every other row is
-       * asked about exactly as before.
-       */
-      const gateApp = access.credential === "brokered" ? app : null;
       /** A call the approval gate or the person turned away, as this surface's other refusals read. */
       const refusedRow = (refusal: string, reason: string) => ({
         eventType: "mcp.call_rejected" as const,
@@ -971,19 +988,7 @@ export function callMethods(context: StoreContext) {
       });
       const approval = await options
         .approvalGate?.({
-          actorId: input.actorId,
-          botId: input.botId,
-          toolRef: gateApp ? `${gateApp.id}/${toolName}` : input.ref,
-          effect,
-          scope: gateApp ? gateApp.id : serverId,
-          args: vendorArgs,
-          target: { serverId, toolName, url: row.url, effect },
-          /*
-           * WHICH MAILBOX, where the person holds more than one. It is part of what the gate
-           * compares and stores, so an approval, a denial or "Always allow here" for one account
-           * never answers for another, and the card says which account it is asking about.
-           */
-          ...(pinned && pinned.among > 1 ? { account: pinned.label } : {}),
+          ...gateCandidate,
           continuation: currentApprovalContext(),
           /*
            * Whether this is a reviewed read of the person's own app: an app they connected with their
@@ -996,8 +1001,6 @@ export function callMethods(context: StoreContext) {
           reviewedRead(entry, toolName, advertised[0])
             ? { ownConnectionRead: true as const }
             : {}),
-          // The app marked this tool destructive when it was listed: it asks as deleting does.
-          ...(advertised[0]?.destructive ? { destructive: true as const } : {}),
           declined: refusedRow("person_declined", DECLINED_BY_PERSON),
         })
         ?.catch(async (error: unknown) => {
