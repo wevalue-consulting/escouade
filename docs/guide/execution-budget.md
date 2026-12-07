@@ -49,14 +49,16 @@ enregistrez-le à nouveau dans ce format. Les données sont fictives.
 **Enregistrez en UTF-8.** Certains logiciels exportent en Windows-1252 (« ANSI »). Le collègue IA
 lit alors les montants, mais chaque lettre accentuée devient `�` (#654).
 
-**L'export au chapitre, pas au détail.** Un fichier texte lu dans OneDrive s'arrête vers 20 000
-caractères, et rien ne permet de lire la suite. L'export détaillé d'exemple, par article et par
-fonction ([execution-detaillee-2026-11.csv](exemples/execution-budget/execution-detaillee-2026-11.csv),
-407 lignes), est coupé : le collègue IA en lit les 180 premières lignes entières, puis le début de la
-suivante. Le même exemple, converti en classeur Excel, est coupé plus tôt, après 61 lignes : chaque
-valeur y porte sa cellule. L'export au chapitre et le budget voté d'exemple passent entiers. Pour regarder le
-détail une fois, joignez l'export détaillé à un message : joint, un fichier texte est lu jusqu'à
-120 000 caractères.
+**L'export au chapitre, pas au détail.** Un fichier texte lu dans OneDrive se lit par tranches
+d'environ 20 000 caractères, en lignes entières. Chaque lecture dit au collègue IA la dernière ligne
+lue et comment lire la suite. L'export détaillé d'exemple, par article et par fonction
+([execution-detaillee-2026-11.csv](exemples/execution-budget/execution-detaillee-2026-11.csv),
+407 lignes), se lit entier en trois appels : les lignes 1 à 181, puis 182 à 348, puis 349 à 408 (la
+ligne 1 est celle des en-têtes). La consigne, elle, lit chaque fichier en une seule fois, et
+s'arrête si la lecture est coupée : d'où l'export au chapitre. Le même exemple, converti en classeur
+Excel, est coupé plus tôt, après 61 lignes : chaque valeur y porte sa cellule (#658). L'export au
+chapitre et le budget voté d'exemple passent entiers. Pour regarder le détail une fois, joignez
+l'export détaillé à un message : joint, un fichier texte est lu jusqu'à 120 000 caractères.
 
 ## Installer le calcul sur son ordinateur
 
@@ -244,8 +246,8 @@ mandatement le plus bas et le plus haut de chaque section.
   arrête une recopie qui change une somme. Il ne voit pas deux erreurs qui se compensent dans une
   même colonne, par exemple deux montants échangés entre deux chapitres. D'où la relecture à la
   source (#652).
-- **La taille.** Un fichier texte lu dans OneDrive s'arrête vers 20 000 caractères, au milieu d'une
-  ligne, et la suite ne se lit pas (#651).
+- **La taille.** La consigne lit chaque fichier en une seule fois, soit 20 000 caractères environ.
+  Un export plus long l'arrête, même si sa suite se lit en d'autres lectures (#651).
 - **Excel.** Un classeur se lit avec sa feuille et sa cellule, mais l'export détaillé d'exemple,
   converti en classeur, est coupé après 61 lignes. L'essai reste à faire sur un export Excel (#653).
 - **Le type du fichier.** Un `.csv` que OneDrive annoncerait comme `application/vnd.ms-excel` est

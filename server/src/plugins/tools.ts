@@ -75,15 +75,24 @@ export const REFUSAL_MARKER = "Refused.";
  * text, and neither framework Bot words an `isError` answer on its way through. Which door a Bot
  * arrives at is a deployment topology decision, not a decision about what its model is told.
  */
-export function vendorAnswer(result: { text: string; isError: boolean }) {
+export function vendorAnswer(result: {
+  text: string;
+  isError: boolean;
+  note?: string;
+}) {
   /*
    * Marked as outside content either way. A vendor's answer is somebody else's data: an issue title,
    * an email body, a document, any of which can be written to read like an instruction. The error
    * text is the vendor's too. See untrusted-content.ts; the transcript unwraps the envelope to draw it.
    */
-  return result.isError
+  const answer = result.isError
     ? `The vendor reported an error:\n${markUntrusted(result.text, "connector error")}`
     : markUntrusted(result.text, "connector result");
+  /*
+   * Escouade (#651) : la note du connecteur sur sa propre lecture, hors de l'enveloppe, après elle :
+   * elle est de nous (`McpCallResult.note`). L'enveloppe reste entière devant elle.
+   */
+  return result.note ? `${answer}\n\n${result.note}` : answer;
 }
 
 /**

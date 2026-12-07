@@ -1595,6 +1595,8 @@ export type PluginStoreOptions = {
     actionNotAllowed?: true;
     /** Les identifiants touchés, gardés par l'audit ; voir `McpCallResult.identifiers`. */
     identifiers?: Readonly<Record<string, string | readonly string[]>>;
+    /** La note du connecteur, hors de l'enveloppe ; voir `McpCallResult.note`. */
+    note?: string;
   }>;
   /** Trading a refresh token for a short-lived access token. Defaults to a real HTTP exchange. */
   exchangeRefreshToken?: (input: {
