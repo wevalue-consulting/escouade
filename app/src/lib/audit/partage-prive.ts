@@ -41,6 +41,15 @@ const MOTIFS: Readonly<Record<string, () => string>> = {
       "Not sent: sharing private information was still waiting for a person's permission.",
     ),
   /*
+   * Escouade (#511, point 5) : le même envoi rejoué après l'accord de l'agent, avant sa reprise. Il
+   * avait répondu : rien n'attendait plus son accord, l'envoi part à la reprise, pas de cet appel.
+   */
+  private_share_awaiting_resume: () =>
+    t(
+      "Non envoyé d'ici : l'agent avait déjà autorisé ce partage d'une information privée, qui part à la reprise de son accord.",
+      "Not sent from here: a person had already allowed sharing this private information, which goes out when that permission is carried out.",
+    ),
+  /*
    * Escouade (#441) : trois autres cas où personne n'a refusé, que la colonne disait « L'agent a
    * refusé… » (`private_share_denied`). Aucun échange où lui demander ; la demande retirée avant sa
    * réponse ; son accord donné, mais qui n'a pas pu servir (#458).

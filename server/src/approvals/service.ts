@@ -21,7 +21,10 @@ import {
 import { productName } from "@openbot/shared/product-name";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { PERSON_INITIATOR } from "../audit";
-import { PRIVATE_SHARE_TOOL_REF } from "../proactive/private-share";
+import {
+  PRIVATE_SHARE_TOOL_REF,
+  withUsedBeforeWarning,
+} from "../proactive/private-share";
 import {
   decideAction,
   effectiveHostCommandPolicy,
@@ -657,7 +660,14 @@ export function createApprovalService(
         : [undefined, undefined, []];
       return {
         enabled: await store.enabled(ownerUserId),
-        requests: requests.map(publicApproval),
+        /*
+         * Escouade (#511, point 3) : la carte d'un partage privé en attente avertit dès qu'un même
+         * contenu a peut-être déjà été envoyé dans sa conversation, même ouverte avant, sur les
+         * demandes que cette page lit déjà.
+         */
+        requests: requests.map((request) =>
+          publicApproval(withUsedBeforeWarning(request, requests)),
+        ),
         rules: await store.rules(ownerUserId),
         teamRules,
         conversationGrants: (

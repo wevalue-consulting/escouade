@@ -1,6 +1,7 @@
 import {
   declinedByPerson,
   isMaybeRun,
+  notSentAgain,
 } from "@openbot/shared/approval-outcomes";
 import { t } from "../i18n";
 
@@ -247,5 +248,11 @@ export function unfinishedOf(
 ): Unfinished | undefined {
   if (answer === undefined) return undefined;
   if (isMaybeRun(answer)) return "maybe-run";
+  /*
+   * Escouade (#511, point 6) : un partage privé que le contrôle n'a pas refait, parce qu'il est déjà
+   * parti, ou peut-être parti, sur l'accord du propriétaire. Rien n'est parti de cette étape : elle
+   * est « non exécutée », et non un résultat d'outil ordinaire.
+   */
+  if (notSentAgain(answer)) return "not-run";
   return answer.trimStart().startsWith("Not run:") ? "not-run" : undefined;
 }
