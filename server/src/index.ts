@@ -2575,6 +2575,7 @@ const groupConversations = createGroupConversations({
  */
 const approvalSweep = repeatApprovalResumes(
   createApprovalResumeTick({
+    recordDeadlineLine: (line) => durableRunner.recordDeadlineLine(line),
     approvalQueue,
     approvalOwner,
     approvalService,
@@ -2887,6 +2888,7 @@ const groupTurnReaper = repeatHousekeeping(async () => {
 
 const personResponseSweep = repeatAfterEach(
   createPersonResponseTick({
+    recordDeadlineLine: (line) => durableRunner.recordDeadlineLine(line),
     approvalQueue,
     personResponseOwner,
     authoriseQuestion,

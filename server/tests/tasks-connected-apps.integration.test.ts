@@ -632,6 +632,7 @@ const tasks = createTaskRunner({
 });
 
 const resumeApproval = createApprovalResumeTick({
+  recordDeadlineLine: async () => {},
   approvalQueue: queue,
   approvalOwner: `tasks-apps-${suite}-approval`,
   approvalService,

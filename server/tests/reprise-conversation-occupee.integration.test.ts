@@ -179,6 +179,7 @@ describe("#603 : une reprise refusée par une conversation occupée", () => {
       return { replyText: "Repris." };
     };
     const tick = createApprovalResumeTick({
+      recordDeadlineLine: async () => {},
       approvalQueue: queue,
       approvalOwner: `${prefix}-replica`,
       approvalService,
@@ -253,6 +254,7 @@ describe("#603 : une reprise refusée par une conversation occupée", () => {
       throw new ThreadBusyError(input.threadId);
     };
     const tick = createApprovalResumeTick({
+      recordDeadlineLine: async () => {},
       approvalQueue: queue,
       approvalOwner: `${prefix}-replica`,
       approvalService,

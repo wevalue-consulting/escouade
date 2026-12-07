@@ -102,6 +102,7 @@ function passage(
   } = {},
 ) {
   return createApprovalResumeTick({
+    recordDeadlineLine: async () => {},
     approvalQueue: overrides.approvalQueue ?? queue,
     approvalOwner: `ro-replica-${suite}`,
     approvalService: overrides.approvalService ?? service,

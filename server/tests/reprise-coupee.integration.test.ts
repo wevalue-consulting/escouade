@@ -237,6 +237,7 @@ function resumeTick(deps: {
   responsibilityStore?: ResponsibilityStore;
 }) {
   return createApprovalResumeTick({
+    recordDeadlineLine: async () => {},
     approvalQueue: queue,
     approvalOwner: `${prefix}-replica`,
     approvalService,

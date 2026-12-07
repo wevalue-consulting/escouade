@@ -13,6 +13,7 @@ import { inscrireLArret } from "../agents/tour-arrete";
 import type { AuditStore } from "../audit";
 import type { ChannelStore } from "../channels/routes";
 import type { DeliveryScope } from "../delivery/types";
+import type { DeadlineLine } from "../runtime/postgres-agent-runner";
 import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { ResponsibilityStore } from "../responsibilities/types";
 import { failureReason, plainFailure } from "../tasks/state";
@@ -20,8 +21,8 @@ import type { WorkItem, WorkQueue } from "../work/queue";
 import { PERSON_QUESTION_RETENTION_MS } from "./purge";
 import { resumePersonQuestion } from "./question-resume";
 import {
-  type PersonQuestion,
   PERSON_RESPONSE_ATTEMPTS,
+  type PersonQuestion,
   personQuestionSchema,
   questionConversationBot,
 } from "./questions";
@@ -105,8 +106,14 @@ export function lanceurDesReprises(
 const TO_CARRY_ON = sql`(
   "work_items"."attempts" < ${PERSON_RESPONSE_ATTEMPTS}
   or (
-    "work_items"."claimed_by" is not null
+    "work_items"."attempts" = ${PERSON_RESPONSE_ATTEMPTS}
+    and "work_items"."claimed_by" is not null
     and "work_items"."updated_at" > now() - make_interval(secs => ${PERSON_QUESTION_RETENTION_MS / 1000})
+  )
+  or (
+    "work_items"."payload"->>'deadlineNotice' = 'true'
+    and ("work_items"."attempts" = ${PERSON_RESPONSE_ATTEMPTS}
+      or "work_items"."created_at" > now() - make_interval(secs => ${PERSON_QUESTION_RETENTION_MS / 1000}))
   )
 )`;
 
@@ -144,6 +151,7 @@ const logged = (type: string) => (error: unknown) =>
  * après la fin de son bail (`cutOff`). Avant, elle restait prise, et personne n'était prévenu.
  */
 export function createPersonResponseTick(deps: {
+  recordDeadlineLine: (line: DeadlineLine) => Promise<void>;
   approvalQueue: WorkQueue;
   personResponseOwner: string;
   authoriseQuestion: (question: PersonQuestion) => Promise<unknown>;
@@ -226,6 +234,31 @@ export function createPersonResponseTick(deps: {
       );
   };
 
+  // L'unique tour a atteint son délai. La file ne porte plus que cet avis, avec le même
+  // identifiant si l'écriture a abouti juste avant une coupure.
+  const announceDeadline = async (item: WorkItem) => {
+    const payload = responsePayloadSchema.parse(item.payload);
+    const line = {
+      id: `person-response:${item.key}:deadline`,
+      text: "J'ai reçu votre réponse. Le délai a expiré avant que je termine. Certaines actions ont pu aboutir.",
+    };
+    try {
+      await deps.recordDeadlineLine({
+        ownerUserId: payload.ownerUserId,
+        threadId: payload.question.threadId,
+        agentId: questionConversationBot(payload.question),
+        ...line,
+      });
+    } catch (error) {
+      await approvalQueue.release({ ...ours(item), delayMs: 60_000 });
+      throw error;
+    }
+    if (await approvalQueue.finish(ours(item)))
+      await say(payload, line, false).catch(
+        logged("person-response-notice-error"),
+      );
+  };
+
   /** The answer, resumed as the same kind of turn that asked. */
   const carryOn = async (item: WorkItem) => {
     const payload = responsePayloadSchema.parse(item.payload);
@@ -272,14 +305,17 @@ export function createPersonResponseTick(deps: {
         );
       return;
     }
-    /*
-     * Escouade (#603) : ARRÊTÉ N'EST PAS ÉCHOUÉ. Une personne (son Stop) ou le délai a arrêté le tour
-     * repris : la réponse est reprise, finie, sans relance et sans avis d'échec, ni dans la
-     * conversation ni ailleurs. Prise pour un échec, elle disait à la personne que sa réponse n'avait
-     * pas été prise en compte, alors que c'est elle qui avait arrêté. Le registre dit l'arrêt.
-     */
+    // Un tour arrêté ne repart pas. La personne connaît son propre Stop, le délai est annoncé.
     if (isTurnStopped(error) && payload) {
-      if (!(await approvalQueue.finish(ours(item))))
+      const closed =
+        error.stoppedBy === "deadline"
+          ? await approvalQueue.release({
+              ...ours(item),
+              delayMs: 0,
+              payload: { deadlineNotice: true },
+            })
+          : await approvalQueue.finish(ours(item));
+      if (!closed)
         throw new Error(
           "The question response lease was lost before completion.",
         );
@@ -384,11 +420,15 @@ export function createPersonResponseTick(deps: {
         owner: personResponseOwner,
         leaseMs: PERSON_RESPONSE_LEASE_MS,
         limit: 1,
-        // Escouade (#435) : un de plus, que seules les reprises coupées atteignent (`TO_CARRY_ON`).
-        maxAttempts: PERSON_RESPONSE_ATTEMPTS + 1,
+        // TO_CARRY_ON limite les tours et les reprises coupées. Un avis seul peut être repris.
+        maxAttempts: Number.POSITIVE_INFINITY,
         only: TO_CARRY_ON,
       });
       if (!item) return;
+      if (item.payload.deadlineNotice === true) {
+        await announceDeadline(item);
+        return;
+      }
       // Prise une fois de plus que son nombre d'essais : c'est une reprise coupée, jamais refaite.
       if (item.attempts > PERSON_RESPONSE_ATTEMPTS) {
         await cutOff(item);

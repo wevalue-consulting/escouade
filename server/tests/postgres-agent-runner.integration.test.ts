@@ -10,7 +10,7 @@ import {
 } from "@ag-ui/client";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
 import { eq } from "drizzle-orm";
-import { lastValueFrom, of, toArray } from "rxjs";
+import { from, lastValueFrom, mergeMap, of, toArray } from "rxjs";
 import { createDatabase } from "../src/db/client";
 import { localThreadRuns, localThreads } from "../src/db/schema/threads";
 import { PostgresAgentRunner } from "../src/runtime/postgres-agent-runner";
@@ -173,6 +173,157 @@ describe("PostgresAgentRunner", () => {
     await runner();
     const store = ɵGLOBAL_STORE.peek(threadId);
     expect(store?.historicRuns.map((run) => run.runId)).toEqual([one, two]);
+  });
+
+  test("l'avis de délai s'ajoute une seule fois au fil de sa personne, sans nouveau run", async () => {
+    const first = await runner();
+    const owner = `u-${randomUUID()}`;
+    const stranger = `u-${randomUUID()}`;
+    const threadId = `t-${randomUUID()}`;
+    const elsewhere = `t-${randomUUID()}`;
+    const runId = await ask(first, threadId, owner, "Quel jour ?", "Vendredi.");
+    await ask(first, elsewhere, stranger, "Où ?", "Ici.");
+    const initial = first.getThreadMessages(threadId, { ownerId: owner });
+    const other = first.getThreadMessages(elsewhere, { ownerId: stranger });
+    const line = {
+      ownerUserId: owner,
+      threadId,
+      agentId: "echo",
+      id: `person-response:${randomUUID()}:deadline`,
+      text: "Le délai a expiré.",
+    };
+    const expected = [
+      ...initial,
+      { id: line.id, role: "assistant" as const, content: line.text },
+    ];
+    const second = await runner();
+    await Promise.all([
+      first.recordDeadlineLine(line),
+      second.recordDeadlineLine(line),
+    ]);
+    second.dispose();
+    expect(first.getThreadMessages(threadId, { ownerId: owner })).toEqual(
+      expected,
+    );
+    expect(first.getThreadMessages(threadId, { ownerId: stranger })).toEqual(
+      [],
+    );
+    await expect(
+      first.recordDeadlineLine({ ...line, threadId: elsewhere }),
+    ).rejects.toThrow("introuvable");
+    const absent = `t-${randomUUID()}`;
+    await expect(
+      first.recordDeadlineLine({ ...line, threadId: absent }),
+    ).rejects.toThrow("introuvable");
+    expect(await first.ensureLoaded(absent)).toBe("absent");
+    expect(first.getThreadMessages(elsewhere, { ownerId: stranger })).toEqual(
+      other,
+    );
+    const runs = await database
+      .select()
+      .from(localThreadRuns)
+      .where(eq(localThreadRuns.threadId, threadId));
+    expect(runs.map((r) => r.runId)).toEqual([runId]);
+    first.dispose();
+    forgetMemory([threadId, elsewhere]);
+    const restarted = await runner();
+    expect(restarted.getThreadMessages(threadId, { ownerId: owner })).toEqual(
+      expected,
+    );
+    expect(
+      restarted.getThreadMessages(elsewhere, { ownerId: stranger }),
+    ).toEqual(other);
+  });
+
+  test("l'instantané tardif du tour en cours conserve l'avis et les autres messages", async () => {
+    const first = await runner();
+    const owner = `u-${randomUUID()}`;
+    const threadId = `t-${randomUUID()}`;
+    await ask(
+      first,
+      threadId,
+      owner,
+      "Question précédente",
+      "Première réponse",
+    );
+    const scope = { ownerId: owner };
+    const prior = first.getThreadMessages(threadId, scope);
+    const agent = new EchoAgent("Derniers mots du tour");
+    const release = Promise.withResolvers<void>();
+    const echo = agent.run.bind(agent);
+    agent.run = (input) =>
+      from(release.promise).pipe(mergeMap(() => echo(input)));
+    const question = {
+      id: randomUUID(),
+      role: "user" as const,
+      content: "Suite",
+    };
+    agent.messages = [question];
+    const finished = lastValueFrom(
+      first
+        .run({
+          threadId,
+          ownerId: owner,
+          agent,
+          input: {
+            runId: randomUUID(),
+            threadId,
+            messages: [question],
+            context: [],
+            tools: [],
+            state: {},
+            forwardedProps: {},
+          },
+        } as never)
+        .pipe(toArray()),
+    );
+    const notice = {
+      id: `avis-${randomUUID()}`,
+      role: "assistant" as const,
+      content: "Le délai a expiré.",
+    };
+    try {
+      expect(ɵGLOBAL_STORE.peek(threadId)?.isRunning).toBe(true);
+      await first.recordDeadlineLine({
+        ownerUserId: owner,
+        threadId,
+        agentId: "echo",
+        id: notice.id,
+        text: notice.content,
+      });
+      expect(first.getThreadMessages(threadId, scope)).toEqual([
+        ...prior,
+        notice,
+      ]);
+      expect(ɵGLOBAL_STORE.peek(threadId)?.historicRuns).toHaveLength(1);
+      expect(first.getThreadMessages(threadId)).toEqual([]);
+      expect(
+        first.getThreadMessages(threadId, { ownerId: "autre-personne" }),
+      ).toEqual([]);
+    } finally {
+      release.resolve();
+      await finished;
+      await first.flush();
+    }
+    const expected = [
+      ...prior,
+      question,
+      expect.objectContaining({
+        role: "assistant",
+        content: "Derniers mots du tour",
+      }),
+      notice,
+    ];
+    const messages = first.getThreadMessages(threadId, scope);
+    expect(messages).toEqual(expected);
+    expect(ɵGLOBAL_STORE.peek(threadId)?.approxMessagesSnapshotBytes).toBe(
+      JSON.stringify(messages).length,
+    );
+    first.dispose();
+    forgetMemory([threadId]);
+    expect((await runner()).getThreadMessages(threadId, scope)).toEqual(
+      expected,
+    );
   });
 
   test("effacer ses conversations les efface aussi en base", async () => {

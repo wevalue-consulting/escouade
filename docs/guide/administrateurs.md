@@ -1545,8 +1545,9 @@ fait (#410).
   `person-response-cut-off`, et la ligne de la file garde la raison. Avec plusieurs réplicas, un
   seul le dit. Une reprise coupée depuis plus de sept jours part avec la purge, sans avis (#435).
 
-**Où la personne lit ces avis** (#435). Ils ne sont pas écrits dans le fil de la conversation : ils
-en deviennent la dernière ligne, comme la ligne d'échec d'une tâche. La personne les lit :
+**Où la personne lit ces avis** (#435). Après un dépassement du délai de reprise, un avis reste
+dans le fil de la conversation, même après rechargement (#656). Les avis de refus ou de coupure
+décrits ci-dessus mettent à jour l'aperçu. La personne les lit :
 
 - dans la liste des conversations, en aperçu de la conversation ;
 - dans la liste des tâches, comme prochaine étape, quand la conversation est celle d'une tâche ;
@@ -1777,15 +1778,16 @@ routine en reste un pour la règle des dix échecs de suite. Désormais :
   se lit pas « en échec » mais « À relire ». Arrêtée par la personne, sa conversation ne dit rien de
   plus. Arrêtée par son délai, elle n'est plus relancée une seconde fois, et la conversation dit
   « I couldn't finish this: the run took longer than N minutes. », comme avant au second essai ;
-- **une reprise après validation** : l'action validée a été faite, une fois ; le tour qui reprenait
-  la conversation, arrêté, n'est pas retenté (avant, il l'était toutes les 10 secondes, jusqu'à cinq
-  fois), et la demande est close. Une routine qui attendait cette validation est « sautée » si la
-  personne a arrêté le tour, et « en échec » s'il a atteint son délai : ce passage compte alors dans
-  les dix échecs de suite, comme ci-dessous. Mais la règle n'agit pas à ce passage, comme pour tout
-  échec d'une reprise : ni la ligne « This routine failed », ni l'extinction. Rien n'est dit dans la
-  conversation, et la routine ne s'éteint qu'à un passage suivant qui échoue ;
-- **la réponse à une question** : la réponse est reprise et finie. Rien ne dit à la personne que sa
-  réponse n'a pas été prise en compte, ni dans la conversation, ni dans Slack ou par téléphone ;
+- **une reprise après validation** : la décision est enregistrée. Si le délai expire pendant la
+  suite, un avis le dit dans la conversation. Une action déjà effectuée garde son résultat. La
+  demande est close et la suite ne repart pas ;
+- **une tâche programmée qui attendait la validation** : si la reprise dépasse son délai, son avis
+  indique que ce passage est resté inachevé. Le passage est en échec et compte dans les dix échecs
+  de suite. La règle qui peut désactiver la tâche s'applique au passage suivant qui échoue. Si la
+  personne arrête elle-même la reprise, le passage est sauté ;
+- **la réponse à une question** : au dépassement du délai, la conversation indique que le collègue IA
+  a reçu la réponse et que certaines actions ont pu aboutir. La réponse reste enregistrée et le
+  tour ne repart pas. Aucun avis de délai n'est envoyé dans Slack ou par téléphone ;
 - **une routine** : arrêtée par la personne, son passage est « sauté », comme celui d'un collègue IA
   en pause, avec pour raison « The turn was stopped, so the routine did not finish. ». Rien n'est
   dit dans la conversation, et la règle des dix échecs de suite ne le compte pas. Arrêtée par son

@@ -9,7 +9,11 @@ import {
 } from "@ag-ui/client";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { ThreadBusyError } from "@openbot/toolkit/lease";
-import { type RunnerLike, TurnStoppedError } from "@openbot/toolkit/run-turn";
+import {
+  type RunnerLike,
+  TurnStoppedError,
+  TurnTimedOutError,
+} from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { Observable } from "rxjs";
@@ -367,6 +371,7 @@ const resumeTick = (
   extra: Partial<Parameters<typeof createApprovalResumeTick>[0]> = {},
 ) =>
   createApprovalResumeTick({
+    recordDeadlineLine: async () => {},
     approvalQueue: queue,
     approvalOwner: `${prefix}-approval`,
     approvalService,
@@ -1924,6 +1929,7 @@ const answerTick = (
   extra: Partial<Parameters<typeof createPersonResponseTick>[0]> = {},
 ) =>
   createPersonResponseTick({
+    recordDeadlineLine: async () => {},
     approvalQueue: queue,
     personResponseOwner: `${prefix}-person-response`,
     authoriseQuestion: async () => undefined,
@@ -2020,17 +2026,18 @@ describe("#410 : la réponse à une question du collègue IA", () => {
   });
 
   /*
-   * Escouade (#603) : le tour repris, arrêté par la personne (son Stop) ou par son délai, n'a pas
-   * échoué. La réponse est reprise, finie, sans avis d'échec, ni dans la conversation ni ailleurs, et
-   * aucune boucle ne la reprend. Avant, l'arrêt finissait en échec ordinaire : la personne lisait
-   * que sa réponse n'avait pas été prise en compte, alors que c'est elle qui avait arrêté.
+   * Escouade (#603) : le Stop d'une personne ne déclenche ni reprise ni avis d'échec.
    */
   test("#603 : un tour repris arrêté n'est ni relancé ni dit en échec, et le registre dit l'arrêt", async () => {
     const { owner, botId, task, key, threadId } = await answeredQuestion();
     const from = toldElsewhere.length;
     const said = await conversation(task.channelId);
     let tours = 0;
+    let lignesDeDelai = 0;
     const stopped = answerTick({
+      recordDeadlineLine: async () => {
+        lignesDeDelai++;
+      },
       // Un lanceur dont le tour finit arrêté : la marque de `lanceurDesReprises` n'existe qu'au
       // typage, et ce tour-ci n'a pas d'échéance à tenir.
       approvalContinuationRunner: (async () => {
@@ -2055,6 +2062,7 @@ describe("#410 : la réponse à une question du collègue IA", () => {
     });
     await stopped();
     expect(tours).toBe(1);
+    expect(lignesDeDelai).toBe(0);
     expect((await taskStore.get(owner.id, task.id)).status).not.toBe("failed");
     const lignes = await database
       .select()
@@ -2076,6 +2084,111 @@ describe("#410 : la réponse à une question du collègue IA", () => {
     ]);
     // Une personne l'a fait : sans initiateur, comme tout geste d'une personne au registre.
     expect(lignes[0]?.initiatorKind).toBe("person");
+  }, 30_000);
+
+  test("#656 : le délai après une réponse est dit une fois, sans la reprendre", async () => {
+    const { owner, botId, task, key, threadId } = await answeredQuestion();
+    const avis =
+      "J'ai reçu votre réponse. Le délai a expiré avant que je termine. Certaines actions ont pu aboutir.";
+    const from = toldElsewhere.length;
+    let tours = 0;
+    const annonces: string[] = [];
+    const lignes: unknown[] = [];
+    const tick = answerTick({
+      recordDeadlineLine: async (ligne) => {
+        lignes.push(ligne);
+      },
+      approvalContinuationRunner: (async () => {
+        tours++;
+        throw new TurnTimedOutError("The turn reached its time limit.");
+      }) as unknown as LanceurDesReprises,
+      channelStore: {
+        ...channelStore,
+        recordActivity(...args) {
+          annonces.push(args[2].text);
+          return channelStore.recordActivity(...args);
+        },
+      },
+    });
+
+    await tick();
+    await tick();
+
+    expect(tours).toBe(1);
+    expect(await answerRow(key)).toMatchObject({
+      attempts: 2,
+      finishedAt: expect.any(Date),
+      lastError: null,
+    });
+    expect(annonces).toEqual([avis]);
+    expect(lignes).toEqual([
+      {
+        ownerUserId: owner.id,
+        threadId,
+        agentId: botId,
+        id: `person-response:${key}:deadline`,
+        text: avis,
+      },
+    ]);
+    expect(await conversation(task.channelId)).toMatchObject({
+      lastMessage: avis,
+      lastMessageAgentId: botId,
+      lastMessageSourceId: `person-response:${key}:deadline`,
+    });
+    expect(toldElsewhere.slice(from)).toEqual([]);
+  }, 30_000);
+
+  test("#656 : après une panne d'écriture du délai, seule la ligne de la conversation est reprise", async () => {
+    const { task, key } = await answeredQuestion();
+    const id = `person-response:${key}:deadline`;
+    let tours = 0;
+    const tentatives: string[] = [];
+    const ecrites: string[] = [];
+    const deps = {
+      approvalContinuationRunner: (async () => {
+        tours++;
+        throw new TurnTimedOutError("The turn reached its time limit.");
+      }) as unknown as LanceurDesReprises,
+      recordDeadlineLine: async (ligne: { id: string }) => {
+        tentatives.push(ligne.id);
+        if (tentatives.length === 1) throw new Error("Écriture indisponible.");
+        ecrites.push(ligne.id);
+      },
+    };
+    await answerTick(deps)(); // Le tour finit. Seul l'avis reste à faire.
+    await answerTick(deps)(); // Première écriture en échec.
+    let row = await answerRow(key);
+    expect(row.finishedAt).toBeNull();
+    expect(row.claimedBy).toBeNull();
+    expect(row.runAt.getTime()).toBeGreaterThan(row.updatedAt.getTime());
+    expect((await conversation(task.channelId))?.lastMessageSourceId).not.toBe(
+      id,
+    );
+    await answerTick(deps)();
+    expect(tentatives).toEqual([id]);
+
+    // Au passage suivant après le délai, deux réplicas peuvent lire la même file.
+    await database
+      .update(workItems)
+      .set({ runAt: sql`now()` })
+      .where(
+        and(eq(workItems.kind, "person.response"), eq(workItems.key, key)),
+      );
+    await Promise.all(
+      ["a", "b"].map((suffix) =>
+        answerTick({
+          ...deps,
+          personResponseOwner: `${prefix}-avis-${suffix}`,
+        })(),
+      ),
+    );
+    await answerTick(deps)();
+    row = await answerRow(key);
+    expect(row.finishedAt).not.toBeNull();
+    expect(tentatives).toEqual([id, id]);
+    expect(ecrites).toEqual([id]);
+    expect((await conversation(task.channelId))?.lastMessageSourceId).toBe(id);
+    expect(tours).toBe(1);
   }, 30_000);
 
   test("une réponse laissée arrêtée par la boucle d'avant ne garde plus sa tâche « au travail »", async () => {

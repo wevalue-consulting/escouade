@@ -14,7 +14,7 @@ import {
 } from "@openbot/shared/approval-outcomes";
 import { personError } from "@openbot/shared/person-messages";
 import { signalRunnerStop } from "@openbot/toolkit/run-stop";
-import { asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { of } from "rxjs";
 import type { Database } from "../db/client";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
@@ -22,6 +22,7 @@ import {
   installThreadLoader,
   isServerRun,
   ThreadLocks,
+  ThreadNotFoundError,
 } from "./local-thread-platform";
 
 /**
@@ -68,6 +69,30 @@ type RunRow = typeof localThreadRuns.$inferSelect;
 const HOOKED = Symbol.for("escouade.postgres-agent-runner.hooked");
 const persisters = new Set<Persist>();
 let originalAppendRun: AppendRun | undefined;
+type DeadlineMessage = { id: string; role: "assistant"; content: string };
+/** Les avis reçus depuis le départ d'un tour, jusqu'à l'écriture de son instantané. */
+const noticesDuringRun = new WeakMap<
+  EventStore,
+  Map<string, DeadlineMessage>
+>();
+
+function withNotices(
+  messages: HistoricRun["messages"],
+  notices: Map<string, DeadlineMessage>,
+) {
+  return [
+    ...messages.filter((message) => !notices.has(message.id)),
+    ...notices.values(),
+  ];
+}
+
+export type DeadlineLine = {
+  ownerUserId: string;
+  threadId: string;
+  agentId: string;
+  id: string;
+  text: string;
+};
 
 /** La borne qui a fait retirer une conversation de la mémoire. */
 type Bound = "maxThreads" | "maxBytes";
@@ -169,6 +194,17 @@ function hookStore(store: Store) {
     writer: EventStore,
     run: HistoricRun,
   ) => {
+    const pending = noticesDuringRun.get(writer);
+    if (pending) {
+      // Le tour finissant pouvait ignorer les avis arrivés depuis son départ. Ses derniers
+      // messages précèdent ces avis ; appendRun applique la borne d'octets à l'ensemble.
+      const history = keepHistory(
+        writer.messagesSnapshot,
+        run.messages,
+      ) as HistoricRun["messages"];
+      run.messages = withNotices(history, pending);
+      noticesDuringRun.delete(writer);
+    }
     original(threadId, writer, run);
     const accepted =
       store.peek(threadId) === writer && writer.historicRuns.at(-1) === run;
@@ -925,6 +961,74 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     await Promise.all(unique.map((threadId) => this.#queues.get(threadId)));
   }
 
+  /** Écrit un avis sans lancer de tour, même si le tour arrêté finit d'écrire plus tard. */
+  async recordDeadlineLine(input: DeadlineLine): Promise<void> {
+    const { ownerUserId, threadId, id, text } = input;
+    const loaded = await this.ensureLoaded(threadId);
+    if (loaded === "failed") throw new Error(UNREAD_THREAD);
+    if (
+      loaded === "absent" ||
+      ɵGLOBAL_STORE.peek(threadId)?.ownerId !== ownerUserId
+    )
+      throw new ThreadNotFoundError(threadId);
+    await this.#chain(threadId, async () => {
+      const message = { id, role: "assistant" as const, content: text };
+      const saved = await this.#database.transaction(async (tx) => {
+        const [row] = await tx
+          .select({ messages: localThreads.messages })
+          .from(localThreads)
+          .where(
+            and(
+              eq(localThreads.id, threadId),
+              eq(localThreads.ownerId, ownerUserId),
+            ),
+          )
+          .for("update");
+        if (!row || this.#purged.has(threadId))
+          throw new ThreadNotFoundError(threadId);
+        const existing = row.messages.find((item) => messageId(item) === id);
+        if (existing) {
+          // Une deuxième remise du même avis garde le texte de la première.
+          return existing as DeadlineMessage;
+        }
+        const messages = [...row.messages, message];
+        await tx
+          .update(localThreads)
+          .set({ messages, updatedAt: new Date() })
+          .where(eq(localThreads.id, threadId));
+        return message;
+      });
+      const store = ɵGLOBAL_STORE.peek(threadId);
+      if (!store || this.#purged.has(threadId)) return;
+      if (store.ownerId !== ownerUserId)
+        throw new ThreadNotFoundError(threadId);
+      if (store.messagesSnapshot.some((item) => item.id === id)) return;
+      if (!store.isRunning && !store.stopRequested) {
+        this.#evict(threadId, store);
+        return;
+      }
+      // Ce fil actif ne peut pas être évincé. Son prochain appendRun intégrera les avis
+      // à l'instantané, avec le décompte d'octets habituel. D'ici là, la lecture les joint.
+      const pending =
+        noticesDuringRun.get(store) ?? new Map<string, DeadlineMessage>();
+      pending.set(id, saved);
+      noticesDuringRun.set(store, pending);
+    });
+    await this.ensureLoaded(threadId);
+  }
+
+  override getThreadMessages(
+    ...args: Parameters<InMemoryAgentRunner["getThreadMessages"]>
+  ) {
+    const messages = super.getThreadMessages(...args);
+    const store = ɵGLOBAL_STORE.peek(args[0]);
+    const pending =
+      store?.ownerId === ɵresolveThreadOwner(args[1]?.ownerId)
+        ? noticesDuringRun.get(store)
+        : undefined;
+    return pending ? withNotices(messages, pending) : messages;
+  }
+
   /** Attend que toutes les écritures en cours soient faites. Pour les tests et l'arrêt propre. */
   async flush(): Promise<void> {
     while (this.#queues.size > 0) {
@@ -1070,12 +1174,13 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
 
   #chain(threadId: string, write: () => Promise<void>) {
     const previous = this.#queues.get(threadId) ?? Promise.resolve();
-    const next = previous
-      .then(write)
+    const result = previous.then(write);
+    const next = result
       .catch((error) => this.#onWriteError(error, threadId))
       .finally(() => {
         if (this.#queues.get(threadId) === next) this.#queues.delete(threadId);
       });
     this.#queues.set(threadId, next);
+    return result;
   }
 }

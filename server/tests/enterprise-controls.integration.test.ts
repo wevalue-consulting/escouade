@@ -1798,6 +1798,7 @@ describe("headless turns obey the same switches", () => {
       release: async () => undefined,
     } as unknown as WorkQueue;
     const tick = createApprovalResumeTick({
+      recordDeadlineLine: async () => {},
       approvalQueue,
       approvalOwner: `ent-approval-owner-${suite}`,
       approvalService: createApprovalService(createApprovalStore(database)),

@@ -27,7 +27,7 @@ import {
   personError,
 } from "@openbot/shared/person-messages";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
-import type { TurnRunner } from "@openbot/toolkit/run-turn";
+import { isTurnStopped, type TurnRunner } from "@openbot/toolkit/run-turn";
 import { and, asc, desc, eq, isNull, min, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
@@ -1197,6 +1197,7 @@ export function createGroupConversations(deps: {
     async continueWaiting(
       approvalId: string,
       run: () => Promise<{ replyText: string }>,
+      onDeadline?: (rowId: string) => void,
     ): Promise<{ replyText: string }> {
       const row = await deps.store.waitingFor(approvalId);
       if (!row?.agentId) return run();
@@ -1277,7 +1278,14 @@ export function createGroupConversations(deps: {
           );
         return outcome;
       } catch (error) {
-        if (error instanceof HeadlessToolSuspension)
+        if (
+          isTurnStopped(error) &&
+          error.stoppedBy === "deadline" &&
+          onDeadline
+        )
+          // La reprise clôt cette ligne avec la demande et la tâche programmée.
+          onDeadline(row.id);
+        else if (error instanceof HeadlessToolSuspension)
           await deps.store.finish(row.id, "", "waiting", {
             ...error.waiting,
             message: error.message,
