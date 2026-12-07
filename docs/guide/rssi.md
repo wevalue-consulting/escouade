@@ -583,14 +583,14 @@ ligne.
       - depuis #476, un nom d'hôte ou une adresse IPv4 sans schéma, suivis d'un chemin, d'une
         requête ou d'une ancre, avec ou sans port : `stockage.exemple.fr/depot/x?X-Amz-Signature=…`,
         `10.0.0.5:8443/chemin`. GFM n'en fait pas de lien, mais une adresse présignée écrite ainsi
-        porte sa signature. Un `?` n'y compte que s'il ouvre une requête : suivi d'un point, d'une
-        ponctuation de fin, d'un guillemet ou d'un second `?`, il n'ouvre rien. Le chaînage
-        optionnel que Bun 1.4.3 recopie dans ses erreurs (`(evaluating
-        'response.data?.items.length')`) et une question (`(did you mean config.json?)`) restent
-        donc recopiés ; `?état=`, `?&sig=` et `?.sig=` restent des adresses. Depuis #514, un `#`
-        n'y compte que suivi d'une clé et de sa valeur (`#access_token=`, `#?code=`) ou d'une route
-        (`#/cb?code=`, `#!/`) : une ancre qui nomme une section n'est pas une adresse. Depuis #514
-        aussi, le chemin ou la requête peuvent être encodés (`hôte%2Fdepot%3Fsig%3D…`) ;
+        porte sa signature. Un `?` ou un `#` n'y compte que s'il ouvre une requête ou une ancre :
+        suivi d'un point, d'une ponctuation de fin, d'un guillemet ou d'un second `?`, il n'ouvre
+        rien. Le chaînage optionnel que Bun 1.4.3 recopie dans ses erreurs
+        (`(evaluating 'response.data?.items.length')`) et une question
+        (`(did you mean config.json?)`) restent donc recopiés ; `?état=`, `?&sig=`, `#/cb?code=`
+        et `#!/` restent des adresses. Depuis #514, un `?` ou un `#` suivi d'une clé et de sa
+        valeur en ouvre une, quoi que la clé commence (`?.sig=`, `#?code=`), et le chemin ou la
+        requête peuvent être encodés (`hôte%2Fdepot%3Fsig%3D…`) ;
       - depuis #514, un nom d'hôte sans point, avec son port, suivi d'un chemin, d'une requête ou
         d'une ancre : `minio:9000/bucket/x?X-Amz-Signature=…`, `localhost:3000/api?token=…`, la
         forme d'une adresse présignée écrite avec le nom d'un service de Compose. Le port a deux
@@ -621,9 +621,6 @@ ligne.
       (`10.0.0.0/8`) non plus.
     - Une heure (`10:30:00`), un compte (`retry:1/3`), un `chemin:ligne:colonne` de pile d'appels
       (`at foo (/app/src/x.ts:12:5)`), un indice ou une tranche (`items[0]`, `[1:2]`) (#514).
-    - Une ancre qui nomme une section, après un hôte ou un nom de fichier
-      (`docs.exemple.fr#installation`, `README.md#installation`) : elle ne part jamais vers le
-      serveur, et ne porte rien sans clé ni valeur (#514). Elle était tue à tort depuis la PR 491.
     - Une adresse de courriel. GFM en fait un lien `mailto:`, qui n'ouvre qu'un brouillon adressé à
       ce que la personne lit, et l'interface la montre en texte dans le résultat d'un outil. Elle ne
       porte aucune requête, et nomme souvent le compte en cause (une boîte non activée, un compte de
@@ -640,10 +637,12 @@ ligne.
     - Un texte ordinaire qui porte un point, deux-points ou un `@` : une version (`v0.2.12`), une
       heure (`10:30`), un nom de fichier (`rapport.pdf`), un paquet (`bun@1.4.3`).
 
-    Ce que la règle coûte : rien ne distingue d'un hôte suivi de son chemin un nom de fichier ou de
-    module suivi d'une barre, ni d'une adresse IPv4 une version en quatre nombres suivie d'une
-    barre. Ces messages sont tus à tort : `Cannot find module 'chart.js/auto'`, `index.html/…`,
-    `version 4.2.1.0/x64`. Depuis #514, de même : `Error:500/Internal` (un mot, deux-points, un
+    Ce que la règle coûte : rien ne distingue d'un hôte suivi de son chemin ou de son ancre un nom
+    de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4 une version en
+    quatre nombres suivie d'une barre. Ces messages sont tus à tort :
+    `Cannot find module 'chart.js/auto'`, `index.html/…`, `README.md#installation`,
+    `version 4.2.1.0/x64`. Sur le doute, rien ne sort : une ancre seule peut porter un secret
+    (`hôte#<jeton>`). Depuis #514, de même : `Error:500/Internal` (un mot, deux-points, un
     nombre et une barre, comme un nom sans point avec son port et son chemin),
     `ERROR:chef@ministere.test:25` (comme un compte, son secret, un hôte et son port), et la
     requête qu'un message cite (`GET /v1.0/me/messages?$top=10 failed`, `Error #42=fatal`). La

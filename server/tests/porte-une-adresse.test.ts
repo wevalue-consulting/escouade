@@ -113,7 +113,7 @@ describe("un nom d'hôte sans schéma, suivi d'un chemin, d'une requête ou d'un
     nonRecopie("see", "xn--ministre-b1a.test/auth?prompt=none");
   });
 
-  test("un `?` qui ouvre une requête, quoi qu'il y ait derrière hors ponctuation (revue de la PR 491) ; un `#` qui porte une clé et sa valeur, ou une route (#514)", () => {
+  test("un `?` ou un `#` qui ouvre une requête ou une ancre, quoi qu'il y ait derrière, hors ponctuation (revue de la PR 491)", () => {
     nonRecopie("redirected to", `${HOTE}#access_token=jeton`);
     // La route d'une application, et sa requête : `#/cb?code=`, `#!/`.
     nonRecopie("redirected to", `${HOTE}#/cb?code=code-de-la-redirection`);
@@ -305,27 +305,34 @@ describe("un nom d'hôte sans point, avec son port, suivi d'un chemin, d'une req
   });
 });
 
-describe("une ancre seule n'est pas une adresse ; une clé et sa valeur après `?` ou `#` en font une (#514, ajout du pilote)", () => {
+describe("une clé et sa valeur après `?` ou `#`, quoi que la clé commence : reconnue (#514, ajout du pilote)", () => {
   test("`hôte#?code=` et `hôte?.sig=`, que la correction de la PR 491 laissait passer, sont reconnus", () => {
     nonRecopie("redirected to", `${HOTE}#?code=code-de-la-redirection`);
     nonRecopie("redirected to", `${HOTE}?.sig=signature-de-l-adresse`);
     nonRecopie("redirected to", `${HOTE}#state=etat-de-reconnexion`);
   });
 
-  test("ce qui reste : une ancre qui nomme une section, un fichier ou une méthode suivis d'une ancre, une comparaison, un regard en arrière", () => {
+  test("ce qui reste : le chaînage optionnel de Bun suivi d'une comparaison, un regard en arrière", () => {
     for (const message of [
-      `see ${HOTE}#installation`,
-      "see docs.ministere.test#section-2",
-      // Tus à tort depuis la PR 491, de nouveau recopiés.
-      "see README.md#installation",
-      "no such method com.example.Foo#bar",
-      // Le chaînage optionnel de Bun suivi d'une comparaison, et non d'une valeur.
+      // Une comparaison, et non une valeur, après la clé.
       "TypeError: undefined is not an object (evaluating 'res.data?.count==0')",
       "TypeError: undefined is not an object (evaluating 'res.data?.items!==undefined')",
       "TypeError: undefined is not an object (evaluating 'res.data?.count<=limit')",
       "Invalid regular expression: /(?<=a)b/: Invalid group",
     ])
       recopie(message);
+  });
+});
+
+describe("une ancre seule reste une adresse, comme depuis la PR 491 : sur le doute, rien ne sort (#514)", () => {
+  test("un hôte ou un nom de fichier suivi d'une ancre n'est pas recopié, au prix de `README.md#installation`", () => {
+    // Le risque qui tranche : un secret nu dans l'ancre, sans clé ni route.
+    nonRecopie("redirected to", `${HOTE}#jeton-nu-dans-l-ancre`);
+    nonRecopie("see", `${HOTE}#installation`);
+    nonRecopie("see", "docs.ministere.test#section-2");
+    // Tus à tort, limite acceptée.
+    nonRecopie("see", "README.md#installation");
+    nonRecopie("no such method", "com.example.Foo#bar");
   });
 });
 

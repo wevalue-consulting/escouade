@@ -158,23 +158,18 @@ const CLE_ET_VALEUR = String.raw`[?#][^\s=<>!]{1,64}=(?!=)`;
 
 /**
  * Un `?` ou un `#` qui ouvre une requête ou une ancre.
- * - Un `?` suivi d'autre chose qu'un blanc, un point, une ponctuation de fin, un guillemet ou un
- *   second `?` (revue de la PR 491). Bun 1.4.3 recopie l'expression en cause, chaînage optionnel
- *   compris : `(evaluating 'response.data?.items.length')` n'est pas une adresse, ni
- *   `(did you mean config.json?)`. Le reste ouvre bien une requête : `?état=`, `?&sig=`,
- *   `?[sig]=`. Une liste de ce qui ouvre (lettres, chiffres, `%`, `-`) laisserait fuir ceux-là.
- * - Un `?` ou un `#` suivi d'une clé et de `=` ({@link CLE_ET_VALEUR}), quoi que la clé commence
- *   (#514, ajout du pilote) : `?.sig=`, `#?code=`. Le `?.` de Bun n'a pas de `=` derrière lui.
- * - Un `#` suivi de `/` ou de `!` : la route d'une application, qui porte souvent sa requête
- *   (`#/cb?code=`, `#!/`).
- *
- * UNE ANCRE SEULE N'EST PAS UNE ADRESSE (#514). Elle ne part jamais vers le serveur, et ne porte de
- * secret que sous la forme d'une clé et d'une valeur (`#access_token=`) ou d'une route : un hôte
- * suivi d'une ancre qui nomme une section (`docs.exemple.fr#installation`) reste recopié, comme
- * l'hôte seul. Un nom de fichier suivi d'une ancre (`README.md#installation`,
- * `com.example.Foo#method`) n'est donc plus tu à tort, ce qu'il était depuis la PR 491.
+ * - Suivi d'autre chose qu'un blanc, un point, une ponctuation de fin, un guillemet ou un second `?`
+ *   (revue de la PR 491). Bun 1.4.3 recopie l'expression en cause, chaînage optionnel compris :
+ *   `(evaluating 'response.data?.items.length')` n'est pas une adresse, ni
+ *   `(did you mean config.json?)`. Le reste ouvre bien une requête ou une ancre, et reste reconnu :
+ *   `?état=`, `?&sig=`, `?[sig]=`, `#/cb?code=` (la route d'une application), `#!/`. Une liste de
+ *   ce qui ouvre (lettres, chiffres, `%`, `-`) laisserait fuir ceux-là. Une ancre seule en est une :
+ *   sur le doute, rien ne sort (`hote.fr#<jeton>`), et `README.md#installation` est tu à tort.
+ * - Suivi d'une clé et de `=` ({@link CLE_ET_VALEUR}), quoi que la clé commence (#514, ajout du
+ *   pilote) : `?.sig=`, `#?code=`, qu'un point ou un second `?` laissaient passer depuis la revue
+ *   de la PR 491. Le `?.` que Bun recopie n'a pas de `=` derrière lui.
  */
-const OUVERTURE = String.raw`(?:\?[^\s.,;:)\]}'"?]|${CLE_ET_VALEUR}|#[/!])`;
+const OUVERTURE = String.raw`(?:[?#][^\s.,;:)\]}'"?]|${CLE_ET_VALEUR})`;
 
 /**
  * Un chemin, une requête ou une ancre encodés en pourcentages, une fois ou plus (#514, point 5) :
@@ -288,13 +283,12 @@ const COMPTE_ET_SECRET = String.raw`[^\s:@/\\]{1,64}:[^\s@/\\]{1,128}@`;
  *   d'abord, puis ce qui le précède jusqu'au début du mot, 2 048 caractères au plus : chaque `?` ne
  *   relit que son propre chemin.
  *
- * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin un
- * nom de fichier ou de module suivi d'une barre, ni d'une adresse IPv4 une version en quatre
- * nombres suivie d'une barre. Ces messages-là sont tus à tort : `Cannot find module
- * 'chart.js/auto'`, `index.html/…`, `version 4.2.1.0/x64`. Un nom de fichier suivi d'une ancre
- * (`README.md#installation`) ne l'est plus depuis #514 (voir {@link OUVERTURE}). De même (#514) :
- * rien ne distingue d'un nom sans point avec son port et son chemin un mot suivi de deux-points,
- * d'un nombre et d'une barre (`Error:500/Internal`) ; ni d'un
+ * CE QUE CELA COÛTE (#476, revue de la PR 491). Rien ne distingue d'un hôte suivi de son chemin ou
+ * de son ancre un nom de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4
+ * une version en quatre nombres suivie d'une barre. Ces messages-là sont tus à tort :
+ * `Cannot find module 'chart.js/auto'`, `index.html/…`, `README.md#installation`,
+ * `version 4.2.1.0/x64`. De même (#514) : rien ne distingue d'un nom sans point avec son port et son
+ * chemin un mot suivi de deux-points, d'un nombre et d'une barre (`Error:500/Internal`) ; ni d'un
  * compte, d'un secret, d'un hôte et d'un port un mot suivi de deux-points, d'un courriel et d'un
  * nombre (`ERROR:chef@ministere.test:25`) ; ni d'une requête qui suit son chemin la requête qu'un
  * message cite (`GET /v1.0/me/messages?$top=10 failed`, `invalid option ?limit=10`,
