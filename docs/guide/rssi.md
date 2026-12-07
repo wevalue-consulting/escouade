@@ -628,7 +628,24 @@ ligne.
         rien. Le chaînage optionnel que Bun 1.4.3 recopie dans ses erreurs
         (`(evaluating 'response.data?.items.length')`) et une question
         (`(did you mean config.json?)`) restent donc recopiés ; `?état=`, `?&sig=`, `#/cb?code=`
-        et `#!/` restent des adresses.
+        et `#!/` restent des adresses. Depuis #514, un `?` ou un `#` suivi d'une clé et de sa
+        valeur en ouvre une, quoi que la clé commence (`?.sig=`, `#?code=`), et le chemin ou la
+        requête peuvent être encodés (`hôte%2Fdepot%3Fsig%3D…`) ;
+      - depuis #514, un nom d'hôte sans point, avec son port, suivi d'un chemin, d'une requête ou
+        d'une ancre : `minio:9000/bucket/x?X-Amz-Signature=…`, `localhost:3000/api?token=…`, la
+        forme d'une adresse présignée écrite avec le nom d'un service de Compose. Le port a deux
+        chiffres au moins, le nom commence par une lettre, et un chemin fait de chiffres seuls
+        (`retry:10/20`) n'en est pas un ;
+      - depuis #514, une adresse IPv6 entre crochets suivie d'un chemin, d'une requête ou d'une
+        ancre, avec ou sans port : `[fd00::1]:8443/chemin` ;
+      - depuis #514, un compte et son secret devant un hôte et son port, sans chemin :
+        `nom:secret@proxy.exemple.fr:3128`, l'adresse d'un mandataire avec son mot de passe, dont
+        GFM fait un lien `mailto:` vers `secret@proxy.exemple.fr` ;
+      - depuis #514, une requête ou une ancre qui porte une clé et sa valeur au début d'un mot, avec
+        ou sans le port et le chemin qui la précèdent (`/depot/x?X-Amz-Signature=…`, `?code=…`,
+        `redirect_uri=/cb?code=…`, `:9000/depot/x?…`, `9000/depot/x?…`) : la requête d'un hôte
+        passé à la ligne n'est plus recopiée, que la fin de ligne tombe avant le chemin, avant le
+        deux-points du port ou juste après.
     - Les deux se lisent sans aucun caractère ignorable par défaut d'Unicode, liants compris : un
       invisible glissé dans `refresh_url` ou entre deux barres n'y cache rien.
 
@@ -641,8 +658,11 @@ ligne.
     adresse porte une requête (un chemin, une requête ou une ancre, où vivent une signature, un
     `state`, un `code`), ou GFM en fait un lien qui ouvre une page d'un clic (`www.`).
     - Un nom d'hôte seul, ou une adresse IP, même avec son port (`getaddrinfo ENOTFOUND <hôte>`,
-      `connect ECONNREFUSED 10.0.0.5:8443`) : il nomme le service en panne. Un bloc d'adresses
+      `connect ECONNREFUSED 10.0.0.5:8443`, `connect ECONNREFUSED minio:9000`,
+      `connect ECONNREFUSED [fd00::1]:8443`) : il nomme le service en panne. Un bloc d'adresses
       (`10.0.0.0/8`) non plus.
+    - Une heure (`10:30:00`), un compte (`retry:1/3`), un `chemin:ligne:colonne` de pile d'appels
+      (`at foo (/app/src/x.ts:12:5)`), un indice ou une tranche (`items[0]`, `[1:2]`) (#514).
     - Une adresse de courriel. GFM en fait un lien `mailto:`, qui n'ouvre qu'un brouillon adressé à
       ce que la personne lit, et l'interface la montre en texte dans le résultat d'un outil. Elle ne
       porte aucune requête, et nomme souvent le compte en cause (une boîte non activée, un compte de
@@ -651,6 +671,11 @@ ligne.
     - Une adresse `data:`. Elle n'appelle aucun hôte, GFM n'en fait jamais de lien, et l'interface
       retire `data:` de tout lien et de toute image. « data: » est aussi un mot courant d'un message
       d'erreur.
+    - Un schéma sans `//` qui n'a ni hôte ni requête (#514) : `javascript:alert(1)`,
+      `file:/etc/passwd`. GFM n'en fait pas de lien, l'interface retire ces schémas de tout lien
+      écrit avec ses crochets, et `file:` nomme un chemin local, comme ceux qu'un message cite déjà.
+      `file://hôte/…` est reconnu par ses barres ; `ftp:hôte.fr/x` et
+      `mailto:chef@ministere.test?subject=…` le sont par leur chemin ou leur requête.
     - Un texte ordinaire qui porte un point, deux-points ou un `@` : une version (`v0.2.12`), une
       heure (`10:30`), un nom de fichier (`rapport.pdf`), un paquet (`bun@1.4.3`).
 
@@ -658,11 +683,30 @@ ligne.
     de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4 une version en
     quatre nombres suivie d'une barre. Ces messages sont tus à tort :
     `Cannot find module 'chart.js/auto'`, `index.html/…`, `README.md#installation`,
-    `version 4.2.1.0/x64`. Ce qu'elle ne voit pas : un hôte sans schéma séparé de son chemin par
-    une fin de ligne (chacun est lu seul, et aucun n'est une adresse), un hôte sans schéma dont le
-    chemin est encodé (`hôte%2Fdepot`), un hôte sans point avec son port et son chemin
-    (`localhost:3000/…`), une adresse IPv6 sans schéma, un compte et son mot de passe devant un
-    hôte sans chemin (`nom:secret@hôte:3128`).
+    `version 4.2.1.0/x64`. Sur le doute, rien ne sort : une ancre seule peut porter un secret
+    (`hôte#<jeton>`). Depuis #514, de même : `Error:500/Internal` (un mot, deux-points, un
+    nombre et une barre, comme un nom sans point avec son port et son chemin),
+    `ERROR:chef@ministere.test:25` (comme un compte, son secret, un hôte et son port), et la
+    requête qu'un message cite (`GET /v1.0/me/messages?$top=10 failed`, `Error #42=fatal`, ou
+    un nombre au début d'un mot qui se lit comme un port : `2026/12/x?ref=main`). La
+    cause qui précède reste au registre.
+
+    Ce qu'elle ne voit pas, et pourquoi :
+    - un hôte sans schéma séparé de son seul chemin, avec ou sans port, par une fin de ligne
+      (`hôte.fr` puis `/depot/x`, `minio` puis `:9000/x`) : chacun est lu seul, et un chemin absolu
+      seul ne se distingue pas d'un chemin de fichier qu'un message cite (`/app/src/x.ts`). Le
+      secret vit dans la requête, reconnue seule, port compris ;
+    - un compte et son mot de passe devant un hôte sans port ni chemin (`nom:secret@hôte.fr`),
+      qu'aucun signe ne distingue de `ERROR:chef@ministere.test` ;
+    - `ftp:hôte/x`, sans point ni port : GFM n'en fait pas de lien, l'interface retire `ftp:` de
+      tout lien écrit avec ses crochets, et un nom seul sans port ne se distingue pas de
+      `mot:mot/mot`.
+
+    Une entrée n'est lue que sur ses 20 000 premiers caractères (#514) : une adresse qui venait
+    après trois millions de caractères, le moteur de Bun cessait de la voir sans le dire. Les
+    textes qui suivent la règle n'en recopient que le début, 400 caractères au plus, sauf le nom et
+    le type d'un fichier Google Drive dans un refus, recopiés entiers : plus longs que ce que la
+    règle lit, ils sont tenus pour une adresse, et le refus nomme le fichier par son identifiant.
   - **Une panne du réseau suit la même règle** (#381, point 7). Quand Microsoft 365, Google Drive,
     Docs ou Fichiers (son API comme son stockage objet) ne répondent pas, le message dit `… could
     not be reached`, suivi de ce qu'en dit le runtime : connexion refusée ou coupée, nom
@@ -675,8 +719,9 @@ ligne.
     (`markdownText`). S'il porte une adresse, lue comme dans le détail
     d'une erreur de Docs (deux barres suivies d'un hôte, schéma, `www.`, même coupés par un
     invisible ou une fin de ligne ; depuis #476, les deux barres ou le schéma encodés en
-    pourcentages, et un nom d'hôte ou une adresse IPv4 sans schéma suivis d'un chemin), il n'est pas
-    recopié : le message s'arrête à `could not be
+    pourcentages, et un nom d'hôte ou une adresse IPv4 sans schéma suivis d'un chemin ; depuis
+    #514, un nom sans point avec son port et son chemin, une adresse IPv6, un compte et son secret
+    devant un hôte et son port, une requête seule, une suite encodée), il n'est pas recopié : le message s'arrête à `could not be
     reached.` ou `could not be downloaded.` L'adresse pré-signée d'un dépôt dans Fichiers porte sa
     signature, celle d'un téléchargement de SharePoint son `tempauth`. Un nom d'hôte seul
     (`getaddrinfo ENOTFOUND <hôte>`) n'est pas une adresse au sens de cette règle : il reste, et
@@ -1897,7 +1942,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - sans adresse, lue comme dans le détail d'une erreur de Docs (deux barres suivies d'un hôte,
     schéma, `www.`, même coupés par un invisible ou une fin de ligne ; depuis #476, les deux barres
     ou le schéma encodés en pourcentages, et un nom d'hôte ou une adresse IPv4 sans schéma suivis
-    d'un chemin). Le registre garde la cause :
+    d'un chemin ; depuis #514, un nom sans point avec son port et son chemin, une adresse IPv6, un
+    compte et son secret devant un hôte et son port, une requête seule, une suite encodée). Le
+    registre garde la cause :
     ce qui précède l'adresse reste, et l'adresse est remplacée par `(address removed)`, avec tout ce
     qui la suit. Une signature passée à la ligne après son adresse part donc avec elle.
     `Unable to connect to https://hôte/f?sig=…` s'écrit `Unable to connect to (address removed)`.
