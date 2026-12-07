@@ -1,14 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  CSP_RAPPORT_SEUL,
+  CSP_RAPPORT_SEUL_EN_TETE,
+} from "@openbot/shared/csp";
 import { reservePort } from "../../tests/support/reserved-port";
 import {
   BunWebSocket,
   fileFor,
   isApiCall,
   isClientRoute,
+  staticResponse,
   upstreamWebSocketHeaders,
 } from "../serve";
 
@@ -231,6 +236,58 @@ describe("which file a path names", () => {
     expect(fileFor("/%2e%2e/%2e%2e/.env")).toBeNull();
     expect(fileFor("/assets/../../.env")).toBeNull();
   });
+});
+
+/**
+ * #433 : la page part avec la politique de sécurité du contenu en rapport seul, comme celle du serveur
+ * en production, par ses deux chemins : le fichier que `/` nomme, et la page d'une route du client.
+ * Jamais une politique qui bloque. Un fichier compilé ne la porte pas.
+ */
+describe("la politique de sécurité du contenu, en rapport seul (#433)", () => {
+  async function withDist(
+    use: (dist: string) => Promise<void>,
+  ): Promise<void> {
+    const dist = await mkdtemp(join(tmpdir(), "escouade-serve-csp-"));
+    try {
+      await writeFile(
+        join(dist, "index.html"),
+        '<!doctype html><html lang="fr"><body><div id="root"></div></body></html>',
+      );
+      await mkdir(join(dist, "assets"));
+      await writeFile(join(dist, "assets", "app.js"), "console.log('app');");
+      await use(dist);
+    } finally {
+      await rm(dist, { recursive: true, force: true });
+    }
+  }
+
+  test.each(["/", "/index.html", "/channel/channel_1ed78a89", "/admin/"])(
+    "la page %s la porte, en rapport seul",
+    (pathname) =>
+      withDist(async (dist) => {
+        const response = await staticResponse(pathname, dist);
+        expect(response.status).toBe(200);
+        expect(response.headers.get("content-type")).toStartWith("text/html");
+        expect(response.headers.get(CSP_RAPPORT_SEUL_EN_TETE)).toBe(
+          CSP_RAPPORT_SEUL,
+        );
+        expect(response.headers.get("content-security-policy")).toBeNull();
+        expect(await response.text()).toContain('<div id="root">');
+      }),
+  );
+
+  test("un fichier compilé ne la porte pas, et un fichier absent reste un 404", () =>
+    withDist(async (dist) => {
+      const script = await staticResponse("/assets/app.js", dist);
+      expect(script.status).toBe(200);
+      expect(script.headers.get(CSP_RAPPORT_SEUL_EN_TETE)).toBeNull();
+      const absent = await staticResponse("/assets/absent.js", dist);
+      expect(absent.status).toBe(404);
+      expect(await staticResponse("/../.env", dist)).toHaveProperty(
+        "status",
+        404,
+      );
+    }));
 });
 
 type HeaderSnapshot = {
