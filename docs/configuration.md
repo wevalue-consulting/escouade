@@ -968,7 +968,9 @@ poste) et `DOCKER_SOCKET`. Pour Podman sans privilèges sous Linux :
 
 Escouade (#550) : dans la composition avec le serveur dedans (`docker compose --profile openbot`),
 les ordinateurs des collègues IA sont sur un réseau Docker interne, `<COMPUTER_NAMESPACE>-ordinateurs`
-(`internal: true`, `com.docker.network.bridge.gateway_mode_ipv4: isolated`). C'est le cas du poste
+(`internal: true`, `com.docker.network.bridge.gateway_mode_ipv4: isolated`, et l'IPv6 épinglée :
+`enable_ipv6: false` et `com.docker.network.bridge.gateway_mode_ipv6: isolated`, pour qu'un démon qui
+active l'IPv6 par défaut ne donne pas à ce réseau une passerelle IPv6 qui joint l'hôte). C'est le cas du poste
 partagé (`agent-computer`) et de chaque ordinateur du superviseur, navigateur d'une personne compris.
 Ce réseau n'a ni route vers l'extérieur, ni résolution des noms extérieurs, ni accès à l'hôte Docker.
 Une connexion directe du terminal (`curl --noproxy '*'`, socket brute) n'a donc nulle part où aller.
@@ -978,9 +980,9 @@ nomme.
 
 | Variable | Signification |
 |---|---|
-| `SORTIE_HOTES` | Dans `.env`. Ce que les ordinateurs peuvent joindre, séparé par des virgules ou des espaces. Un nom (`albert.api.etalab.gouv.fr`) admet aussi les noms en dessous ; `*.gouv.fr` n'admet que ceux-là. Une adresse ou une plage s'écrit `10.0.0.0/8` ou `[2001:db8::1]:443`. Chaque entrée peut porter un port (`:443`) ou une suite de ports (`:8000-8100`) ; pour deux ports d'un même hôte, deux entrées (`site.fr:443 site.fr:8443`). `*` admet tout l'internet public, jamais une adresse privée ou réservée ; un service interne se nomme. **Absente ou vide : rien.** Une entrée illisible empêche `sortie` de démarrer, et son journal la nomme. Chaque entrée est validée par le même code que les règles de l'écran Réseau (`parseEgressRules`). |
+| `SORTIE_HOTES` | Dans `.env`. Ce que les ordinateurs peuvent joindre, séparé par des virgules ou des espaces. Un nom (`albert.api.etalab.gouv.fr`) admet aussi les noms en dessous ; `*.gouv.fr` n'admet que ceux-là. Une adresse ou une plage s'écrit `10.0.0.0/8` ou `[2001:db8::1]:443`. Chaque entrée peut porter un port (`:443`) ou une suite de ports (`:8000-8100`) ; pour deux ports d'un même hôte, deux entrées (`site.fr:443 site.fr:8443`). `*` admet tout l'internet public, jamais une adresse privée ou réservée. **Un nom admis ne mène qu'à l'internet public** : s'il se résout en adresse privée, de bouclage, de lien local ou réservée (un service de la composition, par exemple), il est refusé, sauf si cette adresse, ou sa plage, est écrite dans la liste. Un service interne s'écrit donc avec son adresse (`mcp-interne 172.20.0.5:8000`). **Absente ou vide : rien.** Une entrée illisible empêche `sortie` de démarrer, et son journal la nomme. Chaque entrée est validée par le même code que les règles de l'écran Réseau (`parseEgressRules`). |
 | `SORTIE_URL` | Posée par la composition (`http://sortie:3128`) pour le poste partagé et pour le superviseur, qui la transmet à ses ordinateurs comme `EGRESS_PROXY_*`. Le filtre du poste y enchaîne toute connexion qu'il admet, et lui demande la résolution des noms. Elle l'emporte sur `EGRESS_PROXY_*`, qu'aucune route ne joindrait depuis ce réseau. Vide : sortie directe, comme avant. Ne pas l'écrire dans `.env`. |
-| `COMPUTER_NETWORK` | Le réseau où le superviseur pose ses ordinateurs. La composition lui donne `<COMPUTER_NAMESPACE>-ordinateurs` par défaut. Une valeur écrite dans `.env` le remplace et sort les ordinateurs du réseau fermé : la retirer. Vide (installation d'essai) : le pont par défaut, avec un port de boucle locale publié. |
+| `COMPUTER_NETWORK` | Le réseau où le superviseur pose ses ordinateurs. La composition lui donne `<COMPUTER_NAMESPACE>-ordinateurs` par défaut. Une valeur écrite dans `.env` le remplace et sort les ordinateurs du réseau fermé : la retirer. Le superviseur le dit au démarrage, dans son journal (`computer-network-outside-closed`), quand `SORTIE_URL` est posée et que `COMPUTER_NETWORK` vaut autre chose que ce réseau, ou rien. Vide dans l'installation d'essai : le pont par défaut, avec un port de boucle locale publié. |
 
 **Deux étages, qui se combinent.** La politique réseau de l'écran (#176, ci-dessus) décide, collègue
 IA par collègue IA, ce que son navigateur et son terminal joignent. `SORTIE_HOTES` est le plafond du
@@ -990,8 +992,13 @@ compromis ne peut pas l'élever.
 
 **Ce que fait `sortie`.**
 
-- Il garde les refus du filtre : métadonnées du nuage, lien local. Sous `*`, il résout chaque nom,
-  refuse un nom dont une seule adresse est privée ou réservée, et se connecte à l'adresse vérifiée.
+- Il garde les refus du filtre : métadonnées du nuage, lien local. Il résout chaque nom lui-même,
+  refuse un nom dont une seule adresse est privée, de bouclage, de lien local ou réservée, admis ou
+  non, sauf adresse ou plage écrite dans la liste, et se connecte à l'adresse vérifiée. Un nom qui
+  répondrait une adresse publique au poste, puis une adresse interne au mandataire (*DNS rebinding*),
+  est donc refusé là. Derrière le proxy de l'administration (`EGRESS_PROXY_DEFAULT`), c'est ce proxy
+  qui résout un nom admis par son écriture et s'y connecte : sa configuration doit refuser les
+  adresses privées.
 - Il résout un nom pour les ordinateurs (`GET /resoudre?nom=`), que leur réseau ne résout plus, et
   seulement un nom admis (tous sous `*`) : un autre nom ne part pas en requête DNS, ce qui ferme la
   fuite d'une donnée par le DNS.
@@ -1009,8 +1016,8 @@ commande reçoit un refus 403.
 
 **Le navigateur d'une personne et l'enregistrement.** Le navigateur d'une personne dans le nuage
 sort aussi par `sortie`. Sous une liste vide il ne joint rien, et `*` lui rend l'internet public.
-Pour enregistrer (Recorder), il joint l'adresse publique d'Escouade : `*` la couvre si elle se résout
-vers une adresse publique, sinon la nommer. `COMPUTER_LOOPBACK_RELAYS` et `host.docker.internal` ne
+Pour enregistrer (Recorder), il joint l'adresse publique d'Escouade : `*`, ou son nom, la couvre si
+elle se résout vers une adresse publique ; sinon, écrire aussi son adresse. `COMPUTER_LOOPBACK_RELAYS` et `host.docker.internal` ne
 mènent nulle part depuis ce réseau, qui n'a pas de passerelle : ils servent à l'application de bureau,
 qui relève de l'installation d'essai.
 
@@ -1028,8 +1035,10 @@ qui relève de l'installation d'essai.
 **Prérequis et vérification.** Il faut Docker Engine 28 ou plus (`gateway_mode_ipv4`) ; Podman n'est
 pas éprouvé.
 
-- `docker network inspect <COMPUTER_NAMESPACE>-ordinateurs` montre `"Internal": true`, l'option
-  `isolated` et aucune passerelle (`Gateway` vide).
+- `docker network inspect <COMPUTER_NAMESPACE>-ordinateurs` montre `"Internal": true`,
+  `"EnableIPv6": false`, les options `gateway_mode_ipv4` et `gateway_mode_ipv6` à `isolated`, et
+  aucune passerelle dans aucune entrée d'`IPAM.Config` (`Gateway` vide).
+- Le journal du superviseur ne porte pas `computer-network-outside-closed`.
 - `docker compose exec agent-computer curl -sS -m 5 --noproxy '*' https://example.com` échoue.
 - Le banc `tests/sortie-reseau.docker.test.ts` éprouve tout cela sur la vraie composition, dans la CI.
 

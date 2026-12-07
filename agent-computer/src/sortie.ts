@@ -14,7 +14,8 @@
  * C'est le filtre du poste lui-même (`egress.ts`), lancé dans la même image, avec une seule politique
  * tirée de `SORTIE_HOTES` et en écoute sur le réseau : il garde le refus de toujours (métadonnées du
  * nuage, lien local), la résolution vérifiée et la connexion à l'adresse vérifiée, et il enchaîne vers
- * le proxy de l'administration quand `egress.env` en nomme un (`EGRESS_PROXY_DEFAULT`).
+ * le proxy de l'administration quand `egress.env` en nomme un (`EGRESS_PROXY_DEFAULT`). Un nom admis
+ * n'y mène qu'à l'internet public, ou à une adresse que la liste écrit (`gardeDesAdresses`).
  *
  * Il sert aussi la résolution des noms aux ordinateurs (`GET /resoudre?nom=`), que le réseau interne ne
  * leur donne plus, mais seulement d'un nom que l'exploitant a nommé (tous sous `*`) : un autre nom ne
