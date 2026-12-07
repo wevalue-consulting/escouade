@@ -235,6 +235,26 @@ describe("le registre d'un échec qu'un outil rapporte : la règle pour le texte
     }
   });
 
+  /*
+   * Revue de la PR 492 : le repli de `calls.ts` (`|| "the tool reported an error"`) s'était perdu
+   * en route, et Admin → Audit montrait une ligne vide.
+   */
+  test("un échec rapporté sans texte s'écrit « the tool reported an error », jamais une ligne vide", () => {
+    for (const transport of TRANSPORTS)
+      expect(reportedFailureForTheTrail("", transport)).toBe(
+        "the tool reported an error",
+      );
+    // Le texte d'un tiers que la règle vide : un invisible qu'elle retire, des blancs, des fins de
+    // ligne.
+    for (const transport of DES_TIERS)
+      for (const vide of ["\u200B", " \r\n\t ", "\u2028\u200B\uFEFF"])
+        expect(reportedFailureForTheTrail(vide, transport)).toBe(
+          "the tool reported an error",
+        );
+    // Un texte d'Escouade fait de blancs reste tel quel, comme avant #472.
+    expect(reportedFailureForTheTrail("  ", "grist")).toBe("  ");
+  });
+
   test("la phrase d'une vérification Composio : la même règle ; la phrase fixe d'Escouade reste entière", () => {
     expect(thirdPartySentenceForTheTrail(API_NON_ACTIVEE)).toBe(
       `Google Drive API has not been used in project 123456789 before or it is disabled. Enable it by visiting ${ADRESSE_RETIREE}`,

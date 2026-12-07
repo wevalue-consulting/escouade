@@ -5843,6 +5843,38 @@ describe("la phrase d'un échec arrive entière dans le registre, coupée entre 
     ])
       expect(failure).not.toContain(morceau);
   });
+
+  /*
+   * Revue de la PR 492 : un tiers qui ne rapporte qu'un invisible donnait `failure: ""`, une ligne
+   * vide dans Admin → Audit. Le repli d'avant #472 (`the tool reported an error`) est remis.
+   */
+  test("un refus rapporté que la règle vide : la ligne dit « the tool reported an error », jamais rien (#472)", async () => {
+    const {
+      store,
+      database: base,
+      auditStore,
+    } = await freshStore({
+      callVendor: async () => ({ text: "​", isError: true }),
+    });
+    await seedComposioGmail(base, store);
+
+    const result = await store.callTool({
+      ref: "gmail/GMAIL_FETCH_EMAILS",
+      args: {},
+      botId: "bot_helper",
+      actorId: "user_asker",
+    });
+
+    expect(result).toMatchObject({ isError: true, text: "​" });
+    expect(callEventsFor(auditStore, "gmail/GMAIL_FETCH_EMAILS")).toMatchObject(
+      [
+        {
+          eventType: "mcp.call_failed",
+          payload: { failure: "the tool reported an error" },
+        },
+      ],
+    );
+  });
 });
 
 /**

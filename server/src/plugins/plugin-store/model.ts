@@ -1110,15 +1110,23 @@ const ECHEC_RAPPORTE_PAR_UN_TIERS: Record<TransportKind, boolean> = {
  * borné à 400 caractères et bien formé ({@link sentenceForTheTrail}), adresse comprise. Le texte
  * d'un connecteur d'Escouade le reste.
  *
+ * Un échec sans texte s'écrit `the tool reported an error`, comme avant #472 (le repli était dans
+ * `calls.ts`), et comme une levée sans message s'écrit `the tool raised an error with no message`
+ * ({@link failureForTheTrail}) : Admin → Audit n'a pas de ligne vide à montrer. Pour un tiers, cela
+ * comprend un texte que la règle vide, fait seulement de blancs, de fins de ligne ou d'invisibles
+ * qu'elle retire (un serveur MCP qui ne répond que U+200B).
+ *
  * Les lignes écrites avant #472 gardent leur texte : le registre est en ajout seul.
  */
 export function reportedFailureForTheTrail(
   text: string,
   transport: TransportKind,
 ): string {
-  return ECHEC_RAPPORTE_PAR_UN_TIERS[transport]
-    ? thirdPartySentenceForTheTrail(text)
-    : sentenceForTheTrail(text);
+  return (
+    (ECHEC_RAPPORTE_PAR_UN_TIERS[transport]
+      ? thirdPartySentenceForTheTrail(text)
+      : sentenceForTheTrail(text)) || "the tool reported an error"
+  );
 }
 
 /**

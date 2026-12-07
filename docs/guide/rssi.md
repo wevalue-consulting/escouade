@@ -1589,7 +1589,10 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
     SearXNG, la messagerie, les collections Albert, les routines) garde la coupe à 400 caractères,
     sans repasser par la règle. Ceux qui recopient la phrase de leur fournisseur l'y passent à la
     source, avant le modèle (Microsoft 365 et Grist depuis #472, voir plus haut) : la ligne la
-    garde telle que le modèle la lit, échappée une seule fois.
+    garde telle que le modèle la lit, échappée une seule fois, jusqu'à 400 caractères ;
+  - **un échec rapporté sans texte** s'écrit `the tool reported an error`, comme avant #472. Pour
+    un tiers, cela comprend un texte que la règle vide, fait seulement de blancs, de fins de ligne
+    ou de caractères invisibles qu'elle retire (U+200B) : la ligne n'est jamais vide.
 
   La vérification d'une connexion Composio qui n'aboutit pas (`unreachable` de
   `mcp.connection_verified`) garde la phrase de Composio par la même règle que le texte d'un tiers
