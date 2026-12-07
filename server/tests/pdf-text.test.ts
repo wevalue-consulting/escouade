@@ -21,7 +21,7 @@ import {
   pdfCutNote,
   pdfRefusalMessage,
 } from "../src/documents/pdf-text";
-import { pdfFixtures } from "./fixtures/pdf";
+import { pdfFixtures, RAPPORT_FICTIF } from "./fixtures/pdf";
 
 const CHILDREN = join(import.meta.dir, "fixtures", "pdf-children");
 const child = (name: string) => join(CHILDREN, `${name}.ts`);
@@ -30,8 +30,22 @@ function refusal(extraction: PdfExtraction): string {
   return extraction.ok ? "lu" : extraction.reason;
 }
 
+/** Le texte lu, coupé à chaque « [Page N sur M] » : le numéro de la page, et ce qui la suit. */
+function parPage(text: string): Map<number, string> {
+  const marques = [...text.matchAll(/^\[Page (\d+) sur \d+\]$/gm)];
+  return new Map(
+    marques.map((marque, at) => [
+      Number(marque[1]),
+      text.slice(
+        (marque.index ?? 0) + marque[0].length,
+        marques[at + 1]?.index ?? text.length,
+      ),
+    ]),
+  );
+}
+
 describe("un PDF texte", () => {
-  test("rend son texte, page par page, avec le numéro de chaque page", async () => {
+  test("rend son texte, page par page, avec le numéro de chaque page ; sur vingt pages, chaque chiffre, date ou nom reste sous la sienne (#576)", async () => {
     const read = await extractPdfText(pdfFixtures.text());
     if (!read.ok) throw new Error(`refusé : ${read.reason}`);
 
@@ -48,6 +62,38 @@ describe("un PDF texte", () => {
         "Annexe : calendrier prévisionnel, été 2027.",
       ].join("\n"),
     );
+
+    // Escouade (#576) : ce que la synthèse sourcée demande à la lecture. Un rapport fictif de vingt
+    // pages, un chiffre, une date et un nom par page : chacun se lit une fois, sous la marque de SA
+    // page, et nulle part ailleurs. C'est la page que le collègue IA cite.
+    const rapport = await extractPdfText(pdfFixtures.rapportFictif());
+    if (!rapport.ok) throw new Error(`refusé : ${rapport.reason}`);
+    expect(rapport.value.pages).toBe(20);
+    expect(rapport.value.pagesRead).toBe(20);
+    expect(rapport.value.truncated).toBe(false);
+    expect(rapport.value.text.startsWith("[Page 1 sur 20]\n")).toBe(true);
+    const pages = parPage(rapport.value.text);
+    expect([...pages.keys()]).toEqual(
+      Array.from({ length: 20 }, (_, at) => at + 1),
+    );
+    expect(rapport.value.text.match(/^\[Page \d+ sur 20\]$/gm)).toHaveLength(
+      20,
+    );
+    expect(RAPPORT_FICTIF.map(({ page }) => page)).toEqual(
+      Array.from({ length: 19 }, (_, at) => at + 2),
+    );
+    for (const { page, chiffre, date, nom } of RAPPORT_FICTIF) {
+      for (const fait of [chiffre, date, nom]) {
+        const lue = [...pages]
+          .filter(([, texte]) => texte.includes(fait))
+          .map(([numero]) => numero);
+        expect({ fait, pages: lue }).toEqual({ fait, pages: [page] });
+        expect({
+          fait,
+          fois: rapport.value.text.split(fait).length - 1,
+        }).toEqual({ fait, fois: 1 });
+      }
+    }
   });
 
   test("chiffré sans mot de passe d'ouverture et avec tous les droits, il se lit", async () => {
