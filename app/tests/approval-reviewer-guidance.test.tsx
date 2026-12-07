@@ -25,6 +25,11 @@ import {
   decisionText,
 } from "@/components/audit/audit-cells";
 import { PRODUCT } from "@/lib/product-name";
+import {
+  replayedWords,
+  yourLatestRequests,
+} from "@/components/approvals/guidance-backtest";
+import { locale, setLocale } from "@/lib/i18n";
 import type { GuidanceReading } from "@/lib/reviewer-guidance/check";
 import type { GuidanceBacktest } from "@/lib/reviewer-guidance/queries";
 import { Route as GuidanceRoute } from "@/routes/_authed/admin/approvals_.guidance";
@@ -307,6 +312,32 @@ test("with none of the admin's own requests to replay, the screen says so and of
   expect(sent.filter((call) => call.path.endsWith("/backtest"))).toHaveLength(
     0,
   );
+});
+
+test("the admin's own requests are counted in agreement with their number, one as well as several (#646)", () => {
+  const before = locale();
+  try {
+    setLocale("fr");
+    expect(yourLatestRequests(1)).toBe(
+      "votre demande tranchée la plus récente",
+    );
+    expect(yourLatestRequests(5)).toBe(
+      "vos 5 demandes tranchées les plus récentes",
+    );
+    expect(
+      replayedWords({
+        ...REPORT,
+        sample: 1,
+        withoutRequest: 0,
+        skippedSafety: 0,
+      }),
+    ).toMatch(/^Rejoué sur votre demande tranchée la plus récente\. /);
+    setLocale("en");
+    expect(yourLatestRequests(1)).toBe("the request you decided last");
+    expect(yourLatestRequests(5)).toBe("the last 5 requests you decided");
+  } finally {
+    setLocale(before);
+  }
 });
 
 test("a replay refused for having nothing to replay shows the server's sentence, not an empty result (#646)", async () => {

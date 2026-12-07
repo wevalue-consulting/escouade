@@ -27,6 +27,19 @@ const requests = (count: number) =>
 const modelCalls = (count: number) =>
   counted(count, "appel au modèle", "appels au modèle", "model call");
 
+/**
+ * Escouade (#646) : les demandes rejouées sont celles de l'administrateur. « vos 5 demandes tranchées
+ * les plus récentes », et au singulier « votre demande tranchée la plus récente ».
+ */
+export const yourLatestRequests = (count: number) =>
+  plural(
+    count,
+    "votre demande tranchée la plus récente",
+    `vos ${count} demandes tranchées les plus récentes`,
+    "the request you decided last",
+    `the last ${count} requests you decided`,
+  );
+
 /** "Agreed with you on 18 of 22." */
 export function agreementHeadline(report: GuidanceBacktest): string {
   if (report.reviewed === 0)
@@ -61,8 +74,8 @@ export const ONLY_YOURS = t(
 export function replayedWords(report: GuidanceBacktest): string {
   return [
     t(
-      `Rejoué sur vos ${requests(report.sample)} tranchées les plus récentes. Le relecteur lit chacune comme en situation réelle : vos mots dans cette conversation, et l'action.`,
-      `Replayed over the last ${requests(report.sample)} you decided. The reviewer reads each one as it would live: your words in that conversation, and the action.`,
+      `Rejoué sur ${yourLatestRequests(report.sample)}. Le relecteur lit chacune comme en situation réelle : vos mots dans cette conversation, et l'action.`,
+      `Replayed over ${yourLatestRequests(report.sample)}. The reviewer reads each one as it would live: your words in that conversation, and the action.`,
     ),
     report.withoutRequest > 0
       ? t(
@@ -180,8 +193,8 @@ export function GuidanceBacktestField({
           <>
             <FieldDescription>
               {t(
-                `Rejoue le relecteur avec ces consignes sur vos ${requests(preview.calls)} tranchées les plus récentes. Soit ${modelCalls(preview.calls)}, un par demande.`,
-                `Replays the reviewer with this guidance over the last ${requests(preview.calls)} you decided. That's ${modelCalls(preview.calls)}, one for each.`,
+                `Rejoue le relecteur avec ces consignes sur ${yourLatestRequests(preview.calls)}. Soit ${modelCalls(preview.calls)}, un par demande.`,
+                `Replays the reviewer with this guidance over ${yourLatestRequests(preview.calls)}. That's ${modelCalls(preview.calls)}, one for each.`,
               )}
             </FieldDescription>
             <div>
