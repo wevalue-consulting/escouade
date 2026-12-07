@@ -355,9 +355,6 @@ describe("default look tokens", () => {
    * leurs fonds. Les gris (slate, gray, zinc, neutral, stone) ne disent pas un état et ne sont pas
    * lus ici. Tout le texte est lu, pas seulement les `className="…"` : beaucoup de classes vivent
    * dans des tables (`tone: "…"`) ou dans `cn(…)`.
-   *
-   * Une exception, le temps que la PR 241 soit fusionnée : elle touche aussi ce fichier, qui ne
-   * change donc pas ici. Sa pastille « connecté » passera à `bg-success` ensuite.
    */
   test(
     "aucune source de l'app n'écrit une teinte de la palette de Tailwind",
@@ -375,9 +372,7 @@ describe("default look tokens", () => {
         for (const match of text.matchAll(palette))
           found.push(`${file} ${match[0]}`);
       }
-      expect(found).toEqual([
-        "components/plugins/brokered-account-row.tsx bg-emerald-500",
-      ]);
+      expect(found).toEqual([]);
     },
     SCAN_TIMEOUT,
   );
