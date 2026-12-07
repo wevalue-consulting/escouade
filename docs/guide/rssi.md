@@ -1518,8 +1518,11 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   une carte pour chaque réponse identique ; et un envoi autorisé, rejoué avant sa reprise, qui
   attend sa reprise au lieu de partir. Quand l'accord de la fenêtre a déjà servi à un autre appel
   du même contenu (par exemple l'appel d'origine, rejoué, l'a pris avant le renvoi que demandait la
-  reprise), la carte du second envoi le dit sous sa raison : ce contenu a peut-être déjà été
-  envoyé aux mêmes destinataires, et l'autoriser le fera partir, peut-être une seconde fois (#471).
+  reprise), la carte du second envoi le dit sous sa raison, dans Escouade : ce contenu a peut-être
+  déjà été envoyé aux mêmes destinataires, et l'autoriser le fera partir, peut-être une seconde fois
+  (#471). La carte de Slack ou de Teams ne montre pas la raison : ce second envoi ne s'y autorise
+  donc pas. Il n'y arrive pas en carte, une carte plus ancienne ne l'autorise pas, et la messagerie
+  renvoie vers Escouade ; le refuser depuis la messagerie reste possible.
 - **Le motif d'un refus de relais (#399).** La colonne « Décision » le dit en phrase sous
   « Refusé », dans la langue de l'interface. La ligne `agent.handoff_refused` le garde en code dans
   `reason`, que l'export et l'API rendent tel quel. Les motifs :

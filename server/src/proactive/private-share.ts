@@ -109,7 +109,9 @@ const MAYBE_SENT =
  * une fois » d'un même contenu, aux mêmes destinataires, dans la même conversation, a déjà servi à un
  * autre appel. Par exemple le renvoi que demande la reprise, quand l'appel d'origine, rejoué, a pris
  * l'accord avant lui. Cet envoi est parti, ou peut-être parti : la carte le dit, pour que la personne ne
- * l'autorise pas une seconde fois sans le savoir.
+ * l'autorise pas une seconde fois sans le savoir. La carte de Slack ou de Teams ne montre pas la
+ * raison : une telle carte ne s'y autorise pas (`readReasonFirst`), la messagerie renvoie vers
+ * Escouade.
  */
 export const PRIVATE_SHARE_USED_BEFORE =
   "Ce même contenu a peut-être déjà été envoyé aux mêmes destinataires, dans cette conversation, sur un accord que vous avez donné. L'autoriser ici le fera partir, peut-être une seconde fois.";
@@ -740,8 +742,9 @@ export function createPrivateShareCheck(deps: {
     /*
      * Escouade (#471) : un même contenu déjà parti, ou peut-être parti, sur un accord de la fenêtre
      * qui a servi à un autre appel : la carte de cet envoi le dit à la personne, dans sa raison, que
-     * la carte montre telle quelle. La raison n'entre pas dans l'empreinte, et la demande garde celle
-     * de son ouverture.
+     * la carte d'Escouade montre telle quelle. Celle de Slack ou de Teams ne la montre pas : la
+     * demande ne s'y autorise pas (`readReasonFirst`). La raison n'entre pas dans l'empreinte, et la
+     * demande garde celle de son ouverture.
      */
     const request = await deps.approvals.open(
       usedBefore
@@ -750,12 +753,13 @@ export function createPrivateShareCheck(deps: {
             policy: {
               ...PRIVATE_SHARE_POLICY,
               reason: `${PRIVATE_SHARE_POLICY.reason} ${PRIVATE_SHARE_USED_BEFORE}`,
+              readReasonFirst: true,
             },
           }
         : action,
     );
     if (request.status !== "pending") return answered(request);
-    const message = `Waiting for permission to share private information with ${input.audience.label ?? scope}. Nothing was sent.${usedBefore ? " The same content may already have been shared with them once in this conversation, on an earlier permission, and the card tells the person so." : ""}`;
+    const message = `Waiting for permission to share private information with ${input.audience.label ?? scope}. Nothing was sent.${usedBefore ? " The same content may already have been shared with them once in this conversation, on an earlier permission. Its card says so, and it can be allowed only where that card is shown, not from Slack or Teams." : ""}`;
     return {
       status: "pending",
       approvalId: request.id,
