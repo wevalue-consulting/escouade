@@ -50,6 +50,7 @@ import { createApprovalStore } from "../src/approvals/store";
 import {
   type ApprovalAction,
   type ApprovalContinuation,
+  type ApprovalRecord,
   withApprovalContext,
 } from "../src/approvals/types";
 import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
@@ -131,7 +132,7 @@ const ARGS = { bot: "Research", task: TASK };
 function appel(
   run: RunAssertion,
   args: Record<string, unknown> = ARGS,
-  toolCallId = randomUUID(),
+  toolCallId: string = randomUUID(),
 ): ApprovalContinuation {
   return {
     runId: run.runId,
@@ -296,14 +297,14 @@ describe("#409 : validations activées, le relais au collègue IA d'une autre pe
     if (!demandeDuPartage) throw new Error("le partage n'a pas été demandé");
     expect(demandeDuPartage.status).toBe("pending");
     expect(demandeDuPartage.id).not.toBe(demandeDuRelais.id);
-    expect(demandeDuPartage.actionDigest).not.toBe(
-      demandeDuRelais.actionDigest,
+    expect(demandeDuPartage.action.actionDigest).not.toBe(
+      demandeDuRelais.action.actionDigest,
     );
     expect(demandeDuPartage.action.actorId).toBe(owner);
     // Rattachée au même appel de la conversation : sa reprise y répond.
-    expect(demandeDuPartage.action.continuation.toolCallId).toBe(
-      continuation.toolCallId,
-    );
+    const suite = demandeDuPartage.action.continuation;
+    if (!suite) throw new Error("le partage n'est rattaché à aucun appel");
+    expect(suite.toolCallId).toBe(continuation.toolCallId);
     expect(demandeDuPartage.action.runId).toBe(run.runId);
     // L'accord du relais ne vaut pas accord du partage : rien n'est parti.
     expect(envoyes).toEqual([]);
@@ -416,7 +417,7 @@ describe("#409 : validations activées, le relais au collègue IA d'une autre pe
     if (!partage) throw new Error("le partage n'a pas été demandé");
     const vraieRetenue = {
       approvalId: accord.id,
-      actionDigest: accord.actionDigest,
+      actionDigest: accord.action.actionDigest,
     };
     expect(partage.action.actionRetenue).toEqual(vraieRetenue);
     // Des accords de la même empreinte, que la demande du partage ne nomme pas : le même run, un
@@ -426,7 +427,7 @@ describe("#409 : validations activées, le relais au collègue IA d'une autre pe
       await jusquAuPartage(nouveauRun(bot), second.continuation.toolCallId)
     ).demandeDuRelais;
     for (const autre of [premier.demandeDuRelais, memeRun, memeAppel])
-      expect(autre.actionDigest).toBe(accord.actionDigest);
+      expect(autre.action.actionDigest).toBe(accord.action.actionDigest);
     expect(envoyes).toHaveLength(1);
 
     const original = {
@@ -484,8 +485,11 @@ describe("#409 : validations activées, le relais au collègue IA d'une autre pe
         .set(set)
         .where(eq(approvalRequests.id, accord.id));
     const telQuel = original.accord;
-    const autreAccord = (autre: { id: string; actionDigest: string }) =>
-      retenir({ approvalId: autre.id, actionDigest: autre.actionDigest });
+    const autreAccord = (autre: ApprovalRecord) =>
+      retenir({
+        approvalId: autre.id,
+        actionDigest: autre.action.actionDigest,
+      });
 
     /*
      * Un autre accord que celui de cet appel, ou celui-ci sans ce qui le rend valable : la reprise
