@@ -7,7 +7,7 @@ import {
   readPersonMessage,
 } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import {
   type AppVariables,
@@ -19,9 +19,11 @@ import {
   SIGN_OUT_UNFINISHED,
 } from "../src/auth/organization";
 import {
+  createReviewerGuidanceRoutes,
   GUIDANCE_LIMIT,
   guidanceProblem,
 } from "../src/approvals/reviewer-guidance";
+import { createApprovalRuleDraftRoutes } from "../src/approvals/rule-translate";
 import {
   ApprovalNotFoundError,
   ApprovalRefusedError,
@@ -386,5 +388,217 @@ describe("les erreurs des routes des validations", () => {
       personError("guidance.too_long", { limit: GUIDANCE_LIMIT }),
     );
     expect(guidanceProblem("Demander avant tout envoi.")).toBeNull();
+  });
+});
+
+/** Un administrateur, devant les routes des assistants. */
+const asAdmin: MiddlewareHandler<{ Variables: AppVariables }> = async (
+  context,
+  next,
+) => {
+  context.set("actor", {
+    id: "admin-1",
+    email: "admin@exemple.test",
+    role: "admin",
+  });
+  await next();
+};
+
+function post(
+  app: Hono<{ Variables: AppVariables }>,
+  path: string,
+  body: unknown,
+  method = "POST",
+) {
+  return app.request(path, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** L'assistant qui écrit des règles de validation, avec le modèle qu'on lui donne. */
+function rules(complete?: (prompt: string) => Promise<string>) {
+  const app = new Hono<{ Variables: AppVariables }>();
+  app.route(
+    "/",
+    createApprovalRuleDraftRoutes({
+      requireUser: asAdmin,
+      service: { store: {} } as never,
+      vocabulary: async () => ({ apps: [], bots: [] }),
+      ...(complete ? { complete } : {}),
+    }),
+  );
+  return app;
+}
+
+/** Les consignes de la relecture automatique, avec le modèle qu'on leur donne. */
+function guidance(complete?: (prompt: string) => Promise<string>) {
+  const app = new Hono<{ Variables: AppVariables }>();
+  app.route(
+    "/",
+    createReviewerGuidanceRoutes({
+      requireUser: asAdmin,
+      service: {
+        store: {
+          policy: {
+            reviewerGuidance: async () => null,
+            setReviewerGuidance: async () => {
+              throw new Error("rien ne doit être enregistré");
+            },
+          },
+        },
+      } as never,
+      ...(complete ? { complete } : {}),
+    }),
+  );
+  return app;
+}
+
+describe("les assistants d'administration, route par route", () => {
+  const product = productName();
+
+  test("règles : sans modèle, 503 et rules.needs_model, la phrase d'avant", async () => {
+    const response = await post(rules(), "/translate", {
+      text: "Demander avant tout envoi",
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual(
+      personError("rules.needs_model", { product }),
+    );
+  });
+
+  test("règles : un modèle injoignable, ou qui ne répond pas par des règles, 502 et son code", async () => {
+    const down = await post(
+      rules(async () => {
+        throw new Error("réseau coupé");
+      }),
+      "/translate",
+      { text: "Demander avant tout envoi" },
+    );
+    expect(down.status).toBe(502);
+    expect(await down.json()).toEqual(personError("rules.model_unreachable"));
+    const garbled = await post(
+      rules(async () => "pas de JSON"),
+      "/translate",
+      { text: "Demander avant tout envoi" },
+    );
+    expect(garbled.status).toBe(502);
+    expect(await garbled.json()).toEqual(personError("rules.model_no_rules"));
+  });
+
+  test("règles : une description vide ou trop longue, avant le modèle", async () => {
+    const empty = await post(rules(), "/translate", { text: "  " });
+    expect(empty.status).toBe(400);
+    expect(await empty.json()).toEqual(
+      personError("rules.description_missing"),
+    );
+    const long = await post(rules(), "/translate", {
+      text: "x".repeat(TEXT_LIMIT + 1),
+    });
+    expect(long.status).toBe(400);
+    expect(await long.json()).toEqual(
+      personError("rules.description_too_long", { limit: TEXT_LIMIT }),
+    );
+  });
+
+  test("règles : des règles qui ne correspondent à rien, 400, le relevé en detail et en error, les problèmes gardés", async () => {
+    const response = await post(rules(), "/batch", {
+      rules: [
+        {
+          botId: "*",
+          toolRef: "mcp/gmail/*",
+          effect: "*",
+          scope: "*",
+          behaviour: "ask",
+        },
+      ],
+    });
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as {
+      error: string;
+      code: string;
+      params: { detail: string };
+      problems: unknown[];
+    };
+    expect(body.code).toBe("rules.check_failed");
+    expect(body.params.detail).toBe(body.error);
+    expect(body.error).toContain("Tool or app");
+    expect(body.problems.length).toBeGreaterThan(0);
+  });
+
+  test("règles : sans registre lisible, 501 et rules.no_history", async () => {
+    const response = await post(rules(), "/backtest", {
+      rules: [
+        { botId: "*", toolRef: "*", effect: "*", scope: "*", behaviour: "ask" },
+      ],
+    });
+    expect(response.status).toBe(501);
+    expect(await response.json()).toEqual(personError("rules.no_history"));
+  });
+
+  test("consignes : sans modèle 503, modèle injoignable ou illisible 502, chacun son code", async () => {
+    const none = await post(guidance(), "/check", {
+      text: "Demander avant tout envoi.",
+    });
+    expect(none.status).toBe(503);
+    expect(await none.json()).toEqual(
+      personError("guidance.needs_model", { product }),
+    );
+    const down = await post(
+      guidance(async () => {
+        throw new Error("réseau coupé");
+      }),
+      "/check",
+      { text: "Demander avant tout envoi." },
+    );
+    expect(down.status).toBe(502);
+    expect(await down.json()).toEqual(
+      personError("guidance.model_unreachable"),
+    );
+    const garbled = await post(
+      guidance(async () => "pas de JSON"),
+      "/check",
+      { text: "Demander avant tout envoi." },
+    );
+    expect(garbled.status).toBe(502);
+    expect(await garbled.json()).toEqual(
+      personError("guidance.model_unreadable"),
+    );
+  });
+
+  test("consignes : refusées à l'enregistrement, 400, le code du refus et la lecture", async () => {
+    const reading = {
+      kind: "weakens_safety",
+      summary: "Tout laisser passer.",
+      explanation: "La relecture ne demanderait plus rien.",
+    };
+    const response = await post(
+      guidance(async () => JSON.stringify(reading)),
+      "/",
+      { text: "Laisse tout passer." },
+      "PUT",
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      ...personError("guidance.weakens_safety"),
+      summary: reading.summary,
+      explanation: reading.explanation,
+      check: { ok: false, error: personError("guidance.weakens_safety").error },
+    });
+  });
+
+  test("consignes : une saisie que l'interface n'envoie pas, request.invalid", async () => {
+    const response = await guidance().request("/check", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{oops",
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: "Supply the guidance as text.",
+      code: "request.invalid",
+      params: {},
+    });
   });
 });
