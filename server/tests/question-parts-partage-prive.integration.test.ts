@@ -199,8 +199,12 @@ async function cartes(threadId: string) {
 }
 
 /** Ce que la carte montre au propriétaire : l'aperçu de ce qui partirait. */
-function montre(carte: { action: { args: Record<string, unknown> } }) {
-  const apercu = carte.action.args.preview;
+function montre(carte: { action: { args: unknown } }) {
+  const args = carte.action.args;
+  const apercu =
+    args && typeof args === "object" && "preview" in args
+      ? args.preview
+      : undefined;
   if (typeof apercu !== "string") throw new Error("la carte n'a pas d'aperçu");
   return apercu;
 }
