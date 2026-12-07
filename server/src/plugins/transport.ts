@@ -1,3 +1,4 @@
+import type { SourceServiceScope } from "./plugin-store/source-scopes";
 import * as albertCollections from "./albert-collections";
 import * as arcade from "./arcade";
 import * as builtinRoutines from "./builtin-routines";
@@ -102,6 +103,8 @@ export type VendorTransport = {
   }): Promise<ListedTool[]>;
   callTool(
     connection: {
+      /** Périmètre vérifié pour la personne de cet appel. */
+      sourceService?: SourceServiceScope;
       saveFileToComputer?: SaveFileToComputer;
       url: string;
       token?: string;
@@ -201,6 +204,7 @@ export type VendorTransport = {
     toolName: string,
     args: Record<string, unknown>,
     connection: () => Promise<{
+      sourceService?: SourceServiceScope;
       url: string;
       token?: string;
       signal?: AbortSignal;

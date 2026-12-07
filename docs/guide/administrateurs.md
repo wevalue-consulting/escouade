@@ -648,11 +648,14 @@ pas proposée.
    application : activé, chaque propriétaire pourrait donner n'importe quelle collection du compte à
    ses collègues IA.
 
-   **Le droit est celui du collègue IA, pas de la personne.** Accorder une collection à un collègue
-   IA la donne à lire, par ses conversations, à toute personne qui peut utiliser ce collègue IA.
-   Escouade ne vérifie pas que la personne a elle-même le droit de lire ces documents. C'est le même
-   choix que pour [Grist](#brancher-grist). N'accordez donc une collection qu'à un collègue IA dont
-   chaque utilisateur peut lire tous les documents de la collection.
+   **Sur une instance à plusieurs services**, choisissez le service de la collection avant de
+   l'accorder. Choisissez **Commune à tous les services** si tous les services peuvent lire son contenu. Une collection
+   sans classement reste fermée. Chaque recherche demande à la fois un droit du collègue IA sur la
+   collection et le droit de la personne de lire cette source. La règle vaut aussi pour un
+   administrateur.
+
+   **Si toute l'instance forme un seul service**, le droit accordé au collègue IA suffit.
+   Vérifiez que toutes les personnes qui peuvent lui parler peuvent lire la collection.
 4. **Une collection ajoutée dans Albert** n'apparaît qu'après une relecture des outils de
    l'application. Elle n'est accordée à personne.
 
@@ -1365,6 +1368,22 @@ Sans déclaration, le serveur refuse de démarrer avec ce message.
 Dans **Administration → Personnes**, choisissez les services de la personne et cliquez sur **Enregistrer**. Les services sans membre connu sont signalés, y compris si une recherche filtre la liste. Une personne peut relever de plusieurs services. Avec SCIM, modifiez les groupes dans l'annuaire. L'écran les affiche en lecture seule. La personne retrouve ses services dans **Paramètres → Général**. Le registre conserve l'origine et le détail de chaque changement d'appartenance.
 
 Le serveur relit l'appartenance avant chaque décision qui en dépend. Pour une personne sans service, le périmètre prévu comprend ses comptes personnels et les sources communes. La déclaration des services est la première étape du cloisonnement. Vérifiez les contrôles propres à chaque source avant l'ouverture à plusieurs services.
+
+### Affecter une source à un service
+
+Dans **Administration → Applications**, ouvrez l'application qui utilise une clé du déploiement.
+Choisissez son service parmi ceux déclarés dans `OPENBOT_SERVICES`. Pour les collections Albert,
+faites ce choix pour chaque collection. Pour un serveur ajouté par adresse avec le jeton du
+déploiement, le choix vaut pour les outils du serveur. Sélectionnez **Commune à tous les services** pour ouvrir la
+source à tous les services, y compris aux personnes qui n'ont aucun service. Les droits habituels
+sur l'application et sur le collègue IA continuent de s'appliquer.
+
+Après la mise à jour, les sources existantes sans classement restent fermées sur une instance à
+services. Si une personne change de service, sa prochaine demande et sa prochaine tâche programmée
+utilisent ses nouveaux droits. Un refus est inscrit au registre sous `mcp.call_rejected`, avec
+le motif `other_service`. Les sources de mémoire ajoutées à la main avec un compte partagé suivent
+la même règle. Pour Grist, le choix de l'organisation et de la clé de chaque service relève
+du [suivi Grist par service](https://github.com/wevalue-consulting/escouade/issues/626).
 
 ## Autorisations
 

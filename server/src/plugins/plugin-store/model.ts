@@ -1,3 +1,4 @@
+import type { SourceServiceScope } from "./source-scopes";
 import { isOpenBotActor } from "@openbot/shared/openbot-actor";
 import { and, eq, sql } from "drizzle-orm";
 import { type ApprovalGate, ApprovalRefusedError } from "../../approvals/types";
@@ -1540,6 +1541,8 @@ export type AccessToken = {
 };
 
 export type PluginStoreOptions = {
+  sourceServicesOf?: (actorId: string) => Promise<string[]>;
+  declaredSourceServices?: readonly string[];
   prepareComputerFile?: PrepareComputerFile;
   approvalGate?: ApprovalGate;
   /**
@@ -1577,6 +1580,7 @@ export type PluginStoreOptions = {
    */
   callVendor?: (
     connection: {
+      sourceService?: SourceServiceScope;
       saveFileToComputer?: SaveFileToComputer;
       url: string;
       token?: string;

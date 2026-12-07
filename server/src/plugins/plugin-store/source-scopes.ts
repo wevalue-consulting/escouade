@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { and, eq } from "drizzle-orm";
+import type { Database } from "../../db/client";
+import { mcpTools, sourceServiceScopes } from "../../db/schema";
+import { collectionIdOf } from "../albert-collections";
+import { sourceServiceKey } from "../source-service";
+import type { StoreContext } from "./context";
+
+export type SourceServiceScope =
+  | { kind: "common" }
+  | { kind: "service"; name: string };
+
+export class SourceServiceScopeError extends Error {}
+
+function scopeFromRow(row: { serviceName: string | null }): SourceServiceScope {
+  return row.serviceName === null
+    ? { kind: "common" }
+    : { kind: "service", name: row.serviceName };
+}
+
+function sourceIs(serverId: string, toolName: string | null) {
+  return and(
+    eq(sourceServiceScopes.serverId, serverId),
+    eq(sourceServiceScopes.toolName, toolName ?? ""),
+  );
+}
+
+export async function readSourceServiceScope(
+  database: Database,
+  serverId: string,
+  toolName: string | null,
+): Promise<SourceServiceScope | null> {
+  const [row] = await database
+    .select({ serviceName: sourceServiceScopes.serviceName })
+    .from(sourceServiceScopes)
+    .where(sourceIs(serverId, toolName));
+  return row ? scopeFromRow(row) : null;
+}
+
+export function sourceScopeMethods({
+  database,
+  options,
+  requireServer,
+}: StoreContext) {
+  const services = options.declaredSourceServices ?? [];
+
+  async function sourcesOf(serverId: string) {
+    const { row, access, app } = await requireServer(serverId);
+    const id = app?.id ?? row.id;
+    const accountMode = app?.accountMode ?? row.accountMode;
+    if (access.transport === "albert-collections") {
+      const tools = await database
+        .select({ name: mcpTools.name })
+        .from(mcpTools)
+        .where(eq(mcpTools.serverId, serverId))
+        .orderBy(mcpTools.name);
+      return {
+        id,
+        names: tools
+          .map((tool) => tool.name)
+          .filter((name) => collectionIdOf(name) !== null),
+      };
+    }
+    const key = sourceServiceKey(
+      access,
+      accountMode,
+      "",
+      app?.authScheme ?? row.authScheme,
+    );
+    return { id, names: key ? [key.toolName] : [] };
+  }
+
+  return {
+    getSourceServiceScope: (serverId: string, toolName: string | null) =>
+      readSourceServiceScope(database, serverId, toolName),
+    async listSourceServiceScopes(serverId: string) {
+      const { id, names } = await sourcesOf(serverId);
+      const rows = await database
+        .select()
+        .from(sourceServiceScopes)
+        .where(eq(sourceServiceScopes.serverId, id));
+      const scopes = new Map(
+        rows.map((row) => [row.toolName, scopeFromRow(row)]),
+      );
+      return {
+        services,
+        sources: names.map((toolName) => {
+          const scope = scopes.get(toolName ?? "") ?? null;
+          return {
+            toolName,
+            scope:
+              scope?.kind === "service" && !services.includes(scope.name)
+                ? null
+                : scope,
+          };
+        }),
+      };
+    },
+    async setSourceServiceScope(
+      serverId: string,
+      toolName: string | null,
+      scope: unknown,
+    ) {
+      const { id, names } = await sourcesOf(serverId);
+      if (!names.some((name) => name === toolName))
+        throw new SourceServiceScopeError(
+          "Cette source ne peut pas être classée.",
+        );
+      if (scope === null) {
+        await database
+          .delete(sourceServiceScopes)
+          .where(sourceIs(id, toolName));
+        return;
+      }
+      let serviceName: string | null;
+      if (
+        typeof scope === "object" &&
+        "kind" in scope &&
+        scope.kind === "common" &&
+        !("name" in scope)
+      ) {
+        serviceName = null;
+      } else if (
+        typeof scope === "object" &&
+        "kind" in scope &&
+        scope.kind === "service" &&
+        "name" in scope &&
+        typeof scope.name === "string" &&
+        services.includes(scope.name)
+      ) {
+        serviceName = scope.name;
+      } else {
+        throw new SourceServiceScopeError(
+          "Choisissez une source commune ou un service déclaré.",
+        );
+      }
+      await database
+        .insert(sourceServiceScopes)
+        .values({ serverId: id, toolName: toolName ?? "", serviceName })
+        .onConflictDoUpdate({
+          target: [sourceServiceScopes.serverId, sourceServiceScopes.toolName],
+          set: { serviceName },
+        });
+    },
+  };
+}

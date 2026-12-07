@@ -20,6 +20,10 @@ import {
   sharedSectionSentence,
 } from "@/components/plugins/shared-approval-fields";
 import { SkippedToolsNotice } from "@/components/plugins/skipped-tools-notice";
+import {
+  SourceServices,
+  useSourceServiceChanges,
+} from "@/components/plugins/source-services";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -104,6 +108,7 @@ export function PluginBotPage({
 }) {
   // Routines is every Bot's, in every edition: there is no switch to take it from one.
   const alwaysOn = key === ALWAYS_ON_APP;
+  const sourceChanges = useSourceServiceChanges();
   const paths = useManagePaths();
   const queryClient = useQueryClient();
   const plugins = useQuery(pluginsPageQueryOptions());
@@ -414,6 +419,7 @@ export function PluginBotPage({
                   checked={held(tool)}
                   disabled={
                     granting !== null ||
+                    (!held(tool) && sourceChanges.pending.has(tool.name)) ||
                     pendingGrant?.ref === tool.ref ||
                     (setGrant.isPending && setGrant.variables?.ref === tool.ref)
                   }
@@ -544,7 +550,7 @@ export function PluginBotPage({
                 )}
               </p>
               <Button
-                disabled={granting !== null}
+                disabled={sourceChanges.pending.size > 0 || granting !== null}
                 onClick={() => void grantEveryRead(ungranted)}
                 size="sm"
                 type="button"
@@ -564,6 +570,11 @@ export function PluginBotPage({
             </div>
           ) : null}
 
+          <SourceServices
+            changed={sourceChanges.changed}
+            serverId={key}
+            toolNames={server.tools.map((one) => one.name)}
+          />
           <PageSection
             description={
               sharedSectionSentence("read", shared) ??

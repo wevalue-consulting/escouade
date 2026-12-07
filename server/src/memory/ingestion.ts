@@ -213,6 +213,12 @@ export function createMemoryIngestion(options: {
       throw new MemoryRefusedError(
         "Memory sources must use a read-only connected app action.",
       );
+    const service = await plugins.decideSourceService({
+      serverId: server.id,
+      toolName: tool.name,
+      actorId: source.ownerUserId,
+    });
+    if (!service.allowed) throw new MemoryRefusedError(service.reason);
     const access = accessFor(server, catalogueEntry(server.id));
     if (
       access.credential === "person-oauth" &&
