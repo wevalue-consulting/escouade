@@ -34,6 +34,15 @@ export const ISOLATED_MAKING_PUBLIC = t(
   "Making it public shares its computer, and anything signed in to there, with everyone who uses it.",
 );
 
+/**
+ * Escouade (#605) : dit au propriétaire d'un collègue IA isolé et privé, là où il le publie. Publié, son ordinateur
+ * reste le sien : toute autre personne prend le sien avec lui, jamais celui-là, qui porte ses sessions.
+ */
+export const ISOLATED_PUBLISHED = t(
+  "Son ordinateur isolé reste le vôtre. Les personnes à qui vous le publiez n'y travaillent jamais, et les sites où vous vous êtes connecté dessus leur restent fermés.",
+  "Its isolated computer stays yours. The people you publish it to never work on it, and the sites you signed in to there stay closed to them.",
+);
+
 /** Why it cannot be ticked on this deployment. */
 export const ISOLATION_UNAVAILABLE = t(
   "Ce déploiement ne peut pas donner un ordinateur à part à un collègue IA.",

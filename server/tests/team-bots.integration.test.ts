@@ -131,7 +131,8 @@ describe("Team Bots in PostgreSQL", () => {
       groups: [],
     });
     const seats = createComputerSeatResolver({
-      runsIsolated: (botId) => runsIsolated(database, botId),
+      runsIsolated: (botId, personId) =>
+        runsIsolated(database, botId, personId),
       bot: botOwnership(database),
       canIsolate: true,
     });

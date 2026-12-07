@@ -451,7 +451,8 @@ outils. Ce poste n'est pas à lui seul :
   collègues IA. Chacun y a son dossier et son profil de navigateur, mais une commande lancée par
   l'un peut lire les fichiers et les sessions des autres ;
 - un collègue IA marqué « Isolé » a son propre poste, partagé par toutes les personnes qui
-  l'utilisent, avec les comptes connectés dessus ;
+  l'utilisent, avec les comptes connectés dessus. Si vous le publiez sans le rendre public, son
+  poste reste le vôtre : personne d'autre n'y travaille ;
 - sur l'ordinateur partagé (`AGENT_COMPUTER_URL`, l'image tout-en-un), un seul poste sert tout le
   monde. À plusieurs personnes, Escouade ne démarre ainsi que si l'exploitant l'a accepté
   (`OPENBOT_SHARED_COMPUTER=true`).
@@ -803,7 +804,8 @@ encore à saisir un identifiant une fois, à prendre la main ou à refuser.
 - **Après la connexion, il reste connecté** : la session est gardée dans son navigateur, pour les
   conversations suivantes, jusqu'à ce que le site y mette fin ou que ses données soient effacées. Elle
   vaut pour ce collègue IA et vous seul. Un collègue IA **Isolé** a son propre ordinateur, partagé par
-  tous ceux qui l'utilisent : le connecter le connecte pour eux aussi.
+  tous ceux qui l'utilisent : le connecter le connecte pour eux aussi. Publié sans être public, il ne
+  partage cet ordinateur avec personne : les personnes à qui vous le publiez n'y travaillent pas.
 
 ## Retrouver ses conversations
 

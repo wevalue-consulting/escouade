@@ -78,7 +78,11 @@ ligne.
   - **un collègue IA marqué « Isolé »** (superviseur seulement) a son propre ordinateur, partagé par
     toutes les personnes qui l'utilisent, avec les comptes connectés dessus : une connexion faite par
     l'une vaut pour toutes (`server/src/agents/isolation.ts`). Un collègue IA « Isolé » public met
-    donc ses comptes à la portée de tous ceux qui l'utilisent ;
+    donc ses comptes à la portée de tous ceux qui l'utilisent. **Privé et publié**, il ne garde son
+    ordinateur que pour son propriétaire : toute autre personne pour qui il agit, administrateur
+    compris, prend son propre ordinateur, et un membre de la publication n'a pas d'ordinateur avec
+    lui (#605, `runsIsolated`, vérifié par `server/tests/isole-publie.integration.test.ts`). Privé et
+    non publié, il met les sessions de son propriétaire à la portée d'un administrateur qui l'utilise ;
   - **l'ordinateur partagé** (`AGENT_COMPUTER_URL` sans superviseur, l'image tout-en-un) sert tous
     les collègues IA de toutes les personnes : ce n'est pas une frontière de sécurité. Une commande
     lancée pour l'une lit les fichiers et les sessions des autres. **Quand plusieurs personnes
@@ -2124,7 +2128,8 @@ protégés, et quiconque lit le volume les lit (`agent-computer/src/profiles.ts`
   `OPENBOT_SHARED_COMPUTER=true` (voir [Ce qu'un collègue IA peut faire](#ce-quun-collègue-ia-peut-faire),
   « Isolation »).
 - **Un collègue IA Isolé** (superviseur seulement) a son propre ordinateur, partagé par tous ceux qui
-  peuvent l'utiliser : une connexion faite pour lui vaut pour eux tous.
+  peuvent l'utiliser : une connexion faite pour lui vaut pour eux tous. Privé et publié, il ne le
+  partage avec personne : son propriétaire seul y travaille (#605).
 
 ### L'accord de connexion
 
