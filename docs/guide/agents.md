@@ -796,6 +796,14 @@ donne : « Create event sur Microsoft 365 ». Une carte ouverte avant cette vers
 anglais. Sur une nouvelle conversation, le bouton caché qui ferme la liste des collègues IA
 s'annonce « Fermer la liste » à un lecteur d'écran.
 
+La même demande et sa raison sont aussi en français dans l'activité du collègue IA, section **En
+cours** (#470). Ce qu'une action enverrait, sous sa carte, l'est aussi : « Texte », « Chemin »,
+« Contenu », « Oui » et « Non ». Un argument d'une application garde le nom qu'elle lui donne,
+comme ses actions : « Subject », « To ». Dans **Paramètres**, section **Validations**, une règle
+est titrée comme sa carte : « Cliquer », « Send email sur Gmail », « Toute action sur Gmail ». La
+ligne d'une tâche qui attend votre validation (« Waiting for your approval: … ») reste en anglais :
+elle sera traduite avec les autres lignes des tâches (#196).
+
 Les refus de la dictée et ceux d'une pièce jointe sont dans la langue de l'interface (#187) : une
 dictée pas encore activée, sans parole détectée ou trop longue, un service de transcription occupé
 ou injoignable ; un SVG, un format ou un type de fichier que le serveur ne lit pas, une image ou un

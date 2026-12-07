@@ -594,3 +594,47 @@ test("a saved rule is titled in its approval card's words, never by its tool id"
   expect(text).not.toContain("composio");
   expect(text).not.toContain("GMAIL_SEND_EMAIL");
 });
+
+/*
+ * Escouade (#470) : interface en français, le titre d'une règle disait encore « Click » ou « Any
+ * action on Gmail ». Il prend les mots de la carte française (#255) ; le nom de l'action d'une
+ * application reste le sien (spec 11).
+ */
+test("en français, une règle est titrée avec les mots français de sa carte", async () => {
+  const rule = (id: string, toolRef: string, scope: string) => ({
+    id,
+    botId: "*",
+    toolRef,
+    effect: "*",
+    scope,
+    behaviour: "allow",
+  });
+  inboxOverride = {
+    rules: [
+      rule("clic", "computer_click", "en.wikipedia.org"),
+      rule("mail", "composio-gmail/GMAIL_SEND_EMAIL", "composio-gmail"),
+      rule("gmail", "mcp/gmail/*", "*"),
+      rule("tout", "*", "*"),
+      rule("dossiers", "host/*", "*"),
+    ],
+    teamRules: [],
+  };
+  setLocale("fr");
+  try {
+    const view = draw(<ApprovalSettings />);
+    expect(
+      await view.findByRole("combobox", { name: "Comportement pour Cliquer" }),
+    ).toBeTruthy();
+    expect(view.getByText("Cliquer")).toBeTruthy();
+    expect(view.getByText("sur en.wikipedia.org")).toBeTruthy();
+    expect(view.getByText("Send email sur Gmail")).toBeTruthy();
+    expect(view.getByText("Toute action sur Gmail")).toBeTruthy();
+    expect(view.getByText("Toute action")).toBeTruthy();
+    expect(view.getByText("Toute action dans vos dossiers")).toBeTruthy();
+    const text = view.container.textContent ?? "";
+    expect(text).not.toContain("Any action");
+    expect(text).not.toContain("Click");
+  } finally {
+    setLocale("en");
+  }
+});

@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { WaitingForYou } from "@/components/approvals/waiting";
+import { BotNeedsYou } from "@/components/needs-you/board";
 import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
@@ -54,7 +55,12 @@ type Policy = {
 const request = (
   id: string,
   policy: Policy,
-  action: { toolRef: string; scope: string; target?: unknown } = {
+  action: {
+    toolRef: string;
+    scope: string;
+    target?: unknown;
+    args?: unknown;
+  } = {
     toolRef: "microsoft-365/create_event",
     scope: "microsoft-365",
   },
@@ -230,6 +236,12 @@ function serving(requests: unknown[], conversationGrants: unknown[] = []) {
       return Response.json({
         agents: [{ id: "assistant", name: "Assistant général" }],
       });
+    // Ce que lit aussi le tableau « Vous attendent » d'un collègue IA (`BotNeedsYou`).
+    if (url === "/api/proactive/suggestions")
+      return Response.json({ suggestions: [] });
+    if (url === "/api/tasks") return Response.json({ tasks: [] });
+    if (url.startsWith("/api/channels"))
+      return Response.json({ channels: [], nextCursor: null });
     return Response.json({ error: "not served" }, { status: 404 });
   }) as unknown as typeof fetch;
 }
@@ -311,6 +323,25 @@ test("en anglais, la carte garde la phrase du serveur, mot pour mot", async () =
   }
 });
 
+/*
+ * Escouade (#470, revue de la PR 466) : une raison dont la phrase nomme une catégorie, arrivée sans
+ * elle, n'est pas écrite à moitié : la carte montre la phrase du serveur, entière.
+ */
+test("une raison qui nomme une catégorie, arrivée sans elle, reste montrée telle quelle", async () => {
+  const reason = "Deleting something asks you first.";
+  serving([
+    request("sans-categorie", {
+      behaviour: "ask",
+      source: "safety",
+      reason,
+      reasonId: "kind_asks_first",
+    }),
+  ]);
+  const { card, text } = (await cards(["sans-categorie"]))("sans-categorie");
+  expect(within(card).getByText(reason)).toBeTruthy();
+  expect(text).not.toContain("vous est soumis");
+});
+
 test("une raison sans identifiant (carte d'avant, relecture automatique) reste montrée telle quelle", async () => {
   serving([
     request("ancienne", {
@@ -372,6 +403,87 @@ test("« Vous attendent » dit la même raison et la même action en français",
   const text = document.body.textContent ?? "";
   expect(text).toContain("cliquer sur le bouton « Envoyer »");
   expect(text).not.toContain(cas.policy.reason);
+});
+
+/*
+ * Escouade (#470, revue de la PR 466) : le tableau « Vous attendent » d'un collègue IA a sa propre
+ * ligne (`RequestBoardRow`), qui écrit la raison de son côté. Elle aussi la dit en français.
+ */
+test("le tableau « Vous attendent » d'un collègue IA dit la raison en français", async () => {
+  const [cas] = CAS;
+  if (!cas) throw new Error("Aucun cas.");
+  serving([
+    request(cas.id, cas.policy, {
+      toolRef: "computer_click",
+      scope: "fr.wikipedia.org",
+      target: { element: { role: "button", name: "Envoyer" } },
+    }),
+  ]);
+  const view = draw(<BotNeedsYou agentId="assistant" />);
+  expect(await view.findByText(cas.fr)).toBeTruthy();
+  expect(view.getByText("Cliquer sur le bouton « Envoyer »")).toBeTruthy();
+  expect(view.container.textContent ?? "").not.toContain(cas.policy.reason);
+});
+
+/*
+ * Escouade (#470) : sous le titre, ce que l'action enverrait disait « Text », « Submit » et « Yes ».
+ * Les arguments des outils du produit ont leur intitulé français ; celui d'une application garde le
+ * nom qu'elle lui donne, comme ses actions (spec 11), même quand il porte le nom d'un argument de
+ * l'ordinateur : le `key` d'un fichier rangé n'est pas une touche.
+ */
+test("ce qu'une action enverrait se lit en français, Oui et Non compris", async () => {
+  const ask: Policy = {
+    behaviour: "ask",
+    source: "default",
+    reason: "You asked to review changes before they happen.",
+    reasonId: "review_changes",
+  };
+  serving([
+    request("saisie", ask, {
+      toolRef: "computer_type",
+      scope: "fr.wikipedia.org",
+      target: { element: { role: "searchbox", name: "Rechercher" } },
+      args: { ref: "f7", snapshotId: 4, text: "monty python", submit: true },
+    }),
+    request("fichier", ask, {
+      toolRef: "host/write_file",
+      scope: "host-grant-15407",
+      target: { relativePath: "todo.txt", displayName: "share" },
+      args: { path: "todo.txt", content: "lait", append: false },
+    }),
+    request("agenda", ask),
+    request("rangement", ask, {
+      toolRef: "microsoft-365/upload_file",
+      scope: "microsoft-365",
+      args: { key: "factures/2026.pdf", submit: true },
+    }),
+  ]);
+  const view = draw(<WaitingForYou />);
+  const lists = await view.findAllByLabelText("Ce qui serait envoyé");
+  const lines = lists.map((list) =>
+    [...list.querySelectorAll("dt")].map((term) => [
+      term.textContent,
+      term.nextElementSibling?.textContent,
+    ]),
+  );
+  expect(lines).toEqual([
+    [
+      ["Texte", "monty python"],
+      ["Appuyer sur Entrée", "Oui"],
+    ],
+    [
+      ["Chemin", "todo.txt"],
+      ["Contenu", "lait"],
+      ["Ajouter à la fin", "Non"],
+    ],
+    // L'argument d'une application garde son nom, comme l'action « Create event ».
+    [["Subject", "Point d'équipe"]],
+    // Même nommé comme un argument de l'ordinateur ; « Oui » reste une valeur, en français.
+    [
+      ["Key", "factures/2026.pdf"],
+      ["Submit", "Oui"],
+    ],
+  ]);
 });
 
 test("ce que la personne a autorisé pour la conversation se lit aussi en français", async () => {

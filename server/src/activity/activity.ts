@@ -28,6 +28,10 @@ import {
   DECISION_KIND,
   type DecisionPayload,
 } from "../approvals/decision-waits";
+import {
+  type ApprovalPolicyOutcome,
+  approvalPreview,
+} from "../approvals/types";
 import { plainLine } from "../channels/text";
 import type { Database } from "../db/client";
 import {
@@ -83,6 +87,25 @@ export type ActivityItem = {
   stoppable: boolean;
   /** A follow-up that can still be cancelled. */
   cancellable: boolean;
+  /**
+   * Escouade (#470) : pour une validation, de quoi écrire sa ligne dans la langue de l'interface,
+   * comme sa carte (#255, spec 11 §1) : l'action telle que la carte la reçoit (`publicApproval`), et
+   * sa raison avec son identifiant. Un champ d'affichage : rien n'y décide de la validation.
+   * L'interface, en français comme en anglais, écrit la ligne avec ce champ dès qu'il est là ;
+   * `title` et `detail` gardent la phrase anglaise d'avant, pour une application plus ancienne.
+   */
+  approval?: {
+    action: {
+      toolRef: string;
+      scope: string;
+      target: unknown;
+      account?: string;
+    };
+    policy?: Pick<
+      ApprovalPolicyOutcome,
+      "reason" | "reasonId" | "reasonMore" | "kind"
+    >;
+  };
 };
 
 export type BotActivity = {
@@ -477,17 +500,42 @@ export function createActivityStore(database: Database) {
         // In the words its card uses: "Click the link “Python” on en.wikipedia.org", never the
         // tool's id and its effect ("Approve computer_click", "write").
         const phrase = approvalPhrase(approval.action);
+        const { action } = approval;
         activity.inProgress.push({
           id: `approval:${approval.id}`,
           kind: "approval",
           title: phrase.charAt(0).toUpperCase() + phrase.slice(1),
-          detail: approval.action.policy?.reason ?? null,
+          detail: action.policy?.reason ?? null,
           status: "waiting for you",
           at: iso(approval.createdAt),
-          channelId: approvalChannels.get(approval.action.threadId) ?? null,
+          channelId: approvalChannels.get(action.threadId) ?? null,
           needsYou: true,
           stoppable: false,
           cancellable: false,
+          // Escouade (#470) : ce que la carte reçoit pour s'écrire en français, cible comprise
+          // passée par le même aperçu (`publicApproval`, `approvals/service.ts`).
+          approval: {
+            action: {
+              toolRef: action.toolRef,
+              scope: action.scope,
+              target: approvalPreview(action.target),
+              ...(action.account ? { account: action.account } : {}),
+            },
+            ...(action.policy
+              ? {
+                  policy: {
+                    reason: action.policy.reason,
+                    ...(action.policy.reasonId
+                      ? { reasonId: action.policy.reasonId }
+                      : {}),
+                    ...(action.policy.reasonMore
+                      ? { reasonMore: action.policy.reasonMore }
+                      : {}),
+                    ...(action.policy.kind ? { kind: action.policy.kind } : {}),
+                  },
+                }
+              : {}),
+          },
         });
       }
 

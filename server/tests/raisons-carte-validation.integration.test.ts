@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, eq, inArray } from "drizzle-orm";
+import { createActivityStore } from "../src/activity/activity";
 import { createApprovalService, TASK_ASKS } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
 import {
@@ -175,4 +176,73 @@ test("ce qui suit la raison (les sites qu'autoriser ouvrira) arrive aussi, à pa
     reasonId: "kind_asks_every_time",
     reasonMore: sites,
   });
+});
+
+/*
+ * Escouade (#470) : la ligne de la même demande dans l'activité du collègue IA reçoit ce que reçoit
+ * sa carte, pour s'écrire en français : l'action, sa cible passée par le même aperçu, sa raison et
+ * son identifiant. Le titre et le détail anglais d'avant ne changent pas.
+ */
+test("la ligne de l'activité reçoit ce que reçoit la carte, à côté de son anglais d'avant", async () => {
+  const toolCallId = randomUUID();
+  const botId = `${prefix}-collegue-activite`;
+  const sites =
+    "Cette action porte une adresse vers outil.exemple.net, un site pas encore ouvert ici. Cette action vous est soumise.";
+  const reason = `Sending something to other people asks you every time. ${sites}`;
+  await withApprovalContext(context(toolCallId), () =>
+    store.open({
+      ...approvalAction({
+        ...action(botId),
+        account: "dana@travail.exemple",
+        target: {
+          label: "Subventions",
+          note: "x".repeat(5_000),
+          token: "valeur-de-test",
+        },
+      }),
+      policy: {
+        behaviour: "ask",
+        source: "safety",
+        kind: "sending",
+        closed: true,
+        reason,
+        reasonId: "kind_asks_every_time",
+        reasonMore: sites,
+      },
+    }),
+  );
+  const card = (await service.inbox(owner)).requests.find(
+    (request) => request.action.toolCallId === toolCallId,
+  );
+  if (!card) throw new Error("Aucune carte.");
+  const rows = (await createActivityStore(database).forBot(owner, botId))
+    .inProgress;
+  expect(rows).toHaveLength(1);
+  const [row] = rows;
+  expect(row).toMatchObject({
+    kind: "approval",
+    title: "Create label from dana@travail.exemple on Grist",
+    detail: reason,
+  });
+  // La forme exacte du champ : rien de plus que ce qu'il faut pour écrire la ligne, ni les
+  // arguments, ni la reprise, ni qui l'a demandée.
+  expect(row?.approval).toEqual({
+    action: {
+      toolRef: card.action.toolRef,
+      scope: card.action.scope,
+      target: card.action.target,
+      account: "dana@travail.exemple",
+    },
+    policy: {
+      reason,
+      reasonId: "kind_asks_every_time",
+      reasonMore: sites,
+      kind: "sending",
+    },
+  });
+  // La cible passe par l'aperçu de la carte : rien de plus long que ce qu'elle montre, et une clé
+  // de secret masquée comme sur la carte.
+  const target = row?.approval?.action.target as Record<string, unknown>;
+  expect(JSON.stringify(target)).not.toContain("x".repeat(5_000));
+  expect(target.token).toBe("[private value]");
 });

@@ -41,11 +41,13 @@ import {
 } from "@/lib/bot-lifecycle/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { plural, t } from "@/lib/i18n";
+import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
 import {
   activityDetail,
   activityStatus,
   activityTitle,
 } from "@/lib/i18n/server-words";
+import { approvalPhrase } from "@/lib/i18n/tool-words";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -123,6 +125,16 @@ function ActivityRow({
         : t("Annuler", "Cancel")}
     </Button>
   ) : null;
+  // Escouade (#470) : une validation se lit comme sa carte, dans la langue de l'interface (#255).
+  const phrase = item.approval ? approvalPhrase(item.approval.action) : null;
+  const title = phrase
+    ? phrase.charAt(0).toUpperCase() + phrase.slice(1)
+    : activityTitle(item.title);
+  const detail = item.approval?.policy
+    ? approvalReasonForPerson(item.approval.policy)
+    : item.detail
+      ? activityDetail(item)
+      : null;
   const content = (
     <>
       <ItemMedia className="relative" variant="icon">
@@ -139,11 +151,8 @@ function ActivityRow({
       </ItemMedia>
       {/* One line, cut with an ellipsis; the whole title shows on hover. */}
       <ItemContent className="min-w-0">
-        <ItemTitle
-          className="block w-auto truncate"
-          title={activityTitle(item.title)}
-        >
-          {activityTitle(item.title)}
+        <ItemTitle className="block w-auto truncate" title={title}>
+          {title}
         </ItemTitle>
         <ItemDescription>
           {KIND_LABEL[item.kind]} ·{" "}
@@ -151,7 +160,7 @@ function ActivityRow({
             ? t("vous attend", "needs you")
             : activityStatus(item.status)}
           {when ? ` · ${when}` : ""}
-          {item.detail ? ` · ${activityDetail(item)}` : ""}
+          {detail ? ` · ${detail}` : ""}
         </ItemDescription>
       </ItemContent>
     </>

@@ -295,11 +295,21 @@ const INTERNAL_ARGS = new Set(["ref", "snapshotId", "toolCallId", "signal"]);
  * The card showed the arguments as JSON, and a click read `{ "ref": "f3e43", "snapshotId": 4 }`, two
  * handles to a page snapshot nobody can see. Those are left out, so a click has nothing to add to its
  * title and shows no lines at all. Everything else stays whole: nobody allows what they were not shown.
+ *
+ * Escouade (#470) : dans la langue de l'interface, « Oui » et « Non », et l'intitulé des arguments
+ * des outils du produit (`DETAIL_LABELS_FR`), reconnus par `toolRef` et non par le seul nom de
+ * l'argument : le `key` d'une application n'est pas une touche. Le serveur l'appelle sans langue,
+ * en anglais, pour les cartes Slack et Teams (`server/src/delivery/opentag.ts`), qui ne changent pas.
  */
 export function approvalDetails(
   args: unknown,
+  language: ToolLanguage = "en",
+  /** L'outil dont viennent les arguments : seuls ceux du produit ont un intitulé français. */
+  toolRef?: string,
 ): { label: string; value: string }[] {
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];
+  const ownLabels =
+    language === "fr" && toolRef !== undefined && ownApprovalTool(toolRef);
   return Object.entries(args).flatMap(([key, value]) => {
     if (INTERNAL_ARGS.has(key) || value === undefined || value === null)
       return [];
@@ -307,15 +317,15 @@ export function approvalDetails(
       typeof value === "string"
         ? value
         : typeof value === "boolean"
-          ? value
-            ? "Yes"
-            : "No"
+          ? YES_NO[language][value ? 0 : 1]
           : typeof value === "number"
             ? String(value)
             : Array.isArray(value) &&
                 value.every((entry) => typeof entry === "string")
               ? value.join(", ")
               : JSON.stringify(value, null, 2);
+    if (ownLabels && Object.hasOwn(DETAIL_LABELS_FR, key))
+      return [{ label: DETAIL_LABELS_FR[key] ?? key, value: text }];
     const words = wordsOf(key)
       .map((word) => ACRONYMS[word] ?? word)
       .join(" ");
@@ -327,21 +337,81 @@ export function approvalDetails(
 /** Argument words a person reads in capitals. */
 const ACRONYMS: Record<string, string> = { url: "URL", id: "ID" };
 
+/** Escouade (#470) : une valeur vraie ou fausse, sur une ligne de détail. */
+const YES_NO: Record<ToolLanguage, readonly [string, string]> = {
+  en: ["Yes", "No"],
+  fr: ["Oui", "Non"],
+};
+
+/**
+ * Escouade (#470) : l'intitulé, en français, des arguments des outils du produit qui demandent une
+ * validation : l'ordinateur d'un collègue IA (`server/src/computer/headless-tools.ts`) et les dossiers
+ * partagés (`server/src/host-access/tools.ts`). L'argument d'une application garde le nom qu'elle lui
+ * donne, comme ses actions (spec 11, non-objectifs) : « Subject », « To », et « Key » même si
+ * l'ordinateur a lui aussi un `key`.
+ */
+const DETAIL_LABELS_FR: Record<string, string> = {
+  url: "URL",
+  text: "Texte",
+  submit: "Appuyer sur Entrée",
+  key: "Touche",
+  deltaY: "Défilement",
+  path: "Chemin",
+  content: "Contenu",
+  contents: "Contenu",
+  append: "Ajouter à la fin",
+  command: "Commande",
+  writable: "Peut modifier le dossier",
+  grantId: "Dossier partagé",
+};
+
+/**
+ * Escouade (#470) : un outil du produit qui demande une validation, tel que la porte le nomme :
+ * l'ordinateur d'un collègue IA (`computer_type`, `server/src/computer/gateway.ts`) ou un dossier
+ * partagé (`host/write_file`, `server/src/host-access/broker.ts`).
+ */
+function ownApprovalTool(toolRef: string): boolean {
+  return toolRef.startsWith("computer_") || toolRef.startsWith("host/");
+}
+
+/** Escouade (#470) : le titre d'une règle qui couvre plusieurs actions, dans la langue de l'interface. */
+const ANY_ACTION: Record<
+  ToolLanguage,
+  { all: string; folders: string; app: (app: string) => string }
+> = {
+  en: {
+    all: "Any action",
+    folders: "Any action in your folders",
+    app: (app) => `Any action on ${app}`,
+  },
+  fr: {
+    all: "Toute action",
+    folders: "Toute action dans vos dossiers",
+    app: (app) => `Toute action sur ${app}`,
+  },
+};
+
 /**
  * A saved approval rule's title, in the words its approval card used for the action it covers:
  * "Click", "Send email on Gmail", "Any action on Gmail". The list titled each rule by its tool id
  * ("computer_click", "mcp/gmail/*"). `place` is true when the title already names where the rule
  * applies, so the line under it need not say "on composio-gmail" again. A pattern a person typed
  * that matches several actions some other way is kept as they wrote it.
+ *
+ * Escouade (#470) : dans la langue de l'interface, avec les mots de la carte de la PR 466 :
+ * « Cliquer », « Send email sur Gmail », « Toute action sur Gmail ».
  */
-export function ruleTitle(rule: { toolRef: string; scope: string }): {
+export function ruleTitle(
+  rule: { toolRef: string; scope: string },
+  language: ToolLanguage = "en",
+): {
   title: string;
   place: boolean;
 } {
   const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-  if (rule.toolRef === "*") return { title: "Any action", place: false };
-  if (rule.toolRef === "host/*")
-    return { title: "Any action in your folders", place: false };
+  const any = ANY_ACTION[language];
+  if (rule.toolRef === "*") return { title: any.all, place: false };
+  if (rule.toolRef === "host/*") return { title: any.folders, place: false };
   const ref = rule.toolRef.replace(/^mcp\//, "");
   const slash = ref.indexOf("/");
   if (slash > 0 && !ref.startsWith("host/")) {
@@ -350,14 +420,22 @@ export function ruleTitle(rule: { toolRef: string; scope: string }): {
     if (app.includes("*")) return { title: rule.toolRef, place: false };
     const named = rule.scope === "*" || rule.scope === app;
     if (tool === "*")
-      return { title: `Any action on ${connectorName(app)}`, place: named };
+      return { title: any.app(connectorName(app)), place: named };
     if (tool.includes("*")) return { title: rule.toolRef, place: false };
-    const { action, place } = approvalWords({ toolRef: ref, scope: app });
-    return { title: `${upper(action)} on ${place}`, place: named };
+    const { action, place } = approvalWords(
+      { toolRef: ref, scope: app },
+      language,
+    );
+    return {
+      title: `${upper(action)} ${JOINERS[language].on} ${place}`,
+      place: named,
+    };
   }
   if (ref.includes("*")) return { title: rule.toolRef, place: false };
   return {
-    title: upper(approvalWords({ toolRef: ref, scope: rule.scope }).action),
+    title: upper(
+      approvalWords({ toolRef: ref, scope: rule.scope }, language).action,
+    ),
     place: false,
   };
 }

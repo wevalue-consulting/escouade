@@ -41,10 +41,11 @@ const DIRECT_IMPORT =
 /**
  * Les étapes en anglais : `readToolName`, `ownToolLabel`, `ownToolAttempt` ou `appToolName` (#115)
  * pris dans `shared`. Et ce qu'une validation demande, `approvalPhrase` ou `approvalWords` (#255) :
- * le titre d'une carte disait « Save a file todo.txt in share » dans l'interface française.
+ * le titre d'une carte disait « Save a file todo.txt in share » dans l'interface française. Et
+ * `approvalDetails` et `ruleTitle` (#470) : « Yes » sous une carte, « Any action » sur une règle.
  */
 const DIRECT_TOOL_WORDS =
-  /import\s*\{[^}]*\b(readToolName|ownToolLabel|ownToolAttempt|appToolName|approvalPhrase|approvalWords)\b[^}]*\}\s*from\s*"@openbot\/shared\/tool-name"/;
+  /import\s*\{[^}]*\b(readToolName|ownToolLabel|ownToolAttempt|appToolName|approvalPhrase|approvalWords|approvalDetails|ruleTitle)\b[^}]*\}\s*from\s*"@openbot\/shared\/tool-name"/;
 
 /**
  * Escouade (#251) : la phrase d'un appel d'outil refusé par la validation des entrées, prise dans
@@ -203,9 +204,20 @@ describe("le code de l'interface", () => {
         'import { approvalDetails, approvalWords } from "@openbot/shared/tool-name";',
       ),
     ).toBe(true);
+    // Escouade (#470) : les lignes de détail d'une carte et le titre d'une règle.
     expect(
       DIRECT_TOOL_WORDS.test(
         'import { approvalDetails } from "@openbot/shared/tool-name";',
+      ),
+    ).toBe(true);
+    expect(
+      DIRECT_TOOL_WORDS.test(
+        'import { connectorName, ruleTitle } from "@openbot/shared/tool-name";',
+      ),
+    ).toBe(true);
+    expect(
+      DIRECT_TOOL_WORDS.test(
+        'import { connectorName } from "@openbot/shared/tool-name";',
       ),
     ).toBe(false);
     expect(
