@@ -59,7 +59,10 @@ function fixture(
       args: Record<string, unknown>;
       target?: unknown;
       effect?: string;
+      actionDigest?: string;
     };
+    /** Escouade (#511) : the person's other requests, as the store lists them. */
+    others?: unknown[];
   } = {},
 ) {
   const calls: unknown[] = [];
@@ -181,6 +184,7 @@ function fixture(
             },
           };
         },
+        list: async () => (options.others ?? []) as never,
       },
       decide: async (...input) => {
         decisions.push(input);
@@ -1068,7 +1072,7 @@ async function openedPrivateShare(
   return opened;
 }
 /** Cette demande, en attente dans la conversation liée à Slack. */
-function privateShareFixture(opened: ApprovalAction) {
+function privateShareFixture(opened: ApprovalAction, others: unknown[] = []) {
   return fixture({
     ...(opened.policy ? { policy: opened.policy } : {}),
     action: {
@@ -1076,7 +1080,9 @@ function privateShareFixture(opened: ApprovalAction) {
       scope: opened.scope,
       effect: opened.effect,
       args: opened.args as Record<string, unknown>,
+      actionDigest: opened.actionDigest,
     },
+    others,
     converse: {
       kind: "waiting",
       binding: bound,
@@ -1523,4 +1529,74 @@ test("Escouade : un partage privé dont un même contenu a peut-être déjà ét
     said((await answer(temoin, { confirmed: true, by: "slack:T1:U1" })).events),
   ).toContain("Allowed once");
   expect(temoin.decisions).toEqual([["owner", APPROVAL, "allow_once"]]);
+});
+
+/*
+ * Escouade (#511, point 3) : l'avertissement se décide au moment de la décision. La carte d'un partage
+ * privé arrivée dans Slack avant qu'un envoi identique parte n'avertissait pas, et restait autorisable
+ * d'ici : par exemple deux appels identiques en attente ensemble, dont l'un est autorisé et part. Elle
+ * devient « à avertir » dès que l'« Autoriser une fois » de l'autre a servi : à l'autorisation, la
+ * messagerie ne décide rien et renvoie vers Escouade. La refuser reste possible. Une carte envoyée
+ * après ce départ n'arrive plus en carte.
+ */
+test("Escouade : une carte de partage privé déjà dans Slack, qui devient « à avertir », ne s'y autorise plus (#511)", async () => {
+  const content = "Le budget 2027 baisse de 12 %.";
+  const carte = await openedPrivateShare(content, {}, "appel-1");
+  // Ouverte avant tout envoi identique : sans avertissement.
+  expect(carte.policy?.readReasonFirst).toBeUndefined();
+  // L'autre appel identique, autorisé une fois, repris, et dont l'accord a servi à son renvoi.
+  const autre = await openedPrivateShare(content, {}, "appel-2");
+  const servi = {
+    id: "accord-servi",
+    ownerUserId: "owner",
+    status: "completed",
+    decision: "allow_once",
+    result: { content: PRIVATE_SHARE_SEND_AGAIN },
+    createdAt: new Date(),
+    decidedAt: new Date(),
+    action: {
+      ...autre,
+      accordUtilisePar: { runId: "run", toolCallId: "appel-2-renvoi" },
+    },
+  };
+  expect(servi.action.actionDigest).toBe(carte.actionDigest);
+
+  // Témoin : tant que l'accord de l'autre n'a pas servi, la carte s'autorise d'ici.
+  const pasServi = {
+    ...servi,
+    action: autre,
+  };
+  const temoin = privateShareFixture(carte, [pasServi]);
+  expect(interruptOf(await asked(temoin))).toBeDefined();
+  expect(
+    said((await answer(temoin, { confirmed: true, by: "slack:T1:U1" })).events),
+  ).toContain("Allowed once");
+  expect(temoin.decisions).toEqual([["owner", APPROVAL, "allow_once"]]);
+
+  // L'accord de l'autre a servi : la carte déjà dans Slack ne s'y autorise plus, même « Toujours ».
+  const f = privateShareFixture(carte, [servi]);
+  const refuse = said(
+    (await answer(f, { confirmed: true, by: "slack:T1:U1" })).events,
+  );
+  expect(refuse).toContain("avertissement");
+  expect(refuse).toContain("décidez dans Escouade");
+  await answer(f, { confirmed: true, always: true, by: "slack:T1:U1" });
+  expect(f.decisions).toEqual([]);
+  // La refuser reste possible.
+  await answer(f, { confirmed: false, by: "slack:T1:U1" });
+  expect(f.decisions).toEqual([["owner", APPROVAL, "deny"]]);
+  // Envoyée maintenant, elle n'arrive plus en carte : un message renvoie vers Escouade.
+  const demande = await asked(f);
+  expect(interruptOf(demande)).toBeUndefined();
+  expect(said(demande.events)).toContain("décidez dans Escouade");
+
+  // Un accord identique d'une autre conversation ne compte pas.
+  const ailleurs = privateShareFixture(carte, [
+    { ...servi, action: { ...servi.action, threadId: "autre-fil" } },
+  ]);
+  expect(
+    said(
+      (await answer(ailleurs, { confirmed: true, by: "slack:T1:U1" })).events,
+    ),
+  ).toContain("Allowed once");
 });

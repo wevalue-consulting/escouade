@@ -908,9 +908,15 @@ export function callMethods(context: StoreContext) {
               // Escouade (#217, #441) : `private_share_denied` pour le seul refus du propriétaire ; les
               // autres refus disent leur raison (`PRIVATE_SHARE_DENIALS`), sans prêter de refus à
               // personne.
+              /*
+               * Escouade (#511, point 5) : le même appel rejoué après l'accord du propriétaire, avant
+               * sa reprise, n'attend plus le propriétaire, qui a répondu : il attend la reprise.
+               */
               refusal:
                 shareVerdict.status === "pending"
-                  ? "private_share_pending"
+                  ? shareVerdict.alreadyAllowed
+                    ? "private_share_awaiting_resume"
+                    : "private_share_pending"
                   : shareVerdict.refusal
                     ? PRIVATE_SHARE_DENIALS[shareVerdict.refusal]
                     : "private_share_denied",

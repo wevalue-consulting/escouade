@@ -14,9 +14,11 @@ import { z } from "zod";
 import {
   type ApprovalDecision,
   type ApprovalPolicyOutcome,
+  type ApprovalRecord,
   approvalPreview,
   offersStandingRule,
 } from "../approvals/types";
+import { withUsedBeforeWarning } from "../proactive/private-share";
 import {
   ingestSlackEvent,
   type SlackTriggerEvent,
@@ -69,8 +71,15 @@ export type PairedApprovals = {
         args: unknown;
         /** Why the gate asked; a check-in task's approval offers no "Always allow". */
         policy?: ApprovalPolicyOutcome;
+        /** Escouade (#511) : ce que l'action fait, pour reconnaître un même partage privé. */
+        actionDigest?: string;
       };
     }>;
+    /**
+     * Escouade (#511, point 3) : les demandes de la personne, pour lire, à la carte comme à la
+     * décision, si un même partage privé a peut-être déjà été envoyé ({@link decidedNow}).
+     */
+    list?(ownerUserId: string): Promise<ApprovalRecord[]>;
   };
   decide(
     ownerUserId: string,
@@ -558,6 +567,20 @@ function notDecidedInChat(action: {
 }
 
 /**
+ * Escouade (#511, point 3) : la demande telle qu'elle se décide maintenant. L'avertissement d'un
+ * partage privé dont un même contenu a peut-être déjà été envoyé, et son `readReasonFirst`, se lisent
+ * ici, au moment de la carte comme à celui de la décision, et non seulement tels que la demande les a
+ * reçus à son ouverture : une carte déjà dans Slack ou Teams qui devient « à avertir » ne s'y autorise
+ * plus.
+ */
+async function decidedNow<
+  T extends Awaited<ReturnType<PairedApprovals["store"]["get"]>>,
+>(deps: OpenTagAgentDeps, ownerUserId: string, id: string, record: T) {
+  const others = (await deps.approvals?.store.list?.(ownerUserId)) ?? [];
+  return withUsedBeforeWarning({ ...record, id }, others);
+}
+
+/**
  * The approval card for Slack or Teams, or, when the action is decided only in Escouade
  * ({@link notDecidedInChat}), the text that says so in place of a card. Null when there is nothing
  * to show.
@@ -574,7 +597,12 @@ async function approvalCard(
   if (!deps.approvals) return null;
   let record: Awaited<ReturnType<PairedApprovals["store"]["get"]>>;
   try {
-    record = await deps.approvals.store.get(binding.ownerUserId, approvalId);
+    record = await decidedNow(
+      deps,
+      binding.ownerUserId,
+      approvalId,
+      await deps.approvals.store.get(binding.ownerUserId, approvalId),
+    );
   } catch {
     return null;
   }
@@ -644,6 +672,23 @@ async function decideFromCard(
     return {
       text: `That approval was already decided. Check its result in ${productName()}.`,
     };
+  /*
+   * Escouade (#511, point 3) : un avertissement que cette carte ne montre pas, lu au moment de la
+   * décision. Une carte arrivée ici avant qu'un même partage privé parte ne l'avait pas : elle ne
+   * l'autorise plus, et renvoie vers Escouade, dont la carte le montre. Refuser reste possible ici.
+   */
+  if (resume.confirmed) {
+    const now = await decidedNow(
+      deps,
+      binding.ownerUserId,
+      resume.approvalId,
+      record,
+    );
+    if (now.action.policy?.readReasonFirst === true)
+      return {
+        text: `Cette demande porte un avertissement que cette carte ne montre pas, donc rien n'a été décidé : lisez-le et décidez dans ${productName()}.`,
+      };
+  }
   /*
    * Escouade : toute action fermée, y compris un type que l'administrateur a réglé sur « Demander à
    * chaque fois », ne s'autorise ici que si cette carte l'a montrée en entier, alors qu'elle coupe

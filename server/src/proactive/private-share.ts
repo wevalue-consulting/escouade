@@ -111,7 +111,8 @@ const MAYBE_SENT =
  * l'accord avant lui. Cet envoi est parti, ou peut-être parti : la carte le dit, pour que la personne ne
  * l'autorise pas une seconde fois sans le savoir. La carte de Slack ou de Teams ne montre pas la
  * raison : une telle carte ne s'y autorise pas (`readReasonFirst`), la messagerie renvoie vers
- * Escouade.
+ * Escouade. Escouade (#511, point 3) : décidé à chaque lecture de la carte, pas seulement à son
+ * ouverture ({@link withUsedBeforeWarning}).
  */
 export const PRIVATE_SHARE_USED_BEFORE =
   "Ce même contenu a peut-être déjà été envoyé aux mêmes destinataires, dans cette conversation, sur un accord que vous avez donné. L'autoriser ici le fera partir, peut-être une seconde fois.";
@@ -268,7 +269,16 @@ export type PrivateShareDenial =
   | "not_carried_out";
 
 export type PrivateShareVerdict =
-  | { status: "allowed"; reason: string }
+  | {
+      status: "allowed";
+      reason: string;
+      /**
+       * Escouade (#511, point 1) : l'« Autoriser une fois » que cet envoi vient de prendre
+       * (`useOnce`). Il ne servira plus : si l'envoi tombe ensuite, rien ne repart, et l'appelant
+       * l'inscrit au registre et le dit au propriétaire.
+       */
+      claimed?: { approvalId: string };
+    }
   | {
       status: "denied";
       message: string;
@@ -373,6 +383,92 @@ function sameCall(
   call: { runId: string; toolCallId: string },
 ): boolean {
   return by?.runId === call.runId && by.toolCallId === call.toolCallId;
+}
+
+/**
+ * Escouade (#511, points 3 et 7) : l'« Autoriser une fois » de cette demande a servi à un envoi. Pris
+ * par un appel (#458), qui est parti ou peut-être parti (#471) ; ou repris en faisant partir le relais
+ * lui-même (#409) : sa reprise a rendu autre chose que le renvoi, sans erreur. Une reprise en échec,
+ * ou un accord pas encore repris ni pris, n'a rien fait partir.
+ */
+function aServi(record: ApprovalRecord): boolean {
+  if (record.decision !== "allow_once" || !record.result) return false;
+  if (record.result.error !== undefined) return false;
+  if (usableOnce(record)) return record.action.accordUtilisePar !== undefined;
+  return true;
+}
+
+/**
+ * Escouade (#511, points 3 et 7) : UN MÊME CONTENU A PEUT-ÊTRE DÉJÀ ÉTÉ ENVOYÉ. Vrai quand, dans la
+ * même conversation, une autre demande du même partage (même contenu, même public : même empreinte) a
+ * un accord qui a servi ({@link aServi}). Lu à l'ouverture d'une carte, et à chaque lecture d'une carte
+ * en attente : par la carte d'Escouade (`inbox` des validations) et par la messagerie, à la carte
+ * comme à la décision (`approvalCard` et `decideFromCard` de delivery/opentag-agent.ts). Une carte
+ * ouverte avant qu'un envoi identique parte avertit donc dès qu'il est parti, et ne s'autorise plus
+ * depuis Slack ou Teams. Parmi les demandes que rend `list`.
+ */
+export function privateShareUsedBefore(
+  request: {
+    id?: string;
+    action: { toolRef: string; threadId: string; actionDigest?: string };
+  },
+  records: readonly ApprovalRecord[],
+): boolean {
+  if (
+    request.action.toolRef !== PRIVATE_SHARE_TOOL_REF ||
+    !request.action.actionDigest
+  )
+    return false;
+  return records.some(
+    (record) =>
+      record.id !== request.id &&
+      record.action.toolRef === PRIVATE_SHARE_TOOL_REF &&
+      record.action.actionDigest === request.action.actionDigest &&
+      record.action.threadId === request.action.threadId &&
+      aServi(record),
+  );
+}
+
+/** Escouade (#471, #511) : la politique d'une carte qui avertit, à lire avant de décider. */
+function warnedPolicy(policy: ApprovalPolicyOutcome): ApprovalPolicyOutcome {
+  return {
+    ...policy,
+    reason: `${policy.reason} ${PRIVATE_SHARE_USED_BEFORE}`,
+    readReasonFirst: true,
+  };
+}
+
+/**
+ * Escouade (#511, point 3) : la demande telle que sa carte la montre maintenant. Une demande de
+ * partage privé encore en attente, dont un même contenu a peut-être déjà été envoyé
+ * ({@link privateShareUsedBefore}), porte l'avertissement et `readReasonFirst`, même si elle n'avertissait
+ * pas à son ouverture. Rien n'est écrit : la demande garde ce qu'elle était, la lecture le dit.
+ */
+export function withUsedBeforeWarning<
+  T extends {
+    id?: string;
+    status: string;
+    action: {
+      toolRef: string;
+      threadId: string;
+      actionDigest?: string;
+      policy?: ApprovalPolicyOutcome;
+    };
+  },
+>(request: T, records: readonly ApprovalRecord[]): T {
+  if (
+    request.status !== "pending" ||
+    request.action.policy?.readReasonFirst === true ||
+    !privateShareUsedBefore(request, records)
+  )
+    return request;
+  return {
+    ...request,
+    action: {
+      ...request.action,
+      policy: warnedPolicy(request.action.policy ?? PRIVATE_SHARE_POLICY),
+    },
+  };
 }
 
 export function createPrivateShareCheck(deps: {
@@ -611,6 +707,11 @@ export function createPrivateShareCheck(deps: {
       status: "allowed",
       reason: "You allowed this share.",
     };
+    // Escouade (#511, point 1) : autorisé sur un accord à usage unique, que cet envoi vient de prendre.
+    const claimedBy = (record: ApprovalRecord): PrivateShareVerdict => ({
+      ...allowed,
+      claimed: { approvalId: record.id },
+    });
     const sent: PrivateShareVerdict = { status: "sent", message: ALREADY_SENT };
     // Escouade (#471) : l'accord a servi à un appel, celui-ci ou un autre, sans que l'on sache si
     // l'envoi a abouti.
@@ -663,7 +764,7 @@ export function createPrivateShareCheck(deps: {
       // Une autre réponse que le renvoi : la reprise l'a envoyé elle-même (#409).
       if (!usableOnce(record)) return sent;
       const use = await useOnce(record);
-      if (use === "claimed") return allowed;
+      if (use === "claimed") return claimedBy(record);
       if (use === "unusable")
         return {
           status: "denied",
@@ -733,7 +834,7 @@ export function createPrivateShareCheck(deps: {
         if (accord.decision !== "allow_once") return allowed;
         if (!usableOnce(accord)) continue;
         const use = await useOnce(accord);
-        if (use === "claimed") return allowed;
+        if (use === "claimed") return claimedBy(accord);
         if (use === "same") return maybeSent;
         if (use === "other") usedBefore = true;
       }
@@ -744,18 +845,21 @@ export function createPrivateShareCheck(deps: {
      * qui a servi à un autre appel : la carte de cet envoi le dit à la personne, dans sa raison, que
      * la carte d'Escouade montre telle quelle. Celle de Slack ou de Teams ne la montre pas : la
      * demande ne s'y autorise pas (`readReasonFirst`). La raison n'entre pas dans l'empreinte, et la
-     * demande garde celle de son ouverture.
+     * demande garde celle de son ouverture. Escouade (#511, point 3) : une demande déjà ouverte, que
+     * `open` rend telle quelle, avertit à la lecture ({@link withUsedBeforeWarning}).
      */
+    /*
+     * Escouade (#511, point 7) : ou sur un accord dont la reprise a fait partir le relais elle-même
+     * (#409), que la fenêtre saute sans le prendre : la carte le dit de même.
+     */
+    if (!usedBefore)
+      usedBefore = privateShareUsedBefore(
+        { ...(own ? { id: own.id } : {}), action },
+        records,
+      );
     const request = await deps.approvals.open(
       usedBefore
-        ? {
-            ...action,
-            policy: {
-              ...PRIVATE_SHARE_POLICY,
-              reason: `${PRIVATE_SHARE_POLICY.reason} ${PRIVATE_SHARE_USED_BEFORE}`,
-              readReasonFirst: true,
-            },
-          }
+        ? { ...action, policy: warnedPolicy(PRIVATE_SHARE_POLICY) }
         : action,
     );
     if (request.status !== "pending") return answered(request);
