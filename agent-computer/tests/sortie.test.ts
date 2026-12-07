@@ -8,7 +8,9 @@ import {
   type Server,
 } from "node:http";
 import { connect, createServer, type Socket } from "node:net";
+import { publicInternetRanges } from "../../shared/internet-public";
 import {
+  type EgressRule,
   egressDecision,
   egressFor,
   setEgressPolicy,
@@ -354,7 +356,9 @@ describe("le filtre du poste résout par le mandataire", () => {
    * plage (« tout autoriser » d'un collègue IA, #112), le poste doit résoudre le nom : sur le réseau
    * interne, seul le mandataire le peut.
    */
-  async function faux(): Promise<{
+  async function faux(
+    reponses: Record<string, string[]> = { "dehors.test": ["127.0.0.1"] },
+  ): Promise<{
     url: string;
     resolus: string[];
     tunnels: string[];
@@ -365,9 +369,10 @@ describe("le filtre du poste résout par le mandataire", () => {
       const url = new URL(request.url ?? "/", "http://x.invalid");
       const nom = url.searchParams.get("nom") ?? "";
       resolus.push(nom);
-      if (url.pathname === "/resoudre" && nom === "dehors.test") {
+      const adresses = reponses[nom];
+      if (url.pathname === "/resoudre" && adresses) {
         response.writeHead(200, { "content-type": "application/json" });
-        response.end(JSON.stringify({ nom, adresses: ["127.0.0.1"] }));
+        response.end(JSON.stringify({ nom, adresses }));
         return;
       }
       response.writeHead(404).end("{}");
@@ -400,6 +405,29 @@ describe("le filtre du poste résout par le mandataire", () => {
     expect(refus).toContain("ailleurs.test could not be resolved.");
     expect(sortie.resolus).toEqual(["dehors.test", "ailleurs.test"]);
     // Le tunnel part au mandataire, par le nom : c'est lui qui se connecte.
+    expect(sortie.tunnels).toEqual(["dehors.test:443"]);
+  });
+
+  test("sous « tout autoriser » de l'écran (#112), un hôte public passe par le mandataire ; un nom qu'il résout en adresse privée est refusé", async () => {
+    const sortie = await faux({
+      "dehors.test": ["93.184.215.14"],
+      "prive.test": ["172.18.0.4"],
+    });
+    const filter = await startEgressFilter({ env: { SORTIE_URL: sortie.url } });
+    // La politique que le serveur pousse à un collègue IA sous « tout autoriser » (`botEgressPolicy`).
+    setEgressPolicy("veille", {
+      mode: "allowlist_only",
+      rules: publicInternetRanges().map(
+        (value): EgressRule => ({ type: "cidr", value }),
+      ),
+    });
+    expect(
+      await connectThrough(filter.port, "dehors.test:443", "veille"),
+    ).toStartWith("HTTP/1.1 200");
+    expect(
+      await connectThrough(filter.port, "prive.test:443", "veille"),
+    ).toStartWith("HTTP/1.1 403");
+    expect(sortie.resolus).toEqual(["dehors.test", "prive.test"]);
     expect(sortie.tunnels).toEqual(["dehors.test:443"]);
   });
 
