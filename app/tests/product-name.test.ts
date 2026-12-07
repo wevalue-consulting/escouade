@@ -90,7 +90,6 @@ const NAMED_IN_SOURCE: Record<string, [lines: number, reason: string]> = {
   // L'application de bureau s'appelle OpenBot (décision de #118) : ses pages, ses fenêtres et ses
   // autorisations système la nomment.
   "components/approvals/settings.tsx": [2, "l'application de bureau"],
-  "components/desktop/desktop-return.tsx": [4, "l'application de bureau"],
   "components/layout/update-banner.tsx": [1, "ses mises à jour"],
   "components/manage/computers-page.tsx": [8, "l'application de bureau"],
   "components/settings/ai-connection.tsx": [
