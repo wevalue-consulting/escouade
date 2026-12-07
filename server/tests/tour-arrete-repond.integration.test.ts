@@ -41,7 +41,9 @@ const threads: string[] = [];
 afterAll(async () => {
   runner.dispose();
   if (threads.length > 0)
-    await database.delete(localThreads).where(inArray(localThreads.id, threads));
+    await database
+      .delete(localThreads)
+      .where(inArray(localThreads.id, threads));
   await database.$client.close();
 });
 
@@ -55,14 +57,22 @@ class RelaisEnCours extends AbstractAgent {
     return new Observable<BaseEvent>((subscriber) => {
       this.working = subscriber;
       for (const event of [
-        { type: EventType.RUN_STARTED, threadId: input.threadId, runId: input.runId },
+        {
+          type: EventType.RUN_STARTED,
+          threadId: input.threadId,
+          runId: input.runId,
+        },
         {
           type: EventType.TOOL_CALL_START,
           toolCallId: this.callId,
           toolCallName: "message_bot",
           parentMessageId: `a-${this.callId}`,
         },
-        { type: EventType.TOOL_CALL_ARGS, toolCallId: this.callId, delta: "{}" },
+        {
+          type: EventType.TOOL_CALL_ARGS,
+          toolCallId: this.callId,
+          delta: "{}",
+        },
         { type: EventType.TOOL_CALL_END, toolCallId: this.callId },
       ])
         subscriber.next(event as BaseEvent);
@@ -80,11 +90,19 @@ class Ecrit extends AbstractAgent {
     const messageId = randomUUID();
     return of(
       ...([
-        { type: EventType.RUN_STARTED, runId: input.runId, threadId: input.threadId },
+        {
+          type: EventType.RUN_STARTED,
+          runId: input.runId,
+          threadId: input.threadId,
+        },
         { type: EventType.TEXT_MESSAGE_START, messageId, role: "assistant" },
         { type: EventType.TEXT_MESSAGE_CONTENT, messageId, delta: "Noté." },
         { type: EventType.TEXT_MESSAGE_END, messageId },
-        { type: EventType.RUN_FINISHED, runId: input.runId, threadId: input.threadId },
+        {
+          type: EventType.RUN_FINISHED,
+          runId: input.runId,
+          threadId: input.threadId,
+        },
       ] as BaseEvent[]),
     );
   }
@@ -109,12 +127,10 @@ async function run(threadId: string, messages: unknown[], server: boolean) {
     },
   };
   const view = serverRunnerView(runner);
-  await lastValueFrom(
-    (server
-      ? view.run(request as never)
-      : runner.run(request as never)
-    ).pipe(toArray()) as Observable<unknown>,
-  );
+  const flux = (
+    server ? view.run(request as never) : runner.run(request as never)
+  ) as Observable<BaseEvent>;
+  await lastValueFrom(flux.pipe(toArray()));
   await runner.flush();
 }
 
@@ -136,7 +152,9 @@ const reponsesA = (
   callId: string,
 ) =>
   messages
-    .filter((message) => message.role === "tool" && message.toolCallId === callId)
+    .filter(
+      (message) => message.role === "tool" && message.toolCallId === callId,
+    )
     .map((message) => [message.id, message.content]);
 
 async function tourArrete() {

@@ -210,6 +210,10 @@ export const NOT_DONE = "Not done.";
  * A step asked for in the same breath as one that waited for the person, which the turn stopped
  * before running. The turn picks up again with an answer for every step it asked for, so a Bot that
  * waits for all of them before it goes on (the Claude Agent SDK's does) is not left waiting for ever.
+ *
+ * Escouade (#535) : seulement pour une étape qui n'a pas pu agir. Une étape qui a pu écrire reçoit la
+ * réponse que la conversation garde pour elle, sinon « peut-être exécuté » (`notRunBeside`, dans
+ * `toolkit/src/run-turn.ts`).
  */
 export const NOT_RUN_WHILE_WAITING = notRun(
   "the turn stopped before this step to wait for the person on another step asked for at the same time.",

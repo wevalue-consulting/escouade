@@ -176,7 +176,12 @@ function rendue(threadId: string): boolean {
   );
 }
 
-type Lu = { id?: string; role?: string; toolCallId?: string; content?: unknown };
+type Lu = {
+  id?: string;
+  role?: string;
+  toolCallId?: string;
+  content?: unknown;
+};
 
 /** Les trois lectures de la conversation, une fois le run clos. */
 async function lectures(threadId: string) {
@@ -256,7 +261,9 @@ describe("un tour sans navigateur arrêté répond à ses appels en cours (#535)
     ).toBe("TurnTimedOutError");
 
     const { instantane, onglet, reponsesDuRuntime } = await lectures(threadId);
-    const attendu = [[relais.id, `maybe-run:${relais.id}`, MAYBE_STILL_RUNNING]];
+    const attendu = [
+      [relais.id, `maybe-run:${relais.id}`, MAYBE_STILL_RUNNING],
+    ];
     expect(reponses(instantane)).toEqual(attendu);
     expect(reponses(onglet)).toEqual(attendu);
     expect(suitLAppel(instantane, relais.id)).toBe(true);
@@ -329,7 +336,10 @@ describe("un tour sans navigateur arrêté répond à ses appels en cours (#535)
     const threadId = fil();
     const relais = { id: `call-${randomUUID()}`, name: "message_bot" };
     const started = AppelEnCours.started;
-    const fin = lancer(tour(() => new AppelEnCours([relais])), threadId);
+    const fin = lancer(
+      tour(() => new AppelEnCours([relais])),
+      threadId,
+    );
     await until(() => AppelEnCours.started > started, "the Bot to start");
     // Ce que fait la route `agent/stop` du runtime.
     expect(
@@ -338,7 +348,9 @@ describe("un tour sans navigateur arrêté répond à ses appels en cours (#535)
     await fin;
 
     const { instantane, onglet, reponsesDuRuntime } = await lectures(threadId);
-    const attendu = [[relais.id, `maybe-run:${relais.id}`, MAYBE_STILL_RUNNING]];
+    const attendu = [
+      [relais.id, `maybe-run:${relais.id}`, MAYBE_STILL_RUNNING],
+    ];
     expect(reponses(instantane)).toEqual(attendu);
     expect(reponses(onglet)).toEqual(attendu);
     expect(reponsesDuRuntime).toEqual([]);
@@ -396,7 +408,9 @@ describe("ce que le tour arrêté ne répond pas (#535)", () => {
 
     const { instantane } = await lectures(threadId);
     expect(
-      reponses(instantane).filter(([, id]) => String(id).startsWith("maybe-run:")),
+      reponses(instantane).filter(([, id]) =>
+        String(id).startsWith("maybe-run:"),
+      ),
     ).toEqual([]);
   });
 
@@ -491,7 +505,10 @@ describe("la réponse d'un relais coupé qui est parti quand même (#535, point 
     ]);
     expect(lu[2]?.content).toBe(MAYBE_STILL_RUNNING);
     expect(lu[3]?.content).toBe(
-      botAnswerTurn("Knowledge", "Le point est prêt : trois dossiers en retard."),
+      botAnswerTurn(
+        "Knowledge",
+        "Le point est prêt : trois dossiers en retard.",
+      ),
     );
     expect(String(lu[3]?.content)).toContain(
       "answered work that was handed to it with message_bot",

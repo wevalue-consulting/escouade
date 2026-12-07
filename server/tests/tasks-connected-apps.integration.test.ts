@@ -1024,8 +1024,11 @@ describe("a task works with the apps the person connected", () => {
     const callIds = new Map(
       request.messages.flatMap((message) =>
         (
-          (message as { tool_calls?: { id: string; function: { name: string } }[] })
-            .tool_calls ?? []
+          (
+            message as {
+              tool_calls?: { id: string; function: { name: string } }[];
+            }
+          ).tool_calls ?? []
         ).map((call) => [call.function.name, call.id] as const),
       ),
     );

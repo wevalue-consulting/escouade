@@ -1596,11 +1596,7 @@ describe("a turn picked up after the person decides one of several steps", () =>
       ["call_send", "approval:request_1", "Sent."],
       ["call_page", maybeRunAnswerId("call_page"), MAYBE_RUN],
       ["call_relay", maybeRunAnswerId("call_relay"), MAYBE_STILL_RUNNING],
-      [
-        "call_goals",
-        "approval:request_1:call_goals",
-        NOT_RUN_WHILE_WAITING,
-      ],
+      ["call_goals", "approval:request_1:call_goals", NOT_RUN_WHILE_WAITING],
       ["call_click", "t-click", '{"ok":true,"clicked":"Submit"}'],
     ]);
     // The click's answer is already in the conversation: it is not written again.

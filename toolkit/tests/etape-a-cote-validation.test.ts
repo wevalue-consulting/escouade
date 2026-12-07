@@ -34,7 +34,11 @@ class PasInterrompu extends AbstractAgent {
   run() {
     return new Observable<BaseEvent>((subscriber) => {
       const events = [
-        { type: EventType.RUN_STARTED, threadId: "conversation", runId: "tour" },
+        {
+          type: EventType.RUN_STARTED,
+          threadId: "conversation",
+          runId: "tour",
+        },
         {
           type: EventType.TOOL_CALL_START,
           toolCallId: "envoi",
