@@ -294,8 +294,8 @@ const MUTANTS: Mutant[] = [
     name: "au-delà de seize noms de classe, les suivants sont ignorés et le passage lu",
     group: "non-fiable",
     file: OFFICE_MARKDOWN,
-    from: "    if (classes.length > CLASS_NAMES_LIMIT) return true;",
-    to: "    classes.splice(CLASS_NAMES_LIMIT);",
+    from: "  if (classes.length > CLASS_NAMES_LIMIT) return true;",
+    to: "  classes.splice(CLASS_NAMES_LIMIT);",
     suites: [OFFICE_TEXT_SUITE],
   },
   {
