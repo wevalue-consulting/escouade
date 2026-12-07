@@ -124,4 +124,43 @@ describe("Escouade (#550) : des ordinateurs hors du réseau fermé se disent au 
       "COMPUTER_NETWORK est vide, au lieu de « seconde-ordinateurs »",
     );
   });
+
+  /**
+   * Le vrai démarrage (`src/index.ts`), et non la seule fonction : l'avertissement doit partir. Un
+   * `COMPUTER_MEMORY_BYTES` illisible arrête le processus juste après, avant le serveur et Docker.
+   */
+  function demarrage(env: Record<string, string>) {
+    const run = Bun.spawnSync([process.execPath, "src/index.ts"], {
+      cwd: `${import.meta.dir}/..`,
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+        SUPERVISOR_TOKEN: "essai",
+        COMPUTER_MEMORY_BYTES: "pas-un-nombre",
+        DOCKER_SOCKET: "/nonexistent/docker.sock",
+        ...env,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(run.stderr.toString()).toContain("COMPUTER_MEMORY_BYTES");
+    return `${run.stdout.toString()}${run.stderr.toString()}`;
+  }
+
+  test("le superviseur le dit à son démarrage, et se tait sur le réseau fermé", () => {
+    expect(
+      demarrage({
+        SORTIE_URL: "http://sortie:3128",
+        COMPUTER_NETWORK: "openbot_default",
+      }),
+    ).toContain(
+      '"type":"computer-network-outside-closed","message":"COMPUTER_NETWORK vaut « openbot_default »',
+    );
+    expect(
+      demarrage({
+        SORTIE_URL: "http://sortie:3128",
+        COMPUTER_NETWORK: "openbot-ordinateurs",
+      }),
+    ).not.toContain("computer-network-outside-closed");
+  });
 });
