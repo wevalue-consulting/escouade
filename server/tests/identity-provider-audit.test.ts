@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createApp } from "../src/app";
 import type { AuditEventInput, AuditStore } from "../src/audit";
+import type { IdentityProviderStore } from "../src/auth/identity-provider-store";
 import { loadConfig } from "../src/config";
 import { testEnvironment } from "./support/environment";
 
@@ -151,5 +152,59 @@ describe("the trail says how an identity provider came to exist", () => {
     });
     expect(response.status).toBe(403);
     expect(rows).toEqual([]);
+  });
+});
+
+describe("Escouade (#459) : removing a provider through the admin screen says what it keeps", () => {
+  function appWithProviders(linked: number) {
+    const rows: AuditEventInput[] = [];
+    const removed: string[] = [];
+    const providers: IdentityProviderStore = {
+      list: async () => [],
+      remove: async (providerId: string) => {
+        removed.push(providerId);
+        return true;
+      },
+      linkedAccounts: async () => linked,
+    };
+    const hono = createApp(
+      loadConfig(testEnvironment()),
+      {
+        handler: async () => new Response("{}", { status: 200 }),
+        api: { getSession: async () => ({ user: ADMIN }) },
+      } as never,
+      { rolesForUser: async () => ["admin"] },
+      // Positions 4-12 are the other stores; auditStore is 13.
+      ...(Array.from({ length: 9 }) as never[]),
+      {
+        insert: async (event: AuditEventInput) => void rows.push(event),
+      } as never,
+      // Positions 14-18 (components to people); the identity providers are 19. A wrong position
+      // answers 503 here, which the status check below catches.
+      ...(Array.from({ length: 5 }) as never[]),
+      providers as never,
+    );
+    return { rows, removed, hono };
+  }
+
+  test("answers and records how many people's accounts stay linked to the identifier", async () => {
+    const { rows, removed, hono } = appWithProviders(3);
+    const response = await hono.request("/api/admin/identity-providers/acme", {
+      method: "DELETE",
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      removed: true,
+      linkedAccountsKept: 3,
+    });
+    expect(removed).toEqual(["acme"]);
+    expect(
+      rows.find((row) => row.eventType === "identity_provider.removed"),
+    ).toMatchObject({
+      targetType: "identity_provider",
+      targetId: "acme",
+      actorUserId: ADMIN.id,
+      payload: { removedBy: ADMIN.email, linkedAccountsKept: 3 },
+    });
   });
 });

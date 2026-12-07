@@ -17,9 +17,9 @@
  * Registration still goes to Better Auth. This never writes a provider, so there is one parser for
  * metadata and one place a client secret is stored.
  */
-import { eq } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import type { Database } from "../db/client";
-import { ssoProviders } from "../db/schema";
+import { accounts, ssoProviders } from "../db/schema";
 
 /**
  * A registered provider, as an administrator screen may see it.
@@ -47,6 +47,13 @@ export type IdentityProviderStore = {
    * failure rather than reporting both as success.
    */
   remove: (providerId: string) => Promise<boolean>;
+  /**
+   * Escouade (#459) : combien de comptes de personnes portent cet identifiant de fournisseur. Le
+   * retrait ne les supprime pas : le même fournisseur, réenregistré sous le même identifiant avec le
+   * même émetteur, les retrouve (le guide du RSSI le donne pour un changement de clé). La route de
+   * retrait dit ce nombre à l'administrateur et l'inscrit au registre.
+   */
+  linkedAccounts: (providerId: string) => Promise<number>;
 };
 
 export function createIdentityProviderStore(
@@ -82,6 +89,15 @@ export function createIdentityProviderStore(
         .returning({ providerId: ssoProviders.providerId });
 
       return removed.length > 0;
+    },
+
+    linkedAccounts: async (providerId) => {
+      const [row] = await database
+        .select({ linked: count() })
+        .from(accounts)
+        .where(eq(accounts.providerId, providerId));
+
+      return row?.linked ?? 0;
     },
   };
 }
