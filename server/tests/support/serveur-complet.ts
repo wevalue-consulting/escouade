@@ -175,11 +175,14 @@ export async function startServer(options: {
   const deadline = Date.now() + 60_000;
   while (!output.includes("OpenBot server listening")) {
     if (child.exitCode !== null || Date.now() > deadline) {
+      const code = child.exitCode;
       child.kill();
       // Un serveur qui refuse de démarrer écrit sa raison juste avant de sortir : la lire en entier
       // (au plus 5 s) avant de la rendre.
       await Promise.race([reading, Bun.sleep(5_000)]);
-      throw new Error(`Le serveur n'a pas démarré :\n${output}`);
+      throw new Error(
+        `Le serveur n'a pas démarré (code de sortie : ${code ?? "aucun"}) :\n${output}`,
+      );
     }
     await Bun.sleep(100);
   }

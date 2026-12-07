@@ -882,6 +882,9 @@ test("the shared computer runs an init as its process 1, which reaps what a comm
  * mise à jour par Compose passe sans rien changer : Compose arrête l'ancien conteneur avant de créer
  * le nouveau. Ce test garde ce qui le permet : ni réplicas, ni `scale`, ni démarrage du nouveau avant
  * l'arrêt de l'ancien, et un port de l'hôte fixe, qu'un second conteneur ne pourrait pas prendre.
+ * Ce service est l'image `server/Dockerfile`, sans s6 : un serveur refusé (code 78) ou qui perd son
+ * verrou (code 1) y est relancé par Docker (`restart: unless-stopped`). L'image tout-en-un, elle,
+ * arrête son conteneur sur le code 78 : `tests/s6-api-finish.test.ts`.
  */
 test("runs one server, stopped before its replacement starts, so the instance lock never meets a second one (#198)", () => {
   const server = (

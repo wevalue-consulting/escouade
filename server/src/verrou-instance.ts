@@ -16,11 +16,15 @@
  * `cull-staged-attachments.ts`) et le planificateur (`worker/`) tournent à côté du serveur et ne le
  * prennent pas.
  *
+ * Refusé, le serveur sort avec `CODE_SORTIE_SERVEUR_DEJA_LANCE` ; dans l'image, ce code arrête le
+ * conteneur (voir plus bas).
+ *
  * Si la connexion du verrou tombe (Postgres redémarre, la connexion est coupée), le verrou tombe
- * avec elle, côté base. Le serveur ne cherche pas à le reprendre : il s'arrête (`surPerte`), et
- * c'est son redémarrage (`restart: unless-stopped` sous Compose) qui le reprend, ou qui refuse si
- * un autre serveur l'a pris entre-temps. Reprendre le verrou sans s'arrêter laisserait une fenêtre
- * où un second serveur démarré au retour de Postgres tournerait à côté du premier.
+ * avec elle, côté base. Le serveur ne cherche pas à le reprendre sans s'arrêter : il sort en erreur
+ * (`surPerte`, code 1). Dans l'image, s6 le relance environ une seconde plus tard, dans le même
+ * conteneur : il reprend le verrou, ou sort refusé si un autre serveur l'a pris entre-temps, ce qui
+ * arrête le conteneur. Reprendre le verrou sans s'arrêter laisserait une fenêtre où un second
+ * serveur démarré au retour de Postgres tournerait à côté du premier.
  */
 import postgres from "postgres";
 
@@ -33,6 +37,16 @@ import postgres from "postgres";
  * empreintes de texte (`hashtext`, `hashtextextended`). Aucun d'eux ne peut donc tomber sur celui-ci.
  */
 export const VERROU_INSTANCE = { cle1: 4_192_198, cle2: 1 } as const;
+
+/**
+ * Le code de sortie du serveur refusé, et de lui seul.
+ *
+ * Dans l'image, le serveur est le service s6 `api` : s6 relance tout service qui sort. Sur ce code,
+ * le script `finish` du service (`docker/s6/s6-rc.d/api/finish`) arrête le conteneur au lieu de
+ * relancer le serveur, avec ce même code : un second serveur refusé s'arrête, il ne boucle pas.
+ * 78, `EX_CONFIG` de `sysexits.h` : le déploiement est à corriger, pas le serveur à relancer.
+ */
+export const CODE_SORTIE_SERVEUR_DEJA_LANCE = 78;
 
 /** Le refus d'un second serveur, tel que l'exploitant le lit. */
 export const MESSAGE_SERVEUR_DEJA_LANCE =
@@ -117,7 +131,10 @@ export async function prendreVerrouInstance(
     `;
   } catch (error) {
     await connexion.end({ timeout: 1 }).catch(() => undefined);
-    throw error;
+    throw new Error(
+      `Le verrou d'instance n'a pas pu être pris : la base ne répond pas (${String(error)}).`,
+      { cause: error },
+    );
   }
   if (!pris?.held) {
     await connexion.end({ timeout: 1 }).catch(() => undefined);

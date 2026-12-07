@@ -3,7 +3,10 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import postgres from "postgres";
-import { MESSAGE_SERVEUR_DEJA_LANCE } from "../src/verrou-instance";
+import {
+  CODE_SORTIE_SERVEUR_DEJA_LANCE,
+  MESSAGE_SERVEUR_DEJA_LANCE,
+} from "../src/verrou-instance";
 import {
   type BootDatabase,
   createBootDatabase,
@@ -17,7 +20,7 @@ import {
  * sous-processus sur une base créée pour ce test, prend au démarrage le verrou d'instance
  * (`src/verrou-instance.ts`). Un second serveur sur la même base refuse de démarrer, le premier
  * continue de répondre ; la connexion du verrou coupée, comme au redémarrage de Postgres, le serveur
- * s'arrête avant qu'un autre puisse prendre sa place.
+ * sort en erreur (code 1, que s6 relance dans l'image) avant qu'un autre puisse prendre sa place.
  *
  * Les serveurs de ce fichier se suivent sur la même base, sauf celui qu'on attend refusé : c'est le
  * cas du test.
@@ -79,7 +82,12 @@ describe("un seul serveur par base", () => {
     );
     expect(refus).toBeInstanceOf(Error);
     const sortie = (refus as Error).message;
-    expect(sortie).toContain("Le serveur n'a pas démarré");
+    // Son code de sortie à lui : c'est sur lui que l'image arrête le conteneur
+    // (`docker/s6/s6-rc.d/api/finish`, `tests/s6-api-finish.test.ts`).
+    expect(sortie).toContain(
+      `Le serveur n'a pas démarré (code de sortie : ${CODE_SORTIE_SERVEUR_DEJA_LANCE})`,
+    );
+    expect(sortie).toContain('"type":"serveur-deja-lance"');
     expect(sortie).toContain(MESSAGE_SERVEUR_DEJA_LANCE);
     expect(sortie).not.toContain("OpenBot server listening");
 

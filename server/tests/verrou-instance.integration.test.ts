@@ -29,7 +29,7 @@ afterAll(async () => {
 async function prendre(
   url: string,
   surPerte: (raison: string) => void = () => {},
-  options: { intervalleMs?: number } = {},
+  options: { intervalleMs?: number; delaiReponseMs?: number } = {},
 ) {
   const verrou = await prendreVerrouInstance(url, { surPerte, ...options });
   if (verrou) ouverts.push(verrou);
@@ -43,6 +43,60 @@ async function avec<T>(url: string, lire: (sql: postgres.Sql) => Promise<T>) {
   } finally {
     await sql.end({ timeout: 5 });
   }
+}
+
+/**
+ * Un relais TCP vers le Postgres des tests, qu'on peut geler : il garde alors les connexions
+ * ouvertes et ne transmet plus rien, comme une base qui ne répond plus sans couper la connexion.
+ */
+function relaisGelable(cible: string) {
+  const adresse = new URL(cible);
+  const hostname = adresse.hostname;
+  const port = Number(adresse.port || 5432);
+  let gele = false;
+  type Bout = { amont?: Bun.Socket<undefined>; enAttente: Uint8Array[] };
+  const relais = Bun.listen<Bout>({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      async open(client) {
+        client.data = { enAttente: [] };
+        const amont = await Bun.connect({
+          hostname,
+          port,
+          socket: {
+            data(_amont, morceau) {
+              if (!gele) client.write(morceau);
+            },
+            close() {
+              client.end();
+            },
+          },
+        });
+        client.data.amont = amont;
+        for (const morceau of client.data.enAttente) amont.write(morceau);
+        client.data.enAttente = [];
+      },
+      data(client, morceau) {
+        if (gele) return;
+        if (client.data.amont) client.data.amont.write(morceau);
+        else client.data.enAttente.push(new Uint8Array(morceau));
+      },
+      close(client) {
+        client.data.amont?.end();
+      },
+    },
+  });
+  const via = new URL(cible);
+  via.hostname = "127.0.0.1";
+  via.port = String(relais.port);
+  return {
+    url: via.href,
+    geler: () => {
+      gele = true;
+    },
+    arreter: () => relais.stop(true),
+  };
 }
 
 /** Attend que `condition` soit vraie, au plus `delaiMs`. */
@@ -141,5 +195,29 @@ describe("le verrou d'instance", () => {
       `,
     );
     expect(session?.application_name).toBe("escouade-verrou-instance");
+  });
+
+  test("une base qui ne répond plus, sans couper la connexion, vaut perte au bout du délai de réponse", async () => {
+    await using base = await databases.create();
+    const relais = relaisGelable(base.url);
+    try {
+      const raisons: string[] = [];
+      const verrou = await prendre(
+        relais.url,
+        (raison) => raisons.push(raison),
+        { intervalleMs: 100, delaiReponseMs: 300 },
+      );
+      expect(verrou).not.toBeNull();
+      await Bun.sleep(400);
+      expect(raisons).toEqual([]);
+
+      relais.geler();
+      expect(await attendre(() => raisons.length > 0, 5_000)).toBe(true);
+      expect(raisons[0]).toBe(
+        "la base ne répond plus sur la connexion du verrou",
+      );
+    } finally {
+      relais.arreter();
+    }
   });
 });

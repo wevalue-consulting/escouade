@@ -351,6 +351,7 @@ import {
 import { createUserInstructionsStore } from "./user-instructions";
 import { createUserPreferencesStore } from "./user-preferences";
 import {
+  CODE_SORTIE_SERVEUR_DEJA_LANCE,
   MESSAGE_SERVEUR_DEJA_LANCE,
   prendreVerrouInstance,
 } from "./verrou-instance";
@@ -380,7 +381,15 @@ const config = loadConfig();
  * lecture de la base, et tenu jusqu'à la sortie du processus, qui ferme sa connexion : l'arrêt
  * (SIGTERM, plus bas) écrit les conversations en base avant de sortir, verrou encore tenu. Voir
  * `verrou-instance.ts`.
+ *
+ * Verrou perdu : le serveur vide d'abord les conversations en file vers la base, 5 s au plus (si
+ * Postgres est tombé, elles échouent vite ; si seule la connexion du verrou est tombée, le pool les
+ * écrit), puis sort en erreur. Dans l'image, s6 le relance : il reprend le verrou, ou est refusé.
+ * Refusé, il sort avec `CODE_SORTIE_SERVEUR_DEJA_LANCE`, sur lequel l'image arrête le conteneur
+ * (`docker/s6/s6-rc.d/api/finish`).
  */
+const VIDAGE_SUR_PERTE_MS = 5_000;
+let viderAvantSortie: () => Promise<unknown> = async () => undefined;
 const verrouInstance = await prendreVerrouInstance(config.databaseUrl, {
   surPerte: (raison) => {
     console.error(
@@ -391,10 +400,21 @@ const verrouInstance = await prendreVerrouInstance(config.databaseUrl, {
           "Ce serveur ne tient plus le verrou d'instance de sa base : il s'arrête, pour qu'aucun second serveur ne tourne à côté de lui. Relancé, il reprend le verrou, ou refuse de démarrer si un autre serveur l'a pris.",
       }),
     );
-    process.exit(1);
+    void Promise.race([
+      viderAvantSortie().catch(() => undefined),
+      Bun.sleep(VIDAGE_SUR_PERTE_MS),
+    ]).finally(() => process.exit(1));
   },
 });
-if (!verrouInstance) throw new Error(MESSAGE_SERVEUR_DEJA_LANCE);
+if (!verrouInstance) {
+  console.error(
+    JSON.stringify({
+      type: "serveur-deja-lance",
+      message: MESSAGE_SERVEUR_DEJA_LANCE,
+    }),
+  );
+  process.exit(CODE_SORTIE_SERVEUR_DEJA_LANCE);
+}
 // Before anything resolves a capability or reads an enterprise setting. See edition.ts.
 setEdition(config.edition);
 // One person on their own machine is shown every model their credential lists; nothing narrows it.
@@ -423,6 +443,7 @@ const durableRunner = await PostgresAgentRunner.create({
   maxRunsPerThread: 100,
   maxBytes: 512 * 1024 ** 2,
 });
+viderAvantSortie = () => durableRunner.flush();
 const productTelemetry = await createProductTelemetry({
   privacyKey: config.keyEncryptionKey,
   deploymentId: config.deploymentId,

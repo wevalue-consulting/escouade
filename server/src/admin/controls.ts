@@ -714,7 +714,7 @@ export async function installEnterpriseControls(
           );
         }
       }
-      await lockConnection`select pg_advisory_unlock(4192011)`;
+      await lockConnection`select pg_advisory_unlock(${INACTIVE_COMPUTERS_LOCK})`;
       return { stopped };
     } finally {
       await lockConnection.end({ timeout: 5 });

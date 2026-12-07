@@ -27,18 +27,22 @@ elle n'a plus d'effet, et peut être retirée des stratégies de groupe. `OpenBo
 **Un seul serveur par base.** Le verrou des conversations est local au processus du serveur : un
 seul serveur peut tourner sur une base. Le serveur le fait respecter. Au démarrage, il prend un
 verrou d'instance dans PostgreSQL ; si un autre serveur tourne déjà sur la même base, il refuse de
-démarrer et écrit :
+démarrer, sort avec le code 78 et écrit :
 
 > Un autre serveur Escouade tourne déjà sur cette base. Escouade ne prend en charge qu'un seul
 > serveur par base (#13) : arrêtez l'autre, puis relancez celui-ci.
 
-Pour une mise à jour, arrêtez l'ancien serveur avant de lancer le nouveau : Docker Compose le fait
-de lui-même. Les migrations, les routines et le nettoyage des pièces jointes ne prennent pas ce
+Dans l'image tout-en-un, ce refus arrête le conteneur (il ne redémarre pas en boucle) ; le
+service `server` de Docker Compose, lui, est relancé par Docker, de moins en moins souvent (au plus
+une fois par minute), et répète le refus tant que l'autre serveur tourne. Pour une mise à jour,
+arrêtez l'ancien serveur avant de lancer le nouveau : Docker Compose le fait de lui-même. Les migrations, les routines et le nettoyage des pièces jointes ne prennent pas ce
 verrou et tournent à côté du serveur. Le verrou d'un serveur arrêté tombe tout de suite, même
 arrêté brutalement (`kill -9`) ; si c'est sa machine ou le réseau qui tombe, il tombe au bout d'une
 minute environ (détection d'une connexion morte : 30 s sans trafic, puis trois sondes à 10 s). Si
-PostgreSQL redémarre, le serveur perd son verrou et s'arrête (`verrou-instance-perdu` dans le
-journal) ; relancé, il le reprend. Le serveur a besoin d'une connexion directe à PostgreSQL, ou d'un
+PostgreSQL redémarre, le serveur perd son verrou : il écrit `verrou-instance-perdu` dans le
+journal, termine en 5 s au plus l'écriture des conversations en attente, et sort en erreur. Il est
+relancé dans la seconde (par s6 dans l'image tout-en-un, par Docker sous Compose) et reprend son
+verrou dès que PostgreSQL est revenu ; si un autre serveur l'a pris entre-temps, il est refusé. Le serveur a besoin d'une connexion directe à PostgreSQL, ou d'un
 répartiteur en mode session : derrière PgBouncer en mode transaction, le verrou ne tient pas.
 Plusieurs serveurs sur une base, c'est [#13](https://github.com/wevalue-consulting/escouade/issues/13).
 Voir [Réplicas](../deployment.md#réplicas).

@@ -79,10 +79,13 @@ describe("production server loader boundary", () => {
     expect(result.exitCode).not.toBe(0);
     expect(output).not.toContain("require() async module");
     expect(output).not.toContain("OPENBOT_SERVER_LOADER_SMOKE");
-    // La première requête du serveur est la relecture des conversations par le runner durable.
-    expect(output).toContain("Failed query: select");
+    // Escouade (#198) : la première requête du serveur est la prise du verrou d'instance
+    // (`src/verrou-instance.ts`), avant la relecture des conversations par le runner durable.
+    expect(output).toContain(
+      "Le verrou d'instance n'a pas pu être pris : la base ne répond pas",
+    );
     expect(output).toMatch(
-      /Connection closed|Failed to connect|ERR_POSTGRES_CONNECTION_REFUSED/,
+      /ECONNREFUSED|Connection closed|Failed to connect|ERR_POSTGRES_CONNECTION_REFUSED/,
     );
   });
 });

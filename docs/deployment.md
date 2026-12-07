@@ -171,11 +171,24 @@ plus tard ; elle remplacera le verrou ci-dessous.
 **Le serveur le fait respecter.** Au démarrage, il prend dans PostgreSQL un verrou d'instance (un
 verrou consultatif de session, sur une connexion qu'il garde ouverte, nommée
 `escouade-verrou-instance` dans `pg_stat_activity`). Si un autre serveur le tient, il refuse de
-démarrer :
+démarrer : il écrit dans son journal une ligne `serveur-deja-lance` qui porte ce message, et sort
+avec le code 78.
 
 ```
 Un autre serveur Escouade tourne déjà sur cette base. Escouade ne prend en charge qu'un seul serveur par base (#13) : arrêtez l'autre, puis relancez celui-ci.
 ```
+
+- **Dans l'image tout-en-un** (`Dockerfile` à la racine), le serveur est un service s6, que s6
+  relance chaque fois qu'il sort. Sur le code 78, et sur lui seul, le script
+  `docker/s6/s6-rc.d/api/finish` arrête le conteneur, qui sort avec ce même code : un second
+  conteneur refusé s'arrête, il ne boucle pas. Si sa politique de redémarrage le relance
+  (`--restart always`, plateforme qui relance tout conteneur arrêté), il refuse à nouveau tant que
+  l'autre serveur tourne.
+- **Le service `server` de `docker-compose.yml`** (image `server/Dockerfile`, sans s6) sort avec
+  le code 78, et Docker le relance selon `restart: unless-stopped`, avec un délai qui double à
+  chaque fois jusqu'à une minute : le refus se répète dans le journal tant que l'autre serveur
+  tourne. Ce service ne peut pas avoir de second conteneur dans un même projet Compose (port de
+  l'hôte fixe, pas de `scale`) : ce cas ne se présente qu'avec deux projets sur la même base.
 
 - **Mise à jour.** Arrêter l'ancien serveur avant de lancer le nouveau. Docker Compose le fait de
   lui-même (`docker compose up -d` arrête l'ancien conteneur, puis crée le nouveau) : une mise à
@@ -190,10 +203,16 @@ Un autre serveur Escouade tourne déjà sur cette base. Escouade ne prend en cha
   tombe sans fermer la connexion (le serveur pose sur elle une détection de connexion morte : 30 s
   sans trafic, puis trois sondes à 10 s).
 - **Si PostgreSQL redémarre**, la connexion du verrou tombe, et le verrou avec elle. Le serveur
-  s'arrête alors de lui-même, en erreur (`verrou-instance-perdu` dans le journal) : aucun autre
-  serveur ne peut tourner à côté de lui. Relancé (`restart: unless-stopped` sous Compose), il
-  reprend le verrou, ou refuse si un autre l'a pris entre-temps. Il vérifie aussi toutes les 10 s
-  qu'il tient encore le verrou.
+  l'apprend aussitôt, écrit `verrou-instance-perdu` dans son journal, vide vers la base les
+  conversations en attente d'écriture (5 s au plus), puis sort avec le code 1. Il vérifie aussi
+  toutes les 10 s qu'il tient encore le verrou, et une vérification sans réponse en 15 s vaut
+  perte. Dans l'image tout-en-un, s6 le relance environ une seconde plus tard, dans le même
+  conteneur ; sous le service `server` de Compose, c'est Docker (`restart: unless-stopped`).
+  Relancé, il reprend le verrou si PostgreSQL est revenu et que personne ne le tient ; si
+  PostgreSQL n'est pas revenu, il sort à nouveau, en erreur, et est relancé ; si un autre serveur
+  a pris le verrou entre-temps, il est refusé (code 78), et le conteneur tout-en-un s'arrête. À
+  aucun moment deux serveurs ne tournent sur la base, aux 5 s de vidage près, pendant lesquelles
+  le serveur qui a perdu le verrou ne fait qu'écrire ce qu'il avait en attente.
 - **Connexion directe, ou répartiteur en mode session.** Un verrou de session tient à sa connexion :
   derrière un répartiteur de connexions en mode transaction (PgBouncer `pool_mode = transaction`),
   il ne tient pas. Donner au serveur une connexion directe à PostgreSQL, ou un répartiteur en mode
