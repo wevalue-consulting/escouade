@@ -132,6 +132,8 @@ describe("Escouade (#550) : des ordinateurs hors du réseau fermé se disent au 
   function demarrage(env: Record<string, string>) {
     const run = Bun.spawnSync([process.execPath, "src/index.ts"], {
       cwd: `${import.meta.dir}/..`,
+      // Si l'arrêt passait un jour après le serveur, le test échouerait vite au lieu d'attendre.
+      timeout: 10_000,
       env: {
         PATH: process.env.PATH ?? "",
         HOME: process.env.HOME ?? "",

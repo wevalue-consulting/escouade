@@ -414,6 +414,11 @@ describe("le mandataire, de bout en bout sur la boucle locale", () => {
     expect(await connectThrough(ecrite.port, "site.test:22")).toStartWith(
       "HTTP/1.1 403",
     );
+    // Jointe par son adresse en chiffres, l'adresse écrite passe aussi : `decide` ne lui donne pas
+    // d'adresses résolues, et la garde des résolutions vides ne vaut que pour un nom.
+    expect(await connectThrough(ecrite.port, `127.0.0.1:${port}`)).toStartWith(
+      "HTTP/1.1 200",
+    );
   });
 
   test("un nom admis dont la résolution est vide est refusé, au lieu d'être joint par son nom", async () => {
