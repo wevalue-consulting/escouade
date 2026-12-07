@@ -17,7 +17,11 @@ import { channelThreads, responsibilityRuns, routineRuns } from "../db/schema";
 import type { DeliveryScope } from "../delivery/types";
 import type { ResponsibilityStore } from "../responsibilities/types";
 import { type Repeating, repeatAfterEach } from "../work/loop";
-import { DEFAULT_MAX_ATTEMPTS, type WorkQueue } from "../work/queue";
+import {
+  DEFAULT_MAX_ATTEMPTS,
+  type WorkItem,
+  type WorkQueue,
+} from "../work/queue";
 import type { ApprovalResumeDependencies, ApprovalService } from "./service";
 import { ApprovalNotFoundError } from "./types";
 
@@ -76,6 +80,37 @@ const REQUEST_STILL_THERE = sql`exists (
  * propre durée de conservation.
  */
 export const RESUME_RETENTION_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * Escouade (#457) : ce que le collègue IA dit d'une reprise coupée (`cutOff`, plus bas). L'action
+ * validée a pu être faite, et le tour qui suivait a pu agir, avant la coupure : la personne regarde
+ * avant de redemander. Une seule phrase, comme celle d'une réponse reprise et coupée
+ * (`CUT_OFF_LINE`, `person-response-sweep.ts`).
+ */
+export const RESUME_CUT_OFF_LINE =
+  "I was cut off partway through carrying on after your decision, so some of it may already be done: check before you ask me again.";
+
+/** Escouade (#457) : la raison d'une reprise coupée, sur la ligne de la file et la demande. */
+const RESUME_CUT_OFF_REASON =
+  "The resume was cut off partway through, by a restart or a crash, and is never run again.";
+
+/**
+ * Escouade (#457) : ce que la boucle prend. Une reprise sous son nombre d'essais ; ou une reprise
+ * coupée, quel que soit son essai : prise et jamais rendue (`claimed_by` encore posé), son bail
+ * passé. Sans la seconde moitié, une reprise coupée à son cinquième essai n'était plus jamais prise,
+ * et personne n'était prévenu. Une reprise rendue après un échec n'a plus de `claimed_by` : elle
+ * reste sous la règle de ses cinq essais.
+ */
+const TO_CARRY_ON = sql`(
+  "work_items"."attempts" < ${DEFAULT_MAX_ATTEMPTS}
+  or "work_items"."claimed_by" is not null
+)`;
+
+/** What a resume carries: the request to carry on, and whose it is. */
+const resumePayloadSchema = z.object({
+  ownerUserId: z.string().min(1),
+  approvalId: z.string().min(1),
+});
 
 /** Escouade (#385) : retire les reprises finies, ou arrêtées, depuis `RESUME_RETENTION_MS`. */
 export function purgeSettledResumes(
@@ -182,6 +217,94 @@ export function createApprovalResumeTick(deps: {
           sql`, `,
         )})`;
 
+  /*
+   * Escouade (#457) : UNE REPRISE COUPÉE N'EST JAMAIS REFAITE. Le serveur s'est arrêté pendant la
+   * reprise (un redémarrage, une panne) : elle est restée prise, son bail passé. L'action validée a
+   * pu être faite, et le tour qui reprenait la conversation a pu agir (envoyer, écrire), et rien ne
+   * dit jusqu'où il est allé. Refaite, la reprise refaisait ce tour depuis le même endroit, dès que
+   * le résultat de l'action était enregistré ; à son cinquième essai, elle restait prise, et
+   * personne n'était prévenu. C'est la règle des réponses reprises (#435, `person-response-sweep.ts`).
+   *
+   * Finie d'abord, avec sa raison pour l'exploitant : rien ne la prend plus, et la tâche ne se lit
+   * plus « au travail ». Une seule prise la tient à la fois (`claim`), et seule celle qui la finit
+   * continue : l'avis part au plus une fois, même à plusieurs réplicas. Puis la demande est close
+   * (`completed`), avec cette raison si rien n'était enregistré, et le collègue IA le dit, dans la
+   * conversation et là où la personne a pu décider (Slack, téléphone).
+   */
+  const cutOff = async (item: WorkItem) => {
+    if (
+      !(await approvalQueue.finish({
+        kind: item.kind,
+        key: item.key,
+        owner: approvalOwner,
+        reason: RESUME_CUT_OFF_REASON,
+      }))
+    )
+      return;
+    console.warn(
+      JSON.stringify({
+        type: "approval-resume-cut-off",
+        timestamp: new Date().toISOString(),
+      }),
+    );
+    const parsed = resumePayloadSchema.safeParse(item.payload);
+    if (!parsed.success) return;
+    const { ownerUserId, approvalId } = parsed.data;
+    try {
+      const request = await approvalService.store.get(ownerUserId, approvalId);
+      if (request.status !== "completed" && request.status !== "pending") {
+        if (!request.result)
+          await approvalService.store.saveResult(ownerUserId, approvalId, {
+            content: RESUME_CUT_OFF_REASON,
+            error: RESUME_CUT_OFF_REASON,
+          });
+        await approvalService.store.finish(ownerUserId, approvalId);
+      }
+      const threadId =
+        request.action.continuation?.threadId ?? request.action.threadId;
+      const [source] = await database
+        .select({ channelId: channelThreads.channelId })
+        .from(channelThreads)
+        .where(
+          and(
+            eq(channelThreads.userId, ownerUserId),
+            eq(channelThreads.threadId, threadId),
+          ),
+        )
+        .limit(1);
+      if (!source) return;
+      const line = {
+        id: `approval:${approvalId}:cut-off`,
+        text: RESUME_CUT_OFF_LINE,
+      };
+      await channelStore.recordActivity(
+        await actorFor(ownerUserId),
+        source.channelId,
+        { text: line.text, agentId: request.action.botId, at: new Date() },
+        { id: line.id },
+      );
+      await deps.notify(
+        {
+          ownerUserId,
+          channelId: source.channelId,
+          agentId: request.action.botId,
+          threadId,
+        },
+        { ...line, kind: "reply" },
+      );
+    } catch (error) {
+      // La demande partie avec sa personne : il n'y a plus personne à prévenir.
+      if (error instanceof ApprovalNotFoundError) return;
+      console.error(
+        JSON.stringify({
+          type: "approval-resume-cut-off-notice-error",
+          error: error instanceof Error ? error.message : String(error),
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    }
+  };
+
   /**
    * One decided approval off the queue. `orphan` when its request was gone and the item was closed,
    * which costs the pass nothing (Escouade, #375); `done` for anything else, including nothing due
@@ -191,15 +314,16 @@ export function createApprovalResumeTick(deps: {
     let personne: string | undefined;
     try {
       const item = await uneApresLautre(async () => {
-        const ailleurs = horsDesPersonnesEnCours();
         const condition =
-          only && ailleurs ? and(only, ailleurs) : (only ?? ailleurs);
+          and(TO_CARRY_ON, only, horsDesPersonnesEnCours()) ?? TO_CARRY_ON;
         const [pris] = await approvalQueue.claim({
           kind: "approval.resume",
           owner: approvalOwner,
           leaseMs: 15 * 60_000,
           limit: 1,
-          ...(condition ? { only: condition } : {}),
+          // Escouade (#457) : un de plus, que seules les reprises coupées atteignent (`TO_CARRY_ON`).
+          maxAttempts: DEFAULT_MAX_ATTEMPTS + 1,
+          only: condition,
         });
         const sienne = pris?.payload.ownerUserId;
         if (typeof sienne === "string") {
@@ -209,15 +333,18 @@ export function createApprovalResumeTick(deps: {
         return pris;
       });
       if (!item) return "done";
+      /*
+       * Escouade (#457) : coupée, jamais refaite, ni rendue pour un autre essai. Hors du `try`
+       * d'en dessous, qui rend la reprise, ou l'abandonne en reprenant la conversation.
+       */
+      if (item.cutOff) {
+        await cutOff(item);
+        return "done";
+      }
       // Set once the item is understood, so its last failed try can still tell the Bot.
       let abandon: ((reason: string) => Promise<void>) | undefined;
       try {
-        const input = z
-          .object({
-            ownerUserId: z.string().min(1),
-            approvalId: z.string().min(1),
-          })
-          .parse(item.payload);
+        const input = resumePayloadSchema.parse(item.payload);
         const resumeDependencies: ApprovalResumeDependencies = {
           // Asked before the action runs: with Use Bots off, or the Bot's model off the allowlist,
           // nothing is carried out and the refusal is final rather than retried.

@@ -76,6 +76,13 @@ export type WorkItem = {
    * state folded into failure.
    */
   attempts: number;
+  /**
+   * Escouade (#457) : la prise d'avant n'a été ni rendue ni finie. Son propriétaire la tenait encore
+   * quand son bail a passé : un serveur arrêté (un redémarrage, une panne) pendant le travail, ou un
+   * propriétaire qui ne renouvelait plus. Le travail a pu commencer, et agir. Absent sinon : la
+   * ligne était neuve, ou rendue (`release`) après un échec.
+   */
+  cutOff?: true;
 };
 
 /**
@@ -144,6 +151,11 @@ export type WorkQueue = {
     kind: string;
     key: string;
     owner: string;
+    /**
+     * Escouade (#457) : pourquoi un travail est fini sans avoir été fait, gardé sur la ligne
+     * (`last_error`) pour l'exploitant, comme la raison d'un `release`.
+     */
+    reason?: string;
   }) => Promise<boolean>;
   /** Not done, and worth another go after `delayMs`. False means it was no longer ours. */
   release: (input: {
@@ -299,8 +311,9 @@ export function createWorkQueue(database: Database): WorkQueue {
          * second replica blocks on the first replica's rows and the queue serialises; with it, it
          * walks past them and takes the next free ones.
          */
+        // Escouade (#457) : `held`, lu avant la prise, dit si la précédente a été coupée (`cutOff`).
         const due = await transaction.execute(sql`
-          select "kind", "key"
+          select "kind", "key", "claimed_by" is not null as "held"
           from "work_items"
           where "kind" = ${kind}
             and "finished_at" is null
@@ -318,6 +331,7 @@ export function createWorkQueue(database: Database): WorkQueue {
         ) as {
           kind: string;
           key: string;
+          held: boolean;
         }[];
         if (rows.length === 0) return [];
 
@@ -346,6 +360,7 @@ export function createWorkQueue(database: Database): WorkQueue {
               key: updated.key,
               payload: (updated.payload ?? {}) as Record<string, unknown>,
               attempts: updated.attempts,
+              ...(row.held ? { cutOff: true as const } : {}),
             });
           }
         }
@@ -367,7 +382,7 @@ export function createWorkQueue(database: Database): WorkQueue {
       return Boolean(renewed);
     },
 
-    async finish({ kind, key, owner }) {
+    async finish({ kind, key, owner, reason }) {
       const [finished] = await database
         .update(workItems)
         /*
@@ -380,6 +395,7 @@ export function createWorkQueue(database: Database): WorkQueue {
           claimedBy: null,
           leaseUntil: null,
           updatedAt: sql`now()`,
+          ...(reason === undefined ? {} : { lastError: reason }),
         })
         .where(ours(kind, key, owner))
         .returning({ key: workItems.key });
