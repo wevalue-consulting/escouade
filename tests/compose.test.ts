@@ -930,6 +930,7 @@ type ConfigReseaux = {
     {
       name?: string;
       internal?: boolean;
+      enable_ipv6?: boolean;
       driver_opts?: Record<string, string>;
     }
   >;
@@ -986,8 +987,12 @@ describe("Escouade (#550) : la sortie réseau des ordinateurs", () => {
     const reseau = config.networks.ordinateurs;
     expect(reseau?.name).toBe("openbot-ordinateurs");
     expect(reseau?.internal).toBe(true);
+    // L'IPv6 épinglée, et non laissée au démon : coupée, et sa passerelle isolée si un moteur
+    // l'activait quand même (revue de la PR 553).
+    expect(reseau?.enable_ipv6).toBe(false);
     expect(reseau?.driver_opts).toEqual({
       "com.docker.network.bridge.gateway_mode_ipv4": "isolated",
+      "com.docker.network.bridge.gateway_mode_ipv6": "isolated",
     });
     const { services } = config;
     expect(Object.keys(services["agent-computer"]?.networks ?? {})).toEqual([

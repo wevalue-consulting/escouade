@@ -27,6 +27,8 @@ services:
     healthcheck:
       disable: true
 
+  # « dehors » a une adresse fixe, que le banc écrit dans `SORTIE_HOTES` : sur ce réseau, elle est
+  # privée, et `sortie` refuse un nom admis qui se résout en adresse privée que la liste n'écrit pas.
   dehors:
     image: oven/bun:1.4.3-slim
     pull_policy: missing
@@ -35,8 +37,11 @@ services:
       - -e
       - "Bun.serve({ port: 8080, hostname: '0.0.0.0', fetch: () => new Response('dehors') }); await new Promise(() => {});"
     networks:
-      - default
+      default:
+        ipv4_address: ${BANC_DEHORS_IP:?BANC_DEHORS_IP}
 
+  # « ailleurs » n'est pas nommé. Son autre nom, « interne », l'est, sans son adresse : un service de
+  # la composition, nommé, que la garde des adresses de `sortie` refuse.
   ailleurs:
     image: oven/bun:1.4.3-slim
     pull_policy: missing
@@ -45,7 +50,9 @@ services:
       - -e
       - "Bun.serve({ port: 8080, hostname: '0.0.0.0', fetch: () => new Response('ailleurs') }); await new Promise(() => {});"
     networks:
-      - default
+      default:
+        aliases:
+          - interne
 
   temoin:
     image: oven/bun:1.4.3-slim
@@ -79,3 +86,12 @@ services:
       interval: 1s
       timeout: 3s
       retries: 20
+
+# Le réseau qui sort, sur un sous-réseau tiré au sort par le banc, pour que « dehors » y ait son
+# adresse fixe ; les autres conteneurs prennent la leur dans la seconde moitié, loin d'elle.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${BANC_SOUS_RESEAU:?BANC_SOUS_RESEAU}
+          ip_range: ${BANC_PLAGE:?BANC_PLAGE}

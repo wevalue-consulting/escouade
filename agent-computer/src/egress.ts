@@ -1242,6 +1242,18 @@ export type EgressFilterOptions = {
     request: IncomingMessage,
     response: import("node:http").ServerResponse,
   ) => Promise<boolean>;
+  /**
+   * Escouade (#550) : une dernière garde, après la politique, sur les adresses que ce filtre a
+   * résolues et vérifiées, et auxquelles il va se connecter. Elle rend la raison d'un refus, ou null.
+   * Le mandataire de sortie y refuse, pour un nom que `SORTIE_HOTES` admet, une adresse qui n'est pas
+   * publique et que la liste n'écrit pas. Elle ne voit que ce qui a été résolu ici : derrière un proxy
+   * amont, qui résout lui-même un nom qu'aucune règle de plage ne juge, rien.
+   */
+  checkAddresses?: (connection: {
+    host: string;
+    port: number;
+    addresses: readonly string[];
+  }) => string | null;
 };
 
 /*
@@ -1299,6 +1311,24 @@ export async function startEgressFilter(
     };
   }
   const secret = randomBytes(24).toString("base64url");
+
+  /** La décision de la politique, puis la garde des adresses (`checkAddresses`), s'il y en a une. */
+  const judge = async (
+    botId: string | undefined,
+    host: string,
+    port: number,
+    direct: boolean,
+  ): Promise<EgressDecision & { addresses?: string[] }> => {
+    const decision = await decide(botId, host, port, direct);
+    if (!decision.allowed || !options.checkAddresses || !decision.addresses)
+      return decision;
+    const reason = options.checkAddresses({
+      host: normalizeHost(host),
+      port,
+      addresses: decision.addresses,
+    });
+    return reason ? { allowed: false, reason } : decision;
+  };
 
   /*
    * TWO LISTENERS, ONE FOR BROWSERS. A browser's connection carries its owner only if the proxy asks
@@ -1361,7 +1391,7 @@ export async function startEgressFilter(
       target.port || (target.protocol === "https:" ? 443 : 80),
     );
     const upstream = upstreamFor(botId ?? "", env);
-    const decision = await decide(botId, target.hostname, port, !upstream);
+    const decision = await judge(botId, target.hostname, port, !upstream);
     if (!decision.allowed) {
       options.onRefusal?.({
         host: target.hostname,
@@ -1406,7 +1436,7 @@ export async function startEgressFilter(
       return;
     }
     const upstream = upstreamFor(botId ?? "", env);
-    const decision = await decide(botId, host, port, !upstream);
+    const decision = await judge(botId, host, port, !upstream);
     if (!decision.allowed) {
       options.onRefusal?.({ host, port, reason: decision.reason });
       refuse(client, decision.reason);

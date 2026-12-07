@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { environmentFor } from "../src/environment";
+import { environmentFor, networkWarning } from "../src/environment";
 
 /**
  * `HMAC-SHA256("secret", "openbot computer token v1\nbot:invoice-collector")`, worked out with
@@ -81,5 +81,47 @@ describe("Escouade (#550) : le mandataire de sortie du déploiement", () => {
         { COMPUTER_TOKEN: "secret", SORTIE_URL: "" },
       ),
     ).toContain("SORTIE_URL=");
+  });
+});
+
+describe("Escouade (#550) : des ordinateurs hors du réseau fermé se disent au démarrage", () => {
+  test("le réseau fermé de la composition, ou l'installation d'essai : rien à dire", () => {
+    expect(
+      networkWarning(
+        {
+          SORTIE_URL: "http://sortie:3128",
+          COMPUTER_NETWORK: "openbot-ordinateurs",
+        },
+        "openbot",
+      ),
+    ).toBeNull();
+    expect(
+      networkWarning({ SORTIE_URL: "", COMPUTER_NETWORK: "" }, "openbot"),
+    ).toBeNull();
+    expect(
+      networkWarning(
+        { SORTIE_URL: "", COMPUTER_NETWORK: "openbot_default" },
+        "openbot",
+      ),
+    ).toBeNull();
+  });
+
+  test("un autre réseau, écrit dans .env, ou aucun, sous la forme fermée : un avertissement qui dit quoi faire", () => {
+    const autre = networkWarning(
+      {
+        SORTIE_URL: "http://sortie:3128",
+        COMPUTER_NETWORK: "openbot_default",
+      },
+      "openbot",
+    );
+    expect(autre).toStartWith(
+      "COMPUTER_NETWORK vaut « openbot_default », et non « openbot-ordinateurs »",
+    );
+    expect(autre).toContain("Retirez COMPUTER_NETWORK de .env");
+    expect(
+      networkWarning({ SORTIE_URL: "http://sortie:3128" }, "seconde"),
+    ).toStartWith(
+      "COMPUTER_NETWORK est vide, au lieu de « seconde-ordinateurs »",
+    );
   });
 });

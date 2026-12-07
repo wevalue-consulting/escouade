@@ -32,6 +32,7 @@ import {
   domainNamedBy,
   type EgressPolicy,
   type EgressRule,
+  egressDecision,
   parseEgressRules,
   setEgressPolicy,
   startEgressFilter,
@@ -187,6 +188,46 @@ export function serviceRefuse(raw: string | undefined): string | null {
   }
 }
 
+/**
+ * La garde des adresses (revue de la PR 553, décision du pilote) : après résolution, une adresse
+ * privée, de bouclage, de lien local ou réservée, celles des services de la composition comprises, est
+ * refusée, quel que soit le nom admis. Seule exception : une adresse ou une plage que `SORTIE_HOTES`
+ * écrit en toutes lettres (`mcp-interne 172.20.0.5`), sur ses ports.
+ *
+ * Sans elle, un nom admis par son écriture menait où qu'il se résolve : vers la boucle locale, vers
+ * les services du réseau ordinaire où `sortie` est aussi, ou vers une adresse interne qu'un nom admis
+ * répondrait au poste puis au mandataire (*DNS rebinding*), sous toute liste qui n'était pas `*`.
+ *
+ * Une adresse passe quand elle est dans l'internet public (les plages de #112) ou dans une règle de
+ * plage de la liste : la même décision que celle du filtre, donc sous toutes les écritures d'une
+ * adresse (IPv4 mappée, NAT64).
+ */
+export function gardeDesAdresses(
+  admis: Extract<SortieHotes, { ok: true }>,
+): (connexion: {
+  host: string;
+  port: number;
+  addresses: readonly string[];
+}) => string | null {
+  const plafond: EgressPolicy = {
+    mode: "allowlist_only",
+    rules: [
+      ...publicInternetRanges().map(
+        (value): EgressRule => ({ type: "cidr", value }),
+      ),
+      ...admis.policy.rules.filter((rule) => rule.type === "cidr"),
+    ],
+  };
+  return ({ host, port, addresses }) => {
+    const hors = addresses.find(
+      (adresse) => !egressDecision(plafond, adresse, port).allowed,
+    );
+    return hors === undefined
+      ? null
+      : `${host} se résout en ${hors}, une adresse privée ou réservée : un nom de SORTIE_HOTES ne mène qu'à l'internet public, ou à une adresse ou une plage que la liste écrit.`;
+  };
+}
+
 type Resolveur = (nom: string) => Promise<string[]>;
 
 const resolveurDuSysteme: Resolveur = async (nom) => {
@@ -292,6 +333,7 @@ export async function demarrerSortie(
       journal(
         `sortie : connexion refusée vers ${isIP(host) === 6 ? `[${host}]` : host}:${portVise}. ${reason} Pour l'ouvrir, l'exploitant l'ajoute à SORTIE_HOTES.`,
       ),
+    checkAddresses: gardeDesAdresses(admis),
     ownRoutes: routesDeSortie(admis, {
       journal,
       ...(options.resoudre ? { resoudre: options.resoudre } : {}),

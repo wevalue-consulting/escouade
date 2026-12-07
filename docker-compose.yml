@@ -679,11 +679,17 @@ networks:
   # joindre les ordinateurs par leur nom. Un nom fixe, pour que le superviseur y attache les siens
   # (`COMPUTER_NETWORK`), et propre à l'espace de noms des ordinateurs, pour que deux déploiements sur
   # une machine ne le partagent pas.
+  #
+  # L'IPv6 est épinglée, et non laissée au démon : un démon qui l'active sur tout nouveau pont
+  # (`default-network-opts`) donnerait à ce réseau une passerelle IPv6 sur l'hôte, qui le joint (mesuré
+  # par la revue de la PR 553). Coupée, et, si un moteur l'activait quand même, sa passerelle isolée.
   ordinateurs:
     name: ${COMPUTER_NAMESPACE:-openbot}-ordinateurs
     internal: true
+    enable_ipv6: false
     driver_opts:
       com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
 
 volumes:
   postgres-data:

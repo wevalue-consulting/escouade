@@ -22,6 +22,7 @@ import {
 import {
   ceQuiEstAdmis,
   demarrerSortie,
+  gardeDesAdresses,
   lireSortieHotes,
   portDeSortie,
   regleDeSortie,
@@ -111,7 +112,7 @@ describe("SORTIE_HOTES, la liste de l'exploitant", () => {
     expect(egressDecision(policy, "169.254.169.254", 80).allowed).toBe(false);
   });
 
-  test("* admet l'internet public, jamais une adresse privée ou réservée, sauf nommée", () => {
+  test("* admet l'internet public, jamais une adresse privée ou réservée, sauf écrite", () => {
     const { policy, toutPublic } = admis("* mcp-interne");
     expect(toutPublic).toBe(true);
     expect(
@@ -122,10 +123,46 @@ describe("SORTIE_HOTES, la liste de l'exploitant", () => {
       egressDecision(policy, "172.18.0.4.nip.io", 443, ["172.18.0.4"]).allowed,
     ).toBe(false);
     expect(egressDecision(policy, "10.0.0.5", 5432).allowed).toBe(false);
-    // Nommé par l'exploitant, un service interne passe.
+    // Un service interne nommé passe la politique par son nom, mais la garde des adresses le refuse
+    // tant que son adresse n'est pas écrite.
     expect(
       egressDecision(policy, "mcp-interne", 8080, ["172.18.0.9"]).allowed,
     ).toBe(true);
+    const connexion = {
+      host: "mcp-interne",
+      port: 8080,
+      addresses: ["172.18.0.9"],
+    };
+    expect(gardeDesAdresses(admis("* mcp-interne"))(connexion)).toContain(
+      "mcp-interne se résout en 172.18.0.9",
+    );
+    expect(
+      gardeDesAdresses(admis("mcp-interne 172.18.0.9"))(connexion),
+    ).toBeNull();
+    expect(
+      gardeDesAdresses(admis("mcp-interne 172.18.0.0/16:8080"))(connexion),
+    ).toBeNull();
+    expect(
+      gardeDesAdresses(admis("mcp-interne 172.18.0.0/16:9090"))(connexion),
+    ).not.toBeNull();
+    // L'internet public passe sans rien écrire, sous toutes les écritures d'une adresse privée non.
+    expect(
+      gardeDesAdresses(admis("site.fr"))({
+        host: "site.fr",
+        port: 443,
+        addresses: ["93.184.215.14"],
+      }),
+    ).toBeNull();
+    for (const adresse of ["::ffff:127.0.0.1", "64:ff9b::7f00:1", "fd00::1"])
+      expect({
+        adresse,
+        refus:
+          gardeDesAdresses(admis("site.fr"))({
+            host: "site.fr",
+            port: 443,
+            addresses: [adresse],
+          }) !== null,
+      }).toEqual({ adresse, refus: true });
   });
 
   test("le journal dit ce qui est admis, ou que rien ne l'est", () => {
@@ -290,11 +327,16 @@ describe("le mandataire, de bout en bout sur la boucle locale", () => {
   test("il joint un hôte nommé, refuse un hôte non nommé et l'écrit à son journal", async () => {
     const port = await dehors();
     setEgressResolver(async (host) =>
-      host === "dehors.test" || host === "ailleurs.test" ? ["127.0.0.1"] : [],
+      host === "dehors.test"
+        ? ["127.0.0.1"]
+        : host === "ailleurs.test"
+          ? ["127.0.0.2"]
+          : [],
     );
     const journal: string[] = [];
+    // « dehors » est sur la boucle locale : son adresse est écrite, sans quoi la garde la refuse.
     const demarre = await demarrerSortie(
-      { SORTIE_HOTES: "dehors.test", SORTIE_ECOUTE: "127.0.0.1" },
+      { SORTIE_HOTES: "dehors.test 127.0.0.1", SORTIE_ECOUTE: "127.0.0.1" },
       { journal: (ligne) => journal.push(ligne), port: 0 },
     );
     if (!demarre.ok) throw new Error(demarre.erreur);
@@ -307,6 +349,70 @@ describe("le mandataire, de bout en bout sur la boucle locale", () => {
     expect(refus).toStartWith("HTTP/1.1 403");
     expect(journal.at(-1)).toBe(
       `sortie : connexion refusée vers ailleurs.test:${port}. ailleurs.test:${port} is not on this deployment's network allowlist. Pour l'ouvrir, l'exploitant l'ajoute à SORTIE_HOTES.`,
+    );
+  });
+
+  test("un nom admis qui se résout en adresse privée ou de bouclage est refusé, sauf adresse écrite dans la liste", async () => {
+    const port = await dehors();
+    let reponse = ["127.0.0.1"];
+    setEgressResolver(async (host) => (host === "site.test" ? reponse : []));
+    const journal: string[] = [];
+    const demarre = await demarrerSortie(
+      { SORTIE_HOTES: "site.test", SORTIE_ECOUTE: "127.0.0.1" },
+      { journal: (ligne) => journal.push(ligne), port: 0 },
+    );
+    if (!demarre.ok) throw new Error(demarre.erreur);
+    // Vers la boucle locale : un service de la machine du mandataire.
+    expect(await connectThrough(demarre.port, `site.test:${port}`)).toStartWith(
+      "HTTP/1.1 403",
+    );
+    expect(journal.at(-1)).toBe(
+      `sortie : connexion refusée vers site.test:${port}. site.test se résout en 127.0.0.1, une adresse privée ou réservée : un nom de SORTIE_HOTES ne mène qu'à l'internet public, ou à une adresse ou une plage que la liste écrit. Pour l'ouvrir, l'exploitant l'ajoute à SORTIE_HOTES.`,
+    );
+    // Vers une adresse privée, celle d'un service de la composition par exemple.
+    reponse = ["10.20.30.40"];
+    expect(await connectThrough(demarre.port, "site.test:443")).toStartWith(
+      "HTTP/1.1 403",
+    );
+    // Une seule adresse privée parmi des publiques suffit (*DNS rebinding*).
+    reponse = ["93.184.215.14", "172.18.0.4"];
+    expect(await connectThrough(demarre.port, "site.test:443")).toStartWith(
+      "HTTP/1.1 403",
+    );
+    // En clair aussi : une requête au proxy, par une socket, sans `fetch` (la garde des tests refuse
+    // un nom qui n'est pas local, même par un proxy).
+    reponse = ["127.0.0.1"];
+    const enClair = await new Promise<string>((resolve, reject) => {
+      const socket = connect(demarre.port, "127.0.0.1", () =>
+        socket.write(
+          `GET http://site.test:${port}/ HTTP/1.1\r\nHost: site.test:${port}\r\nConnection: close\r\n\r\n`,
+        ),
+      );
+      let vu = "";
+      socket.on("data", (chunk) => {
+        vu += chunk.toString();
+      });
+      socket.on("end", () => resolve(vu));
+      socket.on("error", reject);
+    });
+    expect(enClair).toStartWith("HTTP/1.1 403");
+    await stopEgressFilter();
+
+    // Écrite en toutes lettres dans la liste, l'adresse privée passe, sur ses ports.
+    reponse = ["127.0.0.1"];
+    const ecrite = await demarrerSortie(
+      {
+        SORTIE_HOTES: `site.test 127.0.0.1:${port}`,
+        SORTIE_ECOUTE: "127.0.0.1",
+      },
+      { journal: () => undefined, port: 0 },
+    );
+    if (!ecrite.ok) throw new Error(ecrite.erreur);
+    expect(await connectThrough(ecrite.port, `site.test:${port}`)).toStartWith(
+      "HTTP/1.1 200",
+    );
+    expect(await connectThrough(ecrite.port, "site.test:22")).toStartWith(
+      "HTTP/1.1 403",
     );
   });
 

@@ -141,6 +141,11 @@ if (role === "temoin") {
     { host: "sortie", port: 3128 },
     "ailleurs:8080",
   );
+  // Un nom admis (« interne ») qui se résout en adresse privée que la liste n'écrit pas.
+  resultats.sortie_tunnel_interne = await tunnel(
+    { host: "sortie", port: 3128 },
+    "interne:8080",
+  );
   resultats.resoudre_nomme = await http(
     "http://sortie:3128/resoudre?nom=dehors",
   );

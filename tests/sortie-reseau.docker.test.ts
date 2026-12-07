@@ -59,11 +59,19 @@ test.skipIf(!requis && reglage !== "on")(
     // Le port où le service « hote » écoute, dans l'espace réseau de l'hôte Docker : tiré au sort, pour
     // ne rien heurter sur la machine.
     const hotePort = 20_000 + Math.floor(Math.random() * 10_000);
+    // Le réseau qui sort, sur un sous-réseau tiré au sort, où « dehors » a une adresse fixe. Elle est
+    // privée : `SORTIE_HOTES` l'écrit, sans quoi la garde des adresses de `sortie` la refuserait.
+    // « interne », l'autre nom d'« ailleurs », est nommé sans son adresse : refusé par cette garde.
+    const base = `10.${200 + Math.floor(Math.random() * 50)}.${Math.floor(Math.random() * 256)}`;
+    const dehorsIpFixe = `${base}.10`;
     const env = {
       COMPUTER_NAMESPACE: projet,
-      SORTIE_HOTES: "dehors",
+      SORTIE_HOTES: `dehors ${dehorsIpFixe} interne`,
       BANC_DEPOT: DEPOT,
       BANC_HOTE_PORT: String(hotePort),
+      BANC_SOUS_RESEAU: `${base}.0/24`,
+      BANC_PLAGE: `${base}.128/25`,
+      BANC_DEHORS_IP: dehorsIpFixe,
     };
     const compose = (args: string[]) =>
       docker(
@@ -111,11 +119,19 @@ test.skipIf(!requis && reglage !== "on")(
       expect(inspect.status).toBe(0);
       const [vu] = JSON.parse(inspect.stdout) as Array<{
         Internal: boolean;
+        EnableIPv6: boolean;
         Options?: Record<string, string>;
         IPAM: { Config?: Array<{ Gateway?: string; Subnet?: string }> };
       }>;
       expect(vu?.Internal).toBe(true);
       expect(vu?.Options?.["com.docker.network.bridge.gateway_mode_ipv4"]).toBe(
+        "isolated",
+      );
+      // L'IPv6 coupée sur ce moteur-ci, quel que soit son défaut, et sa passerelle isolée sinon : une
+      // passerelle IPv6 joindrait l'hôte (revue de la PR 553). Chaque entrée d'IPAM est sans
+      // passerelle : une seconde, IPv6, ferait échouer la vérification qui suit.
+      expect(vu?.EnableIPv6).toBe(false);
+      expect(vu?.Options?.["com.docker.network.bridge.gateway_mode_ipv6"]).toBe(
         "isolated",
       );
       expect(
@@ -143,7 +159,7 @@ test.skipIf(!requis && reglage !== "on")(
         "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
         dehors,
       ]).stdout.trim();
-      expect(dehorsIp).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+      expect(dehorsIp).toBe(dehorsIpFixe);
 
       const sonde = (service: string, role: string, hoteIps: string[]) => {
         const run = compose([
@@ -203,6 +219,12 @@ test.skipIf(!requis && reglage !== "on")(
       expect(poste.sortie_tunnel_nomme).toStartWith("tunnel:");
       expect(poste.sortie_tunnel_nomme).toContain("dehors");
       expect(poste.sortie_tunnel_non_nomme).toStartWith("refus:HTTP/1.1 403");
+      // Un nom admis qui se résout en adresse privée que la liste n'écrit pas : refusé (la garde des
+      // adresses, revue de la PR 553).
+      expect(poste.sortie_tunnel_interne).toStartWith("refus:HTTP/1.1 403");
+      expect(poste.sortie_tunnel_interne).toContain(
+        "une adresse privée ou réservée",
+      );
       // La résolution par le mandataire : le nom nommé seulement.
       expect(poste.resoudre_nomme).toStartWith(
         '200:{"nom":"dehors","adresses":[',
@@ -218,9 +240,12 @@ test.skipIf(!requis && reglage !== "on")(
 
       // Ce que l'exploitant voit : ce que le mandataire admet, et chaque refus.
       const journal = compose(["logs", "--no-color", "sortie"]).stdout;
-      expect(journal).toContain("Admis : dehors");
+      expect(journal).toContain(`Admis : dehors, ${dehorsIpFixe}, interne.`);
       expect(journal).toContain(
         "sortie : connexion refusée vers ailleurs:8080.",
+      );
+      expect(journal).toContain(
+        "sortie : connexion refusée vers interne:8080. interne se résout en",
       );
       expect(journal).toContain(
         "sortie : résolution refusée pour ailleurs, absent de SORTIE_HOTES.",

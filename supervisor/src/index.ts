@@ -15,10 +15,10 @@ import {
   retireLegacyComputers,
   stop,
 } from "./docker";
-import { environmentFor } from "./environment";
+import { environmentFor, networkWarning } from "./environment";
 import { registerEntry } from "./identity";
 import { listenPort } from "./listen-port";
-import { legacyNamesFor, namesFor } from "./names";
+import { legacyNamesFor, NAMESPACE, namesFor } from "./names";
 
 /**
  * The container supervisor: the only thing here that holds the Docker socket.
@@ -66,6 +66,15 @@ if (!token) {
 const image =
   process.env.COMPUTER_IMAGE?.trim() || "openbot-agent-computer:latest";
 const network = process.env.COMPUTER_NETWORK?.trim() || undefined;
+// Escouade (#550) : des ordinateurs posés hors du réseau fermé de la composition se disent ici.
+const outsideClosedNetwork = networkWarning(process.env, NAMESPACE);
+if (outsideClosedNetwork)
+  console.warn(
+    JSON.stringify({
+      type: "computer-network-outside-closed",
+      message: outsideClosedNetwork,
+    }),
+  );
 const runtime = process.env.COMPUTER_RUNTIME?.trim() || undefined;
 const resolvedMemory = computerMemoryBytes(process.env.COMPUTER_MEMORY_BYTES);
 if (!resolvedMemory.ok) {
