@@ -30,7 +30,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   avecLeFichierMute,
+  bilanDesMutants,
+  type Jugement,
+  jugerLeLancement,
   lancerSuite,
+  ligneDuJugement,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -285,12 +289,16 @@ const MUTANTS: Mutant[] = [
   },
 ];
 
-/** Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. */
-async function passes(suite: Suite): Promise<boolean> {
+/**
+ * Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. Escouade
+ * (#517) : jugé par le juge commun (`jugerLeLancement`) : un fichier qui ne se charge plus rend le
+ * mutant INVALIDE, ni tué ni survivant.
+ */
+async function juger(suite: Suite): Promise<Jugement> {
   const run = await lancerSuite(["test", ...suite.files], {
     cwd: join(ROOT, suite.cwd),
   });
-  return run.ok;
+  return jugerLeLancement(run);
 }
 
 // Escouade (#354) : chaque texte de chaque mutant, mesuré ou non, avant la première suite.
@@ -304,7 +312,7 @@ verifierLesTextes(
 
 const suites = [FILTER, POLICY, WIRING];
 for (const suite of suites) {
-  if (!(await passes(suite))) {
+  if ((await juger(suite)).verdict !== "survit") {
     console.error(
       `${suite.cwd}/${suite.files.join(", ")} échoue sans mutant : rien à mesurer.`,
     );
@@ -313,7 +321,7 @@ for (const suite of suites) {
 }
 
 const wanted = new Set(process.argv.slice(2).map(Number));
-const results: { number: number; name: string; killed: boolean }[] = [];
+const results: { number: number; name: string; jugement: Jugement }[] = [];
 for (const [index, mutant] of MUTANTS.entries()) {
   const number = index + 1;
   if (wanted.size > 0 && !wanted.has(number)) continue;
@@ -334,22 +342,28 @@ for (const [index, mutant] of MUTANTS.entries()) {
     console.error(`${number}. ${mutant.name} : le mutant ne change rien.`);
     process.exit(1);
   }
-  const killed = await avecLeFichierMute(path, original, mutated, async () => {
-    for (const suite of mutant.suites) if (!(await passes(suite))) return true;
-    return false;
-  });
-  results.push({ number, name: mutant.name, killed });
+  // Escouade (#517) : la première suite qui ne passe pas décide, comme avant ; les suivantes ne
+  // sont pas lancées.
+  const jugement = await avecLeFichierMute(
+    path,
+    original,
+    mutated,
+    async (): Promise<Jugement> => {
+      for (const suite of mutant.suites) {
+        const lu = await juger(suite);
+        if (lu.verdict !== "survit") return lu;
+      }
+      return { verdict: "survit" };
+    },
+  );
+  results.push({ number, name: mutant.name, jugement });
   if (readFileSync(path, "utf8") !== original) {
     console.error(`${mutant.file} n'a pas été rendu tel quel.`);
     process.exit(1);
   }
 }
 
-for (const { number, name, killed } of results) {
-  console.log(`${killed ? "tué    " : "SURVIT "} ${number}. ${name}`);
+for (const { number, name, jugement } of results) {
+  console.log(ligneDuJugement(jugement, `${number}. ${name}`));
 }
-const survivors = results.filter((result) => !result.killed);
-console.log(
-  `\n${results.length - survivors.length}/${results.length} mutants tués.`,
-);
-process.exit(survivors.length === 0 ? 0 : 1);
+process.exit(bilanDesMutants(results.map((result) => result.jugement.verdict)));

@@ -17,7 +17,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   avecLeFichierMute,
+  bilanDesMutants,
+  type Jugement,
+  jugerLeLancement,
   lancerSuite,
+  ligneDuJugement,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -251,10 +255,14 @@ const MUTANTS: Mutant[] = [
  * Lancée avec le Bun qui fait tourner ce script, sans shell : sous Windows, `cmd.exe` lirait le `|` d'un filtre
  * `-t` comme un tube.
  */
-/** Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. */
-async function runSuite(suite: string, where: Where): Promise<boolean> {
+/**
+ * Escouade (#354) : par le lanceur commun, avec sa borne ; un délai dépassé ne passe pas. Escouade
+ * (#517) : jugé par le juge commun (`jugerLeLancement`) : un fichier qui ne se charge plus rend le
+ * mutant INVALIDE, ni tué ni survivant.
+ */
+async function runSuite(suite: string, where: Where): Promise<Jugement> {
   const run = await lancerSuite(["test", suite], { cwd: join(ROOT, where) });
-  return run.ok;
+  return jugerLeLancement(run);
 }
 
 // Escouade (#354) : chaque texte de chaque mutant, mesuré ou non, avant la première suite.
@@ -270,13 +278,13 @@ const runs = new Map<string, Mutant>();
 for (const mutant of MUTANTS)
   runs.set(`${mutant.where ?? "server"} ${mutant.suite}`, mutant);
 for (const [run, { suite, where }] of runs) {
-  if (!(await runSuite(suite, where ?? "server"))) {
+  if ((await runSuite(suite, where ?? "server")).verdict !== "survit") {
     console.error(`${run} échoue sans mutant : rien à mesurer.`);
     process.exit(1);
   }
 }
 
-const results: { name: string; killed: boolean }[] = [];
+const results: { name: string; jugement: Jugement }[] = [];
 for (const mutant of MUTANTS) {
   const path = join(ROOT, mutant.file);
   const original = readFileSync(path, "utf8");
@@ -291,17 +299,13 @@ for (const mutant of MUTANTS) {
     }
     mutated = mutated.replace(from, () => to);
   }
-  const passed = await avecLeFichierMute(path, original, mutated, () =>
+  const jugement = await avecLeFichierMute(path, original, mutated, () =>
     runSuite(mutant.suite, mutant.where ?? "server"),
   );
-  results.push({ name: mutant.name, killed: !passed });
+  results.push({ name: mutant.name, jugement });
 }
 
-for (const { name, killed } of results) {
-  console.log(`${killed ? "tué    " : "SURVIT "} ${name}`);
+for (const { name, jugement } of results) {
+  console.log(ligneDuJugement(jugement, name));
 }
-const survivors = results.filter((result) => !result.killed);
-console.log(
-  `\n${results.length - survivors.length}/${results.length} mutants tués.`,
-);
-process.exit(survivors.length === 0 ? 0 : 1);
+process.exit(bilanDesMutants(results.map((result) => result.jugement.verdict)));
