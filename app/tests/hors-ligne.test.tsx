@@ -61,7 +61,7 @@ function network(online: boolean) {
 }
 
 const OFFLINE =
-  "You're offline. Your messages will be sent when you're back online, as long as you stay in this conversation.";
+  "You're offline. Your messages will be sent when you're back online, as long as this page stays open.";
 
 test("the offline notice appears in a polite status region while offline, and goes once back online", async () => {
   const view = render(<OfflineNotice />);
@@ -88,7 +88,7 @@ test("en français, le bandeau dit hors ligne, et le message en attente ce qu'il
     const view = render(<OfflineNotice />);
     act(() => network(false));
     expect(view.getByRole("status").textContent).toBe(
-      "Vous êtes hors ligne. Vos messages partiront au retour du réseau, si vous restez dans cette conversation.",
+      "Vous êtes hors ligne. Vos messages partiront au retour du réseau, si cette page reste ouverte.",
     );
     expect(waitingForNetwork()).toBe("En attente du réseau");
   } finally {

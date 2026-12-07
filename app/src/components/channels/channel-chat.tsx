@@ -1377,9 +1377,22 @@ export function ChannelChat({
      * as sent: the box emptied, and the words were gone on the next reload.
      */
     let started = false;
+    /*
+     * Escouade (#555) : un run qui échoue quand la personne a quitté la conversation. L'abonnement de
+     * l'écran, qui dit l'échec (`fail`), est parti avec elle ; un tour lancé après son départ (la file
+     * hors ligne, `composer/offline-outbox.ts`) ne saurait donc pas qu'il a échoué, et ses messages
+     * seraient perdus. Il le sait par ici.
+     */
+    let failedAway = false;
     const watching = target.subscribe({
       onRunInitialized: () => {
         started = true;
+      },
+      onRunFailed: () => {
+        if (!onScreen.current) failedAway = true;
+      },
+      onRunErrorEvent: () => {
+        if (!onScreen.current) failedAway = true;
       },
     });
     streamBroke.current = false;
@@ -1438,6 +1451,10 @@ export function ChannelChat({
         if (shown !== target.messages) target.setMessages(shown);
         setRunError({ reason: RETRY_WOULD_REDO, retryable: false });
       }
+    }
+    if (failedAway && turnFailure.current === null) {
+      // Personne ne le lit : l'envoi échoue, et ce qui l'attendait le remet en attente.
+      throw new Error(NOT_SENT);
     }
     if (!started && turnFailure.current === null && awaitingReply.current) {
       awaitingReply.current = false;
