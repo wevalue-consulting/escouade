@@ -345,13 +345,27 @@ export function refreshPluginServerMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/**
+ * Escouade (#522) : la réponse est lue. Le retrait va au bout même quand le registre échoue sur une
+ * étape, et `notRecorded` compte alors ce que le registre n'a pas pu inscrire, pour que la page le
+ * dise à part.
+ */
 export function removePluginServerMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (serverId: string) => {
-      await client(`/api/plugins/servers/${encodeURIComponent(serverId)}`, {
-        method: "DELETE",
-        fallback: FALLBACK,
-      });
+    mutationFn: async (serverId: string): Promise<{ notRecorded?: number }> => {
+      const response = await client(
+        `/api/plugins/servers/${encodeURIComponent(serverId)}`,
+        {
+          method: "DELETE",
+          fallback: FALLBACK,
+        },
+      );
+      const body = (await response.json().catch(() => null)) as {
+        notRecorded?: unknown;
+      } | null;
+      return typeof body?.notRecorded === "number" && body.notRecorded > 0
+        ? { notRecorded: body.notRecorded }
+        : {};
     },
     onSettled: () => invalidatePlugins(queryClient),
   });

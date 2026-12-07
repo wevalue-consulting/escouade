@@ -1388,11 +1388,21 @@ export function createApp(
       );
     }
 
-    if (revoked) {
-      await peopleStore.retireOwned(userId, context.var.actor.id);
-    }
+    /*
+     * Escouade (#522) : le retrait va au bout même quand le registre échoue sur l'un des accès, et
+     * la réponse le dit à part (`notRecorded`, un nombre) : la personne est retirée, ses accès
+     * aussi, et l'administrateur sait que le registre en a manqué. Le journal du serveur garde
+     * chacun (`connector-retire-not-recorded`).
+     */
+    const retirement = revoked
+      ? await peopleStore.retireOwned(userId, context.var.actor.id)
+      : undefined;
+    const notRecorded = retirement?.notRecorded;
 
-    return context.json({ person: await peopleStore.find(userId) });
+    return context.json({
+      person: await peopleStore.find(userId),
+      ...(notRecorded ? { notRecorded } : {}),
+    });
   });
 
   /*
@@ -1581,20 +1591,36 @@ export function createApp(
         });
         if (personToken) {
           // Escouade (#494) : et le connecteur, pour que la page Identifiants dise ce qui s'est passé.
-          const { id, revokedAt, connector, disconnect, ...vendorRevocation } =
-            personToken;
+          const {
+            id,
+            revokedAt,
+            connector,
+            disconnect,
+            notRecorded,
+            alsoEnded,
+            ...vendorRevocation
+          } = personToken;
           return context.json({
             credential: { id, revokedAt },
             vendorRevocation,
             connector,
             disconnect,
+            // Escouade (#522) : l'autre connecteur de La Suite tombé avec, et un registre en échec.
+            ...(alsoEnded ? { alsoEnded } : {}),
+            ...(notRecorded ? { notRecorded } : {}),
           });
         }
+        /*
+         * Escouade (#522) : révoqué, même quand le registre échoue ; l'échec est dit à part
+         * (`notRecorded`), comme pour le jeton d'une personne.
+         */
+        const { notRecorded, ...credential } = await credentialService.revoke(
+          context.req.param("credentialId"),
+          context.var.actor.id,
+        );
         return context.json({
-          credential: await credentialService.revoke(
-            context.req.param("credentialId"),
-            context.var.actor.id,
-          ),
+          credential,
+          ...(notRecorded ? { notRecorded } : {}),
         });
       } catch (error) {
         // Not found or already revoked: the second click on Revoke, answered as what it is.

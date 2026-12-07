@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { type AuditStore, recordAuditEvent } from "./audit";
 import type { Database } from "./db/client";
 import { reasonWithoutStatement } from "./db/query-failure";
-import { type credentialKind, credentials } from "./db/schema";
+import {
+  type credentialKind,
+  credentials,
+  mcpServers,
+  users,
+} from "./db/schema";
 import {
   environmentKeyRefusal,
   MODEL_KEY_VARIABLE,
@@ -107,6 +112,85 @@ export type CredentialStatus = {
   metadata: Record<string, unknown>;
   revokedAt: Date | null;
 };
+
+/**
+ * Escouade (#522) : une ligne de la page Identifiants, avec les noms de ce que ses clés désignent.
+ *
+ * La page montrait la clé du connecteur (`provider`) et l'identifiant de la personne (`keyId`), pas
+ * leurs noms. Elle reçoit au plus deux noms de plus, et rien d'autre : ce que l'administrateur voit déjà
+ * ailleurs.
+ * - `providerName` : le titre du connecteur, celui de la page Connecteurs, pour un identifiant rangé
+ *   sous un connecteur (`mcp`, `mcp_oauth_client`, `mcp_user_token`).
+ * - `ownerName` : la personne d'un `mcp_user_token`, comme la page Personnes la nomme, par son nom,
+ *   ou son adresse quand elle n'en a pas.
+ * Absents quand la ligne qu'ils nommeraient n'existe plus (un connecteur retiré, une personne
+ * effacée) : la page montre alors la clé, comme avant.
+ */
+export type CredentialListing = CredentialStatus & {
+  providerName?: string;
+  ownerName?: string;
+};
+
+/** Les genres rangés sous un connecteur : leur `provider` est l'id du serveur. */
+const KINDS_FILED_UNDER_A_CONNECTOR = new Set<CredentialKind>([
+  "mcp",
+  "mcp_oauth_client",
+  "mcp_user_token",
+]);
+
+/**
+ * Escouade (#522) : les noms de la page Identifiants ({@link CredentialListing}), lus en deux
+ * requêtes, quel que soit le nombre de lignes. Seuls le titre du connecteur, le nom et l'adresse
+ * de la personne sont lus ; seuls le titre et le nom (ou l'adresse) sont rendus.
+ */
+export function credentialNamesReader(database: Database) {
+  return async (rows: CredentialStatus[]): Promise<CredentialListing[]> => {
+    const serverIds = [
+      ...new Set(
+        rows
+          .filter((row) => KINDS_FILED_UNDER_A_CONNECTOR.has(row.kind))
+          .map((row) => row.provider),
+      ),
+    ];
+    const ownerIds = [
+      ...new Set(
+        rows
+          .filter((row) => row.kind === "mcp_user_token")
+          .map((row) => row.keyId),
+      ),
+    ];
+    const servers =
+      serverIds.length > 0
+        ? await database
+            .select({ id: mcpServers.id, title: mcpServers.title })
+            .from(mcpServers)
+            .where(inArray(mcpServers.id, serverIds))
+        : [];
+    const owners =
+      ownerIds.length > 0
+        ? await database
+            .select({ id: users.id, name: users.name, email: users.email })
+            .from(users)
+            .where(inArray(users.id, ownerIds))
+        : [];
+    const titles = new Map(servers.map((server) => [server.id, server.title]));
+    const people = new Map(
+      owners.map((owner) => [owner.id, owner.name || owner.email]),
+    );
+    return rows.map((row) => {
+      const providerName = KINDS_FILED_UNDER_A_CONNECTOR.has(row.kind)
+        ? titles.get(row.provider)
+        : undefined;
+      const ownerName =
+        row.kind === "mcp_user_token" ? people.get(row.keyId) : undefined;
+      return {
+        ...row,
+        ...(providerName ? { providerName } : {}),
+        ...(ownerName ? { ownerName } : {}),
+      };
+    });
+  };
+}
 
 type StoredCredential = {
   id: string;
@@ -698,7 +782,9 @@ export type CredentialInput = {
   actorUserId?: string;
 };
 
-export type CredentialAdminService = CredentialStatusReader & {
+export type CredentialAdminService = {
+  /** Escouade (#522) : avec les noms de ce que les clés désignent, quand ils sont fournis. */
+  list: () => Promise<CredentialListing[]>;
   create: (input: CredentialInput) => Promise<CredentialStatus>;
   rotate: (
     input: CredentialInput & { previousCredentialId: string },
@@ -709,6 +795,8 @@ export type CredentialAdminService = CredentialStatusReader & {
   ) => Promise<{
     id: string;
     revokedAt: Date;
+    /** Escouade (#522) : révoqué, mais le registre n'a pas pu l'inscrire. */
+    notRecorded?: true;
   }>;
 };
 
@@ -860,20 +948,45 @@ export async function rotateCredential(
   };
 }
 
+/**
+ * Révoque un identifiant au coffre, puis l'inscrit au registre.
+ *
+ * Escouade (#522) : UN REGISTRE QUI ÉCHOUE NE DÉFAIT PAS LA RÉVOCATION, comme pour le jeton d'une
+ * personne depuis #494. Le coffre est déjà écrit : l'identifiant EST révoqué. Avant, l'échec du
+ * registre remontait, la route répondait 500 et la page Identifiants affichait une erreur pour un
+ * identifiant bel et bien révoqué, puis un 404 au second clic. L'échec est maintenant dit à part :
+ * `notRecorded` dans la réponse, et une ligne au journal du serveur
+ * (`credential-revoke-not-recorded`), qui ne porte que des identifiants et la raison sans requête.
+ * Une révocation refusée par le coffre (introuvable, déjà révoquée) lève toujours, avant le
+ * registre.
+ */
 export async function revokeCredential(
   service: CredentialService,
   credentialId: string,
   actorUserId?: string,
-) {
+): Promise<{ id: string; revokedAt: Date; notRecorded?: true }> {
   const revokedAt = await service.store.revoke(credentialId);
 
-  await recordAuditEvent(service.auditStore, {
-    eventType: "credential.revoked",
-    targetType: "credential",
-    targetId: credentialId,
-    actorUserId,
-    payload: {},
-  });
+  try {
+    await recordAuditEvent(service.auditStore, {
+      eventType: "credential.revoked",
+      targetType: "credential",
+      targetId: credentialId,
+      actorUserId,
+      payload: {},
+    });
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        type: "credential-revoke-not-recorded",
+        credential: credentialId,
+        ...(actorUserId ? { actor: actorUserId } : {}),
+        note: "A credential was revoked in the vault and the audit trail could not record it. The credential is revoked; this line is the only record of it.",
+        error: reasonWithoutStatement(error),
+      }),
+    );
+    return { id: credentialId, revokedAt, notRecorded: true };
+  }
 
   return { id: credentialId, revokedAt };
 }
@@ -892,6 +1005,11 @@ export function createCredentialAdminService(
     provider?: ModelProvider;
     environment?: Record<string, string | undefined>;
   } = {},
+  /**
+   * Escouade (#522) : les noms de la page Identifiants ({@link credentialNamesReader}). Absent, la
+   * liste est celle du coffre, sans nom, comme avant.
+   */
+  names?: (rows: CredentialStatus[]) => Promise<CredentialListing[]>,
 ): CredentialAdminService {
   const service = { encryptionKey, store, auditStore };
   const refuseModelWithoutAddress = (input: CredentialInput) => {
@@ -904,7 +1022,10 @@ export function createCredentialAdminService(
   };
 
   return {
-    list: store.list,
+    list: async () => {
+      const rows = await store.list();
+      return names ? names(rows) : rows;
+    },
     create: async (input) => {
       refuseModelWithoutAddress(input);
       return createCredential(service, input);

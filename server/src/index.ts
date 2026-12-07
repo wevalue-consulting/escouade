@@ -197,6 +197,7 @@ import {
 import {
   createCredentialAdminService,
   createCredentialStore,
+  credentialNamesReader,
   resolveModelApiKey,
 } from "./credentials";
 import { createDatabase } from "./db/client";
@@ -3109,6 +3110,8 @@ const app = createApp(
     createAuditStore(database),
     // Escouade (#175) : une clé de genre « Modèle » exige l'adresse du fournisseur du paquet.
     { provider: runtimeModel.provider, environment: process.env },
+    // Escouade (#522) : la page Identifiants nomme le connecteur et la personne.
+    credentialNamesReader(database),
   ),
   createPackageStatusReader(database),
   // The runtime call: the model, per-actor agent loading, and the two identity
