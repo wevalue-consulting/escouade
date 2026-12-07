@@ -60,6 +60,7 @@ const request = (
     scope: string;
     target?: unknown;
     args?: unknown;
+    notionDestination?: unknown;
   } = {
     toolRef: "microsoft-365/create_event",
     scope: "microsoft-365",
@@ -424,6 +425,42 @@ test("le tableau « Vous attendent » d'un collègue IA dit la raison en frança
   expect(view.getByText("Cliquer sur le bouton « Envoyer »")).toBeTruthy();
   expect(view.container.textContent ?? "").not.toContain(cas.policy.reason);
 });
+
+for (const [surface, afficher] of [
+  ["la liste des validations", () => <WaitingForYou />],
+  ["le tableau du collègue IA", () => <BotNeedsYou agentId="assistant" />],
+] as const) {
+  test(`${surface} affiche la destination de la création de pages Notion`, async () => {
+    serving([
+      request(
+        "pages-notion",
+        {
+          behaviour: "ask",
+          source: "default",
+          reason: "You asked to review changes before they happen.",
+          reasonId: "review_changes",
+        },
+        {
+          toolRef: "notion/notion-create-pages",
+          scope: "notion",
+          args: {
+            parent: { database_id: "00000000-0000-4000-8000-000000000001" },
+            pages: [{ properties: { title: "Ordre du jour" } }],
+          },
+          notionDestination: { kind: "database", title: "Assemblées" },
+        },
+      ),
+    ]);
+    const view = draw(afficher());
+    const details = await view.findByLabelText("Ce qui serait envoyé");
+    const destination = within(details).getByText("Destination", {
+      selector: "dt",
+    });
+    expect(destination.nextElementSibling?.textContent).toBe(
+      "Dans la base « Assemblées »",
+    );
+  });
+}
 
 /*
  * Escouade (#470) : sous le titre, ce que l'action enverrait disait « Text », « Submit » et « Yes ».
