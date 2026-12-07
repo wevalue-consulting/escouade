@@ -5,7 +5,7 @@ import {
   ThreadAlreadyRunningError,
   ɵGLOBAL_STORE,
 } from "@copilotkit/runtime/v2";
-import { notRun } from "@openbot/shared/approval-outcomes";
+import { MAYBE_RUN, notRun } from "@openbot/shared/approval-outcomes";
 import { signalRunnerStop } from "@openbot/toolkit/run-stop";
 import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
@@ -234,7 +234,9 @@ const NOT_RUN_HEAD = notRun("\u0000").split("\u0000")[0] ?? "Not run: ";
  * - 1, une réponse « non exécuté » : tout texte qui commence comme celles de `notRun`
  *   (`Not run: `), celle que l'app donne à un appel resté sans résultat
  *   (`repairUnansweredToolCalls`) comme celles du serveur (approbation retirée, étape à côté d'une
- *   étape retenue, étape après un échec) ;
+ *   étape retenue, étape après un échec) ; et « peut-être exécuté » (`MAYBE_RUN`, #423), celle que
+ *   l'app donne à un appel d'application resté sans résultat qui a pu écrire : elle ne dit pas ce
+ *   qui s'est passé, et un vrai résultat la remplace ;
  * - 2, tout autre résultat, y compris un contenu que l'app ne sait pas lire.
  */
 function resultRank(message: unknown): 0 | 1 | 2 {
@@ -255,7 +257,7 @@ function resultRank(message: unknown): 0 | 1 | 2 {
   } catch {
     // Pas du JSON : un texte, lu plus bas.
   }
-  return text.startsWith(NOT_RUN_HEAD) ? 1 : 2;
+  return text.startsWith(NOT_RUN_HEAD) || text === MAYBE_RUN ? 1 : 2;
 }
 
 /**

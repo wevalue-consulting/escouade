@@ -6,6 +6,7 @@ import { defer, from, mergeMap } from "rxjs";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { agentComponentsQueryOptions } from "@/lib/components/queries";
 import { botOfAgent } from "@/lib/copilot/active-bot";
+import { readsOf } from "@/lib/copilot/repair-history";
 import {
   type CapabilityKey,
   myCapabilitiesQueryOptions,
@@ -191,6 +192,38 @@ export async function factsFor(
     refusedTools: new Set(allowed?.refusedTools ?? []),
     skills: new Set((granted?.skills ?? []).map((skill) => skill.slug)),
   };
+}
+
+/** Escouade (#423) : l'attente de la liste des outils, celle de la lecture du fil (`readThreadMessages`). */
+const APP_READS_DEADLINE_MS = 1500;
+
+/**
+ * Escouade (#423) : les outils d'application de ce collègue IA qui ne font que lire, pour la
+ * réparation de l'historique (`readsOf`, `repairUnansweredToolCalls`).
+ *
+ * Lus par la même requête que l'offre ci-dessus, déjà en cache le plus souvent. Ne lève jamais, et
+ * n'attend pas plus que la lecture du fil qu'elle accompagne (`deadlineMs`) : le message de la
+ * personne attend derrière. Une liste illisible ou trop lente ne connaît aucune lecture, et chaque
+ * appel d'application sans réponse est alors dit peut-être exécuté.
+ */
+export async function appReadsFor(
+  queries: QueryClient,
+  botId: string,
+  deadlineMs = APP_READS_DEADLINE_MS,
+): Promise<ReadonlySet<string>> {
+  const plugins = agentPluginsQueryOptions(botId);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const granted = await Promise.race([
+    fact(
+      queries.getQueryData(plugins.queryKey),
+      () => queries.prefetchQuery({ ...plugins, staleTime: FRESH_MS }),
+      () => queries.fetchQuery(plugins),
+    ),
+    new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), deadlineMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
+  return readsOf(granted);
 }
 
 /** No Bot to ask about: nothing that depends on one is offered, the computer included. */

@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
-import { repairUnansweredToolCalls } from "../src/lib/copilot/repair-history";
+import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
+import {
+  readsOf,
+  repairUnansweredToolCalls,
+  UNANSWERED,
+} from "../src/lib/copilot/repair-history";
 
 /**
  * A stored thread must remain provider-valid even when a tool call lost its result.
@@ -213,5 +218,110 @@ describe("repairUnansweredToolCalls without an id source", () => {
     expect(result.toolCallId).toBe("call-1");
     // A real id, not an empty string and not the call's own id.
     expect(result.id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+/**
+ * Escouade (#423) : un appel d'application resté sans réponse a pu écrire chez le fournisseur.
+ *
+ * Après un Stop, une écriture partie va à son terme (PR 417), mais sa réponse n'arrive jamais dans le
+ * fil. « Not run: … Run it again » faisait refaire l'invitation ou le brouillon : un doublon. Le
+ * navigateur ne sait pas pourquoi un appel est resté sans réponse ; il sait seulement, par la liste
+ * des outils du collègue IA, lesquels ne font que lire.
+ */
+describe("Escouade (#423) : un appel d'application sans réponse qui a pu écrire", () => {
+  const app = (id: string, tool: string) => call(id, `mcp__agenda__${tool}`);
+  const answerTo = (repaired: ReadonlyArray<Message>, id: string) =>
+    (
+      repaired.find(
+        (message) =>
+          message.role === "tool" &&
+          (message as { toolCallId?: string }).toolCallId === id,
+      ) as { content?: string } | undefined
+    )?.content;
+  const calling = (...calls: ReturnType<typeof call>[]) =>
+    [
+      { id: "a1", role: "assistant", content: "", toolCalls: calls },
+    ] as Message[];
+  const reads = readsOf({
+    tools: [
+      { toolName: "mcp__agenda__list_events", read: true },
+      { toolName: "mcp__agenda__create_event", read: false },
+      // Sans `read`, le serveur ne dit pas que c'est une lecture : c'est une écriture.
+      { toolName: "mcp__agenda__delete_event" },
+    ],
+  });
+
+  test("une écriture est dite peut-être exécutée, à vérifier avant de la refaire", () => {
+    const repaired = repairUnansweredToolCalls(
+      calling(app("c1", "create_event")),
+      ids,
+      reads,
+    );
+    const answer = answerTo(repaired, "c1");
+    expect(answer).toBe(MAYBE_RUN);
+    expect(answer?.startsWith("Not run")).toBe(false);
+    expect(answer).toContain(
+      "Check whether it happened before running it again",
+    );
+  });
+
+  test("une lecture que la liste marque comme telle garde « non exécuté »", () => {
+    const repaired = repairUnansweredToolCalls(
+      calling(app("c1", "list_events"), app("c2", "create_event")),
+      ids,
+      reads,
+    );
+    expect(answerTo(repaired, "c1")).toBe(UNANSWERED);
+    expect(answerTo(repaired, "c2")).toBe(MAYBE_RUN);
+  });
+
+  test("un outil que la liste ne marque pas en lecture, ou qu'elle ne connaît pas, est une écriture", () => {
+    const repaired = repairUnansweredToolCalls(
+      calling(app("c1", "delete_event"), app("c2", "move_event")),
+      ids,
+      reads,
+    );
+    expect(answerTo(repaired, "c1")).toBe(MAYBE_RUN);
+    expect(answerTo(repaired, "c2")).toBe(MAYBE_RUN);
+  });
+
+  test("sans la liste des outils, tout appel d'application sans réponse est dit peut-être exécuté", () => {
+    const messages = calling(app("c1", "list_events"));
+    // La liste n'a pas pu être lue.
+    expect(
+      answerTo(
+        repairUnansweredToolCalls(messages, ids, readsOf(undefined)),
+        "c1",
+      ),
+    ).toBe(MAYBE_RUN);
+    // Un appelant qui ne la passe pas (la reprise après une main rendue, la relance d'un flux cassé).
+    expect(answerTo(repairUnansweredToolCalls(messages, ids), "c1")).toBe(
+      MAYBE_RUN,
+    );
+  });
+
+  test("une étape du navigateur jamais faite garde « non exécuté », liste ou pas", () => {
+    for (const known of [reads, readsOf(undefined)]) {
+      const repaired = repairUnansweredToolCalls(
+        calling(call("c1", "showBarChart"), call("c2", "computer_click")),
+        ids,
+        known,
+      );
+      expect(answerTo(repaired, "c1")).toBe(UNANSWERED);
+      expect(answerTo(repaired, "c2")).toBe(UNANSWERED);
+    }
+  });
+
+  test("seul `read: true` fait une lecture", () => {
+    expect([
+      ...readsOf({
+        tools: [
+          { toolName: "mcp__a__lire", read: true },
+          { toolName: "mcp__a__ecrire", read: false },
+          { toolName: "mcp__a__inconnu" },
+        ],
+      }),
+    ]).toEqual(["mcp__a__lire"]);
   });
 });

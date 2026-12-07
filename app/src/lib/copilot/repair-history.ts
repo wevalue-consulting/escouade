@@ -1,5 +1,5 @@
 import type { Message } from "@ag-ui/core";
-import { notRun } from "@openbot/shared/approval-outcomes";
+import { MAYBE_RUN, notRun } from "@openbot/shared/approval-outcomes";
 import { newId } from "../new-id";
 import { withoutWaitingPlaceholders } from "./approval-context";
 
@@ -11,10 +11,75 @@ import { withoutWaitingPlaceholders } from "./approval-context";
  * What a call nothing answered is answered with, in the voice of every "not run" result (see
  * `notRun`). It used to say only "Do not assume it succeeded", and a Bot told that much did nothing
  * with the gap: it neither fetched the thing again nor said in its answer that it was missing.
+ *
+ * Escouade (#423) : sauf pour un appel d'application qui a pu écrire (`answerForUnanswered`).
  */
 export const UNANSWERED = notRun(
   "no result came back for this call before the conversation moved on.",
 );
+
+/**
+ * Escouade (#423) : le nom que porte, dans la conversation, l'appel d'un outil d'application
+ * (`mcp__<serveur>__<outil>`, `toolNameFor` côté serveur). Ces appels partent du serveur, chez le
+ * fournisseur : le navigateur ne les exécute pas, et ne sait pas s'ils ont eu lieu.
+ */
+const APP_TOOL_PREFIX = "mcp__";
+
+/** Escouade (#423) : aucune lecture connue. Tout appel d'application y est une écriture. */
+export const NO_KNOWN_READS: ReadonlySet<string> = new Set();
+
+/**
+ * Escouade (#423) : les outils d'application que la liste des outils du collègue IA marque comme des
+ * lectures, par leur nom dans la conversation.
+ *
+ * LA LISTE EST CELLE DU SERVEUR, ET SA RÈGLE AUSSI. `GET /api/plugins/for/:id` rend, pour chaque
+ * outil accordé, `read` : la réponse de `classifyTool`, la règle avec laquelle le serveur décide de la
+ * carte de validation (`plugin-store/grants.ts`). Tout outil que rien ne dit en lecture seule y est une
+ * écriture. C'est la source la plus sûre que le navigateur ait : l'effet d'une carte de validation ne
+ * dit rien d'une écriture qu'une règle laisse passer sans carte, et une liste de connecteurs tenue
+ * ici ne couvrirait ni un serveur MCP ni une application d'un courtier.
+ *
+ * Seul `read: true` fait une lecture : un `read` absent, faux ou d'une autre forme, une liste
+ * illisible (`undefined`), laissent l'outil parmi les écritures.
+ */
+export function readsOf(
+  granted:
+    | {
+        tools?: ReadonlyArray<{ toolName?: unknown; read?: unknown }>;
+      }
+    | undefined,
+): ReadonlySet<string> {
+  const reads = new Set<string>();
+  for (const tool of granted?.tools ?? [])
+    if (tool.read === true && typeof tool.toolName === "string")
+      reads.add(tool.toolName);
+  return reads;
+}
+
+/**
+ * Escouade (#423) : la réponse que reçoit un appel resté sans réponse, selon ce qu'il a pu faire.
+ *
+ * UN APPEL D'APPLICATION QUI A PU ÉCRIRE N'EST PAS « NON EXÉCUTÉ ». Après un Stop, une écriture déjà
+ * partie chez le fournisseur va à son terme (PR 417), mais sa réponse n'est ni émise ni gardée dans le
+ * fil. Dite « Not run: … Run it again », elle était refaite : deux invitations, deux brouillons. Le
+ * navigateur ne sait pas pourquoi l'appel est resté sans réponse (Stop, page rechargée, serveur
+ * arrêté, validation encore en attente), seulement ce que l'outil peut faire : un appel d'application
+ * que `reads` ne connaît pas comme lecture reçoit `MAYBE_RUN`, à vérifier avant de refaire.
+ *
+ * Tout autre appel garde `UNANSWERED`, comme avant. Une lecture refaite ne fait rien deux fois. Une
+ * étape que le navigateur exécute lui-même (ordinateur, carte, composant), jamais faite parce que le
+ * flux a cassé (`broken-stream.ts`), n'a pas eu lieu, et « Not run » est vrai. Les autres outils d'un
+ * collègue IA, hors application, n'ont pas de marque de lecture qui arrive jusqu'ici : ils ne
+ * changent pas.
+ */
+export function answerForUnanswered(
+  name: string,
+  reads: ReadonlySet<string>,
+): string {
+  return name.startsWith(APP_TOOL_PREFIX) && !reads.has(name)
+    ? MAYBE_RUN
+    : UNANSWERED;
+}
 
 /** A tool result message, which AG-UI models as its own role. */
 type ToolResult = { role: "tool"; toolCallId: string };
@@ -129,6 +194,11 @@ export function repairUnansweredToolCalls(
    * repair branch, which every test avoided by passing its own. Biome said so, as an unused import.
    */
   mintId: () => string = newId,
+  /*
+   * Escouade (#423) : les outils d'application connus pour ne faire que lire (`readsOf`). Sans eux,
+   * tout appel d'application sans réponse est dit peut-être exécuté : le défaut est le prudent.
+   */
+  reads: ReadonlySet<string> = NO_KNOWN_READS,
 ): ReadonlyArray<Message> {
   /*
    * A held step's stand-in is not its answer. Counted as one, it sat right after the call, so the
@@ -188,7 +258,7 @@ export function repairUnansweredToolCalls(
             id: mintId(),
             role: "tool",
             toolCallId: call.id,
-            content: UNANSWERED,
+            content: answerForUnanswered(call.function.name, reads),
           } as Message),
       );
       // A duplicated call id may only receive one repair result.

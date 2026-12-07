@@ -8,6 +8,7 @@ import { of } from "rxjs";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { agentComponentsQueryOptions } from "@/lib/components/queries";
 import {
+  appReadsFor,
   type BotFacts,
   factsFor,
   heldComponent,
@@ -263,4 +264,45 @@ test("a server that says nothing of refused tools offers them all, as before", (
       "computer_click",
     ),
   ).toBe(false);
+});
+
+/*
+ * Escouade (#423) : ce que le collègue IA sait ne faire que lire, pour réparer l'historique. La liste
+ * vient du serveur (`read`, la règle de la carte de validation). Le message de la personne attend
+ * derrière : une liste qui ne répond pas ne le retient pas plus que la lecture du fil.
+ */
+test("Escouade (#423) : les lectures d'un collègue IA sont celles que sa liste marque `read`", async () => {
+  answering((path) =>
+    path === `/api/plugins/for/${BOT}`
+      ? Response.json({
+          skills: [],
+          tools: [
+            { toolName: "mcp__agenda__list_events", read: true },
+            { toolName: "mcp__agenda__create_event", read: false },
+            { toolName: "mcp__agenda__delete_event" },
+          ],
+        })
+      : ordinaryAnswer(path),
+  );
+  const queries = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  expect([...(await appReadsFor(queries, BOT))]).toEqual([
+    "mcp__agenda__list_events",
+  ]);
+});
+
+test("Escouade (#423) : une liste qui ne répond pas ne retient pas le message, et ne connaît aucune lecture", async () => {
+  answering(() => new Promise<Response>(() => {}));
+  const queries = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const reads = await Promise.race([
+    appReadsFor(queries, BOT, 50),
+    new Promise<"still waiting">((resolve) =>
+      setTimeout(() => resolve("still waiting"), 1000),
+    ),
+  ]);
+  expect(reads).not.toBe("still waiting");
+  expect([...(reads as ReadonlySet<string>)]).toEqual([]);
 });

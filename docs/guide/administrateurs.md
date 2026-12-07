@@ -1226,6 +1226,32 @@ passent elles aussi une minute après le démarrage, puis toutes les heures (#41
 attendaient leur heure : un serveur redémarré plus d'une fois par heure ne les faisait jamais
 passer.
 
+### Ce que le collègue IA lit d'un appel resté sans réponse
+
+**Disponible.** Un tour peut s'arrêter avant qu'un appel d'application n'ait rendu sa réponse :
+l'agent a appuyé sur **Stop**, la page a été rechargée, le serveur s'est arrêté. Après un Stop, une
+écriture déjà partie chez le fournisseur va à son terme, mais sa réponse n'arrive pas dans la
+conversation. Au message suivant, le navigateur donne une réponse à chaque appel qui n'en a pas, et
+c'est elle que lit le collègue IA (#423) :
+
+- **une écriture**, ou un outil que rien ne dit en lecture seule : « peut-être exécuté »
+  (`Maybe run`). Aucun résultat n'est revenu, mais l'action a pu avoir lieu : le collègue IA vérifie
+  avant de la refaire, ou dit qu'il ne sait pas si elle a été faite. Avant, il lisait « non
+  exécuté » (`Not run`, « relance-le si tu en as encore besoin ») et pouvait refaire une invitation,
+  un brouillon ou un dépôt qui avait eu lieu : deux invitations chez le fournisseur ;
+- **une lecture** : « non exécuté ». La refaire ne fait rien deux fois.
+
+Une lecture est un outil que la liste des outils du collègue IA marque comme tel, par la règle qui
+décide aussi de la carte de validation : tout outil que rien ne dit en lecture seule y est une
+écriture. Le navigateur lit cette liste au moment d'envoyer le message, une seconde et demie au
+plus ; s'il ne peut pas la lire, chaque appel d'application resté sans réponse est dit « peut-être
+exécuté ». Les étapes que le navigateur exécute lui-même (l'ordinateur, les cartes, les composants)
+gardent « non exécuté » : une étape jamais faite parce que le flux a cassé n'a pas eu lieu.
+
+Si l'action a lieu plus tard (une validation encore en attente, accordée après coup), son vrai
+résultat remplace « peut-être exécuté » dans la conversation. Pour savoir ce qu'un collègue IA
+arrêté a fait chez le fournisseur, le registre inscrit chaque appel d'application avec son résultat.
+
 ### Suivre une demande dans le registre
 
 **Disponible.** Chaque demande faite à un collègue IA ouvre une **chaîne** : un identifiant que
@@ -2028,13 +2054,13 @@ ne lit ces réponses dans la conversation, puisque le tour est arrêté : c'est 
 vérifie ce qu'a fait un collègue IA arrêté pendant une écriture.
 
 **Une écriture partie a pu avoir lieu même si la conversation dit « Non terminé ».** L'étape
-arrêtée reste « Non terminé » à l'écran. Au message suivant, le collègue IA lit, à la place de la
-réponse perdue, que l'appel n'a pas été exécuté et qu'il peut le relancer : « Not run: no result
-came back for this call before the conversation moved on. Run it again if you still need it, or
-say in your answer that you could not get it. » Il peut donc refaire, et faire deux fois, une
-invitation, un brouillon, un document, un dépôt ou une écriture dans Grist. Après un Stop pendant
-une écriture, vérifiez au registre, ou chez le fournisseur, avant de lui demander de recommencer.
-C'est vrai de la messagerie aussi (un envoi parti). La correction est suivie dans #423.
+arrêtée dit « Non terminé » à l'écran. Au message suivant, le collègue IA lit, à la place de la
+réponse perdue, que l'action a peut-être eu lieu et qu'il vérifie avant de la refaire (« Maybe
+run », #423) ; une lecture arrêtée, elle, est dite non exécutée. Il ne refait donc plus, sans
+vérifier, une invitation, un brouillon, un document, un dépôt, une écriture dans Grist ou un envoi
+de la messagerie qui a eu lieu. Détail :
+[Ce que le collègue IA lit d'un appel resté sans réponse](#ce-que-le-collègue-ia-lit-dun-appel-resté-sans-réponse).
+Pour savoir ce qui s'est passé, vérifiez au registre, ou chez le fournisseur.
 
 | Application | L'appel le plus long | Ce que coupe le Stop |
 |---|---|---|

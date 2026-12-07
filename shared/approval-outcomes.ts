@@ -66,6 +66,21 @@ export const HANDLED_BY_PERSON =
  */
 export const OUTCOME_UNKNOWN =
   "This action was started but its outcome is unknown. It was not repeated. Check whether it happened before asking the person again.";
+/**
+ * Escouade (#423) : ce que lit le collègue IA d'un appel d'application resté sans réponse qui a pu
+ * écrire chez le fournisseur. L'app le donne à la place de « Not run » (`repairUnansweredToolCalls`).
+ *
+ * Après un Stop, une écriture déjà partie (une invitation, un brouillon, un dépôt) va à son terme,
+ * mais sa réponse n'arrive pas dans le fil (PR 417). Dite « Not run: … Run it again », elle était
+ * refaite : deux invitations chez le fournisseur. Le navigateur ne sait pas pourquoi un appel est
+ * resté sans réponse (Stop, page rechargée, validation encore en attente) : il dit donc ce qu'il
+ * sait, que l'action a pu avoir lieu, et demande de vérifier avant de la refaire.
+ *
+ * Provisoire comme « Not run » : un vrai résultat qu'une suite du serveur apporte la remplace
+ * (`resultRank`, `server/src/runtime/postgres-agent-runner.ts`).
+ */
+export const MAYBE_RUN =
+  "Maybe run: no result came back for this call, but it may have been carried out, for instance if the turn was stopped after the call was sent. Check whether it happened before running it again, or say in your answer that you do not know whether it was done.";
 /** An approved step that was turned away by the check just before it ran, with no reason of its own. */
 export const NOT_DONE = "Not done.";
 /**
@@ -158,6 +173,13 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
     {
       en: "It started, but there's no telling whether it finished. It wasn't run again.",
       fr: "L'action a commencé, mais on ne sait pas si elle a abouti. Elle n'a pas été relancée.",
+    },
+  ],
+  [
+    MAYBE_RUN,
+    {
+      en: "Maybe done. No result came back, but it may have happened: check before doing it again.",
+      fr: "Peut-être exécuté. Aucun résultat n'est revenu, mais l'action a pu avoir lieu : vérifiez avant de la refaire.",
     },
   ],
   [NOT_DONE, { en: NOT_DONE, fr: "Non fait." }],
