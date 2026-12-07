@@ -1731,6 +1731,40 @@ describe("#524 : les suites de #511", () => {
     });
 
   /*
+   * Point 3, sur le chemin du refus du point 2 : le bureau refuse après la prise de l'accord, et
+   * l'avis au propriétaire ne part pas. Le collègue IA lit le refus et l'accord dépensé, jamais que
+   * le propriétaire est averti.
+   */
+  for (const sort of ["perdu", "leve"] as const)
+    test(`point 3, refus du bureau : l'avis au propriétaire n'est pas parti (${sort}), le collègue IA ne lit pas qu'il est averti`, async () => {
+      const bot = `${prefix}-refus-pas-averti-${sort}`;
+      const { owner, run, partage } = await jusquAuPartage(
+        "coupees",
+        "relais",
+        bot,
+      );
+      await service.decide(owner, partage.id, "allow_once");
+      await reprendre(owner, partage.id);
+      const repris = memeFil(run);
+
+      refusDuBureau.active = true;
+      sortDeLAvis.valeur = sort;
+      let texte: string;
+      try {
+        texte = await jouer(repris, appel(repris, "relais"));
+      } finally {
+        refusDuBureau.active = false;
+        sortDeLAvis.valeur = "parti";
+      }
+      expect(texte).toBe(`${REFUS_DU_BUREAU} ${accordSpent(false)}`);
+      expect(texte).not.toContain("has been told");
+      expect(texte).toContain("tell them");
+      // La ligne au registre est écrite quand même.
+      expect(await lignesDEchec("agent.handoff_failed", bot)).toHaveLength(1);
+      expect(partis("relais", bot)).toEqual([]);
+    });
+
+  /*
    * Point 3, l'avis tel que `wireCoordination` le branche. Slack ou Teams qui lève après l'écriture
    * dans la conversation ne défait pas l'avis : la personne l'a dans Escouade. L'écriture qui lève
    * remonte, et le relais la lit comme un avis qui n'est pas parti.
