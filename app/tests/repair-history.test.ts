@@ -324,4 +324,62 @@ describe("Escouade (#423) : un appel d'application sans réponse qui a pu écrir
       }),
     ]).toEqual(["mcp__a__lire"]);
   });
+
+  /*
+   * Escouade (#454) : les outils hors application qui écrivent suivent la même règle. Un `Bash` ou un
+   * `Write` du harnais, un fichier écrit sur le poste, un relais à un autre collègue IA, coupés par un
+   * Stop, ont pu avoir lieu : dits « non exécutés », ils étaient refaits. Une lecture hors
+   * application garde « non exécuté ».
+   */
+  test("un outil hors application qui écrit est dit peut-être exécuté, liste ou pas (#454)", () => {
+    const ecritures = [
+      "Bash",
+      "Write",
+      "Edit",
+      "host_write_file",
+      "host_run_command",
+      "message_bot",
+      "run_subagent",
+      "ask_person",
+      "remember_personal_fact",
+      "schedule_follow_up",
+      "create_goal",
+    ];
+    for (const known of [reads, readsOf(undefined)]) {
+      const repaired = repairUnansweredToolCalls(
+        calling(...ecritures.map((name, index) => call(`w${index}`, name))),
+        ids,
+        known,
+      );
+      for (const [index, name] of ecritures.entries())
+        expect([name, answerTo(repaired, `w${index}`)]).toEqual([
+          name,
+          MAYBE_RUN,
+        ]);
+    }
+  });
+
+  test("une lecture hors application garde « non exécuté » (#454)", () => {
+    const lectures = [
+      "Read",
+      "Grep",
+      "Glob",
+      "host_list_folders",
+      "host_list_files",
+      "host_read_file",
+      "recall_personal_memory",
+      "list_follow_ups",
+      "search_tools",
+    ];
+    const repaired = repairUnansweredToolCalls(
+      calling(...lectures.map((name, index) => call(`r${index}`, name))),
+      ids,
+      reads,
+    );
+    for (const [index, name] of lectures.entries())
+      expect([name, answerTo(repaired, `r${index}`)]).toEqual([
+        name,
+        UNANSWERED,
+      ]);
+  });
 });

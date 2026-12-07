@@ -110,6 +110,8 @@ function CommandEntry({
           byYou: entry.doneByPerson === true,
           ...(entry.exitCode !== undefined ? { exitCode: entry.exitCode } : {}),
           timedOut: entry.timedOut === true,
+          // Escouade (#454) : arrêtée par le Stop en route, « Peut-être exécuté ».
+          maybeDone: entry.maybeDone === true,
         })}
         truncated={entry.truncated === true}
       />
@@ -125,19 +127,28 @@ function BrowserEntry({ entry }: { entry: ComputerActivity }) {
   const step = entry.step ?? "computer_navigate";
   const Icon = BROWSER_ICONS[step];
   const failed = entry.refused === true || entry.failed === true;
+  // Escouade (#454) : arrêtée par le Stop en route vers l'ordinateur, peut-être faite.
+  const maybeDone = entry.maybeDone === true;
+  const label = ownToolLabel(step);
   return (
     <li className="border-border/60 border-b py-2 last:border-b-0">
       <div className="flex items-baseline gap-2">
         <Icon
           aria-hidden
           className={`size-3.5 shrink-0 translate-y-0.5 ${
-            failed ? "text-destructive" : "text-muted-foreground"
+            failed
+              ? "text-destructive"
+              : maybeDone
+                ? "text-warning"
+                : "text-muted-foreground"
           }`}
         />
         <span className="shrink-0 text-muted-foreground text-xs">
           {entry.declined === true
             ? t("Refusé", "Declined")
-            : ownToolLabel(step)}
+            : maybeDone && label
+              ? t(`${label}, peut-être fait`, `${label}, maybe done`)
+              : label}
         </span>
         {entry.subject ? (
           <code className="min-w-0 break-all font-mono text-xs">
@@ -178,6 +189,8 @@ function Entry({ entry }: { entry: ComputerActivity }) {
   const failed =
     entry.refused === true ||
     (typeof entry.exitCode === "number" && entry.exitCode !== 0);
+  // Escouade (#454) : un fichier écrit arrêté par le Stop en route, peut-être enregistré.
+  const maybeDone = entry.maybeDone === true;
 
   return (
     <li className="border-border/60 border-b py-2 last:border-b-0">
@@ -185,13 +198,22 @@ function Entry({ entry }: { entry: ComputerActivity }) {
         <Icon
           aria-hidden
           className={`size-3.5 shrink-0 translate-y-0.5 ${
-            failed ? "text-destructive" : "text-muted-foreground"
+            failed
+              ? "text-destructive"
+              : maybeDone
+                ? "text-warning"
+                : "text-muted-foreground"
           }`}
         />
         <span className="shrink-0 text-muted-foreground text-xs">
           {entry.declined === true
             ? t("Refusé", "Declined")
-            : LABELS[entry.kind]}
+            : maybeDone
+              ? t(
+                  `${LABELS[entry.kind]}, peut-être fait`,
+                  `${LABELS[entry.kind]}, maybe done`,
+                )
+              : LABELS[entry.kind]}
         </span>
         {/*
           The command wraps rather than truncating. In the transcript one line per call is what keeps

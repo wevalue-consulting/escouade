@@ -16,7 +16,12 @@ import { byPosition } from "@/components/gallery/positions";
 import { Button } from "@/components/ui/button";
 import type { Look } from "@/lib/copilot/coding-calls";
 import { plural, t } from "@/lib/i18n";
-import { asText, flaggedFailure } from "@/lib/plugins/tool-result";
+import { outcomeForPerson } from "@/lib/i18n/server-words";
+import {
+  asText,
+  flaggedFailure,
+  unfinishedOf,
+} from "@/lib/plugins/tool-result";
 import { cn } from "@/lib/utils";
 import { ToolLine } from "./tool-line";
 
@@ -35,7 +40,13 @@ import { ToolLine } from "./tool-line";
 export type CodingOutcome =
   | { state: "running" | "stopped"; text: "" }
   | { state: "done"; text: string }
-  | { state: "failed"; text: string; exitCode?: number };
+  | { state: "failed"; text: string; exitCode?: number }
+  /**
+   * Escouade (#454) : sans résultat, et sa réponse le dit (un appel resté sans réponse, réparé au
+   * message suivant) : « non exécuté », ou « peut-être fait » pour une commande ou un fichier écrit
+   * qui a pu avoir lieu. `text` est la phrase de la personne, dans sa langue.
+   */
+  | { state: "not-run" | "maybe-run"; text: string };
 
 /**
  * A result, and whether the tool said it failed.
@@ -54,6 +65,9 @@ export function codingOutcome(
   if (result === undefined)
     return { state: arriving ? "running" : "stopped", text: "" };
   const answer = asText(result);
+  // Escouade (#454) : la réponse d'une réparation est pour le collègue IA ; la personne lit la sienne.
+  const unfinished = unfinishedOf(answer);
+  if (unfinished) return { state: unfinished, text: outcomeForPerson(answer) };
   const flagged = flaggedFailure(answer);
   const tagged = /^\s*<tool_use_error>([\s\S]*)<\/tool_use_error>\s*$/.exec(
     flagged ?? answer,
@@ -161,6 +175,19 @@ function OutcomeStatus({
               `Code de sortie ${outcome.exitCode}`,
               `Exit code ${outcome.exitCode}`,
             )}
+      </span>
+    );
+  // Escouade (#454) : une étape réparée dit ce qu'on en sait.
+  if (outcome.state === "maybe-run")
+    return (
+      <span className="shrink-0 text-xs text-warning">
+        {t("Peut-être fait", "Maybe done")}
+      </span>
+    );
+  if (outcome.state === "not-run")
+    return (
+      <span className="shrink-0 text-xs text-muted-foreground">
+        {t("Non exécuté", "Not run")}
       </span>
     );
   return null;
@@ -503,6 +530,9 @@ function LookLine({
         outcome.state === "done" || outcome.state === "failed" ? did : doing
       }
       notYet={outcome.state === "stopped"}
+      {...(outcome.state === "not-run" || outcome.state === "maybe-run"
+        ? { unfinished: outcome.state }
+        : {})}
       running={outcome.state === "running"}
     >
       {output ? (

@@ -31,7 +31,10 @@ export type TerminalBlockStatus =
   | { state: "running" }
   | { state: "starting" }
   | { state: "exited"; exitCode: number; timedOut?: boolean }
-  | { state: "blocked" | "declined" | "by-you" | "failed"; reason?: string };
+  | {
+      state: "blocked" | "declined" | "by-you" | "failed" | "maybe-done";
+      reason?: string;
+    };
 
 function linesOf(text: string): string[] {
   const trimmed = text.replace(/\s+$/, "");
@@ -65,7 +68,9 @@ function StatusBadge({ status }: { status: TerminalBlockStatus }) {
               ? ["neutral", t("Refusé", "Declined"), null]
               : status.state === "by-you"
                 ? ["neutral", t("Fait par vous", "Done by you"), null]
-                : ["negative", t("Non exécuté", "Didn't run"), null];
+                : status.state === "maybe-done"
+                  ? ["caution", t("Peut-être exécuté", "Maybe run"), null]
+                  : ["negative", t("Non exécuté", "Didn't run"), null];
   return (
     <span
       className={cn(
@@ -247,6 +252,8 @@ export function commandStatus(input: {
   exitCode?: number;
   timedOut?: boolean;
   failed?: boolean;
+  /** Escouade (#454) : arrêtée par le Stop une fois partie, la commande a peut-être tourné. */
+  maybeDone?: boolean;
 }): TerminalBlockStatus {
   if (input.running) return { state: "running" };
   if (input.starting) return { state: "starting" };
@@ -259,5 +266,6 @@ export function commandStatus(input: {
       exitCode: input.exitCode,
       ...(input.timedOut ? { timedOut: true } : {}),
     };
+  if (input.maybeDone) return { state: "maybe-done" };
   return input.failed ? { state: "failed" } : { state: "exited", exitCode: 0 };
 }

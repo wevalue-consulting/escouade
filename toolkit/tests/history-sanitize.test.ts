@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
-import { sanitizeSeededHistory } from "../src/history-sanitize";
+import {
+  COMPUTER_MAYBE_IN_FLIGHT,
+  MAYBE_RUN,
+} from "@openbot/shared/approval-outcomes";
+import {
+  maybeRunAnswerId,
+  sanitizeSeededHistory,
+} from "../src/history-sanitize";
 
 /**
  * The filter itself, asserted as a function rather than through either turn path.
@@ -287,5 +294,243 @@ describe("a call answered elsewhere survives", () => {
     expect(sanitizeSeededHistory(rows, new Set())).toEqual(
       sanitizeSeededHistory(rows),
     );
+  });
+});
+
+/**
+ * Escouade (#454) : un tour sans navigateur (routine, tâche, consultation) relit le fil enregistré.
+ * Un appel resté sans réponse parce que le tour d'avant a été arrêté (Stop, délai) en était retiré :
+ * une écriture partie, qui a pu avoir lieu, ne laissait aucune trace au collègue IA, qui pouvait la
+ * refaire. Elle est gardée et répondue « peut-être exécuté » ; un appel qui n'a rien pu écrire est
+ * retiré comme avant.
+ */
+describe("Escouade (#454) : un appel sans réponse qui a pu écrire", () => {
+  test("une écriture d'application est gardée, et répondue « peut-être exécuté » juste après son appel", () => {
+    const sanitized = sanitizeSeededHistory(
+      history([
+        { id: "u1", role: "user", content: "Invite Ana." },
+        {
+          id: "a1",
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            call("c_write", "mcp__agenda__create_event"),
+            call("c_look", "search"),
+          ],
+        },
+        { id: "u2", role: "user", content: "Alors ?" },
+      ]),
+    );
+
+    expect(sanitized.map((message) => message.id)).toEqual([
+      "u1",
+      "a1",
+      maybeRunAnswerId("c_write"),
+      "u2",
+    ]);
+    // L'appel qui n'a rien pu écrire est retiré, comme avant.
+    expect(sanitized[1]).toMatchObject({
+      toolCalls: [call("c_write", "mcp__agenda__create_event")],
+    });
+    expect(sanitized[2]).toEqual({
+      id: maybeRunAnswerId("c_write"),
+      role: "tool",
+      toolCallId: "c_write",
+      content: MAYBE_RUN,
+    } as unknown as Message);
+  });
+
+  test("les outils hors application qui écrivent aussi ; une lecture est retirée", () => {
+    const sanitized = sanitizeSeededHistory(
+      history([
+        {
+          id: "a1",
+          role: "assistant",
+          content: "Je m'en occupe.",
+          toolCalls: [
+            call("c1", "host_write_file"),
+            call("c2", "Bash"),
+            call("c3", "message_bot"),
+            call("c4", "host_read_file"),
+          ],
+        },
+      ]),
+    );
+
+    expect(sanitized.map((message) => message.id)).toEqual([
+      "a1",
+      maybeRunAnswerId("c1"),
+      maybeRunAnswerId("c2"),
+      maybeRunAnswerId("c3"),
+    ]);
+    expect(
+      (sanitized[0] as { toolCalls?: { id: string }[] }).toolCalls?.map(
+        (kept) => kept.id,
+      ),
+    ).toEqual(["c1", "c2", "c3"]);
+  });
+
+  test("relu une seconde fois, le fil qui garde la réponse n'en reçoit pas d'autre", () => {
+    const once = sanitizeSeededHistory(
+      history([
+        { id: "u1", role: "user", content: "Invite Ana." },
+        {
+          id: "a1",
+          role: "assistant",
+          toolCalls: [call("c_write", "mcp__agenda__create_event")],
+        },
+      ]),
+    );
+    expect(sanitizeSeededHistory(once)).toEqual(once);
+  });
+
+  test("un même appel porté deux fois n'est répondu qu'une fois, à sa première place", () => {
+    const sanitized = sanitizeSeededHistory(
+      history([
+        {
+          id: "a1",
+          role: "assistant",
+          content: "Je l'invite.",
+          toolCalls: [call("c_write", "mcp__agenda__create_event")],
+        },
+        {
+          id: "a2",
+          role: "assistant",
+          content: "Encore.",
+          toolCalls: [call("c_write", "mcp__agenda__create_event")],
+        },
+      ]),
+    );
+
+    expect(sanitized.map((message) => message.id)).toEqual([
+      "a1",
+      maybeRunAnswerId("c_write"),
+      "a2",
+    ]);
+    expect(sanitized[2]).toEqual({
+      id: "a2",
+      role: "assistant",
+      content: "Encore.",
+    } as unknown as Message);
+  });
+
+  test("un appel déjà répondu garde sa vraie réponse", () => {
+    const rows = history([
+      {
+        id: "a1",
+        role: "assistant",
+        toolCalls: [call("c_write", "mcp__agenda__create_event")],
+      },
+      { id: "t1", role: "tool", content: "Créée.", toolCallId: "c_write" },
+    ]);
+    expect(sanitizeSeededHistory(rows)).toEqual(rows);
+  });
+
+  test("un appel que le tour en cours va répondre garde son appel, sans réponse « peut-être exécuté »", () => {
+    const rows = history([
+      { id: "u1", role: "user", content: "Invite Ana." },
+      {
+        id: "a1",
+        role: "assistant",
+        toolCalls: [call("c_write", "mcp__agenda__create_event")],
+      },
+    ]);
+    const sanitized = sanitizeSeededHistory(rows, new Set(["c_write"]));
+
+    expect(sanitized).toEqual(rows);
+    expect(sanitized.map((message) => message.id)).not.toContain(
+      maybeRunAnswerId("c_write"),
+    );
+  });
+
+  test("une écriture relue sous la forme `{ id, name, args }` est gardée elle aussi", () => {
+    const flat = {
+      id: "c_write",
+      name: "mcp__agenda__create_event",
+      args: "{}",
+    } as unknown as ReturnType<typeof call>;
+    const sanitized = sanitizeSeededHistory(
+      history([
+        { id: "u1", role: "user", content: "Invite Ana." },
+        { id: "a1", role: "assistant", toolCalls: [flat] },
+      ]),
+    );
+
+    expect(sanitized.map((message) => message.id)).toEqual([
+      "u1",
+      "a1",
+      maybeRunAnswerId("c_write"),
+    ]);
+    expect(sanitized[1]).toMatchObject({ toolCalls: [flat] });
+  });
+});
+
+/**
+ * Escouade (#454) : dans un tour sans navigateur, c'est le serveur qui exécute l'ordinateur. Un tour
+ * arrêté par son délai ou par un Stop se démonte sans rendre la réponse d'une action que l'ordinateur
+ * a pu recevoir : le tour suivant la retirait, et le collègue IA pouvait refaire un clic ou une
+ * commande qui avait eu lieu.
+ */
+describe("Escouade (#454) : une action d'ordinateur sans réponse", () => {
+  const rows = () =>
+    history([
+      { id: "u1", role: "user", content: "Relance l'export." },
+      {
+        id: "a1",
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          call("c_run", "computer_run_command"),
+          call("c_look", "computer_snapshot"),
+          call("c_write", "mcp__agenda__create_event"),
+        ],
+      },
+      { id: "u2", role: "user", content: "Alors ?" },
+    ]);
+
+  test("quand le serveur l'exécute, elle est gardée, peut-être faite ou encore en cours, à ne pas refaire ; un regard est retiré", () => {
+    const sanitized = sanitizeSeededHistory(rows(), new Set(), {
+      serverRunsComputer: true,
+    });
+
+    expect(sanitized.map((message) => message.id)).toEqual([
+      "u1",
+      "a1",
+      maybeRunAnswerId("c_run"),
+      maybeRunAnswerId("c_write"),
+      "u2",
+    ]);
+    expect(sanitized[1]).toMatchObject({
+      toolCalls: [
+        call("c_run", "computer_run_command"),
+        call("c_write", "mcp__agenda__create_event"),
+      ],
+    });
+    // L'action d'ordinateur porte la consigne de ne pas la refaire dans ce tour, et de dire qu'on ne sait pas.
+    expect(sanitized[2]).toMatchObject({
+      role: "tool",
+      toolCallId: "c_run",
+      content: COMPUTER_MAYBE_IN_FLIGHT,
+    });
+    // Une écriture d'application, elle, se vérifie avant d'être refaite, comme avant.
+    expect(sanitized[3]).toMatchObject({
+      role: "tool",
+      toolCallId: "c_write",
+      content: MAYBE_RUN,
+    });
+  });
+
+  test("sur les chemins du navigateur, qui exécute et répare lui-même ses étapes, rien ne change", () => {
+    const sanitized = sanitizeSeededHistory(rows());
+
+    expect(sanitized.map((message) => message.id)).toEqual([
+      "u1",
+      "a1",
+      maybeRunAnswerId("c_write"),
+      "u2",
+    ]);
+    expect(sanitized[1]).toMatchObject({
+      toolCalls: [call("c_write", "mcp__agenda__create_event")],
+    });
   });
 });

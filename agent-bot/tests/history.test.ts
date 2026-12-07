@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { RunAgentInput } from "@ag-ui/core";
+import { MAYBE_RUN } from "../../shared/approval-outcomes";
 import { computerGuidance } from "../../shared/bot-prompt";
 import { NO_ANSWER_CAME, toProviderMessages } from "../src/history";
 
@@ -131,6 +132,42 @@ describe("a tool call nothing ever answered", () => {
     );
     expect(answer).toBeDefined();
     expect((answer as { content?: string }).content).toBe(NO_ANSWER_CAME);
+  });
+
+  /*
+   * Escouade (#454) : un appel qui a pu écrire (une application, une commande, un relais), resté sans
+   * réponse parce que le tour a été arrêté en route, a peut-être eu lieu. Dit « Not run: … Run it
+   * again », il était refait ; il est dit peut-être exécuté, à vérifier avant de refaire.
+   */
+  test("one that may have written is answered as maybe done, not as not run (#454)", () => {
+    const messages = withoutGuidance(
+      toProviderMessages(
+        input([
+          { id: "1", role: "user", content: "Invite Ana." } as Message,
+          {
+            id: "2",
+            role: "assistant",
+            content: "",
+            toolCalls: [
+              call("w1", "mcp__agenda__create_event"),
+              call("w2", "host_write_file"),
+              call("r1", "computer_request_help"),
+            ],
+          } as unknown as Message,
+        ]),
+      ),
+    );
+    const answerTo = (id: string) =>
+      (
+        messages.find(
+          (m) =>
+            m.role === "tool" &&
+            (m as { tool_call_id?: string }).tool_call_id === id,
+        ) as { content?: string } | undefined
+      )?.content;
+    expect(answerTo("w1")).toBe(MAYBE_RUN);
+    expect(answerTo("w2")).toBe(MAYBE_RUN);
+    expect(answerTo("r1")).toBe(NO_ANSWER_CAME);
   });
 
   test("says no result rather than inventing a successful one", () => {

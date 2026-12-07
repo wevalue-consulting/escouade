@@ -24,6 +24,7 @@ export function ToolLine({
   failed,
   notYet,
   byYou,
+  unfinished,
   bare,
   children,
 }: {
@@ -54,6 +55,12 @@ export function ToolLine({
    * was done, and labelled so it does not read as the Bot having done it.
    */
   byYou?: boolean;
+  /**
+   * Escouade (#454) : l'étape n'a pas de résultat, et sa réponse le dit : « non exécutée », ou
+   * « peut-être faite » (partie, elle a pu avoir lieu, par exemple avant un Stop). Muette comme une
+   * étape faite, parce que rien n'a échoué, et dite en mots pour ne pas se lire comme faite.
+   */
+  unfinished?: "not-run" | "maybe-run";
   /** Shown when the line is expanded. Without it the line is not expandable. */
   children?: ReactNode;
   /**
@@ -99,7 +106,11 @@ export function ToolLine({
               ? t(`${label}, pas encore fait`, `${label}, not done yet`)
               : byYou
                 ? t(`${label}, fait par vous`, `${label}, done by you`)
-                : label}
+                : unfinished === "maybe-run"
+                  ? t(`${label}, peut-être fait`, `${label}, maybe done`)
+                  : unfinished === "not-run"
+                    ? t(`${label}, non exécuté`, `${label}, not run`)
+                    : label}
       </span>
       {detail ? (
         <span className="min-w-0 shrink-[100] truncate opacity-70">

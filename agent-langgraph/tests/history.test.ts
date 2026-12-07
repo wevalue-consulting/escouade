@@ -7,6 +7,7 @@ import {
   ToolMessage,
 } from "@langchain/core/messages";
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
+import { MAYBE_RUN } from "../../shared/approval-outcomes";
 import { computerGuidance } from "../../shared/bot-prompt";
 import { NO_ANSWER_CAME, toLangChainMessages } from "../src/history";
 
@@ -102,6 +103,38 @@ describe("history with a tool call nobody answered", () => {
     );
     expect(closing).toBeDefined();
     expect(String(closing?.content)).toBe(NO_ANSWER_CAME);
+  });
+
+  // Escouade (#454) : un appel qui a pu écrire, resté sans réponse, est peut-être exécuté.
+  test("answers one that may have written as maybe done, not as not run (#454)", () => {
+    const messages = toLangChainMessages(
+      input([
+        { role: "user", content: "invite Ana" },
+        {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "w1",
+              function: { name: "mcp__agenda__create_event", arguments: "{}" },
+            },
+            { id: "w2", function: { name: "Bash", arguments: "{}" } },
+            ...assistantAsking.toolCalls,
+          ],
+        },
+      ]),
+    );
+    const answerTo = (id: string) =>
+      String(
+        messages.find(
+          (message): message is ToolMessage =>
+            message instanceof ToolMessage &&
+            (message as ToolMessage).tool_call_id === id,
+        )?.content,
+      );
+    expect(answerTo("w1")).toBe(MAYBE_RUN);
+    expect(answerTo("w2")).toBe(MAYBE_RUN);
+    expect(answerTo("call_1")).toBe(NO_ANSWER_CAME);
   });
 
   test("puts the result immediately after the call that made it", () => {

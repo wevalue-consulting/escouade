@@ -104,6 +104,7 @@ import {
   refusalOf,
   toolResultFailed,
   UNOFFERED_TOOL_SENTENCE,
+  unfinishedOf,
   unofferedTool,
 } from "@/lib/plugins/tool-result";
 import { useResultVisibility } from "@/lib/product-telemetry";
@@ -1827,6 +1828,12 @@ export function ServerToolLine({
     !refused &&
     (unoffered || invalid !== undefined || toolResultFailed(result));
   /*
+   * Escouade (#454) : une étape sans résultat, que sa réponse dit non exécutée ou peut-être faite
+   * (un appel resté sans réponse, réparé au message suivant). Cette réponse est écrite pour le
+   * collègue IA, en anglais : la ligne le dit à la personne, dans sa langue, avec ce statut.
+   */
+  const unfinished = refused || failed ? undefined : unfinishedOf(answer);
+  /*
    * The marker is for this component, not for the reader. Left in, a refusal reads "Blocked" in the
    * label and then "Refused." again in the first two words of the body, which is the same fact three
    * times over by the end of the sentence. Stripped here rather than on the server, because the
@@ -1872,20 +1879,24 @@ export function ServerToolLine({
         ? UNOFFERED_TOOL_SENTENCE
         : refused && body
           ? outcomeForPerson(body)
-          : answersTheModel(name)
-            ? // Written for the model. A tool search opens to the tools it found, in words.
-              name === SEARCH_TOOLS
-              ? foundToolsInWords(answer)
-              : undefined
-            : // A folder step's answer for the model (JSON, grant ids) is said in words or left out.
-              folderStepBody(name, body);
+          : unfinished && answer
+            ? outcomeForPerson(answer)
+            : answersTheModel(name)
+              ? // Written for the model. A tool search opens to the tools it found, in words.
+                name === SEARCH_TOOLS
+                ? foundToolsInWords(answer)
+                : undefined
+              : // A folder step's answer for the model (JSON, grant ids) is said in words or left out.
+                folderStepBody(name, body);
   /*
    * A web search or a page read opens to the pages it found, not to the provider's JSON. The list
    * bounds itself (a few results, each cut to a few lines), so the line does not scroll around it.
    */
   const role = researchRoleOfCall(name);
   const sources =
-    role && shown && !refused && !failed ? readResearchSources(shown) : null;
+    role && shown && !refused && !failed && !unfinished
+      ? readResearchSources(shown)
+      : null;
   if (role && sources)
     return (
       <ToolLine
@@ -1910,6 +1921,7 @@ export function ServerToolLine({
       label={label}
       refused={refused}
       failed={failed}
+      {...(unfinished ? { unfinished } : {})}
       running={running}
     >
       {invalid ? (

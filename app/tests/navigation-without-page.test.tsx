@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { ComputerView } from "@/components/computer/computer-view";
-import { failedComputerCall } from "@/lib/computers/call";
+import { failedComputerCall, stoppedComputerCall } from "@/lib/computers/call";
 import { WAITING_FOR_PERSON } from "@/lib/copilot/approval-context";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 
@@ -150,6 +150,20 @@ test("a navigation that failed draws one line and no screen", async () => {
   expect(view.getByText("openbot-check.invalid")).toBeTruthy();
   expect(view.queryByRole("button", SCREEN)).toBeNull();
   expect(view.container.querySelector("figure")).toBeNull();
+});
+
+/*
+ * Escouade (#454) : stopped once it had left for the computer, it may have happened. Neither "didn't
+ * work" nor done: the line says so in words.
+ */
+test("a navigation stopped on its way reads as maybe done, never as didn't work", async () => {
+  const view = drawNavigation(
+    "https://example.com",
+    stoppedComputerCall(true, false),
+  );
+
+  expect(await view.findByText("Opened, maybe done")).toBeTruthy();
+  expect(view.queryByText(/didn't work/)).toBeNull();
 });
 
 test("a navigation still held for the person's approval draws nothing of its own", () => {

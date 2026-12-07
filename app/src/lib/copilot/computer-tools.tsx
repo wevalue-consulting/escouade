@@ -70,6 +70,8 @@ async function waitForSecret(
 type ComputerOutcome = {
   ok?: boolean;
   stopped?: boolean;
+  /** Escouade (#454) : arrêtée par le Stop une fois partie, l'action a peut-être eu lieu. */
+  maybeRun?: boolean;
   humanHasControl?: boolean;
   entries?: unknown[];
   refused?: boolean;
@@ -154,6 +156,7 @@ function ActionLine({
   failed,
   notYet,
   byYou,
+  maybeDone,
 }: {
   label: string;
   /** What was tried, said when the step was refused. See `ToolLine`. */
@@ -168,9 +171,12 @@ function ActionLine({
   notYet?: boolean;
   /** It was handed to the person, who did it themselves. See `ToolLine`. */
   byYou?: boolean;
+  /** Escouade (#454) : arrêtée en route, elle a peut-être eu lieu. See `mayHaveBeenDone`. */
+  maybeDone?: boolean;
 }) {
   return (
     <ToolLine
+      {...(maybeDone ? { unfinished: "maybe-run" as const } : {})}
       attempted={attempted}
       byYou={byYou}
       detail={notYet ? STILL_STARTING_DETAIL : detail}
@@ -204,8 +210,17 @@ function didNotWork(outcome: ComputerOutcome): boolean {
   return (
     outcome.ok === false &&
     outcome.refused !== true &&
-    outcome.starting !== true
+    outcome.starting !== true &&
+    outcome.maybeRun !== true
   );
+}
+
+/**
+ * Escouade (#454) : une action arrêtée par le Stop une fois partie vers l'ordinateur. Elle a peut-être
+ * eu lieu : ni « sans succès », ni faite. Voir `stoppedComputerCall`.
+ */
+function mayHaveBeenDone(outcome: ComputerOutcome): boolean {
+  return outcome.ok === false && outcome.maybeRun === true;
 }
 
 /**
@@ -298,6 +313,7 @@ function NavigationStep({
         refused={outcome.refused === true}
         failed={didNotWork(outcome)}
         notYet={stillStarting(outcome)}
+        maybeDone={mayHaveBeenDone(outcome)}
         byYou={byPerson(outcome)}
       />
     );
@@ -507,6 +523,7 @@ export function ComputerTools() {
         refused={outcomeOf(result).refused === true}
         failed={didNotWork(outcomeOf(result))}
         notYet={stillStarting(outcomeOf(result))}
+        maybeDone={mayHaveBeenDone(outcomeOf(result))}
         byYou={byPerson(outcomeOf(result))}
       />
     ),
@@ -556,6 +573,7 @@ export function ComputerTools() {
           refused={outcome.refused === true}
           failed={didNotWork(outcome)}
           notYet={stillStarting(outcome)}
+          maybeDone={mayHaveBeenDone(outcome)}
           byYou={byPerson(outcome)}
         />
       );
@@ -611,6 +629,7 @@ export function ComputerTools() {
         refused={outcomeOf(result).refused === true}
         failed={didNotWork(outcomeOf(result))}
         notYet={stillStarting(outcomeOf(result))}
+        maybeDone={mayHaveBeenDone(outcomeOf(result))}
         byYou={byPerson(outcomeOf(result))}
       />
     ),
@@ -799,6 +818,7 @@ export function ComputerTools() {
           refused={outcome.refused === true}
           failed={didNotWork(outcome)}
           notYet={stillStarting(outcome)}
+          maybeDone={mayHaveBeenDone(outcome)}
           byYou={byPerson(outcome)}
         />
       );
@@ -844,6 +864,7 @@ export function ComputerTools() {
           refused={outcome.refused === true}
           failed={didNotWork(outcome)}
           notYet={stillStarting(outcome)}
+          maybeDone={mayHaveBeenDone(outcome)}
           byYou={byPerson(outcome)}
         />
       );
@@ -921,6 +942,7 @@ export function ComputerTools() {
               : {}),
             timedOut: outcome.timedOut === true,
             failed: didNotWork(outcome),
+            maybeDone: mayHaveBeenDone(outcome),
           })}
           truncated={outcome.truncated === true}
         />
@@ -991,6 +1013,7 @@ export function ComputerTools() {
           refused={outcome.refused === true}
           failed={didNotWork(outcome)}
           notYet={stillStarting(outcome)}
+          maybeDone={mayHaveBeenDone(outcome)}
           byYou={byPerson(outcome)}
         />
       );
@@ -1029,6 +1052,7 @@ export function ComputerTools() {
         refused={outcomeOf(result).refused === true}
         failed={didNotWork(outcomeOf(result))}
         notYet={stillStarting(outcomeOf(result))}
+        maybeDone={mayHaveBeenDone(outcomeOf(result))}
         byYou={byPerson(outcomeOf(result))}
       />
     ),

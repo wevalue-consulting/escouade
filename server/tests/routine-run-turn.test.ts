@@ -2,13 +2,16 @@ import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
 import { AbstractAgent, EventType } from "@ag-ui/client";
 import {
+  COMPUTER_MAYBE_IN_FLIGHT,
   DECLINED_BY_PERSON,
+  MAYBE_RUN,
   NOT_RUN_WHILE_WAITING,
 } from "@openbot/shared/approval-outcomes";
 import {
   HeadlessToolSuspension,
   OPENBOT_WAITING_METADATA,
 } from "@openbot/toolkit/headless-tools";
+import { maybeRunAnswerId } from "@openbot/toolkit/history-sanitize";
 import { ThreadLockLostError } from "@openbot/toolkit/lease";
 import type { TurnAdmission } from "@openbot/toolkit/ports";
 import {
@@ -620,6 +623,95 @@ describe("persistedInputMessages is the subtraction", () => {
     expect(request?.persistedInputMessages?.[0]?.content).toContain(
       INSTRUCTION,
     );
+  });
+
+  /*
+   * Escouade (#454) : un appel d'application que le tour d'avant a laissé sans réponse (arrêté par
+   * le Stop ou par son délai) a pu écrire. Le collègue IA le voit, répondu « peut-être exécuté »,
+   * au lieu de ne plus en voir aucune trace ; la réponse est écrite une fois dans le fil, sous un
+   * identifiant tiré de l'appel, avec le message de ce tour.
+   */
+  test("une écriture laissée sans réponse est vue « peut-être exécutée », et cette réponse est écrite une fois (#454)", async () => {
+    const { run, calls } = harness({
+      history: [
+        ...THREE_ROWS,
+        {
+          id: "m4",
+          role: "assistant",
+          toolCalls: [
+            {
+              id: "call_write",
+              name: "mcp__agenda__create_event",
+              args: "{}",
+            },
+          ],
+        },
+      ],
+    });
+
+    await run();
+
+    const [request] = calls.runs;
+    const seeded = request?.input.messages ?? [];
+    expect(seeded.map((message) => message.id).slice(3, 5)).toEqual([
+      "m4",
+      maybeRunAnswerId("call_write"),
+    ]);
+    expect(seeded[4]).toMatchObject({
+      role: "tool",
+      toolCallId: "call_write",
+      content: MAYBE_RUN,
+    });
+    expect(
+      request?.persistedInputMessages?.map((message) => message.id),
+    ).toEqual([maybeRunAnswerId("call_write"), String(seeded.at(-1)?.id)]);
+    expect(request?.persistedInputMessages?.[1]?.content).toContain(
+      INSTRUCTION,
+    );
+  });
+
+  /*
+   * Escouade (#454) : dans un tour sans navigateur, c'est le serveur qui exécute l'ordinateur. Le
+   * tour d'avant, arrêté par son délai, a laissé une commande sans réponse : elle a pu tourner. Le
+   * collègue IA la voit « peut-être exécutée » ; un simple regard, lui, est retiré comme avant.
+   */
+  test("une action d'ordinateur laissée sans réponse est vue « peut-être exécutée » (#454)", async () => {
+    const { run, calls } = harness({
+      history: [
+        ...THREE_ROWS,
+        {
+          id: "m4",
+          role: "assistant",
+          toolCalls: [
+            { id: "call_run", name: "computer_run_command", args: "{}" },
+            { id: "call_look", name: "computer_snapshot", args: "{}" },
+          ],
+        },
+      ],
+    });
+
+    await run();
+
+    const [request] = calls.runs;
+    const seeded = request?.input.messages ?? [];
+    expect(seeded.map((message) => message.id).slice(3, 5)).toEqual([
+      "m4",
+      maybeRunAnswerId("call_run"),
+    ]);
+    expect(seeded[3]).toMatchObject({
+      toolCalls: [expect.objectContaining({ id: "call_run" })],
+    });
+    // Le regard est retiré : l'action seule reste dans le message.
+    expect((seeded[3] as { toolCalls?: unknown[] }).toolCalls).toHaveLength(1);
+    // Peut-être faite, ou encore en cours : la consigne de ne pas la refaire dans ce tour.
+    expect(seeded[4]).toMatchObject({
+      role: "tool",
+      toolCallId: "call_run",
+      content: COMPUTER_MAYBE_IN_FLIGHT,
+    });
+    expect(
+      request?.persistedInputMessages?.map((message) => message.id),
+    ).toEqual([maybeRunAnswerId("call_run"), String(seeded.at(-1)?.id)]);
   });
 
   test("an empty history persists everything", async () => {

@@ -13,7 +13,11 @@ import {
   SystemMessage,
   ToolMessage,
 } from "@langchain/core/messages";
-import { computerGuidance, NO_ANSWER_CAME } from "../../shared/bot-prompt";
+import {
+  computerGuidance,
+  NO_ANSWER_CAME,
+  noAnswerFor,
+} from "../../shared/bot-prompt";
 import { researchRoleOfToolName } from "../../shared/research";
 import { userContent } from "../../shared/user-content";
 
@@ -129,6 +133,8 @@ export function toLangChainMessages(
        * The real result where there is one, wherever it arrived in the input, and `NO_ANSWER_CAME`
        * where there is not. Both cases are the same requirement: a call must be followed by its
        * result, and the provider rejects the message outright otherwise.
+       *
+       * Escouade (#454) : sauf un appel qui a pu écrire, dit peut-être exécuté (`noAnswerFor`).
        */
       for (const call of message.toolCalls ?? []) {
         if (!call.id) continue;
@@ -137,7 +143,7 @@ export function toLangChainMessages(
             tool_call_id: call.id,
             content: answered.has(call.id)
               ? (resultsByCall.get(call.id) ?? "")
-              : NO_ANSWER_CAME,
+              : noAnswerFor(callDetails(call).name),
             name: callDetails(call).name,
           }),
         );
