@@ -321,42 +321,159 @@ body {
 }
 
 /*
- * Les têtes des collègues IA (`colleague-face.tsx`), animées selon leur état, comme les maquettes.
+ * Les têtes des collègues IA (`colleague-face.tsx`). Escouade (#539, direction « Regard ») : une
+ * pastille à deux yeux. Au repos, rien ne bouge ; le reste suit l'état.
+ *
+ * Les teintes : huit couples teinte et accent, l'accent éclairant le haut de la tête. Ce sont les
+ * encres d'avant « Regard », pour qu'une tête garde sa couleur. Ce sont des jetons de la tête, posés
+ * sur elle et non sur `:root`, qui ne porte que ceux de shadcn (`design-tokens.test.ts`). Un thème
+ * les redéfinit sur `.colleague-face`, comme le thème DSFR peut le faire.
  */
-/* Le regard levé de qui réfléchit est une pose, pas un mouvement : il reste sous reduced-motion. */
-.colleague-face.thinking .pupils {
-  transform: translate(1.4px, -1.8px);
+.colleague-face {
+  --colleague-1: #6450fb;
+  --colleague-1-accent: #00e99d;
+  --colleague-2: #00936a;
+  /*
+   * Un peu plus sombre que l'encre d'avant (#9af5d3) : avec elle, les yeux blancs tombaient à 2,9:1
+   * sur le haut du corps (pose « réfléchit »). À #7fe0be, 3,08:1 au pire, mesuré dans Chromium.
+   */
+  --colleague-2-accent: #7fe0be;
+  --colleague-3: #2f6a91;
+  --colleague-3-accent: #8cc3e6;
+  --colleague-4: #e2541d;
+  --colleague-4-accent: #ffb08e;
+  --colleague-5: #5a45f5;
+  --colleague-5-accent: #ff9a9e;
+  --colleague-6: #a33a08;
+  --colleague-6-accent: #ffd2a8;
+  --colleague-7: #05704f;
+  --colleague-7-accent: #ffca00;
+  --colleague-8: #4d5d77;
+  --colleague-8-accent: #b3a9ff;
+  /* Le ressort court du mouvement « Signature » : il dépasse un peu, puis se pose. */
+  --colleague-spring: linear(0, 0.55 20%, 1.06 42%, 0.98 62%, 1.005 80%, 1);
+  /*
+   * Le béret du chef d'équipe, couleur du texte et cerclé du fond : bleu nuit sur blanc en clair,
+   * clair sur bleu nuit en sombre.
+   */
+  --colleague-beret: var(--foreground);
+  --colleague-beret-edge: var(--background);
+}
+/*
+ * Combien de fois se joue chaque animation qui dure le temps d'un tour. Partout, dans les listes, la
+ * barre latérale et ailleurs, quelle que soit la taille de la tête, elle s'arrête au bout de 5 s au
+ * plus (WCAG 2.2.2) : la tête garde alors la pose de l'état, et le marqueur sa forme. Les nombres
+ * des allers-retours (`alternate`) sont pairs, pour finir sur la pose et non sur l'autre extrémité.
+ */
+.colleague-face,
+.colleague-marker {
+  --colleague-breathe-loops: 1; /* 2,6 s */
+  --colleague-ponder-loops: 1; /* 3,2 s */
+  --colleague-bob-loops: 8; /* 8 × 0,58 s = 4,64 s */
+  --colleague-scan-loops: 4; /* 4 × 1,15 s = 4,6 s */
+  --colleague-bubble-loops: 3; /* 0,4 s de retard + 3 × 1,4 s = 4,6 s */
+}
+/*
+ * Seule la tête de l'en-tête de la conversation ouverte (`ConversationAvatar`) bouge tant que le
+ * collègue IA travaille : c'est l'indicateur d'état de la conversation.
+ */
+[data-colleague-live] :is(.colleague-face, .colleague-marker) {
+  --colleague-breathe-loops: infinite;
+  --colleague-ponder-loops: infinite;
+  --colleague-bob-loops: infinite;
+  --colleague-scan-loops: infinite;
+  --colleague-bubble-loops: infinite;
+}
+/*
+ * Les poses : où regardent les yeux selon l'état. Ce sont des positions, pas des mouvements : elles
+ * restent sous reduced-motion, et l'état se lit encore sans animation.
+ */
+.colleague-face .cf-figure {
+  transform-box: fill-box;
+  transform-origin: 50% 92%;
+}
+/* Des transformations neutres au repos, que les états changent (Modern Web Guidance). */
+.colleague-face .cf-eyes {
+  translate: 0 0;
+}
+.colleague-face .cf-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  scale: 1;
+}
+.colleague-face .cf-smile {
+  opacity: 0;
+}
+.colleague-face.thinking .cf-eyes {
+  translate: 2.6px -3.4px;
+}
+.colleague-face.thinking .cf-eye {
+  scale: 1 0.8;
+}
+.colleague-face.working .cf-eyes {
+  translate: 0 3.4px;
+}
+.colleague-face.working .cf-eye {
+  scale: 1 0.82;
+}
+.colleague-face.waiting .cf-eye {
+  scale: 1.16;
+}
+.colleague-face.done .cf-eyes {
+  opacity: 0;
+}
+.colleague-face.done .cf-smile {
+  opacity: 1;
 }
 /* Rien ne bouge quand le système demande de réduire les animations. */
 @media (prefers-reduced-motion: no-preference) {
-  .colleague-face .eyes {
-    transform-box: view-box;
-    transform-origin: 24px 23px;
-    animation: colleague-blink 4.2s infinite;
+  .colleague-face .cf-eyes {
+    transition:
+      translate 360ms var(--colleague-spring),
+      opacity 140ms;
   }
-  .colleague-face.working .pupils {
-    animation: colleague-scan 1.8s ease-in-out infinite;
+  .colleague-face .cf-eye {
+    transition: scale 300ms var(--colleague-spring);
   }
-  .colleague-face.thinking .think circle {
-    animation: colleague-bubble 1.4s ease-in-out infinite;
+  .colleague-face .cf-smile {
+    transition: opacity 160ms 60ms;
   }
-  .colleague-face.thinking .think circle:nth-child(2) {
-    animation-delay: 0.2s;
+  /* Il cligne des yeux au survol ; au changement d'état, c'est `blink()` qui le fait. */
+  [data-colleague-state]:hover > .colleague-face .cf-eye {
+    animation: colleague-blink 240ms ease-in-out;
   }
-  .colleague-face.thinking .think circle:nth-child(3) {
-    animation-delay: 0.4s;
+  .colleague-face.thinking .cf-figure {
+    animation: colleague-breathe 2.6s ease-in-out var(--colleague-breathe-loops);
   }
-  /* Le marqueur d'état est en bas à droite (#86) : la pastille bat autour de son centre. */
+  .colleague-face.thinking .cf-eyes {
+    animation: colleague-ponder 3.2s ease-in-out var(--colleague-ponder-loops);
+  }
+  .colleague-face.working .cf-figure {
+    animation: colleague-bob 0.58s ease-in-out var(--colleague-bob-loops)
+      alternate;
+  }
+  .colleague-face.working .cf-eyes {
+    animation: colleague-scan 1.15s ease-in-out var(--colleague-scan-loops)
+      alternate;
+  }
+  /* Il sautille deux fois, puis attend : l'attente peut durer, le mouvement non. */
+  .colleague-face.waiting .cf-figure {
+    animation: colleague-hop 0.9s ease-out 0.28s 2;
+  }
+  .colleague-face.done .cf-figure {
+    animation: colleague-boing 0.68s ease-out;
+  }
+  /* Le marqueur d'état est en bas à droite (#86) : la pastille bat trois fois autour de son centre. */
   .colleague-face.waiting .badge,
   .colleague-marker.waiting .badge {
     transform-box: view-box;
     transform-origin: 41px 41px;
-    animation: colleague-pulse 1.2s ease-in-out infinite;
+    animation: colleague-pulse 1.2s ease-in-out 3;
   }
-  /* Les trois points du marqueur « au travail » s'allument tour à tour, comme les bulles. */
+  /* Les trois points du marqueur « au travail » s'allument tour à tour. */
   .colleague-face .marker-working .dot,
   .colleague-marker .marker-working .dot {
-    animation: colleague-bubble 1.4s ease-in-out infinite;
+    animation: colleague-bubble 1.4s ease-in-out var(--colleague-bubble-loops);
   }
   .colleague-face .marker-working .dot:nth-of-type(3),
   .colleague-marker .marker-working .dot:nth-of-type(3) {
@@ -369,21 +486,75 @@ body {
 }
 @keyframes colleague-blink {
   0%,
-  94%,
   100% {
     transform: scaleY(1);
   }
-  96% {
+  50% {
     transform: scaleY(0.1);
   }
 }
-@keyframes colleague-scan {
+@keyframes colleague-breathe {
   0%,
   100% {
-    transform: translateX(-1.8px);
+    transform: scale(1);
   }
   50% {
-    transform: translateX(1.8px);
+    transform: scale(1.05);
+  }
+}
+@keyframes colleague-ponder {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(-4.8px);
+  }
+}
+@keyframes colleague-bob {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-1.4px);
+  }
+}
+@keyframes colleague-scan {
+  from {
+    transform: translateX(-3.2px);
+  }
+  to {
+    transform: translateX(3.2px);
+  }
+}
+@keyframes colleague-hop {
+  0%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: translateY(-5.2px) scale(0.96, 1.04);
+  }
+  55% {
+    transform: translateY(0) scale(1.07, 0.93);
+  }
+  75% {
+    transform: scale(0.98, 1.02);
+  }
+}
+@keyframes colleague-boing {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  25% {
+    transform: scale(1.12, 0.88);
+  }
+  50% {
+    transform: scale(0.95, 1.06);
+  }
+  75% {
+    transform: scale(1.02, 0.98);
   }
 }
 @keyframes colleague-bubble {

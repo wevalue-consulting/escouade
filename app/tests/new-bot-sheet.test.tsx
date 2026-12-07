@@ -318,11 +318,9 @@ test("la fin de création dessine la tête choisie, « a fini », sans orbe ni c
   expect(face.getAttribute("data-colleague-state")).toBe("done");
   const drawn = face.querySelector("svg.colleague-face");
   expect(drawn?.getAttribute("width")).toBe("88");
-  // La tête choisie : `tete-07` est la seule de sa couleur à cet arrondi.
+  // La tête choisie : `tete-07` est la seule de sa teinte à cette silhouette (#539).
   const look = colleagueLook("tete-07");
-  const head = drawn?.querySelector("rect");
-  expect(head?.getAttribute("fill")).toBe(look.color);
-  expect(head?.getAttribute("rx")).toBe(String(look.corner));
+  expect(drawn?.getAttribute("data-look")).toBe(`${look.hue}-${look.shape}`);
   expect(face.querySelector('[data-marker="done"]')).not.toBeNull();
   // Ni orbe, ni coche à côté : la tête est le seul dessin de la fin de création.
   expect(view.baseElement.querySelector(".agent-orb")).toBeNull();

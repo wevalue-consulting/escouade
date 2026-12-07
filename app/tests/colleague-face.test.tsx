@@ -2,7 +2,9 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import {
   COLLEAGUE_FACES,
@@ -14,6 +16,10 @@ import {
   colleagueStatus,
   faceSeed,
 } from "@/components/agents/colleague-face";
+import { ChannelAvatar } from "@/components/channels/avatar";
+import { ConversationAvatar } from "@/components/channels/conversation-avatar";
+import { agentListQueryOptions } from "@/lib/agents/queries";
+import { approvalInboxOptions } from "@/lib/approvals";
 import { setLocale } from "@/lib/i18n";
 import { settleReactWork } from "./settle-react-work";
 
@@ -54,11 +60,11 @@ test("une même graine donne toujours la même tête, et les graines se réparti
 });
 
 test.each([
-  ["idle", null, null],
-  ["working", null, null],
-  ["thinking", ".think", null],
+  ["idle", ".cf-eyes", "[data-marker]"],
+  ["working", "[data-marker='working']", null],
+  ["thinking", "[data-marker='working']", null],
   ["waiting", ".badge", null],
-  ["done", null, ".think"],
+  ["done", "[data-marker='done']", null],
 ] as const)(
   "état %s : la tête porte son état et ses signes",
   (state, shown, hidden) => {
@@ -73,15 +79,173 @@ test.each([
   },
 );
 
-test("les yeux grands ouverts quand il attend une validation", () => {
-  const eye = (state: "idle" | "waiting") => {
-    const view = render(<ColleagueFace name="C" seed="c" state={state} />);
-    const value = view.container.querySelector("ellipse")?.getAttribute("ry");
+/*
+ * Escouade (#539, « Regard ») : une pastille à deux yeux, sans bouche ni accessoire. Où regardent les
+ * yeux selon l'état est une pose du CSS (`theme.css`), lue dans `colleague-face-regard.test.ts`.
+ */
+test("deux yeux, des yeux qui sourient, et rien d'autre sur la tête", () => {
+  const view = render(<ColleagueFace name="C" seed="tete-01" />);
+  const svg = view.container.querySelector("svg.colleague-face");
+  expect(svg?.querySelectorAll(".cf-eyes .cf-eye")).toHaveLength(2);
+  expect(svg?.querySelectorAll(".cf-smile path")).toHaveLength(2);
+  expect(svg?.querySelectorAll(".cf-body")).toHaveLength(1);
+  // Ni pupilles, ni bouche, ni bulles, ni accessoire : la tête d'avant « Regard ».
+  expect(svg?.querySelector("ellipse, .pupils, .think")).toBeNull();
+});
+
+test("la teinte du corps passe par les jetons de la tête, pas par une couleur écrite", () => {
+  for (const [index, look] of COLLEAGUE_FACES.entries()) {
+    const view = render(<ColleagueFace name="C" seed={faceSeed(index)} />);
+    const svg = view.container.querySelector("svg.colleague-face");
+    const stops = [...(svg?.querySelectorAll("stop") ?? [])].map(
+      (stop) => (stop as SVGStopElement).style.stopColor,
+    );
+    expect(stops.at(-1)).toBe(`var(--colleague-${look.hue})`);
+    expect(stops[0]).toContain(`var(--colleague-${look.hue}-accent)`);
+    const gradient = svg?.querySelector("linearGradient")?.id;
+    expect(svg?.querySelector(".cf-body")?.getAttribute("fill")).toBe(
+      `url(#${gradient})`,
+    );
     view.unmount();
-    return value;
-  };
-  expect(eye("waiting")).toBe("5");
-  expect(eye("idle")).toBe("4.2");
+  }
+});
+
+test("deux têtes sur la même page ont chacune leur dégradé", () => {
+  const view = render(
+    <>
+      <ColleagueFace name="A" seed="tete-01" />
+      <ColleagueFace name="B" seed="tete-02" />
+    </>,
+  );
+  const ids = [...view.container.querySelectorAll("linearGradient")].map(
+    (gradient) => gradient.id,
+  );
+  expect(new Set(ids).size).toBe(2);
+});
+
+/** Les lectures déjà faites, pour que rien ne parte au serveur. */
+function withData(children: ReactNode) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  queryClient.setQueryData(agentListQueryOptions().queryKey, [
+    { id: "courrier", name: "Courrier", avatarSeed: "courrier" },
+  ] as never);
+  queryClient.setQueryData(approvalInboxOptions().queryKey, {
+    requests: [],
+  } as never);
+  return (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+}
+
+/** La tête dessinée bouge-t-elle sans fin, comme le décide `theme.css` (`[data-colleague-live]`) ? */
+function live(container: HTMLElement) {
+  const face = container.querySelector("svg.colleague-face");
+  if (!face) throw new Error("pas de tête");
+  return face.closest("[data-colleague-live]") !== null;
+}
+
+test("seule la tête de l'en-tête de la conversation ouverte bouge sans fin ; celle de la barre latérale, à 32 pixels, non", () => {
+  // La barre latérale dessine `ChannelAvatar` à 32 pixels (`channel-item-content.tsx`).
+  const sidebar = render(
+    withData(
+      <ChannelAvatar participantIds={["courrier"]} size={32} state="working" />,
+    ),
+  );
+  expect(
+    sidebar.container
+      .querySelector("svg.colleague-face")
+      ?.classList.contains("working"),
+  ).toBe(true);
+  expect(live(sidebar.container)).toBe(false);
+  sidebar.unmount();
+  // Ni une tête seule, à aucune taille.
+  for (const size of [20, 28, 48]) {
+    const view = render(
+      <ColleagueFace name="C" seed="c" size={size} state="working" />,
+    );
+    expect(live(view.container)).toBe(false);
+    view.unmount();
+  }
+  // L'en-tête de la conversation (`channel/$channelId.tsx`).
+  const header = render(
+    withData(
+      <ConversationAvatar
+        agentIds={["courrier"]}
+        channelId="c1"
+        size={22}
+        turn={{ channelId: "c1", working: true, thinking: false }}
+      />,
+    ),
+  );
+  expect(
+    header.container
+      .querySelector("svg.colleague-face")
+      ?.classList.contains("working"),
+  ).toBe(true);
+  expect(live(header.container)).toBe(true);
+});
+
+/**
+ * Le clin d'œil au changement d'état passe par l'API Web Animations, que happy-dom n'a pas : on
+ * pose un espion à sa place, et une préférence de mouvement choisie.
+ */
+function blinks(motion: "no-preference" | "reduce") {
+  const animate = Object.getOwnPropertyDescriptor(Element.prototype, "animate");
+  const matchMedia = window.matchMedia;
+  const calls: Element[] = [];
+  Object.defineProperty(Element.prototype, "animate", {
+    configurable: true,
+    writable: true,
+    value(this: Element) {
+      calls.push(this);
+      return {} as Animation;
+    },
+  });
+  window.matchMedia = ((query: string) => ({
+    matches: query === `(prefers-reduced-motion: ${motion})`,
+    media: query,
+    onchange: null,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
+  try {
+    const view = render(<ColleagueFace name="C" seed="c" state="idle" />);
+    const mounted = calls.length;
+    view.rerender(<ColleagueFace name="C" seed="c" state="working" />);
+    const changed = calls.length - mounted;
+    const eyes = calls.every((call) => call.classList.contains("cf-eye"));
+    view.rerender(<ColleagueFace name="C" seed="c" state="working" />);
+    const same = calls.length - mounted - changed;
+    view.unmount();
+    return { mounted, changed, eyes, same };
+  } finally {
+    window.matchMedia = matchMedia;
+    if (animate) Object.defineProperty(Element.prototype, "animate", animate);
+    else delete (Element.prototype as { animate?: unknown }).animate;
+  }
+}
+
+test("la tête cligne des deux yeux quand son état change, pas au montage ni sans changement", () => {
+  expect(blinks("no-preference")).toEqual({
+    mounted: 0,
+    changed: 2,
+    eyes: true,
+    same: 0,
+  });
+});
+
+test("sous « mouvement réduit », la tête ne cligne pas quand son état change", () => {
+  expect(blinks("reduce")).toEqual({
+    mounted: 0,
+    changed: 0,
+    eyes: true,
+    same: 0,
+  });
 });
 
 test("BotOrb, utilisé par les écrans hérités, dessine la tête", () => {
@@ -99,11 +263,33 @@ test("BotOrb, utilisé par les écrans hérités, dessine la tête", () => {
 
 const EVERY_FACE = COLLEAGUE_FACES.map((_, index) => faceSeed(index));
 
-test("aucune tête livrée ne porte plus le béret : tete-06 a l'étoile, tete-15 les joues", () => {
-  const accessories = COLLEAGUE_FACES.map((look) => String(look.accessory));
-  expect(accessories).not.toContain("beret");
-  expect(colleagueLook("tete-06").accessory).toBe("star");
-  expect(colleagueLook("tete-15").accessory).toBe("cheeks");
+test("les 24 têtes : chacune garde sa teinte d'avant « Regard », et aucune ne ressemble à une autre", () => {
+  expect(COLLEAGUE_FACES).toHaveLength(24);
+  // La teinte suit le numéro, comme les encres d'avant : tete-01, tete-09 et tete-17 sont violettes.
+  for (const [index, look] of COLLEAGUE_FACES.entries()) {
+    expect(look.hue).toBe((index % 8) + 1);
+  }
+  const couples = COLLEAGUE_FACES.map((look) => `${look.hue}-${look.shape}`);
+  expect(new Set(couples).size).toBe(24);
+  // Sur une ligne de huit, deux teintes voisines n'ont jamais la même silhouette.
+  const neighbours = [
+    [1, 5],
+    [2, 7],
+    [4, 6],
+    [3, 8],
+  ];
+  for (let row = 0; row < 3; row++) {
+    for (const [a, b] of neighbours) {
+      expect(COLLEAGUE_FACES[row * 8 + a - 1].shape).not.toBe(
+        COLLEAGUE_FACES[row * 8 + b - 1].shape,
+      );
+    }
+  }
+  // Les quatre silhouettes servent.
+  expect(new Set(COLLEAGUE_FACES.map((look) => look.shape)).size).toBe(4);
+});
+
+test("aucune tête livrée ne porte le béret sans le rôle", () => {
   // Sans le rôle, aucune tête dessinée ne montre de béret.
   for (const seed of EVERY_FACE) {
     const view = render(<ColleagueFace name="C" seed={seed} />);

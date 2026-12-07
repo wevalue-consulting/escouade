@@ -17,8 +17,8 @@ import { OnboardingWizard } from "../src/components/onboarding/onboarding-wizard
  * et les tirets des étapes. Cet en-tête colle en haut et se peint par-dessus la page : ce que l'image
  * dessine au-dessus de sa boîte passe dessous. L'orbe d'OpenBot, qui était là, s'y était fait couper
  * le haut à plat sur une installation Windows neuve. Escouade (#184, spec 10 §2) : c'est maintenant la
- * tête d'un collègue IA (`tete-06`), dont l'étoile monte au-dessus de la boîte et dont le marqueur
- * « a fini » déborde en bas à droite. Le test est réécrit pour elle, pas retiré.
+ * tête d'un collègue IA (`tete-06`), dont le marqueur « a fini » déborde en bas à droite. Le test est
+ * réécrit pour elle, pas retiré. Depuis les têtes « Regard » (#539), plus rien ne monte au-dessus.
  *
  * Dans un vrai Chromium, parce que c'est la mise en page du navigateur qui décide de ce qui est
  * coupé. Le balisage est le vrai assistant d'accueil avec la vraie étape Nom, et la feuille de style
@@ -235,11 +235,12 @@ describe.skipIf(!asked)("la tête de l'étape Nom n'est jamais coupée", () => {
   }
 
   /*
-   * Ce qui est mesuré est bien ce qui déborde : l'étoile de `tete-06` au-dessus de la boîte, et, une
-   * fois le nom enregistré, le marqueur « a fini » à son coin. Sans eux, les cas ci-dessus ne
-   * prouveraient rien de la place réservée.
+   * Ce qui est mesuré est bien ce que la tête peint. Escouade (#539) : les têtes « Regard » n'ont plus
+   * d'accessoire au-dessus d'elles, et au repos `tete-06` tient dans sa boîte. Une fois le nom
+   * enregistré, le marqueur « a fini » déborde à son coin : c'est lui que les cas ci-dessus gardent
+   * entier sous la barre des étapes. Sans lui, ils ne prouveraient rien de la place réservée.
    */
-  test("la tête est celle des démonstrations, au repos puis « a fini », et déborde de sa boîte", async () => {
+  test("la tête est celle des démonstrations : au repos dans sa boîte, « a fini » en déborde", async () => {
     for (const [state, done] of [
       ["idle", false],
       ["done", true],
@@ -250,10 +251,9 @@ describe.skipIf(!asked)("la tête de l'étape Nom n'est jamais coupée", () => {
         expect(measured.seed).toBe("tete-06");
         expect(measured.state).toBe(state);
         expect(measured.done).toBe(done);
-        expect(measured.painted.top).toBeLessThan(measured.frame.top);
-        if (done) {
-          expect(measured.painted.right).toBeGreaterThan(measured.frame.right);
-        }
+        expect(inside(measured.painted, measured.frame)).toEqual(
+          done ? { ...whole, right: false, bottom: false } : whole,
+        );
       } finally {
         await page.close();
       }
