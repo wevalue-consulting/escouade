@@ -1388,9 +1388,11 @@ qu'elle devient dépend de l'état de sa demande :
 qu'a une reprise coupée à son cinquième), ou laissée prise par une erreur de la base, n'est plus
 refaite, même si rien n'avait pu partir : un serveur qui tombe pendant une même reprise tomberait
 de nouveau, tous les quarts d'heure. Elle est finie d'abord, puis le collègue IA le dit : la phrase
-de la coupure si elle a pu agir, sinon **I couldn't carry on after your decision: I was stopped every
-time before doing anything, so nothing was done. Ask me again if you still want it.** (dans un
-groupe : **… after the decision on my request … It can be asked again.**). Le journal écrit
+de la coupure si elle a pu agir (l'action partie, ou son résultat enregistré, y compris pour un
+objectif, dont le run finit alors en échec), sinon **I couldn't carry on after your decision: I
+was stopped every time before doing anything, so nothing was done. Ask me again if you still want
+it.** (dans un groupe : **… after the decision on my request … It can be asked again.**). Le
+journal écrit
 `approval-resume-last-resort`. De même, une reprise dont l'abandon échoue à son dernier essai
 (il prévient le collègue IA) reste prise au lieu d'être rendue : son bail passé, elle est lue
 coupée, et la personne l'apprend.

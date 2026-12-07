@@ -404,7 +404,9 @@ export function createApprovalResumeTick(deps: {
    * {@link LAST_RESORT_AFTER} n'est plus refaite, même si rien n'avait pu agir. Elle est finie
    * avant toute autre lecture : une erreur de base, ou un nouvel arrêt, ne peut plus la laisser
    * prise. Ce qu'elle a pu faire n'est lu qu'ensuite, pour dire vrai : la phrase de la coupure si
-   * elle a pu agir, sinon que rien n'a été fait et qu'on peut redemander.
+   * elle a pu agir, sinon que rien n'a été fait et qu'on peut redemander. « A pu agir » se lit ici
+   * sur la demande seule : consommée, ou un résultat enregistré. Pas par `peutAvoirAgi`, qui dit
+   * si refaire est sûr : la suite d'un objectif l'est, et pourtant son action a été faite.
    */
   const cutOff = async (item: WorkItem, { lastResort = false } = {}) => {
     if (
@@ -428,7 +430,11 @@ export function createApprovalResumeTick(deps: {
     if (!parsed.success) return;
     const { ownerUserId, approvalId } = parsed.data;
     try {
-      const acted = lastResort ? await peutAvoirAgi(item) : true;
+      const request = await approvalService.store.get(ownerUserId, approvalId);
+      if (request.status === "completed" || request.status === "pending")
+        return;
+      const acted =
+        !lastResort || request.status === "consumed" || Boolean(request.result);
       const words = acted
         ? {
             line: RESUME_CUT_OFF_LINE,
@@ -442,9 +448,6 @@ export function createApprovalResumeTick(deps: {
             reason: RESUME_GAVE_UP_REASON,
             id: "gave-up",
           };
-      const request = await approvalService.store.get(ownerUserId, approvalId);
-      if (request.status === "completed" || request.status === "pending")
-        return;
       if (!request.result)
         await approvalService.store.saveResult(ownerUserId, approvalId, {
           content: words.reason,

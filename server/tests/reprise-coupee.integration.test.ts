@@ -635,4 +635,50 @@ describe("#512 : une reprise coupée ne laisse rien en attente, et ne parle que 
     expect(left.finishedAt).not.toBeNull();
     expect(left.lastError).toBeNull();
   });
+  test("un objectif coupé de nouveau après son dernier essai, son action faite : la phrase de la coupure, jamais « nothing was done »", async () => {
+    const owner = await person();
+    const conversation = await directConversation(owner);
+    const { responsibilities, runId, request } = await goalWaitingOn(
+      owner,
+      conversation,
+    );
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    await cutOffDuringTurn(owner, request);
+    // Coupée à son sixième essai : la prochaine prise est son dernier recours.
+    await database
+      .update(workItems)
+      .set({ attempts: 6 })
+      .where(
+        and(
+          eq(workItems.kind, "approval.resume"),
+          eq(workItems.key, request.id),
+        ),
+      );
+    const from = told.length;
+    const runs = carriedOn.length;
+
+    await resumeTick({
+      groupConversations: notInAGroup,
+      responsibilityStore: responsibilities,
+    })();
+
+    // Son action a été faite : l'avis le dit, et rien n'est refait.
+    expect(told.slice(from)).toEqual([
+      {
+        channelId: conversation.channelId,
+        id: `approval:${request.id}:cut-off`,
+        text: RESUME_CUT_OFF_LINE,
+      },
+    ]);
+    expect(carriedOn.length).toBe(runs);
+    expect(executed).toEqual([]);
+    const [run] = await database
+      .select({ status: responsibilityRuns.status })
+      .from(responsibilityRuns)
+      .where(eq(responsibilityRuns.id, runId));
+    expect(run?.status).toBe("failed");
+    expect((await approvalStore.get(owner.id, request.id)).result).toEqual({
+      content: "Envoyé.",
+    });
+  });
 });
