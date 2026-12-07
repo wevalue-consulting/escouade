@@ -49,6 +49,7 @@ import {
   escalationRefusedRow,
   escalationTool,
   PUT_TO,
+  partsShared,
 } from "./escalation";
 import {
   HANDOFF_KIND,
@@ -729,6 +730,14 @@ export function createCoordinationTools(options: {
        * A question that would reach somebody besides the owner, a group conversation or a shared
        * channel, carries the owner's private work to them, so it waits for the owner's permission
        * like a handoff to another person's Bot. Nothing is put to anybody while it waits.
+       *
+       * Escouade (#585) : TOUT LE TEXTE QUI PART, PAS SEULEMENT LA QUESTION. Ses décisions (`parts` :
+       * titres, questions, réponses proposées) partent avec elle et se lisent dans le groupe. Elles
+       * passent donc par le même contrôle, et le refus d'un texte que la carte ne montrerait pas en
+       * entier (#217) les lit aussi : un secret dans une seule réponse proposée fait refuser la
+       * question avant la carte. Sinon, la carte les montre, et l'accord ne vaut que pour elles. La
+       * question et son pourquoi restent en tête, tels qu'avant : sans décisions, le texte contrôlé,
+       * et donc son empreinte, ne change pas.
        */
       execute: async (args: unknown) => {
         const reach = await questionAudience(from);
@@ -741,6 +750,7 @@ export function createCoordinationTools(options: {
             content: [
               typeof input.question === "string" ? input.question : undefined,
               typeof input.why === "string" ? input.why : undefined,
+              ...partsShared(args),
             ],
             refused: "That was not put to anybody",
             /*
