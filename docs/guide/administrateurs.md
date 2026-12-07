@@ -1915,11 +1915,11 @@ prochain don ou à la prochaine validation qui touche ce collègue IA, même d'u
 
 **Ce que dit le registre (#597).** La clôture est faite par le système, pas par la personne qui a
 donné : la ligne `app_access.satisfied` est lancée par « ce déploiement », sans acteur, et la demande
-porte `deployment` comme auteur de sa réponse. Elle cite le don qui l'a précédée (`after` : qui l'a
-fait, par où, quelle application, quelles actions, et la demande validée s'il y en a une). Ce don
-peut porter sur une autre application, dans le cas de la demande d'une version précédente. La ligne
-dit aussi ce que le collègue IA tient de l'application demandée (`held`), en lectures et en
-écritures.
+porte `deployment` comme auteur de sa réponse. Le détail de la ligne, que donnent l'export CSV du
+registre (colonne `payload`) et son API, cite le don qui l'a précédée (`after` : qui l'a fait, par
+où, quelle application, quelles actions, et la demande validée s'il y en a une). Ce don peut porter
+sur une autre application, dans le cas de la demande d'une version précédente. Le détail dit aussi
+ce que le collègue IA tient de l'application demandée (`held`), en lectures et en écritures.
 
 **Un accord partiel ferme la demande.** Une seule action donnée suffit, même une écriture : valider
 la demande ne donnerait rien de plus, car la validation ne complète pas une application déjà
