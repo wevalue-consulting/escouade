@@ -292,8 +292,9 @@ const COMPTE_ET_SECRET = String.raw`[^\s:@/\\]{1,64}:[^\s@/\\]{1,128}@`;
  * nom de fichier ou de module suivi d'une barre, ni d'une adresse IPv4 une version en quatre
  * nombres suivie d'une barre. Ces messages-là sont tus à tort : `Cannot find module
  * 'chart.js/auto'`, `index.html/…`, `version 4.2.1.0/x64`. Un nom de fichier suivi d'une ancre
- * (`README.md#installation`) ne l'est plus depuis #514 (voir {@link OUVERTURE}). De même (#514) : rien ne distingue d'un nom sans point avec son port et son
- * chemin un mot suivi de deux-points, d'un nombre et d'une barre (`Error:500/Internal`) ; ni d'un
+ * (`README.md#installation`) ne l'est plus depuis #514 (voir {@link OUVERTURE}). De même (#514) :
+ * rien ne distingue d'un nom sans point avec son port et son chemin un mot suivi de deux-points,
+ * d'un nombre et d'une barre (`Error:500/Internal`) ; ni d'un
  * compte, d'un secret, d'un hôte et d'un port un mot suivi de deux-points, d'un courriel et d'un
  * nombre (`ERROR:chef@ministere.test:25`) ; ni d'une requête qui suit son chemin la requête qu'un
  * message cite (`GET /v1.0/me/messages?$top=10 failed`, `invalid option ?limit=10`,
