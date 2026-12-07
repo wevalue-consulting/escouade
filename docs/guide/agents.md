@@ -423,9 +423,10 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
 - **Un titre n'est reconnu que s'il en a le style** (Titre, Titre 1, Titre 2… dans Word) ou un
   niveau hiérarchique. Un texte seulement mis en gras reste un paragraphe : le collègue IA ne peut
   le citer que par une phrase.
-- **Le numéro automatique d'un point de liste n'est pas lu**, ni, dans un document Word, celui d'un
-  titre (« 1.2 », « Article 3 », quand Word les numérote lui-même). Demandez le titre tel qu'il est
-  écrit, pas son numéro. Un numéro tapé à la main fait partie du titre : il est lu.
+- **Ne comptez pas sur le numéro automatique d'un titre ou d'un point de liste** (« 1.2 »,
+  « Article 3 », quand le logiciel les numérote lui-même) : dans un document Word, il n'est jamais
+  lu. Demandez le titre tel qu'il est écrit, pas son numéro. Un numéro tapé à la main fait partie du
+  titre : il est lu.
 - **Un fichier texte ou un document Docs n'a pas de pages non plus** : demandez de même le titre de
   la partie, ou la phrase citée entre guillemets.
 - **Plusieurs documents** : demandez que chaque source nomme aussi son document, par exemple
@@ -451,6 +452,11 @@ Pour un document Word ou OpenDocument, remplacez la page par la partie :
   téléchargez-le, puis joignez-le à la conversation, où il est lu jusqu'à 120 000 caractères. Plus
   long encore, faites la synthèse en plusieurs fois, sur des extraits enregistrés en PDF : les pages
   citées sont alors celles de l'extrait.
+- **Un long document Word rangé dans OneDrive, SharePoint, Fichiers ou Google Drive**, au-delà
+  d'environ 19 000 caractères : téléchargez-le, puis joignez-le à la conversation, où il est lu
+  jusqu'à 120 000 caractères. Plus long encore, faites la synthèse en plusieurs fois : copiez
+  quelques parties, avec leurs titres, dans un document Word à part, et joignez-le. Les parties
+  citées gardent leur titre.
 - **Un PDF scanné** (des images, sans texte) est refusé dès que vous le joignez, tant que la lecture
   du texte dans les images (OCR) n'est pas activée sur votre instance (#108). Joignez plutôt la
   version d'origine : le document Word ou OpenDocument lui-même, ou un PDF exporté depuis son
