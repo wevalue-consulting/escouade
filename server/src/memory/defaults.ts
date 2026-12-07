@@ -128,7 +128,7 @@ export type MemoryDefaults = ReturnType<typeof createMemoryDefaults>;
 export function createMemoryDefaults(options: {
   database: Database;
   ingestion: Pick<MemoryIngestion, "defaultSourceCandidates" | "sync">;
-  /** OPENBOT_MEMORY_SOURCE_DEFAULTS, on unless switched off. */
+  /** OPENBOT_MEMORY_SOURCE_DEFAULTS, on unless switched off (Escouade : off unless written true, #178). */
   sources: boolean;
   /** Without memory (`editionHasMemory`), no source is adopted whatever `sources` says. */
   edition: Edition;
