@@ -64,7 +64,12 @@ export function actedSinceLastRequest(
  * le tour, flux cassé, étapes arrivées entre le clic et la coupe. La copie de l'écran ne suffit donc
  * pas : `ChannelChat` relit le fil enregistré juste avant de couper.
  *
- * Une demande absente du fil enregistré n'a rien derrière elle : le serveur n'a rien fait pour elle.
+ * Une demande absente du fil enregistré n'y a rien derrière elle. Elle peut pourtant avoir un run en
+ * cours : le fil enregistré ne montre que les runs finis. La relance part alors, et c'est le runtime
+ * qui la refuse (« Thread already running »), car `onConcurrentRun` n'est pas réglé dans
+ * `server/src/index.ts` et vaut `throw`. Ce refus protège ce cas : passer à `"supersede"` le
+ * retirerait. Le run peut aussi finir entre cette relecture et l'arrivée de la relance ; seule une
+ * garde du serveur, à l'acceptation du run, fermerait cette fenêtre.
  */
 export function actedAfterRequest(
   messages: readonly {
