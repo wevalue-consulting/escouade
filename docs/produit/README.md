@@ -24,7 +24,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [12](12-un-deploiement-qui-tient.md) | Un déploiement qui tient | v1 proposée (conversation sortie de la mémoire : le test, puis la correction), pilote administration (réplica, chart) | hors lot ; nettoyage Intelligence (chart) |
 | [13](13-connexions-sans-redemander.md) | Des connexions sans redemander | v1 (guide, nom d'utilisateur masqué, demande échue fermée, puis l'accord sans navigateur), plus tard (l'accord dans la conversation ouverte) | hors lot |
 | [14](14-lui-parler-pendant-qu-il-travaille.md) | Lui parler pendant qu'il travaille | v1 (l'envoi en groupe, la réponse à une question pendant un autre tour, la file sur le serveur, le message remis entre deux pas, les réactions), plus tard (la remise en groupe, les collègues IA externes, la voix) ; Slack et Teams selon la question 7 | hors lot |
-| [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | proposée : v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant) ; Yacine et Félix décident | hors lot |
+| [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), à confirmer par Félix | hors lot |
 
 Prérequis communs :
 
@@ -43,7 +43,8 @@ La spec 04 vient en dernier. [`docs/v1.md`](../v1.md) les liste (points 9 à 12 
 jour-là ; ce qui reste se place par rapport à deux jalons :
 
 - avant l'ouverture aux Valuers (point 6 de `docs/v1.md`) : un réglage à l'écran de l'instance,
-  #112, et quatre issues des specs 09, 10 et 11 (#182, #184, #186, #188) ;
+  #112, quatre issues des specs 09, 10 et 11 (#182, #184, #186, #188), et deux de la spec 15
+  (#505, #506) ;
 - avant l'homologation et l'ouverture du dépôt (point 13) : la spec 08 et le reste des parts v1.
 
 La spec 13 permet à un collègue IA de se connecter seul à un site, avec l'accord de la personne,
@@ -56,8 +57,8 @@ l'a décidée en v1 le 6 décembre 2026, Félix confirme ; elle est en revue.
 
 La spec 15 range la barre de gauche par collègue IA : une ligne par collègue IA, et un clic reprend
 le sujet en cours avec lui. Derrière, la conversation avec un collègue IA est faite de sujets, chacun
-gardé comme une conversation d'aujourd'hui, avec un résumé porté d'un sujet au suivant. Son étape
-attend Félix et Yacine ; elle est en revue.
+gardé comme une conversation d'aujourd'hui, avec un résumé porté d'un sujet au suivant. Ses issues 1
+et 2 passent en v1, avant l'ouverture aux Valuers ; les issues 3 à 5, au pilote administration.
 
 Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
 
@@ -138,8 +139,11 @@ compréhension, conception, structure, style), relisent le document sans l'histo
 - 7 décembre 2026 : Yacine, mainteneur, demande une barre de gauche qui montre les collègues IA avec
   qui on parle, pas des conversations. Spec 15 écrite le même jour
   ([#502](https://github.com/wevalue-consulting/escouade/issues/502)), relue par un agent qui ne
-  l'avait pas écrite (3 bloquants, 9 points majeurs), et corrigée. Son étape est proposée, à décider
-  par Félix et Yacine.
+  l'avait pas écrite (3 bloquants, 9 points majeurs), et corrigée, puis relue par la session de
+  pilotage de Yacine (2 bloquants) et fusionnée (PR #504). Yacine confie à la session qui l'a écrite
+  le choix de l'étape : #505 et #506 en v1, avant l'ouverture aux Valuers, #507 à #509 au pilote
+  administration ([#526](https://github.com/wevalue-consulting/escouade/issues/526)). À confirmer
+  par Félix.
 
 ## Gabarit
 
