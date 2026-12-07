@@ -51,6 +51,11 @@ import {
   MAX_EXTRACTED_CHARACTERS,
   MAX_PDF_BYTES,
 } from "@openbot/shared/attachments";
+import {
+  type PersonError,
+  type PersonMessageCode,
+  personError,
+} from "@openbot/shared/person-messages";
 import PQueue from "p-queue";
 import { hasPdfSignature } from "../channels/attachment-mime";
 
@@ -728,34 +733,47 @@ export function pdfFileRefusal(reason: PdfRefusal, name: string): string {
   return cause[reason];
 }
 
-/** La phrase dite à la personne qui joint le PDF, en français, nommant le fichier. */
-export function pdfRefusalMessage(reason: PdfRefusal, name: string): string {
-  const file = `« ${name} »`;
+/**
+ * Escouade (#187) : le code du catalogue (`shared/person-messages.ts`) de chaque raison, pour la
+ * personne qui joint le PDF.
+ */
+const PDF_REFUSAL_CODE = {
+  "too-large": "attachment.pdf_too_large",
+  "not-pdf": "attachment.pdf_not_pdf",
+  scanned: "attachment.pdf_scanned",
+  encrypted: "attachment.pdf_encrypted",
+  protected: "attachment.pdf_protected",
+  malformed: "attachment.pdf_malformed",
+  timeout: "attachment.pdf_timeout",
+  memory: "attachment.pdf_memory",
+  busy: "attachment.pdf_busy",
+  failed: "attachment.pdf_failed",
+  "ocr-failed": "attachment.pdf_ocr_failed",
+  "ocr-empty": "attachment.pdf_ocr_empty",
+} as const satisfies Record<PdfRefusal, PersonMessageCode>;
+
+/**
+ * La réponse d'erreur d'un PDF refusé à l'envoi : son code, le nom du fichier et la limite en
+ * cause ; `error` garde la phrase française d'avant le catalogue, mot pour mot.
+ */
+export function pdfRefusalError(reason: PdfRefusal, name: string): PersonError {
   switch (reason) {
     case "too-large":
-      return `${file} dépasse la limite de ${Math.round(PDF_LIMITS.maxBytes / (1024 * 1024))} Mo pour un PDF. Enregistrez-le en taille réduite ou découpez-le, puis joignez-le à nouveau.`;
-    case "not-pdf":
-      return `${file} n'est pas un PDF : son contenu ne commence pas par l'en-tête d'un PDF. Ouvrez-le et enregistrez-le en PDF, puis joignez-le à nouveau.`;
-    case "scanned":
-      return `${file} : ce PDF ne contient que des images, sans texte à lire. C'est souvent un document scanné. Joignez plutôt la version d'origine, exportée en PDF depuis son logiciel : la lecture du texte dans les images n'est pas disponible.`;
-    case "encrypted":
-      return `${file} : ce PDF est protégé par un mot de passe et ne peut pas être lu. Enregistrez-en une copie sans mot de passe, puis joignez-la.`;
-    case "protected":
-      return `${file} : l'auteur de ce PDF en a interdit la copie du texte, et Escouade respecte cette restriction. Demandez une version sans restriction.`;
-    case "malformed":
-      return `${file} : ce PDF est endommagé ou mal formé, il n'a pas pu être lu. Ouvrez-le, enregistrez-le à nouveau en PDF, puis joignez-le.`;
+      return personError(PDF_REFUSAL_CODE[reason], {
+        name,
+        limitBytes: PDF_LIMITS.maxBytes,
+      });
     case "timeout":
-      return `${file} : la lecture de ce PDF a pris trop de temps (plus de ${Math.round(PDF_LIMITS.timeoutMs / 1000)} secondes) et a été arrêtée. Découpez-le en plusieurs fichiers, puis joignez-les.`;
-    case "memory":
-      return `${file} : ce PDF demande trop de mémoire pour être lu, sa lecture a été arrêtée. Découpez-le ou enregistrez-le en taille réduite, puis joignez-le à nouveau.`;
-    case "busy":
-      return `Trop de PDF sont en cours de lecture. Réessayez de joindre ${file} dans un instant.`;
-    case "failed":
-      return `${file} n'a pas pu être lu. Réessayez ; si cela recommence, le PDF est sans doute endommagé.`;
-    // Escouade (#108) : un PDF scanné, sur une instance où l'OCR est posé.
-    case "ocr-failed":
-      return `${file} : ce PDF ne contient que des images, et leur lecture par OCR n'a pas abouti. Réessayez dans un instant ; si cela recommence, joignez la version d'origine, exportée en PDF depuis son logiciel.`;
-    case "ocr-empty":
-      return `${file} : ce PDF ne contient que des images, et l'OCR n'y a trouvé aucun texte. Vérifiez que c'est le bon fichier, ou joignez la version d'origine, exportée en PDF depuis son logiciel.`;
+      return personError(PDF_REFUSAL_CODE[reason], {
+        name,
+        limitSeconds: Math.round(PDF_LIMITS.timeoutMs / 1000),
+      });
+    default:
+      return personError(PDF_REFUSAL_CODE[reason], { name });
   }
+}
+
+/** La phrase dite à la personne qui joint le PDF, en français, nommant le fichier. */
+export function pdfRefusalMessage(reason: PdfRefusal, name: string): string {
+  return pdfRefusalError(reason, name).error;
 }

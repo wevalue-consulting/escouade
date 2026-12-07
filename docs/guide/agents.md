@@ -783,6 +783,13 @@ donne : « Create event sur Microsoft 365 ». Une carte ouverte avant cette vers
 anglais. Sur une nouvelle conversation, le bouton caché qui ferme la liste des collègues IA
 s'annonce « Fermer la liste » à un lecteur d'écran.
 
+Les refus de la dictée et ceux d'une pièce jointe sont dans la langue de l'interface (#187) : une
+dictée pas encore activée, sans parole détectée ou trop longue, un service de transcription occupé
+ou injoignable ; un SVG, un format ou un type de fichier que le serveur ne lit pas, une image ou un
+fichier trop gros, un PDF refusé (scanné, protégé, endommagé, trop gros…), la limite par message ou
+celle des fichiers en attente dans toutes vos conversations, un échec de l'envoi. Ils citent le nom
+du fichier et la limite en cause (« 8 Mo »).
+
 Quand le fournisseur du modèle refuse un tour, la phrase sous la conversation est en français (#322),
 par exemple « Le fournisseur du modèle rencontre des difficultés en ce moment. Attendez quelques
 minutes, puis réessayez. » Il en va de même pour une clé refusée, un compte sans crédit, trop de
@@ -810,12 +817,8 @@ exécution. Un outil qui s'est exécuté n'est jamais dit « non fait », même 
 
 Restent en anglais pour l'instant, dans l'interface en français :
 
-- les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits ; parmi ceux qui
-  restent, les refus de la dictée, et ceux d'une pièce jointe que l'application n'a pas pu refuser
-  avant l'envoi : un fichier dont le navigateur ne donne pas le type, la limite des fichiers en
-  attente dans toutes vos conversations, la limite par message atteinte entre deux envois, un échec
-  de l'envoi. Les refus que l'application fait avant l'envoi (SVG, format, taille, nombre de
-  fichiers) et le refus d'un PDF sont en français ;
+- les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits, et ceux de la dictée
+  et des pièces jointes : ceux des conversations, du routage et des collègues IA, par exemple ;
 - la demande d'une validation et sa raison dans l'activité du collègue IA (« Save a file todo.txt
   in share », « … asks you first. ») ; le titre d'une règle de validation (« Any action on Gmail »,
   « Save a file »), dans **Paramètres → Validations**, sur la page d'un collègue IA et dans
@@ -841,8 +844,7 @@ Le nom des actions d'une application reste celui que l'application leur donne, d
 langues.
 
 Dans l'interface en anglais, les messages que le serveur n'écrit qu'en français restent en
-français. Ce sont des messages écrits pour Escouade, par exemple le refus d'un PDF joint, ceux de
-l'apprentissage, du plafond de jetons ou d'une adresse externe, le motif d'une consultation refusée,
+français. Ce sont des messages écrits pour Escouade, par exemple ceux de l'apprentissage, du plafond de jetons ou d'une adresse externe, le motif d'une consultation refusée,
 les propositions de l'accueil, ou le refus de modifier un réglage fixé par la configuration.
 
 Un collègue IA se présente sous le nom du produit, Escouade, et non plus sous celui d'OpenBot, le
