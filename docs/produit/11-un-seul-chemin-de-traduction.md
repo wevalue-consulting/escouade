@@ -8,7 +8,7 @@ Statut : proposée le 5 décembre 2026 d'après l'analyse de cohérence de `main
 session de pilotage de Félix (PR #173). Les questions 1 et 7 sont tranchées le 5 décembre 2026
 par Félix et Yacine ; les questions 2 à 6, par le pilotage le même jour.
 
-Spec 16 (7 décembre 2026, décision de Yacine à confirmer par Félix) : les événements du marqueur de
+Spec 16 (7 décembre 2026, décision de Yacine confirmée par Félix le même jour) : les événements du marqueur de
 chef d'équipe ne sont plus écrits au registre ; leurs libellés restent pour les lignes déjà écrites.
 Voir la [spec 16](16-sans-chef-d-equipe-marque.md).
 

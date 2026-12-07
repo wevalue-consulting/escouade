@@ -419,7 +419,7 @@ par Félix.
 
 ## Découpage en issues
 
-Les trois issues sont en v1, en tête de la liste (question 5), à confirmer par Félix. Les issues 1
+Les trois issues sont en v1, en tête de la liste (question 5), confirmées par Félix le 7 décembre 2026. Les issues 1
 et 2 démarrent tout de suite. L'issue 3 se développe en même temps, mais se fusionne après
 l'issue 2 : l'écran cesse d'écrire le marqueur avant que la route disparaisse.
 

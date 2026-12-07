@@ -24,8 +24,8 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [12](12-un-deploiement-qui-tient.md) | Un déploiement qui tient | v1 (conversation sortie de la mémoire : le test, puis la correction, livrés), pilote administration (réplica, chart) | hors lot ; nettoyage Intelligence (chart) |
 | [13](13-connexions-sans-redemander.md) | Des connexions sans redemander | v1 (guide, nom d'utilisateur masqué, demande échue fermée, puis l'accord sans navigateur : livrées), plus tard (l'accord dans la conversation ouverte) | hors lot |
 | [14](14-lui-parler-pendant-qu-il-travaille.md) | Lui parler pendant qu'il travaille | v1 (l'envoi en groupe, la réponse à une question pendant un autre tour, la file sur le serveur, le message remis entre deux pas, les réactions), plus tard (la remise en groupe, les collègues IA externes, la voix) ; Slack et Teams selon la question 7 | hors lot |
-| [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), à confirmer par Félix | hors lot |
-| [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), à confirmer par Félix | hors lot |
+| [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), confirmée par Félix le 7 décembre 2026 | hors lot |
+| [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), confirmée par Félix le 7 décembre 2026 | hors lot |
 
 Prérequis communs :
 
@@ -58,7 +58,7 @@ l'ordinateur partagé.
 
 La spec 14 permet de parler à un collègue IA pendant qu'il travaille : le message lui est remis
 entre deux pas, il en accuse réception par une réaction et peut répondre en cours de route. Yacine
-l'a décidée en v1 le 6 décembre 2026, à confirmer par Félix ; elle est fusionnée.
+l'a décidée en v1 le 6 décembre 2026 ; elle est fusionnée, et Félix l'a confirmée le 7 décembre 2026.
 
 La spec 15 range la barre de gauche par collègue IA : une ligne par collègue IA, et un clic reprend
 le sujet en cours avec lui. Derrière, la conversation avec un collègue IA est faite de sujets, chacun
@@ -68,7 +68,7 @@ et 2 passent en v1, avant l'ouverture aux Valuers ; les issues 3 à 5, au pilote
 La spec 16 retire le marqueur de chef d'équipe : un collègue IA consulte ceux qu'il peut solliciter,
 par le seul droit `bot`, et « Chef d'équipe » devient un collègue IA ordinaire du paquet. Elle ferme
 aussi un trou du budget de jetons : un tour de groupe lancé par `@Nom` n'y est pas compté. Yacine
-l'a décidée en v1, en tête de la liste, le 7 décembre 2026 ; à confirmer par Félix.
+l'a décidée en v1, en tête de la liste, le 7 décembre 2026 ; Félix l'a confirmée le même jour.
 
 Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
 
@@ -161,6 +161,8 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   ([#554](https://github.com/wevalue-consulting/escouade/issues/554)), issues #562, #563 et #564.
   Yacine confie les questions 6 à 17 à la session qui l'a écrite : ce qui est simple pour la
   personne, et Grok Bot pour repère. À confirmer par Félix.
+- 7 décembre 2026 : Félix confirme les specs 14, 15 et 16 et leurs étapes, question 11 de la spec 15
+  comprise. L'ordre du Project, rangé par utilité, fixe désormais le rang des issues (#588).
 
 ## Gabarit
 

@@ -7,7 +7,7 @@ Statut : en revue. Écrite le 6 décembre 2026 ([#418](https://github.com/wevalu
 puis relue le même jour par un agent qui ne l'avait pas écrite, et corrigée selon ce retour. Yacine,
 mainteneur, a décidé la fonction et son étape : on parle à un collègue IA pendant qu'il travaille, il
 en tient compte sans finir sa tâche, il accuse réception par une réaction et il peut répondre en
-cours de route. La fonction passe en v1. La règle est de décider à deux : Félix confirme. Les
+cours de route. La fonction passe en v1. La règle est de décider à deux : Félix l'a confirmée le 7 décembre 2026. Les
 références au code sont relues sur `main` au commit `88bf000`.
 
 Étape : v1 (Yacine). En conversation de groupe, l'envoi pendant le travail en v1, et la remise entre
@@ -427,7 +427,7 @@ Non-objectifs :
 
 - **La fonction et son étape.** Yacine, mainteneur, le 6 décembre 2026 : on peut parler à un
   collègue IA pendant qu'il travaille, il en accuse réception par une réaction, il peut répondre en
-  cours de route, et la fonction passe en v1. Félix confirme.
+  cours de route, et la fonction passe en v1. Félix l'a confirmée le 7 décembre 2026.
 
 ### Proposées
 
