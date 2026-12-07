@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+import { describe, expect, test } from "bun:test";
+import { laSuiteErrorDetail } from "../src/plugins/lasuite-docs";
+import {
+  ADRESSE_RETIREE,
+  commeLu,
+  markdownText,
+  messageDuReseau,
+  PORTE_UNE_ADRESSE,
+} from "../src/plugins/markdown-link";
+import { failureForTheTrail } from "../src/plugins/plugin-store/model";
+import {
+  CONNEXION_COUPEE,
+  CONNEXION_COUPEE_LUE,
+  HOTE_INTROUVABLE,
+} from "./support/erreurs-reseau";
+import { liensLitteraux } from "./support/liens-markdown";
+
+/*
+ * Escouade (#476, revue de la PR 468) : les formes d'adresse que `PORTE_UNE_ADRESSE` ne reconnaissait
+ * pas. Chacune est reconnue, et le texte qui la porte n'est plus recopié (le modèle n'en lit rien, le
+ * registre n'en garde que la cause qui la précède), ou écartée, avec sa raison dans le commentaire
+ * de la règle (`server/src/plugins/markdown-link.ts`).
+ *
+ * Chaque forme reconnue a son voisin qui ne l'est pas, et qui reste recopié tel quel : une règle trop
+ * large ferait perdre la phrase qui explique une panne.
+ */
+
+const HOTE = "stockage.ministere.test";
+const SIGNATURE = "X-Amz-Signature=signature-de-l-adresse";
+
+/** La règle, lue comme le modèle lit le texte. */
+const porte = (texte: string) => PORTE_UNE_ADRESSE.test(commeLu(texte));
+
+/**
+ * Un message qui porte une adresse : le modèle n'en lit rien (`messageDuReseau`, le défaut), et le
+ * registre (`failure` de `mcp.call_failed`, par `failureForTheTrail`) garde la cause qui la précède.
+ */
+function nonRecopie(cause: string, adresse: string) {
+  const message = `${cause} ${adresse}`;
+  expect({ message, porte: porte(message) }).toEqual({ message, porte: true });
+  expect({ message, modele: messageDuReseau(new TypeError(message)) }).toEqual({
+    message,
+    modele: "",
+  });
+  expect({
+    message,
+    registre: failureForTheTrail(new TypeError(message)),
+  }).toEqual({ message, registre: `${cause} ${ADRESSE_RETIREE}` });
+}
+
+/**
+ * Un message qui ne porte pas d'adresse : recopié tel quel, au modèle comme au registre, son
+ * Markdown échappé et rien d'autre (`[` y devient `\[`).
+ */
+function recopie(message: string) {
+  const lu = markdownText(message);
+  expect({ message, porte: porte(message) }).toEqual({ message, porte: false });
+  expect({ message, modele: messageDuReseau(new TypeError(message)) }).toEqual({
+    message,
+    modele: lu,
+  });
+  expect({
+    message,
+    registre: failureForTheTrail(new TypeError(message)),
+  }).toEqual({ message, registre: lu });
+}
+
+describe("ce qui reste recopié, quoi que la règle reconnaisse (#476)", () => {
+  test("les messages de Bun 1.4.3 cités dans `messageDuReseau`, le nom d'hôte seul compris", () => {
+    recopie(
+      "ECONNREFUSED: Unable to connect. Is the computer able to access the url?",
+    );
+    recopie(HOTE_INTROUVABLE);
+    recopie("self signed certificate");
+    // Ses accents graves sont échappés, et c'est tout.
+    expect(messageDuReseau(new TypeError(CONNEXION_COUPEE))).toBe(
+      CONNEXION_COUPEE_LUE,
+    );
+    expect(failureForTheTrail(new TypeError(CONNEXION_COUPEE))).toBe(
+      CONNEXION_COUPEE_LUE,
+    );
+    expect(porte(CONNEXION_COUPEE)).toBe(false);
+  });
+
+  test("un texte ordinaire qui porte un point, deux-points ou un `@` : une version, une heure, un nom de fichier", () => {
+    for (const message of [
+      "release v0.2.12 is required",
+      "meeting moved to 10:30",
+      "slot 10:30/11:30 is taken",
+      "rapport.pdf is too large",
+      "Did you mean rapport.pdf?",
+      "install bun@1.4.3 first",
+      "missing @types/node",
+    ])
+      recopie(message);
+  });
+});
+
+describe("un nom d'hôte sans schéma, suivi d'un chemin, d'une requête ou d'une ancre : reconnu (#476)", () => {
+  test("le piège est armé : GFM n'en fait pas de lien, mais l'adresse porte sa signature", () => {
+    expect(liensLitteraux(`- ${HOTE}/depot/x?${SIGNATURE}`)).toEqual([]);
+  });
+
+  test("le message n'est pas recopié au modèle, et le registre n'en garde que la cause", () => {
+    nonRecopie("fetch failed:", `${HOTE}/depot/x?${SIGNATURE}`);
+    nonRecopie("Unable to connect to", `${HOTE}:9000/depot/x?${SIGNATURE}`);
+    nonRecopie("redirected to", `${HOTE}?state=etat-de-reconnexion`);
+    nonRecopie("redirected to", `${HOTE}/cb#access_token=jeton`);
+    // Un compte devant l'hôte ne le cache pas : l'adresse porte même un secret de plus.
+    nonRecopie("proxy refused", `nom:secret@${HOTE}/auth`);
+    nonRecopie("see", "xn--ministre-b1a.test/auth?prompt=none");
+  });
+
+  test("un `?` ou un `#` qui ouvre une requête ou une ancre, quoi qu'il y ait derrière, hors ponctuation (revue de la PR 491)", () => {
+    nonRecopie("redirected to", `${HOTE}#access_token=jeton`);
+    // La route d'une application, et sa requête : `#/cb?code=`, `#!/`.
+    nonRecopie("redirected to", `${HOTE}#/cb?code=code-de-la-redirection`);
+    nonRecopie("redirected to", `${HOTE}#!/cb`);
+    // Une clé qui n'est pas en ASCII, une requête qui commence par `&` ou par un crochet.
+    nonRecopie("redirected to", `${HOTE}?état=etat-de-reconnexion`);
+    nonRecopie("redirected to", `${HOTE}?&sig=signature-de-l-adresse`);
+    nonRecopie("redirected to", `${HOTE}?[sig]=signature-de-l-adresse`);
+  });
+
+  test("un `?` qui n'ouvre rien : le chaînage optionnel que Bun 1.4.3 recopie, une question (revue de la PR 491)", () => {
+    for (const message of [
+      // Mesuré avec Bun 1.4.3 : JavaScriptCore recopie l'expression en cause.
+      "TypeError: undefined is not an object (evaluating 'response.data?.items.length')",
+      "TypeError: undefined is not an object (evaluating 'body.items?.[0].name')",
+      "(did you mean config.json?)",
+      "Did you mean 'rapport.pdf?'",
+      "is it config.json?, or config.yaml?",
+    ])
+      recopie(message);
+  });
+
+  test("ce qui reste : un nom d'hôte seul ou avec son port, une version suivie d'une barre, un chemin de fichier, une abréviation", () => {
+    for (const message of [
+      `getaddrinfo ENOTFOUND ${HOTE}`,
+      `connect ECONNREFUSED ${HOTE}:443`,
+      `certificate for ${HOTE} has expired.`,
+      "download v0.2.12/linux-x64 failed",
+      "Cannot find module '/app/node_modules/pdf.js/build/pdf.mjs'",
+      "open ./config.d/app.yaml failed",
+      "e.g./i.e. are not allowed here",
+    ])
+      recopie(message);
+  });
+});
+
+describe("une adresse encodée en pourcentages : reconnue (#476)", () => {
+  test("le message n'est pas recopié au modèle, et le registre n'en garde que la cause", () => {
+    nonRecopie(
+      "invalid redirect_uri",
+      `https%3A%2F%2F${HOTE}%2Fcb%3Fcode%3Dcode-de-la-redirection`,
+    );
+    // Les deux barres encodées seules, sans schéma, en minuscules ou à barres inverses.
+    nonRecopie("invalid next", `%2F%2F${HOTE}%2Fcb`);
+    nonRecopie("invalid next", `%2f%2f${HOTE}%2fcb`);
+    nonRecopie("invalid share", `%5C%5C${HOTE}%5Cpartage`);
+    // Le schéma encodé seul, sans barres : `https:hote/…`, qu'un navigateur complète.
+    nonRecopie("invalid next", `https%3A${HOTE}%2Fcb`);
+    // Encodée deux fois : une adresse dans le paramètre d'une adresse. Avec ou sans son schéma.
+    nonRecopie("invalid next", `https%253A%252F%252F${HOTE}%252Fcb`);
+    nonRecopie("invalid next", `%252F%252F${HOTE}%252Fcb`);
+  });
+
+  test("ce qui reste : une espace ou une seule barre encodée, un pourcentage", () => {
+    for (const message of [
+      "rapport%20final.pdf not found",
+      "dossier%2Fannexe.pdf not found",
+      "quota at 100%",
+      "quota at 100% / 50%",
+    ])
+      recopie(message);
+  });
+});
+
+describe("une adresse IPv4 sans schéma, suivie d'un chemin, d'une requête ou d'une ancre : reconnue (#476)", () => {
+  test("le message n'est pas recopié au modèle, et le registre n'en garde que la cause", () => {
+    nonRecopie("Unable to connect to", "10.0.0.5:8443/chemin?prompt=none");
+    nonRecopie("Unable to connect to", "10.0.0.5/chemin");
+    nonRecopie("fetch failed:", "169.254.169.254/latest/meta-data/");
+    nonRecopie("fetch failed:", "10.0.0.5?prompt=none");
+    nonRecopie("fetch failed:", "10.0.0.5#/cb?code=code-de-la-redirection");
+    // Un ou deux chiffres suivis d'autre chose qu'une fin de mot : un chemin, pas un bloc.
+    nonRecopie("fetch failed:", "10.0.0.5/8.txt");
+    nonRecopie("fetch failed:", "10.0.0.5/12/x");
+  });
+
+  test("ce qui reste : l'adresse seule ou avec son port, un bloc d'adresses", () => {
+    for (const message of [
+      "connect ECONNREFUSED 10.0.0.5:8443",
+      "connect ETIMEDOUT 10.0.0.5",
+      "10.0.0.5 is outside 10.0.0.0/8",
+      "allowed ranges: 10.0.0.0/8, 172.16.0.0/12.",
+      "blocked (192.168.0.0/16)",
+      // Un `?` qui n'ouvre rien (revue de la PR 491).
+      "(did you mean 10.0.0.5?)",
+    ])
+      recopie(message);
+  });
+});
+
+describe("un courriel : écarté, et recopié (#476)", () => {
+  test("GFM en fait un lien `mailto:`, que l'interface montre en texte dans le résultat d'un outil", () => {
+    expect(liensLitteraux("- chef@ministere.test")).toEqual([
+      { url: "mailto:chef@ministere.test", texte: "chef@ministere.test" },
+    ]);
+  });
+
+  test("il nomme le compte en cause : le message est recopié, au modèle comme au registre", () => {
+    recopie("The mailbox chef@ministere.test is not enabled for REST API.");
+    recopie(
+      "Permission denied for service account escouade@projet.iam.ministere.test",
+    );
+  });
+
+  test("une adresse qui porte un compte reste reconnue, par son chemin", () => {
+    nonRecopie("fetch failed:", `chef@${HOTE}/depot/x?${SIGNATURE}`);
+  });
+});
+
+describe("une adresse `data:` : écartée, et recopiée (#476)", () => {
+  test("GFM n'en fait pas de lien", () => {
+    expect(liensLitteraux("- data:text/html;base64,PHA+")).toEqual([]);
+  });
+
+  test("le message est recopié, et le mot « data: » d'un message d'erreur aussi", () => {
+    recopie("unsupported avatar data:image/png;base64,iVBORw0KGgo=");
+    recopie("Invalid data: expected string");
+  });
+});
+
+describe("le détail d'une erreur de Docs ou de Fichiers suit la même règle (#476)", () => {
+  test("un champ qui porte une adresse sans schéma, encodée ou en IPv4 n'est pas recopié ; un courriel l'est", () => {
+    expect(
+      laSuiteErrorDetail({
+        detail: `Storage unavailable: ${HOTE}/depot/x?${SIGNATURE}`,
+        value: ["https%3A%2F%2Fidp.ministere.test%2Fauth"],
+        source: ["10.0.0.5:8443/auth?prompt=none"],
+        owner: ["chef@ministere.test is not a member."],
+        title: ["This field is required."],
+      }),
+    ).toBe(
+      "owner: chef@ministere.test is not a member.; title: This field is required.",
+    );
+  });
+});
+
+describe("une valeur longue sans adresse se lit vite (#476)", () => {
+  test("des milliers d'étiquettes, de nombres ou de pourcentages, sans retour en arrière qui s'emballe", () => {
+    for (const texte of [
+      "a.".repeat(10_000),
+      "1.".repeat(10_000),
+      "a".repeat(20_000),
+      "%25".repeat(7_000),
+      "10.0.0.0/8 ".repeat(2_000),
+    ]) {
+      expect(porte(texte)).toBe(false);
+      expect(failureForTheTrail(new TypeError(texte)).length).toBeLessThan(310);
+    }
+  });
+});
