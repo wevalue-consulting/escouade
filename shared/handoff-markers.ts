@@ -18,6 +18,14 @@ export const HANDED_OVER = "Handed to ";
 export const PUT_TO = "Put to ";
 
 /**
+ * Escouade (#511, #524) : comment `message_bot` commence sa réponse quand le relais a pris l'accord
+ * du propriétaire, puis que l'envoi a échoué (`handoffLostAfterAccord`,
+ * `server/src/agents/handoff-tool.ts`). Le fil la reconnaît à ces mots et la dit à la personne en
+ * français (`app/src/lib/copilot/coordination-result.ts`).
+ */
+export const HANDOFF_MAYBE_LOST = "That handoff may not have been sent:";
+
+/**
  * What the message id of one Bot's answer to another starts with, when it lands in the
  * conversation that asked.
  *

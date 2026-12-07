@@ -321,6 +321,11 @@ ayez autorisé les deux ; le relais part alors de lui-même, sans que le collèg
 Refuser l'une ou l'autre l'arrête. Chaque carte ne vaut que pour ce qu'elle montre : autoriser le
 relais n'autorise pas le partage, et autoriser le partage ne fait partir que ce relais-là.
 
+Dans la conversation, la ligne d'un relais (« A demandé à … ») ou d'une question (« Vous a
+demandé »), dépliée, vous dit ce qu'il en est quand c'est à vous de le savoir : un envoi qui n'est
+pas reparti parce qu'il l'avait peut-être déjà été, ou un relais peut-être perdu juste après votre
+accord. Elle ne montre pas la consigne, en anglais, que le collègue IA a reçue.
+
 Un envoi par une application connectée qu'Escouade reconnaît comme un envoi (un message posté par
 l'application Slack, un courriel) ne passe pas par cette carte : il suit la carte **Envoyer à
 d'autres personnes**, qui demande à chaque fois par défaut. Si votre administrateur a rouvert les
@@ -648,7 +653,9 @@ Ce qui vient de votre conversation privée ou de votre mémoire ne part pas au g
 accord : dès qu'une autre personne est dans le groupe, une réponse d'un collègue IA à votre message
 vous est soumise sur une carte avant que le groupe la lise, et une réponse de plus de 2 000
 caractères est refusée, à envoyer en plusieurs messages (voir
-[Valider ou refuser une action](#valider-ou-refuser-une-action)).
+[Valider ou refuser une action](#valider-ou-refuser-une-action)). Si vous refusez de la partager, le
+groupe ne la lit pas : sa ligne dit que le propriétaire du collègue IA a refusé de la partager avec
+le groupe.
 L'apprentissage ne relit jamais une conversation de groupe.
 
 Toute personne du groupe peut supprimer la conversation : elle disparaît alors pour tous (voir

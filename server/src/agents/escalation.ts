@@ -174,8 +174,16 @@ export function escalationTool(options: {
   from: RunAssertion;
   route: EscalationRoute;
   auditStore?: AuditStore;
+  /**
+   * Escouade (#524, point 1) : la question emporte la conversation privée du propriétaire, et a pris
+   * son « Autoriser une fois » (`claimed`, agents/handoff-tool.ts). Si la route tombe, la ligne
+   * `agent.escalation_failed` ne garde que ce que garde un relais perdu (`agent.handoff_failed`) :
+   * ni la question, ni son pourquoi, ni ce que la route a levé, qui peut les porter. Le motif
+   * `private_share_send_failed` et l'accord, à la place.
+   */
+  privateShareApproval?: string;
 }): GrantedTool {
-  const { from, route, auditStore } = options;
+  const { from, route, auditStore, privateShareApproval } = options;
 
   return {
     name: ESCALATE_TOOL,
@@ -292,18 +300,27 @@ export function escalationTool(options: {
           targetId: from.botId,
           ...(from.actorId ? { actorUserId: from.actorId } : {}),
           ...(from.initiator ? { initiator: from.initiator } : {}),
-          payload: {
-            bot: from.botId,
-            run: from.runId,
-            question,
-            ...(parsed.data.why ? { why: parsed.data.why } : {}),
-            ...("reached" in outcome
-              ? { reached: outcome.reached }
-              : { reason: outcome.refusal }),
-            // The route's own words, only when it threw them. `reason` above is the sentence the Bot
-            // was given; this is what actually went wrong, which is the pair `store.ts` keeps too.
-            ...(thrown ? { failure: thrown } : {}),
-          },
+          payload:
+            thrown !== undefined && privateShareApproval
+              ? {
+                  bot: from.botId,
+                  run: from.runId,
+                  reason: "private_share_send_failed",
+                  approval: privateShareApproval,
+                }
+              : {
+                  bot: from.botId,
+                  run: from.runId,
+                  question,
+                  ...(parsed.data.why ? { why: parsed.data.why } : {}),
+                  ...("reached" in outcome
+                    ? { reached: outcome.reached }
+                    : { reason: outcome.refusal }),
+                  // The route's own words, only when it threw them. `reason` above is the sentence the
+                  // Bot was given; this is what actually went wrong, which is the pair `store.ts` keeps
+                  // too.
+                  ...(thrown ? { failure: thrown } : {}),
+                },
         });
       }
 

@@ -1801,7 +1801,12 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   dans sa réponse (validations activées). Par une application connectée, cette réponse n'est pas
   marquée comme un refus dans la conversation. Depuis #511, le fil ne la dessine plus comme un
   résultat d'outil ordinaire : l'étape est « non exécutée », et la personne lit dans sa langue que
-  rien n'est parti cette fois-ci, et pourquoi. Dans le tour d'une personne, un envoi qu'elle a déjà
+  rien n'est parti cette fois-ci, et pourquoi. Depuis #524, la porte des collègues IA distants
+  (`/api/agent-tools/call`) la rend aussi sans `isError`, comme la porte du serveur : un harnais
+  qui fait de ce drapeau un échec, comme celui du Claude Agent SDK, l'enveloppait
+  (`{"error": true, "content": …}`), et le fil montrait une étape finie comme les autres, avec
+  cette enveloppe et la phrase anglaise. Une conversation déjà enregistrée garde son enveloppe, et
+  son étape se lit encore ainsi. Dans le tour d'une personne, un envoi qu'elle a déjà
   autorisé, rejoué avant la reprise, ne lui fait plus dire qu'il attend sa permission.
   Un relais ou une question qui tombe juste après avoir pris l'accord ne se perd plus sans trace
   (#511). Si le bureau des relais lève une erreur, le relais écrit `agent.handoff_failed`, motif
@@ -1815,6 +1820,25 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   (sa reprise est tombée avant de la montrer) ne montre plus aux membres le texte du collègue IA :
   ils lisent, en français, qu'elle n'a pas été montrée et qu'ils peuvent la redemander si elle
   n'apparaît pas ailleurs dans la conversation.
+  Depuis #524, la ligne `agent.escalation_failed` d'une question tombée après avoir pris l'accord
+  ne garde, elle aussi, que le motif `private_share_send_failed` et l'identifiant de l'accord : ni
+  la question, ni son pourquoi, ni l'erreur levée. Une question ordinaire dont la route tombe les
+  garde, comme avant. Un relais que le bureau refuse (`ok: false`, par exemple parce que le tour a
+  déjà sollicité autant de collègues IA que permis) après avoir pris l'accord est traité comme une
+  panne du bureau : la même ligne `agent.handoff_failed`, en plus de la ligne de refus que le
+  bureau écrit avec son motif, et le même avis au propriétaire. L'accord n'est pas rendu, car un
+  refus `duplicate` dit qu'un relais identique existe déjà. Le collègue IA ne lit plus que le
+  propriétaire est averti quand l'avis n'a pas pu partir (la conversation du run n'est plus là, ou
+  son écriture a échoué) : il lit qu'il doit le lui dire lui-même. Un avis écrit dans la
+  conversation compte comme parti, même si Slack ou Teams échoue ensuite. Dans une conversation de
+  groupe, une réponse que le propriétaire a refusé de partager se lit, pour les membres, en
+  français : le propriétaire du collègue IA a refusé de la partager avec le groupe. Avant, ils
+  lisaient la phrase anglaise écrite pour lui (« You declined sharing this with them »). Une
+  réponse close sans accord (retirée, ou dont l'accord n'a pas pu servir) se lit de même : l'accord
+  manquait. Seule la réponse refusée parce que la carte ne l'aurait pas montrée en entier garde sa
+  phrase : elle dit au collègue IA de l'envoyer en plusieurs messages, et il la relit au tour
+  suivant. Une réponse relayée dans le groupe dont l'accord a déjà servi se lit comme une réponse
+  retenue : elle n'a pas été montrée.
   Ce que la personne voit de plus : une carte pour un second envoi identique dans les 30 minutes,
   qui partait avant sur le même accord ; validations activées, une carte du partage pour un relais
   identique répété, qui partait avant sur l'accord du premier ; dans une conversation de groupe,
@@ -1829,8 +1853,14 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   #409). Une carte ouverte avant qu'un envoi identique parte, par exemple quand deux appels
   identiques attendent ensemble, avertit donc dès qu'il est parti. Cet avertissement n'a plus la
   limite des 30 minutes de la fenêtre : il vaut pour tout envoi identique déjà parti dans la même
-  conversation, parmi les 100 dernières demandes de la personne, quel que soit son âge, car un
-  contenu parti ne cesse pas de l'être. La carte de Slack ou de Teams ne
+  conversation, quel que soit son âge, car un contenu parti ne cesse pas de l'être. Depuis #524, il
+  vaut aussi quel que soit le nombre de demandes que la personne a reçues depuis : avant, il ne
+  lisait que ses 100 dernières demandes, et un envoi parti en sortait dès que ses collègues IA en
+  ouvraient 100 autres. Le serveur cherche les « Autoriser une fois » du même contenu, dans la
+  même conversation, par un index à part (`approval_requests_allow_once_idx`, migration 0097), et
+  en lit les 20 plus récents qui ont été repris. Pour qu'un envoi parti échappe à l'avertissement,
+  il faudrait, après lui, plus de 20 accords du même contenu qui n'ont rien fait partir (leur
+  reprise a échoué, ou aucun envoi ne les a pris). La carte de Slack ou de Teams ne
   montre pas la raison, d'où deux cas. Une demande qui avertit dès son ouverture n'arrive jamais
   en carte dans la messagerie : la messagerie envoie à la place un message qui renvoie vers
   Escouade, et aucune carte de la messagerie ne peut donc l'autoriser ni la refuser. Une carte déjà

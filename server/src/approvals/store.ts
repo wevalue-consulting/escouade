@@ -1,4 +1,13 @@
-import { and, desc, eq, isNull, notExists, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  isNotNull,
+  isNull,
+  ne,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import { estUneChaine } from "../agents/chaine";
 import { createAuditStore, recordAuditEvent } from "../audit";
 import type { Database } from "../db/client";
@@ -24,6 +33,7 @@ import {
   type ApprovalStore,
   type ApprovalTeamSettings,
   offersStandingRule,
+  SERVED_LIKE_LIMIT,
   targetSubject,
 } from "./types";
 
@@ -130,6 +140,26 @@ export function createApprovalStore(
         .where(eq(approvalRequests.ownerUserId, owner))
         .orderBy(desc(approvalRequests.createdAt))
         .limit(100);
+    },
+    // Escouade (#524, point 4) : voir `servedLike` (./types.ts).
+    async servedLike(owner, key) {
+      return database
+        .select()
+        .from(approvalRequests)
+        .where(
+          and(
+            eq(approvalRequests.ownerUserId, owner),
+            eq(approvalRequests.actionDigest, key.actionDigest),
+            // Le prédicat de l'index partiel, mot pour mot, pour que le planificateur le prenne.
+            sql`${approvalRequests.decision} = 'allow_once'`,
+            isNotNull(approvalRequests.result),
+            sql`${approvalRequests.action}->>'toolRef' = ${key.toolRef}`,
+            sql`${approvalRequests.action}->>'threadId' = ${key.threadId}`,
+            ...(key.exceptId ? [ne(approvalRequests.id, key.exceptId)] : []),
+          ),
+        )
+        .orderBy(desc(approvalRequests.createdAt))
+        .limit(SERVED_LIKE_LIMIT);
     },
     async open(action) {
       return database.transaction(async (tx) => {
