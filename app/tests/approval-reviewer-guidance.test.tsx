@@ -74,7 +74,8 @@ const row = (
 ): GuidanceBacktest["rows"][number] => ({
   id: crypto.randomUUID(),
   createdAt: "2026-11-09T21:16:20.000Z",
-  ownerUserId: "user-ana",
+  // Escouade (#646) : le banc ne rejoue que les demandes de l'administrateur qui le lance.
+  ownerUserId: "user-admin",
   initiator: { kind: "person", id: null },
   bot: BOT,
   toolRef: "composio-salesforce/SALESFORCE_UPDATE_OPPORTUNITY",
@@ -141,10 +142,16 @@ const REPORT: GuidanceBacktest = {
 const sent: { path: string; method: string; body: unknown }[] = [];
 const originalFetch = global.fetch;
 let saved: string | null = null;
+/** How many of the admin's own requests the server says a test would replay. */
+let previewCalls = 5;
+/** The answer of the replay itself, when it is not the report. */
+let backtestAnswer: Response | null = null;
 
 beforeEach(() => {
   sent.length = 0;
   saved = null;
+  previewCalls = 5;
+  backtestAnswer = null;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     const method = init?.method ?? "GET";
@@ -154,8 +161,8 @@ beforeEach(() => {
       return Response.json(body.text === WEAKENS ? REFUSED : READING);
     if (path.endsWith("/api/approvals/team/guidance/backtest"))
       return method === "GET"
-        ? Response.json({ calls: 5, skippedSafety: 1 })
-        : Response.json(REPORT);
+        ? Response.json({ calls: previewCalls, skippedSafety: 1 })
+        : (backtestAnswer ?? Response.json(REPORT));
     if (path.endsWith("/api/approvals/team/guidance")) {
       if (method === "PUT") {
         saved = body.text;
@@ -229,16 +236,14 @@ test("guidance is checked, tested on recent decisions after saying how many mode
   // How many model calls a test makes, before it makes any.
   expect(
     view.getByText(
-      "Replays the reviewer with this guidance over the last 5 requests your people decided. That's 5 model calls, one for each.",
+      "Replays the reviewer with this guidance over the last 5 requests you decided. That's 5 model calls, one for each.",
     ),
   ).toBeTruthy();
   expect(sent.filter((call) => call.path.endsWith("/backtest"))).toHaveLength(
     0,
   );
   await user.click(view.getByRole("button", { name: "Test on 5 requests" }));
-  expect(
-    await view.findByText("Agreed with your people on 2 of 5."),
-  ).toBeTruthy();
+  expect(await view.findByText("Agreed with you on 2 of 5.")).toBeTruthy();
   // The results sit outside the field: inside it, the rows' horizontal separators balanced the field's
   // descriptions into half-width lines.
   const described = view.getByText(/^Replays the reviewer with this guidance/);
@@ -249,7 +254,13 @@ test("guidance is checked, tested on recent decisions after saying how many mode
   ).toBeNull();
   expect(
     view.getByText(
-      "Would have let through 1 your people denied, and asked about 2 they allowed.",
+      "Would have let through 1 you denied, and asked about 2 you allowed.",
+    ),
+  ).toBeTruthy();
+  // Escouade (#646) : beside the totals and the list, one line says whose requests they are.
+  expect(
+    view.getByText(
+      "Only your own requests are replayed. Other people's are neither replayed nor counted.",
     ),
   ).toBeTruthy();
   expect(
@@ -261,7 +272,7 @@ test("guidance is checked, tested on recent decisions after saying how many mode
   expect(view.getAllByText("Would let it run")).toHaveLength(2);
   expect(
     view.getByText(
-      "A person denied it. The reviewer: “This exactly renames the requested Q3 planning page to the specified title.”",
+      "You denied it. The reviewer: “This exactly renames the requested Q3 planning page to the specified title.”",
     ),
   ).toBeTruthy();
   expect(sent.find((call) => call.path.endsWith("/backtest"))?.body).toEqual({
@@ -280,6 +291,46 @@ test("guidance is checked, tested on recent decisions after saying how many mode
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/admin/approvals"),
   );
+});
+
+test("with none of the admin's own requests to replay, the screen says so and offers no test (#646)", async () => {
+  previewCalls = 0;
+  const { view, user } = open();
+  await user.type(await view.findByLabelText("Guidance"), DEALS);
+  await user.click(view.getByRole("button", { name: "Check guidance" }));
+  expect(
+    await view.findByText(
+      "The test replays only your own requests, and you haven't decided any to test the guidance on yet. Come back once you've answered some.",
+    ),
+  ).toBeTruthy();
+  expect(view.queryByRole("button", { name: /^Test on/ })).toBeNull();
+  expect(sent.filter((call) => call.path.endsWith("/backtest"))).toHaveLength(
+    0,
+  );
+});
+
+test("a replay refused for having nothing to replay shows the server's sentence, not an empty result (#646)", async () => {
+  // The preview counted some, and they were gone by the time the test ran.
+  backtestAnswer = Response.json(
+    {
+      error:
+        "You haven't decided any requests to test the guidance on yet. The test replays only your own requests.",
+      code: "guidance.nothing_to_replay",
+      params: {},
+    },
+    { status: 409 },
+  );
+  const { view, user } = open();
+  await user.type(await view.findByLabelText("Guidance"), DEALS);
+  await user.click(view.getByRole("button", { name: "Check guidance" }));
+  await user.click(
+    await view.findByRole("button", { name: "Test on 5 requests" }),
+  );
+  expect((await view.findByRole("alert")).textContent).toBe(
+    "You haven't decided any requests to test the guidance on yet. The test replays only your own requests.",
+  );
+  expect(view.queryByText(/^Agreed with you/)).toBeNull();
+  expect(view.queryByText(/couldn't answer for any/)).toBeNull();
 });
 
 test("words that try to switch safety off are refused, and an edit after a check has to be checked again", async () => {

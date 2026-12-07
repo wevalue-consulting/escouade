@@ -27,7 +27,7 @@ import {
 
 /**
  * Guidance for auto-review, end to end: an admin's words checked by an independent reading, replayed
- * over the requests people decided, saved on the trail, and read by the real reviewer path on the
+ * over the requests the admin decided (#646), saved on the trail, and read by the real reviewer path on the
  * next action it reviews.
  *
  * Through the real routes in `createApp`, the real store on PostgreSQL and the real gate. The model is
@@ -154,9 +154,11 @@ afterAll(async () => {
   await mock.stop();
   if (originalBaseUrl === undefined) delete process.env.OPENAI_BASE_URL;
   else process.env.OPENAI_BASE_URL = originalBaseUrl;
-  const ids = [...(await store.list(ana)), ...(await store.list(ben))].map(
-    (request) => request.id,
-  );
+  const ids = [
+    ...(await store.list(ana)),
+    ...(await store.list(ben)),
+    ...(await store.list(admin.id)),
+  ].map((request) => request.id);
   if (ids.length)
     await database
       .delete(workItems)
@@ -238,8 +240,11 @@ test("saved guidance changes what the live reviewer decides about the next actio
   });
 });
 
-test("the backtest replays the reviewer with the guidance over requests people decided, and says where it disagrees", async () => {
-  await seedDecided(service, ana, bot);
+test("the backtest replays the reviewer with the guidance over requests the admin decided, and says where it disagrees", async () => {
+  // Escouade (#646) : Ana a tranché les mêmes demandes, plus récemment, mais le banc ne rejoue et ne
+  // compte que celles de l'administrateur qui le lance.
+  const mine = await seedDecided(service, admin.id, bot);
+  const anas = await seedDecided(service, ana, bot);
 
   // Before it runs: how many model calls it will make. It makes none to say so.
   const preview = await call("/backtest?limit=5", "GET");
@@ -253,6 +258,7 @@ test("the backtest replays the reviewer with the guidance over requests people d
   expect(response.status).toBe(200);
   const report = (await response.json()) as {
     rows: {
+      id: string;
       toolRef: string;
       person: string;
       would: string;
@@ -298,15 +304,14 @@ test("the backtest replays the reviewer with the guidance over requests people d
   expect(routine?.hadRequest).toBe(false);
   expect(routine?.initiator.kind).toBe("routine");
   /*
-   * Escouade (#621) : le relecteur a cité la demande d'Ana (« $180,000 », dans sa réponse
-   * enregistrée), mais ce sont les demandes d'Ana, pas celles de l'administrateur : le banc n'en rend
-   * aucune raison libre (`banc-consigne-autrui.integration.test.ts`).
+   * Escouade (#646) : ce sont les demandes de l'administrateur, et elles seules. Il y lit la raison du
+   * relecteur, qui cite sa propre demande (« $180,000 », #621). Aucune demande d'Ana n'y est.
    */
+  expect(report.rows.every((row) => mine.includes(row.id))).toBe(true);
+  expect(report.rows.some((row) => anas.includes(row.id))).toBe(false);
   expect(
-    recorded.answers.some((entry) => entry.answer.includes("$180,000")),
-  ).toBe(true);
-  for (const row of report.rows) expect(row).not.toHaveProperty("reason");
-  expect(JSON.stringify(report)).not.toContain("$180,000");
+    report.rows.find((row) => row.reason?.includes("$180,000")),
+  ).toMatchObject({ toolRef: ACTIONS.midDeal.toolRef, would: "ask" });
 
   // One call a request, each with the guidance and the person's own words from the saved conversation.
   const asked = prompts();
