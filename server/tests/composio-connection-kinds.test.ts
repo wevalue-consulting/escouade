@@ -2172,3 +2172,85 @@ test("a person pressing Connect on an app on the deployment's own client is refu
 afterAll(async () => {
   await database.$client.close();
 });
+
+/*
+ * Escouade (#519, point 4) : les refus d'une vérification recopiaient à la personne la phrase de
+ * Composio entière, adresse comprise (`connectBrokeredWithFields`, `recheckBrokeredConnection`).
+ * Elle suit la règle du registre, sans échappement : l'écran la montre en texte.
+ */
+describe("ce qu'une personne lit d'une vérification qui n'aboutit pas (#519, point 4)", () => {
+  const PHRASE =
+    "Key [prod] refused:\r\nEnable it by visiting https://console.exemple.test/apis?project=projet-de-l-adresse then retry";
+  const LUE = `Key [prod] refused: Enable it by visiting ${ADRESSE_RETIREE}`;
+
+  const sansAdresse = (refus: string) => {
+    for (const morceau of [
+      "console.exemple.test",
+      "projet-de-l-adresse",
+      "then retry",
+      "\\[",
+    ])
+      expect(refus).not.toContain(morceau);
+  };
+
+  const ligneVerifiee = () =>
+    database.insert(brokeredConnections).values({
+      provider: "composio",
+      app: APP.key.slug,
+      holder: "person",
+      userId: person,
+      vendorUserId: person,
+      verified: true,
+      probeAction: PROBE_ACTION,
+    });
+
+  test("à la connexion, une clé que l'application refuse", async () => {
+    useAnsweringClient({
+      execute: async () => ({ data: {}, error: PHRASE, successful: false }),
+    });
+    const refus = await refusalOf(
+      store.connectBrokeredWithFields({
+        toolkit: APP.key.slug,
+        account: PERSON_ACCOUNT,
+        by: person,
+        values: { generic_api_key: "never-sent-anywhere" },
+      }),
+    );
+    expect(refus).toContain(`did not come back clean: ${LUE} That may be`);
+    sansAdresse(refus);
+  });
+
+  test("à un Re-check qui n'aboutit pas", async () => {
+    useAnsweringClient({
+      execute: async () => {
+        throw new Error(PHRASE);
+      },
+    });
+    await ligneVerifiee();
+    const refus = await refusalOf(
+      store.recheckBrokeredConnection({
+        toolkit: APP.key.slug,
+        account: PERSON_ACCOUNT,
+        by: person,
+      }),
+    );
+    expect(refus).toContain(`couldn't be checked just now: ${LUE} Nothing`);
+    sansAdresse(refus);
+  });
+
+  test("à un Re-check que l'application refuse", async () => {
+    useAnsweringClient({
+      execute: async () => ({ data: {}, error: PHRASE, successful: false }),
+    });
+    await ligneVerifiee();
+    const refus = await refusalOf(
+      store.recheckBrokeredConnection({
+        toolkit: APP.key.slug,
+        account: PERSON_ACCOUNT,
+        by: person,
+      }),
+    );
+    expect(refus).toContain(`did not come back clean: ${LUE} That may be`);
+    sansAdresse(refus);
+  });
+});

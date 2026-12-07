@@ -62,6 +62,7 @@ import {
   type PendingAuthorization,
   PluginRefusedError,
   pendingAuthorizationFromRow,
+  thirdPartySentenceForAPerson,
   thirdPartySentenceForTheTrail,
 } from "./model";
 
@@ -2990,7 +2991,7 @@ export function connectionMethods(context: StoreContext) {
          * presses that end it either way.
          */
         throw new PluginRefusedError(
-          `${input.toolkit} was connected, and the check this deployment then ran against it did not come back clean: ${probed.sentence} That may be the key, and it may be the app — what came back does not say which — so the account is left standing and recorded as unchecked. Re-check it on the ${appsPage()} page once, and if it still will not answer, disconnect it and connect it again with a fresh key.`,
+          `${input.toolkit} was connected, and the check this deployment then ran against it did not come back clean: ${thirdPartySentenceForAPerson(probed.sentence)} That may be the key, and it may be the app — what came back does not say which — so the account is left standing and recorded as unchecked. Re-check it on the ${appsPage()} page once, and if it still will not answer, disconnect it and connect it again with a fresh key.`,
           null,
         );
       }
@@ -3276,7 +3277,7 @@ export function connectionMethods(context: StoreContext) {
        */
       if (probed.outcome === "unreachable") {
         throw new PluginRefusedError(
-          `${input.toolkit} couldn't be checked just now: ${probed.sentence} Nothing changed, and your connection still shows the last check. Press Re-check again in a moment.`,
+          `${input.toolkit} couldn't be checked just now: ${thirdPartySentenceForAPerson(probed.sentence)} Nothing changed, and your connection still shows the last check. Press Re-check again in a moment.`,
           null,
         );
       }
@@ -3390,7 +3391,7 @@ export function connectionMethods(context: StoreContext) {
          * longer supported and must not keep standing.
          */
         throw new PluginRefusedError(
-          `The check this deployment ran against ${input.toolkit} did not come back clean: ${probed.sentence} That may be the key and it may be the app — what came back does not say which — so your connection here is recorded as unchecked until a check does come back clean. Nothing was disconnected: press Re-check again in a few minutes, and fix the key at ${input.toolkit} if it keeps answering the same way.`,
+          `The check this deployment ran against ${input.toolkit} did not come back clean: ${thirdPartySentenceForAPerson(probed.sentence)} That may be the key and it may be the app — what came back does not say which — so your connection here is recorded as unchecked until a check does come back clean. Nothing was disconnected: press Re-check again in a few minutes, and fix the key at ${input.toolkit} if it keeps answering the same way.`,
           null,
         );
       }

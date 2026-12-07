@@ -188,21 +188,47 @@ export function startFakeMicrosoft(input: {
     return token;
   };
 
+  /**
+   * Escouade (#519, point 2) : quand posée, chaque réponse réussie faite d'un objet JSON en a
+   * exactement ce nombre de caractères, par un champ de remplissage que Graph n'écrit pas.
+   */
+  let padSuccessTo: number | null = null;
   const json = (
     status: number,
     body: unknown,
     headers: Record<string, string> = {},
-  ) =>
-    new Response(JSON.stringify(body), {
+  ) => {
+    let text = JSON.stringify(body);
+    if (
+      padSuccessTo !== null &&
+      status < 300 &&
+      body !== null &&
+      typeof body === "object" &&
+      !Array.isArray(body)
+    ) {
+      const vide = JSON.stringify({ ...body, "@escouade.padding": "" });
+      text = JSON.stringify({
+        ...body,
+        "@escouade.padding": "x".repeat(
+          Math.max(0, padSuccessTo - vide.length),
+        ),
+      });
+    }
+    return new Response(text, {
       status,
       headers: { "content-type": "application/json", ...headers },
     });
-  /** La phrase d'un 404, que `answerNotFoundWith` change en cours de test (#472). */
+  };
+  /**
+   * La phrase d'un 404, que `answerNotFoundWith` change en cours de test (#472), et son code (#519).
+   * Un code `undefined` n'est pas écrit : `JSON.stringify` omet la clé.
+   */
   let notFoundMessage = input.notFoundMessage;
+  let notFoundCode: unknown = "ErrorItemNotFound";
   const notFound = () =>
     json(404, {
       error: {
-        code: "ErrorItemNotFound",
+        code: notFoundCode,
         message:
           notFoundMessage ?? "The specified object was not found in the store.",
       },
@@ -543,9 +569,20 @@ export function startFakeMicrosoft(input: {
     redirectDownloadsTo(hostname: string) {
       downloadRedirectHost = hostname;
     },
-    /** Escouade (#472) : la phrase des 404 qui suivent ; `undefined` remet celle de Graph. */
-    answerNotFoundWith(message: string | undefined) {
+    /**
+     * Escouade (#472) : la phrase des 404 qui suivent ; `undefined` remet celle de Graph. Escouade
+     * (#519) : et leur code, `ErrorItemNotFound` par défaut, comme Graph.
+     */
+    answerNotFoundWith(
+      message: string | undefined,
+      code: unknown = "ErrorItemNotFound",
+    ) {
       notFoundMessage = message;
+      notFoundCode = code;
+    },
+    /** Escouade (#519, point 2) : la taille des réponses réussies qui suivent ; null l'enlève. */
+    padSuccessfulAnswersTo(chars: number | null) {
+      padSuccessTo = chars;
     },
     /** Les requêtes qui auraient envoyé quelque chose, s'il y en a eu. */
     sendingRequests: () => requests.filter((r) => SENDING_PATHS.test(r.path)),

@@ -592,7 +592,8 @@ describe("le refus que Microsoft 365 rapporte, au registre (#472)", () => {
     const { result, failed } = await refusDeGraph(
       "Access denied. Grant consent at https://consentement.exemple.test/adminconsent?client_id=client-de-l-adresse then retry.",
     );
-    const dit = "Microsoft 365 refused this request (404).";
+    // Le code de Graph suit le statut, et rend la cause sans l'adresse (#519).
+    const dit = "Microsoft 365 refused this request (404, ErrorItemNotFound).";
     expect(result).toMatchObject({ isError: true, text: dit });
     expect(failed.map((row) => row.payload)).toEqual([
       expect.objectContaining({ failure: dit }),
@@ -603,7 +604,7 @@ describe("le refus que Microsoft 365 rapporte, au registre (#472)", () => {
   test("une phrase sans adresse : le registre la garde telle que le modèle la lit, échappée une seule fois", async () => {
     const { result, failed } = await refusDeGraph("Item [Budget] not found.");
     const dit =
-      "Microsoft 365 refused this request (404): Item \\[Budget\\] not found.";
+      "Microsoft 365 refused this request (404, ErrorItemNotFound): Item \\[Budget\\] not found.";
     expect(result).toMatchObject({ isError: true, text: dit });
     expect(failed.map((row) => row.payload)).toEqual([
       expect.objectContaining({ failure: dit }),
