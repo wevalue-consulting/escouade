@@ -152,6 +152,15 @@ async function askToRevoke({ view, user }: ReturnType<typeof draw>, row = 0) {
   return view.findByRole("dialog");
 }
 
+/**
+ * La région d'état de la page. Elle est là avant toute révocation, vide, pour qu'un lecteur d'écran
+ * annonce le texte qui y arrive (revue de la PR 513). `hidden` : le dialogue ouvert peut cacher le
+ * reste de la page aux technologies d'assistance, et la région doit se trouver quand même.
+ */
+function statusOf({ view }: ReturnType<typeof draw>) {
+  return view.getByRole("status", { hidden: true });
+}
+
 describe("#494 : « Révoquer » sur la page Identifiants", () => {
   test("rien ne part avant la confirmation, et le dialogue dit, en français, ce que la révocation fera", async () => {
     const drawn = draw();
@@ -159,11 +168,11 @@ describe("#494 : « Révoquer » sur la page Identifiants", () => {
 
     expect(writes).toEqual([]);
     expect(dialog.textContent).toContain(
-      "Révoquer l’identifiant google-drive ?",
+      "Révoquer l'identifiant google-drive ?",
     );
     expect(dialog.textContent).toContain(revokeConfirmation(PERSON_TOKEN));
     expect(dialog.textContent).toContain(
-      "demande d’abord au fournisseur de le révoquer",
+      "demande d'abord au fournisseur de le révoquer",
     );
   });
 
@@ -175,12 +184,14 @@ describe("#494 : « Révoquer » sur la page Identifiants", () => {
 
     await waitFor(() => expect(drawn.view.queryByRole("dialog")).toBeNull());
     expect(writes).toEqual([]);
-    expect(drawn.view.queryByRole("status")).toBeNull();
+    expect(drawn.view.getByRole("status").textContent).toBe("");
   });
 
   test("Révoquer envoie la révocation de cet identifiant, et la page dit ce que Google a fait", async () => {
     const drawn = draw();
     const dialog = await askToRevoke(drawn);
+    const said = statusOf(drawn);
+    expect(said.textContent).toBe("");
 
     await drawn.user.click(
       within(dialog).getByRole("button", { name: "Révoquer" }),
@@ -191,12 +202,14 @@ describe("#494 : « Révoquer » sur la page Identifiants", () => {
         `POST /api/admin/credentials/${PERSON_TOKEN.id}/revoke`,
       ]),
     );
-    const said = await drawn.view.findByRole("status");
-    expect(said.textContent).toBe(
-      revokeOutcome(answer.body as CredentialRevocation),
+    await waitFor(() =>
+      expect(said.textContent).toBe(
+        revokeOutcome(answer.body as CredentialRevocation),
+      ),
     );
+    expect(statusOf(drawn)).toBe(said);
     expect(said.textContent).toContain(
-      `Google a révoqué l’accès ${deProduit()} au compte Google Drive de cette personne.`,
+      `Google a révoqué l'accès ${deProduit()} au compte Google Drive de cette personne.`,
     );
     await waitFor(() => expect(drawn.view.queryByRole("dialog")).toBeNull());
   });
@@ -221,8 +234,12 @@ describe("#494 : « Révoquer » sur la page Identifiants", () => {
       within(dialog).getByRole("button", { name: "Révoquer" }),
     );
 
-    const said = await drawn.view.findByRole("status");
-    expect(said.textContent).toContain("Google n’a pas confirmé la révocation");
+    const said = statusOf(drawn);
+    await waitFor(() =>
+      expect(said.textContent).toContain(
+        "Google n'a pas confirmé la révocation",
+      ),
+    );
     expect(said.textContent).toContain("« Non abouti »");
     expect(said.textContent).not.toContain("status_503");
   });
@@ -248,8 +265,8 @@ describe("#494 : « Révoquer » sur la page Identifiants", () => {
         `POST /api/admin/credentials/${MODEL_KEY.id}/revoke`,
       ]),
     );
-    expect((await drawn.view.findByRole("status")).textContent).toBe(
-      "Identifiant révoqué.",
+    await waitFor(() =>
+      expect(statusOf(drawn).textContent).toBe("Identifiant révoqué."),
     );
   });
 
@@ -269,7 +286,7 @@ describe("#494 : « Révoquer » sur la page Identifiants", () => {
     expect(refused.textContent).toBe(
       "Cet identifiant n'existe plus, ou il est déjà révoqué.",
     );
-    expect(drawn.view.queryByRole("status")).toBeNull();
+    expect(statusOf(drawn).textContent).toBe("");
   });
 });
 
@@ -308,6 +325,6 @@ describe("#494 : ce que la page dit, selon le fournisseur", () => {
         },
         disconnect: "expires",
       }),
-    ).toContain("il y reste valable jusqu’à son expiration");
+    ).toContain("il y reste valable jusqu'à son expiration");
   });
 });

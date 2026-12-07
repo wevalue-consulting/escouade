@@ -65,7 +65,7 @@ export function RevokeCredentialDialog({
         <DialogHeader>
           <DialogTitle>
             {t(
-              `Révoquer l’identifiant ${credential?.provider ?? ""} ?`,
+              `Révoquer l'identifiant ${credential?.provider ?? ""} ?`,
               `Revoke the ${credential?.provider ?? ""} credential?`,
             )}
           </DialogTitle>

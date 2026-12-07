@@ -792,9 +792,14 @@ const MUTANTS: Mutant[] = [
     name: "#464 : l'accès d'une messagerie passe par la révocation des connecteurs OAuth",
     group: "suites de la déconnexion",
     file: STORE,
-    // #494 : l'entrée du catalogue est lue avant, pour nommer le connecteur à la page Identifiants.
-    from: '        !entry ||\n        row.revokedAt ||\n        row.kind !== "mcp_user_token" ||\n        entry.auth.kind !== "user-oauth"\n',
-    to: '        row.revokedAt ||\n        row.kind !== "mcp_user_token"\n',
+    /*
+     * #494 : l'entrée du catalogue est lue avant, pour nommer le connecteur à la page Identifiants,
+     * et la garde a deux clauses. Une messagerie (`messagerie`) est au catalogue sans être OAuth :
+     * c'est la clause OAuth seule qui l'écarte, et c'est elle que ce mutant retire. Retirer aussi
+     * `!entry` ne ferait que planter sur la clé hors catalogue (revue de la PR 513).
+     */
+    from: '        row.kind !== "mcp_user_token" ||\n        entry.auth.kind !== "user-oauth"\n',
+    to: '        row.kind !== "mcp_user_token"\n',
     suites: [SUITES_SUITE],
   },
   {

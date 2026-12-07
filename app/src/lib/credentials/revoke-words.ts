@@ -44,12 +44,12 @@ export function revokeConfirmation(credential: {
 }): string {
   if (credential.kind === "mcp_user_token") {
     return t(
-      `C’est le jeton d’une personne pour ${credential.provider}. Si ce connecteur le permet, ${PRODUCT} demande d’abord au fournisseur de le révoquer, puis le révoque dans ${PRODUCT} : les collègues IA ne pourront plus utiliser ce compte, et la personne devra se reconnecter. La révocation ne s’annule pas.`,
+      `C'est le jeton d'une personne pour ${credential.provider}. Si ce connecteur le permet, ${PRODUCT} demande d'abord au fournisseur de le révoquer, puis le révoque dans ${PRODUCT} : les collègues IA ne pourront plus utiliser ce compte, et la personne devra se reconnecter. La révocation ne s'annule pas.`,
       `This is a person's token for ${credential.provider}. If this connector allows it, ${PRODUCT} first asks the vendor to revoke it, then revokes it in ${PRODUCT}: Bots will no longer be able to use this account, and the person will have to connect again. Revoking can't be undone.`,
     );
   }
   return t(
-    `Une fois révoqué, cet identifiant ne sert plus : ce qui l’utilise s’arrête jusqu’à ce qu’un nouvel identifiant soit enregistré. La révocation ne s’annule pas.`,
+    `Une fois révoqué, cet identifiant ne sert plus : ce qui l'utilise s'arrête jusqu'à ce qu'un nouvel identifiant soit enregistré. La révocation ne s'annule pas.`,
     `Once revoked, this credential stops working: whatever uses it stops until a new credential is saved. Revoking can't be undone.`,
   );
 }
@@ -63,7 +63,7 @@ export function revokeOutcome(outcome: CredentialRevocation): string {
   const { title } = connector;
   if (vendorRevocation.vendorRevocationRequested) {
     const said = t(
-      `Jeton révoqué. ${connector.vendor} a révoqué l’accès ${deProduit()} au compte ${title} de cette personne.`,
+      `Jeton révoqué. ${connector.vendor} a révoqué l'accès ${deProduit()} au compte ${title} de cette personne.`,
       `Token revoked. ${connector.vendor} revoked ${PRODUCT}'s access to this person's ${title} account.`,
     );
     if (outcome.disconnect !== "revoked_session") return said;
@@ -74,7 +74,7 @@ export function revokeOutcome(outcome: CredentialRevocation): string {
   }
   if (vendorRevocation.revocationFailure) {
     return t(
-      `Jeton révoqué dans ${PRODUCT}, mais ${connector.vendor} n’a pas confirmé la révocation : l’accès au compte ${title} de cette personne peut y rester valable jusqu’à son expiration. Le registre l’inscrit « Non abouti ». Pour le couper maintenant, la personne peut retirer ${PRODUCT} des accès donnés à des applications dans son compte ${connector.vendor}.`,
+      `Jeton révoqué dans ${PRODUCT}, mais ${connector.vendor} n'a pas confirmé la révocation : l'accès au compte ${title} de cette personne peut y rester valable jusqu'à son expiration. Le registre l'inscrit « Non abouti ». Pour le couper maintenant, la personne peut retirer ${PRODUCT} des accès donnés à des applications dans son compte ${connector.vendor}.`,
       `Token revoked in ${PRODUCT}, but ${connector.vendor} didn't confirm the revocation: access to this person's ${title} account may stay valid there until it expires. The audit log records it as not done. To end it now, the person can remove ${PRODUCT} from the apps with access to their ${connector.vendor} account.`,
     );
   }
@@ -86,7 +86,7 @@ export function revokeOutcome(outcome: CredentialRevocation): string {
   }
   if (outcome.disconnect === "expires") {
     return t(
-      `Jeton révoqué dans ${PRODUCT}. Ce déploiement ne le révoque pas chez ${connector.vendor} : il y reste valable jusqu’à son expiration.`,
+      `Jeton révoqué dans ${PRODUCT}. Ce déploiement ne le révoque pas chez ${connector.vendor} : il y reste valable jusqu'à son expiration.`,
       `Token revoked in ${PRODUCT}. This deployment doesn't revoke it at ${connector.vendor}: it stays valid there until it expires.`,
     );
   }

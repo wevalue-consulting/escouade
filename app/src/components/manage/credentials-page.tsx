@@ -26,6 +26,7 @@ import {
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 import { useManagePaths } from "@/lib/manage-paths";
+import { cn } from "@/lib/utils";
 
 export function CredentialsPage() {
   const paths = useManagePaths();
@@ -70,11 +71,14 @@ export function CredentialsPage() {
       title={paths.credentialsLabel}
     >
       <PageSection title={t("Identifiants enregistrés", "Saved credentials")}>
-        {revokedSaid ? (
-          <p className="mt-4 text-sm" role="status">
-            {revokedSaid}
-          </p>
-        ) : null}
+        {/*
+         * Toujours dans la page, vide tant que rien n'est révoqué : un lecteur d'écran annonce ce qui
+         * change dans une région vivante déjà là, pas toujours une région créée déjà pleine (revue
+         * de la PR 513). Vide, le paragraphe ne prend pas de place.
+         */}
+        <p className={cn("text-sm", revokedSaid && "mt-4")} role="status">
+          {revokedSaid}
+        </p>
         {credentials.isPending ? null : credentials.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {t(
