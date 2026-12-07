@@ -12,6 +12,7 @@ import {
   PluginInvariantError,
   PluginRefusedError,
   reportedFailureForTheTrail,
+  thirdPartySentenceForAPerson,
   thirdPartySentenceForTheTrail,
 } from "../src/plugins/plugin-store/model";
 import type { TransportKind } from "../src/plugins/transport";
@@ -238,7 +239,7 @@ describe("le registre d'un échec qu'un outil rapporte : la règle pour le texte
         dejaEchappe,
       );
       const gardee = reportedFailureForTheTrail(longue, transport);
-      expect(gardee).toBe(longue.slice(0, 399).replace("\uD800", "�"));
+      expect(gardee).toBe(longue.slice(0, 399).replace("\uD800", "\uFFFD"));
       expect(gardee.isWellFormed()).toBe(true);
     }
   });
@@ -284,5 +285,84 @@ describe("le registre d'un échec qu'un outil rapporte : la règle pour le texte
     const fixe =
       "Escouade can't check this kind of connection yet. Nothing was asked about it, so nothing is recorded about it.";
     expect(thirdPartySentenceForTheTrail(fixe)).toBe(fixe);
+  });
+});
+
+/*
+ * Escouade (#519, point 4) : la phrase de Composio dans le refus d'une vérification, telle que la
+ * personne la lit, en texte. La règle du registre, sans l'échappement Markdown.
+ */
+describe("la phrase d'un tiers lue par une personne, en texte (#519, point 4)", () => {
+  test("rien n'est échappé : chaque caractère revient tel quel, barres obliques comprises", () => {
+    const phrase =
+      "Key [prod] refused: `x` <y> &z \\w \\[déjà\\] *g* _h_ #i > j | k ~ l";
+    expect(thirdPartySentenceForAPerson(phrase)).toBe(phrase);
+    // Le registre, lui, l'échappe.
+    expect(thirdPartySentenceForTheTrail(phrase)).not.toBe(phrase);
+  });
+
+  test("la règle du registre : une ligne, la cause gardée, l'adresse et ce qui la suit retirés", () => {
+    expect(thirdPartySentenceForAPerson(API_NON_ACTIVEE)).toBe(
+      `Google Drive API has not been used in project 123456789 before or it is disabled. Enable it by visiting ${ADRESSE_RETIREE}`,
+    );
+    MESSAGES_A_ADRESSE.forEach((message, rang) => {
+      const lue = thirdPartySentenceForAPerson(message);
+      expect(lue).toBe(GARDES_AU_REGISTRE[rang]);
+      sansAdresse(lue);
+    });
+    expect(thirdPartySentenceForAPerson("Bad key:\r\n[voir](piege)")).toBe(
+      "Bad key: [voir](piege)",
+    );
+  });
+
+  test("bornée à 300 unités, coupée entre deux caractères", () => {
+    const longue = `${"é".repeat(299)}😀 et la suite`;
+    expect(thirdPartySentenceForAPerson(longue)).toBe("é".repeat(299));
+  });
+});
+
+/*
+ * Escouade (#519, point 6) : deux sortes de caractères ne sont ni des blancs ni des ignorables, et
+ * ne montrent pourtant rien dans Admin → Audit : le motif braille vide (U+2800), et un caractère de
+ * contrôle resté dans le texte d'un connecteur d'Escouade.
+ */
+describe("un échec rapporté fait de caractères qui ne montrent rien (#519, point 6)", () => {
+  test("U+2800 donne le repli, quel que soit le transport", () => {
+    for (const transport of TRANSPORTS)
+      for (const rien of [
+        "\u2800",
+        "\u2800\u2800 \u2800",
+        "\u2800 \u200B\u00AD\n",
+      ])
+        expect(reportedFailureForTheTrail(rien, transport)).toBe(
+          "the tool reported an error",
+        );
+  });
+
+  test("des caractères de contrôle seuls : le repli pour Escouade ; chez un tiers, ils sont déjà U+FFFD, qui se voit", () => {
+    for (const transport of D_ESCOUADE)
+      for (const rien of [
+        "\u0007",
+        "\u0000",
+        "\u001B\u007F",
+        "\u0085\u009F",
+        "\u2800\u0007 \u200B\u00AD",
+      ])
+        expect(reportedFailureForTheTrail(rien, transport)).toBe(
+          "the tool reported an error",
+        );
+    for (const transport of DES_TIERS)
+      expect(reportedFailureForTheTrail("\u0007", transport)).toBe("\uFFFD");
+  });
+
+  test("un texte qui a quelque chose à lire reste ; le contrôle d'un tiers y est déjà U+FFFD", () => {
+    for (const transport of D_ESCOUADE)
+      expect(reportedFailureForTheTrail("Échec\u0007 \u2800", transport)).toBe(
+        "Échec\u0007 \u2800",
+      );
+    for (const transport of DES_TIERS)
+      expect(reportedFailureForTheTrail("Échec\u0007 \u2800", transport)).toBe(
+        "Échec\uFFFD \u2800",
+      );
   });
 });

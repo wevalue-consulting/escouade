@@ -10,17 +10,24 @@
  * Chaque mutant modifie une ligne de la règle (ou de son branchement : la décision, la passerelle,
  * le détecteur d'enveloppe, le sous-agent, la route du poste, le navigateur), lance la suite qui doit
  * la tenir, puis remet le fichier tel qu'il était. Un mutant est tué quand la suite échoue ; il est
- * invalide quand le code muté ne se charge plus (erreur de syntaxe ou nom inconnu), ce qui ne dit rien
- * des tests. Le script sort en erreur si une suite échoue sans mutant, si un texte à muter n'apparaît
- * pas exactement une fois, ou si un mutant survit ou est invalide : une règle qu'on peut casser sans
- * qu'un test rougisse n'est pas tenue par ses tests.
+ * invalide quand un fichier muté ne s'analyse plus ou ne se charge plus, ce qui ne dit rien des tests.
+ * Escouade (#517) : c'est le banc commun qui en juge (`verifierLesTextes` et `jugerLeLancement`, dans
+ * `support/mutants.ts`), et non plus la présence de `SyntaxError` ou de `ReferenceError` dans la sortie.
+ * Un nom inconnu (`ReferenceError`) ne rend donc plus un mutant invalide : la suite qui échoue le tue,
+ * comme dans les autres bancs. Le script sort en erreur si une suite échoue sans mutant, si un texte à
+ * muter n'apparaît pas exactement une fois, ou si un mutant survit ou est invalide : une règle qu'on
+ * peut casser sans qu'un test rougisse n'est pas tenue par ses tests.
  * Aucune base de données n'est nécessaire.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   avecLeFichierMute,
+  bilanDesMutants,
+  type Jugement,
+  jugerLeLancement,
   lancerSuite,
+  ligneDuJugement,
   verifierLesTextes,
 } from "./support/mutants";
 
@@ -837,28 +844,23 @@ const MUTANTS: Mutant[] = [
   },
 ];
 
-type Verdict = "passe" | "tué" | "invalide";
-
-const SHOWN: Record<Verdict, string> = {
-  tué: "tué     ",
-  passe: "SURVIT  ",
-  invalide: "INVALIDE",
-};
-
 /**
- * La suite, et ce qu'elle dit du code. « invalide » : le code ne se charge plus (erreur de syntaxe ou
- * nom inconnu), ce qui ne prouve rien sur les tests ; un tel mutant est à réécrire.
+ * La suite, et ce qu'elle dit du code. « invalide » : un fichier muté ne se charge plus, ce qui ne
+ * prouve rien sur les tests ; un tel mutant est à réécrire.
  *
  * Escouade (#364) : par le lanceur commun (`support/mutants.ts`), avec sa borne. Une suite qui la
  * dépasse est arrêtée avec son groupe de processus, et le mutant compte comme tué : elle n'a pas
  * passé. L'ancien `spawnSync` jugeait un délai dépassé sur la sortie de la suite, et laissait ses
  * petits-enfants tourner.
+ *
+ * Escouade (#517) : jugé par le juge commun (`jugerLeLancement`). Ce banc cherchait `SyntaxError` ou
+ * `ReferenceError` dans toute la sortie : il ne voyait pas une erreur d'analyse de bun, qui ne dit pas
+ * « SyntaxError », et il comptait invalide un test nommé qui échoue sur un `JSON.parse`, qui l'avait
+ * pourtant tué.
  */
-async function runSuite(suite: Suite): Promise<Verdict> {
+async function runSuite(suite: Suite): Promise<Jugement> {
   const run = await lancerSuite(["test", suite.file], { cwd: suite.cwd });
-  if (run.borneAtteinte) return "tué";
-  if (run.ok) return "passe";
-  return /SyntaxError|ReferenceError/.test(run.sortie) ? "invalide" : "tué";
+  return jugerLeLancement(run);
 }
 
 // Escouade (#364) : chaque texte de chaque mutant, mesuré ou non, avant la première suite.
@@ -876,12 +878,12 @@ const measured = only.length
   : MUTANTS;
 
 for (const suite of new Set(measured.map((m) => m.suite ?? RULE_SUITE)))
-  if ((await runSuite(suite)) !== "passe") {
+  if ((await runSuite(suite)).verdict !== "survit") {
     console.error(`${suite.file} échoue sans mutant : rien à mesurer.`);
     process.exit(1);
   }
 
-const results: { name: string; verdict: Verdict }[] = [];
+const results: { name: string; jugement: Jugement }[] = [];
 for (const mutant of measured) {
   const path = join(SERVER, mutant.file);
   const original = readFileSync(path, "utf8");
@@ -890,17 +892,15 @@ for (const mutant of measured) {
   const text = crlf ? original.replaceAll("\r\n", "\n") : original;
   // Une fonction, pour que `$` dans le texte de remplacement reste littéral.
   const mutated = text.replace(mutant.from, () => mutant.to);
-  const verdict = await avecLeFichierMute(
+  const jugement = await avecLeFichierMute(
     path,
     original,
     crlf ? mutated.replaceAll("\n", "\r\n") : mutated,
     () => runSuite(mutant.suite ?? RULE_SUITE),
   );
-  results.push({ name: mutant.name, verdict });
+  results.push({ name: mutant.name, jugement });
   // Au fil de l'eau : une série interrompue garde ce qu'elle a déjà mesuré.
-  console.log(`${SHOWN[verdict]} ${mutant.name}`);
+  console.log(ligneDuJugement(jugement, mutant.name));
 }
 
-const killed = results.filter((result) => result.verdict === "tué").length;
-console.log(`\n${killed}/${results.length} mutants tués.`);
-process.exit(killed === results.length ? 0 : 1);
+process.exit(bilanDesMutants(results.map((result) => result.jugement.verdict)));

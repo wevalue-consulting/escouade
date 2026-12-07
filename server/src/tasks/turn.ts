@@ -38,6 +38,12 @@ export type TaskTurnInput = {
    * se libère (`tasks/runner.ts`) : même à son dernier run, il ne dit pas qu'il n'a pas pu finir.
    */
   mayWait?: boolean;
+  /**
+   * Escouade (#512) : la demande est déjà dans la conversation. Le tour a attendu une conversation
+   * occupée, et l'essai d'avant l'y a écrite. Réécrite à chaque attente, elle prenait une heure neuve
+   * et redevenait la dernière ligne de la conversation, pendant que l'autre tour y répondait.
+   */
+  askSaid?: boolean;
   /** Which run of the turn this is, counting from 1. A retry shares its first run's ask. */
   attempt?: number;
 };
@@ -88,8 +94,14 @@ export function createTaskTurn(deps: {
         { text, agentId, at: new Date() },
         { id },
       );
-    await record(input.text, null, `${input.askId}${ASK_LINE}`);
+    if (!input.askSaid)
+      await record(input.text, null, `${input.askId}${ASK_LINE}`);
     await deps.channels.signalBusy(scope.threadId, true).catch(() => {});
+    /*
+     * Escouade (#512) : refusé par le verrou, le tour n'a rien fait, et la conversation est à un
+     * autre tour. Son point « au travail » est le sien : ce tour-ci ne l'éteint pas en partant.
+     */
+    let conversationTenue = false;
     try {
       const result = await deps.runTurn({
         ...scope,
@@ -118,6 +130,7 @@ export function createTaskTurn(deps: {
           `${input.runId}:reply`,
         );
     } catch (error) {
+      conversationTenue = isThreadBusy(error);
       if (!(error instanceof HeadlessToolSuspension)) {
         if (input.final && !(input.mayWait && isThreadBusy(error)))
           await record(
@@ -129,7 +142,8 @@ export function createTaskTurn(deps: {
       }
       await record(error.message, scope.agentId, `${input.runId}:waiting`);
     } finally {
-      await deps.channels.signalBusy(scope.threadId, false).catch(() => {});
+      if (!conversationTenue)
+        await deps.channels.signalBusy(scope.threadId, false).catch(() => {});
     }
   };
 }

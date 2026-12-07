@@ -454,8 +454,17 @@ export async function readTaskStates(
           acceptedAt: sql`extract(epoch from ${workItems.createdAt})`.mapWith(
             Number,
           ),
-          // Compared in SQL, so a turn accepted in the same millisecond still follows the "done".
-          afterResolution: sql<boolean>`coalesce(${workItems.createdAt} > ${botTasks.resolvedAt}, false)`,
+          /*
+           * Compared in SQL, so a turn accepted in the same millisecond still follows the "done".
+           *
+           * Escouade (#512) : UNE SEULE HORLOGE, CELLE DE LA BASE. Un tour est accepté à l'heure de la
+           * base (`created_at`), et le « fait » y est noté aussi (`updated_at`, qu'écrit seul
+           * `setResolved`, tasks/store.ts). `resolved_at`, lui, ne vient jamais avant la dernière
+           * ligne de la conversation, écrite à l'heure du serveur : un serveur en avance sur la base
+           * le mettait dans le futur de la base, et un tour accepté juste après le « fait » se lisait
+           * accepté avant, la tâche restant « faite ».
+           */
+          afterResolution: sql<boolean>`coalesce(${botTasks.resolvedAt} is not null and ${workItems.createdAt} > ${botTasks.updatedAt}, false)`,
           // A crash fails at lease expiry, not its last heartbeat. Finished rows use their actual
           // completion; released rows use the release. Kept in PostgreSQL's sub-millisecond order.
           outcomeAt: sql`extract(epoch from coalesce(

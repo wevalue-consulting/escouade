@@ -5,7 +5,11 @@ import {
   ThreadAlreadyRunningError,
   ɵGLOBAL_STORE,
 } from "@copilotkit/runtime/v2";
-import { isMaybeRun, notRun } from "@openbot/shared/approval-outcomes";
+import {
+  isMaybeRun,
+  notRun,
+  withdrawnBeforeRunning,
+} from "@openbot/shared/approval-outcomes";
 import { signalRunnerStop } from "@openbot/toolkit/run-stop";
 import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
@@ -233,13 +237,19 @@ const NOT_RUN_HEAD = notRun("\u0000").split("\u0000")[0] ?? "Not run: ";
  *   demande de reprendre, `reconnecting` ou `snapshotRequired`) ;
  * - 1, une réponse « non exécuté » : tout texte qui commence comme celles de `notRun`
  *   (`Not run: `), celle que l'app donne à un appel resté sans résultat
- *   (`repairUnansweredToolCalls`) comme celles du serveur (approbation retirée, étape à côté d'une
- *   étape retenue, étape après un échec) ; et « peut-être exécuté » (`MAYBE_RUN`, #423), celle que
- *   l'app donne à un appel d'application resté sans résultat qui a pu écrire : elle ne dit pas ce
- *   qui s'est passé, et un vrai résultat la remplace. Reconnue à sa marque (`MAYBE_RUN_HEAD`, #454),
+ *   (`repairUnansweredToolCalls`) comme celles du serveur (étape à côté d'une étape retenue, étape
+ *   après un échec), sauf la réponse d'une demande retirée, au rang 2 (ci-dessous) ; et
+ *   « peut-être exécuté » (`MAYBE_RUN`, #423), celle que l'app donne à un appel d'application resté
+ *   sans résultat qui a pu écrire : elle ne dit pas ce qui s'est passé, et un vrai résultat la
+ *   remplace. Reconnue à sa marque (`MAYBE_RUN_HEAD`, #454),
  *   pas à sa phrase entière : les « Maybe run » déjà en base, ceux de la v0.2.12 compris, restent
  *   provisoires si la phrase est réécrite ;
- * - 2, tout autre résultat, y compris un contenu que l'app ne sait pas lire.
+ * - 2, tout autre résultat, y compris un contenu que l'app ne sait pas lire. Et, bien qu'elle commence
+ *   par `Not run: `, la réponse d'une demande retirée pendant qu'elle attendait la personne
+ *   (`withdrawnBeforeRunning`, #516) : l'action n'a pas eu lieu, c'est un fait et non une
+ *   supposition. Au rang 1, elle cédait au « peut-être exécuté » qu'un autre tour avait écrit
+ *   entre-temps (à rang égal, la base garde le sien), et le fil disait « peut-être fait » d'une
+ *   action qui n'avait pas eu lieu.
  */
 function resultRank(message: unknown): 0 | 1 | 2 {
   const text = resultText(message);
@@ -259,6 +269,7 @@ function resultRank(message: unknown): 0 | 1 | 2 {
   } catch {
     // Pas du JSON : un texte, lu plus bas.
   }
+  if (withdrawnBeforeRunning(text)) return 2;
   return text.startsWith(NOT_RUN_HEAD) || isMaybeRun(text) ? 1 : 2;
 }
 

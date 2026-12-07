@@ -3,10 +3,12 @@ import { surUneLigne } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
 import {
+  commeLu,
   markdownLine,
   markdownLinkText,
   markdownText,
   messageDuReseau,
+  PORTE_UNE_ADRESSE,
   reseauDit,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
@@ -177,6 +179,28 @@ export async function listTools(_connection: Connection): Promise<McpTool[]> {
 const CODE_COURT = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 
 /**
+ * Escouade (#519, point 1) : une valeur venue d'un tiers, recopiée seulement si elle a la forme
+ * d'un code court ({@link CODE_COURT}), sinon une chaîne vide. Sert au refus de Google Drive
+ * ({@link codeCourtDuRefus}) et à celui de Microsoft 365 (`error.code` de Graph, `graph()` de
+ * `microsoft-graph.ts`) : la même forme, pour la même raison.
+ */
+export function codeCourt(valeur: unknown): string {
+  return typeof valeur === "string" && CODE_COURT.test(valeur) ? valeur : "";
+}
+
+/**
+ * Escouade (#519, point 5) : un champ de Drive (le nom d'un fichier, son type) qu'un texte d'échec
+ * recopie, ou une chaîne vide quand il porte une adresse, lue comme le détail d'une erreur la lit
+ * (`PORTE_UNE_ADRESSE`, sur `commeLu`). Qui dépose un fichier choisit son nom, et son type à
+ * l'envoi. Un texte d'échec va au modèle et au registre (`failure` de `mcp.call_failed`, gardé tel
+ * quel pour un connecteur d'Escouade) : le nom y passait échappé et sur une ligne, adresse comprise.
+ * Le texte nomme alors le fichier par son identifiant, et le type par `binary`.
+ */
+function sansAdresse(champ: string): string {
+  return PORTE_UNE_ADRESSE.test(commeLu(champ)) ? "" : champ;
+}
+
+/**
  * Escouade (#460, point 3) : le code court qu'un refus de Google porte avec sa phrase, ou une chaîne
  * vide. Celui d'un `ErrorInfo` (`error.details[]`, `@type` `type.googleapis.com/google.rpc.ErrorInfo`)
  * d'abord, puis celui de la première entrée de `error.errors[]`.
@@ -207,12 +231,7 @@ function codeCourtDuRefus(error: unknown): string {
         candidats.push((detail as { reason?: unknown }).reason);
   if (Array.isArray(errors) && errors[0] && typeof errors[0] === "object")
     candidats.push((errors[0] as { reason?: unknown }).reason);
-  return (
-    candidats.find(
-      (candidat): candidat is string =>
-        typeof candidat === "string" && CODE_COURT.test(candidat),
-    ) ?? ""
-  );
+  return candidats.map(codeCourt).find((code) => code !== "") ?? "";
 }
 
 /**
@@ -623,9 +642,10 @@ async function appeler(
     if (file.mimeType === SHORTCUT_MIME) {
       const targetId = file.shortcutDetails?.targetId?.trim();
       if (!targetId) {
-        // The name opens the line: escaped as a line (Escouade, #346).
+        // The name opens the line: escaped as a line (Escouade, #346), never with an address in it
+        // (Escouade, #519).
         return failure(
-          `${markdownLine(oneLine(file.name) || fileId)} is a shortcut that does not name a file.`,
+          `${markdownLine(sansAdresse(oneLine(file.name)) || fileId)} is a shortcut that does not name a file.`,
         );
       }
       const target = await request(
@@ -655,7 +675,7 @@ async function appeler(
      */
     if (!exportAs && !isTextual(file.mimeType)) {
       return failure(
-        `${markdownLine(oneLine(file.name) || fileId)} is a ${markdownText(oneLine(file.mimeType) || "binary")} file, which this connector cannot read as text. Its metadata and link are available, and somebody can open it themselves.`,
+        `${markdownLine(sansAdresse(oneLine(file.name)) || fileId)} is a ${markdownText(sansAdresse(oneLine(file.mimeType)) || "binary")} file, which this connector cannot read as text. Its metadata and link are available, and somebody can open it themselves.`,
       );
     }
 
