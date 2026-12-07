@@ -1791,8 +1791,8 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     prenait celle d'OpenAI ou d'Anthropic, et une clé Albert y partait avec les conversations. **Un
     essai rapide avec une seule clé OpenAI ne démarre plus** : écrire
     `OPENAI_BASE_URL=https://api.openai.com/v1`. Sans clé ni adresse, le serveur démarre comme
-    avant, et aucun appel au modèle ne part. L'instance WeValue, dont l'adresse est écrite, n'est
-    pas touchée.
+    avant, et aucun appel au modèle ne part. Une instance dont l'adresse est écrite n'est pas
+    touchée.
   - **Une clé de genre « Modèle » enregistrée dans Administration > Identifiants sans adresse est
     ignorée** : le démarrage l'avertit (journal `model-credential-without-address`), et chaque
     appel au modèle est refusé avec un texte qui dit la variable à écrire. Le démarrage ne refuse
@@ -2332,8 +2332,7 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
       `GOOGLE_GENERATIVE_AI_BASE_URL`, sinon `agent-langgraph` ne démarre plus (il partait avant
       chez le fournisseur).
     - Une instance sur Albert (`BOT_PROVIDER=openai`, `OPENAI_BASE_URL` écrite) sans
-      `GOOGLE_API_KEY` n'est pas touchée. Pour l'instance WeValue, la session de pilotage vérifie
-      dans le dépôt privé de configuration qu'elle ne pose pas `GOOGLE_API_KEY`.
+      `GOOGLE_API_KEY` n'est pas touchée.
   - **Les exemples `examples/langgraph-bot`, `examples/mastra-bot` et `examples/pydantic-ai-bot`
     refusent de démarrer sans `OPENAI_BASE_URL`.**
   - `agent-bot` et `agent-langgraph` lisent la même règle (`shared/model-address.ts`). Guide du
