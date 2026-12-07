@@ -206,6 +206,7 @@ export function createTaskRunner(deps: {
     attempt: number,
     workKey: string,
     mayWait: boolean,
+    afterWait: boolean,
   ) {
     const work = turnSchema.parse(payload);
     /*
@@ -275,6 +276,8 @@ export function createTaskRunner(deps: {
       signal,
       final: attempt >= TASK_RUNS,
       ...(mayWait ? { mayWait } : {}),
+      // Escouade (#512) : sa demande est déjà dans la conversation, écrite avant la première attente.
+      ...(afterWait ? { askSaid: true } : {}),
       attempt,
     });
   }
@@ -317,6 +320,7 @@ export function createTaskRunner(deps: {
         item.attempts,
         item.key,
         mayWait,
+        busyTries > 0,
       );
       await deps.queue.finish(held);
     } catch (error) {

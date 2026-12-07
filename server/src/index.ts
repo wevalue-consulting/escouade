@@ -7,7 +7,7 @@ import {
   type RunnerLike,
   type ThreadPlatform,
 } from "@openbot/toolkit/run-turn";
-import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { createAccueil, departPour } from "./accueil/propositions";
 import { createActivityStore } from "./activity/activity";
@@ -30,7 +30,6 @@ import {
 } from "./agents/cablage-du-tour";
 import {
   mintRunAssertion,
-  type RunAssertion,
   readApprovedRunAssertion,
   readRunAssertion,
 } from "./agents/callback-token";
@@ -135,12 +134,12 @@ import {
 import {
   createGroupConversations,
   createGroupStore,
-  groupSourceForRun,
   purgeSettledGroupTurns,
 } from "./channels/group";
 import { createModelChoices } from "./channels/model-choice";
 import { installPdfOcr } from "./channels/pdf-attachments";
 import { type ChannelStore, createChannelStore } from "./channels/routes";
+import { createRunSources } from "./channels/run-source";
 import { createStallGuard } from "./channels/stall-guard";
 import {
   purgingSubthreadsOnDelete,
@@ -198,15 +197,7 @@ import {
   resolveModelApiKey,
 } from "./credentials";
 import { createDatabase } from "./db/client";
-import {
-  brokeredConnections,
-  channelAgents,
-  channelMemberships,
-  channels,
-  channelThreads,
-  recorderConnections,
-  users,
-} from "./db/schema";
+import { brokeredConnections, recorderConnections, users } from "./db/schema";
 import { createDeliveryRouter, DELIVERY_WORK_KINDS } from "./delivery/router";
 import { configuredDeliveryProviders } from "./delivery/routes";
 import { createDeliveryScopes } from "./delivery/scope";
@@ -782,39 +773,12 @@ const actorFor = async (ownerUserId: string): Promise<AgentActor> => {
     role: roles.includes("admin") ? "admin" : "user",
   };
 };
-const channelSourceForRun = async (run: RunAssertion) => {
-  if (!run.threadId) return null;
-  const sources = await database
-    .select({ channelId: channels.id, botId: channelAgents.agentId })
-    .from(channelThreads)
-    .innerJoin(channels, eq(channels.id, channelThreads.channelId))
-    .innerJoin(
-      channelMemberships,
-      and(
-        eq(channelMemberships.channelId, channels.id),
-        eq(channelMemberships.userId, run.actorId),
-      ),
-    )
-    .innerJoin(channelAgents, eq(channelAgents.channelId, channels.id))
-    .where(
-      and(
-        eq(channelThreads.threadId, run.threadId),
-        eq(channelThreads.userId, run.actorId),
-        isNull(channels.deletedAt),
-      ),
-    );
-  return (
-    sources.find((source) => source.botId === run.botId) ??
-    (run.handoff ? (sources[0] ?? null) : null)
-  );
-};
-
 /*
  * A run's source conversation: a channel's own thread, or a Bot's thread in a group conversation.
- * The group lookup applies the same live-membership and own-Bot checks. See channels/group.ts.
+ * Escouade (#512) : dans channels/run-source.ts, que les tests des reprises lisent aussi.
  */
-const sourceForCoordinationRun = async (run: RunAssertion) =>
-  (await channelSourceForRun(run)) ?? groupSourceForRun(database, run);
+const { channelSourceForRun, sourceForCoordinationRun } =
+  createRunSources(database);
 
 const authoriseQuestion = async (question: PersonQuestion) => {
   const source = await sourceForCoordinationRun({

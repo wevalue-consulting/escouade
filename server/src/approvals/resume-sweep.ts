@@ -91,9 +91,62 @@ export const RESUME_RETENTION_MS = 7 * 24 * 60 * 60_000;
 export const RESUME_CUT_OFF_LINE =
   "I was cut off partway through carrying on after your decision, so some of it may already be done: check before you ask me again.";
 
+/**
+ * Escouade (#512) : la même coupure, dite dans une conversation de groupe. La ligne du collègue IA
+ * qui attendait la validation est lue par tous les membres, et la décision n'était que celle de la
+ * personne à qui la demande appartient : la phrase ne dit donc pas « your decision ».
+ */
+export const RESUME_CUT_OFF_GROUP_LINE =
+  "I was cut off partway through carrying on after the decision on my request, so some of it may already be done: check before asking me again.";
+
 /** Escouade (#457) : la raison d'une reprise coupée, sur la ligne de la file et la demande. */
 const RESUME_CUT_OFF_REASON =
   "The resume was cut off partway through, by a restart or a crash, and is never run again.";
+
+/**
+ * Escouade (#512) : ce que le collègue IA dit d'une reprise arrêtée à son dernier recours (voir
+ * {@link LAST_RESORT_AFTER}) sans que rien ait pu agir. Ni l'action ni le tour ne sont partis : la
+ * phrase le dit, et la personne peut redemander.
+ */
+export const RESUME_GAVE_UP_LINE =
+  "I couldn't carry on after your decision: I was stopped every time before doing anything, so nothing was done. Ask me again if you still want it.";
+
+/** Escouade (#512) : la même, dans une conversation de groupe, pour tous ses membres. */
+export const RESUME_GAVE_UP_GROUP_LINE =
+  "I couldn't carry on after the decision on my request: I was stopped every time before doing anything, so nothing was done. It can be asked again.";
+
+/** Escouade (#512) : la raison d'une reprise arrêtée à son dernier recours, rien n'ayant pu agir. */
+const RESUME_GAVE_UP_REASON =
+  "The resume was stopped every time before anything was done, and is not tried again.";
+
+/** Escouade (#512) : la raison d'une reprise finie à son dernier recours, sur la ligne de la file. */
+const RESUME_LAST_RESORT_REASON =
+  "The resume was cut off again after its last try, and is never run again.";
+
+/**
+ * Escouade (#512) : le dernier essai qu'une reprise coupée peut encore faire par le chemin normal.
+ * Ses cinq essais, plus celui d'une reprise coupée à son cinquième, quand rien n'avait pu agir.
+ * Coupée encore au-delà, ou laissée prise par une erreur de base, elle n'est plus refaite : elle est
+ * finie d'abord, puis dite (`cutOff`, dernier recours). Sans cette borne, un serveur qui tombe
+ * pendant une même reprise tomberait de nouveau, tous les quarts d'heure, pour toujours.
+ */
+const LAST_RESORT_AFTER = DEFAULT_MAX_ATTEMPTS + 1;
+
+/**
+ * Escouade (#512) : le bail d'une reprise. Il est renouvelé tant qu'elle tourne (voir
+ * {@link RESUME_RENEWAL_MAX_MS}) : passé, il dit qu'elle a été coupée.
+ */
+export const RESUME_LEASE_MS = 15 * 60_000;
+
+/**
+ * Escouade (#512) : combien de temps, au plus, le bail d'une reprise est renouvelé. L'action validée
+ * n'a pas d'échéance à elle (un envoi, un relais, une action de l'ordinateur), et le tour qui suit a
+ * la sienne (`TURN_LIMITS`, cinq minutes). Une heure les couvre avec une large marge. Passée cette
+ * heure, le bail n'est plus renouvelé : il tombe au plus un bail plus tard, et une autre prise
+ * pourrait la lire coupée. Avec un seul serveur par base (PR 453), la reprise en cours n'est de
+ * toute façon prise par aucune autre voie (`personnesEnCours`).
+ */
+export const RESUME_RENEWAL_MAX_MS = 60 * 60_000;
 
 /**
  * Escouade (#457) : ce que la boucle prend. Une reprise sous son nombre d'essais ; ou une reprise
@@ -101,6 +154,11 @@ const RESUME_CUT_OFF_REASON =
  * passé. Sans la seconde moitié, une reprise coupée à son cinquième essai n'était plus jamais prise,
  * et personne n'était prévenu. Une reprise rendue après un échec n'a plus de `claimed_by` : elle
  * reste sous la règle de ses cinq essais.
+ *
+ * Escouade (#512) : c'est la seule borne des essais. La prise n'en ajoute pas d'autre (`claim` sans
+ * `maxAttempts`) : une reprise coupée de nouveau, ou laissée prise par une erreur, est toujours
+ * reprise, puis finie à son dernier recours ({@link LAST_RESORT_AFTER}). Avant, à six essais, plus
+ * rien ne la prenait, et personne n'était prévenu.
  */
 const TO_CARRY_ON = sql`(
   "work_items"."attempts" < ${DEFAULT_MAX_ATTEMPTS}
@@ -113,6 +171,15 @@ const resumePayloadSchema = z.object({
   approvalId: z.string().min(1),
 });
 
+/**
+ * Escouade (#512) : la demande d'un objectif, reconnue à ce qui a lancé le tour qui l'a ouverte
+ * (`responsibilities/wiring.ts`), gardé avec elle pour toute sa vie. Son run, lui, n'attend plus
+ * dès qu'il est remis en file.
+ */
+const pourUnObjectif = (
+  continuation: { initiator?: { kind: string } } | undefined,
+) => continuation?.initiator?.kind === "responsibility";
+
 /** Escouade (#385) : retire les reprises finies, ou arrêtées, depuis `RESUME_RETENTION_MS`. */
 export function purgeSettledResumes(
   queue: Pick<WorkQueue, "purge">,
@@ -120,8 +187,14 @@ export function purgeSettledResumes(
   return queue.purge({
     kind: "approval.resume",
     olderThanMs: RESUME_RETENTION_MS,
-    // Le plafond de la boucle (`claim` sans `maxAttempts`) : à ce compte, plus aucune prise.
+    // Le plafond de la boucle : à ce compte, une reprise rendue n'est plus prise.
     maxAttempts: DEFAULT_MAX_ATTEMPTS,
+    /*
+     * Escouade (#512) : jamais une reprise encore prise. Coupée, elle sera reprise et dite, quel que
+     * soit son essai (`TO_CARRY_ON`), même après un serveur arrêté plus de sept jours. Une reprise
+     * finie n'est plus prise (`finish` efface `claimed_by`) : elle part comme avant.
+     */
+    only: sql`"work_items"."claimed_by" is null`,
   });
 }
 
@@ -173,6 +246,10 @@ export function createApprovalResumeTick(deps: {
     threadId: string;
     replyText: string;
   }) => Promise<void>;
+  /** Escouade (#512) : le bail d'une reprise, {@link RESUME_LEASE_MS} sauf dans un test. */
+  resumeLeaseMs?: number;
+  /** Escouade (#512) : sa borne de renouvellement, {@link RESUME_RENEWAL_MAX_MS} sauf dans un test. */
+  resumeRenewalMaxMs?: number;
 }): () => Promise<void> {
   const {
     approvalQueue,
@@ -186,6 +263,8 @@ export function createApprovalResumeTick(deps: {
     channelStore,
     actorFor,
   } = deps;
+  const leaseMs = deps.resumeLeaseMs ?? RESUME_LEASE_MS;
+  const renewalMaxMs = deps.resumeRenewalMaxMs ?? RESUME_RENEWAL_MAX_MS;
   /*
    * Escouade (#375) : la demande d'une reprise n'existe plus. Une décision met sa reprise en file
    * dans la même transaction (`approvals/store.ts`) ; la demande ne disparaît ensuite qu'avec sa
@@ -239,11 +318,16 @@ export function createApprovalResumeTick(deps: {
    * - une demande `completed` : tout est fait, seule la file n'était pas finie. Le chemin normal la
    *   finit sans rien dire ;
    * - une demande qui n'existe plus : le chemin normal la clôt, avec sa ligne au registre ;
-   * - le run d'un objectif qui attend cette demande, son résultat enregistré : la suite n'est qu'une
-   *   écriture en base (`resumeWaiting`, sans effet si le run n'attend plus), pas un tour. Coupé,
-   *   l'objectif restait « en attente » pour toujours.
+   * - la demande d'un objectif, son résultat enregistré : la suite n'est qu'une écriture en base
+   *   (`resumeWaiting`, sans effet si le run n'attend plus), pas un tour. Coupé, l'objectif restait
+   *   « en attente » pour toujours.
    * Une demande `consumed` sans résultat (coupée pendant l'action), ou dont le résultat est
    * enregistré et le tour de la conversation peut-être parti, a pu agir.
+   *
+   * Escouade (#512) : l'objectif se reconnaît à la demande elle-même, qui garde ce qui a lancé le
+   * tour (`continuation.initiator`), et non plus à son run encore « en attente ». Coupée après la
+   * remise en file du run, avant la fin de la demande, la reprise d'un objectif était lue comme
+   * celle d'une conversation : la personne lisait l'avis de coupure, alors que l'objectif continuait.
    */
   const peutAvoirAgi = async (item: WorkItem): Promise<boolean> => {
     const parsed = resumePayloadSchema.safeParse(item.payload);
@@ -259,17 +343,45 @@ export function createApprovalResumeTick(deps: {
     if (request.status === "completed" || request.status === "pending")
       return false;
     if (!request.result) return request.status === "consumed";
-    const [objectif] = await database
-      .select({ id: responsibilityRuns.id })
-      .from(responsibilityRuns)
+    return !pourUnObjectif(request.action.continuation);
+  };
+
+  /*
+   * Escouade (#512) : ce qu'une reprise coupée laisse en attente. Une routine ou un objectif dont le
+   * run attendait cette demande n'en repartait jamais : le run reste `waiting`, sans fin. Le run
+   * finit en échec, avec sa raison, et l'objectif ou la routine repart à son prochain réveil. La
+   * personne l'apprend par l'avis de la coupure, dans la conversation de la demande.
+   */
+  const finirLesRunsEnAttente = async (approvalId: string, reason: string) => {
+    await database
+      .update(routineRuns)
+      .set({
+        status: "failed",
+        error: reason,
+        waiting: null,
+        finishedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(routineRuns.status, "waiting"),
+          sql`${routineRuns.waiting}->>'approvalId' = ${approvalId}`,
+        ),
+      );
+    await database
+      .update(responsibilityRuns)
+      .set({
+        status: "failed",
+        error: reason,
+        waiting: null,
+        continuation: null,
+        finishedAt: sql`now()`,
+      })
       .where(
         and(
           eq(responsibilityRuns.status, "waiting"),
           sql`${responsibilityRuns.waiting}->>'approvalId' = ${approvalId}`,
         ),
-      )
-      .limit(1);
-    return !objectif;
+      );
   };
 
   /*
@@ -284,22 +396,31 @@ export function createApprovalResumeTick(deps: {
    * plus « au travail ». Une seule prise la tient à la fois (`claim`), et seule celle qui la finit
    * continue : l'avis part au plus une fois, même à plusieurs réplicas. Puis la demande est close
    * (`completed`), avec cette raison si rien n'était enregistré, la ligne d'un groupe qui l'attendait
-   * est close avec la phrase de la coupure, et le collègue IA le dit, dans la conversation, directe
-   * ou de groupe, et là où la personne a pu décider (Slack, téléphone).
+   * est close avec la phrase de la coupure, le run d'une routine ou d'un objectif qui l'attendait
+   * finit en échec (#512), et le collègue IA le dit, dans la conversation, directe ou de groupe, et
+   * là où la personne a pu décider (Slack, téléphone).
+   *
+   * Escouade (#512) : LE DERNIER RECOURS (`lastResort`). Une reprise coupée au-delà de
+   * {@link LAST_RESORT_AFTER} n'est plus refaite, même si rien n'avait pu agir. Elle est finie
+   * avant toute autre lecture : une erreur de base, ou un nouvel arrêt, ne peut plus la laisser
+   * prise. Ce qu'elle a pu faire n'est lu qu'ensuite, pour dire vrai : la phrase de la coupure si
+   * elle a pu agir, sinon que rien n'a été fait et qu'on peut redemander.
    */
-  const cutOff = async (item: WorkItem) => {
+  const cutOff = async (item: WorkItem, { lastResort = false } = {}) => {
     if (
       !(await approvalQueue.finish({
         kind: item.kind,
         key: item.key,
         owner: approvalOwner,
-        reason: RESUME_CUT_OFF_REASON,
+        reason: lastResort ? RESUME_LAST_RESORT_REASON : RESUME_CUT_OFF_REASON,
       }))
     )
       return;
     console.warn(
       JSON.stringify({
-        type: "approval-resume-cut-off",
+        type: lastResort
+          ? "approval-resume-last-resort"
+          : "approval-resume-cut-off",
         timestamp: new Date().toISOString(),
       }),
     );
@@ -307,16 +428,39 @@ export function createApprovalResumeTick(deps: {
     if (!parsed.success) return;
     const { ownerUserId, approvalId } = parsed.data;
     try {
+      const acted = lastResort ? await peutAvoirAgi(item) : true;
+      const words = acted
+        ? {
+            line: RESUME_CUT_OFF_LINE,
+            groupLine: RESUME_CUT_OFF_GROUP_LINE,
+            reason: RESUME_CUT_OFF_REASON,
+            id: "cut-off",
+          }
+        : {
+            line: RESUME_GAVE_UP_LINE,
+            groupLine: RESUME_GAVE_UP_GROUP_LINE,
+            reason: RESUME_GAVE_UP_REASON,
+            id: "gave-up",
+          };
       const request = await approvalService.store.get(ownerUserId, approvalId);
       if (request.status === "completed" || request.status === "pending")
         return;
       if (!request.result)
         await approvalService.store.saveResult(ownerUserId, approvalId, {
-          content: RESUME_CUT_OFF_REASON,
-          error: RESUME_CUT_OFF_REASON,
+          content: words.reason,
+          error: words.reason,
         });
       await approvalService.store.finish(ownerUserId, approvalId);
-      await groupConversations.closeWaiting(approvalId, RESUME_CUT_OFF_LINE);
+      /*
+       * Escouade (#512) : dans un groupe, tous les membres lisent la ligne, et l'aperçu de la
+       * conversation : la phrase sans « your ». Seul l'envoi hors de l'écran (`notify`), qui ne
+       * va qu'à la personne qui a décidé, lui parle de sa décision.
+       */
+      const enGroupe = await groupConversations.closeWaiting(
+        approvalId,
+        words.groupLine,
+      );
+      await finirLesRunsEnAttente(approvalId, words.reason);
       const threadId =
         request.action.continuation?.threadId ?? request.action.threadId;
       const source = await deps.sourceForCoordinationRun({
@@ -328,13 +472,17 @@ export function createApprovalResumeTick(deps: {
       });
       if (!source) return;
       const line = {
-        id: `approval:${approvalId}:cut-off`,
-        text: RESUME_CUT_OFF_LINE,
+        id: `approval:${approvalId}:${words.id}`,
+        text: words.line,
       };
       await channelStore.recordActivity(
         await actorFor(ownerUserId),
         source.channelId,
-        { text: line.text, agentId: request.action.botId, at: new Date() },
+        {
+          text: enGroupe ? words.groupLine : line.text,
+          agentId: request.action.botId,
+          at: new Date(),
+        },
         { id: line.id },
       );
       await deps.notify(
@@ -359,6 +507,61 @@ export function createApprovalResumeTick(deps: {
     }
   };
 
+  /*
+   * Escouade (#512) : LE BAIL TENU TANT QUE LA REPRISE TOURNE. Il était de quinze minutes, jamais
+   * renouvelé, et l'action validée n'a pas d'échéance à elle : une action plus longue que lui pouvait
+   * être prise par une autre prise, lue coupée, et dite coupée alors qu'elle tournait encore. Il est
+   * renouvelé tous les tiers de bail, comme celui du run d'un objectif (`responsibilities/engine.ts`).
+   *
+   * BORNÉ. Plus aucun renouvellement après {@link RESUME_RENEWAL_MAX_MS} : une reprise qui ne finit
+   * jamais (un appel qui ne rend pas la main) ne garde pas sa ligne pour toujours. Le bail tombe au
+   * plus un bail après la borne, et la ligne est lue coupée, jamais refaite si elle a pu agir.
+   *
+   * SI LE SERVEUR S'ARRÊTE PENDANT UN RENOUVELLEMENT, rien de plus que s'il s'arrête ailleurs : un
+   * renouvellement est une seule écriture, faite ou non. Le bail tombe au plus un bail après le
+   * dernier renouvellement écrit, puis la prise suivante lit la reprise coupée (`cutOff`). Un
+   * renouvellement refusé (la ligne finie, ou prise par un autre) arrête les suivants, sans rien
+   * dire : la fin de la reprise le découvre (`finish` répond faux). Une erreur de base est notée, et
+   * le renouvellement suivant est tenté.
+   */
+  const tenirLeBail = (item: WorkItem) => {
+    const jusqua = Date.now() + renewalMaxMs;
+    const intervalle = Math.max(1, Math.floor(leaseMs / 3));
+    let arrete = false;
+    let minuterie: ReturnType<typeof setTimeout> | undefined;
+    const suivant = () => {
+      if (arrete || Date.now() + intervalle > jusqua) return;
+      minuterie = setTimeout(() => void renouveler(), intervalle);
+      minuterie.unref?.();
+    };
+    const renouveler = async () => {
+      if (arrete) return;
+      try {
+        const tenu = await approvalQueue.renew({
+          kind: item.kind,
+          key: item.key,
+          owner: approvalOwner,
+          leaseMs,
+        });
+        if (!tenu) return;
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            type: "approval-resume-renew-error",
+            error: error instanceof Error ? error.message : String(error),
+            timestamp: new Date().toISOString(),
+          }),
+        );
+      }
+      suivant();
+    };
+    suivant();
+    return () => {
+      arrete = true;
+      if (minuterie) clearTimeout(minuterie);
+    };
+  };
+
   /**
    * One decided approval off the queue. `orphan` when its request was gone and the item was closed,
    * which costs the pass nothing (Escouade, #375); `done` for anything else, including nothing due
@@ -366,6 +569,7 @@ export function createApprovalResumeTick(deps: {
    */
   const resumeOne = async (only?: SQL): Promise<"orphan" | "done"> => {
     let personne: string | undefined;
+    let lacherLeBail: (() => void) | undefined;
     try {
       const item = await uneApresLautre(async () => {
         const condition =
@@ -373,10 +577,11 @@ export function createApprovalResumeTick(deps: {
         const [pris] = await approvalQueue.claim({
           kind: "approval.resume",
           owner: approvalOwner,
-          leaseMs: 15 * 60_000,
+          leaseMs,
           limit: 1,
-          // Escouade (#457) : un de plus, que seules les reprises coupées atteignent (`TO_CARRY_ON`).
-          maxAttempts: DEFAULT_MAX_ATTEMPTS + 1,
+          // Escouade (#512) : pas d'autre borne que `TO_CARRY_ON`, qui garde les cinq essais d'une
+          // reprise rendue et prend toujours une reprise coupée.
+          maxAttempts: Number.POSITIVE_INFINITY,
           only: condition,
         });
         const sienne = pris?.payload.ownerUserId;
@@ -391,11 +596,20 @@ export function createApprovalResumeTick(deps: {
        * Escouade (#457) : coupée après avoir peut-être agi, jamais refaite, ni rendue pour un autre
        * essai. Hors du `try` d'en dessous, qui rend la reprise, ou l'abandonne en reprenant la
        * conversation. Coupée sans avoir rien pu faire, elle prend le chemin normal (`peutAvoirAgi`).
+       *
+       * Escouade (#512) : coupée au-delà de son dernier essai, elle n'est plus refaite du tout. Une
+       * erreur de base dans `peutAvoirAgi` la laisse prise : elle revient, coupée, à la prise
+       * suivante, et finit au plus tard à son dernier recours.
        */
+      if (item.cutOff && item.attempts > LAST_RESORT_AFTER) {
+        await cutOff(item, { lastResort: true });
+        return "done";
+      }
       if (item.cutOff && (await peutAvoirAgi(item))) {
         await cutOff(item);
         return "done";
       }
+      lacherLeBail = tenirLeBail(item);
       // Set once the item is understood, so its last failed try can still tell the Bot.
       let abandon: ((reason: string) => Promise<void>) | undefined;
       try {
@@ -440,6 +654,13 @@ export function createApprovalResumeTick(deps: {
               );
               return;
             }
+            /*
+             * Escouade (#512) : la demande d'un objectif dont le run n'attend plus. Il a déjà été
+             * remis en file, par une reprise coupée avant la fin de sa demande, ou il n'existe plus.
+             * Il n'y a rien à reprendre : avant, un tour de conversation partait ici, à sa place,
+             * dans le fil de l'objectif.
+             */
+            if (pourUnObjectif(snapshot)) return;
             const request = await approvalService.store.get(
               input.ownerUserId,
               approvalId,
@@ -634,6 +855,13 @@ export function createApprovalResumeTick(deps: {
                 timestamp: new Date().toISOString(),
               }),
             );
+            /*
+             * Escouade (#512) : LAISSÉE PRISE, PAS RENDUE. Rendue à son dernier essai, plus rien ne
+             * la prenait (`TO_CARRY_ON`), et personne n'apprenait rien. Prise, son bail tombe, et la
+             * prise suivante la lit coupée : jamais refaite si elle a pu agir, dite au plus tard à
+             * son dernier recours.
+             */
+            throw error;
           }
         }
         await approvalQueue.release({
@@ -655,6 +883,7 @@ export function createApprovalResumeTick(deps: {
       );
       return "done";
     } finally {
+      lacherLeBail?.();
       // Escouade (#385) : après `finish` ou `release`, jamais avant.
       if (personne !== undefined) personnesEnCours.delete(personne);
     }
