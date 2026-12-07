@@ -8,6 +8,8 @@ import {
   userRoles,
   users,
 } from "../db/schema";
+import { declaredMembership } from "../identity/service-declaration";
+import type { ServiceDirectory } from "../identity/services";
 
 /**
  * Everybody who has signed in, and what an administrator may do about them.
@@ -16,6 +18,7 @@ import {
  * decides who exists, and this decides what they may do once they are here.
  */
 export type Person = {
+  services?: string[];
   id: string;
   email: string;
   name: string | null;
@@ -63,6 +66,7 @@ export type PeopleQuery = {
 };
 
 export type PeopleStore = {
+  directory?: ServiceDirectory;
   /**
    * One page of people, newest sign-in first.
    *
@@ -176,6 +180,7 @@ export function createPeopleStore(
   database: Database,
   initialAdminEmails: readonly string[],
   retireOwnedCredentials?: OwnedCredentialRetirer,
+  directory?: ServiceDirectory,
 ): PeopleStore {
   async function list(query: PeopleQuery = {}): Promise<PeoplePage> {
     const limit = Math.min(Math.max(query.limit ?? DEFAULT_PAGE, 1), MAX_PAGE);
@@ -210,6 +215,7 @@ export function createPeopleStore(
         email: users.email,
         name: users.name,
         image: users.image,
+        groups: users.groups,
         /*
          * Aggregated rather than joined into duplicate rows. `user_roles` is a set and `accounts`
          * has one row per provider, so a plain join would return the same person once per
@@ -254,6 +260,9 @@ export function createPeopleStore(
         email: row.email,
         name: row.name,
         image: row.image,
+        ...(directory?.declared.length
+          ? { services: declaredMembership(directory.declared, row.groups) }
+          : {}),
         // `admin` wins, the same way the request guard reads it. Anything else is a plain user.
         role: row.roles.includes("admin") ? "admin" : "user",
         providers: row.providers,
@@ -288,6 +297,7 @@ export function createPeopleStore(
   }
 
   return {
+    directory,
     list,
     find,
 

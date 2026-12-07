@@ -1194,6 +1194,14 @@ son accès (la session en cours se termine) et **Rétablir** le lui rend, **Arr�
 arrête ses ordinateurs en gardant leurs disques. Une adresse de `INITIAL_ADMIN_EMAILS` reste
 administratrice : l'écran ne la change pas. Chaque changement est inscrit au registre.
 
+### Déclarer les services
+
+Avant la mise à jour, déclarez les services dans l'environnement du serveur. Écrivez par exemple `OPENBOT_SERVICES=Finances,Ressources humaines`. Respectez le nom et la casse des groupes de votre annuaire. Les autres groupes conservent leur usage habituel. Pour un seul service qui rassemble toute l'instance, écrivez `OPENBOT_SERVICES=instance`. Sans choix explicite, le serveur à plusieurs personnes refuse de démarrer.
+
+Dans **Administration → Personnes**, choisissez les services de la personne et cliquez sur **Enregistrer**. Les services sans membre connu sont signalés, y compris si une recherche filtre la liste. Une personne peut relever de plusieurs services. Avec SCIM, modifiez les groupes dans l'annuaire. L'écran les affiche en lecture seule. La personne retrouve ses services dans **Réglages → Général**. Le registre conserve l'origine et le détail de chaque changement d'appartenance.
+
+Le serveur relit l'appartenance avant chaque décision qui en dépend. Pour une personne sans service, le périmètre prévu comprend ses comptes personnels et les sources communes. La déclaration des services est la première étape du cloisonnement. Vérifiez les contrôles propres à chaque source avant l'ouverture à plusieurs services.
+
 ## Autorisations
 
 **Disponible.** **Administration → Autorisations** (la page s'intitule encore « Permissions ») dit ce

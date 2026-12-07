@@ -629,6 +629,7 @@ export const auditEventTypes = [
    * removed them" are questions a table of current state cannot answer at all.
    */
   "person.role_changed",
+  "person.services_changed",
   "person.access_revoked",
   "person.access_restored",
   /*

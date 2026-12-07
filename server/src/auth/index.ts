@@ -15,6 +15,7 @@ import type { DeploymentConfig } from "../config";
 import type { Database } from "../db/client";
 import {
   accounts,
+  auditEvents,
   scimConnectionBindings,
   scimGroupMembers,
   scimGroups,
@@ -51,7 +52,7 @@ import {
   proconnectSignInAudit,
 } from "./proconnect";
 import { applyConfiguredAdmin, isConfiguredAdmin, seedRole } from "./roles";
-import { recordProvisioned, scimOptions } from "./scim";
+import { recordProvisioned, scimAuditSchema, scimOptions } from "./scim";
 import {
   closingSession,
   logoutAddressOrigin,
@@ -288,6 +289,7 @@ export function createAuth(
    * sign-in screen has one code path and does not need to know which kind each provider is.
    */
   const scimDeps = {
+    services: config.services,
     database,
     initialAdminEmails: authConfig.initialAdminEmails,
     ...(auditStore ? { auditStore } : {}),
@@ -306,7 +308,7 @@ export function createAuth(
     /*
      * SCIM 2.0 at /api/auth/scim/v2, only when SCIM_BEARER_TOKEN is set. See scim.ts.
      */
-    ...(scimPluginOptions ? [scim(scimPluginOptions)] : []),
+    ...(scimPluginOptions ? [scim(scimPluginOptions), scimAuditSchema] : []),
     ...(authConfig.okta || authConfig.proconnect
       ? [
           genericOAuth({
@@ -667,6 +669,7 @@ export function createAuth(
             accounts,
             verifications,
             ssoProviders,
+            auditEvents,
             scimConnectionBindings,
             scimIdentityTombstones,
             scimSubjects,

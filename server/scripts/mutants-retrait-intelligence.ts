@@ -68,7 +68,7 @@ const INTEGRATION_SUITES = new Set([EGRESS]);
 const one = (from: string, to: string) => [[from, to]] as const;
 
 /** Une ligne ajoutée au démarrage du serveur, juste après la lecture de la configuration. */
-const START = "const config = loadConfig();\n";
+const START = "const config = loadServerConfig();\n";
 const atStart = (code: string) => one(START, `${START}${code}\n`);
 
 const REFUSAL = '  if (store === "intelligence") {\n';

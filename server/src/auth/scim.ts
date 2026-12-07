@@ -22,7 +22,23 @@ import { enterpriseControls } from "../admin/controls";
 import { type AuditStore, recordAuditEvent } from "../audit";
 import type { Database } from "../db/client";
 import { revokedAccess, userRoles, users } from "../db/schema";
+import { declaredMembership } from "../identity/service-declaration";
 import { roleForEmail } from "./roles";
+
+/** Modèle interne pour inscrire le changement dans la transaction SCIM qui écrit les groupes. */
+export const scimAuditSchema = {
+  id: "service-audit",
+  schema: {
+    auditEvent: {
+      fields: {
+        eventType: { type: "string" },
+        targetType: { type: "string" },
+        targetId: { type: "string" },
+        payload: { type: "json" },
+      },
+    },
+  },
+} as const;
 
 export const SCIM_REVOKED_BY_PREFIX = "scim:";
 
@@ -38,6 +54,7 @@ export function scimStatus(env: Record<string, string | undefined>) {
 }
 
 export type ScimDeps = {
+  services?: readonly string[];
   database: Database;
   auditStore?: AuditStore;
   initialAdminEmails: readonly string[];
@@ -130,6 +147,7 @@ export function scimOptions(
 ): SCIMOptions | undefined {
   const token = env.SCIM_BEARER_TOKEN?.trim();
   if (!token) return undefined;
+  const services = deps.services ?? [];
   const next = env.SCIM_BEARER_TOKEN_NEXT?.trim();
   const connectionId = env.SCIM_CONNECTION_ID?.trim() || "directory";
 
@@ -171,11 +189,35 @@ export function scimOptions(
         const groups = [
           ...new Set(projected.grants.map((grant) => grant.role)),
         ].sort();
-        await database.update({
-          model: "user",
-          where: [{ field: "id", value: projected.userId }],
-          update: { groups },
-        });
+        const where = [{ field: "id", value: projected.userId }];
+        const previous = services.length
+          ? await database.findOne<{ groups: string[] }>({
+              model: "user",
+              where,
+              select: ["groups"],
+            })
+          : null;
+        await database.update({ model: "user", where, update: { groups } });
+        if (previous) {
+          const avant = declaredMembership(services, previous.groups);
+          const apres = declaredMembership(services, groups);
+          if (
+            avant.length !== apres.length ||
+            avant.some((name, i) => name !== apres[i])
+          ) {
+            await database.create({
+              model: "auditEvent",
+              forceAllowId: true,
+              data: {
+                id: crypto.randomUUID(),
+                eventType: "person.services_changed",
+                targetType: "person",
+                targetId: projected.userId,
+                payload: { via: "SCIM", avant, apres },
+              },
+            });
+          }
+        }
       },
     },
     compatibility: { microsoftEntra: { acceptLegacyGroupSchema: true } },

@@ -15,8 +15,8 @@ import {
   recordHeadlessUsage,
 } from "../src/admin/controls";
 import { createEnterpriseGate } from "../src/admin/gate";
-import { fixSettings } from "../src/admin/settings-store";
 import { createEnterpriseAdminRoutes } from "../src/admin/routes";
+import { fixSettings } from "../src/admin/settings-store";
 import { createHandoffDelivery } from "../src/agents/handoff-delivery";
 import {
   BotPausedError,
@@ -2380,6 +2380,7 @@ describe("SCIM 2.0 through Better Auth", () => {
     process.env.SCIM_BEARER_TOKEN = token;
     auth = createAuth(
       {
+        services: [`engineering-${suite}`],
         auth: {
           baseUrl: "http://127.0.0.1:3000",
           secret: "x".repeat(40),
@@ -2443,6 +2444,26 @@ describe("SCIM 2.0 through Better Auth", () => {
       .from(users)
       .where(eq(users.email, scimEmail));
     expect(grouped?.groups).toEqual([`engineering-${suite}`]);
+    const changes = () =>
+      database
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.eventType, "person.services_changed"),
+            eq(auditEvents.targetId, person.id),
+          ),
+        );
+    expect((await changes()).map((entry) => entry.payload)).toEqual([
+      { via: "SCIM", avant: [], apres: [`engineering-${suite}`] },
+    ]);
+    const ordinary = await scim("POST", "/Groups", {
+      schemas: ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+      displayName: `lecteurs-${suite}`,
+      members: [{ value: createdBody.id }],
+    });
+    expect(ordinary.status, await ordinary.clone().text()).toBe(201);
+    expect(await changes()).toHaveLength(1);
 
     const deactivated = await scim("PATCH", `/Users/${createdBody.id}`, {
       schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
@@ -2464,5 +2485,5 @@ describe("SCIM 2.0 through Better Auth", () => {
       .from(revokedAccess)
       .where(eq(revokedAccess.email, scimEmail));
     expect(after).toEqual([]);
-  });
+  }, 30_000);
 });

@@ -262,6 +262,24 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
     expect(authorization.searchParams.get("nonce")).toBeTruthy();
   });
 
+  test("une nouvelle connexion conserve le service inscrit en base malgré les groupes du fournisseur", async () => {
+    const who = {
+      ...agent("service", "11000000000002", "fi-fictif"),
+      groups: ["Finances"],
+    };
+    const { userId } = await signIn(who);
+    await database
+      .update(users)
+      .set({ groups: ["Ressources humaines"] })
+      .where(eq(users.id, userId));
+    await signIn(who);
+    const [person] = await database
+      .select({ groups: users.groups })
+      .from(users)
+      .where(eq(users.id, userId));
+    expect(person.groups).toEqual(["Ressources humaines"]);
+  });
+
   test("l'audit de la connexion porte le siret et l'idp_id de l'agent, connexion par connexion", async () => {
     const dominique = agent("dominique", "11000000000002", "fi-finances");
     const { userId, jar } = await signIn(dominique);

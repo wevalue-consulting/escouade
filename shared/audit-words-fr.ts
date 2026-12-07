@@ -193,6 +193,7 @@ export const AUDIT_EVENT_WORDS_FR: Readonly<Record<string, string>> = {
   "component.function_called": "Lire des données pour un composant",
   "component.function_refused": "Lire des données pour un composant",
   "component.function_failed": "Lire des données pour un composant",
+  "person.services_changed": "Changer les services d'une personne",
   "person.role_changed": "Changer le rôle d'une personne",
   "person.access_revoked": "Retirer l'accès d'une personne",
   "person.access_restored": "Rétablir l'accès d'une personne",

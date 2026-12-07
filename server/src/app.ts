@@ -939,6 +939,13 @@ export function createApp(
       user: {
         ...context.var.actor,
         ...(profileStore ? await profileStore.read(context.var.actor.id) : {}),
+        ...(peopleStore?.directory?.declared.length
+          ? {
+              services: await peopleStore.directory.servicesOf(
+                context.var.actor.id,
+              ),
+            }
+          : {}),
         /*
          * Read here rather than in the guard, so only this route pays the extra query. Null means
          * this deployment does not track onboarding, which the app reads as nothing to finish;
@@ -1248,18 +1255,57 @@ export function createApp(
       );
     }
 
-    return context.json(
-      await peopleStore.list({
-        ...(url.searchParams.get("search")
-          ? { search: url.searchParams.get("search") as string }
-          : {}),
-        ...(url.searchParams.get("cursor")
-          ? { cursor: url.searchParams.get("cursor") as string }
-          : {}),
-        ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
-      }),
-    );
+    const page = await peopleStore.list({
+      ...(url.searchParams.get("search")
+        ? { search: url.searchParams.get("search") as string }
+        : {}),
+      ...(url.searchParams.get("cursor")
+        ? { cursor: url.searchParams.get("cursor") as string }
+        : {}),
+      ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
+    });
+    const directory = peopleStore.directory;
+    if (!directory?.declared.length) return context.json(page);
+    return context.json({
+      ...page,
+      directory: {
+        services: directory.declared,
+        scim: directory.scim,
+        empty: await directory.emptyServices(),
+      },
+    });
   });
+
+  app.post(
+    "/api/admin/people/:userId/services",
+    requireUser,
+    async (context) => {
+      const denied = requireAdmin(context);
+      if (denied) return denied;
+      const directory = peopleStore?.directory;
+      if (!directory)
+        return context.json({ error: "Les services sont indisponibles." }, 503);
+      const body = await context.req.json().catch(() => null);
+      const result = await directory.setByAdmin(
+        context.req.param("userId"),
+        context.var.actor.id,
+        body?.services,
+      );
+      if (result === "interdit")
+        return context.json(
+          { error: "Modification des services interdite." },
+          403,
+        );
+      if (result === "invalide")
+        return context.json(
+          { error: "Choisissez des services déclarés." },
+          400,
+        );
+      if (result === "absent")
+        return context.json({ error: "Personne introuvable." }, 404);
+      return context.json({ ok: true });
+    },
+  );
 
   app.post("/api/admin/people/:userId/role", requireUser, async (context) => {
     const denied = requireAdmin(context);

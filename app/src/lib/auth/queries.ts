@@ -14,6 +14,7 @@ export type OnboardingStatus = {
 };
 
 export type AuthenticatedUser = {
+  services?: string[];
   id: string;
   email: string;
   name?: string | null;
