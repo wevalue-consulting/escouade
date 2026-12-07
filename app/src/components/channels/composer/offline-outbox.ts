@@ -72,20 +72,45 @@ function flush() {
       .catch(() => entry.messages)
       .then((back) => {
         sending.delete(channelId);
-        if (back.length === 0) return;
-        const restore = open.get(channelId);
-        if (restore) {
-          restore(back);
-          return;
-        }
-        const later = waiting.get(channelId);
-        waiting.set(channelId, {
-          messages: later ? [...back, ...later.messages] : back,
-          send: later?.send ?? entry.send,
-          held: true,
-        });
+        giveBack(channelId, back, entry.send);
       });
   }
+}
+
+/**
+ * Un envoi raté rend ses messages : à la vue ouverte de leur conversation s'il y en a une, sinon
+ * ici, retenus jusqu'à ce que la personne l'ouvre.
+ */
+function giveBack(
+  channelId: string,
+  back: readonly QueuedMessage[],
+  send: OutboxSend,
+) {
+  if (back.length === 0) return;
+  const restore = open.get(channelId);
+  if (restore) {
+    restore(back);
+    return;
+  }
+  const later = waiting.get(channelId);
+  waiting.set(channelId, {
+    messages: later ? [...back, ...later.messages] : back,
+    send: later?.send ?? send,
+    held: true,
+  });
+}
+
+/**
+ * Un envoi parti de la vue elle-même a échoué après que la personne l'a quittée : ce qu'il portait
+ * d'écrit hors ligne revient ici, retenu, ou à la vue de sa conversation si elle est de nouveau
+ * ouverte. Sans cela, il revenait à une vue fermée, et se perdait sans bruit.
+ */
+export function giveBackFailedSend(
+  channelId: string,
+  messages: readonly QueuedMessage[],
+  send: OutboxSend,
+): void {
+  giveBack(channelId, messages, send);
 }
 
 /**
@@ -138,7 +163,11 @@ export function attachConversation(
   };
 }
 
-/** Pour les tests : oublie tout ce qui attend. */
+/**
+ * Oublie tout ce qui attend : à la déconnexion (`signOutMutationOptions`), pour que rien d'une
+ * personne ne reste dans l'onglet, et entre deux tests. Les fichiers joints restent déposés, et le
+ * ramassage du lendemain les reprend.
+ */
 export function forgetOfflineOutbox(): void {
   if (typeof window !== "undefined")
     window.removeEventListener("online", flush);

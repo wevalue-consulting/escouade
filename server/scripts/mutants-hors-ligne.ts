@@ -31,7 +31,7 @@ const MUTANTS: Mutant[] = [
     name: "la vue qui se démonte lâche sa file au lieu de la confier",
     group: "démontage",
     file: VUE,
-    from: "        leaveOffline(channelId, left, sendLater, heldBack.current);\n",
+    from: "        leaveOffline(channelId, left, sendThrough(startRef), heldBack.current);\n",
     to: "",
     suites: [FILE],
   },
@@ -67,12 +67,38 @@ const MUTANTS: Mutant[] = [
     to: "      restoreFailedRun(carried);\n    });\n  }, [",
     suites: [FILE],
   },
+  // Revue de la PR 643 : la personne quitte la conversation pendant l'envoi de sa file, qui échoue.
+  {
+    name: "un envoi de la file raté après le départ de la personne rend ses messages à une vue fermée",
+    group: "démontage",
+    file: VUE,
+    from: "\n      if (writtenOffline && gone.current && channelId !== undefined) {\n        giveBackFailedSend(",
+    to: "\n      if (false) {\n        giveBackFailedSend(",
+    suites: [FILE],
+  },
+  {
+    name: "un envoi joint raté après le départ de la personne rend ses messages à une vue fermée",
+    group: "démontage",
+    file: VUE,
+    from: "\n          if (writtenOffline && gone.current && channelId !== undefined) {\n            giveBackFailedSend(",
+    to: "\n          if (false) {\n            giveBackFailedSend(",
+    suites: [FILE],
+  },
   {
     name: "la vue qui se rouvre ne reprend pas ce qui attend",
     group: "reprise",
     file: VUE,
     from: "    channelId === undefined ? undefined : waitingIn(channelId),",
     to: "    undefined as ReturnType<typeof waitingIn>,",
+    suites: [FILE],
+  },
+  // Revue de la PR 643 : la boîte rend un message à sa seule conversation.
+  {
+    name: "la boîte rend ce qui attend à n'importe quelle conversation",
+    group: "reprise",
+    file: BOITE,
+    from: "  const entry = waiting.get(channelId);",
+    to: "  const entry = waiting.values().next().value;",
     suites: [FILE],
   },
   {

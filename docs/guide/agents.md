@@ -214,13 +214,13 @@ attente du réseau », et vous pouvez le retirer. Il part de lui-même au retour
 avez ouvert une autre conversation entre-temps : il part dans la sienne (#555). Si vous y revenez
 avant le retour du réseau, il vous y attend, et vous pouvez encore le retirer. Sur l'écran d'une
 nouvelle conversation, la conversation n'est créée qu'au retour du réseau, et votre premier message
-part avec elle. Fermer ou recharger la page avant le retour du réseau perd le message. Plusieurs
-messages écrits hors ligne partent ensemble, en un seul message, dans l'ordre où vous les avez
-écrits.
+part avec elle. Fermer ou recharger la page, ou se déconnecter, avant le retour du réseau perd le
+message. Plusieurs messages écrits hors ligne partent ensemble, en un seul message, dans l'ordre où
+vous les avez écrits.
 
 Si l'envoi échoue au retour du réseau, par exemple parce que le serveur ne répond pas, il n'est pas
-retenté tout seul. Le message vous attend dans sa conversation : il part avec le prochain message
-que vous y envoyez, ou vous le retirez.
+retenté tout seul. Le message vous attend dans sa conversation, même si vous l'avez quittée pendant
+l'envoi : il part avec le prochain message que vous y envoyez, ou vous le retirez.
 
 Si le réseau tombe pendant qu'un collègue IA répond, la conversation le dit sous votre message, et
 **Réessayer** relance la demande une fois le réseau revenu. Le collègue IA a pu continuer sur le

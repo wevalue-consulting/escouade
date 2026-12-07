@@ -24,6 +24,7 @@ import {
 } from "@/components/channels/composer";
 import {
   attachConversation,
+  giveBackFailedSend,
   leaveOffline,
   type OutboxSend,
   waitingIn,
@@ -191,6 +192,11 @@ export function ConversationView({
    * conversation ne le perd pas. Faux dès que la file est vide.
    */
   const waitsForNetwork = useRef(fromOutbox !== undefined);
+  /**
+   * Escouade (#555) : la vue est démontée. Un envoi parti d'elle qui échoue ensuite ne peut plus lui
+   * rendre ses messages : ce qui a été écrit hors ligne va alors à `offline-outbox.ts`.
+   */
+  const gone = useRef(false);
 
   /**
    * Files the queue left behind AND the reason it did, forwarded to the composer so it can say so
@@ -333,28 +339,17 @@ export function ConversationView({
    * au démontage, comme avant. Sur StrictMode, la file d'une vue rouverte n'est pas vide au faux
    * démontage : elle repart là d'où elle venait, et l'effet suivant la reprend.
    */
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
       const left = queuedRef.current;
       if (
         left.length > 0 &&
         channelId !== undefined &&
         (waitsForNetwork.current || !isOnline())
       ) {
-        const sendLater: OutboxSend = async (messages) => {
-          const next = reduceQueue(messages, { type: "settle" });
-          for (const attachment of next.droppedAttachments) {
-            releaseStagedAttachment(attachment);
-          }
-          if (!next.run) return [];
-          try {
-            await startRef.current(next.run);
-            return [];
-          } catch {
-            return next.restoreIfRunFails;
-          }
-        };
-        leaveOffline(channelId, left, sendLater, heldBack.current);
+        leaveOffline(channelId, left, sendThrough(startRef), heldBack.current);
         return;
       }
       for (const message of left) {
@@ -362,10 +357,9 @@ export function ConversationView({
           releaseStagedAttachment(attachment);
         }
       }
-    },
+    };
     // Keyed on the conversation for life: `ChannelChat` remounts this view for another one.
-    [channelId],
-  );
+  }, [channelId]);
 
   /**
    * A RUN BUILT OUT OF THIS QUEUE FAILED, SO THE DRAIN WAITS FOR A TURN BEFORE TRYING AGAIN.
@@ -475,14 +469,18 @@ export function ConversationView({
       if (next.restoreIfRunFails.length > 0) {
         const carried = next.restoreIfRunFails;
         void started.catch(() => {
-          // Escouade (#555) : écrits hors ligne, ils le restent ; voir `waitsForNetwork`.
+          // Escouade (#555) : écrits hors ligne, ils le restent ; voir `waitsForNetwork` et `gone`.
+          if (writtenOffline && gone.current && channelId !== undefined) {
+            giveBackFailedSend(channelId, carried, sendThrough(startRef));
+            return;
+          }
           if (writtenOffline) waitsForNetwork.current = true;
           restoreFailedRun(carried);
         });
       }
       return started;
     },
-    [apply, restoreFailedRun],
+    [apply, channelId, restoreFailedRun],
   );
 
   /**
@@ -566,12 +564,17 @@ export function ConversationView({
        *
        * Escouade (#555) : CE QUI A ÉTÉ ÉCRIT HORS LIGNE LE RESTE. La file vidée pour cet envoi a remis
        * `waitsForNetwork` à faux ; rendue, elle le reprend, et la personne qui quitte ensuite la
-       * conversation ne perd pas ces messages.
+       * conversation ne perd pas ces messages. Si elle l'a quittée pendant l'envoi, la vue n'est
+       * plus là pour les reprendre : ils vont à `offline-outbox.ts`, retenus.
        */
+      if (writtenOffline && gone.current && channelId !== undefined) {
+        giveBackFailedSend(channelId, carried, sendThrough(startRef));
+        return;
+      }
       if (writtenOffline) waitsForNetwork.current = true;
       restoreFailedRun(carried);
     });
-  }, [apply, disabled, inFlight, online, restoreFailedRun]);
+  }, [apply, channelId, disabled, inFlight, online, restoreFailedRun]);
 
   /*
    * Escouade (#527) : « Réessayer », puis le curseur dans la zone de saisie. Le bouton disparaît au
@@ -775,6 +778,29 @@ export function ConversationView({
  * change to a file this one does not own, so the duplication is written down here rather than
  * reached across for.
  */
+/**
+ * Escouade (#555) : l'envoi que fera `offline-outbox.ts` pour une vue, par le chemin de cette vue
+ * (`start`, donc `onSubmit`), réuni en un seul message comme le fait la file. Rend ce qu'il faut
+ * remettre en attente : rien quand l'envoi a réussi, ce qu'il portait quand il a échoué.
+ */
+function sendThrough(start: {
+  readonly current: (draft: ComposerDraft) => Promise<void>;
+}): OutboxSend {
+  return async (messages) => {
+    const next = reduceQueue(messages, { type: "settle" });
+    for (const attachment of next.droppedAttachments) {
+      releaseStagedAttachment(attachment);
+    }
+    if (!next.run) return [];
+    try {
+      await start.current(next.run);
+      return [];
+    } catch {
+      return next.restoreIfRunFails;
+    }
+  };
+}
+
 function releaseStagedAttachment(attachment: Attachment): void {
   const metadata = attachment.metadata as
     | { attachmentId?: unknown }

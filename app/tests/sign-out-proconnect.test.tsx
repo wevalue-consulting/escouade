@@ -22,6 +22,11 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
+  forgetOfflineOutbox,
+  leaveOffline,
+  waitingIn,
+} from "@/components/channels/composer/offline-outbox";
+import {
   providerLogoutUrl,
   signOutMutationOptions,
 } from "@/lib/auth/mutations";
@@ -179,6 +184,25 @@ test("sans adresse du fournisseur, l'application va elle-même à la page de con
   );
   await waitFor(() => expect(router.state.location.pathname).toBe("/sign"));
   expect(left).toEqual([]);
+});
+
+test("la déconnexion oublie les messages écrits hors ligne qui attendent dans l'onglet (#555)", async () => {
+  answer = () => Response.json({ success: true });
+  // Retenu après un envoi raté : rien ne l'enverrait d'ici là, mais il resterait en mémoire.
+  leaveOffline(
+    "conversation-hors-ligne",
+    [{ id: "m1", text: "Note du comité", commandIds: [], attachments: [] }],
+    async () => [],
+    true,
+  );
+  expect(waitingIn("conversation-hors-ligne")).toBeDefined();
+  const { view, router } = draw(() => {});
+  await userEvent.click(
+    await view.findByRole("button", { name: "Se déconnecter" }),
+  );
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sign"));
+  expect(waitingIn("conversation-hors-ligne")).toBeUndefined();
+  forgetOfflineOutbox();
 });
 
 test("seule une adresse https est suivie", () => {

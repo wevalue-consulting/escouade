@@ -62,6 +62,7 @@ function conversation(id: string): AgentChannel {
 }
 const A = conversation("outbox-a");
 const B = conversation("outbox-b");
+const C = conversation("outbox-c");
 
 let originalFetch: typeof fetch;
 /** What each `/run` received, in order. */
@@ -213,7 +214,7 @@ function open(channel: AgentChannel) {
   queryClient.setQueryData<ChannelCache>(channelKeys.list(), {
     pages: [
       {
-        channels: [A, B].map((each) => ({
+        channels: [A, B, C].map((each) => ({
           ...each,
           summary: null,
           lastMessage: null,
@@ -265,6 +266,44 @@ test("a message written offline in A goes to A once the network is back, after t
   await settleReactWork();
   expect(runs).toHaveLength(1);
   expect(released).toEqual([]);
+});
+
+test("A, then B, then C: what waits for A is never shown nor sent anywhere else", async () => {
+  const view = open(A);
+  await sendOffline(view, "Draft the committee note");
+  view.rerender(screen(B));
+  await view.findByRole("textbox", { name: "Message" });
+  // B is drawn while A is still parked here: only a later conversation reads a full outbox.
+  view.rerender(screen(C));
+  await view.findByRole("textbox", { name: "Message" });
+  await settleReactWork();
+  expect(view.queryByText("Draft the committee note")).toBeNull();
+
+  act(() => network(true));
+  await waitFor(() => expect(runs).toHaveLength(1));
+  await settleReactWork();
+  expect(runs).toHaveLength(1);
+  expect(runs[0]?.threadId).toBe(A.threadId);
+});
+
+test("A and B each have a message written offline: each goes to its own conversation", async () => {
+  const view = open(A);
+  await sendOffline(view, "Note for A");
+  view.rerender(screen(B));
+  await view.findByRole("textbox", { name: "Message" });
+  await sendOffline(view, "Note for B");
+  view.rerender(screen(C));
+  await view.findByRole("textbox", { name: "Message" });
+
+  act(() => network(true));
+  await waitFor(() => expect(runs).toHaveLength(2));
+  await settleReactWork();
+  expect(runs).toHaveLength(2);
+  const byThread = Object.fromEntries(
+    runs.map((input) => [input.threadId, requests(input)]),
+  );
+  expect(byThread[A.threadId]).toEqual(["Note for A"]);
+  expect(byThread[B.threadId]).toEqual(["Note for B"]);
 });
 
 test("the network coming back again does not send it a second time", async () => {
@@ -403,6 +442,72 @@ test("sent from A itself once the network is back, a failed send still waits in 
   await settleReactWork();
   expect(runs).toHaveLength(1);
   expect(released).toEqual([]);
+});
+
+test("sent from A itself, a send that fails after the person left A still waits in A", async () => {
+  runsFail = true;
+  const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+  runGate = answered;
+  const view = open(A);
+  await sendOffline(view, "Draft the committee note");
+
+  // The network comes back in A, A's own queue sends it, and the person opens B before it answers.
+  act(() => network(true));
+  await waitFor(() => expect(runs).toHaveLength(1));
+  view.rerender(screen(B));
+  await view.findByRole("textbox", { name: "Message" });
+  await act(async () => answer());
+  await settleReactWork();
+
+  view.rerender(screen(A));
+  expect(
+    await view.findByRole("button", {
+      name: "Remove queued message: Draft the committee note",
+    }),
+  ).toBeTruthy();
+  await settleReactWork();
+  expect(runs).toHaveLength(1);
+  expect(released).toEqual([]);
+});
+
+test("joined to a new message, a send that fails after the person left A keeps what was written offline", async () => {
+  runsFail = true;
+  const view = open(A);
+  await sendOffline(view, "Draft the committee note");
+  // Back online in A: the first send fails, and the message waits in A, held.
+  act(() => network(true));
+  await waitFor(() => expect(runs).toHaveLength(1));
+  await view.findByRole("button", {
+    name: "Remove queued message: Draft the committee note",
+  });
+
+  // A new message joins it on its way; the person opens B before the answer, which fails.
+  const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+  runGate = answered;
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.type(
+    view.getByRole("textbox", { name: "Message" }),
+    "And the agenda",
+  );
+  await user.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(runs).toHaveLength(2));
+  // The failed first send stays in the transcript; the new request carries both, joined.
+  expect(requests(runs[1]).at(-1)).toBe(
+    "Draft the committee note\nAnd the agenda",
+  );
+  view.rerender(screen(B));
+  await view.findByRole("textbox", { name: "Message" });
+  await act(async () => answer());
+  await settleReactWork();
+
+  view.rerender(screen(A));
+  expect(
+    await view.findByRole("button", {
+      name: "Remove queued message: Draft the committee note",
+    }),
+  ).toBeTruthy();
+  await settleReactWork();
+  expect(runs).toHaveLength(2);
 });
 
 test("a send from the outbox that fails while A is open again still waits in A after the person leaves once more", async () => {
