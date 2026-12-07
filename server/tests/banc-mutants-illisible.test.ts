@@ -7,12 +7,13 @@
  * Le banc commun comptait « SURVIT » un mutant qui cassait l'analyse du fichier testé (une première
  * version du mutant 84 de la PR 474) : aucun test nommé n'échouait, puisque aucun ne se lançait. Ce
  * « SURVIT » faisait chercher un trou dans les tests qui n'existait pas. Deux cas :
- * - **une erreur de syntaxe** se voit avant toute suite, en analysant le fichier muté
- *   (`erreurDAnalyse`, par `textesQuiNeSAppliquentPas`) : le banc s'arrête, au contrôle à sec de la
- *   CI comme au passage entier ;
- * - **une erreur d'import** (module ou nom absent) ne se voit qu'au chargement : le banc la lit dans
- *   ce que bun écrit hors de tout test (`erreursDImport`), et le mutant est INVALIDE même si un test
- *   d'une autre suite échoue.
+ * - **une erreur de syntaxe** que l'analyseur de bun voit se voit avant toute suite, en analysant le
+ *   fichier muté (`erreurDAnalyse`, par `textesQuiNeSAppliquentPas`) : le banc s'arrête, au contrôle
+ *   à sec de la CI comme au passage entier ;
+ * - **une erreur d'import** (module ou nom absent), ou **une expression régulière invalide**, que cet
+ *   analyseur ne vérifie pas, ne se voit qu'au chargement : le banc la lit dans ce que bun écrit hors
+ *   de tout test (`erreursDeChargement`), et le mutant est INVALIDE même si un test d'une autre suite
+ *   le tue.
  *
  * Les cas de bout en bout lancent le pilote `fixtures/banc-mutants/illisible.ts` au lieu d'importer le
  * banc, qui pose ses écouteurs de signaux à l'import.
@@ -29,7 +30,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   erreurDAnalyse,
-  erreursDImport,
+  erreursDeChargement,
   textesQuiNeSAppliquentPas,
 } from "../scripts/support/banc";
 
@@ -39,7 +40,12 @@ const PILOTE = join(
   "banc-mutants",
   "illisible.ts",
 );
-const CIBLE = 'import { un } from "./voisin.ts";\nexport const valeur = un;\n';
+const CIBLE = [
+  'import { un } from "./voisin.ts";',
+  "export const valeur = un;",
+  "export const lettres = (texte: string) => /^[a-z]+$/.test(texte);",
+  "",
+].join("\n");
 
 let dossiers: string[] = [];
 afterEach(() => {
@@ -191,32 +197,41 @@ describe("un mutant dont le fichier ne s'analyse plus est INVALIDE, avant toute 
   }, 60_000);
 });
 
-describe("un mutant dont un import ne se charge plus est INVALIDE (#495)", () => {
-  test("module absent, nom absent : INVALIDE, ni tués ni survivants, et le banc échoue", async () => {
+describe("un mutant dont la cible ne se charge plus est INVALIDE (#495)", () => {
+  test("module absent, nom absent, expression régulière invalide : INVALIDE, ni tués ni survivants, et le banc échoue", async () => {
     const { cible, marque } = cibleEtMarque();
 
     const banc = await piloter({
-      BANC_CAS: "import",
+      BANC_CAS: "chargement",
       BANC_CIBLE: cible,
       BANC_MARQUE: marque,
     });
 
     expect(banc.code).toBe(1);
+    // Le 1 a deux suites, et la seconde le tue (voir le 5) : il reste INVALIDE.
     expect(banc.sortie).toMatch(
       /^INVALIDE +1\. \[import\] le module importé n'existe plus \(error: Cannot find module '\.\/voisin-absent\.ts' from '.+cible\.ts'\)$/m,
     );
     expect(banc.sortie).toMatch(
       /^INVALIDE +2\. \[import\] le nom importé n'existe plus \(SyntaxError: Export named 'deux' not found in module '.+voisin\.ts'\.\)$/m,
     );
+    // L'analyse du fichier muté l'a laissé passer ; son chargement, non.
+    expect(banc.sortie).toMatch(
+      /^INVALIDE +3\. \[expression\] l'expression régulière ne se compile plus \(SyntaxError: Invalid regular expression: .+\)$/m,
+    );
     // Un mutant qui se charge reste jugé par ses tests.
-    expect(banc.sortie).toMatch(/^tué +3\. \[valeur\] la valeur lue change$/m);
+    expect(banc.sortie).toMatch(/^tué +4\. \[valeur\] la valeur lue change$/m);
+    // Le texte du 1, avec la seule suite qui le relit : elle le tue bien.
+    expect(banc.sortie).toMatch(
+      /^tué +5\. \[relecture\] le module importé change, vu par la seule relecture$/m,
+    );
     expect(banc.sortie).not.toContain("SURVIT");
-    expect(banc.sortie).toContain("\n1/1 mutants tués, 2 invalides.\n");
+    expect(banc.sortie).toContain("\n2/2 mutants tués, 3 invalides.\n");
     expect(banc.erreurs).toContain(
       "Un mutant INVALIDE rend un fichier illisible",
     );
-    // Une fois sans mutant, une fois par mutant.
-    expect(readFileSync(marque, "utf8")).toBe("lancée\n".repeat(4));
+    // `suite-import.ts` : une fois sans mutant, puis une fois pour chacun des mutants 1 à 4.
+    expect(readFileSync(marque, "utf8")).toBe("lancée\n".repeat(5));
     expect(readFileSync(cible, "utf8")).toBe(CIBLE);
   }, 60_000);
 });
@@ -238,22 +253,23 @@ function horsDesTests(...lignes: string[]): string {
   ].join("\n");
 }
 
-describe("les erreurs d'import se lisent hors de tout test, et seulement là (#495)", () => {
-  test("module, paquet, nom importé, défaut ou nom réexporté absents", () => {
+describe("les erreurs de chargement se lisent hors de tout test, et seulement là (#495)", () => {
+  test("module, paquet, nom importé, défaut ou nom réexporté absents, expression régulière invalide", () => {
     for (const erreur of [
       "error: Cannot find module './absent' from '/d/cible.ts'",
       "error: Cannot find package 'absent' from '/d/cible.ts'",
       "SyntaxError: Export named 'deux' not found in module '/d/voisin.ts'.",
       "SyntaxError: Missing 'default' export in module '/d/voisin.ts'.",
       "SyntaxError: export 'deux' not found in './voisin'",
+      "SyntaxError: Invalid regular expression: missing )",
     ])
-      expect(erreursDImport(horsDesTests(erreur))).toEqual([erreur]);
+      expect(erreursDeChargement(horsDesTests(erreur))).toEqual([erreur]);
   });
 
   test("ni une erreur de syntaxe, ni une erreur levée au chargement, ni l'erreur d'un test nommé", () => {
     // Une erreur de syntaxe : vue avant toute suite par l'analyse du fichier muté.
     expect(
-      erreursDImport(
+      erreursDeChargement(
         horsDesTests(
           "1 | export const f = () => { return 1;",
           "                                      ^",
@@ -264,7 +280,7 @@ describe("les erreurs d'import se lisent hors de tout test, et seulement là (#4
     ).toEqual([]);
     // Le fichier se lit : c'est son code qui lève au chargement.
     expect(
-      erreursDImport(
+      erreursDeChargement(
         horsDesTests(
           '1 | throw new Error("au chargement");',
           "error: au chargement",
@@ -274,7 +290,7 @@ describe("les erreurs d'import se lisent hors de tout test, et seulement là (#4
     ).toEqual([]);
     // Un test nommé qui échoue sur une SyntaxError a tué le mutant.
     expect(
-      erreursDImport(
+      erreursDeChargement(
         [
           "t.test.ts:",
           "SyntaxError: Export named 'deux' not found in module '/d/voisin.ts'.",

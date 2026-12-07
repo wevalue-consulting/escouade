@@ -6,15 +6,17 @@
  *
  * Chaque mutant remplace un texte dans un fichier, lance les suites qui doivent le tenir, puis remet
  * le fichier octet pour octet. Un mutant est tué quand au moins un test nommé de ces suites échoue
- * (une ligne `(fail)` de bun) : une erreur d'import ou un plantage hors d'un test ne compte pas, bien
- * que bun les compte dans « fail ».
+ * (une ligne `(fail)` de bun) : une erreur hors d'un test ne le tue jamais, bien que bun la compte
+ * dans « fail ». Depuis #495, un fichier qui ne se charge plus rend le mutant INVALIDE (plus bas) ;
+ * une autre erreur hors d'un test, un plantage du code muté au chargement par exemple, ne compte pas.
  *
  * Escouade (#495) : un mutant qui rend un fichier illisible n'est compté ni tué ni survivant : il est
- * INVALIDE, et le passage échoue. Une erreur de syntaxe arrête le banc avant toute suite, avec les
- * textes qui ne s'appliquent pas ({@link verifierLesTextes}) ; une erreur d'import se lit dans ce que
- * bun écrit hors de tout test (`erreursDImport`, dans `banc.ts`), et l'emporte sur un test en échec.
- * Une erreur levée au chargement par le code muté lui-même n'est pas une erreur d'import : elle ne
- * compte toujours pas.
+ * INVALIDE, et le passage échoue.
+ * - Une erreur de syntaxe que l'analyseur de bun voit arrête le banc avant toute suite, avec les
+ *   textes qui ne s'appliquent pas ({@link verifierLesTextes}).
+ * - Une erreur d'import, et une expression régulière invalide (que cet analyseur ne vérifie pas), se
+ *   lisent dans ce que bun écrit hors de tout test (`erreursDeChargement`, dans `banc.ts`). Elles
+ *   l'emportent sur un test en échec dans une autre suite.
  *
  * Le passage sort en erreur si une suite échoue sans mutant, si un texte à muter n'apparaît pas une
  * fois exactement, si un fichier n'est pas rendu tel quel, si un mutant est invalide ou s'il survit.
@@ -50,7 +52,7 @@ import { join } from "node:path";
 import {
   bancASec,
   borneDuLancement,
-  erreursDImport,
+  erreursDeChargement,
   ligneASec,
   type TexteAMuter,
   textesQuiNeSAppliquentPas,
@@ -180,14 +182,14 @@ export function lancerSuite(
 /**
  * Lance les suites ; `failedTests` compte les tests nommés en échec, `ok` dit si la commande a
  * réussi, et `failedSuites` nomme les suites où un test a échoué (bun écrit le nom du fichier
- * avant ses tests). Escouade (#495) : `erreursDImport` dit les fichiers qui ne se chargent plus.
+ * avant ses tests). Escouade (#495) : `erreursDeChargement` dit les fichiers qui ne se chargent plus.
  */
 export async function runSuites(suites: string[]): Promise<{
   ok: boolean;
   failedTests: number;
   failedSuites: string[];
   borneAtteinte: boolean;
-  erreursDImport: string[];
+  erreursDeChargement: string[];
 }> {
   const run = await lancerSuite(["test", ...suites]);
   let failedTests = 0;
@@ -209,7 +211,7 @@ export async function runSuites(suites: string[]): Promise<{
     failedTests,
     failedSuites: [...failedSuites],
     borneAtteinte: run.borneAtteinte,
-    erreursDImport: erreursDImport(run.sortie),
+    erreursDeChargement: erreursDeChargement(run.sortie),
   };
 }
 
@@ -349,7 +351,7 @@ export async function jouerLesMutants(
     // échoue dans une autre suite. Escouade (#354) : une suite arrêtée à sa borne n'a pas laissé
     // passer le mutant.
     const verdict: Verdict =
-      run.erreursDImport.length > 0
+      run.erreursDeChargement.length > 0
         ? "invalide"
         : run.failedTests > 0 || run.borneAtteinte
           ? "tué"
@@ -358,7 +360,7 @@ export async function jouerLesMutants(
     // Au fil de l'eau : une série interrompue garde ce qu'elle a déjà mesuré.
     const par =
       verdict === "invalide"
-        ? ` (${run.erreursDImport[0]})`
+        ? ` (${run.erreursDeChargement[0]})`
         : verdict === "survit"
           ? ""
           : run.borneAtteinte

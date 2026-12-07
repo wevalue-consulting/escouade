@@ -19,8 +19,9 @@
  * Escouade (#495) : un mutant qui rend un fichier illisible ne dit rien des tests. Il n'est compté ni
  * tué ni survivant : il est INVALIDE, et le banc échoue. Une erreur de syntaxe se voit avant toute
  * suite, en analysant le fichier muté ({@link erreurDAnalyse}, appelée par
- * {@link textesQuiNeSAppliquentPas}). Une erreur d'import ne se voit qu'au chargement : le banc la lit
- * dans ce que bun écrit hors de tout test ({@link erreursDImport}).
+ * {@link textesQuiNeSAppliquentPas}). Deux erreurs ne se voient qu'au chargement : une erreur d'import,
+ * et une expression régulière invalide, que l'analyseur de bun ne vérifie pas. Le banc les lit dans ce
+ * que bun écrit hors de tout test ({@link erreursDeChargement}).
  */
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
@@ -54,7 +55,9 @@ const transpileurs = new Map<string, Bun.Transpiler>();
  *
  * Le texte est analysé avec le chargeur de son extension (`.ts`, `.tsx`, `.js`…), par le même
  * analyseur que celui de bun au chargement, sans être exécuté. Un fichier d'une autre extension
- * (Markdown, SQL, texte) n'est pas analysé : la réponse est toujours rien.
+ * (Markdown, SQL, texte) n'est pas analysé : la réponse est toujours rien. Cet analyseur ne vérifie
+ * pas les expressions régulières littérales : JavaScriptCore les refuse au chargement, et c'est
+ * {@link erreursDeChargement} qui les voit.
  */
 export function erreurDAnalyse(
   chemin: string,
@@ -141,24 +144,33 @@ export function textesQuiNeSAppliquentPas(
   return problemes;
 }
 
-/** Les erreurs d'import de bun 1.4.3, relevées le 7 décembre 2026 (#495). */
-const ERREUR_D_IMPORT =
-  /^(?:SyntaxError: (?:Export named '.*' not found in module |Missing '.*' export in module |export '.*' not found in )|error: Cannot find (?:module|package) ')/;
+/**
+ * Les erreurs de chargement de bun 1.4.3, relevées le 7 décembre 2026 (#495) : celles d'import, puis
+ * l'expression régulière invalide.
+ */
+const ERREUR_DE_CHARGEMENT =
+  /^(?:SyntaxError: (?:Export named '.*' not found in module |Missing '.*' export in module |export '.*' not found in |Invalid regular expression)|error: Cannot find (?:module|package) ')/;
 
 /**
- * Escouade (#495) : les erreurs d'import que bun écrit hors de tout test, une ligne par erreur.
+ * Escouade (#495) : les erreurs de chargement que bun écrit hors de tout test, une ligne par erreur.
  *
  * Quand un fichier de test ne se charge pas, bun 1.4.3 n'en lance aucun test : il écrit l'erreur
  * entre une ligne `# Unhandled error between tests` et une ligne de tirets, sans ligne `(fail)`
- * nommée. N'en sont retenues que les erreurs d'import, telles que bun les écrit : module ou paquet
- * introuvable, nom importé ou réexporté absent du module. Sont laissées de côté :
- * - une erreur de syntaxe, que {@link erreurDAnalyse} voit avant toute suite ;
- * - une erreur levée au chargement par le code lui-même, ou dans un `describe` : le fichier se lit,
- *   c'est son exécution qui échoue ;
+ * nommée. N'en sont retenues que deux sortes d'erreurs, telles que bun les écrit :
+ * - une erreur d'import : module ou paquet introuvable, nom importé ou réexporté absent du module ;
+ * - une expression régulière invalide (`SyntaxError: Invalid regular expression`). L'analyseur de
+ *   bun ne vérifie pas une expression littérale, mais JavaScriptCore la refuse au chargement du
+ *   module, même dans le corps d'une fonction. Le même message vient d'un `new RegExp` exécuté au
+ *   chargement : le module ne se charge pas davantage.
+ *
+ * Sont laissées de côté :
+ * - une autre erreur de syntaxe, que {@link erreurDAnalyse} voit avant toute suite ;
+ * - une autre erreur levée au chargement par le code lui-même, ou dans un `describe` : le fichier se
+ *   lit, c'est son exécution qui échoue ;
  * - toute erreur écrite par un test nommé, même une `SyntaxError` (`JSON.parse`) : ce test a échoué,
  *   il a tué le mutant.
  */
-export function erreursDImport(sortie: string): string[] {
+export function erreursDeChargement(sortie: string): string[] {
   const erreurs: string[] = [];
   const lignes = sortie.split(/\r?\n/);
   const tirets = (ligne: string | undefined) =>
@@ -169,7 +181,7 @@ export function erreursDImport(sortie: string): string[] {
     let j = i + 2;
     for (; j < lignes.length && !tirets(lignes[j]); j++) {
       const ligne = lignes[j]?.trim() ?? "";
-      if (ERREUR_D_IMPORT.test(ligne)) erreurs.push(ligne);
+      if (ERREUR_DE_CHARGEMENT.test(ligne)) erreurs.push(ligne);
     }
     i = j;
   }

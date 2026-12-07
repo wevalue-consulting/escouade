@@ -7,13 +7,23 @@
  *
  *   import { un } from "./voisin.ts";
  *   export const valeur = un;
+ *   export const lettres = (texte: string) => /^[a-z]+$/.test(texte);
  *
- * La suite `suite-import.ts` le charge et vérifie que `valeur` vaut 1. Selon BANC_CAS :
+ * La suite `suite-import.ts` le charge et vérifie que `valeur` vaut 1. La suite `suite-texte.ts` relit
+ * son texte, sans l'importer, et vérifie sa ligne d'import. Selon BANC_CAS :
  * - `syntaxe` : un mutant qui s'applique, puis un mutant dont le fichier ne s'analyse plus. Le banc
  *   doit le dire INVALIDE et s'arrêter avant toute suite, au contrôle à sec comme au passage entier.
- * - `import` : un mutant dont le module importé n'existe plus, un autre dont le nom importé n'existe
- *   plus, puis un mutant qu'un test tue. Les deux premiers doivent être INVALIDE, ni tués ni
- *   survivants, et le banc doit échouer.
+ * - `chargement` : trois mutants dont la cible ne se charge plus, puis deux mutants qu'un test tue.
+ *   1. Le module importé n'existe plus. Ses deux suites : `suite-texte.ts` le tue, mais il doit rester
+ *      INVALIDE, puisque la cible ne se charge plus dans l'autre.
+ *   2. Le nom importé n'existe plus.
+ *   3. L'expression régulière ne se compile plus : l'analyseur de bun ne la vérifie pas, mais
+ *      JavaScriptCore la refuse au chargement.
+ *   4. La valeur lue change : tué par `suite-import.ts`.
+ *   5. Le même texte que le 1, avec `suite-texte.ts` seule : tué. C'est ce qui montre que cette suite
+ *      tue bien le 1, et que le 1 est INVALIDE malgré elle.
+ *
+ *   Les trois premiers doivent être INVALIDE, ni tués ni survivants, et le banc doit échouer.
  *
  * Le test lance ce script au lieu d'importer le banc : à l'import, le banc pose ses écouteurs de
  * signaux sur le processus qui l'importe, ici ce serait le lanceur de tests.
@@ -29,6 +39,7 @@ if (!cible) {
   process.exit(2);
 }
 const suite = join(import.meta.dir, "suite-import.ts");
+const relecture = join(import.meta.dir, "suite-texte.ts");
 // Le banc joint ce chemin à la racine du dépôt : un chemin absolu n'y serait pas pris tel quel.
 const file = relative(ROOT, cible);
 
@@ -58,7 +69,7 @@ switch (process.env.BANC_CAS) {
       { needsDatabase: new Set() },
     );
     break;
-  case "import":
+  case "chargement":
     await jouerLesMutants(
       [
         {
@@ -67,7 +78,7 @@ switch (process.env.BANC_CAS) {
           file,
           from: '"./voisin.ts"',
           to: '"./voisin-absent.ts"',
-          suites: [suite],
+          suites: [suite, relecture],
         },
         {
           name: "le nom importé n'existe plus",
@@ -77,12 +88,28 @@ switch (process.env.BANC_CAS) {
           to: "import { deux as un }",
           suites: [suite],
         },
+        {
+          name: "l'expression régulière ne se compile plus",
+          group: "expression",
+          file,
+          from: "/^[a-z]+$/",
+          to: "/^([a-z]+$/",
+          suites: [suite],
+        },
         LA_VALEUR_CHANGE,
+        {
+          name: "le module importé change, vu par la seule relecture",
+          group: "relecture",
+          file,
+          from: '"./voisin.ts"',
+          to: '"./voisin-absent.ts"',
+          suites: [relecture],
+        },
       ],
       { needsDatabase: new Set() },
     );
     break;
   default:
-    console.error("BANC_CAS : syntaxe ou import.");
+    console.error("BANC_CAS : syntaxe ou chargement.");
     process.exit(2);
 }
