@@ -8,7 +8,7 @@ import {
 } from "@openbot/shared/recorder-api";
 import type { MiddlewareHandler } from "hono";
 import { DEV_ACTOR } from "../auth/dev-actor";
-import { emailDomainAllowed } from "../auth/email-domain";
+import { emailAddressAllowed, emailDomainAllowed } from "../auth/email-domain";
 import type { AuthenticatedActor, RoleRepository } from "../auth/guards";
 import {
   AuthorityUnavailable,
@@ -43,6 +43,8 @@ export type RecorderMode =
       roles: RoleRepository;
       isRevoked(email: string): Promise<boolean>;
       allowedEmailDomains: readonly string[];
+      /** Escouade (#633) : `SIGNIN_ALLOWED_EMAILS`, vide sans liste. */
+      allowedEmails: readonly string[];
     }
   | {
       kind: "organization";
@@ -188,6 +190,13 @@ export function createRecorderResolver(deps: {
         (await mode.isRevoked(user.email)) ||
         !emailDomainAllowed(user.email, mode.allowedEmailDomains)
       ) {
+        return { refused: "removed", userId };
+      }
+      /*
+       * Escouade (#633) : une personne retirée de la liste d'adresses, le serveur redémarré, est
+       * refusée dès la requête suivante de son extension, comme une personne retirée.
+       */
+      if (!emailAddressAllowed(user.email, mode.allowedEmails)) {
         return { refused: "removed", userId };
       }
       const role = strongestRole(await mode.roles.rolesForUser(userId));

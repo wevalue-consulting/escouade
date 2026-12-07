@@ -21,6 +21,7 @@ import {
 } from "@/lib/subagents/demander-a";
 import { subagentStepsQueryOptions } from "@/lib/subagents/queries";
 import { toVisibleChatItems, type VisibleChatItem } from "./chat-messages";
+import { NomDuConsultantContext } from "./consultant-name";
 import {
   type StepDetails,
   StepIcon,
@@ -382,6 +383,8 @@ function CorpsDeConsultation({
 }) {
   const { profil } = useCollegueConsulte(id, false);
   const nom = nomDuResultat ?? profil?.name ?? id;
+  // Escouade (spec 16, question 13) : le collègue IA dont le message porte cette carte.
+  const consultant = useContext(NomDuConsultantContext);
   const result = step.subtask?.result ?? null;
   const task = step.subtask?.task;
   const handedBack =
@@ -425,6 +428,7 @@ function CorpsDeConsultation({
           demande={demande}
           id={result?.colleague?.id ?? id}
           nom={nom}
+          consultant={consultant}
         />
       ) : null}
     </>
@@ -447,10 +451,13 @@ function DemanderA({
   id,
   nom,
   demande,
+  consultant,
 }: {
   id: string;
   nom: string;
   demande: DemandeAuSpecialiste;
+  /** Le collègue IA qui a consulté, que le texte nomme. */
+  consultant: string | undefined;
 }) {
   const { profil, accessible } = useCollegueConsulte(id, true);
   const [conversation] = useState(newId);
@@ -474,7 +481,8 @@ function DemanderA({
           event.ctrlKey ||
           event.shiftKey ||
           event.altKey;
-        if (!autreOnglet) confierLeTexte(conversation, texteDemanderA(demande));
+        if (!autreOnglet)
+          confierLeTexte(conversation, texteDemanderA(demande, consultant));
       }}
       search={{ agent: profil.id }}
       state={{ newConversation: conversation }}

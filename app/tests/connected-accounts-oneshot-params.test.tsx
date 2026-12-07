@@ -147,14 +147,14 @@ test("en français, la phrase nomme Google, Notion ou le fournisseur d'identité
       { code: "other-account-notion", provider: "Notion" },
       {
         code: "other-account-identity-provider",
-        provider: "votre fournisseur d’identité",
+        provider: "votre fournisseur d'identité",
       },
     ]) {
       const { view } = renderScreen(`?connected=${code}`);
-      const notice = await view.findByText(/n’est pas à votre adresse dans/);
+      const notice = await view.findByText(/n'est pas à votre adresse dans/);
       const text = notice.textContent ?? "";
       expect(text).toContain(provider);
-      expect(text).toContain("rien n’a été enregistré");
+      expect(text).toContain("rien n'a été enregistré");
       // Les deux causes : une autre personne restée connectée, ou son compte à une autre adresse.
       expect(text).toContain("une autre personne est restée connectée");
       expect(text).toContain("mais à une autre adresse");

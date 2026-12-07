@@ -454,7 +454,7 @@ describe("whether it is in effect", () => {
       isolated: true,
       visibility: "public",
     });
-    expect(await runsIsolated(database, agent.id)).toBe(true);
+    expect(await runsIsolated(database, agent.id, owner.id)).toBe(true);
 
     await setSwitch(false);
     try {
@@ -473,7 +473,7 @@ describe("whether it is in effect", () => {
         ),
       ).toMatchObject({ isolationActive: false, isolationOffReason: "admin" });
       // The computer key reads the same verdict.
-      expect(await runsIsolated(database, agent.id)).toBe(false);
+      expect(await runsIsolated(database, agent.id, owner.id)).toBe(false);
 
       // A group the owner is in can be given it back while everybody else stays off.
       const granted = await call(
@@ -493,7 +493,7 @@ describe("whether it is in effect", () => {
         isolationActive: true,
         isolationOffReason: null,
       });
-      expect(await runsIsolated(database, agent.id)).toBe(true);
+      expect(await runsIsolated(database, agent.id, owner.id)).toBe(true);
     } finally {
       await setSwitch(null);
       await database
@@ -518,7 +518,8 @@ describe("whether it is in effect", () => {
       visibility: "public",
     });
     const seats = createComputerSeatResolver({
-      runsIsolated: (botId) => runsIsolated(database, botId),
+      runsIsolated: (botId, personId) =>
+        runsIsolated(database, botId, personId),
       bot: botOwnership(database),
       canIsolate: true,
     });
@@ -542,7 +543,8 @@ describe("whether it is in effect", () => {
       // A provider that cannot make a computer for one Bot never hands one out, whatever the flag.
       await setSwitch(null);
       const shared = createComputerSeatResolver({
-        runsIsolated: (botId) => runsIsolated(database, botId),
+        runsIsolated: (botId, personId) =>
+          runsIsolated(database, botId, personId),
         bot: botOwnership(database),
         canIsolate: false,
       });

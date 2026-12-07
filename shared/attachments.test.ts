@@ -5,6 +5,7 @@ import {
   MAX_EXTRACTED_CHARACTERS,
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
+  MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
   mayBeTruncatedForModel,
   mediaTypeOf,
@@ -328,5 +329,47 @@ describe("les PDF", () => {
     // type sont réglés sur MAX_IMAGE_BYTES. Un PDF plus gros que cela serait coupé à la porte avec
     // une phrase sur les images : monter MAX_PDF_BYTES demande de les changer avec lui.
     expect(MAX_PDF_BYTES).toBeLessThanOrEqual(MAX_IMAGE_BYTES);
+  });
+});
+
+/*
+ * Escouade (#571) : les documents Word et OpenDocument texte.
+ */
+describe("les documents Word et OpenDocument", () => {
+  test("leurs deux types sont des documents, quels que soient la casse et les paramètres", () => {
+    expect(
+      classifyAttachment(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      ),
+    ).toBe("office");
+    expect(
+      classifyAttachment("Application/VND.oasis.opendocument.text; x=y"),
+    ).toBe("office");
+  });
+
+  test("les classeurs Excel et OpenDocument le sont aussi (#571, tableur)", () => {
+    expect(
+      classifyAttachment(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      ),
+    ).toBe("office");
+    expect(
+      classifyAttachment("application/vnd.oasis.opendocument.spreadsheet"),
+    ).toBe("office");
+  });
+
+  test("ni l'ancien format, ni une présentation, ni une archive ne le sont", () => {
+    for (const other of [
+      "application/msword",
+      "application/vnd.ms-excel",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "application/vnd.oasis.opendocument.presentation",
+      "application/zip",
+    ])
+      expect(classifyAttachment(other)).toBe("unsupported");
+  });
+
+  test("un document ne dépasse pas la plus grande limite sur laquelle se règlent les portes de l'envoi", () => {
+    expect(MAX_OFFICE_BYTES).toBeLessThanOrEqual(MAX_IMAGE_BYTES);
   });
 });

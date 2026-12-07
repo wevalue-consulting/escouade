@@ -25,6 +25,7 @@ import type { WorkQueue } from "../work/queue";
 import type { RunAssertion } from "./callback-token";
 import { chaineCourante } from "./chaine";
 import { isBotPaused } from "./lifecycle";
+import { botOfTheSamePerson } from "./meme-personne";
 import type { AgentProfileStore } from "./profile-store";
 import type { AgentActor, AgentProfile } from "./profile-types";
 
@@ -145,6 +146,12 @@ export type HandoffDesk = {
     /** The Bot being addressed, as the model named it. */
     target: string;
     envelope: HandoffEnvelope;
+    /**
+     * Escouade (#560) : l'« Autoriser une fois » du partage privé que ce relais vient de prendre
+     * (`claimed`, `handoff-tool.ts`), pour que la ligne `agent.handoff_offered` le nomme, comme les
+     * lignes d'échec du même relais. Absent quand aucun accord n'a été pris.
+     */
+    privateShareApproval?: string;
   }) => Promise<HandoffOutcome>;
   /**
    * What the tool answers when the Bot it names is the one asking, or null for any other Bot.
@@ -157,6 +164,14 @@ export type HandoffDesk = {
     from: RunAssertion,
     target: string,
   ) => Promise<string | null>;
+  /**
+   * Escouade (#586) : le collègue IA nommé est-il, sans aucun doute, celui de la personne du tour,
+   * et privé (`botOfTheSamePerson`) ? Résolu comme `send` résout un nom, avant la porte des
+   * validations, pour que la ligne `approval.evaluated` d'un relais vers une autre personne ne garde
+   * aucune phrase libre (`contenuPourAutrui`). Faux dans le doute : un nom qui ne désigne personne ou
+   * plusieurs collègues IA, une lecture qui échoue. Absent, l'outil de relais compte le doute.
+   */
+  memePersonne?: (from: RunAssertion, target: string) => Promise<boolean>;
 };
 
 /**
@@ -168,6 +183,12 @@ export type HandoffDesk = {
 export function selfRefusal(name: string): string {
   return `Nothing was sent: you are ${name}, so a request for ${name} is a request to you. Do the work yourself and answer the person.`;
 }
+
+/**
+ * Escouade (#560, #587) : la règle de la même personne, dans un module à part (`meme-personne.ts`),
+ * que le lecteur du registre lit aussi. Réexportée ici pour ceux qui la prenaient au bureau.
+ */
+export { botOfTheSamePerson };
 
 /**
  * The row a refused hop leaves on the trail, whoever refused it.
@@ -312,7 +333,24 @@ export function createHandoffDesk(options: {
         return null;
       }
     },
-    async send({ from, target, envelope }) {
+    async memePersonne(from, target) {
+      // Le roster de la personne, comme `send` le lit. Toute lecture qui échoue est un doute.
+      try {
+        const actor = await actorFor(from.actorId);
+        if (!actor) return false;
+        const resolved = resolveAddressedBot(
+          await profiles.list(actor),
+          target,
+        );
+        return (
+          resolved.kind === "found" &&
+          botOfTheSamePerson(resolved.bot, from.actorId)
+        );
+      } catch {
+        return false;
+      }
+    },
+    async send({ from, target, envelope, privateShareApproval }) {
       const task = envelope.task?.trim() ?? "";
       if (!task) {
         return refuse(
@@ -579,9 +617,23 @@ export function createHandoffDesk(options: {
           to: found.id,
           run: from.runId,
           depth: depth + 1,
-          // What was asked, so the trail says what one Bot sent another rather than merely that it
-          // did. The task is the Bot's own words about the work, not a person's private content.
-          task: task.slice(0, 500),
+          /*
+           * Escouade (#560) : ce qui a été demandé, seulement entre deux collègues IA de la même
+           * personne, pour que le registre dise ce qu'un collègue IA a confié à l'autre. Vers une
+           * autre personne, ou dans le doute (`botOfTheSamePerson`), la tâche résume ce que la
+           * première personne a confié à son collègue IA : un extrait de courrier, de dossier, de
+           * négociation. Le registre, lu par les administrateurs, n'en garde alors que la longueur
+           * en caractères du texte parti (tâche, limites et attendu, assemblés comme sur la carte du
+           * partage privé), et l'accord pris, comme les lignes d'échec du même relais.
+           */
+          ...(botOfTheSamePerson(found, from.actorId)
+            ? { task: task.slice(0, 500) }
+            : {
+                characters: [task, envelope.constraints, envelope.expecting]
+                  .filter(Boolean)
+                  .join("\n\n").length,
+              }),
+          ...(privateShareApproval ? { approval: privateShareApproval } : {}),
         },
       });
 

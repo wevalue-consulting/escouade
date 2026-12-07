@@ -490,9 +490,9 @@ export function startedByText(
             `Handed on by ${nameFor(event.initiatorId)}`,
           )
         : t("Transmis", "Handed on");
-    // Escouade (#82) : l'identifiant est celui du tour du chef d'équipe, pas un nom à montrer.
+    // Escouade (#82) : l'identifiant est celui du tour du collègue qui consulte, pas un nom à montrer.
     case "consultation":
-      return t("Consulté par un chef d'équipe", "Consulted by a team lead");
+      return t("Consulté par un collègue IA", "Consulted by a Bot");
     case "memory":
       return t("Une source de mémoire", "A memory source");
     case "responsibility":
@@ -1215,7 +1215,7 @@ function RuleExpression({ expression }: { expression: string }) {
         <button
           aria-controls={id}
           aria-expanded={open}
-          className="mt-0.5 rounded-sm text-muted-foreground text-xs underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="mt-0.5 rounded-sm text-muted-foreground text-xs underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring"
           onClick={() => setOpen((was) => !was)}
           type="button"
         >

@@ -28,7 +28,7 @@ function AccessPage() {
       description={
         personal
           ? t(
-              "Gérez ce que ce collègue IA peut utiliser, ce qu’il vous demande avant d’agir, ce sur quoi il travaille et ses points de suivi.",
+              "Gérez ce que ce collègue IA peut utiliser, ce qu'il vous demande avant d'agir, ce sur quoi il travaille et ses points de suivi.",
               "Manage what this Bot can use, what it asks you before doing, what it works on, and its check-ins.",
             )
           : t(
@@ -38,7 +38,7 @@ function AccessPage() {
       }
       title={
         personal
-          ? t("Ce qu’il peut faire", "What it can do")
+          ? t("Ce qu'il peut faire", "What it can do")
           : t("Compétences et accès", "Skills and access")
       }
     >

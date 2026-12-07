@@ -39,6 +39,8 @@ describe("server authorization", () => {
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toEqual({
       error: "Authentication required.",
+      code: "auth.sign_in_required",
+      params: {},
     });
   });
 
@@ -52,6 +54,8 @@ describe("server authorization", () => {
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toEqual({
       error: "Only an admin can do this.",
+      code: "auth.admin_only",
+      params: {},
     });
   });
 

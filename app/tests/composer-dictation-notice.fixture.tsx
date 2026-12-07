@@ -54,7 +54,6 @@ queryClient.setQueryData(accueilQueryOptions().queryKey, {
       name: "Assistant",
       roleDescription: "",
       avatarSeed: "personal-assistant",
-      teamLead: false,
     },
   ],
   cible: "personal-assistant",

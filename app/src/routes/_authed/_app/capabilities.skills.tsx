@@ -147,9 +147,9 @@ function SkillsPage() {
               </>
             ) : (
               <>
-                Tapez <code>/</code> puis le nom d’une compétence pour donner
+                Tapez <code>/</code> puis le nom d'une compétence pour donner
                 cette consigne à un collègue IA. Vous seul voyez les vôtres, et
-                elles s’appliquent aux collègues IA dont vous êtes propriétaire.
+                elles s'appliquent aux collègues IA dont vous êtes propriétaire.
               </>
             )
           }
@@ -176,7 +176,7 @@ function SkillsPage() {
               <EmptyHeader>
                 <EmptyTitle className="text-muted-foreground">
                   {t(
-                    "Aucune compétence pour l’instant. Écrivez-en une avec Nouvelle compétence.",
+                    "Aucune compétence pour l'instant. Écrivez-en une avec Nouvelle compétence.",
                     "No skills yet. Write one with New skill.",
                   )}
                 </EmptyTitle>
@@ -279,10 +279,10 @@ function SkillsPage() {
         {deployment.length > 0 ? (
           <PageSection
             description={t(
-              "L’administrateur les écrit pour tout le monde et choisit les collègues IA qui les utilisent.",
+              "L'administrateur les écrit pour tout le monde et choisit les collègues IA qui les utilisent.",
               "An admin writes these for everyone and picks which Bots use them.",
             )}
-            title={t("Compétences de l’espace de travail", "Workspace skills")}
+            title={t("Compétences de l'espace de travail", "Workspace skills")}
           >
             <PageRows>
               {deployment.map((skill, index) => (

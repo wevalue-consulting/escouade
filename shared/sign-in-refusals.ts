@@ -21,6 +21,8 @@
 export const SIGN_IN_REFUSAL_CODES = {
   /** L'adresse n'est pas d'un domaine admis (`SIGNIN_ALLOWED_EMAIL_DOMAINS`). */
   emailDomainNotAdmitted: "email_domain_not_admitted",
+  /** L'adresse n'est pas dans la liste des adresses admises (`SIGNIN_ALLOWED_EMAILS`, #633). */
+  emailAddressNotAdmitted: "email_address_not_admitted",
   /** Un administrateur a retiré l'accès de cette adresse. */
   accessRemoved: "access_removed",
   /** Le déploiement exige le fournisseur de l'organisation (`validateUserInfo`). */

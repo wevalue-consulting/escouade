@@ -20,7 +20,9 @@ la dictée et les pièces jointes ; le reste du serveur suit (#196). Spec 11, §
 Registre : administration française, sobre et direct. Vouvoiement. Casse de phrase pour les titres
 et les boutons (« Nouveau collègue IA », pas « Nouveau Collègue IA »). Guillemets « » avec espaces.
 Espace simple avant « : », « ? », « ! » et « ; ». Apostrophe droite ('), jamais l'apostrophe courbe
-(’). Pas de tiret cadratin dans l'interface.
+(’) : `bun scripts/apostrophe-droite.ts` la remplace côté français, et
+`app/tests/glossaire-cote-francais.test.ts` le vérifie (#197). Pas de tiret cadratin dans
+l'interface.
 Dates, heures et nombres : `fr-FR` en français, par `intlLocale()`
 (`toLocaleDateString(intlLocale())`, `Intl.DateTimeFormat(intlLocale())`), jamais une langue écrite
 en dur.
@@ -79,7 +81,7 @@ Tranché par le pilotage le 5 décembre 2026 (spec 11, questions 3 à 5,
 [`docs/produit/11-un-seul-chemin-de-traduction.md`](../produit/11-un-seul-chemin-de-traduction.md)) :
 
 - **« application »**, partout, pour ce que le code et les anciens textes appellent app, plugin ou
-  connector, administration comprise. L'écran « Plugins » de l'administration devient
+  connector, administration comprise. L'écran « Plugins » de l'administration s'appelle
   « Applications » (#197) ; les guides suivent pour leurs chemins de menu (#191).
 - **L'apostrophe droite** ('), celle des maquettes, et **« courriel »**, celui des guides.
 - **« Assistant général »**, premier collègue IA du paquet par défaut

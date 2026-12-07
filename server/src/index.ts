@@ -49,7 +49,7 @@ import { createEquipes, lignesDAgents } from "./agents/equipe";
 import { createHandoffDesk } from "./agents/handoff";
 import { createHandoffRunner } from "./agents/handoff-runner";
 import { startHandoffDelivery } from "./agents/handoff-wiring";
-import { runsIsolated } from "./agents/isolation";
+import { deploymentComputerSeats } from "./agents/isolation";
 import {
   configureBotLifecycle,
   createBotLifecycleStore,
@@ -82,10 +82,7 @@ import {
   lanceurDesReprises,
 } from "./approvals/person-response-sweep";
 import { repeatApprovalPurges } from "./approvals/purge";
-import {
-  type PersonQuestion,
-  questionConversationBot,
-} from "./approvals/questions";
+import { createQuestionAuthority } from "./approvals/question-authority";
 import { waitForReplyInTranscript } from "./approvals/reply-in-transcript";
 import {
   createApprovalResumeTick,
@@ -137,6 +134,7 @@ import {
 import {
   createGroupConversations,
   createGroupStore,
+  type GroupBot,
   purgeSettledGroupTurns,
 } from "./channels/group";
 import { createModelChoices } from "./channels/model-choice";
@@ -160,10 +158,6 @@ import { headlessComponentCatalog } from "./components/headless";
 import { createSandboxedStore } from "./components/sandboxed";
 import { createComponentStore } from "./components/store";
 import { computerNavigationOptions } from "./computer/bot-navigation";
-import {
-  botOwnership,
-  createComputerSeatResolver,
-} from "./computer/computer-key";
 import { createComputerGateway } from "./computer/gateway";
 import { createHeadlessComputerTools } from "./computer/headless-tools";
 import { createPageFrameStore } from "./computer/page-frames";
@@ -782,26 +776,12 @@ const actorFor = async (ownerUserId: string): Promise<AgentActor> => {
 const { channelSourceForRun, sourceForCoordinationRun } =
   createRunSources(database);
 
-const authoriseQuestion = async (question: PersonQuestion) => {
-  const source = await sourceForCoordinationRun({
-    ...question,
-    botId: questionConversationBot(question),
-    depth: 0,
-  });
-  if (question.channelId && source?.channelId !== question.channelId)
-    throw new ApprovalRefusedError("The saved question source has changed.");
-  if (!source)
-    throw new ApprovalRefusedError(
-      "That conversation is no longer available to this Bot and person.",
-    );
-  if (
-    !(await agentProfileStore.get(
-      await actorFor(question.actorId),
-      question.botId,
-    ))
-  )
-    throw new ApprovalRefusedError("That Bot is no longer available to you.");
-};
+// Escouade (#196) : la règle d'une question enregistrée, dans approvals/question-authority.ts.
+const authoriseQuestion = createQuestionAuthority({
+  sourceForCoordinationRun,
+  botAvailable: async (actorId, botId) =>
+    Boolean(await agentProfileStore.get(await actorFor(actorId), botId)),
+});
 // Escouade (#132) : « Vigilance renforcée » pour qui n'a rien choisi, réglée par le déploiement.
 const storedApprovals = createApprovalStore(database, {
   askBeforeChangesDefault: config.askBeforeChangesDefault,
@@ -985,13 +965,11 @@ const retentionSweeps = startRetentionSweeps(
  * Whose computer a Bot runs on: the person it acts for, unless the Bot is isolated and its owner
  * still holds the switch (`runsIsolated`, agents/isolation.ts). A provider that cannot make a
  * computer for one Bot (the one shared computer) gives every Bot a seat for the person instead.
+ * Escouade (#605) : un collègue IA privé publié n'est isolé que pour son propriétaire. Le branchement
+ * est dans `deploymentComputerSeats`, que l'essai à deux comptes appelle aussi.
  */
 const computerSeats = computerProvider
-  ? createComputerSeatResolver({
-      runsIsolated: (botId) => runsIsolated(database, botId),
-      bot: botOwnership(database),
-      canIsolate: computerProvider.isolation === "per-person",
-    })
+  ? deploymentComputerSeats(database, computerProvider)
   : undefined;
 
 const computerGateway = computerProvider
@@ -1929,8 +1907,10 @@ const loadToolsForActor =
       botId,
       actorId,
       initiator,
-      // A Team Bot reaches its owner's accounts, and a teammate's own only with their consent.
+      // Le compte de la personne qui demande, jamais celui du propriétaire (#601) ; sur le collègue IA
+      // d'équipe d'un autre, avec son accord, dépensé quand l'appel part.
       credentialActorFor: teamBots.credentialActorFor(actorId, botId),
+      spendOneTimeConsent: teamBots.spendOneTimeConsent(actorId, botId),
     })),
   ];
 
@@ -2485,6 +2465,8 @@ const executeApprovedAction = createApprovedActionExecutor({
   callTool: (input) => pluginStore.callTool(input),
   credentialActorFor: (actorId, botId, ref) =>
     teamBots.credentialActorFor(actorId, botId)(ref),
+  spendOneTimeConsent: (actorId, botId, ref) =>
+    teamBots.spendOneTimeConsent(actorId, botId)(ref),
   coordinationCall: (input) => coordination.call(input),
   readRun: (value) => readApprovedRunAssertion(value, config.keyEncryptionKey),
   answer: vendorAnswer,
@@ -2517,10 +2499,17 @@ const groupConversations = createGroupConversations({
     const actor = await actorFor(ownerUserId);
     const channel = await channelStore.get(actor, channelId);
     if (!channel || channel.agentIds.length < 2) return null;
-    const bots: { id: string; name: string }[] = [];
+    const bots: GroupBot[] = [];
     for (const agentId of channel.agentIds) {
       const profile = await agentProfileStore.get(actor, agentId);
-      if (profile) bots.push({ id: agentId, name: profile.name });
+      // Escouade (#560) : à qui il est, pour ce que garde au registre un relais vers lui.
+      if (profile)
+        bots.push({
+          id: agentId,
+          name: profile.name,
+          ownerUserId: profile.ownerUserId,
+          visibility: profile.visibility,
+        });
     }
     return bots;
   },
@@ -3085,16 +3074,14 @@ const identityGithubCallback =
     : undefined;
 
 /*
- * Escouade (#84) : l'accueil de chacun (spec 03 §2 et §3) : les collègues du paquet, le chef d'équipe
- * d'abord, et les propositions de première tâche retenues pour la personne, lues sans rien écrire
+ * Escouade (#84) : l'accueil de chacun (spec 03 §2 et §3) : les collègues du paquet, dans son ordre
+ * (spec 16), et les propositions de première tâche retenues pour la personne, lues sans rien écrire
  * (`accueil/propositions.ts`).
  */
 const userPreferencesStore = createUserPreferencesStore(database);
 const accueil = createAccueil({
   paquet: tenantPackage.agents,
   collegues: (actor) => agentProfileStore.list(actor),
-  chefDEquipe: async (agentId) =>
-    (await pluginStore.teamLeadOf(agentId))?.on === true,
   serveurs: () => pluginStore.listServers(),
   connexions: (userId) => pluginStore.ownConnections(userId),
 });

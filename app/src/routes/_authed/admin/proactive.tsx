@@ -77,8 +77,8 @@ const PERIODS: Record<Days, string> = {
 
 /** Why check-ins were skipped, in the order the page lists them. */
 const SKIPPED_BECAUSE: Record<CheckInSkipReason, string> = {
-  off_admin: t("Désactivé par l’administrateur", "Turned off by an admin"),
-  off_person: t("Désactivé par l’agent", "Turned off by the person"),
+  off_admin: t("Désactivé par l'administrateur", "Turned off by an admin"),
+  off_person: t("Désactivé par l'agent", "Turned off by the person"),
   paused: t("Collègue IA en pause", "Bot paused"),
   capped: t("Limite quotidienne dépassée", "Over the daily limit"),
   no_sources: t("Rien à lire", "Nothing it could read"),
@@ -128,7 +128,7 @@ export function CheckInsPage() {
   return (
     <PageShell
       description={t(
-        "Les collègues IA consultent les applications que les agents ont connectées et les préviennent quand quelque chose les attend, au plus une fois par heure. Ils n’agissent jamais sans demander.",
+        "Les collègues IA consultent les applications que les agents ont connectées et les préviennent quand quelque chose les attend, au plus une fois par heure. Ils n'agissent jamais sans demander.",
         "Bots check the apps people connected and tell them when something needs them, at most once an hour. They never act without asking.",
       )}
       title={t("Points de suivi", "Check-ins")}
@@ -172,7 +172,7 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
       description={
         <>
           {t(
-            "Ils s’appliquent à tout le monde. Pour changer qui reçoit des points de suivi selon le rôle ou le groupe, utilisez ",
+            "Ils s'appliquent à tout le monde. Pour changer qui reçoit des points de suivi selon le rôle ou le groupe, utilisez ",
             "These apply to everybody. To change who gets check-ins by role or group, use ",
           )}
           <Link className="underline" to="/admin/permissions">
@@ -236,7 +236,7 @@ function CheckInSettings({ data }: { data: EnterpriseOverview }) {
             <ItemTitle>{t("Limite quotidienne", "Daily limit")}</ItemTitle>
             <ItemDescription>
               {t(
-                `Jusqu’à ${counted(data.settings.proactiveDailyRuns, "point de suivi", "points de suivi", "check-in", "check-ins")} par jour et par collègue IA, pour chaque agent`,
+                `Jusqu'à ${counted(data.settings.proactiveDailyRuns, "point de suivi", "points de suivi", "check-in", "check-ins")} par jour et par collègue IA, pour chaque agent`,
                 `Up to ${counted(data.settings.proactiveDailyRuns, "", "", "check-in", "check-ins")} a day per Bot for each person`,
               )}
             </ItemDescription>
@@ -298,7 +298,7 @@ function Activity({
         </Select>
       }
       description={t(
-        "Le taux d’acceptation est la part des éléments que les agents ont lancés, parmi ceux qu’ils ont lancés ou masqués.",
+        "Le taux d'acceptation est la part des éléments que les agents ont lancés, parmi ceux qu'ils ont lancés ou masqués.",
         "Acceptance is how many items people started, out of the ones they started or hid.",
       )}
       title={t("Activité", "Activity")}
@@ -306,7 +306,7 @@ function Activity({
       {metrics.isPending ? null : metrics.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {t(
-            "Impossible de charger l’activité des points de suivi. Rechargez la page.",
+            "Impossible de charger l'activité des points de suivi. Rechargez la page.",
             "Couldn't load check-in activity. Reload the page.",
           )}
         </p>
@@ -324,7 +324,7 @@ function Activity({
                 <ItemDescription>
                   {metrics.data.pings.itemsPerPing === null
                     ? t(
-                        "Chacune regroupe en un seul message les éléments en attente d’un agent, de tous les collègues IA.",
+                        "Chacune regroupe en un seul message les éléments en attente d'un agent, de tous les collègues IA.",
                         "Each one folds a person's waiting items from every Bot into one message.",
                       )
                     : t(
@@ -344,12 +344,12 @@ function Activity({
             <PageEmpty
               icon={IconRadar}
               title={t(
-                "Aucun point de suivi pour l’instant",
+                "Aucun point de suivi pour l'instant",
                 "No check-ins yet",
               )}
             >
               {t(
-                "Un collègue IA commence ses points de suivi dès qu’une personne lui parle.",
+                "Un collègue IA commence ses points de suivi dès qu'une personne lui parle.",
                 "A Bot starts checking in once somebody talks to it.",
               )}
             </PageEmpty>
@@ -459,7 +459,7 @@ function BotDialog({
               label={t("Acceptation", "Acceptance")}
               value={
                 bot.acceptance === null
-                  ? t("Aucune pour l’instant", "None yet")
+                  ? t("Aucune pour l'instant", "None yet")
                   : percent(bot.acceptance)
               }
             />
@@ -476,7 +476,7 @@ function BotDialog({
             rows={[
               [t("Rien trouvé", "Found nothing"), bot.runs.quiet],
               [t("Quelque chose signalé", "Raised something"), bot.runs.raised],
-              [t("N’a pas pu finir", "Couldn't finish"), bot.runs.failed],
+              [t("N'a pas pu finir", "Couldn't finish"), bot.runs.failed],
               [
                 t("Ignoré avant de regarder", "Skipped before looking"),
                 skipped(bot),

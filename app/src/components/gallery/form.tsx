@@ -211,7 +211,7 @@ function FormEntry({
         problems.set(
           field.id,
           t(
-            "Saisissez une adresse e-mail valide.",
+            "Saisissez une adresse de courriel valide.",
             "Enter a valid email address.",
           ),
         );
@@ -372,7 +372,7 @@ function FormEntry({
                 ) : field.type === "select" ? (
                   <select
                     {...shared}
-                    className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
+                    className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                     onChange={(event) => change(event.target.value)}
                   >
                     <option value="">
@@ -452,26 +452,52 @@ export const GALLERY: GalleryComponent[] = [
     Component: FormCard,
     preview: {
       status: "executing",
+      // Escouade (#197) : en français, un exemple d'administration (spec 11, question 2).
       args: {
-        title: "Plan your next project",
-        description: "Provide a few details to help prepare your first draft.",
+        title: t("Préparer un dossier de subvention", "Plan your next project"),
+        description: t(
+          "Quelques détails pour préparer un premier brouillon.",
+          "Provide a few details to help prepare your first draft.",
+        ),
         fields: [
-          { id: "team", label: "Team name", type: "text", required: true },
-          { id: "email", label: "Work email", type: "email", required: true },
+          {
+            id: "team",
+            label: t("Nom de l'association", "Team name"),
+            type: "text",
+            required: true,
+          },
+          {
+            id: "email",
+            label: t("Courriel de contact", "Work email"),
+            type: "email",
+            required: true,
+          },
           {
             id: "priority",
-            label: "Priority",
+            label: t("Priorité", "Priority"),
             type: "select",
-            options: ["This week", "This month", "Exploring"],
+            options: [
+              t("Cette semaine", "This week"),
+              t("Ce mois-ci", "This month"),
+              t("À l'étude", "Exploring"),
+            ],
           },
-          { id: "seats", label: "People involved", type: "number", min: 1 },
+          {
+            id: "seats",
+            label: t("Personnes concernées", "People involved"),
+            type: "number",
+            min: 1,
+          },
           {
             id: "notes",
-            label: "What would a good outcome look like?",
+            label: t(
+              "Qu'attendez-vous de ce dossier ?",
+              "What would a good outcome look like?",
+            ),
             type: "textarea",
           },
         ],
-        submitLabel: "Prepare my brief",
+        submitLabel: t("Préparer mon dossier", "Prepare my brief"),
       },
       respond: async () => {},
     },

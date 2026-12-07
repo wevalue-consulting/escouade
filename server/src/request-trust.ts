@@ -1,3 +1,4 @@
+import { type PersonError, personError } from "@openbot/shared/person-messages";
 import { productName } from "@openbot/shared/product-name";
 import {
   extensionIdFromOrigin,
@@ -64,12 +65,19 @@ export function crossSiteRefusal(): string {
 
 /** What a single-user OpenBot says to a request addressed to a name it does not answer to. */
 export function singleUserHostRefusal(): string {
-  return `${productName()} doesn't answer at this address. Open it at localhost or 127.0.0.1 on this computer.`;
+  return singleUserHostBody().error;
+}
+
+/** Escouade (#196) : le même refus, avec son code du catalogue (`shared/person-messages.ts`). */
+function singleUserHostBody(): PersonError {
+  return personError("auth.single_user_other_address", {
+    product: productName(),
+  });
 }
 
 /** What a single-user OpenBot on somebody's own machine says to another machine. */
 export function singleUserMachineRefusal(): string {
-  return "This deployment only answers on the computer it runs on. Open it there, or set up sign-in so other people can use it.";
+  return personError("auth.single_user_other_machine").error;
 }
 
 /**
@@ -221,6 +229,18 @@ export function singleUserRefusal(
   caller: NetworkCaller | undefined,
   access: SingleUserAccess | undefined,
 ): string | null {
+  return singleUserRefusalBody(request, caller, access)?.error ?? null;
+}
+
+/**
+ * Escouade (#196) : {@link singleUserRefusal} comme une réponse que lit la personne, avec son code du
+ * catalogue : la phrase de `error` est la même.
+ */
+export function singleUserRefusalBody(
+  request: Request,
+  caller: NetworkCaller | undefined,
+  access: SingleUserAccess | undefined,
+): PersonError | null {
   if (!caller) return null;
   const { thisMachineOnly, hosts } = access ?? {
     thisMachineOnly: true,
@@ -230,7 +250,7 @@ export function singleUserRefusal(
     thisMachineOnly &&
     !(caller.address !== null && isLoopbackHost(caller.address))
   )
-    return singleUserMachineRefusal();
+    return personError("auth.single_user_other_machine");
   const host = hostName(request);
   if (
     host === null ||
@@ -240,7 +260,7 @@ export function singleUserRefusal(
       (!thisMachineOnly && isAddressLiteral(host))
     )
   )
-    return singleUserHostRefusal();
+    return singleUserHostBody();
   return null;
 }
 

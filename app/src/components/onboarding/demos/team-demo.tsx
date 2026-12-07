@@ -7,8 +7,6 @@ import { DemoStage } from "../demo-stage";
 
 /** What a card needs. Examples carry these and nothing more. */
 type TeamCard = Pick<AgentProfile, "id" | "name" | "avatarSeed"> & {
-  /** Escouade (#184) : chef d'équipe, ce qui pose la pastille du béret sur sa tête. */
-  isTeamLead?: boolean;
   /** What it does, in a few words. */
   role: string;
   /** Invented, to show what a team looks like: dimmed and labelled, never read as a Bot here. */
@@ -18,7 +16,7 @@ type TeamCard = Pick<AgentProfile, "id" | "name" | "avatarSeed"> & {
 /**
  * Stand-ins for a deployment with fewer than three public Bots to show. Invented names on purpose:
  * they illustrate a team without claiming any of these exist here. Their seeds draw three different
- * faces. None is a team lead: the béret marks a real one.
+ * faces.
  */
 const EXAMPLES: TeamCard[] = [
   {
@@ -42,25 +40,18 @@ const EXAMPLES: TeamCard[] = [
 ];
 
 /**
- * The Bots a team card shows: real public Bots first, examples topping up a sparse deployment.
- *
- * Escouade (#184) : le chef d'équipe passe en tête, comme à l'étape « Vos collègues IA », pour que
- * sa pastille du béret se voie même quand plus de trois collègues IA sont partagés.
+ * The Bots a team card shows: real public Bots first, in the list's order, examples topping up a
+ * sparse deployment.
  */
 export function teamCards(agents: AgentProfile[] | undefined): TeamCard[] {
   const shared =
     agents?.filter((agent) => !agent.mine && agent.visibility === "public") ??
     [];
-  // Un tri stable : les autres gardent l'ordre de la liste.
-  const leadFirst = [...shared].sort(
-    (a, b) => Number(b.isTeamLead === true) - Number(a.isTeamLead === true),
-  );
   return [
-    ...leadFirst.slice(0, 3).map((agent) => ({
+    ...shared.slice(0, 3).map((agent) => ({
       id: agent.id,
       name: agent.name,
       avatarSeed: agent.avatarSeed,
-      isTeamLead: agent.isTeamLead === true,
       role: agent.title,
     })),
     // Slicing past the end is [], so three or more real Bots take no examples at all.
@@ -76,8 +67,7 @@ export function teamCards(agents: AgentProfile[] | undefined): TeamCard[] {
  * time, a Bot picks something up and works on it, so the cards read as a team.
  *
  * Escouade (#184, spec 10 §2) : la tête de chaque collègue IA (sa graine, `avatarSeed`), à la place
- * de l'orbe d'OpenBot, au travail à son tour, au repos sinon et quand l'image ne joue pas. Le chef
- * d'équipe porte la pastille du béret, comme à l'étape « Vos collègues IA ».
+ * de l'orbe d'OpenBot, au travail à son tour, au repos sinon et quand l'image ne joue pas.
  */
 export function TeamDemo() {
   const { data: agents } = useQuery(agentListQueryOptions());
@@ -120,7 +110,6 @@ export function TeamDemo() {
                   seed={card.avatarSeed}
                   size={44}
                   state={working && playing ? "working" : "idle"}
-                  teamLead={card.isTeamLead}
                 />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm truncate font-medium">{card.name}</p>

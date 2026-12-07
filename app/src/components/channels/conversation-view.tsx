@@ -22,9 +22,11 @@ import {
   type QueuedMessage,
   reduceQueue,
 } from "@/components/channels/composer";
+import { OfflineNotice } from "@/components/channels/offline-notice";
 import { NotifyPromptWhenUseful } from "@/components/notifications/notify-prompt";
 import { attachmentUrl } from "@/lib/channels/attachments";
 import { BotOnScreen } from "@/lib/copilot/active-bot";
+import { useOnline } from "@/lib/online";
 import { newId } from "../../lib/new-id";
 
 export function ConversationView({
@@ -41,6 +43,7 @@ export function ConversationView({
   pending = false,
   autoFocus = false,
   stopped,
+  onRetry,
   working,
   stoppable,
   queueWhileBusy = false,
@@ -93,6 +96,12 @@ export function ConversationView({
   autoFocus?: boolean;
   /** Why the last turn ended without an answer. Drawn at the end of the transcript, not here. */
   stopped?: string;
+  /**
+   * Escouade (#527, #529) : relance la dernière demande, par un bouton « Réessayer » sous `stopped`,
+   * ou sous la dernière réponse quand le tour n'a pas échoué. Absent quand elle ne peut pas repartir.
+   * Le focus va ensuite à la zone de saisie.
+   */
+  onRetry?: () => void;
   /** Work the conversation waits on that is not this tab's run. Drawn at the end of the transcript. */
   working?: ReactNode;
   /**
@@ -202,6 +211,19 @@ export function ConversationView({
    */
   const [running, setRunning] = useState(false);
   const inFlight = pending || running;
+
+  /*
+   * Escouade (#527) : HORS LIGNE, UN MESSAGE ATTEND DANS LA FILE AU LIEU DE PARTIR. Envoyé, il
+   * s'affichait comme parti et ne l'était pas : le run ne peut pas joindre le serveur. Gardé dans la
+   * file, il reste visible, marqué « En attente du réseau », se retire comme tout message en attente,
+   * et part au retour du réseau (l'effet de vidage plus bas attend aussi le réseau). Seulement là où
+   * la file existe (`queueWhileBusy`) : l'écran d'une nouvelle conversation la quitte au premier
+   * envoi, et la création de la conversation y attend déjà le réseau d'elle-même.
+   */
+  const online = useOnline();
+  const parkOffline = queueWhileBusy && !online;
+  /** This conversation's own markup, to find its composer for the caret after « Réessayer ». */
+  const root = useRef<HTMLDivElement>(null);
 
   /**
    * Every change to the queue goes through here, so the ref and the state can never disagree.
@@ -416,6 +438,10 @@ export function ConversationView({
       heldBack.current = false;
       return;
     }
+    // Escouade (#527) : hors ligne, la file attend le réseau ; son retour relance cet effet.
+    if (!online) {
+      return;
+    }
     if (disabled || heldBack.current || queuedRef.current.length === 0) {
       return;
     }
@@ -458,10 +484,34 @@ export function ConversationView({
        */
       restoreFailedRun(carried);
     });
-  }, [apply, disabled, inFlight, restoreFailedRun]);
+  }, [apply, disabled, inFlight, online, restoreFailedRun]);
+
+  /*
+   * Escouade (#527) : « Réessayer », puis le curseur dans la zone de saisie. Le bouton disparaît au
+   * clic (le tour a commencé), et le focus serait perdu sur la page ; la zone de saisie est l'endroit
+   * d'où la personne continue, et elle n'est jamais désactivée pendant un tour.
+   *
+   * Pas tant qu'un message attend dans la file : l'échec d'un vidage le remet en file et le laisse
+   * aussi dans le fil, et la relance aurait vidé la file à sa fin, envoyant la même demande deux fois.
+   * Pas hors ligne non plus : elle échouerait aussitôt, et le bandeau dit déjà quoi attendre.
+   */
+  const retry =
+    onRetry && online && queued.length === 0
+      ? () => {
+          onRetry();
+          // The composer's editor: the last text box of its column, under any drawer above it.
+          Array.from(
+            root.current?.querySelectorAll<HTMLElement>(
+              '[data-slot="composer-column"] [role="textbox"]',
+            ) ?? [],
+          )
+            .at(-1)
+            ?.focus();
+        }
+      : undefined;
 
   return (
-    <div className="flex flex-col flex-1 min-h-0">
+    <div className="flex flex-col flex-1 min-h-0" ref={root}>
       <div className="flex flex-1 min-h-0">
         {/*
          * The commands and their names as one string, rather than the option objects.
@@ -484,6 +534,7 @@ export function ConversationView({
             queued={queued}
             restoring={restoring}
             {...(stopped ? { stopped } : {})}
+            {...(retry ? { onRetry: retry } : {})}
             working={working}
           />
         </BotOnScreen>
@@ -507,6 +558,8 @@ export function ConversationView({
         data-slot="composer-column"
       >
         {notice}
+        {/* Escouade (#527) : hors ligne, dit juste au-dessus de la zone de saisie. */}
+        <OfflineNotice />
         {/*
          * Escouade (#530) : notifications are offered when one would serve, a turn that runs long or
          * a Bot that waits on the person here, rather than from the first message (see
@@ -561,7 +614,8 @@ export function ConversationView({
               : undefined
           }
           onStop={onStop}
-          onSubmit={(draft) => submit(draft, false)}
+          // Escouade (#527) : hors ligne, envoyer met en file ; voir `parkOffline`.
+          onSubmit={(draft) => submit(draft, parkOffline)}
           /*
            * `inFlight` rather than the `pending` this was given. A drained turn is started from the
            * effect above rather than from the composer, so the composer's own send tracking knows

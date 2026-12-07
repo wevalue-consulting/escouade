@@ -21,6 +21,7 @@ import {
 } from "../db/schema/approvals";
 import { channels, channelThreads } from "../db/schema/core";
 import { botTasks } from "../db/schema/tasks";
+import { personError } from "@openbot/shared/person-messages";
 import { workItems } from "../db/schema/work";
 import { currentEdition } from "../edition";
 import {
@@ -199,7 +200,9 @@ export function createApprovalStore(
           .limit(1);
         if (!row) throw new ApprovalNotFoundError();
         if (row.actionDigest !== action.actionDigest)
-          throw new ApprovalRefusedError("The approved action has changed.");
+          throw new ApprovalRefusedError(
+            personError("approval.action_changed"),
+          );
         return row;
       });
     },
@@ -213,15 +216,15 @@ export function createApprovalStore(
           .limit(1);
         if (!request) throw new ApprovalNotFoundError();
         if (request.status !== "pending")
-          throw new ApprovalRefusedError("This request was already decided.");
+          throw new ApprovalRefusedError(
+            personError("approval.already_decided"),
+          );
         const handOff = request.action.policy?.behaviour === "hand_off";
         if (handOff && decision !== "handled" && decision !== "deny")
-          throw new ApprovalRefusedError(
-            "This action is handed to you. Do it yourself and mark it done, or decline it.",
-          );
+          throw new ApprovalRefusedError(personError("approval.handed_off"));
         if (!handOff && decision === "handled")
           throw new ApprovalRefusedError(
-            "Only an action handed to you can be marked done by you.",
+            personError("approval.not_handed_off"),
           );
         if (
           (decision === "allow_always" || decision === "allow_conversation") &&
@@ -234,9 +237,11 @@ export function createApprovalStore(
           // chaque fois ou de la lecture web après un contenu tiers. La phrase ne nomme donc pas
           // l'administrateur.
           throw new ApprovalRefusedError(
-            request.action.policy?.closed
-              ? "This action is set to ask every time. Allow it once, or deny it."
-              : "Tasks started from a check-in ask before every change. Allow this once, or deny it.",
+            personError(
+              request.action.policy?.closed
+                ? "approval.asks_every_time"
+                : "approval.task_asks_every_change",
+            ),
           );
         // The kind the card was for, so the answer reaches later actions of that kind and no other.
         const kind = request.action.policy?.kind ?? null;
@@ -328,7 +333,9 @@ export function createApprovalStore(
           .limit(1);
         if (!request) throw new ApprovalNotFoundError();
         if (request.actionDigest !== digest)
-          throw new ApprovalRefusedError("The approved action has changed.");
+          throw new ApprovalRefusedError(
+            personError("approval.action_changed"),
+          );
         if (request.status !== "approved") return false;
         if (request.decision === "allow_always") {
           const [rule] = await tx
@@ -935,6 +942,8 @@ function createPolicyStore(
           ...targetSubject(input.target),
           outcome: input.outcome,
           ...(input.call ? { call: input.call } : {}),
+          // Escouade (#587) : la raison du relecteur reste, la personne seule lit ce texte.
+          ...(input.ownerOnly ? { ownerOnly: true } : {}),
         },
       });
     },

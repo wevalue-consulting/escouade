@@ -42,7 +42,7 @@ test("une ligne lancée par une consultation le dit, sans nommer l'identifiant d
       return id;
     },
   );
-  expect(texte).toBe("Consulted by a team lead");
+  expect(texte).toBe("Consulted by a Bot");
   expect(nomme).toEqual([]);
 });
 

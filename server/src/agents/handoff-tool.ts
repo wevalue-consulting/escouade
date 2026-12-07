@@ -49,6 +49,7 @@ import {
   escalationRefusedRow,
   escalationTool,
   PUT_TO,
+  partsShared,
 } from "./escalation";
 import {
   HANDOFF_KIND,
@@ -201,6 +202,19 @@ export function handoffTool(options: {
       const self = await desk.addressesSelf?.(from, parsed.data.bot);
       if (self) return self;
       if (approvalGate) {
+        /*
+         * Escouade (#586) : la porte lit la tâche, et son relecteur automatique en écrit une raison
+         * libre. Vers une autre personne, ou dans le doute (comme `agent.handoff_offered`, #560), la
+         * ligne `approval.evaluated` n'en garde rien : seul un relais vers un collègue IA privé de la
+         * même personne garde sa raison. Un bureau qui ne sait pas le dire, ou qui lève, compte comme
+         * un doute.
+         */
+        const memePersonne = desk.memePersonne
+          ? await desk
+              .memePersonne(from, parsed.data.bot)
+              .then((meme) => meme === true)
+              .catch(() => false)
+          : false;
         try {
           const approval = await approvalGate({
             actorId: from.actorId,
@@ -210,6 +224,10 @@ export function handoffTool(options: {
             scope: parsed.data.bot,
             args: parsed.data,
             target: { bot: parsed.data.bot },
+            // Escouade (#587) : la raison gardée porte sa marque, pour le lecteur du registre.
+            ...(memePersonne
+              ? { ownerOnly: true }
+              : { contenuPourAutrui: true }),
             continuation: currentApprovalContext(),
             /*
              * Escouade (#394) : refusé par la personne à la carte, le relais est un refus de relais
@@ -334,6 +352,8 @@ export function handoffTool(options: {
               ? { expecting: parsed.data.expecting }
               : {}),
           },
+          // Escouade (#560) : la ligne `agent.handoff_offered` nomme l'accord qu'il a pris.
+          ...(claimed ? { privateShareApproval: claimed.approvalId } : {}),
         });
       } catch (error) {
         /*
@@ -727,6 +747,14 @@ export function createCoordinationTools(options: {
        * A question that would reach somebody besides the owner, a group conversation or a shared
        * channel, carries the owner's private work to them, so it waits for the owner's permission
        * like a handoff to another person's Bot. Nothing is put to anybody while it waits.
+       *
+       * Escouade (#585) : TOUT LE TEXTE QUI PART, PAS SEULEMENT LA QUESTION. Ses décisions (`parts` :
+       * titres, questions, réponses proposées) partent avec elle et se lisent dans le groupe. Elles
+       * passent donc par le même contrôle, et le refus d'un texte que la carte ne montrerait pas en
+       * entier (#217) les lit aussi : un secret dans une seule réponse proposée fait refuser la
+       * question avant la carte. Sinon, la carte les montre, et l'accord ne vaut que pour elles. La
+       * question et son pourquoi restent en tête, tels qu'avant : sans décisions, le texte contrôlé,
+       * et donc son empreinte, ne change pas.
        */
       execute: async (args: unknown) => {
         const reach = await questionAudience(from);
@@ -739,6 +767,7 @@ export function createCoordinationTools(options: {
             content: [
               typeof input.question === "string" ? input.question : undefined,
               typeof input.why === "string" ? input.why : undefined,
+              ...partsShared(args),
             ],
             refused: "That was not put to anybody",
             /*
@@ -773,6 +802,8 @@ export function createCoordinationTools(options: {
               auditStore: options.auditStore,
               // Escouade (#524, point 1) : la ligne d'une route tombée ne garde rien du contenu.
               privateShareApproval: claimed.approvalId,
+              // Escouade (#560) : ni celle d'une question posée.
+              readByOthers: true,
             }).execute(args);
             if (fell)
               await lostAfterAccord(gate, {
@@ -782,6 +813,18 @@ export function createCoordinationTools(options: {
               });
             return text;
           }
+          /*
+           * Escouade (#560) : partie sans accord à usage unique, parce qu'une règle « Agir sans
+           * demander » l'a laissée passer, ou que la question vient d'un canal que ces mêmes
+           * personnes lisent déjà, elle est lue d'autres personnes tout autant : ses lignes ne gardent
+           * ni la question ni son pourquoi.
+           */
+          return escalationTool({
+            from,
+            route: options.route,
+            auditStore: options.auditStore,
+            readByOthers: true,
+          }).execute(args);
         }
         return tool.execute(args);
       },

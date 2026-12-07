@@ -28,6 +28,7 @@ import {
   ruleCondition,
   toolCondition,
 } from "./audit-filters";
+import { withoutPrivateShareText } from "./audit-partage-prive";
 import type { Database } from "./db/client";
 import { auditEvents } from "./db/schema";
 import { parsePageLimit } from "./paging";
@@ -739,10 +740,10 @@ export const auditEventTypes = [
   "bot.follow_up_cancelled",
   "bot.handoff_stopped",
   /*
-   * Escouade (#81) : un administrateur marque un collègue IA chef d'équipe, ou retire le marqueur,
-   * sur la page du collègue (`PUT /api/agents/:id/team-lead`). Le marqueur est une autorisation :
-   * seul un chef d'équipe consulte les collègues de son équipe. Ce que le paquet déclare n'est pas
-   * inscrit ici : il revient à chaque démarrage, et le paquet en est la trace.
+   * Escouade (#81) : un administrateur marquait un collègue IA chef d'équipe, ou retirait le
+   * marqueur, sur la page du collègue. Plus écrits depuis la spec 16, qui a retiré le marqueur et sa
+   * route (question 11) : les types restent pour que les lignes déjà écrites restent lisibles et
+   * filtrables.
    */
   "bot.team_lead_marked",
   "bot.team_lead_unmarked",
@@ -1503,11 +1504,15 @@ export function createAuditReader(database: Database): AuditReader {
       const last = page.at(-1);
 
       return {
-        events: page.map(({ cursorCreatedAt: _cursorOnly, ...event }) => ({
-          ...event,
-          createdAt: event.createdAt.toISOString(),
-          payload: event.payload as Record<string, unknown>,
-        })),
+        // Escouade (#587) : le texte d'un partage privé que la règle de #560 ne garde pas, retiré.
+        events: await withoutPrivateShareText(
+          database,
+          page.map(({ cursorCreatedAt: _cursorOnly, ...event }) => ({
+            ...event,
+            createdAt: event.createdAt.toISOString(),
+            payload: event.payload as Record<string, unknown>,
+          })),
+        ),
         nextCursor:
           hasNextPage && last
             ? encodeCursor({

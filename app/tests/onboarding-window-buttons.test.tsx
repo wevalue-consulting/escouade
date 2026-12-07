@@ -72,14 +72,12 @@ const ACCUEIL: Accueil = {
       roleDescription:
         "Répartit une demande entre les collègues de son équipe.",
       avatarSeed: "tete-19",
-      teamLead: true,
     },
     {
       id: "courrier",
       name: "Courrier",
       roleDescription: "Prépare les réponses aux courriers.",
       avatarSeed: "tete-01",
-      teamLead: false,
     },
   ],
   cible: "chef-equipe",

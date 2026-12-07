@@ -745,7 +745,7 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
     expect(refused).toContain("has been deleted");
   });
 
-  test("groupe : l'appel retiré de l'instantané par un « Régénérer » est retrouvé dans les runs passés", async () => {
+  test("groupe : l'appel qu'un instantané a perdu est retrouvé dans les runs passés", async () => {
     const owner = await createUser();
     const first = await createAgent(owner, "Courrier");
     const second = await createAgent(owner, "Veille");
@@ -758,8 +758,12 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
       agentId: first,
       threadId: groupThread,
     });
-    // Le tour du collègue a été arrêté par son délai pendant son sous-agent : l'appel reste sans
-    // résultat dans l'instantané, et le run arrêté a écrit ses événements.
+    /*
+     * Le tour du collègue a été arrêté par son délai pendant son sous-agent, et le run arrêté a écrit
+     * ses événements. Puis l'instantané écrit en base a perdu l'appel : tout run pouvait le retirer
+     * avant #259, un « Régénérer » jusqu'à #599, qui refuse désormais un « Régénérer » qui couperait
+     * un appel. Une conversation écrite avant reste en base ainsi.
+     */
     const toolCallId = `call-${randomUUID()}`;
     const messageId = randomUUID();
     const asked = {
@@ -770,24 +774,7 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
     await storeThread(
       groupThread,
       owner.id,
-      [
-        asked,
-        {
-          id: messageId,
-          role: "assistant",
-          content: "",
-          toolCalls: [
-            {
-              id: toolCallId,
-              type: "function",
-              function: {
-                name: SUBAGENT_TOOL,
-                arguments: JSON.stringify({ task: "Lire", answer: "Résumé" }),
-              },
-            },
-          ],
-        },
-      ],
+      [asked],
       [
         { type: EventType.RUN_STARTED, threadId: groupThread, runId: "r1" },
         {
@@ -806,20 +793,6 @@ describe("supprimer une conversation supprime les fils de ses sous-agents", () =
       { id: randomUUID(), role: "assistant", content: "Le dossier B dit…" },
     ]);
     const durable = await runner();
-
-    // La personne régénère la réponse : le navigateur renvoie la liste coupée après sa question, sans
-    // nouveau message, et l'instantané écrit perd l'appel. Un tour qui porte un nouveau message, du
-    // navigateur ou du serveur, ne retire plus rien de la base (#259) ; une conversation écrite
-    // avant peut aussi l'avoir perdu.
-    expect(await durable.ensureLoaded(groupThread)).toBe("loaded");
-    await startRun(
-      durable,
-      groupThread,
-      owner.id,
-      new GatedAgent(Promise.resolve()),
-      [asked],
-    );
-    await durable.flush();
     const [row] = await database
       .select({ messages: localThreads.messages })
       .from(localThreads)

@@ -34,6 +34,16 @@ qui accepte ce partage (#180) : une commande lancée pour une personne lirait le
 sessions des autres. Voir le [guide du RSSI](guide/rssi.md#ce-quun-collègue-ia-peut-faire),
 « Isolation ».
 
+**La sortie réseau du terminal n'est pas fermée par l'image.** Le serveur, l'ordinateur et son
+terminal y partagent un même espace réseau. Le filtre de l'ordinateur applique la politique réseau
+de l'écran au navigateur et aux commandes qui passent par son proxy, mais une connexion directe d'une
+commande (`curl --noproxy '*'`, socket brute) passe à côté. La fermer revient à la plateforme : une
+règle de sortie du conteneur (pare-feu de l'hôte, groupe de sécurité, politique de sortie de
+l'hébergeur), qui n'admet que les hôtes dont le déploiement a besoin. La composition
+(`docker-compose.yml`, avec `--profile openbot`), elle, ferme la sortie de ses ordinateurs par un
+réseau interne et un mandataire, `sortie`, qui n'admet que `SORTIE_HOTES` (#550). Voir
+[la configuration](configuration.md), « Sortie réseau des ordinateurs, fermée par le réseau ».
+
 Escouade ne publie pas d'image : elle se construit à partir du dépôt (les images de base Ubuntu et Node
 sont tirées au moment de la construction). Pour un déploiement, pousser l'image dans le registre de
 l'administration et la référencer par son empreinte (digest), pas par une étiquette mobile.

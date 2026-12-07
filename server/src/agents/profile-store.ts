@@ -31,7 +31,6 @@ import { type ExternalHolder, ownerRoleOf } from "./external-endpoint";
 import { frameworkOf } from "./framework";
 import { mayIsolate } from "./isolation";
 import { canManageAgent } from "./profile-policy";
-import { teamLeadOf } from "./team-lead";
 import type {
   AgentActor,
   AgentProfile,
@@ -282,9 +281,6 @@ function mapProfile(
     hidden: row.hiddenAt !== null,
     pinned: row.pinnedAt !== null,
     assignedToMe: Boolean(row.assignedToMe),
-    // Escouade (#86) : la règle de #81, telle que la page du collègue la lit. Un collègue distant
-    // n'est jamais chef d'équipe, même si sa configuration en garde le marqueur.
-    isTeamLead: teamLeadOf(row.type, row.configuration).on,
     deletedAt: row.deletedAt,
     isolated: row.isolated,
     endpoint: endpointOf(row.configuration),

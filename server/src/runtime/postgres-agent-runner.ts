@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { type BaseEvent, EventType } from "@ag-ui/client";
 import {
   InMemoryAgentRunner,
   ThreadAlreadyRunningError,
   ɵGLOBAL_STORE,
+  ɵresolveThreadOwner,
 } from "@copilotkit/runtime/v2";
 import {
   isMaybeRun,
   notRun,
   withdrawnBeforeRunning,
 } from "@openbot/shared/approval-outcomes";
+import { personError } from "@openbot/shared/person-messages";
 import { signalRunnerStop } from "@openbot/toolkit/run-stop";
 import { asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { of } from "rxjs";
 import type { Database } from "../db/client";
 import { localThreadRuns, localThreads } from "../db/schema/threads";
 import {
@@ -411,6 +415,36 @@ export function writtenHistory(
   return keepHistory(cut === undefined ? base : base.slice(0, cut + 1), next);
 }
 
+/**
+ * Escouade (#599) : vrai quand un « Régénérer » couperait une étape déjà faite, un appel d'outil ou
+ * son résultat, après le dernier message renvoyé (`regenerateCut`). Le collègue IA repartirait sans
+ * elle, et la referait : `run()` refuse un tel run.
+ */
+export function cutsActions(base: unknown[], sent: SentMessages): boolean {
+  const cut = regenerateCut(base, sent);
+  if (cut === undefined) return false;
+  return base
+    .slice(cut + 1)
+    .some(
+      (message) =>
+        madeCalls(message).length > 0 || answeredCall(message) !== undefined,
+    );
+}
+
+/**
+ * Escouade (#599) : tout ce qu'envoie un « Régénérer » refusé, son refus et son code. L'app le lit
+ * au catalogue (`shared/person-messages.ts`) dans la langue de l'interface, et ne propose pas de
+ * relance.
+ */
+function redoRefused() {
+  const { error, code } = personError("conversation.retry_would_redo");
+  return of<BaseEvent>({
+    type: EventType.RUN_ERROR,
+    message: error,
+    code,
+  } as BaseEvent);
+}
+
 /** Les routes du runtime qui servent une conversation, et où elles disent laquelle. */
 type RuntimeRoute = { method: string; threadId?: string };
 
@@ -737,20 +771,49 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     if (this.locks.blocks(request.threadId, request.input.runId)) {
       throw new ThreadAlreadyRunningError();
     }
+    const sent = {
+      runId: request.input.runId,
+      ids: (request.input.messages ?? []).flatMap((message) => {
+        const id = messageId(message);
+        return id === undefined ? [] : [id];
+      }),
+      mayCut:
+        !isServerRun(request) &&
+        (request.input as { resume?: unknown }).resume === undefined,
+    };
+    if (this.#wouldRedo(request, sent)) return redoRefused();
     const agent: unknown = request.agent;
     if (typeof agent === "object" && agent !== null) {
-      this.#sent.set(agent, {
-        runId: request.input.runId,
-        ids: (request.input.messages ?? []).flatMap((message) => {
-          const id = messageId(message);
-          return id === undefined ? [] : [id];
-        }),
-        mayCut:
-          !isServerRun(request) &&
-          (request.input as { resume?: unknown }).resume === undefined,
-      });
+      this.#sent.set(agent, sent);
     }
     return super.run(request);
+  }
+
+  /**
+   * Escouade (#599) : vrai quand ce run est un « Réessayer » ou un « Régénérer » qui effacerait des
+   * étapes déjà faites (`cutsActions`). Le run est alors refusé avant de partir : rien n'est coupé,
+   * en mémoire ni en base, et le collègue IA ne refait rien.
+   *
+   * LU DANS LA MÉMOIRE, PAS EN BASE. Le run précédent y est dès sa fin (`appendRun`, synchrone),
+   * alors que son écriture en base attend son tour (`#enqueue`). La lecture est synchrone, comme le
+   * contrôle `isRunning` du runtime qui suit : aucun run ne peut finir entre les deux. C'est ce qui
+   * ferme la fenêtre que la relecture de l'app laisse ouverte (#527) : un run qui finit entre cette
+   * relecture et l'arrivée de la relance.
+   *
+   * LES REFUS DU RUNTIME D'ABORD. Une conversation d'une autre personne, ou un run en cours : le
+   * runtime refuse lui-même (`super.run`), et ce refus ne dit rien de ce que la conversation contient.
+   * Avec `onConcurrentRun: "supersede"`, un run en cours serait remplacé sans que cette garde lise
+   * ses étapes ; ce déploiement ne le règle pas (`index.ts`).
+   */
+  #wouldRedo(
+    request: Parameters<InMemoryAgentRunner["run"]>[0],
+    sent: SentMessages,
+  ): boolean {
+    const owner = ɵresolveThreadOwner(request.ownerId);
+    if (!ɵGLOBAL_STORE.canClaim(request.threadId, owner)) return false;
+    const store = ɵGLOBAL_STORE.peek(request.threadId);
+    if (!store || store.isRunning || store.stopRequested) return false;
+    return cutsActions(store.messagesSnapshot, sent);
   }
 
   /**

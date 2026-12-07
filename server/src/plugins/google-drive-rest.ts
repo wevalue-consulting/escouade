@@ -1,4 +1,13 @@
 import { cutAtCodeUnits } from "../channels/text";
+import {
+  officeToolResult,
+  officeWithoutReader,
+} from "../documents/office-result";
+import {
+  claimsToBeLegacyOffice,
+  claimsToBeOffice,
+  officeFileRefusal,
+} from "../documents/office-text";
 import { surUneLigne } from "../documents/pdf-text";
 import { appsPage } from "../edition";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
@@ -134,7 +143,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file_content",
     description:
-      "Read the text of one file in your Google Drive, by its id. Google Docs, Sheets and Slides are exported as text.",
+      "Read the text of one file in your Google Drive, by its id. Google Docs, Sheets and Slides are exported as text; Word and OpenDocument text documents are read as Markdown, and Excel and OpenDocument spreadsheets value by value, each with its sheet and cell.",
     inputSchema: {
       type: "object",
       properties: {
@@ -148,8 +157,16 @@ const TOOLS: readonly McpTool[] = Object.freeze([
 /**
  * `signal` : Escouade (#379), l'arrêt du tour. Chaque requête s'arrête avec lui, corps compris :
  * tout ici est une lecture (`arret-des-appels.ts`).
+ *
+ * `actorId` : Escouade (#571), la personne pour qui on lit, que le transport passe à chaque
+ * connecteur (`plugin-store/calls.ts`). Un document Word ou OpenDocument se lit dans sa voie.
  */
-type Connection = { url: string; token?: string; signal?: AbortSignal };
+type Connection = {
+  url: string;
+  token?: string;
+  actorId?: string;
+  signal?: AbortSignal;
+};
 
 /**
  * No credential is needed to know what this adapter can do, because the answer is in this file.
@@ -680,7 +697,29 @@ async function appeler(
      * reason an unknown tool counts as a write: guessing permissively here is not recoverable, since
      * nothing downstream can tell garbage from content.
      */
-    if (!exportAs && !isTextual(file.mimeType)) {
+    /*
+     * Escouade (#571) : un document Word ou OpenDocument téléversé tel quel (pas un Google Doc, qui
+     * s'exporte) se lit par le même lecteur isolé qu'une pièce jointe (`documents/office-result.ts`).
+     * L'ancien format binaire (`.doc`, `.xls`) est refusé avant tout téléchargement, en le disant.
+     */
+    const office =
+      !exportAs && claimsToBeOffice(file.mimeType, file.name ?? "");
+    const shownName = markdownText(sansAdresse(oneLine(file.name)) || fileId);
+    if (
+      !exportAs &&
+      !office &&
+      claimsToBeLegacyOffice(file.mimeType, file.name ?? "")
+    ) {
+      return {
+        ...failure(officeFileRefusal("legacy", shownName)),
+        definitive: true,
+      };
+    }
+    if (office && !connection.actorId) {
+      return { ...failure(officeWithoutReader(shownName)), definitive: true };
+    }
+
+    if (!exportAs && !office && !isTextual(file.mimeType)) {
       return failure(
         `${markdownLine(sansAdresse(oneLine(file.name)) || fileId)} is a ${markdownText(sansAdresse(oneLine(file.mimeType)) || "binary")} file, which this connector cannot read as text. Its metadata and link are available, and somebody can open it themselves.`,
       );
@@ -697,6 +736,16 @@ async function appeler(
           alt: "media",
         });
     if (!content.ok) return failure(content.message);
+
+    if (office) {
+      return officeToolResult({
+        response: content.response,
+        head: markdownLine(oneLine(file.name) || fileId),
+        name: shownName,
+        reader: connection.actorId ?? "",
+        source: "Google Drive",
+      });
+    }
 
     const { text, cut } = await readOpening(content.response);
     // Named, because a model handed only the body cannot cite what it read. The body stays the

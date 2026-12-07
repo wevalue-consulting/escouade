@@ -251,7 +251,7 @@ button[data-action="save"] { flex: none; background: var(--primary); color: var(
 button[data-action="save"]:hover { background: color-mix(in oklch, var(--primary) 85%, #000); }
 button[data-action="discard"], button[data-action="back"] { flex: none; }
 button:disabled { opacity: 0.5; cursor: default; }
-button:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent); }
+button:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring); }
 `;
 
 /** What the mark says, as words: the same words its parts show, for a screen reader and a test. */

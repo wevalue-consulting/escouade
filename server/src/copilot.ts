@@ -768,12 +768,12 @@ export function builtInAgentConfiguration(
     mode?: RunMode;
     usesComputer?: boolean;
     /**
-     * Escouade (#82) : l'équipe qu'un chef d'équipe peut consulter dans ce tour, lue avec son outil
-     * `run_subagent` (`equipeDuChef`). Présente, le prompt porte la section `team_lead`.
+     * Escouade (#82, spec 16) : les collègues que ce collègue peut consulter dans ce tour, lus avec
+     * son outil `run_subagent` (`equipeDuChef`). Présente, le prompt porte la section `consultation`.
      */
     equipe?: readonly Coequipier[];
     /**
-     * Escouade (#150) : le tour d'un spécialiste consulté par un chef d'équipe. Son modèle ne reçoit
+     * Escouade (#150) : le tour d'un spécialiste consulté par un autre collègue. Son modèle ne reçoit
      * pas les deux outils d'état que le runtime ajoute à tout tour (`RUNTIME_STATE_TOOLS`) : la liste
      * blanche d'une consultation tient au fournisseur, à la lettre.
      */
@@ -892,11 +892,12 @@ export function builtInAgentConfiguration(
             ),
           ]),
       /*
-       * Escouade (#82) : comment un chef d'équipe travaille avec son équipe, juste après ce qu'il fait
-       * (son rôle) et avant les consignes de la personne. La liste est celle du tour.
+       * Escouade (#82, spec 16 question 7) : comment un collègue qui a des droits `bot` consulte les
+       * autres, juste après ce qu'il fait (son rôle) et avant les consignes de la personne. La liste
+       * est celle du tour.
        */
       ...(run.equipe
-        ? promptSection("team_lead", consignesDuChef(run.equipe))
+        ? promptSection("consultation", consignesDuChef(run.equipe))
         : []),
       ...promptSection("person_instructions", standing),
       /*
@@ -1755,7 +1756,7 @@ async function buildAgent(
     timeZone?: string,
     /** What the Bot is told for the skill this run's message picked. See `picked-skill.ts`. */
     pickedSkill?: string,
-    /** Escouade (#82) : l'équipe d'un chef d'équipe, pour la section `team_lead`. */
+    /** Escouade (#82) : les collègues qu'il peut consulter, pour la section `consultation`. */
     equipe?: readonly Coequipier[] | null,
   ) => {
     /*
@@ -1906,7 +1907,7 @@ async function buildAgent(
           : tool,
       );
       signal.throwIfAborted();
-      // Escouade (#82) : l'équipe d'un chef d'équipe, relue à chaque tour avec son `run_subagent`.
+      // Escouade (#82) : les collègues qu'il peut consulter, relus à chaque tour avec `run_subagent`.
       const equipe = await equipeDuChef(passing);
       signal.throwIfAborted();
       const tools = passing.length > 0 ? [...offered, ...passing] : offered;

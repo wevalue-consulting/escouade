@@ -244,11 +244,11 @@ export function PluginBotPage({
     return (
       <PageShell
         backButton={{ label: paths.pluginsLabel, linkProps: paths.plugins() }}
-        title={t("Plugins", "Plugins")}
+        title={t("Applications", "Plugins")}
       >
         <p className="mt-12 text-destructive text-sm" role="alert">
           {t(
-            "Impossible de charger les plugins. Rechargez la page.",
+            "Impossible de charger les applications. Rechargez la page.",
             "Couldn't load plugins. Reload the page.",
           )}
         </p>

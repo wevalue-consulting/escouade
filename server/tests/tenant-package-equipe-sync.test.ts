@@ -12,8 +12,9 @@ import {
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /*
- * Escouade (#80) : la synchronisation du paquet et ce qu'un administrateur fait à l'écran.
- * Le paquet l'emporte sur ce qu'il déclare (marqueur de chef d'équipe, droits `bot`), l'écran ajoute.
+ * Escouade (#80, spec 16) : la synchronisation du paquet et ce qu'un administrateur fait à l'écran.
+ * Le paquet l'emporte sur ce qu'il déclare (droits `bot`), l'écran ajoute. Le marqueur de chef
+ * d'équipe n'existe plus : la synchronisation réécrit la configuration déclarée, sans ses clés.
  */
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
@@ -64,7 +65,7 @@ function team() {
     productName: "Escouade",
     stylesheet: null,
     agents: [
-      agent(ids.chef, { teamLead: true, canAsk: [ids.a, ids.b] }),
+      agent(ids.chef, { canAsk: [ids.a, ids.b] }),
       agent(ids.a),
       agent(ids.b),
     ],
@@ -201,51 +202,32 @@ describe("droits `bot` du paquet", () => {
   });
 });
 
-describe("marqueur de chef d'équipe", () => {
-  test("le paquet écrit teamLead et teamLeadFromPackage", async () => {
-    const { ids, loaded } = team();
-    await synchronizeTenantPackage(database, loaded);
-    expect(await configurationOf(ids.chef)).toMatchObject({
-      systemPrompt: "Aide.",
-      teamLead: true,
-      teamLeadFromPackage: true,
-    });
-    expect(await configurationOf(ids.a)).toEqual({ systemPrompt: "Aide." });
-  });
+describe("les clés du marqueur de chef d'équipe, d'avant la spec 16", () => {
+  /** Les deux clés qu'une version d'avant écrivait : au nom du paquet, ou d'un administrateur. */
+  const ANCIENNES = [
+    { teamLead: true, teamLeadFromPackage: true },
+    { teamLead: true, teamLeadFromPackage: false },
+    { teamLead: true },
+    { teamLead: false },
+  ];
 
-  test("un marqueur que le paquet déclare revient s'il a été retiré à la main", async () => {
-    const { ids, loaded } = team();
-    await synchronizeTenantPackage(database, loaded);
-    await setConfiguration(ids.chef, {
-      systemPrompt: "Aide.",
-      teamLead: false,
-    });
-    await synchronizeTenantPackage(database, loaded);
-    expect(await configurationOf(ids.chef)).toMatchObject({
-      teamLead: true,
-      teamLeadFromPackage: true,
-    });
-  });
+  test.each(ANCIENNES)(
+    "après un démarrage, aucun collègue du paquet ne garde %o",
+    async (cles) => {
+      const { ids, loaded } = team();
+      await synchronizeTenantPackage(database, loaded);
+      for (const id of [ids.chef, ids.a, ids.b])
+        await setConfiguration(id, { systemPrompt: "Aide.", ...cles });
+      await synchronizeTenantPackage(database, {
+        ...loaded,
+        checksum: randomUUID(),
+      });
+      for (const id of [ids.chef, ids.a, ids.b])
+        expect(await configurationOf(id)).toEqual({ systemPrompt: "Aide." });
+    },
+  );
 
-  test("un marqueur posé à l'écran sur un collègue que le paquet ne déclare pas chef reste", async () => {
-    const { ids, loaded } = team();
-    await synchronizeTenantPackage(database, loaded);
-    await setConfiguration(ids.a, { systemPrompt: "Aide.", teamLead: true });
-
-    await synchronizeTenantPackage(database, {
-      ...loaded,
-      checksum: randomUUID(),
-    });
-    const kept = await configurationOf(ids.a);
-    expect(kept.teamLead).toBe(true);
-    expect(kept).not.toHaveProperty("teamLeadFromPackage");
-    // Le reste de la configuration vient toujours du paquet.
-    expect(kept.systemPrompt).toBe("Aide.");
-    // Un collègue sans marqueur n'en reçoit aucun, pas même `teamLead: null`.
-    expect(await configurationOf(ids.b)).toEqual({ systemPrompt: "Aide." });
-  });
-
-  test("un marqueur posé à l'écran reste aussi dans une configuration enregistrée en chaîne JSON", async () => {
+  test("elles partent aussi d'une configuration enregistrée en chaîne JSON", async () => {
     const { ids, loaded } = team();
     await synchronizeTenantPackage(database, loaded);
     await database
@@ -255,99 +237,48 @@ describe("marqueur de chef d'équipe", () => {
         configuration: sql`to_jsonb(${JSON.stringify({
           systemPrompt: "Aide.",
           teamLead: true,
+          teamLeadFromPackage: true,
         })}::text)`,
       })
-      .where(eq(agents.id, ids.a));
-    await synchronizeTenantPackage(database, loaded);
-    expect((await configurationOf(ids.a)).teamLead).toBe(true);
-  });
-
-  test("un marqueur que le paquet ne déclare plus est retiré au démarrage suivant", async () => {
-    const { ids, loaded } = team();
-    await synchronizeTenantPackage(database, loaded);
-    await synchronizeTenantPackage(
-      database,
-      withAgents(loaded, (row) => ({ ...row, teamLead: undefined })),
-    );
-    const removed = await configurationOf(ids.chef);
-    expect(removed).not.toHaveProperty("teamLead");
-    expect(removed).not.toHaveProperty("teamLeadFromPackage");
-    expect(removed.systemPrompt).toBe("Aide.");
-  });
-
-  test("un chef d'équipe retiré du paquet perd le marqueur que le paquet lui avait donné", async () => {
-    const { ids, loaded } = team();
-    await synchronizeTenantPackage(database, loaded);
+      .where(eq(agents.id, ids.chef));
     await synchronizeTenantPackage(database, {
       ...loaded,
       checksum: randomUUID(),
-      agents: loaded.agents.filter(({ id }) => id !== ids.chef),
     });
     expect(await configurationOf(ids.chef)).toEqual({ systemPrompt: "Aide." });
-    expect(await botGrantsOf(ids.chef)).toEqual([]);
   });
 
-  test("un chef d'équipe renommé : l'ancien identifiant perd le marqueur, le nouveau l'a", async () => {
+  test("la synchronisation n'en écrit aucune, et les droits `bot` du paquet restent", async () => {
     const { ids, loaded } = team();
     await synchronizeTenantPackage(database, loaded);
-    const renamed = `${ids.chef}-bis`;
-    createdAgentIds.push(renamed);
-    await synchronizeTenantPackage(
-      database,
-      withAgents(loaded, (row) =>
-        row.id === ids.chef ? { ...row, id: renamed } : row,
-      ),
+    for (const id of [ids.chef, ids.a, ids.b])
+      expect(await configurationOf(id)).toEqual({ systemPrompt: "Aide." });
+    expect((await botGrantsOf(ids.chef)).map(({ ref }) => ref).sort()).toEqual(
+      [ids.a, ids.b].sort(),
     );
-    expect(await configurationOf(ids.chef)).toEqual({ systemPrompt: "Aide." });
-    expect(await configurationOf(renamed)).toMatchObject({
+  });
+
+  test("un collègue sorti du paquet garde ses clés, que plus rien ne lit : pas d'UPDATE, pas de migration", async () => {
+    const { ids, loaded } = team();
+    await synchronizeTenantPackage(database, loaded);
+    await setConfiguration(ids.a, {
+      systemPrompt: "Aide.",
       teamLead: true,
       teamLeadFromPackage: true,
     });
-  });
-
-  test("un collègue sorti du paquet garde le marqueur qu'un administrateur lui a posé", async () => {
-    const { ids, loaded } = team();
-    await synchronizeTenantPackage(database, loaded);
-    await setConfiguration(ids.a, { systemPrompt: "Aide.", teamLead: true });
     await synchronizeTenantPackage(database, {
       ...loaded,
       checksum: randomUUID(),
       agents: loaded.agents.filter(({ id }) => id !== ids.a),
     });
-    expect((await configurationOf(ids.a)).teamLead).toBe(true);
-  });
-
-  test("écran, déclaré, plus déclaré : le marqueur de l'administrateur reste", async () => {
-    const { ids, loaded } = team();
-    await synchronizeTenantPackage(database, loaded);
-    await setConfiguration(ids.a, { systemPrompt: "Aide.", teamLead: true });
-
-    // Le paquet déclare ensuite le même marqueur : le crédit reste à l'administrateur.
-    const declared = withAgents(loaded, (row) =>
-      row.id === ids.a ? { ...row, teamLead: true } : row,
-    );
-    await synchronizeTenantPackage(database, declared);
     expect(await configurationOf(ids.a)).toEqual({
       systemPrompt: "Aide.",
       teamLead: true,
-      teamLeadFromPackage: false,
+      teamLeadFromPackage: true,
     });
-    // Un second démarrage ne change pas le crédit.
-    await synchronizeTenantPackage(database, {
-      ...declared,
-      checksum: randomUUID(),
-    });
-    expect((await configurationOf(ids.a)).teamLeadFromPackage).toBe(false);
-
-    // Le paquet cesse de le déclarer : le marqueur posé à l'écran reste.
-    await synchronizeTenantPackage(database, {
-      ...loaded,
-      checksum: randomUUID(),
-    });
-    expect((await configurationOf(ids.a)).teamLead).toBe(true);
   });
 
-  test("un collègue passé en distant ne garde pas le marqueur posé à l'écran", async () => {
+  test("un collègue passé en distant ne garde que sa configuration déclarée", async () => {
     const { ids, loaded } = team();
     await synchronizeTenantPackage(database, loaded);
     await setConfiguration(ids.a, { systemPrompt: "Aide.", teamLead: true });

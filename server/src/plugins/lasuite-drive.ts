@@ -3,6 +3,7 @@
 
 import {
   ACCEPTED_PDF_MIME,
+  MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
   mediaTypeOf,
 } from "@openbot/shared/attachments";
@@ -15,6 +16,15 @@ import {
   pdfFileRefusal,
   surUneLigne,
 } from "../documents/pdf-text";
+import {
+  officeToolResult,
+  officeWithoutReader,
+} from "../documents/office-result";
+import {
+  claimsToBeLegacyOffice,
+  claimsToBeOffice,
+  officeFileRefusal,
+} from "../documents/office-text";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
 import { laSuiteDriveFor } from "./catalogue";
 import { asResult, isTextual, readOpening } from "./google-drive-rest";
@@ -151,7 +161,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read one Drive file by its fileId: its name, type, size and dates, and its text when it is a text file (plain text, Markdown, CSV, JSON…) or a PDF. Other files (office documents, images) are described, not read. Reads only.",
+      "Read one Drive file by its fileId: its name, type, size and dates, and its text when it is a text file (plain text, Markdown, CSV, JSON…), a PDF, a Word or OpenDocument text document, or an Excel or OpenDocument spreadsheet (each value with its sheet and cell). Other files (presentations, images) are described, not read. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -928,7 +938,19 @@ async function appeler(
     }
     const pdf =
       mediaTypeOf(mimeType) === ACCEPTED_PDF_MIME || /\.pdf$/i.test(name);
-    if (!pdf && !isTextual(mimeType)) {
+    /*
+     * Escouade (#571) : un document Word ou OpenDocument se lit par le même lecteur isolé qu'une
+     * pièce jointe (`documents/office-result.ts`), après le téléchargement, qui garde ses portes.
+     * L'ancien format binaire (`.doc`, `.xls`) est refusé avant, en le disant.
+     */
+    const office = !pdf && claimsToBeOffice(mimeType, name);
+    if (!pdf && !office && claimsToBeLegacyOffice(mimeType, name)) {
+      return {
+        ...refusal(`${header}\n\n${officeFileRefusal("legacy", inline)}`),
+        identifiers,
+      };
+    }
+    if (!pdf && !office && !isTextual(mimeType)) {
       return {
         ...refusal(
           `${header}\n\nThis is a ${shownType || "binary"} file, which this connector cannot read as text. Give the person its link.`,
@@ -942,6 +964,19 @@ async function appeler(
         ...refusal(
           `${productName()} n'a pas lu « ${inline} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
         ),
+        identifiers,
+      };
+    }
+    if (office && !connection.actorId) {
+      return { ...refusal(officeWithoutReader(inline)), identifiers };
+    }
+    if (
+      office &&
+      typeof item.size === "number" &&
+      item.size > MAX_OFFICE_BYTES
+    ) {
+      return {
+        ...refusal(officeFileRefusal("too-large", inline)),
         identifiers,
       };
     }
@@ -1030,6 +1065,18 @@ async function appeler(
         text: `${header}\n(PDF, ${pages} page${pages > 1 ? "s" : ""})\n\n${pdfText}${note ? `\n\n${note}` : ""}`,
         isError: false,
         truncated: truncated !== false,
+        identifiers,
+      };
+    }
+    if (office) {
+      return {
+        ...(await officeToolResult({
+          response,
+          head: header,
+          name: inline,
+          reader: connection.actorId ?? "",
+          source: "Fichiers",
+        })),
         identifiers,
       };
     }

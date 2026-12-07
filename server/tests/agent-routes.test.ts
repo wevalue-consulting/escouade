@@ -378,8 +378,6 @@ describe("agent lifecycle routes", () => {
             ownerUserId: null,
             systemOwned: true,
             visibility: "public",
-            // Escouade (#86) : un chef d'équipe, que la liste dit pour la pastille du béret.
-            isTeamLead: true,
           }),
         ];
       },
@@ -396,7 +394,6 @@ describe("agent lifecycle routes", () => {
           roleDescription: validInput.roleDescription,
           avatarSeed: "expense-manager",
           assignedToMe: false,
-          isTeamLead: false,
           visibility: "private",
           hidden: false,
           pinned: false,
@@ -420,7 +417,6 @@ describe("agent lifecycle routes", () => {
           roleDescription: validInput.roleDescription,
           avatarSeed: "expense-manager",
           assignedToMe: false,
-          isTeamLead: false,
           visibility: "private",
           hidden: false,
           pinned: false,
@@ -444,7 +440,6 @@ describe("agent lifecycle routes", () => {
           roleDescription: validInput.roleDescription,
           avatarSeed: "expense-manager",
           assignedToMe: false,
-          isTeamLead: true,
           visibility: "public",
           hidden: false,
           pinned: false,
@@ -795,13 +790,7 @@ describe("which Bots a Bot may hand work to", () => {
       reachable: ["knowledge"],
       // No canHandOn reader was wired, and a Bot nothing can vouch for is not offered grants.
       grantable: false,
-      // Escouade (#81) : no team reader either, so nothing is a team lead or comes from the package.
-      teamLead: {
-        on: false,
-        fromPackage: false,
-        alsoByAdmin: false,
-        markable: false,
-      },
+      // Escouade (#81) : no team reader either, so nothing comes from the package. Spec 16 : no team lead.
       fromPackage: [],
     });
   });

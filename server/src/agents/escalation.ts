@@ -99,6 +99,39 @@ function freeText(part: QuestionPart): QuestionPart {
 }
 
 /**
+ * Escouade (#585) : le texte de chaque décision d'une question, telle que la route la reçoit : son
+ * titre, sa question, puis une ligne `- …` par réponse proposée. Un bloc par décision, que le partage
+ * privé joint à la question et à son pourquoi (`asking`, agents/handoff-tool.ts), et que la carte du
+ * propriétaire montre donc avec elles.
+ *
+ * AUCUN DEUX-POINTS ENTRE LE TITRE ET LA QUESTION. Le masquage de l'aperçu (`maskSecretsInText`)
+ * prend `token :` ou `password=` pour un secret, même d'une ligne à l'autre : un titre « Token »
+ * suivi de « : » ferait refuser une question qui n'en cache aucun.
+ */
+export function partsText(
+  parts: readonly QuestionPart[] | undefined,
+): string[] {
+  return (parts ?? []).map((part) =>
+    [
+      part.header,
+      part.question,
+      ...(part.options ?? []).map((option) => `- ${option}`),
+    ].join("\n"),
+  );
+}
+
+/**
+ * Escouade (#585) : les décisions qui partiraient avec ces arguments, en texte ({@link partsText}),
+ * lues par le même schéma que l'outil, donc les espaces autour coupés, comme la route les reçoit. Une
+ * liste de réponses vide, que `freeText` retire avant la route, ne donne déjà aucune ligne. Rien
+ * quand l'outil refuse ces arguments : la question n'est alors posée à personne.
+ */
+export function partsShared(args: unknown): string[] {
+  const parsed = parameters.safeParse(args);
+  return parsed.success ? partsText(parsed.data.parts) : [];
+}
+
+/**
  * The route this template ships with: the person who is already here.
  *
  * It sends nothing anywhere, and that is the whole point. The Bot is in a conversation with the
@@ -182,8 +215,18 @@ export function escalationTool(options: {
    * `private_share_send_failed` et l'accord, à la place.
    */
   privateShareApproval?: string;
+  /**
+   * Escouade (#560) : d'autres personnes que le propriétaire liraient cette question, dans un groupe
+   * ou un canal partagé (`questionAudience`, agents/handoff-tool.ts). Ses lignes, `agent.escalated`
+   * comme `agent.escalation_failed`, ne gardent alors ni la question, ni son pourquoi, ni ce que la
+   * route a levé : le collègue IA, le run, qui a été joint ou pourquoi personne ne l'a été,
+   * l'accord pris, et la longueur en caractères de la question et de son pourquoi. Escouade (#585) :
+   * ni ses décisions (`parts`), que cette longueur compte aussi ({@link partsText}).
+   */
+  readByOthers?: true;
 }): GrantedTool {
-  const { from, route, auditStore, privateShareApproval } = options;
+  const { from, route, auditStore, privateShareApproval, readByOthers } =
+    options;
 
   return {
     name: ESCALATE_TOOL,
@@ -253,6 +296,7 @@ export function escalationTool(options: {
       /** What the route threw, if it did, for the row and never for the answer. */
       let thrown: string | undefined;
       let outcome: { reached: string } | { refusal: string };
+      const parts = parsed.data.parts?.map(freeText);
       try {
         outcome = await route({
           actorId: from.actorId,
@@ -262,9 +306,7 @@ export function escalationTool(options: {
           ...(from.initiator ? { initiator: from.initiator } : {}),
           question,
           ...(parsed.data.why ? { why: parsed.data.why } : {}),
-          ...(parsed.data.parts
-            ? { parts: parsed.data.parts.map(freeText) }
-            : {}),
+          ...(parts ? { parts } : {}),
         });
       } catch (error) {
         /*
@@ -308,19 +350,42 @@ export function escalationTool(options: {
                   reason: "private_share_send_failed",
                   approval: privateShareApproval,
                 }
-              : {
-                  bot: from.botId,
-                  run: from.runId,
-                  question,
-                  ...(parsed.data.why ? { why: parsed.data.why } : {}),
-                  ...("reached" in outcome
-                    ? { reached: outcome.reached }
-                    : { reason: outcome.refusal }),
-                  // The route's own words, only when it threw them. `reason` above is the sentence the
-                  // Bot was given; this is what actually went wrong, which is the pair `store.ts` keeps
-                  // too.
-                  ...(thrown ? { failure: thrown } : {}),
-                },
+              : readByOthers
+                ? {
+                    // Escouade (#560) : lue par d'autres personnes, la question reste hors du registre.
+                    // Escouade (#585) : ses décisions (`parts`) aussi, comptées dans sa longueur.
+                    bot: from.botId,
+                    run: from.runId,
+                    ...("reached" in outcome
+                      ? { reached: outcome.reached }
+                      : { reason: outcome.refusal }),
+                    characters: [question, parsed.data.why, ...partsText(parts)]
+                      .filter(Boolean)
+                      .join("\n\n").length,
+                    ...(privateShareApproval
+                      ? { approval: privateShareApproval }
+                      : {}),
+                  }
+                : {
+                    bot: from.botId,
+                    run: from.runId,
+                    question,
+                    ...(parsed.data.why ? { why: parsed.data.why } : {}),
+                    ...("reached" in outcome
+                      ? { reached: outcome.reached }
+                      : { reason: outcome.refusal }),
+                    // The route's own words, only when it threw them. `reason` above is the
+                    // sentence the Bot was given; this is what actually went wrong, which is the
+                    // pair `store.ts` keeps too.
+                    ...(thrown ? { failure: thrown } : {}),
+                    /*
+                     * Escouade (#587) : la règle de #560 garde ici la question, que seule la
+                     * personne de la conversation lit, et la ligne le dit. Qui lisait la question
+                     * ne se retrouve pas après coup : à la lecture, une question sans cette marque
+                     * est retirée (`audit-partage-prive.ts`).
+                     */
+                    ownerOnly: true,
+                  },
         });
       }
 

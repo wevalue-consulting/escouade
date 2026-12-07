@@ -31,7 +31,7 @@ import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import { and, asc, desc, eq, isNull, min, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
-import type { HandoffCaps } from "../agents/handoff";
+import { botOfTheSamePerson, type HandoffCaps } from "../agents/handoff";
 import { GROUP_TRANSCRIPT } from "../approvals/outside-content";
 import type { ApprovalContinuation } from "../approvals/types";
 import {
@@ -137,7 +137,17 @@ function memberLine(gate: {
 }
 
 export type GroupMessage = typeof groupMessages.$inferSelect;
-export type GroupBot = { id: string; name: string };
+export type GroupBot = {
+  id: string;
+  name: string;
+  /**
+   * Escouade (#560) : à qui il est, et s'il est privé, tels que son profil le dit. Lus pour décider
+   * si la ligne d'un relais vers lui garde le texte (`botOfTheSamePerson`) ; absents, elle ne le
+   * garde pas. Jamais rendus au navigateur (`list`).
+   */
+  ownerUserId?: string | null;
+  visibility?: string;
+};
 
 /**
  * One queued turn: who it is for, which Bots answer it, and how deep in a Bot-to-Bot chain it is.
@@ -793,6 +803,21 @@ export function createGroupConversations(deps: {
         ? handoffInitiator(turn.fromAgentId, PERSON_INITIATOR)
         : PERSON_INITIATOR;
     const peers = mentionedPeers(reply, bots, speaker.id);
+    /*
+     * Escouade (#560) : personne d'autre que le propriétaire du tour dans ce groupe. Lu une fois, au
+     * premier relais qui part ; une lecture qui échoue se lit « d'autres y sont », et le relais part
+     * quand même : seule sa ligne au registre ne garde pas le texte.
+     */
+    let ownerAlone: Promise<boolean> | undefined;
+    const aloneInGroup = () => {
+      ownerAlone ??= deps.store
+        .members(turn.channelId)
+        .then((members) =>
+          members.every((member) => member === turn.ownerUserId),
+        )
+        .catch(() => false);
+      return ownerAlone;
+    };
     for (const [index, peer] of peers.entries()) {
       /*
        * Les codes du bureau des relais (`handoff.ts`), pour qu'un même plafond se lise d'un seul nom.
@@ -853,7 +878,21 @@ export function createGroupConversations(deps: {
           to: peer.id,
           run: runId,
           depth: depth + 1,
-          task: reply.slice(0, 500),
+          /*
+           * Escouade (#560) : la réponse relayée, seulement quand elle reste à une seule personne : le
+           * propriétaire du tour seul dans le groupe, et le collègue IA qui la reçoit, le sien et
+           * privé. Sinon d'autres personnes l'ont lue, ou le doute demeure : le registre, lu par les
+           * administrateurs, n'en garde que la longueur, comme pour un relais hors d'un groupe
+           * (`agents/handoff.ts`).
+           *
+           * Escouade (#587) : gardée, la ligne le dit (`ownerOnly`). Une ligne d'un groupe ne se
+           * relit pas après coup, car qui était dans le groupe ce jour-là ne se retrouve pas : à la
+           * lecture, une réponse relayée sans cette marque est retirée (`audit-partage-prive.ts`).
+           */
+          ...(botOfTheSamePerson(peer, turn.ownerUserId) &&
+          (await aloneInGroup())
+            ? { task: reply.slice(0, 500), ownerOnly: true }
+            : { characters: reply.length }),
           group: turn.channelId,
         },
       });
@@ -975,6 +1014,12 @@ export function createGroupConversations(deps: {
           flush();
         },
         ownerUserId: turn.ownerUserId,
+        /*
+         * Escouade (#562, spec 16) : sans `continuing`. Un tour adressé par un collègue IA (`@Nom`)
+         * lance le tour d'un autre collègue, comme un relais vers l'avant : le budget de jetons le
+         * contrôle, et son refus finit la ligne comme celui d'un tour de profondeur 0. `subagent`
+         * reste le déclencheur de la télémétrie.
+         */
         telemetry: {
           trigger: turn.fromAgentId ? "subagent" : "human",
           surface: "web",
@@ -1323,7 +1368,8 @@ export function createGroupConversations(deps: {
       const messages = await deps.store.list(channel);
       const people = await deps.store.people(channel);
       return {
-        bots,
+        // Escouade (#560) : le nom et l'identifiant, comme avant ; à qui il est reste au serveur.
+        bots: bots.map(({ id, name }) => ({ id, name })),
         people: people.map((person, index) => ({
           ...person,
           // The first member made the group, and is the one who may take others out of it.

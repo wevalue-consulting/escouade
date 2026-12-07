@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
+import { z } from "zod";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
+import {
+  failedRequest,
+  invalidRequest,
+  type PersonError,
+  personError,
+} from "@openbot/shared/person-messages";
 import {
   type ApprovalContinuation,
   currentApprovalContext,
@@ -188,6 +195,24 @@ export type ApprovalCandidate = {
    * mailbox is never answered by an approval, a denial or a saved rule about another.
    */
   account?: string;
+  /**
+   * Escouade (#586) : les arguments portent un texte confié en privé qui part peut-être vers une
+   * autre personne : un relais vers le collègue IA d'une autre personne, ou dans le doute. Le
+   * registre, lu par les administrateurs, ne garde alors de la décision de la porte aucune phrase
+   * libre, ni celle du relecteur automatique, ni une raison bâtie sur les arguments : la ligne
+   * `approval.evaluated` ne garde que la décision et ses champs codés (`outcomeAuRegistre` dans
+   * ./service.ts). La carte de la personne, elle, garde la raison entière. Hors de l'empreinte : ce
+   * n'est pas ce que la personne valide.
+   */
+  contenuPourAutrui?: true;
+  /**
+   * Escouade (#587) : le contraire, sans aucun doute : un relais vers un collègue IA privé de la même
+   * personne (`botOfTheSamePerson`, la règle de #560). La ligne `approval.evaluated` garde la raison
+   * du relecteur et porte la marque `ownerOnly`. Sans elle, le lecteur du registre ne distingue pas
+   * cette ligne d'une ligne écrite avant #586, et en retire la raison (../audit-partage-prive.ts).
+   * Hors de l'empreinte, comme `contenuPourAutrui`.
+   */
+  ownerOnly?: true;
 };
 export type ApprovalAction = ApprovalCandidate & {
   runId: string;
@@ -430,6 +455,12 @@ export type ApprovalPolicyStore = {
      * the one action they are (approvals/rule-backtest.ts).
      */
     call?: { runId: string; toolCallId: string };
+    /**
+     * Escouade (#587) : la raison reste parce que le texte ne quitte pas la personne
+     * (`ApprovalCandidate.ownerOnly`). La ligne porte alors la marque `ownerOnly`, que lit le
+     * lecteur du registre.
+     */
+    ownerOnly?: true;
   }): Promise<void>;
 };
 export type ApprovalPermit = {
@@ -508,8 +539,21 @@ export const SERVED_LIKE_LIMIT = 20;
 /** Whether an approval may be answered with "Always allow here". Shared with the browser. */
 export { offersStandingRule } from "@openbot/shared/standing-rule";
 export class ApprovalRefusedError extends Error {
-  constructor(message: string) {
-    super(message);
+  /**
+   * Escouade (#196) : la réponse que la route donne à la personne, un code du catalogue
+   * (`shared/person-messages.ts`) ; `message` en est la phrase `error`, mot pour mot, celle que lit
+   * aussi le collègue IA. Un refus qu'une personne peut voir, depuis une route de `/api/approvals`,
+   * porte son code. Une phrase seule prend `request.invalid` et garde sa phrase dans `error` : un
+   * refus qu'aucune personne ne lit par son code (rendu au collègue IA par `/computer/:botId`, qui
+   * lit `error`, ou levé pendant la reprise d'une action ou d'une réponse), ou une saisie que
+   * l'interface n'envoie pas.
+   */
+  readonly body: PersonError;
+  constructor(refusal: string | PersonError) {
+    const body =
+      typeof refusal === "string" ? invalidRequest(refusal) : refusal;
+    super(body.error);
+    this.body = body;
     this.name = "ApprovalRefusedError";
   }
 }
@@ -541,10 +585,36 @@ export class ApprovalAlreadyAnsweredError extends ApprovalRefusedError {
   }
 }
 export class ApprovalNotFoundError extends Error {
+  readonly body = personError("approval.not_found");
   constructor() {
-    super("This approval could not be found.");
+    super(personError("approval.not_found").error);
     this.name = "ApprovalNotFoundError";
   }
+}
+/**
+ * Escouade (#196) : la réponse d'une erreur des routes des validations, avec son code du catalogue
+ * (`shared/person-messages.ts`) ; `error` garde le message, mot pour mot. Un refus et une demande
+ * introuvable portent le leur, une saisie refusée par le schéma prend `request.invalid`, une panne
+ * inattendue `request.failed`. Le statut ne change pas : chaque route garde le sien.
+ */
+export function approvalErrorBody(error: Error): PersonError {
+  if (
+    error instanceof ApprovalRefusedError ||
+    error instanceof ApprovalNotFoundError
+  )
+    return error.body;
+  if (error instanceof z.ZodError) return invalidRequest(error.message);
+  return failedRequest(error.message);
+}
+/**
+ * Escouade (#196) : une phrase fixe relayée (l'échec du modèle d'un assistant, le refus de consignes),
+ * par le code du catalogue dont c'est la phrase anglaise ; une autre garde `request.failed`.
+ */
+export function relayedRefusal(
+  message: string,
+  known: readonly PersonError[],
+): PersonError {
+  return known.find((body) => body.error === message) ?? failedRequest(message);
 }
 /**
  * The file or page an action was aimed at, for its approval rows on the trail: without it a decision
@@ -618,7 +688,7 @@ export function parseApprovalContinuation(
 ): ApprovalContinuation {
   if (!value || typeof value !== "object")
     throw new ApprovalRefusedError(
-      "The interrupted conversation is unavailable.",
+      personError("approval.conversation_unavailable"),
     );
   const input = value as Partial<ApprovalContinuation>;
   if (

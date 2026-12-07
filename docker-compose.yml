@@ -124,9 +124,9 @@ services:
       # server reaches it on.
       DATABASE_URL: postgres://openbot:openbot@postgres:5432/openbot
       AGENT_COMPUTER_URL: http://agent-computer:4100
-      # Per-Bot computers too, which is not automatic: the supervisor publishes each on a loopback
-      # port unless `COMPUTER_NETWORK` names this project's `default` network, and a loopback port on
-      # the host is not one this container can open. Whoever starts this service sets that as well.
+      # Per-Bot computers too: the supervisor puts each on `COMPUTER_NETWORK`, which is the computers'
+      # network below unless the deployment says otherwise (Escouade, #550), and this container joins
+      # that network to reach them by name. A loopback port on the host is not one it can open.
       #
       # `-` and not `:-`: unset is the supervisor, as it always was, and set empty is no supervisor,
       # which is how OpenBot Desktop runs the personal edition on its one computer.
@@ -214,11 +214,13 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    # Both: `data` for the database, `default` for the Bots, the computers and the supervisor. This is
-    # the one service the note on `networks:` at the end of this file says may sit on both.
+    # Both: `data` for the database, `default` for the Bots and the supervisor. This is the one service
+    # the note on `networks:` at the end of this file says may sit on both. Escouade (#550) : et
+    # `ordinateurs`, pour joindre les ordinateurs par leur nom ; il n'en sort pas par là.
     networks:
       - data
       - default
+      - ordinateurs
 
   # The routines worker, from the same image: the server's own sweep in a loop. See
   # `worker/src/index.ts` for why a local deployment has this rather than a CronJob.
@@ -318,6 +320,10 @@ services:
       # loopback, so on a laptop it is given `http://127.0.0.1:<port>`, which in here is this
       # container. OpenBot Desktop sets it; unset, nothing is relayed (loopback-relay.ts).
       COMPUTER_LOOPBACK_RELAYS: ${COMPUTER_LOOPBACK_RELAYS:-}
+      # Escouade (#550) : le seul chemin vers l'extérieur depuis le réseau `ordinateurs`, ci-dessous.
+      # Le filtre du poste y enchaîne toute connexion qu'il admet, et lui demande la résolution des
+      # noms, que ce réseau ne donne plus. L'installation d'essai le vide (`docker/compose/essai.yml`).
+      SORTIE_URL: http://sortie:3128
     # Where the relays above send a laptop's loopback address: this machine. As for the server.
     extra_hosts:
       - "host.docker.internal:${OPENBOT_HOST_GATEWAY:-host-gateway}"
@@ -332,6 +338,56 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    # Escouade (#550) : sur le réseau interne seul, où un collègue IA n'a ni route vers l'extérieur,
+    # ni nom extérieur, ni hôte : une connexion directe de son terminal n'a nulle part où aller. Le port
+    # publié plus haut n'opère donc pas ici (Docker ne publie rien d'un réseau interne) : le serveur de
+    # la composition joint ce poste par son nom. L'installation d'essai, dont le serveur tourne sur la
+    # machine, le remet aussi sur `default` (`docker/compose/essai.yml`).
+    networks:
+      - ordinateurs
+
+  # Escouade (#550) : le mandataire de sortie des ordinateurs des collègues IA. Le seul service à
+  # cheval sur le réseau interne des ordinateurs et un réseau qui sort : il n'admet que les hôtes que
+  # l'exploitant nomme dans `SORTIE_HOTES` (vide : rien), écrit chaque refus à son journal
+  # (`docker compose logs sortie`), et résout pour les ordinateurs les seuls noms qu'il admet. C'est le
+  # filtre du poste lui-même (`agent-computer/src/sortie.ts`), dans la même image : pas d'image de plus.
+  # Avec le serveur dans la composition seulement : l'installation d'essai n'en a pas besoin.
+  sortie:
+    profiles: ["openbot"]
+    build:
+      context: .
+      dockerfile: agent-computer/Dockerfile
+    image: ${COMPUTER_IMAGE:-openbot-agent-computer:latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-build}
+    command: ["bun", "src/sortie.ts"]
+    # Le proxy de l'administration, s'il y en a un (`EGRESS_PROXY_DEFAULT`) : le mandataire y enchaîne.
+    env_file:
+      - path: ./egress.env
+        required: false
+    environment:
+      SORTIE_HOTES: ${SORTIE_HOTES:-}
+      SORTIE_PORT: "3128"
+      # Le SearXNG du déploiement, celui du serveur : refusé aux ordinateurs par son nom et par ses
+      # adresses, que ce mandataire résout lui-même, même nommé dans `SORTIE_HOTES` (#112).
+      SEARXNG_URL: ${SEARXNG_URL:-}
+    # Rien à écrire, rien à gagner : il ne fait que relayer.
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "bun -e \"const r = await fetch('http://127.0.0.1:3128/sante'); process.exit(r.ok ? 0 : 1)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ordinateurs
+      - default
 
   # Bot identity is attested by SPIRE when these optional services run.
   #
@@ -419,10 +475,13 @@ services:
       # Which deployment the computers it creates belong to, so two stacks on one Docker host never
       # derive the same container and volume names for the same Bot.
       COMPUTER_NAMESPACE: ${COMPUTER_NAMESPACE:-openbot}
-      # Empty by default because the API server runs on the host in local development and reaches
-      # computers by published loopback ports. Deployments running the server inside this network set
-      # the network name so computers publish no host ports.
-      COMPUTER_NETWORK: ${COMPUTER_NETWORK:-}
+      # Escouade (#550) : le réseau interne des ordinateurs (`ordinateurs`, ci-dessous) par défaut. Un
+      # ordinateur y est joint par son nom, sans port publié, et n'en sort que par `sortie`, que
+      # `SORTIE_URL` lui nomme. `-` et non `:-` : l'installation d'essai, dont le serveur tourne sur la
+      # machine et joint chaque ordinateur par un port publié, le vide (`docker/compose/essai.yml`), et
+      # ses ordinateurs sortent alors en direct, comme avant.
+      COMPUTER_NETWORK: ${COMPUTER_NETWORK-${COMPUTER_NAMESPACE:-openbot}-ordinateurs}
+      SORTIE_URL: http://sortie:3128
       # Set to runsc to run every computer under gVisor, when the host has it. Left unset each
       # computer is an ordinary container and shares the host kernel.
       COMPUTER_RUNTIME: ${COMPUTER_RUNTIME:-}
@@ -440,9 +499,9 @@ services:
       # and SUPERVISOR_TOKEN is a shared secret rather than a network boundary. Published without an
       # interface in front of it this answered every address the host has.
       #
-      # A deployment running the server inside this network does not use this mapping at all: it sets
-      # COMPUTER_NETWORK and reaches the supervisor as `supervisor:4300`, which is unaffected because
-      # the process still listens on every interface inside its own container.
+      # A deployment running the server inside this network does not use this mapping at all: its
+      # computers are on COMPUTER_NETWORK and it reaches the supervisor as `supervisor:4300`, which is
+      # unaffected because the process still listens on every interface inside its own container.
       - "127.0.0.1:${SUPERVISOR_PORT:-4500}:4300"
       - "[::1]:${SUPERVISOR_PORT:-4500}:4300"
     volumes:
@@ -612,6 +671,25 @@ networks:
   # Everything else, which is where `default` already put it. Named here only so that adding a
   # service without a `networks:` key keeps landing beside the Bots rather than beside the database.
   default:
+  # Escouade (#550) : les ordinateurs des collègues IA, là où ils exécutent ce qu'un collègue IA
+  # demande, terminal compris. Docker y ferme la sortie lui-même : `internal`, aucune route vers
+  # l'extérieur ni résolution d'un nom extérieur ; passerelle isolée, aucune adresse de l'hôte non plus
+  # (sans elle, l'hôte reste joignable à la passerelle du réseau, son `sshd` compris : mesuré). Seul
+  # `sortie` est aussi sur un réseau qui sort, et il n'admet que `SORTIE_HOTES`. `server` y est pour
+  # joindre les ordinateurs par leur nom. Un nom fixe, pour que le superviseur y attache les siens
+  # (`COMPUTER_NETWORK`), et propre à l'espace de noms des ordinateurs, pour que deux déploiements sur
+  # une machine ne le partagent pas.
+  #
+  # L'IPv6 est épinglée, et non laissée au démon : un démon qui l'active sur tout nouveau pont
+  # (`default-network-opts`) donnerait à ce réseau une passerelle IPv6 sur l'hôte, qui le joint (mesuré
+  # par la revue de la PR 553). Coupée, et, si un moteur l'activait quand même, sa passerelle isolée.
+  ordinateurs:
+    name: ${COMPUTER_NAMESPACE:-openbot}-ordinateurs
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
 
 volumes:
   postgres-data:

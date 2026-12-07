@@ -257,6 +257,16 @@ if [[ "${COMPOSIO_API_KEY:-}" != *[![:space:]]* ]]; then
 fi
 
 info "1/4  Docker services"
+# Escouade (#550) : la composition ferme la sortie réseau des ordinateurs des collègues IA (réseau
+# interne `ordinateurs`, mandataire `sortie`). Cette fermeture suppose le serveur dans la composition,
+# qui joint les ordinateurs par leur nom. Ici, le serveur tourne sur la machine et les joint par un
+# port publié, ce qu'un réseau interne interdit : l'installation d'essai ajoute donc
+# `docker/compose/essai.yml`, qui les remet sur un réseau qui sort, comme avant. Pour toutes les
+# commandes de Compose de ce script ; une valeur déjà posée par la personne est gardée.
+if [ -z "${COMPOSE_FILE:-}" ]; then
+  export COMPOSE_FILE="docker-compose.yml:docker/compose/essai.yml"
+fi
+info "  installation d'essai : la sortie réseau des ordinateurs n'est pas fermée (le serveur tourne sur cette machine ; voir docs/guide/rssi.md)"
 SERVICES=(postgres)
 if [ "$ONE_COMPUTER_EACH" = "true" ]; then
   SERVICES+=(supervisor)

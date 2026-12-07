@@ -523,6 +523,10 @@ test("team approvals still show the shared Bot account controls", async () => {
   const view = draw(<TeamBotConsents />);
   expect(await view.findByText("Shared Bots")).toBeTruthy();
   expect(view.getByRole("button", { name: "Reset" })).toBeTruthy();
+  // Escouade (#601) : un collègue IA partagé ne prend jamais le compte de son propriétaire.
+  const said = view.container.textContent ?? "";
+  expect(said).toContain("never uses its owner's accounts");
+  expect(said).not.toContain("uses its owner's apps");
 });
 
 /*

@@ -534,7 +534,11 @@ describe("a page whose name was pointed at this machine (DNS rebinding)", () => 
       headers: { host, "sec-fetch-site": "same-origin" },
     });
     expect(me.status).toBe(403);
-    expect(await me.json()).toEqual({ error: WRONG_HOST });
+    expect(await me.json()).toEqual({
+      error: WRONG_HOST,
+      code: "auth.single_user_other_address",
+      params: { product: "Escouade" },
+    });
 
     const posted = await fetch(
       `${local.base}/api/delivery/conversations/channel-1/messages`,
@@ -690,7 +694,11 @@ describe.skipIf(!lanIsPrivate)("another machine on the network", () => {
   test("is not the administrator of an OpenBot running on somebody's own machine", async () => {
     const me = await overTheNetwork({ port: local.port, path: "/api/me" });
     expect(me.status).toBe(403);
-    expect(JSON.parse(me.body)).toEqual({ error: OTHER_MACHINE });
+    expect(JSON.parse(me.body)).toEqual({
+      error: OTHER_MACHINE,
+      code: "auth.single_user_other_machine",
+      params: {},
+    });
     const posted = await overTheNetwork({
       port: local.port,
       method: "POST",

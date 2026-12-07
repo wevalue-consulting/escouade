@@ -1,6 +1,11 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { BotLookProvider } from "../components/agents/bot-look";
+import {
+  PENDING_SHELL_MIN_MS,
+  PENDING_SHELL_MS,
+  PendingShell,
+} from "../components/layout/pending-shell";
 import { currentUserQueryOptions, needsOnboarding } from "../lib/auth/queries";
 import { CopilotProvider } from "../lib/copilot/provider";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
@@ -24,6 +29,14 @@ export const Route = createFileRoute("/_authed")({
       throw redirect({ to: "/onboarding" });
     }
   },
+  /*
+   * Escouade (#527) : tant que la garde attend `/api/me`, la coquille de l'application, et non un
+   * écran vide. Ici et non dans `router.tsx` : seule cette garde attend le serveur au chargement.
+   * Les navigations suivantes lisent l'utilisateur en cache et ne l'affichent pas.
+   */
+  pendingComponent: PendingShell,
+  pendingMs: PENDING_SHELL_MS,
+  pendingMinMs: PENDING_SHELL_MIN_MS,
   // Mounted INSIDE the authed boundary, not at the root: the runtime endpoint requires a session, so
   // a provider above the sign-in gate would open a run for a visitor who has not signed in yet.
   component: () => (

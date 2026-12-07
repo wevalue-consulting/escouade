@@ -145,12 +145,7 @@ test("l'ordinateur dessine la tête des démonstrations, au travail", () => {
 });
 
 /** Un collègue IA partagé par quelqu'un d'autre, tel que la liste le donne. */
-function shared(
-  id: string,
-  name: string,
-  avatarSeed: string,
-  isTeamLead = false,
-): AgentProfile {
+function shared(id: string, name: string, avatarSeed: string): AgentProfile {
   // Seuls ces champs comptent pour l'image ; le reste de la fiche n'est pas lu.
   const agent: Partial<AgentProfile> = {
     id,
@@ -159,7 +154,6 @@ function shared(
     avatarSeed,
     visibility: "public",
     mine: false,
-    isTeamLead,
   };
   return agent as AgentProfile;
 }
@@ -168,29 +162,25 @@ const TEAM = [
   shared("courrier", "Courrier", "tete-02"),
   shared("veille", "Veille", "tete-03"),
   shared("subventions", "Subventions", "tete-04"),
-  shared("chef-equipe", "Chef d'équipe", "tete-19", true),
+  shared("chef-equipe", "Chef d'équipe", "tete-19"),
 ];
 
-test("l'équipe dessine la tête de chaque collègue IA, le chef d'équipe en tête avec la pastille du béret", () => {
+test("l'équipe dessine la tête de chaque collègue IA, dans l'ordre de la liste, sans pastille du béret", () => {
   const view = render(withQueries(<TeamDemo />, TEAM));
   const cards = Array.from(
     view.container.querySelectorAll<HTMLElement>("[data-team-card]"),
   );
-  // Le chef d'équipe passe en tête : quatre collègues partagés, trois cartes.
+  // Escouade (spec 16) : plus de tri ; quatre collègues partagés, les trois premiers de la liste.
   expect(cards.map((card) => card.getAttribute("data-team-card"))).toEqual([
-    "chef-equipe",
     "courrier",
     "veille",
+    "subventions",
   ]);
   expect(
     faces(view).map((face) => face.getAttribute("data-demo-face")),
-  ).toEqual(["tete-19", "tete-02", "tete-03"]);
+  ).toEqual(["tete-02", "tete-03", "tete-04"]);
   expectDecorativeFaces(view);
-  const lead = (card: HTMLElement | undefined) =>
-    card?.querySelector('[data-mark="team-lead"]') ?? null;
-  expect(lead(cards[0])).not.toBeNull();
-  expect(lead(cards[1])).toBeNull();
-  expect(lead(cards[2])).toBeNull();
+  expect(view.container.querySelector('[data-mark="team-lead"]')).toBeNull();
 });
 
 test("l'équipe met au travail un collègue à la fois, et tous au repos quand l'image ne joue pas", () => {

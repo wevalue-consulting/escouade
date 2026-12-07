@@ -19,6 +19,7 @@ import {
   IconChevronDown,
   IconClock,
   IconFile,
+  IconRefresh,
   IconX,
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
@@ -41,6 +42,7 @@ import {
   TurnInFlightContext,
 } from "@/components/gallery/streaming";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
@@ -94,6 +96,7 @@ import {
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
+import { useOnline } from "@/lib/online";
 import {
   RESEARCH_RESULTS_LABELS,
   readResearchSources,
@@ -112,6 +115,7 @@ import { useResultVisibility } from "@/lib/product-telemetry";
 import { readTeamBotConsent } from "@/lib/team-bots";
 import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
+import { AnswerActions, answersToCopy } from "./answer-actions";
 import { AppAccessCard } from "./app-access-card";
 import { ChannelAvatar } from "./avatar";
 import { isBrowserStep } from "./browser-activity";
@@ -124,6 +128,7 @@ import { splitChatOrigin } from "./chat-origin";
 import type { QueuedMessage } from "./composer";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
+import { waitingForNetwork } from "./offline-notice";
 import { usePacedReveal } from "./paced-reveal";
 import { ResearchResults } from "./research-results";
 import { TeamBotConsentCard } from "./team-bot-consent";
@@ -180,6 +185,12 @@ type ChatTranscriptProps = {
    * be told, and only the thing that ended the turn knows which one happened.
    */
   stopped?: string;
+  /**
+   * Escouade (#527, #529) : relance la dernière demande de la personne, seulement quand l'appelant le
+   * passe. Dessiné en bouton « Réessayer » à un seul endroit : sous `stopped` quand le tour a échoué,
+   * sinon sous la dernière réponse, si le dernier tour en a une (`AnswerActions`).
+   */
+  onRetry?: () => void;
   /**
    * Work this conversation is waiting on that is not this tab's run: a Bot it asked, a routine.
    * Drawn in the same slot as `Thinking`, under the last thing said, because that is where the
@@ -377,8 +388,14 @@ export function TranscriptReasoning({
  * and the conversation is sent back to the model on the next turn, so the Bot would then read its
  * own obituary as something it had written.
  */
-function Stopped({ reason }: { reason: string }) {
-  return (
+function Stopped({
+  reason,
+  onRetry,
+}: {
+  reason: string;
+  onRetry?: (() => void) | undefined;
+}) {
+  const sentence = (
     <p
       className="text-destructive text-sm"
       data-testid="transcript-stopped"
@@ -386,6 +403,20 @@ function Stopped({ reason }: { reason: string }) {
     >
       {reason}
     </p>
+  );
+  if (!onRetry) return sentence;
+  /*
+   * Escouade (#527) : « Réessayer » relance la même demande, sans la retaper. À côté de la phrase et
+   * hors d'elle : l'alerte ne lit que la raison, et le bouton, juste après, se prend au clavier.
+   */
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {sentence}
+      <Button onClick={onRetry} size="sm" variant="outline">
+        <IconRefresh aria-hidden />
+        {t("Réessayer", "Retry")}
+      </Button>
+    </div>
   );
 }
 
@@ -496,6 +527,8 @@ function Queued({
    * pictures above the words — because this IS their message, just not yet run.
    */
   const files = parkedTiles(attachments);
+  // Escouade (#527) : hors ligne, ce qu'il attend est le réseau ; il part à son retour.
+  const online = useOnline();
 
   return (
     <MessageRow align="end">
@@ -521,7 +554,9 @@ function Queued({
            * `status` rather than `alert`, matching the thinking line: a person who has just chosen
            * to queue something is not being interrupted by the news that it is queued.
            */}
-          <span role="status">{t("En attente", "Queued")}</span>
+          <span role="status">
+            {online ? t("En attente", "Queued") : waitingForNetwork()}
+          </span>
           {onRemove ? (
             <button
               /*
@@ -538,7 +573,7 @@ function Queued({
                 `Retirer le message en attente : ${describeParked(text, files)}`,
                 `Remove queued message: ${describeParked(text, files)}`,
               )}
-              className="ml-2 underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="ml-2 underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring"
               onClick={onRemove}
               type="button"
             >
@@ -857,6 +892,9 @@ function ResponsibilityFiring({
  */
 const TranscriptMessage = memo(function TranscriptMessage({
   commandLabels = "",
+  copyText,
+  lastAnswer = false,
+  onRetry,
   role,
   streaming = false,
   settled = true,
@@ -865,6 +903,15 @@ const TranscriptMessage = memo(function TranscriptMessage({
   messageId,
 }: {
   commandLabels?: string;
+  /**
+   * Escouade (#529) : posé sur la dernière ligne de texte d'une réponse, le Markdown de la réponse
+   * entière, que « Copier » met dans le presse-papiers (`answersToCopy`). Absent ailleurs.
+   */
+  copyText?: string | undefined;
+  /** Escouade (#529) : la dernière réponse du fil, dont les actions restent visibles. */
+  lastAnswer?: boolean;
+  /** Escouade (#529) : « Réessayer » sous cette réponse. Stable : la ligne reste mémoïsée. */
+  onRetry?: (() => void) | undefined;
   role: "user" | "assistant";
   threadId?: string;
   messageId: string;
@@ -913,6 +960,17 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * Bot saying something new. The id is what says whose it is; see `answerMessageId`.
    */
   const answerer = isUser ? null : answeredBy(messageId);
+  /*
+   * Escouade (#529) : une réponse n'a ses actions qu'une fois finie, et finie à l'écran : le tour est
+   * clos et le dévoilement progressif a rattrapé le texte. Un bouton sous une phrase encore en train
+   * de s'écrire copierait une réponse à moitié montrée.
+   */
+  const finished =
+    !isUser &&
+    copyText !== undefined &&
+    settled &&
+    !streaming &&
+    revealed.length >= text.length;
 
   return (
     <MessageRow
@@ -924,7 +982,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
           <ChannelAvatar participantIds={[answerer]} size={24} />
         </div>
       ) : null}
-      <MessageContent>
+      <MessageContent className={finished ? "group/answer" : undefined}>
         <Arriving>
           {answerer ? <AnswererName botId={answerer} /> : null}
           {/*
@@ -993,6 +1051,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
               )}
             </BubbleContent>
           </Bubble>
+          {finished ? (
+            <AnswerActions
+              last={lastAnswer}
+              onRetry={onRetry}
+              text={copyText}
+            />
+          ) : null}
         </Arriving>
       </MessageContent>
     </MessageRow>
@@ -2168,6 +2233,7 @@ export function ChatTranscript({
   queued = EMPTY_QUEUE,
   restoring = false,
   stopped,
+  onRetry,
   working,
 }: ChatTranscriptProps) {
   const isDrawn = useDrawnTool();
@@ -2289,6 +2355,17 @@ export function ChatTranscript({
   const lastBotWords = items.findLastIndex(
     (item) => item.kind === "text" && item.role === "assistant",
   );
+  /* Escouade (#529) : le Markdown de chaque réponse, sous sa dernière ligne de texte. */
+  const answers = answersToCopy(items);
+  /*
+   * Escouade (#529) : « Réessayer » sous la dernière réponse, si elle répond à la dernière demande et
+   * qu'aucun échec ne le porte déjà sous le fil. Passé par une référence, pour que la ligne garde une
+   * fonction stable et reste mémoïsée quand la vue redonne une nouvelle fonction à chaque rendu.
+   */
+  const retryRef = useRef(onRetry);
+  retryRef.current = onRetry;
+  const retryAnswer = useCallback(() => retryRef.current?.(), []);
+  const retryUnderAnswer = onRetry !== undefined && !stopped;
 
   /* One rule for both kinds of row — see `anchorRowIds`, which is where it is written down. */
   const anchorRows = anchorRowIds(items);
@@ -2558,6 +2635,13 @@ export function ChatTranscript({
           messageId={item.id}
           settled={!busy || index < turnStart}
           commandLabels={commandLabels}
+          copyText={answers.get(item.id)}
+          lastAnswer={index === lastBotWords && index >= turnStart}
+          onRetry={
+            retryUnderAnswer && index === lastBotWords && index >= turnStart
+              ? retryAnswer
+              : undefined
+          }
           role={item.role}
           streaming={
             busy && item.role === "assistant" && index === items.length - 1
@@ -2709,7 +2793,7 @@ export function ChatTranscript({
                   </ArrivalsLiveContext.Provider>
                   <div className="contents [&>*]:order-1">
                     {stopped ? (
-                      <Stopped reason={stopped} />
+                      <Stopped onRetry={onRetry} reason={stopped} />
                     ) : waitingOnTheModel ? (
                       <Thinking />
                     ) : null}

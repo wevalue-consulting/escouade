@@ -51,7 +51,7 @@ const LECTURE: AuditEvent = {
 };
 
 const LECTURE_SEULE =
-  "That a Bot a team lead consults only reads. Anything else, and anything on its computer, is refused before these controls.";
+  "That a Bot another Bot consults only reads. Anything else, and anything on its computer, is refused before these controls.";
 
 describe("une ligne écrite pendant une consultation", () => {
   test("se lit comme une consultation, pas comme la personne", () => {

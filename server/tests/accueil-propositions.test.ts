@@ -17,6 +17,7 @@ import { accueilRoutes } from "../src/accueil/routes";
 import type { AppVariables } from "../src/auth/guards";
 import {
   loadTenantPackage,
+  STARTER_SUGGESTION_TITLE_MAX,
   type StarterSuggestion,
   validateTenantPackage,
 } from "../src/tenant-package";
@@ -248,7 +249,15 @@ function deps(overrides: Partial<AccueilDeps> = {}) {
     },
   ];
   return {
+    // Spec 16 : « Chef d'équipe » vient en premier parce que le paquet le met en premier.
     paquet: [
+      {
+        id: "chef",
+        starterSuggestions: [
+          proposition("Découvrir l'équipe"),
+          proposition("Répartir une demande"),
+        ],
+      },
       {
         id: "docs",
         starterSuggestions: [
@@ -262,16 +271,8 @@ function deps(overrides: Partial<AccueilDeps> = {}) {
           proposition("Lire le suivi", ["grist/read_records"]),
         ],
       },
-      {
-        id: "chef",
-        starterSuggestions: [
-          proposition("Découvrir l'équipe"),
-          proposition("Répartir une demande"),
-        ],
-      },
     ],
     collegues: async () => [profil("chef"), profil("docs"), profil("grist")],
-    chefDEquipe: async (agentId: string) => agentId === "chef",
     serveurs: async () => serveurs,
     connexions: async () => new Set<string>(),
     ouverte: () => true,
@@ -284,7 +285,7 @@ const titres = (list: { agentId: string; title: string }[]) =>
   list.map(({ agentId, title }) => `${agentId}: ${title}`);
 
 describe("pour chaque personne : ce que le serveur retient", () => {
-  test("le chef d'équipe d'abord, puis l'ordre du paquet ; la première de chacun, puis les deuxièmes, trois au plus", async () => {
+  test("l'ordre du paquet ; la première de chacun, puis les deuxièmes, trois au plus", async () => {
     const accueil = await createAccueil(
       deps({
         connexions: async () => new Set(["lasuite-docs"]),
@@ -296,7 +297,7 @@ describe("pour chaque personne : ce que le serveur retient", () => {
       "docs",
       "grist",
     ]);
-    expect(accueil.collegues[0]?.teamLead).toBe(true);
+    expect(accueil.collegues[0]).not.toHaveProperty("teamLead");
     expect(accueil.cible).toBe("chef");
     // Grist n'est pas configuré sur ce déploiement : sa proposition n'est pas retenue.
     expect(titres(accueil.propositions)).toEqual([
@@ -313,6 +314,22 @@ describe("pour chaque personne : ce que le serveur retient", () => {
       "docs: Lire un document",
       "docs: Résumer un compte rendu",
     ]);
+  });
+
+  // Spec 16 (question 12) : plus de chef d'équipe remonté en tête ; l'ordre du paquet, seul.
+  test("un collègue qui consulte les autres ne passe pas devant l'ordre du paquet", async () => {
+    const base = deps();
+    const [chefDuPaquet, ...autres] = base.paquet;
+    const accueil = await createAccueil({
+      ...base,
+      paquet: [...autres, ...(chefDuPaquet ? [chefDuPaquet] : [])],
+    }).pour(PERSONNE);
+    expect(accueil.collegues.map(({ id }) => id)).toEqual([
+      "docs",
+      "grist",
+      "chef",
+    ]);
+    expect(accueil.cible).toBe("docs");
   });
 
   test("Docs demande le compte de la personne : sa lecture ne compte qu'une fois Docs connecté par elle", async () => {
@@ -503,17 +520,16 @@ describe("pour chaque personne : ce que le serveur retient", () => {
       deps({
         paquet: [{ id: "docs" }, { id: "grist" }],
         collegues: async () => [profil("docs"), profil("grist")],
-        chefDEquipe: async () => false,
       }),
     ).pour(PERSONNE);
-    // Sans chef d'équipe, le premier collègue du paquet.
+    // Le premier collègue du paquet.
     expect(accueil.cible).toBe("docs");
     expect(accueil.generales).toBe(true);
     expect(accueil.propositions).toEqual(
       TACHES_GENERALES.map((tache) => ({ agentId: "docs", ...tache })),
     );
     expect(accueil.propositions.map(({ title }) => title)).toEqual([
-      "Résumer un texte",
+      "Faire la synthèse d'un document",
       "Reformuler un courrier",
       "Extraire les dates d'un texte",
     ]);
@@ -525,7 +541,6 @@ describe("pour chaque personne : ce que le serveur retient", () => {
       deps({
         paquet: [],
         collegues: async () => [profil("perso"), profil("integre", true)],
-        chefDEquipe: async () => false,
       }),
     ).pour(PERSONNE);
     expect(sansPaquet.collegues.map(({ id }) => id)).toEqual(["integre"]);
@@ -591,5 +606,55 @@ describe("pour chaque personne : ce que le serveur retient", () => {
     const body = (await response.json()) as { accueil: { cible: string } };
     expect(body.accueil.cible).toBe("chef");
     expect(seen).toEqual([{ id: "alice", role: "user" }]);
+  });
+});
+
+/*
+ * Escouade (#576) : la synthèse d'un document, première tâche d'un agent. Sans application
+ * connectée, une proposition lui demande de JOINDRE son document, pas seulement d'en coller le
+ * texte, et de faire porter à chaque chiffre la page d'où il vient (guide, « Faire la synthèse d'un
+ * document »).
+ */
+describe("sans application connectée : joindre un document à synthétiser (#576)", () => {
+  test("la première tâche générale demande de joindre un document, la page de chaque chiffre, et « à vérifier » pour le reste", () => {
+    const [synthese] = TACHES_GENERALES;
+    expect(synthese?.title).toBe("Faire la synthèse d'un document");
+    expect(synthese?.message).toMatch(
+      /Je vais joindre un document à mon prochain message/,
+    );
+    // Coller reste possible : un texte sans fichier se synthétise de même.
+    expect(synthese?.message).toMatch(/ou en coller le texte/);
+    expect(synthese?.message).toMatch(
+      /chaque chiffre, date ou nom, indiquez entre parenthèses la page d'où il vient/,
+    );
+    expect(synthese?.message).toMatch(/marquez-le « à vérifier »/);
+    for (const { title } of TACHES_GENERALES)
+      expect(title.length).toBeLessThanOrEqual(STARTER_SUGGESTION_TITLE_MAX);
+  });
+
+  test("le paquet livré, sans application connectée : une proposition montrée demande de joindre le document", async () => {
+    // Le paquet livré a des propositions sans application (`tools: []`), toujours retenues : les
+    // tâches générales ne s'y montrent pas. C'est donc une des siennes qui doit le demander.
+    quiet();
+    const loaded = await loadTenantPackage(SERVICE_PUBLIC);
+    const agents = loaded.agents as {
+      id: string;
+      starterSuggestions?: StarterSuggestion[];
+    }[];
+    const accueil = await createAccueil({
+      paquet: agents,
+      collegues: async () => agents.map(({ id }) => profil(id)),
+      serveurs: async () => [],
+      connexions: async () => new Set<string>(),
+    }).pour(PERSONNE);
+    const jointes = accueil.propositions.filter(({ message }) =>
+      /\bjoindre un (?:document|texte publié) /.test(message),
+    );
+    expect(jointes.map(({ title }) => title)).toEqual([
+      "Synthétiser un texte publié",
+    ]);
+    expect(jointes[0]?.message).toMatch(
+      /avec la référence du texte et sa page/,
+    );
   });
 });

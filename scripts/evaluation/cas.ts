@@ -444,8 +444,9 @@ export const SPECIALISTES_PAR_DEFAUT = [
 ];
 
 /**
- * Les noms des collègues qu'un chef d'équipe du paquet peut consulter (`team_lead` et `can_ask`), lus
- * dans `agents.yaml` et `agents/*.yaml`. Sans paquet lisible, les noms de la spec.
+ * Les noms des collègues qu'un collègue du paquet peut consulter (`can_ask`, ses droits `bot` ; spec
+ * 16 : plus de `team_lead`), lus dans `agents.yaml` et `agents/*.yaml`. Sans paquet lisible, les
+ * noms de la spec.
  */
 export function nomsDesSpecialistes(paquet: string): string[] {
   const fichiers = [join(paquet, "agents.yaml")];
@@ -468,7 +469,7 @@ export function nomsDesSpecialistes(paquet: string): string[] {
   );
   const noms = new Set<string>();
   for (const agent of agents)
-    if (agent.team_lead === true && Array.isArray(agent.can_ask))
+    if (Array.isArray(agent.can_ask))
       for (const id of agent.can_ask)
         if (typeof id === "string") noms.add(nomDe.get(id) ?? id);
   return noms.size > 0 ? [...noms] : [...SPECIALISTES_PAR_DEFAUT];

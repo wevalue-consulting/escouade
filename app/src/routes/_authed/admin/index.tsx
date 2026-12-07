@@ -80,7 +80,7 @@ const SECTIONS: {
       {
         title: t("Règles d'action", "Boundaries"),
         description: t(
-          "Définissez les actions qu’aucun collègue IA ne peut faire.",
+          "Définissez les actions qu'aucun collègue IA ne peut faire.",
           "Define actions that no Bot may take.",
         ),
         icon: IconShieldCheck,
@@ -98,7 +98,7 @@ const SECTIONS: {
       {
         title: t("Ordinateurs", "Computers"),
         description: t(
-          "Gérez les ordinateurs qui exécutent les outils des collègues IA, quand ceux qui sont inactifs s’arrêtent, et où ils peuvent se connecter.",
+          "Gérez les ordinateurs qui exécutent les outils des collègues IA, quand ceux qui sont inactifs s'arrêtent, et où ils peuvent se connecter.",
           "Manage the computers that run Bot tools, when idle ones stop, and where they can connect.",
         ),
         icon: IconDeviceDesktop,
@@ -109,12 +109,12 @@ const SECTIONS: {
   {
     title: t("Ce que les collègues IA peuvent faire", "What Bots can do"),
     description: t(
-      "Configurez les modèles, applications, compétences et composants d’interface proposés aux collègues IA.",
+      "Configurez les modèles, applications, compétences et composants d'interface proposés aux collègues IA.",
       "Configure the models, apps, skills, and UI components available to Bots.",
     ),
     items: [
       {
-        title: t("Plugins", "Plugins"),
+        title: t("Applications", "Plugins"),
         description: t(
           "Connectez des services, choisissez les collègues IA qui peuvent les utiliser, et validez les serveurs MCP.",
           "Connect services, choose which Bots can use them, and approve MCP servers.",
@@ -125,7 +125,7 @@ const SECTIONS: {
       {
         title: t("Fournisseurs", "Providers"),
         description: t(
-          "Voyez quel fournisseur sert les modèles de vos collègues IA, et choisissez les modèles qu’ils peuvent utiliser.",
+          "Voyez quel fournisseur sert les modèles de vos collègues IA, et choisissez les modèles qu'ils peuvent utiliser.",
           "See which provider serves your Bots' models, and choose which models they may use.",
         ),
         icon: IconBrain,
@@ -150,7 +150,7 @@ const SECTIONS: {
         linkOptions: { to: "/admin/proactive" },
       },
       {
-        title: t("Composants d’interface", "UI components"),
+        title: t("Composants d'interface", "UI components"),
         description: t(
           "Gérez les composants personnalisés que les collègues IA peuvent afficher dans les conversations.",
           "Manage custom components that Bots can display in conversations.",
@@ -159,9 +159,9 @@ const SECTIONS: {
         linkOptions: { to: "/admin/components" },
       },
       {
-        title: t("Banc d’essai", "Playground"),
+        title: t("Banc d'essai", "Playground"),
         description: t(
-          "Écrivez un composant et voyez-le s’afficher pendant la saisie.",
+          "Écrivez un composant et voyez-le s'afficher pendant la saisie.",
           "Write a component and watch it render as you type.",
         ),
         icon: IconCode,
@@ -176,7 +176,7 @@ const SECTIONS: {
       {
         title: t("Personnes", "People"),
         description: t(
-          "Consultez les membres, gérez les rôles d’administrateur et retirez des accès.",
+          "Consultez les membres, gérez les rôles d'administrateur et retirez des accès.",
           "Review members, manage admin roles, and remove access.",
         ),
         icon: IconUsers,
@@ -192,7 +192,7 @@ const SECTIONS: {
         linkOptions: { to: "/admin/permissions" },
       },
       {
-        title: t("Fournisseurs d’identité", "Identity providers"),
+        title: t("Fournisseurs d'identité", "Identity providers"),
         description: t(
           "Configurez le fournisseur de connexion de votre organisation pour chaque domaine de messagerie, et imposez le SSO.",
           "Configure your company’s sign-in provider for each email domain, and require SSO.",
@@ -203,7 +203,7 @@ const SECTIONS: {
     ],
   },
   {
-    title: t("Ce qui s’est passé", "What happened"),
+    title: t("Ce qui s'est passé", "What happened"),
     description: "",
     items: [
       {
@@ -232,7 +232,7 @@ function RouteComponent() {
   return (
     <PageShell
       description={t(
-        "Gérez les paramètres qui s’appliquent à tous les agents et à tous les collègues IA de ce déploiement.",
+        "Gérez les paramètres qui s'appliquent à tous les agents et à tous les collègues IA de ce déploiement.",
         "Manage settings that apply to everyone and every Bot in this deployment.",
       )}
       title={t("Administration", "Admin")}

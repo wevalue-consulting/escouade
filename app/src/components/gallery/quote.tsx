@@ -3,6 +3,7 @@ import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
 import { t } from "@/lib/i18n";
 import { GalleryFrame } from "./frame";
 import { GalleryMarkdown } from "./markdown";
+import { euros } from "./nombres-francais";
 
 export const QuoteCardProps = z.object({
   quote: z
@@ -63,11 +64,17 @@ export const GALLERY: GalleryComponent[] = [
       "Show a quotation with its attribution. Use when the exact words matter, something a person said, or a line from a document you were given.",
     parameters: QuoteCardProps,
     Component: QuoteCard as GalleryComponent["Component"],
+    // Escouade (#197) : en français, un exemple d'administration (spec 11, question 2).
     preview: {
-      quote:
+      quote: t(
+        `Un repas de moins de ${euros(75, { minimumFractionDigits: 0 })} ne demande pas de justificatif. Au-delà, il en faut un, et au-delà de ${euros(500, { minimumFractionDigits: 0 })}, l'accord de votre responsable avant la dépense.`,
         "Meals under $75 need no receipt. Anything above needs one, and anything above $500 needs your manager before you spend it.",
-      attribution: "the expense policy",
-      context: "Last changed in March.",
+      ),
+      attribution: t(
+        "le règlement des frais de déplacement",
+        "the expense policy",
+      ),
+      context: t("Modifié en mars.", "Last changed in March."),
     },
     confirmation: "The quotation is now on screen for the person.",
   },

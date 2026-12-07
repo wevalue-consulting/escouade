@@ -1,7 +1,9 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
 import { useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
+import { personMessage } from "@/lib/i18n/person-messages";
 import { providerRefusalForPerson } from "@/lib/i18n/server-words";
+import { isOnline } from "@/lib/online";
 import { PRODUCT } from "@/lib/product-name";
 
 /**
@@ -39,12 +41,26 @@ export function stoppedReason(reported: unknown): string {
   if (provider) return provider;
   const unreachable = backEndUnreachable(said);
   if (unreachable) return unreachable;
+  const offline = lostOffline(said);
+  if (offline) return offline;
   return (
     said.trim() ||
     t(
       "Le collègue IA s'est arrêté sans dire pourquoi.",
       "The Bot stopped without saying why.",
     )
+  );
+}
+
+/**
+ * Escouade (#599) : la raison d'un RUN_ERROR. Un code du catalogue (`shared/person-messages.ts`) se
+ * dit dans la langue de l'interface, comme une réponse d'erreur d'une route. Sinon, la phrase de
+ * l'évènement, comme avant (`stoppedReason`).
+ */
+export function runErrorReason(event: unknown): string {
+  return (
+    personMessage(event) ??
+    stoppedReason((event as { message?: unknown } | undefined)?.message)
   );
 }
 
@@ -100,6 +116,27 @@ function backEndUnreachable(said: string): string | null {
         `${PRODUCT} n'a pas pu joindre son serveur. Réessayez, ou fermez et rouvrez ${PRODUCT}.`,
         `${PRODUCT} couldn't reach its backend. Try again, or quit and reopen ${PRODUCT}.`,
       );
+}
+
+/**
+ * Escouade (#527) : ce que dit le navigateur quand une requête n'a pas pu passer, dans Chrome et
+ * Edge, Firefox, Safari. Le texte brut, en anglais, ne disait rien à la personne.
+ */
+const FETCH_FAILED =
+  /^(?:TypeError: )?(?:Failed to fetch|NetworkError when attempting to fetch resource\.?|Load failed|network error)$/i;
+
+/**
+ * Escouade (#527) : un tour coupé parce que le navigateur a perdu le réseau. Seulement quand il se
+ * sait hors ligne : en ligne, la même erreur dit autre chose (un serveur injoignable), et le texte
+ * d'origine reste. La demande a pu arriver au serveur avant la coupure : la phrase dit que la réponse
+ * n'est pas arrivée ici, ce qui est vrai dans les deux cas.
+ */
+function lostOffline(said: string): string | null {
+  if (isOnline() || !FETCH_FAILED.test(said.trim())) return null;
+  return t(
+    "Vous êtes hors ligne : la réponse n'a pas pu arriver jusqu'ici. Réessayez au retour du réseau.",
+    "You're offline, so the answer couldn't reach you. Try again once you're back online.",
+  );
 }
 
 /**
@@ -182,7 +219,7 @@ export function useStoppedTurn(agentId: string): string | null {
   useEffect(() => {
     const subscription = agent.subscribe?.({
       onRunInitialized: () => setStopped(null),
-      onRunErrorEvent: ({ event }) => setStopped(stoppedReason(event?.message)),
+      onRunErrorEvent: ({ event }) => setStopped(runErrorReason(event)),
       onRunFailed: ({ error }) => setStopped(stoppedReason(error)),
     });
     return () => subscription?.unsubscribe();

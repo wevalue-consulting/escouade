@@ -1,0 +1,621 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  createServer as createHttpServer,
+  type IncomingMessage,
+  type Server,
+} from "node:http";
+import { connect, createServer, type Socket } from "node:net";
+import { publicInternetRanges } from "../../shared/internet-public";
+import {
+  type EgressRule,
+  egressDecision,
+  egressFor,
+  setEgressPolicy,
+  setEgressResolver,
+  startEgressFilter,
+  stopEgressFilter,
+  upstreamFor,
+} from "../src/egress";
+import {
+  ceQuiEstAdmis,
+  demarrerSortie,
+  gardeDesAdresses,
+  lireSortieHotes,
+  portDeSortie,
+  regleDeSortie,
+  routesDeSortie,
+} from "../src/sortie";
+
+/**
+ * Escouade (#550) : le mandataire de sortie des ordinateurs, et le chemin du poste vers lui. Le banc
+ * Docker (`tests/sortie-reseau.docker.test.ts`) éprouve le réseau lui-même ; ici, ce que le code décide.
+ */
+
+function admis(raw: string) {
+  const lu = lireSortieHotes(raw);
+  if (!lu.ok) throw new Error(lu.erreur);
+  return lu;
+}
+
+describe("SORTIE_HOTES, la liste de l'exploitant", () => {
+  test("absente ou vide, elle n'admet rien", () => {
+    for (const raw of [undefined, "", "  ,  "]) {
+      const lu = lireSortieHotes(raw);
+      expect(lu.ok && lu.policy).toEqual({
+        mode: "allowlist_only",
+        rules: [],
+      });
+      expect(
+        lu.ok && egressDecision(lu.policy, "example.com", 443).allowed,
+      ).toBe(false);
+    }
+  });
+
+  test("elle se lit comme les règles de l'écran Réseau, séparée par des virgules ou des espaces", () => {
+    expect(
+      admis(
+        "albert.api.etalab.gouv.fr, *.gouv.fr site.fr:443\nmcp-interne:8000-8100 10.0.0.0/8 192.0.2.7:5432 [2001:db8::1]:443 2001:db8::/32",
+      ).policy.rules,
+    ).toEqual([
+      { type: "domain", value: "albert.api.etalab.gouv.fr" },
+      { type: "domain", value: "*.gouv.fr" },
+      { type: "domain", value: "site.fr", ports: "443" },
+      { type: "domain", value: "mcp-interne", ports: "8000-8100" },
+      { type: "cidr", value: "10.0.0.0/8" },
+      { type: "cidr", value: "192.0.2.7", ports: "5432" },
+      { type: "cidr", value: "2001:db8::1", ports: "443" },
+      { type: "cidr", value: "2001:db8::/32" },
+    ]);
+  });
+
+  test("une entrée qui ne se lit pas refuse le démarrage, et l'erreur la nomme", () => {
+    for (const [entree, nommee] of [
+      ["https://site.fr", "https://site.fr"],
+      ["site.fr:0", "site.fr:0"],
+      ["site.fr:99999", "site.fr:99999"],
+      // La virgule sépare deux entrées : le second port, seul, n'est pas un hôte.
+      ["site.fr:443,8443", "8443"],
+      ["site.fr:9-1", "site.fr:9-1"],
+      ["sous_tiret.fr", "sous_tiret.fr"],
+      ["10.0.0.0/33", "10.0.0.0/33"],
+      ["10.0.0", "10.0.0"],
+    ]) {
+      const lu = lireSortieHotes(`albert.api.etalab.gouv.fr ${entree}`);
+      expect({ entree, ok: lu.ok }).toEqual({ entree, ok: false });
+      expect(!lu.ok && lu.erreur).toStartWith(`« ${nommee} » ne se lit pas`);
+    }
+    expect(regleDeSortie("site.fr")).toEqual({
+      type: "domain",
+      value: "site.fr",
+    });
+  });
+
+  test("un hôte nommé est admis, avec les noms en dessous ; un autre est refusé", () => {
+    const { policy } = admis("albert.api.etalab.gouv.fr, site.fr:443");
+    expect(
+      egressDecision(policy, "albert.api.etalab.gouv.fr", 443).allowed,
+    ).toBe(true);
+    expect(
+      egressDecision(policy, "x.albert.api.etalab.gouv.fr", 443).allowed,
+    ).toBe(true);
+    expect(egressDecision(policy, "site.fr", 443).allowed).toBe(true);
+    expect(egressDecision(policy, "site.fr", 22).allowed).toBe(false);
+    expect(egressDecision(policy, "exemple.com", 443).allowed).toBe(false);
+    // `*.` : les noms en dessous seulement.
+    const dessous = admis("*.gouv.fr").policy;
+    expect(egressDecision(dessous, "albert.gouv.fr", 443).allowed).toBe(true);
+    expect(egressDecision(dessous, "gouv.fr", 443).allowed).toBe(false);
+    // Le refus de toujours tient même pour un nom admis.
+    expect(egressDecision(policy, "169.254.169.254", 80).allowed).toBe(false);
+  });
+
+  test("* admet l'internet public, jamais une adresse privée ou réservée, sauf écrite", () => {
+    const { policy, toutPublic } = admis("* mcp-interne");
+    expect(toutPublic).toBe(true);
+    expect(
+      egressDecision(policy, "site.fr", 443, ["93.184.215.14"]).allowed,
+    ).toBe(true);
+    // Un nom qui se résout vers une adresse privée (172.18.0.4.nip.io, *DNS rebinding*) est refusé.
+    expect(
+      egressDecision(policy, "172.18.0.4.nip.io", 443, ["172.18.0.4"]).allowed,
+    ).toBe(false);
+    expect(egressDecision(policy, "10.0.0.5", 5432).allowed).toBe(false);
+    // Un service interne nommé passe la politique par son nom, mais la garde des adresses le refuse
+    // tant que son adresse n'est pas écrite.
+    expect(
+      egressDecision(policy, "mcp-interne", 8080, ["172.18.0.9"]).allowed,
+    ).toBe(true);
+    const connexion = {
+      host: "mcp-interne",
+      port: 8080,
+      addresses: ["172.18.0.9"],
+    };
+    expect(gardeDesAdresses(admis("* mcp-interne"))(connexion)).toContain(
+      "mcp-interne se résout en 172.18.0.9",
+    );
+    expect(
+      gardeDesAdresses(admis("mcp-interne 172.18.0.9"))(connexion),
+    ).toBeNull();
+    expect(
+      gardeDesAdresses(admis("mcp-interne 172.18.0.0/16:8080"))(connexion),
+    ).toBeNull();
+    expect(
+      gardeDesAdresses(admis("mcp-interne 172.18.0.0/16:9090"))(connexion),
+    ).not.toBeNull();
+    // L'internet public passe sans rien écrire, sous toutes les écritures d'une adresse privée non.
+    expect(
+      gardeDesAdresses(admis("site.fr"))({
+        host: "site.fr",
+        port: 443,
+        addresses: ["93.184.215.14"],
+      }),
+    ).toBeNull();
+    for (const adresse of ["::ffff:127.0.0.1", "64:ff9b::7f00:1", "fd00::1"])
+      expect({
+        adresse,
+        refus:
+          gardeDesAdresses(admis("site.fr"))({
+            host: "site.fr",
+            port: 443,
+            addresses: [adresse],
+          }) !== null,
+      }).toEqual({ adresse, refus: true });
+  });
+
+  test("le journal dit ce qui est admis, ou que rien ne l'est", () => {
+    expect(ceQuiEstAdmis(admis(""))).toContain("SORTIE_HOTES est vide");
+    expect(ceQuiEstAdmis(admis("site.fr *"))).toBe(
+      "site.fr, * (tout l'internet public, sans adresse privée)",
+    );
+  });
+
+  test("SORTIE_PORT vaut 3128 par défaut, et un port illisible est refusé", () => {
+    expect(portDeSortie(undefined)).toBe(3128);
+    expect(portDeSortie(" 8080 ")).toBe(8080);
+    expect(portDeSortie("0")).toBeNull();
+    expect(portDeSortie("http")).toBeNull();
+  });
+});
+
+/** Les réponses d'une route du mandataire, sans réseau. */
+async function route(
+  routes: ReturnType<typeof routesDeSortie>,
+  url: string,
+): Promise<{ answered: boolean; status?: number; body?: string }> {
+  let status: number | undefined;
+  let body = "";
+  const response = {
+    writeHead(code: number) {
+      status = code;
+      return this;
+    },
+    end(text?: string) {
+      body = text ?? "";
+      return this;
+    },
+  };
+  const answered = await routes(
+    { url, method: "GET" } as IncomingMessage,
+    response as never,
+  );
+  return { answered, ...(status === undefined ? {} : { status }), body };
+}
+
+describe("la résolution des noms pour les ordinateurs", () => {
+  test("un nom nommé est résolu ; un autre n'est pas même demandé au DNS, et le refus est écrit", async () => {
+    const demandes: string[] = [];
+    const journal: string[] = [];
+    const routes = routesDeSortie(admis("dehors.test"), {
+      resoudre: async (nom) => {
+        demandes.push(nom);
+        return ["192.0.2.10"];
+      },
+      journal: (ligne) => journal.push(ligne),
+    });
+    expect(await route(routes, "/resoudre?nom=Dehors.Test.")).toEqual({
+      answered: true,
+      status: 200,
+      body: JSON.stringify({ nom: "dehors.test", adresses: ["192.0.2.10"] }),
+    });
+    const refus = await route(routes, "/resoudre?nom=secret.attaquant.test");
+    expect(refus.status).toBe(404);
+    expect(refus.body).toContain("SORTIE_HOTES");
+    expect(demandes).toEqual(["dehors.test"]);
+    expect(journal).toEqual([
+      "sortie : résolution refusée pour secret.attaquant.test, absent de SORTIE_HOTES.",
+    ]);
+  });
+
+  test("sous *, tout nom est résolu ; une adresse ou un nom vide n'est pas une question", async () => {
+    const routes = routesDeSortie(admis("*"), {
+      resoudre: async () => ["93.184.215.14"],
+      journal: () => undefined,
+    });
+    expect((await route(routes, "/resoudre?nom=site.fr")).status).toBe(200);
+    expect((await route(routes, "/resoudre?nom=10.0.0.1")).status).toBe(400);
+    expect((await route(routes, "/resoudre?nom=")).status).toBe(400);
+  });
+
+  test("un nom qui ne se résout pas rend 404 ; la santé répond ; le reste n'est pas une route", async () => {
+    const routes = routesDeSortie(admis("dehors.test"), {
+      resoudre: async () => {
+        throw new Error("NXDOMAIN");
+      },
+      journal: () => undefined,
+    });
+    expect((await route(routes, "/resoudre?nom=dehors.test")).status).toBe(404);
+    expect(await route(routes, "/sante")).toEqual({
+      answered: true,
+      status: 200,
+      body: "ok",
+    });
+    expect((await route(routes, "/ailleurs")).answered).toBe(false);
+  });
+});
+
+describe("le poste derrière le mandataire", () => {
+  test("SORTIE_URL l'emporte sur les proxys de sortie ; vide, elle ne compte pas", () => {
+    expect(
+      upstreamFor("veille", {
+        SORTIE_URL: "http://sortie:3128",
+        EGRESS_PROXY_VEILLE: "http://proxy-veille:8080",
+        EGRESS_PROXY_DEFAULT: "http://proxy:8080",
+      }),
+    ).toEqual({ server: "http://sortie:3128" });
+    expect(
+      upstreamFor("veille", {
+        SORTIE_URL: "  ",
+        EGRESS_PROXY_DEFAULT: "http://proxy:8080",
+      }),
+    ).toEqual({ server: "http://proxy:8080" });
+  });
+});
+
+const servers: Server[] = [];
+afterEach(async () => {
+  await stopEgressFilter();
+  setEgressResolver(null);
+  await Promise.all(
+    servers
+      .splice(0)
+      .map((server) => new Promise((done) => server.close(() => done(null)))),
+  );
+});
+
+/** Un CONNECT au port sans identifiants, au nom d'un collègue IA s'il est nommé. */
+function connectThrough(
+  port: number,
+  target: string,
+  botId?: string,
+): Promise<string> {
+  const secret = botId ? (egressFor(botId, {})?.password ?? "") : "";
+  return new Promise((resolve, reject) => {
+    const socket: Socket = connect(port, "127.0.0.1", () => {
+      socket.write(
+        `CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n${botId ? `Proxy-Authorization: Basic ${Buffer.from(`${botId}:${secret}`).toString("base64")}\r\n` : ""}\r\n`,
+      );
+    });
+    let seen = "";
+    socket.setTimeout(5_000, () => socket.destroy(new Error("timed out")));
+    socket.on("data", (chunk) => {
+      seen += chunk.toString();
+      if (seen.includes("\r\n\r\n") && seen.startsWith("HTTP/1.1 200")) {
+        socket.destroy();
+        resolve(seen);
+      }
+    });
+    socket.on("end", () => resolve(seen));
+    socket.on("error", reject);
+  });
+}
+
+/** Un serveur TCP sur la boucle locale, qui accepte et referme : « dehors ». */
+async function dehors(): Promise<number> {
+  const server = createServer((socket) => {
+    socket.on("error", () => undefined);
+    socket.end();
+  });
+  servers.push(server as unknown as Server);
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  return (server.address() as { port: number }).port;
+}
+
+describe("le mandataire, de bout en bout sur la boucle locale", () => {
+  test("il joint un hôte nommé, refuse un hôte non nommé et l'écrit à son journal", async () => {
+    const port = await dehors();
+    setEgressResolver(async (host) =>
+      host === "dehors.test"
+        ? ["127.0.0.1"]
+        : host === "ailleurs.test"
+          ? ["127.0.0.2"]
+          : [],
+    );
+    const journal: string[] = [];
+    // « dehors » est sur la boucle locale : son adresse est écrite, sans quoi la garde la refuse.
+    const demarre = await demarrerSortie(
+      { SORTIE_HOTES: "dehors.test 127.0.0.1", SORTIE_ECOUTE: "127.0.0.1" },
+      { journal: (ligne) => journal.push(ligne), port: 0 },
+    );
+    if (!demarre.ok) throw new Error(demarre.erreur);
+    expect(journal[0]).toContain("Admis : dehors.test");
+
+    expect(
+      await connectThrough(demarre.port, `dehors.test:${port}`),
+    ).toStartWith("HTTP/1.1 200");
+    const refus = await connectThrough(demarre.port, `ailleurs.test:${port}`);
+    expect(refus).toStartWith("HTTP/1.1 403");
+    expect(journal.at(-1)).toBe(
+      `sortie : connexion refusée vers ailleurs.test:${port}. ailleurs.test:${port} is not on this deployment's network allowlist. Pour l'ouvrir, l'exploitant l'ajoute à SORTIE_HOTES.`,
+    );
+  });
+
+  test("un nom admis qui se résout en adresse privée ou de bouclage est refusé, sauf adresse écrite dans la liste", async () => {
+    const port = await dehors();
+    let reponse = ["127.0.0.1"];
+    setEgressResolver(async (host) => (host === "site.test" ? reponse : []));
+    const journal: string[] = [];
+    const demarre = await demarrerSortie(
+      { SORTIE_HOTES: "site.test", SORTIE_ECOUTE: "127.0.0.1" },
+      { journal: (ligne) => journal.push(ligne), port: 0 },
+    );
+    if (!demarre.ok) throw new Error(demarre.erreur);
+    // Vers la boucle locale : un service de la machine du mandataire.
+    expect(await connectThrough(demarre.port, `site.test:${port}`)).toStartWith(
+      "HTTP/1.1 403",
+    );
+    expect(journal.at(-1)).toBe(
+      `sortie : connexion refusée vers site.test:${port}. site.test se résout en 127.0.0.1, une adresse privée ou réservée : un nom de SORTIE_HOTES ne mène qu'à l'internet public, ou à une adresse ou une plage que la liste écrit. Le nom est déjà admis : pour ouvrir ce service, l'exploitant écrit aussi son adresse dans SORTIE_HOTES, seule et avec son port (172.20.0.5:8000), plutôt qu'une plage, qu'il ouvrirait en entier à tous les ordinateurs.`,
+    );
+    // Vers une adresse privée, celle d'un service de la composition par exemple.
+    reponse = ["10.20.30.40"];
+    expect(await connectThrough(demarre.port, "site.test:443")).toStartWith(
+      "HTTP/1.1 403",
+    );
+    // Une seule adresse privée parmi des publiques suffit (*DNS rebinding*).
+    reponse = ["93.184.215.14", "172.18.0.4"];
+    expect(await connectThrough(demarre.port, "site.test:443")).toStartWith(
+      "HTTP/1.1 403",
+    );
+    // En clair aussi : une requête au proxy, par une socket, sans `fetch` (la garde des tests refuse
+    // un nom qui n'est pas local, même par un proxy).
+    reponse = ["127.0.0.1"];
+    const enClair = await new Promise<string>((resolve, reject) => {
+      const socket = connect(demarre.port, "127.0.0.1", () =>
+        socket.write(
+          `GET http://site.test:${port}/ HTTP/1.1\r\nHost: site.test:${port}\r\nConnection: close\r\n\r\n`,
+        ),
+      );
+      let vu = "";
+      socket.on("data", (chunk) => {
+        vu += chunk.toString();
+      });
+      socket.on("end", () => resolve(vu));
+      socket.on("error", reject);
+    });
+    expect(enClair).toStartWith("HTTP/1.1 403");
+    await stopEgressFilter();
+
+    // Écrite en toutes lettres dans la liste, l'adresse privée passe, sur ses ports.
+    reponse = ["127.0.0.1"];
+    const ecrite = await demarrerSortie(
+      {
+        SORTIE_HOTES: `site.test 127.0.0.1:${port}`,
+        SORTIE_ECOUTE: "127.0.0.1",
+      },
+      { journal: () => undefined, port: 0 },
+    );
+    if (!ecrite.ok) throw new Error(ecrite.erreur);
+    expect(await connectThrough(ecrite.port, `site.test:${port}`)).toStartWith(
+      "HTTP/1.1 200",
+    );
+    expect(await connectThrough(ecrite.port, "site.test:22")).toStartWith(
+      "HTTP/1.1 403",
+    );
+    // Jointe par son adresse en chiffres, l'adresse écrite passe aussi : `decide` ne lui donne pas
+    // d'adresses résolues, et la garde des résolutions vides ne vaut que pour un nom.
+    expect(await connectThrough(ecrite.port, `127.0.0.1:${port}`)).toStartWith(
+      "HTTP/1.1 200",
+    );
+  });
+
+  test("un nom admis dont la résolution est vide est refusé, au lieu d'être joint par son nom", async () => {
+    setEgressResolver(async () => []);
+    const journal: string[] = [];
+    const demarre = await demarrerSortie(
+      { SORTIE_HOTES: "localhost vide.test", SORTIE_ECOUTE: "127.0.0.1" },
+      { journal: (ligne) => journal.push(ligne), port: 0 },
+    );
+    if (!demarre.ok) throw new Error(demarre.erreur);
+    // Sans adresse vérifiée, le mandataire se connecterait par le nom, après une seconde résolution
+    // que la garde ne verrait pas : `localhost` mènerait à la boucle locale.
+    for (const nom of ["localhost", "vide.test"]) {
+      const refus = await connectThrough(demarre.port, `${nom}:443`);
+      expect({ nom, refus: refus.split("\r\n")[0] }).toEqual({
+        nom,
+        refus: "HTTP/1.1 403 Forbidden",
+      });
+      expect(refus).toContain(`${nom} could not be resolved.`);
+    }
+    expect(journal.at(-1)).toStartWith(
+      "sortie : connexion refusée vers vide.test:443. vide.test could not be resolved.",
+    );
+  });
+
+  test("le SearXNG du déploiement est refusé par son nom et par son adresse, même nommé ou dans une plage nommée", async () => {
+    const port = await dehors();
+    setEgressResolver(async (host) =>
+      host === "dehors.test"
+        ? ["127.0.0.1"]
+        : host === "searxng.test"
+          ? ["127.0.0.2"]
+          : [],
+    );
+    const journal: string[] = [];
+    const demarre = await demarrerSortie(
+      {
+        SORTIE_HOTES: "dehors.test searxng.test 127.0.0.0/8",
+        SORTIE_ECOUTE: "127.0.0.1",
+        SEARXNG_URL: "http://SearXNG.test.:8080",
+      },
+      { journal: (ligne) => journal.push(ligne), port: 0 },
+    );
+    if (!demarre.ok) throw new Error(demarre.erreur);
+    expect(journal[0]).toContain(
+      "Refusé en toute circonstance : searxng.test (SEARXNG_URL).",
+    );
+    expect(
+      await connectThrough(demarre.port, `dehors.test:${port}`),
+    ).toStartWith("HTTP/1.1 200");
+    expect(await connectThrough(demarre.port, "searxng.test:8080")).toStartWith(
+      "HTTP/1.1 403",
+    );
+    // Par son adresse, que la plage nommée couvre : refusé aussi.
+    expect(await connectThrough(demarre.port, "127.0.0.2:8080")).toStartWith(
+      "HTTP/1.1 403",
+    );
+  });
+
+  test("une liste illisible ne démarre rien", async () => {
+    const demarre = await demarrerSortie({ SORTIE_HOTES: "https://site.fr" });
+    expect(demarre.ok).toBe(false);
+  });
+});
+
+describe("le filtre du poste résout par le mandataire", () => {
+  /**
+   * Un mandataire factice : il résout `dehors.test` seul, et accepte tout CONNECT. Sous une règle de
+   * plage (« tout autoriser » d'un collègue IA, #112), le poste doit résoudre le nom : sur le réseau
+   * interne, seul le mandataire le peut.
+   */
+  async function faux(
+    reponses: Record<string, string[]> = { "dehors.test": ["127.0.0.1"] },
+  ): Promise<{
+    url: string;
+    resolus: string[];
+    tunnels: string[];
+  }> {
+    const resolus: string[] = [];
+    const tunnels: string[] = [];
+    const server = createHttpServer((request, response) => {
+      const url = new URL(request.url ?? "/", "http://x.invalid");
+      const nom = url.searchParams.get("nom") ?? "";
+      resolus.push(nom);
+      const adresses = reponses[nom];
+      if (url.pathname === "/resoudre" && adresses) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ nom, adresses }));
+        return;
+      }
+      response.writeHead(404).end("{}");
+    });
+    server.on("connect", (request: IncomingMessage, socket: Socket) => {
+      tunnels.push(request.url ?? "");
+      socket.end("HTTP/1.1 200 Connection Established\r\n\r\n");
+    });
+    servers.push(server);
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const { port } = server.address() as { port: number };
+    return { url: `http://127.0.0.1:${port}`, resolus, tunnels };
+  }
+
+  test("un nom nommé passe, résolu par le mandataire ; un autre est refusé comme un nom qui ne se résout pas", async () => {
+    const sortie = await faux();
+    const filter = await startEgressFilter({ env: { SORTIE_URL: sortie.url } });
+    setEgressPolicy("veille", {
+      mode: "allowlist_only",
+      rules: [{ type: "cidr", value: "127.0.0.0/8" }],
+    });
+    expect(
+      await connectThrough(filter.port, "dehors.test:443", "veille"),
+    ).toStartWith("HTTP/1.1 200");
+    const refus = await connectThrough(
+      filter.port,
+      "ailleurs.test:443",
+      "veille",
+    );
+    expect(refus).toContain("ailleurs.test could not be resolved.");
+    expect(sortie.resolus).toEqual(["dehors.test", "ailleurs.test"]);
+    // Le tunnel part au mandataire, par le nom : c'est lui qui se connecte.
+    expect(sortie.tunnels).toEqual(["dehors.test:443"]);
+  });
+
+  test("sous « tout autoriser » de l'écran (#112), un hôte public passe par le mandataire ; un nom qu'il résout en adresse privée est refusé", async () => {
+    const sortie = await faux({
+      "dehors.test": ["93.184.215.14"],
+      "prive.test": ["172.18.0.4"],
+    });
+    const filter = await startEgressFilter({ env: { SORTIE_URL: sortie.url } });
+    // La politique que le serveur pousse à un collègue IA sous « tout autoriser » (`botEgressPolicy`).
+    setEgressPolicy("veille", {
+      mode: "allowlist_only",
+      rules: publicInternetRanges().map(
+        (value): EgressRule => ({ type: "cidr", value }),
+      ),
+    });
+    expect(
+      await connectThrough(filter.port, "dehors.test:443", "veille"),
+    ).toStartWith("HTTP/1.1 200");
+    expect(
+      await connectThrough(filter.port, "prive.test:443", "veille"),
+    ).toStartWith("HTTP/1.1 403");
+    expect(sortie.resolus).toEqual(["dehors.test", "prive.test"]);
+    expect(sortie.tunnels).toEqual(["dehors.test:443"]);
+  });
+
+  test("un service refusé (#112) que le mandataire ne résout pas reste refusé par son nom, et le reste passe", async () => {
+    const sortie = await faux();
+    const filter = await startEgressFilter({ env: { SORTIE_URL: sortie.url } });
+    setEgressPolicy("veille", {
+      mode: "allowlist_only",
+      rules: [
+        { type: "domain", value: "dehors.test" },
+        { type: "domain", value: "searxng.test" },
+      ],
+      refusedServices: ["searxng.test"],
+    });
+    expect(
+      await connectThrough(filter.port, "dehors.test:443", "veille"),
+    ).toStartWith("HTTP/1.1 200");
+    expect(
+      await connectThrough(filter.port, "searxng.test:8080", "veille"),
+    ).toStartWith("HTTP/1.1 403");
+    expect(sortie.tunnels).toEqual(["dehors.test:443"]);
+  });
+
+  test("le mandataire enchaîne vers le proxy de l'administration (EGRESS_PROXY_DEFAULT, egress.env)", async () => {
+    // Ici, le faux tient lieu du proxy de l'administration, en amont du mandataire.
+    const amont = await faux();
+    const demarre = await demarrerSortie(
+      {
+        SORTIE_HOTES: "dehors.test",
+        SORTIE_ECOUTE: "127.0.0.1",
+        EGRESS_PROXY_DEFAULT: amont.url,
+      },
+      { journal: () => undefined, port: 0 },
+    );
+    if (!demarre.ok) throw new Error(demarre.erreur);
+    expect(await connectThrough(demarre.port, "dehors.test:443")).toStartWith(
+      "HTTP/1.1 200",
+    );
+    expect(await connectThrough(demarre.port, "ailleurs.test:443")).toStartWith(
+      "HTTP/1.1 403",
+    );
+    expect(amont.tunnels).toEqual(["dehors.test:443"]);
+  });
+
+  test("sans SORTIE_URL, le poste ne demande rien au mandataire", async () => {
+    const sortie = await faux();
+    const filter = await startEgressFilter({ env: {} });
+    setEgressResolver(async () => ["127.0.0.1"]);
+    setEgressPolicy("veille", {
+      mode: "allowlist_only",
+      rules: [{ type: "cidr", value: "127.0.0.0/8" }],
+    });
+    await connectThrough(filter.port, "dehors.test:9", "veille");
+    expect(sortie.resolus).toEqual([]);
+    expect(sortie.tunnels).toEqual([]);
+  });
+});

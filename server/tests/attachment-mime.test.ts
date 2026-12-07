@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { classifyAttachment, namesNoFormat } from "@openbot/shared/attachments";
-import { sniffMimeType } from "../src/channels/attachment-mime";
+import {
+  sniffMimeType,
+  untypedOfficeUpload,
+} from "../src/channels/attachment-mime";
+import { docx, wp } from "./fixtures/office";
 
 /**
  * `claimed` here is `file.type` from the uploading client — a value this
@@ -298,5 +302,40 @@ describe("the claim goes through the shared normalisation", () => {
   test("an upper-case placeholder claim still names nothing", () => {
     const bytes = new TextEncoder().encode("just some notes");
     expect(sniffMimeType(bytes, "Application/Octet-Stream")).toBe("text/plain");
+  });
+});
+
+/*
+ * Escouade (#571, revue de la PR 595) : un document Word ou OpenDocument que le poste n'a pas typé.
+ * Testé ici, sur la fonction, parce que Bun déduit aujourd'hui le type d'une partie multipart de son
+ * nom : par la route, le type annoncé n'arrive jamais tel quel.
+ */
+describe("un document que le poste n'a pas typé est envoyé à la lecture", () => {
+  const document = docx(wp("x"));
+
+  test("sans type, avec un type qui ne dit rien, ou comme archive ZIP, sous un nom de document", () => {
+    for (const claimed of [
+      "",
+      "application/octet-stream",
+      "Application/Zip",
+      "application/x-zip-compressed",
+    ]) {
+      expect(untypedOfficeUpload(document, claimed, "note.docx")).toBe(true);
+      expect(untypedOfficeUpload(document, claimed, "NOTE.ODT")).toBe(true);
+      // Ce que `sniffMimeType` en fait seul : rien qui se lise.
+      expect(classifyAttachment(sniffMimeType(document, claimed))).toBe(
+        "unsupported",
+      );
+    }
+  });
+
+  test("ni sans la signature ZIP, ni sous un autre nom, ni sous un type qui nomme un autre format", () => {
+    const text = new TextEncoder().encode("pas une archive");
+    expect(untypedOfficeUpload(text, "", "note.docx")).toBe(false);
+    expect(
+      untypedOfficeUpload(document, "application/zip", "archive.zip"),
+    ).toBe(false);
+    expect(untypedOfficeUpload(document, "", "note.docx.zip")).toBe(false);
+    expect(untypedOfficeUpload(document, "image/png", "note.docx")).toBe(false);
   });
 });

@@ -14,6 +14,10 @@
  * is isolated is decided once, in agents/isolation.ts (`runsIsolated`); this file only turns that
  * verdict into a computer.
  *
+ * Escouade (#605) : le verdict se demande pour une personne. Un collègue IA privé publié n'a son
+ * ordinateur à lui que pour son propriétaire ; pour toute autre personne, il prend place sur
+ * l'ordinateur de celle-ci, jamais sur celui qui porte les sessions du propriétaire.
+ *
  * Who "the person" is: whoever the computer acts for. The person in the conversation, or, for a
  * background turn (a routine, a hand-off, an approval), the owner of that turn.
  *
@@ -126,11 +130,12 @@ export function seatOf(
 
 export type ComputerSeatResolverOptions = {
   /**
-   * Whether the Bot runs on a computer of its own: `runsIsolated` from agents/isolation.ts. True only
-   * for a Bot ticked Isolated whose owner holds the switch right now, so an administrator turning it
-   * off moves the Bot onto each person's computer from its next run.
+   * Whether the Bot runs on a computer of its own when it acts for this person: `runsIsolated` from
+   * agents/isolation.ts. True only for a Bot ticked Isolated whose owner holds the switch right now,
+   * so an administrator turning it off moves the Bot onto each person's computer from its next run;
+   * and, for a private Bot its owner published, only when the person is its owner (#605).
    */
-  runsIsolated: (botId: string) => Promise<boolean>;
+  runsIsolated: (botId: string, personId: string) => Promise<boolean>;
   /** Who owns the Bot and whether it is private. Null for a Bot with no profile row. */
   bot: (botId: string) => Promise<BotOwnership | null>;
   /**
@@ -160,7 +165,7 @@ export function createComputerSeatResolver(
     async seatFor(botId, personId) {
       if (isPersonBrowserId(botId)) return botSeat(botId);
       const isolated =
-        options.canIsolate && (await options.runsIsolated(botId));
+        options.canIsolate && (await options.runsIsolated(botId, personId));
       const bot = isolated ? null : await options.bot(botId);
       return seatOf(botId, personId, bot, isolated);
     },

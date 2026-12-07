@@ -225,17 +225,6 @@ describe("default look tokens", () => {
     for (const [fg, bg, minimum] of CONTRAST) {
       check(`${fg} sur ${bg}`, hex(tokens, fg), hex(tokens, bg), minimum);
     }
-    /*
-     * Escouade (#84) : la pastille « Chef d'équipe » de « Vos collègues IA », du texte sur la teinte
-     * du bouton principal posée sur la carte (`bg-primary/10 text-foreground`). La vérification axe
-     * du navigateur ne voit que le thème clair.
-     */
-    check(
-      "--foreground sur --primary/10 (carte)",
-      hex(tokens, "--foreground"),
-      composite(hex(tokens, "--primary"), hex(tokens, "--card"), 0.1),
-      TEXT,
-    );
     // Le bouton destructif : son texte sur sa teinte, posée sur la carte, au repos puis au survol.
     const tints = name === "dark" ? [0.2, 0.25] : [0.1, 0.2];
     const destructive = hex(tokens, "--destructive");
