@@ -27,7 +27,20 @@ const requests = (count: number) =>
 const modelCalls = (count: number) =>
   counted(count, "appel au modèle", "appels au modèle", "model call");
 
-/** "Agreed with your people on 18 of 22." */
+/**
+ * Escouade (#646) : les demandes rejouées sont celles de l'administrateur. « vos 5 demandes tranchées
+ * les plus récentes », et au singulier « votre demande tranchée la plus récente ».
+ */
+export const yourLatestRequests = (count: number) =>
+  plural(
+    count,
+    "votre demande tranchée la plus récente",
+    `vos ${count} demandes tranchées les plus récentes`,
+    "the request you decided last",
+    `the last ${count} requests you decided`,
+  );
+
+/** "Agreed with you on 18 of 22." */
 export function agreementHeadline(report: GuidanceBacktest): string {
   if (report.reviewed === 0)
     return t(
@@ -35,25 +48,34 @@ export function agreementHeadline(report: GuidanceBacktest): string {
       "The reviewer couldn't answer for any of them.",
     );
   return t(
-    `D'accord avec vos équipes sur ${report.agreed} sur ${report.reviewed}.`,
-    `Agreed with your people on ${report.agreed} of ${report.reviewed}.`,
+    `D'accord avec vous sur ${report.agreed} sur ${report.reviewed}.`,
+    `Agreed with you on ${report.agreed} of ${report.reviewed}.`,
   );
 }
 
 /** The two ways it disagreed, kept apart: letting through what was denied costs more than asking. */
 export function disagreementLine(report: GuidanceBacktest): string {
   return t(
-    `Aurait laissé passer ${report.letThroughDenied} que vos équipes avaient refusées, et demandé pour ${report.askedAllowed} qu'elles avaient autorisées.`,
-    `Would have let through ${report.letThroughDenied} your people denied, and asked about ${report.askedAllowed} they allowed.`,
+    `Aurait laissé passer ${report.letThroughDenied} que vous aviez ${plural(report.letThroughDenied, "refusée", "refusées")}, et demandé pour ${report.askedAllowed} que vous aviez ${plural(report.askedAllowed, "autorisée", "autorisées")}.`,
+    `Would have let through ${report.letThroughDenied} you denied, and asked about ${report.askedAllowed} you allowed.`,
   );
 }
+
+/**
+ * Escouade (#646) : le banc ne rejoue que les demandes de l'administrateur qui le lance. L'écran le dit
+ * en une ligne, à côté des totaux et de la liste, pour qu'aucun ne se lise comme celui de l'équipe.
+ */
+export const ONLY_YOURS = t(
+  "Seules vos propres demandes sont rejouées. Celles des autres personnes ne sont ni rejouées, ni comptées.",
+  "Only your own requests are replayed. Other people's are neither replayed nor counted.",
+);
 
 /** What was replayed and what the reviewer had to go on. */
 export function replayedWords(report: GuidanceBacktest): string {
   return [
     t(
-      `Rejoué sur les ${requests(report.sample)} les plus récentes tranchées par vos équipes. Le relecteur lit chacune comme en situation réelle : les mots de la personne dans cette conversation, et l'action.`,
-      `Replayed over the last ${requests(report.sample)} your people decided. The reviewer reads each one as it would live: the person's words in that conversation, and the action.`,
+      `Rejoué sur ${yourLatestRequests(report.sample)}. Le relecteur lit chacune comme en situation réelle : vos mots dans cette conversation, et l'action.`,
+      `Replayed over ${yourLatestRequests(report.sample)}. The reviewer reads each one as it would live: your words in that conversation, and the action.`,
     ),
     report.withoutRequest > 0
       ? t(
@@ -78,16 +100,11 @@ export function replayedWords(report: GuidanceBacktest): string {
     .join(" ");
 }
 
+/** What the admin answered: the rows are their own requests (#646). */
 const ANSWERS: Record<GuidanceBacktestRow["person"], string> = {
-  allow_once: t(
-    "Une personne l'a autorisée une fois.",
-    "A person allowed it once.",
-  ),
-  allow_always: t(
-    "Une personne l'a toujours autorisée.",
-    "A person always allowed it.",
-  ),
-  deny: t("Une personne l'a refusée.", "A person denied it."),
+  allow_once: t("Vous l'avez autorisée une fois.", "You allowed it once."),
+  allow_always: t("Vous l'avez toujours autorisée.", "You always allowed it."),
+  deny: t("Vous l'avez refusée.", "You denied it."),
 };
 
 const WOULD: Record<GuidanceBacktestRow["would"], string> = {
@@ -137,7 +154,7 @@ function replayRowOf(row: GuidanceBacktestRow): ReplayRow {
 }
 
 /**
- * The reviewer with this guidance, replayed over the requests people decided, when the admin asks.
+ * The reviewer with this guidance, replayed over the requests the admin decided, when they ask (#646).
  * It costs one model call a request, so how many is said on the button and under the label before
  * anything runs. Then: how often it agreed with people, the two ways it didn't, and each request in
  * Audit's own cells, what it would have let through that a person denied first.
@@ -168,16 +185,16 @@ export function GuidanceBacktestField({
         {preview.calls === 0 ? (
           <FieldDescription>
             {t(
-              "Vos équipes n'ont encore tranché aucune demande. Vous pourrez tester les consignes une fois qu'elles en auront traité quelques-unes.",
-              "No requests your people decided yet. You can test guidance once they've answered some.",
+              "Le test ne rejoue que vos propres demandes, et vous n'en avez encore tranché aucune sur laquelle tester les consignes. Revenez une fois que vous en aurez tranché quelques-unes.",
+              "The test replays only your own requests, and you haven't decided any to test the guidance on yet. Come back once you've answered some.",
             )}
           </FieldDescription>
         ) : (
           <>
             <FieldDescription>
               {t(
-                `Rejoue le relecteur avec ces consignes sur les ${requests(preview.calls)} les plus récentes tranchées par vos équipes. Soit ${modelCalls(preview.calls)}, un par demande.`,
-                `Replays the reviewer with this guidance over the last ${requests(preview.calls)} your people decided. That's ${modelCalls(preview.calls)}, one for each.`,
+                `Rejoue le relecteur avec ces consignes sur ${yourLatestRequests(preview.calls)}. Soit ${modelCalls(preview.calls)}, un par demande.`,
+                `Replays the reviewer with this guidance over ${yourLatestRequests(preview.calls)}. That's ${modelCalls(preview.calls)}, one for each.`,
               )}
             </FieldDescription>
             <div>
@@ -219,6 +236,9 @@ export function GuidanceBacktestField({
             <p className="mt-0.5 text-sm">{disagreementLine(current)}</p>
             <FieldDescription className="mt-1">
               {replayedWords(current)}
+            </FieldDescription>
+            <FieldDescription className="mt-1" data-only-yours>
+              {ONLY_YOURS}
             </FieldDescription>
           </div>
           {current.rows.length > 0 ? (

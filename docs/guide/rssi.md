@@ -1926,6 +1926,27 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   personne garde la raison du relecteur (puce suivante). Les lignes écrites avant #620 la gardent
   en base. Le lecteur du registre la retire pour l'API, l'export CSV et l'écran, par la même
   règle, et la ligne dit ce qu'elle a perdu (`withheld`).
+- **Le banc des consignes de la relecture automatique** (#621, #646). Il n'écrit rien au registre,
+  et ne rejoue donc jamais les demandes des autres. **Sur les décisions récentes**
+  (**Administration → Validations → Consignes de la relecture automatique**) rejoue le relecteur,
+  avec des consignes pas encore enregistrées, sur des demandes déjà tranchées. Ce qu'il montre, et à
+  qui :
+  - à un administrateur seulement, et sur ses propres demandes seulement. Qui lance le banc vient de
+    la session (`context.var.actor.id`), jamais du corps de la requête : un corps qui nomme une
+    personne est refusé (400) ;
+  - pour chacune : le collègue IA, l'action et ce qu'elle visait, sa réponse, ce que le relecteur
+    aurait fait et sa raison, puis les totaux. L'écran le redit en une ligne ;
+  - des demandes des autres personnes : rien. Elles ne sont ni rejouées (le relecteur ne les lit
+    pas), ni comptées (ni dans les totaux, ni dans l'aperçu qui dit combien d'appels au modèle un test
+    ferait), ni citées. Une consigne faite exprès, comme « demande avant tout relais dont la tâche
+    parle de X », ferait sinon lire, par une décision ou par un simple total, si la demande d'une
+    autre personne parle de X ;
+  - sans demande à rejouer, la route répond 409 (`guidance.nothing_to_replay`) sans appeler le
+    modèle, au lieu d'un résultat vide.
+
+  Vérifié par `server/tests/banc-consigne-autrui.integration.test.ts` (l'essai à deux comptes : la
+  même réponse avec la consigne faite exprès et une consigne neutre, sans ligne, total ni identifiant
+  de l'autre personne) et `server/tests/reviewer-guidance.integration.test.ts`.
 - **Les relais et les questions** (`message_bot`, `@Nom` dans un groupe, `ask_person`) : le
   registre garde qui, quand, vers qui et l'accord, jamais le texte partagé avec une autre personne
   (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Les lignes

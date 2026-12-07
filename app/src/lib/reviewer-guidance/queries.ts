@@ -2,7 +2,10 @@ import { queryOptions } from "@tanstack/react-query";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 
-/** One request a person decided, with what the reviewer would do about it given the guidance. */
+/**
+ * One request the admin decided, with what the reviewer would do about it given the guidance. Only the
+ * admin's own: the server neither replays nor counts anybody else's (#646).
+ */
 export type GuidanceBacktestRow = {
   id: string;
   createdAt: string;
@@ -21,8 +24,8 @@ export type GuidanceBacktestRow = {
   would: "proceed" | "ask" | "hand_off" | "unreviewed";
   outcome: "agree" | "let_through_denied" | "asked_allowed" | "unreviewed";
   /**
-   * The reviewer's own reason, on the admin's own requests only: the server leaves it out of anybody
-   * else's, which the reviewer may quote (#621).
+   * The reviewer's own reason. The rows are the admin's own requests (#646); the server would leave
+   * it out of anybody else's, which the reviewer may quote (#621).
    */
   reason?: string;
   /** Whether the conversation had words from a person for the reviewer to read. */
@@ -30,7 +33,7 @@ export type GuidanceBacktestRow = {
 };
 
 /**
- * The reviewer with the guidance, replayed over the requests people decided. Agreement is counted over
+ * The reviewer with the guidance, replayed over the requests the admin decided. Agreement is counted over
  * `reviewed`; the two kinds of disagreement are kept apart because they cost different things.
  */
 export type GuidanceBacktest = {
