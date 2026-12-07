@@ -21,10 +21,13 @@ import {
   CONNEXION_COUPEE,
   CONNEXION_COUPEE_LUE,
   erreurDeFetch,
+  HOTE_DU_FOURNISSEUR,
   HOTE_INTROUVABLE,
   MESSAGE_PIEGE,
   MESSAGE_PIEGE_LU,
   MESSAGES_A_ADRESSE,
+  MORCEAUX_D_ADRESSE_RESEAU,
+  piegeAvecAdresse,
 } from "./support/erreurs-reseau";
 
 /**
@@ -964,5 +967,81 @@ describe("Google Drive injoignable : le message du runtime (#381, point 7)", () 
       expect((await injoignable(message)).text).toBe(
         "Google Drive could not be reached.",
       );
+  });
+});
+
+/*
+ * Escouade (#412, point 1) : quand Google répond par un refus, sa phrase (`error.message` du corps)
+ * arrivait telle quelle au modèle, à l'écran et au registre : sur plusieurs lignes, sans borne, son
+ * Markdown lu, et souvent avec l'adresse de la console. Elle suit la règle du détail d'une erreur
+ * (PR 377), comme le message du runtime plus haut : une ligne, bornée, échappée, et sans adresse.
+ */
+describe("Google Drive refuse : sa phrase suit la règle du détail d'une erreur (#412, point 1)", () => {
+  const refuse = async (message: string, status = 403) => {
+    stubFetch(
+      {},
+      {
+        status,
+        text: JSON.stringify({
+          error: { code: status, message, status: "PERMISSION_DENIED" },
+        }),
+      },
+    );
+    return callTool(connection, "search_files", { query: "roadmap" });
+  };
+  const forbidden = (text: string) =>
+    NOEUDS_INTERDITS.filter((type) => lectureDe(text).types.has(type));
+
+  /**
+   * Ce que Google répond quand l'API Drive n'est pas activée sur le projet (la forme que décrit le
+   * guide de Google Drive, étape 1) : l'API nommée, et l'adresse de la console dans la même phrase.
+   */
+  const API_NON_ACTIVEE =
+    "Google Drive API has not been used in project 123456789 before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/drive.googleapis.com/overview?project=123456789 then retry. If you enabled this API recently, wait a few minutes for the action to propagate to our systems and retry.";
+
+  test("le piège est armé : la phrase piégée porte des fins de ligne, du Markdown, et passe 300 unités", () => {
+    expect(MESSAGE_PIEGE).toContain("\r\n");
+    expect(MESSAGE_PIEGE.length).toBeGreaterThan(300);
+    expect(forbidden(MESSAGE_PIEGE).length).toBeGreaterThan(0);
+    expect(liensDe(MESSAGE_PIEGE).length).toBeGreaterThan(0);
+  });
+
+  test("sa phrase piégée : sur une ligne, bornée entre deux caractères, son Markdown échappé", async () => {
+    const piege = await refuse(MESSAGE_PIEGE);
+    expect(piege).toMatchObject({ isError: true });
+    expect(piege.text).toBe(
+      `Google Drive refused this request (403): ${MESSAGE_PIEGE_LU}`,
+    );
+    expect(piege.text.isWellFormed()).toBe(true);
+    expect(piege.text).not.toContain("\n");
+    // À l'écran : ni lien, ni image, ni titre, ni HTML, ni code.
+    expect(liensDe(piege.text)).toEqual([]);
+    expect(forbidden(piege.text)).toEqual([]);
+  });
+
+  test("une phrase qui porte une adresse n'est pas recopiée : le refus garde son statut", async () => {
+    // Le 403 le plus courant : il nomme l'API, et donne l'adresse de la console dans la même phrase.
+    expect((await refuse(API_NON_ACTIVEE)).text).toBe(
+      "Google Drive refused this request (403).",
+    );
+    for (const message of MESSAGES_A_ADRESSE)
+      expect((await refuse(message, 400)).text).toBe(
+        "Google Drive refused this request (400).",
+      );
+    // L'adresse après la 300e unité, que la coupe aurait laissée dehors : rien n'est recopié.
+    const loin = await refuse(
+      piegeAvecAdresse(`https://${HOTE_DU_FOURNISSEUR}/f?sig=jeton`),
+    );
+    expect(loin.text).toBe("Google Drive refused this request (403).");
+    for (const morceau of MORCEAUX_D_ADRESSE_RESEAU)
+      expect(loin.text).not.toContain(morceau);
+  });
+
+  test("une phrase sans adresse reste, mise sur une ligne", async () => {
+    expect(
+      (await refuse("File not found: 1AbC.\r\nCheck the fileId.", 404)).text,
+    ).toBe(
+      "Google Drive refused this request (404): File not found: 1AbC. Check the fileId.",
+    );
   });
 });

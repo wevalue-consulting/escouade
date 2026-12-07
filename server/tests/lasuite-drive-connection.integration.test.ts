@@ -9,6 +9,7 @@ import { createApprovalStore } from "../src/approvals/store";
 import {
   type ApprovalContinuation,
   ApprovalRefusedError,
+  approvalPreview,
   parseApprovalContinuation,
   withApprovalContext,
 } from "../src/approvals/types";
@@ -638,6 +639,41 @@ describe("déposer un fichier passe par la personne, à chaque fois", () => {
       expect(read.isError).toBe(false);
     } finally {
       process.env.LASUITE_DRIVE_STORAGE_URL = saved;
+    }
+  });
+
+  /*
+   * Escouade (#412, point 3) : la carte montre le nom tel que Fichiers l'écrit. Un nom recopié d'un
+   * champ échappé, avec une barre `/` : la carte le montre sans les barres obliques de
+   * l'échappement et la barre changée en tiret, et le fichier déposé après « Autoriser une fois »
+   * (reprise comprise, qui repasse par la lecture d'avant la carte et vérifie l'empreinte) porte ce
+   * nom-là, à la racine comme dans un dossier.
+   */
+  test("le nom sur la carte est celui du fichier déposé, à la racine comme dans un dossier (#412, point 3)", async () => {
+    for (const folderId of [undefined, SHARED_FOLDER]) {
+      const continuation = inConversation("upload_file", {
+        filename: "Relevé \\[EXT\\] R\\&D 2026/12.md",
+        content: "Relevé court.",
+        ...(folderId ? { folderId } : {}),
+      });
+      const { error } = await settled(callIn(aliceId, continuation));
+      expect(error).toBeInstanceOf(HeadlessToolSuspension);
+      const [request] = (await approvals.list(aliceId)).filter(
+        (row) => row.action.toolCallId === continuation.toolCallId,
+      );
+      if (!request) throw new Error("the upload was not put to the person");
+      const carte = approvalPreview(request.action.args) as {
+        filename: string;
+      };
+      expect(carte.filename).toBe("Relevé [EXT] R&D 2026-12.md");
+
+      await approveOnce(aliceId, continuation.toolCallId);
+      const deposes = uploaded().filter(
+        (item) =>
+          item.title === carte.filename &&
+          (folderId ? item.parentId === folderId : !item.parentId),
+      );
+      expect(deposes).toHaveLength(1);
     }
   });
 });

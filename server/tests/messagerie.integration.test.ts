@@ -40,6 +40,7 @@ import {
   classifyTool,
   MESSAGERIE_ENVOI_RAISON,
 } from "../src/plugins/catalogue";
+import { markdownText } from "../src/plugins/markdown-link";
 import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
 import { NOM_NETTOYE } from "../src/plugins/messagerie";
 import {
@@ -2174,6 +2175,54 @@ describe("envoyer passe par la personne, à chaque fois, Vigilance renforcée d�
     expect(error).toBeInstanceOf(HeadlessToolSuspension);
     expect(messagerie.connexionsSmtp()).toBe(avant);
     expect(messagerie.recus).toHaveLength(1);
+  });
+});
+
+/*
+ * Escouade (#412, point 4) : une règle pour ce que les connecteurs d'Escouade font partir chez un
+ * tiers en texte brut. Un envoi gardait les barres obliques que le modèle recopie d'un champ échappé (choix de la PR 384), alors
+ * qu'une invitation et un brouillon les perdent : Bob recevait `Re: \[EXT\] Budget R\&D`. Elles
+ * sont retirées avant la carte, comme pour un brouillon ; la carte montre l'envoi tel qu'il part,
+ * et Bob reçoit ce que la carte a montré. `\\`, lu par paire, reste.
+ */
+describe("un envoi perd, avant la carte, les barres obliques de l'échappement (#412, point 4)", () => {
+  /** Un sujet de tiers, et ce que le modèle en lit dans `read_mail` (`markdownText`, #346). */
+  const SUJET_TIERS = "[EXT] Budget R&D <v2>";
+  const SUJET_TIERS_LU = "\\[EXT\\] Budget R\\&D \\<v2>";
+
+  test("le piège est armé : le modèle lit le sujet avec des barres obliques", () => {
+    expect(markdownText(SUJET_TIERS)).toBe(SUJET_TIERS_LU);
+  });
+
+  test("SEND_MAIL : la carte montre l'envoi sans elles, et Bob reçoit exactement ce que la carte a montré", async () => {
+    const recusAvant = messagerie.recus.length;
+    const continuation = inConversation("send_mail", {
+      to: [BOB],
+      subject: `Re: ${SUJET_TIERS_LU}`,
+      body: `Bonjour Bob,\n\nÀ propos de « ${SUJET_TIERS_LU} » : le dossier est sur \\\\serveur\\partage.`,
+    });
+    const { error } = await settled(callIn(continuation));
+    expect(error).toBeInstanceOf(HeadlessToolSuspension);
+    expect(messagerie.recus).toHaveLength(recusAvant);
+    const [request] = await cardsFor(continuation);
+    if (!request) throw new Error("l'envoi n'a pas été soumis à la personne");
+    const carte = approvalPreview(request.action.args);
+    expect(carte).toEqual({
+      to: [BOB],
+      subject: `Re: ${SUJET_TIERS}`,
+      body: `Bonjour Bob,\n\nÀ propos de « ${SUJET_TIERS} » : le dossier est sur \\\\serveur\\partage.`,
+    });
+
+    expect(
+      (await service.decide(aliceId, request.id, "allow_once")).status,
+    ).toBe("approved");
+    await resumeOnce(request.id);
+
+    expect(messagerie.recus).toHaveLength(recusAvant + 1);
+    const lu = await simpleParser(messagerie.recus.at(-1)?.brut ?? "");
+    expect({ to: [BOB], subject: lu.subject, body: lu.text?.trim() }).toEqual(
+      carte as { to: string[]; subject: string; body: string },
+    );
   });
 });
 

@@ -167,6 +167,12 @@ const MAX_NETWORK_ERROR_CHARS = 300;
  * recopié du tout, comme un champ à adresse. Un nom d'hôte seul (`getaddrinfo ENOTFOUND
  * docs.exemple.fr`) n'est pas une adresse au sens de cette règle : GFM n'en fait pas de lien, et il
  * nomme le service que le déploiement appelle, ce qui dit d'où vient la panne.
+ *
+ * Escouade (#412) : la même règle, pour tout message seul qu'un tiers écrit et que le modèle lit
+ * après une phrase d'Escouade. Le détail d'un refus de Google Drive (`error.message` de son corps,
+ * `google-drive-rest.ts`), et le message d'une erreur que rend un outil (« That tool could not be
+ * called », aux deux portes : `tools.ts` et `app.ts`). Une seule fonction pour la règle : un texte
+ * ou une erreur, rendu tel que le modèle le lit.
  */
 export function messageDuReseau(error: unknown): string {
   const dit = surUneLigne(
@@ -225,8 +231,29 @@ const ECHAPPEMENT_RECOPIE =
  *
  * La personne voit ce que le brouillon perd : la règle s'applique avant la carte de validation
  * (`readBeforeApproval` de `microsoft-graph.ts` et de `messagerie.ts`), et la carte montre le texte
- * qui s'écrira. Seulement pour un brouillon, relu dans la messagerie avant de partir : un envoi
- * (`send_mail`) part tel que le modèle l'a écrit et que la carte le montre, barres obliques comprises.
+ * qui s'écrira.
+ *
+ * UNE RÈGLE POUR CE QUE LES CONNECTEURS D'ESCOUADE FONT PARTIR CHEZ UN TIERS (#412, point 4). Dans
+ * la messagerie, Microsoft 365, Docs et Fichiers, tout champ de texte brut qu'une autre personne
+ * lira hors d'Escouade perd ces barres obliques avant la carte (`readBeforeApproval` de chacun) : le
+ * sujet et le corps d'un brouillon (Microsoft 365, messagerie) et d'un envoi (`send_mail` de la
+ * messagerie, qui les gardait depuis la PR 384), le sujet, le lieu et le texte d'une invitation
+ * (`create_event`, #381), le titre d'un document Docs (#381), le nom d'un fichier déposé dans
+ * Fichiers (#412, point 3). La raison :
+ * ces barres sont celles de l'échappement d'Escouade, posées pour que l'écran montre le texte du
+ * tiers tel qu'il l'a écrit ; recopiées dans du texte brut, elles arrivent telles quelles chez le
+ * destinataire (`Re: \[EXT\] Budget R\&D`). Ce qui part en Markdown ou comme données les garde : le
+ * contenu d'un document Docs (Markdown, où `\[` se lit déjà `[`), le contenu d'un fichier déposé dans
+ * Fichiers (Markdown, ou des données CSV et du texte où une barre oblique peut compter), les valeurs
+ * de Grist (le modèle les lit en JSON dans une zone de code, sans échappement à recopier).
+ *
+ * LES APPLICATIONS CONNECTÉES RESTENT HORS DE LA RÈGLE : un serveur MCP distant, une application
+ * Composio ou Arcade (Slack, Notion). Leurs transports n'ont pas de `readBeforeApproval`
+ * (`transport.ts`), Escouade n'échappe pas ce qu'elles répondent (`vendorAnswer` de `tools.ts`), et
+ * leurs champs sont ceux d'un autre logiciel : rien ne dit si l'un d'eux est du texte brut ou du
+ * Markdown (Slack et Notion lisent leur propre mise en forme, où une barre oblique peut compter).
+ * Un envoi par l'une d'elles part tel que le modèle l'a écrit, et sa carte le montre ainsi : un sujet
+ * lu par un connecteur d'Escouade et recopié dans un message Slack y garde ses barres.
  */
 export function sansEchappementMarkdown(texte: string): string {
   return texte.replace(
@@ -245,7 +272,8 @@ export function sansEchappementMarkdown(texte: string): string {
 }
 
 /**
- * Les arguments d'un `create_draft` (Microsoft 365, messagerie), le sujet et le corps passés par
+ * Les arguments d'un `create_draft` (Microsoft 365, messagerie) ou d'un `send_mail` (messagerie,
+ * depuis #412), le sujet et le corps passés par
  * {@link sansEchappementMarkdown}, ou null quand ils ne changent pas (#367, point 6). Lu avant la
  * carte (`readBeforeApproval`) : la carte, la règle et l'écriture voient les mêmes arguments, et la
  * personne valide le brouillon tel qu'il s'écrira. Les autres arguments ne changent pas.

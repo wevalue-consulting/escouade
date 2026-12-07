@@ -14,6 +14,13 @@ import { loadConfig } from "../src/config";
 import { PluginRefusedError, type PluginStore } from "../src/plugins/store";
 import { markUntrusted } from "../src/untrusted-content";
 import { testEnvironment } from "./support/environment";
+import {
+  HOTE_DU_FOURNISSEUR,
+  MESSAGE_PIEGE,
+  MESSAGE_PIEGE_LU,
+  MESSAGES_A_ADRESSE,
+  piegeAvecAdresse,
+} from "./support/erreurs-reseau";
 
 const KEY = "test-encryption-key-not-a-real-one";
 const RUN = { botId: "knowledge", actorId: "user_7", runId: "run_1" };
@@ -574,6 +581,67 @@ describe("the tool-call route a callback token guards", () => {
     expect(
       await toolResult(new Error("The caller does not have permission.")),
     ).toContain("The caller does not have permission.");
+  });
+
+  /*
+   * Escouade (#412, point 2) : le message d'une erreur que rend un outil arrivait brut au modèle et
+   * à l'écran, aux deux portes : sur plusieurs lignes, sans borne, son Markdown lu, une adresse
+   * comprise. Il suit la règle du détail d'une erreur (PR 377) : une ligne, 300 caractères, échappé,
+   * et rien du tout s'il porte une adresse. Demandé aux deux portes avec le même magasin : elles
+   * disent la même phrase.
+   */
+  test("a vendor's message is put on one line, bounded, escaped and left out when it carries an address, at both doors (#412, point 2)", async () => {
+    const { grantedTools } = await import("../src/plugins/tools");
+    const inProcess = async (thrown: unknown) => {
+      const [tool] = await grantedTools({
+        store: {
+          callTool: async () => {
+            throw thrown;
+          },
+          listForAgent: async () => ({
+            tools: [
+              {
+                toolName: "mcp__linear__LINEAR_CREATE_ISSUE",
+                ref: "linear/LINEAR_CREATE_ISSUE",
+                description: "Create an issue.",
+                inputSchema: { type: "object" },
+              },
+            ],
+          }),
+        } as unknown as PluginStore,
+        botId: "knowledge",
+        actorId: "usr_7",
+      });
+      return (await tool?.execute({})) ?? "";
+    };
+    const bothDoors = async (message: string) => {
+      const thrown = new Error(message);
+      return {
+        callback: await toolResult(thrown),
+        inProcess: await inProcess(thrown),
+      };
+    };
+
+    // Le piège est armé : plusieurs lignes, du Markdown, plus de 300 unités.
+    expect(MESSAGE_PIEGE).toContain("\r\n");
+    expect(MESSAGE_PIEGE.length).toBeGreaterThan(300);
+
+    const lu = `That tool could not be called: ${MESSAGE_PIEGE_LU}`;
+    expect(await bothDoors(MESSAGE_PIEGE)).toEqual({
+      callback: lu,
+      inProcess: lu,
+    });
+
+    const sansAdresse = "That tool could not be called.";
+    for (const message of [
+      ...MESSAGES_A_ADRESSE,
+      piegeAvecAdresse(`https://${HOTE_DU_FOURNISSEUR}/f?sig=jeton`),
+    ])
+      expect({ message, ...(await bothDoors(message)) }).toEqual({
+        message,
+        callback: sansAdresse,
+        inProcess: sansAdresse,
+      });
   });
 
   /**

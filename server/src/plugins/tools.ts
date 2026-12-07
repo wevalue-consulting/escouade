@@ -22,6 +22,7 @@ import {
   catalogueEntry,
   researchRoleFor,
 } from "./catalogue";
+import { reseauDit } from "./markdown-link";
 import { appCallsOfRun, sameArguments } from "./run-calls";
 import type { SelectableSkill } from "./selection";
 import {
@@ -637,7 +638,8 @@ function failedCall(error: unknown, botId: string): string {
    * CRITERION. Nothing on the `isDeploymentFault` shelf may have its message relayed from here,
    * whatever it says.
    *
-   * REASON. The branch below hands `error.message` to the model, which is right for a vendor's own
+   * REASON. The branch below hands `error.message` to the model (on one line, bounded, escaped, and
+   * not at all when it carries an address, since #412), which is right for a vendor's own
    * words — that is somebody else's software explaining itself, and the diagnosis is worth having.
    * These are not that. `ServerRowAmbiguousError` names two of our columns and tells the reader to
    * rename a row or correct its provenance: an instruction only an operator can carry out, arriving
@@ -648,8 +650,15 @@ function failedCall(error: unknown, botId: string): string {
   if (isDeploymentFault(error)) return "That tool could not be called.";
   // A vendor that failed is not a refusal, and the difference matters to the person reading the
   // answer: one means "not allowed", the other means "it broke".
+  /*
+   * Escouade (#412, point 2) : le message d'un tiers (un serveur MCP distant, un courtier, le
+   * runtime) arrivait brut au modèle et à l'écran : sur plusieurs lignes, sans borne, son Markdown
+   * lu, une adresse comprise. Il suit la règle du détail d'une erreur (PR 377) : une ligne, 300
+   * caractères, échappé, et pas recopié du tout s'il porte une adresse (`reseauDit`, qui applique
+   * cette règle à un message seul). La porte des collègues IA distants (`app.ts`) dit la même chose.
+   */
   return error instanceof Error
-    ? `That tool could not be called: ${error.message}`
+    ? `That tool could not be called${reseauDit(error)}`
     : "That tool could not be called.";
 }
 
