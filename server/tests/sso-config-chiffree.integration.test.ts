@@ -8,12 +8,19 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
-import { eq, like } from "drizzle-orm";
+import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
+import {
+  SSO_PROVIDERS_LIMIT,
+  SSO_PROVIDERS_LIMIT_MESSAGE,
+} from "@openbot/shared/sso-providers-limit";
+import { eq, like, sql } from "drizzle-orm";
 import type { AuditEventInput } from "../src/audit";
 import { createAuth } from "../src/auth";
 import {
   ACCOUNT_ISSUER_CONFLICT,
   ACCOUNT_ISSUER_CONFLICT_MESSAGE,
+  forgetUserCreatedByThisRequest,
+  noteCreatingUser,
 } from "../src/auth/account-issuer";
 import { ssoConfigPlace } from "../src/auth/encrypt-sso-config";
 import { createIdentityProviderStore } from "../src/auth/identity-provider-store";
@@ -122,6 +129,8 @@ let proconnect: FakeProConnect;
 const auths = new Map<Mode["key"], ReturnType<typeof createAuth>>();
 /** Escouade (#459) : ce que chaque instance inscrit au registre. */
 const trails = new Map<Mode["key"], AuditEventInput[]>();
+/** Escouade (#469) : les adresses dont un administrateur a retiré l'accès. Vide sauf dans ses tests. */
+const revoked = new Set<string>();
 
 /** Un pot de cookies, comme le tient un navigateur. */
 class Jar {
@@ -394,9 +403,12 @@ beforeAll(async () => {
     try {
       const trail: AuditEventInput[] = [];
       trails.set(mode.key, trail);
-      const auth = createAuth(config, database, undefined, {
-        insert: async (event) => void trail.push(event),
-      });
+      const auth = createAuth(
+        config,
+        database,
+        async (email) => revoked.has(email),
+        { insert: async (event) => void trail.push(event) },
+      );
       await auth.$context;
       auths.set(mode.key, auth);
     } finally {
@@ -423,6 +435,30 @@ afterAll(async () => {
   await database.delete(users).where(like(users.email, `%-${tag}@%`));
   await database.$client.end({ timeout: 5 });
 });
+
+/**
+ * Escouade (#469) : attend que la session nommée attende le verrou d'une autre transaction, comme
+ * `attachment-routes.test.ts` : `pg_blocking_pids` le dit, plutôt qu'une pause qui parierait sur la
+ * vitesse de la machine. Rend faux si l'appel a fini sans jamais attendre.
+ */
+async function waitUntilBlocked(
+  applicationName: string,
+  settled: () => boolean,
+): Promise<boolean> {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const blocked = await database.execute(sql`
+      select pid from pg_stat_activity
+      where application_name = ${applicationName}
+        and cardinality(pg_blocking_pids(pid)) > 0
+      limit 1
+    `);
+    if (blocked.length > 0) return true;
+    if (settled()) return false;
+    await Bun.sleep(10);
+  }
+  throw new Error(`la session ${applicationName} n'a jamais attendu de verrou`);
+}
 
 for (const mode of MODES) {
   describe(`configuration d'un fournisseur SSO, ${mode.name} (#345)`, () => {
@@ -768,7 +804,7 @@ for (const mode of MODES) {
         };
         expect(await attempt(moved)).toEqual({
           status: 302,
-          page: `${BASE}/api/auth/error`,
+          page: `${APP}/sign`,
           error: ACCOUNT_ISSUER_CONFLICT,
           description: ACCOUNT_ISSUER_CONFLICT_MESSAGE,
         });
@@ -803,7 +839,7 @@ for (const mode of MODES) {
          */
         const notLinked = {
           status: 302,
-          page: `${BASE}/api/auth/error`,
+          page: `${APP}/sign`,
           error: "account not linked",
           description: null,
         };
@@ -955,6 +991,68 @@ for (const mode of MODES) {
             },
           },
         ]);
+      }
+    });
+
+    test("Escouade (#469) : une personne dont l'accès est retiré revient à la page de connexion avec son code, nouvelle ou déjà là, par un fournisseur SSO comme par ProConnect, et non plus en JSON", async () => {
+      /** Le refus tel que le navigateur le suit : la page de connexion de l'application et le code. */
+      const refusal = (back: Response) => {
+        const location = back.headers.get("location") ?? "";
+        const target = location ? new URL(location) : undefined;
+        return {
+          status: back.status,
+          page: target ? `${target.origin}${target.pathname}` : undefined,
+          error: target?.searchParams.get("error"),
+        };
+      };
+      const expected = {
+        status: 302,
+        page: `${APP}/sign`,
+        error: SIGN_IN_REFUSAL_CODES.accessRemoved,
+      };
+      const viaSso = (who: FakeAgent) =>
+        browse(
+          via(),
+          { path: "/sign-in/sso", body: { providerId } },
+          idp,
+          who,
+          `/sso/callback/${providerId}`,
+        );
+      const viaProConnect = (who: FakeAgent) =>
+        browse(
+          via(),
+          { path: "/sign-in/social", body: { provider: "proconnect" } },
+          proconnect,
+          who,
+          "/callback/proconnect",
+        );
+      const people = async (email: string) =>
+        (
+          await database
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(users.email, email))
+        ).length;
+
+      // Déjà là : elle s'est connectée une fois, puis son accès est retiré (`session.create.before`).
+      const olga = person(`olga-${mode.key}`, idpDomain(mode, "enregistre"));
+      await signInSso(via(), providerId, idp, olga);
+      // Nouvelles : jamais venues (`user.create.before`), par un fournisseur SSO et par ProConnect.
+      const paul = person(`paul-${mode.key}`, idpDomain(mode, "enregistre"));
+      const prune = person(`prune-${mode.key}`, "interieur.test");
+      for (const who of [olga, paul, prune]) revoked.add(who.email);
+      try {
+        expect(refusal((await viaSso(olga)).back)).toEqual(expected);
+        expect(refusal((await viaSso(paul)).back)).toEqual(expected);
+        expect(refusal((await viaProConnect(prune)).back)).toEqual(expected);
+        // Le refus ne laisse personne : ni les deux nouvelles, ni une session de plus pour Olga.
+        expect(await people(paul.email)).toBe(0);
+        expect(await people(prune.email)).toBe(0);
+        expect(await sessionProviders(olga.email)).toEqual([
+          `sso-oidc:${providerId}`,
+        ]);
+      } finally {
+        for (const who of [olga, paul, prune]) revoked.delete(who.email);
       }
     });
 
@@ -1117,6 +1215,28 @@ for (const mode of MODES) {
       expect(refused.email).toBeNull();
       expect(refused.status).not.toBe(200);
       expect(refused.location ?? "").not.toBe(`${APP}/`);
+
+      // Escouade (#469) : par l'ACS aussi, une personne dont l'accès est retiré revient à la page de
+      // connexion de l'application avec son code, sans session.
+      const sacha = person("sacha", samlDomain);
+      revoked.add(sacha.email);
+      try {
+        const removed = await signIn(sacha, SAML_IDP);
+        const target = new URL(removed.location ?? "", BASE);
+        expect({
+          status: removed.status,
+          page: `${target.origin}${target.pathname}`,
+          error: target.searchParams.get("error"),
+          email: removed.email,
+        }).toEqual({
+          status: 302,
+          page: `${APP}/sign`,
+          error: SIGN_IN_REFUSAL_CODES.accessRemoved,
+          email: null,
+        });
+      } finally {
+        revoked.delete(sacha.email);
+      }
     });
 
     test("/sso/delete-provider retire la ligne, et le fournisseur réenregistré ne rattache pas une personne à son compte existant, même s'il atteste son adresse", async () => {
@@ -1686,3 +1806,245 @@ for (const mode of MODES) {
     });
   });
 }
+
+describe("Escouade (#469) : les refus de la connexion reviennent à la page de connexion avec leur code", () => {
+  test("une adresse d'un domaine non admis, nouvelle ou déjà là, revient à la page de connexion avec `email_domain_not_admitted`", async () => {
+    // Une instance qui n'admet que le domaine de l'administrateur.
+    const restricted = createAuth(
+      loadConfig(
+        testEnvironment({
+          GOOGLE_OAUTH_CLIENT_ID: undefined,
+          GOOGLE_OAUTH_CLIENT_SECRET: undefined,
+          PROCONNECT_CLIENT_ID,
+          PROCONNECT_CLIENT_SECRET,
+          PROCONNECT_DOMAIN,
+          BETTER_AUTH_URL: BASE,
+          TRUSTED_ORIGINS: APP,
+          INITIAL_ADMIN_EMAILS: admin.email,
+          SIGNIN_ALLOWED_EMAIL_DOMAINS: "interieur.test",
+        }),
+      ),
+      database,
+    );
+    await restricted.$context;
+    const viaProConnect = (
+      auth: ReturnType<typeof createAuth>,
+      who: FakeAgent,
+    ) =>
+      browse(
+        auth,
+        { path: "/sign-in/social", body: { provider: "proconnect" } },
+        proconnect,
+        who,
+        "/callback/proconnect",
+      );
+    const refusal = (back: Response) => {
+      const target = new URL(back.headers.get("location") ?? "", BASE);
+      return {
+        status: back.status,
+        page: `${target.origin}${target.pathname}`,
+        error: target.searchParams.get("error"),
+      };
+    };
+    const expected = {
+      status: 302,
+      page: `${APP}/sign`,
+      error: SIGN_IN_REFUSAL_CODES.emailDomainNotAdmitted,
+    };
+
+    // Nouvelle (`user.create.before`) : refusée, et rien n'est écrit.
+    const nina = person("nina", `ailleurs-${tag}.test`);
+    expect(refusal((await viaProConnect(restricted, nina)).back)).toEqual(
+      expected,
+    );
+    expect(
+      await database.select().from(users).where(eq(users.email, nina.email)),
+    ).toEqual([]);
+
+    // Déjà là (`session.create.before`) : venue avant que le domaine soit restreint.
+    const omar = person("omar", `ailleurs-${tag}.test`);
+    const before = await viaProConnect(
+      auths.get("simple") as ReturnType<typeof createAuth>,
+      omar,
+    );
+    expect(before.back.headers.get("location")).toBe(`${APP}/`);
+    expect(refusal((await viaProConnect(restricted, omar)).back)).toEqual(
+      expected,
+    );
+  });
+
+  test("la personne qu'une connexion refusée avait créée reste si un compte lui est déjà rattaché, et n'est retirée que sans compte (revue de la PR 462)", async () => {
+    /*
+     * Sans SCIM, une autre connexion de la même adresse attestée a pu se rattacher à la personne
+     * entre sa création et le refus : elle lui a écrit un compte. Cette personne reste, avec lui.
+     */
+    const endpoint = { context: {} };
+    const email = `fenetre-${tag}@interieur.test`;
+    const id = randomUUID();
+    await database.insert(users).values({ id, email, emailVerified: true });
+    noteCreatingUser(endpoint, email);
+    await database.insert(accounts).values({
+      id: randomUUID(),
+      accountId: `sub-fenetre-${tag}`,
+      providerId: "google",
+      issuer: "https://accounts.google.com",
+      userId: id,
+    });
+    expect(await forgetUserCreatedByThisRequest(database, endpoint, id)).toBe(
+      false,
+    );
+    expect(
+      await database
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, id)),
+    ).toEqual([{ id }]);
+
+    // Sans compte, elle est bien retirée : c'est le cas de la connexion refusée seule.
+    await database.delete(accounts).where(eq(accounts.userId, id));
+    expect(await forgetUserCreatedByThisRequest(database, endpoint, id)).toBe(
+      true,
+    );
+    expect(
+      await database
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, id)),
+    ).toEqual([]);
+  });
+
+  test("sans SCIM, un compte en cours d'écriture pour cette personne fait attendre son retrait, qui le voit validé : la personne et le compte restent (revue de la PR 484)", async () => {
+    /*
+     * Le scénario de la revue, sans dépendre du hasard. Une transaction écrit un compte à la
+     * personne et reste ouverte. Le retrait part sur une connexion nommée, et `pg_blocking_pids`
+     * confirme qu'il attend ce compte. Puis la transaction valide. En une seule instruction, le
+     * `not exists` lisait l'instantané d'avant l'attente : la personne partait, et son compte avec
+     * elle (`ON DELETE CASCADE`).
+     */
+    const endpoint = { context: {} };
+    const email = `course-${tag}@interieur.test`;
+    const id = randomUUID();
+    const accountRow = randomUUID();
+    await database.insert(users).values({ id, email, emailVerified: true });
+    noteCreatingUser(endpoint, email);
+
+    const applicationName = `oubli_course_${tag}`;
+    const named = new URL(testDatabaseUrl());
+    named.searchParams.set("application_name", applicationName);
+    const racing = createDatabase(named.toString(), { max: 1 });
+
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let written = () => {};
+    const accountWritten = new Promise<void>((resolve) => {
+      written = resolve;
+    });
+    const writer = database.transaction(async (transaction) => {
+      await transaction.insert(accounts).values({
+        id: accountRow,
+        accountId: `sub-course-${tag}`,
+        providerId: "google",
+        issuer: "https://accounts.google.com",
+        userId: id,
+      });
+      written();
+      await released;
+    });
+    let forgetting: Promise<boolean> | undefined;
+    try {
+      await accountWritten;
+      let settled = false;
+      forgetting = forgetUserCreatedByThisRequest(racing, endpoint, id).finally(
+        () => {
+          settled = true;
+        },
+      );
+      // Le retrait attend bien ce compte : Postgres le dit, pas une pause.
+      expect(await waitUntilBlocked(applicationName, () => settled)).toBe(true);
+      release();
+      await writer;
+      expect(await forgetting).toBe(false);
+      expect(
+        await database
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, id)),
+      ).toEqual([{ id }]);
+      expect(
+        await database
+          .select({ id: accounts.id })
+          .from(accounts)
+          .where(eq(accounts.userId, id)),
+      ).toEqual([{ id: accountRow }]);
+    } finally {
+      release();
+      await writer.catch(() => {});
+      await forgetting?.catch(() => {});
+      await racing.$client.end({ timeout: 5 });
+      await database.delete(users).where(eq(users.id, id));
+    }
+  });
+
+  test("un administrateur enregistre au plus `SSO_PROVIDERS_LIMIT` fournisseurs, et le suivant est refusé par la phrase que l'écran d'administration reconnaît", async () => {
+    const auth = auths.get("simple") as ReturnType<typeof createAuth>;
+    /*
+     * Le plugin compte les fournisseurs de la personne qui enregistre. Une personne neuve part de
+     * zéro, quoi que les tests précédents aient laissé à l'administrateur : la limite se mesure
+     * exactement. La garde qui réserve l'enregistrement aux administrateurs est celle de
+     * l'application (`app.ts`), hors de ce test.
+     */
+    const { jar } = await browse(
+      auth,
+      { path: "/sign-in/social", body: { provider: "proconnect" } },
+      proconnect,
+      person("gaelle", "interieur.test"),
+      "/callback/proconnect",
+    );
+    const call = (path: string, body: Record<string, unknown>) =>
+      auth.handler(
+        new Request(`${BASE}/api/auth${path}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: APP,
+            cookie: jar.header(),
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    const added: string[] = [];
+    const register = (n: number) => {
+      const id = `limite-${n}-${tag}`;
+      return call("/sso/register", {
+        providerId: id,
+        issuer: `${BASE}/saml/${id}`,
+        domain: `${id}.test`,
+        samlConfig: {
+          entryPoint: `https://${id}.test/sso`,
+          cert: SAML_IDP.cert,
+          idpMetadata: { entityID: `https://${id}.test/entite` },
+        },
+      });
+    };
+    try {
+      for (let n = 0; n < SSO_PROVIDERS_LIMIT; n++) {
+        const response = await register(n);
+        expect(response.status).toBe(200);
+        added.push(`limite-${n}-${tag}`);
+      }
+      const refused = await register(SSO_PROVIDERS_LIMIT);
+      expect({
+        status: refused.status,
+        body: await refused.json(),
+      }).toEqual({
+        status: 403,
+        body: { message: SSO_PROVIDERS_LIMIT_MESSAGE },
+      });
+    } finally {
+      for (const providerId of added)
+        await call("/sso/delete-provider", { providerId });
+    }
+  });
+});

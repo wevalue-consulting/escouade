@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { and, eq, sql } from "drizzle-orm";
+import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
+import { and, eq, notExists, sql } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { accounts, users } from "../db/schema";
 
@@ -31,7 +32,8 @@ import { accounts, users } from "../db/schema";
  * migration, qui n'est pas faite ici (#459, voir la PR).
  */
 
-export const ACCOUNT_ISSUER_CONFLICT = "account_issuer_conflict";
+export const ACCOUNT_ISSUER_CONFLICT =
+  SIGN_IN_REFUSAL_CODES.accountIssuerConflict;
 
 /** Ce que lit la personne. En anglais, comme les autres refus de la connexion (`SSO_REQUIRED_MESSAGE`). */
 export const ACCOUNT_ISSUER_CONFLICT_MESSAGE =
@@ -112,6 +114,28 @@ export async function refusedEmail(
  * une personne déjà là avant la requête ne peut pas la porter. Rend vrai si une ligne est partie ;
  * faux s'il n'y avait personne à retirer (personne déjà là, ou, avec SCIM, ligne encore dans la
  * transaction de la connexion, que l'annulation retire).
+ *
+ * Escouade (#469, revues des PR 462 et 484) : et seulement si elle n'a toujours aucun compte. Sans
+ * SCIM, entre la création de cette personne et ce refus, une autre connexion par un fournisseur
+ * social, de la même adresse attestée, a pu se rattacher à elle et lui écrire un compte. Elle reste
+ * alors, avec ce compte : la clé étrangère des comptes est en `ON DELETE CASCADE`, et la retirer
+ * emporterait ce compte avec elle.
+ *
+ * Deux instructions, dans une transaction en READ COMMITTED :
+ * - `select … for update` verrouille d'abord la ligne de la personne. Un compte en cours d'écriture
+ *   tient sur elle un verrou de clé étrangère (`FOR KEY SHARE`) : le verrou attend que ce compte soit
+ *   validé ou annulé.
+ * - Le `delete … not exists (accounts)` prend ensuite un instantané neuf, qui voit ce compte validé,
+ *   et ne retire rien.
+ * Une seule instruction ne suffisait pas : son `not exists` lisait l'instantané d'avant l'attente, et
+ * retirait la personne avec le compte qu'on venait de lui écrire (essai de la revue de la PR 484,
+ * deux connexions `psql`). Sous REPEATABLE READ, l'instantané serait celui de la première instruction
+ * et la fenêtre resterait ouverte : le niveau est donc posé ici, pas laissé au réglage de la base.
+ * Un compte qui arrive après le verrou attend, puis échoue (la personne n'existe plus), et cette
+ * autre connexion est refusée sans rien perdre.
+ *
+ * Avec SCIM, la personne créée n'est visible que dans la transaction de la connexion : le verrou ne
+ * trouve aucune ligne, n'attend pas, et rien n'est retiré ici (l'annulation de la connexion le fait).
  */
 export async function forgetUserCreatedByThisRequest(
   database: Database,
@@ -121,9 +145,31 @@ export async function forgetUserCreatedByThisRequest(
   const key = requestKey(endpoint);
   const email = key ? creating.get(key) : undefined;
   if (!email) return false;
-  const removed = await database
-    .delete(users)
-    .where(and(eq(users.id, userId), eq(users.email, email)))
-    .returning({ id: users.id });
-  return removed.length > 0;
+  const thisPerson = and(eq(users.id, userId), eq(users.email, email));
+  return database.transaction(
+    async (transaction) => {
+      const [held] = await transaction
+        .select({ id: users.id })
+        .from(users)
+        .where(thisPerson)
+        .for("update");
+      if (!held) return false;
+      const removed = await transaction
+        .delete(users)
+        .where(
+          and(
+            thisPerson,
+            notExists(
+              transaction
+                .select({ id: accounts.id })
+                .from(accounts)
+                .where(eq(accounts.userId, userId)),
+            ),
+          ),
+        )
+        .returning({ id: users.id });
+      return removed.length > 0;
+    },
+    { isolationLevel: "read committed" },
+  );
 }

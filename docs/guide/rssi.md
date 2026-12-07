@@ -1465,6 +1465,19 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
 - Vérifié par `server/tests/auth-navigateur-seul.integration.test.ts` : aucun plugin `electron` ni
   `expo` enregistré, les routes du bureau en 404, et les connexions Entra, Google et ProConnect qui
   partent toujours vers leur fournisseur.
+- **Un refus revient à la page de connexion, avec un code et rien d'autre** (#469). Au retour d'un
+  fournisseur, un refus (domaine non admis, accès retiré, connexion d'organisation exigée, identité
+  tenue par un autre émetteur) mène à `<adresse de l'application>/sign?error=<code>`. Cette adresse
+  vient de la configuration (`onAPIError.errorURL`, tiré d'`OPENBOT_APP_URL` ou de la première
+  adresse de `TRUSTED_ORIGINS`), jamais de la requête : le réglage n'ouvre aucune redirection. Une
+  adresse d'erreur envoyée par le navigateur (`errorCallbackURL`) reste contrôlée par Better Auth
+  contre les origines de confiance, comme avant. Better Auth saute ce contrôle quand il se croit en
+  test : `server/tests/errorcallbackurl-production.test.ts` le mesure donc dans un processus lancé
+  avec `NODE_ENV=production` (une adresse étrangère y est refusée en 403). La page n'écrit qu'une phrase de sa table, choisie
+  par le code, jamais le texte de l'adresse ni `error_description` : un lien fabriqué vers
+  `/sign?error=…` ne fait lire aucune phrase de son auteur. Vérifié par
+  `server/tests/sso-config-chiffree.integration.test.ts` (ProConnect, OIDC, SAML, avec et sans SCIM)
+  et `app/tests/refus-de-connexion.test.tsx`.
 
 ## Le registre d'audit
 

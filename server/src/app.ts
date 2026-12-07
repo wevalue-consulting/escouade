@@ -1439,20 +1439,23 @@ export function createApp(
       }
 
       const providerId = context.req.param("providerId");
+      /*
+       * Escouade (#459) : les comptes des personnes restent (identity-provider-store.ts). Le nombre
+       * est dit à l'administrateur et inscrit : réenregistré sous cet identifiant avec un autre
+       * émetteur, le fournisseur ne retrouverait aucune de ces personnes.
+       *
+       * Escouade (#469, revue de la PR 462) : compté avant le retrait. Le retrait ne touche pas aux
+       * comptes, donc le nombre est celui qui reste ; et un comptage qui échoue arrête la route avant
+       * le retrait, au lieu de laisser un fournisseur retiré sans sa ligne au registre.
+       */
+      const linkedAccountsKept =
+        await identityProviders.linkedAccounts(providerId);
       const removed = await identityProviders.remove(providerId);
       if (!removed) {
         // A screen somebody left open, or two administrators removing the same one. Saying so beats
         // reporting success for something that was not there.
         return context.json({ error: "There is no such provider." }, 404);
       }
-
-      /*
-       * Escouade (#459) : les comptes des personnes restent (identity-provider-store.ts). Le nombre
-       * est dit à l'administrateur et inscrit : réenregistré sous cet identifiant avec un autre
-       * émetteur, le fournisseur ne retrouverait aucune de ces personnes.
-       */
-      const linkedAccountsKept =
-        await identityProviders.linkedAccounts(providerId);
 
       if (auditStore) {
         await recordAuditEvent(auditStore, {

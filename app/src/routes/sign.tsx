@@ -15,6 +15,7 @@ import {
 import { resumeUrlFor, verifierPathFor } from "@/lib/auth/resume";
 import { appConfig } from "@/lib/generated/application-config";
 import { t } from "@/lib/i18n";
+import { signInRefusalForPerson } from "@/lib/i18n/sign-in-refusals";
 import { searchTextEntry } from "@/lib/search-text";
 import {
   type AuthProviderId,
@@ -41,9 +42,18 @@ export const Route = createFileRoute("/sign")({
    * The key is omitted rather than set to undefined, for the reason the connected-accounts screen
    * gives for `?connected=`: present-but-undefined makes `search` a required prop on every Link to
    * this route, which is a lot of ripple for a parameter only the verifier sets.
+   *
+   * Escouade (#469) : `?error=` est le code d'une connexion refusée, posé par le serveur au retour du
+   * fournisseur (`onAPIError.errorURL`, `server/src/auth/index.ts`). Lu comme du texte pour la même
+   * raison, et seulement pour choisir une phrase de `signInRefusalForPerson` : jamais écrit à l'écran,
+   * pas plus que `error_description`.
    */
-  validateSearch: (search: Record<string, unknown>): { flow_id?: string } =>
-    searchTextEntry("flow_id", search.flow_id),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { flow_id?: string; error?: string } => ({
+    ...searchTextEntry("flow_id", search.flow_id),
+    ...searchTextEntry("error", search.error),
+  }),
   beforeLoad: async ({ context, search }) => {
     const user = await context.queryClient.ensureQueryData(
       currentUserQueryOptions(),
@@ -75,11 +85,14 @@ export const Route = createFileRoute("/sign")({
 });
 
 function SignScreen() {
-  const { flow_id: flowId } = Route.useSearch();
+  const { flow_id: flowId, error: refusal } = Route.useSearch();
   // Which provider is being opened, rather than whether one is: with three buttons, a single
   // boolean would put "Opening…" on all of them.
   const [opening, setOpening] = useState<AuthProviderId | "sso" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Escouade (#469) : revenue d'un refus, la personne lit pourquoi, jusqu'à sa prochaine tentative.
+  const [error, setError] = useState<string | null>(() =>
+    signInRefusalForPerson(refusal),
+  );
   const { data: options } = useQuery(authProvidersQueryOptions());
   const providers = options?.providers ?? [];
   const [email, setEmail] = useState("");
