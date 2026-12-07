@@ -386,6 +386,12 @@ sans boîte Exchange, que par `GET /me`, qui demande la permission `User.Read`. 
 demande pas : l'ajouter obligerait chaque annuaire à consentir de nouveau, et le pilotage l'a écarté
 (2026-12-06).
 
+Microsoft Entra ne publie pas de point de révocation OAuth : rien ne part chez Microsoft quand
+Escouade cesse de détenir le jeton d'une personne. Quand elle se déconnecte elle-même (#75), le
+jeton est effacé du coffre, le registre l'inscrit (`mcp.account_disconnected`,
+`vendorRevocationRequested: false`, sans `revocationFailure` : ce n'est pas un échec), et la
+confirmation lui dit de retirer son consentement dans « Mes applications » de son compte Microsoft.
+
 ### Notion
 
 Rien à poser chez Notion ni dans Entra. Escouade passe par le serveur MCP officiel hébergé par Notion
@@ -402,18 +408,19 @@ poser pour cela. Toute la lecture, poignée de main MCP comprise, tient en 15 se
 
 Flux sortants du serveur : `mcp.notion.com` seulement. Le serveur MCP (`/mcp`), l'enregistrement du
 client (`/register`) et le point de jetons (`/token`), qui sert aussi à révoquer le jeton d'une
-personne : celui d'un consentement refusé au compte d'une autre personne (#313), et celui de chaque
-personne concernée quand un administrateur la retire d'Escouade ou retire le connecteur (#341). Une
-reconnexion n'y envoie rien (#354, arbitrage du pilote) : que révoquer l'ancien jeton ne coupe pas
+personne : celui d'un consentement refusé au compte d'une autre personne (#313), celui d'une
+personne qui se déconnecte elle-même (#75), et celui de chaque personne concernée quand un
+administrateur la retire d'Escouade ou retire le connecteur (#341). Une reconnexion n'y envoie rien (#354, arbitrage du pilote) : que révoquer l'ancien jeton ne coupe pas
 la nouvelle connexion n'est pas vérifié contre le vrai Notion (`mcp.replaced_grant_kept`,
 `reach_unverified`). La
 description du serveur d'autorisation de Notion (`/.well-known/oauth-authorization-server`) publie
 cette adresse comme `revocation_endpoint`. La révocation est un `POST` du jeton, de son indice et de
 l'identifiant du client, sans `grant_type` ni secret, sans suivre de redirection ; seul un 200 compte.
-Au retrait, un 200 ne compte que si le jeton a sûrement été délivré au client d'aujourd'hui (un seul
+Au retrait et à la déconnexion, un 200 ne compte que si le jeton a sûrement été délivré au client
+d'aujourd'hui (un seul
 client Notion vivant au coffre depuis son rangement) ; sinon le registre dit le doute
-(`revocationFailure: client_unverified`, #364). Un échec ne bloque pas le retrait et va au registre
-(`mcp.account_disconnected`, `revocationFailure`). Les révocations d'un retrait partent l'une après
+(`revocationFailure: client_unverified`, #364). Un échec ne bloque ni le retrait ni la déconnexion,
+et va au registre (`mcp.account_disconnected`, `revocationFailure`). Les révocations d'un retrait partent l'une après
 l'autre, 10 secondes au plus chacune.
 
 ### Google Drive
@@ -431,9 +438,10 @@ Flux sortants du serveur, tous par le même `fetch` du processus serveur, et ver
   consentement, la lecture du compte (`about.get`, champ `user.emailAddress`, #74) ;
 - `oauth2.googleapis.com/revoke` : la révocation du jeton d'une personne, un `POST` du jeton seul,
   comme Google le documente, sans le secret du client. Celui d'un consentement refusé au compte
-  d'une autre personne (#313 ; un compte que Google ne dit pas n'est pas révoqué, #341), et celui de
-  chaque personne concernée quand un administrateur la retire d'Escouade ou retire le connecteur
-  (#341), avant de l'effacer du coffre. Un échec ne bloque pas le retrait et va au registre
+  d'une autre personne (#313 ; un compte que Google ne dit pas n'est pas révoqué, #341), celui d'une
+  personne qui se déconnecte elle-même (#75), et celui de chaque personne concernée quand un
+  administrateur la retire d'Escouade ou retire le connecteur (#341), avant de l'effacer du coffre.
+  Un échec ne bloque ni le retrait ni la déconnexion et va au registre
   (`mcp.account_disconnected`, `revocationFailure`) ; les révocations d'un retrait partent l'une
   après l'autre, 10 secondes au plus chacune. Même hôte que le point de jetons : un pare-feu qui
   admet l'un admet l'autre. Une reconnexion n'y envoie rien (#354) : Google retirerait tout l'accès
@@ -470,7 +478,7 @@ jamais complétée ni devinée.
 | `LASUITE_OIDC_AUTHORIZATION_URL` | Le point d'autorisation du fournisseur d'identité, où la personne consent. |
 | `LASUITE_OIDC_TOKEN_URL` | Son point de jetons, où Escouade échange le code puis renouvelle le jeton. |
 | `LASUITE_OIDC_SCOPES` | Facultatif. Les scopes demandés, séparés par des espaces ; `openid` est obligatoire. Par défaut `openid offline_access`. Avec ProConnect, qui ne connaît pas `offline_access` : `openid`. |
-| `LASUITE_OIDC_REVOCATION_URL` | Facultatif. Le point de révocation du même fournisseur (RFC 7009), sur l'hôte de `LASUITE_OIDC_TOKEN_URL`. Posée, Escouade y révoque le jeton de rafraîchissement d'une personne quand il cesse de le détenir : personne retirée d'Escouade, connecteur Docs retiré, ou consentement refusé au retour parce que le compte rendu n'est pas le sien (#313) ; et l'ancien jeton d'une reconnexion, quand cela ne coupe aucune connexion de la personne (#354). Keycloak : `…/protocol/openid-connect/revoke`. ProConnect : `https://auth.agentconnect.gouv.fr/api/v2/token/revocation` (publiée dans sa configuration OpenID le 06/12/2026). |
+| `LASUITE_OIDC_REVOCATION_URL` | Facultatif. Le point de révocation du même fournisseur (RFC 7009), sur l'hôte de `LASUITE_OIDC_TOKEN_URL`. Posée, Escouade y révoque le jeton de rafraîchissement d'une personne quand il cesse de le détenir : personne qui se déconnecte elle-même (#75), personne retirée d'Escouade, connecteur Docs retiré, ou consentement refusé au retour parce que le compte rendu n'est pas le sien (#313) ; et l'ancien jeton d'une reconnexion, quand cela ne coupe aucune connexion de la personne (#354). Keycloak : `…/protocol/openid-connect/revoke`. ProConnect : `https://auth.agentconnect.gouv.fr/api/v2/token/revocation` (publiée dans sa configuration OpenID le 06/12/2026). |
 
 Les adresses sont en https, sans identifiant, paramètre ni fragment. Une adresse en http n'est
 admise que si son hôte est nommé dans `MCP_ALLOWED_HOSTS` (une pile de test, un réseau interne).
@@ -540,9 +548,10 @@ posé (`LASUITE_OIDC_REVOCATION_URL`) et l'API de Docs (`LASUITE_DOCS_URL` + `/e
 est une erreur, et le jeton ne part jamais vers une autre adresse. L'adresse enregistrée en base pour
 le connecteur est ignorée : chaque appel part vers celle de la configuration. Le navigateur de la
 personne va chez le fournisseur d'identité pour consentir (`LASUITE_OIDC_AUTHORIZATION_URL`).
-Escouade révoque le jeton Docs d'une personne dans deux cas : un administrateur retire la personne
-d'Escouade, ou retire le connecteur Docs (le jeton de chaque personne part alors). Une personne ne
-peut pas encore déconnecter Docs elle-même depuis Escouade. Dans ces deux cas, avec
+Escouade cesse de détenir le jeton Docs d'une personne dans trois cas : la personne se déconnecte
+elle-même (**Connexions**, la page de Docs, **Déconnecter votre compte Docs**, #75), un
+administrateur la retire d'Escouade, ou il retire le connecteur Docs (le jeton de chaque personne
+part alors). Dans ces trois cas, avec
 `LASUITE_OIDC_REVOCATION_URL`, Escouade révoque d'abord le jeton de rafraîchissement chez le
 fournisseur d'identité (RFC 7009 : un `POST` avec le jeton, `token_type_hint=refresh_token` et le
 client d'Escouade, sans suivre de redirection ; seul un 200 vaut révocation), puis l'efface du coffre.
@@ -551,8 +560,11 @@ bloque pas le retrait : il est inscrit au registre (`mcp.account_disconnected`,
 `vendorRevocationRequested: false`, `revocationFailure` : `status_503`, `timeout`, `redirect`…), et
 le jeton reste valable chez le fournisseur jusqu'à son expiration. Les révocations partent l'une
 après l'autre, chacune attendue 10 secondes au plus : avec un fournisseur qui ne répond pas, retirer
-Docs pour N personnes peut prendre jusqu'à N × 10 secondes. Sans la variable, rien ne part chez le
-fournisseur : le jeton est effacé dans Escouade et expire à sa date.
+Docs pour N personnes peut prendre jusqu'à N × 10 secondes, et la personne qui se déconnecte attend
+10 secondes au plus. Sans la variable, rien ne part chez le fournisseur : le jeton est effacé dans
+Escouade et expire à sa date, et la confirmation de la déconnexion le dit à la personne. La ligne
+d'une déconnexion par la personne porte `reason: self` et l'a pour auteur ; elle ne retire que son
+propre compte.
 
 Un troisième cas (#313) : un consentement refusé au retour, parce que le compte rendu est celui
 d'une autre personne. Le jeton n'est rangé nulle part, et, avec `LASUITE_OIDC_REVOCATION_URL`, il est
@@ -698,8 +710,8 @@ Aucune redirection n'est suivie, ni de Fichiers ni du stockage objet. L'adresse 
 pour le connecteur est ignorée : chaque appel part vers celle de la configuration.
 
 Le jeton Fichiers d'une personne est effacé et, avec `LASUITE_OIDC_REVOCATION_URL`, révoqué chez le
-fournisseur d'identité dans les mêmes cas que celui de Docs : personne retirée d'Escouade, ou
-connecteur Fichiers retiré. Une personne ne peut pas encore déconnecter Fichiers elle-même. Le jeton
+fournisseur d'identité dans les mêmes cas que celui de Docs : personne qui se déconnecte elle-même
+(#75), personne retirée d'Escouade, ou connecteur Fichiers retiré. Le jeton
 d'un consentement refusé au compte d'une autre personne (#313) est révoqué de même, sans être
 attendu, en parallèle de la redirection ; celui d'un compte inconnu ne l'est pas (#341). L'ancien
 jeton d'une reconnexion suit la règle de Docs (#354) : jamais révoqué quand cela ferait tomber la

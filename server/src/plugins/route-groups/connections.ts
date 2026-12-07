@@ -4,6 +4,7 @@ import { setCookie } from "hono/cookie";
 import type { AppVariables } from "../../auth/guards";
 import { reasonWithoutStatement } from "../../db/query-failure";
 import { appsPage, askAdminTo } from "../../edition";
+import { disconnectRevocation } from "../account-check";
 import { normalizeArcadeError } from "../arcade-adapter";
 import {
   BrokerAccountHeldError,
@@ -1685,6 +1686,72 @@ export function mountConnectionRoutes({
       }
     },
   );
+
+  /**
+   * Escouade (#75, #341) : la personne déconnecte son propre compte d'un connecteur OAuth personnel
+   * du catalogue (Docs, Fichiers, Google Drive, Notion, Microsoft 365). Le jeton est révoqué chez le
+   * fournisseur quand il le permet, puis effacé du coffre, et le registre l'inscrit
+   * ({@link PluginStore.disconnectOwnConnection}).
+   *
+   * À PART DE `DELETE /servers/:id/connection`, qui finit un compte tenu par un courtier (Composio,
+   * Arcade) et refuse une entrée du catalogue : ici le jeton est dans le coffre de ce déploiement.
+   *
+   * LE COMPTE EST CELUI DE LA SESSION, ET AUCUN AUTRE. `context.var.actor.id`, lu une fois ; rien du
+   * corps ni de la requête n'est lu. Un administrateur n'y retire pas le compte d'une autre personne :
+   * il la retire d'Escouade, ou retire le connecteur.
+   *
+   * La révocation chez le fournisseur ne bloque jamais la déconnexion : elle dure 10 s au plus, et un
+   * échec efface quand même le jeton. La réponse dit ce que le fournisseur a fait
+   * (`vendorRevocationRequested`, `revocationFailure` en un mot) et ce que la page doit dire
+   * (`disconnect`, {@link disconnectRevocation}). 404 quand la personne n'a pas de compte à ce
+   * connecteur, et rien n'est écrit.
+   */
+  routes.delete("/connections/:id", requireUser, async (context) => {
+    const serverId = context.req.param("id");
+    const entry = catalogueEntry(serverId);
+    if (entry?.auth.kind !== "user-oauth") {
+      return context.json({ error: "That app doesn't connect this way." }, 400);
+    }
+    try {
+      const outcome = await store.disconnectOwnConnection({
+        serverId,
+        userId: context.var.actor.id,
+      });
+      if (!outcome.disconnected) {
+        return context.json(
+          { error: "That account isn't connected. Reload the page." },
+          404,
+        );
+      }
+      return context.json({
+        vendorRevocationRequested: outcome.vendorRevocationRequested,
+        ...(outcome.revocationFailure
+          ? { revocationFailure: outcome.revocationFailure }
+          : {}),
+        disconnect: disconnectRevocation(entry),
+      });
+    } catch (error) {
+      /*
+       * Le coffre ou le registre qui a échoué, jamais le fournisseur : sa révocation ne lève pas.
+       * Recommencer est sûr : un jeton déjà effacé n'est pas redemandé. Le journal ne porte pas la
+       * requête (`reasonWithoutStatement`), qui nommerait la personne et le jeton du coffre.
+       */
+      console.error(
+        JSON.stringify({
+          type: "oauth-disconnect-failed",
+          server: serverId,
+          error: reasonWithoutStatement(error),
+        }),
+      );
+      return context.json(
+        {
+          error:
+            "Couldn't disconnect this account. Press Disconnect again. It's safe to repeat. Ask an admin if it keeps happening.",
+        },
+        500,
+      );
+    }
+  });
 
   /*
    * Escouade : la connexion revient toujours sur la page du compte, dans le navigateur. La page de

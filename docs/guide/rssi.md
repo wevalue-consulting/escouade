@@ -40,7 +40,7 @@ ligne.
 | Étapes de l'accueil (première connexion) | **Rien ne sort des étapes.** Trois étapes au plus (Bienvenue, le nom s'il n'est pas déjà connu, Vos collègues IA), servies par le déploiement. L'étape « Réserver une démonstration » de l'amont, qui intégrait le calendrier de réservation de l'éditeur d'origine (Calendly) pour une personne qui essayait le logiciel seule, est retirée. Vérifié par `app/tests/onboarding-route.test.tsx` : aucune adresse extérieure dans ce que les étapes dessinent, dans ce qu'elles demandent au réseau par `fetch`, ni dans le code de l'application qu'elles importent (hors commentaires ; les paquets npm ne sont pas lus). **Non couvert par ce test** : l'enveloppe de l'application, commune à toutes les pages et rendue aussi autour de l'accueil (`app/index.html`, `app/src/routes/__root.tsx`, `app/src/routes/_authed.tsx`), notamment le fournisseur CopilotKit. Le dialogue « OpenBot for Business » est retiré (#84). |
 | Serveurs MCP internes (pile d'essai Grist, `docker/mcp/`) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
 | Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (écran Connecteurs) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
-| Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts` : jetons (`oauth2.googleapis.com/token`, `mcp.notion.com/token`) et révocation du jeton d'une personne, quand son consentement est refusé au compte d'une autre personne ou quand un administrateur la retire ou retire le connecteur (`oauth2.googleapis.com/revoke` ; chez Notion, son point de jetons). Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
+| Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts` : jetons (`oauth2.googleapis.com/token`, `mcp.notion.com/token`) et révocation du jeton d'une personne, quand son consentement est refusé au compte d'une autre personne, quand elle se déconnecte elle-même, ou quand un administrateur la retire ou retire le connecteur (`oauth2.googleapis.com/revoke` ; chez Notion, son point de jetons). Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
 | Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Ce qu'un tiers a écrit (courriel, invitation, nom ou texte d'un fichier) arrive au modèle sans caractère invisible, et chaque champ d'une ligne sur une seule ligne (#328, plus bas). Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
 | Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité, son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
 | Fichiers (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DRIVE_URL` et les deux `LASUITE_OIDC_*` requises (mêmes règles d'adresse que Docs) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Fichiers**). Puis, avec le compte de chaque personne, vers le fournisseur d'identité (jetons, révocation si écrite), l'API externe de Fichiers (`/external_api/v1.0`) et la route d'un fichier chez Fichiers (`/media/item/<id>/…`, l'adresse que Fichiers donne pour ce fichier, vérifiée avant l'appel) : le jeton ne part que là. Un dépôt envoie le contenu au stockage objet de Fichiers, à l'adresse pré-signée que Fichiers rend, **sans** le jeton, et seulement si elle est sur `LASUITE_DRIVE_STORAGE_URL` (même origine, chemin du seau) ; sans cette variable, le dépôt est fermé. Aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#fichiers-la-suite-numérique--le-compte-de-chaque-personne). |
@@ -209,8 +209,9 @@ ligne.
     et la révocation n'en laisse aucune trace.
   - La révocation n'est pas essayée contre le vrai Google ni le vrai Notion dans ce dépôt : contre
     des fournisseurs simulés seulement.
-- **Quand Escouade cesse de détenir le jeton d'une personne (#75, #341)** : un administrateur retire
-  la personne d'Escouade, ou retire le connecteur. Escouade révoque d'abord le jeton de
+- **Quand Escouade cesse de détenir le jeton d'une personne (#75, #341)** : la personne se
+  déconnecte elle-même, un administrateur retire la personne d'Escouade, ou retire le connecteur.
+  Escouade révoque d'abord le jeton de
   rafraîchissement chez le fournisseur, tant que le coffre le lit encore, puis l'efface du coffre.
   Le registre (`mcp.account_disconnected`) dit si le fournisseur l'a accepté
   (`vendorRevocationRequested`) et, sinon, pourquoi (`revocationFailure`) ; la page du registre dit
@@ -241,8 +242,24 @@ ligne.
   - **Microsoft 365** : rien ne part, Microsoft Entra ne publie pas de point de révocation. Le jeton
     reste valable chez Microsoft jusqu'à ce que la personne retire son consentement (« Mes
     applications »).
-  - **Pas encore** : une personne ne peut pas se déconnecter elle-même d'un connecteur par personne
-    (#75, après la PR 241).
+  - **La personne qui se déconnecte elle-même (#75)** : **Connexions**, la page de l'application,
+    **Connecté** puis **Déconnecter votre compte**, et une confirmation. La route
+    (`DELETE /api/plugins/connections/:id`, derrière la session) ne retire que le compte de la
+    personne connectée : elle ne lit aucun identifiant de personne dans la requête, et le compte
+    d'une autre personne au même connecteur n'est ni révoqué ni effacé (testé avec deux personnes).
+    La personne attend la révocation, 10 secondes au plus ; un refus, un délai dépassé ou un
+    fournisseur injoignable effacent quand même le jeton du coffre, et le registre le dit. La ligne
+    `mcp.account_disconnected` porte `reason: self`, avec la personne pour auteur (`actorUserId`,
+    `actor`) et pour propriétaire (`owner`). **Notion y est révoqué**, à la différence de la
+    reconnexion (plus bas) : il n'y a pas de nouvelle connexion à garder. Avant de confirmer, la page
+    dit ce que le fournisseur révoque, lu du serveur en un mot (`disconnect`), jamais l'adresse de
+    révocation : chez Google et Notion, l'accès est révoqué ; pour Docs et Fichiers, il l'est chez le
+    fournisseur d'identité avec la variable, et la révocation peut retirer l'autre connexion de La
+    Suite faite depuis la même session SSO (voir « Keycloak : ce que retire une révocation ») ; sans
+    la variable, le jeton reste valable jusqu'à son expiration ; chez Microsoft, la personne retire
+    son consentement elle-même dans « Mes applications ». Après, la page dit si le fournisseur a
+    confirmé, et sinon où couper l'accès. Un administrateur ne retire pas par cette route le compte
+    d'une autre personne : il la retire d'Escouade, ou retire le connecteur.
 - **Quand une personne reconnecte un connecteur (#354)** : le nouveau jeton de rafraîchissement
   remplace l'ancien dans le coffre. Une fois le nouveau rangé, Escouade révoque l'ancien chez le
   fournisseur, sans que la personne attende, avec la même porte que le jeton refusé (10 secondes au
@@ -661,13 +678,13 @@ ligne.
   Escouade. Le rendu d'OpenTag n'est pas vérifié par Escouade (limite écrite dans le guide des
   administrateurs). Au premier niveau, Docs crée le document en accès restreint. Docs vérifie chaque jeton auprès du fournisseur d'identité (introspection) et n'admet que
   le client d'Escouade (`OIDC_RS_ALLOWED_AUDIENCES`) : l'exploitant de Docs garde la main sur l'accès.
-  Quand Escouade cesse de détenir le jeton Docs d'une personne (personne retirée, connecteur retiré),
-  il le révoque d'abord chez le fournisseur d'identité si l'exploitant a écrit
+  Quand Escouade cesse de détenir le jeton Docs d'une personne (elle se déconnecte, elle est
+  retirée, ou le connecteur l'est), il le révoque d'abord chez le fournisseur d'identité si
+  l'exploitant a écrit
   `LASUITE_OIDC_REVOCATION_URL` (RFC 7009) ; le registre dit si le fournisseur l'a accepté
   (`vendorRevocationRequested`) et, sinon, pourquoi (`revocationFailure`). Sans cette variable, le
   jeton est seulement effacé dans Escouade et reste valable chez le fournisseur jusqu'à son
-  expiration. Une personne ne peut pas encore déconnecter Docs elle-même. Chez Keycloak, la
-  révocation fait aussi tomber les connexions faites avec le même client depuis la même session SSO
+  expiration. Chez Keycloak, la révocation fait aussi tomber les connexions faites avec le même client depuis la même session SSO
   (voir « Keycloak : ce que retire une révocation » plus haut). Le titre d'un document, écrit par
   qui l'a créé, arrive au modèle par la règle des champs d'une ligne (`surUneLigne`, donc
   `cleanText`, #346 point 2) : sans caractère invisible ni forçage de direction, et chaque fin de

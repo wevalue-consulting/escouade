@@ -35,10 +35,10 @@ export type LaSuiteConfiguration = {
   tokenUrl: string;
   /**
    * Escouade (#75) : où le déploiement révoque le jeton de rafraîchissement d'une personne quand il
-   * cesse de le détenir (personne retirée, connecteur retiré ; RFC 7009), quand l'exploitant l'a écrit
-   * (`LASUITE_OIDC_REVOCATION_URL`). Absent : le jeton est effacé dans Escouade, et il expire chez le
-   * fournisseur à sa date. Même hôte que {@link tokenUrl} : le jeton ne part que chez le fournisseur
-   * qui l'a délivré.
+   * cesse de le détenir (personne retirée, connecteur retiré, personne qui se déconnecte ; RFC 7009),
+   * quand l'exploitant l'a écrit (`LASUITE_OIDC_REVOCATION_URL`). Absent : le jeton est effacé dans
+   * Escouade, et il expire chez le fournisseur à sa date. Même hôte que {@link tokenUrl} : le jeton ne
+   * part que chez le fournisseur qui l'a délivré.
    */
   revocationUrl?: string;
   /** Ce que le déploiement demande au consentement. Contient toujours `openid`. */

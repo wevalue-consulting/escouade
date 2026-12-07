@@ -657,6 +657,29 @@ compte Notion connecté est bien le vôtre, à la même adresse que dans Escouad
 était restée connectée à Notion dans ce navigateur, la connexion est refusée ; déconnectez son
 compte, puis connectez de nouveau Notion avec le vôtre.
 
+## Déconnecter un compte
+
+**Disponible.** Pour que les collègues IA n'utilisent plus votre compte Docs, Fichiers, Google
+Drive, Notion ou Microsoft 365 : **Connexions**, l'application, puis **Connecté** et **Déconnecter
+votre compte**. Une confirmation dit ce qui se passe chez le fournisseur avant que vous ne
+validiez. Vous ne déconnectez que votre propre compte : ceux de vos collègues ne bougent pas.
+
+- **Google Drive et Notion** : Escouade demande au fournisseur de révoquer son accès, puis efface
+  votre jeton. Chez Google, cela retire tout l'accès que votre compte avait donné à Escouade.
+- **Docs et Fichiers** : de même chez votre fournisseur d'identité, si votre administration l'a
+  prévu. La révocation peut aussi couper l'autre (Fichiers quand vous déconnectez Docs, et
+  l'inverse) si vous les avez connectés au même moment : connectez-le de nouveau si un collègue IA
+  vous le demande. Sinon, votre jeton est effacé d'Escouade et reste valable chez le fournisseur
+  jusqu'à son expiration : la confirmation le dit.
+- **Microsoft 365** : Microsoft ne permet pas à Escouade de révoquer votre consentement. Escouade
+  efface votre jeton ; pour retirer aussi votre consentement, ouvrez « Mes applications » dans
+  votre compte Microsoft et retirez Escouade.
+
+Si le fournisseur ne répond pas ou refuse la révocation, la déconnexion se fait quand même : votre
+jeton est effacé d'Escouade, et la page vous dit que l'accès peut rester valable chez le
+fournisseur, et où le couper. Chaque déconnexion est inscrite au registre, à votre nom. Pour vous
+reconnecter, appuyez sur **Connecter** sur la même page.
+
 ## Messagerie IMAP
 
 **Disponible en test**, quand votre administration l'a branchée (Zimbra, BlueMind, Exchange sur

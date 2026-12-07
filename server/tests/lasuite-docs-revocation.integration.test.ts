@@ -25,9 +25,10 @@ import { startFakeLaSuite } from "./support/fake-lasuite";
  * #75 : le jeton Docs d'une personne est révoqué chez le fournisseur d'identité (RFC 7009) quand
  * Escouade cesse de le détenir, si l'exploitant a écrit `LASUITE_OIDC_REVOCATION_URL`.
  *
- * Deux chemins retirent aujourd'hui un jeton Docs : une personne retirée d'Escouade
- * (`retireConnectionsFor`) et le connecteur retiré par un administrateur (`removeServer`). Une
- * personne ne peut pas encore déconnecter Docs elle-même. Ce qui est réel : la configuration lue dans
+ * Deux chemins d'administrateur retirent un jeton Docs, éprouvés ici : une personne retirée
+ * d'Escouade (`retireConnectionsFor`) et le connecteur retiré (`removeServer`). Le troisième, la
+ * personne qui se déconnecte elle-même (#75), l'est dans `deconnexion-personne.integration.test.ts`,
+ * contre le même faux fournisseur. Ce qui est réel : la configuration lue dans
  * l'environnement, le coffre chiffré, l'appel HTTP de révocation, le registre. Ce qui est simulé : le
  * fournisseur d'identité, qui tient ses jetons de rafraîchissement et oublie ceux qu'on révoque.
  *

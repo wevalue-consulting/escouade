@@ -1533,12 +1533,16 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
   création qu'elle ne montrerait pas en entier n'y arrive pas en carte : un message renvoie la
   personne à Escouade, où elle décide. Ce que Slack et Teams font de la carte n'est pas vérifié (voir
   la limite connue de Slack et Teams, plus haut).
-- Une personne ne peut pas encore déconnecter Docs elle-même. Son jeton est effacé quand un
+- Le jeton Docs d'une personne est effacé quand elle se déconnecte elle-même (**Connexions**, la
+  page de Docs, **Connecté** puis **Déconnecter votre compte Docs**, #75), ou quand un
   administrateur la retire d'Escouade ou retire le connecteur Docs ; avec
-  `LASUITE_OIDC_REVOCATION_URL`, il est aussi révoqué chez le fournisseur d'identité, sinon il y
-  expire à sa date. Un échec de révocation est inscrit au registre. Les révocations partent l'une
-  après l'autre, 10 secondes au plus chacune : si le fournisseur ne répond pas, retirer Docs pour N
-  personnes peut prendre jusqu'à N × 10 secondes.
+  `LASUITE_OIDC_REVOCATION_URL`, il est d'abord révoqué chez le fournisseur d'identité, sinon il y
+  expire à sa date. Un échec de révocation n'empêche pas l'effacement et est inscrit au registre.
+  Chez Keycloak, la révocation retire aussi la connexion Fichiers de la personne si elle vient de la
+  même session SSO, avec le même client : la confirmation dit que cela peut arriver, et la personne
+  la refait si besoin. Les révocations
+  d'un retrait partent l'une après l'autre, 10 secondes au plus chacune : si le fournisseur ne
+  répond pas, retirer Docs pour N personnes peut prendre jusqu'à N × 10 secondes.
 - Une reconnexion par-dessus une connexion encore valide (#354) : une fois le nouveau jeton rangé,
   l'ancien est révoqué au même point, sans que la personne attende, seulement s'il vient d'une autre
   session SSO que le nouveau, et si aucune autre connexion de la personne (Fichiers, pour Docs) ne
@@ -1678,8 +1682,8 @@ jamais leur contenu.
 - Le nom et les accès du dossier sont lus juste avant la carte. Un dossier renommé ou partagé
   autrement pendant que la carte attend fait refuser le dépôt au moment de la reprise ; le collègue
   IA peut le proposer de nouveau.
-- Une personne ne peut pas encore déconnecter Fichiers elle-même : comme pour Docs, son jeton est
-  effacé quand un administrateur la retire d'Escouade ou retire le connecteur Fichiers, et révoqué
+- Comme pour Docs, le jeton Fichiers d'une personne est effacé quand elle se déconnecte elle-même
+  (#75), ou quand un administrateur la retire d'Escouade ou retire le connecteur Fichiers, et révoqué
   chez le fournisseur d'identité avec `LASUITE_OIDC_REVOCATION_URL`. Une reconnexion révoque
   l'ancien jeton avec la même règle que Docs (#354) : jamais quand cela ferait tomber la nouvelle
   connexion, ni la connexion Docs de la personne.
@@ -1708,8 +1712,8 @@ Le pas à pas, le détail des permissions et les flux sortants sont dans
 
 Pour Notion, rien à poser : Escouade s'enregistre lui-même auprès du serveur MCP de Notion.
 
-**Retirer une personne ou le connecteur (#341).** Escouade révoque d'abord chez Notion le jeton de
-chaque personne concernée (à `mcp.notion.com/token`, avec l'identifiant du client d'Escouade), puis
+**Une personne qui se déconnecte, retirer une personne ou le connecteur (#75, #341).** Escouade
+révoque d'abord chez Notion le jeton de chaque personne concernée (à `mcp.notion.com/token`, avec l'identifiant du client d'Escouade), puis
 l'efface du coffre ; le registre (`mcp.account_disconnected`) dit si Notion l'a accepté, et la page
 du registre dit « Non abouti » une révocation qui a échoué et la montre dans sa vue « Sans suite »
 (#354). Un 200 de Notion ne compte que pour un jeton sûrement délivré au client qu'Escouade tient
@@ -1720,7 +1724,16 @@ secondes au plus chacune : si Notion ne
 répond pas, retirer le connecteur pour N personnes peut prendre jusqu'à N × 10 secondes. Microsoft
 365 ne publie pas de point de révocation :
 son jeton est effacé du coffre et reste valable chez Microsoft jusqu'à ce que la personne retire son
-consentement (« Mes applications »). Une personne ne peut pas encore se déconnecter elle-même.
+consentement (« Mes applications »).
+
+**Une personne se déconnecte elle-même (#75).** **Connexions**, la page de l'application,
+**Connecté** puis **Déconnecter votre compte**, et une confirmation qui dit ce que le fournisseur
+révoque. Notion est révoqué comme au retrait (la réserve de la reconnexion, plus bas, ne vaut pas
+ici). Microsoft 365 n'a rien à révoquer : la confirmation envoie la personne retirer son
+consentement dans « Mes applications » de son compte Microsoft. Le jeton est effacé du coffre même
+si la révocation échoue, et le registre écrit `mcp.account_disconnected` avec `reason: self` et la
+personne pour auteur. Elle ne retire que son propre compte : un administrateur qui veut couper
+celui d'une autre personne la retire d'Escouade, ou retire le connecteur.
 
 **Une reconnexion (#354).** Le nouveau jeton remplace l'ancien dans le coffre, mais Escouade ne
 révoque pas l'ancien chez Notion, par arbitrage du pilote. Que cette révocation ne retire pas aussi
@@ -1849,20 +1862,21 @@ redirection) et la compare à celle de la personne dans Escouade. Un autre compt
 n'est rangé, et le jeton refusé est révoqué chez Google (voir plus haut). Un compte que Google ne dit
 pas est refusé aussi, sans révocation.
 
-**Le jeton révoqué quand Escouade cesse de le détenir (#341).** Quand un administrateur retire une
-personne d'Escouade, ou retire le connecteur Google Drive, Escouade révoque d'abord le jeton de
+**Le jeton révoqué quand Escouade cesse de le détenir (#75, #341).** Quand une personne se
+déconnecte elle-même (**Connexions**, la page de Google Drive, **Déconnecter votre compte**), ou
+qu'un administrateur la retire d'Escouade ou retire le connecteur Google Drive, Escouade révoque
+d'abord le jeton de
 chaque personne chez Google (`oauth2.googleapis.com/revoke`, le jeton seul), puis l'efface du coffre.
 Le registre (`mcp.account_disconnected`) dit si Google l'a accepté, et la page du registre dit
 « Non abouti » une révocation qui a échoué et la montre dans sa vue « Sans suite » (#354). Un échec
-ne bloque pas le retrait.
+ne bloque ni le retrait ni la déconnexion. Chez Google, la révocation retire tout l'accès que ce
+compte avait donné au projet d'Escouade.
 
 **Limites connues.**
 
 - Google ne donne que l'adresse principale du compte, jamais ses alias. Une personne dont l'adresse
   dans Escouade est un alias de son compte Google, ou qui connecte un compte Google à une autre
   adresse (un compte personnel), est refusée.
-- Une personne ne peut pas encore déconnecter Google Drive elle-même depuis Escouade : elle retire
-  l'accès dans son compte Google (« Applications tierces ayant accès à votre compte »).
 - Une reconnexion remplace le jeton dans le coffre sans révoquer l'ancien chez Google, par choix
   (#354) : Google retirerait tout l'accès du compte au projet d'Escouade, la nouvelle connexion
   comprise. L'ancien jeton tombera avec la nouvelle connexion, quand Escouade la révoquera (personne

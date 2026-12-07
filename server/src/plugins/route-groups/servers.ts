@@ -1,6 +1,7 @@
 import { requireAdmin } from "../../auth/guards";
 import { reasonWithoutStatement } from "../../db/query-failure";
 import { BROKERED_PROFILE } from "../access";
+import { disconnectRevocation } from "../account-check";
 import { brokerSentence, schemeKind } from "../broker";
 import { offeredCatalogue, summaryFor } from "../catalogue";
 import { vendorSentence } from "../composio";
@@ -47,6 +48,14 @@ export function mountServerRoutes({
          * Plugins page.
          */
         auth: entry.auth.kind,
+        /*
+         * Escouade (#75) : ce que la déconnexion d'une personne fait chez le fournisseur, en un mot,
+         * pour que la page le dise avant qu'elle ne confirme. Jamais l'adresse de révocation. Absent
+         * pour une entrée qu'une personne ne connecte pas elle-même.
+         */
+        ...(entry.auth.kind === "user-oauth"
+          ? { disconnect: disconnectRevocation(entry) }
+          : {}),
         // Escouade : l'hôte de La Suite vient de la configuration, rien n'est tapé.
         perInstance: entry.host === null && entry.configuredBy === undefined,
         /*
