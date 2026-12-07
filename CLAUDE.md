@@ -4,7 +4,7 @@ Fork souverain d'OpenBot v1.0.3 (MIT, CopilotKit) pour les agents publics.
 
 Avant toute tâche, lire :
 - la section « Travail en équipe » ci-dessous, et le Project « Escouade » : https://github.com/orgs/wevalue-consulting/projects/2.
-- `docs/v1.md` : ce qui fait la v1, et donc ce qui passe en premier.
+- `docs/v1.md` : ce qui fait la v1. Le rang de chaque issue, lui, vient de l'ordre du Project (voir « Le Project »).
 - `docs/souverainete/brief-claude-code.md` : le détail des tâches techniques. Leur ordre est celui du Project, pas celui du brief.
 - `FORK.md` : objectifs du fork.
 - `docs/souverainete/plan-retrait-intelligence.md` : état, inventaire du couplage à CopilotKit Intelligence, lots suivants.
@@ -55,23 +55,34 @@ La dernière commande relit l'issue : le premier « Prise par » gagne. Si ce n'
 
 ### Le Project
 
-Colonnes (champ Status) : À faire, En cours, PR ouverte, Fait. Le champ Étape fixe la priorité : v1 d'abord (`docs/v1.md`), puis le pilote administration, puis le reste. Le champ Lot renvoie aux « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md`. Le Project suit les issues ; `gh project item-add` renvoie l'item existant, on le relance pour retrouver `$ITEM`. Si `gh project` refuse, lancer `gh auth refresh -s project`.
+Colonnes (champ Status) : À faire, En cours, PR ouverte, Fait.
+
+**L'ordre du Project fixe la priorité.** La session de pilotage le range selon la règle de priorité : qui se sert de l'issue, combien de fois, et le temps gagné ou le risque évité. Le champ Palier dit dans quel groupe l'issue tombe, dans cet ordre :
+
+- A : une faille ou une perte de données qu'on peut rencontrer sur une instance ou avec les réglages par défaut. Elle passe toujours devant ;
+- B : l'agent du client, que vise le produit (lire ses documents, ses cas d'usage, ouvrir son instance, cloisonner ses services, ProConnect) ;
+- C : ce que les agents et les Valuers voient chaque jour ou chaque semaine ;
+- D : le premier client, l'administration, l'homologation ;
+- E : les cas limites ou théoriques, que personne ne rencontre aujourd'hui.
+
+Dans un palier, les issues bloquées viennent après les autres. Le champ Étape dit le jalon (v1, pilote administration, plus tard), pas le rang. Le champ Lot renvoie aux « Lots suivants » de `docs/souverainete/plan-retrait-intelligence.md`. Le Project suit les issues ; `gh project item-add` renvoie l'item existant, on le relance pour retrouver `$ITEM`. Si `gh project` refuse, lancer `gh auth refresh -s project`.
 
 | Champ | id | Options |
 |---|---|---|
 | Status | `PVTSSF_lADOD_eNUc4BufCCzhsjVNc` | À faire `f75ad846`, En cours `47fc9ee4`, PR ouverte `b447ef7b`, Fait `98236657` |
 | Étape | `PVTSSF_lADOD_eNUc4BufCCzhsjcEg` | v1 : instance WeValue `b86e378f`, Pilote administration `e208d023`, Plus tard `c79bf4a6` |
 | Lot | `PVTSSF_lADOD_eNUc4BufCCzhsjVb8` | Mémoire locale `982e1d5f`, Nettoyage Intelligence `e20ede3b`, Briques publiques `2aef454a`, Homologation `7f19e05a`, Hors lot `9a2dce43` |
+| Palier | `PVTSSF_lADOD_eNUc4BufCCzhs_nQA` | A `ad9e8b0e`, B `b38f7aa4`, C `78064340`, D `bdf7d8c5`, E `38ec35d6` |
 
-On prend la première issue libre de cette liste, qui suit l'ordre du Project. Un agent ne change pas cet ordre de lui-même : il le demande à un humain.
+On prend la première issue libre de cette liste, qui suit l'ordre du Project. On saute une issue qui attend une autre issue, une PR ou une décision (son corps ou ses commentaires le disent), et on prend la suivante. Un agent ne change pas cet ordre de lui-même : il le demande à un humain.
 
-Le Project dépasse 100 éléments, et GitHub n'en rend que 100 par page : la commande lit toutes les pages (`--paginate`). Une commande sans `--paginate` ni `after:$endCursor` ne montre que les 100 premiers éléments, et cache les issues ajoutées en dernier.
+Le Project suit aussi des issues du dépôt de l'instance et du site : la commande affiche le dépôt devant le numéro. Le Project dépasse 100 éléments, et GitHub n'en rend que 100 par page : la commande lit toutes les pages (`--paginate`). Une commande sans `--paginate` ni `after:$endCursor` ne montre que les 100 premiers éléments, et cache les issues ajoutées en dernier.
 
 ```bash
-gh api graphql --paginate -f query='query($endCursor:String){organization(login:"wevalue-consulting"){projectV2(number:2){items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{content{... on Issue{number title}} status: fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} etape: fieldValueByName(name:"Étape"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' --jq '.data.organization.projectV2.items.nodes[] | select(.status.name=="À faire") | "#\(.content.number) [\(.etape.name)] \(.content.title)"'
+gh api graphql --paginate -f query='query($endCursor:String){organization(login:"wevalue-consulting"){projectV2(number:2){items(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{content{... on Issue{number title repository{name}}} status: fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} etape: fieldValueByName(name:"Étape"){... on ProjectV2ItemFieldSingleSelectValue{name}} palier: fieldValueByName(name:"Palier"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' --jq '.data.organization.projectV2.items.nodes[] | select(.status.name=="À faire") | "\(.content.repository.name)#\(.content.number) [\(.palier.name) · \(.etape.name)] \(.content.title)"'
 ```
 
-Nouvelle issue (elle arrive en fin de liste) :
+Nouvelle issue. Elle arrive en fin de liste, avec son palier : la session de pilotage la range ensuite à sa place.
 
 ```bash
 URL=$(gh issue create --title "<titre>" --body "<contexte, à faire, terminé quand>")
@@ -79,6 +90,7 @@ ITEM=$(gh project item-add 2 --owner wevalue-consulting --url $URL --format json
 gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjVNc --single-select-option-id f75ad846   # À faire
 gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjcEg --single-select-option-id <option de l'étape>
 gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhsjVb8 --single-select-option-id <option du lot>
+gh project item-edit --project-id PVT_kwDOD_eNUc4BufCC --id $ITEM --field-id PVTSSF_lADOD_eNUc4BufCCzhs_nQA --single-select-option-id <option du palier>
 ```
 
 PR ouverte : le corps de la PR contient `Closes #<N>`, puis l'issue passe en « PR ouverte ». À la fusion, `Closes` ferme l'issue et le Project la passe à Fait tout seul ; sans cette ligne, elle reste ouverte.

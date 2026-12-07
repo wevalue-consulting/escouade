@@ -210,9 +210,12 @@ Non-objectifs :
 |---|---|---|---|
 | Équipe des subventions | Un chef d'équipe et « Suivi des subventions », avec le droit `bot` entre eux | Grist | montrable après la spec 01 et la spec 05 §1 |
 | Suivi des subventions | Lit et met à jour un tableau de suivi | Grist | montrable après la spec 05 §1 |
-| Veille | Suit des sources publiques et résume | recherche web ([#41](https://github.com/wevalue-consulting/escouade/issues/41)) | montrable après #41 |
-| Rédaction administrative | Rédige courriers, notes et comptes rendus au bon format | Docs | à venir : Docs en revue ([#64](https://github.com/wevalue-consulting/escouade/pull/64)) |
-| Courrier entrant | Trie, résume, propose une réponse, n'envoie jamais seul | messagerie | à venir : messagerie ([#5](https://github.com/wevalue-consulting/escouade/issues/5)) |
+| Veille | Suit des sources publiques et résume | recherche web ([#41](https://github.com/wevalue-consulting/escouade/issues/41)) | montrable (#41 faite) |
+| Rédaction administrative | Rédige courriers, notes et comptes rendus au bon format | Docs | à venir : Docs fusionné ([#64](https://github.com/wevalue-consulting/escouade/pull/64)), pas encore branché sur une instance réelle |
+| Courrier entrant | Trie, résume, propose une réponse, n'envoie jamais seul | messagerie | à venir : messagerie faite ([#5](https://github.com/wevalue-consulting/escouade/issues/5)), pas encore essayée sur une instance réelle |
+
+Les deux fiches Grist lisent l'espace unique de l'instance : elles attendent, pour un client, le
+cloisonnement entre services ([#575](https://github.com/wevalue-consulting/escouade/issues/575)).
 
 Une fiche « à venir » n'apparaît pas dans le catalogue livré tant que son application ne fonctionne pas
 sur une instance réelle : l'instance WeValue, ou celle d'une administration pilote pour une
