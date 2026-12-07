@@ -19,11 +19,12 @@ export function placesNotionPage(toolRef: unknown): boolean {
 }
 /**
  * `workspace` : un déplacement hors de toute page, que Notion range dans les pages privées.
- * `beside` : une copie, que Notion range au même endroit que la page copiée, nommée par son titre.
+ * `copy` : une copie, dont Notion choisit le rangement ; la carte nomme la page copiée, sans dire
+ * où ira la copie.
  */
 export type NotionDestination =
   | { kind: "draft" | "memory" | "workspace" | "unknown" }
-  | { kind: "page" | "database" | "beside"; title: string };
+  | { kind: "page" | "database" | "copy"; title: string };
 
 function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -49,10 +50,10 @@ function destinationText(destination: unknown, fr: boolean): string {
       return fr ? `Dans la base « ${title} »` : `In database “${title}”`;
     if (kind === "page")
       return fr ? `Sous la page « ${title} »` : `Under page “${title}”`;
-    if (kind === "beside")
+    if (kind === "copy")
       return fr
-        ? `Au même endroit que la page « ${title} »`
-        : `In the same place as page “${title}”`;
+        ? `Choisie par Notion pour la copie de la page « ${title} »`
+        : `Chosen by Notion for the copy of page “${title}”`;
   }
   return fr ? "Destination non vérifiée" : "Destination could not be verified";
 }

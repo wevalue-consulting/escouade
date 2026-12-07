@@ -484,8 +484,8 @@ for (const [surface, afficher] of [
     [
       "notion/notion-duplicate-page",
       { page_id: "00000000-0000-4000-8000-000000000002" },
-      { kind: "beside", title: "Budget" },
-      "Au même endroit que la page « Budget »",
+      { kind: "copy", title: "Budget" },
+      "Choisie par Notion pour la copie de la page « Budget »",
     ],
   ] as const) {
     test(`${surface} affiche la destination de ${outil}`, async () => {

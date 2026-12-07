@@ -1015,7 +1015,7 @@ test.each([
   [
     "notion/notion-duplicate-page",
     { page_id: "fedcba98-7654-3210-abcd-0123456789ab" },
-    { kind: "beside" as const, title: "Budget" },
+    { kind: "copy" as const, title: "Budget" },
     { kind: "unknown" as const },
   ],
 ])(

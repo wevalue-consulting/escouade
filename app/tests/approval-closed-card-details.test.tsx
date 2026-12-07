@@ -125,7 +125,7 @@ function serving() {
               notionDestination: { kind: "page", title: "Faux parent" },
             },
             { behaviour: "ask", source: "personal_rule" },
-            { kind: "beside", title: "Budget" },
+            { kind: "copy", title: "Budget" },
           ),
           request(
             "file",
@@ -210,7 +210,7 @@ test("la carte Notion ouverte dit le rangement et le contenu avant l'accord", as
  */
 test.each([
   ["notion-move-call", "Under page “Direction”"],
-  ["notion-copy-call", "In the same place as page “Budget”"],
+  ["notion-copy-call", "Chosen by Notion for the copy of page “Budget”"],
 ])(
   "la carte Notion %s dit la destination lue avant l'accord",
   async (toolCallId, words) => {

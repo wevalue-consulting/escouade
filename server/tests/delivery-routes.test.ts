@@ -1245,8 +1245,8 @@ test.each([
     "slack",
     "notion/notion-duplicate-page",
     { page_id: "7b57622a-4a40-44d2-8d26-a537e6db1500" },
-    { kind: "beside", title: "Budget" },
-    "Au même endroit que la page « Budget »",
+    { kind: "copy", title: "Budget" },
+    "Choisie par Notion pour la copie de la page « Budget »",
   ],
   [
     "teams",

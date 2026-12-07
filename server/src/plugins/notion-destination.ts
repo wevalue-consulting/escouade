@@ -3,6 +3,7 @@
 
 import type { NotionDestination } from "@openbot/shared/notion-approval";
 import { hidesSecret } from "../approvals/types";
+import { surUneLigne } from "../documents/pdf-text";
 import { notionParentTitle } from "./mcp";
 import type { VendorTransport } from "./transport";
 
@@ -11,14 +12,22 @@ type OpenConnection = Parameters<
 >[2];
 const UUID = /^(?:[\da-f]{32}|[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i;
 
-/** Le titre lu avec le compte de la personne, ou rien : un titre qui ressemble à un secret n'est pas montré. */
+/**
+ * Le titre lu avec le compte de la personne, ou rien. Notion le donne tel que l'auteur de la page
+ * l'a écrit : il passe par la règle des champs d'une ligne venus d'un tiers (`surUneLigne`), comme
+ * les noms de la messagerie, de Microsoft 365 et de Fichiers. Sans elle, un retour à la ligne ou un
+ * forçage de sens d'écriture (U+202E) dans le titre écrivait sous « Destination » une fausse ligne
+ * (revue de la PR 666). Un titre vide une fois nettoyé, ou qui ressemble à un secret, n'est pas
+ * montré.
+ */
 async function readTitle(
   id: string,
   connection: OpenConnection,
 ): Promise<string | null> {
   const opened = await connection();
   if (!opened.token) return null;
-  const title = await notionParentTitle(opened, id);
+  const read = await notionParentTitle(opened, id);
+  const title = read === null ? "" : surUneLigne(read).trim();
   return title && !hidesSecret(title) ? title : null;
 }
 
@@ -93,10 +102,11 @@ export async function notionMoveDestination(
 }
 
 /**
- * #650 : `notion-duplicate-page` ne prend que `page_id`. La copie est rangée par Notion au même
- * endroit que la page copiée : la carte nomme cette page par son titre, lu comme celui d'un parent.
- * Une adresse de page, que Notion accepte aussi, reste non vérifiée : son identifiant n'est pas
- * extrait d'un texte que la carte ne pourrait pas garantir.
+ * #650 : `notion-duplicate-page` ne prend que `page_id`, et Notion choisit où il range la copie : le
+ * modèle ne le choisit pas. La carte nomme la page copiée par son titre, lu comme celui d'un parent,
+ * sans affirmer où ira la copie (non vérifié sur un vrai espace). Une adresse de page, que Notion
+ * accepte aussi, reste non vérifiée : son identifiant n'est pas extrait d'un texte que la carte ne
+ * pourrait pas garantir.
  */
 export async function notionDuplicateDestination(
   args: Record<string, unknown>,
@@ -105,7 +115,7 @@ export async function notionDuplicateDestination(
   const raw = args.page_id;
   if (typeof raw !== "string" || !UUID.test(raw)) return { kind: "unknown" };
   const title = await readTitle(raw, connection);
-  return title ? { kind: "beside", title } : { kind: "unknown" };
+  return title ? { kind: "copy", title } : { kind: "unknown" };
 }
 
 /** Le lecteur de destination d'un outil Notion qui range une page, ou rien pour les autres. */

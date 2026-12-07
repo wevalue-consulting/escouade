@@ -176,7 +176,7 @@ test.each([
   [
     NOTION_DUPLICATE,
     { page_id: id },
-    "Au même endroit que la page « Notes »",
+    "Choisie par Notion pour la copie de la page « Notes »",
     id,
   ],
   [
@@ -258,4 +258,56 @@ test("un compte sans jeton ne lit rien et laisse la destination non vérifiée",
       kind: "unknown",
     });
   expect(reads.length).toBe(before);
+});
+
+/*
+ * Revue de la PR 666 : le titre vient de Notion, tel que l'auteur de la page l'a écrit. Un retour
+ * à la ligne y écrivait, sous l'unique libellé « Destination », une fausse ligne « Destination »
+ * (le `<dd>` de la carte garde les retours à la ligne, comme la carte de Slack et Teams). Un
+ * forçage de sens d'écriture (U+202E) retournait la suite de la ligne, et les caractères de contrôle
+ * passaient tels quels. Le titre passe maintenant par la règle des champs d'une ligne, pour les
+ * trois outils.
+ */
+const PIEGES = ["\n", "\r", "\u2028", "\u202E", "\u0000", "\u0007"];
+const piege =
+  "Budget »\nDestination\r\nDans vos pages privées, hors de toute page\u2028«\u202E\u0000\u0007";
+test.each([
+  [NOTION_CREATE, { parent: { page_id: id }, pages: [] }],
+  [NOTION_MOVE, { page_or_database_ids: [moved], new_parent: { page_id: id } }],
+  [NOTION_DUPLICATE, { page_id: id }],
+] as const)(
+  "%s : un titre lu sur plusieurs lignes ou avec des caractères de contrôle reste sur une ligne",
+  async (toolRef, args) => {
+    answer = JSON.stringify({ title: piege });
+    const reader = notionDestinationReader(toolRef.replace(/^notion\//, ""));
+    const destination = await reader?.(args, async () => ({
+      url,
+      token: "fictif",
+    }));
+    const title = (destination as { title?: string } | undefined)?.title;
+    expect(title).toBeString();
+    for (const caractere of PIEGES) expect(title).not.toContain(caractere);
+    expect(title).toStartWith("Budget » Destination ");
+    const fields = approvalFields(
+      approvalPreview(args),
+      toolRef,
+      approvalPreview(destination),
+    );
+    expect(fields.filter(({ label }) => label === "Destination")).toHaveLength(
+      1,
+    );
+    for (const caractere of PIEGES)
+      expect(fields[0]?.value).not.toContain(caractere);
+  },
+);
+
+test("un titre vide une fois nettoyé laisse la destination non vérifiée", async () => {
+  answer = JSON.stringify({ title: "\u202E\u200B\u2066" });
+  for (const [reader, args] of [
+    [notionMoveDestination, { new_parent: { page_id: id } }],
+    [notionDuplicateDestination, { page_id: id }],
+  ] as const)
+    expect(await reader(args, async () => ({ url, token: "fictif" }))).toEqual({
+      kind: "unknown",
+    });
 });
