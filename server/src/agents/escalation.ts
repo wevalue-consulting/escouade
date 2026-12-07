@@ -182,8 +182,17 @@ export function escalationTool(options: {
    * `private_share_send_failed` et l'accord, à la place.
    */
   privateShareApproval?: string;
+  /**
+   * Escouade (#560) : d'autres personnes que le propriétaire liraient cette question, dans un groupe
+   * ou un canal partagé (`questionAudience`, agents/handoff-tool.ts). Ses lignes, `agent.escalated`
+   * comme `agent.escalation_failed`, ne gardent alors ni la question, ni son pourquoi, ni ce que la
+   * route a levé : le collègue IA, le run, qui a été joint ou pourquoi personne ne l'a été,
+   * l'accord pris, et la longueur en caractères de la question et de son pourquoi.
+   */
+  readByOthers?: true;
 }): GrantedTool {
-  const { from, route, auditStore, privateShareApproval } = options;
+  const { from, route, auditStore, privateShareApproval, readByOthers } =
+    options;
 
   return {
     name: ESCALATE_TOOL,
@@ -308,19 +317,34 @@ export function escalationTool(options: {
                   reason: "private_share_send_failed",
                   approval: privateShareApproval,
                 }
-              : {
-                  bot: from.botId,
-                  run: from.runId,
-                  question,
-                  ...(parsed.data.why ? { why: parsed.data.why } : {}),
-                  ...("reached" in outcome
-                    ? { reached: outcome.reached }
-                    : { reason: outcome.refusal }),
-                  // The route's own words, only when it threw them. `reason` above is the sentence the
-                  // Bot was given; this is what actually went wrong, which is the pair `store.ts` keeps
-                  // too.
-                  ...(thrown ? { failure: thrown } : {}),
-                },
+              : readByOthers
+                ? {
+                    // Escouade (#560) : lue par d'autres personnes, la question reste hors du registre.
+                    bot: from.botId,
+                    run: from.runId,
+                    ...("reached" in outcome
+                      ? { reached: outcome.reached }
+                      : { reason: outcome.refusal }),
+                    characters: [question, parsed.data.why]
+                      .filter(Boolean)
+                      .join("\n\n").length,
+                    ...(privateShareApproval
+                      ? { approval: privateShareApproval }
+                      : {}),
+                  }
+                : {
+                    bot: from.botId,
+                    run: from.runId,
+                    question,
+                    ...(parsed.data.why ? { why: parsed.data.why } : {}),
+                    ...("reached" in outcome
+                      ? { reached: outcome.reached }
+                      : { reason: outcome.refusal }),
+                    // The route's own words, only when it threw them. `reason` above is the
+                    // sentence the Bot was given; this is what actually went wrong, which is the
+                    // pair `store.ts` keeps too.
+                    ...(thrown ? { failure: thrown } : {}),
+                  },
         });
       }
 

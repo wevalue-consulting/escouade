@@ -334,6 +334,8 @@ export function handoffTool(options: {
               ? { expecting: parsed.data.expecting }
               : {}),
           },
+          // Escouade (#560) : la ligne `agent.handoff_offered` nomme l'accord qu'il a pris.
+          ...(claimed ? { privateShareApproval: claimed.approvalId } : {}),
         });
       } catch (error) {
         /*
@@ -773,6 +775,8 @@ export function createCoordinationTools(options: {
               auditStore: options.auditStore,
               // Escouade (#524, point 1) : la ligne d'une route tombée ne garde rien du contenu.
               privateShareApproval: claimed.approvalId,
+              // Escouade (#560) : ni celle d'une question posée.
+              readByOthers: true,
             }).execute(args);
             if (fell)
               await lostAfterAccord(gate, {
@@ -782,6 +786,18 @@ export function createCoordinationTools(options: {
               });
             return text;
           }
+          /*
+           * Escouade (#560) : partie sans accord à usage unique, parce qu'une règle « Agir sans
+           * demander » l'a laissée passer, ou que la question vient d'un canal que ces mêmes
+           * personnes lisent déjà, elle est lue d'autres personnes tout autant : ses lignes ne gardent
+           * ni la question ni son pourquoi.
+           */
+          return escalationTool({
+            from,
+            route: options.route,
+            auditStore: options.auditStore,
+            readByOthers: true,
+          }).execute(args);
         }
         return tool.execute(args);
       },

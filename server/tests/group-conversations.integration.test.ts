@@ -118,7 +118,13 @@ function service(options: {
       const bots = [];
       for (const agentId of channel.agentIds) {
         const profile = await profileStore.get(actor, agentId);
-        if (profile) bots.push({ id: agentId, name: profile.name });
+        if (profile)
+          bots.push({
+            id: agentId,
+            name: profile.name,
+            ownerUserId: profile.ownerUserId,
+            visibility: profile.visibility,
+          });
       }
       return bots;
     },
@@ -228,6 +234,11 @@ describe("group conversations in PostgreSQL", () => {
 
     const { messages, bots } = await conversations.list(owner.id, channel.id);
     expect(bots.map((row) => row.name).sort()).toEqual(["Ada", "Grace"]);
+    // Escouade (#560) : à qui est chaque collègue IA reste au serveur, la réponse ne change pas.
+    expect(bots.map((row) => Object.keys(row).sort())).toEqual([
+      ["id", "name"],
+      ["id", "name"],
+    ]);
     expect(messages.map((row) => [row.agentId, row.status, row.text])).toEqual([
       [null, "completed", "Plan the launch"],
       [ada, "completed", `Draft ready. @${G} can you check the numbers?`],
@@ -238,6 +249,17 @@ describe("group conversations in PostgreSQL", () => {
       "agent.handoff_offered",
       "agent.handoff_refused",
     ]);
+    // Escouade (#560) : le propriétaire seul dans le groupe, et ses deux collègues IA privés : le
+    // relais reste à une seule personne, et sa ligne garde la réponse relayée, comme avant.
+    expect(audit[0]?.payload).toEqual({
+      bot: ada,
+      from: ada,
+      to: grace,
+      run: expect.any(String),
+      depth: 1,
+      task: `Draft ready. @${G} can you check the numbers?`,
+      group: channel.id,
+    });
     expect(audit[1]?.payload.reason).toBe("depth_cap");
 
     // A group Bot's thread authorises its own coordination callbacks, and no one else's.
@@ -264,6 +286,56 @@ describe("group conversations in PostgreSQL", () => {
     });
     await drain(conversations);
     expect(calls).toHaveLength(3);
+  });
+
+  /*
+   * Escouade (#560) : une autre personne lit le groupe. La réponse relayée lui a été montrée, et le
+   * registre, lu par les administrateurs, n'en garde que la longueur : ni la réponse, ni rien d'elle.
+   */
+  test("with another person in the group, a relay's audit row keeps the length of the reply, never the reply", async () => {
+    const owner = await person();
+    const teammate = await person();
+    const named = new Map([
+      [await bot(owner, "Ada"), "Ada"],
+      [await bot(owner, "Grace"), "Grace"],
+    ]);
+    const [ada = "", grace = ""] = [...named.keys()].sort();
+    const G = named.get(grace) ?? "";
+    const confided = `The note on case ${randomUUID()} says no.`;
+    const reply = `${confided} @${G} can you check?`;
+    const { conversations, audit } = service({
+      replies: { [ada]: () => reply, [grace]: () => "Checked." },
+    });
+    const channel = await conversations.create(owner.id, {
+      agentIds: [ada, grace],
+    });
+    const [row] = await database
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, teammate.id));
+    await conversations.addMember(owner.id, channel.id, { email: row?.email });
+
+    await conversations.send(owner.id, channel.id, {
+      id: `${prefix}-relay-shared`,
+      text: "Where are we?",
+    });
+    await drain(conversations);
+
+    const offered = audit.filter(
+      (event) => event.eventType === "agent.handoff_offered",
+    );
+    expect(offered.map((event) => event.payload)).toEqual([
+      {
+        bot: ada,
+        from: ada,
+        to: grace,
+        run: expect.any(String),
+        depth: 1,
+        characters: reply.length,
+        group: channel.id,
+      },
+    ]);
+    expect(JSON.stringify(audit)).not.toContain(confided);
   });
 
   test("a person's message that starts with a skill's command states it for each Bot's turn, and a peer's never does", async () => {
