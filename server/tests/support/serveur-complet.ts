@@ -11,7 +11,7 @@
  *   variables et le préchargement que le test ajoute.
  */
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { SQL } from "bun";
 import { testDatabaseUrl } from "./database";
@@ -126,6 +126,8 @@ export type RunningServer = {
   port: number;
   output: () => string;
   stop: () => Promise<void>;
+  /** Le code de sortie du processus, quand il sort de lui-même ou après `stop`. */
+  exited: Promise<number>;
 };
 
 /**
@@ -148,7 +150,9 @@ export async function startServer(options: {
       PATH: process.env.PATH ?? "",
       HOME: process.env.HOME ?? "",
       DATABASE_URL: options.databaseUrl,
-      KEY_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      // Escouade (#179) : l'environnement du serveur ne contient que ceci, sans `NODE_ENV=test` ; la
+      // clé d'exemple y refuserait le démarrage. Une clé générée, comme le guide d'installation.
+      KEY_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
       OPENBOT_SINGLE_USER: "true",
       PORT: String(port),
       OPENAI_BASE_URL: `http://127.0.0.1:${options.modelPort}/v1`,
@@ -171,17 +175,21 @@ export async function startServer(options: {
   const deadline = Date.now() + 60_000;
   while (!output.includes("OpenBot server listening")) {
     if (child.exitCode !== null || Date.now() > deadline) {
+      const code = child.exitCode;
       child.kill();
       // Un serveur qui refuse de démarrer écrit sa raison juste avant de sortir : la lire en entier
       // (au plus 5 s) avant de la rendre.
       await Promise.race([reading, Bun.sleep(5_000)]);
-      throw new Error(`Le serveur n'a pas démarré :\n${output}`);
+      throw new Error(
+        `Le serveur n'a pas démarré (code de sortie : ${code ?? "aucun"}) :\n${output}`,
+      );
     }
     await Bun.sleep(100);
   }
   return {
     port,
     output: () => output,
+    exited: child.exited,
     stop: async () => {
       child.kill("SIGTERM");
       const killed = setTimeout(() => child.kill("SIGKILL"), 10_000);

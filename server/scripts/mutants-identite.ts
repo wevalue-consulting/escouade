@@ -148,9 +148,10 @@ const MUTANTS: Mutant[] = [
     name: "une pièce jointe illisible dit OpenBot",
     group: "#115",
     file: "server/src/channels/attachments.ts",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-    from: "isn't a file type ${productName()} can read",
-    to: "isn't a file type OpenBot can read",
+    // Escouade (#187) : la phrase est au catalogue (`attachment.type_refused`) ; le nom du produit
+    // lui arrive par ses `params`.
+    from: "          type: describeType(mimeType),\n          product: productName(),\n",
+    to: '          type: describeType(mimeType),\n          product: "OpenBot",\n',
     suites: [ATTACHMENTS],
   },
   {

@@ -1,0 +1,423 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+
+/**
+ * Escouade (#187, spec 11 §2) : le catalogue des codes d'erreur que lit une personne.
+ *
+ * Le serveur ne connaît pas la langue de la personne. Une réponse d'erreur d'une route porte donc,
+ * à côté de `error` (la phrase d'aujourd'hui, en repli pour l'extension, les scripts, les journaux
+ * et les assertions des tests), un `code` stable, en anglais, `domaine.raison`, et ses `params`, les
+ * valeurs de la phrase. Ce catalogue donne pour chaque code le texte français et le texte anglais.
+ * Le serveur y prend la phrase de `error` ({@link personError}) ; l'application le lit par
+ * `app/src/lib/i18n/person-messages.ts`, jamais directement.
+ *
+ * Un code ne change pas de sens : un sens nouveau prend un code nouveau. Une erreur de saisie que
+ * l'interface empêche prend `request.invalid` ({@link invalidRequest}) ; seul ce qu'une personne
+ * peut provoquer a un code propre.
+ *
+ * Périmètre de #187 : la dictée (`server/src/dictation/`) et les pièces jointes
+ * (`server/src/channels/attachments.ts`). Le reste du serveur suit (#196).
+ * `server/tests/person-message-codes.test.ts` vérifie que chaque réponse d'erreur de ces fichiers
+ * passe par ici ; `app/tests/person-messages.test.ts`, que chaque code a ses deux textes, et que le
+ * français n'a aucun mot que le glossaire écarte.
+ */
+
+type ParamKind = "string" | "number";
+
+type Entry<P> = {
+  /** Le nom et la sorte de chaque valeur de la phrase, pour que l'application vérifie ce qu'elle reçoit. */
+  params: {
+    readonly [K in keyof P]: P[K] extends number ? "number" : "string";
+  };
+  fr: (params: P) => string;
+  en: (params: P) => string;
+  /**
+   * La langue de `error`. Anglais par défaut ; français pour les refus d'un PDF, écrits pour
+   * Escouade en français avant ce catalogue, et dont `error` garde la phrase mot pour mot.
+   */
+  error?: "fr";
+};
+
+/** Une limite en octets, en mégaoctets entiers : « 8 Mo », « 8MB » (la phrase anglaise d'avant). */
+function megabytes(bytes: number): number {
+  return Math.round(bytes / (1024 * 1024));
+}
+
+function mo(bytes: number): string {
+  return `${megabytes(bytes)} Mo`;
+}
+
+/**
+ * « que » devant le nom du produit, élidé devant une voyelle : « qu'Escouade », « que Brigade ».
+ * La même règle que `queProduit` de `app/src/lib/product-name.ts`, que `shared` ne peut pas importer.
+ */
+const ELIDING = /^(?:[aeiouàâäéèêëîïôöùûüæœ]|y[^aeiouyàâäéèêëîïôöùûüæœ])/iu;
+
+function queProduit(name: string): string {
+  return ELIDING.test(name) ? `qu'${name}` : `que ${name}`;
+}
+
+/** Le texte d'un refus de PDF : le même début, une raison et quoi faire. */
+const pdf = <P extends { name: string }>(
+  fr: (file: string, params: P) => string,
+  en: (file: string, params: P) => string,
+  params: Entry<P>["params"],
+): Entry<P> => ({
+  params,
+  fr: (p) => fr(`« ${p.name} »`, p),
+  en: (p) => en(`"${p.name}"`, p),
+  error: "fr",
+});
+
+const NAME = { name: "string" } as const;
+
+const CATALOGUE = {
+  "request.invalid": {
+    params: {},
+    fr: () =>
+      "La demande n'a pas pu être traitée. Rechargez la page, puis réessayez.",
+    en: () =>
+      "The request couldn't be processed. Reload the page, then try again.",
+  } satisfies Entry<Record<never, never>>,
+
+  "conversation.not_member": {
+    params: {},
+    fr: () => "Vous ne participez pas à cette conversation.",
+    en: () => "You're not in this conversation.",
+  } satisfies Entry<Record<never, never>>,
+
+  // La dictée (`server/src/dictation/`).
+  "dictation.not_configured": {
+    params: {},
+    fr: () =>
+      "La dictée n'est pas encore activée. Demandez à un administrateur de l'activer.",
+    en: () => "Dictation isn't set up yet. Ask an admin to turn it on.",
+  } satisfies Entry<Record<never, never>>,
+  "dictation.busy": {
+    params: {},
+    fr: () => "Une transcription est déjà en cours. Réessayez dans un instant.",
+    en: () => "A transcription is already running. Try again in a moment.",
+  } satisfies Entry<Record<never, never>>,
+  "dictation.too_large": {
+    params: { limitBytes: "number" },
+    fr: (p: { limitBytes: number }) =>
+      `L'enregistrement dépasse ${mo(p.limitBytes)}. Enregistrez un message plus court.`,
+    en: (p: { limitBytes: number }) =>
+      `Recordings must be smaller than ${megabytes(p.limitBytes)} MiB.`,
+  } satisfies Entry<{ limitBytes: number }>,
+  "dictation.format_unsupported": {
+    params: {},
+    fr: () =>
+      "Ce format d'enregistrement n'est pas pris en charge : seuls WebM, MP4 et WAV le sont. Essayez avec un autre navigateur.",
+    en: () =>
+      "This recording format is not supported. Use WebM, MP4, or WAV audio.",
+  } satisfies Entry<Record<never, never>>,
+  "dictation.no_speech": {
+    params: {},
+    fr: () => "Aucune parole n'a été détectée. Enregistrez à nouveau.",
+    en: () => "No speech was detected. Try recording again.",
+  } satisfies Entry<Record<never, never>>,
+  "dictation.timeout": {
+    params: {},
+    fr: () =>
+      "La transcription a pris trop de temps ou a été annulée. Réessayez.",
+    en: () => "Transcription timed out or was cancelled. Try again.",
+  } satisfies Entry<Record<never, never>>,
+  "dictation.service_busy": {
+    params: {},
+    fr: () =>
+      "Le service de transcription est occupé. Réessayez dans un instant.",
+    en: () => "The transcription service is busy. Please retry shortly.",
+  } satisfies Entry<Record<never, never>>,
+  "dictation.failed": {
+    params: {},
+    fr: () =>
+      "L'enregistrement n'a pas pu être transcrit. Réessayez ; si cela recommence, prévenez un administrateur.",
+    en: () =>
+      "Couldn't process this recording. Try again, or ask an admin if it keeps happening.",
+  } satisfies Entry<Record<never, never>>,
+  "dictation.invalid_response": {
+    params: {},
+    fr: () =>
+      "Le service de transcription a renvoyé une réponse illisible. Réessayez.",
+    en: () =>
+      "The transcription service returned an invalid response. Please retry.",
+  } satisfies Entry<Record<never, never>>,
+  "dictation.unreachable": {
+    params: {},
+    fr: () => "Le service de transcription ne répond pas. Réessayez.",
+    en: () => "Couldn't reach the transcription service. Try again.",
+  } satisfies Entry<Record<never, never>>,
+
+  // Les pièces jointes (`server/src/channels/attachments.ts`).
+  "attachment.upload_failed": {
+    params: {},
+    fr: () => "Impossible d'envoyer ce fichier. Réessayez.",
+    en: () => "Couldn't upload that file. Try again.",
+  } satisfies Entry<Record<never, never>>,
+  "attachment.svg_refused": {
+    params: NAME,
+    fr: (p: { name: string }) =>
+      `« ${p.name} » ne peut pas être joint : les fichiers SVG ne sont pas acceptés.`,
+    en: (p: { name: string }) =>
+      `'${p.name}' can't be attached. SVG files aren't accepted.`,
+  } satisfies Entry<{ name: string }>,
+  "attachment.image_type_refused": {
+    params: { name: "string", type: "string", product: "string" },
+    fr: (p: { name: string; type: string; product: string }) =>
+      `« ${p.name} » ne peut pas être joint : ${p.product} ne lit pas les images ${p.type}.`,
+    en: (p: { name: string; type: string; product: string }) =>
+      `'${p.name}' can't be attached. ${p.product} can't read ${p.type} images.`,
+  } satisfies Entry<{ name: string; type: string; product: string }>,
+  /** `type` est vide quand le fichier ne dit rien de son format : la phrase n'en parle pas. */
+  "attachment.type_refused": {
+    params: { name: "string", type: "string", product: "string" },
+    fr: (p: { name: string; type: string; product: string }) =>
+      `« ${p.name} » n'est pas un type de fichier ${queProduit(p.product)} sait lire${p.type ? ` (${p.type})` : ""}.`,
+    en: (p: { name: string; type: string; product: string }) =>
+      `'${p.name}' isn't a file type ${p.product} can read${p.type ? ` (${p.type})` : ""}.`,
+  } satisfies Entry<{ name: string; type: string; product: string }>,
+  "attachment.image_too_large": {
+    params: { name: "string", limitBytes: "number" },
+    fr: (p: { name: string; limitBytes: number }) =>
+      `« ${p.name} » dépasse la limite de ${mo(p.limitBytes)} pour une image.`,
+    en: (p: { name: string; limitBytes: number }) =>
+      `'${p.name}' is larger than the ${megabytes(p.limitBytes)}MB limit for images.`,
+  } satisfies Entry<{ name: string; limitBytes: number }>,
+  "attachment.file_too_large": {
+    params: { name: "string", limitBytes: "number" },
+    fr: (p: { name: string; limitBytes: number }) =>
+      `« ${p.name} » dépasse la limite de ${mo(p.limitBytes)} pour un fichier.`,
+    en: (p: { name: string; limitBytes: number }) =>
+      `'${p.name}' is larger than the ${megabytes(p.limitBytes)}MB limit for files.`,
+  } satisfies Entry<{ name: string; limitBytes: number }>,
+  "attachment.message_limit": {
+    params: { limit: "number", staged: "number" },
+    fr: (p: { limit: number; staged: number }) =>
+      `Vous pouvez joindre ${p.limit} fichiers à un message, et ${p.staged} ${p.staged < 2 ? "attend" : "attendent"} déjà d'être envoyés.`,
+    en: (p: { limit: number; staged: number }) =>
+      `You can attach ${p.limit} files to a message, and ${p.staged} are already waiting to send.`,
+  } satisfies Entry<{ limit: number; staged: number }>,
+  "attachment.held_limit": {
+    params: { held: "number" },
+    fr: (p: { held: number }) =>
+      `Vous avez ${p.held} fichiers en attente d'envoi dans vos conversations : c'est la limite. Envoyez-en ou retirez-en d'abord. Ceux d'une conversation que vous ne pouvez plus ouvrir doivent être retirés par un administrateur.`,
+    en: (p: { held: number }) =>
+      `You have ${p.held} files waiting to send across your conversations, which is the limit. Send or remove some first. Files in a conversation you can't open anymore have to be cleared by an admin.`,
+  } satisfies Entry<{ held: number }>,
+  "attachment.not_found": {
+    params: {},
+    fr: () => "Cette pièce jointe est introuvable.",
+    en: () => "No such attachment.",
+  } satisfies Entry<Record<never, never>>,
+  "attachment.read_failed": {
+    params: {},
+    fr: () => "Impossible d'ouvrir cette pièce jointe. Réessayez.",
+    en: () => "Couldn't open that attachment. Try again.",
+  } satisfies Entry<Record<never, never>>,
+  "attachment.remove_failed": {
+    params: {},
+    fr: () => "Impossible de retirer cette pièce jointe. Réessayez.",
+    en: () => "Couldn't remove that attachment. Try again.",
+  } satisfies Entry<Record<never, never>>,
+  "attachment.already_sent": {
+    params: {},
+    fr: () => "Cette pièce jointe fait déjà partie d'un message envoyé.",
+    en: () => "This attachment is already part of a sent message.",
+  } satisfies Entry<Record<never, never>>,
+
+  // Les refus d'un PDF joint, une raison de `PdfRefusal` chacun (`server/src/documents/pdf-text.ts`).
+  "attachment.pdf_too_large": pdf<{ name: string; limitBytes: number }>(
+    (file, p) =>
+      `${file} dépasse la limite de ${mo(p.limitBytes)} pour un PDF. Enregistrez-le en taille réduite ou découpez-le, puis joignez-le à nouveau.`,
+    (file, p) =>
+      `${file} is larger than the ${megabytes(p.limitBytes)} MB limit for a PDF. Save it at a smaller size or split it, then attach it again.`,
+    { name: "string", limitBytes: "number" },
+  ),
+  "attachment.pdf_not_pdf": pdf(
+    (file) =>
+      `${file} n'est pas un PDF : son contenu ne commence pas par l'en-tête d'un PDF. Ouvrez-le et enregistrez-le en PDF, puis joignez-le à nouveau.`,
+    (file) =>
+      `${file} isn't a PDF: its content doesn't start with a PDF header. Open it and save it as a PDF, then attach it again.`,
+    NAME,
+  ),
+  "attachment.pdf_scanned": pdf(
+    (file) =>
+      `${file} : ce PDF ne contient que des images, sans texte à lire. C'est souvent un document scanné. Joignez plutôt la version d'origine, exportée en PDF depuis son logiciel : la lecture du texte dans les images n'est pas disponible.`,
+    (file) =>
+      `${file} contains only images, with no text to read. It is often a scanned document. Attach the original version instead, exported to PDF from its application: reading text in images isn't available.`,
+    NAME,
+  ),
+  "attachment.pdf_encrypted": pdf(
+    (file) =>
+      `${file} : ce PDF est protégé par un mot de passe et ne peut pas être lu. Enregistrez-en une copie sans mot de passe, puis joignez-la.`,
+    (file) =>
+      `${file} is protected by a password and can't be read. Save a copy without a password, then attach it.`,
+    NAME,
+  ),
+  "attachment.pdf_protected": pdf(
+    (file) =>
+      `${file} : l'auteur de ce PDF en a interdit la copie du texte, et Escouade respecte cette restriction. Demandez une version sans restriction.`,
+    (file) =>
+      `The author of ${file} doesn't allow copying its text, and this restriction is respected. Ask for a version without it.`,
+    NAME,
+  ),
+  "attachment.pdf_malformed": pdf(
+    (file) =>
+      `${file} : ce PDF est endommagé ou mal formé, il n'a pas pu être lu. Ouvrez-le, enregistrez-le à nouveau en PDF, puis joignez-le.`,
+    (file) =>
+      `${file} is damaged or malformed and couldn't be read. Open it, save it again as a PDF, then attach it.`,
+    NAME,
+  ),
+  "attachment.pdf_timeout": pdf<{ name: string; limitSeconds: number }>(
+    (file, p) =>
+      `${file} : la lecture de ce PDF a pris trop de temps (plus de ${p.limitSeconds} secondes) et a été arrêtée. Découpez-le en plusieurs fichiers, puis joignez-les.`,
+    (file, p) =>
+      `Reading ${file} took too long (more than ${p.limitSeconds} seconds) and was stopped. Split it into several files, then attach them.`,
+    { name: "string", limitSeconds: "number" },
+  ),
+  "attachment.pdf_memory": pdf(
+    (file) =>
+      `${file} : ce PDF demande trop de mémoire pour être lu, sa lecture a été arrêtée. Découpez-le ou enregistrez-le en taille réduite, puis joignez-le à nouveau.`,
+    (file) =>
+      `Reading ${file} needed too much memory and was stopped. Split it or save it at a smaller size, then attach it again.`,
+    NAME,
+  ),
+  "attachment.pdf_busy": pdf(
+    (file) =>
+      `Trop de PDF sont en cours de lecture. Réessayez de joindre ${file} dans un instant.`,
+    (file) =>
+      `Too many PDFs are being read. Try attaching ${file} again in a moment.`,
+    NAME,
+  ),
+  "attachment.pdf_failed": pdf(
+    (file) =>
+      `${file} n'a pas pu être lu. Réessayez ; si cela recommence, le PDF est sans doute endommagé.`,
+    (file) =>
+      `${file} couldn't be read. Try again; if it keeps happening, the PDF is probably damaged.`,
+    NAME,
+  ),
+  "attachment.pdf_ocr_failed": pdf(
+    (file) =>
+      `${file} : ce PDF ne contient que des images, et leur lecture par OCR n'a pas abouti. Réessayez dans un instant ; si cela recommence, joignez la version d'origine, exportée en PDF depuis son logiciel.`,
+    (file) =>
+      `${file} contains only images, and reading them with OCR didn't succeed. Try again in a moment; if it keeps happening, attach the original version, exported to PDF from its application.`,
+    NAME,
+  ),
+  "attachment.pdf_ocr_empty": pdf(
+    (file) =>
+      `${file} : ce PDF ne contient que des images, et l'OCR n'y a trouvé aucun texte. Vérifiez que c'est le bon fichier, ou joignez la version d'origine, exportée en PDF depuis son logiciel.`,
+    (file) =>
+      `${file} contains only images, and OCR found no text in them. Check that it is the right file, or attach the original version, exported to PDF from its application.`,
+    NAME,
+  ),
+} as const;
+
+export type PersonMessageCode = keyof typeof CATALOGUE;
+
+type ParamsOf<F> = F extends (params: infer P) => string
+  ? unknown extends P
+    ? Record<never, never>
+    : P
+  : never;
+
+export type PersonMessageParams<C extends PersonMessageCode> = ParamsOf<
+  (typeof CATALOGUE)[C]["en"]
+>;
+
+/** Ce qu'une route renvoie pour une erreur que lit une personne. */
+export type PersonError<C extends PersonMessageCode = PersonMessageCode> = {
+  error: string;
+  code: C;
+  params: PersonMessageParams<C>;
+};
+
+export const PERSON_MESSAGE_CODES = Object.keys(
+  CATALOGUE,
+) as readonly PersonMessageCode[];
+
+export function isPersonMessageCode(code: unknown): code is PersonMessageCode {
+  return typeof code === "string" && Object.hasOwn(CATALOGUE, code);
+}
+
+/** Le texte d'un code dans une langue. */
+export function personMessageText<C extends PersonMessageCode>(
+  code: C,
+  params: PersonMessageParams<C>,
+  locale: "fr" | "en",
+): string {
+  const entry = CATALOGUE[code] as Entry<PersonMessageParams<C>>;
+  return entry[locale](params);
+}
+
+/**
+ * Le texte d'un code reçu du serveur, dans une langue, ou undefined si le code est inconnu ou si
+ * ses `params` ne sont pas ceux du catalogue (un serveur plus récent, une réponse abîmée).
+ */
+export function readPersonMessage(
+  code: unknown,
+  params: unknown,
+  locale: "fr" | "en",
+): string | undefined {
+  if (!isPersonMessageCode(code)) return undefined;
+  const entry = CATALOGUE[code] as Entry<Record<string, string | number>>;
+  const given = params ?? {};
+  if (typeof given !== "object" || Array.isArray(given)) return undefined;
+  const values: Record<string, string | number> = {};
+  for (const [name, kind] of Object.entries(entry.params) as [
+    string,
+    ParamKind,
+  ][]) {
+    const value = (given as Record<string, unknown>)[name];
+    if (typeof value !== kind) return undefined;
+    if (kind === "number" && !Number.isFinite(value)) return undefined;
+    values[name] = value as string | number;
+  }
+  return entry[locale](values);
+}
+
+/**
+ * Le corps d'une réponse d'erreur : `error` pris au catalogue (en anglais, ou en français pour un
+ * refus de PDF), le code et ses valeurs.
+ */
+export function personError<C extends PersonMessageCode>(
+  code: C,
+  ...params: keyof PersonMessageParams<C> extends never
+    ? []
+    : [PersonMessageParams<C>]
+): PersonError<C> {
+  const values = (params[0] ?? {}) as PersonMessageParams<C>;
+  const entry = CATALOGUE[code] as Entry<PersonMessageParams<C>>;
+  return {
+    error: entry[entry.error ?? "en"](values),
+    code,
+    params: values,
+  };
+}
+
+/**
+ * Une erreur de saisie que l'interface empêche (champ manquant, en-tête absent) : le code générique
+ * `request.invalid`, et `error` garde la phrase précise, pour un script ou les journaux.
+ */
+export function invalidRequest(error: string): PersonError<"request.invalid"> {
+  return { error, code: "request.invalid", params: {} };
+}
+
+/** Le texte d'un code dans les deux langues, pour les tests du catalogue. */
+export function personMessageSamples(): {
+  code: PersonMessageCode;
+  fr: string;
+  en: string;
+}[] {
+  const sample = { string: "exemple.pdf", number: 8 * 1024 * 1024 } as const;
+  return PERSON_MESSAGE_CODES.map((code) => {
+    const entry = CATALOGUE[code] as Entry<Record<string, string | number>>;
+    const params = Object.fromEntries(
+      Object.entries(entry.params).map(([name, kind]) => [
+        name,
+        sample[kind as ParamKind],
+      ]),
+    );
+    return { code, fr: entry.fr(params), en: entry.en(params) };
+  });
+}

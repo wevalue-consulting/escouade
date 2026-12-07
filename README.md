@@ -107,12 +107,13 @@ OpenAI, par exemple Ollama, pour un essai).
 ```sh
 git clone https://github.com/wevalue-consulting/escouade.git
 cd escouade
-cp .env.example .env
 bun install
+cp .env.example .env
 ```
 
 Reporter dans `.env` les lignes du profil souverain [`.env.souverain.example`](.env.souverain.example)
-(Albert, ProConnect, désactivation des appels externes), puis :
+(Albert, ProConnect, désactivation des appels externes), et générer la clé du coffre,
+`KEY_ENCRYPTION_KEY`, que `.env.example` livre vide (`openssl rand -base64 32`), puis :
 
 ```sh
 bash scripts/start.sh

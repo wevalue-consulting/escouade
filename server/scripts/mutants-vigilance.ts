@@ -531,8 +531,9 @@ const MUTANTS: MutantDeVigilance[] = [
     name: "le registre d'une application connectée prend ce refus pour un refus de la personne",
     group: "refus",
     file: "server/src/plugins/plugin-store/calls.ts",
-    from: '                    ? "private_share_not_shown_whole"\n',
-    to: '                    ? "private_share_denied"\n',
+    // Escouade (#441) : le code se lit désormais dans la table `PRIVATE_SHARE_DENIALS`.
+    from: '  not_shown_whole: "private_share_not_shown_whole",',
+    to: '  not_shown_whole: "private_share_denied",',
     suites: [TASK_APPS_SUITE],
   },
   // Les catégories d'actions sensibles fermées par défaut (#177, spec 08 §3).

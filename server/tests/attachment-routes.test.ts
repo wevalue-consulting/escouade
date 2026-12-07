@@ -1330,6 +1330,36 @@ describe("POST /:channelId/attachments", () => {
     expect(error).toBe("'archive' isn't a file type Escouade can read.");
   });
 
+  // Escouade (#187) : le refus porte son code et ses valeurs, que l'interface dit dans sa langue.
+  test("a refusal carries its catalogue code and the values of its sentence", async () => {
+    const { app, channelId } = await harness();
+    const svg = await upload(
+      app,
+      channelId,
+      new File(["<svg xmlns='http://www.w3.org/2000/svg'/>"], "x.svg", {
+        type: "image/svg+xml",
+      }),
+    );
+    expect(await svg.json()).toEqual({
+      error: "'x.svg' can't be attached. SVG files aren't accepted.",
+      code: "attachment.svg_refused",
+      params: { name: "x.svg" },
+    });
+
+    const unnamed = await upload(
+      app,
+      channelId,
+      new File([new Uint8Array([0xff, 0xfe, 0xff])], "archive", {
+        type: "application/octet-stream",
+      }),
+    );
+    expect(await unnamed.json()).toEqual({
+      error: "'archive' isn't a file type Escouade can read.",
+      code: "attachment.type_refused",
+      params: { name: "archive", type: "", product: "Escouade" },
+    });
+  });
+
   // Escouade (#115) : le nom du paquet, lu à l'appel.
   test("le refus cite le nom de produit du paquet", async () => {
     const { app, channelId } = await harness();
@@ -2055,8 +2085,10 @@ describe("GET /:id", () => {
     expect(result.fetched.headers.get("Content-Type")).toContain(
       "application/json",
     );
-    expect((await result.fetched.json()) as { error: string }).toEqual({
+    expect((await result.fetched.json()) as unknown).toEqual({
       error: "Couldn't open that attachment. Try again.",
+      code: "attachment.read_failed",
+      params: {},
     });
     // Both reads are written down, naming the row and the asker, because that is what it would take
     // to act on either.
@@ -2198,8 +2230,10 @@ describe("DELETE /:id", () => {
     expect(response.status).toBe(409);
     expect(selected.flat()).not.toContain("attachedAt");
     // The 409 is still the one it was, said the one way it is said.
-    expect((await response.json()) as { error: string }).toEqual({
+    expect((await response.json()) as unknown).toEqual({
       error: "This attachment is already part of a sent message.",
+      code: "attachment.already_sent",
+      params: {},
     });
   });
 

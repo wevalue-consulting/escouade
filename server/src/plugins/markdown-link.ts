@@ -173,14 +173,60 @@ const MAX_NETWORK_ERROR_CHARS = 300;
  * `google-drive-rest.ts`), et le message d'une erreur que rend un outil (« That tool could not be
  * called », aux deux portes : `tools.ts` et `app.ts`). Une seule fonction pour la règle : un texte
  * ou une erreur, rendu tel que le modèle le lit.
+ *
+ * Escouade (#460) : et le registre, pour le message d'une erreur que lève un outil (`failure` de
+ * `mcp.call_failed`, `failureForTheTrail` de `plugin-store/model.ts`). La règle est la même, sauf
+ * pour une adresse ({@link SiAdresse}) : le registre doit garder la cause, et le modèle n'a pas
+ * besoin d'une phrase coupée.
  */
-export function messageDuReseau(error: unknown): string {
+export function messageDuReseau(
+  error: unknown,
+  siAdresse: SiAdresse = "taire",
+): string {
   const dit = surUneLigne(
     error instanceof Error ? error.message : String(error),
   ).trim();
-  if (dit === "" || PORTE_UNE_ADRESSE.test(commeLu(dit))) return "";
-  return markdownText(cutAtCodeUnits(dit, MAX_NETWORK_ERROR_CHARS));
+  if (dit === "") return "";
+  if (!PORTE_UNE_ADRESSE.test(commeLu(dit)))
+    return markdownText(cutAtCodeUnits(dit, MAX_NETWORK_ERROR_CHARS));
+  if (siAdresse === "taire") return "";
+  /*
+   * Chaque morceau entre deux blancs est lu seul, comme le message entier l'a été : une adresse ne
+   * passe pas un blanc (`[^\s/\\]` après les deux barres ; `https:` et `www.` sont au début d'un
+   * morceau ou suivent ce qui n'est ni lettre ni chiffre), et un invisible n'en est pas un (`cleanText`
+   * a retiré ceux que `\s` reconnaît). Le premier morceau qui en porte une est donc trouvé.
+   */
+  const morceaux = dit.split(/(\s+)/);
+  const premier = morceaux.findIndex((morceau) =>
+    PORTE_UNE_ADRESSE.test(commeLu(morceau)),
+  );
+  if (premier < 0) return ADRESSE_RETIREE;
+  const avant = markdownText(
+    cutAtCodeUnits(
+      morceaux.slice(0, premier).join("").trimEnd(),
+      MAX_NETWORK_ERROR_CHARS,
+    ),
+  );
+  return avant ? `${avant} ${ADRESSE_RETIREE}` : ADRESSE_RETIREE;
 }
+
+/**
+ * Escouade (#460) : ce que {@link messageDuReseau} fait d'un message qui porte une adresse.
+ *
+ * - `"taire"`, pour ce que le modèle lit (le défaut, la règle de la PR 377) : rien du message n'est
+ *   recopié, la phrase d'Escouade s'arrête à son statut ou à un point.
+ * - `"couper"`, pour le registre : le message est gardé jusqu'au morceau qui porte la première
+ *   adresse, puis {@link ADRESSE_RETIREE}. Le registre est lu par le RSSI et l'exploitant, et la cause
+ *   d'une panne précède le plus souvent son adresse (`Unable to connect to https://…`, `… Enable it
+ *   by visiting https://… then retry.`). Tout ce qui suit l'adresse part avec elle, et pas
+ *   seulement l'adresse : une adresse coupée par une fin de ligne (`https://hôte/f?sig=` puis la
+ *   signature à la ligne) laisserait sa fin dans un morceau qui ne porte plus d'adresse, et ce
+ *   morceau-là serait gardé.
+ */
+export type SiAdresse = "taire" | "couper";
+
+/** Ce que le registre écrit à la place d'une adresse retirée et de ce qui la suit (#460). */
+export const ADRESSE_RETIREE = "(address removed)";
 
 /**
  * La fin de la phrase « X could not be reached » : `: <message>` quand le message se recopie

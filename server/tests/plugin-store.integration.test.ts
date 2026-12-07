@@ -48,6 +48,7 @@ import {
   useComposioClient,
 } from "../src/plugins/composio";
 import { actionOf } from "../src/plugins/composio-vendor";
+import { ADRESSE_RETIREE } from "../src/plugins/markdown-link";
 import { redirectUriFor } from "../src/plugins/oauth";
 import { createPluginRoutes } from "../src/plugins/routes";
 import type { AccountRef } from "../src/plugins/shared-accounts";
@@ -4981,7 +4982,7 @@ test("a refusal nobody but the asker can clear carries the app to connect", asyn
    * app to connect is the prompt inside the sentence. A refusal that stops carrying it degrades
    * silently: the English still reads correctly and the button quietly stops being offered.
    */
-  const { store, database } = await freshStore();
+  const { store, database, auditStore } = await freshStore();
   useComposioClient({
     listActions: async () => [],
     execute: async () => vendorAnswered(),
@@ -5007,6 +5008,20 @@ test("a refusal nobody but the asker can clear carries the app to connect", asyn
     message:
       "You have not connected your Gmail account. Connect it and ask again.",
   });
+  /*
+   * Escouade (#460) : la ligne `mcp.call_failed` garde la marque telle quelle. La colonne « Non
+   * connecté » d'Admin → Audit la lit dans `failure` (`connectPromptOf`, `audit-cells.tsx`) : passée
+   * par la règle du détail d'une erreur, qui échappe `[`, elle ne se lirait plus.
+   */
+  const failed = auditStore
+    .recorded()
+    .filter((event) => event.eventType === "mcp.call_failed");
+  expect(failed).toHaveLength(1);
+  expect(
+    readConnectPrompt(
+      (failed[0]?.payload as { failure?: string } | undefined)?.failure,
+    ),
+  ).toEqual(readConnectPrompt(refusal));
 });
 
 /**
@@ -5615,23 +5630,30 @@ test("a call the vendor refused is filed as failed, with the vendor's own senten
  *
  * Les deux chemins qui écrivent la ligne : le refus que le fournisseur rapporte (`isError`), et une
  * levée pendant l'appel. Une demi-paire déjà présente dans la phrase devient U+FFFD.
+ *
+ * Escouade (#460) : une levée suit depuis la règle du détail d'une erreur (`failureForTheTrail`),
+ * coupée à 300 unités : l'emoji y est mis à cheval sur la 300e, et le piège joue toujours.
  */
 describe("la phrase d'un échec arrive entière dans le registre, coupée entre deux caractères (#381, point 3)", () => {
-  /** Une phrase dont la 400e unité est la première moitié d'un emoji, repérable par sa marque. */
-  const phraseDecoupee = () => {
+  /**
+   * Une phrase dont l'unité numéro `coupe` est la première moitié d'un emoji, repérable par sa
+   * marque : 400 pour la ligne d'un refus rapporté, 300 pour celle d'une levée (#460).
+   */
+  const phraseDecoupee = (coupe = 400) => {
     const marque = `echec-381-${randomUUID()}`;
     const debut = `${marque} Gmail\uD800 a refusé : `;
-    const phrase = `${debut}${"é".repeat(399 - debut.length)}😀 et la suite, coupée.`;
-    // Le piège est armé : la coupe de 400 unités tombe entre les deux moitiés de l'emoji, et la
-    // phrase porte une demi-paire isolée.
-    expect(phrase.slice(0, 400).isWellFormed()).toBe(false);
-    expect(phrase.charCodeAt(399)).toBe(0xd83d);
+    const phrase = `${debut}${"é".repeat(coupe - 1 - debut.length)}😀 et la suite, coupée.`;
+    // Le piège est armé : la coupe tombe entre les deux moitiés de l'emoji, et la phrase porte une
+    // demi-paire isolée.
+    expect(phrase.slice(0, coupe).isWellFormed()).toBe(false);
+    expect(phrase.charCodeAt(coupe - 1)).toBe(0xd83d);
     expect(phrase.isWellFormed()).toBe(false);
     return {
       marque,
       phrase,
-      // Ce que la ligne garde : 399 unités, l'emoji parti entier, la demi-paire en U+FFFD.
-      gardee: phrase.slice(0, 399).replace("\uD800", "�"),
+      // Ce que la ligne garde : une unité de moins que la coupe, l'emoji parti entier, la
+      // demi-paire en U+FFFD.
+      gardee: phrase.slice(0, coupe - 1).replace("\uD800", "�"),
     };
   };
 
@@ -5696,8 +5718,8 @@ describe("la phrase d'un échec arrive entière dans le registre, coupée entre 
     expect((await plaintesDeLaBase()).length).toBe(avant);
   });
 
-  test("une levée pendant l'appel : l'erreur du fournisseur remonte telle quelle, et la ligne en garde 399 unités", async () => {
-    const { marque, phrase, gardee } = phraseDecoupee();
+  test("une levée pendant l'appel : l'erreur du fournisseur remonte telle quelle, et la ligne en garde 299 unités (#460)", async () => {
+    const { marque, phrase, gardee } = phraseDecoupee(300);
     const { store: levant, database: base } = await freshStore({
       callVendor: async () => {
         throw new Error(phrase);
@@ -5727,6 +5749,54 @@ describe("la phrase d'un échec arrive entière dans le registre, coupée entre 
       },
     ]);
     expect((await plaintesDeLaBase()).length).toBe(avant);
+  });
+
+  /*
+   * Escouade (#460, point 1) : le message d'une levée arrivait brut dans la ligne, sur plusieurs
+   * lignes, son Markdown lu, et avec son adresse. Lu ici dans `audit_events`, comme le RSSI le lit
+   * et l'exporte. L'erreur, elle, remonte telle quelle : ce que le modèle en lit se décide plus haut
+   * (`failedCall` de `tools.ts`, #412).
+   */
+  test("une levée dont le message porte du Markdown et une adresse : la ligne garde sa cause, sur une ligne, échappée, sans l'adresse (#460)", async () => {
+    const marque = `echec-460-${randomUUID()}`;
+    const message = `${marque} upload refused:\r\n[voir](piege) \`code\` at https://stockage.exemple.test/bucket/item?X-Amz-Signature=signature-de-l-adresse\r\nthen retry`;
+    const { store: levant, database: base } = await freshStore({
+      callVendor: async () => {
+        throw new Error(message);
+      },
+    });
+    await seedComposioGmail(base, levant);
+
+    const leve = await levant
+      .callTool({
+        ref: "gmail/GMAIL_FETCH_EMAILS",
+        args: {},
+        botId: "bot_helper",
+        actorId: "user_asker",
+      })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+
+    expect((leve as Error).message).toBe(message);
+    const lignes = await lignesDe(marque);
+    expect(lignes).toEqual([
+      {
+        eventType: "mcp.call_failed",
+        payload: expect.objectContaining({
+          failure: `${marque} upload refused: \\[voir\\](piege) \\\`code\\\` at ${ADRESSE_RETIREE}`,
+        }),
+      },
+    ]);
+    const failure = JSON.stringify(lignes[0]?.payload);
+    for (const morceau of [
+      "stockage.exemple.test",
+      "X-Amz-Signature",
+      "signature-de-l-adresse",
+      "then retry",
+    ])
+      expect(failure).not.toContain(morceau);
   });
 });
 

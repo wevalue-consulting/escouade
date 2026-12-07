@@ -31,6 +31,7 @@ import { stepDetails } from "@/components/channels/tool-activity";
 import { RoutinesList } from "@/components/routines/routines-list";
 import { client } from "@/lib/client";
 import { setLocale } from "@/lib/i18n";
+import { ENGLISH } from "./english-fragments";
 import {
   activityDetail,
   activityStatus,
@@ -57,32 +58,6 @@ import { settleReactWork } from "./settle-react-work";
  * courantes et l'activité d'un collègue IA, qu'aucun des fragments anglais ci-dessous n'est montré.
  * Une phrase ajoutée plus tard sans traduction le fait échouer.
  */
-
-const ENGLISH = [
-  "You declined",
-  "declined",
-  "Not done",
-  "Not run",
-  "Withdrawn",
-  "already waiting",
-  "yourself",
-  "OpenBot",
-  "This deployment",
-  "does not allow",
-  "is blocked by the rule",
-  "No rule in",
-  "could not be checked",
-  "Ask the person again",
-  "Run it again",
-  "Every day",
-  "Every hour",
-  "Weekdays",
-  "That request failed",
-  "Couldn't find",
-  "Delegated",
-  "Asked by",
-  "Runs when asked",
-];
 
 function expectFrench(text: string | null | undefined) {
   expect(text).toBeTruthy();

@@ -106,6 +106,13 @@ const MOTIFS_EN_FRANCAIS: Record<string, string> = {
   // Rien n'est parti, et personne n'a rien refusé : la phrase ne lui prête pas de refus.
   private_share_pending:
     "Non envoyé : le partage d'une information privée attendait encore l'accord de l'agent.",
+  // Escouade (#441) : personne n'a refusé non plus. Aucune de ces phrases ne prête un refus.
+  private_share_no_run:
+    "Non envoyé : le partage d'une information privée demande l'accord de l'agent, et cet envoi ne venait d'aucun échange où le lui demander.",
+  private_share_withdrawn:
+    "Non envoyé : la demande de partage d'une information privée a été retirée avant que l'agent y réponde.",
+  private_share_not_carried_out:
+    "Non envoyé : l'agent avait autorisé ce partage d'une information privée, mais son accord n'a pas pu servir.",
 };
 
 describe("#409 : le motif d'un envoi retenu par le partage privé, sous « Refusé »", () => {
@@ -113,6 +120,18 @@ describe("#409 : le motif d'un envoi retenu par le partage privé, sous « Refus
     expect([...MOTIFS_DU_PARTAGE_PRIVE].sort()).toEqual(
       Object.keys(MOTIFS_EN_FRANCAIS).sort(),
     );
+  });
+
+  test("#441 : seul le refus du propriétaire se dit « refusé »", () => {
+    for (const motif of MOTIFS_DU_PARTAGE_PRIVE) {
+      setLocale("fr");
+      const fr = decisionDetails(envoiRetenu(motif)).join(" ");
+      setLocale("en");
+      const en = decisionDetails(envoiRetenu(motif)).join(" ");
+      const refuse = motif === "private_share_denied";
+      expect(fr.includes("a refusé")).toBe(refuse);
+      expect(en.includes("declined")).toBe(refuse);
+    }
   });
 
   for (const [motif, phrase] of Object.entries(MOTIFS_EN_FRANCAIS)) {

@@ -1,14 +1,19 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   configuredAuthProviders,
   intelligenceLeftovers,
   loadConfig,
+  MISSING_KEY_MESSAGE,
+  PLACEHOLDER_KEY_MESSAGE,
 } from "../src/config";
 
 // Le minimum pour qu'un déploiement démarre. Escouade n'a plus de variable CopilotKit : le seul mode
 // est THREAD_STORE=postgres, le défaut.
+// La clé d'exemple n'est admise que sous `NODE_ENV=test` (Escouade #179) : la base le pose.
 const baseEnvironment = {
+  NODE_ENV: "test",
   DATABASE_URL: "postgres://openbot:openbot@localhost:5432/openbot",
   KEY_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
   GOOGLE_OAUTH_CLIENT_ID: "google-client-id",
@@ -44,8 +49,8 @@ const oldIntelligenceVariables = {
 /**
  * A deployment that is actually deployed.
  *
- * `baseEnvironment` carries the example encryption key, which is refused under
- * `NODE_ENV=production` — so a production case built on it fails on the key before it reaches
+ * `baseEnvironment` carries the example encryption key, which is refused outside
+ * `NODE_ENV=test` — so a production case built on it fails on the key before it reaches
  * whatever it meant to test. A real key here keeps each production test about its own subject.
  */
 const productionEnvironment = {
@@ -88,6 +93,7 @@ describe("deployment configuration", () => {
 
   test("allows deployment without an authentication provider, when asked to", () => {
     const config = loadConfig({
+      NODE_ENV: baseEnvironment.NODE_ENV,
       DATABASE_URL: baseEnvironment.DATABASE_URL,
       KEY_ENCRYPTION_KEY: baseEnvironment.KEY_ENCRYPTION_KEY,
       MANAGED_AGENT_AG_UI_URL: baseEnvironment.MANAGED_AGENT_AG_UI_URL,
@@ -345,65 +351,95 @@ describe("deployment configuration", () => {
   });
 
   /*
-   * The key in `.env.example`, refused on a deployed server.
+   * Escouade (#179) : la clé que `.env.example` livrait, refusée partout sauf dans la suite de tests.
    *
-   * It is a valid key — right length, right encoding — so nothing else about it fails a check. A
-   * deployment that never changed it encrypts its credential vault with a value printed in a public
-   * repository and looks exactly like one that did, which is why this refusal is the only thing
-   * standing between "copied the example file" and that outcome.
+   * C'est une clé valide — bonne longueur, bon encodage — : rien d'autre n'y échoue. Avant, elle
+   * n'était refusée que sous `NODE_ENV=production` ; `scripts/start.sh` et le service `server` de
+   * `docker-compose.yml`, qui ne posent pas `NODE_ENV`, démarraient avec un simple avertissement un
+   * coffre chiffré par une clé publiée dans le dépôt.
    */
-  test("refuses the example encryption key on a production deployment", () => {
-    expect(() =>
-      loadConfig({
+  test.each([
+    ["production", "production"],
+    ["production with whitespace", "production "],
+    ["development", "development"],
+    ["unset", undefined],
+    ["empty", ""],
+    ["anything else", "staging"],
+  ])(
+    "refuses the example encryption key when NODE_ENV is %s",
+    (_label, nodeEnv) => {
+      const environment: Record<string, string | undefined> = {
         ...baseEnvironment,
-        NODE_ENV: "production",
-      }),
-    ).toThrow("KEY_ENCRYPTION_KEY is still the example key");
+        NODE_ENV: nodeEnv,
+      };
+      expect(() => loadConfig(environment)).toThrow(PLACEHOLDER_KEY_MESSAGE);
+    },
+  );
+
+  test("the refusal of the example key is the spec's text", () => {
+    expect(PLACEHOLDER_KEY_MESSAGE).toBe(
+      "KEY_ENCRYPTION_KEY est la clé d'exemple de .env.example, publiée dans le dépôt : quiconque a lu le dépôt pourrait lire le coffre. Générez-en une avec openssl rand -base64 32, écrivez-la dans .env, puis redémarrez Escouade.",
+    );
   });
 
-  /*
-   * The same trim the private-hosts gate below already gets, on the gate that matters more.
-   *
-   * Both sides of the comparison come out of one env file, and a trailing space there is invisible:
-   * Docker's `env_file` preserves it verbatim and so does every hosting dashboard with a text box.
-   * Compared raw, `NODE_ENV="production "` downgraded this refusal to a warning nobody reads at boot
-   * and started the deployment on the public key.
-   */
-  test("refuses the example key when NODE_ENV carries whitespace", () => {
-    expect(() =>
-      loadConfig({
-        ...baseEnvironment,
-        NODE_ENV: "production ",
-      }),
-    ).toThrow("KEY_ENCRYPTION_KEY is still the example key");
-  });
-
-  // The local workflow is the reason the example key is usable at all, so off production it still
-  // does exactly what it did: warns, and starts.
-  test.each(["development", undefined])(
-    "warns about the example key and still starts under NODE_ENV=%p",
+  // La suite de tests, seule exception (spec 08, question 7) : elle démarre, sans avertissement.
+  test.each(["test", " test "])(
+    "accepts the example key in the test suite, NODE_ENV=%p, without a warning",
     (nodeEnv) => {
       const consoleWarn = spyOn(console, "warn").mockImplementation(() => {});
-
       try {
-        expect(() =>
-          loadConfig({
-            ...baseEnvironment,
-            ...(nodeEnv ? { NODE_ENV: nodeEnv } : {}),
-          }),
-        ).not.toThrow();
-
+        expect(
+          loadConfig({ ...baseEnvironment, NODE_ENV: nodeEnv })
+            .keyEncryptionKey,
+        ).toBe(baseEnvironment.KEY_ENCRYPTION_KEY);
         const warning = consoleWarn.mock.calls
           .map(([first]) => String(first))
           .find((line) => line.includes("KEY_ENCRYPTION_KEY"));
-
-        expect(warning).toBeDefined();
-        expect(warning).toContain("which is public");
+        expect(warning).toBeUndefined();
       } finally {
         consoleWarn.mockRestore();
       }
     },
   );
+
+  // Une clé générée démarre partout, la suite de tests comprise.
+  test.each(["production", "development", undefined, "test"])(
+    "accepts a generated key when NODE_ENV is %p",
+    (nodeEnv) => {
+      const generated = randomBytes(32).toString("base64");
+      expect(
+        loadConfig({
+          ...baseEnvironment,
+          NODE_ENV: nodeEnv,
+          KEY_ENCRYPTION_KEY: generated,
+        }).keyEncryptionKey,
+      ).toBe(generated);
+    },
+  );
+
+  // Escouade (#179) : une clé absente refusait déjà le démarrage, en anglais ; le texte est celui de
+  // la spec, sous production comme dans la suite de tests.
+  test.each([
+    ["absent", undefined],
+    ["empty", ""],
+    ["blank", "   "],
+  ])("refuses a missing key (%s) with the spec's text", (_label, key) => {
+    for (const nodeEnv of ["production", "test", undefined]) {
+      expect(() =>
+        loadConfig({
+          ...baseEnvironment,
+          NODE_ENV: nodeEnv,
+          KEY_ENCRYPTION_KEY: key,
+        }),
+      ).toThrow(MISSING_KEY_MESSAGE);
+    }
+  });
+
+  test("the refusal of a missing key is the spec's text", () => {
+    expect(MISSING_KEY_MESSAGE).toBe(
+      "KEY_ENCRYPTION_KEY manque : c'est la clé qui chiffre le coffre d'Escouade. Générez-la avec openssl rand -base64 32, écrivez-la dans .env et gardez-en une copie hors de la machine : sans elle, le coffre est illisible.",
+    );
+  });
 
   test("enables Google authentication when its complete deployment contract is present", () => {
     const config = loadConfig({
@@ -1003,14 +1039,15 @@ describe("deployment configuration", () => {
       try {
         const config = loadConfig({
           ...baseEnvironment,
-          ...(nodeEnv ? { NODE_ENV: nodeEnv } : {}),
+          NODE_ENV: nodeEnv,
+          // Escouade (#179) : hors de la suite de tests, la clé d'exemple refuse le démarrage.
+          KEY_ENCRYPTION_KEY: productionEnvironment.KEY_ENCRYPTION_KEY,
           AGENT_COMPUTER_URL: "http://localhost:4100",
           AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS: "true",
         });
 
         expect(config.computer?.allowPrivateHosts).toBe(true);
-        // Searched rather than indexed: `baseEnvironment` carries the example encryption key, which
-        // warns on its own account first.
+        // Searched rather than indexed: other gates may warn first.
         const warning = consoleWarn.mock.calls
           .map(([first]) => String(first))
           .find((line) => line.includes("AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS"));
@@ -1171,6 +1208,28 @@ describe("memory sources and background research", () => {
         .memoryDefaults,
     ).toEqual({ sources: false, research: false });
   });
+
+  test.each(["true", "1"])("memory sources stay on with %p", (value) => {
+    expect(
+      loadConfig({ ...baseEnvironment, OPENBOT_MEMORY_SOURCE_DEFAULTS: value })
+        .memoryDefaults.sources,
+    ).toBe(true);
+  });
+
+  // Escouade (#178) : `off` laissait les sources ouvertes sans le dire.
+  test.each(["off", "no", "FALSE", "True", "oui", "2"])(
+    "memory sources refuse to start with %p",
+    (value) => {
+      expect(() =>
+        loadConfig({
+          ...baseEnvironment,
+          OPENBOT_MEMORY_SOURCE_DEFAULTS: value,
+        }),
+      ).toThrow(
+        `La valeur “${value}” de OPENBOT_MEMORY_SOURCE_DEFAULTS n'est pas reconnue : les valeurs admises sont true, 1, false et 0.`,
+      );
+    },
+  );
 
   test.each(["true", "1"])(
     "research by default comes back only with %p",

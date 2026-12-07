@@ -61,6 +61,12 @@ const DIRECT_PROVIDER_REFUSAL =
   /import\s*\{[^}]*\b(providerRefusalForPerson|providerRefusalWords)\b[^}]*\}\s*from\s*"@openbot\/shared\/provider-refusal"/;
 
 /**
+ * Escouade (#187) : le catalogue des codes d'erreur, lu par `@/lib/i18n/person-messages` dans la
+ * langue de l'interface, jamais directement.
+ */
+const DIRECT_PERSON_MESSAGES = /from\s*"@openbot\/shared\/person-messages"/;
+
+/**
  * Un appel à `outcomeForPerson` avec un seul argument : aucune virgule hors des parenthèses
  * imbriquées (un niveau suffit pour `outcomeForPerson(text.trim())`).
  */
@@ -126,7 +132,25 @@ describe("le code de l'interface", () => {
     SCAN_TIMEOUT_MS,
   );
 
+  test(
+    "lit le catalogue des codes d'erreur par sa version traduite",
+    () => {
+      const direct = files(SOURCE).filter(
+        (path) =>
+          !path.endsWith(join("lib", "i18n", "person-messages.ts")) &&
+          DIRECT_PERSON_MESSAGES.test(readFileSync(path, "utf8")),
+      );
+      expect(direct).toEqual([]);
+    },
+    SCAN_TIMEOUT_MS,
+  );
+
   test("le motif reconnaît bien un import direct", () => {
+    expect(
+      DIRECT_PERSON_MESSAGES.test(
+        'import { readPersonMessage } from "@openbot/shared/person-messages";',
+      ),
+    ).toBe(true);
     expect(
       DIRECT_PROVIDER_REFUSAL.test(
         'import { providerRefusalForPerson as refusalIn } from "@openbot/shared/provider-refusal";',

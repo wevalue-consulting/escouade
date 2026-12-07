@@ -22,8 +22,30 @@ fait, sans être envoyé nulle part, jusqu'à ce que la personne l'efface depuis
 déconnecte ; si sa connexion prend fin autrement (révoquée, déconnectée par l'organisation), il
 attend 7 jours qu'elle se reconnecte, puis s'efface. La stratégie d'entreprise
 `AllowedIntelligenceUrls` de l'extension, qui listait les passerelles permises, n'existe plus :
-elle n'a plus d'effet, et peut être retirée des stratégies de groupe. `OpenBotUrl` reste. Limite
-actuelle : un seul réplica du serveur (le verrou des conversations est local au processus).
+elle n'a plus d'effet, et peut être retirée des stratégies de groupe. `OpenBotUrl` reste.
+
+**Un seul serveur par base.** Le verrou des conversations est local au processus du serveur : un
+seul serveur peut tourner sur une base. Le serveur le fait respecter. Au démarrage, il prend un
+verrou d'instance dans PostgreSQL ; si un autre serveur tourne déjà sur la même base, il refuse de
+démarrer, sort avec le code 78 et écrit :
+
+> Un autre serveur Escouade tourne déjà sur cette base. Escouade ne prend en charge qu'un seul
+> serveur par base (#13) : arrêtez l'autre, puis relancez celui-ci.
+
+Dans l'image tout-en-un, ce refus arrête le conteneur (il ne redémarre pas en boucle) ; le
+service `server` de Docker Compose, lui, est relancé par Docker, de moins en moins souvent (au plus
+une fois par minute), et répète le refus tant que l'autre serveur tourne. Pour une mise à jour,
+arrêtez l'ancien serveur avant de lancer le nouveau : Docker Compose le fait de lui-même. Les migrations, les routines et le nettoyage des pièces jointes ne prennent pas ce
+verrou et tournent à côté du serveur. Le verrou d'un serveur arrêté tombe tout de suite, même
+arrêté brutalement (`kill -9`) ; si c'est sa machine ou le réseau qui tombe, il tombe au bout d'une
+minute environ (détection d'une connexion morte : 30 s sans trafic, puis trois sondes à 10 s). Si
+PostgreSQL redémarre, le serveur perd son verrou : il écrit `verrou-instance-perdu` dans le
+journal, termine en 5 s au plus l'écriture des conversations en attente, et sort en erreur. Il est
+relancé dans la seconde (par s6 dans l'image tout-en-un, par Docker sous Compose) et reprend son
+verrou dès que PostgreSQL est revenu ; si un autre serveur l'a pris entre-temps, il est refusé. Le serveur a besoin d'une connexion directe à PostgreSQL, ou d'un
+répartiteur en mode session : derrière PgBouncer en mode transaction, le verrou ne tient pas.
+Plusieurs serveurs sur une base, c'est [#13](https://github.com/wevalue-consulting/escouade/issues/13).
+Voir [Réplicas](../deployment.md#réplicas).
 
 **Conversations en mémoire, et ce qui se passe à la borne.** Le serveur garde en mémoire au plus
 1 000 conversations, toutes personnes confondues : chaque fil de sous-agent ou de consultation
@@ -122,19 +144,45 @@ section.
 
 ## Installer pour un essai
 
+Il faut Bun, Docker et `openssl` sur la machine.
+
 ```bash
 git clone <adresse du dépôt> escouade
 cd escouade
+bun install
 cp .env.example .env
 ```
 
-Reportez ensuite dans `.env` les lignes du profil souverain, `.env.souverain.example`, puis :
+Reportez ensuite dans `.env` les lignes du profil souverain, `.env.souverain.example`.
+
+**La clé du coffre.** Générez `KEY_ENCRYPTION_KEY` et écrivez-la dans `.env`, sur la ligne
+`KEY_ENCRYPTION_KEY=` que `.env.example` livre vide :
+
+```bash
+openssl rand -base64 32
+```
+
+Elle chiffre le coffre d'Escouade (clés, jetons des connexions de chaque personne) et signe les
+assertions des relais et des exécutions validées. Gardez-en une copie hors de la machine, hors de la
+base et de ses sauvegardes : sans elle, le coffre est illisible. Ne la changez pas sur une
+installation qui a déjà un coffre : il deviendrait illisible. Sans clé, Escouade refuse de démarrer
+(« KEY_ENCRYPTION_KEY manque : c'est la clé qui chiffre le coffre d'Escouade… ») ; avec l'ancienne
+clé d'exemple de `.env.example`, publiée dans le dépôt, aussi (« KEY_ENCRYPTION_KEY est la clé
+d'exemple de .env.example, publiée dans le dépôt… »), avec ou sans `NODE_ENV`. Le message est dans
+`.logs/server.log`. Une installation d'essai qui tournait avec cette clé d'exemple en génère une :
+les clés et les connexions déjà enregistrées deviennent illisibles, et sont à enregistrer de nouveau.
+
+**Avec ProConnect**, générez aussi `BETTER_AUTH_SECRET` de la même façon (voir
+[Brancher ProConnect](#brancher-proconnect)). Puis :
 
 ```bash
 bash scripts/start.sh
 ```
 
-Le script démarre la base, le serveur (port 3001) et l'application (port 3010).
+Le script démarre la base, le serveur (port 3001) et l'application (port 3010). Il ne lance plus
+la ligne de commande de CopilotKit, téléchargée depuis npm à chaque lancement, qui provisionnait un
+projet Composio quand `COMPOSIO_API_KEY` était vide. Composio et Arcade sont des courtiers hors UE,
+non retenus par Escouade : laissez leurs clés vides.
 
 Le paquet de déploiement par défaut est `examples/service-public` (`TENANT_PACKAGE_DIR`) : le produit
 s'appelle Escouade et livre des collègues IA d'administration (Assistant général, Courrier,

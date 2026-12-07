@@ -469,6 +469,7 @@ function build(
   const config = loadConfig(
     options.organizationAuth
       ? {
+          NODE_ENV: "test",
           DATABASE_URL: "postgres://openbot:openbot@127.0.0.1:5432/openbot",
           KEY_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
           ...base,

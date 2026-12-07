@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -83,6 +84,9 @@ test("the result starts as a personal edition once the secrets are filled in", a
   // What a person fills in by hand; the shipped example leaves them empty.
   Object.assign(environment, {
     DATABASE_URL: environment.DATABASE_URL || "postgres://localhost/openbot",
+    // Escouade (#179) : livrée vide, générée par la personne (openssl rand -base64 32).
+    KEY_ENCRYPTION_KEY:
+      environment.KEY_ENCRYPTION_KEY || randomBytes(32).toString("base64"),
     INTELLIGENCE_API_URL:
       environment.INTELLIGENCE_API_URL || "http://localhost:7100",
     INTELLIGENCE_GATEWAY_WS_URL:
