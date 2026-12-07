@@ -59,6 +59,10 @@
  * answers the model with the message.
  */
 import { createHash } from "node:crypto";
+import {
+  PRIVATE_SHARE_ALREADY_SENT,
+  PRIVATE_SHARE_MAYBE_SENT,
+} from "@openbot/shared/approval-outcomes";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { strictestRule } from "../approvals/policy";
 import type { AuditEventInput } from "../audit";
@@ -91,10 +95,10 @@ export const PRIVATE_SHARE_SEND_AGAIN =
 /**
  * Escouade (#458) : un partage déjà parti sur son accord, que le rejeu ne refait pas. Escouade (#471) :
  * dit seulement quand le départ est sûr, c'est-à-dire quand la reprise de l'accord a fait partir le
- * relais elle-même (#409) et l'a rendu dans sa réponse.
+ * relais elle-même (#409) et l'a rendu dans sa réponse. Escouade (#511, point 6) : la phrase vit dans
+ * `shared/approval-outcomes.ts`, où le fil la reconnaît et la dit à la personne.
  */
-const ALREADY_SENT =
-  "This was already shared once, with the owner's permission. It was not sent again, and is not to be sent again.";
+const ALREADY_SENT = PRIVATE_SHARE_ALREADY_SENT;
 /**
  * Escouade (#471) : PEUT-ÊTRE PARTI. L'accord à usage unique est inscrit au nom d'un appel avant que
  * cet appel envoie (`useOnce`), pour qu'aucun autre ne parte dessus ; ce qu'il est advenu de l'envoi
@@ -102,8 +106,7 @@ const ALREADY_SENT =
  * l'application ont pu tomber avant, pendant ou après. Le collègue IA lit donc « peut-être », jamais
  * « déjà parti » ni « non envoyé », et rien ne repart sur cet accord.
  */
-const MAYBE_SENT =
-  "This may already have been shared: the owner's permission for it was already used once, and whether that send went out is not known here (it may have gone out, or failed on the way). It was not sent again, and is not to be sent again. Tell the person it may or may not have reached them, so they can check.";
+const MAYBE_SENT = PRIVATE_SHARE_MAYBE_SENT;
 /**
  * Escouade (#471) : ce que la carte d'un envoi identique dit en plus à la personne, quand l'« Autoriser
  * une fois » d'un même contenu, aux mêmes destinataires, dans la même conversation, a déjà servi à un

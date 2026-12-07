@@ -1592,7 +1592,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   ni « non envoyé », et rien ne repart sur cet accord : c'est à la personne de vérifier. Il ne lit
   « déjà parti » que lorsque la reprise de l'accord a fait partir le relais elle-même et l'a rendu
   dans sa réponse (validations activées). Par une application connectée, cette réponse n'est pas
-  marquée comme un refus dans la conversation. Dans le tour d'une personne, un envoi qu'elle a déjà
+  marquée comme un refus dans la conversation. Depuis #511, le fil ne la dessine plus comme un
+  résultat d'outil ordinaire : l'étape est « non exécutée », et la personne lit dans sa langue que
+  rien n'est parti cette fois-ci, et pourquoi. Dans le tour d'une personne, un envoi qu'elle a déjà
   autorisé, rejoué avant la reprise, ne lui fait plus dire qu'il attend sa permission.
   Un relais ou une question qui tombe juste après avoir pris l'accord ne se perd plus sans trace
   (#511). Si le bureau des relais lève une erreur, le relais écrit `agent.handoff_failed`, motif
