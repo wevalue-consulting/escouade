@@ -112,8 +112,7 @@ async function searchAs(actorId: string) {
   const search = tools.find((tool) => tool.ref === REF);
   if (!search)
     throw new Error("search_files n'est pas dans les outils du tour");
-  const result = await search.execute({ query: "budget" });
-  return typeof result === "string" ? result : result.text;
+  return search.execute({ query: "budget" });
 }
 
 async function connectDrive(userId: string) {
