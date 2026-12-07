@@ -1,6 +1,6 @@
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import type { TurnRunner } from "@openbot/toolkit/run-turn";
-import { and, eq, type SQL, sql } from "drizzle-orm";
+import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { headlessTurnRefusal } from "../admin/controls";
 import type { RunAssertion } from "../agents/callback-token";
@@ -14,7 +14,12 @@ import {
 import type { GroupConversations } from "../channels/group";
 import type { ChannelStore } from "../channels/routes";
 import type { Database } from "../db/client";
-import { channelThreads, responsibilityRuns, routineRuns } from "../db/schema";
+import {
+  channelThreads,
+  responsibilityRuns,
+  routineRuns,
+  workItems,
+} from "../db/schema";
 import type { DeliveryScope } from "../delivery/types";
 import type { ResponsibilityStore } from "../responsibilities/types";
 import { type Repeating, repeatAfterEach } from "../work/loop";
@@ -172,13 +177,17 @@ const resumePayloadSchema = z.object({
 });
 
 /**
- * Escouade (#512) : la demande d'un objectif, reconnue à ce qui a lancé le tour qui l'a ouverte
- * (`responsibilities/wiring.ts`), gardé avec elle pour toute sa vie. Son run, lui, n'attend plus
- * dès qu'il est remis en file.
+ * Escouade (#512, revue de la PR 518) : LA MARQUE D'UN RUN D'OBJECTIF QUI A ATTENDU LA DEMANDE,
+ * écrite dans la ligne de file de la reprise juste avant que ce run soit remis en file
+ * (`resumeWaiting`). Le run, lui, n'attend plus dès cet instant, et son lien à la demande
+ * (`waiting`) s'efface quand il finit : la marque dure, elle, autant que la reprise, jusqu'à ce que
+ * la coupure ait été lue. `release` la garde, ses champs s'ajoutant à ceux de la ligne.
+ *
+ * Ce qui a lancé le tour (`continuation.initiator`) ne suffit pas : le tour de réponse d'un objectif
+ * (`question-resume.ts`) porte le même, et aucun run n'attend la demande qu'il ouvre. Elle reprend sa
+ * conversation, comme toute autre.
  */
-const pourUnObjectif = (
-  continuation: { initiator?: { kind: string } } | undefined,
-) => continuation?.initiator?.kind === "responsibility";
+const RUN_D_OBJECTIF = "objectifRunId";
 
 /** Escouade (#385) : retire les reprises finies, ou arrêtées, depuis `RESUME_RETENTION_MS`. */
 export function purgeSettledResumes(
@@ -307,6 +316,57 @@ export function createApprovalResumeTick(deps: {
           sql`, `,
         )})`;
 
+  /**
+   * Escouade (#512, revue de la PR 518) : le run d'objectif de cette demande. `attend` : un run attend
+   * encore la demande, sa suite est de le remettre en file. `aAttendu` : la reprise l'a déjà remis en
+   * file ({@link RUN_D_OBJECTIF}), il n'y a plus rien à faire. Rien : aucun run d'objectif ne l'a
+   * attendue, et sa suite est un tour de conversation, comme sur `main`.
+   */
+  const objectifDeLaDemande = async (
+    item: WorkItem,
+    approvalId: string,
+  ): Promise<{ attend: string } | { aAttendu: string } | undefined> => {
+    const [enAttente] = await database
+      .select({ id: responsibilityRuns.id })
+      .from(responsibilityRuns)
+      .where(
+        and(
+          eq(responsibilityRuns.status, "waiting"),
+          sql`${responsibilityRuns.waiting}->>'approvalId' = ${approvalId}`,
+        ),
+      )
+      .limit(1);
+    if (enAttente) return { attend: enAttente.id };
+    const marque = item.payload[RUN_D_OBJECTIF];
+    return typeof marque === "string" ? { aAttendu: marque } : undefined;
+  };
+
+  /**
+   * Escouade (#512, revue de la PR 518) : écrit {@link RUN_D_OBJECTIF} dans la ligne de cette reprise,
+   * tant qu'elle est à ce processus. Perdue, la ligne est à un autre, qui remet lui-même le run en
+   * file : celui-ci s'arrête là, sans rien remettre, plutôt que de laisser l'autre sans marque.
+   */
+  const marquerLObjectif = async (item: WorkItem, runId: string) => {
+    const [marquee] = await database
+      .update(workItems)
+      .set({
+        // Envoyé en texte et lu ici, comme `release` : un paramètre jsonb serait encodé deux fois.
+        payload: sql`${workItems.payload} || ${JSON.stringify({ [RUN_D_OBJECTIF]: runId })}::text::jsonb`,
+        updatedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(workItems.kind, item.kind),
+          eq(workItems.key, item.key),
+          eq(workItems.claimedBy, approvalOwner),
+          isNull(workItems.finishedAt),
+        ),
+      )
+      .returning({ key: workItems.key });
+    if (!marquee)
+      throw new Error("The approval work lease was lost before completion.");
+  };
+
   /*
    * Escouade (#457, revue de la PR 489) : une reprise coupée par un redémarrage a-t-elle pu agir ?
    * Seule une reprise qui a pu agir n'est jamais refaite (`cutOff`, plus bas). Les autres reprennent
@@ -324,10 +384,13 @@ export function createApprovalResumeTick(deps: {
    * Une demande `consumed` sans résultat (coupée pendant l'action), ou dont le résultat est
    * enregistré et le tour de la conversation peut-être parti, a pu agir.
    *
-   * Escouade (#512) : l'objectif se reconnaît à la demande elle-même, qui garde ce qui a lancé le
-   * tour (`continuation.initiator`), et non plus à son run encore « en attente ». Coupée après la
-   * remise en file du run, avant la fin de la demande, la reprise d'un objectif était lue comme
-   * celle d'une conversation : la personne lisait l'avis de coupure, alors que l'objectif continuait.
+   * Escouade (#512, revue de la PR 518) : l'objectif se reconnaît à `objectifDeLaDemande`, un run
+   * qui attend la demande, ou la marque qu'un run l'a attendue ({@link RUN_D_OBJECTIF}). C'est le
+   * critère même de la suite (`continue`) : les deux changent ensemble. Coupée après la remise en
+   * file du run, avant la fin de la demande, la reprise d'un objectif était lue comme celle d'une
+   * conversation : la personne lisait l'avis de coupure, alors que l'objectif continuait. Une demande
+   * qu'aucun run n'a attendue, celle du tour de réponse d'un objectif par exemple, est celle d'une
+   * conversation : coupée après son résultat, son tour a pu agir.
    */
   const peutAvoirAgi = async (item: WorkItem): Promise<boolean> => {
     const parsed = resumePayloadSchema.safeParse(item.payload);
@@ -343,7 +406,7 @@ export function createApprovalResumeTick(deps: {
     if (request.status === "completed" || request.status === "pending")
       return false;
     if (!request.result) return request.status === "consumed";
-    return !pourUnObjectif(request.action.continuation);
+    return !(await objectifDeLaDemande(item, approvalId));
   };
 
   /*
@@ -639,31 +702,25 @@ export function createApprovalResumeTick(deps: {
             messageId,
             approvalId,
           }) => {
-            const [waitingRun] = await database
-              .select({ id: responsibilityRuns.id })
-              .from(responsibilityRuns)
-              .where(
-                and(
-                  eq(responsibilityRuns.status, "waiting"),
-                  sql`${responsibilityRuns.waiting}->>'approvalId' = ${approvalId}`,
-                ),
-              )
-              .limit(1);
-            if (waitingRun) {
+            /*
+             * Escouade (#512, revue de la PR 518) : le run d'objectif qui attend la demande est remis
+             * en file, la marque écrite d'abord : coupée entre les deux, la reprise trouve le run qui
+             * attend encore. Remis en file par une reprise coupée avant la fin de sa demande, il n'y
+             * a plus rien à faire : avant, un tour de conversation partait ici, à sa place, dans le
+             * fil de l'objectif. Sans run ni marque, la demande est celle d'une conversation, même
+             * ouverte par le tour de réponse d'un objectif : son tour repart.
+             */
+            const objectif = await objectifDeLaDemande(item, approvalId);
+            if (objectif && "attend" in objectif) {
+              await marquerLObjectif(item, objectif.attend);
               await responsibilityStore.resumeWaiting(
                 input.ownerUserId,
-                waitingRun.id,
+                objectif.attend,
                 result,
               );
               return;
             }
-            /*
-             * Escouade (#512) : la demande d'un objectif dont le run n'attend plus. Il a déjà été
-             * remis en file, par une reprise coupée avant la fin de sa demande, ou il n'existe plus.
-             * Il n'y a rien à reprendre : avant, un tour de conversation partait ici, à sa place,
-             * dans le fil de l'objectif.
-             */
-            if (pourUnObjectif(snapshot)) return;
+            if (objectif) return;
             const request = await approvalService.store.get(
               input.ownerUserId,
               approvalId,

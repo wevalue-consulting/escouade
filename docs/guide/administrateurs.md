@@ -1414,7 +1414,12 @@ qu'elle devient dépend de l'état de sa demande :
   écriture en base, pas un tour. Elle est refaite : son run est remis en file avec ce résultat, et
   l'objectif ne reste pas « en attente ». Si son run avait déjà été remis en file avant la coupure,
   la reprise est seulement finie : rien n'est dit, et aucun tour n'est lancé à sa place (#512).
-  L'objectif se reconnaît à sa demande, qui garde ce qui a lancé son tour.
+  L'objectif se reconnaît à son run qui attend la validation, ou, une fois ce run remis en file, à
+  la marque que la reprise écrit juste avant dans sa ligne de la file (`objectifRunId`). Cette
+  marque dure autant que la ligne, jusqu'à ce que la coupure ait été lue, même si le run a fini
+  entre-temps. Une validation qu'aucun run d'objectif n'a attendue est celle d'une conversation,
+  même ouverte au nom d'un objectif, par le tour qui répond à sa question par exemple : validée,
+  sa conversation reprend ; coupée après son résultat, elle a pu agir, et c'est le cas suivant.
 - **L'action, ou le tour qui reprenait la conversation, a pu agir** : coupée pendant l'action
   validée, ou après l'enregistrement de son résultat. Rien ne dit jusqu'où elle est allée, et la
   refaire pourrait refaire l'action ou ce tour : elle n'est jamais refaite, à quelque essai qu'elle

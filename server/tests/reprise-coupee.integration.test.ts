@@ -14,7 +14,11 @@ import {
 } from "../src/approvals/resume-sweep";
 import { createApprovalService } from "../src/approvals/service";
 import { createApprovalStore } from "../src/approvals/store";
-import { type ApprovalAction, approvalAction } from "../src/approvals/types";
+import {
+  type ApprovalAction,
+  approvalAction,
+  currentApprovalContext,
+} from "../src/approvals/types";
 import { type AuditInitiator, createAuditStore } from "../src/audit";
 import {
   createGroupConversations,
@@ -170,6 +174,40 @@ async function cutOffDuringTurn(
     );
 }
 
+/** Due avant tout ce qu'un autre fichier aurait laissé dans la même base. */
+async function dueFirst(approvalId: string) {
+  await database
+    .update(workItems)
+    .set({ runAt: new Date("1980-01-01T00:00:00Z") })
+    .where(
+      and(eq(workItems.kind, "approval.resume"), eq(workItems.key, approvalId)),
+    );
+}
+
+/**
+ * Escouade (#512) : un serveur prend la reprise et s'arrête avant d'y rien faire. Elle reste prise,
+ * son bail passé : la prise suivante la lit coupée.
+ */
+async function takenThenStopped(approvalId: string) {
+  await dueFirst(approvalId);
+  const [item] = await queue.claim({
+    kind: "approval.resume",
+    owner: `${prefix}-arrete`,
+    leaseMs: 60_000,
+    only: sql`"work_items"."key" = ${approvalId}`,
+  });
+  if (!item) throw new Error("The resume was not queued.");
+  await database
+    .update(workItems)
+    .set({
+      leaseUntil: sql`now() - interval '1 second'`,
+      updatedAt: sql`now() - interval '1 second'`,
+    })
+    .where(
+      and(eq(workItems.kind, "approval.resume"), eq(workItems.key, approvalId)),
+    );
+}
+
 async function resumeRow(approvalId: string) {
   const [row] = await database
     .select()
@@ -202,7 +240,18 @@ function resumeTick(deps: {
     approvalQueue: queue,
     approvalOwner: `${prefix}-replica`,
     approvalService,
+    // Escouade (#512) : par le portail, comme l'outil réel. La validation y lit l'action sans la
+    // faire (`validateReentry`), l'exécution y passe : seule celle-ci compte dans `executed`.
     executeApprovedAction: async (action) => {
+      await approvalService.gate({
+        actorId: action.actorId,
+        botId: action.botId,
+        toolRef: action.toolRef,
+        effect: action.effect,
+        scope: action.scope,
+        args: action.args,
+        continuation: currentApprovalContext(),
+      });
       executed.push(action);
       return "Envoyé.";
     },
@@ -297,13 +346,14 @@ describe("#457 : une reprise de validation coupée, hors d'une conversation dire
     await cutOffDuringTurn(owner, request);
     const from = told.length;
     const runs = carriedOn.length;
+    const done = executed.length;
 
     await resumeTick({ groupConversations: conversations })();
     await resumeTick({ groupConversations: conversations })();
 
     // Ni l'action ni le tour ne sont refaits.
     expect(carriedOn.length).toBe(runs);
-    expect(executed).toEqual([]);
+    expect(executed.length).toBe(done);
     // La ligne de Grace dans le groupe dit la coupure, au lieu d'attendre pour toujours. Tous les
     // membres la lisent : elle ne parle pas de « your decision » (#512).
     expect(
@@ -380,6 +430,7 @@ describe("#457 : une reprise de validation coupée, hors d'une conversation dire
     await cutOffDuringTurn(owner, request);
     const from = told.length;
     const runs = carriedOn.length;
+    const done = executed.length;
 
     const tick = resumeTick({
       groupConversations: {
@@ -398,7 +449,7 @@ describe("#457 : une reprise de validation coupée, hors d'une conversation dire
       .where(eq(responsibilityRuns.id, runId));
     expect(run?.status).toBe("queued");
     expect(carriedOn.length).toBe(runs);
-    expect(executed).toEqual([]);
+    expect(executed.length).toBe(done);
     expect(told.slice(from)).toEqual([]);
     expect((await approvalStore.get(owner.id, request.id)).status).toBe(
       "completed",
@@ -430,8 +481,8 @@ describe("#512 : une reprise coupée ne laisse rien en attente, et ne parle que 
     return { botId: bot.id, channelId: channel.id, threadId: channel.threadId };
   }
 
-  /** Un objectif dans cette conversation, dont le run attend la demande ouverte par son tour. */
-  async function goalWaitingOn(
+  /** Un objectif dans cette conversation. */
+  async function goalIn(
     owner: AgentActor,
     conversation: { botId: string; channelId: string; threadId: string },
   ) {
@@ -446,6 +497,15 @@ describe("#512 : une reprise coupée ne laisse rien en attente, et ne parle que 
       successCriteria: "Le devis est envoyé.",
       subscriptions: [{ source: "github", eventType: "issues.opened" }],
     });
+    return { responsibilities, goal };
+  }
+
+  /** Un objectif dans cette conversation, dont le run attend la demande ouverte par son tour. */
+  async function goalWaitingOn(
+    owner: AgentActor,
+    conversation: { botId: string; channelId: string; threadId: string },
+  ) {
+    const { responsibilities, goal } = await goalIn(owner, conversation);
     const { runIds } = await responsibilities.ingestEvent({
       ownerUserId: owner.id,
       source: "manual",
@@ -519,11 +579,12 @@ describe("#512 : une reprise coupée ne laisse rien en attente, et ne parle que 
     await cutOffDuringTurn(owner, request);
     const from = told.length;
     const runs = carriedOn.length;
+    const done = executed.length;
 
     await resumeTick({ groupConversations: notInAGroup })();
 
     expect(carriedOn.length).toBe(runs);
-    expect(executed).toEqual([]);
+    expect(executed.length).toBe(done);
     const [run] = await database
       .select()
       .from(routineRuns)
@@ -554,6 +615,7 @@ describe("#512 : une reprise coupée ne laisse rien en attente, et ne parle que 
     await cutOffDuringTurn(owner, request, { during: "action" });
     const from = told.length;
     const runs = carriedOn.length;
+    const done = executed.length;
 
     await resumeTick({
       groupConversations: notInAGroup,
@@ -562,7 +624,7 @@ describe("#512 : une reprise coupée ne laisse rien en attente, et ne parle que 
 
     // L'action a peut-être eu lieu : ni refaite, ni rendue à l'objectif comme un résultat inconnu.
     expect(carriedOn.length).toBe(runs);
-    expect(executed).toEqual([]);
+    expect(executed.length).toBe(done);
     const [run] = await database
       .select()
       .from(responsibilityRuns)
@@ -591,13 +653,26 @@ describe("#512 : une reprise coupée ne laisse rien en attente, et ne parle que 
       conversation,
     );
     await approvalService.decide(owner.id, request.id, "allow_once");
-    await cutOffDuringTurn(owner, request);
-    // La reprise coupée avait remis le run en file, puis s'est arrêtée avant de finir la demande.
-    expect(
-      await responsibilities.resumeWaiting(owner.id, runId, {
-        content: "Envoyé.",
-      }),
-    ).toBe(true);
+    await dueFirst(request.id);
+    const done = executed.length;
+    // Le premier essai fait l'action et remet le run en file, puis tombe avant de finir la demande.
+    const tombe = "Stopped right after the goal's run was queued again.";
+    await resumeTick({
+      groupConversations: notInAGroup,
+      responsibilityStore: {
+        ...responsibilities,
+        resumeWaiting: async (...args) => {
+          expect(await responsibilities.resumeWaiting(...args)).toBe(true);
+          throw new Error(tombe);
+        },
+      },
+    })();
+    expect(executed.length).toBe(done + 1);
+    expect((await approvalStore.get(owner.id, request.id)).status).toBe(
+      "consumed",
+    );
+    // Puis un serveur la prend et s'arrête : la voilà coupée, son run déjà remis en file.
+    await takenThenStopped(request.id);
     const said = await lastLine(conversation.channelId);
     const from = told.length;
     const runs = carriedOn.length;
@@ -611,7 +686,7 @@ describe("#512 : une reprise coupée ne laisse rien en attente, et ne parle que 
     expect(told.slice(from)).toEqual([]);
     expect(await lastLine(conversation.channelId)).toEqual(said);
     expect(carriedOn.length).toBe(runs);
-    expect(executed).toEqual([]);
+    expect(executed.length).toBe(done + 1);
     // Son run reste en file, une seule fois.
     const [run] = await database
       .select({ status: responsibilityRuns.status })
@@ -633,8 +708,9 @@ describe("#512 : une reprise coupée ne laisse rien en attente, et ne parle que 
     );
     const left = await resumeRow(request.id);
     expect(left.finishedAt).not.toBeNull();
-    expect(left.lastError).toBeNull();
+    expect(left.payload).toMatchObject({ objectifRunId: runId });
   });
+
   test("un objectif coupé de nouveau après son dernier essai, son action faite : la phrase de la coupure, jamais « nothing was done »", async () => {
     const owner = await person();
     const conversation = await directConversation(owner);
@@ -656,6 +732,7 @@ describe("#512 : une reprise coupée ne laisse rien en attente, et ne parle que 
       );
     const from = told.length;
     const runs = carriedOn.length;
+    const done = executed.length;
 
     await resumeTick({
       groupConversations: notInAGroup,
@@ -671,7 +748,7 @@ describe("#512 : une reprise coupée ne laisse rien en attente, et ne parle que 
       },
     ]);
     expect(carriedOn.length).toBe(runs);
-    expect(executed).toEqual([]);
+    expect(executed.length).toBe(done);
     const [run] = await database
       .select({ status: responsibilityRuns.status })
       .from(responsibilityRuns)
@@ -680,5 +757,92 @@ describe("#512 : une reprise coupée ne laisse rien en attente, et ne parle que 
     expect((await approvalStore.get(owner.id, request.id)).result).toEqual({
       content: "Envoyé.",
     });
+  });
+
+  /*
+   * Escouade (#512, revue de la PR 518) : le tour de réponse d'un objectif (`question-resume.ts`)
+   * porte l'objectif comme ce qui l'a lancé, mais aucun run n'attend la demande qu'il ouvre. Elle est
+   * celle d'une conversation : validée, sa conversation reprend ; coupée après son résultat, le tour
+   * a pu agir, il n'est pas refait et la personne l'apprend.
+   */
+  test("une validation ouverte par le tour de réponse d'un objectif, qu'aucun run n'attend, validée : sa conversation reprend", async () => {
+    const owner = await person();
+    const conversation = await directConversation(owner);
+    const { responsibilities, goal } = await goalIn(owner, conversation);
+    const request = await openRequest(
+      owner,
+      conversation.botId,
+      conversation.threadId,
+      { kind: "responsibility", id: goal.id },
+    );
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    await dueFirst(request.id);
+    const from = told.length;
+    const runs = carriedOn.length;
+    const done = executed.length;
+
+    await resumeTick({
+      groupConversations: notInAGroup,
+      responsibilityStore: responsibilities,
+    })();
+
+    expect(executed.length).toBe(done + 1);
+    const decided = await approvalStore.get(owner.id, request.id);
+    expect(decided.status).toBe("completed");
+    expect(decided.result).toEqual({ content: "Envoyé." });
+    expect(carriedOn.slice(runs)).toEqual([`approval:${request.id}`]);
+    expect(told.slice(from)).toEqual([
+      {
+        channelId: conversation.channelId,
+        id: `approval:${request.id}`,
+        text: "Repris.",
+      },
+    ]);
+    expect(await lastLine(conversation.channelId)).toEqual({
+      lastMessage: "Repris.",
+      sourceId: `approval:${request.id}`,
+    });
+    const left = await resumeRow(request.id);
+    expect(left.finishedAt).not.toBeNull();
+    expect(left.lastError).toBeNull();
+  });
+
+  test("la même, coupée après son résultat : rien n'est refait, et la personne l'apprend", async () => {
+    const owner = await person();
+    const conversation = await directConversation(owner);
+    const { responsibilities, goal } = await goalIn(owner, conversation);
+    const request = await openRequest(
+      owner,
+      conversation.botId,
+      conversation.threadId,
+      { kind: "responsibility", id: goal.id },
+    );
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    await cutOffDuringTurn(owner, request);
+    const from = told.length;
+    const runs = carriedOn.length;
+    const done = executed.length;
+
+    await resumeTick({
+      groupConversations: notInAGroup,
+      responsibilityStore: responsibilities,
+    })();
+
+    expect(carriedOn.length).toBe(runs);
+    expect(executed.length).toBe(done);
+    expect(told.slice(from)).toEqual([
+      {
+        channelId: conversation.channelId,
+        id: `approval:${request.id}:cut-off`,
+        text: RESUME_CUT_OFF_LINE,
+      },
+    ]);
+    expect(await lastLine(conversation.channelId)).toEqual({
+      lastMessage: RESUME_CUT_OFF_LINE,
+      sourceId: `approval:${request.id}:cut-off`,
+    });
+    const decided = await approvalStore.get(owner.id, request.id);
+    expect(decided.status).toBe("completed");
+    expect(decided.result).toEqual({ content: "Envoyé." });
   });
 });
