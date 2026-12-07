@@ -34,6 +34,7 @@ import {
 } from "@testing-library/react";
 import { colleagueLabel } from "@/components/agents/colleague-face";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { NomDuConsultantContext } from "@/components/channels/consultant-name";
 import { ConversationView } from "@/components/channels/conversation-view";
 import {
   ActiveBotProvider,
@@ -214,6 +215,7 @@ function dessiner(
     agentId = channelAgentId("conversation-du-chef"),
     ecran = CHEF as string | null,
     auRendu = false,
+    consultant = undefined as string | undefined,
   } = {},
 ) {
   function Ecran({ bot }: { bot: string }) {
@@ -225,16 +227,22 @@ function dessiner(
       <ActiveBotProvider>
         {ecran && !auRendu ? <Ecran bot={ecran} /> : null}
         <CopilotChatConfigurationProvider agentId={agentId} threadId={PARENT}>
-          {auRendu ? (
-            <ConversationView
-              busy={busy}
-              messages={messages}
-              onSubmit={() => {}}
-              {...(ecran ? { botOnScreen: ecran } : {})}
-            />
-          ) : (
-            <ChatTranscript busy={busy} messages={messages} restoring={false} />
-          )}
+          <NomDuConsultantContext.Provider value={consultant}>
+            {auRendu ? (
+              <ConversationView
+                busy={busy}
+                messages={messages}
+                onSubmit={() => {}}
+                {...(ecran ? { botOnScreen: ecran } : {})}
+              />
+            ) : (
+              <ChatTranscript
+                busy={busy}
+                messages={messages}
+                restoring={false}
+              />
+            )}
+          </NomDuConsultantContext.Provider>
         </CopilotChatConfigurationProvider>
         <Outlet />
       </ActiveBotProvider>
@@ -395,7 +403,7 @@ describe("la carte d'une consultation", () => {
         await dedans.findByRole("link", { name: "Demander à Subventions" }),
       ),
     ).toBe(
-      `Le chef d'équipe vous a consulté pour cette tâche : ${TACHE} Vous vous êtes arrêté avant « mcp__grist__get_records », qui demande ma validation. Faites-le ici.`,
+      `Un collègue IA vous a consulté pour cette tâche : ${TACHE} Vous vous êtes arrêté avant « mcp__grist__get_records », qui demande ma validation. Faites-le ici.`,
     );
   });
 
@@ -428,7 +436,33 @@ describe("la carte d'une consultation", () => {
         await dedans.findByRole("link", { name: "Demander à Subventions" }),
       ),
     ).toBe(
-      `Le chef d'équipe vous a consulté pour cette tâche : ${TACHE} La consultation n'a pas abouti. Faites-la ici.`,
+      `Un collègue IA vous a consulté pour cette tâche : ${TACHE} La consultation n'a pas abouti. Faites-la ici.`,
+    );
+  });
+
+  test("« Demander à » nomme le collègue IA dont le message porte la carte (spec 16, question 13)", async () => {
+    const { view, router } = dessiner(
+      tour([
+        {
+          id: "appel-subventions",
+          colleague: "subventions",
+          result: resultat(SUBVENTIONS, {
+            error:
+              "Subventions n'a pas répondu à temps. Réponds sans sa réponse et dis-le.",
+            personne: "Subventions n'a pas répondu dans les 4 minutes.",
+          }),
+        },
+      ]),
+      { consultant: "Chef d'équipe" },
+    );
+    const li = await carte(view, "Subventions");
+    expect(
+      await texteConfie(
+        router,
+        await within(li).findByRole("link", { name: "Demander à Subventions" }),
+      ),
+    ).toBe(
+      `Chef d'équipe vous a consulté pour cette tâche : ${TACHE} La consultation n'a pas abouti. Faites-la ici.`,
     );
   });
 

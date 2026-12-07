@@ -368,7 +368,7 @@ function RouteComponent() {
                 <EmptyHeader>
                   <EmptyTitle className="text-muted-foreground">
                     {t(
-                      "Personne n’a encore partagé de collègue IA avec vous.",
+                      "Personne n'a encore partagé de collègue IA avec vous.",
                       "Nobody has shared a Bot with you yet.",
                     )}
                   </EmptyTitle>

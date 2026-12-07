@@ -636,8 +636,8 @@ export function appAccessMethods(context: StoreContext) {
 
   /**
    * The owner of a published Team Bot, when the person looking is somebody else; null for any other
-   * Bot, or for its owner. The same publication `credentialActorFor` reads before it decides whose
-   * account a call goes out on.
+   * Bot, or for its owner. The same publication `credentialActorFor` reads before it decides whether
+   * a call on the person's own account asks them first.
    */
   async function teamBotOwnerFor(
     agentId: string,
@@ -690,16 +690,12 @@ export function appAccessMethods(context: StoreContext) {
   /**
    * Every candidate described for one person and one Bot.
    *
-   * THE ACCOUNT IS THE ONE THE CALL WILL USE. On somebody else's published Team Bot, a personal
-   * app's calls go out on the owner's account wherever the owner has one — connected, withdrawn or
-   * refused alike, exactly as `credentialActorFor` decides from `connectedServers` — and only
-   * otherwise on the person's own, after they allow it. So the owner's connection decides the state
-   * there, and a teammate is never offered a Connect that changes nothing, nor told `ready` over a
-   * call that will stop to ask them first without saying so.
-   *
-   * EXCEPT WHERE THE OWNER GAVE THE APP THEMSELVES. A grant the Bot's owner made always runs on the
-   * asking person's own account (see `plugin_grants.granted_as`), so where every grant this Bot holds
-   * on the app is the owner's, the owner's connection is not asked about and the person's own is.
+   * THE ACCOUNT IS THE ONE THE CALL WILL USE, AND IT IS ALWAYS THE PERSON'S OWN. Escouade (#601) :
+   * on somebody else's published Team Bot too, a personal app's calls go out on the person's own
+   * account, after they allow it, exactly as `credentialActorFor` decides — never on the owner's,
+   * whoever gave the Bot the app. So the owner's connection is not asked about here: a teammate
+   * whose own account is missing is offered Connect, and one who has it is never told `ready` over a
+   * call that will stop to ask them first without saying so (`asksFirst`).
    *
    * `ownerGrantsAllowed` is whether an administrator left this person able to give their own apps
    * to their own Bots at all — the `ownerApps` capability — and true where nobody asked.
@@ -720,22 +716,20 @@ export function appAccessMethods(context: StoreContext) {
       userId !== null &&
       input.ownerGrantsAllowed !== false &&
       (await botOwnerOf(input.agentId)) === userId;
-    const [grants, connections, ownerConnections, consented, pending] =
-      await Promise.all([
-        grantsByServer(input.agentId),
-        connectionFacts(apps, userId),
-        owner ? connectionFacts(apps, owner) : null,
-        owner && userId
-          ? standingConsents(userId, input.agentId)
-          : new Set<string>(),
-        userId
-          ? pendingRequestsFor(
-              userId,
-              input.agentId,
-              apps.map((app) => app.key),
-            )
-          : [],
-      ]);
+    const [grants, connections, consented, pending] = await Promise.all([
+      grantsByServer(input.agentId),
+      connectionFacts(apps, userId),
+      owner && userId
+        ? standingConsents(userId, input.agentId)
+        : new Set<string>(),
+      userId
+        ? pendingRequestsFor(
+            userId,
+            input.agentId,
+            apps.map((app) => app.key),
+          )
+        : [],
+    ]);
     const personalIn = (
       found: Awaited<ReturnType<typeof connectionFacts>>,
       app: AppCandidate,
@@ -760,13 +754,8 @@ export function appAccessMethods(context: StoreContext) {
           ? connections.deploymentBrokered.get(app.toolkit)
           : undefined;
         const sharedUsable = teamAccount?.usable === true;
-        const own = personalIn(connections, app);
-        // Escouade : jamais le compte du propriétaire pour un connecteur réservé à celui qui demande.
-        const owners =
-          ownerConnections && !givenByOwner && !app.entry?.askerAccountOnly
-            ? personalIn(ownerConnections, app)
-            : undefined;
-        const personal = owners ?? own;
+        // Escouade (#601) : le compte de la personne, jamais celui du propriétaire du collègue IA.
+        const personal = personalIn(connections, app);
         const known: AppAccessFacts = {
           provider: app.provider,
           present: app.present,
@@ -806,7 +795,6 @@ export function appAccessMethods(context: StoreContext) {
               }
             : known;
         const state = appAccessState(facts);
-        const holder = owners !== undefined ? "owner" : "you";
         const requestKind = REQUEST_KIND_FOR[state];
         const request =
           requestKind === null
@@ -828,11 +816,10 @@ export function appAccessMethods(context: StoreContext) {
             accountMode: app.accountMode,
             state,
             unavailable: unavailableReason(facts),
-            accountHolder: account === "personal" ? holder : null,
+            accountHolder: account === "personal" ? "you" : null,
             asksFirst:
               state === "ready" &&
               account === "personal" &&
-              holder === "you" &&
               owner !== null &&
               !ids.some((id) => consented.has(id)),
             granted: facts.granted,

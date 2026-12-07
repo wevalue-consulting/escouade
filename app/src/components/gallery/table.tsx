@@ -254,14 +254,40 @@ export const GALLERY: GalleryComponent[] = [
     parameters: DataTableProps,
     Component: DataTable,
     confirmation: "The sortable table is now on screen for the person.",
+    // Escouade (#197) : en français, un exemple d'administration (spec 11, question 2).
     preview: {
-      title: "Team capacity",
-      caption: "Three teams, one shared launch. Hours available this week.",
-      columns: ["Team", "Available hours", "Focus"],
+      title: t("Charge des services", "Team capacity"),
+      caption: t(
+        "Trois services, une même échéance. Heures disponibles cette semaine.",
+        "Three teams, one shared launch. Hours available this week.",
+      ),
+      columns: [
+        t("Service", "Team"),
+        t("Heures disponibles", "Available hours"),
+        t("Priorité", "Focus"),
+      ],
       rows: [
-        { cells: ["Product", 24, "Customer onboarding"] },
-        { cells: ["Engineering", 72, "Release readiness"] },
-        { cells: ["Design", 18, "Workspace polish"] },
+        {
+          cells: [
+            t("Urbanisme", "Product"),
+            24,
+            t("Permis en attente", "Customer onboarding"),
+          ],
+        },
+        {
+          cells: [
+            t("État civil", "Engineering"),
+            72,
+            t("Élections", "Release readiness"),
+          ],
+        },
+        {
+          cells: [
+            t("Communication", "Design"),
+            18,
+            t("Bulletin municipal", "Workspace polish"),
+          ],
+        },
       ],
     },
   },

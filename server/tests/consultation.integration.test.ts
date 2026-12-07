@@ -77,11 +77,12 @@ import {
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 
 /*
- * Escouade (#82) : un chef d'équipe consulte les collègues de son équipe, en lecture seule, par le
+ * Escouade (#82) : un collègue IA consulte les collègues que ses droits `bot` lui ouvrent (spec 16 :
+ * plus de chef d'équipe marqué), en lecture seule, par le
  * chemin réel d'un tour : Postgres, le magasin d'applications et son catalogue (l'appel au
  * fournisseur remplacé à `callVendor`), la vraie porte des validations, le vrai résolveur qui
  * construit les vrais collègues IA intégrés, le vrai coureur de tour sans navigateur d'un sous-agent,
- * et l'équipe lue comme `index.ts` la lit : marqueur, droits `bot`, collègues que la personne voit,
+ * et l'équipe lue comme `index.ts` la lit : demandeur intégré, droits `bot`, collègues que la personne voit,
  * pause. Le modèle seul est simulé (`@copilotkit/aimock`), derrière un relais qui finit chaque
  * réponse comme un vrai fournisseur.
  *
@@ -518,11 +519,7 @@ beforeAll(async () => {
       name: NOMS[id] ?? id,
       type: id === DISTANT ? ("remote_ag_ui" as const) : ("built_in" as const),
       configuration:
-        id === CHEF
-          ? { teamLead: true }
-          : id === DISTANT
-            ? { endpoint: "http://127.0.0.1:9/ag-ui" }
-            : {},
+        id === DISTANT ? { endpoint: "http://127.0.0.1:9/ag-ui" } : {},
     })),
   );
   await database.insert(agentProfiles).values(
@@ -538,7 +535,7 @@ beforeAll(async () => {
   );
   // Son équipe : trois spécialistes, un en pause, un que la personne ne voit pas, un distant.
   await grantBots(CHEF, [COURRIER, SUBVENTIONS, VEILLE, PAUSE, PRIVE, DISTANT]);
-  // Un collègue sans marqueur, avec un droit `bot` pour le relais.
+  // Un autre collègue, avec un seul droit `bot`.
   await grantBots(SEUL, [SUBVENTIONS]);
   await database
     .insert(botLifecycle)
@@ -798,11 +795,12 @@ describe("un chef d'équipe consulte son équipe", () => {
     // Après la consultation, le tour du chef a lu un contenu tiers : une écriture demanderait.
     expect(hasReadOutsideContent({ messages: agent.messages })).toBe(true);
 
-    // La section team_lead : juste après son rôle, avec les collègues qu'il peut consulter.
+    // La section consultation : juste après son rôle, avec les collègues qu'il peut consulter.
     const prompt = systemOf(premier as ChatCompletionRequest);
     const sections = sectionsOf(prompt);
-    expect(sections[sections.indexOf("role") + 1]).toBe("team_lead");
-    expect(sectionOf(prompt, "team_lead")).toBe(
+    expect(sections[sections.indexOf("role") + 1]).toBe("consultation");
+    expect(sections).not.toContain("team_lead");
+    expect(sectionOf(prompt, "consultation")).toBe(
       consignesDuChef(
         [COURRIER, SUBVENTIONS, VEILLE].map((id) => ({
           id,
@@ -815,13 +813,13 @@ describe("un chef d'équipe consulte son équipe", () => {
     );
     // Ni en pause, ni invisible, ni distant, ni sans droit.
     for (const absent of [PAUSE, PRIVE, DISTANT, SEUL])
-      expect(sectionOf(prompt, "team_lead")).not.toContain(absent);
+      expect(sectionOf(prompt, "consultation")).not.toContain(absent);
 
     // Chaque spécialiste : son propre rôle, pas la section du chef, et seulement des lectures.
     const [subventions] = requestsOf(SUBVENTIONS);
     const [courrier] = requestsOf(COURRIER);
     expect(systemOf(subventions as ChatCompletionRequest)).not.toContain(
-      "<team_lead>",
+      "<consultation>",
     );
     expect(offered(subventions)).toEqual(
       [modelName(NOTION, SEARCH), "recall_personal_memory"].sort(),
@@ -935,7 +933,7 @@ describe("un chef d'équipe consulte son équipe", () => {
   }, 30_000);
 });
 
-describe("le tour d'un chef d'équipe, refusé avant de lancer quoi que ce soit", () => {
+describe("une consultation refusée avant de lancer quoi que ce soit", () => {
   const outilDe = (botId: string) =>
     subagents.toolForRun({
       actorId: personne,
@@ -959,10 +957,35 @@ describe("le tour d'un chef d'équipe, refusé avant de lancer quoi que ce soit"
     enPause: false,
   }));
 
-  test("un collègue sans marqueur ne consulte pas, même avec un droit bot", async () => {
-    expect(await outilDe(SEUL).execute(appel(SUBVENTIONS))).toBe(
-      refusEcrit(refus.pasChef(NOMS[SEUL] ?? "")),
+  // Spec 16 : le droit `bot` suffit, sans marqueur ; sans droit, le refus hors de l'équipe.
+  test("un collègue intégré consulte ceux que ses droits bot lui ouvrent, et eux seuls", async () => {
+    const subventions = equipe.filter((membre) => membre.id === SUBVENTIONS);
+    expect(await outilDe(SEUL).equipe?.()).toEqual(subventions);
+    expect(await outilDe(SEUL).execute(appel(VEILLE))).toBe(
+      refusEcrit(refus.horsEquipe(VEILLE, subventions, NOMS[SEUL] ?? "")),
     );
+    // Veille n'a aucun droit `bot` : ni section, ni consultation.
+    expect(await outilDe(VEILLE).equipe?.()).toBeNull();
+    expect(await outilDe(VEILLE).execute(appel(SUBVENTIONS))).toBe(
+      refusEcrit(refus.horsEquipe(SUBVENTIONS, [], NOMS[VEILLE] ?? "")),
+    );
+  });
+
+  // Question 6 : le demandeur reste un collègue intégré, même avec un droit `bot`.
+  test("un demandeur distant ne consulte pas, même avec un droit bot", async () => {
+    await grantBots(DISTANT, [SUBVENTIONS]);
+    try {
+      expect(await outilDe(DISTANT).equipe?.()).toBeNull();
+      expect(await outilDe(DISTANT).execute(appel(SUBVENTIONS))).toBe(
+        refusEcrit(refus.horsEquipe(SUBVENTIONS, [], NOMS[DISTANT] ?? "")),
+      );
+    } finally {
+      await database
+        .delete(pluginGrants)
+        .where(
+          and(eq(pluginGrants.agentId, DISTANT), eq(pluginGrants.kind, "bot")),
+        );
+    }
   });
 
   test("un collègue sans droit bot, ou que la personne ne voit pas, n'est pas de l'équipe", async () => {
@@ -981,7 +1004,7 @@ describe("le tour d'un chef d'équipe, refusé avant de lancer quoi que ce soit"
     );
   });
 
-  test("un droit retiré, ou le marqueur, compte à l'appel suivant du même tour", async () => {
+  test("un droit retiré, ou tous, compte à l'appel suivant du même tour", async () => {
     const outil = outilDe(CHEF);
     await database
       .delete(pluginGrants)
@@ -1006,19 +1029,22 @@ describe("le tour d'un chef d'équipe, refusé avant de lancer quoi que ce soit"
       await grantBots(CHEF, [VEILLE]);
     }
     await database
-      .update(agents)
-      .set({ configuration: { teamLead: false } })
-      .where(eq(agents.id, CHEF));
+      .delete(pluginGrants)
+      .where(and(eq(pluginGrants.agentId, CHEF), eq(pluginGrants.kind, "bot")));
     try {
       expect(await outil.execute(appel(VEILLE))).toBe(
-        refusEcrit(refus.pasChef(NOMS[CHEF] ?? "")),
+        refusEcrit(refus.horsEquipe(VEILLE, [], NOMS[CHEF] ?? "")),
       );
       expect(await outil.equipe?.()).toBeNull();
     } finally {
-      await database
-        .update(agents)
-        .set({ configuration: { teamLead: true } })
-        .where(eq(agents.id, CHEF));
+      await grantBots(CHEF, [
+        COURRIER,
+        SUBVENTIONS,
+        VEILLE,
+        PAUSE,
+        PRIVE,
+        DISTANT,
+      ]);
     }
     expect(await outil.equipe?.()).toEqual(equipe);
   });

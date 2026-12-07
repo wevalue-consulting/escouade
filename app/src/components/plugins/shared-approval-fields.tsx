@@ -86,7 +86,7 @@ export function SharedApprovalFields({
           type="checkbox"
         />
         {t(
-          "Les messages venus de l'extérieur (e-mail, Slack, webhooks) peuvent l'utiliser",
+          "Les messages venus de l'extérieur (courriel, Slack, webhooks) peuvent l'utiliser",
           "Messages from outside (email, Slack, webhooks) can use it",
         )}
       </label>

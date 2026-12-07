@@ -23,6 +23,7 @@ import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { toAgentOptions } from "@/components/channels/composer";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import { NomDuConsultantContext } from "@/components/channels/consultant-name";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { ProgressRow } from "@/components/channels/progress-row";
@@ -76,8 +77,19 @@ import {
   unansweredToolCalls,
   withStoredAnswers,
 } from "@/lib/copilot/repair-history";
+import {
+  actedAfterRequest,
+  actedSinceLastRequest,
+  lastRequestIndex,
+  refusedAsRedo,
+  untilLastRequest,
+} from "@/lib/copilot/retry-request";
 import { releaseServerOwnedInterrupts } from "@/lib/copilot/server-owned-interrupts";
-import { followLastRun, stoppedReason } from "@/lib/copilot/stopped-turn";
+import {
+  followLastRun,
+  runErrorReason,
+  stoppedReason,
+} from "@/lib/copilot/stopped-turn";
 import {
   readThreadMessages,
   withCurrentA2uiVersions,
@@ -136,6 +148,25 @@ const NOT_SENT = t(
   "Votre message n'a pas été envoyé. Réessayez.",
   "Your message wasn't sent. Try again.",
 );
+/** Escouade (#527) : « Réessayer » refusé, le fil enregistré montrant une action après la demande. */
+const RETRY_WOULD_REDO = t(
+  "Le collègue IA a déjà agi pendant ce tour, et Réessayer le referait. Ce qu'il a fait est maintenant affiché. Écrivez-lui pour continuer.",
+  "The Bot already acted during this turn, and Retry would do it again. What it did is now shown. Write to it to carry on.",
+);
+/** Escouade (#527) : « Réessayer » refusé, le fil enregistré n'ayant pas pu être relu. */
+const RETRY_UNCHECKED = t(
+  "Impossible de vérifier ce que le collègue IA a déjà fait, et Réessayer pourrait le refaire. Écrivez-lui pour continuer.",
+  "Couldn't check what the Bot already did, and Retry could do it again. Write to it to carry on.",
+);
+
+/**
+ * Escouade (#527) : pourquoi le dernier tour s'est arrêté sans réponse, et si « Réessayer » peut le
+ * relancer. Il le peut quand la demande de ce tour est restée dans le fil : un tour qui a échoué
+ * après être parti, ou que la jonction du fil rejoue en échec. Pas un message neuf qui n'a jamais
+ * quitté le navigateur (`NOT_SENT`) : il est retiré du fil et ses mots reviennent dans la zone de
+ * saisie, et la dernière demande du fil est alors une autre, déjà répondue.
+ */
+type TurnFailure = { reason: string; retryable: boolean };
 
 type ChannelActivitySignature = {
   agentId: string;
@@ -655,7 +686,7 @@ export function ChannelChat({
    * ends in a failed run (`followLastRun`), so the failure is still there after a reload. Cleared by
    * the next turn.
    */
-  const [runError, setRunError] = useState<string | null>(null);
+  const [runError, setRunError] = useState<TurnFailure | null>(null);
   // Mount reads and Bot refreshes share one ordering: only the newest read owns the notice.
   const historyReadVersion = useRef(0);
   useEffect(() => {
@@ -713,7 +744,8 @@ export function ChannelChat({
        */
       const failed = joined === "connected" ? lastRun.failure() : null;
       if (failed !== null && current && turnsRef.current === 0) {
-        setRunError((shown) => shown ?? failed);
+        // Its request is in the replayed thread, so it can be run again (#527).
+        setRunError((shown) => shown ?? { reason: failed, retryable: true });
       }
 
       try {
@@ -988,6 +1020,8 @@ export function ChannelChat({
   const turnFailure = useRef<string | null>(null);
   /** A run of the turn going here failed because its stream reached this browser out of shape. */
   const streamBroke = useRef(false);
+  /** Escouade (#599) : le serveur a refusé la relance de ce tour, le collègue IA ayant déjà agi. */
+  const redoRefused = useRef(false);
   const assistantMessagesBeforeRun = useRef<Set<string>>(new Set());
   /** The reply this turn last told the roster about, so a later run of the turn says only what's new. */
   const reportedReply = useRef<string | null>(null);
@@ -1167,6 +1201,12 @@ export function ChannelChat({
     trimmed: string,
     attachments: Attachment[],
     sent?: Message,
+    /**
+     * Escouade (#527) : « Réessayer ». Aucun message n'est ajouté : le fil est coupé après la
+     * dernière demande de la personne et le run repart de là (`lib/copilot/retry-request.ts`).
+     * Tout le reste du chemin est le même que pour un message envoyé.
+     */
+    again = false,
   ) => {
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
@@ -1211,6 +1251,46 @@ export function ChannelChat({
       })
       .finally(() => clearTimeout(voiceHistoryTimer));
     const target = agentRef.current;
+    /*
+     * Escouade (#527) : la relance repart de la dernière demande. Ce qui la suit (une réponse à moitié
+     * écrite, les étapes d'un tour qui a échoué ensuite) est retiré ici, avant la réparation des
+     * appels restés sans réponse plus bas, qui ne doit pas répondre à des appels qu'on retire. Rien à
+     * relancer : rien ne part.
+     */
+    if (again) {
+      const request = target.messages[lastRequestIndex(target.messages)];
+      if (request === undefined) return "";
+      /*
+       * Escouade (#527, seconde revue de la PR 546) : LE FIL ENREGISTRÉ EST RELU JUSTE AVANT LA COUPE.
+       * La coupe se fait aussi en base (`regenerateCut`), et le serveur a pu agir sans que cet écran
+       * le voie : réseau coupé pendant le tour, flux cassé dont la relecture a échoué, étapes entrées
+       * entre le clic et ici (la jonction, l'archive vocale). Une action après la demande, et la
+       * relance l'effacerait, puis la referait. Une lecture impossible ne prouve rien : dans le doute,
+       * rien ne part. Dans les deux cas, la raison reste seule, sans bouton, et ce que le fil
+       * enregistré montre est mis à l'écran, par la même fusion qu'à l'ouverture.
+       */
+      const stored = await readThreadMessages(
+        channel.threadId,
+        runtimeAgentId,
+      ).catch(() => null);
+      if (stored?.availability !== "ready") {
+        setRunError({ reason: RETRY_UNCHECKED, retryable: false });
+        return "";
+      }
+      if (actedAfterRequest(stored.messages, request.id)) {
+        const shown = mergeStoredMessages(
+          withCurrentA2uiVersions(target.messages),
+          stored.messages,
+        );
+        if (shown !== target.messages) target.setMessages(shown);
+        setRunError({ reason: RETRY_WOULD_REDO, retryable: false });
+        return "";
+      }
+      const kept = untilLastRequest(target.messages);
+      if (kept === null) return "";
+      if (kept !== target.messages)
+        target.setMessages([...kept] as typeof target.messages);
+    }
     /*
      * A call this screen holds no answer for is answered from the stored thread first, so the repair
      * further down only ever explains a call nothing answered. Before this message is added, so each
@@ -1266,14 +1346,17 @@ export function ChannelChat({
         ),
       );
 
-    target.addMessage(
-      sent ?? {
-        content: toMessageContent(trimmed, attachments),
-        id: newId(),
-        role: "user",
-      },
-    );
-    report(trimmed || describeAttachments(attachments), null);
+    // A retry sends no new words: the request is already in the thread, and already on the roster.
+    if (!again) {
+      target.addMessage(
+        sent ?? {
+          content: toMessageContent(trimmed, attachments),
+          id: newId(),
+          role: "user",
+        },
+      );
+      report(trimmed || describeAttachments(attachments), null);
+    }
 
     // Providers reject later turns if prior tool calls have no result; repair before sending.
     const repaired = repairUnansweredToolCalls(
@@ -1300,6 +1383,7 @@ export function ChannelChat({
       },
     });
     streamBroke.current = false;
+    redoRefused.current = false;
     setRunsInFlight((count) => count + 1);
     try {
       /*
@@ -1328,12 +1412,32 @@ export function ChannelChat({
             target.setMessages(answered as typeof target.messages);
           continue;
         }
-        setRunError(STREAM_BROKE);
+        setRunError({ reason: STREAM_BROKE, retryable: true });
         break;
       }
     } finally {
       watching.unsubscribe();
       setRunsInFlight((count) => count - 1);
+    }
+    /*
+     * Escouade (#599) : la relance refusée par le serveur. Le collègue IA a agi après la demande, dans
+     * un run qui a fini entre la relecture plus haut et l'arrivée de la relance. Le serveur n'a rien
+     * coupé : ce que montre le fil enregistré revient à l'écran, par la même fusion qu'à l'ouverture,
+     * et la raison le dit. Un fil illisible garde la phrase du serveur, qui ne parle pas de l'écran.
+     */
+    if (redoRefused.current) {
+      const stored = await readThreadMessages(
+        channel.threadId,
+        runtimeAgentId,
+      ).catch(() => null);
+      if (stored?.availability === "ready") {
+        const shown = mergeStoredMessages(
+          withCurrentA2uiVersions(target.messages),
+          stored.messages,
+        );
+        if (shown !== target.messages) target.setMessages(shown);
+        setRunError({ reason: RETRY_WOULD_REDO, retryable: false });
+      }
     }
     if (!started && turnFailure.current === null && awaitingReply.current) {
       awaitingReply.current = false;
@@ -1342,7 +1446,8 @@ export function ChannelChat({
         target.messages.filter((message) => existingMessageIds.has(message.id)),
       );
       turnFailure.current = NOT_SENT;
-      setRunError(NOT_SENT);
+      // A retry's request is still in the thread, and can be tried again; a new message is back in the box.
+      setRunError({ reason: NOT_SENT, retryable: again });
     }
 
     /*
@@ -1397,7 +1502,16 @@ export function ChannelChat({
     // unlocks the button for exactly this case, so refusing it here would leave the button
     // enabled and inert.
     if (!trimmed && attachments.length === 0) return "";
+    return takeTurn(() => deliver(trimmed, attachments, sent));
+  };
 
+  /**
+   * The turn boundary every user turn goes through: `say`, and « Réessayer » (#527). Refuses while a
+   * turn is going, counts the turn from the moment it is entered, and tells the roster when the last
+   * one is over. Split out of `say` so a retry is the same turn on the same path, and never a second
+   * way of sending.
+   */
+  const takeTurn = async (work: () => Promise<string>) => {
     // Voice and typed requests share this turn boundary, including gaps between frontend tools.
     if (turnsRef.current > 0 || agentRef.current.isRunning) {
       throw new Error(
@@ -1414,7 +1528,7 @@ export function ChannelChat({
       void setChannelBusy({ channelId: channel.id, busy: true });
     }
     try {
-      const reply = await deliver(trimmed, attachments, sent);
+      const reply = await work();
       /*
        * The person left while this turn was running (holding control of the Bot's browser, say) and the turn went on
        * without this screen. The run-finished subscription that tells the roster what the Bot said went with it, so the
@@ -1451,18 +1565,25 @@ export function ChannelChat({
      * nine steps into a form) ended the turn with its steps on screen and nothing said. Only a
      * RUN_ERROR counts there: the Bot said it failed, where a Stop ends a run as finished, cancelled.
      */
-    const fail = (message: string, laterRun = false) => {
+    const fail = (message: string, laterRun = false, retryable = true) => {
       if (!awaitingReply.current && !(laterRun && turnsRef.current > 0)) return;
       awaitingReply.current = false;
       // Both halves of one fact: the sentence the transcript shows, and the reason `deliver` throws
       // so the draft behind the turn is restored rather than counted as sent. See `turnFailure`.
       turnFailure.current = message;
-      setRunError(message);
+      // The run started, so the request it carried is in the thread for « Réessayer » (#527).
+      setRunError({ reason: message, retryable });
     };
     const subscription = agent.subscribe?.({
       // Both surfaces fall back to the same sentence, from the same place, so a person who uses
       // both is not told two different things about the same silence.
-      onRunErrorEvent: ({ event }) => fail(stoppedReason(event?.message), true),
+      onRunErrorEvent: ({ event }) => {
+        // Escouade (#599) : une relance que le serveur refuse ne se propose pas de nouveau, elle
+        // referait ce que le collègue IA a fait. `deliver` remet ses étapes à l'écran.
+        const redo = refusedAsRedo(event);
+        if (redo) redoRefused.current = true;
+        fail(runErrorReason(event), true, !redo);
+      },
       onRunFailed: ({ error }) => {
         /*
          * Not the Bot failing: the run's stream reached this browser out of shape, in any run of a
@@ -1627,6 +1748,46 @@ export function ChannelChat({
     void sayRef.current(text).catch(() => undefined);
   }, []);
 
+  /*
+   * Escouade (#527) : « Réessayer ». La dernière demande de la personne repart, sur le même chemin
+   * qu'un message envoyé (`takeTurn` puis `deliver`), sans être retapée ni ajoutée une seconde fois.
+   *
+   * Le tour est compté dès l'appel, avant toute attente : le bouton disparaît au premier clic, et un
+   * second clic, ou une relance venue d'ailleurs, trouve un tour en cours et ne part pas. Le modèle
+   * choisi pour la conversation est enregistré d'abord, comme avant un envoi : on réessaie souvent
+   * après avoir changé de modèle. L'échec est rapporté sous le fil, par `runError`, comme celui d'un
+   * message, et la promesse est avalée ici pour la raison que donne `askFromComponent`.
+   *
+   * Stable, pour le contexte de la conversation qui la porte jusqu'au fil (`ConversationProvider`).
+   */
+  const retryTurnRef = useRef<() => Promise<string>>(async () => "");
+  retryTurnRef.current = () =>
+    // Jamais après une action du collègue IA : elle serait coupée du fil, et refaite (#527).
+    actedSinceLastRequest(agent.messages)
+      ? Promise.resolve("")
+      : takeTurn(async () => {
+          await runModel.beforeSend();
+          return deliver("", [], undefined, true);
+        });
+  const retryLastRequest = useCallback(() => {
+    void retryTurnRef.current().catch(() => undefined);
+  }, []);
+  /*
+   * Offert quand la dernière demande est dans le fil, que rien ne tourne, et que la conversation peut
+   * encore répondre. Pas pendant une question du collègue IA : ce qu'envoie la personne y répond.
+   * Après un échec, seulement s'il se relance (#527) : le bouton va sous l'échec. Sans échec, il va
+   * sous la dernière réponse (#529), pour en demander une autre. Jamais quand le collègue IA a déjà
+   * agi depuis la demande (`actedSinceLastRequest`) : la relance couperait ses étapes du fil et
+   * pourrait refaire une action. La personne écrit alors la suite.
+   */
+  const retryOffered =
+    (runError === null || runError.retryable === true) &&
+    channel.active &&
+    !question &&
+    !(agent.isRunning || turnsInFlight > 0 || carryingOn) &&
+    lastRequestIndex(agent.messages) !== -1 &&
+    !actedSinceLastRequest(agent.messages);
+
   /**
    * Send the create-channel seed once. No waiting of its own: `say` owns that for every turn, and a
    * second copy of the ordering here was the one that could disagree with it.
@@ -1657,7 +1818,7 @@ export function ChannelChat({
       threadId={channel.threadId}
       labels={chatLabels()}
     >
-      <ConversationProvider ask={askFromComponent}>
+      <ConversationProvider ask={askFromComponent} retry={retryLastRequest}>
         <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
           <VoiceCallWidget
             call={call}
@@ -1671,256 +1832,263 @@ export function ChannelChat({
             }
             taskRunning={agent.isRunning || runsInFlight > 0}
           />
-          <ConversationView
-            // Remounted per conversation, so opening one puts the caret in its composer once.
-            autoFocus
-            threadId={channel.threadId}
-            // Escouade (#150) : ses cartes le lisent dès leur premier rendu.
-            botOnScreen={runtimeAgentId}
-            // The clock beside `+`: a routine for the Bot this conversation talks to, posting here.
-            routine={
-              channel.active
-                ? { agentId: runtimeAgentId, channelId: channel.id }
-                : undefined
-            }
-            voiceCall={
-              call.available
-                ? {
-                    active: call.active,
-                    supported: call.supported,
-                    onStart: call.open,
-                  }
-                : undefined
-            }
-            agents={toAgentOptions(agentProfiles, channel.agentIds)}
-            channelId={channel.id}
-            starterSuggestions={
-              channel.agentIds.length === 1 ? (
-                <StarterSuggestions
-                  agentId={runtimeAgentId}
-                  channelId={channel.id}
-                  disabled={
-                    !channel.active ||
-                    historyLoading ||
-                    agent.isRunning ||
-                    turnsInFlight > 0 ||
-                    carryingOn ||
-                    Boolean(question) ||
-                    call.active ||
-                    runModel.saving
-                  }
-                  onSelect={async (text) => {
-                    await runModel.beforeSend();
-                    // The transcript already reports a failed turn through runError.
-                    await sayRef.current(text).catch(() => undefined);
-                  }}
-                />
-              ) : undefined
-            }
-            intro={
-              /* From the roster this screen already reads; nothing while it loads. */
-              botProfile ? <ConversationIntro agent={botProfile} /> : undefined
-            }
-            /*
-             * THE TURN, not the run. `say` waits for the runtime agent and the join before a run starts,
-             * and `agent.isRunning` alone leaves that gap unmarked — which is the one moment the
-             * "Thinking" line exists for. Same value as `pending`, deliberately.
-             */
-            busy={agent.isRunning || turnsInFlight > 0 || carryingOn}
-            // The `/` menu exposes only skills granted to this Bot.
-            commands={skillCommands}
-            modelPicker={
-              <ModelPicker
-                catalogue={
-                  botProfile?.runsOnOpenBotModel ? models.data : undefined
-                }
-                disabled={!channel.active}
-                onChange={runModel.choose}
-                saving={runModel.saving}
-                value={runModel.value}
-              />
-            }
-            // Readiness is handled by `say`; deletion is the only disabled-chat state.
-            disabled={!channel.active}
-            messages={withVoiceChats(
-              transcriptMessages(agent.messages, seed).map(shownAnswer),
-              voiceArchive.entries,
-            )}
-            attached={
-              question && channel.active ? (
-                <QuestionNotice
-                  avatarSeed={botSeed}
-                  botName={botName}
-                  onAnswered={answerTo}
-                  question={question}
-                />
-              ) : undefined
-            }
-            notice={
-              /*
-               * Two things can be worth saying at once — a deleted coworker and a history with holes in
-               * it — and they are independent, so neither is an `else` for the other.
-               */
-              <>
-                {/* What the person allowed for this conversation, each with Turn off. */}
-                {channel.active ? (
-                  <ConversationAllowances threadId={channel.threadId} />
-                ) : null}
-                <HandoffResumeNotice
-                  botId={runtimeAgentId}
-                  agent={agent}
-                  ready={isReady && !restoring && channel.active}
-                  run={async () => {
-                    setRunsInFlight((count) => count + 1);
-                    try {
-                      await whileObserved(agent, () =>
-                        copilotkit.runAgent({ agent }),
-                      );
-                    } finally {
-                      setRunsInFlight((count) => count - 1);
-                    }
-                  }}
-                />
-                {voiceArchive.error && (
-                  <p className="pb-2 text-sm text-destructive" role="alert">
-                    {t(
-                      "Impossible de charger les conversations vocales. Rechargez la page.",
-                      "Couldn’t load voice chats. Reload the page.",
-                    )}
-                  </p>
-                )}
-                {voiceContextNotice && (
-                  <p
-                    className="pb-2 text-sm text-muted-foreground"
-                    role="status"
-                  >
-                    {voiceContextNotice}
-                  </p>
-                )}
-                {historyNotice ? (
-                  <p
-                    className="pb-2 text-sm text-muted-foreground"
-                    role="status"
-                  >
-                    {historyNotice}
-                  </p>
-                ) : null}
-                {answer.error ? (
-                  <p className="pb-2 text-sm text-destructive" role="alert">
-                    {answer.error.message}
-                  </p>
-                ) : null}
-                {channel.active ? null : (
-                  <p
-                    className="pb-2 text-sm text-muted-foreground"
-                    role="status"
-                  >
-                    {t(
-                      "Ce collègue IA a été supprimé. Vous pouvez encore lire cette conversation, mais il ne peut plus répondre.",
-                      "This Bot was deleted. You can still read this conversation, but the Bot can't reply.",
-                    )}
-                  </p>
-                )}
-              </>
-            }
-            onSubmit={async (draft) => {
-              await runModel.beforeSend();
-              // `draft.agentId` carries the @mentioned coworker, but nothing routes on it yet: this
-              // channel is pinned to one `runtimeAgentId` for the life of its thread, so honouring a
-              // per-message mention is a change to that binding, not to the composer.
-              //
-              // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
-              // skill stays at the start of the words as `/<command>`, where the server finds it and
-              // gives the Bot its instructions (server/src/plugins/picked-skill.ts).
-              const asked =
-                draft.attachments.length === 0 && draft.commandIds.length === 0
-                  ? await waitingQuestion()
-                  : undefined;
-              if (asked) {
-                await answerTo(draft.text, asked);
-                return;
+          {/* Le nom de ce collègue, que la carte d'une consultation donne à « Demander à » (spec 16). */}
+          <NomDuConsultantContext.Provider value={botProfile?.name}>
+            <ConversationView
+              // Remounted per conversation, so opening one puts the caret in its composer once.
+              autoFocus
+              threadId={channel.threadId}
+              // Escouade (#150) : ses cartes le lisent dès leur premier rendu.
+              botOnScreen={runtimeAgentId}
+              // The clock beside `+`: a routine for the Bot this conversation talks to, posting here.
+              routine={
+                channel.active
+                  ? { agentId: runtimeAgentId, channelId: channel.id }
+                  : undefined
               }
-              await say(draft.text, draft.attachments);
-            }}
-            /**
-             * Stop through the core so the abort signal reaches frontend tools; `say` repairs any
-             * unanswered tool call before the next turn.
-             */
-            onStop={stopTask}
-            /*
-             * The turn, not the run. A browser action ends one run and starts another, and telling the
-             * conversation it is idle in between is what would drain a parked correction into the
-             * middle of an answer: a second turn racing the first on one thread, with a fabricated
-             * result stitched over a tool call that is still executing.
-             */
-            pending={agent.isRunning || turnsInFlight > 0 || carryingOn}
-            /*
-             * A channel outlives its turns, so it is the screen where waiting is worth offering. A
-             * correction typed mid-answer is held here, in this tab, and runs as one follow-up turn the
-             * moment this one is over — including when it is over because somebody pressed the button
-             * above.
-             */
-            queueWhileBusy
-            restoring={historyLoading}
-            /*
-             * The run, not the turn. Stop reaches a run through the core's abort controller, and that
-             * controller does not exist until `say` has finished waiting for the runtime agent — so
-             * this is the one place the narrower fact is the honest one to draw a button from.
-             */
-            /*
-             * Not while the server carries the conversation on after an approval: this tab has no
-             * run of its own for Stop to reach then, and a Stop that does nothing is worse than none.
-             */
-            stoppable={agent.isRunning || runsInFlight > 0}
-            /*
-             * At the END OF THE TRANSCRIPT rather than above the composer, which is where this used to
-             * be. A turn that ends without an answer leaves a gap exactly where the reply was going to
-             * appear, and the person is already looking at it; an explanation in the composer area is a
-             * different part of the screen from the thing it explains.
-             *
-             * `runError` carries whatever ended the turn, in that thing's own words. A Bot that stopped
-             * streaming says so, because the deployment's stall watchdog writes that sentence into the
-             * run before closing it; see server/src/channels/stall-guard.ts.
-             */
-            stopped={runError ?? undefined}
-            /*
-             * What the server says this conversation waits on: a Bot its Bot asked, a routine.
-             * Hidden while this tab's own turn is going, which already shows itself and would
-             * otherwise draw "Asking Ana…" under the sentence saying it had asked. The composer
-             * stays open either way: a person may keep talking while a hop runs, and a relay that
-             * finds them mid-turn waits and is tried again.
-             */
-            working={
-              agent.isRunning || turnsInFlight > 0 ? null : (
-                <>
-                  {readingAnswer ? (
-                    <ProgressRow
-                      label={t(
-                        `${botName} lit votre réponse…`,
-                        `${botName} is reading your answer…`,
-                      )}
-                      media={
-                        <BotOrb
-                          name={botName}
-                          seed={botSeed}
-                          size={20}
-                          // Il lit la réponse : il est au travail (#86).
-                          state="working"
-                          teamLead={botProfile?.isTeamLead === true}
-                        />
-                      }
-                    />
-                  ) : null}
-                  <ChannelWorkRows
-                    botOf={(botId) =>
-                      agentProfiles?.find((profile) => profile.id === botId)
+              voiceCall={
+                call.available
+                  ? {
+                      active: call.active,
+                      supported: call.supported,
+                      onStart: call.open,
                     }
-                    work={channel.work}
+                  : undefined
+              }
+              agents={toAgentOptions(agentProfiles, channel.agentIds)}
+              channelId={channel.id}
+              starterSuggestions={
+                channel.agentIds.length === 1 ? (
+                  <StarterSuggestions
+                    agentId={runtimeAgentId}
+                    channelId={channel.id}
+                    disabled={
+                      !channel.active ||
+                      historyLoading ||
+                      agent.isRunning ||
+                      turnsInFlight > 0 ||
+                      carryingOn ||
+                      Boolean(question) ||
+                      call.active ||
+                      runModel.saving
+                    }
+                    onSelect={async (text) => {
+                      await runModel.beforeSend();
+                      // The transcript already reports a failed turn through runError.
+                      await sayRef.current(text).catch(() => undefined);
+                    }}
                   />
+                ) : undefined
+              }
+              intro={
+                /* From the roster this screen already reads; nothing while it loads. */
+                botProfile ? (
+                  <ConversationIntro agent={botProfile} />
+                ) : undefined
+              }
+              /*
+               * THE TURN, not the run. `say` waits for the runtime agent and the join before a run starts,
+               * and `agent.isRunning` alone leaves that gap unmarked — which is the one moment the
+               * "Thinking" line exists for. Same value as `pending`, deliberately.
+               */
+              busy={agent.isRunning || turnsInFlight > 0 || carryingOn}
+              // The `/` menu exposes only skills granted to this Bot.
+              commands={skillCommands}
+              modelPicker={
+                <ModelPicker
+                  catalogue={
+                    botProfile?.runsOnOpenBotModel ? models.data : undefined
+                  }
+                  disabled={!channel.active}
+                  onChange={runModel.choose}
+                  saving={runModel.saving}
+                  value={runModel.value}
+                />
+              }
+              // Readiness is handled by `say`; deletion is the only disabled-chat state.
+              disabled={!channel.active}
+              messages={withVoiceChats(
+                transcriptMessages(agent.messages, seed).map(shownAnswer),
+                voiceArchive.entries,
+              )}
+              attached={
+                question && channel.active ? (
+                  <QuestionNotice
+                    avatarSeed={botSeed}
+                    botName={botName}
+                    onAnswered={answerTo}
+                    question={question}
+                  />
+                ) : undefined
+              }
+              notice={
+                /*
+                 * Two things can be worth saying at once — a deleted coworker and a history with holes in
+                 * it — and they are independent, so neither is an `else` for the other.
+                 */
+                <>
+                  {/* What the person allowed for this conversation, each with Turn off. */}
+                  {channel.active ? (
+                    <ConversationAllowances threadId={channel.threadId} />
+                  ) : null}
+                  <HandoffResumeNotice
+                    botId={runtimeAgentId}
+                    agent={agent}
+                    ready={isReady && !restoring && channel.active}
+                    run={async () => {
+                      setRunsInFlight((count) => count + 1);
+                      try {
+                        await whileObserved(agent, () =>
+                          copilotkit.runAgent({ agent }),
+                        );
+                      } finally {
+                        setRunsInFlight((count) => count - 1);
+                      }
+                    }}
+                  />
+                  {voiceArchive.error && (
+                    <p className="pb-2 text-sm text-destructive" role="alert">
+                      {t(
+                        "Impossible de charger les conversations vocales. Rechargez la page.",
+                        "Couldn’t load voice chats. Reload the page.",
+                      )}
+                    </p>
+                  )}
+                  {voiceContextNotice && (
+                    <p
+                      className="pb-2 text-sm text-muted-foreground"
+                      role="status"
+                    >
+                      {voiceContextNotice}
+                    </p>
+                  )}
+                  {historyNotice ? (
+                    <p
+                      className="pb-2 text-sm text-muted-foreground"
+                      role="status"
+                    >
+                      {historyNotice}
+                    </p>
+                  ) : null}
+                  {answer.error ? (
+                    <p className="pb-2 text-sm text-destructive" role="alert">
+                      {answer.error.message}
+                    </p>
+                  ) : null}
+                  {channel.active ? null : (
+                    <p
+                      className="pb-2 text-sm text-muted-foreground"
+                      role="status"
+                    >
+                      {t(
+                        "Ce collègue IA a été supprimé. Vous pouvez encore lire cette conversation, mais il ne peut plus répondre.",
+                        "This Bot was deleted. You can still read this conversation, but the Bot can't reply.",
+                      )}
+                    </p>
+                  )}
                 </>
-              )
-            }
-          />
+              }
+              onSubmit={async (draft) => {
+                await runModel.beforeSend();
+                // `draft.agentId` carries the @mentioned coworker, but nothing routes on it yet: this
+                // channel is pinned to one `runtimeAgentId` for the life of its thread, so honouring a
+                // per-message mention is a change to that binding, not to the composer.
+                //
+                // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
+                // skill stays at the start of the words as `/<command>`, where the server finds it and
+                // gives the Bot its instructions (server/src/plugins/picked-skill.ts).
+                const asked =
+                  draft.attachments.length === 0 &&
+                  draft.commandIds.length === 0
+                    ? await waitingQuestion()
+                    : undefined;
+                if (asked) {
+                  await answerTo(draft.text, asked);
+                  return;
+                }
+                await say(draft.text, draft.attachments);
+              }}
+              /**
+               * Stop through the core so the abort signal reaches frontend tools; `say` repairs any
+               * unanswered tool call before the next turn.
+               */
+              onStop={stopTask}
+              /*
+               * The turn, not the run. A browser action ends one run and starts another, and telling the
+               * conversation it is idle in between is what would drain a parked correction into the
+               * middle of an answer: a second turn racing the first on one thread, with a fabricated
+               * result stitched over a tool call that is still executing.
+               */
+              pending={agent.isRunning || turnsInFlight > 0 || carryingOn}
+              /*
+               * A channel outlives its turns, so it is the screen where waiting is worth offering. A
+               * correction typed mid-answer is held here, in this tab, and runs as one follow-up turn the
+               * moment this one is over — including when it is over because somebody pressed the button
+               * above.
+               */
+              queueWhileBusy
+              restoring={historyLoading}
+              /*
+               * The run, not the turn. Stop reaches a run through the core's abort controller, and that
+               * controller does not exist until `say` has finished waiting for the runtime agent — so
+               * this is the one place the narrower fact is the honest one to draw a button from.
+               */
+              /*
+               * Not while the server carries the conversation on after an approval: this tab has no
+               * run of its own for Stop to reach then, and a Stop that does nothing is worse than none.
+               */
+              stoppable={agent.isRunning || runsInFlight > 0}
+              /*
+               * At the END OF THE TRANSCRIPT rather than above the composer, which is where this used to
+               * be. A turn that ends without an answer leaves a gap exactly where the reply was going to
+               * appear, and the person is already looking at it; an explanation in the composer area is a
+               * different part of the screen from the thing it explains.
+               *
+               * `runError` carries whatever ended the turn, in that thing's own words. A Bot that stopped
+               * streaming says so, because the deployment's stall watchdog writes that sentence into the
+               * run before closing it; see server/src/channels/stall-guard.ts.
+               */
+              stopped={runError?.reason}
+              // Escouade (#527, #529) : « Réessayer », sous l'échec ou sous la dernière réponse.
+              onRetry={retryOffered ? retryLastRequest : undefined}
+              /*
+               * What the server says this conversation waits on: a Bot its Bot asked, a routine.
+               * Hidden while this tab's own turn is going, which already shows itself and would
+               * otherwise draw "Asking Ana…" under the sentence saying it had asked. The composer
+               * stays open either way: a person may keep talking while a hop runs, and a relay that
+               * finds them mid-turn waits and is tried again.
+               */
+              working={
+                agent.isRunning || turnsInFlight > 0 ? null : (
+                  <>
+                    {readingAnswer ? (
+                      <ProgressRow
+                        label={t(
+                          `${botName} lit votre réponse…`,
+                          `${botName} is reading your answer…`,
+                        )}
+                        media={
+                          <BotOrb
+                            name={botName}
+                            seed={botSeed}
+                            size={20}
+                            // Il lit la réponse : il est au travail (#86).
+                            state="working"
+                          />
+                        }
+                      />
+                    ) : null}
+                    <ChannelWorkRows
+                      botOf={(botId) =>
+                        agentProfiles?.find((profile) => profile.id === botId)
+                      }
+                      work={channel.work}
+                    />
+                  </>
+                )
+              }
+            />
+          </NomDuConsultantContext.Provider>
         </div>
       </ConversationProvider>
     </CopilotChatConfigurationProvider>

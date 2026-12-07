@@ -323,7 +323,7 @@ test("« Demander à Subventions » ouvre sa conversation, le texte écrit, rien
   await user.click(bouton);
 
   const zone = await view.findByRole("textbox", { name: "Message" });
-  const attendu = `Le chef d'équipe vous a consulté pour cette tâche : ${TACHE} Votre réponse : ${REPONSE}. Faites maintenant ce que vous proposiez.`;
+  const attendu = `Un collègue IA vous a consulté pour cette tâche : ${TACHE} Votre réponse : ${REPONSE}. Faites maintenant ce que vous proposiez.`;
   await waitFor(() => expect(zone.textContent).toBe(attendu));
   raconte(
     `Zone de saisie de la nouvelle conversation : « ${zone.textContent} ».`,

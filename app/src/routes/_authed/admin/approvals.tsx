@@ -11,7 +11,7 @@ function AdminApprovalsPage() {
   return (
     <PageShell
       description={t(
-        "Définissez les règles de validation des collègues IA des membres et examinez les demandes d’utilisation des comptes partagés.",
+        "Définissez les règles de validation des collègues IA des membres et examinez les demandes d'utilisation des comptes partagés.",
         "Set approval rules for members’ Bots and review requests to use shared accounts.",
       )}
       title={t("Validations", "Approvals")}

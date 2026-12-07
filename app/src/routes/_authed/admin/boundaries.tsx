@@ -35,7 +35,7 @@ export const Route = createFileRoute("/_authed/admin/boundaries")({
 });
 
 const DESCRIPTION = t(
-  `Définissez les actions que les collègues IA ne doivent jamais faire. ${PRODUCT} vérifie ces règles avant qu’un collègue IA agisse sur son ordinateur ou dans une application connectée.`,
+  `Définissez les actions que les collègues IA ne doivent jamais faire. ${PRODUCT} vérifie ces règles avant qu'un collègue IA agisse sur son ordinateur ou dans une application connectée.`,
   `Define actions that Bots must never take. ${PRODUCT} checks these rules before a Bot acts on its computer or in a connected app.`,
 );
 
@@ -109,7 +109,7 @@ function BoundariesPage() {
               </Button>
             }
             icon={IconShieldX}
-            title={t("Aucune règle pour l’instant", "No rules yet")}
+            title={t("Aucune règle pour l'instant", "No rules yet")}
           >
             {t(
               "Les collègues IA peuvent faire tout ce que leurs propres permissions autorisent.",
@@ -157,7 +157,7 @@ function BoundariesPage() {
       </PageSection>
 
       <PageSection
-        title={t("Comment les règles s’appliquent", "How rules apply")}
+        title={t("Comment les règles s'appliquent", "How rules apply")}
       >
         <PageRows>
           <Item size="sm">
@@ -166,11 +166,11 @@ function BoundariesPage() {
               <ItemDescription>
                 {trial
                   ? t(
-                      "Activé. Une action concernée a lieu et est inscrite au registre : vous voyez ce qu’une règle intercepte avant qu’elle n’arrête quoi que ce soit.",
+                      "Activé. Une action concernée a lieu et est inscrite au registre : vous voyez ce qu'une règle intercepte avant qu'elle n'arrête quoi que ce soit.",
                       "On. A matching action goes ahead and is recorded in Audit, so you can see what a rule catches before it stops anything.",
                     )
                   : t(
-                      "Désactivé. Une action concernée est arrêtée, et le collègue IA apprend quelle règle l’a arrêtée.",
+                      "Désactivé. Une action concernée est arrêtée, et le collègue IA apprend quelle règle l'a arrêtée.",
                       "Off. A matching action is stopped, and the Bot is told which rule stopped it.",
                     )}
               </ItemDescription>
@@ -201,7 +201,7 @@ function BoundariesPage() {
               <ItemTitle>{t("Actions arrêtées", "Stopped actions")}</ItemTitle>
               <ItemDescription>
                 {t(
-                  "Dans le registre, choisissez « Refusés » pour voir chaque action qu’une règle a arrêtée, et quelle règle.",
+                  "Dans le registre, choisissez « Refusés » pour voir chaque action qu'une règle a arrêtée, et quelle règle.",
                   "In Audit, choose Blocked to see every action a rule stopped and which rule it was.",
                 )}
               </ItemDescription>
@@ -222,12 +222,12 @@ function BoundariesPage() {
               >
                 {allowsEverythingElse
                   ? t(
-                      "Autorisé. Un collègue IA peut faire tout ce qu’aucune règle ci-dessus n’arrête, dans la limite de ses propres permissions.",
+                      "Autorisé. Un collègue IA peut faire tout ce qu'aucune règle ci-dessus n'arrête, dans la limite de ses propres permissions.",
                       "Allowed. A Bot can do anything no rule above stops, within its own permissions.",
                     )
                   : policy.allow.length === 0
                     ? t(
-                        "Rien d’autre n’est autorisé. Toute action est refusée.",
+                        "Rien d'autre n'est autorisé. Toute action est refusée.",
                         "Nothing else is allowed. Every action is refused.",
                       )
                     : t(

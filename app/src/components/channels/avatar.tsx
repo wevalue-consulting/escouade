@@ -20,13 +20,11 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
  * know a conversation is busy, reads as "working". A group's faces are cut into circles, which would
  * cut a corner marker, so a group draws one marker over the whole avatar instead.
  *
- * A single Bot marked team lead wears the beret badge, from the roster's `isTeamLead`.
- *
  * Where Bots are orbs (`useBotLook`), each is drawn from its `avatarSeed`, as `AbstractAvatar`
  * draws it, so a Bot is one color everywhere; a skin that has not opted in keeps the faces. The orbs
  * are hidden from screen readers: the row beside the avatar names the conversation, and an id read
- * aloud would name nothing. Where the avatar carries a state, what the orb shows besides the name —
- * team lead, state — is said in one hidden phrase instead (« Chef d'équipe, au travail… »).
+ * aloud would name nothing. Where the avatar carries a state, what the orb shows besides the name, its
+ * state, is said in one hidden phrase instead (« Au travail… »).
  */
 export const ChannelAvatar = memo(function ChannelAvatar({
   participantIds,
@@ -44,16 +42,9 @@ export const ChannelAvatar = memo(function ChannelAvatar({
   const orbs = true;
   const shown = state ?? (typing ? "working" : "idle");
   const single = participantIds.length === 1 ? participantIds[0] : undefined;
-  const { data: lead } = useQuery({
-    ...agentListQueryOptions(),
-    select: (agents) =>
-      single !== undefined &&
-      agents.some((agent) => agent.id === single && agent.isTeamLead === true),
-  });
-  const teamLead = lead === true;
   const avatar =
     single !== undefined ? (
-      <OrbFace id={single} size={size} state={shown} teamLead={teamLead} />
+      <OrbFace id={single} size={size} state={shown} />
     ) : (
       <GroupFaces
         face={orbFace}
@@ -64,12 +55,10 @@ export const ChannelAvatar = memo(function ChannelAvatar({
     );
   /*
    * Said only where the screen tells the Bot's state (the sidebar's rows, the conversation's header,
-   * a busy badge): beside every answer of a transcript, "team lead" read again and again is noise.
+   * a busy badge): beside every answer of a transcript, the state read again and again is noise.
    */
   const status =
-    state !== undefined || typing
-      ? colleagueStatus({ teamLead, state: shown })
-      : null;
+    state !== undefined || typing ? colleagueStatus({ state: shown }) : null;
 
   return (
     <div className="relative" style={{ height: size, width: size }}>
@@ -133,12 +122,10 @@ function OrbFace({
   id,
   size,
   state = "idle",
-  teamLead = false,
 }: {
   id: string;
   size: number;
   state?: ColleagueState;
-  teamLead?: boolean;
 }) {
   const { data: bot } = useQuery({
     ...agentListQueryOptions(),
@@ -151,7 +138,6 @@ function OrbFace({
         seed={bot?.avatarSeed ?? id}
         size={size}
         state={state}
-        teamLead={teamLead}
       />
     </span>
   );

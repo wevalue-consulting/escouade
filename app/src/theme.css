@@ -250,7 +250,18 @@ body {
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
+  }
+  /*
+   * Escouade (#528) : dans une réponse (`data-copilotkit`), la feuille de CopilotKit pose dans la même
+   * couche `outline-color` à 50 % de l'anneau. Les éléments qui gardent le contour du navigateur (le
+   * `<summary>` d'une ligne d'outil, le `<pre>` d'un bloc de code qui déborde) tombaient sous 3:1.
+   * Même couche et même spécificité, écrite après : l'anneau d'Escouade, entier. Pas hors couche :
+   * les classes `outline-*` gardent la main.
+   */
+  [data-copilotkit],
+  [data-copilotkit] * {
+    outline-color: var(--ring);
   }
   body {
     @apply bg-background text-foreground text-base;
@@ -352,12 +363,6 @@ body {
   --colleague-8-accent: #b3a9ff;
   /* Le ressort court du mouvement « Signature » : il dépasse un peu, puis se pose. */
   --colleague-spring: linear(0, 0.55 20%, 1.06 42%, 0.98 62%, 1.005 80%, 1);
-  /*
-   * Le béret du chef d'équipe, couleur du texte et cerclé du fond : bleu nuit sur blanc en clair,
-   * clair sur bleu nuit en sombre.
-   */
-  --colleague-beret: var(--foreground);
-  --colleague-beret-edge: var(--background);
 }
 /*
  * Combien de fois se joue chaque animation qui dure le temps d'un tour. Partout, dans les listes, la
@@ -595,6 +600,8 @@ body {
   padding: 0 1.25rem;
   background: var(--band);
   color: var(--band-foreground);
+  /* L'anneau de focus du lien d'accueil : --ring ne ferait que 2,5:1 sur le bleu nuit (#528). */
+  --ring: var(--band-foreground);
 }
 /* En sombre, le bandeau et la barre latérale sont presque du même bleu : un filet les sépare. */
 .dark .escouade-band {
@@ -646,11 +653,38 @@ body {
 }
 
 /*
+ * L'anneau d'Escouade dans une réponse de collègue IA (#528). La feuille de CopilotKit, importée avant
+ * celle-ci par `main.tsx`, redéfinit `--ring` en gris sous `[data-copilotkit]`, hors couche : la
+ * racine de chaque réponse, ses rendus d'outils et sa barre d'outils. L'anneau y tombait à 2,6:1 sur
+ * blanc. `inherit` y remet l'anneau d'Escouade, celui du parent, quel que soit le thème (clair,
+ * sombre, ou un autre jeu de jetons) : aucune couleur n'est recopiée ici. Hors couche comme la règle
+ * qu'elle remplace, et de spécificité (0,3,0), au-dessus de `.dark [data-copilotkit]` (0,2,0).
+ */
+:root [data-copilotkit][data-copilotkit] {
+  --ring: inherit;
+}
+
+/*
+ * Le bouton « Copier » de la barre d'outils d'une réponse est celui de CopilotKit, et dessine son
+ * anneau à 50 % (la classe ci-dessous, dans `@layer utilities`) : 1,5:1 sur blanc. Hors couche, cette
+ * règle le remet à pleine opacité.
+ */
+.cpk\:focus-visible\:ring-ring\/50:focus-visible {
+  --tw-ring-color: var(--ring);
+}
+
+/*
  * Couleurs forcées (contraste élevé de Windows) : le navigateur retire les fonds et les ombres. La
  * ligne choisie garderait seulement sa graisse ; elle prend un contour aux couleurs du système, sauf
  * quand le focus clavier dessine déjà le sien. Le bandeau, sur le fond du système, garde un filet.
+ * L'anneau de focus des composants est une ombre (`ring-*`), retirée ici, et `outline-none` retire
+ * leur contour : le focus clavier prend un contour à la couleur du texte du système (#528).
  */
 @media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
   [data-sidebar="menu-button"][data-active]:not([data-active="false"]):not(
     :focus-visible
   ) {

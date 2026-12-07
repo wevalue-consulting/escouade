@@ -835,7 +835,7 @@ function consultationNotChecked(
 ): string[] {
   return initiator?.kind === "consultation"
     ? [
-        "That a Bot a team lead consults only reads. Anything else, and anything on its computer, is refused before these controls.",
+        "That a Bot another Bot consults only reads. Anything else, and anything on its computer, is refused before these controls.",
       ]
     : [];
 }

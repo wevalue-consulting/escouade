@@ -132,7 +132,7 @@ function WhatIfPage() {
   return (
     <PageShell
       description={t(
-        `Demandez ce que ferait ${PRODUCT} si un collègue IA faisait une action. Chaque contrôle répond dans l’ordre où ${PRODUCT} les vérifie, et vous voyez lequel décide.`,
+        `Demandez ce que ferait ${PRODUCT} si un collègue IA faisait une action. Chaque contrôle répond dans l'ordre où ${PRODUCT} les vérifie, et vous voyez lequel décide.`,
         `Ask what ${PRODUCT} would do if a Bot took an action. Every control answers in the order ${PRODUCT} checks them, and you see which one decides.`,
       )}
       title={t("Ce qui se passerait", "What would happen")}
@@ -201,11 +201,11 @@ function WhatIfPage() {
                 `This is how ${PRODUCT} read your question. Change anything it got wrong, then check it.`,
               )
             : t(
-                "Posez une question ci-dessus, ou décrivez l’action vous-même.",
+                "Posez une question ci-dessus, ou décrivez l'action vous-même.",
                 "Ask a question above, or set the action yourself.",
               )
         }
-        title={t("L’action", "The action")}
+        title={t("L'action", "The action")}
       >
         <PageCard
           className="mt-4"
@@ -254,7 +254,7 @@ function WhatIfPage() {
       {checked ? (
         <PageSection
           description={t(
-            `Chaque contrôle, dans l’ordre où ${PRODUCT} les vérifie.`,
+            `Chaque contrôle, dans l'ordre où ${PRODUCT} les vérifie.`,
             `Each control, in the order ${PRODUCT} checks them.`,
           )}
           title={t("Ce qui se passe", "What happens")}

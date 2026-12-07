@@ -419,9 +419,10 @@ par Félix.
 
 ## Découpage en issues
 
-Les trois issues sont en v1, en tête de la liste (question 5), à confirmer par Félix. Les issues 1
-et 2 démarrent tout de suite. L'issue 3 se développe en même temps, mais se fusionne après
-l'issue 2 : l'écran cesse d'écrire le marqueur avant que la route disparaisse.
+Les trois issues sont en v1, en tête de la liste (question 5), à confirmer par Félix. L'ordre du
+Project est #563 (issue 2), #564 (issue 3), #562 (issue 1). Les issues 1 et 2 peuvent démarrer tout
+de suite. L'issue 3 se développe en même temps, mais se fusionne après l'issue 2 : l'écran cesse
+d'écrire le marqueur avant que la route disparaisse.
 
 1. **Chaque tour de groupe adressé par un collègue IA compté au budget de jetons**
    ([#562](https://github.com/wevalue-consulting/escouade/issues/562)) (« Ce qu'on change », 4).

@@ -241,3 +241,62 @@ test("someone else's unpublished private Bot is not described as yours alone", a
   expect(await view.findByText("Not published")).toBeTruthy();
   expect(view.queryByText(/Only you can use it/)).toBeNull();
 });
+
+/*
+ * Escouade (#605) : l'ordinateur à lui d'un collègue IA isolé et privé n'est que pour son
+ * propriétaire, même publié. La section et le dialogue de publication le disent ; ils ne le disent
+ * pas d'un collègue IA public, qui partage son ordinateur, ni de celui qui n'est pas isolé.
+ */
+test("publishing an isolated private Bot says its computer stays its owner's", async () => {
+  serving(
+    {
+      teamBots: [],
+      publishable: [{ id: "expenses", name: "Expenses", title: "Finance" }],
+    },
+    "user",
+  );
+  const view = draw({ ...BOT, isolated: true, isolationActive: true });
+  expect(
+    await view.findByText(/Its isolated computer stays yours\./),
+  ).toBeTruthy();
+  const user = userEvent.setup({ document });
+  await user.click(view.getByRole("button", { name: /Audience/ }));
+  const dialog = await view.findByRole("dialog");
+  // Lu avec le dialogue : sa description est celle que le lecteur d'écran annonce.
+  const described = (dialog.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .join(" ");
+  expect(described).toContain("Publishing doesn't change its visibility.");
+  expect(described).toContain(
+    "Its isolated computer stays yours. The people you publish it to never work on it. They can't reach the sites you signed in to on this computer.",
+  );
+});
+
+test("a public or not isolated Bot is not said to keep its computer", async () => {
+  serving(
+    {
+      teamBots: [],
+      publishable: [{ id: "expenses", name: "Expenses", title: "Finance" }],
+    },
+    "user",
+  );
+  const others: AgentProfile[] = [
+    BOT,
+    { ...BOT, visibility: "public", isolated: true, isolationActive: true },
+    {
+      ...BOT,
+      isolated: true,
+      isolationActive: false,
+      isolationOffReason: "admin",
+    },
+  ];
+  for (const agent of others) {
+    const view = draw(agent);
+    expect(
+      await view.findByText(/^Publishing doesn't change its visibility\./),
+    ).toBeTruthy();
+    expect(view.queryByText(/Its isolated computer stays yours/)).toBeNull();
+    view.unmount();
+  }
+});

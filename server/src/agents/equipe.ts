@@ -2,23 +2,25 @@
 // Copyright (c) 2026 WeValue Consulting
 
 /**
- * Escouade (#82) : l'équipe d'un chef d'équipe, et ce que lisent le chef et la personne quand il
- * consulte un collègue (spec 01, « Ce qu'on ajoute », 1 et 2).
+ * Escouade (#82, spec 16) : les collègues qu'un collègue IA peut consulter, et ce que lisent celui
+ * qui consulte et la personne quand il consulte (spec 01, « Ce qu'on ajoute », 1 et 2).
  *
- * LE MARQUEUR EST UNE AUTORISATION. Seul un collègue IA intégré marqué chef d'équipe consulte : la
- * clé booléenne `teamLead` de `agents.configuration` (#80, #81). Son équipe est la liste de ses
- * droits `bot` (`botsReachableFrom`), qui, dans l'édition personnelle, compte tous les collègues de
- * la personne. Il n'y a pas de second mécanisme de droits.
+ * LE DROIT `bot` EST L'AUTORISATION (spec 16, questions 2 et 6). Un collègue IA intégré consulte
+ * les collègues qu'il peut solliciter : la liste de ses droits `bot` (`botsReachableFrom`), qui,
+ * dans l'édition personnelle, compte tous les collègues de la personne. Le marqueur de chef d'équipe
+ * n'existe plus. Le demandeur reste un collègue intégré : la règle se lit sur le type de sa ligne,
+ * avec celles des collègues consultés. Les noms du code (`equipe`, `chef`, `consignesDuChef`) restent (spec 16,
+ * non-objectifs) : « chef » désigne ici le collègue qui consulte.
  *
- * TOUT EST RELU, JAMAIS GARDÉ. À chaque tour pour la liste que le chef lit dans ses consignes, et à
- * chaque appel pour la consultation : le marqueur, le droit `bot`, le fait que la personne voit le
+ * TOUT EST RELU, JAMAIS GARDÉ. À chaque tour pour la liste qu'il lit dans ses consignes, et à chaque
+ * appel pour la consultation : le type de sa ligne, le droit `bot`, le fait que la personne voit le
  * collègue, et le fait qu'il n'est pas en pause. Un administrateur qui retire un droit, ou une
  * personne qui met un collègue en pause, compte à l'appel suivant.
  *
- * ÉCHOUE FERMÉ. Une lecture qui échoue ne donne ni le marqueur, ni un droit, ni un collègue visible ;
- * une pause illisible compte comme une pause (`isBotPaused`).
+ * ÉCHOUE FERMÉ. Une lecture qui échoue ne donne ni un droit, ni un collègue visible, ni un demandeur
+ * intégré ; une pause illisible compte comme une pause (`isBotPaused`).
  *
- * Les textes lus par le modèle et par la personne sont ceux du tableau de la spec, au mot près.
+ * Les textes lus par le modèle et par la personne sont ceux de la spec, au mot près.
  */
 import { productName } from "@openbot/shared/product-name";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
@@ -31,7 +33,6 @@ import { billingMessage, chain } from "../model-billing";
 import { markUntrusted } from "../untrusted-content";
 import type { AgentActor, AgentProfile } from "./profile-types";
 import { readRefusal, refusalSentence } from "./provider-refusal";
-import { teamLeadOf } from "./team-lead";
 
 /** Un collègue de l'équipe, tel que la personne qui demande le voit en ce moment. */
 export type Coequipier = {
@@ -51,10 +52,11 @@ export type Coequipier = {
   enPause: boolean;
 };
 
-/** Le chef d'équipe et son équipe, pour une personne, lus maintenant. */
+/** Le collègue qui consulte et ceux qu'il peut consulter, pour une personne, lus maintenant. */
 export type Equipe = {
-  chef: { id: string; name: string; marque: boolean };
-  /** Vide quand il n'est pas chef d'équipe : on ne lit pas l'équipe d'un collègue qui n'en a pas. */
+  /** `integre` : sa ligne est celle d'un collègue intégré (question 6). */
+  chef: { id: string; name: string; integre: boolean };
+  /** Vide quand il n'est pas intégré : un collègue distant ne consulte pas. */
   membres: Coequipier[];
 };
 
@@ -80,7 +82,7 @@ export type EquipesDeps = {
    * « Intégré » (`builtIn`, `agents/routes.ts`). Absente sur un déploiement qui n'en a pas.
    */
   adresseDuDeploiement?: string;
-  /** Les droits `bot` du chef (`botsReachableFrom`). */
+  /** Les droits `bot` du collègue qui consulte (`botsReachableFrom`). */
   atteignables: (chefId: string) => Promise<readonly string[]>;
   /** La pause, par personne (`isBotPaused`, qui échoue fermé). */
   enPause: (ownerUserId: string, agentId: string) => Promise<boolean>;
@@ -90,23 +92,18 @@ export type EquipesDeps = {
 
 export type Equipes = {
   /**
-   * Ce collègue porte-t-il le marqueur, relu maintenant. Une seule ligne lue : c'est ce que demande
-   * chaque tour de chaque collègue, avant de lire une équipe que la plupart n'ont pas.
+   * Ce collègue lit-il la section `consultation` (question 7) : un collègue intégré qui a au moins un
+   * droit `bot`, compté avant le filtre de visibilité et de pause. Deux lectures légères : c'est ce
+   * que demande chaque tour de chaque collègue, avant de lire une liste que la plupart n'ont pas.
    */
-  marque(chefId: string): Promise<boolean>;
-  /** Le chef, son marqueur et son équipe, relus maintenant pour cette personne. */
+  consulte(chefId: string): Promise<boolean>;
+  /** Le collègue qui consulte et ceux qu'il peut consulter, relus maintenant pour cette personne. */
   equipe(actorId: string, chefId: string): Promise<Equipe>;
 };
 
-/**
- * Le marqueur que porte cette ligne : un collègue intégré dont la configuration dit `teamLead: true`.
- *
- * Escouade (#150) : lu par `teamLeadOf` (#81), la lecture de l'écran, et non par une seconde copie.
- * Elle lit aussi une configuration enregistrée en chaîne JSON par un ancien bureau : l'écran et la
- * consultation ne peuvent plus se contredire sur le même collègue.
- */
-export function porteLeMarqueur(ligne: LigneDAgent | undefined): boolean {
-  return ligne !== undefined && teamLeadOf(ligne.type, ligne.configuration).on;
+/** Une ligne de collègue intégré : celui que ce serveur fait tourner lui-même. */
+export function estIntegre(ligne: LigneDAgent | undefined): boolean {
+  return ligne?.type === "built_in";
 }
 
 export function createEquipes(deps: EquipesDeps): Equipes {
@@ -114,13 +111,19 @@ export function createEquipes(deps: EquipesDeps): Equipes {
     ids.length === 0
       ? Promise.resolve([] as readonly LigneDAgent[])
       : deps.lignes(ids).catch(() => [] as readonly LigneDAgent[]);
-  const marque = async (chefId: string) =>
-    porteLeMarqueur((await lignes([chefId]))[0]);
+  const droits = (chefId: string) =>
+    deps.atteignables(chefId).catch(() => [] as readonly string[]);
   return {
-    marque,
+    async consulte(chefId) {
+      const [permis, [ligne]] = await Promise.all([
+        droits(chefId),
+        lignes([chefId]),
+      ]);
+      return estIntegre(ligne) && permis.length > 0;
+    },
     async equipe(actorId, chefId) {
-      const [estChef, actor] = await Promise.all([
-        marque(chefId),
+      const [permis, actor] = await Promise.all([
+        droits(chefId).then((ids) => new Set(ids)),
         deps.actorFor(actorId).catch(() => null),
       ]);
       const roster = actor
@@ -128,11 +131,6 @@ export function createEquipes(deps: EquipesDeps): Equipes {
         : ([] as Awaited<ReturnType<EquipesDeps["roster"]>>);
       const nom =
         roster.find((profile) => profile.id === chefId)?.name ?? chefId;
-      if (!estChef)
-        return { chef: { id: chefId, name: nom, marque: false }, membres: [] };
-      const permis = new Set(
-        await deps.atteignables(chefId).catch(() => [] as string[]),
-      );
       const visibles = roster.filter(
         (profile) =>
           permis.has(profile.id) &&
@@ -140,12 +138,15 @@ export function createEquipes(deps: EquipesDeps): Equipes {
           !profile.hidden &&
           profile.deletedAt === null,
       );
-      const genres = new Map(
-        (await lignes(visibles.map((profile) => profile.id))).map((ligne) => [
-          ligne.id,
-          ligne.type,
-        ]),
-      );
+      // La ligne du demandeur, lue avec celles des collègues consultés (question 6).
+      const lues = await lignes([
+        chefId,
+        ...visibles.map((profile) => profile.id),
+      ]);
+      const integre = estIntegre(lues.find((ligne) => ligne.id === chefId));
+      if (!integre)
+        return { chef: { id: chefId, name: nom, integre: false }, membres: [] };
+      const genres = new Map(lues.map((ligne) => [ligne.id, ligne.type]));
       const membres = await Promise.all(
         visibles.map(
           async (profile): Promise<Coequipier> => ({
@@ -167,7 +168,7 @@ export function createEquipes(deps: EquipesDeps): Equipes {
         (a, b) =>
           a.name.localeCompare(b.name, "fr") || a.id.localeCompare(b.id),
       );
-      return { chef: { id: chefId, name: nom, marque: true }, membres };
+      return { chef: { id: chefId, name: nom, integre: true }, membres };
     },
   };
 }
@@ -187,7 +188,7 @@ export function lignesDAgents(database: Database) {
 
 /**
  * L'outil `run_subagent` d'un tour, avec l'équipe que son chef peut consulter, lue au moment où on
- * la demande (`agents/subagent.ts`). `buildAgent` (`copilot.ts`) la lit pour la section `team_lead`
+ * la demande (`agents/subagent.ts`). `buildAgent` (`copilot.ts`) la lit pour la section `consultation`
  * du prompt : la section n'existe que dans un tour qui a l'outil, et la liste est celle du tour.
  */
 export type SubagentTool = GrantedTool & {
@@ -195,8 +196,9 @@ export type SubagentTool = GrantedTool & {
 };
 
 /**
- * L'équipe que ce tour de chef d'équipe peut consulter, ou null quand il n'a pas l'outil ou n'est
- * pas chef. Une lecture qui échoue ne donne pas de section : le tour continue sans.
+ * Les collègues que ce tour peut consulter, ou null quand il n'a pas l'outil, ou que son collègue
+ * n'est pas intégré ou n'a aucun droit `bot`. Une lecture qui échoue ne donne pas de section : le
+ * tour continue sans.
  */
 export async function equipeDuChef(
   tools: readonly GrantedTool[],
@@ -211,39 +213,39 @@ export async function equipeDuChef(
   }
 }
 
-/** Les collègues que le chef peut consulter maintenant : intégrés, visibles, pas en pause. */
+/** Les collègues qu'il peut consulter maintenant : intégrés, visibles, pas en pause. */
 export function consultables(equipe: Equipe): Coequipier[] {
   return equipe.membres.filter((membre) => !membre.distant && !membre.enPause);
 }
 
 /**
- * Escouade (#150) : ce que lit le chef d'équipe quand personne de son équipe n'est consultable (tous
- * en pause, distants, cachés, ou sans droit `bot`), à la place de la liste : dans ses consignes comme
- * dans un refus. Décision de Félix : il garde ses consignes, pour savoir qu'il est chef d'équipe.
+ * Escouade (#150, spec 16) : ce que lit le collègue quand aucun de ceux qu'il peut consulter n'est
+ * consultable (tous en pause, distants, cachés), à la place de la liste : dans ses consignes comme
+ * dans un refus. Il garde ses consignes, pour savoir qu'il peut consulter.
  */
 export const PERSONNE_N_EST_CONSULTABLE =
-  "Personne de ton équipe n'est consultable pour l'instant.";
+  "Aucun des collègues IA que tu peux consulter n'est disponible pour l'instant.";
 
 /**
- * La section `team_lead` du prompt d'un chef d'équipe, au mot près de la spec (§1), avec une ligne
- * par collègue qu'il peut consulter. Elle se place juste après son rôle et avant les consignes de la
- * personne (`builtInAgentConfiguration`).
+ * La section `consultation` du prompt d'un collègue intégré qui a au moins un droit `bot`, au mot
+ * près de la spec 16 (§1, question 7), avec une ligne par collègue qu'il peut consulter. Elle se
+ * place juste après son rôle et avant les consignes de la personne (`builtInAgentConfiguration`).
  */
 export function consignesDuChef(equipe: readonly Coequipier[]): string {
   const qui =
     equipe.length > 0
       ? [
-          "Tu es chef d'équipe. Ton équipe :",
+          "Tu peux consulter ces collègues IA :",
           ...equipe.map(
             (membre) =>
               `- ${membre.name} (${membre.id})${membre.role ? ` : ${membre.role}` : ""}`,
           ),
         ]
-      : [`Tu es chef d'équipe. ${PERSONNE_N_EST_CONSULTABLE}`];
+      : [PERSONNE_N_EST_CONSULTABLE];
   return [
     ...qui,
     "",
-    "Quand une demande touche le domaine d'un collègue de ton équipe :",
+    "Quand une demande touche le domaine de l'un d'eux :",
     "1. Découpe-la en questions, une par collègue concerné.",
     "2. Consulte chacun avec run_subagent, en le nommant dans colleague. Écris dans la tâche tout ce",
     "   qu'il doit savoir : il ne voit pas la conversation. Lance dans le même pas les consultations",
@@ -263,10 +265,10 @@ export function consignesDuChef(equipe: readonly Coequipier[]): string {
 /** Ce que lisent le modèle (après `Refused.` pour un refus) et la personne, sur la carte. */
 export type DeuxTextes = { modele: string; personne: string };
 
-/** L'équipe, en noms et identifiants, pour un refus ; la phrase des consignes quand elle est vide. */
+/** Ceux qu'il peut consulter, en noms et identifiants, pour un refus ; la phrase vide sinon. */
 function nommee(equipe: readonly Coequipier[]): string {
   return equipe.length > 0
-    ? `Ton équipe : ${equipe.map((membre) => `${membre.name} (${membre.id})`).join(", ")}.`
+    ? `Tu peux consulter : ${equipe.map((membre) => `${membre.name} (${membre.id})`).join(", ")}.`
     : PERSONNE_N_EST_CONSULTABLE;
 }
 
@@ -285,18 +287,17 @@ const minutes = () => Math.round(TURN_LIMITS.consultationTimeoutMs / 60_000);
 
 /** Les refus du tableau de la spec (§2). Le modèle les lit derrière `Refused.`. */
 export const refus = {
-  pasChef: (chef: string): DeuxTextes => ({
-    modele:
-      "Consultation refusée : seul un chef d'équipe consulte un collègue. Fais ce travail toi-même.",
-    personne: `${chef} n'est pas chef d'équipe : il ne peut consulter personne.`,
-  }),
+  /*
+   * Spec 16 : le refus d'un collègue sans droit `bot`, d'un demandeur distant, ou d'un collègue qu'il
+   * ne peut pas consulter. Le refus `pasChef` est parti avec le marqueur.
+   */
   horsEquipe: (
     identifiant: string,
     equipe: readonly Coequipier[],
     chef: string,
   ): DeuxTextes => ({
-    modele: `Consultation refusée : « ${identifiant} » ne fait pas partie de ton équipe. ${nommee(equipe)}`,
-    personne: `Ce collègue IA ne fait pas partie de l'équipe de ${chef}.`,
+    modele: `Consultation refusée : « ${identifiant} » ne fait pas partie des collègues IA que tu peux consulter. ${nommee(equipe)}`,
+    personne: `Ce collègue IA ne fait pas partie de ceux que ${chef} peut consulter.`,
   }),
   enPause: (nom: string): DeuxTextes => ({
     modele: `Consultation refusée : ${nom} est en pause. Réponds sans lui et dis-le.`,
@@ -388,17 +389,16 @@ export type Verdict =
   | { ok: false; refus: DeuxTextes };
 
 /**
- * Le chef peut-il consulter ce collègue, maintenant. Dans l'ordre : le marqueur, l'équipe (droit
- * `bot`, collègue qui existe et que la personne voit), un collègue intégré, pas en pause. Le même
- * refus que le collègue n'existe pas, soit invisible ou sans droit, pour que le chef ne puisse pas
- * deviner les collègues des autres en lisant lequel revient.
+ * Peut-il consulter ce collègue, maintenant. Dans l'ordre : ceux qu'il peut consulter (demandeur
+ * intégré, droit `bot`, collègue qui existe et que la personne voit, lus par `equipe`), un collègue
+ * intégré, pas en pause. Le même refus que le collègue n'existe pas, soit invisible ou sans droit,
+ * pour qu'il ne puisse pas deviner les collègues des autres en lisant lequel revient. Spec 16 : plus
+ * de contrôle du marqueur.
  */
 export function verdictDeConsultation(
   equipe: Equipe,
   colleague: string,
 ): Verdict {
-  if (!equipe.chef.marque)
-    return { ok: false, refus: refus.pasChef(equipe.chef.name) };
   const voulu = colleague.trim().toLowerCase();
   const membre = equipe.membres.find(
     (candidat) => candidat.id.toLowerCase() === voulu,

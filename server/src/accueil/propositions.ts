@@ -40,13 +40,12 @@ export type CollegueAccueil = {
   name: string;
   roleDescription: string;
   avatarSeed: string;
-  teamLead: boolean;
 };
 
 export type Accueil = {
-  /** Les collègues à présenter : le chef d'équipe d'abord, puis l'ordre du paquet. */
+  /** Les collègues à présenter, dans l'ordre du paquet. */
   collegues: CollegueAccueil[];
-  /** Le collègue qu'ouvre le bouton de « Vos collègues IA » : le chef d'équipe, sinon le premier. */
+  /** Le collègue qu'ouvre le bouton de « Vos collègues IA » : le premier, dans l'ordre du paquet. */
   cible: string | null;
   /** Trois au plus, dans l'ordre du §3 ; sinon les trois tâches générales, adressées à `cible`. */
   propositions: PropositionMontree[];
@@ -71,15 +70,19 @@ const MONTREES = 3;
 
 /**
  * Les trois tâches générales, sans application, quand aucune proposition n'est retenue (spec 03,
- * question ouverte 1 : un texte collé par la personne, à résumer, reformuler, ou dont extraire les
- * dates).
+ * question ouverte 1 : un texte collé par la personne, à reformuler, ou dont extraire les dates).
+ *
+ * Escouade (#576) : la première est la synthèse d'un document que la personne joint (un PDF ou un
+ * fichier texte, lu page par page sur le serveur), ou dont elle colle le texte. Chaque chiffre, date
+ * ou nom y porte sa page, et ce qui n'en a pas est marqué « à vérifier » : la règle du guide,
+ * « Faire la synthèse d'un document ».
  */
 export const TACHES_GENERALES: readonly Omit<PropositionMontree, "agentId">[] =
   [
     {
-      title: "Résumer un texte",
+      title: "Faire la synthèse d'un document",
       message:
-        "Je vais coller un texte dans mon prochain message. Résumez-le en cinq lignes au plus, en gardant les chiffres et les dates.",
+        "Je vais joindre un document à mon prochain message (un PDF ou un fichier texte), ou en coller le texte. Faites-en une synthèse en dix lignes au plus. Après chaque chiffre, date ou nom, indiquez entre parenthèses la page d'où il vient, par exemple (p. 4), ou le passage si le texte n'a pas de pages. Ce que vous ne retrouvez pas dans le document, marquez-le « à vérifier ».",
     },
     {
       title: "Reformuler un courrier",
@@ -159,8 +162,6 @@ export type AccueilDeps = {
     id: string;
     role: "admin" | "user";
   }) => Promise<readonly ProfilAccueil[]>;
-  /** Le marqueur de chef d'équipe d'un collègue (`teamLeadOf`, #80 et #81). */
-  chefDEquipe: (agentId: string) => Promise<boolean>;
   /** Les applications du déploiement, leurs outils et leurs droits (`listServers`). */
   serveurs: () => Promise<readonly ServeurAccueil[]>;
   /** Les applications que la personne a connectées avec son propre compte. */
@@ -176,8 +177,8 @@ export function createAccueil(deps: AccueilDeps) {
       closedEntryRefusal(catalogueEntry(serverId)) === null);
 
   /**
-   * Les collègues à présenter, le chef d'équipe d'abord, puis l'ordre du paquet ; et s'ils viennent
-   * du paquet ou, sans lui, des collègues intégrés.
+   * Les collègues à présenter, dans l'ordre du paquet (spec 16, question 12) ; et s'ils viennent du
+   * paquet ou, sans lui, des collègues intégrés.
    */
   async function colleguesDe(actor: {
     id: string;
@@ -194,22 +195,13 @@ export function createAccueil(deps: AccueilDeps) {
       duPaquet.length > 0
         ? duPaquet
         : visibles.filter((profil) => profil.systemOwned);
-    const marques = await Promise.all(
-      montres.map((profil) => deps.chefDEquipe(profil.id)),
-    );
-    const collegues = montres.map((profil, at) => ({
-      id: profil.id,
-      name: profil.name,
-      roleDescription: profil.roleDescription,
-      avatarSeed: profil.avatarSeed,
-      teamLead: marques[at] === true,
-    }));
-    // Tri stable : les chefs d'équipe d'abord, chacun à sa place dans l'ordre du paquet.
     return {
-      collegues: [
-        ...collegues.filter((collegue) => collegue.teamLead),
-        ...collegues.filter((collegue) => !collegue.teamLead),
-      ],
+      collegues: montres.map((profil) => ({
+        id: profil.id,
+        name: profil.name,
+        roleDescription: profil.roleDescription,
+        avatarSeed: profil.avatarSeed,
+      })),
       sansPaquet: duPaquet.length === 0,
     };
   }

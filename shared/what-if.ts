@@ -31,7 +31,7 @@ export const WHAT_IF_INITIATOR_WORDS: Record<WhatIfInitiator, string> = {
   handoff: "Another Bot",
   responsibility: "A goal it watches",
   memory: "A follow-up it set",
-  consultation: "A team lead consulting it",
+  consultation: "Another Bot consulting it",
 };
 
 /** What a computer action does: the boundary's own `intent`, less the two an app call has. */

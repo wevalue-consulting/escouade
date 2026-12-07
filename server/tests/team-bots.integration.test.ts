@@ -131,7 +131,8 @@ describe("Team Bots in PostgreSQL", () => {
       groups: [],
     });
     const seats = createComputerSeatResolver({
-      runsIsolated: (botId) => runsIsolated(database, botId),
+      runsIsolated: (botId, personId) =>
+        runsIsolated(database, botId, personId),
       bot: botOwnership(database),
       canIsolate: true,
     });
@@ -256,7 +257,13 @@ describe("Team Bots in PostgreSQL", () => {
     expect(listed.find((row) => row.id === bot)).not.toHaveProperty("people");
   });
 
-  test("the Bot reaches the owner's accounts, and a teammate's own only with consent", async () => {
+  /*
+   * Escouade (#601) : jamais le compte d'un autre. Upstream, the Bot reached its owner's account
+   * wherever the owner had connected the app, for anybody who talked to it: a teammate read the
+   * owner's Google Drive, or a server the owner had added by address. No account but the asker's,
+   * whoever gave the Bot the app: here nobody did, which upstream read as an administrator's grant.
+   */
+  test("the Bot never reaches its owner's accounts, and a teammate's own only with consent", async () => {
     const owner = await person();
     const teammate = await person();
     const bot = await privateBot(owner);
@@ -265,11 +272,37 @@ describe("Team Bots in PostgreSQL", () => {
       emails: [],
       groups: [],
     });
-    connected.set(owner.id, new Set(["github"]));
-    connected.set(teammate.id, new Set(["github", "gmail"]));
+    // The owner connected Google Drive, and a server added by address (no catalogue entry).
+    connected.set(owner.id, new Set(["google-drive", "github"]));
     const as = teamBots.credentialActorFor(teammate.id, bot);
-    expect(await as("github/search")).toBe(owner.id);
+    // The teammate has neither: their own account, which the call then asks them to connect.
+    expect(await as("google-drive/search_files")).toBe(teammate.id);
+    expect(await as("github/search")).toBe(teammate.id);
     expect(await as("shared-docs/search")).toBe(teammate.id);
+    // Unasked, in a check-in: never on any account through the owner's connection.
+    const unasked = await teamBots.unaskedOwnAccount(teammate.id, bot);
+    expect(await unasked?.("google-drive/search_files")).toBe(false);
+    expect(await unasked?.("github/search")).toBe(false);
+
+    // Connected: still their own, behind their consent, never the owner's.
+    connected.set(teammate.id, new Set(["google-drive", "github", "gmail"]));
+    for (const ref of ["google-drive/search_files", "github/search"]) {
+      const asked = await as(ref).catch((error: unknown) => error);
+      expect(asked).toBeInstanceOf(PluginRefusedError);
+      expect((asked as Error).message).toStartWith(TEAM_BOT_CONSENT_MARKER);
+    }
+    for (const serverId of ["google-drive", "github"]) {
+      await teamBots.consent(teammate, bot, serverId, "allow_always");
+      expect(await as(`${serverId}/search`)).toBe(teammate.id);
+      expect(await unasked?.(`${serverId}/search`)).toBe(true);
+    }
+    // The owner's own calls are theirs, as on any Bot of their own.
+    expect(
+      await teamBots.credentialActorFor(
+        owner.id,
+        bot,
+      )("google-drive/search_files"),
+    ).toBe(owner.id);
     expect(await teamBots.credentialActorFor(owner.id, bot)("gmail/send")).toBe(
       owner.id,
     );
@@ -280,7 +313,16 @@ describe("Team Bots in PostgreSQL", () => {
 
     await teamBots.consent(teammate, bot, "gmail", "allow_once");
     expect(await as("gmail/send")).toBe(teammate.id);
+    // Escouade (#601) : lire le compte ne dépense pas l'accord d'une fois ; seul l'appel qui part le
+    // dépense, une seule fois.
+    expect(await as("gmail/send")).toBe(teammate.id);
+    const spend = teamBots.spendOneTimeConsent(teammate.id, bot);
+    await spend("gmail/send");
+    await expect(spend("gmail/send")).rejects.toThrow(PluginRefusedError);
     await expect(as("gmail/send")).rejects.toThrow(PluginRefusedError);
+    // Rien à dépenser là où rien n'est demandé : un serveur sans compte de la personne, son Bot.
+    await spend("shared-docs/search");
+    await teamBots.spendOneTimeConsent(owner.id, bot)("gmail/send");
 
     await teamBots.consent(teammate, bot, "gmail", "allow_always");
     expect(await as("gmail/send")).toBe(teammate.id);

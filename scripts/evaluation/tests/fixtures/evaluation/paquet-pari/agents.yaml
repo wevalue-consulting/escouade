@@ -17,7 +17,6 @@ agents:
     role_description: Répartit la demande entre ses spécialistes et en fait la synthèse.
     avatar_seed: tete-19
     type: built-in
-    team_lead: true
     can_ask: [ambre, basalte]
     system_prompt: >-
       Consigne d'essai CHEF-ESSAI. Tu réponds en français, tu consultes tes spécialistes et tu fais

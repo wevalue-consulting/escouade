@@ -8,6 +8,10 @@ selon les arbitrages de Félix ([#68](https://github.com/wevalue-consulting/esco
 deux revues Elephant-Goldfish, puis le retour de la session de pilotage de Félix sur la PR
 [#72](https://github.com/wevalue-consulting/escouade/pull/72).
 
+Spec 17 (décidée le 7 décembre 2026, pas encore livrée) : sur une instance à services, une
+organisation Grist et un compte de service par service remplacent la seule organisation réservée
+(question 9). Voir la [spec 17](17-cloisonnement-entre-services.md).
+
 Étape : v1 pour Grist sur la première instance, pilote administration pour Docs. Lot : briques
 publiques.
 

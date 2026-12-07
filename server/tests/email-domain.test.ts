@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { emailDomainAllowed } from "../src/auth/email-domain";
+import {
+  emailAddressAllowed,
+  emailDomainAllowed,
+  normalizeEmailAddress,
+} from "../src/auth/email-domain";
 
 // Why this exists at all, and what it cannot do, is in `server/src/auth/email-domain.ts`.
 describe("whether an address may sign in", () => {
@@ -62,5 +66,65 @@ describe("whether an address may sign in", () => {
   test("an entry that names no domain matches nothing", () => {
     // config.ts refuses this at start-up rather than shipping it; belt and braces here.
     expect(emailDomainAllowed("a@example.com", [""])).toBe(false);
+  });
+});
+
+/*
+ * Escouade (#633, spec 17, question 17) : la liste d'adresses admises (`SIGNIN_ALLOWED_EMAILS`), qui
+ * réserve une instance à un service. Mêmes règles d'écriture que les domaines, correspondance exacte.
+ */
+describe("Escouade (#633) : une adresse est-elle dans la liste des adresses admises ?", () => {
+  test("une liste vide admet tout le monde : rien ne change sans liste", () => {
+    expect(emailAddressAllowed("qui@importe.test", [])).toBe(true);
+    expect(emailAddressAllowed(null, [])).toBe(true);
+  });
+
+  test("une adresse nommée est admise, une autre du même domaine est refusée", () => {
+    const liste = ["alice@finances.test"];
+    expect(emailAddressAllowed("alice@finances.test", liste)).toBe(true);
+    expect(emailAddressAllowed("bruno@finances.test", liste)).toBe(false);
+  });
+
+  test("les deux côtés sont ramenés à une seule écriture", () => {
+    expect(
+      emailAddressAllowed("Alice@Finances.TEST.", [" alice@finances.test "]),
+    ).toBe(true);
+    expect(
+      emailAddressAllowed("alice@finances.test", ["ALICE@@finances.test"]),
+    ).toBe(false);
+    expect(emailAddressAllowed("a@exämple.com", ["a@xn--exmple-cua.com"])).toBe(
+      true,
+    );
+    expect(normalizeEmailAddress(" Alice@Exämple.COM. ")).toBe(
+      "alice@xn--exmple-cua.com",
+    );
+  });
+
+  test("correspondance exacte : ni sous-adresse, ni sous-domaine, ni partie locale à un second @", () => {
+    const liste = ["alice@finances.test"];
+    expect(emailAddressAllowed("alice+x@finances.test", liste)).toBe(false);
+    expect(emailAddressAllowed("alice@rh.finances.test", liste)).toBe(false);
+    expect(emailAddressAllowed("alice@finances.test@evil.test", liste)).toBe(
+      false,
+    );
+    expect(
+      emailAddressAllowed("x@evil.test@finances.test", [
+        "x@evil.test@finances.test",
+      ]),
+    ).toBe(false);
+  });
+
+  test("une adresse illisible est refusée dès que la liste existe", () => {
+    for (const value of [
+      null,
+      undefined,
+      "",
+      "alice",
+      "alice@",
+      "@finances.test",
+    ]) {
+      expect(emailAddressAllowed(value, ["alice@finances.test"])).toBe(false);
+    }
+    expect(normalizeEmailAddress("finances.test")).toBeUndefined();
   });
 });

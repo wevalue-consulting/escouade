@@ -20,12 +20,14 @@ export const MINIMUM_TESTS = 400;
 /**
  * Escouade (#406) : les fichiers de test que la suite laisse de côté, parce qu'un job de la CI à eux
  * les lance. Le banc Docker du superviseur tourne dans « superviseur (banc Docker) », où Docker est
- * requis ; dans une part, sans Docker, il n'était qu'un test sauté de plus. Des chemins exacts,
- * depuis la racine du dépôt : `bun test --path-ignore-patterns` les lit comme des motifs, et un
- * chemin sans joker ne retire que lui-même.
+ * requis ; dans une part, sans Docker, il n'était qu'un test sauté de plus. De même pour le banc de
+ * la sortie réseau des ordinateurs (#550), dans « sortie réseau des ordinateurs (banc Docker) ». Des
+ * chemins exacts, depuis la racine du dépôt : `bun test --path-ignore-patterns` les lit comme des
+ * motifs, et un chemin sans joker ne retire que lui-même.
  */
 export const RUN_BY_THEIR_OWN_JOB = [
   "supervisor/tests/docker.integration.test.ts",
+  "tests/sortie-reseau.docker.test.ts",
 ];
 
 export interface Shard {

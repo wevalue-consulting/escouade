@@ -980,11 +980,11 @@ export const pluginGrants = pgTable(
      * Whether an administrator made this grant (`admin`, or null on every row from before this
      * column) or the Bot's owner gave one of their own apps to their own Bot (`owner`).
      *
-     * NOT BOOKKEEPING: IT DECIDES WHOSE ACCOUNT A CALL USES. On a published Team Bot, an
-     * administrator's grant of a personal app goes out on the owner's account wherever the owner
-     * connected it — `credentialActorFor` in `team-bots/team-bots.ts`. An owner's grant never does:
-     * it always uses the asking person's own account. Otherwise publishing a Bot would hand every
-     * teammate the owner's mailbox, which nobody decided except by giving the Bot their own Gmail.
+     * It decides who may take the grant back: an owner's grant, its owner too (`givenByOwner`).
+     * Upstream it also decided whose account a call used: an administrator's grant of a personal
+     * app went out on a published Team Bot's owner's account wherever the owner had connected it.
+     * Escouade (#601) : no grant does any more. Every call uses the asking person's own account
+     * (`credentialActorFor` in `team-bots/team-bots.ts`).
      *
      * Nullable, null read as `admin`, for the rolling deploy `docs/development.md` describes: a
      * replica from before this column only ever wrote an administrator's grant.

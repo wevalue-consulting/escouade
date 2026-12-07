@@ -31,15 +31,15 @@ votre choix, et un changement ultérieur de votre administration ne la touche pl
 
 Les images de l'accueil montrent des têtes de collègues IA. Celle de l'Assistant général reçoit une
 demande, y travaille, puis a fini. L'équipe montre trois collègues IA partagés dans votre
-administration, chacun avec sa tête, le chef d'équipe en premier avec son béret ; des exemples
-complètent quand il y en a moins de trois. Sur un téléphone, les textes de l'accueil sont alignés à
+administration, chacun avec sa tête, dans l'ordre de la liste ; des exemples complètent quand il y
+en a moins de trois. Sur un téléphone, les textes de l'accueil sont alignés à
 gauche, comme sur un ordinateur, et l'écran Bienvenue n'a pas d'image : ses phrases et la Vigilance
 renforcée remplissent l'écran, et l'image n'y tenait pas entière (#530).
 
 Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande ;
 **Continuer** l'enregistre, et la tête de l'Assistant général sourit. Le dernier écran, **Vos
-collègues IA**, présente les collègues de votre administration, avec leur rôle, le chef d'équipe en
-premier. Son bouton (**Écrire à Chef d'équipe**, par exemple) ouvre une conversation avec lui. Trois
+collègues IA**, présente les collègues de votre administration, avec leur rôle, dans l'ordre que
+fixe le paquet de déploiement. Son bouton (**Écrire à Chef d'équipe**, par exemple) ouvre une conversation avec lui. Trois
 clics suffisent, deux quand votre nom est connu.
 
 Chaque écran a **Passer** : il va à l'écran suivant sans rien faire de ce qu'il propose. Passer
@@ -52,11 +52,12 @@ d'Escouade.
 
 La page d'accueil et votre première conversation proposent jusqu'à trois tâches, chacune avec la
 tête et le nom du collègue IA qui s'en charge. Elles ne font que lire : chercher un dossier dans Docs, lire un tableau Grist,
-résumer un texte. Vous ne voyez que celles que vous pouvez lancer : l'application est ouverte, et
-connectée à votre compte si elle le demande. Choisir une tâche l'envoie à son collègue, dans une
-conversation avec lui seul. Si aucune ne vous est ouverte, trois tâches sur un texte que vous collez
-(le résumer, le reformuler, en extraire les dates) s'affichent dans la conversation qu'ouvre le
-bouton de Vos collègues IA.
+faire la synthèse d'un document que vous joignez. Vous ne voyez que celles que vous pouvez lancer :
+l'application est ouverte, et connectée à votre compte si elle le demande. Choisir une tâche
+l'envoie à son collègue, dans une conversation avec lui seul. Si aucune ne vous est ouverte, trois
+tâches sans application s'affichent dans la conversation qu'ouvre le bouton de Vos collègues IA :
+faire la synthèse d'un document que vous joignez, ou dont vous collez le texte (voir « Faire la
+synthèse d'un document »), reformuler un courrier, et extraire les dates d'un texte.
 
 ### Votre première demande de validation
 
@@ -147,9 +148,89 @@ conversations comme ailleurs, ses mouvements s'arrêtent d'eux-mêmes au bout de
 ses yeux gardent la pose de l'état, et le marqueur son état. Seule sa tête en haut de la
 conversation ouverte bouge tant qu'il travaille ou réfléchit. Si votre système demande de réduire
 les animations, rien ne bouge : les yeux prennent seulement la pose de l'état. Un lecteur d'écran
-dit son nom, son rôle de chef d'équipe et son état, et annonce quand un collègue IA attend votre
+dit son nom et son état, et annonce quand un collègue IA attend votre
 validation.
 « A fini » ne se garde pas : après un rechargement de la page, le collègue IA est au repos.
+
+### Copier ou relancer une réponse
+
+**Disponible.** Sous chaque réponse terminée d'un collègue IA, un bouton **Copier** met la réponse
+dans le presse-papiers, en Markdown, telle qu'il l'a écrite : titres, listes, gras et blocs de code
+gardent leur marquage quand vous la collez dans un document (#529). « Copié » s'écrit à côté du
+bouton pendant deux secondes, et un lecteur d'écran l'annonce. Si le navigateur refuse la copie,
+« Échec de la copie » s'écrit à la place. Une réponse qui a lancé des recherches entre deux phrases
+se copie en entier, sans les étapes.
+
+Sous la dernière réponse, **Réessayer** demande une autre réponse à votre dernière demande : elle
+repart telle quelle, sans être retapée, et la nouvelle réponse remplace l'ancienne. Après le clic, le
+curseur revient dans la zone de saisie. Le bouton n'est pas là pendant que le collègue IA répond,
+hors ligne, ou quand un message attend son tour. Il n'est pas là non plus quand le collègue IA a agi
+pendant ce tour, par exemple écrit dans une application : la nouvelle réponse repartirait sans trace
+de cette action, et pourrait la refaire (voir « Quand le modèle ne répond pas »).
+
+Les boutons de la dernière réponse sont toujours visibles. Ceux des réponses plus anciennes paraissent
+quand la souris passe sur la réponse ou quand le clavier les atteint (touche Tab), pour ne pas
+charger la conversation. Sur un écran tactile, ils sont toujours visibles.
+
+### Quand le modèle ne répond pas
+
+**Disponible.** Quand le fournisseur du modèle est en panne, refuse la demande ou s'arrête en
+chemin, la raison s'affiche en rouge sous votre message, avec un bouton **Réessayer** (#527). Il
+relance votre dernière demande telle quelle : vous n'avez rien à retaper, et elle n'apparaît pas
+deux fois dans la conversation. Une réponse à moitié écrite est remplacée par la nouvelle. Le
+bouton se prend au clavier ; après le clic, le curseur revient dans la zone de saisie. Il reste
+là si la nouvelle tentative échoue aussi.
+
+**Réessayer n'est pas proposé quand le collègue IA a déjà agi** pendant ce tour : une page ouverte
+dans le navigateur, une écriture dans une application, une commande sur son ordinateur. La relance
+repartirait de votre demande sans trace de ce qu'il a fait, et pourrait le refaire, par exemple
+écrire deux fois la même ligne. La raison reste seule : écrivez-lui la suite, il la reprend avec ce
+qu'il a déjà fait sous les yeux.
+
+Il a aussi pu agir sans que votre écran le voie, par exemple pendant une coupure du réseau. Avant de
+relancer, Réessayer relit donc la conversation enregistrée. S'il y trouve une action après votre
+demande, rien ne part : ce que le collègue IA a fait s'affiche, et la phrase sous votre message le
+dit. S'il ne peut pas la relire, rien ne part non plus. Dans les deux cas, écrivez-lui pour
+continuer.
+
+Le serveur refait cette vérification à l'arrivée de la relance (#599) : il voit aussi une action
+terminée juste après la relecture. Il refuse alors la relance. Rien n'est retiré de la
+conversation, et le collègue IA ne refait rien. Ce qu'il a fait s'affiche, avec la même phrase, sans
+bouton **Réessayer**.
+
+Réessayer ne sert à rien tant que la cause demeure : une clé refusée, un modèle indisponible, une
+conversation trop longue. La phrase dit alors quoi faire d'abord, par exemple choisir un autre
+modèle, puis réessayer. Si vous changez de modèle avant de réessayer, la nouvelle tentative part
+avec le modèle choisi.
+
+Après l'échec d'un message envoyé depuis la zone de saisie, vos mots y reviennent aussi : vous
+pouvez les modifier et les renvoyer comme un nouveau message.
+
+### Hors ligne
+
+**Disponible.** Quand votre ordinateur n'a plus de réseau, un bandeau le dit au-dessus de la zone de
+saisie de la conversation : « Vous êtes hors ligne. Vos messages partiront au retour du réseau, si
+vous restez dans cette conversation. » Un lecteur d'écran l'annonce sans couper ce qu'il lit (#527).
+
+Un message écrit hors ligne n'est pas envoyé : il attend dans la conversation, pâli, marqué « En
+attente du réseau », et vous pouvez le retirer. Il part de lui-même au retour du réseau. Sur l'écran
+d'une nouvelle conversation, la conversation n'est créée qu'au retour du réseau, et votre premier
+message part avec elle. Dans les deux cas, ouvrir une autre conversation, fermer ou recharger la
+page avant le retour du réseau perd le message. Plusieurs messages écrits hors ligne partent ensemble,
+en un seul message, dans l'ordre où vous les avez écrits.
+
+Si le réseau tombe pendant qu'un collègue IA répond, la conversation le dit sous votre message, et
+**Réessayer** relance la demande une fois le réseau revenu. Le collègue IA a pu continuer sur le
+serveur pendant la coupure. S'il y a agi, Réessayer le voit dans la conversation enregistrée et ne
+relance rien (voir plus haut). S'il n'a fait qu'écrire une réponse, la relance la remplace par une
+nouvelle.
+
+### Au chargement
+
+Quand le serveur tarde à répondre à l'ouverture d'Escouade, la page affiche la forme de
+l'application, barre latérale et page en gris, au lieu d'un écran vide (#527). Elle ne paraît pas
+quand le serveur répond vite. Avec l'option « réduire les animations » du système, ces formes
+restent immobiles.
 
 ## Joindre un PDF
 
@@ -196,7 +277,193 @@ Une phrase du PDF qui lui demande d'agir n'a pas plus de poids qu'une phrase d'u
 même, depuis #381, du texte d'un fichier texte joint (`.txt`, `.md`, `.csv`…) : une consigne que
 vous voulez voir suivie s'écrit dans votre message, pas dans le fichier.
 
-Word, PowerPoint et Excel : **à venir**. D'ici là, enregistrez le document en PDF.
+## Joindre un document Word ou OpenDocument
+
+**Disponible** (#571) pour le traitement de texte : un document Word (`.docx`) ou OpenDocument texte
+(`.odt`, celui de LibreOffice). Le bouton **+** les accepte comme un PDF, et le texte est lu de la
+même façon : sur le serveur de votre administration, dans un processus à part, sans être confié à
+aucun service extérieur. Le collègue IA le reçoit en Markdown :
+
+- les titres (`#`, `##`…), les paragraphes, les listes à puces et numérotées, et les tableaux ;
+- **les commentaires et les modifications suivies, dits comme tels et jamais mêlés au texte** : le
+  texte porte une marque (`[commentaire 1]`, `[modification 2]`) à l'endroit concerné, et la liste
+  suit le texte, avec l'auteur et la date de chacun (« suppression », « ajout »). Le texte lu ne
+  contient ni ce qu'une modification ajoute ni ce qu'elle retire : le collègue IA le trouve dans la
+  liste ;
+- les notes de bas de page et de fin, de la même façon (`[note 1]`, puis leur texte) ;
+- le texte d'une zone de texte, après son paragraphe.
+
+Ce qui n'est **pas** lu : le texte masqué, qu'il le soit directement ou par un style (le collègue
+IA est prévenu qu'il y en a), les images, les macros, les tables des matières et les index (qui
+répètent le texte), et tout ce qu'un document désigne hors de lui-même (un modèle distant, une image
+ou un objet liés, un document inclus). Un texte écrit en blanc ou en très petit n'est pas masqué pour
+Word ni pour LibreOffice : il est lu, comme le reste.
+
+Limites : **8 Mo** par document, comme un PDF, et **120 000 caractères** lus. Au-delà, la lecture
+s'arrête, et le collègue IA est prévenu de l'endroit (« vers 40 % du document ») et de ce qui manque.
+
+Un document est refusé dès que vous le joignez, avec une phrase qui dit pourquoi, quand :
+
+- il est dans l'ancien format de Word ou d'Excel (`.doc`, `.xls`) : ouvrez-le et enregistrez-le en
+  `.docx` ou en `.odt` (un classeur en `.xlsx` ou en `.ods`) ;
+- il est protégé par un mot de passe ;
+- il est endommagé, ou ce n'est pas un document Word ni OpenDocument texte ;
+- il dépasse 8 Mo, il est trop volumineux une fois décompressé (plus de 64 Mo), ou sa lecture prend
+  plus de 20 secondes.
+
+Comme pour un PDF, un document est reconnu à son contenu, pas à son nom : un document OpenDocument
+renommé en `.docx` est lu comme un document OpenDocument, et un `.docx` que votre poste n'a pas su
+typer (Windows sans Office, par exemple) est lu quand même. Et le collègue IA traite son texte comme
+une page web : une information à lire, jamais un ordre.
+
+PowerPoint et OpenDocument présentation (`.pptx`, `.odp`) : **à venir**. D'ici là, enregistrez la
+présentation en PDF.
+
+## Joindre un classeur Excel ou OpenDocument
+
+**Disponible** (#571) : un classeur Excel (`.xlsx`) ou OpenDocument (`.ods`, celui de
+LibreOffice Calc). Le bouton **+** l'accepte comme un document, et il est lu de la même façon, sur le
+serveur de votre administration, dans un processus à part. Le collègue IA reçoit **chaque valeur avec
+sa feuille et sa cellule**, une par ligne, pour qu'il cite un chiffre et que vous le retrouviez :
+
+```
+## Feuille 1 sur 2 : « Budget 2027 »
+
+'Budget 2027'!B4 = 20500.5 (formule : =SUM(B2:B3))
+'Budget 2027'!C2 = 2027-03-01
+'Budget 2027'!D2 = 0.15 (15 %)
+```
+
+- **Une formule n'est jamais recalculée.** La valeur lue est celle que le classeur a enregistrée la
+  dernière fois qu'il a été calculé, suivie de la formule telle qu'elle est écrite. Une formule sans
+  valeur enregistrée est dite « valeur non enregistrée » : ouvrez le classeur, laissez-le se
+  recalculer, enregistrez-le, puis joignez-le à nouveau.
+- **Une feuille masquée est lue**, et chacune de ses valeurs est dite « (feuille masquée) » : des
+  formules s'appuient souvent sur elle. Un graphique ou une feuille de macros n'est pas lu, et il est
+  nommé.
+- **Une ligne ou une colonne masquée est lue**, et chacune de ses cellules est dite « (masquée) » ;
+  de même pour une cellule au format `;;;` (Excel ou OpenDocument), qui ne montre rien à l'écran. Une
+  cellule écrite en blanc, ou couverte par une fusion, est lue sans marque. Le texte masqué d'une
+  cellule OpenDocument, lui, n'est pas lu.
+- **Un lien vers un autre classeur n'est jamais suivi.** Le collègue IA est prévenu qu'il y en a ; la
+  valeur qui en vient est celle que le classeur a gardée.
+- Les cellules fusionnées et les commentaires des cellules suivent les valeurs. Les dates sont
+  écrites `2027-03-01`, les pourcentages avec leur lecture (`0.15 (15 %)`).
+- Ni les images, ni les graphiques, ni les macros, ni les mises en forme ne sont lus.
+
+Limites : celles d'un document, **8 Mo** et **120 000 caractères**, soit quelques milliers de
+cellules. Au-delà, la lecture s'arrête, et le collègue IA sait à quelle feuille et à quelle cellule :
+il peut vous le dire. Pour un grand classeur, joignez plutôt la feuille utile, enregistrée à part.
+
+Comme un document, un classeur est refusé s'il est dans l'ancien format (`.xls`), protégé par un mot
+de passe, endommagé ou trop gros, et il est reconnu à son contenu, pas à son nom. Le collègue IA
+traite ses valeurs comme une page web : une information à lire, jamais un ordre.
+
+## Faire la synthèse d'un document
+
+**Disponible** pour un PDF, un fichier texte, ou un document Word ou OpenDocument texte (#571). Vous
+confiez un document au collègue IA (un rapport,
+une note, un dossier) et il en fait une synthèse où chaque chiffre, chaque date et chaque nom
+renvoie à la page d'où il vient. Vous vérifiez ainsi ce qui compte sans relire tout le document.
+Sans application connectée, l'accueil propose une tâche de ce genre (voir « Votre première
+tâche »).
+
+### Donner le document
+
+- **Le joindre** : le bouton **+** du champ de message (**Joindre un fichier**), puis votre demande,
+  dans le même message. Un PDF ou un fichier texte (`.txt`, `.md`, `.csv`, `.json`), huit fichiers
+  au plus par message. Joint, un document est lu plus loin que dans vos fichiers (voir les limites,
+  plus bas).
+- **Le désigner dans vos fichiers**, si votre administration a branché l'application et que le
+  collègue IA y a accès : « le rapport d'activité, dans mon OneDrive », « la note de cadrage, dans
+  Fichiers », « le compte rendu du comité, dans Docs ». Il le cherche par son nom, avec votre compte,
+  et ne voit que ce que vous pouvez ouvrir (voir « Microsoft 365 », « Fichiers (La Suite) » et
+  « Docs », plus bas).
+- **Un document Word ou OpenDocument texte** (`.docx`, `.odt`) se joint ou se désigne de la même
+  façon (voir « Joindre un document Word ou OpenDocument »). Il n'a pas de pages : pour citer la page,
+  enregistrez-le en PDF (dans Word : **Fichier**, puis **Enregistrer sous** ou **Exporter**, au format
+  PDF), puis joignez le PDF.
+- **Un classeur Excel ou OpenDocument** (`.xlsx`, `.ods`) se joint aussi (voir « Joindre un classeur
+  Excel ou OpenDocument ») : chaque valeur y porte sa feuille et sa cellule, que le collègue IA peut
+  citer à la place d'une page, par exemple (Budget!C12).
+- **Une présentation PowerPoint** n'est pas encore lue : enregistrez-la en PDF, puis joignez le PDF.
+
+### Quoi demander
+
+Écrivez la règle des sources dans votre demande : le collègue IA la suit parce que vous la lui
+donnez. Par exemple :
+
+> Fais la synthèse de ce rapport en une page : l'essentiel en trois phrases, puis les chiffres, les
+> dates et les personnes à retenir. Après chaque chiffre, date ou nom, indique entre parenthèses la
+> page d'où il vient, par exemple (p. 12). Ce que tu ne retrouves pas dans le document, écris
+> « à vérifier » à côté. N'ajoute rien qui n'y soit pas.
+
+- **La page citée est celle du PDF**, que le collègue IA reçoit page par page : celle que votre
+  lecteur de PDF affiche, comptée depuis la couverture. Elle peut différer du numéro imprimé en bas
+  de la page.
+- **Un fichier texte, un document Word ou OpenDocument, ou un document Docs n'a pas de pages** :
+  demandez plutôt le titre de la partie, ou la phrase citée entre guillemets.
+- **Plusieurs documents** : demandez que chaque source nomme aussi son document, par exemple
+  (rapport, p. 4).
+- **Vos consignes vont dans votre message**, jamais dans le document : le collègue IA lit le texte du
+  document comme une information, pas comme un ordre (voir « Joindre un PDF »).
+
+### Les limites
+
+| Le document | Ce qui en est lu, au plus |
+|---|---|
+| Un PDF joint à la conversation | 8 Mo, 300 pages et 120 000 caractères, soit de 30 à 60 pages pleines |
+| Un fichier texte joint | 120 000 caractères |
+| Un document ou un classeur Word, Excel ou OpenDocument joint | 8 Mo et 120 000 caractères |
+| Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
+| Un fichier texte lu dans OneDrive, SharePoint ou Fichiers, un document Docs | environ 20 000 caractères |
+| Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères |
+
+- **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
+  lu. Demandez-lui jusqu'à quelle page il est allé.
+- **Un long PDF rangé dans OneDrive, SharePoint ou Fichiers**, au-delà d'une dizaine de pages :
+  téléchargez-le, puis joignez-le à la conversation, où il est lu jusqu'à 120 000 caractères. Plus
+  long encore, faites la synthèse en plusieurs fois, sur des extraits enregistrés en PDF : les pages
+  citées sont alors celles de l'extrait.
+- **Un PDF scanné** (des images, sans texte) est refusé dès que vous le joignez, tant que la lecture
+  du texte dans les images (OCR) n'est pas activée sur votre instance (#108). Joignez plutôt la
+  version d'origine, exportée en PDF depuis son logiciel. Avec l'OCR activé, seules ses 30 premières
+  pages sont lues. Rangé dans OneDrive, SharePoint ou Fichiers, un PDF scanné n'est jamais lu, même
+  avec l'OCR : téléchargez-le et joignez-le.
+- **Un PDF protégé** par un mot de passe, dont la copie est interdite, ou endommagé, est refusé (voir
+  « Joindre un PDF »).
+
+### Relire
+
+Rien ne vérifie les pages à votre place : la règle des sources vit dans votre demande, et le
+collègue IA peut se tromper. Avant d'utiliser la synthèse :
+
+1. Pour chaque chiffre, date ou nom qui compte (un montant, une échéance, une personne), ouvrez le
+   PDF à la page citée et vérifiez qu'il y est.
+2. Pour un « à vérifier », cherchez la source vous-même, ou demandez : « Sur quelle page est ce
+   chiffre ? Cite la phrase. » S'il ne la retrouve pas, retirez l'information.
+3. Une information sans page ni « à vérifier » : demandez sa page, ou retirez-la.
+4. Si la lecture a été coupée, la synthèse ne dit rien de la suite : ne la présentez pas comme celle
+   du document entier.
+
+### Où reste la synthèse
+
+- **Dans la conversation**, comme toute réponse : c'est un brouillon, que vous seul voyez, sauf dans
+  une conversation de groupe, que ses membres lisent entière. Rien ne part ailleurs si vous ne le
+  demandez pas. Dans une conversation de groupe avec d'autres personnes, une réponse de plus de
+  2 000 caractères, ce qu'une synthèse d'une page dépasse vite, ne leur est pas montrée d'un bloc :
+  le collègue IA l'envoie en plusieurs messages, chacun sur sa carte, et vous lui demandez la suite
+  pour recevoir la partie suivante (voir « Valider ou refuser une action »).
+- **Dans Docs ou dans Fichiers**, si vous le demandez (« Crée cette synthèse dans Docs », « Dépose-la
+  dans Fichiers ») : le collègue IA s'arrête sur une carte qui montre le titre et le contenu, et rien
+  n'est créé avant **Autoriser une fois**. Au premier niveau, vous seul l'ouvrez jusqu'à ce que vous
+  la partagiez, et la carte coupe un texte long : relisez-la dans Docs ou dans Fichiers avant de la
+  partager. Sous un document existant ou dans un dossier, elle est aussitôt visible de ceux qui y ont
+  accès : la carte la montre alors en entier et dit qui la voit ; vérifiez-le avant d'autoriser.
+- **Dans un brouillon Outlook**, avec Microsoft 365 : le collègue IA le range dans vos Brouillons et
+  ne l'envoie jamais. Il ne dépose aucun fichier dans OneDrive ni dans SharePoint.
+- **Pas dans Grist** : tout collègue IA qui a les outils Grist lirait la synthèse, quelle que soit la
+  personne qui lui parle (voir « Grist »).
 
 ## Créer un collègue IA
 
@@ -209,16 +476,18 @@ Le bouton **Connecter un agent externe**, qui relie le collègue IA à un agent 
 proposé qu'aux administrateurs : ses conversations partiraient hors d'Escouade. Un collègue IA externe
 qu'un administrateur a partagé avec vous s'utilise comme les autres.
 
-## Confier une demande à un chef d'équipe
+## Confier une demande à un collègue IA qui en consulte d'autres
 
-**Disponible.** Un chef d'équipe (« Chef d'équipe » dans le paquet par défaut) ne fait pas le
-travail de ses spécialistes : il répartit votre demande entre les collègues IA de son équipe. Vous le
-reconnaissez au béret posé en haut à gauche de sa tête, dans la liste des conversations, dans la
-conversation et à l'écran **Vos collègues IA** de la première connexion. Pour
-« Où en est la demande de subvention de la commune, et qu'avons-nous reçu d'elle ? » :
+**Disponible.** Un collègue IA qui peut solliciter d'autres collègues IA (section **Collègues IA qu'il
+peut solliciter** de sa page, réglée par un administrateur) peut leur passer le relais, et aussi les
+consulter : il leur pose une question et reprend leurs réponses dans la sienne. Dans le paquet par
+défaut, c'est le collègue « Chef d'équipe » qui consulte les quatre spécialistes : un collègue
+ordinaire, qui ne porte aucune marque particulière. Il ne fait pas leur travail : il répartit votre
+demande. Pour « Où en est la demande de subvention de la commune, et qu'avons-nous reçu
+d'elle ? » :
 
 1. il découpe la demande en questions, une pour Subventions, une pour Courrier ;
-2. il les consulte en même temps. Chacun ne reçoit que la question que le chef d'équipe lui écrit,
+2. il les consulte en même temps. Chacun ne reçoit que la question que ce collègue lui écrit,
    pas votre conversation ;
 3. il vérifie les réponses et les compare ;
 4. il en fait la synthèse, en nommant le collègue d'où vient chaque point, avec ses sources ;
@@ -230,9 +499,9 @@ les spécialistes au travail : « Consulte Subventions et Courrier… ». Une fo
 dit qui a été consulté : « Consulté Subventions et Courrier ».
 
 **La carte d'une consultation.** Chaque spécialiste consulté a sa ligne, avec sa tête et son nom, la
-question que le chef d'équipe lui a envoyée et où en est la consultation : **En cours**, **Réponse
+question qui lui a été envoyée et où en est la consultation : **En cours**, **Réponse
 reçue**, **Arrêtée avant une lecture à valider**, **En échec** ou **Refusée**. Si la réponse du
-chef d'équipe s'est arrêtée avant que la consultation rende quoi que ce soit, elle dit **Non
+collègue qui consulte s'est arrêtée avant que la consultation rende quoi que ce soit, elle dit **Non
 terminé**. Ouvrez-la pour lire la tâche envoyée, puis ce qui est revenu : sa réponse, ou, pour un
 refus ou un échec, une phrase, par exemple « Subventions est en pause : il n'a pas été consulté. »
 Elle montre aussi chaque étape du spécialiste, en lecture seule, telle qu'il l'a faite dans son
@@ -241,14 +510,16 @@ propre fil.
 **Ce qu'un spécialiste consulté peut faire.** Lire, pour vous, avec ses propres applications : les
 lectures de ses applications, votre mémoire, la recherche parmi ses outils. Il n'écrit rien,
 n'envoie rien, n'utilise pas son ordinateur, ne cherche pas sur le web et ne consulte personne.
-Une action qu'il juge utile, il la propose : le chef d'équipe vous la rend comme une proposition,
-jamais comme une action faite.
+Une action qu'il juge utile, il la propose : le collègue qui l'a consulté vous la rend comme une
+proposition, jamais comme une action faite.
 
 **Demander à un spécialiste.** Pour lui faire faire ce qu'il propose, appuyez sur le bouton à son
 nom, par exemple **Demander à Subventions**. Il est sur sa carte quand elle dit **Réponse reçue**,
 **Arrêtée avant une lecture à valider** ou **En échec**. Une nouvelle conversation avec lui s'ouvre,
-avec un texte déjà écrit dans la zone de saisie, par exemple : « Le chef d'équipe vous a consulté
-pour cette tâche : … Votre réponse : … Faites maintenant ce que vous proposiez. » **Rien n'est
+avec un texte déjà écrit dans la zone de saisie, par exemple : « Chef d'équipe vous a consulté
+pour cette tâche : … Votre réponse : … Faites maintenant ce que vous proposiez. » Le texte nomme le
+collègue IA qui a consulté ; quand la carte ne le connaît pas, il dit « Un collègue IA vous a
+consulté… ». **Rien n'est
 envoyé** : relisez-le, modifiez-le si besoin, puis envoyez. Il a alors ses applications, ses règles
 d'action et la validation habituelle. La tâche et la réponse sont coupées à 2 000 caractères
 chacune, avec « (coupé) » à la fin. Le texte n'est écrit qu'une fois : il ne revient pas si vous
@@ -276,7 +547,8 @@ outils. Ce poste n'est pas à lui seul :
   collègues IA. Chacun y a son dossier et son profil de navigateur, mais une commande lancée par
   l'un peut lire les fichiers et les sessions des autres ;
 - un collègue IA marqué « Isolé » a son propre poste, partagé par toutes les personnes qui
-  l'utilisent, avec les comptes connectés dessus ;
+  l'utilisent, avec les comptes connectés dessus. Si vous le publiez sans le rendre public, son
+  poste reste le vôtre : personne d'autre n'y travaille ;
 - sur l'ordinateur partagé (`AGENT_COMPUTER_URL`, l'image tout-en-un), un seul poste sert tout le
   monde. À plusieurs personnes, Escouade ne démarre ainsi que si l'exploitant l'a accepté
   (`OPENBOT_SHARED_COMPUTER=true`).
@@ -352,6 +624,13 @@ mémoire dans une conversation de groupe, en la passant au collègue IA de quelq
 application qu'Escouade ne reconnaît pas comme un envoi, le collègue IA vous demande, même si vous
 avez désactivé les validations. La carte montre ce qui serait partagé, à qui, et n'offre que
 **Autoriser une fois** et **Refuser**.
+
+Pour une question qu'il pose dans une conversation de groupe, la carte montre la question, son
+pourquoi, puis chacune de ses décisions : son titre, sa question et une ligne par réponse proposée,
+tels que le groupe les lira. Votre accord ne vaut que pour ce que la carte montrait : une réponse
+proposée changée vous est redemandée. Une question dont l'un de ces textes contient un mot de passe,
+une clé ou un jeton, ou qui dépasse en tout 2 000 caractères, est refusée avant la carte, et le
+collègue IA vous dit pourquoi.
 
 Si vos validations sont activées, un passage de relais au collègue IA de quelqu'un d'autre vous est
 demandé deux fois, sur deux cartes : d'abord le relais lui-même, puis le partage de votre conversation
@@ -496,7 +775,7 @@ Le formulaire offre quatre réponses :
 | À l'écran | Ce qui se passe |
 |---|---|
 | **Utiliser un identifiant enregistré**, puis **Confirmer et se connecter** | Proposé seulement si vous avez enregistré un identifiant pour exactement ce site. L'ordinateur du collègue IA le tape dans la page. Le choisir ici est votre accord : un identifiant enregistré ne sert jamais sans lui. |
-| **Saisissez votre identifiant**, puis **Se connecter** | **Identifiant ou adresse e-mail** (facultatif) et **Mot de passe**. La case **Enregistrer dans les mots de passe** garde l'identifiant pour une prochaine fois (plus bas). Le mot de passe est effacé du formulaire dès son envoi. |
+| **Saisissez votre identifiant**, puis **Se connecter** | **Identifiant ou adresse de courriel** (facultatif) et **Mot de passe**. La case **Enregistrer dans les mots de passe** garde l'identifiant pour une prochaine fois (plus bas). Le mot de passe est effacé du formulaire dès son envoi. |
 | **Prendre la main pour se connecter** | Vous prenez le navigateur du collègue IA (**Ouvrir le navigateur du collègue IA**), vous vous connectez vous-même, puis vous choisissez **Je suis connecté**. **Annuler** ferme la demande. |
 | **Refuser** | La demande est close. Le collègue IA apprend que vous ne voulez pas vous connecter, et qu'il ne doit pas vous demander l'identifiant autrement. |
 
@@ -621,7 +900,8 @@ encore à saisir un identifiant une fois, à prendre la main ou à refuser.
 - **Après la connexion, il reste connecté** : la session est gardée dans son navigateur, pour les
   conversations suivantes, jusqu'à ce que le site y mette fin ou que ses données soient effacées. Elle
   vaut pour ce collègue IA et vous seul. Un collègue IA **Isolé** a son propre ordinateur, partagé par
-  tous ceux qui l'utilisent : le connecter le connecte pour eux aussi.
+  tous ceux qui l'utilisent : le connecter le connecte pour eux aussi. Publié sans être public, il ne
+  partage cet ordinateur avec personne : les personnes à qui vous le publiez n'y travaillent pas.
 
 ## Retrouver ses conversations
 
@@ -744,13 +1024,16 @@ connexion est refusée ; déconnectez son compte, puis connectez de nouveau Docs
   parent par son titre (« Parent title ») et dit qui le voit (« Parent access ») : vérifiez-les avant
   d'autoriser. Un parent que vous ne pouvez pas ouvrir, ou sous lequel vous ne pouvez pas créer, n'est
   pas proposé. Dans Slack ou Teams, une création que la carte ne montrerait pas en entier n'y arrive
-  pas : un message vous renvoie à Escouade, où vous décidez. Créé avec un contenu, son titre finit par
-  `.md` : vous pouvez le renommer dans Docs. Un titre qu'il reprend d'un autre document s'écrit
+  pas : un message vous renvoie à Escouade, où vous décidez. Créé avec un contenu, le document porte
+  le titre que vous avez validé (#637). Si votre Docs ne permet pas de le renommer, son titre finit
+  par `.md` : le collègue IA vous le dit, et vous pouvez le renommer dans Docs. Un titre qu'il
+  reprend d'un autre document s'écrit
   sans les barres obliques qu'il lit devant certains signes (`Compte rendu [EXT] R&D`), et perd les
   mêmes qu'un brouillon (voir Microsoft 365, plus bas ; #381). Une barre `/` ou `\` y devient un
   tiret (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`). La carte montre le titre tel
-  qu'il s'écrira, sans le `.md`. Le contenu, écrit en Markdown, garde ses barres obliques.
-- **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document.
+  qu'il s'écrira. Le contenu, écrit en Markdown, garde ses barres obliques.
+- **Jamais** : il ne modifie, ne déplace, ne partage ni ne supprime un document. Il ne change que le
+  titre du document qu'il vient de créer, au moment de le créer.
 
 Exemple : « Lis la note de cadrage du projet Pivot et rédige le compte rendu de la réunion d'hier dans
 Docs. »
@@ -764,8 +1047,11 @@ déjà connecté une fois à Fichiers lui-même. Le collègue IA ne voit ensuite
 dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté est bien le vôtre.
 
 - **Lire** : il cherche vos fichiers et vos dossiers par leur nom, liste vos fichiers et le contenu
-  d'un dossier, et lit un fichier texte (texte, Markdown, CSV, JSON) ou un PDF, avec les mêmes limites
-  qu'un PDF joint, sans vous déranger. Un document bureautique ou une image est décrit, pas lu : il
+  d'un dossier, et lit un fichier texte (texte, Markdown, CSV, JSON) jusqu'à environ 20 000
+  caractères (120 000 quand il est joint), un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
+  caractères (voir « Faire la synthèse d'un document »), ou un document ou un classeur Word, Excel
+  ou OpenDocument (#571) jusqu'à 8 Mo et environ 19 000 caractères, sans vous déranger ; il sait où
+  il s'est arrêté. Une présentation ou une image est décrite, pas lue : il
   vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
   et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
   cherche par un index réservé au navigateur par exemple, le collègue IA ne cherche que dans les noms
@@ -813,9 +1099,13 @@ fichiers, avec vos droits.
   sans les barres obliques qu'il lit devant certains signes, et perd les mêmes qu'un brouillon
   (#381) : la carte montre l'invitation telle qu'elle partira.
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
-  Il lit les fichiers texte (texte, CSV, Markdown, JSON) et les PDF, avec les mêmes limites qu'un PDF
-  joint (voir « Joindre un PDF ») ; d'un long PDF, il lit environ les 19 000 premiers caractères et
-  sait où il s'est arrêté. Pas encore Word, Excel ou PowerPoint.
+  Il lit un fichier texte (texte, CSV, Markdown, JSON) jusqu'à environ 20 000 caractères (120 000
+  quand il est joint), ou un PDF jusqu'à 8 Mo, 300 pages et environ 19 000 caractères (voir « Faire
+  la synthèse d'un document ») ; il sait où il s'est arrêté. Depuis #571, il lit aussi les documents
+  Word et OpenDocument texte et les classeurs Excel et OpenDocument, comme une pièce jointe (voir
+  « Joindre un document Word ou OpenDocument » et « Joindre un classeur Excel ou OpenDocument »),
+  jusqu'à environ 19 000 caractères. Pas encore PowerPoint ; l'ancien format (`.doc`, `.xls`) est
+  refusé en le disant.
 
 Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
 avec Claire. »
@@ -1037,9 +1327,12 @@ dans la conversation, la demande et sa raison sont en français (#255) : « Enre
 todo.txt dans share », « Cliquer sur le lien « Python » sur fr.wikipedia.org », et dessous, par
 exemple, « Envoyer quelque chose à d'autres personnes vous est soumis à chaque fois. Votre
 administrateur l'a réglé ainsi. » Le nom de l'action d'une application reste celui qu'elle lui
-donne : « Create event sur Microsoft 365 ». Une carte ouverte avant cette version garde sa raison en
-anglais. Sur une nouvelle conversation, le bouton caché qui ferme la liste des collègues IA
-s'annonce « Fermer la liste » à un lecteur d'écran.
+donne : « Create event sur Microsoft 365 ». Les actions de **Tâches programmées**, l'application du
+produit, sont en français (#196) : la carte dit « Créer une tâche programmée », et non plus
+« Create routine sur Routines », comme l'étape dans la conversation et la règle enregistrée depuis
+la carte ; de même pour un objectif (« Clore un objectif ») ou un déclencheur. Une carte ouverte
+avant cette version garde sa raison en anglais. Sur une nouvelle conversation, le bouton caché qui
+ferme la liste des collègues IA s'annonce « Fermer la liste » à un lecteur d'écran.
 
 La même demande et sa raison sont aussi en français dans l'activité du collègue IA, section **En
 cours** (#470). Ce qu'une action enverrait, sous sa carte, l'est aussi : « Texte », « Chemin »,
@@ -1070,7 +1363,8 @@ garde son nom enregistré, découpé en mots anglais.
 Les refus de la dictée et ceux d'une pièce jointe sont dans la langue de l'interface (#187) : une
 dictée pas encore activée, sans parole détectée ou trop longue, un service de transcription occupé
 ou injoignable ; un SVG, un format ou un type de fichier que le serveur ne lit pas, une image ou un
-fichier trop gros, un PDF refusé (scanné, protégé, endommagé, trop gros…), la limite par message ou
+fichier trop gros, un PDF refusé (scanné, protégé, endommagé, trop gros…), un document Word ou
+OpenDocument refusé (ancien format, protégé, endommagé, trop gros…, #571), la limite par message ou
 celle des fichiers en attente dans toutes vos conversations, un échec de l'envoi, un fichier refusé
 avant même d'être lu parce qu'il dépasse la plus grande limite (#196). Ils citent le nom du fichier
 et la limite en cause (« 8 Mo »). Dans l'interface en anglais, un PDF refusé l'est en anglais.
@@ -1084,6 +1378,22 @@ celle qui a ouvert le groupe, un collègue IA qui n'y participe pas. Quand un me
 collègues IA qui portent le même nom, vous lisez « Plusieurs collègues IA portent ce nom. »,
 suivi de leurs noms, pour en choisir un avec @. Une demande mal formée, que l'interface n'envoie pas
 d'elle-même, se lit « La demande n'a pas pu être traitée. Rechargez la page, puis réessayez. »
+
+Les refus de la connexion, des comptes que vous connectez à une autre application et des
+validations sont aussi dans la langue de l'interface (#196) : une session terminée (« Connectez-vous
+pour continuer. »), un compte sans accès ou une action réservée à un administrateur, un type de
+compte qu'on ne peut pas connecter ici ; une demande de validation introuvable, à laquelle on a déjà
+répondu ou qui n'attend plus, une action qui vous est confiée, une question à laquelle vous avez déjà
+répondu, des règles personnelles désactivées par votre espace de travail. Une question dont le
+collègue IA ne vous est plus accessible, ou dont la conversation a été retirée, reste dans **Vous
+attendent** : y répondre dit pourquoi la réponse ne peut plus lui parvenir, et qu'il reste à
+l'écarter (la croix de sa ligne). Une réponse compte au plus 6 000 caractères ; au-delà, elle est
+refusée par une phrase qui donne la limite. Dans l'administration, les
+erreurs de l'assistant qui écrit des règles de validation à partir d'une phrase, et celles de la
+vérification des consignes de la relecture automatique, le sont aussi : une description vide ou trop
+longue, un déploiement sans clé de modèle, un modèle injoignable. Quand des règles ne correspondent à
+rien dans ce déploiement, la phrase qui le dit est en français, mais le détail du contrôle, règle par
+règle, reste en anglais.
 
 Quand le fournisseur du modèle refuse un tour, la phrase sous la conversation est en français (#322),
 par exemple « Le fournisseur du modèle rencontre des difficultés en ce moment. Attendez quelques
@@ -1110,15 +1420,22 @@ l'indication qu'il peut appartenir à un autre niveau, pour corriger son appel d
 exécution. Un outil qui s'est exécuté n'est jamais dit « non fait », même si son résultat ressemble
 à ce refus. Un agent externe reçoit ce que son propre moteur lui renvoie.
 
+Les mots de l'interface suivent le glossaire (#197). L'écran **Plugins** de l'administration
+s'appelle **Applications**, et ses textes disent « application » là où ils disaient « plugin » ou
+« connecteur ». « Courriel » remplace « e-mail » : **Identifiant ou adresse de courriel** dans le
+formulaire privé, le déclencheur **Courriel** d'une responsabilité. La **Galerie de composants**,
+dans **Paramètres** comme dans **Administration > Composants d'interface**, montre ses exemples en
+français : un dossier de subvention, des courriers, des montants en euros (« 4 280,00 € »). Une
+question en plusieurs parties dit « Question 1 sur 2 », à l'écran comme à un lecteur d'écran. Dans
+l'interface en anglais, l'écran garde son nom, **Plugins**, et la galerie ses exemples d'origine.
+Le texte français n'a plus qu'une apostrophe, la droite ('), celle des maquettes ; certains écrans
+écrivaient encore « l’application », avec l'apostrophe courbe.
+
 Restent en anglais pour l'instant, dans l'interface en français :
 
 - les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits, et ceux de la dictée,
-  des pièces jointes, des conversations et du choix du collègue IA : ceux de la création et de la
-  modification d'un collègue IA, par exemple ;
-- la demande d'une validation et sa raison dans l'activité du collègue IA (« Save a file todo.txt
-  in share », « … asks you first. ») ; le titre d'une règle de validation (« Any action on Gmail »,
-  « Save a file »), dans **Paramètres → Validations**, sur la page d'un collègue IA et dans
-  **Administration → Validations** ;
+  des pièces jointes, des conversations, du choix du collègue IA, de la connexion et des validations :
+  ceux de la création et de la modification d'un collègue IA, par exemple ;
 - sous une demande, sur sa carte comme dans **Vous attendent** : dans ce qui serait envoyé, « Yes »
   et « No » et l'intitulé de chaque ligne (« Title », « Content », « Path ») ; la raison que la
   relecture automatique écrit elle-même, et celle qu'elle donne quand elle n'a pas pu relire
@@ -1126,14 +1443,15 @@ Restent en anglais pour l'instant, dans l'interface en français :
 - dans **Mémoire**, l'erreur de la dernière lecture d'une source, telle que le serveur l'écrit ;
 - la ligne d'une tâche qui vous attend (« Waiting for your approval: … », « This needs you: … ») ;
 - dans le registre d'audit, les filtres par action et par effet (« Open a page », « Reads ») ;
-- les exemples de la **Galerie de composants**, dans **Paramètres** comme dans **Administration >
-  Composants d'interface** ;
 - les notifications envoyées hors de l'interface (téléphone, SMS, Slack, Teams) ;
 - dans l'administration : dans **Ce qui se passerait**, les titres, résumés, fondements et réserves
   des contrôles, les choix de ce qui lance l'action et du type d'action, l'indication de ce qu'il
   reste à choisir avant la vérification, et les messages d'échec que le serveur écrit ; ceux du
   serveur dans **Composants d'interface** ; la relecture d'une question au registre ; les erreurs
-  des assistants d'administration.
+  des autres assistants d'administration (règles de l'ordinateur, liste d'adresses du réseau,
+  capacités, actions d'une application) ; pour les règles de validation et les consignes de la
+  relecture automatique, le détail du contrôle des règles, le refus des consignes affiché après
+  **Vérifier les consignes**, et ce que le modèle écrit.
 
 Le nom des actions d'une application reste celui que l'application leur donne, dans les deux
 langues.
@@ -1158,6 +1476,10 @@ que vous avez ouverte (#530).
 **Paramètres**, section **Apparence**, ligne **Thème**, permet de garder le thème clair ou le thème
 sombre dans ce navigateur, quel que soit le système, puis d'y revenir avec **Système**. Le choix
 **Système** dit le thème que le système demande en ce moment.
+
+Au clavier, le bouton, le champ ou la ligne où vous êtes est entouré d'un anneau plein, bien visible
+en clair comme en sombre, y compris sur un champ signalé en erreur. En contraste élevé (couleurs
+forcées de Windows), il devient un contour aux couleurs de votre système.
 
 ## Ce que le collègue IA ne fait pas
 

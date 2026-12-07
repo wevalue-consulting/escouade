@@ -3,6 +3,7 @@
 
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { personError } from "@openbot/shared/person-messages";
 import {
   SSO_PROVIDERS_LIMIT,
   SSO_PROVIDERS_LIMIT_MESSAGE,
@@ -21,6 +22,7 @@ import {
   deleteIdentityProviderMutationOptions,
   registerIdentityProviderMutationOptions,
 } from "@/lib/identity-providers/mutations";
+import { setLocale } from "@/lib/i18n";
 import { identityProviderKeys } from "@/lib/identity-providers/queries";
 import { queryClient } from "@/query-client";
 import { Route } from "@/routes/_authed/admin/identity-providers";
@@ -199,6 +201,20 @@ test("les autres refus de l'enregistrement gardent le chemin d'avant : la phrase
       () => new Response("pas du JSON", { status: 500 }),
     ),
   ).toBe("Could not change that identity provider");
+});
+
+test("le refus de la garde se lit par son code, en français comme en anglais (#196)", async () => {
+  setLocale("fr");
+  try {
+    expect(
+      await registerRefusedWith(json(personError("auth.admin_only"), 403)),
+    ).toBe("Seul un administrateur peut faire cela.");
+  } finally {
+    setLocale("en");
+  }
+  expect(
+    await registerRefusedWith(json(personError("auth.admin_only"), 403)),
+  ).toBe("Only an admin can do this.");
 });
 
 test("un enregistrement accepté invalide la liste, comme avant", async () => {

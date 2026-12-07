@@ -19,7 +19,6 @@ export type CollegueAccueil = {
   name: string;
   roleDescription: string;
   avatarSeed: string;
-  teamLead: boolean;
 };
 
 export type PropositionMontree = {

@@ -21,14 +21,14 @@ ligne.
 
 | Flux | État |
 |---|---|
-| Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. Le service computer de l'image et le processus qui lit les PDF reçoivent aussi `DO_NOT_TRACK=1`, écrit en dur dans `docker/s6/s6-rc.d/computer/run` et dans `server/src/documents/pdf-text.ts`. |
+| Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. Le service computer de l'image et les processus qui lisent les PDF et les documents Word ou OpenDocument reçoivent aussi `DO_NOT_TRACK=1`, écrit en dur dans `docker/s6/s6-rc.d/computer/run`, `server/src/documents/pdf-text.ts` et `server/src/documents/office-text.ts`. |
 | Interface générative chargeant du code depuis un CDN public | **Fermée par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_GENERATIVE_UI=false` quand la variable est absente ou vide. Ouverte seulement par `OPENBOT_GENERATIVE_UI=true` ; toute autre valeur (`off`, `FALSE`, une faute de frappe) la laisse fermée. Une fois ouverte, le navigateur de la personne charge alors ce que le HTML généré demande. **Aucun composant média d'une interface générée ne charge l'adresse que le modèle lui donne** (#433) : `Image`, `ImageGrid`, `CarouselMediaItem`, `Video` (YouTube compris : ni vignette de `i.ytimg.com`, ni cadre de `youtube-nocookie.com`) et `AudioPlayer` s'affichent en texte, comme une image du Markdown (« Image non affichée », « Vidéo non affichée », « Son non affiché », avec l'adresse en clair et sans lien) ; `HtmlView` n'affiche que son titre (« Contenu HTML non affiché ») : son HTML, dessiné par le SDK dans un cadre `sandbox=""` qui n'arrête que les scripts, chargeait ses images et ses feuilles de style ; une carte (`EntityCard`) s'affiche sans son image (`app/src/lib/copilot/a2ui-medias.tsx`). Le SDK de CopilotKit posait ces adresses dans la page, et le navigateur les demandait dès l'affichage, chaîne de requête comprise. Vérifié par `app/tests/a2ui-medias.test.tsx`, qui contrôle aussi que chaque propriété du catalogue qui porte une adresse (`url`, `posterUrl`, `image`, `html`, et toute propriété nouvelle en `…Image`, `avatar`, `thumbnail`, `logo`, `cover`…, sur un composant nouveau ou déjà là) est traitée, et dans un vrai Chromium par `app/tests/images-exterieures-navigateur.test.tsx` : aucune requête par le catalogue d'Escouade, et les requêtes de chaque composant par celui du SDK. **Aucun fond d'une interface générée ne charge d'adresse** (#463). Plusieurs propriétés des composants sont des chaînes libres que le SDK pose telles quelles dans le style : le fond (`background` de `Box`, `Card` et des autres conteneurs), le fond au survol (`hoverBackground` de `Pressable`), les couleurs d'un `PulseIndicator` (posées en fond), la peinture d'un `Svg` (`fill`, `stroke`, celles de ses formes comprises)… Écrite `url(…)` par le modèle, une de ces valeurs faisait charger son adresse dès l'affichage, une image ou le document SVG que la peinture nomme, chaîne de requête comprise. Chaque composant du catalogue d'Escouade passe désormais par une enveloppe (`app/src/lib/copilot/a2ui-css.ts`) qui, avant l'affichage, retire de toutes ses propriétés, à toute profondeur et valeurs liées au modèle de données comprises, toute valeur qui chargerait une adresse en CSS : `url(`, `image-set(` et `-webkit-image-set(`, `image(`, `cross-fade(`, `src(`, `element(`, `@import`, quelle que soit la casse, échappements CSS (`u\72l(`) et commentaires (`u/**/rl(`) compris, un `/*` entre guillemets n'ouvrant pas de commentaire (la valeur est toujours lue aussi sans rien en retirer). Seul le texte affiché (`text`, `label`, `title`, `description`…) garde sa valeur : un exemple de CSS dans un `Code` reste lisible. Vérifié par `app/tests/a2ui-css.test.tsx`, qui dessine chaque composant du catalogue avec une adresse dans chacune de ses propriétés, texte compris, et contrôle qu'aucune n'arrive dans un style, et dans un vrai Chromium par `app/tests/images-exterieures-navigateur.test.tsx` : avec le catalogue du SDK, un fond `url(…)` (en majuscules, échappé, échappé après un `"/*"` entre guillemets, en `image-set`, lié au modèle de données, d'un `PulseIndicator`, d'un `Pressable` survolé, la peinture d'un `Svg`) fait partir sa requête ; avec celui d'Escouade, aucune requête, et la politique de sécurité du contenu n'a rien à relever. **Reste ouvert** : le HTML de l'interface générée en HTML, que le même interrupteur ouvre, charge ce qu'il demande (début de cette ligne). |
 | Catalogue des capacités de modèles (models.dev) | **Fermé par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_MODEL_CAPABILITIES_URL=off` quand la variable est absente ou vide. Ouvert seulement si l'exploitant y nomme une adresse (miroir interne, ou models.dev). |
 | Recherche web par SearXNG | **Fermée par défaut.** Ouverte par `SEARXNG_URL`, l'adresse interne du SearXNG que le déploiement héberge. Le serveur n'appelle que cette adresse, suivie de `/search` : ni l'adresse enregistrée en base, ni une redirection. Ce qui part : la requête, et au choix une langue et une période, dans le corps d'un `POST` ; aucune donnée sur la personne ni sur le collègue IA. La syntaxe de SearXNG dans la requête (`!moteur`, `!!bang`, `:langue`) est désarmée : les moteurs restent ceux que l'exploitant garde dans son `settings.yml` (`keep_only`), et SearXNG leur transmet la requête. Elle part sans aucun caractère qu'un écran n'affiche pas : caractères de format, liants, sélecteurs de variante et autres ignorables par défaut d'Unicode compris (#381) ; une suite d'entre eux y porterait sinon, chez SearXNG et ses moteurs, un message que la personne ne voit pas dans la conversation. Au plus 60 recherches par minute et par processus serveur (à plusieurs réplicas, une limite commune devant SearXNG). Une adresse mal écrite, ou celle des métadonnées du cloud, refuse le démarrage. Les résultats arrivent au collègue IA comme contenu non fiable, nettoyés par la règle de tout ce que le modèle lit (voir [Les PDF joints](#les-pdf-joints), « Caractères invisibles »), et leurs adresses sans boucle locale, adresse privée, nom à un seul mot ni métadonnées du cloud (un nom interne à plusieurs mots ne se reconnaît pas) ; il lit les pages retenues avec son navigateur. Voir [Recherche sur le web public](../web-research.md). |
 | Barre d'adresse de l'écran Navigateur | Des mots qui ne sont pas une adresse deviennent une recherche dans le navigateur de la personne : sur le SearXNG du déploiement quand `SEARXNG_URL` est posée, sinon sur **Qwant** (France), jamais sur Google. Ce navigateur, sur un poste du cloud, ne sort que vers l'internet public et les adresses d'Escouade ; le nom de SearXNG, et les noms en dessous, sur son port seulement, s'y ajoutent quand elle est posée. La requête est alors dans l'adresse de la page de résultats : le journal d'accès de SearXNG doit être coupé. La barre du navigateur d'un collègue IA cherche toujours sur Qwant : SearXNG n'est servi qu'à la barre de la personne. Cette recherche passe par la politique réseau de son poste : sous la politique par défaut, une liste vide (#176), elle est refusée tant que `qwant.com` n'est pas admis ; elle ne part chez Qwant que sous « tout autoriser », si un administrateur la choisit, ou si un administrateur a ajouté `qwant.com` à la liste. SearXNG est refusé à un collègue IA sous toute politique réseau, par deux contrôles : sa navigation (adresse tapée ou lien suivi) refuse le nom de `SEARXNG_URL`, les noms en dessous et les noms internes qui commencent par le même mot (`searxng.<espace>.svc.cluster.local`), sans DNS ; le filtre réseau de son ordinateur refuse les mêmes noms et toute connexion dont une adresse résolue est celle de SearXNG, résolue par le poste à chaque connexion (`searxng.<espace>`, `*.nip.io`, *DNS rebinding* compris), même sous une règle de plage qui la contient ou sous `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (#112). Ce filtre voit tout ce qui sort du navigateur (redirection, image, script, formulaire, bouton, saisie compris) et les commandes du terminal qui passent par son proxy. Sa navigation refuse aussi un nom du réseau interne écrit tel quel (un seul mot comme `searxng`, `.local`, `.svc`, `.internal`, `.lan`, `.home.arpa`, `.localdomain`) sauf si une règle de domaine de sa politique le couvre. Derrière un proxy amont, qui se connecte après sa propre résolution, la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, sous `EGRESS_PROXY_DEFAULT` comme sous `EGRESS_PROXY_<ID_DU_COLLÈGUE_IA>` : une commande du terminal, sans identité, et un collègue IA sans variable propre sortent par `EGRESS_PROXY_DEFAULT`, comme le navigateur de la personne, dont la barre n'ouvre alors plus SearXNG par ce proxy ; le Recorder n'y joint plus une Escouade à une adresse privée. Laisser ces adresses ouvertes au proxy les laisse joignables par lui à un collègue IA (voir [Recherche sur le web public](../web-research.md)). Reste ouverte une connexion directe du terminal (`curl --noproxy '*'`, socket brute), que le filtre ne voit pas : elle demande d'isoler l'ordinateur des collègues IA du réseau de SearXNG ou de leur retirer le terminal (`deny: intent == "run_command"`). Dans l'image tout-en-un, où l'ordinateur tourne dans le conteneur du serveur, sur le réseau de SearXNG, la voie retenue est le retrait du terminal, à poser avant `SEARXNG_URL` ; la configuration de déploiement de l'exploitant, hors de ce dépôt, le pose déjà. Voir [Recherche sur le web public](../web-research.md). |
 | Recherche web par Parallel, Exa ou Firecrawl | **Fermée par défaut.** Ces entrées du catalogue ne sont offertes (écran, ajout, édition personnelle au premier démarrage) que si l'exploitant les nomme dans `OPENBOT_WEB_RESEARCH_VENDORS`. Un connecteur de ces fournisseurs déjà présent dans la base (ajouté avant cette règle, ou par une édition personnelle) reste affiché, mais ses appels et la relecture de ses outils sont refusés tant que son fournisseur n'est pas nommé. Voir [Recherche sur le web public](../web-research.md). |
 | Appels aux modèles | **Seulement vers l'adresse écrite.** Vers **Albert** (DINUM) ou vers l'instance que vous désignez dans `OPENAI_BASE_URL` (`ANTHROPIC_BASE_URL` pour un paquet sur Anthropic). Aucune adresse n'est devinée : OpenAI ou Anthropic en direct demandent d'écrire leur adresse. Une clé posée par variable sans son adresse (`OPENAI_API_KEY` sans `OPENAI_BASE_URL`, `ANTHROPIC_API_KEY` sans `ANTHROPIC_BASE_URL`) **refuse le démarrage**, avec un message qui donne l'adresse à écrire. Une clé de genre « Modèle » enregistrée dans Administration → Identifiants sans l'adresse du fournisseur du paquet ne refuse pas le démarrage, pour que l'administrateur puisse encore ouvrir l'écran qui la retire : elle est ignorée, le démarrage l'avertit (journal `model-credential-without-address`), et chaque appel au modèle est refusé avec le même texte. L'écran refuse d'en enregistrer une nouvelle tant que l'adresse n'est pas écrite. La clé de Google, que Compose passe aux harnais (`GOOGLE_API_KEY` sans `GOOGLE_GENERATIVE_AI_BASE_URL`), refuse aussi le démarrage du serveur (#438). Sans clé ni adresse, le serveur démarre et aucun appel au modèle ne part. **Les harnais livrés suivent la même règle** (#438) : `agent-bot` et `agent-langgraph` refusent de démarrer sans l'adresse du fournisseur choisi (`OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` ou `GOOGLE_GENERATIVE_AI_BASE_URL` selon `BOT_PROVIDER`), clé ou pas clé, avec un message qui nomme la variable ; sans elle, leur bibliothèque prenait l'adresse publique du fournisseur (`api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`). Les exemples `examples/langgraph-bot`, `examples/mastra-bot` et `examples/pydantic-ai-bot` refusent aussi sans `OPENAI_BASE_URL`. Un harnais publié choisi dans Compose (service `agent-harness`) n'est pas construit depuis ce dépôt : sa règle est la sienne, mais il reçoit les mêmes variables, et le serveur refuse de démarrer sur une clé sans adresse. Ce refus ne le couvre que là où le serveur lit le même environnement (Compose avec le `.env` partagé) ; ailleurs (image tout-en-un, autre orchestrateur), c'est la règle du harnais publié qui décide. Vérifié par `tests/harnais-sans-adresse.test.ts` (clé seule : refus ; clé et adresse : le tour part vers l'adresse écrite, sur la boucle locale). Les conversations, les titres, le choix du destinataire, l'apprentissage, le résumé d'un appel vocal, la liste des modèles (`/models`, au démarrage puis toutes les six heures, avec la clé) et la vérification du modèle vont tous à cette adresse. Derrière Albert ou un autre point d'accès compatible, la vérification de la ligne du modèle de Paramètres > Configuration est cette même liste, relue aussi par « Vérifier à nouveau » (au plus une lecture toutes les dix secondes) et par une ouverture de la page quand la dernière réponse manque ou a plus de cinq minutes (#192). Vérifié dans le serveur complet par `server/tests/egress-copilotkit.integration.test.ts` (« aucune clé de modèle sans adresse »). |
-| Recherche dans les collections Albert | **Fermée tant qu'un administrateur n'a pas ajouté l'application ; aucune recherche tant qu'il n'a pas accordé de collection.** Même adresse (`OPENAI_BASE_URL`) et même clé (`OPENAI_API_KEY`, celle de `.env`) que les modèles, quel que soit le fournisseur écrit là : Escouade ne vérifie pas que c'est Albert. Rien ne part avant qu'un administrateur ajoute l'application (Administration → Plugins). Dès cet ajout, avant tout accord, Escouade lit `GET /v1/me` et `GET /v1/collections`, et fait un outil par collection du compte de la clé ; il les relit à chaque relecture des outils. Une recherche ne part que pour un collègue IA à qui un administrateur a accordé cette collection, avec la question, le nombre de passages et l'identifiant de cette seule collection ; Escouade vérifie avant (`GET /v1/collections/{id}`) que la collection est celle du compte, puis lit chaque document cité (`GET /v1/documents/{id}`) : un passage dont le document n'est pas rangé dans cette collection, ou ne se lit pas, n'est pas rendu. **Le droit est celui du collègue IA, pas de la personne** : toute personne qui peut utiliser un collègue IA à qui une collection est accordée la lit par lui, dans ses conversations, sans qu'Escouade vérifie son propre droit sur ces documents, comme pour [Grist](#grist). Aucune redirection suivie. Le registre garde la collection et les documents, jamais la question ni les passages. Voir [Brancher les collections Albert](administrateurs.md#brancher-les-collections-albert). |
+| Recherche dans les collections Albert | **Fermée tant qu'un administrateur n'a pas ajouté l'application ; aucune recherche tant qu'il n'a pas accordé de collection.** Même adresse (`OPENAI_BASE_URL`) et même clé (`OPENAI_API_KEY`, celle de `.env`) que les modèles, quel que soit le fournisseur écrit là : Escouade ne vérifie pas que c'est Albert. Rien ne part avant qu'un administrateur ajoute l'application (Administration → Applications). Dès cet ajout, avant tout accord, Escouade lit `GET /v1/me` et `GET /v1/collections`, et fait un outil par collection du compte de la clé ; il les relit à chaque relecture des outils. Une recherche ne part que pour un collègue IA à qui un administrateur a accordé cette collection, avec la question, le nombre de passages et l'identifiant de cette seule collection ; Escouade vérifie avant (`GET /v1/collections/{id}`) que la collection est celle du compte, puis lit chaque document cité (`GET /v1/documents/{id}`) : un passage dont le document n'est pas rangé dans cette collection, ou ne se lit pas, n'est pas rendu. **Le droit est celui du collègue IA, pas de la personne** : toute personne qui peut utiliser un collègue IA à qui une collection est accordée la lit par lui, dans ses conversations, sans qu'Escouade vérifie son propre droit sur ces documents, comme pour [Grist](#grist). Aucune redirection suivie. Le registre garde la collection et les documents, jamais la question ni les passages. Voir [Brancher les collections Albert](administrateurs.md#brancher-les-collections-albert). |
 | Titres de conversation, choix du destinataire | Un appel au **modèle configuré** par conversation pour son titre, et un pour choisir le collègue IA d'un message non adressé (`ROUTER_MODEL`, ou le modèle des collègues IA derrière `OPENAI_BASE_URL`). Même endpoint, même clé que les conversations. |
 | Apprentissage d'Escouade (compétences proposées à chacun) | **Fermé par défaut, pour chaque personne.** Une personne qui l'active envoie le texte de ses conversations privées terminées au **modèle configuré**, même endpoint et même clé que les conversations, et à aucune autre adresse. `APPRENTISSAGE=coupe` le ferme pour toute l'instance. Vérifié dans le serveur complet par `server/tests/egress-apprentissage.integration.test.ts`. Voir [L'apprentissage automatique](#lapprentissage-automatique). |
 | Dictée par le serveur | Vers l'endpoint écrit dans `TRANSCRIPTION_BASE_URL` (Albert dans le profil souverain), seulement avec les quatre variables `TRANSCRIPTION_*`. Posées, elles l'emportent sur la dictée du navigateur. |
@@ -42,12 +42,12 @@ ligne.
 | Images dans le texte qu'affiche l'interface | **Aucune image ne se charge depuis le Markdown** (#387). Une image écrite en Markdown (`![x](adresse)`, par référence comprise) ou en HTML (`<img>`, `<picture>`) s'affiche en texte : « Image non affichée », son texte de remplacement et son adresse, sans lien. Cela vaut pour le résultat d'un outil (l'étape d'un groupe, la ligne seule du transcript), la réponse d'un collègue IA, une conversation de groupe, une carte de la galerie, le texte d'une interface générée, le compte rendu d'une responsabilité, et sur la page `/bot` la réponse et le raisonnement : les neuf endroits où l'interface lit du Markdown d'un collègue IA ou d'un outil (`markdownRehypePlugins`, `app/src/lib/markdown.tsx`). La page `/bot` est le chat du SDK de CopilotKit : sa réponse et son raisonnement y étaient dessinés par le rendu du SDK, qui admet toute adresse d'image, charge celles d'un raisonnement même replié, et dessine un diagramme Mermaid dont les images partaient après tout greffon. Ils passent désormais par le rendu de l'application, celui d'une conversation (`app/src/components/channels/bot-chat-view.tsx`) : un bloc `mermaid` s'y lit en code et une formule en texte, sans Mermaid ni KaTeX. Avant, le navigateur de la personne demandait l'adresse dès l'affichage, même sur une ligne de résultat fermée, avec ce qu'elle porte (un morceau de la conversation dans la requête, par exemple) : vers n'importe quel hôte, ou vers l'application elle-même, avec les cookies de la personne. Le texte d'un tiers (courriel, document, page) peut écrire une telle image, et le modèle aussi, sous son influence. Aucune image n'est gardée, celles de l'application comprises : rien n'en écrit en Markdown. Les pièces jointes, les captures de l'ordinateur des collègues IA et les têtes ont leurs propres composants, que cette règle ne touche pas : une pièce jointe envoyée et une image du composeur se chargent dans le même test. Vérifié dans un vrai Chromium par `app/tests/images-exterieures-navigateur.test.tsx` (job « navigateur réel » de la CI) : aucune requête, diagramme Mermaid et raisonnement replié de `/bot` compris, et le même montage en fait partir une par image avec les réglages de Streamdown. Vérifié aussi par `app/tests/images-markdown.test.tsx`, qui contrôle en plus que chaque rendu Markdown écrit dans `app/src` reçoit ces réglages, et chaque chat du SDK les rendus d'Escouade. Ce contrôle ne voit pas un rendu que le SDK ferait lui-même ailleurs. Les composants médias d'une interface générée s'affichent aussi en texte (#433, ligne « Interface générative » plus haut). **Politique de sécurité du contenu (CSP), en rapport seul** (#433). Chaque page de l'application part avec `Content-Security-Policy-Report-Only: img-src 'self' data: blob:; media-src 'self' data: blob:` (`shared/csp.ts`), servie par le serveur en production (`APP_DIST_DIR`), par `app/serve.ts` et par Vite (développement et prévisualisation) : une image, un son ou une vidéo ne viendrait que de l'origine de l'application, de `data:` ou de `blob:`. **Rien n'est bloqué** : le navigateur charge tout, comme avant, et écrit dans sa console chaque chargement que la règle aurait refusé (« [Report Only] Refused to load the image… »). Elle ne porte que sur les images et les médias, et n'a aucune adresse de rapport : rien ne part vers le serveur ni ailleurs, et c'est dans les outils de développement du navigateur (console, onglet « Problèmes ») que l'on relève, page par page. **Ce qu'elle relève**, mesuré dans un vrai Chromium avec les vrais composants (`app/tests/images-exterieures-navigateur.test.tsx`) : le logo d'une application venu d'un autre hôte (`img-src`, l'adresse du logo), qui se charge quand même ; rien pour les images du Markdown ni pour les composants médias d'une interface générée, qui ne sont plus demandés ; rien pour une pièce jointe (origine de l'application) ni pour une image collée dans le composeur (`data:`). Rien non plus pour un fond `url(…)` écrit par le modèle dans une interface générée, qui n'est plus demandé (#463, ligne « Interface générative ») ; avec le catalogue du SDK, elle le relève (`img-src`). Lu dans le code, sans mesure : elle relèverait aussi la photo de profil de l'appel vocal quand le fournisseur d'identité en donne une adresse (Google ; Microsoft Entra la donne en `data:` par la bibliothèque better-auth, ProConnect n'en donne pas). Elle n'est pas imposée : une politique qui bloque couperait aujourd'hui deux images légitimes, le logo d'une application et la photo de profil de l'appel vocal ; on décidera après un relevé sur une instance. Une politique posée en plus par un proxy s'applique indépendamment (`docs/deployment.md`). Vérifié par `server/tests/csp-rapport-seul.test.ts` (`/`, `/index.html` et un lien profond portent la politique en rapport seul, jamais une politique qui bloque ; ni un fichier compilé ni l'API), `app/tests/serve.test.ts` et `app/tests/vite-csp.test.ts` (le vrai Vite). **Logos et photo de profil : gardés, et pourquoi** (#433). Se chargent encore depuis une adresse extérieure, et la politique les relève : le logo d'une application ajoutée par un courtier (celui que publie Composio ; Arcade n'en donne pas, et les applications du catalogue d'Escouade n'en ont pas), et la photo de profil que donne un fournisseur d'identité, affichée seulement dans l'appel vocal. Leur adresse ne vient pas d'un tiers dans la conversation, mais d'un courtier ou d'un fournisseur d'identité que l'exploitant a ouvert lui-même, tous fermés par défaut (lignes « Connecteurs d'applications par courtier », « Identité » et « Voix en direct »). La requête ne porte rien de la conversation : le logo part sans `Referer` (`referrerPolicy="no-referrer"`), sauf dans l'annuaire du courtier, où le navigateur envoie l'origine du déploiement. Un courtier ouvert reçoit déjà les appels d'outils eux-mêmes. Les copier sur le serveur ajouterait un appel sortant du serveur vers ces hôtes, pour des fonctions dont le retrait est prévu (#200 : courtiers et voix en direct). |
 | Étapes de l'accueil (première connexion) | **Rien ne sort des étapes.** Trois étapes au plus (Bienvenue, le nom s'il n'est pas déjà connu, Vos collègues IA), servies par le déploiement. L'étape « Réserver une démonstration » de l'amont, qui intégrait le calendrier de réservation de l'éditeur d'origine (Calendly) pour une personne qui essayait le logiciel seule, est retirée. Vérifié par `app/tests/onboarding-route.test.tsx` : aucune adresse extérieure dans ce que les étapes dessinent, dans ce qu'elles demandent au réseau par `fetch`, ni dans le code de l'application qu'elles importent (hors commentaires ; les paquets npm ne sont pas lus). **Non couvert par ce test** : l'enveloppe de l'application, commune à toutes les pages et rendue aussi autour de l'accueil (`app/index.html`, `app/src/routes/__root.tsx`, `app/src/routes/_authed.tsx`), notamment le fournisseur CopilotKit. Le dialogue « OpenBot for Business » est retiré (#84). |
 | Serveurs MCP internes (pile d'essai Grist, `docker/mcp/`) | **Fermés par défaut.** Seuls les hôtes nommés dans `MCP_ALLOWED_HOSTS` sont admis ; l'adresse des identifiants du cloud reste refusée même nommée. |
-| Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (**Administration → Plugins**) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
+| Serveurs MCP publics ajoutés par adresse | **Sur décision d'un administrateur** (**Administration → Applications**) : tout serveur public en https est admis, les adresses privées et celle des identifiants du cloud refusées. Rien n'est ajouté par défaut. |
 | Lectures en tâche de fond pour la mémoire (sources automatiques) | **Fermées par défaut.** Ouvertes par `OPENBOT_MEMORY_SOURCE_DEFAULTS=true` : chaque application qu'une personne connecte avec son compte devient une source de mémoire de ses collègues IA, lue en tâche de fond, à son nom. `server/src/sovereign-defaults.ts` écrit `OPENBOT_MEMORY_SOURCE_DEFAULTS=false` quand la variable est absente ou vide ; `true`, `1`, `false` et `0` sont les seules valeurs admises, toute autre refuse le démarrage. Fermées, elles n'arrêtent que les nouvelles sources : celles déjà adoptées restent, et une personne en ajoute une à la main. |
 | Connecteurs du catalogue (Notion, Google Drive) | **Sur décision d'un administrateur**, puis avec le compte de chaque personne : `mcp.notion.com`, `www.googleapis.com` et leurs adresses OAuth épinglées dans `server/src/plugins/catalogue.ts` : jetons (`oauth2.googleapis.com/token`, `mcp.notion.com/token`) et révocation du jeton d'une personne, quand son consentement est refusé au compte d'une autre personne, quand elle se déconnecte elle-même, quand un administrateur révoque son jeton dans **Identifiants** (#464), ou quand un administrateur la retire ou retire le connecteur (`oauth2.googleapis.com/revoke` ; chez Notion, son point de jetons). Notion n'est jamais une intégration partagée (voir « Comptes personnels » plus bas). |
-| Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Plugins**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Ce qu'un tiers a écrit (courriel, invitation, nom ou texte d'un fichier) arrive au modèle sans caractère invisible, et chaque champ d'une ligne sur une seule ligne (#328, plus bas). Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
-| Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité (aussi, après la déconnexion de Fichiers par la personne, pour éprouver sa connexion Docs, #464), son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
-| Fichiers (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DRIVE_URL` et les deux `LASUITE_OIDC_*` requises (mêmes règles d'adresse que Docs) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Plugins → Fichiers**). Puis, avec le compte de chaque personne, vers le fournisseur d'identité (jetons, révocation si écrite ; le point de jetons aussi après la déconnexion de Docs par la personne, pour éprouver sa connexion Fichiers, #464), l'API externe de Fichiers (`/external_api/v1.0`) et la route d'un fichier chez Fichiers (`/media/item/<id>/…`, l'adresse que Fichiers donne pour ce fichier, vérifiée avant l'appel) : le jeton ne part que là. Un dépôt envoie le contenu au stockage objet de Fichiers, à l'adresse pré-signée que Fichiers rend, **sans** le jeton, et seulement si elle est sur `LASUITE_DRIVE_STORAGE_URL` (même origine, chemin du seau) ; sans cette variable, le dépôt est fermé. Aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#fichiers-la-suite-numérique--le-compte-de-chaque-personne). |
+| Microsoft 365 (courriels, agenda, fichiers) | **Fermé par défaut.** Ouvert seulement quand l'exploitant nomme l'annuaire (`MICROSOFT_365_TENANT_ID`, à défaut `MICROSOFT_OAUTH_TENANT_ID` ; `common` refusé) et qu'un administrateur pose l'inscription Entra (**Administration → Applications**). Puis, avec le compte de chaque personne, vers `login.microsoftonline.com` (jetons), `graph.microsoft.com` (l'API) et l'hôte SharePoint de l'annuaire (téléchargement présigné, sans jeton, refusé vers tout hôte hors de `.sharepoint.com`). Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Permissions déléguées uniquement, jamais `Mail.Send`. Ce qu'un tiers a écrit (courriel, invitation, nom ou texte d'un fichier) arrive au modèle sans caractère invisible, et chaque champ d'une ligne sur une seule ligne (#328, plus bas). Voir la [configuration](../configuration.md#microsoft-365-et-notion--le-compte-de-chaque-personne). |
+| Docs (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DOCS_URL`, `LASUITE_OIDC_AUTHORIZATION_URL` et `LASUITE_OIDC_TOKEN_URL` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Applications → Docs**). Puis, avec le compte de chaque personne, vers le point de jetons du fournisseur d'identité (aussi, après la déconnexion de Fichiers par la personne, pour éprouver sa connexion Docs, #464), son point de révocation s'il est écrit (`LASUITE_OIDC_REVOCATION_URL`), et l'API externe de Docs (`/external_api/v1.0`), et nulle part ailleurs : aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#docs-la-suite-numérique--le-compte-de-chaque-personne). |
+| Fichiers (La Suite numérique) | **Fermé par défaut.** Ouvert seulement quand l'exploitant écrit `LASUITE_DRIVE_URL` et les deux `LASUITE_OIDC_*` requises (mêmes règles d'adresse que Docs) et qu'un administrateur pose le client OIDC d'Escouade (**Administration → Applications → Fichiers**). Puis, avec le compte de chaque personne, vers le fournisseur d'identité (jetons, révocation si écrite ; le point de jetons aussi après la déconnexion de Docs par la personne, pour éprouver sa connexion Fichiers, #464), l'API externe de Fichiers (`/external_api/v1.0`) et la route d'un fichier chez Fichiers (`/media/item/<id>/…`, l'adresse que Fichiers donne pour ce fichier, vérifiée avant l'appel) : le jeton ne part que là. Un dépôt envoie le contenu au stockage objet de Fichiers, à l'adresse pré-signée que Fichiers rend, **sans** le jeton, et seulement si elle est sur `LASUITE_DRIVE_STORAGE_URL` (même origine, chemin du seau) ; sans cette variable, le dépôt est fermé. Aucune redirection n'est suivie. Servi dans le déploiement : aucun serveur MCP tiers ne voit le jeton. Voir la [configuration](../configuration.md#fichiers-la-suite-numérique--le-compte-de-chaque-personne). |
 | Grist (composition `docker/grist/`, application Grist d'Escouade) | **Fermé par défaut côté Escouade.** L'application Grist n'appelle Grist que quand l'exploitant écrit `LASUITE_GRIST_URL`, `LASUITE_GRIST_API_KEY` et `LASUITE_GRIST_ORG` (en https, ou en http pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec la clé du compte de service, vers l'API de Grist à cette adresse (`/api`), et nulle part ailleurs : aucune redirection n'est suivie. Ce qui part : identifiants de documents, de tables et de colonnes, filtres, valeurs écrites. Le serveur Grist appelle le fournisseur d'identité de `GRIST_OIDC_IDP_ISSUER` (découverte, jetons, profil). `REQUEST`, webhooks, télémétrie, vérification automatique des versions, liste de widgets et passage à l'édition complète sont coupés en dur (`tests/grist-compose.test.ts`). **Limites** : rien ne filtre ses sorties sur le réseau (réseau Docker `grist`, où le serveur d'Escouade est le seul autre conteneur) ; le bouton « Vérifier maintenant » du panneau d'administration envoie l'identifiant de l'installation et sa version à Grist Labs. Les formules n'ont pas de réseau, tant que leur bac à sable tient. La copie des sauvegardes part du conteneur `sauvegarde`, vers le S3 de `SAUVEGARDE_S3_BUCKET` s'il est écrit : chiffrée par age si `SAUVEGARDE_AGE_DESTINATAIRES` l'est, en clair sinon. Voir [Grist](#grist). |
 | Messagerie de l'organisation (IMAP et SMTP) | **Fermée par défaut.** Ouverte seulement quand l'exploitant écrit `MESSAGERIE_IMAP_URL`, `MESSAGERIE_SMTP_URL` et `MESSAGERIE_DOMAINES` (chiffrement exigé : TLS, ou STARTTLS obligatoire ; le clair seulement pour un hôte nommé dans `MCP_ALLOWED_HOSTS`). Puis, avec l'accès de la personne de la session, vers ces deux serveurs, et nulle part ailleurs. L'accès de chaque agent (identifiant et mot de passe) est dans le coffre du déploiement, chiffré par `KEY_ENCRYPTION_KEY`, posé par l'exploitant (`server/scripts/messagerie-acces.ts`, sur l'entrée standard), jamais montré au modèle ni écrit au registre. Chaque envoi est soumis à l'agent à chaque fois (carte fermée), et refusé avant la carte si un destinataire est hors de `MESSAGERIE_DOMAINES` ou si son adresse route ailleurs (`%`, `!`) ; un brouillon suit la même règle ; ni transfert, ni copie cachée, ni pièce jointe envoyée ; rien n'est déplacé vers la corbeille ni vers une boîte d'envoi, et aucun brouillon n'est déplacé. Une pièce jointe reçue, PDF ou texte, est lue dans le conteneur et ne part nulle part, OCR compris, même ouvert (voir [Les PDF joints](#les-pdf-joints)). Une routine ou une responsabilité lancée sans l'agent n'ouvre pas sa boîte. Le registre garde le dossier, l'uid, le Message-ID, le nom d'une pièce jointe lue et les destinataires, jamais un sujet, un texte ni le contenu d'une pièce jointe. Ce qu'un expéditeur ou un tiers a pu écrire arrive au modèle et au registre sans caractère invisible, et chaque champ d'en-tête sur une seule ligne. Cela vaut pour le sujet, les noms et les adresses (le nom entre guillemets, dans `search_mail` comme dans `read_mail`), le Message-ID (borné à 998 octets), le nom d'une pièce jointe et les noms de dossiers (bornés à 200 caractères) ; voir [Les PDF joints](#les-pdf-joints) (#298, #310, #335). Hors des noms de dossiers, ces champs ont leur Markdown échappé, et une adresse n'arrive que valide, entre `<…>`, sinon elle est dite illisible (#346, #358, voir [Ce qu'un collègue IA peut faire](#ce-quun-collègue-ia-peut-faire)). Vérifié contre une messagerie de test par `server/tests/messagerie.integration.test.ts`. Voir la [configuration](../configuration.md#messagerie-de-lorganisation-imap-et-smtp--laccès-de-chaque-personne). |
 | Connecteurs d'applications par courtier (Composio, Arcade) | **Fermés par défaut.** Aucun client n'est construit tant que `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` n'est pas posée ; une clé vide n'ouvre rien. Services tiers d'éditeurs américains : le profil souverain les laisse vides, et le fork les remplace par des connecteurs hébergés dans le déploiement. Ouvert, un courtier échappe aux garanties des connecteurs Microsoft 365 et Notion de cette page : il pourrait proposer Outlook avec envoi, ou Notion par un compte partagé. |
@@ -59,7 +59,7 @@ ligne.
 | Export du registre vers un SIEM | **Fermé par défaut.** Vers le collecteur nommé dans `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` ou `OTEL_EXPORTER_OTLP_ENDPOINT`. |
 | Collègues IA à une adresse externe | **Sur décision d'un administrateur.** Seul un administrateur crée, duplique, repointe ou essaie un collègue IA dont l'agent est à une adresse externe : toute adresse que le déploiement ne fait pas tourner lui-même, y compris un hôte privé nommé dans `AGENT_ENDPOINT_ALLOWED_HOSTS`. Ses conversations y partent, pour chaque personne à qui il le partage. Le serveur refuse toute autre personne, en français, et inscrit le refus au registre (`bot.external_endpoint_refused`). Au lancement, un collègue IA externe ne part que si son propriétaire est administrateur **à ce moment**, ou s'il vient du paquet de l'exploitant ; sinon il est refusé à chaque lancement, et chaque tentative est inscrite (`attempted: "run"`). Le registre garde l'adresse sans identifiants ni chaîne de requête, pour un refus comme pour une création ou une modification (`bot.created`, `bot.updated`). En mode mono-utilisateur (`OPENBOT_SINGLE_USER`), la seule personne est administrateur. Aucune variable ne rouvre ce flux aux autres personnes. Règle : `server/src/agents/external-endpoint.ts` ; tests : `server/tests/external-bots.integration.test.ts`. |
 | Fournisseurs d'identité SAML ou OIDC enregistrés | **Sur décision d'un administrateur** (routes `/api/auth/sso/*`, réservées aux administrateurs) : le serveur échange alors avec le fournisseur enregistré à chaque connexion par lui. Rien n'est enregistré par défaut. Leur configuration, secret client compris, est chiffrée en base par `KEY_ENCRYPTION_KEY` et, depuis #363, liée à sa ligne et sa colonne ; une configuration plus ancienne l'est à la prochaine écriture de sa ligne (voir [Les jetons de connexion et la déconnexion](#les-jetons-de-connexion-et-la-déconnexion) et [Les valeurs chiffrées et leur place](#les-valeurs-chiffrées-et-leur-place)). |
-| Navigation et terminal des collègues IA | **Fermé par défaut, ouvert par un administrateur à l'écran.** Sans politique d'organisation ni de groupe en base, la politique réseau de l'ordinateur des collègues IA est une liste d'autorisation vide (`allowlist_only` sans règle, #176) : il ne joint aucun site, la recherche de la barre d'adresse chez Qwant comprise, tant qu'un administrateur n'en ajoute pas dans **Administration → Ordinateurs → Réseau**. Aucune variable ni le paquet de déploiement ne posent cette liste. Le serveur refuse une navigation hors liste avant le poste, avec une phrase qui dit où ajouter le site, et « Ce qui se passerait » dit le même refus. La recherche par SearXNG, faite par le serveur, ne change pas ; la lecture des pages trouvées passe par la liste. La capacité « Cloud network access » désactivée donne `deny_all`. Vérifié par `server/tests/enterprise-controls.test.ts` et `server/tests/enterprise-controls.integration.test.ts`. Les navigateurs des postes sortent selon la politique réseau du déploiement (voir `docs/configuration.md`, « Flux sortants des postes »), sous les règles d'action et l'audit. Sous « tout autoriser », si un administrateur la choisit, un collègue IA ne joint que l'internet public, la ligne du navigateur de la personne dans le nuage : le filtre de son poste résout chaque nom, refuse un nom dont une seule adresse est privée ou réservée (`172.18.0.4.nip.io`, *DNS rebinding*), et, en direct, se connecte à l'adresse vérifiée ; une redirection ou une ressource de la page passe par le même filtre. Derrière un proxy amont (`EGRESS_PROXY_*`), c'est lui qui se connecte, au nom, après sa propre résolution : un nom qui répond une adresse publique au poste et une adresse interne au proxy passe le filtre, et la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, `EGRESS_PROXY_DEFAULT` compris (le terminal et un collègue IA sans variable propre y sortent). Au filtre, seuls `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (développement local, refusé en production) et, pendant un enregistrement, les adresses d'Escouade sur leur port rouvrent une adresse privée ; une liste d'autorisation admet les plages privées que l'administrateur y écrit (#112). Le filtre ne voit pas une connexion directe du terminal (`curl --noproxy '*'`, socket brute, boucle locale du poste) : la liste d'autorisation, même vide, ne ferme pas le terminal, qu'une connexion directe fait passer à côté du proxy. Le fermer demande un pare-feu ou une règle réseau du déploiement (#12), ou le retrait du terminal (`deny: intent == "run_command"`). |
+| Navigation et terminal des collègues IA | **Fermé par défaut, ouvert par un administrateur à l'écran.** Sans politique d'organisation ni de groupe en base, la politique réseau de l'ordinateur des collègues IA est une liste d'autorisation vide (`allowlist_only` sans règle, #176) : il ne joint aucun site, la recherche de la barre d'adresse chez Qwant comprise, tant qu'un administrateur n'en ajoute pas dans **Administration → Ordinateurs → Réseau**. Aucune variable ni le paquet de déploiement ne posent cette liste. Le serveur refuse une navigation hors liste avant le poste, avec une phrase qui dit où ajouter le site, et « Ce qui se passerait » dit le même refus. La recherche par SearXNG, faite par le serveur, ne change pas ; la lecture des pages trouvées passe par la liste. La capacité « Cloud network access » désactivée donne `deny_all`. Vérifié par `server/tests/enterprise-controls.test.ts` et `server/tests/enterprise-controls.integration.test.ts`. Les navigateurs des postes sortent selon la politique réseau du déploiement (voir `docs/configuration.md`, « Flux sortants des postes »), sous les règles d'action et l'audit. Sous « tout autoriser », si un administrateur la choisit, un collègue IA ne joint que l'internet public, la ligne du navigateur de la personne dans le nuage : le filtre de son poste résout chaque nom, refuse un nom dont une seule adresse est privée ou réservée (`172.18.0.4.nip.io`, *DNS rebinding*), et, en direct, se connecte à l'adresse vérifiée ; une redirection ou une ressource de la page passe par le même filtre. Derrière un proxy amont (`EGRESS_PROXY_*`), c'est lui qui se connecte, au nom, après sa propre résolution : un nom qui répond une adresse publique au poste et une adresse interne au proxy passe le filtre, et la configuration de ce proxy doit refuser aux postes les adresses privées et celle de SearXNG, `EGRESS_PROXY_DEFAULT` compris (le terminal et un collègue IA sans variable propre y sortent). Au filtre, seuls `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` (développement local, refusé en production) et, pendant un enregistrement, les adresses d'Escouade sur leur port rouvrent une adresse privée ; une liste d'autorisation admet les plages privées que l'administrateur y écrit (#112). Le filtre ne voit pas une connexion directe du terminal (`curl --noproxy '*'`, socket brute, boucle locale du poste) : la liste d'autorisation, même vide, ne ferme pas le terminal, qu'une connexion directe fait passer à côté du proxy. **Dans la composition avec le serveur dedans (`docker compose --profile openbot`), le réseau la ferme (#550).** Les ordinateurs (le poste partagé et ceux du superviseur, navigateurs des personnes compris) sont sur un réseau Docker interne, sans passerelle IPv4 ni IPv6 (l'IPv6 y est coupée, quel que soit le défaut du démon), sans route, sans résolution des noms extérieurs ni accès à l'hôte. Ils ne sortent que par le mandataire `sortie`, qui n'admet que les hôtes de `SORTIE_HOTES` (vide : rien ; `*` : l'internet public, sans adresse privée ni réservée), ne résout que ceux-là, et refuse SearXNG par son nom et ses adresses. Un site doit donc être dans la liste de l'écran et dans `SORTIE_HOTES`. Derrière le filtre du poste, `sortie` résout de nouveau et refuse à son tour, quel que soit le nom admis, une adresse privée, de bouclage, de lien local ou réservée (les services de la composition compris), sauf adresse ou plage écrite en toutes lettres dans `SORTIE_HOTES`, avant de se connecter à l'adresse vérifiée : un nom admis ne mène qu'à l'internet public, et le *DNS rebinding* est refusé là. Derrière le proxy de l'administration (`EGRESS_PROXY_DEFAULT`), c'est ce proxy qui résout un nom admis : sa configuration doit refuser les adresses privées. Chaque refus est écrit à son journal (`docker compose logs sortie`). Vérifié par le banc Docker `tests/sortie-reseau.docker.test.ts` (job « sortie réseau des ordinateurs (banc Docker) »), qui éprouve aussi que l'ordinateur ne joint pas l'hôte Docker. Détail : `docs/configuration.md`, « Sortie réseau des ordinateurs, fermée par le réseau ». L'installation d'essai (`scripts/start.sh`) et l'image tout-en-un ne sont pas fermées ainsi : y fermer le terminal demande une règle de sortie de l'hôte ou de la plateforme, ou le retrait du terminal (`deny: intent == "run_command"`). |
 
 ## Ce qu'un collègue IA peut faire
 
@@ -81,7 +81,11 @@ ligne.
   - **un collègue IA marqué « Isolé »** (superviseur seulement) a son propre ordinateur, partagé par
     toutes les personnes qui l'utilisent, avec les comptes connectés dessus : une connexion faite par
     l'une vaut pour toutes (`server/src/agents/isolation.ts`). Un collègue IA « Isolé » public met
-    donc ses comptes à la portée de tous ceux qui l'utilisent ;
+    donc ses comptes à la portée de tous ceux qui l'utilisent. **Privé et publié**, il ne garde son
+    ordinateur que pour son propriétaire : toute autre personne pour qui il agit, administrateur
+    compris, prend son propre ordinateur, et un membre de la publication n'a pas d'ordinateur avec
+    lui (#605, `runsIsolated`, vérifié par `server/tests/isole-publie.integration.test.ts`). Privé et
+    non publié, il met les sessions de son propriétaire à la portée d'un administrateur qui l'utilise ;
   - **l'ordinateur partagé** (`AGENT_COMPUTER_URL` sans superviseur, l'image tout-en-un) sert tous
     les collègues IA de toutes les personnes : ce n'est pas une frontière de sécurité. Une commande
     lancée pour l'une lit les fichiers et les sessions des autres. **Quand plusieurs personnes
@@ -148,13 +152,25 @@ ligne.
   de la demande, même si personne ne la rouvre. Si le code arrive après un redémarrage ou sur une
   autre instance, seul le code est nettoyé à ce pas. Le reste du parcours : voir
   [Les mots de passe des sites](#les-mots-de-passe-des-sites).
-- **Comptes personnels (Microsoft 365, Notion, Docs)** : chaque appel part avec le jeton de la personne qui
-  demande, jamais celui d'une autre. Un collègue IA d'équipe publié ne prête jamais le compte de son
-  propriétaire : il prend celui de la personne qui lui parle, avec son accord. Un appel qui nommerait
-  le compte d'une autre personne est refusé avant tout échange de jeton et inscrit au registre
-  (`refusal: "another_persons_account"`). Une connexion ne se termine que dans le navigateur qui l'a
-  commencée (cookie lié à l'état) : un lien de consentement transmis à une autre personne ne range
-  jamais son compte sous le nom de la première.
+- **Comptes personnels (Microsoft 365, Notion, Docs, Fichiers, Google Drive, la messagerie, et toute
+  application au compte de chacun)** : chaque appel part avec le jeton de la personne qui demande,
+  jamais celui d'une autre. Un collègue IA d'équipe publié ne prête jamais le compte de son
+  propriétaire : il prend celui de la personne qui lui parle, avec son accord, quelle que soit
+  l'application et que l'administrateur ou le propriétaire la lui ait donnée (#601). Avant #601, un
+  don d'administrateur faisait partir l'appel sur le compte du propriétaire là où il l'avait
+  connecté : Google Drive, un serveur ajouté par adresse au compte de chacun ou une application par
+  courtier se lisaient alors avec son compte, pour toute personne qui parlait au collègue IA. Un appel
+  qui nommerait le compte d'une autre personne est refusé, pour toute application, avant tout échange
+  de jeton et inscrit au registre (`refusal: "another_persons_account"`). L'accord « Autoriser une
+  fois » de la personne n'est dépensé que par l'appel qui part, après le don, les règles et la
+  validation : un appel refusé ne le consomme pas. Cet appel n'est pas pour autant le premier échange
+  avec le fournisseur. La lecture faite avec le compte de la personne pour préparer la carte de
+  validation (par exemple le document parent pour Docs, le dossier pour Fichiers) part sur cet accord
+  sans le dépenser : elle fait partie de l'action. Si la personne refuse la validation, l'accord lui
+  reste. L'ajout par adresse est refusé sur tout `googleapis.com`, pas seulement
+  `www.googleapis.com`, où Google sert la même API Drive. Une connexion ne se termine que dans le
+  navigateur qui l'a commencée (cookie lié à l'état) : un lien de consentement transmis à une autre
+  personne ne range jamais son compte sous le nom de la première.
 - **Le compte rendu au retour d'un consentement (#74)** : pour Docs, Fichiers (#76), Google Drive et
   Notion, Escouade demande au fournisseur, avec le jeton d'accès que l'échange du code vient de
   rendre, à qui est ce compte, et compare son adresse à celle de la personne d'Escouade (sans tenir
@@ -871,9 +887,11 @@ ligne.
     Docs aussi : c'est du texte que Docs montre tel quel. Il est ensuite montré tel que Docs
     l'écrira (`documentTitle`, revue de la PR 403) : une barre `/` ou `\` y devient un tiret
     (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`), et les blancs sont resserrés. La carte
-    montre donc l'invitation telle que Graph la reçoit, et le titre tel que Docs l'écrit, au `.md`
-    près quand le document a un contenu (vérifié par des tests qui comparent la carte et ce que
-    reçoivent Graph et Docs).
+    montre donc l'invitation telle que Graph la reçoit, et le titre tel que Docs l'écrit (vérifié
+    par des tests qui comparent la carte et ce que reçoivent Graph et Docs). Depuis #637, un
+    document créé avec son contenu, que Docs nomme d'abord d'après son fichier (`.md` compris), est
+    renommé dans le même appel au titre de la carte ; si Docs refuse ce renommage, son titre garde
+    `.md`, et le collègue IA le dit.
 
     **Une seule règle pour ce que les connecteurs d'Escouade font partir chez un tiers, depuis
     #412** (point 4). Un envoi (`send_mail` de la messagerie) gardait ses barres obliques (choix de
@@ -951,7 +969,11 @@ ligne.
 - **Docs : une seule écriture, soumise à chaque fois** : le connecteur Docs cherche, lit et crée ; il
   n'a aucun outil pour modifier, déplacer, partager ou supprimer un document. Créer un document est
   soumis à la personne à chaque fois, comme une invitation d'agenda, sur une carte qui montre le titre
-  et le contenu. Sous un document parent, la carte nomme aussi ce parent par son titre et dit qui le
+  et le contenu. Depuis #637, une création validée avec un contenu fait deux écritures : le `POST`
+  qui crée le document, puis le `PATCH` qui lui donne le titre de la carte (Docs l'a nommé d'après
+  son fichier, `.md` compris). Ce `PATCH` ne vise que l'identifiant que Docs vient de rendre, jamais
+  le parent, ne porte que le titre, et va à son terme même si la personne arrête le tour. Sous un
+  document parent, la carte nomme aussi ce parent par son titre et dit qui le
   voit (accès nommés, lien), lus avec le jeton de la personne juste avant elle : le modèle ne peut pas
   recréer un document privé sous un parent largement partagé sans que la personne voie où il va. Un
   parent illisible est refusé avant la carte (`refusal: before_approval_read`). Sous un document
@@ -1430,6 +1452,148 @@ coupé puis posé, en relevant pendant la lecture chaque `fetch` et chaque conne
 `node:tls` du processus du serveur (l'enfant qui lit le PDF ferme lui-même ses voies réseau, voir
 plus haut) : `messagerie.integration.test.ts`.
 
+
+## Les documents Word et OpenDocument joints
+
+Depuis #571, un document de traitement de texte, Word (`.docx`) ou OpenDocument texte (`.odt`), et un
+classeur, Excel (`.xlsx`) ou OpenDocument (`.ods`), joint à une conversation ou lu par un connecteur
+(`read_file` de Microsoft 365, la lecture d'un fichier de Fichiers, `read_file_content` de Google
+Drive), est lu par un seul chemin : `server/src/documents/office-text.ts`. Il suit l'enveloppe du
+PDF, point par point. Ce qui est propre aux classeurs est dit plus bas, dans « Les classeurs ».
+
+- **Un processus à part, sans secret ni réseau.** Chaque lecture lance un processus Bun distinct
+  (`office-text-child.ts`), sans aucune variable du serveur : sa seule variable est `DO_NOT_TRACK=1`.
+  Avant de lire un octet du document et de charger le lecteur, il ferme les voies réseau par la même
+  fonction que celui du PDF (`closeTheNetwork`) et fait taire la console. Un test le vérifie sur la
+  source du vrai processus ; un autre vérifie que le lecteur n'importe ni API réseau ni accès aux
+  fichiers ; un troisième fait lire des documents qui désignent un serveur local (modèle distant,
+  image et objet liés, sous-document, morceau HTML, champ `INCLUDEPICTURE`, entité externe, section
+  liée d'un `.odt`) et vérifie qu'aucune requête n'y arrive. « La frontière réelle » du PDF vaut ici :
+  ce processus n'est pas isolé par le noyau.
+- **Des limites tenues par le serveur** : 8 Mo par fichier (vérifié avant de lancer le processus),
+  20 secondes, 512 Mo de mémoire résidente (relevée toutes les 50 ms ; au-delà, le processus est tué),
+  une sortie bornée (au-delà, tué aussitôt), 120 000 caractères, et une file distincte de celle du
+  PDF, avec les mêmes réglages : deux lectures à la fois, seize en attente, une voie par personne
+  (huit lectures au plus), 32 derrière les têtes de voie. Au pire, deux PDF et deux documents sont
+  lus en même temps. Le serveur vérifie la réponse du processus contre ces limites avant de
+  s'en servir.
+- **L'archive est lue sans bibliothèque ZIP.** Son répertoire est lu par `zip-archive.ts`, et chaque
+  entrée décompressée par `node:zlib` avec `maxOutputLength` : zlib s'arrête lui-même à la borne,
+  64 Mo par entrée et 64 Mo pour tout le document, quoi qu'annonce l'en-tête. Une bombe ZIP (200 Mo
+  de XML, qui en annoncent 40 octets) est refusée comme « trop volumineux une fois décompressé »,
+  sans être décompressée au-delà de la borne. Une entrée chiffrée, une taille ou une somme de contrôle qui ment, deux entrées
+  du même nom, plus de 10 000 entrées : refusés. fflate et yauzl ont été écartés (voir l'en-tête du
+  fichier).
+- **Le XML est lu par htmlparser2** (10.1.0, MIT, déjà dans l'arbre des dépendances, aucun avis de
+  sécurité connu au 7 décembre 2026), en flux, sans arbre en mémoire. Aucune déclaration de type de
+  document n'est traitée : une entité, interne ou externe, n'est jamais développée (pas de XXE ni
+  de « milliard de rires »). Les espaces de noms sont résolus à leur adresse, pas à leur préfixe.
+  fast-xml-parser et @xmldom/xmldom ont été écartés pour leurs avis de 2026 (voir `office-xml.ts`).
+- **Aucune macro, aucune ressource externe.** Seules les parties que le lecteur nomme sont
+  décompressées, et seulement si ce sont des parties XML (`.xml`, `.rels`) : la macro d'un document
+  Word (`vbaProject.bin`), une image, un objet OLE ne le sont jamais, même désignés comme les styles
+  du document (vérifié par un test dont la macro, si elle était décompressée, ferait échouer la
+  lecture). D'un `.odt`, seuls `mimetype`, `META-INF/manifest.xml`, `content.xml` et `styles.xml`
+  sont ouverts : ses modules Basic et ses scripts, jamais. Une relation `TargetMode="External"`
+  n'est jamais suivie, même vers une entrée de l'archive. Aucune adresse n'est demandée.
+- **Ce qui est lu, et comment.** Les titres, paragraphes, listes et tableaux, en Markdown ; les
+  commentaires, les modifications suivies et les notes, marqués dans le texte et listés après lui,
+  jamais mêlés au texte ; le texte d'une zone de texte.
+- **Le texte masqué n'est pas lu**, et le modèle est prévenu qu'il y en a : un passage masqué est une
+  façon d'écrire au modèle ce que la personne ne voit pas. Masqué sur le passage lui-même
+  (`w:vanish`, `text:hidden-text`, `text:hidden-paragraph`, `text:is-hidden`), ou par un style. Côté
+  Word : le style de caractère du passage, le style de son paragraphe, celui d'un tableau qui le
+  contient, leurs styles de base (`w:basedOn`), le style par défaut de chaque sorte, et
+  `w:docDefaults`. `w:vanish` est une propriété à bascule, que Word combine d'un style à l'autre :
+  ici, un passage est masqué dès que l'un de ses styles le masque, et seul `w:vanish w:val="0"` posé
+  sur le passage le démasque. On masque donc parfois plus que Word (deux styles masqués qui
+  s'annulent). Côté OpenDocument : `text:display="none"` (ou `condition`, jamais évaluée) dans le
+  style d'un passage, d'un lien ou d'un paragraphe, de leurs parents, des noms de classe d'un passage
+  (`text:class-names`) ou du style par défaut, dans `styles.xml` comme dans `content.xml`, et une
+  section masquée. Un style écrit deux fois garde le masquage et les styles de base des deux. Une
+  condition de champ n'est jamais évaluée : le passage est tenu pour masqué. **Aux bornes de la
+  résolution des styles, le passage est tenu pour masqué**, pour qu'en cas de doute le texte ne soit
+  pas lu : au-delà de 64 styles parcourus pour un passage (sa chaîne de styles de base), de 8 styles
+  de base pour un même style (un style écrit plusieurs fois), ou de 16 noms de classe. Ces bornes sont
+  là parce que c'est le document qui choisit ces longueurs. Limite : un texte écrit en blanc, en très
+  petit ou hors de la page n'est pas masqué au sens du format, et il est lu. Un test par forme et par
+  borne, et un mutant par règle dans le banc `mutants-lecture-bureautique.ts`.
+- **Le type se lit dans le contenu.** Un fichier annoncé Word ou OpenDocument sans la signature d'une
+  archive ZIP est refusé. Un `.docx` ou un `.odt` que le poste n'a pas typé (sans type,
+  `application/octet-stream`, `application/zip`) est envoyé à la lecture s'il a cette signature : son
+  nom le fait lire, jamais accepter. Le type rangé en base est celui que la lecture a trouvé dans l'archive
+  (`[Content_Types].xml`, `mimetype`), pas celui du nom. L'ancien format binaire (`.doc`, `.xls`), et
+  l'enveloppe d'un document Office chiffré, qui a la même signature, sont refusés sans lancer de
+  processus, avec une phrase qui le dit.
+- **Injection.** Le texte d'un document joint arrive au modèle dans l'enveloppe des contenus non
+  fiables (`<untrusted_data source="document attachment">`) ; l'en-tête qui nomme le fichier et la
+  note de coupe sont hors de l'enveloppe. Lu par un connecteur, il arrive comme tout résultat de
+  connecteur, enveloppé. Ses caractères de contrôle et ses caractères invisibles sont retirés par la
+  même règle que ceux d'un PDF (`cleanText`). Le budget de chaque tour compte une partie document
+  comme une partie PDF : le plus grand de ses octets et de 120 000.
+- **Un refus est définitif** pour les relances des connecteurs (`definitive`) : un document dont le
+  nom dit « timeout » n'est pas relu trois fois.
+
+### Les classeurs
+
+Un classeur passe par le même processus, les mêmes limites et la même enveloppe qu'un document. Ce
+qui lui est propre :
+
+- **Chaque valeur avec sa feuille et sa cellule**, une par ligne (`'Budget 2027'!C12 = 45000`), le nom
+  de la feuille cité comme Excel le cite. Les cellules fusionnées et les commentaires suivent.
+- **Aucune formule n'est évaluée.** Rien dans le lecteur ne calcule : la valeur rendue est celle que
+  le fichier a enregistrée, suivie de la formule telle qu'écrite (`(formule : =SUM(B2:B3))`). Une
+  formule sans valeur enregistrée est dite « valeur non enregistrée ». Une valeur fausse enregistrée
+  par un fichier forgé est donc rendue telle quelle : c'est ce que le fichier dit, pas ce qu'il
+  vaut. Un test le vérifie (`=1+1` enregistré `5` est lu `5`).
+- **Aucun lien n'est suivi.** Les parties d'un lien vers un autre classeur (`externalLink`) ne sont
+  jamais ouvertes ; une feuille liée, une plage liée ou un lien DDE d'un `.ods` ne le sont pas non
+  plus. Le texte dit combien de liens le classeur a, et que leurs valeurs sont celles qu'il a
+  gardées. Le test du serveur local vaut aussi pour les classeurs : aucune requête n'arrive.
+- **Ce qui est masqué à l'écran est lu, et dit comme tel.** Une feuille de calcul range souvent dans
+  une feuille, une ligne ou une colonne masquée les valeurs intermédiaires de ses formules, ses
+  tables de correspondance et ses paramètres : les taire rendrait les formules incompréhensibles. Le
+  modèle sait que ces valeurs ne se voient pas à l'écran, et elles arrivent, comme le reste, dans
+  l'enveloppe des contenus non fiables.
+  - **Une feuille masquée est lue** (décision du pilote), à son rang dans le classeur : son titre et
+    chacune de ses valeurs sont dits « (feuille masquée) », et l'en-tête du texte la nomme. Excel
+    `state="hidden"` et `"veryHidden"` sont traités de la même façon ; OpenDocument : style de table
+    `table:display="false"`. Un graphique, une feuille de macros Excel 4 ou une feuille de dialogue,
+    masqués ou non, ne sont jamais ouverts, et sont nommés. La macro d'un classeur `.xlsm`
+    (`vbaProject.bin`) n'est jamais décompressée.
+  - **Une ligne ou une colonne masquée (ou de taille nulle), et une cellule au format `;;;`**, sont
+    lues, et chaque cellule y est dite « (masquée) ». Le format `;;;` est reconnu dans Excel (le code
+    du format) comme dans OpenDocument (un format de nombre qui n'affiche rien, quel que soit le
+    signe de la valeur), qu'une cellule OpenDocument le tienne de son style, de son style parent, ou
+    du style par défaut de sa ligne ou de sa colonne.
+  - **Ce qui est lu sans marque.** Le lecteur ne marque que ce que le format dit masqué. Une cellule
+    écrite en blanc sur blanc, un format Excel qui n'affiche qu'un texte vide (`"";"";""`), une
+    cellule placée très loin des autres (`XFD1048576`), ou le contenu d'une cellule couverte par une
+    fusion, sont lus sans « (masquée) ». C'est la limite d'un document (texte blanc ou minuscule) :
+    ce qui protège, c'est l'enveloppe, pas le tri.
+  - Le texte masqué par un style dans une cellule OpenDocument, lui, n'est pas lu, comme dans un
+    document.
+- **La note de coupe ne contient aucun nom de feuille.** Elle est hors de l'enveloppe ; un nom de
+  feuille vient du fichier. Elle dit le rang de la feuille et la cellule où la lecture s'est arrêtée
+  (« dans la feuille 2 sur 3, à la cellule C340 »), et le serveur revérifie ces trois valeurs (des
+  entiers bornés, une référence de cellule) avant de l'écrire : un enfant qui y glisserait un nom est
+  refusé.
+- **Les répétitions d'OpenDocument** (une ligne ou une cellule répétée un million de fois) ne sont
+  pas déroulées quand elles sont vides : une feuille de 1 048 576 lignes vides se lit en quelques
+  millisecondes, et une cellule qui n'a qu'un commentaire, répétée sur toute la feuille, ne donne
+  qu'un commentaire. Les colonnes masquées d'une feuille sont réunies, avant ses lignes, en un
+  drapeau par colonne : 400 000 colonnes masquées ne ralentissent plus la lecture de chaque cellule
+  (elles menaient au délai de 20 secondes).
+
+Les tests : `server/tests/office-text.test.ts` et `zip-archive.test.ts` (rendu, refus, limites,
+isolement), `office-sheets.test.ts` (les classeurs), `office-attachments.test.ts`,
+`office-attachments-routes.test.ts`, `office-turn-reader.test.ts`, `microsoft-graph-office.test.ts`,
+et les suites de Fichiers et de Google Drive. Les documents de test sont construits en clair par
+`server/tests/fixtures/office.ts`, selon les normes (ECMA-376, OASIS ODF 1.3) ; deux autres, écrits
+par `textutil` de macOS, sont dans `server/tests/fixtures/office/`. Les mutants des gardes (taille,
+temps, mémoire, sortie, réseau, macro, enveloppe, voie, texte masqué, tableur) :
+`server/scripts/mutants-lecture-bureautique.ts`.
+
 ## Grist
 
 **Livré, essai réussi le 4/12/2026** ([#87](https://github.com/wevalue-consulting/escouade/issues/87)). La
@@ -1680,6 +1844,27 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   `/sign?error=…` ne fait lire aucune phrase de son auteur. Vérifié par
   `server/tests/sso-config-chiffree.integration.test.ts` (ProConnect, OIDC, SAML, avec et sans SCIM)
   et `app/tests/refus-de-connexion.test.tsx`.
+- **Une liste d'adresses admises réserve l'instance à un service** (#633, spec 17, question 17).
+  `SIGNIN_ALLOWED_EMAILS` s'ajoute à `SIGNIN_ALLOWED_EMAIL_DOMAINS` : une adresse hors de la liste
+  ne se connecte pas, même d'un domaine admis, et aucun compte n'est créé pour elle. Elle est
+  vérifiée à la création d'un compte, à chaque nouvelle session d'un compte existant, à chaque
+  requête qui porte un jeton Microsoft Entra (et avant chaque jeton demandé à Entra au nom de la
+  personne), et à chaque requête de l'extension Recorder. Chaque refus de connexion est inscrit au
+  registre (`session.refused`). Correspondance exacte, sans joker. Chaque changement demande un
+  redémarrage ; vide ou absente, la variable ne pose aucune liste. Ce qu'elle ne fait pas :
+  - elle ne ferme pas une session ouverte avant le retrait d'une adresse : le contrôle ne joue qu'à
+    l'ouverture d'une session, comme pour les domaines. Le retrait de l'accès par un administrateur
+    (**Administration → Personnes → Retirer**) supprime les sessions de la personne ; la procédure
+    de l'exploitant associe les deux gestes ([guide de l'administrateur](administrateurs.md#réserver-linstance-à-des-adresses--signin_allowed_emails)) ;
+  - elle ne vaut pas mieux que l'adresse que rend le fournisseur d'identité. C'est pourquoi le
+    serveur refuse de démarrer avec la liste et un locataire Microsoft qui ne nomme aucun annuaire
+    (`common`, `organizations`, `consumers`), en mode organisation
+    (`OPENBOT_ORGANIZATION_AUTH_URL`), où cette instance ne la lit pas, et sans fournisseur
+    d'identité.
+
+  Vérifié par `server/tests/cloisonnement-adresses-admises.integration.test.ts` (l'essai à deux
+  comptes de deux services de la spec), `server/tests/entra-obo.integration.test.ts`,
+  `server/tests/recorder-guard.test.ts` et `server/tests/config.test.ts`.
 - **Un refus garde l'autorisation en cours, sans ouvrir de redirection** (#510). Quand la page de
   connexion porte un `flow_id`, elle envoie au fournisseur une adresse de refus construite sur sa
   propre origine, `/sign?flow_id=<valeur encodée>`, jamais lue dans la requête ; un handle vide ou
@@ -1701,12 +1886,24 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   listés, créé, parent), jamais leur titre ni leur contenu.
 - **Les relais et les questions** (`message_bot`, `@Nom` dans un groupe, `ask_person`) : le
   registre garde qui, quand, vers qui et l'accord, jamais le texte partagé avec une autre personne
-  (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Deux réserves,
-  tant que leurs suites ne sont pas faites :
-  - avec la revue automatique des validations, la raison que le relecteur écrit dans
-    `approval.evaluated` (`outcome.reason`) peut reprendre la tâche d'un relais (#586) ;
-  - les lignes écrites avant #560 gardent leur texte : l'écran ne l'affiche pas, mais l'export
-    CSV et l'API (`GET /api/admin/audit-events`) le rendent encore (#587).
+  (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Les lignes
+  écrites avant #560 gardent leur texte en base, mais l'API et l'export CSV ne le rendent plus
+  depuis #587 (dernière puce).
+  - La décision de la porte des validations sur un relais (`approval.evaluated`) suit la même
+    règle (#586). Le relecteur automatique lit la tâche et écrit une raison libre, qui peut la
+    citer ; une raison de la porte peut aussi nommer le site d'une adresse de la tâche. Vers le
+    collègue IA d'une autre personne, ou dans le doute, la ligne ne garde que la décision et ses
+    champs codés : `behaviour`, `source`, `reasonId`, `ruleId`, `kind`, `closed`, et du relecteur
+    `verdict`, `preApproved`, `safety` et `failedClosed`. Ses deux raisons (`outcome.reason`,
+    `outcome.review.reason`) sont remplacées par une phrase fixe : « Raison non gardée au
+    registre : elle pourrait reprendre un texte privé destiné à une autre personne. ». La carte de
+    la personne qui lance le relais garde la raison entière. Le relecteur parle avec la relecture
+    automatique, et aussi sans elle, sous une règle « Agir si c'est déjà autorisé ». Un relais vers
+    un collègue IA privé de la même personne garde la raison, comme il garde la tâche, et sa ligne
+    le dit : `ownerOnly: true` (#587). Une question (`ask_person`) et un relais par `@Nom` ne
+    passent pas par la porte : aucun relecteur ne les lit. Les lignes `approval.evaluated` écrites
+    avant #586 ne sont pas réécrites : elles gardent en base la raison du relecteur, que le lecteur
+    du registre retire depuis #587 (dernière puce).
   - Un relais vers le collègue IA d'une autre personne écrit `agent.handoff_offered` avec le
     collègue IA qui l'envoie (`bot`, `from`), celui qui le reçoit (`to`), le run, la profondeur,
     l'accord du partage privé qu'il a pris (`approval`), s'il en a pris un, et la longueur en
@@ -1723,13 +1920,41 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   - Une question que d'autres personnes que le propriétaire liraient, dans une conversation de
     groupe ou un canal partagé, écrit `agent.escalated`, ou `agent.escalation_failed` quand personne
     n'a été joint, avec le collègue IA, le run, qui a été joint (`reached`) ou pourquoi personne ne
-    l'a été (`reason`), l'accord pris, s'il y en a un, et la longueur de la question et de son
-    pourquoi (`characters`). Ni la question, ni son pourquoi, ni l'erreur levée par la route, avec
-    ou sans accord à usage unique : une règle « Agir sans demander », ou un canal dont les membres
-    lisent déjà la conversation, la laisse partir sans carte, vers les mêmes personnes. Une question
-    à la seule personne de la conversation garde la question et son pourquoi, comme avant.
-  - Le registre est en ajout seul : les lignes écrites avant #560 ne sont pas réécrites, et gardent
-    la tâche ou la question et son pourquoi, lisibles à l'export et par l'API jusqu'à #587.
+    l'a été (`reason`), l'accord pris, s'il y en a un, et la longueur de la question, de son
+    pourquoi et de ses décisions (`characters`, qui compte les décisions depuis #585). Ni la
+    question, ni son pourquoi, ni ses décisions (`parts` : titres, questions, réponses proposées),
+    ni l'erreur levée par la route, avec ou sans accord à usage unique : une règle « Agir sans
+    demander », ou un canal dont les membres lisent déjà la conversation, la laisse partir sans
+    carte, vers les mêmes personnes. Une question à la seule personne de la conversation garde la
+    question et son pourquoi, comme avant, jamais ses décisions.
+  - Le relais de groupe qui garde la réponse relayée, et la question qui garde son texte, le
+    disent : `ownerOnly: true` (#587).
+  - **Les lignes écrites avant #560** (#587). Le registre est en ajout seul : elles ne sont ni
+    réécrites ni effacées, et gardent en base la tâche, la réponse relayée ou la question et son
+    pourquoi. Une purge serait une décision de rétention, que seul le responsable du produit
+    prend : elle n'est pas faite. Ces textes sont retirés à la lecture, par le lecteur du registre,
+    qui sert l'API (`GET /api/admin/audit-events`), son export CSV et l'écran. La ligne dit alors
+    quels champs elle a perdus (`withheld`). La règle est celle de #560 :
+    - un relais par `message_bot` garde la tâche si le collègue IA qui l'a reçue (`to`) est,
+      aujourd'hui, privé et à la personne de la ligne. Sinon, ou si son profil ne se lit pas, la
+      tâche est retirée ;
+    - un relais de groupe et une question gardent leur texte seulement avec `ownerOnly`. Qui était
+      dans le groupe, ou lisait la conversation, ce jour-là ne se retrouve pas après coup. Sans la
+      marque, sont retirés la réponse relayée (`task`), ou la question, son pourquoi, qui a été
+      joint et l'erreur levée par la route (`question`, `why`, `reached`, `failure`). Les lignes
+      écrites entre #560 et #587 n'ont pas la marque, et perdent aussi leur texte à la lecture ;
+    - la décision de la porte sur un relais (`approval.evaluated` de `bot/message_bot`) garde la
+      raison du relecteur seulement avec `ownerOnly`. Le destinataire ne se relit pas après coup :
+      la ligne n'a que le nom que le modèle a écrit (`scope`), et l'annuaire de la personne ce
+      jour-là ne se retrouve pas. Sans la marque, la décision se lit comme la porte l'écrit depuis
+      #586 : ses champs codés, la phrase fixe à la place de ses raisons, sans `reasonMore`. Restent
+      aussi les phrases fixes que la porte écrit sans rien lire de la tâche, comme le refus d'un
+      relais que la personne avait déjà refusé. Les relais vers la même personne écrits entre #586
+      et #587 n'ont pas la marque, et perdent aussi leur raison à la lecture ;
+    - une ligne sans texte (`characters`, ou une décision déjà sans phrase) passe telle quelle.
+
+    Les branchements (OTel, SIEM) avaient reçu ces lignes entières, à leur écriture : #587 n'y
+    change rien.
 - Une connexion refusée parce que le fournisseur a rendu le compte d'une autre personne est
   inscrite (`mcp.account_refused`), avec la personne, le connecteur et la raison, jamais l'adresse
   de l'autre compte.
@@ -1785,10 +2010,15 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   `private_share_denied`, comme ci-dessus.
   Une question qu'un collègue IA pose (`ask_person`) et que d'autres personnes que le propriétaire
   liraient, dans une conversation de groupe ou un canal partagé, passe par le même partage privé.
-  Retenue là, elle écrit `agent.escalation_refused` (#409), dans la vue « Refusés », avec les mêmes
-  motifs et dans les mêmes cas qu'un relais : `private_share_denied`, écrit avec la décision du
-  propriétaire, ou `private_share_not_shown_whole`. La ligne nomme le collègue IA et le run, jamais
-  la question ni son pourquoi. Un envoi par une application connectée, retenu par le partage privé,
+  Depuis #585, ce contrôle, et sa carte, portent sur tout le texte qui part : la question, son
+  pourquoi et chacune de ses décisions (`parts` : titre, question, réponses proposées). Un secret
+  dans une seule réponse proposée fait refuser la question avant la carte
+  (`private_share_not_shown_whole`), et l'accord du propriétaire ne vaut que pour les décisions
+  que sa carte montrait. Retenue là, elle écrit `agent.escalation_refused` (#409), dans la vue
+  « Refusés », avec les mêmes motifs et dans les mêmes cas qu'un relais : `private_share_denied`,
+  écrit avec la décision du propriétaire, ou `private_share_not_shown_whole`. La ligne nomme le
+  collègue IA et le run, jamais la question, son pourquoi ni ses décisions. Un envoi par une
+  application connectée, retenu par le partage privé,
   écrit `mcp.call_rejected` avec son motif dans `refusal`. `private_share_denied` est le seul refus
   du propriétaire, à la carte du partage. Les autres motifs disent pourquoi rien n'est parti, sans
   que personne ait refusé :
@@ -2120,7 +2350,8 @@ protégés, et quiconque lit le volume les lit (`agent-computer/src/profiles.ts`
   `OPENBOT_SHARED_COMPUTER=true` (voir [Ce qu'un collègue IA peut faire](#ce-quun-collègue-ia-peut-faire),
   « Isolation »).
 - **Un collègue IA Isolé** (superviseur seulement) a son propre ordinateur, partagé par tous ceux qui
-  peuvent l'utiliser : une connexion faite pour lui vaut pour eux tous.
+  peuvent l'utiliser : une connexion faite pour lui vaut pour eux tous. Privé et publié, il ne le
+  partage avec personne : son propriétaire seul y travaille (#605).
 
 ### L'accord de connexion
 
@@ -2503,7 +2734,10 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   à validation ») : une catégorie réglée sur « Les membres choisissent » laisse chaque membre
   l'autoriser pour une conversation ou toujours. Toute autre valeur que « Demander à chaque fois
   (par défaut) » est une décision de l'administrateur, inscrite au registre.
-- Les domaines admis à la connexion (`SIGNIN_ALLOWED_EMAIL_DOMAINS`).
+- Les domaines admis à la connexion (`SIGNIN_ALLOWED_EMAIL_DOMAINS`), et, pour une instance qui
+  n'ouvre qu'à un service, la liste des adresses admises (`SIGNIN_ALLOWED_EMAILS`), tenue à jour
+  avec les arrivées et les départs. Retirer une adresse ne ferme pas une session déjà ouverte :
+  retirer aussi l'accès de la personne dans **Administration → Personnes**.
 - La façon de fournir les ordinateurs des collègues IA : `COMPUTER_SUPERVISOR_URL` (un ordinateur
   par personne) ou `AGENT_COMPUTER_URL` seule (un ordinateur pour toutes les personnes). Si
   `OPENBOT_SHARED_COMPUTER=true` est posée, le partage de l'ordinateur entre les personnes est une
@@ -2524,8 +2758,24 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   Ordinateurs → Réseau**, la ligne Organisation dit « Aucune politique : les ordinateurs des
   collègues IA ne joignent aucun site » tant qu'aucune liste n'est posée ; chaque site ajouté, chaque
   politique de groupe et un éventuel « Autoriser tout accès au réseau » sont des ouvertures à relire.
-  Le terminal, qu'une connexion directe fait passer à côté de la liste, se ferme au niveau du réseau
-  du déploiement ou par une règle d'action.
+- Le plafond réseau des ordinateurs, dans la composition avec le serveur dedans (#550) :
+  - `SORTIE_HOTES` : chaque hôte nommé, et `*`, sont des ouvertures du déploiement à relire. Chaque
+    adresse ou plage privée écrite l'est plus encore : elle ouvre chacune de ses adresses à tous les
+    ordinateurs, à leur terminal compris, qui joint `sortie` sans passer par la liste de l'écran. Une
+    plage qui couvre les réseaux de la composition (`172.16.0.0/12`, ou `10.0.0.0/8` sur un démon
+    dont les réseaux sont en 10.x) leur rouvre le superviseur et sa socket Docker, les agents, SPIRE
+    et l'hôte Docker, et « ni accès à l'hôte » ne tient plus. Attendu : des adresses seules, chacune
+    avec son port (`172.20.0.5:8000`) ;
+  - `docker network inspect <COMPUTER_NAMESPACE>-ordinateurs` montre `"Internal": true`,
+    `"EnableIPv6": false`, les options `com.docker.network.bridge.gateway_mode_ipv4` et
+    `com.docker.network.bridge.gateway_mode_ipv6` à `isolated`, et aucune passerelle dans aucune
+    entrée d'`IPAM.Config` (Docker Engine 28 ou plus) ;
+  - `COMPUTER_NETWORK` n'est pas écrit dans `.env`, et le journal du superviseur ne porte pas
+    `computer-network-outside-closed` ;
+  - `docker compose logs sortie` montre ce qui est admis, et chaque refus.
+
+  Dans l'installation d'essai et l'image tout-en-un, que le réseau ne ferme pas, le terminal se ferme
+  par une règle de sortie de l'hôte ou de la plateforme, ou par une règle d'action.
 - La liste `MCP_ALLOWED_HOSTS` : chaque hôte nommé est un serveur MCP interne que vous acceptez.
 - L'absence de variables `COMPOSIO_*`, `ARCADE_*` et `OPENBOT_INBOUND_EMAIL_*` dans l'environnement.
 - Chaque variable qui ouvre un flux du tableau ci-dessus : `OPENBOT_MODEL_CAPABILITIES_URL`,
@@ -2538,7 +2788,7 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   adresse où partent les conversations. Une clé posée sans elle refuse le démarrage ; une clé du
   coffre sans elle est ignorée, et le journal du démarrage le dit
   (`model-credential-without-address`).
-- Les connecteurs déjà présents (**Administration → Plugins**) : un connecteur de recherche web
+- Les connecteurs déjà présents (**Administration → Applications**) : un connecteur de recherche web
   dont le fournisseur n'est pas nommé est inerte ; le retirer s'il n'est pas voulu.
 - Les fournisseurs d'identité SAML ou OIDC enregistrés, et leurs mises à jour au registre
   (`identity_provider.registered`, `identity_provider.updated`, `identity_provider.removed`).
@@ -2556,7 +2806,11 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
 - Pour Microsoft 365 : l'inscription Entra (locataire unique, permissions déléguées seules, pas de
   `Mail.Send`), la date d'expiration du secret, et `MICROSOFT_365_TENANT_ID`.
 - Pour Docs : côté Docs, `OIDC_RS_ALLOWED_AUDIENCES` limité au client d'Escouade, et
-  `document_access` et `document_invitation` fermés dans `EXTERNAL_API`.
+  `document_access` et `document_invitation` fermés dans `EXTERNAL_API`. `partial_update`, si elle
+  est ouverte (#637), permet au client admis de changer le titre et l'extrait (`excerpt`) de tout
+  document que la personne peut modifier ; elle ne change ni son contenu, ni ses accès, ni son lien
+  (Docs v6.1.1, `DocumentSerializer`). Escouade ne l'emploie que pour le titre du document qu'elle
+  vient de créer, dans le même appel validé.
 - Pour Grist :
   - `docker inspect` sur le conteneur de Grist : runtime `runc`, `CapDrop` à `ALL`, `CapAdd` réduit
     aux cinq capacités du démarrage, `no-new-privileges:true`, `GRIST_PERSONAL_ORGS=false` ; son
@@ -2626,11 +2880,15 @@ le serveur complet, n'est pas rejoué par mutant.
   et SMTP (disponible en test) : envoi soumis à validation, refus de tout destinataire extérieur à
   l'organisation. Aujourd'hui, Microsoft 365 est disponible en test, sans envoi. Un écran où l'agent
   pose lui-même l'accès à sa messagerie, aujourd'hui posé par l'exploitant.
-- Lecture des documents Office (Word, PowerPoint, Excel), joints ou depuis OneDrive et SharePoint :
-  aujourd'hui seuls les fichiers texte et les PDF sont lus.
+- Lecture des présentations (PowerPoint, OpenDocument), jointes ou depuis OneDrive, SharePoint,
+  Fichiers et Google Drive : aujourd'hui, les fichiers texte, les PDF et, depuis #571, les documents
+  et les classeurs Word, Excel et OpenDocument sont lus.
 - Lecture des PDF isolée par le noyau (espace de noms, utilisateur distinct ou conteneur à part), au
   lieu d'un processus du même utilisateur dans le même conteneur.
-- Dossier d'homologation type, réseau fermé par défaut.
+- Dossier d'homologation type, avec la matrice des flux (#551). Registre d'audit protégé contre le
+  compte de l'application, et export d'une période entière avec son empreinte (#549).
+- Sortie réseau de l'image tout-en-un fermée sans règle de la plateforme : aujourd'hui, seule la
+  composition avec le serveur dedans ferme celle des ordinateurs (#550).
 - Correctifs issus de la [revue de l'amont v1.0.3](../securite/constats-amont-v1.0.3.md) : jetons
   Compose publiés par défaut, jeton du poste lisible par une commande, réseau des postes ouvert aux
   adresses privées, revue des collègues IA partagés. La [veille de l'amont](../securite/amont-apres-v1.0.3.md) dit ce qu'il faut

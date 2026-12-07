@@ -74,9 +74,11 @@ bout de 1,5 seconde, ne perd rien non plus : le message suivant s'ajoute à l'hi
 sans le remplacer. De même, un message absent de l'écran reste en base : une interface dessinée par
 un collègue IA, que le navigateur ne renvoie jamais, ou un tour que l'app ne sait pas lire. Une
 conversation qui en contient est relue en base après chaque message, ce qui coûte une lecture de
-ses 100 derniers runs au plus. Seul un « Régénérer », qu'un client AG-UI peut envoyer mais que
-l'app ne propose pas, remplace la fin d'une conversation. Parti d'une conversation que le serveur
-n'avait pas relue en base, il ne coupe rien : l'ancienne réponse reste, suivie de la nouvelle.
+ses 100 derniers runs au plus. Seul un « Régénérer » remplace la fin d'une conversation : le bouton
+**Réessayer** de l'app en est un, et un client AG-UI peut en envoyer. Le serveur le refuse quand il
+retirerait une étape déjà faite, un appel d'outil ou son résultat, que le collègue IA referait
+(#599). Parti d'une conversation que le serveur n'avait pas relue en base, il ne coupe rien :
+l'ancienne réponse reste, suivie de la nouvelle.
 
 **Mise à jour qui supprime des données (lot 3, C, #32).** Deux migrations passent au démarrage de
 cette version. `0092_channel_threads` renomme la table des fils de conversation
@@ -199,39 +201,38 @@ le datacenter du ministère : voir [Déploiement](../deployment.md).
 
 ### Livrer une équipe dans le paquet
 
-Un collègue IA du paquet peut être déclaré chef d'équipe, avec la liste des collègues qu'il peut
-solliciter :
+Un collègue IA du paquet peut recevoir la liste des collègues qu'il peut solliciter :
 
 ```yaml
 - id: chef-equipe
   type: built-in
-  team_lead: true
   can_ask: [courrier, subventions, veille, knowledge]
 ```
 
-- `team_lead: true` marque le chef d'équipe. Seul un collègue intégré (`built-in`) peut l'être : un
-  collègue distant marqué ainsi fait refuser le paquet au démarrage, avec son identifiant.
 - `can_ask` donne ses droits `bot` : les collègues du même paquet qu'il peut solliciter. Un
   identifiant que le paquet ne déclare pas fait refuser le paquet, avec son nom. Un collègue distant
   laissé sans adresse sort simplement de la liste ; son propre `can_ask` est vérifié quand même.
   Un droit `bot` n'ouvre aucun compte : le collègue sollicité n'agit qu'avec ses propres droits.
+- Il n'y a plus de chef d'équipe à déclarer (spec 16,
+  [#564](https://github.com/wevalue-consulting/escouade/issues/564)) : un collègue intégré consulte
+  les collègues que ses droits `bot` lui ouvrent. Un paquet qui déclare encore `team_lead` se
+  charge : la clé est ignorée, et le journal le dit par une ligne JSON de type
+  `package-field-ignored`, avec l'identifiant du collègue
+  (`{"type":"package-field-ignored","field":"team_lead","agent":"chef-equipe",…}`). Retirez-la de
+  votre paquet.
 
-Le paquet par défaut livre `chef-equipe` (« Chef d'équipe », tête `tete-19`), qui a pour équipe
-Courrier, Subventions, Veille et Documentation. Ni l'Assistant général, ni les collègues distants
-(`risk-analyst`, `picked-harness`) n'en font partie. Il n'a ni application ni compétence. Ce qu'il
-fait de son équipe : [Une équipe de collègues IA](#une-équipe-de-collègues-ia).
+Le paquet par défaut livre `chef-equipe` (« Chef d'équipe », tête `tete-19`), en premier, qui peut
+solliciter Courrier, Subventions, Veille et Documentation. « Chef d'équipe » n'est plus qu'un nom :
+c'est le seul collègue du paquet par défaut qui a des droits `bot`. Ni l'Assistant général, ni les
+collègues distants (`risk-analyst`, `picked-harness`) n'en font partie. Il n'a ni application ni
+compétence. Ce qu'il fait des collègues qu'il peut solliciter :
+[Une équipe de collègues IA](#une-équipe-de-collègues-ia).
 
 **Ce que le paquet déclare, et ce que l'écran ajoute.** Le paquet l'emporte sur ce qu'il déclare,
 l'écran ajoute :
 - un droit `bot` que le paquet déclare revient à chaque démarrage, même retiré à la main ; un droit
   qu'il ne déclare plus est repris ;
-- un droit `bot` qu'un administrateur ajoute reste, même si le paquet ne le déclare pas ;
-- un chef d'équipe que le paquet déclare le redevient à chaque démarrage. Un collègue du paquet
-  marqué chef d'équipe par un administrateur le reste, même si le paquet le déclare ensuite puis
-  cesse de le déclarer : le marqueur reste alors à l'administrateur. Un collègue que le paquet
-  déclarait chef d'équipe et ne déclare plus, ou qu'il ne déclare plus du tout (retiré ou renommé),
-  cesse de l'être au démarrage suivant ;
-- un collègue que le paquet déclare distant n'est jamais chef d'équipe, même marqué à l'écran.
+- un droit `bot` qu'un administrateur ajoute reste, même si le paquet ne le déclare pas.
 
 **Les propositions de première tâche** (#84, spec 03 §3). Un collègue du paquet peut porter jusqu'à
 trois propositions, montrées dans la première conversation d'une personne :
@@ -257,58 +258,40 @@ trois propositions, montrées dans la première conversation d'une personne :
   `starter-suggestion-skipped`). Un outil intégré, sans entrée au catalogue, ne passe pas.
 - **Pour chaque personne**, une proposition n'est montrée que si chacun de ses outils est accordé au
   collègue et utilisable par elle : l'application est ouverte sur le déploiement, et connectée par
-  la personne si elle demande son propre compte. Trois au plus : la première de chaque collègue, le
-  chef d'équipe d'abord puis l'ordre du paquet, puis les deuxièmes. Sans aucune, trois tâches
+  la personne si elle demande son propre compte. Trois au plus : la première de chaque collègue,
+  dans l'ordre du paquet, puis les deuxièmes. Sans aucune, trois tâches
   générales sur un texte collé s'adressent au collègue qu'ouvre le bouton de Vos collègues IA.
 
-Le paquet par défaut en livre quatre : le chef d'équipe (présenter l'équipe), Courrier (Docs),
+Le paquet par défaut en livre quatre : Chef d'équipe (présenter l'équipe), Courrier (Docs),
 Subventions (Grist) et Veille (un texte collé).
 
-Le marqueur est enregistré dans la configuration du collègue (`teamLead`). `teamLeadFromPackage`
-vaut `true` quand il vient du paquet, `false` quand un administrateur l'avait posé avant que le
-paquet le déclare. Les droits du paquet sont marqués `tenant-package` dans `plugin_grants`,
-comme ses droits de compétence.
+Les droits du paquet sont marqués `tenant-package` dans `plugin_grants`, comme ses droits de
+compétence.
 
-### Marquer un chef d'équipe à l'écran
+**Le marqueur de chef d'équipe est retiré** (spec 16). Les clés `teamLead` et
+`teamLeadFromPackage` qu'une version précédente avait écrites dans la configuration d'un collègue
+du paquet disparaissent au démarrage suivant ; restées sur un collègue créé à l'écran ou sorti du
+paquet, elles ne sont plus lues. Il n'y a pas de migration. La route
+`PUT /api/agents/<identifiant>/team-lead` n'existe plus (404), ni `teamLead` dans la réponse de
+`GET /api/agents/<identifiant>/handoff`, ni `isTeamLead` dans celle de `GET /api/agents`. Les
+lignes `bot.team_lead_marked` (« Make a Bot a team lead ») et `bot.team_lead_unmarked` déjà au
+registre s'affichent toujours ; il ne s'en écrit plus.
 
-**Disponible, réservé aux administrateurs.** Sur la page d'un collègue IA, la section des collègues
-qu'il peut solliciter commence par la ligne **Chef d'équipe**, avec un interrupteur. Marqué, le
-collègue est chef d'équipe, et la section s'intitule **Son équipe**. Son équipe, c'est la liste de
-ses droits `bot`, réglés juste en dessous, collègue par collègue : il n'y a pas d'autre réglage.
+### Choisir à l'écran qui un collègue IA peut solliciter
 
-- **Relais et consultation.** Un droit `bot` permet à tout collègue IA de passer le relais. Seul un
-  chef d'équipe consulte en plus les collègues de son équipe, pour reprendre leurs réponses dans la
-  sienne. L'écran le dit sous les deux titres de la section. Ce que fait un chef d'équipe :
+**Disponible, réservé aux administrateurs.** Sur la page d'un collègue IA, la section **Collègues IA
+qu'il peut solliciter** règle ses droits `bot`, collègue par collègue : il n'y a pas d'autre réglage.
+
+- **Relais et consultation.** Un droit `bot` permet à un collègue IA de passer le relais. Un collègue
+  intégré consulte en plus ceux qu'il peut solliciter, pour reprendre leurs réponses dans la sienne :
   [Une équipe de collègues IA](#une-équipe-de-collègues-ia).
-- **Collègues intégrés seulement.** Seul un collègue intégré peut être chef d'équipe :
-  - un collègue `built-in` du paquet ;
-  - un collègue créé dans l'interface, sur un déploiement sans `MANAGED_AGENT_AG_UI_URL` ;
-  - la copie d'un collègue intégré.
-
-  Un collègue relié à une adresse n'a pas d'interrupteur, et sa ligne dit pourquoi. C'est aussi le
-  cas d'un collègue créé dans l'interface sur un déploiement à `MANAGED_AGENT_AG_UI_URL` : sa page
-  le dit « Intégré », mais il est enregistré relié à cette adresse, et seul un collègue que le
-  serveur fait tourner lui-même peut être chef d'équipe. Sa ligne dit qu'il a été créé dans
-  l'interface, et non par le paquet, et ne peut pas encore être chef d'équipe. Pour la même raison,
-  un chef d'équipe ne peut pas encore le consulter : la carte de la consultation le dit, par exemple
-  « Rédaction ne peut pas encore être consulté. » pour un collègue nommé Rédaction.
-- **Ce que le paquet déclare.** Le marqueur `team_lead` et les droits de `can_ask` que le paquet
-  pose à son nom s'affichent **Vient du paquet**, sans interrupteur. Ils reviennent à chaque
-  démarrage : pour les retirer, modifiez le paquet.
-  - Un marqueur ou un droit que vous aviez posé avant que le paquet le déclare reste à votre nom,
-    et garde son interrupteur. Si vous le retirez alors que le paquet le déclare toujours, le paquet
-    le redonne au démarrage suivant, à son nom cette fois. La ligne du marqueur le dit. Celle d'un
-    droit ne le dit pas : pour un droit, la base ne garde que qui l'a accordé.
-  - Si le paquet cesse de le déclarer (`team_lead` retiré du collègue, ou le collègue retiré du
-    paquet ou renommé), ce que vous aviez posé vous reste.
-- **Ce que vous posez à l'écran reste au redémarrage**, même sur un collègue du paquet. Un marqueur
-  ou un droit que vous retirez ne revient pas, sauf si le paquet le déclare.
-- **Registre.** Chaque marquage et chaque retrait est inscrit au registre, avec l'administrateur qui
-  l'a fait : `bot.team_lead_marked` (« Make a Bot a team lead ») et `bot.team_lead_unmarked`. Ce que
-  le paquet déclare n'y est pas inscrit : le paquet en est la trace.
-- **Par l'API.** `PUT /api/agents/<identifiant>/team-lead`, avec `{"teamLead": true}` ou `false`.
-  Le rôle d'administrateur est vérifié avant toute lecture. Un collègue distant, et un marqueur que
-  le paquet déclare, sont refusés en 409, avec le motif (`refusal` : `remote` ou `from_package`).
+- **Ce que le paquet déclare.** Les droits de `can_ask` que le paquet pose à son nom s'affichent
+  **Vient du paquet**, sans interrupteur. Ils reviennent à chaque démarrage : pour les retirer,
+  modifiez le paquet. Un droit que vous aviez posé avant que le paquet le déclare reste à votre nom
+  et garde son interrupteur ; si vous le retirez alors que le paquet le déclare toujours, le paquet
+  le redonne au démarrage suivant, à son nom cette fois.
+- **Ce que vous posez à l'écran reste au redémarrage**, même sur un collègue du paquet. Un droit que
+  vous retirez ne revient pas, sauf si le paquet le déclare.
 
 Le nom du produit est `product_name` dans `brand.yaml` (Escouade par défaut). L'interface l'affiche,
 les collègues IA se présentent sous ce nom quand on leur demande qui ils sont, et leurs consignes le
@@ -420,8 +403,8 @@ reste que dans les habillages de l'amont (OpenDots, OpenDuet, OpenFuse) ; ailleu
 figurait un collègue IA, c'est une tête de collègue IA (#184). Bienvenue, l'image de l'ordinateur et
 l'écran du nom montrent la tête `tete-06`, celle de l'Assistant général du paquet par défaut, même si
 votre paquet ne le livre pas : c'est un dessin, pas un collègue. L'image de l'équipe montre la tête
-(`avatar_seed`) de trois collègues IA partagés (des exemples, s'il y en a moins), le chef d'équipe en
-premier avec la pastille du béret. La fin de la création d'un collègue IA montre la tête qu'on lui a
+(`avatar_seed`) de trois collègues IA partagés (des exemples, s'il y en a moins), dans l'ordre du
+paquet. La fin de la création d'un collègue IA montre la tête qu'on lui a
 choisie.
 
 ## Brancher Albert
@@ -601,10 +584,13 @@ Le plafond compte les jetons d'entrée et de sortie d'une personne, tous collèg
 24 heures glissantes. Une fois atteint, le tour suivant est refusé avant de partir, et la personne lit
 une phrase qui nomme le plafond et ce qu'elle a consommé. Un tour déjà lancé va au bout, même s'il
 franchit le plafond : rien n'est contrôlé pendant le tour. De même, ne sont pas coupés : la reprise
-d'un tour après une validation, le travail d'un sous-agent pour un tour en cours, la réponse d'un
-collègue IA interrogé par un relais quand elle revient dans la conversation, et l'avis qu'il n'a pas
-répondu. En revanche, le relais lui-même, qui lance le tour d'un autre collègue IA, est contrôlé :
-refusé, la personne en est prévenue dans sa conversation. Dans Slack ou Teams, la personne lit la
+d'un tour après une validation, le travail d'un sous-agent ou d'un collègue consulté pour un tour en
+cours, la réponse d'un collègue IA interrogé par un relais quand elle revient dans la conversation,
+et l'avis qu'il n'a pas répondu. En revanche, le relais lui-même, qui lance le tour d'un autre
+collègue IA, est contrôlé : refusé, la personne en est prévenue dans sa conversation. Dans un
+groupe, le tour d'un collègue IA qu'un autre interpelle (`@Nom`) est contrôlé de la même façon
+([#562](https://github.com/wevalue-consulting/escouade/issues/562)) : refusé, sa ligne du groupe
+montre la même phrase qu'un tour lancé par la personne. Dans Slack ou Teams, la personne lit la
 même phrase ; par SMS ou dans l'appli mobile, rien ne lui est encore renvoyé. Sans la variable, ou à
 `0`, il n'y a aucun plafond.
 
@@ -649,7 +635,7 @@ pas proposée.
    d'Albert (`POST /v1/collections`, puis `POST /v1/documents` ; voir
    <https://albert.api.etalab.gouv.fr/docs>). Escouade ne crée, ne modifie et ne supprime ni
    collection ni document.
-2. **Administration → Plugins → Collections Albert** : ajouter l'application. Escouade lit
+2. **Administration → Applications → Collections Albert** : ajouter l'application. Escouade lit
    alors la liste des collections du compte (`GET /v1/me`, `GET /v1/collections`) et fait un outil
    par collection : `search_collection_12` cherche dans la collection 12, et sa description reprend
    le nom et la description de la collection. Rien ne part chez Albert avant cet ajout. Seules les
@@ -963,6 +949,64 @@ Un client d'intégration ne sert pas en production, ni l'inverse : chaque enviro
 **À venir** : le bouton officiel ProConnect, et l'essai de bout en bout en intégration avec un
 compte de test ProConnect.
 
+## Réserver l'instance à des adresses : `SIGNIN_ALLOWED_EMAILS`
+
+**Disponible** (#633, [spec 17](../produit/17-cloisonnement-entre-services.md), question 17).
+`SIGNIN_ALLOWED_EMAIL_DOMAINS` admet un domaine entier : tout agent du domaine qui se connecte
+reçoit un compte, et ProConnect ne filtre ni par SIRET ni par groupe. Pour une instance qui n'ouvre
+qu'à un service, posez en plus la liste des adresses admises :
+
+```bash
+SIGNIN_ALLOWED_EMAIL_DOMAINS=<domaine de votre organisation>
+SIGNIN_ALLOWED_EMAILS=<adresses admises, séparées par des virgules, administrateurs compris>
+```
+
+- **Ce qu'elle fait.** Une adresse hors de la liste ne se connecte pas, même d'un domaine admis :
+  aucun compte n'est créé, la personne revient à la page de connexion avec le code
+  `email_address_not_admitted`, et le registre écrit `session.refused` (raison
+  `email address not admitted by this deployment`). La liste est vérifiée aux quatre endroits où
+  l'on vérifie les domaines : la création d'un compte, chaque nouvelle connexion d'un compte qui
+  existe déjà, chaque requête qui porte un jeton Microsoft Entra (et chaque jeton qu'Escouade
+  demande à Entra au nom de la personne), et chaque requête de l'extension Recorder. Les deux
+  listes se cumulent : une connexion doit passer l'une et l'autre. Un compte que l'annuaire pousse
+  par SCIM pour une adresse hors de la liste est refusé de même : l'annuaire reçoit un refus pour
+  chacune.
+- **Comment l'écrire.** Correspondance exacte, sans joker, majuscules ignorées :
+  `alice+essai@ministere.fr` n'est pas `alice@ministere.fr`. Absente ou vide, la variable ne pose
+  aucune liste, et tout le domaine est admis.
+- **Les refus au démarrage.** Escouade refuse de démarrer, sans écrire d'adresse dans le journal
+  (il donne le rang de l'entrée), quand :
+  - une entrée n'est pas une adresse (un domaine va dans `SIGNIN_ALLOWED_EMAIL_DOMAINS`) ;
+  - une adresse est hors des domaines de `SIGNIN_ALLOWED_EMAIL_DOMAINS` : elle ne se connecterait
+    jamais ;
+  - une adresse de `INITIAL_ADMIN_EMAILS` n'est pas dans la liste : cet administrateur ne pourrait
+    plus se connecter ;
+  - `MICROSOFT_OAUTH_TENANT_ID` vaut `common`, `organizations` ou `consumers` : l'adresse comparée
+    serait celle qu'écrit l'annuaire de la personne, et n'importe qui peut en créer un ;
+  - `OPENBOT_ORGANIZATION_AUTH_URL` est posée : c'est le serveur de connexion de l'organisation qui
+    admet les personnes, et cette liste ne l'atteint pas. Posez-la sur ce serveur ;
+  - aucun fournisseur d'identité n'est configuré (`OPENBOT_SINGLE_USER=true` par exemple) : personne
+    ne se connecte, et la liste ne tiendrait rien.
+- **Chaque changement demande un redémarrage**, comme pour les domaines.
+
+**Retirer une personne de l'instance : deux gestes, toujours ensemble.**
+
+1. Retirez son adresse de `SIGNIN_ALLOWED_EMAILS`, et de `INITIAL_ADMIN_EMAILS` si elle y figure,
+   puis redémarrez. Sa connexion suivante est refusée, son extension Recorder l'est dès sa requête
+   suivante, et une application qui appelle Escouade avec son jeton Entra aussi.
+2. Dans **Administration → Personnes**, choisissez **Retirer** sur sa ligne. Le retrait ferme ses
+   sessions en cours (voir [Gérer les personnes](#gérer-les-personnes)).
+
+Ce que la liste ne fait pas :
+
+- **Elle ne ferme pas une session déjà ouverte.** Elle ne joue qu'à l'ouverture d'une session,
+  comme la liste des domaines : une session ouverte avant le retrait reste ouverte après le
+  redémarrage, jusqu'au second geste. C'est lui qui la ferme.
+- **Elle ne vaut pas mieux que l'adresse que rend le fournisseur d'identité.** Escouade compare
+  l'adresse qu'il reçoit ; un fournisseur SAML ou OIDC enregistré par un administrateur la décide.
+- **Elle ne dit pas qui est de quel service.** Elle admet ou refuse une adresse ; la notion de
+  service arrive avec l'issue 1 de la spec 17.
+
 ## Ce que lit une personne refusée à la connexion
 
 **Disponible** (#469). Un refus au retour du fournisseur (ProConnect, ou un fournisseur SSO
@@ -973,6 +1017,7 @@ l'interface :
 | Code | Ce qui est refusé |
 |---|---|
 | `email_domain_not_admitted` | une adresse hors des domaines de `SIGNIN_ALLOWED_EMAIL_DOMAINS` |
+| `email_address_not_admitted` | une adresse hors de la liste de `SIGNIN_ALLOWED_EMAILS` (#633), même d'un domaine admis |
 | `access_removed` | une personne dont un administrateur a retiré l'accès |
 | `sso_required` | une connexion par un autre fournisseur, quand la connexion d'organisation est exigée |
 | `account_issuer_conflict` | une identité qu'un compte d'un autre émetteur tient déjà (voir plus bas) |
@@ -1141,6 +1186,18 @@ demande avant de partager avec d'autres une information des conversations privé
 fermée de toute façon, réglage ou non. Les cartes des actions sensibles le sont aussi par défaut ;
 ce réglage ne compte pour elles que dans une catégorie que vous avez rouverte.
 
+Les erreurs de l'assistant qui écrit des règles de l'équipe à partir d'une phrase, et celles de la
+vérification des consignes de la relecture automatique, sont dans la langue de l'interface (#196) :
+description vide ou trop longue, déploiement sans clé de modèle (« Escouade a besoin d'une clé de
+modèle… Ajoutez-en une sur la page Identifiants »), modèle injoignable ou réponse illisible, pas
+d'historique sur lequel tester. Quand des règles ne correspondent à rien dans ce déploiement,
+l'enregistrement est refusé par une phrase en français, suivie du détail du contrôle, règle par
+règle, encore en anglais : le modèle lit le même détail pour corriger ce qu'il a écrit. Le refus de
+consignes qui n'en sont pas, ou qui désactiveraient la sécurité, reste en anglais sous **Vérifier les
+consignes** ; il est en français quand l'enregistrement le refuse. Les erreurs des autres assistants
+(règles de l'ordinateur, liste d'adresses du réseau, capacités, actions d'une application) restent
+en anglais.
+
 ## Écrire des règles d'action
 
 **Disponible.** Chaque action d'un collègue IA passe une règle avant de s'exécuter :
@@ -1243,28 +1300,37 @@ conteneurs.
 
 ## Une équipe de collègues IA
 
-**Disponible** ([#82](https://github.com/wevalue-consulting/escouade/issues/82)). Un chef d'équipe
-répartit une demande entre les collègues IA de son équipe. Il consulte chacun avec `run_subagent`,
-en le nommant dans `colleague`, et les consultations indépendantes tournent en même temps. Il reçoit
-les réponses dans le même tour, les vérifie et en fait la synthèse. Ses consignes de coordination
-s'ajoutent à son prompt dans une section `team_lead`, juste après son rôle, avec la liste de son
-équipe relue à chaque tour. Un chef d'équipe se déclare dans le paquet
-([Livrer une équipe dans le paquet](#livrer-une-équipe-dans-le-paquet)), ou se marque à l'écran
-([Marquer un chef d'équipe à l'écran](#marquer-un-chef-déquipe-à-lécran)).
+**Disponible** ([#82](https://github.com/wevalue-consulting/escouade/issues/82)). Un collègue IA
+intégré répartit une demande entre les collègues IA qu'il peut solliciter. Il consulte chacun avec
+`run_subagent`, en le nommant dans `colleague`, et les consultations indépendantes tournent en même
+temps. Il reçoit les réponses dans le même tour, les vérifie et en fait la synthèse. Il n'y a plus de
+chef d'équipe à marquer (spec 16) : le droit `bot` suffit. Ses droits se donnent dans le paquet
+([Livrer une équipe dans le paquet](#livrer-une-équipe-dans-le-paquet)) ou à l'écran
+([Choisir à l'écran qui un collègue IA peut solliciter](#choisir-à-lécran-qui-un-collègue-ia-peut-solliciter)).
 
-**Son équipe.** Les collègues IA que ses droits `bot` lui permettent de solliciter, s'ils sont
-intégrés, visibles de la personne et pas en pause. À chaque consultation, le serveur relit le
-marqueur, le droit `bot`, la visibilité et la pause : un droit retiré compte dès l'appel suivant,
-même au milieu d'un tour. Dans l'édition personnelle, l'équipe est l'ensemble des collègues de la
-personne. Un collègue distant n'est jamais consulté. Sans le marqueur, un collègue ne consulte
-personne : `run_subagent` reste pour lui le sous-agent habituel, une copie de lui-même. Quand
-personne de son équipe n'est consultable (tous en pause, distants, cachés ou sans droit `bot`), le
-chef d'équipe garde ses consignes de coordination, avec « Personne de ton équipe n'est consultable
-pour l'instant. » à la place de la liste.
+**Ses consignes.** Tout collègue intégré qui a au moins un droit `bot` reçoit des consignes de
+coordination dans une section `consultation` de son prompt, juste après son rôle : « Tu peux
+consulter ces collègues IA : », la liste relue à chaque tour, puis la méthode. Un collègue sans droit
+`bot` n'a pas cette section. Quand personne n'est consultable (tous en pause, distants, cachés), il
+garde la section, avec « Aucun des collègues IA que tu peux consulter n'est disponible pour
+l'instant. » à la place de la liste. Dans le paquet par défaut, seul Chef d'équipe a des droits
+`bot`, donc seul lui la lit.
+
+**Qui il peut consulter.** Les collègues IA que ses droits `bot` lui permettent de solliciter, s'ils
+sont intégrés, visibles de la personne et pas en pause. Le collègue qui consulte doit lui-même être
+intégré : un collègue distant ne consulte personne, même avec des droits `bot`. À chaque
+consultation, le serveur relit le droit `bot`, la visibilité, la pause et le genre du demandeur : un
+droit retiré compte dès l'appel suivant, même au milieu d'un tour. Dans l'édition personnelle, chaque
+collègue intégré peut consulter l'ensemble des collègues de la personne. Un collègue distant n'est
+jamais consulté. Sans droit `bot`, `run_subagent` reste le sous-agent habituel, une copie de
+lui-même ; s'il nomme quand même un collègue, la consultation est refusée : « Consultation refusée :
+« <identifiant> » ne fait pas partie des collègues IA que tu peux consulter. », suivi de la liste
+(« Tu peux consulter : … ») ou de la phrase vide. La carte dit à la personne : « Ce collègue IA ne
+fait pas partie de ceux que <Nom> peut consulter. »
 
 **Un spécialiste consulté ne fait que lire.** Il agit pour la même personne, avec ses propres
-consignes et ses propres applications, jamais avec celles du chef d'équipe. Il ne reçoit pas la
-conversation, seulement la tâche que le chef d'équipe lui écrit. Ne lui sont proposés que :
+consignes et ses propres applications, jamais avec celles du collègue qui le consulte. Il ne reçoit
+pas la conversation, seulement la tâche que ce collègue lui écrit. Ne lui sont proposés que :
 
 - les outils d'application que leur entrée revue nomme comme des lectures (`reviewedRead`), y
   compris sur une application à clé de service comme [Grist](#brancher-grist) ;
@@ -1278,7 +1344,7 @@ relais, ni consultation. Cette liste est appliquée deux fois : aux outils propo
 chaque exécution, puis à la porte de chaque appel, qui refuse tout autre appel avant la règle, le
 coffre et le fournisseur, et l'inscrit au registre (`mcp.call_rejected`, raison
 `consultation_not_a_read`). Une lecture qui demande une validation arrête le spécialiste, et sa
-demande est retirée : la personne ne reçoit pas de carte de validation, et le chef d'équipe lui dit
+demande est retirée : la personne ne reçoit pas de carte de validation, et le collègue qui consulte lui dit
 qu'il s'est arrêté. Une action que le spécialiste propose revient à la personne comme une
 proposition.
 
@@ -1288,28 +1354,28 @@ proposition.
 - 4 minutes par consultation, depuis son lancement (`consultationTimeoutMs`,
   `toolkit/src/limits.ts`). Un tour qui ne vient pas du navigateur a une échéance : une tâche
   programmée, ou un relais d'un autre collègue IA, coupé à 5 minutes. La consultation s'arrête
-  alors au plus tard 60 s avant, et elle est refusée s'il reste moins de 60 s. Le chef d'équipe dit
+  alors au plus tard 60 s avant, et elle est refusée s'il reste moins de 60 s. Le collègue qui consulte dit
   dans le même tour qui n'a pas répondu.
 - Un refus du fournisseur pour quota rend la consultation en échec.
 - Pas de plafond de consultations pour toute l'instance.
 
 **Au registre.** Les actions d'un spécialiste consulté portent le genre d'initiateur `consultation`
-(« Consulté par un chef d'équipe » à l'écran) et l'identifiant du tour du chef d'équipe. Elles
+(« Consulté par un collègue IA » à l'écran) et l'identifiant du tour du collègue qui consulte. Elles
 restent dans la chaîne de la demande ([Suivre une demande dans le registre](#suivre-une-demande-dans-le-registre)).
 L'essai d'une règle sur l'historique et « Ce qui se passerait » les rejouent comme une
 consultation, et non comme une action de la personne : une règle sur
 `initiator.kind == "consultation"` les atteint, une règle sur `initiator.kind == "person"` non.
-« Ce qui se passerait » propose aussi « A team lead consulting it » comme initiateur, mais ne rejoue
+« Ce qui se passerait » propose aussi « Another Bot consulting it » comme initiateur, mais ne rejoue
 pas la lecture seule d'une consultation : sa réponse le dit, parmi ce qu'elle ne vérifie pas.
 
-**Avant de donner une application à un chef d'équipe.** Celui du paquet par défaut n'en a aucune.
-Si vous lui en donnez, ses écritures suivent ses propres règles d'action, comme pour tout collègue
-IA. Mais un contenu piégé qu'un spécialiste a lu peut alors pousser une écriture par le chef
-d'équipe : gardez-lui des règles qui demandent une validation. La section **Son équipe** le
-rappelle sur la page de tout chef d'équipe qui a des applications : « Ce chef d'équipe a des
-applications. Un contenu piégé, lu par un collègue IA de son équipe, peut le pousser à écrire avec
-elles. Ses écritures suivent ses propres règles d'action : gardez-lui des règles qui demandent une
-validation. »
+**Avant de donner une application à un collègue qui en consulte d'autres.** Chef d'équipe, dans le
+paquet par défaut, n'en a aucune. Si vous en donnez à un collègue qui a des droits `bot`, ses
+écritures suivent ses propres règles d'action, comme pour tout collègue IA. Mais un contenu piégé
+qu'un collègue consulté a lu peut alors pousser une écriture : gardez-lui des règles qui demandent
+une validation. Sa page le rappelle, pour tout collègue qui a une application et un droit `bot` :
+« Ce collègue IA a des applications et peut consulter d'autres collègues IA. Si l'un d'eux lit un
+contenu piégé, sa réponse peut pousser ce collègue à agir avec ses applications. Gardez-lui des
+règles d'action qui demandent votre validation. »
 
 ## Écrans masqués
 
@@ -1343,7 +1409,7 @@ Ceux des courtiers d'applications, de Slack et Teams, des SMS et des abonnements
 | Écran | Ce qui le rouvre |
 |---|---|
 | **Paramètres → Configuration**, lignes « More apps » et « Slack and Teams » | `COMPOSIO_API_KEY` ou `ARCADE_API_KEY` pour la première ; `OPENTAG_SHARED_SECRET` et `OPENTAG_URL` pour la seconde. Sans elles, ni ligne, ni pastille dans la barre latérale. Configurée, la ligne dit qu'elle est prête, sans lien. |
-| **Administration → Plugins → Plus d'applications**, et les répertoires des courtiers (`/admin/plugins/composio`, `/admin/plugins/arcade`, et leurs équivalents sous `/connections/browse/` dans l'édition personnelle) | Un courtier configuré (`COMPOSIO_API_KEY` ou `ARCADE_API_KEY`). Sans lui, une adresse tapée ramène à la liste. |
+| **Administration → Applications → Plus d'applications**, et les répertoires des courtiers (`/admin/plugins/composio`, `/admin/plugins/arcade`, et leurs équivalents sous `/connections/browse/` dans l'édition personnelle) | Un courtier configuré (`COMPOSIO_API_KEY` ou `ARCADE_API_KEY`). Sans lui, une adresse tapée ramène à la liste. |
 | **Fiche d'un collègue IA → Vous joindre**, et sa page | Slack et Teams (`OPENTAG_SHARED_SECRET`, `OPENTAG_URL`) ou les SMS (`TWILIO_*`). Les notifications sur téléphone ne comptent pas : la page ne les propose pas. Sans canal, une adresse tapée ramène à la fiche. |
 | **Paramètres → Notifications → Où vont les nouvelles** | Un canal : Slack et Teams, les SMS, ou les notifications sur téléphone (`EXPO_PROJECT_ID` et `OPENBOT_EXPO_PUSH`). Plus aucun lien ne renvoie à la documentation d'OpenTag. **Points de suivi** reste, et la description de la page ne promet plus de choisir où recevoir les nouvelles. |
 | **Administration → Autorisations → Add Bots to Slack and Teams** | Slack et Teams configurés. La valeur enregistrée reste en base ; l'écran ne la montre pas et ne la compte pas parmi les exceptions par rôle et par groupe. |
@@ -1628,13 +1694,10 @@ deux fois. Elle est gardée, avec sa propre phrase : peut-être faite, ou encore
 collègue IA a pour consigne de ne pas refaire dans ce tour une action d'ordinateur arrêtée par le
 délai d'une routine, et de dire qu'il ne sait pas si elle a eu lieu.** C'est une consigne qu'il lit,
 pas un contrôle : rien n'empêche techniquement un nouvel appel identique. La phrase est écrite une
-fois dans la conversation, et les tours sans navigateur suivants la relisent de même. Une limite :
-si l'agent rouvre la conversation dans le navigateur et écrit avant qu'un tour sans navigateur ne
-l'ait relue, le navigateur, qui ne distingue pas une étape exécutée par le serveur des siennes,
-répare l'action « non exécuté », comme avant : le collègue IA peut alors la refaire. Rien de ce que
-le navigateur relit de la conversation ne dit quel tour a exécuté une étape ; corriger ce cas
-demanderait que le tour arrêté réponde lui-même à ses appels en cours avant de rendre la
-conversation (#516, non fait). À l'écran, dans la conversation et dans le panneau **Activité**, elle
+fois dans la conversation, et les tours sans navigateur suivants la relisent de même. Ce que lit le
+navigateur quand l'agent rouvre la conversation avant qu'un tour sans navigateur ne l'ait relue :
+voir « Un tour sans navigateur arrêté répond à ses appels en cours » plus bas (#535). À l'écran,
+dans la conversation et dans le panneau **Activité**, elle
 se lit « …, peut-être fait », avec « Peut-être exécuté, ou encore en cours. Aucun résultat n'est
 revenu pour cette action d'ordinateur : le collègue IA a pour consigne de ne pas la refaire. » Un
 regard (une capture ou une lecture de la page, la liste ou la lecture d'un fichier) n'a rien
@@ -1655,6 +1718,63 @@ refaire. » C'est une consigne, pas un contrôle. Dans la conversation ouverte d
 gardent « vérifiez avant de refaire » : la personne est là, et peut redemander l'action dans le même
 tour. Une commande des dossiers du poste (`host_run_command`) n'est pas concernée : leur courtier
 n'est pas branché dans Escouade, et aucune commande du poste ne part du serveur.
+
+**La réponse d'un relais coupé, arrivée quand même (#535).** Le collègue IA lit, dans l'ordre : son
+appel, la réponse « peut-être exécuté, ou encore en cours » restée sur l'appel, avec sa consigne,
+puis, plus bas, la réponse de l'autre collègue IA. Celle-ci lui est présentée comme un message qui
+n'est ni de lui ni de la personne : le nom de l'autre collègue IA, le fait qu'elle répond au travail
+qui lui a été confié par le relais, puis son texte mot pour mot, entre les marques des données non
+fiables. La consigne ne change pas quand la réponse arrive, et la réponse ne la remplace pas : rien
+n'est relancé, et le collègue IA lit, sous la consigne, ce que l'autre dit de son travail.
+
+**Un tour sans navigateur arrêté répond à ses appels en cours (#535).** Une routine, une tâche ou
+une consultation s'arrête : par son délai, par le Stop de la personne, par une pause ou une
+annulation, ou parce qu'elle a perdu son verrou sur la conversation. Avant de rendre la
+conversation, le tour répond lui-même à chaque appel qu'il avait en cours et qui a pu agir :
+« peut-être exécuté » pour une écriture, « peut-être exécuté, ou encore en cours » pour un relais ou
+un sous-agent, avec les consignes décrites plus haut. Cette réponse part dans le flux du tour :
+l'onglet qui le suit en direct la reçoit, et elle est enregistrée avec le tour. Au message suivant,
+le navigateur la trouve dans la conversation enregistrée et ne répare plus l'appel. Avant, il le
+réparait comme une étape à lui, ou lisait la réponse que le runtime donne à un appel arrêté
+(« Run stopped by user ») : le collègue IA pouvait refaire une écriture ou un relais qui avait eu
+lieu. Une réponse déjà enregistrée pour l'appel n'est pas remplacée ; un vrai résultat arrivé plus
+tard la remplace.
+
+Le tour arrêté ne répond pas :
+
+- **à une action d'ordinateur, ni à une autre étape qu'exécutent les outils du tour.** Ils ne la
+  lancent qu'à la fin du pas du collègue IA : un pas coupé ne l'a pas lancée, et « non exécuté » est
+  vrai. Une action déjà lancée n'est pas interrompue par l'arrêt : elle va à son terme, et son
+  résultat entre dans la conversation. Le collègue IA peut alors continuer d'agir après l'arrêt,
+  un défaut relevé à part (hors de #535) ;
+- **à une lecture** : la refaire ne fait rien deux fois ;
+- **dans un tour qui attend une validation** : la réponse de l'étape viendra de la reprise.
+
+Ce qui reste : un tour n'est enregistré qu'à sa fin, d'un seul bloc. Si le serveur s'arrête
+pendant le tour (un redémarrage, une panne), ses appels et leurs réponses sont perdus avec lui, et la
+conversation enregistrée est celle d'avant le tour. Un onglet qui suivait le tour en direct garde
+ces appels dans sa copie et les répare au message suivant, comme les siens : « peut-être exécuté »
+pour une écriture, un relais ou un sous-agent, mais « non exécuté » pour une action d'ordinateur,
+qui a pu partir.
+
+**Une étape demandée en même temps qu'une étape qui attend une validation (#535).** Le collègue IA
+peut demander plusieurs étapes d'un coup. Quand l'une attend la personne, les autres ont pu
+s'exécuter quand même : une écriture qui ne demande pas de validation, ou une action d'ordinateur,
+que les outils du tour exécutent avant de s'arrêter. Leur réponse n'entre pas dans ce que le tour
+reprend, et la reprise leur répondait « non exécuté » : le collègue IA pouvait refaire une écriture
+qui avait eu lieu. À la reprise, chacune reçoit maintenant, sans que rien ne soit relancé :
+
+- la réponse que la conversation enregistrée garde pour elle, si elle en a une ;
+- sinon, pour une étape qui a pu écrire, « peut-être exécuté » (« peut-être exécuté, ou encore en
+  cours » pour un relais ou un sous-agent). Dans le doute, c'est « peut-être » : une écriture que
+  les outils du tour n'ont peut-être pas lancée est dite ainsi ;
+- sinon « non exécuté » : une lecture, ou une action d'ordinateur dont aucune réponse n'est
+  enregistrée, en général parce que le tour ne l'a pas lancée. Si elle était partie et que sa réponse
+  n'est pas encore enregistrée à la reprise (le tour arrêté par son délai pendant qu'elle
+  s'exécutait), elle est dite « non exécuté » quand même : un cas rare, qui reste.
+
+Une réponse « non exécuté » enregistrée pour une telle étape n'est pas reprise : c'était une
+supposition, pas un constat.
 
 **À l'écran (#454).** L'étape réparée dit à l'agent, dans sa langue, ce qu'on en sait : « …,
 peut-être fait » avec « Peut-être exécuté. Aucun résultat n'est revenu, mais l'action a pu avoir
@@ -1838,7 +1958,7 @@ personne qui lui parle : n'y mettre que ce que tous les agents de l'instance peu
    MCP_ALLOWED_HOSTS=grist:8484
    ```
 
-3. **Administration → Plugins → Grist** : activer Grist. Tant qu'une variable manque ou ne vaut
+3. **Administration → Applications → Grist** : activer Grist. Tant qu'une variable manque ou ne vaut
    rien, l'activation est refusée avec une phrase qui nomme la variable en cause : « Grist n'est pas
    configuré : posez LASUITE_GRIST_URL, LASUITE_GRIST_API_KEY et LASUITE_GRIST_ORG dans la
    configuration du serveur, puis redémarrez Escouade. LASUITE_GRIST_ORG n'est pas posée. » Si une
@@ -1898,7 +2018,7 @@ par défaut ; nommez ceux que vous autorisez dans `.env` :
 MCP_ALLOWED_HOSTS=mcp.ministere.local
 ```
 
-Puis **Administration → Plugins**, ajout par adresse, et accordez les outils voulus sur la page
+Puis **Administration → Applications**, ajout par adresse, et accordez les outils voulus sur la page
 du collègue IA. Une pile de test locale est décrite dans
 [`docker/mcp/README.md`](../../docker/mcp/README.md). Docs et Grist ne passent pas par ce chemin.
 
@@ -1918,8 +2038,10 @@ et l'accord de l'exploitant de l'instance Docs, qui ouvre son API externe à Esc
    avoir le rôle `offline_access`.
 2. **Chez Docs** (v6.1.1 testée) : `OIDC_RESOURCE_SERVER_ENABLED=True`, l'introspection du
    fournisseur, `OIDC_RS_ALLOWED_AUDIENCES=<identifiant du client d'Escouade>`, `formatted_content`
-   ajouté aux actions de `EXTERNAL_API` (un dictionnaire Python : `True`, pas `true`) et
-   `CONVERSION_UPLOAD_ENABLED=true`.
+   et `partial_update` ajoutés aux actions `documents` de `EXTERNAL_API` (un dictionnaire Python :
+   `True`, pas `true`) et `CONVERSION_UPLOAD_ENABLED=true`. `partial_update` n'est pas ouverte par
+   défaut dans Docs : sans elle, un document créé avec son contenu garde `.md` à la fin de son
+   titre (voir « Limites connues »).
 3. **Dans `.env`** d'Escouade, puis redémarrer :
 
 ```bash
@@ -1932,7 +2054,7 @@ LASUITE_OIDC_REVOCATION_URL=https://<fournisseur>/.../revoke
 # LASUITE_OIDC_SCOPES=openid
 ```
 
-4. **Administration → Plugins → Docs** : activer Docs, coller l'identifiant et le secret du
+4. **Administration → Applications → Docs** : activer Docs, coller l'identifiant et le secret du
    client. La page affiche l'URI de redirection exacte à déclarer.
 5. Accorder les outils voulus aux collègues IA : sur la même page, **Donner des outils…**.
 
@@ -1965,7 +2087,8 @@ ou créés directement ; une sous-page ne se trouve qu'en listant les sous-pages
 les plus récents, lire un document, lister ses sous-pages, créer un document au premier niveau ou
 sous un document parent.
 **Ce qu'il ne fait pas** : modifier, déplacer, partager ou supprimer un document ; ces outils
-n'existent pas. Chaque création est soumise à la personne à chaque fois, quelles que soient ses règles
+n'existent pas. Seule exception : le titre du document qu'il vient de créer, dans le même appel (voir
+« Limites connues »). Chaque création est soumise à la personne à chaque fois, quelles que soient ses règles
 ou celles de l'équipe ; seul « laisser l'action à la personne » est plus strict, par une règle ou par
 le réglage des envois. Au premier niveau, Docs crée le document en accès restreint : seule la personne
 l'ouvre, jusqu'à ce qu'elle le partage. Sous un document parent, il est aussitôt visible de ceux qui
@@ -1975,8 +2098,15 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
 
 **Limites connues.**
 
-- Le titre d'un document créé avec son contenu finit par `.md` : Docs nomme un document importé
-  d'après son fichier.
+- Docs nomme un document créé avec son contenu d'après le fichier Markdown envoyé, `.md` compris, et
+  ne laisse pas choisir un autre titre dans le même appel. Escouade renomme donc aussitôt le document
+  qu'elle vient de créer, au titre que la personne a validé (#637), par l'action `partial_update` de
+  l'API externe, que l'exploitant de Docs doit avoir ouverte (étape 2). Fermée, Docs refuse le
+  renommage : le document reste créé, son titre finit par `.md`, le collègue IA le dit sans
+  recréer le document, et la personne peut le renommer dans Docs. Ouverte, elle permet à tout
+  client admis par `OIDC_RS_ALLOWED_AUDIENCES` de changer le titre et l'extrait (`excerpt`) d'un
+  document que la personne peut modifier ; Escouade ne l'emploie que pour le titre du document
+  qu'elle vient de créer.
 - Le titre du parent et qui le voit sont lus juste avant la carte. Un parent renommé ou partagé
   autrement pendant que la carte attend fait refuser la création au moment de la reprise : la
   personne n'a pas validé ce parent-là. Le collègue IA peut la proposer de nouveau.
@@ -2052,7 +2182,7 @@ LASUITE_OIDC_TOKEN_URL=https://<fournisseur>/.../token
 LASUITE_OIDC_REVOCATION_URL=https://<fournisseur>/.../revoke
 ```
 
-4. **Administration → Plugins → Fichiers** : activer Fichiers, coller l'identifiant et le secret du
+4. **Administration → Applications → Fichiers** : activer Fichiers, coller l'identifiant et le secret du
    client.
 5. Accorder les outils voulus aux collègues IA : sur la même page, **Donner des outils…**.
 
@@ -2078,17 +2208,17 @@ et **Refuser**.
 **Ce que le collègue IA fait** : chercher des fichiers et des dossiers par leur nom (dans toute
 l'arborescence quand Fichiers ouvre l'action `search` sans indexeur, au premier niveau sinon, et il
 dit pourquoi),
-lister le premier niveau, lister un dossier, lire un fichier texte (texte, Markdown, CSV, JSON) ou un
-PDF, et déposer un fichier texte (`.md`, `.txt` ou `.csv`, 1 Mo au plus) au premier niveau ou dans un
-dossier. Un PDF est lu par le lecteur isolé d'Escouade, avec les mêmes limites qu'un PDF joint. Les
-autres fichiers (bureautique, images) sont décrits, pas lus : le collègue IA en donne le nom, le type,
-la taille et le lien.
-
-**Les documents bureautiques ne sont pas lus, par décision** (6 décembre 2026, #327). Lire le texte
-d'un `.docx`, d'un `.odt` ou d'un `.xlsx` demanderait un lecteur de plus : un nouvel analyseur de
-fichiers venus de tiers, à isoler comme celui des PDF (voie de la personne, processus à part,
-limites de taille et de temps). Rien ne le demande encore. La question se rouvrira sur un besoin
-écrit ; d'ici là, la personne ouvre le document par son lien, ou l'enregistre en PDF.
+lister le premier niveau, lister un dossier, lire un fichier texte (texte, Markdown, CSV, JSON), un
+PDF, un document ou un classeur Word, Excel ou OpenDocument, et déposer un fichier texte (`.md`, `.txt` ou `.csv`,
+1 Mo au plus) au premier niveau ou dans un dossier. Un fichier texte est lu jusqu'à environ 20 000
+caractères (120 000 quand il est joint). Un PDF est lu par le lecteur isolé d'Escouade, jusqu'à 8 Mo,
+300 pages et environ 19 000 caractères : son texte doit tenir dans un résultat d'outil
+(`MAX_RESULT_CHARS`, moins 1 000), alors que joint, il va jusqu'à 120 000 caractères. Un `.docx`, un
+`.odt`, un `.xlsx` ou un `.ods` est lu de la même façon, par le lecteur isolé des documents, jusqu'à 8 Mo et environ 19 000
+caractères (depuis #571, qui rouvre la décision du 6 décembre 2026 prise dans #327 : voir le guide du
+RSSI, « Les documents Word et OpenDocument joints »). Le collègue IA sait où la lecture s'est
+arrêtée. Les autres fichiers (présentations, images) sont décrits, pas lus : le collègue IA en donne
+le nom, le type, la taille et le lien.
 
 **Ce qu'il ne fait pas** : modifier, renommer, déplacer, partager ou supprimer un fichier ; ces outils
 n'existent pas. Chaque dépôt est soumis à la personne à chaque fois, quelles que soient ses règles ou
@@ -2158,7 +2288,7 @@ Pour Microsoft 365, vous posez trois choses :
    consentement d'administrateur** : la politique de Microsoft interdit aux utilisateurs de consentir
    eux-mêmes aux courriels, à l'agenda et aux fichiers.
 2. `MICROSOFT_365_TENANT_ID` dans `.env` : l'identifiant de l'annuaire ou un domaine vérifié.
-3. L'identifiant d'application et le secret dans **Administration → Plugins → Microsoft 365**.
+3. L'identifiant d'application et le secret dans **Administration → Applications → Microsoft 365**.
    Notez la date d'expiration du secret.
 
 Le pas à pas, le détail des permissions et les flux sortants sont dans
@@ -2224,7 +2354,7 @@ révoqué, il est dit révoqué, même quand le registre échoue (`credential-re
 journal du serveur). Avant #522, la page affichait alors une erreur.
 
 **La page Identifiants nomme ce que ses clés désignent (#522).** Une ligne rangée sous un connecteur
-montre son titre, celui de la page Connecteurs, au lieu de sa clé (`google-drive`) ; le jeton d'une
+montre son titre, celui de la page Applications, au lieu de sa clé (`google-drive`) ; le jeton d'une
 personne montre son nom, ou son adresse si elle n'en a pas, comme la page Personnes, au lieu de son
 identifiant. Rien d'autre n'est montré. Un connecteur retiré ou une personne effacée n'ont plus de
 nom à donner : la page garde alors la clé.
@@ -2340,6 +2470,26 @@ Limites :
 lui parle, avec son compte Google et ses droits. Escouade appelle l'API REST de Drive
 (`www.googleapis.com/drive/v3`), pas le serveur MCP de Google, réservé aux projets inscrits à son
 programme de préversion. Ouvert sur décision d'un administrateur, avec le compte de chaque personne.
+Les Google Docs, Sheets et Slides sont exportés en texte ; depuis #571, un document ou un classeur
+Word, Excel ou OpenDocument déposé tel quel est téléchargé, puis lu par le même lecteur qu'une pièce
+jointe (voir le guide du RSSI, « Les documents Word et OpenDocument joints »).
+
+**Les droits.** Le collègue IA ne voit que ce que la personne qui lui parle peut ouvrir dans son
+Drive : c'est Google qui décide, avec son jeton. Un collègue IA d'équipe publié prend le compte de la
+personne qui lui parle, avec son accord, jamais celui de son propriétaire, même quand un
+administrateur lui a donné Google Drive et que son propriétaire a connecté le sien. Une personne qui
+n'a pas connecté son Drive est invitée à le faire ; rien ne part sur le compte d'un autre. Avant
+#601, ce collègue IA lisait le Drive de son propriétaire pour toute personne qui lui parlait, y
+compris par une tâche programmée ou une consultation. L'ajout par adresse est refusé sur tout
+`googleapis.com` (`www`, `content`, `drive` et les autres) : Google y sert la même API Drive.
+
+**« Autoriser une fois ».** Sur le collègue IA d'équipe d'un autre, l'accord d'une fois de la
+personne n'est dépensé que par l'appel qui part vraiment, après le don, les règles et sa validation.
+Un appel qu'une règle refuse, ou une écriture qui attend encore sa validation, le lui laisse ; une
+écriture qu'elle valide part sur cet accord (#601). La lecture faite avec le compte de la personne
+pour préparer la carte de validation (par exemple le document parent pour Docs, le dossier pour
+Fichiers) part sur cet accord sans le dépenser : elle fait partie de l'action. Si la personne refuse
+la validation, l'accord lui reste.
 
 **Ce qu'il faut.** Un projet Google Cloud de l'administration, où vous posez trois choses :
 
@@ -2350,7 +2500,7 @@ programme de préversion. Ouvert sur décision d'un administrateur, avec le comp
 3. Un client OAuth de type « Application Web », avec l'URI de redirection
    `<OPENBOT_PUBLIC_URL>/api/plugins/oauth/callback`, au caractère près.
 
-Puis, dans **Administration → Plugins → Google Drive** : activer Google Drive, coller l'identifiant
+Puis, dans **Administration → Applications → Google Drive** : activer Google Drive, coller l'identifiant
 et le secret du client, et accorder les outils voulus aux collègues IA (**Donner des outils…**). La
 page affiche l'URI de redirection exacte à déclarer.
 
@@ -2362,9 +2512,10 @@ de rafraîchissement, chiffré dans le coffre du déploiement et jamais montré 
 **Ce que le collègue IA lit** : chercher des fichiers par leur nom et leur texte (`search_files`),
 lister les plus récents (`list_recent_files`), lire la fiche d'un fichier (`get_file_metadata` :
 nom, type, taille, propriétaire, date, lien) et lire son texte (`read_file_content`). Un Google
-Docs, Sheets ou Slides est exporté en texte (en CSV pour Sheets) ; un fichier texte est lu tel quel.
-Un PDF, une image ou un document bureautique n'est pas lu : le collègue IA donne son nom, son type et
-son lien. Les drives partagés sont compris. Le registre inscrit chaque appel avec les identifiants
+Docs, Sheets ou Slides est exporté en texte (en CSV pour Sheets) ; un fichier texte est lu tel quel ;
+un document ou un classeur Word, Excel ou OpenDocument est lu par le lecteur isolé d'Escouade
+(depuis #571). Un PDF, une image ou une présentation déposés tels quels ne sont pas lus : le collègue IA donne
+leur nom, leur type et leur lien. Les drives partagés sont compris. Le registre inscrit chaque appel avec les identifiants
 des fichiers, jamais leur contenu.
 **Ce qu'il ne fait pas** : créer, copier, modifier, partager ou supprimer un fichier.
 
@@ -2423,7 +2574,7 @@ d'application, si la messagerie en délivre).
    `smtp://` exigent STARTTLS (ports 143 et 587). Le clair n'est admis que pour un hôte nommé dans
    `MCP_ALLOWED_HOSTS`. Les domaines sont exacts : un sous-domaine s'écrit à part. Tant qu'une
    variable manque ou ne vaut rien, l'application n'est pas proposée et aucun appel ne part.
-2. **Administration → Plugins → Messagerie** : activer la messagerie, puis donner ses outils aux
+2. **Administration → Applications → Messagerie** : activer la messagerie, puis donner ses outils aux
    collègues IA voulus (**Donner des outils…**).
 3. **L'accès de chaque agent**, dans le coffre du déploiement, par l'exploitant, sur la machine du
    serveur. Le script lit deux lignes sur son entrée standard (l'identifiant, puis le mot de passe),
@@ -2562,7 +2713,7 @@ interne, sans port publié, et écrit son adresse dans `.env` :
 SEARXNG_URL=http://searxng:8080
 ```
 
-Puis **Administration → Plugins**, ajout de **SearXNG** (sans adresse ni clé), et accordez son
+Puis **Administration → Applications**, ajout de **SearXNG** (sans adresse ni clé), et accordez son
 outil `web_search` sur la page du collègue IA (Veille, par exemple), avec une compétence de recherche
 comme `research-public-web`. Le collègue IA cherche avec cet outil, puis ouvre les pages retenues
 avec son navigateur et cite leurs adresses. Chaque recherche est inscrite au registre. Elle sert en
@@ -2624,9 +2775,9 @@ Pour savoir ce qui s'est passé, vérifiez au registre, ou chez le fournisseur.
 
 | Application | L'appel le plus long | Ce que coupe le Stop |
 |---|---|---|
-| Microsoft 365 | `read_file` : le fichier, son contenu, le téléchargement chez SharePoint (30 s chacun), puis la lecture d'un PDF | Chaque requête, téléchargement compris. Pas un brouillon ni une invitation partis (`create_draft`, `create_event`). |
+| Microsoft 365 | `read_file` : le fichier, son contenu, le téléchargement chez SharePoint (30 s chacun), puis la lecture d'un PDF ou d'un document | Chaque requête, téléchargement compris. Pas un brouillon ni une invitation partis (`create_draft`, `create_event`). |
 | Docs | `create_document` sous un parent : la lecture du parent avant la carte, puis la création (30 s chacune) | Les lectures, celle du parent comprise. Pas une création partie. |
-| Fichiers | `upload_file` : la lecture du dossier avant la carte, puis trois étapes (réserver, envoyer au stockage objet, terminer), 30 s chacune ; `read_file` : l'élément, le téléchargement, puis la lecture d'un PDF | Les lectures, celle du dossier et le téléchargement compris. Pas un dépôt parti. |
+| Fichiers | `upload_file` : la lecture du dossier avant la carte, puis trois étapes (réserver, envoyer au stockage objet, terminer), 30 s chacune ; `read_file` : l'élément, le téléchargement, puis la lecture d'un PDF ou d'un document | Les lectures, celle du dossier et le téléchargement compris. Pas un dépôt parti. |
 | Google Drive | `read_file_content` : le fichier, sa cible s'il est un raccourci, son contenu (30 s chacun) | Tout : le connecteur ne fait que lire. |
 | Collections Albert | une recherche : le compte et la collection, la recherche, puis un document par passage (30 s par étape) | Tout : le connecteur ne fait que lire. |
 | Grist | `add_records`, `update_records` : l'organisation, le document, les tables, puis l'écriture (30 s chacun) | Les lectures, celles d'avant l'écriture comprises. Pas une écriture partie. |
@@ -2635,7 +2786,9 @@ Pour savoir ce qui s'est passé, vérifiez au registre, ou chez le fournisseur.
 **Ce que le Stop ne coupe pas encore.**
 
 - La lecture d'un PDF déjà téléchargé (Microsoft 365, Fichiers) : son attente dans la file des PDF,
-  puis 20 secondes au plus de lecture. Comme pour la messagerie, un PDF en lecture va à son terme.
+  puis 20 secondes au plus de lecture. Comme pour la messagerie, un PDF en lecture va à son terme. De
+  même pour un document Word ou OpenDocument déjà téléchargé (Microsoft 365, Fichiers, Google
+  Drive), dans sa propre file.
 - Les lectures de Grist avant la carte (l'organisation, le document, les tables, 30 s chacune) :
   elles vont à leur terme. Celles du moment d'écrire, elles, sont coupées.
 - Le renouvellement du jeton de la personne auprès de son fournisseur d'identité, avant l'appel.
@@ -2694,8 +2847,15 @@ pour chaque personne : connecter l'un ne connecte pas l'autre. Mais le profil n'
   tout-en-un comprise), un seul ordinateur sert toutes les personnes : une commande peut lire les
   sessions des autres personnes, et aucun collègue IA ne peut y être isolé. Pour séparer les
   personnes, donnez-leur un ordinateur chacune (superviseur) ;
-- **un collègue IA Isolé** (avec le superviseur) a son propre ordinateur, partagé par tous ceux qui
-  l'utilisent : une connexion faite pour lui vaut pour eux tous.
+- **un collègue IA Isolé** (avec le superviseur) a son propre ordinateur. **Public**, il le partage
+  avec tous ceux qui l'utilisent : une connexion faite pour lui vaut pour eux tous. **Privé et
+  publié** (à l'équipe, à des personnes ou à des groupes), son ordinateur reste à son propriétaire
+  seul (#605). Les personnes de la publication n'ont pas d'ordinateur avec lui, et un administrateur
+  qui lui parle ou en prend la main travaille sur son propre ordinateur, sans les sessions du
+  propriétaire. La carte de publication le dit au propriétaire. La règle est relue à chaque tour :
+  publier ou retirer la publication change d'ordinateur dès le tour suivant. **Privé et non
+  publié**, il reste à son propriétaire, mais un administrateur qui l'utilise travaille encore sur
+  cet ordinateur, dans les sessions du propriétaire.
 
 Supprimer un identifiant ne déconnecte pas le collègue IA. **Réinitialiser**, sur une ligne
 d'**Administration → Ordinateurs**, déconnecte de tout les collègues IA de cette ligne ; la personne
@@ -2855,9 +3015,17 @@ d'avant, réduit à l'internet public (#112, plus bas).
 
 **La limite du terminal.** La liste est appliquée par le proxy de l'ordinateur. Une connexion
 directe du terminal (`curl --noproxy '*'`, une socket brute) ne passe pas par lui et contourne la
-liste, même vide. Pour fermer aussi le terminal, isolez l'ordinateur au niveau du réseau du
-déploiement (pare-feu, règle réseau) ou retirez le terminal (règle d'action
-`deny: intent == "run_command"`).
+liste, même vide. Dans la composition avec le serveur dedans (`docker compose --profile openbot`),
+le réseau des ordinateurs la ferme (#550). Ailleurs (installation d'essai, image tout-en-un), isolez
+l'ordinateur au niveau du réseau du déploiement (pare-feu, règle réseau) ou retirez le terminal (règle
+d'action `deny: intent == "run_command"`).
+
+**Le plafond de l'exploitant (#550).** Dans la composition avec le serveur dedans, les ordinateurs ne
+sortent que vers les hôtes que l'exploitant nomme dans `SORTIE_HOTES` (`.env`). Ce plafond ne se règle
+pas ici : un site admis sur cet écran mais absent de `SORTIE_HOTES` ne charge pas, et le journal du
+service `sortie` le dit (`docker compose logs sortie`). Si une page admise ne charge pas, demandez à
+l'exploitant d'ajouter son hôte. Voir [la configuration](../configuration.md), « Sortie réseau des
+ordinateurs, fermée par le réseau ».
 
 **Noms du réseau interne.** La navigation d'un collègue IA (adresse tapée ou lien suivi) refuse,
 avant de rien envoyer à son ordinateur, les adresses privées écrites en chiffres et les noms du réseau
@@ -3017,7 +3185,9 @@ conversation au lieu d'un texte.
   **Publier** le propose aux collègues IA. Les composants écrits ici sont listés sous **Enregistrés
   ici**, d'où on les rouvre ou les supprime.
 
-Les exemples de la galerie et une partie des messages de ces deux écrans sont encore en anglais.
+Les exemples de la galerie sont en français (#197) : un dossier de subvention, des courriers, des
+montants en euros au format français ; l'interface en anglais garde ceux d'origine. Une partie des
+messages de ces deux écrans, ceux que le serveur écrit, est encore en anglais.
 
 ## Ce qui se passerait
 

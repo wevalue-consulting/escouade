@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client, tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
+import { personMessage } from "@/lib/i18n/person-messages";
 import { identityKeys } from "./queries";
 
 const UNLINK_FALLBACK = t(
@@ -26,8 +27,10 @@ export async function unlinkOutcome(response: Response): Promise<void> {
   if (response.status === 404 && body?.code === IDENTITY_LINK_NOT_FOUND) {
     return;
   }
+  // Escouade (#196) : un code connu se dit dans la langue de l'interface, comme `client` le dit.
   throw new Error(
-    typeof body?.error === "string" ? body.error : UNLINK_FALLBACK,
+    personMessage(body) ??
+      (typeof body?.error === "string" ? body.error : UNLINK_FALLBACK),
   );
 }
 

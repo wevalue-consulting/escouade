@@ -9,6 +9,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { type ChatCompletionRequest, LLMock } from "@copilotkit/aimock";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createTurnRunner, type RunnerLike } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -92,6 +93,11 @@ const GET_REQUEST = "notion-get-request";
 const FETCH = "notion-fetch";
 /** A reviewed Notion write, and a send to other people. */
 const COMMENT = "notion-create-comment";
+/**
+ * Escouade (#535) : a reviewed Notion write that is not a send: in the person's own conversation,
+ * with "Ask before making changes" off, it runs without a card.
+ */
+const UPDATE = "notion-update-page";
 /**
  * Escouade (#217) : a send the private-share check sees (`shareTargetOf` names it) that the safety
  * policy does not recognise as one, so in a task the check hands it to the task's own card.
@@ -213,6 +219,18 @@ function notionServer() {
     async (args) => {
       vendorCalls.push({ tool: COMMENT, args });
       return { content: [{ type: "text", text: "Comment posted." }] };
+    },
+  );
+  mcp.registerTool(
+    UPDATE,
+    {
+      description: "Change one of the person's own pages.",
+      inputSchema: { page_id: z.string(), title: z.string() },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async (args) => {
+      vendorCalls.push({ tool: UPDATE, args });
+      return { content: [{ type: "text", text: "Page updated." }] };
     },
   );
   mcp.registerTool(
@@ -454,6 +472,7 @@ const fixtures = (() => {
         destructive: true,
       });
       await tool({ serverId: NOTION, name: CHAT_POST, effect: "write" });
+      await tool({ serverId: NOTION, name: UPDATE, effect: "write" });
       await tool({ serverId: EXA, name: SEARCH, declaredRead: true });
     },
     /** This person's own Notion account, and the Bot's grants. */
@@ -479,6 +498,7 @@ const fixtures = (() => {
           ref(NOTION, FETCH),
           ref(NOTION, COMMENT),
           ref(NOTION, CHAT_POST),
+          ref(NOTION, UPDATE),
           ref(EXA, SEARCH),
         ].map((granted) => ({
           kind: "mcp" as const,
@@ -617,6 +637,7 @@ const resumeApproval = createApprovalResumeTick({
     hostTools: () => [],
     callTool: (input) => plugins.callTool(input),
     credentialActorFor: async (actorId) => actorId,
+    spendOneTimeConsent: async () => {},
     coordinationCall: async () => null,
     answer: vendorAnswer,
     privateShareToolRef: PRIVATE_SHARE_TOOL_REF,
@@ -926,6 +947,101 @@ describe("a task works with the apps the person connected", () => {
     await allowOnce(owner.id, waiting[0]?.id ?? "");
     expect(callsOf(COMMENT)).toHaveLength(1);
     expect(await pendingFor(owner.id)).toEqual([]);
+  });
+
+  /*
+   * Escouade (#535, point 2) : une étape demandée à côté d'une étape qui attend la validation.
+   *
+   * Un même pas : un envoi, qui attend la personne, et la mise à jour d'une page de la personne, qui
+   * n'attend rien. Le collègue IA intégré exécute les deux appels d'un pas en même temps ; quand
+   * l'envoi s'arrête pour attendre, la validation native laisse finir la mise à jour
+   * (`suspend` attend `allSettled(run.pending)`) mais ne transmet plus sa réponse. L'instantané de la
+   * reprise n'a donc pas de réponse pour elle.
+   *
+   * Avant #535, la reprise lui répondait « Not run: the turn stopped before this step » : faux, et
+   * le collègue IA pouvait la refaire. Elle lit maintenant « peut-être exécuté », et rien n'est
+   * relancé.
+   */
+  test("in the person's own conversation, a write beside a send that waits ran, and the resume says it may have run (#535)", async () => {
+    const { owner, own, item } = await seed();
+    expect(await approvalStore.enabled(owner.id)).toBe(false);
+    const resumed: ChatCompletionRequest[] = [];
+    script = (request) => {
+      if (answeredSinceAsk(request) === 0)
+        return {
+          toolCalls: [
+            {
+              name: modelName(NOTION, COMMENT),
+              arguments: JSON.stringify({
+                page_id: "r-1",
+                text: "Friday works for the spec.",
+              }),
+            },
+            {
+              name: modelName(NOTION, UPDATE),
+              arguments: JSON.stringify({
+                page_id: "spec",
+                title: "Spec, due Friday",
+              }),
+            },
+          ],
+        };
+      resumed.push(request);
+      return { content: "I replied to Sam and renamed the spec." };
+    };
+    await expect(
+      runTurn({
+        ownerUserId: owner.id,
+        routineId: `tasks-apps-${suite}-own-beside`,
+        agentId: item.agentId,
+        threadId: own.threadId,
+        instruction: "Tell Sam Friday works, and rename the spec.",
+        userMessage: {
+          id: randomUUID(),
+          role: "user",
+          content: "Tell Sam Friday works, and rename the spec.",
+        },
+        initiator: PERSON_INITIATOR,
+      }),
+    ).rejects.toThrow("This action is waiting for your approval.");
+    // The case exists: the write beside the waiting send reached the app.
+    expect(callsOf(UPDATE)).toEqual([
+      { tool: UPDATE, args: { page_id: "spec", title: "Spec, due Friday" } },
+    ]);
+    expect(callsOf(COMMENT)).toEqual([]);
+    const waiting = await pendingFor(owner.id);
+    expect(waiting.map((request) => request.action.toolRef)).toEqual([
+      ref(NOTION, COMMENT),
+    ]);
+
+    await allowOnce(owner.id, waiting[0]?.id ?? "");
+    expect(callsOf(COMMENT)).toHaveLength(1);
+    // Nothing was run again: the write went once.
+    expect(callsOf(UPDATE)).toHaveLength(1);
+
+    // What the Bot read, picked up: the send's own result, and "may have run" for the write.
+    const [request] = resumed;
+    if (!request) throw new Error("The turn was never picked up.");
+    const callIds = new Map(
+      request.messages.flatMap((message) =>
+        (
+          (
+            message as {
+              tool_calls?: { id: string; function: { name: string } }[];
+            }
+          ).tool_calls ?? []
+        ).map((call) => [call.function.name, call.id] as const),
+      ),
+    );
+    const answerTo = (name: string) =>
+      request.messages.find(
+        (message) =>
+          message.role === "tool" &&
+          (message as { tool_call_id?: string }).tool_call_id ===
+            callIds.get(name),
+      )?.content;
+    expect(answerTo(modelName(NOTION, COMMENT))).toContain("Comment posted.");
+    expect(answerTo(modelName(NOTION, UPDATE))).toBe(MAYBE_RUN);
   });
 
   test("it asks before a tool of their own app that no reviewed list names, though the app's own server says it only reads", async () => {

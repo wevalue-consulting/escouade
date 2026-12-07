@@ -119,6 +119,19 @@ function isServerSniffedPdf(attachment: Attachment): boolean {
 }
 
 /**
+ * Escouade (#571) : un document Word ou OpenDocument, selon le type que le serveur a rangé, celui
+ * du format que sa lecture a trouvé dans l'archive.
+ */
+function isServerSniffedOffice(attachment: Attachment): boolean {
+  const { source } = attachment;
+  return (
+    source.type === "url" &&
+    source.mimeType !== undefined &&
+    classifyAttachment(source.mimeType) === "office"
+  );
+}
+
+/**
  * WHAT A STAGED ATTACHMENT ACTUALLY IS, rather than what the browser called it when it was picked
  * up. See the `images` memo for the whole account, and `attachmentModality` in `chat-messages.ts`
  * for the rule itself — the send path and the parked tiles ask this same question the same way, and
@@ -1160,6 +1173,8 @@ export function Composer({
             attachment.status !== "uploading" &&
             attachment.size !== undefined &&
             !isServerSniffedPdf(attachment) &&
+            // Escouade (#571) : ni sur un document Word ou OpenDocument, pour la même raison.
+            !isServerSniffedOffice(attachment) &&
             mayBeTruncatedForModel(attachment.size),
         })),
     [pdfOcr, staged],

@@ -2386,6 +2386,7 @@ describe("SCIM 2.0 through Better Auth", () => {
           trustedOrigins: [],
           initialAdminEmails: [],
           allowedEmailDomains: [],
+          allowedEmails: [],
           google: { clientId: "id", clientSecret: "secret" },
         },
         keyEncryptionKey: Buffer.alloc(32, 7).toString("base64"),

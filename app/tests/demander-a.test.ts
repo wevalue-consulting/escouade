@@ -34,7 +34,7 @@ describe("le texte de « Demander à »", () => {
         ),
       }),
     ).toBe(
-      "Le chef d'équipe vous a consulté pour cette tâche : Quels dispositifs pour la rénovation de l'école ? Votre réponse : La DETR et la DSIL. Je propose de relancer la mairie. Faites maintenant ce que vous proposiez.",
+      "Un collègue IA vous a consulté pour cette tâche : Quels dispositifs pour la rénovation de l'école ? Votre réponse : La DETR et la DSIL. Je propose de relancer la mairie. Faites maintenant ce que vous proposiez.",
     );
   });
 
@@ -46,13 +46,29 @@ describe("le texte de « Demander à »", () => {
         outil: "mcp__grist__get_records",
       }),
     ).toBe(
-      "Le chef d'équipe vous a consulté pour cette tâche : Lire les dossiers ouverts. Vous vous êtes arrêté avant « mcp__grist__get_records », qui demande ma validation. Faites-le ici.",
+      "Un collègue IA vous a consulté pour cette tâche : Lire les dossiers ouverts. Vous vous êtes arrêté avant « mcp__grist__get_records », qui demande ma validation. Faites-le ici.",
     );
   });
 
   test("en échec : la consultation n'a pas abouti", () => {
     expect(texteDemanderA({ etat: "en-echec", tache: TACHE })).toBe(
-      "Le chef d'équipe vous a consulté pour cette tâche : Quels dispositifs pour la rénovation de l'école ? La consultation n'a pas abouti. Faites-la ici.",
+      "Un collègue IA vous a consulté pour cette tâche : Quels dispositifs pour la rénovation de l'école ? La consultation n'a pas abouti. Faites-la ici.",
+    );
+  });
+
+  test("le texte nomme le collègue IA qui a consulté (spec 16, question 13)", () => {
+    expect(
+      texteDemanderA({ etat: "en-echec", tache: TACHE }, "Chef d'équipe"),
+    ).toBe(
+      "Chef d'équipe vous a consulté pour cette tâche : Quels dispositifs pour la rénovation de l'école ? La consultation n'a pas abouti. Faites-la ici.",
+    );
+    // Un nom vide se lit comme pas de nom.
+    expect(texteDemanderA({ etat: "en-echec", tache: TACHE }, "  ")).toBe(
+      "Un collègue IA vous a consulté pour cette tâche : Quels dispositifs pour la rénovation de l'école ? La consultation n'a pas abouti. Faites-la ici.",
+    );
+    // Plus de « chef d'équipe » : c'était le marqueur, parti avec la spec 16.
+    expect(texteDemanderA({ etat: "en-echec", tache: TACHE })).not.toContain(
+      "chef d'équipe",
     );
   });
 
@@ -62,7 +78,12 @@ describe("le texte de « Demander à »", () => {
       expect(
         texteDemanderA({ etat: "en-echec", tache: "Read the files" }),
       ).toBe(
-        "The team lead consulted you on this task: Read the files. The consultation didn't finish. Do it here.",
+        "A Bot consulted you on this task: Read the files. The consultation didn't finish. Do it here.",
+      );
+      expect(
+        texteDemanderA({ etat: "en-echec", tache: "Read the files" }, "Lead"),
+      ).toBe(
+        "Lead consulted you on this task: Read the files. The consultation didn't finish. Do it here.",
       );
     } finally {
       setLocale("fr");
@@ -79,7 +100,7 @@ describe("la coupe à 2 000 caractères", () => {
       reponse: enveloppe("b".repeat(LONGUEUR_GARDEE + 1)),
     });
     expect(texte).toBe(
-      `Le chef d'équipe vous a consulté pour cette tâche : ${"a".repeat(LONGUEUR_GARDEE)} (coupé). Votre réponse : ${"b".repeat(LONGUEUR_GARDEE)} (coupé). Faites maintenant ce que vous proposiez.`,
+      `Un collègue IA vous a consulté pour cette tâche : ${"a".repeat(LONGUEUR_GARDEE)} (coupé). Votre réponse : ${"b".repeat(LONGUEUR_GARDEE)} (coupé). Faites maintenant ce que vous proposiez.`,
     );
   });
 

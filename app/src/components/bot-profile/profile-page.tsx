@@ -38,7 +38,7 @@ export function BotProfilePage({ agentId }: { agentId: string }) {
       {agent.isPending ? null : agent.error ? (
         <p className="mt-6 text-destructive text-sm" role="alert">
           {t(
-            "Impossible d’ouvrir ce collègue IA. Il n’est peut-être pas partagé avec vous.",
+            "Impossible d'ouvrir ce collègue IA. Il n'est peut-être pas partagé avec vous.",
             "Couldn't open this Bot. It may not be shared with you.",
           )}
         </p>

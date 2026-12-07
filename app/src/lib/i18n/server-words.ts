@@ -21,6 +21,11 @@ import { locale } from "./index";
  *
  * Une phrase inconnue passe telle quelle : mieux vaut l'anglais exact qu'une traduction inventée.
  * `app/tests/interface-en-francais.test.ts` vérifie chaque phrase de ce fichier.
+ *
+ * Escouade (#196, spec 11 §1) : une réponse d'erreur d'une route porte un code, lu avant cette table
+ * (`client`, `lib/i18n/person-messages.ts`). Une phrase quitte la table quand plus rien ne l'envoie
+ * sans code ; restent les résultats d'outils, et les phrases des routes qui n'ont pas encore leurs
+ * codes (#196, suite).
  */
 const SERVER_WORDS_FR = new Map<string, string>([
   ["That request failed.", "La requête a échoué."],
@@ -29,26 +34,16 @@ const SERVER_WORDS_FR = new Map<string, string>([
     "Le serveur ne répond pas pour le moment. Réessayez.",
   ],
   ["That request is too large.", "Cette demande est trop volumineuse."],
-  ["Authentication required.", "Connectez-vous pour continuer."],
-  // Le 403 de la garde (`auth/guards.ts`) : connecté, mais sans rôle. Se reconnecter n'y change rien.
+  // Le 403 de la garde de l'Enregistreur (`recorder/guard.ts`), encore sans code. Celui de la garde
+  // (`auth/guards.ts`) a le sien, `auth.no_access`, comme `auth.sign_in_required` et `auth.admin_only`.
   [
     "Authorization required.",
     "Votre compte n'a pas encore accès : demandez à un administrateur.",
   ],
-  ["Only an admin can do this.", "Seul un administrateur peut faire cela."],
   ["There is no such Bot.", "Ce collègue IA n'existe pas."],
   ["Couldn't find that Bot.", "Ce collègue IA est introuvable."],
   ["Invalid Bot ID.", "L'identifiant du collègue IA n'est pas valide."],
   ["A Bot id is required.", "Il manque l'identifiant du collègue IA."],
-  // Escouade (#81) : le marqueur de chef d'équipe (`server/src/agents/team-lead.ts`).
-  [
-    "This Bot can't be a team lead: it is linked to an address, its own or the one this deployment gives Bots created in the app. Only a Bot this server runs itself can be one.",
-    "Ce collègue IA ne peut pas être chef d'équipe : il est relié à une adresse, la sienne ou celle que le déploiement donne aux collègues IA créés dans l'interface. Seul un collègue que le serveur fait tourner lui-même peut l'être.",
-  ],
-  [
-    "The deployment package makes this Bot a team lead, so it would be one again at the next restart. Remove team_lead from it in the package instead.",
-    "Le paquet de déploiement déclare ce collègue IA chef d'équipe : il le redeviendrait au prochain démarrage. Pour qu'il ne le soit plus, retirez team_lead de ce collègue IA dans le paquet.",
-  ],
   ["Couldn't find that conversation.", "Cette conversation est introuvable."],
   [
     "You're not in this conversation.",
@@ -76,7 +71,9 @@ const SERVER_WORDS_FR = new Map<string, string>([
     "Routines may run at most every 15 minutes.",
     "Une tâche programmée s'exécute au plus toutes les 15 minutes.",
   ],
-  // Validations (`server/src/approvals/service.ts`).
+  // Validations (`server/src/approvals/service.ts`) : la route les porte avec leur code (#196), mais
+  // l'action d'ordinateur refusée revient aussi au collègue IA comme résultat d'outil
+  // (`failedComputerCall`), que sa carte montre par `outcomeForPerson`.
   [
     "Computer approvals are unavailable in this deployment.",
     "Les validations de l'ordinateur ne sont pas disponibles dans ce déploiement.",
@@ -100,14 +97,6 @@ const SERVER_WORDS_FR = new Map<string, string>([
   [
     "The approved action or resolved target has changed.",
     "L'action validée ou sa cible a changé entre-temps.",
-  ],
-  [
-    "Conversation approvals are unavailable here.",
-    "Les validations de conversation ne sont pas disponibles ici.",
-  ],
-  [
-    "Questions are unavailable in this deployment.",
-    "Les questions ne sont pas disponibles dans ce déploiement.",
   ],
   // Refus d'un outil (après « Refused. »).
   [

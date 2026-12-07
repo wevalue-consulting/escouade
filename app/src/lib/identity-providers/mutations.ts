@@ -5,6 +5,7 @@ import {
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { client, tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
+import { personMessage } from "@/lib/i18n/person-messages";
 import { serverWords } from "@/lib/i18n/server-words";
 import { identityProviderKeys } from "./queries";
 
@@ -92,7 +93,11 @@ async function registerRefusal(response: Response): Promise<string> {
       `You've already registered ${SSO_PROVIDERS_LIMIT} identity providers, the most one admin can register. Remove one you registered, or ask another admin to add this one.`,
     );
   }
-  return serverWords(typeof body?.error === "string" ? body.error : FALLBACK);
+  // Escouade (#196) : la garde porte un code, lu comme `client` le lit, avant la table des phrases.
+  return (
+    personMessage(body) ??
+    serverWords(typeof body?.error === "string" ? body.error : FALLBACK)
+  );
 }
 
 export function registerIdentityProviderMutationOptions(

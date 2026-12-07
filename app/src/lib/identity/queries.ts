@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { tryClient } from "@/lib/client";
 import { t } from "@/lib/i18n";
+import { personMessage } from "@/lib/i18n/person-messages";
 
 export type LinkedAccount = {
   id: string;
@@ -41,8 +42,10 @@ export async function linksFromResponse(
     if (response.status === 503 && body?.code === IDENTITY_UNAVAILABLE) {
       return [];
     }
+    // Escouade (#196) : un code connu se dit dans la langue de l'interface, comme `client` le dit.
     throw new Error(
-      typeof body?.error === "string" ? body.error : LOAD_FALLBACK,
+      personMessage(body) ??
+        (typeof body?.error === "string" ? body.error : LOAD_FALLBACK),
     );
   }
   const body = (await response.json().catch(() => null)) as {

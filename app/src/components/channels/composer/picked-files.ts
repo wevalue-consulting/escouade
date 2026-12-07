@@ -3,13 +3,23 @@ import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
+  MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
+  mayBeUntypedOffice,
   mediaTypeOf,
   namesNoFormat,
 } from "@/lib/channels/attachments";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/new-id";
 import type { RejectedFile } from "./rejected-files";
+
+/** Escouade (#571) : les types de l'ancien format binaire de Word et d'Excel, refusés en le disant. */
+const LEGACY_OFFICE_MIME: ReadonlySet<string> = new Set([
+  "application/msword",
+  "application/vnd.ms-word",
+  "application/vnd.ms-excel",
+  "application/x-msexcel",
+]);
 
 /**
  * Pure boundary between a raw file pick (drag, paste, or the file dialog) and what the composer
@@ -45,7 +55,11 @@ export function screenPickedFiles(
      * server gives the specific reason for the same file, so the two refusals disagreed.
      */
     const mediaType = mediaTypeOf(file.type);
-    const kind = classifyAttachment(file.type);
+    // Escouade (#571) : un `.docx` ou un `.odt` que le poste n'a pas typé part au serveur comme un
+    // document, avec sa limite de taille ; le serveur exige sa signature ZIP, puis le lit.
+    const kind = mayBeUntypedOffice(file.type, file.name)
+      ? "office"
+      : classifyAttachment(file.type);
 
     if (kind === "unsupported-image") {
       rejected.push(
@@ -81,6 +95,24 @@ export function screenPickedFiles(
      * right way round. The server has the bytes; this screen has a string somebody else wrote.
      */
     const unnamed = kind === "unsupported" && namesNoFormat(mediaType);
+
+    // Escouade (#571) : l'ancien format binaire de Word ou d'Excel n'est pas lu, et la phrase le dit,
+    // comme celle du serveur (`attachment.office_legacy`), plutôt qu'un refus générique.
+    if (
+      kind === "unsupported" &&
+      (LEGACY_OFFICE_MIME.has(mediaType) || /\.(?:doc|xls)$/i.test(file.name))
+    ) {
+      rejected.push(
+        reject(
+          file,
+          t(
+            `« ${file.name} » est dans un ancien format de Word ou d'Excel (.doc, .xls), qui n'est pas lu. Enregistrez-le en .docx ou en .odt (un classeur en .xlsx ou en .ods), puis joignez-le à nouveau.`,
+            `'${file.name}' is in an old Word or Excel format (.doc, .xls), which isn't read. Save it as .docx or .odt (a workbook as .xlsx or .ods), then attach it again.`,
+          ),
+        ),
+      );
+      continue;
+    }
 
     if (kind === "unsupported" && !unnamed) {
       rejected.push(
@@ -130,6 +162,21 @@ export function screenPickedFiles(
           t(
             `« ${file.name} » est trop volumineux pour un PDF. La limite est de ${formatBytes(MAX_PDF_BYTES)}.`,
             `'${file.name}' is too large for a PDF. The limit is ${formatBytes(MAX_PDF_BYTES)}.`,
+          ),
+        ),
+      );
+      continue;
+    }
+
+    // Escouade (#571) : un document Word ou OpenDocument a sa propre limite, celle d'un PDF. Le serveur
+    // la revérifie, puis lit le document : c'est lui qui dira s'il est chiffré ou endommagé.
+    if (kind === "office" && file.size > MAX_OFFICE_BYTES) {
+      rejected.push(
+        reject(
+          file,
+          t(
+            `« ${file.name} » est trop volumineux pour un document. La limite est de ${formatBytes(MAX_OFFICE_BYTES)}.`,
+            `'${file.name}' is too large for a document. The limit is ${formatBytes(MAX_OFFICE_BYTES)}.`,
           ),
         ),
       );

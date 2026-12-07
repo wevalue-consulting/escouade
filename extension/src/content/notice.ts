@@ -94,7 +94,7 @@ button {
   cursor: pointer;
   outline: none;
 }
-button:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent); }
+button:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring); }
 button.primary { background: var(--primary); color: var(--primary-foreground); }
 button.primary:hover { background: color-mix(in oklch, var(--primary) 80%, #000); }
 button.ghost { background: transparent; color: var(--foreground); }

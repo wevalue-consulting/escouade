@@ -36,7 +36,12 @@ import {
   noteCreatingUser,
   refusedEmail,
 } from "./account-issuer";
-import { domainRefusalMessage, emailDomainAllowed } from "./email-domain";
+import {
+  addressRefusalMessage,
+  domainRefusalMessage,
+  emailAddressAllowed,
+  emailDomainAllowed,
+} from "./email-domain";
 import { encryptSsoConfig } from "./encrypt-sso-config";
 import {
   decryptIdTokensOnRead,
@@ -153,6 +158,14 @@ function domainRefusal(): APIError {
   return new APIError("FORBIDDEN", {
     code: SIGN_IN_REFUSAL_CODES.emailDomainNotAdmitted,
     message: domainRefusalMessage(),
+  });
+}
+
+/** Escouade (#633) : une adresse hors de `SIGNIN_ALLOWED_EMAILS`, même d'un domaine admis. */
+function addressRefusal(): APIError {
+  return new APIError("FORBIDDEN", {
+    code: SIGN_IN_REFUSAL_CODES.emailAddressNotAdmitted,
+    message: addressRefusalMessage(),
   });
 }
 
@@ -762,6 +775,21 @@ export function createAuth(
               });
               throw domainRefusal();
             }
+            /*
+             * Escouade (#633) : la liste d'adresses, au même moment et pour la même raison : une
+             * adresse hors de la liste ne laisse aucune ligne derrière elle.
+             */
+            if (!emailAddressAllowed(user.email, authConfig.allowedEmails)) {
+              await record(auditStore, {
+                eventType: "session.refused",
+                targetType: "person",
+                payload: {
+                  email: user.email,
+                  reason: "email address not admitted by this deployment",
+                },
+              });
+              throw addressRefusal();
+            }
             if (await isRevoked?.(user.email)) {
               // The row a removed person coming back produces. Nothing else records the attempt:
               // no user row is written and no session exists to look at afterwards.
@@ -832,6 +860,27 @@ export function createAuth(
                 },
               });
               throw domainRefusal();
+            }
+            /*
+             * Escouade (#633) : et la liste d'adresses, pour une personne déjà venue. Retirée de la
+             * liste puis le serveur redémarré, elle est refusée ici à sa connexion suivante ; une
+             * session ouverte avant reste ouverte, jusqu'au retrait de son accès.
+             */
+            if (
+              user &&
+              !emailAddressAllowed(user.email, authConfig.allowedEmails)
+            ) {
+              await record(auditStore, {
+                eventType: "session.refused",
+                targetType: "person",
+                targetId: session.userId,
+                actorUserId: session.userId,
+                payload: {
+                  email: user.email,
+                  reason: "email address not admitted by this deployment",
+                },
+              });
+              throw addressRefusal();
             }
             if (user && (await isRevoked?.(user.email))) {
               await record(auditStore, {

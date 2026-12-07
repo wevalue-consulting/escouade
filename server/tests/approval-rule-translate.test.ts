@@ -366,6 +366,8 @@ describe("POST /api/approvals/team/rules/translate", () => {
     expect(await response.json()).toEqual({
       error:
         "Escouade needs a model key to write rules from a description. Add one on the Credentials page, or add the rule by hand.",
+      code: "rules.needs_model",
+      params: { product: "Escouade" },
     });
     expect(mock.getRequests()).toHaveLength(0);
     expect(audit.map((event) => event.payload)).toEqual([
@@ -399,6 +401,8 @@ describe("POST /api/approvals/team/rules/translate", () => {
       expect(response.status).toBe(400);
       expect(await response.json()).toEqual({
         error: "Describe the rule in a sentence first.",
+        code: "rules.description_missing",
+        params: {},
       });
       expect(mock.getRequests()).toHaveLength(0);
     },

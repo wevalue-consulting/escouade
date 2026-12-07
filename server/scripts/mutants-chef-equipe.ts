@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
 /**
- * Mutants du chef d'équipe à l'écran (#81) : qui peut être marqué, ce que l'écran peut retirer, la
- * trace au registre, et ce que la page d'un collègue IA en montre.
+ * Mutants du chef d'équipe (#81) : l'origine des droits `bot` d'un collègue IA (« Vient du paquet »),
+ * et l'avertissement de #151. Le banc garde son nom (spec 16, question 15). Escouade (spec 16) : le
+ * marqueur a quitté l'écran (#563), puis le serveur et le paquet (#564) ; ses mutants sont partis.
+ * Restent ceux de l'origine des droits `bot`, dont la lecture a quitté `team-lead.ts` pour
+ * `droits-du-paquet.ts`.
  *
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-chef-equipe.ts         # depuis la racine
  *   TEST_DATABASE_URL=... bun server/scripts/mutants-chef-equipe.ts 1 4     # seulement ces numéros
@@ -23,21 +26,18 @@ import { jouerLesMutants } from "./support/mutants";
 const RULES = "server/tests/chef-equipe-marqueur.test.ts";
 const SYNC = "server/tests/chef-equipe-marqueur-sync.test.ts";
 const SCREEN = "app/tests/chef-equipe-ecran.test.tsx";
-/** La page d'un collègue, qui dit à la section des droits s'il a été créé dans l'interface (#151). */
-const BOT_ACCESS = "app/tests/bot-access-apps.test.tsx";
 
 /** Les suites qui ne tournent qu'avec une base de test. */
 const NEEDS_DATABASE = new Set([SYNC]);
 
-const TEAM_LEAD = "server/src/agents/team-lead.ts";
+const DROITS_DU_PAQUET = "server/src/agents/droits-du-paquet.ts";
 const ROUTES = "server/src/agents/routes.ts";
 const PANEL = "app/src/components/agents/handoff-panel.tsx";
-const PACKAGE_SYNC = "server/src/tenant-package.ts";
 
 type Mutant = {
   /** Ce que le mutant casse, dit comme une règle enfreinte. */
   name: string;
-  group: "marqueur" | "écriture" | "registre" | "écran";
+  group: "paquet" | "écran";
   file: string;
   from: string;
   to: string;
@@ -46,306 +46,50 @@ type Mutant = {
 };
 
 const MUTANTS: Mutant[] = [
-  // Qui est chef d'équipe.
-  {
-    name: "un collègue distant compte comme chef d'équipe",
-    group: "marqueur",
-    file: TEAM_LEAD,
-    from: '  const markable = type === "built_in";',
-    to: "  const markable = true;",
-    suites: [RULES, SYNC],
-  },
-  {
-    name: "un collègue intégré sans marqueur compte comme chef d'équipe",
-    group: "marqueur",
-    file: TEAM_LEAD,
-    from: "  if (!markable || stored?.teamLead !== true) {",
-    to: "  if (!markable) {",
-    suites: [RULES],
-  },
-  {
-    name: "un marqueur au crédit d'un administrateur, que le paquet déclare aussi, se dit venu du paquet",
-    group: "marqueur",
-    file: TEAM_LEAD,
-    from: "    fromPackage: stored.teamLeadFromPackage === true,",
-    to: '    fromPackage: typeof stored.teamLeadFromPackage === "boolean",',
-    suites: [RULES, SYNC],
-  },
-  {
-    name: "une configuration en chaîne JSON n'est plus lue",
-    group: "marqueur",
-    file: TEAM_LEAD,
-    from: '  if (typeof value === "string") {',
-    to: '  if (typeof value === "number") {',
-    suites: [RULES, SYNC],
-  },
-  {
-    name: "un collègue supprimé se lit et s'écrit encore",
-    group: "marqueur",
-    file: TEAM_LEAD,
-    from: "      .where(and(eq(agents.id, agentId), isNull(agentProfiles.deletedAt)))",
-    to: "      .where(eq(agents.id, agentId))",
-    suites: [SYNC],
-  },
-  {
-    name: "un collègue sorti du paquet garde « Vient du paquet » quand le crédit était à un administrateur",
-    group: "marqueur",
-    file: PACKAGE_SYNC,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-    from: "            sql`${storedAgentConfiguration} -> 'teamLeadFromPackage' = 'false'::jsonb`,",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-    to: "            sql`${storedAgentConfiguration} -> 'teamLeadFromPackage' = 'true'::jsonb`,",
-    suites: [SYNC],
-  },
-  {
-    name: "un collègue sorti du paquet perd le marqueur qu'un administrateur lui avait posé",
-    group: "marqueur",
-    file: PACKAGE_SYNC,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-    from: "          configuration: sql`${storedAgentConfiguration} - 'teamLeadFromPackage'`,",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-    to: "          configuration: sql`${storedAgentConfiguration} - 'teamLead' - 'teamLeadFromPackage'`,",
-    suites: [SYNC],
-  },
-  // #151 : les collègues d'un autre paquet ne sont pas ceux qu'un paquet a retirés.
-  {
-    name: "un paquet retire le marqueur de chef d'équipe des collègues d'un autre paquet (#80)",
-    group: "marqueur",
-    file: PACKAGE_SYNC,
-    from: [
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-      "          configuration: sql`${storedAgentConfiguration} - 'teamLead' - 'teamLeadFromPackage'`,",
-      "          updatedAt: new Date(),",
-      "        })",
-      "        .where(",
-      "          and(",
-      "            eq(agentTable.packageId, deploymentPackage.id),",
-      "",
-    ].join("\n"),
-    to: [
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-      "          configuration: sql`${storedAgentConfiguration} - 'teamLead' - 'teamLeadFromPackage'`,",
-      "          updatedAt: new Date(),",
-      "        })",
-      "        .where(",
-      "          and(",
-      "            undefined,",
-      "",
-    ].join("\n"),
-    suites: [SYNC],
-  },
-  {
-    name: "un paquet retire la mention du paquet aux collègues d'un autre paquet (#81)",
-    group: "marqueur",
-    file: PACKAGE_SYNC,
-    from: [
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-      "          configuration: sql`${storedAgentConfiguration} - 'teamLeadFromPackage'`,",
-      "          updatedAt: new Date(),",
-      "        })",
-      "        .where(",
-      "          and(",
-      "            eq(agentTable.packageId, deploymentPackage.id),",
-      "",
-    ].join("\n"),
-    to: [
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
-      "          configuration: sql`${storedAgentConfiguration} - 'teamLeadFromPackage'`,",
-      "          updatedAt: new Date(),",
-      "        })",
-      "        .where(",
-      "          and(",
-      "            undefined,",
-      "",
-    ].join("\n"),
-    suites: [SYNC],
-  },
-  // Ce que l'écran peut écrire.
-  {
-    // #151 : sans le verrou, l'écriture repose une configuration lue avant la synchronisation.
-    name: "l'écriture du marqueur ne prend pas la ligne et écrase une synchronisation en cours",
-    group: "écriture",
-    file: TEAM_LEAD,
-    from: '          .where(eq(agents.id, agentId))\n          .for("update");\n',
-    to: "          .where(eq(agents.id, agentId));\n",
-    suites: [SYNC],
-  },
-  {
-    name: "un collègue distant peut être marqué",
-    group: "écriture",
-    file: TEAM_LEAD,
-    from: '  if (!current.markable) return { refused: "remote" };\n',
-    to: "",
-    suites: [RULES, SYNC],
-  },
-  {
-    name: "un marqueur que le paquet déclare se retire à l'écran",
-    group: "écriture",
-    file: TEAM_LEAD,
-    from: '  if (!on && current.fromPackage) return { refused: "from_package" };\n',
-    to: "",
-    suites: [RULES, SYNC],
-  },
-  {
-    name: "un geste qui ne change rien réécrit la configuration",
-    group: "écriture",
-    file: TEAM_LEAD,
-    from: "  if (current.on === on) return { unchanged: true };\n",
-    to: "",
-    suites: [RULES],
-  },
-  {
-    name: "l'écran écrit aussi teamLeadFromPackage",
-    group: "écriture",
-    file: TEAM_LEAD,
-    from: "  if (on) next.teamLead = true;",
-    to: "  if (on) Object.assign(next, { teamLead: true, teamLeadFromPackage: false });",
-    suites: [RULES, SYNC],
-  },
-  {
-    name: "un geste qui ne change rien se dit changé",
-    group: "écriture",
-    file: TEAM_LEAD,
-    from: "            changed: false,",
-    to: "            changed: true,",
-    suites: [SYNC],
-  },
+  // D'où viennent les droits `bot` d'un collègue.
   {
     name: "les droits d'un administrateur se disent venus du paquet",
-    group: "écriture",
-    file: TEAM_LEAD,
+    group: "paquet",
+    file: DROITS_DU_PAQUET,
     from: "            eq(pluginGrants.grantedBy, PACKAGE_GRANT),\n",
     to: "",
     suites: [SYNC],
   },
   {
     name: "un droit de compétence du paquet se dit droit `bot`",
-    group: "écriture",
-    file: TEAM_LEAD,
+    group: "paquet",
+    file: DROITS_DU_PAQUET,
     from: "            eq(pluginGrants.kind, HANDOFF_GRANT),\n",
     to: "",
     suites: [SYNC],
   },
   {
-    name: "une personne qui n'est pas administratrice marque un chef d'équipe",
-    group: "écriture",
-    file: ROUTES,
-    from: "    const denied = requireAdmin(context);\n    if (denied) return denied;\n    const body",
-    to: "    const body",
-    suites: [RULES],
-  },
-  {
-    name: "le rôle est vérifié après une lecture du collègue",
-    group: "écriture",
-    file: ROUTES,
-    from: "    const denied = requireAdmin(context);\n    if (denied) return denied;\n    const body",
-    to: "    await store.get(context.var.actor, agentId);\n    const denied = requireAdmin(context);\n    if (denied) return denied;\n    const body",
-    suites: [RULES],
-  },
-  {
-    name: "un refus devient une erreur sans motif",
-    group: "écriture",
-    file: ROUTES,
-    from: "      if (error instanceof TeamLeadRefusedError)",
-    to: "      if (error instanceof RangeError)",
-    suites: [RULES],
-  },
-  {
     name: "la page ne sait plus quels droits viennent du paquet",
-    group: "écriture",
+    group: "paquet",
     file: ROUTES,
     from: "          fromPackage: handoff?.team\n            ? await handoff.team.packageBotGrants(agentId)\n            : [],",
     to: "          fromPackage: [],",
     suites: [RULES],
   },
   {
-    name: "`createApp` ne donne pas le marqueur à la page d'un collègue",
-    group: "écriture",
-    file: "server/src/app.ts",
-    from: "                teamLeadOf: (agentId) => pluginStore.teamLeadOf(agentId),\n",
-    to: "                teamLeadOf: async () => undefined,\n",
-    suites: [SYNC],
-  },
-  {
-    name: "`createApp` ne branche pas l'écriture du marqueur",
-    group: "écriture",
-    file: "server/src/app.ts",
-    from: "                setTeamLead: (agentId, on) =>\n                  pluginStore.setTeamLead(agentId, on),\n",
-    to: "                setTeamLead: async () => undefined,\n",
-    suites: [SYNC],
-  },
-  {
     name: "`createApp` ne dit pas quels droits viennent du paquet",
-    group: "écriture",
+    group: "paquet",
     file: "server/src/app.ts",
     from: "                packageBotGrants: (agentId) =>\n                  pluginStore.packageBotGrants(agentId),\n",
     to: "                packageBotGrants: async () => [],\n",
     suites: [SYNC],
   },
-  // La trace au registre.
-  {
-    name: "un marquage n'est pas inscrit au registre",
-    group: "registre",
-    file: ROUTES,
-    from: "      if (write.changed)\n        await record(",
-    to: "      if (false)\n        await record(",
-    suites: [RULES, SYNC],
-  },
-  {
-    name: "un geste qui ne change rien est inscrit au registre",
-    group: "registre",
-    file: ROUTES,
-    from: "      if (write.changed)\n        await record(",
-    to: "      if (write)\n        await record(",
-    suites: [RULES, SYNC],
-  },
-  {
-    name: "un retrait est inscrit comme un marquage",
-    group: "registre",
-    file: ROUTES,
-    from: '          body.teamLead ? "bot.team_lead_marked" : "bot.team_lead_unmarked",',
-    to: '          "bot.team_lead_marked",',
-    suites: [RULES, SYNC],
-  },
-  // Ce que la page montre.
-  {
-    name: "la section d'un chef d'équipe garde l'ancien titre",
-    group: "écran",
-    file: PANEL,
-    from: '          ? t("Son équipe", "Its team")',
-    to: '          ? t("Collègues IA qu\'il peut solliciter", "Its team")',
-    suites: [SCREEN],
-  },
-  {
-    name: "« Son équipe » s'affiche en anglais",
-    group: "écran",
-    file: PANEL,
-    from: '          ? t("Son équipe", "Its team")',
-    to: '          ? t("Its team", "Its team")',
-    suites: [SCREEN],
-  },
+  /*
+   * Ce que la page montre. Escouade (spec 16, #563) : le marqueur n'est plus à l'écran, ses mutants
+   * sont partis ; restent ceux de l'origine des droits `bot` (« Vient du paquet ») et ceux de
+   * l'avertissement de #151, qui vaut pour tout collègue qui a une application et un droit `bot`.
+   */
   {
     name: "« Vient du paquet » s'affiche en anglais",
     group: "écran",
     file: PANEL,
     from: '      {t("Vient du paquet", "From the package")}',
     to: '      {t("From the package", "From the package")}',
-    suites: [SCREEN],
-  },
-  {
-    name: "un marqueur du paquet a un interrupteur",
-    group: "écran",
-    file: PANEL,
-    from: "            {teamLead.fromPackage ? (",
-    to: "            {false ? (",
-    suites: [SCREEN],
-  },
-  {
-    name: "un marqueur au crédit d'un administrateur, que le paquet déclare aussi, perd son interrupteur",
-    group: "écran",
-    file: PANEL,
-    from: "            {teamLead.fromPackage ? (",
-    to: "            {teamLead.fromPackage || teamLead.alsoByAdmin ? (",
     suites: [SCREEN],
   },
   {
@@ -357,141 +101,28 @@ const MUTANTS: Mutant[] = [
     suites: [SCREEN],
   },
   {
-    name: "un collègue distant a un interrupteur de marqueur",
+    name: "un collègue qui a des applications et un droit `bot` n'est pas averti",
     group: "écran",
     file: PANEL,
-    from: "        {teamLead.markable ? (",
-    to: "        {true ? (",
+    from: "  const hasAppsAndAsks = asksOthers && (plugins.data?.tools.length ?? 0) > 0;",
+    to: "  const hasAppsAndAsks = false;",
     suites: [SCREEN],
   },
   {
-    name: "une personne qui n'est pas administratrice peut basculer le marqueur",
+    name: "un collègue qui a un droit `bot` sans application est averti",
     group: "écran",
     file: PANEL,
-    from: "                disabled={!canGrant || pending}",
-    to: "                disabled={pending}",
+    from: "  const hasAppsAndAsks = asksOthers && (plugins.data?.tools.length ?? 0) > 0;",
+    to: "  const hasAppsAndAsks = asksOthers;",
     suites: [SCREEN],
   },
   {
-    name: "l'interrupteur du marqueur n'a plus de nom",
+    name: "les applications de tout collègue sont lues, qu'il ait un droit `bot` ou non",
     group: "écran",
     file: PANEL,
-    from: "                aria-labelledby={titleId}\n",
-    to: "",
-    suites: [SCREEN],
-  },
-  {
-    name: "l'interrupteur du marqueur n'est plus décrit",
-    group: "écran",
-    file: PANEL,
-    from: "                aria-describedby={descriptionId}\n",
-    to: "",
-    suites: [SCREEN],
-  },
-  {
-    name: "sous l'ancien titre, l'écran ne dit plus qu'un droit ne suffit pas à consulter",
-    group: "écran",
-    file: PANEL,
-    from: " Seul un chef d'équipe peut aussi les consulter et reprendre leurs réponses dans la sienne.",
-    to: "",
-    suites: [SCREEN],
-  },
-  {
-    name: "un marqueur au crédit d'un administrateur ne le dit pas",
-    group: "écran",
-    file: PANEL,
-    from: "      : teamLead.alsoByAdmin\n",
-    to: "      : false\n",
-    suites: [SCREEN],
-  },
-  {
-    name: "une réponse d'avant #81 casse la page",
-    group: "écran",
-    file: PANEL,
-    from: "  const teamLead = handoff.data.teamLead ?? NOT_TEAM_LEAD;",
-    to: "  const teamLead = handoff.data.teamLead as TeamLead;",
-    suites: [SCREEN],
-  },
-  {
-    name: "un collègue créé dans l'interface, « Intégré » sur sa page, est dit distant",
-    group: "écran",
-    file: PANEL,
-    from: "    ? managedBot\n      ? t(",
-    to: "    ? false\n      ? t(",
-    suites: [SCREEN],
-  },
-  // #151 : l'avertissement d'un chef d'équipe qui a des applications (spec 01, §3).
-  {
-    name: "un chef d'équipe qui a des applications n'est pas averti",
-    group: "écran",
-    file: PANEL,
-    from: "  const leadHasApps = lead && (plugins.data?.tools.length ?? 0) > 0;",
-    to: "  const leadHasApps = false;",
-    suites: [SCREEN],
-  },
-  {
-    name: "un chef d'équipe sans application est averti",
-    group: "écran",
-    file: PANEL,
-    from: "  const leadHasApps = lead && (plugins.data?.tools.length ?? 0) > 0;",
-    to: "  const leadHasApps = lead;",
-    suites: [SCREEN],
-  },
-  {
-    name: "les applications de tout collègue sont lues, chef d'équipe ou non",
-    group: "écran",
-    file: PANEL,
-    from: "    enabled: handoff.data?.teamLead?.on === true,",
+    from: "    enabled: asksOthers,",
     to: "    enabled: true,",
     suites: [SCREEN],
-  },
-  {
-    name: "après un refus, la section garde l'interrupteur d'un état périmé",
-    group: "écran",
-    file: "app/src/lib/agents/mutations.ts",
-    from: "    onSettled: () => invalidateAgents(queryClient),",
-    to: "    onSuccess: () => invalidateAgents(queryClient),",
-    suites: [SCREEN],
-  },
-  {
-    name: "retirer le marqueur envoie un marquage",
-    group: "écran",
-    file: "app/src/lib/agents/mutations.ts",
-    from: "        body: { teamLead: variables.teamLead },",
-    to: "        body: { teamLead: true },",
-    suites: [SCREEN],
-  },
-  {
-    name: "le refus d'un collègue relié à une adresse reste en anglais",
-    group: "écran",
-    file: "app/src/lib/i18n/server-words.ts",
-    from: '    "This Bot can\'t be a team lead: it is linked to an address, its own or the one this deployment gives Bots created in the app. Only a Bot this server runs itself can be one.",\n',
-    to: '    "A Bot that runs elsewhere can\'t be a team lead.",\n',
-    suites: [SCREEN],
-  },
-  {
-    name: "le refus d'un marqueur au nom du paquet reste en anglais",
-    group: "écran",
-    file: "app/src/lib/i18n/server-words.ts",
-    from: '    "The deployment package makes this Bot a team lead, so it would be one again at the next restart. Remove team_lead from it in the package instead.",\n',
-    to: '    "The deployment package makes this Bot a team lead.",\n',
-    suites: [SCREEN],
-  },
-  {
-    name: "la page d'un collègue ne dit pas à la section qu'il a été créé dans l'interface",
-    group: "écran",
-    file: "app/src/components/bot-profile/access.tsx",
-    from: "        <HandoffPanel agentId={agent.id} managedBot={agent.builtIn} />",
-    to: "        <HandoffPanel agentId={agent.id} managedBot={false} />",
-    suites: [BOT_ACCESS],
-  },
-  {
-    name: "la page d'un collègue dit tout collègue non marquable créé dans l'interface",
-    group: "écran",
-    file: "app/src/components/bot-profile/access.tsx",
-    from: "        <HandoffPanel agentId={agent.id} managedBot={agent.builtIn} />",
-    to: "        <HandoffPanel agentId={agent.id} managedBot={true} />",
-    suites: [BOT_ACCESS],
   },
 ];
 

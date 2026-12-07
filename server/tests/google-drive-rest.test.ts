@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { accessFor } from "../src/plugins/access";
 import { catalogueEntry } from "../src/plugins/catalogue";
 import { callTool, listTools } from "../src/plugins/google-drive-rest";
+import { docx, wp } from "./fixtures/office";
 import {
   MAX_RESULT_CHARS,
   type McpTool,
@@ -1387,5 +1388,98 @@ describe("Google Drive refuse : le code court rend la cause, sans l'adresse (#46
         ]),
       ),
     ).toBe(`Google Drive refused this request (403, ${long}).`);
+  });
+});
+
+/*
+ * Escouade (#571) : un document Word ou OpenDocument téléversé tel quel dans Drive (pas un Google
+ * Doc, qui s'exporte) est téléchargé, puis lu par le même lecteur isolé qu'une pièce jointe, pour la
+ * personne nommée par le transport. L'ancien format binaire est refusé avant tout téléchargement.
+ */
+describe("Escouade (#571) : un document Word ou OpenDocument de Drive", () => {
+  const DOCX =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  const forAlice = { ...connection, actorId: "alice" };
+
+  /** Les métadonnées au premier appel, les octets du fichier au second. */
+  function stubDrive(metadata: Record<string, unknown>, bytes: Uint8Array) {
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: string | URL) => {
+      calls.push(String(input));
+      if (calls.length === 1) {
+        return new Response(JSON.stringify(metadata), {
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(new Uint8Array(bytes), {
+        headers: { "content-type": "application/octet-stream" },
+      });
+    }) as typeof fetch;
+    return calls;
+  }
+
+  test("un document Word est téléchargé et lu en Markdown", async () => {
+    const calls = stubDrive(
+      { id: "w1", name: "note.docx", mimeType: DOCX },
+      docx(
+        `${wp("Objet", '<w:outlineLvl w:val="0"/>')}${wp("Le conseil se réunit le 12.")}`,
+      ),
+    );
+    const result = await callTool(forAlice, "read_file_content", {
+      fileId: "w1",
+    });
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain(
+      "(document Word)\n\n# Objet\n\nLe conseil se réunit le 12.",
+    );
+    expect(calls).toHaveLength(2);
+    expect(new URL(calls[1]).searchParams.get("alt")).toBe("media");
+  });
+
+  test("ce qui n'est pas un document, malgré son nom : un constat, marqué définitif", async () => {
+    stubDrive(
+      { id: "w2", name: "faux.docx", mimeType: DOCX },
+      new TextEncoder().encode("texte"),
+    );
+    const result = await callTool(forAlice, "read_file_content", {
+      fileId: "w2",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.definitive).toBe(true);
+    expect(result.text).toContain(
+      "« faux.docx » : ce n'est pas un document Word (.docx)",
+    );
+  });
+
+  test("l'ancien format : refusé en le disant, sans être téléchargé", async () => {
+    const calls = stubDrive(
+      { id: "w3", name: "ancien.doc", mimeType: "application/msword" },
+      new Uint8Array(0),
+    );
+    const result = await callTool(forAlice, "read_file_content", {
+      fileId: "w3",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.definitive).toBe(true);
+    expect(result.text).toContain(
+      "il est dans un ancien format de Word ou d'Excel",
+    );
+    expect(calls).toHaveLength(1);
+  });
+
+  test("sans personne, un document n'est ni téléchargé ni lu", async () => {
+    const calls = stubDrive(
+      { id: "w4", name: "note.docx", mimeType: DOCX },
+      docx(wp("x")),
+    );
+    const result = await callTool(connection, "read_file_content", {
+      fileId: "w4",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.definitive).toBe(true);
+    expect(result.text).toContain(
+      "la lecture d'un document se fait pour une personne",
+    );
+    expect(calls).toHaveLength(1);
   });
 });

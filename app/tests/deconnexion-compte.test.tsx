@@ -395,7 +395,7 @@ describe("ce que la page dit, selon le fournisseur", () => {
     setLocale("fr");
     try {
       expect(disconnectConfirmation(notion, "revoked")).toBe(
-        `${PRODUCT} demande à Notion de révoquer son accès à votre compte Notion, puis efface votre jeton. Les collègues IA ne pourront plus l’utiliser en votre nom.`,
+        `${PRODUCT} demande à Notion de révoquer son accès à votre compte Notion, puis efface votre jeton. Les collègues IA ne pourront plus l'utiliser en votre nom.`,
       );
       expect(disconnectConfirmation(microsoft, "consent_page")).toContain(
         "« Mes applications »",

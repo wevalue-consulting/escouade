@@ -101,3 +101,66 @@ export function emailDomainAllowed(
 export function domainRefusalMessage(): string {
   return `${productName()} doesn't accept that email domain. Sign in with your work account, or ask an admin to add your domain.`;
 }
+
+/*
+ * Escouade (#633, spec 17, question 17) : la liste d'adresses admises à la connexion
+ * (`SIGNIN_ALLOWED_EMAILS`), pour une instance qui n'ouvre qu'à un service.
+ *
+ * Même famille que la liste de domaines ci-dessus, et mêmes limites : un filtre sur l'adresse que
+ * rend le fournisseur, pas une frontière plus forte que lui. C'est pourquoi `config.ts` la refuse
+ * aussi avec un locataire Microsoft qui ne nomme aucun annuaire.
+ *
+ * VIDE VEUT DIRE INCHANGÉ. Une liste vide n'a pas d'avis et admet tout le monde, comme aujourd'hui.
+ * Quand les deux listes sont posées, une connexion passe les deux.
+ */
+
+/**
+ * Une adresse, dans l'écriture unique à laquelle les deux côtés de la comparaison sont ramenés :
+ * celle que l'exploitant écrit dans la liste, et celle que rend le fournisseur.
+ *
+ * Minuscules partout, comme `INITIAL_ADMIN_EMAILS` et la liste des accès retirés
+ * (`roles.ts`, `people/store.ts`) ; le domaine passe par `normalizeDomain`, pour qu'un domaine
+ * écrit en IDN ou en punycode soit le même. Le découpage est celui de `emailDomain` : au dernier
+ * `@`, et rien pour une partie locale non citée qui porte un second `@`.
+ */
+export function normalizeEmailAddress(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  const at = trimmed.lastIndexOf("@");
+  if (at <= 0) return undefined;
+
+  const local = trimmed.slice(0, at);
+  if (local.includes("@") && !(local.startsWith('"') && local.endsWith('"'))) {
+    return undefined;
+  }
+
+  const domain = normalizeDomain(trimmed.slice(at + 1));
+  if (!domain) return undefined;
+  return `${local.toLowerCase()}@${domain}`;
+}
+
+/**
+ * Cette adresse est-elle dans la liste des adresses admises ?
+ *
+ * Une liste vide n'a pas d'avis et admet. Une fois la liste posée, une adresse illisible est
+ * refusée, pour la raison que donne `emailDomainAllowed`. Correspondance exacte, sans joker ni
+ * sous-adresse : `alice+x@exemple.fr` n'est pas `alice@exemple.fr`.
+ */
+export function emailAddressAllowed(
+  email: string | null | undefined,
+  allowedEmails: readonly string[],
+): boolean {
+  if (allowedEmails.length === 0) return true;
+  if (typeof email !== "string") return false;
+
+  const address = normalizeEmailAddress(email);
+  if (!address) return false;
+
+  return allowedEmails.some(
+    (allowed) => normalizeEmailAddress(allowed) === address,
+  );
+}
+
+/** Ce que lit la personne refusée. Nomme la règle, jamais la liste ni qui y figure. */
+export function addressRefusalMessage(): string {
+  return `${productName()} doesn't accept that email address. Ask an admin to add it.`;
+}

@@ -32,12 +32,12 @@ export function disconnectConfirmation(
   switch (disconnect) {
     case "revoked":
       return t(
-        `${PRODUCT} demande à ${connector.vendor} de révoquer son accès à votre compte ${title}, puis efface votre jeton. Les collègues IA ne pourront plus l’utiliser en votre nom.`,
+        `${PRODUCT} demande à ${connector.vendor} de révoquer son accès à votre compte ${title}, puis efface votre jeton. Les collègues IA ne pourront plus l'utiliser en votre nom.`,
         `${PRODUCT} asks ${connector.vendor} to revoke its access to your ${title} account, then deletes your token. Bots will no longer be able to use it as you.`,
       );
     case "revoked_session":
       return t(
-        `${PRODUCT} demande à votre fournisseur d’identité de révoquer son accès à votre compte ${title}, puis efface votre jeton. Les collègues IA ne pourront plus l’utiliser en votre nom. La révocation peut aussi retirer les autres connexions à ${connector.vendor} faites depuis la même session de connexion : si une autre tombe avec, reconnectez-la.`,
+        `${PRODUCT} demande à votre fournisseur d'identité de révoquer son accès à votre compte ${title}, puis efface votre jeton. Les collègues IA ne pourront plus l'utiliser en votre nom. La révocation peut aussi retirer les autres connexions à ${connector.vendor} faites depuis la même session de connexion : si une autre tombe avec, reconnectez-la.`,
         `${PRODUCT} asks your identity provider to revoke its access to your ${title} account, then deletes your token. Bots will no longer be able to use it as you. Revoking may also end any other ${connector.vendor} connection made from the same sign-in session: if one stops working, connect it again.`,
       );
     case "consent_page":
@@ -47,7 +47,7 @@ export function disconnectConfirmation(
       );
     case "expires":
       return t(
-        `${PRODUCT} efface votre jeton : les collègues IA ne pourront plus utiliser votre compte ${title} en votre nom. Ce déploiement ne révoque pas le jeton chez ${connector.vendor} : il y reste valable jusqu’à son expiration.`,
+        `${PRODUCT} efface votre jeton : les collègues IA ne pourront plus utiliser votre compte ${title} en votre nom. Ce déploiement ne révoque pas le jeton chez ${connector.vendor} : il y reste valable jusqu'à son expiration.`,
         `${PRODUCT} deletes your token: Bots will no longer be able to use your ${title} account as you. This deployment doesn't revoke the token at ${connector.vendor}: it stays valid there until it expires.`,
       );
     default:
@@ -87,13 +87,13 @@ function disconnectOutcomeAlone(
   const { title } = connector;
   if (outcome.vendorRevocationRequested) {
     return t(
-      `Compte ${title} déconnecté. ${connector.vendor} a révoqué l’accès ${deProduit()}.`,
+      `Compte ${title} déconnecté. ${connector.vendor} a révoqué l'accès ${deProduit()}.`,
       `${title} account disconnected. ${connector.vendor} revoked ${PRODUCT}'s access.`,
     );
   }
   if (outcome.revocationFailure) {
     return t(
-      `Compte ${title} déconnecté ${deProduit()}, mais ${connector.vendor} n’a pas confirmé la révocation : l’accès peut y rester valable jusqu’à son expiration. Pour le couper maintenant, retirez ${PRODUCT} des accès donnés à des applications dans votre compte ${connector.vendor}, ou demandez-le à l’administrateur.`,
+      `Compte ${title} déconnecté ${deProduit()}, mais ${connector.vendor} n'a pas confirmé la révocation : l'accès peut y rester valable jusqu'à son expiration. Pour le couper maintenant, retirez ${PRODUCT} des accès donnés à des applications dans votre compte ${connector.vendor}, ou demandez-le à l'administrateur.`,
       `${title} account disconnected from ${PRODUCT}, but ${connector.vendor} didn't confirm the revocation: access may stay valid there until it expires. To end it now, remove ${PRODUCT} from the apps with access to your ${connector.vendor} account, or ask an admin.`,
     );
   }
@@ -105,7 +105,7 @@ function disconnectOutcomeAlone(
   }
   if (outcome.disconnect === "expires") {
     return t(
-      `Compte ${title} déconnecté. Votre jeton est effacé ${deProduit()} ; chez ${connector.vendor}, il reste valable jusqu’à son expiration.`,
+      `Compte ${title} déconnecté. Votre jeton est effacé ${deProduit()} ; chez ${connector.vendor}, il reste valable jusqu'à son expiration.`,
       `${title} account disconnected. Your token is deleted from ${PRODUCT}; at ${connector.vendor} it stays valid until it expires.`,
     );
   }

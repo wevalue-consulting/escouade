@@ -68,7 +68,7 @@ OPENBOT_PUBLIC_URL=http://localhost:3001
 Le client `escouade` du royaume accepte les retours vers `http://localhost:3001` et
 `http://localhost:3010`, au chemin `/api/plugins/oauth/callback`.
 
-1. **Administration → Plugins → Docs** : activer Docs pour le déploiement, puis **Client OAuth** :
+1. **Administration → Applications → Docs** : activer Docs pour le déploiement, puis **Client OAuth** :
    identifiant `escouade`, secret `escouade-test-secret`.
 2. **Votre compte → Connecter** : Keycloak demande la connexion (si besoin) puis le consentement.
    **Connexions → Docs** affiche ensuite les scopes accordés (`openid offline_access`, plus ceux que
@@ -88,7 +88,7 @@ LASUITE_DRIVE_STORAGE_URL=http://localhost:9002/drive-media-storage
 MCP_ALLOWED_HOSTS=localhost:8071,localhost:8072,localhost:8083,localhost:9002
 ```
 
-1. **Administration → Plugins → Fichiers** : activer Fichiers, puis **Client OAuth** : le même client,
+1. **Administration → Applications → Fichiers** : activer Fichiers, puis **Client OAuth** : le même client,
    identifiant `escouade`, secret `escouade-test-secret`.
 2. **Votre compte → Connecter** Fichiers : Keycloak demande le consentement.
 3. **Donner des outils…** : les outils Fichiers à un collègue IA.
@@ -108,10 +108,12 @@ http sur localhost au lieu de https :
 - Serveur de ressources OIDC : `OIDC_RESOURCE_SERVER_ENABLED=True`, introspection par Keycloak
   (client `docs`), `OIDC_RS_AUDIENCE_CLAIM=client_id` et `OIDC_RS_ALLOWED_AUDIENCES=escouade` : Docs
   n'admet que les jetons délivrés au client d'Escouade.
-- `EXTERNAL_API` : les actions par défaut, plus `formatted_content` pour lire un document en Markdown.
+- `EXTERNAL_API` : les actions par défaut, plus `formatted_content` pour lire un document en Markdown
+  et `partial_update` pour renommer le document qu'Escouade vient de créer avec son contenu (#637).
   C'est un dictionnaire **Python** : `True`, pas `true`, sans quoi le backend ne démarre pas.
 - `CONVERSION_UPLOAD_ENABLED=true` : créer un document avec son contenu (Markdown converti par
-  `y-provider`). Docs nomme alors le document d'après le fichier : son titre finit par `.md`.
+  `y-provider`). Docs nomme alors le document d'après le fichier, `.md` compris ; Escouade le
+  renomme aussitôt au titre validé.
 - Keycloak : les personnes ont le rôle `default-roles-lasuite`, qui porte `offline_access`. Sans lui,
   Keycloak refuse le jeton hors ligne et la connexion d'Escouade échoue (« Offline tokens not allowed »).
 - MinIO : l'image `pgsty/silo`, la suite de MinIO que Docs recommande depuis que MinIO ne publie plus

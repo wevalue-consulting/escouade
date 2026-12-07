@@ -158,6 +158,38 @@ export const ACCEPTED_PDF_MIME = "application/pdf";
  */
 export const MAX_PDF_BYTES = 8 * 1024 * 1024;
 
+/*
+ * Ajout du fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting, #571) : les documents de
+ * traitement de texte, Word (`.docx`) et OpenDocument (`.odt`), et les classeurs, Excel (`.xlsx`)
+ * et OpenDocument (`.ods`).
+ *
+ * Comme pour un PDF, le type annoncé ne suffit pas : le serveur ne range un fichier sous l'un de ces
+ * types que si ses premiers octets sont ceux d'une archive ZIP (`sniffMimeType`), puis que sa
+ * lecture, dans un processus à part (`server/src/documents/office-text.ts`), y trouve un document de
+ * ce format. C'est le format trouvé dans l'archive qui est rangé, pas celui qu'annonçait le nom.
+ */
+export const DOCX_MIME =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const ODT_MIME = "application/vnd.oasis.opendocument.text";
+/** Escouade (#571, tableur) : les classeurs, Excel (`.xlsx`) et OpenDocument (`.ods`). */
+export const XLSX_MIME =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export const ODS_MIME = "application/vnd.oasis.opendocument.spreadsheet";
+
+export const ACCEPTED_OFFICE_MIME = [
+  DOCX_MIME,
+  ODT_MIME,
+  XLSX_MIME,
+  ODS_MIME,
+] as const;
+
+/**
+ * Taille maximale d'un document de bureau joint : 8 Mo, celle d'un PDF et d'une image, pour la même
+ * raison (voir {@link MAX_PDF_BYTES}) : toutes les portes de l'envoi se règlent sur la plus grande.
+ * Ce qui grossit un document Word, ce sont ses images, dont rien n'est lu.
+ */
+export const MAX_OFFICE_BYTES = 8 * 1024 * 1024;
+
 /**
  * THE MEDIA TYPE ON ITS OWN: LOWER CASE, PARAMETERS GONE — AND THE ONLY FORM ANYTHING HERE COMPARES.
  *
@@ -200,10 +232,35 @@ export function namesNoFormat(mimeType: string): boolean {
   return !mediaType.includes("/") || MIME_NAMES_NOTHING.has(mediaType);
 }
 
+/** Escouade (#571) : les types d'une archive ZIP, qu'un poste donne aussi à un document ou un classeur. */
+const ZIP_MIME: ReadonlySet<string> = new Set([
+  "application/zip",
+  "application/x-zip",
+  "application/x-zip-compressed",
+]);
+
+/**
+ * Escouade (#571) : un document ou un classeur Word, Excel ou OpenDocument que le poste n'a pas su
+ * typer. Un poste qui n'associe aucun type à `.docx`, `.odt`, `.xlsx` ou `.ods` (Windows sans Office,
+ * par exemple) l'envoie sans type, avec
+ * un type qui ne dit rien, ou comme une simple archive ZIP. Son nom suffit alors à le faire LIRE, pas
+ * à le faire accepter : le serveur exige encore la signature ZIP, et c'est la lecture, dans un
+ * processus à part, qui dit si l'archive est un document et lequel. Un type qui nomme un autre format
+ * (`image/png`) n'est pas couvert : il est refusé comme ce qu'il dit être.
+ */
+export function mayBeUntypedOffice(mimeType: string, name: string): boolean {
+  return (
+    /\.(?:docx|odt|xlsx|ods)$/i.test(name) &&
+    (namesNoFormat(mimeType) || ZIP_MIME.has(mediaTypeOf(mimeType)))
+  );
+}
+
 export type AttachmentKind =
   | "image"
   | "text"
   | "pdf"
+  /** Escouade (#571) : un document Word ou OpenDocument, dont le serveur extrait le texte. */
+  | "office"
   | "unsupported-image"
   | "unsupported";
 
@@ -236,6 +293,8 @@ export function classifyAttachment(mimeType: string): AttachmentKind {
     return "text";
   }
   if (mediaType === ACCEPTED_PDF_MIME) return "pdf";
+  if ((ACCEPTED_OFFICE_MIME as readonly string[]).includes(mediaType))
+    return "office";
   return "unsupported";
 }
 

@@ -3,6 +3,7 @@
 
 import {
   ACCEPTED_PDF_MIME,
+  MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
   mediaTypeOf,
 } from "@openbot/shared/attachments";
@@ -17,6 +18,15 @@ import {
   pdfFileRefusal,
   surUneLigne,
 } from "../documents/pdf-text";
+import {
+  officeToolResult,
+  officeWithoutReader,
+} from "../documents/office-result";
+import {
+  claimsToBeLegacyOffice,
+  claimsToBeOffice,
+  officeFileRefusal,
+} from "../documents/office-text";
 import { appsPage } from "../edition";
 import { avecArret, delaiOuArret } from "./arret-des-appels";
 import {
@@ -252,7 +262,7 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files and PDFs (text with page numbers); for other formats, the name and link are returned. Reads only.",
+      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), and Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated); for other formats, the name and link are returned. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1424,7 +1434,16 @@ async function appeler(
       };
     }
     const pdf = looksLikePdf(file.file.mimeType, name);
-    if (!pdf && !isTextual(file.file.mimeType)) {
+    /*
+     * Escouade (#571) : un document Word ou OpenDocument se lit comme une pièce jointe, par le même
+     * lecteur isolé (`documents/office-result.ts`), APRÈS le téléchargement, qui garde toutes ses
+     * portes. L'ancien format binaire (`.doc`, `.xls`) est refusé avant, en le disant.
+     */
+    const office = !pdf && claimsToBeOffice(file.file.mimeType, name);
+    if (!pdf && !office && claimsToBeLegacyOffice(file.file.mimeType, name)) {
+      return { ...refusal(officeFileRefusal("legacy", inline)), identifiers };
+    }
+    if (!pdf && !office && !isTextual(file.file.mimeType)) {
       // Entre `<…>` : l'interface ne fait pas de lien d'une adresse nue (#367, point 1).
       const link = markdownAutolink(file.webUrl);
       // Le type, que Graph déduit du nom donné par qui a déposé le fichier : écrit comme le nom.
@@ -1442,6 +1461,19 @@ async function appeler(
         ...refusal(
           `${productName()} n'a pas lu « ${inline} » : la lecture d'un PDF se fait pour une personne, et cet appel n'en nomme aucune.`,
         ),
+        identifiers,
+      };
+    }
+    if (office && !pdfReader(connection)) {
+      return { ...refusal(officeWithoutReader(inline)), identifiers };
+    }
+    if (
+      office &&
+      typeof file.size === "number" &&
+      file.size > MAX_OFFICE_BYTES
+    ) {
+      return {
+        ...refusal(officeFileRefusal("too-large", inline)),
         identifiers,
       };
     }
@@ -1517,6 +1549,18 @@ async function appeler(
     if (pdf) {
       return {
         ...(await pdfResult(name, response, pdfReader(connection))),
+        identifiers,
+      };
+    }
+    if (office) {
+      return {
+        ...(await officeToolResult({
+          response,
+          head: atLineStart,
+          name: inline,
+          reader: pdfReader(connection) ?? "",
+          source: "Microsoft 365",
+        })),
         identifiers,
       };
     }

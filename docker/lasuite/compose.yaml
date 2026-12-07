@@ -76,9 +76,10 @@ x-docs-backend-env: &docs-backend-env
   OIDC_RS_CLIENT_SECRET: docs-test-secret
   OIDC_RS_AUDIENCE_CLAIM: client_id
   OIDC_RS_ALLOWED_AUDIENCES: escouade
-  # Les actions de l'API externe : celles par défaut, plus la lecture du contenu (formatted_content).
+  # Les actions de l'API externe : celles par défaut, plus la lecture du contenu (formatted_content)
+  # et le renommage du document qu'Escouade vient de créer avec son contenu (partial_update, #637).
   # Un dictionnaire Python, pas du JSON : `True`, pas `true`.
-  EXTERNAL_API: '{"documents": {"enabled": True, "actions": ["list", "retrieve", "create", "children", "formatted_content"]}, "document_access": {"enabled": False, "actions": []}, "document_invitation": {"enabled": False, "actions": []}, "users": {"enabled": True, "actions": ["get_me"]}}'
+  EXTERNAL_API: '{"documents": {"enabled": True, "actions": ["list", "retrieve", "create", "children", "formatted_content", "partial_update"]}, "document_access": {"enabled": False, "actions": []}, "document_invitation": {"enabled": False, "actions": []}, "users": {"enabled": True, "actions": ["get_me"]}}'
   # Créer un document avec son contenu (fichier markdown converti par y-provider).
   CONVERSION_UPLOAD_ENABLED: "true"
 

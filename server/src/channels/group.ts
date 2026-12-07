@@ -884,10 +884,14 @@ export function createGroupConversations(deps: {
            * privé. Sinon d'autres personnes l'ont lue, ou le doute demeure : le registre, lu par les
            * administrateurs, n'en garde que la longueur, comme pour un relais hors d'un groupe
            * (`agents/handoff.ts`).
+           *
+           * Escouade (#587) : gardée, la ligne le dit (`ownerOnly`). Une ligne d'un groupe ne se
+           * relit pas après coup, car qui était dans le groupe ce jour-là ne se retrouve pas : à la
+           * lecture, une réponse relayée sans cette marque est retirée (`audit-partage-prive.ts`).
            */
           ...(botOfTheSamePerson(peer, turn.ownerUserId) &&
           (await aloneInGroup())
-            ? { task: reply.slice(0, 500) }
+            ? { task: reply.slice(0, 500), ownerOnly: true }
             : { characters: reply.length }),
           group: turn.channelId,
         },
@@ -1010,6 +1014,12 @@ export function createGroupConversations(deps: {
           flush();
         },
         ownerUserId: turn.ownerUserId,
+        /*
+         * Escouade (#562, spec 16) : sans `continuing`. Un tour adressé par un collègue IA (`@Nom`)
+         * lance le tour d'un autre collègue, comme un relais vers l'avant : le budget de jetons le
+         * contrôle, et son refus finit la ligne comme celui d'un tour de profondeur 0. `subagent`
+         * reste le déclencheur de la télémétrie.
+         */
         telemetry: {
           trigger: turn.fromAgentId ? "subagent" : "human",
           surface: "web",

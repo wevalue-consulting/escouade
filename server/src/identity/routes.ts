@@ -1,3 +1,4 @@
+import { personError } from "@openbot/shared/person-messages";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { type AuditStore, recordAuditEvent } from "../audit";
@@ -37,16 +38,12 @@ export function identityRoutes(
   if (!store) {
     /*
      * The code is what tells the settings page "this deployment has no identity store" apart from a
-     * proxy or platform 503, which must surface as an error rather than hide the section.
+     * proxy or platform 503, which must surface as an error rather than hide the section. Escouade
+     * (#196) : the codes of this file are in the catalogue (`shared/person-messages.ts`), under the
+     * names they already had, which the page reads.
      */
     app.all("*", (context) =>
-      context.json(
-        {
-          error: "Linked accounts are not available.",
-          code: "identity_unavailable",
-        },
-        503,
-      ),
+      context.json(personError("identity_unavailable"), 503),
     );
     return app;
   }
@@ -63,24 +60,12 @@ export function identityRoutes(
 
   app.post("/challenges", async (context) => {
     if (!options.slackLinking)
-      return context.json(
-        {
-          error: "That account type cannot be linked here.",
-          code: "identity_provider_unavailable",
-        },
-        404,
-      );
+      return context.json(personError("identity_provider_unavailable"), 404);
     const parsed = z
       .strictObject({ provider: z.literal("slack") })
       .safeParse(await context.req.json().catch(() => null));
     if (!parsed.success)
-      return context.json(
-        {
-          error: "Choose an account type to link.",
-          code: "identity_invalid_request",
-        },
-        400,
-      );
+      return context.json(personError("identity_invalid_request"), 400);
     const { code, expiresAt } = await live.issueChallenge(
       context.var.actor.id,
       "slack",
@@ -97,13 +82,7 @@ export function identityRoutes(
   app.post("/github/connect", async (context) => {
     const github = options.github;
     if (!github)
-      return context.json(
-        {
-          error: "That account type cannot be linked here.",
-          code: "identity_provider_unavailable",
-        },
-        404,
-      );
+      return context.json(personError("identity_provider_unavailable"), 404);
     const authorizationUrl = githubAuthorizationUrl({
       clientId: github.clientId,
       redirectUri: githubRedirectUri(github.publicUrl),
@@ -135,10 +114,7 @@ export function identityRoutes(
      * missing-route or SPA-fallback 404, which must surface as a failed disconnect.
      */
     if (!removed)
-      return context.json(
-        { error: "Linked account not found.", code: "identity_link_not_found" },
-        404,
-      );
+      return context.json(personError("identity_link_not_found"), 404);
     /*
      * After the removal, and not caught: the same order and the same failure as the connected-account
      * disconnect (`mcp.account_disconnected`), where an audit write that throws fails the request.

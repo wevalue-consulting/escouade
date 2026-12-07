@@ -169,13 +169,13 @@ export function PluginsListPage({
         "Connectez des services pour votre organisation, puis choisissez les collègues IA qui peuvent utiliser les outils de chaque service.",
         "Connect services for your company, then choose which Bots can use each service’s tools.",
       )}
-      title={t("Plugins", "Plugins")}
+      title={t("Applications", "Plugins")}
     >
       {/* Pending, error, empty, rows — pending first, so no sentence asserts anything mid-fetch. */}
       {plugins.isPending ? null : plugins.error ? (
         <p className="mt-12 text-destructive text-sm" role="alert">
           {t(
-            "Impossible de charger les plugins. Rechargez la page.",
+            "Impossible de charger les applications. Rechargez la page.",
             "Couldn't load plugins. Reload the page.",
           )}
         </p>
@@ -276,7 +276,7 @@ export function PluginsListPage({
               "Des serveurs vérifiés, publiés par les éditeurs eux-mêmes. Ouvrez-en un pour l'ajouter.",
               "Reviewed, first-party servers. Open one to add it.",
             )}
-            title={t("Découvrir des plugins", "Explore plugins")}
+            title={t("Découvrir des applications", "Explore plugins")}
           >
             {explore.length === 0 ? (
               <PageEmpty
@@ -284,7 +284,7 @@ export function PluginsListPage({
                 title={t("Tout est connecté", "All connected")}
               >
                 {t(
-                  "Tous les plugins du catalogue sont connectés.",
+                  "Toutes les applications du catalogue sont connectées.",
                   "Every plugin in the catalogue is connected.",
                 )}
               </PageEmpty>
