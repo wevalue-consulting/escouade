@@ -259,7 +259,7 @@ test("the backtest replays the reviewer with the guidance over requests people d
       outcome: string;
       hadRequest: boolean;
       initiator: { kind: string };
-      reason: string;
+      reason?: string;
     }[];
   } & Record<string, unknown>;
   expect(report).toMatchObject({
@@ -297,7 +297,16 @@ test("the backtest replays the reviewer with the guidance over requests people d
   const routine = report.rows[2];
   expect(routine?.hadRequest).toBe(false);
   expect(routine?.initiator.kind).toBe("routine");
-  expect(report.rows[1]?.reason).toContain("$180,000");
+  /*
+   * Escouade (#621) : le relecteur a cité la demande d'Ana (« $180,000 », dans sa réponse
+   * enregistrée), mais ce sont les demandes d'Ana, pas celles de l'administrateur : le banc n'en rend
+   * aucune raison libre (`banc-consigne-autrui.integration.test.ts`).
+   */
+  expect(
+    recorded.answers.some((entry) => entry.answer.includes("$180,000")),
+  ).toBe(true);
+  for (const row of report.rows) expect(row).not.toHaveProperty("reason");
+  expect(JSON.stringify(report)).not.toContain("$180,000");
 
   // One call a request, each with the guidance and the person's own words from the saved conversation.
   const asked = prompts();

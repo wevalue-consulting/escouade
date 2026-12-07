@@ -222,8 +222,16 @@ export type GuidanceBacktestRow = {
   /** What the reviewer, with this guidance, would have done. `unreviewed` is no usable answer. */
   would: "proceed" | "ask" | "hand_off" | "unreviewed";
   outcome: "agree" | "let_through_denied" | "asked_allowed" | "unreviewed";
-  /** The reviewer's own reason, or why it gave none. */
-  reason: string;
+  /**
+   * The reviewer's own reason, or why it gave none: only on the admin's own requests.
+   *
+   * Escouade (#621) : le relecteur lit les arguments de la demande (la tâche d'un relais, le corps
+   * d'un courriel) et sa raison peut les citer. Le banc rejoue les demandes de toutes les personnes,
+   * et celui qui le lance ne lit aucun texte des autres (spec 17, question 12) : d'une demande qui
+   * n'est pas la sienne, la ligne ne rend que la décision codée (`would`, `outcome`), comme la ligne
+   * `approval.evaluated` du registre depuis #586 et #620.
+   */
+  reason?: string;
   /** Whether the conversation had words from a person for the reviewer to read. */
   hadRequest: boolean;
 };
@@ -338,6 +346,8 @@ export async function backtestGuidance(input: {
   sample: readonly ApprovalRecord[];
   skippedSafety: number;
   review: ReviewModel | undefined;
+  /** Who runs the replay. The reviewer's reason is shown on their own requests only (#621). */
+  viewerId: string;
   /** The rules the gate weighs for this person today: the team's, and theirs where personal rules apply. */
   rulesFor: (ownerUserId: string) => Promise<{
     team: Parameters<typeof strictestRule>[1];
@@ -387,7 +397,10 @@ export async function backtestGuidance(input: {
         person,
         would,
         outcome: outcomeOf(would, person === "deny" ? "denied" : "allowed"),
-        reason: verdict.reason,
+        // Escouade (#621) : la raison libre, sur ses propres demandes seulement.
+        ...(request.ownerUserId === input.viewerId
+          ? { reason: verdict.reason }
+          : {}),
         hadRequest: words.trim() !== "",
       };
     },
@@ -583,6 +596,7 @@ export function createReviewerGuidanceRoutes(options: {
         sample,
         skippedSafety,
         review: options.service.reviewer,
+        viewerId: context.var.actor.id,
         rulesFor: async (owner) => {
           if (!team.customRulesEnabled)
             return { team: teamRules, personal: [] };
