@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Copyright (c) 2026 WeValue Consulting
+/**
+ * Escouade (#571) : les mutants des gardes de la lecture des documents Word et OpenDocument. Un
+ * mutant par garde, comme le demande l'issue (taille, temps, réseau, macro), et ceux des autres
+ * bornes que le lecteur tient :
+ *  - taille : le fichier trop gros est refusé avant tout processus ; une entrée qui annonce plus que
+ *    la borne est refusée sur l'annonce ; une bombe est arrêtée par zlib à la borne ;
+ *  - temps, mémoire, sortie : l'enfant qui ne répond pas, qui gonfle ou qui inonde est tué ;
+ *  - réseau : l'enfant ferme le réseau avant de lire, et ne reçoit pas l'environnement du serveur ;
+ *    une relation déclarée externe n'est jamais suivie ;
+ *  - macro : seules les parties XML d'un document sont décompressées, jamais `vbaProject.bin` ;
+ *  - contenu non fiable : le texte d'un document joint arrive dans l'enveloppe ; le texte masqué
+ *    n'est pas lu ; un document chiffré est refusé ;
+ *  - la voie de la personne, à l'envoi, au tour et dans `read_file`, et les refus définitifs d'un
+ *    connecteur.
+ *
+ *   cd server && bun scripts/mutants-lecture-bureautique.ts        # tous
+ *   cd server && bun scripts/mutants-lecture-bureautique.ts 2 5    # les numéros donnés
+ *
+ * Le banc est commun (`support/mutants.ts`) : un mutant est tué quand un test nommé de ses suites
+ * échoue. La suite de la route d'envoi demande une base (`TEST_DATABASE_URL`).
+ */
+import { jouerLesMutants, type Mutant } from "./support/mutants";
+
+const OFFICE_TEXT = "server/src/documents/office-text.ts";
+const OFFICE_CHILD = "server/src/documents/office-text-child.ts";
+const OFFICE_MARKDOWN = "server/src/documents/office-markdown.ts";
+const OFFICE_RESULT = "server/src/documents/office-result.ts";
+const ZIP = "server/src/documents/zip-archive.ts";
+const PARTS = "server/src/channels/attachment-parts.ts";
+const ROUTE = "server/src/channels/attachments.ts";
+const GRAPH = "server/src/plugins/microsoft-graph.ts";
+
+const OFFICE_TEXT_SUITE = "server/tests/office-text.test.ts";
+const ZIP_SUITE = "server/tests/zip-archive.test.ts";
+const ATTACHMENTS_SUITE = "server/tests/office-attachments.test.ts";
+const ROUTES_SUITE = "server/tests/office-attachments-routes.test.ts";
+const TURN_SUITE = "server/tests/office-turn-reader.test.ts";
+const GRAPH_SUITE = "server/tests/microsoft-graph-office.test.ts";
+
+const MUTANTS: Mutant[] = [
+  {
+    name: "un document trop gros est confié à l'enfant au lieu d'être refusé sur sa taille",
+    group: "taille",
+    file: OFFICE_TEXT,
+    from: '    if (bytes.byteLength > limits.maxBytes)\n      return { ok: false, reason: "too-large" };',
+    to: '    if (false)\n      return { ok: false, reason: "too-large" };',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "zlib décompresse une entrée sans borne : une bombe se décompresse en entier",
+    group: "taille",
+    file: ZIP,
+    from: "        content = inflateRawSync(data, { maxOutputLength: room });",
+    to: "        content = inflateRawSync(data);",
+    suites: [ZIP_SUITE, OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "une entrée qui annonce plus que la borne est décompressée quand même",
+    group: "taille",
+    file: ZIP,
+    from: '    if (entry.uncompressedSize > room) throw new ZipRefusal("too-large");',
+    to: "",
+    suites: [ZIP_SUITE],
+  },
+  {
+    name: "une entrée stockée plus grande que la borne est rendue",
+    group: "taille",
+    file: ZIP,
+    from: '      if (data.length > room) throw new ZipRefusal("too-large");',
+    to: "",
+    suites: [ZIP_SUITE],
+  },
+  {
+    name: "un document joint coûte au budget du tour ses seuls octets, pas le plafond de caractères",
+    group: "taille",
+    file: PARTS,
+    from: "    return Math.max(storedBytes, OFFICE_LIMITS.maxCharacters);",
+    to: "    return storedBytes;",
+    suites: [ATTACHMENTS_SUITE],
+  },
+  {
+    name: "l'enfant qui ne répond pas n'est pas tué au bout du délai",
+    group: "temps",
+    file: OFFICE_TEXT,
+    from: '  const timer = setTimeout(() => kill("timeout"), limits.timeoutMs);',
+    to: '  const timer = setTimeout(() => kill("timeout"), limits.timeoutMs * 100);',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "l'enfant qui gonfle n'est pas tué au-delà du plafond de mémoire",
+    group: "temps",
+    file: OFFICE_TEXT,
+    from: '      if (resident !== null && resident > limits.maxMemoryBytes) kill("memory");',
+    to: '      if (false) kill("memory");',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "l'enfant qui inonde sa sortie n'est pas tué au plafond",
+    group: "temps",
+    file: OFFICE_TEXT,
+    from: "      if (received > outputCeiling(limits)) {",
+    to: "      if (false) {",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "l'enfant lit le document sans avoir fermé le réseau",
+    group: "réseau",
+    file: OFFICE_CHILD,
+    from: "\ncloseTheNetwork();\n",
+    to: "\n",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "l'enfant reçoit l'environnement du serveur, secrets compris",
+    group: "réseau",
+    file: OFFICE_TEXT,
+    from: '      env: { DO_NOT_TRACK: "1" },',
+    to: '      env: { ...process.env, DO_NOT_TRACK: "1" },',
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "une relation déclarée externe est suivie comme une partie de l'archive",
+    group: "réseau",
+    file: OFFICE_MARKDOWN,
+    from: '      if ((attributes.TargetMode ?? "").toLowerCase() === "external") return;\n',
+    to: "",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "une relation qui désigne la macro la fait décompresser",
+    group: "macro",
+    file: OFFICE_MARKDOWN,
+    from: "  if (!/\\.(?:xml|rels)$/i.test(name)) return null;\n",
+    to: "",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "le texte d'un document joint arrive au modèle hors de l'enveloppe des contenus non fiables",
+    group: "non-fiable",
+    file: PARTS,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    from: '${markUntrusted(read.value.text, "document attachment")}',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le code source muté, écrit tel quel.
+    to: "${read.value.text}",
+    suites: [ATTACHMENTS_SUITE, TURN_SUITE],
+  },
+  {
+    name: "le texte masqué d'un document Word est lu",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: '      if (name === "w:vanish" && this.run && !off) this.run.hidden = true;\n',
+    to: "",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "un document OpenDocument chiffré n'est pas reconnu comme tel",
+    group: "non-fiable",
+    file: OFFICE_MARKDOWN,
+    from: '      if (name === "manifest:encryption-data") encrypted = true;\n',
+    to: "",
+    suites: [OFFICE_TEXT_SUITE],
+  },
+  {
+    name: "l'envoi d'un document ne le lit pas dans la voie de la personne",
+    group: "voie",
+    file: ROUTE,
+    from: "      const read = await readAttachedOffice(bytes, extractOfficeText, actor.id);",
+    to: "      const read = await readAttachedOffice(bytes, extractOfficeText);",
+    suites: [ROUTES_SUITE],
+  },
+  {
+    name: "un tour ne relit pas un document dans la voie de sa personne",
+    group: "voie",
+    file: PARTS,
+    from: "    read = await officeTextFor(id, attachment.bytes, undefined, budget?.reader);",
+    to: "    read = await officeTextFor(id, attachment.bytes, undefined, undefined);",
+    suites: [TURN_SUITE],
+  },
+  {
+    name: "read_file lit un document sans personne",
+    group: "voie",
+    file: GRAPH,
+    from: "    if (office && !pdfReader(connection)) {",
+    to: "    if (false) {",
+    suites: [GRAPH_SUITE],
+  },
+  {
+    name: "read_file ne lit pas un document dans la voie de sa personne",
+    group: "voie",
+    file: GRAPH,
+    from: '          reader: pdfReader(connection) ?? "",',
+    to: '          reader: "",',
+    suites: [GRAPH_SUITE],
+  },
+  {
+    name: "le refus d'un document lu par un connecteur n'est pas marqué définitif : il est relancé",
+    group: "relances",
+    file: OFFICE_RESULT,
+    from: "  truncated: false,\n  definitive: true,\n});",
+    to: "  truncated: false,\n});",
+    suites: [GRAPH_SUITE],
+  },
+];
+
+await jouerLesMutants(MUTANTS, { needsDatabase: new Set([ROUTES_SUITE]) });

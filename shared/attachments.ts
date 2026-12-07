@@ -158,6 +158,28 @@ export const ACCEPTED_PDF_MIME = "application/pdf";
  */
 export const MAX_PDF_BYTES = 8 * 1024 * 1024;
 
+/*
+ * Ajout du fork Escouade (EUPL-1.2, Copyright (c) 2026 WeValue Consulting, #571) : les documents de
+ * traitement de texte, Word (`.docx`) et OpenDocument (`.odt`).
+ *
+ * Comme pour un PDF, le type annoncé ne suffit pas : le serveur ne range un fichier sous l'un de ces
+ * types que si ses premiers octets sont ceux d'une archive ZIP (`sniffMimeType`), puis que sa
+ * lecture, dans un processus à part (`server/src/documents/office-text.ts`), y trouve un document de
+ * ce format. C'est le format trouvé dans l'archive qui est rangé, pas celui qu'annonçait le nom.
+ */
+export const DOCX_MIME =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const ODT_MIME = "application/vnd.oasis.opendocument.text";
+
+export const ACCEPTED_OFFICE_MIME = [DOCX_MIME, ODT_MIME] as const;
+
+/**
+ * Taille maximale d'un document de bureau joint : 8 Mo, celle d'un PDF et d'une image, pour la même
+ * raison (voir {@link MAX_PDF_BYTES}) : toutes les portes de l'envoi se règlent sur la plus grande.
+ * Ce qui grossit un document Word, ce sont ses images, dont rien n'est lu.
+ */
+export const MAX_OFFICE_BYTES = 8 * 1024 * 1024;
+
 /**
  * THE MEDIA TYPE ON ITS OWN: LOWER CASE, PARAMETERS GONE — AND THE ONLY FORM ANYTHING HERE COMPARES.
  *
@@ -204,6 +226,8 @@ export type AttachmentKind =
   | "image"
   | "text"
   | "pdf"
+  /** Escouade (#571) : un document Word ou OpenDocument, dont le serveur extrait le texte. */
+  | "office"
   | "unsupported-image"
   | "unsupported";
 
@@ -236,6 +260,8 @@ export function classifyAttachment(mimeType: string): AttachmentKind {
     return "text";
   }
   if (mediaType === ACCEPTED_PDF_MIME) return "pdf";
+  if ((ACCEPTED_OFFICE_MIME as readonly string[]).includes(mediaType))
+    return "office";
   return "unsupported";
 }
 

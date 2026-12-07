@@ -142,6 +142,7 @@
         "drizzle-orm": "^0.45.2",
         "eventsource": "3.0.7",
         "hono": "^4.10.0",
+        "htmlparser2": "10.1.0",
         "http-message-sig": "0.3.0",
         "imapflow": "2.12.2",
         "jose": "^6.2.10",

@@ -2300,6 +2300,9 @@ Limites :
 lui parle, avec son compte Google et ses droits. Escouade appelle l'API REST de Drive
 (`www.googleapis.com/drive/v3`), pas le serveur MCP de Google, réservé aux projets inscrits à son
 programme de préversion. Ouvert sur décision d'un administrateur, avec le compte de chaque personne.
+Les Google Docs, Sheets et Slides sont exportés en texte ; depuis #571, un document Word ou
+OpenDocument texte déposé tel quel est téléchargé, puis lu par le même lecteur qu'une pièce jointe
+(voir le guide du RSSI, « Les documents Word et OpenDocument joints »).
 
 **Ce qu'il faut.** Un projet Google Cloud de l'administration, où vous posez trois choses :
 

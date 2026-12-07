@@ -3,6 +3,7 @@ import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
+  MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
 } from "@/lib/channels/attachments";
 import { FILE_PICKER_ACCEPT } from "./attachments";
@@ -230,5 +231,59 @@ describe("screenPickedFiles et les PDF", () => {
   test("le sélecteur de fichiers propose les PDF", () => {
     expect(FILE_PICKER_ACCEPT.split(",")).toContain("application/pdf");
     expect(FILE_PICKER_ACCEPT.split(",")).toContain(".pdf");
+  });
+});
+
+/*
+ * Escouade (#571) : les documents Word et OpenDocument texte.
+ */
+describe("screenPickedFiles et les documents Word ou OpenDocument", () => {
+  const DOCX =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+  test("accepte un document Word ou OpenDocument sous la limite", () => {
+    const word = file("note.docx", DOCX);
+    const open = file(
+      "compte-rendu.odt",
+      "application/vnd.oasis.opendocument.text",
+    );
+    const result = screenPickedFiles([word, open], { alreadyStaged: 0 });
+    expect(result.accepted).toEqual([word, open]);
+    expect(result.rejected).toEqual([]);
+  });
+
+  test("refuse un document trop gros, en nommant le document et la limite", () => {
+    const big = file("rapport.docx", DOCX, MAX_OFFICE_BYTES + 1);
+    const result = screenPickedFiles([big], { alreadyStaged: 0 });
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected).toHaveLength(1);
+    expect(result.rejected[0].reason).toMatch(/document/);
+    expect(result.rejected[0].reason).toMatch(/8/);
+  });
+
+  test("refuse l'ancien format de Word ou d'Excel en le disant, par son type ou par son nom", () => {
+    for (const legacy of [
+      file("ancien.doc", "application/msword"),
+      file("budget.xls", "application/vnd.ms-excel"),
+      file("ancien.doc", ""),
+    ]) {
+      const result = screenPickedFiles([legacy], { alreadyStaged: 0 });
+      expect(result.accepted).toEqual([]);
+      expect(result.rejected[0].reason).toMatch(
+        /ancien format de Word ou d'Excel|old Word or Excel format/,
+      );
+    }
+  });
+
+  test("le sélecteur de fichiers propose les documents Word et OpenDocument", () => {
+    const accepted = FILE_PICKER_ACCEPT.split(",");
+    for (const entry of [
+      DOCX,
+      "application/vnd.oasis.opendocument.text",
+      ".docx",
+      ".odt",
+    ])
+      expect(accepted).toContain(entry);
+    expect(accepted).not.toContain(".doc");
   });
 });

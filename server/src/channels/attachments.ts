@@ -4,6 +4,7 @@ import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
+  MAX_OFFICE_BYTES,
   MAX_PDF_BYTES,
   mediaTypeOf,
   namesNoFormat,
@@ -37,8 +38,19 @@ import {
   type PdfText,
   pdfRefusalError,
 } from "../documents/pdf-text";
+import {
+  claimsToBeLegacyOffice,
+  claimsToBeOffice,
+  extractOfficeText,
+  OFFICE_FORMAT_MIME,
+  type OfficeRefusal,
+  type OfficeText,
+  officeRefusalError,
+} from "../documents/office-text";
+import { hasCompoundFileSignature } from "../documents/zip-archive";
 import { sniffMimeType } from "./attachment-mime";
 import type { StoredAttachment } from "./attachment-parts";
+import { readAttachedOffice, rememberOfficeText } from "./office-attachments";
 import { readAttachedPdf, rememberPdfText } from "./pdf-attachments";
 
 /*
@@ -60,6 +72,24 @@ const PDF_REFUSAL_STATUS: Record<PdfRefusal, 413 | 415 | 422 | 502 | 503> = {
   busy: 503,
   "ocr-failed": 502,
   "ocr-empty": 422,
+};
+
+/*
+ * Escouade (#571) : le code HTTP de chaque refus d'un document Word ou OpenDocument, sur le modèle
+ * de ceux du PDF : 413 et 415 comme pour les autres fichiers, 422 pour un document qu'on ne peut pas
+ * lire, 503 quand c'est la file d'attente qui est pleine.
+ */
+const OFFICE_REFUSAL_STATUS: Record<OfficeRefusal, 413 | 415 | 422 | 503> = {
+  "too-large": 413,
+  "not-office": 415,
+  legacy: 415,
+  encrypted: 422,
+  "unzipped-too-large": 422,
+  malformed: 422,
+  timeout: 422,
+  memory: 422,
+  failed: 422,
+  busy: 503,
 };
 
 /** Un fichier qui se dit PDF, par son type annoncé ou par son nom. */
@@ -864,6 +894,18 @@ export function createChannelAttachmentRoutes(
       if (claimsToBePdf(file.type, name)) {
         return context.json(pdfRefusalError("not-pdf", name), 415);
       }
+      // Escouade (#571) : l'ancien format binaire de Word ou d'Excel (`.doc`, `.xls`), reconnu à son
+      // type, à son nom ou à ses octets (un document Office chiffré a les mêmes), et un fichier qui se
+      // dit Word ou OpenDocument sans être une archive ZIP : refusés avec une phrase qui dit pourquoi.
+      const legacy =
+        hasCompoundFileSignature(bytes) ||
+        claimsToBeLegacyOffice(file.type, name);
+      if (legacy || claimsToBeOffice(file.type, name)) {
+        return context.json(
+          officeRefusalError(legacy ? "legacy" : "not-office", name),
+          OFFICE_REFUSAL_STATUS[legacy ? "legacy" : "not-office"],
+        );
+      }
       return context.json(
         personError("attachment.type_refused", {
           name,
@@ -919,6 +961,31 @@ export function createChannelAttachmentRoutes(
         );
       }
       pdfText = read.value;
+    }
+
+    /*
+     * Escouade (#571) : un document Word ou OpenDocument est lu dès son arrivée, comme un PDF, et
+     * pour la même raison. Le type rangé est celui du format que la lecture a trouvé dans l'archive,
+     * pas celui qu'annonçait le nom : un `.odt` renommé `.docx` est rangé comme document OpenDocument.
+     */
+    let officeText: OfficeText | null = null;
+    let storedType = mimeType;
+    if (kind === "office") {
+      if (bytes.byteLength > MAX_OFFICE_BYTES) {
+        return context.json(
+          officeRefusalError("too-large", name),
+          OFFICE_REFUSAL_STATUS["too-large"],
+        );
+      }
+      const read = await readAttachedOffice(bytes, extractOfficeText, actor.id);
+      if (!read.ok) {
+        return context.json(
+          officeRefusalError(read.reason, name),
+          OFFICE_REFUSAL_STATUS[read.reason],
+        );
+      }
+      officeText = read.value;
+      storedType = OFFICE_FORMAT_MIME[read.value.format];
     }
 
     const uploadGroup = uploadGroupOf(formData);
@@ -1032,7 +1099,7 @@ export function createChannelAttachmentRoutes(
             ${actor.id}::text,
             ${uploadGroup}::text,
             ${name}::text,
-            ${mimeType}::text,
+            ${storedType}::text,
             ${bytes.byteLength}::integer,
             ${Buffer.from(bytes)}::bytea
           from membership, staged, held
@@ -1102,7 +1169,7 @@ export function createChannelAttachmentRoutes(
        */
       .catch((error: unknown) => {
         console.error(
-          `Could not store an attachment for ${actor.id} in ${channelId} (${mimeType}, ${bytes.byteLength} bytes).`,
+          `Could not store an attachment for ${actor.id} in ${channelId} (${storedType}, ${bytes.byteLength} bytes).`,
           error,
         );
         return { unavailable: true } as const;
@@ -1177,6 +1244,7 @@ export function createChannelAttachmentRoutes(
     }
 
     if (pdfText) rememberPdfText(outcome.inserted.id, pdfText);
+    if (officeText) rememberOfficeText(outcome.inserted.id, officeText);
     return context.json(outcome.inserted, 201);
   });
 

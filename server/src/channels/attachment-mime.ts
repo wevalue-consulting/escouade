@@ -1,10 +1,12 @@
 import {
   ACCEPTED_IMAGE_MIME,
+  ACCEPTED_OFFICE_MIME,
   ACCEPTED_PDF_MIME,
   ACCEPTED_TEXT_MIME,
   mediaTypeOf,
   namesNoFormat,
 } from "@openbot/shared/attachments";
+import { hasZipSignature } from "../documents/zip-archive";
 
 /**
  * The text claims this function will hand back under their own name.
@@ -249,6 +251,21 @@ export function sniffMimeType(bytes: Uint8Array, claimed: string): string {
    */
   if (normalizedClaim === ACCEPTED_PDF_MIME) {
     return "application/octet-stream";
+  }
+
+  /*
+   * Escouade (#571) : un document Word ou OpenDocument se dit par son type, et ses octets doivent
+   * être ceux d'une archive ZIP (`PK\x03\x04` au premier octet). Les octets ne peuvent pas en dire
+   * plus ici : DOCX, XLSX, ODT, EPUB et un simple `.zip` commencent tous ainsi. Le type gardé n'est
+   * donc qu'un candidat : la route le fait lire (`extractOfficeText`), dans un processus à part, et
+   * range le format que la lecture a trouvé dans l'archive, ou refuse. Sans signature ZIP, le type
+   * annoncé est écarté, comme celui d'un PDF ou d'une image qui n'en a pas les octets, et la route
+   * le refuse en le disant.
+   */
+  if ((ACCEPTED_OFFICE_MIME as readonly string[]).includes(normalizedClaim)) {
+    return hasZipSignature(bytes)
+      ? normalizedClaim
+      : "application/octet-stream";
   }
 
   // A claim shaped like a real MIME type (e.g. "image/svg+xml") names a

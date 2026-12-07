@@ -18,7 +18,7 @@ ligne.
 
 | Flux | État |
 |---|---|
-| Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. Le service computer de l'image et le processus qui lit les PDF reçoivent aussi `DO_NOT_TRACK=1`, écrit en dur dans `docker/s6/s6-rc.d/computer/run` et dans `server/src/documents/pdf-text.ts`. |
+| Télémétrie vers l'éditeur d'origine (CopilotKit, via Segment et PostHog) | **Coupée dans le code.** `server/src/sovereign-defaults.ts` est chargé avant tout le reste du serveur et force la désactivation ; aucune variable d'environnement ne la rallume. Le service computer de l'image et les processus qui lisent les PDF et les documents Word ou OpenDocument reçoivent aussi `DO_NOT_TRACK=1`, écrit en dur dans `docker/s6/s6-rc.d/computer/run`, `server/src/documents/pdf-text.ts` et `server/src/documents/office-text.ts`. |
 | Interface générative chargeant du code depuis un CDN public | **Fermée par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_GENERATIVE_UI=false` quand la variable est absente ou vide. Ouverte seulement par `OPENBOT_GENERATIVE_UI=true` ; toute autre valeur (`off`, `FALSE`, une faute de frappe) la laisse fermée. Une fois ouverte, le navigateur de la personne charge alors ce que le HTML généré demande. **Aucun composant média d'une interface générée ne charge l'adresse que le modèle lui donne** (#433) : `Image`, `ImageGrid`, `CarouselMediaItem`, `Video` (YouTube compris : ni vignette de `i.ytimg.com`, ni cadre de `youtube-nocookie.com`) et `AudioPlayer` s'affichent en texte, comme une image du Markdown (« Image non affichée », « Vidéo non affichée », « Son non affiché », avec l'adresse en clair et sans lien) ; `HtmlView` n'affiche que son titre (« Contenu HTML non affiché ») : son HTML, dessiné par le SDK dans un cadre `sandbox=""` qui n'arrête que les scripts, chargeait ses images et ses feuilles de style ; une carte (`EntityCard`) s'affiche sans son image (`app/src/lib/copilot/a2ui-medias.tsx`). Le SDK de CopilotKit posait ces adresses dans la page, et le navigateur les demandait dès l'affichage, chaîne de requête comprise. Vérifié par `app/tests/a2ui-medias.test.tsx`, qui contrôle aussi que chaque propriété du catalogue qui porte une adresse (`url`, `posterUrl`, `image`, `html`, et toute propriété nouvelle en `…Image`, `avatar`, `thumbnail`, `logo`, `cover`…, sur un composant nouveau ou déjà là) est traitée, et dans un vrai Chromium par `app/tests/images-exterieures-navigateur.test.tsx` : aucune requête par le catalogue d'Escouade, et les requêtes de chaque composant par celui du SDK. **Aucun fond d'une interface générée ne charge d'adresse** (#463). Plusieurs propriétés des composants sont des chaînes libres que le SDK pose telles quelles dans le style : le fond (`background` de `Box`, `Card` et des autres conteneurs), le fond au survol (`hoverBackground` de `Pressable`), les couleurs d'un `PulseIndicator` (posées en fond), la peinture d'un `Svg` (`fill`, `stroke`, celles de ses formes comprises)… Écrite `url(…)` par le modèle, une de ces valeurs faisait charger son adresse dès l'affichage, une image ou le document SVG que la peinture nomme, chaîne de requête comprise. Chaque composant du catalogue d'Escouade passe désormais par une enveloppe (`app/src/lib/copilot/a2ui-css.ts`) qui, avant l'affichage, retire de toutes ses propriétés, à toute profondeur et valeurs liées au modèle de données comprises, toute valeur qui chargerait une adresse en CSS : `url(`, `image-set(` et `-webkit-image-set(`, `image(`, `cross-fade(`, `src(`, `element(`, `@import`, quelle que soit la casse, échappements CSS (`u\72l(`) et commentaires (`u/**/rl(`) compris, un `/*` entre guillemets n'ouvrant pas de commentaire (la valeur est toujours lue aussi sans rien en retirer). Seul le texte affiché (`text`, `label`, `title`, `description`…) garde sa valeur : un exemple de CSS dans un `Code` reste lisible. Vérifié par `app/tests/a2ui-css.test.tsx`, qui dessine chaque composant du catalogue avec une adresse dans chacune de ses propriétés, texte compris, et contrôle qu'aucune n'arrive dans un style, et dans un vrai Chromium par `app/tests/images-exterieures-navigateur.test.tsx` : avec le catalogue du SDK, un fond `url(…)` (en majuscules, échappé, échappé après un `"/*"` entre guillemets, en `image-set`, lié au modèle de données, d'un `PulseIndicator`, d'un `Pressable` survolé, la peinture d'un `Svg`) fait partir sa requête ; avec celui d'Escouade, aucune requête, et la politique de sécurité du contenu n'a rien à relever. **Reste ouvert** : le HTML de l'interface générée en HTML, que le même interrupteur ouvre, charge ce qu'il demande (début de cette ligne). |
 | Catalogue des capacités de modèles (models.dev) | **Fermé par défaut.** `server/src/sovereign-defaults.ts` écrit `OPENBOT_MODEL_CAPABILITIES_URL=off` quand la variable est absente ou vide. Ouvert seulement si l'exploitant y nomme une adresse (miroir interne, ou models.dev). |
 | Recherche web par SearXNG | **Fermée par défaut.** Ouverte par `SEARXNG_URL`, l'adresse interne du SearXNG que le déploiement héberge. Le serveur n'appelle que cette adresse, suivie de `/search` : ni l'adresse enregistrée en base, ni une redirection. Ce qui part : la requête, et au choix une langue et une période, dans le corps d'un `POST` ; aucune donnée sur la personne ni sur le collègue IA. La syntaxe de SearXNG dans la requête (`!moteur`, `!!bang`, `:langue`) est désarmée : les moteurs restent ceux que l'exploitant garde dans son `settings.yml` (`keep_only`), et SearXNG leur transmet la requête. Elle part sans aucun caractère qu'un écran n'affiche pas : caractères de format, liants, sélecteurs de variante et autres ignorables par défaut d'Unicode compris (#381) ; une suite d'entre eux y porterait sinon, chez SearXNG et ses moteurs, un message que la personne ne voit pas dans la conversation. Au plus 60 recherches par minute et par processus serveur (à plusieurs réplicas, une limite commune devant SearXNG). Une adresse mal écrite, ou celle des métadonnées du cloud, refuse le démarrage. Les résultats arrivent au collègue IA comme contenu non fiable, nettoyés par la règle de tout ce que le modèle lit (voir [Les PDF joints](#les-pdf-joints), « Caractères invisibles »), et leurs adresses sans boucle locale, adresse privée, nom à un seul mot ni métadonnées du cloud (un nom interne à plusieurs mots ne se reconnaît pas) ; il lit les pages retenues avec son navigateur. Voir [Recherche sur le web public](../web-research.md). |
@@ -1426,6 +1426,76 @@ d'OCR sur la boucle locale (vrai `fetch`, vraie redirection, vrai délai) : `pdf
 coupé puis posé, en relevant pendant la lecture chaque `fetch` et chaque connexion `node:net` ou
 `node:tls` du processus du serveur (l'enfant qui lit le PDF ferme lui-même ses voies réseau, voir
 plus haut) : `messagerie.integration.test.ts`.
+
+
+## Les documents Word et OpenDocument joints
+
+Depuis #571, un document de traitement de texte, Word (`.docx`) ou OpenDocument texte (`.odt`),
+joint à une conversation ou lu par un connecteur (`read_file` de Microsoft 365, la lecture d'un
+fichier de Fichiers, `read_file_content` de Google Drive), est lu par un seul chemin :
+`server/src/documents/office-text.ts`. Il suit l'enveloppe du PDF, point par point.
+
+- **Un processus à part, sans secret ni réseau.** Chaque lecture lance un processus Bun distinct
+  (`office-text-child.ts`), sans aucune variable du serveur : sa seule variable est `DO_NOT_TRACK=1`.
+  Avant de lire un octet du document et de charger le lecteur, il ferme les voies réseau par la même
+  fonction que celui du PDF (`closeTheNetwork`) et fait taire la console. Un test le vérifie sur la
+  source du vrai processus ; un autre vérifie que le lecteur n'importe ni API réseau ni accès aux
+  fichiers ; un troisième fait lire des documents qui désignent un serveur local (modèle distant,
+  image et objet liés, sous-document, morceau HTML, champ `INCLUDEPICTURE`, entité externe, section
+  liée d'un `.odt`) et vérifie qu'aucune requête n'y arrive. « La frontière réelle » du PDF vaut ici :
+  ce processus n'est pas isolé par le noyau.
+- **Des limites tenues par le serveur** : 8 Mo par fichier (vérifié avant de lancer le processus),
+  20 secondes, 512 Mo de mémoire résidente (relevée toutes les 50 ms ; au-delà, le processus est tué),
+  une sortie bornée (au-delà, tué aussitôt), 120 000 caractères, et la même file que le PDF : deux
+  lectures à la fois, seize en attente, une voie par personne (huit lectures au plus), 32 derrière
+  les têtes de voie. Cette file est distincte de celle du PDF : au pire, deux PDF et deux documents
+  sont lus en même temps. Le serveur vérifie la réponse du processus contre ces limites avant de
+  s'en servir.
+- **L'archive est lue sans bibliothèque ZIP.** Son répertoire est lu par `zip-archive.ts`, et chaque
+  entrée décompressée par `node:zlib` avec `maxOutputLength` : zlib s'arrête lui-même à la borne,
+  64 Mo par entrée et 64 Mo pour tout le document, quoi qu'annonce l'en-tête. Une bombe ZIP (200 Mo
+  de XML, qui en annoncent 40 octets) est refusée comme « trop volumineux une fois décompressé »,
+  sans être décompressée au-delà de la borne. Une entrée chiffrée, une taille ou une somme de contrôle qui ment, deux entrées
+  du même nom, plus de 10 000 entrées : refusés. fflate et yauzl ont été écartés (voir l'en-tête du
+  fichier).
+- **Le XML est lu par htmlparser2** (10.1.0, MIT, déjà dans l'arbre des dépendances, aucun avis de
+  sécurité connu au 7 décembre 2026), en flux, sans arbre en mémoire. Aucune déclaration de type de
+  document n'est traitée : une entité, interne ou externe, n'est jamais développée (pas de XXE ni
+  de « milliard de rires »). Les espaces de noms sont résolus à leur adresse, pas à leur préfixe.
+  fast-xml-parser et @xmldom/xmldom ont été écartés pour leurs avis de 2026 (voir `office-xml.ts`).
+- **Aucune macro, aucune ressource externe.** Seules les parties que le lecteur nomme sont
+  décompressées, et seulement si ce sont des parties XML (`.xml`, `.rels`) : la macro d'un document
+  Word (`vbaProject.bin`), une image, un objet OLE ne le sont jamais, même désignés comme les styles
+  du document (vérifié par un test dont la macro, si elle était décompressée, ferait échouer la
+  lecture). D'un `.odt`, seuls `mimetype`, `META-INF/manifest.xml`, `content.xml` et `styles.xml`
+  sont ouverts : ses modules Basic et ses scripts, jamais. Une relation `TargetMode="External"`
+  n'est jamais suivie, même vers une entrée de l'archive. Aucune adresse n'est demandée.
+- **Ce qui est lu, et comment.** Les titres, paragraphes, listes et tableaux, en Markdown ; les
+  commentaires, les modifications suivies et les notes, marqués dans le texte et listés après lui,
+  jamais mêlés au texte ; le texte d'une zone de texte. Le texte masqué (`w:vanish`,
+  `text:hidden-text`) n'est pas lu, et le modèle est prévenu qu'il y en a : un passage masqué est
+  une façon d'écrire au modèle ce que la personne ne voit pas.
+- **Le type se lit dans le contenu.** Un fichier annoncé Word ou OpenDocument sans la signature d'une
+  archive ZIP est refusé. Le type rangé en base est celui que la lecture a trouvé dans l'archive
+  (`[Content_Types].xml`, `mimetype`), pas celui du nom. L'ancien format binaire (`.doc`, `.xls`), et
+  l'enveloppe d'un document Office chiffré, qui a la même signature, sont refusés sans lancer de
+  processus, avec une phrase qui le dit.
+- **Injection.** Le texte d'un document joint arrive au modèle dans l'enveloppe des contenus non
+  fiables (`<untrusted_data source="document attachment">`) ; l'en-tête qui nomme le fichier et la
+  note de coupe sont hors de l'enveloppe. Lu par un connecteur, il arrive comme tout résultat de
+  connecteur, enveloppé. Ses caractères de contrôle et ses caractères invisibles sont retirés par la
+  même règle que ceux d'un PDF (`cleanText`). Le budget de chaque tour compte une partie document
+  comme une partie PDF : le plus grand de ses octets et de 120 000.
+- **Un refus est définitif** pour les relances des connecteurs (`definitive`) : un document dont le
+  nom dit « timeout » n'est pas relu trois fois.
+
+Les tests : `server/tests/office-text.test.ts` et `zip-archive.test.ts` (rendu, refus, limites,
+isolement), `office-attachments.test.ts`, `office-attachments-routes.test.ts`,
+`office-turn-reader.test.ts`, `microsoft-graph-office.test.ts`, et les suites de Fichiers et de
+Google Drive. Les documents de test sont construits en clair par `server/tests/fixtures/office.ts`,
+selon les normes (ECMA-376, OASIS ODF 1.3) ; deux autres, écrits par `textutil` de macOS, sont dans
+`server/tests/fixtures/office/`. Les mutants des gardes (taille, temps, mémoire, sortie, réseau,
+macro, enveloppe, voie) : `server/scripts/mutants-lecture-bureautique.ts`.
 
 ## Grist
 

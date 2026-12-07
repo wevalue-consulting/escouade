@@ -14,7 +14,15 @@ import {
   type PdfRefusal,
   pdfCutNote,
 } from "../documents/pdf-text";
+import {
+  OFFICE_FORMAT_LABEL,
+  OFFICE_LIMITS,
+  type OfficeExtraction,
+  type OfficeRefusal,
+  officeCutNote,
+} from "../documents/office-text";
 import { markUntrusted } from "../untrusted-content";
+import { cachedOfficeText, officeTextFor } from "./office-attachments";
 import { cachedPdfText, pdfTextFor } from "./pdf-attachments";
 import { oneLine } from "./text";
 
@@ -414,6 +422,11 @@ export type InlineBudget = {
    */
   pdfRereads: number;
   /**
+   * Escouade (#571) : les documents Word et OpenDocument que ce tour peut encore relire faute de
+   * trouver leur texte en cache. Voir {@link MAX_OFFICE_REREADS_PER_RUN}.
+   */
+  officeRereads: number;
+  /**
    * Fork Escouade : la personne pour qui ce tour tourne, nommée au lecteur de PDF quand il relit un
    * PDF absent du cache. Ses relectures passent alors dans sa voie, la même que ses envois : ses
    * tours lancés en parallèle dans plusieurs conversations n'y occupent qu'une place à la fois.
@@ -434,6 +447,12 @@ export type InlineBudget = {
  */
 export const MAX_PDF_REREADS_PER_RUN = MAX_ATTACHMENTS_PER_MESSAGE;
 
+/**
+ * Escouade (#571) : les documents Word et OpenDocument qu'un tour relit au plus, pour la même raison
+ * que les PDF ({@link MAX_PDF_REREADS_PER_RUN}) : un processus par document absent du cache.
+ */
+export const MAX_OFFICE_REREADS_PER_RUN = MAX_ATTACHMENTS_PER_MESSAGE;
+
 export function newInlineBudget(
   remaining: number = MAX_INLINED_BYTES_PER_RUN,
   reader?: string,
@@ -442,6 +461,7 @@ export function newInlineBudget(
     remaining,
     limit: remaining,
     pdfRereads: MAX_PDF_REREADS_PER_RUN,
+    officeRereads: MAX_OFFICE_REREADS_PER_RUN,
     ...(reader === undefined ? {} : { reader }),
   };
 }
@@ -582,6 +602,9 @@ async function resolvePart(
 
   if (kind === "pdf") return pdfPart(id, attachment, budget);
 
+  // Escouade (#571) : un document Word ou OpenDocument, lu par le même chemin à l'envoi et ici.
+  if (kind === "office") return officePart(id, attachment, budget);
+
   if (kind !== "image") return unreadableNote(part, id, attachment.mimeType);
 
   /*
@@ -619,6 +642,10 @@ async function resolvePart(
  * de 8 Mo tiennent toujours dans un tour, et environ deux cent quatre-vingts petits.
  */
 function inlineCharge(kind: AttachmentKind, storedBytes: number): number {
+  // Escouade (#571) : un document Word ou OpenDocument, pour la même raison qu'un PDF. Son XML est
+  // compressé : quelques kilo-octets donnent les 120 000 caractères d'une lecture.
+  if (kind === "office")
+    return Math.max(storedBytes, OFFICE_LIMITS.maxCharacters);
   return kind === "pdf"
     ? Math.max(storedBytes, PDF_LIMITS.maxCharacters)
     : storedBytes;
@@ -688,6 +715,62 @@ async function pdfPart(
   return {
     type: "text",
     text: `PDF joint « ${name} » (${pages} page${pages > 1 ? "s" : ""}) :\n\n${markUntrusted(read.value.text, "PDF attachment")}${note ? `\n\n${note}` : ""}`,
+  };
+}
+
+/*
+ * Escouade (#571) : un document Word ou OpenDocument joint. Tout ce qui vaut pour un PDF joint vaut
+ * ici : le texte passe dans l'enveloppe des contenus non fiables, la note de coupe et le nom du
+ * fichier restent dehors, le budget du tour a déjà été débité, et un document qui ne se relit pas
+ * devient une note, jamais l'échec du tour.
+ */
+const OFFICE_REREAD_FAILURE: Record<OfficeRefusal, string> = {
+  "too-large": "il dépasse la taille permise",
+  "not-office": "ce n'est plus un document lisible",
+  legacy: "il est dans un ancien format, ou protégé par un mot de passe",
+  encrypted: "il est protégé par un mot de passe",
+  "unzipped-too-large": "il est trop volumineux une fois décompressé",
+  malformed: "il est endommagé",
+  timeout: "sa lecture a pris trop de temps",
+  memory: "sa lecture demandait trop de mémoire",
+  busy: "trop de documents sont en cours de lecture",
+  failed: "sa lecture a échoué",
+};
+
+async function officePart(
+  id: string,
+  attachment: StoredAttachment,
+  budget: InlineBudget | undefined,
+): Promise<unknown> {
+  const name = attachmentName(attachment.name);
+  const known = cachedOfficeText(id);
+  let read: OfficeExtraction;
+  if (known) {
+    read = { ok: true, value: known };
+  } else if (budget !== undefined && budget.officeRereads <= 0) {
+    return {
+      type: "text",
+      text: `[Le document joint « ${name} » n'a pas été relu pour ce tour : trop de documents étaient à relire d'un coup. Il le sera à un prochain tour. Dites-le plutôt que de répondre sur son contenu.]`,
+    };
+  } else {
+    if (budget !== undefined) budget.officeRereads--;
+    read = await officeTextFor(id, attachment.bytes, undefined, budget?.reader);
+  }
+  if (!read.ok) {
+    return {
+      type: "text",
+      text: `[Le document joint « ${name} » n'a pas pu être relu pour ce tour : ${OFFICE_REREAD_FAILURE[read.reason]}. Dites-le plutôt que de répondre sur son contenu.]`,
+    };
+  }
+  const label = OFFICE_FORMAT_LABEL[read.value.format];
+  const heading = `${label.charAt(0).toUpperCase()}${label.slice(1)} joint « ${name} »`;
+  if (read.value.text.trim() === "") {
+    return { type: "text", text: `${heading} : il ne contient aucun texte.` };
+  }
+  const note = officeCutNote(read.value);
+  return {
+    type: "text",
+    text: `${heading} :\n\n${markUntrusted(read.value.text, "document attachment")}${note ? `\n\n${note}` : ""}`,
   };
 }
 
