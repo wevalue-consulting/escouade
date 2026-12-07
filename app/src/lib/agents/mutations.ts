@@ -186,28 +186,3 @@ export function setHandoffGrantMutationOptions(queryClient: QueryClient) {
     onSuccess: () => invalidateAgents(queryClient),
   });
 }
-
-/**
- * Escouade (#81) : marquer un collègue IA chef d'équipe, ou retirer le marqueur.
- *
- * Réservé à un administrateur, comme les droits qui font son équipe : le serveur le vérifie avant
- * toute lecture. Il refuse un collègue distant et un marqueur que le paquet déclare ; la page ne
- * propose d'ailleurs pas d'interrupteur dans ces deux cas.
- */
-export function setTeamLeadMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: { agentId: string; teamLead: boolean }) => {
-      await client(`${agentApiPath(variables.agentId)}/team-lead`, {
-        method: "PUT",
-        body: { teamLead: variables.teamLead },
-        fallback: FALLBACK,
-      });
-    },
-    /*
-     * Escouade (#81) : relu aussi après un refus. Un 409 dit souvent que l'état a changé depuis la
-     * lecture (un redémarrage a fait déclarer le marqueur par le paquet) : la section se relit, au
-     * lieu de garder un interrupteur qui n'a plus lieu d'être.
-     */
-    onSettled: () => invalidateAgents(queryClient),
-  });
-}

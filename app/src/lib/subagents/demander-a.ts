@@ -45,7 +45,7 @@ function fini(texte: string): string {
 
 /** Les trois états de la carte qui portent le bouton, avec ce que chacun écrit (spec 01, §3). */
 export type DemandeAuSpecialiste =
-  /** Rendue : sa réponse, telle qu'il l'a rendue, sans l'enveloppe écrite pour le chef d'équipe. */
+  /** Rendue : sa réponse, telle qu'il l'a rendue, sans l'enveloppe écrite pour le collègue qui consulte. */
   | { etat: "rendue"; tache: string; reponse: string }
   /** Arrêtée avant une lecture à valider (`handedBack`) : l'outil, par le nom qu'il connaît. */
   | { etat: "arretee"; tache: string; outil: string }
@@ -55,16 +55,28 @@ export type DemandeAuSpecialiste =
 /**
  * Le texte écrit dans la zone de saisie, au mot près de la spec.
  *
+ * Escouade (spec 16, question 13) : il nomme le collègue IA qui a consulté (`consultant`), celui dont
+ * le message porte la carte ; « Un collègue IA » quand la carte ne le connaît pas.
+ *
  * L'outil d'un arrêt est nommé comme le spécialiste le connaît (`handedBack.tool`, le nom proposé au
  * modèle) : c'est lui qui lira le texte et devra retrouver l'outil parmi les siens. La carte, elle, le
  * nomme pour la personne.
  */
-export function texteDemanderA(demande: DemandeAuSpecialiste): string {
+export function texteDemanderA(
+  demande: DemandeAuSpecialiste,
+  consultant?: string,
+): string {
   const tache = fini(coupe(demande.tache));
-  const consulte = t(
-    `Le chef d'équipe vous a consulté pour cette tâche : ${tache}`,
-    `The team lead consulted you on this task: ${tache}`,
-  );
+  const nom = consultant?.trim();
+  const consulte = nom
+    ? t(
+        `${nom} vous a consulté pour cette tâche : ${tache}`,
+        `${nom} consulted you on this task: ${tache}`,
+      )
+    : t(
+        `Un collègue IA vous a consulté pour cette tâche : ${tache}`,
+        `A Bot consulted you on this task: ${tache}`,
+      );
   switch (demande.etat) {
     case "rendue": {
       const reponse = fini(coupe(withoutUntrustedEnvelope(demande.reponse)));

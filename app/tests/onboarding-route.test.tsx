@@ -90,7 +90,7 @@ const NO_COMPUTER = {
   fix: null,
 };
 
-/** Ce que `GET /api/accueil` répond : le chef d'équipe d'abord, puis un spécialiste. */
+/** Ce que `GET /api/accueil` répond : le collègue « Chef d'équipe » d'abord, puis un spécialiste. */
 const ACCUEIL = {
   collegues: [
     {
@@ -98,14 +98,12 @@ const ACCUEIL = {
       name: "Team Lead",
       roleDescription: "Shares out the work.",
       avatarSeed: "tete-19",
-      teamLead: true,
     },
     {
       id: "courrier",
       name: "Mail",
       roleDescription: "Drafts replies to letters.",
       avatarSeed: "tete-01",
-      teamLead: false,
     },
   ],
   cible: "chef-equipe",
@@ -788,7 +786,7 @@ test("a new person reaches the starter conversation in three clicks, with the te
   expect(view.router.state.location.search).toEqual({ agent: "chef-equipe" });
 });
 
-test("Your Bots shows the colleagues, team lead first, each with a face, a name and a role", async () => {
+test("Your Bots shows the colleagues in the server's order, each with a face, a name and a role", async () => {
   const view = open("/onboarding?step=colleagues");
   await heading(view, "Your Bots");
 
@@ -798,18 +796,15 @@ test("Your Bots shows the colleagues, team lead first, each with a face, a name 
     "chef-equipe",
     "courrier",
   ]);
-  expect(rows[0]?.textContent).toContain("Team Lead");
-  expect(rows[0]?.textContent).toContain("Team lead");
-  expect(rows[0]?.textContent).toContain("Shares out the work.");
-  expect(rows[1]?.textContent).not.toContain("Team lead");
-  expect(rows[1]?.textContent).toContain("Drafts replies to letters.");
+  // Escouade (spec 16) : plus d'étiquette « Chef d'équipe » ; la ligne dit le nom et le rôle.
+  expect(rows[0]?.textContent).toBe("Team LeadShares out the work.");
+  expect(rows[1]?.textContent).toBe("MailDrafts replies to letters.");
   for (const row of rows)
     expect(
       row.querySelector('[aria-hidden="true"] [role="img"]'),
     ).not.toBeNull();
-  // Escouade (#86, spec 07) : le chef d'équipe porte la pastille du béret sur sa tête, lui seul.
-  expect(rows[0]?.querySelector("[data-mark='team-lead']")).not.toBeNull();
-  expect(rows[1]?.querySelector("[data-mark='team-lead']")).toBeNull();
+  // Escouade (spec 16) : aucune tête ne porte plus la pastille du béret.
+  expect(list.querySelector("[data-mark='team-lead']")).toBeNull();
   // Its button names who it opens a conversation with.
   expect(footerButtons(view)).toEqual(["Back", "Skip", "Message Team Lead"]);
 });

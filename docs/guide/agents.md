@@ -28,15 +28,15 @@ votre choix, et un changement ultérieur de votre administration ne la touche pl
 
 Les images de l'accueil montrent des têtes de collègues IA. Celle de l'Assistant général reçoit une
 demande, y travaille, puis a fini. L'équipe montre trois collègues IA partagés dans votre
-administration, chacun avec sa tête, le chef d'équipe en premier avec son béret ; des exemples
-complètent quand il y en a moins de trois. Sur un téléphone, les textes de l'accueil sont alignés à
+administration, chacun avec sa tête, dans l'ordre de la liste ; des exemples complètent quand il y
+en a moins de trois. Sur un téléphone, les textes de l'accueil sont alignés à
 gauche, comme sur un ordinateur, et l'écran Bienvenue n'a pas d'image : ses phrases et la Vigilance
 renforcée remplissent l'écran, et l'image n'y tenait pas entière (#530).
 
 Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande ;
 **Continuer** l'enregistre, et la tête de l'Assistant général sourit. Le dernier écran, **Vos
-collègues IA**, présente les collègues de votre administration, avec leur rôle, le chef d'équipe en
-premier. Son bouton (**Écrire à Chef d'équipe**, par exemple) ouvre une conversation avec lui. Trois
+collègues IA**, présente les collègues de votre administration, avec leur rôle, dans l'ordre que
+fixe le paquet de déploiement. Son bouton (**Écrire à Chef d'équipe**, par exemple) ouvre une conversation avec lui. Trois
 clics suffisent, deux quand votre nom est connu.
 
 Chaque écran a **Passer** : il va à l'écran suivant sans rien faire de ce qu'il propose. Passer
@@ -145,7 +145,7 @@ conversations comme ailleurs, ses mouvements s'arrêtent d'eux-mêmes au bout de
 ses yeux gardent la pose de l'état, et le marqueur son état. Seule sa tête en haut de la
 conversation ouverte bouge tant qu'il travaille ou réfléchit. Si votre système demande de réduire
 les animations, rien ne bouge : les yeux prennent seulement la pose de l'état. Un lecteur d'écran
-dit son nom, son rôle de chef d'équipe et son état, et annonce quand un collègue IA attend votre
+dit son nom et son état, et annonce quand un collègue IA attend votre
 validation.
 « A fini » ne se garde pas : après un rechargement de la page, le collègue IA est au repos.
 
@@ -380,16 +380,18 @@ Le bouton **Connecter un agent externe**, qui relie le collègue IA à un agent 
 proposé qu'aux administrateurs : ses conversations partiraient hors d'Escouade. Un collègue IA externe
 qu'un administrateur a partagé avec vous s'utilise comme les autres.
 
-## Confier une demande à un chef d'équipe
+## Confier une demande à un collègue IA qui en consulte d'autres
 
-**Disponible.** Un chef d'équipe (« Chef d'équipe » dans le paquet par défaut) ne fait pas le
-travail de ses spécialistes : il répartit votre demande entre les collègues IA de son équipe. Vous le
-reconnaissez au béret posé en haut à gauche de sa tête, dans la liste des conversations, dans la
-conversation et à l'écran **Vos collègues IA** de la première connexion. Pour
-« Où en est la demande de subvention de la commune, et qu'avons-nous reçu d'elle ? » :
+**Disponible.** Un collègue IA qui peut solliciter d'autres collègues IA (section **Collègues IA qu'il
+peut solliciter** de sa page, réglée par un administrateur) peut leur passer le relais, et aussi les
+consulter : il leur pose une question et reprend leurs réponses dans la sienne. Dans le paquet par
+défaut, c'est le collègue « Chef d'équipe » qui consulte les quatre spécialistes : un collègue
+ordinaire, qui ne porte aucune marque particulière. Il ne fait pas leur travail : il répartit votre
+demande. Pour « Où en est la demande de subvention de la commune, et qu'avons-nous reçu
+d'elle ? » :
 
 1. il découpe la demande en questions, une pour Subventions, une pour Courrier ;
-2. il les consulte en même temps. Chacun ne reçoit que la question que le chef d'équipe lui écrit,
+2. il les consulte en même temps. Chacun ne reçoit que la question que ce collègue lui écrit,
    pas votre conversation ;
 3. il vérifie les réponses et les compare ;
 4. il en fait la synthèse, en nommant le collègue d'où vient chaque point, avec ses sources ;
@@ -401,9 +403,9 @@ les spécialistes au travail : « Consulte Subventions et Courrier… ». Une fo
 dit qui a été consulté : « Consulté Subventions et Courrier ».
 
 **La carte d'une consultation.** Chaque spécialiste consulté a sa ligne, avec sa tête et son nom, la
-question que le chef d'équipe lui a envoyée et où en est la consultation : **En cours**, **Réponse
+question qui lui a été envoyée et où en est la consultation : **En cours**, **Réponse
 reçue**, **Arrêtée avant une lecture à valider**, **En échec** ou **Refusée**. Si la réponse du
-chef d'équipe s'est arrêtée avant que la consultation rende quoi que ce soit, elle dit **Non
+collègue qui consulte s'est arrêtée avant que la consultation rende quoi que ce soit, elle dit **Non
 terminé**. Ouvrez-la pour lire la tâche envoyée, puis ce qui est revenu : sa réponse, ou, pour un
 refus ou un échec, une phrase, par exemple « Subventions est en pause : il n'a pas été consulté. »
 Elle montre aussi chaque étape du spécialiste, en lecture seule, telle qu'il l'a faite dans son
@@ -412,14 +414,16 @@ propre fil.
 **Ce qu'un spécialiste consulté peut faire.** Lire, pour vous, avec ses propres applications : les
 lectures de ses applications, votre mémoire, la recherche parmi ses outils. Il n'écrit rien,
 n'envoie rien, n'utilise pas son ordinateur, ne cherche pas sur le web et ne consulte personne.
-Une action qu'il juge utile, il la propose : le chef d'équipe vous la rend comme une proposition,
-jamais comme une action faite.
+Une action qu'il juge utile, il la propose : le collègue qui l'a consulté vous la rend comme une
+proposition, jamais comme une action faite.
 
 **Demander à un spécialiste.** Pour lui faire faire ce qu'il propose, appuyez sur le bouton à son
 nom, par exemple **Demander à Subventions**. Il est sur sa carte quand elle dit **Réponse reçue**,
 **Arrêtée avant une lecture à valider** ou **En échec**. Une nouvelle conversation avec lui s'ouvre,
-avec un texte déjà écrit dans la zone de saisie, par exemple : « Le chef d'équipe vous a consulté
-pour cette tâche : … Votre réponse : … Faites maintenant ce que vous proposiez. » **Rien n'est
+avec un texte déjà écrit dans la zone de saisie, par exemple : « Chef d'équipe vous a consulté
+pour cette tâche : … Votre réponse : … Faites maintenant ce que vous proposiez. » Le texte nomme le
+collègue IA qui a consulté ; quand la carte ne le connaît pas, il dit « Un collègue IA vous a
+consulté… ». **Rien n'est
 envoyé** : relisez-le, modifiez-le si besoin, puis envoyez. Il a alors ses applications, ses règles
 d'action et la validation habituelle. La tâche et la réponse sont coupées à 2 000 caractères
 chacune, avec « (coupé) » à la fin. Le texte n'est écrit qu'une fois : il ne revient pas si vous

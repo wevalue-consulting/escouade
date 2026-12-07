@@ -733,7 +733,7 @@ const MUTANTS: Mutant[] = [
     name: "le registre dit qu'une personne a lancé la consultation",
     group: "carte",
     file: CELLULES,
-    from: '    case "consultation":\n      return t("Consulté par un chef d\'équipe", "Consulted by a team lead");\n',
+    from: '    case "consultation":\n      return t("Consulté par un collègue IA", "Consulted by a Bot");\n',
     to: "",
     suites: [REGISTRE],
   },
@@ -878,8 +878,8 @@ const MUTANTS: Mutant[] = [
     name: "« Demander à » ne confie pas le texte à la nouvelle conversation",
     group: "carte",
     file: ETAPE,
-    from: "        if (!autreOnglet) confierLeTexte",
-    to: "        if (false) confierLeTexte",
+    from: "        if (!autreOnglet)\n          confierLeTexte",
+    to: "        if (false)\n          confierLeTexte",
     suites: [DEMONSTRATION],
   },
   {
@@ -1098,6 +1098,32 @@ const MUTANTS: Mutant[] = [
     from: "    ...consultationNotChecked(context.initiator),\n",
     to: "",
     suites: [ET_SI_TESTS],
+  },
+  // Spec 16 (#563) : « Demander à » nomme le collègue IA qui a consulté (question 13).
+  {
+    name: "« Demander à » ne nomme pas le collègue IA qui a consulté",
+    group: "carte",
+    file: TEXTE_CONFIE,
+    from: "  const nom = consultant?.trim();",
+    to: "  const nom = undefined as string | undefined;",
+    suites: [DEMANDER_A],
+  },
+  {
+    name: "la carte ne passe pas à « Demander à » le collègue IA dont le message la porte",
+    group: "carte",
+    file: ETAPE,
+    from: "texteDemanderA(demande, consultant)",
+    to: "texteDemanderA(demande)",
+    suites: [CARTE_CONSULTATION],
+  },
+  // Revue de la PR 600 : le seul endroit où le nom du collègue entre en production.
+  {
+    name: "la conversation ne donne pas à ses cartes le nom de son collègue IA",
+    group: "carte",
+    file: CONVERSATION_APP,
+    from: "<NomDuConsultantContext.Provider value={botProfile?.name}>",
+    to: "<NomDuConsultantContext.Provider value={undefined}>",
+    suites: [CARTE_CONVERSATION],
   },
 ];
 

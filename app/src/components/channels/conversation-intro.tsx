@@ -33,8 +33,6 @@ export function ConversationIntro({
     roleDescription?: string | null;
     avatarSeed?: string | null;
     visibility: "public" | "private";
-    /** Escouade (#86) : un chef d'équipe porte la pastille du béret. */
-    isTeamLead?: boolean;
   };
 }) {
   const personal =
@@ -53,7 +51,6 @@ export function ConversationIntro({
           name={agent.name}
           seed={agent.avatarSeed || agent.id}
           size={96}
-          teamLead={agent.isTeamLead === true}
         />
       </div>
       <div className="min-w-0">

@@ -31,8 +31,8 @@
  * - un rond vert marqué d'une coche : a fini ;
  * - rien au repos.
  *
- * En haut à gauche, la pastille en forme de béret dit le chef d'équipe. Le texte alternatif dit le
- * nom, le rôle de chef d'équipe et l'état (`colleagueLabel`).
+ * Le texte alternatif dit le nom et l'état (`colleagueLabel`). La pastille du béret, qui disait le
+ * chef d'équipe, est partie avec le marqueur (spec 16).
  */
 
 import { useEffect, useId, useRef } from "react";
@@ -111,8 +111,7 @@ export function colleagueLook(seed: string | null | undefined): Look {
 }
 
 /**
- * Le corps, dans le carré de 48. Il ne sort pas de 3 à 45 : le marqueur et le béret gardent leur
- * place.
+ * Le corps, dans le carré de 48. Il ne sort pas de 3 à 45 : le marqueur garde sa place.
  */
 function Body({ shape, fill }: { shape: Shape; fill: string }) {
   switch (shape) {
@@ -169,8 +168,8 @@ function blink(eyes: SVGGElement | null) {
   }
 }
 
-/** Ce qu'un avatar montre en plus de la tête : le rôle de chef d'équipe et l'état. */
-type Marks = { teamLead?: boolean; state?: ColleagueState };
+/** Ce qu'un avatar montre en plus de la tête : l'état. */
+type Marks = { state?: ColleagueState };
 
 /**
  * Escouade (#86) : ce que dit l'état dans le texte alternatif, ou rien au repos.
@@ -193,76 +192,33 @@ export function colleagueStateWords(state: ColleagueState): string | null {
 }
 
 /**
- * Le texte alternatif d'un avatar : le nom, le rôle de chef d'équipe s'il l'est, et l'état
- * (« Subventions, au travail » ; « Courrier, chef d'équipe, attend votre validation »).
- *
- * Le rôle n'est pas répété quand le nom le dit déjà : le chef d'équipe du paquet par défaut
- * s'appelle « Chef d'équipe ». Au repos, le texte est le nom seul.
+ * Le texte alternatif d'un avatar : le nom et l'état (« Subventions, au travail » ; « Courrier,
+ * attend votre validation »). Au repos, le texte est le nom seul.
  */
 export function colleagueLabel(
   name: string,
-  { teamLead = false, state = "idle" }: Marks = {},
+  { state = "idle" }: Marks = {},
 ): string {
-  const role = t("chef d'équipe", "team lead");
-  const saysRole = name.toLocaleLowerCase().includes(role.toLocaleLowerCase());
-  return [name, teamLead && !saysRole ? role : null, colleagueStateWords(state)]
+  return [name, colleagueStateWords(state)]
     .filter((part): part is string => Boolean(part))
     .join(", ");
 }
 
 /**
- * Le rôle et l'état sans le nom, en début de phrase (« Chef d'équipe, au travail… »), ou `null`
+ * L'état sans le nom, en début de phrase (« Au travail… »), ou `null`
  * quand il n'y a rien à dire : pour un avatar caché aux lecteurs d'écran parce que la ligne à côté
  * le nomme déjà, comme dans la barre latérale.
  *
  * « Au travail… » garde les points de suspension du badge que la barre latérale disait avant les
  * marqueurs (`t("Au travail…", "Working…")`) : le même texte, lu au même endroit.
  */
-export function colleagueStatus({
-  teamLead = false,
-  state = "idle",
-}: Marks): string | null {
-  const said = colleagueLabel("", { teamLead, state });
+export function colleagueStatus({ state = "idle" }: Marks): string | null {
+  const said = colleagueLabel("", { state });
   if (!said) return null;
   const sentence = said.charAt(0).toLocaleUpperCase() + said.slice(1);
   return state === "working" || state === "thinking"
     ? `${sentence}…`
     : sentence;
-}
-
-/**
- * Escouade (#86) : la pastille du chef d'équipe, en haut à gauche de la tête. C'est le dessin du
- * béret qui était l'accessoire de deux têtes, cerclé de blanc pour se détacher de toutes les
- * couleurs, et penché comme se porte un béret.
- */
-function BeretBadge() {
-  // Escouade (#539) : la tête « Regard » est ronde, le béret déborde sur le fond. En sombre, un béret
-  // bleu nuit cerclé de blanc s'y lisait comme une auréole : il prend la couleur du texte, cerclée
-  // de celle du fond (`theme.css`). Les attributs restent pour une page sans ces styles.
-  return (
-    <g className="beret" data-mark="team-lead" transform="rotate(-14 9 7)">
-      <ellipse
-        cx="9"
-        cy="7"
-        rx="9.5"
-        ry="4.8"
-        fill="#0e2c3f"
-        stroke="#fff"
-        strokeWidth="1.5"
-        style={{
-          fill: "var(--colleague-beret, #0e2c3f)",
-          stroke: "var(--colleague-beret-edge, #fff)",
-        }}
-      />
-      <path
-        d="M9 2.2V-0.4"
-        stroke="#0e2c3f"
-        strokeWidth="2"
-        strokeLinecap="round"
-        style={{ stroke: "var(--colleague-beret, #0e2c3f)" }}
-      />
-    </g>
-  );
 }
 
 /**
@@ -275,16 +231,16 @@ const SMALL_MARKER_SCALE = 1.35;
 
 /**
  * Escouade (#184) : jusqu'où une tête d'au moins 28 pixels dessine hors de sa boîte, en part de sa
- * taille, avec une marge. La pastille du béret déborde d'environ une unité à gauche et en haut, le
- * marqueur d'état d'une unité au plus à droite et en bas ; le corps « Regard » (#539) reste entre 3
- * et 45, et quand il sautille, il ne dépasse le haut du carré que d'une unité. Pour réserver la
+ * taille, avec une marge. Le marqueur d'état déborde d'une unité au plus à droite et en bas ; le
+ * corps « Regard » (#539) reste entre 3 et 45, et quand il sautille, il ne dépasse le haut du carré
+ * que d'une unité. Pour réserver la
  * place de ce qui déborde, comme l'étape Nom sous la barre des étapes.
  */
 export const FACE_REACH = 4 / 48;
 
 /**
  * Escouade (#86) : le marqueur d'état, une forme par état visible (spec 07, §2), centré en bas à
- * droite de la tête. Les pastilles orange et verte étaient en haut à droite ; le haut est au béret.
+ * droite de la tête. Les pastilles orange et verte étaient en haut à droite.
  * `scale` le grossit autour de son centre, traits compris.
  */
 function StateMarker({
@@ -398,14 +354,11 @@ export function ColleagueFace({
   name,
   size = 32,
   state = "idle",
-  teamLead = false,
 }: {
   seed: string;
   name: string;
   size?: number;
   state?: ColleagueState;
-  /** Escouade (#86) : un chef d'équipe (spec 01) porte la pastille du béret. */
-  teamLead?: boolean;
 }) {
   const { hue, shape } = colleagueLook(seed);
   // L'identifiant du dégradé, propre à chaque tête : plusieurs têtes partagent la page.
@@ -420,9 +373,8 @@ export function ColleagueFace({
   return (
     <span
       role="img"
-      aria-label={colleagueLabel(name, { teamLead, state })}
+      aria-label={colleagueLabel(name, { state })}
       data-colleague-state={state}
-      data-team-lead={teamLead ? "true" : undefined}
       className="inline-flex shrink-0"
       style={{ height: size, width: size }}
     >
@@ -484,7 +436,6 @@ export function ColleagueFace({
             <path d="M26.3 25.2q3.4-5 6.8 0" />
           </g>
         </g>
-        {teamLead ? <BeretBadge /> : null}
         <StateMarker
           scale={size < SMALL_FACE ? SMALL_MARKER_SCALE : 1}
           state={state}

@@ -102,6 +102,10 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
+/*
+ * Escouade (spec 16) : `isTeamLead` reste sur Courrier, comme un serveur d'avant #564 l'envoie
+ * encore. L'écran ne le lit plus : aucune surface ne dessine de béret ni ne dit le rôle.
+ */
 const ROSTER = [
   { id: "courrier", name: "Courrier", avatarSeed: "tete-02", isTeamLead: true },
   { id: "veille", name: "Veille", avatarSeed: "tete-03", isTeamLead: false },
@@ -353,17 +357,16 @@ describe("barre latérale", () => {
     expect(seen.at(-1)).toBe("idle");
   });
 
-  test("le chef d'équipe porte la pastille du béret dans sa ligne, et la ligne le dit", async () => {
+  test("aucune ligne ne porte la pastille du béret ni ne dit « chef d'équipe »", async () => {
     const { row } = renderSidebar(
       [conversation("chef", "courrier"), conversation("autre", "veille")],
       inbox([]),
     );
-    const lead = await row("chef");
-    expect(lead.querySelector("[data-mark='team-lead']")).not.toBeNull();
-    expect(lead.textContent).toContain("Team lead");
-    expect(
-      (await row("autre")).querySelector("[data-mark='team-lead']"),
-    ).toBeNull();
+    for (const id of ["chef", "autre"]) {
+      const line = await row(id);
+      expect(line.querySelector("[data-mark='team-lead']")).toBeNull();
+      expect(line.textContent).not.toContain("Team lead");
+    }
   });
 });
 
@@ -516,46 +519,34 @@ describe("en-tête de la conversation", () => {
     expect(lost.state()).toBe("idle");
   });
 
-  test("le chef d'équipe porte la pastille du béret à 22 pixels", () => {
+  test("l'en-tête ne porte pas de béret, même pour un collègue que le serveur dit encore chef", () => {
     const { view } = header({ botId: "courrier" });
-    expect(
-      view.container.querySelector("[data-mark='team-lead']"),
-    ).not.toBeNull();
-    expect(view.container.textContent).toContain("Team lead");
+    expect(view.container.querySelector("[data-mark='team-lead']")).toBeNull();
+    expect(view.container.textContent).not.toContain("Team lead");
   });
 });
 
-test("la présentation d'une conversation vide porte le béret du chef d'équipe", () => {
+test("la présentation d'une conversation vide dit le nom, sans béret", () => {
   const client = newClient();
   client.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
     localEvaluation: false,
     edition: "personal",
   });
-  const intro = (isTeamLead: boolean) =>
-    render(
-      <QueryClientProvider client={client}>
-        <ConversationIntro
-          agent={{
-            id: "courrier",
-            name: "Courrier",
-            avatarSeed: "tete-02",
-            visibility: "public",
-            isTeamLead,
-          }}
-        />
-      </QueryClientProvider>,
-    );
-  const lead = intro(true);
-  expect(
-    lead.container.querySelector("[data-mark='team-lead']"),
-  ).not.toBeNull();
-  expect(lead.getByRole("img").getAttribute("aria-label")).toBe(
-    "Courrier, team lead",
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ConversationIntro
+        agent={{
+          id: "courrier",
+          name: "Courrier",
+          avatarSeed: "tete-02",
+          visibility: "public",
+        }}
+      />
+    </QueryClientProvider>,
   );
-  lead.unmount();
-  const other = intro(false);
-  expect(other.container.querySelector("[data-mark='team-lead']")).toBeNull();
+  expect(view.container.querySelector("[data-mark='team-lead']")).toBeNull();
+  expect(view.getByRole("img").getAttribute("aria-label")).toBe("Courrier");
 });
 
 describe("annonce", () => {

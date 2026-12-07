@@ -86,7 +86,7 @@ export const Route = createFileRoute("/_authed/onboarding")({
 /*
  * Escouade (#84, spec 03) : TROIS CLICS AU PLUS JUSQU'À LA CONVERSATION DE DÉPART, deux quand le nom
  * est connu. Bienvenue, le nom, puis « Vos collègues IA », dont le bouton ouvre une conversation avec
- * le chef d'équipe (ou le premier collègue), où attendent les propositions de première tâche. Chaque
+ * le collègue que le serveur désigne, où attendent les propositions de première tâche. Chaque
  * étape a « Passer », qui n'écrit rien pour elle.
  *
  * Avant Escouade : two clicks at most into the app. Welcome, then the name. Everything else waits for the app: the

@@ -3,14 +3,10 @@ import type { ChannelWork } from "@/lib/channels/queries";
 import { t } from "@/lib/i18n";
 import { ProgressRow } from "./progress-row";
 
-/**
- * A Bot as this person knows it: its name, the seed its avatar is drawn from, and whether it is a
- * team lead (Escouade, #86: the beret badge).
- */
+/** A Bot as this person knows it: its name, and the seed its avatar is drawn from. */
 export type KnownBot = {
   name: string;
   avatarSeed: string;
-  isTeamLead?: boolean;
 };
 
 /**
@@ -51,7 +47,6 @@ export function ChannelWorkRows({
                 size={20}
                 // Escouade (#86) : une entrée de `work` qui nomme ce collègue IA le dit au travail.
                 state="working"
-                teamLead={known?.isTeamLead === true}
               />
             }
           />
