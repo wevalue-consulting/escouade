@@ -29,11 +29,11 @@ import {
   disconnectOutcome,
 } from "@/lib/plugins/disconnect-words";
 import type { OwnDisconnection } from "@/lib/plugins/mutations";
-import {
-  type CatalogueItem,
-  type DisconnectRevocation,
-  type PluginServer,
-  type PluginsPage,
+import type {
+  CatalogueItem,
+  DisconnectRevocation,
+  PluginServer,
+  PluginsPage,
 } from "@/lib/plugins/queries";
 import { PRODUCT } from "@/lib/product-name";
 import { Route as ConnectionRoute } from "@/routes/_authed/_app/connections.$key";
