@@ -175,6 +175,33 @@ describe("PostgresAgentRunner", () => {
     expect(store?.historicRuns.map((run) => run.runId)).toEqual([one, two]);
   });
 
+  test("un avis sur un fil effacé en base ne signale pas une panne d'écriture", async () => {
+    const erreurs: unknown[] = [];
+    const target = await PostgresAgentRunner.create({
+      database,
+      onWriteError: (error) => erreurs.push(error),
+    });
+    runners.push(target);
+    const threadId = `t-${randomUUID()}`;
+    const owner = `u-${randomUUID()}`;
+    await ask(target, threadId, owner, "Quel jour ?", "Vendredi.");
+    await target.ensureLoaded(threadId);
+    // Un autre réplica efface le fil que ce processus a encore en mémoire.
+    await database.delete(localThreads).where(eq(localThreads.id, threadId));
+    expect(ɵGLOBAL_STORE.peek(threadId)?.ownerId).toBe(owner);
+    await expect(
+      target.recordDeadlineLine({
+        ownerUserId: owner,
+        threadId,
+        agentId: "echo",
+        id: `approval:${randomUUID()}:deadline`,
+        text: "Le délai a expiré.",
+      }),
+    ).rejects.toThrow("introuvable");
+    await target.flush();
+    expect(erreurs).toEqual([]);
+  });
+
   test("l'avis de délai s'ajoute une seule fois au fil de sa personne, sans nouveau run", async () => {
     const first = await runner();
     const owner = `u-${randomUUID()}`;

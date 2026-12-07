@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   type BaseEvent,
@@ -72,6 +72,7 @@ import { createPeopleStore } from "../src/people/store";
 import type { AttentionResponse } from "../src/proactive/contracts";
 import { createProactiveStore } from "../src/proactive/store";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
+import { ThreadNotFoundError } from "../src/runtime/local-thread-platform";
 import { createTaskRoutes } from "../src/tasks/routes";
 import { createTaskRunner } from "../src/tasks/runner";
 import { PROACTIVE_TASK_KIND } from "../src/tasks/state";
@@ -2136,6 +2137,46 @@ describe("#410 : la réponse à une question du collègue IA", () => {
       lastMessageSourceId: `person-response:${key}:deadline`,
     });
     expect(toldElsewhere.slice(from)).toEqual([]);
+  }, 30_000);
+
+  test("#656 : après la suppression du fil, le premier essai clôt l'avis de délai et le signale une fois au journal", async () => {
+    const { task, key } = await answeredQuestion();
+    let tours = 0;
+    let essaisAvis = 0;
+    const tick = answerTick({
+      approvalContinuationRunner: (async () => {
+        tours++;
+        throw new TurnTimedOutError("The turn reached its time limit.");
+      }) as unknown as LanceurDesReprises,
+      recordDeadlineLine: async ({ threadId }) => {
+        essaisAvis++;
+        throw new ThreadNotFoundError(threadId);
+      },
+    });
+
+    await tick(); // La réponse a été reçue. L'avis est en file.
+    const journal = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await tick();
+      expect(await answerRow(key)).toMatchObject({
+        finishedAt: expect.any(Date),
+        claimedBy: null,
+        lastError:
+          "La conversation est introuvable. L'avis de délai est abandonné.",
+      });
+      await tick();
+      expect(essaisAvis).toBe(1);
+      expect(tours).toBe(1);
+      expect(
+        (await conversation(task.channelId))?.lastMessageSourceId,
+      ).not.toBe(`person-response:${key}:deadline`);
+      expect(journal).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(journal.mock.calls[0]![0])).toMatchObject({
+        type: "person-response-deadline-thread-gone",
+      });
+    } finally {
+      journal.mockRestore();
+    }
   }, 30_000);
 
   test("#656 : après une panne d'écriture du délai, seule la ligne de la conversation est reprise", async () => {

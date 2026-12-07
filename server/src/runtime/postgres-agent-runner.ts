@@ -1176,7 +1176,11 @@ export class PostgresAgentRunner extends InMemoryAgentRunner {
     const previous = this.#queues.get(threadId) ?? Promise.resolve();
     const result = previous.then(write);
     const next = result
-      .catch((error) => this.#onWriteError(error, threadId))
+      .catch((error) => {
+        // La boucle qui remet l'avis journalise elle-même l'abandon du fil effacé.
+        if (!(error instanceof ThreadNotFoundError))
+          this.#onWriteError(error, threadId);
+      })
       .finally(() => {
         if (this.#queues.get(threadId) === next) this.#queues.delete(threadId);
       });

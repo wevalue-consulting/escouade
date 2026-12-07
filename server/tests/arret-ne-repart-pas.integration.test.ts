@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
 import {
@@ -42,6 +42,7 @@ import {
 import { createProactiveStore } from "../src/proactive/store";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
 import { createRoutineStore } from "../src/routines/store";
+import { ThreadNotFoundError } from "../src/runtime/local-thread-platform";
 import type { DeadlineLine } from "../src/runtime/postgres-agent-runner";
 import { createTaskRunner } from "../src/tasks/runner";
 import { PROACTIVE_TASK_KIND } from "../src/tasks/state";
@@ -598,9 +599,23 @@ describe("#603 : la routine qui attendait une validation, quand la reprise est a
   /** Un passage de la boucle des reprises, dont le tour repris finit par cette erreur. */
   async function reprendre(
     arret: Error,
-    mode?: "groupe" | "historique indisponible",
+    mode?:
+      | "groupe"
+      | "historique indisponible"
+      | "conversation effacée"
+      | "action en erreur"
+      | "résultat inconnu",
   ) {
     const cas = await routineEnAttente();
+    // La reprise retrouve l'accord consommé par un processus arrêté avant l'écriture du résultat.
+    if (mode === "résultat inconnu")
+      expect(
+        await approvalStore.consume(
+          cas.owner.id,
+          cas.request.id,
+          cas.request.action.actionDigest,
+        ),
+      ).toBe(true);
     const groupe = createGroupStore(database, randomUUID);
     if (mode === "groupe")
       await groupe.append({
@@ -614,6 +629,7 @@ describe("#603 : la routine qui attendait une validation, quand la reprise est a
         details: { approvalId: cas.request.id },
       });
     let pannesRestantes = mode === "historique indisponible" ? 2 : 0;
+    let tentativesAvis = 0;
     const executees: unknown[] = [];
     const avis: DeadlineLine[] = [];
     let tours = 0;
@@ -636,6 +652,7 @@ describe("#603 : la routine qui attendait une validation, quand la reprise est a
           continuation: currentApprovalContext(),
         });
         executees.push(action);
+        if (mode === "action en erreur") throw new Error("Échec de l'envoi.");
         return "Envoyé.";
       },
       database,
@@ -653,6 +670,9 @@ describe("#603 : la routine qui attendait une validation, quand la reprise est a
       }),
       approvalContinuationRunner: tourArrete,
       recordDeadlineLine: async (ligne) => {
+        tentativesAvis += 1;
+        if (mode === "conversation effacée")
+          throw new ThreadNotFoundError(ligne.threadId);
         if (pannesRestantes > 0) {
           pannesRestantes -= 1;
           throw new Error("Historique provisoirement indisponible.");
@@ -685,6 +705,7 @@ describe("#603 : la routine qui attendait une validation, quand la reprise est a
       executees,
       avis,
       tours: () => tours,
+      tentativesAvis: () => tentativesAvis,
       tick,
       passage,
       reprise,
@@ -803,6 +824,24 @@ describe("#603 : la routine qui attendait une validation, quand la reprise est a
       },
     });
   }, 30_000);
+  test.each([
+    ["action en erreur", "L'action validée a échoué.", 1],
+    ["résultat inconnu", "Le résultat de l'action validée est inconnu.", 0],
+  ] as const)(
+    "l'avis au délai distingue %s",
+    async (mode, bilan, executions) => {
+      const cas = await reprendre(
+        new TurnTimedOutError("Délai du tour."),
+        mode,
+      );
+      await cas.tick();
+      const texte = `${bilan} La tâche programmée a atteint son délai avant la fin. Les étapes déjà effectuées ne seront pas répétées.`;
+      expect(cas.avis.map((ligne) => ligne.text)).toEqual([texte]);
+      expect(cas.executees).toHaveLength(executions);
+      expect(cas.tours()).toBe(1);
+    },
+  );
+
   test("le délai clôt la ligne de validation existante du groupe", async () => {
     const cas = await reprendre(
       new TurnTimedOutError("Délai du tour."),
@@ -865,5 +904,45 @@ describe("#603 : la routine qui attendait une validation, quand la reprise est a
     expect(cas.avis).toHaveLength(1);
     expect(cas.tours()).toBe(1);
     expect(cas.executees).toHaveLength(1);
+  });
+
+  test("une conversation effacée clôt l'avis de validation au premier passage", async () => {
+    const journal = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const cas = await reprendre(
+        new TurnTimedOutError("Délai du tour."),
+        "conversation effacée",
+      );
+      expect(cas.reprise).toMatchObject({
+        attempts: 1,
+        claimedBy: null,
+        lastError:
+          "La conversation est introuvable. L'avis de délai est abandonné.",
+      });
+      expect(cas.reprise?.finishedAt).toBeInstanceOf(Date);
+      await database
+        .update(workItems)
+        .set({ runAt: new Date(0) })
+        .where(
+          and(
+            eq(workItems.kind, "approval.resume"),
+            eq(workItems.key, cas.request.id),
+          ),
+        );
+      await cas.tick();
+      expect(cas.tentativesAvis()).toBe(1);
+      expect(cas.avis).toBeEmpty();
+      expect(cas.tours()).toBe(1);
+      expect(cas.executees).toHaveLength(1);
+      expect(
+        journal.mock.calls.map(([ligne]) => JSON.parse(String(ligne))),
+      ).toEqual([
+        expect.objectContaining({
+          type: "approval-deadline-thread-gone",
+        }),
+      ]);
+    } finally {
+      journal.mockRestore();
+    }
   });
 });

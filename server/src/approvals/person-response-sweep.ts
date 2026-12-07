@@ -13,9 +13,10 @@ import { inscrireLArret } from "../agents/tour-arrete";
 import type { AuditStore } from "../audit";
 import type { ChannelStore } from "../channels/routes";
 import type { DeliveryScope } from "../delivery/types";
-import type { DeadlineLine } from "../runtime/postgres-agent-runner";
 import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { ResponsibilityStore } from "../responsibilities/types";
+import { ThreadNotFoundError } from "../runtime/local-thread-platform";
+import type { DeadlineLine } from "../runtime/postgres-agent-runner";
 import { failureReason, plainFailure } from "../tasks/state";
 import type { WorkItem, WorkQueue } from "../work/queue";
 import { PERSON_QUESTION_RETENTION_MS } from "./purge";
@@ -250,6 +251,23 @@ export function createPersonResponseTick(deps: {
         ...line,
       });
     } catch (error) {
+      if (error instanceof ThreadNotFoundError) {
+        if (
+          await approvalQueue.finish({
+            ...ours(item),
+            reason:
+              "La conversation est introuvable. L'avis de délai est abandonné.",
+          })
+        ) {
+          console.warn(
+            JSON.stringify({
+              type: "person-response-deadline-thread-gone",
+              timestamp: new Date().toISOString(),
+            }),
+          );
+        }
+        return;
+      }
       await approvalQueue.release({ ...ours(item), delayMs: 60_000 });
       throw error;
     }

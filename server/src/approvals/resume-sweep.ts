@@ -1,3 +1,4 @@
+import { OUTCOME_UNKNOWN } from "@openbot/shared/approval-outcomes";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { isThreadBusy } from "@openbot/toolkit/lease";
 import {
@@ -31,6 +32,7 @@ import {
 import type { DeliveryScope } from "../delivery/types";
 import { BUSY_RETRY, type BusyRetry } from "../responsibilities/engine";
 import type { ResponsibilityStore } from "../responsibilities/types";
+import { ThreadNotFoundError } from "../runtime/local-thread-platform";
 import type { DeadlineLine } from "../runtime/postgres-agent-runner";
 import { type Repeating, repeatAfterEach } from "../work/loop";
 import {
@@ -195,6 +197,15 @@ const avisDelaiSchema = z.object({
   text: z.string(),
 });
 type AvisDelai = z.infer<typeof avisDelaiSchema>;
+
+function bilanDeValidation(request: ApprovalRecord): string {
+  if (request.decision === "deny") return "L'action a été refusée.";
+  if (request.status !== "consumed") return "La décision est enregistrée.";
+  if (!request.result || request.result.error === OUTCOME_UNKNOWN)
+    return "Le résultat de l'action validée est inconnu.";
+  if (request.result.error !== undefined) return "L'action validée a échoué.";
+  return "Le résultat de l'action validée a été enregistré.";
+}
 
 /** What a resume carries: the request to carry on, and whose it is. */
 const resumePayloadSchema = z.object({
@@ -690,14 +701,7 @@ export function createApprovalResumeTick(deps: {
           ),
         )
         .returning({ id: routineRuns.id });
-      const decision =
-        request.decision === "deny"
-          ? "L'action a été refusée."
-          : request.status === "consumed" &&
-              request.result &&
-              !request.result.error
-            ? "Le résultat de l'action validée a été enregistré."
-            : "La décision est enregistrée.";
+      const decision = bilanDeValidation(request);
       const suite = routine
         ? "La tâche programmée a atteint son délai avant la fin."
         : "Le délai a été atteint avant la fin du travail.";
@@ -745,6 +749,7 @@ export function createApprovalResumeTick(deps: {
   };
 
   const annoncerLeDelai = async (item: WorkItem, avis: AvisDelai) => {
+    let raison: string | undefined;
     try {
       const { ownerUserId, agentId, threadId, runId, enGroupe, text } = avis;
       const id = `approval:${item.key}:deadline`;
@@ -771,16 +776,37 @@ export function createApprovalResumeTick(deps: {
           { id },
         );
     } catch (error) {
-      // La demande est close. La file peut réessayer l'avis avec le même identifiant.
-      await approvalQueue.release({
+      if (error instanceof ThreadNotFoundError) {
+        raison =
+          "La conversation est introuvable. L'avis de délai est abandonné.";
+      } else {
+        // La demande est close. La file peut réessayer l'avis avec le même identifiant.
+        await approvalQueue.release({
+          kind: item.kind,
+          key: item.key,
+          owner: approvalOwner,
+          delayMs: 10_000,
+          reason: "The deadline notice could not be recorded.",
+        });
+        throw error;
+      }
+    }
+    if (
+      !(await approvalQueue.finish({
         kind: item.kind,
         key: item.key,
         owner: approvalOwner,
-        delayMs: 10_000,
-        reason: "The deadline notice could not be recorded.",
-      });
-      throw error;
-    }
+        reason: raison,
+      }))
+    )
+      throw new Error("The approval work lease was lost before completion.");
+    if (raison)
+      console.warn(
+        JSON.stringify({
+          type: "approval-deadline-thread-gone",
+          timestamp: new Date().toISOString(),
+        }),
+      );
   };
 
   /**
@@ -828,11 +854,6 @@ export function createApprovalResumeTick(deps: {
           item,
           avisDelaiSchema.parse(item.payload.avisDelai),
         );
-        await approvalQueue.finish({
-          kind: item.kind,
-          key: item.key,
-          owner: approvalOwner,
-        });
         return "done";
       }
       if (item.cutOff && item.attempts > LAST_RESORT_AFTER) {
@@ -1092,6 +1113,7 @@ export function createApprovalResumeTick(deps: {
           resumeDependencies,
         );
         if (
+          !delaiAtteint &&
           !(await approvalQueue.finish({
             kind: item.kind,
             key: item.key,
