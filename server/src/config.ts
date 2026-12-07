@@ -1867,7 +1867,43 @@ export function loadConfig(
     }),
   };
   if (edition === "personal") personalEditionRequirements(environment, config);
+  refuseSharedComputerForSeveral(environment, config);
   return config;
+}
+
+/**
+ * Escouade (#180) : la phrase du refus de l'ordinateur partagé à plusieurs personnes, mot pour mot.
+ * Exportée pour que les tests la comparent entière.
+ */
+export const SHARED_COMPUTER_REFUSAL =
+  "Plusieurs personnes peuvent se connecter à ce déploiement, et leurs collègues IA partageraient un seul ordinateur (AGENT_COMPUTER_URL) : une commande lancée pour l'une lirait les fichiers et les sessions des autres. Donnez un ordinateur à chaque personne (COMPUTER_SUPERVISOR_URL), ou écrivez OPENBOT_SHARED_COMPUTER=true pour accepter ce partage, puis redémarrez Escouade.";
+
+/**
+ * Escouade (#180, spec 08 §8, question 5 tranchée : (a)) : un seul ordinateur pour plusieurs
+ * personnes refuse le démarrage, sauf acceptation écrite.
+ *
+ * L'ordinateur partagé (`AGENT_COMPUTER_URL` sans superviseur, celui de l'image tout-en-un) sert tous
+ * les collègues IA de toutes les personnes : une commande lancée dans son terminal lit les dossiers
+ * et les sessions de navigateur des autres. Ce n'est pas une frontière de sécurité. Plusieurs
+ * personnes peuvent se connecter dès que le mode mono-utilisateur est éteint, c'est-à-dire dès qu'un
+ * fournisseur d'identité ou une autorité d'organisation est configuré.
+ *
+ * `OPENBOT_SHARED_COMPUTER=true`, et seulement cette valeur, accepte ce partage en connaissance de
+ * cause. Le nom proposé par la spec est gardé : il suit le préfixe `OPENBOT_` des autres variables du
+ * serveur, gardé en v1 (décision 4 de #170). Le superviseur l'emporte quand les deux adresses sont
+ * posées (`computerConfig`) : ce déploiement donne un ordinateur à chaque personne, et démarre.
+ *
+ * La phrase ne cite plus `COMPUTER_SANDBOX_NAMESPACE`, que l'issue nommait : les ordinateurs en
+ * Sandbox sont retirés (#303) et refusent eux-mêmes le démarrage.
+ */
+function refuseSharedComputerForSeveral(
+  environment: Environment,
+  config: Pick<DeploymentConfig, "singleUser" | "computer">,
+): void {
+  if (config.singleUser) return;
+  if (config.computer?.provider !== "shared") return;
+  if (optional(environment, "OPENBOT_SHARED_COMPUTER") === "true") return;
+  throw new Error(SHARED_COMPUTER_REFUSAL);
 }
 
 const PROVIDER_VARIABLE: Record<AuthProviderId, string> = {

@@ -704,6 +704,8 @@ describe("GET /api/setup", () => {
         environment: {
           ...environment,
           AGENT_COMPUTER_URL: "http://localhost:4100",
+          // Escouade (#180) : à plusieurs personnes, l'ordinateur partagé doit être accepté.
+          OPENBOT_SHARED_COMPUTER: "true",
         },
         credentials: [
           {

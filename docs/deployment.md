@@ -27,6 +27,13 @@ docker run -p 3001:3001 --env-file .env \
   -e EMBEDDED_POSTGRES=on -v escouade-data:/var/lib/postgresql escouade
 ```
 
+**Un seul ordinateur pour tous.** L'image embarque un seul ordinateur des collègues IA
+(`AGENT_COMPUTER_URL`), que partagent toutes les personnes. Avec un fournisseur d'identité, donc à
+plusieurs, le serveur refuse de démarrer tant que `.env` ne porte pas `OPENBOT_SHARED_COMPUTER=true`,
+qui accepte ce partage (#180) : une commande lancée pour une personne lirait les fichiers et les
+sessions des autres. Voir le [guide du RSSI](guide/rssi.md#ce-quun-collègue-ia-peut-faire),
+« Isolation ».
+
 Escouade ne publie pas d'image : elle se construit à partir du dépôt (les images de base Ubuntu et Node
 sont tirées au moment de la construction). Pour un déploiement, pousser l'image dans le registre de
 l'administration et la référencer par son empreinte (digest), pas par une étiquette mobile.

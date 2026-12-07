@@ -310,6 +310,8 @@ describe("deployment configuration", () => {
     const config = loadConfig({
       ...baseEnvironment,
       AGENT_COMPUTER_URL: "http://localhost:4100",
+      // Escouade (#180) : Google configuré, l'ordinateur partagé doit être accepté.
+      OPENBOT_SHARED_COMPUTER: "true",
       COMPUTER_SANDBOX: "on",
       COMPUTER_SANDBOX_NAMESPACE: " ",
       COMPUTER_PROVIDER: "",
@@ -983,6 +985,7 @@ describe("deployment configuration", () => {
     const config = loadConfig({
       ...baseEnvironment,
       AGENT_COMPUTER_URL: "http://localhost:4100",
+      OPENBOT_SHARED_COMPUTER: "true",
       COMPUTER_TOKEN: "computer-token",
     });
 
@@ -1048,6 +1051,7 @@ describe("deployment configuration", () => {
     const config = loadConfig({
       ...productionEnvironment,
       AGENT_COMPUTER_URL: "http://localhost:4100",
+      OPENBOT_SHARED_COMPUTER: "true",
       COMPUTER_TOKEN: "computer-token",
     });
 
@@ -1069,6 +1073,7 @@ describe("deployment configuration", () => {
           // Escouade (#179) : hors de la suite de tests, la clé d'exemple refuse le démarrage.
           KEY_ENCRYPTION_KEY: productionEnvironment.KEY_ENCRYPTION_KEY,
           AGENT_COMPUTER_URL: "http://localhost:4100",
+          OPENBOT_SHARED_COMPUTER: "true",
           AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS: "true",
         });
 
@@ -1114,6 +1119,7 @@ describe("deployment configuration", () => {
       const config = loadConfig({
         ...productionEnvironment,
         AGENT_COMPUTER_URL: "http://localhost:4100",
+        OPENBOT_SHARED_COMPUTER: "true",
         AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS: value,
       });
 

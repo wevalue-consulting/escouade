@@ -16,8 +16,8 @@ Albert pour les modèles, ProConnect pour la connexion, La Suite numérique pour
 ## Présentation
 
 Escouade met à la disposition des agents publics des **collègues IA** qui recherchent, lisent,
-rédigent et mettent à jour leurs outils de travail. Chaque collègue IA dispose de son propre poste de
-travail isolé. Chaque action est soumise à une règle avant exécution et consignée dans un registre
+rédigent et mettent à jour leurs outils de travail. Chaque personne dispose de son propre poste de
+travail, que partagent ses collègues IA. Chaque action est soumise à une règle avant exécution et consignée dans un registre
 d'audit. Les actions sensibles (envoyer, partager, supprimer, publier, payer, changer un identifiant
 ou un paramètre de sécurité) attendent la validation de l'agent, à chaque fois tant que
 l'administrateur n'a pas rouvert leur catégorie.
@@ -60,9 +60,13 @@ Le serveur conserve les conversations dans sa propre base et démarre sans aucun
 
 ## Ce que fait Escouade
 
-- **Un poste par collègue IA.** Un superviseur crée un conteneur par personne, avec un dossier et un
-  profil de navigateur pour chacun de ses collègues IA ; un collègue IA marqué « isolé » reçoit son
-  propre conteneur. `COMPUTER_RUNTIME=runsc` exécute les conteneurs sous gVisor.
+- **Un poste par personne.** Le superviseur (`COMPUTER_SUPERVISOR_URL`) crée un conteneur par
+  personne, avec un dossier et un profil de navigateur pour chacun de ses collègues IA, sans
+  frontière entre eux ; un collègue IA marqué « Isolé » reçoit son propre conteneur, partagé par
+  toutes les personnes qui l'utilisent. L'ordinateur partagé (`AGENT_COMPUTER_URL`, image
+  tout-en-un) sert tout le monde : à plusieurs personnes, le serveur refuse d'y démarrer sans
+  `OPENBOT_SHARED_COMPUTER=true`. `COMPUTER_RUNTIME=runsc` exécute les conteneurs sous gVisor, ce
+  qui isole le conteneur de l'hôte, pas les collègues IA entre eux.
 - **Un terminal, pas seulement un navigateur.** Un collègue IA peut lancer une commande dans son
   espace de travail. La commande passe par la même passerelle que le reste : une règle peut l'interdire,
   et elle reste au registre.

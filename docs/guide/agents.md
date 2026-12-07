@@ -239,8 +239,19 @@ déploiements, un collègue IA créé dans l'interface ne peut pas encore l'êtr
 
 ## Voir ce qu'il fait
 
-**Disponible.** Chaque collègue IA travaille sur un poste isolé, avec un navigateur, des fichiers et
-des outils. À côté de la conversation :
+**Disponible.** Chaque collègue IA travaille sur un poste, avec un navigateur, des fichiers et des
+outils. Ce poste n'est pas à lui seul :
+
+- avec le superviseur (`COMPUTER_SUPERVISOR_URL`), vous avez un poste, que partagent tous vos
+  collègues IA. Chacun y a son dossier et son profil de navigateur, mais une commande lancée par
+  l'un peut lire les fichiers et les sessions des autres ;
+- un collègue IA marqué « Isolé » a son propre poste, partagé par toutes les personnes qui
+  l'utilisent, avec les comptes connectés dessus ;
+- sur l'ordinateur partagé (`AGENT_COMPUTER_URL`, l'image tout-en-un), un seul poste sert tout le
+  monde. À plusieurs personnes, Escouade ne démarre ainsi que si l'exploitant l'a accepté
+  (`OPENBOT_SHARED_COMPUTER=true`).
+
+Le guide du RSSI en donne le détail (« Isolation »). À côté de la conversation :
 
 - l'**écran** montre ce qu'il regarde ;
 - la liste **Activité** montre ce qu'il a lancé, lu et enregistré dans cette conversation.
