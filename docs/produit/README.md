@@ -25,7 +25,7 @@ renvoient à leur spec ; l'ordre de travail reste celui du Project.
 | [13](13-connexions-sans-redemander.md) | Des connexions sans redemander | v1 (guide, nom d'utilisateur masqué, demande échue fermée, puis l'accord sans navigateur), plus tard (l'accord dans la conversation ouverte) | hors lot |
 | [14](14-lui-parler-pendant-qu-il-travaille.md) | Lui parler pendant qu'il travaille | v1 (l'envoi en groupe, la réponse à une question pendant un autre tour, la file sur le serveur, le message remis entre deux pas, les réactions), plus tard (la remise en groupe, les collègues IA externes, la voix) ; Slack et Teams selon la question 7 | hors lot |
 | [15](15-une-conversation-par-collegue.md) | Une conversation par collègue IA | v1 (une ligne par collègue IA, reprendre le sujet en cours), pilote administration (le résumé, la coupe automatique, la conversation d'un seul tenant), à confirmer par Félix | hors lot |
-| [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, le plafond de profondeur à 2), à confirmer par Félix | hors lot |
+| [16](16-sans-chef-d-equipe-marque.md) | Des collègues IA qui se consultent, sans chef d'équipe marqué | v1, en tête (retirer le marqueur, la consultation par le droit `bot`, chaque tour de groupe compté au budget), à confirmer par Félix | hors lot |
 
 Prérequis communs :
 
@@ -62,9 +62,9 @@ gardé comme une conversation d'aujourd'hui, avec un résumé porté d'un sujet 
 et 2 passent en v1, avant l'ouverture aux Valuers ; les issues 3 à 5, au pilote administration.
 
 La spec 16 retire le marqueur de chef d'équipe : un collègue IA consulte ceux qu'il peut solliciter,
-par le seul droit `bot`, et « Chef d'équipe » devient un collègue IA ordinaire du paquet. Le
-plafond de profondeur passe à 2, une fois chaque tour de groupe compté au budget. Yacine l'a
-décidée en v1, en tête de la liste, le 7 décembre 2026 ; à confirmer par Félix.
+par le seul droit `bot`, et « Chef d'équipe » devient un collègue IA ordinaire du paquet. Elle ferme
+aussi un trou du budget de jetons : un tour de groupe lancé par `@Nom` n'y est pas compté. Yacine
+l'a décidée en v1, en tête de la liste, le 7 décembre 2026 ; à confirmer par Félix.
 
 Chaque découpage donne les prérequis de chaque issue et le dépôt où elle vit.
 
@@ -152,8 +152,8 @@ compréhension, conception, structure, style), relisent le document sans l'histo
   par Félix.
 - 7 décembre 2026 : Yacine, mainteneur, trouve le marqueur de chef d'équipe difficile à gérer et
   mal compris. Il décide de le retirer, d'autoriser la consultation par le seul droit `bot`, de
-  garder « Chef d'équipe » comme un collègue IA ordinaire, de passer le plafond de profondeur à 2,
-  et de faire passer ces issues en premier. Spec 16 écrite le même jour
+  garder « Chef d'équipe » comme un collègue IA ordinaire, et de faire passer ces issues en premier.
+  Il garde le plafond de profondeur à 1. Spec 16 écrite le même jour
   ([#554](https://github.com/wevalue-consulting/escouade/issues/554)), issues #562, #563 et #564.
   À confirmer par Félix.
 
@@ -192,7 +192,6 @@ Les mots de l'interface suivent le
 | Spécialiste | Un collègue IA qu'un autre consulte. | |
 | Équipe | Les collègues IA qu'un collègue IA peut solliciter, c'est-à-dire ses droits `bot`. | droits `bot` (`botsReachableFrom`) |
 | Passage de relais | Un collègue IA en fait intervenir un autre, qui répond plus tard dans la conversation. | `message_bot`, `handoff` |
-| Plafond de profondeur | Combien de fois une demande passe d'un collègue IA à un autre, par relais ou par `@Nom` en groupe : 2 par défaut (spec 16). | `BOT_HANDOFF_MAX_DEPTH` |
 | Sous-agent | Une nouvelle exécution d'un collègue IA, lancée par lui pour une partie de son travail ; il attend sa réponse. | `run_subagent` |
 | Consultation | Un appel de `run_subagent` qui lance l'exécution d'un collègue IA que le demandeur peut solliciter, au lieu d'une copie de lui (specs 01 et 16). | `run_subagent`, paramètre `colleague` |
 | Fil | La trace, en lecture, de l'exécution d'un sous-agent ou d'une consultation. Ce n'est pas une conversation ; son libellé dans l'interface suivra le glossaire. Les specs 14 et 15 disent aussi « fil » pour le fil d'exécution d'une conversation, jamais à l'écran. | `thread` du sous-agent ; `thread` d'une conversation |

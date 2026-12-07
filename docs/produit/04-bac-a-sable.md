@@ -261,7 +261,7 @@ l'exploitant ne croie pas actif un réglage que le mode coupe :
 - une autre application que Grist, un agent externe, une routine ou un point de suivi activé ;
 - une notification, la téléphonie, la dictée ou la voix ;
 - des relais entre collègues : `BOT_HANDOFF_MAX_DEPTH` ou `BOT_HANDOFF_MAX_PER_RUN` différent de 0
-  (défauts 2 et 3 depuis la spec 16, `server/src/config.ts:516-517`) ;
+  (défauts 1 et 3, `server/src/config.ts:516-517`) ;
 - un fournisseur d'identité autre que ProConnect (Google, Microsoft, Okta), `SCIM_BEARER_TOKEN`, ou
   `OPENBOT_SINGLE_USER` ;
 - une adresse de `INITIAL_ADMIN_EMAILS` sur le domaine des comptes jetables (point 4) ;

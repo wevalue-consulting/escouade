@@ -7,11 +7,12 @@ Statut : en revue. Écrite le 7 décembre 2026
 ([#554](https://github.com/wevalue-consulting/escouade/issues/554)). Yacine, mainteneur, trouve le
 marqueur de chef d'équipe difficile à gérer et mal compris, et constate qu'ailleurs des agents se
 parlent entre eux sans rôle désigné. Il décide le même jour : retirer le marqueur, autoriser la
-consultation par le seul droit `bot`, garder un collègue IA « Chef d'équipe » ordinaire, passer le
-plafond de profondeur à 2, et faire passer ces issues en premier pour sortir le marqueur du code
-vite. Décision de Yacine, à confirmer par Félix : une décision produit de Yacine seul n'est pas
-appliquée d'office (`PILOTAGE.md` du dépôt de l'instance WeValue). Les références au code sont
-relues sur `main` au commit `df46afb`.
+consultation par le seul droit `bot`, garder un collègue IA « Chef d'équipe » ordinaire, et faire
+passer ces issues en premier pour sortir le marqueur du code vite. Il avait aussi demandé de passer
+le plafond de profondeur à 2 ; il le garde à 1 le même jour (question 4). Décision de Yacine, à
+confirmer par Félix : une décision produit de Yacine seul n'est pas appliquée d'office
+(`PILOTAGE.md` du dépôt de l'instance WeValue). Les références au code sont relues sur `main` au
+commit `df46afb`.
 
 Étape (questions 1 à 5) : v1, en tête de la liste. Lot : hors lot.
 
@@ -35,8 +36,9 @@ répartit une demande, consulte et fait la synthèse. Seul le marqueur part. Le 
 mesuré par #138, ne change pas : le collègue « Chef d'équipe » du paquet par défaut consulte
 toujours les quatre spécialistes.
 
-Le plafond de profondeur vaut 1 : un collègue à qui l'on passe la parole ne peut ni la rendre ni la
-passer à un autre. Yacine veut des échanges plus naturels entre collègues IA : il passe à 2.
+Le plafond de profondeur reste à 1 : un collègue IA à qui l'on passe la parole ne la passe pas plus
+loin. En regardant ce qu'il faudrait pour le monter, on a trouvé un trou dans le budget de jetons,
+qui existe déjà à 1 : un tour de groupe lancé par `@Nom` n'est pas compté. L'issue 1 le ferme.
 
 ## Objectifs et non-objectifs
 
@@ -48,7 +50,8 @@ Objectifs :
   l'accueil.
 - Le collègue IA « Chef d'équipe » du paquet par défaut reste : un collègue ordinaire qui peut
   solliciter les quatre spécialistes.
-- Un échange de plus entre collègues IA : plafond de profondeur à 2.
+- Chaque tour de groupe compté au budget de jetons, y compris celui qu'un collègue IA lance par
+  `@Nom`.
 - Les mêmes garde-fous : consultation en lecture seule, réponse dans l'enveloppe de contenu non
   fiable, plafonds, registre, et budget de jetons sur chaque tour.
 - Sortir le marqueur du code vite : trois issues, dont deux démarrent tout de suite.
@@ -62,8 +65,7 @@ Non-objectifs :
   (`app/src/components/agents/colleague-face.tsx:36-45`, `:60-87`).
 - Renommer le code : `equipe.ts`, `chef`, `consignesDuChef` et les commentaires gardent leurs noms.
   Seuls changent les textes qu'une personne ou le modèle lit.
-- Une détection de boucles entre collègues IA : les plafonds bornent une chaîne (« Ce qu'on
-  change », 4).
+- Monter le plafond de profondeur : il reste à 1 (question 4).
 - Une migration de la base : les clés laissées en base ne servent plus (« Ce qu'on change », 2).
 
 ## Ce qui existe déjà
@@ -282,40 +284,22 @@ L'écran cesse de lire et d'écrire le marqueur. Il passe avant l'issue 3, qui r
   pastille : il part, ou il est justifié par un autre usage des mêmes jetons.
 - Avant de toucher à l'interface, Modern Web Guidance, comme le dit `CLAUDE.md`.
 
-### 4. Le plafond de profondeur à 2 (issue 1)
+### 4. Chaque tour de groupe compté au budget (issue 1)
 
-- **Avant de monter le plafond**, chaque tour de groupe adressé par un collègue IA passe le contrôle
-  du budget, comme un relais vers l'avant (question 14). Le tour qu'un `@Nom` lance est un nouveau
-  tour, pas la suite d'un tour admis ; le déclencheur qu'il porte (`group.ts:942`) est choisi dans
-  l'issue. Un tour refusé pour le budget se montre comme le refus d'un tour de profondeur 0.
-- **Le second saut, éprouvé avant d'être ouvert** : en groupe, A écrit `@B`, B écrit `@A`, A répond,
-  et une troisième mention est refusée ; par relais, A→B→C, la réponse de C arrive dans la
-  conversation de A, et l'avis d'échec de B→C aussi ; un B relancé ne redemande pas à C ce qu'il lui
-  a déjà demandé. Ce qu'un test montre faux se corrige dans l'issue.
-- **Le défaut** passe à 2 (`server/src/config.ts:516`, avec le commentaire de `:183-186`), dans
-  `docs/configuration.md:49` et dans les deux tests qui le vérifient. Le bac à sable public garde 0
-  (spec 04).
-- **Pire cas** de tours de collègues IA pour un seul message (N collègues dans le groupe, trois
-  mentions au plus par tour, sans les sous-agents) :
-
-  | Cas | Plafond 1 | Plafond 2 |
-  |---|---|---|
-  | Groupe de 2 | 4 | 6 |
-  | Groupe de 3 | 9 | 21 |
-  | Groupe de 4 | 16 | 52 |
-  | Conversation directe, par relais | 4 | 13 |
-
-  Le budget de jetons par personne borne la dépense, une fois le trou fermé.
-- **Le guide** dit qu'un collègue à qui l'on a passé la parole peut la passer une fois de plus
-  (`docs/guide/agents.md:627-630`).
+- Un tour de groupe adressé par un collègue IA passe le contrôle du budget, comme un relais vers
+  l'avant (question 14). Le tour qu'un `@Nom` lance est un nouveau tour, pas la suite d'un tour
+  admis ; le déclencheur qu'il porte (`group.ts:942`) est choisi dans l'issue. Un tour refusé pour
+  le budget se montre comme le refus d'un tour de profondeur 0.
+- Le plafond de profondeur ne change pas.
+- Le guide des administrateurs dit que le budget compte aussi ces tours
+  (`docs/guide/administrateurs.md:578-610`).
 
 ### 5. Les documents
 
-- Le guide, dans chaque issue, au même commit : `docs/guide/agents.md` (issues 1 et 2),
-  `docs/guide/administrateurs.md` et `docs/guide/evaluation.md` (issue 3).
-- Dans cette PR : un renvoi vers cette spec en tête des specs 01, 02, 03, 07, 10 et 11, le défaut du
-  plafond dans la spec 04, le README des specs (tableau, prérequis, jalon, historique, vocabulaire)
-  et `docs/v1.md`.
+- Le guide, dans chaque issue, au même commit : `docs/guide/administrateurs.md` (issues 1 et 3),
+  `docs/guide/agents.md` (issue 2) et `docs/guide/evaluation.md` (issue 3).
+- Dans cette PR : un renvoi vers cette spec en tête des specs 01, 02, 03, 07, 10 et 11, le README
+  des specs (tableau, prérequis, jalon, historique, vocabulaire) et `docs/v1.md`.
 - Hors de ce dépôt, pour le pilotage : le paragraphe « Le différenciant d'Escouade » de
   `PILOTAGE.md` (dépôt de l'instance), et le texte de #128, #138 et #152, qui disent « chef
   d'équipe » au sens du marqueur.
@@ -328,8 +312,20 @@ L'écran cesse de lire et d'écrire le marqueur. Il passe avant l'issue 3, qui r
    c'est ce qui n'est pas compris aujourd'hui.
 3. **La consultation sans droit**, tout collègue consultant tout collègue. L'administrateur perdrait
    la main sur qui lit quoi pour qui.
-4. **Un plafond à 3 ou plus.** Un groupe de quatre collègues irait de 16 à plus de 150 tours au pire
-   pour un message. On mesure d'abord à 2 (#128).
+4. **Un plafond de profondeur à 2.** Demandé puis écarté le même jour (question 4). Il multiplie les
+   tours de collègues IA pour un seul message (N collègues dans le groupe, trois mentions au plus
+   par tour, sans les sous-agents) :
+
+   | Cas | Plafond 1 | Plafond 2 |
+   |---|---|---|
+   | Groupe de 2 | 4 | 6 |
+   | Groupe de 3 | 9 | 21 |
+   | Groupe de 4 | 16 | 52 |
+   | Conversation directe, par relais | 4 | 13 |
+
+   Il ouvre aussi le second saut, jamais servi (avis d'échec, nouvel essai). La revue de #68 (4
+   décembre 2026, point M5) l'avait déjà retiré de la v1 : « un spécialiste ne délègue pas » tient
+   par les droits, pas par la profondeur.
 5. **Refuser un paquet qui déclare encore `team_lead`.** Le serveur ne démarrerait pas, pour une clé
    qui n'accorde plus rien.
 6. **Une migration qui purge les clés.** Elle toucherait `server/drizzle/` pour des clés que plus
@@ -341,8 +337,7 @@ L'écran cesse de lire et d'écrire le marqueur. Il passe avant l'issue 3, qui r
 |---|---|
 | Plus de collègues peuvent consulter : un contenu piégé lu par un collègue consulté atteint un collègue qui a des applications. | Les droits restent accordés par un administrateur ; la consultation reste en lecture seule, sa réponse dans l'enveloppe ; l'avertissement de #151 vaut pour tout collègue concerné ; la porte de chaque appel ne change pas. |
 | La section `consultation` allonge le prompt d'un collègue qui a des droits `bot` (environ 250 à 300 jetons, plus une ligne par collègue). | Seul un collègue qui a des droits la lit ; dans le paquet par défaut, seul `chef-equipe`. |
-| Le plafond à 2 multiplie les tours (tableau ci-dessus). | Le budget contrôlé sur chaque tour de groupe, avant de monter le plafond ; le plafond par tour ; la mesure de #128. |
-| Le second saut emprunte des chemins jamais servis (avis d'échec, nouvel essai). | Ils sont testés dans l'issue 1, avant le défaut à 2. |
+| Une personne au bout de son budget voit des tours de groupe refusés qui passaient jusque-là. | C'est le but : le budget vaut pour tous ses tours. Le refus se montre comme celui d'un tour de profondeur 0. |
 | Un paquet client qui ne met pas son coordinateur en tête change la cible de l'accueil. | Le guide des administrateurs dit que l'ordre du paquet décide ; le paquet de l'instance WeValue n'a pas de chef d'équipe. |
 | Entre l'issue 2 et l'issue 3, un administrateur ne peut plus marquer ni démarquer. | Le chef du paquet reste marqué par le paquet et consulte ; l'issue 3 suit. |
 | Les lignes du registre déjà écrites deviennent illisibles. | Les deux types et leurs mots restent. |
@@ -357,7 +352,8 @@ Le 7 décembre 2026, par Yacine, mainteneur. À confirmer par Félix.
 2. **La consultation est autorisée par le seul droit `bot`.**
 3. **Le collègue « Chef d'équipe » du paquet par défaut reste**, comme un collègue ordinaire qui
    peut solliciter les quatre spécialistes.
-4. **Le plafond de profondeur passe à 2.** C'est l'inverse du point M5 de la relecture de #68.
+4. **Le plafond de profondeur reste à 1.** Yacine avait d'abord demandé 2 ; il revient dessus le
+   même jour, en apprenant que la revue de #68 (4 décembre 2026, point M5) l'avait retiré de la v1.
 5. **Étape : v1, en tête de la liste**, pour sortir le marqueur du code vite.
 
 ### Proposées
@@ -374,8 +370,8 @@ Le 7 décembre 2026, par Yacine, mainteneur. À confirmer par Félix.
 12. L'accueil suit l'ordre du paquet, et le paquet par défaut met `chef-equipe` en premier.
 13. Le texte de « Demander à » dit « Un collègue IA vous a consulté », sans nom : le nom demanderait
     un champ de plus dans la demande.
-14. Le trou du budget se ferme dans l'issue 1, avant le défaut à 2 : chaque tour de groupe adressé
-    par un collègue IA passe le contrôle.
+14. Le trou du budget se ferme dans l'issue 1 : chaque tour de groupe adressé par un collègue IA
+    passe le contrôle.
 15. `mutants-chef-equipe.ts` garde son nom et les mutants de l'origine des droits `bot`.
 16. Dans l'édition personnelle, chaque collègue intégré consulte les autres : accepté.
 17. Les issues 1 et 3 portent le label `zone-sensible` et attendent la revue de Clément : elles
@@ -384,8 +380,7 @@ Le 7 décembre 2026, par Yacine, mainteneur. À confirmer par Félix.
 ### Plus tard
 
 - Un béret dessiné sur une tête, si l'on veut reconnaître le coordinateur d'un coup d'œil.
-- Un plafond à 3, après la mesure de #128.
-- Une détection de boucles entre collègues IA.
+- Un plafond de profondeur à 2, après la mesure de #128 et des tests du second saut.
 - Renommer les noms du code (`equipe.ts`, `chef`, `consignesDuChef`).
 
 ## Terminé quand
@@ -405,14 +400,10 @@ Le 7 décembre 2026, par Yacine, mainteneur. À confirmer par Félix.
 7. L'avertissement de #151 s'affiche pour un collègue qui a une application et un droit `bot`, et
    pour lui seul. Testé.
 8. Chaque tour de groupe adressé par un collègue IA passe le contrôle du budget. Testé.
-9. Avec le défaut à 2 : en groupe, B rend la parole à A, et la mention suivante est refusée avec
-   `depth_cap` ; par relais, A→B→C rend la réponse de C dans la conversation de A ; un B relancé ne
-   redemande pas à C. Testé.
-10. Le défaut vaut 2 dans le code, `docs/configuration.md` et les tests.
-11. Les bancs `mutants-chef-equipe.ts` et `mutants-consultation.ts` passent à sec, et leurs mutants
-    modifiés ou nouveaux sont tués.
-12. Le paquet de test de l'évaluation se charge, et `cas.ts` trouve les spécialistes par `can_ask`.
-13. Les pages du guide le disent.
+9. Les bancs `mutants-chef-equipe.ts` et `mutants-consultation.ts` passent à sec, et leurs mutants
+   modifiés ou nouveaux sont tués.
+10. Le paquet de test de l'évaluation se charge, et `cas.ts` trouve les spécialistes par `can_ask`.
+11. Les pages du guide le disent.
 
 ## Découpage en issues
 
@@ -420,10 +411,10 @@ Les trois issues sont en v1, en tête de la liste (question 5), à confirmer par
 et 2 démarrent tout de suite. L'issue 3 se développe en même temps, mais se fusionne après
 l'issue 2 : l'écran cesse d'écrire le marqueur avant que la route disparaisse.
 
-1. **Plafond de profondeur à 2 : chaque tour de groupe compté au budget, le second saut éprouvé**
-   ([#562](https://github.com/wevalue-consulting/escouade/issues/562))
-   (« Ce qu'on change », 4). Zone sensible : proposée (question 17). Prérequis : aucun. Dépôt :
-   escouade. Le guide `docs/guide/agents.md` et `docs/configuration.md`.
+1. **Chaque tour de groupe adressé par un collègue IA compté au budget de jetons**
+   ([#562](https://github.com/wevalue-consulting/escouade/issues/562)) (« Ce qu'on change », 4).
+   Zone sensible : proposée (question 17). Prérequis : aucun. Dépôt : escouade. Le guide
+   `docs/guide/administrateurs.md`.
 2. **Retirer le chef d'équipe de l'écran : droits, visages, accueil et textes**
    ([#563](https://github.com/wevalue-consulting/escouade/issues/563)) (« Ce qu'on
    change », 3). Zone sensible : non. Prérequis : aucun ; se fusionne avant l'issue 3. Dépôt :
