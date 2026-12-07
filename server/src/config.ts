@@ -1940,8 +1940,10 @@ function recorderExtraExtensionIds(environment: Environment): string[] {
 function memorySourceDefaults(environment: Environment): boolean {
   const value = optional(environment, "OPENBOT_MEMORY_SOURCE_DEFAULTS");
   if (value === undefined || value === "true" || value === "1") return true;
-  if (value === "false" || value === "0") return false;
-  throw new Error(
-    `La valeur “${value}” de OPENBOT_MEMORY_SOURCE_DEFAULTS n'est pas reconnue : les valeurs admises sont true, 1, false et 0.`,
-  );
+  if (value !== "false" && value !== "0")
+    throw new Error(
+      `La valeur “${value}” de OPENBOT_MEMORY_SOURCE_DEFAULTS n'est pas reconnue : ` +
+        "les valeurs admises sont true, 1, false et 0.",
+    );
+  return false;
 }
