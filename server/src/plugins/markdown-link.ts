@@ -262,7 +262,8 @@ export function sansEchappementMarkdown(texte: string): string {
 }
 
 /**
- * Les arguments d'un `create_draft` (Microsoft 365, messagerie), le sujet et le corps passés par
+ * Les arguments d'un `create_draft` (Microsoft 365, messagerie) ou d'un `send_mail` (messagerie,
+ * depuis #412), le sujet et le corps passés par
  * {@link sansEchappementMarkdown}, ou null quand ils ne changent pas (#367, point 6). Lu avant la
  * carte (`readBeforeApproval`) : la carte, la règle et l'écriture voient les mêmes arguments, et la
  * personne valide le brouillon tel qu'il s'écrira. Les autres arguments ne changent pas.

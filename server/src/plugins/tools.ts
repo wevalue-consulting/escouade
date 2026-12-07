@@ -638,7 +638,8 @@ function failedCall(error: unknown, botId: string): string {
    * CRITERION. Nothing on the `isDeploymentFault` shelf may have its message relayed from here,
    * whatever it says.
    *
-   * REASON. The branch below hands `error.message` to the model, which is right for a vendor's own
+   * REASON. The branch below hands `error.message` to the model (on one line, bounded, escaped, and
+   * not at all when it carries an address, since #412), which is right for a vendor's own
    * words — that is somebody else's software explaining itself, and the diagnosis is worth having.
    * These are not that. `ServerRowAmbiguousError` names two of our columns and tells the reader to
    * rename a row or correct its provenance: an instruction only an operator can carry out, arriving
