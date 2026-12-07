@@ -2201,7 +2201,11 @@ pu inscrire N étapes de ce retrait. Elles ont bien eu lieu, et le journal du se
 registre n'a pas pu écrire. » Le journal du serveur porte une ligne par étape manquée
 (`connector-retire-not-recorded` ou `connector-removal-not-recorded`), sans jeton ni adresse.
 Recommencer le retrait n'est pas nécessaire : rien n'est resté en place. Avant #522, le retrait
-s'arrêtait au premier échec du registre, et les accès suivants restaient valables.
+s'arrêtait au premier échec du registre, et les accès suivants restaient valables. Une réserve,
+pour le retrait d'un connecteur seulement : les applications sœurs qu'un courtier ferme avec lui,
+quand elles partagent une connexion chez lui (Arcade), sont inscrites par un autre chemin ; un
+registre qui y échoue arrête encore le retrait, qu'un second retrait finit. Chez Composio, il n'y
+en a pas.
 
 **Une reconnexion (#354).** Le nouveau jeton remplace l'ancien dans le coffre, mais Escouade ne
 révoque pas l'ancien chez Notion, par arbitrage du pilote. Que cette révocation ne retire pas aussi

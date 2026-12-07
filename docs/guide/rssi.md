@@ -357,7 +357,12 @@ ligne.
       connecteur), avec le genre de l'événement, sa cible et son contenu tel que le registre l'aurait
       écrit : identifiants et mots d'une liste fermée, jamais un jeton ni une adresse. Rien n'est
       redemandé au fournisseur. Le retrait par l'annuaire (SCIM) n'a pas d'administrateur à qui le
-      dire : seul le journal du serveur l'écrit.
+      dire : seul le journal du serveur l'écrit. **Une réserve, pour le retrait d'un connecteur
+      seulement** : les applications sœurs qu'un courtier ferme avec lui, quand elles partagent une
+      connexion chez lui (le cas d'Arcade), sont inscrites par un autre chemin, que #522 n'a pas
+      changé. Un registre qui y échoue arrête encore le retrait, avant que le connecteur ne soit
+      retiré, et un second retrait le finit. Chez Composio, chaque application est sa propre
+      connexion : il n'y a pas d'application sœur, et la réserve ne joue pas.
     - **Révocation d'un identifiant** (Identifiants › Révoquer) : le jeton d'une personne comme tout
       autre identifiant (une clé de modèle, par exemple) répond comme révoqué, avec le registre en
       échec dit à part. Avant #522, un identifiant qui n'est pas le jeton d'une personne faisait
