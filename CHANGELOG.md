@@ -1777,6 +1777,314 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
   - **Le test du plafond de l'OCR échoue sur le nombre de PDF admis**, en une seconde, et non plus
     sur son délai de 5 s quand le plafond manque.
   - **L'en-tête de `transient.ts` dit tout ce qui est relancé**, comme le guide du RSSI depuis #389.
+- **Couleurs d'état : les composants prennent les jetons du thème** (#65) : `--success`,
+  `--success-surface`, `--warning`, `--warning-surface`, `--destructive`, `--decision`,
+  `--decision-surface` et `--link`, dont le contraste AA est vérifié en clair et en sombre par
+  `design-tokens.test.ts`. Plus aucune teinte de la palette de Tailwind ne dit un état dans
+  `app/src`, et un test le vérifie, sans exception depuis que la pastille « Connecté » des
+  connexions est passée à `bg-success` (`bg-emerald-500` ne faisait qu'environ 2,46:1 sur blanc,
+  sous les 3:1 d'un élément non textuel).
+- **Défauts fermés : aucune clé de modèle sans adresse** (#175, spec 08 §1).
+  - **Une clé de modèle posée sans l'adresse de son fournisseur refuse le démarrage** :
+    `OPENAI_API_KEY` sans `OPENAI_BASE_URL`, ou `ANTHROPIC_API_KEY` sans `ANTHROPIC_BASE_URL`. Le
+    message donne l'adresse à écrire (Albert, OpenAI ou Anthropic). Sans adresse, la bibliothèque
+    prenait celle d'OpenAI ou d'Anthropic, et une clé Albert y partait avec les conversations. **Un
+    essai rapide avec une seule clé OpenAI ne démarre plus** : écrire
+    `OPENAI_BASE_URL=https://api.openai.com/v1`. Sans clé ni adresse, le serveur démarre comme
+    avant, et aucun appel au modèle ne part. L'instance WeValue, dont l'adresse est écrite, n'est
+    pas touchée.
+  - **Une clé de genre « Modèle » enregistrée dans Administration > Identifiants sans adresse est
+    ignorée** : le démarrage l'avertit (journal `model-credential-without-address`), et chaque
+    appel au modèle est refusé avec un texte qui dit la variable à écrire. Le démarrage ne refuse
+    pas, pour que l'administrateur puisse ouvrir l'écran qui la retire. L'écran refuse d'en
+    enregistrer une tant que l'adresse n'est pas écrite, et suggère « Albert » comme fournisseur.
+  - **Plus aucune adresse par défaut** : titres, choix du destinataire, apprentissage, résumé d'un
+    appel vocal, liste des modèles et vérification au démarrage, pour OpenAI comme pour Anthropic.
+    Le petit modèle de routage deviné (`gpt-6-luna`, `claude-haiku-5-5`) est retiré : sans
+    `ROUTER_MODEL`, le routage prend le modèle des collègues IA.
+  - **`agent-bot` refuse de démarrer sans `OPENAI_BASE_URL`.**
+  - Le guide du RSSI n'a plus d'exception à sa règle de tête ni de « Limite connue » sur les
+    appels aux modèles.
+- **Défauts fermés : l'ordinateur des collègues IA ne joint que les sites admis** (#176, spec 08
+  §2). **Change le défaut de tous les déploiements.**
+  - **Après la mise à jour, un collègue IA ne lit plus aucune page tant qu'aucun site n'est admis**
+    (Veille, lecture des résultats de recherche, recherche de la barre d'adresse chez Qwant). Sans
+    politique d'organisation ni de groupe en base, la politique réseau est une liste d'autorisation
+    vide (`allowlist_only` sans règle), et non plus « tout autoriser ». La politique est en base
+    (`network_policies`) et se règle dans **Administration → Ordinateurs → Réseau** : aucune variable
+    ni le paquet ne la posent. **Avant d'installer cette version**, un administrateur de chaque
+    instance sans politique pose sa liste, ou « Autoriser tout accès au réseau » pour garder l'accès
+    d'aujourd'hui. Le guide de l'administrateur donne une liste d'exemple (sites publics de l'État).
+  - Une navigation hors liste est refusée par le serveur : « <site> n'est pas sur la liste des sites
+    autorisés de ce déploiement. Un administrateur peut l'ajouter dans Administration > Ordinateurs >
+    Réseau. » « Ce qui se passerait » dit le même refus, et l'écran Réseau dit « Aucune politique :
+    les ordinateurs des collègues IA ne joignent aucun site. Ajoutez une liste d'autorisation pour
+    l'organisation. »
+  - La recherche par SearXNG, faite par le serveur, ne change pas. La capacité « Cloud network
+    access » désactivée donne toujours `deny_all`. Une connexion directe du terminal contourne la
+    liste, comme avant : la fermeture au niveau du réseau reste à #12.
+- **Validations : les actions sensibles demandent à chaque fois par défaut** (#177, spec 08 §3) :
+  sans réglage de l'administrateur, supprimer, envoyer, partager, publier, payer, changer un
+  identifiant ou un paramètre de sécurité valent « Demander à chaque fois ». La carte n'offre que
+  « Autoriser une fois » et « Refuser », et le serveur refuse « Pour cette conversation » et
+  « Toujours ici ». L'écran **Administration → Validations → Actions soumises à validation** marque
+  ce réglage « (par défaut) » ; « Les membres choisissent » rouvre une catégorie. Le défaut est lu,
+  jamais écrit : une catégorie déjà réglée garde son réglage. Une règle « Vous laisser la main », d'équipe ou personnelle, garde son effet, sous le défaut comme sous un « Demander à
+  chaque fois » choisi par l'administrateur.
+  - **Les « Toujours ici » et « Pour cette conversation » déjà donnés pour une catégorie cessent de
+    s'appliquer** dès la mise à jour, sauf dans une catégorie que l'administrateur a réglée sur
+    « Les membres choisissent ». Ils ne sont pas effacés : ils reprennent effet si l'administrateur
+    rouvre la catégorie. Prévenez les personnes qui s'en servent avant de déployer.
+  - Les guides disent la politique d'action telle qu'elle est : la politique livrée autorise tout
+    (`allow: ["true"]`), et ce sont les validations, la Vigilance renforcée et la politique réseau
+    qui retiennent un collègue IA par défaut (au lieu de « Refus par défaut »).
+- **Authentification : le bureau et le mobile ne se connectent plus** (#183, spec 09 §3) : le
+  plugin Better Auth `electron` (client `openbot-desktop`, `/api/auth/electron/*`) et la page
+  anglaise « Sign in to OpenBot » de `/api/auth/desktop`, qui renvoyait un code de session vers
+  `127.0.0.1`, sont retirés : ces routes répondent 404. Le plugin `expo` et l'origine
+  `openbotmobile://` ne sont plus enregistrés, même avec `EXPO_PROJECT_ID`. La page `/desktop-return`
+  de l'app est retirée : une connexion d'application revient toujours sur la page du compte, et
+  `?from=desktop` est ignoré. Les paquets `@better-auth/electron` et `@better-auth/expo` quittent le
+  serveur. La connexion depuis le navigateur (ProConnect, Entra, Google, Okta, SSO enregistré) ne
+  change pas ; les notifications mobiles (`OPENBOT_EXPO_PUSH`) non plus.
+- Paramètres > Configuration vérifie Albert (#192) : derrière un point d'accès compatible OpenAI, la
+  ligne du modèle lit la liste `GET <OPENAI_BASE_URL>/models` du catalogue, avec la même clé, et dit
+  Prêt, clé refusée (401, 403), modèle refusé (liste sans le modèle) ou Non vérifié. « Vérifier à
+  nouveau » relit cette liste, à la même adresse seulement. Les textes de l'administrateur nomment
+  l'hôte (`albert.api.etalab.gouv.fr`), plus « OpenAI », et passent en français par leur code.
+  `cannot_check` ne reste que derrière un point d'accès compatible Anthropic.
+- **Journal des versions : une entrée par fichier** (#216) : une PR écrit son entrée dans
+  `changelog.d/<issue>.md`, plus dans `CHANGELOG.md`. Avant un tag, `bun scripts/changelog.ts` les
+  ajoute à la fin de la section « Escouade », par numéro d'issue, puis retire leurs fichiers ; il
+  refuse tout, sans rien changer, si un fichier est mal formé. Une PR ouverte avant ce changement
+  qui ajoute son entrée à `CHANGELOG.md` la déplace dans `changelog.d/` à son rebase. Rien ne change
+  pour un déploiement.
+- **Guide : les Mots de passe tels qu'ils sont** (#222, spec 13 §7) : le guide de l'agent décrit le
+  formulaire privé de connexion et ses quatre réponses, le code de vérification, l'enregistrement d'un
+  identifiant, l'écran « Mots de passe », et ce que le collègue IA voit et ne voit pas ; il ne dit
+  plus que les mots de passe « restent dans le coffre ». Le guide de l'administrateur décrit la
+  permission « Password manager », ce qu'elle coupe et ce qu'elle laisse, et où vivent les sessions.
+  Le guide du RSSI décrit le chiffrement, le registre, les trois refus de l'ordinateur avant toute
+  saisie, le masquage, et le partage de l'ordinateur entre les collègues IA d'une personne et, sur
+  l'ordinateur partagé, entre les personnes.
+- **Connexion : le nom d'utilisateur masqué comme le mot de passe** (#223, spec 13 §1) : quand le
+  formulaire privé connecte un collègue IA, l'ordinateur marque le champ du nom d'utilisateur comme un
+  secret. La page vue ensuite par le collègue IA, réussite ou échec sur la même page, dit que le champ
+  est rempli, sans le nom, et l'écran en direct le montre en points. Le message d'erreur et l'adresse
+  de la page atteinte rendus au modèle sont nettoyés du nom, tel quel, sans ses espaces autour et
+  encodé pour une adresse (`%40`), sans tenir compte de la casse, au pas du code compris. Au pas du
+  code, le nom n'est gardé qu'en mémoire, et oublié à la fin de ce pas, à l'annulation, à la reprise
+  en main et au plus tard à l'échéance de la demande. Restent visibles : une page neuve que le site
+  préremplit avec le nom, et un site qui l'affiche après la connexion.
+- **Contenu extérieur : l'enveloppe d'une page nomme son origine** (#229, spec 13, issue 4a).
+  - **L'enveloppe d'une page lue sur l'ordinateur nomme son origine exacte** (`Page origin:
+    https://site.fr.`), tirée par le serveur de l'adresse de la page lue, après redirection ;
+    `unknown` pour une page sans origine `http(s)`, ou dont l'adresse a changé pendant la lecture :
+    l'ordinateur la lit avant et après le contenu (`urlHeld`). La phrase de l'enveloppe ne change
+    pas.
+  - **Une fonction de la règle, `hasOutsideContentBesidesPagesOf`**, dit si la conversation contient
+    un contenu extérieur autre que des pages d'une origine donnée. Une enveloppe imbriquée dans une
+    page ou un courriel, qui nommerait cette origine, ne la trompe pas. Une capture des éléments
+    compte toujours : elle porte aussi les iframes, de toute origine. Rien ne s'en sert encore :
+    l'accord de connexion (#225) le fera.
+  - **La règle de la lecture web ne change pas de verdict.**
+- **Validations : suites du refus avant la carte d'un partage privé** (#232) : dans une
+  conversation de groupe, une réponse de plus de 2 000 caractères est toujours refusée avant la
+  carte (#217), mais le refus invite désormais le collègue IA à l'envoyer en plusieurs messages
+  plus courts, chacun montré en entier sur sa carte, au lieu d'en écrire une version raccourcie ;
+  un secret masqué garde le conseil ordinaire. Un partage par application connectée que la porte
+  des validations voit ensuite, dans une tâche ou non, est aussi refusé avant la carte quand un de
+  ses arguments hors du texte partagé (la page visée, une description, un champ nommé `token`)
+  serait coupé ou masqué sur la carte de la porte, qui montre tous les arguments : « Autoriser une
+  fois » ne peut plus envoyer en clair un secret que la carte cachait. Le registre garde la raison
+  (`approval.evaluated`, `mcp.call_rejected` en `private_share_not_shown_whole`), jamais la valeur.
+- **Déconnexion : ProConnect seulement pour une session ouverte par ProConnect** (#324, point 1).
+  Lève la limite des comptes liés dite par l'entrée précédente de #324 et par celle de #4.
+  - **La session retient son fournisseur.** Nouvelle colonne nullable `sessions.sign_in_provider`
+    (migration additive `0095_fournisseur_session`, aucune ligne touchée), écrite à la création de
+    la session : `proconnect`, `okta`, `google`, `microsoft`, ou `sso-oidc:<id>` / `sso-saml:<id>`
+    pour un fournisseur d'entreprise enregistré. `/update-session` refuse de la changer.
+  - **La déconnexion ne part chez ProConnect que pour une session ouverte par ProConnect**, et
+    seulement vers l'origine de ProConnect. Une personne liée à ProConnect et à Okta (ou Microsoft
+    Entra, Google, un fournisseur SSO), connectée par Okta, se déconnecte d'Escouade seule, comme
+    une personne sans compte ProConnect : `{ success: true }`, sans `Location`. Une adresse hors de
+    l'hôte de `PROCONNECT_DOMAIN` n'est jamais suivie, et le journal le dit
+    (`provider-logout-outside-proconnect`) : à surveiller sur le RIE, où l'hôte de la déconnexion
+    de ProConnect n'est pas vérifié.
+  - **Une session ouverte avant la migration** (colonne vide) se déconnecte comme avant : chez
+    ProConnect si la personne y a un compte. C'est le choix le plus sûr : un détour inutile par
+    ProConnect plutôt qu'une session ProConnect laissée ouverte sur un poste partagé. Ces sessions
+    disparaissent à la déconnexion ou après une semaine sans usage.
+  - Rien à faire de plus au déploiement : la migration passe avec les autres.
+- **Le bouton Stop coupe aussi l'appel en cours des autres connecteurs** (#379, point 4 de #350).
+  Microsoft 365, Docs, Fichiers, Google Drive, les collections Albert, Grist et SearXNG recevaient
+  le signal du tour sans s'en servir : un Stop attendait la fin de l'appel, 15 ou 30 secondes par
+  requête. La règle est celle de la messagerie (`server/src/plugins/arret-des-appels.ts`).
+  - **Un appel déjà arrêté ne part pas.** Rien n'est demandé au fournisseur.
+  - **Une lecture en cours est coupée**, réponse ou téléchargement compris : la connexion est
+    fermée tout de suite. La lecture du document parent (Docs) et du dossier (Fichiers) avant la
+    carte de validation aussi : l'appel est alors refusé sans carte.
+  - **Une écriture partie va à son terme** (brouillon et invitation Microsoft 365, création Docs,
+    dépôt Fichiers et ses trois étapes, écriture Grist) : la couper ne l'annulerait pas chez le
+    fournisseur, et l'on ne saurait plus si elle a eu lieu. Les lectures de Grist qui la précèdent
+    sont coupées, et rien n'est alors écrit.
+  - **Le registre** dit « L'appel a été arrêté avant d'aboutir […] : rien n'y a été écrit » pour un
+    appel arrêté, avec ce qui était demandé ; une écriture partie y garde son vrai résultat. Dans
+    la conversation, l'étape arrêtée reste « Non terminé ». Ce que le collègue IA en lit ensuite
+    (« Maybe run » pour une écriture, « Not run » pour une lecture) est l'objet de #423, dans la
+    même version.
+  - **Microsoft 365, `read_file` d'un fichier texte** : un téléchargement qui s'arrête en route
+    (Stop, délai, connexion perdue) rend « Escouade n'a pas lu […] : son téléchargement depuis
+    Microsoft 365 n'a pas abouti », avec le fichier demandé au registre. La réponse est définitive,
+    comme celle d'un PDF du même connecteur (#111) : elle n'est pas relancée, le modèle peut
+    redemander la lecture. L'erreur brute du runtime remontait, sans le fichier.
+  - **Pas encore coupés** : la lecture d'un PDF déjà téléchargé, les lectures de Grist avant la
+    carte, le renouvellement du jeton de la personne, et les applications MCP, Composio et Arcade.
+    Le guide des administrateurs le dit (« Ce que coupe le bouton Stop »).
+- **Images : aucune ne se charge depuis le texte qu'affiche l'interface** (#387, relevé par la PR 384).
+  Une image écrite en Markdown ou en HTML dans le résultat d'un outil, une réponse, une conversation
+  de groupe, une carte, une interface générée, le compte rendu d'une responsabilité, ou sur la page
+  `/bot` la réponse et le raisonnement, faisait partir une requête du navigateur de la personne vers
+  son adresse, dès l'affichage et avec ce qu'elle porte : Streamdown admettait toute adresse d'image,
+  et l'application ne sert aucune politique de sécurité du contenu (CSP). Mesuré dans un vrai
+  Chromium. L'image s'affiche désormais en texte, « Image non affichée », avec son texte de
+  remplacement et son adresse, sans lien ; une `<source>` de `<picture>` est retirée. Une image vers
+  l'origine de l'application n'est pas gardée non plus : rien n'en écrit en Markdown. Les pièces
+  jointes, les captures et les têtes, qui ont leurs propres composants, ne changent pas.
+  - **Page `/bot`** (le chat du SDK de CopilotKit) : sa réponse et son raisonnement passent par le
+    rendu de l'application, celui d'une conversation, et non plus par celui du SDK. Celui-ci
+    chargeait les images d'un raisonnement même replié, et dessinait un diagramme Mermaid dont les
+    images partaient (revue de la PR 400). Un bloc `mermaid` s'y lit désormais en code, et une
+    formule en texte : ni Mermaid ni KaTeX, comme dans une conversation.
+  - Vérifié par `app/tests/images-exterieures-navigateur.test.tsx`, ajouté au job « navigateur
+    réel » de la CI, et par `app/tests/images-markdown.test.tsx`.
+- **Ordinateurs : la CI démarre leur image, et le banc Docker part de Bun par son empreinte** (#406,
+  suites de la PR 402).
+  - **La CI démarre l'image de l'ordinateur** après l'avoir construite, dans un conteneur jetable
+    créé comme le superviseur crée un ordinateur (capacités retirées, init, jeton factice), sans
+    réseau. Il doit répondre sur sa santé en 60 s, puis s'arrêter de lui-même sur SIGTERM. Une
+    image qui se construit mais ne démarre pas, par exemple faute d'un fichier que le `Dockerfile`
+    ne copie pas, rend la PR rouge. Rien n'est publié, et le conteneur est retiré même en échec.
+  - **L'image du banc Docker du superviseur part de Bun par son empreinte**, comme celles de
+    l'ordinateur. Un test tient la fixture à la version de `packageManager` et à l'empreinte que sa
+    table donne pour cette version : monter Bun le fait échouer tant que l'empreinte de la nouvelle
+    version n'y est pas ajoutée et posée dans la fixture.
+  - **Les tests de la sonde de bash se passent de `ps`** : sous Linux, ils lisent `/proc`, et
+    passent dans une image sans `procps`, comme `oven/bun`.
+  - **La suite ne lance plus le banc Docker**, qui n'y était qu'un test sauté : il tourne dans son
+    propre job.
+  - **Un shell lancé sans son terminal est tué** : cette garde a maintenant un test.
+- **Validations : un relais vers le collègue IA d'une autre personne part une fois ses deux accords
+  donnés** (#409, suites de la PR 407).
+  - **Validations activées, ce relais ne partait jamais.** Après « Autoriser une fois » sur la carte
+    du relais, la reprise refaisait le contrôle du partage privé sous l'identifiant de l'appel, déjà
+    pris par la demande du relais, et s'arrêtait sur « The approved action has changed. ». La carte
+    du partage n'était jamais ouverte. Le partage a maintenant sa propre demande, sous le même
+    relais, au propriétaire de la conversation privée. Une fois qu'il l'autorise, le relais part de
+    lui-même, tel que la personne l'a autorisé. Rien ne part avant les deux accords, et aucun ne
+    vaut pour un autre : la reprise du partage ne fait partir que le relais de ce même appel, à
+    l'empreinte de son accord.
+  - **Une question retenue par le partage privé est un refus au registre.** Une question qu'un
+    collègue IA pose à un groupe, retenue parce que le propriétaire ne l'a pas laissée partir, ou
+    avant la carte qui ne l'aurait pas montrée en entier, écrit `agent.escalation_refused`, dans la
+    vue « Refusés », avec son motif. Elle n'écrivait rien. La ligne ne garde pas la question.
+  - **La colonne « Décision » dit le motif d'un envoi par application retenu par le partage
+    privé** (`private_share_denied`, `private_share_not_shown_whole`, `private_share_pending`), et
+    celui d'une question retenue. Elle disait « Refusé » seul.
+  - **Le plafond de collègues IA par tour ne s'écrit plus que `fanout_cap`**, au bureau des relais
+    comme dans une conversation de groupe, qui écrivait `fan_out_cap`. Les lignes déjà écrites
+    gardent l'ancien nom, que la colonne lit encore : un filtre sur ce motif, dans l'export ou
+    l'API, demande les deux.
+- **File des personnes : une réponse dont la reprise échoue est dite à la personne, et sa tâche
+  n'est plus « au travail »** (#410, suites de la PR 405).
+  - **Une réponse est reprise une fois, et l'état des tâches comme la purge comptent ce même
+    essai.** Une réponse dont la reprise avait échoué restait en file à son unique essai : sa tâche
+    se lisait « au travail » pour toujours, et la purge ne la retirait jamais. Elle part maintenant
+    sept jours après son échec, comme une réponse finie, et les réponses déjà arrêtées avec elle.
+  - **La personne apprend que sa réponse n'a pas été reprise**, dans la conversation et là où elle
+    a pu répondre (Slack, téléphone), avec la raison en mots simples.
+  - **Ce qui n'est pas un échec n'est plus traité comme tel.** Un tour repris qui s'arrête sur une
+    autre validation ou une autre question laisse la conversation dire ce qu'elle attend. Une
+    conversation occupée fait attendre la réponse, sans compter d'essai. Une annonce qui échoue
+    après le tour laisse la réponse reprise.
+  - **Une question close, reposée à l'identique par le même run, est dite close au modèle**, sans
+    être rouverte ni annoncée de nouveau. Le modèle s'entendait dire qu'elle attendait la personne.
+  - **Les tours des conversations de groupe réglés quittent la file sept jours plus tard.** Rien
+    ne les purgeait, texte du message compris.
+  - **Les autres boucles de ménage horaires passent une minute après le démarrage** (réveils
+    passés, relais finis, tours de groupe), comme la purge des validations depuis #397.
+- **Erreurs et noms qui partent : le refus de Google Drive, l'échec d'un outil, le nom déposé dans
+  Fichiers, les barres obliques d'un envoi** (#412, suites de la PR 403).
+  - **Le refus de Google Drive** suit la règle du détail d'une erreur (PR 377) : sa phrase est mise
+    sur une ligne, coupée à 300 caractères, échappée, et n'est pas recopiée si elle porte une
+    adresse. Elle arrivait telle quelle au modèle, à l'écran et au registre, souvent avec l'adresse
+    de la console.
+  - **« That tool could not be called »** suit la même règle, aux deux portes (collègues IA du
+    serveur et collègues IA distants) : le message d'erreur d'un serveur MCP, d'un courtier ou du
+    runtime arrivait brut au modèle.
+  - **Fichiers** : la carte d'un dépôt montre le nom tel que Fichiers l'écrit. Une barre `/` ou `\`
+    y devient un tiret, et les barres obliques recopiées d'un champ échappé sont retirées ; la carte
+    montrait le nom écrit par le modèle, et Fichiers en recevait un autre.
+  - **Une règle pour ce que les connecteurs d'Escouade font partir en texte brut** (messagerie,
+    Microsoft 365, Docs, Fichiers) : sujet et texte d'un courriel (brouillon ou envoi), sujet, lieu
+    et texte d'une invitation, titre Docs, nom d'un fichier déposé perdent avant la carte les
+    barres obliques de l'échappement d'Escouade. Le contenu d'un document Docs, d'un fichier déposé
+    et les valeurs de Grist les gardent. Un envoi par une application connectée (Slack, Notion, un
+    serveur MCP) les garde aussi : Escouade ne sait pas si ses champs sont du texte brut ou du
+    Markdown, et la carte le montre tel qu'il part. Écrit dans le guide des agents (« Valider ou
+    refuser une action ») et dans celui du RSSI.
+  - **À savoir** : ce que reçoivent les destinataires change. Un envoi de la messagerie
+    (`send_mail`) perd désormais ces barres obliques, comme un brouillon : un sujet repris d'un
+    courriel arrive `Re: [EXT] Budget R&D`, et non plus `Re: \[EXT\] Budget R\&D`. Une barre que
+    le collègue IA écrit lui-même devant `[`, `<` ou `&` part aussi sans elle (`C:\Users\<nom>`
+    devient `C:\Users<nom>`) ; la carte le montre avant l'envoi. Les personnes qui ont accès à un
+    dossier de Fichiers voient le nom d'un fichier déposé sans ces barres. Un 403 de Google Drive
+    dû à l'API non activée ne dit plus que son statut : voir l'étape 1 du guide de Google Drive.
+- **Après un Stop, une écriture peut-être faite n'est plus dite « non exécutée »** (#423) : un
+  appel d'application resté sans réponse (une invitation, un brouillon, un dépôt partis quand la
+  personne a appuyé sur Stop) était réparé au message suivant en « Not run: … Run it again », et le
+  collègue IA le refaisait : un doublon chez le fournisseur. Il lit maintenant « Maybe run » : l'action
+  a pu avoir lieu, il vérifie avant de la refaire. Une lecture, que la liste des outils du collègue
+  IA marque comme telle (`read`, la règle de la carte de validation), garde « Not run » ; un outil
+  que rien ne dit en lecture seule, ou une liste illisible, donnent « Maybe run ». Les étapes que le
+  navigateur exécute lui-même ne changent pas. Le serveur tient cette réponse pour provisoire : un
+  vrai résultat arrivé plus tard la remplace. Guide des administrateurs, « Ce que le collègue IA lit
+  d'un appel resté sans réponse ».
+- **Partage privé : un refus du propriétaire tient au rejeu du même appel** (#432, relevé par la
+  PR 422). Un relais vers le collègue IA d'une autre personne, ou une question posée à un groupe,
+  emporte la conversation privée de son propriétaire. Le propriétaire refusait le partage, la demande
+  était reprise, puis le même appel était rejoué, par exemple par le rappel d'un collègue distant :
+  validations coupées, le relais partait et la question était posée. Une fois la demande reprise,
+  le contrôle du partage la lisait comme un accord, même refusée.
+  - **Seule une demande accordée vaut accord.** Une demande refusée, avant comme après sa reprise,
+    ou close sans réponse du propriétaire (retirée), n'en vaut jamais. La réponse de la demande de
+    cet appel passe aussi avant la fenêtre d'« Autoriser une fois » : de deux appels identiques,
+    l'un autorisé, l'autre refusé, le refusé rejoué ne part pas.
+  - **Au rejeu, le collègue IA lit le refus.** Validations activées, le rejeu d'un relais rendait
+    encore « Waiting for permission… », après le refus du partage comme après le départ du relais.
+    Il rend désormais ce qu'est devenu le partage : son refus, ou le départ du relais, qui ne repart
+    pas. La ligne de refus (`private_share_denied`) reste celle écrite avec la décision, une seule.
+  - **À savoir** : le défaut est présent dans toutes les versions publiées, v0.2.11 comprise, et n'a
+    été vu qu'en test. Aucun réglage ni migration : la correction vaut dès le déploiement, pour les
+    demandes déjà refusées comme pour les suivantes.
+- **File des personnes : les refus du verrou reconnus par leur code, et une reprise coupée par un
+  redémarrage dite à la personne, jamais refaite** (#435, suites de la PR 421).
+  - **Un refus du verrou se lit de nouveau « the conversation was busy with another reply ».**
+    Écrits en français depuis #106, ces refus n'étaient plus reconnus par leur texte, et une tâche,
+    un point de suivi ou une réponse refusés ainsi disaient « something went wrong during the run ».
+    Ils portent maintenant un code stable, que la raison enregistrée garde et que la raison simple
+    lit. Un texte où paraît « lock » ou « blocked » n'est plus pris pour une conversation occupée.
+  - **Une réponse dont la reprise a été coupée par un redémarrage n'est jamais refaite**, puisque le
+    tour a pu agir avant d'être coupé. La personne l'apprend, une fois, dans la conversation et là
+    où elle a pu répondre. Avant, la réponse restait prise et personne n'était prévenu.
+  - **« … lit votre réponse… » suit l'état réel** : un onglet resté ouvert cesse de l'afficher
+    quand le serveur écrit la réponse du collègue IA, ce qu'il attend, ou qu'il n'a pas pu la
+    reprendre. Il l'affichait jusqu'au rechargement.
+  - **Les cartes de décision déjà répondues ne sont plus verrouillées à chaque run du navigateur.**
+    Chacune coûtait un verrou de ligne et 54 octets de journal d'écriture par run.
+  - **Une question close reposée par le même run est dite close dans chacun de ses cas** : répondue,
+    écartée, ou fermée avec sa tâche marquée faite. Le guide des administrateurs dit où la personne
+    lit l'avis d'une réponse non reprise : il n'est pas écrit dans le fil.
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 
