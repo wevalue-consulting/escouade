@@ -245,27 +245,15 @@ echo
 echo "OpenBot"
 echo "======="
 
-# Provision the installation's Composio project with the existing CLI sign-in. The helper preserves
-# supplied keys and Arcade. The server reads the resulting .env on
-# launch. Bun preserves exported values over .env, including empty strings. A child cannot change
-# this shell's environment, so clear only blank overrides before setup and later server processes.
+# Escouade (#179) : rien n'est provisionné ici. Ce bloc lançait le script de provisionnement de
+# Composio, qui téléchargeait la ligne de commande de CopilotKit depuis le registre npm à chaque
+# lancement et appelait son service de provisionnement hébergé. Composio et Arcade sont des
+# courtiers hors UE, non retenus par Escouade : leurs clés restent vides (spec 08, §7).
 #
-# Best-effort. It used to run bare under `set -e`, so a checkout with no key
-# could not start at all while offline, signed out of the CLI, on a CLI without
-# `integrations composio provision`, or against an Ops without the provisioning service. A failure
-# is now the helper's one-line reason, and OpenBot starts with apps unavailable.
+# Bun preserves exported values over .env, including empty strings, so a blank exported key would
+# hide the line in .env from every server process this script starts. Clear only that blank override.
 if [[ "${COMPOSIO_API_KEY:-}" != *[![:space:]]* ]]; then
   unset COMPOSIO_API_KEY
-fi
-COMPOSIO_BEFORE="$(setting COMPOSIO_API_KEY "")"
-if COMPOSIO_LINE="$(bun scripts/setup-composio.ts 2>&1 | tail -1)"; then
-  info "  $COMPOSIO_LINE"
-else
-  red "  Composio: apps are unavailable this run. ${COMPOSIO_LINE:-The Composio setup did not run.}"
-fi
-# Whatever the helper reported, a key that is new in .env must reach a server that is already up.
-if [ -z "$COMPOSIO_BEFORE" ] && [ -n "$(setting COMPOSIO_API_KEY "")" ]; then
-  SECRETS_ROTATED=true
 fi
 
 info "1/4  Docker services"

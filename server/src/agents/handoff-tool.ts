@@ -393,6 +393,9 @@ async function sharePermission(
       : {}),
   });
   if (verdict.status === "allowed") return undefined;
+  // Escouade (#458) : déjà parti sur l'accord du propriétaire. Rien ne repart, et ce n'est pas un
+  // refus : aucune ligne.
+  if (verdict.status === "sent") return verdict.message;
   if (verdict.status === "denied") {
     /*
      * Escouade (#399) : refusé avant toute carte, parce qu'elle ne montrerait pas le texte en

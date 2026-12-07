@@ -686,7 +686,9 @@ export function createGroupConversations(deps: {
       continuation,
     });
     if (verdict.status === "allowed") return { status: "allowed" };
-    if (verdict.status === "denied")
+    // Escouade (#458) : déjà parti sur cet accord à usage unique. La réponse n'est pas montrée une
+    // seconde fois ; elle se lit comme les autres réponses retenues.
+    if (verdict.status === "denied" || verdict.status === "sent")
       return { status: "denied", message: verdict.message };
     return {
       status: "pending",

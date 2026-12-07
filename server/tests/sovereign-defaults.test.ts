@@ -228,6 +228,38 @@ describe("dictée du navigateur : fermée par défaut (#110)", () => {
   });
 });
 
+describe("sources de mémoire automatiques : coupées par défaut (#178)", () => {
+  const sources = (overrides: Record<string, string | undefined>) =>
+    loadConfig(defaults(testEnvironment(overrides))).memoryDefaults.sources;
+
+  test("coupées quand rien n'est écrit", () => {
+    const environment = defaults(testEnvironment({}));
+    expect(environment.OPENBOT_MEMORY_SOURCE_DEFAULTS).toBe("false");
+    expect(sources({})).toBe(false);
+  });
+
+  test("une ligne vide ne les rouvre pas", () => {
+    expect(sources({ OPENBOT_MEMORY_SOURCE_DEFAULTS: "" })).toBe(false);
+    expect(sources({ OPENBOT_MEMORY_SOURCE_DEFAULTS: "  " })).toBe(false);
+  });
+
+  test("ouvertes par l'exploitant qui écrit true ou 1", () => {
+    expect(sources({ OPENBOT_MEMORY_SOURCE_DEFAULTS: "true" })).toBe(true);
+    expect(sources({ OPENBOT_MEMORY_SOURCE_DEFAULTS: "1" })).toBe(true);
+  });
+
+  test("une valeur mal écrite refuse le démarrage au lieu de les rouvrir", () => {
+    for (const value of ["off", "FALSE", "True", "no", "oui"])
+      expect(() => sources({ OPENBOT_MEMORY_SOURCE_DEFAULTS: value })).toThrow(
+        `La valeur “${value}” de OPENBOT_MEMORY_SOURCE_DEFAULTS n'est pas reconnue : les valeurs admises sont true, 1, false et 0.`,
+      );
+  });
+
+  test("hors profil souverain, sans variable, elles restent ouvertes comme dans l'amont", () => {
+    expect(loadConfig(testEnvironment({})).memoryDefaults.sources).toBe(true);
+  });
+});
+
 describe("courtiers Composio et Arcade : ouverts seulement par leur clé", () => {
   function wiringFor(overrides: Record<string, string | undefined>) {
     const built: string[] = [];

@@ -17,7 +17,6 @@ import {
 } from "../../approvals/types";
 import { type AuditInitiator, recordAuditEvent } from "../../audit";
 import { evaluateActionPolicy } from "../../computer/policy";
-import { withoutStatement } from "../../db/query-failure";
 import {
   brokeredAccounts,
   brokeredConnections,
@@ -26,6 +25,7 @@ import {
   vendorNameOf,
 } from "../../db/schema";
 import { isProactiveInitiator } from "../../proactive/initiator";
+import type { PrivateShareDenial } from "../../proactive/private-share";
 import { accountArgumentFor } from "../account-argument";
 import {
   classifyTool,
@@ -47,6 +47,7 @@ import { appCallPolicyContext } from "./call-policy";
 import type { StoreContext } from "./context";
 import {
   effectiveUrl,
+  failureForTheTrail,
   type PluginDecision,
   type PluginKind,
   PluginRefusedError,
@@ -61,6 +62,18 @@ import {
  * repris pour l'appel lui-même. Un jeton d'accès de Keycloak vit cinq minutes par défaut.
  */
 const EARLY_TOKEN_MAX_AGE_MS = 60_000;
+
+/**
+ * Escouade (#441) : le motif de `mcp.call_rejected` pour un partage privé que le propriétaire n'a
+ * pas refusé. `private_share_denied` reste à son seul refus : la colonne « Décision » le lit « L'agent
+ * a refusé… » (`app/src/lib/audit/partage-prive.ts`), et ne le dit plus quand personne n'a refusé.
+ */
+const PRIVATE_SHARE_DENIALS: Readonly<Record<PrivateShareDenial, string>> = {
+  not_shown_whole: "private_share_not_shown_whole",
+  no_run: "private_share_no_run",
+  withdrawn: "private_share_withdrawn",
+  not_carried_out: "private_share_not_carried_out",
+};
 
 /** Deciding whether a Bot may call a tool, and calling it. */
 export function callMethods(context: StoreContext) {
@@ -686,10 +699,11 @@ export function callMethods(context: StoreContext) {
              * bound values — credential ids, user ids, server ids — and `audit_events` is read by
              * an operator and exported. A dump in the row that records a failed call is the same
              * disclosure the tool-list replace was fixed for, in the trail rather than on a page.
+             *
+             * Escouade (#460) : et le message d'un tiers suit la règle du détail d'une erreur, son
+             * adresse retirée (`failureForTheTrail`).
              */
-            failure: sentenceForTheTrail(
-              error instanceof Error ? withoutStatement(error) : String(error),
-            ),
+            failure: failureForTheTrail(error),
           },
         });
 
@@ -810,6 +824,13 @@ export function callMethods(context: StoreContext) {
             ? { gatedNext: true as const, shownArgs: vendorArgs }
             : {}),
         });
+        /*
+         * Escouade (#458) : déjà parti, une fois, sur l'accord du propriétaire. Rien ne repart, et ce
+         * n'est pas un refus : aucune ligne `mcp.call_rejected`, que la colonne lirait « refusé »
+         * pour un contenu parti.
+         */
+        if (shareVerdict.status === "sent")
+          throw new PluginRefusedError(shareVerdict.message, null);
         if (shareVerdict.status !== "allowed") {
           await recordAuditEvent(auditStore, {
             eventType: "mcp.call_rejected",
@@ -819,13 +840,14 @@ export function callMethods(context: StoreContext) {
             payload: {
               ...decided,
               decision: { ...decided.decision, carriedOut: false },
-              // Escouade (#217) : un partage que sa carte ne montrerait pas en entier, refusé avant
-              // elle, comme `not_shown_whole` plus haut, et non par la personne.
+              // Escouade (#217, #441) : `private_share_denied` pour le seul refus du propriétaire ; les
+              // autres refus disent leur raison (`PRIVATE_SHARE_DENIALS`), sans prêter de refus à
+              // personne.
               refusal:
                 shareVerdict.status === "pending"
                   ? "private_share_pending"
-                  : shareVerdict.refusal === "not_shown_whole"
-                    ? "private_share_not_shown_whole"
+                  : shareVerdict.refusal
+                    ? PRIVATE_SHARE_DENIALS[shareVerdict.refusal]
                     : "private_share_denied",
             },
           });

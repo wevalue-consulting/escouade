@@ -136,14 +136,24 @@ Google will not accept the token at all. Reconnecting the account at
 not cover this connector — check what the **Access** section reports as granted against the
 `drive.readonly` scope this connector asks for.
 
-### "Google Drive refused this request (403): …" or "Google Drive refused this request (403)."
+### "Google Drive refused this request (403, …): …" or "Google Drive refused this request (403)."
 
-The credential is fine; Google accepted it and refused the request. Read the sentence after the colon
-— it is Google's own, put on one line, cut at 300 characters and escaped. Escouade (#412) leaves it
-out entirely when it carries an address, and for the most common cause it does: Google names the API
-and gives the console URL to enable it in the same sentence. A 403 with nothing after its status is
-therefore most likely [step 1](#1-enable-the-drive-api): `drive.googleapis.com` is not enabled on
-the project.
+The credential is fine; Google accepted it and refused the request. Read the short code after the
+status, then the sentence after the colon.
+
+- **The short code** (Escouade #460) is the one Google attaches to the refusal: the `reason` of its
+  `ErrorInfo` detail, or else that of the first entry of `errors[]`. It is shown only when it looks
+  like a code — a letter, then letters, digits or `_`, 63 characters at most — and dropped otherwise.
+  `SERVICE_DISABLED` or `accessNotConfigured` is [step 1](#1-enable-the-drive-api):
+  `drive.googleapis.com` is not enabled on the project. `insufficientFilePermissions` or `notFound`
+  is about one file.
+- **The sentence** is Google's own, put on one line, cut at 300 characters and escaped. Escouade
+  (#412) leaves it out entirely when it carries an address, and for the most common cause it does:
+  Google names the API and gives the console URL to enable it in the same sentence. That is why the
+  short code is there.
+
+A 403 with neither a code nor a sentence is still most likely step 1. Google's error body is read up
+to 20,000 characters (#460); a longer one, or one cut off on the way, gives the status alone.
 
 Enabling an API takes a few minutes to propagate. Wait, then try again.
 

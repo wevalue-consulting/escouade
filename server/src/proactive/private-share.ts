@@ -71,6 +71,18 @@ import {
 export const PRIVATE_SHARE_TOOL_REF = "openbot/share_private_information";
 export const PRIVATE_SHARE_EFFECT = "share_private";
 const ONCE_WINDOW_MS = 30 * 60_000;
+/**
+ * Escouade (#458) : ce que la reprise d'un partage autorisé rend au collègue IA, validations coupées
+ * (`approvals/execute.ts`). Cette réponse, telle quelle, rend l'« Autoriser une fois » utilisable par
+ * un envoi, un seul : le renvoi qu'elle demande, ou le même appel rejoué. Une reprise qui a rendu
+ * autre chose (une erreur, un relais déjà parti) ne laisse plus rien partir sur cet accord. Si la
+ * phrase change ici, elle change pour les deux : jamais une de plus, au pire une carte de plus.
+ */
+export const PRIVATE_SHARE_SEND_AGAIN =
+  "The person allowed this share. Send it again now, unchanged.";
+/** Escouade (#458) : un partage déjà parti sur son accord, que le rejeu ne refait pas. */
+const ALREADY_SENT =
+  "This was already shared once, with the owner's permission. It was not sent again, and is not to be sent again.";
 
 /**
  * Escouade (#174) : pourquoi la carte d'un partage privé demande, et qu'elle est fermée. Une
@@ -215,22 +227,43 @@ export type PrivateShareInput = {
  */
 export const PRIVATE_SHARE_CALL_SUFFIX = "#partage-prive";
 
+/** Escouade (#441) : les refus du partage privé que le propriétaire n'a pas donnés. */
+export type PrivateShareDenial =
+  | "not_shown_whole"
+  | "no_run"
+  | "withdrawn"
+  | "not_carried_out";
+
 export type PrivateShareVerdict =
   | { status: "allowed"; reason: string }
   | {
       status: "denied";
       message: string;
       /**
-       * Escouade (#217) : refusé avant toute carte, parce qu'elle ne montrerait pas le texte en
-       * entier. Absent quand la personne a refusé, ou qu'aucun tour ne peut demander.
+       * Pourquoi, quand ce n'est pas le propriétaire qui a refusé : absent seulement pour son refus.
+       * - `not_shown_whole` (#217) : refusé avant toute carte, qui ne montrerait pas le texte en
+       *   entier ;
+       * - `no_run` (#441) : aucun tour où lui demander ;
+       * - `withdrawn` (#441) : la demande a été retirée avant qu'il réponde ;
+       * - `not_carried_out` (#441) : il l'avait autorisé, mais son accord n'a pas pu servir (sa
+       *   reprise a échoué, ou l'accord ne pouvait plus servir, #458).
        */
-      refusal?: "not_shown_whole";
+      refusal?: PrivateShareDenial;
     }
   | {
       status: "pending";
       approvalId: string;
       message: string;
       suspension: HeadlessToolSuspension;
+    }
+  | {
+      /**
+       * Escouade (#458) : déjà parti, une fois, sur l'accord du propriétaire, par cet appel ou par
+       * un appel identique : rien ne repart. Ni un refus (le registre n'écrit jamais « refusé » pour
+       * un contenu parti), ni une attente.
+       */
+      status: "sent";
+      message: string;
     };
 
 /**
@@ -271,23 +304,42 @@ const ALLOWING_DECISIONS: ReadonlySet<string> = new Set([
 function allows(record: ApprovalRecord): boolean {
   return record.decision !== null && ALLOWING_DECISIONS.has(record.decision);
 }
-/** Escouade (#432) : la réponse d'une demande close, pour ce même appel rejoué. */
-function answered(record: ApprovalRecord): PrivateShareVerdict {
-  if (allows(record))
-    return { status: "allowed", reason: "You allowed this share." };
+/** Escouade (#432) : le refus d'une demande close sans accord, pour ce même appel rejoué. */
+function notAllowed(record: ApprovalRecord): PrivateShareVerdict {
   return {
     status: "denied",
     message:
       record.decision === "deny"
         ? "You declined sharing this with them. It was not sent."
         : "This share was not allowed: its request was closed before anyone allowed it. It was not sent.",
+    // Escouade (#441) : retirée sans réponse, personne n'a refusé.
+    ...(record.decision === null ? { refusal: "withdrawn" as const } : {}),
   };
+}
+/**
+ * Escouade (#458) : UN « AUTORISER UNE FOIS » FAIT PARTIR UN ENVOI, UNE FOIS. Validations coupées, il
+ * ne sert qu'une fois sa reprise passée, qui a rendu `PRIVATE_SHARE_SEND_AGAIN` : avant, l'envoi attend
+ * cette reprise ; après une autre réponse (une erreur, un relais déjà parti à la reprise même), il ne
+ * sert plus. Le premier appel qui l'utilise, le renvoi demandé ou le même appel rejoué, est inscrit
+ * sur la demande (`useOnce`) ; aucun autre ne part sur cet accord.
+ */
+function usableOnce(record: ApprovalRecord): boolean {
+  return (
+    record.decision === "allow_once" &&
+    record.result?.content === PRIVATE_SHARE_SEND_AGAIN
+  );
+}
+function sameCall(
+  by: { runId: string; toolCallId: string } | undefined,
+  call: { runId: string; toolCallId: string },
+): boolean {
+  return by?.runId === call.runId && by.toolCallId === call.toolCallId;
 }
 
 export function createPrivateShareCheck(deps: {
   approvals: Pick<
     ApprovalStore,
-    "open" | "list" | "rules" | "asksEveryChange" | "policy"
+    "open" | "list" | "rules" | "asksEveryChange" | "policy" | "useOnce"
   >;
   now?: () => Date;
 }) {
@@ -363,6 +415,8 @@ export function createPrivateShareCheck(deps: {
         status: "denied",
         message:
           "Sharing private information with other people needs your permission, and this send is not part of a run that can ask. It was not sent.",
+        // Escouade (#441) : personne n'a refusé, personne ne pouvait être demandé.
+        refusal: "no_run",
       };
     /*
      * Escouade (#217) : la carte ne montrerait pas ce texte en entier. Refusé ici, avant elle, avant
@@ -478,25 +532,127 @@ export function createPrivateShareCheck(deps: {
      * rejoué avec un autre contenu ou un autre public (une personne ajoutée au groupe depuis), l'appel
      * va à `open`, qui le refuse (« The approved action has changed. »), comme avant.
      */
+    const call = { runId: action.runId, toolCallId: action.toolCallId };
+    const allowed: PrivateShareVerdict = {
+      status: "allowed",
+      reason: "You allowed this share.",
+    };
+    const sent: PrivateShareVerdict = { status: "sent", message: ALREADY_SENT };
+    // Escouade (#458) : utilise, sous verrou, l'accord à usage unique de cette demande pour cet appel.
+    // Sans la méthode du magasin, aucun accord à usage unique ne sert.
+    const useOnce = async (record: ApprovalRecord) =>
+      (await deps.approvals.useOnce?.(
+        input.ownerUserId,
+        record.id,
+        call,
+        usableOnce,
+      )) ?? "unusable";
+    /** La réponse d'une demande close de cet appel, pour ce même appel rejoué. */
+    const answered = async (
+      record: ApprovalRecord,
+    ): Promise<PrivateShareVerdict> => {
+      if (!allows(record)) return notAllowed(record);
+      // « Pour cette conversation » et « Toujours ici », réponses anciennes (la carte est fermée) :
+      // elles valent pour plusieurs envois, comme leur nom le dit.
+      if (record.decision !== "allow_once") return allowed;
+      // Pendant la reprise de cette demande même (#409, un relais validé) : c'est elle qui l'envoie.
+      if (input.actionRetenue?.approvalId === record.id) return allowed;
+      if (!record.result) {
+        // Autorisée, pas encore reprise : l'envoi attend sa reprise, et ne part pas d'ici.
+        const message = `The person allowed sharing this with ${input.audience.label ?? scope}; it goes out once that permission is carried out, not from this call. Nothing was sent from here.`;
+        return {
+          status: "pending",
+          approvalId: record.id,
+          message,
+          suspension: new HeadlessToolSuspension(message, {
+            kind: "approval",
+            approvalId: record.id,
+            requestId: record.id,
+            continuation: action.continuation,
+          }),
+        };
+      }
+      if (record.result.error !== undefined)
+        return {
+          status: "denied",
+          message:
+            "The permission for this share could not be carried out, and it is not used again. Nothing was sent.",
+          refusal: "not_carried_out",
+        };
+      // Une autre réponse que le renvoi : la reprise l'a envoyé elle-même (#409).
+      if (!usableOnce(record)) return sent;
+      const use = await useOnce(record);
+      if (use === "claimed") return allowed;
+      if (use === "unusable")
+        return {
+          status: "denied",
+          message:
+            "The permission for this share could not be used. Nothing was sent.",
+          refusal: "not_carried_out",
+        };
+      return sent;
+    };
+
     const own = records.find(
       (record) =>
         record.action.runId === action.runId &&
         record.action.toolCallId === action.toolCallId &&
-        record.action.actionDigest === action.actionDigest &&
-        record.status !== "pending",
+        record.action.actionDigest === action.actionDigest,
     );
-    if (own) return answered(own);
+    if (own && own.status !== "pending") return answered(own);
+    // Escouade (#458) : cet appel a déjà fait partir l'envoi qu'un accord permettait (le renvoi
+    // demandé, passé par la fenêtre) : rejoué, il ne repart pas.
+    if (
+      records.some(
+        (record) =>
+          record.action.actionDigest === action.actionDigest &&
+          sameCall(record.action.accordUtilisePar, call),
+      )
+    )
+      return sent;
 
-    // The retry after an "allow once": same content, same audience, same conversation, recently.
-    const recent = records.find(
-      (record) =>
-        record.action.actionDigest === action.actionDigest &&
-        record.action.threadId === action.threadId &&
-        allows(record) &&
-        record.decidedAt &&
-        now().getTime() - record.decidedAt.getTime() < ONCE_WINDOW_MS,
-    );
-    if (recent) return { status: "allowed", reason: "You allowed this share." };
+    /*
+     * The retry after an "allow once": same content, same audience, same conversation, recently.
+     * Escouade (#458) : pas pour un appel dont la demande attend encore sa réponse (elle décide) ; pas
+     * sur un accord qu'un refus, ou une demande close sans accord, plus récent a suivi ; et une fois
+     * seulement par « Autoriser une fois ».
+     */
+    if (!own) {
+      const memes = records.filter(
+        (record) =>
+          record.action.actionDigest === action.actionDigest &&
+          record.action.threadId === action.threadId,
+      );
+      const suiviDUnRefus = (accord: ApprovalRecord) =>
+        memes.some(
+          (record) =>
+            record.status !== "pending" &&
+            !allows(record) &&
+            record.decidedAt !== null &&
+            accord.decidedAt !== null &&
+            record.decidedAt.getTime() >= accord.decidedAt.getTime(),
+        );
+      const accords = memes
+        .filter(
+          (record) =>
+            allows(record) &&
+            record.decidedAt !== null &&
+            now().getTime() - record.decidedAt.getTime() < ONCE_WINDOW_MS &&
+            !suiviDUnRefus(record),
+        )
+        .sort(
+          (left, right) =>
+            (right.decidedAt?.getTime() ?? 0) -
+            (left.decidedAt?.getTime() ?? 0),
+        );
+      for (const accord of accords) {
+        if (accord.decision !== "allow_once") return allowed;
+        if (!usableOnce(accord)) continue;
+        const use = await useOnce(accord);
+        if (use === "claimed") return allowed;
+        if (use === "same") return sent;
+      }
+    }
 
     const request = await deps.approvals.open(action);
     if (request.status !== "pending") return answered(request);

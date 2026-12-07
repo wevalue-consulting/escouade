@@ -25,6 +25,12 @@
  *   partage retrouvé pour le rejeu est celui qui nomme cet accord, à son empreinte, pour ce même
  *   appel (cas falsifiés en base).
  *
+ * Escouade (#458) : un « Autoriser une fois » fait partir un envoi, une fois. Sur `main`, il pouvait
+ * en faire partir deux : l'appel autorisé, rejoué avant sa reprise, partait, puis la reprise disait
+ * de renvoyer, et le renvoi passait par la fenêtre de 30 minutes ; un appel identique en attente,
+ * rejoué, partait sur l'accord d'un autre ; et un refus plus récent ne fermait pas la fenêtre. Les
+ * trois cas sont rejoués plus bas, validations coupées, avec ce que le registre en garde.
+ *
  * Réels : le magasin des validations, sa porte et sa reprise (`service.resume`, avec le re-contrôle
  * `validateReentry`), l'exécuteur des actions validées, le contrôle du partage privé, le registre,
  * et les outils de `createCoordinationTools`. Simulés : le bureau des relais et la route de la
@@ -60,6 +66,7 @@ import { workItems } from "../src/db/schema/work";
 import { REFUSAL_MARKER } from "../src/plugins/tools";
 import {
   createPrivateShareCheck,
+  PRIVATE_SHARE_SEND_AGAIN,
   PRIVATE_SHARE_TOOL_REF,
   type PrivateShareInput,
   type PrivateShareVerdict,
@@ -379,6 +386,36 @@ for (const mode of ["coupees", "activees"] as const)
       });
   });
 
+type Attendu = "refus" | "close" | "accord" | "attente" | "deja" | "echec";
+/** Le verdict attendu du contrôle, pour une demande de cet appel. */
+function verdictAttendu(attendu: Attendu, approvalId: string) {
+  switch (attendu) {
+    case "accord":
+      return { status: "allowed", reason: "You allowed this share." };
+    case "refus":
+      return {
+        status: "denied",
+        message: "You declined sharing this with them. It was not sent.",
+      };
+    case "close":
+      return {
+        status: "denied",
+        message:
+          "This share was not allowed: its request was closed before anyone allowed it. It was not sent.",
+      };
+    case "attente":
+      return { status: "pending", approvalId };
+    case "deja":
+      return { status: "sent" };
+    case "echec":
+      return {
+        status: "denied",
+        message:
+          "The permission for this share could not be carried out, and it is not used again. Nothing was sent.",
+      };
+  }
+}
+
 describe("#432 : seule une demande accordée vaut accord", () => {
   /** L'état de fin d'une demande, posé en base, et ce que le contrôle doit en dire au rejeu. */
   const ETATS: {
@@ -386,68 +423,88 @@ describe("#432 : seule une demande accordée vaut accord", () => {
     status: ApprovalRecord["status"];
     decision: ApprovalRecord["decision"];
     result: ApprovalRecord["result"];
-    attendu: "refus" | "close" | "accord";
+    /**
+     * Ce que le contrôle rend, lu par la liste puis au-delà d'elle. Escouade (#458) : un « Autoriser
+     * une fois » ne fait partir qu'un envoi, et seulement une fois sa reprise passée.
+     */
+    attendu: [Attendu, Attendu];
   }[] = [
     {
       nom: "refusée, pas encore reprise",
       status: "denied",
       decision: "deny",
       result: null,
-      attendu: "refus",
+      attendu: ["refus", "refus"],
     },
     {
       nom: "refusée puis reprise",
       status: "completed",
       decision: "deny",
       result: { content: DECLINED_BY_PERSON, error: DECLINED_BY_PERSON },
-      attendu: "refus",
+      attendu: ["refus", "refus"],
     },
     {
       nom: "retirée sans décision (`withdrawPending`), pas encore reprise",
       status: "denied",
       decision: null,
       result: { content: "Retirée.", error: "Retirée." },
-      attendu: "close",
+      attendu: ["close", "close"],
     },
     {
       nom: "retirée sans décision, puis reprise",
       status: "completed",
       decision: null,
       result: { content: "Retirée.", error: "Retirée." },
-      attendu: "close",
+      attendu: ["close", "close"],
     },
     {
       nom: "marquée faite par la personne",
       status: "completed",
       decision: "handled",
       result: { content: "Fait." },
-      attendu: "close",
+      attendu: ["close", "close"],
     },
     {
       nom: "autorisée une fois, pas encore reprise",
       status: "approved",
       decision: "allow_once",
       result: null,
-      attendu: "accord",
+      // Escouade (#458) : l'envoi attend la reprise, il ne part pas du rejeu.
+      attendu: ["attente", "attente"],
     },
     {
-      nom: "autorisée une fois, en cours",
+      nom: "autorisée une fois, en cours de reprise",
       status: "consumed",
       decision: "allow_once",
       result: null,
-      attendu: "accord",
+      attendu: ["attente", "attente"],
     },
     {
-      nom: "autorisée une fois, reprise",
+      nom: "autorisée une fois, reprise (elle demande de renvoyer)",
       status: "completed",
       decision: "allow_once",
-      result: { content: "Envoyé." },
-      attendu: "accord",
+      result: { content: PRIVATE_SHARE_SEND_AGAIN },
+      // Escouade (#458) : le premier rejeu part, le suivant non.
+      attendu: ["accord", "deja"],
+    },
+    {
+      nom: "autorisée une fois, envoyée par sa reprise même (#409)",
+      status: "completed",
+      decision: "allow_once",
+      result: { content: "Handed to Research." },
+      attendu: ["deja", "deja"],
+    },
+    {
+      nom: "autorisée une fois, reprise sans aboutir",
+      status: "completed",
+      decision: "allow_once",
+      result: { content: "Échec.", error: "Échec." },
+      attendu: ["echec", "echec"],
     },
   ];
 
   for (const etat of ETATS)
-    test(`${etat.nom} : ${etat.attendu === "accord" ? "le même appel rejoué part" : "le même appel rejoué ne part pas"}`, async () => {
+    test(`${etat.nom} : ${etat.attendu[0] === "accord" ? "le même appel rejoué part, une fois" : "le même appel rejoué ne part pas"}`, async () => {
       const owner = PROPRIETAIRES.coupees;
       const run = nouveauRun("coupees", `${prefix}-etat`);
       const continuation = appel(run, "relais");
@@ -480,20 +537,14 @@ describe("#432 : seule une demande accordée vaut accord", () => {
         })
         .where(eq(approvalRequests.id, demandee.approvalId));
 
-      const attendu: PrivateShareVerdict =
-        etat.attendu === "accord"
-          ? { status: "allowed", reason: "You allowed this share." }
-          : {
-              status: "denied",
-              message:
-                etat.attendu === "refus"
-                  ? "You declined sharing this with them. It was not sent."
-                  : "This share was not allowed: its request was closed before anyone allowed it. It was not sent.",
-            };
       // La demande de cet appel, lue dans la liste des demandes du propriétaire.
-      expect(await check(input)).toEqual(attendu);
+      expect(await check(input)).toMatchObject(
+        verdictAttendu(etat.attendu[0], demandee.approvalId),
+      );
       // Au-delà des lignes que rend la liste : `open` retrouve la même demande, et la lit de même.
-      expect(await horsDeLaListe(input)).toEqual(attendu);
+      expect(await horsDeLaListe(input)).toMatchObject(
+        verdictAttendu(etat.attendu[1], demandee.approvalId),
+      );
     });
 
   test("autorisé une fois, puis le même appel rejoué pour un public élargi : refusé comme une autre action, jamais accordé", async () => {
@@ -517,6 +568,8 @@ describe("#432 : seule une demande accordée vaut accord", () => {
     if (demandee.status !== "pending")
       throw new Error("le partage n'a pas été demandé");
     await service.decide(owner, demandee.approvalId, "allow_once");
+    // Escouade (#458) : repris, l'accord demande de renvoyer, et sert une fois.
+    await reprendre(owner, demandee.approvalId);
 
     // Une personne de plus lirait ce partage : ce n'est plus l'action que le propriétaire a vue.
     const elargi: PrivateShareInput = {
@@ -532,13 +585,13 @@ describe("#432 : seule une demande accordée vaut accord", () => {
     await expect(horsDeLaListe(elargi)).rejects.toThrow(
       "The approved action has changed.",
     );
-    // Témoin : le même appel, inchangé, est accordé.
+    // Témoin : le même appel, inchangé, est accordé, une fois (#458).
     const accorde: PrivateShareVerdict = {
       status: "allowed",
       reason: "You allowed this share.",
     };
     expect(await check(input)).toEqual(accorde);
-    expect(await horsDeLaListe(input)).toEqual(accorde);
+    expect(await horsDeLaListe(input)).toMatchObject({ status: "sent" });
   });
 
   test("deux appels identiques en attente, l'un autorisé, l'autre refusé : le refusé rejoué ne part pas sur l'accord de l'autre", async () => {
@@ -564,8 +617,14 @@ describe("#432 : seule une demande accordée vaut accord", () => {
 
     litUnRefus("relais", await jouer(run, refuse));
     expect(partis("relais", bot)).toEqual([]);
-    // Témoin : l'appel autorisé, rejoué, part.
+    // Témoin : l'appel autorisé part, une fois. Escouade (#458) : rejoué avant sa reprise, il
+    // l'attend ; reprise faite, rejoué, il part ; rejoué encore, il ne repart pas.
+    expect(await jouer(run, autorise)).toStartWith("[suspendu] ");
+    expect(partis("relais", bot)).toEqual([]);
+    await reprendre(owner, demandeAutorisee.id);
     expect(await jouer(run, autorise)).toStartWith(HANDED_OVER);
+    expect(partis("relais", bot)).toHaveLength(1);
+    expect(await jouer(run, autorise)).not.toStartWith(HANDED_OVER);
     expect(partis("relais", bot)).toHaveLength(1);
   });
 });
@@ -658,5 +717,179 @@ describe("#432 : validations activées, le rejeu d'un relais rend ce qu'est deve
     // Témoin : remis tel quel, le partage est retrouvé, et son refus se lit.
     litUnRefus("relais", await jouer(run, continuation));
     expect(partis("relais", bot)).toEqual([]);
+  });
+});
+
+/** Un nouveau tour dans la même conversation, comme celui que la reprise continue. */
+function memeFil(run: RunAssertion): RunAssertion {
+  return { ...run, runId: randomUUID() };
+}
+
+/** Ce que le collègue IA lit d'un envoi déjà parti : ni un refus, ni une attente. */
+function litDejaParti(texte: string) {
+  expect(texte).toStartWith("This was already shared once");
+  expect(texte).not.toContain("declined");
+  expect(texte).not.toContain("Waiting for permission");
+}
+
+describe("#458 : validations coupées, un « Autoriser une fois » fait partir un envoi, une fois", () => {
+  for (const envoi of ["relais", "question"] as const)
+    test(`${envoi} : rejoué avant la reprise, il attend ; le renvoi part une fois ; rejoués ensuite, ni l'appel ni le renvoi ne repartent`, async () => {
+      const bot = `${prefix}-une-fois-${envoi}`;
+      const { owner, run, continuation, partage } = await jusquAuPartage(
+        "coupees",
+        envoi,
+        bot,
+      );
+      await service.decide(owner, partage.id, "allow_once");
+
+      // Rejoué avant la reprise : l'envoi attend la reprise, rien ne part d'ici.
+      expect(await jouer(run, continuation)).toStartWith("[suspendu] ");
+      expect(partis(envoi, bot)).toEqual([]);
+
+      // La reprise demande de renvoyer ; le renvoi, un nouvel appel du tour repris, part une fois.
+      expect(await reprendre(owner, partage.id)).toEqual([
+        { content: PRIVATE_SHARE_SEND_AGAIN },
+      ]);
+      const repris = memeFil(run);
+      const renvoi = appel(repris, envoi);
+      expect(await jouer(repris, renvoi)).not.toStartWith("[suspendu] ");
+      expect(partis(envoi, bot)).toHaveLength(1);
+
+      // Rejoués, l'appel d'origine comme le renvoi lisent qu'il est déjà parti, et rien ne repart.
+      for (const [tour, rejoue] of [
+        [run, continuation],
+        [repris, renvoi],
+        [run, continuation],
+      ] as const)
+        litDejaParti(await jouer(tour, rejoue));
+      expect(partis(envoi, bot)).toHaveLength(1);
+
+      // Un autre appel identique, l'accord utilisé : une carte, et rien ne part.
+      const encore = memeFil(run);
+      const autre = appel(encore, envoi);
+      expect(await jouer(encore, autre)).toStartWith("[suspendu] ");
+      expect(partis(envoi, bot)).toHaveLength(1);
+      // Rien n'a été refusé : aucune ligne de refus pour un contenu parti.
+      expect(await lignesDeRefus(envoi, bot)).toEqual([]);
+
+      // Cet autre appel refusé ferme la fenêtre. Rejoué ensuite, le renvoi rend encore son départ,
+      // sans nouvelle carte : ce qu'il a envoyé est parti.
+      const carte = await seule(owner, autre, PRIVATE_SHARE_TOOL_REF);
+      await service.decide(owner, carte.id, "deny");
+      litDejaParti(await jouer(repris, renvoi));
+      expect(partis(envoi, bot)).toHaveLength(1);
+      expect(await demandesDe(owner, renvoi, PRIVATE_SHARE_TOOL_REF)).toEqual(
+        [],
+      );
+    });
+
+  test("deux appels identiques : celui qui attend sa carte ne part pas sur l'accord de l'autre, et son refus vise un contenu qui n'est pas parti", async () => {
+    const owner = PROPRIETAIRES.coupees;
+    const bot = `${prefix}-une-fois-jumeaux`;
+    const run = nouveauRun("coupees", bot);
+    const autorise = appel(run, "relais");
+    const enAttente = appel(run, "relais");
+    expect(await jouer(run, autorise)).toStartWith("[suspendu] ");
+    expect(await jouer(run, enAttente)).toStartWith("[suspendu] ");
+    const demandeAutorisee = await seule(
+      owner,
+      autorise,
+      PRIVATE_SHARE_TOOL_REF,
+    );
+    const demandeEnAttente = await seule(
+      owner,
+      enAttente,
+      PRIVATE_SHARE_TOOL_REF,
+    );
+    await service.decide(owner, demandeAutorisee.id, "allow_once");
+    await reprendre(owner, demandeAutorisee.id);
+
+    // Rejoué, l'appel dont la carte attend encore ne part pas sur l'accord de l'autre.
+    expect(await jouer(run, enAttente)).toStartWith("[suspendu] ");
+    expect(partis("relais", bot)).toEqual([]);
+    expect((await store.get(owner, demandeEnAttente.id)).status).toBe(
+      "pending",
+    );
+
+    // L'appel autorisé part, une fois.
+    expect(await jouer(run, autorise)).toStartWith(HANDED_OVER);
+    litDejaParti(await jouer(run, autorise));
+    expect(partis("relais", bot)).toHaveLength(1);
+
+    // Refusé ensuite, l'appel en attente n'est pas parti : sa ligne de refus dit vrai.
+    await service.decide(owner, demandeEnAttente.id, "deny");
+    litUnRefus("relais", await jouer(run, enAttente));
+    expect(partis("relais", bot)).toHaveLength(1);
+    expect(
+      (await lignesDeRefus("relais", bot)).map(
+        (ligne) => (ligne.payload as { reason?: string }).reason,
+      ),
+    ).toEqual(["private_share_denied"]);
+  });
+
+  for (const quand of ["plus récent", "à la même heure"] as const)
+    test(`un refus ${quand} ferme la fenêtre d'« Autoriser une fois » : le renvoi identique redemande, et rien ne part`, async () => {
+      const owner = PROPRIETAIRES.coupees;
+      const bot = `${prefix}-une-fois-refus-${quand === "plus récent" ? "recent" : "meme-heure"}`;
+      const run = nouveauRun("coupees", bot);
+      // Deux demandes du même contenu, en attente ensemble : le propriétaire autorise l'une, puis
+      // refuse l'autre. Sa décision la plus récente est un refus.
+      const autorise = appel(run, "relais");
+      const refuse = appel(run, "relais");
+      expect(await jouer(run, autorise)).toStartWith("[suspendu] ");
+      expect(await jouer(run, refuse)).toStartWith("[suspendu] ");
+      const demandeAutorisee = await seule(
+        owner,
+        autorise,
+        PRIVATE_SHARE_TOOL_REF,
+      );
+      const demandeRefusee = await seule(owner, refuse, PRIVATE_SHARE_TOOL_REF);
+      await service.decide(owner, demandeAutorisee.id, "allow_once");
+      await service.decide(owner, demandeRefusee.id, "deny");
+      if (quand === "à la même heure") {
+        // Une égalité d'horodatage ne départage rien : le refus l'emporte.
+        const accordee = await store.get(owner, demandeAutorisee.id);
+        await database
+          .update(approvalRequests)
+          .set({ decidedAt: accordee.decidedAt })
+          .where(eq(approvalRequests.id, demandeRefusee.id));
+      }
+
+      // La reprise de l'accord demande de renvoyer ; le renvoi ne passe pas par la fenêtre.
+      await reprendre(owner, demandeAutorisee.id);
+      const repris = memeFil(run);
+      expect(await jouer(repris, appel(repris, "relais"))).toStartWith(
+        "[suspendu] ",
+      );
+      expect(partis("relais", bot)).toEqual([]);
+    });
+
+  test("utilisé en même temps par plusieurs appels, un « Autoriser une fois » ne sert qu'à l'un d'eux", async () => {
+    const bot = `${prefix}-une-fois-concurrents`;
+    const { owner, partage } = await jusquAuPartage("coupees", "relais", bot);
+    await service.decide(owner, partage.id, "allow_once");
+    await reprendre(owner, partage.id);
+    const utilisable = (record: ApprovalRecord) =>
+      record.result?.content === PRIVATE_SHARE_SEND_AGAIN;
+    const { useOnce } = store;
+    if (!useOnce) throw new Error("le magasin n'a pas useOnce");
+    const appels = Array.from({ length: 6 }, (_, rang) => ({
+      runId: `${prefix}-concurrent-${rang}`,
+      toolCallId: `appel-${rang}`,
+    }));
+    const issues = await Promise.all(
+      appels.map((un) => useOnce(owner, partage.id, un, utilisable)),
+    );
+    expect(issues.filter((issue) => issue === "claimed")).toHaveLength(1);
+    expect(issues.filter((issue) => issue === "other")).toHaveLength(5);
+    // L'appel inscrit est celui qui l'a obtenu ; rejoué, il le retrouve comme le sien.
+    const gagnant = appels[issues.indexOf("claimed")];
+    expect(
+      (await store.get(owner, partage.id)).action.accordUtilisePar,
+    ).toEqual(gagnant);
+    expect(await useOnce(owner, partage.id, gagnant as never, utilisable)).toBe(
+      "same",
+    );
   });
 });

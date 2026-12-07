@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { relative, sep } from "node:path";
@@ -18,7 +19,8 @@ async function runProductionEntry() {
     envPath,
     [
       "DATABASE_URL=postgres://openbot:openbot@127.0.0.1:1/openbot",
-      "KEY_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      // Escouade (#179) : le sous-processus n'a pas `NODE_ENV=test`, la clé d'exemple y est refusée.
+      `KEY_ENCRYPTION_KEY=${randomBytes(32).toString("base64")}`,
       "OPENBOT_SINGLE_USER=true",
       "MANAGED_AGENT_AG_UI_URL=http://127.0.0.1:4200/ag-ui",
       "MANAGED_AGENT_TOKEN=synthetic-managed-token",
@@ -77,10 +79,13 @@ describe("production server loader boundary", () => {
     expect(result.exitCode).not.toBe(0);
     expect(output).not.toContain("require() async module");
     expect(output).not.toContain("OPENBOT_SERVER_LOADER_SMOKE");
-    // La première requête du serveur est la relecture des conversations par le runner durable.
-    expect(output).toContain("Failed query: select");
+    // Escouade (#198) : la première requête du serveur est la prise du verrou d'instance
+    // (`src/verrou-instance.ts`), avant la relecture des conversations par le runner durable.
+    expect(output).toContain(
+      "Le verrou d'instance n'a pas pu être pris : la base ne répond pas",
+    );
     expect(output).toMatch(
-      /Connection closed|Failed to connect|ERR_POSTGRES_CONNECTION_REFUSED/,
+      /ECONNREFUSED|Connection closed|Failed to connect|ERR_POSTGRES_CONNECTION_REFUSED/,
     );
   });
 });

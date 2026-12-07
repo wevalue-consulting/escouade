@@ -34,7 +34,7 @@ import type { ProactiveStore } from "./proactive/store";
  * the shared pool: a session lock belongs to one connection, so a pool would happily take it on one
  * and try to release it on another, and the lock would leak until that connection died.
  */
-const SWEEP_LOCK = 4_192_004;
+export const SWEEP_LOCK = 4_192_004;
 
 /**
  * How many rows one delete removes.

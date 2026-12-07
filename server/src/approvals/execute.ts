@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { RunAssertion } from "../agents/callback-token";
 import type { AuditInitiator } from "../audit";
 import { PluginRefusedError } from "../plugins/store";
+import { PRIVATE_SHARE_SEND_AGAIN } from "../proactive/private-share";
 import { approvalBeingCarriedOut, isApprovalRecheck } from "./service";
 import {
   type ApprovalAction,
@@ -145,7 +146,8 @@ export function createApprovedActionExecutor(deps: ApprovedActionDependencies) {
        * rien ne part. Sans accord vérifié, le collègue IA renvoie, comme pour tout partage.
        */
       if (approvalBeingCarriedOut()?.retenue) return coordination();
-      return "The person allowed this share. Send it again now, unchanged.";
+      // Escouade (#458) : cette réponse, telle quelle, rend l'accord utilisable par un seul envoi.
+      return PRIVATE_SHARE_SEND_AGAIN;
     }
     const computer = await deps.computerTools(
       action.actorId,

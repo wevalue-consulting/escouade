@@ -113,6 +113,8 @@ describe("l'adresse de SearXNG", () => {
 
   test("mal écrite, elle refuse le démarrage ; absente, elle ne change rien", () => {
     const base = {
+      // La clé d'exemple n'est admise que dans la suite de tests (Escouade #179).
+      NODE_ENV: "test",
       DATABASE_URL: "postgres://openbot:openbot@localhost:5432/openbot",
       KEY_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
       OPENBOT_SINGLE_USER: "true",

@@ -40,6 +40,26 @@ const MOTIFS: Readonly<Record<string, () => string>> = {
       "Non envoyé : le partage d'une information privée attendait encore l'accord de l'agent.",
       "Not sent: sharing private information was still waiting for a person's permission.",
     ),
+  /*
+   * Escouade (#441) : trois autres cas où personne n'a refusé, que la colonne disait « L'agent a
+   * refusé… » (`private_share_denied`). Aucun échange où lui demander ; la demande retirée avant sa
+   * réponse ; son accord donné, mais qui n'a pas pu servir (#458).
+   */
+  private_share_no_run: () =>
+    t(
+      "Non envoyé : le partage d'une information privée demande l'accord de l'agent, et cet envoi ne venait d'aucun échange où le lui demander.",
+      "Not sent: sharing private information needs a person's permission, and this send was not part of a run that could ask for it.",
+    ),
+  private_share_withdrawn: () =>
+    t(
+      "Non envoyé : la demande de partage d'une information privée a été retirée avant que l'agent y réponde.",
+      "Not sent: the request to share private information was withdrawn before a person answered it.",
+    ),
+  private_share_not_carried_out: () =>
+    t(
+      "Non envoyé : l'agent avait autorisé ce partage d'une information privée, mais son accord n'a pas pu servir.",
+      "Not sent: a person allowed sharing this private information, but the permission could not be used.",
+    ),
 };
 
 /** Les motifs que la colonne sait dire, pour les tests. */
