@@ -128,6 +128,43 @@ describe("suivre ou non l'adresse de déconnexion (#324)", () => {
         });
   });
 
+  test("les adresses pièges : seule compte l'origine où mène l'adresse, pas le texte qui l'entoure (#445)", () => {
+    /*
+     * Les cas qu'a essayés la revue d'agent de la PR 431, et leurs symétriques qui mènent bien chez
+     * ProConnect, chacun tenu par un mutant (notés dans la PR de #445). Le contrôle compare l'origine
+     * WHATWG de l'adresse (schéma, hôte, port), celle où le navigateur ira, à l'origine de la
+     * découverte de ProConnect. Le nom de ProConnect écrit dans l'adresse ne compte pas : un piège
+     * peut l'y mettre, et une adresse qui mène bien chez ProConnect peut être écrite autrement.
+     */
+    const domain = "fca.integ01.dev-agentconnect.fr";
+    const end = "/api/v2/session/end?id_token_hint=jeton&state=etat";
+    const cases = [
+      // Une arobase après le nom de ProConnect : ce qui la précède n'est qu'un nom d'utilisateur, et
+      // l'hôte est celui qui la suit.
+      { url: `https://${domain}@ailleurs.test${end}`, follow: false },
+      { url: `https://${domain}:443@ailleurs.test${end}`, follow: false },
+      // Une arobase avant l'hôte, ou après lui dans le chemin : l'adresse mène chez ProConnect.
+      { url: `https://ailleurs.test@${domain}${end}`, follow: true },
+      { url: `https://${domain}/@ailleurs.test${end}`, follow: true },
+      // Un autre port est une autre origine ; le port par défaut, écrit, ne l'est pas.
+      { url: `https://${domain}:8443${end}`, follow: false },
+      { url: `https://${domain}:443${end}`, follow: true },
+      // `http:` est une autre origine, même sur le port 443.
+      { url: `http://${domain}${end}`, follow: false },
+      { url: `http://${domain}:443${end}`, follow: false },
+      // Des antislashs : pour `https:`, le navigateur les lit comme des barres obliques. Le premier
+      // ferme donc l'hôte, et une arobase qui le suit est dans le chemin.
+      { url: `https:\\\\ailleurs.test\\${domain}${end}`, follow: false },
+      { url: `https://ailleurs.test\\@${domain}${end}`, follow: false },
+      { url: `https:\\\\${domain}\\api\\v2\\session\\end`, follow: true },
+    ];
+    for (const provider of ["proconnect", null])
+      expect({
+        provider,
+        cases: cases.map(({ url }) => ({ url, follow: follow(provider, url) })),
+      }).toEqual({ provider, cases });
+  });
+
   test("sans ProConnect configuré, ou sans session lue avant la déconnexion, pas de départ", () => {
     expect(
       followProviderLogout({
