@@ -93,11 +93,14 @@ export type SavedLoginGrantWithOrigin = SavedLoginGrantRecord & {
   origin: string;
 };
 
-/** Un accord tel qu'une route le montre. */
+/**
+ * Un accord tel qu'une route le montre. `botName` : le nom du collègue IA (#231), nul quand il est
+ * supprimé ou inconnu.
+ */
 export type SavedLoginGrantView = Omit<
   SavedLoginGrantWithOrigin,
   "ownerUserId" | "botFingerprint" | "attemptUntil"
->;
+> & { botName: string | null };
 
 export type SavedLoginRecord = {
   id: string;

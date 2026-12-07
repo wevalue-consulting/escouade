@@ -109,6 +109,25 @@ export function deleteSavedLoginMutationOptions(queryClient: QueryClient) {
 }
 
 /**
+ * Escouade (#231) : retirer un accord. Vaut pour les connexions suivantes ; la session déjà ouverte
+ * reste dans le navigateur du collègue IA. Permis même capacité fermée.
+ */
+export function deleteSavedLoginGrantMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (grantId: string) => {
+      await client(`/api/passwords/grants/${encodeURIComponent(grantId)}`, {
+        method: "DELETE",
+        fallback: t(
+          "Impossible de retirer cet accord",
+          "Could not remove that permission",
+        ),
+      });
+    },
+    onSuccess: () => invalidate(queryClient),
+  });
+}
+
+/**
  * A Bot's turn asking to be signed in, from the open chat. A tool call rather than a cached write,
  * so a plain function: it fails closed and returns the answer.
  */

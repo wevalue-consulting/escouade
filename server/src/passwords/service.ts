@@ -120,6 +120,11 @@ export type SignInServiceDependencies = {
      * canaux de la personne (`resume.ts`, `createGrantNotice`). Une fois par accord.
      */
     firstUse?: (request: SignInRequestRecord, botName: string) => Promise<void>;
+    /**
+     * Escouade (#231) : le nom des collègues IA, pour l'écran Mots de passe (`createGrantBotNames`).
+     * Absent ou sans réponse pour un id, l'accord est montré avec un nom nul.
+     */
+    botNames?: (botIds: readonly string[]) => Promise<Map<string, string>>;
   };
   /** A request reached a final state. Resumes an unattended turn that was waiting on it. */
   onResolved?: (request: SignInRequestRecord) => Promise<void>;
@@ -1376,6 +1381,10 @@ export function createSignInService(deps: SignInServiceDependencies) {
       const passwordManager = await managerOn(owner);
       const rows = await store.logins(owner);
       const grants = deps.grants ? await store.grants(owner) : [];
+      const names =
+        grants.length > 0 && deps.grants?.botNames
+          ? await deps.grants.botNames(grants.map((grant) => grant.botId))
+          : new Map<string, string>();
       return {
         passwordManager,
         savedLoginGrants: deps.grants
@@ -1391,7 +1400,7 @@ export function createSignInService(deps: SignInServiceDependencies) {
             botFingerprint: _print,
             attemptUntil: _attempt,
             ...rest
-          }) => rest,
+          }) => ({ ...rest, botName: names.get(rest.botId) ?? null }),
         ),
       };
     },
