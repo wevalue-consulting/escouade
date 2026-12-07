@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
+import { z } from "zod";
 import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
+import {
+  failedRequest,
+  invalidRequest,
+  type PersonError,
+  personError,
+} from "@openbot/shared/person-messages";
 import {
   type ApprovalContinuation,
   currentApprovalContext,
@@ -508,8 +515,18 @@ export const SERVED_LIKE_LIMIT = 20;
 /** Whether an approval may be answered with "Always allow here". Shared with the browser. */
 export { offersStandingRule } from "@openbot/shared/standing-rule";
 export class ApprovalRefusedError extends Error {
-  constructor(message: string) {
-    super(message);
+  /**
+   * Escouade (#196) : la réponse que la route donne à la personne, un code du catalogue
+   * (`shared/person-messages.ts`) ; `message` en est la phrase `error`, mot pour mot, celle que lit
+   * aussi le collègue IA. Une phrase seule est une demande que l'interface n'envoie pas
+   * (`request.invalid`), qui garde sa phrase dans `error`.
+   */
+  readonly body: PersonError;
+  constructor(refusal: string | PersonError) {
+    const body =
+      typeof refusal === "string" ? invalidRequest(refusal) : refusal;
+    super(body.error);
+    this.body = body;
     this.name = "ApprovalRefusedError";
   }
 }
@@ -541,10 +558,36 @@ export class ApprovalAlreadyAnsweredError extends ApprovalRefusedError {
   }
 }
 export class ApprovalNotFoundError extends Error {
+  readonly body = personError("approval.not_found");
   constructor() {
-    super("This approval could not be found.");
+    super(personError("approval.not_found").error);
     this.name = "ApprovalNotFoundError";
   }
+}
+/**
+ * Escouade (#196) : la réponse d'une erreur des routes des validations, avec son code du catalogue
+ * (`shared/person-messages.ts`) ; `error` garde le message, mot pour mot. Un refus et une demande
+ * introuvable portent le leur, une saisie refusée par le schéma prend `request.invalid`, une panne
+ * inattendue `request.failed`. Le statut ne change pas : chaque route garde le sien.
+ */
+export function approvalErrorBody(error: Error): PersonError {
+  if (
+    error instanceof ApprovalRefusedError ||
+    error instanceof ApprovalNotFoundError
+  )
+    return error.body;
+  if (error instanceof z.ZodError) return invalidRequest(error.message);
+  return failedRequest(error.message);
+}
+/**
+ * Escouade (#196) : une phrase fixe relayée (l'échec du modèle d'un assistant, le refus de consignes),
+ * par le code du catalogue dont c'est la phrase anglaise ; une autre garde `request.failed`.
+ */
+export function relayedRefusal(
+  message: string,
+  known: readonly PersonError[],
+): PersonError {
+  return known.find((body) => body.error === message) ?? failedRequest(message);
 }
 /**
  * The file or page an action was aimed at, for its approval rows on the trail: without it a decision
@@ -618,7 +661,7 @@ export function parseApprovalContinuation(
 ): ApprovalContinuation {
   if (!value || typeof value !== "object")
     throw new ApprovalRefusedError(
-      "The interrupted conversation is unavailable.",
+      personError("approval.conversation_unavailable"),
     );
   const input = value as Partial<ApprovalContinuation>;
   if (

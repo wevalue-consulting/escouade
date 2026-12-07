@@ -19,6 +19,7 @@ import {
   WITHDRAWN_RULE_ALLOWS,
 } from "@openbot/shared/approval-outcomes";
 import { productName } from "@openbot/shared/product-name";
+import { personError } from "@openbot/shared/person-messages";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { PERSON_INITIATOR } from "../audit";
 import {
@@ -357,7 +358,7 @@ export function createApprovalService(
     ) {
       if (!frontend)
         throw new ApprovalRefusedError(
-          "Computer approvals are unavailable in this deployment.",
+          personError("approval.computer_unavailable"),
         );
       const snapshot = parseApprovalContinuation(input);
       snapshot.initiator = PERSON_INITIATOR;
@@ -381,7 +382,7 @@ export function createApprovalService(
         );
       if (!snapshot.toolName.startsWith("computer_"))
         throw new ApprovalRefusedError(
-          "That tool cannot be called through this computer request.",
+          personError("approval.tool_not_in_request"),
         );
       const call = snapshot.messages
         .flatMap((message) =>
@@ -401,7 +402,7 @@ export function createApprovalService(
         )
       )
         throw new ApprovalRefusedError(
-          "The action does not match an unanswered tool call in this conversation.",
+          personError("approval.call_not_waiting"),
         );
       return withApprovalContext(snapshot, () =>
         frontend(ownerUserId, botId, snapshot),
@@ -422,7 +423,7 @@ export function createApprovalService(
       }
       if (!probe.action)
         throw new ApprovalRefusedError(
-          "That action is no longer available for approval.",
+          personError("approval.no_longer_available"),
         );
       return probe.action;
     },
@@ -588,9 +589,7 @@ export function createApprovalService(
             const content =
               typeof output === "string" ? output : JSON.stringify(output);
             if (content === undefined)
-              throw new ApprovalRefusedError(
-                "The approved action returned no result.",
-              );
+              throw new ApprovalRefusedError(personError("approval.no_result"));
             await store.saveResult(action.actorId, request.id, { content });
             await store.finish(action.actorId, request.id);
           },
@@ -625,7 +624,7 @@ export function createApprovalService(
     async revokeConversationGrant(ownerUserId: string, id: string) {
       if (!store.policy?.revokeConversationGrant)
         throw new ApprovalRefusedError(
-          "Conversation approvals are unavailable here.",
+          personError("approval.conversation_grants_unavailable"),
         );
       return store.policy.revokeConversationGrant(ownerUserId, id);
     },
@@ -637,14 +636,14 @@ export function createApprovalService(
     ) {
       if (!questions)
         throw new ApprovalRefusedError(
-          "Questions are unavailable in this deployment.",
+          personError("approval.questions_unavailable"),
         );
       return questions.respond(ownerUserId, id, response, options);
     },
     async dismissQuestion(ownerUserId: string, id: string) {
       if (!questions)
         throw new ApprovalRefusedError(
-          "Questions are unavailable in this deployment.",
+          personError("approval.questions_unavailable"),
         );
       return questions.dismiss(ownerUserId, id);
     },
@@ -715,7 +714,9 @@ export function createApprovalService(
       input: Partial<ApprovalPreferences>,
     ) {
       if (!store.policy)
-        throw new ApprovalRefusedError("Custom rules are unavailable here.");
+        throw new ApprovalRefusedError(
+          personError("approval.custom_rules_unavailable"),
+        );
       if (input.enabled !== undefined)
         await store.setEnabled(ownerUserId, input.enabled);
       const saved = await store.policy.setPreferences(ownerUserId, input);
@@ -731,10 +732,12 @@ export function createApprovalService(
     async createRule(ownerUserId: string, input: ApprovalRuleInput) {
       const policy = store.policy;
       if (!policy)
-        throw new ApprovalRefusedError("Custom rules are unavailable here.");
+        throw new ApprovalRefusedError(
+          personError("approval.custom_rules_unavailable"),
+        );
       if (!(await policy.teamSettings()).customRulesEnabled)
         throw new ApprovalRefusedError(
-          "Your workspace has switched custom rules off, so personal rules cannot be edited.",
+          personError("approval.custom_rules_off"),
         );
       const rule = await policy.createRule(ownerUserId, input);
       await withdrawAllowed(ownerUserId, rule);
@@ -747,10 +750,12 @@ export function createApprovalService(
     ) {
       const policy = store.policy;
       if (!policy)
-        throw new ApprovalRefusedError("Custom rules are unavailable here.");
+        throw new ApprovalRefusedError(
+          personError("approval.custom_rules_unavailable"),
+        );
       if (!(await policy.teamSettings()).customRulesEnabled)
         throw new ApprovalRefusedError(
-          "Your workspace has switched custom rules off, so personal rules cannot be edited.",
+          personError("approval.custom_rules_off"),
         );
       const rule = await policy.updateRule(ownerUserId, id, input);
       await withdrawAllowed(ownerUserId, rule);
@@ -762,22 +767,30 @@ export function createApprovalService(
       input: Partial<ApprovalRuleInput>,
     ) {
       if (!store.policy)
-        throw new ApprovalRefusedError("Team rules are unavailable here.");
+        throw new ApprovalRefusedError(
+          personError("approval.team_rules_unavailable"),
+        );
       return store.policy.updateTeamRule(by, id, input);
     },
     async setTeamSettings(by: string, input: Partial<ApprovalTeamSettings>) {
       if (!store.policy)
-        throw new ApprovalRefusedError("Team rules are unavailable here.");
+        throw new ApprovalRefusedError(
+          personError("approval.team_rules_unavailable"),
+        );
       return store.policy.setTeamSettings(by, input);
     },
     async createTeamRule(by: string, input: ApprovalRuleInput) {
       if (!store.policy)
-        throw new ApprovalRefusedError("Team rules are unavailable here.");
+        throw new ApprovalRefusedError(
+          personError("approval.team_rules_unavailable"),
+        );
       return store.policy.createTeamRule(by, input);
     },
     async revokeTeamRule(by: string, id: string) {
       if (!store.policy)
-        throw new ApprovalRefusedError("Team rules are unavailable here.");
+        throw new ApprovalRefusedError(
+          personError("approval.team_rules_unavailable"),
+        );
       return store.policy.revokeTeamRule(by, id);
     },
     /** Several team rules in one save, with the sentence they were written from. */
@@ -787,7 +800,9 @@ export function createApprovalService(
       authoring?: ApprovalRuleAuthoring,
     ) {
       if (!store.policy?.createTeamRules)
-        throw new ApprovalRefusedError("Team rules are unavailable here.");
+        throw new ApprovalRefusedError(
+          personError("approval.team_rules_unavailable"),
+        );
       return store.policy.createTeamRules(by, input, authoring);
     },
     async resume(
@@ -798,13 +813,11 @@ export function createApprovalService(
       const request = await store.get(ownerUserId, id);
       if (request.status === "completed") return;
       if (request.status === "pending")
-        throw new ApprovalRefusedError(
-          "This action is still waiting for your decision.",
-        );
+        throw new ApprovalRefusedError(personError("approval.still_waiting"));
       const continuation = request.action.continuation;
       if (!continuation)
         throw new ApprovalRefusedError(
-          "The interrupted conversation is unavailable.",
+          personError("approval.conversation_unavailable"),
         );
       let result = request.result;
       const refused =
@@ -860,7 +873,7 @@ export function createApprovalService(
               current.actionDigest !== request.action.actionDigest
             )
               throw new ApprovalRefusedError(
-                "The approved action or resolved target has changed.",
+                personError("approval.target_changed"),
               );
             /*
              * Escouade (#409) : l'accord que cette demande a retenu, lu avant de la consommer. Une
@@ -878,7 +891,7 @@ export function createApprovalService(
               if ((await store.get(ownerUserId, id)).status !== "approved")
                 return;
               throw new ApprovalRefusedError(
-                "The rule that allowed this was removed before it ran.",
+                personError("approval.rule_removed"),
               );
             }
           } catch (error) {

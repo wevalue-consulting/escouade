@@ -983,8 +983,11 @@ dans la conversation, la demande et sa raison sont en français (#255) : « Enre
 todo.txt dans share », « Cliquer sur le lien « Python » sur fr.wikipedia.org », et dessous, par
 exemple, « Envoyer quelque chose à d'autres personnes vous est soumis à chaque fois. Votre
 administrateur l'a réglé ainsi. » Le nom de l'action d'une application reste celui qu'elle lui
-donne : « Create event sur Microsoft 365 ». Une carte ouverte avant cette version garde sa raison en
-anglais. Sur une nouvelle conversation, le bouton caché qui ferme la liste des collègues IA
+donne : « Create event sur Microsoft 365 ». Les actions de **Tâches programmées**, l'application du
+produit, sont en français (#196) : la carte dit « Créer une tâche programmée », et non plus
+« Create routine sur Routines », comme l'étape dans la conversation et la règle enregistrée depuis
+la carte ; de même pour un objectif (« Clore un objectif ») ou un déclencheur. Une carte ouverte
+avant cette version garde sa raison en anglais. Sur une nouvelle conversation, le bouton caché qui ferme la liste des collègues IA
 s'annonce « Fermer la liste » à un lecteur d'écran.
 
 La même demande et sa raison sont aussi en français dans l'activité du collègue IA, section **En
@@ -1018,6 +1021,18 @@ collègues IA qui portent le même nom, vous lisez « Plusieurs collègues IA po
 suivi de leurs noms, pour en choisir un avec @. Une demande mal formée, que l'interface n'envoie pas
 d'elle-même, se lit « La demande n'a pas pu être traitée. Rechargez la page, puis réessayez. »
 
+Les refus de la connexion, des comptes que vous connectez à une autre application et des
+validations sont aussi dans la langue de l'interface (#196) : une session terminée (« Connectez-vous
+pour continuer. »), un compte sans accès ou une action réservée à un administrateur, un type de
+compte qu'on ne peut pas connecter ici ; une demande de validation introuvable, à laquelle on a déjà
+répondu ou qui n'attend plus, une action qui vous est confiée, une question à laquelle vous avez déjà
+répondu, des règles personnelles désactivées par votre espace de travail. Dans l'administration, les
+erreurs de l'assistant qui écrit des règles de validation à partir d'une phrase, et celles de la
+vérification des consignes de la relecture automatique, le sont aussi : une description vide ou trop
+longue, un déploiement sans clé de modèle, un modèle injoignable. Quand des règles ne correspondent à
+rien dans ce déploiement, la phrase qui le dit est en français, mais le détail du contrôle, règle par
+règle, reste en anglais.
+
 Quand le fournisseur du modèle refuse un tour, la phrase sous la conversation est en français (#322),
 par exemple « Le fournisseur du modèle rencontre des difficultés en ce moment. Attendez quelques
 minutes, puis réessayez. » Il en va de même pour une clé refusée, un compte sans crédit, trop de
@@ -1046,8 +1061,8 @@ exécution. Un outil qui s'est exécuté n'est jamais dit « non fait », même 
 Restent en anglais pour l'instant, dans l'interface en français :
 
 - les messages d'erreur du serveur, sauf les plus fréquents, déjà traduits, et ceux de la dictée,
-  des pièces jointes, des conversations et du choix du collègue IA : ceux de la création et de la
-  modification d'un collègue IA, par exemple ;
+  des pièces jointes, des conversations, du choix du collègue IA, de la connexion et des validations :
+  ceux de la création et de la modification d'un collègue IA, par exemple ;
 - la demande d'une validation et sa raison dans l'activité du collègue IA (« Save a file todo.txt
   in share », « … asks you first. ») ; le titre d'une règle de validation (« Any action on Gmail »,
   « Save a file »), dans **Paramètres → Validations**, sur la page d'un collègue IA et dans
@@ -1067,7 +1082,10 @@ Restent en anglais pour l'instant, dans l'interface en français :
   des contrôles, les choix de ce qui lance l'action et du type d'action, l'indication de ce qu'il
   reste à choisir avant la vérification, et les messages d'échec que le serveur écrit ; ceux du
   serveur dans **Composants d'interface** ; la relecture d'une question au registre ; les erreurs
-  des assistants d'administration.
+  des autres assistants d'administration (règles de l'ordinateur, liste d'adresses du réseau,
+  capacités, actions d'une application) ; pour les règles de validation et les consignes de la
+  relecture automatique, le détail du contrôle des règles, le refus des consignes affiché après
+  **Vérifier les consignes**, et ce que le modèle écrit.
 
 Le nom des actions d'une application reste celui que l'application leur donne, dans les deux
 langues.

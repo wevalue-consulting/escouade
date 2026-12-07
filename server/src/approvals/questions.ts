@@ -1,5 +1,6 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { personError } from "@openbot/shared/person-messages";
 import { questionPartSchema } from "../agents/escalation";
 import { groupSourceForRun, submitGroupTurn } from "../channels/group";
 import type { Database } from "../db/client";
@@ -166,7 +167,9 @@ export function createApprovalQuestions(
           .limit(1);
         if (!row) throw new ApprovalNotFoundError();
         if (row.finishedAt)
-          throw new ApprovalRefusedError("You already answered this question.");
+          throw new ApprovalRefusedError(
+            personError("approval.question_answered"),
+          );
         if (group) {
           await tx
             .update(workItems)

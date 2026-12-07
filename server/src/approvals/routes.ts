@@ -1,3 +1,4 @@
+import { invalidRequest } from "@openbot/shared/person-messages";
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { enTeteDecode as runNommeDe, RUN_HEADER } from "../agents/chaine";
@@ -9,6 +10,7 @@ import {
   APPROVAL_DECISIONS,
   ApprovalNotFoundError,
   ApprovalRefusedError,
+  approvalErrorBody,
   RULE_BEHAVIOURS,
 } from "./types";
 
@@ -49,9 +51,9 @@ export function createApprovalRoutes(
     // A body that is not JSON is the caller's mistake, as the delivery routes answer it, not a
     // 500 carrying the parser's message.
     error instanceof SyntaxError
-      ? context.json({ error: "Supply a valid request." }, 400)
+      ? context.json(invalidRequest("Supply a valid request."), 400)
       : context.json(
-          { error: error.message },
+          approvalErrorBody(error),
           error instanceof ApprovalNotFoundError
             ? 404
             : error instanceof ApprovalRefusedError ||

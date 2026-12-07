@@ -95,6 +95,7 @@ test("DELETE of another person's link is a tagged 404", async () => {
   expect(await response.json()).toEqual({
     error: "Linked account not found.",
     code: "identity_link_not_found",
+    params: {},
   });
 });
 
@@ -122,6 +123,7 @@ test("without a store every route is 503", async () => {
   expect(await response.json()).toEqual({
     error: "Linked accounts are not available.",
     code: "identity_unavailable",
+    params: {},
   });
   const removal = await app.request("/links/x", { method: "DELETE" });
   expect(removal.status).toBe(503);
@@ -196,6 +198,7 @@ test("GET /providers without a store is 503", async () => {
   expect(await response.json()).toEqual({
     error: "Linked accounts are not available.",
     code: "identity_unavailable",
+    params: {},
   });
 });
 
@@ -230,6 +233,7 @@ test("POST /challenges is 404 unless Slack linking is on", async () => {
     expect(await response.json()).toEqual({
       error: expect.any(String),
       code: "identity_provider_unavailable",
+      params: {},
     });
     expect(f.issued).toEqual([]);
   }
@@ -247,6 +251,7 @@ test("POST /challenges rejects any other body", async () => {
     expect(await response.json()).toEqual({
       error: "Choose an account type to link.",
       code: "identity_invalid_request",
+      params: {},
     });
     expect(f.issued).toEqual([]);
   }
@@ -299,6 +304,7 @@ test("POST /github/connect is 404 unless GitHub is configured", async () => {
   expect(await response.json()).toEqual({
     error: expect.any(String),
     code: "identity_provider_unavailable",
+    params: {},
   });
 });
 
