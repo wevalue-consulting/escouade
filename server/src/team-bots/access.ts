@@ -48,6 +48,11 @@ export const describedForTeam = sql`exists (
     )})
 )`;
 
+/** L'existence de la publication décide du siège même si sa liste de destinataires est vide. */
+export function hasTeamBotPublication(agentId: AnyPgColumn) {
+  return sql<boolean>`exists (select 1 from ${teamBotPublications} where ${teamBotPublications.agentId} = ${agentId})`;
+}
+
 export function teamBotAccess(actorId: string, agentId: AnyPgColumn): SQL {
   return sql`exists (
     select 1 from ${teamBotPublications}

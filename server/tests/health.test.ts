@@ -21,6 +21,18 @@ describe("health endpoint", () => {
 });
 
 describe("runtime capabilities", () => {
+  test("annonce les services sans donner leurs noms", async () => {
+    const configured = createApp({
+      ...loadConfig(testEnvironment()),
+      services: ["Finances de test"],
+    });
+    const response = await configured.request("/api/capabilities");
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(JSON.parse(body).servicesEnabled).toBe(true);
+    expect(body).not.toContain("Finances de test");
+  });
+
   test("reports transcription without exposing its endpoint, model, or key", async () => {
     const configured = createApp(
       loadConfig(
@@ -43,6 +55,7 @@ describe("runtime capabilities", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
       mode: "postgres",
+      servicesEnabled: false,
       durableHistory: true,
       // Opened above (Escouade: off by default). The browser reads this to decide whether to offer
       // the tool that generates an interface, so it has to be here and not only in the runtime.
@@ -78,6 +91,7 @@ describe("runtime capabilities", () => {
     // The settings object itself must not be projected, whatever it happens to hold today.
     expect(Object.keys(parsed)).toEqual([
       "mode",
+      "servicesEnabled",
       "durableHistory",
       "generativeUi",
       "localEvaluation",

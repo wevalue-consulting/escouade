@@ -538,6 +538,46 @@ describe("OpenDots frame", () => {
     );
   });
 
+  test("la conversation dans OpenDots ferme aussi son bouton pour un poste refusé", async () => {
+    bots = [
+      profile("brook", "Brook", {
+        ownerUserId: "autre-personne",
+        isolated: true,
+      }),
+    ];
+    const { view } = draw("/channel/trip?watch=true");
+    await waitFor(() =>
+      expect(view.getByTestId("opendots-crumb").textContent).toBe("Brook"),
+    );
+    const toggle = view.getByRole("button", { name: "Show computer" });
+    expect(toggle.hasAttribute("disabled")).toBe(true);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  test("le sélecteur omet un collègue IA dont le poste est refusé", async () => {
+    bots = [
+      profile("reserve", "Réservé", {
+        ownerUserId: "autre-personne",
+        isolated: true,
+      }),
+    ];
+    const { view, user } = draw("/bots/reserve");
+    await waitFor(() =>
+      expect(view.getByTestId("opendots-crumb").textContent).toBe("Réservé"),
+    );
+    await user.click(view.getByRole("button", { name: "Show computer" }));
+    const pane = await view.findByTestId("opendots-computer-pane");
+    expect(
+      await within(pane).findByText("No computer available."),
+    ).toBeTruthy();
+    expect(
+      within(pane).queryByRole("region", { name: "Computer sidebar" }),
+    ).toBeNull();
+    expect(
+      requests.some(({ path }) => path.includes("/api/computers/reserve/")),
+    ).toBe(false);
+  });
+
   test("elsewhere, the computer toggle opens OpenBot's computer for the Bot on screen", async () => {
     const { view, user } = draw("/bots/cass");
     await waitFor(() =>

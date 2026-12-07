@@ -16,6 +16,7 @@ import {
   assignedCondition,
   assignedToActor,
   teamBotAccess,
+  hasTeamBotPublication,
 } from "../team-bots/access";
 import {
   authFromConfiguration,
@@ -223,6 +224,7 @@ const joinedProjection = {
   pinnedAt: agentPreferences.pinnedAt,
   deletedAt: agentProfiles.deletedAt,
   isolated: agentProfiles.isolated,
+  published: hasTeamBotPublication(agentProfiles.agentId),
   /* The hash, only so a surface can say whether one exists. It never leaves this module. */
   callbackTokenHash: agentProfiles.callbackTokenHash,
   configuration: agents.configuration,
@@ -283,6 +285,7 @@ function mapProfile(
     assignedToMe: Boolean(row.assignedToMe),
     deletedAt: row.deletedAt,
     isolated: row.isolated,
+    ...(row.published ? { published: true } : {}),
     endpoint: endpointOf(row.configuration),
     // Whether a key is set, never which. The form needs to show "a key is set" so a person does not
     // wipe one by saving an unrelated edit; showing the value would put a secret in a screenshot.

@@ -336,15 +336,13 @@ export function startHttpServer(deps: {
         if (!actor) {
           return new Response("Sign in first.", { status: 401 });
         }
-        // And which Bot, which the guard above does not answer. This socket carries that Bot's screen,
-        // so signing in is not enough: without this, anybody signed in watches anybody's Bot work. And
-        // seeing a Team Bot is not enough either: its screen is its owner's signed-in browser. A person's
-        // own OpenBot browser is that person's alone, an administrator's neither: the same check says so.
+        // L'écran et le terminal vérifient le même droit d'usage que les routes HTTP,
+        // y compris la propriété du navigateur personnel.
         if (
-          !(await computerAccessCheck(agentProfileStore)(
-            { id: actor.id, role: actor.role },
-            streamBotId,
-          ))
+          !(await computerAccessCheck(
+            agentProfileStore,
+            Boolean(config.services?.length),
+          )({ id: actor.id, role: actor.role }, streamBotId))
         ) {
           return new Response("There is no such Bot.", { status: 404 });
         }

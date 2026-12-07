@@ -17,9 +17,11 @@ import { DetailPanel } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { Button } from "@/components/ui/button";
 import type { ConversationTurn } from "@/lib/agents/colleague-state";
+import { agentQueryOptions } from "@/lib/agents/queries";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
+import { computerDrivable } from "@/lib/copilot/computer-available";
 import { t } from "@/lib/i18n";
 
 const chatSearchSchema = z.object({
@@ -51,9 +53,14 @@ function RouteComponent() {
   const navigate = Route.useNavigate();
   const isSettingsOpen = settings === true;
   const prefersReducedMotion = useReducedMotion();
-  const isWatching = watch === true;
   /** Channel routing currently supports one coworker. */
   const agentId = channel.data?.agentIds[0];
+  const profile = useQuery({
+    ...agentQueryOptions(agentId ?? ""),
+    enabled: Boolean(agentId),
+  });
+  const computerId = computerDrivable(profile.data) ? agentId : undefined;
+  const isWatching = computerId !== undefined && watch === true;
   /** Escouade (#86) : ce que la conversation dit de son tour, pour la tête de l'en-tête. */
   const [turn, setTurn] = useState<ConversationTurn | null>(null);
 
@@ -61,7 +68,7 @@ function RouteComponent() {
 
   // Browser activity may auto-open the screen once per run unless this run was dismissed.
   const autoWatch = useAutoWatchScreen({
-    botId: agentId,
+    botId: computerId,
     watching: isWatching,
     busy: isSettingsOpen,
     open: () =>
@@ -77,7 +84,7 @@ function RouteComponent() {
   });
 
   // A command in the chat clicked opens the Computer on its terminal.
-  useOpenComputerOnRequest(agentId, () => show("watch"));
+  useOpenComputerOnRequest(computerId, () => show("watch"));
 
   // Settings and watch share one pane; opening either clears the other URL flag.
   const show = (next: "settings" | "watch" | null) => {
@@ -175,7 +182,7 @@ function RouteComponent() {
           </div>
           <div className="flex flex-row gap-1.5">
             <ComputerChatControls
-              computerId={agentId}
+              computerId={computerId}
               open={isWatching}
               onOpenChange={(open) => show(open ? "watch" : null)}
             />

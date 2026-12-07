@@ -43,9 +43,10 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { countLabel } from "@/lib/agents/bot-summaries";
-import { ISOLATED_PUBLISHED } from "@/lib/agents/isolation";
+import { ISOLATED_PUBLISHED, isolatedOnServices } from "@/lib/agents/isolation";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { t } from "@/lib/i18n";
 import { PRODUCT } from "@/lib/product-name";
 import {
@@ -66,18 +67,31 @@ const list = (value: string) =>
 
 /**
  * Ce que dit la publication avant qu'on publie, dans la section et dans le dialogue. Escouade (#605) :
- * pour un collègue IA isolé et privé, que son ordinateur reste celui de son propriétaire.
+ * sans service, le propriétaire garde son ordinateur isolé. Avec des services, chacun utilise le sien.
  */
-function publishingSaid(agent: AgentProfile): string {
+function publishingSaid(
+  agent: AgentProfile,
+  servicesEnabled: boolean | undefined,
+): string {
   const said = t(
     "Publier ne change pas sa visibilité. Vous pouvez retirer la publication à tout moment.",
     "Publishing doesn't change its visibility. You can unpublish at any time.",
   );
-  return agent.isolated &&
-    agent.isolationActive &&
-    agent.visibility !== "public"
-    ? `${said} ${ISOLATED_PUBLISHED}`
-    : said;
+  if (agent.isolationOffReason === "services")
+    return `${said} ${isolatedOnServices()}`;
+  if (
+    !agent.isolationActive ||
+    agent.visibility === "public" ||
+    servicesEnabled === undefined
+  )
+    return said;
+  const poste = servicesEnabled
+    ? t(
+        "Après la publication, ce collègue IA travaillera sur l'ordinateur de chaque personne, y compris le vôtre. Le réglage « Isolé » restera coché.",
+        "After publication, this Bot will work on each person's computer, including yours. Isolated will stay selected.",
+      )
+    : ISOLATED_PUBLISHED;
+  return `${said} ${poste}`;
 }
 
 /**
@@ -86,6 +100,8 @@ function publishingSaid(agent: AgentProfile): string {
  * Bot is private to the person having it; its owner cannot read it.
  */
 export function SharingSections({ agent }: { agent: AgentProfile }) {
+  const servicesEnabled = useQuery(deploymentCapabilitiesQueryOptions()).data
+    ?.servicesEnabled;
   const data = useQuery(teamBotsQueryOptions());
   const me = useQuery(currentUserQueryOptions()).data;
   const unpublish = useMutation(unpublishTeamBotMutationOptions(queryClient));
@@ -206,7 +222,7 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
       </PageSection>
       {agent.mine && (published || publishable) ? (
         <PageSection
-          description={publishingSaid(agent)}
+          description={publishingSaid(agent, servicesEnabled)}
           title={
             published
               ? t("Auprès de qui il est publié", "Who it is published to")
@@ -238,7 +254,7 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
             <PublishDialog
               botId={agent.id}
               current={published}
-              said={publishingSaid(agent)}
+              said={publishingSaid(agent, servicesEnabled)}
               onClose={() => setPublishing(false)}
             />
           ) : null}

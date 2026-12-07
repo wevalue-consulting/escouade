@@ -55,6 +55,8 @@ export type AgentProfile = {
   assignedToMe?: boolean;
   systemOwned: boolean;
   canManage: boolean;
+  /** Le serveur décide pour la personne connectée. Absent sur les anciennes versions. */
+  canUseComputer?: boolean;
   /**
    * Whether the signed-in person created this coworker.
    *
@@ -75,8 +77,9 @@ export type AgentProfile = {
   /**
    * Why an isolated Bot is running on a shared computer instead, or null. `admin`: the owner no
    * longer holds "Isolated Bots". `deployment`: this OpenBot cannot make a second computer.
+   * `services`: a public or published Bot works on each person's computer.
    */
-  isolationOffReason: "admin" | "deployment" | null;
+  isolationOffReason: "admin" | "deployment" | "services" | null;
   /**
    * What the starter Bot is told, kept apart from `roleDescription`, which says what it does and is
    * what the conversation header shows. Only the starter has these. Every other Bot's instructions

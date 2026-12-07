@@ -677,6 +677,7 @@ export function createApp(
   app.get("/api/capabilities", async (context) =>
     context.json({
       mode: config.runtime.mode,
+      servicesEnabled: Boolean(config.services?.length),
       durableHistory: config.runtime.durableHistory,
       /*
        * Whether a Bot may answer with an interface it wrote itself.
@@ -1822,8 +1823,13 @@ export function createApp(
         computerGateway,
         computerPolicy,
         requireUser,
-        // Not `canUseBot`: a Team Bot's teammates use the Bot, not its owner's signed-in computer.
-        agentProfileStore ? computerAccessCheck(agentProfileStore) : canUseBot,
+        // Voir le collègue et pouvoir utiliser son poste sont deux droits distincts.
+        agentProfileStore
+          ? computerAccessCheck(
+              agentProfileStore,
+              Boolean(config.services?.length),
+            )
+          : canUseBot,
         pageFrames,
         auditReader,
         coworker?.botBrowser
@@ -1840,6 +1846,7 @@ export function createApp(
             })
           : undefined,
         auditStore,
+        Boolean(config.services?.length),
       ),
     );
     // Beside `/policy` and named in DEPLOYMENT_ROUTES with it: the computer router's Bot guard
@@ -1930,7 +1937,10 @@ export function createApp(
             }
           : undefined,
         // Whether a Bot can have a computer of its own here: only where the provider makes computers.
-        { available: deploymentCanIsolate(config.computer) },
+        {
+          available: deploymentCanIsolate(config.computer),
+          servicesEnabled: Boolean(config.services?.length),
+        },
         // An agent on the person's own loopback, dialled from this server's container.
         config.thisMachineHost
           ? { thisMachineHost: config.thisMachineHost }
@@ -2179,7 +2189,12 @@ export function createApp(
         coworker.passwords,
         requireUser,
         // A sign-in is typed into the Bot's computer, so it answers to the same rule.
-        agentProfileStore ? computerAccessCheck(agentProfileStore) : canUseBot,
+        agentProfileStore
+          ? computerAccessCheck(
+              agentProfileStore,
+              Boolean(config.services?.length),
+            )
+          : canUseBot,
       ),
     );
     app.route(

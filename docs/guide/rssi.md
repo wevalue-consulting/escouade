@@ -78,20 +78,23 @@ ligne.
     (`server/src/computer/computer-key.ts`). Un collègue IA qui lit un contenu piégé peut donc, par
     le terminal, lire ce que les autres collègues IA de la même personne ont sur son ordinateur, mais
     pas ceux d'une autre personne ;
-  - **un collègue IA marqué « Isolé »** (superviseur seulement) a son propre ordinateur, partagé par
-    toutes les personnes qui l'utilisent, avec les comptes connectés dessus : une connexion faite par
-    l'une vaut pour toutes (`server/src/agents/isolation.ts`). Un collègue IA « Isolé » public met
-    donc ses comptes à la portée de tous ceux qui l'utilisent. **Privé et publié**, il ne garde son
-    ordinateur que pour son propriétaire : toute autre personne pour qui il agit, administrateur
-    compris, prend son propre ordinateur, et un membre de la publication n'a pas d'ordinateur avec
-    lui (#605, `runsIsolated`, vérifié par `server/tests/isole-publie.integration.test.ts`). Privé et
-    non publié, il met les sessions de son propriétaire à la portée d'un administrateur qui l'utilise ;
-  - **l'ordinateur partagé** (`AGENT_COMPUTER_URL` sans superviseur, l'image tout-en-un) sert tous
-    les collègues IA de toutes les personnes : ce n'est pas une frontière de sécurité. Une commande
-    lancée pour l'une lit les fichiers et les sessions des autres. **Quand plusieurs personnes
-    peuvent se connecter** (un fournisseur d'identité ou une autorité d'organisation configurés, donc
-    sans `OPENBOT_SINGLE_USER`), **le serveur refuse de démarrer sur l'ordinateur partagé**, sauf
-    `OPENBOT_SHARED_COMPUTER=true`, qui accepte ce partage en connaissance de cause (#180). Le refus
+  - **sur une instance à services**, un collègue IA « Isolé » privé et non publié a un ordinateur
+    dédié à son propriétaire. Un autre administrateur peut parler à ce collègue IA. Il ne peut ni
+    ouvrir l'écran du poste dédié ni y travailler. Il peut l'arrêter ou le réinitialiser. Si le collègue IA
+    est public ou publié à l'équipe, à des personnes ou à des groupes, il travaille sur le poste
+    de chaque personne, propriétaire compris. La case « Isolé » reste cochée (#627) ;
+  - **avec `OPENBOT_SERVICES=instance`**, un collègue IA « Isolé » public partage son poste et
+    ses connexions entre tous ses utilisateurs. Privé et publié, il garde son ordinateur dédié
+    pour son propriétaire (#605). Privé et non publié, un administrateur qui l'utilise accède aussi
+    aux sessions du propriétaire ;
+  - **l'ordinateur partagé** (`AGENT_COMPUTER_URL` sans superviseur) met les fichiers et les
+    sessions de toutes les personnes sur le même disque. Sur une instance à services, le serveur
+    refuse de le démarrer, même si le partage a été accepté :
+
+    > Cette instance déclare des services dans OPENBOT_SERVICES. L'ordinateur partagé est refusé, même avec OPENBOT_SHARED_COMPUTER=true. Configurez COMPUTER_SUPERVISOR_URL pour donner un ordinateur à chaque personne, ou retirez AGENT_COMPUTER_URL pour démarrer sans ordinateur.
+
+    Avec `OPENBOT_SERVICES=instance`, l'exploitant peut accepter le partage entre plusieurs
+    personnes par `OPENBOT_SHARED_COMPUTER=true` (#180). Sans cette acceptation, le serveur
     dit : « Plusieurs personnes peuvent se connecter à ce déploiement, et leurs collègues IA
     partageraient un seul ordinateur (AGENT_COMPUTER_URL) : une commande lancée pour l'une lirait
     les fichiers et les sessions des autres. Donnez un ordinateur à chaque personne
@@ -2403,21 +2406,20 @@ du profil pour survivre à un redémarrage (`agent-computer/src/session-cookies.
 conteneur, Chromium est lancé avec `--password-store=basic` : les cookies y sont brouillés, pas
 protégés, et quiconque lit le volume les lit (`agent-computer/src/profiles.ts`). Les permissions du volume sont la frontière.
 
-- **Un profil par personne et par collègue IA** : deux personnes sur un même collègue IA public ne
-  partagent pas leurs sessions dans le navigateur.
+- **Un profil par personne et par collègue IA** sur le poste de chaque personne. Sur une instance
+  à services, deux utilisateurs du même collègue IA public ont chacun leurs sessions de navigateur.
 - **Les collègues IA d'une même personne partagent son ordinateur** : une commande de l'un peut lire
   le disque, donc les profils des autres, y compris celui d'un collègue IA public écrit par quelqu'un
   d'autre (`server/src/computer/computer-key.ts`).
 - **Sur l'ordinateur partagé** (fournisseur `shared` : `AGENT_COMPUTER_URL` sans
   `COMPUTER_SUPERVISOR_URL`), un seul ordinateur sert toutes les personnes, et aucun collègue IA ne
   peut y être isolé. Les sessions de toutes les personnes sont sur son disque, à portée d'une commande
-  de n'importe quel collègue IA. Un ordinateur par personne passe par le superviseur. À plusieurs
-  personnes, le serveur refuse de démarrer sur l'ordinateur partagé sans
-  `OPENBOT_SHARED_COMPUTER=true` (voir [Ce qu'un collègue IA peut faire](#ce-quun-collègue-ia-peut-faire),
-  « Isolation »).
-- **Un collègue IA Isolé** (superviseur seulement) a son propre ordinateur, partagé par tous ceux qui
-  peuvent l'utiliser : une connexion faite pour lui vaut pour eux tous. Privé et publié, il ne le
-  partage avec personne : son propriétaire seul y travaille (#605).
+  de n'importe quel collègue IA. Sur une instance à services, le serveur refuse cet ordinateur.
+  Avec `OPENBOT_SERVICES=instance`, il exige une acceptation explicite du partage à plusieurs
+  personnes (voir [Isolation](#ce-quun-collègue-ia-peut-faire)).
+- **Un collègue IA Isolé** utilise le poste de chaque personne dès qu'il est public ou publié sur
+  une instance à services. Privé et non publié, il garde un poste dédié à son propriétaire. Dans
+  le mode historique, les sessions d'un collègue IA « Isolé » public restent partagées.
 
 ### L'accord de connexion
 
@@ -2804,13 +2806,12 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   n'ouvre qu'à un service, la liste des adresses admises (`SIGNIN_ALLOWED_EMAILS`), tenue à jour
   avec les arrivées et les départs. Retirer une adresse ne ferme pas une session déjà ouverte :
   retirer aussi l'accès de la personne dans **Administration → Personnes**.
-- La façon de fournir les ordinateurs des collègues IA : `COMPUTER_SUPERVISOR_URL` (un ordinateur
-  par personne) ou `AGENT_COMPUTER_URL` seule (un ordinateur pour toutes les personnes). Si
-  `OPENBOT_SHARED_COMPUTER=true` est posée, le partage de l'ordinateur entre les personnes est une
-  décision du déploiement : elle doit être écrite et assumée (voir « Isolation »).
-- Les collègues IA « Isolé » publics : chacun partage son ordinateur, et les comptes connectés
-  dessus, entre toutes les personnes qui l'utilisent. Un administrateur peut retirer ce droit à
-  tous, ou le réserver à des groupes ou des rôles.
+- Le fournisseur d'ordinateur retenu. Sur une instance à services, le superviseur
+  (`COMPUTER_SUPERVISOR_URL`) donne un poste à chaque personne. L'instance peut aussi démarrer
+  sans ordinateur. En mode `OPENBOT_SERVICES=instance`, consigner l'acceptation d'un seul poste
+  pour tout le monde si `OPENBOT_SHARED_COMPUTER=true` est posée.
+- Les collègues IA « Isolé » publics. En mode historique, les comptes connectés sur leur poste
+  sont partagés entre leurs utilisateurs. Sur une instance à services, chacun travaille sur son poste.
 - `AUDIT_RETENTION_DAYS` : la durée de conservation du registre, fixée selon la politique d'archivage
   de l'organisation. Non posée, le registre est conservé sans limite ; posée, la purge supprime les
   lignes plus anciennes.

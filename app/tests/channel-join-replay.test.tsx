@@ -13,6 +13,7 @@ import {
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { agentKeys } from "@/lib/agents/queries";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -80,6 +81,13 @@ let script: Script = async () => {};
 let joins = 0;
 let history: () => Response;
 let historyReads = 0;
+const initialProfile = {
+  id: "join-bot",
+  visibility: "public",
+  canManage: true,
+  canUseComputer: true,
+};
+let profile = initialProfile;
 let core: ReturnType<typeof useCopilotKit>["copilotkit"] | undefined;
 
 function CoreProbe() {
@@ -158,7 +166,7 @@ beforeAll(() => {
         return NativeResponse.json({ skills: [], tools: [] });
       if (url.pathname === "/api/agents/join-bot")
         return NativeResponse.json({
-          agent: { id: "join-bot", visibility: "public", canManage: true },
+          agent: profile,
         });
       if (url.pathname === "/api/components/for-agent/join-bot")
         return NativeResponse.json({ components: [] });
@@ -214,6 +222,7 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   historyReads = 0;
+  profile = initialProfile;
   joins = 0;
   joinHeld = null;
 });
@@ -408,6 +417,63 @@ const conversationRoute = ChannelRoute.update({
   getParentRoute: () => typeof appRoute;
 });
 
+function drawConversation(search = "") {
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      authedRoute.addChildren([
+        appRoute.addChildren([homeRoute, conversationRoute]),
+      ]),
+    ]),
+    history: createMemoryHistory({
+      initialEntries: [`/channel/${channel.id}${search}`],
+    }),
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
+        <CoreProbe />
+        <HoldJoin />
+        <RouterProvider router={router as never} />
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+  return { router, view };
+}
+
+test("la conversation garde le volet fermé quand le profil refuse le poste, même avec watch", async () => {
+  script = async (send) => {
+    send("replay_complete", { latestEventId: null });
+    send("stream_idle", { latestEventId: null });
+  };
+  history = () => NativeResponse.json({ messages: [] });
+  queryClient.setQueryData(channelKeys.detail(channel.id), channel);
+  const rights = {
+    visibility: "private",
+    canManage: true,
+    canUseComputer: false,
+  };
+  const id = "join-bot";
+  profile = { id, ...rights };
+  queryClient.setQueryData(agentKeys.detail(id), profile);
+  const { view } = drawConversation("?watch=true");
+  const button = await view.findByRole("button", { name: "Open Computer" });
+  expect(button.hasAttribute("disabled")).toBe(true);
+  expect(view.queryByRole("region", { name: "Computer sidebar" })).toBeNull();
+  // Le droit du poste change, le fil et son URL restent les mêmes.
+  profile = {
+    id,
+    visibility: "private",
+    canManage: false,
+    canUseComputer: true,
+  };
+  await act(() => {
+    queryClient.setQueryData(agentKeys.detail(id), profile);
+  });
+  expect(
+    await view.findByRole("region", { name: "Computer sidebar" }),
+  ).toBeTruthy();
+});
+
 test("a reply is shown once and whole after leaving its conversation and coming back while the Bot answers", async () => {
   const start = askPersonReplayStart(channel.threadId);
   const end = askPersonReplayEnd(channel.threadId);
@@ -429,25 +495,7 @@ test("a reply is shown once and whole after leaving its conversation and coming 
   roster("2026-11-08T00:00:01.000Z", "Ask me which colour of apple");
   queryClient.setQueryData(channelKeys.detail(channel.id), channel);
 
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([
-      authedRoute.addChildren([
-        appRoute.addChildren([homeRoute, conversationRoute]),
-      ]),
-    ]),
-    history: createMemoryHistory({
-      initialEntries: [`/channel/${channel.id}`],
-    }),
-  });
-  const view = render(
-    <QueryClientProvider client={queryClient}>
-      <CopilotKitProvider runtimeUrl="http://localhost/api/copilotkit">
-        <CoreProbe />
-        <HoldJoin />
-        <RouterProvider router={router as never} />
-      </CopilotKitProvider>
-    </QueryClientProvider>,
-  );
+  const { router, view } = drawConversation();
   await view.findByText(ASKED_SO_FAR, undefined, { timeout: 4000 });
 
   // The person goes elsewhere in the app while the Bot is still answering, and comes back.

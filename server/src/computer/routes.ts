@@ -101,6 +101,7 @@ export function createComputerRoutes(
    * is: a deployment wired without a trail still saves its boundary, and has nowhere to record it.
    */
   auditStore?: AuditStore,
+  servicesEnabled = false,
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
 
@@ -802,20 +803,15 @@ export function createComputerRoutes(
     if (botId.length > 200 || toolCallId.length > 200) {
       return context.json({ error: "A Bot and a turn are required." }, 400);
     }
-    /*
-     * The asker's own seat first, and then the two places a frame of theirs can have been filed
-     * before it: their seat on their own computer, when the Bot has since become isolated, and the
-     * Bot alone, which is where every frame went before computers were per person. Never another
-     * person's seat, so naming a turn cannot read somebody else's screen.
-     */
+    // Le poste actuel, puis le poste personnel où la capture a pu être prise avant l'isolation.
     const seat = await seatOf(context);
-    const candidates = [
-      ...new Set([
-        seatText(seat),
-        seatText(personSeat(context.var.actor.id, botId)),
-        botId,
-      ]),
-    ];
+    const candidates = new Set([
+      seatText(seat),
+      seatText(personSeat(context.var.actor.id, botId)),
+    ]);
+    // L'ancien format nomme seulement le collègue IA. Il ne permet pas d'attribuer la capture
+    // à une personne lorsque l'instance sépare les services.
+    if (!servicesEnabled) candidates.add(botId);
     for (const computerId of candidates) {
       const stored = await pageFrames.load(computerId, toolCallId);
       if (stored) return context.json({ frame: stored });

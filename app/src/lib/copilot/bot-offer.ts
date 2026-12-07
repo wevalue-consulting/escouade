@@ -43,7 +43,9 @@ export type BotFacts = {
   /** The components this Bot may answer with, by name, with their published descriptions. */
   components: ReadonlyMap<string, string> | undefined;
   /** Who the Bot belongs to, as far as driving its computer goes. Undefined: could not be read. */
-  profile: { visibility: string; canManage: boolean } | undefined;
+  profile:
+    | { visibility: string; canManage: boolean; canUseComputer?: boolean }
+    | undefined;
   /** What this deployment lets the person do at all. Undefined: could not be read. */
   capabilities: Partial<Record<CapabilityKey, boolean>> | undefined;
   /** Escouade (#23) : les outils de l'ordinateur que la politique refuse sans condition. */

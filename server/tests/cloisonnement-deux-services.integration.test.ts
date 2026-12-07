@@ -33,6 +33,11 @@ import type { AuditInitiator } from "@openbot/toolkit/initiator";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, eq, inArray, isNotNull, like, sql } from "drizzle-orm";
 import { consultationInitiator } from "../src/agents/consultation";
+import {
+  canUseComputer,
+  computerAccessCheck,
+} from "../src/agents/computer-access";
+import { deploymentComputerSeats } from "../src/agents/isolation";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
 import { createApp } from "../src/app";
@@ -59,6 +64,10 @@ import { createChannelStore } from "../src/channels/routes";
 import { createRunSources } from "../src/channels/run-source";
 import { CHANNEL_SUMMARY_KIND } from "../src/channels/summary";
 import { createThreadIdentity } from "../src/channels/thread-identity";
+import { computerKeyText, seatText } from "../src/computer/computer-key";
+import { createComputerGateway } from "../src/computer/gateway";
+import { createPolicyStore } from "../src/computer/policy-store";
+import { createComputerRoutes } from "../src/computer/routes";
 import { loadConfig, loadServerConfig } from "../src/config";
 import { createCredentialStore, sealCredential } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
@@ -2167,5 +2176,176 @@ describe("#645 : une personne écartée, ses tâches programmées ne tournent pl
         error: PAS_FAITE,
       });
     }, 30_000);
+  });
+});
+
+describe("l'ordinateur de chaque personne sur une instance à services (#627)", () => {
+  const a: AgentActor = { id: financesA, role: "user" };
+  const b: AgentActor = { id: rhB, role: "user" };
+  const services = directory.declared.length > 0;
+  const acces = computerAccessCheck(profiles, services);
+  const sieges = deploymentComputerSeats(
+    database,
+    { isolation: "per-person" },
+    services,
+  );
+  const collegues: string[] = [];
+
+  async function creer(visibility: "private" | "public") {
+    const profil = await profiles.create(a, {
+      name: `Ordinateur des finances ${suite}`,
+      title: "Finances",
+      roleDescription: "Classe les pièces des finances.",
+      visibility,
+      isolated: true,
+    });
+    collegues.push(profil.id);
+    return profil.id;
+  }
+
+  afterEach(async () => {
+    const ids = collegues.splice(0);
+    if (!ids.length) return;
+    await database
+      .delete(agentProfiles)
+      .where(inArray(agentProfiles.agentId, ids));
+    await database.delete(agents).where(inArray(agents.id, ids));
+  });
+
+  // Le disque et le navigateur sont en mémoire. Chaque tour reçoit le siège choisi
+  // en base, avec le profil et l'autorisation de la personne qui parle.
+  function ordinateurs() {
+    type ProfilDuPoste = { sites: Set<string>; fichiers: Set<string> };
+    const profils = new Map<string, ProfilDuPoste>();
+    return async (personne: AgentActor, id: string) => {
+      if (!canUseComputer(await profiles.get(personne, id), personne, services))
+        return null;
+      const siege = await sieges.seatFor(id, personne.id);
+      const cle = seatText(siege);
+      let poste = profils.get(cle);
+      if (!poste) {
+        poste = { sites: new Set(), fichiers: new Set() };
+        profils.set(cle, poste);
+      }
+      return { cle: siege.key, poste };
+    };
+  }
+
+  const site = "https://finances.example.test";
+  const fichier = "budget-fictif.txt";
+
+  test.each(["privé puis publié", "public"] as const)(
+    "%s : le tour de B a son propre navigateur et son propre dossier",
+    async (cas) => {
+      expect(await directory.servicesOf(a.id)).toEqual(["Finances"]);
+      expect(await directory.servicesOf(b.id)).toEqual(["Ressources humaines"]);
+      const prive = cas === "privé puis publié";
+      const id = await creer(prive ? "private" : "public");
+      const tour = ordinateurs();
+      const avant = await tour(a, id);
+      if (!avant) throw new Error("Le propriétaire doit avoir un ordinateur.");
+      expect(avant.cle).toEqual(
+        prive ? { kind: "bot", botId: id } : { kind: "person", personId: a.id },
+      );
+      avant.poste.sites.add(site);
+      avant.poste.fichiers.add(fichier);
+      if (prive)
+        await teamBots.publish(a, id, {
+          audience: "team",
+          emails: [],
+          groups: [],
+        });
+      const apres = await tour(a, id);
+      if (!apres) throw new Error("Le propriétaire doit garder un ordinateur.");
+      expect(apres.cle).toEqual({ kind: "person", personId: a.id });
+      // Même ce que A ajoute après la publication reste sur son poste.
+      apres.poste.sites.add(site);
+      apres.poste.fichiers.add(fichier);
+      const autre = await tour(b, id);
+      expect(autre?.cle).toEqual({ kind: "person", personId: b.id });
+      expect(autre?.poste.sites.has(site)).toBe(false);
+      expect(autre?.poste.fichiers.has(fichier)).toBe(false);
+      expect((await tour(a, id))?.poste).toEqual({
+        sites: new Set([site]),
+        fichiers: new Set([fichier]),
+      });
+    },
+  );
+
+  test("l'administrateur RH peut arrêter ou réinitialiser le poste privé de A sans ouvrir son écran", async () => {
+    const admin: AgentActor = { id: rhB, role: "admin" };
+    expect(await directory.servicesOf(admin.id)).toEqual([
+      "Ressources humaines",
+    ]);
+    const id = await creer("private");
+    const tour = ordinateurs();
+    const proprietaire = await tour(a, id);
+    if (!proprietaire)
+      throw new Error("Le propriétaire doit avoir un ordinateur.");
+    expect(proprietaire.cle).toEqual({ kind: "bot", botId: id });
+    proprietaire.poste.sites.add(site);
+    proprietaire.poste.fichiers.add(fichier);
+    expect(await profiles.get(admin, id)).not.toBeNull();
+    expect(await tour(admin, id)).toBeNull();
+    expect((await sieges.seatFor(id, admin.id)).key).toEqual({
+      kind: "person",
+      personId: admin.id,
+    });
+
+    const interventions: string[] = [];
+    const policy = createPolicyStore({
+      mode: "enforce",
+      deny: [],
+      allow: ["true"],
+    });
+    const gateway = createComputerGateway({
+      auditStore: { insert: async () => {} },
+      seats: sieges,
+      policy: () => undefined,
+      provider: {
+        name: "essai",
+        isolation: "per-person",
+        list: async () => [],
+        locate: async () => {
+          throw new Error("Aucun écran ne doit être ouvert.");
+        },
+        status: async () => {
+          throw new Error(
+            "L'écran doit être refusé avant la lecture de son état.",
+          );
+        },
+        stop: async ({ key }) => {
+          interventions.push(`arrêt ${computerKeyText(key)}`);
+          return { wasRunning: true };
+        },
+        reset: async ({ key }) => {
+          interventions.push(`réinitialisation ${computerKeyText(key)}`);
+          return { cleared: true };
+        },
+      },
+    });
+    const routes = createComputerRoutes(
+      gateway,
+      policy,
+      async (ctx, next) => {
+        ctx.set("actor", { ...admin, email: `${admin.id}@example.test` });
+        await next();
+      },
+      acces,
+    );
+    expect((await routes.request(`/${id}/screenshot`)).status).toBe(404);
+    const computer = computerKeyText(proprietaire.cle);
+    for (const action of ["stop", "reset"]) {
+      const rep = await routes.request("/fleet", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action, computer }),
+      });
+      expect(rep.status).toBe(200);
+    }
+    expect(interventions).toEqual([
+      `arrêt ${computer}`,
+      `réinitialisation ${computer}`,
+    ]);
   });
 });

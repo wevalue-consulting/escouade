@@ -254,6 +254,7 @@ sont décrits dans le [guide de l'administrateur](guide/administrateurs.md).
 | Variable | Signification |
 |---|---|
 | `OPENBOT_SINGLE_USER` | Un administrateur unique, sans connexion. **Obligatoire** sans fournisseur d'identité ; refusé sur une adresse publique ; ignoré dès qu'un fournisseur est configuré. |
+| `OPENBOT_SERVICES` | Services de l'instance, séparés par des virgules. Une liste de noms active le cloisonnement. Écrivez `instance` si toute l'instance forme un seul service. La déclaration est obligatoire si plusieurs personnes peuvent se connecter. |
 | `BETTER_AUTH_SECRET` | Au moins 32 caractères. Obligatoire avec tout fournisseur. |
 | `BETTER_AUTH_URL` | Adresse publique du serveur, où reviennent les retours d'authentification. Obligatoire avec tout fournisseur. |
 | `TRUSTED_ORIGINS` | Origines de l'application acceptées par l'API, séparées par des virgules, plus chaque hôte du document de découverte d'un fournisseur OIDC enregistré. |
@@ -866,10 +867,10 @@ base reste la référence. Désactivé tant qu'aucun endpoint n'est défini.
 
 | Variable | Signification |
 |---|---|
-| `AGENT_COMPUTER_URL` | Adresse du poste partagé. Absente : les routes des postes ne sont pas montées. |
+| `AGENT_COMPUTER_URL` | Adresse du poste partagé. Si `OPENBOT_SERVICES` nomme des services, le serveur refuse ce poste. Retirez cette adresse pour démarrer sans ordinateur, ou configurez le superviseur. |
 | `COMPUTER_TOKEN` | Secret exigé par tout poste. Un poste créé pour une personne ou un collègue IA isolé reçoit un jeton dérivé, qui n'ouvre que lui. |
-| `COMPUTER_SUPERVISOR_URL` | Adresse du superviseur : un poste par personne. Absente : tous partagent `AGENT_COMPUTER_URL`. |
-| `OPENBOT_SHARED_COMPUTER` | `true`, et seulement cette valeur, accepte que plusieurs personnes partagent le poste de `AGENT_COMPUTER_URL`. Sans elle, un déploiement où plusieurs personnes peuvent se connecter (fournisseur d'identité ou `OPENBOT_ORGANIZATION_AUTH_URL`) refuse de démarrer sur ce poste sans `COMPUTER_SUPERVISOR_URL` (#180). Sans effet avec le superviseur ou pour une personne seule (`OPENBOT_SINGLE_USER=true`). Voir le [guide du RSSI](guide/rssi.md#ce-quun-collègue-ia-peut-faire). |
+| `COMPUTER_SUPERVISOR_URL` | Adresse du superviseur qui fournit un poste par personne. Si les deux adresses sont configurées, le superviseur a la priorité. |
+| `OPENBOT_SHARED_COMPUTER` | Avec `OPENBOT_SERVICES=instance`, la valeur exacte `true` accepte le poste partagé entre plusieurs personnes. Dès qu'un service est nommé dans `OPENBOT_SERVICES`, le poste partagé est refusé même avec cette valeur. Le superviseur et le démarrage sans ordinateur restent possibles. Voir le [guide du RSSI](guide/rssi.md#ce-quun-collègue-ia-peut-faire). |
 | `SUPERVISOR_TOKEN` | Jeton exigé par le superviseur. |
 | `COMPUTER_RUNTIME` | `runsc` pour exécuter les postes sous gVisor. |
 | `COMPUTER_SANDBOX` | `on` active le bac à sable de Chromium lorsque l'hôte le permet. |

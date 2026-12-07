@@ -27,12 +27,13 @@ docker run -p 3001:3001 --env-file .env \
   -e EMBEDDED_POSTGRES=on -v escouade-data:/var/lib/postgresql escouade
 ```
 
-**Un seul ordinateur pour tous.** L'image embarque un seul ordinateur des collègues IA
-(`AGENT_COMPUTER_URL`), que partagent toutes les personnes. Avec un fournisseur d'identité, donc à
-plusieurs, le serveur refuse de démarrer tant que `.env` ne porte pas `OPENBOT_SHARED_COMPUTER=true`,
-qui accepte ce partage (#180) : une commande lancée pour une personne lirait les fichiers et les
-sessions des autres. Voir le [guide du RSSI](guide/rssi.md#ce-quun-collègue-ia-peut-faire),
-« Isolation ».
+**Ordinateur de l'image tout-en-un.** L'image fournit un seul poste (`AGENT_COMPUTER_URL`). Si
+`OPENBOT_SERVICES` nomme des services, configurez le superviseur (`COMPUTER_SUPERVISOR_URL`), ou
+pour démarrer sans ordinateur, passez `-e AGENT_COMPUTER_URL=` à `docker run`. Cela efface
+l'adresse fournie par l'image. Avec `OPENBOT_SERVICES=instance`,
+le partage entre plusieurs personnes reste possible si l'exploitant pose `OPENBOT_SHARED_COMPUTER=true`.
+Une commande lancée sur ce poste peut lire les fichiers et les sessions de toutes les personnes.
+Voir le [guide du RSSI](guide/rssi.md#ce-quun-collègue-ia-peut-faire).
 
 **La sortie réseau du terminal n'est pas fermée par l'image.** Le serveur, l'ordinateur et son
 terminal y partagent un même espace réseau. Le filtre de l'ordinateur applique la politique réseau

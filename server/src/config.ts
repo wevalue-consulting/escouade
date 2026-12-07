@@ -2006,6 +2006,9 @@ export function loadConfig(
  */
 export const SHARED_COMPUTER_REFUSAL = `Plusieurs personnes peuvent se connecter à ce déploiement, et leurs collègues IA partageraient un seul ordinateur (AGENT_COMPUTER_URL) : une commande lancée pour l'une lirait les fichiers et les sessions des autres. Donnez un ordinateur à chaque personne (COMPUTER_SUPERVISOR_URL), ou écrivez OPENBOT_SHARED_COMPUTER=true pour accepter ce partage, puis redémarrez ${DEFAULT_PRODUCT_NAME}.`;
 
+const SHARED_COMPUTER_SERVICES_REFUSAL =
+  "Cette instance déclare des services dans OPENBOT_SERVICES. L'ordinateur partagé est refusé, même avec OPENBOT_SHARED_COMPUTER=true. Configurez COMPUTER_SUPERVISOR_URL pour donner un ordinateur à chaque personne, ou retirez AGENT_COMPUTER_URL pour démarrer sans ordinateur.";
+
 /**
  * Escouade (#180, spec 08 §8, question 5 tranchée : (a)) : un seul ordinateur pour plusieurs
  * personnes refuse le démarrage, sauf acceptation écrite.
@@ -2016,10 +2019,9 @@ export const SHARED_COMPUTER_REFUSAL = `Plusieurs personnes peuvent se connecter
  * personnes peuvent se connecter dès que le mode mono-utilisateur est éteint, c'est-à-dire dès qu'un
  * fournisseur d'identité ou une autorité d'organisation est configuré.
  *
- * `OPENBOT_SHARED_COMPUTER=true`, et seulement cette valeur, accepte ce partage en connaissance de
- * cause. Le nom proposé par la spec est gardé : il suit le préfixe `OPENBOT_` des autres variables du
- * serveur, gardé en v1 (décision 4 de #170). Le superviseur l'emporte quand les deux adresses sont
- * posées (`computerConfig`) : ce déploiement donne un ordinateur à chaque personne, et démarre.
+ * En mode historique, `OPENBOT_SHARED_COMPUTER=true` accepte ce partage en connaissance de cause.
+ * Dès qu'un service est nommé, le partage est refusé (#627). Le superviseur l'emporte quand les
+ * deux adresses sont posées (`computerConfig`) : il donne un ordinateur à chaque personne.
  *
  * La phrase ne cite plus `COMPUTER_SANDBOX_NAMESPACE`, que l'issue nommait : les ordinateurs en
  * Sandbox sont retirés (#303) et refusent eux-mêmes le démarrage.
@@ -2028,8 +2030,15 @@ function refuseSharedComputerForSeveral(
   environment: Environment,
   config: Pick<DeploymentConfig, "singleUser" | "computer">,
 ): void {
-  if (config.singleUser) return;
   if (config.computer?.provider !== "shared") return;
+  const declaration = optional(environment, "OPENBOT_SERVICES");
+  if (
+    declaration &&
+    declareServices(declaration, config.singleUser).length > 0
+  ) {
+    throw new Error(SHARED_COMPUTER_SERVICES_REFUSAL);
+  }
+  if (config.singleUser) return;
   if (optional(environment, "OPENBOT_SHARED_COMPUTER") === "true") return;
   throw new Error(SHARED_COMPUTER_REFUSAL);
 }

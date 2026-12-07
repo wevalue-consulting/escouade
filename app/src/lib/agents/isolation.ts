@@ -73,3 +73,18 @@ export function isolatedExplained(isPublic: boolean): string {
     ? `${ISOLATED_EXPLAINED} ${ISOLATED_PUBLIC}`
     : ISOLATED_EXPLAINED;
 }
+
+/** Public ou publié, le collègue IA change de poste avec la personne. */
+export function isolatedOnServices(): string {
+  return t(
+    "Le réglage « Isolé » reste coché. Sur cette instance à services, un collègue IA public ou publié travaille sur l'ordinateur de chaque personne.",
+    "Isolated stays selected. On this deployment with services, a public or published Bot works on each person's computer.",
+  );
+}
+
+export function publicComputerOnServices(): string {
+  return t(
+    "Sur cette instance à services, un collègue IA public travaille sur l'ordinateur de chaque personne, même si vous cochez « Isolé ».",
+    "On this deployment with services, a public Bot works on each person's computer, even if you select Isolated.",
+  );
+}

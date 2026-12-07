@@ -10,6 +10,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { computerDrivable } from "@/lib/copilot/computer-available";
+import { t } from "@/lib/i18n";
 import { IconAction } from "./sidebar";
 
 /**
@@ -28,7 +30,7 @@ export function ComputerPane({
 }) {
   const agents = useQuery(agentListQueryOptions());
   const [chosen, setChosen] = useState<string | undefined>();
-  const bots = agents.data ?? [];
+  const bots = agents.data?.filter(computerDrivable) ?? [];
   const bot =
     bots.find((agent) => agent.id === chosen) ??
     bots.find((agent) => agent.id === defaultBotId) ??
@@ -54,7 +56,7 @@ export function ComputerPane({
       </div>
       {agents.isPending ? null : !bot ? (
         <p className="px-[18px] py-3.5 text-[13px] text-(--opendots-muted)">
-          Create a Bot to give it a computer.
+          {t("Aucun ordinateur accessible.", "No computer available.")}
         </p>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">

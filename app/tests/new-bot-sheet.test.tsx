@@ -147,11 +147,18 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-function draw(screen: ReactNode, edition: "team" | "personal" = "team") {
+function draw(
+  screen: ReactNode,
+  edition: "team" | "personal" = "team",
+  servicesEnabled = false,
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  queryClient.setQueryData(deploymentKeys.capabilities(), { edition });
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    edition,
+    servicesEnabled,
+  });
   queryClient.setQueryData(authKeys.currentUser(), {
     id: "person",
     email: "person@example.test",
@@ -462,6 +469,27 @@ test("Isolated is offered with what it means, and a public Bot is told who share
   expect(await isolatedTooltip(view, user)).toBe(
     `${ISOLATED_EXPLAINED} ${ISOLATED_PUBLIC}`,
   );
+});
+
+test("la création publique à services garde la case Isolé et annonce le poste de chacun", async () => {
+  const view = draw(
+    <NewBotSheet onClose={() => {}} onCreated={() => {}} open />,
+    "team",
+    true,
+  );
+  const user = userEvent.setup({ document });
+  await user.type(await view.findByLabelText("Name"), "Public");
+  await user.click(await view.findByRole("checkbox", { name: "Isolated" }));
+  await user.click(view.getByRole("button", { name: /Public/ }));
+  const summary = document.getElementById("new-bot-isolated-summary");
+  expect(summary?.textContent).toContain(
+    "a public Bot works on each person's computer",
+  );
+  const toggle = view.getByRole("checkbox", { name: "Isolated" });
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  await user.click(view.getByRole("button", { name: "Create Bot" }));
+  expect(await view.findByText("Public is ready")).toBeTruthy();
+  expect(creates[0]).toMatchObject({ visibility: "public", isolated: true });
 });
 
 test("a ticked Isolated is sent with the Bot, and an unticked one says no", async () => {

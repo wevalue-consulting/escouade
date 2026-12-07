@@ -362,6 +362,7 @@ import { repeatAfterEach, repeatHousekeeping } from "./work/loop";
 import { createWorkQueue, type WorkOfferedListener } from "./work/queue";
 
 const config = loadServerConfig();
+const servicesEnabled = Boolean(config.services?.length);
 // Escouade (#31) : un ancien déploiement CopilotKit Intelligence démarre ici sur Postgres, où ses
 // conversations ne sont pas. Le dire au démarrage, par le nom des variables seulement.
 {
@@ -953,8 +954,8 @@ const approvalComputerTools = async (
   const profile = await agentProfileStore.get(actor, agentId);
   if (!profile)
     throw new ApprovalRefusedError("That Bot is no longer available to you.");
-  // A Team Bot's teammate uses the Bot, not its owner's signed-in computer.
-  return computerGateway && canUseComputer(profile, actor)
+  // Le tour utilise le siège autorisé pour la personne qui agit.
+  return computerGateway && canUseComputer(profile, actor, servicesEnabled)
     ? createHeadlessComputerTools({
         gateway: computerGateway,
         seat: await computerGateway.seatFor(agentId, actor.id),
@@ -990,14 +991,11 @@ const retentionSweeps = startRetentionSweeps(
   { proactive: proactiveStore, chainesDesRuns },
 );
 /**
- * Whose computer a Bot runs on: the person it acts for, unless the Bot is isolated and its owner
- * still holds the switch (`runsIsolated`, agents/isolation.ts). A provider that cannot make a
- * computer for one Bot (the one shared computer) gives every Bot a seat for the person instead.
- * Escouade (#605) : un collègue IA privé publié n'est isolé que pour son propriétaire. Le branchement
- * est dans `deploymentComputerSeats`, que l'essai à deux comptes appelle aussi.
+ * Le résolveur commun aux tours et aux essais à deux comptes choisit le poste pour
+ * la personne qui agit. Il tient compte du fournisseur, de la publication et du mode services.
  */
 const computerSeats = computerProvider
-  ? deploymentComputerSeats(database, computerProvider)
+  ? deploymentComputerSeats(database, computerProvider, servicesEnabled)
   : undefined;
 
 const computerGateway = computerProvider
@@ -1150,6 +1148,7 @@ const signInService = computerGateway
             "savedLoginGrants",
           )) ?? true,
         checkBot: createGrantBotCheck({
+          servicesEnabled,
           database,
           perPersonComputer: computerProvider?.isolation === "per-person",
           seatFor: (botId, personId) =>
@@ -1280,6 +1279,7 @@ const pluginStore = withPersonalDefaults(
     sourceServicesOf: serviceDirectory.servicesOf,
     declaredSourceServices: config.services,
     prepareComputerFile: preparerDepotSurOrdinateur({
+      servicesEnabled,
       gateway: computerGateway,
       isolation: computerProvider?.isolation,
       singleUser: config.singleUser,
@@ -2223,8 +2223,8 @@ const routineRunner = createRoutineRunner({
       const actor = await actorFor(ownerUserId);
       const profile = await agentProfileStore.get(actor, agentId);
       if (!profile) throw new Error("That Bot is not available to this owner.");
-      // A Team Bot's teammate uses the Bot, not its owner's signed-in computer.
-      if (!canUseComputer(profile, actor)) return [];
+      // Le tour utilise le siège autorisé pour la personne qui agit.
+      if (!canUseComputer(profile, actor, servicesEnabled)) return [];
       return createHeadlessComputerTools({
         gateway: computerGateway,
         seat: await computerGateway.seatFor(agentId, actor.id),
@@ -2407,6 +2407,7 @@ const copilotRuntime = mountCopilotRuntime(
 );
 
 const responsibilityEngine = createServerResponsibilityEngine({
+  servicesEnabled,
   productTelemetry,
   database,
   responsibilityStore,
@@ -2571,8 +2572,8 @@ const groupConversations = createGroupConversations({
       const actor = await actorFor(ownerUserId);
       const profile = await agentProfileStore.get(actor, agentId);
       if (!profile) throw new Error("That Bot is not available to this owner.");
-      // A Team Bot's teammate uses the Bot, not its owner's signed-in computer.
-      if (!canUseComputer(profile, actor)) return [];
+      // Le tour utilise le siège autorisé pour la personne qui agit.
+      if (!canUseComputer(profile, actor, servicesEnabled)) return [];
       return createHeadlessComputerTools({
         gateway: computerGateway,
         seat: await computerGateway.seatFor(agentId, actor.id),
@@ -2848,8 +2849,8 @@ const wakeUpRunner = createWakeUpRunner({
       const actor = await actorFor(ownerUserId);
       const profile = await agentProfileStore.get(actor, agentId);
       if (!profile) throw new Error("That Bot is not available to this owner.");
-      // A Team Bot's teammate uses the Bot, not its owner's signed-in computer.
-      if (!canUseComputer(profile, actor)) return [];
+      // Le tour utilise le siège autorisé pour la personne qui agit.
+      if (!canUseComputer(profile, actor, servicesEnabled)) return [];
       return createHeadlessComputerTools({
         gateway: computerGateway,
         seat: await computerGateway.seatFor(agentId, actor.id),

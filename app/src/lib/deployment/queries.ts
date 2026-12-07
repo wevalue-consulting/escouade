@@ -33,6 +33,8 @@ export type DeploymentCapabilities = {
    * Which product this is. `personal` is one person on their own machine: no Admin, and what they
    * need of it under Settings. A server from before the switch reads as `team`.
    */
+  /** Déploiement à services : le poste d'un collègue IA public ou publié suit chaque personne. */
+  servicesEnabled?: boolean;
   edition: "team" | "personal";
   transcription?: boolean;
   /**
@@ -86,6 +88,7 @@ export function deploymentCapabilitiesQueryOptions() {
         generativeUi?: boolean;
         localEvaluation?: boolean;
         edition?: string;
+        servicesEnabled?: boolean;
         transcription?: boolean;
         browserDictation?: boolean;
         pdfOcr?: boolean;
@@ -95,6 +98,7 @@ export function deploymentCapabilitiesQueryOptions() {
       return {
         generativeUi: body.generativeUi === true,
         localEvaluation: body.localEvaluation === true,
+        servicesEnabled: body.servicesEnabled === true,
         edition: body.edition === "personal" ? "personal" : "team",
         transcription: body.transcription === true,
         browserDictation: body.browserDictation === true,

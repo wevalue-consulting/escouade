@@ -55,6 +55,7 @@ import {
   ISOLATION_NOT_ALLOWED,
   ISOLATION_UNAVAILABLE,
   isolatedExplained,
+  publicComputerOnServices,
 } from "@/lib/agents/isolation";
 import { createAgentMutationOptions } from "@/lib/agents/mutations";
 import {
@@ -211,8 +212,8 @@ function defaultInstructions(name: string, runtime: Runtime): string {
  * `min-h-0` and no overflow of its own shrinks and paints over the footer instead.
  */
 function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
-  const personal =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  const deployment = useQuery(deploymentCapabilitiesQueryOptions()).data;
+  const personal = deployment?.edition === "personal";
   const createAgent = useMutation(createAgentMutationOptions(queryClient));
   /*
    * Assumed available while the answer loads, so the common deployment never sees the option flash
@@ -498,6 +499,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
                     })
                   }
                   isolation={{
+                    servicesEnabled: deployment?.servicesEnabled,
                     checked: isolated,
                     available: isolationAvailable,
                     allowed: isolationAllowed,
@@ -918,6 +920,7 @@ function EveryAppList({ turnedOn }: { turnedOn: UseQueryResult<PluginsPage> }) {
 
 /** The Isolated box's state and what decides whether it can be ticked. */
 type IsolationChoice = {
+  servicesEnabled: boolean | undefined;
   checked: boolean;
   /** Whether this deployment can make a computer for one Bot. */
   available: boolean;
@@ -941,12 +944,22 @@ type IsolationChoice = {
  * box when pressed.
  */
 function IsolatedOption({
+  servicesEnabled,
   checked,
   available,
   allowed,
   isPublic,
   onChange,
 }: IsolationChoice & { isPublic: boolean }) {
+  const publicComputer =
+    isPublic && servicesEnabled !== false
+      ? servicesEnabled
+        ? publicComputerOnServices()
+        : t(
+            "Le choix de l'ordinateur dépend des réglages de cette instance.",
+            "The computer used depends on this deployment's settings.",
+          )
+      : null;
   const reason = !available
     ? ISOLATION_UNAVAILABLE
     : !allowed
@@ -995,7 +1008,7 @@ function IsolatedOption({
                 }
               />
               <TooltipContent className="block text-pretty">
-                {isolatedExplained(isPublic)}
+                {publicComputer ?? isolatedExplained(isPublic)}
               </TooltipContent>
             </Tooltip>
           </div>
@@ -1004,6 +1017,7 @@ function IsolatedOption({
             id="new-bot-isolated-summary"
           >
             {reason ??
+              publicComputer ??
               t(
                 "Un ordinateur à lui, au lieu de partager le vôtre.",
                 "A computer of its own, instead of sharing yours.",
