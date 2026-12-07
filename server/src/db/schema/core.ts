@@ -104,6 +104,17 @@ export const sessions = pgTable("sessions", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   ipAddress: text("ip_address"),
   userAgent: text("user_agent"),
+  /*
+   * Escouade (#324) : par quel fournisseur cette session a été ouverte, écrit à sa création
+   * (`auth/sign-in-provider.ts`). L'identifiant Better Auth du fournisseur pour une connexion OAuth
+   * (`proconnect`, `okta`, `google`, `microsoft`), `sso-oidc:<id>` ou `sso-saml:<id>` pour un
+   * fournisseur d'entreprise enregistré. La déconnexion ne part chez ProConnect que pour `proconnect`.
+   *
+   * Nullable, et vide sur une session ouverte avant cette colonne : la déconnexion fait alors comme
+   * avant, voir `providerLogoutDecision`. Nullable aussi pour un déploiement progressif : une
+   * réplique d'avant cette colonne crée encore des sessions sans elle.
+   */
+  signInProvider: text("sign_in_provider"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

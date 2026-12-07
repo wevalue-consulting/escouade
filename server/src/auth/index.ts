@@ -1,16 +1,10 @@
-import { productName } from "@openbot/shared/product-name";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { scim } from "@better-auth/scim";
 import { sso } from "@better-auth/sso";
+import { productName } from "@openbot/shared/product-name";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { genericOAuth, okta } from "better-auth/plugins";
-import {
-  logoutState,
-  noteProConnectSignIn,
-  proconnectOAuthConfig,
-  proconnectSignInAudit,
-} from "./proconnect";
 import { eq, sql } from "drizzle-orm";
 import { createEnterpriseStore } from "../admin/settings-store";
 import type { AuditEventInput, AuditStore } from "../audit";
@@ -39,8 +33,23 @@ import {
   type TokenContext,
 } from "./id-token";
 import { SIGN_OUT_UNFINISHED } from "./organization";
+import {
+  logoutState,
+  noteProConnectSignIn,
+  proconnectOAuthConfig,
+  proconnectSignInAudit,
+} from "./proconnect";
 import { applyConfiguredAdmin, isConfiguredAdmin, seedRole } from "./roles";
 import { recordProvisioned, scimOptions } from "./scim";
+import {
+  closingSession,
+  logoutAddressOrigin,
+  noteClosingSession,
+  noteSignInProvider,
+  proconnectOrigin,
+  providerLogoutDecision,
+  signInProviderFor,
+} from "./sign-in-provider";
 
 /** What a person sees when SSO is required and they tried another way in. */
 export const SSO_REQUIRED_MESSAGE =
@@ -343,6 +352,12 @@ export function createAuth(
     return authContext;
   };
 
+  /*
+   * Escouade (#324) : la seule origine vers laquelle une déconnexion peut renvoyer le navigateur,
+   * celle de ProConnect. Sans ProConnect configuré, aucune.
+   */
+  const logoutOrigin = proconnectOrigin(authConfig.proconnect?.domain);
+
   const auth = betterAuth({
     /*
      * Escouade (#324) : routes de Better Auth fermées, qui répondent 404.
@@ -367,16 +382,25 @@ export function createAuth(
     hooks: {
       before: createAuthMiddleware(async (context) => {
         if (context.path !== "/sign-out") return;
-        if (options.signOutRecorders) {
-          const token = await context.getSignedCookie(
-            context.context.authCookies.sessionToken.name,
-            context.context.secret,
-          );
-          const found = token
-            ? await context.context.internalAdapter.findSession(token)
-            : null;
-          if (found)
-            await endRecordersOrRefuse(found.session.userId, "/sign-out");
+        /*
+         * Escouade (#324) : la session est lue à chaque déconnexion, Recorders ou non. Better Auth
+         * la supprime avant de calculer l'adresse de déconnexion du fournisseur ; le hook `after`
+         * a besoin de savoir par quel fournisseur elle avait été ouverte (sign-in-provider.ts).
+         */
+        const token = await context.getSignedCookie(
+          context.context.authCookies.sessionToken.name,
+          context.context.secret,
+        );
+        const found = token
+          ? await context.context.internalAdapter.findSession(token)
+          : null;
+        if (found) {
+          noteClosingSession(context, {
+            signInProvider: (
+              found.session as { signInProvider?: string | null }
+            ).signInProvider,
+          });
+          await endRecordersOrRefuse(found.session.userId, "/sign-out");
         }
         /*
          * Escouade (#4) : ce que l'adresse de `end_session_endpoint` emporte, fixé ici et jamais
@@ -408,6 +432,48 @@ export function createAuth(
       after: createAuthMiddleware(async (context) => {
         if (context.path !== "/sign-out") return;
         context.setHeader("Clear-Site-Data", SIGN_OUT_CLEAR_SITE_DATA);
+        /*
+         * Escouade (#324) : l'adresse de déconnexion que Better Auth a rendue n'est suivie que pour
+         * une session ouverte par ProConnect (ou d'avant la colonne), et seulement si elle est chez
+         * ProConnect (`providerLogoutDecision`). Sinon la réponse est celle d'une déconnexion sans
+         * fournisseur : `{ success: true }`, et pas de `Location` quand le navigateur n'a pas
+         * envoyé `disableRedirect`.
+         */
+        const returned = context.context.returned as
+          | { url?: unknown }
+          | null
+          | undefined;
+        const url =
+          returned &&
+          typeof returned === "object" &&
+          typeof returned.url === "string"
+            ? returned.url
+            : undefined;
+        if (!url) return;
+        const decision = providerLogoutDecision({
+          session: closingSession(context),
+          url,
+          proconnectOrigin: logoutOrigin,
+        });
+        if (decision === "follow") return;
+        if (decision === "outside-proconnect") {
+          /*
+           * Une session qui aurait dû partir chez ProConnect, retenue parce que l'adresse n'y est
+           * pas : la session ProConnect de la personne reste ouverte. Écrit pour que l'exploitant le
+           * voie (un `end_session_endpoint` sur un autre hôte que `PROCONNECT_DOMAIN`, par exemple).
+           * L'origine seule : l'adresse entière porte l'id_token.
+           */
+          console.error(
+            JSON.stringify({
+              type: "provider-logout-outside-proconnect",
+              origin: logoutAddressOrigin(url),
+              expected: logoutOrigin ?? null,
+              note: "A provider logout address outside ProConnect's origin was not followed; the person's session at that provider stays open.",
+            }),
+          );
+        }
+        context.context.responseHeaders?.delete("location");
+        return context.json({ success: true });
       }),
     },
     user: {
@@ -431,6 +497,8 @@ export function createAuth(
       validateUserInfo: async ({ user, source }, endpoint) => {
         // Escouade (#4) : le siret et l'idp_id de ProConnect, pour la ligne `session.signed_in`.
         noteProConnectSignIn(source, endpoint);
+        // Escouade (#324) : le fournisseur, écrit sur la session que cette connexion va créer.
+        noteSignInProvider(source, endpoint);
         const verdict = await decideSignInMethod({
           method: source.method,
           email: typeof user.email === "string" ? user.email : undefined,
@@ -467,6 +535,20 @@ export function createAuth(
           error: "sso_required",
           errorDescription: SSO_REQUIRED_MESSAGE,
         };
+      },
+    },
+    session: {
+      additionalFields: {
+        /*
+         * Escouade (#324) : par quel fournisseur la session a été ouverte (sign-in-provider.ts),
+         * colonne `sessions.sign_in_provider`. Écrit par le hook de création de la session, jamais
+         * pris dans une requête : `/update-session` refuse ce champ.
+         */
+        signInProvider: {
+          type: "string",
+          required: false,
+          input: false,
+        },
       },
     },
     baseURL: authConfig.baseUrl,
@@ -630,7 +712,7 @@ export function createAuth(
            * And again for somebody who already has an account. The user hook above only fires for a
            * new one, so without this a removed person signs straight back in.
            */
-          before: async (session) => {
+          before: async (session, context) => {
             const [user] = await database
               .select({ email: users.email })
               .from(users)
@@ -674,7 +756,15 @@ export function createAuth(
                 message: `Your access to ${productName()} has been removed.`,
               });
             }
-            return { data: session };
+            /*
+             * Escouade (#324) : le fournisseur de la connexion, retenu par `validateUserInfo` dans
+             * la même requête. Une session ouverte par un chemin qui n'y passerait pas garderait la
+             * colonne vide.
+             */
+            const signInProvider = signInProviderFor(context);
+            return {
+              data: signInProvider ? { ...session, signInProvider } : session,
+            };
           },
           after: async (session, context) => {
             await stampSignIn(database, session.userId, session.createdAt);
