@@ -10,7 +10,7 @@ import {
   readConnectPrompt,
 } from "@openbot/shared/connect-prompt";
 import { isOpenBotActor } from "@openbot/shared/openbot-actor";
-import { connectorName, humanise, inFolder } from "@openbot/shared/tool-name";
+import { connectorName, humanise } from "@openbot/shared/tool-name";
 import {
   Fragment,
   type ReactNode,
@@ -26,6 +26,7 @@ import { silenceOf } from "@/lib/audit/silence";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
 import { intlLocale, t } from "@/lib/i18n";
 import { outcomeForPerson } from "@/lib/i18n/server-words";
+import { inFolder } from "@/lib/i18n/tool-words";
 import { atStart } from "@/lib/manage-paths";
 import { cn } from "@/lib/utils";
 
@@ -372,7 +373,8 @@ export function subjectText(event: AuditEvent, storedNames = true): string {
   /*
    * A step on a folder on the person's computer names the file and the folder it is in, as its card
    * and its line in the conversation do ("todo.txt in share"). Rows written before they named the
-   * folder name the file alone.
+   * folder name the file alone. Escouade (#493) : dans la langue de l'interface, « todo.txt dans
+   * share ».
    */
   const folder =
     typeof payload.folder === "string" && payload.folder
