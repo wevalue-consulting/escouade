@@ -884,9 +884,11 @@ ligne.
     Docs aussi : c'est du texte que Docs montre tel quel. Il est ensuite montré tel que Docs
     l'écrira (`documentTitle`, revue de la PR 403) : une barre `/` ou `\` y devient un tiret
     (`Compte rendu 2026/12` s'écrit `Compte rendu 2026-12`), et les blancs sont resserrés. La carte
-    montre donc l'invitation telle que Graph la reçoit, et le titre tel que Docs l'écrit, au `.md`
-    près quand le document a un contenu (vérifié par des tests qui comparent la carte et ce que
-    reçoivent Graph et Docs).
+    montre donc l'invitation telle que Graph la reçoit, et le titre tel que Docs l'écrit (vérifié
+    par des tests qui comparent la carte et ce que reçoivent Graph et Docs). Depuis #637, un
+    document créé avec son contenu, que Docs nomme d'abord d'après son fichier (`.md` compris), est
+    renommé dans le même appel au titre de la carte ; si Docs refuse ce renommage, son titre garde
+    `.md`, et le collègue IA le dit.
 
     **Une seule règle pour ce que les connecteurs d'Escouade font partir chez un tiers, depuis
     #412** (point 4). Un envoi (`send_mail` de la messagerie) gardait ses barres obliques (choix de
@@ -964,7 +966,11 @@ ligne.
 - **Docs : une seule écriture, soumise à chaque fois** : le connecteur Docs cherche, lit et crée ; il
   n'a aucun outil pour modifier, déplacer, partager ou supprimer un document. Créer un document est
   soumis à la personne à chaque fois, comme une invitation d'agenda, sur une carte qui montre le titre
-  et le contenu. Sous un document parent, la carte nomme aussi ce parent par son titre et dit qui le
+  et le contenu. Depuis #637, une création validée avec un contenu fait deux écritures : le `POST`
+  qui crée le document, puis le `PATCH` qui lui donne le titre de la carte (Docs l'a nommé d'après
+  son fichier, `.md` compris). Ce `PATCH` ne vise que l'identifiant que Docs vient de rendre, jamais
+  le parent, ne porte que le titre, et va à son terme même si la personne arrête le tour. Sous un
+  document parent, la carte nomme aussi ce parent par son titre et dit qui le
   voit (accès nommés, lien), lus avec le jeton de la personne juste avant elle : le modèle ne peut pas
   recréer un document privé sous un parent largement partagé sans que la personne voie où il va. Un
   parent illisible est refusé avant la carte (`refusal: before_approval_read`). Sous un document
@@ -2797,7 +2803,11 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
 - Pour Microsoft 365 : l'inscription Entra (locataire unique, permissions déléguées seules, pas de
   `Mail.Send`), la date d'expiration du secret, et `MICROSOFT_365_TENANT_ID`.
 - Pour Docs : côté Docs, `OIDC_RS_ALLOWED_AUDIENCES` limité au client d'Escouade, et
-  `document_access` et `document_invitation` fermés dans `EXTERNAL_API`.
+  `document_access` et `document_invitation` fermés dans `EXTERNAL_API`. `partial_update`, si elle
+  est ouverte (#637), permet au client admis de changer le titre et l'extrait (`excerpt`) de tout
+  document que la personne peut modifier ; elle ne change ni son contenu, ni ses accès, ni son lien
+  (Docs v6.1.1, `DocumentSerializer`). Escouade ne l'emploie que pour le titre du document qu'elle
+  vient de créer, dans le même appel validé.
 - Pour Grist :
   - `docker inspect` sur le conteneur de Grist : runtime `runc`, `CapDrop` à `ALL`, `CapAdd` réduit
     aux cinq capacités du démarrage, `no-new-privileges:true`, `GRIST_PERSONAL_ORGS=false` ; son

@@ -2035,8 +2035,10 @@ et l'accord de l'exploitant de l'instance Docs, qui ouvre son API externe à Esc
    avoir le rôle `offline_access`.
 2. **Chez Docs** (v6.1.1 testée) : `OIDC_RESOURCE_SERVER_ENABLED=True`, l'introspection du
    fournisseur, `OIDC_RS_ALLOWED_AUDIENCES=<identifiant du client d'Escouade>`, `formatted_content`
-   ajouté aux actions de `EXTERNAL_API` (un dictionnaire Python : `True`, pas `true`) et
-   `CONVERSION_UPLOAD_ENABLED=true`.
+   et `partial_update` ajoutés aux actions `documents` de `EXTERNAL_API` (un dictionnaire Python :
+   `True`, pas `true`) et `CONVERSION_UPLOAD_ENABLED=true`. `partial_update` n'est pas ouverte par
+   défaut dans Docs : sans elle, un document créé avec son contenu garde `.md` à la fin de son
+   titre (voir « Limites connues »).
 3. **Dans `.env`** d'Escouade, puis redémarrer :
 
 ```bash
@@ -2082,7 +2084,8 @@ ou créés directement ; une sous-page ne se trouve qu'en listant les sous-pages
 les plus récents, lire un document, lister ses sous-pages, créer un document au premier niveau ou
 sous un document parent.
 **Ce qu'il ne fait pas** : modifier, déplacer, partager ou supprimer un document ; ces outils
-n'existent pas. Chaque création est soumise à la personne à chaque fois, quelles que soient ses règles
+n'existent pas. Seule exception : le titre du document qu'il vient de créer, dans le même appel (voir
+« Limites connues »). Chaque création est soumise à la personne à chaque fois, quelles que soient ses règles
 ou celles de l'équipe ; seul « laisser l'action à la personne » est plus strict, par une règle ou par
 le réglage des envois. Au premier niveau, Docs crée le document en accès restreint : seule la personne
 l'ouvre, jusqu'à ce qu'elle le partage. Sous un document parent, il est aussitôt visible de ceux qui
@@ -2092,8 +2095,15 @@ niveau. Le registre inscrit chaque appel avec les identifiants des documents, ja
 
 **Limites connues.**
 
-- Le titre d'un document créé avec son contenu finit par `.md` : Docs nomme un document importé
-  d'après son fichier.
+- Docs nomme un document créé avec son contenu d'après le fichier Markdown envoyé, `.md` compris, et
+  ne laisse pas choisir un autre titre dans le même appel. Escouade renomme donc aussitôt le document
+  qu'elle vient de créer, au titre que la personne a validé (#637), par l'action `partial_update` de
+  l'API externe, que l'exploitant de Docs doit avoir ouverte (étape 2). Fermée, Docs refuse le
+  renommage : le document reste créé, son titre finit par `.md`, le collègue IA le dit sans
+  recréer le document, et la personne peut le renommer dans Docs. Ouverte, elle permet à tout
+  client admis par `OIDC_RS_ALLOWED_AUDIENCES` de changer le titre et l'extrait (`excerpt`) d'un
+  document que la personne peut modifier ; Escouade ne l'emploie que pour le titre du document
+  qu'elle vient de créer.
 - Le titre du parent et qui le voit sont lus juste avant la carte. Un parent renommé ou partagé
   autrement pendant que la carte attend fait refuser la création au moment de la reprise : la
   personne n'a pas validé ce parent-là. Le collègue IA peut la proposer de nouveau.

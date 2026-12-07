@@ -506,6 +506,41 @@ describe("Docs (#379)", () => {
     expect(rendu.text).toContain(`documentId: ${DOCUMENT}`);
   });
 
+  /*
+   * Escouade (#637, revue de la PR 644) : avec un contenu, la création se termine par le renommage
+   * du document créé. Le Stop tombé pendant que Docs écrit le document ne coupe pas ce renommage :
+   * sinon, le document resterait nommé d'après son fichier, `.md` compris.
+   */
+  test("une création partie avec son contenu va jusqu'au renommage, même arrêtée pendant que Docs l'écrit", async () => {
+    const vue = atteinte();
+    const { serveur, environnement, api } = await ouvrir(
+      async ({ methode }) => {
+        if (methode === "PATCH")
+          return { json: { id: DOCUMENT, title: "Compte rendu" } };
+        vue.tenir();
+        await Bun.sleep(300);
+        return {
+          statut: 201,
+          json: { id: DOCUMENT, title: "Compte rendu.md" },
+        };
+      },
+    );
+    const rendu = (await stopPendant(
+      (signal) =>
+        docs.callTool(
+          { url: api, token: JETON, signal },
+          "create_document",
+          { title: "Compte rendu", content: "- Go" },
+          environnement,
+        ),
+      vue.promesse,
+    )) as McpCallResult;
+    expect(rendu.isError).toBe(false);
+    expect(serveur.requetes.map((r) => r.methode)).toEqual(["POST", "PATCH"]);
+    expect(rendu.text).toContain("Created [Compte rendu](");
+    expect(rendu.text).not.toContain("Note:");
+  });
+
   test("une création partie qui échoue après l'arrêt dit son échec, jamais « rien n'a été écrit »", async () => {
     const vue = atteinte();
     const { environnement, api } = await ouvrir(async () => {
