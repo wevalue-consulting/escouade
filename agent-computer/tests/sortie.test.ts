@@ -304,6 +304,40 @@ describe("le mandataire, de bout en bout sur la boucle locale", () => {
     );
   });
 
+  test("le SearXNG du déploiement est refusé par son nom et par son adresse, même nommé ou dans une plage nommée", async () => {
+    const port = await dehors();
+    setEgressResolver(async (host) =>
+      host === "dehors.test"
+        ? ["127.0.0.1"]
+        : host === "searxng.test"
+          ? ["127.0.0.2"]
+          : [],
+    );
+    const journal: string[] = [];
+    const demarre = await demarrerSortie(
+      {
+        SORTIE_HOTES: "dehors.test searxng.test 127.0.0.0/8",
+        SORTIE_ECOUTE: "127.0.0.1",
+        SEARXNG_URL: "http://SearXNG.test.:8080",
+      },
+      { journal: (ligne) => journal.push(ligne), port: 0 },
+    );
+    if (!demarre.ok) throw new Error(demarre.erreur);
+    expect(journal[0]).toContain(
+      "Refusé en toute circonstance : searxng.test (SEARXNG_URL).",
+    );
+    expect(
+      await connectThrough(demarre.port, `dehors.test:${port}`),
+    ).toStartWith("HTTP/1.1 200");
+    expect(await connectThrough(demarre.port, "searxng.test:8080")).toStartWith(
+      "HTTP/1.1 403",
+    );
+    // Par son adresse, que la plage nommée couvre : refusé aussi.
+    expect(await connectThrough(demarre.port, "127.0.0.2:8080")).toStartWith(
+      "HTTP/1.1 403",
+    );
+  });
+
   test("une liste illisible ne démarre rien", async () => {
     const demarre = await demarrerSortie({ SORTIE_HOTES: "https://site.fr" });
     expect(demarre.ok).toBe(false);
@@ -362,6 +396,26 @@ describe("le filtre du poste résout par le mandataire", () => {
     expect(refus).toContain("ailleurs.test could not be resolved.");
     expect(sortie.resolus).toEqual(["dehors.test", "ailleurs.test"]);
     // Le tunnel part au mandataire, par le nom : c'est lui qui se connecte.
+    expect(sortie.tunnels).toEqual(["dehors.test:443"]);
+  });
+
+  test("un service refusé (#112) que le mandataire ne résout pas reste refusé par son nom, et le reste passe", async () => {
+    const sortie = await faux();
+    const filter = await startEgressFilter({ env: { SORTIE_URL: sortie.url } });
+    setEgressPolicy("veille", {
+      mode: "allowlist_only",
+      rules: [
+        { type: "domain", value: "dehors.test" },
+        { type: "domain", value: "searxng.test" },
+      ],
+      refusedServices: ["searxng.test"],
+    });
+    expect(
+      await connectThrough(filter.port, "dehors.test:443", "veille"),
+    ).toStartWith("HTTP/1.1 200");
+    expect(
+      await connectThrough(filter.port, "searxng.test:8080", "veille"),
+    ).toStartWith("HTTP/1.1 403");
     expect(sortie.tunnels).toEqual(["dehors.test:443"]);
   });
 

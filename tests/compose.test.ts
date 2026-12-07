@@ -1035,9 +1035,14 @@ describe("Escouade (#550) : la sortie réseau des ordinateurs", () => {
     const config = configReseaux(["docker-compose.yml"], {
       SORTIE_HOTES: "albert.api.etalab.gouv.fr *.gouv.fr",
       COMPUTER_NAMESPACE: "seconde",
+      SEARXNG_URL: "http://searxng:8080",
     });
     expect(config.services.sortie?.environment?.SORTIE_HOTES).toBe(
       "albert.api.etalab.gouv.fr *.gouv.fr",
+    );
+    // Le SearXNG du serveur, que le mandataire refuse aux ordinateurs (#112).
+    expect(config.services.sortie?.environment?.SEARXNG_URL).toBe(
+      "http://searxng:8080",
     );
     expect(
       config.services["agent-computer"]?.environment?.SORTIE_HOTES,

@@ -167,6 +167,26 @@ export function ceQuiEstAdmis(
     .join(", ");
 }
 
+/**
+ * L'hôte du SearXNG du déploiement (`SEARXNG_URL`, la variable que le serveur lit), en forme
+ * canonique, ou null. Le filtre du poste le refuse à un collègue IA, par son nom et par ses adresses
+ * (#112) ; mais derrière le mandataire, le poste ne sait plus résoudre ce nom, et ne le refuserait
+ * plus que par son nom. Le mandataire, qui résout lui-même, le refuse donc aussi, des deux façons,
+ * même nommé dans `SORTIE_HOTES` ou couvert par l'une de ses plages.
+ */
+export function serviceRefuse(raw: string | undefined): string | null {
+  if (!raw?.trim()) return null;
+  try {
+    const hote = new URL(raw.trim()).hostname
+      .toLowerCase()
+      .replace(/^\[|\]$/g, "")
+      .replace(/\.+$/, "");
+    return hote || null;
+  } catch {
+    return null;
+  }
+}
+
 type Resolveur = (nom: string) => Promise<string[]>;
 
 const resolveurDuSysteme: Resolveur = async (nom) => {
@@ -258,7 +278,11 @@ export async function demarrerSortie(
       ok: false,
       erreur: `SORTIE_PORT vaut « ${env.SORTIE_PORT} » : écrivez un port, de 1 à 65535.`,
     };
-  setEgressPolicy(POLITIQUE, admis.policy);
+  const service = serviceRefuse(env.SEARXNG_URL);
+  setEgressPolicy(
+    POLITIQUE,
+    service ? { ...admis.policy, refusedServices: [service] } : admis.policy,
+  );
   const filtre = await startEgressFilter({
     // Le mandataire sort lui-même, ou par le proxy de l'administration : jamais par un autre mandataire.
     env: { ...env, SORTIE_URL: undefined },
@@ -273,8 +297,9 @@ export async function demarrerSortie(
       ...(options.resoudre ? { resoudre: options.resoudre } : {}),
     }),
   });
+  const texte = ceQuiEstAdmis(admis);
   journal(
-    `sortie : à l'écoute sur le port ${filtre.port}. Admis : ${ceQuiEstAdmis(admis)}`,
+    `sortie : à l'écoute sur le port ${filtre.port}. Admis : ${texte}${texte.endsWith(".") ? "" : "."}${service ? ` Refusé en toute circonstance : ${service} (SEARXNG_URL).` : ""}`,
   );
   return { ok: true, port: filtre.port };
 }

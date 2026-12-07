@@ -367,6 +367,9 @@ services:
     environment:
       SORTIE_HOTES: ${SORTIE_HOTES:-}
       SORTIE_PORT: "3128"
+      # Le SearXNG du déploiement, celui du serveur : refusé aux ordinateurs par son nom et par ses
+      # adresses, que ce mandataire résout lui-même, même nommé dans `SORTIE_HOTES` (#112).
+      SEARXNG_URL: ${SEARXNG_URL:-}
     # Rien à écrire, rien à gagner : il ne fait que relayer.
     user: "65534:65534"
     read_only: true
