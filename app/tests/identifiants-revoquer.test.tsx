@@ -27,6 +27,7 @@ import {
   revokeOutcome,
 } from "@/lib/credentials/revoke-words";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { revocationNotRecorded } from "@/lib/audit/not-recorded-words";
 import { type Locale, locale, setLocale } from "@/lib/i18n";
 import { deProduit } from "@/lib/product-name";
 import { Route as CredentialsRoute } from "@/routes/_authed/admin/credentials";
@@ -57,6 +58,9 @@ const PERSON_TOKEN = {
   keyId: "personne-1",
   metadata: {},
   revokedAt: null,
+  // #522 : les noms que le serveur donne, ceux des pages Connecteurs et Personnes.
+  providerName: "Google Drive",
+  ownerName: "Dana Martin",
 };
 const MODEL_KEY = {
   id: "22222222-2222-4222-8222-222222222222",
@@ -167,13 +171,28 @@ describe("#494 : « Révoquer » sur la page Identifiants", () => {
     const dialog = await askToRevoke(drawn);
 
     expect(writes).toEqual([]);
+    // #522 : le connecteur par son titre, la personne par son nom.
     expect(dialog.textContent).toContain(
-      "Révoquer l'identifiant google-drive ?",
+      "Révoquer l'identifiant Google Drive ?",
     );
     expect(dialog.textContent).toContain(revokeConfirmation(PERSON_TOKEN));
     expect(dialog.textContent).toContain(
+      "C'est le jeton de Dana Martin pour Google Drive.",
+    );
+    expect(dialog.textContent).toContain(
       "demande d'abord au fournisseur de le révoquer",
     );
+  });
+
+  test("#522 : la liste nomme le connecteur et la personne, et garde la clé de ce qu'elle ne sait pas nommer", async () => {
+    const { view } = draw();
+
+    expect(await view.findByText("Google Drive")).toBeTruthy();
+    expect(view.getByText(/Dana Martin/)).toBeTruthy();
+    expect(view.queryByText(/personne-1/)).toBeNull();
+    // La clé de modèle n'a pas de nom à montrer : sa clé reste.
+    expect(view.getByText("albert")).toBeTruthy();
+    expect(view.getByText(/albert-1/)).toBeTruthy();
   });
 
   test("Annuler n'envoie rien, et l'identifiant reste actif", async () => {
@@ -270,6 +289,29 @@ describe("#494 : « Révoquer » sur la page Identifiants", () => {
     );
   });
 
+  test("#522 : une clé de modèle dont le registre a échoué : révoquée, et le registre en échec dit à part", async () => {
+    answer = {
+      status: 200,
+      body: {
+        credential: { id: MODEL_KEY.id, revokedAt: "2026-12-07T10:00:00Z" },
+        notRecorded: true,
+      },
+    };
+    const drawn = draw();
+    const dialog = await askToRevoke(drawn, 1);
+    await drawn.user.click(
+      within(dialog).getByRole("button", { name: "Révoquer" }),
+    );
+
+    await waitFor(() =>
+      expect(statusOf(drawn).textContent).toBe(
+        `Identifiant révoqué. ${revocationNotRecorded()}`,
+      ),
+    );
+    // Une révocation faite, pas une erreur : rien n'est dit dans le dialogue, qui se ferme.
+    await waitFor(() => expect(drawn.view.queryByRole("dialog")).toBeNull());
+  });
+
   test("un second clic, déjà révoqué ailleurs : le refus est dit dans le dialogue, en français", async () => {
     answer = {
       status: 404,
@@ -313,8 +355,24 @@ describe("#494 : ce que la page dit, selon le fournisseur", () => {
           vendor: "La Suite numérique",
         },
         disconnect: "revoked_session",
+        // #522 : Fichiers, éprouvé après la révocation, est tombé avec.
+        alsoEnded: [{ key: "lasuite-drive", title: "Fichiers" }],
       }),
-    ).toContain("même session de connexion");
+    ).toContain(
+      "Sa connexion Fichiers est tombée avec : elle devra la reconnecter si un collègue IA en a besoin.",
+    );
+    // Éprouvé et encore valable, ou pas connecté : rien n'en est dit.
+    expect(
+      revokeOutcome({
+        vendorRevocation: { vendorRevocationRequested: true },
+        connector: {
+          key: "lasuite-docs",
+          title: "Docs",
+          vendor: "La Suite numérique",
+        },
+        disconnect: "revoked_session",
+      }),
+    ).not.toContain("tombée");
     expect(
       revokeOutcome({
         vendorRevocation: { vendorRevocationRequested: false },

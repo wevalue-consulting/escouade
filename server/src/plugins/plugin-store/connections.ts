@@ -65,6 +65,7 @@ import {
   thirdPartySentenceForAPerson,
   thirdPartySentenceForTheTrail,
 } from "./model";
+import { recordWithoutStopping } from "./record-without-stopping";
 
 /** OAuth clients and a person's connections, including every brokered (Composio) connection flow. */
 export function connectionMethods(context: StoreContext) {
@@ -118,10 +119,15 @@ export function connectionMethods(context: StoreContext) {
    * déconnexion déjà faite, et le registre ne l'inscrirait pas (#464, revue de la PR 474). Un coffre
    * qui ne se lit pas vaut donc « rien n'est tombé », et le journal du serveur l'écrit
    * (`oauth-session-sibling-unchecked`), sans jeton ni adresse.
+   *
+   * Escouade (#522) : la révocation par un administrateur l'éprouve de même
+   * ({@link revokePersonTokenAsAdmin}). `revokedBy` ne change que la phrase du journal, qui doit dire
+   * qui a révoqué : la personne (`self`) ou un administrateur (`admin`).
    */
   async function sessionSiblingsEndedWith(input: {
     serverId: string;
     userId: string;
+    revokedBy: "self" | "admin";
   }): Promise<string[]> {
     const ended: string[] = [];
     for (const sibling of sessionSiblingsOf(input.serverId)) {
@@ -156,7 +162,10 @@ export function connectionMethods(context: StoreContext) {
             server: input.serverId,
             sibling,
             owner: input.userId,
-            note: "A person disconnected a La Suite connector and the vault could not be read to check whether their other La Suite connector ended with it. The disconnection stands and is recorded; the other connector is left shown as connected until its next call.",
+            note:
+              input.revokedBy === "admin"
+                ? "An administrator revoked a person's La Suite connector token and the vault could not be read to check whether their other La Suite connector ended with it. The revocation stands; the other connector is left shown as connected until its next call."
+                : "A person disconnected a La Suite connector and the vault could not be read to check whether their other La Suite connector ended with it. The disconnection stands and is recorded; the other connector is left shown as connected until its next call.",
             error: reasonWithoutStatement(error),
           }),
         );
@@ -3945,7 +3954,7 @@ export function connectionMethods(context: StoreContext) {
       const sessionSiblingsEnded = rows.some(
         (revocation) => revocation.vendorRevocationRequested === true,
       )
-        ? await sessionSiblingsEndedWith(input)
+        ? await sessionSiblingsEndedWith({ ...input, revokedBy: "self" })
         : [];
       if (sessionSiblingsEnded.length > 0)
         for (const revocation of rows)
@@ -4044,6 +4053,13 @@ export function connectionMethods(context: StoreContext) {
       revocationFailure?: string;
       connector: { key: string; title: string; vendor: string };
       disconnect: DisconnectRevocation | null;
+      /**
+       * #522 : l'autre connecteur de La Suite de la personne, tombé avec la révocation, nommé comme
+       * la déconnexion par la personne le nomme à sa page : sa clé et son titre, jamais une adresse.
+       */
+      alsoEnded?: { key: string; title: string }[];
+      /** #522 : révoqué, mais le registre n'a pas pu l'inscrire. */
+      notRecorded?: true;
     } | null> {
       const [row] = await database
         .select({
@@ -4084,7 +4100,26 @@ export function connectionMethods(context: StoreContext) {
         revocation: outcome.revocation,
       })) ?? { vendorRevocationRequested: false as const };
 
+      /*
+       * Escouade (#522) : Docs et Fichiers, comme la déconnexion par la personne depuis #464 (point 5).
+       * Chez Keycloak, la révocation retire la session de ce client, et l'autre connecteur de La Suite
+       * de la personne, connecté depuis la même session, tombe avec. Après une révocation acceptée, et
+       * seulement alors, il est éprouvé comme un appel l'éprouverait, par le même chemin et avec la
+       * même borne ({@link sessionSiblingsEndedWith}) : un rafraîchissement au point de jetons du
+       * fournisseur d'identité, que chaque appel contacte déjà. Sur `invalid_grant`, son jeton est
+       * révoqué au coffre. Ce qu'il trouve ne change pas la révocation, et l'épreuve ne lève jamais.
+       */
+      const sessionSiblingsEnded =
+        revocation.vendorRevocationRequested === true
+          ? await sessionSiblingsEndedWith({
+              serverId: row.provider,
+              userId: row.keyId,
+              revokedBy: "admin",
+            })
+          : [];
+
       // Le registre, qui ne défait pas ce qui est fait (#494).
+      let notRecorded = false;
       try {
         await recordAuditEvent(auditStore, {
           eventType: "credential.revoked",
@@ -4096,9 +4131,14 @@ export function connectionMethods(context: StoreContext) {
             server: row.provider,
             owner: row.keyId,
             ...revocation,
+            ...(sessionSiblingsEnded.length > 0
+              ? { sessionSiblingsEnded }
+              : {}),
           },
         });
       } catch (error) {
+        // #522 : et la page le dit à part (`notRecorded`), au lieu de le taire.
+        notRecorded = true;
         console.error(
           JSON.stringify({
             type: "oauth-admin-revoke-not-recorded",
@@ -4107,6 +4147,9 @@ export function connectionMethods(context: StoreContext) {
             owner: row.keyId,
             actor: input.actorUserId,
             ...revocation,
+            ...(sessionSiblingsEnded.length > 0
+              ? { sessionSiblingsEnded }
+              : {}),
             note: "An administrator revoked a person's connector token and the audit trail could not record it. The token is revoked in the vault; this line is the only record of it.",
             error: reasonWithoutStatement(error),
           }),
@@ -4118,6 +4161,15 @@ export function connectionMethods(context: StoreContext) {
         ...revocation,
         connector: { key: entry.key, title: entry.title, vendor: entry.vendor },
         disconnect: disconnectRevocation(entry),
+        ...(sessionSiblingsEnded.length > 0
+          ? {
+              alsoEnded: sessionSiblingsEnded.map((key) => ({
+                key,
+                title: catalogueEntry(key)?.title ?? key,
+              })),
+            }
+          : {}),
+        ...(notRecorded ? { notRecorded: true as const } : {}),
       };
     },
 
@@ -4188,7 +4240,7 @@ export function connectionMethods(context: StoreContext) {
     async retireConnectionsFor(
       userId: string,
       by: string,
-    ): Promise<{ retired: number }> {
+    ): Promise<{ retired: number; notRecorded?: number }> {
       if (!userId) return { retired: 0 };
 
       const owned = await database
@@ -4206,6 +4258,15 @@ export function connectionMethods(context: StoreContext) {
         );
 
       let retired = 0;
+      /*
+       * Escouade (#522) : les inscriptions que le registre n'a pas pu faire. Le retrait va au bout
+       * quand même (`recordWithoutStopping`), et la réponse les compte pour l'administrateur.
+       */
+      let notRecorded = 0;
+      const notRecordedLog = {
+        type: "connector-retire-not-recorded",
+        note: "A person was removed and the audit trail could not record one of the accesses this retired. The access is ended as the line says; the removal went on to the next one, and this line is the only record of this one.",
+      };
       for (const credential of owned) {
         // Already revoked is not a failure. Retiring twice is something an administrator can
         // legitimately do, and the second time should be quiet rather than an error.
@@ -4231,24 +4292,31 @@ export function connectionMethods(context: StoreContext) {
           revocation: outcome.revocation,
         });
         retired += 1;
-        await recordAuditEvent(auditStore, {
-          eventType: "mcp.account_disconnected",
-          targetType: "mcp_server",
-          targetId: credential.provider,
-          payload: {
-            actor: by,
-            server: credential.provider,
-            owner: userId,
-            /*
-             * Why, because the two reasons are not the same event to a reader. Somebody disconnecting
-             * their own account is a person changing their mind; an administrator removing somebody
-             * is an offboarding, and an auditor asking "what happened to their access" wants to see
-             * which one this was.
-             */
-            reason: "person_removed",
-            ...(revocation ?? { vendorRevocationRequested: false }),
+        // Escouade (#522) : un registre qui échoue n'arrête plus la boucle ; les jetons suivants
+        // sont révoqués quand même, et l'échec est compté.
+        const recorded = await recordWithoutStopping(
+          auditStore,
+          {
+            eventType: "mcp.account_disconnected",
+            targetType: "mcp_server",
+            targetId: credential.provider,
+            payload: {
+              actor: by,
+              server: credential.provider,
+              owner: userId,
+              /*
+               * Why, because the two reasons are not the same event to a reader. Somebody disconnecting
+               * their own account is a person changing their mind; an administrator removing somebody
+               * is an offboarding, and an auditor asking "what happened to their access" wants to see
+               * which one this was.
+               */
+              reason: "person_removed",
+              ...(revocation ?? { vendorRevocationRequested: false }),
+            },
           },
-        });
+          notRecordedLog,
+        );
+        if (!recorded) notRecorded += 1;
       }
 
       await database
@@ -4494,52 +4562,58 @@ export function connectionMethods(context: StoreContext) {
           ? undefined
           : endedWith.get(connection.toolkit);
         const resolved = endedBesides.get(connection.toolkit);
-        await recordAuditEvent(auditStore, {
-          eventType: "mcp.account_disconnected",
-          targetType: "mcp_server",
-          // The app, which for a brokered connection is all the row records. The `mcp_servers` row
-          // it belongs to may have been removed already, and the connection outlives that too.
-          targetId: connection.toolkit,
-          payload: {
-            actor: by,
-            server: connection.toolkit,
-            owner: userId,
-            reason: "person_removed",
-            /*
-             * What was asked of the vendor, not that a call was made — {@link
-             * ComposioBroker.revoke}'s own answer, passed through, and the one place this half
-             * differs from the vault loop above. There the grant at Google outlives our copy of
-             * the secret and nothing was asked of anybody, so the field can only say false; here
-             * there was no secret of ours and the account itself was deleted at Composio with its
-             * withdrawal asked for, or there was nothing to ask about, or there was no broker to
-             * ask. The value of the field is exactly that a reader can tell those apart, so a
-             * constant here would be worse than none.
-             *
-             * OR WHAT WAS ASKED ABOUT THE CONNECTION THIS APP SHARES, which is the same claim
-             * made about the same grant. On Arcade the ask that ended this app may have been
-             * spelled with a sibling's name, and `revoke`'s `false` here then means "already
-             * gone", not "nobody asked" — `endedWith` beside it names the app that asked.
-             *
-             * AND NEVER FOR A KEY: {@link vendorRevocationClaim} makes the claim from that
-             * reading, and for a key app it is `false` whatever the vendor answered.
-             */
-            ...connection.claim(connection.requested || Boolean(endedBy)),
-            /*
-             * AND WHERE A SIBLING RELATIONSHIP IS BEING CLAIMED, HOW MANY apps on this identity
-             * could not be asked about and so could not be ruled siblings either way — an
-             * integer, never their names; see {@link resolveSiblings}. Beside `endedWith` and
-             * nowhere else, which is where {@link removeServer} puts it and for its reason: the
-             * count qualifies a claim about which apps went together, and a row making no such
-             * claim would be carrying a number about nothing.
-             */
-            ...(endedBy
-              ? {
-                  endedWith: endedBy,
-                  unansweredSiblings: resolved?.unanswered ?? 0,
-                }
-              : {}),
+        // Escouade (#522) : comme la boucle du coffre, le registre qui échoue ne l'arrête plus.
+        const recorded = await recordWithoutStopping(
+          auditStore,
+          {
+            eventType: "mcp.account_disconnected",
+            targetType: "mcp_server",
+            // The app, which for a brokered connection is all the row records. The `mcp_servers` row
+            // it belongs to may have been removed already, and the connection outlives that too.
+            targetId: connection.toolkit,
+            payload: {
+              actor: by,
+              server: connection.toolkit,
+              owner: userId,
+              reason: "person_removed",
+              /*
+               * What was asked of the vendor, not that a call was made — {@link
+               * ComposioBroker.revoke}'s own answer, passed through, and the one place this half
+               * differs from the vault loop above. There the grant at Google outlives our copy of
+               * the secret and nothing was asked of anybody, so the field can only say false; here
+               * there was no secret of ours and the account itself was deleted at Composio with its
+               * withdrawal asked for, or there was nothing to ask about, or there was no broker to
+               * ask. The value of the field is exactly that a reader can tell those apart, so a
+               * constant here would be worse than none.
+               *
+               * OR WHAT WAS ASKED ABOUT THE CONNECTION THIS APP SHARES, which is the same claim
+               * made about the same grant. On Arcade the ask that ended this app may have been
+               * spelled with a sibling's name, and `revoke`'s `false` here then means "already
+               * gone", not "nobody asked" — `endedWith` beside it names the app that asked.
+               *
+               * AND NEVER FOR A KEY: {@link vendorRevocationClaim} makes the claim from that
+               * reading, and for a key app it is `false` whatever the vendor answered.
+               */
+              ...connection.claim(connection.requested || Boolean(endedBy)),
+              /*
+               * AND WHERE A SIBLING RELATIONSHIP IS BEING CLAIMED, HOW MANY apps on this identity
+               * could not be asked about and so could not be ruled siblings either way — an
+               * integer, never their names; see {@link resolveSiblings}. Beside `endedWith` and
+               * nowhere else, which is where {@link removeServer} puts it and for its reason: the
+               * count qualifies a claim about which apps went together, and a row making no such
+               * claim would be carrying a number about nothing.
+               */
+              ...(endedBy
+                ? {
+                    endedWith: endedBy,
+                    unansweredSiblings: resolved?.unanswered ?? 0,
+                  }
+                : {}),
+            },
           },
-        });
+          notRecordedLog,
+        );
+        if (!recorded) notRecorded += 1;
       }
 
       /*
@@ -4552,7 +4626,7 @@ export function connectionMethods(context: StoreContext) {
        */
       if (refusals.length > 0) throw refusals[0];
 
-      return { retired };
+      return { retired, ...(notRecorded > 0 ? { notRecorded } : {}) };
     },
   };
 }

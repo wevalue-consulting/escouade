@@ -65,7 +65,7 @@ export function CredentialsPage() {
             )
           : t(
               "Gérez les clés et les jetons de ce déploiement. Un secret enregistré ne peut plus être affiché.",
-              "Manage this deployment’s keys and tokens. Saved secrets cannot be viewed again.",
+              "Manage this deployment's keys and tokens. Saved secrets cannot be viewed again.",
             )
       }
       title={paths.credentialsLabel}
@@ -114,9 +114,16 @@ export function CredentialsPage() {
               <StaggerItem index={index} key={credential.id}>
                 <Item size="sm">
                   <ItemContent>
-                    <ItemTitle>{credential.provider}</ItemTitle>
+                    {/*
+                     * Escouade (#522) : le connecteur par son titre et la personne par son nom,
+                     * quand le serveur les connaît ; la clé sinon, comme avant.
+                     */}
+                    <ItemTitle>
+                      {credential.providerName ?? credential.provider}
+                    </ItemTitle>
                     <ItemDescription>
-                      {credential.kind} · {credential.keyId} ·{" "}
+                      {credential.kind} ·{" "}
+                      {credential.ownerName ?? credential.keyId} ·{" "}
                       {credential.revokedAt
                         ? t("révoqué", "revoked")
                         : t("actif", "active")}

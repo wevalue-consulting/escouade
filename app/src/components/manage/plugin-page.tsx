@@ -50,6 +50,7 @@ import { Switch } from "@/components/ui/switch";
 import { grantRoster } from "@/lib/agents/grant-roster";
 import { grantSummary } from "@/lib/agents/grant-summary";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { stepsNotRecorded } from "@/lib/audit/not-recorded-words";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { storeMcpToken } from "@/lib/credentials/mutations";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -324,6 +325,13 @@ export function PluginPage({
    */
   const [askingDisconnect, setAskingDisconnect] = useState(false);
   const [disconnectedSaid, setDisconnectedSaid] = useState<string | null>(null);
+  /*
+   * Escouade (#522) : le retrait du connecteur est allé au bout, mais le registre n'a pas pu en
+   * inscrire une partie. Dit à part, en alerte, sur cette page, qui reste ouverte pour le dire.
+   */
+  const [removalNotRecorded, setRemovalNotRecorded] = useState<string | null>(
+    null,
+  );
   const [dialog, setDialog] = useState<OpenDialog>(null);
   /** Which way the mode-switch confirmation is asking, or null while it is closed. */
   const [modeTarget, setModeTarget] = useState<"personal" | "shared" | null>(
@@ -384,7 +392,15 @@ export function PluginPage({
      * mutation runs its own `onSettled` refetch only after this returns: started any sooner, the
      * refetch landed before the navigation and the page drew "Not an app" on its way out.
      */
-    onSuccess: async (_data, serverId) => {
+    onSuccess: async (removal, serverId) => {
+      /*
+       * Escouade (#522) : la page reste, pour dire ce que le registre n'a pas pu inscrire. Partir vers
+       * la liste emporterait la phrase avec elle.
+       */
+      if (removal.notRecorded) {
+        setRemovalNotRecorded(stepsNotRecorded(removal.notRecorded));
+        return;
+      }
       const listed = queryClient
         .getQueryData(pluginsPageQueryOptions().queryKey)
         ?.catalogue.some((item) => item.key === serverId);
@@ -678,6 +694,11 @@ export function PluginPage({
         >
           {t("Rien à configurer.", "Nothing to configure.")}
         </PageEmpty>
+        {removalNotRecorded ? (
+          <p className="mt-4 text-sm" role="alert">
+            {removalNotRecorded}
+          </p>
+        ) : null}
       </PageShell>
     );
   }
@@ -702,6 +723,11 @@ export function PluginPage({
       {error ? (
         <p className="break-words text-destructive text-sm" role="alert">
           {error}
+        </p>
+      ) : null}
+      {removalNotRecorded ? (
+        <p className="break-words text-sm" role="alert">
+          {removalNotRecorded}
         </p>
       ) : null}
 
@@ -820,6 +846,7 @@ export function PluginPage({
                   checked={server !== undefined}
                   onCheckedChange={(next) => {
                     setError(null);
+                    setRemovalNotRecorded(null);
                     if (next) void add();
                     else remove.mutate(key);
                   }}

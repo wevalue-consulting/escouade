@@ -838,7 +838,8 @@ const MUTANTS: Mutant[] = [
     name: "#464 : l'autre connecteur de La Suite n'est pas éprouvé après la révocation",
     group: "suites de la déconnexion",
     file: STORE,
-    from: "        ? await sessionSiblingsEndedWith(input)\n        : [];\n",
+    // #522 : l'épreuve dit maintenant qui a révoqué, pour la phrase du journal.
+    from: '        ? await sessionSiblingsEndedWith({ ...input, revokedBy: "self" })\n        : [];\n',
     to: "        ? []\n        : [];\n",
     suites: [DISCONNECT_SUITE],
   },
@@ -911,8 +912,9 @@ const MUTANTS: Mutant[] = [
     name: "#494 : un registre qui échoue fait répondre 500 à une révocation par un administrateur déjà faite",
     group: "suites de la PR 474",
     file: STORE,
-    from: '      } catch (error) {\n        console.error(\n          JSON.stringify({\n            type: "oauth-admin-revoke-not-recorded",\n',
-    to: '      } catch (error) {\n        throw error;\n        console.error(\n          JSON.stringify({\n            type: "oauth-admin-revoke-not-recorded",\n',
+    // #522 : le `catch` compte aussi l'échec pour la page (`notRecorded`), avant d'écrire au journal.
+    from: "        notRecorded = true;\n        console.error(\n",
+    to: "        throw error;\n        console.error(\n",
     suites: [RETRAIT_SUITE],
   },
   {
@@ -927,8 +929,9 @@ const MUTANTS: Mutant[] = [
     name: "#494 : la route ne nomme pas le connecteur à la page Identifiants",
     group: "suites de la PR 474",
     file: APP,
-    from: "            connector,\n            disconnect,\n",
-    to: "",
+    // #522 : la réponse porte aussi `alsoEnded` et `notRecorded` ; seuls le connecteur et son mot partent.
+    from: "            vendorRevocation,\n            connector,\n            disconnect,\n            // Escouade (#522)",
+    to: "            vendorRevocation,\n            // Escouade (#522)",
     suites: [RETRAIT_SUITE],
   },
   {

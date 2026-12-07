@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
+import { revocationNotRecorded } from "@/lib/audit/not-recorded-words";
 import { t } from "@/lib/i18n";
 import type { DisconnectRevocation } from "@/lib/plugins/queries";
 import { deProduit, PRODUCT } from "@/lib/product-name";
@@ -29,6 +30,13 @@ export type CredentialRevocation = {
   };
   connector?: { key: string; title: string; vendor: string };
   disconnect?: DisconnectRevocation | null;
+  /**
+   * #522 : l'autre connecteur de La Suite de la personne, éprouvé après la révocation comme la
+   * déconnexion par la personne l'éprouve (#464), et tombé avec. Sa clé et son titre.
+   */
+  alsoEnded?: { key: string; title: string }[];
+  /** #522 : révoqué, mais le registre n'a pas pu l'inscrire. */
+  notRecorded?: true;
 };
 
 /*
@@ -37,15 +45,24 @@ export type CredentialRevocation = {
  * courtier.
  */
 
-/** La phrase du dialogue de confirmation, avant la révocation. */
+/**
+ * La phrase du dialogue de confirmation, avant la révocation.
+ *
+ * Escouade (#522) : le connecteur par son titre et la personne par son nom, quand le serveur les
+ * donne (`providerName`, `ownerName`) ; la clé et « une personne » sinon.
+ */
 export function revokeConfirmation(credential: {
   kind: string;
   provider: string;
+  providerName?: string;
+  ownerName?: string;
 }): string {
   if (credential.kind === "mcp_user_token") {
+    const connector = credential.providerName ?? credential.provider;
+    const owner = credential.ownerName;
     return t(
-      `C'est le jeton d'une personne pour ${credential.provider}. Si ce connecteur le permet, ${PRODUCT} demande d'abord au fournisseur de le révoquer, puis le révoque dans ${PRODUCT} : les collègues IA ne pourront plus utiliser ce compte, et la personne devra se reconnecter. La révocation ne s'annule pas.`,
-      `This is a person's token for ${credential.provider}. If this connector allows it, ${PRODUCT} first asks the vendor to revoke it, then revokes it in ${PRODUCT}: Bots will no longer be able to use this account, and the person will have to connect again. Revoking can't be undone.`,
+      `C'est le jeton ${owner ? `de ${owner}` : "d'une personne"} pour ${connector}. Si ce connecteur le permet, ${PRODUCT} demande d'abord au fournisseur de le révoquer, puis le révoque dans ${PRODUCT} : les collègues IA ne pourront plus utiliser ce compte, et la personne devra se reconnecter. La révocation ne s'annule pas.`,
+      `This is ${owner ? `${owner}'s` : "a person's"} token for ${connector}. If this connector allows it, ${PRODUCT} first asks the vendor to revoke it, then revokes it in ${PRODUCT}: Bots will no longer be able to use this account, and the person will have to connect again. Revoking can't be undone.`,
     );
   }
   return t(
@@ -54,8 +71,16 @@ export function revokeConfirmation(credential: {
   );
 }
 
-/** La phrase de la page une fois la révocation faite. */
+/**
+ * La phrase de la page une fois la révocation faite, puis, à part, le registre qui n'a pas pu
+ * l'inscrire (#522).
+ */
 export function revokeOutcome(outcome: CredentialRevocation): string {
+  const said = revokeOutcomeAlone(outcome);
+  return outcome.notRecorded ? `${said} ${revocationNotRecorded()}` : said;
+}
+
+function revokeOutcomeAlone(outcome: CredentialRevocation): string {
   const { connector, vendorRevocation } = outcome;
   if (!connector || !vendorRevocation) {
     return t("Identifiant révoqué.", "Credential revoked.");
@@ -66,10 +91,17 @@ export function revokeOutcome(outcome: CredentialRevocation): string {
       `Jeton révoqué. ${connector.vendor} a révoqué l'accès ${deProduit()} au compte ${title} de cette personne.`,
       `Token revoked. ${connector.vendor} revoked ${PRODUCT}'s access to this person's ${title} account.`,
     );
-    if (outcome.disconnect !== "revoked_session") return said;
+    /*
+     * Escouade (#522) : l'autre connecteur de La Suite tombé avec, chez le fournisseur d'identité,
+     * éprouvé comme la déconnexion par la personne l'éprouve (#464). Avant, la page disait seulement
+     * qu'il avait « pu » tomber. Rien n'est dit de lui s'il répond encore, ou s'il n'était pas
+     * connecté.
+     */
+    const ended = (outcome.alsoEnded ?? []).map((sibling) => sibling.title);
+    if (ended.length === 0) return said;
     return `${said} ${t(
-      `Ses autres connexions à ${connector.vendor} faites depuis la même session de connexion ont pu tomber avec : elle devra les reconnecter si un collègue IA en a besoin.`,
-      `Their other ${connector.vendor} connections made from the same sign-in session may have ended with it: they'll need to connect them again if a Bot needs them.`,
+      `Sa connexion ${ended.join(", ")} est tombée avec : elle devra la reconnecter si un collègue IA en a besoin.`,
+      `Their ${ended.join(", ")} connection ended with it: they'll need to connect it again if a Bot needs it.`,
     )}`;
   }
   if (vendorRevocation.revocationFailure) {

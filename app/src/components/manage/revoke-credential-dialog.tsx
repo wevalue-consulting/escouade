@@ -38,7 +38,13 @@ export function RevokeCredentialDialog({
   onOpenChange,
   onRevoked,
 }: {
-  credential: { id: string; kind: string; provider: string } | null;
+  credential: {
+    id: string;
+    kind: string;
+    provider: string;
+    providerName?: string;
+    ownerName?: string;
+  } | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Ce que la révocation a fait, en une phrase, pour la page. */
@@ -64,9 +70,10 @@ export function RevokeCredentialDialog({
       <DialogContent initialFocus={keepFocus}>
         <DialogHeader>
           <DialogTitle>
+            {/* Escouade (#522) : le connecteur par son titre, quand le serveur le connaît. */}
             {t(
-              `Révoquer l'identifiant ${credential?.provider ?? ""} ?`,
-              `Revoke the ${credential?.provider ?? ""} credential?`,
+              `Révoquer l'identifiant ${credential?.providerName ?? credential?.provider ?? ""} ?`,
+              `Revoke the ${credential?.providerName ?? credential?.provider ?? ""} credential?`,
             )}
           </DialogTitle>
         </DialogHeader>

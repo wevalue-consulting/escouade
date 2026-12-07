@@ -24,6 +24,7 @@ import { PluginBotPage } from "@/components/manage/plugin-bot-page";
 import { PluginPage } from "@/components/manage/plugin-page";
 import { PluginToolPage } from "@/components/manage/plugin-tool-page";
 import { agentKeys } from "@/lib/agents/queries";
+import { stepsNotRecorded } from "@/lib/audit/not-recorded-words";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import {
   type PluginServer,
@@ -122,10 +123,13 @@ const writes: string[] = [];
 let servers: PluginServer[] = [];
 /** Your accounts, as `/api/plugins/connections` answers. A disconnect empties it. */
 let connections: unknown[] = [];
+/** #522 : what removing an app answers. `notRecorded` when the audit log missed some steps. */
+let removalAnswer: Record<string, unknown> = { ok: true };
 const originalFetch = global.fetch;
 beforeEach(() => {
   writes.length = 0;
   connections = [];
+  removalAnswer = { ok: true };
   catalogue = [catalogueNotion];
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -137,10 +141,12 @@ beforeEach(() => {
           return Response.json({ connected: true });
         if (init.method === "DELETE" && path.endsWith("/connection"))
           connections = [];
-        else if (init.method === "DELETE")
+        else if (init.method === "DELETE") {
           servers = servers.filter(
             (server) => path !== `/api/plugins/servers/${server.id}`,
           );
+          return Response.json(removalAnswer);
+        }
         return Response.json({ ok: true });
       }
       if (path === "/api/plugins") return Response.json(pageWith(servers));
@@ -514,6 +520,47 @@ describe("turning an app off from its own page", () => {
     ).toBeTruthy();
     expect(router.state.location.pathname).toBe("/connections/notion");
     expect(view.queryByText("Not an app")).toBeNull();
+  });
+
+  /*
+   * Escouade (#522) : the removal went through, but the audit log could not record some of its
+   * steps. The page says so, apart and as an alert, instead of saying nothing.
+   */
+  test("a removal the audit log could not fully record is said, as an alert", async () => {
+    removalAnswer = { ok: true, notRecorded: 2 };
+    const { view, router } = drawAtConnections([notionServer], "notion");
+    const user = userEvent.setup({ document });
+    await user.click(
+      await view.findByRole("switch", { name: "Turn Notion on or off" }),
+    );
+    // An alert of its own: the page may hold others, for what it could not load.
+    const said = await view.findByText(stepsNotRecorded(2));
+    expect(said.getAttribute("role")).toBe("alert");
+    expect(router.state.location.pathname).toBe("/connections/notion");
+  });
+
+  test("an app added from the directory stays on its page to say what the audit log missed", async () => {
+    removalAnswer = { ok: true, notRecorded: 1 };
+    const { view, router } = drawAtConnections([exaServer], "composio-exa");
+    const user = userEvent.setup({ document });
+    await user.click(
+      await view.findByRole("switch", { name: "Turn Exa on or off" }),
+    );
+    const said = await view.findByText(stepsNotRecorded(1));
+    expect(said.getAttribute("role")).toBe("alert");
+    expect(router.state.location.pathname).toBe("/connections/composio-exa");
+  });
+
+  test("a fully recorded removal raises no alert", async () => {
+    const { view } = drawAtConnections([notionServer], "notion");
+    const user = userEvent.setup({ document });
+    await user.click(
+      await view.findByRole("switch", { name: "Turn Notion on or off" }),
+    );
+    expect(
+      await view.findByRole("button", { name: "Connect Notion" }),
+    ).toBeTruthy();
+    expect(view.queryByText(/audit log couldn't record/)).toBeNull();
   });
 
   test("disconnecting your account leaves the app on, on its page, with Connect", async () => {

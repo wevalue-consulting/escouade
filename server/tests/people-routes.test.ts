@@ -35,6 +35,8 @@ function person(overrides: Partial<Person> = {}): Person {
 function appWith(
   people: Person[],
   role: "admin" | "user" = "admin",
+  /** #522 : ce que le retrait rend, quand le registre n'a pas pu en inscrire une partie. */
+  retirement: { notRecorded?: number } = {},
 ): {
   request: (path: string, init?: RequestInit) => Promise<Response>;
   calls: string[];
@@ -53,6 +55,7 @@ function appWith(
     },
     retireOwned: async (userId, by) => {
       calls.push(`retireOwned:${userId}:${by}`);
+      return retirement;
     },
     restore: async (userId) => {
       calls.push(`restore:${userId}`);
@@ -195,6 +198,33 @@ describe("people routes", () => {
       `revoke:u1:${ADMIN.id}`,
       `retireOwned:u1:${ADMIN.id}`,
     ]);
+  });
+
+  test("#522 : a removal whose audit log missed some steps says so beside the person", async () => {
+    const { request } = appWith([person()], "admin", { notRecorded: 2 });
+
+    const response = await request(
+      "/api/admin/people/u1/access",
+      json({ revoked: true }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      person: { id: "u1" },
+      notRecorded: 2,
+    });
+  });
+
+  test("#522 : a fully recorded removal says nothing more", async () => {
+    const { request } = appWith([person()]);
+
+    const response = await request(
+      "/api/admin/people/u1/access",
+      json({ revoked: true }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).not.toHaveProperty("notRecorded");
   });
 
   test("restores access for somebody already removed", async () => {

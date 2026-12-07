@@ -51,6 +51,7 @@ import {
 import { transportFor } from "../transport";
 import type { StoreContext } from "./context";
 import { withdrawalRevocationAsSaid } from "./grant-client";
+import { recordWithoutStopping } from "./record-without-stopping";
 import {
   BROKERED_ID_PREFIXES,
   BROKERED_SCREEN_NAMES,
@@ -1045,7 +1046,25 @@ export function serverMethods(context: StoreContext) {
      * a server whose secrets no longer work and which removing again will finish off, while
      * delete-then-revoke leaves live secrets no server references and no operation can reach.
      */
-    async removeServer(serverId: string, by: string): Promise<void> {
+    async removeServer(
+      serverId: string,
+      by: string,
+    ): Promise<{ notRecorded?: number }> {
+      /*
+       * Escouade (#522) : les inscriptions que le registre n'a pas pu faire. Le retrait va au bout
+       * quand même (`recordWithoutStopping`) : un registre qui échouait sur le premier jeton laissait
+       * valables ceux des personnes suivantes, et le connecteur en place. La réponse les compte pour
+       * l'administrateur, et le journal du serveur garde chacune.
+       */
+      let notRecorded = 0;
+      const notRecordedLog = {
+        type: "connector-removal-not-recorded",
+        note: "A connector was removed and the audit trail could not record one of the steps. The step is done as the line says; the removal went on to the next one, and this line is the only record of this one.",
+      };
+      const record = async (event: Parameters<typeof recordAuditEvent>[1]) => {
+        if (!(await recordWithoutStopping(auditStore, event, notRecordedLog)))
+          notRecorded += 1;
+      };
       const [existing] = await database
         .select({
           credentialId: mcpServers.credentialId,
@@ -1099,7 +1118,7 @@ export function serverMethods(context: StoreContext) {
 
       if (live) {
         await credentials.revoke(live.id);
-        await recordAuditEvent(auditStore, {
+        await record({
           eventType: "credential.revoked",
           targetType: "credential",
           targetId: live.id,
@@ -1163,7 +1182,7 @@ export function serverMethods(context: StoreContext) {
           credentialId: grant.id,
           revocation: outcome.revocation,
         });
-        await recordAuditEvent(auditStore, {
+        await record({
           eventType: "mcp.account_disconnected",
           targetType: "mcp_server",
           targetId: serverId,
@@ -1404,7 +1423,7 @@ export function serverMethods(context: StoreContext) {
         );
 
         for (const [index, account] of accounts.entries()) {
-          await recordAuditEvent(auditStore, {
+          await record({
             eventType: "mcp.account_disconnected",
             targetType: "mcp_server",
             /*
@@ -1516,7 +1535,7 @@ export function serverMethods(context: StoreContext) {
         return removed.sort((left, right) => left.ref.localeCompare(right.ref));
       });
 
-      await recordAuditEvent(auditStore, {
+      await record({
         eventType: "configuration.changed",
         targetType: "mcp_server",
         targetId: serverId,
@@ -1532,6 +1551,7 @@ export function serverMethods(context: StoreContext) {
             : {}),
         },
       });
+      return notRecorded > 0 ? { notRecorded } : {};
     },
 
     /**
