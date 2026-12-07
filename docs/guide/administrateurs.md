@@ -1259,16 +1259,31 @@ erreur passagère (base de données indisponible, délai dépassé) ne clôt rie
 retentée 10 secondes plus tard, derrière les décisions déjà dues, et cinq fois au plus.
 
 **Une reprise coupée** (#457). Le serveur s'arrête pendant une reprise (un redémarrage, une
-panne) : elle n'est jamais refaite, à quelque essai qu'elle soit. L'action validée a pu être faite,
-et le tour qui reprenait la conversation a pu agir, sans que rien ne dise jusqu'où : refaite, la
-reprise referait ce tour depuis le même endroit. Au premier passage de la boucle après la fin de son
-bail (quinze minutes après que la reprise a été prise), elle est finie, sa demande close (son
-résultat gardé s'il était enregistré), et le collègue IA le dit, dans la conversation et là où la
-personne a pu décider (Slack, téléphone) : **I was cut off partway through carrying on after your
-decision, so some of it may already be done: check before you ask me again.** Le journal écrit
-`approval-resume-cut-off`, et la ligne de la file garde la raison. Avec plusieurs réplicas, un seul
-le dit. Avant, une reprise coupée était refaite à l'essai suivant, et une reprise coupée à son
-cinquième essai restait prise pour toujours, sans que personne soit prévenu.
+panne) : elle reste prise jusqu'à la fin de son bail (quinze minutes après qu'elle a été prise).
+Au premier passage de la boucle après, ce qu'elle devient dépend de l'état de sa demande :
+
+- **Rien n'a pu partir** : la demande est encore approuvée ou refusée, sans résultat enregistré.
+  L'action ne part qu'une fois, et le tour seulement après l'enregistrement de son résultat. La
+  reprise est donc refaite comme un premier essai, sans avis : l'action approuvée est faite une
+  fois, et le collègue IA reprend la conversation, ou lit le refus de la personne.
+- **Tout était fait**, seule la file ne l'était pas : la reprise est finie, sans rien dire.
+- **Pour un objectif, le résultat de l'action enregistré** : la suite d'une validation n'est qu'une
+  écriture en base, pas un tour. Elle est refaite : son run est remis en file avec ce résultat, et
+  l'objectif ne reste pas « en attente ».
+- **L'action, ou le tour qui reprenait la conversation, a pu agir** : coupée pendant l'action
+  validée, ou après l'enregistrement de son résultat. Rien ne dit jusqu'où elle est allée, et la
+  refaire pourrait refaire l'action ou ce tour : elle n'est jamais refaite, à quelque essai qu'elle
+  soit. Elle est finie, sa demande close (son résultat gardé s'il était enregistré), et le collègue
+  IA le dit, dans la conversation, directe ou de groupe, et là où la personne a pu décider (Slack,
+  téléphone) : **I was cut off partway through carrying on after your decision, so some of it may
+  already be done: check before you ask me again.** Dans un groupe, la ligne du collègue IA qui
+  attendait la validation dit cette phrase, au lieu de rester « en attente ». Le journal écrit
+  `approval-resume-cut-off`, et la ligne de la file garde la raison. Avec plusieurs réplicas, un
+  seul le dit.
+
+Avant, une reprise coupée était refaite à l'essai suivant, même après que le tour avait pu agir, et
+une reprise coupée à son cinquième essai restait prise pour toujours, sans que personne soit
+prévenu.
 
 Une reprise finie, ou arrêtée après ses cinq essais, quitte la file sept jours plus tard (journal
 `approval-resumes-purged`). Ce qu'elle a fait, décidé ou clos reste au registre.
