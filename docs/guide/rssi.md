@@ -544,7 +544,12 @@ ligne.
       - depuis #476, un nom d'hôte ou une adresse IPv4 sans schéma, suivis d'un chemin, d'une
         requête ou d'une ancre, avec ou sans port : `stockage.exemple.fr/depot/x?X-Amz-Signature=…`,
         `10.0.0.5:8443/chemin`. GFM n'en fait pas de lien, mais une adresse présignée écrite ainsi
-        porte sa signature.
+        porte sa signature. Un `?` ou un `#` n'y compte que s'il ouvre une requête ou une ancre :
+        suivi d'un point, d'une ponctuation de fin, d'un guillemet ou d'un second `?`, il n'ouvre
+        rien. Le chaînage optionnel que Bun 1.4.3 recopie dans ses erreurs
+        (`(evaluating 'response.data?.items.length')`) et une question
+        (`(did you mean config.json?)`) restent donc recopiés ; `?état=`, `?&sig=`, `#/cb?code=`
+        et `#!/` restent des adresses.
     - Les deux se lisent sans aucun caractère ignorable par défaut d'Unicode, liants compris : un
       invisible glissé dans `refresh_url` ou entre deux barres n'y cache rien.
 
@@ -570,12 +575,15 @@ ligne.
     - Un texte ordinaire qui porte un point, deux-points ou un `@` : une version (`v0.2.12`), une
       heure (`10:30`), un nom de fichier (`rapport.pdf`), un paquet (`bun@1.4.3`).
 
-    Ce que la règle coûte : un nom de fichier suivi d'une barre (`index.html/…`) se lit comme un
-    hôte suivi de son chemin, et le message qui le porte n'est pas recopié. Ce qu'elle ne voit
-    pas : un hôte sans schéma séparé de son chemin par une fin de ligne (chacun est lu seul, et
-    aucun n'est une adresse), un hôte sans schéma dont le chemin est encodé (`hôte%2Fdepot`), un
-    hôte sans point avec son port et son chemin (`localhost:3000/…`), une adresse IPv6 sans schéma,
-    un compte et son mot de passe devant un hôte sans chemin (`nom:secret@hôte:3128`).
+    Ce que la règle coûte : rien ne distingue d'un hôte suivi de son chemin ou de son ancre un nom
+    de fichier ou de module suivi d'une barre ou d'un `#`, ni d'une adresse IPv4 une version en
+    quatre nombres suivie d'une barre. Ces messages sont tus à tort :
+    `Cannot find module 'chart.js/auto'`, `index.html/…`, `README.md#installation`,
+    `version 4.2.1.0/x64`. Ce qu'elle ne voit pas : un hôte sans schéma séparé de son chemin par
+    une fin de ligne (chacun est lu seul, et aucun n'est une adresse), un hôte sans schéma dont le
+    chemin est encodé (`hôte%2Fdepot`), un hôte sans point avec son port et son chemin
+    (`localhost:3000/…`), une adresse IPv6 sans schéma, un compte et son mot de passe devant un
+    hôte sans chemin (`nom:secret@hôte:3128`).
   - **Une panne du réseau suit la même règle** (#381, point 7). Quand Microsoft 365, Google Drive,
     Docs ou Fichiers (son API comme son stockage objet) ne répondent pas, le message dit `… could
     not be reached`, suivi de ce qu'en dit le runtime : connexion refusée ou coupée, nom

@@ -5,6 +5,7 @@ import { laSuiteErrorDetail } from "../src/plugins/lasuite-docs";
 import {
   ADRESSE_RETIREE,
   commeLu,
+  markdownText,
   messageDuReseau,
   PORTE_UNE_ADRESSE,
 } from "../src/plugins/markdown-link";
@@ -49,17 +50,21 @@ function nonRecopie(cause: string, adresse: string) {
   }).toEqual({ message, registre: `${cause} ${ADRESSE_RETIREE}` });
 }
 
-/** Un message qui ne porte pas d'adresse : recopié tel quel, au modèle comme au registre. */
+/**
+ * Un message qui ne porte pas d'adresse : recopié tel quel, au modèle comme au registre, son
+ * Markdown échappé et rien d'autre (`[` y devient `\[`).
+ */
 function recopie(message: string) {
+  const lu = markdownText(message);
   expect({ message, porte: porte(message) }).toEqual({ message, porte: false });
   expect({ message, modele: messageDuReseau(new TypeError(message)) }).toEqual({
     message,
-    modele: message,
+    modele: lu,
   });
   expect({
     message,
     registre: failureForTheTrail(new TypeError(message)),
-  }).toEqual({ message, registre: message });
+  }).toEqual({ message, registre: lu });
 }
 
 describe("ce qui reste recopié, quoi que la règle reconnaisse (#476)", () => {
@@ -106,6 +111,29 @@ describe("un nom d'hôte sans schéma, suivi d'un chemin, d'une requête ou d'un
     // Un compte devant l'hôte ne le cache pas : l'adresse porte même un secret de plus.
     nonRecopie("proxy refused", `nom:secret@${HOTE}/auth`);
     nonRecopie("see", "xn--ministre-b1a.test/auth?prompt=none");
+  });
+
+  test("un `?` ou un `#` qui ouvre une requête ou une ancre, quoi qu'il y ait derrière, hors ponctuation (revue de la PR 491)", () => {
+    nonRecopie("redirected to", `${HOTE}#access_token=jeton`);
+    // La route d'une application, et sa requête : `#/cb?code=`, `#!/`.
+    nonRecopie("redirected to", `${HOTE}#/cb?code=code-de-la-redirection`);
+    nonRecopie("redirected to", `${HOTE}#!/cb`);
+    // Une clé qui n'est pas en ASCII, une requête qui commence par `&` ou par un crochet.
+    nonRecopie("redirected to", `${HOTE}?état=etat-de-reconnexion`);
+    nonRecopie("redirected to", `${HOTE}?&sig=signature-de-l-adresse`);
+    nonRecopie("redirected to", `${HOTE}?[sig]=signature-de-l-adresse`);
+  });
+
+  test("un `?` qui n'ouvre rien : le chaînage optionnel que Bun 1.4.3 recopie, une question (revue de la PR 491)", () => {
+    for (const message of [
+      // Mesuré avec Bun 1.4.3 : JavaScriptCore recopie l'expression en cause.
+      "TypeError: undefined is not an object (evaluating 'response.data?.items.length')",
+      "TypeError: undefined is not an object (evaluating 'body.items?.[0].name')",
+      "(did you mean config.json?)",
+      "Did you mean 'rapport.pdf?'",
+      "is it config.json?, or config.yaml?",
+    ])
+      recopie(message);
   });
 
   test("ce qui reste : un nom d'hôte seul ou avec son port, une version suivie d'une barre, un chemin de fichier, une abréviation", () => {
@@ -156,6 +184,7 @@ describe("une adresse IPv4 sans schéma, suivie d'un chemin, d'une requête ou d
     nonRecopie("Unable to connect to", "10.0.0.5/chemin");
     nonRecopie("fetch failed:", "169.254.169.254/latest/meta-data/");
     nonRecopie("fetch failed:", "10.0.0.5?prompt=none");
+    nonRecopie("fetch failed:", "10.0.0.5#/cb?code=code-de-la-redirection");
     // Un ou deux chiffres suivis d'autre chose qu'une fin de mot : un chemin, pas un bloc.
     nonRecopie("fetch failed:", "10.0.0.5/8.txt");
     nonRecopie("fetch failed:", "10.0.0.5/12/x");
@@ -168,6 +197,8 @@ describe("une adresse IPv4 sans schéma, suivie d'un chemin, d'une requête ou d
       "10.0.0.5 is outside 10.0.0.0/8",
       "allowed ranges: 10.0.0.0/8, 172.16.0.0/12.",
       "blocked (192.168.0.0/16)",
+      // Un `?` qui n'ouvre rien (revue de la PR 491).
+      "(did you mean 10.0.0.5?)",
     ])
       recopie(message);
   });
