@@ -1674,6 +1674,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   que personne ait refusé :
   - `private_share_not_shown_whole` : la carte n'aurait pas montré le texte en entier ;
   - `private_share_pending` : le partage attendait encore la réponse du propriétaire ;
+  - `private_share_awaiting_resume` (#511) : le propriétaire l'avait déjà autorisé une fois, et
+    l'envoi part à la reprise de son accord, pas de cet appel rejoué avant elle. Avant #511, ce cas
+    s'écrivait `private_share_pending`, qui disait à tort que le propriétaire était attendu ;
   - `private_share_no_run` (#441) : l'envoi ne venait d'aucun run où lui demander ;
   - `private_share_withdrawn` (#441) : la demande a été retirée avant qu'il réponde ;
   - `private_share_not_carried_out` (#441) : il l'avait autorisé une fois, mais son accord n'a pas
@@ -1710,8 +1713,22 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   ni « non envoyé », et rien ne repart sur cet accord : c'est à la personne de vérifier. Il ne lit
   « déjà parti » que lorsque la reprise de l'accord a fait partir le relais elle-même et l'a rendu
   dans sa réponse (validations activées). Par une application connectée, cette réponse n'est pas
-  marquée comme un refus dans la conversation. Dans le tour d'une personne, un envoi qu'elle a déjà
+  marquée comme un refus dans la conversation. Depuis #511, le fil ne la dessine plus comme un
+  résultat d'outil ordinaire : l'étape est « non exécutée », et la personne lit dans sa langue que
+  rien n'est parti cette fois-ci, et pourquoi. Dans le tour d'une personne, un envoi qu'elle a déjà
   autorisé, rejoué avant la reprise, ne lui fait plus dire qu'il attend sa permission.
+  Un relais ou une question qui tombe juste après avoir pris l'accord ne se perd plus sans trace
+  (#511). Si le bureau des relais lève une erreur, le relais écrit `agent.handoff_failed`, motif
+  `private_share_send_failed`, avec l'identifiant de l'accord, sans la tâche ni l'erreur levée, qui
+  peut porter le contenu ; une question dont la route lève une erreur écrivait déjà
+  `agent.escalation_failed`. Dans les deux cas, le propriétaire reçoit un avis dans la conversation,
+  et dans Slack ou Teams si elle y est liée : l'envoi n'est peut-être pas parti, son accord ne
+  servira plus, et rien ne repart de lui-même. Un refus que la route rend sans lever d'erreur (la
+  même question déjà posée et close) n'est pas un envoi perdu : pas d'avis. Dans une conversation
+  de groupe, une réponse retenue dont l'accord a déjà servi alors que sa ligne attendait encore
+  (sa reprise est tombée avant de la montrer) ne montre plus aux membres le texte du collègue IA :
+  ils lisent, en français, qu'elle n'a pas été montrée et qu'ils peuvent la redemander si elle
+  n'apparaît pas ailleurs dans la conversation.
   Ce que la personne voit de plus : une carte pour un second envoi identique dans les 30 minutes,
   qui partait avant sur le même accord ; validations activées, une carte du partage pour un relais
   identique répété, qui partait avant sur l'accord du premier ; dans une conversation de groupe,
@@ -1720,9 +1737,20 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   du même contenu (par exemple l'appel d'origine, rejoué, l'a pris avant le renvoi que demandait la
   reprise), la carte du second envoi le dit sous sa raison, dans Escouade : ce contenu a peut-être
   déjà été envoyé aux mêmes destinataires, et l'autoriser le fera partir, peut-être une seconde fois
-  (#471). La carte de Slack ou de Teams ne montre pas la raison : ce second envoi ne s'y autorise
-  donc pas. Il n'y arrive pas en carte, une carte plus ancienne ne l'autorise pas, et la messagerie
-  renvoie vers Escouade ; le refuser depuis la messagerie reste possible.
+  (#471). Depuis #511, cet avertissement se décide à chaque lecture de la carte, et pas seulement à
+  son ouverture : il vaut dès qu'un accord du même contenu, dans la même conversation, a servi à un
+  envoi, pris par un appel ou repris en faisant partir le relais lui-même (validations activées,
+  #409). Une carte ouverte avant qu'un envoi identique parte, par exemple quand deux appels
+  identiques attendent ensemble, avertit donc dès qu'il est parti. Cet avertissement n'a plus la
+  limite des 30 minutes de la fenêtre : il vaut pour tout envoi identique déjà parti dans la même
+  conversation, parmi les 100 dernières demandes de la personne, quel que soit son âge, car un
+  contenu parti ne cesse pas de l'être. La carte de Slack ou de Teams ne
+  montre pas la raison, d'où deux cas. Une demande qui avertit dès son ouverture n'arrive jamais
+  en carte dans la messagerie : la messagerie envoie à la place un message qui renvoie vers
+  Escouade, et aucune carte de la messagerie ne peut donc l'autoriser ni la refuser. Une carte déjà
+  arrivée dans la messagerie, qui avertit ensuite, ne s'y autorise plus : à l'autorisation, la
+  messagerie répond que rien n'a été décidé et renvoie vers Escouade ; cette carte-là peut encore
+  la refuser.
 - **Le motif d'un refus de relais (#399).** La colonne « Décision » le dit en phrase sous
   « Refusé », dans la langue de l'interface. La ligne `agent.handoff_refused` le garde en code dans
   `reason`, que l'export et l'API rendent tel quel. Les motifs :

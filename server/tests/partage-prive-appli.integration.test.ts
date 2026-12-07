@@ -31,6 +31,7 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { notSentAgain } from "@openbot/shared/approval-outcomes";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, eq } from "drizzle-orm";
 import { createApprovalStore } from "../src/approvals/store";
@@ -487,9 +488,49 @@ test("#471 : l'accord pris, puis l'application en panne avant l'envoi : rejoué,
   for (const _ of [1, 2]) {
     const texte = String(await jouer());
     expect(texte).toStartWith("This may already have been shared");
+    // Escouade (#511, point 6) : la phrase même que le fil reconnaît et dit à la personne.
+    expect(notSentAgain(texte)).toBe(true);
     expect(texte).not.toStartWith(REFUSAL_MARKER);
     expect(texte).not.toContain("already shared once");
   }
   expect(envoyes).toEqual([]);
   expect(await nouvellesDepuis(avant)).toEqual([]);
+});
+
+/*
+ * Escouade (#511, point 5). Autorisé une fois, le même appel rejoué avant la reprise de l'accord attend
+ * la reprise, et rien ne part. Sur `main`, sa ligne disait `private_share_pending` (« attendait le
+ * propriétaire »), alors qu'il avait répondu. Elle dit `private_share_awaiting_resume`, que la
+ * simulation lit sans prêter d'attente au propriétaire.
+ */
+test("#511 : autorisé une fois, le même appel rejoué avant la reprise inscrit « private_share_awaiting_resume », et rien ne part", async () => {
+  const appel = appelDansUnRun();
+  // Témoin : la carte s'ouvre, et la ligne dit que le partage attend le propriétaire.
+  const avantCarte = await refusInscrits();
+  await expect(
+    withApprovalContext(appel, () => envoi(reel)),
+  ).rejects.toBeInstanceOf(HeadlessToolSuspension);
+  expect((await nouvellesDepuis(avantCarte)).map(motif)).toEqual([
+    "private_share_pending",
+  ]);
+  const [demande] = (await validations.list(owner)).filter(
+    (row) => row.action.runId === appel.runId,
+  );
+  if (!demande) throw new Error("la carte du partage ne s'est pas ouverte");
+  await validations.decide(owner, demande.id, "allow_once");
+
+  // Rejoué avant la reprise : il attend encore, sous un autre motif.
+  const avant = await refusInscrits();
+  await expect(
+    withApprovalContext(appel, () => envoi(reel)),
+  ).rejects.toBeInstanceOf(HeadlessToolSuspension);
+  const nouvelles = await nouvellesDepuis(avant);
+  expect(nouvelles.map(motif)).toEqual(["private_share_awaiting_resume"]);
+  expect(recordedOf(nouvelles[0] as never)).toEqual({
+    outcome: "refused",
+    layer: null,
+    summary:
+      "It would have shared private information that the owner had already allowed, and that goes out when the permission is carried out, not from this call.",
+  });
+  expect(envoyes).toEqual([]);
 });

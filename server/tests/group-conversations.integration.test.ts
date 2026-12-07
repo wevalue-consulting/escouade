@@ -10,6 +10,7 @@ import {
   createGroupConversations,
   createGroupRoutes,
   createGroupStore,
+  GROUP_REPLY_NOT_SHOWN,
   GROUP_TURN_KIND,
   GroupNotFoundError,
   GroupRefusedError,
@@ -717,58 +718,77 @@ describe("group conversations in PostgreSQL", () => {
    * Escouade (#458) : l'« Autoriser une fois » de cette réponse a déjà servi (`useOnce` rend « same »,
    * ce même appel l'a déjà utilisé) : elle n'est pas montrée une seconde fois.
    */
-  test("Escouade : a held reply whose allow-once was already used is not shown again", async () => {
-    const owner = await person();
-    const teammate = await person();
-    const ada = await bot(owner, "Ada");
-    const grace = await bot(owner, "Grace");
-    let decision: "pending" | "approved" = "pending";
-    const privateShare = createPrivateShareCheck({
-      approvals: {
-        open: async () =>
-          ({
-            id: `${prefix}-share-used`,
-            status: decision,
-            decision: decision === "approved" ? "allow_once" : null,
-            result:
-              decision === "approved"
-                ? { content: PRIVATE_SHARE_SEND_AGAIN }
-                : null,
-            action: {},
-          }) as never,
-        list: async () => [],
-        useOnce: async () => "same",
-        rules: async () => [],
-      },
-    });
-    const { conversations } = service({
-      replies: { [ada]: () => "From your notes: the budget is cut." },
-      privateShare,
-    });
-    const channel = await conversations.create(owner.id, {
-      agentIds: [ada, grace],
-    });
-    const [row] = await database
-      .select({ email: users.email })
-      .from(users)
-      .where(eq(users.id, teammate.id));
-    await conversations.addMember(owner.id, channel.id, { email: row?.email });
-    await conversations.send(owner.id, channel.id, {
-      id: `${prefix}-used`,
-      text: "status for everyone?",
-      agentId: ada,
-    });
-    await drain(conversations);
+  /*
+   * Escouade (#511, point 2) : la ligne attend encore, donc la reprise qui a pris l'accord est tombée
+   * avant de la montrer. Les membres lisaient le « peut-être partagé » écrit pour le collègue IA, en
+   * anglais, avec sa consigne. Ils lisent en français qu'elle n'a pas été montrée, et qu'ils peuvent
+   * la redemander. Témoin : refusée par le propriétaire, la ligne dit toujours ce refus.
+   */
+  for (const cas of ["accord déjà servi", "refusée"] as const)
+    test(`Escouade : a held reply whose allow-once was already used is not shown again (#511 : ${cas})`, async () => {
+      const owner = await person();
+      const teammate = await person();
+      const ada = await bot(owner, "Ada");
+      const grace = await bot(owner, "Grace");
+      let decision: "pending" | "approved" = "pending";
+      const privateShare = createPrivateShareCheck({
+        approvals: {
+          open: async () =>
+            ({
+              id: `${prefix}-share-used`,
+              status: decision,
+              decision:
+                decision === "approved"
+                  ? cas === "refusée"
+                    ? "deny"
+                    : "allow_once"
+                  : null,
+              result:
+                decision === "approved"
+                  ? { content: PRIVATE_SHARE_SEND_AGAIN }
+                  : null,
+              action: {},
+            }) as never,
+          list: async () => [],
+          useOnce: async () => "same",
+          rules: async () => [],
+        },
+      });
+      const { conversations } = service({
+        replies: { [ada]: () => "From your notes: the budget is cut." },
+        privateShare,
+      });
+      const channel = await conversations.create(owner.id, {
+        agentIds: [ada, grace],
+      });
+      const [row] = await database
+        .select({ email: users.email })
+        .from(users)
+        .where(eq(users.id, teammate.id));
+      await conversations.addMember(owner.id, channel.id, {
+        email: row?.email,
+      });
+      await conversations.send(owner.id, channel.id, {
+        id: `${prefix}-used`,
+        text: "status for everyone?",
+        agentId: ada,
+      });
+      await drain(conversations);
 
-    decision = "approved";
-    await conversations.continueWaiting(`${prefix}-share-used`, async () => {
-      throw new Error("a held reply is shown, not re-run");
+      decision = "approved";
+      await conversations.continueWaiting(`${prefix}-share-used`, async () => {
+        throw new Error("a held reply is shown, not re-run");
+      });
+      const after = await conversations.list(teammate.id, channel.id);
+      expect(after.messages.at(-1)).toMatchObject({ agentId: ada });
+      expect(after.messages.at(-1)?.status).not.toBe("completed");
+      expect(JSON.stringify(after)).not.toContain("budget is cut");
+      expect(after.messages.at(-1)?.text).toBe(
+        cas === "refusée"
+          ? "You declined sharing this with them. It was not sent."
+          : GROUP_REPLY_NOT_SHOWN,
+      );
     });
-    const after = await conversations.list(teammate.id, channel.id);
-    expect(after.messages.at(-1)).toMatchObject({ agentId: ada });
-    expect(after.messages.at(-1)?.status).not.toBe("completed");
-    expect(JSON.stringify(after)).not.toContain("budget is cut");
-  });
   /*
    * Escouade (#232) : le chemin `shareGate` avec une réponse plus longue que la carte. Avec une autre
    * personne dans le groupe, la réponse est refusée avant toute carte (#217) : personne ne la lit,
