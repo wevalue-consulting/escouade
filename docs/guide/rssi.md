@@ -1875,6 +1875,23 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   le texte d'un courriel ni le contenu d'un fichier.
 - Les appels à Docs apparaissent avec la personne, l'outil et les identifiants des documents (lu,
   listés, créé, parent), jamais leur titre ni leur contenu.
+- **Les actions relues** (#620). Le relecteur automatique lit les arguments d'une action (le corps
+  d'un courriel, son destinataire, le texte d'une page ou d'un message) et écrit une raison libre,
+  qui peut les citer. Il lit avec la relecture automatique, et aussi sans elle, sous une règle
+  « Agir si c'est déjà autorisé ». La ligne d'un appel d'application ne garde aucun argument : sa
+  raison en était la seule copie au registre. La décision de la porte (`approval.evaluated`) ne
+  garde donc que ses champs codés :
+  - `behaviour`, `source`, `reasonId`, `ruleId`, `kind` et `closed` ;
+  - du relecteur, `verdict`, `preApproved`, `safety` et `failedClosed`.
+
+  Ses deux raisons (`outcome.reason`, `outcome.review.reason`) sont remplacées par une phrase
+  fixe : « Raison non gardée au registre : elle pourrait reprendre le contenu de l'action. ». La
+  carte de la personne garde la raison entière. Une action que personne n'a relue garde sa raison,
+  une phrase de la porte ou d'une règle. L'envoi d'un courriel ou d'un message demande à chaque fois
+  sans relecteur, tant que l'administrateur n'ouvre pas la catégorie « Envoi ». Seul un relais vers
+  un collègue IA privé de la même personne garde la raison du relecteur (puce suivante). Les lignes
+  écrites avant #620 la gardent en base. Le lecteur du registre la retire pour l'API, l'export CSV
+  et l'écran, et la ligne dit ce qu'elle a perdu (`withheld`).
 - **Les relais et les questions** (`message_bot`, `@Nom` dans un groupe, `ask_person`) : le
   registre garde qui, quand, vers qui et l'accord, jamais le texte partagé avec une autre personne
   (#560). Seul compte celui qui reçoit, et dans le doute, le texte ne reste pas. Les lignes

@@ -2,8 +2,12 @@
 // Copyright (c) 2026 WeValue Consulting
 
 /**
- * Escouade (#586, #587) : ce que la ligne `approval.evaluated` garde de la décision de la porte quand
- * l'action confie un texte privé, peut-être à une autre personne.
+ * Escouade (#586, #587, #620) : ce que la ligne `approval.evaluated` garde de la décision de la porte.
+ *
+ * Le relecteur automatique lit les arguments de l'action (le corps d'un courriel, le texte d'une
+ * page, la tâche d'un relais) et écrit une raison libre qui peut les citer. Or la ligne d'un appel
+ * d'application ne garde aucun argument : cette raison était la seule copie du contenu d'un envoi au
+ * registre, que lisent les administrateurs, l'export CSV et l'API. La ligne n'en garde donc rien.
  *
  * Un module sans dépendance : la porte (./service.ts) l'applique à l'écriture, le lecteur du registre
  * (../audit-partage-prive.ts) aux lignes écrites avant, sans importer la porte, qui importe le
@@ -21,15 +25,21 @@ export const RAISON_NON_GARDEE =
   "Raison non gardée au registre : elle pourrait reprendre un texte privé destiné à une autre personne.";
 
 /**
- * Escouade (#586) : LA DÉCISION DE LA PORTE, SANS AUCUNE PHRASE LIBRE, pour la ligne
- * `approval.evaluated` d'une action `contenuPourAutrui`.
+ * Escouade (#620) : la seule raison que garde la ligne `approval.evaluated` de toute autre action
+ * relue : un courriel, une page, un message. Fixe et en français, comme `RAISON_NON_GARDEE`.
+ */
+export const RAISON_ACTION_NON_GARDEE =
+  "Raison non gardée au registre : elle pourrait reprendre le contenu de l'action.";
+
+/**
+ * Escouade (#586) : LA DÉCISION DE LA PORTE, SANS AUCUNE PHRASE LIBRE.
  *
- * Le relecteur automatique lit les arguments de l'action, la tâche d'un relais par exemple, et écrit
- * une raison libre (`review.reason`, reprise dans `reason` quand il décide) qui peut les citer ou les
- * paraphraser ; il est aussi interrogé sans la relecture automatique, sous une règle « Agir si c'est
- * déjà autorisé ». Une raison de la porte peut, elle aussi, nommer ce qu'elle a lu dans les
- * arguments : les sites d'une adresse après un contenu tiers (`naming` dans ./policy.ts), même à
- * côté d'un identifiant de raison fixe. Ni `reason` ni `reasonMore` ne sont donc lus.
+ * Le relecteur automatique lit les arguments de l'action et écrit une raison libre (`review.reason`,
+ * reprise dans `reason` quand il décide) qui peut les citer ou les paraphraser ; il est aussi
+ * interrogé sans la relecture automatique, sous une règle « Agir si c'est déjà autorisé ». Une
+ * raison de la porte peut, elle aussi, nommer ce qu'elle a lu dans les arguments : les sites d'une
+ * adresse après un contenu tiers (`naming` dans ./policy.ts), même à côté d'un identifiant de raison
+ * fixe. Ni `reason` ni `reasonMore` ne sont donc lus.
  *
  * La ligne est rebâtie sur une liste fermée de champs codés : la décision, la couche qui l'a prise,
  * l'identifiant de sa raison fixe, la règle, la catégorie, la carte fermée ; du relecteur, son
@@ -38,12 +48,13 @@ export const RAISON_NON_GARDEE =
  */
 export function outcomeAuRegistre(
   outcome: ApprovalPolicyOutcome,
+  phrase: string = RAISON_NON_GARDEE,
 ): ApprovalPolicyOutcome {
   const { review } = outcome;
   return {
     behaviour: outcome.behaviour,
     source: outcome.source,
-    reason: RAISON_NON_GARDEE,
+    reason: phrase,
     ...(outcome.reasonId ? { reasonId: outcome.reasonId } : {}),
     ...(outcome.ruleId ? { ruleId: outcome.ruleId } : {}),
     ...(outcome.kind ? { kind: outcome.kind } : {}),
@@ -53,11 +64,34 @@ export function outcomeAuRegistre(
           review: {
             verdict: review.verdict,
             preApproved: review.preApproved,
-            reason: RAISON_NON_GARDEE,
+            reason: phrase,
             ...(review.safety ? { safety: review.safety } : {}),
             ...(review.failedClosed ? { failedClosed: true } : {}),
           },
         }
       : {}),
   };
+}
+
+/**
+ * Escouade (#620) : la décision telle que la ligne `approval.evaluated` la garde, pour cette action.
+ *
+ * - **un texte confié peut-être à une autre personne** (`contenuPourAutrui`, #586) : rebâtie, avec
+ *   `RAISON_NON_GARDEE`, que le relecteur ait parlé ou non ;
+ * - **un relais vers un collègue IA privé de la même personne** (`ownerOnly`, #587) : entière, comme
+ *   `agent.handoff_offered` garde la tâche depuis #560 ;
+ * - **toute autre action relue** (le relecteur a parlé : `review`) : rebâtie, avec
+ *   `RAISON_ACTION_NON_GARDEE` ;
+ * - **une action que personne n'a relue** : entière. Sa raison est une phrase de la porte ou d'une
+ *   règle.
+ */
+export function outcomePourLeRegistre(
+  outcome: ApprovalPolicyOutcome,
+  action: { contenuPourAutrui?: true; ownerOnly?: true },
+): ApprovalPolicyOutcome {
+  if (action.contenuPourAutrui) return outcomeAuRegistre(outcome);
+  if (action.ownerOnly) return outcome;
+  if (outcome.review)
+    return outcomeAuRegistre(outcome, RAISON_ACTION_NON_GARDEE);
+  return outcome;
 }

@@ -34,7 +34,7 @@ import {
   ruleMatches,
 } from "./policy";
 import type { ApprovalQuestions } from "./questions";
-import { outcomeAuRegistre } from "./raison-au-registre";
+import { outcomePourLeRegistre } from "./raison-au-registre";
 import {
   APPROVAL_DECISIONS,
   type ApprovalAction,
@@ -332,10 +332,11 @@ export function createApprovalService(
         toolRef: candidate.toolRef,
         effect: candidate.effect,
         scope: candidate.scope,
-        // Escouade (#586) : sans aucune phrase libre quand l'action confie un texte privé à autrui.
-        outcome: candidate.contenuPourAutrui
-          ? outcomeAuRegistre(outcome)
-          : outcome,
+        /*
+         * Escouade (#586, #620) : sans aucune phrase libre quand le relecteur a lu l'action, ou
+         * qu'elle confie un texte privé à autrui. Seul un relais vers la même personne la garde.
+         */
+        outcome: outcomePourLeRegistre(outcome, candidate),
         // Escouade (#587) : la marque de la raison gardée, que le lecteur du registre distingue.
         ...(candidate.ownerOnly ? { ownerOnly: true as const } : {}),
         target: candidate.target,

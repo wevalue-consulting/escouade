@@ -2,8 +2,8 @@
 // Copyright (c) 2026 WeValue Consulting
 
 /**
- * Escouade (#587) : À LA LECTURE DU REGISTRE, LE TEXTE D'UN PARTAGE PRIVÉ QUE LA RÈGLE DE #560 NE
- * GARDE PAS EST RETIRÉ.
+ * Escouade (#587, #620) : À LA LECTURE DU REGISTRE, LE TEXTE D'UN PARTAGE PRIVÉ QUE LA RÈGLE DE #560
+ * NE GARDE PAS EST RETIRÉ, COMME LA RAISON LIBRE DU RELECTEUR.
  *
  * Depuis #560, la ligne d'un relais ou d'une question ne garde le texte confié que s'il reste à une
  * seule personne : un relais vers un collègue IA privé de la même personne, une question que seule
@@ -25,8 +25,7 @@
  *   marque de #560, `ownerOnly`, posée par celui qui l'a écrite (`channels/group.ts`,
  *   `agents/escalation.ts`). Qui était dans le groupe, ou lisait la conversation, ce jour-là ne se
  *   retrouve pas après coup : une personne partie depuis est justement le doute. Les lignes écrites
- *   entre #560 et cette marque la perdent aussi, faute de pouvoir les distinguer des plus anciennes.
- *
+ *   entre #560 et cette marque la perdent aussi, faute de pouvoir les distinguer des plus anciennes ;
  * - **la décision de la porte sur un relais** (`approval.evaluated` de `bot/message_bot`) : depuis
  *   #586, la porte n'y garde la raison libre du relecteur que pour un relais vers un collègue IA
  *   privé de la même personne, et la ligne porte alors la marque `ownerOnly`. Une ligne sans la
@@ -35,7 +34,13 @@
  *   personne ce jour-là ne se retrouve pas. C'est le doute : la décision est rebâtie à la lecture
  *   comme la porte la rebâtit à l'écriture (`outcomeAuRegistre`). Seules restent les phrases fixes
  *   que la porte écrit elle-même sans rien lire des arguments (`RAISON_NON_GARDEE`, et
- *   `DECLINED_BY_PERSON` pour un relais que la personne avait déjà refusé).
+ *   `DECLINED_BY_PERSON` pour un relais que la personne avait déjà refusé) ;
+ * - **la décision de la porte sur toute autre action relue** (#620 : un courriel, une page, un
+ *   message ; `approval.evaluated` dont la décision porte `review`) : la ligne d'un appel
+ *   d'application ne garde aucun argument, et la raison libre du relecteur était la seule copie du
+ *   contenu de l'envoi. Depuis #620, la porte ne l'écrit plus. Les lignes d'avant se lisent comme la
+ *   porte les écrit depuis : champs codés, `RAISON_ACTION_NON_GARDEE`. Une action que personne n'a
+ *   relue garde sa raison, une phrase de la porte ou d'une règle.
  *
  * Les champs retirés : la tâche (`task`, aussi la réponse relayée d'un groupe), la question
  * (`question`), son pourquoi (`why`), qui a été joint (`reached`) et ce que la route a levé
@@ -52,6 +57,7 @@ import { inArray } from "drizzle-orm";
 import { botOfTheSamePerson } from "./agents/meme-personne";
 import {
   outcomeAuRegistre,
+  RAISON_ACTION_NON_GARDEE,
   RAISON_NON_GARDEE,
 } from "./approvals/raison-au-registre";
 import type { ApprovalPolicyOutcome } from "./approvals/types";
@@ -101,31 +107,42 @@ function withheld(event: AuditEvent, keys: readonly string[]): AuditEvent {
   return { ...event, payload: { ...payload, withheld: removed } };
 }
 
-/** La décision de la porte sur un relais : la seule ligne `approval.evaluated` que #586 a changée. */
+/** La décision de la porte : sur un relais (#586), et sur toute action relue (#620). */
 const GATE = "approval.evaluated";
 const RELAY_TOOL = "bot/message_bot";
 /** Les phrases que la porte écrit d'elle-même, sans rien lire des arguments : elles restent. */
-const FIXED = new Set([RAISON_NON_GARDEE, DECLINED_BY_PERSON]);
+const FIXED = new Set([
+  RAISON_NON_GARDEE,
+  RAISON_ACTION_NON_GARDEE,
+  DECLINED_BY_PERSON,
+]);
 
 /**
- * La décision d'une ligne de la porte sur un relais, sans phrase libre, et les champs qu'elle a
- * perdus ; rien si la ligne porte la marque, ou si elle n'a déjà plus rien à retirer.
+ * La décision d'une ligne de la porte, sans phrase libre, et les champs qu'elle a perdus ; rien si
+ * la ligne porte la marque, si personne n'a relu une action qui n'est pas un relais, ou si elle n'a
+ * déjà plus rien à retirer.
  */
 function gateWithoutText(
   event: AuditEvent,
 ): { outcome: ApprovalPolicyOutcome; withheld: string[] } | null {
   const payload = event.payload ?? {};
-  if (event.eventType !== GATE || payload.tool !== RELAY_TOOL) return null;
+  if (event.eventType !== GATE) return null;
   if (payload[OWNER_ONLY] === true) return null;
   const was = payload.outcome;
   if (!was || typeof was !== "object") return null;
   const before = was as ApprovalPolicyOutcome;
-  const after = outcomeAuRegistre(before);
-  if (FIXED.has(before.reason)) after.reason = before.reason;
   const reviewBefore =
     before.review && typeof before.review === "object"
       ? (before.review as unknown as Record<string, unknown>)
       : undefined;
+  // Un relais, relu ou non (#586) ; toute autre action, quand le relecteur l'a lue (#620).
+  const relay = payload.tool === RELAY_TOOL;
+  if (!relay && !reviewBefore) return null;
+  const after = outcomeAuRegistre(
+    before,
+    relay ? RAISON_NON_GARDEE : RAISON_ACTION_NON_GARDEE,
+  );
+  if (FIXED.has(before.reason)) after.reason = before.reason;
   if (
     after.review &&
     typeof reviewBefore?.reason === "string" &&
