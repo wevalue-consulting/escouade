@@ -206,6 +206,27 @@ un groupe, la transcription partagée qui cite les autres participants : tout to
 déjà un historique compte donc comme ayant lu un contenu tiers. Un sous-agent lancé après une telle
 lecture en hérite. Sans contenu tiers lu, rien ne change.
 
+**L'origine d'une page.** Depuis #229, l'enveloppe d'une page lue par le poste (ouverte, lue ou
+capturée) nomme son origine exacte, tirée par le serveur de l'adresse de la page lue, après
+redirection : `Page origin: https://site.fr.` (schéma, hôte, port, sans chemin ; `unknown` pour
+`about:blank`). Le poste lit l'adresse avant et après le contenu, et ne la dit tenue (`urlHeld`) que
+si elle n'a pas changé : une navigation engagée pendant la lecture (minuteur, redirection
+JavaScript, `meta refresh`), ou un poste qui ne le dit pas encore, donne `unknown`. La règle ci-dessus n'en tient pas compte et ne change pas de verdict : une page reste
+un contenu tiers, quel que soit son site. Une seconde fonction, `hasOutsideContentBesidesPagesOf`,
+dit si la conversation contient un contenu tiers autre que des pages d'une origine donnée ; elle
+servira à l'accord de connexion de la spec 13 (condition 8, issue #225), qui ne doit pas tomber parce
+que le collègue IA a ouvert la page du site avant de s'y connecter. Tout le reste compte pour elle :
+courriel, fichier, fichier joint, réponse d'un sous-agent, héritage, relais, transcription d'un
+groupe, événement d'une responsabilité, page d'une autre origine (sous-domaine, `http` ou autre port
+compris), page sans origine dans son enveloppe (lue avant #229), et toute capture des éléments
+(`computer_snapshot`), même du site : elle descend dans les iframes, de toute origine, alors que son
+enveloppe ne nomme que celle du document principal. Une page ne compte pas seulement si c'est la
+réponse d'une ouverture ou d'une lecture du poste (`computer_navigate`, `computer_read`, dont le
+texte est celui du document principal, sans les iframes), que son enveloppe est exactement celle du serveur pour
+cette origine, que son adresse est de cette origine, et que rien d'autre dans la réponse ne porte la
+phrase d'une enveloppe : une enveloppe glissée dans le texte d'une page, d'un courriel ou d'un
+fichier, même nommant l'origine de l'accord, fait compter le contenu.
+
 **Ce qui est soumis.** Toute action dont les arguments portent une adresse web, qu'elle soit une
 lecture ou non : navigation du poste, lien suivi, outil d'application dont un argument contient une
 adresse (`web_fetch_exa`, `firecrawl_scrape`, l'outil d'un serveur MCP, mais aussi un envoi ou un

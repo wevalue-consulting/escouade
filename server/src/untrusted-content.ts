@@ -117,11 +117,69 @@ export function withUntrustedNotice<T extends object>(
   source: string,
   fields: readonly string[],
 ): { untrusted: string } & T {
+  return noticed(value, source, fields, "");
+}
+
+function noticed<T extends object>(
+  value: T,
+  source: string,
+  fields: readonly string[],
+  between: string,
+): { untrusted: string } & T {
   const present = fields.filter((field) => field in value);
   return {
-    untrusted: `${untrustedNotice(`${source} content`)} Untrusted fields: ${present.length ? present.join(", ") : "all"}.`,
+    untrusted: `${untrustedNotice(`${source} content`)}${between} Untrusted fields: ${present.length ? present.join(", ") : "all"}.`,
     ...value,
   };
+}
+
+/** The source a page read on the computer is marked with. */
+export const WEB_PAGE = "web page";
+
+/**
+ * L'origine exacte d'une adresse de page (schéma, hôte, port, sans chemin), telle que `new URL` la
+ * donne, ou rien pour une adresse qui n'est ni `http` ni `https` (`about:blank`, `file:`) ou qui ne se
+ * lit pas. Spec 13, §3, condition 8 (issue #229).
+ */
+export function pageOrigin(url: unknown): string | undefined {
+  if (typeof url !== "string") return undefined;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? parsed.origin
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Ce que l'enveloppe d'une page dit de son origine : `unknown` quand l'adresse n'en a pas. */
+export function pageOriginLine(origin: string | undefined): string {
+  return ` Page origin: ${origin ?? "unknown"}.`;
+}
+
+/**
+ * Une page lue sur l'ordinateur, enveloppée comme {@link withUntrustedNotice} le fait, et nommant son
+ * origine exacte, tirée de l'adresse que l'ordinateur rapporte (`url`, celle de la page lue, après
+ * redirection). L'origine vient du serveur, jamais de la page : `new URL` n'y laisse que schéma, hôte
+ * et port. Elle n'est écrite que si l'ordinateur a lu la même adresse avant et après le contenu
+ * (`urlHeld`, `agent-computer/src/page-address.ts`) : une navigation engagée pendant la lecture, ou
+ * un ordinateur qui ne le dit pas encore, donne `unknown`. La phrase de l'enveloppe ne change pas, l'origine la suit : ce qui reconnaît une page par
+ * le début de son enveloppe la reconnaît encore.
+ *
+ * La règle du contenu extérieur s'en sert pour dire si la conversation n'a lu que des pages d'un site
+ * (`hasOutsideContentBesidesPagesOf`, `approvals/outside-content.ts`).
+ */
+export function withPageNotice<T extends { url?: unknown; urlHeld?: unknown }>(
+  value: T,
+  fields: readonly string[],
+): { untrusted: string } & T {
+  return noticed(
+    value,
+    WEB_PAGE,
+    fields,
+    pageOriginLine(value.urlHeld === true ? pageOrigin(value.url) : undefined),
+  );
 }
 
 /**

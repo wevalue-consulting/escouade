@@ -77,6 +77,11 @@ export type NavigateResult = {
   untrusted?: string;
   challenge?: BrowserChallenge;
   url: string;
+  /**
+   * Present, and true, when the computer read the same address before and after the content
+   * (`agent-computer/src/page-address.ts`). Without it the envelope names no origin (#229).
+   */
+  urlHeld?: true;
   title: string;
   /**
    * The readable text of the page, truncated.
@@ -154,6 +159,11 @@ export type SnapshotResult = {
    */
   snapshotId: number;
   url: string;
+  /**
+   * Present, and true, when the computer read the same address before and after the content
+   * (`agent-computer/src/page-address.ts`). Without it the envelope names no origin (#229).
+   */
+  urlHeld?: true;
   title: string;
   elements: SnapshotElement[];
   /** True when the page had more interactive elements than the snapshot describes. */
