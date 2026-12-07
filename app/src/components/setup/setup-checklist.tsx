@@ -21,6 +21,7 @@ import { Separator } from "@/components/ui/separator";
 import { appConfig } from "@/lib/generated/application-config";
 import { guideSentence } from "@/lib/guide";
 import { t } from "@/lib/i18n";
+import { setupDetail } from "@/lib/i18n/setup-words";
 import { recheckSetupMutationOptions } from "@/lib/setup/mutations";
 import {
   type SetupFix,
@@ -253,7 +254,7 @@ function SetupItem({
           ) : null}
         </ItemTitle>
         <ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">
-          {row.detail}
+          {setupDetail(row)}
         </ItemDescription>
       </ItemContent>
       {pill ? (

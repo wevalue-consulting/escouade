@@ -46,8 +46,24 @@ export type SetupRow = {
   ready: boolean;
   /** What it gives you when ready, or what happens without it. */
   detail: string;
+  /**
+   * Escouade (#192, spec 11) : la phrase de `detail` par son code et ses valeurs, que
+   * `setupDetail` (`@/lib/i18n/setup-words`) écrit dans la langue de l'interface. Absent : la phrase
+   * du serveur telle quelle.
+   */
+  detailCode?: SetupDetailCode;
+  detailParams?: Record<string, string>;
   fix: SetupFix | null;
 };
+
+/** Escouade (#192) : les phrases de la ligne du modèle, par leur code (`server/src/setup/checklist.ts`). */
+export type SetupDetailCode =
+  | "setup.model.ready"
+  | "setup.model.no_key"
+  | "setup.model.refused_key"
+  | "setup.model.refused_model"
+  | "setup.model.not_checked"
+  | "setup.model.cannot_check";
 
 export type SetupChecklist = {
   /** Who the server answered as: an admin (or somebody running OpenBot alone) or a member. */

@@ -387,3 +387,75 @@ test("a check that fails says so, and Check again stays", async () => {
   ).not.toBeNull();
   expect(view.getByRole("button", { name: "Check again" })).not.toBeNull();
 });
+
+/** Escouade (#192) : la clé refusée par Albert, telle que le serveur l'envoie à un administrateur. */
+const REFUSED_BY_ALBERT: Checklist = {
+  audience: "admin",
+  rows: ADMIN.rows.map((row) =>
+    row.id === "model"
+      ? {
+          ...row,
+          status: "needs_setup",
+          ready: false,
+          detail: `albert.api.etalab.gouv.fr refused the model key, so ${PRODUCT} can't answer.`,
+          detailCode: "setup.model.refused_key",
+          detailParams: {
+            product: PRODUCT,
+            endpoint: "albert.api.etalab.gouv.fr",
+            host: "albert.api.etalab.gouv.fr",
+            model: "albert-large",
+          },
+        }
+      : row,
+  ),
+};
+
+test("en français, la ligne du modèle dit que l'hôte d'Albert a refusé la clé, sans nommer OpenAI (#192)", async () => {
+  setLocale("fr");
+  try {
+    serving(REFUSED_BY_ALBERT);
+    const view = draw();
+    await view.findByRole("list", { name: "Configuration" });
+    const model = rowOf(view, "model");
+    expect(
+      model.getByText(
+        `albert.api.etalab.gouv.fr a refusé la clé du modèle : ${PRODUCT} ne peut pas répondre.`,
+      ),
+    ).not.toBeNull();
+    expect(model.queryByText(/OpenAI/)).toBeNull();
+    expect(model.queryByText(/refused the model key/)).toBeNull();
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("in English, the model row reads the server's sentence for the code (#192)", async () => {
+  serving(REFUSED_BY_ALBERT);
+  const view = draw();
+  await view.findByRole("list", { name: "Setup" });
+  expect(
+    rowOf(view, "model").getByText(
+      `albert.api.etalab.gouv.fr refused the model key, so ${PRODUCT} can't answer.`,
+    ),
+  ).not.toBeNull();
+});
+
+test("a code this version doesn't know shows the server's sentence as it is (#192)", async () => {
+  serving({
+    audience: "admin",
+    rows: REFUSED_BY_ALBERT.rows.map((row) =>
+      row.id === "model"
+        ? ({
+            ...row,
+            detail: "A sentence from a newer server.",
+            detailCode: "setup.model.something_new",
+          } as unknown as SetupRow)
+        : row,
+    ),
+  });
+  const view = draw();
+  await view.findByRole("list", { name: "Setup" });
+  expect(
+    rowOf(view, "model").getByText("A sentence from a newer server."),
+  ).not.toBeNull();
+});

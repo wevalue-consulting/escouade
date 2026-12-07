@@ -1557,34 +1557,6 @@ const intentRouter = createIntentRouter({
   }),
 });
 
-// Said once at boot: whether the key can call the model the Bots run on. A key without access to it
-// otherwise passes every start-up check and fails at the first message, in front of whoever sent it.
-// Kept, with a stamp naming the key it asked about, so the setup checklist can repeat the answer
-// for that key and say "not checked yet" for any other. The checklist's "Check again" asks again
-// through the same function. Never rejects: a failed read reads as not checked.
-const checkModelAvailability = () =>
-  reportModelAvailability({
-    provider: runtimeModel.provider,
-    model: runtimeModel.defaultModel,
-    apiKey: () =>
-      resolveModelApiKey({
-        encryptionKey: config.keyEncryptionKey,
-        reader: credentialStore,
-        provider: runtimeModel.provider,
-        keyId: tenantPackage.model.credentialSecretRef,
-        environment: process.env,
-      }),
-  });
-const modelCheckAtBoot = (async () => {
-  const { stamp } = await modelKeyOf({
-    plan: Boolean(runtimeModel.plan),
-    provider: runtimeModel.provider,
-    keyId: tenantPackage.model.credentialSecretRef,
-    credentials: credentialStore,
-    environment: process.env,
-  });
-  return { outcome: await checkModelAvailability(), stamp };
-})().catch(() => undefined);
 // Escouade (#175) : une clé de modèle du coffre sans l'adresse de son fournisseur est ignorée, et le
 // démarrage le dit. Il ne refuse pas : l'administrateur doit pouvoir ouvrir l'écran qui la retire.
 void storedKeyWithoutAddressWarning({
@@ -1649,6 +1621,33 @@ const modelCatalogue = createModelCatalogue({
       }),
 });
 modelCatalogue.start();
+
+// Said once at boot: whether the key can call the model the Bots run on. A key without access to it
+// otherwise passes every start-up check and fails at the first message, in front of whoever sent it.
+// Kept, with a stamp naming the key it asked about, so the setup checklist can repeat the answer
+// for that key and say "not checked yet" for any other. The checklist's "Check again" asks again
+// through the same function. Never rejects: a failed read reads as not checked.
+// Escouade (#192) : derrière un point d'accès compatible (Albert), la réponse est la lecture de
+// `<OPENAI_BASE_URL>/models` par le catalogue, une seule à la fois : au démarrage, celle que
+// `start()` vient de lancer ; « Vérifier à nouveau », une lecture de plus, à la même adresse.
+const checkModelAvailability = (reuse?: boolean) =>
+  reportModelAvailability({
+    provider: runtimeModel.provider,
+    model: runtimeModel.defaultModel,
+    apiKey: resolveRuntimeModelApiKey,
+    listing: () => modelCatalogue.listingAnswer({ reuse: reuse === true }),
+  });
+const modelCheckAtBoot = (async () => {
+  const { stamp } = await modelKeyOf({
+    plan: Boolean(runtimeModel.plan),
+    provider: runtimeModel.provider,
+    keyId: tenantPackage.model.credentialSecretRef,
+    credentials: credentialStore,
+    environment: process.env,
+  });
+  // La lecture que `start()` vient de lancer suffit : pas de seconde requête au démarrage.
+  return { outcome: await checkModelAvailability(true), stamp };
+})().catch(() => undefined);
 
 /** Each person's pick per conversation, saved through `/api/channels/:id/model` and read per run. */
 const modelChoices = createModelChoices({
