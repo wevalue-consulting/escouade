@@ -935,4 +935,30 @@ describe("SearXNG (#379)", () => {
     ]);
     await connexionsFermees(serveur);
   });
+
+  test("une recherche déjà arrêtée ne part pas, et ne compte pas parmi celles de la minute", async () => {
+    searxng.resetSearchBudget();
+    const serveur = await serveurDeTest(() => ({ json: { results: [] } }));
+    process.env.SEARXNG_URL = serveur.origine;
+    // Un plafond entier de recherches arrêtées avant de partir : aucune n'arrive à SearXNG.
+    for (let rang = 0; rang < searxng.SEARCHES_PER_MINUTE; rang++)
+      arrete(
+        await searxng.callTool(
+          { url: "builtin://searxng", signal: AbortSignal.abort() },
+          "web_search",
+          { query: "marchés publics" },
+        ),
+      );
+    expect(serveur.requetes).toEqual([]);
+    // La suivante, pas arrêtée, a encore sa place dans la minute.
+    const rendu = await searxng.callTool(
+      { url: "builtin://searxng" },
+      "web_search",
+      { query: "marchés publics" },
+    );
+    expect(rendu.isError).toBe(false);
+    expect(serveur.requetes.map((r) => `${r.methode} ${r.chemin}`)).toEqual([
+      "POST /search",
+    ]);
+  });
 });
