@@ -59,7 +59,7 @@ import {
   type PendingAuthorization,
   PluginRefusedError,
   pendingAuthorizationFromRow,
-  sentenceForTheTrail,
+  thirdPartySentenceForTheTrail,
 } from "./model";
 
 /** OAuth clients and a person's connections, including every brokered (Composio) connection flow. */
@@ -3021,6 +3021,12 @@ export function connectionMethods(context: StoreContext) {
        * emoji à cheval sur la 400e unité, que Postgres refuse en `jsonb` : la ligne ne s'écrivait
        * pas, et `connectBrokeredWithFields` levait (« invalid input syntax for type json »,
        * mesuré).
+       *
+       * Escouade (#472) : et c'est la phrase d'un tiers, celle de Composio, qui peut porter une
+       * adresse (`Enable it by visiting https://…`). Elle suit donc la règle du détail d'une erreur,
+       * comme l'échec qu'un outil distant rapporte : une ligne, 300 caractères, échappée, coupée
+       * avant sa première adresse (`thirdPartySentenceForTheTrail`). La coupe entre deux caractères
+       * reste vraie : `cutAtCodeUnits` ne laisse pas non plus de moitié d'emoji.
        */
       await recordAuditEvent(auditStore, {
         eventType: "mcp.connection_verified",
@@ -3032,7 +3038,7 @@ export function connectionMethods(context: StoreContext) {
           action: probe,
           verified,
           ...(probed.outcome === "unreachable"
-            ? { unreachable: sentenceForTheTrail(probed.sentence) }
+            ? { unreachable: thirdPartySentenceForTheTrail(probed.sentence) }
             : {}),
         },
       });

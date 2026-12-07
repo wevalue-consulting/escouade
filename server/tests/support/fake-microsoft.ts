@@ -197,13 +197,14 @@ export function startFakeMicrosoft(input: {
       status,
       headers: { "content-type": "application/json", ...headers },
     });
+  /** La phrase d'un 404, que `answerNotFoundWith` change en cours de test (#472). */
+  let notFoundMessage = input.notFoundMessage;
   const notFound = () =>
     json(404, {
       error: {
         code: "ErrorItemNotFound",
         message:
-          input.notFoundMessage ??
-          "The specified object was not found in the store.",
+          notFoundMessage ?? "The specified object was not found in the store.",
       },
     });
 
@@ -541,6 +542,10 @@ export function startFakeMicrosoft(input: {
      */
     redirectDownloadsTo(hostname: string) {
       downloadRedirectHost = hostname;
+    },
+    /** Escouade (#472) : la phrase des 404 qui suivent ; `undefined` remet celle de Graph. */
+    answerNotFoundWith(message: string | undefined) {
+      notFoundMessage = message;
     },
     /** Les requêtes qui auraient envoyé quelque chose, s'il y en a eu. */
     sendingRequests: () => requests.filter((r) => SENDING_PATHS.test(r.path)),
