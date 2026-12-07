@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Copyright (c) 2026 WeValue Consulting
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -413,11 +413,15 @@ describe("l'anneau de focus dans une réponse de collègue IA (#528)", () => {
     "utf8",
   );
 
+  // Rempli avant le bloc, pour que chaque test passe aussi seul, dans n'importe quel ordre.
+  beforeAll(async () => {
+    // Dans l'ordre de `main.tsx` : CopilotKit, puis la feuille de l'app.
+    all = [...rules(copilotkit, 0), ...rules(await appStylesheet(), 1)];
+  }, SCAN_TIMEOUT);
+
   test(
     "la feuille de CopilotKit pose bien un anneau gris et un anneau à 50 % : ce que l'app reprend",
-    async () => {
-      // Dans l'ordre de `main.tsx` : CopilotKit, puis la feuille de l'app.
-      all = [...rules(copilotkit, 0), ...rules(await appStylesheet(), 1)];
+    () => {
       const grey = setting(all, "--ring", (selector) =>
         /\[data-copilotkit\]/.test(selector),
       ).filter(({ rule }) => rule.order === 0);
@@ -427,9 +431,33 @@ describe("l'anneau de focus dans une réponse de collègue IA (#528)", () => {
           selector.includes("ring-ring\\/50"),
         ).some(({ rule, value }) => rule.order === 0 && /50%/.test(value)),
       ).toBe(true);
+      // Et le contour à 50 %, posé sur tout ce que contient une réponse.
+      expect(
+        setting(all, "outline-color", (selector) =>
+          /^\[data-copilotkit\] \*$/.test(selector),
+        ).some(({ rule, value }) => rule.order === 0 && /50%/.test(value)),
+      ).toBe(true);
     },
     SCAN_TIMEOUT,
   );
+
+  test("sous [data-copilotkit], le contour du navigateur est l'anneau d'Escouade entier, pas à 50 %", () => {
+    // Le `<summary>` d'une ligne d'outil, le `<pre>` d'un bloc de code qui déborde : ils gardent le
+    // contour du navigateur, sans classe de focus, et prennent la couleur de cette règle.
+    for (const target of ["[data-copilotkit]", "[data-copilotkit] *"]) {
+      const won = winner(
+        setting(all, "outline-color", (selector) => selector === target),
+      );
+      const value =
+        won && setting([won.rule], "outline-color", () => true)[0]?.value;
+      expect([target, won?.rule.order, won?.rule.layered, value]).toEqual([
+        target,
+        1,
+        true,
+        "var(--ring)",
+      ]);
+    }
+  });
 
   test("sous [data-copilotkit], en clair comme en sombre, --ring est celui d'Escouade", () => {
     for (const theme of ["clair", "sombre"]) {

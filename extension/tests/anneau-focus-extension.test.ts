@@ -10,7 +10,8 @@ import { Glob } from "bun";
  * #528 (revue de la PR 543) : l'extension dessine l'anneau de focus de l'app, sur les mêmes jetons
  * (`--ring` sur `--card`). À 50 % d'opacité, il tombait à 2,26:1 en clair, sous les 3:1 de WCAG 1.4.11
  * et du RGAA 10.7. Chaque règle `:focus-visible` des feuilles de l'extension pose donc l'anneau à
- * pleine opacité : ni `color-mix(…)` ni pourcentage sur `--ring`.
+ * pleine opacité : ni `color-mix(…)`, ni pourcentage sur `--ring`, ni couleur relative avec une
+ * opacité (`rgb(from var(--ring) r g b / 50%)`).
  */
 const ROOT = join(import.meta.dir, "../src");
 
@@ -33,7 +34,9 @@ test("chaque anneau de focus de l'extension est à pleine opacité", () => {
   expect(
     rules
       .filter((rule) =>
-        /color-mix\([^)]*var\(--ring\)|var\(--ring\)\s*\/|--ring\)\s*\d+%/.test(
+        // `color-mix(…)`, une opacité après `var(--ring)`, ou la syntaxe de couleur relative
+        // (`rgb(from var(--ring) r g b / 50%)`).
+        /color-mix\([^)]*var\(--ring\)|var\(--ring\)\s*\/|--ring\)\s*\d+%|from\s+var\(--ring\)[^;)]*\//.test(
           rule.body,
         ),
       )
