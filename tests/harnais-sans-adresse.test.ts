@@ -105,73 +105,196 @@ function portLibre(): number {
   return port;
 }
 
-test("agent-langgraph sur Google, clé et adresse écrites : le tour part vers cette adresse", async () => {
-  const chemins: string[] = [];
-  const fournisseur = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch(request) {
-      chemins.push(new URL(request.url).pathname);
-      const morceau = {
-        candidates: [
-          {
-            content: { role: "model", parts: [{ text: "Bonjour." }] },
-            finishReason: "STOP",
-            index: 0,
-          },
-        ],
-      };
-      return new Response(`data: ${JSON.stringify(morceau)}\r\n\r\n`, {
-        headers: { "content-type": "text/event-stream" },
-      });
-    },
+/** Un flux SSE fait d'événements `data:`, et `event:` quand l'API les nomme (Anthropic). */
+function fluxSse(evenements: { event?: string; data: unknown }[]): Response {
+  const corps = evenements
+    .map(
+      ({ event, data }) =>
+        `${event ? `event: ${event}\n` : ""}data: ${typeof data === "string" ? data : JSON.stringify(data)}\n\n`,
+    )
+    .join("");
+  return new Response(corps, {
+    headers: { "content-type": "text/event-stream" },
   });
-  const port = portLibre();
-  const harnais = lancerLangGraph({
-    PORT: String(port),
-    BOT_PROVIDER: "google",
-    BOT_MODEL: "gemini-2.5-flash",
-    GOOGLE_API_KEY: "cle-de-test",
-    GOOGLE_GENERATIVE_AI_BASE_URL: `http://127.0.0.1:${fournisseur.port}`,
-  });
-  try {
-    const base = `http://127.0.0.1:${port}`;
-    for (let essai = 0; ; essai++) {
-      const pret = await fetch(`${base}/health`).catch(() => null);
-      if (pret?.ok) break;
-      if (essai > 200)
-        throw new Error(
-          `agent-langgraph n'a pas démarré : ${await new Response(harnais.stderr).text()}`,
-        );
-      await Bun.sleep(50);
-    }
-    const reponse = await fetch(`${base}/ag-ui`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-openbot-agent-token": "jeton-de-test",
+}
+
+/** La réponse « Bonjour. » de chaque fournisseur, dans le flux de son API. */
+const REPONSES: Record<"google" | "anthropic" | "openai", () => Response> = {
+  google: () =>
+    fluxSse([
+      {
+        data: {
+          candidates: [
+            {
+              content: { role: "model", parts: [{ text: "Bonjour." }] },
+              finishReason: "STOP",
+              index: 0,
+            },
+          ],
+        },
       },
-      body: JSON.stringify({
-        threadId: "t",
-        runId: "r",
-        messages: [{ id: "m", role: "user", content: "Bonjour ?" }],
-        tools: [],
-        context: [],
-        state: {},
-        forwardedProps: {},
-      }),
+    ]),
+  anthropic: () =>
+    fluxSse([
+      {
+        event: "message_start",
+        data: {
+          type: "message_start",
+          message: {
+            id: "msg",
+            type: "message",
+            role: "assistant",
+            model: "claude-sonnet-5-5",
+            content: [],
+            stop_reason: null,
+            usage: { input_tokens: 1, output_tokens: 0 },
+          },
+        },
+      },
+      {
+        event: "content_block_start",
+        data: {
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "text", text: "" },
+        },
+      },
+      {
+        event: "content_block_delta",
+        data: {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text: "Bonjour." },
+        },
+      },
+      {
+        event: "content_block_stop",
+        data: { type: "content_block_stop", index: 0 },
+      },
+      {
+        event: "message_delta",
+        data: {
+          type: "message_delta",
+          delta: { stop_reason: "end_turn" },
+          usage: { output_tokens: 1 },
+        },
+      },
+      { event: "message_stop", data: { type: "message_stop" } },
+    ]),
+  openai: () =>
+    fluxSse([
+      {
+        data: {
+          id: "c",
+          object: "chat.completion.chunk",
+          created: 0,
+          model: "gpt-5.5",
+          choices: [
+            { index: 0, delta: { content: "Bonjour." }, finish_reason: null },
+          ],
+        },
+      },
+      {
+        data: {
+          id: "c",
+          object: "chat.completion.chunk",
+          created: 0,
+          model: "gpt-5.5",
+          choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+        },
+      },
+      { data: "[DONE]" },
+    ]),
+};
+
+/*
+ * Clé et adresse écrites : le harnais démarre et son tour part vers cette adresse, sur la boucle
+ * locale. L'adresse d'Anthropic est écrite sans `/v1` : sa bibliothèque l'ajoute elle-même (l'écart
+ * avec la convention du serveur, qui la veut avec, est suivi à part).
+ */
+for (const { provider, modele, cle, adresse, suffixe, chemin } of [
+  {
+    provider: "google",
+    modele: "gemini-2.5-flash",
+    cle: "GOOGLE_API_KEY",
+    adresse: "GOOGLE_GENERATIVE_AI_BASE_URL",
+    suffixe: "",
+    chemin: "gemini-2.5-flash",
+  },
+  {
+    provider: "anthropic",
+    modele: "claude-sonnet-5-5",
+    cle: "ANTHROPIC_API_KEY",
+    adresse: "ANTHROPIC_BASE_URL",
+    suffixe: "",
+    chemin: "/v1/messages",
+  },
+  {
+    provider: "openai",
+    modele: "gpt-5.5",
+    cle: "OPENAI_API_KEY",
+    adresse: "OPENAI_BASE_URL",
+    suffixe: "/v1",
+    chemin: "/v1/chat/completions",
+  },
+] as const) {
+  test(`agent-langgraph sur ${provider}, clé et adresse écrites : le tour part vers cette adresse`, async () => {
+    const chemins: string[] = [];
+    const fournisseur = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        chemins.push(new URL(request.url).pathname);
+        return REPONSES[provider]();
+      },
     });
-    const flux = await reponse.text();
-    expect(chemins.length).toBeGreaterThan(0);
-    expect(chemins[0]).toContain("gemini-2.5-flash");
-    expect(flux).toContain("Bonjour.");
-    expect(flux).toContain("RUN_FINISHED");
-  } finally {
-    harnais.kill();
-    await harnais.exited;
-    fournisseur.stop(true);
-  }
-}, 30_000);
+    const port = portLibre();
+    const harnais = lancerLangGraph({
+      PORT: String(port),
+      BOT_PROVIDER: provider,
+      BOT_MODEL: modele,
+      [cle]: "cle-de-test",
+      [adresse]: `http://127.0.0.1:${fournisseur.port}${suffixe}`,
+    });
+    try {
+      const base = `http://127.0.0.1:${port}`;
+      for (let essai = 0; ; essai++) {
+        const pret = await fetch(`${base}/health`).catch(() => null);
+        if (pret?.ok) break;
+        if (essai > 200)
+          throw new Error(
+            `agent-langgraph n'a pas démarré : ${await new Response(harnais.stderr).text()}`,
+          );
+        await Bun.sleep(50);
+      }
+      const reponse = await fetch(`${base}/ag-ui`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-openbot-agent-token": "jeton-de-test",
+        },
+        body: JSON.stringify({
+          threadId: "t",
+          runId: "r",
+          messages: [{ id: "m", role: "user", content: "Bonjour ?" }],
+          tools: [],
+          context: [],
+          state: {},
+          forwardedProps: {},
+        }),
+      });
+      const flux = await reponse.text();
+      expect(chemins.length).toBeGreaterThan(0);
+      expect(chemins[0]).toContain(chemin);
+      expect(flux).toContain("Bonjour.");
+      expect(flux).toContain("RUN_FINISHED");
+    } finally {
+      harnais.kill();
+      await harnais.exited;
+      fournisseur.stop(true);
+    }
+  }, 30_000);
+}
 
 test("la règle partagée des harnais : adresse écrite ou refus qui nomme la variable", () => {
   expect(
