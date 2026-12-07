@@ -67,7 +67,11 @@ let originalFetch: typeof fetch;
 let plans: RunPlan[] = [];
 /** What each `/run` received, in order. */
 let runs: RunAgentInput[] = [];
-/** The thread the server has stored, or null when it cannot be read. */
+/**
+ * The thread the server has stored, or null when it cannot be read. Each run stores what the runtime
+ * stores once it has emitted an event: the messages it received, then what the Bot wrote, whole or in
+ * part. A run that failed is stored with its request.
+ */
 let stored: unknown[] | null = [];
 
 function sse(events: unknown[]) {
@@ -87,6 +91,14 @@ function run(input: RunAgentInput): Response {
     runId: input.runId,
   };
   const messageId = `reply-${input.runId}`;
+  if (plan.kind === "fails") stored = [...input.messages];
+  if (plan.kind === "half" || plan.kind === "answers")
+    stored = [
+      ...input.messages,
+      { id: messageId, role: "assistant", content: plan.text },
+    ];
+  // Its step is left out of the stored thread on purpose: the retry's own guard is then alone at stake.
+  if (plan.kind === "acts") stored = [...input.messages];
   if (plan.kind === "actsUnseen") {
     const toolCallId = `call-${input.runId}`;
     stored = [
@@ -605,7 +617,14 @@ test("what counts as having acted after a given request, in the stored thread", 
   ];
   expect(actedAfterRequest(alone, "u3")).toBe(true);
   expect(actedSinceLastRequest(alone)).toBe(true);
-  // A request the server never stored has nothing after it.
+  // Only words after the request: a half-written answer, which Retry replaces.
+  const words: Message = {
+    id: "a2",
+    role: "assistant",
+    content: "Here is the no",
+  };
+  expect(actedAfterRequest([...thread, words], "u2")).toBe(false);
+  // A request the stored thread does not hold yet has nothing after it there.
   expect(actedAfterRequest(thread, "u9")).toBe(false);
 });
 
