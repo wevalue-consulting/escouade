@@ -4,6 +4,7 @@ import { serve } from "bun";
 import OpenAI from "openai";
 import { hasManagedAgentToken } from "../../shared/agent-authorisation";
 import { listenPort } from "../../shared/listen-port";
+import { botAddressRefusal } from "../../shared/model-address";
 import {
   apiKeyOrPlaceholder,
   botSettings,
@@ -83,9 +84,7 @@ if (requiresResponsesApi(MODEL)) {
  */
 const BASE_URL = process.env.OPENAI_BASE_URL?.trim() || undefined;
 if (!BASE_URL) {
-  console.error(
-    "OPENAI_BASE_URL n'est pas écrite : ce Bot n'envoie pas les conversations à une adresse que personne n'a écrite. Écrivez l'adresse du fournisseur dans OPENAI_BASE_URL (Albert : https://albert.api.etalab.gouv.fr/v1 ; OpenAI : https://api.openai.com/v1), puis redémarrez ce Bot.",
-  );
+  console.error(botAddressRefusal("OPENAI_BASE_URL"));
   process.exit(1);
 }
 

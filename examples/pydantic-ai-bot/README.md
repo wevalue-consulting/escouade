@@ -25,19 +25,20 @@ Or with a plain virtualenv:
 cd examples/pydantic-ai-bot
 python -m venv .venv && . .venv/bin/activate
 pip install -e .
-OPENAI_API_KEY=... python src/app.py
+OPENAI_BASE_URL=https://albert.api.etalab.gouv.fr/v1 OPENAI_API_KEY=... python src/app.py
 ```
 
 It listens on `http://localhost:4600/ag-ui` (`PORT` to change) and answers `GET /health`.
 
 | Variable         | Default   | Meaning                                              |
 | ---------------- | --------- | ---------------------------------------------------- |
+| `OPENAI_BASE_URL` | required | Endpoint the key and the conversations go to. Unset, the example refuses to start (#438). |
 | `OPENAI_API_KEY` | required  | Read by Pydantic AI's OpenAI provider.               |
 | `BOT_MODEL`      | `gpt-5.5` | Model the agent runs. Any tool-calling model.        |
 | `PORT`           | `4600`    | Port the AG-UI endpoint listens on.                  |
 | `REQUIRE_KEY`    | unset     | When set, `/ag-ui` refuses a run whose `authorization` header does not match. |
 
-`OPENAI_BASE_URL` points the OpenAI provider at a compatible gateway, the same way the rest of the
+`OPENAI_BASE_URL` points the OpenAI provider at Albert or another compatible gateway, the same way the rest of the
 deployment is configured (see [docs/configuration.md](../../docs/configuration.md)). Note which API
 that gateway has to serve: Pydantic AI calls `/responses`, not `/v1/chat/completions`. A gateway
 offering only chat completions will not answer this example, and the reverse of the constraint the

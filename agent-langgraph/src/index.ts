@@ -13,9 +13,9 @@ import { ChatOpenAI } from "@langchain/openai";
 import { serve } from "bun";
 import { hasManagedAgentToken } from "../../shared/agent-authorisation";
 import { listenPort } from "../../shared/listen-port";
+import { botModelAddress } from "../../shared/model-address";
 import {
   apiKeyOrPlaceholder,
-  baseUrlVariableFor,
   botSettings,
   keyIsRequired,
   keyVariableFor,
@@ -99,24 +99,6 @@ const NEEDS_RESPONSES_API = requiresResponsesApi(MODEL);
 const USE_RESPONSES_API =
   process.env.BOT_RESPONSES_API === "true" || NEEDS_RESPONSES_API;
 /**
- * Read from the provider registry rather than spelled out here three times, under the names the
- * API server already reads. Sharing the names is the point: one line moves the built-in agents and
- * this Bot together, and a deployment cannot end up with half of itself pointed somewhere else.
- *
- * Unset, this is that provider's own public endpoint. Set, it means any endpoint speaking that API:
- * a gateway in front of several providers, a proxy, or a model on hardware you control. The
- * integration owns the HTTP, so this is a base URL rather than another provider branch, and
- * `BOT_MODEL` is sent verbatim because an endpoint names its own catalogue.
- *
- * Only the provider this Bot was configured for is read, and each branch of `buildModel` below
- * ever took its own and no other, so nothing that used to be visible has changed.
- */
-const baseUrlVariable = baseUrlVariableFor(PROVIDER);
-const BASE_URL = baseUrlVariable
-  ? process.env[baseUrlVariable]?.trim() || undefined
-  : undefined;
-
-/**
  * OpenAI only, and Responses API only: how hard this Bot is allowed to think.
  *
  * Checked here rather than sent onward and forgotten. An effort the API does not have is dropped
@@ -164,6 +146,31 @@ if (!keyVariable) {
   );
   process.exit(1);
 }
+/**
+ * Read from the provider registry rather than spelled out here three times, under the names the
+ * API server already reads. Sharing the names is the point: one line moves the built-in agents and
+ * this Bot together, and a deployment cannot end up with half of itself pointed somewhere else.
+ *
+ * It means any endpoint speaking that API: Albert, a gateway in front of several providers, a
+ * proxy, a model on hardware you control, or the provider itself. The integration owns the HTTP, so
+ * this is a base URL rather than another provider branch, and `BOT_MODEL` is sent verbatim because
+ * an endpoint names its own catalogue.
+ *
+ * Escouade (#438, suite de #175) : écrite, ou ce Bot refuse de démarrer, quel que soit le
+ * fournisseur. Sans elle, chaque intégration prenait l'adresse publique de son fournisseur
+ * (`api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`), et la clé y partait
+ * avec les conversations. Lue après le contrôle du fournisseur, juste au-dessus, qui nomme un
+ * fournisseur inconnu.
+ *
+ * Only the provider this Bot was configured for is read, and each branch of `buildModel` below
+ * ever took its own and no other.
+ */
+const modelAddress = botModelAddress(PROVIDER, process.env);
+if ("refusal" in modelAddress) {
+  console.error(modelAddress.refusal);
+  process.exit(1);
+}
+const BASE_URL = modelAddress.address;
 const API_KEY = process.env[keyVariable]?.trim();
 // Unless an endpoint was named to answer instead: see `keyIsRequired`.
 if (!API_KEY && keyIsRequired(PROVIDER, BASE_URL)) {
@@ -202,7 +209,7 @@ function buildModel() {
       model: MODEL,
       apiKey: apiKeyOrPlaceholder(API_KEY),
       streaming: true,
-      ...(BASE_URL ? { anthropicApiUrl: BASE_URL } : {}),
+      anthropicApiUrl: BASE_URL,
     });
   }
   if (PROVIDER === "google") {
@@ -210,14 +217,14 @@ function buildModel() {
       model: MODEL,
       apiKey: apiKeyOrPlaceholder(API_KEY),
       streaming: true,
-      ...(BASE_URL ? { baseUrl: BASE_URL } : {}),
+      baseUrl: BASE_URL,
     });
   }
   return new ChatOpenAI({
     model: MODEL,
     apiKey: apiKeyOrPlaceholder(API_KEY),
     streaming: true,
-    ...(BASE_URL ? { configuration: { baseURL: BASE_URL } } : {}),
+    configuration: { baseURL: BASE_URL },
     ...(USE_RESPONSES_API ? { useResponsesApi: true } : {}),
     /*
      * `reasoning.effort`, not the `reasoningEffort` convenience field: the integration deprecated

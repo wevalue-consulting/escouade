@@ -11,6 +11,7 @@ import { Annotation, END, START, StateGraph } from "@langchain/langgraph";
 import { ChatOpenAI } from "@langchain/openai";
 import { serve } from "bun";
 import { listenPort } from "../../../shared/listen-port";
+import { botModelAddress } from "../../../shared/model-address";
 
 /**
  * A Bot written in LangGraph.
@@ -34,6 +35,16 @@ if (!resolvedPort.ok) {
 }
 const PORT = resolvedPort.port;
 const MODEL = process.env.BOT_MODEL ?? "gpt-5.5";
+/**
+ * Escouade (#438) : l'adresse du fournisseur, écrite, ou ce Bot refuse de démarrer. Sans elle, la
+ * bibliothèque prenait `https://api.openai.com/v1`, et la clé y partait avec les conversations.
+ */
+const modelAddress = botModelAddress("openai", process.env);
+if ("refusal" in modelAddress) {
+  console.error(modelAddress.refusal);
+  process.exit(1);
+}
+const BASE_URL = modelAddress.address;
 /**
  * `gpt-5.6-*` rejects function tools on `/v1/chat/completions` and needs the Responses API, which
  * this integration speaks. Inferred from the model so setting `BOT_MODEL` alone cannot produce a
@@ -148,6 +159,7 @@ function buildGraph(input: RunAgentInput) {
   const model = new ChatOpenAI({
     model: MODEL,
     streaming: true,
+    configuration: { baseURL: BASE_URL },
     ...(USE_RESPONSES_API ? { useResponsesApi: true } : {}),
   });
   const tools = toLangChainTools(input);

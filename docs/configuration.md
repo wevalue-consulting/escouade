@@ -105,7 +105,7 @@ Albert est compatible avec l'API d'OpenAI. Escouade l'utilise par `OPENAI_BASE_U
 | `OPENAI_BASE_URL` | `https://albert.api.etalab.gouv.fr/v1` | Endpoint compatible OpenAI. S'applique à tout le déploiement : collègues IA intégrés, `agent-bot` et `agent-langgraph`. |
 | `OPENAI_API_KEY` | jeton Albert | Clé du modèle. Avec `OPENAI_BASE_URL`, elle ouvre aussi la recherche dans les collections Albert du compte, une fois l'application ajoutée et les collections accordées par un administrateur ([guide](guide/administrateurs.md#brancher-les-collections-albert)). |
 | `COPILOTKIT_OPENAI_API` | `chat` | API appelée : Chat Completions. |
-| `BOT_PROVIDER` | `openai` | Fournisseur des collègues IA à framework. |
+| `BOT_PROVIDER` | `openai` | Fournisseur des collègues IA à framework. Le harnais à framework (`agent-langgraph`) refuse de démarrer sans l'adresse de ce fournisseur : `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` ou `GOOGLE_GENERATIVE_AI_BASE_URL` (#438). |
 | `BOT_MODEL` | identifiant Albert | Modèle des collègues IA ; il doit accepter les appels d'outils. |
 | `ROUTER_MODEL` | non défini | Modèle qui choisit le collègue IA destinataire d'un message non adressé. Non défini, c'est le modèle des collègues IA : aucun modèle n'est deviné (#175). |
 | `MODEL_ALLOWLIST` | non défini | Liste des modèles qu'une équipe peut choisir, `<fournisseur>/<modèle>` séparés par des virgules. Posée, elle fixe la liste blanche au démarrage et l'écran d'administration ne peut plus la modifier. Absente : la liste se règle dans l'écran. Sans effet avec `OPENBOT_SINGLE_USER=true`. Voir le [guide des administrateurs](guide/administrateurs.md#fixer-la-liste-des-modèles-dans-la-configuration). |
