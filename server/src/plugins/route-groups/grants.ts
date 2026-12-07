@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { DEPLOYMENT_INITIATOR } from "../../audit";
 import type { AppVariables } from "../../auth/guards";
 import { currentEdition } from "../../edition";
 import { approveOwnersSharedUse, ownerGrantRefusal } from "../owner-grants";
@@ -10,12 +9,13 @@ import {
   isAlwaysOn,
 } from "../personal-defaults";
 import type { SettleCause } from "../plugin-store/app-access";
+import { settleAfterGrant } from "../settle-after-grant";
 import {
   asSharedUseApproval,
   exposureOf,
   type SharedUseApproval,
 } from "../shared-use";
-import type { PluginKind, PluginStore } from "../store";
+import type { PluginKind } from "../store";
 import type { PluginRouteContext } from "./context";
 
 /**
@@ -61,57 +61,6 @@ export async function sharedGrantApproval(
     appId,
     approval: exposureOf(await shared.use.botFacts(agentId)),
   };
-}
-
-/**
- * Escouade (#597) : après un don d'application à ce collègue IA, ferme `satisfied` les demandes en
- * attente qu'il rend sans objet (`settleAppAccessRequests`), et rend leurs identifiants. Les quatre
- * routes qui donnent une application l'appellent : la validation d'une demande, une action donnée
- * seule, les actions enregistrées ensemble, le don du propriétaire.
- *
- * APRÈS LE DON, ET À PART. Le don est écrit, et inscrit au registre, avant cet appel. Une clôture
- * qui échoue ne le défait pas et ne change pas la réponse : avant, elle répondait 500 pour un don
- * déjà fait, l'enregistrement groupé perdait sa ligne `plugin.grants_changed`, et l'administrateur
- * qui validait de nouveau une demande déjà validée recevait un 409. L'échec s'inscrit au registre
- * (`app_access.satisfy_failed`), et les demandes qu'elle n'a pas closes restent en attente : le
- * prochain don ou la prochaine validation sur ce collègue IA les reprend. Tout ce que la clôture lit
- * l'est avant de fermer une demande ; seule l'inscription qui suit une fermeture peut encore échouer
- * après elle (voir `settleAppAccessRequests`).
- *
- * LE NOM DE L'ERREUR SEUL, au registre comme au journal, jamais son message : celui d'une erreur de
- * la base peut porter des lignes. Une inscription qui échoue à son tour ne laisse qu'une ligne au
- * journal ; la réponse reste celle du don.
- */
-export async function settleAfterGrant(
-  store: Pick<PluginStore, "settleAppAccessRequests" | "recordAppAccessEvent">,
-  input: { agentId: string; after: SettleCause; composioConfigured: boolean },
-): Promise<string[]> {
-  try {
-    return (await store.settleAppAccessRequests(input)).map(
-      (settled) => settled.id,
-    );
-  } catch (error) {
-    const name = error instanceof Error ? error.name : typeof error;
-    console.warn(
-      JSON.stringify({ type: "demandes-satisfaites-en-echec", erreur: name }),
-    );
-    try {
-      await store.recordAppAccessEvent({
-        eventType: "app_access.satisfy_failed",
-        targetId: input.after.app,
-        initiator: DEPLOYMENT_INITIATOR,
-        payload: { bot: input.agentId, after: input.after, error: name },
-      });
-    } catch (again) {
-      console.warn(
-        JSON.stringify({
-          type: "demandes-satisfaites-en-echec-non-inscrit",
-          erreur: again instanceof Error ? again.name : typeof again,
-        }),
-      );
-    }
-    return [];
-  }
 }
 
 /**

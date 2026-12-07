@@ -1303,7 +1303,8 @@ const pluginStore = withPersonalDefaults(
     brokerProvider,
     ...(entra ? { entra } : {}),
   }),
-  personalDefaultsDeps(database),
+  // Escouade (#657) : la clé du courtier, pour clore les demandes qu'un don d'office rend sans objet.
+  personalDefaultsDeps(database, { composioConfigured: Boolean(composio) }),
 );
 
 /*
@@ -1345,7 +1346,10 @@ if (composio) {
 const routineStore = createRoutineStore(database);
 useRoutineTools(routineStore);
 // Routines is on from the start in every edition, for every Bot. See personal-defaults.ts.
-await ensureAlwaysOnApp(pluginStore, personalDefaultsDeps(database));
+await ensureAlwaysOnApp(
+  pluginStore,
+  personalDefaultsDeps(database, { composioConfigured: Boolean(composio) }),
+);
 /*
  * The personal edition gives each Bot every skill once, so the skills there are reach every Bot and
  * one switched off for a Bot stays off. A failure is a warning: a Bot is given them again the first

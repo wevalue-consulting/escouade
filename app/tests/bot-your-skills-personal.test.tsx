@@ -145,6 +145,11 @@ function memoryStore() {
       grants.add(key(ref, agentId));
     },
     async grantTools() {},
+    // Escouade (#657) : un don d'office clôt ensuite les demandes d'accès ; ce magasin n'en a aucune.
+    async settleAppAccessRequests() {
+      return [];
+    },
+    async recordAppAccessEvent() {},
     async refreshTools() {
       return { tools: 0 };
     },

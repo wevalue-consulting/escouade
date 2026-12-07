@@ -36,6 +36,10 @@ import {
   GRIST_VARIABLES,
   gristClosedForAdmin,
 } from "../src/plugins/grist-config";
+import {
+  personalDefaultsDeps,
+  withPersonalDefaults,
+} from "../src/plugins/personal-defaults";
 import type { AppAccessRequestRecord } from "../src/plugins/plugin-store/app-access";
 import { MAX_PENDING_REQUESTS } from "../src/plugins/route-groups/app-access";
 import { createPluginRoutes } from "../src/plugins/routes";
@@ -2524,6 +2528,174 @@ describe("Escouade (#561) : les demandes qu'un don au collègue IA satisfait", (
       after: { via: "grants_changed", refs: [`${CALENDAR}/WRITE`] },
       held: { reads: [], writes: [`${CALENDAR}/WRITE`] },
     });
+  });
+});
+
+describe("Escouade (#657) : le libellé d'une demande, et les dons d'office", () => {
+  async function ask(app: string, as: string) {
+    const response = await appAs(as).request(
+      "/api/plugins/access-requests",
+      post({ agentId: bot, app }),
+    );
+    expect(response.status).toBe(201);
+    return (await json<{ request: AppAccessRequestRecord }>(response)).request;
+  }
+
+  const inbox = async () =>
+    (
+      await json<{
+        requests: (AppAccessRequestRecord & { asks: string })[];
+      }>(await appAs(admin, "admin").request("/api/plugins/access-requests"))
+    ).requests;
+
+  async function statusOf(requestId: string) {
+    const [found] = await database
+      .select({
+        status: appAccessRequests.status,
+        resolvedBy: appAccessRequests.resolvedBy,
+      })
+      .from(appAccessRequests)
+      .where(eq(appAccessRequests.id, requestId));
+    return found;
+  }
+
+  test("une demande « Activer » se lit pour son collègue IA : activée depuis pour un autre, elle ne demande plus que le don", async () => {
+    const dropbox = await ask("Dropbox", person);
+    const gone = await ask("Gone App", person);
+    expect([dropbox.kind, gone.kind]).toEqual(["enable", "enable"]);
+    // L'administrateur active Dropbox et le donne au seul autre collègue IA, d'un clic.
+    const pressed = await appAs(admin, "admin").request(
+      `/api/plugins/for/${hidden}/apps/Dropbox/approve`,
+      { method: "POST" },
+    );
+    expect(pressed.status).toBe(200);
+    expect(await pressed.json()).toMatchObject({ enabled: true });
+    // La demande sur ce collègue IA-ci reste en attente : il ne tient toujours pas Dropbox.
+    expect((await statusOf(dropbox.id))?.status).toBe("pending");
+    const requests = await inbox();
+    const read = (requestId: string) =>
+      requests.find((request) => request.id === requestId);
+    // Valider ne ferait plus que donner : elle se lit « Donner », sa sorte enregistrée reste.
+    expect(read(dropbox.id)).toMatchObject({ kind: "enable", asks: "grant" });
+    // Une application toujours absente se lit encore « Activer ».
+    expect(read(gone.id)).toMatchObject({ kind: "enable", asks: "enable" });
+    // Et valider la première ne fait bien que donner.
+    const approved = await appAs(admin, "admin").request(
+      `/api/plugins/access-requests/${dropbox.id}/approve`,
+      { method: "POST" },
+    );
+    expect(await approved.json()).toMatchObject({
+      enabled: false,
+      granted: [`${DROPBOX}/LIST_FILES`],
+    });
+  });
+
+  test("une demande « Donner » dont l'application a été retirée depuis se lit « Activer »", async () => {
+    await seedApp({
+      key: CALENDAR,
+      title: "Google Calendar",
+      tools: ["READ"],
+      effects: { READ: "read" },
+      grant: false,
+    });
+    const asked = await ask(CALENDAR, person);
+    expect(asked.kind).toBe("grant");
+    expect(
+      (await inbox()).find((request) => request.id === asked.id),
+    ).toMatchObject({ kind: "grant", asks: "grant" });
+    await database.delete(mcpServers).where(eq(mcpServers.id, CALENDAR));
+    expect(
+      (await inbox()).find((request) => request.id === asked.id),
+    ).toMatchObject({ kind: "grant", asks: "enable" });
+  });
+
+  /**
+   * Le magasin de la suite, avec les dons d'office de l'édition personnelle. Les actions d'une
+   * application se lisent sans le courtier (rien ne l'atteint ici), et les dons ne vont qu'aux deux
+   * collègues IA de la suite.
+   */
+  const withDefaults = (composioConfigured: boolean) =>
+    withPersonalDefaults(
+      { ...storeFor(), refreshTools: async () => ({ tools: 2 }) },
+      {
+        ...personalDefaultsDeps(database, { composioConfigured }),
+        bots: async () => [bot],
+      },
+    );
+
+  async function pendingOn(agentId: string) {
+    const id = randomUUID();
+    await database.insert(appAccessRequests).values({
+      id,
+      requestedBy: person,
+      agentId,
+      appKey: CALENDAR,
+      appTitle: "Google Calendar",
+      kind: "grant",
+    });
+    return id;
+  }
+
+  test("un don d'office de l'édition personnelle clôt la demande qu'il rend sans objet, attribuée au système", async () => {
+    setEdition("personal");
+    try {
+      await seedApp({
+        key: CALENDAR,
+        title: "Google Calendar",
+        tools: ["READ", "WRITE"],
+        effects: { READ: "read", WRITE: "write" },
+        grant: false,
+      });
+      const mine = await pendingOn(bot);
+      const theirs = await pendingOn(hidden);
+      // La connexion ou l'actualisation de l'agenda fait connaître ses actions : chaque collègue IA les reçoit.
+      await withDefaults(true).refreshTools(CALENDAR);
+      expect(await statusOf(mine)).toEqual({
+        status: "satisfied",
+        resolvedBy: "deployment",
+      });
+      // Le collègue IA qui n'a rien reçu garde sa demande.
+      expect((await statusOf(theirs))?.status).toBe("pending");
+      const rows = eventsOf("app_access.satisfied");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        targetId: CALENDAR,
+        initiator: { kind: "deployment" },
+        payload: {
+          request: mine,
+          bot,
+          after: {
+            by: "openbot:personal-defaults",
+            via: "defaults",
+            app: CALENDAR,
+            refs: [`${CALENDAR}/READ`, `${CALENDAR}/WRITE`],
+          },
+          held: { reads: [`${CALENDAR}/READ`], writes: [`${CALENDAR}/WRITE`] },
+        },
+      });
+      expect(rows[0]).not.toHaveProperty("actorUserId");
+    } finally {
+      setEdition("team");
+    }
+  });
+
+  test("sans la clé du courtier, un don d'office d'une de ses applications ne clôt rien", async () => {
+    setEdition("personal");
+    try {
+      await seedApp({
+        key: CALENDAR,
+        title: "Google Calendar",
+        tools: ["READ"],
+        effects: { READ: "read" },
+        grant: false,
+      });
+      const mine = await pendingOn(bot);
+      await withDefaults(false).refreshTools(CALENDAR);
+      expect((await statusOf(mine))?.status).toBe("pending");
+      expect(eventsOf("app_access.satisfied")).toEqual([]);
+    } finally {
+      setEdition("team");
+    }
   });
 });
 
