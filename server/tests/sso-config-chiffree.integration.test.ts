@@ -13,7 +13,7 @@ import {
   SSO_PROVIDERS_LIMIT,
   SSO_PROVIDERS_LIMIT_MESSAGE,
 } from "@openbot/shared/sso-providers-limit";
-import { eq, like } from "drizzle-orm";
+import { eq, like, sql } from "drizzle-orm";
 import type { AuditEventInput } from "../src/audit";
 import { createAuth } from "../src/auth";
 import {
@@ -435,6 +435,30 @@ afterAll(async () => {
   await database.delete(users).where(like(users.email, `%-${tag}@%`));
   await database.$client.end({ timeout: 5 });
 });
+
+/**
+ * Escouade (#469) : attend que la session nommée attende le verrou d'une autre transaction, comme
+ * `attachment-routes.test.ts` : `pg_blocking_pids` le dit, plutôt qu'une pause qui parierait sur la
+ * vitesse de la machine. Rend faux si l'appel a fini sans jamais attendre.
+ */
+async function waitUntilBlocked(
+  applicationName: string,
+  settled: () => boolean,
+): Promise<boolean> {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const blocked = await database.execute(sql`
+      select pid from pg_stat_activity
+      where application_name = ${applicationName}
+        and cardinality(pg_blocking_pids(pid)) > 0
+      limit 1
+    `);
+    if (blocked.length > 0) return true;
+    if (settled()) return false;
+    await Bun.sleep(10);
+  }
+  throw new Error(`la session ${applicationName} n'a jamais attendu de verrou`);
+}
 
 for (const mode of MODES) {
   describe(`configuration d'un fournisseur SSO, ${mode.name} (#345)`, () => {
@@ -1849,7 +1873,7 @@ describe("Escouade (#469) : les refus de la connexion reviennent à la page de c
     );
   });
 
-  test("la personne qu'une connexion refusée avait créée n'est retirée que si elle n'a encore aucun compte (revue de la PR 462)", async () => {
+  test("la personne qu'une connexion refusée avait créée reste si un compte lui est déjà rattaché, et n'est retirée que sans compte (revue de la PR 462)", async () => {
     /*
      * Sans SCIM, une autre connexion de la même adresse attestée a pu se rattacher à la personne
      * entre sa création et le refus : elle lui a écrit un compte. Cette personne reste, avec lui.
@@ -1887,6 +1911,80 @@ describe("Escouade (#469) : les refus de la connexion reviennent à la page de c
         .from(users)
         .where(eq(users.id, id)),
     ).toEqual([]);
+  });
+
+  test("sans SCIM, un compte en cours d'écriture pour cette personne fait attendre son retrait, qui le voit validé : la personne et le compte restent (revue de la PR 484)", async () => {
+    /*
+     * Le scénario de la revue, sans dépendre du hasard. Une transaction écrit un compte à la
+     * personne et reste ouverte. Le retrait part sur une connexion nommée, et `pg_blocking_pids`
+     * confirme qu'il attend ce compte. Puis la transaction valide. En une seule instruction, le
+     * `not exists` lisait l'instantané d'avant l'attente : la personne partait, et son compte avec
+     * elle (`ON DELETE CASCADE`).
+     */
+    const endpoint = { context: {} };
+    const email = `course-${tag}@interieur.test`;
+    const id = randomUUID();
+    const accountRow = randomUUID();
+    await database.insert(users).values({ id, email, emailVerified: true });
+    noteCreatingUser(endpoint, email);
+
+    const applicationName = `oubli_course_${tag}`;
+    const named = new URL(testDatabaseUrl());
+    named.searchParams.set("application_name", applicationName);
+    const racing = createDatabase(named.toString(), { max: 1 });
+
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let written = () => {};
+    const accountWritten = new Promise<void>((resolve) => {
+      written = resolve;
+    });
+    const writer = database.transaction(async (transaction) => {
+      await transaction.insert(accounts).values({
+        id: accountRow,
+        accountId: `sub-course-${tag}`,
+        providerId: "google",
+        issuer: "https://accounts.google.com",
+        userId: id,
+      });
+      written();
+      await released;
+    });
+    let forgetting: Promise<boolean> | undefined;
+    try {
+      await accountWritten;
+      let settled = false;
+      forgetting = forgetUserCreatedByThisRequest(racing, endpoint, id).finally(
+        () => {
+          settled = true;
+        },
+      );
+      // Le retrait attend bien ce compte : Postgres le dit, pas une pause.
+      expect(await waitUntilBlocked(applicationName, () => settled)).toBe(true);
+      release();
+      await writer;
+      expect(await forgetting).toBe(false);
+      expect(
+        await database
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, id)),
+      ).toEqual([{ id }]);
+      expect(
+        await database
+          .select({ id: accounts.id })
+          .from(accounts)
+          .where(eq(accounts.userId, id)),
+      ).toEqual([{ id: accountRow }]);
+    } finally {
+      release();
+      await writer.catch(() => {});
+      await forgetting?.catch(() => {});
+      await racing.$client.end({ timeout: 5 });
+      await database.delete(users).where(eq(users.id, id));
+    }
   });
 
   test("un administrateur enregistre au plus `SSO_PROVIDERS_LIMIT` fournisseurs, et le suivant est refusé par la phrase que l'écran d'administration reconnaît", async () => {

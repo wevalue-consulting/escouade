@@ -1405,7 +1405,9 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   vient de la configuration (`onAPIError.errorURL`, tiré d'`OPENBOT_APP_URL` ou de la première
   adresse de `TRUSTED_ORIGINS`), jamais de la requête : le réglage n'ouvre aucune redirection. Une
   adresse d'erreur envoyée par le navigateur (`errorCallbackURL`) reste contrôlée par Better Auth
-  contre les origines de confiance, comme avant. La page n'écrit qu'une phrase de sa table, choisie
+  contre les origines de confiance, comme avant. Better Auth saute ce contrôle quand il se croit en
+  test : `server/tests/errorcallbackurl-production.test.ts` le mesure donc dans un processus lancé
+  avec `NODE_ENV=production` (une adresse étrangère y est refusée en 403). La page n'écrit qu'une phrase de sa table, choisie
   par le code, jamais le texte de l'adresse ni `error_description` : un lien fabriqué vers
   `/sign?error=…` ne fait lire aucune phrase de son auteur. Vérifié par
   `server/tests/sso-config-chiffree.integration.test.ts` (ProConnect, OIDC, SAML, avec et sans SCIM)
