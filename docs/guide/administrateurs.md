@@ -956,6 +956,23 @@ requête. Avant #469, un refus de domaine ou d'accès retiré répondait 403 en 
 codes menaient à la page d'erreur de la bibliothèque, qui renvoie en production à `/?error=…` sans
 rien en dire. Chaque refus reste inscrit au registre (`session.refused`), comme avant.
 
+Depuis #510 :
+
+- **Le refus quitte l'adresse une fois lu**, sans recharger la page : `error` et `error_description`
+  partent, les autres paramètres restent tels qu'ils étaient écrits. La phrase reste affichée
+  jusqu'à la tentative suivante. Recharger la page, ou l'ouvrir depuis un favori, ne fait plus relire
+  un refus passé.
+- **Une autorisation en cours n'est plus perdue.** Une personne envoyée se connecter au milieu d'une
+  autorisation (le lien qui termine la connexion d'une application, avec son `flow_id`), puis
+  refusée, revient sur la page de connexion avec ce `flow_id` : en se reconnectant, elle reprend
+  l'autorisation. La page donne pour cela au fournisseur une adresse de refus sur sa propre origine
+  (`/sign?flow_id=…`), que la bibliothèque contrôle contre les origines de confiance. Le `flow_id`
+  n'est qu'une valeur : un handle vide ou trop long n'est pas envoyé, et un handle inconnu ou expiré
+  mène, comme avant, à l'écran des applications connectées, qui le dit.
+- **Une seule phrase quand la connexion d'organisation est exigée.** Revenue du refus
+  `sso_required`, la personne lit l'alerte, qui dit aussi que ce fournisseur n'est pas admis ; le
+  bandeau qui disait la même chose s'efface tant qu'elle est affichée.
+
 ## Retirer ou réenregistrer un fournisseur d'identité
 
 **Disponible.** **Administration → Fournisseurs d'identité** liste les fournisseurs SAML ou OIDC

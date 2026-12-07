@@ -437,6 +437,16 @@ afterAll(async () => {
 });
 
 /**
+ * Escouade (#510) : le délai du test de course, et celui de l'attente qu'il contient.
+ *
+ * L'attente doit finir bien avant le test, comme dans `attachment-routes.test.ts` : avec 10 s
+ * d'attente sous les 5 s que `bun test` donne par défaut à un test, le test était arrêté avant que
+ * `waitUntilBlocked` puisse dire quelle session n'avait jamais attendu.
+ */
+const RACE_TEST_TIMEOUT_MS = 20_000;
+const BLOCKED_DEADLINE_MS = RACE_TEST_TIMEOUT_MS / 3;
+
+/**
  * Escouade (#469) : attend que la session nommée attende le verrou d'une autre transaction, comme
  * `attachment-routes.test.ts` : `pg_blocking_pids` le dit, plutôt qu'une pause qui parierait sur la
  * vitesse de la machine. Rend faux si l'appel a fini sans jamais attendre.
@@ -445,7 +455,7 @@ async function waitUntilBlocked(
   applicationName: string,
   settled: () => boolean,
 ): Promise<boolean> {
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + BLOCKED_DEADLINE_MS;
   while (Date.now() < deadline) {
     const blocked = await database.execute(sql`
       select pid from pg_stat_activity
@@ -1056,6 +1066,55 @@ for (const mode of MODES) {
       }
     });
 
+    test("Escouade (#510) : refusée avec une adresse de refus qui garde son handle, la personne revient à la page de connexion avec le handle et le code, par un fournisseur SSO comme par ProConnect", async () => {
+      // Ce que la page de connexion envoie quand elle a un handle (`signPageUrlFor`).
+      const errorCallbackURL = `${APP}/sign?flow_id=${encodeURIComponent("f 1/2")}`;
+      const back = (response: Response) => {
+        const target = new URL(response.headers.get("location") ?? "", BASE);
+        return {
+          status: response.status,
+          page: `${target.origin}${target.pathname}`,
+          flow: target.searchParams.get("flow_id"),
+          error: target.searchParams.get("error"),
+        };
+      };
+      const expected = {
+        status: 302,
+        page: `${APP}/sign`,
+        flow: "f 1/2",
+        error: SIGN_IN_REFUSAL_CODES.accessRemoved,
+      };
+      const quentin = person(
+        `quentin-${mode.key}`,
+        idpDomain(mode, "enregistre"),
+      );
+      const rose = person(`rose-${mode.key}`, "interieur.test");
+      for (const who of [quentin, rose]) revoked.add(who.email);
+      try {
+        const viaSso = await browse(
+          via(),
+          { path: "/sign-in/sso", body: { providerId, errorCallbackURL } },
+          idp,
+          quentin,
+          `/sso/callback/${providerId}`,
+        );
+        expect(back(viaSso.back)).toEqual(expected);
+        const viaProConnect = await browse(
+          via(),
+          {
+            path: "/sign-in/social",
+            body: { provider: "proconnect", errorCallbackURL },
+          },
+          proconnect,
+          rose,
+          "/callback/proconnect",
+        );
+        expect(back(viaProConnect.back)).toEqual(expected);
+      } finally {
+        for (const who of [quentin, rose]) revoked.delete(who.email);
+      }
+    });
+
     test("SAML : /sso/register puis /sso/update-provider gardent la configuration chiffrée, clé privée comprise", async () => {
       const samlId = `saml-${mode.key}-${tag}`;
       const privateKey = `-----BEGIN PRIVATE KEY-----cle-${mode.key}-${tag}-----END PRIVATE KEY-----`;
@@ -1124,6 +1183,7 @@ for (const mode of MODES) {
       const signIn = async (
         who: FakeAgent,
         signer: { key: string; cert: string },
+        errorCallbackURL?: string,
       ) => {
         const jar = new Jar();
         const started = await via().handler(
@@ -1133,6 +1193,7 @@ for (const mode of MODES) {
             body: JSON.stringify({
               providerId: samlId,
               callbackURL: `${APP}/`,
+              ...(errorCallbackURL ? { errorCallbackURL } : {}),
             }),
           }),
         );
@@ -1236,6 +1297,34 @@ for (const mode of MODES) {
         });
       } finally {
         revoked.delete(sacha.email);
+      }
+
+      // Escouade (#510) : avec une adresse de refus qui garde son handle, l'ACS y revient, handle et
+      // code compris. Cette adresse passe par `getSafeRedirectUrl`, qui la contrôle même en test.
+      const simon = person("simon", samlDomain);
+      revoked.add(simon.email);
+      try {
+        const removed = await signIn(
+          simon,
+          SAML_IDP,
+          `${APP}/sign?flow_id=${encodeURIComponent("f 1/2")}`,
+        );
+        const target = new URL(removed.location ?? "", BASE);
+        expect({
+          status: removed.status,
+          page: `${target.origin}${target.pathname}`,
+          flow: target.searchParams.get("flow_id"),
+          error: target.searchParams.get("error"),
+          email: removed.email,
+        }).toEqual({
+          status: 302,
+          page: `${APP}/sign`,
+          flow: "f 1/2",
+          error: SIGN_IN_REFUSAL_CODES.accessRemoved,
+          email: null,
+        });
+      } finally {
+        revoked.delete(simon.email);
       }
     });
 
@@ -1913,79 +2002,87 @@ describe("Escouade (#469) : les refus de la connexion reviennent à la page de c
     ).toEqual([]);
   });
 
-  test("sans SCIM, un compte en cours d'écriture pour cette personne fait attendre son retrait, qui le voit validé : la personne et le compte restent (revue de la PR 484)", async () => {
-    /*
-     * Le scénario de la revue, sans dépendre du hasard. Une transaction écrit un compte à la
-     * personne et reste ouverte. Le retrait part sur une connexion nommée, et `pg_blocking_pids`
-     * confirme qu'il attend ce compte. Puis la transaction valide. En une seule instruction, le
-     * `not exists` lisait l'instantané d'avant l'attente : la personne partait, et son compte avec
-     * elle (`ON DELETE CASCADE`).
-     */
-    const endpoint = { context: {} };
-    const email = `course-${tag}@interieur.test`;
-    const id = randomUUID();
-    const accountRow = randomUUID();
-    await database.insert(users).values({ id, email, emailVerified: true });
-    noteCreatingUser(endpoint, email);
+  test(
+    "sans SCIM, un compte en cours d'écriture pour cette personne fait attendre son retrait, qui le voit validé : la personne et le compte restent (revue de la PR 484)",
+    async () => {
+      /*
+       * Le scénario de la revue, sans dépendre du hasard. Une transaction écrit un compte à la
+       * personne et reste ouverte. Le retrait part sur une connexion nommée, et `pg_blocking_pids`
+       * confirme qu'il attend ce compte. Puis la transaction valide. En une seule instruction, le
+       * `not exists` lisait l'instantané d'avant l'attente : la personne partait, et son compte avec
+       * elle (`ON DELETE CASCADE`).
+       */
+      const endpoint = { context: {} };
+      const email = `course-${tag}@interieur.test`;
+      const id = randomUUID();
+      const accountRow = randomUUID();
+      await database.insert(users).values({ id, email, emailVerified: true });
+      noteCreatingUser(endpoint, email);
 
-    const applicationName = `oubli_course_${tag}`;
-    const named = new URL(testDatabaseUrl());
-    named.searchParams.set("application_name", applicationName);
-    const racing = createDatabase(named.toString(), { max: 1 });
+      const applicationName = `oubli_course_${tag}`;
+      const named = new URL(testDatabaseUrl());
+      named.searchParams.set("application_name", applicationName);
+      const racing = createDatabase(named.toString(), { max: 1 });
 
-    let release = () => {};
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let written = () => {};
-    const accountWritten = new Promise<void>((resolve) => {
-      written = resolve;
-    });
-    const writer = database.transaction(async (transaction) => {
-      await transaction.insert(accounts).values({
-        id: accountRow,
-        accountId: `sub-course-${tag}`,
-        providerId: "google",
-        issuer: "https://accounts.google.com",
-        userId: id,
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
       });
-      written();
-      await released;
-    });
-    let forgetting: Promise<boolean> | undefined;
-    try {
-      await accountWritten;
-      let settled = false;
-      forgetting = forgetUserCreatedByThisRequest(racing, endpoint, id).finally(
-        () => {
+      let written = () => {};
+      const accountWritten = new Promise<void>((resolve) => {
+        written = resolve;
+      });
+      const writer = database.transaction(async (transaction) => {
+        await transaction.insert(accounts).values({
+          id: accountRow,
+          accountId: `sub-course-${tag}`,
+          providerId: "google",
+          issuer: "https://accounts.google.com",
+          userId: id,
+        });
+        written();
+        await released;
+      });
+      let forgetting: Promise<boolean> | undefined;
+      try {
+        await accountWritten;
+        let settled = false;
+        forgetting = forgetUserCreatedByThisRequest(
+          racing,
+          endpoint,
+          id,
+        ).finally(() => {
           settled = true;
-        },
-      );
-      // Le retrait attend bien ce compte : Postgres le dit, pas une pause.
-      expect(await waitUntilBlocked(applicationName, () => settled)).toBe(true);
-      release();
-      await writer;
-      expect(await forgetting).toBe(false);
-      expect(
-        await database
-          .select({ id: users.id })
-          .from(users)
-          .where(eq(users.id, id)),
-      ).toEqual([{ id }]);
-      expect(
-        await database
-          .select({ id: accounts.id })
-          .from(accounts)
-          .where(eq(accounts.userId, id)),
-      ).toEqual([{ id: accountRow }]);
-    } finally {
-      release();
-      await writer.catch(() => {});
-      await forgetting?.catch(() => {});
-      await racing.$client.end({ timeout: 5 });
-      await database.delete(users).where(eq(users.id, id));
-    }
-  });
+        });
+        // Le retrait attend bien ce compte : Postgres le dit, pas une pause.
+        expect(await waitUntilBlocked(applicationName, () => settled)).toBe(
+          true,
+        );
+        release();
+        await writer;
+        expect(await forgetting).toBe(false);
+        expect(
+          await database
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(users.id, id)),
+        ).toEqual([{ id }]);
+        expect(
+          await database
+            .select({ id: accounts.id })
+            .from(accounts)
+            .where(eq(accounts.userId, id)),
+        ).toEqual([{ id: accountRow }]);
+      } finally {
+        release();
+        await writer.catch(() => {});
+        await forgetting?.catch(() => {});
+        await racing.$client.end({ timeout: 5 });
+        await database.delete(users).where(eq(users.id, id));
+      }
+    },
+    RACE_TEST_TIMEOUT_MS,
+  );
 
   test("un administrateur enregistre au plus `SSO_PROVIDERS_LIMIT` fournisseurs, et le suivant est refusé par la phrase que l'écran d'administration reconnaît", async () => {
     const auth = auths.get("simple") as ReturnType<typeof createAuth>;

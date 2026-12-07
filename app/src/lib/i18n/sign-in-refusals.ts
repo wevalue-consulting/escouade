@@ -120,6 +120,14 @@ function normalized(code: string): string {
     .replace(/[\s-]+/g, "_");
 }
 
+/** Escouade (#510) : ce code, écrit d'une façon ou d'une autre, est-il ce refus-là ? */
+export function signInRefusalIs(
+  code: string | undefined,
+  known: SignInRefusalCode,
+): boolean {
+  return code !== undefined && normalized(code) === known;
+}
+
 /**
  * La phrase d'un refus, dans la langue de l'interface. Rien si l'adresse ne portait pas de code ; la
  * phrase générique pour un code que la table ne connaît pas, vide compris. Jamais le code lui-même.

@@ -75,6 +75,33 @@ describe("signInWith", () => {
     expect(asked).toBe(resume);
   });
 
+  /*
+   * Escouade (#510) : refusée au retour du fournisseur, la personne revient à la page de connexion
+   * avec son handle. L'adresse n'est envoyée que si l'appelant en donne une : sans elle, Better Auth
+   * prend l'adresse de la configuration, comme avant.
+   */
+  test("Escouade (#510) : carries the refusal return it was given, and sends none without one", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const start = async (input: Record<string, unknown>) => {
+      sent.push(input);
+      return {};
+    };
+    await signInWith(
+      "google",
+      start as never,
+      "http://localhost:3010",
+      "http://localhost:3010/sign?flow_id=h1",
+    );
+    await signInWith("google", start as never, "http://localhost:3010");
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.errorCallbackURL).toBe(
+      "http://localhost:3010/sign?flow_id=h1",
+    );
+    expect(Object.keys(sent[1] ?? {}).sort()).toEqual(
+      ["callbackURL", "provider"].sort(),
+    );
+  });
+
   test("throws what the client said when it refuses", async () => {
     const refuse = async () => ({
       error: { message: "That provider is not configured." },
@@ -152,6 +179,37 @@ describe("signInWithEmailDomain", () => {
     );
 
     expect(asked).toBe(resume);
+  });
+
+  /*
+   * Escouade (#510) : refusée au retour du fournisseur, la personne revient à la page de connexion
+   * avec son handle. L'adresse n'est envoyée que si l'appelant en donne une : sans elle, Better Auth
+   * prend l'adresse de la configuration, comme avant.
+   */
+  test("Escouade (#510) : carries the refusal return it was given, and sends none without one", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const start = async (input: Record<string, unknown>) => {
+      sent.push(input);
+      return {};
+    };
+    await signInWithEmailDomain(
+      "someone@company.com",
+      start as never,
+      "http://localhost:3010",
+      "http://localhost:3010/sign?flow_id=h1",
+    );
+    await signInWithEmailDomain(
+      "someone@company.com",
+      start as never,
+      "http://localhost:3010",
+    );
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.errorCallbackURL).toBe(
+      "http://localhost:3010/sign?flow_id=h1",
+    );
+    expect(Object.keys(sent[1] ?? {}).sort()).toEqual(
+      ["callbackURL", "email"].sort(),
+    );
   });
 
   test("throws what the client said when it refuses", async () => {

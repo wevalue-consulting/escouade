@@ -1,7 +1,8 @@
+import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ProviderLogo } from "@/components/auth/provider-logo";
 import { EscouadeLogo } from "@/components/layout/escouade-logo";
 import { Button } from "@/components/ui/button";
@@ -12,10 +13,18 @@ import {
   signInWith,
   signInWithEmailDomain,
 } from "@/lib/auth/client";
-import { resumeUrlFor, verifierPathFor } from "@/lib/auth/resume";
+import {
+  resumeUrlFor,
+  searchWithoutRefusal,
+  signPageUrlFor,
+  verifierPathFor,
+} from "@/lib/auth/resume";
 import { appConfig } from "@/lib/generated/application-config";
 import { t } from "@/lib/i18n";
-import { signInRefusalForPerson } from "@/lib/i18n/sign-in-refusals";
+import {
+  signInRefusalForPerson,
+  signInRefusalIs,
+} from "@/lib/i18n/sign-in-refusals";
 import { searchTextEntry } from "@/lib/search-text";
 import {
   type AuthProviderId,
@@ -93,9 +102,46 @@ function SignScreen() {
   const [error, setError] = useState<string | null>(() =>
     signInRefusalForPerson(refusal),
   );
+  /*
+   * Escouade (#510) : la phrase affichée est-elle encore celle du refus lu dans l'adresse ? Tenu à
+   * part de `refusal`, que le routeur garde même une fois `error` retiré de l'adresse : la prochaine
+   * tentative remplace la phrase, et ce qui en dépend revient.
+   */
+  const [refusalShown, setRefusalShown] = useState(refusal !== undefined);
   const { data: options } = useQuery(authProvidersQueryOptions());
   const providers = options?.providers ?? [];
   const [email, setEmail] = useState("");
+
+  /*
+   * Escouade (#510) : la phrase lue, le refus quitte l'adresse, sans recharger la page. Recharger la
+   * page ou la garder en favori ne fait plus relire un refus passé. Seuls `error` et
+   * `error_description` partent ; `flow_id` et les autres paramètres restent tels qu'ils étaient
+   * écrits (`searchWithoutRefusal`). L'état de l'historique est gardé : le routeur y tient sa place.
+   * La phrase, elle, reste affichée jusqu'à la prochaine tentative.
+   */
+  useEffect(() => {
+    if (refusal === undefined) return;
+    const { pathname, search, hash } = window.location;
+    const kept = searchWithoutRefusal(search);
+    if (kept === search) return;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${pathname}${kept}${hash}`,
+    );
+  }, [refusal]);
+
+  /** Une nouvelle tentative : la phrase d'avant, refus compris, s'efface. */
+  function startAttempt() {
+    setError(null);
+    setRefusalShown(false);
+  }
+
+  /*
+   * Escouade (#510) : refusée pendant une autorisation en cours, la personne revient ici avec son
+   * `flow_id`, et peut la reprendre en se reconnectant. Rien sans handle utilisable.
+   */
+  const refusalReturn = () => signPageUrlFor(window.location.origin, flowId);
 
   /**
    * Sign in through whichever identity provider covers this address.
@@ -105,7 +151,7 @@ function SignScreen() {
    */
   async function handleDomainSignIn(submission: React.FormEvent) {
     submission.preventDefault();
-    setError(null);
+    startAttempt();
     setOpening("sso");
 
     try {
@@ -113,6 +159,7 @@ function SignScreen() {
         email,
         undefined,
         resumeUrlFor(window.location.origin, flowId),
+        refusalReturn(),
       );
     } catch (caughtError) {
       setError(
@@ -128,7 +175,7 @@ function SignScreen() {
   }
 
   async function handleSignIn(provider: AuthProviderId) {
-    setError(null);
+    startAttempt();
     setOpening(provider);
 
     try {
@@ -136,6 +183,7 @@ function SignScreen() {
         provider,
         undefined,
         resumeUrlFor(window.location.origin, flowId),
+        refusalReturn(),
       );
     } catch (caughtError) {
       setError(
@@ -234,7 +282,16 @@ function SignScreen() {
           transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
           variants={{ hidden, shown }}
         >
-          {options?.ssoRequired ? (
+          {/*
+           * Escouade (#510) : revenue du refus `sso_required`, l'alerte dit déjà tout ce que dit ce
+           * bandeau, et précise que ce fournisseur-là n'est pas admis : le bandeau s'efface tant
+           * qu'elle est affichée.
+           */}
+          {options?.ssoRequired &&
+          !(
+            refusalShown &&
+            signInRefusalIs(refusal, SIGN_IN_REFUSAL_CODES.ssoRequired)
+          ) ? (
             <p className="mb-3 text-center text-sm text-muted-foreground">
               {t(
                 "Votre organisation vous demande de vous connecter avec votre compte professionnel.",

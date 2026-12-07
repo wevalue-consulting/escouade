@@ -129,8 +129,11 @@ export async function refusedEmail(
  *   et ne retire rien.
  * Une seule instruction ne suffisait pas : son `not exists` lisait l'instantané d'avant l'attente, et
  * retirait la personne avec le compte qu'on venait de lui écrire (essai de la revue de la PR 484,
- * deux connexions `psql`). Sous REPEATABLE READ, l'instantané serait celui de la première instruction
- * et la fenêtre resterait ouverte : le niveau est donc posé ici, pas laissé au réglage de la base.
+ * deux connexions `psql`). Sous REPEATABLE READ, la seconde instruction garderait l'instantané de la
+ * première, qui ne voit pas ce compte, et Postgres refuserait la suppression par une erreur
+ * (`could not serialize access due to concurrent update`, 40001 ; mesuré, #510). Le compte ne serait
+ * pas perdu, mais le refus de connexion finirait en erreur au lieu de son code : le niveau est donc
+ * posé ici, pas laissé au réglage de la base.
  * Un compte qui arrive après le verrou attend, puis échoue (la personne n'existe plus), et cette
  * autre connexion est refusée sans rien perdre.
  *
