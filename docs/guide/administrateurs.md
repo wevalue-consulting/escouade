@@ -1625,13 +1625,10 @@ deux fois. Elle est gardée, avec sa propre phrase : peut-être faite, ou encore
 collègue IA a pour consigne de ne pas refaire dans ce tour une action d'ordinateur arrêtée par le
 délai d'une routine, et de dire qu'il ne sait pas si elle a eu lieu.** C'est une consigne qu'il lit,
 pas un contrôle : rien n'empêche techniquement un nouvel appel identique. La phrase est écrite une
-fois dans la conversation, et les tours sans navigateur suivants la relisent de même. Une limite :
-si l'agent rouvre la conversation dans le navigateur et écrit avant qu'un tour sans navigateur ne
-l'ait relue, le navigateur, qui ne distingue pas une étape exécutée par le serveur des siennes,
-répare l'action « non exécuté », comme avant : le collègue IA peut alors la refaire. Rien de ce que
-le navigateur relit de la conversation ne dit quel tour a exécuté une étape ; corriger ce cas
-demanderait que le tour arrêté réponde lui-même à ses appels en cours avant de rendre la
-conversation (#516, non fait). À l'écran, dans la conversation et dans le panneau **Activité**, elle
+fois dans la conversation, et les tours sans navigateur suivants la relisent de même. Ce que lit le
+navigateur quand l'agent rouvre la conversation avant qu'un tour sans navigateur ne l'ait relue :
+voir « Un tour sans navigateur arrêté répond à ses appels en cours » plus bas (#535). À l'écran,
+dans la conversation et dans le panneau **Activité**, elle
 se lit « …, peut-être fait », avec « Peut-être exécuté, ou encore en cours. Aucun résultat n'est
 revenu pour cette action d'ordinateur : le collègue IA a pour consigne de ne pas la refaire. » Un
 regard (une capture ou une lecture de la page, la liste ou la lecture d'un fichier) n'a rien
@@ -1652,6 +1649,63 @@ refaire. » C'est une consigne, pas un contrôle. Dans la conversation ouverte d
 gardent « vérifiez avant de refaire » : la personne est là, et peut redemander l'action dans le même
 tour. Une commande des dossiers du poste (`host_run_command`) n'est pas concernée : leur courtier
 n'est pas branché dans Escouade, et aucune commande du poste ne part du serveur.
+
+**La réponse d'un relais coupé, arrivée quand même (#535).** Le collègue IA lit, dans l'ordre : son
+appel, la réponse « peut-être exécuté, ou encore en cours » restée sur l'appel, avec sa consigne,
+puis, plus bas, la réponse de l'autre collègue IA. Celle-ci lui est présentée comme un message qui
+n'est ni de lui ni de la personne : le nom de l'autre collègue IA, le fait qu'elle répond au travail
+qui lui a été confié par le relais, puis son texte mot pour mot, entre les marques des données non
+fiables. La consigne ne change pas quand la réponse arrive, et la réponse ne la remplace pas : rien
+n'est relancé, et le collègue IA lit, sous la consigne, ce que l'autre dit de son travail.
+
+**Un tour sans navigateur arrêté répond à ses appels en cours (#535).** Une routine, une tâche ou
+une consultation s'arrête : par son délai, par le Stop de la personne, par une pause ou une
+annulation, ou parce qu'elle a perdu son verrou sur la conversation. Avant de rendre la
+conversation, le tour répond lui-même à chaque appel qu'il avait en cours et qui a pu agir :
+« peut-être exécuté » pour une écriture, « peut-être exécuté, ou encore en cours » pour un relais ou
+un sous-agent, avec les consignes décrites plus haut. Cette réponse part dans le flux du tour :
+l'onglet qui le suit en direct la reçoit, et elle est enregistrée avec le tour. Au message suivant,
+le navigateur la trouve dans la conversation enregistrée et ne répare plus l'appel. Avant, il le
+réparait comme une étape à lui, ou lisait la réponse que le runtime donne à un appel arrêté
+(« Run stopped by user ») : le collègue IA pouvait refaire une écriture ou un relais qui avait eu
+lieu. Une réponse déjà enregistrée pour l'appel n'est pas remplacée ; un vrai résultat arrivé plus
+tard la remplace.
+
+Le tour arrêté ne répond pas :
+
+- **à une action d'ordinateur, ni à une autre étape qu'exécutent les outils du tour.** Ils ne la
+  lancent qu'à la fin du pas du collègue IA : un pas coupé ne l'a pas lancée, et « non exécuté » est
+  vrai. Une action déjà lancée n'est pas interrompue par l'arrêt : elle va à son terme, et son
+  résultat entre dans la conversation. Le collègue IA peut alors continuer d'agir après l'arrêt,
+  un défaut relevé à part (hors de #535) ;
+- **à une lecture** : la refaire ne fait rien deux fois ;
+- **dans un tour qui attend une validation** : la réponse de l'étape viendra de la reprise.
+
+Ce qui reste : un tour n'est enregistré qu'à sa fin, d'un seul bloc. Si le serveur s'arrête
+pendant le tour (un redémarrage, une panne), ses appels et leurs réponses sont perdus avec lui, et la
+conversation enregistrée est celle d'avant le tour. Un onglet qui suivait le tour en direct garde
+ces appels dans sa copie et les répare au message suivant, comme les siens : « peut-être exécuté »
+pour une écriture, un relais ou un sous-agent, mais « non exécuté » pour une action d'ordinateur,
+qui a pu partir.
+
+**Une étape demandée en même temps qu'une étape qui attend une validation (#535).** Le collègue IA
+peut demander plusieurs étapes d'un coup. Quand l'une attend la personne, les autres ont pu
+s'exécuter quand même : une écriture qui ne demande pas de validation, ou une action d'ordinateur,
+que les outils du tour exécutent avant de s'arrêter. Leur réponse n'entre pas dans ce que le tour
+reprend, et la reprise leur répondait « non exécuté » : le collègue IA pouvait refaire une écriture
+qui avait eu lieu. À la reprise, chacune reçoit maintenant, sans que rien ne soit relancé :
+
+- la réponse que la conversation enregistrée garde pour elle, si elle en a une ;
+- sinon, pour une étape qui a pu écrire, « peut-être exécuté » (« peut-être exécuté, ou encore en
+  cours » pour un relais ou un sous-agent). Dans le doute, c'est « peut-être » : une écriture que
+  les outils du tour n'ont peut-être pas lancée est dite ainsi ;
+- sinon « non exécuté » : une lecture, ou une action d'ordinateur dont aucune réponse n'est
+  enregistrée, en général parce que le tour ne l'a pas lancée. Si elle était partie et que sa réponse
+  n'est pas encore enregistrée à la reprise (le tour arrêté par son délai pendant qu'elle
+  s'exécutait), elle est dite « non exécuté » quand même : un cas rare, qui reste.
+
+Une réponse « non exécuté » enregistrée pour une telle étape n'est pas reprise : c'était une
+supposition, pas un constat.
 
 **À l'écran (#454).** L'étape réparée dit à l'agent, dans sa langue, ce qu'on en sait : « …,
 peut-être fait » avec « Peut-être exécuté. Aucun résultat n'est revenu, mais l'action a pu avoir
