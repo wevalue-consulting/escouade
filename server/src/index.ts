@@ -969,10 +969,12 @@ const retentionSweeps = startRetentionSweeps(
  * Whose computer a Bot runs on: the person it acts for, unless the Bot is isolated and its owner
  * still holds the switch (`runsIsolated`, agents/isolation.ts). A provider that cannot make a
  * computer for one Bot (the one shared computer) gives every Bot a seat for the person instead.
+ * Escouade (#605) : un collègue IA privé publié n'est isolé que pour son propriétaire.
  */
 const computerSeats = computerProvider
   ? createComputerSeatResolver({
-      runsIsolated: (botId) => runsIsolated(database, botId),
+      runsIsolated: (botId, personId) =>
+        runsIsolated(database, botId, personId),
       bot: botOwnership(database),
       canIsolate: computerProvider.isolation === "per-person",
     })

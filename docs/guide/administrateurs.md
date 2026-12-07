@@ -2760,8 +2760,15 @@ pour chaque personne : connecter l'un ne connecte pas l'autre. Mais le profil n'
   tout-en-un comprise), un seul ordinateur sert toutes les personnes : une commande peut lire les
   sessions des autres personnes, et aucun collègue IA ne peut y être isolé. Pour séparer les
   personnes, donnez-leur un ordinateur chacune (superviseur) ;
-- **un collègue IA Isolé** (avec le superviseur) a son propre ordinateur, partagé par tous ceux qui
-  l'utilisent : une connexion faite pour lui vaut pour eux tous.
+- **un collègue IA Isolé** (avec le superviseur) a son propre ordinateur. **Public**, il le partage
+  avec tous ceux qui l'utilisent : une connexion faite pour lui vaut pour eux tous. **Privé et
+  publié** (à l'équipe, à des personnes ou à des groupes), son ordinateur reste à son propriétaire
+  seul (#605). Les personnes de la publication n'ont pas d'ordinateur avec lui, et un administrateur
+  qui lui parle ou en prend la main travaille sur son propre ordinateur, sans les sessions du
+  propriétaire. La carte de publication le dit au propriétaire. La règle est relue à chaque tour :
+  publier ou retirer la publication change d'ordinateur dès le tour suivant. **Privé et non
+  publié**, il reste à son propriétaire, mais un administrateur qui l'utilise travaille encore sur
+  cet ordinateur, dans les sessions du propriétaire.
 
 Supprimer un identifiant ne déconnecte pas le collègue IA. **Réinitialiser**, sur une ligne
 d'**Administration → Ordinateurs**, déconnecte de tout les collègues IA de cette ligne ; la personne

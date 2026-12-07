@@ -11,9 +11,13 @@ import type { AgentActor } from "./profile-types";
  *
  * Seeing a Bot is not enough. A Team Bot reaches teammates through its owner's publication, and a
  * teammate chats with it and it still acts for them through its own governed tools, but only the
- * owner (or an administrator) sees its screen or takes control: an isolated Team Bot's one computer
- * carries the sites its owner signed into, through the password manager or by hand. A public Bot is
- * there for everyone who can sign in, so each of them may work its browser on their own seat.
+ * owner (or an administrator) sees its screen or takes control. A public Bot is there for everyone
+ * who can sign in, so each of them may work its browser on their own seat.
+ *
+ * Escouade (#605) : un collègue IA « Isolé » privé et publié n'a plus un seul ordinateur. Son
+ * ordinateur à lui, qui porte les sites où son propriétaire s'est connecté, n'est que pour son
+ * propriétaire (`runsIsolated`, agents/isolation.ts) : un administrateur qui le prend en main le
+ * fait sur son propre siège, et un membre de la publication n'en a aucun, par cette règle-ci.
  */
 export function canUseComputer(
   profile: { visibility: string; ownerUserId: string | null } | null,
