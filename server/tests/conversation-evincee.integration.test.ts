@@ -18,7 +18,12 @@ import {
   type RunAgentInput,
 } from "@ag-ui/client";
 import { ɵGLOBAL_STORE, ɵINMEMORY_DEFAULTS } from "@copilotkit/runtime/v2";
-import { MAYBE_RUN, maybeRun } from "@openbot/shared/approval-outcomes";
+import {
+  MAYBE_RUN,
+  maybeRun,
+  WITHDRAWN_APPROVALS_OFF,
+  WITHDRAWN_RULE_ALLOWS,
+} from "@openbot/shared/approval-outcomes";
 import { count, eq, inArray } from "drizzle-orm";
 import { lastValueFrom, of, toArray } from "rxjs";
 import { createActorAgentResolver } from "../src/agents/agent-resolver";
@@ -1024,6 +1029,82 @@ describe("keepHistory", () => {
         m("u3"),
       ]),
     ).toEqual([...base, m("u3")]);
+  });
+
+  /*
+   * #516 : une demande retirée pendant qu'elle attendait la personne n'a rien exécuté. Un autre tour
+   * de la même conversation, passé pendant l'attente, a pu écrire « peut-être exécuté » pour son appel
+   * (`sanitizeSeededHistory`, #454). La reprise du retrait apporte ce qui s'est passé : sa réponse
+   * remplace le « peut-être », et, écrite d'abord, elle reste. Au rang 1, à égalité avec le « peut-être »,
+   * la base gardait le sien : le fil disait « peut-être fait » d'une action qui n'avait pas eu lieu.
+   */
+  test("une demande retirée remplace le « peut-être exécuté » écrit pendant l'attente, et reste (#516)", () => {
+    for (const retrait of [WITHDRAWN_APPROVALS_OFF, WITHDRAWN_RULE_ALLOWS]) {
+      const peutEtre = [
+        m("u1"),
+        caller("a", "x"),
+        answer("maybe-run:x", "x", MAYBE_RUN),
+        m("u2"),
+      ];
+      expect(
+        keepHistory(peutEtre, [
+          m("u1"),
+          caller("a", "x"),
+          answer("retrait", "x", retrait),
+        ]),
+      ).toEqual([
+        m("u1"),
+        caller("a", "x"),
+        answer("retrait", "x", retrait),
+        m("u2"),
+      ]);
+      const retire = [
+        m("u1"),
+        caller("a", "x"),
+        answer("retrait", "x", retrait),
+        m("u2"),
+      ];
+      expect(
+        keepHistory(retire, [
+          m("u1"),
+          caller("a", "x"),
+          answer("maybe-run:x", "x", MAYBE_RUN),
+          m("u3"),
+        ]),
+      ).toEqual([...retire, m("u3")]);
+    }
+  });
+
+  test("un vrai résultat ne cède pas à une demande retirée, ni un « non exécuté » à elle (#516)", () => {
+    const vrai = [
+      m("u1"),
+      caller("a", "x"),
+      answer("vrai", "x", "Invitation créée."),
+      m("u2"),
+    ];
+    expect(
+      keepHistory(vrai, [
+        m("u1"),
+        caller("a", "x"),
+        answer("retrait", "x", WITHDRAWN_RULE_ALLOWS),
+        m("u3"),
+      ]),
+    ).toEqual([...vrai, m("u3")]);
+    // La réparation de l'app (« non exécuté », une supposition) ne remplace pas le retrait.
+    const retire = [
+      m("u1"),
+      caller("a", "x"),
+      answer("retrait", "x", WITHDRAWN_APPROVALS_OFF),
+      m("u2"),
+    ];
+    expect(
+      keepHistory(retire, [
+        m("u1"),
+        caller("a", "x"),
+        answer("nr", "x", notRunYet),
+        m("u3"),
+      ]),
+    ).toEqual([...retire, m("u3")]);
   });
 
   /*

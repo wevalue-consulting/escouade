@@ -182,3 +182,54 @@ describe("what an accepted hop answers with", () => {
     expect(said as string).toStartWith(HANDED_OVER);
   });
 });
+
+/**
+ * Escouade (#516) : la mesure qui met le relais parmi les travaux qui peuvent continuer après l'arrêt
+ * du tour (`MAY_STILL_RUN`, `shared/unanswered-calls.ts`).
+ *
+ * Le tour qui s'arrête (son délai, un Stop) arrête son agent et donne le signal d'arrêt à ses outils ;
+ * il n'attend pas qu'ils finissent, puis rend la conversation. Le relais n'écoute pas ce signal : coupé
+ * pendant l'appel, il peut partir après le tour (ici, rien ne le retient : ni validation, ni partage
+ * privé, ni refus du bureau des relais), et sa réponse n'arrive jamais dans la conversation. Le tour
+ * suivant le lit sans réponse alors que l'autre collègue IA travaille, ou va travailler, et répondra
+ * plus tard : « vérifie avant de refaire » n'y verrait rien encore.
+ */
+describe("Escouade (#516) : un relais coupé par l'arrêt du tour", () => {
+  test("part quand même, après le tour, et l'autre collègue IA répond plus tard", async () => {
+    let laisserPartir = () => {};
+    const held = new Promise<void>((resolve) => {
+      laisserPartir = resolve;
+    });
+    const sent: string[] = [];
+    const tool = handoffTool({
+      desk: {
+        send: async (input) => {
+          await held;
+          sent.push(input.target);
+          return ALLOWED;
+        },
+      },
+      from: FROM,
+      hasSomebodyToAsk: true,
+      maxDepth: 1,
+      maxPerRun: 3,
+    });
+    const stop = new AbortController();
+
+    const relais = tool?.execute(
+      { bot: "researcher", task: "find it" },
+      { toolCallId: "call_relais", signal: stop.signal },
+    );
+    // Le tour s'arrête pendant l'appel : rien n'est encore parti.
+    stop.abort();
+    await Bun.sleep(10);
+    expect(sent).toEqual([]);
+
+    // Le relais part après le tour, et dit que la réponse viendra plus tard.
+    laisserPartir();
+    const said = await relais;
+    expect(sent).toEqual(["researcher"]);
+    expect(said as string).toStartWith(HANDED_OVER);
+    expect(said as string).toContain("its answer arrives later");
+  });
+});
