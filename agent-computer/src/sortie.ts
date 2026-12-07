@@ -58,7 +58,7 @@ export type SortieHotes =
 
 const SYNTAXE =
   "écrivez un nom (albert.api.etalab.gouv.fr, qui admet aussi les noms en dessous), " +
-  "*.gouv.fr pour les seuls noms en dessous, une adresse ou une plage (10.0.0.0/8), " +
+  "*.gouv.fr pour les seuls noms en dessous, une adresse (172.20.0.5:8000, de préférence seule et avec son port) ou une plage, " +
   "chacun suivi s'il le faut d'un port (:443) ou d'une suite de ports (:8000-8100), " +
   "ou * pour tout l'internet public";
 
@@ -189,6 +189,11 @@ export function serviceRefuse(raw: string | undefined): string | null {
   }
 }
 
+/** Ce que dit un refus de la garde des adresses, et ce que le journal conseille alors. */
+const MOTIF_GARDE = "un nom de SORTIE_HOTES ne mène qu'à l'internet public";
+const CONSEIL_GARDE =
+  "Le nom est déjà admis : pour ouvrir ce service, l'exploitant écrit aussi son adresse dans SORTIE_HOTES, seule et avec son port (172.20.0.5:8000), plutôt qu'une plage, qu'il ouvrirait en entier à tous les ordinateurs.";
+
 /**
  * La garde des adresses (revue de la PR 553, décision du pilote) : après résolution, une adresse
  * privée, de bouclage, de lien local ou réservée, celles des services de la composition comprises, est
@@ -225,7 +230,7 @@ export function gardeDesAdresses(
     );
     return hors === undefined
       ? null
-      : `${host} se résout en ${hors}, une adresse privée ou réservée : un nom de SORTIE_HOTES ne mène qu'à l'internet public, ou à une adresse ou une plage que la liste écrit.`;
+      : `${host} se résout en ${hors}, une adresse privée ou réservée : ${MOTIF_GARDE}, ou à une adresse ou une plage que la liste écrit.`;
   };
 }
 
@@ -332,7 +337,7 @@ export async function demarrerSortie(
     listenHost: env.SORTIE_ECOUTE?.trim() || "0.0.0.0",
     onRefusal: ({ host, port: portVise, reason }) =>
       journal(
-        `sortie : connexion refusée vers ${isIP(host) === 6 ? `[${host}]` : host}:${portVise}. ${reason} Pour l'ouvrir, l'exploitant l'ajoute à SORTIE_HOTES.`,
+        `sortie : connexion refusée vers ${isIP(host) === 6 ? `[${host}]` : host}:${portVise}. ${reason} ${reason.includes(MOTIF_GARDE) ? CONSEIL_GARDE : "Pour l'ouvrir, l'exploitant l'ajoute à SORTIE_HOTES."}`,
       ),
     checkAddresses: gardeDesAdresses(admis),
     ownRoutes: routesDeSortie(admis, {

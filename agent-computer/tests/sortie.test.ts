@@ -367,7 +367,7 @@ describe("le mandataire, de bout en bout sur la boucle locale", () => {
       "HTTP/1.1 403",
     );
     expect(journal.at(-1)).toBe(
-      `sortie : connexion refusée vers site.test:${port}. site.test se résout en 127.0.0.1, une adresse privée ou réservée : un nom de SORTIE_HOTES ne mène qu'à l'internet public, ou à une adresse ou une plage que la liste écrit. Pour l'ouvrir, l'exploitant l'ajoute à SORTIE_HOTES.`,
+      `sortie : connexion refusée vers site.test:${port}. site.test se résout en 127.0.0.1, une adresse privée ou réservée : un nom de SORTIE_HOTES ne mène qu'à l'internet public, ou à une adresse ou une plage que la liste écrit. Le nom est déjà admis : pour ouvrir ce service, l'exploitant écrit aussi son adresse dans SORTIE_HOTES, seule et avec son port (172.20.0.5:8000), plutôt qu'une plage, qu'il ouvrirait en entier à tous les ordinateurs.`,
     );
     // Vers une adresse privée, celle d'un service de la composition par exemple.
     reponse = ["10.20.30.40"];
@@ -413,6 +413,29 @@ describe("le mandataire, de bout en bout sur la boucle locale", () => {
     );
     expect(await connectThrough(ecrite.port, "site.test:22")).toStartWith(
       "HTTP/1.1 403",
+    );
+  });
+
+  test("un nom admis dont la résolution est vide est refusé, au lieu d'être joint par son nom", async () => {
+    setEgressResolver(async () => []);
+    const journal: string[] = [];
+    const demarre = await demarrerSortie(
+      { SORTIE_HOTES: "localhost vide.test", SORTIE_ECOUTE: "127.0.0.1" },
+      { journal: (ligne) => journal.push(ligne), port: 0 },
+    );
+    if (!demarre.ok) throw new Error(demarre.erreur);
+    // Sans adresse vérifiée, le mandataire se connecterait par le nom, après une seconde résolution
+    // que la garde ne verrait pas : `localhost` mènerait à la boucle locale.
+    for (const nom of ["localhost", "vide.test"]) {
+      const refus = await connectThrough(demarre.port, `${nom}:443`);
+      expect({ nom, refus: refus.split("\r\n")[0] }).toEqual({
+        nom,
+        refus: "HTTP/1.1 403 Forbidden",
+      });
+      expect(refus).toContain(`${nom} could not be resolved.`);
+    }
+    expect(journal.at(-1)).toStartWith(
+      "sortie : connexion refusée vers vide.test:443. vide.test could not be resolved.",
     );
   });
 

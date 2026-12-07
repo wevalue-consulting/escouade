@@ -1320,8 +1320,18 @@ export async function startEgressFilter(
     direct: boolean,
   ): Promise<EgressDecision & { addresses?: string[] }> => {
     const decision = await decide(botId, host, port, direct);
-    if (!decision.allowed || !options.checkAddresses || !decision.addresses)
-      return decision;
+    if (!decision.allowed || !options.checkAddresses) return decision;
+    if (!decision.addresses) {
+      /*
+       * Un nom que ce filtre va joindre lui-même, sans adresse vérifiée (une résolution vide) : il s'y
+       * connecterait par le nom, après une seconde résolution que la garde ne verrait pas. Refusé.
+       * Derrière un proxy amont, c'est lui qui résout : rien à garder ici.
+       */
+      const named = isIP(normalizeHost(host)) === 0;
+      return direct && named
+        ? { allowed: false, reason: REFUSALS.unresolved.anyone(host) }
+        : decision;
+    }
     const reason = options.checkAddresses({
       host: normalizeHost(host),
       port,
