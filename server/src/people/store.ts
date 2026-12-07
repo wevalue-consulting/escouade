@@ -79,7 +79,7 @@ export type PeopleStore = {
   retireOwned: (
     userId: string,
     revokedBy: string,
-  ) => Promise<void | { notRecorded?: number }>;
+  ) => Promise<{ notRecorded?: number }>;
   restore: (userId: string) => Promise<void>;
   find: (userId: string) => Promise<Person | undefined>;
   isRevoked: (email: string) => Promise<boolean>;

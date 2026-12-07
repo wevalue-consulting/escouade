@@ -330,9 +330,42 @@ ligne.
     avec l'identifiant, le connecteur, la personne, l'administrateur et la réponse du fournisseur,
     sans jeton ni adresse). La page **Identifiants** demande confirmation avant **Révoquer**, puis
     dit en français ce qui s'est passé chez le fournisseur : accepté, non confirmé (« Non abouti »
-    au registre, avec où couper l'accès), ou sans révocation possible (#494). La révocation par un
-    administrateur n'éprouve pas l'autre connecteur de La Suite de la personne, comme le fait sa
-    propre déconnexion : la page dit seulement qu'il a pu tomber.
+    au registre, avec où couper l'accès), ou sans révocation possible (#494). Le registre en échec y
+    est dit à part : « Le registre n'a pas pu inscrire cette révocation : elle a bien eu lieu, et le
+    journal du serveur la garde » (#522). **La révocation par un administrateur éprouve l'autre
+    connecteur de La Suite de la personne (#522)**, comme sa propre déconnexion depuis #464, par le
+    même chemin et avec la même borne : après une révocation acceptée de Docs ou de Fichiers, et
+    seulement alors, un renouvellement au point de jetons du fournisseur d'identité, celui que
+    chaque appel contacte déjà (15 secondes au plus). Sur `invalid_grant`, son jeton est révoqué au
+    coffre ; la page **Identifiants** nomme le connecteur tombé, et le registre le porte
+    (`sessionSiblingsEnded` sur `credential.revoked`). Sinon rien n'en est dit. Un coffre illisible
+    pendant l'épreuve ne change rien à la révocation, et le journal du serveur l'écrit
+    (`oauth-session-sibling-unchecked`, qui dit alors qu'un administrateur a révoqué).
+  - **Ce que l'administrateur voit quand le registre échoue (#522).** Règle : une révocation qui
+    a eu lieu se dit comme faite, même si son registre échoue ; le registre en échec se dit à part,
+    jamais en silence. Seule l'inscription au registre est rattrapée : une panne du coffre ou de sa
+    transaction remonte comme avant, puisqu'elle peut laisser un jeton valable.
+    - **Retrait d'une personne** (Personnes › Retirer) **et retrait d'un connecteur** : la boucle
+      va au bout. Avant #522, un registre qui échouait sur un accès arrêtait le retrait : les
+      jetons suivants restaient valables chez le fournisseur et au coffre, et seul un second retrait
+      finissait le travail, sans que rien ne le dise. Désormais chaque accès est révoqué ; la
+      réponse compte les lignes que le registre n'a pas pu inscrire (`notRecorded`), et la page
+      Personnes ou celle du connecteur l'affiche en alerte : « Le registre n'a pas pu inscrire N
+      étapes de ce retrait. Elles ont bien eu lieu, et le journal du serveur garde ce que le
+      registre n'a pas pu écrire. » Chaque ligne manquée est au journal du serveur
+      (`connector-retire-not-recorded` pour une personne, `connector-removal-not-recorded` pour un
+      connecteur), avec le genre de l'événement, sa cible et son contenu tel que le registre l'aurait
+      écrit : identifiants et mots d'une liste fermée, jamais un jeton ni une adresse. Rien n'est
+      redemandé au fournisseur. Le retrait par l'annuaire (SCIM) n'a pas d'administrateur à qui le
+      dire : seul le journal du serveur l'écrit.
+    - **Révocation d'un identifiant** (Identifiants › Révoquer) : le jeton d'une personne comme tout
+      autre identifiant (une clé de modèle, par exemple) répond comme révoqué, avec le registre en
+      échec dit à part. Avant #522, un identifiant qui n'est pas le jeton d'une personne faisait
+      répondre une erreur (500) alors qu'il était révoqué, puis un 404 au second clic. Le journal
+      du serveur écrit `credential-revoke-not-recorded` (l'identifiant et l'administrateur), ou
+      `oauth-admin-revoke-not-recorded` pour le jeton d'une personne.
+    - **Déconnexion par la personne** : inchangée depuis #464, la page dit ce qui s'est passé et le
+      journal du serveur garde l'échec (`oauth-disconnect-not-recorded`).
 - **Quand une personne reconnecte un connecteur (#354)** : le nouveau jeton de rafraîchissement
   remplace l'ancien dans le coffre. Une fois le nouveau rangé, Escouade révoque l'ancien chez le
   fournisseur, sans que la personne attende, avec la même porte que le jeton refusé (10 secondes au

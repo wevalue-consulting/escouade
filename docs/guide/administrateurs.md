@@ -2171,16 +2171,37 @@ page dit en français ce qui s'est passé : pour le jeton d'une personne, si le 
 l'accès, s'il ne l'a pas confirmé (la ligne est alors « Non abouti » au registre, et la page dit où
 la personne peut couper l'accès), ou s'il n'y a rien à révoquer chez lui (Microsoft 365 : la
 personne retire son consentement dans « Mes applications » ; Docs ou Fichiers sans la variable : le
-jeton y reste valable jusqu'à son expiration). Pour Docs et Fichiers, la page prévient que l'autre
-connexion de La Suite de la personne, faite depuis la même session, a pu tomber avec. Si le
-registre ne peut pas écrire la ligne, la révocation reste faite et la page le dit ; l'échec est
-écrit au journal du serveur (`oauth-admin-revoke-not-recorded`, sans jeton ni adresse), seule
-trace de cette révocation.
+jeton y reste valable jusqu'à son expiration). Pour Docs et Fichiers, Escouade éprouve ensuite
+l'autre connecteur de La Suite de la personne, comme sa propre déconnexion le fait (#522) : s'il
+est tombé avec, faute de session chez le fournisseur d'identité, la page le nomme (« Sa connexion
+Fichiers est tombée avec : elle devra la reconnecter si un collègue IA en a besoin ») et le
+registre le porte ; sinon elle n'en dit rien. Si le registre ne peut pas écrire la ligne, la
+révocation reste faite et la page le dit à part (« Le registre n'a pas pu inscrire cette
+révocation : elle a bien eu lieu, et le journal du serveur la garde », #522) ; l'échec est écrit
+au journal du serveur (`oauth-admin-revoke-not-recorded`, sans jeton ni adresse), seule trace de
+cette révocation. Il en va de même pour tout autre identifiant, une clé de modèle par exemple :
+révoqué, il est dit révoqué, même quand le registre échoue (`credential-revoke-not-recorded` au
+journal du serveur). Avant #522, la page affichait alors une erreur.
+
+**La page Identifiants nomme ce que ses clés désignent (#522).** Une ligne rangée sous un connecteur
+montre son titre, celui de la page Connecteurs, au lieu de sa clé (`google-drive`) ; le jeton d'une
+personne montre son nom, ou son adresse si elle n'en a pas, comme la page Personnes, au lieu de son
+identifiant. Rien d'autre n'est montré. Un connecteur retiré ou une personne effacée n'ont plus de
+nom à donner : la page garde alors la clé.
 
 **Retirer une personne ou un connecteur pendant qu'un collègue IA s'en sert (#494).** Le retrait
 révoque chaque jeton sous le verrou que prend son renouvellement : un renouvellement en cours finit
 d'abord, et c'est le jeton qu'il vient d'obtenir qui est révoqué chez le fournisseur. Le retrait
 peut donc attendre ce renouvellement, 10 secondes au plus par jeton.
+
+**Un registre qui échoue pendant un retrait (#522).** Le retrait d'une personne ou d'un connecteur
+va au bout : chaque accès est révoqué, même quand le registre ne peut pas inscrire l'un d'eux. La
+page **Personnes**, ou celle du connecteur, le dit alors à part, en alerte : « Le registre n'a pas
+pu inscrire N étapes de ce retrait. Elles ont bien eu lieu, et le journal du serveur garde ce que le
+registre n'a pas pu écrire. » Le journal du serveur porte une ligne par étape manquée
+(`connector-retire-not-recorded` ou `connector-removal-not-recorded`), sans jeton ni adresse.
+Recommencer le retrait n'est pas nécessaire : rien n'est resté en place. Avant #522, le retrait
+s'arrêtait au premier échec du registre, et les accès suivants restaient valables.
 
 **Une reconnexion (#354).** Le nouveau jeton remplace l'ancien dans le coffre, mais Escouade ne
 révoque pas l'ancien chez Notion, par arbitrage du pilote. Que cette révocation ne retire pas aussi
