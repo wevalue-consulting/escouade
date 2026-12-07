@@ -2459,8 +2459,13 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   collègues IA ne joignent aucun site » tant qu'aucune liste n'est posée ; chaque site ajouté, chaque
   politique de groupe et un éventuel « Autoriser tout accès au réseau » sont des ouvertures à relire.
 - Le plafond réseau des ordinateurs, dans la composition avec le serveur dedans (#550) :
-  - `SORTIE_HOTES` : chaque hôte nommé, et `*`, sont des ouvertures du déploiement à relire ; chaque
-    adresse ou plage privée écrite l'est plus encore, car elle ouvre un service interne ;
+  - `SORTIE_HOTES` : chaque hôte nommé, et `*`, sont des ouvertures du déploiement à relire. Chaque
+    adresse ou plage privée écrite l'est plus encore : elle ouvre chacune de ses adresses à tous les
+    ordinateurs, à leur terminal compris, qui joint `sortie` sans passer par la liste de l'écran. Une
+    plage qui couvre les réseaux de la composition (`172.16.0.0/12`, ou `10.0.0.0/8` sur un démon
+    dont les réseaux sont en 10.x) leur rouvre le superviseur et sa socket Docker, les agents, SPIRE
+    et l'hôte Docker, et « ni accès à l'hôte » ne tient plus. Attendu : des adresses seules, chacune
+    avec son port (`172.20.0.5:8000`) ;
   - `docker network inspect <COMPUTER_NAMESPACE>-ordinateurs` montre `"Internal": true`,
     `"EnableIPv6": false`, les options `com.docker.network.bridge.gateway_mode_ipv4` et
     `com.docker.network.bridge.gateway_mode_ipv6` à `isolated`, et aucune passerelle dans aucune
