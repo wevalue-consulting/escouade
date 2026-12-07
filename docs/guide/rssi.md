@@ -1517,10 +1517,13 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   caractère qu'elle casserait (vérifié contre Postgres par
   `server/tests/plugin-store.integration.test.ts`). Depuis #460, cela vaut pour l'échec qu'un outil
   rapporte ; une erreur qu'il lève suit la règle du point suivant. **L'échec rapporté n'est que
-  borné et bien formé.** Celui d'un connecteur d'Escouade est déjà passé par la règle du détail
-  d'une erreur. Celui d'un serveur MCP distant, de Composio ou d'Arcade est le texte du tiers tel
-  quel, adresse comprise. Il en va de même de la vérification d'une connexion qui n'aboutit pas
-  (`unreachable` de `mcp.connection_verified`). Ces deux écritures sont suivies par #472.
+  borné et bien formé** : le registre ne lui retire pas d'adresse. Celui d'un serveur MCP distant,
+  de Composio ou d'Arcade est le texte du tiers tel quel, adresse comprise. Deux connecteurs
+  d'Escouade, Microsoft 365 et Grist, y recopient la phrase du refus de leur fournisseur : mise sur
+  une ligne, bornée à 300 caractères et échappée, mais avec l'adresse qu'elle porte. Il en va de
+  même de la vérification d'une connexion Composio qui n'aboutit pas (`unreachable` de
+  `mcp.connection_verified`), qui garde le texte que rend le transport de Composio. Ces écritures
+  sont suivies par #472.
 - **Ce que le registre garde d'une erreur qu'un outil lève** (#460, point 1). Quand l'appel lève
   (un serveur MCP distant, un courtier, le runtime, un jeton que le fournisseur refuse), la ligne
   `mcp.call_failed` écrivait son message brut : borné à 400 caractères, mais sur plusieurs lignes,
