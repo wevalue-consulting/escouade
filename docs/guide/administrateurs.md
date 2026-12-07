@@ -2067,7 +2067,7 @@ en attente.
 Un administrateur qui voit la carte d'une application dans une conversation, ou la page d'un
 collègue IA, a le bouton **Donner à …** (ou **Activer et donner à …**) à la place de **Demander
 l'accès**. Il fait ce que fait **Valider**, et ne donne donc que les lectures. Une ligne sous le
-bouton le dit (#657) : « Seules les actions en lecture seule de … seront données à … ».
+bouton le dit (#657) : « … ne recevra que les actions en lecture seule de … ».
 
 **Un don vaut pour toutes les personnes (#561).** Une application se donne au collègue IA, pas à
 une personne : un seul don vaut pour toutes celles qui lui parlent. Dès qu'un collègue IA reçoit une

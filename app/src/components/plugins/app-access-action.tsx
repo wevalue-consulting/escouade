@@ -321,7 +321,7 @@ function AdminAction({
           id={readsOnly}
         >
           {t(
-            `Seules les actions en lecture seule de ${name} seront données à ${bot}. Choisissez les autres sur la page du collègue IA, sous ${name}.`,
+            `${bot} ne recevra que les actions en lecture seule de ${name}. Choisissez les autres sur la page du collègue IA, sous ${name}.`,
             `Only ${name}'s read-only actions will be given to ${bot}. Choose any others on the Bot's page under ${name}.`,
           )}
         </p>

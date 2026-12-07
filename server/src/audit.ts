@@ -441,13 +441,14 @@ export const auditEventTypes = [
   /*
    * Escouade (#561) : une demande en attente fermée sans qu'on la valide, parce que le collègue IA
    * qu'elle nomme tenait déjà l'application qu'elle demande, donnée pour la demande d'une autre
-   * personne, depuis la page de l'application ou par son propriétaire (`SATISFIED_BY`,
+   * personne, depuis la page de l'application, par son propriétaire, ou d'office (#657 : Routines,
+   * et dans l'édition personnelle chaque application, `personal-defaults.ts`) (`SATISFIED_BY`,
    * `plugins/app-access.ts`). Rien n'est donné par cette ligne : le don a la sienne. Escouade
    * (#597) : la clôture est celle du déploiement (`initiator` `deployment`, sans acteur), et le don
    * qui l'a précédée est cité dans `after` (`SettleCause` : qui, par où, quelle application, quelles
-   * actions, quelle demande validée). Cible la clé de l'application ; charge `request`, `app`,
-   * `bot`, `kind`, `requestedBy`, `after`, et `held`, les lectures et les écritures que le collègue
-   * IA tient de l'application de la demande.
+   * actions, quelle demande validée ; `via` `defaults` pour un don d'office). Cible la clé de
+   * l'application ; charge `request`, `app`, `bot`, `kind`, `requestedBy`, `after`, et `held`, les
+   * lectures et les écritures que le collègue IA tient de l'application de la demande.
    */
   "app_access.satisfied",
   /*
