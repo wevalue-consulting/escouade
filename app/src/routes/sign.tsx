@@ -103,11 +103,13 @@ function SignScreen() {
     signInRefusalForPerson(refusal),
   );
   /*
-   * Escouade (#510) : la phrase affichée est-elle encore celle du refus lu dans l'adresse ? Tenu à
-   * part de `refusal`, que le routeur garde même une fois `error` retiré de l'adresse : la prochaine
-   * tentative remplace la phrase, et ce qui en dépend revient.
+   * Escouade (#510, revue de la PR 515) : le code du refus lu à l'ouverture, tant que sa phrase est
+   * affichée. Gardé ici, et non relu dans `refusal` : `@tanstack/history` prévient le routeur de
+   * chaque `history.replaceState`, et le routeur relit l'adresse. Une fois `error` retiré (plus bas),
+   * `refusal` redevient vide, alors que la phrase reste affichée. La prochaine tentative remplace la
+   * phrase, et ce code avec elle.
    */
-  const [refusalShown, setRefusalShown] = useState(refusal !== undefined);
+  const [shownRefusal, setShownRefusal] = useState(refusal);
   const { data: options } = useQuery(authProvidersQueryOptions());
   const providers = options?.providers ?? [];
   const [email, setEmail] = useState("");
@@ -134,7 +136,7 @@ function SignScreen() {
   /** Une nouvelle tentative : la phrase d'avant, refus compris, s'efface. */
   function startAttempt() {
     setError(null);
-    setRefusalShown(false);
+    setShownRefusal(undefined);
   }
 
   /*
@@ -288,10 +290,7 @@ function SignScreen() {
            * qu'elle est affichée.
            */}
           {options?.ssoRequired &&
-          !(
-            refusalShown &&
-            signInRefusalIs(refusal, SIGN_IN_REFUSAL_CODES.ssoRequired)
-          ) ? (
+          !signInRefusalIs(shownRefusal, SIGN_IN_REFUSAL_CODES.ssoRequired) ? (
             <p className="mb-3 text-center text-sm text-muted-foreground">
               {t(
                 "Votre organisation vous demande de vous connecter avec votre compte professionnel.",

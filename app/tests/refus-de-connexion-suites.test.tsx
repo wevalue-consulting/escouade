@@ -6,6 +6,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { SIGN_IN_REFUSAL_CODES } from "@openbot/shared/sign-in-refusals";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  createBrowserHistory,
   createMemoryHistory,
   createRootRoute,
   createRouter,
@@ -92,6 +93,49 @@ function renderSignAt(entry: string, options: { ssoRequired?: boolean } = {}) {
   );
   return {
     view,
+    user: userEvent.setup({ document: view.container.ownerDocument }),
+  };
+}
+
+/**
+ * Escouade (#510, revue de la PR 515) : la page avec l'historique du navigateur, comme dans
+ * l'application (`app/src/router.tsx` n'en donne pas d'autre). `@tanstack/history` prévient alors
+ * le routeur de chaque `history.replaceState`, et le routeur relit l'adresse : c'est ce qu'un
+ * historique en mémoire ne montre pas. Rend aussi le routeur, pour attendre qu'il ait relu.
+ */
+function renderSignInBrowser(
+  entry: string,
+  options: { ssoRequired?: boolean } = {},
+) {
+  setURL(`${ORIGIN}${entry}`);
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(authKeys.providers(), {
+    providers: ["proconnect"],
+    sso: true,
+    ssoRequired: options.ssoRequired ?? false,
+  });
+  queryClient.setQueryData(authKeys.currentUser(), null);
+  const root = createRootRoute();
+  const sign = Route.update({
+    id: "/sign",
+    path: "/sign",
+    getParentRoute: () => root,
+  } as never);
+  const router = createRouter({
+    routeTree: root.addChildren([sign]),
+    context: { queryClient },
+    history: createBrowserHistory(),
+  } as never) as unknown as {
+    state: { location: { search: Record<string, unknown> } };
+  };
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  return {
+    view,
+    router,
     user: userEvent.setup({ document: view.container.ownerDocument }),
   };
 }
@@ -239,4 +283,56 @@ test("à la tentative suivante, l'alerte part et le bandeau revient : rien de ce
   expect(view.container.textContent?.split(ORGANIZATION_EN).length ?? 0).toBe(
     2,
   );
+});
+
+/* Avec l'historique du navigateur, comme dans l'application. */
+
+const BROWSER_ENTRY = `/sign?error=${SIGN_IN_REFUSAL_CODES.ssoRequired}&flow_id=f%201%2F2&autre=a%20b#ancre`;
+
+test("avec l'historique du navigateur, le routeur relit l'adresse sans le refus, et la page dit toujours une seule fois que la connexion d'organisation est exigée", async () => {
+  const { view, router } = renderSignInBrowser(BROWSER_ENTRY, {
+    ssoRequired: true,
+  });
+  await view.findByRole("alert");
+  // Le refus quitte l'adresse, le reste demeure tel qu'il était écrit…
+  await waitFor(() =>
+    expect(window.location.search).toBe("?flow_id=f%201%2F2&autre=a%20b"),
+  );
+  expect(window.location.hash).toBe("#ancre");
+  // … et le routeur l'a relue : il ne voit plus `error`, mais garde le handle.
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      flow_id: "f 1/2",
+      autre: "a b",
+    }),
+  );
+  await waitFor(() =>
+    expect(view.container.textContent?.split(ORGANIZATION_EN).length ?? 0).toBe(
+      2,
+    ),
+  );
+  expect(view.getByRole("alert").textContent).toContain(
+    "not through that provider",
+  );
+});
+
+test("avec l'historique du navigateur, la tentative suivante efface l'alerte et rend le bandeau", async () => {
+  const { view, user, router } = renderSignInBrowser(BROWSER_ENTRY, {
+    ssoRequired: true,
+  });
+  await view.findByRole("alert");
+  await waitFor(() =>
+    expect("error" in router.state.location.search).toBe(false),
+  );
+  await user.type(
+    await view.findByPlaceholderText(/you@company.com/),
+    "agent@administration.test",
+  );
+  await user.click(view.getByText(/Continue with your company account/));
+  await waitFor(() => expect(view.queryByRole("alert")).toBeNull());
+  expect(view.container.textContent?.split(ORGANIZATION_EN).length ?? 0).toBe(
+    2,
+  );
+  // Le handle est toujours celui de l'adresse, encodé dans l'adresse de refus.
+  expect(started.at(-1)?.[3]).toBe(`${ORIGIN}/sign?flow_id=f%201%2F2`);
 });
