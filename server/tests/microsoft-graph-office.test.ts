@@ -234,7 +234,7 @@ describe("read_file et les documents Word ou OpenDocument", () => {
       "grand-livre.xlsx\n(classeur Excel)\n\n## Feuille 1 sur 2 : « Grand livre »\n\n'Grand livre'!A1 = 0",
     );
     expect(result.text).toMatch(
-      /\n\n\[Classeur coupé : limite de 19000 caractères atteinte dans la feuille 1 sur 2, à la cellule ([AB]\d+)\. La suite de cette feuille et les feuilles suivantes n'ont pas été lues, ni les commentaires des cellules\. Pour lire la suite : startSheet 1 et startCell \1, la lecture reprend à cette cellule, entière\.\]$/,
+      /\n\n\[Classeur coupé : limite de 19000 caractères atteinte dans la feuille 1 sur 2, à la cellule ([AB]\d+)\. La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière\. La suite de cette feuille et les feuilles suivantes n'ont pas été lues, ni les commentaires des cellules\. Pour lire la suite : startSheet 1 et startCell \1, la lecture reprend à cette cellule, entière\.\]$/,
     );
   });
 
@@ -244,7 +244,7 @@ describe("read_file et les documents Word ou OpenDocument", () => {
     expect(first.truncated).toBe(true);
     expect(first.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
     const found = first.text.match(
-      /\[Classeur coupé : limite de 19000 caractères atteinte dans la feuille 1 sur 2, à la cellule ([A-F]\d+)\..* Pour lire la suite : startSheet 1 et startCell \1, la lecture reprend à cette cellule, entière\.\]$/,
+      /\[Classeur coupé : limite de 19000 caractères atteinte dans la feuille 1 sur 2, à la cellule ([A-F]\d+)\. La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière\..* Pour lire la suite : startSheet 1 et startCell \1, la lecture reprend à cette cellule, entière\.\]$/,
     );
     const cut = found?.[1];
     if (!cut)
@@ -295,7 +295,7 @@ describe("read_file et les documents Word ou OpenDocument", () => {
     expect(second.text).not.toContain("Fonctionnement!");
     expect(second.text).not.toContain("Investissement!B700 =");
     expect(second.text).toMatch(
-      /\n\n\[Classeur lu à partir de la feuille 2 sur 2, cellule C700, ligne par ligne\. Ce qui précède n'a pas été lu dans cet appel : la feuille 1, les lignes 1 à 699 de la feuille 2, les cellules à gauche de C700 sur sa ligne, ni leurs commentaires\. Classeur coupé : limite de 19000 caractères atteinte dans la feuille 2 sur 2, à la cellule ([A-F]\d+)\. La suite n'a pas été lue, ni les commentaires des cellules\. Pour lire la suite : startSheet 2 et startCell \1, la lecture reprend à cette cellule, entière\.\]$/,
+      /\n\n\[Classeur lu à partir de la feuille 2 sur 2, cellule C700, ligne par ligne\. Ce qui précède n'a pas été lu dans cet appel : la feuille 1, les lignes 1 à 699 de la feuille 2, les cellules à gauche de C700 sur sa ligne, ni leurs commentaires\. Classeur coupé : limite de 19000 caractères atteinte dans la feuille 2 sur 2, à la cellule ([A-F]\d+)\. La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière\. La suite n'a pas été lue, ni les commentaires des cellules\. Pour lire la suite : startSheet 2 et startCell \1, la lecture reprend à cette cellule, entière\.\]$/,
     );
   });
 

@@ -585,8 +585,10 @@ function sheetCutSentence(
   if (readPercent >= 100) {
     return `Classeur coupé : limite de ${limits.maxCharacters} caractères atteinte. Toutes les valeurs ont été lues, mais pas tout ce qui les suit : la liste des cellules fusionnées, les commentaires ou la note sur le texte masqué peuvent manquer.`;
   }
+  // La cellule de coupe est la dernière commencée : sa ligne finit le texte, coupée (ou réduite à
+  // sa fin de ligne). Un montant coupé se lirait comme un montant entier : la note le dit (#658).
   const where = sheet
-    ? `dans la feuille ${sheet.index} sur ${sheet.count}, à la cellule ${sheet.cell}`
+    ? `dans la feuille ${sheet.index} sur ${sheet.count}, à la cellule ${sheet.cell}. La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière`
     : `vers ${readPercent} % du classeur`;
   const rest =
     sheet && sheet.index < sheet.count

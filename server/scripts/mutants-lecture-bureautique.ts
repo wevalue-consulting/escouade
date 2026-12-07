@@ -651,6 +651,14 @@ const MUTANTS: Mutant[] = [
     to: "",
     suites: [GOOGLE_DRIVE_SUITE],
   },
+  {
+    name: "la note ne dit pas que la ligne de la cellule de coupe est coupée : un montant tronqué passe pour entier",
+    group: "suite",
+    file: OFFICE_TEXT,
+    from: ". La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière`",
+    to: "`",
+    suites: [SHEETS_SUITE, GRAPH_SUITE],
+  },
 ];
 
 await jouerLesMutants(MUTANTS, { needsDatabase: new Set([ROUTES_SUITE]) });

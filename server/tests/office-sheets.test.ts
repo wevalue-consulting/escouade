@@ -772,7 +772,7 @@ describe("la coupe d'un classeur", () => {
     expect(read.value.text).not.toContain(`!A${row + 1} = `);
     const note = officeCutNote(read.value, { maxCharacters: 2_000 });
     expect(note).toBe(
-      `[Classeur coupé : limite de 2000 caractères atteinte dans la feuille 1 sur 2, à la cellule ${sheet?.cell}. La suite de cette feuille et les feuilles suivantes n'ont pas été lues, ni les commentaires des cellules.]`,
+      `[Classeur coupé : limite de 2000 caractères atteinte dans la feuille 1 sur 2, à la cellule ${sheet?.cell}. La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière. La suite de cette feuille et les feuilles suivantes n'ont pas été lues, ni les commentaires des cellules.]`,
     );
     expect(note).not.toContain("consignes");
   });
@@ -991,7 +991,7 @@ describe("la suite d'un classeur, à partir d'une feuille et d'une cellule (#658
         ? ""
         : `, les cellules à gauche de ${stop.cell} sur sa ligne`;
     expect(officeCutNote(next, { maxCharacters: 4_000 })).toBe(
-      `[Classeur lu à partir de la feuille 1 sur 2, cellule ${stop.cell}, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : les lignes 1 à ${row - 1} de la feuille 1${left}, ni leurs commentaires. Classeur coupé : limite de 4000 caractères atteinte dans la feuille 1 sur 2, à la cellule ${next.truncated.sheet.cell}. La suite de cette feuille et les feuilles suivantes n'ont pas été lues, ni les commentaires des cellules.]`,
+      `[Classeur lu à partir de la feuille 1 sur 2, cellule ${stop.cell}, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : les lignes 1 à ${row - 1} de la feuille 1${left}, ni leurs commentaires. Classeur coupé : limite de 4000 caractères atteinte dans la feuille 1 sur 2, à la cellule ${next.truncated.sheet.cell}. La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière. La suite de cette feuille et les feuilles suivantes n'ont pas été lues, ni les commentaires des cellules.]`,
     );
 
     // La deuxième feuille, à partir de la cellule voulue : les adresses sont celles du classeur.
@@ -1223,7 +1223,7 @@ describe("la suite d'un classeur, à partir d'une feuille et d'une cellule (#658
       throw new Error("pas coupé");
     const { cell } = next.truncated.sheet;
     expect(officeCutNote(next, { maxCharacters: 4_000, resumable: true })).toBe(
-      `[Classeur lu à partir de la feuille 2 sur 2, cellule A1, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : la feuille 1, ni leurs commentaires. Classeur coupé : limite de 4000 caractères atteinte dans la feuille 2 sur 2, à la cellule ${cell}. La suite n'a pas été lue, ni les commentaires des cellules. Pour lire la suite : startSheet 2 et startCell ${cell}, la lecture reprend à cette cellule, entière.]`,
+      `[Classeur lu à partir de la feuille 2 sur 2, cellule A1, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : la feuille 1, ni leurs commentaires. Classeur coupé : limite de 4000 caractères atteinte dans la feuille 2 sur 2, à la cellule ${cell}. La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière. La suite n'a pas été lue, ni les commentaires des cellules. Pour lire la suite : startSheet 2 et startCell ${cell}, la lecture reprend à cette cellule, entière.]`,
     );
   });
 

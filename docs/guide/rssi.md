@@ -1585,9 +1585,10 @@ qui lui est propre :
     document.
 - **La note de coupe ne contient aucun nom de feuille.** Elle est hors de l'enveloppe ; un nom de
   feuille vient du fichier. Elle dit le rang de la feuille et la cellule où la lecture s'est arrêtée
-  (« dans la feuille 2 sur 3, à la cellule C340 »), et le serveur revérifie ces trois valeurs (des
-  entiers bornés, une référence de cellule) avant de l'écrire : un enfant qui y glisserait un nom est
-  refusé.
+  (« dans la feuille 2 sur 3, à la cellule C340 »), puis que la ligne de cette cellule, en fin de
+  texte, est coupée (#658) : un montant tronqué ne passe pas pour entier. Le serveur revérifie ces
+  trois valeurs (des entiers bornés, une référence de cellule) avant de l'écrire : un enfant qui y
+  glisserait un nom est refusé.
 - **La suite d'un grand classeur** (#658). `read_file` de Microsoft 365 et de Fichiers, et
   `read_file_content` de Google Drive, acceptent `startSheet` (le rang de la feuille) et `startCell`
   (une cellule, comme `C340`). Le fichier est téléchargé et relu en entier par le même processus,
