@@ -11,6 +11,7 @@ import {
 import {
   NOT_RUN_AFTER_FAILURE,
   NOT_RUN_AFTER_STOP,
+  NOT_RUN_AFTER_TURN_STOPPED,
 } from "@openbot/shared/approval-outcomes";
 import { isDecisionTool } from "@openbot/shared/decision-tools";
 import {
@@ -105,6 +106,12 @@ export class HeadlessToolsMiddleware extends MiddlewareSansPerte {
      * l'arrêt. Lue avant chaque pas du modèle et avant chaque outil pas encore lancé.
      */
     private readonly arretDemande: () => boolean = () => false,
+    /**
+     * Escouade (#603) : vrai quand c'est une personne qui a arrêté le tour (son Stop), et non le
+     * tour lui-même. L'étape que l'arrêt trouve pas encore lancée le dit au modèle : il ne la refait
+     * que si la personne la redemande (`NOT_RUN_AFTER_STOP`).
+     */
+    private readonly arretParUnePersonne: () => boolean = () => false,
   ) {
     super();
     const names = tools.map((tool) => tool.definition.name);
@@ -299,7 +306,9 @@ export class HeadlessToolsMiddleware extends MiddlewareSansPerte {
             const refusal = early.has(call.id)
               ? undefined
               : this.arretDemande()
-                ? NOT_RUN_AFTER_STOP
+                ? this.arretParUnePersonne()
+                  ? NOT_RUN_AFTER_STOP
+                  : NOT_RUN_AFTER_TURN_STOPPED
                 : tools.get(call.function.name)?.component &&
                     calledTooEarly(messages, call.id, isComponent)
                   ? drawnTooEarlyAnswer(call.function.name)

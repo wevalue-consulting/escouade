@@ -870,11 +870,21 @@ export function createApprovalResumeTick(deps: {
                   );
               return;
             }
-            // Escouade (#603) : une routine dont le tour repris a été arrêté est sautée, pas réussie.
+            /*
+             * Escouade (#603) : une routine dont le tour repris a été arrêté n'a pas réussi. Arrêté
+             * par une personne : sautée, que la règle des dix échecs ne compte pas. Arrêté par son
+             * délai : en échec, compté dans la série, comme dans le lanceur des routines
+             * (`routines/runner.ts`). Comme pour tout échec d'une reprise, la règle elle-même (la
+             * première ligne, l'extinction) ne passe que par ce lanceur, au prochain passage.
+             */
             await database
               .update(routineRuns)
               .set({
-                status: arrete ? "skipped" : "succeeded",
+                status: arrete
+                  ? arrete.stoppedBy === "deadline"
+                    ? "failed"
+                    : "skipped"
+                  : "succeeded",
                 finishedAt: new Date(),
                 error: arrete ? routineArreteeParce(arrete) : null,
                 waiting: null,

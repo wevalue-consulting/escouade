@@ -7,7 +7,10 @@ import {
   EventType,
   type RunAgentInput,
 } from "@ag-ui/client";
-import { NOT_RUN_AFTER_STOP } from "@openbot/shared/approval-outcomes";
+import {
+  NOT_RUN_AFTER_STOP,
+  NOT_RUN_AFTER_TURN_STOPPED,
+} from "@openbot/shared/approval-outcomes";
 import { lastValueFrom, Observable, toArray } from "rxjs";
 import {
   type HeadlessTool,
@@ -101,7 +104,7 @@ const reponses = (events: BaseEvent[]) =>
       return [toolCallId, content];
     });
 
-test("un arrêt pendant un outil : il finit, l'outil suivant du pas ne part pas, et le modèle n'est pas rappelé", async () => {
+test("le Stop d'une personne pendant un outil : il finit, l'outil suivant du pas ne part pas, et le modèle n'est pas rappelé", async () => {
   let arret = false;
   const faits: string[] = [];
   const pas = new Pas(["computer_click", "computer_type"]);
@@ -115,6 +118,8 @@ test("un arrêt pendant un outil : il finit, l'outil suivant du pas ne part pas,
       outil("computer_type", faits),
     ],
     undefined,
+    () => arret,
+    // Une personne a arrêté le tour : l'étape pas lancée ne se refait que si elle la redemande.
     () => arret,
   );
 
@@ -138,7 +143,7 @@ test("un arrêt pendant un outil : il finit, l'outil suivant du pas ne part pas,
   ).toBe(false);
 });
 
-test("un arrêt tombé avant la fin du pas : les outils lancés à côté des autres ne partent pas non plus", async () => {
+test("un arrêt du tour lui-même tombé avant la fin du pas : les outils lancés à côté des autres ne partent pas non plus", async () => {
   let arret = false;
   const faits: string[] = [];
   const pas = new Pas(["lire_a", "lire_b"], () => {
@@ -159,9 +164,10 @@ test("un arrêt tombé avant la fin du pas : les outils lancés à côté des au
 
   expect(faits).toEqual([]);
   expect(pas.pas).toBe(1);
+  // Personne n'a demandé l'arrêt (son délai, une pause) : la voix commune des « Not run ».
   expect(reponses(events)).toEqual([
-    ["lire_a", NOT_RUN_AFTER_STOP],
-    ["lire_b", NOT_RUN_AFTER_STOP],
+    ["lire_a", NOT_RUN_AFTER_TURN_STOPPED],
+    ["lire_b", NOT_RUN_AFTER_TURN_STOPPED],
   ]);
 });
 

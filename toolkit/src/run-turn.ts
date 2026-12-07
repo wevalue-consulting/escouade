@@ -1100,7 +1100,12 @@ export function createTurnRunner(options: {
     );
     if (headlessTools.length > 0)
       agent.use(
-        new HeadlessToolsMiddleware(headlessTools, initiator, arretDemande),
+        new HeadlessToolsMiddleware(
+          headlessTools,
+          initiator,
+          arretDemande,
+          () => stoppedBySomebody,
+        ),
       );
     if (signal?.aborted) throw new Error("The headless turn was cancelled.");
 

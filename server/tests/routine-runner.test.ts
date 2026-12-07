@@ -305,9 +305,9 @@ describe("createRoutineRunner", () => {
   });
 
   /*
-   * Escouade (#603) : arrêtée par une personne ou par son délai, une routine n'a pas échoué. Sautée,
-   * sans rien dire dans la conversation, et la règle de fatigue ne la compte pas : `failures: 10`
-   * l'éteindrait si elle était comptée. Le registre dit l'arrêt.
+   * Escouade (#603) : arrêtée par une personne, une routine n'a pas échoué. Sautée, sans rien dire
+   * dans la conversation, et la règle de fatigue ne la compte pas : `failures: 10` l'éteindrait si
+   * elle était comptée. Le registre dit l'arrêt.
    */
   test("skips a firing whose turn a person stopped, says nothing and records the stop", async () => {
     const { runner, recorded } = harness({
@@ -345,10 +345,53 @@ describe("createRoutineRunner", () => {
     ]);
   });
 
-  test("skips a firing whose turn reached its time limit, recorded as the deployment's stop", async () => {
+  /*
+   * Escouade (#603, revue de la PR 616) : arrêtée par son délai, une routine a échoué pour la règle
+   * de fatigue, comme avant #603. Le tour a tourné tout son délai, et le refera à chaque passage :
+   * sans la règle, une routine qui dépasse toujours son délai tournait sans fin, sans que personne
+   * en soit averti. Rien n'est relancé, et le registre dit l'arrêt.
+   */
+  test("counts a firing whose turn reached its time limit as a failure, said on the first one", async () => {
+    let turns = 0;
     const { runner, recorded } = harness({
       runTurn: async () => {
-        throw new TurnTimedOutError("The turn reached its time limit.");
+        turns += 1;
+        throw new TurnTimedOutError(
+          "The routine's turn was stopped after 600s.",
+        );
+      },
+      failures: 1,
+    });
+
+    await runner.run(RUN_ID);
+
+    expect(turns).toBe(1);
+    expect(recorded.finished).toEqual([
+      {
+        runId: RUN_ID,
+        status: "failed",
+        error:
+          "The turn reached its time limit and was stopped, so the routine did not finish.",
+      },
+    ]);
+    expect(recorded.activity.map((line) => line.activity.text)).toEqual([
+      "This routine failed: The turn reached its time limit and was stopped, so the routine did not finish.",
+    ]);
+    expect(recorded.enabled).toEqual([]);
+    expect(recorded.audit).toHaveLength(1);
+    expect(recorded.audit[0]).toMatchObject({
+      eventType: "agent.turn_stopped",
+      initiator: DEPLOYMENT_INITIATOR,
+      payload: { stoppedBy: "deadline", work: "routine", ref: RUN_ID },
+    });
+  });
+
+  test("switches the routine off when its tenth failure in a row is its time limit", async () => {
+    const { runner, recorded } = harness({
+      runTurn: async () => {
+        throw new TurnTimedOutError(
+          "The routine's turn was stopped after 600s.",
+        );
       },
       failures: 10,
     });
@@ -358,17 +401,24 @@ describe("createRoutineRunner", () => {
     expect(recorded.finished).toEqual([
       {
         runId: RUN_ID,
-        status: "skipped",
+        status: "failed",
         error:
           "The turn reached its time limit and was stopped, so the routine did not finish.",
       },
     ]);
-    expect(recorded.enabled).toEqual([]);
-    expect(recorded.activity).toEqual([]);
+    expect(recorded.enabled).toEqual([
+      {
+        ownerUserId: CONTEXT.ownerUserId,
+        id: CONTEXT.routineId,
+        enabled: false,
+      },
+    ]);
+    expect(recorded.activity.map((line) => line.activity.text)).toEqual([
+      "This routine has failed ten times in a row, so I have switched it off. Ask me to turn it back on when whatever it needs is working.",
+    ]);
     expect(recorded.audit).toHaveLength(1);
     expect(recorded.audit[0]).toMatchObject({
       eventType: "agent.turn_stopped",
-      initiator: DEPLOYMENT_INITIATOR,
       payload: { stoppedBy: "deadline", work: "routine", ref: RUN_ID },
     });
   });

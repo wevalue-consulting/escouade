@@ -3,6 +3,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
+import {
+  type TurnRunner,
+  TurnStoppedError,
+  TurnTimedOutError,
+} from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
@@ -24,11 +29,14 @@ import {
   channels,
   proactiveSettings,
   proactiveSuggestions,
+  routineRuns,
+  routines,
   users,
   workItems,
 } from "../src/db/schema";
 import { createProactiveStore } from "../src/proactive/store";
 import type { ResponsibilityStore } from "../src/responsibilities/types";
+import { createRoutineStore } from "../src/routines/store";
 import { createTaskRunner } from "../src/tasks/runner";
 import { PROACTIVE_TASK_KIND } from "../src/tasks/state";
 import { createTaskStore } from "../src/tasks/store";
@@ -71,6 +79,7 @@ const approvalStore = createApprovalStore(database);
 const approvalService = createApprovalService(approvalStore);
 const taskStore = createTaskStore(database);
 const auditStore = createAuditStore(database);
+const routineStore = createRoutineStore(database);
 const people: string[] = [];
 const bots: string[] = [];
 
@@ -153,67 +162,96 @@ function runClos(threadId: string): boolean {
 const stopDeLaPersonne = (threadId: string, ownerId: string) =>
   runner.stop({ threadId, ownerId });
 
-describe("#603 : un tour arrêté par une personne entre deux pas ne repart pas", () => {
-  test("une tâche : aucun second run, aucun courriel, la tâche ne se lit pas en échec, et le registre dit l'arrêt", async () => {
-    const { owner, botId, own } = await seed();
-    const journal = nouveauJournal();
-    const tasks = createTaskRunner({
-      database,
-      store: taskStore,
+/**
+ * Une tâche lancée depuis un élément remarqué, par le vrai lanceur des tâches, avec ce lanceur de
+ * tour. Relancé, le tour repartirait tout de suite : le test le verrait.
+ */
+async function tacheLancee(
+  seeded: Awaited<ReturnType<typeof seed>>,
+  runTurn: ReturnType<typeof tourSonde>,
+) {
+  const { owner, botId, own } = seeded;
+  const tasks = createTaskRunner({
+    database,
+    store: taskStore,
+    channels: channelStore,
+    actorFor,
+    queue,
+    owner: `${prefix}-worker`,
+    scopeFor: async (ownerUserId, channelId, agentId) => {
+      const channel = await channelStore.get(
+        await actorFor(ownerUserId),
+        channelId,
+      );
+      return channel
+        ? { ownerUserId, channelId, agentId, threadId: channel.threadId }
+        : null;
+    },
+    runTask: createTaskTurn({
       channels: channelStore,
       actorFor,
-      queue,
-      owner: `${prefix}-worker`,
-      scopeFor: async (ownerUserId, channelId, agentId) => {
-        const channel = await channelStore.get(
-          await actorFor(ownerUserId),
-          channelId,
-        );
-        return channel
-          ? { ownerUserId, channelId, agentId, threadId: channel.threadId }
-          : null;
-      },
-      runTask: createTaskTurn({
-        channels: channelStore,
-        actorFor,
-        runTurn: tourSonde(runner, botId, journal),
-        auditStore,
-      }),
-      // Relancé, le tour repartirait tout de suite : le test le verrait.
-      retryMs: 50,
-      busyRetry: { firstMs: 20, maxMs: 20, tries: 12 },
-    });
-    const settingId = randomUUID();
-    await database.insert(proactiveSettings).values({
-      id: settingId,
+      runTurn,
+      auditStore,
+    }),
+    retryMs: 50,
+    busyRetry: { firstMs: 20, maxMs: 20, tries: 12 },
+  });
+  const settingId = randomUUID();
+  await database.insert(proactiveSettings).values({
+    id: settingId,
+    ownerUserId: owner.id,
+    agentId: botId,
+    channelId: own.id,
+    threadId: `${prefix}-check-ins-${randomUUID()}`,
+  });
+  const [raised] = await database
+    .insert(proactiveSuggestions)
+    .values({
+      id: randomUUID(),
       ownerUserId: owner.id,
       agentId: botId,
-      channelId: own.id,
-      threadId: `${prefix}-check-ins-${randomUUID()}`,
-    });
-    const [raised] = await database
-      .insert(proactiveSuggestions)
-      .values({
-        id: randomUUID(),
-        ownerUserId: owner.id,
-        agentId: botId,
-        settingId,
-        runId: `${prefix}-run`,
-        title: "Clique, puis préviens l'équipe",
-        detail: "Clique, puis préviens l'équipe par courriel.",
-        sourceApp: "Gmail",
-        sourceRef: "gmail/search",
-        sourceLink: "https://mail.example.test/m/1",
-      })
-      .returning();
-    if (!raised) throw new Error("No item.");
+      settingId,
+      runId: `${prefix}-run`,
+      title: "Clique, puis préviens l'équipe",
+      detail: "Clique, puis préviens l'équipe par courriel.",
+      sourceApp: "Gmail",
+      sourceRef: "gmail/search",
+      sourceLink: "https://mail.example.test/m/1",
+    })
+    .returning();
+  if (!raised) throw new Error("No item.");
+  const task = await tasks.startFromItem({
+    ownerUserId: owner.id,
+    item: await proactive.resolveSuggestion(owner.id, raised.id, "started"),
+  });
+  const channel = await channelStore.get(owner, task.channelId);
+  if (!channel) throw new Error("The task has no conversation.");
+  return { tasks, task, channel };
+}
 
-    const task = await tasks.startFromItem({
-      ownerUserId: owner.id,
-      item: await proactive.resolveSuggestion(owner.id, raised.id, "started"),
-    });
-    const channel = await channelStore.get(owner, task.channelId);
-    if (!channel) throw new Error("The task has no conversation.");
+/** L'élément de file du tour de cette tâche. */
+async function tourDeLaTache(taskId: string) {
+  const [tour] = await database
+    .select()
+    .from(workItems)
+    .where(
+      and(
+        eq(workItems.kind, PROACTIVE_TASK_KIND),
+        sql`${workItems.payload}->>'taskId' = ${taskId}`,
+      ),
+    );
+  return tour;
+}
+
+describe("#603 : un tour arrêté entre deux pas ne repart pas", () => {
+  test("une tâche : aucun second run, aucun courriel, la tâche ne se lit pas en échec, et le registre dit l'arrêt", async () => {
+    const seeded = await seed();
+    const { owner, botId } = seeded;
+    const journal = nouveauJournal();
+    const { tasks, task, channel } = await tacheLancee(
+      seeded,
+      tourSonde(runner, botId, journal),
+    );
     await until(() => journal.clicsCommences > 0, "the click to start");
     expect(await stopDeLaPersonne(channel.threadId, owner.id)).toBe(true);
     await tasks.idle();
@@ -230,15 +268,7 @@ describe("#603 : un tour arrêté par une personne entre deux pas ne repart pas"
       envois: 0,
     });
     // Le tour est fini, à son premier run : rien ne le reprend.
-    const [tour] = await database
-      .select()
-      .from(workItems)
-      .where(
-        and(
-          eq(workItems.kind, PROACTIVE_TASK_KIND),
-          sql`${workItems.payload}->>'taskId' = ${task.id}`,
-        ),
-      );
+    const tour = await tourDeLaTache(task.id);
     expect(tour).toMatchObject({ attempts: 1, lastError: null });
     expect(tour?.finishedAt).not.toBeNull();
     await tasks.sweep();
@@ -265,6 +295,60 @@ describe("#603 : un tour arrêté par une personne entre deux pas ne repart pas"
         work: "task",
         thread: channel.threadId,
       },
+    });
+  }, 30_000);
+
+  /*
+   * Escouade (#603, revue de la PR 616) : une tâche dont le tour atteint son délai n'est pas
+   * relancée, mais la conversation le dit, comme avant #603 à son dernier run. Personne d'autre ne
+   * dit à la personne que le délai est passé.
+   */
+  test("une tâche au délai, en plein clic : pas relancée, aucun courriel, et la conversation dit le délai", async () => {
+    const seeded = await seed();
+    const { owner, botId } = seeded;
+    const journal = nouveauJournal();
+    const { tasks, task, channel } = await tacheLancee(
+      seeded,
+      tourSonde(runner, botId, journal, {
+        turnTimeoutMs: 50,
+        abortGraceMs: 100,
+      }),
+    );
+    await tasks.idle();
+    await until(() => runClos(channel.threadId), "the stopped run to close");
+    await Bun.sleep(500);
+    await tasks.idle();
+
+    expect(journal).toMatchObject({
+      pas: 1,
+      clicsCommences: 1,
+      clicsFinis: 1,
+      envois: 0,
+    });
+    const tour = await tourDeLaTache(task.id);
+    expect(tour).toMatchObject({ attempts: 1, lastError: null });
+    expect(tour?.finishedAt).not.toBeNull();
+    await tasks.sweep();
+    await tasks.idle();
+    expect(journal.pas).toBe(1);
+    // La dernière ligne de la conversation : le collègue IA dit qu'il n'a pas pu finir, et pourquoi.
+    const [conversation] = await database
+      .select()
+      .from(channels)
+      .where(eq(channels.id, task.channelId));
+    expect(conversation).toMatchObject({
+      lastMessage: "I couldn't finish this: the run took longer than 1 minute.",
+    });
+    expect(conversation?.lastMessageSourceId ?? "").toEndWith(":failed");
+    // Pas relancée, elle est à relire, pas « en échec ».
+    expect((await taskStore.get(owner.id, task.id)).status).toBe(
+      "ready_for_review",
+    );
+    const lignes = await arretsAuRegistre(owner.id);
+    expect(lignes).toHaveLength(1);
+    expect(lignes[0]).toMatchObject({
+      initiatorKind: "deployment",
+      payload: { bot: botId, stoppedBy: "deadline", work: "task" },
     });
   }, 30_000);
 
@@ -391,6 +475,214 @@ describe("#603 : un tour arrêté par une personne entre deux pas ne repart pas"
         stoppedBy: "person",
         work: "approval_resume",
         thread: own.threadId,
+        ref: request.id,
+      },
+    });
+  }, 30_000);
+});
+
+/*
+ * Escouade (#603, revue de la PR 616) : UNE ROUTINE QUI ATTENDAIT UNE VALIDATION, quand le tour qui
+ * reprend sa conversation est arrêté. L'action validée est faite, une fois, et la demande est close ;
+ * rien n'est retenté. Le passage de la routine n'a pas réussi : sauté pour le Stop d'une personne,
+ * que la règle des dix échecs ne compte pas ; en échec pour le délai, qu'elle compte. Avant, il était
+ * noté réussi (le mutant R2 de la revue survivait).
+ */
+describe("#603 : la routine qui attendait une validation, quand la reprise est arrêtée", () => {
+  /** Une routine de la conversation, dont le passage attend une demande d'envoi validée. */
+  async function routineEnAttente() {
+    const { owner, botId, own } = await seed();
+    const routineId = `${prefix}-routine-${randomUUID()}`;
+    await database.insert(routines).values({
+      id: routineId,
+      ownerUserId: owner.id,
+      agentId: botId,
+      channelId: own.id,
+      instruction: "Envoyer le devis chaque lundi.",
+      cron: "0 9 * * 1",
+      nextRunAt: new Date(Date.now() + 86_400_000),
+    });
+    const request = await approvalStore.open(
+      approvalAction({
+        actorId: owner.id,
+        botId,
+        toolRef: "mail/send",
+        effect: "send",
+        scope: "*",
+        args: { objet: "Le devis" },
+        continuation: {
+          runId: randomUUID(),
+          threadId: own.threadId,
+          toolCallId: randomUUID(),
+          toolName: "mail_send",
+          args: {},
+          messages: [],
+          state: {},
+          context: [],
+          forwardedProps: {},
+          initiator: { kind: "routine", id: routineId },
+        },
+      }),
+    );
+    const routineRunId = `${prefix}-routine-run-${randomUUID()}`;
+    await database.insert(routineRuns).values({
+      id: routineRunId,
+      routineId,
+      status: "waiting",
+      waiting: { kind: "approval", approvalId: request.id },
+      finishedAt: new Date(),
+    });
+    await approvalService.decide(owner.id, request.id, "allow_once");
+    // Due avant tout ce qu'un autre fichier aurait laissé dans la même base.
+    await database
+      .update(workItems)
+      .set({ runAt: new Date("1980-01-01T00:00:00Z") })
+      .where(
+        and(
+          eq(workItems.kind, "approval.resume"),
+          eq(workItems.key, request.id),
+        ),
+      );
+    return { owner, botId, own, routineId, routineRunId, request };
+  }
+
+  /** Un passage de la boucle des reprises, dont le tour repris finit par cette erreur. */
+  async function reprendre(arret: Error) {
+    const cas = await routineEnAttente();
+    const executees: unknown[] = [];
+    let tours = 0;
+    const tourArrete: TurnRunner = async () => {
+      tours += 1;
+      throw arret;
+    };
+    const tick = createApprovalResumeTick({
+      approvalQueue: queue,
+      approvalOwner: `${prefix}-replica`,
+      approvalService,
+      executeApprovedAction: async (action) => {
+        executees.push(action);
+        return "Envoyé.";
+      },
+      database,
+      auditStore,
+      responsibilityStore: {} as ResponsibilityStore,
+      groupConversations: {
+        continueWaiting: <T>(_approvalId: string, run: () => Promise<T>) =>
+          run(),
+        closeWaiting: async () => false,
+      },
+      approvalContinuationRunner: tourArrete,
+      channelStore,
+      actorFor,
+      sourceForCoordinationRun:
+        createRunSources(database).sourceForCoordinationRun,
+      notify: async () => undefined,
+      busyRetry: { firstMs: 1, maxMs: 1, tries: 12 },
+    });
+    await tick();
+    const [passage] = await database
+      .select()
+      .from(routineRuns)
+      .where(eq(routineRuns.id, cas.routineRunId));
+    const [reprise] = await database
+      .select()
+      .from(workItems)
+      .where(
+        and(
+          eq(workItems.kind, "approval.resume"),
+          eq(workItems.key, cas.request.id),
+        ),
+      );
+    return { ...cas, executees, tours: () => tours, tick, passage, reprise };
+  }
+
+  test("arrêtée par une personne : le passage est sauté, et la règle des dix échecs ne le compte pas", async () => {
+    const {
+      owner,
+      botId,
+      own,
+      routineId,
+      request,
+      executees,
+      tours,
+      tick,
+      passage,
+      reprise,
+    } = await reprendre(
+      new TurnStoppedError("The turn was stopped.", "person"),
+    );
+
+    // L'action validée, faite une fois ; la demande close ; la reprise finie, sans erreur.
+    expect(executees).toHaveLength(1);
+    expect(tours()).toBe(1);
+    expect((await approvalStore.get(owner.id, request.id)).status).toBe(
+      "completed",
+    );
+    expect(reprise).toMatchObject({ attempts: 1, lastError: null });
+    expect(reprise?.finishedAt).not.toBeNull();
+    // Sauté, avec la raison de l'arrêt, et plus en attente.
+    expect(passage).toMatchObject({
+      status: "skipped",
+      error: "The turn was stopped, so the routine did not finish.",
+      waiting: null,
+    });
+    expect(passage?.finishedAt).not.toBeNull();
+    expect(await routineStore.consecutiveFailures(routineId)).toBe(0);
+    // Un passage de plus : rien ne repart.
+    await tick();
+    expect(tours()).toBe(1);
+    expect(executees).toHaveLength(1);
+    const lignes = await arretsAuRegistre(owner.id);
+    expect(lignes.map((ligne) => ligne.payload)).toEqual([
+      {
+        bot: botId,
+        stoppedBy: "person",
+        work: "approval_resume",
+        thread: own.threadId,
+        ref: request.id,
+      },
+    ]);
+  }, 30_000);
+
+  test("arrêtée par son délai : le passage est en échec, et la règle des dix échecs le compte", async () => {
+    const {
+      owner,
+      routineId,
+      request,
+      executees,
+      tours,
+      tick,
+      passage,
+      reprise,
+    } = await reprendre(
+      new TurnTimedOutError("The routine's turn was stopped after 600s."),
+    );
+
+    expect(executees).toHaveLength(1);
+    expect(tours()).toBe(1);
+    expect((await approvalStore.get(owner.id, request.id)).status).toBe(
+      "completed",
+    );
+    expect(reprise).toMatchObject({ attempts: 1, lastError: null });
+    expect(reprise?.finishedAt).not.toBeNull();
+    expect(passage).toMatchObject({
+      status: "failed",
+      error:
+        "The turn reached its time limit and was stopped, so the routine did not finish.",
+      waiting: null,
+    });
+    expect(passage?.finishedAt).not.toBeNull();
+    expect(await routineStore.consecutiveFailures(routineId)).toBe(1);
+    await tick();
+    expect(tours()).toBe(1);
+    expect(executees).toHaveLength(1);
+    const lignes = await arretsAuRegistre(owner.id);
+    expect(lignes).toHaveLength(1);
+    expect(lignes[0]).toMatchObject({
+      initiatorKind: "deployment",
+      payload: {
+        stoppedBy: "deadline",
+        work: "approval_resume",
         ref: request.id,
       },
     });

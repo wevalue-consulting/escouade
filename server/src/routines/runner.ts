@@ -192,17 +192,16 @@ export function createRoutineRunner(options: {
           return;
         }
         /*
-         * Escouade (#603) : arrêtée par une personne ou par son délai, la routine n'a pas échoué.
-         * Sautée, comme un collègue IA en pause : rien n'est dit dans la conversation, la règle de
-         * fatigue ne la compte pas, et le registre dit l'arrêt. Une routine qui atteint son délai
-         * chaque nuit ne s'éteint donc plus d'elle-même : sa ligne du registre le montre.
+         * Escouade (#603) : un tour arrêté n'est jamais relancé, et le registre dit l'arrêt.
+         *
+         * - Arrêtée par une personne (son Stop) : la routine n'a pas échoué. Sautée, comme un
+         *   collègue IA en pause : rien n'est dit dans la conversation, et la règle de fatigue ne la
+         *   compte pas. Il faut une personne à chaque fois : aucune dépense sans fin.
+         * - Arrêtée par son délai : un échec pour la règle de fatigue, comme avant #603. Le tour a
+         *   tourné, tout son délai, et il le refera à chaque passage : c'est la dépense que la règle
+         *   arrête. Le premier échec est dit, le dixième l'éteint.
          */
         if (isTurnStopped(error)) {
-          await routineStore.finishRun(
-            routineRunId,
-            "skipped",
-            routineArreteeParce(error),
-          );
           await inscrireLArret(auditStore, {
             error,
             ownerUserId,
@@ -211,9 +210,18 @@ export function createRoutineRunner(options: {
             work: "routine",
             ref: routineRunId,
           });
-          return;
+          if (error.stoppedBy !== "deadline") {
+            await routineStore.finishRun(
+              routineRunId,
+              "skipped",
+              routineArreteeParce(error),
+            );
+            return;
+          }
         }
-        const reason = reasonOf(error);
+        const reason = isTurnStopped(error)
+          ? routineArreteeParce(error)
+          : reasonOf(error);
         await routineStore.finishRun(routineRunId, "failed", reason);
 
         /*

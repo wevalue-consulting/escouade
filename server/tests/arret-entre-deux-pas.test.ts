@@ -9,6 +9,7 @@ import {
   type Message,
 } from "@ag-ui/client";
 import { ɵGLOBAL_STORE } from "@copilotkit/runtime/v2";
+import { NOT_RUN_AFTER_STOP } from "@openbot/shared/approval-outcomes";
 import type { Observable } from "rxjs";
 import { runnerSansBase } from "./support/runner-local";
 import {
@@ -224,7 +225,8 @@ describe("un arrêt pendant qu'un outil du tour s'exécute arrête le tour avant
       const reponse = lu.find(
         (message) => message.role === "tool" && message.toolCallId === saisie,
       );
-      expect(String(reponse?.content)).toStartWith("Not run: ");
+      // Une personne a arrêté le tour : le modèle ne refait l'étape que si elle la redemande.
+      expect(reponse?.content).toBe(NOT_RUN_AFTER_STOP);
     }
     expect(reponsesDuRuntime).toEqual([]);
   });

@@ -18,8 +18,9 @@ export type TravailArrete =
   | "routine";
 
 /**
- * Escouade (#603) : la raison d'une routine sautée parce que son tour a été arrêté, sur sa ligne de
- * run (`routine_runs.error`), comme celle d'un collègue IA en pause.
+ * Escouade (#603) : la raison d'un passage de routine dont le tour a été arrêté, sur sa ligne de run
+ * (`routine_runs.error`). Sauté pour le Stop d'une personne, comme un collègue IA en pause ; en échec
+ * pour le délai, que la règle des dix échecs compte.
  */
 export function routineArreteeParce(error: TurnStoppedError): string {
   return error.stoppedBy === "deadline"
@@ -31,9 +32,10 @@ export function routineArreteeParce(error: TurnStoppedError): string {
  * Escouade (#603) : la ligne du registre d'un tour arrêté, par une personne (son Stop) ou par son
  * délai, que son appelant ne relance pas (`TurnStoppedError`).
  *
- * L'arrêt n'est pas un échec : la tâche, la reprise, la réponse à une question et la routine ne
- * le relancent pas, et ne le disent pas en échec. Cette ligne est ce qui le dit : quel collègue IA,
- * qui a arrêté, quel travail, dans quelle conversation. Rien de ce que le tour disait ou faisait.
+ * La tâche, la reprise, la réponse à une question et la routine ne relancent pas un tour arrêté.
+ * Le Stop d'une personne n'y est pas un échec. Le délai d'une routine compte pour sa règle des dix
+ * échecs, et celui d'une tâche est dit dans sa conversation. Cette ligne dit l'arrêt : quel collègue
+ * IA, qui a arrêté, quel travail, dans quelle conversation. Rien de ce que le tour disait ou faisait.
  *
  * Ne lève jamais : une ligne qui ne s'écrit pas ne change pas l'issue du tour, qui est déjà
  * décidée. L'échec d'écriture est noté pour l'exploitant.

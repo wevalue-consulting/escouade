@@ -221,11 +221,21 @@ export const NOT_RUN_WHILE_WAITING = notRun(
 
 /**
  * Escouade (#603) : une étape demandée dans le même pas qu'une autre, que le tour n'a pas lancée
- * parce qu'il a été arrêté (le Stop d'une personne, son délai, une pause) pendant que l'autre
- * s'exécutait. Un constat : le middleware des outils du tour ne l'a jamais commencée
- * (`HeadlessToolsMiddleware`).
+ * parce qu'une personne l'a arrêté (son Stop) pendant que l'autre s'exécutait. Un constat : le
+ * middleware des outils du tour ne l'a jamais commencée (`HeadlessToolsMiddleware`).
+ *
+ * PAS LA VOIX COMMUNE DES « NOT RUN ». Celle-ci finit par « Run it again if you still need it » : au
+ * tour suivant, le modèle refaisait l'étape que la personne avait arrêtée. Il ne la refait que si la
+ * personne la redemande.
  */
-export const NOT_RUN_AFTER_STOP = notRun(
+export const NOT_RUN_AFTER_STOP =
+  "Not run: the person stopped the turn before this step ran. Run it only if they ask for it again.";
+
+/**
+ * Escouade (#603) : la même étape, quand le tour s'est arrêté lui-même : son délai, une pause, un
+ * verrou perdu. Personne n'a demandé l'arrêt : la voix commune des « Not run ».
+ */
+export const NOT_RUN_AFTER_TURN_STOPPED = notRun(
   "the turn was stopped before this step ran.",
 );
 
@@ -300,6 +310,13 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
   ],
   [
     NOT_RUN_AFTER_STOP,
+    {
+      en: "Not done. The turn was stopped before this step.",
+      fr: "Non fait. Le tour a été arrêté avant cette étape.",
+    },
+  ],
+  [
+    NOT_RUN_AFTER_TURN_STOPPED,
     {
       en: "Not done. The turn was stopped before this step.",
       fr: "Non fait. Le tour a été arrêté avant cette étape.",
