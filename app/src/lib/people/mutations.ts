@@ -65,3 +65,21 @@ export function setPersonAccessMutationOptions(queryClient: QueryClient) {
     onSuccess: () => invalidatePeople(queryClient),
   });
 }
+
+export function setPersonServicesMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: ({
+      userId,
+      services,
+    }: {
+      userId: string;
+      services: string[];
+    }) =>
+      client(`/api/admin/people/${encodeURIComponent(userId)}/services`, {
+        method: "POST",
+        body: { services },
+        fallback: FALLBACK,
+      }),
+    onSuccess: () => invalidatePeople(queryClient),
+  });
+}

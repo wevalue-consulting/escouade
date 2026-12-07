@@ -34,6 +34,7 @@ import {
 } from "./dictation/config";
 import { type OcrConfig, ocrConfig } from "./documents/ocr-config";
 import { type Edition, parseEdition } from "./edition";
+import { declareServices } from "./identity/service-declaration";
 import { modelKeyWithoutAddress } from "./model-address";
 import type { BrokerProvider } from "./plugins/access";
 import { searxngAddressProblem } from "./plugins/searxng-address";
@@ -223,6 +224,7 @@ export type SingleUserAccess = {
 };
 
 export type DeploymentConfig = {
+  services?: string[];
   /**
    * Browser extension ids OpenBot trusts as the Recorder besides its own fixed id, for a fork or a
    * build signed with another key. From OPENBOT_RECORDER_EXTRA_EXTENSION_IDS, never from NODE_ENV.
@@ -2108,4 +2110,18 @@ function memorySourceDefaults(environment: Environment): boolean {
         "les valeurs admises sont true, 1, false et 0.",
     );
   return false;
+}
+
+/** Le serveur vérifie la déclaration avant toute ouverture de connexion. */
+export function loadServerConfig(environment: Environment = process.env) {
+  const config = loadConfig(environment);
+  return {
+    ...config,
+    scimEnabled: Boolean(
+      !config.organizationAuthUrl &&
+        config.auth &&
+        environment.SCIM_BEARER_TOKEN?.trim(),
+    ),
+    services: declareServices(environment.OPENBOT_SERVICES, config.singleUser),
+  };
 }

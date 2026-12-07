@@ -213,6 +213,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "component.function_called": "Read data for a component",
   "component.function_refused": "Read data for a component",
   "component.function_failed": "Read data for a component",
+  "person.services_changed": "Change a person's services",
   "person.role_changed": "Change a person's role",
   "person.access_revoked": "Remove a person's access",
   "person.access_restored": "Restore a person's access",

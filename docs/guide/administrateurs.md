@@ -1210,21 +1210,31 @@ phrases, à vous, que le relecteur automatique lit avec chaque action qu'il reli
 sécurité intégrées. **Vérifier les consignes** en fait relire le sens par le modèle du déploiement,
 sans rien enregistrer.
 
-**Sur les décisions récentes** rejoue le relecteur avec ces consignes sur les demandes que les agents
-ont tranchées le plus récemment : 25 par défaut, 50 au plus, un appel au modèle par demande. Le
-bouton dit combien avant de lancer quoi que ce soit, et rien n'est enregistré. Le banc montre :
+**Sur les décisions récentes** rejoue le relecteur avec ces consignes sur **vos propres demandes**,
+celles que vous avez tranchées le plus récemment : 25 par défaut, 50 au plus, un appel au modèle par
+demande. Le bouton dit combien avant de lancer quoi que ce soit, et rien n'est enregistré. Le banc
+montre, à vous seul :
 
-- combien de fois le relecteur aurait été d'accord avec l'agent, et les deux façons de ne pas
-  l'être : laisser passer ce que l'agent a refusé, ou demander ce qu'il a autorisé ;
-- pour chaque demande, comme une ligne du registre, qui l'a faite, le collègue IA, l'action et ce
-  qu'elle visait, ce que l'agent a répondu et ce que le relecteur aurait fait.
+- combien de fois le relecteur aurait été d'accord avec vous, et les deux façons de ne pas l'être :
+  laisser passer ce que vous avez refusé, ou demander ce que vous avez autorisé ;
+- pour chacune de vos demandes, comme une ligne du registre, le collègue IA, l'action et ce qu'elle
+  visait, ce que vous avez répondu, ce que le relecteur aurait fait, et sa raison.
 
-**La raison du relecteur n'apparaît que sur vos propres demandes** (#621). Le relecteur lit les
-arguments d'une demande (la tâche d'un relais, le corps d'un courriel, le texte d'une page), et sa
-raison peut les citer. D'une demande d'une autre personne, le banc ne rend que la décision, comme le
-registre depuis #586 et #620, sauf pour un relais vers un collègue IA privé de la même personne, dont
-le registre garde la raison (#587). Le banc, lui, ne la rend jamais : la réponse de
-`POST /api/approvals/team/guidance/backtest` n'a alors pas de champ `reason`.
+Une ligne le redit sous les résultats : « Seules vos propres demandes sont rejouées. Celles des
+autres personnes ne sont ni rejouées, ni comptées. »
+
+**Les demandes des autres personnes n'y entrent pas** (#646, après #621). Le relecteur lit les
+arguments d'une demande (la tâche d'un relais, le corps d'un courriel, le texte d'une page). Une
+consigne faite exprès, comme « demande avant tout relais dont la tâche parle de X », ferait alors
+lire si la demande d'une autre personne parle de X : par sa ligne, ou par un simple total. Le banc ne
+rejoue donc que les demandes de l'administrateur qui le lance, celui de la session, jamais une
+personne nommée dans la requête. Celles des autres ne sont ni rejouées, ni comptées, ni citées :
+aucune ligne, aucun total, et l'aperçu (`GET /api/approvals/team/guidance/backtest`) ne les compte
+pas non plus.
+
+Si vous n'avez encore tranché aucune demande que le relecteur relirait, l'écran le dit et ne propose
+pas de test, et `POST /api/approvals/team/guidance/backtest` répond 409
+(`guidance.nothing_to_replay`) sans appeler le modèle : jamais un résultat vide.
 
 ## Écrire des règles d'action
 
@@ -1340,6 +1350,18 @@ Le retrait ne couvre pour l'instant que les tâches programmées et la reprise d
 toute personne retirée, avant ou après cette version, ses objectifs et leurs déclencheurs, ses
 réveils, les réponses à ses questions et ses tours de groupe ne relisent pas encore le retrait :
 c'est l'issue #663.
+
+### Déclarer les services
+
+Si vous avez configuré un fournisseur d'identité ou `OPENBOT_ORGANIZATION_AUTH_URL`, déclarez les services dans l'environnement du serveur avant la mise à jour. Cette condition vaut même si personne ne s'est encore connecté. Écrivez par exemple `OPENBOT_SERVICES=Finances,Ressources humaines`. Respectez le nom et la casse des groupes de votre annuaire. Les autres groupes conservent leur usage habituel. Pour un seul service qui rassemble toute l'instance, écrivez `OPENBOT_SERVICES=instance`.
+
+Sans déclaration, le serveur refuse de démarrer avec ce message.
+
+> Plusieurs personnes peuvent se connecter. Déclarez leurs services dans OPENBOT_SERVICES, séparés par des virgules, ou écrivez OPENBOT_SERVICES=instance si toute l'instance forme un seul service.
+
+Dans **Administration → Personnes**, choisissez les services de la personne et cliquez sur **Enregistrer**. Les services sans membre connu sont signalés, y compris si une recherche filtre la liste. Une personne peut relever de plusieurs services. Avec SCIM, modifiez les groupes dans l'annuaire. L'écran les affiche en lecture seule. La personne retrouve ses services dans **Paramètres → Général**. Le registre conserve l'origine et le détail de chaque changement d'appartenance.
+
+Le serveur relit l'appartenance avant chaque décision qui en dépend. Pour une personne sans service, le périmètre prévu comprend ses comptes personnels et les sources communes. La déclaration des services est la première étape du cloisonnement. Vérifiez les contrôles propres à chaque source avant l'ouverture à plusieurs services.
 
 ## Autorisations
 

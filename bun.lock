@@ -121,6 +121,7 @@
         "@ag-ui/core": "1.0.2",
         "@ag-ui/mastra": "1.1.6",
         "@arcadeai/arcadejs": "2.4.1",
+        "@better-auth/core": "1.7.1",
         "@better-auth/drizzle-adapter": "^1.7.1",
         "@better-auth/scim": "1.7.1",
         "@better-auth/sso": "^1.7.1",

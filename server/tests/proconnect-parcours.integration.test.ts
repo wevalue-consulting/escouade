@@ -9,6 +9,7 @@ import { createAuth, SIGN_OUT_CLEAR_SITE_DATA } from "../src/auth";
 import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import { accounts, auditEvents, sessions, users } from "../src/db/schema";
+import { createServiceDirectory } from "../src/identity/services";
 import { TEST_POOL, testDatabaseUrl } from "./support/database";
 import { testEnvironment } from "./support/environment";
 import {
@@ -260,6 +261,56 @@ describe("ProConnect, de la connexion à la déconnexion (#4)", () => {
       "S256",
     );
     expect(authorization.searchParams.get("nonce")).toBeTruthy();
+  });
+
+  test("une nouvelle connexion conserve le service inscrit en base malgré les groupes du fournisseur", async () => {
+    const who = {
+      ...agent("service", "11000000000002", "fi-fictif"),
+      groups: ["Finances"],
+    };
+    const { userId } = await signIn(who);
+    await database
+      .update(users)
+      .set({ groups: ["Ressources humaines"] })
+      .where(eq(users.id, userId));
+    await signIn(who);
+    const [person] = await database
+      .select({ groups: users.groups })
+      .from(users)
+      .where(eq(users.id, userId));
+    expect(person.groups).toEqual(["Ressources humaines"]);
+  });
+
+  test("la modification du profil conserve le service inscrit en base", async () => {
+    const service = "Archives";
+    const directory = createServiceDirectory(database, [service], false);
+    const { jar, userId } = await signIn(
+      agent("profil", "11000000000002", "fi-fictif"),
+    );
+    await database
+      .update(users)
+      .set({ groups: [service] })
+      .where(eq(users.id, userId));
+
+    const response = await auth.handler(
+      new Request(`${BASE}/api/auth/update-user`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: APP,
+          cookie: jar.header(),
+        },
+        body: JSON.stringify({ groups: [] }),
+      }),
+    );
+    const [person] = await database
+      .select({ groups: users.groups })
+      .from(users)
+      .where(eq(users.id, userId));
+    expect(person.groups).toEqual([service]);
+    expect(await directory.servicesOf(userId)).toEqual([service]);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "FIELD_NOT_ALLOWED" });
   });
 
   test("l'audit de la connexion porte le siret et l'idp_id de l'agent, connexion par connexion", async () => {

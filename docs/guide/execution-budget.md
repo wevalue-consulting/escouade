@@ -235,9 +235,11 @@ mandatement le plus bas et le plus haut de chaque section.
   et le vrai modèle (#578).
 - **Ce que le modèle fait de la consigne.** Les tests du produit vérifient les fichiers d'exemple,
   le script et la longueur de la consigne. Seul l'essai montre si la note suit la consigne.
-- **La lecture dans la conversation.** Si vous utilisez `read_file`, l'export détaillé d'exemple
-  (407 lignes), est coupé. Le collègue IA en lit les 180 premières lignes entières (#651).
-  Le même fichier converti en classeur est coupé plus tôt, après 61 lignes (#653). Sur l'export
+- **La lecture dans la conversation.** Avec `read_file`, l'export détaillé d'exemple
+  ([exécution détaillée](exemples/execution-budget/execution-detaillee-2026-11.csv),
+  407 lignes), se lit entier en trois appels. Le collègue lit les lignes 1 à 181, puis 182 à 348, puis 349 à 408.
+  La ligne 1 contient les en-têtes (#651). Le même export converti en classeur est coupé plus tôt, après 61 lignes (#658).
+  L'essai budgétaire sur un fichier Excel reste à faire (#653). Sur l'export
   d'essai en Windows-1252, chaque lettre accentuée devient `�`. Un CSV annoncé comme
   `application/vnd.ms-excel` peut aussi être refusé par cette lecture (#654). Le dépôt sur
   l'ordinateur conserve les octets du CSV.

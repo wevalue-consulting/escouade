@@ -424,7 +424,8 @@ donnez. Par exemple :
 | Un fichier texte joint | 120 000 caractères |
 | Un document ou un classeur Word, Excel ou OpenDocument joint | 8 Mo et 120 000 caractères |
 | Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
-| Un fichier texte lu dans OneDrive, SharePoint ou Fichiers, un document Docs | environ 20 000 caractères |
+| Un fichier texte lu dans OneDrive ou SharePoint | environ 20 000 caractères par lecture, en lignes entières ; la suite se lit en d'autres lectures |
+| Un fichier texte lu dans Fichiers, un document Docs | environ 20 000 caractères |
 | Un document ou un classeur Word, Excel ou OpenDocument lu dans OneDrive, SharePoint, Fichiers ou Google Drive | 8 Mo et environ 19 000 caractères |
 
 - **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
@@ -440,6 +441,11 @@ donnez. Par exemple :
   avec l'OCR : téléchargez-le et joignez-le.
 - **Un PDF protégé** par un mot de passe, dont la copie est interdite, ou endommagé, est refusé (voir
   « Joindre un PDF »).
+- **Un long fichier texte rangé dans OneDrive ou SharePoint** se lit en plusieurs fois. Chaque
+  lecture s'arrête à la fin d'une ligne et dit au collègue IA la dernière ligne lue et comment lire
+  la suite : demandez-lui de lire le fichier jusqu'au bout. Dans Fichiers et Google Drive, la
+  lecture s'arrête encore vers 20 000 caractères, au milieu d'une ligne, et la suite ne se lit pas
+  (#673).
 
 ### Relire
 
@@ -1114,9 +1120,11 @@ demander votre accord, y compris dans une tâche programmée. Voir le
   sans les barres obliques qu'il lit devant certains signes, et perd les mêmes qu'un brouillon
   (#381) : la carte montre l'invitation telle qu'elle partira.
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
-  Il lit un fichier texte (texte, CSV, Markdown, JSON) jusqu'à environ 20 000 caractères (120 000
-  quand il est joint), ou un PDF jusqu'à 8 Mo, 300 pages et environ 19 000 caractères (voir « Faire
-  la synthèse d'un document ») ; il sait où il s'est arrêté. Depuis #571, il lit aussi les documents
+  Il lit un fichier texte (texte, CSV, Markdown, JSON) par tranches d'environ 20 000 caractères,
+  en lignes entières : chaque lecture lui dit la dernière ligne lue et comment lire la suite, et il
+  lit la suite en d'autres lectures (#651). Joint à la conversation, un fichier texte est lu d'un
+  coup jusqu'à 120 000 caractères. Il lit un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
+  caractères (voir « Faire la synthèse d'un document ») ; il sait où il s'est arrêté. Depuis #571, il lit aussi les documents
   Word et OpenDocument texte et les classeurs Excel et OpenDocument, comme une pièce jointe (voir
   « Joindre un document Word ou OpenDocument » et « Joindre un classeur Excel ou OpenDocument »),
   jusqu'à environ 19 000 caractères. Pas encore PowerPoint ; l'ancien format (`.doc`, `.xls`) est

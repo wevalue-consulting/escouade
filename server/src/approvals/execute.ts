@@ -47,7 +47,7 @@ export type ApprovedActionDependencies = {
     beforeVendorCall?: () => Promise<void>;
     /** The conversation the approved action was asked in, as the live call would have known it. */
     threadId?: string;
-  }): Promise<{ text: string; isError: boolean }>;
+  }): Promise<{ text: string; isError: boolean; note?: string }>;
   /**
    * Whose connected account a call goes out on: the live call path's rule (the asker's own, through
    * somebody else's Team Bot only with their consent, never the owner's since #601), applied again
@@ -77,7 +77,8 @@ export type ApprovedActionDependencies = {
   }): Promise<{ text: string; isError: boolean } | null>;
   /** The signed run carried in the continuation, so a resumed hand-off keeps its original depth. */
   readRun?(forwardedProps: unknown): RunAssertion | null;
-  answer(result: { text: string; isError: boolean }): string;
+  /** `vendorAnswer` : la note du connecteur (#651) va après l'enveloppe. */
+  answer(result: { text: string; isError: boolean; note?: string }): string;
   privateShareToolRef: string;
   refusalMarker: string;
   personInitiator: AuditInitiator;

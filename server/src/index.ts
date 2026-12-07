@@ -177,7 +177,7 @@ import {
   describeComputerIsolation,
 } from "./computer/provider";
 import { createSnapshotStore } from "./computer/snapshot-store";
-import { intelligenceLeftovers, loadConfig } from "./config";
+import { intelligenceLeftovers, loadServerConfig } from "./config";
 import { installerConsommation } from "./consommation/budget";
 import { middlewareConsommation } from "./consommation/enregistrement";
 import { enregistrerExecution } from "./consommation/store";
@@ -208,6 +208,7 @@ import { editionHasMemory, setEdition } from "./edition";
 import { startHttpServer } from "./http-server";
 import { githubCallbackRoutes } from "./identity/github-callback";
 import { retireIdentityLinks, retireOwnedAccounts } from "./identity/retire";
+import { createServiceDirectory } from "./identity/services";
 import { slackCodeRedeemer } from "./identity/slack-redeem";
 import { createIdentityStore } from "./identity/store";
 import { createMemoryDefaults } from "./memory/defaults";
@@ -360,7 +361,7 @@ import { readAuditEvent, readWhatIfVocabulary } from "./what-if";
 import { repeatAfterEach, repeatHousekeeping } from "./work/loop";
 import { createWorkQueue, type WorkOfferedListener } from "./work/queue";
 
-const config = loadConfig();
+const config = loadServerConfig();
 // Escouade (#31) : un ancien déploiement CopilotKit Intelligence démarre ici sur Postgres, où ses
 // conversations ne sont pas. Le dire au démarrage, par le nom des variables seulement.
 {
@@ -593,6 +594,7 @@ const peopleStore = createPeopleStore(
       // Removing somebody ends their sessions, so it ends their browsers' Recorders too.
       recorders: () => signOutRecorders(userId, "person_removed"),
     }),
+  createServiceDirectory(database, config.services, config.scimEnabled),
 );
 const identityProviderStore = createIdentityProviderStore(database);
 /*

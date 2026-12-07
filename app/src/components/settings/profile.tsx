@@ -125,6 +125,21 @@ export function NameRow() {
           <IconChevronRight className="size-4 text-muted-foreground" />
         </ItemActions>
       </Item>
+      {user?.services && (
+        <Item size="sm">
+          <ItemContent>
+            <ItemTitle>{t("Mes services", "My services")}</ItemTitle>
+            <ItemDescription>
+              {user.services.length
+                ? user.services.join(", ")
+                : t(
+                    "Sans service. Périmètre prévu : vos comptes personnels et les sources communes.",
+                    "No service. Intended scope: your personal accounts and common sources.",
+                  )}
+            </ItemDescription>
+          </ItemContent>
+        </Item>
+      )}
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent>
           <DialogHeader>

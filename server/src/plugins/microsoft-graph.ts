@@ -34,12 +34,7 @@ import {
   type SaveFileToComputer,
   saveDownloadedFile,
 } from "./fichier-ordinateur";
-import {
-  asResult,
-  codeCourt,
-  isTextual,
-  readOpening,
-} from "./google-drive-rest";
+import { asResult, codeCourt, isTextual } from "./google-drive-rest";
 import { jsonWithin } from "./lasuite-docs";
 import {
   brouillonSansEchappement,
@@ -54,6 +49,12 @@ import {
   reseauDit,
 } from "./markdown-link";
 import { MAX_RESULT_CHARS, type McpCallResult, type McpTool } from "./mcp";
+import {
+  MAX_START_LINE,
+  readLines,
+  type TextLines,
+  textLinesNote,
+} from "./text-lines";
 
 /**
  * Microsoft 365 par Microsoft Graph : le serveur d'outils du connecteur, hébergé dans le processus.
@@ -267,12 +268,17 @@ const TOOLS: readonly McpTool[] = Object.freeze([
   {
     name: "read_file",
     description:
-      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), and Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated); for other formats, the name and link are returned. Reads only.",
+      "Read the text of one OneDrive or SharePoint file by its driveId and itemId (from search_files). Text files, PDFs (text with page numbers), Word or OpenDocument text documents (Markdown, with comments and tracked changes listed after the text), and Excel or OpenDocument spreadsheets (each value with its sheet and cell, formulas as saved, never recalculated); for other formats, the name and link are returned. A long text file is read in whole lines, about 20,000 characters per call: a note after the result gives the last line read and the call that reads on. Reads only.",
     inputSchema: {
       type: "object",
       properties: {
         driveId: { type: "string", description: "The file's driveId." },
         itemId: { type: "string", description: "The file's itemId." },
+        startLine: {
+          type: "integer",
+          description:
+            "Text files only: the line to start reading at, 1 for the first. Default 1. Take it from the note of the previous call.",
+        },
       },
       required: ["driveId", "itemId"],
     },
@@ -350,6 +356,25 @@ const GRAPH_ID = /^[A-Za-z0-9!_=-]{1,1024}$/;
 export function graphIdSegment(value: unknown): string | null {
   if (typeof value !== "string" || !GRAPH_ID.test(value)) return null;
   return encodeURIComponent(value);
+}
+
+/**
+ * Escouade (#651) : la ligne de départ de `read_file`, ou null. Absente, c'est la première. Un
+ * entier de 1 à `MAX_START_LINE`, ou le même écrit en chiffres : un modèle envoie parfois un
+ * nombre en texte. Rien d'autre : ni signe, ni décimale, ni exposant.
+ */
+function startLineOf(value: unknown): number | null {
+  if (value === undefined || value === null) return 1;
+  const number =
+    typeof value === "string" && /^\d{1,8}$/.test(value)
+      ? Number(value)
+      : value;
+  return typeof number === "number" &&
+    Number.isInteger(number) &&
+    number >= 1 &&
+    number <= MAX_START_LINE
+    ? number
+    : null;
 }
 
 /**
@@ -1426,6 +1451,21 @@ async function appeler(
         ),
         identifiers,
       };
+    /*
+     * Escouade (#651) : la ligne de départ d'un fichier texte, vérifiée avant toute requête. Elle
+     * ne choisit que l'endroit où la lecture commence DANS le fichier demandé : elle n'entre dans
+     * aucune adresse, et chaque appel garde le même plafond (`readLines`).
+     */
+    const startLine =
+      toolName === "read_file" ? startLineOf(args.startLine) : 1;
+    if (startLine === null) {
+      return {
+        ...failure(
+          `startLine must be a whole number from 1 to ${MAX_START_LINE}: the line of the text file to start reading at.`,
+        ),
+        identifiers,
+      };
+    }
     const metadata = await graph(
       connection,
       "GET",
@@ -1481,6 +1521,15 @@ async function appeler(
      * portes. L'ancien format binaire (`.doc`, `.xls`) est refusé avant, en le disant.
      */
     const office = !pdf && claimsToBeOffice(file.file.mimeType, name);
+    // Un PDF ou un document se lit depuis son début : un départ ailleurs est refusé, pas ignoré.
+    if ((pdf || office) && startLine > 1) {
+      return {
+        ...refusal(
+          `${atLineStart} is not a text file, so startLine does not apply: it is read from its start. Call read_file without startLine.`,
+        ),
+        identifiers,
+      };
+    }
     if (
       toolName === "read_file" &&
       !pdf &&
@@ -1627,9 +1676,17 @@ async function appeler(
      * connexion perdue) est un constat, avec le fichier demandé pour le registre, comme pour un PDF
      * (`pdfResult`) et comme dans Fichiers. Il levait l'erreur brute du runtime, sans identifiant.
      */
-    let lu: { text: string; cut: boolean };
+    let lu: TextLines;
     try {
-      lu = await readOpening(response);
+      /*
+       * Escouade (#651) : des lignes entières, depuis `startLine`, tant qu'elles tiennent avec le
+       * nom dans un résultat (`MAX_RESULT_CHARS`). `cleanText` ne fait que raccourcir le texte et
+       * garde ses fins de ligne : le plafond et les numéros de ligne tiennent après lui.
+       */
+      lu = await readLines(response, {
+        startLine,
+        maxCharacters: MAX_RESULT_CHARS - atLineStart.length - 2,
+      });
     } catch {
       return {
         ...refusal(
@@ -1638,8 +1695,31 @@ async function appeler(
         identifiers,
       };
     }
+    if (lu.kind === "beyond") {
+      return {
+        ...refusal(
+          `${atLineStart} has ${lu.lines} lines, so there is nothing to read from line ${startLine}.`,
+        ),
+        identifiers,
+      };
+    }
+    const shown = `${atLineStart}\n\n${cleanText(lu.text)}`;
+    /*
+     * L'appel qui lit la suite, avec les identifiants que `graphIdSegment` a déjà vérifiés : rien
+     * d'autre que des lettres, des chiffres et `!_=-`.
+     */
+    const note = textLinesNote(
+      lu,
+      (next) =>
+        `read_file with ${JSON.stringify({ driveId: args.driveId, itemId: args.itemId, startLine: next })}`,
+    );
+    // Lu en entier depuis la première ligne : le résultat d'avant #651, sans note.
+    if (note === "") return { ...asResult(shown), identifiers };
     return {
-      ...asResult(`${atLineStart}\n\n${cleanText(lu.text)}`, lu.cut),
+      text: shown,
+      isError: false,
+      truncated: lu.more,
+      note,
       identifiers,
     };
   }

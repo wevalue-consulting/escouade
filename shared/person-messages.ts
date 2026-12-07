@@ -626,6 +626,14 @@ const CATALOGUE = {
       "Ce déploiement ne garde pas de demandes sur lesquelles tester les consignes.",
     en: () => "This deployment keeps no requests to test against.",
   } satisfies Entry<Record<never, never>>,
+  // Escouade (#646) : le banc ne rejoue que les demandes de l'administrateur qui le lance.
+  "guidance.nothing_to_replay": {
+    params: {},
+    fr: () =>
+      "Vous n'avez encore tranché aucune demande sur laquelle tester les consignes. Le test ne rejoue que vos propres demandes.",
+    en: () =>
+      "You haven't decided any requests to test the guidance on yet. The test replays only your own requests.",
+  } satisfies Entry<Record<never, never>>,
 
   // La dictée (`server/src/dictation/`).
   "dictation.not_configured": {

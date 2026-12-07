@@ -663,6 +663,14 @@ function createPolicyStore(
         .orderBy(desc(approvalRequests.createdAt))
         .limit(limit);
     },
+    async recentRequestsOf(owner, limit) {
+      return database
+        .select()
+        .from(approvalRequests)
+        .where(eq(approvalRequests.ownerUserId, owner))
+        .orderBy(desc(approvalRequests.createdAt))
+        .limit(limit);
+    },
     async reviewerGuidance() {
       // No team and no admin screen: the gate reads none, as it reads no team settings.
       if (currentEdition() === "personal") return null;
