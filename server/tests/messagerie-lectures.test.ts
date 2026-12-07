@@ -745,23 +745,68 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
   }
 
   /**
+   * Combien de fois {@link retenuALaFin} reprend sa suite de mesures (#596). Une mesure seule
+   * dépend de ce que font, pendant l'analyse, les autres fichiers de test du même processus : dans
+   * `tests (part 4 sur 4)`, la pièce gardée du test de #350 y a été mesurée à 1,15 et 6,2 Mo pour
+   * 4 Mo, et la liste du test de #389 à 3,1 et 5 Mo au-dessus de son témoin. Rejoué en local, les
+   * 217 fichiers qui précèdent celui-ci dans cette part lancés avec lui, six processus à la fois :
+   * le bruit vient par à-coups. Une mesure sur vingt environ s'écarte de plus de 0,5 Mo des valeurs
+   * du fichier lancé seul, jusqu'à 9,6 Mo, et les autres restent en deçà. Les bornes portent donc
+   * sur la médiane des reprises, que deux mesures troublées sur cinq ne déplacent pas, et restent
+   * celles d'avant.
+   */
+  const REPRISES = 5;
+
+  /**
+   * La valeur du milieu (#596). NaN dès qu'une mesure l'est, plutôt qu'une valeur que le tri,
+   * indéfini avec NaN, aurait mise au milieu : une analyse qui n'atteint pas sa dernière pièce fait
+   * toujours échouer la borne (#389).
+   */
+  function mediane(valeurs: number[]): number {
+    if (valeurs.length === 0 || !valeurs.every(Number.isFinite))
+      return Number.NaN;
+    const triees = [...valeurs].sort((a, b) => a - b);
+    const milieu = Math.floor(triees.length / 2);
+    return triees.length % 2 === 1
+      ? (triees[milieu] as number)
+      : ((triees[milieu - 1] as number) + (triees[milieu] as number)) / 2;
+  }
+
+  /** La médiane, sur les reprises, de la mesure `a` moins la mesure `de` du même tour (#596). */
+  function ecartMedian(tours: number[][], de: number, a: number): number {
+    return mediane(
+      tours.map(
+        (mesures) => (mesures[a] ?? Number.NaN) - (mesures[de] ?? Number.NaN),
+      ),
+    );
+  }
+
+  /**
    * Ce que l'analyse de `source` retient en mémoire hors du tas (`external`) à la fin de sa
    * DERNIÈRE pièce, le ramasse-miettes forcé, au-delà de ce qu'il y avait avant : `release` est
    * enveloppé, et la mesure prise juste avant que l'analyse ne reprenne. Une mesure par élément de
-   * `numeros`, la pièce gardée cette fois-là (aucune pour `undefined`).
+   * `suite`, la pièce gardée cette fois-là (aucune pour `undefined`), et la suite reprise
+   * {@link REPRISES} fois, après une analyse de mise en route qui ne compte pas : un tableau de
+   * mesures par tour (#596).
    *
    * `external`, pas `arrayBuffers` (#350) : sous Bun 1.4.3, `arrayBuffers` ne compte que les
    * `ArrayBuffer` créés comme tels, ni `Buffer.alloc` ni `Buffer.concat`. Il voyait les morceaux
    * que le décodeur rend, pas la pièce rassemblée : une pièce gardée entière n'y pesait rien.
+   *
+   * Le ramasse-miettes n'est forcé qu'à la fin de la `pieces`-ième pièce, la dernière (#596) : à la
+   * fin de chacune, il coûtait le plus gros du temps, et la mesure de la dernière est la même.
+   * Une analyse qui ne rend pas exactement `pieces` pièces rend NaN.
    *
    * {@link TEMOIN} à la place d'un numéro : la même mesure sur {@link analyseTemoin}, hors du code
    * vérifié (#389).
    */
   async function retenuALaFin(
     source: Buffer,
-    numeros: (number | undefined | typeof TEMOIN)[],
-  ) {
+    pieces: number,
+    suite: (number | undefined | typeof TEMOIN)[],
+  ): Promise<number[][]> {
     const lire = MailParser.prototype.read;
+    let rendues = 0;
     let aLaFin = Number.NaN;
     const espion = spyOn(MailParser.prototype, "read").mockImplementation(
       function (this: MailParser, ...args: unknown[]) {
@@ -772,27 +817,37 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
         if (donnee?.type === "attachment" && donnee.release) {
           const liberer = donnee.release;
           donnee.release = () => {
-            Bun.gc(true);
-            aLaFin = process.memoryUsage().external;
+            rendues += 1;
+            if (rendues === pieces) {
+              Bun.gc(true);
+              aLaFin = process.memoryUsage().external;
+            }
             liberer();
           };
         }
         return donnee;
       } as never,
     );
+    const mesurer = async (numero: number | undefined | typeof TEMOIN) => {
+      // Remis à chaque mesure (#389) : une analyse qui n'atteindrait pas sa dernière pièce ne
+      // reprend pas la valeur de la précédente, elle rend NaN, et toute borne échoue.
+      aLaFin = Number.NaN;
+      rendues = 0;
+      Bun.gc(true);
+      const avant = process.memoryUsage().external;
+      if (numero === TEMOIN) await analyseTemoin(source);
+      else await lireSource(source, numero);
+      return rendues === pieces ? aLaFin - avant : Number.NaN;
+    };
     try {
-      const mesures: number[] = [];
-      for (const numero of numeros) {
-        // Remis à chaque mesure (#389) : une analyse qui n'atteindrait pas `release` ne reprend pas
-        // la valeur de la précédente, elle rend NaN, et toute borne échoue.
-        aLaFin = Number.NaN;
-        Bun.gc(true);
-        const avant = process.memoryUsage().external;
-        if (numero === TEMOIN) await analyseTemoin(source);
-        else await lireSource(source, numero);
-        mesures.push(aLaFin - avant);
+      await mesurer(suite[0]);
+      const tours: number[][] = [];
+      for (let tour = 0; tour < REPRISES; tour += 1) {
+        const mesures: number[] = [];
+        for (const numero of suite) mesures.push(await mesurer(numero));
+        tours.push(mesures);
       }
-      return mesures;
+      return tours;
     } finally {
       espion.mockRestore();
     }
@@ -804,13 +859,10 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
     // (`external`) ne doit pas porter la pièce quand seule la liste est demandée.
     const taille = 4_000_000;
     const source = await messageAPiecesDe(taille);
-    // Une mise en route, la liste, puis la pièce gardée entière.
-    const [, liste = Number.NaN, entiere = Number.NaN] = await retenuALaFin(
-      source,
-      [undefined, undefined, 1],
-    );
-    expect(entiere - liste).toBeGreaterThan(taille / 2);
-  });
+    // À chaque tour, la liste, puis la pièce gardée entière.
+    const tours = await retenuALaFin(source, 1, [undefined, 1]);
+    expect(ecartMedian(tours, 0, 1)).toBeGreaterThan(taille / 2);
+  }, 60_000);
 
   test("read_attachment ne retient que la pièce demandée pendant l'analyse : ni les autres, ni ses morceaux une fois rassemblés (#350)", async () => {
     // Trois pièces de 4 Mo, la première demandée. À la fin de la dernière, il ne doit rester
@@ -819,13 +871,11 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
     // rassemblement).
     const taille = 4_000_000;
     const source = await messageAPiecesDe(taille, 3);
-    const [, liste = Number.NaN, gardee = Number.NaN] = await retenuALaFin(
-      source,
-      [undefined, undefined, 1],
-    );
-    expect(gardee - liste).toBeGreaterThan(taille / 2);
-    expect(gardee - liste).toBeLessThan(taille * 1.5);
-  });
+    const tours = await retenuALaFin(source, 3, [undefined, 1]);
+    const gardee = ecartMedian(tours, 0, 1);
+    expect(gardee).toBeGreaterThan(taille / 2);
+    expect(gardee).toBeLessThan(taille * 1.5);
+  }, 60_000);
 
   test("ni les autres pièces, en valeur absolue : la liste ne tient rien de plus que l'analyse témoin, read_attachment la pièce lue et une marge (#389)", async () => {
     // Le test d'avant compare la pièce gardée à la liste : un code qui garderait toutes les pièces
@@ -834,24 +884,29 @@ describe("read_mail et summarize_mail listent les pièces jointes sans en garder
     //
     // Dix pièces de 1 Mo plutôt que trois de 4 : d'une mesure à l'autre, ce que mailparser retient
     // de lui-même saute d'une pièce encodée environ (1,4 Mo ici, 5,4 Mo pour une pièce de 4 Mo),
-    // et la marge doit tenir ce saut. Mesuré sous Bun 1.4.3, sous macOS et sous Linux (cinq
-    // passages chacun, les mêmes valeurs) : la liste tient 0 Mo de plus que son témoin, la pièce
-    // gardée -0,4 Mo (le témoin d'avant elle est dans le haut du saut) ; toutes les pièces gardées
-    // dans les deux cas, 10 et 9,6 Mo.
+    // et la marge doit tenir ce saut. Mesuré sous Bun 1.4.3 et macOS, le fichier lancé seul, en
+    // médiane de cinq tours (#596) : la liste tient 1,4 Mo de MOINS que son témoin (au premier
+    // tour, autant ; aux suivants, le témoin est dans le haut du saut), la pièce gardée 0,4 Mo de
+    // moins ; toutes les pièces gardées dans les deux cas (le mutant de la PR 401), 8,7 et 9,6 Mo
+    // de plus. Avant #596, sur une seule mesure, sous macOS et sous Linux : 0 et -0,4 Mo, 10 et
+    // 9,6 Mo.
     const taille = 1_000_000;
     const source = await messageAPiecesDe(taille, 10);
-    const [, temoinListe, liste, temoinPiece, gardee] = (await retenuALaFin(
-      source,
-      [TEMOIN, TEMOIN, undefined, TEMOIN, 1],
-    )) as [number, number, number, number, number];
+    // À chaque tour : un témoin, la liste, un autre témoin, la pièce gardée.
+    const tours = await retenuALaFin(source, 10, [
+      TEMOIN,
+      undefined,
+      TEMOIN,
+      1,
+    ]);
     // La liste : aucune pièce, à trois pièces de marge près sur dix.
-    expect(liste - temoinListe).toBeLessThan(taille * 3);
+    expect(ecartMedian(tours, 0, 1)).toBeLessThan(taille * 3);
     // read_attachment : la pièce lue, plus la même marge.
-    expect(gardee - temoinPiece).toBeLessThan(taille * 4);
-    // Cinq analyses d'un message de 10 Mo, chacune après un ramasse-miettes forcé : environ 5 s sur
-    // un runner de la CI (5,01 s au passage 47708780508 de `main`), au-delà du délai de 5 s de bun.
-    // Le test mesure la mémoire, pas le temps : il a son propre délai.
-  }, 30_000);
+    expect(ecartMedian(tours, 2, 3)).toBeLessThan(taille * 4);
+    // Le test mesure la mémoire, pas le temps : il a son propre délai, comme les deux d'avant. Avant
+    // #596, cinq analyses d'un message de 10 Mo, le ramasse-miettes forcé à la fin de chaque pièce,
+    // prenaient déjà 5 s sur un runner de la CI (passage 47708780508 de `main`).
+  }, 60_000);
 });
 
 describe("la file elle-même, sans messagerie (#317)", () => {
