@@ -12,7 +12,7 @@
  * - les deux fichiers au chapitre passent entiers ;
  * - le script du guide, lancé sur la copie de ce que le collègue IA a lu, écrit les valeurs du
  *   tableau « Relire la note », recalculées ici sans lui ;
- * - une recopie fautive ou coupée arrête le calcul ;
+ * - chaque refus que la page annonce arrête le calcul, sur une copie abîmée d'une seule façon ;
  * - la consigne tient dans « Ce qu'il faut faire » et nomme le script et son refus.
  *
  * Ce qu'ils ne tiennent pas : ce que le modèle fait de la consigne. Il faudrait le vrai modèle.
@@ -393,28 +393,119 @@ describe("le calcul du guide, sur l'ordinateur du collègue IA", () => {
     ).toEqual(choisis);
   });
 
-  test("une recopie fautive ou coupée arrête le calcul", async () => {
-    const lu = (await lire("01CHAPITRES")).text;
-    const copieVote = (await lire("01VOTE")).text;
-    // Un chiffre du mandaté du chapitre 011 recopié de travers.
-    const fautive = lu.replace(";2316758,05;", ";2316758,50;");
-    expect(fautive).not.toBe(lu);
-    const faute = calculer(copieVote, fautive);
-    expect(faute.code).toBe(1);
-    expect(faute.sortie).toContain(
-      "CONTRÔLE ÉCHOUÉ : execution-chapitres-2026-11.csv, Fonctionnement : la somme des chapitres (9 217 217,22) diffère de la ligne Total (9 217 216,77) pour « Mandaté »",
-    );
-    expect(faute.sortie).not.toContain("taux de mandatement");
+  /**
+   * Un cas par refus que la page annonce (« Il refuse de calculer… ») : la copie de ce que le
+   * collègue IA a lu, abîmée d'une seule façon. Chaque contrôle retiré du script fait échouer le sien.
+   */
+  const ligneDe = (section: string, chapitre: string) =>
+    `2026;Budget principal;${section};${chapitre};`;
+  const sans = (texte: string, debut: string) => {
+    const reste = texte
+      .split("\n")
+      .filter((ligne) => !ligne.startsWith(debut))
+      .join("\n");
+    expect(reste).not.toBe(texte);
+    return reste;
+  };
+  const remplace = (texte: string, avant: string, apres: string) => {
+    expect(texte.split(avant).length).toBe(2);
+    return texte.replace(avant, apres);
+  };
+  const REFUS: {
+    nom: string;
+    vote?: (texte: string) => string;
+    execution?: (texte: string) => string;
+    message: string;
+  }[] = [
+    {
+      nom: "la lecture d'un fichier a été coupée",
+      execution: (t) =>
+        `${t.split("\n").slice(0, 6).join("\n")}\n\n[truncated: the file is longer than this]`,
+      message: `${CHAPITRES} : la lecture du fichier a été coupée`,
+    },
+    {
+      nom: "une colonne attendue manque",
+      execution: (t) => remplace(t, ";Mandaté;", ";Mandaté (cumul);"),
+      message: `${CHAPITRES} : colonne « Mandaté » absente`,
+    },
+    {
+      nom: "un montant n'a pas la forme 3180000,00",
+      execution: (t) => remplace(t, ";3180000,00;", ";3 180 000,00;"),
+      message: `${CHAPITRES}, Fonctionnement, chapitre 011 : montant illisible « 3 180 000,00 »`,
+    },
+    {
+      nom: "un fichier n'a aucune ligne Total",
+      execution: (t) =>
+        sans(
+          sans(t, ligneDe("Fonctionnement", "Total")),
+          ligneDe("Investissement", "Total"),
+        ),
+      message: `${CHAPITRES} : aucune ligne Total`,
+    },
+    {
+      // La sonde de la revue de la PR 655 : sans ce refus, la commande rendait le code 0, et un
+      // taux de 49,5 % pour le chapitre 23 au lieu de 25,8 %.
+      nom: "une section n'a pas sa ligne Total, et un mandaté est mal recopié",
+      execution: (t) =>
+        remplace(
+          sans(t, ligneDe("Investissement", "Total")),
+          ";490427,26;",
+          ";940427,26;",
+        ),
+      message: `${CHAPITRES}, Investissement : pas de ligne Total pour cette section`,
+    },
+    {
+      nom: "la somme des chapitres diffère de la ligne Total",
+      execution: (t) => remplace(t, ";2316758,05;", ";2316758,50;"),
+      message: `${CHAPITRES}, Fonctionnement : la somme des chapitres (9 217 217,22) diffère de la ligne Total (9 217 216,77) pour « Mandaté »`,
+    },
+    {
+      nom: "BP + DM 1 + DM 2 diffère du total voté",
+      vote: (t) => remplace(t, ";6364960,00;", ";6364690,00;"),
+      message: `${VOTE}, Fonctionnement, chapitre 012 : BP + DM 1 + DM 2 diffère du total voté`,
+    },
+    {
+      nom: "crédits ouverts - engagé diffère du disponible",
+      execution: (t) => remplace(t, ";861760,35", ";861760,53"),
+      message: `${CHAPITRES}, Fonctionnement, chapitre 012 : crédits ouverts - engagé diffère du disponible`,
+    },
+    {
+      nom: "un chapitre du budget voté manque dans l'export",
+      execution: (t) => sans(t, ligneDe("Fonctionnement", "67")),
+      message: `${CHAPITRES} : chapitre 67 (Fonctionnement) absent`,
+    },
+    {
+      nom: "un chapitre de l'export manque dans le budget voté",
+      vote: (t) => sans(t, ligneDe("Fonctionnement", "67")),
+      message: `${VOTE} : chapitre 67 (Fonctionnement) absent`,
+    },
+  ];
 
-    const coupee = calculer(
-      copieVote,
-      `${lu.split("\n").slice(0, 6).join("\n")}\n\n[truncated: the file is longer than this]`,
-    );
-    expect(coupee.code).toBe(1);
-    expect(coupee.sortie).toContain(
-      "CONTRÔLE ÉCHOUÉ : execution-chapitres-2026-11.csv : la lecture du fichier a été coupée",
-    );
+  test("la page annonce chaque refus que le test essaie", () => {
+    const annonce = section("Installer le calcul sur son ordinateur");
+    for (const passage of [
+      "la lecture d'un fichier a été coupée",
+      "une colonne attendue manque, ou un montant n'a pas la forme `3180000,00`",
+      "un fichier n'a aucune ligne `Total`, ou une section n'a pas la sienne",
+      "la somme des chapitres diffère de la ligne `Total`",
+      "`BP + DM 1 + DM 2` diffère du `Total voté`, ou `Crédits ouverts - Engagé` diffère\n  du `Disponible`",
+      "un chapitre manque dans l'un des deux fichiers",
+    ])
+      expect(annonce).toContain(passage);
   });
+
+  for (const refus of REFUS)
+    test(`une copie abîmée arrête le calcul : ${refus.nom}`, async () => {
+      const copieVote = (await lire("01VOTE")).text;
+      const copieExecution = (await lire("01CHAPITRES")).text;
+      const { code, sortie } = calculer(
+        refus.vote ? refus.vote(copieVote) : copieVote,
+        refus.execution ? refus.execution(copieExecution) : copieExecution,
+      );
+      expect(code).toBe(1);
+      expect(sortie).toContain(`CONTRÔLE ÉCHOUÉ : ${refus.message}\n`);
+      expect(sortie).not.toContain("taux de mandatement");
+    });
 
   test("la consigne tient dans « Ce qu'il faut faire », et nomme le script et son refus", () => {
     // Telle qu'on la copie de la page rendue : les lignes d'un paragraphe jointes par une espace.
@@ -439,6 +530,7 @@ describe("le calcul du guide, sur l'ordinateur du collègue IA", () => {
       VOTE,
       "execution-chapitres-AAAA-MM.csv",
       "Pour un écart au budget voté, cite les deux fichiers.",
+      "Si tu ne peux pas lancer la commande, ne rédige pas de note : dis-le",
       "« à vérifier »",
       "« cause à vérifier »",
       "Garde la note dans cette conversation",

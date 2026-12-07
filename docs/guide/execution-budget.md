@@ -18,7 +18,8 @@ Microsoft 365 et le vrai modèle (#578). Faites d'abord l'essai avec les fichier
   [Microsoft 365](agents.md#microsoft-365--courriels-agenda-fichiers)). Une tâche programmée tourne
   sans vous : connectez votre compte avant, dans une conversation avec le collègue IA.
 - **Un collègue IA qui a un ordinateur** (voir [Voir ce qu'il fait](agents.md#voir-ce-quil-fait)).
-  Sans ordinateur, il ne peut pas lancer le calcul, et la note n'est pas faite.
+  Sans ordinateur, il ne peut pas lancer le calcul. La consigne lui demande alors de ne pas rendre
+  la note et de vous le dire.
 - **Les tâches programmées**, en service sur votre instance (voir
   [Tâches programmées](agents.md#tâches-programmées)).
 - **Aucune validation en route.** Enregistrer un fichier sur son ordinateur, y lancer une commande
@@ -41,8 +42,9 @@ données de votre service.
   Exemple : [execution-chapitres-2026-11.csv](exemples/execution-budget/execution-chapitres-2026-11.csv).
 
 Les exemples suivent la nomenclature M57. Les colonnes sont séparées par des points-virgules. Les
-montants ont une virgule décimale et aucun séparateur de milliers (`3180000,00`). Les données sont
-fictives.
+montants ont une virgule décimale, deux décimales, aucun séparateur de milliers et aucun guillemet
+(`3180000,00`). Le calcul refuse un autre format : réglez l'export de votre logiciel, ou
+enregistrez-le à nouveau dans ce format. Les données sont fictives.
 
 **Enregistrez en UTF-8.** Certains logiciels exportent en Windows-1252 (« ANSI »). Le collègue IA
 lit alors les montants, mais chaque lettre accentuée devient `�` (#654).
@@ -108,8 +110,10 @@ function lire(fichier, colonnes) {
     if (chapitre === "Total") totaux.set(section, valeurs);
     else chapitres.set(`${section};${chapitre}`, { section, chapitre, libelle: champs[rang("Libellé")], ...valeurs });
   }
-  // Contrôle : dans chaque section, la somme des chapitres égale la ligne Total du fichier.
+  // Contrôle : chaque section a sa ligne Total, et la somme de ses chapitres l'égale.
   if (totaux.size === 0) erreurs.push(`${fichier} : aucune ligne Total`);
+  for (const section of new Set([...chapitres.values()].map((c) => c.section)))
+    if (!totaux.has(section)) erreurs.push(`${fichier}, ${section} : pas de ligne Total pour cette section`);
   for (const [section, total] of totaux)
     for (const nom of colonnes) {
       const somme = [...chapitres.values()].filter((c) => c.section === section).reduce((s, c) => s + c[nom], 0);
@@ -150,6 +154,8 @@ for (const [cle, v] of vote) {
 Le script lit les deux fichiers. Il refuse de calculer, et écrit « CONTRÔLE ÉCHOUÉ », quand :
 
 - la lecture d'un fichier a été coupée ;
+- une colonne attendue manque, ou un montant n'a pas la forme `3180000,00` ;
+- un fichier n'a aucune ligne `Total`, ou une section n'a pas la sienne ;
 - dans une section, la somme des chapitres diffère de la ligne `Total` du fichier ;
 - sur une ligne, `BP + DM 1 + DM 2` diffère du `Total voté`, ou `Crédits ouverts - Engagé` diffère
   du `Disponible` ;
@@ -159,8 +165,8 @@ Sinon, il écrit une ligne par chapitre : voté, ouverts, ouverts - voté, manda
 taux de mandatement.
 
 Ces contrôles ont une raison. Aucun outil ne copie un fichier de OneDrive sur l'ordinateur du
-collègue IA : il y recopie le texte qu'il a lu. Une erreur de recopie change une somme, et le
-contrôle l'arrête.
+collègue IA : il y recopie le texte qu'il a lu. Un montant mal recopié change la somme de sa
+section, et le contrôle l'arrête. Une ligne perdue, chapitre ou `Total`, l'arrête aussi.
 
 ## Créer la tâche programmée
 
@@ -181,8 +187,9 @@ faut faire**.
 >
 > Ne calcule aucun montant de tête. Enregistre sur ton ordinateur le texte lu de chaque fichier, tel
 > quel, sous le même nom. Lance ensuite bun ecarts-budget.mjs, suivi du nom du budget voté puis de
-> celui de l'export. Si la commande échoue ou écrit « CONTRÔLE ÉCHOUÉ », ne rédige pas de note :
-> recopie son message. Efface ensuite les deux copies, jamais le script.
+> celui de l'export. Si tu ne peux pas lancer la commande, ne rédige pas de note : dis-le, avec la
+> raison. Si la commande échoue ou écrit « CONTRÔLE ÉCHOUÉ », ne rédige pas de note : recopie son
+> message. Efface ensuite les deux copies, jamais le script.
 >
 > Rédige une note d'une page sur l'exécution à la fin du mois de l'export. D'abord les chapitres
 > dont « ouverts - voté » n'est pas nul. Puis, pour chaque section, les chapitres au taux de
@@ -234,8 +241,9 @@ mandatement le plus bas et le plus haut de chaque section.
 - **Ce que le modèle fait de la consigne.** Les tests du produit vérifient les fichiers d'exemple,
   le script et la longueur de la consigne. Seul l'essai montre si la note suit la consigne.
 - **La recopie.** Le collègue IA recopie sur son ordinateur ce qu'il a lu. Le contrôle des totaux
-  arrête une recopie qui change une somme. Il ne voit pas deux montants d'une même colonne échangés
-  entre deux chapitres. D'où la relecture à la source (#652).
+  arrête une recopie qui change une somme. Il ne voit pas deux erreurs qui se compensent dans une
+  même colonne, par exemple deux montants échangés entre deux chapitres. D'où la relecture à la
+  source (#652).
 - **La taille.** Un fichier texte lu dans OneDrive s'arrête vers 20 000 caractères, au milieu d'une
   ligne, et la suite ne se lit pas (#651).
 - **Excel.** Un classeur se lit avec sa feuille et sa cellule, mais l'export détaillé d'exemple,
