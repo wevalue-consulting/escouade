@@ -331,7 +331,8 @@ s'arrête à 300 caractères. Au-delà, un message vous renvoie à Escouade, don
 davantage (2 000 caractères) : vous y décidez.
 
 Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte
-vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**.
+vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**. Pour se connecter à un site avec votre
+compte, il passe par le formulaire privé : voir [Mots de passe et connexions](#mots-de-passe-et-connexions).
 
 Après avoir lu un courriel, une page ou un fichier reçu, le collègue IA vous demande aussi avant
 d'ouvrir un site qu'il n'a pas encore ouvert dans la conversation, ou une adresse à rallonge, avant
@@ -346,6 +347,103 @@ aussi, une fois : une fois ouvert, la suite de la lecture sur ce site ne redeman
 **Disponible.** Si le collègue IA bute sur une page de connexion ou une double authentification, il
 vous demande de l'aide. **Prendre la main** vous donne son écran ; faites l'étape, puis **Rendre la
 main**. Pendant que vous conduisez, il ne peut rien faire.
+
+## Mots de passe et connexions
+
+**Disponible.** Quand un collègue IA doit se connecter à un site avec votre compte, il ne vous demande
+pas votre mot de passe dans la conversation. Il ouvre la page de connexion du site dans son
+navigateur, puis vous demande de le connecter : un formulaire privé s'ouvre, hors de la conversation.
+Ce que vous y saisissez va au serveur, puis au navigateur du collègue IA, qui le tape dans la page.
+Ce n'est jamais un message de la conversation, ni rien que le collègue IA reçoive.
+
+### Le formulaire privé
+
+**Dans une conversation ouverte**, le collègue IA affiche « En attente de votre connexion », avec le
+site, et un bouton **Ouvrir la connexion privée**. Le formulaire s'ouvre par-dessus la conversation.
+Le collègue IA attend votre réponse 15 minutes ; passé ce délai, il apprend que personne ne s'est
+connecté.
+
+**Pendant une tâche qui tourne sans vous** (tâche programmée, responsabilité), le formulaire est une
+page à part, `/sign-in/<demande>`, qui reprend la raison donnée par le collègue IA. Le lien vers cette
+page part sur les canaux de notification de la conversation (Slack, Teams, SMS, téléphone), quand
+votre administration en a configuré un. Sans canal, rien ne vous prévient, et la tâche reste en
+attente.
+
+Le formulaire offre quatre réponses :
+
+| À l'écran | Ce qui se passe |
+|---|---|
+| **Utiliser un identifiant enregistré**, puis **Confirmer et se connecter** | Proposé seulement si vous avez enregistré un identifiant pour exactement ce site. L'ordinateur du collègue IA le tape dans la page. Le choisir ici est votre accord : un identifiant enregistré ne sert jamais sans lui. |
+| **Saisissez votre identifiant**, puis **Se connecter** | **Identifiant ou adresse e-mail** (facultatif) et **Mot de passe**. La case **Enregistrer dans les mots de passe** garde l'identifiant pour une prochaine fois (plus bas). Le mot de passe est effacé du formulaire dès son envoi. |
+| **Prendre la main pour se connecter** | Vous prenez le navigateur du collègue IA (**Ouvrir le navigateur du collègue IA**), vous vous connectez vous-même, puis vous choisissez **Je suis connecté**. **Annuler** ferme la demande. |
+| **Refuser** | La demande est close. Le collègue IA apprend que vous ne voulez pas vous connecter, et qu'il ne doit pas vous demander l'identifiant autrement. |
+
+**Avant de taper quoi que ce soit**, l'ordinateur vérifie que son navigateur est exactement sur le site
+demandé, et que la page montre un formulaire de connexion. Sinon, le formulaire vous le dit, et rien
+n'est tapé. Une connexion en deux pages (l'identifiant, puis le mot de passe) est suivie si elle reste
+sur le même site. Si elle passe par un autre site en cours de route (ProConnect, Microsoft ou Google
+pour un site qui leur confie la connexion), l'ordinateur ne la suit pas : prenez la main.
+
+**Si le site refuse.** Une connexion est tenue pour refusée quand la page montre encore un champ de mot
+de passe. Le formulaire reste ouvert, avec le message, et vous pouvez corriger votre saisie ; le
+collègue IA continue d'attendre. À l'inverse, une page d'erreur sans champ de mot de passe, un captcha
+ou un « compte bloqué » passent pour une connexion réussie : vérifiez ce que le collègue IA rapporte
+ensuite. Les messages de ce formulaire viennent du serveur et sont encore en anglais.
+
+### Le code de vérification
+
+Le formulaire ne demande jamais de code d'avance. Si le site, une fois le mot de passe accepté, affiche
+un champ de code sur le même site, le formulaire passe à **Saisissez le code de vérification** :
+tapez le code que le site vient de vous envoyer, puis **Terminer la connexion**. Un code refusé se
+retape ; si le site revient à sa page de connexion, il faut saisir de nouveau l'identifiant.
+**Prendre la main pour terminer** vous laisse taper le code dans le site vous-même, et **Annuler**
+ferme la demande. Un code n'est jamais enregistré. Si le site demande le code sur un autre site,
+l'ordinateur ne le suit pas : prenez la main.
+
+### Enregistrer un identifiant
+
+Cochez **Enregistrer dans les mots de passe** avant **Se connecter**. L'identifiant n'est enregistré
+qu'avec un nom d'utilisateur, et seulement une fois que le site a accepté le mot de passe (connexion
+réussie, ou code demandé) : un mot de passe refusé n'est jamais gardé. Le même nom d'utilisateur
+enregistré de nouveau pour le même site remplace l'ancien mot de passe.
+
+Un identifiant vaut pour un site exact : son adresse sans chemin, avec son protocole et son port.
+Enregistré pour `https://exemple.fr`, il n'est proposé ni sur `http://exemple.fr`, ni sur
+`https://compte.exemple.fr`, ni sur un autre site.
+
+### L'écran Mots de passe
+
+**Paramètres → Mots de passe** liste vos identifiants enregistrés : le site, le nom d'utilisateur, et
+« dernière utilisation le … » ou « jamais utilisé ». La corbeille d'une ligne supprime l'identifiant,
+sans autre question. On n'y ajoute ni ne modifie rien, et le mot de passe n'y est jamais affiché :
+un identifiant s'enregistre depuis le formulaire privé.
+
+Supprimer un identifiant ne déconnecte pas le collègue IA du site : sa session reste dans son
+navigateur. Pour la retirer, effacez les données de son navigateur (**Effacer les données du
+navigateur**, dans la barre au-dessus de son navigateur, quand vous avez la main).
+
+Si votre administration a désactivé les mots de passe enregistrés, l'écran dit « Les mots de passe
+enregistrés sont désactivés ». Vos identifiants sont conservés, mais ne sont plus proposés, la case
+**Enregistrer dans les mots de passe** disparaît du formulaire, et l'écran ne les liste plus : vous ne
+pouvez plus les supprimer depuis cet écran. Le formulaire privé sert encore à saisir un identifiant
+une fois, à prendre la main ou à refuser.
+
+### Ce que le collègue IA voit et ne voit pas
+
+- **Il apprend** si la connexion a réussi et, quand l'ordinateur vous a connecté, l'adresse de la page
+  atteinte, nettoyée de votre nom d'utilisateur, de votre mot de passe et du code. Un essai refusé ne
+  lui est pas dit : il attend votre réponse finale. Pour une tâche qui tourne sans vous, il apprend
+  aussi comment vous avez répondu : identifiant saisi, identifiant enregistré, ou main prise.
+- **On ne lui donne jamais** votre nom d'utilisateur, votre mot de passe ni le code. Les champs que
+  l'ordinateur a remplis, il les lit masqués : remplis, jamais avec quoi ; l'écran en direct les
+  montre en points. Ce que vous tapez pendant que vous avez la main, il le lit « rempli par la personne ».
+- **Ce qui lui reste visible** : si la page se recharge, ou si le site écrit votre nom d'utilisateur
+  sur une nouvelle page (une connexion en deux pages, un nouveau formulaire après un échec, un
+  « Bonjour jean.dupont » après la connexion), le collègue IA peut le lire.
+- **Après la connexion, il reste connecté** : la session est gardée dans son navigateur, pour les
+  conversations suivantes, jusqu'à ce que le site y mette fin ou que ses données soient effacées. Elle
+  vaut pour ce collègue IA et vous seul. Un collègue IA **Isolé** a son propre ordinateur, partagé par
+  tous ceux qui l'utilisent : le connecter le connecte pour eux aussi.
 
 ## Retrouver ses conversations
 
@@ -666,6 +764,9 @@ sombre dans ce navigateur, quel que soit le système, puis d'y revenir avec **Sy
 
 - Il ne lance une tâche programmée que si vous l'avez créée ; ces tâches suivent des règles propres,
   fixées par votre administration.
-- Il ne voit jamais vos mots de passe ni vos clés : ils restent dans le coffre de l'application.
+- Il ne voit jamais vos mots de passe : ceux du formulaire privé vont droit dans son navigateur, et
+  ceux que vous enregistrez sont gardés chiffrés (voir
+  [Mots de passe et connexions](#mots-de-passe-et-connexions)). Il ne voit pas non plus les jetons de
+  vos comptes connectés.
 - Il ne contourne pas les règles fixées par votre administration : une action refusée par une règle
   est refusée, et le registre dit quelle règle l'a bloquée.

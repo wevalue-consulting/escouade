@@ -2017,6 +2017,61 @@ La messagerie suit la même règle depuis #317 (voir
 sort de la file, une lecture en cours est fermée, une écriture partie (un envoi, un brouillon, un
 classement) va à son terme.
 
+## Mots de passe des sites
+
+**Disponible.** Un collègue IA qui doit se connecter à un site demande à la personne de le connecter
+par un formulaire privé, hors de la conversation ; elle peut y enregistrer son identifiant, puis le
+retrouver dans **Paramètres → Mots de passe** (voir le
+[Guide de l'agent](agents.md#mots-de-passe-et-connexions)). Il faut un ordinateur des collègues IA
+(section suivante) : sans lui, le serveur ne sert ni le formulaire ni l'écran. Les mots de passe
+enregistrés sont chiffrés par `KEY_ENCRYPTION_KEY`, comme le coffre.
+
+**La permission « Password manager »** (**Administration → Permissions**, libellé encore en anglais ;
+capacité `passwordManager`) est ouverte par défaut, comme les autres interrupteurs de l'écran. Elle se
+règle pour l'organisation, pour un rôle, et pour un groupe de l'annuaire, qui ne peut que l'ouvrir. Le
+serveur la lit à chaque usage : un changement vaut dès l'action suivante de chaque personne.
+
+Coupée pour une personne :
+
+- aucun identifiant enregistré ne lui est proposé dans le formulaire, et le serveur refuse d'en
+  utiliser un ;
+- la case **Enregistrer dans les mots de passe** disparaît du formulaire, et le serveur refuse
+  l'enregistrement avant que rien ne soit tapé ;
+- ses identifiants déjà enregistrés restent en base, chiffrés. L'écran **Mots de passe** dit « Les
+  mots de passe enregistrés sont désactivés » et ne les liste plus : le serveur en accepte encore la
+  suppression, mais l'écran n'en offre plus le moyen ;
+- quand un collègue IA demande de taper un secret dans un champ de sa page (un jeton, une réponse),
+  la demande depuis la conversation et la saisie de la personne sont refusées
+  (`POST /api/computers/<collègue IA>/control/secret` et `/human/secret`).
+
+Ce qu'elle laisse : le formulaire privé, pour saisir un identifiant une fois, taper le code de
+vérification, prendre la main ou refuser ; et les sessions déjà ouvertes dans les navigateurs des
+collègues IA, qui restent connectées.
+
+**Ce que le registre garde.** L'enregistrement et la suppression d'un identifiant
+(`password.saved`, `password.deleted`), et chaque demande de connexion
+(`computer.sign_in_requested`, `_code_requested`, `_completed`, `_failed`, `_cancelled`) : le site,
+la demande, le collègue IA et la façon dont la personne a répondu, jamais le nom d'utilisateur, le
+mot de passe ou le code. Le détail est dans le guide du RSSI,
+[Les mots de passe des sites](rssi.md#les-mots-de-passe-des-sites).
+
+**Où vivent les sessions.** Une connexion réussie reste dans le profil de navigateur du collègue IA,
+sur le disque de son ordinateur, pour les conversations suivantes. Chaque collègue IA a son profil
+pour chaque personne : connecter l'un ne connecte pas l'autre. Mais le profil n'est pas une frontière :
+
+- **les collègues IA d'une même personne partagent son ordinateur**, et une commande lancée par l'un
+  dans le terminal peut lire le disque, donc les profils des autres ;
+- **sur l'ordinateur partagé** (`AGENT_COMPUTER_URL` sans `COMPUTER_SUPERVISOR_URL`, l'image
+  tout-en-un comprise), un seul ordinateur sert toutes les personnes : une commande peut lire les
+  sessions des autres personnes, et aucun collègue IA ne peut y être isolé. Pour séparer les
+  personnes, donnez-leur un ordinateur chacune (superviseur) ;
+- **un collègue IA Isolé** (avec le superviseur) a son propre ordinateur, partagé par tous ceux qui
+  l'utilisent : une connexion faite pour lui vaut pour eux tous.
+
+Supprimer un identifiant ne déconnecte pas le collègue IA. **Réinitialiser**, sur une ligne
+d'**Administration → Ordinateurs**, déconnecte de tout les collègues IA de cette ligne ; la personne
+peut aussi effacer les données du navigateur de son collègue IA quand elle a la main.
+
 ## Ordinateur des collègues IA
 
 **Disponible.** `docker compose up -d agent-computer` démarre l'ordinateur partagé (navigateur,
