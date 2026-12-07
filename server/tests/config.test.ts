@@ -495,6 +495,8 @@ describe("deployment configuration", () => {
       // Nothing set, so no opinion and everybody is admitted: the shape a deployment that has not
       // heard of SIGNIN_ALLOWED_EMAIL_DOMAINS has, which is every deployment running today.
       allowedEmailDomains: [],
+      // Escouade (#633) : pas de liste d'adresses non plus, donc rien ne change.
+      allowedEmails: [],
     });
   });
 
@@ -570,6 +572,150 @@ describe("deployment configuration", () => {
     });
 
     expect(config.auth?.allowedEmailDomains).toEqual(["example.com"]);
+  });
+
+  /*
+   * Escouade (#633, spec 17, question 17) : la liste d'adresses admises à la connexion. Chaque
+   * réglage qui ne peut pas tenir est refusé au démarrage, et les messages ne citent aucune adresse.
+   */
+  describe("Escouade (#633) : SIGNIN_ALLOWED_EMAILS", () => {
+    test("absente ou vide, aucune liste : rien ne change", () => {
+      for (const value of [undefined, "", " , , "]) {
+        const config = loadConfig({
+          ...baseEnvironment,
+          SIGNIN_ALLOWED_EMAILS: value,
+        });
+        expect(config.auth?.allowedEmails).toEqual([]);
+      }
+    });
+
+    test("les adresses sont lues comme on les écrit, ramenées à une écriture, sans doublon", () => {
+      const config = loadConfig({
+        ...baseEnvironment,
+        SIGNIN_ALLOWED_EMAIL_DOMAINS: "openbot.test, finances.test",
+        SIGNIN_ALLOWED_EMAILS:
+          " Admin@OpenBot.test , alice@Finances.TEST., , alice@finances.test ",
+      });
+      expect(config.auth?.allowedEmails).toEqual([
+        "admin@openbot.test",
+        "alice@finances.test",
+      ]);
+    });
+
+    test.each([
+      "finances.test",
+      "admin@openbot.test, alice",
+      "admin@openbot.test, @finances.test",
+      "admin@openbot.test, a@b@finances.test",
+    ])(
+      "refuse de démarrer avec une entrée qui n'est pas une adresse : %p",
+      (value) => {
+        let message = "";
+        try {
+          loadConfig({ ...baseEnvironment, SIGNIN_ALLOWED_EMAILS: value });
+        } catch (error) {
+          message = (error as Error).message;
+        }
+        expect(message).toContain("is not an email address");
+        expect(message).not.toContain("admin@openbot.test");
+      },
+    );
+
+    test("refuse de démarrer quand un administrateur de INITIAL_ADMIN_EMAILS n'est pas dans la liste", () => {
+      let message = "";
+      try {
+        loadConfig({
+          ...baseEnvironment,
+          INITIAL_ADMIN_EMAILS: "admin@openbot.test, chef@openbot.test",
+          SIGNIN_ALLOWED_EMAILS: "admin@openbot.test, alice@openbot.test",
+        });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toContain(
+        "INITIAL_ADMIN_EMAILS entry 2 is not in SIGNIN_ALLOWED_EMAILS",
+      );
+      expect(message).not.toContain("chef@openbot.test");
+    });
+
+    test("refuse de démarrer quand une adresse de la liste est hors des domaines admis", () => {
+      expect(() =>
+        loadConfig({
+          ...baseEnvironment,
+          SIGNIN_ALLOWED_EMAIL_DOMAINS: "openbot.test",
+          SIGNIN_ALLOWED_EMAILS: "admin@openbot.test, alice@ailleurs.test",
+        }),
+      ).toThrow(
+        "SIGNIN_ALLOWED_EMAILS entry 2 is at a domain SIGNIN_ALLOWED_EMAIL_DOMAINS does not admit",
+      );
+    });
+
+    test.each(["common", "organizations", "consumers", " Common "])(
+      "refuse de démarrer avec le locataire Microsoft %p, qui ne nomme aucun annuaire",
+      (tenantId) => {
+        expect(() =>
+          loadConfig({
+            ...baseEnvironment,
+            MICROSOFT_OAUTH_CLIENT_ID: "microsoft-client-id",
+            MICROSOFT_OAUTH_CLIENT_SECRET:
+              "a-long-enough-microsoft-client-secret",
+            MICROSOFT_OAUTH_TENANT_ID: tenantId,
+            SIGNIN_ALLOWED_EMAILS: "admin@openbot.test",
+          }),
+        ).toThrow("names no directory");
+      },
+    );
+
+    test("accepte la liste avec un annuaire nommé", () => {
+      const config = loadConfig({
+        ...baseEnvironment,
+        MICROSOFT_OAUTH_CLIENT_ID: "microsoft-client-id",
+        MICROSOFT_OAUTH_CLIENT_SECRET: "a-long-enough-microsoft-client-secret",
+        MICROSOFT_OAUTH_TENANT_ID: "9188040d-6c67-4c5b-b112-36a304b66dad",
+        SIGNIN_ALLOWED_EMAILS: "admin@openbot.test",
+      });
+      expect(config.auth?.allowedEmails).toEqual(["admin@openbot.test"]);
+    });
+
+    test("refuse de démarrer en mode organisation, où la liste de cette instance n'est pas lue", () => {
+      expect(() =>
+        loadConfig({
+          ...baseEnvironment,
+          OPENBOT_ORGANIZATION_AUTH_URL: "https://openbot.company.example",
+          SIGNIN_ALLOWED_EMAILS: "admin@openbot.test",
+        }),
+      ).toThrow("OPENBOT_ORGANIZATION_AUTH_URL hands sign-in");
+      // La forme ordinaire du mode organisation : aucun fournisseur local, donc pas de `auth`.
+      expect(() =>
+        loadConfig({
+          ...withoutSignIn,
+          OPENBOT_ORGANIZATION_AUTH_URL: "https://openbot.company.example",
+          SIGNIN_ALLOWED_EMAILS: "admin@openbot.test",
+        }),
+      ).toThrow("OPENBOT_ORGANIZATION_AUTH_URL hands sign-in");
+      // Sans liste, le mode organisation démarre comme avant.
+      expect(
+        loadConfig({
+          ...baseEnvironment,
+          OPENBOT_ORGANIZATION_AUTH_URL: "https://openbot.company.example",
+        }).organizationAuthUrl,
+      ).toBe("https://openbot.company.example");
+    });
+
+    test("refuse de démarrer sans fournisseur d'identité, où personne ne se connecte", () => {
+      expect(() =>
+        loadConfig({
+          ...withoutSignIn,
+          OPENBOT_SINGLE_USER: "true",
+          SIGNIN_ALLOWED_EMAILS: "admin@openbot.test",
+        }),
+      ).toThrow("no identity provider is");
+      // Sans liste, le mode à une personne démarre comme avant.
+      expect(
+        loadConfig({ ...withoutSignIn, OPENBOT_SINGLE_USER: "true" })
+          .singleUser,
+      ).toBe(true);
+    });
   });
 
   /**

@@ -1770,6 +1770,26 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   `/sign?error=…` ne fait lire aucune phrase de son auteur. Vérifié par
   `server/tests/sso-config-chiffree.integration.test.ts` (ProConnect, OIDC, SAML, avec et sans SCIM)
   et `app/tests/refus-de-connexion.test.tsx`.
+- **Une liste d'adresses admises réserve l'instance à un service** (#633, spec 17, question 17).
+  `SIGNIN_ALLOWED_EMAILS` s'ajoute à `SIGNIN_ALLOWED_EMAIL_DOMAINS` : une adresse hors de la liste
+  ne se connecte pas, même d'un domaine admis, et aucun compte n'est créé pour elle. Elle est
+  vérifiée à la création d'un compte, à chaque nouvelle session d'un compte existant, à chaque
+  requête qui porte un jeton Microsoft Entra (et avant chaque jeton demandé à Entra au nom de la
+  personne), et à chaque requête de l'extension Recorder. Chaque refus de connexion est inscrit au
+  registre (`session.refused`). Correspondance exacte, sans joker. Ce qu'elle ne fait pas :
+  - elle ne ferme pas une session ouverte avant le retrait d'une adresse : le contrôle ne joue qu'à
+    l'ouverture d'une session, comme pour les domaines. Le retrait de l'accès par un administrateur
+    (**Administration → Personnes → Retirer**) supprime les sessions de la personne ; la procédure
+    de l'exploitant associe les deux gestes ([guide de l'administrateur](administrateurs.md#réserver-linstance-à-des-adresses--signin_allowed_emails)) ;
+  - elle ne vaut pas mieux que l'adresse que rend le fournisseur d'identité. C'est pourquoi le
+    serveur refuse de démarrer avec la liste et un locataire Microsoft qui ne nomme aucun annuaire
+    (`common`, `organizations`, `consumers`), en mode organisation
+    (`OPENBOT_ORGANIZATION_AUTH_URL`), où cette instance ne la lit pas, et sans fournisseur
+    d'identité ;
+  - elle demande un redémarrage à chaque changement ; vide ou absente, il n'y a pas de liste.
+  - Vérifié par `server/tests/cloisonnement-adresses-admises.integration.test.ts` (l'essai à deux
+    comptes de deux services de la spec), `server/tests/entra-obo.integration.test.ts`,
+    `server/tests/recorder-guard.test.ts` et `server/tests/config.test.ts`.
 - **Un refus garde l'autorisation en cours, sans ouvrir de redirection** (#510). Quand la page de
   connexion porte un `flow_id`, elle envoie au fournisseur une adresse de refus construite sur sa
   propre origine, `/sign?flow_id=<valeur encodée>`, jamais lue dans la requête ; un handle vide ou
@@ -2613,7 +2633,10 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   à validation ») : une catégorie réglée sur « Les membres choisissent » laisse chaque membre
   l'autoriser pour une conversation ou toujours. Toute autre valeur que « Demander à chaque fois
   (par défaut) » est une décision de l'administrateur, inscrite au registre.
-- Les domaines admis à la connexion (`SIGNIN_ALLOWED_EMAIL_DOMAINS`).
+- Les domaines admis à la connexion (`SIGNIN_ALLOWED_EMAIL_DOMAINS`), et, pour une instance qui
+  n'ouvre qu'à un service, la liste des adresses admises (`SIGNIN_ALLOWED_EMAILS`), tenue à jour
+  avec les arrivées et les départs. Retirer une adresse ne ferme pas une session déjà ouverte :
+  retirer aussi l'accès de la personne dans **Administration → Personnes**.
 - La façon de fournir les ordinateurs des collègues IA : `COMPUTER_SUPERVISOR_URL` (un ordinateur
   par personne) ou `AGENT_COMPUTER_URL` seule (un ordinateur pour toutes les personnes). Si
   `OPENBOT_SHARED_COMPUTER=true` est posée, le partage de l'ordinateur entre les personnes est une
