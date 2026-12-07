@@ -8,6 +8,10 @@ Statut : proposée le 5 décembre 2026 d'après l'analyse de cohérence de `main
 session de pilotage de Félix (PR #173). Les questions 1 et 7 sont tranchées le 5 décembre 2026
 par Félix et Yacine ; les questions 2 à 6, par le pilotage le même jour.
 
+Spec 16 (7 décembre 2026, décision de Yacine à confirmer par Félix) : les événements du marqueur de
+chef d'équipe ne sont plus écrits au registre ; leurs libellés restent pour les lignes déjà écrites.
+Voir la [spec 16](16-sans-chef-d-equipe-marque.md).
+
 Étape : v1 pour les erreurs que voient les personnes et pour le registre d'audit (issues 1 à 4 ;
 l'issue 2 réduite à la dictée et aux pièces jointes, question 1), pilote administration pour le
 reste (issues 5 et 6). Les issues 1 et 3 avant l'ouverture de l'instance aux Valuers, les issues 2

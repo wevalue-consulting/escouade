@@ -9,6 +9,10 @@ session de pilotage de Félix (PR #173). Les questions 1, 2, 5 et 6 sont tranch�
 2026 par Félix et Yacine, la question 1 sur une proposition de Yacine ; la question 4, par le
 pilotage le même jour ; la question 3 reste une proposition, pour l'issue 5, qui vient plus tard.
 
+Spec 16 (7 décembre 2026, décision de Yacine à confirmer par Félix) : l'image de l'équipe ne met
+plus de chef d'équipe en tête, et n'a plus de pastille. Voir la
+[spec 16](16-sans-chef-d-equipe-marque.md).
+
 Étape : v1 pour l'orbe, avant l'ouverture de l'instance aux Valuers, et pour les liens d'aide,
 pendant leurs premières semaines (question 5) ; pilote administration pour le nom côté serveur et
 les pages d'aide servies ; plus tard pour l'extension Recorder et les noms hérités (question 6).
