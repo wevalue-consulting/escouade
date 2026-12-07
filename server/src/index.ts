@@ -433,8 +433,7 @@ if (!verrouInstance) {
       JSON.stringify({
         type: "subscription-variables-ignored",
         variables: abonnements,
-        message:
-          "Ces variables d'abonnement ne sont plus lues : Escouade n'utilise pas les abonnements ChatGPT ou Claude, seulement la clé du fournisseur de modèles. Retirez-les de la configuration.",
+        message: `Ces variables d'abonnement ne sont plus lues : ${DEFAULT_PRODUCT_NAME} n'utilise pas les abonnements ChatGPT ou Claude, seulement la clé du fournisseur de modèles. Retirez-les de la configuration.`,
       }),
     );
 }

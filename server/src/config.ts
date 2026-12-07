@@ -1875,8 +1875,7 @@ export function loadConfig(
  * Escouade (#180) : la phrase du refus de l'ordinateur partagé à plusieurs personnes, mot pour mot.
  * Exportée pour que les tests la comparent entière.
  */
-export const SHARED_COMPUTER_REFUSAL =
-  "Plusieurs personnes peuvent se connecter à ce déploiement, et leurs collègues IA partageraient un seul ordinateur (AGENT_COMPUTER_URL) : une commande lancée pour l'une lirait les fichiers et les sessions des autres. Donnez un ordinateur à chaque personne (COMPUTER_SUPERVISOR_URL), ou écrivez OPENBOT_SHARED_COMPUTER=true pour accepter ce partage, puis redémarrez Escouade.";
+export const SHARED_COMPUTER_REFUSAL = `Plusieurs personnes peuvent se connecter à ce déploiement, et leurs collègues IA partageraient un seul ordinateur (AGENT_COMPUTER_URL) : une commande lancée pour l'une lirait les fichiers et les sessions des autres. Donnez un ordinateur à chaque personne (COMPUTER_SUPERVISOR_URL), ou écrivez OPENBOT_SHARED_COMPUTER=true pour accepter ce partage, puis redémarrez ${DEFAULT_PRODUCT_NAME}.`;
 
 /**
  * Escouade (#180, spec 08 §8, question 5 tranchée : (a)) : un seul ordinateur pour plusieurs
