@@ -56,12 +56,18 @@ const MEMBER = {
 /** Ce que la route d'accès répond au retrait. */
 let accessAnswer: Record<string, unknown>;
 const writes: string[] = [];
+let directory:
+  | { services: string[]; scim: boolean; empty: string[] }
+  | undefined;
+let writtenServices: unknown;
 let before: Locale;
 const originalFetch = global.fetch;
 
 beforeEach(() => {
   before = locale();
   setLocale("fr");
+  directory = undefined;
+  writtenServices = undefined;
   writes.length = 0;
   queryClient.clear();
   accessAnswer = { person: { ...MEMBER, revoked: true } };
@@ -69,11 +75,17 @@ beforeEach(() => {
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const path = String(input).split("?")[0] ?? "";
       if (init?.method && init.method !== "GET") {
+        if (path.endsWith("/services"))
+          writtenServices = JSON.parse(String(init.body)).services;
         writes.push(`${init.method} ${path}`);
         return Response.json(accessAnswer);
       }
       if (path === "/api/admin/people")
-        return Response.json({ people: [MEMBER], nextCursor: null });
+        return Response.json({
+          people: [{ ...MEMBER, services: ["Finances"] }],
+          nextCursor: null,
+          directory,
+        });
       if (path === "/api/me")
         return Response.json({
           user: { id: "admin-1", email: "admin@example.test", name: "Admin" },
@@ -139,4 +151,34 @@ describe("#522 : retirer une personne dont le registre a manqué une partie du r
     );
     expect(view.queryByText(/Le registre n'a pas pu inscrire/)).toBeNull();
   });
+});
+
+test("les services déclarés se choisissent et les services vides restent visibles", async () => {
+  directory = {
+    services: ["Finances", "Archives"],
+    empty: ["Archives"],
+    scim: false,
+  };
+  const { view, user } = draw();
+  const archives = await view.findByRole("checkbox", { name: "Archives" });
+  expect(
+    (view.getByRole("checkbox", { name: "Finances" }) as HTMLInputElement)
+      .checked,
+  ).toBe(true);
+  expect(view.getByText(/Services sans membre connu/).textContent).toContain(
+    "Archives",
+  );
+  await user.click(archives);
+  await user.click(view.getByRole("button", { name: "Enregistrer" }));
+  await waitFor(() =>
+    expect(writtenServices).toEqual(["Finances", "Archives"]),
+  );
+});
+
+test("l'annuaire rend les services en lecture seule", async () => {
+  directory = { services: ["Finances"], empty: [], scim: true };
+  const { view } = draw();
+  expect(await view.findByText("Géré par l'annuaire")).toBeTruthy();
+  expect(view.getByText("Finances")).toBeTruthy();
+  expect(view.queryByRole("checkbox")).toBeNull();
 });

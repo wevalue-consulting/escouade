@@ -2,9 +2,29 @@
 // Copyright (c) 2026 WeValue Consulting
 
 export const NOTION_CREATE = "notion/notion-create-pages";
+export const NOTION_MOVE = "notion/notion-move-pages";
+export const NOTION_DUPLICATE = "notion/notion-duplicate-page";
+/**
+ * #650 : les outils qui rangent une page quelque part, donc décident qui pourra la lire. Leur carte
+ * dit la destination lue par le serveur, et cette destination entre dans l'empreinte de la
+ * validation.
+ */
+const NOTION_PLACING: ReadonlySet<string> = new Set([
+  NOTION_CREATE,
+  NOTION_MOVE,
+  NOTION_DUPLICATE,
+]);
+export function placesNotionPage(toolRef: unknown): boolean {
+  return typeof toolRef === "string" && NOTION_PLACING.has(toolRef);
+}
+/**
+ * `workspace` : un déplacement hors de toute page, que Notion range dans les pages privées.
+ * `copy` : une copie, dont Notion choisit le rangement ; la carte nomme la page copiée, sans dire
+ * où ira la copie.
+ */
 export type NotionDestination =
-  | { kind: "draft" | "memory" | "unknown" }
-  | { kind: "page" | "database"; title: string };
+  | { kind: "draft" | "memory" | "workspace" | "unknown" }
+  | { kind: "page" | "database" | "copy"; title: string };
 
 function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -21,11 +41,19 @@ function destinationText(destination: unknown, fr: boolean): string {
     return fr
       ? "Page privée, hors de toute page (brouillon)"
       : "Private workspace draft, outside any page";
+  if (kind === "workspace")
+    return fr
+      ? "Dans vos pages privées, hors de toute page"
+      : "In your private pages, outside any page";
   if (typeof title === "string" && title) {
     if (kind === "database")
       return fr ? `Dans la base « ${title} »` : `In database “${title}”`;
     if (kind === "page")
       return fr ? `Sous la page « ${title} »` : `Under page “${title}”`;
+    if (kind === "copy")
+      return fr
+        ? `Choisie par Notion pour la copie de la page « ${title} »`
+        : `Chosen by Notion for the copy of page “${title}”`;
   }
   return fr ? "Destination non vérifiée" : "Destination could not be verified";
 }

@@ -18,7 +18,7 @@
  * `/openbot/deliver`, because a managed Channel can only post inside a live delivery.
  */
 import { timingSafeEqual } from "node:crypto";
-import { NOTION_CREATE } from "@openbot/shared/notion-approval";
+import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { approvalDetails } from "@openbot/shared/tool-name";
 import { z } from "zod";
 import { shownWhole } from "../approvals/types";
@@ -402,7 +402,7 @@ export function approvalFields(
   // Labelled as the card in OpenBot labels them, without the page handles a click carries.
   return approvalDetails(
     preview,
-    toolRef === NOTION_CREATE ? "fr" : "en",
+    placesNotionPage(toolRef) ? "fr" : "en",
     toolRef,
     destination,
   )
@@ -436,7 +436,7 @@ export function shownWholeInChat(
     return JSON.stringify(args).length <= CHAT_CARD_VALUE_CHARS;
   const details = approvalDetails(
     args,
-    toolRef === NOTION_CREATE ? "fr" : "en",
+    placesNotionPage(toolRef) ? "fr" : "en",
     toolRef,
     destination,
   );

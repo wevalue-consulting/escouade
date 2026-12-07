@@ -45,9 +45,17 @@ import {
  * l'était pas, par accident : son transport garde la requête annulée, et le run finissait sur une
  * erreur (« The operation was aborted. ») au lieu d'un arrêt.
  *
- * Le dernier bloc couvre le même middleware dans un tour du serveur : arrêté par lui-même (une
+ * Le bloc suivant couvre le même middleware dans un tour du serveur : arrêté par lui-même (une
  * pause), l'étape pas encore lancée est répondue comme un tour arrêté, pas comme le Stop d'une
  * personne.
+ *
+ * Le dernier bloc (#665) met le tour en pause avant que son run ne démarre : pendant sa dernière
+ * préparation, puis dès que le runner a lancé le run, avant que la chaîne de l'agent ne l'atteigne.
+ * Le run ne part pas. Avant #665, la pause de la préparation n'empêchait pas le lancement du run
+ * (`run-turn.ts`), et la remise à zéro du suivi des arrêts au début du run l'effaçait
+ * (`suivreLesArrets`) : un collègue IA Mastra faisait son premier pas, sa lecture accordée, puis
+ * envoyait le courriel au pas suivant. Un collègue IA AG-UI n'était pas atteint, mais sa requête,
+ * annulée, était tentée.
  */
 
 const PERSONNE = "personne_arret_externe";
@@ -247,7 +255,9 @@ beforeAll(() => {
       if (init.method === "POST") journal(filEnCours).appels += 1;
       return composer(url, init);
     },
-    loadToolsForActor: () => async () => outilsAccordes,
+    // Le cas « sans outil accordé » n'en reçoit aucun.
+    loadToolsForActor: () => async () =>
+      filEnCours.includes("sans-outil") ? [] : outilsAccordes,
   });
   runtime = mountCopilotRuntime(
     loadConfig(testEnvironment()),
@@ -422,36 +432,63 @@ describe.each([
   },
 );
 
-describe("le même collègue IA dans un tour du serveur (#622)", () => {
-  /** Un tour sans navigateur sur le collègue IA Mastra, comme une routine, sur le même runner. */
-  function tour(fil: string, admission: AbortSignal) {
-    return createTurnRunner({
-      admission: async () => admission,
-      intelligence: createLocalThreadPlatform(runner),
-      runner: serverRunnerView(runner),
-      buildAgentFor: () =>
-        resolver.resolveAgentForActor({ id: PERSONNE, role: "user" }, MASTRA),
-      heartbeatMs: 60_000,
-      turnTimeoutMs: 60_000,
-      abortGraceMs: 2_000,
-    })({
-      ownerUserId: PERSONNE,
-      routineId: "routine_arret_externe",
-      agentId: MASTRA,
-      threadId: fil,
-      runId: `run-${fil}`,
-      instruction: "Lis le document, puis préviens l'équipe par courriel.",
-      userMessage: {
-        id: randomUUID(),
-        role: "user",
-        content: "Lis le document, puis préviens l'équipe par courriel.",
-      } as Message,
-    }).then(
-      () => "fini",
-      (error: unknown) => (error instanceof Error ? error.name : "échec"),
-    );
-  }
+/**
+ * Un tour sans navigateur sur un collègue IA externe, comme une routine, sur le même runner.
+ * - `prepareRunInput` : la dernière préparation du tour avant le lancement de son run, comme celle du
+ *   serveur (`prepareProductRunInput`, index.ts).
+ * - `apresLancement` : appelé dès que le runner a lancé le run, avant que la chaîne de l'agent ne
+ *   l'atteigne (`AbstractAgent.runAgent` attend `onInitialize` avant d'appeler ses middlewares).
+ */
+function tour(
+  fil: string,
+  admission: AbortSignal,
+  options: {
+    collegue?: string;
+    prepareRunInput?: (input: RunAgentInput) => Promise<RunAgentInput>;
+    apresLancement?: () => void;
+  } = {},
+) {
+  const collegue = options.collegue ?? MASTRA;
+  const vue = serverRunnerView(runner);
+  const { prepareRunInput, apresLancement } = options;
+  return createTurnRunner({
+    admission: async () => admission,
+    intelligence: createLocalThreadPlatform(runner),
+    runner: apresLancement
+      ? {
+          ...vue,
+          run: (request) => {
+            const lance = vue.run(request);
+            apresLancement();
+            return lance;
+          },
+        }
+      : vue,
+    buildAgentFor: () =>
+      resolver.resolveAgentForActor({ id: PERSONNE, role: "user" }, collegue),
+    ...(prepareRunInput ? { prepareRunInput } : {}),
+    heartbeatMs: 60_000,
+    turnTimeoutMs: 60_000,
+    abortGraceMs: 2_000,
+  })({
+    ownerUserId: PERSONNE,
+    routineId: "routine_arret_externe",
+    agentId: collegue,
+    threadId: fil,
+    runId: `run-${fil}`,
+    instruction: "Lis le document, puis préviens l'équipe par courriel.",
+    userMessage: {
+      id: randomUUID(),
+      role: "user",
+      content: "Lis le document, puis préviens l'équipe par courriel.",
+    } as Message,
+  }).then(
+    () => "fini",
+    (error: unknown) => (error instanceof Error ? error.name : "échec"),
+  );
+}
 
+describe("le même collègue IA dans un tour du serveur (#622)", () => {
   test("arrêté par lui-même (une pause) en pleine lecture : l'envoi du même pas ne part pas, répondu comme un tour arrêté", async () => {
     const fil = nouveauFil("meme-pas-tour-pause");
     const pause = new AbortController();
@@ -496,3 +533,88 @@ describe("le même collègue IA dans un tour du serveur (#622)", () => {
     expect(reponseGardee(fil, `envoi-${fil}`)).toBe(NOT_RUN_AFTER_STOP);
   });
 });
+
+/** Les runs que le runner a gardés pour cette conversation. */
+const runsGardes = (fil: string) =>
+  (ɵGLOBAL_STORE.peek(fil) as { historicRuns?: unknown[] } | undefined)
+    ?.historicRuns?.length ?? 0;
+
+/** Rien n'a été fait : le collègue IA n'a pas été appelé, et aucun outil n'est parti. */
+const RIEN = {
+  appels: 0,
+  pas: 0,
+  lecturesCommencees: 0,
+  envoisIci: 0,
+  envoisParLeCollegue: 0,
+};
+
+describe.each([
+  ["Mastra", MASTRA],
+  ["AG-UI", AG_UI],
+])(
+  "un tour du serveur sur un collègue IA externe %s, mis en pause avant le démarrage de son run (#665)",
+  (_sorte, collegue) => {
+    test("sans pause : la lecture, puis le courriel au pas suivant (le témoin)", async () => {
+      const fil = nouveauFil("tour-temoin");
+      expect(await tour(fil, new AbortController().signal, { collegue })).toBe(
+        "fini",
+      );
+      await until(() => runClos(fil), "the run to close");
+      expect(journal(fil)).toMatchObject({
+        appels: 2,
+        pas: 2,
+        lecturesFinies: 1,
+        envoisParLeCollegue: 1,
+      });
+      expect(runsGardes(fil)).toBe(1);
+    });
+
+    test("une pause pendant la dernière préparation du tour : aucun run n'est lancé, et aucun outil ne part", async () => {
+      const fil = nouveauFil("tour-pause-preparation");
+      const pause = new AbortController();
+      const fin = tour(fil, pause.signal, {
+        collegue,
+        prepareRunInput: async (input) => {
+          // Après le dernier contrôle du tour, avant le lancement de son run.
+          pause.abort();
+          return input;
+        },
+      });
+      expect(await fin).not.toBe("fini");
+      await until(() => runClos(fil), "the run to close");
+      await Bun.sleep(50);
+
+      expect(journal(fil)).toMatchObject(RIEN);
+      // Le runner n'a lancé aucun run sur cette conversation.
+      expect(runsGardes(fil)).toBe(0);
+    });
+
+    test("une pause dès le lancement du run, avant que la chaîne de l'agent ne l'atteigne : aucun outil ne part", async () => {
+      const fil = nouveauFil("tour-pause-lancement");
+      const pause = new AbortController();
+      const fin = tour(fil, pause.signal, {
+        collegue,
+        apresLancement: () => pause.abort(),
+      });
+      expect(await fin).not.toBe("fini");
+      await until(() => runClos(fil), "the stopped run to close");
+      await Bun.sleep(50);
+
+      expect(journal(fil)).toMatchObject(RIEN);
+    });
+
+    test("la même pause, sans outil accordé : le collègue IA n'est pas appelé", async () => {
+      const fil = nouveauFil("tour-pause-lancement-sans-outil");
+      const pause = new AbortController();
+      const fin = tour(fil, pause.signal, {
+        collegue,
+        apresLancement: () => pause.abort(),
+      });
+      expect(await fin).not.toBe("fini");
+      await until(() => runClos(fil), "the stopped run to close");
+      await Bun.sleep(50);
+
+      expect(journal(fil)).toMatchObject(RIEN);
+    });
+  },
+);

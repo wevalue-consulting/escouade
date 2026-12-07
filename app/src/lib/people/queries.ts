@@ -9,6 +9,7 @@ import { t } from "@/lib/i18n";
  * decides who exists, and this screen decides what they may do once they are here.
  */
 export type Person = {
+  services?: string[];
   id: string;
   email: string;
   name: string | null;
@@ -35,6 +36,7 @@ export const peopleKeys = {
 
 /** One page of people, and where the next one starts. */
 export type PeoplePage = {
+  directory?: { services: string[]; scim: boolean; empty: string[] };
   people: Person[];
   nextCursor: string | null;
 };

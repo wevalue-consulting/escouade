@@ -2860,6 +2860,494 @@ Les évolutions d'Escouade sont suivies lot par lot dans le
     (`GET /api/admin/audit-events`) les rendent encore, jusqu'à #587.
   - **À savoir** : avec la revue automatique des validations, la raison écrite par le relecteur
     (`approval.evaluated`) peut encore reprendre la tâche d'un relais, jusqu'à #586.
+- **Langue : la connexion, les comptes reliés et les validations en codes, et la carte « Create
+  routine sur Routines » en français** (#196, troisième part). Une carte de validation d'une action
+  de **Tâches programmées**, l'application du produit, dit « Créer une tâche programmée » au lieu de
+  « Create routine sur Routines », dans **Vous attendent**, dans la conversation, dans l'activité et
+  dans le titre d'une règle enregistrée depuis la carte ; de même pour les objectifs et les
+  déclencheurs. Les réponses d'erreur de `server/src/auth/`, `server/src/identity/` et
+  `server/src/approvals/` portent un code du catalogue, dont les assistants qui écrivent des règles
+  de validation et vérifient les consignes de la relecture automatique : l'interface les dit dans sa
+  langue, et `error` garde la phrase anglaise d'avant, mot pour mot. Aucune décision d'autorisation
+  ne change. Répondre à une question dont le collègue IA ou la conversation n'est plus accessible
+  dit pourquoi la réponse ne peut plus parvenir, et qu'il reste à écarter la question ; une réponse
+  de plus de 6 000 caractères est refusée par une phrase qui donne la limite. Les codes des comptes reliés (`identity_unavailable`…) gardent leur nom. Les comptes
+  reliés et l'enregistrement d'un fournisseur d'identité lisent le code comme `client`.
+  `SERVER_WORDS_FR` perd les phrases que plus rien n'envoie sans code ; il garde les refus d'une
+  action d'ordinateur, qui reviennent aussi au collègue IA comme résultat d'outil.
+- **Langue : le glossaire appliqué à toute l'interface** (#197). L'écran **Plugins** de
+  l'administration s'appelle **Applications**, et le côté français de l'interface dit
+  « application » là où il disait « plugin » ou « connecteur », « courriel » là où il disait
+  « e-mail ». La galerie de composants, dans **Paramètres** comme dans **Administration >
+  Composants d'interface**, montre des exemples d'administration en français (dossier de
+  subvention, courriers, montants en euros au format `fr-FR`) ; l'anglais garde ceux d'origine.
+  Une question en plusieurs parties dit « Question 1 sur 2 », à l'écran comme à un lecteur d'écran,
+  au lieu du « Question 1 of 2 » de la bibliothèque. Un test fixe ces mots du côté français de
+  `t()`, et les guides suivent le nouvel écran dans leurs chemins de menu. Le texte français n'a
+  plus qu'une apostrophe, la droite (') : 172 textes passent de « ’ » à « ' », par
+  `scripts/apostrophe-droite.ts`, qu'on relance après un rebase.
+- **Conversation : le chargement, le hors ligne et une panne du modèle ne sont plus muets** (#527).
+  - Chargement : tant que `/api/me` n'a pas répondu, la coquille de l'application (bandeau, barre
+    latérale à sa largeur gardée, page) paraît en squelettes après 300 ms, au lieu d'un écran vide.
+    Option `pendingComponent` de la route `_authed`, avec `pendingMs` et `pendingMinMs`. Les
+    squelettes ne scintillent pas sous `prefers-reduced-motion`.
+  - Hors ligne : un bandeau annoncé poliment (`role="status"`) au-dessus de la zone de saisie, posé
+    sur `navigator.onLine` et les évènements `online`/`offline`. Un message écrit hors ligne attend
+    dans la file de la conversation, marqué « En attente du réseau », et part au retour du réseau si
+    l'on reste dans la conversation (en changer perd la file, et le bandeau le dit).
+    Sur l'écran d'une nouvelle conversation, le premier message porte la même mention. Un tour coupé
+    par la perte du réseau le dit en français, au lieu de « Failed to fetch ».
+  - Panne du modèle : « Réessayer » sous la raison relance la dernière demande de la personne sans
+    la retaper ni l'ajouter une seconde fois. Le fil est coupé après elle et le run repart sans
+    message nouveau, le « Régénérer » du serveur (#259). La relance passe par le chemin d'envoi de
+    la conversation et se trouve dans son contexte (`useConversation().retry`). Elle n'est pas
+    proposée quand le collègue IA a déjà agi pendant le tour (un appel d'outil ou son résultat suit
+    la demande) : elle couperait ces étapes du fil et pourrait refaire une action. Juste avant de
+    couper, elle relit le fil enregistré, car le serveur a pu agir sans que l'écran le voie (réseau
+    coupé, flux cassé). Si une action y suit la demande, rien ne part, et elle est mise à l'écran.
+    Si la lecture échoue, rien ne part non plus. Dans les deux cas, la raison dit pourquoi.
+  - Guide de l'agent : « Quand le modèle ne répond pas », « Hors ligne », « Au chargement ».
+- **Accessibilité : l'anneau de focus à 3:1 au moins, en clair et en sombre** (#528).
+  - L'anneau de focus des composants est dessiné à pleine opacité de `--ring` (`ring-ring` au lieu
+    de `ring-ring/50`, 24 classes dans 22 fichiers), comme le contour de base (`outline-ring`). À
+    50 %, il tombait à 2,19:1 sur la barre latérale et 2,67:1 sur une carte sombre ; il fait
+    désormais de 5,06:1 à 7,6:1 sur chaque surface.
+  - Le bouton destructif n'a plus son anneau de focus rouge à 20 % (1,38:1) : il prend celui des
+    autres boutons. L'habillage OpenDuet dessine son accent sans transparence (2,05:1 à 40 %).
+  - Un champ, une case, un interrupteur, une liste ou un bouton invalide (`aria-invalid`) montre
+    l'anneau de focus quand il a le focus : l'anneau d'erreur à 20 %, écrit après par Tailwind,
+    l'emportait, et rien ne changeait au focus.
+  - Le lien d'accueil du bandeau bleu nuit prend un anneau blanc (14,5:1) : `--ring` n'y faisait que
+    2,5:1 en clair. En couleurs forcées, où l'ombre de l'anneau disparaît, le focus prend un contour
+    `CanvasText` de 2 px.
+  - Dans une réponse de collègue IA, l'anneau est celui d'Escouade. La feuille de CopilotKit
+    redéfinissait `--ring` en gris sous `[data-copilotkit]` (2,59:1 sur blanc) et dessinait l'anneau
+    de son bouton « Copier » à 50 % (1,54:1). `theme.css` y remet `--ring` (`inherit`, hors couche,
+    spécificité (0,3,0)) et cet anneau à pleine opacité. Elle posait aussi, dans `@layer base`, le
+    contour de tout ce que contient une réponse à 50 % : le `<summary>` d'une ligne d'outil et le
+    `<pre>` d'un bloc de code qui déborde, qui gardent le contour du navigateur, tombaient à 2,26:1
+    en clair et 2,87:1 en sombre. `theme.css` le remet à pleine opacité dans la même couche : 5,83:1
+    et 7,6:1.
+  - L'extension dessine ses anneaux de focus (notice et marque d'enregistrement) à pleine opacité de
+    `--ring` : 5,83:1 en clair au lieu de 2,26:1.
+  - `app/tests/anneau-focus.test.ts` refuse un anneau ou un contour de focus à opacité réduite dans
+    `app/src`, un anneau d'erreur `aria-invalid` sans anneau de focus pour le champ qui a le focus,
+    et vérifie `--ring` et `--sidebar-ring` à 3:1 sur chaque surface du thème, en clair et en sombre. Il lit aussi
+    la syntaxe à parenthèses (`ring-(--ring)/50`), et rejoue la cascade de la feuille de CopilotKit et
+    de la feuille compilée de l'app sous `[data-copilotkit]` (`--ring`, l'anneau et le contour).
+    `extension/tests/anneau-focus-extension.test.ts` refuse un anneau de focus à opacité réduite dans
+    l'extension, syntaxe de couleur relative comprise.
+- **Conversation : « Copier » et « Réessayer » sous une réponse** (#529).
+  - « Copier » sous chaque réponse terminée : le Markdown de la réponse entière, c'est-à-dire tout
+    ce que le collègue IA a écrit depuis la dernière demande, sans les étapes. Le retour « Copié »
+    (ou « Échec de la copie ») s'écrit à côté du bouton dans une région `status`, s'efface après
+    2 s, et se relit si l'on copie deux fois de suite. Le bouton n'est jamais désactivé.
+  - « Réessayer » sous la dernière réponse : la même relance que sous une panne du modèle (#527),
+    qui demande une autre réponse à la dernière demande et remplace l'ancienne. Sous un échec, le
+    bouton reste sous la raison, et seulement là. Comme sous un échec, il n'est pas proposé quand le
+    collègue IA a agi pendant le tour (un appel d'outil ou son résultat suit la demande).
+  - Visibles en permanence sous la dernière réponse et sur un écran tactile ; sous les plus
+    anciennes, au survol de la réponse et au focus du clavier (`@media (hover: hover)`). La place
+    est tenue, cachées ou non : rien ne bouge quand elles paraissent. Le fondu n'a lieu que sans
+    `prefers-reduced-motion`.
+  - Guide de l'agent : « Copier ou relancer une réponse ».
+- **Tours interrompus : le tour arrêté répond à ses appels en cours** (#535). Une
+  routine, une tâche ou une consultation arrêtée (délai, Stop, pause, annulation, verrou perdu)
+  répond elle-même, dans son flux et avant de rendre la conversation, aux appels qu'elle avait en
+  cours et qui ont pu agir : « peut-être exécuté » pour une écriture, « peut-être exécuté, ou encore
+  en cours » pour un relais ou un sous-agent. Le navigateur trouve cette réponse dans la
+  conversation enregistrée et ne répare plus l'appel comme une étape à lui. À la reprise d'une
+  validation, une étape demandée en même temps que celle qui attendait reçoit la réponse que la
+  conversation garde pour elle, sinon « peut-être exécuté » si elle a pu écrire, et non plus « non
+  exécuté » ; rien n'est relancé. Le guide dit ce que lit le collègue IA quand un relais coupé
+  répond quand même, et ce qui reste : un serveur arrêté pendant le tour perd le tour entier.
+- **Sortie réseau des ordinateurs des collègues IA fermée par le réseau, dans la composition**
+  (#550, pour l'homologation, #12). Dans la composition avec le serveur dedans (`docker compose
+  --profile openbot`), le poste partagé et les ordinateurs du superviseur, navigateurs des personnes
+  compris, sont sur un réseau Docker interne sans passerelle IPv4 ni IPv6, l'IPv6 coupée quel que
+  soit le défaut du démon (`<COMPUTER_NAMESPACE>-ordinateurs`) : ni route vers l'extérieur, ni
+  résolution des noms extérieurs, ni accès à l'hôte. Une connexion directe du terminal (`curl
+  --noproxy '*'`, socket brute), que le filtre du poste ne voit pas, n'a plus nulle part où aller. Le
+  seul chemin vers l'extérieur est le nouveau service `sortie`, le filtre du poste lancé dans la même
+  image, qui n'admet que les hôtes que l'exploitant nomme dans `SORTIE_HOTES` et ne résout que
+  ceux-là. Un nom admis ne mène qu'à l'internet public : `sortie` refuse une adresse privée, de
+  bouclage, de lien local ou réservée, sauf écrite dans la liste. Il refuse SearXNG par son nom et
+  ses adresses, et écrit chaque refus à son journal (`docker compose logs sortie`). Un site doit être
+  dans la politique réseau de l'écran et dans `SORTIE_HOTES`. Éprouvé par un banc Docker sur la
+  vraie composition, dans la CI.
+  - **À savoir, avant la mise à jour d'une composition avec le serveur dedans.** `SORTIE_HOTES` vide,
+    les ordinateurs ne joignent plus rien, navigateur d'une personne compris. Écrivez-la dans `.env`
+    avant de mettre à jour : `SORTIE_HOTES=*` rend l'internet public, sans adresse privée, que
+    « Autoriser tout accès au réseau » donnait déjà (#112). Un service interne, ou l'adresse
+    d'Escouade quand elle se résout vers une adresse privée (pour l'enregistrement), s'écrit avec son
+    adresse seule et son port (`mcp-interne 172.20.0.5:8000`) : son nom seul ne l'ouvre pas. Pas de
+    plage large : une plage écrite est ouverte en entier à tous les ordinateurs, et une plage qui
+    couvre les réseaux de la composition leur rouvrirait le superviseur, les agents et l'hôte Docker.
+    Retirez `COMPUTER_NETWORK` de `.env` si vous l'aviez écrit : sinon, le superviseur le dit au
+    démarrage (`computer-network-outside-closed`). Les `EGRESS_PROXY_<ID>` par collègue
+    IA ne servent plus dans cette forme : `sortie` enchaîne vers `EGRESS_PROXY_DEFAULT`
+    d'`egress.env`. Il faut Docker Engine 28 ou plus ; Podman n'est pas éprouvé.
+  - **Ce qui ne change pas.** L'installation d'essai (`scripts/start.sh`) garde la topologie d'avant
+    par `docker/compose/essai.yml`, et le dit au lancement. L'image tout-en-un n'est pas fermée par
+    elle-même : sa sortie se ferme par une règle de la plateforme (`docs/deployment.md`). Le serveur
+    ne passe pas par `sortie`.
+- **Conversation hors ligne : le message en attente survit au changement de conversation** (#555).
+  Un message écrit hors ligne part au retour du réseau dans sa conversation, une seule fois, même si
+  la personne en a ouvert une autre entre-temps : la vue qui se démonte confie sa file, fichiers
+  compris, à une file d'attente de l'onglet, qui l'envoie par le chemin d'envoi de sa conversation.
+  Revenue dans la conversation avant le retour du réseau, la personne y retrouve le message, et peut
+  encore le retirer. Un envoi qui échoue au retour du réseau n'est pas retenté tout seul : le
+  message attend dans sa conversation, même quittée pendant l'envoi, et part avec le prochain. La
+  déconnexion vide cette file. Le bandeau dit « si cette page reste
+  ouverte » au lieu de « si vous restez dans cette conversation » ; fermer ou recharger la page perd
+  toujours ce qui attend.
+- **Le budget de jetons compte chaque tour de groupe lancé par un collègue IA** (#562, spec 16).
+  Dans un groupe, le tour d'un collègue IA qu'un autre interpelle (`@Nom`) passait sans contrôle du
+  budget, pris pour la suite d'un tour déjà admis. Il est contrôlé comme un relais vers l'avant, et
+  son refus se montre comme celui d'un tour lancé par la personne. La suite d'un tour admis se dit
+  désormais par l'hôte (`continuing`), plus par le déclencheur de la télémétrie : seuls un sous-agent
+  et une consultation la disent.
+- **Le chef d'équipe quitte l'écran** (#563, spec 16). La page d'un collègue IA n'a plus la ligne du
+  marqueur ni le titre « Son équipe » : la section « Collègues IA qu'il peut solliciter » dit qu'un
+  droit permet le relais et la consultation. L'avertissement de #151 vaut pour tout collègue IA qui a
+  une application et au moins un droit `bot`. La pastille du béret disparaît des têtes, de la barre
+  de gauche, de l'en-tête et de la présentation d'une conversation ; le texte alternatif dit le nom
+  et l'état. L'accueil n'a plus l'étiquette « Chef d'équipe » et suit l'ordre de la liste. Le registre
+  dit « Consulté par un collègue IA », « Et si… ? » « Another Bot consulting it », et « Demander à »
+  nomme le collègue IA qui a consulté (« Un collègue IA » sans son nom). Le serveur garde la route du
+  marqueur jusqu'à #564.
+- **Un collègue IA consulte par le seul droit `bot`** (#564, spec 16). Le marqueur de chef d'équipe
+  quitte le serveur et le paquet : tout collègue intégré qui a au moins un droit `bot` consulte, en
+  lecture seule, les collègues intégrés qu'il peut solliciter, et lit leurs noms dans une section
+  `consultation` de son prompt (ex-`team_lead`, trois premières lignes réécrites). Le demandeur
+  reste un collègue intégré : un collègue distant ne consulte personne. Le refus « pas chef
+  d'équipe » disparaît ; celui d'un collègue hors de portée dit « ne fait pas partie des collègues
+  IA que tu peux consulter ». La route `PUT …/team-lead`, `teamLead` de `GET …/handoff` et
+  `isTeamLead` du profil partent. Un paquet qui déclare encore `team_lead` se charge, et le journal
+  écrit une ligne `package-field-ignored` ; les clés `teamLead` et `teamLeadFromPackage` quittent
+  la configuration des collègues du paquet au démarrage suivant, sans migration. Le paquet par
+  défaut met « Chef d'équipe » en premier, et l'accueil suit l'ordre du paquet. Les lignes
+  `bot.team_lead_marked` et `bot.team_lead_unmarked` déjà au registre s'affichent toujours.
+- La carte de création de pages Notion indique leur destination avant votre accord, dans Escouade,
+  Slack et Teams. Elle signale une destination qu'elle ne peut pas vérifier (#569).
+- **Les documents Word et OpenDocument texte, et les classeurs Excel et OpenDocument, se lisent**
+  (#571). Un `.docx`, un `.odt`, un `.xlsx` ou un `.ods` joint à une conversation, lu par `read_file`
+  de Microsoft 365, par la lecture d'un fichier de Fichiers ou par `read_file_content` de Google
+  Drive, arrive au collègue IA : un document en Markdown (titres, paragraphes, listes et tableaux),
+  un classeur valeur par valeur.
+  - **Les commentaires, les modifications suivies et les notes sont dits comme tels**, marqués dans
+    le texte et listés après lui, avec leur auteur et leur date, jamais mêlés au texte.
+  - **Le texte masqué n'est pas lu**, et le collègue IA est prévenu qu'il y en a : masqué sur le
+    passage lui-même, ou par un style (style de caractère, de paragraphe ou de tableau de Word, leurs
+    styles de base, le style par défaut et `w:docDefaults` ; style d'un passage ou d'un paragraphe
+    OpenDocument, ses parents, le style par défaut, et une section masquée). Aux bornes de la
+    résolution des styles (64 styles en chaîne, 8 styles de base pour un même style, 16 noms de
+    classe), le passage est tenu pour masqué. Un texte écrit en blanc ou en très petit n'est pas
+    masqué au sens du format : il est lu.
+  - **Le même chemin que le PDF** : un processus à part, sans secret, réseau fermé avant de lire ;
+    8 Mo, 20 secondes, 512 Mo de mémoire, 120 000 caractères ; une file d'attente distincte, avec les
+    mêmes réglages que celle du PDF, et une voie par personne. Le texte arrive dans l'enveloppe des
+    contenus non fiables.
+  - **Un `.docx` ou un `.odt` que le poste n'a pas typé** (sans type, ou comme une archive ZIP, ce
+    que fait par exemple Windows sans Office) est lu d'après son contenu, au lieu d'être refusé.
+  - **Aucune macro, aucune ressource externe** : seules les parties XML du document sont
+    décompressées, une relation vers l'extérieur n'est jamais suivie, et une entité XML n'est jamais
+    développée. Une bombe ZIP est arrêtée par zlib à 64 Mo décompressés.
+  - **Bibliothèques** : aucune pour l'archive (`node:zlib`, borné par `maxOutputLength`) ;
+    htmlparser2 10.1.0 (MIT), déjà dans l'arbre, pour le XML. Choix et raisons dans les en-têtes de
+    `zip-archive.ts` et `office-xml.ts`.
+  - **Refus dits en français** : l'ancien format (`.doc`, `.xls`), un document ou un classeur protégé
+    par un mot de passe, endommagé, trop gros, ou trop volumineux une fois décompressé.
+  - **À savoir** : le collègue IA reçoit désormais le texte des documents Word et les valeurs des
+    classeurs Excel que les connecteurs décrivaient seulement jusqu'ici. Le guide des collègues IA et
+    le guide du RSSI (« Les documents Word et OpenDocument joints ») sont à jour.
+  - **Un classeur : chaque valeur avec sa feuille et sa cellule**, une par ligne
+    (`'Budget 2027'!C12 = 45000`) ; les cellules fusionnées et les commentaires suivent. **Aucune
+    formule n'est évaluée** : la valeur lue est celle que le fichier a enregistrée, suivie de la
+    formule telle qu'écrite. **Aucun lien n'est suivi**, et le collègue IA est prévenu qu'il y en a.
+    **Ce qui est masqué à l'écran est lu, et dit** : une feuille masquée, chaque valeur dite
+    « (feuille masquée) » ; une ligne ou une colonne masquée, ou le format `;;;`, chaque cellule dite
+    « (masquée) ». Un graphique ou une feuille de macros n'est jamais ouvert. Coupé, un classeur dit à quelle feuille (par son rang, jamais par son nom) et
+    à quelle cellule la lecture s'est arrêtée.
+  - PowerPoint et OpenDocument présentation (`.pptx`, `.odp`) : pas encore.
+- **Faire la synthèse d'un document, avec la page de chaque chiffre** (#576). Le guide de l'agent
+  a sa section : joindre le document ou le désigner dans Microsoft 365, Fichiers ou Docs ; quoi
+  demander pour que chaque chiffre, date ou nom porte sa page, et que ce qui n'en a pas soit marqué
+  « à vérifier » ; les limites, chiffrées depuis le code (un PDF joint est lu jusqu'à 120 000
+  caractères, un PDF lu dans OneDrive, SharePoint ou Fichiers vers 19 000 ; un PDF scanné est
+  refusé tant que l'OCR est coupé) ; comment relire, et où reste la synthèse, découpée en
+  plusieurs messages au-delà de 2 000 caractères dans une conversation de groupe avec d'autres
+  personnes.
+  - **Ce qu'une application lit d'un fichier, corrigé.** Les sections Fichiers et Microsoft 365 du
+    guide de l'agent, et Fichiers dans celui des administrateurs, disaient un fichier lu « avec les
+    mêmes limites qu'un PDF joint ». Elles disent maintenant ce que le code lit : un fichier texte
+    jusqu'à environ 20 000 caractères (120 000 quand il est joint), un PDF jusqu'à 8 Mo, 300 pages
+    et environ 19 000 caractères.
+  - **La première tâche parle de joindre un document.** Sans proposition retenue, « Résumer un
+    texte » devient « Faire la synthèse d'un document » : un document joint, ou son texte collé,
+    une page pour chaque chiffre, « à vérifier » pour le reste. Dans le paquet par défaut, dont les
+    propositions sans application sont toujours retenues, « Synthétiser un texte publié » (Veille)
+    demande aussi de joindre le texte en PDF, et la page de chaque point.
+  - **Un rapport fictif de vingt pages** (`pdfFixtures.rapportFictif`, écrit aussi par
+    `bun server/tests/fixtures/pdf.ts <dossier>`) : la lecture d'un PDF rend chaque chiffre, date
+    et nom une fois, sous la marque de sa page.
+- Le guide du service des assemblées donne les consignes pour préparer un projet de délibération (#577).
+  Deux pièces Word fictives et un modèle permettent de vérifier les visas, les montants et les dates.
+  Le guide de l'administrateur précise comment limiter ce collègue à la rédaction du brouillon.
+- Le guide de la direction des finances décrit, à l'essai, le suivi mensuel de l'exécution du
+  budget : une tâche programmée lit dans OneDrive le budget voté et l'export d'exécution, fait
+  calculer les écarts par un script sur l'ordinateur du collègue IA, et doit rendre une note où
+  chaque montant cite sa ligne (#578). L'essai de bout en bout, avec un compte Microsoft 365 et le
+  vrai modèle, n'est pas fait.
+  Fichiers fictifs en M57 et test de la coupe : un export détaillé de 407 lignes arrive coupé après
+  180 lignes en CSV, 61 en classeur Excel. Suites : #651, #652, #653, #654.
+- Le guide de préparation budgétaire fournit une consigne à copier et deux exercices fictifs
+  aux écarts vérifiés. La rédaction du brouillon par GLM 5.4 reste à essayer de bout en bout (#579).
+- **Partage privé : les décisions d'une question passent par la carte du propriétaire** (#585,
+  suite de #560). Une question qu'un collègue IA pose dans un groupe ou un canal partagé emporte
+  ses décisions (`parts` : titres, questions, réponses proposées), que le groupe lit avec elle.
+  Seuls la question et son pourquoi passaient jusqu'ici par le partage privé : un secret, ou un
+  texte confié en privé, glissé dans une seule réponse proposée sortait sans que le propriétaire
+  l'ait vu.
+  - **Le contrôle lit tout le texte qui part** : la question, son pourquoi, puis chaque décision,
+    son titre, sa question et une ligne par réponse proposée. Un secret dans l'un de ces champs
+    fait refuser la question avant la carte, même sous une règle « Agir sans demander » (#217,
+    #232).
+  - **La carte du propriétaire montre les décisions**, et son accord ne vaut que pour elles : une
+    réponse proposée changée après coup redemande.
+  - **Le registre n'en garde rien** dans une ligne que d'autres liraient. Sa longueur
+    (`characters`) compte désormais les décisions.
+  - **À savoir** : les 2 000 caractères que la carte montre valent pour la question, son pourquoi
+    et ses décisions ensemble. Une question à plusieurs décisions longues, posée dans un groupe, est
+    refusée avant la carte. Le collègue IA apprend pourquoi, et le message qu'il reçoit l'invite,
+    comme pour une réponse trop longue dans un groupe, à l'envoyer en plusieurs messages plus
+    courts.
+  - **À savoir** : une carte ouverte avant cette version pour une question avec décisions ne
+    les montrait pas. Autorisée après la mise à jour, elle ne fait pas partir la question : son
+    rejeu est refusé (« The approved action has changed. »). Reposée, la question ouvre une
+    nouvelle carte, qui montre ses décisions.
+- **Registre : la raison du relecteur automatique ne reprend plus la tâche d'un relais vers une
+  autre personne** (#586, suite de #560). La porte des validations lit la tâche d'un relais
+  (`message_bot`), et son relecteur écrit une raison libre, gardée telle quelle dans la ligne
+  `approval.evaluated`, que lisent les administrateurs. Vers le collègue IA d'une autre personne,
+  ou dans le doute (sans propriétaire, public, nom qui ne désigne aucun collègue IA, annuaire
+  illisible), cette ligne ne garde plus que la décision et ses champs codés. Ses deux raisons
+  sont remplacées par une phrase fixe.
+  - **Toutes les phrases libres** : celle du relecteur, avec ou sans relecture automatique (une
+    règle « Agir si c'est déjà autorisé » l'interroge aussi), l'erreur levée quand il ne répond
+    pas, et le site d'une adresse de la tâche qu'une raison de la porte nomme après un contenu
+    tiers.
+  - **La carte de la personne** qui lance le relais garde la raison entière.
+  - **Un relais vers un collègue IA privé de la même personne** garde la raison, comme il garde
+    la tâche depuis #560.
+  - **Une question** (`ask_person`) ne passe pas par la porte des validations : aucun relecteur
+    ne la lit, et aucune ligne `approval.evaluated` n'est écrite. Un test le tient.
+  - **À savoir** : les lignes `approval.evaluated` écrites avant cette version gardent leur
+    raison. Le registre est en ajout seul.
+- **Registre : l'API et l'export CSV ne rendent plus les textes des partages privés écrits avant
+  #560** (#587). Ces lignes gardaient la tâche d'un relais, la réponse relayée d'un groupe, ou une
+  question et son pourquoi : l'écran ne les affichait pas, mais `GET /api/admin/audit-events` et
+  son export CSV les rendaient. Le lecteur du registre les retire maintenant à la lecture, selon la
+  règle de #560, et la ligne dit quels champs elle a perdus (`withheld`).
+  - **Rien n'est réécrit ni effacé en base** : le registre reste en ajout seul, pour
+    l'homologation. Une purge de ces textes serait une décision de rétention, réservée au
+    responsable du produit, et n'est pas faite ici.
+  - **Un relais par `message_bot`** garde sa tâche si le collègue IA qui l'a reçue est, aujourd'hui,
+    privé et à la même personne. Sinon, ou si son profil ne se lit pas, elle est retirée.
+  - **Un relais de groupe et une question** gardent leur texte seulement si la ligne porte
+    `ownerOnly: true`, que leurs lignes écrivent désormais quand la règle de #560 garde le texte.
+    Sans elle, la réponse relayée, ou la question, son pourquoi, qui a été joint et l'erreur levée
+    par la route, sont retirés.
+  - **La décision de la porte sur un relais** (`approval.evaluated` de `bot/message_bot`) écrite
+    avant #586 perd la raison libre du relecteur, qui pouvait citer la tâche : elle se lit comme la
+    porte l'écrit depuis #586, ses champs codés et une phrase fixe. Le destinataire ne se retrouve
+    pas après coup, c'est le doute. Un relais vers un collègue IA privé de la même personne garde sa
+    raison, et sa ligne porte désormais `ownerOnly: true`.
+  - **À savoir** : les lignes de groupe et de question écrites entre #560 et cette version n'ont
+    pas la marque, ni les décisions de la porte sur un relais vers la même personne écrites depuis
+    #586. Même quand seule la personne les lisait, elles perdent leur texte à la lecture.
+  - **À savoir** : les branchements (OTel, SIEM) avaient reçu ces lignes entières à leur écriture.
+- **Tests : la mémoire retenue par la lecture d'une pièce jointe se mesure sur la médiane de cinq
+  tours** (#596). Les trois tests de `messagerie-lectures.test.ts` qui mesurent ce qu'une lecture de
+  message garde en mémoire (revue de la PR 342, #350, #389) prenaient une seule mesure, que ce que
+  font les autres fichiers du même processus pouvait déplacer de plusieurs mégaoctets : ils faisaient
+  échouer `tests (part 4 sur 4)` sur des PR qui ne touchaient pas à la messagerie. Chaque suite de
+  mesures est maintenant reprise cinq fois, et les bornes, inchangées, portent sur la médiane. Le
+  ramasse-miettes n'est forcé qu'à la fin de la dernière pièce, ce qui borne le temps de ces reprises.
+  Les mutants qui gardent toutes les pièces, la pièce lue deux fois, ou aucune, échouent toujours.
+  Aucun code produit n'est touché.
+- **Demandes d'accès : le don passe avant la clôture (#597).** Suites de la PR 570. La clôture des
+  demandes satisfaites se fait après le don, à part : si elle échoue, le don reste répondu en succès
+  et inscrit (y compris la ligne `plugin.grants_changed` des actions enregistrées ensemble), l'échec
+  s'inscrit au registre (`app_access.satisfy_failed`, nom de l'erreur seul) et les demandes qu'elle
+  n'a pas closes restent en attente. Avant, la route répondait 500 pour un don déjà fait. La clôture est attribuée au
+  système (`resolved_by` `deployment`, ligne lancée par le déploiement), avec la référence du don
+  qui l'a précédée (`after`), et non plus à la personne qui venait de donner. La ligne dit ce que le
+  collègue IA tient de l'application (`held`, lectures et écritures), ce qui montre un accord
+  partiel. Le guide dit tout cela et corrige la phrase sur une application sans lecture seule.
+- **Conversation : le serveur refuse une relance qui ferait refaire au collègue IA ce qu'il a déjà
+  fait** (#599). Un « Réessayer » ou un « Régénérer » qui couperait un appel d'outil ou son résultat
+  est refusé à son arrivée, avant de partir : rien n'est retiré de la conversation, en mémoire ni en
+  base, et le collègue IA ne refait rien. Cela vaut aussi pour un run qui a fini entre la relecture
+  de la conversation par l'interface (#527) et l'arrivée de la relance. Le refus arrive dans un
+  RUN_ERROR qui porte le code `conversation.retry_would_redo`, que l'interface dit dans sa langue,
+  sans bouton **Réessayer** ; ce que le collègue IA a fait revient à l'écran. Un « Régénérer » qui
+  garde l'action et ne remplace que la phrase qui la suit part comme avant.
+- **Collègue IA d'équipe : jamais le compte d'un autre** (#601, spec 17, question 8). Un collègue IA
+  d'équipe publié lit toujours avec le compte de la personne qui lui parle, avec son accord, jamais
+  avec celui de son propriétaire, quelle que soit l'application et que l'administrateur ou le
+  propriétaire la lui ait donnée. Avant, un don d'administrateur faisait partir l'appel sur le compte
+  du propriétaire là où il l'avait connecté : toute personne qui parlait au collègue IA, y compris
+  par une tâche programmée ou une consultation, lisait son Google Drive, ou un serveur qu'il avait
+  ajouté par adresse. Google Drive est réservé au compte de chaque personne, comme Microsoft 365,
+  Notion, Docs, Fichiers et la messagerie, et l'ajout par adresse est refusé sur tout
+  `googleapis.com` (`www`, `content`, `drive`…), où Google sert la même API Drive. La porte de chaque
+  appel refuse, pour toute application, un appel qui nommerait le compte d'une autre personne
+  (`another_persons_account`). L'accord « Autoriser une fois » n'est dépensé que par l'appel qui
+  part, après le don, les règles et la validation : un appel refusé le laisse, et une écriture
+  validée part dessus. La lecture qui prépare la carte de validation part sur cet accord sans le
+  dépenser, et l'accord reste si la personne refuse la validation. Les outils du tour ne demandent
+  plus le compte à leur construction : un accord à donner n'empêche plus les outils du collègue IA
+  de se charger. Le guide de l'administrateur, celui du RSSI, `docs/coworkers.md` et la section
+  « Collègues IA partagés » des validations le disent.
+- **Tours : un arrêt pendant qu'un outil s'exécute arrête le tour avant le pas suivant, et un tour arrêté n'est plus relancé** (#603).
+  Dans un tour sans navigateur (routine, tâche, reprise, consultation), un Stop, le délai, une pause
+  ou une annulation qui tombe pendant qu'un outil du tour s'exécute laisse finir cet outil, enregistre
+  son résultat, puis arrête le tour : le collègue IA n'est plus rappelé, et l'action qu'il aurait
+  faite au pas suivant (un courriel, une écriture) ne part plus. Une étape du même pas pas encore
+  lancée ne part pas non plus (« Non fait. Le tour a été arrêté avant cette étape. » pour la
+  personne) ; quand la personne a arrêté le tour, le collègue IA lit qu'il ne la refait que si elle
+  la redemande. Arrêté par le Stop de la personne ou par son délai, le tour finit « arrêté », une
+  issue distincte d'un échec, que rien ne relance : une tâche n'est plus relancée au bout de 10
+  secondes, ni après son délai, et ne se lit plus en échec (au délai, sa conversation dit toujours
+  « I couldn't finish this: the run took longer than N minutes. ») ; une reprise après validation
+  n'est plus retentée, et sa demande est close ; la réponse à une question est reprise sans avis
+  d'échec ; une routine arrêtée par la personne est « sautée », sans message dans la conversation,
+  et la règle des dix échecs de suite ne la compte pas. Une routine arrêtée par son délai reste un
+  échec pour cette règle, comme avant : le premier est dit, et elle s'éteint au dixième de suite.
+  Chacun de ces arrêts écrit une ligne au registre (`agent.turn_stopped`, « Arrêté avant la fin »). Le filet du délai dit le
+  tour arrêté à son heure, mais le verrou de la conversation n'est rendu qu'une fois le run clos ; un
+  outil qui ne finit jamais la tient jusqu'au redémarrage du serveur (une action d'ordinateur a une
+  limite de 45 secondes). Une reprise après validation qui trouve sa conversation occupée attend
+  sans compter d'essai (attentes qui doublent, de 5 s à une minute, douze au plus) au lieu d'être
+  abandonnée au cinquième essai ; l'action validée n'est pas refaite.
+- **L'ordinateur « Isolé » d'un collègue IA publié reste celui de son propriétaire** (#605). Un
+  collègue IA privé, marqué « Isolé » et publié (à l'équipe, à des personnes ou à des groupes),
+  n'a plus son ordinateur à lui que pour son propriétaire. Toute autre personne pour qui il agit,
+  administrateur compris, prend son propre ordinateur, jamais celui qui porte les sites où le
+  propriétaire s'est connecté. Avant, un administrateur qui lui parlait travaillait dans les
+  sessions du propriétaire, et seule la règle d'accès à l'écran tenait les membres de la
+  publication à l'écart. La règle est dans `runsIsolated`, relue à chaque tour avec la
+  publication. Un collègue IA « Isolé » public garde l'ordinateur que tous partagent, comme l'écran
+  le dit. La carte de publication le dit au propriétaire, et les guides de l'administrateur, de
+  l'agent et du RSSI aussi. L'essai à deux comptes est un test d'intégration
+  (`server/tests/isole-publie.integration.test.ts`).
+  - **L'accord de connexion passe désormais pour un administrateur** sur un collègue IA « Isolé »
+    publié : il y travaille sur son propre ordinateur, avec ses propres identifiants. Avant, son
+    siège était l'ordinateur du propriétaire, et l'accord lui était refusé (`browser_shared`). Le
+    propriétaire reste refusé tant que le collègue IA est publié.
+  - **Le branchement est celui que teste l'essai.** Le résolveur de sièges du serveur est construit
+    par `deploymentComputerSeats` (`server/src/agents/isolation.ts`), que `index.ts` et l'essai à
+    deux comptes appellent tous les deux. Un résolveur réécrit à la main dans `index.ts`, qui
+    rendrait à un administrateur l'ordinateur du propriétaire, fait échouer
+    `server/tests/isole-publie-branchement.test.ts`.
+- **Registre : la raison du relecteur automatique ne recopie plus le contenu d'une action relue**
+  (#620, suite de #586). Le relecteur lit les arguments d'une action (le corps d'un courriel, son
+  destinataire, le texte d'une page) et écrit une raison libre, que la ligne `approval.evaluated`
+  gardait telle quelle. La ligne d'un appel d'application ne garde aucun argument : cette raison
+  était la seule copie de son contenu au registre, que lisent les administrateurs, l'export CSV et
+  l'API. Elle ne garde plus que la décision et ses champs codés, avec une phrase fixe à la place de
+  la phrase du relecteur.
+  - **Le motif d'une décision que le relecteur n'a pas prise** reste lisible, à l'écran comme à
+    l'API et à l'export CSV : une règle, « Agir si c'est déjà autorisé », une catégorie, le
+    réglage par défaut. Ce sont des phrases fixes de la porte.
+  - **La carte de la personne** garde la raison entière.
+  - **Une action que personne n'a relue** garde sa raison, une phrase de la porte ou d'une règle.
+  - **Un relais vers un collègue IA privé de la même personne** garde la raison du relecteur,
+    comme il garde la tâche depuis #560.
+  - **Les lignes écrites avant** gardent la raison en base. Le lecteur du registre la retire pour
+    l'API, l'export CSV et l'écran, et la ligne dit ce qu'elle a perdu (`withheld`). Rien n'est
+    réécrit ni effacé.
+  - **À savoir** : les branchements (OTel, SIEM) avaient reçu ces lignes entières à leur écriture.
+- **Consignes de la relecture automatique : le banc ne montre plus la raison du relecteur sur les
+  demandes des autres** (#621, suite de #586). **Sur les décisions récentes** rejoue le relecteur
+  sur les demandes de toutes les personnes, et rendait à l'administrateur sa raison libre, qui peut
+  citer la tâche d'un relais ou le corps d'un courriel. D'une demande d'une autre personne, le banc
+  ne rend plus que la décision : ce que l'agent a répondu, ce que le relecteur aurait fait, et s'ils
+  sont d'accord. La raison reste sur les demandes de l'administrateur lui-même.
+- **Stop : un collègue IA externe parlé depuis le navigateur n'agit plus après un arrêt entre deux pas** (#622).
+  Le Stop d'une personne qui tombe pendant qu'un outil accordé à un collègue IA externe (AG-UI ou
+  Mastra) s'exécute sur le serveur laisse finir cet outil, puis arrête le run, comme pour un tour
+  sans navigateur depuis #603 : une étape du même pas pas encore lancée ne part pas (« Non fait. Le
+  tour a été arrêté avant cette étape. »), et le collègue IA n'est pas rappelé pour le pas suivant.
+  Avant, l'étape du même pas partait (un courriel, une écriture), un collègue IA Mastra était rappelé
+  et pouvait encore agir, et un run AG-UI finissait sur une erreur (« The operation was aborted. »)
+  au lieu d'un arrêt. Les outils accordés à un collègue IA externe suivent la même règle dans un tour
+  du serveur (routine, tâche).
+- **Une liste d'adresses admises à la connexion, pour une instance qui n'ouvre qu'à un service**
+  (#633, spec 17, question 17). `SIGNIN_ALLOWED_EMAILS` s'ajoute à `SIGNIN_ALLOWED_EMAIL_DOMAINS` :
+  une adresse hors de la liste ne se connecte pas, même d'un domaine admis, et aucun compte n'est
+  créé pour elle. La liste est vérifiée aux quatre endroits où l'on vérifie les domaines : la
+  création d'un compte, chaque nouvelle session d'un compte existant, chaque requête qui porte un
+  jeton Microsoft Entra (et chaque jeton demandé à Entra au nom de la personne), chaque requête de
+  l'extension Recorder. Le refus revient à la page de connexion avec le code
+  `email_address_not_admitted`, et le registre écrit `session.refused`. Sans liste, rien ne change.
+  - **Refus au démarrage** : une entrée qui n'est pas une adresse, une adresse hors des domaines
+    admis, un administrateur de `INITIAL_ADMIN_EMAILS` absent de la liste, un locataire Microsoft
+    qui ne nomme aucun annuaire, le mode organisation (`OPENBOT_ORGANIZATION_AUTH_URL`), où la
+    liste n'est pas lue, et une instance sans fournisseur d'identité. Les messages donnent le rang
+    de l'entrée, jamais l'adresse.
+  - **Une session déjà ouverte reste ouverte** après le retrait d'une adresse et un redémarrage :
+    le guide de l'administrateur et celui du RSSI associent les deux gestes, retirer l'adresse et
+    retirer l'accès dans Administration → Personnes, qui ferme les sessions.
+  - **L'essai à deux comptes de deux services** de la spec est un test d'intégration
+    (`server/tests/cloisonnement-deux-services.integration.test.ts`), avec un faux ProConnect,
+    le registre en base et l'extension Recorder câblée comme en production.
+- **Docs : un document créé avec son contenu porte le titre validé, sans « .md »** (#637). Docs
+  v6.1.1 nomme un document importé d'après le fichier Markdown envoyé, `.md` compris, et ne laisse
+  pas choisir un autre titre dans le même appel. `create_document` renomme donc aussitôt le document
+  qu'il vient de créer (`PATCH /external_api/v1.0/documents/<id>/`, l'action `partial_update`), à
+  l'identifiant que Docs vient de rendre et avec le seul titre de la carte. L'exploitant de Docs
+  ajoute `partial_update` aux actions `documents` de `EXTERNAL_API`, fermée par défaut. Sans elle,
+  ou si Docs refuse, le document reste créé et l'outil le rend avec une note (titre en `.md`, la
+  personne peut le renommer, ne pas le recréer), sans erreur ni doublon. La pile `docker/lasuite/`,
+  la configuration et les guides de l'exploitant, des personnes et du RSSI sont à jour.
+- **Personne écartée : ses tâches programmées ne tournent plus en son nom** (#645, spec 17, suite
+  de #633). Avant chaque passage d'une tâche programmée, et avant la reprise d'une décision que la
+  personne avait prise, le serveur relit en base si elle est retirée (`revoked_access`) ou n'a plus
+  de rôle. Si oui, le passage est sauté avec sa raison, sans tour du modèle, et la règle des dix
+  échecs ne le compte pas ; l'action validée et la suite de la conversation ne partent pas, et la
+  demande est close avec sa raison. Une action déjà faite au moment du retrait est dite faite, pour
+  qu'elle ne soit pas refaite. Une panne de la vérification ne clôt rien : le passage est sauté, la
+  reprise retentée, dans la limite de ses cinq essais. Cela vaut aussi pour un retrait par
+  l'annuaire (SCIM).
+  - **Le retrait de l'accès met en pause ses tâches programmées**, dans la même transaction, et la
+    ligne `person.access_revoked` du registre les nomme (`routinesPaused`). Rétablir l'accès ne les
+    réactive pas : la personne le fait elle-même.
+  - **Au démarrage, une ligne du journal** (`signin-allowed-emails`) dit si `SIGNIN_ALLOWED_EMAILS`
+    est posée et combien d'adresses elle compte, jamais lesquelles.
+  - L'essai à deux comptes de #633 rejoint le fichier commun de la spec 17
+    (`server/tests/cloisonnement-deux-services.integration.test.ts`), avec celui de #645.
+- **Classeurs : une valeur cachée à l'écran garde sa marque** (#647, suite de #571).
+  - La marque suit la référence de la cellule, avant la valeur
+    (`Secret!B1 (feuille masquée) = …`) : une ligne coupée par la place la garde.
+  - Le commentaire d'une cellule d'une feuille masquée porte la marque de sa feuille.
+  - Une formule partagée d'Excel recopiée dit que ses références relatives se décalent, et d'où à
+    où, avant le texte de la formule, qui est celui de la cellule d'origine (`écrite en C2 et
+    recopiée ici, ses références relatives se décalent de C2 à C3 ; en C2 : =A2*2`) : une ligne
+    coupée dans la formule ne la donne pas pour celle de la cellule.
+  - Quand la place manque après toutes les valeurs, la note ne dit plus que seuls les commentaires
+    manquent : la liste des cellules fusionnées ou la note sur le texte masqué peuvent manquer aussi.
+  - Le format `;;;` appliqué sous condition n'est pas suivi : le guide du RSSI le range dans « Ce qui
+    est lu sans marque ».
+- **Pause : un tour du serveur mis en pause avant son démarrage ne part plus** (#665).
+  Une pause ou une annulation qui tombe pendant qu'un tour du serveur (routine, tâche) se prépare,
+  avant que son run ne commence, empêche ce run de partir : le collègue IA n'est pas appelé, et aucun
+  outil ne part. Avant, le run partait quand même : un collègue IA externe Mastra faisait son premier
+  pas, ses outils accordés étaient exécutés, et il pouvait encore agir au pas suivant. L'arrêt d'un
+  run n'est plus effacé à son début (`suivreLesArrets`), seulement à sa fin.
+- La carte d'un déplacement ou d'une copie de page Notion indique aussi la destination avant votre
+  accord, dans Escouade, Slack et Teams. Une destination changée avant l'action la fait refuser (#650).
 
 ## Historique d'OpenBot jusqu'à la v1.0.3 (en anglais, conservé tel quel)
 

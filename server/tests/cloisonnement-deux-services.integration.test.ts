@@ -6,9 +6,8 @@
  *
  * A est du service « Finances », B du service « Ressources humaines ». Chaque issue du découpage
  * ajoute ici son essai : B tente de lire ce que possède A, par chaque chemin, et n'obtient qu'un
- * refus ou rien, jamais l'objet. La notion de service n'existe pas encore dans le produit (issue 1
- * de la spec) : les deux comptes sont deux personnes de la même instance, ce qui est le cas le plus
- * large.
+ * refus ou rien, jamais l'objet. La déclaration des services est commune aux essais. Les deux
+ * comptes gardent aussi un groupe ordinaire, « Lecteurs ».
  *
  * Chaque bloc dit ses chemins réels. Pour le premier, Google Drive (#601) : le vrai magasin de
  * connecteurs, le vrai coffre, les vrais collègues IA d'équipe, les vrais outils du tour
@@ -57,7 +56,7 @@ import { createRoleRepository } from "../src/auth/guards";
 import { createChannelStore } from "../src/channels/routes";
 import { createRunSources } from "../src/channels/run-source";
 import { createThreadIdentity } from "../src/channels/thread-identity";
-import { loadConfig } from "../src/config";
+import { loadConfig, loadServerConfig } from "../src/config";
 import { createCredentialStore, sealCredential } from "../src/credentials";
 import { createDatabase } from "../src/db/client";
 import {
@@ -84,6 +83,8 @@ import {
   users,
   workItems,
 } from "../src/db/schema";
+import { declareServices } from "../src/identity/service-declaration";
+import { createServiceDirectory } from "../src/identity/services";
 import { createEcartDeLaPersonne, SansRole } from "../src/people/ecart";
 import { createPeopleStore } from "../src/people/store";
 import { createPluginStore } from "../src/plugins/store";
@@ -104,6 +105,7 @@ import {
   type FakeProConnect,
   startFakeProConnect,
 } from "./support/fake-proconnect";
+import { createBootDatabase, startServer } from "./support/serveur-complet";
 
 const database = createDatabase(testDatabaseUrl(), TEST_POOL);
 const suite = randomUUID().slice(0, 8);
@@ -111,6 +113,13 @@ const suite = randomUUID().slice(0, 8);
 const financesA = `cloison-finances-a-${suite}`;
 /** B, du service « Ressources humaines » : elle parle au collègue IA de A. */
 const rhB = `cloison-rh-b-${suite}`;
+const names = ["Finances", "Ressources humaines"];
+const empty = `Archives-${suite}`;
+const directory = createServiceDirectory(database, [...names, empty], false);
+const serviceAccounts = [
+  [financesA, "Finances"],
+  [rhB, "Ressources humaines"],
+] as const;
 /** 32 octets nuls en base64 : une vraie longueur de clé AES-256, pour le vrai coffre. */
 const KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const CLIENT = { clientId: `drive-${suite}`, clientSecret: `secret-${suite}` };
@@ -282,9 +291,10 @@ beforeAll(async () => {
       "google-drive déjà installé sur cette base de test : ce fichier l'installe et le retire, il veut une base où il ne l'est pas.",
     );
   }
-  for (const id of [financesA, rhB])
+  for (const [id, service] of serviceAccounts)
     await database.insert(users).values({
       id,
+      groups: ["Lecteurs", service],
       email: `${id}@example.test`,
       name: id,
       emailVerified: true,
@@ -391,6 +401,188 @@ afterAll(async () => {
   await database.delete(agents).where(eq(agents.id, bot));
   await database.delete(users).where(inArray(users.id, [financesA, rhB]));
   await database.$client.close();
+});
+
+test("une instance à plusieurs personnes demande un choix explicite et le guide cite le refus", async () => {
+  let message = "";
+  try {
+    declareServices(undefined, false);
+  } catch (error) {
+    message = (error as Error).message;
+  }
+  expect(message).toBe(
+    "Plusieurs personnes peuvent se connecter. Déclarez leurs services dans OPENBOT_SERVICES, séparés par des virgules, ou écrivez OPENBOT_SERVICES=instance si toute l'instance forme un seul service.",
+  );
+  expect(() =>
+    loadServerConfig(testEnvironment({ OPENBOT_SERVICES: " " })),
+  ).toThrow(new Error(message));
+  const guide = await Bun.file(
+    new URL("../../docs/guide/administrateurs.md", import.meta.url),
+  ).text();
+  const citations = guide
+    .split(/\r?\n\r?\n/)
+    .filter((paragraphe) => paragraphe.startsWith("> "))
+    .map((citation) =>
+      citation.trimEnd().replace(/^> /gm, "").replace(/\r?\n/g, " "),
+    );
+  expect(citations).toContain(message);
+  expect(
+    loadServerConfig(testEnvironment({ OPENBOT_SERVICES: "instance" }))
+      .services,
+  ).toEqual([]);
+  expect(declareServices(undefined, true)).toEqual([]);
+  expect(declareServices("Finances, Ressources humaines", false)).toEqual(
+    names,
+  );
+  expect(() => declareServices("instance,Finances", false)).toThrow();
+});
+
+test("la saisie manuelle reste ouverte quand l'autorité d'organisation remplace le serveur SCIM local", () => {
+  const local = testEnvironment({
+    OPENBOT_SERVICES: "Finances",
+    SCIM_BEARER_TOKEN: crypto.randomUUID(),
+  });
+  expect(loadServerConfig(local).scimEnabled).toBe(true);
+  expect(
+    loadServerConfig({
+      ...local,
+      OPENBOT_ORGANIZATION_AUTH_URL: "https://autorite.example.test",
+    }).scimEnabled,
+  ).toBe(false);
+  expect(
+    loadServerConfig({ ...local, SCIM_BEARER_TOKEN: " " }).scimEnabled,
+  ).toBe(false);
+});
+
+test("le serveur à plusieurs personnes démarre seulement après la déclaration", async () => {
+  const dedicated = await createBootDatabase();
+  const env = testEnvironment();
+  const params = {
+    databaseUrl: dedicated.url,
+    modelPort: 1,
+    extraEnv: {
+      OPENBOT_SINGLE_USER: "false",
+      GOOGLE_OAUTH_CLIENT_ID: env.GOOGLE_OAUTH_CLIENT_ID!,
+      GOOGLE_OAUTH_CLIENT_SECRET: env.GOOGLE_OAUTH_CLIENT_SECRET!,
+      INITIAL_ADMIN_EMAILS: env.INITIAL_ADMIN_EMAILS!,
+      BETTER_AUTH_URL: env.BETTER_AUTH_URL!,
+      BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET!,
+      OPENBOT_SERVICES: "",
+    },
+  };
+  try {
+    await expect(startServer(params)).rejects.toThrow(
+      "Déclarez leurs services dans OPENBOT_SERVICES",
+    );
+    const running = await startServer({
+      ...params,
+      extraEnv: { ...params.extraEnv, OPENBOT_SERVICES: "instance" },
+    });
+    try {
+      expect(
+        (await fetch(`http://127.0.0.1:${running.port}/health`)).status,
+      ).toBe(200);
+    } finally {
+      await running.stop();
+    }
+  } finally {
+    await dedicated.drop();
+  }
+}, 160_000);
+
+test("seul l'administrateur change le service de B et l'appel suivant le relit", async () => {
+  try {
+    expect(await directory.servicesOf(financesA)).toEqual(["Finances"]);
+    expect(await directory.servicesOf(rhB)).toEqual(["Ressources humaines"]);
+    const people = createPeopleStore(database, [], undefined, directory);
+    function app(id: string, role: "admin" | "user") {
+      return createApp(
+        loadConfig(testEnvironment()),
+        {
+          handler: () => new Response(null, { status: 204 }),
+          api: {
+            getSession: async () => ({
+              user: {
+                id,
+                name: id,
+                email: `${id}@example.test`,
+                groups: ["Finances"],
+              },
+            }),
+          },
+        } as never,
+        { rolesForUser: async () => [role] },
+        ...(Array.from({ length: 14 }) as never[]),
+        people as never,
+      );
+    }
+    const member = app(rhB, "user");
+    const admin = app(financesA, "admin");
+    const path = `/api/admin/people/${rhB}/services`;
+    const set = (app: ReturnType<typeof createApp>, services: string[]) =>
+      app.request(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ services }),
+      });
+    async function myServices() {
+      const resp = await member.request("/api/me");
+      expect(resp.status).toBe(200);
+      return (await resp.json()).user.services;
+    }
+    expect(await myServices()).toEqual(["Ressources humaines"]);
+    expect((await set(member, ["Finances"])).status).toBe(403);
+    expect((await set(admin, ["Lecteurs"])).status).toBe(400);
+    expect(await directory.servicesOf(rhB)).toEqual(["Ressources humaines"]);
+    const managed = createServiceDirectory(database, names, true);
+    expect(await managed.setByAdmin(rhB, financesA, ["Finances"])).toBe(
+      "interdit",
+    );
+    expect(await directory.setByAdmin(financesA, financesA, [])).toBe(
+      "interdit",
+    );
+    expect((await set(admin, ["Finances"])).status).toBe(200);
+    expect(await myServices()).toEqual(["Finances"]);
+    const [record] = await database
+      .select()
+      .from(users)
+      .where(eq(users.id, rhB));
+    expect(record.groups).toEqual(["Lecteurs", "Finances"]);
+    const [entry] = await database
+      .select()
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.targetId, rhB),
+          eq(auditEvents.eventType, "person.services_changed"),
+        ),
+      );
+    expect(entry.actorUserId).toBe(financesA);
+    expect(entry.eventType).toBe("person.services_changed");
+    expect(entry.payload).toEqual({
+      via: "administrateur",
+      avant: ["Ressources humaines"],
+      apres: ["Finances"],
+    });
+    expect((await set(admin, [])).status).toBe(200);
+    expect(await myServices()).toEqual([]);
+    const listing = await admin.request(
+      `/api/admin/people?search=${financesA}`,
+    );
+    const page = await listing.json();
+    expect(page.people.map((person: { id: string }) => person.id)).toEqual([
+      financesA,
+    ]);
+    expect(page.directory.empty).toContain(empty);
+    expect(page.directory.empty).not.toContain("Finances");
+  } finally {
+    for (const [id, service] of serviceAccounts) {
+      await database
+        .update(users)
+        .set({ groups: ["Lecteurs", service] })
+        .where(eq(users.id, id));
+    }
+  }
 });
 
 /*

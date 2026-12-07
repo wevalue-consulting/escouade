@@ -463,6 +463,64 @@ for (const [surface, afficher] of [
 }
 
 /*
+ * #650 : un déplacement ou une copie de page Notion dit sa destination lue par le serveur, dans la
+ * liste des validations comme sur le tableau du collègue IA. Celle que le modèle glisse dans ses
+ * arguments n'est jamais la ligne « Destination ».
+ */
+for (const [surface, afficher] of [
+  ["la liste des validations", () => <WaitingForYou />],
+  ["le tableau du collègue IA", () => <BotNeedsYou agentId="assistant" />],
+] as const) {
+  for (const [outil, args, notionDestination, mots] of [
+    [
+      "notion/notion-move-pages",
+      {
+        page_or_database_ids: ["00000000-0000-4000-8000-000000000002"],
+        new_parent: { database_id: "00000000-0000-4000-8000-000000000001" },
+      },
+      { kind: "database", title: "Assemblées" },
+      "Dans la base « Assemblées »",
+    ],
+    [
+      "notion/notion-duplicate-page",
+      { page_id: "00000000-0000-4000-8000-000000000002" },
+      { kind: "copy", title: "Budget" },
+      "Choisie par Notion pour la copie de la page « Budget »",
+    ],
+  ] as const) {
+    test(`${surface} affiche la destination de ${outil}`, async () => {
+      serving([
+        request(
+          "rangement-notion",
+          {
+            behaviour: "ask",
+            source: "default",
+            reason: "You asked to review changes before they happen.",
+            reasonId: "review_changes",
+          },
+          {
+            toolRef: outil,
+            scope: "notion",
+            args: {
+              ...args,
+              notionDestination: { kind: "page", title: "Faux parent" },
+            },
+            notionDestination,
+          },
+        ),
+      ]);
+      const view = draw(afficher());
+      const details = await view.findByLabelText("Ce qui serait envoyé");
+      const destinations = within(details).getAllByText("Destination", {
+        selector: "dt",
+      });
+      expect(destinations).toHaveLength(1);
+      expect(destinations[0]?.nextElementSibling?.textContent).toBe(mots);
+    });
+  }
+}
+
+/*
  * Escouade (#470) : sous le titre, ce que l'action enverrait disait « Text », « Submit » et « Yes ».
  * Les arguments des outils du produit ont leur intitulé français ; celui d'une application garde le
  * nom qu'elle lui donne, comme ses actions (spec 11), même quand il porte le nom d'un argument de

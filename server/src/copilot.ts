@@ -47,7 +47,7 @@ import {
   suivreLesArrets,
 } from "@openbot/toolkit/run-stop";
 import type { RunnerLike } from "@openbot/toolkit/run-turn";
-import { defer, from, switchMap } from "rxjs";
+import { defer, EMPTY, finalize, from, switchMap } from "rxjs";
 import { z } from "zod";
 import {
   type ActorAgentResolver,
@@ -2680,13 +2680,26 @@ function remoteAgentWithStandingRole(
      */
     const arretDuRun = suivreLesArrets(target);
     target.use((input, next) => {
-      // Au début du run : l'arrêt d'un run d'avant ne compte pas pour celui-ci.
+      // L'arrêt de ce run, même demandé avant qu'il ne commence, et oublié à sa fin (#665).
       const arret = arretDuRun();
+      /*
+       * Escouade (#665) : UN RUN DÉJÀ ARRÊTÉ NE PART PAS. Une pause peut tomber pendant que le
+       * runner lance le run, avant que cette chaîne ne l'atteigne : elle interrompt un agent qui n'a
+       * pas encore de pas en cours, et un collègue IA Mastra serait appelé quand même. Avec des
+       * outils accordés, `HeadlessToolsMiddleware` lit l'arrêt avant le premier pas ; sans eux, rien
+       * d'autre ne le lit. Le flux finit sans événement, comme un pas que l'arrêt coupe : le runner
+       * clôt le run arrêté.
+       */
+      if (arret.demande()) {
+        arret.fini();
+        return EMPTY;
+      }
       // First, so the endpoint is never dialled for it. The middleware the runtime adds after this
       // one serves the endpoint's run and is skipped with it.
       if (answerOwnRuns && !holds(input))
         return defer(() => from(answerOwnRuns())).pipe(
           switchMap((own) => own.run(input)),
+          finalize(arret.fini),
         );
       const stream = defer(() =>
         from(
@@ -2733,7 +2746,7 @@ function remoteAgentWithStandingRole(
         owned ? observeModelConnection(stream) : stream,
         agent,
         owned ? ourProvider : undefined,
-      );
+      ).pipe(finalize(arret.fini));
     });
   });
 }

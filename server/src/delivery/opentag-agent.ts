@@ -7,7 +7,7 @@
  * runs.
  */
 import { randomUUID } from "node:crypto";
-import { NOTION_CREATE } from "@openbot/shared/notion-approval";
+import { placesNotionPage } from "@openbot/shared/notion-approval";
 import { productName } from "@openbot/shared/product-name";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import type { DrawnComponent } from "@openbot/toolkit/run-turn";
@@ -574,7 +574,7 @@ function notDecidedInChat(action: {
 }): boolean {
   if (action.policy?.readReasonFirst === true) return true;
   if (
-    action.toolRef === NOTION_CREATE &&
+    placesNotionPage(action.toolRef) &&
     action.policy?.closed === true &&
     !shownWholeInChat(action.args, action.toolRef, action.notionDestination)
   )
