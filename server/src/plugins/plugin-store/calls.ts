@@ -55,6 +55,7 @@ import {
   type PluginDecision,
   type PluginKind,
   PluginRefusedError,
+  PrivateShareSentError,
   reachedAsFor,
   sentenceForTheTrail,
   UNATTRIBUTED_ACTOR,
@@ -890,10 +891,11 @@ export function callMethods(context: StoreContext) {
         /*
          * Escouade (#458) : déjà parti, une fois, sur l'accord du propriétaire. Rien ne repart, et ce
          * n'est pas un refus : aucune ligne `mcp.call_rejected`, que la colonne lirait « refusé »
-         * pour un contenu parti.
+         * pour un contenu parti. Escouade (#471) : ou peut-être parti. Ni le modèle ni la conversation
+         * n'y lisent la marque de refus (`PrivateShareSentError`).
          */
         if (shareVerdict.status === "sent")
-          throw new PluginRefusedError(shareVerdict.message, null);
+          throw new PrivateShareSentError(shareVerdict.message);
         if (shareVerdict.status !== "allowed") {
           await recordAuditEvent(auditStore, {
             eventType: "mcp.call_rejected",

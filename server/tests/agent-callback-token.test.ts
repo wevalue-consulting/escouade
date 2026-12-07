@@ -11,7 +11,11 @@ import {
 } from "../src/agents/callback-token";
 import { createApp } from "../src/app";
 import { loadConfig } from "../src/config";
-import { PluginRefusedError, type PluginStore } from "../src/plugins/store";
+import {
+  PluginRefusedError,
+  type PluginStore,
+  PrivateShareSentError,
+} from "../src/plugins/store";
 import { markUntrusted } from "../src/untrusted-content";
 import { testEnvironment } from "./support/environment";
 import {
@@ -574,6 +578,46 @@ describe("the tool-call route a callback token guards", () => {
         ),
       ),
     ).toContain("No Bot holds linear/LINEAR_CREATE_ISSUE");
+  });
+
+  /*
+   * Escouade (#471) : un envoi par application connectée que le partage privé ne refait pas, parce
+   * qu'il est déjà parti, ou peut-être parti, sur l'accord du propriétaire (`PrivateShareSentError`).
+   * Ni un refus ni une panne : les deux portes rendent sa phrase seule, sans la marque de refus que la
+   * conversation dessinerait comme une limite qui tient.
+   */
+  test("Escouade : a send the private-share check will not repeat is not marked as a refusal, at either door (#471)", async () => {
+    const { grantedTools, REFUSAL_MARKER } = await import(
+      "../src/plugins/tools"
+    );
+    const phrase =
+      "This may already have been shared: the owner's permission for it was already used once. It was not sent again, and is not to be sent again.";
+    const thrown = new PrivateShareSentError(phrase);
+    const [tool] = await grantedTools({
+      store: {
+        callTool: async () => {
+          throw thrown;
+        },
+        listForAgent: async () => ({
+          tools: [
+            {
+              toolName: "mcp__slack__SLACK_SEND_MESSAGE",
+              ref: "slack/SLACK_SEND_MESSAGE",
+              description: "Send a message.",
+              inputSchema: { type: "object" },
+            },
+          ],
+        }),
+      } as unknown as PluginStore,
+      botId: "knowledge",
+      actorId: "usr_7",
+    });
+    const doors = {
+      callback: await toolResult(thrown),
+      inProcess: await tool?.execute({}),
+    };
+    expect(doors).toEqual({ callback: phrase, inProcess: phrase });
+    expect(doors.callback.startsWith(REFUSAL_MARKER)).toBe(false);
   });
 
   /** And a vendor's own words, which are the useful half of a 403 and are nobody's secret. */

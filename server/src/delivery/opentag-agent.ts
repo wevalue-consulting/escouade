@@ -543,11 +543,17 @@ async function link(
  * d'OpenTag n'a pas de carte sans bouton d'autorisation, et un clic sur ce bouton repeint la carte
  * en « Approved » et consomme la décision avant qu'Escouade ne réponde. `decideFromCard` garde la
  * même règle pour une carte envoyée avant ce changement.
+ *
+ * Escouade (#471) : c'est aussi toute action dont la raison porte un avertissement à lire avant de
+ * décider (`readReasonFirst`), car la carte de la messagerie ne montre pas la raison. Aujourd'hui, la
+ * carte d'un partage privé dont un même contenu a peut-être déjà été envoyé : l'autoriser d'ici
+ * pourrait le faire partir une seconde fois sans que la personne en soit prévenue.
  */
 function notDecidedInChat(action: {
   args: unknown;
   policy?: ApprovalPolicyOutcome;
 }): boolean {
+  if (action.policy?.readReasonFirst === true) return true;
   return action.policy?.closed === true && !shownWholeInChat(action.args);
 }
 
@@ -648,7 +654,7 @@ async function decideFromCard(
    */
   if (resume.confirmed && notDecidedInChat(record.action))
     return {
-      text: `Cette carte ne peut pas montrer en entier ce qui serait envoyé, donc rien n'a été décidé : décidez dans ${productName()}.`,
+      text: `Cette carte ne peut pas montrer en entier ce que vous autoriseriez, donc rien n'a été décidé : décidez dans ${productName()}.`,
     };
   // An older card may still offer "Always allow" on a check-in task's approval: that is once.
   const decision: ApprovalDecision = !resume.confirmed

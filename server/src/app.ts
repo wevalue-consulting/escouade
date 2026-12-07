@@ -148,6 +148,7 @@ import {
   isDeploymentFault,
   PluginRefusedError,
   type PluginStore,
+  PrivateShareSentError,
 } from "./plugins/store";
 import { REFUSAL_MARKER, vendorAnswer } from "./plugins/tools";
 import type { ProactiveEngine } from "./proactive/engine";
@@ -2381,6 +2382,14 @@ export function createApp(
            * a vendor that broke after recording `mcp.call_failed`; marking every throw drew a vendor
            * outage, or a fault of this deployment's own, as a policy refusing.
            */
+          /*
+           * Escouade (#471) : un envoi déjà parti, ou peut-être parti, sur l'accord du propriétaire,
+           * que le partage privé ne refait pas : sa phrase sans la marque de refus, comme à la porte
+           * de `plugins/tools.ts`. Avant le refus, dont c'est une sous-classe.
+           */
+          if (error instanceof PrivateShareSentError) {
+            return context.json({ text: error.message, isError: true });
+          }
           if (error instanceof PluginRefusedError) {
             return context.json({
               text: `${REFUSAL_MARKER} ${withoutStatement(error)}`,

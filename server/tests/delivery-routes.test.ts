@@ -12,7 +12,11 @@ import type { ConverseResult } from "../src/delivery/router";
 import { createDeliveryWebhookRoutes } from "../src/delivery/routes";
 import { createTwilioTransport } from "../src/delivery/twilio";
 import type { DeliveryBinding } from "../src/delivery/types";
-import { createPrivateShareCheck } from "../src/proactive/private-share";
+import {
+  createPrivateShareCheck,
+  PRIVATE_SHARE_SEND_AGAIN,
+  PRIVATE_SHARE_USED_BEFORE,
+} from "../src/proactive/private-share";
 
 const SECRET = "x".repeat(48);
 const APPROVAL = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -1017,7 +1021,14 @@ test("Escouade : une action fermée que la carte Slack couperait n'y arrive pas 
  * ici. Depuis #217, un texte plus long que l'aperçu des validations, ou dont l'aperçu masque un
  * secret, est refusé avant toute carte.
  */
-async function privateShareCard(content: string) {
+/** La demande que le contrôle du partage privé ouvre pour ce contenu, et cet appel. */
+async function openedPrivateShare(
+  content: string,
+  approvals: Partial<
+    Parameters<typeof createPrivateShareCheck>[0]["approvals"]
+  > = {},
+  toolCallId = "call",
+) {
   let opened: ApprovalAction | undefined;
   await createPrivateShareCheck({
     approvals: {
@@ -1027,6 +1038,7 @@ async function privateShareCard(content: string) {
         opened = action;
         return { id: APPROVAL, status: "pending" } as never;
       },
+      ...approvals,
     },
   })({
     ownerUserId: "owner",
@@ -1043,7 +1055,7 @@ async function privateShareCard(content: string) {
     continuation: {
       runId: "run",
       threadId: "canonical",
-      toolCallId: "call",
+      toolCallId,
       toolName: "post_message",
       args: {},
       messages: [],
@@ -1053,6 +1065,10 @@ async function privateShareCard(content: string) {
     },
   });
   if (!opened) throw new Error("The private share check opened no request.");
+  return opened;
+}
+/** Cette demande, en attente dans la conversation liée à Slack. */
+function privateShareFixture(opened: ApprovalAction) {
   return fixture({
     ...(opened.policy ? { policy: opened.policy } : {}),
     action: {
@@ -1069,6 +1085,9 @@ async function privateShareCard(content: string) {
       extras: { approvals: [APPROVAL], questions: [] },
     },
   });
+}
+async function privateShareCard(content: string) {
+  return privateShareFixture(await openedPrivateShare(content));
 }
 test("Escouade : la carte d'un partage privé arrive fermée dans Slack, sans « Toujours » (#174)", async () => {
   const f = await privateShareCard("Le budget 2027 baisse de 12 %.");
@@ -1451,4 +1470,57 @@ test("a channel message from a colleague who never linked still reaches the owne
       text: "deploy is broken",
     }),
   ]);
+});
+
+/*
+ * Escouade (#471) : la carte d'un partage privé dont un même contenu a peut-être déjà été envoyé. Un
+ * « Autoriser une fois » du même contenu, aux mêmes destinataires, dans la même conversation, a déjà
+ * servi à un autre appel (`useOnce` rend `other`). La carte d'Escouade le dit dans sa raison ; celle de
+ * Slack ou de Teams ne montre jamais la raison. Elle n'y arrive donc pas en carte, une carte plus
+ * ancienne ne l'y autorise pas, et la messagerie renvoie vers Escouade. La refuser reste possible.
+ */
+test("Escouade : un partage privé dont un même contenu a peut-être déjà été envoyé ne s'autorise que dans Escouade, dont la carte le dit (#471)", async () => {
+  const content = "Le budget 2027 baisse de 12 %.";
+  const premiere = await openedPrivateShare(content, {}, "appel-1");
+  const accord = {
+    id: "accord",
+    ownerUserId: "owner",
+    status: "completed",
+    decision: "allow_once",
+    result: { content: PRIVATE_SHARE_SEND_AGAIN },
+    createdAt: new Date(),
+    decidedAt: new Date(),
+    action: premiere,
+  };
+  const seconde = await openedPrivateShare(
+    content,
+    { list: async () => [accord as never], useOnce: async () => "other" },
+    "appel-2",
+  );
+  // La carte d'Escouade le dit, sous sa raison ; l'empreinte est la même.
+  expect(seconde.policy?.reason).toContain(PRIVATE_SHARE_USED_BEFORE);
+  expect(seconde.actionDigest).toBe(premiere.actionDigest);
+
+  // Dans Slack : pas de carte, un message qui renvoie vers Escouade.
+  const f = privateShareFixture(seconde);
+  const demande = await asked(f);
+  expect(interruptOf(demande)).toBeUndefined();
+  expect(said(demande.events)).toContain("décidez dans Escouade");
+  // Une carte plus ancienne ne l'autorise pas, même « Toujours » ; la refuser reste possible.
+  expect(
+    said((await answer(f, { confirmed: true, by: "slack:T1:U1" })).events),
+  ).toContain("décidez dans Escouade");
+  await answer(f, { confirmed: true, always: true, by: "slack:T1:U1" });
+  expect(f.decisions).toEqual([]);
+  await answer(f, { confirmed: false, by: "slack:T1:U1" });
+  expect(f.decisions).toEqual([["owner", APPROVAL, "deny"]]);
+
+  // Témoin : la carte du premier envoi, sans avertissement, arrive dans Slack et s'y autorise une fois.
+  expect(premiere.policy?.reason).not.toContain(PRIVATE_SHARE_USED_BEFORE);
+  const temoin = privateShareFixture(premiere);
+  expect(interruptOf(await asked(temoin))).toBeDefined();
+  expect(
+    said((await answer(temoin, { confirmed: true, by: "slack:T1:U1" })).events),
+  ).toContain("Allowed once");
+  expect(temoin.decisions).toEqual([["owner", APPROVAL, "allow_once"]]);
 });

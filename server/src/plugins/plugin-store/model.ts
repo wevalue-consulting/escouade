@@ -493,6 +493,21 @@ export class PluginRefusedError extends Error {
 }
 
 /**
+ * Escouade (#471) : un envoi par application connectée que le partage privé ne refait pas, parce qu'il
+ * est déjà parti, ou peut-être parti, sur un « Autoriser une fois » du propriétaire (`sent` dans
+ * proactive/private-share.ts). Ce n'est pas un refus : les deux portes des outils (`failedCall` de
+ * plugins/tools.ts, `/api/agent-tools/call` d'app.ts) rendent sa phrase sans la marque de refus
+ * (`REFUSAL_MARKER`), que la conversation dessine comme une limite qui tient. Une sous-classe du
+ * refus, pour que tout autre code qui l'attrape le lise encore comme un appel qui n'a rien fait.
+ */
+export class PrivateShareSentError extends PluginRefusedError {
+  constructor(message: string) {
+    super(message, null);
+    this.name = "PrivateShareSentError";
+  }
+}
+
+/**
  * Escouade : rien n'a été écrit, parce que la compétence n'est pas, au moment de l'écriture, à qui
  * veut la changer. Soit une demande de partage a été validée entre la vérification de la route et
  * l'écriture, soit c'est la compétence apprise d'une autre personne, pas encore partagée.

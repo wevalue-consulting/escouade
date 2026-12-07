@@ -129,6 +129,14 @@ export type ApprovalPolicyOutcome = {
    * personne doit voir à chaque fois.
    */
   closed?: true;
+  /**
+   * Escouade (#471) : la raison porte un avertissement à lire avant de décider. Aujourd'hui, celui
+   * de la carte d'un partage privé dont un même contenu a peut-être déjà été envoyé
+   * (`PRIVATE_SHARE_USED_BEFORE` de proactive/private-share.ts). La carte de Slack ou de Teams ne
+   * montre pas la raison : une telle demande ne s'y autorise pas, et la messagerie renvoie vers
+   * Escouade, dont la carte la montre (`notDecidedInChat` de delivery/opentag-agent.ts).
+   */
+  readReasonFirst?: true;
   review?: {
     verdict: "proceed" | "needs_approval" | "hand_off";
     preApproved: boolean;
