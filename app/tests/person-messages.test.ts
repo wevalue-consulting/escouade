@@ -15,6 +15,8 @@ import { client } from "@/lib/client";
 import { transcribeRecording } from "@/lib/dictation/recording";
 import { setLocale } from "@/lib/i18n";
 import { personMessage } from "@/lib/i18n/person-messages";
+import { unlinkOutcome } from "@/lib/identity/mutations";
+import { linksFromResponse } from "@/lib/identity/queries";
 import { ENGLISH } from "./english-fragments";
 
 /**
@@ -30,6 +32,14 @@ const ECARTES = [
   /Réglages/,
   /OpenBot/,
 ];
+
+/** Les codes des comptes reliés (`server/src/identity/routes.ts`), antérieurs au catalogue. */
+const ANTERIEURS: ReadonlySet<string> = new Set([
+  "identity_unavailable",
+  "identity_provider_unavailable",
+  "identity_invalid_request",
+  "identity_link_not_found",
+]);
 
 const originalFetch = global.fetch;
 afterEach(() => {
@@ -67,8 +77,19 @@ describe("le catalogue des codes", () => {
 
   test("les codes sont de la forme domaine.raison", () => {
     for (const code of PERSON_MESSAGE_CODES) {
+      if (ANTERIEURS.has(code)) continue;
       expect(code).toMatch(/^[a-z]+\.[a-z_]+$/);
     }
+  });
+
+  test("les codes antérieurs au catalogue gardent leur nom", () => {
+    // Escouade (#196) : l'application les lit pour décider (`IDENTITY_UNAVAILABLE`,
+    // `IDENTITY_LINK_NOT_FOUND`) ; un code ne change pas. Aucun autre n'échappe à la forme.
+    const codes: readonly string[] = PERSON_MESSAGE_CODES;
+    for (const code of ANTERIEURS) expect(codes).toContain(code);
+    expect(codes.filter((code) => !code.includes(".")).sort()).toEqual(
+      [...ANTERIEURS].sort(),
+    );
   });
 
   test("une limite s'écrit en Mo en français, et des params inattendus laissent la phrase du serveur", () => {
@@ -290,4 +311,115 @@ describe("les conversations et le routage (#196)", () => {
       await expect(client("/api/x")).rejects.toThrow(en);
     });
   }
+});
+
+/**
+ * Escouade (#196, troisième part) : la connexion, les comptes reliés et les validations, avec leurs
+ * assistants. Interface en français, la phrase du catalogue ; en anglais, celle d'avant, mot pour mot.
+ */
+describe("la connexion, les comptes reliés et les validations (#196)", () => {
+  for (const [body, status, fr, en] of [
+    [
+      personError("auth.sign_in_required"),
+      401,
+      "Connectez-vous pour continuer.",
+      "Authentication required.",
+    ],
+    [
+      personError("auth.admin_only"),
+      403,
+      "Seul un administrateur peut faire cela.",
+      "Only an admin can do this.",
+    ],
+    [
+      personError("approval.already_decided"),
+      400,
+      "Cette demande a déjà reçu une réponse.",
+      "This request was already decided.",
+    ],
+    [
+      personError("approval.questions_unavailable"),
+      400,
+      "Les questions ne sont pas disponibles dans ce déploiement.",
+      "Questions are unavailable in this deployment.",
+    ],
+    [
+      personError("rules.needs_model", { product: "Escouade" }),
+      503,
+      "Escouade a besoin d'une clé de modèle pour écrire des règles à partir d'une description. Ajoutez-en une sur la page Identifiants, ou ajoutez la règle à la main.",
+      "Escouade needs a model key to write rules from a description. Add one on the Credentials page, or add the rule by hand.",
+    ],
+    [
+      personError("guidance.too_long", { limit: 2000 }),
+      400,
+      // Les milliers séparés par une espace fine insécable, comme les écrit `Intl` en français.
+      "Les consignes comptent au plus 2\u202f000 caractères. Raccourcissez-les.",
+      "Keep the guidance under 2,000 characters.",
+    ],
+    [
+      personError("approval.question_bot_unavailable"),
+      400,
+      "Ce collègue IA ne vous est plus accessible : votre réponse ne peut plus lui parvenir. Écartez sa question.",
+      "That Bot is no longer available to you.",
+    ],
+    [
+      personError("approval.answer_too_long", { limit: 6000 }),
+      400,
+      "Une réponse compte au plus 6\u202f000 caractères. Raccourcissez-la.",
+      "Keep your answer to 6,000 characters or fewer.",
+    ],
+    [
+      personError("identity_provider_unavailable"),
+      404,
+      "Ce type de compte ne peut pas être connecté ici.",
+      "That account type cannot be linked here.",
+    ],
+  ] as const) {
+    test(`${body.code}, en français puis en anglais`, async () => {
+      answer(body, status);
+      setLocale("fr");
+      await expect(client("/api/x")).rejects.toThrow(fr);
+      setLocale("en");
+      await expect(client("/api/x")).rejects.toThrow(en);
+    });
+  }
+
+  test("des règles refusées à l'enregistrement : le relevé du contrôle reste, en anglais", async () => {
+    const detail = 'Tool or app: No tool is named "mcp/gmail/*".';
+    answer(personError("rules.check_failed", { detail }), 400);
+    setLocale("fr");
+    await expect(client("/api/x")).rejects.toThrow(
+      `Ces règles ne peuvent pas être enregistrées. Le détail, en anglais : ${detail}`,
+    );
+    setLocale("en");
+    await expect(client("/api/x")).rejects.toThrow(detail);
+  });
+
+  test("les comptes reliés lisent le code, hors de client", async () => {
+    const refused = (body: unknown, status: number) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    setLocale("fr");
+    await expect(
+      linksFromResponse(refused(personError("auth.sign_in_required"), 401)),
+    ).rejects.toThrow("Connectez-vous pour continuer.");
+    await expect(
+      unlinkOutcome(refused(personError("identity_provider_unavailable"), 404)),
+    ).rejects.toThrow("Ce type de compte ne peut pas être connecté ici.");
+    // Le code qui décide ne change pas : pas de magasin, la section se cache ; déjà retiré, c'est fait.
+    expect(
+      await linksFromResponse(
+        refused(personError("identity_unavailable"), 503),
+      ),
+    ).toEqual([]);
+    expect(
+      await unlinkOutcome(refused(personError("identity_link_not_found"), 404)),
+    ).toBeUndefined();
+    setLocale("en");
+    await expect(
+      linksFromResponse(refused(personError("auth.sign_in_required"), 401)),
+    ).rejects.toThrow("Authentication required.");
+  });
 });

@@ -1138,6 +1138,18 @@ demande avant de partager avec d'autres une information des conversations privé
 fermée de toute façon, réglage ou non. Les cartes des actions sensibles le sont aussi par défaut ;
 ce réglage ne compte pour elles que dans une catégorie que vous avez rouverte.
 
+Les erreurs de l'assistant qui écrit des règles de l'équipe à partir d'une phrase, et celles de la
+vérification des consignes de la relecture automatique, sont dans la langue de l'interface (#196) :
+description vide ou trop longue, déploiement sans clé de modèle (« Escouade a besoin d'une clé de
+modèle… Ajoutez-en une sur la page Identifiants »), modèle injoignable ou réponse illisible, pas
+d'historique sur lequel tester. Quand des règles ne correspondent à rien dans ce déploiement,
+l'enregistrement est refusé par une phrase en français, suivie du détail du contrôle, règle par
+règle, encore en anglais : le modèle lit le même détail pour corriger ce qu'il a écrit. Le refus de
+consignes qui n'en sont pas, ou qui désactiveraient la sécurité, reste en anglais sous **Vérifier les
+consignes** ; il est en français quand l'enregistrement le refuse. Les erreurs des autres assistants
+(règles de l'ordinateur, liste d'adresses du réseau, capacités, actions d'une application) restent
+en anglais.
+
 ## Écrire des règles d'action
 
 **Disponible.** Chaque action d'un collègue IA passe une règle avant de s'exécuter :
