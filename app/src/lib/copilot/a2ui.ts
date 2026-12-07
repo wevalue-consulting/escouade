@@ -11,6 +11,7 @@ import {
   breakdownProps,
 } from "./a2ui-breakdown";
 import { A2UICode, A2UIMarkdown } from "./a2ui-markdown";
+import { MEDIAS_EN_TEXTE } from "./a2ui-medias";
 import { A2UITextField } from "./a2ui-text-field";
 
 /**
@@ -43,6 +44,10 @@ export const OMITTED_STANDARD_COMPONENTS = [
  *
  * `Breakdown` is OpenBot's own: amounts that add up to a total, each editable and in its own colour,
  * with a bar of how the total splits; see a2ui-breakdown.tsx.
+ *
+ * Escouade (#433) : `Image`, `ImageGrid`, `CarouselMediaItem`, `Video`, `AudioPlayer` and `HtmlView`
+ * are drawn as text, and `EntityCard` without its image, so nothing in an interface loads an address
+ * the model wrote; see a2ui-medias.tsx.
  */
 export const OPENBOT_UI = createGenerativeUI({
   id: "openbot/ui@1",
@@ -51,6 +56,7 @@ export const OPENBOT_UI = createGenerativeUI({
     Code: { component: A2UICode },
     Markdown: { component: A2UIMarkdown },
     TextField: { component: A2UITextField },
+    ...MEDIAS_EN_TEXTE,
   },
   components: {
     Breakdown: {

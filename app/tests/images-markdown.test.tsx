@@ -339,7 +339,9 @@ describe("chaque rendu Markdown de l'interface reçoit les greffons qui retirent
    * c'est ainsi que le raisonnement et le diagramme Mermaid de la page `/bot` lui ont échappé (revue
    * de la PR 400). D'où le second test : chaque chat du SDK reçoit les rendus d'Escouade. Ceux que le
    * SDK garde ailleurs restent hors de sa vue : l'interface générée en transport « markdown », que
-   * Escouade n'utilise pas, et les composants médias du catalogue A2UI.
+   * Escouade n'utilise pas. Les composants médias du catalogue A2UI ne sont pas du Markdown : ils
+   * s'affichent en texte par leurs propres surcharges (#433, `a2ui-medias.tsx`), gardées par
+   * `a2ui-medias.test.tsx`.
    */
   test("autant de `rehypePlugins={markdownRehypePlugins}` que de rendus Markdown, fichier par fichier", () => {
     // Une balise ouverte, suivie de ses propriétés : ni `StreamdownProps`, ni « `<Streamdown>` » d'un

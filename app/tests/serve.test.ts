@@ -244,9 +244,7 @@ describe("which file a path names", () => {
  * Jamais une politique qui bloque. Un fichier compilé ne la porte pas.
  */
 describe("la politique de sécurité du contenu, en rapport seul (#433)", () => {
-  async function withDist(
-    use: (dist: string) => Promise<void>,
-  ): Promise<void> {
+  async function withDist(use: (dist: string) => Promise<void>): Promise<void> {
     const dist = await mkdtemp(join(tmpdir(), "escouade-serve-csp-"));
     try {
       await writeFile(

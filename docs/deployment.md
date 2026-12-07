@@ -189,3 +189,10 @@ ajouté par un proxy doit l'autoriser par son empreinte :
 L'empreinte change avec le script : vérifiez-la à chaque mise à jour d'Escouade.
 `app/tests/theme-preference.test.ts` échoue si cette page n'est plus à jour. Sans elle, le thème
 clignote au chargement et la page n'est plus marquée en anglais quand la personne a choisi l'anglais.
+
+**Escouade sert déjà une CSP en rapport seul** (#433) : chaque page part avec
+`Content-Security-Policy-Report-Only: img-src 'self' data: blob:; media-src 'self' data: blob:`. Elle
+ne bloque rien : le navigateur écrit dans sa console les images et les médias d'un autre hôte qu'elle
+aurait refusés (voir le guide du RSSI, ligne « Images dans le texte »). Une politique ajoutée par un
+proxy s'applique en plus, indépendamment : le navigateur applique chaque politique qu'il reçoit. Un
+proxy qui remplace les en-têtes de la page doit garder celle-ci s'il veut garder le relevé.
