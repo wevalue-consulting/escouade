@@ -538,7 +538,7 @@ function Queued({
                 `Retirer le message en attente : ${describeParked(text, files)}`,
                 `Remove queued message: ${describeParked(text, files)}`,
               )}
-              className="ml-2 underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="ml-2 underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring"
               onClick={onRemove}
               type="button"
             >

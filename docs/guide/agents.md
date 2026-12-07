@@ -1156,6 +1156,10 @@ que vous avez ouverte (#530).
 sombre dans ce navigateur, quel que soit le système, puis d'y revenir avec **Système**. Le choix
 **Système** dit le thème que le système demande en ce moment.
 
+Au clavier, le bouton, le champ ou la ligne où vous êtes est entouré d'un anneau plein, bien visible
+en clair comme en sombre, y compris sur un champ signalé en erreur. En contraste élevé (couleurs
+forcées de Windows), il devient un contour aux couleurs de votre système.
+
 ## Ce que le collègue IA ne fait pas
 
 - Il ne lance une tâche programmée que si vous l'avez créée ; ces tâches suivent des règles propres,

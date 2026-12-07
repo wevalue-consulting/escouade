@@ -5,9 +5,12 @@ import { cn } from "@/lib/utils";
  * Everything a screen lists is OpenBot's own component; these only dress the frame around it.
  */
 
-/** The focus ring every control in the frame draws: the accent, soft. */
+/**
+ * The focus ring every control in the frame draws: the accent, solid. At 40 % it fell to 2:1
+ * against the frame; solid, it holds 3:1 at least, in light and dark (Escouade, #528).
+ */
 export const FOCUS =
-  "outline-none focus-visible:ring-3 focus-visible:ring-openduet-accent/40";
+  "outline-none focus-visible:ring-3 focus-visible:ring-openduet-accent";
 
 /**
  * A round glass control over the screen: the header's discs. It gives a little when pressed,

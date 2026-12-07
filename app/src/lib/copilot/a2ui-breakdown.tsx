@@ -315,7 +315,7 @@ export function A2UIBreakdown({
                       style={{ background: colour }}
                     />
                     <Slider.Thumb
-                      className="size-4 rounded-full border-2 bg-card shadow-sm outline-none transition-[box-shadow] has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50"
+                      className="size-4 rounded-full border-2 bg-card shadow-sm outline-none transition-[box-shadow] has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring"
                       getAriaLabel={() => label}
                       getAriaValueText={() => format(amount)}
                       style={{ borderColor: colour }}
