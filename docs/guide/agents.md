@@ -29,7 +29,9 @@ votre choix, et un changement ultérieur de votre administration ne la touche pl
 Les images de l'accueil montrent des têtes de collègues IA. Celle de l'Assistant général reçoit une
 demande, y travaille, puis a fini. L'équipe montre trois collègues IA partagés dans votre
 administration, chacun avec sa tête, le chef d'équipe en premier avec son béret ; des exemples
-complètent quand il y en a moins de trois.
+complètent quand il y en a moins de trois. Sur un téléphone, les textes de l'accueil sont alignés à
+gauche, comme sur un ordinateur, et l'écran Bienvenue n'a pas d'image : ses phrases et la Vigilance
+renforcée remplissent l'écran, et l'image n'y tenait pas entière (#530).
 
 Si votre nom n'est pas déjà connu (ProConnect le fournit d'ordinaire), un écran vous le demande ;
 **Continuer** l'enregistre, et la tête de l'Assistant général sourit. Le dernier écran, **Vos
@@ -102,6 +104,12 @@ réponse du collègue IA, les adresses restent des liens.
 « Image non affichée », son texte et son adresse, sans lien (#387). L'afficher ferait partir une
 demande de votre navigateur vers cette adresse, avec ce qu'elle porte, dès que la conversation
 s'ouvre. Vos pièces jointes s'affichent comme avant.
+
+**Un tableau ou un bloc de code** de la réponse a un seul cadre, avec au-dessus, à droite, ses
+boutons : **Copier le code** et **Télécharger le fichier** pour un bloc de code, copier, télécharger
+et **Afficher en plein écran** pour un tableau. Un bloc de simple texte (un modèle de courrier, par
+exemple) n'a ni numéros de ligne ni étiquette ; un bloc de code dans un langage garde les deux
+(#530).
 
 **Son raisonnement**, quand le modèle l'envoie, s'affiche pendant qu'il arrive, sous « Réflexion… ».
 Il se replie en une ligne « Raisonnement » dès que la réponse ou une action commence, et reste replié
@@ -263,6 +271,13 @@ Un fichier enregistré apparaît avec son chemin et sa taille, jamais avec son c
 Ce poste est celui du collègue IA, pas le vôtre : il ne peut pas ouvrir d'application sur votre
 ordinateur.
 
+**Sa page** (écran **Collègues IA**, puis son nom) dit ce qu'il attend de vous, son état, ce qu'il
+fait et ses paramètres. Elle s'affiche d'un bloc, une fois tout chargé, pour que rien ne bouge sous
+vos yeux ; l'écran **Collègues IA** de même, avec **Vous attendent** en tête (#530). La ligne
+**Activité** ouvre la liste de ses tâches en cours, programmées et terminées. Tant qu'il n'a rien
+fait, cette page le dit une fois, **Aucune activité pour l'instant**, avec un bouton pour lui écrire
+et lui confier une première tâche (#530).
+
 ## Valider ou refuser une action
 
 **Disponible.** Avant une action sensible, le collègue IA s'arrête et vous montre une carte. Sont
@@ -280,6 +295,10 @@ mot de passe ou des paramètres de sécurité, écrire dans un outil comme Grist
 | **Pour cette conversation** | Il refait la même action, au même endroit, sans redemander, dans cette conversation seulement. |
 | **Toujours ici** | Il refait la même action partout, sans redemander. La règle est enregistrée pour ce collègue IA : vous pouvez la retirer sur sa page, dans **Règles de validation**. |
 | **Refuser** | Il ne le fait pas, et sait que vous avez dit non. |
+
+Une demande qui attend apparaît aussi sur l'écran **Collègues IA**, dans **Vous attendent**, avec
+**Refuser** et **Autoriser**. Sur un écran étroit (un téléphone), ces boutons passent sous la
+description de la demande, qui se lit sur toute la largeur (#530).
 
 **Une action sensible demande à chaque fois.** Par défaut, sa carte n'offre que **Autoriser une
 fois** et **Refuser** : ni **Pour cette conversation**, ni **Toujours ici**. Votre administrateur
@@ -941,6 +960,21 @@ se règle sur sa page, ligne **Mémoire**. Si votre administrateur les a coupés
 Escouade ne vous écrit nulle part ailleurs tant que votre administration n'a configuré aucun canal
 (Slack, Teams, SMS, téléphone) : la section **Où vont les nouvelles** n'apparaît qu'avec un canal.
 
+**Les notifications du navigateur** vous préviennent quand un collègue IA a fini ou attend votre
+validation, tant qu'Escouade est ouvert dans un onglet. Une conversation vous les propose, au-dessus
+du champ de message, au moment où elles servent (#530) :
+
+- quand le collègue IA travaille depuis plus de 20 secondes sur votre demande ;
+- quand il attend votre réponse ou votre validation dans cette conversation.
+
+L'offre reste affichée jusqu'à votre réponse, même si le collègue IA finit entre-temps. **Plus tard**
+et **Activer les notifications** la retirent de ce navigateur pour de bon : elle ne revient dans
+aucune conversation. Elle ne paraît pas non plus si votre navigateur a déjà répondu, ou s'il ne sait
+pas afficher de notifications. Sur un téléphone, elle est réduite à une rangée, sans icône : « Être
+prévenu quand votre collègue IA termine ? », **Plus tard** et **Activer**. Pour les activer plus tard, ouvrez la
+page d'un collègue IA : la ligne **Notifications du navigateur** de **Pour vous** a un bouton
+**Activer**.
+
 ## Dicter un message
 
 **Disponible**, quand votre administrateur a ouvert la dictée. Sinon, le champ de message n'a pas de
@@ -1072,6 +1106,12 @@ l'accueil, ou le refus de modifier un réglage fixé par la configuration.
 
 Un collègue IA se présente sous le nom du produit, Escouade, et non plus sous celui d'OpenBot, le
 logiciel libre dont Escouade est issu.
+
+## Une adresse inconnue
+
+**Disponible.** Une adresse qui ne mène à aucune page d'Escouade (un lien ancien, une faute de
+frappe) affiche **Page introuvable**, avec un bouton **Retour à l'accueil**. L'adresse reste celle
+que vous avez ouverte (#530).
 
 ## Thème
 

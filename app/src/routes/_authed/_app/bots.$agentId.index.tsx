@@ -1,7 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ManageSection } from "@/components/bot-profile/manage";
-import { BotProfile } from "@/components/bot-profile/profile";
+import {
+  BotProfile,
+  useBotPageSettled,
+} from "@/components/bot-profile/profile";
 import { BotSettingsRows } from "@/components/bot-profile/settings-rows";
 import { PageShell } from "@/components/layout/page-shell";
 import { agentQueryOptions } from "@/lib/agents/queries";
@@ -15,6 +18,8 @@ function BotProfilePage() {
   const { agentId } = Route.useParams();
   const navigate = useNavigate();
   const agent = useQuery(agentQueryOptions(agentId));
+  // Escouade (#530) : the Bot is drawn once its page's shape is known, so nothing moves under it.
+  const settled = useBotPageSettled(agentId, agent.data?.canManage === true);
   const toRoster = () => void navigate({ to: "/bots" });
   return (
     <PageShell
@@ -32,7 +37,7 @@ function BotProfilePage() {
             "Couldn't open this Bot. It may not be shared with you.",
           )}
         </p>
-      ) : (
+      ) : !settled ? null : (
         <BotProfile
           agent={agent.data}
           manage={

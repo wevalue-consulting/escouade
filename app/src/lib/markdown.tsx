@@ -10,8 +10,9 @@ import {
   defaultRehypePlugins,
   defaultRemarkPlugins,
   type StreamdownProps,
+  type StreamdownTranslations,
 } from "streamdown";
-import { t } from "@/lib/i18n";
+import { type Locale, locale, t } from "@/lib/i18n";
 
 /**
  * Shared markdown rendering for Bot prose and tool results.
@@ -360,6 +361,58 @@ function imagesEnTexte(node: HtmlNode) {
   });
 }
 
+/** Les langages d'un bloc qui n'est que du texte : ni coloration, ni numéros, ni étiquette. */
+const TEXTE_BRUT = new Set(["text", "txt", "plain", "plaintext"]);
+
+/** Le langage d'un bloc de code, lu dans sa classe `language-…` ; vide quand il n'en a pas. */
+function langageDe(code: HtmlNode): string {
+  const classes = code.properties?.className;
+  const liste = Array.isArray(classes)
+    ? classes
+    : typeof classes === "string"
+      ? classes.split(/\s+/)
+      : [];
+  const classe = liste.find(
+    (nom): nom is string =>
+      typeof nom === "string" && nom.startsWith("language-"),
+  );
+  return classe ? classe.slice("language-".length).toLowerCase() : "";
+}
+
+/**
+ * Un bloc de code sans langage, ou en texte brut, perd sa classe de langage et ses numéros de
+ * ligne : Streamdown lit le langage dans `language-…` (l'étiquette au-dessus du bloc) et coupe les
+ * numéros quand la méta du bloc porte `noLineNumbers`.
+ */
+function blocsDeTexteBrut(node: HtmlNode) {
+  for (const child of node.children ?? []) {
+    if (child.type === "element" && child.tagName === "pre") {
+      for (const code of child.children ?? []) {
+        if (code.type !== "element" || code.tagName !== "code") continue;
+        const langage = langageDe(code);
+        if (langage && !TEXTE_BRUT.has(langage)) continue;
+        const properties = code.properties ?? {};
+        const classes = properties.className;
+        properties.className = Array.isArray(classes)
+          ? classes.filter(
+              (nom) =>
+                !(typeof nom === "string" && nom.startsWith("language-")),
+            )
+          : [];
+        const meta =
+          typeof properties.metastring === "string"
+            ? properties.metastring
+            : "";
+        if (!/\bnoLineNumbers\b/.test(meta))
+          properties.metastring = `${meta} noLineNumbers`.trim();
+        code.properties = properties;
+      }
+      continue;
+    }
+    blocsDeTexteBrut(child);
+  }
+}
+
 const { harden: streamdownHarden, ...streamdownAvantHarden } =
   defaultRehypePlugins;
 
@@ -393,11 +446,95 @@ const { harden: streamdownHarden, ...streamdownAvantHarden } =
  * chacun (voir `named`). Sans nom, une autre liste de même forme, dont le greffon n'a pas de nom non
  * plus, partagerait ce traitement : la première affichée servirait les deux, et les images
  * reviendraient selon l'ordre d'affichage.
+ *
+ * Escouade (#530) : UN BLOC DE TEXTE BRUT RESTE DU TEXTE. Un bloc de code sans langage, ou écrit
+ * ```text (un modèle de courrier, trois lignes de prose), s'affichait avec l'étiquette « text » et
+ * des numéros de ligne, comme un programme. Il n'a plus ni l'une ni les autres
+ * (`blocsDeTexteBrut`) ; un bloc dans un langage les garde. Ici plutôt que dans les greffons
+ * Markdown (remark) : chaque `<Streamdown>` de l'interface reçoit cette liste, y compris ceux qui
+ * gardent les greffons Markdown de Streamdown.
  */
 export const markdownRehypePlugins: NonNullable<
   StreamdownProps["rehypePlugins"]
 > = [
   ...Object.values(streamdownAvantHarden),
   named("escouadeImagesEnTexte", () => (tree: HtmlNode) => imagesEnTexte(tree)),
+  named(
+    "escouadeBlocsDeTexteBrut",
+    () => (tree: HtmlNode) => blocsDeTexteBrut(tree),
+  ),
   streamdownHarden,
 ];
+
+const traductionsParLangue = new Map<Locale, StreamdownTranslations>();
+
+/**
+ * Escouade (#530) : les libellés des boutons que Streamdown dessine (copier, télécharger, plein
+ * écran), dans la langue de l'interface. Ils étaient en anglais (« Copy Code ») au milieu d'une
+ * réponse en français. L'anglais reste mot pour mot celui de Streamdown (`defaultTranslations`).
+ *
+ * Un objet par langue, gardé : Streamdown compare ses traductions d'un affichage à l'autre, et un
+ * objet neuf à chaque fois le forcerait à tout redessiner.
+ */
+export function markdownTranslations(): StreamdownTranslations {
+  const langue = locale();
+  const gardees = traductionsParLangue.get(langue);
+  if (gardees) return gardees;
+  const traductions: StreamdownTranslations = {
+    copyCode: t("Copier le code", "Copy Code"),
+    downloadFile: t("Télécharger le fichier", "Download file"),
+    downloadDiagram: t("Télécharger le diagramme", "Download diagram"),
+    downloadDiagramAsSvg: t(
+      "Télécharger le diagramme en SVG",
+      "Download diagram as SVG",
+    ),
+    downloadDiagramAsPng: t(
+      "Télécharger le diagramme en PNG",
+      "Download diagram as PNG",
+    ),
+    downloadDiagramAsMmd: t(
+      "Télécharger le diagramme en MMD",
+      "Download diagram as MMD",
+    ),
+    viewFullscreen: t("Afficher en plein écran", "View fullscreen"),
+    exitFullscreen: t("Quitter le plein écran", "Exit fullscreen"),
+    mermaidFormatSvg: "SVG",
+    mermaidFormatPng: "PNG",
+    mermaidFormatMmd: "MMD",
+    zoomIn: t("Zoom avant", "Zoom in"),
+    zoomOut: t("Zoom arrière", "Zoom out"),
+    resetView: t("Rétablir le zoom et la position", "Reset zoom and pan"),
+    copyTable: t("Copier le tableau", "Copy table"),
+    copyTableAsMarkdown: t(
+      "Copier le tableau en Markdown",
+      "Copy table as Markdown",
+    ),
+    copyTableAsCsv: t("Copier le tableau en CSV", "Copy table as CSV"),
+    copyTableAsTsv: t("Copier le tableau en TSV", "Copy table as TSV"),
+    downloadTable: t("Télécharger le tableau", "Download table"),
+    downloadTableAsCsv: t(
+      "Télécharger le tableau en CSV",
+      "Download table as CSV",
+    ),
+    downloadTableAsMarkdown: t(
+      "Télécharger le tableau en Markdown",
+      "Download table as Markdown",
+    ),
+    tableFormatMarkdown: "Markdown",
+    tableFormatCsv: "CSV",
+    tableFormatTsv: "TSV",
+    imageNotAvailable: t("Image non disponible", "Image not available"),
+    downloadImage: t("Télécharger l'image", "Download image"),
+    openExternalLink: t("Ouvrir un lien externe ?", "Open external link?"),
+    externalLinkWarning: t(
+      "Vous allez ouvrir un site extérieur.",
+      "You're about to visit an external website.",
+    ),
+    close: t("Fermer", "Close"),
+    copyLink: t("Copier le lien", "Copy link"),
+    copied: t("Copié", "Copied"),
+    openLink: t("Ouvrir le lien", "Open link"),
+  };
+  traductionsParLangue.set(langue, traductions);
+  return traductions;
+}

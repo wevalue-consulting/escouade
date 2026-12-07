@@ -89,6 +89,7 @@ import {
   markdownComponents,
   markdownPlugins,
   markdownRehypePlugins,
+  markdownTranslations,
   replyRemarkPlugins,
   toolResultRemarkPlugins,
 } from "@/lib/markdown";
@@ -984,6 +985,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                     plugins={markdownPlugins}
                     rehypePlugins={markdownRehypePlugins}
                     remarkPlugins={replyRemarkPlugins}
+                    translations={markdownTranslations()}
                   >
                     {revealed}
                   </Streamdown>
@@ -1932,6 +1934,7 @@ export function ServerToolLine({
           plugins={markdownPlugins}
           rehypePlugins={markdownRehypePlugins}
           remarkPlugins={toolResultRemarkPlugins}
+          translations={markdownTranslations()}
         >
           {forDisplay(shown)}
         </Streamdown>

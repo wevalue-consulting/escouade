@@ -7,9 +7,9 @@ import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * A conversation offers notifications once somebody has asked a Bot for something, read off the
- * transcript, so the conversation a first message from home opens offers it too. It sits above the
- * composer.
+ * A conversation offers notifications when one would serve, above the composer: a Bot that waits on
+ * the person here, or a turn that runs long (`notify-prompt-moment.test.tsx`). Escouade (#530) : not
+ * from the first message any more, when it showed in every conversation.
  */
 
 class OfflineWebSocket extends EventTarget {
@@ -78,9 +78,38 @@ test("a Bot's message alone offers no notifications", () => {
   expect(prompt(view)).toBeNull();
 });
 
-test("once somebody has asked for something, notifications are offered above the composer", () => {
+test("a message sent and answered quickly offers no notifications", () => {
   const view = render(
     <ConversationView
+      channelId="c-1"
+      messages={[
+        { id: "u1", role: "user", content: "Book a table" },
+        { id: "a1", role: "assistant", content: "Done." },
+      ]}
+      onSubmit={() => {}}
+    />,
+  );
+
+  expect(prompt(view)).toBeNull();
+});
+
+test("a turn under way, short so far, offers no notifications", () => {
+  const view = render(
+    <ConversationView
+      busy
+      channelId="c-1"
+      messages={[{ id: "u1", role: "user", content: "Book a table" }]}
+      onSubmit={() => {}}
+    />,
+  );
+
+  expect(prompt(view)).toBeNull();
+});
+
+test("a Bot waiting on an answer here offers notifications above the composer", () => {
+  const view = render(
+    <ConversationView
+      attached={<p>Which city should I look in?</p>}
       channelId="c-1"
       messages={[{ id: "u1", role: "user", content: "Book a table" }]}
       onSubmit={() => {}}

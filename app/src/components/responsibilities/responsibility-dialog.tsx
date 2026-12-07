@@ -39,7 +39,11 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { intlLocale, t } from "@/lib/i18n";
-import { markdownComponents, markdownRehypePlugins } from "@/lib/markdown";
+import {
+  markdownComponents,
+  markdownRehypePlugins,
+  markdownTranslations,
+} from "@/lib/markdown";
 import {
   type ResponsibilityRecord,
   responsibilityActionMutationOptions,
@@ -541,6 +545,7 @@ function RunMarkdown({ children }: { children: string }) {
       components={markdownComponents}
       mode="static"
       rehypePlugins={markdownRehypePlugins}
+      translations={markdownTranslations()}
     >
       {children}
     </Streamdown>

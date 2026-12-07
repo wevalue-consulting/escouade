@@ -200,7 +200,8 @@ test("a failed refetch keeps the roster it already had, not the error", async ()
       "error",
     ),
   );
-  expect(view.getByText("Mine")).toBeTruthy();
+  // Escouade (#530) : drawn once Needs you knows it has nothing (its reads fail here too).
+  expect(await view.findByText("Mine")).toBeTruthy();
   expect(
     view.queryByText("Couldn't load your Bots. Reload the page."),
   ).toBeNull();
