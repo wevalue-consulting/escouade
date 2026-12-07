@@ -96,8 +96,13 @@ ligne.
   ni « Pour cette conversation », que le serveur refuse aussi. Une règle « Vous laisser la main » laisse l'action à la personne, plus strict encore. L'administrateur peut rouvrir une
   catégorie (**Administration → Validations**, « Les membres choisissent ») : chaque membre peut
   alors l'autoriser pour une conversation ou toujours. Il peut aussi la laisser à la personne.
-- **Secrets** : stockés chiffrés, jamais renvoyés par l'API, jamais montrés au modèle. Le registre
-  note qu'un secret a été demandé et sa longueur, pas sa valeur.
+- **Secrets** : stockés chiffrés par `KEY_ENCRYPTION_KEY`, que l'exploitant génère
+  (`openssl rand -base64 32`) ; jamais renvoyés par l'API, jamais montrés au modèle. Qui détient la
+  clé et la base lit le coffre. La clé signe aussi les assertions des relais entre collègues IA et
+  des exécutions validées. Escouade refuse de démarrer sans elle, et avec l'ancienne clé d'exemple
+  de `.env.example`, publiée dans le dépôt, partout et plus seulement sous `NODE_ENV=production`
+  (#179) ; `.env.example` la livre vide. Le registre note qu'un secret a été demandé et sa longueur,
+  pas sa valeur.
 - **Connexion à un site par le formulaire privé** : le nom d'utilisateur est un secret vis-à-vis du
   modèle, comme le mot de passe et le code (#223). L'ordinateur marque comme secrets les champs qu'il
   remplit, nom d'utilisateur compris : la page vue ensuite par le collègue IA dit que le champ est
@@ -1831,6 +1836,11 @@ compte : recopié dans la ligne d'un autre compte, il s'y déchiffre encore. C'e
   l'autoriser pour une conversation ou toujours. Toute autre valeur que « Demander à chaque fois
   (par défaut) » est une décision de l'administrateur, inscrite au registre.
 - Les domaines admis à la connexion (`SIGNIN_ALLOWED_EMAIL_DOMAINS`).
+- `KEY_ENCRYPTION_KEY` : générée pour ce déploiement, gardée hors de la base et de ses sauvegardes
+  (qui détient les deux lit le coffre), et copiée en lieu sûr (sans elle, le coffre est illisible).
+- `BETTER_AUTH_SECRET` : généré pour ce déploiement (`openssl rand -base64 32`), gardé comme
+  `KEY_ENCRYPTION_KEY` ; il signe les sessions et chiffre les jetons du fournisseur d'identité
+  (voir [Les jetons de connexion et la déconnexion](#les-jetons-de-connexion-et-la-déconnexion)).
 - La politique réseau des postes des collègues IA (sorties autorisées), décrite dans
   `docs/configuration.md` : par défaut une liste vide, aucun site joint. Dans **Administration →
   Ordinateurs → Réseau**, la ligne Organisation dit « Aucune politique : les ordinateurs des

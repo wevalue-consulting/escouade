@@ -571,7 +571,6 @@
     "scripts/processes.test.ts": 239,
     "scripts/release-publish-order.test.ts": 3,
     "scripts/self-hosted-learning.test.ts": 426,
-    "scripts/setup-composio.test.ts": 938,
     "scripts/setup-learning.test.ts": 278,
     "scripts/start-detached.test.ts": 128,
     "scripts/start-restart-guard.test.ts": 8279,

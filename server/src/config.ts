@@ -553,13 +553,17 @@ function brokerProvider(environment: Environment): BrokerProvider | undefined {
  *
  * A helper rather than a second `optional` call, so the next gate that needs this question cannot
  * pick the wrong way to ask it.
+ *
+ * Escouade (#179) : la clé d'exemple ne passe plus par ici ; elle est refusée partout sauf dans la
+ * suite de tests (`isTestSuite`).
  */
 function isProduction(environment: Environment): boolean {
   return optional(environment, "NODE_ENV") === "production";
 }
 
 /**
- * The key in `.env.example`, which every clone of this repository starts with.
+ * The key `.env.example` used to ship, which every clone of this repository started with until
+ * Escouade #179, and which the test suite still uses.
  *
  * It is a valid key, which is the whole problem: it is the right length and the right encoding, so
  * nothing about it fails a check. A deployment that never changed it encrypts its credential vault
@@ -567,8 +571,35 @@ function isProduction(environment: Environment): boolean {
  */
 const PLACEHOLDER_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
+/**
+ * Escouade (#179) : le texte d'une clé absente, celui de la spec 08 (§6).
+ */
+export const MISSING_KEY_MESSAGE =
+  "KEY_ENCRYPTION_KEY manque : c'est la clé qui chiffre le coffre d'Escouade. Générez-la avec openssl rand -base64 32, écrivez-la dans .env et gardez-en une copie hors de la machine : sans elle, le coffre est illisible.";
+
+/**
+ * Escouade (#179) : le texte de la clé d'exemple, celui de la spec 08 (§6).
+ */
+export const PLACEHOLDER_KEY_MESSAGE =
+  "KEY_ENCRYPTION_KEY est la clé d'exemple de .env.example, publiée dans le dépôt : quiconque a lu le dépôt pourrait lire le coffre. Générez-en une avec openssl rand -base64 32, écrivez-la dans .env, puis redémarrez Escouade.";
+
+/**
+ * Escouade (#179) : la suite de tests, seule à pouvoir garder la clé d'exemple.
+ *
+ * `bun test` pose `NODE_ENV=test` quand la variable manque ; rien d'autre ne la pose. Lue dans
+ * l'environnement donné à `loadConfig`, jamais dans `process.env` à côté : un serveur lancé par
+ * `scripts/start.sh` ou par `docker-compose.yml`, qui ne posent pas `NODE_ENV`, refuse la clé comme
+ * l'image (`NODE_ENV=production`).
+ */
+function isTestSuite(environment: Environment): boolean {
+  return optional(environment, "NODE_ENV") === "test";
+}
+
 function keyEncryptionKey(environment: Environment): string {
-  const value = required(environment, "KEY_ENCRYPTION_KEY");
+  const value = optional(environment, "KEY_ENCRYPTION_KEY");
+  if (!value) {
+    throw new Error(MISSING_KEY_MESSAGE);
+  }
   const decoded = Buffer.from(value, "base64");
 
   if (decoded.byteLength !== 32 || decoded.toString("base64") !== value) {
@@ -576,18 +607,13 @@ function keyEncryptionKey(environment: Environment): string {
   }
 
   /**
-   * Refused in production, warned everywhere else. The placeholder is convenient locally and public
-   * in any deployment.
+   * Escouade (#179) : refusée partout, et plus seulement sous `NODE_ENV=production`, sauf dans la
+   * suite de tests (spec 08, question 7). Avant, hors production, elle n'était qu'un avertissement
+   * au démarrage : `scripts/start.sh` et le service `server` de `docker-compose.yml`, qui ne posent
+   * pas `NODE_ENV`, démarraient un coffre chiffré par une clé publique.
    */
-  if (value === PLACEHOLDER_KEY) {
-    if (isProduction(environment)) {
-      throw new Error(
-        "KEY_ENCRYPTION_KEY is still the example key from .env.example, which is public. Generate one with: openssl rand -base64 32",
-      );
-    }
-    console.warn(
-      "KEY_ENCRYPTION_KEY is the example key from .env.example, which is public. Fine locally. Generate a real one before deploying: openssl rand -base64 32",
-    );
+  if (value === PLACEHOLDER_KEY && !isTestSuite(environment)) {
+    throw new Error(PLACEHOLDER_KEY_MESSAGE);
   }
 
   return value;

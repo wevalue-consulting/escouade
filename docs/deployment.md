@@ -113,7 +113,7 @@ remise à zéro d'un collègue IA, qui supprime toutes ses conversations à la s
 |---|---|
 | `DATABASE_URL` | PostgreSQL où ce rôle peut créer l'extension `vector`. Inutile avec `EMBEDDED_POSTGRES=on`. |
 | Fournisseur d'identité | `PROCONNECT_CLIENT_ID`, `PROCONNECT_CLIENT_SECRET`, `PROCONNECT_DOMAIN`, avec `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` et `INITIAL_ADMIN_EMAILS`. Voir le [guide de l'administrateur](guide/administrateurs.md). |
-| `KEY_ENCRYPTION_KEY` | 32 octets en base64 (`openssl rand -base64 32`). La clé d'exemple est refusée en production. |
+| `KEY_ENCRYPTION_KEY` | 32 octets en base64 (`openssl rand -base64 32`). Absente, ou égale à l'ancienne clé d'exemple de `.env.example`, elle refuse le démarrage, avec ou sans `NODE_ENV` (#179). |
 | Modèles | `OPENAI_BASE_URL=https://albert.api.etalab.gouv.fr/v1`, `OPENAI_API_KEY` (clé Albert), `COPILOTKIT_OPENAI_API=chat`. |
 
 `COMPUTER_TOKEN` est généré au démarrage s'il n'est pas défini.

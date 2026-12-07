@@ -122,19 +122,45 @@ section.
 
 ## Installer pour un essai
 
+Il faut Bun, Docker et `openssl` sur la machine.
+
 ```bash
 git clone <adresse du dépôt> escouade
 cd escouade
+bun install
 cp .env.example .env
 ```
 
-Reportez ensuite dans `.env` les lignes du profil souverain, `.env.souverain.example`, puis :
+Reportez ensuite dans `.env` les lignes du profil souverain, `.env.souverain.example`.
+
+**La clé du coffre.** Générez `KEY_ENCRYPTION_KEY` et écrivez-la dans `.env`, sur la ligne
+`KEY_ENCRYPTION_KEY=` que `.env.example` livre vide :
+
+```bash
+openssl rand -base64 32
+```
+
+Elle chiffre le coffre d'Escouade (clés, jetons des connexions de chaque personne) et signe les
+assertions des relais et des exécutions validées. Gardez-en une copie hors de la machine, hors de la
+base et de ses sauvegardes : sans elle, le coffre est illisible. Ne la changez pas sur une
+installation qui a déjà un coffre : il deviendrait illisible. Sans clé, Escouade refuse de démarrer
+(« KEY_ENCRYPTION_KEY manque : c'est la clé qui chiffre le coffre d'Escouade… ») ; avec l'ancienne
+clé d'exemple de `.env.example`, publiée dans le dépôt, aussi (« KEY_ENCRYPTION_KEY est la clé
+d'exemple de .env.example, publiée dans le dépôt… »), avec ou sans `NODE_ENV`. Le message est dans
+`.logs/server.log`. Une installation d'essai qui tournait avec cette clé d'exemple en génère une :
+les clés et les connexions déjà enregistrées deviennent illisibles, et sont à enregistrer de nouveau.
+
+**Avec ProConnect**, générez aussi `BETTER_AUTH_SECRET` de la même façon (voir
+[Brancher ProConnect](#brancher-proconnect)). Puis :
 
 ```bash
 bash scripts/start.sh
 ```
 
-Le script démarre la base, le serveur (port 3001) et l'application (port 3010).
+Le script démarre la base, le serveur (port 3001) et l'application (port 3010). Il ne lance plus
+la ligne de commande de CopilotKit, téléchargée depuis npm à chaque lancement, qui provisionnait un
+projet Composio quand `COMPOSIO_API_KEY` était vide. Composio et Arcade sont des courtiers hors UE,
+non retenus par Escouade : laissez leurs clés vides.
 
 Le paquet de déploiement par défaut est `examples/service-public` (`TENANT_PACKAGE_DIR`) : le produit
 s'appelle Escouade et livre des collègues IA d'administration (Assistant général, Courrier,

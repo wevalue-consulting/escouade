@@ -259,8 +259,8 @@ référencés par identifiant, jamais en clair dans le YAML.
   aux sessions, retire les identifiants accordés et arrête les postes.
 - Sans fournisseur d'identité, le déploiement refuse de démarrer, sauf `OPENBOT_SINGLE_USER=true`, refusé
   à son tour si une adresse publique est configurée.
-- `KEY_ENCRYPTION_KEY` est une valeur de 32 octets en base64 ; la clé d'exemple est refusée avec
-  `NODE_ENV=production`.
+- `KEY_ENCRYPTION_KEY` est une valeur de 32 octets en base64 ; l'ancienne clé d'exemple de
+  `.env.example` est refusée partout, sauf dans la suite de tests (`NODE_ENV=test`, #179).
 - Les identifiants sont chiffrés au repos, jamais renvoyés par l'API et expurgés du registre.
 - La navigation n'autorise que `http` et `https` ; les adresses de métadonnées cloud sont toujours
   refusées.

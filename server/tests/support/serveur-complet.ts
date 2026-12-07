@@ -11,7 +11,7 @@
  *   variables et le préchargement que le test ajoute.
  */
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { SQL } from "bun";
 import { testDatabaseUrl } from "./database";
@@ -148,7 +148,9 @@ export async function startServer(options: {
       PATH: process.env.PATH ?? "",
       HOME: process.env.HOME ?? "",
       DATABASE_URL: options.databaseUrl,
-      KEY_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      // Escouade (#179) : l'environnement du serveur ne contient que ceci, sans `NODE_ENV=test` ; la
+      // clé d'exemple y refuserait le démarrage. Une clé générée, comme le guide d'installation.
+      KEY_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
       OPENBOT_SINGLE_USER: "true",
       PORT: String(port),
       OPENAI_BASE_URL: `http://127.0.0.1:${options.modelPort}/v1`,
