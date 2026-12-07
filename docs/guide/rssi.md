@@ -1731,6 +1731,25 @@ la source de Grist 1.7.23 ; `/boot` et l'en-tête vérifiés par l'essai du 4/12
   (sa reprise est tombée avant de la montrer) ne montre plus aux membres le texte du collègue IA :
   ils lisent, en français, qu'elle n'a pas été montrée et qu'ils peuvent la redemander si elle
   n'apparaît pas ailleurs dans la conversation.
+  Depuis #524, la ligne `agent.escalation_failed` d'une question tombée après avoir pris l'accord
+  ne garde, elle aussi, que le motif `private_share_send_failed` et l'identifiant de l'accord : ni
+  la question, ni son pourquoi, ni l'erreur levée. Une question ordinaire dont la route tombe les
+  garde, comme avant. Un relais que le bureau refuse (`ok: false`, par exemple parce que le tour a
+  déjà sollicité autant de collègues IA que permis) après avoir pris l'accord est traité comme une
+  panne du bureau : la même ligne `agent.handoff_failed`, en plus de la ligne de refus que le
+  bureau écrit avec son motif, et le même avis au propriétaire. L'accord n'est pas rendu, car un
+  refus `duplicate` dit qu'un relais identique existe déjà. Le collègue IA ne lit plus que le
+  propriétaire est averti quand l'avis n'a pas pu partir (la conversation du run n'est plus là, ou
+  son écriture a échoué) : il lit qu'il doit le lui dire lui-même. Un avis écrit dans la
+  conversation compte comme parti, même si Slack ou Teams échoue ensuite. Dans une conversation de
+  groupe, une réponse que le propriétaire a refusé de partager se lit, pour les membres, en
+  français : le propriétaire du collègue IA a refusé de la partager avec le groupe. Avant, ils
+  lisaient la phrase anglaise écrite pour lui (« You declined sharing this with them »). Une
+  réponse close sans accord (retirée, ou dont l'accord n'a pas pu servir) se lit de même : l'accord
+  manquait. Seule la réponse refusée parce que la carte ne l'aurait pas montrée en entier garde sa
+  phrase : elle dit au collègue IA de l'envoyer en plusieurs messages, et il la relit au tour
+  suivant. Une réponse relayée dans le groupe dont l'accord a déjà servi se lit comme une réponse
+  retenue : elle n'a pas été montrée.
   Ce que la personne voit de plus : une carte pour un second envoi identique dans les 30 minutes,
   qui partait avant sur le même accord ; validations activées, une carte du partage pour un relais
   identique répété, qui partait avant sur l'accord du premier ; dans une conversation de groupe,

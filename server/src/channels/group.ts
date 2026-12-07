@@ -103,6 +103,38 @@ export function purgeSettledGroupTurns(
  */
 export const GROUP_REPLY_NOT_SHOWN =
   "Cette réponse n'a pas été montrée, et elle ne le sera pas : l'accord donné pour la partager avec le groupe a déjà servi. Si elle n'apparaît pas ailleurs dans la conversation, elle est perdue : vous pouvez la redemander.";
+/**
+ * Escouade (#524, point 5) : ce que lisent les membres d'un groupe quand le propriétaire du collègue
+ * IA a refusé de partager sa réponse avec eux. Ils lisaient la phrase du contrôle, écrite pour le
+ * propriétaire et pour le collègue IA, en anglais : « You declined sharing this with them ».
+ */
+export const GROUP_REPLY_DECLINED =
+  "Cette réponse n'a pas été montrée : le propriétaire du collègue IA a refusé de la partager avec le groupe.";
+/**
+ * Escouade (#524, point 5) : la même chose quand personne n'a refusé, mais que l'accord manque : la
+ * demande a été retirée avant sa réponse, aucun échange ne pouvait la poser, ou l'accord donné n'a
+ * pas pu servir.
+ */
+export const GROUP_REPLY_NOT_ALLOWED =
+  "Cette réponse n'a pas été montrée : la partager avec le groupe demandait l'accord du propriétaire du collègue IA, et aucun accord utilisable n'a été donné.";
+
+/**
+ * Escouade (#524, point 5) : le texte de la ligne d'une réponse que le partage privé ne montre pas,
+ * tel que les membres du groupe le lisent, en français. Le collègue IA relit aussi cette ligne au
+ * tour suivant (`groupTurnMessage`). Seul le refus d'une réponse plus longue que la carte
+ * (`not_shown_whole`, #232) garde la phrase du contrôle : elle dit au collègue IA de l'envoyer en
+ * plusieurs messages, et c'est par cette ligne qu'il la lit.
+ */
+function memberLine(gate: {
+  message: string;
+  sent?: true;
+  refusal?: string;
+}): string {
+  if (gate.sent) return GROUP_REPLY_NOT_SHOWN;
+  if (gate.refusal === undefined) return GROUP_REPLY_DECLINED;
+  if (gate.refusal === "not_shown_whole") return gate.message;
+  return GROUP_REPLY_NOT_ALLOWED;
+}
 
 export type GroupMessage = typeof groupMessages.$inferSelect;
 export type GroupBot = { id: string; name: string };
@@ -673,7 +705,7 @@ export function createGroupConversations(deps: {
     continuation?: ApprovalContinuation;
   }): Promise<
     | { status: "allowed" }
-    | { status: "denied"; message: string; sent?: true }
+    | { status: "denied"; message: string; sent?: true; refusal?: string }
     | { status: "pending"; details: Record<string, unknown> }
   > {
     if (!deps.privateShare || !input.text) return { status: "allowed" };
@@ -706,7 +738,12 @@ export function createGroupConversations(deps: {
     // Escouade (#458) : déjà parti sur cet accord à usage unique. La réponse n'est pas montrée une
     // seconde fois ; elle se lit comme les autres réponses retenues.
     if (verdict.status === "denied")
-      return { status: "denied", message: verdict.message };
+      return {
+        status: "denied",
+        message: verdict.message,
+        // Escouade (#524, point 5) : pourquoi, pour la ligne que lisent les membres (`memberLine`).
+        ...(verdict.refusal ? { refusal: verdict.refusal } : {}),
+      };
     // Escouade (#511, point 2) : marqué, pour la réponse retenue qui ne sera plus montrée.
     if (verdict.status === "sent")
       return { status: "denied", message: verdict.message, sent: true };
@@ -988,7 +1025,7 @@ export function createGroupConversations(deps: {
         return;
       }
       if (gate.status === "denied") {
-        await deps.store.finish(id, gate.message, "failed");
+        await deps.store.finish(id, memberLine(gate), "failed");
         return;
       }
       await deps.store.finish(id, result.replyText, "completed");
@@ -1140,13 +1177,10 @@ export function createGroupConversations(deps: {
            * Escouade (#511, point 2) : l'accord de cette réponse a déjà servi, et la ligne attend
            * encore : la reprise qui l'a pris est tombée avant de la montrer. Les membres lisaient le
            * « peut-être partagé » du collègue IA, en anglais, suivi d'une consigne qui lui est
-           * destinée. Ils lisent qu'elle n'est pas montrée, et qu'on peut la redemander.
+           * destinée. Ils lisent qu'elle n'est pas montrée, et qu'on peut la redemander. Escouade
+           * (#524, point 5) : refusée par le propriétaire, ils le lisent aussi en français.
            */
-          await deps.store.finish(
-            row.id,
-            gate.sent ? GROUP_REPLY_NOT_SHOWN : gate.message,
-            "failed",
-          );
+          await deps.store.finish(row.id, memberLine(gate), "failed");
           return { replyText: "" };
         }
         const { privateShare: _held, ...kept } = row.details;
@@ -1255,7 +1289,8 @@ export function createGroupConversations(deps: {
                 status: "waiting",
                 details: { ...relayed, ...gate.details },
               }
-            : { text: gate.message, status: "failed", details: relayed }),
+            : // Escouade (#524, point 5) : en français pour les membres, comme les autres lignes.
+              { text: memberLine(gate), status: "failed", details: relayed }),
         });
         return true;
       }

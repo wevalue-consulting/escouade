@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  PRIVATE_SHARE_ALREADY_SENT,
+  PRIVATE_SHARE_MAYBE_SENT,
+} from "@openbot/shared/approval-outcomes";
+import {
   authoriseAgentCall,
   hashCallbackToken,
   looksLikeCallbackToken,
@@ -590,8 +594,7 @@ describe("the tool-call route a callback token guards", () => {
     const { grantedTools, REFUSAL_MARKER } = await import(
       "../src/plugins/tools"
     );
-    const phrase =
-      "This may already have been shared: the owner's permission for it was already used once. It was not sent again, and is not to be sent again.";
+    const phrase = PRIVATE_SHARE_MAYBE_SENT;
     const thrown = new PrivateShareSentError(phrase);
     const [tool] = await grantedTools({
       store: {
@@ -618,6 +621,24 @@ describe("the tool-call route a callback token guards", () => {
     };
     expect(doors).toEqual({ callback: phrase, inProcess: phrase });
     expect(doors.callback.startsWith(REFUSAL_MARKER)).toBe(false);
+  });
+
+  /*
+   * Escouade (#524, point 7) : le constructeur n'accepte que les deux phrases du contrôle, que le fil
+   * reconnaît en toutes lettres et dessine « non exécutées » (`notSentAgain`). Une autre phrase y
+   * serait un résultat d'outil ordinaire. Vérifié à la compilation (`typecheck:tests`) : la ligne
+   * marquée cesse d'être une erreur si le constructeur accepte n'importe quel texte.
+   */
+  test("Escouade : a send the private-share check will not repeat carries one of its two sentences, and no other (#524)", () => {
+    for (const phrase of [
+      PRIVATE_SHARE_ALREADY_SENT,
+      PRIVATE_SHARE_MAYBE_SENT,
+    ] as const)
+      expect(new PrivateShareSentError(phrase).message).toBe(phrase);
+    const autre = () =>
+      // @ts-expect-error : une autre phrase n'est pas celle d'un partage que le contrôle ne refait pas.
+      new PrivateShareSentError("This was not sent: try again later.");
+    expect(autre).toBeFunction();
   });
 
   /** And a vendor's own words, which are the useful half of a 403 and are nobody's secret. */

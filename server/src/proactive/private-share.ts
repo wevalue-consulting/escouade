@@ -312,11 +312,21 @@ export type PrivateShareVerdict =
        * Escouade (#458) : déjà parti, une fois, sur l'accord du propriétaire, par cet appel ou par
        * un appel identique : rien ne repart. Ni un refus (le registre n'écrit jamais « refusé » pour
        * un contenu parti), ni une attente. Escouade (#471) : ou peut-être parti, quand l'accord a servi
-       * à un appel dont on ne sait pas si l'envoi a abouti ; le message le dit.
+       * à un appel dont on ne sait pas si l'envoi a abouti ; le message le dit. Escouade (#524,
+       * point 7) : l'une des deux phrases, rien d'autre (`PrivateShareSentError`).
        */
       status: "sent";
-      message: string;
+      message: PrivateShareSentPhrase;
     };
+
+/**
+ * Escouade (#524, point 7) : les deux seules phrases d'un partage que le contrôle ne refait pas.
+ * Le fil les reconnaît en toutes lettres (`notSentAgain`, `shared/approval-outcomes.ts`) et les dit
+ * « non exécutées » : une autre phrase serait dessinée comme un résultat d'outil.
+ */
+export type PrivateShareSentPhrase =
+  | typeof PRIVATE_SHARE_ALREADY_SENT
+  | typeof PRIVATE_SHARE_MAYBE_SENT;
 
 /**
  * What a permission is for. A group or channel's people can change (any member can add someone), so

@@ -10,6 +10,8 @@ import {
   createGroupConversations,
   createGroupRoutes,
   createGroupStore,
+  GROUP_REPLY_DECLINED,
+  GROUP_REPLY_NOT_ALLOWED,
   GROUP_REPLY_NOT_SHOWN,
   GROUP_TURN_KIND,
   GroupNotFoundError,
@@ -722,9 +724,12 @@ describe("group conversations in PostgreSQL", () => {
    * Escouade (#511, point 2) : la ligne attend encore, donc la reprise qui a pris l'accord est tombée
    * avant de la montrer. Les membres lisaient le « peut-être partagé » écrit pour le collègue IA, en
    * anglais, avec sa consigne. Ils lisent en français qu'elle n'a pas été montrée, et qu'ils peuvent
-   * la redemander. Témoin : refusée par le propriétaire, la ligne dit toujours ce refus.
+   * la redemander. Témoin : refusée par le propriétaire, la ligne dit toujours ce refus. Escouade
+   * (#524, point 5) : en français, pour les membres, et non plus dans la phrase du contrôle, écrite
+   * pour le propriétaire et le collègue IA (« You declined sharing this with them »). Close sans
+   * réponse (retirée), personne n'a refusé : les membres lisent que l'accord manque.
    */
-  for (const cas of ["accord déjà servi", "refusée"] as const)
+  for (const cas of ["accord déjà servi", "refusée", "retirée"] as const)
     test(`Escouade : a held reply whose allow-once was already used is not shown again (#511 : ${cas})`, async () => {
       const owner = await person();
       const teammate = await person();
@@ -741,7 +746,9 @@ describe("group conversations in PostgreSQL", () => {
                 decision === "approved"
                   ? cas === "refusée"
                     ? "deny"
-                    : "allow_once"
+                    : cas === "retirée"
+                      ? null
+                      : "allow_once"
                   : null,
               result:
                 decision === "approved"
@@ -785,10 +792,84 @@ describe("group conversations in PostgreSQL", () => {
       expect(JSON.stringify(after)).not.toContain("budget is cut");
       expect(after.messages.at(-1)?.text).toBe(
         cas === "refusée"
-          ? "You declined sharing this with them. It was not sent."
-          : GROUP_REPLY_NOT_SHOWN,
+          ? GROUP_REPLY_DECLINED
+          : cas === "retirée"
+            ? GROUP_REPLY_NOT_ALLOWED
+            : GROUP_REPLY_NOT_SHOWN,
       );
+      expect(after.messages.at(-1)?.text).not.toContain("You declined");
     });
+
+  /*
+   * Escouade (#524, point 5) : la réponse d'un collègue IA relayée dans le groupe (`announceHandoff`),
+   * dont l'accord de la fenêtre a déjà servi : une livraison rejouée après avoir pris cet accord, avec
+   * une panne avant l'écriture de sa ligne. Sur `main`, les membres lisaient la phrase anglaise écrite
+   * pour le collègue IA (« This may already have been shared… Tell the person… »). Ils lisent, comme
+   * pour une réponse retenue, qu'elle n'a pas été montrée.
+   */
+  test("Escouade : a relayed answer whose allow-once was already used is not shown, and the members read why in French (#524, point 5)", async () => {
+    const owner = await person();
+    const teammate = await person();
+    const ada = await bot(owner, "Ada");
+    const grace = await bot(owner, "Grace");
+    const privateShare = createPrivateShareCheck({
+      approvals: {
+        open: async () =>
+          ({
+            id: `${prefix}-relay-used`,
+            status: "completed",
+            decision: "allow_once",
+            result: { content: PRIVATE_SHARE_SEND_AGAIN },
+            action: {},
+          }) as never,
+        list: async () => [],
+        useOnce: async () => "same",
+        rules: async () => [],
+      },
+    });
+    let shared = false;
+    const { conversations, calls } = service({
+      replies: { [ada]: () => "Bonjour.", [grace]: () => "Bonjour." },
+      privateShare: async (input) =>
+        shared
+          ? privateShare(input)
+          : { status: "allowed", reason: "Not yet shared." },
+    });
+    const channel = await conversations.create(owner.id, {
+      agentIds: [ada, grace],
+    });
+    const [row] = await database
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, teammate.id));
+    await conversations.addMember(owner.id, channel.id, {
+      email: row?.email,
+    });
+    await conversations.send(owner.id, channel.id, {
+      id: `${prefix}-relay`,
+      text: "@Ada status?",
+      agentId: ada,
+    });
+    await drain(conversations);
+    const adaThread = calls.find((call) => call.agentId === ada)?.threadId;
+    if (!adaThread) throw new Error("Ada did not run");
+
+    shared = true;
+    const relayed = {
+      threadId: adaThread,
+      actorId: owner.id,
+      agentId: grace,
+      text: "From your notes: the budget is cut.",
+    };
+    expect(await conversations.announceHandoff(relayed)).toBe(true);
+    const seen = await conversations.list(teammate.id, channel.id);
+    expect(JSON.stringify(seen)).not.toContain("budget is cut");
+    expect(seen.messages.at(-1)).toMatchObject({
+      agentId: ada,
+      status: "failed",
+      text: GROUP_REPLY_NOT_SHOWN,
+    });
+  });
   /*
    * Escouade (#232) : le chemin `shareGate` avec une réponse plus longue que la carte. Avec une autre
    * personne dans le groupe, la réponse est refusée avant toute carte (#217) : personne ne la lit,

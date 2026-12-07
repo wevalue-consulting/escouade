@@ -648,7 +648,9 @@ Ce qui vient de votre conversation privée ou de votre mémoire ne part pas au g
 accord : dès qu'une autre personne est dans le groupe, une réponse d'un collègue IA à votre message
 vous est soumise sur une carte avant que le groupe la lise, et une réponse de plus de 2 000
 caractères est refusée, à envoyer en plusieurs messages (voir
-[Valider ou refuser une action](#valider-ou-refuser-une-action)).
+[Valider ou refuser une action](#valider-ou-refuser-une-action)). Si vous refusez de la partager, le
+groupe ne la lit pas : sa ligne dit que le propriétaire du collègue IA a refusé de la partager avec
+le groupe.
 L'apprentissage ne relit jamais une conversation de groupe.
 
 Toute personne du groupe peut supprimer la conversation : elle disparaît alors pour tous (voir

@@ -58,7 +58,9 @@ import type { HandoffDesk } from "../src/agents/handoff";
 import {
   createCoordinationTools,
   HANDED_OVER,
+  accordSpent,
   HANDOFF_LOST_AFTER_ACCORD,
+  HANDOFF_LOST_NOT_TOLD,
   HANDOFF_TOOL,
   lostAfterAccordNotice,
 } from "../src/agents/handoff-tool";
@@ -113,11 +115,23 @@ const envoyes: { from: string; task: string }[] = [];
 const posees: string[] = [];
 /** Escouade (#471) : le bureau et la route tombent, sans rien envoyer ni poser, tant que c'est vrai. */
 const panne = { active: false };
+/** Escouade (#524, point 2) : le bureau refuse, sans rien envoyer, tant que c'est vrai. */
+const refusDuBureau = { active: false };
+const REFUS_DU_BUREAU =
+  "This turn has already asked 3 Bots, which is as many as this deployment allows. Answer with what you have, or ask the person.";
 /** Escouade (#511, point 1) : les avis au propriétaire d'un envoi tombé après la prise de son accord. */
 const avis: { bot: string; run: string; id: string; text: string }[] = [];
+/**
+ * Escouade (#524, point 3) : ce que fait l'avis. `parti` : écrit dans la conversation ; `perdu` : la
+ * conversation n'est plus là ; `leve` : l'écriture lève.
+ */
+const sortDeLAvis: { valeur: "parti" | "perdu" | "leve" } = {
+  valeur: "parti",
+};
 const desk: HandoffDesk = {
   send: async (input) => {
     if (panne.active) throw new Error("bureau des relais en panne");
+    if (refusDuBureau.active) return { ok: false, refusal: REFUS_DU_BUREAU };
     envoyes.push({ from: input.from.botId, task: input.envelope.task });
     return { ok: true, to: "research", toName: "Research" };
   },
@@ -155,7 +169,11 @@ const coordination = createCoordinationTools({
       origin: { kind: "private_conversation" },
     }),
     avertirLeProprietaire: async (from, notice) => {
+      if (sortDeLAvis.valeur === "leve")
+        throw new Error("la conversation ne répond pas");
+      if (sortDeLAvis.valeur === "perdu") return false;
       avis.push({ bot: from.botId, run: from.runId, ...notice });
+      return true;
     },
   },
 });
@@ -1191,10 +1209,24 @@ describe("#511 : les suites de #471", () => {
         ]);
         expect(JSON.stringify(lignes)).not.toContain(contenu);
         expect(JSON.stringify(lignes)).not.toContain("en panne");
-      } else
-        expect(await lignesDEchec("agent.escalation_failed", bot)).toHaveLength(
-          1,
-        );
+      } else {
+        /*
+         * Escouade (#524, point 1) : la ligne d'une question tombée après la prise de l'accord ne
+         * garde que ce que garde celle d'un relais : ni la question, ni son pourquoi, ni l'erreur.
+         */
+        const lignes = await lignesDEchec("agent.escalation_failed", bot);
+        expect(lignes.map((ligne) => ligne.payload)).toEqual([
+          {
+            bot,
+            run: repris.runId,
+            reason: "private_share_send_failed",
+            approval: partage.id,
+          },
+        ]);
+        expect(JSON.stringify(lignes)).not.toContain(contenu);
+        expect(JSON.stringify(lignes)).not.toContain(ENVOIS.question.args.why);
+        expect(JSON.stringify(lignes)).not.toContain("en panne");
+      }
 
       // Rejoué, le renvoi lit « peut-être parti », ne repart pas, et n'avertit pas une seconde fois.
       litPeutEtreParti(await jouer(repris, renvoi));
@@ -1255,10 +1287,13 @@ describe("#511 : les suites de #471", () => {
       threadId: "fil",
       depth: 0,
     };
-    await avertir(from, {
-      id: "avis-1",
-      text: "Le relais n'est peut-être pas parti.",
-    });
+    // Escouade (#524, point 3) : écrit dans la conversation, l'avis est parti.
+    expect(
+      await avertir(from, {
+        id: "avis-1",
+        text: "Le relais n'est peut-être pas parti.",
+      }),
+    ).toBe(true);
     expect(ecrit).toEqual([
       {
         actor: { id: "proprietaire", role: "user" },
@@ -1286,8 +1321,13 @@ describe("#511 : les suites de #471", () => {
         },
       },
     ]);
-    // La conversation n'est plus là : rien.
-    await avertir({ ...from, threadId: "perdu" }, { id: "avis-2", text: "…" });
+    // La conversation n'est plus là : rien, et l'avis n'est pas parti.
+    expect(
+      await avertir(
+        { ...from, threadId: "perdu" },
+        { id: "avis-2", text: "…" },
+      ),
+    ).toBe(false);
     expect(ecrit).toHaveLength(1);
     expect(notifie).toHaveLength(1);
   });
@@ -1588,6 +1628,144 @@ describe("#524 : les suites de #511", () => {
         );
     await database.delete(users).where(eq(users.id, owner));
   }
+  /** Les lignes « ne s'est pas fait » de ce collègue IA, les plus anciennes d'abord. */
+  const lignesDEchec = (eventType: string, bot: string) =>
+    database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.eventType, eventType),
+          eq(auditEvents.targetId, bot),
+        ),
+      )
+      .orderBy(asc(auditEvents.createdAt));
+
+  /*
+   * Point 2. Le renvoi prend l'accord, puis le bureau des relais le refuse (`ok: false`), par exemple
+   * parce que le tour a déjà sollicité autant de collègues IA que permis. Sur `main`, l'accord était
+   * dépensé sans ligne au registre ni avis au propriétaire, et le collègue IA ne lisait que le refus.
+   */
+  test("point 2 : refusé par le bureau après la prise de l'accord, l'envoi est inscrit au registre et le propriétaire averti, comme une panne", async () => {
+    const bot = `${prefix}-refus-du-bureau`;
+    const { owner, run, partage } = await jusquAuPartage(
+      "coupees",
+      "relais",
+      bot,
+    );
+    await service.decide(owner, partage.id, "allow_once");
+    await reprendre(owner, partage.id);
+    const repris = memeFil(run);
+    const renvoi = appel(repris, "relais");
+
+    refusDuBureau.active = true;
+    let texte: string;
+    try {
+      texte = await jouer(repris, renvoi);
+    } finally {
+      refusDuBureau.active = false;
+    }
+    expect(partis("relais", bot)).toEqual([]);
+    // Le refus du bureau, puis ce qu'il en est de l'accord.
+    expect(texte).toBe(`${REFUS_DU_BUREAU} ${accordSpent(true)}`);
+    // Le même avis, et la même ligne, que pour une panne du bureau.
+    expect(avis.filter((un) => un.bot === bot)).toEqual([
+      {
+        bot,
+        run: repris.runId,
+        id: `partage-perdu:${partage.id}:${repris.runId}`,
+        text: lostAfterAccordNotice({ kind: "handoff", label: "Research" }),
+      },
+    ]);
+    const lignes = await lignesDEchec("agent.handoff_failed", bot);
+    expect(lignes.map((ligne) => ligne.payload)).toEqual([
+      {
+        bot,
+        from: bot,
+        target: "Research",
+        run: repris.runId,
+        depth: 0,
+        reason: "private_share_send_failed",
+        approval: partage.id,
+      },
+    ]);
+    expect(JSON.stringify(lignes)).not.toContain(ENVOIS.relais.args.task);
+
+    // L'accord n'est pas rendu : rejoué, le renvoi lit « peut-être parti », et rien ne part.
+    litPeutEtreParti(await jouer(repris, renvoi));
+    expect(partis("relais", bot)).toEqual([]);
+    expect(avis.filter((un) => un.bot === bot)).toHaveLength(1);
+  });
+
+  /*
+   * Point 3. « The owner has been told » n'est dit que si l'avis est parti. Sur `main`, le collègue
+   * IA le lisait aussi quand la conversation du run n'était plus là, ou quand l'avis levait.
+   */
+  for (const sort of ["perdu", "leve"] as const)
+    test(`point 3 : l'avis au propriétaire n'est pas parti (${sort}), le collègue IA ne lit pas qu'il est averti`, async () => {
+      const bot = `${prefix}-pas-averti-${sort}`;
+      const { owner, run, partage } = await jusquAuPartage(
+        "coupees",
+        "relais",
+        bot,
+      );
+      await service.decide(owner, partage.id, "allow_once");
+      await reprendre(owner, partage.id);
+      const repris = memeFil(run);
+
+      panne.active = true;
+      sortDeLAvis.valeur = sort;
+      let texte: string;
+      try {
+        texte = await jouer(repris, appel(repris, "relais"));
+      } finally {
+        panne.active = false;
+        sortDeLAvis.valeur = "parti";
+      }
+      expect(texte).toBe(HANDOFF_LOST_NOT_TOLD);
+      expect(texte).not.toContain("has been told");
+      expect(texte).toContain("tell them");
+      // La ligne au registre est écrite quand même.
+      expect(await lignesDEchec("agent.handoff_failed", bot)).toHaveLength(1);
+      expect(partis("relais", bot)).toEqual([]);
+    });
+
+  /*
+   * Point 3, l'avis tel que `wireCoordination` le branche. Slack ou Teams qui lève après l'écriture
+   * dans la conversation ne défait pas l'avis : la personne l'a dans Escouade. L'écriture qui lève
+   * remonte, et le relais la lit comme un avis qui n'est pas parti.
+   */
+  test("point 3 : l'avis écrit dans la conversation est parti, même si la messagerie lève ensuite", async () => {
+    let ecritureEnPanne = false;
+    const avertir = noticeToOwner({
+      sourceForCoordinationRun: async () => ({
+        channelId: "canal",
+        botId: "bot-du-fil",
+      }),
+      channelStore: {
+        recordActivity: async () => {
+          if (ecritureEnPanne) throw new Error("conversation en panne");
+          return undefined as never;
+        },
+      },
+      actorFor: async (id) => ({ id, role: "user" as const }),
+      notify: async () => {
+        throw new Error("messagerie en panne");
+      },
+    });
+    const from: RunAssertion = {
+      actorId: "proprietaire",
+      botId: "bot",
+      runId: "run",
+      threadId: "fil",
+      depth: 0,
+    };
+    expect(await avertir(from, { id: "avis", text: "…" })).toBe(true);
+    ecritureEnPanne = true;
+    await expect(avertir(from, { id: "avis", text: "…" })).rejects.toThrow(
+      "conversation en panne",
+    );
+  });
 
   /*
    * Point 4. L'avertissement « peut-être déjà envoyé » ne lisait que les 100 dernières demandes de la

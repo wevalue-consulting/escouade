@@ -51,6 +51,10 @@ export const QUESTION_CLOSED =
  * d'une reprise coupée (`approvals/resume-sweep.ts`) : une ligne de la conversation, puis Slack ou
  * Teams si la conversation y est liée. Rien quand la conversation n'est plus là. Une seule fois par
  * avis : la ligne et la notification portent son identifiant.
+ *
+ * Escouade (#524, point 3) : vrai si l'avis est parti, c'est-à-dire écrit dans la conversation. Faux
+ * quand elle n'est plus là ; une écriture qui lève remonte, et l'appelant la lit comme un avis qui
+ * n'est pas parti. Slack ou Teams qui lève ensuite ne le défait pas : la personne l'a dans Escouade.
  */
 export function noticeToOwner(deps: {
   sourceForCoordinationRun: (
@@ -63,9 +67,12 @@ export function noticeToOwner(deps: {
     input: { id: string; text: string; kind: "reply" },
   ) => Promise<void>;
 }) {
-  return async (from: RunAssertion, notice: { id: string; text: string }) => {
+  return async (
+    from: RunAssertion,
+    notice: { id: string; text: string },
+  ): Promise<boolean> => {
     const source = await deps.sourceForCoordinationRun(from);
-    if (!source) return;
+    if (!source) return false;
     await deps.channelStore.recordActivity(
       await deps.actorFor(from.actorId),
       source.channelId,
@@ -73,15 +80,25 @@ export function noticeToOwner(deps: {
       { id: notice.id },
     );
     if (from.threadId)
-      await deps.notify(
-        {
-          ownerUserId: from.actorId,
-          channelId: source.channelId,
-          agentId: source.botId,
-          threadId: from.threadId,
-        },
-        { ...notice, kind: "reply" },
-      );
+      await deps
+        .notify(
+          {
+            ownerUserId: from.actorId,
+            channelId: source.channelId,
+            agentId: source.botId,
+            threadId: from.threadId,
+          },
+          { ...notice, kind: "reply" },
+        )
+        .catch((error: unknown) =>
+          console.error(
+            JSON.stringify({
+              type: "private-share-lost-send-delivery-error",
+              error: error instanceof Error ? error.name : typeof error,
+            }),
+          ),
+        );
+    return true;
   };
 }
 

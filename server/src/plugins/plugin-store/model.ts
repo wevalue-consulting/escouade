@@ -20,7 +20,10 @@ import {
 } from "../../db/query-failure";
 import { pendingAuthorizations } from "../../db/schema";
 import { cutAtCodeUnits } from "../../channels/text";
-import type { CheckPrivateShare } from "../../proactive/private-share";
+import type {
+  CheckPrivateShare,
+  PrivateShareSentPhrase,
+} from "../../proactive/private-share";
 import {
   BROKERED_PROFILE,
   type BrokerProvider,
@@ -502,7 +505,12 @@ export class PluginRefusedError extends Error {
  * refus, pour que tout autre code qui l'attrape le lise encore comme un appel qui n'a rien fait.
  */
 export class PrivateShareSentError extends PluginRefusedError {
-  constructor(message: string) {
+  /**
+   * Escouade (#524, point 7) : l'une des deux phrases du contrôle, et aucune autre. Les deux portes
+   * la rendent telle quelle, sans la marque de refus, et le fil ne dessine « non exécutée » que ces
+   * deux-là (`notSentAgain`) : une autre phrase y serait un résultat d'outil ordinaire.
+   */
+  constructor(message: PrivateShareSentPhrase) {
     super(message, null);
     this.name = "PrivateShareSentError";
   }
