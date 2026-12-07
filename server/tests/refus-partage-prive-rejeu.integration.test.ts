@@ -49,12 +49,18 @@ import { DECLINED_BY_PERSON } from "@openbot/shared/approval-outcomes";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { RunAssertion } from "../src/agents/callback-token";
-import { ESCALATE_TOOL } from "../src/agents/escalation";
+import {
+  noticeToOwner,
+  wireCoordination,
+} from "../src/agents/coordination-wiring";
+import { ESCALATE_TOOL, PUT_TO } from "../src/agents/escalation";
 import type { HandoffDesk } from "../src/agents/handoff";
 import {
   createCoordinationTools,
   HANDED_OVER,
+  HANDOFF_LOST_AFTER_ACCORD,
   HANDOFF_TOOL,
+  lostAfterAccordNotice,
 } from "../src/agents/handoff-tool";
 import { createApprovedActionExecutor } from "../src/approvals/execute";
 import { createApprovalService } from "../src/approvals/service";
@@ -66,10 +72,12 @@ import {
   withApprovalContext,
 } from "../src/approvals/types";
 import { createAuditStore, PERSON_INITIATOR } from "../src/audit";
+import type { DeploymentConfig } from "../src/config";
 import { createDatabase } from "../src/db/client";
 import { approvalRequests, auditEvents } from "../src/db/schema";
 import { users } from "../src/db/schema/core";
 import { workItems } from "../src/db/schema/work";
+import type { DeliveryScope } from "../src/delivery/types";
 import { REFUSAL_MARKER } from "../src/plugins/tools";
 import {
   createPrivateShareCheck,
@@ -105,6 +113,8 @@ const envoyes: { from: string; task: string }[] = [];
 const posees: string[] = [];
 /** Escouade (#471) : le bureau et la route tombent, sans rien envoyer ni poser, tant que c'est vrai. */
 const panne = { active: false };
+/** Escouade (#511, point 1) : les avis au propriétaire d'un envoi tombé après la prise de son accord. */
+const avis: { bot: string; run: string; id: string; text: string }[] = [];
 const desk: HandoffDesk = {
   send: async (input) => {
     if (panne.active) throw new Error("bureau des relais en panne");
@@ -144,6 +154,9 @@ const coordination = createCoordinationTools({
       },
       origin: { kind: "private_conversation" },
     }),
+    avertirLeProprietaire: async (from, notice) => {
+      avis.push({ bot: from.botId, run: from.runId, ...notice });
+    },
   },
 });
 
@@ -617,10 +630,11 @@ describe("#432 : seule une demande accordée vaut accord", () => {
     await expect(horsDeLaListe(elargi)).rejects.toThrow(
       "The approved action has changed.",
     );
-    // Témoin : le même appel, inchangé, est accordé, une fois (#458).
+    // Témoin : le même appel, inchangé, est accordé, une fois (#458), sur l'accord qu'il prend (#511).
     const accorde: PrivateShareVerdict = {
       status: "allowed",
       reason: "You allowed this share.",
+      claimed: { approvalId: demandee.approvalId },
     };
     expect(await check(input)).toEqual(accorde);
     expect(await horsDeLaListe(input)).toMatchObject({ status: "sent" });
@@ -1088,6 +1102,460 @@ describe("#471 : ce que disent un accord déjà pris et un envoi déjà parti", 
     expect(carte.action.actionDigest).toBe(partage.action.actionDigest);
     // Rejoué, le renvoi retrouve sa carte, et rien ne part.
     expect(await jouer(repris, renvoi)).toStartWith("[suspendu] ");
+    expect(partis("relais", bot)).toHaveLength(1);
+  });
+});
+
+describe("#511 : les suites de #471", () => {
+  /** Les lignes « ne s'est pas fait » de ce collègue IA, les plus anciennes d'abord. */
+  const lignesDEchec = (eventType: string, bot: string) =>
+    database
+      .select({ payload: auditEvents.payload })
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.eventType, eventType),
+          eq(auditEvents.targetId, bot),
+        ),
+      )
+      .orderBy(asc(auditEvents.createdAt));
+
+  /*
+   * Point 1. Le renvoi prend l'accord (`useOnce`), puis le bureau des relais ou la route de la
+   * question tombe. Sur `main`, rien n'était inscrit pour le relais, dont l'erreur remontait, et le
+   * propriétaire n'en apprenait rien, pour l'un comme pour l'autre.
+   */
+  for (const envoi of ["relais", "question"] as const)
+    test(`point 1, ${envoi} : tombé après la prise de l'accord, l'envoi est inscrit au registre et le propriétaire averti, sans rien du contenu`, async () => {
+      const bot = `${prefix}-perdu-${envoi}`;
+      const { owner, run, partage } = await jusquAuPartage(
+        "coupees",
+        envoi,
+        bot,
+      );
+      await service.decide(owner, partage.id, "allow_once");
+      await reprendre(owner, partage.id);
+      const repris = memeFil(run);
+      const renvoi = appel(repris, envoi);
+
+      panne.active = true;
+      let texte: string;
+      try {
+        texte = await jouer(repris, renvoi);
+      } finally {
+        panne.active = false;
+      }
+      expect(partis(envoi, bot)).toEqual([]);
+      // Le collègue IA lit ce qu'il en est, au lieu d'une erreur qui arrête son tour.
+      if (envoi === "relais") expect(texte).toBe(HANDOFF_LOST_AFTER_ACCORD);
+      else expect(texte).toStartWith("That did not reach anybody");
+
+      // Un avis au propriétaire, un seul, qui ne dit rien du contenu.
+      const lesSiens = avis.filter((un) => un.bot === bot);
+      expect(lesSiens).toEqual([
+        {
+          bot,
+          run: repris.runId,
+          id: `partage-perdu:${partage.id}:${repris.runId}`,
+          text: lostAfterAccordNotice(
+            envoi === "relais"
+              ? { kind: "handoff", label: "Research" }
+              : { kind: "question" },
+          ),
+        },
+      ]);
+      expect(lesSiens[0]?.text).toContain(
+        envoi === "relais"
+          ? "n'est peut-être pas parti"
+          : "n'a peut-être été posée à personne",
+      );
+      const contenu =
+        envoi === "relais"
+          ? ENVOIS.relais.args.task
+          : ENVOIS.question.args.question;
+      expect(lesSiens[0]?.text).not.toContain(contenu);
+
+      // Au registre : une ligne « ne s'est pas fait ».
+      if (envoi === "relais") {
+        const lignes = await lignesDEchec("agent.handoff_failed", bot);
+        expect(lignes.map((ligne) => ligne.payload)).toEqual([
+          {
+            bot,
+            from: bot,
+            target: "Research",
+            run: repris.runId,
+            depth: 0,
+            reason: "private_share_send_failed",
+            approval: partage.id,
+          },
+        ]);
+        expect(JSON.stringify(lignes)).not.toContain(contenu);
+        expect(JSON.stringify(lignes)).not.toContain("en panne");
+      } else
+        expect(await lignesDEchec("agent.escalation_failed", bot)).toHaveLength(
+          1,
+        );
+
+      // Rejoué, le renvoi lit « peut-être parti », ne repart pas, et n'avertit pas une seconde fois.
+      litPeutEtreParti(await jouer(repris, renvoi));
+      expect(partis(envoi, bot)).toEqual([]);
+      expect(avis.filter((un) => un.bot === bot)).toHaveLength(1);
+    });
+
+  /*
+   * Point 1, témoin. Sans accord pris (le collègue IA de la même personne, que le partage privé ne
+   * voit pas), une panne du bureau remonte comme avant, sans ligne ni avis de ce contrôle.
+   */
+  test("point 1, témoin : sans accord pris, la panne du bureau remonte comme avant, sans avis", async () => {
+    const bot = `${prefix}-perdu-sans-accord`;
+    const run = nouveauRun("coupees", bot);
+    const continuation: ApprovalContinuation = {
+      ...appel(run, "relais"),
+      args: { bot: "Notes", task: "Range la note." },
+    };
+    panne.active = true;
+    try {
+      await expect(jouer(run, continuation)).rejects.toThrow(
+        "bureau des relais en panne",
+      );
+    } finally {
+      panne.active = false;
+    }
+    expect(avis.filter((un) => un.bot === bot)).toEqual([]);
+    expect(await lignesDEchec("agent.handoff_failed", bot)).toEqual([]);
+  });
+
+  /*
+   * Point 1, l'avis lui-même, tel que `wireCoordination` le branche : une ligne de la conversation
+   * du run, puis Slack ou Teams si elle y est liée, sous l'identifiant de l'avis.
+   */
+  test("point 1 : l'avis au propriétaire va dans la conversation du run, puis dans sa messagerie", async () => {
+    const ecrit: unknown[] = [];
+    const notifie: unknown[] = [];
+    const avertir = noticeToOwner({
+      sourceForCoordinationRun: async (from) =>
+        from.threadId === "perdu"
+          ? null
+          : { channelId: `canal-${from.threadId}`, botId: "bot-du-fil" },
+      channelStore: {
+        recordActivity: async (actor, channelId, activity, options) => {
+          ecrit.push({ actor, channelId, activity, options });
+          return undefined as never;
+        },
+      },
+      actorFor: async (id) => ({ id, role: "user" as const }),
+      notify: async (scope: DeliveryScope, input) => {
+        notifie.push({ scope, input });
+      },
+    });
+    const from: RunAssertion = {
+      actorId: "proprietaire",
+      botId: "bot",
+      runId: "run",
+      threadId: "fil",
+      depth: 0,
+    };
+    await avertir(from, {
+      id: "avis-1",
+      text: "Le relais n'est peut-être pas parti.",
+    });
+    expect(ecrit).toEqual([
+      {
+        actor: { id: "proprietaire", role: "user" },
+        channelId: "canal-fil",
+        activity: {
+          text: "Le relais n'est peut-être pas parti.",
+          agentId: "bot-du-fil",
+          at: expect.any(Date),
+        },
+        options: { id: "avis-1" },
+      },
+    ]);
+    expect(notifie).toEqual([
+      {
+        scope: {
+          ownerUserId: "proprietaire",
+          channelId: "canal-fil",
+          agentId: "bot-du-fil",
+          threadId: "fil",
+        },
+        input: {
+          id: "avis-1",
+          text: "Le relais n'est peut-être pas parti.",
+          kind: "reply",
+        },
+      },
+    ]);
+    // La conversation n'est plus là : rien.
+    await avertir({ ...from, threadId: "perdu" }, { id: "avis-2", text: "…" });
+    expect(ecrit).toHaveLength(1);
+    expect(notifie).toHaveLength(1);
+  });
+
+  /*
+   * Point 1, branché comme `index.ts` le branche (`wireCoordination`) : le vrai contrôle, le vrai
+   * magasin des validations, et l'outil tel qu'un run le reçoit. Simulés : le bureau, l'annuaire, la
+   * conversation et la messagerie, qui comptent ce qu'on leur confie.
+   */
+  test("point 1 : branché par wireCoordination, le relais tombé après l'accord avertit le propriétaire dans sa conversation et sa messagerie", async () => {
+    const owner = PROPRIETAIRES.coupees;
+    const bot = `${prefix}-branche`;
+    const threadId = `${prefix}-fil-branche`;
+    const ecrit: unknown[] = [];
+    const notifie: unknown[] = [];
+    let tombe = false;
+    const { coordinationForActor } = wireCoordination({
+      handoffDesk: {
+        send: async () => {
+          if (tombe) throw new Error("bureau des relais en panne");
+          return { ok: true, to: "research", toName: "Research" };
+        },
+      },
+      config: {
+        handoff: { maxDepth: 2, maxPerRun: 3 },
+        keyEncryptionKey: "x".repeat(44),
+      } as DeploymentConfig,
+      approvalService: service,
+      // Research est le collègue IA d'une autre personne : le relais emporte la conversation privée.
+      agentProfileStore: {
+        list: async () => [
+          {
+            id: "research",
+            name: "Research",
+            ownerUserId: other,
+            hidden: false,
+            deletedAt: null,
+          },
+        ],
+        get: async () => ({ id: bot }),
+      } as never,
+      actorFor: async (id) => ({ id, role: "user" as const }),
+      channelSourceForRun: async () => null,
+      database,
+      pluginStore: { botsReachableFrom: async () => ["research"] } as never,
+      bootAuditStore: createAuditStore(database),
+      peopleStore: {
+        find: async (id: string) => ({ id, revoked: false }),
+      } as never,
+      sourceForCoordinationRun: async (run) => ({
+        channelId: `canal-${run.threadId}`,
+        botId: run.botId,
+      }),
+      channelStore: {
+        recordActivity: async (...activite: unknown[]) => {
+          ecrit.push(activite);
+        },
+      } as never,
+      notify: async (scope, input) => {
+        notifie.push({ scope, input });
+      },
+    });
+    const routine = { kind: "routine" as const, id: `${prefix}-tache` };
+    /** Un tour de ce collègue IA dans cette conversation, et l'appel du relais qu'il y fait. */
+    const relayer = async () => {
+      const runId = randomUUID();
+      const outils = await coordinationForActor(owner, routine)(bot, {
+        threadId,
+        runId,
+        messages: [],
+        tools: [],
+        context: [],
+        state: {},
+        forwardedProps: {},
+      });
+      const relais = outils.find((outil) => outil.name === HANDOFF_TOOL);
+      if (!relais) throw new Error("le relais n'est pas offert");
+      const continuation = appel(
+        { actorId: owner, botId: bot, runId, threadId, initiator: routine },
+        "relais",
+      );
+      return withApprovalContext(continuation, () =>
+        relais.execute(continuation.args),
+      );
+    };
+
+    // La carte s'ouvre ; la personne autorise une fois ; la reprise demande de renvoyer.
+    await expect(relayer()).rejects.toBeInstanceOf(HeadlessToolSuspension);
+    const [demande] = (await store.list(owner)).filter(
+      (row) =>
+        row.action.toolRef === PRIVATE_SHARE_TOOL_REF &&
+        row.action.threadId === threadId,
+    );
+    if (!demande) throw new Error("la carte du partage ne s'est pas ouverte");
+    await service.decide(owner, demande.id, "allow_once");
+    await store.saveResult(owner, demande.id, {
+      content: PRIVATE_SHARE_SEND_AGAIN,
+    });
+
+    // Le renvoi prend l'accord, puis le bureau tombe.
+    tombe = true;
+    const texte = String(await relayer());
+    expect(texte).toContain(HANDOFF_LOST_AFTER_ACCORD);
+    const avisAttendu = lostAfterAccordNotice({
+      kind: "handoff",
+      label: "Research",
+    });
+    expect(ecrit).toEqual([
+      [
+        { id: owner, role: "user" },
+        `canal-${threadId}`,
+        { text: avisAttendu, agentId: bot, at: expect.any(Date) },
+        {
+          id: expect.stringMatching(
+            new RegExp(`^partage-perdu:${demande.id}:`),
+          ),
+        },
+      ],
+    ]);
+    expect(notifie).toEqual([
+      {
+        scope: {
+          ownerUserId: owner,
+          channelId: `canal-${threadId}`,
+          agentId: bot,
+          threadId,
+        },
+        input: {
+          id: expect.stringMatching(
+            new RegExp(`^partage-perdu:${demande.id}:`),
+          ),
+          text: avisAttendu,
+          kind: "reply",
+        },
+      },
+    ]);
+  });
+
+  /*
+   * Point 1, témoin. Un envoi qui part sur l'accord qu'il vient de prendre n'avertit personne.
+   */
+  for (const envoi of ["relais", "question"] as const)
+    test(`point 1, témoin, ${envoi} : parti sur l'accord pris, aucun avis`, async () => {
+      const bot = `${prefix}-parti-sans-avis-${envoi}`;
+      const { owner, run, partage } = await jusquAuPartage(
+        "coupees",
+        envoi,
+        bot,
+      );
+      await service.decide(owner, partage.id, "allow_once");
+      await reprendre(owner, partage.id);
+      const repris = memeFil(run);
+      expect(await jouer(repris, appel(repris, envoi))).toStartWith(
+        envoi === "relais" ? HANDED_OVER : PUT_TO,
+      );
+      expect(partis(envoi, bot)).toHaveLength(1);
+      expect(avis.filter((un) => un.bot === bot)).toEqual([]);
+    });
+
+  /*
+   * Point 3. Deux appels identiques attendent ensemble. L'un est autorisé, repris, et part. La carte
+   * de l'autre, ouverte avant, n'avertissait pas : elle avertit dès que l'accord du premier a servi,
+   * dans Escouade, sans que la demande soit réécrite.
+   */
+  test("point 3 : la carte d'un appel identique ouverte avant le départ de l'autre avertit dès qu'il est parti", async () => {
+    const owner = PROPRIETAIRES.coupees;
+    const bot = `${prefix}-avertie-apres`;
+    const run = nouveauRun("coupees", bot);
+    const premier = appel(run, "relais");
+    const second = appel(run, "relais");
+    expect(await jouer(run, premier)).toStartWith("[suspendu] ");
+    expect(await jouer(run, second)).toStartWith("[suspendu] ");
+    const demandePremier = await seule(owner, premier, PRIVATE_SHARE_TOOL_REF);
+    const demandeSecond = await seule(owner, second, PRIVATE_SHARE_TOOL_REF);
+    const carte = async (id: string) =>
+      (await service.inbox(owner)).requests.find((request) => request.id === id)
+        ?.action.policy?.reason;
+
+    // Témoin : autorisé et repris, l'accord du premier n'a encore rien fait partir.
+    await service.decide(owner, demandePremier.id, "allow_once");
+    await reprendre(owner, demandePremier.id);
+    expect(await carte(demandeSecond.id)).toBe(PRIVATE_SHARE_POLICY.reason);
+
+    // Le premier, rejoué, prend son accord et part.
+    expect(await jouer(run, premier)).toStartWith(HANDED_OVER);
+    expect(partis("relais", bot)).toHaveLength(1);
+    expect(await carte(demandeSecond.id)).toBe(
+      `${PRIVATE_SHARE_POLICY.reason} ${PRIVATE_SHARE_USED_BEFORE}`,
+    );
+    // Lu, pas écrit : la demande garde ce qu'elle était à son ouverture.
+    expect((await store.get(owner, demandeSecond.id)).action.policy).toEqual(
+      demandeSecond.action.policy,
+    );
+    // La carte d'une autre conversation n'en dit rien.
+    const ailleurs = nouveauRun("coupees", bot);
+    const troisieme = appel(ailleurs, "relais");
+    expect(await jouer(ailleurs, troisieme)).toStartWith("[suspendu] ");
+    const demandeAilleurs = await seule(
+      owner,
+      troisieme,
+      PRIVATE_SHARE_TOOL_REF,
+    );
+    expect(await carte(demandeAilleurs.id)).toBe(PRIVATE_SHARE_POLICY.reason);
+  });
+
+  /*
+   * Point 3, témoin. Un accord dont la reprise a échoué n'a rien fait partir : la carte d'un envoi
+   * identique, dans la même conversation, n'avertit pas.
+   */
+  test("point 3, témoin : après un accord dont la reprise a échoué, la carte d'un envoi identique n'avertit pas", async () => {
+    const owner = PROPRIETAIRES.coupees;
+    const bot = `${prefix}-reprise-en-echec`;
+    const run = nouveauRun("coupees", bot);
+    const premier = appel(run, "relais");
+    expect(await jouer(run, premier)).toStartWith("[suspendu] ");
+    const demandePremier = await seule(owner, premier, PRIVATE_SHARE_TOOL_REF);
+    await service.decide(owner, demandePremier.id, "allow_once");
+    await store.saveResult(owner, demandePremier.id, {
+      content: "Échec.",
+      error: "Échec.",
+    });
+    const repris = memeFil(run);
+    const second = appel(repris, "relais");
+    const texte = await jouer(repris, second);
+    expect(texte).toStartWith("[suspendu] ");
+    expect(texte).not.toContain("may already have been shared");
+    const demandeSecond = await seule(owner, second, PRIVATE_SHARE_TOOL_REF);
+    expect(
+      (await service.inbox(owner)).requests.find(
+        (request) => request.id === demandeSecond.id,
+      )?.action.policy?.reason,
+    ).toBe(PRIVATE_SHARE_POLICY.reason);
+    expect(partis("relais", bot)).toEqual([]);
+  });
+
+  /*
+   * Point 7. Validations activées, la reprise de l'accord du partage fait partir le relais elle-même
+   * (#409). Sur `main`, la fenêtre sautait cet accord sans le compter : la carte du partage d'un
+   * second relais identique, dans la même conversation, n'avertissait pas.
+   */
+  test("point 7 : un relais parti par sa propre reprise, puis un relais identique : la carte de son partage avertit", async () => {
+    const bot = `${prefix}-parti-par-reprise`;
+    const { owner, run, partage } = await jusquAuPartage(
+      "activees",
+      "relais",
+      bot,
+    );
+    await service.decide(owner, partage.id, "allow_once");
+    await reprendre(owner, partage.id);
+    expect(partis("relais", bot)).toHaveLength(1);
+
+    // Le second relais, identique, dans la même conversation : son accord, puis sa reprise.
+    const repris = memeFil(run);
+    const second = appel(repris, "relais");
+    expect(await jouer(repris, second)).toStartWith("[suspendu] ");
+    const accord = await seule(owner, second, `bot/${HANDOFF_TOOL}`);
+    await service.decide(owner, accord.id, "allow_once");
+    const reprise = await reprendre(owner, accord.id);
+    expect(reprise.map((result) => result.content)).toEqual([
+      expect.stringContaining(
+        "The same content may already have been shared with them once in this conversation",
+      ),
+    ]);
+    const carte = await seule(owner, second, PRIVATE_SHARE_TOOL_REF);
+    expect(carte.action.policy?.reason).toBe(
+      `${PRIVATE_SHARE_POLICY.reason} ${PRIVATE_SHARE_USED_BEFORE}`,
+    );
+    expect(carte.action.policy?.readReasonFirst).toBe(true);
     expect(partis("relais", bot)).toHaveLength(1);
   });
 });

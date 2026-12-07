@@ -255,6 +255,9 @@ export function handoffTool(options: {
        * it waits or after a no.
        */
       const audience = await privateShare?.audienceFor(from, parsed.data.bot);
+      /** Escouade (#511, point 1) : l'accord à usage unique que ce relais a pris, s'il en a pris un. */
+      let claimed: { approvalId: string } | undefined;
+      let audienceLabel: string | undefined;
       if (privateShare && audience) {
         /*
          * Escouade (#409) : validations activées, ce relais est l'exécution de l'accord que la
@@ -263,7 +266,7 @@ export function handoffTool(options: {
          * ce même relais, sans que l'accord du relais vaille accord du partage.
          */
         const accord = approvalBeingCarriedOut();
-        const held = await sharePermission(privateShare, {
+        const permission = await sharePermission(privateShare, {
           from,
           audience,
           origin: { kind: "private_conversation" },
@@ -290,21 +293,50 @@ export function handoffTool(options: {
             handoffRefusedRow(from, parsed.data.bot, reason),
           ...(auditStore ? { auditStore } : {}),
         });
-        if (held) return held;
+        if (typeof permission === "string") return permission;
+        claimed = permission.claimed;
+        audienceLabel = audience.label;
       }
-      const outcome = await desk.send({
-        from,
-        target: parsed.data.bot,
-        envelope: {
-          task: parsed.data.task,
-          ...(parsed.data.constraints
-            ? { constraints: parsed.data.constraints }
+      let outcome: Awaited<ReturnType<HandoffDesk["send"]>>;
+      try {
+        outcome = await desk.send({
+          from,
+          target: parsed.data.bot,
+          envelope: {
+            task: parsed.data.task,
+            ...(parsed.data.constraints
+              ? { constraints: parsed.data.constraints }
+              : {}),
+            ...(parsed.data.expecting
+              ? { expecting: parsed.data.expecting }
+              : {}),
+          },
+        });
+      } catch (error) {
+        /*
+         * Escouade (#511, point 1) : LE BUREAU TOMBE APRÈS LA PRISE DE L'ACCORD. L'« Autoriser une
+         * fois » est inscrit au nom de cet appel (`useOnce`) avant l'envoi, et ne servira plus : rien
+         * ne repart. Sans rien de plus, rien n'était inscrit au registre, et dans un tour sans
+         * personne, nul ne l'apprenait. Une ligne `agent.handoff_failed`, qui nomme le collègue IA
+         * demandé et l'accord, jamais la tâche ni ce que le bureau a levé (une requête peut porter
+         * le contenu) ; un avis au propriétaire ; et une réponse au collègue IA. Hors d'un accord
+         * pris, l'erreur remonte comme avant.
+         */
+        if (!claimed || !privateShare) throw error;
+        await lostAfterAccord(privateShare, {
+          from,
+          kind: "handoff",
+          approvalId: claimed.approvalId,
+          ...(audienceLabel ? { label: audienceLabel } : {}),
+          ...(auditStore
+            ? {
+                auditStore,
+                row: handoffLostRow(from, parsed.data.bot, claimed.approvalId),
+              }
             : {}),
-          ...(parsed.data.expecting
-            ? { expecting: parsed.data.expecting }
-            : {}),
-        },
-      });
+        });
+        return HANDOFF_LOST_AFTER_ACCORD;
+      }
 
       /*
        * A refusal comes back as a sentence, not an exception.
@@ -338,7 +370,104 @@ export type PrivateShareGate = {
     audience: ShareAudience;
     origin: PrivateShareInput["origin"];
   } | null>;
+  /**
+   * Escouade (#511, point 1) : l'avis au propriétaire d'un envoi tombé après la prise de son accord,
+   * dans la conversation de ce run et, si elle y est liée, dans Slack ou Teams
+   * (`noticeToOwner` dans ./coordination-wiring.ts). Absent, seule la ligne du registre le dit.
+   */
+  avertirLeProprietaire?: (
+    from: RunAssertion,
+    notice: { id: string; text: string },
+  ) => Promise<void>;
 };
+
+/**
+ * Escouade (#511, point 1) : ce que lit le collègue IA quand le bureau des relais tombe après que son
+ * relais a pris l'accord du propriétaire. Peut-être parti : le bureau a pu tomber avant comme après
+ * avoir mis le relais en file.
+ */
+export const HANDOFF_LOST_AFTER_ACCORD =
+  "That handoff may not have been sent: the owner's permission for it was used, then sending it failed. It is not to be sent again on that permission. The owner has been told, and can ask for it again.";
+
+/**
+ * Escouade (#511, point 1) : l'avis au propriétaire, sans rien du contenu. `label` est le nom du
+ * collègue IA demandé tel que l'annuaire le résout (`audienceFor`), jamais tel que le modèle l'a écrit.
+ */
+export function lostAfterAccordNotice(input: {
+  kind: "handoff" | "question";
+  label?: string;
+}): string {
+  return input.kind === "handoff"
+    ? `Le relais vers ${input.label ?? "le collègue IA d'une autre personne"} que vous aviez autorisé n'est peut-être pas parti : l'envoi a échoué juste après l'usage de votre accord. Votre accord ne servira plus, et rien ne repart de lui-même : vérifiez auprès de son destinataire, et redemandez-le si besoin.`
+    : "La question que vous aviez autorisée n'a peut-être été posée à personne : l'envoi a échoué juste après l'usage de votre accord. Votre accord ne servira plus, et rien ne repart de lui-même : redemandez-la si besoin.";
+}
+
+/**
+ * Escouade (#511, point 1) : la ligne d'un relais tombé après la prise de l'accord du partage privé.
+ * « Ne s'est pas fait » (`agent.handoff_failed`), comme un relais que le bureau n'a jamais livré.
+ */
+function handoffLostRow(
+  from: RunAssertion,
+  target: string,
+  approvalId: string,
+): AuditEventInput {
+  return {
+    eventType: "agent.handoff_failed",
+    targetType: "agent",
+    targetId: from.botId,
+    ...(from.actorId ? { actorUserId: from.actorId } : {}),
+    ...(from.initiator ? { initiator: from.initiator } : {}),
+    payload: {
+      bot: from.botId,
+      from: from.botId,
+      target: target.slice(0, 120),
+      run: from.runId,
+      depth: from.depth ?? 0,
+      reason: "private_share_send_failed",
+      approval: approvalId,
+    },
+  };
+}
+
+/**
+ * Escouade (#511, point 1) : un envoi tombé après la prise de l'accord. La ligne au registre, quand
+ * l'appelant en a une à écrire, puis l'avis au propriétaire. Ni l'une ni l'autre ne fait tomber
+ * l'outil : le collègue IA lit encore ce qu'il en est.
+ */
+async function lostAfterAccord(
+  gate: PrivateShareGate,
+  input: {
+    from: RunAssertion;
+    kind: "handoff" | "question";
+    approvalId: string;
+    label?: string;
+    auditStore?: AuditStore;
+    row?: AuditEventInput;
+  },
+) {
+  if (input.auditStore && input.row)
+    await recordAuditEvent(input.auditStore, input.row).catch((error) =>
+      console.error(
+        JSON.stringify({
+          type: "private-share-lost-send-audit-error",
+          error: error instanceof Error ? error.name : typeof error,
+        }),
+      ),
+    );
+  try {
+    await gate.avertirLeProprietaire?.(input.from, {
+      id: `partage-perdu:${input.approvalId}:${input.from.runId}`,
+      text: lostAfterAccordNotice(input),
+    });
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        type: "private-share-lost-send-notice-error",
+        error: error instanceof Error ? error.name : typeof error,
+      }),
+    );
+  }
+}
 
 /**
  * Escouade (#399) : pourquoi le partage privé a refusé un relais, tel que sa ligne
@@ -351,8 +480,8 @@ export type PrivateShareRefusal =
   | "private_share_not_shown_whole";
 
 /**
- * Asks the private-share check and turns a hold into what the tool answers. Undefined means go
- * ahead. A turn nobody is watching waits durably and resumes on the decision; a person's own turn is
+ * Asks the private-share check and turns a hold into what the tool answers. An object means go
+ * ahead, naming the one-time permission it took, if it took one (Escouade, #511). A turn nobody is watching waits durably and resumes on the decision; a person's own turn is
  * answered, so the model tells them what it is waiting for.
  */
 async function sharePermission(
@@ -373,7 +502,7 @@ async function sharePermission(
     /** Escouade (#409) : l'accord du relais en cours d'exécution, que ce partage retient. */
     actionRetenue?: PrivateShareInput["actionRetenue"];
   },
-): Promise<string | undefined> {
+): Promise<string | { claimed?: { approvalId: string } }> {
   const continuation = currentApprovalContext();
   const verdict = await gate.check({
     ownerUserId: input.from.actorId,
@@ -392,7 +521,9 @@ async function sharePermission(
       ? { declined: input.refusedRow("private_share_denied") }
       : {}),
   });
-  if (verdict.status === "allowed") return undefined;
+  // Escouade (#511, point 1) : avec l'accord à usage unique qu'il vient de prendre, s'il en a pris un.
+  if (verdict.status === "allowed")
+    return verdict.claimed ? { claimed: verdict.claimed } : {};
   // Escouade (#458) : déjà parti sur l'accord du propriétaire. Rien ne repart, et ce n'est pas un
   // refus : aucune ligne.
   if (verdict.status === "sent") return verdict.message;
@@ -559,7 +690,7 @@ export function createCoordinationTools(options: {
         const reach = await questionAudience(from);
         if (reach) {
           const input = (args ?? {}) as { question?: unknown; why?: unknown };
-          const held = await sharePermission(gate, {
+          const permission = await sharePermission(gate, {
             from,
             audience: reach.audience,
             origin: reach.origin,
@@ -576,7 +707,37 @@ export function createCoordinationTools(options: {
             refusedRow: (reason) => escalationRefusedRow(from, reason),
             auditStore: options.auditStore,
           });
-          if (held) return held;
+          if (typeof permission === "string") return permission;
+          const claimed = permission.claimed;
+          if (claimed) {
+            /*
+             * Escouade (#511, point 1) : LA ROUTE TOMBE APRÈS LA PRISE DE L'ACCORD. La question n'est
+             * posée à personne et l'accord ne servira plus. L'outil des questions l'inscrit déjà
+             * (`agent.escalation_failed`) ; le propriétaire en est averti ici. Seulement quand la
+             * route a levé : un refus qu'elle rend (la même question déjà posée et close) n'est pas
+             * un envoi perdu.
+             */
+            let fell = false;
+            const text = await escalationTool({
+              from,
+              route: async (question) => {
+                try {
+                  return await options.route(question);
+                } catch (error) {
+                  fell = true;
+                  throw error;
+                }
+              },
+              auditStore: options.auditStore,
+            }).execute(args);
+            if (fell)
+              await lostAfterAccord(gate, {
+                from,
+                kind: "question",
+                approvalId: claimed.approvalId,
+              });
+            return text;
+          }
         }
         return tool.execute(args);
       },
