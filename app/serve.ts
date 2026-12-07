@@ -14,10 +14,14 @@
  */
 
 import { join, normalize, sep } from "node:path";
+import {
+  CSP_RAPPORT_SEUL,
+  CSP_RAPPORT_SEUL_EN_TETE,
+} from "@openbot/shared/csp";
 import { DICTATION_HTTP_IDLE_SECONDS } from "@openbot/shared/dictation";
 import { listenPort } from "@openbot/shared/listen-port";
 import { appListenHosts } from "@openbot/shared/this-machine";
-import { file, type ServerWebSocket } from "bun";
+import { type BunFile, file, type ServerWebSocket } from "bun";
 
 const DIST = join(import.meta.dir, "dist");
 const appPort = listenPort(process.env.APP_PORT, 3010);
@@ -41,7 +45,7 @@ const SERVER = `http://127.0.0.1:${serverPort.port}`;
  * Pure, and tested, because the traversal guard lives here: a path is normalised and then checked
  * to be inside the directory, so `/../.env` cannot be served.
  */
-export function fileFor(pathname: string): string | null {
+export function fileFor(pathname: string, dist = DIST): string | null {
   let decoded: string;
   try {
     decoded = decodeURIComponent(pathname);
@@ -50,11 +54,40 @@ export function fileFor(pathname: string): string | null {
     throw error;
   }
   if (decoded.includes("\0")) return null;
-  const wanted = normalize(join(DIST, decoded));
-  if (wanted !== DIST && !wanted.startsWith(`${DIST}${sep}`)) return null;
-  if (wanted === DIST || pathname.endsWith("/"))
-    return join(DIST, "index.html");
+  const wanted = normalize(join(dist, decoded));
+  if (wanted !== dist && !wanted.startsWith(`${dist}${sep}`)) return null;
+  if (wanted === dist || pathname.endsWith("/"))
+    return join(dist, "index.html");
   return wanted;
+}
+
+/**
+ * What a path that is not the server's is answered with: a built file, the page for a client route,
+ * or a 404.
+ *
+ * Escouade (#433) : the page leaves with the content security policy in report-only mode
+ * (`shared/csp.ts`), as it does from the server in production. Nothing is blocked; the browser notes
+ * what the rule would refuse. Set on every HTML answer, because the page arrives two ways: as the
+ * file `/` names, and as the fallback for a client route.
+ */
+export async function staticResponse(
+  pathname: string,
+  dist = DIST,
+): Promise<Response> {
+  const wanted = fileFor(pathname, dist);
+  if (!wanted) return new Response("not found", { status: 404 });
+
+  const found = file(wanted);
+  if (await found.exists()) return served(found);
+  if (isClientRoute(pathname)) return served(file(join(dist, "index.html")));
+  return new Response("not found", { status: 404 });
+}
+
+function served(found: BunFile): Response {
+  const response = new Response(found);
+  if (found.type.startsWith("text/html"))
+    response.headers.set(CSP_RAPPORT_SEUL_EN_TETE, CSP_RAPPORT_SEUL);
+  return response;
 }
 
 /** Whether the app's router should answer instead of the file system. */
@@ -274,15 +307,7 @@ if (import.meta.main) {
           });
         }
 
-        const wanted = fileFor(url.pathname);
-        if (!wanted) return new Response("not found", { status: 404 });
-
-        const found = file(wanted);
-        if (await found.exists()) return new Response(found);
-        if (isClientRoute(url.pathname)) {
-          return new Response(file(join(DIST, "index.html")));
-        }
-        return new Response("not found", { status: 404 });
+        return staticResponse(url.pathname);
       },
     });
 

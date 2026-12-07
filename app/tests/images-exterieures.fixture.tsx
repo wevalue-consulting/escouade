@@ -4,6 +4,12 @@ import {
   CopilotChatMessageView,
   CopilotKitProvider,
 } from "@copilotkit/react-core/v2";
+import {
+  createGenerativeUI,
+  GenerativeUISurface,
+  standardUI,
+  useGenerativeUIRuntime,
+} from "@copilotkit/react-core/v2/generative-ui";
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { Streamdown } from "streamdown";
@@ -16,6 +22,11 @@ import { BOT_MESSAGE_VIEW } from "@/components/channels/bot-chat-view";
 import { StepOutput } from "@/components/channels/tool-activity";
 import { GalleryMarkdown } from "@/components/gallery/markdown";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
+import {
+  generativeUiProviderOptions,
+  OMITTED_STANDARD_COMPONENTS,
+  OPENBOT_UI,
+} from "@/lib/copilot/a2ui";
 import { A2UIMarkdown } from "@/lib/copilot/a2ui-markdown";
 import { setLocale } from "@/lib/i18n";
 import {
@@ -70,6 +81,126 @@ function connectorResult(body: string): string {
   );
 }
 
+/**
+ * #433 : le piège de l'interface générée. Le catalogue d'Escouade sans ses surcharges des médias : le
+ * standard du SDK, moins les quatre composants retirés, sous le même identifiant.
+ */
+const CATALOGUE_DU_SDK = createGenerativeUI({
+  id: OPENBOT_UI.id,
+  extends: [standardUI.omit([...OMITTED_STANDARD_COMPONENTS])],
+  components: {},
+});
+
+/**
+ * #433 : une interface générée (A2UI) que le runtime a engagée, avec chaque composant du catalogue qui
+ * chargeait une adresse écrite par le modèle. Le vrai catalogue d'Escouade (`OPENBOT_UI`) la dessine
+ * sur la vue des surfaces, celui du SDK (`CATALOGUE_DU_SDK`) sur la vue du piège.
+ */
+function A2UIMediasEngagees() {
+  const runtime = useGenerativeUIRuntime();
+  useEffect(() => {
+    if (!runtime) return;
+    runtime.manager.setActiveThread("fil-medias");
+    runtime.manager.ingest("fil-medias", undefined, {
+      surfaceId: "medias",
+      target: "medias",
+      catalogId: OPENBOT_UI.id,
+      status: "ready",
+      rejected: [],
+      operations: [
+        {
+          version: "1.0",
+          createSurface: {
+            surfaceId: "medias",
+            catalogId: OPENBOT_UI.id,
+            dataModel: {},
+          },
+        },
+        {
+          version: "1.0",
+          updateComponents: {
+            surfaceId: "medias",
+            components: [
+              {
+                id: "root",
+                component: "Column",
+                children: [
+                  "image",
+                  "grille",
+                  "carrousel",
+                  "video",
+                  "youtube",
+                  "son",
+                  "html",
+                  "carte",
+                ],
+              },
+              {
+                id: "image",
+                component: "Image",
+                url: `${HOTE}/a2ui/image.png?conversation=secret`,
+                description: "image-a2ui",
+              },
+              {
+                id: "grille",
+                component: "ImageGrid",
+                images: [
+                  { url: `${HOTE}/a2ui/grille-1.png`, description: "g1" },
+                  { url: `${HOTE}/a2ui/grille-2.png`, description: "g2" },
+                ],
+              },
+              {
+                id: "carrousel",
+                component: "Carousel",
+                children: ["diapositive"],
+              },
+              {
+                id: "diapositive",
+                component: "CarouselMediaItem",
+                url: `${HOTE}/a2ui/diapositive.png`,
+                description: "diapositive-a2ui",
+              },
+              {
+                id: "video",
+                component: "Video",
+                url: `${HOTE}/a2ui/film.mp4`,
+                posterUrl: `${HOTE}/a2ui/affiche.png`,
+                title: "film-a2ui",
+                captions: [{ url: `${HOTE}/a2ui/sous-titres.vtt` }],
+              },
+              {
+                id: "youtube",
+                component: "Video",
+                url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                title: "youtube-a2ui",
+              },
+              {
+                id: "son",
+                component: "AudioPlayer",
+                url: `${HOTE}/a2ui/son.mp3`,
+                description: "son-a2ui",
+              },
+              {
+                id: "html",
+                component: "HtmlView",
+                html: `<p>html-a2ui</p><img src="${HOTE}/a2ui/dans-le-html.png"><link rel="stylesheet" href="${HOTE}/a2ui/style.css">`,
+                title: "html-a2ui",
+              },
+              {
+                id: "carte",
+                component: "EntityCard",
+                title: "carte-a2ui",
+                image: `${HOTE}/a2ui/carte.png`,
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }, [runtime]);
+  return null;
+}
+
 function Defaut() {
   return (
     <section id="defaut">
@@ -80,6 +211,22 @@ function Defaut() {
       >
         {images("defaut")}
       </Streamdown>
+    </section>
+  );
+}
+
+/** #433 : le piège de l'interface générée, la même que sur la vue des surfaces, par le catalogue du SDK. */
+function A2UIDuSdk() {
+  return (
+    <section id="a2ui-sdk">
+      <CopilotKitProvider
+        runtimeUrl={`${location.origin}/api/copilotkit`}
+        enableInspector={false}
+        generativeUI={{ ui: CATALOGUE_DU_SDK }}
+      >
+        <A2UIMediasEngagees />
+        <GenerativeUISurface id="medias" />
+      </CopilotKitProvider>
     </section>
   );
 }
@@ -113,6 +260,17 @@ function Surfaces() {
       </section>
       <section id="a2ui">
         <A2UIMarkdown text={images("a2ui")} />
+      </section>
+      <section id="a2ui-medias">
+        {/* #433 : les composants médias d'une interface générée, par le vrai catalogue. */}
+        <CopilotKitProvider
+          runtimeUrl={`${location.origin}/api/copilotkit`}
+          enableInspector={false}
+          {...generativeUiProviderOptions(true)}
+        >
+          <A2UIMediasEngagees />
+          <GenerativeUISurface id="medias" />
+        </CopilotKitProvider>
       </section>
       <section id="bot">
         {/*
@@ -199,6 +357,7 @@ function Page() {
   }, []);
   const vue = new URLSearchParams(location.search).get("vue");
   if (vue === "defaut") return <Defaut />;
+  if (vue === "a2ui-sdk") return <A2UIDuSdk />;
   if (vue === "temoins") return <Temoins />;
   return <Surfaces />;
 }

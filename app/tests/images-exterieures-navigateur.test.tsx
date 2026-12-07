@@ -2,26 +2,37 @@
 // Copyright (c) 2026 WeValue Consulting
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import {
+  CSP_RAPPORT_SEUL,
+  CSP_RAPPORT_SEUL_EN_TETE,
+} from "@openbot/shared/csp";
 import type { Browser, Page } from "playwright-core";
 
 /**
  * #387, dans un vrai Chromium : une image écrite dans un résultat d'outil ou dans une réponse ne fait
- * partir aucune requête du navigateur de la personne.
+ * partir aucune requête du navigateur de la personne. #433 : ni un composant média d'une interface
+ * générée (A2UI).
  *
  * Mesuré avant la correction : chaque image d'un autre hôte, en Markdown comme en HTML, était
  * demandée (avec sa chaîne de requête), et l'image vers l'origine de l'application aussi, même dans
- * une ligne de résultat encore fermée. L'application ne sert aucune politique de sécurité du contenu
- * (CSP) qui l'aurait arrêtée.
+ * une ligne de résultat encore fermée. L'application ne servait aucune politique de sécurité du
+ * contenu (CSP) qui l'aurait arrêtée.
  *
  * Les vrais composants, avec leurs réglages, sont rendus par React dans le navigateur, comme l'app
  * les rend (`images-exterieures.fixture.tsx`, construit ici par `Bun.build`). La page est servie
  * depuis `http://app.escouade.test/`. Toute autre requête du navigateur est notée, puis reçoit une
  * image de 1 pixel : rien ne sort de la machine du test. Seule la question du fournisseur du SDK à
- * son runtime (`/api/copilotkit/info`, pour la page `/bot`) reçoit une réponse vide et n'est pas
- * comptée : ce n'est pas une image.
+ * son runtime (`/api/copilotkit/info`, pour la page `/bot` et l'interface générée) reçoit une
+ * réponse vide et n'est pas comptée : ce n'est pas une image.
  *
  * Les images légitimes de l'application, hors du Markdown, se chargent toujours : une pièce jointe
  * envoyée (origine de l'application), une image du composeur (`data:`), le logo d'une application.
+ *
+ * #433 : la page est servie avec la politique de sécurité du contenu en rapport seul de l'application
+ * (`shared/csp.ts`), comme le serveur la sert. Chaque violation qu'elle relève est notée
+ * (`securitypolicyviolation`) : sa règle, l'origine refusée, et sa disposition, qui doit rester
+ * « report ». Le test dit ainsi ce qu'elle relève, et que rien ne casse : les requêtes du piège
+ * partent toujours, et le logo d'une application se charge toujours.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/images-exterieures-navigateur.test.tsx
  */
@@ -46,6 +57,9 @@ async function bundle(): Promise<string> {
     entrypoints: [join(import.meta.dir, "images-exterieures.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    // Le composant `Map` du SDK charge `maplibre-gl` à la demande, et Escouade ne le livre pas : `Map`
+    // est retiré du catalogue (`OMITTED_STANDARD_COMPONENTS`), ce module n'est donc jamais demandé.
+    external: ["maplibre-gl"],
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");
   const script = built.outputs.find((output) => output.kind === "entry-point");
@@ -68,18 +82,57 @@ afterAll(async () => {
   await browser?.close();
 });
 
+/** Ce que la politique en rapport seul a relevé : la règle, l'adresse refusée, et la disposition. */
+type Violation = { regle: string; adresse: string; disposition: string };
+
+/**
+ * Les violations notées dans la page : chaque adresse refusée une fois (Chromium relève deux fois une
+ * image chargée à la demande, `loading="lazy"`), sans sa chaîne de requête, triées.
+ */
+async function violations(page: Page): Promise<Violation[]> {
+  const notees = await page.evaluate(
+    () =>
+      (window as unknown as { __violations: Violation[] }).__violations ?? [],
+  );
+  const uniques = new Map<string, Violation>();
+  for (const violation of notees) {
+    const lue = {
+      ...violation,
+      adresse: violation.adresse.split(/[?#]/)[0] ?? "",
+    };
+    uniques.set(JSON.stringify(lue), lue);
+  }
+  return [...uniques.values()].sort((a, b) =>
+    `${a.regle} ${a.adresse}`.localeCompare(`${b.regle} ${b.adresse}`),
+  );
+}
+
 /** Ouvre une vue, et rend chaque requête que le navigateur a faite en dehors de la page elle-même. */
 async function ouvrir(
-  vue: "defaut" | "surfaces" | "temoins",
+  vue: "defaut" | "a2ui-sdk" | "surfaces" | "temoins",
 ): Promise<{ page: Page; requetes: string[] }> {
   const page = await browser.newPage();
   page.on("pageerror", (error) => console.error(error));
+  // Avant tout script de la page : chaque violation de la politique, au moment où elle est relevée.
+  await page.addInitScript(() => {
+    const notees: Violation[] = [];
+    (window as unknown as { __violations: Violation[] }).__violations = notees;
+    document.addEventListener("securitypolicyviolation", (event) =>
+      notees.push({
+        regle: event.effectiveDirective,
+        adresse: event.blockedURI,
+        disposition: event.disposition,
+      }),
+    );
+  });
   const requetes: string[] = [];
   await page.route("**/*", async (route) => {
     const adresse = new URL(route.request().url());
     if (adresse.origin === APP && adresse.pathname === "/")
       return route.fulfill({
         contentType: "text/html",
+        // La politique de l'application, comme le serveur la sert (#433).
+        headers: { [CSP_RAPPORT_SEUL_EN_TETE]: CSP_RAPPORT_SEUL },
         body: '<!doctype html><html lang="fr"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/images.js"></script></body></html>',
       });
     if (adresse.origin === APP && adresse.pathname === "/images.js")
@@ -120,6 +173,89 @@ describe.skipIf(!asked)(
           `${HOTE}/defaut/md.png?conversation=secret`,
           `${HOTE}/defaut/pic.png`,
         ]);
+        // #433 : la politique en rapport seul relève les trois images d'un autre hôte, et ne bloque
+        // rien (les quatre requêtes sont parties). L'image de l'application (`'self'`) n'est pas relevée.
+        expect(await violations(page)).toEqual([
+          {
+            regle: "img-src",
+            adresse: `${HOTE}/defaut/html.png`,
+            disposition: "report",
+          },
+          {
+            regle: "img-src",
+            adresse: `${HOTE}/defaut/md.png`,
+            disposition: "report",
+          },
+          {
+            regle: "img-src",
+            adresse: `${HOTE}/defaut/pic.png`,
+            disposition: "report",
+          },
+        ]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test("le piège est armé pour l'interface générée (#433) : avec le catalogue du SDK, ses composants médias font partir leurs requêtes", async () => {
+      const { page, requetes } = await ouvrir("a2ui-sdk");
+      try {
+        // La carte, en bas, charge son image à la demande (`loading="lazy"`) : elle est amenée à
+        // l'écran, et le test attend que sa requête parte (jusqu'à 5 secondes).
+        await page
+          .locator("[data-a2ui-entity-card]")
+          .waitFor({ state: "attached", timeout: 8000 });
+        await page.evaluate(() =>
+          document.querySelector("[data-a2ui-entity-card]")?.scrollIntoView(),
+        );
+        for (
+          let essai = 0;
+          essai < 50 &&
+          !requetes.some((adresse) =>
+            adresse.startsWith(`${HOTE}/a2ui/carte.png`),
+          );
+          essai++
+        )
+          await page.waitForTimeout(100);
+        await page.waitForLoadState("networkidle");
+        // Ce qui part à l'affichage, sans un clic : l'image, la grille, la diapositive, la carte,
+        // l'affiche de la vidéo et la vignette YouTube. La vidéo, ses sous-titres et le son partent
+        // selon le préchargement du navigateur : on ne compte que ce qui part à coup sûr.
+        const parties = new Set(
+          requetes.map((adresse) => adresse.split("?")[0]),
+        );
+        for (const attendue of [
+          `${HOTE}/a2ui/image.png`,
+          `${HOTE}/a2ui/grille-1.png`,
+          `${HOTE}/a2ui/grille-2.png`,
+          `${HOTE}/a2ui/diapositive.png`,
+          `${HOTE}/a2ui/carte.png`,
+          `${HOTE}/a2ui/affiche.png`,
+          "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+        ])
+          expect({ attendue, partie: parties.has(attendue) }).toEqual({
+            attendue,
+            partie: true,
+          });
+        // Avec sa chaîne de requête, morceau de conversation compris.
+        expect(requetes).toContain(
+          `${HOTE}/a2ui/image.png?conversation=secret`,
+        );
+        // `HtmlView` : le HTML du modèle est un vrai document, dans un cadre `sandbox=""`, qui n'arrête
+        // que les scripts. Son image y est demandée, mais par un cadre d'origine opaque, que
+        // `page.route` ne voit pas : on lit donc le document du cadre.
+        expect(await page.locator("iframe[srcdoc]").count()).toBe(1);
+        const cadre = page.frames().find((frame) => frame !== page.mainFrame());
+        expect(
+          await cadre?.evaluate(() =>
+            [...document.images].map((image) => image.getAttribute("src")),
+          ),
+        ).toEqual([`${HOTE}/a2ui/dans-le-html.png`]);
+        // La politique en rapport seul les relève, sans les bloquer.
+        const relevees = await violations(page);
+        expect(relevees.length).toBeGreaterThan(0);
+        for (const violation of relevees)
+          expect(violation.disposition).toBe("report");
       } finally {
         await page.close();
       }
@@ -149,11 +285,36 @@ describe.skipIf(!asked)(
           await page.locator("#bot pre", { hasText: "flowchart TD" }).count(),
         ).toBe(1);
         expect(await page.locator("#bot svg[id^='mermaid']").count()).toBe(0);
+        // #433 : chaque composant média de l'interface générée s'affiche en texte, par le vrai catalogue.
+        expect(
+          await page
+            .locator("#a2ui-medias [data-escouade-media]")
+            .allInnerTexts(),
+        ).toEqual([
+          `Image non affichée : image-a2ui (${HOTE}/a2ui/image.png?conversation=secret)`,
+          `Image non affichée : g1 (${HOTE}/a2ui/grille-1.png)`,
+          `Image non affichée : g2 (${HOTE}/a2ui/grille-2.png)`,
+          `Image non affichée : diapositive-a2ui (${HOTE}/a2ui/diapositive.png)`,
+          `Vidéo non affichée : film-a2ui (${HOTE}/a2ui/film.mp4)`,
+          "Vidéo non affichée : youtube-a2ui (https://www.youtube.com/watch?v=dQw4w9WgXcQ)",
+          `Son non affiché : son-a2ui (${HOTE}/a2ui/son.mp3)`,
+          "Contenu HTML non affiché : html-a2ui",
+        ]);
+        expect(
+          await page.locator("#a2ui-medias", { hasText: "carte-a2ui" }).count(),
+        ).toBe(1);
         // La ligne seule, ouverte comme le ferait la personne.
         await page.locator("#ligne summary").first().click();
         // La réponse de `/bot` amenée dans la fenêtre, quelle que soit la mise en page du poste : sans
-        // fil de conversation, elle n'envoie rien quand elle est vue (voir la fixture).
-        await page.locator("#bot pre").scrollIntoViewIfNeeded();
+        // fil de conversation, elle n'envoie rien quand elle est vue (voir la fixture). Le bloc est relu
+        // au moment du défilement : il peut être redessiné entre-temps, et `scrollIntoViewIfNeeded`
+        // échouait alors sur un élément détaché (1 passage sur 6, après l'ajout de l'interface générée).
+        await page.locator("#bot pre").waitFor({ state: "attached" });
+        await page.evaluate(() =>
+          document
+            .querySelector("#bot pre")
+            ?.scrollIntoView({ block: "center" }),
+        );
         await page.evaluate(
           () =>
             new Promise((fini) =>
@@ -162,7 +323,15 @@ describe.skipIf(!asked)(
         );
         await page.waitForLoadState("networkidle");
         expect(requetes).toEqual([]);
-        expect(await page.locator("img, source, [srcset]").count()).toBe(0);
+        expect(
+          await page
+            .locator(
+              "img, source, [srcset], video, audio, track, iframe, object, embed",
+            )
+            .count(),
+        ).toBe(0);
+        // #433 : la politique en rapport seul n'a rien à relever : aucune image n'a été demandée.
+        expect(await violations(page)).toEqual([]);
       } finally {
         await page.close();
       }
@@ -207,6 +376,12 @@ describe.skipIf(!asked)(
           { src: LOGO, largeur: 1 },
         ]);
         expect(requetes.sort()).toEqual([`${APP}${PIECE}`, LOGO]);
+        // #433 : ce que la politique en rapport seul relève ici, le logo d'une application venu d'un
+        // autre hôte, sans l'empêcher de se charger (largeur 1 ci-dessus). La pièce jointe (`'self'`) et
+        // l'image du composeur (`data:`) ne sont pas relevées.
+        expect(await violations(page)).toEqual([
+          { regle: "img-src", adresse: LOGO, disposition: "report" },
+        ]);
       } finally {
         await page.close();
       }

@@ -1,4 +1,8 @@
 import { MAX_IMAGE_BYTES } from "@openbot/shared/attachments";
+import {
+  CSP_RAPPORT_SEUL,
+  CSP_RAPPORT_SEUL_EN_TETE,
+} from "@openbot/shared/csp";
 import type { WhatIfVocabulary } from "@openbot/shared/what-if";
 import type { Hono as HonoApp, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
@@ -2411,6 +2415,17 @@ export function createApp(
    */
   if (config.appDistDir) {
     const root = config.appDistDir;
+    /*
+     * Escouade (#433) : chaque page de l'application part avec la politique de sécurité du contenu en
+     * rapport seul (`shared/csp.ts`). Rien n'est bloqué : le navigateur note ce que la règle aurait
+     * refusé. Posée sur toute réponse HTML, avant `serveStatic`, parce que la page arrive par deux
+     * chemins : `serveStatic` pour `/` et `/index.html`, la route ci-dessous pour un lien profond.
+     */
+    app.use("/*", async (context, next) => {
+      await next();
+      if (context.res.headers.get("content-type")?.startsWith("text/html"))
+        context.res.headers.set(CSP_RAPPORT_SEUL_EN_TETE, CSP_RAPPORT_SEUL);
+    });
     app.use("/*", serveStatic({ root }));
     /*
      * A single-page app owns its routing, so a path with no file behind it is not missing: it is a

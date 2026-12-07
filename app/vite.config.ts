@@ -1,6 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import {
+  CSP_RAPPORT_SEUL,
+  CSP_RAPPORT_SEUL_EN_TETE,
+} from "@openbot/shared/csp";
 import { listenPort } from "@openbot/shared/listen-port";
 import { appListenHosts, isLoopbackHost } from "@openbot/shared/this-machine";
 import tailwindcss from "@tailwindcss/vite";
@@ -112,6 +116,35 @@ export function thisMachineOnly(
     },
     configurePreviewServer(server) {
       server.middlewares.use(refuseOthers);
+    },
+  };
+}
+
+/*
+ * Escouade (#433) : la politique de sécurité du contenu en rapport seul (`shared/csp.ts`), sur chaque
+ * réponse du serveur de développement et de la prévisualisation, comme le serveur la pose sur la page
+ * en production. Rien n'est bloqué : le navigateur note dans sa console ce que la règle aurait refusé.
+ * Posée sur toute réponse, page comprise, parce qu'un middleware ne sait pas encore ce qu'il sert : le
+ * navigateur ne la lit que sur un document. `enforce: "pre"` : elle passe avant le middleware qui sert
+ * la page de la prévisualisation (`announceServerPort`), qui répond sans passer la main.
+ */
+export function cspRapportSeul(): Plugin {
+  const pose = (
+    _request: IncomingMessage,
+    response: ServerResponse,
+    next: () => void,
+  ) => {
+    response.setHeader(CSP_RAPPORT_SEUL_EN_TETE, CSP_RAPPORT_SEUL);
+    next();
+  };
+  return {
+    name: "escouade-csp-rapport-seul",
+    enforce: "pre",
+    configureServer(server) {
+      server.middlewares.use(pose);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(pose);
     },
   };
 }
@@ -313,6 +346,7 @@ export function refuseFontCdn(): Plugin {
 export default defineConfig({
   plugins: [
     thisMachineOnly(loadEnv("", path.resolve(__dirname, ".."), "")),
+    cspRapportSeul(),
     announceServerPort(apiPort.port),
     tanstackRouter({
       autoCodeSplitting: true,
