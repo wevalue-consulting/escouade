@@ -216,7 +216,7 @@ function NewRulePage() {
     <PageShell
       backButton={BACK}
       description={t(
-        "Définissez une action qu’aucun collègue IA ne peut faire. Cette règle s’applique dès la prochaine action de chaque collègue IA.",
+        "Définissez une action qu'aucun collègue IA ne peut faire. Cette règle s'applique dès la prochaine action de chaque collègue IA.",
         "Define an action that no Bot may take. This boundary applies to every Bot’s next action.",
       )}
       title={t("Ajouter une règle", "Add rule")}
@@ -258,7 +258,7 @@ function NewRulePage() {
                               "La décrire avec des mots",
                               "Describe it in words",
                             )
-                          : t("L’écrire vous-même", "Write your own")}
+                          : t("L'écrire vous-même", "Write your own")}
                     </ItemTitle>
                     <ItemDescription>
                       {template
@@ -270,11 +270,11 @@ function NewRulePage() {
                           : template.description
                         : describe
                           ? t(
-                              "Dites ce qu’aucun collègue IA ne peut faire, et votre modèle écrit la règle.",
+                              "Dites ce qu'aucun collègue IA ne peut faire, et votre modèle écrit la règle.",
                               "Say what no Bot may do, and your model writes the rule.",
                             )
                           : t(
-                              "Décrivez l’action vous-même, en CEL.",
+                              "Décrivez l'action vous-même, en CEL.",
                               "Describe the action yourself, in CEL.",
                             )}
                     </ItemDescription>
@@ -351,7 +351,7 @@ function NewRulePage() {
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="rule-description">
-                    {t("Ce qu’elle arrête", "What it stops")}
+                    {t("Ce qu'elle arrête", "What it stops")}
                   </FieldLabel>
                   <FieldDescription>
                     {t(
@@ -372,7 +372,7 @@ function NewRulePage() {
                   </FieldLabel>
                   <FieldDescription>
                     {t(
-                      `Écrite en CEL. ${PRODUCT} vérifie la règle avant de l’ajouter : une faute de frappe ne peut pas arrêter toutes les actions.`,
+                      `Écrite en CEL. ${PRODUCT} vérifie la règle avant de l'ajouter : une faute de frappe ne peut pas arrêter toutes les actions.`,
                       `Written in CEL. ${PRODUCT} checks the rule before it's added, so a typo can't stop every action.`,
                     )}
                   </FieldDescription>
@@ -432,7 +432,7 @@ function RuleReference() {
   return (
     <details className="text-sm">
       <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-        {t("Ce qu’une règle peut vérifier", "What a rule can check")}
+        {t("Ce qu'une règle peut vérifier", "What a rule can check")}
       </summary>
       <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
         {RULE_ATTRIBUTES.map((attribute) => (
@@ -446,12 +446,12 @@ function RuleReference() {
       </dl>
       <p className="mt-3 text-muted-foreground">
         {t(
-          "Une règle qui nomme une propriété qu’une action n’a pas, comme ",
+          "Une règle qui nomme une propriété qu'une action n'a pas, comme ",
           "A rule that names something an action doesn't have, such as ",
         )}
         <code className="font-mono text-xs">key</code>
         {t(
-          " sur un clic, compte comme une correspondance. Nommez d’abord l’outil pour que le reste ne soit vérifié que là où il s’applique : ",
+          " sur un clic, compte comme une correspondance. Nommez d'abord l'outil pour que le reste ne soit vérifié que là où il s'applique : ",
           " on a click, counts as a match. Name the tool first so the rest is only checked where it applies: ",
         )}
         <code className="font-mono text-xs">

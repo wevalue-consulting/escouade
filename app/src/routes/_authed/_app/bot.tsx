@@ -146,10 +146,10 @@ function RouteComponent() {
         <p className="text-muted-foreground text-sm">
           {agent
             ? t(
-                `Aucun collègue IA ne s’appelle « ${agent} ».`,
+                `Aucun collègue IA ne s'appelle « ${agent} ».`,
                 `There's no Bot called "${agent}".`,
               )
-            : t("Aucun collègue IA pour l’instant.", "There are no Bots yet.")}
+            : t("Aucun collègue IA pour l'instant.", "There are no Bots yet.")}
         </p>
       </div>
     );
@@ -242,7 +242,7 @@ function BotChat({ agentId, name }: { agentId: string; name: string }) {
           </div>
           <p className="text-sm text-muted-foreground">
             {t(
-              "Demandez-lui d’ouvrir une page et regardez-le travailler.",
+              "Demandez-lui d'ouvrir une page et regardez-le travailler.",
               "Ask it to open a page and watch it work.",
             )}
           </p>

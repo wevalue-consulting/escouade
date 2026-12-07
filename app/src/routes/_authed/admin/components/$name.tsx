@@ -70,7 +70,7 @@ import { queryClient } from "@/query-client";
  */
 /** The same way back from every state this route can be in. */
 const BACK = {
-  label: t("Composants d’interface", "UI components"),
+  label: t("Composants d'interface", "UI components"),
   linkProps: { to: "/admin/components" },
 } as const;
 
@@ -284,7 +284,7 @@ function ComponentDetail({
 
   const grantSummary =
     bots.length === 0
-      ? t("Aucun collègue IA pour l’instant", "No Bots yet")
+      ? t("Aucun collègue IA pour l'instant", "No Bots yet")
       : granted.length === bots.length
         ? t(`Les ${bots.length} collègues IA`, `All ${bots.length} Bots`)
         : granted.length === 0
@@ -297,12 +297,12 @@ function ComponentDetail({
   const functionSummary =
     dataFunctions.length === 0
       ? t(
-          "Ce déploiement n’a aucune fonction de données",
+          "Ce déploiement n'a aucune fonction de données",
           "This deployment has no data functions",
         )
       : held.length === 0
         ? t(
-            "Rien. Il n’affiche que ce que le collègue IA lui transmet.",
+            "Rien. Il n'affiche que ce que le collègue IA lui transmet.",
             "Nothing. It shows only what the Bot passes it.",
           )
         : held.map((fn) => fn.name).join(", ");
@@ -334,7 +334,7 @@ function ComponentDetail({
 
       <PageSection
         description={t(
-          "Décrivez ce composant et choisissez les collègues IA qui peuvent l’afficher.",
+          "Décrivez ce composant et choisissez les collègues IA qui peuvent l'afficher.",
           "Describe this component and choose which Bots can display it.",
         )}
         title={t(t("Configuration", "Configuration"), "Configuration")}
@@ -356,7 +356,7 @@ function ComponentDetail({
                   </ItemTitle>
                   <ItemDescription>
                     {t(
-                      `${PRODUCT} ne peut pas l’afficher. Les paramètres ci-dessous n’ont aucun effet.`,
+                      `${PRODUCT} ne peut pas l'afficher. Les paramètres ci-dessous n'ont aucun effet.`,
                       `${PRODUCT} can't draw it. The settings below have no effect.`,
                     )}
                   </ItemDescription>
@@ -379,7 +379,7 @@ function ComponentDetail({
                       "Bots can answer with it.",
                     )
                   : t(
-                      "Aucun collègue IA ne peut l’utiliser.",
+                      "Aucun collègue IA ne peut l'utiliser.",
                       "No Bot can use it.",
                     )}
                 {component.hasUnpublishedChanges
@@ -408,7 +408,7 @@ function ComponentDetail({
             onOpen={() => setSheet("description")}
             summary={
               component.draftDescription ||
-              t("Rien pour l’instant", "Nothing yet")
+              t("Rien pour l'instant", "Nothing yet")
             }
             testId={`description-${component.name}`}
           />
@@ -483,7 +483,7 @@ function ComponentDetail({
             </DialogTitle>
             <DialogDescription>
               {t(
-                "Ce que le modèle lit quand il décide de l’utiliser. Sans effet tant que le composant n’est pas publié.",
+                "Ce que le modèle lit quand il décide de l'utiliser. Sans effet tant que le composant n'est pas publié.",
                 "What the model reads when it decides to use this. It has no effect until the component is published.",
               )}
             </DialogDescription>
@@ -530,7 +530,7 @@ function ComponentDetail({
             <DialogTitle>{t("Disponible pour", "Available to")}</DialogTitle>
             <DialogDescription>
               {t(
-                "Désactivez un collègue IA et il ne saura jamais que ce composant existe. Les modifications s’appliquent immédiatement.",
+                "Désactivez un collègue IA et il ne saura jamais que ce composant existe. Les modifications s'appliquent immédiatement.",
                 "Turn a Bot off and it never learns this component exists. Changes apply right away.",
               )}
             </DialogDescription>
@@ -538,7 +538,7 @@ function ComponentDetail({
           <DialogBody className="mt-4">
             {bots.length === 0 ? (
               <p className="text-muted-foreground text-sm">
-                {t("Aucun collègue IA pour l’instant.", "No Bots yet.")}
+                {t("Aucun collègue IA pour l'instant.", "No Bots yet.")}
               </p>
             ) : (
               <div className="flex flex-col">
@@ -583,7 +583,7 @@ function ComponentDetail({
             <DialogTitle>{t("Peut lire", "Can read")}</DialogTitle>
             <DialogDescription>
               {t(
-                "Les données que ce composant peut lire pour s’afficher. C’est distinct de « Disponible pour ». Si tout est désactivé, il n’affiche que ce que le collègue IA lui transmet. Chaque lecture apparaît dans le registre. Les modifications s’appliquent immédiatement.",
+                "Les données que ce composant peut lire pour s'afficher. C'est distinct de « Disponible pour ». Si tout est désactivé, il n'affiche que ce que le collègue IA lui transmet. Chaque lecture apparaît dans le registre. Les modifications s'appliquent immédiatement.",
                 "The data this component can fetch to draw itself. This is separate from Available to. With all of these off, it shows only what the Bot passes it. Every read shows in Audit. Changes apply right away.",
               )}
             </DialogDescription>
@@ -592,7 +592,7 @@ function ComponentDetail({
             {dataFunctions.length === 0 ? (
               <p className="text-muted-foreground text-sm">
                 {t(
-                  "Ce déploiement n’a aucune fonction de données.",
+                  "Ce déploiement n'a aucune fonction de données.",
                   "This deployment has no data functions.",
                 )}
               </p>

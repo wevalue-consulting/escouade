@@ -44,6 +44,12 @@ const REGLES: Regle[] = [
     ecarte: "e-mail",
     remplace: "« courriel », « adresse de courriel »",
   },
+  {
+    motif: /’/,
+    ecarte: "l'apostrophe courbe (’)",
+    remplace:
+      "l'apostrophe droite ('), que pose bun scripts/apostrophe-droite.ts",
+  },
 ];
 
 type Texte = { file: string; line: number; text: string };

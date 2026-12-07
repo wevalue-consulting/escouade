@@ -103,7 +103,7 @@ export function validatePlaygroundDraft(draft: Draft): PlaygroundValidation {
   );
   const sample = parseJsonObject(
     draft.sampleArguments,
-    t("Arguments d’exemple", "Sample arguments"),
+    t("Arguments d'exemple", "Sample arguments"),
   );
   if (!schema.ok || !sample.ok) {
     return {
@@ -172,7 +172,7 @@ function PlaygroundPage() {
       setError(
         Object.values(current.fields)[0] ??
           t(
-            "Corrigez les champs JSON avant d’enregistrer.",
+            "Corrigez les champs JSON avant d'enregistrer.",
             "Fix the JSON fields before saving.",
           ),
       );
@@ -228,11 +228,11 @@ function PlaygroundPage() {
           <SidebarToggle className="-ml-2 shrink-0" />
           <div>
             <h1 className="font-semibold text-2xl tracking-tight">
-              {t("Banc d’essai", "Playground")}
+              {t("Banc d'essai", "Playground")}
             </h1>
             <p className="mt-1 max-w-prose text-pretty text-muted-foreground text-sm leading-relaxed">
               {t(
-                "Écrivez un composant et publiez-le sans redéployer. Vos modifications restent un brouillon. Les conversations n’affichent que ce qui est publié.",
+                "Écrivez un composant et publiez-le sans redéployer. Vos modifications restent un brouillon. Les conversations n'affichent que ce qui est publié.",
                 "Write a component and publish it without redeploying. Your edits are a draft. Conversations only show what is published.",
               )}
             </p>
@@ -295,7 +295,7 @@ function PlaygroundPage() {
           </div>
           <TextField
             label={t(
-              "Ce qu’on en dit au modèle",
+              "Ce qu'on en dit au modèle",
               "What the model is told about it",
             )}
             onChange={set("description")}
@@ -324,7 +324,7 @@ function PlaygroundPage() {
             error={
               !validation.ok ? validation.fields.sampleArguments : undefined
             }
-            label={t("Arguments d’exemple", "Sample arguments")}
+            label={t("Arguments d'exemple", "Sample arguments")}
             onChange={set("sampleArguments")}
             value={draft.sampleArguments}
           />
@@ -339,12 +339,12 @@ function PlaygroundPage() {
               <p className="text-sm text-destructive">
                 {validation.ok
                   ? t(
-                      "Les arguments d’exemple ne sont pas disponibles.",
+                      "Les arguments d'exemple ne sont pas disponibles.",
                       "The sample arguments aren't available.",
                     )
                   : (validation.fields.sampleArguments ??
                     t(
-                      "Corrigez les champs JSON avant l’aperçu.",
+                      "Corrigez les champs JSON avant l'aperçu.",
                       "Fix the JSON fields before previewing.",
                     ))}
               </p>
@@ -375,7 +375,7 @@ function PlaygroundPage() {
             {(components ?? []).length === 0 ? (
               <p className="px-4 py-3 text-muted-foreground text-sm">
                 {t(
-                  "Rien d’enregistré pour l’instant. Enregistrez un brouillon pour le voir ici.",
+                  "Rien d'enregistré pour l'instant. Enregistrez un brouillon pour le voir ici.",
                   "Nothing saved yet. Save a draft to see it here.",
                 )}
               </p>
@@ -395,7 +395,7 @@ function PlaygroundPage() {
                               `published, revision ${component.revision}`,
                             )
                           : t(
-                              "brouillon seulement, aucun collègue IA ne peut l’afficher",
+                              "brouillon seulement, aucun collègue IA ne peut l'afficher",
                               "draft only, no Bot can draw it",
                             )}
                         {component.hasUnpublishedChanges
@@ -430,7 +430,7 @@ function PlaygroundPage() {
             )}
             <p className="border-border border-t px-4 py-2 text-muted-foreground text-xs">
               {t(
-                "Publier le rend disponible pour tous les collègues IA. Désactivez-le pour un collègue IA sur la page Composants d’interface.",
+                "Publier le rend disponible pour tous les collègues IA. Désactivez-le pour un collègue IA sur la page Composants d'interface.",
                 "Publishing makes it available to every Bot. Turn it off for one Bot on the UI components page.",
               )}
             </p>
@@ -455,7 +455,7 @@ function PlaygroundPage() {
             </DialogTitle>
             <DialogDescription>
               {t(
-                "Il est retiré de ce déploiement, et aucun collègue IA ne peut plus l’afficher. Cette action est définitive.",
+                "Il est retiré de ce déploiement, et aucun collègue IA ne peut plus l'afficher. Cette action est définitive.",
                 "It's removed from this deployment, and no Bot can draw it. You can't undo this.",
               )}
             </DialogDescription>

@@ -102,7 +102,7 @@ function RouteComponent() {
           >
             {agentId
               ? (bot?.name ?? "")
-              : t("Choix d’un collègue IA", "Picking a Bot")}
+              : t("Choix d'un collègue IA", "Picking a Bot")}
           </span>
         </div>
       </div>

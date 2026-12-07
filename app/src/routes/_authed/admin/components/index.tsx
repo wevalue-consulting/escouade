@@ -31,7 +31,7 @@ function RouteComponent() {
         "Choisissez les composants que chaque collègue IA peut afficher. Les composants publiés sont proposés par défaut à tous les collègues IA. Les modifications et les demandes bloquées apparaissent dans le registre.",
         "Choose which components each Bot can display. Published components are available to all Bots by default. Changes and blocked requests appear in Audit.",
       )}
-      title={t("Composants d’interface", "UI components")}
+      title={t("Composants d'interface", "UI components")}
     >
       {/*
        * Pending, error, empty, rows — in that order. Pending draws nothing rather than a
@@ -49,11 +49,11 @@ function RouteComponent() {
         <Empty className="mt-12 min-h-[30dvh] border border-dashed">
           <EmptyHeader>
             <EmptyTitle>
-              {t("Aucun composant pour l’instant", "No components yet")}
+              {t("Aucun composant pour l'instant", "No components yet")}
             </EmptyTitle>
             <EmptyDescription className="text-pretty">
               {t(
-                "Les composants que vos collègues IA peuvent utiliser s’afficheront ici.",
+                "Les composants que vos collègues IA peuvent utiliser s'afficheront ici.",
                 "Components your Bots can use will show here.",
               )}
             </EmptyDescription>

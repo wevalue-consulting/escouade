@@ -108,7 +108,7 @@ function PeoplePage() {
   return (
     <PageShell
       description={t(
-        "Gérez l’accès des agents qui se sont connectés. Seuls les administrateurs ont accès aux pages d’administration.",
+        "Gérez l'accès des agents qui se sont connectés. Seuls les administrateurs ont accès aux pages d'administration.",
         "Manage access for people who have signed in. Only admins can access the Admin pages.",
       )}
       title={t("Personnes", "People")}
@@ -143,7 +143,7 @@ function PeoplePage() {
             )}
             {terminate.data.failed.length > 0
               ? t(
-                  `. ${terminate.data.failed.length} ${plural(terminate.data.failed.length, "n’a pas pu être arrêté", "n’ont pas pu être arrêtés")}`,
+                  `. ${terminate.data.failed.length} ${plural(terminate.data.failed.length, "n'a pas pu être arrêté", "n'ont pas pu être arrêtés")}`,
                   `. ${terminate.data.failed.length} couldn't be stopped`,
                 )
               : ""}
@@ -179,7 +179,7 @@ function PeoplePage() {
               query
                 ? t("Aucun résultat", "No matches")
                 : t(
-                    "Personne ne s’est encore connecté",
+                    "Personne ne s'est encore connecté",
                     "Nobody has signed in yet",
                   )
             }
