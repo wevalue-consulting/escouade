@@ -7,6 +7,7 @@ import {
   approvalPhrase as approvalPhraseIn,
   approvalWords as approvalWordsIn,
   ownToolAttempt as attemptIn,
+  inFolder as inFolderIn,
   ownToolLabel as labelIn,
   readToolName as nameIn,
   ruleTitle as ruleTitleIn,
@@ -88,4 +89,16 @@ export function ruleTitle(rule: { toolRef: string; scope: string }): {
   place: boolean;
 } {
   return ruleTitleIn(rule, locale());
+}
+
+/**
+ * Escouade (#493) : un fichier et le dossier partagé où il est, dans la langue de l'interface :
+ * « todo.txt dans share », « dans share » pour le dossier entier. Pour une étape dans la conversation
+ * et une ligne du registre, comme pour la carte. Voir `inFolder` dans `shared/tool-name.ts`.
+ */
+export function inFolder(
+  file: string | undefined,
+  folder: string | undefined,
+): string | undefined {
+  return inFolderIn(file, folder, locale());
 }

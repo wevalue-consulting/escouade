@@ -815,6 +815,11 @@ est titrée comme sa carte : « Cliquer », « Send email sur Gmail », « Toute
 ligne d'une tâche qui attend votre validation (« Waiting for your approval: … ») reste en anglais :
 elle sera traduite avec les autres lignes des tâches (#196).
 
+Une étape dans un dossier partagé de votre ordinateur nomme son fichier et son dossier en français,
+dans la conversation comme dans **Paramètres**, section **Activité**, et dans **Administration**,
+section **Registre** : « todo.txt dans share », et « dans share » pour une commande sur tout le
+dossier (#493).
+
 Les refus de la dictée et ceux d'une pièce jointe sont dans la langue de l'interface (#187) : une
 dictée pas encore activée, sans parole détectée ou trop longue, un service de transcription occupé
 ou injoignable ; un SVG, un format ou un type de fichier que le serveur ne lit pas, une image ou un

@@ -326,8 +326,10 @@ export function approvalDetails(
               : JSON.stringify(value, null, 2);
     if (ownLabels && Object.hasOwn(DETAIL_LABELS_FR, key))
       return [{ label: DETAIL_LABELS_FR[key] ?? key, value: text }];
+    // Escouade (#493) : la table lue sans ses propriétés héritées, sinon `constructor` prenait pour
+    // intitulé le texte d'une fonction (« Function Object() { [native code] } »).
     const words = wordsOf(key)
-      .map((word) => ACRONYMS[word] ?? word)
+      .map((word) => (Object.hasOwn(ACRONYMS, word) ? ACRONYMS[word] : word))
       .join(" ");
     const label = words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
     return [{ label, value: text }];

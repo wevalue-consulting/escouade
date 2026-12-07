@@ -1,6 +1,7 @@
-import { inFolder, ownToolSubject } from "@openbot/shared/tool-name";
+import { ownToolSubject } from "@openbot/shared/tool-name";
 import { createContext } from "react";
 import { t } from "@/lib/i18n";
+import { inFolder } from "@/lib/i18n/tool-words";
 
 /**
  * A Bot's steps on folders on the person's computer (`host_*` tools), as a person reads them.
@@ -66,7 +67,8 @@ export function folderNamesIn(
 /**
  * What a folder step is about, beside its words: "todo.txt in share", or "in share" for a step on
  * the whole folder. Undefined for any other step, and for a folder step whose folder is not named
- * in the conversation, which keeps the file alone.
+ * in the conversation, which keeps the file alone. Escouade (#493) : dans la langue de
+ * l'interface, « todo.txt dans share ».
  */
 export function folderStepSubject(
   name: string,
