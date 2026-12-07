@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
-import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
+import { COMPUTER_MAYBE_IN_FLIGHT } from "@openbot/shared/approval-outcomes";
 import {
   HeadlessToolSuspension,
   OPENBOT_WAITING_METADATA,
@@ -325,7 +325,7 @@ describe("Escouade (#454) : turnMessages, une action d'ordinateur sans réponse"
     expect(messages[2]).toMatchObject({
       role: "tool",
       toolCallId: "call_click",
-      content: MAYBE_RUN,
+      content: COMPUTER_MAYBE_IN_FLIGHT,
     });
     expect(persistedInputMessages.map((message) => message.id)).toEqual([
       maybeRunAnswerId("call_click"),

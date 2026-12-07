@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
 import { AbstractAgent, EventType } from "@ag-ui/client";
 import {
+  COMPUTER_MAYBE_IN_FLIGHT,
   DECLINED_BY_PERSON,
   MAYBE_RUN,
   NOT_RUN_WHILE_WAITING,
@@ -702,10 +703,11 @@ describe("persistedInputMessages is the subtraction", () => {
     });
     // Le regard est retiré : l'action seule reste dans le message.
     expect((seeded[3] as { toolCalls?: unknown[] }).toolCalls).toHaveLength(1);
+    // Peut-être faite, ou encore en cours : la routine ne la refait pas dans ce tour.
     expect(seeded[4]).toMatchObject({
       role: "tool",
       toolCallId: "call_run",
-      content: MAYBE_RUN,
+      content: COMPUTER_MAYBE_IN_FLIGHT,
     });
     expect(
       request?.persistedInputMessages?.map((message) => message.id),

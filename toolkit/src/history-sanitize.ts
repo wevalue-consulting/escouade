@@ -8,7 +8,10 @@
  * importing the headless turn runner.
  */
 import type { Message, ToolCall } from "@ag-ui/client";
-import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
+import {
+  COMPUTER_MAYBE_IN_FLIGHT,
+  MAYBE_RUN,
+} from "@openbot/shared/approval-outcomes";
 import {
   computerActionMayHaveRun,
   mayHaveWritten,
@@ -129,6 +132,15 @@ export function sanitizeSeededHistory(
     mayHaveWritten(name) ||
     (serverRunsComputer && computerActionMayHaveRun(name));
   /*
+   * Escouade (#454) : ce que le collègue IA en lit. Une action d'ordinateur est peut-être faite, ou
+   * encore en cours (le navigateur l'exécute peut-être encore) : elle n'est pas refaite dans ce tour
+   * (`COMPUTER_MAYBE_IN_FLIGHT`). Toute autre écriture : vérifier avant de refaire (`MAYBE_RUN`).
+   */
+  const maybeRunAnswer = (name: string) =>
+    serverRunsComputer && computerActionMayHaveRun(name)
+      ? COMPUTER_MAYBE_IN_FLIGHT
+      : MAYBE_RUN;
+  /*
    * Where a call's answer may still land: before the next thing a person said.
    *
    * The model API walks the CONVERTED conversation in order and refuses it the moment a user or
@@ -211,7 +223,7 @@ export function sanitizeSeededHistory(
               id: maybeRunAnswerId(call.id),
               role: "tool",
               toolCallId: call.id,
-              content: MAYBE_RUN,
+              content: maybeRunAnswer(callName(call)),
             }) as Message,
         ),
       );

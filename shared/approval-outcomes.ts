@@ -120,6 +120,20 @@ export const COMPUTER_MAYBE_RUN = maybeRun(
 );
 
 /**
+ * Escouade (#454) : ce que lit le collègue IA, dans un tour sans navigateur, d'une action d'ordinateur
+ * restée sans réponse : peut-être faite, ou encore en cours. Le serveur l'exécutait quand le tour
+ * d'avant s'est arrêté (son délai, un Stop), ou c'est le navigateur qui l'exécute encore, dans une
+ * conversation qu'il partage avec une routine. Dans ce second cas, vérifier ne voit pas encore son
+ * effet, et « vérifie avant de la refaire » (`maybeRun`) la faisait refaire : deux exécutions.
+ *
+ * UNE ACTION DONT ON NE SAIT PAS SI ELLE A EU LIEU N'EST JAMAIS RELANCÉE D'OFFICE (la règle de #457
+ * et #471). Pas de « vérifier avant de refaire » ici : ne pas la refaire dans ce tour, et dire qu'on
+ * ne sait pas. D'où une phrase à part, hors de `maybeRun`, qui garde sa marque (`MAYBE_RUN_HEAD`) :
+ * le serveur la tient pour provisoire (`resultRank`), l'écran pour « peut-être fait ».
+ */
+export const COMPUTER_MAYBE_IN_FLIGHT = `${MAYBE_RUN_HEAD}this computer action got no result back, so it may have been done or may still be in progress. Do not run it again in this turn; say in your answer that you do not know whether it happened.`;
+
+/**
  * What a call nothing answered is answered with, in the voice of every "not run" result (see
  * `notRun`), when it cannot have written anything: a read, or a step the browser runs itself.
  *
@@ -237,6 +251,13 @@ const FOR_PERSON = new Map<string, Readonly<Record<OutcomeLanguage, string>>>([
       fr: "Peut-être exécuté. Le tour a été arrêté pendant que l'action partait vers l'ordinateur : vérifiez avant de la refaire.",
     },
   ],
+  [
+    COMPUTER_MAYBE_IN_FLIGHT,
+    {
+      en: "Maybe done, or still in progress. No result came back for this computer action: the Bot does not run it again on its own.",
+      fr: "Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu pour cette action d'ordinateur : le collègue IA ne la refait pas de lui-même.",
+    },
+  ],
   [NOT_DONE, { en: NOT_DONE, fr: "Non fait." }],
 ]);
 
@@ -278,7 +299,8 @@ const WHY_FR = new Map<string, string>([
     "no result came back for this call before the conversation moved on.",
     "aucun résultat n'est revenu pour cet appel avant que la conversation ne continue.",
   ],
-  // Escouade (#454) : les raisons d'un « Maybe run: <why> » (`MAYBE_RUN`, `COMPUTER_MAYBE_RUN`).
+  // Escouade (#454) : les raisons d'un « Maybe run: <why> » (`MAYBE_RUN`, `COMPUTER_MAYBE_RUN`,
+  // `COMPUTER_MAYBE_IN_FLIGHT`).
   [
     "no result came back for this call, but it may have been carried out, for instance if the turn was stopped after the call was sent.",
     "aucun résultat n'est revenu pour cet appel, mais l'action a pu avoir lieu, par exemple si le tour a été arrêté après son envoi.",
@@ -286,6 +308,10 @@ const WHY_FR = new Map<string, string>([
   [
     "the turn was stopped while this action was on its way to the computer, so it may have been done.",
     "le tour a été arrêté pendant que l'action partait vers l'ordinateur : elle a pu avoir lieu.",
+  ],
+  [
+    "this computer action got no result back, so it may have been done or may still be in progress.",
+    "cette action d'ordinateur n'a rendu aucun résultat : elle a peut-être eu lieu, ou elle est peut-être encore en cours.",
   ],
 ]);
 

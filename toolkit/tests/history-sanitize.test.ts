@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
-import { MAYBE_RUN } from "@openbot/shared/approval-outcomes";
+import {
+  COMPUTER_MAYBE_IN_FLIGHT,
+  MAYBE_RUN,
+} from "@openbot/shared/approval-outcomes";
 import {
   maybeRunAnswerId,
   sanitizeSeededHistory,
@@ -479,12 +482,13 @@ describe("Escouade (#454) : une action d'ordinateur sans réponse", () => {
         toolCalls: [
           call("c_run", "computer_run_command"),
           call("c_look", "computer_snapshot"),
+          call("c_write", "mcp__agenda__create_event"),
         ],
       },
       { id: "u2", role: "user", content: "Alors ?" },
     ]);
 
-  test("quand le serveur l'exécute, elle est gardée et répondue « peut-être exécutée » ; un regard est retiré", () => {
+  test("quand le serveur l'exécute, elle est gardée, peut-être faite ou encore en cours, à ne pas refaire ; un regard est retiré", () => {
     const sanitized = sanitizeSeededHistory(rows(), new Set(), {
       serverRunsComputer: true,
     });
@@ -493,14 +497,25 @@ describe("Escouade (#454) : une action d'ordinateur sans réponse", () => {
       "u1",
       "a1",
       maybeRunAnswerId("c_run"),
+      maybeRunAnswerId("c_write"),
       "u2",
     ]);
     expect(sanitized[1]).toMatchObject({
-      toolCalls: [call("c_run", "computer_run_command")],
+      toolCalls: [
+        call("c_run", "computer_run_command"),
+        call("c_write", "mcp__agenda__create_event"),
+      ],
     });
+    // L'action d'ordinateur n'est pas refaite dans ce tour : le collègue IA dit qu'il ne sait pas.
     expect(sanitized[2]).toMatchObject({
       role: "tool",
       toolCallId: "c_run",
+      content: COMPUTER_MAYBE_IN_FLIGHT,
+    });
+    // Une écriture d'application, elle, se vérifie avant d'être refaite, comme avant.
+    expect(sanitized[3]).toMatchObject({
+      role: "tool",
+      toolCallId: "c_write",
       content: MAYBE_RUN,
     });
   });
@@ -508,6 +523,14 @@ describe("Escouade (#454) : une action d'ordinateur sans réponse", () => {
   test("sur les chemins du navigateur, qui exécute et répare lui-même ses étapes, rien ne change", () => {
     const sanitized = sanitizeSeededHistory(rows());
 
-    expect(sanitized.map((message) => message.id)).toEqual(["u1", "u2"]);
+    expect(sanitized.map((message) => message.id)).toEqual([
+      "u1",
+      "a1",
+      maybeRunAnswerId("c_write"),
+      "u2",
+    ]);
+    expect(sanitized[1]).toMatchObject({
+      toolCalls: [call("c_write", "mcp__agenda__create_event")],
+    });
   });
 });

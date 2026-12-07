@@ -4,6 +4,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
+  COMPUTER_MAYBE_IN_FLIGHT,
   COMPUTER_MAYBE_RUN,
   MAYBE_RUN,
   UNANSWERED,
@@ -287,10 +288,10 @@ test("relue sans « peut-être », une entrée du panneau perd la marque", () =>
  * panneau lisaient cette phrase comme un refus (« Bloqué »).
  */
 test("une action d'ordinateur relue « Maybe run » est peut-être faite, pas refusée", () => {
-  expect(readOutcome(MAYBE_RUN)).toEqual({
+  expect(readOutcome(COMPUTER_MAYBE_IN_FLIGHT)).toEqual({
     ok: false,
     maybeRun: true,
-    reason: MAYBE_RUN,
+    reason: COMPUTER_MAYBE_IN_FLIGHT,
   });
   const [commande] = conversationActivity([
     {
@@ -307,9 +308,16 @@ test("une action d'ordinateur relue « Maybe run » est peut-être faite, pas re
         },
       ],
     },
-    { id: "t4", role: "tool", toolCallId: "cmd-relue", content: MAYBE_RUN },
+    {
+      id: "t4",
+      role: "tool",
+      toolCallId: "cmd-relue",
+      content: COMPUTER_MAYBE_IN_FLIGHT,
+    },
   ]).map((call) => call.did);
   expect(commande).toMatchObject({ kind: "command", maybeDone: true });
   expect(commande).not.toHaveProperty("refused");
-  expect(commande?.output).toStartWith("Peut-être exécuté.");
+  expect(commande?.output).toStartWith(
+    "Peut-être exécuté, ou encore en cours.",
+  );
 });

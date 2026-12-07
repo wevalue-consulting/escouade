@@ -189,6 +189,29 @@ test("Escouade (#454) : une action d'ordinateur arrêtée en route est peut-êtr
   );
 });
 
+/*
+ * Escouade (#454) : dans un tour sans navigateur, une action d'ordinateur restée sans réponse est
+ * peut-être faite, ou encore en cours (le navigateur l'exécute peut-être encore). Vérifier ne voit
+ * pas encore son effet : elle n'est jamais relancée d'office (la règle de #457 et #471). Le collègue
+ * IA ne la refait pas dans ce tour et dit qu'il ne sait pas.
+ */
+test("Escouade (#454) : une action d'ordinateur relue par un tour sans navigateur n'est pas refaite dans ce tour", () => {
+  const { COMPUTER_MAYBE_IN_FLIGHT } = outcomes;
+  expect(COMPUTER_MAYBE_IN_FLIGHT).toStartWith("Maybe run: ");
+  expect(outcomes.isMaybeRun(COMPUTER_MAYBE_IN_FLIGHT)).toBe(true);
+  expect(COMPUTER_MAYBE_IN_FLIGHT).toContain("may still be in progress");
+  expect(COMPUTER_MAYBE_IN_FLIGHT).toContain(
+    "Do not run it again in this turn; say in your answer that you do not know whether it happened.",
+  );
+  expect(COMPUTER_MAYBE_IN_FLIGHT).not.toContain("before running it again");
+  expect(outcomeForPerson(COMPUTER_MAYBE_IN_FLIGHT, "fr")).toBe(
+    "Peut-être exécuté, ou encore en cours. Aucun résultat n'est revenu pour cette action d'ordinateur : le collègue IA ne la refait pas de lui-même.",
+  );
+  expect(outcomeForPerson(COMPUTER_MAYBE_IN_FLIGHT)).toBe(
+    "Maybe done, or still in progress. No result came back for this computer action: the Bot does not run it again on its own.",
+  );
+});
+
 test("Escouade (#454) : un appel resté sans réponse se lit en français, raison comprise", () => {
   expect(outcomeForPerson(outcomes.UNANSWERED, "fr")).toBe(
     "Non exécuté : aucun résultat n'est revenu pour cet appel avant que la conversation ne continue.",
