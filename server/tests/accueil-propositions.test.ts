@@ -17,6 +17,7 @@ import { accueilRoutes } from "../src/accueil/routes";
 import type { AppVariables } from "../src/auth/guards";
 import {
   loadTenantPackage,
+  STARTER_SUGGESTION_TITLE_MAX,
   type StarterSuggestion,
   validateTenantPackage,
 } from "../src/tenant-package";
@@ -513,7 +514,7 @@ describe("pour chaque personne : ce que le serveur retient", () => {
       TACHES_GENERALES.map((tache) => ({ agentId: "docs", ...tache })),
     );
     expect(accueil.propositions.map(({ title }) => title)).toEqual([
-      "Résumer un texte",
+      "Faire la synthèse d'un document",
       "Reformuler un courrier",
       "Extraire les dates d'un texte",
     ]);
@@ -591,5 +592,56 @@ describe("pour chaque personne : ce que le serveur retient", () => {
     const body = (await response.json()) as { accueil: { cible: string } };
     expect(body.accueil.cible).toBe("chef");
     expect(seen).toEqual([{ id: "alice", role: "user" }]);
+  });
+});
+
+/*
+ * Escouade (#576) : la synthèse d'un document, première tâche d'un agent. Sans application
+ * connectée, une proposition lui demande de JOINDRE son document, pas seulement d'en coller le
+ * texte, et de faire porter à chaque chiffre la page d'où il vient (guide, « Faire la synthèse d'un
+ * document »).
+ */
+describe("sans application connectée : joindre un document à synthétiser (#576)", () => {
+  test("la première tâche générale demande de joindre un document, la page de chaque chiffre, et « à vérifier » pour le reste", () => {
+    const [synthese] = TACHES_GENERALES;
+    expect(synthese?.title).toBe("Faire la synthèse d'un document");
+    expect(synthese?.message).toMatch(
+      /Je vais joindre un document à mon prochain message/,
+    );
+    // Coller reste possible : un texte sans fichier se synthétise de même.
+    expect(synthese?.message).toMatch(/ou en coller le texte/);
+    expect(synthese?.message).toMatch(
+      /chaque chiffre, date ou nom, indiquez entre parenthèses la page d'où il vient/,
+    );
+    expect(synthese?.message).toMatch(/marquez-le « à vérifier »/);
+    for (const { title } of TACHES_GENERALES)
+      expect(title.length).toBeLessThanOrEqual(STARTER_SUGGESTION_TITLE_MAX);
+  });
+
+  test("le paquet livré, sans application connectée : une proposition montrée demande de joindre le document", async () => {
+    // Le paquet livré a des propositions sans application (`tools: []`), toujours retenues : les
+    // tâches générales ne s'y montrent pas. C'est donc une des siennes qui doit le demander.
+    quiet();
+    const loaded = await loadTenantPackage(SERVICE_PUBLIC);
+    const agents = loaded.agents as {
+      id: string;
+      starterSuggestions?: StarterSuggestion[];
+    }[];
+    const accueil = await createAccueil({
+      paquet: agents,
+      collegues: async () => agents.map(({ id }) => profil(id)),
+      chefDEquipe: async () => false,
+      serveurs: async () => [],
+      connexions: async () => new Set<string>(),
+    }).pour(PERSONNE);
+    const jointes = accueil.propositions.filter(({ message }) =>
+      /\bjoindre un (?:document|texte publié) /.test(message),
+    );
+    expect(jointes.map(({ title }) => title)).toEqual([
+      "Synthétiser un texte publié",
+    ]);
+    expect(jointes[0]?.message).toMatch(
+      /avec la référence du texte et sa page/,
+    );
   });
 });

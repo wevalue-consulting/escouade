@@ -94,10 +94,12 @@ agents:
       - find-a-document
       - check-a-claim
     starter_suggestions:
+      # Escouade (#576) : joint en PDF, le texte arrive page par page ; chaque point porte sa page.
       - title: Synthétiser un texte publié
         message: >-
-          Je vais coller un texte publié dans mon prochain message. Faites-en une synthèse :
-          l'essentiel en une phrase, puis ce qui change pour le service, avec la référence du texte.
+          Je vais joindre un texte publié à mon prochain message (un PDF), ou en coller le texte.
+          Faites-en une synthèse : l'essentiel en une phrase, puis ce qui change pour le service,
+          chaque point avec la référence du texte et sa page.
         tools: []
   - id: knowledge
     name: Documentation

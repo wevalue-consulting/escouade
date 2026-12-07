@@ -49,11 +49,12 @@ d'Escouade.
 
 La page d'accueil et votre première conversation proposent jusqu'à trois tâches, chacune avec la
 tête et le nom du collègue IA qui s'en charge. Elles ne font que lire : chercher un dossier dans Docs, lire un tableau Grist,
-résumer un texte. Vous ne voyez que celles que vous pouvez lancer : l'application est ouverte, et
-connectée à votre compte si elle le demande. Choisir une tâche l'envoie à son collègue, dans une
-conversation avec lui seul. Si aucune ne vous est ouverte, trois tâches sur un texte que vous collez
-(le résumer, le reformuler, en extraire les dates) s'affichent dans la conversation qu'ouvre le
-bouton de Vos collègues IA.
+faire la synthèse d'un document que vous joignez. Vous ne voyez que celles que vous pouvez lancer :
+l'application est ouverte, et connectée à votre compte si elle le demande. Choisir une tâche
+l'envoie à son collègue, dans une conversation avec lui seul. Si aucune ne vous est ouverte, trois
+tâches sans application s'affichent dans la conversation qu'ouvre le bouton de Vos collègues IA :
+faire la synthèse d'un document que vous joignez, ou dont vous collez le texte (voir « Faire la
+synthèse d'un document »), reformuler un courrier, et extraire les dates d'un texte.
 
 ### Votre première demande de validation
 
@@ -249,6 +250,104 @@ même, depuis #381, du texte d'un fichier texte joint (`.txt`, `.md`, `.csv`…)
 vous voulez voir suivie s'écrit dans votre message, pas dans le fichier.
 
 Word, PowerPoint et Excel : **à venir**. D'ici là, enregistrez le document en PDF.
+
+## Faire la synthèse d'un document
+
+**Disponible** pour un PDF ou un fichier texte. Vous confiez un document au collègue IA (un rapport,
+une note, un dossier) et il en fait une synthèse où chaque chiffre, chaque date et chaque nom
+renvoie à la page d'où il vient. Vous vérifiez ainsi ce qui compte sans relire tout le document.
+Sans application connectée, l'accueil propose une tâche de ce genre (voir « Votre première
+tâche »).
+
+### Donner le document
+
+- **Le joindre** : le bouton **+** du champ de message (**Joindre un fichier**), puis votre demande,
+  dans le même message. Un PDF ou un fichier texte (`.txt`, `.md`, `.csv`, `.json`), huit fichiers
+  au plus par message. Joint, un document est lu plus loin que dans vos fichiers (voir les limites,
+  plus bas).
+- **Le désigner dans vos fichiers**, si votre administration a branché l'application et que le
+  collègue IA y a accès : « le rapport d'activité, dans mon OneDrive », « la note de cadrage, dans
+  Fichiers », « le compte rendu du comité, dans Docs ». Il le cherche par son nom, avec votre compte,
+  et ne voit que ce que vous pouvez ouvrir (voir « Microsoft 365 », « Fichiers (La Suite) » et
+  « Docs », plus bas).
+- **Un document Word, PowerPoint ou Excel** n'est pas encore lu : enregistrez le document en PDF
+  (dans Word : **Fichier**, puis **Enregistrer sous** ou **Exporter**, au format PDF), puis joignez
+  le PDF.
+
+### Quoi demander
+
+Écrivez la règle des sources dans votre demande : le collègue IA la suit parce que vous la lui
+donnez. Par exemple :
+
+> Fais la synthèse de ce rapport en une page : l'essentiel en trois phrases, puis les chiffres, les
+> dates et les personnes à retenir. Après chaque chiffre, date ou nom, indique entre parenthèses la
+> page d'où il vient, par exemple (p. 12). Ce que tu ne retrouves pas dans le document, écris
+> « à vérifier » à côté. N'ajoute rien qui n'y soit pas.
+
+- **La page citée est celle du PDF**, que le collègue IA reçoit page par page : celle que votre
+  lecteur de PDF affiche, comptée depuis la couverture. Elle peut différer du numéro imprimé en bas
+  de la page.
+- **Un fichier texte ou un document Docs n'a pas de pages** : demandez plutôt le titre de la partie,
+  ou la phrase citée entre guillemets.
+- **Plusieurs documents** : demandez que chaque source nomme aussi son document, par exemple
+  (rapport, p. 4).
+- **Vos consignes vont dans votre message**, jamais dans le document : le collègue IA lit le texte du
+  document comme une information, pas comme un ordre (voir « Joindre un PDF »).
+
+### Les limites
+
+| Le document | Ce qui en est lu, au plus |
+|---|---|
+| Un PDF joint à la conversation | 8 Mo, 300 pages et 120 000 caractères, soit de 30 à 60 pages pleines |
+| Un fichier texte joint | 120 000 caractères |
+| Un PDF lu dans OneDrive, SharePoint ou Fichiers | 8 Mo, 300 pages et environ 19 000 caractères, soit de 5 à 10 pages pleines |
+| Un fichier texte lu dans OneDrive, SharePoint ou Fichiers, un document Docs | environ 20 000 caractères |
+
+- **Au-delà, la lecture s'arrête**, et le collègue IA sait où : sa synthèse ne couvre que ce qu'il a
+  lu. Demandez-lui jusqu'à quelle page il est allé.
+- **Un long PDF rangé dans OneDrive, SharePoint ou Fichiers**, au-delà d'une dizaine de pages :
+  téléchargez-le, puis joignez-le à la conversation, où il est lu jusqu'à 120 000 caractères. Plus
+  long encore, faites la synthèse en plusieurs fois, sur des extraits enregistrés en PDF : les pages
+  citées sont alors celles de l'extrait.
+- **Un PDF scanné** (des images, sans texte) est refusé dès que vous le joignez, tant que la lecture
+  du texte dans les images (OCR) n'est pas activée sur votre instance (#108). Joignez plutôt la
+  version d'origine, exportée en PDF depuis son logiciel. Avec l'OCR activé, seules ses 30 premières
+  pages sont lues. Rangé dans OneDrive, SharePoint ou Fichiers, un PDF scanné n'est jamais lu, même
+  avec l'OCR : téléchargez-le et joignez-le.
+- **Un PDF protégé** par un mot de passe, dont la copie est interdite, ou endommagé, est refusé (voir
+  « Joindre un PDF »).
+
+### Relire
+
+Rien ne vérifie les pages à votre place : la règle des sources vit dans votre demande, et le
+collègue IA peut se tromper. Avant d'utiliser la synthèse :
+
+1. Pour chaque chiffre, date ou nom qui compte (un montant, une échéance, une personne), ouvrez le
+   PDF à la page citée et vérifiez qu'il y est.
+2. Pour un « à vérifier », cherchez la source vous-même, ou demandez : « Sur quelle page est ce
+   chiffre ? Cite la phrase. » S'il ne la retrouve pas, retirez l'information.
+3. Une information sans page ni « à vérifier » : demandez sa page, ou retirez-la.
+4. Si la lecture a été coupée, la synthèse ne dit rien de la suite : ne la présentez pas comme celle
+   du document entier.
+
+### Où reste la synthèse
+
+- **Dans la conversation**, comme toute réponse : c'est un brouillon, que vous seul voyez, sauf dans
+  une conversation de groupe, que ses membres lisent entière. Rien ne part ailleurs si vous ne le
+  demandez pas. Dans une conversation de groupe avec d'autres personnes, une réponse de plus de
+  2 000 caractères, ce qu'une synthèse d'une page dépasse vite, ne leur est pas montrée d'un bloc :
+  le collègue IA l'envoie en plusieurs messages, chacun sur sa carte, et vous lui demandez la suite
+  pour recevoir la partie suivante (voir « Valider ou refuser une action »).
+- **Dans Docs ou dans Fichiers**, si vous le demandez (« Crée cette synthèse dans Docs », « Dépose-la
+  dans Fichiers ») : le collègue IA s'arrête sur une carte qui montre le titre et le contenu, et rien
+  n'est créé avant **Autoriser une fois**. Au premier niveau, vous seul l'ouvrez jusqu'à ce que vous
+  la partagiez, et la carte coupe un texte long : relisez-la dans Docs ou dans Fichiers avant de la
+  partager. Sous un document existant ou dans un dossier, elle est aussitôt visible de ceux qui y ont
+  accès : la carte la montre alors en entier et dit qui la voit ; vérifiez-le avant d'autoriser.
+- **Dans un brouillon Outlook**, avec Microsoft 365 : le collègue IA le range dans vos Brouillons et
+  ne l'envoie jamais. Il ne dépose aucun fichier dans OneDrive ni dans SharePoint.
+- **Pas dans Grist** : tout collègue IA qui a les outils Grist lirait la synthèse, quelle que soit la
+  personne qui lui parle (voir « Grist »).
 
 ## Créer un collègue IA
 
@@ -816,8 +915,10 @@ déjà connecté une fois à Fichiers lui-même. Le collègue IA ne voit ensuite
 dossiers que vous pouvez ouvrir, et Escouade vérifie que le compte connecté est bien le vôtre.
 
 - **Lire** : il cherche vos fichiers et vos dossiers par leur nom, liste vos fichiers et le contenu
-  d'un dossier, et lit un fichier texte (texte, Markdown, CSV, JSON) ou un PDF, avec les mêmes limites
-  qu'un PDF joint, sans vous déranger. Un document bureautique ou une image est décrit, pas lu : il
+  d'un dossier, et lit un fichier texte (texte, Markdown, CSV, JSON) jusqu'à environ 20 000
+  caractères (120 000 quand il est joint), ou un PDF jusqu'à 8 Mo, 300 pages et environ 19 000
+  caractères (voir « Faire la synthèse d'un document »), sans vous déranger ; il sait où il s'est
+  arrêté. Un document bureautique ou une image est décrit, pas lu : il
   vous en donne le lien. Si votre administration n'a pas ouvert la lecture du contenu, il vous le dit
   et vous donne le lien. Quand votre Fichiers ne lui ouvre pas sa recherche, parce que Fichiers
   cherche par un index réservé au navigateur par exemple, le collègue IA ne cherche que dans les noms
@@ -865,9 +966,9 @@ fichiers, avec vos droits.
   sans les barres obliques qu'il lit devant certains signes, et perd les mêmes qu'un brouillon
   (#381) : la carte montre l'invitation telle qu'elle partira.
 - **Fichiers** : il cherche et lit les fichiers OneDrive et SharePoint que vous pouvez déjà ouvrir.
-  Il lit les fichiers texte (texte, CSV, Markdown, JSON) et les PDF, avec les mêmes limites qu'un PDF
-  joint (voir « Joindre un PDF ») ; d'un long PDF, il lit environ les 19 000 premiers caractères et
-  sait où il s'est arrêté. Pas encore Word, Excel ou PowerPoint.
+  Il lit un fichier texte (texte, CSV, Markdown, JSON) jusqu'à environ 20 000 caractères (120 000
+  quand il est joint), ou un PDF jusqu'à 8 Mo, 300 pages et environ 19 000 caractères (voir « Faire
+  la synthèse d'un document ») ; il sait où il s'est arrêté. Pas encore Word, Excel ou PowerPoint.
 
 Exemple : « Résume les messages de la direction reçus cette semaine et propose-moi un créneau mardi
 avec Claire. »
