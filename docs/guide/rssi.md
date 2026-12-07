@@ -160,10 +160,14 @@ ligne.
   qui nommerait le compte d'une autre personne est refusé, pour toute application, avant tout échange
   de jeton et inscrit au registre (`refusal: "another_persons_account"`). L'accord « Autoriser une
   fois » de la personne n'est dépensé que par l'appel qui part, après le don, les règles et la
-  validation : un appel refusé ne le consomme pas. L'ajout par adresse est refusé sur tout
-  `googleapis.com`, pas seulement `www.googleapis.com`, où Google sert la même API Drive. Une connexion ne se termine que dans le navigateur qui l'a
-  commencée (cookie lié à l'état) : un lien de consentement transmis à une autre personne ne range
-  jamais son compte sous le nom de la première.
+  validation : un appel refusé ne le consomme pas. Cet appel n'est pas pour autant le premier échange
+  avec le fournisseur. La lecture faite avec le compte de la personne pour préparer la carte de
+  validation (par exemple le document parent pour Docs, le dossier pour Fichiers) part sur cet accord
+  sans le dépenser : elle fait partie de l'action. Si la personne refuse la validation, l'accord lui
+  reste. L'ajout par adresse est refusé sur tout `googleapis.com`, pas seulement
+  `www.googleapis.com`, où Google sert la même API Drive. Une connexion ne se termine que dans le
+  navigateur qui l'a commencée (cookie lié à l'état) : un lien de consentement transmis à une autre
+  personne ne range jamais son compte sous le nom de la première.
 - **Le compte rendu au retour d'un consentement (#74)** : pour Docs, Fichiers (#76), Google Drive et
   Notion, Escouade demande au fournisseur, avec le jeton d'accès que l'échange du code vient de
   rendre, à qui est ce compte, et compare son adresse à celle de la personne d'Escouade (sans tenir

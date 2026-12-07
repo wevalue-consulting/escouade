@@ -2424,7 +2424,10 @@ compris par une tâche programmée ou une consultation. L'ajout par adresse est 
 **« Autoriser une fois ».** Sur le collègue IA d'équipe d'un autre, l'accord d'une fois de la
 personne n'est dépensé que par l'appel qui part vraiment, après le don, les règles et sa validation.
 Un appel qu'une règle refuse, ou une écriture qui attend encore sa validation, le lui laisse ; une
-écriture qu'elle valide part sur cet accord (#601).
+écriture qu'elle valide part sur cet accord (#601). La lecture faite avec le compte de la personne
+pour préparer la carte de validation (par exemple le document parent pour Docs, le dossier pour
+Fichiers) part sur cet accord sans le dépenser : elle fait partie de l'action. Si la personne refuse
+la validation, l'accord lui reste.
 
 **Ce qu'il faut.** Un projet Google Cloud de l'administration, où vous posez trois choses :
 

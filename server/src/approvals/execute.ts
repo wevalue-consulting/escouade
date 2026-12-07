@@ -61,9 +61,10 @@ export type ApprovedActionDependencies = {
   /**
    * Escouade (#601) : spends the teammate's one-time consent that `credentialActorFor` only read,
    * once the approved call has passed its gates and goes out. See `spendOneTimeConsent` in
-   * team-bots/team-bots.ts.
+   * team-bots/team-bots.ts. Required with `credentialActorFor`: wired without it, a one-time
+   * consent would never be spent.
    */
-  spendOneTimeConsent?(
+  spendOneTimeConsent(
     actorId: string,
     botId: string,
     ref: string,

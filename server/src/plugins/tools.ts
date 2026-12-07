@@ -508,22 +508,29 @@ function researchGuidance(providers: ResearchProvider[]): string[] {
  * is owed a sentence about what was blocked; an exception here ends the run with nothing said, and
  * the refusal is already in the audit trail either way.
  */
-export async function grantedTools(options: {
-  store: PluginStore;
-  botId: string;
-  actorId: string;
-  initiator?: AuditInitiator;
-  /**
-   * Whose account a call reaches, asked at each call; see `callTool`'s `credentialActorId`. Always
-   * the asker since #601, or a refusal: their consent on somebody else's Team Bot.
-   */
-  credentialActorFor?: (ref: string) => Promise<string>;
-  /**
-   * Escouade (#601) : spends the one-time consent `credentialActorFor` only read, handed to the
-   * call as `beforeVendorCall`, so it is spent as the call goes out and not before its gates.
-   */
-  spendOneTimeConsent?: (ref: string) => Promise<void>;
-}): Promise<GrantedTool[]> {
+export async function grantedTools(
+  options: {
+    store: PluginStore;
+    botId: string;
+    actorId: string;
+    initiator?: AuditInitiator;
+  } & (
+    | { credentialActorFor?: undefined; spendOneTimeConsent?: undefined }
+    | {
+        /**
+         * Whose account a call reaches, asked at each call; see `callTool`'s `credentialActorId`.
+         * Always the asker since #601, or a refusal: their consent on somebody else's Team Bot.
+         */
+        credentialActorFor: (ref: string) => Promise<string>;
+        /**
+         * Escouade (#601) : spends the one-time consent `credentialActorFor` only read, handed to
+         * the call as `beforeVendorCall`, so it is spent as the call goes out and not before its
+         * gates. The two go together: wired without it, a one-time consent would never be spent.
+         */
+        spendOneTimeConsent: (ref: string) => Promise<void>;
+      }
+  ),
+): Promise<GrantedTool[]> {
   const {
     store,
     botId,

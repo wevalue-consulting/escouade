@@ -51,6 +51,7 @@ function harness(overrides: Partial<ApprovedActionDependencies> = {}) {
       return { text: "Handed over to Research Desk.", isError: false };
     },
     credentialActorFor: async () => "answer-of-the-credential-rules",
+    spendOneTimeConsent: async () => {},
     ...overrides,
   } as ApprovedActionDependencies;
   return { execute: createApprovedActionExecutor(deps), calls, coordination };
@@ -174,20 +175,25 @@ test("re-checking an approved Team Bot call does not spend the teammate's one-ti
     continuation: continuation("gmail_send_email", args),
   };
   const action = approvalAction(candidate);
-  // A one-time consent: the first resolution spends it, any later one is refused.
+  // A one-time consent (#601): reading it spends nothing, the call that goes out spends it, once.
   let consents = 1;
+  const refused = () =>
+    new Error("This Team Bot wants to use your own gmail account.");
   const { execute, calls } = harness({
     credentialActorFor: async () => {
-      if (consents-- <= 0)
-        throw new Error("This Team Bot wants to use your own gmail account.");
+      if (consents <= 0) throw refused();
       return "teammate";
     },
-    // As the plugin store does: the approval gate first, then the call. Under the re-check the gate
-    // reports the action instead of letting it act.
-    callTool: async (input: unknown) => {
+    spendOneTimeConsent: async () => {
+      if (consents-- <= 0) throw refused();
+    },
+    // As the plugin store does: the approval gate first, then the spend as the call goes out. Under
+    // the re-check the gate reports the action instead of letting it act.
+    callTool: async (input) => {
       await service.gate(candidate).catch((error: Error) => {
         if (error.constructor.name === "ApprovalValidated") throw error;
       });
+      await input.beforeVendorCall?.();
       calls.push(input);
       return { text: "sent", isError: false };
     },
