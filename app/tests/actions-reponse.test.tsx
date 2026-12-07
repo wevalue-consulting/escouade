@@ -168,17 +168,36 @@ test("Retry sits under the last answer only, and asks again from the keyboard", 
   expect(within(first).queryByRole("button", { name: "Retry" })).toBeNull();
   const retry = within(last).getByRole("button", { name: "Retry" });
 
-  // Reached with Tab, pressed with Enter: a real button in the tab order.
+  // Focused, then pressed with Enter: a real button, which the keyboard can use.
   const person = userEvent.setup({ document: view.container.ownerDocument });
   retry.focus();
   await person.keyboard("{Enter}");
   expect(retried).toEqual([1]);
 });
 
-test("a failed turn keeps Retry under its reason, and only there", () => {
+test("a turn stopped before its first word offers no Retry under the answer before it", () => {
+  // The person pressed Stop before the Bot wrote anything: no failure, and the last answer answers
+  // the request before. Retry there would run the last request again, under the wrong answer.
   const view = render(
     <ChatTranscript
       messages={[...THREAD, user("u3", "And the minutes?")]}
+      onRetry={() => {}}
+      restoring={false}
+    />,
+  );
+  expect(groups(view)).toHaveLength(2);
+  expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+test("a failed turn keeps Retry under its reason, and only there", () => {
+  // A part of an answer came before the failure: it is the last answer, and still has no Retry.
+  const view = render(
+    <ChatTranscript
+      messages={[
+        ...THREAD,
+        user("u3", "And the minutes?"),
+        bot("a3", "Here is the no"),
+      ]}
       onRetry={() => {}}
       restoring={false}
       stopped="Your model provider is having problems right now."
