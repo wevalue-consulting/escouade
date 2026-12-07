@@ -196,6 +196,10 @@ describe("la phrase exacte de error, recopiée de main", () => {
       "guidance.no_history",
       "This deployment keeps no requests to test against.",
     ],
+    [
+      "guidance.nothing_to_replay",
+      "You haven't decided any requests to test the guidance on yet. The test replays only your own requests.",
+    ],
   ];
 
   for (const [code, sentence] of fixed) {

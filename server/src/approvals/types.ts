@@ -396,6 +396,17 @@ export type ApprovalPolicyStore = {
    */
   recentRequests?(limit: number): Promise<ApprovalRecord[]>;
   /**
+   * The newest requests of one person, for the replay of the admin's guidance for auto-review over
+   * the admin's own requests. Optional so older fakes keep working.
+   *
+   * Escouade (#646) : le banc des consignes ne lit que les demandes de celui qui le lance. Une consigne
+   * faite exprès devinait le contenu des demandes des autres, ligne par ligne ou par un total.
+   */
+  recentRequestsOf?(
+    ownerUserId: string,
+    limit: number,
+  ): Promise<ApprovalRecord[]>;
+  /**
    * The admin's guidance for auto-review, or null for none. Read by the gate for every review and by
    * the admin's screen; never part of what members read. Optional so older fakes keep working.
    */

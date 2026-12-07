@@ -9,6 +9,7 @@ import {
 import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
+  claimsToBeSpreadsheet,
   officeFileRefusal,
 } from "../documents/office-text";
 import { surUneLigne } from "../documents/pdf-text";
@@ -712,8 +713,13 @@ async function appeler(
     const office =
       !exportAs && claimsToBeOffice(file.mimeType, file.name ?? "");
     const shownName = markdownText(sansAdresse(oneLine(file.name)) || fileId);
-    // Un Google Sheets s'exporte en texte : ses feuilles n'ont pas de rang à donner.
-    if (asked.start !== undefined && !office)
+    // Escouade (#658) : un départ de classeur sur un fichier qui ne se dit pas classeur Excel ou
+    // OpenDocument est refusé avant le téléchargement. Un Google Sheets s'exporte en texte : ses
+    // feuilles n'ont pas de rang à donner.
+    if (
+      asked.start !== undefined &&
+      !(office && claimsToBeSpreadsheet(file.mimeType, file.name ?? ""))
+    )
       return sheetStartRefusal(shownName);
     if (
       !exportAs &&

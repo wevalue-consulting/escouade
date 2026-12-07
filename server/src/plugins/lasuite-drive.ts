@@ -26,6 +26,7 @@ import {
 import {
   claimsToBeLegacyOffice,
   claimsToBeOffice,
+  claimsToBeSpreadsheet,
   officeFileRefusal,
 } from "../documents/office-text";
 import { avecArret, delaiOuArret, phraseAppelArrete } from "./arret-des-appels";
@@ -951,7 +952,12 @@ async function appeler(
      * L'ancien format binaire (`.doc`, `.xls`) est refusé avant, en le disant.
      */
     const office = !pdf && claimsToBeOffice(mimeType, name);
-    if (asked.start !== undefined && !office)
+    // Escouade (#658) : un départ de classeur sur un fichier qui ne se dit pas classeur (texte, PDF,
+    // document Word ou OpenDocument) est refusé avant le téléchargement.
+    if (
+      asked.start !== undefined &&
+      !(office && claimsToBeSpreadsheet(mimeType, name))
+    )
       return { ...sheetStartRefusal(inline), identifiers };
     if (!pdf && !office && claimsToBeLegacyOffice(mimeType, name)) {
       return {

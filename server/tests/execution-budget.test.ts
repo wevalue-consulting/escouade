@@ -6,9 +6,10 @@
  * Graph de #27, puis le calcul que le guide fait lancer sur l'ordinateur du collègue IA.
  *
  * Ce que ces tests tiennent :
- * - la coupe que le guide annonce, mesurée sur le vrai chemin de lecture d'un fichier de OneDrive :
- *   combien de lignes de l'export détaillé arrivent entières, en CSV et en classeur Excel, et ce que
- *   le modèle reçoit ;
+ * - la lecture que le guide annonce, mesurée sur le vrai chemin de lecture d'un fichier de OneDrive :
+ *   l'export détaillé en CSV lu entier en trois appels, en lignes entières, ni coupées ni lues deux
+ *   fois (#651), la note de chaque appel, et ce que le modèle reçoit ; le même export en classeur
+ *   Excel, coupé plus tôt ;
  * - les deux fichiers au chapitre passent entiers ;
  * - le script du guide, lancé sur la copie de ce que le collègue IA a lu, écrit les valeurs du
  *   tableau « Relire la note », recalculées ici sans lui ;
@@ -22,11 +23,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { XLSX_MIME } from "@openbot/shared/attachments";
-import { MAX_RESULT_CHARS } from "../src/plugins/mcp";
+import { MAX_RESULT_CHARS, type McpCallResult } from "../src/plugins/mcp";
 import { callTool } from "../src/plugins/microsoft-graph";
 import { vendorAnswer } from "../src/plugins/tools";
 import { MAX_INSTRUCTION_CODE_POINTS } from "../src/routines/store";
-import { isMarkedUntrusted } from "../src/untrusted-content";
+import { isMarkedUntrusted, markUntrusted } from "../src/untrusted-content";
 import { xlsx, xrow } from "./fixtures/office";
 import { type FakeFile, startFakeMicrosoft } from "./support/fake-microsoft";
 
@@ -134,8 +135,12 @@ const alice = {
   token: fake.issueAccessToken("alice"),
   actorId: "alice-finances",
 };
-const lire = (itemId: string) =>
-  callTool(alice, "read_file", { driveId: DRIVE, itemId });
+const lire = (itemId: string, startLine?: number) =>
+  callTool(alice, "read_file", {
+    driveId: DRIVE,
+    itemId,
+    ...(startLine === undefined ? {} : { startLine }),
+  });
 
 const dossier = mkdtempSync(join(tmpdir(), "execution-budget-"));
 
@@ -193,39 +198,69 @@ function parChapitre(texte: string): Map<string, Record<string, number>> {
 }
 
 describe("la coupe, mesurée sur read_file de Microsoft 365", () => {
-  test("l'export détaillé est coupé au milieu d'une ligne, et le guide dit combien de lignes passent", async () => {
-    const result = await lire("01DETAIL");
-    expect(result.isError).toBe(false);
-    expect(result.truncated).toBe(true);
-    // La note ne dit ni combien il manque, ni comment lire la suite.
-    const NOTE = "\n\n[truncated: the file is longer than this]";
-    expect(result.text).toEndWith(NOTE);
-    expect(result.text.length).toBe(MAX_RESULT_CHARS + NOTE.length);
-
+  test("l'export détaillé se lit entier en trois appels, en lignes entières, ni coupées ni lues deux fois (#651)", async () => {
     const source = lignes(detail);
-    const lu = result.text.slice(0, -NOTE.length).split("\n");
-    expect(lu.slice(0, 2)).toEqual([DETAIL, ""]);
-    const corps = lu.slice(2);
-    let entieres = 0;
-    while (entieres < corps.length - 1 && corps[entieres] === source[entieres])
-      entieres += 1;
-    // Toutes les lignes lues sont entières, sauf la dernière, qui commence la suivante.
-    expect(entieres).toBe(corps.length - 1);
-    const coupee = corps[entieres];
-    expect(source[entieres].startsWith(coupee)).toBe(true);
-    expect(coupee.length).toBeLessThan(source[entieres].length);
+    const lues: string[] = [];
+    const appels: McpCallResult[] = [];
+    let depart: number | undefined;
+    // Chaque appel suit la note du précédent, comme le ferait le modèle ; cinq au plus.
+    while (appels.length < 5) {
+      const result = await lire("01DETAIL", depart);
+      appels.push(result);
+      expect(result.isError).toBe(false);
+      // Le plafond d'un résultat, à chaque appel : la note est en dehors.
+      expect(result.text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+      const [nom, vide, ...corps] = result.text.split("\n");
+      expect([nom, vide]).toEqual([DETAIL, ""]);
+      lues.push(...corps);
+      // La note ne dit ni le nom du fichier, ni rien de son texte.
+      expect(result.note).not.toContain(DETAIL);
+      const suite = result.note?.match(/call read_file with (\{[^}]*\})\.\]$/);
+      if (!suite) break;
+      const appel = JSON.parse(suite[1]);
+      expect(appel).toEqual({
+        driveId: DRIVE,
+        itemId: "01DETAIL",
+        startLine: lues.length + 1,
+      });
+      depart = appel.startLine;
+    }
+    expect(appels.length).toBe(3);
+    // Rien de coupé, rien de lu deux fois, rien de perdu : les lignes du fichier, dans l'ordre.
+    expect(lues).toEqual(source);
 
-    // Sans l'en-tête : les lignes de l'export.
+    // Chaque note dit la dernière ligne lue ; les deux premières, l'appel qui lit la suite.
+    const fin1 = appels[0].text.split("\n").length - 2;
+    const fin2 = fin1 + appels[1].text.split("\n").length - 2;
+    const position = (ligne: number) =>
+      source.slice(0, ligne).join("\n").length;
+    expect(appels[0].note).toStartWith(
+      `[truncated: lines 1 to ${fin1} were read, each one whole, up to character ${position(fin1)} of the file, which goes on. To read the rest, call read_file with `,
+    );
+    expect(appels[1].note).toStartWith(
+      `[truncated: lines ${fin1 + 1} to ${fin2} were read, each one whole, up to character ${position(fin2)} of the file, which goes on.`,
+    );
+    expect(appels[2].note).toBe(
+      `[Lines ${fin2 + 1} to ${source.length} were read, each one whole: the file ends there.]`,
+    );
+    expect(appels.map((a) => a.truncated)).toEqual([true, true, false]);
+
+    // Le guide dit les mêmes nombres. Sans l'en-tête : les lignes de l'export.
     const total = source.length - 1;
-    const passent = entieres - 1;
-    expect({ total, passent }).toEqual({ total: 407, passent: 180 });
-    expect(guide).toContain(`${total} lignes), est coupé`);
-    expect(guide).toContain(`en lit les ${passent} premières lignes entières`);
+    expect(total).toBe(407);
+    expect(guide).toContain(`${total} lignes), se lit entier en trois appels`);
+    expect(guide).toContain(
+      `les lignes 1 à ${fin1}, puis ${fin1 + 1} à ${fin2}, puis ${fin2 + 1} à ${source.length}`,
+    );
 
-    // Ce que le modèle reçoit : le même texte dans l'enveloppe des contenus extérieurs, note comprise.
-    const recu = vendorAnswer(result);
-    expect(isMarkedUntrusted(recu, "connector result")).toBe(true);
-    expect(recu).toContain(`${coupee}${NOTE}\n</`);
+    // Ce que le modèle reçoit : le texte du fichier dans l'enveloppe des contenus extérieurs, la note
+    // après elle, hors d'elle.
+    for (const result of appels) {
+      const recu = vendorAnswer(result);
+      const enveloppe = markUntrusted(result.text, "connector result");
+      expect(isMarkedUntrusted(enveloppe, "connector result")).toBe(true);
+      expect(recu).toBe(`${enveloppe}\n\n${result.note}`);
+    }
   });
 
   test("le même export en classeur Excel est coupé plus tôt : chaque valeur porte sa cellule", async () => {
@@ -240,8 +275,9 @@ describe("la coupe, mesurée sur read_file de Microsoft 365", () => {
     );
     const passent = Math.max(...entieres) - 1;
     expect(passent).toBe(61);
-    expect(result.text).toMatch(
-      /\[Classeur coupé : limite de 19000 caractères atteinte dans la feuille 1 sur 1, à la cellule [A-K]63\./,
+    // Escouade (#658) : la note, hors de l'enveloppe, comme celle d'un fichier texte.
+    expect(result.note).toMatch(
+      /^\[Classeur coupé : limite de 19000 caractères atteinte dans la feuille 1 sur 1, à la cellule [A-K]63\./,
     );
     expect(guide).toContain(`coupé plus tôt, après ${passent} lignes`);
   });
@@ -419,8 +455,9 @@ describe("le calcul du guide, sur l'ordinateur du collègue IA", () => {
   }[] = [
     {
       nom: "la lecture d'un fichier a été coupée",
+      // La copie d'une lecture coupée, note comprise (#651).
       execution: (t) =>
-        `${t.split("\n").slice(0, 6).join("\n")}\n\n[truncated: the file is longer than this]`,
+        `${t.split("\n").slice(0, 6).join("\n")}\n\n[truncated: lines 1 to 4 were read, each one whole, up to character 312 of the file, which goes on.]`,
       message: `${CHAPITRES} : la lecture du fichier a été coupée`,
     },
     {

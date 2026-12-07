@@ -1210,21 +1210,31 @@ phrases, à vous, que le relecteur automatique lit avec chaque action qu'il reli
 sécurité intégrées. **Vérifier les consignes** en fait relire le sens par le modèle du déploiement,
 sans rien enregistrer.
 
-**Sur les décisions récentes** rejoue le relecteur avec ces consignes sur les demandes que les agents
-ont tranchées le plus récemment : 25 par défaut, 50 au plus, un appel au modèle par demande. Le
-bouton dit combien avant de lancer quoi que ce soit, et rien n'est enregistré. Le banc montre :
+**Sur les décisions récentes** rejoue le relecteur avec ces consignes sur **vos propres demandes**,
+celles que vous avez tranchées le plus récemment : 25 par défaut, 50 au plus, un appel au modèle par
+demande. Le bouton dit combien avant de lancer quoi que ce soit, et rien n'est enregistré. Le banc
+montre, à vous seul :
 
-- combien de fois le relecteur aurait été d'accord avec l'agent, et les deux façons de ne pas
-  l'être : laisser passer ce que l'agent a refusé, ou demander ce qu'il a autorisé ;
-- pour chaque demande, comme une ligne du registre, qui l'a faite, le collègue IA, l'action et ce
-  qu'elle visait, ce que l'agent a répondu et ce que le relecteur aurait fait.
+- combien de fois le relecteur aurait été d'accord avec vous, et les deux façons de ne pas l'être :
+  laisser passer ce que vous avez refusé, ou demander ce que vous avez autorisé ;
+- pour chacune de vos demandes, comme une ligne du registre, le collègue IA, l'action et ce qu'elle
+  visait, ce que vous avez répondu, ce que le relecteur aurait fait, et sa raison.
 
-**La raison du relecteur n'apparaît que sur vos propres demandes** (#621). Le relecteur lit les
-arguments d'une demande (la tâche d'un relais, le corps d'un courriel, le texte d'une page), et sa
-raison peut les citer. D'une demande d'une autre personne, le banc ne rend que la décision, comme le
-registre depuis #586 et #620, sauf pour un relais vers un collègue IA privé de la même personne, dont
-le registre garde la raison (#587). Le banc, lui, ne la rend jamais : la réponse de
-`POST /api/approvals/team/guidance/backtest` n'a alors pas de champ `reason`.
+Une ligne le redit sous les résultats : « Seules vos propres demandes sont rejouées. Celles des
+autres personnes ne sont ni rejouées, ni comptées. »
+
+**Les demandes des autres personnes n'y entrent pas** (#646, après #621). Le relecteur lit les
+arguments d'une demande (la tâche d'un relais, le corps d'un courriel, le texte d'une page). Une
+consigne faite exprès, comme « demande avant tout relais dont la tâche parle de X », ferait alors
+lire si la demande d'une autre personne parle de X : par sa ligne, ou par un simple total. Le banc ne
+rejoue donc que les demandes de l'administrateur qui le lance, celui de la session, jamais une
+personne nommée dans la requête. Celles des autres ne sont ni rejouées, ni comptées, ni citées :
+aucune ligne, aucun total, et l'aperçu (`GET /api/approvals/team/guidance/backtest`) ne les compte
+pas non plus.
+
+Si vous n'avez encore tranché aucune demande que le relecteur relirait, l'écran le dit et ne propose
+pas de test, et `POST /api/approvals/team/guidance/backtest` répond 409
+(`guidance.nothing_to_replay`) sans appeler le modèle : jamais un résultat vide.
 
 ## Écrire des règles d'action
 
@@ -1340,6 +1350,18 @@ Le retrait ne couvre pour l'instant que les tâches programmées et la reprise d
 toute personne retirée, avant ou après cette version, ses objectifs et leurs déclencheurs, ses
 réveils, les réponses à ses questions et ses tours de groupe ne relisent pas encore le retrait :
 c'est l'issue #663.
+
+### Déclarer les services
+
+Si vous avez configuré un fournisseur d'identité ou `OPENBOT_ORGANIZATION_AUTH_URL`, déclarez les services dans l'environnement du serveur avant la mise à jour. Cette condition vaut même si personne ne s'est encore connecté. Écrivez par exemple `OPENBOT_SERVICES=Finances,Ressources humaines`. Respectez le nom et la casse des groupes de votre annuaire. Les autres groupes conservent leur usage habituel. Pour un seul service qui rassemble toute l'instance, écrivez `OPENBOT_SERVICES=instance`.
+
+Sans déclaration, le serveur refuse de démarrer avec ce message.
+
+> Plusieurs personnes peuvent se connecter. Déclarez leurs services dans OPENBOT_SERVICES, séparés par des virgules, ou écrivez OPENBOT_SERVICES=instance si toute l'instance forme un seul service.
+
+Dans **Administration → Personnes**, choisissez les services de la personne et cliquez sur **Enregistrer**. Les services sans membre connu sont signalés, y compris si une recherche filtre la liste. Une personne peut relever de plusieurs services. Avec SCIM, modifiez les groupes dans l'annuaire. L'écran les affiche en lecture seule. La personne retrouve ses services dans **Paramètres → Général**. Le registre conserve l'origine et le détail de chaque changement d'appartenance.
+
+Le serveur relit l'appartenance avant chaque décision qui en dépend. Pour une personne sans service, le périmètre prévu comprend ses comptes personnels et les sources communes. La déclaration des services est la première étape du cloisonnement. Vérifiez les contrôles propres à chaque source avant l'ouverture à plusieurs services.
 
 ## Autorisations
 
@@ -2057,6 +2079,13 @@ applications pour toutes, et sur la page d'une application pour les siennes. Cha
 qui est demandé (activer l'application, la donner à un collègue IA, connecter le compte d'équipe),
 qui l'a demandé et quand.
 
+**La ligne se lit pour le collègue IA qu'elle vise (#657).** Elle dit ce que la valider ferait
+maintenant. Une application s'active pour tout le déploiement : activée depuis pour un autre
+collègue IA, une demande « Activer … pour … » ne demande plus que le don, et se lit « Donner … à … ».
+La valider ne fait alors que donner. À l'inverse, une demande « Donner … à … » dont l'application a
+été retirée depuis se lit « Activer … pour … ». La demande elle-même ne change pas : le registre
+garde la sorte qu'elle avait à son dépôt.
+
 **Valider ne donne que les lectures.** **Valider** active l'application s'il le faut, puis donne au
 collègue IA ses actions en lecture seule, et rien qui envoie, écrit ou supprime. La ligne le dit
 avant le clic : « Valider ne donne à … que les actions en lecture seule de … ». Les écritures se
@@ -2064,13 +2093,18 @@ donnent action par action sur la page du collègue IA, sous l'application : la l
 une application sans action en lecture seule, la validation est refusée et le dit ; la demande reste
 en attente.
 
+Un administrateur qui voit la carte d'une application dans une conversation, ou la page d'un
+collègue IA, a le bouton **Donner à …** (ou **Activer et donner à …**) à la place de **Demander
+l'accès**. Il fait ce que fait **Valider**, et ne donne donc que les lectures. Une ligne sous le
+bouton le dit (#657) : « … ne recevra que les actions en lecture seule de … ».
+
 **Un don vaut pour toutes les personnes (#561).** Une application se donne au collègue IA, pas à
 une personne : un seul don vaut pour toutes celles qui lui parlent. Dès qu'un collègue IA reçoit une
-application, par la validation d'une demande, depuis la page de l'application ou par son
-propriétaire, les demandes en attente des autres personnes pour ce collègue IA et cette application
-passent « satisfaites ». Elles quittent la section **Demandes** et ses comptes, et la carte de
-chaque personne montre l'étape suivante (connecter son propre compte, ou rien si l'application est
-prête). Vous n'avez pas à les valider une à une.
+application, par la validation d'une demande, depuis la page de l'application, par son
+propriétaire ou d'office, les demandes en attente des autres personnes pour ce collègue IA et cette
+application passent « satisfaites ». Elles quittent la section **Demandes** et ses comptes, et la
+carte de chaque personne montre l'étape suivante (connecter son propre compte, ou rien si
+l'application est prête). Vous n'avez pas à les valider une à une.
 
 Ne satisfont pas une demande :
 
@@ -2080,6 +2114,12 @@ Ne satisfont pas une demande :
 - un don d'une application hors service (un courtier sans clé, un jeton manquant) : la demande reste
   en attente, et la valider dit ce qui manque.
 
+Les dons d'office (#657) sont ceux que personne ne fait à la main : Routines, que chaque collègue
+IA reçoit au démarrage ou à son premier tour, et dans l'édition personnelle chaque application
+connectée, donnée à chaque collègue IA quand ses actions sont connues. Ils clôturent les demandes
+comme les autres dons. L'import du paquet de déploiement ne donne aucune application (seulement des
+compétences et le droit de consulter d'autres collègues IA) : il n'a aucune demande à clore.
+
 Satisfaire une demande ne donne rien de plus : la demande est seulement fermée. Une demande restée
 en attente d'une version précédente, alors que le collègue IA tenait déjà l'application, part au
 prochain don ou à la prochaine validation qui touche ce collègue IA, même d'une autre application.
@@ -2088,9 +2128,12 @@ prochain don ou à la prochaine validation qui touche ce collègue IA, même d'u
 donné : la ligne `app_access.satisfied` est lancée par « ce déploiement », sans acteur, et la demande
 porte `deployment` comme auteur de sa réponse. Le détail de la ligne, que donnent l'export CSV du
 registre (colonne `payload`) et son API, cite le don qui l'a précédée (`after` : qui l'a fait, par
-où, quelle application, quelles actions, et la demande validée s'il y en a une). Ce don peut porter
-sur une autre application, dans le cas de la demande d'une version précédente. Le détail dit aussi
-ce que le collègue IA tient de l'application demandée (`held`), en lectures et en écritures.
+où, quelle application, quelles actions, et la demande validée s'il y en a une). Pour un don
+d'office, `via` vaut `defaults`, et `by` la marque du don (`openbot:always-on`,
+`openbot:personal-defaults`) ou la personne dont la connexion a fait connaître les actions. Ce don
+peut porter sur une autre application, dans le cas de la demande d'une version précédente. Le détail
+dit aussi ce que le collègue IA tient de l'application demandée (`held`), en lectures et en
+écritures.
 
 **Un accord partiel ferme la demande.** Une seule action donnée suffit, même une écriture : valider
 la demande ne donnerait rien de plus, car la validation ne complète pas une application déjà

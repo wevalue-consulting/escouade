@@ -628,26 +628,26 @@ const MUTANTS: Mutant[] = [
     suites: [GRAPH_SUITE],
   },
   {
-    name: "Microsoft 365 télécharge un fichier qui n'est pas un classeur malgré startSheet",
+    name: "Microsoft 365 télécharge un fichier qui ne se dit pas classeur malgré startSheet",
     group: "suite",
     file: GRAPH,
-    from: "    if (asked.start !== undefined && !office)\n      return { ...sheetStartRefusal(inline), identifiers };\n",
+    from: "    if (\n      asked.start !== undefined &&\n      !(office && claimsToBeSpreadsheet(file.file.mimeType, name))\n    )\n      return { ...sheetStartRefusal(inline), identifiers };\n",
     to: "",
     suites: [GRAPH_SUITE],
   },
   {
-    name: "Fichiers télécharge un fichier qui n'est pas un classeur malgré startSheet",
+    name: "Fichiers télécharge un fichier qui ne se dit pas classeur malgré startSheet",
     group: "suite",
     file: LASUITE_DRIVE,
-    from: "    if (asked.start !== undefined && !office)\n      return { ...sheetStartRefusal(inline), identifiers };\n",
+    from: "    if (\n      asked.start !== undefined &&\n      !(office && claimsToBeSpreadsheet(mimeType, name))\n    )\n      return { ...sheetStartRefusal(inline), identifiers };\n",
     to: "",
     suites: [LASUITE_DRIVE_SUITE],
   },
   {
-    name: "Google Drive exporte un Google Sheets malgré startSheet",
+    name: "Google Drive télécharge ou exporte un fichier qui ne se dit pas classeur malgré startSheet",
     group: "suite",
     file: GOOGLE_DRIVE,
-    from: "    if (asked.start !== undefined && !office)\n      return sheetStartRefusal(shownName);\n",
+    from: '    if (\n      asked.start !== undefined &&\n      !(office && claimsToBeSpreadsheet(file.mimeType, file.name ?? ""))\n    )\n      return sheetStartRefusal(shownName);\n',
     to: "",
     suites: [GOOGLE_DRIVE_SUITE],
   },
@@ -658,6 +658,24 @@ const MUTANTS: Mutant[] = [
     from: ". La ligne de cette cellule, en fin de texte, est coupée ou absente : sa valeur n'y est pas entière`",
     to: "`",
     suites: [SHEETS_SUITE, GRAPH_SUITE],
+  },
+  {
+    name: "un document Word ou OpenDocument passe pour un classeur : il est téléchargé malgré startSheet, au lieu d'être refusé",
+    group: "suite",
+    file: OFFICE_TEXT,
+    from: "    type === XLSX_MIME || type === ODS_MIME || /\\.(?:xlsx|ods)$/i.test(name)",
+    to: "    claimsToBeOffice(claimedType, name)",
+    suites: [GRAPH_SUITE, LASUITE_DRIVE_SUITE, GOOGLE_DRIVE_SUITE],
+  },
+  {
+    name: "la note d'un classeur lu par un connecteur retombe dans l'enveloppe, où une cellule peut l'imiter",
+    group: "suite",
+    file: OFFICE_RESULT,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    from: '    text: [`${head}\\n(${label})`, body]\n      .filter((part) => part !== "")\n      .join("\\n\\n"),\n    isError: false,\n    truncated: read.value.truncated !== false,\n    ...(note === "" ? {} : { note }),',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: le texte du code à muter, pas un gabarit.
+    to: '    text: [`${head}\\n(${label})`, body, note]\n      .filter((part) => part !== "")\n      .join("\\n\\n"),\n    isError: false,\n    truncated: read.value.truncated !== false,',
+    suites: [GRAPH_SUITE],
   },
 ];
 

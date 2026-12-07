@@ -8,9 +8,12 @@
  *   off, and not something else entirely. The same call says, in plain English, what the reviewer will
  *   do differently. It never sees anything about why the words were written, so a reading that
  *   differs from what the admin meant shows the gap before the reviewer acts on it.
- * - Replayed, on request. The reviewer, with these words, over a capped sample of the requests people
- *   decided: where it agrees with them, what it would have let through that they denied, and what it
- *   would have asked about that they allowed. One model call a request, said before it runs.
+ * - Replayed, on request. The reviewer, with these words, over a capped sample of the requests the
+ *   admin who runs it decided: where it agrees with them, what it would have let through that they
+ *   denied, and what it would have asked about that they allowed. One model call a request, said
+ *   before it runs. Escouade (#646) : jamais sur les demandes des autres personnes, ni rejouées ni
+ *   comptées. Une consigne faite exprès (« demande avant tout relais dont la tâche parle de X »)
+ *   ferait sinon lire, par la décision ou par un total, ce que contient la demande d'une autre.
  * - Saved only by the admin's own Save, which reads the words again and refuses them unless they still
  *   read as guidance, then records them on the trail (`approval.guidance_changed`).
  *
@@ -226,12 +229,10 @@ export type GuidanceBacktestRow = {
    * The reviewer's own reason, or why it gave none: only on the admin's own requests.
    *
    * Escouade (#621) : le relecteur lit les arguments de la demande (la tâche d'un relais, le corps
-   * d'un courriel) et sa raison peut les citer. Le banc rejoue les demandes de toutes les personnes,
-   * et celui qui le lance ne lit aucun texte des autres (spec 17, question 12) : d'une demande qui
-   * n'est pas la sienne, la ligne ne rend que la décision codée (`would`, `outcome`), comme la ligne
-   * `approval.evaluated` du registre depuis #586 et #620, sauf pour un relais vers un collègue IA
-   * privé de la même personne, dont le registre garde la raison (`ownerOnly`, #587). Le banc ne la
-   * rend pas, même dans ce cas.
+   * d'un courriel) et sa raison peut les citer. Celui qui lance le banc ne lit aucun texte des autres
+   * (spec 17, question 12). Depuis #646, le banc ne rejoue que ses propres demandes
+   * (`recentRequestsOf`) : cette condition reste une seconde barrière, pour une ligne qui ne serait
+   * pas la sienne.
    */
   reason?: string;
   /** Whether the conversation had words from a person for the reviewer to read. */
@@ -260,7 +261,7 @@ export type GuidanceBacktest = {
 /** Requests replayed by default, and at most. One model call each. */
 export const BACKTEST_SAMPLE = 25;
 const BACKTEST_MAX = 50;
-/** How far back the sample is looked for: the newest requests of every kind, of every person. */
+/** How far back the sample looks: the newest requests of every kind, the admin's own (#646). */
 const BACKTEST_SCAN = 500;
 /** Model calls in flight at once, so 25 take seconds rather than minutes. */
 const BACKTEST_CONCURRENCY = 4;
@@ -446,7 +447,11 @@ const backtestInput = z.strictObject({
  * - `DELETE /`: removes the guidance, with one `approval.guidance_changed` row.
  * - `GET /backtest?limit=`: `{ calls, skippedSafety }`, how many model calls a replay would make.
  *   Makes none.
- * - `POST /backtest`: `{ text, limit? }` in, the replay out. Writes nothing.
+ * - `POST /backtest`: `{ text, limit? }` in, the replay out. Writes nothing. With nothing to replay,
+ *   409 and `guidance.nothing_to_replay`, before any model call.
+ *
+ * Both backtest routes read only the requests of the admin whose session it is (#646), never a person
+ * named in the request.
  */
 export function createReviewerGuidanceRoutes(options: {
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>;
@@ -548,11 +553,15 @@ export function createReviewerGuidanceRoutes(options: {
     return context.json({ guidance: null });
   });
 
-  async function sampleFor(limit: number) {
-    const recent = options.service.store.policy?.recentRequests;
+  /**
+   * Escouade (#646) : les demandes de l'administrateur qui lance le banc, et elles seules. `viewer` est
+   * l'identifiant de sa session (`context.var.actor.id`), jamais une valeur de la requête.
+   */
+  async function sampleFor(viewer: string, limit: number) {
+    const recent = options.service.store.policy?.recentRequestsOf;
     if (!recent)
       throw new ApprovalRefusedError(personError("guidance.no_history"));
-    return guidanceSample(await recent(BACKTEST_SCAN), limit);
+    return guidanceSample(await recent(viewer, BACKTEST_SCAN), limit);
   }
 
   routes.get("/backtest", async (context) => {
@@ -565,7 +574,10 @@ export function createReviewerGuidanceRoutes(options: {
         ),
         400,
       );
-    const { sample, skippedSafety } = await sampleFor(limit);
+    const { sample, skippedSafety } = await sampleFor(
+      context.var.actor.id,
+      limit,
+    );
     return context.json({ calls: sample.length, skippedSafety });
   });
 
@@ -585,8 +597,13 @@ export function createReviewerGuidanceRoutes(options: {
         503,
       );
     const { sample, skippedSafety } = await sampleFor(
+      context.var.actor.id,
       input.limit ?? BACKTEST_SAMPLE,
     );
+    // Escouade (#646) : rien à rejouer. Un résultat vide laisserait croire que le relecteur n'a pas
+    // répondu : la route dit plutôt qu'il n'y a aucune demande, sans appeler le modèle.
+    if (sample.length === 0)
+      return context.json(personError("guidance.nothing_to_replay"), 409);
     const [teamRules, team] = await Promise.all([
       policyStore.teamRules(),
       policyStore.teamSettings(),

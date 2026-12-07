@@ -71,14 +71,7 @@ export const users = pgTable("users", {
     .$type<Partial<UserPreferences>>()
     .notNull()
     .default({}),
-  /**
-   * The person's groups, for a group-based rule to be evaluated against.
-   *
-   * Empty on every row: no sign-in path, claim mapping or admin screen writes this, and nothing
-   * reads it. It is the other half of `channels.allowedGroups`, and #82 is about the pair. Anything
-   * that starts deciding access on a group has to populate this first, or it decides on an empty
-   * list for everybody.
-   */
+  /** Groupes de l'annuaire. SCIM les projette. Sans SCIM, l'administrateur règle les services déclarés. */
   groups: text("groups").array().notNull().default([]),
   /**
    * Where this person is in first-run onboarding.

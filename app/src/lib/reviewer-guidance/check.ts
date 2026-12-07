@@ -34,8 +34,8 @@ export async function checkReviewerGuidance(
 }
 
 /**
- * The reviewer, with these words, over the requests people decided. One model call a request, so it
- * runs only when the admin asks, after being told how many. Writes nothing.
+ * The reviewer, with these words, over the requests the admin decided, theirs only (#646). One model
+ * call a request, so it runs only when the admin asks, after being told how many. Writes nothing.
  */
 export async function backtestReviewerGuidance(
   text: string,

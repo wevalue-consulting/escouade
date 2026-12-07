@@ -526,6 +526,21 @@ export function claimsToBeOffice(
   );
 }
 
+/**
+ * Escouade (#658) : un fichier qui se dit classeur Excel ou OpenDocument, par son type annoncé ou par
+ * son nom. C'est ce qui admet `startSheet` et `startCell` avant le téléchargement : un texte, un PDF
+ * ou un document Word ou OpenDocument est refusé avec eux, comme `startLine` hors d'un texte (#651).
+ */
+export function claimsToBeSpreadsheet(
+  claimedType: string | undefined,
+  name: string,
+): boolean {
+  const type = mediaTypeOf(claimedType ?? "");
+  return (
+    type === XLSX_MIME || type === ODS_MIME || /\.(?:xlsx|ods)$/i.test(name)
+  );
+}
+
 /** Les types des anciens formats binaires, que l'on refuse en le disant. */
 const LEGACY_MIME: ReadonlySet<string> = new Set([
   "application/msword",

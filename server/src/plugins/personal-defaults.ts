@@ -17,10 +17,21 @@ import {
 } from "../db/schema/plugins";
 import { currentEdition } from "../edition";
 import { catalogueEntry, catalogueOffered } from "./catalogue";
+import { settleAfterGrant } from "./settle-after-grant";
+import type { PluginStore } from "./store";
 
 type ListedTool = { ref: string };
 
-type Store = {
+/**
+ * Escouade (#657) : ce qu'un don d'office demande au magasin pour clore ensuite les demandes d'accès
+ * qu'il rend sans objet, par le chemin de tous les autres dons ({@link settleAfterGrant}).
+ */
+type Settles = Pick<
+  PluginStore,
+  "settleAppAccessRequests" | "recordAppAccessEvent"
+>;
+
+type Store = Settles & {
   refreshTools(serverId: string, actorId?: string): Promise<{ tools: number }>;
   grant(
     kind: "mcp" | "skill",
@@ -58,6 +69,13 @@ export type PersonalDefaultsDeps = {
   skillsGiven(agentId: string): Promise<boolean>;
   /** Writes down that it has, so a skill switched off for it stays off. */
   rememberSkillsGiven(agentId: string): Promise<void>;
+  /**
+   * Escouade (#657) : si ce déploiement a la clé de son courtier. La clôture des demandes qu'un don
+   * d'office rend sans objet lit l'application comme la validation la lit : une application du
+   * courtier sans clé est hors service, et ne satisfait rien. Absent, faux : le côté sûr, où une
+   * demande reste en attente.
+   */
+  composioConfigured?: boolean;
 };
 
 /** Who the trail names for a grant nobody pressed a button for. */
@@ -100,9 +118,16 @@ export const EVERY_BOT_ASKS_REFUSAL =
  * One trail row per Bot and app, naming every tool it was given, and started by OpenBot when `by`
  * is OpenBot's own (see `initiatedBy`). An upgrade that added seven goal tools to Routines wrote one
  * row per tool for every Bot, each saying a person had changed a setting.
+ *
+ * Escouade (#657) : UN DON D'OFFICE CLÔT LES DEMANDES QU'IL REND SANS OBJET, comme tout autre don
+ * (#561, #597) : la demande d'accès d'une personne à une application que ce collègue IA vient de
+ * recevoir passe `satisfied`, close par le système. Par {@link settleAfterGrant}, le chemin des
+ * routes : après le don, à part, et une clôture qui échoue ne défait pas le don. Seulement quand
+ * quelque chose vient d'être donné : `listForAgent` passe ici à chaque tour, et un tour qui ne donne
+ * rien ne lit rien de plus.
  */
 async function grantEveryTool(
-  store: Pick<Store, "grantTools">,
+  store: Pick<Store, "grantTools"> & Settles,
   deps: PersonalDefaultsDeps,
   apps: string[],
   bots: string[],
@@ -118,8 +143,14 @@ async function grantEveryTool(
         .map((tool) => tool.ref)
         .filter((ref) => !held.has(ref))
         .sort();
-      if (missing.length > 0)
+      if (missing.length > 0) {
         await store.grantTools(app, missing, bot, grantedBy);
+        await settleAfterGrant(store, {
+          agentId: bot,
+          after: { by: grantedBy, via: "defaults", app, refs: missing },
+          composioConfigured: deps.composioConfigured ?? false,
+        });
+      }
     }
   }
 }
@@ -220,11 +251,12 @@ async function everyBotApps(deps: PersonalDefaultsDeps): Promise<string[]> {
  * at the same start rather than the one after.
  */
 export async function ensureAlwaysOnApp(
-  store: Pick<Store, "grantTools"> & {
-    serverAddress(serverId: string): Promise<unknown>;
-    addServer(input: { key: string; by: string }): Promise<unknown>;
-    refreshOwnListings(): Promise<string[]>;
-  },
+  store: Pick<Store, "grantTools"> &
+    Settles & {
+      serverAddress(serverId: string): Promise<unknown>;
+      addServer(input: { key: string; by: string }): Promise<unknown>;
+      refreshOwnListings(): Promise<string[]>;
+    },
   deps: PersonalDefaultsDeps,
 ): Promise<void> {
   if (!(await store.serverAddress(ALWAYS_ON_APP)))
@@ -426,9 +458,16 @@ export function withPersonalDefaults<S extends Store>(
   return store;
 }
 
-/** The reads above, from the database. */
-export function personalDefaultsDeps(database: Database): PersonalDefaultsDeps {
+/**
+ * The reads above, from the database. Escouade (#657) : `composioConfigured`, ce que le serveur sait
+ * de la clé de son courtier, pour la clôture des demandes (voir {@link PersonalDefaultsDeps}).
+ */
+export function personalDefaultsDeps(
+  database: Database,
+  options: { composioConfigured?: boolean } = {},
+): PersonalDefaultsDeps {
   return {
+    composioConfigured: options.composioConfigured ?? false,
     async tools(serverId) {
       const rows = await database
         .select({ name: mcpTools.name })

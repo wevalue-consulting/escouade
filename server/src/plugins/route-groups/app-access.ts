@@ -21,6 +21,7 @@ import type {
   AppDirectory,
   SettleCause,
 } from "../plugin-store/app-access";
+import { settleAfterGrant } from "../settle-after-grant";
 import {
   CatalogueEntryUnknownError,
   CustomServerRefusedError,
@@ -29,7 +30,7 @@ import {
 } from "../store";
 import { enableComposioApp } from "./composio-apps";
 import type { PluginRouteContext } from "./context";
-import { settleAfterGrant, sharedGrantApproval } from "./grants";
+import { sharedGrantApproval } from "./grants";
 
 type RouteContext = Context<{ Variables: AppVariables }>;
 
@@ -996,8 +997,51 @@ export function mountAppAccessRoutes({
   });
 
   /**
+   * Escouade (#657) : ce que valider chaque demande ferait maintenant pour le collègue IA qu'elle
+   * vise (`asks`), que la boîte lit pour son libellé. Une application s'active pour tout le
+   * déploiement : une fois activée pour un autre collègue IA, une demande `enable` sur celui-ci ne
+   * demande plus que le don, et la valider ne fait que lui donner (`carryOut`). Elle se lisait
+   * encore « Activer … pour … ». À l'inverse, une demande `grant` dont l'application a été retirée
+   * depuis l'activerait.
+   *
+   * LU COMME LA VALIDATION LE LIT : `inspectApp` pour ce collègue IA, sans personne, et sans l'annuaire
+   * du courtier, comme la clôture des demandes satisfaites : aucun appel au courtier à chaque lecture
+   * de la boîte. Une application sans ligne est hors service, et se lit « Activer ». Un mot qui ne
+   * nomme plus aucune application, ou un collègue IA qui tient déjà l'application (une clôture qui a
+   * échoué), garde la sorte enregistrée. Une fois par application et par collègue IA. La sorte
+   * enregistrée ne change pas : le registre la cite, et une demande par personne, application,
+   * collègue IA et sorte.
+   */
+  const withAsks = async (requests: AppAccessRequestRecord[]) => {
+    const states = new Map<string, Promise<AppAccess["state"] | null>>();
+    const stateOf = (app: string, agentId: string) => {
+      const key = JSON.stringify([app, agentId]);
+      let state = states.get(key);
+      if (!state) {
+        state = store
+          .inspectApp({ app, agentId, userId: null, composioConfigured })
+          .then((inspected) => inspected?.access.state ?? null);
+        states.set(key, state);
+      }
+      return state;
+    };
+    return Promise.all(
+      requests.map(async (request) => {
+        let asks: AppAccessRequestKind = request.kind;
+        if (request.kind !== "connect_shared" && request.agentId) {
+          const state = await stateOf(request.appKey, request.agentId);
+          if (state === "disabled") asks = "enable";
+          else if (state === "not_granted") asks = "grant";
+        }
+        return { ...request, asks };
+      }),
+    );
+  };
+
+  /**
    * Every pending request, for an administrator: one app's with `?app=`, or all of them, and a
-   * count per app either way so the Plugins list can badge each app without a second read.
+   * count per app either way so the Plugins list can badge each app without a second read. Each
+   * carries `asks`, what approving it would do now (#657, see {@link withAsks}).
    */
   routes.get("/access-requests", requireUser, async (context) => {
     const forbidden = requireAdmin(context);
@@ -1008,7 +1052,9 @@ export function mountAppAccessRoutes({
       byApp[request.appKey] = (byApp[request.appKey] ?? 0) + 1;
     const app = context.req.query("app")?.trim();
     return context.json({
-      requests: app ? all.filter((request) => request.appKey === app) : all,
+      requests: await withAsks(
+        app ? all.filter((request) => request.appKey === app) : all,
+      ),
       counts: { total: all.length, byApp },
     });
   });

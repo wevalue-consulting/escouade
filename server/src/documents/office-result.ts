@@ -25,6 +25,12 @@
  * simple qui tienne : ni nouvel outil, ni état gardé entre deux appels, ni plage à interpréter.
  * Chaque appel télécharge et relit le fichier ; il reste borné comme le premier (8 Mo, 20 s, environ
  * 19 000 caractères).
+ *
+ * LA NOTE EST HORS DE L'ENVELOPPE (#658, comme celle d'un fichier texte depuis #651). Elle va dans
+ * `McpCallResult.note`, que `vendorAnswer` pose après l'enveloppe des contenus extérieurs : une
+ * cellule du classeur ne peut donc pas l'imiter. Elle n'y met que des nombres, des rangs de feuille
+ * et des références de cellule revérifiés par le serveur (`sheetStop`, `sheetStart`), et le
+ * plafond : jamais un nom de feuille ni un contenu du fichier.
  */
 import { MAX_OFFICE_BYTES } from "@openbot/shared/attachments";
 import { productName } from "@openbot/shared/product-name";
@@ -52,7 +58,7 @@ export const SHEET_START_PROPERTIES = {
   startSheet: {
     type: "integer",
     description:
-      "Excel or OpenDocument spreadsheets only: the sheet to start reading from, by its rank among the sheets of values (1 for the first), as in the « Feuille 2 sur 3 » headings and the cut note. Defaults to 1.",
+      "Excel or OpenDocument spreadsheets only: the sheet to start reading from, by its rank among the sheets of values (1 for the first), as in the « Feuille 2 sur 3 » headings and the cut note. Defaults to 1. Refused for any other file, read without it.",
   },
   startCell: {
     type: "string",
@@ -113,8 +119,9 @@ const refusal = (text: string): McpCallResult => ({
 });
 
 /**
- * Le refus d'un départ (`startSheet`, `startCell`) pour un fichier qui n'est pas un classeur : rien
- * n'est téléchargé, et le modèle sait comment relire le fichier.
+ * Le refus d'un départ (`startSheet`, `startCell`) pour un fichier qui ne se dit pas classeur (texte,
+ * PDF, document Word ou OpenDocument, voir `claimsToBeSpreadsheet`) : rien n'est téléchargé, et le
+ * modèle sait comment relire le fichier.
  */
 export function sheetStartRefusal(name: string): McpCallResult {
   return refusal(
@@ -190,15 +197,19 @@ export async function officeToolResult(input: {
   });
   if (!read.ok) return refusal(officeFileRefusal(read.reason, name));
   const label = OFFICE_FORMAT_LABEL[read.value.format];
-  // Un document se lit toujours depuis son début : un départ demandé pour lui est dit ignoré.
+  // Un fichier qui se disait classeur et qui est un document (son contenu le dit) se lit depuis son
+  // début : un départ demandé pour lui est dit ignoré. Celui qui se dit document est refusé avant.
   const ignored =
     start !== undefined && !isSpreadsheet(read.value.format)
       ? "[startSheet et startCell ne valent que pour un classeur : ce document a été lu depuis son début.]"
       : "";
-  const note = officeCutNote(read.value, {
+  const cut = officeCutNote(read.value, {
     maxCharacters: OFFICE_RESULT_CHARACTERS,
     resumable: true,
   });
+  // Hors de l'enveloppe, après elle (`McpCallResult.note`) : rien que des nombres, des rangs et des
+  // références de cellule revérifiés.
+  const note = [cut, ignored].filter((part) => part !== "").join("\n\n");
   // Vide : aucun texte, ou aucune valeur après le départ, que la note dit alors.
   const body =
     read.value.text.trim() !== ""
@@ -207,10 +218,11 @@ export async function officeToolResult(input: {
         ? "Ce document ne contient aucun texte."
         : "";
   return {
-    text: [`${head}\n(${label})`, body, note, ignored]
+    text: [`${head}\n(${label})`, body]
       .filter((part) => part !== "")
       .join("\n\n"),
     isError: false,
     truncated: read.value.truncated !== false,
+    ...(note === "" ? {} : { note }),
   };
 }

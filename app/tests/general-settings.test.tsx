@@ -53,12 +53,13 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-function draw() {
+function draw(services?: string[]) {
   queryClient.setQueryData(authKeys.currentUser(), {
     id: "ada",
     email: "ada@example.com",
     name: "Ada",
     needsName: false,
+    services,
   } as never);
   return render(
     <QueryClientProvider client={queryClient}>
@@ -67,6 +68,13 @@ function draw() {
     </QueryClientProvider>,
   );
 }
+
+test("une personne sans service voit son périmètre dans ses réglages", () => {
+  const view = draw([]);
+  expect(view.getByText("My services")).toBeTruthy();
+  expect(view.getByText(/personal accounts and common sources/)).toBeTruthy();
+  expect(view.queryByRole("checkbox")).toBeNull();
+});
 
 test("the name is a row that states it and opens a dialog to change it", async () => {
   const view = draw();

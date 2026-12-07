@@ -1467,7 +1467,7 @@ describe("Escouade (#571) : un document Word ou OpenDocument de Drive", () => {
     expect(calls).toHaveLength(1);
   });
 
-  test("Escouade (#658) : un classeur se lit à partir d'une feuille et d'une cellule ; un Google Sheets, qui s'exporte en texte, est refusé sans téléchargement", async () => {
+  test("Escouade (#658) : un classeur se lit à partir d'une feuille et d'une cellule, la note hors du texte ; un document Word ou un Google Sheets est refusé sans téléchargement", async () => {
     stubDrive(
       {
         id: "w5",
@@ -1486,8 +1486,23 @@ describe("Escouade (#571) : un document Word ou OpenDocument de Drive", () => {
     });
     expect(result.isError).toBe(false);
     expect(result.text).toEndWith(
-      "(classeur Excel)\n\n## Feuille 2 sur 2 : « Deux »\n\nDeux!A1 = 2\n\n[Classeur lu à partir de la feuille 2 sur 2, cellule A1, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : la feuille 1, ni leurs commentaires. Tout ce qui suit a été lu.]",
+      "(classeur Excel)\n\n## Feuille 2 sur 2 : « Deux »\n\nDeux!A1 = 2",
     );
+    expect(result.note).toBe(
+      "[Classeur lu à partir de la feuille 2 sur 2, cellule A1, ligne par ligne. Ce qui précède n'a pas été lu dans cet appel : la feuille 1, ni leurs commentaires. Tout ce qui suit a été lu.]",
+    );
+
+    const word = stubDrive(
+      { id: "w7", name: "note.docx", mimeType: DOCX },
+      docx(wp("x")),
+    );
+    const document = await callTool(forAlice, "read_file_content", {
+      fileId: "w7",
+      startCell: "B2",
+    });
+    expect(document.isError).toBe(true);
+    expect(document.definitive).toBe(true);
+    expect(word).toHaveLength(1);
 
     const calls = stubDrive(
       {

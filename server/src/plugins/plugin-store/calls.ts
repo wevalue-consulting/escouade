@@ -174,7 +174,7 @@ export function callMethods(context: StoreContext) {
        * registre.
        */
       signal?: AbortSignal;
-    }): Promise<{ text: string; isError: boolean }> {
+    }): Promise<{ text: string; isError: boolean; note?: string }> {
       const [serverId, ...rest] = input.ref.split("/");
       const toolName = rest.join("/");
       if (!serverId || !toolName) {
@@ -1056,7 +1056,11 @@ export function callMethods(context: StoreContext) {
           throw error;
         });
       if (approval && "replay" in approval)
-        return approval.replay as { text: string; isError: boolean };
+        return approval.replay as {
+          text: string;
+          isError: boolean;
+          note?: string;
+        };
 
       /*
        * Escouade (#601) : la porte est passée, l'appel part. C'est seulement ici que l'accord
@@ -1203,7 +1207,12 @@ export function callMethods(context: StoreContext) {
             ...(result.identifiers ? { identifiers: result.identifiers } : {}),
           },
         });
-        const answer = { text: result.text, isError: result.isError };
+        // Escouade (#651) : la note du connecteur suit, quand il en pose une (`McpCallResult.note`).
+        const answer = {
+          text: result.text,
+          isError: result.isError,
+          ...(result.note ? { note: result.note } : {}),
+        };
         await approval?.complete(answer);
         /*
          * The one answer that leaves this block without returning: see below the catch. Thrown
