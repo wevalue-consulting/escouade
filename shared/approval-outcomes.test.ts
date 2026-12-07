@@ -139,3 +139,61 @@ test("Escouade (#423) : une action peut-être faite le dit, sans dire au collèg
     "Peut-être exécuté. Aucun résultat n'est revenu, mais l'action a pu avoir lieu : vérifiez avant de la refaire.",
   );
 });
+
+test("Escouade (#454) : un « peut-être exécuté » se lit à sa marque, même réécrit", () => {
+  const { MAYBE_RUN_HEAD, maybeRun, isMaybeRun } = outcomes;
+  // La marque est celle des réponses déjà gardées en base : elle ne change pas.
+  expect(MAYBE_RUN_HEAD).toBe("Maybe run: ");
+  const reecrite = maybeRun("the call left, and nothing came back.");
+  expect(reecrite.startsWith(MAYBE_RUN_HEAD)).toBe(true);
+  expect(isMaybeRun(reecrite)).toBe(true);
+  expect(isMaybeRun(outcomes.UNANSWERED)).toBe(false);
+  // La personne lit « peut-être exécuté » et la raison, jamais la suite écrite pour le collègue IA.
+  expect(outcomeForPerson(reecrite, "fr")).toBe(
+    "Peut-être exécuté : the call left, and nothing came back.",
+  );
+  expect(outcomeForPerson(reecrite)).toBe(
+    "Maybe done: the call left, and nothing came back.",
+  );
+  // Une raison connue est dite en français, même si la phrase qui la porte a changé.
+  expect(
+    outcomeForPerson(
+      `${MAYBE_RUN_HEAD}no result came back for this call, but it may have been carried out, for instance if the turn was stopped after the call was sent. Check it first.`,
+      "fr",
+    ),
+  ).toBe(
+    "Peut-être exécuté : aucun résultat n'est revenu pour cet appel, mais l'action a pu avoir lieu, par exemple si le tour a été arrêté après son envoi.",
+  );
+});
+
+test("Escouade (#454) : la phrase de la v0.2.12, gardée en base, se lit encore en français", () => {
+  // Copiée en toutes lettres : c'est ce que les conversations de la v0.2.12 portent (#423).
+  const v0212 =
+    "Maybe run: no result came back for this call, but it may have been carried out, for instance if the turn was stopped after the call was sent. Check whether it happened before running it again, or say in your answer that you do not know whether it was done.";
+  expect(outcomes.isMaybeRun(v0212)).toBe(true);
+  expect(outcomeForPerson(v0212, "fr")).toStartWith("Peut-être exécuté");
+  expect(outcomeForPerson(v0212, "fr")).not.toContain("Check whether");
+});
+
+test("Escouade (#454) : une action d'ordinateur arrêtée en route est peut-être faite", () => {
+  const { COMPUTER_MAYBE_RUN } = outcomes;
+  expect(outcomes.isMaybeRun(COMPUTER_MAYBE_RUN)).toBe(true);
+  expect(COMPUTER_MAYBE_RUN).toContain(
+    "Check whether it happened before running it again",
+  );
+  expect(outcomeForPerson(COMPUTER_MAYBE_RUN, "fr")).toBe(
+    "Peut-être exécuté. Le tour a été arrêté pendant que l'action partait vers l'ordinateur : vérifiez avant de la refaire.",
+  );
+  expect(outcomeForPerson(COMPUTER_MAYBE_RUN)).toBe(
+    "Maybe done. The turn was stopped while this action was on its way to the computer: check before doing it again.",
+  );
+});
+
+test("Escouade (#454) : un appel resté sans réponse se lit en français, raison comprise", () => {
+  expect(outcomeForPerson(outcomes.UNANSWERED, "fr")).toBe(
+    "Non exécuté : aucun résultat n'est revenu pour cet appel avant que la conversation ne continue.",
+  );
+  expect(outcomeForPerson(outcomes.UNANSWERED)).toBe(
+    "Not run: no result came back for this call before the conversation moved on.",
+  );
+});
