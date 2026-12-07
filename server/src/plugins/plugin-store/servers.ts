@@ -1060,6 +1060,9 @@ export function serverMethods(context: StoreContext) {
       const notRecordedLog = {
         type: "connector-removal-not-recorded",
         note: "A connector was removed and the audit trail could not record one of the steps. The step is done as the line says; the removal went on to the next one, and this line is the only record of this one.",
+        // Revue de la PR 541 : `by` est ici l'adresse de l'administrateur. Le registre la garde, le
+        // journal du serveur ne l'écrit pas.
+        leaveOut: ["actor"],
       };
       const record = async (event: Parameters<typeof recordAuditEvent>[1]) => {
         if (!(await recordWithoutStopping(auditStore, event, notRecordedLog)))

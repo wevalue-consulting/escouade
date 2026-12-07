@@ -336,11 +336,11 @@ ligne.
     connecteur de La Suite de la personne (#522)**, comme sa propre déconnexion depuis #464, par le
     même chemin et avec la même borne : après une révocation acceptée de Docs ou de Fichiers, et
     seulement alors, un renouvellement au point de jetons du fournisseur d'identité, celui que
-    chaque appel contacte déjà (15 secondes au plus). Sur `invalid_grant`, son jeton est révoqué au
-    coffre ; la page **Identifiants** nomme le connecteur tombé, et le registre le porte
-    (`sessionSiblingsEnded` sur `credential.revoked`). Sinon rien n'en est dit. Un coffre illisible
-    pendant l'épreuve ne change rien à la révocation, et le journal du serveur l'écrit
-    (`oauth-session-sibling-unchecked`, qui dit alors qu'un administrateur a révoqué).
+    chaque appel contacte déjà (10 secondes au plus, `TOKEN_TIMEOUT_MS`). Sur `invalid_grant`, son
+    jeton est révoqué au coffre ; la page **Identifiants** nomme le connecteur tombé, et le
+    registre le porte (`sessionSiblingsEnded` sur `credential.revoked`). Sinon rien n'en est dit.
+    Un coffre illisible pendant l'épreuve ne change rien à la révocation, et le journal du serveur
+    l'écrit (`oauth-session-sibling-unchecked`, qui dit alors qu'un administrateur a révoqué).
   - **Ce que l'administrateur voit quand le registre échoue (#522).** Règle : une révocation qui
     a eu lieu se dit comme faite, même si son registre échoue ; le registre en échec se dit à part,
     jamais en silence. Seule l'inscription au registre est rattrapée : une panne du coffre ou de sa
@@ -355,7 +355,8 @@ ligne.
       registre n'a pas pu écrire. » Chaque ligne manquée est au journal du serveur
       (`connector-retire-not-recorded` pour une personne, `connector-removal-not-recorded` pour un
       connecteur), avec le genre de l'événement, sa cible et son contenu tel que le registre l'aurait
-      écrit : identifiants et mots d'une liste fermée, jamais un jeton ni une adresse. Rien n'est
+      écrit, moins l'administrateur du retrait d'un connecteur, que le registre nomme par son
+      adresse : identifiants et mots d'une liste fermée, jamais un jeton ni une adresse. Rien n'est
       redemandé au fournisseur. Le retrait par l'annuaire (SCIM) n'a pas d'administrateur à qui le
       dire : seul le journal du serveur l'écrit. **Une réserve, pour le retrait d'un connecteur
       seulement** : les applications sœurs qu'un courtier ferme avec lui, quand elles partagent une

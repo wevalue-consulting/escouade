@@ -184,6 +184,12 @@ describe("#494 : « Révoquer » sur la page Identifiants", () => {
     );
   });
 
+  test("revue de la PR 541 : « de » s'élide devant un nom qui commence par une voyelle", () => {
+    expect(
+      revokeConfirmation({ ...PERSON_TOKEN, ownerName: "Anne Dupont" }),
+    ).toContain("C'est le jeton d'Anne Dupont pour Google Drive.");
+  });
+
   test("#522 : la liste nomme le connecteur et la personne, et garde la clé de ce qu'elle ne sait pas nommer", async () => {
     const { view } = draw();
 

@@ -29,6 +29,11 @@ import { reasonWithoutStatement } from "../../db/query-failure";
  * sans la requête ni ses valeurs ({@link reasonWithoutStatement}). Ce contenu ne porte que des
  * identifiants et des mots d'une liste fermée : jamais un jeton, jamais une adresse.
  *
+ * SAUF CE QUE L'APPELANT ÉCARTE (`leaveOut`), parce que le registre, lui, peut garder une adresse
+ * que le journal ne doit pas garder. Le retrait d'un connecteur nomme son administrateur par son
+ * adresse (`actor`, revue de la PR 541) : le registre la garde comme avant, et le journal ne
+ * l'écrit pas. Les clés écartées le sont au premier niveau du contenu, avant le filtre.
+ *
  * Seul le registre est rattrapé. Une panne du coffre ou de sa transaction remonte comme avant : la
  * dire faite serait affirmer révoqué un jeton qui peut être encore valable.
  *
@@ -37,18 +42,22 @@ import { reasonWithoutStatement } from "../../db/query-failure";
 export async function recordWithoutStopping(
   auditStore: AuditStore,
   event: AuditEventInput,
-  log: { type: string; note: string },
+  log: { type: string; note: string; leaveOut?: readonly string[] },
 ): Promise<boolean> {
   try {
     await recordAuditEvent(auditStore, event);
     return true;
   } catch (error) {
+    const leaveOut = new Set(log.leaveOut ?? []);
+    const logged = Object.fromEntries(
+      Object.entries(event.payload).filter(([key]) => !leaveOut.has(key)),
+    );
     console.error(
       JSON.stringify({
         type: log.type,
         event: event.eventType,
         target: event.targetId,
-        payload: redactAuditPayload(event.payload),
+        payload: redactAuditPayload(logged),
         note: log.note,
         error: reasonWithoutStatement(error),
       }),

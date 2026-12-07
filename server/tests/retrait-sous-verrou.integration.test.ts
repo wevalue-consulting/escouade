@@ -83,7 +83,20 @@ const eveId = `verrou_eve_${suite}`;
 const fayId = `verrou_fay_${suite}`;
 const gusId = `verrou_gus_${suite}`;
 const halId = `verrou_hal_${suite}`;
-const people = [anaId, benId, cleoId, danId, eveId, fayId, gusId, halId];
+const ivyId = `verrou_ivy_${suite}`;
+const jonId = `verrou_jon_${suite}`;
+const people = [
+  anaId,
+  benId,
+  cleoId,
+  danId,
+  eveId,
+  fayId,
+  gusId,
+  halId,
+  ivyId,
+  jonId,
+];
 const SERVERS = ["google-drive", "notion"] as const;
 const GOOGLE_REVOKE = "https://oauth2.googleapis.com/revoke";
 const NOTION_REVOKE = "https://mcp.notion.com/token";
@@ -111,15 +124,19 @@ let googleEntered = false;
 /** Les connexions nommées des retraits, fermées avec le reste. */
 const namedDatabases: ReturnType<typeof createDatabase>[] = [];
 
+/** Le coffre que le magasin reçoit : le vrai, ou un double qui refuse une révocation. */
+type Vault = ReturnType<typeof createCredentialStore>;
+
 function storeOver(
   over = database,
   auditStore: AuditStore = createAuditStore(over),
+  vault: Vault = createCredentialStore(over),
 ): PluginStore {
   return createPluginStore({
     brokerProvider: "composio",
     database: over,
     auditStore,
-    credentials: createCredentialStore(over),
+    credentials: vault,
     encryptionKey: ENCRYPTION_KEY,
     policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),
     callVendor: async () => ({
@@ -289,6 +306,22 @@ function failingFirst(eventType: string, count = 1): AuditStore {
         throw new Error("le registre est indisponible");
       }
       await real.insert(event);
+    },
+  };
+}
+
+/**
+ * Revue de la PR 541 : un coffre qui refuse de révoquer cet identifiant, et révoque les autres.
+ * `revokeHeldTokenUnderLock` y passe par `credentials.revoke(id, transaction)`, et le retrait d'un
+ * connecteur y révoque l'identifiant du connecteur lui-même.
+ */
+function vaultFailingOn(credentialId: string): Vault {
+  const real = createCredentialStore(database);
+  return {
+    ...real,
+    revoke: async (id, executor) => {
+      if (id === credentialId) throw new Error("le coffre est indisponible");
+      return real.revoke(id, executor);
     },
   };
 }
@@ -818,6 +851,103 @@ describe("#522, point 1 : un registre qui échoue n'arrête plus le retrait", ()
     expect(written).not.toContain(tokenOf("google-drive", fayId));
     expect(written).not.toContain(tokenOf("google-drive", gusId));
     expect(written).not.toContain("googleapis");
+    // Revue de la PR 541 : ni l'adresse de l'administrateur, que la route passe au retrait et que
+    // le registre garde.
+    expect(written).not.toContain(`${ADMIN}@`);
+  });
+});
+
+describe("Revue de la PR 541 : seule l'inscription au registre est rattrapée, pas une panne du coffre", () => {
+  test("retirer une personne : le coffre qui échoue fait échouer le retrait, qui ne compte pas de registre manqué", async () => {
+    await installed("google-drive");
+    await connect("google-drive", ivyId);
+    const [held] = await liveVaultRows("google-drive", ivyId);
+
+    await expect(
+      storeOver(
+        database,
+        createAuditStore(database),
+        vaultFailingOn(held?.id ?? ""),
+      ).retireConnectionsFor(ivyId, ADMIN),
+    ).rejects.toThrow("le coffre est indisponible");
+
+    // Le jeton est encore au coffre : un second retrait le trouvera. Rien n'est dit retiré.
+    expect(await liveVaultRows("google-drive", ivyId)).toHaveLength(1);
+    expect(await disconnectionsOf(ivyId, "google-drive")).toEqual([]);
+  });
+
+  test("retirer le connecteur : le coffre qui échoue sur un jeton fait échouer le retrait, et le connecteur reste", async () => {
+    await installed("google-drive");
+    await connect("google-drive", jonId);
+    const [held] = await liveVaultRows("google-drive", jonId);
+
+    const { result: response } = await errorsDuring(() =>
+      adminRoutes(
+        storeOver(
+          database,
+          createAuditStore(database),
+          vaultFailingOn(held?.id ?? ""),
+        ),
+      ).request("/api/plugins/servers/google-drive", { method: "DELETE" }),
+    );
+
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    expect(await response.json()).not.toHaveProperty("notRecorded");
+    expect(await liveVaultRows("google-drive", jonId)).toHaveLength(1);
+    expect(await disconnectionsOf(jonId, "google-drive")).toEqual([]);
+    expect(
+      await database
+        .select({ id: mcpServers.id })
+        .from(mcpServers)
+        .where(eq(mcpServers.id, "google-drive")),
+    ).toEqual([{ id: "google-drive" }]);
+  });
+
+  test("retirer le connecteur : le coffre qui échoue sur l'identifiant du connecteur fait échouer le retrait, et le connecteur reste", async () => {
+    await installed("google-drive");
+    const own = await createCredentialStore(database).create({
+      kind: "mcp",
+      provider: "google-drive",
+      keyId: `google-drive-${suite}`,
+      metadata: {},
+      ...(await sealCredential(ENCRYPTION_KEY, `cle-${suite}`)),
+    });
+    await database
+      .update(mcpServers)
+      .set({ credentialId: own.id })
+      .where(eq(mcpServers.id, "google-drive"));
+
+    try {
+      const { result: response } = await errorsDuring(() =>
+        adminRoutes(
+          storeOver(
+            database,
+            createAuditStore(database),
+            vaultFailingOn(own.id),
+          ),
+        ).request("/api/plugins/servers/google-drive", { method: "DELETE" }),
+      );
+
+      expect(response.status).toBeGreaterThanOrEqual(500);
+      expect(await response.json()).not.toHaveProperty("notRecorded");
+      const [stillOwn] = await database
+        .select({ revokedAt: credentials.revokedAt })
+        .from(credentials)
+        .where(eq(credentials.id, own.id));
+      expect(stillOwn?.revokedAt).toBeNull();
+      expect(
+        await database
+          .select({ credentialId: mcpServers.credentialId })
+          .from(mcpServers)
+          .where(eq(mcpServers.id, "google-drive")),
+      ).toEqual([{ credentialId: own.id }]);
+    } finally {
+      await database
+        .update(mcpServers)
+        .set({ credentialId: null })
+        .where(eq(mcpServers.id, "google-drive"));
+      await database.delete(credentials).where(eq(credentials.id, own.id));
+    }
   });
 });
 

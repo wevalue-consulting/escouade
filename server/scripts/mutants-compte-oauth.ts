@@ -18,7 +18,8 @@ import { jouerLesMutants, type Mutant } from "./support/mutants";
  * #522 : un registre qui échoue n'arrête plus un retrait, et la réponse le compte ; la révocation
  * générique dite faite quand son registre échoue ; l'autre connecteur de La Suite éprouvé après la
  * révocation par un administrateur ; le `held: false` du retrait d'un connecteur ; les noms de la
- * page Identifiants.
+ * page Identifiants. Revue de la PR 541 : une panne du coffre n'est pas un registre manqué ;
+ * l'adresse de l'administrateur hors du journal du serveur ; l'élision devant le nom de la personne.
  *
  * `TEST_DATABASE_URL=… bun server/scripts/mutants-compte-oauth.ts` depuis la racine (des numéros en
  * arguments pour n'en jouer que certains).
@@ -1186,6 +1187,47 @@ const MUTANTS: Mutant[] = [
     from: "        ? { notRecorded: body.notRecorded }\n",
     to: "        ? {}\n",
     suites: [PLUGIN_PAGE_APP_SUITE],
+  },
+  // --- Revue de la PR 541 -------------------------------------------------------------------------
+  {
+    name: "PR 541 : le retrait d'une personne compte une panne du coffre comme un registre manqué",
+    group: "revue de la PR 541",
+    file: STORE,
+    from: "          }),\n        );\n        // Révoqué entre la lecture et le verrou (la personne s'est déconnectée, un administrateur\n        // l'a révoqué) : comme un jeton déjà révoqué, rien à dire de plus.\n",
+    to: "          }),\n        ).catch(() => null);\n        if (!outcome) {\n          notRecorded += 1;\n          continue;\n        }\n        // Révoqué entre la lecture et le verrou (la personne s'est déconnectée, un administrateur\n        // l'a révoqué) : comme un jeton déjà révoqué, rien à dire de plus.\n",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "PR 541 : le retrait d'un connecteur compte une panne du coffre sur un jeton comme un registre manqué",
+    group: "revue de la PR 541",
+    file: SERVERS,
+    from: "          }),\n        );\n        // Révoqué entre la lecture et le verrou (la personne s'est déconnectée, un administrateur\n        // l'a révoqué) : ce retrait n'a plus rien à en dire.\n",
+    to: "          }),\n        ).catch(() => null);\n        if (!outcome) {\n          notRecorded += 1;\n          continue;\n        }\n        // Révoqué entre la lecture et le verrou (la personne s'est déconnectée, un administrateur\n        // l'a révoqué) : ce retrait n'a plus rien à en dire.\n",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "PR 541 : le retrait d'un connecteur compte une panne du coffre sur son identifiant comme un registre manqué",
+    group: "revue de la PR 541",
+    file: SERVERS,
+    from: "        await credentials.revoke(live.id);\n",
+    to: "        await credentials.revoke(live.id).catch(() => {\n          notRecorded += 1;\n        });\n",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "PR 541 : le journal du retrait d'un connecteur écrit l'adresse de l'administrateur",
+    group: "revue de la PR 541",
+    file: SERVERS,
+    from: '        leaveOut: ["actor"],\n',
+    to: "",
+    suites: [RETRAIT_SUITE],
+  },
+  {
+    name: "PR 541 : la confirmation n'élide plus « de » devant le nom de la personne",
+    group: "revue de la PR 541",
+    file: REVOKE_WORDS,
+    from: 'owner ? deProduit(owner) : "d\'une personne"',
+    to: 'owner ? "de " + owner : "d\'une personne"',
+    suites: [IDENTIFIANTS_APP_SUITE],
   },
 ];
 
