@@ -352,8 +352,21 @@ describe("la connexion, les comptes reliés et les validations (#196)", () => {
     [
       personError("guidance.too_long", { limit: 2000 }),
       400,
-      "Les consignes comptent au plus 2000 caractères. Raccourcissez-les.",
+      // Les milliers séparés par une espace fine insécable, comme les écrit `Intl` en français.
+      "Les consignes comptent au plus 2\u202f000 caractères. Raccourcissez-les.",
       "Keep the guidance under 2,000 characters.",
+    ],
+    [
+      personError("approval.question_bot_unavailable"),
+      400,
+      "Ce collègue IA ne vous est plus accessible : votre réponse ne peut plus lui parvenir. Écartez sa question.",
+      "That Bot is no longer available to you.",
+    ],
+    [
+      personError("approval.answer_too_long", { limit: 6000 }),
+      400,
+      "Une réponse compte au plus 6\u202f000 caractères. Raccourcissez-la.",
+      "Keep your answer to 6,000 characters or fewer.",
     ],
     [
       personError("identity_provider_unavailable"),

@@ -36,6 +36,8 @@ const questionSchema = z.object({
 });
 export const personQuestionSchema = questionSchema;
 export type PersonQuestion = z.infer<typeof questionSchema>;
+/** How long a person's answer to a question may be, in characters. The route says so by its code. */
+export const ANSWER_LIMIT = 6000;
 /**
  * Escouade (#410) : combien de fois la boucle des réponses (`person-response-sweep.ts`) reprend une
  * réponse. Une fois : le tour repris peut avoir agi avant d'échouer, et le refaire referait ce qu'il
@@ -140,7 +142,7 @@ export function createApprovalQuestions(
     ): Promise<
       { id: string; queued: true } | { id: string; continueHere: true }
     > {
-      const answer = z.string().trim().min(1).max(6000).parse(response);
+      const answer = z.string().trim().min(1).max(ANSWER_LIMIT).parse(response);
       const [current] = await database
         .select()
         .from(workItems)

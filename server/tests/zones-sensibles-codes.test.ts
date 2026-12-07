@@ -138,6 +138,19 @@ describe("la phrase exacte de error, recopiée de main", () => {
       "Questions are unavailable in this deployment.",
     ],
     ["approval.question_answered", "You already answered this question."],
+    // Recopiées d'`index.ts` (`authoriseQuestion`), que la boucle des réponses relaie aussi.
+    [
+      "approval.question_source_changed",
+      "The saved question source has changed.",
+    ],
+    [
+      "approval.question_conversation_unavailable",
+      "That conversation is no longer available to this Bot and person.",
+    ],
+    [
+      "approval.question_bot_unavailable",
+      "That Bot is no longer available to you.",
+    ],
     ["approval.custom_rules_unavailable", "Custom rules are unavailable here."],
     [
       "approval.custom_rules_off",

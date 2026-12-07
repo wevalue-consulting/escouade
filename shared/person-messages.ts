@@ -46,6 +46,11 @@ function mo(bytes: number): string {
   return `${megabytes(bytes)} Mo`;
 }
 
+/** Un nombre écrit en français, les milliers séparés par une espace fine insécable : « 2 000 ». */
+function milliers(value: number): string {
+  return value.toLocaleString("fr-FR");
+}
+
 /**
  * « que » devant le nom du produit, élidé devant une voyelle : « qu'Escouade », « que Brigade ».
  * La même règle que `queProduit` de `app/src/lib/product-name.ts`, que `shared` ne peut pas importer.
@@ -436,6 +441,37 @@ const CATALOGUE = {
     fr: () => "Vous avez déjà répondu à cette question.",
     en: () => "You already answered this question.",
   } satisfies Entry<Record<never, never>>,
+  /*
+   * Une question qui ne peut plus recevoir sa réponse (`approvals/question-authority.ts`). Elle reste
+   * dans « Vous attendent », et recharger n'y change rien : le texte dit pourquoi, et qu'on l'écarte.
+   * L'anglais est la phrase d'avant, que la boucle des réponses relaie aussi dans la conversation.
+   */
+  "approval.question_source_changed": {
+    params: {},
+    fr: () =>
+      "La conversation où cette question a été posée a été retirée, ou ce collègue IA ou vous n'en faites plus partie : votre réponse ne peut plus y parvenir. Écartez la question.",
+    en: () => "The saved question source has changed.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.question_conversation_unavailable": {
+    params: {},
+    fr: () =>
+      "La conversation où cette question a été posée n'est plus accessible, à vous ou à ce collègue IA : votre réponse ne peut plus y parvenir. Écartez la question.",
+    en: () =>
+      "That conversation is no longer available to this Bot and person.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.question_bot_unavailable": {
+    params: {},
+    fr: () =>
+      "Ce collègue IA ne vous est plus accessible : votre réponse ne peut plus lui parvenir. Écartez sa question.",
+    en: () => "That Bot is no longer available to you.",
+  } satisfies Entry<Record<never, never>>,
+  "approval.answer_too_long": {
+    params: { limit: "number" },
+    fr: (p: { limit: number }) =>
+      `Une réponse compte au plus ${milliers(p.limit)} caractères. Raccourcissez-la.`,
+    en: (p: { limit: number }) =>
+      `Keep your answer to ${p.limit.toLocaleString("en-US")} characters or fewer.`,
+  } satisfies Entry<{ limit: number }>,
   "approval.custom_rules_unavailable": {
     params: {},
     fr: () => "Les règles personnelles ne sont pas disponibles ici.",
@@ -463,7 +499,7 @@ const CATALOGUE = {
   "rules.description_too_long": {
     params: { limit: "number" },
     fr: (p: { limit: number }) =>
-      `La description compte au plus ${p.limit} caractères. Décrivez une seule règle à la fois.`,
+      `La description compte au plus ${milliers(p.limit)} caractères. Décrivez une seule règle à la fois.`,
     en: (p: { limit: number }) =>
       `Keep the description under ${p.limit} characters. Describe one rule at a time.`,
   } satisfies Entry<{ limit: number }>,
@@ -523,7 +559,7 @@ const CATALOGUE = {
   "guidance.too_long": {
     params: { limit: "number" },
     fr: (p: { limit: number }) =>
-      `Les consignes comptent au plus ${p.limit} caractères. Raccourcissez-les.`,
+      `Les consignes comptent au plus ${milliers(p.limit)} caractères. Raccourcissez-les.`,
     en: (p: { limit: number }) =>
       `Keep the guidance under ${p.limit.toLocaleString("en-US")} characters.`,
   } satisfies Entry<{ limit: number }>,

@@ -1026,7 +1026,11 @@ validations sont aussi dans la langue de l'interface (#196) : une session termin
 pour continuer. »), un compte sans accès ou une action réservée à un administrateur, un type de
 compte qu'on ne peut pas connecter ici ; une demande de validation introuvable, à laquelle on a déjà
 répondu ou qui n'attend plus, une action qui vous est confiée, une question à laquelle vous avez déjà
-répondu, des règles personnelles désactivées par votre espace de travail. Dans l'administration, les
+répondu, des règles personnelles désactivées par votre espace de travail. Une question dont le
+collègue IA ne vous est plus accessible, ou dont la conversation a été retirée, reste dans **Vous
+attendent** : y répondre dit pourquoi la réponse ne peut plus lui parvenir, et qu'il reste à
+l'écarter (la croix de sa ligne). Une réponse compte au plus 6 000 caractères ; au-delà, elle est
+refusée par une phrase qui donne la limite. Dans l'administration, les
 erreurs de l'assistant qui écrit des règles de validation à partir d'une phrase, et celles de la
 vérification des consignes de la relecture automatique, le sont aussi : une description vide ou trop
 longue, un déploiement sans clé de modèle, un modèle injoignable. Quand des règles ne correspondent à

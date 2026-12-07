@@ -518,8 +518,11 @@ export class ApprovalRefusedError extends Error {
   /**
    * Escouade (#196) : la réponse que la route donne à la personne, un code du catalogue
    * (`shared/person-messages.ts`) ; `message` en est la phrase `error`, mot pour mot, celle que lit
-   * aussi le collègue IA. Une phrase seule est une demande que l'interface n'envoie pas
-   * (`request.invalid`), qui garde sa phrase dans `error`.
+   * aussi le collègue IA. Un refus qu'une personne peut voir, depuis une route de `/api/approvals`,
+   * porte son code. Une phrase seule prend `request.invalid` et garde sa phrase dans `error` : un
+   * refus qu'aucune personne ne lit par son code (rendu au collègue IA par `/computer/:botId`, qui
+   * lit `error`, ou levé pendant la reprise d'une action ou d'une réponse), ou une saisie que
+   * l'interface n'envoie pas.
    */
   readonly body: PersonError;
   constructor(refusal: string | PersonError) {
