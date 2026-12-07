@@ -78,6 +78,60 @@ export type SavedLogin = {
   lastUsedAt: string | null;
 };
 
+/**
+ * Escouade (#231, spec 13 §6) : un accord, tel que l'écran Mots de passe le montre. Le collègue IA
+ * peut se servir de l'identifiant `loginId` sans redemander, tant que l'accord n'est pas suspendu.
+ * `botName` est nul quand le collègue IA est supprimé. Aucun secret.
+ */
+export type SavedLoginGrant = {
+  id: string;
+  loginId: string;
+  botId: string;
+  botName: string | null;
+  origin: string;
+  createdAt: string;
+  confirmedAt: string;
+  firstUsedAt: string | null;
+  lastUsedAt: string | null;
+  suspendedAt: string | null;
+  /** La raison écrite par le serveur (`failed`, `bot_changed`…), traduite par `suspensionReason`. */
+  suspendedReason: string | null;
+};
+
+/** Escouade (#231) : la raison d'une suspension, dite à la personne. Nulle pour une raison inconnue. */
+export function suspensionReason(reason: string | null): string | null {
+  switch (reason) {
+    case "failed":
+      return t("la dernière connexion a échoué", "the last sign-in failed");
+    case "asked_again":
+      return t(
+        "le collègue IA a redemandé la connexion juste après",
+        "the Bot asked to sign in again right after",
+      );
+    case "idle_90_days":
+      return t("inutilisé depuis 90 jours", "unused for 90 days");
+    case "password_manager_closed":
+      return t(
+        "l'administrateur a désactivé les mots de passe enregistrés",
+        "an admin turned off saved passwords",
+      );
+    case "capability_closed":
+      return t(
+        "l'administrateur a désactivé les connexions sans redemander",
+        "an admin turned off signing in without asking",
+      );
+    case "browser_shared":
+      return t(
+        "le navigateur du collègue IA n'est plus seulement le vôtre",
+        "the Bot's browser is no longer yours alone",
+      );
+    case "bot_changed":
+      return t("le collègue IA a été modifié", "the Bot was changed");
+    default:
+      return null;
+  }
+}
+
 export const passwordKeys = {
   all: ["passwords"] as const,
   logins: () => ["passwords", "logins"] as const,
@@ -130,7 +184,11 @@ export function savedLoginsQueryOptions() {
     queryKey: passwordKeys.logins(),
     queryFn: async (): Promise<{
       passwordManager: boolean;
+      /** Escouade (#231) : la capacité des accords pour cette personne. */
+      savedLoginGrants?: boolean;
       logins: SavedLogin[];
+      /** Escouade (#231) : listés même capacité fermée, pour qu'on puisse les retirer. */
+      grants?: SavedLoginGrant[];
     }> =>
       (
         await client("/api/passwords", {

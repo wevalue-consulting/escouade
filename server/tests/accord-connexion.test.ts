@@ -3,11 +3,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/client";
 import { HeadlessToolSuspension } from "@openbot/toolkit/headless-tools";
+import { Hono } from "hono";
 import {
   type ApprovalContinuation,
   withApprovalContext,
 } from "../src/approvals/types";
-import { Hono } from "hono";
 import type { AuditEventInput, AuditStore } from "../src/audit";
 import type { AppVariables } from "../src/auth/guards";
 import { personSeat } from "../src/computer/computer-key";
@@ -131,6 +131,10 @@ function setup(
       identityProviderOrigins: ["https://idp.instance.exemple.fr"],
       firstUse: async (request, botName) =>
         void notices.push({ request, botName }),
+      botNames: async (ids) =>
+        new Map(
+          ids.filter((id) => id === BOT).map((id) => [id, BOT_NAME] as const),
+        ),
     },
   });
   return { store, fills, state, rows, notified, notices, resolved, service };
@@ -823,6 +827,62 @@ function routesAs(context: Context, as: string) {
   );
   return root;
 }
+
+describe("l'écran Mots de passe (#231)", () => {
+  test("liste les accords avec le nom du collègue IA, sans empreinte ni réservation", async () => {
+    const context = setup();
+    const { login, grant } = await given(context);
+    const view = await context.service.logins(OWNER);
+    expect(view.grants).toEqual([
+      expect.objectContaining({
+        id: grant.id,
+        loginId: login.id,
+        botId: BOT,
+        botName: BOT_NAME,
+        origin: SITE,
+        suspendedAt: null,
+        suspendedReason: null,
+      }),
+    ]);
+    const [shown] = view.grants;
+    expect(shown && "botFingerprint" in shown).toBe(false);
+    expect(shown && "attemptUntil" in shown).toBe(false);
+    expect(shown && "ownerUserId" in shown).toBe(false);
+    // Une autre personne ne voit rien.
+    expect((await context.service.logins("intruder")).grants).toEqual([]);
+  });
+
+  test("un collègue IA inconnu ou supprimé : l'accord reste listé, sans nom", async () => {
+    const context = setup();
+    const login = await saveLogin(context);
+    await context.store.confirmGrant({
+      ownerUserId: OWNER,
+      loginId: login.id,
+      botId: "bot-supprime",
+      botFingerprint: PRINT,
+    });
+    const view = await context.service.logins(OWNER);
+    expect(view.grants).toEqual([
+      expect.objectContaining({ botId: "bot-supprime", botName: null }),
+    ]);
+  });
+
+  test("capacités fermées : accords et identifiants restent listés, pour les retirer", async () => {
+    const context = setup();
+    const { grant } = await given(context);
+    context.state.manager = false;
+    context.state.grants = false;
+    const view = await context.service.logins(OWNER);
+    expect(view.passwordManager).toBe(false);
+    expect(view.savedLoginGrants).toBe(false);
+    expect(view.logins).toHaveLength(1);
+    expect(view.grants.map((row) => row.id)).toEqual([grant.id]);
+    expect(
+      await context.service.deleteGrant(OWNER, grant.id, personActor()),
+    ).toEqual({ deleted: true });
+    expect((await context.service.logins(OWNER)).grants).toEqual([]);
+  });
+});
 
 describe("retirer un accord", () => {
   test("une autre personne ne retire pas l'accord : 404, l'accord reste, rien au registre", async () => {

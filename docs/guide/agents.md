@@ -370,9 +370,11 @@ Depuis Slack ou Teams, un partage n'arrive en carte que si elle y montre tout le
 s'arrête à 300 caractères. Au-delà, un message vous renvoie à Escouade, dont la carte en montre
 davantage (2 000 caractères) : vous y décidez.
 
-Pour un mot de passe à saisir sur un site, le collègue IA ne le fait jamais à votre place : la carte
-vous propose **Je l'ai fait moi-même** ou **Ne pas le faire**. Pour se connecter à un site avec votre
-compte, il passe par le formulaire privé : voir [Mots de passe et connexions](#mots-de-passe-et-connexions).
+Pour un mot de passe à saisir sur un site, la carte vous propose **Je l'ai fait moi-même** ou **Ne
+pas le faire** : le collègue IA ne tape pas un mot de passe qu'il aurait lu ou qu'on lui aurait
+donné. Pour se connecter à un site avec votre compte, il passe par le formulaire privé, et il ne se
+sert d'un identifiant enregistré sans vous redemander que si vous lui en avez donné l'accord : voir
+[Mots de passe et connexions](#mots-de-passe-et-connexions).
 
 Après avoir lu un courriel, une page ou un fichier reçu, le collègue IA vous demande aussi avant
 d'ouvrir un site qu'il n'a pas encore ouvert dans la conversation, ou une adresse à rallonge, avant
@@ -498,29 +500,72 @@ Un identifiant vaut pour un site exact : son adresse sans chemin, avec son proto
 Enregistré pour `https://exemple.fr`, il n'est proposé ni sur `http://exemple.fr`, ni sur
 `https://compte.exemple.fr`, ni sur un autre site.
 
+### Se connecter sans vous redemander : l'accord
+
+**Disponible.** Quand vous confirmez un identifiant enregistré, ou que vous en saisissez un en
+cochant **Enregistrer dans les mots de passe**, le formulaire peut proposer une case : « Laisser
+<collègue IA> se connecter à <site> avec cet identifiant, sans me redemander ». Elle est décochée.
+Cochée, et la connexion réussie, elle donne un **accord** : à ce collègue IA, pour cet identifiant,
+et pour vous seul.
+
+Ensuite, quand ce collègue IA travaille sans vous (tâche programmée, responsabilité, reprise) et doit
+se connecter à ce site, Escouade tape l'identifiant pour lui, sans ouvrir le formulaire, et le
+collègue IA continue. À la première utilisation d'un accord, un message vous le dit dans la
+conversation de la tâche : « <collègue IA> s'est connecté pour vous à <site> avec votre accord. »
+Dans une conversation ouverte, le formulaire s'ouvre comme avant. Il s'ouvre aussi quand la tâche a
+lu autre chose que des pages de ce site (un courriel, un fichier, une page d'un autre site), quand le
+site demande un code, et au-delà de trois connexions par accord en 24 heures.
+
+La case n'apparaît pas pour un site en `http`, pour la page d'un service de connexion (Microsoft,
+Google, ProConnect…), pour un collègue IA dont le navigateur sert à d'autres personnes, ni quand
+votre administration a fermé cette possibilité.
+
+**Un accord est suspendu**, sans être retiré, quand :
+- la connexion par accord échoue, par exemple parce que le mot de passe a changé : une seule
+  tentative, puis le formulaire s'ouvre ;
+- le collègue IA redemande le même site moins de dix minutes après une connexion par accord : la
+  connexion n'a sans doute pas tenu ;
+- le collègue IA a été modifié (consignes, nom, rôle, visibilité, isolation) ;
+- l'accord n'a servi ni été confirmé depuis 90 jours ;
+- votre administration a désactivé les mots de passe enregistrés ou les connexions sans redemander ;
+- le navigateur du collègue IA n'est plus seulement le vôtre (un collègue IA isolé publié pour
+  l'équipe).
+
+Un accord suspendu reprend quand vous cochez de nouveau la case, à la prochaine connexion par le
+formulaire avec ce collègue IA et ce site.
+
 ### L'écran Mots de passe
 
 **Paramètres → Mots de passe** liste vos identifiants enregistrés : le site, le nom d'utilisateur, et
 « dernière utilisation le … » ou « jamais utilisé ». La corbeille d'une ligne supprime l'identifiant,
-sans autre question. On n'y ajoute ni ne modifie rien, et le mot de passe n'y est jamais affiché :
-un identifiant s'enregistre depuis le formulaire privé.
+sans autre question, et ses accords avec lui. On n'y ajoute ni ne modifie rien, et le mot de passe
+n'y est jamais affiché : un identifiant s'enregistre depuis le formulaire privé.
 
-Supprimer un identifiant ne déconnecte pas le collègue IA du site : sa session reste dans son
-navigateur. Pour la retirer, effacez les données de son navigateur (**Effacer les données du
-navigateur**, dans la barre au-dessus de son navigateur, quand vous avez la main).
+**Les accords** sont listés sous leur identifiant : « <collègue IA> peut s'en servir sans vous
+redemander », sa dernière utilisation, et, quand il est suspendu, « accord suspendu » avec la date et
+la raison. Un collègue IA supprimé apparaît comme « Un collègue IA supprimé ». **Retirer** retire
+l'accord tout de suite, sans autre question : la prochaine connexion de ce collègue IA à ce site
+passera par le formulaire.
 
-Si votre administration a désactivé les mots de passe enregistrés, l'écran dit « Les mots de passe
-enregistrés sont désactivés ». Vos identifiants sont conservés, mais ne sont plus proposés, la case
-**Enregistrer dans les mots de passe** disparaît du formulaire, et l'écran ne les liste plus : vous ne
-pouvez plus les supprimer depuis cet écran. Le formulaire privé sert encore à saisir un identifiant
-une fois, à prendre la main ou à refuser.
+**Retirer un accord, ou supprimer un identifiant, ne déconnecte pas le collègue IA du site** : sa
+session reste dans son navigateur jusqu'à ce que le site y mette fin. L'écran le dit sous les
+accords. Pour la retirer tout de suite, effacez les données de son navigateur (**Effacer les données
+du navigateur**, dans la barre au-dessus de son navigateur, quand vous avez la main).
+
+Si votre administration a désactivé les mots de passe enregistrés, l'écran le dit au-dessus de la
+liste. Vos identifiants sont conservés mais ne sont plus proposés, la case **Enregistrer dans les mots
+de passe** disparaît du formulaire, et vos accords sont suspendus. L'écran les montre encore : vous
+pouvez supprimer vos identifiants et retirer vos accords. Si seules les connexions sans redemander
+sont désactivées, l'écran le dit de même, et vos accords restent à retirer. Le formulaire privé sert
+encore à saisir un identifiant une fois, à prendre la main ou à refuser.
 
 ### Ce que le collègue IA voit et ne voit pas
 
 - **Il apprend** si la connexion a réussi et, quand l'ordinateur vous a connecté, l'adresse de la page
   atteinte, nettoyée de votre nom d'utilisateur, de votre mot de passe et du code. Un essai refusé ne
   lui est pas dit : il attend votre réponse finale. Pour une tâche qui tourne sans vous, il apprend
-  aussi comment vous avez répondu : identifiant saisi, identifiant enregistré, ou main prise.
+  aussi comment vous avez répondu : identifiant saisi, identifiant enregistré, main prise, ou
+  connexion par votre accord.
 - **On ne lui donne jamais** votre nom d'utilisateur, votre mot de passe ni le code. Les champs que
   l'ordinateur a remplis, il les lit masqués : remplis, jamais avec quoi ; l'écran en direct les
   montre en points. Ce que vous tapez pendant que vous avez la main, il le lit « rempli par la personne ».

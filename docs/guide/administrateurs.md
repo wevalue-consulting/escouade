@@ -2349,8 +2349,10 @@ quand l'identifiant est supprimé), suspendu avec sa raison (`password.grant_sus
 connexion par accord (`computer.sign_in_completed` avec la méthode `granted`, l'accord et
 l'initiateur du tour), et, quand un accord existe mais ne sert pas, la condition qui manque
 (`grantNotUsed` sur `computer.sign_in_requested`). Retirer un accord ne déconnecte pas le collègue IA
-du site. L'écran **Mots de passe** qui montre et retire les accords vient avec #231 ; d'ici là, un
-accord se retire par `DELETE /api/passwords/grants/<id>`, ou en supprimant l'identifiant. Le détail
+du site. Chaque personne voit ses accords dans **Paramètres → Mots de passe**, sous l'identifiant,
+avec leur suspension et sa raison, et les retire d'un bouton **Retirer** (#231) ; l'écran les montre
+encore quand l'une des deux permissions est fermée. Supprimer l'identifiant retire aussi ses
+accords. Le détail
 est dans le guide du RSSI, [L'accord de connexion](rssi.md#laccord-de-connexion).
 
 ## Ordinateur des collègues IA

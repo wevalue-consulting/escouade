@@ -4,8 +4,8 @@ import { setProductName } from "@openbot/shared/product-name";
 import { workOwner } from "@openbot/shared/work-owner";
 import {
   createTurnRunner,
-  type ThreadPlatform,
   type RunnerLike,
+  type ThreadPlatform,
 } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -227,6 +227,7 @@ import { reportModelAvailability } from "./model-availability-check";
 import { createModelCatalogue } from "./model-catalogue";
 import {
   createGrantBotCheck,
+  createGrantBotNames,
   instanceIdentityProviderOrigins,
 } from "./passwords/grants";
 import {
@@ -1182,6 +1183,7 @@ const signInService = computerGateway
           canUseBot: async (actor, botId) =>
             (await agentProfileStore.get(actor, botId)) !== null,
         }),
+        botNames: createGrantBotNames(database),
         identityProviderOrigins: instanceIdentityProviderOrigins(
           config.auth ?? {},
         ),

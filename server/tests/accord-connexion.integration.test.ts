@@ -18,7 +18,10 @@ import {
 } from "../src/db/schema";
 import { savedLoginGrants, signInRequests } from "../src/db/schema/passwords";
 import { teamBotPublications } from "../src/db/schema/team-bots";
-import { createGrantBotCheck } from "../src/passwords/grants";
+import {
+  createGrantBotCheck,
+  createGrantBotNames,
+} from "../src/passwords/grants";
 import { createGrantNotice, grantNoticeText } from "../src/passwords/resume";
 import { createPasswordStore } from "../src/passwords/store";
 import type { SignInRequestRecord } from "../src/passwords/types";
@@ -209,6 +212,27 @@ describe("la vérification du collègue IA", () => {
         .delete(revokedAccess)
         .where(eq(revokedAccess.email, `${owner}@exemple.test`));
     }
+  });
+});
+
+describe("le nom des collègues IA, pour l'écran Mots de passe (#231)", () => {
+  test("le titre du profil ; un collègue IA supprimé ou inconnu n'a pas de nom", async () => {
+    await database
+      .update(agentProfiles)
+      .set({ deletedAt: new Date() })
+      .where(eq(agentProfiles.agentId, externalBot));
+    const names = await createGrantBotNames(database)([
+      bot,
+      isolatedBot,
+      externalBot,
+      `${prefix}-inconnu`,
+      bot,
+    ]);
+    expect(Object.fromEntries(names)).toEqual({
+      [bot]: "Agent Démarches",
+      [isolatedBot]: "Autre",
+    });
+    expect((await createGrantBotNames(database)([])).size).toBe(0);
   });
 });
 
