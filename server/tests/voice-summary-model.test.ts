@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunAgentInput } from "@ag-ui/client";
 import { Hono } from "hono";
+import type { PlanModelConfig } from "../src/agents/plan-model";
 import { runtimeModelForEnvironment } from "../src/copilot";
 import {
   credentialPlace,
@@ -17,6 +18,7 @@ import {
   mountProviderOAuthProxy,
 } from "../src/provider-oauth";
 import { createVoiceSummarizer } from "../src/voice/summary";
+import { planDeTest } from "./support/plan";
 
 const transcript = [
   { id: "turn-1", role: "user", text: "Plan the launch." },
@@ -28,8 +30,12 @@ const encryptionKey = Buffer.alloc(32, 7).toString("base64");
 function summarizer(
   environment: Record<string, string | undefined>,
   reader: ModelCredentialSecretReader = { readModelSecret: async () => null },
+  plan?: PlanModelConfig,
 ) {
-  const model = runtimeModelForEnvironment(packageModel, environment);
+  const model = {
+    ...runtimeModelForEnvironment(packageModel, environment),
+    ...(plan ? { plan } : {}),
+  };
   return createVoiceSummarizer({
     model,
     environment,
@@ -163,23 +169,19 @@ test.each(["claude", "chatgpt"] as const)(
       },
     });
     try {
+      // Escouade (#181) : le plan est donné tel quel (`support/plan.ts`).
       const summarize = summarizer(
         {
           ...(provider === "claude"
             ? { CLAUDE_CODE_OAUTH_TOKEN: "synthetic-plan-token" }
             : { CHATGPT_AUTH_FILE: "/synthetic/auth.json" }),
-          PICKED_HARNESS_IMAGE:
-            provider === "claude"
-              ? "agent-claude-sdk:test"
-              : "agent-langgraph-agui:test",
-          PICKED_HARNESS_URL: server.url.origin,
-          MANAGED_AGENT_TOKEN: "owned-harness-token",
         },
         {
           readModelSecret: async () => {
             throw new Error("Plan summaries must not look for an API key");
           },
         },
+        planDeTest(provider, server.url.origin),
       );
       expect(await summarize(transcript)).toBe(answer);
       expect(await summarize(transcript)).toBe(answer);
@@ -339,17 +341,11 @@ test.each(["claude", "chatgpt"] as const)(
       },
     });
     try {
-      const summarize = summarizer({
-        ...(provider === "claude"
-          ? { CLAUDE_CODE_OAUTH_TOKEN: "synthetic-plan-token" }
-          : { CHATGPT_AUTH_FILE: "/synthetic/auth.json" }),
-        PICKED_HARNESS_IMAGE:
-          provider === "claude"
-            ? "agent-claude-sdk:test"
-            : "agent-langgraph-agui:test",
-        PICKED_HARNESS_URL: server.url.origin,
-        MANAGED_AGENT_TOKEN: "owned-harness-token",
-      });
+      const summarize = summarizer(
+        {},
+        undefined,
+        planDeTest(provider, server.url.origin),
+      );
       await expect(summarize(transcript)).rejects.toThrow(
         "Synthetic plan refusal",
       );

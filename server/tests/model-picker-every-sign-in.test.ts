@@ -13,6 +13,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
+import type { PlanModelConfig } from "../src/agents/plan-model";
 import { runtimeModelForEnvironment } from "../src/copilot";
 import {
   clearDesktopConnectionFailure,
@@ -24,6 +25,7 @@ import {
   type ModelOAuthRecord,
   mountProviderOAuthProxy,
 } from "../src/provider-oauth";
+import { planDeTest } from "./support/plan";
 
 const LISTINGS = `${import.meta.dir}/fixtures/model-listings/`;
 const listing = (name: string) => Bun.file(LISTINGS + name).json();
@@ -221,11 +223,17 @@ async function catalogueFor(
     xaiListsForSignIn: false,
   },
   signIn?: "google" | "xai",
+  plan?: PlanModelConfig,
 ) {
   const environment = { ...CLEARED, ...written };
   const web = await providers(behaviour);
   const proxy = signIn ? await signInProxy(signIn, web.answer) : undefined;
-  const model = runtimeModelForEnvironment(PACKAGE_MODEL, environment);
+  // Escouade (#181) : les variables d'abonnement ne rendent plus de plan ; un plan se donne tel
+  // quel (`support/plan.ts`), pour le code des plans qui reste jusqu'au retrait du bureau.
+  const model = {
+    ...runtimeModelForEnvironment(PACKAGE_MODEL, environment),
+    ...(plan ? { plan } : {}),
+  };
   const lines: string[] = [];
   const catalogue = createModelCatalogue({
     model,
@@ -274,6 +282,7 @@ const claudePlan = {
   PICKED_HARNESS_URL: HARNESS,
   MANAGED_AGENT_TOKEN: MANAGED,
 };
+const CLAUDE_PLAN = planDeTest("claude", HARNESS, MANAGED);
 
 describe("every sign-in the Desktop offers has a model to pick", () => {
   /*
@@ -300,13 +309,18 @@ describe("every sign-in the Desktop offers has a model to pick", () => {
   });
 
   test("a ChatGPT plan: what the plan's harness lists", async () => {
-    const { read, asked } = await catalogueFor({
-      CHATGPT_AUTH_FILE: "/run/openbot/chatgpt-auth.json",
-      PICKED_HARNESS_IMAGE:
-        "ghcr.io/copilotkit/openbot-agent-langgraph-agui:1.0.0",
-      PICKED_HARNESS_URL: HARNESS,
-      MANAGED_AGENT_TOKEN: MANAGED,
-    });
+    const { read, asked } = await catalogueFor(
+      {
+        CHATGPT_AUTH_FILE: "/run/openbot/chatgpt-auth.json",
+        PICKED_HARNESS_IMAGE:
+          "ghcr.io/copilotkit/openbot-agent-langgraph-agui:1.0.0",
+        PICKED_HARNESS_URL: HARNESS,
+        MANAGED_AGENT_TOKEN: MANAGED,
+      },
+      undefined,
+      undefined,
+      planDeTest("chatgpt", HARNESS, MANAGED),
+    );
     expect(read.source).toBe("chatgpt");
     expect(read.choosable).toBe(true);
     expect(ids(read)).toEqual(["gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-luna"]);
@@ -339,10 +353,12 @@ describe("every sign-in the Desktop offers has a model to pick", () => {
   });
 
   test("a Claude plan Anthropic lists models for: Anthropic's listing, on the plan's token", async () => {
-    const { read, asked } = await catalogueFor(claudePlan, {
-      anthropicListsForPlan: true,
-      xaiListsForSignIn: false,
-    });
+    const { read, asked } = await catalogueFor(
+      claudePlan,
+      { anthropicListsForPlan: true, xaiListsForSignIn: false },
+      undefined,
+      CLAUDE_PLAN,
+    );
     expect(read.source).toBe("claude");
     expect(read.choosable).toBe(true);
     expect(read.default).toBe("claude-sonnet-5-5");
@@ -357,7 +373,12 @@ describe("every sign-in the Desktop offers has a model to pick", () => {
    * plan includes stand in, and a run is sent the one picked.
    */
   test("a Claude plan Anthropic will not list models for: the models every plan includes", async () => {
-    const { read, asked, lines, catalogue } = await catalogueFor(claudePlan);
+    const { read, asked, lines, catalogue } = await catalogueFor(
+      claudePlan,
+      undefined,
+      undefined,
+      CLAUDE_PLAN,
+    );
     expect(read.source).toBe("claude");
     expect(read.choosable).toBe(true);
     expect(ids(read)).toEqual([

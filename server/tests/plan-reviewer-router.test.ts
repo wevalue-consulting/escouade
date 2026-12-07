@@ -4,6 +4,7 @@ import type { ApprovalCandidate } from "../src/approvals/types";
 import { runtimeModelForEnvironment } from "../src/copilot";
 import { createIntentRouter } from "../src/routing/classify";
 import { createModelCompleter } from "../src/routing/model";
+import { planDeTest } from "./support/plan";
 
 /**
  * The approval reviewer and the router on a deployment signed in to a Claude plan, with no key.
@@ -66,16 +67,17 @@ afterAll(() => {
   harness.stop(true);
 });
 
-/** What OpenBot Desktop writes for a Claude plan: a token, the installed harness, and no key. */
-const model = runtimeModelForEnvironment(
-  { provider: "openai", defaultModel: "gpt-5.6-terra" },
-  {
-    CLAUDE_CODE_OAUTH_TOKEN: "plan-token-the-server-never-reads",
-    PICKED_HARNESS_IMAGE: "ghcr.io/copilotkit/openbot-agent-claude-sdk:0.3.3",
-    PICKED_HARNESS_URL: harness.url.href,
-    MANAGED_AGENT_TOKEN: "deployment-harness-token",
-  },
-);
+/**
+ * What OpenBot Desktop wrote for a Claude plan: a token, the installed harness, and no key.
+ * Escouade (#181) : ces variables ne rendent plus de plan ; il est donné tel quel (`support/plan.ts`).
+ */
+const model = {
+  ...runtimeModelForEnvironment(
+    { provider: "openai", defaultModel: "gpt-5.6-terra" },
+    { CLAUDE_CODE_OAUTH_TOKEN: "plan-token-the-server-never-reads" },
+  ),
+  plan: planDeTest("claude", harness.url.href, "deployment-harness-token"),
+};
 /** The deployment's model, as `index.ts` builds it for both: no key anywhere. */
 const complete = createModelCompleter({
   model,

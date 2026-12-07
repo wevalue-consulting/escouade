@@ -7,6 +7,7 @@ import {
   selectTools,
 } from "../src/plugins/selection";
 import { createSkillChooser } from "../src/routing/model";
+import { planDeTest } from "./support/plan";
 
 /**
  * Choosing a run's tools on every way OpenBot Desktop signs in: a Claude or ChatGPT plan with no key,
@@ -149,10 +150,14 @@ test("a Claude plan with no key chooses a run's tools on the plan's harness", as
   expect(TOOLS.length).toBeGreaterThan(SELECTION_FLOOR);
   requests.length = 0;
   answer = '{"skills": ["research-public-web"]}';
-  const model = runtimeModelForEnvironment(
-    { provider: "openai", defaultModel: "gpt-5.6-terra" },
-    CLAUDE_PLAN,
-  );
+  // Escouade (#181) : ces variables ne rendent plus de plan ; il est donné tel quel (`support/plan.ts`).
+  const model = {
+    ...runtimeModelForEnvironment(
+      { provider: "openai", defaultModel: "gpt-5.6-terra" },
+      CLAUDE_PLAN,
+    ),
+    plan: planDeTest("claude", harness.url.href, "deployment-harness-token"),
+  };
   const chosen = await selectTools({
     tools: TOOLS,
     skills: SKILLS,
@@ -183,16 +188,13 @@ test("a Claude plan with no key chooses a run's tools on the plan's harness", as
 test("a ChatGPT plan with no key chooses too", async () => {
   requests.length = 0;
   answer = '{"skills": ["find-a-document"]}';
-  const model = runtimeModelForEnvironment(
-    { provider: "openai", defaultModel: "gpt-5.6-terra" },
-    {
-      CHATGPT_AUTH_FILE: "/root/.langchain/chatgpt.json",
-      PICKED_HARNESS_IMAGE:
-        "ghcr.io/copilotkit/openbot-agent-langgraph-agui:0.3.3",
-      PICKED_HARNESS_URL: harness.url.href,
-      MANAGED_AGENT_TOKEN: "deployment-harness-token",
-    },
-  );
+  const model = {
+    ...runtimeModelForEnvironment(
+      { provider: "openai", defaultModel: "gpt-5.6-terra" },
+      { CHATGPT_AUTH_FILE: "/root/.langchain/chatgpt.json" },
+    ),
+    plan: planDeTest("chatgpt", harness.url.href, "deployment-harness-token"),
+  };
   const chosen = await selectTools({
     tools: TOOLS,
     skills: SKILLS,
