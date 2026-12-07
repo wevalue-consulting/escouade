@@ -1,5 +1,4 @@
 import { offersStandingRule } from "@openbot/shared/standing-rule";
-import { approvalDetails } from "@openbot/shared/tool-name";
 import {
   IconDots,
   IconHandStop,
@@ -55,7 +54,7 @@ import {
 } from "@/lib/approvals";
 import { t } from "@/lib/i18n";
 import { approvalReasonForPerson } from "@/lib/i18n/approval-reasons";
-import { approvalWords } from "@/lib/i18n/tool-words";
+import { approvalDetails, approvalWords } from "@/lib/i18n/tool-words";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -138,12 +137,15 @@ function QuestionRow({
  */
 export function ApprovalDetails({
   args,
+  toolRef,
   className,
 }: {
   args: unknown;
+  /** Escouade (#470) : l'outil dont viennent les arguments, pour les nommer dans sa langue. */
+  toolRef: string;
   className?: string;
 }) {
-  const details = approvalDetails(args);
+  const details = approvalDetails(args, toolRef);
   if (details.length === 0) return null;
   return (
     <dl
@@ -201,7 +203,11 @@ function RequestRow({
             {approvalReasonForPerson(request.action.policy)}
           </p>
         ) : null}
-        <ApprovalDetails args={request.action.args} className="mt-1" />
+        <ApprovalDetails
+          args={request.action.args}
+          className="mt-1"
+          toolRef={request.action.toolRef}
+        />
       </ItemContent>
       {request.action.policy?.behaviour === "hand_off" ? (
         <ItemFooter className="flex-wrap justify-start pl-11">
@@ -596,7 +602,12 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
           </span>
         ) : null,
       ]}
-      more={<ApprovalDetails args={request.action.args} />}
+      more={
+        <ApprovalDetails
+          args={request.action.args}
+          toolRef={request.action.toolRef}
+        />
+      }
       open
       title={action}
       waiting

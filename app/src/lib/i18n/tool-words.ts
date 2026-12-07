@@ -3,11 +3,13 @@
 
 import {
   appToolName as appNameIn,
+  approvalDetails as approvalDetailsIn,
   approvalPhrase as approvalPhraseIn,
   approvalWords as approvalWordsIn,
   ownToolAttempt as attemptIn,
   ownToolLabel as labelIn,
   readToolName as nameIn,
+  ruleTitle as ruleTitleIn,
   type ToolName,
 } from "@openbot/shared/tool-name";
 import { locale } from "./index";
@@ -63,4 +65,27 @@ export function approvalWords(action: ApprovalAction): {
   place: string;
 } {
   return approvalWordsIn(action, locale());
+}
+
+/**
+ * Escouade (#470) : ce qu'une validation enverrait, une ligne par argument, dans la langue de
+ * l'interface : « Texte », « Oui ». `toolRef` dit de quel outil viennent les arguments : celui d'une
+ * application garde le nom qu'elle leur donne. Voir `approvalDetails` dans `shared/tool-name.ts`.
+ */
+export function approvalDetails(
+  args: unknown,
+  toolRef: string,
+): { label: string; value: string }[] {
+  return approvalDetailsIn(args, locale(), toolRef);
+}
+
+/**
+ * Escouade (#470) : le titre d'une règle de validation, avec les mots de sa carte : « Cliquer »,
+ * « Toute action sur Gmail ». Voir `ruleTitle` dans `shared/tool-name.ts`.
+ */
+export function ruleTitle(rule: { toolRef: string; scope: string }): {
+  title: string;
+  place: boolean;
+} {
+  return ruleTitleIn(rule, locale());
 }

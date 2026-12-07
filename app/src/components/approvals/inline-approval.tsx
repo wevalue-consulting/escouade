@@ -239,7 +239,14 @@ export function InlineApproval({
               // l'action à la personne) montre ce qui partira, pour que « Autoriser une fois » se
               // donne en l'ayant lu, ici et pas seulement dans la liste d'attente.
               {...(!offersStandingRule(request.action)
-                ? { children: <ApprovalDetails args={request.action.args} /> }
+                ? {
+                    children: (
+                      <ApprovalDetails
+                        args={request.action.args}
+                        toolRef={request.action.toolRef}
+                      />
+                    ),
+                  }
                 : {})}
               options={options}
               submitting={decision.isPending}

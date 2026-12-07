@@ -1,4 +1,3 @@
-import { ruleTitle } from "@openbot/shared/tool-name";
 import {
   IconChevronRight,
   IconLock,
@@ -47,6 +46,7 @@ import {
   hostAccessQueryOptions,
 } from "@/lib/computers/host-access";
 import { t } from "@/lib/i18n";
+import { ruleTitle } from "@/lib/i18n/tool-words";
 
 /**
  * The tool pattern the rule form shows as its example. It has to match real tool names, which start

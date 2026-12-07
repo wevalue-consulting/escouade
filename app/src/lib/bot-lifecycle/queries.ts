@@ -1,4 +1,6 @@
+import type { ApprovalReasonId } from "@openbot/shared/approval-reasons";
 import { queryOptions } from "@tanstack/react-query";
+import type { ActionKind } from "@/lib/approvals";
 import { client } from "@/lib/client";
 import { t } from "@/lib/i18n";
 
@@ -67,6 +69,25 @@ export type ActivityItem = {
   stoppable: boolean;
   /** A follow-up the server says can still be cancelled. */
   cancellable: boolean;
+  /**
+   * Escouade (#470) : pour une validation, ce que sa carte reçoit pour s'écrire dans la langue de
+   * l'interface (`server/src/activity/activity.ts`). Absent d'un serveur plus ancien : la ligne garde
+   * alors `title` et `detail`.
+   */
+  approval?: {
+    action: {
+      toolRef: string;
+      scope: string;
+      target?: unknown;
+      account?: string;
+    };
+    policy?: {
+      reason: string;
+      reasonId?: ApprovalReasonId;
+      reasonMore?: string;
+      kind?: ActionKind;
+    };
+  };
 };
 
 export type BotActivity = {
